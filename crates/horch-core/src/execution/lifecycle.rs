@@ -86,6 +86,9 @@ pub trait DoneSteps {
     fn record_run(&self, _record_id: &str) -> Result<()> {
         Ok(())
     }
+    fn closes_later(&self, _pane: &str) -> bool {
+        false
+    }
 }
 
 pub fn done(ws: &dyn WorkspaceClient, steps: &dyn DoneSteps, req: &DoneRequest) -> Result<()> {
@@ -225,6 +228,7 @@ fn close(ws: &dyn WorkspaceClient, steps: &dyn DoneSteps, req: &DoneRequest) -> 
         "horch: NOTE: fleet run row not written",
     );
 
+    let pane = pane.filter(|p| !steps.closes_later(&p.pane_id));
     close_pane(ws, pane, unreachable)
 }
 

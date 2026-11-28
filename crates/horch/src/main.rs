@@ -613,6 +613,8 @@ enum ToolCommand {
     /// Register the current pane under a role. Used by the smoke checks.
     #[command(hide = true)]
     Register { role: String },
+    #[command(hide = true)]
+    ClosePane { pane: String },
 }
 
 #[derive(Subcommand)]
@@ -1193,6 +1195,7 @@ impl ToolCommand {
                 },
             ),
             ToolCommand::Register { role } => done(cmd::messaging::register(ctx, &role)),
+            ToolCommand::ClosePane { pane } => done(cmd::messaging::close_pane(ctx, &pane)),
         }
     }
 }
@@ -1688,6 +1691,7 @@ mod tests {
             ("worker", true),
             ("pane-launch", true),
             ("register", true),
+            ("close-pane", true),
         ];
         assert_eq!(listed, expected);
     }

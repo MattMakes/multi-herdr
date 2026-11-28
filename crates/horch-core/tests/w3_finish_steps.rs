@@ -1175,6 +1175,21 @@ fn finish_refuses_a_review_task_and_a_task_without_its_worktree() {
 }
 
 #[test]
+fn the_finish_note_for_codex_keeps_horch_the_whole_command() {
+    let mut w = World::new(&[StepName::Check], false);
+    let (id, _) = w.task(None, "feature.txt");
+    let sql = "UPDATE workers SET harness = 'codex' WHERE worker_id = ?1";
+    w.store.conn().execute(sql, [&id]).unwrap();
+    let root = w.root.display().to_string();
+    assert_eq!(
+        w.finish(&id).message,
+        format!(
+            "T-1: every finish step passed. Set the working directory to {root} and run: horch ledger done \"<summary>\""
+        )
+    );
+}
+
+#[test]
 fn a_passed_step_stands_until_the_tree_changes_and_after_the_land() {
     let mut w = World::new(&[StepName::Check, StepName::Land], false);
     let count = w.top().join("count");
@@ -1183,9 +1198,12 @@ fn a_passed_step_stands_until_the_tree_changes_and_after_the_land() {
     let runs = || std::fs::read_to_string(&count).unwrap().lines().count();
     let r = w.finish(&id);
     assert!(r.complete, "{r:?}");
+    let root = w.root.display();
     assert_eq!(
         r.message,
-        "T-1: every finish step passed. Run: horch ledger done \"<summary>\""
+        format!(
+            "T-1: every finish step passed. Run: cd '{root}' && horch ledger done \"<summary>\""
+        )
     );
     assert_eq!(r.stopped_at, None);
     assert_eq!(runs(), 2, "check, then the check of the land");
