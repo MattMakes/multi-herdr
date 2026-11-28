@@ -41,6 +41,7 @@ const REPO_ORIGINAL: &[&str] = &[
     "godot-build-verify",
     "godot-combat-system",
     "godot-cutscenes",
+    "godot-debug-levers",
     "godot-dimension-port",
     "godot-economy-system",
     "godot-gameplay-loops",
@@ -463,6 +464,8 @@ const EXEMPT_FROM_TEXT_ONLY: &[&str] = &[
 const EXEMPT_FILES: &[&str] = &[
     "godot-build-verify/scripts/godot-check.sh",
     "godot-build-verify/scripts/godot-run.sh",
+    "godot-debug-levers/references/DebugBoot.gd",
+    "godot-debug-levers/references/DebugLevers.gd",
     "godot-hfr-hunt/scripts/hfr_bench.py",
     "ship-run/scripts/pr_body.sh",
     "ui-prop-tester/scripts/ui-prop-tester",

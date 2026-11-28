@@ -772,6 +772,11 @@
       "verbatim": false
     },
     {
+      "name": "godot-debug-levers",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "godot-debugging",
       "copied_files": [
         "SKILL.md",
