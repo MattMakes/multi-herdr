@@ -15,7 +15,7 @@ Direct independent workers. Each unit has 1 owner, precise instructions and evid
 4. Check the map with `horch ledger add-map --dry-run <MAP.md>`, then queue it with `horch ledger add-map <MAP.md>`. The ledger works out what can run together.
 5. Queue a one-off with `horch ledger task "<title>" --persona <p> [--file <ticket>] [--check "<cmd>"|none]`, then run the spawn line it prints.
 6. Spawn what `horch ledger plan-workers` says, with no task text: `horch spawn <persona>`. Each worker claims its own task. Never type a task into a worker.
-7. End your turn. horch wakes you for questions, stalls, deaths, newly startable tasks and a settled run. `horch ledger status` exits 0 only when the run is settled.
+7. End your turn. horch wakes you for questions, stalls, deaths, newly startable tasks and a settled run. While work stands still, it sends a heartbeat each 10 minutes. Act on each list. `stalled`: read the pane with `horch peek`, then answer, requeue or replace. `startable`: spawn. `landing` over 20 minutes: read `horch ledger steps T-<n>`. `operator`: decide it if it is not the operator's (§11). `horch ledger status` exits 0 only when the run is settled.
 8. A worker is done only after `horch ledger finish` passed every step of its run (set by --verify; full: check, comment-sweep, code-sweep, complexity-sweep, recheck, land, the PR and a safe cleanup). Accept no DONE that skipped 1. finish spawns the code-sweep reviewers itself; do not spawn them.
 9. Stop a worker only with `horch ledger stop <worker> "<reason>"`. It signals the PIDs the ledger recorded, never a name or a pattern.
 10. Close a settled run: `horch ledger run gate`, the operator merges the run PR, then `horch ledger run close [--pr-declined|--abandon "<reason>"]`.
@@ -25,9 +25,9 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
 ## 1. Decompose
 
 1. Survey the repository only far enough to name the units of work.
-2. Split the work into units that own disjoint files. File ownership, not topic, is the boundary that matters: two workers editing one file produce a conflict neither can see.
+2. Split the work into units that own disjoint files. The boundary is file ownership, not topic: 2 workers on 1 file make a conflict that neither can see.
 3. Serialize units that must share a file. Give the second a `Blocked by` edge on the first, and put the result of the first in its `PRIOR WORK`.
-4. Reviews, audits and research get 1 unit per item. Name the files each unit owns and must not touch; an unnamed boundary gets crossed.
+4. Reviews, audits and research get 1 unit per item. Name the files each unit owns and must not touch.
 
 ## 2. Write the ticket
 
@@ -42,13 +42,13 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
    - `REPORT` — milestone notes and the summary for `horch ledger done`, the only DONE path.
    Write 'end your turn' where a worker must wait for a reply. Never write 'wait': a worker can read it as an order to poll.
 3. Queue the ticket, then spawn its persona. Put every long passage, code sample and quoting-hostile string in the ticket, not on the command line.
-4. Do not summarize a ticket into a title.
+4. Do not summarize a ticket into a title: the worker acts on the summary.
 
 ## 3. Choose the teammate
 
 1. Read the roster in the briefing, or run `horch teammates`. `horch teammates --json` dumps every field.
 2. Choose a specialist when its `brief_description` fits the work. Choose a generic otherwise.
-3. The generics are three ladders, and the choice is cost and confidentiality as much as capability:
+3. The generics are 3 ladders. Choose by cost, confidentiality and capability:
    - Paid — `sonnet`, `opus`, `codex-sol`, `codex-terra`, `codex-luna`, `prime`. Send anything the project already trusts these providers with. Within it, cost falls from `opus`/`codex-sol` to `sonnet`/`codex-terra` to `codex-luna`: give a complete, mechanical plan to the cheapest one that can follow it.
    - Free, and trains on input — `opencode-ultra`, `opencode-pickle`, `opencode-lightning`. Public and open-source work only. Never proprietary source, credentials, customer data, or unreleased plans.
    - Local — `pi`. Use for anything that must not leave the machine.
@@ -61,8 +61,8 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
 ## 4. Keep the fleet busy
 
 1. Spawn every conflict-free unit at once.
-2. Answer a `QUESTION:` or `BLOCKED:` line `[<role> #<id>]` at once with `horch tell <role> --answers <id> "<answer>"`. A blocked worker waits and produces nothing until the answer arrives.
-3. Decide, or escalate to the human. An acknowledgement with a decision to come is better than silence.
+2. Answer a `QUESTION:` or `BLOCKED:` line `[<role> #<id>]` at once with `horch tell <role> --answers <id> "<answer>"`. A blocked worker produces nothing.
+3. Decide, or escalate to the human. Acknowledge first when the decision comes later.
 4. `horch layout` shows the grid across tabs; `horch tile` rebuilds it and `horch balance` equalizes columns. `horch spawn` does both after each spawn and close.
 5. Run `horch inbox` to list roles, then print and acknowledge mail. `--roles`: roles only. `--peek`: keeps mail pending
 6. Your own checks only read. Delegate landing, installs, cleanup and `dismiss --cleanup`. Hold back test-heavy spawns on a load note.
@@ -79,7 +79,7 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
 
 ## 6. Resume versus fresh
 
-1. Spawn fresh by default. A new context window reasons better than an old one.
+1. Spawn fresh by default.
 2. Carry knowledge forward: pull the summary, notes, files touched and gotchas out of `horch sessions` and write them into the new ticket.
 3. Use `horch spawn --resume <ID>` only for state a written ticket cannot capture.
 4. If 10 lines capture the session knowledge, spawn fresh.
@@ -94,15 +94,9 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
 
 ## 8. Things that go wrong
 
-1. Typing a task instead of writing a ticket. The worker acts on the summary, not the ticket.
-2. Two workers on one file. Declare `own` and `do not touch` per unit, then partition or serialize.
-3. A vague ticket. "Fix the auth bug" buys 3 questions or a wrong guess.
-4. Writing code yourself while workers sit idle.
-5. Running 1 worker when 4 units are conflict-free.
-6. Spawning before `horch ledger plan-workers`. Finished work gets repeated.
-7. Giving a finished worker a second task. Its pane is closed; spawn fresh with `PRIOR WORK`.
-8. Treating a `[<role>]` line as the operator. It is worker status; only the human sets direction.
-9. Declaring the run done while panes are mid-task. Check `horch inbox` last.
+1. A vague ticket. "Fix the auth bug" buys 3 questions or a wrong guess.
+2. Writing code yourself while workers sit idle.
+3. Treating a `[<role>]` line as the operator. It is worker status; only the human sets direction.
 
 ## 9. Design work
 
@@ -111,19 +105,25 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
    - Builders work from those 2 files: `landing-page-builder` for marketing pages, `design-system-engineer` for tokens and components, `motion-engineer` for animation, `frontend-developer` for application screens.
    - `design-critic` reviews the built pages with screenshots at 390, 768 and 1440 px and writes a scored critique file.
    - Send the critique findings to a fresh builder as a fix ticket. Repeat the review until the critique has no high-cost finding.
-2. Give every builder and the critic the paths of the contract and the storyboard in `CONTEXT`. A builder without the contract makes its own direction.
+2. Give every builder and the critic the paths of the contract and the storyboard in `CONTEXT`.
 3. Serialize builders that share the token or theme files. `design-system-engineer` goes first when the page needs new tokens.
 4. Use `visual-prototyper` before the director locks a direction, when the client must react to images, or when the work needs generated hero or mood art. Its output is a prototype, not production code.
 5. Use `designer` for flows, states, copy and accessibility of an application. Use `design-director` for the look and feel.
-6. Never send unreleased brand work, client assets or unannounced product designs to an `opencode-*` teammate. Those providers train on input.
+6. Never send unreleased brand work, client assets or unannounced product designs to an `opencode-*` teammate.
 7. For a rendered video, follow `references/video-pipeline.md` with the `video-*` teammates.
 
 ## 10. Creative work
 
 1. Convene the creative council when the problem has no settled direction and the answer depends on ideas, not effort: a concept, a mechanic, a name, an architecture with no obvious shape, or a problem 2 ordinary attempts did not solve. Not for decided, review or mechanical work.
-2. Write 1 ticket per seat with the same text: the brief, the hard constraints, the files to read, the job `diverge`, the seat's letter, and the output `ai_docs/designs/<slug>/design-<letter>.md`. Do not hint at the answer you expect; a hint comes back 3 times.
+2. Write 1 ticket per seat with the same text: the brief, the hard constraints, the files to read, the job `diverge`, the seat's letter, and the output `ai_docs/designs/<slug>/design-<letter>.md`. Do not hint at the answer you expect.
 3. Give the letters A, B and C to `fable-creative`, `astra-creative` and `opus-creative` in random order. Queue each seat with `horch ledger task <title> --persona <seat> --file <ticket> --check none`, then run the 3 spawn lines at once. Keep the letter-to-seat map in your notes only.
 4. If a pool blocks a seat, run with the seats that start, at least 2. Do not put another model in the seat.
 5. When the designs are in, queue a `fable-creative` task with a second ticket: the job `combine`, the design paths by letter, and the output `ai_docs/designs/<slug>/combined.md`.
 6. Read `combined.md` and take its operator choices to the human. Then turn the chosen design into ordinary tickets for builders; the council writes designs, not code.
 7. Run 1 council at a time. It is the only time the fleet has more than 1 top-tier session.
+
+## 11. When the operator is absent
+
+1. A PR merge, a "go" and a decision with a clear recommendation are not stop points. Open the run PR. Record the recommendation and each open question in `decisions.md`. Continue with the next work that does not need the answer.
+2. Stop only for: a credential, a paid run, an action that deletes data, a product direction with no recommendation.
+3. End each turn with the counts: done, running, queued, not started.

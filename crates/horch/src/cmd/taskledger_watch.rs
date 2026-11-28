@@ -180,6 +180,11 @@ fn pass(
     for (path, o) in land::retry_cleanup(store, &git)? {
         eprintln!("horch ledger watch: cleanup of {path}: {}", o.note);
     }
+    let every = std::env::var("HORCH_HEARTBEAT_SECS").ok();
+    let status = |pane: &str| herdr.pane_get(pane).ok()?.agent_status;
+    let beat = watchdog::heartbeat(store.conn(), run, &now, every.as_deref(), &status, seen)?;
+    taskledger_wake::wake_as(ctx, store, run, |_| Ok(beat));
+    taskledger::orchestrator_heartbeat::drop_unsent(store.conn(), run)?;
     Ok(checked)
 }
 

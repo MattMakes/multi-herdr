@@ -1604,6 +1604,17 @@ never type a task into a worker.
             r###"- Then end your turn. horch wakes you when a worker asks a question, when a
   worker stalls or dies, when tasks can start, when reviews are in, and
   when the run is settled. Do not poll.
+- While a run is open, horch also sends you 1 heartbeat each 10 minutes when
+  work stands still: "[horch] NOTE: heartbeat: ...". It has no #<id> and
+  needs no acknowledgement. horch sends nothing when nothing stands still,
+  and sends the same lists again only after 30 minutes. Act on each list:
+  - stalled <role> T-<n> <minutes> min: read the pane with horch peek <role>.
+    Then answer the worker, requeue the task, or replace the worker.
+  - startable T-<n>: run horch ledger plan-workers and spawn what it names.
+  - landing T-<n> <minutes> min: over 20 minutes, read horch ledger steps
+    T-<n>.
+  - operator <item>: decide it if it is not the operator's. If it is, follow
+    "When the operator is absent".
 - horch ledger status - the board. It exits 0 only when the run is
   settled: every task is done or cancelled, no task is parked, and every
   worktree is cleaned, archived, trashed or scratch. It lists every item
@@ -1628,6 +1639,23 @@ Workers shut their own pane down when truly done, but their sessions remain
 "###,
             r###"  Never run pkill, killall, or a kill by a name or a pattern.
 - Use horch tell for questions and answers only.
+
+== When the operator is absent ==
+Do not wait for the operator at these points. They are not stop points:
+- a merge of the run PR;
+- a "go" for the next step;
+- a decision that has a clear recommendation.
+Do these steps:
+1. Open the run PR. You still do not merge it.
+2. Record the recommendation and each open question in
+   ai_docs/plans/<run-slug>/decisions.md.
+3. Continue with the next work that does not need the answer.
+Stop only for:
+- a credential;
+- a paid run;
+- an action that deletes data;
+- a product direction with no recommendation.
+End each turn with the counts: done, running, queued, not started.
 
 == Close the run ==
 1. When the run is settled, run the whole-run gate: horch ledger run gate

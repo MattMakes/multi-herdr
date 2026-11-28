@@ -17,6 +17,7 @@ use horch_core::prompts;
 use horch_core::runtime::RuntimeContext;
 use horch_core::skills::catalog::marketplace::GitError;
 use horch_core::taskledger::model::EventKind;
+use horch_core::taskledger::orchestrator_heartbeat::is_heartbeat;
 use horch_core::vcs::git::GitCli;
 use horch_core::vcs::git::GitClient;
 use horch_core::vcs::landing::Landing;
@@ -134,7 +135,7 @@ fn queue_as<'a>(
         None => render_line(ctx, mailbox.workspace_id(), sender.as_deref(), role, text)?,
     };
     let target = mailbox.pane_for(role);
-    let durable = is_durable(sender.as_deref(), role);
+    let durable = is_durable(sender.as_deref(), role) && !is_heartbeat(text);
     let courier_now = durable && delivery::push_time_left().is_some();
     let mut queued = None;
     if durable {
