@@ -128,7 +128,7 @@ Do not guess brand art. With no intro, `--only steam-optimized` still works.
 - **Time limit.** `--quit-after` counts frames: seconds times fps. Do not use
   `timeout`: macOS does not have it. `--max-wall` stops a hung Godot.
 - **Stop a take** with the PID of `capture.sh`, or the PID in `<take>.pid`.
-  Never use `pkill` or `killall`.
+  Never stop a process by a name or a pattern.
 - **Real window.** Headless Godot draws nothing. In a sandbox that cannot open
   a window, report `BLOCKED:`.
 - **AVI limit.** Keep a take short, and well under 4 GB.
