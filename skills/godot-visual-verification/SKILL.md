@@ -1,17 +1,6 @@
 ---
 name: godot-visual-verification
-description: >-
-  Prove that a Godot game looks right with real rendered frames, not headless test logs. The
-  skill stages exact game states in a capture tool, takes before and after images in a real
-  window and at native 1x size, reads every image, measures pixels against a noise floor, runs an
-  automatic windowed visual gate on every renderer, and turns each visual fault into a headless
-  layout test. Use it whenever someone changes a shader, material, sprite, palette, HUD, menu,
-  tween, particle effect or camera, wants screenshots or a contact sheet, asks "does this look
-  right", "capture the screen", "check the UI for overlap", "why is this window shot blank",
-  "compare before and after", "add a visual regression gate", "check reduced motion" or "does
-  this text fit", or works in a sandbox that cannot open a window. Use it even if nobody says
-  "visual verification": headless Godot does not draw, so a passing test suite says nothing
-  about the look.
+description: "Use when you changed a shader, material, sprite, HUD, menu, tween, particle or camera in a Godot game, or a screenshot is blank or frozen. Load before you report a look. Skip it and headless tests pass on a broken screen."
 ---
 
 # Visual verification

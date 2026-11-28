@@ -1,9 +1,17 @@
 ---
 name: godot-build-verify
-description: "Use when you changed GDScript, C#, scenes, resources or project.godot in a Godot 4 project and must prove the change before you send DONE - finds the engine, refuses a project newer than the engine, imports, runs a project-wide parse check (--check-only exits 0 on errors), builds C# with dotnet, runs GUT or gdUnit4 tests, smoke-runs the main scene, and greps the output. Targets Godot 4.7; every command was run on 4.7.2."
+description: "Load before you run `godot --import`, `--check-only`, GUT or gdUnit4, and before DONE when you edited `.gd`, `.cs`, `.tscn`, `.tres` or `project.godot`. Use it on `Parse Error` or `SCRIPT ERROR`. Skip it and a broken script passes, because Godot exits 0."
 ---
 
 # Godot Build and Verify
+
+## Do this first
+
+- Run every Godot call through `scripts/godot-run.sh` (private `HOME`,
+  `--headless`, a log, exit 3 on a sandbox line).
+- Land check: `scripts/godot-check.sh` (import, build, parse check, GUT;
+  exit 3 on a script error or an empty GUT run).
+- Never trust an exit code alone. Read the output.
 
 The loop every Godot implementer runs before `DONE:`: find the engine, import,
 parse-check every script, build C#, run the tests, smoke-run the main scene,
@@ -163,17 +171,12 @@ parse all exit 0. Read the output, not only the exit code.
   `_initialize()` can name autoloads.
 - One Godot import at a time per working copy. Parse checks, tests and smoke
   runs may run after the import finishes.
-- Run every Godot call through `scripts/godot-run.sh` (private `HOME`,
-  `--headless`, a log, exit 3 on a sandbox line).
 - The operator's editor has the project open: `BLOCKED:`. Do not close it.
 - Never edit `.godot/` contents (except `.godot/horch-home/`), `.import` files,
   or binary `.res` and `.scn` files. Never delete `.godot/` unless the
   orchestrator agrees: the next import rebuilds every asset.
 - Commit the `.uid` sidecars that the import writes, with their scripts. A
   git-ignored scratch project has nothing to commit.
-- Land check: `scripts/godot-check.sh` (import, build, parse check, GUT;
-  exit 3 on a script error or an empty GUT run).
-- Never trust an exit code alone. Read the output.
 - A `DONE:` names the Godot version, the parse check result, the C# build
   result (C# projects), the test framework with counts, the smoke run, and the
   grep result. Example:

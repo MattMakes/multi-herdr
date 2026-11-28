@@ -1,9 +1,24 @@
 ---
 name: godot-scene-files
-description: "Use when you create or change a Godot 4 .tscn scene or .tres resource - editing it as text (properties, nodes, sub_resource and ext_resource ids, signal connections, instanced scenes) or building it with a headless SceneTree script and ResourceSaver - and must prove it with a headless load. Covers owner on generated nodes, uid:// and .uid sidecars, unique_id churn, and what never to edit (.godot/, .import, binary .res/.scn). Targets Godot 4.7; measured on 4.7.2."
+description: "Load before you edit or generate a `.tscn` or `.tres` file, or when a scene load prints `Parse Error`, `non-existent resource` or `has vanished`. Skip it and Godot loads a wrong edit with no error."
 ---
 
 # Godot Scene Files
+
+## Do this first
+
+1. **Never type a `uid://`.** A missing `uid=` is valid: the scene loads and
+   is referenced by `res://` path. Measured: neither a headless
+   `ResourceSaver.save()` nor `--import` writes a `uid=` into a `.tscn`
+   header or an `ext_resource` line. The editor writes them when it saves the
+   scene (not run here: no GUI). If the task needs a stable UID now, let the
+   engine make it (`references/worked-example.md`, "A UID on demand").
+2. **Build by script for anything bigger than a few nodes,** and for every new
+   scene. Set `owner` to the scene root on every node you add below the root,
+   after `add_child`. Measured: a node without `owner` is silently left out of
+   the saved file.
+3. **Prove each changed scene with the scene check** below. Exit 0 is
+   necessary, not enough: also grep its output.
 
 `.tscn` and `.tres` files are text, and a fleet worker can edit them. But the
 engine accepts some wrong edits without an error. This skill gives the rules,
@@ -61,29 +76,17 @@ shape = SubResource("RectangleShape2D_jirdo")
    names an id defined in the same file. A new id must be unique in the file;
    any string works (`RectangleShape2D_wall2`). A wrong id fails the load with
    `Parse Error`.
-2. **Never type a `uid://`.** A missing `uid=` is valid: the scene loads and
-   is referenced by `res://` path. Measured: neither a headless
-   `ResourceSaver.save()` nor `--import` writes a `uid=` into a `.tscn`
-   header or an `ext_resource` line. The editor writes them when it saves the
-   scene (not run here: no GUI). If the task needs a stable UID now, let the
-   engine make it (`references/worked-example.md`, "A UID on demand").
-3. **Never invent a `unique_id=`.** Nodes you add by text need none; the scene
+2. **Never invent a `unique_id=`.** Nodes you add by text need none; the scene
    loads without it. Godot 4.7 writes a new random `unique_id` on every node
    each time a script re-saves the scene, so a re-save changes every node
    line. For an existing scene, prefer a text edit: the diff stays small.
-4. **Build by script for anything bigger than a few nodes,** and for every new
-   scene. Set `owner` to the scene root on every node you add below the root,
-   after `add_child`. Measured: a node without `owner` is silently left out of
-   the saved file.
-5. **Prove each changed scene with the scene check** below. Exit 0 is
-   necessary, not enough: also grep its output.
-6. **Never edit** `.godot/`, `*.import` files, binary `.res` or `.scn` files,
+3. **Never edit** `.godot/`, `*.import` files, binary `.res` or `.scn` files,
    or `.uid` sidecars. To change a binary resource, convert it in the editor
    (a human step in `DONE:`) or rebuild it by script as `.tres`.
-7. **Commit the `.uid` sidecars.** `--import` writes `<script>.gd.uid` next to
+4. **Commit the `.uid` sidecars.** `--import` writes `<script>.gd.uid` next to
    each new script. Commit it with the script, by path. A git-ignored scratch
    project has nothing to commit.
-8. **Close the scene in the operator's editor first.** The editor rewrites an
+5. **Close the scene in the operator's editor first.** The editor rewrites an
    open scene on save. If the editor has the project open, report `BLOCKED:`
    (`godot-build-verify`, step 1).
 

@@ -1,6 +1,6 @@
 ---
 name: check
-description: Use when verifying completed implementation against its plan, requirements, tests, and build.
+description: "Load before you write DONE, say that work is complete, or run `horch ledger finish`, and when a brief asks you to verify an implementation against its plan. Skip it and a missed step comes back as a failed review."
 ---
 
 # Check

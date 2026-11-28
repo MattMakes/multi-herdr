@@ -1,8 +1,8 @@
 Phase: validation
-  check              Use when verifying completed implementation against its plan, requirements, tests, and build.
-  code-analysis      Use when assessing changed code for complexity, maintainability, or configured static-analysis violations.
+  check              Load before you write DONE, say that work is complete, or run `horch ledger finish`, and when a brief asks you to verify an implementation against its plan. Skip it and a missed step comes back as a failed review.
+  code-analysis      Use when complexity-sweep or `horch ledger complexity` names a function, an analyzer reports a threshold violation, or a brief asks you to assess complexity. Load before you refactor. Skip it and the next sweep fails on the same function.
   code-review        Use when reviewing a diff, branch, or completed feature for correctness, maintainability, and regression risk.
   security-review    Use for an authorized security audit or focused review of trust boundaries, credentials, parsing, and dependencies.
-  document           Use when documenting actual architecture, developer workflows, or behavior changed by completed work.
+  document           Load before you edit a README, a `docs/` page, an architecture note or a setup guide, or when your change makes a documented command, flag or default wrong. Skip it and readers run commands that fail.
   handoff            Use when work must transfer to another worker or continue after context loss.
-Metadata: 661 bytes (~166 tokens, estimate only); workflows load on demand.
+Metadata: 1012 bytes (~253 tokens, estimate only); workflows load on demand.

@@ -10,14 +10,14 @@
       "skill_file_bytes": 2640
     },
     {
-      "description": "Use when verifying completed implementation against its plan, requirements, tests, and build.",
+      "description": "Load before you write DONE, say that work is complete, or run `horch ledger finish`, and when a brief asks you to verify an implementation against its plan. Skip it and a missed step comes back as a failed review.",
       "name": "check",
-      "skill_file_bytes": 2590
+      "skill_file_bytes": 2712
     },
     {
-      "description": "Use when assessing changed code for complexity, maintainability, or configured static-analysis violations.",
+      "description": "Use when complexity-sweep or `horch ledger complexity` names a function, an analyzer reports a threshold violation, or a brief asks you to assess complexity. Load before you refactor. Skip it and the next sweep fails on the same function.",
       "name": "code-analysis",
-      "skill_file_bytes": 2852
+      "skill_file_bytes": 2986
     },
     {
       "description": "Use when reviewing a diff, branch, or completed feature for correctness, maintainability, and regression risk.",
@@ -30,19 +30,19 @@
       "skill_file_bytes": 2691
     },
     {
-      "description": "Use when a test, build, runtime behavior, or integration fails unexpectedly and the cause is unknown.",
+      "description": "Use when a test, build, command or run fails and you do not know why, a failure is intermittent, or your first fix did not work. Load before you edit code for it. Skip it and you patch a symptom.",
       "name": "debug",
-      "skill_file_bytes": 2638
+      "skill_file_bytes": 2734
     },
     {
-      "description": "Use when documenting actual architecture, developer workflows, or behavior changed by completed work.",
+      "description": "Load before you edit a README, a `docs/` page, an architecture note or a setup guide, or when your change makes a documented command, flag or default wrong. Skip it and readers run commands that fail.",
       "name": "document",
-      "skill_file_bytes": 2614
+      "skill_file_bytes": 2715
     },
     {
-      "description": "Use when implementing an existing plan or resuming its unfinished tasks.",
+      "description": "Load before your first edit for a plan or ticket with numbered steps, and when you resume PRIOR WORK or half-done tasks. Skip it and you build on an unverified checkmark or miss a step.",
       "name": "execute",
-      "skill_file_bytes": 2733
+      "skill_file_bytes": 2848
     },
     {
       "description": "Use when work must transfer to another worker or continue after context loss.",
