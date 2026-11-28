@@ -82,7 +82,7 @@ settled is permitted: its body lists the open tasks under "Not done".
      it.
 
    Check: the script exits 0. `grep -n "FILL IN" <tmp>/body.md` prints nothing.
-   `grep -nE "/Users/|/home/" <tmp>/body.md` prints nothing: a PR body can be
+   `grep -nE "/(Users|home)/" <tmp>/body.md` prints nothing: a PR body can be
    public. `wc -c < <tmp>/body.md` is below 65536, the GitHub limit. When it is
    not, delete the "Commits" section.
 
