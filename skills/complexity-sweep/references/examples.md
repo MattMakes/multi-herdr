@@ -1,26 +1,36 @@
 # Complexity sweep: longer examples
 
-Each example is a real finding from a complexity-sweep gate on this machine, trimmed. The value is the reported value over the threshold. The fix is the change that landed before a zero-finding pass. The gate kept only the first lines of each function, so the rest of each "Before" and each "After" is rebuilt from the landed change.
+Each example is a real finding from a complexity-sweep gate on this machine. The value is the reported value over the threshold. Each excerpt names its repository, commit and file. "Before" is the source that matches the finding. "After" is read from the landed patch. A `...` line marks code that is left out.
 
 ## Nested callback: scopeDepthRatio 2 / 1.5
 
-Before:
+Before (pi-worker `358cbeb930:src/sandbox/transport.ts`):
 
 ```ts
 export function kubectlExecSandboxCommand(namespace: string = DEFAULT_SANDBOX_NAMESPACE): SandboxCommandFactory {
   return (podName, container) => [
-    "kubectl", "exec", "-i", "-n", namespace, podName, "-c", container, "--",
+    "kubectl",
+    "exec",
+    "-i",
+    "-n",
+    namespace,
+    podName,
+    "-c",
+    container,
+    "--",
+    SANDBOX_PI_ENV_PATH,
   ];
 }
 ```
 
-After:
+After (pi-worker `55a6e2414f:src/sandbox/transport.ts`):
 
 ```ts
 function kubectlExecArgv(namespace: string, podName: string, container: string): string[] {
-  return ["kubectl", "exec", "-i", "-n", namespace, podName, "-c", container, "--"];
+  return ["kubectl", "exec", "-i", "-n", namespace, podName, "-c", container, "--", SANDBOX_PI_ENV_PATH];
 }
 
+/** Production seam (spec §3.2): the daemon in the sandbox image, over `kubectl exec -i`. */
 export function kubectlExecSandboxCommand(namespace: string = DEFAULT_SANDBOX_NAMESPACE): SandboxCommandFactory {
   return kubectlExecArgv.bind(undefined, namespace);
 }
@@ -28,11 +38,41 @@ export function kubectlExecSandboxCommand(namespace: string = DEFAULT_SANDBOX_NA
 
 ## Nested callback inside a browser helper: scopeDepthRatio 3.341 / 1.5
 
-`installAuto` declared the whole autoplayer as inner functions of the function that `page.evaluate` sends to the browser. The fix moved the autoplayer to its own script and kept a small browser entry point. When a function holds inner functions with their own branches, move each one to module scope or to its own file.
+Before (infinite-ruins `ce71a33f84:design/prototype/feel/tools/measure.js`):
+
+```js
+function installAuto(opts) {
+  const P = window.__proto, S = P.S;
+  ...
+  function relGain(u) {
+    const total = P.totalRated(), n = S.bots.length;
+    ...
+  }
+  ...
+  function score(c, r) {
+    const hit = Math.pow(2, S.lv.stylus);
+    ...
+```
+
+After (infinite-ruins `5d2302185b:design/prototype/feel/tools/autoplayer.js`), with each inner function at module scope in its own file:
+
+```js
+function installAuto(opts) {
+  AUTO.opts = opts;
+  window.__log = { nonInt: [], popups: new Set(), stopAt: opts.stopAt || 0 };
+  window.__autoStep = autoStep;
+}
+```
+
+The caller (infinite-ruins `5d2302185b:design/prototype/feel/tools/measure.js`):
+
+```js
+function installAuto(page, opts) { return page.evaluate("installAuto(" + JSON.stringify(opts) + ")"); }
+```
 
 ## Resource lifetime: scopeDepthRatio 1.533 / 1.5
 
-Before:
+Before (pi-worker `358cbeb930:src/lock.ts`):
 
 ```ts
 export function acquireProcessLock(lockPath: string): ProcessLock {
@@ -42,19 +82,46 @@ export function acquireProcessLock(lockPath: string): ProcessLock {
     db.exec("BEGIN EXCLUSIVE");
   } catch (error) {
     db.close();
+    if ((error as { errcode?: number }).errcode === SQLITE_BUSY) {
+      throw new LockHeldError(lockPath, { cause: error });
+    }
     throw error;
   }
-  return { release() { db.exec("ROLLBACK"); db.close(); } };
+
+  let released = false;
+  return {
+    path: lockPath,
+    release() {
+      if (released) return;
+      released = true;
+      db.exec("ROLLBACK");
+      db.close();
+    },
+  };
 }
 ```
 
-After:
+After (pi-worker `55a6e2414f:src/lock.ts`):
 
 ```ts
+/** Starts an EXCLUSIVE transaction on `db`, or throws `LockHeldError` when another handle holds it. */
+function lockExclusive(db: DatabaseSync, lockPath: string): void {
+  const error = execOrError(db, "PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
+  if (error === undefined) return;
+  db.close();
+  const busy = (error as { errcode?: number }).errcode === SQLITE_BUSY;
+  throw busy ? new LockHeldError(lockPath, { cause: error }) : error;
+}
+
+function heldLock(db: DatabaseSync, lockPath: string): ProcessLock {
+  let released = false;
+  ...
+}
+...
 export function acquireProcessLock(lockPath: string): ProcessLock {
   const db = new DatabaseSync(lockPath, { timeout: 0 });
-  lockExclusive(db);
-  return heldLock(db);
+  lockExclusive(db, lockPath);
+  return heldLock(db, lockPath);
 }
 ```
 
@@ -62,7 +129,7 @@ export function acquireProcessLock(lockPath: string): ProcessLock {
 
 ## Setup and orchestration: maintainabilityIndex 49.65 / 60, variableSpan 32 / 20
 
-Before:
+Before (pi-worker `358cbeb930:src/models.ts`):
 
 ```ts
 export function createOmlxModels(env: OmlxEnv = process.env): MutableModels {
@@ -71,65 +138,166 @@ export function createOmlxModels(env: OmlxEnv = process.env): MutableModels {
     id: OMLX_PROVIDER_ID,
     name: "oMLX via LiteLLM",
     baseUrl,
-    models: [],
+    auth: {
+    ...
+    models: [
+    ...
+    api: openAICompletionsApi(),
   });
-  const models = createMutableModels();
-  models.register(provider);
+
+  const models = createModels();
+  models.setProvider(provider);
   return models;
 }
 ```
 
-After:
+After (pi-worker `55a6e2414f:src/models.ts`):
 
 ```ts
+function omlxProvider(env: OmlxEnv): Provider {
+  const baseUrl = env.LITELLM_BASE_URL ?? DEFAULT_LITELLM_BASE_URL;
+  return createProvider<"openai-completions">({
+    id: OMLX_PROVIDER_ID,
+    name: "oMLX via LiteLLM",
+    baseUrl,
+    auth: omlxAuth(env),
+    models: [omlxModel(baseUrl)],
+    api: openAICompletionsApi(),
+  });
+}
+
+/** Models with 1 provider: oMLX through LiteLLM (spec §1.2). */
 export function createOmlxModels(env: OmlxEnv = process.env): MutableModels {
-  const models = createMutableModels();
-  models.register(omlxProvider(env));
+  const models = createModels();
+  models.setProvider(omlxProvider(env));
   return models;
 }
 ```
-
-The provider definition moved into `omlxProvider`. The value is now built where it is used, so its span is 1 line.
 
 ## Fake with state and methods in 1 closure: variableSpan 116 / 35, scopeDepthWeightedLoc 248 / 70
 
-`createFakeModels` held a queue, a request list, a counter and a `stream` method in 1 closure. The fix moved the persistent state and its methods into a `FakeScript` class with `#nextTurn` and `#emit`, and the provider metadata into `fakeProvider`. When a factory returns an object whose methods share mutable state, use a class or a named state object.
+Before (pi-worker `358cbeb930:test/fakes/fake-models.ts`):
+
+```ts
+export function createFakeModels(scriptedTurns: readonly ScriptedTurn[]): FakeModels {
+  const queue = [...scriptedTurns];
+  const requests: TranscriptContext[] = [];
+  let toolCallCount = 0;
+  ...
+  const stream = (
+    ...
+    const step = queue.shift();
+    ...
+```
+
+After (pi-worker `55a6e2414f:test/fakes/fake-models.ts`):
+
+```ts
+/** The scripted turns, consumed 1 per request. */
+class FakeScript {
+  readonly requests: TranscriptContext[] = [];
+  readonly #queue: ScriptedTurn[];
+  #toolCallCount = 0;
+  ...
+  #nextTurn(context: TranscriptContext): FakeTurn {
+    const index = this.requests.push(context) - 1;
+    const step = this.#queue.shift();
+    if (step === undefined) return { error: `fake model: no scripted turn left for request ${index}` };
+    return typeof step === "function" ? step(context, index) : step;
+  }
+  ...
+}
+...
+export function createFakeModels(scriptedTurns: readonly ScriptedTurn[]): FakeModels {
+  const script = new FakeScript(scriptedTurns);
+  const models = createModels();
+  models.setProvider(fakeProvider(script));
+  ...
+```
+
+When a factory returns an object whose methods share mutable state, use a class or a named state object.
 
 ## Multi-phase test: abcScore 36.14 / 30, halsteadEffort 1.329e+04 / 10000
 
-Before:
+Before (pi-worker `49ad95675b:test/config-and-skills.test.ts`):
 
 ```ts
-it("adds, updates, disables and removes repos while keeping the header comments", async () => {
-  const header = (await readFile(join(REPO_ROOT, ALLOWLIST_PATH), "utf8")).split("repos:")[0]!;
-  let entries: AllowlistEntry[] = [];
-  entries = [...entries, { repo: "MattMakes/alpha", enabled: true, notes: "small TS lib" }];
-  entries = [...entries, { repo: "MattMakes/beta.js", enabled: true }];
-  let raw = serializeAllowlistYaml(entries);
-  expect(raw.startsWith(header)).toBe(true);
+  it("adds, updates, disables and removes repos while keeping the header comments", async () => {
+    const header = (await readFile(join(REPO_ROOT, ALLOWLIST_PATH), "utf8")).split("repos:")[0]!;
+    let entries: AllowlistEntry[] = [];
+
+    entries = [...entries, { repo: "MattMakes/alpha", enabled: true, notes: "small TS lib" }];
+    entries = [...entries, { repo: "MattMakes/beta.js", enabled: true }];
+    let raw = serializeAllowlistYaml(entries);
+    expect(raw.startsWith(header)).toBe(true);
+    ...
+    entries = entries.map((e) => (e.repo === "MattMakes/alpha" ? { ...e, enabled: false, notes: "paused: flaky CI" } : e));
+    ...
+    entries = entries.filter((e) => e.repo !== "MattMakes/beta.js");
+    ...
+```
+
+After (pi-worker `890119e6a1:test/config-and-skills.test.ts`):
+
+```ts
+/** Serializes `entries`, checks the header and returns the entries parsed back. */
+async function roundTrip(entries: AllowlistEntry[]): Promise<AllowlistEntry[]> {
+  const raw = serializeAllowlistYaml(entries);
+  expect(raw.startsWith(await committedHeader())).toBe(true);
+  return parseAllowlistYaml(raw);
+}
+...
+it("adds repos and keeps the header comments", async () => {
+  expect(await roundTrip([ALPHA, BETA])).toEqual([ALPHA, BETA]);
+});
+...
+it("removes a repo", async () => {
+  const entries = await roundTrip([ALPHA_PAUSED]);
+  expect(entries).toEqual([ALPHA_PAUSED]);
+  expect(isRepoEnabled(entries, "MattMakes/beta.js")).toBe(false);
 });
 ```
 
-After: 1 test for each of add, update, disable and remove, and a shared `roundTrip` fixture that serializes, parses and returns the entries.
-
 ## Describe wrapper: scopeDepthWeightedLoc 171 / 70
 
-Before:
+Before (pi-worker `358cbeb930:test/harness-pienv.test.ts`):
 
 ```ts
 describe("pi-durable Harness with pi-env over the local sandboxCommand seam", () => {
   let lock: ProcessLock | undefined;
   let sandbox: SandboxExecutionEnv | undefined;
-  afterEach(async () => { await sandbox?.close(); lock?.release(); });
-  it("resumes after a restart", async () => { /* 2 processes inline */ });
+
+  afterEach(async () => {
+  ...
+  it("runs read and bash through pi-env, then reopens and resumes the same conversation", async () => {
+    const stateDir = join(root, "state");
+    ...
+```
+
+After (pi-worker `55a6e2414f:test/harness-pienv.test.ts`), with `afterEach` and `it` at top level:
+
+```ts
+/** Second process: reopen the same SQLite file and resume. */
+async function secondProcess(workspace: Workspace, fake: FakeModels, env: ExecutionEnv, first: FirstRun) {
+  const harness = await openHarness(workspace.dbPath, fake, env);
+  harness.resume();
+  await expectNewRun(await expectStoredConversation(harness, first.conversationId), first.submissionId, fake);
+  await harness.close(context);
+}
+...
+it("Harness runs read and bash through pi-env, then reopens and resumes the same conversation", async () => {
+  const workspace = await createWorkspace();
+  const env = startProcess(workspace);
+  const fake = scriptedModels();
+  const first = await firstProcess(workspace, fake, env);
+  expectSandboxToolResults(fake, workspace.workDir);
+  await secondProcess(workspace, fake, env, first);
 });
 ```
 
-After: top-level `afterEach` and `it`, and the 2 processes in named `firstProcess` and `secondProcess` helpers.
-
 ## Iteration and aggregation: halsteadEffort 8756 / 5000
 
-Before:
+Before (infinite-ruins `4a1831afe9:design/prototype/feel/tools/measure.js`):
 
 ```js
 function longestGap(times) {
@@ -140,37 +308,124 @@ function longestGap(times) {
 }
 ```
 
-After: `windowTimes` selects the times, `gaps` returns each `{ gap, at }` pair, and `longestGap` returns `gaps(windowTimes(times)).reduce(wider)`.
+After (infinite-ruins `5d2302185b:design/prototype/feel/tools/measure.js`):
+
+```js
+function inWindow(x) { return x < WINDOW; }
+function gapTo(x, k) { return { gap: this[k] - x, at: x.toFixed(1) + "-" + this[k].toFixed(1) }; }   // this: the next times
+function wider(a, b) { return b.gap > a.gap ? b : a; }
+function longestGap(times) {
+  const t = [0, ...times.filter(inWindow), WINDOW];
+  return t.slice(0, -1).map(gapTo, t.slice(1)).reduce(wider, { gap: 0, at: "" });
+}
+```
 
 ## Iteration and aggregation: peakLiveVariables 9 / 7
 
-`pace` ran 13 seeded runs in 1 loop and kept the seed, the error count, the page and the measures live together. The fix extracted 1 run as `paceRun(browser, errors, seed)` and aggregated its results in sequence. Keep the I/O sequential. Do not replace a bounded loop with unbounded concurrency to lower a score.
+Before (infinite-ruins `4a1831afe9:design/prototype/feel/tools/measure.js`):
+
+```js
+async function pace(browser, errors) {
+  const runs = Number(ARG || 13), out = [];
+  for (let i = 0; i < runs; i++) {
+    const seed = SEED0 + i, before = errors.length;
+    const page = await open(browser, errors, seed);
+    ...
+    await page.context().close();
+  }
+  ...
+```
+
+After (infinite-ruins `5d2302185b:design/prototype/feel/tools/measure.js`):
+
+```js
+async function paceRun(browser, errors, seed) {
+  const before = errors.length, page = await open(browser, errors, seed);
+  ...
+  await page.context().close();
+  return runRow(seed, errors.length - before, r);
+}
+...
+async function pace(browser, errors) {
+  const seeds = Array.from({ length: Number(ARG || 13) }, seedAt);
+  const out = await paceRuns(browser, errors, seeds);
+  return { summary: summarize(out, errors), runs: out };
+}
+```
+
+`paceRuns` recurses, and that recursion is not a shape to copy. Keep the I/O sequential. Do not replace a bounded loop with unbounded concurrency to lower a score.
 
 ## Policy dispatch: scopeDepthRatio 1.6 / 1.5
 
-Before:
+Before (infinite-ruins `1afc3a8103:design/prototype/feel/tools/autoplayer.js`):
 
 ```js
-function specialGain(u, total) {
+function specialGain(u, total) {   // nodes the sim values by a rule, not by the income change
   const P = P_();
   if (u.id.startsWith("com-")) return 0.7 * oneMoreBotGain(total);
   if (u.id === "uplink") return P.S.bots.length < P.fleetCap() ? 0.02 : 0.9 * oneMoreBotGain(total);
   if (u.id === "smelter") return P.alloyRated() > 0 ? 0.5 * 0.5 : 0;
+  return null;
 }
 ```
 
-After: a map from item id to a named scoring function, 1 lookup, and the `com-` prefix kept as an explicit branch.
+After (infinite-ruins `5d2302185b:design/prototype/feel/tools/autoplayer.js`):
 
-## Rust test phases: clippy::cognitive_complexity 65 / 25
+```js
+function commissionGain(total) { return 0.7 * oneMoreBotGain(total); }
+function uplinkGain(total) { return P_().S.bots.length < P_().fleetCap() ? 0.02 : 0.9 * oneMoreBotGain(total); }
+function smelterGain() { return P_().alloyRated() > 0 ? 0.5 * 0.5 : 0; }
+const SPECIAL_GAIN = { commission: commissionGain, uplink: uplinkGain, smelter: smelterGain };
+function specialGain(u, total) {
+  const rule = SPECIAL_GAIN[u.id.startsWith("com-") ? "commission" : u.id];
+  return rule ? rule(total) : null;
+}
+```
 
-A test started a fetch, polled a deadline, terminated the process and asserted the rescue queue in 1 body. The fix split it into `start_fetch`, `wait_for_termination` and `assert_rescue_runs`. Every assertion stayed.
+## Rust test assertions: clippy::cognitive_complexity 65 / 25
+
+`arc_05_context_from_map_env` held every assertion in 1 test body.
+
+Before (multi-herdr `40e144ac^:crates/horch-core/src/runtime/context.rs`):
+
+```rust
+    #[test]
+    fn arc_05_context_from_map_env() {
+        let ctx = RuntimeContext::from_env(&full_env()).unwrap();
+
+        assert_eq!(ctx.paths.cwd, Some(PathBuf::from("/cwd")));
+        ...
+        let ctx = RuntimeContext::from_env(&MapEnv::default()).unwrap();
+        assert_eq!(ctx.paths.cwd, None);
+        ...
+```
+
+After (multi-herdr `40e144ac:crates/horch-core/src/runtime/context.rs`):
+
+```rust
+    #[test]
+    fn arc_05_context_from_map_env() {
+        let ctx = RuntimeContext::from_env(&full_env()).unwrap();
+        assert_full_paths(&ctx);
+        assert_full_bins(&ctx);
+        assert_full_settings(&ctx);
+        assert_full_inherited(&ctx);
+        assert_full_worker(&ctx);
+
+        let ctx = RuntimeContext::from_env(&MapEnv::default()).unwrap();
+        assert_default_paths_and_bins(&ctx);
+        assert_default_settings_and_rest(&ctx);
+    }
+```
+
+Each helper checks 1 part of the context. Every assertion stayed.
 
 ## Parser artifacts: not a function
 
 These findings pointed at a line that is not a function definition:
 
-- `peakLiveVariables` 9 / 7 labelled `#`: the line was a comment inside a dictionary literal in Python. The fix moved the comment above the declaration. No code changed.
-- `peakLiveVariables` 7 / 7 labelled `enumerate`: the line was a dictionary comprehension at module scope.
-- `peakLiveVariables` 7 / 7 labelled `draw_spray`: the line was a call site, not the definition. 2 structural rewrites of the real function failed. A tuple-packing attempt also failed.
+- `peakLiveVariables` 9 / 7 labelled `#`: the line was a comment inside a dictionary literal in Python. infinite-ruins `f1acbf8cc0` reworded the comment and moved it above the declaration. No code changed.
+- `peakLiveVariables` 7 / 7 labelled `enumerate`: the line was a dictionary comprehension at module scope. multi-herdr `db6e551d` names the list and builds the dictionary with `zip`.
+- `peakLiveVariables` 7 / 7 labelled `draw_spray`: the line was a call site, not the definition. 2 rewrites of the real function failed: a helper split (infinite-ruins `e01496f3`) and a tuple packing (infinite-ruins `8c7ff9f9`). The fix named the list that the call passed (infinite-ruins `5d08a62f6e`).
 
 Confirm the line first. Report a parser defect to the orchestrator with the file, the line and the metric.
