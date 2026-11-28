@@ -36,6 +36,7 @@ const REPO_ORIGINAL: &[&str] = &[
     "complexity-sweep",
     "creative-council",
     "data-migrations",
+    "game-highlight-reel",
     "game-juice",
     "game-overhaul-brief",
     "godot-build-verify",
@@ -462,6 +463,8 @@ const EXEMPT_FROM_TEXT_ONLY: &[&str] = &[
 ];
 
 const EXEMPT_FILES: &[&str] = &[
+    "game-highlight-reel/scripts/assemble_reel.py",
+    "game-highlight-reel/scripts/capture.sh",
     "godot-build-verify/scripts/godot-check.sh",
     "godot-build-verify/scripts/godot-run.sh",
     "godot-debug-levers/references/DebugBoot.gd",

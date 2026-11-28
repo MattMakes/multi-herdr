@@ -68,6 +68,7 @@ To refresh a copied skill:
 | [brand-identity](brand-identity/SKILL.md) | combined and rewritten |
 | [design-imagery](design-imagery/SKILL.md) | combined and rewritten |
 | [design-system](design-system/SKILL.md) | combined and rewritten |
+| [game-highlight-reel](game-highlight-reel/SKILL.md) | own text |
 | [game-juice](game-juice/SKILL.md) | own text |
 | [game-overhaul-brief](game-overhaul-brief/SKILL.md) | own text |
 | [incremental-game-design](incremental-game-design/SKILL.md) | own text |
