@@ -255,7 +255,7 @@ work. These commands are on your PATH:
                 "worker-{name}-{label} should end its horch note bullet exactly once"
             );
             assert_eq!(
-                trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
+                edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
                     .replace(note_end, &format!("{note_end}{skills_read}"))
                     .replace(
                         lifecycle_end,
@@ -265,7 +265,7 @@ work. These commands are on your PATH:
                     )
                     .replace(old_wait_words, new_wait_words)
                     .replace(old_wait_reply, new_wait_reply)
-                    .replace(old_scope_wait, new_scope_wait)), label == "idle"),
+                    .replace(old_scope_wait, new_scope_wait)), label == "idle")),
                 got,
                 "worker-{name}-{label} drifted outside the named sanctioned blocks"
             );
@@ -851,6 +851,18 @@ fn ctx_19_every_fleet_briefing_has_one_keep_list_block() {
     }
 }
 
+fn edit_tool_rule_block(expected: String) -> String {
+    let anchor = r####"- If horch tell fails, run it 1 more time. If it fails again, run
+"####;
+    let addition = r####"- Change a file with the Edit tool. Make a new file with the Write tool. Do not
+  change a file with python, sed -i, perl -i or a heredoc. Use a script only
+  for the same change in 10 files or more, and then test that each old text
+  exists before you replace it.
+"####;
+    assert_eq!(expected.matches(anchor).count(), 1);
+    expected.replace(anchor, &format!("{addition}{anchor}"))
+}
+
 fn fleet18_worker_blocks(mut expected: String) -> String {
     let was = r####"Communication and lifecycle (the `horch` command is on your PATH; these are
 "####;
@@ -1023,7 +1035,7 @@ Communication and lifecycle (the `horch` command is on your PATH; these are
     );
     expected = expected.replace(was, now);
     expected
-        .replace("{host}", &horch_core::project_notes::host_line())
+        .replace("{host}", &horch_core::project_notes::host_line(None))
         .replace("{project_facts}", "(No project facts recorded.)")
 }
 
@@ -1141,7 +1153,7 @@ scratch, or drop --reason instead.
     );
     expected = expected.replace(was, now);
     expected
-        .replace("{host}", &horch_core::project_notes::host_line())
+        .replace("{host}", &horch_core::project_notes::host_line(None))
         .replace("{project_facts}", "(No project facts recorded.)")
 }
 

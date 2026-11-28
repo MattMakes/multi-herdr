@@ -603,7 +603,7 @@ impl<'a> PaneWorker<'a> {
             &brief.task,
             &brief.session,
             &crate::project_notes::display(&ctx.paths.state_root, &ctx.paths.project()?)?,
-            &crate::project_notes::host_line(),
+            &crate::project_notes::host_line(ctx.inherited.shell.as_deref()),
         )
     }
 

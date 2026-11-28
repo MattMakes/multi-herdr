@@ -143,7 +143,7 @@ fn g56_facts_reach_claim_and_launch_context_and_are_project_scoped() {
     let claim = worker_ok(&h, &w, &["ledger", "claim"]);
     assert!(claim.contains("Use BSD sed"), "{claim}");
     let r = Roster::builtin().unwrap();
-    let host = horch_core::project_notes::host_line();
+    let host = horch_core::project_notes::host_line(None);
     let display = horch_core::project_notes::display(&h.state, &h.project).unwrap();
     let p = prompts::worker_prompt_with_context(
         &r,

@@ -43,7 +43,7 @@ pub fn worker_prompt(
         task,
         session,
         "(No project facts recorded.)",
-        &crate::project_notes::host_line(),
+        &crate::project_notes::host_line(None),
     )
 }
 
