@@ -37,6 +37,7 @@ const REPO_ORIGINAL: &[&str] = &[
     "creative-council",
     "data-migrations",
     "game-juice",
+    "game-overhaul-brief",
     "godot-build-verify",
     "godot-combat-system",
     "godot-cutscenes",

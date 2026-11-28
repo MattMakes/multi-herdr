@@ -555,6 +555,11 @@
       "verbatim": false
     },
     {
+      "name": "game-overhaul-brief",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "godot-2d-essentials",
       "copied_files": [
         "SKILL.md",
