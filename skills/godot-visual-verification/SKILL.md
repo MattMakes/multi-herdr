@@ -103,7 +103,7 @@ Check exit 0, then look at the output. `<out>.log` has the engine log.
   `override.cfg` for the run. With `aspect="keep"` the frame can be smaller than the window.
 - Movie frame N is log frame N+1: `CAPTURE frame=7` is movie frame 6.
 - 1 capture runs at a time for each user (exit 4). The log file names a `SCRIPT ERROR` (exit 3).
-- To stop a capture, run `kill "$(cat <out>.pid)"`. Never use `pkill`.
+- To stop a capture, run `kill "$(cat <out>.pid)"`. Never stop Godot by name.
 
 ## Pitfalls
 
