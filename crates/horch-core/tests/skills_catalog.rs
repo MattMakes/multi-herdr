@@ -470,6 +470,8 @@ const EXEMPT_FILES: &[&str] = &[
     "godot-debug-levers/references/DebugBoot.gd",
     "godot-debug-levers/references/DebugLevers.gd",
     "godot-hfr-hunt/scripts/hfr_bench.py",
+    "godot-visual-verification/scripts/capture.sh",
+    "godot-visual-verification/scripts/input_driver.gd",
     "ship-run/scripts/pr_body.sh",
     "ui-prop-tester/scripts/ui-prop-tester",
 ];

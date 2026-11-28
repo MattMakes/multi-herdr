@@ -1,9 +1,19 @@
 ---
 name: godot-visual-verification
-description: "Use when you changed a shader, material, sprite, HUD, menu, tween, particle or camera in a Godot game, or a screenshot is blank or frozen. Load before you report a look. Skip it and headless tests pass on a broken screen."
+description: "Use when you changed a shader, material, sprite, HUD, menu, tween, particle or camera in a Godot game, you need a screenshot or a `--write-movie` clip, or a capture is blank or frozen. Load before you report a look. Skip it and headless tests pass on a broken screen."
 ---
 
 # Visual verification
+
+## Do this first
+
+```sh
+bash "<skill-dir>/scripts/capture.sh" <project> res://main.tscn 5 /abs/out/clip.avi --inputs inputs.json
+bash "<skill-dir>/scripts/capture.sh" <project> res://main.tscn 2 /abs/out/shot.png --size 1280x720
+```
+
+`<skill-dir>` is the folder of this file. Then make 1 sheet with `frames.py` of skill `video-qa`.
+Read the sheet, not each frame. Use these scripts before you write a capture tool.
 
 Target engine: **Godot 4.7**. The GDScript block parses on 4.7.2. The Python scripts use the
 standard library only.
@@ -24,7 +34,6 @@ sees, and because a base-against-base control separates a real change from rende
 - A worker runs in a sandbox or headless and still needs real frames.
 
 ## When not to use
-
 - The change is pure logic with no visible output. Use `godot-test-loop` instead.
 - You need frame cost, not the look. Use `godot-perf-measure`.
 - You need art from scratch. Use `godot-pixel-art-pipeline`, then come back here to check it in game.
@@ -79,9 +88,22 @@ The anchor procedure: one reviewed set of before and after captures for one chan
     sprites and write "visual check not verified" in the report. Do not report a look as checked
     from headless output.
 
-## More procedures
+## Capture scripts
 
-8 more procedures moved to reference files. `## References` names each file and its use.
+`scripts/capture.sh --help` prints each option and exit code. Import the project first.
+Check exit 0, then look at the output. `<out>.log` has the engine log.
+- `.avi` records with Movie Maker. `.png` saves 1 lossless image at `<seconds>`.
+- `--inputs` plays a JSON list through `scripts/input_driver.gd`. `at` and `hold` are seconds:
+  `[{"at":0.5,"action":"ui_accept"}, {"at":1,"key":"Right","hold":0.8}, {"at":2,"click":[100,200]}]`.
+  The key names are Godot key names. `click` takes viewport coordinates.
+- Arguments after `--` go to the game, for example `-- --seed=7`. A capture flag of the game can
+  stop its key input: use `--inputs` and no such flag.
+- The run uses a private `HOME`, so the player's save is safe. Pass `--home <dir>` for a staged save.
+- Movie size comes from the project settings, not from `--resolution`. `--size` sets it in
+  `override.cfg` for the run. With `aspect="keep"` the frame can be smaller than the window.
+- Movie frame N is log frame N+1: `CAPTURE frame=7` is movie frame 6.
+- 1 capture runs at a time for each user (exit 4). The log file names a `SCRIPT ERROR` (exit 3).
+- To stop a capture, run `kill "$(cat <out>.pid)"`. Never use `pkill`.
 
 ## Pitfalls
 
@@ -100,33 +122,6 @@ The rows below are the ones that cost the most time.
 | 2 captures of 1 build differ by many pixels | Shaders and wind use wall-clock time | Zero the time inputs; take a base-against-base control |
 | Output files land inside the project or nowhere | Relative paths resolve from the project folder | Absolute output paths |
 
-## Artifacts to build
-
-- **Capture tool**: a `SceneTree` script with `--scene`, `--state`, `--seed`, `--frames`, `--out`
-  (absolute) and a quit watchdog. It saves a 1x viewport image and a window image per named shot.
-- **Demo arguments**: optional demo-scene arguments that stage a state. No arguments means no
-  change.
-- **Window id helper**: a tiny native helper that prints the window id of your own process for
-  the OS screen grab (on macOS, for `screencapture -l <id>`).
-- **Window lock**: an atomic directory lock (`mkdir`) with an owner file. Release it only inside
-  the branch that took it, and only if you own it.
-- **Visual gate script**: runs gate scenes windowed on each renderer, prints 1 `PASS`, `FAIL` or
-  `HANG` line per case with values, and has a per-run time limit.
-- **Capture queue**: a queue folder, a 3-line request file, and 1 runner outside the sandbox
-  (see `references/capture-queue.md`).
-- **Pixel diff**: `pixdiff.py` from `references/script-pixdiff.md`, changed-pixel counts with tolerance, box and diff mask.
-- **Contact sheet maker**: tiles labelled images into 1 sheet (ImageMagick `montage` or a short
-  script).
-- **UI harness**: builds named UI states from real-data fixtures for capture and for tests.
-- **Rect assert helpers and a settle helper**: test helpers for "no intersect", "inside parent",
-  "fits width" and "inside view".
-- **Word counter**: a headless tool that counts visible words per screen state.
-- **Text fit check**: `text_fit.py` from `references/script-text-fit.md`, and a JSON file of line kinds, limits and lines.
-- **Reduced-motion checklist**: 1 line per effect with its still form, kept in the effect plan.
-- **QA matrix**: a route library, a cell tool, find and shoot passes, and an analyzer with 1 check
-  per defect.
-- **Review note**: 1 line per committed image: what it shows, what reads, what does not.
-
 ## Related skills
 
 - `godot-test-loop`: the headless test loop. This skill hands each visual fault to it as a test.
@@ -135,26 +130,21 @@ The rows below are the ones that cost the most time.
 - `godot-pixel-art-pipeline`: makes the art, contrast rules and mockups that this skill checks in game.
 - `godot-safe-refactor`: behaviour identity proofs; this skill gives the pixel identity proof.
 - `godot-feature-seams-and-saves`: flags and prototype branches for alternate looks; scratch saves.
-- `godot-upgrade-tree-design`: the owner consult rule for mechanics; owner visual pick is the same rule
-  for looks.
+- `godot-upgrade-tree-design`: the owner consult rule for mechanics; owner visual pick is the same rule for looks.
 - `godot-release-and-store`: trailers and store media. It calls `references/fixed-seed-capture.md`, then owns clip selection, assembly and store deliverables.
 - `godot-fleet-game-dev`: locks, sandboxed workers and landing rules when many agents share 1 machine.
 - `godot-testing`: GUT and gdUnit4 basics for the layout and reduced-motion tests.
 
 ## References
 
-- `references/pitfalls.md`: the full pitfalls table. Read it when a capture, a gate or a UI test
-  does something you did not expect.
-- `references/visual-gate.md`: windowed visual gate and gate deflake. Read it when you build,
-  run or deflake the gate.
+- `references/pitfalls.md`: the full pitfalls table. Read it when a capture, a gate or a UI test does something you did not expect.
+- `references/visual-gate.md`: windowed visual gate and gate deflake. Read it when you build, run or deflake the gate.
 - `references/pixel-diff.md`: pixel diff with a noise floor. Read it when a change must look the same or change 1 area only.
 - `references/script-pixdiff.md`: the pixel diff script. Copy the block into a file.
-- `references/fixed-seed-capture.md`: fixed-seed capture, frame extraction and contact sheets.
+- `references/fixed-seed-capture.md`: fixed-seed capture, frame extraction, contact sheets, and the list of artifacts to build.
 - `references/capture-queue.md`: capture queue for windowless workers. Read it when a worker cannot open a window.
-- `references/ui-review.md`: UI state capture review, UI layout invariant tests, text fit check
-  and UI function first.
-- `references/script-text-fit.md`: the text fit script and an example input. Copy the block into
-  a file.
+- `references/ui-review.md`: UI state capture review, UI layout invariant tests, text fit check and UI function first.
+- `references/script-text-fit.md`: the text fit script and an example input. Copy the block into a file.
 - `references/reduced-motion.md`: reduced-motion coverage. Read it when a change adds or touches motion or a colour cue.
 - `references/qa-matrix.md`: visual QA matrix. Read it when an effect must read in every combination of settings.
 - `references/owner-visual-pick.md`: owner visual pick. Read it when the owner must choose between looks.
