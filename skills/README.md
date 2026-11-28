@@ -54,6 +54,7 @@ To refresh a copied skill:
 | [pre-flight](pre-flight/SKILL.md) | adapted |
 | [research-codebase](research-codebase/SKILL.md) | adapted |
 | [security-review](security-review/SKILL.md) | adapted |
+| [ship-run](ship-run/SKILL.md) | own text |
 | [skill-creator](skill-creator/SKILL.md) | verbatim |
 | [tdd](tdd/SKILL.md) | adapted |
 | [trace](trace/SKILL.md) | adapted |

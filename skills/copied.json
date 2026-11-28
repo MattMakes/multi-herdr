@@ -1609,6 +1609,11 @@
       "verbatim": false
     },
     {
+      "name": "ship-run",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "skill-creator",
       "copied_files": [
         "SKILL.md",

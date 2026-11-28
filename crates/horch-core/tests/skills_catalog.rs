@@ -69,6 +69,7 @@ const REPO_ORIGINAL: &[&str] = &[
     "rust-perf",
     "rust-testing",
     "rust-unsafe-review",
+    "ship-run",
     "sound-sourcing",
     "system-design",
     "ue-build-verify",
@@ -462,6 +463,7 @@ const EXEMPT_FILES: &[&str] = &[
     "godot-build-verify/scripts/godot-check.sh",
     "godot-build-verify/scripts/godot-run.sh",
     "godot-hfr-hunt/scripts/hfr_bench.py",
+    "ship-run/scripts/pr_body.sh",
     "ui-prop-tester/scripts/ui-prop-tester",
 ];
 
