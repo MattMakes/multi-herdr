@@ -33,6 +33,7 @@ const REPO_ORIGINAL: &[&str] = &[
     "blender-rigging",
     "blender-ue-pipeline",
     "comment-pruning",
+    "complexity-sweep",
     "creative-council",
     "data-migrations",
     "game-juice",

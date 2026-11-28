@@ -493,6 +493,11 @@
       "verbatim": false
     },
     {
+      "name": "complexity-sweep",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "create-plan",
       "copied_files": [
         "SKILL.md"
