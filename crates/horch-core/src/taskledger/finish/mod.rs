@@ -711,7 +711,10 @@ impl Attempt<'_> {
         if self.tools.codex.runs(&self.w) {
             format!("Set the working directory to {root} and run:")
         } else {
-            format!("Run: cd {} &&", PaneShell::Posix.quote(&root))
+            format!(
+                "Run `cd {}` alone first. Then run:",
+                PaneShell::Posix.quote(&root)
+            )
         }
     }
 }

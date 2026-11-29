@@ -1495,7 +1495,7 @@ fn a_passed_step_stands_until_the_tree_changes_and_after_the_land() {
     assert_eq!(
         r.message,
         format!(
-            "T-1: every finish step passed. Run: cd '{root}' && horch ledger done \"<summary>\""
+            "T-1: every finish step passed. Run `cd '{root}'` alone first. Then run: horch ledger done \"<summary>\""
         )
     );
     assert_eq!(r.stopped_at, None);
