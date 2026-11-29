@@ -5,7 +5,7 @@ description: Use when horch ledger complexity or the complexity-sweep finish ste
 
 # Complexity sweep
 
-The complexity-sweep finish step runs the project's analyzer on every function that your diff changes. TypeScript, JavaScript and Python go to the static analyzer with the nearest config. Rust goes to Clippy. GDScript goes to `scripts/godot/gdcomplexity.py`. This skill gives the shapes that cleared real findings on this machine. Longer before/after examples are in `references/examples.md`.
+The complexity-sweep finish step runs the project's analyzer on every function that your diff changes. TypeScript, JavaScript and Python go to the static analyzer with the nearest config. Rust goes to Clippy. GDScript goes to `scripts/godot/gdcomplexity.py`. This skill gives the shapes that clear findings. Longer synthetic before/after examples are in `references/examples.md`.
 
 ## 1. Workflow
 
@@ -22,21 +22,21 @@ The complexity-sweep finish step runs the project's analyzer on every function t
 
 ### scopeDepthRatio, scopeDepthWeightedLoc
 
-This is the most frequent finding: 161 of 335 visible findings. The cause is a callback or predicate with its own condition, loop or error handling, nested inside another function. Name it at module scope and pass its inputs.
+This is the most frequent finding. The cause is a callback or predicate with its own condition, loop or error handling, nested inside another function. Name it at module scope and pass its inputs.
 
 Bad:
 
 ```js
-page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
+form.on("change", e => { if (e.field.required) missing.delete(e.field.name); });
 ```
 
 Good:
 
 ```js
-function recordConsoleError(errors, message) {
-  if (message.type() === "error") errors.push(message.text());
+function clearMissing(missing, event) {
+  if (event.field.required) missing.delete(event.field.name);
 }
-page.on("console", recordConsoleError.bind(undefined, errors));
+form.on("change", clearMissing.bind(undefined, missing));
 ```
 
 The same shape applies to `page.evaluate` bodies, event handlers, `.map`/`.filter` predicates and returned closures.
@@ -48,10 +48,10 @@ Register tests at top level. Give each test 1 scenario. Put shared setup in name
 Bad:
 
 ```ts
-describe("allowlist", () => {
-  it("adds, updates, disables and removes repos", async () => {
-    entries = [...entries, alpha]; expect(roundTrip(entries)).toEqual(entries);
-    entries = entries.map(disable); expect(roundTrip(entries)).toEqual(entries);
+describe("cart", () => {
+  it("adds items, applies a coupon and empties", () => {
+    cart.add(pen); expect(cart.total()).toBe(150);
+    cart.applyCoupon("TEN"); expect(cart.total()).toBe(135);
   });
 });
 ```
@@ -59,8 +59,8 @@ describe("allowlist", () => {
 Good:
 
 ```ts
-it("adds a repo", () => expectRoundTrip([alpha]));
-it("disables a repo", () => expectRoundTrip([disable(alpha)]));
+it("cart adds an item", () => expect(cartWith(pen).total()).toBe(150));
+it("cart applies a coupon", () => expect(discounted(cartWith(pen)).total()).toBe(135));
 ```
 
 ### peakLiveVariables, variableSpan, halsteadEffort
@@ -70,17 +70,18 @@ Separate the work on 1 item from the traversal and the aggregation. Declare each
 Bad:
 
 ```js
-let best = null, bv = 0;
-for (let r = r0; r <= r1; r++) for (let c = 0; c < P.COLS; c++) {
-  const v = cellValue(c, r);
-  if (v > bv) { bv = v; best = { c, r }; }
+let longest = "", total = 0;
+for (const line of lines) for (const word of line.split(" ")) {
+  total += word.length;
+  if (word.length > longest.length) longest = word;
 }
 ```
 
 Good:
 
 ```js
-return visibleRows().flatMap(rowCells).reduce(better, fallback);
+const words = lines.flatMap(wordsOf);
+return { total: words.reduce(addLength, 0), longest: words.reduce(longer, "") };
 ```
 
 For variableSpan, move a declaration down to its first use, or pass only that phase's inputs to a named helper.
@@ -92,26 +93,26 @@ Build configuration and acquire or release resources in named operations. Keep t
 Bad:
 
 ```ts
-state.harness = await Harness.open(
-  await openNodeSqliteStorage(join(state.root, "pi-durable.sqlite")),
-  { registry, models: createFakeModels([]), clock, hooks: [/* 20 lines */] },
-);
+const chart = new Chart(canvas);
+chart.configure({ title: "Sales", series: sales.map(amountOf), axes: {/* 20 lines */} });
+chart.draw();
 ```
 
 Good:
 
 ```ts
-const storage = await openNodeSqliteStorage(storagePath(state.root));
-state.harness = await Harness.open(storage, harnessOptions(clock, registry));
+const chart = new Chart(canvas);
+chart.configure(salesOptions(sales));
+chart.draw();
 ```
 
 ### globalDataComplexity
 
 Pass state and dependencies as parameters. Do not read several module globals inside 1 function.
 
-Bad: `function seedQueue() { client.put(repository.name, SEEDS); }`
+Bad: `function sendInvoice() { mailer.send(customer.email, TEMPLATE); }`
 
-Good: `function seedQueue(client, repository, seeds) { client.put(repository.name, seeds); }`
+Good: `function sendInvoice(mailer, customer, template) { mailer.send(customer.email, template); }`
 
 ### essentialComplexity
 
@@ -120,17 +121,18 @@ Use a lookup table for cases that differ only in data. Keep each real exception 
 Bad:
 
 ```js
-if (u.id === "uplink") return uplinkGain(total);
-if (u.id === "smelter") return smelterGain();
-if (u.id.startsWith("com-")) return 0.7 * oneMoreBotGain(total);
+if (file.hidden) return "ghost";
+if (file.type === "image") return imageIcon(file);
+if (file.type === "folder") return folderIcon(file);
+return "page";
 ```
 
 Good:
 
 ```js
-const GAIN_BY_ID = { uplink: uplinkGain, smelter: smelterGain };
-if (u.id.startsWith("com-")) return 0.7 * oneMoreBotGain(total);
-return GAIN_BY_ID[u.id]?.(total) ?? 0;
+const ICON_BY_TYPE = new Map([["image", imageIcon], ["folder", folderIcon]]);
+if (file.hidden) return "ghost";
+return ICON_BY_TYPE.get(file.type)?.(file) ?? "page";
 ```
 
 ### Rust: clippy::cognitive_complexity, too_many_lines, too_many_arguments

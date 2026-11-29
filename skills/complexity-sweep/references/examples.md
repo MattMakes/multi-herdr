@@ -1,431 +1,632 @@
 # Complexity sweep: longer examples
 
-Each example is a real finding from a complexity-sweep gate on this machine. The value is the reported value over the threshold. Each excerpt names its repository, commit and file. "Before" is the source that matches the finding. "After" is read from the landed patch. A `...` line marks code that is left out.
+Every example is synthetic. The names and the domains are invented. Each TypeScript and JavaScript value is what the analyzer reports for the "Before" code with its default thresholds, as value over threshold. Use the thresholds of your nearest config. On the "After" code, the analyzer reports no finding at the error level.
 
-## Nested callback: scopeDepthRatio 2 / 1.5
+## Nested callback: scopeDepthRatio 1.8 / 1.5
 
-Before (pi-worker `358cbeb930:src/sandbox/transport.ts`):
-
-```ts
-export function kubectlExecSandboxCommand(namespace: string = DEFAULT_SANDBOX_NAMESPACE): SandboxCommandFactory {
-  return (podName, container) => [
-    "kubectl",
-    "exec",
-    "-i",
-    "-n",
-    namespace,
-    podName,
-    "-c",
-    container,
-    "--",
-    SANDBOX_PI_ENV_PATH,
-  ];
-}
-```
-
-After (pi-worker `55a6e2414f:src/sandbox/transport.ts`):
+Before:
 
 ```ts
-function kubectlExecArgv(namespace: string, podName: string, container: string): string[] {
-  return ["kubectl", "exec", "-i", "-n", namespace, podName, "-c", container, "--", SANDBOX_PI_ENV_PATH];
-}
-
-/** Production seam (spec §3.2): the daemon in the sandbox image, over `kubectl exec -i`. */
-export function kubectlExecSandboxCommand(namespace: string = DEFAULT_SANDBOX_NAMESPACE): SandboxCommandFactory {
-  return kubectlExecArgv.bind(undefined, namespace);
-}
-```
-
-## Nested callback inside a browser helper: scopeDepthRatio 3.341 / 1.5
-
-Before (infinite-ruins `ce71a33f84:design/prototype/feel/tools/measure.js`):
-
-```js
-function installAuto(opts) {
-  const P = window.__proto, S = P.S;
-  ...
-  function relGain(u) {
-    const total = P.totalRated(), n = S.bots.length;
-    ...
-  }
-  ...
-  function score(c, r) {
-    const hit = Math.pow(2, S.lv.stylus);
-    ...
-```
-
-After (infinite-ruins `5d2302185b:design/prototype/feel/tools/autoplayer.js`), with each inner function at module scope in its own file:
-
-```js
-function installAuto(opts) {
-  AUTO.opts = opts;
-  window.__log = { nonInt: [], popups: new Set(), stopAt: opts.stopAt || 0 };
-  window.__autoStep = autoStep;
+export function rowFormatter(separator: string = DEFAULT_SEPARATOR): RowFormatter {
+  return (cells) => {
+    const padded = cells.map(padCell);
+    if (padded.length === 0) return "";
+    return padded.join(separator) + "\n";
+  };
 }
 ```
 
-The caller (infinite-ruins `5d2302185b:design/prototype/feel/tools/measure.js`):
-
-```js
-function installAuto(page, opts) { return page.evaluate("installAuto(" + JSON.stringify(opts) + ")"); }
-```
-
-## Resource lifetime: scopeDepthRatio 1.533 / 1.5
-
-Before (pi-worker `358cbeb930:src/lock.ts`):
+After:
 
 ```ts
-export function acquireProcessLock(lockPath: string): ProcessLock {
-  const db = new DatabaseSync(lockPath, { timeout: 0 });
-  try {
-    db.exec("PRAGMA locking_mode = EXCLUSIVE");
-    db.exec("BEGIN EXCLUSIVE");
-  } catch (error) {
-    db.close();
-    if ((error as { errcode?: number }).errcode === SQLITE_BUSY) {
-      throw new LockHeldError(lockPath, { cause: error });
+function formatRow(separator: string, cells: string[]): string {
+  return cells.length === 0 ? "" : cells.map(padCell).join(separator) + "\n";
+}
+
+export function rowFormatter(separator: string = DEFAULT_SEPARATOR): RowFormatter {
+  return formatRow.bind(undefined, separator);
+}
+```
+
+`scopeDepthRatio` is now 1 in both functions. The inner function has a name, takes its inputs as parameters and sits at module scope.
+
+## Nested callback inside a browser helper: scopeDepthRatio 2.25 / 1.5
+
+Before:
+
+```js
+function watchCart(page, limit) {
+  return page.evaluate((max) => {
+    const rows = document.querySelectorAll(".cart-row");
+    function priceOf(row) {
+      const text = row.querySelector(".price").textContent;
+      return Number(text.replace("$", ""));
     }
-    throw error;
-  }
+    for (const row of rows) {
+      if (priceOf(row) > max) {
+        row.classList.add("over-limit");
+      }
+    }
+  }, limit);
+}
+```
 
-  let released = false;
+After, with each inner function at module scope in its own file:
+
+```js
+function priceOf(row) {
+  return Number(row.querySelector(".price").textContent.replace("$", ""));
+}
+
+function isOver(max, row) { return priceOf(row) > max; }
+
+function markRow(row) { row.classList.add("over-limit"); }
+
+function markCart(max) {
+  const rows = [...document.querySelectorAll(".cart-row")];
+  rows.filter(isOver.bind(undefined, max)).forEach(markRow);
+}
+```
+
+The caller loads that file into the page:
+
+```js
+async function watchCart(page, limit) {
+  await page.addScriptTag({ path: CART_HELPERS });
+  return page.evaluate("markCart(" + JSON.stringify(limit) + ")");
+}
+```
+
+`scopeDepthRatio` is now 1 or less in every function. A test can call each helper without `page.evaluate`.
+
+## Resource lifetime: scopeDepthRatio 1.5 / 1.5
+
+Before:
+
+```ts
+export async function openFeed(url: string): Promise<Feed> {
+  const socket = await connect(url);
+  const timer = setInterval(() => {
+    if (socket.idle()) {
+      socket.ping();
+    }
+  }, PING_MS);
+  try {
+    await socket.send(HELLO);
+  } catch (error) {
+    clearInterval(timer);
+    await socket.end();
+    throw new FeedError(url, { cause: error });
+  }
   return {
-    path: lockPath,
-    release() {
-      if (released) return;
-      released = true;
-      db.exec("ROLLBACK");
-      db.close();
+    url,
+    async stop() {
+      clearInterval(timer);
+      await socket.send(GOODBYE);
+      await socket.end();
     },
   };
 }
 ```
 
-After (pi-worker `55a6e2414f:src/lock.ts`):
+After:
 
 ```ts
-/** Starts an EXCLUSIVE transaction on `db`, or throws `LockHeldError` when another handle holds it. */
-function lockExclusive(db: DatabaseSync, lockPath: string): void {
-  const error = execOrError(db, "PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
-  if (error === undefined) return;
-  db.close();
-  const busy = (error as { errcode?: number }).errcode === SQLITE_BUSY;
-  throw busy ? new LockHeldError(lockPath, { cause: error }) : error;
-}
+function pingIfIdle(socket: Socket): void { if (socket.idle()) socket.ping(); }
 
-function heldLock(db: DatabaseSync, lockPath: string): ProcessLock {
-  let released = false;
-  ...
-}
-...
-export function acquireProcessLock(lockPath: string): ProcessLock {
-  const db = new DatabaseSync(lockPath, { timeout: 0 });
-  lockExclusive(db, lockPath);
-  return heldLock(db, lockPath);
-}
-```
+class LiveFeed implements Feed {
+  readonly #timer: Timer;
 
-`lockExclusive` owns the failure handling. `heldLock` owns the release.
-
-## Setup and orchestration: maintainabilityIndex 49.65 / 60, variableSpan 32 / 20
-
-Before (pi-worker `358cbeb930:src/models.ts`):
-
-```ts
-export function createOmlxModels(env: OmlxEnv = process.env): MutableModels {
-  const baseUrl = env.LITELLM_BASE_URL ?? DEFAULT_LITELLM_BASE_URL;
-  const provider = createProvider<"openai-completions">({
-    id: OMLX_PROVIDER_ID,
-    name: "oMLX via LiteLLM",
-    baseUrl,
-    auth: {
-    ...
-    models: [
-    ...
-    api: openAICompletionsApi(),
-  });
-
-  const models = createModels();
-  models.setProvider(provider);
-  return models;
-}
-```
-
-After (pi-worker `55a6e2414f:src/models.ts`):
-
-```ts
-function omlxProvider(env: OmlxEnv): Provider {
-  const baseUrl = env.LITELLM_BASE_URL ?? DEFAULT_LITELLM_BASE_URL;
-  return createProvider<"openai-completions">({
-    id: OMLX_PROVIDER_ID,
-    name: "oMLX via LiteLLM",
-    baseUrl,
-    auth: omlxAuth(env),
-    models: [omlxModel(baseUrl)],
-    api: openAICompletionsApi(),
-  });
-}
-
-/** Models with 1 provider: oMLX through LiteLLM (spec §1.2). */
-export function createOmlxModels(env: OmlxEnv = process.env): MutableModels {
-  const models = createModels();
-  models.setProvider(omlxProvider(env));
-  return models;
-}
-```
-
-## Fake with state and methods in 1 closure: variableSpan 116 / 35, scopeDepthWeightedLoc 248 / 70
-
-Before (pi-worker `358cbeb930:test/fakes/fake-models.ts`):
-
-```ts
-export function createFakeModels(scriptedTurns: readonly ScriptedTurn[]): FakeModels {
-  const queue = [...scriptedTurns];
-  const requests: TranscriptContext[] = [];
-  let toolCallCount = 0;
-  ...
-  const stream = (
-    ...
-    const step = queue.shift();
-    ...
-```
-
-After (pi-worker `55a6e2414f:test/fakes/fake-models.ts`):
-
-```ts
-/** The scripted turns, consumed 1 per request. */
-class FakeScript {
-  readonly requests: TranscriptContext[] = [];
-  readonly #queue: ScriptedTurn[];
-  #toolCallCount = 0;
-  ...
-  #nextTurn(context: TranscriptContext): FakeTurn {
-    const index = this.requests.push(context) - 1;
-    const step = this.#queue.shift();
-    if (step === undefined) return { error: `fake model: no scripted turn left for request ${index}` };
-    return typeof step === "function" ? step(context, index) : step;
+  constructor(readonly url: string, private readonly socket: Socket) {
+    this.#timer = setInterval(pingIfIdle, PING_MS, socket);
   }
-  ...
-}
-...
-export function createFakeModels(scriptedTurns: readonly ScriptedTurn[]): FakeModels {
-  const script = new FakeScript(scriptedTurns);
-  const models = createModels();
-  models.setProvider(fakeProvider(script));
-  ...
-```
 
-When a factory returns an object whose methods share mutable state, use a class or a named state object.
-
-## Multi-phase test: abcScore 36.14 / 30, halsteadEffort 1.329e+04 / 10000
-
-Before (pi-worker `49ad95675b:test/config-and-skills.test.ts`):
-
-```ts
-  it("adds, updates, disables and removes repos while keeping the header comments", async () => {
-    const header = (await readFile(join(REPO_ROOT, ALLOWLIST_PATH), "utf8")).split("repos:")[0]!;
-    let entries: AllowlistEntry[] = [];
-
-    entries = [...entries, { repo: "MattMakes/alpha", enabled: true, notes: "small TS lib" }];
-    entries = [...entries, { repo: "MattMakes/beta.js", enabled: true }];
-    let raw = serializeAllowlistYaml(entries);
-    expect(raw.startsWith(header)).toBe(true);
-    ...
-    entries = entries.map((e) => (e.repo === "MattMakes/alpha" ? { ...e, enabled: false, notes: "paused: flaky CI" } : e));
-    ...
-    entries = entries.filter((e) => e.repo !== "MattMakes/beta.js");
-    ...
-```
-
-After (pi-worker `890119e6a1:test/config-and-skills.test.ts`):
-
-```ts
-/** Serializes `entries`, checks the header and returns the entries parsed back. */
-async function roundTrip(entries: AllowlistEntry[]): Promise<AllowlistEntry[]> {
-  const raw = serializeAllowlistYaml(entries);
-  expect(raw.startsWith(await committedHeader())).toBe(true);
-  return parseAllowlistYaml(raw);
-}
-...
-it("adds repos and keeps the header comments", async () => {
-  expect(await roundTrip([ALPHA, BETA])).toEqual([ALPHA, BETA]);
-});
-...
-it("removes a repo", async () => {
-  const entries = await roundTrip([ALPHA_PAUSED]);
-  expect(entries).toEqual([ALPHA_PAUSED]);
-  expect(isRepoEnabled(entries, "MattMakes/beta.js")).toBe(false);
-});
-```
-
-## Describe wrapper: scopeDepthWeightedLoc 171 / 70
-
-Before (pi-worker `358cbeb930:test/harness-pienv.test.ts`):
-
-```ts
-describe("pi-durable Harness with pi-env over the local sandboxCommand seam", () => {
-  let lock: ProcessLock | undefined;
-  let sandbox: SandboxExecutionEnv | undefined;
-
-  afterEach(async () => {
-  ...
-  it("runs read and bash through pi-env, then reopens and resumes the same conversation", async () => {
-    const stateDir = join(root, "state");
-    ...
-```
-
-After (pi-worker `55a6e2414f:test/harness-pienv.test.ts`), with `afterEach` and `it` at top level:
-
-```ts
-/** Second process: reopen the same SQLite file and resume. */
-async function secondProcess(workspace: Workspace, fake: FakeModels, env: ExecutionEnv, first: FirstRun) {
-  const harness = await openHarness(workspace.dbPath, fake, env);
-  harness.resume();
-  await expectNewRun(await expectStoredConversation(harness, first.conversationId), first.submissionId, fake);
-  await harness.close(context);
-}
-...
-it("Harness runs read and bash through pi-env, then reopens and resumes the same conversation", async () => {
-  const workspace = await createWorkspace();
-  const env = startProcess(workspace);
-  const fake = scriptedModels();
-  const first = await firstProcess(workspace, fake, env);
-  expectSandboxToolResults(fake, workspace.workDir);
-  await secondProcess(workspace, fake, env, first);
-});
-```
-
-## Iteration and aggregation: halsteadEffort 8756 / 5000
-
-Before (infinite-ruins `4a1831afe9:design/prototype/feel/tools/measure.js`):
-
-```js
-function longestGap(times) {
-  const t = [0, ...times.filter(x => x < WINDOW), WINDOW];
-  let gap = 0, at = "";
-  for (let k = 1; k < t.length; k++) if (t[k] - t[k - 1] > gap) { gap = t[k] - t[k - 1]; at = t[k - 1].toFixed(1) + "-" + t[k].toFixed(1); }
-  return { gap, at };
-}
-```
-
-After (infinite-ruins `5d2302185b:design/prototype/feel/tools/measure.js`):
-
-```js
-function inWindow(x) { return x < WINDOW; }
-function gapTo(x, k) { return { gap: this[k] - x, at: x.toFixed(1) + "-" + this[k].toFixed(1) }; }   // this: the next times
-function wider(a, b) { return b.gap > a.gap ? b : a; }
-function longestGap(times) {
-  const t = [0, ...times.filter(inWindow), WINDOW];
-  return t.slice(0, -1).map(gapTo, t.slice(1)).reduce(wider, { gap: 0, at: "" });
-}
-```
-
-## Iteration and aggregation: peakLiveVariables 9 / 7
-
-Before (infinite-ruins `4a1831afe9:design/prototype/feel/tools/measure.js`):
-
-```js
-async function pace(browser, errors) {
-  const runs = Number(ARG || 13), out = [];
-  for (let i = 0; i < runs; i++) {
-    const seed = SEED0 + i, before = errors.length;
-    const page = await open(browser, errors, seed);
-    ...
-    await page.context().close();
+  async abort(error: unknown): Promise<never> {
+    clearInterval(this.#timer);
+    await this.socket.end();
+    throw new FeedError(this.url, { cause: error });
   }
-  ...
-```
 
-After (infinite-ruins `5d2302185b:design/prototype/feel/tools/measure.js`):
-
-```js
-async function paceRun(browser, errors, seed) {
-  const before = errors.length, page = await open(browser, errors, seed);
-  ...
-  await page.context().close();
-  return runRow(seed, errors.length - before, r);
+  async stop(): Promise<void> {
+    clearInterval(this.#timer);
+    await this.socket.send(GOODBYE);
+    await this.socket.end();
+  }
 }
-...
-async function pace(browser, errors) {
-  const seeds = Array.from({ length: Number(ARG || 13) }, seedAt);
-  const out = await paceRuns(browser, errors, seeds);
-  return { summary: summarize(out, errors), runs: out };
+
+export async function openFeed(url: string): Promise<Feed> {
+  const socket = await connect(url);
+  const feed = new LiveFeed(url, socket);
+  await socket.send(HELLO).catch(feed.abort.bind(feed));
+  return feed;
 }
 ```
 
-`paceRuns` recurses, and that recursion is not a shape to copy. Keep the I/O sequential. Do not replace a bounded loop with unbounded concurrency to lower a score.
+`scopeDepthRatio` is now at most 1 in every function. `abort` owns the failure handling. `stop` owns the normal release.
 
-## Policy dispatch: scopeDepthRatio 1.6 / 1.5
+## Setup and orchestration: maintainabilityIndex 50.31 / 60, variableSpan 22 / 20
 
-Before (infinite-ruins `1afc3a8103:design/prototype/feel/tools/autoplayer.js`):
+Before:
 
-```js
-function specialGain(u, total) {   // nodes the sim values by a rule, not by the income change
-  const P = P_();
-  if (u.id.startsWith("com-")) return 0.7 * oneMoreBotGain(total);
-  if (u.id === "uplink") return P.S.bots.length < P.fleetCap() ? 0.02 : 0.9 * oneMoreBotGain(total);
-  if (u.id === "smelter") return P.alloyRated() > 0 ? 0.5 * 0.5 : 0;
-  return null;
+```ts
+export function drawSalesChart(canvas: Canvas, sales: Sale[]): Chart {
+  const months = monthNames(sales);
+  const options = {
+    title: { text: "Sales by month", align: "center", size: 18 },
+    legend: { position: "bottom", visible: sales.length > 1 },
+    axes: {
+      x: {
+        labels: months,
+        grid: false,
+        rotate: months.length > 6 ? 45 : 0,
+      },
+      y: {
+        min: 0,
+        max: Math.max(...sales.map(amountOf)) * 1.1,
+        ticks: 5,
+        format: formatMoney,
+      },
+    },
+    series: [{ kind: "bar", values: sales.map(amountOf), color: "teal" }],
+    animation: { enabled: true, duration: 300 },
+  };
+
+  const chart = new Chart(canvas);
+  chart.configure(options);
+  chart.draw();
+  return chart;
 }
 ```
 
-After (infinite-ruins `5d2302185b:design/prototype/feel/tools/autoplayer.js`):
+After:
 
-```js
-function commissionGain(total) { return 0.7 * oneMoreBotGain(total); }
-function uplinkGain(total) { return P_().S.bots.length < P_().fleetCap() ? 0.02 : 0.9 * oneMoreBotGain(total); }
-function smelterGain() { return P_().alloyRated() > 0 ? 0.5 * 0.5 : 0; }
-const SPECIAL_GAIN = { commission: commissionGain, uplink: uplinkGain, smelter: smelterGain };
-function specialGain(u, total) {
-  const rule = SPECIAL_GAIN[u.id.startsWith("com-") ? "commission" : u.id];
-  return rule ? rule(total) : null;
+```ts
+function salesAxes(sales: Sale[]): Axes {
+  const labels = monthNames(sales);
+  const x = { labels, grid: false, rotate: labels.length > 6 ? 45 : 0 };
+  const y = { min: 0, max: Math.max(...sales.map(amountOf)) * 1.1, ticks: 5, format: formatMoney };
+  return { x, y };
+}
+
+function salesOptions(sales: Sale[]): ChartOptions {
+  return {
+    ...SALES_STYLE,
+    legend: { position: "bottom", visible: sales.length > 1 },
+    axes: salesAxes(sales),
+    series: [{ kind: "bar", values: sales.map(amountOf), color: "teal" }],
+  };
+}
+
+export function drawSalesChart(canvas: Canvas, sales: Sale[]): Chart {
+  const chart = new Chart(canvas);
+  chart.configure(salesOptions(sales));
+  chart.draw();
+  return chart;
 }
 ```
 
-## Rust test assertions: clippy::cognitive_complexity 65 / 25
+The lowest `maintainabilityIndex` is now 68.3, and `variableSpan` is at most 5. `SALES_STYLE` holds the title and the animation, which do not depend on the input. `drawSalesChart` keeps only the sequence of steps.
 
-`arc_05_context_from_map_env` held every assertion in 1 test body.
+## Fake with state and methods in 1 closure: variableSpan 25 / 20, scopeDepthRatio 1.71 / 1.5
 
-Before (multi-herdr `40e144ac^:crates/horch-core/src/runtime/context.rs`):
+Before:
 
-```rust
-    #[test]
-    fn arc_05_context_from_map_env() {
-        let ctx = RuntimeContext::from_env(&full_env()).unwrap();
+```ts
+export function createFakeStore(clock: Clock): FakeStore {
+  const entries = new Map<string, Entry>();
+  let hits = 0;
+  let misses = 0;
 
-        assert_eq!(ctx.paths.cwd, Some(PathBuf::from("/cwd")));
-        ...
-        let ctx = RuntimeContext::from_env(&MapEnv::default()).unwrap();
-        assert_eq!(ctx.paths.cwd, None);
-        ...
-```
-
-After (multi-herdr `40e144ac:crates/horch-core/src/runtime/context.rs`):
-
-```rust
-    #[test]
-    fn arc_05_context_from_map_env() {
-        let ctx = RuntimeContext::from_env(&full_env()).unwrap();
-        assert_full_paths(&ctx);
-        assert_full_bins(&ctx);
-        assert_full_settings(&ctx);
-        assert_full_inherited(&ctx);
-        assert_full_worker(&ctx);
-
-        let ctx = RuntimeContext::from_env(&MapEnv::default()).unwrap();
-        assert_default_paths_and_bins(&ctx);
-        assert_default_settings_and_rest(&ctx);
+  const read = (key: string): string | undefined => {
+    const entry = entries.get(key);
+    if (entry === undefined || entry.expires <= clock.now()) {
+      entries.delete(key);
+      misses += 1;
+      return undefined;
     }
+    hits += 1;
+    return entry.value;
+  };
+
+  const write = (key: string, value: string, ttl: number): void => {
+    if (ttl <= 0) {
+      throw new Error("fake store: ttl must be positive");
+    }
+    entries.set(key, { value, expires: clock.now() + ttl });
+  };
+
+  return {
+    read,
+    write,
+    stats: () => ({ hits, misses, size: entries.size }),
+  };
+}
 ```
 
-Each helper checks 1 part of the context. Every assertion stayed.
+After:
+
+```ts
+function requirePositive(ttl: number): void { if (ttl <= 0) throw new Error("fake store: ttl must be positive"); }
+
+class MemoryStore implements FakeStore {
+  readonly #entries = new Map<string, Entry>();
+  #hits = 0;
+  #misses = 0;
+
+  constructor(private readonly clock: Clock) {}
+
+  read(key: string): string | undefined {
+    const value = this.#live(key)?.value;
+    this.#count(value !== undefined);
+    return value;
+  }
+
+  write(key: string, value: string, ttl: number): void {
+    requirePositive(ttl);
+    this.#entries.set(key, { value, expires: this.clock.now() + ttl });
+  }
+
+  stats(): StoreStats {
+    return { hits: this.#hits, misses: this.#misses, size: this.#entries.size };
+  }
+
+  #count(hit: boolean): void {
+    this.#hits += Number(hit);
+    this.#misses += Number(!hit);
+  }
+
+  #live(key: string): Entry | undefined {
+    const entry = this.#entries.get(key);
+    if (entry && entry.expires > this.clock.now()) return entry;
+    this.#entries.delete(key);
+    return undefined;
+  }
+}
+
+export function createFakeStore(clock: Clock): FakeStore {
+  return new MemoryStore(clock);
+}
+```
+
+`variableSpan` is now at most 3, and `scopeDepthRatio` is at most 1.25. When a factory returns an object whose methods share mutable state, use a class or a named state object.
+
+## Multi-phase test: abcScore 41.19 / 30, halsteadEffort 1.983e+04 / 10000
+
+Before:
+
+```ts
+it("adds items, applies a coupon, rejects a bad coupon and empties the cart", () => {
+  const cart = new Cart();
+  cart.add("pen", 2, 150);
+  cart.add("book", 1, 1200);
+  expect(cart.lines.length).toBe(2);
+  expect(cart.total()).toBe(2 * 150 + 1200);
+  expect(cart.lines[0]!.name).toBe("pen");
+
+  const before = cart.total();
+  cart.applyCoupon("TEN");
+  expect(cart.total()).toBe(before - before / 10);
+  expect(cart.coupon).toBe("TEN");
+  expect(cart.messages).toEqual(["coupon TEN applied"]);
+
+  const discounted = cart.total();
+  expect(() => cart.applyCoupon("OLD")).toThrow("expired");
+  expect(cart.total()).toBe(discounted);
+  expect(cart.coupon).toBe("TEN");
+  expect(cart.messages.length).toBe(2);
+
+  cart.remove("pen");
+  expect(cart.total()).toBe(1200 - 1200 / 10);
+  cart.clear();
+  expect(cart.lines).toEqual([]);
+  expect(cart.total()).toBe(0);
+  expect(cart.coupon).toBe(undefined);
+});
+```
+
+After:
+
+```ts
+function filledCart(): Cart {
+  const cart = new Cart();
+  cart.add("pen", 2, 150);
+  cart.add("book", 1, 1200);
+  return cart;
+}
+
+function discountedCart(): Cart {
+  const cart = filledCart();
+  cart.applyCoupon("TEN");
+  return cart;
+}
+
+it("adds items", () => {
+  const cart = filledCart();
+  expect(cart.lines.map(lineName)).toEqual(["pen", "book"]);
+  expect(cart.total()).toBe(1500);
+});
+
+it("applies a coupon", () => {
+  const cart = discountedCart();
+  expect(cart.total()).toBe(1350);
+  expect(cart.coupon).toBe("TEN");
+  expect(cart.messages).toEqual(["coupon TEN applied"]);
+});
+
+it("rejects an expired coupon and keeps the first one", () => {
+  const cart = discountedCart();
+  expect(cart.applyCoupon.bind(cart, "OLD")).toThrow("expired");
+  expect(cart.total()).toBe(1350);
+  expect(cart.coupon).toBe("TEN");
+  expect(cart.messages.length).toBe(2);
+});
+
+it("keeps the coupon when an item is removed", () => {
+  const cart = discountedCart();
+  cart.remove("pen");
+  expect(cart.total()).toBe(1080);
+});
+
+it("clears the items and the coupon", () => {
+  const cart = discountedCart();
+  cart.clear();
+  expect(cart.lines).toEqual([]);
+  expect(cart.total()).toBe(0);
+  expect(cart.coupon).toBe(undefined);
+});
+```
+
+The highest `abcScore` is now 11.05, and the highest `halsteadEffort` is 892. Each test has 1 scenario and starts from a named fixture. Every check stayed.
+
+## Describe wrapper: scopeDepthRatio 1.95 / 1.5, variableSpan 22 / 20
+
+Before:
+
+```ts
+describe("recipe search", () => {
+  let index: RecipeIndex;
+
+  beforeEach(() => {
+    index = new RecipeIndex();
+    for (const name of ["apple pie", "apple tart", "plum cake"]) {
+      index.add({ name, minutes: name.length * 5 });
+    }
+  });
+
+  it("finds recipes by word", () => {
+    const found = index.find("apple");
+    expect(found.length).toBe(2);
+    expect(found[0]!.name).toBe("apple pie");
+  });
+
+  describe("with a time limit", () => {
+    it("drops slow recipes", () => {
+      const found = index.find("apple", { maxMinutes: 45 });
+      expect(found.map((r) => r.name)).toEqual(["apple pie"]);
+    });
+
+    it("returns nothing when all are slow", () => {
+      const found = index.find("apple", { maxMinutes: 10 });
+      expect(found).toEqual([]);
+    });
+  });
+});
+```
+
+After:
+
+```ts
+function recipe(name: string): Recipe {
+  return { name, minutes: name.length * 5 };
+}
+
+function names(recipes: Recipe[]): string[] {
+  return recipes.map(nameOf);
+}
+
+function filledIndex(): RecipeIndex {
+  return RecipeIndex.from(["apple pie", "apple tart", "plum cake"].map(recipe));
+}
+
+it("recipe search finds recipes by word", () => {
+  expect(names(filledIndex().find("apple"))).toEqual(["apple pie", "apple tart"]);
+});
+
+it("recipe search with a time limit drops slow recipes", () => {
+  expect(names(filledIndex().find("apple", { maxMinutes: 45 }))).toEqual(["apple pie"]);
+});
+
+it("recipe search with a time limit returns nothing when all are slow", () => {
+  expect(filledIndex().find("apple", { maxMinutes: 10 })).toEqual([]);
+});
+```
+
+`scopeDepthRatio` is now 1 in every function. The tests register at top level, and each test name carries the group name. A fixture builder replaces the shared variable and `beforeEach`.
+
+## Iteration and aggregation: scopeDepthRatio 2.33 / 1.5, halsteadEffort 1.056e+04 / 10000
+
+Before:
+
+```js
+function wordStats(lines) {
+  let words = 0, letters = 0, longest = "";
+  for (const line of lines) {
+    for (const word of line.split(" ")) {
+      if (word !== "") {
+        words += 1;
+        letters += word.length;
+        if (word.length > longest.length) longest = word;
+      }
+    }
+  }
+  const mean = words === 0 ? 0 : Math.round((letters / words) * 10) / 10;
+  return { words, letters, longest, mean, perLine: lines.length === 0 ? 0 : Math.round(words / lines.length) };
+}
+```
+
+After:
+
+```js
+function wordsOf(line) { return line.split(" ").filter(Boolean); }
+function longer(a, b) { return b.length > a.length ? b : a; }
+function rounded(total, count, scale) { return count === 0 ? 0 : Math.round((total / count) * scale) / scale; }
+function wordStats(lines) {
+  const all = lines.flatMap(wordsOf);
+  const letters = all.join("").length;
+  return {
+    words: all.length,
+    letters,
+    longest: all.reduce(longer, ""),
+    mean: rounded(letters, all.length, 10),
+    perLine: rounded(all.length, lines.length, 1),
+  };
+}
+```
+
+`halsteadEffort` of `wordStats` is now 1049. The traversal, the comparison and the rounding each have a name.
+
+## Iteration with I/O: peakLiveVariables 9 / 7, scopeDepthRatio 1.75 / 1.5
+
+Before:
+
+```js
+async function backup(files, target) {
+  const started = Date.now(), done = [], failed = [];
+  let bytes = 0;
+  for (const file of files) {
+    const data = await read(file);
+    const sum = checksum(data);
+    const copy = target + "/" + file;
+    await write(copy, data);
+    const written = checksum(await read(copy));
+    if (written === sum) { done.push(file); bytes += data.length; }
+    else failed.push({ file, sum, written });
+  }
+  return { done, failed, bytes, seconds: (Date.now() - started) / 1000 };
+}
+```
+
+After:
+
+```js
+async function copyFile(file, target) {
+  const copy = target + "/" + file;
+  const data = await read(file);
+  await write(copy, data);
+  return { file, bytes: data.length, sum: checksum(data), written: checksum(await read(copy)) };
+}
+
+async function copyFiles(files, target) {
+  const copies = [];
+  for (const file of files) copies.push(await copyFile(file, target));
+  return copies;
+}
+
+function matches(copy) { return copy.sum === copy.written; }
+function differs(copy) { return !matches(copy); }
+function addBytes(total, copy) { return total + copy.bytes; }
+function fileOf(copy) { return copy.file; }
+function mismatch({ file, sum, written }) { return { file, sum, written }; }
+
+function report(copies, seconds) {
+  const good = copies.filter(matches);
+  const failed = copies.filter(differs).map(mismatch);
+  return { done: good.map(fileOf), failed, bytes: good.reduce(addBytes, 0), seconds };
+}
+
+async function backup(files, target) {
+  const started = Date.now();
+  const copies = await copyFiles(files, target);
+  return report(copies, (Date.now() - started) / 1000);
+}
+```
+
+`peakLiveVariables` is now at most 4. Keep the I/O sequential, as `copyFiles` does. Do not replace a bounded loop with unbounded concurrency to lower a score.
+
+## Policy dispatch: essentialComplexity 5 / 4
+
+Before:
+
+```js
+function iconFor(file) {
+  if (file.hidden) {
+    return "ghost";
+  }
+  if (file.type === "image") {
+    return file.width > file.height ? "landscape" : "portrait";
+  }
+  if (file.type === "audio") {
+    return "note";
+  }
+  if (file.type === "folder") {
+    return file.count === 0 ? "folder-empty" : "folder";
+  }
+  return "page";
+}
+```
+
+After:
+
+```js
+function imageIcon(file) { return file.width > file.height ? "landscape" : "portrait"; }
+function audioIcon() { return "note"; }
+function folderIcon(file) { return file.count === 0 ? "folder-empty" : "folder"; }
+function pageIcon() { return "page"; }
+const ICON_BY_TYPE = new Map([["image", imageIcon], ["audio", audioIcon], ["folder", folderIcon]]);
+function iconFor(file) {
+  if (file.hidden) return "ghost";
+  const icon = ICON_BY_TYPE.get(file.type) ?? pageIcon;
+  return icon(file);
+}
+```
+
+`essentialComplexity` of `iconFor` is now 2. The table holds the cases that differ only in their rule. The real exception, `hidden`, stays an explicit branch.
+
+## Rust test assertions: clippy::cognitive_complexity
+
+Each assertion macro expands to a branch, so a test with many inline assertions goes over the threshold.
+
+Before:
+
+```rust
+#[test]
+fn settings_load_from_file_and_defaults() {
+    let settings = Settings::parse(FULL_FILE).unwrap();
+    assert_eq!(settings.window.width, 1280);
+    assert_eq!(settings.window.height, 720);
+    assert_eq!(settings.audio.volume, 80);
+    assert!(!settings.audio.muted);
+    ...
+
+    let settings = Settings::parse("").unwrap();
+    assert_eq!(settings.window.width, 800);
+    ...
+}
+```
+
+After:
+
+```rust
+#[test]
+fn settings_load_from_file_and_defaults() {
+    let settings = Settings::parse(FULL_FILE).unwrap();
+    assert_full_window(&settings);
+    assert_full_audio(&settings);
+
+    let settings = Settings::parse("").unwrap();
+    assert_default_window(&settings);
+    assert_default_audio(&settings);
+}
+```
+
+The branches move out of the test body. Each helper checks 1 part of the settings. Every assertion stayed. A `...` line marks assertions that are left out.
 
 ## Parser artifacts: not a function
 
-These findings pointed at a line that is not a function definition:
+A finding can point at a line that is not a function definition:
 
-- `peakLiveVariables` 9 / 7 labelled `#`: the line was a comment inside a dictionary literal in Python. infinite-ruins `f1acbf8cc0` reworded the comment and moved it above the declaration. No code changed.
-- `peakLiveVariables` 7 / 7 labelled `enumerate`: the line was a dictionary comprehension at module scope. multi-herdr `db6e551d` names the list and builds the dictionary with `zip`.
-- `peakLiveVariables` 7 / 7 labelled `draw_spray`: the line was a call site, not the definition. 2 rewrites of the real function failed: a helper split (infinite-ruins `e01496f3`) and a tuple packing (infinite-ruins `8c7ff9f9`). The fix named the list that the call passed (infinite-ruins `5d08a62f6e`).
+- `peakLiveVariables` labelled `#`: the line is a comment inside a Python dictionary literal. Move the comment above the declaration. No code changes.
+- `peakLiveVariables` labelled `enumerate`: the line is a dictionary comprehension at module scope. Name the list and build the dictionary with `zip`.
+- `peakLiveVariables` labelled with a function name: the line is a call site, not the definition. A rewrite of the named function does not clear it. Name the list that the call passes.
 
 Confirm the line first. Report a parser defect to the orchestrator with the file, the line and the metric.
