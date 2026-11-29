@@ -2449,9 +2449,17 @@ fn worktree_holds(ctx: &RuntimeContext, c: &Claimed, run: &Run, file: &str) -> b
     }
 }
 
+const REVIEWERS: [&str; 5] = [
+    "codex-reviewer",
+    "architect-reviewer",
+    "godot-code-reviewer",
+    "rust-reviewer",
+    "swift-reviewer",
+];
+
 pub(super) fn reviewers_down(ctx: &RuntimeContext) -> Vec<(String, String)> {
     let roster = super::load_roster_unwarned(ctx, None).ok();
-    ["codex-reviewer", "architect-reviewer"]
+    REVIEWERS
         .into_iter()
         .filter_map(|p| {
             let why = match roster.as_ref().and_then(|r| r.get(p)) {
@@ -3079,6 +3087,23 @@ mod tests {
     use horch_core::taskledger::workers::{self, NewWorker};
     use horch_core::taskledger::Store;
     use std::path::Path;
+
+    #[test]
+    fn a_domain_reviewer_without_its_harness_is_down() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = MapEnv::new(dir.path())
+            .with("HOME", &dir.path().to_string_lossy())
+            .with("PATH", &dir.path().to_string_lossy())
+            .with("HORCH_CLAUDE_BIN", "no-such-claude");
+        let ctx = RuntimeContext::from_env(&env).unwrap();
+        let down: Vec<String> = super::reviewers_down(&ctx)
+            .into_iter()
+            .map(|(persona, _)| persona)
+            .collect();
+        for persona in ["godot-code-reviewer", "rust-reviewer", "swift-reviewer"] {
+            assert!(down.iter().any(|d| d == persona), "{persona}: {down:?}");
+        }
+    }
 
     #[test]
     fn trf_45_run_new_writes_the_orchestrator_harness() {
