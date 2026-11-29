@@ -96,7 +96,7 @@ esac
 export CAPTURE_INPUTS="$INPUTS" CAPTURE_FPS="$FPS"
 if [ $# -gt 0 ]; then ARGS+=(-- "$@"); fi
 
-LOCK="${TMPDIR:-/tmp}/horch-godot-capture.lock"
+LOCK=/tmp/game-reel-window.lock
 OVERRIDE="$PROJECT/override.cfg" BACKUP="$PROJECT/override.cfg.capture-backup"
 MARK='; capture.sh temporary settings'
 PID="" TEMP_HOME="" LOCKED=0

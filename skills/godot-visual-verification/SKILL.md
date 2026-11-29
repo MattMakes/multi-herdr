@@ -102,7 +102,9 @@ Check exit 0, then look at the output. `<out>.log` has the engine log.
 - Movie size comes from the project settings, not from `--resolution`. `--size` sets it in
   `override.cfg` for the run. With `aspect="keep"` the frame can be smaller than the window.
 - Movie frame N is log frame N+1: `CAPTURE frame=7` is movie frame 6.
-- 1 capture runs at a time for each user (exit 4). The log file names a `SCRIPT ERROR` (exit 3).
+- 1 window capture runs at a time on the machine (exit 4). The lock is
+  `/tmp/game-reel-window.lock`, which `game-highlight-reel` also takes. The log file names a
+  `SCRIPT ERROR` (exit 3).
 - To stop a capture, run `kill "$(cat <out>.pid)"`. Never stop Godot by name.
 
 ## Pitfalls

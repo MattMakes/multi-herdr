@@ -115,9 +115,10 @@ Do not guess brand art. With no intro, `--only steam-optimized` still works.
 
 - **1 window at a time.** macOS does not draw a covered window. `capture.sh`
   holds the lock `/tmp/game-reel-window.lock` for 1 take and releases it at
-  exit. All workers on the machine use the same lock. Never remove a lock
-  another worker owns: read `owner` in it, then ask. After a hard kill, check
-  that the `pid` in `owner` is dead before you remove it.
+  exit. All workers on the machine use the same lock, and so does the capture
+  script of `godot-visual-verification`. Never remove a lock another worker
+  owns: read `pid` in it, then ask. After a hard kill, check that this PID is
+  dead before you remove the lock.
 - **Window size.** A window override in `project.godot` beats `--resolution`.
   `capture.sh` writes a temporary `override.cfg` (windowed, the size, always on
   top, no border) and removes it at exit. Never commit it. A title bar can make
@@ -138,7 +139,7 @@ Do not guess brand art. With no intro, `--only steam-optimized` still works.
 | Symptom | Fix |
 | --- | --- |
 | `override.cfg exists` | Find its owner. Move it away, then put it back. |
-| Exit 3, lock busy | Read `owner`. Wait, or raise `--lock-wait`. |
+| Exit 3, lock busy | Read `pid` in the lock folder. Wait, or raise `--lock-wait`. |
 | Exit 1, wrong size | See "Window size" and "Frame size". |
 | Exit 1, `SCRIPT ERROR` | Read `<take>.avi.log`. Fix the driver. |
 | Too few frames | The game called `quit()` early. Fix the driver. |

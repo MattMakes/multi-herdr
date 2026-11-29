@@ -109,7 +109,7 @@ cleanup() {
   fi
   rm -f "$OUT.pid"
   if [ "$OVERRIDE" -eq 1 ]; then rm -f "$PROJECT/override.cfg"; fi
-  if [ "$LOCKED" -eq 1 ]; then rm -f "$LOCK/owner"; rmdir "$LOCK" 2> /dev/null || true; fi
+  if [ "$LOCKED" -eq 1 ]; then rm -f "$LOCK/pid"; rmdir "$LOCK" 2> /dev/null || true; fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -118,11 +118,11 @@ trap 'exit 143' TERM HUP
 mkdir -p "$(dirname "$OUT")" "$GAME_HOME"
 deadline=$(($(date +%s) + LOCK_WAIT))
 until mkdir "$LOCK" 2> /dev/null; do
-  [ "$(date +%s)" -lt "$deadline" ] || die "lock $LOCK is busy: $(cat "$LOCK/owner" 2> /dev/null || echo 'no owner file')" 3
+  [ "$(date +%s)" -lt "$deadline" ] || die "lock $LOCK is held by PID $(cat "$LOCK/pid" 2> /dev/null || echo unknown)" 3
   sleep 5
 done
 LOCKED=1
-printf 'pid %s project %s\n' "$$" "$PROJECT" > "$LOCK/owner"
+printf '%s\n' "$$" > "$LOCK/pid"
 
 OVERRIDE=1
 cat > "$PROJECT/override.cfg" <<CFG
