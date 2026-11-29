@@ -1,5 +1,11 @@
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
+
+const PROSE: [&str; 11] = [
+    "command", "line", "marks", "only", "refuses", "respawns", "sends", "tells", "types",
+    "watches", "yourself",
+];
 
 fn help(path: &[&str]) -> Option<String> {
     let home = tempfile::tempdir().unwrap();
@@ -16,12 +22,15 @@ fn help(path: &[&str]) -> Option<String> {
         .then(|| String::from_utf8(out.stdout).unwrap())
 }
 
+fn takes_value(path: &[&str]) -> bool {
+    help(path).is_none_or(|h| h.contains("\nArguments:") || !h.contains("\nCommands:"))
+}
+
 fn exists(words: &[&str]) -> bool {
-    let Some(parent) = help(&words[..1]) else {
-        return false;
-    };
-    let takes_value = parent.contains("\nArguments:") || !parent.contains("\nCommands:");
-    words.len() == 1 || takes_value || help(words).is_some()
+    help(&words[..1]).is_some()
+        && (1..words.len()).all(|at| {
+            takes_value(&words[..at]) || PROSE.contains(&words[at]) || help(&words[..=at]).is_some()
+        })
 }
 
 fn is_word(token: &str) -> bool {
@@ -33,13 +42,15 @@ fn command_words(after_horch: &str) -> Vec<&str> {
     after_horch
         .split_whitespace()
         .map(|t| t.trim_end_matches(['.', ',', ':', ';', ')', '"']))
-        .take(2)
+        .take(3)
         .take_while(|t| is_word(t))
         .collect()
 }
 
-fn commands(text: &str) -> Vec<(usize, Vec<&str>)> {
-    let mut found = Vec::new();
+type Found<'a> = BTreeSet<(usize, Vec<&'a str>)>;
+
+fn backtick_commands(text: &str) -> Found<'_> {
+    let mut found = Found::new();
     let mut line = 1;
     for (index, segment) in text.split('`').enumerate() {
         if index % 2 == 1 {
@@ -49,11 +60,27 @@ fn commands(text: &str) -> Vec<(usize, Vec<&str>)> {
                 let starts = before.is_empty() || before.ends_with([' ', '\n', '(', '"']);
                 let words = command_words(after);
                 if starts && after.starts_with([' ', '\n']) && !words.is_empty() {
-                    found.push((line + before.matches('\n').count(), words));
+                    found.insert((line + before.matches('\n').count(), words));
                 }
             }
         }
         line += segment.matches('\n').count();
+    }
+    found
+}
+
+fn command_line(line: &str) -> Option<Vec<&str>> {
+    let line = line.trim_start();
+    let line = line.strip_prefix("- ").unwrap_or(line);
+    let words = command_words(line.strip_prefix("horch ")?);
+    let prose = words.first().is_none_or(|w| PROSE.contains(w));
+    (!prose).then_some(words)
+}
+
+fn commands(text: &str) -> Found<'_> {
+    let mut found = backtick_commands(text);
+    for (index, line) in text.lines().enumerate() {
+        found.extend(command_line(line).map(|words| (index + 1, words)));
     }
     found
 }
@@ -64,6 +91,12 @@ fn misses(file: &str, text: &str) -> Vec<String> {
         .filter(|(_, words)| !exists(words))
         .map(|(line, words)| format!("{file}:{line}: horch {}", words.join(" ")))
         .collect()
+}
+
+#[test]
+fn no_prose_word_is_a_command() {
+    let hidden: Vec<&str> = PROSE.into_iter().filter(|w| exists(&[w])).collect();
+    assert!(hidden.is_empty(), "{hidden:?}");
 }
 
 #[test]
@@ -100,6 +133,21 @@ fn a_command_the_binary_does_not_have_is_a_miss_with_its_line() {
             "f.md:2: horch ask",
             "f.md:2: horch ledger result",
             "f.md:5: horch result",
+        ]
+    );
+}
+
+#[test]
+fn a_command_line_without_backticks_and_a_third_word_are_checked() {
+    let text = "- horch ledger claim - take your task.\n\
+                - horch ledger worktree wrong <name>\n  horch ledgr status\n\
+                horch watches your context size.\n  horch ledger run nwe <slug>\n";
+    assert_eq!(
+        misses("f.md", text),
+        [
+            "f.md:2: horch ledger worktree wrong",
+            "f.md:3: horch ledgr status",
+            "f.md:5: horch ledger run nwe",
         ]
     );
 }

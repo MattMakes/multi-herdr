@@ -2838,6 +2838,44 @@ fn ledger_complexity_prints_every_finding_past_10_and_exits_1() {
     );
 }
 
+fn commit_on_a_branch_from_main(h: &Harness, file: &str) {
+    let project = h.project.clone();
+    git_in(h, &project, &["checkout", "--quiet", "-b", "feature"]);
+    std::fs::write(project.join(file), "export const a = 1;\n").unwrap();
+    git_in(h, &project, &["add", file]);
+    git_in(
+        h,
+        &project,
+        &["commit", "--quiet", "--no-gpg-sign", "-m", "change"],
+    );
+}
+
+#[test]
+fn ledger_complexity_without_a_claim_judges_against_main_and_prints_json() {
+    let mut h = finish_world("tl-complexity-cmd-json");
+    let report = r#"{"files":[{"filePath":"a.ts","functions":[{"line":1}]}],"violations":[{"functionName":"f0","filePath":"a.ts","line":1,"metric":"cyclomaticComplexity","value":20,"threshold":10}]}"#;
+    let cli = h.write_warmed(
+        "one-complexity",
+        format!("#!/bin/sh\necho '{report}'\n").as_bytes(),
+    );
+    h.set("HORCH_COMPLEXITY_CLI", cli.to_string_lossy());
+    commit_on_a_branch_from_main(&h, "a.ts");
+    let o = h.run(&["ledger", "complexity", "--json"]);
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o));
+    assert!(
+        String::from_utf8_lossy(&o.stderr).contains("no claimed task; judging "),
+        "{}",
+        text(&o)
+    );
+    let judged: Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(judged["status"], "analysed", "{judged}");
+    assert_eq!(judged["note"], "1 files analysed", "{judged}");
+    let findings = judged["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 1, "{judged}");
+    assert_eq!(findings[0]["functionName"], "f0", "{judged}");
+    assert_eq!(findings[0]["filePath"], "a.ts", "{judged}");
+}
+
 #[test]
 fn ledger_complexity_exits_0_on_a_clean_change() {
     let h = finish_world("tl-complexity-cmd-clean");

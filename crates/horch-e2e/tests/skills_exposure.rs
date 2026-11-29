@@ -802,6 +802,7 @@ fn a_project_overlay_that_does_not_parse_is_reported_and_the_spawn_continues() {
 #[test]
 fn a_ticket_skill_wins_over_a_drop_of_the_project_overlay() {
     let h = world("sklot", "skl-wins", "claude", "sonnet", &["tdd", "debug"]);
+    add_phase(&h, "skl-wins", "implementation");
     overlay(&h, "drop = [\"tdd\", \"debug\"]\n");
     std::fs::write(h.project.join("t.md"), "# T\n").unwrap();
     for args in [
@@ -823,5 +824,37 @@ fn a_ticket_skill_wins_over_a_drop_of_the_project_overlay() {
         assert!(out.status.success(), "{args:?}: {}", text(&out));
     }
     let r = launch(&h, "skl-wins", || {});
-    assert_eq!(strings(&r["skills"]), ["tdd"], "{r}");
+    assert_eq!(
+        strings(&r["skills"]),
+        ["check", "execute", "handoff", "tdd"],
+        "{r}"
+    );
+    let settings: Value = serde_json::from_str(r["settings"].as_str().unwrap()).unwrap();
+    let overrides = &settings["skillOverrides"];
+    assert_eq!(overrides["horch:debug"], "off", "{settings}");
+    assert!(overrides.get("horch:tdd").is_none(), "{settings}");
+}
+
+fn add_phase(h: &Harness, name: &str, phase: &str) {
+    let path = h.home.join(format!(".config/horch/teammates/{name}.md"));
+    let text = std::fs::read_to_string(&path).unwrap();
+    let phased = text.replacen("base: ", &format!("phase: {phase}\nbase: "), 1);
+    std::fs::write(path, phased).unwrap();
+}
+
+#[test]
+fn a_project_overlay_that_a_persona_cannot_load_is_noted_and_the_spawn_continues() {
+    let h = world("sklon", "skl-off", "claude", "sonnet", &[]);
+    let path = h.home.join(".config/horch/teammates/skl-off.md");
+    let persona = std::fs::read_to_string(&path).unwrap();
+    let off = persona.replacen("skills: []", "skills: []\ndisable_skills: true", 1);
+    std::fs::write(path, off).unwrap();
+    overlay(&h, "add = [\"trace\"]\n");
+    let lines = spawn_lines(&h, "skl-off");
+    assert!(
+        lines.contains("skills.toml does not apply to skl-off: "),
+        "{lines}"
+    );
+    let record = ledger_record(&h, "skl-off");
+    assert!(record.get("skills").is_none(), "{record}");
 }
