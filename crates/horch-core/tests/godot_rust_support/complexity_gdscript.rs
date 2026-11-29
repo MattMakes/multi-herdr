@@ -89,10 +89,14 @@ fn grs_03_missing_gdscript_analyser_fails_with_install_hint() {
     let failed = no_gdscript_analyser();
     assert_eq!(failed.verdict.as_deref(), Some("no gdscript analyser"));
     for hint in [
-        "uv tool install gdtoolkit==4.5.0",
-        "pipx install \"gdtoolkit==4.*\"",
+        "install uv",
+        "python3 -m venv",
+        "-m pip install gdtoolkit==4.5.0",
     ] {
         assert!(failed.note.contains(hint), "{hint}: {}", failed.note);
+    }
+    for isolated in ["uv tool install", "pipx"] {
+        assert!(!failed.note.contains(isolated), "{}", failed.note);
     }
 }
 

@@ -48,8 +48,13 @@ missing tool fails the step.
 - The step runs `gdcomplexity.py` through `uv run --no-project --with
   gdtoolkit==4.5.0 python3 -I` when `uv` runs, else through `python3` when it
   imports `gdtoolkit.parser`. With neither, a changed `.gd` file fails the
-  step with "no gdscript analyser" and the install command
-  `uv tool install gdtoolkit==4.5.0` or `pipx install "gdtoolkit==4.*"`.
+  step with "no gdscript analyser" and the fix: install `uv`, or make a virtual
+  environment, run `python3 -m pip install gdtoolkit==4.5.0` in it and put its
+  `bin` first on `PATH`. `uv tool install` and `pipx` do not help: they put
+  gdtoolkit in an isolated environment that `python3` cannot import. Once `uv`
+  runs there is no `python3` fallback, so an offline `uv` with no cached
+  gdtoolkit fails the step with "gdcomplexity failed", which is also the verdict
+  for a parse error. The note has the analyser's own error.
 - The analyser reads a config only from its current directory. So
   `complexity::config` finds, for each changed file, the nearest
   `static-analysis` config from the file's folder up to the work dir (T-35),

@@ -532,9 +532,8 @@ fn rust_problems(path: Option<&OsStr>, pathext: Option<&str>) -> Vec<String> {
         .collect()
 }
 
-const GDTOOLKIT_FIX: &str = "complexity-sweep reads GDScript through gdcomplexity, which needs \
-     `uv` on PATH or `python3` with gdtoolkit. Install it with `uv tool install gdtoolkit==4.5.0` \
-     or `pipx install \"gdtoolkit==4.*\"`.";
+const GDTOOLKIT_NEED: &str = "complexity-sweep reads GDScript through gdcomplexity, which needs \
+     `uv` on PATH or `python3` with gdtoolkit.";
 
 fn gdscript_analyser_problem(path: Option<&OsStr>, pathext: Option<&str>) -> Option<String> {
     if process::which(path, pathext, "uv").is_some() {
@@ -546,7 +545,12 @@ fn gdscript_analyser_problem(path: Option<&OsStr>, pathext: Option<&str>) -> Opt
             .output()
             .is_ok_and(|out| out.status.success())
     });
-    (!importable).then(|| format!("gdscript analyser not found. {GDTOOLKIT_FIX}"))
+    (!importable).then(|| {
+        format!(
+            "gdscript analyser not found. {GDTOOLKIT_NEED} Fix: {}.",
+            horch_core::taskledger::finish::complexity::GDSCRIPT_INSTALL_HINT
+        )
+    })
 }
 
 pub(crate) fn project_fact_problems(
@@ -1703,7 +1707,12 @@ mod tests {
         assert!(problems[1].contains("rustc not found"), "{}", problems[1]);
         assert!(problems[0].contains("https://rustup.rs"), "{}", problems[0]);
         assert!(problems[2].contains("complexity-sweep"), "{}", problems[2]);
-        assert!(problems[2].contains("gdtoolkit==4.5.0"), "{}", problems[2]);
+        assert!(
+            problems[2].contains("-m pip install gdtoolkit==4.5.0"),
+            "{}",
+            problems[2]
+        );
+        assert!(!problems[2].contains("uv tool install"), "{}", problems[2]);
 
         let rust_only = with_facts(roster_without_rust_seats(), &["Cargo.toml"]);
         assert_eq!(project_fact_problems(&rust_only, none, None).len(), 2);

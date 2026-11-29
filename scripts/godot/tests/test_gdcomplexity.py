@@ -8,7 +8,7 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent.parent / "gdcomplexity.py"
 
-INSTALL_HINT = 'install uv, or run: uv tool install gdtoolkit==4.5.0 or pipx install "gdtoolkit==4.*"'
+INSTALL_HINT = "install uv, or run the tests with a python3 that imports gdtoolkit (gdtoolkit==4.5.0)"
 
 TANGLED = """extends Node
 

@@ -490,7 +490,8 @@ impl Analyser<'_> {
 pub const GDCOMPLEXITY_PY: &str = include_str!("../../../../../scripts/godot/gdcomplexity.py");
 
 pub const GDSCRIPT_INSTALL_HINT: &str =
-    "install uv, or run: uv tool install gdtoolkit==4.5.0 or pipx install \"gdtoolkit==4.*\"";
+    "install uv, or make the python3 on PATH import gdtoolkit: python3 -m venv <dir>, \
+     then <dir>/bin/python3 -m pip install gdtoolkit==4.5.0, and put <dir>/bin first on PATH";
 
 pub fn write_gdcomplexity(evidence_root: &Path) -> std::io::Result<PathBuf> {
     let path = evidence_root.join("bin").join("gdcomplexity.py");
@@ -606,7 +607,7 @@ fn run_gdcomplexity(
         "gdcomplexity failed",
         Some(evidence.to_path_buf()),
         &format!(
-            "gdcomplexity could not analyse the changed .gd files; fix the parse error, commit, then run finish again: {}",
+            "gdcomplexity could not analyse the changed .gd files. Read its error: a parse error means fix the .gd file and commit; else gdtoolkit==4.5.0 cannot be installed or imported, or gdcomplexity has a defect. Then run finish again. Error: {}",
             String::from_utf8_lossy(&out.stderr).trim()
         ),
     )))
@@ -1178,6 +1179,31 @@ printf ']}\n'
             vec!["crates/core/src/lib.rs"],
             "a workspace member reports paths from the workspace root"
         );
+    }
+
+    #[test]
+    fn grs_03_an_analyser_that_cannot_run_is_not_reported_as_only_a_parse_error() {
+        let top = tempfile::tempdir().unwrap();
+        let cli = top.path().join("gdcomplexity");
+        std::fs::write(&cli, "echo 'no solution found for gdtoolkit' >&2\nexit 1\n").unwrap();
+        let runner = GdRunner::Python(PathBuf::from("/bin/sh"), "-e");
+        let route = GdRoute {
+            runner: &runner,
+            cli: &cli,
+            dir: top.path(),
+        };
+        let failed = route
+            .reports(&["player.gd".to_string()], top.path(), 1)
+            .unwrap()
+            .expect_err("the analyser failed");
+        assert_eq!(failed.verdict.as_deref(), Some("gdcomplexity failed"));
+        for part in [
+            "no solution found for gdtoolkit",
+            "parse error",
+            "gdtoolkit==4.5.0 cannot be installed or imported",
+        ] {
+            assert!(failed.note.contains(part), "{part}: {}", failed.note);
+        }
     }
 
     #[test]

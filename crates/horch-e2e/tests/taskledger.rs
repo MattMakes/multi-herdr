@@ -2686,8 +2686,8 @@ fn grs_03_finish_without_uv_or_gdtoolkit_fails_with_install_hint() {
         "{r}"
     );
     let report = r.to_string();
-    assert!(report.contains("uv tool install gdtoolkit==4.5.0"), "{r}");
-    assert!(report.contains("pipx install"), "{r}");
+    assert!(report.contains("install uv"), "{r}");
+    assert!(report.contains("-m pip install gdtoolkit==4.5.0"), "{r}");
 }
 
 const GDEXT_LIB: &str = "use godot::prelude::*;\n\n#[godot_api]\nimpl Player {\npub fn tangled(v: &[u32]) -> u32 {\n    v.len() as u32\n}\n}\n";
