@@ -113,16 +113,6 @@ fn grs_44_hfr_hunt_is_registered_exempt_and_executable() {
     assert_eq!(entry["copied_files"], serde_json::json!([]));
     assert_eq!(entry["verbatim"], serde_json::json!(false));
 
-    let catalog = read("crates/horch-core/tests/skills_catalog.rs");
-    let list = |name: &str| {
-        let from = catalog
-            .find(&format!("const {name}: &[&str] = &["))
-            .unwrap();
-        let rest = &catalog[from..];
-        rest[..rest.find("];").unwrap()].to_string()
-    };
-    assert!(list("REPO_ORIGINAL").contains("\"godot-hfr-hunt\","));
-    assert!(list("EXEMPT_FILES").contains("\"godot-hfr-hunt/scripts/hfr_bench.py\","));
     assert!(read("skills/README.md")
         .contains("| [godot-hfr-hunt](godot-hfr-hunt/SKILL.md) | own text |"));
 

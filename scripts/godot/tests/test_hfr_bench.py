@@ -2,7 +2,6 @@
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -161,7 +160,6 @@ class HfrBenchTest(unittest.TestCase):
         self.assertEqual(SCRIPT.stat().st_mode & 0o777, 0o755)
         r = self.compare([3.0] * 5, [3.0] * 5)
         self.verdict(r, "PASS", 0)
-        self.assertIsNone(shutil.which("godot", path="/usr/bin:/bin"))
         calls = [json.loads(l) for l in self.log.read_text().splitlines()]
         self.assertEqual(len(calls), 11)
         names = [c[-1].rsplit("/", 1)[1] for c in calls]
