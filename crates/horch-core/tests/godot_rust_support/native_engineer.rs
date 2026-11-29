@@ -32,7 +32,11 @@ fn grs_10_godot_native_engineer_adds_rust_skills_on_cargo_toml_and_gdext_ref_is_
             .for_launch(t.clone())
     };
     let gd = launch(&["project.godot", "player.gd"]);
-    assert!((5..=11).contains(&gd.skills.len()), "gdscript {}", gd.skills.len());
+    assert!(
+        (5..=11).contains(&gd.skills.len()),
+        "gdscript {}",
+        gd.skills.len()
+    );
     for s in RUST_SKILLS {
         assert!(!gd.skills.iter().any(|x| x == s), "gdscript expects {s}");
     }
@@ -41,22 +45,34 @@ fn grs_10_godot_native_engineer_adds_rust_skills_on_cargo_toml_and_gdext_ref_is_
         &["project.godot", "Cargo.toml", "Game.csproj"][..],
     ] {
         let rs = launch(names);
-        assert!((5..=11).contains(&rs.skills.len()), "{names:?} {}", rs.skills.len());
+        assert!(
+            (5..=11).contains(&rs.skills.len()),
+            "{names:?} {}",
+            rs.skills.len()
+        );
         for s in RUST_SKILLS {
             assert!(rs.skills.iter().any(|x| x == s), "{names:?} lacks {s}");
-            assert!(!rs.available_skills.iter().any(|x| x == s), "{names:?} offers {s}");
+            assert!(
+                !rs.available_skills.iter().any(|x| x == s),
+                "{names:?} offers {s}"
+            );
         }
     }
 
     let body = std::fs::read_to_string(dir.join("godot-native-engineer.md")).unwrap();
-    for needle in ["godot-cpp", "gdext", "cargo clippy", "cargo test", "godot-check.sh"] {
+    for needle in [
+        "godot-cpp",
+        "gdext",
+        "cargo clippy",
+        "cargo test",
+        "godot-check.sh",
+    ] {
         assert!(body.contains(needle), "persona lacks {needle}");
     }
 
-    let reference = std::fs::read_to_string(
-        repo().join("skills/godot-gdextension/references/rust-gdext.md"),
-    )
-    .unwrap();
+    let reference =
+        std::fs::read_to_string(repo().join("skills/godot-gdextension/references/rust-gdext.md"))
+            .unwrap();
     for needle in [
         "[libraries]",
         "macos.debug",

@@ -1,8 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-#[path = "../common/warm.rs"]
-mod warm;
+use crate::warm;
 
 const FAKE: &str = "#!/bin/bash\nfor a in \"$@\"; do\n  if [ \"$a\" = warm ]; then exit 0; fi\n  if [ \"$a\" = --version ]; then echo 4.7.2.stable.fake; exit 0; fi\ndone\necho \"ARGS $*\"\nif [ -n \"${FAKE_LINES:-}\" ]; then printf '%b\\n' \"$FAKE_LINES\"; fi\nexit \"${FAKE_EXIT:-0}\"\n";
 

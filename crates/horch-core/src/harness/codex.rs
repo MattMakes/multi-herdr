@@ -53,10 +53,10 @@ pub(crate) fn model_catalog(codex_bin: &Path) -> Result<serde_json::Value> {
     #[cfg(not(test))]
     {
         static CATALOG: OnceLock<Result<serde_json::Value, String>> = OnceLock::new();
-        return CATALOG
+        CATALOG
             .get_or_init(|| read_model_catalog(codex_bin).map_err(|e| format!("{e:#}")))
             .clone()
-            .map_err(anyhow::Error::msg);
+            .map_err(anyhow::Error::msg)
     }
     #[cfg(test)]
     {

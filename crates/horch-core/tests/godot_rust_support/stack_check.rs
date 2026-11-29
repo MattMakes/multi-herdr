@@ -2,7 +2,8 @@ use std::path::PathBuf;
 
 use horch_core::roster::{suggested_check, ProjectFacts};
 
-const RUST: &str = "cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings";
+const RUST: &str =
+    "cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings";
 const GODOT: &str = "bash skills/godot-build-verify/scripts/godot-check.sh";
 const SWIFT: &str = "swift test";
 
@@ -21,7 +22,8 @@ fn grs_14_suggested_check_proposes_canonical_command_per_stack() {
     }
 
     let skill = std::fs::read_to_string(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../skills/orchestrate/references/stack-checks.md"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../skills/orchestrate/references/stack-checks.md"),
     )
     .unwrap();
     for command in [RUST, GODOT, SWIFT] {

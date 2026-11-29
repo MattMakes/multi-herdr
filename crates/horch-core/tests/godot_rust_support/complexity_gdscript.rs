@@ -1,13 +1,11 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use crate::warm;
 use horch_core::taskledger::finish::complexity::{
     gdscript_runner, in_changed_functions, no_gdscript_analyser, write_gdcomplexity, GdRoute,
     GDSCRIPT_INSTALL_HINT, NOT_APPLICABLE,
 };
-
-#[path = "../common/warm.rs"]
-mod warm;
 
 fn tangled(name: &str) -> String {
     let mut body = format!("func {name}(v):\n");
