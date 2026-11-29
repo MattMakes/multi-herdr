@@ -205,46 +205,79 @@ def lex_javascript(src: str) -> list[Comment]:
             pos = m.end()
 
 
-CS_TOKEN = re.compile(
-    r"""
+CS_TOKENS = r"""
       (?P<raw>"{3,})
-    | (?P<verbatim>(?:@\$|\$@|@)")
-    | (?P<str>\$?"(?:[^"\\\n]|\\.)*")
+    | (?P<interpolated>(?:\$@|@\$|\$)")
+    | (?P<verbatim>@")
+    | (?P<str>"(?:[^"\\\n]|\\.)*")
     | (?P<chr>'(?:\\.|[^\\'\n])+')
     | (?P<line>//[^\n]*)
     | (?P<block>/\*.*?\*/)
-    """,
+"""
+CS_TOKEN = re.compile(CS_TOKENS, re.X | re.S)
+CS_HOLE_TOKEN = re.compile(
+    CS_TOKENS + r"| (?P<open>[(\[{]) | (?P<close>[)\]}]) | (?P<scope>::) | (?P<format>:)",
     re.X | re.S,
 )
+CS_DEPTH = {"open": 1, "close": -1}
+
+
+def cs_verbatim_end(src: str, pos: int) -> int:
+    while True:
+        q = src.find('"', pos)
+        if q < 0:
+            return len(src)
+        if src[q + 1 : q + 2] != '"':
+            return q + 1
+        pos = q + 2
+
+
+def cs_interpolated_end(src: str, pos: int, verbatim: bool, out: list[Comment]) -> int:
+    pairs = ("{{", '""') if verbatim else ("{{",)
+    while pos < len(src):
+        if src[pos : pos + 2] in pairs or (src[pos] == "\\" and not verbatim):
+            pos += 2
+        elif src[pos] == '"':
+            return pos + 1
+        elif src[pos] == "{":
+            pos = cs_hole_end(src, pos + 1, out)
+        else:
+            pos += 1
+    return len(src)
+
+
+def cs_hole_end(src: str, pos: int, out: list[Comment]) -> int:
+    depth = 0
+    while m := CS_HOLE_TOKEN.search(src, pos):
+        if depth == 0 and m.lastgroup == "close":
+            return m.end()
+        if depth == 0 and m.lastgroup == "format":
+            close = src.find("}", m.end())
+            return len(src) if close < 0 else close + 1
+        depth += CS_DEPTH.get(m.lastgroup, 0)
+        pos = cs_step(src, m, out)
+    return len(src)
+
+
+def cs_step(src: str, m: re.Match, out: list[Comment]) -> int:
+    if m.lastgroup == "raw":
+        close = src.find(m.group(), m.end())
+        return len(src) if close < 0 else close + len(m.group())
+    if m.lastgroup == "interpolated":
+        return cs_interpolated_end(src, m.end(), "@" in m.group(), out)
+    if m.lastgroup == "verbatim":
+        return cs_verbatim_end(src, m.end())
+    if m.lastgroup in ("line", "block"):
+        out.append(Comment(m.start(), m.end(), m.group()))
+    return m.end()
 
 
 def lex_csharp(src: str) -> list[Comment]:
     out = []
     pos = 0
-    while True:
-        m = CS_TOKEN.search(src, pos)
-        if not m:
-            return out
-        if m.lastgroup == "raw":
-            close = src.find(m.group(), m.end())
-            pos = len(src) if close < 0 else close + len(m.group())
-        elif m.lastgroup == "verbatim":
-            i = m.end()
-            while True:
-                q = src.find('"', i)
-                if q < 0:
-                    pos = len(src)
-                    break
-                if src[q + 1 : q + 2] == '"':
-                    i = q + 2
-                    continue
-                pos = q + 1
-                break
-        elif m.lastgroup in ("line", "block"):
-            out.append(Comment(m.start(), m.end(), m.group()))
-            pos = m.end()
-        else:
-            pos = m.end()
+    while m := CS_TOKEN.search(src, pos):
+        pos = cs_step(src, m, out)
+    return out
 
 
 def lex_python(src: str) -> list[Comment]:
