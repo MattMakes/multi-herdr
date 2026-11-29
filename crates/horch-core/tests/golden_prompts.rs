@@ -1188,7 +1188,12 @@ const CMS_WORKER: &[(&str, &str)] = &[
     (
         r###"- When code-sweep queues reviewer tasks, end your turn. horch spawns the
 "###,
-        r###"- When comment-sweep queues its task, end your turn and do not edit your
+        r###"- horch ledger pr-note <file> - run it before finish when you have commits.
+  The file has 3 parts: ## What changes (the final state, not the history),
+  ## Why, and ## Gotchas (or none). Write no task id, worker name, private
+  path or word about the session. If your task only repairs an earlier task
+  of this run, run horch ledger pr-note --no-section "<reason>" instead.
+- When comment-sweep queues its task, end your turn and do not edit your
   work folder: a comment-remover commits there. horch tells you when it is
   done. Then run horch ledger finish again.
 - When code-sweep queues reviewer tasks, end your turn. horch spawns the
@@ -1593,9 +1598,10 @@ never type a task into a worker.
 - Add --shared only when a worktree is impractical (large assets). A
 "###,
             r###"  spec and the tickets (see "From a rough idea to tickets").
-- horch ledger run new <slug> [--check "<command>"] - create the run and
-  its run branch, once. Pass --check when the project has 1 check for the
-  whole run. Each ticket with no **Check:** line runs it. A task with no
+- horch ledger run new <slug> [--title "<PR title>"] [--check "<command>"]
+  - create the run and its run branch, once. --title names the change for
+  the run PR. Without it, the first task that lands gives the title.
+  Pass --check when the project has 1 check for the whole run. Each ticket with no **Check:** line runs it. A task with no
   check does not land, unless its ticket says **Check:** none. The finish
   steps follow the operator's verification profile (horch fleet --verify).
   Do not pass --steps or --verify unless the operator asks.

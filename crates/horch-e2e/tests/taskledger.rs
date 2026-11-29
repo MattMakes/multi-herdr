@@ -622,10 +622,32 @@ fn finish_json(h: &Harness, worker: &str) -> (Option<i32>, Value) {
     (o.status.code(), v)
 }
 
+fn pr_note(h: &Harness, worker: &str) {
+    let file = h.root.join("note.md");
+    std::fs::write(
+        &file,
+        "## What changes\nA feature.\n## Why\nUsers asked.\n## Gotchas\nnone\n",
+    )
+    .unwrap();
+    ok_as(h, worker, &["ledger", "pr-note", &file.to_string_lossy()]);
+}
+
 #[test]
 fn a_task_finishes_through_review_land_pr_and_cleanup() {
     let h = finish_world("tl-finish");
-    ok(&h, &["ledger", "run", "new", "alpha", "--verify", "full"]);
+    ok(
+        &h,
+        &[
+            "ledger",
+            "run",
+            "new",
+            "alpha",
+            "--verify",
+            "full",
+            "--title",
+            "Add the feature",
+        ],
+    );
     let p = ticket(&h, "01-a", "# 01: Feature\n");
     ok(
         &h,
@@ -679,6 +701,7 @@ fn a_task_finishes_through_review_land_pr_and_cleanup() {
     );
 
     comment_sweep(&h, &w);
+    pr_note(&h, &w);
 
     let (code, r) = finish_json(&h, &w);
     assert_eq!(code, Some(1));
@@ -740,6 +763,12 @@ fn a_task_finishes_through_review_land_pr_and_cleanup() {
     let body = std::fs::read_to_string(h.root.join("gh/body")).unwrap();
     assert!(body.contains("<!-- horch:task T-1 -->"), "{body}");
     assert!(body.contains("Closes #29"), "{body}");
+    assert!(body.starts_with("## What changes\n\nA feature."), "{body}");
+    let gh_calls = std::fs::read_to_string(h.root.join("gh/calls")).unwrap();
+    assert!(
+        gh_calls.contains("--title Add the feature --body"),
+        "{gh_calls}"
+    );
     assert_eq!(st["run"]["pr_number"], 7);
 
     ok_as(
@@ -1606,6 +1635,7 @@ fn work_and_finish(h: &Harness, w: &str, name: &str) -> Value {
         &["commit", "--quiet", "--no-gpg-sign", "-m", name],
     );
     comment_sweep(h, w);
+    pr_note(h, w);
     let (code, r) = finish_json(h, w);
     assert_eq!(code, Some(1), "round 1 waits for reviews: {r}");
     let n = r["queued_reviews"].as_array().unwrap().len();
@@ -2889,6 +2919,7 @@ fn an_outer_git_dir_reaches_no_child_of_finish() {
     h.set("HORCH_COMPLEXITY_CLI", cli.to_string_lossy());
     let check = format!("/usr/bin/env > {}/check.env", dumps.display());
     let (w, _) = claimed_with_commit(&h, "check,complexity-sweep,land,pr", Some(&check), "a.ts");
+    pr_note(&h, &w);
     h.set("GIT_DIR", other.join(".git").to_string_lossy());
     h.set("GIT_WORK_TREE", other.to_string_lossy());
     let (code, r) = finish_json(&h, &w);

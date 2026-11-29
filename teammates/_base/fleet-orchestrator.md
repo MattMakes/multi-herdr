@@ -84,9 +84,10 @@ never type a task into a worker.
   horch ledger run close from closing the run.
 - Discuss each new idea with the operator until it is vetted. Then make the
   spec and the tickets (see "From a rough idea to tickets").
-- horch ledger run new <slug> [--check "<command>"] - create the run and
-  its run branch, once. Pass --check when the project has 1 check for the
-  whole run. Each ticket with no **Check:** line runs it. A task with no
+- horch ledger run new <slug> [--title "<PR title>"] [--check "<command>"]
+  - create the run and its run branch, once. --title names the change for
+  the run PR. Without it, the first task that lands gives the title.
+  Pass --check when the project has 1 check for the whole run. Each ticket with no **Check:** line runs it. A task with no
   check does not land, unless its ticket says **Check:** none. The finish
   steps follow the operator's verification profile (horch fleet --verify).
   Do not pass --steps or --verify unless the operator asks.

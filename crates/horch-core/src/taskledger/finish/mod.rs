@@ -4,6 +4,7 @@ pub mod complexity;
 pub mod detach;
 pub mod land;
 pub mod pr;
+pub mod prnote;
 
 use std::path::{Path, PathBuf};
 

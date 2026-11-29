@@ -153,6 +153,17 @@ pub enum LedgerCommand {
         #[arg(long, hide = true)]
         run_steps: bool,
     },
+    /// (worker) Give the text of your task's section in the run's pull
+    /// request, before the pr step. FILE holds 3 parts: `## What changes`
+    /// (the final state), `## Why` and `## Gotchas` (or none).
+    PrNote {
+        #[arg(required_unless_present = "no_section")]
+        file: Option<PathBuf>,
+        /// The task only repairs an earlier task of the run: it gets no
+        /// section, and the ledger records the reason.
+        #[arg(long, value_name = "REASON", conflicts_with = "file")]
+        no_section: Option<String>,
+    },
     /// (worker) Print every complexity-sweep finding of your change, before
     /// finish. Exit 0: none. Exit 1: findings. Exit 2: no analysable file.
     /// Without a claimed task, it judges this git worktree against main.
@@ -351,6 +362,10 @@ pub enum RunCommand {
 #[derive(Args)]
 pub struct NewRunArgs {
     slug: String,
+    /// The title of the run's pull request: a fragment that names the
+    /// change. Default: the title of the first task that lands.
+    #[arg(long)]
+    title: Option<String>,
     /// The branch tasks land on; default `fleet/<slug>`.
     #[arg(long)]
     branch: Option<String>,
@@ -612,6 +627,7 @@ fn group_of(command: &LedgerCommand) -> Group {
         C::Claim { .. }
             | C::Worktree { .. }
             | C::Finish { .. }
+            | C::PrNote { .. }
             | C::Complexity { .. }
             | C::Steps { .. }
             | C::Done { .. }
@@ -763,6 +779,14 @@ fn worker_side_cmd(
             run_steps,
         };
         return super::taskledger_finish::finish_cmd(ctx, &mut store, how);
+    }
+    if let LedgerCommand::PrNote { file, no_section } = command {
+        return super::taskledger_finish::pr_note_cmd(
+            ctx,
+            &store,
+            file.as_deref(),
+            no_section.as_deref(),
+        );
     }
     if let LedgerCommand::Complexity { json: as_json } = command {
         return super::taskledger_complexity::complexity_cmd(ctx, &store, as_json);
@@ -1869,6 +1893,7 @@ fn new_run_cmd(
     }
     let new = NewRun {
         slug: a.slug.clone(),
+        title: a.title.clone(),
         workspace_id,
         base_branch: base,
         run_branch: is_repo.then_some(run_branch),

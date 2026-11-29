@@ -5,7 +5,7 @@ use rusqlite::Connection;
 
 use super::model::*;
 
-pub const VERSION: i64 = 10;
+pub const VERSION: i64 = 11;
 
 fn native(expr: &str) -> String {
     format!("CHECK (origin = 'import' OR ({expr}))")
@@ -461,6 +461,8 @@ const V9: &str = "ALTER TABLE workers ADD COLUMN backend TEXT NOT NULL DEFAULT '
 
 const V10: &str = "ALTER TABLE tasks ADD COLUMN skills TEXT NOT NULL DEFAULT '[]';";
 
+const V11: &str = "ALTER TABLE runs ADD COLUMN title TEXT;";
+
 pub fn migrate(conn: &mut Connection) -> Result<()> {
     migrate_guarded(conn, &|_| Ok(()))
 }
@@ -600,6 +602,9 @@ fn migrate_unchecked(conn: &mut Connection, guard: &dyn Fn(i64) -> Result<()>) -
     if current < 10 {
         tx.execute_batch(V10)
             .context("adding the skills of a task")?;
+    }
+    if current < 11 {
+        tx.execute_batch(V11).context("adding the title of a run")?;
     }
     tx.pragma_update(None, "user_version", VERSION)?;
     tx.commit()?;
@@ -1074,6 +1079,7 @@ mod v7_tests {
             v8(),
             V9.into(),
             V10.into(),
+            V11.into(),
         ];
         assert_eq!(steps.len() as i64, VERSION, "add the new step here");
         for sql in &steps[..version as usize] {

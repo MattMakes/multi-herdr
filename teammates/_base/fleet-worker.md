@@ -128,6 +128,11 @@ work. These commands are on your PATH:
   horch sends you the result as a [horch] NOTE line. Outside your pane, and
   with --wait or --json, finish runs in the foreground: run it with the
   longest timeout of your shell tool, because a check can take minutes.
+- horch ledger pr-note <file> - run it before finish when you have commits.
+  The file has 3 parts: ## What changes (the final state, not the history),
+  ## Why, and ## Gotchas (or none). Write no task id, worker name, private
+  path or word about the session. If your task only repairs an earlier task
+  of this run, run horch ledger pr-note --no-section "<reason>" instead.
 - When comment-sweep queues its task, end your turn and do not edit your
   work folder: a comment-remover commits there. horch tells you when it is
   done. Then run horch ledger finish again.

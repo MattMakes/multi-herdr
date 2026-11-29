@@ -16,8 +16,7 @@ This skill ends at the open PR. The operator merges the PR. Never merge it.
 - Argument `<base>` (optional): the base branch of the PR. Without it, use
   `run.base_branch` from `horch ledger status --json`.
 - Argument `<run>` (optional): pass it as `--run <run>` to each
-  `horch ledger` command and to the script when the project has more than 1
-  active run.
+  `horch ledger` command when the project has more than 1 active run.
 - `<branch>`, `<remote>` and the PR URL: `run.run_branch`, `run.remote` and
   `run.pr_url` from the same JSON. When `run.remote` is null, do only steps 1,
   2, 7 and 8. Report that the run has no remote.
@@ -26,7 +25,7 @@ When the operator asks only "update the PR description", do steps 5 and 6 on
 the open PR.
 When the operator asks only "where is the result", do step 7. Each other
 request starts at step 1. A request for the description of a run that is not
-settled is permitted: its body lists the open tasks under "Not done".
+settled is permitted: its "Gotchas" say what is not done.
 
 ## Steps
 
@@ -57,7 +56,7 @@ settled is permitted: its body lists the open tasks under "Not done".
    - State `OPEN`: use this PR. When the argument `<base>` differs from
      `baseRefName`, run `gh pr edit <number> --base <base>`.
    - No PR exists: run `gh pr create --base <base> --head <branch> --title
-     "<goal of the run>" --body "Run <slug>"`. Step 6 writes the full body.
+     "<fragment that names the change>" --body ""`. Step 6 writes the body.
    - State `MERGED` or `CLOSED`: stop and ask the operator.
    Check: `gh pr view <branch> --json state,baseRefName` says `OPEN` and the
    correct base.
@@ -65,31 +64,41 @@ settled is permitted: its body lists the open tasks under "Not done".
 5. **Write the PR body to a file.** Keep the files out of the tree, in a
    temporary directory `<tmp>` (`mktemp -d`).
 
+   Read the full diff: `git diff <base>...<branch>`. The body tells a reader
+   the final state, not the history of the run. Write `<tmp>/parts.md` from
+   that diff, grouped by subject and not by task:
+   - `## What changes`: the final state, in the present tense.
+   - `## Why`: the reasons for the change.
+   - `## Gotchas`: what a reader of the code must know and cannot see at
+     once, each waived review finding, and what is not done. Write `none` if
+     there are none.
+
+   Write no task id, worker name, commit list, file list, private path or
+   word about the session: GitHub shows the commits and the files. The old
+   body has the note of each task as a source. Keep text that a person wrote
+   there. The script does not copy it. Then run:
+
    ```bash
    gh pr view <branch> --json body -q .body > <tmp>/old.md
-   bash <skill-dir>/scripts/pr_body.sh --goal "<goal>" --base <base> \
+   bash <skill-dir>/scripts/pr_body.sh --parts <tmp>/parts.md \
      --existing <tmp>/old.md > <tmp>/body.md
    ```
 
-   The script prints the goal, 1 line for each landed task, the run gate of the
-   tip, the tasks that are not done, and the commits. It keeps each
-   `horch:task` section of the old body, because `horch ledger finish` edits
-   those sections. Then edit `<tmp>/body.md`:
-   - Add each other check that ran, with its result, to "Checks that ran".
-     Add only a check whose result you have.
-   - Give the reason for each task under "Not done". Add each open question.
-   - Keep text that a person wrote in `<tmp>/old.md`. The script does not copy
-     it.
+   The script prints the 3 parts, then the `horch:task` sections of the old
+   body in 1 closed `<details>` block. A later `horch ledger finish` adds its
+   section inside that block. Add `--drop-sections` when the parts say all
+   that the sections say, or when a section holds a commit list, a file list
+   or a worker name. It keeps only the `Closes #<n>` lines.
 
-   Check: the script exits 0. `grep -n "FILL IN" <tmp>/body.md` prints nothing.
+   Check: the script exits 0.
    `grep -nE "/(Users|home)/" <tmp>/body.md` prints nothing: a PR body can be
    public. `wc -c < <tmp>/body.md` is below 65536, the GitHub limit. When it is
-   not, delete the "Commits" section.
+   not, run the script with `--drop-sections`.
 
 6. **Update the PR description.** Run
    `gh pr edit <number> --body-file <tmp>/body.md`.
-   Check: `gh pr view <number> --json body -q .body` contains the "Goal",
-   "Landed tasks", "Checks that ran" and "Not done" headings.
+   Check: `gh pr view <number> --json body -q .body` contains the
+   "What changes", "Why" and "Gotchas" headings.
 
 7. **Print the results for the operator.** Use this form:
 

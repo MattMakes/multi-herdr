@@ -3,37 +3,34 @@ set -euo pipefail
 
 usage() {
   cat <<'H'
-usage: pr_body.sh [--goal TEXT] [--run RUN] [--base REF] [--head REF] [--existing FILE]
+usage: pr_body.sh --parts FILE [--existing FILE] [--drop-sections]
 
-Print a pull request body for a horch run to stdout.
+Print the pull request body of a horch run to stdout: the run-level parts,
+then the task sections of the present body in 1 closed <details> block.
 
-  --goal TEXT      what the run does; without it, the body holds a FILL IN line
-  --run RUN        run id or slug; default: the 1 active run of this project
-  --base REF       base of the commit list; default: the base branch of the run
-  --head REF       end of the commit list; default: the run branch
-  --existing FILE  the present PR body; its horch:task sections are kept
-  --help           print this text
+  --parts FILE      the run-level parts: "## What changes", "## Why" and
+                    "## Gotchas", each with text
+  --existing FILE   the present PR body; its horch:task sections are kept
+  --drop-sections   print only the "Closes #<n>" lines of the task sections
+  --help            print this text
 
-Reads: horch ledger status --json, horch ledger events --json,
-       git log <base>..<head> --oneline
-Needs: horch, git, jq
-Exit:  0 printed, 2 bad argument or missing input
+Refuses a parts file with an empty part, or with a path under /Users/ or
+/home/.
+Exit: 0 printed, 2 bad argument or refused input
 H
 }
 
 die() { printf 'pr_body: %s\n' "$1" >&2; exit 2; }
 
-goal="" run="" base="" head="" existing=""
+parts="" existing="" drop=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --help|-h) usage; exit 0 ;;
-    --goal|--run|--base|--head|--existing)
+    --drop-sections) drop=1; shift ;;
+    --parts|--existing)
       [ $# -ge 2 ] || die "$1 needs a value"
       case "$1" in
-        --goal) goal=$2 ;;
-        --run) run=$2 ;;
-        --base) base=$2 ;;
-        --head) head=$2 ;;
+        --parts) parts=$2 ;;
         --existing) existing=$2 ;;
       esac
       shift 2 ;;
@@ -41,69 +38,32 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-for tool in horch git jq; do
-  command -v "$tool" > /dev/null || die "$tool is not on PATH"
-done
+[ -n "$parts" ] || die "--parts is needed"
+[ -f "$parts" ] || die "no file: $parts"
 [ -z "$existing" ] || [ -f "$existing" ] || die "no file: $existing"
 
-ledger() {
-  local verb=$1
-  if [ -n "$run" ]; then
-    horch ledger "$verb" --json --run "$run"
-  else
-    horch ledger "$verb" --json
-  fi
-}
-
-status="$(ledger status || true)"
-jq -e '.run' > /dev/null 2>&1 <<< "$status" || die "horch ledger status --json printed no run"
-events="$(ledger events)" || die "horch ledger events --json failed"
-
-field() { jq -r --arg k "$1" '.run[$k] // empty' <<< "$status"; }
-[ -n "$base" ] || base="$(field base_branch)"
-[ -n "$head" ] || head="$(field run_branch)"
-[ -n "$base" ] || die "the run has no base branch; pass --base"
-[ -n "$head" ] || die "the run has no run branch; pass --head"
-tip="$(git rev-parse --verify --quiet "$head^{commit}")" || die "no such ref: $head"
-commits="$(git log "$base..$head" --oneline)" || die "no such range: $base..$head"
-
-rows() {
-  local text
-  text="$(jq -r "$1" <<< "$status")"
-  printf '%s\n' "${text:-- none}"
-}
-
-printf '## Goal\n\n%s\n' "${goal:-FILL IN: the goal of the run}"
-
-printf '\n## Landed tasks\n\n'
-rows '(.worktrees | map(select(.scratch | not) | select(.status == "cleaned" or .status == "landed") | .task)) as $landed
-  | .tasks[].task | "T-\(.seq)" as $id
-  | select(.status == "done" and (.kind == "work") and ($landed | index($id)))
-  | "- \($id) \(.title)"'
-
-printf '\n## Checks that ran\n\n'
-jq -r --arg tip "$tip" '
-  [.[] | select(.text | startswith("Run gate on \($tip):"))] | last
-  | if . then "- \(.text)" else "- No run gate is recorded on \($tip)." end' <<< "$events"
-
-printf '\n## Not done\n\n'
-rows '.worktrees as $w | .tasks[].task | "T-\(.seq)" as $id
-  | ([$w[] | select(.task == $id and (.scratch | not)) | .status]) as $s
-  | if .status != "done" then "- \($id) \(.title): \(.status)\(if .status == "cancelled" and .summary then " (\(.summary | sub("^cancelled: "; "")))" else "" end)"
-    elif ($s | any(. != "cleaned" and . != "landed")) then "- \($id) \(.title): done, worktree \($s | join(", "))"
-    else empty end'
-
-printf '\n## Commits\n\n<details><summary>%s..%s</summary>\n\n' "$base" "$head"
-if [ -n "$commits" ]; then
-  sed 's/^/- /' <<< "$commits"
-else
-  printf -- '- none\n'
+for part in "What changes" "Why" "Gotchas"; do
+  awk -v want="## $part" '
+    /^## / { on = ($0 == want); next }
+    on && NF { found = 1 }
+    END { exit !found }' "$parts" || die "the part '## $part' is missing or empty in $parts"
+done
+if grep -nE '/(Users|home)/' "$parts" >&2; then
+  die "$parts holds a private path"
 fi
-printf '\n</details>\n'
 
-if [ -n "$existing" ]; then
-  tr -d '\r' < "$existing" | awk '
-    /^<!-- horch:task / { on = 1; print "" }
-    on { print }
-    /^<!-- \/horch:task / { on = 0 }'
+cat "$parts"
+[ -n "$existing" ] || exit 0
+
+sections="$(tr -d '\r' < "$existing" | awk '
+  /^<!-- horch:task / { if (seen++) print ""; on = 1 }
+  on { print }
+  /^<!-- \/horch:task / { on = 0 }')"
+[ -n "$sections" ] || exit 0
+
+if [ -n "$drop" ]; then
+  closes="$(grep -E '^Closes #[0-9]+$' <<< "$sections" | sort -u || true)"
+  [ -z "$closes" ] || printf '\n%s\n' "$closes"
+else
+  printf '\n<details>\n<summary>Each change in detail</summary>\n\n%s\n\n</details>\n' "$sections"
 fi
