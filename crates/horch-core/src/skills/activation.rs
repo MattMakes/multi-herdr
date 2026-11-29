@@ -5,7 +5,7 @@ use horch_marketplace::SkillVersion;
 use serde::{Deserialize, Serialize};
 
 use super::catalog::{CatalogEntry, SkillCatalog};
-use super::selection::{check, operator_names, phase_skills};
+use super::selection::{check, operator_names, phased_names};
 use crate::digest::Digest;
 use crate::ids::SkillId;
 use crate::roster::{Phase, Teammate};
@@ -59,7 +59,7 @@ pub(crate) fn plan_activation(
     catalog: &SkillCatalog,
 ) -> Result<SkillActivationPlan> {
     let mut explicit: BTreeSet<String> = teammate.skills.iter().cloned().collect();
-    let phased = phased_names(phase);
+    let phased = phased_names(teammate, phase);
     let offered: BTreeSet<String> = teammate.available_skills.iter().cloned().collect();
     let names: BTreeSet<String> = explicit
         .iter()
@@ -80,12 +80,6 @@ pub(crate) fn plan_activation(
         available,
         plugin_skills: teammate.plugin_skills.clone(),
     })
-}
-
-fn phased_names(phase: Option<Phase>) -> BTreeSet<String> {
-    phase
-        .map(|p| phase_skills(p).iter().map(|s| (*s).to_owned()).collect())
-        .unwrap_or_default()
 }
 
 fn plugin_names(teammate: &Teammate) -> BTreeSet<String> {

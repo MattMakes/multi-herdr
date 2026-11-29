@@ -442,3 +442,48 @@ fn git_env_decoy_child() {
         assert!(w.bare_skill_repo().join("HEAD").is_file());
     }
 }
+
+#[test]
+fn skills_doctor_reports_the_project_overlay_and_each_unknown_id() {
+    let w = World::new();
+    let doctor = || {
+        w.command(&["skills", "doctor"], Path::new("/nonexistent"))
+            .env("HORCH_PROJECT_DIR", &w.root)
+            .output()
+            .unwrap()
+    };
+    let none = doctor();
+    assert!(none.status.success(), "{}", text(&none));
+    assert!(text(&none).contains("overlay  none"), "{}", text(&none));
+
+    std::fs::create_dir_all(w.root.join(".fleet")).unwrap();
+    let file = w.root.join(".fleet/skills.toml");
+    std::fs::write(&file, "add = [\"tdd\"]\n[role.opus]\ndrop = [\"debug\"]\n").unwrap();
+    let good = doctor();
+    let lines = text(&good);
+    assert!(good.status.success(), "{lines}");
+    assert!(
+        lines.contains(&format!("overlay  {}", file.display())),
+        "{lines}"
+    );
+    assert!(lines.contains("project add: tdd"), "{lines}");
+    assert!(lines.contains("role opus drop: debug"), "{lines}");
+    assert!(lines.contains("0 problem(s)"), "{lines}");
+
+    std::fs::write(&file, "add = [\"no-a\"]\n[role.opus]\ndrop = [\"no-b\"]\n").unwrap();
+    let bad = doctor();
+    let lines = text(&bad);
+    assert!(!bad.status.success(), "{lines}");
+    for id in ["add names 'no-a'", "drop names 'no-b'", "2 problem(s)"] {
+        assert!(lines.contains(id), "{id}: {lines}");
+    }
+
+    std::fs::write(&file, "adds = []\n").unwrap();
+    let invalid = doctor();
+    assert!(!invalid.status.success(), "{}", text(&invalid));
+    assert!(
+        text(&invalid).contains("unknown key 'adds'"),
+        "{}",
+        text(&invalid)
+    );
+}

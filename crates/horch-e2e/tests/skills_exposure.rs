@@ -739,3 +739,89 @@ fn a_ledger_spawn_exposes_the_ticket_skills_that_the_persona_lacks() {
     let r = launch(&h, "skl-ticket", || {});
     assert_eq!(strings(&r["skills"]), ["debug", "tdd", "trace"], "{r}");
 }
+
+fn overlay(h: &Harness, text: &str) {
+    let dir = h.project.join(".fleet");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("skills.toml"), text).unwrap();
+}
+
+fn spawn_lines(h: &Harness, name: &str) -> String {
+    let out = h.run(&["spawn", name, "--from-pane", "w1:p1", "--no-tile"]);
+    assert!(out.status.success(), "{}", text(&out));
+    text(&out)
+}
+
+#[test]
+fn a_project_overlay_adds_and_drops_skills_of_a_spawned_worker() {
+    let h = world(
+        "sklov",
+        "skl-overlay",
+        "claude",
+        "sonnet",
+        &["tdd", "debug"],
+    );
+    overlay(
+        &h,
+        "add = [\"trace\"]\ndrop = [\"debug\"]\n[role.skl-overlay]\nadd = [\"check\"]\n\
+         [role.other]\nadd = [\"execute\"]\n",
+    );
+    let r = launch(&h, "skl-overlay", || {});
+    assert_eq!(strings(&r["skills"]), ["check", "tdd", "trace"], "{r}");
+}
+
+#[test]
+fn a_project_overlay_with_an_unknown_id_is_reported_and_the_spawn_continues() {
+    let h = world("sklou", "skl-unknown", "claude", "sonnet", &["tdd"]);
+    overlay(&h, "add = [\"no-such-skill\", \"trace\"]\n");
+    let lines = spawn_lines(&h, "skl-unknown");
+    assert!(
+        lines.contains("skills.toml: add names 'no-such-skill'"),
+        "{lines}"
+    );
+    let record = ledger_record(&h, "skl-unknown");
+    let ids: Vec<&str> = record["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["tdd", "trace"], "{record}");
+}
+
+#[test]
+fn a_project_overlay_that_does_not_parse_is_reported_and_the_spawn_continues() {
+    let h = world("sklob", "skl-broken", "claude", "sonnet", &["tdd"]);
+    overlay(&h, "adds = [\"trace\"]\n");
+    let lines = spawn_lines(&h, "skl-broken");
+    assert!(lines.contains("line 1: unknown key 'adds'"), "{lines}");
+    let record = ledger_record(&h, "skl-broken");
+    assert_eq!(record["skills"].as_array().unwrap().len(), 1, "{record}");
+}
+
+#[test]
+fn a_ticket_skill_wins_over_a_drop_of_the_project_overlay() {
+    let h = world("sklot", "skl-wins", "claude", "sonnet", &["tdd", "debug"]);
+    overlay(&h, "drop = [\"tdd\", \"debug\"]\n");
+    std::fs::write(h.project.join("t.md"), "# T\n").unwrap();
+    for args in [
+        &["ledger", "run", "new", "r1"][..],
+        &[
+            "ledger",
+            "add",
+            "--file",
+            "t.md",
+            "--primary",
+            "skl-wins",
+            "--skill",
+            "tdd",
+            "--run",
+            "r1",
+        ][..],
+    ] {
+        let out = h.run(args);
+        assert!(out.status.success(), "{args:?}: {}", text(&out));
+    }
+    let r = launch(&h, "skl-wins", || {});
+    assert_eq!(strings(&r["skills"]), ["tdd"], "{r}");
+}
