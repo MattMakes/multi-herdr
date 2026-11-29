@@ -13,6 +13,7 @@ import math
 import shutil
 import sys
 import tempfile
+from fractions import Fraction
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -41,12 +42,14 @@ def positive(text):
 
 
 def pick_times(args, path):
-    duration = stream_duration(ffprobe(path), "video")
+    info = ffprobe(path)
+    duration = stream_duration(info, "video")
+    last = duration - 1 / Fraction(stream(info, "video")["avg_frame_rate"])
     times = args.at or [duration * (i + 0.5) / args.count for i in range(args.count)]
     for t in times:
         if not 0 <= t < duration:
             raise InputError(f"time {t} is outside 0 to {duration:.3f} s")
-    return times
+    return [max(0.0, min(t, float(last))) for t in times]
 
 
 def wanted(args):
@@ -100,35 +103,45 @@ def extract(args):
 def layout(count, ratio):
     def fit(cols):
         rows = math.ceil(count / cols)
-        by_height = ((LONG_SIDE + GAP) // rows - GAP - LABEL_H) / ratio
-        return min((LONG_SIDE + GAP) // cols - GAP, int(by_height)), cols, rows
+        by_height = (LONG_SIDE // rows - GAP - LABEL_H) / ratio
+        return min(LONG_SIDE // cols - GAP, int(by_height)), cols
     return max(map(fit, range(1, count + 1)))
+
+
+def cell(item, rect, tile_w, ratio):
+    path, t, label, w, h = item
+    tile_h = int(tile_w * ratio)
+    cell_w, cell_h = tile_w + GAP, tile_h + LABEL_H + GAP
+    look = f"area,format=rgb24,pad={cell_w}:{cell_h}:0:0:0x101010"
+    raw = decode(path, t, rect, (tile_w, max(1, int(tile_w * h / w))), look, "-f", "rawvideo", "-")
+    if len(raw) != cell_w * cell_h * 3:
+        raise InputError(f"no frame at {t} s in {path}")
+    pixels = bytearray(raw)
+    draw_label(pixels, cell_w, 0, tile_h, [label], tile_w)
+    return pixels
+
+
+def join(cells, cols, row_len):
+    blank = bytes([16]) * len(cells[0])
+    cells = cells + [blank] * (-len(cells) % cols)
+    for first in range(0, len(cells), cols):
+        for start in range(0, len(blank), row_len):
+            yield from (c[start:start + row_len] for c in cells[first:first + cols])
 
 
 def sheet(args):
     items = [(*item, *frame_size(item[0], args.crop)) for item in wanted(args)]
     ratio = max(h / w for *_, w, h in items)
-    tile_w, cols, rows = layout(len(items), ratio)
+    tile_w, cols = layout(len(items), ratio)
     if tile_w < MIN_TILE:
         raise InputError(f"{len(items)} frames do not fit; make 2 sheets")
     tile_w = min(tile_w, args.width or max(w for *_, w, _ in items))
-    tile_h = int(tile_w * ratio)
-    step_x, step_y = tile_w + GAP, tile_h + LABEL_H + GAP
-    width, height = cols * step_x - GAP, rows * step_y - GAP
-    canvas = bytearray(b"\x10" * (width * height * 3))
-    for i, (path, t, label, w, h) in enumerate(items):
-        x, y = i % cols * step_x, i // cols * step_y
-        fit_h = max(1, int(tile_w * h / w))
-        rgb = decode(path, t, args.crop, (tile_w, fit_h), "area", "-f", "rawvideo", "-pix_fmt", "rgb24", "-")
-        if len(rgb) != tile_w * fit_h * 3:
-            raise InputError(f"no frame at {t} s in {path}")
-        for row in range(fit_h):
-            start = ((y + row) * width + x) * 3
-            canvas[start:start + tile_w * 3] = rgb[row * tile_w * 3:(row + 1) * tile_w * 3]
-        draw_label(canvas, width, x, y + tile_h, [label], tile_w)
+    cells = [cell(item, args.crop, tile_w, ratio) for item in items]
+    rgb = b"".join(join(cells, cols, (tile_w + GAP) * 3))
+    width = cols * (tile_w + GAP)
     out = args.out or temp_dir() / "sheet.png"
-    write_png(out, width, height, bytes(canvas))
-    print(f"{out} {width}x{height} {len(items)} tiles")
+    write_png(out, width, len(rgb) // width // 3, rgb)
+    print(out, f"{len(items)} tiles")
 
 
 def crop(args):

@@ -19,9 +19,8 @@ Read 1 sheet before single frames. `frames.py` works with any video. The gate ne
 
 ## The gate
 
-The gate runs in 2 parts. The 1st is numeric and decides itself: a failed check is
-a failed video. Part 2 is a blind visual review on 8 axes. The video passes
-only when both parts pass.
+Part 1 is numeric: a failed check is a failed video. Part 2 is a blind visual review on 8 axes.
+The video passes only when both parts pass.
 
 ## Blind review rules
 
@@ -50,7 +49,7 @@ report when a scene draws an image or video, `files_scanned: 0`. The headline
 reads `N pass / M skip / K fail`. `passed` is true only with 0 fails.
 
 Exit codes: `0` no check fails, `1` at least 1 check fails, `2` the input
-is bad (missing file, unreadable `timeline.json`, missing `ffmpeg`). The gate
+is bad. The gate
 deletes the `--out` report first, and exit `2` writes `passed: false` with the
 error. A DONE quotes the exit code, not only the JSON.
 
@@ -66,8 +65,7 @@ node "<skill-dir>/scripts/text_audit.mjs" \
 It steps the scene every `0.1 s` in headless Chrome and fails text that is
 too small at 360 px phone width, shown too short, overlapping, off the frame,
 in the caption or app zone, or showing `NaN`, `undefined` or
-`[object Object]`. Exit `1` means findings, `2` means no Chrome. Each finding
-targets the exact scene source file. Rules, flags and limits are in
+`[object Object]`. Exit `1` means findings, `2` means no Chrome. Rules, flags and limits are in
 `<skill-dir>/references/text-audit.md`.
 
 ## Step 2: read qa/render-check.json
@@ -102,16 +100,15 @@ To see 1 moment in detail, use `extract` (see above) or zoom 1 area:
 python3 "<skill-dir>/scripts/frames.py" crop render/master.mp4 --at 12.5 --rect 400:200:80:60 --scale 4
 ```
 
-- A sheet is at most 1568 px on the long side, because a larger image is scaled down when you read it.
-- `sheet` also takes images (`shots/*.png`) and labels each with its file name.
-- Without `--out`, files go to a new temp folder. Leave it there.
-- Frames cannot show motion feel. Take frames close together (`--at 2.0,2.033`) around the event.
+- A sheet is at most 1568 px on the long side. A larger image is scaled down when you read it.
+- `sheet` also takes images (`shots/*.png`). Each label is the file name.
+- Without `--out`, files go to a new temp folder.
+- Frames cannot show motion feel. Take close frames (`--at 2.0,2.033`) around the event.
 
 ## Step 4: score 8 axes
 
-Give each axis an integer score from `1` to `5`. The score anchors, the
-evidence for each axis and the owner of each defect type are in
-`<skill-dir>/references/rubric.md`. Read it before you score.
+Give each axis an integer score from `1` to `5`. Read the anchors, the evidence and the
+defect owners in `<skill-dir>/references/rubric.md` before you score.
 
 Verdict rule. All 3 conditions must be true for `VERDICT: PASS`:
 

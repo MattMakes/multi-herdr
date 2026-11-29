@@ -53,5 +53,4 @@ Otherwise, it reads scene bounds from `timeline.json`. Required fields are:
 
 The probe folders hold the same file names, for frames `0`, `K` and `2K`. The
 video-editor renders them with the video-render skill: a cold forward pass to
-`probe/forward/` and a warm reverse pass to `probe/reverse/`. Without probe
-folders the render determinism check fails when `scenes/` holds HTML.
+`probe/forward/` and a warm reverse pass to `probe/reverse/`.
