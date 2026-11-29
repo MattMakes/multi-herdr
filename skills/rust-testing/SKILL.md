@@ -64,6 +64,6 @@ Follow the test style that the crate already uses: its helpers, its fixture crat
 
 - `cargo test` runs tests in parallel threads by default. A test that passes alone and fails in the suite shares state with another test. Fix the sharing. Do not add `--test-threads=1` to hide it.
 - `#[ignore]` without a reason in the attribute (`#[ignore = "needs a GPU"]`) hides a test forever. Give the reason, or delete the test.
-- Doc tests compile as separate crates and are slow. Keep them as examples. Put edge cases in unit tests.
+- Doc tests are slow. Before edition 2024, each one compiles as a separate crate; edition 2024 combines most of them into 1 binary. Keep them as examples. Put edge cases in unit tests.
 - A test that passes before your fix proves nothing about the fix. Watch it fail first.
 - `cfg(test)` code is not compiled into integration tests or other crates. A helper that integration tests need goes in `tests/common/` or behind a `test-util` feature.

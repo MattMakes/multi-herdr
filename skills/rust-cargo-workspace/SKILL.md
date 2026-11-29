@@ -58,7 +58,7 @@ Use the layout and the conventions that the repository already has. Check Cargo 
   cargo check -p <crate> --all-features
   ```
   When the repository uses `cargo hack`, run `cargo hack check -p <crate> --each-feature` instead.
-- Resolver 2 (edition 2021 and later default) keeps dev-dependency and build-dependency features apart from normal ones. A crate that builds in tests but not alone often depends on a feature that only a dev-dependency enables. The `--no-default-features` build finds this.
+- Resolver 2 (the edition 2021 default) and resolver 3 (the edition 2024 default) keep dev-dependency and build-dependency features apart from normal ones. A virtual workspace has no edition: set `resolver` in `[workspace]`, or Cargo uses resolver 1. A crate that builds in tests but not alone often depends on a feature that only a dev-dependency enables. The `--no-default-features` build finds this.
 
 ## MSRV
 

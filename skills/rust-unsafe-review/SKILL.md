@@ -43,7 +43,7 @@ Check library behaviour (for example `std::ptr`, `std::mem`, `godot` crate APIs)
 
 ## Checklist: pointers and memory
 
-- **Validity.** The pointer is non-null, aligned for `T`, and points to an initialized `T` for the full read or write. A pointer to a zero-sized type still needs to be non-null and aligned.
+- **Validity.** The pointer is non-null, aligned for `T`, and points to an initialized `T` for the full read or write. A zero-sized access needs an aligned pointer. `ptr::read` and `ptr::write` accept null for a zero size, but a reference must be non-null even to a zero-sized type.
 - **Provenance.** The pointer comes from a reference or an allocation that covers the whole range it reaches. Pointer arithmetic stays inside that allocation (one past the end is the limit). An integer cast back to a pointer does not carry provenance. Prefer `ptr.add`, `ptr.offset` and the strict-provenance methods (`with_addr`, `map_addr`) over `as usize` round trips.
 - **Aliasing.** While a `&mut T` is live, no other reference or pointer use touches the same memory. While a `&T` is live, nothing writes to it, except through `UnsafeCell`. Making a `&mut` from a raw pointer while a `&` to the same data is live is undefined behaviour, even when the code does not write.
 - **Lifetimes.** A reference built from a raw pointer does not outlive the allocation. A lifetime that the function signature invents (an unbounded `'a` from `&*ptr`) is a red flag. Tie it to an input lifetime.
@@ -60,7 +60,7 @@ Check library behaviour (for example `std::ptr`, `std::mem`, `godot` crate APIs)
 - **Strings.** Use `CStr` and `CString` for C strings. Check that the foreign side keeps a string alive for as long as Rust borrows it.
 - **Panics.** A panic must not unwind across an `extern "C"` function. Catch it with `std::panic::catch_unwind` at the boundary, or use an `extern "C-unwind"` ABI only where both sides support it.
 - **Threads.** Calls from a foreign thread need the same `Send` and `Sync` reasoning as Rust threads. A callback that the foreign side can call from any thread must not touch thread-local or main-thread-only state.
-- **GDExtension (gdext).** The engine owns many objects. A `Gd<T>` of a manually managed class can point to a freed object. Check `is_instance_valid()` before use where the engine or a script can free the object. Do not hold a `bind()` or `bind_mut()` guard across a call that can re-enter the same object (a signal emit, a virtual call, `call_deferred` that runs now). Engine API calls happen on the main thread unless the docs for that API say otherwise. Read the `godot` crate docs for the version in `Cargo.lock` for the rules of each type.
+- **GDExtension (gdext).** The engine owns many objects. A `Gd<T>` of a manually managed class can point to a freed object. Check `is_instance_valid()` before use where the engine or a script can free the object. Do not hold a `bind()` or `bind_mut()` guard across a call that can re-enter the same object (a signal emit, a virtual call, a `call` that reaches a script). Engine API calls happen on the main thread unless the docs for that API say otherwise. Read the `godot` crate docs for the version in `Cargo.lock` for the rules of each type.
 
 ## Gotchas
 
