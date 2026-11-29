@@ -108,7 +108,7 @@ The operator sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW=500000` in
 | Codex `gpt-6.1-terra` (1) | 150,000 | fleet, key `codex/gpt-6.1-terra` | 150,000 | 120,000 | 30,000 |
 | Codex `gpt-6-luna` (1) | - | harness | 244,800 with window 258,400 (unknown before the first `token_count`) | 195,840 (300,000 while unknown) | 48,960 |
 | `orchestrator-codex` on `gpt-6-astra` | - | harness | as luna | as luna | as luna |
-| `orchestrator-codex` on `gpt-6.2-sol` (`horch fleet sol`) | 200,000 | fleet, key `codex/gpt-6.2-sol`: Codex has no orchestrator key, so the Codex orchestrator takes its model's window | 200,000 | 160,000 | 40,000 |
+| `orchestrator-codex` on `gpt-6.1-sol` (`horch fleet sol`) | - | harness: no key names `gpt-6.1-sol`, and Codex has no orchestrator key | as luna | as luna | as luna |
 | `opencode-ultra` (slice 2) | - | harness | 968,000 | 300,000 | 668,000 |
 | `opencode-lightning` (slice 2) | - | harness | 230,144 | 184,115 | 46,029 |
 | `opencode-pickle` (slice 2) | - | harness | 140,000 | 112,000 | 28,000 |

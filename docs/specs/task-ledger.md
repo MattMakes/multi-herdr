@@ -174,6 +174,7 @@ contract; the row is the routing and state around it.
 | `attempts` | INTEGER | how many `workers` rows have claimed it. Starts 0. |
 | `current_worker_id` | TEXT NULL FK | the worker that holds it now |
 | `summary` | TEXT NULL | the final `done` summary of the attempt that finished it |
+| `skills` | TEXT | JSON array of 0 to 3 skill ids from the ticket's `**Skills:**` line or `add --skill`. The claim prints them as `LOAD FIRST`, and the skill bundle of the spawned worker holds them. Default `[]`. Added by schema v10. |
 | `created_at`, `updated_at`, `finished_at` | TEXT | audit |
 
 `tasks.status`:
@@ -549,6 +550,30 @@ so `ledger show` explains a reap.
 The watchdog tells the orchestrator only when a verdict changes, so a
 healthy fleet makes no noise.
 
+**Orchestrator heartbeat** (`taskledger::orchestrator_heartbeat`). When
+work stands still, the watchdog sends the orchestrator 1 line,
+`[horch] NOTE: heartbeat: ...`, with the lists that are not empty:
+
+- `stalled`: a live worker with no claim, progress note or transcript write
+  for 600 s. A worker that waits or lands is not in the list.
+- `startable`: a task that can start and has no worker on its way.
+- `landing`: each task in `landing`, with its age.
+- `operator`: a held task, a parked worktree with no decision, an open
+  question.
+
+Its rules:
+
+- `HORCH_HEARTBEAT_SECS` sets the period in seconds. The default is 600. 0
+  turns the heartbeat off. A value that is not a number of 0 or more gives
+  the default.
+- The first pass of a watchdog only starts the period.
+- The same names in the same lists repeat after 1800 s at the earliest.
+- Nothing is sent while the orchestrator pane is `working`.
+- The line has at most 600 characters.
+- It uses the outbox with `event = held` and a subject that starts with
+  `heartbeat:`. It is not durable mail: each pass deletes the rows that it
+  could not deliver, and an undelivered line does not count as sent.
+
 ### 5.4 Reap and replace a dead worker
 
 `horch ledger reap <worker>` (the watchdog runs it on `dead`; the
@@ -749,8 +774,13 @@ pathspec commit plus push, and `cleanup` is `not_applicable`.
 
 - `ledger done` writes `tasks.summary`, `status = done`, `finished_at`;
   `workers.summary`, `status = done`; an `events` row; then tells the
-  orchestrator `[<role>] DONE: ...` as today. `horch worker` then closes
-  its exact pane.
+  orchestrator `[<role>] DONE: ...` as today.
+- `horch done` then starts a detached, hidden `horch close-pane <pane>`,
+  prints that the pane closes in 2 s, and exits 0. The child waits until
+  the `horch done` process ends (end of file on its stdin), waits 2 s, and
+  closes the exact pane. If the child cannot start, `horch done` closes the
+  pane at once. A late close that fails writes a `stops` row with
+  `requested_by = self` and `result = error`.
 - `horch ledger status` prints each task with its state, worker and age,
   and exits 0 only when the run is settled: every task is `done` or
   `cancelled`, no task is parked, and every worktree is `cleaned`,
