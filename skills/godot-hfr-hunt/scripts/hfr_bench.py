@@ -13,6 +13,7 @@ INFO_FPS = (240, 300)
 HOT = {"fair", "serious", "critical"}
 MATCH = ("renderer", "rendering_driver", "resolution", "arguments")
 MIN_SAMPLE_MS = 20000
+TAKE_TIMEOUT_S = 300
 
 
 def rank(ordered, pct):
@@ -41,6 +42,8 @@ def load(path):
         doc = json.loads(Path(path).read_text())
         if doc.get("schema_version") != 1:
             return None, "schema_version is not 1"
+        if not all(isinstance(doc.get(key, {}), dict) for key in ("provenance", "validity")):
+            return None, "bad take file"
         doc["summary"] = summarize(doc["frames"])
         return doc, None
     except FileNotFoundError:
@@ -70,7 +73,9 @@ def run_take(export, scenario, out):
         "--sample-seconds=30", f"--hfr-out={out}",
     ]
     try:
-        code = subprocess.run(argv, stdout=sys.stderr, check=False).returncode
+        code = subprocess.run(argv, stdout=sys.stderr, check=False, timeout=TAKE_TIMEOUT_S).returncode
+    except subprocess.TimeoutExpired:
+        return None, f"export did not quit in {TAKE_TIMEOUT_S} s"
     except OSError as e:
         return None, f"cannot run export: {e.strerror}"
     if code != 0:
@@ -204,15 +209,16 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="hfr_bench.py")
     sub = parser.add_subparsers(dest="command", required=True)
     s = sub.add_parser("summarize")
-    s.add_argument("take")
+    s.add_argument("take", help="take file to summarize")
     s.set_defaults(func=summarize_take)
     c = sub.add_parser("compare")
-    c.add_argument("--baseline", required=True)
-    c.add_argument("--candidate", required=True)
-    c.add_argument("--scenario", required=True)
-    c.add_argument("--out", required=True)
-    c.add_argument("--pairs", type=pair_count, default=5)
-    c.add_argument("--target-fps", type=target_fps, default=240)
+    c.add_argument("--baseline", required=True, help="path of the baseline export")
+    c.add_argument("--candidate", required=True, help="path of the candidate export")
+    c.add_argument("--scenario", required=True, help="scenario name that the game loads")
+    c.add_argument("--out", required=True, help="folder for the takes and compare.json")
+    c.add_argument("--pairs", type=pair_count, default=5, help="timed pairs (default 5)")
+    c.add_argument("--target-fps", type=target_fps, default=240,
+                   help="frame budget, 200 to 300 (default 240)")
     c.set_defaults(func=compare)
     args = parser.parse_args(argv)
     return args.func(args)

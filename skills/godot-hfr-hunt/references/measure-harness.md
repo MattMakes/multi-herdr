@@ -42,7 +42,8 @@ The harness sets or asserts these values:
 
 - `Engine.max_fps == 0`. `--max-fps 0` overrides `application/run/max_fps`.
 - V-Sync is disabled, and the frame times do not cluster at the display
-  period. A driver can still force V-Sync on.
+  period. The flag sets only the start state: game code (for example a saved
+  settings file) or the driver can turn V-Sync on later.
 - `OS.low_processor_usage_mode == false`. Its default 6,900 microsecond sleep
   is about 145 fps, so a 200 to 300 fps test is impossible with it on.
 - `application/run/frame_delay_msec == 0`, no `--fixed-fps`, and real-time
@@ -128,8 +129,12 @@ process prints the reason with `push_error()`.
 
 Godot has no thermal API. The recorder writes `"unknown"` for
 `thermal_start` and `thermal_end`, and reads `git_sha` from the `HFR_GIT_SHA`
-environment variable. The runner records thermal state on Apple platforms
-with `ProcessInfo.thermalState` through a native helper.
+environment variable. The runner does not read the thermal state either. With
+`"unknown"`, the thermal gate of `hfr_bench.py` never invalidates a take. To
+get the gate, add a helper that sets `thermal_end` to `nominal`, `fair`,
+`serious` or `critical` (on Apple platforms, from
+`ProcessInfo.thermalState`). Without that helper, say in your report that heat
+was not checked.
 
 The V-Sync check is a heuristic: it flags a take when at least 90% of the
 frames are within 2% of 1 or 2 display periods. A game that runs uncapped at
@@ -235,6 +240,10 @@ func _end_warmup(now: int, elapsed_usec: int) -> void:
 	var drift := absf(_warmup_delta_seconds - _warmup_measured_seconds)
 	if drift > _warmup_measured_seconds * REAL_TIME_TOLERANCE:
 		_fail(EXIT_INVALID_CONFIG, "process delta is not real time: --fixed-fps or a time scale is set")
+		return
+	var problems := _cap_problems()
+	if not problems.is_empty():
+		_fail(EXIT_INVALID_CONFIG, "; ".join(problems))
 		return
 	_phase = Phase.SAMPLE
 	_phase_start_usec = now
@@ -448,7 +457,8 @@ a relative `--hfr-out` path. On that host the Metal GPU timer returned 0, so
 
 `hfr_bench.py compare` runs 1 untimed warm-up take and 5 interleaved baseline
 and candidate pairs on a dedicated machine. A pair is invalid when either
-take lost foreground status, ended with a thermal state above nominal,
+take lost foreground status, ended with a recorded thermal state above nominal
+(only a helper of yours records one),
 detected a V-Sync period, differs from its partner in renderer, driver,
 resolution or arguments, has fewer than 20 s of valid samples, or has no take
 file. Do not run another engine process during a compare.
@@ -613,7 +623,7 @@ function, a pass, a wait or a draw event that explains it.
 
 - **What:** Start laptop takes at a stable temperature on external power, record the thermal state before and after, and cool down or invalidate a take whose state changed.
 - **Why/thread:** CPU and GPU frequency throttling changes every thread time and the GPU time, whatever the code under test does.
-- **Measure:** The platform thermal and power state, and the drift of repeated baseline p50. On Apple platforms, record `ProcessInfo.thermalState` through a native helper or the runner.
+- **Measure:** The platform thermal and power state, and the drift of repeated baseline p50. On Apple platforms, record `ProcessInfo.thermalState` through a native helper that you add; `hfr_bench.py` reads no thermal state.
 - **Version:** A platform technique. It applies to Godot 4.7.
 - **Source:** [Apple `thermalState`](https://developer.apple.com/documentation/foundation/processinfo/thermalstate-swift.property) and [thermal-state meanings](https://developer.apple.com/documentation/foundation/processinfo/thermalstate-swift.enum).
 - **Evidence:** Not verified at run time. Official Apple documentation.

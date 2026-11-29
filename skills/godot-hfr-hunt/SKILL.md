@@ -29,8 +29,9 @@ change is already 6% of the frame.
 
 1. **Uncap.** Run a release export in a foreground window with
    `--disable-vsync --max-fps 0`. `--disable-vsync` forces V-Sync off even when
-   the project enables it; only a driver can still force it on. Assert these
-   values at run time, and stop the run when one is wrong:
+   the project enables it, but it sets only the start state. Game code can
+   change V-Sync and `max_fps` later, and a driver can force V-Sync on. Assert
+   these values at run time, and stop the run when one is wrong:
    - `Engine.max_fps == 0` (`--max-fps 0` overrides `application/run/max_fps`);
    - `OS.low_processor_usage_mode == false` (its default 6,900 microsecond
      sleep caps a run near 145 fps);

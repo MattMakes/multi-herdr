@@ -179,7 +179,7 @@ was run. "Why/thread" names the thread where time is removed or overlapped.
 - **What:** Set the root of an isolated subsystem to `PROCESS_THREAD_GROUP_SUB_THREAD`. Talk to other groups with `call_deferred_thread_group`, `call_thread_safe` or a thread-safe data handoff.
 - **Why/thread:** Main thread. The `_process` and `_physics_process` callbacks of a self-contained subtree can overlap main-thread work without manual dispatch per node.
 - **Measure:** Compare main-thread script time and p99 with the group in main-thread and sub-thread modes. Run a debug build to surface forbidden cross-group access.
-- **Version:** Godot 4.3 and later. This applies to 4.7.
+- **Version:** Godot 4.1 and later. This applies to 4.7.
 - **Source:** [Node process thread groups](https://docs.godotengine.org/en/stable/classes/class_node.html#class-node-property-process-thread-group).
 - **Evidence:** Verified against the stable and 4.7 class API.
 - **Trap:** Most node access outside the group is forbidden, many engine nodes expect the main thread, and synchronization can erase the gain. Try pure data jobs first.
