@@ -580,7 +580,15 @@ fn personas(facts: &TicketFacts, cell: Option<&str>) -> (Option<String>, Option<
 fn c1_problems(text: &str, facts: &TicketFacts, ctx: &RowContext) -> Vec<(usize, String)> {
     match (&facts.version, ctx.mode) {
         (Some(_), _) | (None, Mode::DryRun) => ticket_problems(text, ctx.catalog),
-        (None, Mode::Queue) => Vec::new(),
+        (None, Mode::Queue) => {
+            let at = text
+                .lines()
+                .position(|l| l.trim().to_lowercase().starts_with("**skills:**"));
+            skills_problem(&facts.skills, ctx.catalog)
+                .map(|p| (at.map_or(1, |i| i + 1), p))
+                .into_iter()
+                .collect()
+        }
     }
 }
 
@@ -925,6 +933,27 @@ mod tests {
             vec!["#33", "#37", "#38", "#39", "#40", "#42"]
         );
         assert_eq!(blocker_tokens("02 (The store), T-4"), vec!["02", "T-4"]);
+    }
+
+    #[test]
+    fn a_ticket_without_a_version_cannot_queue_an_unknown_skill() {
+        let dir = tempfile::tempdir().unwrap();
+        let map = dir.path().join("MAP.md");
+        std::fs::write(&map, "| # | Title |\n|---|---|\n| 01 | [A](a.md) |\n").unwrap();
+        let ticket = |skills: &str| {
+            std::fs::write(
+                dir.path().join("a.md"),
+                format!("# 01: A\n\n**Persona:** primary `dev`\n**Skills:** {skills}\n"),
+            )
+            .unwrap();
+            read(&map, dir.path())
+        };
+        let problem = format!("{:#}", ticket("`tdd`, `no-such-skill`").err().unwrap());
+        assert!(
+            problem.contains("a.md:4: Skills names 'no-such-skill'"),
+            "{problem}"
+        );
+        assert!(ticket("`tdd`").is_ok());
     }
 
     #[test]
