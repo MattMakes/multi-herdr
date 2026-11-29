@@ -1201,11 +1201,12 @@ const CMS_WORKER: &[(&str, &str)] = &[
     ),
 ];
 
-const CMS_ORCHESTRATOR: &[(&str, &str)] = &[(
-    r###"
+const CMS_ORCHESTRATOR: &[(&str, &str)] = &[
+    (
+        r###"
 == Code review ==
 "###,
-    r###"
+        r###"
 == Comment sweep ==
 horch ledger finish runs comment-sweep in every profile: no task lands with
 the comments it added. horch spawns 1 comment-remover for the task itself
@@ -1215,7 +1216,17 @@ the sweep of that 1 task: the step then passes.
 
 == Code review ==
 "###,
-)];
+    ),
+    (
+        r###"- horch ledger run new <slug> [--check "<command>"] - create the run and
+  its run branch, once. Pass --check when the project has 1 check for the
+  whole run. Each ticket"###,
+        r###"- horch ledger run new <slug> [--title "<PR title>"] [--check "<command>"]
+  - create the run and its run branch, once. --title names the change for
+  the run PR. Without it, the first task that lands gives the title.
+  Pass --check when the project has 1 check for the whole run. Each ticket"###,
+    ),
+];
 
 fn cms_blocks(mut expected: String, blocks: &[(&str, &str)]) -> String {
     for (old, new) in blocks {
@@ -1598,10 +1609,9 @@ never type a task into a worker.
 - Add --shared only when a worktree is impractical (large assets). A
 "###,
             r###"  spec and the tickets (see "From a rough idea to tickets").
-- horch ledger run new <slug> [--title "<PR title>"] [--check "<command>"]
-  - create the run and its run branch, once. --title names the change for
-  the run PR. Without it, the first task that lands gives the title.
-  Pass --check when the project has 1 check for the whole run. Each ticket with no **Check:** line runs it. A task with no
+- horch ledger run new <slug> [--check "<command>"] - create the run and
+  its run branch, once. Pass --check when the project has 1 check for the
+  whole run. Each ticket with no **Check:** line runs it. A task with no
   check does not land, unless its ticket says **Check:** none. The finish
   steps follow the operator's verification profile (horch fleet --verify).
   Do not pass --steps or --verify unless the operator asks.

@@ -632,11 +632,9 @@ fn pr_note(h: &Harness, worker: &str) {
     ok_as(h, worker, &["ledger", "pr-note", &file.to_string_lossy()]);
 }
 
-#[test]
-fn a_task_finishes_through_review_land_pr_and_cleanup() {
-    let h = finish_world("tl-finish");
+fn claimed_feature(h: &Harness) -> (String, PathBuf) {
     ok(
-        &h,
+        h,
         &[
             "ledger",
             "run",
@@ -648,9 +646,9 @@ fn a_task_finishes_through_review_land_pr_and_cleanup() {
             "Add the feature",
         ],
     );
-    let p = ticket(&h, "01-a", "# 01: Feature\n");
+    let p = ticket(h, "01-a", "# 01: Feature\n");
     ok(
-        &h,
+        h,
         &[
             "ledger",
             "add",
@@ -664,11 +662,30 @@ fn a_task_finishes_through_review_land_pr_and_cleanup() {
             "https://github.com/o/r/issues/29",
         ],
     );
-    let w = worker_new(&h, "opus");
-    ok_as(&h, &w, &["ledger", "claim"]);
-    let wt = ok_as(&h, &w, &["ledger", "worktree", "new", "feature"]);
+    let w = worker_new(h, "opus");
+    ok_as(h, &w, &["ledger", "claim"]);
+    let wt = ok_as(h, &w, &["ledger", "worktree", "new", "feature"]);
     let path = PathBuf::from(wt.lines().find_map(|l| l.strip_prefix("path: ")).unwrap());
     assert!(path.ends_with(".worktrees/T1-feature"), "{wt}");
+    (w, path)
+}
+
+fn assert_feature_pr(h: &Harness) {
+    let body = std::fs::read_to_string(h.root.join("gh/body")).unwrap();
+    assert!(body.contains("<!-- horch:task T-1 -->"), "{body}");
+    assert!(body.contains("Closes #29"), "{body}");
+    assert!(body.starts_with("## What changes\n\nA feature."), "{body}");
+    let gh_calls = std::fs::read_to_string(h.root.join("gh/calls")).unwrap();
+    assert!(
+        gh_calls.contains("--title Add the feature --body"),
+        "{gh_calls}"
+    );
+}
+
+#[test]
+fn a_task_finishes_through_review_land_pr_and_cleanup() {
+    let h = finish_world("tl-finish");
+    let (w, path) = claimed_feature(&h);
 
     std::fs::write(path.join("worker.txt"), "work\n").unwrap();
     let mut cmd = h.horch(&["ledger", "finish"]);
@@ -760,15 +777,7 @@ fn a_task_finishes_through_review_land_pr_and_cleanup() {
     let remote = h.root.join("remote.git");
     let log = git_in(&h, &remote, &["log", "--oneline", "fleet/alpha"]);
     assert!(log.contains("feature"), "{log}");
-    let body = std::fs::read_to_string(h.root.join("gh/body")).unwrap();
-    assert!(body.contains("<!-- horch:task T-1 -->"), "{body}");
-    assert!(body.contains("Closes #29"), "{body}");
-    assert!(body.starts_with("## What changes\n\nA feature."), "{body}");
-    let gh_calls = std::fs::read_to_string(h.root.join("gh/calls")).unwrap();
-    assert!(
-        gh_calls.contains("--title Add the feature --body"),
-        "{gh_calls}"
-    );
+    assert_feature_pr(&h);
     assert_eq!(st["run"]["pr_number"], 7);
 
     ok_as(
