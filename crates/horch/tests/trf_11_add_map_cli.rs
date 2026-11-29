@@ -242,3 +242,115 @@ fn trf_14_add_map_stores_kind_review_and_check_none() {
     assert_eq!(b["land_check"], "true");
     assert!(a.get("ticket_snapshot").is_none(), "{a}");
 }
+
+fn with_skills(list: &str) -> String {
+    FIELDS.replace("**Own:**", &format!("**Skills:** {list}\n**Own:**"))
+}
+
+#[test]
+fn ticket_skills_dry_run_refuses_4_ids_and_an_unknown_id() {
+    let w = World::new();
+    w.write(
+        "a.md",
+        &c1("A", &with_skills("`tdd`, `trace`, `check`, `debug`")),
+    );
+    w.write("b.md", &c1("B", &with_skills("`tdd`, `no-such-skill`")));
+    w.write("c.md", &c1("C", &with_skills("tdd")));
+    w.write(
+        "MAP.md",
+        &format!("{MAP}| 02 | [B](b.md) | | 1 |\n| 03 | [C](c.md) | | 1 |\n"),
+    );
+    let o = w.run(&["ledger", "add-map", "--dry-run", "tickets/MAP.md"]);
+    assert_eq!(o.code, 1, "{}{}", o.out, o.err);
+    let lines: Vec<&str> = o.out.lines().collect();
+    assert_eq!(
+        &lines[..3],
+        &[
+            "tickets/a.md:7: Skills names 4 skills; a ticket names at most 3",
+            "tickets/b.md:7: Skills names 'no-such-skill', which is not in the skill catalog; list skills with horch skills",
+            "tickets/c.md:7: Skills names no backticked skill id",
+        ],
+        "{}",
+        o.out
+    );
+    w.ok(&["ledger", "run", "new", "r1"]);
+    let o = w.run(&["ledger", "add-map", "tickets/MAP.md"]);
+    assert_ne!(o.code, 0, "{}", o.out);
+    assert_eq!(w.task_count(), 0);
+}
+
+#[test]
+fn ticket_skills_queue_and_the_claim_prints_load_first_before_the_ticket() {
+    let w = World::new();
+    w.ok(&["ledger", "run", "new", "r1"]);
+    w.write(
+        "a.md",
+        &c1("A", &with_skills("`godot-build-verify`, `tdd`")),
+    );
+    w.write("MAP.md", MAP);
+    w.ok(&["ledger", "add-map", "--dry-run", "tickets/MAP.md"]);
+    w.ok(&["ledger", "add-map", "tickets/MAP.md"]);
+    let worker = w
+        .ok(&["ledger", "worker", "new", "--persona", "dev"])
+        .trim()
+        .to_string();
+    let o = w.run_as(Some(&worker), &["ledger", "claim"]);
+    assert_eq!(o.code, 0, "{}", o.err);
+    let load = o
+        .out
+        .find("LOAD FIRST: run horch skills read <id> for each of: godot-build-verify, tdd. Do this before your first edit.\n")
+        .unwrap_or_else(|| panic!("no LOAD FIRST line:\n{}", o.out));
+    assert!(load < o.out.find("Ticket snapshot").unwrap(), "{}", o.out);
+}
+
+#[test]
+fn ticket_skills_come_from_add_flags_or_the_ticket_and_are_checked() {
+    let w = World::new();
+    w.ok(&["ledger", "run", "new", "r1"]);
+    w.write("a.md", &c1("A", &with_skills("`tdd`")));
+    let add = |skills: &[&str]| {
+        let mut args = vec![
+            "ledger",
+            "add",
+            "--file",
+            "tickets/a.md",
+            "--primary",
+            "dev",
+        ];
+        for s in skills {
+            args.extend(["--skill", s]);
+        }
+        w.run(&args)
+    };
+    for (skills, want) in [
+        (&["no-such-skill"][..], "'no-such-skill'"),
+        (&["tdd", "trace", "check", "debug"][..], "at most 3"),
+    ] {
+        let o = add(skills);
+        assert_ne!(o.code, 0, "{skills:?}: {}", o.out);
+        assert!(o.err.contains(want), "{skills:?}: {}", o.err);
+    }
+    assert_eq!(w.task_count(), 0);
+    for skills in [&[][..], &["trace", "check"][..]] {
+        let o = add(skills);
+        assert_eq!(o.code, 0, "{skills:?}: {}", o.err);
+    }
+    w.write("a.md", &c1("A", FIELDS));
+    assert_eq!(add(&[]).code, 0);
+    let st: serde_json::Value =
+        serde_json::from_str(&w.run(&["ledger", "status", "--json"]).out).unwrap();
+    let skills: Vec<_> = st["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["task"]["skills"].clone())
+        .collect();
+    assert_eq!(
+        skills,
+        [
+            serde_json::json!(["tdd"]),
+            serde_json::json!(["trace", "check"]),
+            serde_json::json!([])
+        ]
+    );
+}

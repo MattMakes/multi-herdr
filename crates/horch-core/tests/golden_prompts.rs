@@ -1292,6 +1292,9 @@ operator. An answer to your question arrives as
   no task for you, send the line it prints, then end your turn.
 - If the claim prints "PRIOR WORK: read <path> first", read that handoff
   file before the ticket. Continue from its next step.
+- If the claim prints "LOAD FIRST: ...", run horch skills read <id> for each
+  skill it names before your first edit. This is a step, not an option. Load
+  each other skill of your persona only when a step matches it.
 - If the claim lists earlier attempts, read each transcript in chunks
 "###,
         ),

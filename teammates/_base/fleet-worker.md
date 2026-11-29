@@ -9,6 +9,7 @@ description: >
 skills_instruction: |-
   Available task skills: {skills}. Read only the matching SKILL.md when its
   description fits the current task; keep unrelated skill bodies out of context.
+  A skill that LOAD FIRST names is a step of your task, not an option.
 trains_on_input: |-
   == What you are running on ==
   Your model is free because the prompts are the payment: this provider
@@ -98,6 +99,9 @@ work. These commands are on your PATH:
   no task for you, send the line it prints, then end your turn.
 - If the claim prints "PRIOR WORK: read <path> first", read that handoff
   file before the ticket. Continue from its next step.
+- If the claim prints "LOAD FIRST: ...", run horch skills read <id> for each
+  skill it names before your first edit. This is a step, not an option. Load
+  each other skill of your persona only when a step matches it.
 - If the claim lists earlier attempts, read each transcript in chunks
   before you continue. Use what you can of the earlier work.
 - horch ledger worktree new <name> [--from <ref>] - make your worktree.

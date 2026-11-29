@@ -712,3 +712,30 @@ fn plugin_skills_e2e_changed_since_spawn_fails_the_launch() {
     assert!(t.contains("'code:review' was 1.2.0+"), "{t}");
     assert!(h.calls_of("claude").is_empty(), "the agent ran: {t}");
 }
+
+#[test]
+fn a_ledger_spawn_exposes_the_ticket_skills_that_the_persona_lacks() {
+    let h = world("skltk", "skl-ticket", "claude", "sonnet", &["tdd", "debug"]);
+    let ticket = h.project.join("t.md");
+    std::fs::write(&ticket, "# T\n").unwrap();
+    for args in [
+        &["ledger", "run", "new", "r1"][..],
+        &[
+            "ledger",
+            "add",
+            "--file",
+            "t.md",
+            "--primary",
+            "skl-ticket",
+            "--skill",
+            "trace",
+            "--run",
+            "r1",
+        ][..],
+    ] {
+        let out = h.run(args);
+        assert!(out.status.success(), "{args:?}: {}", text(&out));
+    }
+    let r = launch(&h, "skl-ticket", || {});
+    assert_eq!(strings(&r["skills"]), ["debug", "tdd", "trace"], "{r}");
+}

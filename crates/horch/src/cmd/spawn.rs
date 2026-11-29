@@ -195,6 +195,11 @@ fn spawn_worker(
     }
     let mut plan = planned?;
     plan.controller = controller;
+    if let Some(l) = ledger.filter(|_| !has_task_text(&args)) {
+        let skills = read_skills(ctx, &req, &sc.roster, existing.as_ref())?;
+        let store = horch_core::taskledger::open(ctx)?;
+        super::taskledger::add_ticket_skills(&store, &l.worker_id, &skills, &mut plan)?;
+    }
     launch(ctx, &sc, plan, args.role.as_deref(), ledger, sandboxed)
 }
 

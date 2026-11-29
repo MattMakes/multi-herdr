@@ -23,6 +23,7 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
 **Kind:** feature|quality|refactor|security|docs|report
 **Review:** none|light|full
 **Check:** `<command>`            (or the word none, meaning "this ticket has no check")
+**Skills:** `<skill-id>`           (optional, 1 to 3 ids)
 **Own:** `<path>`, `<dir/>`        (omit only for report tickets)
 **Do not touch:** `<path>`         (optional)
 ```
@@ -37,6 +38,9 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
 - `Check`: the command that proves the ticket. horch runs it before it lands the work. When the
   line is absent, the ticket inherits the run's default check. Write `**Check:** none` to run no
   check.
+- `Skills`: 1 to 3 skill ids that hold the knowledge of the ticket. Omit the line when no skill
+  fits. `add-map` refuses more than 3 ids and an id that is not in the skill catalog
+  (`horch skills`).
 - `Own`: repo-relative files and directories the worker may edit. A directory ends with `/`.
 - `Do not touch`: optional paths the worker must not edit.
 
@@ -55,6 +59,7 @@ After the field block: `## Goal`, `## Requirements` (when the spec has requireme
 **Kind:** feature
 **Review:** light
 **Check:** `cargo test -p app-core -- retry_limit`
+**Skills:** `tdd`
 **Own:** `crates/app-core/src/config.rs`, `crates/app-core/tests/retry_limit.rs`
 **Do not touch:** `crates/app-core/src/net/`
 
@@ -126,7 +131,11 @@ Ticket 10 of `docs/tickets/trace-fixes/` implements the version check, the `Kind
 fields, the snapshot and `--dry-run`. Until it lands, `add-map` reads `Persona`, `Parallel`,
 `Check`, `Own` and `Do not touch`.
 
-- It queues 1 task per map row, with the ticket's personas, `Check`, `Own` and `Do not touch`.
+- It queues 1 task per map row, with the ticket's personas, `Check`, `Skills`, `Own` and `Do not touch`.
 - It stores the ticket text and its sha256 on the task (`ticket_snapshot`, `ticket_sha`). `claim`
   prints the snapshot, then the path.
+- When the ticket names skills, `claim` prints 1 line before the snapshot:
+  `LOAD FIRST: run horch skills read <id> for each of: <ids>. Do this before your first edit.`
+  `horch spawn` puts the skills of each task that the worker can claim in its skill bundle.
+  `horch ledger add` and `horch ledger task` take `--skill <id>` (repeatable) for the same data.
 - `add-map --dry-run` parses the map and every ticket, and reports each error without a change.
