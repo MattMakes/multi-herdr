@@ -1960,8 +1960,8 @@ fn default_branches(
 }
 
 fn stack_check_hint(root: &Path) -> Option<String> {
-    horch_core::roster::suggested_check(&horch::project::project_facts(root))
-        .map(|c| format!("The stack check for this project is: --check \"{c}\""))
+    horch_core::roster::suggested_check(root)
+        .map(|c| format!("The stack check for this project is: --check '{c}'"))
 }
 
 fn report_created(r: &Run) {
@@ -3397,7 +3397,7 @@ mod tests {
         std::fs::write(dir.path().join("Cargo.toml"), "").unwrap();
         let hint = super::stack_check_hint(dir.path()).unwrap();
         assert!(
-            hint.contains("--check \"cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings\""),
+            hint.contains("--check 'cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings'"),
             "{hint}"
         );
     }
