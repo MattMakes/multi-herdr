@@ -173,10 +173,11 @@ Derived Data Cache, and nobody has tried it on a UE project yet. When the
 Claude pool is out, `horch route` refuses and the orchestrator waits. Add a
 Codex fallback after a trial on a real project. Every implementation
 teammate and `ue-qa-engineer` carry `ue-build-verify`. `ue-technical-artist`
-and `ue-tools-engineer` also carry `ue-editor-scripting`, and so they may
+and `ue-tools-engineer` also may load `ue-editor-scripting`, and so they may
 change an asset through editor Python or a commandlet. The others never
 touch `.uasset` or `.umap` files and list the asset change for a human.
-`available_skills:` names at most 6 related skills per teammate.
+Each teammate expects at most 3 skills. `available_skills:` names the related
+skills that a task may load.
 
 Each persona carries the same six standing rules: read
 `.agents/ue-project-context.md` first, never write asset bytes, check APIs in
@@ -246,8 +247,9 @@ or `godot-qa-engineer` in a Codex pane runs every Godot command through
 `godot-build-verify/scripts/godot-run.sh`: it keeps the user data directory
 inside the project and sets the TLS overrides of
 `docs/live-checks/godot-codex.md`. Every implementation
-teammate and `godot-qa-engineer` carry `godot-build-verify`, and every seat
-that edits scenes carries `godot-scene-files`. `godot-code-reviewer` denies
+teammate and `godot-qa-engineer` carry or may load `godot-build-verify`, and
+every seat that edits scenes carries or may load `godot-scene-files` (only
+`godot-world-builder` expects it). `godot-code-reviewer` denies
 `Edit`, `Write` and `NotebookEdit`, the same as `ue-code-reviewer`.
 `godot-release-engineer` builds export artifacts and never uploads them (no
 `butler push`, no store upload); like `app-release-preparer`, it ends at a
@@ -298,15 +300,15 @@ add-on. Its `env` sets `BLENDER_PATH: "{path_of:blender}"`: an `env` value that
 is exactly `{path_of:<tool>}` (today only `blender`) becomes the resolved path
 of that tool, found like `horch doctor` finds it (`BLENDER_PATH`, then
 `blender` on PATH, then the macOS app). When the tool is not found, the
-variable is left out and the launch still works. It carries `blender-ue-pipeline`, `blender-modeling`, `blender-rigging`
-and `blender-baking`, and names `ue-editor-scripting`. It
+variable is left out and the launch still works. It expects `blender-ue-pipeline`, `blender-modeling` and `blender-rigging`, and
+may load `blender-baking` and `ue-editor-scripting`. It
 exports to a source-art folder and never writes `.uasset`; `ue-technical-artist`
 or `ue-tools-engineer` imports. No fallback: Codex has no MCP parity here.
 
 `blender-cinematographer` makes the 3D shots of a video. It is offered on a
 `*.blend` file, a `timeline.json` or a `video` folder, and requires Blender.
-It carries `blender-core`, `blender-scene-setup`, `blender-animation`,
-`blender-lighting-lookdev`, `blender-rendering` and `video-plates`, has no
+It expects `blender-core`, `blender-lighting-lookdev` and `blender-rendering`,
+may load `blender-scene-setup`, `blender-animation` and `video-plates`, has no
 MCP server, and works headless from a shot script so that another worker can
 render the shot again. It renders frames to a folder, encodes once, and
 delivers a plate with a sidecar to the video team. A model, a rig or a

@@ -1169,7 +1169,7 @@ with land, pr and cleanup.
 | profile | steps before land | token cost |
 |---|---|---|
 | `full` | check, comment-sweep, code-sweep, complexity-sweep, recheck | highest: code-sweep runs up to 3 AI reviewers per round, and a ticket's `**Review:**` sets the rounds (none 0, light 1, full at most 3) |
-| `light` (default) | check, comment-sweep, complexity-sweep | low: the check is the task's own command; comment-sweep is 1 `comment-remover` worker per task; complexity-sweep is a local analyser for TS/JS/Python and clippy for Rust |
+| `light` (default) | check, comment-sweep, complexity-sweep | low: the check is the task's own command; comment-sweep is 1 `comment-remover` worker per task; complexity-sweep is a local analyser for TS/JS/Python, `gdcomplexity.py` for GDScript and clippy for Rust |
 | `minimal` | check, comment-sweep | lowest: the check and 1 `comment-remover` worker per task |
 
 ```sh

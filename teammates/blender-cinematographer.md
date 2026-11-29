@@ -28,7 +28,7 @@ permission_mode: auto
 inherit_plugins: false
 skills: [blender-core, blender-lighting-lookdev, blender-rendering]
 # Named by name only: related skills.
-available_skills: [blender-scene-setup, blender-animation, video-plates, blender-simulation, blender-pbr-materials, video-motion-craft]
+available_skills: [blender-scene-setup, blender-animation, video-plates, blender-simulation, blender-pbr-materials, video-motion-craft, blender-geometry-nodes, blender-pipeline-automation, blender-stylized-npr, blender-time-of-day, blender-video-editing, blender-weather-fx]
 # No MCP servers: every shot is a Python script run by a headless Blender,
 # so that another worker can render it again.
 mcp_servers: {}

@@ -854,8 +854,9 @@ fn ctx_19_every_fleet_briefing_has_one_keep_list_block() {
 fn edit_tool_rule_block(expected: String) -> String {
     let anchor = r####"- If horch tell fails, run it 1 more time. If it fails again, run
 "####;
-    let addition = r####"- Change a file with the Edit tool. Make a new file with the Write tool. Do not
-  change a file with python, sed -i, perl -i or a heredoc. Use a script only
+    let addition = r####"- Change a file with the Edit tool. Make a new file with the Write tool. In
+  Codex, use apply_patch for both. Do not change a file with python, sed -i,
+  perl -i or a heredoc of your own. Use a script only
   for the same change in 10 files or more, and then test that each old text
   exists before you replace it.
 "####;
@@ -1492,7 +1493,8 @@ fn heartbeat_blocks(expected: String) -> String {
   needs no acknowledgement. horch sends nothing when nothing stands still,
   and sends the same lists again only after 30 minutes. Act on each list:
   - stalled <role> T-<n> <minutes> min: read the pane with horch peek <role>.
-    Then answer the worker, requeue the task, or replace the worker.
+    Then answer the worker, requeue the task, or replace the worker, except
+    when the pane shows a usage-limit message.
   - startable T-<n>: run horch ledger plan-workers and spawn what it names.
   - landing T-<n> <minutes> min: over 20 minutes, read horch ledger steps
     T-<n>.

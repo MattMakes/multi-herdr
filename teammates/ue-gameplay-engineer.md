@@ -26,7 +26,7 @@ permission_mode: auto
 inherit_plugins: false
 skills: [ue-cpp-foundations, ue-actor-component-architecture, ue-build-verify]
 # Named by name only: the skills this one's skills point to most.
-available_skills: [ue-gameplay-framework, ue-gameplay-abilities, ue-gameplay-tags-messaging, ue-blueprint-cpp-interop, ue-data-assets-tables, ue-physics-collision]
+available_skills: [ue-gameplay-framework, ue-gameplay-abilities, ue-gameplay-tags-messaging, ue-blueprint-cpp-interop, ue-data-assets-tables, ue-physics-collision, ue-async-threading, ue-game-features, ue-networking-replication]
 # No MCP servers: the engine headers, not a docs server, are the API source.
 mcp_servers: {}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.

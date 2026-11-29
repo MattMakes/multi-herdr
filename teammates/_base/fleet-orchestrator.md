@@ -127,7 +127,8 @@ never type a task into a worker.
   needs no acknowledgement. horch sends nothing when nothing stands still,
   and sends the same lists again only after 30 minutes. Act on each list:
   - stalled <role> T-<n> <minutes> min: read the pane with horch peek <role>.
-    Then answer the worker, requeue the task, or replace the worker.
+    Then answer the worker, requeue the task, or replace the worker, except
+    when the pane shows a usage-limit message.
   - startable T-<n>: run horch ledger plan-workers and spawn what it names.
   - landing T-<n> <minutes> min: over 20 minutes, read horch ledger steps
     T-<n>.

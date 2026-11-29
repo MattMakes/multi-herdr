@@ -55,7 +55,7 @@ Do not ask the kind of fun. Stage 1 finds it in the build.
 ## Step 3: write the brief
 
 Copy `references/brief-template.md` to `<plan>/brief.md` and fill each slot. Check:
-`grep -nE '<[a-z][^>]*>' <plan>/brief.md` prints no line outside "Operator
+`grep -nE '<[a-z"][^>]*>' <plan>/brief.md` prints no line outside "Operator
 request". Give this path to each worker.
 
 ## Step 4: run the stages

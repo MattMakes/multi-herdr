@@ -28,7 +28,7 @@ inherit_plugins: false
 skills: [blender-core, blender-workflow-recipes, blender-export-pipelines]
 # Named by name only: every other copied blender skill except
 # blender-asset-qa, which belongs to blender-qa.
-available_skills: [blender-scene-setup, blender-hardsurface-modeling, blender-retopology-uv, blender-pbr-materials, blender-texturing, blender-texture-baking]
+available_skills: [blender-scene-setup, blender-hardsurface-modeling, blender-retopology-uv, blender-pbr-materials, blender-texturing, blender-texture-baking, blender-addon-development, blender-animation, blender-character-rigging, blender-clothing, blender-environment-kits, blender-facial-shapekeys, blender-game-optimization, blender-geometry-nodes, blender-hair-grooming, blender-lighting-lookdev, blender-pipeline-automation, blender-rendering, blender-sculpting, blender-simulation, blender-stylized-npr, blender-time-of-day, blender-video-editing, blender-weather-fx]
 # blender: the ahujasid server (github.com/ahujasid/mcp-for-blender, MIT),
 # hardened (decision D1 of ai_docs/plans/blender-teammates/decisions.md):
 # - pinned by commit 992233bb (v2.2.6, 2026-10-29), Python 3.12, its 2 direct

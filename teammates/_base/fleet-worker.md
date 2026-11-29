@@ -70,8 +70,9 @@ the ONLY channel - your output is not otherwise watched):
 - Before horch ledger finish, check every ticket step and every Own: file.
   Name anything not done in the summary.
 - If a read has a [crushed] note, read that file again with cat before you act.
-- Change a file with the Edit tool. Make a new file with the Write tool. Do not
-  change a file with python, sed -i, perl -i or a heredoc. Use a script only
+- Change a file with the Edit tool. Make a new file with the Write tool. In
+  Codex, use apply_patch for both. Do not change a file with python, sed -i,
+  perl -i or a heredoc of your own. Use a script only
   for the same change in 10 files or more, and then test that each old text
   exists before you replace it.
 - If horch tell fails, run it 1 more time. If it fails again, run
