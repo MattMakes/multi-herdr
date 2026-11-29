@@ -83,12 +83,18 @@ fn dispatch(ctx: &RuntimeContext, command: SkillsCommand) -> Result<()> {
     match command {
         SkillsCommand::List { phase, json } => list(phase, json),
         SkillsCommand::Show { id, json } => show(ctx, &id, json),
-        SkillsCommand::Read { id, file, files } => read(ctx, &id, file.as_deref(), files),
-        SkillsCommand::Path { id, script } => skill_path(ctx, &id, script.as_deref()),
+        SkillsCommand::Read { id, file, files } => {
+            read(ctx, unprefixed(&id), file.as_deref(), files)
+        }
+        SkillsCommand::Path { id, script } => skill_path(ctx, unprefixed(&id), script.as_deref()),
         SkillsCommand::Install { source, path } => install(ctx, &source, path.as_deref()),
         SkillsCommand::Update { id } => update(ctx, id.as_deref()),
         SkillsCommand::Doctor => unreachable!("run handles doctor"),
     }
+}
+
+fn unprefixed(id: &str) -> &str {
+    id.strip_prefix("horch:").unwrap_or(id)
 }
 
 fn show(ctx: &RuntimeContext, id: &str, json: bool) -> Result<()> {

@@ -147,3 +147,14 @@ fn skl_09_read_rejects_unknown_and_dotdot() {
         );
     }
 }
+
+#[test]
+fn read_accepts_the_horch_prefix_that_briefings_print() {
+    let w = World::new();
+    let want = w.horch(&["skills", "read", "handoff"]);
+    assert_eq!(w.horch(&["skills", "read", "horch:handoff"]), want);
+    assert_eq!(
+        w.horch(&["skills", "read", "horch:godot-save-load", "--files"]),
+        w.horch(&["skills", "read", "godot-save-load", "--files"])
+    );
+}
