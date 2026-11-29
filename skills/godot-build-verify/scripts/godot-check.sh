@@ -65,14 +65,22 @@ if is_csharp; then
   step dotnet dotnet build --nologo
 fi
 
-n=0
-while IFS= read -r script; do
-  n=$((n + 1))
-  step "parse$n" bash "$RUN" --path "$PWD" --check-only --script "res://${script#./}"
-done < <(find . \( -path ./.godot -o -path ./addons \) -prune -o -type f -name '*.gd' -print | LC_ALL=C sort)
+CHECKER="$PWD/.godot/horch-home/parse_check.gd"
+sed -n '/^```gdscript$/,/^```$/{/^```/!p;}' "$HERE/../references/parse-check.md" > "$CHECKER"
+[ -s "$CHECKER" ] || die "no parse checker in references/parse-check.md"
+step parse bash "$RUN" --path "$PWD" -s "$CHECKER" -- --skip=addons
 
 if [ "$gut" -eq 1 ]; then
-  step gut bash "$RUN" --path "$PWD" -s res://addons/gut/gut_cmdln.gd -gconfig=res://.gutconfig.json
+  if [ -f .gutconfig.json ]; then
+    gut_args=(-gconfig=res://.gutconfig.json)
+  else
+    dirs=
+    for dir in test tests; do
+      if [ -d "$dir" ]; then dirs="${dirs:+$dirs,}res://$dir"; fi
+    done
+    gut_args=("-gdir=${dirs:-res://test}" -ginclude_subdirs -gexit -gdisable_colors)
+  fi
+  step gut bash "$RUN" --path "$PWD" -s res://addons/gut/gut_cmdln.gd "${gut_args[@]}"
 fi
 
 finish
