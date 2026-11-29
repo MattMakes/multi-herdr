@@ -158,7 +158,6 @@ def is_silent(measured):
 
 
 def level(path, target=-16):
-    """Level 1 part, so quiet game audio does not force the last pass past its peak limit."""
     measured = measure_loudnorm(["ffmpeg", "-hide_banner", "-nostats", "-i", path, "-vn",
                                  "-af", loudnorm(target, None), "-f", "null", "-"])
     if is_silent(measured):
