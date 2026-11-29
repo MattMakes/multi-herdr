@@ -164,7 +164,7 @@ Work through this list before shipping or when investigating a performance compl
 - [ ] 2D sprites that share a texture are drawn consecutively, and `CanvasGroup` is used only for compositing.
 - [ ] Textures are atlas-packed where possible; duplicate materials are eliminated.
 - [ ] Off-screen nodes use `VisibleOnScreenNotifier2D/3D` to pause processing.
-- [ ] 3D meshes have LOD enabled via import settings or manual swap logic.
+- [ ] 3D meshes have LOD enabled via import settings or visibility ranges, not script swaps.
 
 **Physics**
 - [ ] Collision layers and masks are minimal — no body checks layers it never needs.

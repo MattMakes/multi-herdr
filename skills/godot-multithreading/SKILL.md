@@ -233,12 +233,22 @@ func _integrate_next_batch():
 
 ```csharp
 private const string ScenePath = "res://enemy.tscn";
+private const int Count = 64, Batch = 4;
 private readonly Godot.Collections.Array _progress = new();
+private PackedScene _scene;
+private int _spawned;
 
 public override void _Ready() => ResourceLoader.LoadThreadedRequest(ScenePath);
 
 public override void _Process(double delta)
 {
+    if (_scene != null)
+    {
+        for (int i = 0; i < Batch && _spawned < Count; i++, _spawned++)
+            AddChild(_scene.Instantiate());
+        SetProcess(_spawned < Count);
+        return;
+    }
     var status = ResourceLoader.LoadThreadedGetStatus(ScenePath, _progress);
     switch (status)
     {
@@ -246,9 +256,7 @@ public override void _Process(double delta)
             GetNode<ProgressBar>("ProgressBar").Value = (double)_progress[0] * 100.0;
             break;
         case ResourceLoader.ThreadLoadStatus.Loaded:
-            var scene = (PackedScene)ResourceLoader.LoadThreadedGet(ScenePath);
-            AddChild(scene.Instantiate());
-            SetProcess(false);
+            _scene = (PackedScene)ResourceLoader.LoadThreadedGet(ScenePath);
             break;
         case ResourceLoader.ThreadLoadStatus.Failed:
         case ResourceLoader.ThreadLoadStatus.InvalidResource:

@@ -54,8 +54,10 @@ The main procedure is an A/B measure. Every other section feeds it or ends in it
    SubViewport, and add them. A root-only number can miss most of the 3D cost. Check: the summed
    render time is larger than or equal to the root number.
 3. **Uncap the frame.** Run with `--disable-vsync` and `--max-fps 0` for timing runs. The flag
-   forces V-Sync off even when the project enables it. Only driver-level enforcement can defeat it.
-   Also write these into a scratch settings file for each run, for reproducibility.
+   forces V-Sync off even when the project enables it, but it sets only the start state. Game code
+   (for example a saved settings file) can change V-Sync and `max_fps` later, and driver-level
+   enforcement can defeat the flag. Also write these into a scratch settings file for each run, for
+   reproducibility.
    Check: frame time is not stuck at the display period (for example 8.33 ms at 120 Hz).
 4. **Check the GPU timers.** On any driver, a GPU timer can read 0 or be unavailable. Detect this
    at run time and report it. Record it as unavailable, not as 0. On a renderer with no GPU timer,
@@ -112,7 +114,7 @@ The 7 most frequent rows. The full table of 56 rows is in [references/pitfalls.m
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| Frame time sits at 8.33 ms (or 16.67 ms) with vsync "off". | The driver enforces V-Sync, or the fps cap is on. | `--disable-vsync` and `--max-fps 0`; check driver V-Sync settings. |
+| Frame time sits at 8.33 ms (or 16.67 ms) with vsync "off". | Game code or the driver turns V-Sync on, or the fps cap is on. | `--disable-vsync` and `--max-fps 0`; check the settings that the game loads and the driver settings. |
 | Every GPU timer reads 0. | The driver gives no GPU timestamps on this device. | Detect it at run time, report it, and compare wall time and render CPU time. |
 | Render time is tiny next to the frame (for example 0.15 ms against 1.65 ms). | The measure reads only the root viewport. | Sum every SubViewport. |
 | Numbers jump when you switch apps. | The OS throttles a background window. | Run in the foreground. |
@@ -149,7 +151,7 @@ The 7 most frequent rows. The full table of 56 rows is in [references/pitfalls.m
 
 ## Related skills
 
-The 9 related skills and what each one owns are in [references/related-skills.md](references/related-skills.md); read it to route work outside this skill.
+The 8 related skills and what each one owns are in [references/related-skills.md](references/related-skills.md); read it to route work outside this skill.
 
 ## References
 
