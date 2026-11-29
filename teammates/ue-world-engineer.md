@@ -24,14 +24,9 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills:
-  - ue-world-level-streaming
-  - ue-procedural-generation
-  - ue-physics-collision
-  - ue-serialization-savegames
-  - ue-build-verify
+skills: [ue-world-level-streaming, ue-procedural-generation, ue-build-verify]
 # Named by name only: the skills this one's skills point to most.
-available_skills: [ue-networking-replication, ue-data-assets-tables, ue-actor-component-architecture]
+available_skills: [ue-physics-collision, ue-serialization-savegames, ue-networking-replication, ue-data-assets-tables, ue-actor-component-architecture]
 # No MCP servers: the engine headers, not a docs server, are the API source.
 mcp_servers: {}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.

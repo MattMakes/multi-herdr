@@ -23,13 +23,8 @@ compact_window: 150000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills:
-  - check
-  - debug
-  - tdd
-  - swift-testing-pro
-  - swiftdata-testing
-  - ios-simulator-run
+skills: [tdd, swift-testing-pro, ios-simulator-run]
+available_skills: [check, debug, swiftdata-testing]
 # mobilebuildmcp runs tests and drives the simulator (see swift-developer.md
 # for the pin and the workflows).
 mcp_servers:

@@ -21,7 +21,7 @@ fn grs_11_csharp_project_adds_csharp_skills_to_godot_reviewer_and_qa_seats() {
             .with_project_facts(gdscript.clone())
             .for_launch(t.clone());
         assert!(
-            (5..=11).contains(&gd.skills.len()),
+            (1..=3).contains(&gd.skills.len()),
             "{name} gdscript {}",
             gd.skills.len()
         );
@@ -31,7 +31,7 @@ fn grs_11_csharp_project_adds_csharp_skills_to_godot_reviewer_and_qa_seats() {
             .with_project_facts(csharp.clone())
             .for_launch(t.clone());
         assert!(
-            (5..=11).contains(&cs.skills.len()),
+            (1..=5).contains(&cs.skills.len()),
             "{name} csharp {}",
             cs.skills.len()
         );

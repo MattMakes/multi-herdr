@@ -25,18 +25,9 @@ compact_window: 150000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills:
-  - godot-library
-  - check
-  - debug
-  - tdd
-  - godot-testing
-  - godot-debugging
-  - godot-build-verify
-  - godot-test-loop
-  - godot-headless-runs
+skills: [godot-library, godot-build-verify, godot-testing]
 # Named by name only: related skills.
-available_skills: [godot-bot-balance-loop, godot-visual-verification, godot-dependency-injection, godot-gdscript-advanced, godot-optimization, godot-language-choice, godot-fleet-game-dev]
+available_skills: [godot-language-choice, tdd, godot-debug-levers, godot-test-loop, godot-headless-runs, godot-bot-balance-loop, check, debug, godot-debugging, godot-visual-verification, godot-dependency-injection, godot-gdscript-advanced, godot-optimization, godot-fleet-game-dev]
 # A C# project (a *.csproj next to project.godot) adds the C# skills to this
 # seat (roster/offer.rs project_skills).
 skills_when: {"*.csproj": [godot-csharp-godot, godot-csharp-signals]}

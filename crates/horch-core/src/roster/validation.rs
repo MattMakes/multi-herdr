@@ -2551,7 +2551,7 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
         let orch = r.require("orchestrator").unwrap();
         assert!(orch.remote_control);
         assert_eq!(orch.permission_mode, Some(PermissionMode::Auto));
-        assert!(orch.skills.iter().any(|s| s == "skill-creator"));
+        assert!(orch.available_skills.iter().any(|s| s == "skill-creator"));
         assert!(r.check().is_empty(), "{:?}", r.check());
 
         let opus = r.teammates.get_mut("opus").unwrap();

@@ -19,9 +19,9 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [video-motion, video-character, video-motion-match, motion-gsap, video-motion-craft]
+skills: [video-motion, motion-gsap, video-motion-craft]
 # Named by name only: related skills.
-available_skills: [video-motion-styles, video-plates]
+available_skills: [video-character, video-motion-match, video-motion-styles, video-plates]
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.

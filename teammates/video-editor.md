@@ -19,6 +19,7 @@ compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
 skills: [video-render, video-plates]
+available_skills: [game-highlight-reel]
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.

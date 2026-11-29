@@ -27,15 +27,9 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills:
-  - godot-library
-  - godot-gdextension
-  - godot-multithreading
-  - godot-export-pipeline
-  - godot-optimization
-  - godot-build-verify
+skills: [godot-library, godot-build-verify, godot-gdextension]
 # Named by name only: related skills.
-available_skills: [godot-csharp-godot, godot-addon-development, godot-math-essentials, godot-language-choice, rust-cargo-workspace, rust-unsafe-review, rust-testing]
+available_skills: [godot-language-choice, godot-multithreading, godot-math-essentials, rust-cargo-workspace, rust-unsafe-review, rust-testing, godot-export-pipeline, godot-optimization, godot-csharp-godot, godot-addon-development]
 # A C# project (a *.csproj next to project.godot) adds the C# skills to this
 # builder (GW11, roster/offer.rs project_skills). godot-csharp-engineer owns
 # interop, .NET builds and source-generator problems. A Cargo.toml (a gdext

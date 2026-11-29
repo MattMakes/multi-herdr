@@ -176,8 +176,7 @@ teammate and `ue-qa-engineer` carry `ue-build-verify`. `ue-technical-artist`
 and `ue-tools-engineer` also carry `ue-editor-scripting`, and so they may
 change an asset through editor Python or a commandlet. The others never
 touch `.uasset` or `.umap` files and list the asset change for a human.
-`available_skills:` names at most 3 related skills per teammate, picked from
-the "Related Skills" sections of its own skills.
+`available_skills:` names at most 6 related skills per teammate.
 
 Each persona carries the same six standing rules: read
 `.agents/ue-project-context.md` first, never write asset bytes, check APIs in
@@ -252,8 +251,8 @@ that edits scenes carries `godot-scene-files`. `godot-code-reviewer` denies
 `Edit`, `Write` and `NotebookEdit`, the same as `ue-code-reviewer`.
 `godot-release-engineer` builds export artifacts and never uploads them (no
 `butler push`, no store upload); like `app-release-preparer`, it ends at a
-plan for the orchestrator. `available_skills:` names the related skills of
-each teammate, 3 for most.
+plan for the orchestrator. Each teammate expects at most 3 skills, and
+`available_skills:` names the related ones.
 
 `godot-cutscene-director` carries the own-text `godot-cutscenes` skill. A
 game cutscene must give control back in a known state, so the skill builds
@@ -326,15 +325,15 @@ shot comes from `blender-cinematographer` (see "The Blender teammate").
 
 | teammate | phase | agent, model, effort | skills | use for |
 |---|---|---|---|---|
-| `video-producer` | plan | claude, opus, high | `video-produce` | workflow pick, `PRODUCTION.md`, blind A/B labels, taste notes, batch summary, share kit |
+| `video-producer` | plan | claude, opus, high | `video-produce`; names `game-highlight-reel` | workflow pick, `PRODUCTION.md`, blind A/B labels, taste notes, batch summary, share kit |
 | `video-director` | plan | claude, opus, high | `video-direction`, `video-storyboard`, `video-motion-styles` | brief, direction with a named style per direction, storyboard, `timeline.json` and the plan gate |
-| `video-capture` | implementation | claude, sonnet, medium | `video-capture` | deterministic browser and terminal plates with telemetry |
+| `video-capture` | implementation | claude, sonnet, medium | `video-capture`; names `game-highlight-reel` | deterministic browser and terminal plates with telemetry |
 | `video-audio` | implementation | claude, sonnet, medium | `video-audio`, `video-storyboard` | voice-over, timing reconciliation, beat grid, SFX, -14 LUFS master |
-| `video-animator` | implementation | claude, opus, medium | `video-motion`, `video-character`, `video-motion-match`, `motion-gsap`, `video-motion-craft` | deterministic HTML scenes, character rigs, reference matching, animator timing and the audit for template motion |
+| `video-animator` | implementation | claude, opus, medium | `video-motion`, `motion-gsap`, `video-motion-craft`; names `video-character`, `video-motion-match` | deterministic HTML scenes, character rigs, reference matching, animator timing and the audit for template motion |
 | `video-illustrator` | implementation | claude, opus, medium | `video-art-motion`, `video-motion`, `video-motion-craft` | painterly and hand-drawn scenes in code: living paintings in an art style, doodles, line boil, seamless loops |
 | `video-math-animator` | implementation | claude, opus, medium | `video-manim`, `video-plates`, `video-motion-craft` | Manim scenes (formulas, graphs, geometry, algorithm steps) as frame-exact plates |
-| `video-3d-animator` | implementation | claude, opus, medium | `video-webgl`, `video-motion`, `video-motion-craft`, `video-plates` | three.js scenes, particle systems, shaders and the post-processing finish, deterministic per frame |
-| `video-editor` | implementation | claude, sonnet, medium | `video-render`, `video-plates` | plate checks and layer composites, frame-stepped render, `render/master.mp4`, aspect variants, publish pack |
+| `video-3d-animator` | implementation | claude, opus, medium | `video-webgl`, `video-motion`, `video-motion-craft`; names `video-plates` | three.js scenes, particle systems, shaders and the post-processing finish, deterministic per frame |
+| `video-editor` | implementation | claude, sonnet, medium | `video-render`, `video-plates`; names `game-highlight-reel` | plate checks and layer composites, frame-stepped render, `render/master.mp4`, aspect variants, publish pack |
 | `video-critic` | validation | claude, opus, high | `video-qa`, `video-direction` | numeric render QA and a blind 8-axis review |
 
 No `offer_when`: an ordinary code repo asks for a launch video before any
@@ -364,8 +363,9 @@ techniques each skill restates.
 |---|---|---|---|---|
 | `pixel-vfx-artist` | implementation | claude, opus, medium | `codex-sol` | pixel art effects and sprite animations as code; sprite sheets and JSON for any engine |
 
-It carries `pixel-vfx` and `pixel-vfx-library` and names `art-direction`. A Godot project adds
-`godot-pixel-art-pipeline` and `godot-particles-vfx` through `skills_when`.
+It carries `pixel-vfx` and `pixel-vfx-library` and names `art-direction` and
+`godot-particles-vfx`. A Godot project adds `godot-pixel-art-pipeline` through
+`skills_when`.
 It is offered in every project, because pixel games ship on many engines and
 on the web. It needs only `node` and the Read tool, which shows PNG files, so
 it has no MCP servers and `requires:` nothing. Every effect goes through at
@@ -378,9 +378,9 @@ least 3 rounds of render, look and fix before `DONE:`.
 | `game-design-incremental-specialist` | plan | claude, opus, high | `codex-sol` | the math of incremental, idle and upgrade-driven games: design and prove a new game, rebalance a built game with the smallest change, add a system, install the tuning bench; says "not ready" when the proof fails |
 
 It carries `incremental-game-design` and names `game-juice`,
-`godot-economy-system` and `godot-gameplay-loops`. A Godot project adds
-`godot-balance-model-data`, `godot-upgrade-tree-design` and
-`godot-bot-balance-loop` through `skills_when`. It is offered in every
+`godot-economy-system`, `godot-gameplay-loops` and `godot-bot-balance-loop`. A
+Godot project adds `godot-balance-model-data` and `godot-upgrade-tree-design`
+through `skills_when`. It is offered in every
 project, because it also works from a design document or an idea before any
 project file exists. The design, the proof and the scan of a Godot project
 need no engine, so it `requires:` nothing; the skill's scripts need `python3`,

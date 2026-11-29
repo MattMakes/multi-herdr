@@ -22,15 +22,9 @@ compact_window: 150000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills:
-  - check
-  - debug
-  - tdd
-  - ue-testing-debugging
-  - ue-module-build-system
-  - ue-build-verify
+skills: [tdd, ue-testing-debugging, ue-build-verify]
 # Named by name only: the skills this one's skills point to most.
-available_skills: [ue-cpp-foundations]
+available_skills: [check, debug, ue-module-build-system, ue-cpp-foundations]
 # No MCP servers: there is no page to look at, and the engine headers are the
 # API source.
 mcp_servers: {}

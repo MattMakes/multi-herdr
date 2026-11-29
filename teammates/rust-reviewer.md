@@ -15,14 +15,8 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills:
-  - code-review
-  - security-review
-  - rust-unsafe-review
-  - rust-async
-  - rust-error-handling
-  - rust-perf
-available_skills: [rust-cargo-workspace, rust-testing, rust-fuzz]
+skills: [code-review, rust-unsafe-review, rust-async]
+available_skills: [security-review, rust-error-handling, rust-perf, rust-cargo-workspace, rust-testing, rust-fuzz]
 mcp_servers: {}
 disallowed_tools: [Agent, Edit, Write, NotebookEdit]
 disabled_skills: [herdr-orchestrator, herdr-worker]

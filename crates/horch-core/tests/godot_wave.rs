@@ -404,14 +404,14 @@ fn gdw_07_godot_skills_carry_no_licence_or_credit_line() {
 }
 
 #[test]
-fn gdw_08_every_godot_seat_expects_5_to_11_skills_from_the_catalog() {
+fn gdw_08_every_godot_seat_expects_at_most_3_skills_from_the_catalog() {
     let roster = roster();
     let seats = seats(&roster);
     assert_eq!(seats.len(), 20);
     let catalog = SkillCatalog::bundled().unwrap();
     for t in seats {
         let n = t.skills.len();
-        assert!((5..=11).contains(&n), "{} expects {n} skills", t.name);
+        assert!((1..=3).contains(&n), "{} expects {n} skills", t.name);
         for s in t.skills.iter().chain(&t.available_skills) {
             assert!(
                 catalog.lookup(s).is_some(),
@@ -498,7 +498,7 @@ fn gdw_11_the_language_skill_is_on_every_godot_seat() {
     for t in seats {
         let expects = t.skills.iter().any(|s| s == SKILL);
         let offers = t.available_skills.iter().any(|s| s == SKILL);
-        if t.name == "godot-tech-lead" || t.name == CSHARP_SEAT {
+        if t.name == "godot-tech-lead" {
             assert!(expects && !offers, "{}: {SKILL} not in skills:", t.name);
         } else {
             assert!(

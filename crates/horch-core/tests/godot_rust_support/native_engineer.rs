@@ -33,7 +33,7 @@ fn grs_10_godot_native_engineer_adds_rust_skills_on_cargo_toml_and_gdext_ref_is_
     };
     let gd = launch(&["project.godot", "player.gd"]);
     assert!(
-        (5..=11).contains(&gd.skills.len()),
+        (1..=3).contains(&gd.skills.len()),
         "gdscript {}",
         gd.skills.len()
     );
@@ -46,7 +46,7 @@ fn grs_10_godot_native_engineer_adds_rust_skills_on_cargo_toml_and_gdext_ref_is_
     ] {
         let rs = launch(names);
         assert!(
-            (5..=11).contains(&rs.skills.len()),
+            (1..=8).contains(&rs.skills.len()),
             "{names:?} {}",
             rs.skills.len()
         );

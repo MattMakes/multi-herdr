@@ -61,7 +61,7 @@ fn grs_20_hfr_bench_python_suite_passes() {
 }
 
 #[test]
-fn grs_43_performance_engineer_expects_hfr_hunt_within_eleven_skill_cap() {
+fn grs_43_performance_engineer_expects_hfr_hunt_within_the_skill_cap() {
     let roster =
         Roster::load_layered(None, None, Some(repo().join("teammates").to_str().unwrap())).unwrap();
     let t = roster.get("godot-performance-engineer").unwrap();
@@ -71,11 +71,11 @@ fn grs_43_performance_engineer_expects_hfr_hunt_within_eleven_skill_cap() {
         .available_skills
         .iter()
         .any(|s| s == "godot-assets-pipeline"));
-    assert_eq!(t.skills.len(), 9, "{:?}", t.skills);
+    assert_eq!(t.skills.len(), 3, "{:?}", t.skills);
 
     for (facts, expected) in [
-        (vec!["project.godot", "player.gd"], 9),
-        (vec!["project.godot", "Game.csproj", "Player.cs"], 11),
+        (vec!["project.godot", "player.gd"], 3),
+        (vec!["project.godot", "Game.csproj", "Player.cs"], 5),
     ] {
         let launch = roster
             .clone()
@@ -87,13 +87,15 @@ fn grs_43_performance_engineer_expects_hfr_hunt_within_eleven_skill_cap() {
             "{facts:?}: {:?}",
             launch.skills
         );
-        assert!(launch.skills.len() <= 11);
     }
 
     for seat in ["godot-release-engineer", "godot-technical-artist"] {
         let other = roster.get(seat).unwrap();
         assert!(
-            other.skills.iter().any(|s| s == "godot-assets-pipeline"),
+            other
+                .available_skills
+                .iter()
+                .any(|s| s == "godot-assets-pipeline"),
             "{seat}"
         );
     }

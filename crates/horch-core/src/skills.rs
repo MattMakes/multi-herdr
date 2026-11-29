@@ -282,7 +282,7 @@ mod tests {
         let bundle = Bundle::install(tmp.path(), t).unwrap().unwrap();
         let brief = bundle.briefing_in(t, None);
         let all = catalog().unwrap();
-        for skill in ["tdd", "security-review"] {
+        for skill in ["tdd", "api-contracts"] {
             let description = all[skill]
                 .0
                 .description
@@ -338,10 +338,12 @@ mod tests {
             activated(roster.require("orchestrator").unwrap()).unwrap(),
             [
                 "create-plan",
+                "game-overhaul-brief",
                 "handoff",
                 "make-videos",
                 "orchestrate",
                 "pre-flight",
+                "ship-run",
                 "skill-creator"
             ]
         );
@@ -349,10 +351,12 @@ mod tests {
             activated(roster.require("orchestrator-codex").unwrap()).unwrap(),
             [
                 "create-plan",
+                "game-overhaul-brief",
                 "handoff",
                 "make-videos",
                 "orchestrate",
-                "pre-flight"
+                "pre-flight",
+                "ship-run"
             ]
         );
         assert_eq!(

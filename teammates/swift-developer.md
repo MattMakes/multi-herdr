@@ -25,16 +25,8 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills:
-  - tdd
-  - swiftui-pro
-  - swift-concurrency-pro
-  - swiftdata-pro
-  - swift-testing-pro
-  - swift-format-style
-  - swiftui-liquid-glass
-  - observability
-  - ios-simulator-run
+skills: [tdd, swiftui-pro, swift-concurrency-pro]
+available_skills: [swiftdata-pro, swift-testing-pro, swift-format-style, swiftui-liquid-glass, observability, ios-simulator-run]
 # Apple's Xcode 27 skills belong to Apple and cannot ship here. Each host
 # exports its own copy (Xcode 27 or later):
 #   xcrun agent skills export --output-dir ~/.agents/skills

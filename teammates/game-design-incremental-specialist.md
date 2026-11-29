@@ -27,10 +27,10 @@ inherit_plugins: false
 skills: [incremental-game-design]
 # Named by name only: the juice report it hands feedback gaps to, and the
 # Godot skills for building what it proposes.
-available_skills: [game-juice, godot-economy-system, godot-gameplay-loops]
-# On a Godot project, the data layout for balance numbers, the tree pricing
-# method and the bot loop that measures a real build join the launch.
-skills_when: {"project.godot": [godot-balance-model-data, godot-upgrade-tree-design, godot-bot-balance-loop]}
+available_skills: [game-juice, godot-economy-system, godot-gameplay-loops, godot-bot-balance-loop]
+# On a Godot project, the data layout for balance numbers and the tree pricing
+# method join the launch.
+skills_when: {"project.godot": [godot-balance-model-data, godot-upgrade-tree-design]}
 # No MCP servers: the shell and python3 are all it needs.
 mcp_servers: {}
 first_instruction: |-

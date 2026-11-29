@@ -15,14 +15,8 @@ compact_window: 150000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills:
-  - check
-  - debug
-  - tdd
-  - rust-testing
-  - rust-fuzz
-  - rust-unsafe-review
-available_skills: [rust-cargo-workspace, rust-async, rust-perf]
+skills: [tdd, rust-testing, rust-fuzz]
+available_skills: [check, debug, rust-unsafe-review, rust-cargo-workspace, rust-async, rust-perf]
 mcp_servers: {}
 disallowed_tools: [Agent]
 disabled_skills: [herdr-orchestrator, herdr-worker]

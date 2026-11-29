@@ -47,13 +47,7 @@ const SEATS: [Seat; 10] = [
         Phase::Implementation,
         "opus",
         "medium",
-        &[
-            "video-motion",
-            "video-character",
-            "video-motion-match",
-            "motion-gsap",
-            "video-motion-craft",
-        ],
+        &["video-motion", "motion-gsap", "video-motion-craft"],
     ),
     (
         "video-illustrator",
@@ -74,12 +68,7 @@ const SEATS: [Seat; 10] = [
         Phase::Implementation,
         "opus",
         "medium",
-        &[
-            "video-webgl",
-            "video-motion",
-            "video-motion-craft",
-            "video-plates",
-        ],
+        &["video-webgl", "video-motion", "video-motion-craft"],
     ),
     (
         "video-editor",

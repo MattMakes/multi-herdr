@@ -26,17 +26,9 @@ compact_at: 300000
 # ue-code-reviewer.
 permission_mode: auto
 inherit_plugins: false
-skills:
-  - godot-library
-  - code-review
-  - godot-code-review
-  - godot-gdscript-patterns
-  - godot-gdscript-advanced
-  - godot-scene-organization
-  - godot-multithreading
-  - godot-safe-refactor
+skills: [godot-library, code-review, godot-code-review]
 # Named by name only: related skills.
-available_skills: [godot-multiplayer-sync, godot-optimization, godot-language-choice, godot-test-loop]
+available_skills: [godot-language-choice, godot-gdscript-patterns, godot-gdscript-advanced, godot-safe-refactor, godot-scene-organization, godot-multithreading, godot-multiplayer-sync, godot-optimization, godot-test-loop]
 # A C# project (a *.csproj next to project.godot) adds the C# skills to this
 # seat (roster/offer.rs project_skills).
 skills_when: {"*.csproj": [godot-csharp-godot, godot-csharp-signals]}

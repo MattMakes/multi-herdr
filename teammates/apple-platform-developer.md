@@ -22,14 +22,8 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills:
-  - tdd
-  - app-intents
-  - widgets
-  - background-execution
-  - swift-focusengine-pro
-  - swift-concurrency-pro
-  - observability
+skills: [app-intents, widgets, swift-concurrency-pro]
+available_skills: [tdd, background-execution, swift-focusengine-pro, observability]
 # Apple's Xcode 27 skills belong to Apple and cannot ship here. Each host
 # exports its own copy (Xcode 27 or later):
 #   xcrun agent skills export --output-dir ~/.agents/skills
