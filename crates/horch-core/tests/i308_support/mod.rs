@@ -74,7 +74,15 @@ impl World {
     }
 
     pub fn worktree(&self, name: &str, branch: &str, from: &str) -> PathBuf {
-        let path = self.root.join(".worktrees").join(name);
+        self.worktree_at(&self.root.join(".worktrees").join(name), branch, from)
+    }
+
+    pub fn outside_worktree(&self, name: &str, branch: &str, from: &str) -> PathBuf {
+        let path = self.top.join("horch-worktrees/0a1b2c3d").join(name);
+        self.worktree_at(&path, branch, from)
+    }
+
+    fn worktree_at(&self, path: &Path, branch: &str, from: &str) -> PathBuf {
         git(
             &self.root,
             &[
@@ -87,7 +95,7 @@ impl World {
                 from,
             ],
         );
-        path
+        path.to_path_buf()
     }
 
     pub fn rev(&self, rev: &str) -> String {

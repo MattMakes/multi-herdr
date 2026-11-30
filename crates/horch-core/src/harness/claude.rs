@@ -1676,7 +1676,10 @@ mod tests {
         let t = sandboxed(json!({}));
         let error = super::super::launch::command_in(&env, &t, Session::Fresh("id"), "go", None)
             .unwrap_err();
-        assert!(format!("{error:#}").contains("no worktree root"), "{error:#}");
+        assert!(
+            format!("{error:#}").contains("no worktree root"),
+            "{error:#}"
+        );
     }
 
     #[test]
