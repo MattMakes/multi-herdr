@@ -41,7 +41,7 @@ impl KeyInput {
         }
     }
 
-    pub fn command(&self) -> Option<Key> {
+    pub fn unmodified(&self) -> Option<Key> {
         (!self.ctrl && !self.alt).then_some(self.key)
     }
 
@@ -151,8 +151,8 @@ mod tests {
 
     #[test]
     fn story_9_a_modified_key_is_not_a_command() {
-        assert_eq!(KeyInput::ctrl('d').command(), None);
+        assert_eq!(KeyInput::ctrl('d').unmodified(), None);
         assert!(KeyInput::ctrl('d').is_ctrl('d'));
-        assert_eq!(KeyInput::plain(Key::Enter).command(), Some(Key::Enter));
+        assert_eq!(KeyInput::plain(Key::Enter).unmodified(), Some(Key::Enter));
     }
 }

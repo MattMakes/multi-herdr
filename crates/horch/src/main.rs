@@ -1694,6 +1694,7 @@ mod tests {
             ("doctor", false),
             ("install", false),
             ("self-update", false),
+            ("review", false),
             ("smoke", false),
             ("worker", true),
             ("pane-launch", true),

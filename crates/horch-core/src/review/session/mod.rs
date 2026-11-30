@@ -226,7 +226,7 @@ pub fn on_key(state: &mut ReviewState, input: KeyInput) -> ReviewAction {
     if move_cursor(state, input) {
         return ReviewAction::None;
     }
-    match (input.command(), &state.mode) {
+    match (input.unmodified(), &state.mode) {
         (Some(key), Mode::SelectRange { .. }) => on_select_key(state, key),
         (Some(key), _) => on_browse_key(state, key),
         (None, _) => ReviewAction::None,
@@ -243,7 +243,7 @@ pub fn on_paste(state: &mut ReviewState, text: &str) {
 }
 
 fn on_prompt_key(state: &mut ReviewState, prompt: Prompt, input: KeyInput) -> ReviewAction {
-    let Some(key) = input.command() else {
+    let Some(key) = input.unmodified() else {
         return ReviewAction::None;
     };
     if key == Key::Esc {
@@ -268,12 +268,12 @@ fn on_prompt_key(state: &mut ReviewState, prompt: Prompt, input: KeyInput) -> Re
 
 fn on_editor_key(state: &mut ReviewState, mut draft: Draft, input: KeyInput) {
     let newline = input.is_ctrl('j') || (input.alt && input.key == Key::Enter);
-    let save = input.is_ctrl('s') || input.command() == Some(Key::Enter);
+    let save = input.is_ctrl('s') || input.unmodified() == Some(Key::Enter);
     if save {
         state.save(draft);
         return;
     }
-    if input.command() == Some(Key::Esc) {
+    if input.unmodified() == Some(Key::Esc) {
         state.mode = Mode::Browse;
         return;
     }
@@ -286,7 +286,7 @@ fn on_editor_key(state: &mut ReviewState, mut draft: Draft, input: KeyInput) {
 }
 
 fn edit_draft(draft: &mut Draft, input: KeyInput) {
-    match (input.command(), input.key) {
+    match (input.unmodified(), input.key) {
         (Some(Key::Tab), _) => draft.kind = draft.kind.next(),
         (Some(Key::BackTab), _) => draft.kind = draft.kind.previous(),
         (Some(key), _) => draft.edit(key),
@@ -309,7 +309,7 @@ fn motion(input: KeyInput, page: usize) -> Option<Motion> {
     if input.is_ctrl('d') {
         return Some(Motion::Down(page));
     }
-    Some(match input.command()? {
+    Some(match input.unmodified()? {
         Key::Up | Key::Char('k') => Motion::Up(1),
         Key::Down | Key::Char('j') => Motion::Down(1),
         Key::PageUp => Motion::Up(page),
