@@ -666,9 +666,14 @@ The harness rules win over the grants above:
   permitted (os error 1)"; `horch tell orchestrator` works.
 
 Status: the 4 ledger commands work in a sandboxed Claude pane through the
-broker (O1, below). They do not work in an agy pane, which has no broker;
-there the workaround is O3: the orchestrator makes the worktrees and the
-commits. O2 (`sandbox.excludedCommands` for `horch ledger` and `git`) is
+broker (O1, below). In an agy `auto` pane whose workspace is a plain
+repository, `worktree new`, `horch ledger commit`, `git commit` and `finish`
+fail, also in a worktree that another process made
+(`docs/live-checks/sandbox-broker.md`). `finish` stopped at the check,
+because the commit had failed; its land was not reached. An agy pane whose
+workspace is a linked worktree was not measured with these commands. An agy
+pane has no broker, so the workaround is O3: the orchestrator makes the
+worktrees and the commits. O2 (`sandbox.excludedCommands` for `horch ledger` and `git`) is
 rejected: an
 unsandboxed `git` with agent arguments (`git -c core.pager=...`) leaves the
 sandbox.
@@ -929,9 +934,12 @@ Residual: the URL, `core.sshCommand`, the credential helpers and
 `remote.<name>.receivepack` come from the git configuration. The Claude
 sandbox denies `.git/config` writes. A pane that can write that file
 (an agy pane, R11) can make the push run a command. The hooks of a remote
-with a local path run in that remote. A forged run row can push another
-local branch only if `land_advance` first moves that branch to the tested
-head. A proxy from the environment of the parent is not passed to git.
+with a local path run in that remote. A proxy from the environment of the
+parent is not passed to git. A `full` pane that forges its run row and its
+worktree row in the ledger (R4) can name any local branch, so it can make
+the parent push that branch, or first land its own commits on it. The push
+stays a fast-forward to a remote that the repository configures. Closing R4
+closes this.
 
 ### Marker check of `rebase_continue`
 
