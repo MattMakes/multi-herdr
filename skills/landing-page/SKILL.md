@@ -23,7 +23,7 @@ Not for dashboards, app screens, multi-step forms or docs sites. Say so and appl
 - The stack: the project's framework and CSS approach. With no project, ship one self-contained `index.html` with CSS custom properties and no build step.
 - If facts are missing (price, real customer names, real numbers), use marked placeholders and list them. Ask the orchestrator only when a missing fact changes the page structure: `horch tell orchestrator "[<role>] QUESTION: ..."`. Continue with the rest while you wait.
 
-For precedence between skills, see the Precedence paragraph in `ui-taste`.
+For precedence between skills, see the Precedence paragraph in `ui-taste`. For platform API use, see the skill `web-platform-guides`: a guide id `<category>/<name>` is in `skills/web-platform-guides/references/<category>.md`.
 
 ## Workflow
 
@@ -33,7 +33,7 @@ For precedence between skills, see the Precedence paragraph in `ui-taste`.
 4. **Write the copy.** Load `references/copy.md`. Write every visible string before you style anything. Check: the copy self-audit in `copy.md` passes; zero invented numbers, names or logos remain without a `TODO` marker.
 5. **Direct the hero and banners.** Load `references/hero.md`. Pick a hero paradigm and a real visual (supplied asset, generated image, real product UI, or a labeled placeholder slot with the exact aspect ratio). Check: the hero fits the first viewport at 390 px and 1440 px with the CTA visible.
 6. **Build mobile first.** Use the project's stack. Set design tokens once (color, type scale, spacing, radius). Declare the below-768 px layout for every multi-column section. Load `references/performance-budget.md` before you add images, fonts, video or scripts. Check: the page renders with no console errors and no horizontal scroll at 320 px.
-7. **Add motion last, if at all.** One orchestrated entrance or one scroll device beats many small effects. If the `motion-gsap` skill is available, use it for scroll work. Check: every animation has a one-sentence reason, uses only `transform` and `opacity`, and stops under `prefers-reduced-motion: reduce`.
+7. **Add motion last, if at all.** One orchestrated entrance or one scroll device beats many small effects. Native CSS is the first choice (guide `ui-behaviors/motion`); if the `motion-gsap` skill is available, use it for scroll work that CSS cannot do. Check: every animation has a one-sentence reason, uses only `transform` and `opacity` (exception: open and close to content size, guide `css/animate-to-intrinsic-sizes`), and stops under `prefers-reduced-motion: reduce`.
 8. **Run the review loop.** Load `references/review-loop.md`. Screenshot at 390, 768 and 1440 px, score against the rubric, fix, and repeat until no item fails (at most 3 rounds, then report what remains). Check: the final screenshots and the scored rubric exist.
 9. **Report.** Give the file paths, the screenshot paths, the rubric result, the measured budgets, and the list of placeholders and facts that the owner must supply.
 

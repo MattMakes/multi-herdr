@@ -4,6 +4,8 @@ Use this checklist when the `ui-taste` skill is not available. If it is, its `re
 
 For every finding, record: severity (`critical`, `major`, `minor`), the evidence (`file:line`, a screenshot name, or a measurement), and a one-line fix. A check you could not run is `not checked`, never a pass.
 
+A guide id `<category>/<name>` below is a guide of the skill `web-platform-guides`, in `skills/web-platform-guides/references/<category>.md`. It gives the fix.
+
 ## 1. Typography
 
 - [ ] Display face is a default (Inter, Roboto, Open Sans, Arial, system stack) with no pairing. major
@@ -42,8 +44,9 @@ For every finding, record: severity (`critical`, `major`, `minor`), the evidence
 - [ ] Buttons in card rows not aligned to the bottom; list starts at different heights across pricing columns. minor
 - [ ] Bento grid with empty cells or all-identical cells. major
 - [ ] `100vh` or `h-screen` for full-height sections (mobile jump); `100vw` widths. minor
+- [ ] Page overflow hidden or clipped on `html` or `body` (`user-experience/form-factor-adaptation`). major
 - [ ] Flexbox percentage math where a grid is simpler. minor
-- [ ] `z-index: 9999` and other values outside a scale. minor
+- [ ] `z-index: 9999` and other values outside a scale; an overlay outside the top layer (`css/css-layout`). minor
 
 ## 4. Navigation and footer
 
@@ -61,13 +64,14 @@ For every finding, record: severity (`critical`, `major`, `minor`), the evidence
 - [ ] Placeholder used as label; errors by color only. major
 - [ ] Touch targets under 44 x 44 px. major
 - [ ] Hover-only menus or actions. major
+- [ ] Scripted dialog, menu, tooltip or error state where the platform has one (`ui-components/dialog`, `ui-components/menu`, `ui-behaviors/interest-triggered-tooltips`, `forms/form-basics`). minor
 - [ ] Confirmation dialogs for reversible actions; celebratory toasts. minor
 
 ## 6. Motion
 
-- [ ] No `prefers-reduced-motion` handling. major
-- [ ] `transition: all`; animating width, height, top, left, margin, padding. major
-- [ ] Scroll event listeners; parallax; fade-up on every section; infinite decorative loops. major
+- [ ] No `prefers-reduced-motion` handling, or only a global near-zero duration (`ui-behaviors/motion`). major
+- [ ] `transition: all`; animating width, height, top, left, margin, padding. Open and close to content size is allowed (`css/animate-to-intrinsic-sizes`). major
+- [ ] Scroll event listeners where a CSS scroll timeline does the effect (`ui-behaviors/scroll-entry-exit-effects`); parallax; fade-up on every section; infinite decorative loops. major
 - [ ] Bounce or elastic easing on UI state; browser `ease` everywhere. minor
 - [ ] Auto-rotating carousels with no pause. major
 
