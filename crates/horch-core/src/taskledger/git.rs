@@ -99,13 +99,16 @@ const POLL: Duration = Duration::from_millis(10);
 
 #[cfg(test)]
 thread_local! {
-    pub(crate) static LIMIT: std::cell::Cell<Option<Duration>> =
+    pub(crate) static LIMIT: std::cell::Cell<Option<(&'static str, Duration)>> =
         const { std::cell::Cell::new(None) };
 }
 
 pub(crate) fn limit_of(args: &[&str]) -> Duration {
     #[cfg(test)]
-    if let Some(limit) = LIMIT.with(std::cell::Cell::get) {
+    if let Some((_, limit)) = LIMIT
+        .with(std::cell::Cell::get)
+        .filter(|(word, _)| args.contains(word))
+    {
         return limit;
     }
     if args.first() == Some(&"push") {

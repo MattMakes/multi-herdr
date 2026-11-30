@@ -1405,8 +1405,8 @@ while [ ! -e 'TOP/go' ]; do sleep 0.02; done";
     struct Limit;
 
     impl Limit {
-        fn of(limit: Duration) -> Limit {
-            crate::taskledger::git::LIMIT.with(|l| l.set(Some(limit)));
+        fn of(word: &'static str) -> Limit {
+            crate::taskledger::git::LIMIT.with(|l| l.set(Some((word, SHORT))));
             Limit
         }
     }
@@ -1422,7 +1422,7 @@ while [ ! -e 'TOP/go' ]; do sleep 0.02; done";
         let wt = w.open();
         write(&wt, "a.txt", "a\n");
         w.git_that("commit", body);
-        let _limit = Limit::of(SHORT);
+        let _limit = Limit::of("commit");
         let start = Instant::now();
         let v = json!({"verb": "commit", "message": "m", "paths": ["a.txt"]});
         let why = w.refusal(v);
@@ -1435,6 +1435,7 @@ while [ ! -e 'TOP/go' ]; do sleep 0.02; done";
 
         assert!(took < SOON, "{took:?}");
         assert!(why.contains("ran past its limit of 2 s"), "{why}");
+        assert!(why.contains("git commit "), "{why}");
         assert_gone(&w.at("pid"));
         assert_eq!(w.head_of("fleet/r1-T1-feat"), w.head_of(RUN_BRANCH));
     }
@@ -1445,6 +1446,7 @@ while [ ! -e 'TOP/go' ]; do sleep 0.02; done";
 
         assert!(took < SOON, "{took:?}");
         assert!(why.contains("ran past its limit"), "{why}");
+        assert!(why.contains("git commit "), "{why}");
         assert_gone(&w.at("pid"));
     }
 
@@ -1458,19 +1460,13 @@ while [ ! -e 'TOP/go' ]; do sleep 0.02; done";
 
     #[test]
     fn a_stopped_git_leaves_no_index_lock() {
-        let body = "cat > 'TOP/hold' <<'END'
-#!/bin/sh
-touch 'TOP/started'
-sleep 30
-END
-chmod +x 'TOP/hold'
-exec git -c filter.x.clean='TOP/hold' \"$@\"";
+        let body = "exec git -c filter.x.clean=\"touch 'TOP/started'; sleep 30\" \"$@\"";
         let mut w = world();
         let wt = w.open();
         write(&wt, ".gitattributes", "*.slow filter=x\n");
         write(&wt, "a.slow", "a\n");
         w.git_that("add", body);
-        let limit = Limit::of(SHORT);
+        let limit = Limit::of("add");
         let v = json!({"verb": "commit", "message": "m", "paths": [".gitattributes", "a.slow"]});
         let why = w.refusal(v);
         assert!(why.contains("ran past its limit"), "{why}");
@@ -1488,7 +1484,7 @@ exec git -c filter.x.clean='TOP/hold' \"$@\"";
         w.remote();
         let wt = w.open();
         w.git_that("push", SLEEP);
-        let _limit = Limit::of(SHORT);
+        let _limit = Limit::of("push");
         let start = Instant::now();
 
         let reply = w.land(&wt);
