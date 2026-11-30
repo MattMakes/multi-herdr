@@ -1266,14 +1266,20 @@ mod live {
     #[test]
     fn a_late_exception_appears_in_a_following_state() {
         let site = Fixture::start(|_| {
-            page("<button id=arm onclick=\"setTimeout(() => { throw new Error('late'); }, 400)\">arm</button>")
+            page("<button id=arm onclick=\"window.fire = () => setTimeout(() => { throw new Error('late'); })\">arm</button>")
         });
         let Some(mut session) = Session::open(config(&site.url("/"))) else {
             return;
         };
         session.click_id("arm");
         assert_eq!(session.state["exceptions"], json!([]));
-        session.apply(json!({"kind": "wait", "ms": 700}));
+        session.eval("(s) => s.window.fire() > 0");
+        for _ in 0..100 {
+            session.apply(json!({"kind": "wait", "ms": 100}));
+            if session.state["exceptions"] != json!([]) {
+                break;
+            }
+        }
         assert_eq!(session.state["exceptions"][0]["message"], "Error: late");
         session.shutdown();
     }
