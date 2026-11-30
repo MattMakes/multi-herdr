@@ -1618,7 +1618,7 @@ while [ ! -e 'TOP/go' ]; do sleep 0.02; done";
 
     #[test]
     fn a_process_that_leaves_the_group_of_git_does_not_hold_the_request() {
-        let (w, why) = slow_commit(&format!("set -m; {START}; exit 0"));
+        let (w, why) = slow_commit(&format!("bash <<'BASH'\nset -m; {START}\nBASH\nexit 0"));
 
         let pid = pid_in(&w.top);
         let still_runs = crate::procid::start_time(pid).is_some();

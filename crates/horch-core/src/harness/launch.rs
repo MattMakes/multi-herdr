@@ -1195,8 +1195,11 @@ mod tests {
 
     fn broker_env(teammate: &Teammate, worker_id: Option<&str>) -> Option<std::ffi::OsString> {
         let tmp = tempfile::tempdir().unwrap();
+        let tools = super::super::claude::sandbox_tools_path(&tmp.path().join("tools"), true);
         let ctx = RuntimeContext::from_env(
-            &crate::runtime::MapEnv::new(tmp.path()).with("HORCH_STATE_DIR", "/s/horch"),
+            &crate::runtime::MapEnv::new(tmp.path())
+                .with("HORCH_STATE_DIR", "/s/horch")
+                .with("PATH", &tools.to_string_lossy()),
         )
         .unwrap();
         let mailbox = Mailbox::under(tmp.path(), "w9");
