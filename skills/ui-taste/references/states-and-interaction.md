@@ -2,6 +2,8 @@
 
 Generated UI styles one state, the happy default. Interfaces break in the other seven.
 
+A guide id `<category>/<name>` below is a guide of the skill `web-platform-guides`, in `skills/web-platform-guides/references/<category>.md`. Read it before you write the part.
+
 ## The eight states
 
 | State | When | Treatment |
@@ -10,9 +12,9 @@ Generated UI styles one state, the happy default. Interfaces break in the other 
 | Hover | pointer over, inside `@media (hover: hover)` | one signal: a color shift, a 1 px lift, or an underline; not several |
 | Focus-visible | keyboard focus | `outline: 2px solid var(--color-focus); outline-offset: 2px;` appears instantly |
 | Active | while pressed | `translateY(1px)` or `scale(0.98)`, darker fill |
-| Disabled | not available | `opacity: 0.55`, `cursor: not-allowed`, native `disabled` or `aria-disabled="true"`, and a reason nearby |
-| Loading | working | label stays readable or is replaced by an inline spinner; skeletons for known layouts |
-| Error | failed | message, icon or border change, `aria-invalid="true"`; never color alone |
+| Disabled | not available | `opacity: 0.55`, `cursor: not-allowed`, native `disabled`, or `aria-disabled="true"` with a script that blocks the action (`accessibility/accessibility`), and a reason nearby |
+| Loading | working | label stays readable or is replaced by an inline spinner (a labelled `<progress>` without `value`, `ui-components/spinner`); skeletons for known layouts |
+| Error | failed | message, icon or border change on `:user-invalid`, with `aria-invalid` equal to it (`forms/required-feedback`); never color alone |
 | Success | done | quiet: a check or a label change; no celebration for visible results |
 
 A production interactive element is not finished until it has all of the states that apply to it. For a component build, render every state on one demo page (force hover and focus with classes such as `.is-hover` next to the real pseudo-classes) and check each one.
@@ -26,26 +28,28 @@ A production interactive element is not finished until it has all of the states 
 ## Forms
 
 - Label above the input, visible, never a placeholder used as a label. Placeholders show format (`01 Jan 2026`), not instructions.
-- Helper text below; the error replaces the helper in the same slot. The slot reserves one line (`min-height: 1lh`) so an error does not push the page.
-- Validate on blur; after the first blur, revalidate on change. Never on every keystroke from the start.
-- Error text: what happened, why if known, what to do. Connect with `aria-describedby`.
-- One height for inputs and the buttons beside them (44 px floor).
+- Help text between the label and the input, always visible, so autofill does not cover it. The error goes below the input and does not replace the help (`forms/validate-after-interaction`). The error slot reserves one line (`min-height: 1lh`) so an error does not push the page.
+- Show errors with `:user-invalid`, not `:invalid` and not a touched class. Check an edited field on blur; while the user types, only clear an error (`forms/form-basics`).
+- Error text: what happened, why if known, what to do. Name it in `aria-describedby` only while it shows, and announce it from one polite live region (`accessibility/accessible-error-announcement`).
+- One height for inputs and the buttons beside them (48 px floor on touch), with text of 1rem or more.
 - `border-width` is the same in every state. Reserve the focus ring with `outline: 2px solid transparent` at rest so focus causes no layout shift.
-- Disable submit only while invalid or in flight, not while idle.
-- Native `<select>`, checkbox, and radio unless a custom one keeps full keyboard and screen-reader support. `accent-color` styles checkboxes cheaply.
+- Never disable submit to block errors. Disable it only while a valid submit is in flight (`forms/form-basics`).
+- Native `<select>`, checkbox, radio, and switch. Brand a select with `appearance: base-select` (`forms/select-branded`), checkbox, radio, and range with `accent-color` and `color-scheme` (`forms/accent-color`), an on/off control with `forms/switch`.
+- Specific `autocomplete` on personal fields, and an autofilled field stays readable in the palette (`forms/autofill-highlight`).
 
 ## Overlays
 
-- Modal: native `<dialog>` with `showModal()`; the browser makes the page behind inert, traps focus, and closes on Escape, so add no `inert`, no manual focus trap, and no Escape handler; close also on backdrop click and a close button; first focus on the first field. Keep it centered: `position: fixed; inset: 0; margin: auto; height: fit-content; max-height: min(80vh, 40rem);`.
-- Menus, popovers, tooltips: the `popover` attribute where available; flip near the viewport edge; never inside an `overflow: hidden` parent.
-- Tooltips: hover delay 800 to 1000 ms, focus delay 0 ms; hoverable, persistent, dismissible with Escape (WCAG 1.4.13).
-- Prefer undo to confirm: do reversible actions at once and show an Undo toast for 5 to 10 seconds. Keep confirm dialogs for irreversible actions, and make the user type the name of what is destroyed.
-- Toasts stack in one corner and do not move existing content. Use them for failures and for effects the user cannot see. Pause auto-dismiss on hover and focus.
+- Modal: native `<dialog>` with `showModal()`; the browser makes the page behind inert, traps focus, and closes on Escape, so add no `inert`, no manual focus trap, and no Escape handler. Always a close button. `closedby` sets the rest: `any` adds backdrop click, `none` guards a form with unsaved changes. `autofocus` on the first field, or on the safe action of a destructive confirmation (`ui-components/dialog`). Keep it centered: `position: fixed; inset: 0; margin: auto; height: fit-content; max-height: min(80dvh, 40rem);`. Stop page scroll with `overscroll-behavior: contain` on the dialog and its backdrop, never with a lock on `html` or `body` (`ui-behaviors/prevent-page-scroll-under-modal-dialog`).
+- Menus, popovers, panels: the `popover` attribute with `popovertarget` or `commandfor`. They are in the top layer, so no ancestor clips them and they need no z-index. Place and flip them with `position-area` and `position-try-fallbacks` (`ui-atoms/anchored-panel`). Menu roles only with the full menu keyboard model (`ui-components/menu`).
+- Tooltips: `popover="hint"` with `interestfor`, at the default delay, and 0 s for the next one while one is open; hoverable, persistent, dismissible with Escape (`ui-behaviors/interest-triggered-tooltips`).
+- Overlays enter and leave with `@starting-style` and discrete transitions (`ui-behaviors/animate-to-from-top-layer`).
+- Prefer undo to confirm: do reversible actions at once and offer Undo. A toast can repeat Undo, but the page also has it, because a toast goes away. Keep confirm dialogs for irreversible actions, and make the user type the name of what is destroyed.
+- Toasts stack in one corner and do not move existing content. Use them for non-critical results and for effects the user cannot see. Failures go in an inline banner or a dialog. A toast stays until dismissed; if it must time out, pause it on hover and focus (`ui-components/toast`).
 
 ## Feedback timing
 
-- Spinners: show after 150 ms; once shown, keep for at least 300 ms. No flash.
-- Copy-to-clipboard: the button label changes to "Copied" for about 2.5 s; no toast.
+- Spinners: show after 150 ms; once shown, keep for at least 300 ms. No flash. In reduced motion they slow down and do not stop (`ui-components/spinner`).
+- Copy-to-clipboard: the icon changes, and "Copied" shows beside the button for about 2 s in one element that is also the live region; no toast (`ui-components/copy-button`).
 - Optimistic update: change the UI at once; on failure, roll back and show an error with Retry.
 - Live values: announce the final value with `aria-live="polite"`, not every tick.
 
@@ -59,9 +63,10 @@ A production interactive element is not finished until it has all of the states 
 
 Motion has a reason or it is cut. Valid reasons: feedback on an action, a change of state, guiding attention to the primary element, revealing a sequence that matters. "It looks nice" is not a reason. For scroll choreography, pinning, and timelines, use the `motion-gsap` skill if it is available.
 
-- Animate only `transform` and `opacity`. Accordions animate `grid-template-rows: 0fr` to `1fr`, not `height`.
+- Animate only `transform` and `opacity`. The exception is open and close to the size of the content: an accordion is `<details>` with a `block-size` transition on `::details-content` and `interpolate-size: allow-keywords`; without support it opens at once (`ui-components/accordion`, `css/animate-to-intrinsic-sizes`).
+- Enter and exit of an element: `@starting-style` with a discrete `display` transition (`ui-behaviors/animate-element-entry-exit`). Change of view or layout: a view transition (`ui-behaviors/same-document-transitions`, `ui-behaviors/cross-document-transitions`).
 - Name the transitioned properties. Never `transition: all`.
-- Easing tokens; never the browser `ease`; `linear` only for progress and loaders:
+- Easing tokens; never the browser `ease`; the `linear` keyword only for progress, loaders, and scroll timelines:
 
 ```css
 :root {
@@ -75,26 +80,22 @@ Motion has a reason or it is cut. Valid reasons: feedback on an action, a change
 ```
 
 - Exits take about 75% of the entrance duration.
-- No overshoot or bounce on UI state. Springs only for physical interactions (drag release, swipe).
-- One orchestrated entrance per page, staggered by index, total under about 500 ms. No fade-up on every section.
+- No overshoot or bounce on UI state. Springs only for physical interactions (drag release, swipe), as a `linear()` easing on a transform (`ui-behaviors/physics-based-easing`).
+- One orchestrated entrance per page, staggered by `sibling-index()` (`ui-behaviors/dynamic-sibling-animations`), total under about 500 ms. No fade-up on every section.
 - At most three motion primitives per page (for example: one entrance, one hover lift, one marquee). At most one marquee.
-- No scroll event listeners. Use IntersectionObserver, CSS scroll-driven animation, or the motion library's scroll API. No parallax by default.
+- No scroll event listeners for effects. First choice: CSS scroll-driven animation (`ui-behaviors/scroll-entry-exit-effects`). Then IntersectionObserver, then the motion library's scroll API. Heavy work after a scroll waits for `scrollend` (`performance/defer-work-until-scroll-ends`). No parallax by default.
 - No infinite loops except functional loaders. No cursor followers, no custom cursors.
-- Carousels and auto-advancing content pause on hover and focus, or advance manually (WCAG 2.2.2).
+- Carousels are native scrollers with snap and real buttons, and advance manually (`ui-components/carousel`). Motion that starts by itself and lasts over 5 s has a visible pause control; a pause on hover is not enough (WCAG 2.2.2, `ui-behaviors/motion`).
 - Nothing flashes more than 3 times per second.
 - `will-change` only on the element, only while it animates.
 - In React, continuous values (pointer, scroll) use motion values or refs, never component state.
 
-Reduced motion is a first-class state:
+Reduced motion is a first-class state. Decide it for each animation: movement in a no-preference query, or a gentler form in a reduce query. No global duration override, because it makes some motion more abrupt and stops loaders (`ui-behaviors/motion`):
 
 ```css
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 150ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 150ms !important;
-    scroll-behavior: auto !important;
-  }
+.card { transition: opacity var(--dur-short) var(--ease-out); }
+@media (prefers-reduced-motion: no-preference) {
+  .card { transition: opacity var(--dur-short) var(--ease-out), translate var(--dur-short) var(--ease-out); }
 }
 ```
 

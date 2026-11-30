@@ -54,13 +54,13 @@ These apply every time. The references give the detail and the checks.
 - **Color.** One accent, used for emphasis on about 5% of any view. Neutrals are tinted toward the accent hue. No `#000` or `#fff` base surfaces. Body text contrast 4.5:1 or more; large text, icons, and focus rings 3:1 or more.
 - **Layout.** One spacing scale on a 4 px base; every gap, padding, and margin is on it. No three equal icon-above-heading cards, no card inside a card, no centered-everything hero, no section layout repeated more than once.
 - **States.** Keyboard focus is always visible and appears instantly. Touch targets are 44 x 44 px or more. Errors never rely on color alone.
-- **Motion.** Animate only `transform` and `opacity`. Every animation has a reason and a `prefers-reduced-motion: reduce` fallback. No `transition: all`, no bounce on UI state, no scroll listeners.
+- **Motion.** Animate only `transform` and `opacity`; the one exception is open and close to the size of the content (`references/states-and-interaction.md`). Every animation has a reason and a `prefers-reduced-motion: reduce` fallback. No `transition: all`, no bounce on UI state, no scroll listeners.
 - **Imagery.** No hand-drawn fake browser bars, phone frames, or dashboards made of `<div>` boxes. Use a real screenshot, a labeled placeholder slot, or no image. One icon library; no emoji as icons.
 - **Respect the project.** Do not replace an existing design system, framework, or global stylesheet. Add to the global stylesheet; never remove its framework directives. Check `package.json` (or the equivalent) before you import a library.
 
 ## Precedence
 
-Modern platform guidance wins on platform API use and browser support. `ui-taste` and the direction contract win on look. For a scroll effect, native CSS (`animation-timeline`) comes before GSAP.
+Modern platform guidance wins on platform API use and browser support. `ui-taste` and the direction contract win on look. For a scroll effect, native CSS (`animation-timeline`) comes before GSAP. The platform guides are the skill `web-platform-guides`: before you write a dialog, menu, tooltip, form, scroll effect or layout helper, find its guide in `skills/web-platform-guides/references/index.md`.
 
 ## Review checklist
 
