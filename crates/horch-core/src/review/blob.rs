@@ -17,7 +17,7 @@ fn sha1(message: &[u8]) -> [u32; 5] {
         0x1032_5476,
         0xc3d2_e1f0,
     ];
-    for block in padded(message).chunks_exact(BLOCK) {
+    for block in padded(message).as_chunks::<BLOCK>().0 {
         compress(&mut state, block);
     }
     state
@@ -36,10 +36,8 @@ fn padded(message: &[u8]) -> Vec<u8> {
 
 fn schedule(block: &[u8]) -> [u32; 80] {
     let mut words = [0u32; 80];
-    for (word, bytes) in words.iter_mut().zip(block.chunks_exact(4)) {
-        *word = bytes
-            .iter()
-            .fold(0, |acc, byte| (acc << 8) | u32::from(*byte));
+    for (word, bytes) in words.iter_mut().zip(block.as_chunks::<4>().0) {
+        *word = u32::from_be_bytes(*bytes);
     }
     for i in 16..80 {
         words[i] = (words[i - 3] ^ words[i - 8] ^ words[i - 14] ^ words[i - 16]).rotate_left(1);
