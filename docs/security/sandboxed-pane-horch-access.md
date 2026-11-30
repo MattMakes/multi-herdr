@@ -940,8 +940,12 @@ Only a worker with a broker has such a root. Each other worker keeps
 - Takeover: when the task has a worktree of an earlier attempt, `worktree_new`
   moves it into the root (`git worktree move`) and writes the new path in the
   ledger row, in 1 transaction. It moves nothing when the name is taken.
-  Before the move, `commit` and land refuse that worktree. Git does not move a
-  worktree with submodules. A worker without a broker that takes over a
+  The transaction stays open during the move, so other ledger writes wait for
+  it, at most 120 s (the limit of 1 git). A move that git refuses changes
+  nothing. Git does not move a worktree with submodules, and it renames the
+  folder, so a project on another file system than the state root has no
+  takeover (from the git documentation and the rename, not measured).
+  Before the move, `commit` and land refuse that worktree. A worker without a broker that takes over a
   worktree in a root works in place.
 - Cleaning: `horch ledger finish` (cleanup step) and
   `horch ledger worktree drop` remove the worktree. When the agent exits, the
