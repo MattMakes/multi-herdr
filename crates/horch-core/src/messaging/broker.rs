@@ -811,6 +811,41 @@ mod ledger_tests {
     }
 
     #[test]
+    fn continue_accepts_text_that_is_only_like_a_conflict_marker() {
+        for text in [
+            "Title\n=======\nboth\n",
+            "<<<<<<< quoted\nboth\n",
+            "both\n>>>>>>> quoted\n",
+            "<<<<<<<< 8\n>>>>>>>> 8\n",
+        ] {
+            let s = Stopped::one();
+            write(&s.wt, "a.txt", text);
+
+            assert!(s.w.ok(s.next(&["a.txt"])).head.is_some(), "{text}");
+        }
+    }
+
+    #[test]
+    fn continue_accepts_1_marker_in_each_of_2_files() {
+        let s = Stopped::at(&["a.txt", "b.txt"], &[&["a.txt", "b.txt"]]);
+        write(&s.wt, "a.txt", "<<<<<<< quoted\n");
+        write(&s.wt, "b.txt", ">>>>>>> quoted\n");
+
+        assert!(s.w.ok(s.next(&["a.txt", "b.txt"])).head.is_some());
+    }
+
+    #[test]
+    fn continue_refuses_a_conflict_in_a_file_that_git_reads_as_binary() {
+        let s = Stopped::one();
+        write(&s.wt, ".gitattributes", "*.txt -diff\n");
+
+        let why = s.w.refusal(s.next(&["a.txt", ".gitattributes"]));
+
+        assert!(why.contains("conflict marker is left in a.txt"), "{why}");
+        assert_eq!(s.conflicts(), ["a.txt"]);
+    }
+
+    #[test]
     fn continue_with_a_nested_repository_is_refused_and_keeps_the_conflict() {
         let s = Stopped::one();
         let sub = s.wt.join("sub");

@@ -11,9 +11,9 @@ use crate::harness::launch::{self, DiscoveryTarget, LaunchRequest};
 use crate::harness::HarnessKind;
 use crate::messaging::brief::Brief;
 use crate::messaging::mailbox::Mailbox;
-use crate::messaging::message::strip_done_prefix;
 #[cfg(unix)]
 use crate::messaging::message;
+use crate::messaging::message::strip_done_prefix;
 use crate::messaging::{broker, report};
 use crate::roster::{HorchAccess, Roster, Teammate};
 use crate::runtime::{process, RuntimeContext};

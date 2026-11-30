@@ -310,7 +310,10 @@ mod tests {
             "a\0.md",
         ] {
             let text = s.refusal(bad);
-            assert!(text.contains("not the name of a message"), "{bad:?}: {text}");
+            assert!(
+                text.contains("not the name of a message"),
+                "{bad:?}: {text}"
+            );
         }
         let absolute = outside.canonicalize().unwrap();
         assert!(s

@@ -40,7 +40,25 @@ const POINTER_LIMIT: u64 = 4096;
 
 const SUBMODULE_MODE: &str = "160000 ";
 
-const MARKER_LEFT: &str = ": leftover conflict marker";
+const STAGED_DIFF: [&str; 11] = [
+    "--literal-pathspecs",
+    "diff",
+    "--cached",
+    "--unified=0",
+    "--text",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-renames",
+    "--no-color",
+    "--no-prefix",
+    "--",
+];
+
+const DIFF_HEADER: &str = "diff --git ";
+
+const CONFLICT_START: &str = "+<<<<<<<";
+
+const CONFLICT_END: &str = "+>>>>>>>";
 
 #[derive(Debug, Clone)]
 pub struct Git {
@@ -269,6 +287,21 @@ impl Hardened {
     }
 }
 
+fn has_marker(file_diff: &str, marker: &str) -> bool {
+    file_diff
+        .lines()
+        .filter_map(|line| line.strip_prefix(marker))
+        .any(|rest| rest.is_empty() || rest.starts_with([' ', '\r']))
+}
+
+fn file_with_conflict(diff: &str) -> Option<&str> {
+    let left = diff
+        .split(&format!("\n{DIFF_HEADER}"))
+        .find(|file| has_marker(file, CONFLICT_START) && has_marker(file, CONFLICT_END))?;
+    let both_names = left.lines().next()?.trim_start_matches(DIFF_HEADER);
+    both_names.get(..both_names.len() / 2)
+}
+
 fn joined(flag: &str, path: &Path) -> OsString {
     let mut arg = OsString::from(flag);
     arg.push(path);
@@ -399,22 +432,11 @@ impl Git {
 
     fn stage_without_markers(&self, dir: &Path, paths: &[String]) -> Result<()> {
         self.add(dir, paths)?;
-        let mut check = vec![
-            "--literal-pathspecs",
-            "diff",
-            "--cached",
-            "--check",
-            "--no-ext-diff",
-            "--",
-        ];
-        check.extend(paths.iter().map(String::as_str));
-        let out = self.try_run(dir, &check)?;
-        if !out.ok && out.stdout.is_empty() {
-            bail!("git diff --check failed: {}", out.stderr);
-        }
-        let marker = |l: &&str| !l.starts_with('+') && l.ends_with(MARKER_LEFT);
-        if let Some(line) = out.stdout.lines().find(marker) {
-            bail!("a conflict marker is left at {line}; remove it, then continue again");
+        let mut diff = STAGED_DIFF.to_vec();
+        diff.extend(paths.iter().map(String::as_str));
+        let out = self.run(dir, &diff)?;
+        if let Some(file) = file_with_conflict(&out) {
+            bail!("a conflict marker is left in {file}; remove it, then continue again");
         }
         Ok(())
     }
