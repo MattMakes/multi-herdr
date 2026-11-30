@@ -466,6 +466,44 @@ fn a_worker_whose_git_cannot_write_makes_commits_lands_and_cleans_up() {
 }
 
 #[test]
+fn the_parent_pushes_the_land_and_a_failed_push_is_pushed_by_the_next_finish() {
+    let h = world("broker-remote");
+    let remote = h.root.join("remote.git");
+    let url = remote.to_string_lossy().into_owned();
+    git_in(&h, &h.root, &["init", "--quiet", "--bare", "remote.git"]);
+    let absent = h.root.join("absent.git").to_string_lossy().into_owned();
+    git_in(&h, &h.project, &["remote", "add", "origin", &absent]);
+    let w = claimed(&h, "land,cleanup", "true");
+    let parent = Parent::serve(&h, &w);
+    let pane = Pane::new(&h, &w, &parent.socket);
+    let wt = worktree_path(&pane.ok(&["ledger", "worktree", "new", "feat"]));
+    commit_in_pane(&pane, &wt, "a.txt", "a\n");
+
+    let failed = pane.finish();
+
+    assert_eq!(failed["complete"], false, "{failed:#}");
+    let (status, note) = step(&failed, "land");
+    assert_eq!(status, "failed", "{failed:#}");
+    let start = format!("push of {RUN_BRANCH} to origin failed: ");
+    assert!(note.starts_with(&start), "{note}");
+    assert!(note.contains("absent.git"), "{note}");
+    let head = git_in(&h, &h.project, &["rev-parse", RUN_BRANCH]);
+    assert_eq!(git_in(&h, &wt, &["rev-parse", "HEAD"]), head);
+
+    git_in(&h, &h.project, &["remote", "set-url", "origin", &url]);
+    let pushed = pane.finish();
+    assert_eq!(pushed["complete"], true, "{pushed:#}");
+    let (_, note) = step(&pushed, "land");
+    let expected = format!("{RUN_BRANCH} pushed to origin; it holds {head}");
+    assert_eq!(note, expected);
+    assert_eq!(git_in(&h, &remote, &["rev-parse", RUN_BRANCH]), head);
+    assert!(!wt.exists());
+    let calls = pane.git.calls();
+    let network = |l: &&str| l.contains("fetch") || l.contains("push");
+    assert_eq!(calls.lines().find(network), None);
+}
+
+#[test]
 fn a_conflict_stops_finish_and_the_worker_continues_the_rebase() {
     let h = world("broker-conflict");
     let w = claimed(&h, "check,land,cleanup", CHECK);

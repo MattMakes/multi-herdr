@@ -120,6 +120,10 @@ pub struct Reply {
     pub files: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub landed: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pushed: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push_error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -472,17 +476,36 @@ impl<'a> Held<'a> {
     }
 
     fn advance(&self, git: &Git, tested: &str) -> Result<Reply> {
-        let landed = land::land_advance(
-            &self.store,
-            git,
-            &self.exec.evidence_root,
-            self.own()?,
-            self.run_branch()?,
-            tested,
-        )?;
+        let wt = self.own()?;
+        if !land::landed_at(wt, tested) {
+            land::land_advance(
+                &self.store,
+                git,
+                &self.exec.evidence_root,
+                wt,
+                self.run_branch()?,
+                tested,
+            )?;
+        }
+        let pushed = self.push(git, wt);
         Ok(Reply {
-            landed: Some(landed),
+            landed: Some(tested.to_string()),
+            pushed: pushed.as_ref().map(Result::is_ok),
+            push_error: pushed.and_then(Result::err),
             ..Reply::done()
+        })
+    }
+
+    fn push(&self, git: &Git, wt: &WorktreeRow) -> Option<Result<(), String>> {
+        let remote = self.run.remote.as_deref()?;
+        let evidence_root = &self.exec.evidence_root;
+        let pushed = self
+            .run_branch()
+            .and_then(|b| land::push_advanced(git, evidence_root, wt, b, remote));
+        Some(match pushed {
+            Ok(out) if out.ok => Ok(()),
+            Ok(out) => Err(out.stderr),
+            Err(e) => Err(format!("{e:#}")),
         })
     }
 
@@ -690,6 +713,114 @@ mod ledger_tests {
         assert!(!wt.exists());
         assert!(!w.git.branch_exists(&w.root, "fleet/r1-T1-feat"));
         assert_eq!(w.row(), None);
+    }
+
+    impl World {
+        fn set_remote(&self, name: &str) {
+            self.store
+                .conn()
+                .execute("UPDATE runs SET remote = ?1", [name])
+                .unwrap();
+        }
+
+        fn remote(&self) -> PathBuf {
+            let path = self.top.join("remote.git");
+            let args = ["init", "-q", "--bare", "remote.git"];
+            self.git.run(&self.top, &args).unwrap();
+            self.point_origin_at("add", &path);
+            self.set_remote("origin");
+            path
+        }
+
+        fn point_origin_at(&self, how: &str, path: &Path) {
+            let args = ["remote", how, "origin", &path.to_string_lossy()];
+            self.git.run(&self.root, &args).unwrap();
+        }
+
+        fn land(&self, wt: &Path) -> Reply {
+            let tested = self.commit(wt, "a.txt");
+            let reply = self.ok(json!({"verb": "land_advance", "tested": tested}));
+            assert_eq!(reply.landed.as_deref(), Some(tested.as_str()));
+            assert_eq!(self.head_of(RUN_BRANCH), tested);
+            reply
+        }
+    }
+
+    #[test]
+    fn a_land_pushes_the_run_branch_and_the_worktree_goes_away() {
+        let w = world();
+        let remote = w.remote();
+        let wt = w.open();
+
+        let reply = w.land(&wt);
+
+        assert_eq!((reply.pushed, reply.push_error), (Some(true), None));
+        let there = w.git.rev(&remote, &format!("refs/heads/{RUN_BRANCH}"));
+        assert_eq!(there.unwrap(), w.head_of(RUN_BRANCH));
+        w.ok(json!({"verb": "worktree_remove"}));
+        assert!(!wt.exists());
+    }
+
+    #[test]
+    fn a_failed_push_keeps_the_land_and_the_next_land_advance_pushes() {
+        let w = world();
+        let remote = w.remote();
+        w.point_origin_at("set-url", Path::new("/nonexistent/remote.git"));
+        let wt = w.open();
+
+        let reply = w.land(&wt);
+
+        assert_eq!(reply.pushed, Some(false));
+        let why = reply.push_error.unwrap();
+        assert!(why.contains("/nonexistent/remote.git"), "{why}");
+        assert_eq!(w.row().unwrap().status, "landed");
+        let kept = w.refusal(json!({"verb": "worktree_remove"}));
+        assert!(kept.contains("does not have"), "{kept}");
+
+        w.point_origin_at("set-url", &remote);
+        let tested = w.head_of(RUN_BRANCH);
+        let again = w.ok(json!({"verb": "land_advance", "tested": tested}));
+        assert_eq!(again.pushed, Some(true));
+        w.ok(json!({"verb": "worktree_remove"}));
+    }
+
+    #[test]
+    fn a_remote_in_the_ledger_that_the_repository_does_not_name_gets_no_push() {
+        let w = world();
+        let remote = w.remote();
+        let marker = w.top.join("marker");
+        for forged in [
+            remote.to_string_lossy().into_owned(),
+            format!("--receive-pack=touch {}", marker.display()),
+        ] {
+            w.set_remote(&forged);
+            let w2 = w.row().map(|r| PathBuf::from(r.path));
+            let wt = w2.unwrap_or_else(|| w.open());
+            std::fs::write(wt.join("a.txt"), &forged).unwrap();
+            let v = json!({"verb": "commit", "message": "m", "paths": ["a.txt"]});
+            let tested = w.ok(v).commit.unwrap();
+
+            let reply = w.ok(json!({"verb": "land_advance", "tested": tested}));
+
+            assert_eq!(reply.pushed, Some(false), "{forged}");
+            assert_eq!(w.head_of(RUN_BRANCH), tested);
+            w.store
+                .conn()
+                .execute("UPDATE worktrees SET status = 'open'", [])
+                .unwrap();
+        }
+        assert_eq!(w.git.run(&remote, &["for-each-ref"]).unwrap(), "");
+        assert!(!marker.exists());
+    }
+
+    #[test]
+    fn a_run_without_a_remote_gets_no_push() {
+        let w = world();
+        let wt = w.open();
+
+        let reply = w.land(&wt);
+
+        assert_eq!((reply.pushed, reply.push_error), (None, None));
     }
 
     fn write(wt: &Path, file: &str, text: &str) {

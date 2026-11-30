@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::{bail, Context, Result};
-use horch_marketplace::git::GitRunner;
+use horch_marketplace::git::{GitOutput, GitRunner};
 
 use crate::runtime::EnvSource;
-use crate::vcs::network;
+use crate::vcs::network::{self, STALL_KEYS};
 
 const HARDENED_ENV: [&str; 10] = [
     "PATH",
@@ -34,6 +34,22 @@ const HARDENED_CONFIG: [&str; 4] = [
     "core.fsmonitor=false",
     "protocol.allow=never",
     "submodule.recurse=false",
+];
+
+const PUSH_CONFIG: [&str; 4] = [
+    "protocol.ext.allow=never",
+    "protocol.file.allow=always",
+    "protocol.https.allow=always",
+    "protocol.ssh.allow=always",
+];
+
+const PUSH: [&str; 6] = [
+    "push",
+    "--no-verify",
+    "--no-signed",
+    "--no-follow-tags",
+    "--recurse-submodules=no",
+    "--",
 ];
 
 const POINTER_LIMIT: u64 = 4096;
@@ -210,11 +226,10 @@ impl Hardened {
         Ok(())
     }
 
-    fn spawn(&self, bin: &Path, place: &Place, args: &[&str]) -> Result<Out> {
+    fn command(&self, bin: &Path, place: &Place) -> Result<Command> {
         self.require_empty_hooks()?;
         let mut cmd = Command::new(bin);
         cmd.current_dir(&place.work_tree)
-            .stdin(Stdio::null())
             .env_clear()
             .envs(self.env.iter().map(|(k, v)| (k, v)))
             .envs(HARDENED_FIXED_ENV);
@@ -225,8 +240,14 @@ impl Hardened {
         for config in HARDENED_CONFIG {
             cmd.arg("-c").arg(config);
         }
-        let out = cmd
+        Ok(cmd)
+    }
+
+    fn spawn(&self, bin: &Path, place: &Place, args: &[&str]) -> Result<Out> {
+        let out = self
+            .command(bin, place)?
             .args(args)
+            .stdin(Stdio::null())
             .output()
             .with_context(|| format!("running {} {}", bin.display(), args.join(" ")))?;
         Ok(Out {
@@ -253,6 +274,29 @@ impl Hardened {
             );
         }
         self.spawn(bin, &place, args)
+    }
+
+    fn push(&self, bin: &Path, dir: &Path, remote: &str, branch: &str) -> Result<Out> {
+        let place = self.place(dir)?;
+        if remote.is_empty() || remote.starts_with('-') {
+            return Ok(Out::refused(format!("{remote:?} is not a remote name")));
+        }
+        let named = self.spawn(bin, &place, &["remote", "get-url", "--push", remote])?;
+        if !named.ok {
+            return Ok(named);
+        }
+        let configured = self.spawn(bin, &place, &["config", "--get-regexp", STALL_KEYS])?;
+        let mut cmd = self.command(bin, &place)?;
+        for config in network::stall_config(&configured.stdout) {
+            cmd.arg("-c").arg(config);
+        }
+        for config in PUSH_CONFIG {
+            cmd.arg("-c").arg(config);
+        }
+        let refs = format!("refs/heads/{branch}:refs/heads/{branch}");
+        let mut args = PUSH.to_vec();
+        args.extend([remote, &refs]);
+        network_out(network::bounded(cmd, &args))
     }
 
     fn undo_submodules(&self, bin: &Path, dir: &Path) -> Result<()> {
@@ -285,6 +329,18 @@ impl Hardened {
             stderr: String::new(),
         })
     }
+}
+
+fn network_out(ran: Result<GitOutput>) -> Result<Out> {
+    let out = match ran {
+        Ok(out) => out,
+        Err(e) => return Ok(Out::refused(e.downcast::<network::Timeout>()?.to_string())),
+    };
+    Ok(Out {
+        ok: out.status == 0,
+        stdout: String::from_utf8_lossy(&out.stdout).trim_end().to_string(),
+        stderr: String::from_utf8_lossy(&out.stderr).trim_end().to_string(),
+    })
 }
 
 fn has_marker(file_diff: &str, marker: &str) -> bool {
@@ -354,22 +410,14 @@ impl Git {
                 "the hardened runner runs no network git command".into(),
             ));
         }
-        let out = match network::output(self.runner.bin(), dir, args) {
-            Ok(out) => out,
-            Err(e) => {
-                let timeout = e.downcast::<network::Timeout>()?;
-                return Ok(Out {
-                    ok: false,
-                    stdout: String::new(),
-                    stderr: timeout.to_string(),
-                });
-            }
-        };
-        Ok(Out {
-            ok: out.status == 0,
-            stdout: String::from_utf8_lossy(&out.stdout).trim_end().to_string(),
-            stderr: String::from_utf8_lossy(&out.stderr).trim_end().to_string(),
-        })
+        network_out(network::output(self.runner.bin(), dir, args))
+    }
+
+    pub fn push_branch(&self, root: &Path, remote: &str, branch: &str) -> Result<Out> {
+        match &self.hardened {
+            Some(h) => h.push(self.runner.bin(), root, remote, branch),
+            None => self.try_network(root, &["push", remote, &format!("{branch}:{branch}")]),
+        }
     }
 
     pub fn run(&self, dir: &Path, args: &[&str]) -> Result<String> {
@@ -860,6 +908,91 @@ mod tests {
 
         assert!(!out.ok);
         assert!(out.stderr.contains("no network"), "{}", out.stderr);
+    }
+
+    fn bare(w: &World, name: &str) -> PathBuf {
+        let path = w.top.join(name);
+        w.plain
+            .run(&w.top, &["init", "-q", "--bare", name])
+            .unwrap();
+        path
+    }
+
+    fn add_remote(w: &World, name: &str, url: &str) {
+        w.plain.run(&w.root, &["remote", "add", name, url]).unwrap();
+    }
+
+    fn refs(w: &World, repo: &Path) -> String {
+        w.plain.run(repo, &["for-each-ref"]).unwrap()
+    }
+
+    #[test]
+    fn a_push_moves_1_branch_of_its_remote_and_runs_no_hook() {
+        let w = world();
+        let remote = bare(&w, "remote.git");
+        add_remote(&w, "origin", &remote.to_string_lossy());
+        let marker = w.top.join("marker");
+        let hooks = w.root.join(".git/hooks");
+        std::fs::create_dir_all(&hooks).unwrap();
+        script(&hooks.join("pre-push"), &marker);
+
+        let out = w.hard.push_branch(&w.root, "origin", "feat").unwrap();
+
+        assert!(out.ok, "{}", out.stderr);
+        let head = w.plain.rev(&w.root, "feat").unwrap();
+        assert_eq!(w.plain.rev(&remote, "refs/heads/feat").unwrap(), head);
+        assert_eq!(refs(&w, &remote).lines().count(), 1);
+        let tracking = w.plain.rev(&w.root, "refs/remotes/origin/feat").unwrap();
+        assert_eq!(tracking, head);
+        assert!(!marker.exists());
+    }
+
+    #[test]
+    fn a_push_goes_only_to_a_remote_that_the_repository_names() {
+        let w = world();
+        let remote = bare(&w, "remote.git");
+        let marker = w.top.join("marker");
+        let run = format!("touch {}", marker.display());
+        for name in [
+            String::new(),
+            "absent".into(),
+            remote.to_string_lossy().into_owned(),
+            format!("--receive-pack={run}"),
+            format!("ext::{}", run.replace(' ', "% ")),
+        ] {
+            let pushed = w.hard.push_branch(&w.root, &name, "feat");
+
+            assert!(!pushed.is_ok_and(|o| o.ok), "{name}");
+        }
+        assert_eq!(refs(&w, &remote), "");
+        assert!(!marker.exists());
+    }
+
+    #[test]
+    fn a_push_to_a_remote_that_runs_a_command_is_refused() {
+        let w = world();
+        let marker = w.top.join("marker");
+        add_remote(&w, "evil", &format!("ext::touch {}", marker.display()));
+        w.plain
+            .run(&w.root, &["config", "protocol.ext.allow", "always"])
+            .unwrap();
+
+        let out = w.hard.push_branch(&w.root, "evil", "feat").unwrap();
+
+        assert!(!out.ok);
+        assert!(out.stderr.contains("'ext' not allowed"), "{}", out.stderr);
+        assert!(!marker.exists());
+    }
+
+    #[test]
+    fn a_failed_push_gives_the_text_of_git() {
+        let w = world();
+        add_remote(&w, "origin", "/nonexistent/remote.git");
+
+        let out = w.hard.push_branch(&w.root, "origin", "feat").unwrap();
+
+        assert!(!out.ok);
+        assert!(out.stderr.contains("/nonexistent/remote.git"));
     }
 
     #[test]

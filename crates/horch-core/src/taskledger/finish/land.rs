@@ -6,7 +6,7 @@ use anyhow::{bail, Context, Result};
 use rusqlite::params;
 
 use super::{set_worktree, worktree_of, Ctx, Outcome, WorktreeRow};
-use crate::messaging::broker::{self, Request};
+use crate::messaging::broker::{self, Reply, Request};
 use crate::taskledger::git::{dir_bytes, Git, Out};
 use crate::taskledger::model::{Actor, EventKind, StepName, WorktreeStatus};
 use crate::taskledger::sql_words::{word, WORKTREES_OPEN};
@@ -509,20 +509,40 @@ fn land_by_broker(
     log: PathBuf,
 ) -> Result<Outcome> {
     match broker_stages(store, cx, wt, socket, &log) {
-        Ok(new) => advanced(cx, wt, &new, log),
+        Ok(reply) => advanced(cx, wt, reply, log),
         Err(Stop::Red(why)) => red(store, cx, wt, log, why),
         Err(Stop::NotMine(o)) => Ok(*o),
         Err(Stop::Error(e)) => Err(e),
     }
 }
 
-fn advanced(cx: &Ctx<'_>, wt: &WorktreeRow, new: &str, log: PathBuf) -> Result<Outcome> {
+fn advanced(cx: &Ctx<'_>, wt: &WorktreeRow, reply: Reply, log: PathBuf) -> Result<Outcome> {
     let run_branch = cx.run.run_branch.as_deref().unwrap_or_default();
-    let note = landed_note(wt, run_branch, new);
-    match push_landed(cx, run_branch)? {
+    match pushed_by_broker(cx, run_branch, &reply) {
         Pushed::Failed(why) => Ok(Outcome::fail("landed, not pushed", Some(log), &why)),
-        Pushed::Done(pushed) => landed_outcome(new, log, &format!("{note}{pushed}")),
+        Pushed::Done(pushed) => {
+            let new = reply.landed.context("the broker reply has no landed")?;
+            let note = landed_note(wt, run_branch, &new);
+            landed_outcome(&new, log, &format!("{note}{pushed}"))
+        }
     }
+}
+
+fn pushed_by_broker(cx: &Ctx<'_>, run_branch: &str, reply: &Reply) -> Pushed {
+    let remote = cx.run.remote.as_deref().unwrap_or_default();
+    match reply.pushed {
+        None => Pushed::Done(String::new()),
+        Some(true) => Pushed::Done(format!("; pushed to {remote}")),
+        Some(false) => Pushed::Failed(push_failed(
+            run_branch,
+            remote,
+            reply.push_error.as_deref().unwrap_or_default(),
+        )),
+    }
+}
+
+fn push_failed(run_branch: &str, remote: &str, git: &str) -> String {
+    format!("push of {run_branch} to {remote} failed: {git}")
 }
 
 fn broker_stages(
@@ -531,7 +551,7 @@ fn broker_stages(
     wt: &WorktreeRow,
     socket: &Path,
     log: &Path,
-) -> Result<String, Stop> {
+) -> Result<Reply, Stop> {
     let dir = Path::new(&wt.path);
     let run_branch = cx.run.run_branch.as_deref().unwrap_or_default();
     require_no_rebase(&cx.tools.git, dir)?;
@@ -544,8 +564,8 @@ fn broker_stages(
             return Err(Stop::Red(format!("after the rebase: {why}")));
         }
         still_mine(store, cx)?;
-        if let Some(landed) = broker_advance(cx, socket, run_branch, &head)? {
-            return Ok(landed);
+        if let Some(reply) = broker_advance(cx, socket, run_branch, &head)? {
+            return Ok(reply);
         }
     }
     Err(moved_too_often(run_branch))
@@ -569,14 +589,12 @@ fn broker_advance(
     socket: &Path,
     run_branch: &str,
     head: &str,
-) -> Result<Option<String>, Stop> {
+) -> Result<Option<Reply>, Stop> {
     let request = Request::LandAdvance {
         tested: head.to_string(),
     };
     match broker::send(socket, &request) {
-        Ok(reply) => Ok(Some(
-            reply.landed.context("the broker reply has no landed")?,
-        )),
+        Ok(reply) => Ok(Some(reply)),
         Err(_) if !cx.tools.git.is_ancestor(&cx.root, run_branch, head) => Ok(None),
         Err(e) => Err(Stop::Error(e)),
     }
@@ -901,6 +919,26 @@ pub fn rebase_abort(git: &Git, wt: &WorktreeRow) -> Result<String> {
     require_recorded_branch(git, wt)
 }
 
+fn broker_lock(evidence_root: &Path, wt: &WorktreeRow) -> Result<crate::fsx::DirLockGuard> {
+    let holder = format!("the broker of {} (PID {})", wt.branch, std::process::id());
+    repo_land_lock(evidence_root, Path::new(&wt.repo_root), &holder)
+}
+
+pub(crate) fn landed_at(wt: &WorktreeRow, commit: &str) -> bool {
+    is_landed(wt) && wt.landed_commit.as_deref() == Some(commit)
+}
+
+pub(crate) fn push_advanced(
+    git: &Git,
+    evidence_root: &Path,
+    wt: &WorktreeRow,
+    run_branch: &str,
+    remote: &str,
+) -> Result<Out> {
+    let _lock = broker_lock(evidence_root, wt)?;
+    git.push_branch(Path::new(&wt.repo_root), remote, run_branch)
+}
+
 pub fn land_advance(
     store: &Store,
     git: &Git,
@@ -910,8 +948,7 @@ pub fn land_advance(
     tested: &str,
 ) -> Result<String> {
     let root = Path::new(&wt.repo_root);
-    let holder = format!("the broker of {} (PID {})", wt.branch, std::process::id());
-    let _lock = repo_land_lock(evidence_root, root, &holder)?;
+    let _lock = broker_lock(evidence_root, wt)?;
     require_no_rebase(git, Path::new(&wt.path))?;
     let head = require_landable(git, wt)?;
     if tested != head {
@@ -1032,16 +1069,11 @@ fn push_landed(cx: &Ctx<'_>, run_branch: &str) -> Result<Pushed> {
     let Some(remote) = &cx.run.remote else {
         return Ok(Pushed::Done(String::new()));
     };
-    let refs = format!("{run_branch}:{run_branch}");
-    let git = &cx.tools.git;
-    let push = git.try_network(&cx.root, &["push", remote, &refs])?;
+    let push = cx.tools.git.push_branch(&cx.root, remote, run_branch)?;
     Ok(if push.ok {
         Pushed::Done(format!("; pushed to {remote}"))
     } else {
-        Pushed::Failed(format!(
-            "push of {run_branch} to {remote} failed: {}",
-            push.stderr
-        ))
+        Pushed::Failed(push_failed(run_branch, remote, &push.stderr))
     })
 }
 
@@ -1087,14 +1119,17 @@ fn land_again(cx: &Ctx<'_>, wt: &WorktreeRow, run_branch: &str, log: &Path) -> R
     let Some(remote) = cx.run.remote.as_deref() else {
         return Ok(Outcome::pass(&landed, None, "already landed"));
     };
-    if landed.is_empty() || remote_has(git, &cx.root, remote, run_branch, &landed) {
+    if landed.is_empty() {
+        return Ok(Outcome::pass(&landed, None, "already landed"));
+    }
+    if let Some(socket) = &cx.tools.broker {
+        return push_again_by_broker(cx, socket, &landed, run_branch, log);
+    }
+    if remote_has(git, &cx.root, remote, run_branch, &landed) {
         return Ok(Outcome::pass(&landed, None, "already landed"));
     }
     let _lock = land_lock(cx)?;
-    let push = git.try_network(
-        &cx.root,
-        &["push", remote, &format!("{run_branch}:{run_branch}")],
-    )?;
+    let push = git.push_branch(&cx.root, remote, run_branch)?;
     if !push.ok {
         return Ok(Outcome::fail(
             "landed, not pushed",
@@ -1105,9 +1140,31 @@ fn land_again(cx: &Ctx<'_>, wt: &WorktreeRow, run_branch: &str, log: &Path) -> R
             ),
         ));
     }
+    pushed_again(run_branch, remote, &landed, log)
+}
+
+fn pushed_again(run_branch: &str, remote: &str, landed: &str, log: &Path) -> Result<Outcome> {
     let note = format!("{run_branch} pushed to {remote}; it holds {landed}");
     std::fs::write(log, format!("{note}\n"))?;
-    Ok(Outcome::pass(&landed, Some(log.to_path_buf()), &note))
+    Ok(Outcome::pass(landed, Some(log.to_path_buf()), &note))
+}
+
+fn push_again_by_broker(
+    cx: &Ctx<'_>,
+    socket: &Path,
+    landed: &str,
+    run_branch: &str,
+    log: &Path,
+) -> Result<Outcome> {
+    let request = Request::LandAdvance {
+        tested: landed.to_string(),
+    };
+    let reply = broker::send(socket, &request)?;
+    let remote = cx.run.remote.as_deref().unwrap_or_default();
+    match pushed_by_broker(cx, run_branch, &reply) {
+        Pushed::Failed(why) => Ok(Outcome::fail("landed, not pushed", None, &why)),
+        Pushed::Done(_) => pushed_again(run_branch, remote, landed, log),
+    }
 }
 
 fn land_shared(cx: &Ctx<'_>, run_branch: &str, log: &Path) -> Result<Outcome> {
