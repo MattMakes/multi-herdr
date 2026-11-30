@@ -6,7 +6,7 @@ use anyhow::{bail, Context, Result};
 use rusqlite::params;
 
 use super::{set_worktree, worktree_of, Ctx, Outcome, WorktreeRow};
-use crate::taskledger::git::{dir_bytes, Git};
+use crate::taskledger::git::{dir_bytes, Git, Out};
 use crate::taskledger::model::{Actor, EventKind, StepName, WorktreeStatus};
 use crate::taskledger::sql_words::{word, WORKTREES_OPEN};
 use crate::taskledger::store::Store;
@@ -25,6 +25,9 @@ pub const MAX_CHECK_TIMEOUT: Duration = Duration::from_secs(24 * 60 * 60);
 const REAP_WAIT: Duration = Duration::from_secs(5);
 
 const LOCK_NOTICE_EVERY: Duration = Duration::from_secs(30);
+
+const RESOLVE_REBASE: &str = "edit the files and remove the conflict markers, then run \
+     horch ledger rebase-continue -- <paths>, or go back with horch ledger rebase-abort";
 
 fn check_timeout_path(evidence_root: &Path, task_id: &str) -> PathBuf {
     super::task_dir(evidence_root, task_id).join("check-timeout-s")
@@ -681,23 +684,124 @@ fn branch_head(git: &Git, root: &Path, branch: &str) -> Result<String> {
     git.rev(root, &format!("refs/heads/{branch}"))
 }
 
-pub fn land_rebase(git: &Git, wt: &WorktreeRow, run_branch: &str) -> Result<String> {
-    require_landable(git, wt)?;
-    let dir = Path::new(&wt.path);
-    let root = Path::new(&wt.repo_root);
-    require_clean(git, dir, false)?;
-    let target = branch_head(git, root, run_branch)?;
-    if let Some(output) = rebase_onto(git, dir, &target)? {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rebased {
+    Head(String),
+    Conflict(Vec<String>),
+}
+
+const REBASE: [&str; 7] = [
+    "-c",
+    "rebase.backend=merge",
+    "-c",
+    "rebase.updateRefs=false",
+    "-c",
+    "rerere.enabled=false",
+    "rebase",
+];
+
+fn run_rebase(git: &Git, dir: &Path, what: &str) -> Result<Out> {
+    let mut args = REBASE.to_vec();
+    args.push(what);
+    git.try_run(dir, &args)
+}
+
+pub(crate) fn require_no_rebase(git: &Git, dir: &Path) -> Result<()> {
+    if git.rebasing(dir)?.is_some() {
         bail!(
-            "rebase of {} on {run_branch} conflicts, and nothing moved: {output}",
+            "a rebase is in progress in {}; {RESOLVE_REBASE}",
+            dir.display()
+        );
+    }
+    Ok(())
+}
+
+fn require_own_rebase(git: &Git, wt: &WorktreeRow) -> Result<()> {
+    if !WORKTREES_OPEN.iter().any(|s| s.as_str() == wt.status) {
+        bail!("the worktree {} is {}", wt.path, wt.status);
+    }
+    let Some(branch) = git.rebasing(Path::new(&wt.path))? else {
+        bail!("no rebase is in progress in {}", wt.path);
+    };
+    if branch != wt.branch {
+        bail!(
+            "{} rebases {branch}, not its recorded branch {}",
+            wt.path,
             wt.branch
         );
+    }
+    Ok(())
+}
+
+fn stopped_files(git: &Git, dir: &Path) -> Result<Vec<String>> {
+    match git.rebasing(dir)? {
+        Some(_) => git.conflicts(dir),
+        None => Ok(Vec::new()),
+    }
+}
+
+pub fn land_rebase(git: &Git, wt: &WorktreeRow, run_branch: &str) -> Result<Rebased> {
+    let dir = Path::new(&wt.path);
+    let root = Path::new(&wt.repo_root);
+    require_no_rebase(git, dir)?;
+    require_landable(git, wt)?;
+    require_clean(git, dir, false)?;
+    let target = branch_head(git, root, run_branch)?;
+    if !git.is_ancestor(dir, &target, "HEAD") {
+        let out = run_rebase(git, dir, &target)?;
+        if !out.ok {
+            return stopped_or_undone(git, wt, run_branch, &out);
+        }
     }
     let head = require_recorded_branch(git, wt)?;
     if !git.is_ancestor(root, &target, &head) {
         bail!("the rebased branch does not contain {run_branch}");
     }
-    Ok(head)
+    Ok(Rebased::Head(head))
+}
+
+fn stopped_or_undone(git: &Git, wt: &WorktreeRow, run_branch: &str, out: &Out) -> Result<Rebased> {
+    let dir = Path::new(&wt.path);
+    let files = stopped_files(git, dir)?;
+    if !files.is_empty() {
+        return Ok(Rebased::Conflict(files));
+    }
+    let _ = run_rebase(git, dir, "--abort");
+    bail!(
+        "the rebase of {} on {run_branch} failed, and nothing moved: {}\n{}",
+        wt.branch,
+        out.stdout,
+        out.stderr
+    )
+}
+
+pub fn rebase_continue(git: &Git, wt: &WorktreeRow, paths: &[String]) -> Result<Rebased> {
+    let dir = Path::new(&wt.path);
+    require_own_rebase(git, wt)?;
+    git.stage_resolved(dir, paths)?;
+    let out = run_rebase(git, dir, "--continue")?;
+    let files = stopped_files(git, dir)?;
+    if !files.is_empty() {
+        return Ok(Rebased::Conflict(files));
+    }
+    if !out.ok {
+        bail!(
+            "the rebase did not continue: {}\n{}",
+            out.stdout,
+            out.stderr
+        );
+    }
+    require_recorded_branch(git, wt).map(Rebased::Head)
+}
+
+pub fn rebase_abort(git: &Git, wt: &WorktreeRow) -> Result<String> {
+    let dir = Path::new(&wt.path);
+    require_own_rebase(git, wt)?;
+    let out = run_rebase(git, dir, "--abort")?;
+    if !out.ok {
+        bail!("git rebase --abort: {}", out.stderr);
+    }
+    require_recorded_branch(git, wt)
 }
 
 pub fn land_advance(
@@ -711,6 +815,7 @@ pub fn land_advance(
     let root = Path::new(&wt.repo_root);
     let holder = format!("the broker of {} (PID {})", wt.branch, std::process::id());
     let _lock = repo_land_lock(evidence_root, root, &holder)?;
+    require_no_rebase(git, Path::new(&wt.path))?;
     let head = require_landable(git, wt)?;
     if tested != head {
         bail!("{tested} is not the head of {}, {head}", wt.branch);
@@ -1675,8 +1780,9 @@ mod tests {
         let w = World::new("true");
         let moved = w.move_run_branch();
 
-        let head = land_rebase(&hard(&w), &w.row(), RUN_BRANCH).unwrap();
-        assert_eq!(head, w.head());
+        let rebased = land_rebase(&hard(&w), &w.row(), RUN_BRANCH).unwrap();
+        let head = w.head();
+        assert_eq!(rebased, Rebased::Head(head.clone()));
         assert_eq!(git(&w.wt, &["rev-parse", "HEAD~1"]), moved);
         assert_eq!(git(&w.root, &["rev-parse", RUN_BRANCH]), moved);
 
@@ -1749,19 +1855,25 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn land_rebase_leaves_the_branch_at_its_tip_on_a_conflict() {
+    fn land_rebase_stops_on_a_conflict_and_abort_gives_the_old_tip() {
         let w = World::new("true");
         let tip = w.head();
+        conflicting_commit(&w);
+
+        let stopped = land_rebase(&hard(&w), &w.row(), RUN_BRANCH).unwrap();
+
+        assert_eq!(stopped, Rebased::Conflict(vec!["feature.txt".into()]));
+        assert_eq!(rebase_abort(&hard(&w), &w.row()).unwrap(), tip);
+        assert_eq!(w.head(), tip);
+        assert_eq!(git(&w.wt, &["status", "--porcelain"]), "");
+    }
+
+    #[cfg(unix)]
+    fn conflicting_commit(w: &World) {
         git(&w.root, &["switch", "--quiet", RUN_BRANCH]);
         std::fs::write(w.root.join("feature.txt"), "other text\n").unwrap();
         git(&w.root, &["add", "feature.txt"]);
         git(&w.root, &["commit", "--quiet", "-m", "other"]);
-
-        let why = land_rebase(&hard(&w), &w.row(), RUN_BRANCH).unwrap_err();
-
-        assert!(why.to_string().contains("conflicts"), "{why}");
-        assert_eq!(w.head(), tip);
-        assert_eq!(git(&w.wt, &["status", "--porcelain"]), "");
     }
 
     #[cfg(unix)]

@@ -22,13 +22,15 @@ const HARDENED_ENV: [&str; 10] = [
     "USERPROFILE",
 ];
 
-const HARDENED_FIXED_ENV: [(&str, &str); 3] = [
+const HARDENED_FIXED_ENV: [(&str, &str); 4] = [
+    ("GIT_EDITOR", "true"),
     ("GIT_TERMINAL_PROMPT", "0"),
     ("LC_ALL", "C"),
     ("GIT_CONFIG_NOSYSTEM", "1"),
 ];
 
-const HARDENED_CONFIG: [&str; 3] = [
+const HARDENED_CONFIG: [&str; 4] = [
+    "core.editor=true",
     "core.fsmonitor=false",
     "protocol.allow=never",
     "submodule.recurse=false",
@@ -37,6 +39,8 @@ const HARDENED_CONFIG: [&str; 3] = [
 const POINTER_LIMIT: u64 = 4096;
 
 const SUBMODULE_MODE: &str = "160000 ";
+
+const MARKER_LEFT: &str = ": leftover conflict marker";
 
 #[derive(Debug, Clone)]
 pub struct Git {
@@ -353,14 +357,77 @@ impl Git {
     }
 
     pub fn commit_paths(&self, dir: &Path, message: &str, paths: &[String]) -> Result<String> {
-        let mut add = vec!["--literal-pathspecs", "add", "--"];
-        add.extend(paths.iter().map(String::as_str));
-        self.run(dir, &add)?;
+        self.add(dir, paths)?;
         if let Some(h) = &self.hardened {
             h.undo_submodules(self.runner.bin(), dir)?;
         }
         self.run(dir, &["commit", "--quiet", &format!("--message={message}")])?;
         self.rev(dir, "HEAD")
+    }
+
+    pub fn rebasing(&self, dir: &Path) -> Result<Option<String>> {
+        let state = self.git_path(dir, "rebase-merge")?;
+        if std::fs::symlink_metadata(&state).is_err() {
+            return Ok(None);
+        }
+        let head = read_pointer(&state.join("head-name"))?;
+        let branch = head.strip_prefix("refs/heads/").unwrap_or(&head);
+        Ok(Some(branch.to_string()))
+    }
+
+    pub fn conflicts(&self, dir: &Path) -> Result<Vec<String>> {
+        let names = ["diff", "--name-only", "--diff-filter=U", "-z"];
+        let out = self.run(dir, &names)?;
+        Ok(out
+            .split('\0')
+            .filter(|f| !f.is_empty())
+            .map(str::to_string)
+            .collect())
+    }
+
+    pub fn stage_resolved(&self, dir: &Path, paths: &[String]) -> Result<()> {
+        let index = self.git_path(dir, "index")?;
+        let before = std::fs::read(&index)
+            .with_context(|| format!("reading the index {}", index.display()))?;
+        let staged = self.stage_without_markers(dir, paths);
+        if staged.is_err() {
+            std::fs::write(&index, before)
+                .with_context(|| format!("restoring the index {}", index.display()))?;
+        }
+        staged
+    }
+
+    fn stage_without_markers(&self, dir: &Path, paths: &[String]) -> Result<()> {
+        self.add(dir, paths)?;
+        let mut check = vec![
+            "--literal-pathspecs",
+            "diff",
+            "--cached",
+            "--check",
+            "--no-ext-diff",
+            "--",
+        ];
+        check.extend(paths.iter().map(String::as_str));
+        let out = self.try_run(dir, &check)?;
+        if !out.ok && out.stdout.is_empty() {
+            bail!("git diff --check failed: {}", out.stderr);
+        }
+        let marker = |l: &&str| !l.starts_with('+') && l.ends_with(MARKER_LEFT);
+        if let Some(line) = out.stdout.lines().find(marker) {
+            bail!("a conflict marker is left at {line}; remove it, then continue again");
+        }
+        Ok(())
+    }
+
+    fn add(&self, dir: &Path, paths: &[String]) -> Result<()> {
+        let mut add = vec!["--literal-pathspecs", "add", "--"];
+        add.extend(paths.iter().map(String::as_str));
+        self.run(dir, &add).map(|_| ())
+    }
+
+    fn git_path(&self, dir: &Path, name: &str) -> Result<PathBuf> {
+        let args = ["rev-parse", "--path-format=absolute", "--git-path", name];
+        self.run(dir, &args).map(PathBuf::from)
     }
 
     pub fn remove_worktree(&self, root: &Path, path: &str) -> Result<Out> {

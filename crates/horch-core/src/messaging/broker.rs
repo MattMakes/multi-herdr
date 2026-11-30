@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use crate::harness::launch;
 use crate::roster::{HorchAccess, Teammate};
 use crate::runtime::EnvSource;
-use crate::taskledger::finish::{self, land, WorktreeRow};
+use crate::taskledger::finish::land::{self, Rebased};
+use crate::taskledger::finish::{self, WorktreeRow};
 use crate::taskledger::git::Git;
 use crate::taskledger::model::{StepStatus, TaskStatus, WorktreeStatus};
 use crate::taskledger::runs::{self, Run};
@@ -85,6 +86,10 @@ pub enum Request {
         paths: Vec<String>,
     },
     LandRebase {},
+    RebaseContinue {
+        paths: Vec<String>,
+    },
+    RebaseAbort {},
     LandAdvance {
         tested: String,
     },
@@ -109,6 +114,10 @@ pub struct Reply {
     pub commit: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub head: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub conflict: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub landed: Option<String>,
 }
@@ -144,6 +153,66 @@ impl Reply {
             ..Reply::default()
         }
     }
+
+    fn rebased(rebased: Rebased) -> Reply {
+        match rebased {
+            Rebased::Head(head) => Reply {
+                head: Some(head),
+                ..Reply::done()
+            },
+            Rebased::Conflict(files) => Reply {
+                conflict: true,
+                files,
+                ..Reply::done()
+            },
+        }
+    }
+
+    pub fn accepted(self) -> Result<Reply> {
+        match self.error {
+            None if self.ok => Ok(self),
+            error => bail!("{}", error.unwrap_or_else(|| "refused".into())),
+        }
+    }
+}
+
+fn request_line(request: &Request) -> Result<Vec<u8>> {
+    let line = serde_json::to_vec(request)?;
+    if line.len() > MAX_REQUEST {
+        bail!("the request is over {MAX_REQUEST} bytes; send fewer paths or a shorter text");
+    }
+    Ok(line)
+}
+
+pub fn run_here(request: &Request, identity: &Identity, exec: &dyn Executor) -> Result<Reply> {
+    handle(&request_line(request)?, identity, exec).accepted()
+}
+
+#[cfg(not(unix))]
+pub fn send(_socket: &Path, _request: &Request) -> Result<Reply> {
+    bail!("the broker socket needs a Unix host")
+}
+
+#[cfg(unix)]
+pub fn send(socket: &Path, request: &Request) -> Result<Reply> {
+    use std::io::{BufRead, BufReader, Write};
+
+    let mut line = request_line(request)?;
+    line.push(b'\n');
+    let mut stream = std::os::unix::net::UnixStream::connect(socket)
+        .with_context(|| format!("connecting to the broker socket {}", socket.display()))?;
+    stream
+        .write_all(&line)
+        .context("sending the broker request")?;
+    let mut answer = String::new();
+    BufReader::new(stream)
+        .read_line(&mut answer)
+        .context("reading the broker answer")?;
+    if answer.is_empty() {
+        bail!("the broker socket closed without an answer");
+    }
+    let reply: Reply = serde_json::from_str(&answer).context("reading the broker answer")?;
+    reply.accepted()
 }
 
 pub fn handle(line: &[u8], identity: &Identity, exec: &dyn Executor) -> Reply {
@@ -187,8 +256,9 @@ fn check_fields(request: &Request, claim: &Claim) -> Result<()> {
             check_text("message", message)?;
             check_paths(claim, paths)
         }
+        Request::RebaseContinue { paths } => check_paths(claim, paths),
         Request::LandAdvance { tested } => check_commit_id(tested),
-        Request::LandRebase {} | Request::WorktreeRemove {} => Ok(()),
+        Request::LandRebase {} | Request::RebaseAbort {} | Request::WorktreeRemove {} => Ok(()),
     }
 }
 
@@ -220,7 +290,7 @@ fn check_paths(claim: &Claim, paths: &[String]) -> Result<()> {
         .as_deref()
         .context("this task has no worktree; run horch ledger worktree new first")?;
     if paths.is_empty() || paths.len() > MAX_PATHS {
-        bail!("a commit takes 1 to {MAX_PATHS} paths");
+        bail!("this request takes 1 to {MAX_PATHS} paths");
     }
     paths.iter().try_for_each(|p| check_path(worktree, p))
 }
@@ -292,6 +362,8 @@ impl Executor for LedgerExecutor {
             } => held.drop_named(&git, name, reason, *keep_branch),
             Request::Commit { message, paths } => held.commit(&git, message, paths),
             Request::LandRebase {} => held.rebase(&git),
+            Request::RebaseContinue { paths } => held.rebase_continue(&git, paths),
+            Request::RebaseAbort {} => held.rebase_abort(&git),
             Request::LandAdvance { tested } => held.advance(&git, tested),
             Request::WorktreeRemove {} => held.remove(&git),
         }
@@ -378,6 +450,7 @@ impl<'a> Held<'a> {
         if wt.status != WorktreeStatus::Open.as_str() {
             bail!("the worktree {} is {}", wt.path, wt.status);
         }
+        land::require_no_rebase(git, Path::new(&wt.path))?;
         land::require_recorded_branch(git, wt)?;
         let commit = git.commit_paths(Path::new(&wt.path), message, paths)?;
         Ok(Reply {
@@ -387,11 +460,15 @@ impl<'a> Held<'a> {
     }
 
     fn rebase(&self, git: &Git) -> Result<Reply> {
-        let head = land::land_rebase(git, self.own()?, self.run_branch()?)?;
-        Ok(Reply {
-            head: Some(head),
-            ..Reply::done()
-        })
+        land::land_rebase(git, self.own()?, self.run_branch()?).map(Reply::rebased)
+    }
+
+    fn rebase_continue(&self, git: &Git, paths: &[String]) -> Result<Reply> {
+        land::rebase_continue(git, self.own()?, paths).map(Reply::rebased)
+    }
+
+    fn rebase_abort(&self, git: &Git) -> Result<Reply> {
+        land::rebase_abort(git, self.own()?).map(|head| Reply::rebased(Rebased::Head(head)))
     }
 
     fn advance(&self, git: &Git, tested: &str) -> Result<Reply> {
@@ -613,6 +690,239 @@ mod ledger_tests {
         assert!(!wt.exists());
         assert!(!w.git.branch_exists(&w.root, "fleet/r1-T1-feat"));
         assert_eq!(w.row(), None);
+    }
+
+    fn write(wt: &Path, file: &str, text: &str) {
+        std::fs::write(wt.join(file), text).unwrap();
+    }
+
+    struct Stopped {
+        w: World,
+        wt: PathBuf,
+        tip: String,
+        base: String,
+        reply: Reply,
+    }
+
+    impl Stopped {
+        fn at(files: &[&str], commits: &[&[&str]]) -> Stopped {
+            let w = world();
+            let wt = w.open();
+            for paths in commits {
+                for file in *paths {
+                    write(&wt, file, &format!("{} of the worker\n", paths.len()));
+                }
+                let v = json!({"verb": "commit", "message": "change", "paths": paths});
+                w.ok(v);
+            }
+            w.git.run(&w.root, &["switch", "-q", RUN_BRANCH]).unwrap();
+            for file in files {
+                write(&w.root, file, "base\n");
+            }
+            w.git.run(&w.root, &["add", "."]).unwrap();
+            w.git.run(&w.root, &["commit", "-q", "-m", "b"]).unwrap();
+            let tip = w.head_of("fleet/r1-T1-feat");
+            let base = w.head_of(RUN_BRANCH);
+            let reply = w.ok(json!({"verb": "land_rebase"}));
+            Stopped {
+                w,
+                wt,
+                tip,
+                base,
+                reply,
+            }
+        }
+
+        fn one() -> Stopped {
+            Stopped::at(&["a.txt"], &[&["a.txt"]])
+        }
+
+        fn next(&self, paths: &[&str]) -> serde_json::Value {
+            json!({"verb": "rebase_continue", "paths": paths})
+        }
+
+        fn conflicts(&self) -> Vec<String> {
+            self.w.git.conflicts(&self.wt).unwrap()
+        }
+    }
+
+    fn assert_stopped(reply: &Reply, files: &[&str]) {
+        assert!(reply.ok && reply.conflict, "{reply:?}");
+        assert_eq!(reply.files, files);
+        assert_eq!(reply.head, None);
+    }
+
+    #[test]
+    fn a_conflict_stops_the_rebase_and_lists_the_files() {
+        let s = Stopped::at(&["a.txt", "b.txt"], &[&["a.txt", "b.txt", "c.txt"]]);
+
+        assert_stopped(&s.reply, &["a.txt", "b.txt"]);
+        let text = std::fs::read_to_string(s.wt.join("a.txt")).unwrap();
+        assert!(text.contains("<<<<<<<"), "{text}");
+        assert_eq!(s.w.head_of("fleet/r1-T1-feat"), s.tip);
+        assert_eq!(s.w.head_of(RUN_BRANCH), s.base);
+        assert_eq!(s.w.row().unwrap().status, "open");
+    }
+
+    #[test]
+    fn a_resolved_rebase_continues_to_a_head_that_lands() {
+        let s = Stopped::one();
+        write(&s.wt, "a.txt", "both\n");
+
+        let head = s.w.ok(s.next(&["a.txt"])).head.unwrap();
+
+        assert_eq!(s.w.head_of("fleet/r1-T1-feat"), head);
+        assert!(s.w.git.is_ancestor(&s.w.root, &s.base, &head));
+        assert_eq!(s.w.ok(json!({"verb": "land_rebase"})).head.unwrap(), head);
+        s.w.ok(json!({"verb": "land_advance", "tested": head}));
+        assert_eq!(s.w.head_of(RUN_BRANCH), head);
+    }
+
+    #[test]
+    fn continue_stops_again_at_the_next_commit_with_a_conflict() {
+        let s = Stopped::at(&["a.txt", "b.txt"], &[&["a.txt"], &["b.txt"]]);
+        assert_stopped(&s.reply, &["a.txt"]);
+        write(&s.wt, "a.txt", "both\n");
+
+        assert_stopped(&s.w.ok(s.next(&["a.txt"])), &["b.txt"]);
+
+        write(&s.wt, "b.txt", "both\n");
+        assert!(s.w.ok(s.next(&["b.txt"])).head.is_some());
+    }
+
+    #[test]
+    fn continue_names_the_files_that_still_have_a_conflict() {
+        let s = Stopped::at(&["a.txt", "b.txt"], &[&["a.txt", "b.txt"]]);
+        write(&s.wt, "a.txt", "both\n");
+
+        assert_stopped(&s.w.ok(s.next(&["a.txt"])), &["b.txt"]);
+    }
+
+    #[test]
+    fn continue_with_a_conflict_marker_left_is_refused() {
+        let s = Stopped::one();
+
+        let why = s.w.refusal(s.next(&["a.txt"]));
+
+        assert!(why.contains("conflict marker"), "{why}");
+        assert_eq!(s.conflicts(), ["a.txt"]);
+        write(&s.wt, "a.txt", "both \n");
+        assert!(s.w.ok(s.next(&["a.txt"])).head.is_some());
+    }
+
+    #[test]
+    fn continue_with_a_nested_repository_is_refused_and_keeps_the_conflict() {
+        let s = Stopped::one();
+        let sub = s.wt.join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        s.w.git.run(&sub, &["init", "-q"]).unwrap();
+        let id = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+        let commit = ["commit", "-q", "--allow-empty", "-m", "s"];
+        s.w.git.run(&sub, &[&id[..], &commit[..]].concat()).unwrap();
+
+        let why = s.w.refusal(s.next(&["sub"]));
+
+        assert!(why.contains("submodule"), "{why}");
+        assert_eq!(s.conflicts(), ["a.txt"]);
+        std::fs::remove_dir_all(&sub).unwrap();
+        write(&s.wt, "a.txt", "both\n");
+        assert!(s.w.ok(s.next(&["a.txt"])).head.is_some());
+    }
+
+    #[test]
+    fn no_hook_and_no_editor_runs_during_continue() {
+        let s = Stopped::one();
+        let marker = s.w.top.join("marker");
+        let script = s.w.top.join("script");
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\ntouch '{}'\n", marker.display()),
+        )
+        .unwrap();
+        crate::runtime::process::make_executable(&script).unwrap();
+        let hooks = s.w.root.join(".git/hooks");
+        std::fs::create_dir_all(&hooks).unwrap();
+        for hook in [
+            "pre-commit",
+            "post-commit",
+            "commit-msg",
+            "prepare-commit-msg",
+            "post-checkout",
+            "post-rewrite",
+            "pre-rebase",
+        ] {
+            std::fs::copy(&script, hooks.join(hook)).unwrap();
+        }
+        let editor = script.to_string_lossy().into_owned();
+        for key in ["core.editor", "sequence.editor"] {
+            s.w.git.run(&s.w.root, &["config", key, &editor]).unwrap();
+        }
+        write(&s.wt, "a.txt", "both\n");
+
+        s.w.ok(s.next(&["a.txt"]));
+
+        assert!(!marker.exists());
+    }
+
+    #[test]
+    fn abort_puts_the_branch_back_at_its_old_tip() {
+        let s = Stopped::one();
+        write(&s.wt, "a.txt", "half done\n");
+
+        let reply = s.w.ok(json!({"verb": "rebase_abort"}));
+
+        assert_eq!(reply.head.as_deref(), Some(s.tip.as_str()));
+        assert_eq!(s.w.head_of("fleet/r1-T1-feat"), s.tip);
+        assert!(s.w.git.dirty(&s.wt).unwrap().is_empty());
+        assert_eq!(
+            s.w.git.current_branch(&s.wt).as_deref(),
+            Some("fleet/r1-T1-feat")
+        );
+    }
+
+    #[test]
+    fn a_stopped_rebase_refuses_commit_land_advance_and_land_rebase() {
+        let s = Stopped::one();
+        write(&s.wt, "a.txt", "both\n");
+        for v in [
+            json!({"verb": "commit", "message": "m", "paths": ["a.txt"]}),
+            json!({"verb": "land_advance", "tested": s.tip}),
+            json!({"verb": "land_rebase"}),
+        ] {
+            let why = s.w.refusal(v);
+            assert!(why.contains("a rebase is in progress"), "{why}");
+        }
+        assert_eq!(s.w.head_of(RUN_BRANCH), s.base);
+        assert_eq!(s.conflicts(), ["a.txt"]);
+    }
+
+    #[test]
+    fn continue_and_abort_without_a_rebase_are_refused() {
+        let w = world();
+        let wt = w.open();
+        w.commit(&wt, "a.txt");
+        for v in [
+            json!({"verb": "rebase_continue", "paths": ["a.txt"]}),
+            json!({"verb": "rebase_abort"}),
+        ] {
+            let why = w.refusal(v);
+            assert!(why.contains("no rebase is in progress"), "{why}");
+        }
+    }
+
+    #[test]
+    fn continue_and_abort_refuse_a_rebase_of_another_branch() {
+        let s = Stopped::one();
+        s.w.store
+            .conn()
+            .execute("UPDATE worktrees SET branch = 'fleet/r1-T1-other'", [])
+            .unwrap();
+        write(&s.wt, "a.txt", "both\n");
+        for v in [s.next(&["a.txt"]), json!({"verb": "rebase_abort"})] {
+            let why = s.w.refusal(v);
+            assert!(why.contains("not its recorded branch"), "{why}");
+        }
+        assert_eq!(s.conflicts(), ["a.txt"]);
     }
 
     #[test]
@@ -921,9 +1231,79 @@ mod tests {
             serde_json::json!({"verb": "worktree_drop", "name": "feat", "reason": "r", "keep_branch": true}),
             commit(&["a.txt", "dir/b c.txt"]),
             serde_json::json!({"verb": "land_rebase"}),
+            serde_json::json!({"verb": "rebase_continue", "paths": ["a.txt"]}),
+            serde_json::json!({"verb": "rebase_abort"}),
             serde_json::json!({"verb": "land_advance", "tested": ID}),
             serde_json::json!({"verb": "worktree_remove"}),
         ]
+    }
+
+    fn resume(paths: &[&str]) -> serde_json::Value {
+        serde_json::json!({"verb": "rebase_continue", "paths": paths})
+    }
+
+    #[test]
+    fn rebase_continue_has_the_path_rules_of_commit() {
+        refused(resume(&[]), "1 to 1000 paths");
+        refused(resume(&vec!["a"; 1001]), "1 to 1000 paths");
+        for path in [
+            "",
+            "..",
+            "../x",
+            "/etc/passwd",
+            "-A",
+            ".git/config",
+            "a\u{0}",
+        ] {
+            refused(resume(&["ok.txt", path]), "path");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let wt = tmp.path().join("wt");
+        std::fs::create_dir(&wt).unwrap();
+        symlink(tmp.path(), wt.join("out")).unwrap();
+        let exec = fake(&wt);
+        assert!(!ask(&exec, &resume(&["out/x"])).ok);
+        assert_eq!(exec.ran(), 0);
+    }
+
+    #[test]
+    fn send_gives_the_reply_of_the_parent() {
+        let tmp = short_tmp();
+        let path = socket_path(&tmp.path().join("state"), "r1").unwrap();
+        let exec = Arc::new(fake(tmp.path()));
+        let _server = serve(path.clone(), me(), Box::new(exec.clone())).unwrap();
+
+        let reply = send(&path, &Request::LandRebase {}).unwrap();
+
+        assert_eq!(reply.head.as_deref(), Some("abc"));
+        assert_eq!(*exec.ran.lock().unwrap(), [Request::LandRebase {}]);
+    }
+
+    #[test]
+    fn send_fails_with_the_error_of_the_parent() {
+        let tmp = short_tmp();
+        let path = socket_path(&tmp.path().join("state"), "r1").unwrap();
+        let mut exec = fake(tmp.path());
+        exec.fail = Some("the ledger is locked");
+        let _server = serve(path.clone(), me(), Box::new(exec)).unwrap();
+
+        let why = send(&path, &Request::LandRebase {}).unwrap_err();
+
+        assert_eq!(why.to_string(), "the ledger is locked");
+    }
+
+    #[test]
+    fn send_refuses_a_request_over_the_size_limit_and_connects_to_nothing() {
+        let request = Request::Commit {
+            message: "x".repeat(MAX_REQUEST),
+            paths: vec!["a".into()],
+        };
+
+        let why = send(Path::new("/nonexistent/r1.sock"), &request).unwrap_err();
+
+        assert!(why.to_string().contains("over 16384 bytes"), "{why}");
+        let why = send(Path::new("/nonexistent/r1.sock"), &Request::LandRebase {}).unwrap_err();
+        assert!(format!("{why:#}").contains("/nonexistent/r1.sock"));
     }
 
     #[test]
