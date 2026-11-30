@@ -1754,7 +1754,10 @@ mod tests {
     pub(super) fn send_line(path: &Path, line: &[u8]) -> Reply {
         let mut stream = UnixStream::connect(path).unwrap();
         stream.write_all(line).unwrap();
-        stream.write_all(b"\n").unwrap();
+        match stream.write_all(b"\n") {
+            Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {}
+            sent => sent.unwrap(),
+        }
         let mut reply = String::new();
         BufReader::new(stream).read_line(&mut reply).unwrap();
         serde_json::from_str(&reply).unwrap()
