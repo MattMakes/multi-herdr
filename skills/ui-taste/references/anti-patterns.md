@@ -53,7 +53,7 @@ rg -n "loading=\"lazy\""
 rg -ni "traffic-light|window-dots|browser-bar|fake-(browser|phone|terminal)|notch"
 ```
 
-A guide id `<category>/<name>` below is a guide of the skill `web-platform-guides`, in `skills/web-platform-guides/references/<category>.md`. Allowed hits: a `height` or `block-size` transition to the size of the content (`css/animate-to-intrinsic-sizes`), and a throttled scroll listener that is a fallback or moves carousel markers (`ui-components/carousel`).
+A guide id `<category>/<name>` below is a guide of the skill `web-platform-guides`, in `skills/web-platform-guides/references/<category>.md`. Allowed hits: a `height` or `block-size` transition to the size of the content (`css/animate-to-intrinsic-sizes`), and a throttled scroll listener that is a fallback (`performance/defer-work-until-scroll-ends`) or moves carousel markers (`ui-components/carousel`).
 
 ## Critical
 
@@ -107,7 +107,7 @@ A guide id `<category>/<name>` below is a guide of the skill `web-platform-guide
 
 **Lazy-loaded hero media.** `loading="lazy"` on the first image or video. Fix: `fetchpriority="high"` on the hero media; lazy-load below the fold only.
 
-**Autoplay with sound, rotating carousels without pause.** Fix: `autoplay muted loop playsinline` with a `poster` and a visible pause control, and no autoplay under reduced motion (`performance/lazy-load-video-and-audio`); carousels advance manually on native scroll snap (`ui-components/carousel`).
+**Autoplay with sound, rotating carousels without pause.** Fix: `autoplay muted loop playsinline` with a `poster` and a visible pause control, and no autoplay under reduced motion (`ui-behaviors/motion`, `performance/lazy-load-video-and-audio`); carousels advance manually on native scroll snap (`ui-components/carousel`).
 
 **Theme flip mid-page.** A light page with one dark section (or the reverse) that is not part of the system. Fix: lock the theme; vary sections with tints of the same family.
 
