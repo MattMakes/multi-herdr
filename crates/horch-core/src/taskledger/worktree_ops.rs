@@ -11,7 +11,7 @@ use anyhow::{bail, Context, Result};
 use rusqlite::params;
 use std::path::{Path, PathBuf};
 
-fn valid_name(name: &str) -> Result<()> {
+pub(crate) fn valid_name(name: &str) -> Result<()> {
     if name.is_empty()
         || name.len() > 60
         || !name
@@ -123,7 +123,7 @@ pub fn create(
             Ok(())
         })();
         if let Err(err)=persisted {
-            let _=git.try_run(root,&["worktree","remove",&path_text]);
+            let _=git.remove_worktree(root,&path_text);
             let _=git.try_run(root,&["branch","-d",&branch]);
             return Err(err);
         }
@@ -226,7 +226,10 @@ pub fn drop_worktree(
             bail!("worktree HEAD changed during the drop checks; nothing removed");
         }
         if path.exists() {
-            git.run(&root, &["worktree", "remove", &wt.path])?;
+            let out = git.remove_worktree(&root, &wt.path)?;
+            if !out.ok {
+                bail!("git worktree remove: {}", out.stderr);
+            }
         }
         if !keep_branch && git.branch_exists(&root, &wt.branch) {
             let _ = git.try_run(&root, &["branch", "-d", &wt.branch]);
