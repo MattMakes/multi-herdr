@@ -97,8 +97,9 @@ pub fn handle(line: &[u8], report_to: Option<&str>, exec: &Executor) -> Reply {
         Ok(r) => r,
         Err(e) => {
             return Reply::refused(format!(
-            "not a report request ({e}); only progress, tell, message and done work in this pane"
-        ))
+                "not a report request ({e}); \
+                 only progress, tell, message and done work in this pane"
+            ))
         }
     };
     if request.text().trim().is_empty() {
