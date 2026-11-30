@@ -9,7 +9,7 @@ Rules:
 3. Use data only for its stated purpose and ask again for a new one, because consent is specific: a phone number for security is not for marketing.
 4. Delete data when the purpose ends and add noise to aggregate statistics, so that individuals stay hidden.
 5. Explain next to the field and before a permission prompt, not in a long policy, so that the choice is informed. Use no deceptive patterns.
-6. Where supported, use `<permission>` with a normal button as child content, so that the request starts from the user.
+6. Where supported, use `<geolocation>` for location with a normal button as child content, so that the request starts from the user.
 7. At logout send `Clear-Site-Data: "cookies", "storage", "cache"` on a subresource, because a cache clear can block the display on slow devices. `"*"` also clears all other types.
 8. Make deletion and opt-out as easy as sign-up, and give access and correction without a bad effect on the service, because these are user rights.
 9. Mask emails, tokens and ids in logs, and rate-limit search and profile endpoints, to stop leaks and bulk reads.
@@ -39,6 +39,6 @@ Example:
   });
 </script>
 ```
-Fallback: the child content of `<permission>` holds a normal button. Test `'userAgentData' in navigator` before use. Catch a FedCM rejection and offer the redirect sign-in.
+Fallback: the child content of `<geolocation>` holds a normal button. Test `'userAgentData' in navigator` before use. Catch a FedCM rejection and offer the redirect sign-in.
 Support: no Baseline data given, as of 2026-11. Check each feature for your target browsers.
 See also: `security/overview`

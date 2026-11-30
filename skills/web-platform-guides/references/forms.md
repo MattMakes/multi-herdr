@@ -672,7 +672,7 @@ Rules:
 6. Call the credential API in the code step, in a secure context, with `otp.transport: ['sms']` and an abort signal, so the wait can end.
 7. Abort on manual submit, before a new request on resend, and on unmount. Ignore an abort error; it is expected.
 8. On success set the value and call `requestSubmit()`, because `submit()` skips the submit event and validation.
-9. In a cross-origin iframe, list top domain, code and frame domain in the message. Set `Permissions-Policy: otp-credentials` and `allow="otp-credentials"` on the titled iframe, or the call fails.
+9. In a cross-origin iframe, list top domain, code and frame domain in the message. Set `Permissions-Policy: otp-credentials=(self "https://frame.example")` and `allow="otp-credentials"` on the titled iframe, or the call fails.
 10. Prefer passkeys for primary sign-in, because a text message proves only control of a phone number.
 
 Example:

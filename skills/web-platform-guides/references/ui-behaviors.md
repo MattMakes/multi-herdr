@@ -345,7 +345,7 @@ Rules:
 2. Use `toggle-popover` for 1 button, or `show-popover` and `hide-popover` for 2; each button then has 1 clear action.
 3. Give a popover target the `popover` attribute; the popover commands need it. Use `show-modal` and `close` for a modal dialog.
 4. Do not put `popovertarget` and `commandfor` for the same popover on 1 button; it toggles 2 times.
-5. Return the focus to the open button with a script when a hide button is inside the popover; the closed popover loses the focus.
+5. Return the focus to the open button with a script when a hide button is inside a `popover="manual"` element; the browser returns the focus only for `auto` popovers.
 6. Set `type="button"` on a command button in a form or with a `form` attribute; a submit button submits, and a button without a type does nothing.
 7. Close with a close command or `<form method="dialog">`, not both; 2 close paths on 1 press conflict.
 
@@ -1075,7 +1075,7 @@ Use when: 2 views of a single-page app share an element (list thumbnail and deta
 
 Rules:
 1. Make the DOM change in the callback; the browser takes an image before and after it.
-2. Use a name at most 1 time in each state (any name but `none`); 2 elements with 1 name cancel the animation, though the DOM still changes. Use several names for several pairs.
+2. Use a name at most 1 time in each state (any name but `none`, `auto` and `match-element`); 2 elements with 1 name cancel the animation, though the DOM still changes. Use several names for several pairs.
 3. For a list select 1 way. Way A: each item has a unique name and the detail element gets that name. Way B: the detail element has a fixed name, and only the selected item gets it by a class before the start. Way B has less CSS and more cleanup.
 4. Remove a temporary name after `finished`; the next transition fails otherwise.
 5. Set `width: fit-content` on text in both views, because it stretches otherwise. For a changed aspect ratio give the old and new images full height and use `object-fit` and `object-position`.

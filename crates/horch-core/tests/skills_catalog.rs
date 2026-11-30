@@ -346,11 +346,6 @@ fn skills_verbatim_lists_every_file() {
 const MAX_SKILL_MD_BYTES: usize = 12 * 1024;
 const MAX_SKILL_DIR_BYTES: usize = 160 * 1024;
 
-const BUDGET_EXEMPT: &[(&str, &str)] = &[(
-    "web-platform-guides",
-    "211 platform guides, read 1 at a time",
-)];
-
 fn budget_exempt() -> BTreeSet<String> {
     let catalog = SkillCatalog::bundled().unwrap();
     catalog
@@ -361,7 +356,6 @@ fn budget_exempt() -> BTreeSet<String> {
                 .is_some_and(|c| c.verbatim || c.budget_exempt.is_some())
         })
         .map(|e| e.id.to_string())
-        .chain(BUDGET_EXEMPT.iter().map(|(id, _)| id.to_string()))
         .collect()
 }
 
@@ -468,6 +462,7 @@ const EXEMPT_FROM_TEXT_ONLY: &[&str] = &[
     "video-qa",
     "video-render",
     "video-storyboard",
+    "web-platform-guides",
 ];
 
 const EXEMPT_FILES: &[&str] = &[

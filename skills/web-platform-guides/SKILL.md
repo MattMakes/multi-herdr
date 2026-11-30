@@ -29,12 +29,12 @@ The guides are local files. There is no command-line tool and no network step.
 3. Print 1 guide by its id, not the whole file. Replace `<id>` and `<file>`:
 
    ```sh
-   rg -n -A45 '^## <id>$' references/<file>
+   rg -n -A50 '^## <id>$' references/<file>
    ```
 
    Stop at the next `## ` heading.
 
-Paths are relative to this skill folder. If `references/index.md` lists no guides, search the category files with `rg`. If no guide fits, say so and work from current platform documentation.
+Paths are relative to this skill folder. If no guide fits, say so and work from current platform documentation.
 
 | File | Covers |
 | --- | --- |
