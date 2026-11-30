@@ -715,6 +715,7 @@ fn overlay_horch_paths(
             env.state_root
                 .iter()
                 .chain(env.host_sockets.iter())
+                .chain(env.broker_socket.iter())
                 .collect(),
         ),
         HorchAccess::Report => (Vec::new(), env.report_socket.iter().collect()),
@@ -744,20 +745,14 @@ fn overlay_horch_paths(
             .as_deref()
             .filter(|project| project.join(".git").is_dir())
         {
+            changed |= overlay_git_dir(env, &project.join(".git"), settings)?;
             changed |= add_entries(
                 settings,
-                [
-                    (
-                        FS,
-                        "allowWrite",
-                        project.join(".git").to_string_lossy().into_owned(),
-                    ),
-                    (
-                        FS,
-                        "allowWrite",
-                        project.join(".worktrees").to_string_lossy().into_owned(),
-                    ),
-                ],
+                [(
+                    FS,
+                    "allowWrite",
+                    project.join(".worktrees").to_string_lossy().into_owned(),
+                )],
             )?;
         }
     }
@@ -771,10 +766,10 @@ fn overlay_horch_paths(
     }
     if teammate.horch_access == HorchAccess::Full {
         if let Some((common, worktrees)) = repository_write_paths(env.workdir.as_deref()) {
+            changed |= overlay_git_dir(env, &common, settings)?;
             changed |= add_entries(
                 settings,
                 [
-                    (FS, "allowWrite", common.to_string_lossy().into_owned()),
                     (FS, "allowWrite", worktrees.to_string_lossy().into_owned()),
                     (
                         PERMS,
@@ -784,9 +779,32 @@ fn overlay_horch_paths(
                 ],
             )?;
         }
+        changed |= overlay_broker_root(env, settings)?;
         changed |= overlay_roster_dirs(env, settings)?;
     }
     Ok(changed)
+}
+
+fn overlay_git_dir(
+    env: &LaunchEnv,
+    dir: &Path,
+    settings: &mut serde_json::Map<String, Value>,
+) -> Result<bool> {
+    if env.broker_socket.is_some() {
+        return deny_writes(dir, settings);
+    }
+    let dir = dir.to_string_lossy().into_owned();
+    add_entries(settings, [(FS, "allowWrite", dir)])
+}
+
+fn overlay_broker_root(
+    env: &LaunchEnv,
+    settings: &mut serde_json::Map<String, Value>,
+) -> Result<bool> {
+    match env.broker_socket.as_deref().and_then(Path::parent) {
+        Some(root) => deny_writes(root, settings),
+        None => Ok(false),
+    }
 }
 
 fn repository_write_paths(workdir: Option<&Path>) -> Option<(PathBuf, PathBuf)> {
@@ -1527,6 +1545,120 @@ mod tests {
             .as_array()
             .unwrap()
             .contains(&worktrees));
+    }
+
+    fn git(dir: &Path, args: &[&str]) {
+        let status = Command::new("git")
+            .current_dir(dir)
+            .args(["-c", "user.name=test", "-c", "user.email=t@example.com"])
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{args:?}");
+    }
+
+    fn repo_with_linked_worktree(root: &Path) -> (PathBuf, PathBuf) {
+        let (repo, linked) = (root.join("repo"), root.join("linked"));
+        std::fs::create_dir(&repo).unwrap();
+        git(&repo, &["init", "-q"]);
+        git(&repo, &["commit", "-q", "--allow-empty", "-m", "init"]);
+        git(
+            &repo,
+            &["worktree", "add", "-q", "-b", "w", linked.to_str().unwrap()],
+        );
+        (repo, linked)
+    }
+
+    const BROKER: &str = "/state/horch-broker/r1.sock";
+
+    fn broker_settings(
+        env: &LaunchEnv,
+        t: &Teammate,
+        workdir: &Path,
+        broker: Option<&str>,
+    ) -> Value {
+        let env = LaunchEnv {
+            workdir: Some(workdir.to_path_buf()),
+            broker_socket: broker.map(PathBuf::from),
+            ..env.clone()
+        };
+        let built =
+            super::super::launch::command_in(&env, t, Session::Fresh("id"), "go", None).unwrap();
+        settings_arg(&built)
+    }
+
+    fn assert_broker_settings(plain: &Value, with: &Value, repo: &Path) {
+        let common = repo.join(".git").to_string_lossy().into_owned();
+        let worktrees = repo.join(".worktrees").to_string_lossy().into_owned();
+        let list = |v: &Value, key: &str| -> Vec<Value> {
+            v["sandbox"][key.split_once('.').unwrap().0][key.split_once('.').unwrap().1]
+                .as_array()
+                .unwrap()
+                .clone()
+        };
+        let mut sockets = list(plain, "network.allowUnixSockets");
+        sockets.push(json!(BROKER));
+        assert_eq!(list(with, "network.allowUnixSockets"), sockets);
+
+        let mut writes = list(plain, "filesystem.allowWrite");
+        assert!(writes.contains(&json!(common)), "{plain}");
+        writes.retain(|w| *w != json!(common));
+        assert_eq!(list(with, "filesystem.allowWrite"), writes);
+        assert!(writes.contains(&json!(worktrees)), "{with}");
+
+        let mut denied = list(plain, "filesystem.denyWrite");
+        assert_eq!(denied, [json!("/state/horch/skill-bundles")]);
+        denied.push(json!("/state/horch-broker"));
+        denied.push(json!(common));
+        let mut now = list(with, "filesystem.denyWrite");
+        now.sort_by_key(Value::to_string);
+        denied.sort_by_key(Value::to_string);
+        assert_eq!(now, denied);
+        for tool in ["Edit", "Write"] {
+            for dir in [common.as_str(), "/state/horch-broker"] {
+                let rule = format!("{tool}(/{dir}/**)");
+                assert!(listed(&with["permissions"]["deny"], &rule), "{with}");
+                assert!(!listed(&plain["permissions"]["deny"], &rule), "{plain}");
+            }
+        }
+        assert_eq!(
+            with["permissions"]["additionalDirectories"],
+            plain["permissions"]["additionalDirectories"]
+        );
+    }
+
+    #[test]
+    fn a_broker_opens_only_its_socket_and_closes_the_git_folder_for_writes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let [env, _] = sandbox_envs(tmp.path());
+        if !host_can_sandbox(&env) {
+            return;
+        }
+        let root = tmp.path().canonicalize().unwrap();
+        let (repo, linked) = repo_with_linked_worktree(&root);
+        let t = sandboxed(json!({}));
+        let mut via_skills = t.clone();
+        via_skills.settings = Some(skills_settings(&t, None).unwrap().to_string());
+        for t in [&t, &via_skills] {
+            for workdir in [&repo, &linked] {
+                let plain = broker_settings(&env, t, workdir, None);
+                let with = broker_settings(&env, t, workdir, Some(BROKER));
+                assert_broker_settings(&plain, &with, &repo);
+            }
+        }
+    }
+
+    #[test]
+    fn a_report_launch_never_opens_a_broker_socket() {
+        let tmp = tempfile::tempdir().unwrap();
+        let [env, _] = sandbox_envs(tmp.path());
+        if !host_can_sandbox(&env) {
+            return;
+        }
+        let mut t = sandboxed(json!({}));
+        t.horch_access = HorchAccess::Report;
+        let with = broker_settings(&env, &t, tmp.path(), Some(BROKER));
+        assert_eq!(with, broker_settings(&env, &t, tmp.path(), None));
     }
 
     #[test]

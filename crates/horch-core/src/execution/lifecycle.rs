@@ -12,7 +12,7 @@ use crate::harness::HarnessKind;
 use crate::messaging::brief::Brief;
 use crate::messaging::mailbox::Mailbox;
 use crate::messaging::message::strip_done_prefix;
-use crate::messaging::report;
+use crate::messaging::{broker, report};
 use crate::roster::{HorchAccess, Roster, Teammate};
 use crate::runtime::{process, RuntimeContext};
 use crate::taskledger::supervisor::Checkins;
@@ -726,6 +726,7 @@ impl WorkerSteps for PaneWorker<'_> {
         }
         let env = child_env(mailbox, brief, self.path.clone());
         let _report = start_report_server(ctx, brief, &teammate, &env)?;
+        let _broker = start_broker(ctx, brief, &teammate)?;
         let checkins = self.start_checkins(brief);
         if teammate.agent == HarnessKind::None {
             self.run_smoke_agent(&env, checkins)
@@ -835,6 +836,36 @@ fn start_report_server(
     Ok(None)
 }
 
+#[cfg(unix)]
+fn start_broker(
+    ctx: &RuntimeContext,
+    brief: &Brief,
+    teammate: &Teammate,
+) -> Result<Option<report::Server>> {
+    let worker_id = brief.worker_id.as_deref();
+    let socket = broker::socket_for(&ctx.paths.state_root, teammate, worker_id, &brief.record_id);
+    let (Some(socket), Some(worker_id)) = (socket, worker_id) else {
+        return Ok(None);
+    };
+    let ledger = ctx.paths.ledger_db.clone();
+    let exec = broker::LedgerExecutor {
+        git: ctx.bins.harness.git.clone(),
+        evidence_root: ledger.with_file_name("evidence"),
+        hooks: broker::hooks_dir(&socket).context("the broker socket has no folder")?,
+        env: std::sync::Arc::new(crate::runtime::ProcessEnv),
+        ledger,
+    };
+    let identity = broker::Identity {
+        worker_id: worker_id.to_string(),
+    };
+    broker::serve(socket, identity, Box::new(exec)).map(Some)
+}
+
+#[cfg(not(unix))]
+fn start_broker(_ctx: &RuntimeContext, _brief: &Brief, _teammate: &Teammate) -> Result<Option<()>> {
+    Ok(None)
+}
+
 fn session_lookup(
     ctx: RuntimeContext,
     record_id: String,
@@ -917,6 +948,7 @@ fn horch_command(env: &[(String, String)]) -> Command {
     let mut cmd = Command::new("horch");
     process::inherit_env(&mut cmd, env.iter().map(|(k, v)| (k, v)));
     cmd.env_remove(report::ENV);
+    cmd.env_remove(broker::ENV);
     cmd
 }
 
@@ -1348,6 +1380,59 @@ mod tests {
         assert!(err.to_string().contains("running horch"), "{err}");
         drop(server);
         assert!(!path.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_parent_serves_the_broker_only_for_a_sandboxed_full_ledger_worker() {
+        let tmp = tempfile::Builder::new()
+            .tempdir_in("/tmp")
+            .or_else(|_| tempfile::tempdir())
+            .unwrap();
+        let mut ctx = RuntimeContext::from_env(&MapEnv::new("/")).unwrap();
+        ctx.paths.state_root = tmp.path().join("state");
+        ctx.paths.ledger_db = tmp.path().join("ledger.sqlite3");
+        let socket = tmp.path().join("state-broker/r1.sock");
+        let mut brief = report_brief(ReportTarget::Orchestrator);
+        let mut t = Teammate {
+            agent: HarnessKind::Claude,
+            sandbox: Some(serde_json::Map::new()),
+            ..Teammate::default()
+        };
+        assert!(start_broker(&ctx, &brief, &t).unwrap().is_none());
+
+        brief.worker_id = Some("w1".into());
+        let server = start_broker(&ctx, &brief, &t).unwrap().unwrap();
+        assert_eq!(server.path(), socket);
+        let reply = ask_broker(&socket, r#"{"verb": "land_rebase"}"#);
+        assert!(reply.error.unwrap().contains("no worker w1"));
+        let reply = ask_broker(&socket, r#"{"verb": "spawn"}"#);
+        assert!(reply.error.unwrap().contains("not a broker request"));
+        drop(server);
+        assert!(!socket.exists());
+
+        t.sandbox = None;
+        assert!(start_broker(&ctx, &brief, &t).unwrap().is_none());
+    }
+
+    #[cfg(unix)]
+    fn ask_broker(socket: &Path, line: &str) -> broker::Reply {
+        use std::io::{BufRead, BufReader, Write};
+        let mut stream = std::os::unix::net::UnixStream::connect(socket).unwrap();
+        stream.write_all(format!("{line}\n").as_bytes()).unwrap();
+        let mut reply = String::new();
+        BufReader::new(stream).read_line(&mut reply).unwrap();
+        serde_json::from_str(&reply).unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_horch_command_of_the_parent_has_no_agent_socket() {
+        let cmd = horch_command(&[]);
+        for key in [report::ENV, broker::ENV] {
+            let removed = cmd.get_envs().any(|(k, v)| k == key && v.is_none());
+            assert!(removed, "{key}");
+        }
     }
 
     #[test]

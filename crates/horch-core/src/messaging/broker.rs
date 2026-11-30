@@ -4,8 +4,8 @@ use std::sync::Arc;
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::harness::HarnessKind;
-use crate::roster::{HorchAccess, PermissionMode, Teammate};
+use crate::harness::launch;
+use crate::roster::{HorchAccess, Teammate};
 use crate::runtime::EnvSource;
 use crate::taskledger::finish::{self, land, WorktreeRow};
 use crate::taskledger::git::Git;
@@ -36,20 +36,6 @@ pub fn hooks_dir(socket: &Path) -> Option<PathBuf> {
     socket.parent().map(|root| root.join("hooks"))
 }
 
-fn sandboxed(teammate: &Teammate) -> bool {
-    match teammate.agent {
-        HarnessKind::Claude => teammate.sandbox.is_some(),
-        HarnessKind::Antigravity => teammate
-            .permission_mode
-            .and_then(PermissionMode::antigravity_args)
-            .unwrap_or_default()
-            .iter()
-            .chain(&teammate.args)
-            .any(|a| a == "--sandbox"),
-        _ => false,
-    }
-}
-
 pub fn socket_for(
     state_root: &Path,
     teammate: &Teammate,
@@ -58,7 +44,7 @@ pub fn socket_for(
 ) -> Option<PathBuf> {
     let ledger_worker = worker_id.is_some_and(|id| !id.is_empty());
     let full = teammate.horch_access == HorchAccess::Full;
-    (cfg!(unix) && ledger_worker && full && sandboxed(teammate))
+    (cfg!(unix) && ledger_worker && full && launch::sandboxed(teammate))
         .then(|| socket_path(state_root, record_id))
         .flatten()
 }
@@ -826,6 +812,8 @@ mod ledger_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::HarnessKind;
+    use crate::roster::PermissionMode;
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::fs::{symlink, PermissionsExt};
     use std::os::unix::net::UnixStream;
