@@ -12,10 +12,12 @@ use super::{
     CommandSpec, Harness, HarnessKind, LaunchEnv, PrepareRequest, Prepared, Session, WindowInputs,
 };
 use crate::compaction::window::OperatorWindow;
+use crate::messaging::broker;
 use crate::roster::{expand_home, operator_enabled_plugins, operator_status_line};
 use crate::roster::{HarnessDefault, HorchAccess, Teammate};
 use crate::runtime::RuntimeContext;
 use crate::skills::Bundle;
+use crate::vcs::outside_root;
 
 pub(crate) const SKILLS_PLUGIN: &str = "horch";
 
@@ -745,15 +747,9 @@ fn overlay_horch_paths(
             .as_deref()
             .filter(|project| project.join(".git").is_dir())
         {
-            changed |= overlay_git_dir(env, &project.join(".git"), settings)?;
-            changed |= add_entries(
-                settings,
-                [(
-                    FS,
-                    "allowWrite",
-                    project.join(".worktrees").to_string_lossy().into_owned(),
-                )],
-            )?;
+            for dir in [".git", ".worktrees"] {
+                changed |= overlay_shared_dir(env, &project.join(dir), settings)?;
+            }
         }
     }
     if let (HorchAccess::Full, Some(root)) = (teammate.horch_access, &env.state_root) {
@@ -766,18 +762,12 @@ fn overlay_horch_paths(
     }
     if teammate.horch_access == HorchAccess::Full {
         if let Some((common, worktrees)) = repository_write_paths(env.workdir.as_deref()) {
-            changed |= overlay_git_dir(env, &common, settings)?;
-            changed |= add_entries(
-                settings,
-                [
-                    (FS, "allowWrite", worktrees.to_string_lossy().into_owned()),
-                    (
-                        PERMS,
-                        "additionalDirectories",
-                        worktrees.to_string_lossy().into_owned(),
-                    ),
-                ],
-            )?;
+            changed |= overlay_shared_dir(env, &common, settings)?;
+            changed |= overlay_shared_dir(env, &worktrees, settings)?;
+            if env.broker_socket.is_none() {
+                let worktrees = worktrees.to_string_lossy().into_owned();
+                changed |= add_entries(settings, [(PERMS, "additionalDirectories", worktrees)])?;
+            }
         }
         changed |= overlay_broker_root(env, settings)?;
         changed |= overlay_roster_dirs(env, settings)?;
@@ -785,7 +775,7 @@ fn overlay_horch_paths(
     Ok(changed)
 }
 
-fn overlay_git_dir(
+fn overlay_shared_dir(
     env: &LaunchEnv,
     dir: &Path,
     settings: &mut serde_json::Map<String, Value>,
@@ -801,10 +791,38 @@ fn overlay_broker_root(
     env: &LaunchEnv,
     settings: &mut serde_json::Map<String, Value>,
 ) -> Result<bool> {
-    match env.broker_socket.as_deref().and_then(Path::parent) {
-        Some(root) => deny_writes(root, settings),
-        None => Ok(false),
+    let Some(socket) = env.broker_socket.as_deref() else {
+        return Ok(false);
+    };
+    let own = broker::worktree_root(socket)
+        .with_context(|| format!("{} has no worktree root", socket.display()))?;
+    let mut changed = false;
+    if let Some(root) = socket.parent() {
+        changed |= deny_writes(root, settings)?;
     }
+    changed |= deny_other_roots(&own, settings)?;
+    let own = own.to_string_lossy().into_owned();
+    changed |= add_entries(
+        settings,
+        [
+            (FS, "allowWrite", own.clone()),
+            (PERMS, "additionalDirectories", own),
+        ],
+    )?;
+    Ok(changed)
+}
+
+fn deny_other_roots(own: &Path, settings: &mut serde_json::Map<String, Value>) -> Result<bool> {
+    let (Some(top), Some(key)) = (own.parent(), own.file_name().and_then(|key| key.to_str()))
+    else {
+        bail!("{} is not a worktree root", own.display());
+    };
+    let mut changed = false;
+    for other in outside_root::other_keys(key) {
+        let rule = format!("Edit(/{}/{other}/**)", top.display());
+        changed |= add_entries(settings, [(PERMS, "deny", rule)])?;
+    }
+    Ok(changed)
 }
 
 fn repository_write_paths(workdir: Option<&Path>) -> Option<(PathBuf, PathBuf)> {
@@ -1587,48 +1605,82 @@ mod tests {
         settings_arg(&built)
     }
 
+    fn sorted(list: &Value) -> Vec<String> {
+        let mut items: Vec<String> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item.as_str().unwrap().to_string())
+            .collect();
+        items.sort();
+        items
+    }
+
+    fn assert_list(plain: &Value, with: &Value, removed: &[&str], added: &[&str]) {
+        let mut expected = sorted(plain);
+        for path in removed {
+            assert!(expected.iter().any(|item| item == path), "{path}: {plain}");
+        }
+        expected.retain(|item| !removed.contains(&item.as_str()));
+        expected.extend(added.iter().map(|path| path.to_string()));
+        expected.sort();
+        assert_eq!(sorted(with), expected);
+    }
+
     fn assert_broker_settings(plain: &Value, with: &Value, repo: &Path) {
         let common = repo.join(".git").to_string_lossy().into_owned();
         let worktrees = repo.join(".worktrees").to_string_lossy().into_owned();
-        let list = |v: &Value, key: &str| -> Vec<Value> {
-            v["sandbox"][key.split_once('.').unwrap().0][key.split_once('.').unwrap().1]
-                .as_array()
-                .unwrap()
-                .clone()
-        };
-        let mut sockets = list(plain, "network.allowUnixSockets");
-        sockets.push(json!(BROKER));
-        assert_eq!(list(with, "network.allowUnixSockets"), sockets);
+        let root = broker::worktree_root(Path::new(BROKER)).unwrap();
+        let own = root.to_str().unwrap();
+        let shared = [common.as_str(), worktrees.as_str()];
+        let closed = [shared[0], shared[1], "/state/horch-broker"];
+        let network = |v: &Value| v["sandbox"]["network"]["allowUnixSockets"].clone();
+        let files = |v: &Value, key: &str| v["sandbox"]["filesystem"][key].clone();
+        let perms = |v: &Value, key: &str| v["permissions"][key].clone();
 
-        let mut writes = list(plain, "filesystem.allowWrite");
-        assert!(writes.contains(&json!(common)), "{plain}");
-        writes.retain(|w| *w != json!(common));
-        assert_eq!(list(with, "filesystem.allowWrite"), writes);
-        assert!(writes.contains(&json!(worktrees)), "{with}");
+        assert_list(&network(plain), &network(with), &[], &[BROKER]);
+        let (before, after) = (files(plain, "allowWrite"), files(with, "allowWrite"));
+        assert_list(&before, &after, &shared, &[own]);
+        let (before, after) = (files(plain, "denyWrite"), files(with, "denyWrite"));
+        assert_eq!(before, json!(["/state/horch/skill-bundles"]));
+        assert_list(&before, &after, &[], &closed);
+        let key = "additionalDirectories";
+        let (before, after) = (perms(plain, key), perms(with, key));
+        assert_list(&before, &after, &[&worktrees], &[own]);
 
-        let mut denied = list(plain, "filesystem.denyWrite");
-        assert_eq!(denied, [json!("/state/horch/skill-bundles")]);
-        denied.push(json!("/state/horch-broker"));
-        denied.push(json!(common));
-        let mut now = list(with, "filesystem.denyWrite");
-        now.sort_by_key(Value::to_string);
-        denied.sort_by_key(Value::to_string);
-        assert_eq!(now, denied);
-        for tool in ["Edit", "Write"] {
-            for dir in [common.as_str(), "/state/horch-broker"] {
-                let rule = format!("{tool}(/{dir}/**)");
-                assert!(listed(&with["permissions"]["deny"], &rule), "{with}");
-                assert!(!listed(&plain["permissions"]["deny"], &rule), "{plain}");
-            }
-        }
-        assert_eq!(
-            with["permissions"]["additionalDirectories"],
-            plain["permissions"]["additionalDirectories"]
-        );
+        let (before, after) = (perms(plain, "deny"), perms(with, "deny"));
+        let rules = ["Edit", "Write"]
+            .iter()
+            .flat_map(|tool| closed.map(|dir| format!("{tool}(/{dir}/**)")));
+        let others = outside_root::other_keys(root.file_name().unwrap().to_str().unwrap());
+        let others = others
+            .iter()
+            .map(|key| format!("Edit(//state/horch-worktrees/{key}/**)"));
+        let rules: Vec<String> = rules.chain(others).collect();
+        let rules: Vec<&str> = rules.iter().map(String::as_str).collect();
+        assert_eq!(rules.len(), 14);
+        assert_list(&before, &after, &[], &rules);
     }
 
     #[test]
-    fn a_broker_opens_only_its_socket_and_closes_the_git_folder_for_writes() {
+    fn a_launch_with_a_broker_and_no_worktree_root_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let [env, _] = sandbox_envs(tmp.path());
+        if !host_can_sandbox(&env) {
+            return;
+        }
+        let env = LaunchEnv {
+            broker_socket: Some(PathBuf::from("/state/horch/r1.sock")),
+            ..env
+        };
+        let t = sandboxed(json!({}));
+        let error = super::super::launch::command_in(&env, &t, Session::Fresh("id"), "go", None)
+            .unwrap_err();
+        assert!(format!("{error:#}").contains("no worktree root"), "{error:#}");
+    }
+
+    #[test]
+    fn a_broker_opens_only_its_socket_and_the_worktree_root_of_the_pane() {
         let tmp = tempfile::tempdir().unwrap();
         let [env, _] = sandbox_envs(tmp.path());
         if !host_can_sandbox(&env) {

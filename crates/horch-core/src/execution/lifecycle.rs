@@ -867,29 +867,51 @@ fn add_broker_rules(
 }
 
 #[cfg(unix)]
+struct OutsideRoot(PathBuf);
+
+#[cfg(unix)]
+impl OutsideRoot {
+    fn open(socket: &Path) -> Result<Self> {
+        let folder =
+            broker::worktree_root(socket).context("the broker socket has no worktree root")?;
+        broker::open_outside(&folder)?;
+        Ok(Self(folder))
+    }
+}
+
+#[cfg(unix)]
+impl Drop for OutsideRoot {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir(&self.0);
+    }
+}
+
+#[cfg(unix)]
 fn start_broker(
     ctx: &RuntimeContext,
     brief: &Brief,
     teammate: &Teammate,
-) -> Result<Option<report::Server>> {
+) -> Result<Option<(report::Server, OutsideRoot)>> {
     let worker_id = brief.worker_id.as_deref();
     let socket = broker_socket(ctx, brief, teammate);
     let (Some(socket), Some(worker_id)) = (socket, worker_id) else {
         return Ok(None);
     };
+    let root = OutsideRoot::open(&socket)?;
     let ledger = ctx.paths.ledger_db.clone();
     let exec = broker::LedgerExecutor {
         git: ctx.bins.harness.git.clone(),
         evidence_root: ledger.with_file_name("evidence"),
         hooks: broker::hooks_dir(&socket).context("the broker socket has no folder")?,
-        worktrees: None,
+        worktrees: Some(root.0.clone()),
         env: std::sync::Arc::new(crate::runtime::ProcessEnv),
         ledger,
     };
     let identity = broker::Identity {
         worker_id: worker_id.to_string(),
     };
-    broker::serve(socket, identity, Box::new(exec)).map(Some)
+    let server = broker::serve(socket, identity, Box::new(exec))?;
+    Ok(Some((server, root)))
 }
 
 #[cfg(not(unix))]
@@ -1469,18 +1491,73 @@ mod tests {
         };
         assert!(start_broker(&ctx, &brief, &t).unwrap().is_none());
 
+        let root = broker::worktree_root(&socket).unwrap();
+        assert!(!root.exists());
+
         brief.worker_id = Some("w1".into());
-        let server = start_broker(&ctx, &brief, &t).unwrap().unwrap();
-        assert_eq!(server.path(), socket);
+        let pane = start_broker(&ctx, &brief, &t).unwrap().unwrap();
+        assert_eq!(pane.0.path(), socket);
+        assert!(root.is_dir());
         let reply = ask_broker(&socket, r#"{"verb": "land_rebase"}"#);
         assert!(reply.error.unwrap().contains("no worker w1"));
         let reply = ask_broker(&socket, r#"{"verb": "spawn"}"#);
         assert!(reply.error.unwrap().contains("not a broker request"));
-        drop(server);
+        drop(pane);
         assert!(!socket.exists());
+        assert!(!root.exists(), "an empty root is removed");
 
         t.sandbox = None;
         assert!(start_broker(&ctx, &brief, &t).unwrap().is_none());
+        assert!(!root.exists());
+    }
+
+    #[cfg(unix)]
+    fn broker_pane(tmp: &Path) -> (RuntimeContext, Brief, Teammate, PathBuf) {
+        let mut ctx = RuntimeContext::from_env(&MapEnv::new("/")).unwrap();
+        ctx.paths.state_root = tmp.join("state");
+        ctx.paths.ledger_db = tmp.join("ledger.sqlite3");
+        let mut brief = report_brief(ReportTarget::Orchestrator);
+        brief.worker_id = Some("w1".into());
+        let teammate = Teammate {
+            agent: HarnessKind::Claude,
+            sandbox: Some(serde_json::Map::new()),
+            ..Teammate::default()
+        };
+        let root = broker::worktree_root(&tmp.join("state-broker/r1.sock")).unwrap();
+        (ctx, brief, teammate, root)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_worktree_that_is_left_in_the_root_of_the_pane_is_kept() {
+        let tmp = tempfile::Builder::new()
+            .tempdir_in("/tmp")
+            .or_else(|_| tempfile::tempdir())
+            .unwrap();
+        let (ctx, brief, teammate, root) = broker_pane(tmp.path());
+        let pane = start_broker(&ctx, &brief, &teammate).unwrap();
+        std::fs::create_dir(root.join("T1-left")).unwrap();
+
+        drop(pane);
+
+        assert!(root.join("T1-left").is_dir());
+        assert!(start_broker(&ctx, &brief, &teammate).unwrap().is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_broker_does_not_start_with_a_worktree_root_that_is_a_symlink() {
+        let tmp = tempfile::Builder::new()
+            .tempdir_in("/tmp")
+            .or_else(|_| tempfile::tempdir())
+            .unwrap();
+        let (ctx, brief, teammate, root) = broker_pane(tmp.path());
+        std::fs::create_dir_all(root.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(tmp.path(), &root).unwrap();
+
+        let error = start_broker(&ctx, &brief, &teammate).err().unwrap();
+
+        assert!(error.to_string().contains("not a plain folder"), "{error}");
     }
 
     #[cfg(unix)]

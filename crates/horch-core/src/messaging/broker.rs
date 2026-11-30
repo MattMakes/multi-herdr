@@ -39,7 +39,12 @@ pub fn hooks_dir(socket: &Path) -> Option<PathBuf> {
 }
 
 pub fn worktree_root(socket: &Path) -> Option<PathBuf> {
-    None
+    let folder = socket.parent()?;
+    let state = folder.file_name()?.to_str()?.strip_suffix("-broker")?;
+    if state.is_empty() {
+        return None;
+    }
+    outside_root::of_record(&folder.with_file_name(state), socket.file_stem()?.to_str()?)
 }
 
 pub fn socket_for(
@@ -2382,6 +2387,17 @@ mod tests {
             hooks_dir(Path::new("/scratch/state-broker/r1.sock")),
             Some(PathBuf::from("/scratch/state-broker/hooks"))
         );
+    }
+
+    #[test]
+    fn the_worktree_root_of_a_pane_is_a_sibling_of_the_state_root() {
+        let root = worktree_root(Path::new("/s/horch-broker/r1.sock"));
+        assert_eq!(root, outside_root::of_record(Path::new("/s/horch"), "r1"));
+        let other = worktree_root(Path::new("/s/horch-broker/r2.sock"));
+        assert!(root.is_some() && other.is_some());
+        assert_ne!(root, other);
+        assert_eq!(worktree_root(Path::new("/s/horch/r1.sock")), None);
+        assert_eq!(worktree_root(Path::new("/s/-broker/r1.sock")), None);
     }
 
     fn sandboxed_claude() -> Teammate {
