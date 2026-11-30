@@ -600,7 +600,7 @@ impl<'a> PaneWorker<'a> {
 
     fn worker_prompt(&self, brief: &Brief, roster: &Roster, teammate: &Teammate) -> Result<String> {
         let ctx: &RuntimeContext = self.ctx;
-        crate::prompts::worker_prompt_with_context(
+        let prompt = crate::prompts::worker_prompt_with_context(
             roster,
             teammate,
             self.role,
@@ -608,7 +608,8 @@ impl<'a> PaneWorker<'a> {
             &brief.session,
             &crate::project_notes::display(&ctx.paths.state_root, &ctx.paths.project()?)?,
             &crate::project_notes::host_line(ctx.inherited.shell.as_deref()),
-        )
+        )?;
+        Ok(add_broker_rules(ctx, brief, teammate, prompt))
     }
 
     fn start_checkins(&self, brief: &Brief) -> Option<Checkins> {
@@ -836,6 +837,23 @@ fn start_report_server(
     Ok(None)
 }
 
+fn broker_socket(ctx: &RuntimeContext, brief: &Brief, teammate: &Teammate) -> Option<PathBuf> {
+    let worker_id = brief.worker_id.as_deref();
+    broker::socket_for(&ctx.paths.state_root, teammate, worker_id, &brief.record_id)
+}
+
+fn add_broker_rules(
+    ctx: &RuntimeContext,
+    brief: &Brief,
+    teammate: &Teammate,
+    prompt: String,
+) -> String {
+    match broker_socket(ctx, brief, teammate) {
+        Some(_) => crate::prompts::with_broker_block(&prompt),
+        None => prompt,
+    }
+}
+
 #[cfg(unix)]
 fn start_broker(
     ctx: &RuntimeContext,
@@ -843,7 +861,7 @@ fn start_broker(
     teammate: &Teammate,
 ) -> Result<Option<report::Server>> {
     let worker_id = brief.worker_id.as_deref();
-    let socket = broker::socket_for(&ctx.paths.state_root, teammate, worker_id, &brief.record_id);
+    let socket = broker_socket(ctx, brief, teammate);
     let (Some(socket), Some(worker_id)) = (socket, worker_id) else {
         return Ok(None);
     };
@@ -1413,6 +1431,26 @@ mod tests {
 
         t.sandbox = None;
         assert!(start_broker(&ctx, &brief, &t).unwrap().is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_a_worker_with_a_broker_reads_the_broker_rules() {
+        let ctx = RuntimeContext::from_env(&MapEnv::new("/")).unwrap();
+        let mut brief = report_brief(ReportTarget::Orchestrator);
+        let mut t = Teammate {
+            agent: HarnessKind::Claude,
+            sandbox: Some(serde_json::Map::new()),
+            ..Teammate::default()
+        };
+        let rules = |brief: &Brief, t: &Teammate| add_broker_rules(&ctx, brief, t, "p".into());
+        assert_eq!(rules(&brief, &t), "p");
+
+        brief.worker_id = Some("w1".into());
+        assert!(rules(&brief, &t).contains("horch ledger commit -m"));
+
+        t.sandbox = None;
+        assert_eq!(rules(&brief, &t), "p");
     }
 
     #[cfg(unix)]

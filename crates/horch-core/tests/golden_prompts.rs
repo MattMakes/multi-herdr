@@ -2157,3 +2157,46 @@ fn the_report_worker_briefing_matches_its_golden() {
     .unwrap();
     assert_eq!(golden("worker-intake-writer-task"), got);
 }
+
+const BROKER_BLOCK: &str = "\
+== Git in this pane ==
+This pane has a sandbox, and .git is read-only in it. Each git command that
+writes fails: add, commit, rebase, merge, switch, branch, stash, worktree.
+git status, git diff and git log work. The rules here replace the text above
+about git writes and worktrees.
+- Commit: horch ledger commit -m \"<message>\" -- <paths>. Each path is
+  relative to the root of your worktree. No git hook runs.
+- Worktrees: only horch ledger worktree new and horch ledger worktree drop.
+  horch ledger worktree scratch and horch worktree new do not work.
+- Land: only horch ledger finish. It rebases your branch, runs your check,
+  lands the branch and removes the worktree.
+- If finish stops with a conflict, edit the files that it lists and remove the
+  conflict markers. Then run: horch ledger rebase-continue -- <paths>
+  To go back, run: horch ledger rebase-abort
+  Make no commit while the rebase is stopped. After it is complete, run
+  horch ledger finish again.
+
+";
+
+#[test]
+fn a_worker_with_a_broker_gets_1_block_and_no_other_change() {
+    let plain = worker_briefing("sonnet", "sonnet-1");
+    let marker = "== Context compaction ==\n";
+
+    let got = prompts::with_broker_block(&plain);
+
+    assert!(!plain.contains("horch ledger commit"));
+    assert_eq!(plain.matches(marker).count(), 1);
+    let expected = plain.replace(marker, &format!("{BROKER_BLOCK}{marker}"));
+    assert_eq!(got, expected);
+}
+
+#[test]
+fn a_briefing_without_the_compaction_part_gets_the_broker_block_at_its_end() {
+    let got = prompts::with_broker_block("Do the task.\n");
+
+    assert_eq!(
+        got,
+        format!("Do the task.\n\n{}\n", BROKER_BLOCK.trim_end())
+    );
+}

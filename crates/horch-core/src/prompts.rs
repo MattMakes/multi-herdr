@@ -114,6 +114,34 @@ fn append_teammate_blocks(
     Ok(())
 }
 
+const BROKER_BLOCK: &str = r#"== Git in this pane ==
+This pane has a sandbox, and .git is read-only in it. Each git command that
+writes fails: add, commit, rebase, merge, switch, branch, stash, worktree.
+git status, git diff and git log work. The rules here replace the text above
+about git writes and worktrees.
+- Commit: horch ledger commit -m "<message>" -- <paths>. Each path is
+  relative to the root of your worktree. No git hook runs.
+- Worktrees: only horch ledger worktree new and horch ledger worktree drop.
+  horch ledger worktree scratch and horch worktree new do not work.
+- Land: only horch ledger finish. It rebases your branch, runs your check,
+  lands the branch and removes the worktree.
+- If finish stops with a conflict, edit the files that it lists and remove the
+  conflict markers. Then run: horch ledger rebase-continue -- <paths>
+  To go back, run: horch ledger rebase-abort
+  Make no commit while the rebase is stopped. After it is complete, run
+  horch ledger finish again."#;
+
+const BEFORE_BROKER_BLOCK: &str = "\n== Context compaction ==\n";
+
+pub fn with_broker_block(prompt: &str) -> String {
+    match prompt.split_once(BEFORE_BROKER_BLOCK) {
+        Some((head, tail)) => {
+            format!("{head}\n{BROKER_BLOCK}\n{BEFORE_BROKER_BLOCK}{tail}")
+        }
+        None => format!("{}\n\n{BROKER_BLOCK}\n", prompt.trim_end()),
+    }
+}
+
 fn closing_template<'a>(base: &'a Base, session: &SessionMode, task: &str) -> &'a str {
     if session.is_resume() {
         &base.task_resume
