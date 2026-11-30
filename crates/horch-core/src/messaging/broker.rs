@@ -7,9 +7,9 @@ use serde::{Deserialize, Serialize};
 use crate::harness::launch;
 use crate::roster::{HorchAccess, Teammate};
 use crate::runtime::EnvSource;
-use crate::taskledger::finish::land::{self, Rebased};
+use crate::taskledger::finish::land::{self, Advance, Rebased};
 use crate::taskledger::finish::{self, WorktreeRow};
-use crate::taskledger::git::Git;
+use crate::taskledger::git::{Git, Stop};
 use crate::taskledger::model::{StepStatus, TaskStatus, WorktreeStatus};
 use crate::taskledger::runs::{self, Run};
 use crate::taskledger::sql_words::{TASKS_ENDED, WORKTREES_LANDED};
@@ -58,9 +58,9 @@ pub fn serve(
 ) -> Result<super::report::Server> {
     super::report::Server::serve(
         path,
-        Box::new(move |line| {
+        Box::new(move |line, stop| {
             let reply = match line {
-                Ok(line) => handle(&line, &identity, exec.as_ref()),
+                Ok(line) => handle_until(&line, &identity, exec.as_ref(), stop),
                 Err(e) => Reply::refused(format!("reading the request: {e}")),
             };
             serde_json::to_string(&reply).unwrap_or_default()
@@ -140,7 +140,7 @@ pub struct Claim {
 
 pub trait Executor: Send + Sync {
     fn claim(&self, identity: &Identity) -> Result<Claim>;
-    fn run(&self, identity: &Identity, request: &Request) -> Result<Reply>;
+    fn run(&self, identity: &Identity, request: &Request, stop: &Stop) -> Result<Reply>;
 }
 
 impl Reply {
@@ -220,10 +220,14 @@ pub fn send(socket: &Path, request: &Request) -> Result<Reply> {
 }
 
 pub fn handle(line: &[u8], identity: &Identity, exec: &dyn Executor) -> Reply {
-    answer(line, identity, exec).unwrap_or_else(|e| Reply::refused(format!("{e:#}")))
+    handle_until(line, identity, exec, &Stop::default())
 }
 
-fn answer(line: &[u8], identity: &Identity, exec: &dyn Executor) -> Result<Reply> {
+fn handle_until(line: &[u8], identity: &Identity, exec: &dyn Executor, stop: &Stop) -> Reply {
+    answer(line, identity, exec, stop).unwrap_or_else(|e| Reply::refused(format!("{e:#}")))
+}
+
+fn answer(line: &[u8], identity: &Identity, exec: &dyn Executor, stop: &Stop) -> Result<Reply> {
     if line.len() > MAX_REQUEST {
         bail!("the request is over {MAX_REQUEST} bytes");
     }
@@ -232,14 +236,18 @@ fn answer(line: &[u8], identity: &Identity, exec: &dyn Executor) -> Result<Reply
     let claim = exec.claim(identity)?;
     require_owner(identity, &claim)?;
     check_fields(&request, &claim)?;
-    exec.run(identity, &request)
+    exec.run(identity, &request, stop)
 }
 
 fn require_owner(identity: &Identity, claim: &Claim) -> Result<()> {
-    if claim.owner.as_deref() != Some(identity.worker_id.as_str()) {
+    require_active(&identity.worker_id, claim.owner.as_deref(), &claim.status)
+}
+
+fn require_active(worker_id: &str, owner: Option<&str>, status: &str) -> Result<()> {
+    if owner != Some(worker_id) {
         bail!("this worker no longer owns its task; stop work and end your turn");
     }
-    let status = TaskStatus::parse(&claim.status)?;
+    let status = TaskStatus::parse(status)?;
     if TASKS_ENDED.contains(&status) {
         bail!("the task of this worker is {status}; stop work and end your turn");
     }
@@ -352,11 +360,12 @@ impl Executor for LedgerExecutor {
         Ok(Held::open(self, identity)?.claim())
     }
 
-    fn run(&self, identity: &Identity, request: &Request) -> Result<Reply> {
+    fn run(&self, identity: &Identity, request: &Request, stop: &Stop) -> Result<Reply> {
         let mut held = Held::open(self, identity)?;
         require_owner(identity, &held.claim())?;
         let root = PathBuf::from(&held.run.project_root);
-        let git = Git::hardened(&self.git, &root, &self.hooks, self.env.as_ref())?;
+        let env = self.env.as_ref();
+        let git = Git::hardened(&self.git, &root, &self.hooks, env, stop.clone())?;
         match request {
             Request::WorktreeNew { name, from } => held.create(&git, name, from.as_deref()),
             Request::WorktreeDrop {
@@ -400,6 +409,19 @@ impl<'a> Held<'a> {
             status: self.task.status.clone(),
             worktree: self.worktree.as_ref().map(|w| PathBuf::from(&w.path)),
         }
+    }
+
+    fn still_claimed(&self) -> Result<()> {
+        let now = tasks::get(self.store.conn(), &self.task.task_id)?;
+        require_active(
+            &self.worker_id,
+            now.current_worker_id.as_deref(),
+            &now.status,
+        )?;
+        if now.attempts != self.task.attempts {
+            bail!("the task of this worker is in another attempt; stop work and end your turn");
+        }
+        Ok(())
     }
 
     fn own(&self) -> Result<&WorktreeRow> {
@@ -478,14 +500,14 @@ impl<'a> Held<'a> {
     fn advance(&self, git: &Git, tested: &str) -> Result<Reply> {
         let wt = self.own()?;
         if !land::landed_at(wt, tested) {
-            land::land_advance(
-                &self.store,
+            let advance = Advance {
+                store: &self.store,
                 git,
-                &self.exec.evidence_root,
+                evidence_root: &self.exec.evidence_root,
                 wt,
-                self.run_branch()?,
-                tested,
-            )?;
+                run_branch: self.run_branch()?,
+            };
+            land::land_advance(&advance, tested, || self.still_claimed())?;
         }
         let pushed = self.push(git, wt);
         Ok(Reply {
@@ -540,6 +562,7 @@ mod ledger_tests {
     use crate::taskledger::tasks::NewTask;
     use crate::taskledger::workers::NewWorker;
     use serde_json::json;
+    use std::time::{Duration, Instant};
 
     const RUN_BRANCH: &str = "fleet/r1";
 
@@ -1319,6 +1342,380 @@ mod ledger_tests {
         assert!(reply.error.unwrap().contains("no worker nobody"));
     }
 
+    const SOON: Duration = Duration::from_secs(12);
+
+    const SHORT: Duration = Duration::from_secs(2);
+
+    fn wait_for(path: &Path) {
+        let until = Instant::now() + Duration::from_secs(20);
+        while !path.exists() {
+            assert!(Instant::now() < until, "{} never came", path.display());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn assert_gone(pid_file: &Path) {
+        let pid: u32 = std::fs::read_to_string(pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let until = Instant::now() + SOON;
+        while crate::procid::start_time(pid).is_some() {
+            assert!(Instant::now() < until, "process {pid} still runs");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    impl World {
+        fn git_that(&mut self, word: &str, body: &str) {
+            let top = self.top.display().to_string();
+            let body = body.replace("TOP", &top);
+            let script = format!(
+                "for a in \"$@\"; do\n[ \"$a\" = '{word}' ] && {{\n{body}\n}}\ndone\nexec git \"$@\""
+            );
+            self.exec.git = program(self, "fake-git", &script).into();
+        }
+
+        fn at(&self, name: &str) -> PathBuf {
+            self.top.join(name)
+        }
+
+        fn touch(&self, name: &str) {
+            std::fs::write(self.at(name), "").unwrap();
+        }
+
+        fn run_branch_gets(&self, commit: &str) -> bool {
+            let until = Instant::now() + SOON;
+            while Instant::now() < until {
+                if self.head_of(RUN_BRANCH) == commit {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            false
+        }
+    }
+
+    const BLOCK: &str = "touch 'TOP/blocked'
+while [ ! -e 'TOP/go' ]; do sleep 0.02; done";
+
+    const SLEEP: &str = "sleep 30 & echo $! > 'TOP/pid.new'; mv 'TOP/pid.new' 'TOP/pid'; wait";
+
+    struct Limit;
+
+    impl Limit {
+        fn of(limit: Duration) -> Limit {
+            crate::taskledger::git::LIMIT.with(|l| l.set(Some(limit)));
+            Limit
+        }
+    }
+
+    impl Drop for Limit {
+        fn drop(&mut self) {
+            crate::taskledger::git::LIMIT.with(|l| l.set(None));
+        }
+    }
+
+    fn slow_commit(body: &str) -> (World, String, Duration) {
+        let mut w = world();
+        let wt = w.open();
+        write(&wt, "a.txt", "a\n");
+        w.git_that("commit", body);
+        let _limit = Limit::of(SHORT);
+        let start = Instant::now();
+        let v = json!({"verb": "commit", "message": "m", "paths": ["a.txt"]});
+        let why = w.refusal(v);
+        (w, why, start.elapsed())
+    }
+
+    #[test]
+    fn a_request_with_a_slow_git_ends_inside_the_limit_and_stops_the_git() {
+        let (w, why, took) = slow_commit(SLEEP);
+
+        assert!(took < SOON, "{took:?}");
+        assert!(why.contains("ran past its limit of 2 s"), "{why}");
+        assert_gone(&w.at("pid"));
+        assert_eq!(w.head_of("fleet/r1-T1-feat"), w.head_of(RUN_BRANCH));
+    }
+
+    #[test]
+    fn a_git_that_ignores_the_first_signal_is_stopped() {
+        let (w, why, took) = slow_commit(&format!("trap '' TERM; {SLEEP}"));
+
+        assert!(took < SOON, "{took:?}");
+        assert!(why.contains("ran past its limit"), "{why}");
+        assert_gone(&w.at("pid"));
+    }
+
+    #[test]
+    fn a_process_that_leaves_the_group_of_git_does_not_hold_the_request() {
+        let (_, why, took) = slow_commit("set -m; sleep 20 & exit 0");
+
+        assert!(took < SOON, "{took:?}");
+        assert!(why.contains("ran past its limit"), "{why}");
+    }
+
+    #[test]
+    fn a_stopped_git_leaves_no_index_lock() {
+        let body = "cat > 'TOP/hold' <<'END'
+#!/bin/sh
+touch 'TOP/started'
+sleep 30
+END
+chmod +x 'TOP/hold'
+exec git -c filter.x.clean='TOP/hold' \"$@\"";
+        let mut w = world();
+        let wt = w.open();
+        write(&wt, ".gitattributes", "*.slow filter=x\n");
+        write(&wt, "a.slow", "a\n");
+        w.git_that("add", body);
+        let limit = Limit::of(SHORT);
+        let v = json!({"verb": "commit", "message": "m", "paths": [".gitattributes", "a.slow"]});
+        let why = w.refusal(v);
+        assert!(why.contains("ran past its limit"), "{why}");
+        assert!(w.at("started").exists());
+        drop(limit);
+
+        w.exec.git = "git".into();
+
+        w.commit(&wt, "b.txt");
+    }
+
+    #[test]
+    fn a_slow_push_ends_inside_the_limit_and_keeps_the_land() {
+        let mut w = world();
+        w.remote();
+        let wt = w.open();
+        w.git_that("push", SLEEP);
+        let _limit = Limit::of(SHORT);
+        let start = Instant::now();
+
+        let reply = w.land(&wt);
+
+        assert!(start.elapsed() < SOON, "{:?}", start.elapsed());
+        assert_eq!(reply.pushed, Some(false));
+        let why = reply.push_error.unwrap();
+        assert!(why.contains("ran past its limit of 2 s"), "{why}");
+        assert_gone(&w.at("pid"));
+    }
+
+    #[test]
+    fn a_push_has_the_long_limit_and_another_git_has_2_minutes() {
+        use crate::taskledger::git::limit_of;
+        let push = ["push", "origin"];
+        assert_eq!(limit_of(&push), crate::vcs::network::PUSH_BOUND);
+        assert_eq!(limit_of(&["commit"]), Duration::from_secs(120));
+    }
+
+    fn revoked_while_it_waits(revoke: impl FnOnce(&mut World)) -> String {
+        let mut w = world();
+        let wt = w.open();
+        let tested = w.commit(&wt, "a.txt");
+        let before = w.head_of(RUN_BRANCH);
+        w.git_that("config", "touch 'TOP/asked'");
+        let held = land::repo_land_lock(&w.exec.evidence_root, &w.root, "a test").unwrap();
+        let (top, me) = (w.top.clone(), w.me.clone());
+        let exec = LedgerExecutor {
+            ledger: w.exec.ledger.clone(),
+            git: w.exec.git.clone(),
+            evidence_root: w.exec.evidence_root.clone(),
+            hooks: w.exec.hooks.clone(),
+            env: w.exec.env.clone(),
+        };
+        let asked = std::thread::spawn(move || handle(&advance_line(&tested), &me, &exec));
+        wait_for(&top.join("asked"));
+        std::thread::sleep(Duration::from_millis(300));
+        revoke(&mut w);
+        drop(held);
+        let reply = asked.join().unwrap();
+        assert_eq!(w.head_of(RUN_BRANCH), before);
+        reply.error.unwrap()
+    }
+
+    #[test]
+    fn a_task_that_is_cancelled_while_its_land_waits_does_not_land() {
+        let why = revoked_while_it_waits(|w| {
+            let task = tasks::get(w.store.conn(), &w.task_id()).unwrap();
+            w.store
+                .immediate(|tx| tasks::cancel(tx, &task, "a test"))
+                .unwrap();
+        });
+
+        assert!(why.contains("no longer owns"), "{why}");
+    }
+
+    #[test]
+    fn a_task_that_another_worker_gets_while_its_land_waits_does_not_land() {
+        let why = revoked_while_it_waits(|w| {
+            let other = add_worker(&mut w.store, &w.run, "opus-2");
+            let sql = "UPDATE tasks SET current_worker_id = ?2 WHERE task_id = ?1";
+            let args = [w.task_id(), other.worker_id];
+            w.store.conn().execute(sql, args).unwrap();
+        });
+
+        assert!(why.contains("no longer owns"), "{why}");
+    }
+
+    #[test]
+    fn a_task_that_is_done_while_its_land_waits_does_not_land() {
+        let why = revoked_while_it_waits(|w| {
+            let sql = "UPDATE tasks SET status = 'done' WHERE task_id = ?1";
+            w.store.conn().execute(sql, [w.task_id()]).unwrap();
+        });
+
+        assert!(why.contains("is done"), "{why}");
+    }
+
+    #[test]
+    fn a_new_attempt_of_the_same_worker_does_not_take_over_a_land_that_waits() {
+        let why = revoked_while_it_waits(|w| {
+            let sql = "UPDATE tasks SET attempts = attempts + 1 WHERE task_id = ?1";
+            w.store.conn().execute(sql, [w.task_id()]).unwrap();
+        });
+
+        assert!(why.contains("another attempt"), "{why}");
+    }
+
+    #[test]
+    fn a_claim_that_ends_during_the_checks_under_the_lock_stops_the_land() {
+        let mut w = world();
+        let wt = w.open();
+        let tested = w.commit(&wt, "a.txt");
+        let before = w.head_of(RUN_BRANCH);
+        w.git_that("merge-base", BLOCK);
+        let (exec, me) = (&w.exec, &w.me);
+        let reply = std::thread::scope(|s| {
+            let asked = s.spawn(|| handle(&advance_line(&tested), me, exec));
+            wait_for(&w.at("blocked"));
+            let sql = "UPDATE tasks SET current_worker_id = NULL";
+            w.store.conn().execute(sql, []).unwrap();
+            w.touch("go");
+            asked.join().unwrap()
+        });
+
+        assert!(reply.error.unwrap().contains("no longer owns"));
+        assert_eq!(w.head_of(RUN_BRANCH), before);
+    }
+
+    fn second_worker_after(w: &mut World, first: &str) -> (Identity, String) {
+        let other = add_worker(&mut w.store, &w.run, "opus-2");
+        let v = json!({"verb": "worktree_new", "name": "two", "from": first});
+        let wt = PathBuf::from(w.ask_as(&other, v).path.unwrap());
+        write(&wt, "b.txt", "b\n");
+        let v = json!({"verb": "commit", "message": "m", "paths": ["b.txt"]});
+        let commit = w.ask_as(&other, v).commit.unwrap();
+        (other, commit)
+    }
+
+    fn advance_line(tested: &str) -> Vec<u8> {
+        serde_json::to_vec(&json!({"verb": "land_advance", "tested": tested})).unwrap()
+    }
+
+    #[test]
+    fn a_second_land_is_not_delayed_by_a_slow_push_and_the_remote_gets_the_last_tip() {
+        let mut w = world();
+        let remote = w.remote();
+        let wt = w.open();
+        let first = w.commit(&wt, "a.txt");
+        let (other, second) = second_worker_after(&mut w, &first);
+        w.git_that("push", BLOCK);
+        let (exec, me, other) = (&w.exec, &w.me, &other);
+        let (a, moved, b) = std::thread::scope(|s| {
+            let a = s.spawn(|| handle(&advance_line(&first), me, exec));
+            wait_for(&w.at("blocked"));
+            let b = s.spawn(|| handle(&advance_line(&second), other, exec));
+            let moved = w.run_branch_gets(&second);
+            w.touch("go");
+            (a.join().unwrap(), moved, b.join().unwrap())
+        });
+        assert!(moved, "the second land waits for the push");
+
+        assert_eq!((a.pushed, a.push_error), (Some(true), None));
+        assert_eq!((b.pushed, b.push_error), (Some(true), None));
+        let there = w.git.rev(&remote, &format!("refs/heads/{RUN_BRANCH}"));
+        assert_eq!(there.unwrap(), second);
+    }
+
+    #[test]
+    fn a_push_that_loses_to_a_later_land_pushes_the_new_tip() {
+        let mut w = world();
+        let remote = w.remote();
+        let wt = w.open();
+        let first = w.commit(&wt, "a.txt");
+        let moved = format!(
+            "if [ ! -e 'TOP/once' ]; then
+touch 'TOP/once'
+cd '{root}'
+new=$(git commit-tree -p {RUN_BRANCH} -m later '{RUN_BRANCH}^{{tree}}')
+git update-ref refs/heads/{RUN_BRANCH} $new
+echo rejected >&2
+exit 1
+fi",
+            root = w.root.display()
+        );
+        w.git_that("push", &moved);
+
+        let reply = w.ok(json!({"verb": "land_advance", "tested": first}));
+
+        assert_eq!((reply.pushed, reply.push_error), (Some(true), None));
+        let there = w.git.rev(&remote, &format!("refs/heads/{RUN_BRANCH}"));
+        assert_eq!(there.unwrap(), w.head_of(RUN_BRANCH));
+        assert_ne!(w.head_of(RUN_BRANCH), first);
+    }
+
+    fn shut_down_during(
+        w: World,
+        line: Vec<u8>,
+        ready: impl FnOnce(&Path),
+    ) -> (String, tempfile::TempDir) {
+        let state = short_tmp();
+        let path = socket_path(&state.path().join("state"), "r1").unwrap();
+        let server = serve(path.clone(), w.me.clone(), Box::new(w.exec)).unwrap();
+        let asked = std::thread::spawn(move || send_line(&path, &line));
+        ready(&w.top);
+        let start = Instant::now();
+        drop(server);
+        let took = start.elapsed();
+        assert!(took < SOON, "{took:?}");
+        (asked.join().unwrap().error.unwrap(), w._tmp)
+    }
+
+    #[test]
+    fn the_shutdown_stops_a_slow_git_and_returns_in_a_bounded_time() {
+        let mut w = world();
+        let wt = w.open();
+        write(&wt, "a.txt", "a\n");
+        w.git_that("commit", SLEEP);
+        let v = json!({"verb": "commit", "message": "m", "paths": ["a.txt"]});
+        let line = serde_json::to_vec(&v).unwrap();
+
+        let (why, top) = shut_down_during(w, line, |top| wait_for(&top.join("pid")));
+
+        assert!(why.contains("the broker stops"), "{why}");
+        assert_gone(&top.path().join("pid"));
+    }
+
+    #[test]
+    fn the_shutdown_ends_a_wait_for_the_land_lock() {
+        let mut w = world();
+        let wt = w.open();
+        let tested = w.commit(&wt, "a.txt");
+        w.git_that("config", "touch 'TOP/asked'");
+        let held = land::repo_land_lock(&w.exec.evidence_root, &w.root, "a test").unwrap();
+        let before = w.head_of(RUN_BRANCH);
+        let (root, git) = (w.root.clone(), w.git.clone());
+
+        let (why, _top) = shut_down_during(w, advance_line(&tested), |top| {
+            wait_for(&top.join("asked"));
+            std::thread::sleep(Duration::from_millis(300));
+        });
+
+        assert!(why.contains("the broker stops"), "{why}");
+        assert_eq!(git.rev(&root, RUN_BRANCH).unwrap(), before);
+        drop(held);
+    }
+
     #[test]
     fn a_served_socket_answers_a_valid_and_a_refused_request_of_a_real_ledger() {
         let w = world();
@@ -1368,8 +1765,8 @@ mod tests {
             (**self).claim(identity)
         }
 
-        fn run(&self, identity: &Identity, request: &Request) -> Result<Reply> {
-            (**self).run(identity, request)
+        fn run(&self, identity: &Identity, request: &Request, stop: &Stop) -> Result<Reply> {
+            (**self).run(identity, request, stop)
         }
     }
 
@@ -1384,7 +1781,7 @@ mod tests {
             Ok(self.claim.clone())
         }
 
-        fn run(&self, _identity: &Identity, request: &Request) -> Result<Reply> {
+        fn run(&self, _identity: &Identity, request: &Request, _stop: &Stop) -> Result<Reply> {
             self.ran.lock().unwrap().push(request.clone());
             match self.fail {
                 Some(why) => bail!(why),
@@ -1947,7 +2344,7 @@ mod tests {
             Ok(fake(Path::new("/wt")).claim)
         }
 
-        fn run(&self, _identity: &Identity, _request: &Request) -> Result<Reply> {
+        fn run(&self, _identity: &Identity, _request: &Request, _stop: &Stop) -> Result<Reply> {
             if self.busy.swap(true, Ordering::SeqCst) {
                 self.overlapped.store(true, Ordering::SeqCst);
             }

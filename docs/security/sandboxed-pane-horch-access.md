@@ -922,7 +922,12 @@ runner allows.
 - Only `file`, `https` and `ssh` are open, for this 1 command. `ext` stays
   closed even if `.git/config` opens it.
 - It has the same time limit of 10 minutes as the push of an unsandboxed
-  finish, and it holds the land lock.
+  finish. It does not hold the land lock. A push lock of the repository
+  (`push-<key>` in the locks folder) orders the pushes of the brokers.
+- It pushes the tip that the run branch has when git reads it, not the
+  commit that landed. A push that fails while the run branch moves runs
+  again, at most 3 times in all. The push is never a force, so an earlier
+  push cannot put the remote back.
 - Reply: `pushed: true`, or `pushed: false` with the text of git in
   `push_error`. A run with no remote has no `pushed`. A failed push does not
   undo the land: `horch ledger finish` reports "landed, not pushed", and the
@@ -940,6 +945,75 @@ worktree row in the ledger (R4) can name any local branch, so it can make
 the parent push that branch, or first land its own commits on it. The push
 stays a fast-forward to a remote that the repository configures. Closing R4
 closes this.
+
+### Git configuration of the parent
+
+Every git command of the hardened runner, except the 3 commands of a push
+(`git remote get-url`, `git config --get-regexp`, `git push`), reads the
+configuration of the repository only.
+
+- `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` are `/dev/null`, and
+  `GIT_CONFIG_NOSYSTEM` and `GIT_ATTR_NOSYSTEM` are 1. `GIT_CONFIG_GLOBAL`
+  needs git 2.32.
+- `core.attributesFile` is `/dev/null`, so no attributes file outside the
+  repository selects a driver.
+- `maintenance.auto` is false, so no background maintenance outlives the
+  request.
+- The parent reads 7 values with the user's configuration and gives them to
+  git with `-c`: `user.name`, `user.email`, `author.name`, `author.email`,
+  `committer.name`, `committer.email` and `core.excludesFile`. A value of the
+  repository wins. None of them names a program.
+
+So no `filter`, `diff`, `textconv`, `merge` or signing program of the user or
+the system runs. A driver that a tracked `.gitattributes` names and that only
+the user configures has no effect. Two effects for the user:
+
+- A commit of the broker is not signed when only the user configuration asks
+  for a signature.
+- Git LFS that is set up with `git lfs install` (user configuration) does not
+  run: a commit stores the raw file and not a pointer. Use
+  `git lfs install --local`, or commit such a file outside the broker.
+
+Residual, trusted configuration: the configuration of the repository stays
+in use, with each driver that it names (`filter.<name>`, `diff.<name>`,
+`merge.<name>`), `gpg.program`, and each file that it includes. A tracked
+`.gitattributes` can select such a driver, and the driver then reads worktree
+content outside the sandbox. The reason to trust it: a pane with a broker
+cannot write `.git/config` (write deny on the git common directory, and
+Claude Code denies it too), so the operator wrote it, and a project with
+such a driver needs it to make correct commits. Do not include a file that
+a pane can write from the configuration of the repository. An agy pane can
+write it (R11).
+
+### Time limits and shutdown
+
+- Each local git of the broker has a limit of 120 s, and the push has 10
+  minutes. Each git is the leader of its own process group. At the limit the
+  parent sends SIGTERM to the group, waits at most 2 s, sends SIGKILL to the
+  group, and refuses the request. SIGTERM comes first so that git removes
+  its lock files.
+- The end of the agent sets a stop flag. A git that runs is stopped in the
+  same way, a wait for the land lock or the push lock ends in 500 ms, and no
+  further git starts. The reply is "the broker stops".
+- The limit is for 1 git, not for 1 request. A land holds the land lock for
+  at most 9 git commands, so at most 18 minutes, which is below the 30
+  minutes after which a lock is stale.
+
+Residual: a process that leaves the process group of git is not stopped. It
+cannot hold the request longer than the limit. A worktree branch can stay
+when the parent stops during `worktree_new`. An unsandboxed finish still
+pushes while it holds the land lock.
+
+### Claim check under the land lock
+
+`land_advance` reads the task again under the land lock, directly before the
+ref update. It refuses when the worker does not own the task, when the task
+is done or cancelled, and when the task is in another attempt.
+
+Residual: the check and the ref update are 2 steps. A claim that ends in the
+few milliseconds between them does not stop the land. The parent holds no
+ledger transaction during the git command, because a slow git would then
+stop every ledger write.
 
 ### Marker check of `rebase_continue`
 
@@ -996,8 +1070,10 @@ case and for another worktree.
 - A pane with a broker cannot make a scratch worktree.
 - If the reply of `land_advance` is lost after the land, finish reports an
   error. Run finish again.
-- When the agent exits during a request, the parent waits for that request.
-  `land_advance` can wait 3600 s for the land lock.
+- When the agent exits during a request, the parent stops that request (see
+  "Time limits and shutdown").
+- `land_advance` can wait 3600 s for the land lock, and then 3600 s for the
+  push lock.
 - A killed parent leaves its socket file. The next start of the same record
   removes it.
 - A `full` pane can still write the ledger (R4), so the threat "a pane forges
@@ -1018,6 +1094,11 @@ The design seams and their tests:
   `a_push_goes_only_to_a_remote_that_the_repository_names`,
   `a_push_to_a_remote_that_runs_a_command_is_refused`,
   `a_failed_push_gives_the_text_of_git`.
+- Git configuration: `taskledger/git.rs` `tests` with `_of_the_user_` in the
+  name, and `messaging/broker.rs`
+  `no_driver_of_the_user_runs_in_a_rebase_that_stops_and_continues`.
+- Time limits, push order, shutdown and the claim check:
+  `messaging/broker.rs` `ledger_tests`.
 - Server: `messaging/report.rs` and `messaging/broker.rs` `tests`.
 - Claude overlay: `harness/claude.rs`
   `a_broker_opens_only_its_socket_and_closes_the_git_folder_for_writes`.

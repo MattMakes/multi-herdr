@@ -147,7 +147,7 @@ fn read_request(stream: &UnixStream, limit: Duration) -> std::io::Result<Vec<u8>
 }
 
 #[cfg(unix)]
-pub(super) type Answer = dyn Fn(std::io::Result<Vec<u8>>) -> String + Send;
+pub(super) type Answer = dyn Fn(std::io::Result<Vec<u8>>, &Arc<AtomicBool>) -> String + Send;
 
 #[cfg(unix)]
 fn require_short(path: &Path) -> Result<()> {
@@ -163,11 +163,11 @@ fn require_short(path: &Path) -> Result<()> {
 }
 
 #[cfg(unix)]
-fn serve_one(stream: UnixStream, answer: &Answer) {
+fn serve_one(stream: UnixStream, answer: &Answer, stop: &Arc<AtomicBool>) {
     if stream.set_nonblocking(false).is_err() {
         return;
     }
-    let mut text = answer(read_request(&stream, READ_TIMEOUT));
+    let mut text = answer(read_request(&stream, READ_TIMEOUT), stop);
     text.push('\n');
     let _ = stream.set_write_timeout(Some(READ_TIMEOUT));
     let _ = (&stream).write_all(text.as_bytes());
@@ -185,7 +185,7 @@ impl Server {
     pub fn start(path: PathBuf, report_to: Option<String>, exec: Box<Executor>) -> Result<Server> {
         Server::serve(
             path,
-            Box::new(move |line| {
+            Box::new(move |line, _stop| {
                 let reply = match line {
                     Ok(line) => handle(&line, report_to.as_deref(), exec.as_ref()),
                     Err(e) => Reply::refused(format!("reading the request: {e}")),
@@ -212,7 +212,7 @@ impl Server {
         let thread = std::thread::spawn(move || {
             while !flag.load(Ordering::SeqCst) {
                 match listener.accept() {
-                    Ok((stream, _)) => serve_one(stream, answer.as_ref()),
+                    Ok((stream, _)) => serve_one(stream, answer.as_ref(), &flag),
                     Err(_) => std::thread::sleep(ACCEPT_WAIT),
                 }
             }

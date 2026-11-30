@@ -1,12 +1,15 @@
 use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
+use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 use horch_marketplace::git::{GitOutput, GitRunner};
 
-use crate::runtime::EnvSource;
+use crate::runtime::{process, EnvSource};
 use crate::vcs::network::{self, STALL_KEYS};
 
 const HARDENED_ENV: [&str; 10] = [
@@ -86,6 +89,156 @@ const CONFLICT_START: &str = "+<<<<<<<";
 
 const CONFLICT_END: &str = "+>>>>>>>";
 
+const LOCAL_LIMIT: Duration = Duration::from_secs(2 * 60);
+
+const TERM_WAIT: Duration = Duration::from_secs(2);
+
+const REAP_WAIT: Duration = Duration::from_secs(5);
+
+const POLL: Duration = Duration::from_millis(10);
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static LIMIT: std::cell::Cell<Option<Duration>> =
+        const { std::cell::Cell::new(None) };
+}
+
+pub(crate) fn limit_of(args: &[&str]) -> Duration {
+    #[cfg(test)]
+    if let Some(limit) = LIMIT.with(std::cell::Cell::get) {
+        return limit;
+    }
+    if args.first() == Some(&"push") {
+        return network::bound(args);
+    }
+    LOCAL_LIMIT
+}
+
+pub type Stop = Arc<AtomicBool>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pipe {
+    Stdout,
+    Stderr,
+}
+
+struct Running {
+    child: Child,
+    closed: mpsc::Receiver<(Pipe, Vec<u8>)>,
+    stdout: Option<Vec<u8>>,
+    stderr: Option<Vec<u8>>,
+}
+
+fn read_to_the_end(
+    pipe: Pipe,
+    source: Option<impl Read + Send + 'static>,
+    closed: &mpsc::Sender<(Pipe, Vec<u8>)>,
+) {
+    let closed = closed.clone();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(mut source) = source {
+            let _ = source.read_to_end(&mut bytes);
+        }
+        let _ = closed.send((pipe, bytes));
+    });
+}
+
+impl Running {
+    fn start(mut cmd: Command) -> std::io::Result<Running> {
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+        let mut child = cmd.spawn()?;
+        let (sender, closed) = mpsc::channel();
+        read_to_the_end(Pipe::Stdout, child.stdout.take(), &sender);
+        read_to_the_end(Pipe::Stderr, child.stderr.take(), &sender);
+        Ok(Running {
+            child,
+            closed,
+            stdout: None,
+            stderr: None,
+        })
+    }
+
+    fn drained(&mut self) -> bool {
+        if self.stdout.is_none() || self.stderr.is_none() {
+            match self.closed.recv_timeout(POLL) {
+                Ok((Pipe::Stdout, bytes)) => self.stdout = Some(bytes),
+                Ok((Pipe::Stderr, bytes)) => self.stderr = Some(bytes),
+                Err(_) => {}
+            }
+        }
+        self.stdout.is_some() && self.stderr.is_some()
+    }
+
+    fn ended(&mut self) -> std::io::Result<Option<Out>> {
+        if !self.drained() {
+            return Ok(None);
+        }
+        let status = process::wait_until(&mut self.child, Instant::now() + POLL, POLL)?;
+        Ok(status.map(|status| Out {
+            ok: status.success(),
+            stdout: text_of(self.stdout.take()),
+            stderr: text_of(self.stderr.take()),
+        }))
+    }
+
+    fn stop(&mut self) {
+        terminate_group(&self.child);
+        let until = Instant::now() + TERM_WAIT;
+        while Instant::now() < until && !self.drained() {}
+        process::kill_group(&mut self.child);
+        let _ = process::wait_until(&mut self.child, Instant::now() + REAP_WAIT, POLL);
+    }
+}
+
+fn text_of(bytes: Option<Vec<u8>>) -> String {
+    let bytes = bytes.unwrap_or_default();
+    String::from_utf8_lossy(&bytes).trim_end().to_string()
+}
+
+#[cfg(unix)]
+fn terminate_group(child: &Child) {
+    // SAFETY: killpg takes plain integers, and the child is not reaped yet.
+    unsafe { libc::killpg(child.id() as libc::pid_t, libc::SIGTERM) };
+}
+
+#[cfg(not(unix))]
+fn terminate_group(_child: &Child) {}
+
+fn bounded(mut cmd: Command, args: &[&str], stop: &AtomicBool) -> Result<Out> {
+    let limit = limit_of(args);
+    let name = || format!("git {}", args.join(" "));
+    if stop.load(Ordering::SeqCst) {
+        bail!("the broker stops, and {} did not run", name());
+    }
+    cmd.args(args);
+    let mut running = Running::start(cmd).with_context(|| format!("running {}", name()))?;
+    let end = Instant::now() + limit;
+    loop {
+        if let Some(out) = running.ended()? {
+            return Ok(out);
+        }
+        let stops = stop.load(Ordering::SeqCst);
+        if !stops && Instant::now() < end {
+            continue;
+        }
+        let pid = running.child.id();
+        running.stop();
+        if stops {
+            bail!("the broker stops, and it stopped {} (PID {pid})", name());
+        }
+        bail!(
+            "{} ran past its limit of {} s, and horch stopped it (PID {pid})",
+            name(),
+            limit.as_secs()
+        );
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Git {
     runner: GitRunner,
@@ -100,6 +253,7 @@ struct Hardened {
     hooks: PathBuf,
     env: Vec<(&'static str, OsString)>,
     carried: Vec<String>,
+    stop: Stop,
 }
 
 #[derive(Debug, Clone)]
@@ -155,8 +309,15 @@ fn config_pairs(listed: &str) -> Vec<String> {
 }
 
 impl Hardened {
-    fn new(bin: &Path, root: &Path, hooks: &Path, env: &dyn EnvSource) -> Result<Hardened> {
+    fn new(
+        bin: &Path,
+        root: &Path,
+        hooks: &Path,
+        env: &dyn EnvSource,
+        stop: Stop,
+    ) -> Result<Hardened> {
         let mut made = Hardened::with_the_repository_only(root, hooks, env)?;
+        made.stop = stop;
         made.carried = made.user_values(bin)?;
         Ok(made)
     }
@@ -184,6 +345,7 @@ impl Hardened {
                 .filter_map(|k| env.var_os(k).map(|v| (*k, v)))
                 .collect(),
             carried: Vec::new(),
+            stop: Stop::default(),
         })
     }
 
@@ -296,17 +458,8 @@ impl Hardened {
         Ok(cmd)
     }
 
-    fn spawn(&self, mut cmd: Command, args: &[&str]) -> Result<Out> {
-        let out = cmd
-            .args(args)
-            .stdin(Stdio::null())
-            .output()
-            .with_context(|| format!("running git {}", args.join(" ")))?;
-        Ok(Out {
-            ok: out.status.success(),
-            stdout: String::from_utf8_lossy(&out.stdout).trim_end().to_string(),
-            stderr: String::from_utf8_lossy(&out.stderr).trim_end().to_string(),
-        })
+    fn spawn(&self, cmd: Command, args: &[&str]) -> Result<Out> {
+        bounded(cmd, args, &self.stop)
     }
 
     fn has_submodule(&self, bin: &Path, place: &Place) -> Result<bool> {
@@ -354,7 +507,7 @@ impl Hardened {
         let refs = format!("refs/heads/{branch}:refs/heads/{branch}");
         let mut args = PUSH.to_vec();
         args.extend([remote, &refs]);
-        network_out(network::bounded(cmd, &args))
+        self.spawn(cmd, &args)
     }
 
     fn undo_submodules(&self, bin: &Path, dir: &Path) -> Result<()> {
@@ -435,10 +588,19 @@ impl Git {
         root: &Path,
         hooks: &Path,
         env: &dyn EnvSource,
+        stop: Stop,
     ) -> Result<Git> {
         let runner = GitRunner::new(bin);
-        let hardened = Some(Hardened::new(runner.bin(), root, hooks, env)?);
+        let hardened = Some(Hardened::new(runner.bin(), root, hooks, env, stop)?);
         Ok(Git { runner, hardened })
+    }
+
+    pub(crate) fn require_running(&self) -> Result<()> {
+        let stop = self.hardened.as_ref().map(|h| &h.stop);
+        if stop.is_some_and(|s| s.load(Ordering::SeqCst)) {
+            bail!("the broker stops");
+        }
+        Ok(())
     }
 
     pub fn try_run(&self, dir: &Path, args: &[&str]) -> Result<Out> {
@@ -718,6 +880,10 @@ mod tests {
             .with("HOME", home)
     }
 
+    fn hardened(root: &Path, top: &Path, env: &dyn EnvSource) -> Result<Git> {
+        Git::hardened("git", root, &top.join("hooks"), env, Stop::default())
+    }
+
     fn set_identity(git: &Git, dir: &Path) {
         for (k, v) in [
             ("user.name", "t"),
@@ -744,7 +910,7 @@ mod tests {
         plain
             .run(&root, &["worktree", "add", "-q", "-b", "feat", &path])
             .unwrap();
-        let hard = Git::hardened("git", &root, &top.join("hooks"), &env()).unwrap();
+        let hard = hardened(&root, &top, &env()).unwrap();
         World {
             _tmp: tmp,
             top,
@@ -808,7 +974,7 @@ mod tests {
             script(&program, &marker);
             let env = env_of(&path.to_string_lossy());
             Home {
-                git: Git::hardened("git", &w.root, &w.top.join("hooks"), &env).unwrap(),
+                git: hardened(&w.root, &w.top, &env).unwrap(),
                 path,
                 marker,
                 program: program.to_string_lossy().into_owned(),
@@ -937,7 +1103,7 @@ mod tests {
     fn author(w: &World, home: &Home) -> String {
         std::fs::write(w.wt.join("a.txt"), "a\n").unwrap();
         let env = env_of(&home.path.to_string_lossy());
-        let git = Git::hardened("git", &w.root, &w.top.join("hooks"), &env).unwrap();
+        let git = hardened(&w.root, &w.top, &env).unwrap();
         git.commit_paths(&w.wt, "m", &["a.txt".to_string()])
             .unwrap();
         let format = "--format=%an <%ae> %cn <%ce>";
@@ -1000,7 +1166,7 @@ mod tests {
         std::fs::write(home.path.join("ignored"), "*.swp\n").unwrap();
         std::fs::write(w.wt.join("a.swp"), "a\n").unwrap();
         let env = env_of(&home.path.to_string_lossy());
-        let git = Git::hardened("git", &w.root, &w.top.join("hooks"), &env).unwrap();
+        let git = hardened(&w.root, &w.top, &env).unwrap();
 
         assert!(git.dirty(&w.wt).unwrap().is_empty());
     }
@@ -1115,7 +1281,7 @@ mod tests {
     fn a_main_checkout_without_a_git_folder_is_refused() {
         let w = world();
 
-        let made = Git::hardened("git", &w.wt, &w.top.join("hooks"), &env());
+        let made = hardened(&w.wt, &w.top, &env());
 
         assert!(made.is_err());
     }
@@ -1344,7 +1510,7 @@ mod tests {
         let root = top.join("repo");
         let wt = root.join(".worktrees").join("T1-x");
         let process = crate::runtime::ProcessEnv;
-        let hard = Git::hardened("git", &root, &top.join("hooks"), &process).unwrap();
+        let hard = hardened(&root, &top, &process).unwrap();
         std::fs::write(wt.join("a.txt"), "a\n").unwrap();
         hard.commit_paths(&wt, "m", &["a.txt".to_string()]).unwrap();
         assert_eq!(hard.current_branch(&wt).as_deref(), Some("feat"));

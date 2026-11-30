@@ -12,6 +12,7 @@ use crate::taskledger::model::{Actor, EventKind, StepName, WorktreeStatus};
 use crate::taskledger::sql_words::{word, WORKTREES_OPEN};
 use crate::taskledger::store::Store;
 use crate::taskledger::util::{self, About};
+use crate::vcs::network::PUSH_BOUND;
 
 pub const LAND_LOCK_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 
@@ -26,6 +27,14 @@ pub const MAX_CHECK_TIMEOUT: Duration = Duration::from_secs(24 * 60 * 60);
 const REAP_WAIT: Duration = Duration::from_secs(5);
 
 const LOCK_NOTICE_EVERY: Duration = Duration::from_secs(30);
+
+const STOP_CHECK_EVERY: Duration = Duration::from_millis(500);
+
+const LAND_LOCK: &str = "land";
+
+const PUSH_LOCK: &str = "push";
+
+const MAX_PUSH_TRIES: u32 = 3;
 
 pub const RESOLVE_REBASE: &str = "edit the files and remove the conflict markers, then run \
      horch ledger rebase-continue -- <paths>, or go back with horch ledger rebase-abort";
@@ -349,17 +358,27 @@ fn lock_of_repo(
     holder: &str,
     stale: Duration,
 ) -> Result<crate::fsx::DirLockGuard> {
-    let dir = evidence_root.join("locks");
-    let key = sha_hex(&root.to_string_lossy());
     take_lock(
-        &dir,
-        &format!("land-{}", &key[..16]),
+        &evidence_root.join("locks"),
+        &lock_name(LAND_LOCK, root),
         holder,
         stale,
         LOCK_NOTICE_EVERY,
         lock_wait(),
-        |held_by| eprintln!("horch ledger: waiting for the land lock; {held_by} holds it"),
+        |held_by| {
+            tell_wait(LAND_LOCK, held_by);
+            Ok(())
+        },
     )
+}
+
+fn lock_name(kind: &str, root: &Path) -> String {
+    let key = sha_hex(&root.to_string_lossy());
+    format!("{kind}-{}", &key[..16])
+}
+
+fn tell_wait(kind: &str, held_by: &str) {
+    eprintln!("horch ledger: waiting for the {kind} lock; {held_by} holds it");
 }
 
 fn take_lock(
@@ -369,7 +388,7 @@ fn take_lock(
     stale: Duration,
     every: Duration,
     timeout: Duration,
-    mut notice: impl FnMut(&str),
+    mut notice: impl FnMut(&str) -> Result<()>,
 ) -> Result<crate::fsx::DirLockGuard> {
     let start = std::time::Instant::now();
     loop {
@@ -384,7 +403,7 @@ fn take_lock(
                 let held_by = std::fs::read_to_string(path)
                     .map(|s| s.trim().to_string())
                     .unwrap_or_else(|_| "another process".into());
-                notice(&held_by);
+                notice(&held_by)?;
             }
             Err(e) => return Err(e.into()),
         }
@@ -752,26 +771,43 @@ fn rebase_onto(git: &Git, dir: &Path, target: &str) -> Result<Option<String>> {
 fn fast_forward(cx: &Ctx<'_>, run_branch: &str, new: &str) -> Result<(), Stop> {
     let git = &cx.tools.git;
     let from = git.rev(&cx.root, run_branch)?;
-    match move_run_branch(git, &cx.root, run_branch, &from, new)? {
+    match BranchMove::of(git, &cx.root, run_branch).run(&from, new)? {
         Some(why) => Err(Stop::Red(why)),
         None => Ok(()),
     }
 }
 
-fn move_run_branch(
-    git: &Git,
-    root: &Path,
-    run_branch: &str,
-    from: &str,
-    new: &str,
-) -> Result<Option<String>> {
-    if git.current_branch(root).as_deref() == Some(run_branch) {
-        let ff = git.try_run(root, &["merge", "--ff-only", new])?;
-        return Ok((!ff.ok).then(|| format!("fast-forward of {run_branch} failed: {}", ff.stderr)));
+struct BranchMove<'a> {
+    git: &'a Git,
+    root: &'a Path,
+    run_branch: &'a str,
+    checked_out: bool,
+}
+
+impl<'a> BranchMove<'a> {
+    fn of(git: &'a Git, root: &'a Path, run_branch: &'a str) -> BranchMove<'a> {
+        BranchMove {
+            git,
+            root,
+            run_branch,
+            checked_out: git.current_branch(root).as_deref() == Some(run_branch),
+        }
     }
-    let to = format!("refs/heads/{run_branch}");
-    let cas = git.try_run(root, &["update-ref", &to, new, from])?;
-    Ok((!cas.ok).then(|| format!("{run_branch} moved during the land; run finish again")))
+
+    fn run(&self, from: &str, new: &str) -> Result<Option<String>> {
+        let run_branch = self.run_branch;
+        if self.checked_out {
+            let ff = self.git.try_run(self.root, &["merge", "--ff-only", new])?;
+            return Ok(
+                (!ff.ok).then(|| format!("fast-forward of {run_branch} failed: {}", ff.stderr))
+            );
+        }
+        let to = format!("refs/heads/{run_branch}");
+        let cas = self
+            .git
+            .try_run(self.root, &["update-ref", &to, new, from])?;
+        Ok((!cas.ok).then(|| format!("{run_branch} moved during the land; run finish again")))
+    }
 }
 
 fn require_landable(git: &Git, wt: &WorktreeRow) -> Result<String> {
@@ -919,9 +955,30 @@ pub fn rebase_abort(git: &Git, wt: &WorktreeRow) -> Result<String> {
     require_recorded_branch(git, wt)
 }
 
-fn broker_lock(evidence_root: &Path, wt: &WorktreeRow) -> Result<crate::fsx::DirLockGuard> {
-    let holder = format!("the broker of {} (PID {})", wt.branch, std::process::id());
-    repo_land_lock(evidence_root, Path::new(&wt.repo_root), &holder)
+fn broker_lock(
+    git: &Git,
+    evidence_root: &Path,
+    wt: &WorktreeRow,
+    kind: &str,
+    stale: Duration,
+) -> Result<crate::fsx::DirLockGuard> {
+    let mut told = std::time::Instant::now();
+    take_lock(
+        &evidence_root.join("locks"),
+        &lock_name(kind, Path::new(&wt.repo_root)),
+        &format!("the broker of {} (PID {})", wt.branch, std::process::id()),
+        stale,
+        STOP_CHECK_EVERY,
+        lock_wait(),
+        |held_by| {
+            git.require_running()?;
+            if told.elapsed() >= LOCK_NOTICE_EVERY {
+                told = std::time::Instant::now();
+                tell_wait(kind, held_by);
+            }
+            Ok(())
+        },
+    )
 }
 
 pub(crate) fn landed_at(wt: &WorktreeRow, commit: &str) -> bool {
@@ -935,20 +992,42 @@ pub(crate) fn push_advanced(
     run_branch: &str,
     remote: &str,
 ) -> Result<Out> {
-    let _lock = broker_lock(evidence_root, wt)?;
-    git.push_branch(Path::new(&wt.repo_root), remote, run_branch)
+    let root = Path::new(&wt.repo_root);
+    let stale = lock_stale_age(PUSH_BOUND * MAX_PUSH_TRIES);
+    let _lock = broker_lock(git, evidence_root, wt, PUSH_LOCK, stale)?;
+    for _ in 1..MAX_PUSH_TRIES {
+        let tip = branch_head(git, root, run_branch)?;
+        let out = git.push_branch(root, remote, run_branch)?;
+        if out.ok || branch_head(git, root, run_branch)? == tip {
+            return Ok(out);
+        }
+    }
+    git.push_branch(root, remote, run_branch)
+}
+
+pub struct Advance<'a> {
+    pub store: &'a Store,
+    pub git: &'a Git,
+    pub evidence_root: &'a Path,
+    pub wt: &'a WorktreeRow,
+    pub run_branch: &'a str,
 }
 
 pub fn land_advance(
-    store: &Store,
-    git: &Git,
-    evidence_root: &Path,
-    wt: &WorktreeRow,
-    run_branch: &str,
+    advance: &Advance<'_>,
     tested: &str,
+    still_claimed: impl FnOnce() -> Result<()>,
 ) -> Result<String> {
+    let Advance {
+        store,
+        git,
+        evidence_root,
+        wt,
+        run_branch,
+    } = *advance;
     let root = Path::new(&wt.repo_root);
-    let _lock = broker_lock(evidence_root, wt)?;
+    let stale = lock_stale_age(CHECK_TIMEOUT);
+    let _lock = broker_lock(git, evidence_root, wt, LAND_LOCK, stale)?;
     require_no_rebase(git, Path::new(&wt.path))?;
     let head = require_landable(git, wt)?;
     if tested != head {
@@ -958,7 +1037,9 @@ pub fn land_advance(
     if !git.is_ancestor(root, &base, &head) {
         bail!("{head} is not a fast-forward of {run_branch} at {base}; rebase and check it again");
     }
-    match move_run_branch(git, root, run_branch, &base, &head)? {
+    let branch = BranchMove::of(git, root, run_branch);
+    still_claimed()?;
+    match branch.run(&base, &head)? {
         Some(why) => bail!(why),
         None => record_advanced(store, wt, run_branch, &head)?,
     }
@@ -1955,19 +2036,20 @@ mod tests {
         let env = crate::runtime::MapEnv::default()
             .with("PATH", &std::env::var("PATH").unwrap())
             .with("HOME", "/nonexistent");
-        Git::hardened("git", &w.root, &w._tmp.path().join("hooks"), &env).unwrap()
+        let hooks = w._tmp.path().join("hooks");
+        Git::hardened("git", &w.root, &hooks, &env, Default::default()).unwrap()
     }
 
     #[cfg(unix)]
     fn advance(w: &World, tested: &str) -> Result<String> {
-        land_advance(
-            &w.store,
-            &hard(w),
-            &w.tools.evidence_root,
-            &w.row(),
-            RUN_BRANCH,
-            tested,
-        )
+        let advance = Advance {
+            store: &w.store,
+            git: &hard(w),
+            evidence_root: &w.tools.evidence_root,
+            wt: &w.row(),
+            run_branch: RUN_BRANCH,
+        };
+        land_advance(&advance, tested, || Ok(()))
     }
 
     #[cfg(unix)]
@@ -2102,7 +2184,8 @@ mod tests {
         let take = |holder: &str, timeout: Duration, notice: &mut dyn FnMut(&str)| {
             let stale = Duration::from_secs(3600);
             take_lock(dir.path(), "land-x", holder, stale, every, timeout, |h| {
-                notice(h)
+                notice(h);
+                Ok(())
             })
         };
         let mut held = Some(take("T-3 of w1 (PID 7)", every, &mut |_| {}).unwrap());
