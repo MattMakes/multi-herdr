@@ -18,7 +18,7 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills: [tdd, ui-taste, design-system]
+skills: [tdd, ui-taste, design-system, web-platform-guides]
 available_skills: [codebase-design, ui-prop-tester]
 
 # Playwright drives the page; chrome-devtools inspects what the page actually

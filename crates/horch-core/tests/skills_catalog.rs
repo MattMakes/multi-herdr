@@ -94,6 +94,7 @@ const REPO_ORIGINAL: &[&str] = &[
     "video-render",
     "video-storyboard",
     "video-webgl",
+    "web-platform-guides",
 ];
 
 const PHASES: [Option<Phase>; 5] = [

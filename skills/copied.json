@@ -2263,6 +2263,11 @@
       "verbatim": false
     },
     {
+      "name": "web-platform-guides",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "widgets",
       "copied_files": [
         "SKILL.md",
