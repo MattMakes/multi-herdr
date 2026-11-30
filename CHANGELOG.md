@@ -26,6 +26,36 @@
   now prints the whole error.
 - Fix: `horch ledger worktree new` removes the branch it made when the
   worktree cannot be created.
+- `horch review <file>` is a new terminal tool for the review of a spec or a
+  ticket map. Run it in a pane, select line ranges, add `change`, `question`
+  or `delete` notes, and finish as approved, annotated or dismissed. It writes
+  the notes file and sends the orchestrator 1 mail line with its path. It
+  needs no browser and no network.
+- A sandboxed Claude ledger worker now makes its worktree, commits, resolves a
+  land conflict, lands and pushes with no orchestrator help: its parent process
+  does these git writes for it. The new `horch ledger commit -m <message> --
+  <paths>` is the commit command, and `rebase-continue` and `rebase-abort`
+  handle a conflict. Such a worker has its worktree in a folder of its own
+  outside the project. The parent's git commands read only the repository's
+  configuration, so a signature or Git LFS that is set up only in your user
+  configuration does not apply to these commits. This needs git 2.32 or later.
+  This is a convenience, not a security boundary: a worker with
+  `horch_access: full` can still change the ledger that the parent trusts. agy
+  workers do not have this. Verified on macOS only.
+- The new `web-platform-guides` skill holds 211 short guides to native HTML,
+  CSS and browser APIs, each with its rules, a fallback and dated support
+  data. The `frontend-developer`, `landing-page-builder`, `motion-engineer`
+  and `design-critic` teammates list it.
+- `ui-taste`, `motion-gsap`, `landing-page`, `ui-redesign` and
+  `design-system` now agree with those guides: native dialog, popover and
+  `details` before scripted widgets, CSS scroll timelines before GSAP, and
+  `:user-invalid` for form errors. Look rules do not change, and a project
+  that has shadcn or Radix primitives keeps them.
+- Fix: the complexity check of `horch ledger finish` no longer reports
+  unchanged Rust functions when a task changes 2 or more crates.
+- Fix: `ui-prop-tester` waits for its page to close before it returns, and
+  starts Chrome again, at most 3 times, when Chrome hangs at its start. A
+  Chrome that needs more than 30 seconds to start now fails.
 
 ## v0.5.3 - 2026-11-22
 
