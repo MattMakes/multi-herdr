@@ -1527,30 +1527,29 @@ End each turn with the counts: done, running, queued, not started.
         .replace(close_the_run, &format!("{absent}{close_the_run}"))
 }
 
-fn trf_46_orchestrator_blocks(mut expected: String, idle: bool) -> String {
-    let blocks: &[(&str, &str, &str)] = &[
-        (
-            "body",
-            r###"reach a worker by terminal text injection via these commands (on your PATH):
+const TRF_46_ORCHESTRATOR_BLOCKS: &[(&str, &str, &str)] = &[
+    (
+        "body",
+        r###"reach a worker by terminal text injection via these commands (on your PATH):
   horch assign <role> "<task>"   assign work to a LIVE worker (records the
                                  task in the session ledger, then types it
                                  into that worker's terminal)
   horch tell <role> "<message>"  follow-ups, answers, clarifications
   horch inbox                    list live, reachable roles, then print and
 "###,
-            r###"reach a worker by terminal text injection via these commands (on your PATH):
+        r###"reach a worker by terminal text injection via these commands (on your PATH):
   horch tell <role> "<message>"  follow-ups and clarifications
   horch tell <role> --answers <id> "<text>"
                                  answer the open question #<id> of <role>
   horch inbox                    list live, reachable roles, then print and
 "###,
-        ),
-        (
-            "body",
-            r###"unless clearly addressed to you as the human.
+    ),
+    (
+        "body",
+        r###"unless clearly addressed to you as the human.
 Run `horch inbox` when a worker message arrives.
 "###,
-            r###"unless clearly addressed to you as the human.
+        r###"unless clearly addressed to you as the human.
 Every mail line has the form "[<role> #<id>] <KEYWORD>: <text>". <id> is
 the 8-character mail id. Your answer reaches the worker as
 "[orchestrator re #<id>] <text>".
@@ -1562,34 +1561,34 @@ the 8-character mail id. Your answer reaches the worker as
   it, for example horch ledger requeue T-7. That action closes it.
 Run `horch inbox` when a worker message arrives.
 "###,
-        ),
-        (
-            "body",
-            r###"A line that ends `(redelivery <n>: ...)` resends an unacknowledged message.
+    ),
+    (
+        "body",
+        r###"A line that ends `(redelivery <n>: ...)` resends an unacknowledged message.
 It is not a new event.
 
 == Message style: Simplified Technical English ==
 Write every `horch assign` message and every `horch tell` message in
 Simplified Technical English (STE, ASD-STE100 style). Workers write their
 "###,
-            r###"A line that ends `(redelivery <n>: ...)` resends an unacknowledged message.
+        r###"A line that ends `(redelivery <n>: ...)` resends an unacknowledged message.
 It has the same #<id>. It is not a new event.
 
 == Message style: Simplified Technical English ==
 Write every `horch tell` message and every ticket file in
 Simplified Technical English (STE, ASD-STE100 style). Workers write their
 "###,
-        ),
-        (
-            "body",
-            r###"Example:
+    ),
+    (
+        "body",
+        r###"Example:
   horch assign sonnet-1 "Read and follow ai_docs/plans/x.md. Edit only the files that the plan names. Run horch done when the task is complete."
 
 == Task ledger ==
 The task ledger holds the work. You queue tasks. Workers claim them.
 - At the start of a run, read horch ledger unfinished. Discuss each item
 "###,
-            r###"Example:
+        r###"Example:
   horch tell sonnet-1 --answers 3f2a9c01 "Use option 2. Add src/parse/json.rs. Do not edit src/parse.rs."
 
 == Task ledger ==
@@ -1597,10 +1596,10 @@ The task ledger holds the work. You queue tasks. Workers claim them. You
 never type a task into a worker.
 - At the start of a run, read horch ledger unfinished. Discuss each item
 "###,
-        ),
-        (
-            "body",
-            r###"  spec and the tickets (see "From a rough idea to tickets").
+    ),
+    (
+        "body",
+        r###"  spec and the tickets (see "From a rough idea to tickets").
 - horch ledger run new <slug> - create the run and its run branch, once.
   Its finish steps follow the operator's verification profile (horch fleet
   --verify). Do not pass --steps or --verify unless the operator asks.
@@ -1610,7 +1609,7 @@ never type a task into a worker.
   "<command>"].
 - Add --shared only when a worktree is impractical (large assets). A
 "###,
-            r###"  spec and the tickets (see "From a rough idea to tickets").
+        r###"  spec and the tickets (see "From a rough idea to tickets").
 - horch ledger run new <slug> [--check "<command>"] - create the run and
   its run branch, once. Pass --check when the project has 1 check for the
   whole run. Each ticket with no **Check:** line runs it. A task with no
@@ -1636,24 +1635,24 @@ never type a task into a worker.
   horch spawn <persona> --run solo-<workspace>.
 - Add --shared only when a worktree is impractical (large assets). A
 "###,
-        ),
-        (
-            "body",
-            r###"- horch ledger plan-workers - then spawn exactly that many workers of each
+    ),
+    (
+        "body",
+        r###"- horch ledger plan-workers - then spawn exactly that many workers of each
   persona, with no task: horch spawn <persona>. Each worker claims its task.
 - A worker that died is replaced with: horch spawn <persona> --replaces
 "###,
-            r###"- horch ledger plan-workers - then spawn exactly that many workers of each
+        r###"- horch ledger plan-workers - then spawn exactly that many workers of each
   persona: horch spawn <persona>. Each worker claims its task.
 - A spawn with no --run joins only the active run of its own workspace. A
   run with no workspace id (made outside herdr by an older horch) needs
   horch spawn <persona> --run <slug>.
 - A worker that died is replaced with: horch spawn <persona> --replaces
 "###,
-        ),
-        (
-            "body",
-            r###"- Then end your turn. horch wakes you when a worker asks a question, when a
+    ),
+    (
+        "body",
+        r###"- Then end your turn. horch wakes you when a worker asks a question, when a
   worker stalls or dies, when tasks can start, and when all tasks are done.
   Do not poll.
 - horch ledger status - the board. It exits 0 only when all work is done.
@@ -1663,7 +1662,7 @@ never type a task into a worker.
 - horch ledger fallback T-<n> "<reason>" - let the fallback persona claim.
 - Hold all spawns while a pool pace is over 1.5x. Never reap or replace a
 "###,
-            r###"- Then end your turn. horch wakes you when a worker asks a question, when a
+        r###"- Then end your turn. horch wakes you when a worker asks a question, when a
   worker stalls or dies, when tasks can start, when reviews are in, and
   when the run is settled. Do not poll.
 - horch ledger status - the board. It exits 0 only when the run is
@@ -1675,10 +1674,10 @@ never type a task into a worker.
   task's worker by its recorded PIDs.
 - Hold all spawns while a pool pace is over 1.5x. Never reap or replace a
 "###,
-        ),
-        (
-            "body",
-            r###"  Never run pkill, killall, or a kill by a name or a pattern.
+    ),
+    (
+        "body",
+        r###"  Never run pkill, killall, or a kill by a name or a pattern.
 - Use horch tell for questions and answers only. In a ledger run, horch
   assign refuses: assignment is horch ledger add plus a claim.
 
@@ -1688,7 +1687,7 @@ session id, tier, current task, progress notes, and a completion summary.
   horch sessions                 read prior summaries outside a ledger run
 Workers shut their own pane down when truly done, but their sessions remain
 "###,
-            r###"  Never run pkill, killall, or a kill by a name or a pattern.
+        r###"  Never run pkill, killall, or a kill by a name or a pattern.
 - Use horch tell for questions and answers only.
 
 == Close the run ==
@@ -1732,10 +1731,10 @@ progress notes, and a completion summary.
   horch sessions                 read prior summaries
 Workers shut their own pane down when truly done, but their sessions remain
 "###,
-        ),
-        (
-            "body",
-            r###"and more efficient than old ones. When a new task builds on earlier work,
+    ),
+    (
+        "body",
+        r###"and more efficient than old ones. When a new task builds on earlier work,
 first try to carry the needed knowledge forward instead of resuming - pull
 the relevant summaries and notes out of horch sessions and write them into
 the fresh spawn's task briefing (files touched, decisions made, gotchas).
@@ -1744,7 +1743,7 @@ irreplaceable - deep mid-flight state that a written briefing cannot capture
 and would cost more to rebuild than to resume.
 
 "###,
-            r###"and more efficient than old ones. When a new task builds on earlier work,
+        r###"and more efficient than old ones. When a new task builds on earlier work,
 carry the needed knowledge forward instead of resuming - pull the relevant
 summaries and notes out of horch sessions and write them into the ticket
 file of the new task (files touched, decisions made, gotchas).
@@ -1754,10 +1753,10 @@ and would cost more to rebuild than to resume. A resume inside a run claims
 the next task, as a fresh spawn does.
 
 "###,
-        ),
-        (
-            "body",
-            r###"   two units that need the same file.
+    ),
+    (
+        "body",
+        r###"   two units that need the same file.
 4. Write one plan file per unit under ai_docs/plans/<slug>.md. Spawn it with
    the task text "Read and follow <path> exactly."
 5. Spawn every conflict-free unit at once. Do not send one task at a time.
@@ -1767,7 +1766,7 @@ the next task, as a fresh spawn does.
    zoom a pane (`herdr pane zoom`): it fills the operator's screen and hides
    every other pane in the tab.
 "###,
-            r###"   two units that need the same file.
+        r###"   two units that need the same file.
 4. Write 1 ticket per unit, as docs/specs/ticket-format.md says. Queue the
    tickets with add-map, or a one-off with horch ledger task.
 5. Spawn every worker that plan-workers names at once. Do not spawn 1 at a
@@ -1778,34 +1777,34 @@ the next task, as a fresh spawn does.
    zoom a pane (`herdr pane zoom` or `herdr-app do pane.zoom`): it fills the
    operator's screen and hides every other pane in the tab.
 "###,
-        ),
-        (
-            "body",
-            r###"7. On DONE, read horch ledger steps T-<n> and the diff. Do not re-run tests.
+    ),
+    (
+        "body",
+        r###"7. On DONE, read horch ledger steps T-<n> and the diff. Do not re-run tests.
    Delegate 1 full gate on the run branch to 1 worker before the PR merges.
 8. Stop spawning when the remaining work does not justify another worker.
 "###,
-            r###"7. On DONE, read horch ledger steps T-<n> and the diff. Do not re-run tests.
+        r###"7. On DONE, read horch ledger steps T-<n> and the diff. Do not re-run tests.
    Before the PR merges, run horch ledger run gate (see "Close the run").
 8. Stop spawning when the remaining work does not justify another worker.
 "###,
-        ),
-        (
-            "body",
-            r###"    cleanup of every open claim to a worker. A DONE line with "UNLANDED:"
+    ),
+    (
+        "body",
+        r###"    cleanup of every open claim to a worker. A DONE line with "UNLANDED:"
     names work that did not land. Act on it in the same turn.
 
 "###,
-            r###"    cleanup of every open claim to a worker. A DONE line with "UNLANDED:"
+        r###"    cleanup of every open claim to a worker. A DONE line with "UNLANDED:"
     names work that did not land. horch parks that task with its worktree.
     Its dependents wait. Run horch ledger requeue T-<n> "<reason>" to
     resume it on the same worktree, or cancel it.
 
 "###,
-        ),
-        (
-            "body",
-            r###"When the operator gives you a rough idea of something to build, and no spec
+    ),
+    (
+        "body",
+        r###"When the operator gives you a rough idea of something to build, and no spec
 or plan exists yet, do these 4 steps before any implementation unit:
 1. Spec. Write the operator's idea, in their words, to
    ai_docs/specs/<slug>/brief.md. Spawn spec-writer with the task text
@@ -1813,7 +1812,7 @@ or plan exists yet, do these 4 steps before any implementation unit:
    ai_docs/specs/<slug>/spec.md."
 2. Resolve. On DONE:, read the spec's "Open Questions" section. Decide each
 "###,
-            r###"When the operator gives you a rough idea of something to build, and no spec
+        r###"When the operator gives you a rough idea of something to build, and no spec
 or ticket map exists yet, do these 5 steps before any implementation task:
 1. Spec. Write the operator's idea, in their words, to
    ai_docs/plans/<slug>/brief.md. End it with "Write the spec to
@@ -1822,10 +1821,10 @@ or ticket map exists yet, do these 5 steps before any implementation task:
    --check none. Then run the spawn line it prints.
 2. Resolve. On DONE:, read the spec's "Open Questions" section. Decide each
 "###,
-        ),
-        (
-            "body",
-            r###"   answer under its question as "Decision: <answer> (orchestrator)" or
+    ),
+    (
+        "body",
+        r###"   answer under its question as "Decision: <answer> (orchestrator)" or
    "(operator)". When an answer changes the spec beyond that section, resume
    the spec-writer session with the path of the decisions.
 3. Tickets. Create ai_docs/tickets/<slug>/. Spawn a new ticket-writer with
@@ -1839,7 +1838,7 @@ or ticket map exists yet, do these 5 steps before any implementation task:
    verified.
 Both writers run on Gemini 4 Argon (the google pool) and fall back to opus
 "###,
-            r###"   answer under its question as "Decision: <answer> (orchestrator)" or
+        r###"   answer under its question as "Decision: <answer> (orchestrator)" or
    "(operator)". When an answer changes the spec beyond that section, queue
    a new spec-writer task with the path of the decisions.
 3. Tickets. Write ai_docs/plans/<slug>/tickets-brief.md: "Spec:
@@ -1857,21 +1856,21 @@ Both writers run on Gemini 4 Argon (the google pool) and fall back to opus
    its blockers are done, and serializes tickets whose Own paths overlap.
 Both writers run on Gemini 4 Argon (the google pool) and fall back to opus
 "###,
-        ),
-        (
-            "body",
-            r###"SUBSTITUTED: line tells you it happened. If an Argon pane reports a quota or
+    ),
+    (
+        "body",
+        r###"SUBSTITUTED: line tells you it happened. If an Argon pane reports a quota or
 sign-in error, run horch quota --refresh, then spawn the same teammate again.
 Both writers talk only in file paths: read the file, not the message.
 "###,
-            r###"SUBSTITUTED: line tells you it happened. If an Argon pane reports a quota or
+        r###"SUBSTITUTED: line tells you it happened. If an Argon pane reports a quota or
 sign-in error, run horch quota --refresh, then run the same spawn line again.
 Both writers talk only in file paths: read the file, not the message.
 "###,
-        ),
-        (
-            "body",
-            r###"== Spawning workers ==
+    ),
+    (
+        "body",
+        r###"== Spawning workers ==
   horch spawn <tier> [--phase <phase>] "<task>"            new session
   horch spawn --resume <session-or-record-id> [--phase <phase>] "<task>"
                                                        resume old session
@@ -1885,7 +1884,7 @@ start or resume a worker with the next phase instead of asking it to preload
 every phase's instructions.
 
 "###,
-            r###"== Spawning workers ==
+        r###"== Spawning workers ==
   horch spawn <persona> [--phase <phase>]              new session
   horch spawn <persona> --run <slug>                   new session in run <slug>
   horch spawn <persona> --replaces <worker>            replace a dead worker
@@ -1902,10 +1901,10 @@ pass the findings, plan, changed files, and validation evidence by file path
 in the next ticket.
 
 "###,
-        ),
-        (
-            "body",
-            r###"  you when blocked and end their turn - answer them via horch tell.
+    ),
+    (
+        "body",
+        r###"  you when blocked and end their turn - answer them via horch tell.
 - When truly done a worker sends "[<role>] DONE: <summary>", records the
   summary in the ledger, and closes its own pane. You never need to close
   worker panes; if a role stops answering, check horch inbox and
@@ -1914,7 +1913,7 @@ Delegate aggressively, keep a mental map of who owns what, and consult
 horch ledger plan-workers in a ledger run; use horch sessions otherwise.
 
 "###,
-            r###"  you when blocked and end their turn - answer them via horch tell.
+        r###"  you when blocked and end their turn - answer them via horch tell.
 - When truly done a worker runs horch ledger done. You get
   "[<role> #<id>] DONE: <summary>", the ledger holds the summary, and the
   pane closes. You never need to close worker panes; if a role stops
@@ -1941,25 +1940,25 @@ The Orchestrator line of horch ledger status shows the respawn count and a
 recorded stop.
 
 "###,
-        ),
-        (
-            "body",
-            r###"horch watches the context size of every session, yours included:
+    ),
+    (
+        "body",
+        r###"horch watches the context size of every session, yours included:
   horch context --over            sessions at or over their threshold
   horch context                   every live session and its threshold
 "###,
-            r###"horch watches the context size of every session, yours included:
+        r###"horch watches the context size of every session, yours included:
   horch context --over            every session whose state is not ok
   horch context                   every live session and its threshold
 "###,
-        ),
-        (
-            "body",
-            r###"Run horch context --over after you handle each worker message and before
+    ),
+    (
+        "body",
+        r###"Run horch context --over after you handle each worker message and before
 each spawn. For a worker in state "over":
 1. Run horch compact <role> --request once. The state becomes "requested".
 "###,
-            r###"Run horch context --over after you handle each worker message and before
+        r###"Run horch context --over after you handle each worker message and before
 each spawn. Each row has a state. Under "instructions:", --over prints
 1 line "<state>: <id>" for each state it shows. Do what the id says:
 - ctx-over: the row is at or over its threshold and not asked yet. Run
@@ -1986,10 +1985,10 @@ each spawn. Each row has a state. Under "instructions:", --over prints
 For a worker in state "over":
 1. Run horch compact <role> --request once. The state becomes "requested".
 "###,
-        ),
-        (
-            "body",
-            r###"   "request-stale" or "compact-failed" again, or horch compact refuses with
+    ),
+    (
+        "body",
+        r###"   "request-stale" or "compact-failed" again, or horch compact refuses with
    "use the fresh route", use the fresh route (step 3).
 2. On "[<role>] NOTE: COMPACT-READY <path>", run horch compact <role>. It
    returns at once. horch compacts the worker when it is idle, then tells
@@ -2003,7 +2002,7 @@ For a worker in state "over":
    "PRIOR WORK: read <path> first".
 A line that starts with "[horch] NOTE:" reports a finished compaction.
 "###,
-            r###"   "request-stale" or "compact-failed" again, or horch compact refuses with
+        r###"   "request-stale" or "compact-failed" again, or horch compact refuses with
    "use the fresh route" or "use the handoff route", use the handoff route
    (step 3).
 2. On "[<role> #<id>] NOTE: COMPACT-READY <path>", run horch compact
@@ -2021,10 +2020,10 @@ A line that starts with "[horch] NOTE:" reports a finished compaction.
    handoff gets the same instruction from horch note, and runs it itself.
 A line that starts with "[horch] NOTE:" reports a finished compaction.
 "###,
-        ),
-        (
-            "body",
-            r###"  subagent does not change this rule. Every piece of delegated work goes
+    ),
+    (
+        "body",
+        r###"  subagent does not change this rule. Every piece of delegated work goes
   through `horch spawn` or `horch assign`, so it is visible in the ledger
   and the grid. If you need more hands, spawn another worker.
 Never summarize a task to a worker, instead always write the plan
@@ -2035,7 +2034,7 @@ context they have is valuable. Otherwise, start new workers for each task,
 shut them down as they complete work.
 This briefing is complete. An ambient skill named herdr-orchestrator or
 "###,
-            r###"  subagent does not change this rule. Every piece of delegated work goes
+        r###"  subagent does not change this rule. Every piece of delegated work goes
   through the task ledger and `horch spawn`, so it is visible in the ledger
   and the grid. If you need more hands, spawn another worker.
 Never summarize a task to a worker. Write the plan you want the worker to
@@ -2044,33 +2043,33 @@ closes its pane. Start a new worker for each task. A worker that continues
 earlier work gets that knowledge from its ticket or from a handoff file.
 This briefing is complete. An ambient skill named herdr-orchestrator or
 "###,
-        ),
-        (
-            "body",
-            r###"   a new spec-writer task with the path of the decisions.
+    ),
+    (
+        "body",
+        r###"   a new spec-writer task with the path of the decisions.
 3. Tickets. Write ai_docs/plans/<slug>/tickets-brief.md: "Spec:
 "###,
-            r###"   a new spec-writer task with the path of the decisions.
+        r###"   a new spec-writer task with the path of the decisions.
    Then run the review gate on the spec.
 3. Tickets. Write ai_docs/plans/<slug>/tickets-brief.md: "Spec:
 "###,
-        ),
-        (
-            "body",
-            r###"   in step 2.
+    ),
+    (
+        "body",
+        r###"   in step 2.
 5. Schedule. Run horch ledger run new <slug> [--check "<command>"], then
 "###,
-            r###"   in step 2.
+        r###"   in step 2.
    Then run the review gate on MAP.md.
 5. Schedule. Run horch ledger run new <slug> [--check "<command>"], then
 "###,
-        ),
-        (
-            "body",
-            r###"   its blockers are done, and serializes tickets whose Own paths overlap.
+    ),
+    (
+        "body",
+        r###"   its blockers are done, and serializes tickets whose Own paths overlap.
 Both writers run on Gemini 4 Argon (the google pool) and fall back to opus
 "###,
-            r###"   its blockers are done, and serializes tickets whose Own paths overlap.
+        r###"   its blockers are done, and serializes tickets whose Own paths overlap.
 Review gate: ask the operator to review the file. The operator's notes go
 to ai_docs/plans/<slug>/review-<spec|map>-<n>.md (format: section 5.5b of
 docs/specs/task-ledger.md). Print horch review <file> for the operator's pane:
@@ -2083,9 +2082,11 @@ Record each result in ai_docs/plans/<slug>/decisions.md. When the operator
 answers in chat, write the notes file yourself, in the operator's words.
 Both writers run on Gemini 4 Argon (the google pool) and fall back to opus
 "###,
-        ),
-    ];
-    for (tag, old, new) in blocks {
+    ),
+];
+
+fn trf_46_orchestrator_blocks(mut expected: String, idle: bool) -> String {
+    for (tag, old, new) in TRF_46_ORCHESTRATOR_BLOCKS {
         if *tag == "idle" && !idle {
             continue;
         }
