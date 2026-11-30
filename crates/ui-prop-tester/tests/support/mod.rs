@@ -216,6 +216,12 @@ pub struct ExternalChrome {
 
 impl ExternalChrome {
     pub fn launch(executable: &Path) -> ExternalChrome {
+        (0..3)
+            .find_map(|_| ExternalChrome::start(executable))
+            .expect("the external browser reports its debugging address")
+    }
+
+    fn start(executable: &Path) -> Option<ExternalChrome> {
         let profile = tempfile::tempdir().expect("profile directory");
         let mut command = Command::new(executable);
         command
@@ -248,21 +254,21 @@ impl ExternalChrome {
                 }
             }
         });
-        let websocket_url = receiver
-            .recv_timeout(Duration::from_secs(90))
-            .expect("the external browser reports its debugging address");
-        let authority = websocket_url
+        let mut chrome = ExternalChrome {
+            child,
+            _profile: profile,
+            websocket_url: String::new(),
+            http_url: String::new(),
+        };
+        chrome.websocket_url = receiver.recv_timeout(Duration::from_secs(30)).ok()?;
+        let authority = chrome
+            .websocket_url
             .trim_start_matches("ws://")
             .split('/')
             .next()
-            .unwrap_or_default()
-            .to_string();
-        ExternalChrome {
-            child,
-            _profile: profile,
-            websocket_url,
-            http_url: format!("http://{authority}"),
-        }
+            .unwrap_or_default();
+        chrome.http_url = format!("http://{authority}");
+        Some(chrome)
     }
 
     pub fn is_running(&mut self) -> bool {

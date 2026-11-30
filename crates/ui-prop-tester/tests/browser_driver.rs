@@ -1429,4 +1429,24 @@ mod external {
         assert!(external.is_running());
         assert_eq!(external.page_urls(), before);
     }
+
+    #[test]
+    fn test_external_shutdown_returns_after_a_slow_created_page_is_gone() {
+        let Some(chrome) = crate::support::chrome() else {
+            return;
+        };
+        let site = Fixture::start(|_| {
+            page("<script>addEventListener('pagehide', () => { const end = Date.now() + 400; while (Date.now() < end); });</script>")
+        });
+        let external = ExternalChrome::launch(&chrome);
+        let before = external.page_urls();
+        let mut settings = config(&site.url("/"));
+        settings.remote_debugger = Some(external.websocket_url.clone());
+        settings.create_target = true;
+        let Some(session) = Session::open(settings) else {
+            return;
+        };
+        session.shutdown();
+        assert_eq!(external.page_urls(), before);
+    }
 }

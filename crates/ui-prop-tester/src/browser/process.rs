@@ -1,8 +1,8 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
+use std::process::{Child, ChildStderr, Command, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -10,7 +10,8 @@ use tempfile::TempDir;
 
 use crate::driver::BrowserConfig;
 
-const LAUNCH_TIMEOUT: Duration = Duration::from_secs(90);
+const LAUNCH_ATTEMPTS: u32 = 3;
+const LAUNCH_LIMIT: Duration = Duration::from_secs(30);
 
 const INSTALL_PATHS: &[&str] = &[
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -74,6 +75,125 @@ pub fn find_chrome(explicit: Option<&Path>) -> Option<PathBuf> {
     None
 }
 
+fn chrome_command(executable: &Path, config: &BrowserConfig, profile: &Path) -> Command {
+    let mut command = Command::new(executable);
+    command
+        .arg("--remote-debugging-port=0")
+        .arg(format!("--user-data-dir={}", profile.display()))
+        .arg(format!("--window-size={},{}", config.width, config.height))
+        .args([
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-background-networking",
+            "--disable-background-timer-throttling",
+            "--disable-backgrounding-occluded-windows",
+            "--disable-renderer-backgrounding",
+            "--disable-component-update",
+            "--disable-default-apps",
+            "--disable-sync",
+            "--disable-extensions",
+            "--disable-smooth-scrolling",
+            "--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,DialMediaRouteProvider,MacAppCodeSignClone",
+            "--metrics-recording-only",
+            "--password-store=basic",
+            "--use-mock-keychain",
+            "--mute-audio",
+        ]);
+    if config.headless {
+        command.arg("--headless");
+    }
+    if config.no_sandbox {
+        command.arg("--no-sandbox");
+    }
+    command
+        .arg("about:blank")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    command
+}
+
+fn stderr_lines(stderr: ChildStderr) -> mpsc::Receiver<String> {
+    let (sender, receiver) = mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(stderr);
+        let mut line = String::new();
+        let mut sender = Some(sender);
+        loop {
+            line.clear();
+            match reader.read_line(&mut line) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {
+                    if let Some(active) = &sender {
+                        if active.send(line.clone()).is_err() {
+                            sender = None;
+                        }
+                    }
+                }
+            }
+        }
+    });
+    receiver
+}
+
+enum NoAddress {
+    Silent(String),
+    Exited(String),
+}
+
+fn debugging_address(lines: &mpsc::Receiver<String>, limit: Duration) -> Result<String, NoAddress> {
+    let deadline = Instant::now() + limit;
+    let mut seen = Vec::new();
+    loop {
+        match lines.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(line) => {
+                if let Some(index) = line.find("ws://") {
+                    return Ok(line[index..].trim().to_string());
+                }
+                if seen.len() < 20 {
+                    seen.push(line.trim().to_string());
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => return Err(NoAddress::Silent(seen.join(" | "))),
+            Err(RecvTimeoutError::Disconnected) => return Err(NoAddress::Exited(seen.join(" | "))),
+        }
+    }
+}
+
+fn launch_within(
+    executable: &Path,
+    config: &BrowserConfig,
+    limit: Duration,
+) -> Result<ChromeProcess, String> {
+    let mut seen = String::new();
+    for _ in 0..LAUNCH_ATTEMPTS {
+        let (mut process, lines) = ChromeProcess::start(executable, config)?;
+        match debugging_address(&lines, limit) {
+            Ok(url) => {
+                process.websocket_url = url;
+                return Ok(process);
+            }
+            Err(NoAddress::Exited(text)) => {
+                return Err(format!(
+                    "{} did not report a debugging address: {text}",
+                    executable.display()
+                ))
+            }
+            Err(NoAddress::Silent(text)) => seen = text,
+        }
+    }
+    Err(format!(
+        "{} did not report a debugging address in {LAUNCH_ATTEMPTS} starts of {} s each: {seen}",
+        executable.display(),
+        limit.as_secs_f64()
+    ))
+}
+
 pub struct ChromeProcess {
     child: Option<Child>,
     profile: Option<TempDir>,
@@ -86,101 +206,27 @@ impl ChromeProcess {
             "no Chromium found; install Google Chrome or Chromium, or pass --chrome <FILE>"
                 .to_string()
         })?;
+        launch_within(&executable, config, LAUNCH_LIMIT)
+    }
+
+    fn start(
+        executable: &Path,
+        config: &BrowserConfig,
+    ) -> Result<(ChromeProcess, mpsc::Receiver<String>), String> {
         let profile = tempfile::Builder::new()
             .prefix("ui-prop-tester-profile-")
             .tempdir()
             .map_err(|error| format!("cannot create a browser profile directory: {error}"))?;
-        let mut command = Command::new(&executable);
-        command
-            .arg("--remote-debugging-port=0")
-            .arg(format!("--user-data-dir={}", profile.path().display()))
-            .arg(format!("--window-size={},{}", config.width, config.height))
-            .args([
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--disable-background-networking",
-                "--disable-background-timer-throttling",
-                "--disable-backgrounding-occluded-windows",
-                "--disable-renderer-backgrounding",
-                "--disable-component-update",
-                "--disable-default-apps",
-                "--disable-sync",
-                "--disable-extensions",
-                "--disable-smooth-scrolling",
-                "--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,DialMediaRouteProvider,MacAppCodeSignClone",
-                "--metrics-recording-only",
-                "--password-store=basic",
-                "--use-mock-keychain",
-                "--mute-audio",
-            ]);
-        if config.headless {
-            command.arg("--headless");
-        }
-        if config.no_sandbox {
-            command.arg("--no-sandbox");
-        }
-        command
-            .arg("about:blank")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped());
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            command.process_group(0);
-        }
-        let mut child = command
+        let mut child = chrome_command(executable, config, profile.path())
             .spawn()
             .map_err(|error| format!("cannot start {}: {error}", executable.display()))?;
         let stderr = child.stderr.take().expect("stderr is piped");
-        let (sender, receiver) = mpsc::channel::<String>();
-        std::thread::spawn(move || {
-            let mut reader = BufReader::new(stderr);
-            let mut line = String::new();
-            let mut sender = Some(sender);
-            loop {
-                line.clear();
-                match reader.read_line(&mut line) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {
-                        if let Some(active) = &sender {
-                            if active.send(line.clone()).is_err() {
-                                sender = None;
-                            }
-                        }
-                    }
-                }
-            }
-        });
-        let mut process = ChromeProcess {
+        let process = ChromeProcess {
             child: Some(child),
             profile: Some(profile),
             websocket_url: String::new(),
         };
-        let deadline = Instant::now() + LAUNCH_TIMEOUT;
-        let mut seen = Vec::new();
-        loop {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            match receiver.recv_timeout(remaining) {
-                Ok(line) => {
-                    if let Some(index) = line.find("ws://") {
-                        process.websocket_url = line[index..].trim().to_string();
-                        return Ok(process);
-                    }
-                    if seen.len() < 20 {
-                        seen.push(line.trim().to_string());
-                    }
-                }
-                Err(_) => {
-                    process.kill();
-                    return Err(format!(
-                        "{} did not report a debugging address: {}",
-                        executable.display(),
-                        seen.join(" | ")
-                    ));
-                }
-            }
-        }
+        Ok((process, stderr_lines(stderr)))
     }
 
     pub fn wait_for_exit(&mut self, timeout: Duration) -> bool {
@@ -325,5 +371,96 @@ pub fn read_response(stream: &mut impl Read) -> std::io::Result<Vec<u8>> {
                 return Ok(response);
             }
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn config() -> BrowserConfig {
+        BrowserConfig {
+            origin: "http://127.0.0.1/".into(),
+            headless: true,
+            no_sandbox: false,
+            width: 800,
+            height: 600,
+            device_scale_factor: 1.0,
+            grant_permissions: Vec::new(),
+            virtual_time_policy: None,
+            headers: Vec::new(),
+            cookies: Vec::new(),
+            allow_urls: Vec::new(),
+            instrument_javascript: false,
+            coverage_symbols: None,
+            remote_debugger: None,
+            create_target: false,
+            chrome: None,
+        }
+    }
+
+    fn fake_chrome(folder: &Path, body: &str) -> PathBuf {
+        let path = folder.join("chrome");
+        let log = folder.join("starts");
+        let script = format!("#!/bin/sh\necho \"$2\" >> '{}'\n{body}\n", log.display());
+        let source = folder.join("chrome.src");
+        std::fs::write(&source, script).unwrap();
+        std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let copied = Command::new("cp").arg(&source).arg(&path).status();
+        assert!(copied.unwrap().success());
+        path
+    }
+
+    fn starts(folder: &Path) -> Vec<String> {
+        std::fs::read_to_string(folder.join("starts"))
+            .unwrap()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn a_chrome_that_hangs_at_its_start_is_replaced_by_a_new_one_with_a_new_profile() {
+        let folder = tempfile::tempdir().unwrap();
+        let hung = folder.path().join("hung");
+        let chrome = fake_chrome(
+            folder.path(),
+            &format!(
+                "if [ -e '{0}' ]; then echo 'DevTools listening on ws://127.0.0.1:1/x' >&2; fi\ntouch '{0}'\nexec sleep 600",
+                hung.display()
+            ),
+        );
+
+        let process = launch_within(&chrome, &config(), Duration::from_secs(5)).unwrap();
+
+        assert_eq!(process.websocket_url, "ws://127.0.0.1:1/x");
+        let profiles = starts(folder.path());
+        assert_eq!(profiles.len(), 2);
+        assert_ne!(profiles[0], profiles[1]);
+        let first = profiles[0].strip_prefix("--user-data-dir=").unwrap();
+        assert!(!Path::new(first).exists());
+    }
+
+    #[test]
+    fn a_chrome_that_hangs_at_each_start_fails_with_the_number_of_starts() {
+        let folder = tempfile::tempdir().unwrap();
+        let chrome = fake_chrome(folder.path(), "exec sleep 600");
+
+        let error = launch_within(&chrome, &config(), Duration::from_millis(200)).err();
+
+        let error = error.unwrap();
+        assert!(error.contains("in 3 starts of 0.2 s each"), "{error}");
+    }
+
+    #[test]
+    fn a_chrome_that_exits_at_its_start_is_not_started_again() {
+        let folder = tempfile::tempdir().unwrap();
+        let chrome = fake_chrome(folder.path(), "echo 'no display' >&2\nexit 1");
+
+        let error = launch_within(&chrome, &config(), Duration::from_secs(60)).err();
+
+        assert!(error.unwrap().ends_with("address: no display"));
+        assert_eq!(starts(folder.path()).len(), 1);
     }
 }
