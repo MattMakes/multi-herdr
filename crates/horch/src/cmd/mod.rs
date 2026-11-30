@@ -15,6 +15,7 @@ pub mod mode;
 pub mod quotacmd;
 pub mod recipes;
 pub mod restore;
+pub mod review;
 pub mod route;
 pub mod selfupdate;
 pub mod sessionscmd;

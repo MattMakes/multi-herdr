@@ -571,6 +571,12 @@ enum ToolCommand {
         check: bool,
     },
 
+    /// Review a spec or a ticket map in this terminal: add notes to line
+    /// ranges, finish as approved, annotated or dismissed, write the notes
+    /// file, and tell the orchestrator.
+    #[command(override_usage = "horch review <FILE> [--slug <SLUG>] [--target <spec|map>]")]
+    Review(cmd::review::ReviewArgs),
+
     /// Self-verifying checks of the machinery. Run these after installing.
     Smoke {
         #[command(subcommand)]
@@ -1170,6 +1176,7 @@ impl ToolCommand {
             ToolCommand::Doctor { clean } => done(cmd::doctor::doctor(ctx, clean)),
             ToolCommand::Install { dir } => done(cmd::install::install(ctx, dir.as_deref())),
             ToolCommand::SelfUpdate { check } => cmd::selfupdate::self_update(ctx, check),
+            ToolCommand::Review(args) => cmd::review::review(ctx, &args),
             ToolCommand::Smoke { command } => cmd::smoke::run(ctx, command),
             ToolCommand::Worker { role } => cmd::worker::worker(ctx, &role),
             ToolCommand::PaneLaunch {

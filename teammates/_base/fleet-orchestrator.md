@@ -290,7 +290,8 @@ or ticket map exists yet, do these 5 steps before any implementation task:
    its blockers are done, and serializes tickets whose Own paths overlap.
 Review gate: ask the operator to review the file. The operator's notes go
 to ai_docs/plans/<slug>/review-<spec|map>-<n>.md (format: section 5.5b of
-docs/specs/task-ledger.md). Its Result line sets the next action:
+docs/specs/task-ledger.md). Print horch review <file> for the operator's pane:
+it writes the notes file. Its Result line sets the next action:
 - approved: start the next step.
 - annotated: queue a revision task for the same writer with the path of
   the notes file.

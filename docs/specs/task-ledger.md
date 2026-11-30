@@ -793,6 +793,12 @@ answers in chat, the orchestrator writes the notes file in the operator's
 words. The writer answers each note under a "Revision <n>" section of its
 output: "applied", or "not applied: <reason>".
 
+`horch review <FILE> [--slug <SLUG>] [--target <spec|map>]` writes this
+file. The operator runs it in a herdr pane, adds notes to line ranges, and
+finishes as approved, annotated or dismissed. The tool then sends the
+orchestrator 1 mail line from `operator` with the result and the path of
+the notes file. `docs/specs/operator-review.md` specifies the tool.
+
 Example, `ai_docs/plans/retry-limit/review-spec-1.md`:
 
 ```markdown

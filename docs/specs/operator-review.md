@@ -186,38 +186,15 @@ When the state machine returns `ReviewAction::Finish(decision)`:
 - Reviewing source code diffs or pull requests (`code-sweep` and `skills/code-review/SKILL.md` handle code review).
 - Modifying the task ledger SQLite schema (`~/.horch/ledger.sqlite3`): the review gate stores its result in `ai_docs/plans/<slug>/review-<target>-<n>.md` and `ai_docs/plans/<slug>/decisions.md` as defined by ticket 01.
 
-## Open Questions
+## Resolved questions
 
-1. **Do these seams match your expectations?**
-   - **Options**:
-     - **Option 1 (Recommended)**: Use the 3 seams specified in this document: (1) the notes file writer, blob hasher, and slug/round resolver as pure functions in `horch-core`, (2) the key handler and screen renderer as a terminal-free state machine tested with `KeyEvent` values and `ratatui::backend::TestBackend`, and (3) 1 hermetic end-to-end test that runs `horch review` and checks the written notes file and the orchestrator mail line.
-     - **Option 2**: Keep all review code inside `crates/horch/src/cmd/review/` without exposing the pure functions in `horch-core`.
-   - **Recommendation**: **Option 1**. It matches the ticket's 3 required seams and `docs/specs/architecture.md` (functional core in `horch-core`, thin CLI in `horch`), and follows the exact `telemetry/view.rs` precedent for testing `ratatui` UIs without a TTY.
+The operator decided these questions on 2026-11-30.
 
-2. **How should the end-to-end test drive `horch review` without an interactive operator TTY?**
-   - **Options**:
-     - **Option 1 (Recommended)**: Support a hidden test-only input seam on `horch review` (or an environment variable / `--keys <keys>` flag, or reading key lines from stdin when a hidden `--scripted-stdin` flag is passed) that feeds key events through the exact same `on_key` loop, write path, and `tell_as` mail path as the live `crossterm` event loop.
-     - **Option 2**: Spawn `horch review` inside a real Unix pseudo-terminal (`libc::openpty`) in the e2e test and write raw ANSI key bytes to the PTY master fd.
-   - **Recommendation**: **Option 1 (plus optional PTY test on Unix)**. A hidden `--scripted-stdin` (or `--keys`) flag exercises the entire binary entrypoint, file loader, state machine, `draw_buf` renderer (against a `TestBackend`), atomic file writer, and `tell_as` mail delivery deterministically on every OS (Linux, macOS, and Windows, per NFR-04) without PTY timing flake.
-
-3. **How should `horch review` behave when the operator chooses `approved` while notes exist in the session?**
-   - **Options**:
-     - **Option 1 (Recommended)**: Require a confirmation keypress (`a` again to confirm `approved` with the notes included, `n` to switch to `annotated`, or `Esc` to return to editing), and if confirmed as `approved`, write `Result: approved` along with any notes `N1..N<k>` the operator left.
-     - **Option 2**: Forbid `approved` whenever any note exists (`notes.len() > 0`), forcing the operator to either delete all notes or choose `annotated`.
-     - **Option 3**: Automatically discard all notes when `approved` is chosen.
-   - **Recommendation**: **Option 1**. It prevents accidental approval when the operator meant `annotated`, never silently destroys notes the operator typed, and allows non-blocking advisory notes on an approved spec if the operator explicitly confirms.
-
-4. **What sender tag should the mail line to the orchestrator carry?**
-   - **Options**:
-     - **Option 1 (Recommended)**: Send durable mail with sender `"operator"` and line `[operator] NOTE: Review <target> round <n> is <result>: ai_docs/plans/<slug>/review-<target>-<n>.md`.
-     - **Option 2**: Send durable mail with sender `"horch"` and line `[horch] NOTE: Review <target> round <n> is <result>: ai_docs/plans/<slug>/review-<target>-<n>.md`.
-   - **Recommendation**: **Option 1 (`[operator]` or `[horch]`)**. Using `tell_as(ctx, Some("horch".into()), "orchestrator", ...)` or `Some("operator".into())` both route through durable mail (`is_durable` in `crates/horch/src/cmd/messaging.rs` is `true` for any `Some(_)` sender when `role == "orchestrator"`). `[horch] NOTE:` is already a recognized prefix in the orchestrator briefing for system notifications, whereas `[operator] NOTE:` emphasizes that the operator completed the review; either works, and `[horch] NOTE:` requires zero changes to `horch_line()` in `crates/horch-core/src/messaging/mail.rs`.
-
-5. **How should `horch review` compute the `Blob:` SHA-1 header when the file has uncommitted changes?**
-   - **Options**:
-     - **Option 1 (Recommended)**: Compute the Git blob SHA-1 directly in pure Rust over the exact file bytes loaded into the review session (`sha1("blob <len>\0" + bytes)`), without spawning a `git` subprocess.
-     - **Option 2**: Spawn `git hash-object -- <file>` via `GitCli`.
-   - **Recommendation**: **Option 1**. A pure-Rust SHA-1 over `blob <len>\0<bytes>` is ~80 lines of arithmetic, needs no external crate, needs no `git` subprocess, cannot race if the file on disk changes while the TUI is open, and makes Seam 1 (`format_notes_file` + document builder) 100% pure and hermetic.
+1. **Seams**: the tool has 3 test seams. The pure functions (notes writer, blob hash, slug, target and round resolver) and the key state machine are in `crates/horch-core`.
+2. **End-to-end input**: a hidden flag `--scripted-stdin` feeds key lines through the same loop as the live terminal. The end-to-end test uses it.
+3. **`approved` with notes**: when notes exist and the operator chooses `approved`, the tool asks for confirmation. A confirmed `approved` keeps the notes in the file.
+4. **Mail sender**: the sender is `operator`. The line is `[operator] NOTE: Review <target> round <n> is <result>: ai_docs/plans/<slug>/review-<target>-<n>.md`.
+5. **Blob hash**: the tool computes the blob SHA-1 in pure Rust over the loaded bytes. It adds no crate and starts no `git` subprocess.
 
 ## Further Notes
 
