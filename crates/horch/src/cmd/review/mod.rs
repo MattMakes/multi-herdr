@@ -35,7 +35,6 @@ pub struct ReviewArgs {
     /// The review target. Default: from the path of FILE.
     #[arg(long, value_name = "spec|map", value_parser = parse_target)]
     target: Option<ReviewTarget>,
-    /// Read key lines from stdin in place of the terminal.
     #[arg(long, hide = true)]
     scripted_stdin: bool,
 }
