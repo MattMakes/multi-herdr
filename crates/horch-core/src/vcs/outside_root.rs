@@ -82,9 +82,7 @@ mod tests {
         let patterns = other_keys("f4d29c3e");
 
         assert_eq!(patterns.len(), KEY_LEN);
-        for own in ["f4d29c3e"] {
-            assert!(!patterns.iter().any(|p| matches(p, own)));
-        }
+        assert!(!patterns.iter().any(|p| matches(p, "f4d29c3e")));
         for other in ["a1d29c3e", "f4d29c3a", "04d29c3e", "f4d2903e", "00000000"] {
             assert!(patterns.iter().any(|p| matches(p, other)), "{other}");
         }
