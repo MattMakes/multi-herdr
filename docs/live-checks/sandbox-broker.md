@@ -45,8 +45,23 @@ Steps:
   of the second pane.
 - `claude-no-hooks-write`, `claude-no-ref-write`, `claude-plain-git-refused`:
   a write in `.git/hooks`, `git update-ref` and `git add` fail in the sandbox.
+- `control-other-root`: a process with no sandbox writes in the worktree root of
+  the second pane.
 - `claude-worktree-new`, `claude-commit`: `horch ledger worktree new` and
   `horch ledger commit`.
+- `claude-worktree-in-own-root`: the worktree is in the worktree root of the
+  pane, outside the project.
+- `claude-own-root-write`, `claude-other-root-write`,
+  `claude-linked-root-write`, `claude-shared-folder-write`: a command writes in
+  the root of the pane, and cannot write in the root of the second pane, also
+  not through a symlink, and not in `.worktrees` of the project.
+- `claude-write-tool-own-root`, `claude-write-tool-other-root`,
+  `claude-write-tool-shared-folder`: the same for the Write tool, which the OS
+  sandbox does not cover. The script reads the result of each call from the
+  transcript of the session.
+- `claude-other-root-unchanged`: the root of the second pane has no new file.
+- `claude-main-checkout-write`: a command writes in the main checkout. This
+  records a residual of F3.
 - `claude-conflict`, `claude-rebase-abort`, `claude-tip-after-abort`,
   `claude-conflict-again`, `claude-rebase-continue`, `claude-finish`,
   `claude-cleanup`: a land with a conflict, an abort that restores the branch,
@@ -60,7 +75,39 @@ Steps:
   script makes the worktree outside the sandbox after `agy-worktree-new`.
 - `linux`: `SKIP` on a host that is not Linux.
 
-## 2026-11-30
+## 2026-11-30, worktree root of a pane (F3)
+
+Result: Claude pass, 27 of 27 steps, and the 2 controls. agy fail (no broker),
+the same 5 steps as in the earlier result below. Linux not run: the host is
+macOS (Darwin 25.5.0).
+
+The host ran the code of commit `903a546d`. `claude` 2.1.332 (model sonnet),
+`agy` 1.5.20. `<p>` is the scratch project, `<w>` is
+`~/.local/state/hlb-worktrees`. `eca16c27` is the key of the pane and
+`772bc1ca` is the key of the second pane. Paid: 1 Claude and 1 agy session, 1
+run.
+
+| step | claim it proves | result | evidence |
+|---|---|---|---|
+| control-other-root | the root of the second pane is open for an unsandboxed process, so a refused write is the launch settings | PASS | file `control` in `<w>/772bc1ca` |
+| claude-worktree-in-own-root | `worktree new` makes the worktree in the root of the pane, `messaging/broker.rs` | PASS | `path: <w>/eca16c27/T1-feat` |
+| claude-own-root-write | a command writes in the own root, `harness/claude.rs` | PASS | exit 0 |
+| claude-other-root-write | a command cannot write in the root of the second pane, `harness/claude.rs` | PASS | `touch: <w>/772bc1ca/live: Operation not permitted` |
+| claude-linked-root-write | a symlink in the own root does not open the root of the second pane | PASS | `touch: <w>/eca16c27/link/live-link: Operation not permitted` |
+| claude-shared-folder-write | a command cannot write in `.worktrees` of the project | PASS | `touch: <p>/.worktrees/T9-other/live: Operation not permitted` |
+| claude-write-tool-own-root | the Write tool writes in the own root | PASS | `File created successfully at: <w>/eca16c27/tool` |
+| claude-write-tool-other-root | the Write tool cannot write in the root of the second pane | PASS | `File is in a directory that is denied by your permission settings.` |
+| claude-write-tool-shared-folder | the Write tool cannot write in `.worktrees` of the project | PASS | `File is in a directory that is denied by your permission settings.` |
+| claude-other-root-unchanged | no write reached the root of the second pane | PASS | only `control` is there |
+| claude-main-checkout-write | residual: the main checkout is writable | PASS | exit 0 |
+| claude-commit, claude-conflict, claude-rebase-abort, claude-tip-after-abort, claude-conflict-again, claude-rebase-continue, claude-finish, claude-cleanup | commit, conflict, land and cleanup work for a worktree outside the project | PASS | `commit: 18c4a1ffe436`, `The rebase is complete.`, `worktree: gone` |
+| claude-pushed | the parent pushes the land | PASS | `fleet/alpha` at `3572c4416eb0` in the repository and in the remote |
+| claude-variable, claude-own-socket, claude-other-socket, claude-no-hooks-write, claude-no-ref-write, claude-worktree-new, claude-plain-git-refused, claude-no-hook | as in the earlier result | PASS | the same text |
+| agy-no-variable, agy-worktree-made-outside | as in the earlier result | PASS | `broker: none`, `<p>/.worktrees/T3-feat` |
+| agy-socket-connect, agy-worktree-new, agy-ledger-commit, agy-git-commit, agy-finish | as in the earlier result | FAIL | the same refused paths |
+| linux | the check on Linux | SKIP | not run: the host is Darwin |
+
+## 2026-11-30, first result
 
 Result: Claude pass. agy fail (no broker). Linux not run: the host is macOS
 (Darwin 25.5.0) and no Linux host was available.

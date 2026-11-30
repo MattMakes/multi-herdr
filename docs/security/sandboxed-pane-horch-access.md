@@ -599,7 +599,9 @@ Claude, `horch_access: full` (`overlay_horch_paths`, `harness/claude.rs`):
 | state root (`~/.local/state/horch`), except `skill-bundles/` | write | mail, briefs, run files of `horch` commands |
 | ledger folder (`~/.horch`) | write | `horch ledger progress`, `claim`, `finish` write the ledger |
 | git common directory (`git rev-parse --git-common-dir` in the project) | write; denied for a pane with a broker | objects and refs of a commit |
-| `<repository root>/.worktrees` | write, and `permissions.additionalDirectories` | the files of the ledger worktrees |
+| `<repository root>/.worktrees` | write, and `permissions.additionalDirectories`; denied for a pane with a broker | the files of the ledger worktrees |
+| `<state root>-worktrees/<key of the record>` | only for a pane with a broker: write, and `permissions.additionalDirectories` | the files of its own ledger worktree (see "Worktree root of a pane") |
+| the project folder (the cwd of the pane) | write: Claude Code lets a pane write its cwd | not a grant of horch |
 | the roster folder and the skill bundle | read only | the pane reads them; it must not change them |
 | `<state root>/messages` | Read tool (`permissions.additionalDirectories`), Edit and Write tools denied | the pane reads a truncated horch message from its spool file; Bash already reads the state root |
 
@@ -780,15 +782,18 @@ Git execution for every request:
 Attacker: a steered sandboxed worker with `horch_access: full`, same user id
 as the operator.
 
-| threat | mitigation | residual |
-|---|---|---|
-| code runs outside the sandbox through git in the parent (hooks, `core.fsmonitor`, filters, a forged `.git` file) | hooks off, fsmonitor off, explicit `--git-dir` from the ledger with the back-pointer check, no submodules, no agent environment | filter and diff drivers need config; both harnesses deny `.git/config` writes. A new git feature that runs a program from a tracked file needs a new `-c` switch |
-| the parent runs worktree code | the broker never runs a check, a build or a script; those stay in the sandbox | none |
-| a pane acts on another worker's task or branch | 1 socket per record outside the state root; identity from the socket; only rows of its own worker | a `full` pane can still write the ledger (R4) |
-| a pane moves the run branch or `main` | `land_advance` fast-forwards only the base of its own task, only to the tested head of its own branch | today the git common directory is in `allowWrite`, so a pane can move refs directly. O1 removes the common directory from `allowWrite`; `.worktrees` stays |
-| a pane forges a passed check | none in the broker | check evidence is in the ledger folder, which a `full` pane can write (R4). C4 or a `report`-like ledger mode closes it |
-| argument injection | field checks above, paths after `--` | none |
-| denial of service | size limit, read timeout, 1 request at a time | a pane can block only its own broker |
+The verdict is the result of the adversarial review, corrected for the fixes
+of its findings (see "Adversarial review (2026-11-30)").
+
+| threat | mitigation | residual | verdict |
+|---|---|---|---|
+| code runs outside the sandbox through git in the parent (hooks, `core.fsmonitor`, filters, a forged `.git` file) | hooks off, fsmonitor off, explicit `--git-dir` from the ledger with the back-pointer check, no submodules, no agent environment, no user or system configuration (F4) | a driver that the configuration of the repository names; both harnesses deny `.git/config` writes. A pane that writes the ledger selects the repository (F1). A new git feature that runs a program from a tracked file needs a new `-c` switch | holds with the ledger intact; broken by a pane that writes the ledger (F1) |
+| the parent runs worktree code | the broker never runs a check, a build or a script; those stay in the sandbox | a driver of the repository configuration reads worktree content (F4) | holds for checks and scripts; the configured drivers are trusted |
+| a pane acts on another worker's task or branch | 1 socket per record outside the state root; identity from the socket; only rows of its own worker; write access to its own worktree root only (F3) | a `full` pane can still write the ledger (R4, F1) | broken by a pane that writes the ledger (F1); holds for the worktree files of other workers with the ledger intact |
+| a pane moves the run branch or `main` | `land_advance` fast-forwards only the base of its own task, only to the named head of its own branch; the sandbox denies the git common directory | the parent takes the base and the claim that the head passed from the pane's side (F1, F2) | direct ref writes: holds. Through the broker: broken (F1, F2) |
+| a pane forges a passed check | none in the broker | check evidence is in the ledger folder, which a `full` pane can write (R4), and the parent trusts the named commit (F2) | broken (F2) |
+| argument injection | field checks above, paths after `--` | none | holds |
+| denial of service | size limit, read timeout, 1 request at a time, a time limit for each git, push outside the land lock (F5) | a land can hold the land lock for at most 18 minutes | bounded |
 
 ### Files that change
 
@@ -838,7 +843,8 @@ as the operator.
 - Server: socket mode 0600, folder 0700, the socket is gone after the agent
   exits (copy the report socket tests).
 - Claude overlay: with a broker socket, `allowUnixSockets` gains only that
-  path, and `allowWrite` has `.worktrees` but not the git common directory.
+  path, and `allowWrite` has the worktree root of the pane but not the git
+  common directory and not `.worktrees`.
 - CLI: with `HORCH_BROKER_SOCKET` pointing at a fake server, `horch ledger
   worktree new` sends 1 request and runs no git.
 - Live check: a sandboxed Claude pane runs `horch ledger worktree new`,
@@ -905,6 +911,77 @@ pane's role. Built, see "O1 as built".
   red check the branch stays rebased. The parent records `landed`.
 - `land_advance` pushes (below). The reply has `pushed` and `push_error`.
 - agy has no broker.
+- The worktree of a pane with a broker is outside the project, in a root of
+  its own (below). `.worktrees` is closed for that pane.
+
+### Worktree root of a pane
+
+Only a worker with a broker has such a root. Each other worker keeps
+`<project>/.worktrees/<name>`.
+
+- Location: `<state root>-worktrees/<key>/<worktree name>`. With the default
+  state root this is `~/.local/state/horch-worktrees/<key>/T1-x`. The key is
+  the first 8 lower-case hex digits of the SHA-256 of the record id, so a
+  resumed record has the same root. The folders have mode 0700.
+- The parent makes the root before the agent starts, and refuses to start
+  when the root is a symlink or a file. The launch fails when the broker
+  socket gives no root.
+- Settings of the launch: the root in `allowWrite` and in
+  `permissions.additionalDirectories`; a write deny and Edit and Write deny
+  rules on the git common directory, on `<project>/.worktrees` and on the
+  broker root; and 8 Edit deny rules that match every other key
+  (`<digits before>[<each other digit>]*`). The OS sandbox covers Bash and its
+  children. It does not cover the Edit and Write tools, so the rules must.
+- The root is outside the project because Claude Code cannot open 1 folder
+  inside a closed one: a write deny wins over a write grant (see the table).
+- `worktree_new` makes the worktree in the root. The hardened runner accepts a
+  worktree in the project, or directly in the root of its own pane. It refuses
+  each other path, and a symlink.
+- Takeover: when the task has a worktree of an earlier attempt, `worktree_new`
+  moves it into the root (`git worktree move`) and writes the new path in the
+  ledger row, in 1 transaction. It moves nothing when the name is taken.
+  Before the move, `commit` and land refuse that worktree. Git does not move a
+  worktree with submodules. A worker without a broker that takes over a
+  worktree in a root works in place.
+- Cleaning: `horch ledger finish` (cleanup step) and
+  `horch ledger worktree drop` remove the worktree. When the agent exits, the
+  parent removes the root if it is empty. A worktree that stays keeps the root.
+  `horch worktree list`, `horch worktree triage` with the worktree steward, the
+  ledger import and the parked count of `horch fleet` find it, with the name
+  `<key>/<worktree name>`. They know a root by the shape of the path: a folder
+  `*-worktrees`, then 8 hex digits, then the worktree. `horch worktree restore`
+  puts an archived worktree in `<project>/.worktrees/<key>/<worktree name>` and
+  writes that path in the ledger row. When a worktree is removed after the pane
+  is gone, an empty `<key>` folder stays. It is safe to remove with `rmdir`.
+- `HORCH_STATE_DIR`: the root is a sibling of the state root, so a new state
+  root gives new roots. horch moves nothing. A worktree that is there stays
+  where it is, and its row and git hold its absolute path, so it stays usable
+  and the commands above still find it. A pane that takes it over moves it into
+  its new root. Do not move the `-worktrees` folder by hand: the paths in the
+  ledger rows and in git are then wrong. `git worktree repair` corrects git
+  only, and no command corrects the row.
+
+Probe of the settings forms (2026-11-30, claude 2.1.332, model sonnet, real
+`claude -p` with the settings of a broker launch, macOS). "own" and "other" are
+the worktree folders of 2 panes.
+
+| form | write to own | write to other | write to the main checkout |
+|---|---|---|---|
+| grant of `.worktrees` (before this change) | yes | yes: Bash, Write and Edit | yes |
+| grant of own only, cwd is the project | yes | yes: the cwd is writable | yes |
+| deny `.worktrees`, grant own inside it | no: the deny wins | no | yes |
+| deny the project, grant own inside it | no: the deny wins | no | no |
+| cwd is own (3 forms) | yes | Bash no; Write tool yes | Bash no; Write tool yes |
+| cwd is own, project in `additionalDirectories` | yes | yes | yes |
+| the same and deny the project | no | no | no |
+| globs with negated classes in `denyWrite` | no: `^` is read as a letter | yes | yes |
+| root outside the project, deny the project | yes | Bash no; Write tool yes | no |
+| the same with 36 Edit rules, keys with upper case | the sandbox did not start (366 paths), and Edit rules ignore case | - | - |
+| the same with 8 Edit rules, keys of lower-case hex (2 forms) | yes: Bash, Write and Edit | no: Bash, Write, Edit, symlink, hard link and rename | no |
+
+These are 13 forms. The last form was chosen, with 1 change: the launch closes
+`.git` and `.worktrees` of the project and not the whole project. The probe did
+not run that change. The live check did (`docs/live-checks/sandbox-broker.md`).
 
 ### Push after a land
 
@@ -1101,12 +1178,77 @@ The design seams and their tests:
   `messaging/broker.rs` `ledger_tests`.
 - Server: `messaging/report.rs` and `messaging/broker.rs` `tests`.
 - Claude overlay: `harness/claude.rs`
-  `a_broker_opens_only_its_socket_and_closes_the_git_folder_for_writes`.
+  `a_broker_opens_only_its_socket_and_the_worktree_root_of_the_pane`,
+  `a_launch_with_a_broker_and_no_worktree_root_is_refused`.
+- Worktree root: `vcs/outside_root.rs` `tests`, `taskledger/git.rs`
+  (`_outside_` in the name), `messaging/broker.rs` `ledger_tests` (`_root_of_`
+  in the name), `execution/lifecycle.rs`
+  `a_worktree_that_is_left_in_the_root_of_the_pane_is_kept`.
+- Both path forms: list `vcs/landing.rs`
+  `unregistered_lists_a_worktree_in_the_root_of_a_pane`; triage, land, delete,
+  archive and restore `i308_triage_facts.rs` and `i308_triage_apply.rs`
+  (`_in_the_root_of_a_pane_` in the name); import
+  `w3_taskledger_core_import.rs`; cleanup `horch-e2e/tests/broker_client.rs`;
+  steward `horch-e2e/tests/i308_fleet_steward.rs`.
 - Who gets a broker: `only_claude_gets_a_broker`,
   `only_an_agent_with_a_broker_gets_the_broker_socket_variable`,
   `only_a_worker_with_a_broker_reads_the_broker_rules`.
 - CLI and finish: `horch-e2e/tests/broker_client.rs`.
 - Live check: `docs/live-checks/sandbox-broker.md`.
+
+## Adversarial review (2026-11-30)
+
+An adversarial review of T-21 to T-24 at `1155b4e0` gave 6 findings: 1
+Critical, 3 High and 2 Medium. It read the source and ran existing tests. It
+ran no exploit. "Threat model" above has the verdict for each threat.
+
+| finding | severity | status | residual |
+|---|---|---|---|
+| F1 a worker can write the authority data of the broker | Critical | open | see "F1 and F2" |
+| F2 a land trusts the claim of the worker that the head passed | High | open | see "F1 and F2" |
+| F3 a pane can write the worktree files of other workers | High | fixed for the worktrees, `545a4ef3` (root and takeover), `7378c1b5` (launch settings), `706a7be9` (list, triage, import, restore) | see "F3" |
+| F4 the hardened runner can start configured git drivers | High | fixed for the user and system configuration, `49d4b33d` | the configuration of the repository stays trusted, see "Git configuration of the parent" |
+| F5 a broker request can delay other workers | Medium | fixed, `db358959`; test follow-ups `f3587f6e`, `9b91aaae` and `f8e6666a` | a land holds the land lock for at most 18 minutes, see "Time limits and shutdown" |
+| F6 a revoked claim can still land | Medium | fixed, `db358959` | a few milliseconds between the check and the ref update, see "Claim check under the land lock" |
+
+### F1 and F2
+
+The broker moves the git writes of a sandboxed pane to its parent. It is not a
+security boundary against a steered pane with `horch_access: full`. Such a pane
+writes the ledger and the check evidence. The parent reads the task, the
+repository, the worktree path and the base branch from that ledger, and it
+takes the tested commit from the request. So a steered pane can make its parent
+act on the task of another worker, or land a commit that no check passed.
+Unsandboxed finish processes also take shell check commands from the ledger
+(R4).
+
+Closing this needs 2 changes: ledger writes through the parent, and a check
+result that the parent can trust.
+
+### F3
+
+A pane with a broker can write 1 worktree root, which is its own. The claim is
+for macOS, with the ledger intact. Residual:
+
+- The main checkout stays writable for a pane with a broker, except `.git` and
+  `.worktrees`. The run orchestrator decided this. Closing it has 2 costs:
+  `app-release-preparer` writes `build/` in the project and a task without a
+  worktree would fail, and the pane could not write its handoff file
+  (`ai_docs/handoffs/<role>-whats-next.md`), so compaction would fail.
+- F1: a pane that changes the ledger row of another task can make its parent
+  move that worktree into its own root.
+- The Edit and Write tools are not in the OS sandbox. For them the claim
+  depends on the Edit deny rules of Claude Code. The rules cover the roots
+  under the same `<state root>-worktrees` folder. A root of another state root
+  has no rule.
+- 2 records with the same 8 digits get the same root. A collision is 1 in 4
+  billion for each pair of records.
+- A pane can replace a folder of its own root with a symlink between the check
+  of the parent and the git command.
+- A pane without a broker and an agy `auto` pane are not limited by this
+  change: an unsandboxed worker writes every file of the user, a sandboxed
+  worker without a broker still writes `.worktrees`, and R11 is open.
+- Linux is not verified.
 
 ## Ranked list
 
@@ -1123,6 +1265,12 @@ The design seams and their tests:
 | 9 | R9 read other sessions' state and ledger data | Medium | C2 + C3 | done, `f5bfc2eb` |
 | 10 | R10 stop or block fleet work | Medium | C1 + C2 + C3 | done, `f5bfc2eb` |
 | 11 | R11 an agy pane in `auto` mode writes `.git/hooks` and the home folder | Critical | remove `--dangerously-skip-permissions` from agy `auto` (untested), or accept | open, the operator decides |
+| 12 | F1 a pane with a broker writes the ledger that the parent trusts | Critical | ledger writes through the parent | open |
+| 13 | F2 a land trusts the claim of the pane that the check passed | High | a check result that the parent can trust | open |
+| 14 | F3 a pane with a broker writes the worktrees of other workers | High | 1 worktree root for each pane, outside the project | done for the worktrees, `545a4ef3`, `7378c1b5`, `706a7be9`; the main checkout stays writable |
+| 15 | F4 the parent starts a git driver of the user | High | no user or system configuration | done, `49d4b33d` |
+| 16 | F5 a broker request delays other workers | Medium | time limits, push outside the land lock | done, `db358959` |
+| 17 | F6 a revoked claim can still land | Medium | claim check under the land lock | done, `db358959` |
 | - | git writes of a sandboxed Claude ledger worker | - | O1 broker | done, T-21 to T-24 |
 | - | git writes of a sandboxed agy ledger worker | - | no broker; the orchestrator does them (O3) | limit of agy 1.5.20 |
 | - | a sandboxed sweep persona | - | `commit` on the worktree of the swept task | not needed today, see "Sweep workers" |
