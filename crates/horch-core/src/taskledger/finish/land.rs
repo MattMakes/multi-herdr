@@ -8,7 +8,7 @@ use rusqlite::params;
 use super::{set_worktree, worktree_of, Ctx, Outcome, WorktreeRow};
 use crate::taskledger::git::{dir_bytes, Git};
 use crate::taskledger::model::{Actor, EventKind, StepName, WorktreeStatus};
-use crate::taskledger::sql_words::word;
+use crate::taskledger::sql_words::{word, WORKTREES_OPEN};
 use crate::taskledger::store::Store;
 use crate::taskledger::util::{self, About};
 
@@ -609,44 +609,140 @@ fn rebase(
     target: &str,
     log: &Path,
 ) -> Result<(), Stop> {
-    let git = &cx.tools.git;
-    if git.is_ancestor(dir, target, "HEAD") {
+    let Some(output) = rebase_onto(&cx.tools.git, dir, target)? else {
         return Ok(());
-    }
-    let rebase = git.try_run(dir, &["rebase", target])?;
-    if rebase.ok {
-        return Ok(());
-    }
-    let _ = git.try_run(dir, &["rebase", "--abort"]);
-    std::fs::write(log, format!("{}\n{}", rebase.stdout, rebase.stderr))
-        .map_err(anyhow::Error::from)?;
+    };
+    std::fs::write(log, output).map_err(anyhow::Error::from)?;
     Err(Stop::Red(format!(
         "rebase on {run_branch} conflicts; resolve it with git rebase {run_branch} in {}, commit, then run finish again",
         dir.display()
     )))
 }
 
+fn rebase_onto(git: &Git, dir: &Path, target: &str) -> Result<Option<String>> {
+    if git.is_ancestor(dir, target, "HEAD") {
+        return Ok(None);
+    }
+    let rebase = git.try_run(dir, &["rebase", target])?;
+    if rebase.ok {
+        return Ok(None);
+    }
+    let _ = git.try_run(dir, &["rebase", "--abort"]);
+    Ok(Some(format!("{}\n{}", rebase.stdout, rebase.stderr)))
+}
+
 fn fast_forward(cx: &Ctx<'_>, run_branch: &str, new: &str) -> Result<(), Stop> {
     let git = &cx.tools.git;
-    let checked_out = git.current_branch(&cx.root).as_deref() == Some(run_branch);
-    let target_before = git.rev(&cx.root, run_branch)?;
-    let (out, why) = if checked_out {
-        let ff = git.try_run(&cx.root, &["merge", "--ff-only", new])?;
-        let why = format!("fast-forward of {run_branch} failed: {}", ff.stderr);
-        (ff, why)
-    } else {
-        let to = format!("refs/heads/{run_branch}");
-        let cas = git.try_run(&cx.root, &["update-ref", &to, new, &target_before])?;
-        (
-            cas,
-            format!("{run_branch} moved during the land; run finish again"),
-        )
-    };
-    if out.ok {
-        Ok(())
-    } else {
-        Err(Stop::Red(why))
+    let from = git.rev(&cx.root, run_branch)?;
+    match move_run_branch(git, &cx.root, run_branch, &from, new)? {
+        Some(why) => Err(Stop::Red(why)),
+        None => Ok(()),
     }
+}
+
+fn move_run_branch(
+    git: &Git,
+    root: &Path,
+    run_branch: &str,
+    from: &str,
+    new: &str,
+) -> Result<Option<String>> {
+    if git.current_branch(root).as_deref() == Some(run_branch) {
+        let ff = git.try_run(root, &["merge", "--ff-only", new])?;
+        return Ok((!ff.ok).then(|| format!("fast-forward of {run_branch} failed: {}", ff.stderr)));
+    }
+    let to = format!("refs/heads/{run_branch}");
+    let cas = git.try_run(root, &["update-ref", &to, new, from])?;
+    Ok((!cas.ok).then(|| format!("{run_branch} moved during the land; run finish again")))
+}
+
+fn require_landable(git: &Git, wt: &WorktreeRow) -> Result<String> {
+    if !WORKTREES_OPEN.iter().any(|s| s.as_str() == wt.status) {
+        bail!("the worktree {} is {}", wt.path, wt.status);
+    }
+    require_recorded_branch(git, wt)
+}
+
+pub(crate) fn require_recorded_branch(git: &Git, wt: &WorktreeRow) -> Result<String> {
+    let dir = Path::new(&wt.path);
+    let on = git.current_branch(dir);
+    if on.as_deref() != Some(wt.branch.as_str()) {
+        bail!(
+            "{} is on {}, not its recorded branch {}",
+            wt.path,
+            on.as_deref().unwrap_or("a detached HEAD"),
+            wt.branch
+        );
+    }
+    branch_head(git, Path::new(&wt.repo_root), &wt.branch)
+}
+
+fn branch_head(git: &Git, root: &Path, branch: &str) -> Result<String> {
+    git.rev(root, &format!("refs/heads/{branch}"))
+}
+
+pub fn land_rebase(git: &Git, wt: &WorktreeRow, run_branch: &str) -> Result<String> {
+    require_landable(git, wt)?;
+    let dir = Path::new(&wt.path);
+    let root = Path::new(&wt.repo_root);
+    require_clean(git, dir, false)?;
+    let target = branch_head(git, root, run_branch)?;
+    if let Some(output) = rebase_onto(git, dir, &target)? {
+        bail!(
+            "rebase of {} on {run_branch} conflicts, and nothing moved: {output}",
+            wt.branch
+        );
+    }
+    let head = require_recorded_branch(git, wt)?;
+    if !git.is_ancestor(root, &target, &head) {
+        bail!("the rebased branch does not contain {run_branch}");
+    }
+    Ok(head)
+}
+
+pub fn land_advance(
+    store: &Store,
+    git: &Git,
+    evidence_root: &Path,
+    wt: &WorktreeRow,
+    run_branch: &str,
+    tested: &str,
+) -> Result<String> {
+    let root = Path::new(&wt.repo_root);
+    let holder = format!("the broker of {} (PID {})", wt.branch, std::process::id());
+    let _lock = repo_land_lock(evidence_root, root, &holder)?;
+    let head = require_landable(git, wt)?;
+    if tested != head {
+        bail!("{tested} is not the head of {}, {head}", wt.branch);
+    }
+    let base = branch_head(git, root, run_branch)?;
+    if !git.is_ancestor(root, &base, &head) {
+        bail!("{head} is not a fast-forward of {run_branch} at {base}; rebase and check it again");
+    }
+    match move_run_branch(git, root, run_branch, &base, &head)? {
+        Some(why) => bail!(why),
+        None => record_advanced(store, wt, run_branch, &head)?,
+    }
+    Ok(head)
+}
+
+fn record_advanced(store: &Store, wt: &WorktreeRow, run_branch: &str, head: &str) -> Result<()> {
+    record_landed(store, wt, head)?;
+    util::event(
+        store.conn(),
+        &about_worktree(wt),
+        Actor::Worker,
+        EventKind::Landed,
+        &landed_note(wt, run_branch, head),
+    )
+}
+
+fn landed_note(wt: &WorktreeRow, run_branch: &str, new: &str) -> String {
+    format!(
+        "{} landed on {run_branch} at {}",
+        wt.branch,
+        &new[..new.len().min(12)]
+    )
 }
 
 fn red(
@@ -692,11 +788,7 @@ fn finish_landed(
     new: &str,
     log: PathBuf,
 ) -> Result<Outcome> {
-    let mut note = format!(
-        "{} landed on {run_branch} at {}",
-        wt.branch,
-        &new[..new.len().min(12)]
-    );
+    let mut note = landed_note(wt, run_branch, new);
     if let Some(remote) = &cx.run.remote {
         let push = cx.tools.git.try_network(
             &cx.root,
@@ -935,7 +1027,7 @@ fn delete_worktree(
     run_branch: &str,
 ) -> Result<Option<String>> {
     if dir.exists() {
-        let out = git.try_run(root, &["worktree", "remove", &wt.path])?;
+        let out = git.remove_worktree(root, &wt.path)?;
         if !out.ok {
             return Ok(Some(format!("git worktree remove: {}", out.stderr)));
         }
@@ -1546,6 +1638,144 @@ mod tests {
             Some(30 * 60),
             "no task: the default timeout"
         );
+    }
+
+    #[cfg(unix)]
+    fn hard(w: &World) -> Git {
+        let env = crate::runtime::MapEnv::default()
+            .with("PATH", &std::env::var("PATH").unwrap())
+            .with("HOME", "/nonexistent");
+        Git::hardened("git", &w.root, &w._tmp.path().join("hooks"), &env).unwrap()
+    }
+
+    #[cfg(unix)]
+    fn advance(w: &World, tested: &str) -> Result<String> {
+        land_advance(
+            &w.store,
+            &hard(w),
+            &w.tools.evidence_root,
+            &w.row(),
+            RUN_BRANCH,
+            tested,
+        )
+    }
+
+    #[cfg(unix)]
+    fn advance_refusal(w: &World, tested: &str) -> String {
+        let before = git(&w.root, &["rev-parse", RUN_BRANCH]);
+        let why = format!("{:#}", advance(w, tested).unwrap_err());
+        assert_eq!(git(&w.root, &["rev-parse", RUN_BRANCH]), before);
+        assert_eq!(w.row().status, "open");
+        why
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn land_rebase_then_land_advance_move_the_run_branch_to_the_tested_head() {
+        let w = World::new("true");
+        let moved = w.move_run_branch();
+
+        let head = land_rebase(&hard(&w), &w.row(), RUN_BRANCH).unwrap();
+        assert_eq!(head, w.head());
+        assert_eq!(git(&w.wt, &["rev-parse", "HEAD~1"]), moved);
+        assert_eq!(git(&w.root, &["rev-parse", RUN_BRANCH]), moved);
+
+        assert_eq!(advance(&w, &head).unwrap(), head);
+        assert_eq!(git(&w.root, &["rev-parse", RUN_BRANCH]), head);
+        let row = w.row();
+        assert_eq!(row.status, "landed");
+        assert_eq!(row.landed_commit.as_deref(), Some(head.as_str()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn land_advance_moves_a_run_branch_that_the_main_checkout_uses() {
+        let w = World::new("true");
+        git(&w.root, &["switch", "--quiet", RUN_BRANCH]);
+        let head = w.head();
+
+        assert_eq!(advance(&w, &head).unwrap(), head);
+
+        assert_eq!(git(&w.root, &["rev-parse", "HEAD"]), head);
+        assert!(w.root.join("feature.txt").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn land_advance_refuses_a_move_that_is_not_a_fast_forward() {
+        let w = World::new("true");
+        w.move_run_branch();
+
+        let why = advance_refusal(&w, &w.head());
+
+        assert!(why.contains("not a fast-forward"), "{why}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn land_advance_refuses_a_commit_that_is_not_the_branch_head() {
+        let w = World::new("true");
+        let tested = w.head();
+        commit(&w.wt, "later.txt");
+
+        let why = advance_refusal(&w, &tested);
+
+        assert!(why.contains("is not the head of"), "{why}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn land_advance_and_land_rebase_refuse_a_branch_that_is_not_the_recorded_branch() {
+        let w = World::new("true");
+        git(&w.wt, &["switch", "--quiet", "-c", "other"]);
+        let tested = commit(&w.wt, "other.txt");
+
+        let why = advance_refusal(&w, &tested);
+        assert!(why.contains("not its recorded branch"), "{why}");
+        let why = land_rebase(&hard(&w), &w.row(), RUN_BRANCH).unwrap_err();
+        assert!(why.to_string().contains("not its recorded branch"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn land_rebase_refuses_uncommitted_changes() {
+        let w = World::new("true");
+        std::fs::write(w.wt.join("feature.txt"), "changed\n").unwrap();
+
+        let why = land_rebase(&hard(&w), &w.row(), RUN_BRANCH).unwrap_err();
+
+        assert!(why.to_string().contains("uncommitted changes"), "{why}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn land_rebase_leaves_the_branch_at_its_tip_on_a_conflict() {
+        let w = World::new("true");
+        let tip = w.head();
+        git(&w.root, &["switch", "--quiet", RUN_BRANCH]);
+        std::fs::write(w.root.join("feature.txt"), "other text\n").unwrap();
+        git(&w.root, &["add", "feature.txt"]);
+        git(&w.root, &["commit", "--quiet", "-m", "other"]);
+
+        let why = land_rebase(&hard(&w), &w.row(), RUN_BRANCH).unwrap_err();
+
+        assert!(why.to_string().contains("conflicts"), "{why}");
+        assert_eq!(w.head(), tip);
+        assert_eq!(git(&w.wt, &["status", "--porcelain"]), "");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_landed_worktree_is_not_landed_again() {
+        let w = World::new("true");
+        let head = w.head();
+        advance(&w, &head).unwrap();
+
+        let why = advance(&w, &head).unwrap_err();
+
+        assert!(why.to_string().contains("is landed"), "{why}");
+        let why = land_rebase(&hard(&w), &w.row(), RUN_BRANCH).unwrap_err();
+        assert!(why.to_string().contains("is landed"), "{why}");
     }
 
     #[test]
