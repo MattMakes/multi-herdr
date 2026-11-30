@@ -141,7 +141,7 @@ See also: `performance/detect-initial-visibility-state`
 Use when: a module must load a polyfill or heavy library only if necessary, before its consumers run.
 Rules:
 1. Put the feature test and the awaited `import()` in 1 loader module, because importers of it wait until it is ready.
-2. Test an HTML property on `HTMLElement.prototype`, because it is not on `window` or `document`.
+2. Test an HTML property on `HTMLElement.prototype`, because it is not on `window` or `window.document`.
 3. Do not list loader and app as 2 sibling static imports, because siblings do not wait for each other.
 4. Import the loader from 1 module only, because Safari 15 to 26.6 fails when several import it at the same time.
 5. If the entry module holds the app code, import the loader statically at its top. If it delegates, await the loader import, then await the app import, so the order is fixed.

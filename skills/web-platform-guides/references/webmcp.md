@@ -80,7 +80,7 @@ Rules:
 1. Use `registerTool(definition, options)` in the page. `getTools` and `executeTool` are for assistants in the page and tests, because the browser runs tools itself.
 2. Remove a tool by abort of the registration signal. It does not stop a run in progress.
 3. Give the signal of `execute(input, { signal })` to `fetch`, or check `throwIfAborted()` between steps and clear timers. On cancel, roll back the interface and throw again, so that no half state stays.
-4. Validate and apply defaults in `execute`, because the browser does neither.
+4. Validate and apply defaults in `execute()`, because the browser does neither.
 5. Return an error object with useful data, because a thrown message does not reach the consumer. Throw only if `signal.aborted`.
 6. Return results that serialize to JSON. Use a plain function for memory work and an async one for I/O, to keep it simple.
 7. Add `outputSchema` (Chrome 159) for several fields, new state or ids that another tool needs, and omit it for simple results. Include the error shape, for example by `anyOf`, or a check can hide the error. Return only declared fields.

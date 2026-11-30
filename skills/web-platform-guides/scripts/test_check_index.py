@@ -15,8 +15,8 @@ class CheckIndexTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = self.temp.name
-        os.mkdir(os.path.join(self.root, "references"))
+        self.root = os.path.join(self.temp.name, "web-platform-guides")
+        os.makedirs(os.path.join(self.root, "references"))
         self.write("SKILL.md", "# Skill\n")
         self.write("references/css.md", GUIDE.format(name="grid", see="css/grid"))
         self.write("references/index.md", INDEX.format(rows=ROW.format(name="grid")))
@@ -87,6 +87,19 @@ class CheckIndexTest(unittest.TestCase):
         text = GUIDE.format(name="grid", see="css/grid") + "\nFrom Some Vendor.\n"
         self.write("references/css.md", text)
         self.assert_fails("references/css.md: holds denied text: some vendor", "some vendor")
+
+    def write_guide_beside_skill(self, text):
+        os.mkdir(os.path.join(self.temp.name, "document"))
+        self.write("../document/SKILL.md", "# Document\n")
+        self.write("references/css.md", GUIDE.format(name="grid", see="css/grid") + text)
+
+    def test_skill_name_in_backticks(self):
+        self.write_guide_beside_skill("\nListen on `document` here.\n")
+        self.assert_fails("references/css.md: names a skill in backticks: document")
+
+    def test_skill_name_in_longer_code_passes(self):
+        self.write_guide_beside_skill("\nListen on `window.document` here.\n")
+        self.assertEqual(self.run_script().returncode, 0)
 
 
 if __name__ == "__main__":

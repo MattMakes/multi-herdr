@@ -361,7 +361,7 @@ Example:
 </dialog>
 ```
 
-Fallback: if `commandForElement` is not in `HTMLButtonElement.prototype`, import `invokers-polyfill` on demand (package or module script); do not test `window` or `document`. The polyfill sets no ARIA state, so set it in a `command` listener on the target, because the event does not bubble. If `HTMLElement.prototype` has no `popover`, import `@oddbird/popover-polyfill`, use `setAttribute()` and not the property until it loads, match `:is(:popover-open, .\:popover-open)`, and hide closed popovers in `@supports not selector(:popover-open)`.
+Fallback: if `commandForElement` is not in `HTMLButtonElement.prototype`, import `invokers-polyfill` on demand (package or module script); do not test `window` or `window.document`. The polyfill sets no ARIA state, so set it in a `command` listener on the target, because the event does not bubble. If `HTMLElement.prototype` has no `popover`, import `@oddbird/popover-polyfill`, use `setAttribute()` and not the property until it loads, match `:is(:popover-open, .\:popover-open)`, and hide closed popovers in `@supports not selector(:popover-open)`.
 
 Support: invoker commands: newly available, Baseline 2025-12-12 (Chrome/Edge 135, Firefox 144, Safari 26.2). Popover: newly available, Baseline 2025-01-27. As of 2026-11.
 
@@ -451,7 +451,7 @@ function wireHandle(list, item, handle) {
 }
 ```
 
-Fallback: test `'moveBefore' in Element.prototype`, else insert the same node with `insertBefore()`, `before()` or `append()`. That loses capture and focus: listen on `document`, capture again after the move, focus the handle again, and delay the announcement about 500 ms with the old text cleared. Without `reading-flow`, focus follows DOM order, so order the DOM logically. Put `-webkit-user-select` before `user-select`. The example needs `position: relative` on the list.
+Fallback: test `'moveBefore' in Element.prototype`, else insert the same node with `insertBefore()`, `before()` or `append()`. That loses capture and focus: listen on `window.document`, capture again after the move, focus the handle again, and delay the announcement about 500 ms with the old text cleared. Without `reading-flow`, focus follows DOM order, so order the DOM logically. Put `-webkit-user-select` before `user-select`. The example needs `position: relative` on the list.
 
 Support: `moveBefore()`: limited, Chrome/Edge 133, Firefox 144; not in Safari. `reading-flow`: limited, Chrome/Edge 137. `user-select`: limited, Chrome 54, Edge 79, Firefox 69; Safari needs the prefix. As of 2026-11.
 
@@ -1200,7 +1200,7 @@ async function goTo(scroller, target) {
 }
 ```
 
-Fallback: an old browser returns `undefined`, so a plain `await` continues at once; this is sufficient for decoration. If the wait is necessary, test `instanceof Promise` as in the example. Pass `document` as the scroller for a root scroll, and give the target `tabindex="-1"`.
+Fallback: an old browser returns `undefined`, so a plain `await` continues at once; this is sufficient for decoration. If the wait is necessary, test `instanceof Promise` as in the example. Pass `window.document` as the scroller for a root scroll, and give the target `tabindex="-1"`.
 
 Support: scroll method promises: limited, Chrome/Edge 150 (2026-06 and 2026-07); not in Firefox, Safari. As of 2026-11.
 

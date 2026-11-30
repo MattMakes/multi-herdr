@@ -464,7 +464,7 @@ Rules:
 4. Give patterns a scheme and host, no regular expression groups, no relative path. Omit the trailing slash for a full origin, because a slash matches only the root. Write `https://` for `wss://` endpoints.
 5. Include outbound link, form, login and payment targets, because navigations count.
 6. Add `redirects=allow` or `webrtc=allow` only when necessary, because both are blocked by default.
-7. Send it for `document`, `iframe`, `worker`, `sharedworker` and `serviceworker` with `Vary: Sec-Fetch-Dest`. Make a service worker list a superset of its pages, or their requests fail.
+7. Send it for `Sec-Fetch-Dest: document`, `iframe`, `worker`, `sharedworker` and `serviceworker` with `Vary: Sec-Fetch-Dest`. Make a service worker list a superset of its pages, or their requests fail.
 8. Always report. Start report-only, or enforce a base list and report a stricter one, to find breaks early. A report has `url`, `connection`, `allowlist`, `disposition`.
 9. Catch the `TypeError` of a blocked fetch and the socket error, and show a state, so that the user is not left waiting.
 10. Do not use the iframe attribute or the embedded enforcement header in production, because they are off by default.

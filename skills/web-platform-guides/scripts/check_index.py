@@ -77,6 +77,18 @@ def denied_text(root, deny):
     return problems
 
 
+def skill_names(root, paths):
+    skills = sorted(path.parent.name for path in root.parent.glob("*/SKILL.md"))
+    problems = []
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        found = [name for name in skills if f"`{name}`" in text]
+        problems += [
+            f"{path.relative_to(root)}: names a skill in backticks: {name}" for name in found
+        ]
+    return problems
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
@@ -92,6 +104,7 @@ def main():
     problems += disagreements(guides, index)
     problems += missing_see_also(files, guides)
     problems += denied_text(args.root, sorted({"npx", *args.deny}))
+    problems += skill_names(args.root, [*files, index_path])
     if problems:
         print("\n".join(problems))
         return 1
