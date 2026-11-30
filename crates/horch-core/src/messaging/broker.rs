@@ -386,8 +386,6 @@ fn require_plain_folder(path: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod ledger_tests {
-    #![cfg(unix)]
-
     use super::*;
     use crate::runtime::MapEnv;
     use crate::taskledger::model::Actor;
@@ -750,8 +748,6 @@ mod ledger_tests {
 
 #[cfg(test)]
 mod tests {
-    #![cfg(unix)]
-
     use super::*;
     use std::os::unix::fs::symlink;
     use std::sync::Mutex;

@@ -498,8 +498,6 @@ pub fn dir_bytes(path: &Path) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    #![cfg(unix)]
-
     use super::*;
     use crate::runtime::MapEnv;
     use std::os::unix::fs::{symlink, PermissionsExt};
