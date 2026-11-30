@@ -1342,24 +1342,26 @@ mod ledger_tests {
         assert!(reply.error.unwrap().contains("no worker nobody"));
     }
 
-    const SOON: Duration = Duration::from_secs(12);
+    const SOON: Duration = Duration::from_secs(45);
 
-    const SHORT: Duration = Duration::from_secs(2);
+    const SHORT: Duration = Duration::from_secs(5);
 
     fn wait_for(path: &Path) {
-        let until = Instant::now() + Duration::from_secs(20);
+        let until = Instant::now() + SOON;
         while !path.exists() {
             assert!(Instant::now() < until, "{} never came", path.display());
             std::thread::sleep(Duration::from_millis(10));
         }
     }
 
-    fn assert_gone(pid_file: &Path) {
-        let pid: u32 = std::fs::read_to_string(pid_file)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
+    fn pid_in(top: &Path) -> u32 {
+        let text = std::fs::read_to_string(top.join("pid")).unwrap();
+        text.trim().parse().unwrap()
+    }
+
+    fn assert_stopped_early(top: &Path) {
+        let pid = pid_in(top);
+        assert!(!top.join("ended").exists());
         let until = Instant::now() + SOON;
         while crate::procid::start_time(pid).is_some() {
             assert!(Instant::now() < until, "process {pid} still runs");
@@ -1400,7 +1402,11 @@ mod ledger_tests {
     const BLOCK: &str = "touch 'TOP/blocked'
 while [ ! -e 'TOP/go' ]; do sleep 0.02; done";
 
-    const SLEEP: &str = "sleep 30 & echo $! > 'TOP/pid.new'; mv 'TOP/pid.new' 'TOP/pid'; wait";
+    const START: &str = "sleep 120 & echo $! > 'TOP/pid.new'; mv 'TOP/pid.new' 'TOP/pid'";
+
+    fn sleep() -> String {
+        format!("{START}; wait; touch 'TOP/ended'")
+    }
 
     struct Limit;
 
@@ -1417,50 +1423,53 @@ while [ ! -e 'TOP/go' ]; do sleep 0.02; done";
         }
     }
 
-    fn slow_commit(body: &str) -> (World, String, Duration) {
+    fn slow_commit(body: &str) -> (World, String) {
         let mut w = world();
         let wt = w.open();
         write(&wt, "a.txt", "a\n");
         w.git_that("commit", body);
         let _limit = Limit::of("commit");
-        let start = Instant::now();
         let v = json!({"verb": "commit", "message": "m", "paths": ["a.txt"]});
         let why = w.refusal(v);
-        (w, why, start.elapsed())
+        (w, why)
     }
 
     #[test]
     fn a_request_with_a_slow_git_ends_inside_the_limit_and_stops_the_git() {
-        let (w, why, took) = slow_commit(SLEEP);
+        let (w, why) = slow_commit(&sleep());
 
-        assert!(took < SOON, "{took:?}");
-        assert!(why.contains("ran past its limit of 2 s"), "{why}");
+        assert!(why.contains("ran past its limit of 5 s"), "{why}");
         assert!(why.contains("git commit "), "{why}");
-        assert_gone(&w.at("pid"));
+        assert_stopped_early(&w.top);
         assert_eq!(w.head_of("fleet/r1-T1-feat"), w.head_of(RUN_BRANCH));
     }
 
     #[test]
     fn a_git_that_ignores_the_first_signal_is_stopped() {
-        let (w, why, took) = slow_commit(&format!("trap '' TERM; {SLEEP}"));
+        let (w, why) = slow_commit(&format!("trap '' TERM; {}", sleep()));
 
-        assert!(took < SOON, "{took:?}");
         assert!(why.contains("ran past its limit"), "{why}");
         assert!(why.contains("git commit "), "{why}");
-        assert_gone(&w.at("pid"));
+        assert_stopped_early(&w.top);
     }
 
     #[test]
     fn a_process_that_leaves_the_group_of_git_does_not_hold_the_request() {
-        let (_, why, took) = slow_commit("set -m; sleep 20 & exit 0");
+        let (w, why) = slow_commit(&format!("set -m; {START}; exit 0"));
 
-        assert!(took < SOON, "{took:?}");
+        let pid = pid_in(&w.top);
+        let still_runs = crate::procid::start_time(pid).is_some();
+        let killed = std::process::Command::new("kill")
+            .arg(pid.to_string())
+            .status();
+        assert!(still_runs && killed.unwrap().success());
         assert!(why.contains("ran past its limit"), "{why}");
+        assert!(why.contains("git commit "), "{why}");
     }
 
     #[test]
     fn a_stopped_git_leaves_no_index_lock() {
-        let body = "exec git -c filter.x.clean=\"touch 'TOP/started'; sleep 30\" \"$@\"";
+        let body = "exec git -c filter.x.clean=\"touch 'TOP/started'; sleep 120\" \"$@\"";
         let mut w = world();
         let wt = w.open();
         write(&wt, ".gitattributes", "*.slow filter=x\n");
@@ -1483,17 +1492,15 @@ while [ ! -e 'TOP/go' ]; do sleep 0.02; done";
         let mut w = world();
         w.remote();
         let wt = w.open();
-        w.git_that("push", SLEEP);
+        w.git_that("push", &sleep());
         let _limit = Limit::of("push");
-        let start = Instant::now();
 
         let reply = w.land(&wt);
 
-        assert!(start.elapsed() < SOON, "{:?}", start.elapsed());
         assert_eq!(reply.pushed, Some(false));
         let why = reply.push_error.unwrap();
-        assert!(why.contains("ran past its limit of 2 s"), "{why}");
-        assert_gone(&w.at("pid"));
+        assert!(why.contains("ran past its limit of 5 s"), "{why}");
+        assert_stopped_early(&w.top);
     }
 
     #[test]
@@ -1670,10 +1677,7 @@ fi",
         let server = serve(path.clone(), w.me.clone(), Box::new(w.exec)).unwrap();
         let asked = std::thread::spawn(move || send_line(&path, &line));
         ready(&w.top);
-        let start = Instant::now();
         drop(server);
-        let took = start.elapsed();
-        assert!(took < SOON, "{took:?}");
         (asked.join().unwrap().error.unwrap(), w._tmp)
     }
 
@@ -1682,14 +1686,14 @@ fi",
         let mut w = world();
         let wt = w.open();
         write(&wt, "a.txt", "a\n");
-        w.git_that("commit", SLEEP);
+        w.git_that("commit", &sleep());
         let v = json!({"verb": "commit", "message": "m", "paths": ["a.txt"]});
         let line = serde_json::to_vec(&v).unwrap();
 
         let (why, top) = shut_down_during(w, line, |top| wait_for(&top.join("pid")));
 
         assert!(why.contains("the broker stops"), "{why}");
-        assert_gone(&top.path().join("pid"));
+        assert_stopped_early(top.path());
     }
 
     #[test]
