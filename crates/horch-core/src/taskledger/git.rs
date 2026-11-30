@@ -256,6 +256,7 @@ struct Hardened {
     hooks: PathBuf,
     env: Vec<(&'static str, OsString)>,
     carried: Vec<String>,
+    outside: Option<(PathBuf, PathBuf)>,
     stop: Stop,
 }
 
@@ -348,6 +349,7 @@ impl Hardened {
                 .filter_map(|k| env.var_os(k).map(|v| (*k, v)))
                 .collect(),
             carried: Vec::new(),
+            outside: None,
             stop: Stop::default(),
         })
     }
@@ -365,12 +367,20 @@ impl Hardened {
         Ok(config_pairs(&listed.stdout))
     }
 
+    fn expected(&self, dir: &Path) -> Option<PathBuf> {
+        let project = [&self.given_root, &self.root].map(|given| (given, &self.root));
+        let outside = self.outside.as_ref();
+        let outside = outside.map(|(given, real)| [(given, real), (real, real)]);
+        project
+            .into_iter()
+            .chain(outside.into_iter().flatten())
+            .find_map(|(given, real)| Some(real.join(dir.strip_prefix(given).ok()?)))
+    }
+
     fn place(&self, dir: &Path) -> Result<Place> {
-        let inside = dir
-            .strip_prefix(&self.given_root)
-            .or_else(|_| dir.strip_prefix(&self.root))
+        let expected = self
+            .expected(dir)
             .with_context(|| format!("{} is outside {}", dir.display(), self.root.display()))?;
-        let expected = self.root.join(inside);
         let real = dir
             .canonicalize()
             .with_context(|| format!("resolving {}", dir.display()))?;
@@ -596,6 +606,17 @@ impl Git {
         let runner = GitRunner::new(bin);
         let hardened = Some(Hardened::new(runner.bin(), root, hooks, env, stop)?);
         Ok(Git { runner, hardened })
+    }
+
+    pub fn with_outside(mut self, folder: &Path) -> Result<Git> {
+        let plain = std::fs::symlink_metadata(folder).is_ok_and(|m| m.is_dir());
+        if !plain {
+            bail!("{} is not a plain folder", folder.display());
+        }
+        if let Some(h) = &mut self.hardened {
+            h.outside = Some((folder.to_path_buf(), folder.canonicalize()?));
+        }
+        Ok(self)
     }
 
     pub(crate) fn require_running(&self) -> Result<()> {
@@ -1278,6 +1299,57 @@ mod tests {
         let why = refusal(&w.hard, &w.wt);
 
         assert!(why.contains("goes through a symlink"), "{why}");
+    }
+
+    fn outside_worktree(w: &World, name: &str) -> PathBuf {
+        let path = w.top.join("outside").join(name);
+        w.plain
+            .run(
+                &w.root,
+                &["worktree", "add", "-q", "-b", name, &path.to_string_lossy()],
+            )
+            .unwrap();
+        path
+    }
+
+    #[test]
+    fn a_worktree_in_the_outside_root_of_the_pane_is_open_and_another_outside_folder_is_not() {
+        let w = world();
+        let mine = outside_worktree(&w, "mine");
+        let folder = w.top.join("outside");
+        let git = w.hard.clone().with_outside(&folder).unwrap();
+
+        git.run(&mine, &["status", "--porcelain"]).unwrap();
+        git.run(&w.wt, &["status", "--porcelain"]).unwrap();
+        assert!(refusal(&w.hard, &mine).contains("is outside"));
+        assert!(refusal(&git, &w.top).contains("is outside"));
+        assert!(refusal(&git, &folder).contains("is not a worktree of"));
+    }
+
+    #[test]
+    fn a_symlink_in_the_outside_root_is_refused() {
+        let w = world();
+        let root = w.top.join("outside");
+        outside_worktree(&w, "mine");
+        let git = w.hard.clone().with_outside(&root).unwrap();
+        for (link, target) in [("to-main", &w.root), ("to-other", &w.wt)] {
+            symlink(target, root.join(link)).unwrap();
+
+            let why = refusal(&git, &root.join(link));
+
+            assert!(why.contains("goes through a symlink"), "{why}");
+        }
+    }
+
+    #[test]
+    fn an_outside_root_that_is_a_symlink_is_refused() {
+        let w = world();
+        let link = w.top.join("link");
+        symlink(&w.root, &link).unwrap();
+
+        let made = w.hard.clone().with_outside(&link);
+
+        assert!(made.is_err());
     }
 
     #[test]

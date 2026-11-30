@@ -17,6 +17,7 @@ use crate::taskledger::store::Store;
 use crate::taskledger::tasks::{self, Task};
 use crate::taskledger::workers;
 use crate::taskledger::worktree_ops::{self, valid_name};
+use crate::vcs::outside_root;
 
 pub const ENV: &str = "HORCH_BROKER_SOCKET";
 
@@ -35,6 +36,10 @@ fn socket_path(state_root: &Path, record_id: &str) -> Option<PathBuf> {
 
 pub fn hooks_dir(socket: &Path) -> Option<PathBuf> {
     socket.parent().map(|root| root.join("hooks"))
+}
+
+pub fn worktree_root(socket: &Path) -> Option<PathBuf> {
+    None
 }
 
 pub fn socket_for(
@@ -343,6 +348,7 @@ pub struct LedgerExecutor {
     pub git: PathBuf,
     pub evidence_root: PathBuf,
     pub hooks: PathBuf,
+    pub worktrees: Option<PathBuf>,
     pub env: Arc<dyn EnvSource + Send + Sync>,
 }
 
@@ -366,6 +372,13 @@ impl Executor for LedgerExecutor {
         let root = PathBuf::from(&held.run.project_root);
         let env = self.env.as_ref();
         let git = Git::hardened(&self.git, &root, &self.hooks, env, stop.clone())?;
+        let git = match held.outside() {
+            Some(folder) => {
+                open_outside(&folder)?;
+                git.with_outside(&folder)?
+            }
+            None => git,
+        };
         match request {
             Request::WorktreeNew { name, from } => held.create(&git, name, from.as_deref()),
             Request::WorktreeDrop {
@@ -403,6 +416,15 @@ impl<'a> Held<'a> {
         })
     }
 
+    fn outside(&self) -> Option<PathBuf> {
+        let recorded = || {
+            let path = Path::new(&self.worktree.as_ref()?.path);
+            outside_root::name(path)?;
+            path.parent().map(Path::to_path_buf)
+        };
+        self.exec.worktrees.clone().or_else(recorded)
+    }
+
     fn claim(&self) -> Claim {
         Claim {
             owner: self.task.current_worker_id.clone(),
@@ -437,7 +459,15 @@ impl<'a> Held<'a> {
 
     fn create(&mut self, git: &Git, name: &str, from: Option<&str>) -> Result<Reply> {
         require_plain_folder(&Path::new(&self.run.project_root).join(".worktrees"))?;
-        let wt = worktree_ops::create(&mut self.store, git, &self.worker_id, name, from, false)?;
+        let wt = worktree_ops::create(
+            &mut self.store,
+            git,
+            &self.worker_id,
+            name,
+            from,
+            false,
+            self.exec.worktrees.as_deref(),
+        )?;
         Ok(Reply {
             path: Some(wt.path),
             branch: Some(wt.branch),
@@ -545,6 +575,13 @@ impl<'a> Held<'a> {
     }
 }
 
+pub fn open_outside(folder: &Path) -> Result<()> {
+    let top = folder.parent().context("the outside root has no folder")?;
+    crate::fsx::ensure_private_dir(top)?;
+    require_plain_folder(folder)?;
+    Ok(crate::fsx::ensure_private_dir(folder)?)
+}
+
 fn require_plain_folder(path: &Path) -> Result<()> {
     match std::fs::symlink_metadata(path) {
         Ok(meta) if !meta.is_dir() => bail!("{} is not a plain folder", path.display()),
@@ -565,6 +602,8 @@ mod ledger_tests {
     use std::time::{Duration, Instant};
 
     const RUN_BRANCH: &str = "fleet/r1";
+
+    const OUTSIDE: &str = "horch-worktrees/0a1b2c3d";
 
     struct World {
         _tmp: tempfile::TempDir,
@@ -657,6 +696,7 @@ mod ledger_tests {
             git: "git".into(),
             evidence_root: top.join("evidence"),
             hooks: top.join("hooks"),
+            worktrees: Some(top.join(OUTSIDE)),
             env: Arc::new(env),
         };
         World {
@@ -720,7 +760,7 @@ mod ledger_tests {
         let w = world();
         let made = w.ok(json!({"verb": "worktree_new", "name": "feat"}));
         let wt = PathBuf::from(made.path.unwrap());
-        assert_eq!(wt, w.root.join(".worktrees/T1-feat"));
+        assert_eq!(wt, w.top.join(OUTSIDE).join("T1-feat"));
         assert_eq!(made.branch.as_deref(), Some("fleet/r1-T1-feat"));
         assert_eq!(made.base.as_deref(), Some(RUN_BRANCH));
 
@@ -1192,6 +1232,124 @@ mod ledger_tests {
     }
 
     #[test]
+    fn worktree_new_with_a_from_ref_makes_the_worktree_in_the_root_of_the_pane() {
+        let w = world();
+        let made = w.ok(json!({"verb": "worktree_new", "name": "x", "from": "main"}));
+        assert_eq!(made.path, Some(outside_path(&w, "T1-x")));
+    }
+
+    #[test]
+    fn worktree_new_refuses_a_name_that_a_link_in_the_root_of_the_pane_takes() {
+        for from in [None, Some("main")] {
+            let w = world();
+            let target = w.top.join("target");
+            let root = w.top.join(OUTSIDE);
+            std::fs::create_dir_all(&root).unwrap();
+            std::os::unix::fs::symlink(&target, root.join("T1-x")).unwrap();
+
+            let why = w.refusal(json!({"verb": "worktree_new", "name": "x", "from": from}));
+
+            assert!(why.contains("exists"), "{why}");
+            assert!(!target.exists());
+            assert!(!w.git.branch_exists(&w.root, "fleet/r1-T1-x"));
+        }
+    }
+
+    #[test]
+    fn worktree_new_refuses_a_root_of_the_pane_that_is_a_symlink() {
+        let w = world();
+        let target = w.top.join("target");
+        std::fs::create_dir(&target).unwrap();
+        let root = w.top.join(OUTSIDE);
+        std::fs::create_dir_all(root.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&target, &root).unwrap();
+
+        let why = w.refusal(json!({"verb": "worktree_new", "name": "x"}));
+
+        assert!(why.contains("not a plain folder"), "{why}");
+        assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0);
+    }
+
+    fn outside_path(w: &World, name: &str) -> String {
+        let path = w.top.join(OUTSIDE).join(name);
+        path.to_string_lossy().into_owned()
+    }
+
+    fn earlier_attempt(w: &mut World, at: Option<&Path>) -> PathBuf {
+        if let Some(root) = at {
+            std::fs::create_dir_all(root).unwrap();
+        }
+        let id = w.me.worker_id.clone();
+        let made = worktree_ops::create(&mut w.store, &w.git, &id, "feat", None, false, at);
+        let wt = PathBuf::from(made.unwrap().path);
+        std::fs::write(wt.join("left.txt"), "left\n").unwrap();
+        wt
+    }
+
+    #[test]
+    fn worktree_new_moves_the_worktree_of_an_earlier_attempt_into_the_root_of_the_pane() {
+        let other = "horch-worktrees/ffffffff";
+        for (at, from) in [(None, None), (Some(other), None), (None, Some(RUN_BRANCH))] {
+            let mut w = world();
+            let at = at.map(|a| w.top.join(a));
+            let old = earlier_attempt(&mut w, at.as_deref());
+
+            let reply = w.ok(json!({"verb": "worktree_new", "name": "any", "from": from}));
+
+            let new = PathBuf::from(reply.path.unwrap());
+            assert_eq!(new, PathBuf::from(outside_path(&w, "T1-feat")));
+            assert!(!old.exists());
+            assert_eq!(
+                std::fs::read_to_string(new.join("left.txt")).unwrap(),
+                "left\n"
+            );
+            assert_eq!(w.row().unwrap().path, outside_path(&w, "T1-feat"));
+            let commit = w.commit(&new, "left.txt");
+            assert_eq!(w.head_of("fleet/r1-T1-feat"), commit);
+        }
+    }
+
+    #[test]
+    fn worktree_new_again_keeps_the_worktree_in_its_place() {
+        let w = world();
+        let first = w.open();
+        assert_eq!(w.open(), first);
+        assert!(first.join("README.md").is_file());
+    }
+
+    #[test]
+    fn a_move_that_cannot_run_changes_nothing() {
+        let mut w = world();
+        let old = earlier_attempt(&mut w, None);
+        std::fs::create_dir_all(outside_path(&w, "T1-feat")).unwrap();
+
+        let why = w.refusal(json!({"verb": "worktree_new", "name": "any"}));
+
+        assert!(why.contains("exists"), "{why}");
+        assert!(old.join("left.txt").is_file());
+        assert_eq!(w.row().unwrap().path, old.to_string_lossy());
+    }
+
+    #[test]
+    fn a_worktree_outside_the_project_of_another_pane_is_refused_until_it_is_moved() {
+        let mut w = world();
+        let other = w.top.join("horch-worktrees/ffffffff");
+        earlier_attempt(&mut w, Some(&other));
+        let commit = json!({"verb": "commit", "message": "m", "paths": ["left.txt"]});
+
+        assert!(w.refusal(commit).contains("is outside"));
+    }
+
+    #[test]
+    fn a_worker_without_a_broker_commits_in_a_worktree_outside_the_project() {
+        let mut w = world();
+        let other = w.top.join("horch-worktrees/ffffffff");
+        let wt = earlier_attempt(&mut w, Some(&other));
+        w.exec.worktrees = None;
+        w.commit(&wt, "left.txt");
+    }
+
+    #[test]
     fn a_worker_drops_its_own_worktree() {
         let w = world();
         let wt = w.open();
@@ -1524,6 +1682,7 @@ while [ ! -e 'TOP/go' ]; do sleep 0.02; done";
             git: w.exec.git.clone(),
             evidence_root: w.exec.evidence_root.clone(),
             hooks: w.exec.hooks.clone(),
+            worktrees: w.exec.worktrees.clone(),
             env: w.exec.env.clone(),
         };
         let asked = std::thread::spawn(move || handle(&advance_line(&tested), &me, &exec));
@@ -1721,13 +1880,15 @@ fi",
         let w = world();
         let state = short_tmp();
         let path = socket_path(&state.path().join("state"), "r1").unwrap();
+        let made_at = w.top.join(OUTSIDE).join("T1-feat/README.md");
         let _server = serve(path.clone(), w.me.clone(), Box::new(w.exec)).unwrap();
 
         let made = send_line(&path, br#"{"verb": "worktree_new", "name": "feat"}"#);
         let refused = send_line(&path, br#"{"verb": "worktree_new", "name": "../x"}"#);
 
         assert_eq!(made.branch.as_deref(), Some("fleet/r1-T1-feat"), "{made:?}");
-        assert!(w.root.join(".worktrees/T1-feat/README.md").is_file());
+        assert!(made_at.is_file());
+        assert!(!w.root.join(".worktrees").exists());
         assert!(!refused.ok && refused.error.is_some(), "{refused:?}");
         assert!(!w.root.join("x").exists());
     }

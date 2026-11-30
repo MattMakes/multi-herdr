@@ -882,6 +882,7 @@ fn start_broker(
         git: ctx.bins.harness.git.clone(),
         evidence_root: ledger.with_file_name("evidence"),
         hooks: broker::hooks_dir(&socket).context("the broker socket has no folder")?,
+        worktrees: None,
         env: std::sync::Arc::new(crate::runtime::ProcessEnv),
         ledger,
     };

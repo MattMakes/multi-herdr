@@ -74,6 +74,7 @@ fn commit_here(ctx: &RuntimeContext, request: &Request) -> Result<Reply> {
         git: ctx.bins.harness.git.clone(),
         evidence_root: evidence_root(ctx),
         hooks: hooks_dir(ctx),
+        worktrees: None,
         env: Arc::new(ProcessEnv),
     };
     broker::run_here(request, &identity, &exec)

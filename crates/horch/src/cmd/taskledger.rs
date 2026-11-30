@@ -1110,12 +1110,12 @@ fn worktree_cmd(
     let git = Git::new(&ctx.bins.harness.git);
     match command {
         WorktreeCommand::New { name, from } => {
-            let wt =
-                taskledger::worktree_ops::create(store, &git, &wid, &name, from.as_deref(), false)?;
+            let from = from.as_deref();
+            let wt = taskledger::worktree_ops::create(store, &git, &wid, &name, from, false, None)?;
             print_created(&wt.path, &wt.branch, &wt.base);
         }
         WorktreeCommand::Scratch { name } => {
-            let wt = taskledger::worktree_ops::create(store, &git, &wid, &name, None, true)?;
+            let wt = taskledger::worktree_ops::create(store, &git, &wid, &name, None, true, None)?;
             output::println(&format!("path: {}", wt.path));
             output::println(&format!("branch: {}", wt.branch));
             output::println("Scratch worktree: drop it when it is no longer needed; it does not block completion.");

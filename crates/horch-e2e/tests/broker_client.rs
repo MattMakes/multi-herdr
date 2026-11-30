@@ -392,6 +392,7 @@ impl Parent {
             git: h.git_bin().unwrap().to_path_buf(),
             evidence_root: ledger.with_file_name("evidence"),
             hooks: dir.path().join("hooks"),
+            worktrees: Some(dir.path().join("horch-worktrees/0a1b2c3d")),
             env: Arc::new(env),
             ledger,
         };

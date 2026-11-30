@@ -39,6 +39,52 @@ pub(crate) fn add_worktree(
     added.map(|_| ())
 }
 
+pub(crate) fn folder(project: &Path, outside: Option<&Path>) -> PathBuf {
+    outside.map_or_else(|| project.join(".worktrees"), Path::to_path_buf)
+}
+
+pub(crate) fn taken(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok()
+}
+
+fn moved_to(existing: &WorktreeRow, outside: Option<&Path>) -> Result<Option<String>> {
+    let path = Path::new(&existing.path);
+    let Some(root) = outside.filter(|_| path.exists()) else {
+        return Ok(None);
+    };
+    let here = path.parent().and_then(|p| p.canonicalize().ok());
+    if here.is_some() && here == root.canonicalize().ok() {
+        return Ok(None);
+    }
+    let to = root.join(path.file_name().context("the worktree path has no name")?);
+    if taken(&to) {
+        bail!("{} exists already; nothing moved", to.display());
+    }
+    Ok(Some(to.to_string_lossy().into_owned()))
+}
+
+pub(crate) fn take_over(
+    store: &mut Store,
+    git: &Git,
+    existing: &WorktreeRow,
+    worker_id: &str,
+    outside: Option<&Path>,
+) -> Result<WorktreeRow> {
+    let to = moved_to(existing, outside)?;
+    store.immediate(|tx| {
+        tx.execute(
+            "UPDATE worktrees SET worker_id = ?2, path = COALESCE(?3, path) WHERE worktree_id = ?1",
+            params![existing.worktree_id, worker_id, to],
+        )?;
+        if let Some(to) = &to {
+            let root = Path::new(&existing.repo_root);
+            git.run(root, &["worktree", "move", &existing.path, to])?;
+        }
+        Ok(())
+    })?;
+    finish::worktree(store.conn(), &existing.worktree_id)
+}
+
 pub fn create(
     store: &mut Store,
     git: &Git,
@@ -46,9 +92,10 @@ pub fn create(
     name: &str,
     from: Option<&str>,
     scratch: bool,
+    outside: Option<&Path>,
 ) -> Result<WorktreeRow> {
     if !scratch && from.is_none() {
-        return finish::worktree_new(store, git, worker_id, name);
+        return finish::worktree_new_in(store, git, worker_id, name, outside);
     }
     valid_name(name)?;
     let worker = workers::get(store.conn(), worker_id)?;
@@ -76,14 +123,7 @@ pub fn create(
                     wt.base
                 );
             }
-            store.immediate(|tx| {
-                tx.execute(
-                    "UPDATE worktrees SET worker_id=?2 WHERE worktree_id=?1",
-                    params![wt.worktree_id, worker_id],
-                )?;
-                Ok(())
-            })?;
-            return finish::worktree(store.conn(), &wt.worktree_id);
+            return take_over(store, git, &wt, worker_id, outside);
         }
     }
     let root = Path::new(&run.project_root);
@@ -100,7 +140,7 @@ pub fn create(
     } else {
         format!("T{}-{name}", task.as_ref().unwrap().seq)
     };
-    let path = root.join(".worktrees").join(slug);
+    let path = folder(root, outside.filter(|_| !scratch)).join(slug);
     let branch = if scratch {
         format!("fleet-scratch-{}-{name}", run.slug)
     } else {
@@ -110,7 +150,7 @@ pub fn create(
             task.as_ref().unwrap().seq
         )
     };
-    if path.exists() || git.branch_exists(root, &branch) {
+    if taken(&path) || git.branch_exists(root, &branch) {
         bail!("worktree path or branch already exists; pick another name");
     }
     let id = util::new_id();

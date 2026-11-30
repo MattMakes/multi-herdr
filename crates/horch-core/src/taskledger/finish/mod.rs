@@ -353,6 +353,16 @@ pub fn worktree_new(
     worker_id: &str,
     name: &str,
 ) -> Result<WorktreeRow> {
+    worktree_new_in(store, git, worker_id, name, None)
+}
+
+pub(crate) fn worktree_new_in(
+    store: &mut Store,
+    git: &Git,
+    worker_id: &str,
+    name: &str,
+    outside: Option<&Path>,
+) -> Result<WorktreeRow> {
     let (w, task) = held_task(store.conn(), worker_id)?;
     if !task.uses_worktree() {
         bail!(
@@ -361,24 +371,9 @@ pub fn worktree_new(
         );
     }
     match worktree_of(store.conn(), &task.task_id)? {
-        Some(existing) => reuse_worktree(store, &existing, worker_id),
-        None => create_worktree(store, git, &w, &task, name),
+        Some(existing) => super::worktree_ops::take_over(store, git, &existing, worker_id, outside),
+        None => create_worktree(store, git, &w, &task, name, outside),
     }
-}
-
-fn reuse_worktree(
-    store: &mut Store,
-    existing: &WorktreeRow,
-    worker_id: &str,
-) -> Result<WorktreeRow> {
-    store.immediate(|tx| {
-        tx.execute(
-            "UPDATE worktrees SET worker_id = ?2 WHERE worktree_id = ?1",
-            params![existing.worktree_id, worker_id],
-        )?;
-        Ok(())
-    })?;
-    worktree(store.conn(), &existing.worktree_id)
 }
 
 fn create_worktree(
@@ -387,6 +382,7 @@ fn create_worktree(
     w: &Worker,
     task: &Task,
     name: &str,
+    outside: Option<&Path>,
 ) -> Result<WorktreeRow> {
     let run = runs::get(store.conn(), &task.run_id)?;
     let root = PathBuf::from(&run.project_root);
@@ -396,14 +392,14 @@ fn create_worktree(
         .or(run.base_branch.clone())
         .context("the run has no run branch: create runs in a git repository")?;
     let slug = format!("T{}-{}", task.seq, safe(name));
-    let path = root.join(".worktrees").join(&slug);
+    let path = super::worktree_ops::folder(&root, outside).join(&slug);
     let branch = format!(
         "{}-T{}-{}",
         run.run_branch.as_deref().unwrap_or("fleet"),
         task.seq,
         safe(name)
     );
-    if path.exists() {
+    if super::worktree_ops::taken(&path) {
         bail!(
             "{} exists but the ledger has no row for it; pick another name",
             path.display()
@@ -1205,12 +1201,12 @@ mod tests {
             return;
         }
 
-        let failed = create_worktree(&mut store, &git, &worker, &task, "feat");
+        let failed = create_worktree(&mut store, &git, &worker, &task, "feat", None);
         std::fs::set_permissions(&admin, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert!(failed.is_err());
         assert!(!git.branch_exists(&root, "fleet/r1-T1-feat"));
 
-        let wt = create_worktree(&mut store, &git, &worker, &task, "feat").unwrap();
+        let wt = create_worktree(&mut store, &git, &worker, &task, "feat", None).unwrap();
         assert_eq!(wt.branch, "fleet/r1-T1-feat");
     }
 }
