@@ -46,6 +46,7 @@ pub enum Request {
     Progress { text: String },
     Tell { to: String, text: String },
     Done { text: String },
+    Message { name: String },
 }
 
 impl Request {
@@ -54,22 +55,25 @@ impl Request {
             Request::Progress { text } | Request::Tell { text, .. } | Request::Done { text } => {
                 text
             }
+            Request::Message { name } => name,
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reply {
     pub ok: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
 }
 
 impl Reply {
     fn refused(error: impl Into<String>) -> Reply {
         Reply {
-            ok: false,
             error: Some(error.into()),
+            ..Reply::default()
         }
     }
 }
@@ -81,7 +85,7 @@ pub fn target(brief: &Brief) -> Option<String> {
     (brief.report_to == ReportTarget::Orchestrator).then(|| "orchestrator".to_string())
 }
 
-pub type Executor = dyn Fn(&Request) -> Result<()> + Send + Sync;
+pub type Executor = dyn Fn(&Request) -> Result<Option<String>> + Send + Sync;
 
 pub fn handle(line: &[u8], report_to: Option<&str>, exec: &Executor) -> Reply {
     if line.len() > MAX_REQUEST {
@@ -93,7 +97,7 @@ pub fn handle(line: &[u8], report_to: Option<&str>, exec: &Executor) -> Reply {
         Ok(r) => r,
         Err(e) => {
             return Reply::refused(format!(
-                "not a report request ({e}); only progress, tell and done work in this pane"
+                "not a report request ({e}); only progress, tell, message and done work in this pane"
             ))
         }
     };
@@ -110,9 +114,10 @@ pub fn handle(line: &[u8], report_to: Option<&str>, exec: &Executor) -> Reply {
         }
     }
     match exec(&request) {
-        Ok(()) => Reply {
+        Ok(text) => Reply {
             ok: true,
             error: None,
+            text,
         },
         Err(e) => Reply::refused(format!("{e:#}")),
     }
@@ -235,12 +240,12 @@ impl Drop for Server {
 }
 
 #[cfg(not(unix))]
-pub fn send(_path: &Path, _request: &Request) -> Result<()> {
+pub fn send(_path: &Path, _request: &Request) -> Result<Option<String>> {
     bail!("the report socket needs a Unix host")
 }
 
 #[cfg(unix)]
-pub fn send(path: &Path, request: &Request) -> Result<()> {
+pub fn send(path: &Path, request: &Request) -> Result<Option<String>> {
     let mut stream = UnixStream::connect(path)
         .with_context(|| format!("connecting to the report socket {}", path.display()))?;
     let mut line = serde_json::to_vec(request)?;
@@ -254,19 +259,19 @@ pub fn send(path: &Path, request: &Request) -> Result<()> {
     if reply.is_empty() {
         if matches!(request, Request::Done { .. }) {
             eprintln!("horch done: the worker is closing this pane");
-            return Ok(());
+            return Ok(None);
         }
         bail!("the report socket closed without an answer");
     }
     let reply: Reply = serde_json::from_str(&reply).context("reading the report answer")?;
     match reply.error {
-        None if reply.ok => Ok(()),
+        None if reply.ok => Ok(reply.text),
         error => bail!("{}", error.unwrap_or_else(|| "refused".into())),
     }
 }
 
 #[cfg(test)]
-pub(in crate::messaging) mod tests {
+mod tests {
     use super::*;
     #[cfg(unix)]
     use std::io::{BufRead, BufReader, Write};
@@ -281,7 +286,7 @@ pub(in crate::messaging) mod tests {
         let log = seen.clone();
         let exec: Box<Executor> = Box::new(move |r: &Request| {
             log.lock().unwrap().push(r.clone());
-            Ok(())
+            Ok(None)
         });
         (seen, exec)
     }
@@ -333,7 +338,8 @@ pub(in crate::messaging) mod tests {
                 reply,
                 Reply {
                     ok: true,
-                    error: None
+                    error: None,
+                    text: None
                 }
             );
         }
@@ -352,6 +358,27 @@ pub(in crate::messaging) mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn a_message_request_names_only_a_message_and_gets_its_text() {
+        let exec: Box<Executor> = Box::new(|r: &Request| match r {
+            Request::Message { name } => Ok(Some(format!("text of {name}"))),
+            _ => bail!("not a message request"),
+        });
+        let ask = |v| handle(&line(v), None, exec.as_ref());
+        let reply = ask(serde_json::json!({"verb": "message", "name": "m.md"}));
+        assert!(reply.ok);
+        assert_eq!(reply.text.as_deref(), Some("text of m.md"));
+        for bad in [
+            serde_json::json!({"verb": "message"}),
+            serde_json::json!({"verb": "message", "name": " "}),
+            serde_json::json!({"verb": "message", "name": "m.md", "role": "orchestrator"}),
+            serde_json::json!({"verb": "message", "name": "m.md", "workspace": "w2"}),
+        ] {
+            let reply = ask(bad);
+            assert!(!reply.ok && reply.text.is_none(), "{reply:?}");
+        }
     }
 
     #[test]
@@ -499,7 +526,7 @@ pub(in crate::messaging) mod tests {
     }
 
     #[cfg(unix)]
-    pub(in crate::messaging) fn assert_drop_is_bounded(server: Server) {
+    fn assert_drop_is_bounded(server: Server) {
         let (done, dropped) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             drop(server);

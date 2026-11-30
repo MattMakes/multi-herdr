@@ -1684,7 +1684,14 @@ mod tests {
         let path = socket_path(&tmp.path().join("state"), "r1").unwrap();
         let server = serve(path.clone(), me(), Box::new(fake(tmp.path()))).unwrap();
         std::fs::remove_file(&path).unwrap();
-        crate::messaging::report::tests::assert_drop_is_bounded(server);
+        let (done, dropped) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            drop(server);
+            let _ = done.send(());
+        });
+        dropped
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the drop did not return");
     }
 
     #[test]

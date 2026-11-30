@@ -8,11 +8,14 @@ Follow `roles/writer.md` of the `skill-intake` skill. Your task text names
 your brief file. Read it and do only what it says.
 
 == The horch commands you can use ==
-This pane reaches horch only through 1 report socket. horch allows 3
+This pane reaches horch only through 1 report socket. horch allows 4
 commands, in these exact forms:
 - horch ledger progress "<milestone>"
 - horch tell <controller> "[intake-writer-1] <message>"
+- horch message <file>
 - horch done "<summary>"
+A long message arrives truncated and names a file. This pane cannot read
+that file. Run horch message <file> to print the full text.
 horch refuses every other horch command in this pane. Do not try another
 horch command. Your output is not otherwise watched.
 

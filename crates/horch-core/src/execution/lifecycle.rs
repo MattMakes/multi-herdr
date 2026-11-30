@@ -12,6 +12,8 @@ use crate::harness::HarnessKind;
 use crate::messaging::brief::Brief;
 use crate::messaging::mailbox::Mailbox;
 use crate::messaging::message::strip_done_prefix;
+#[cfg(unix)]
+use crate::messaging::message;
 use crate::messaging::{broker, report};
 use crate::roster::{HorchAccess, Roster, Teammate};
 use crate::runtime::{process, RuntimeContext};
@@ -726,7 +728,8 @@ impl WorkerSteps for PaneWorker<'_> {
                 .with_context(|| format!("entering workdir {workdir}"))?;
         }
         let env = child_env(mailbox, brief, self.path.clone());
-        let _report = start_report_server(ctx, brief, &teammate, &env)?;
+        let workspace = mailbox.workspace_id();
+        let _report = start_report_server(ctx, brief, &teammate, workspace, &env)?;
         let _broker = start_broker(ctx, brief, &teammate)?;
         let checkins = self.start_checkins(brief);
         if teammate.agent == HarnessKind::None {
@@ -804,6 +807,7 @@ fn report_args(request: &report::Request) -> Vec<&str> {
         report::Request::Progress { text } => vec!["ledger", "progress", text],
         report::Request::Tell { to, text } => vec!["tell", to, text],
         report::Request::Done { text } => vec!["done", text],
+        report::Request::Message { name } => vec!["message", name],
     }
 }
 
@@ -812,6 +816,7 @@ fn start_report_server(
     ctx: &RuntimeContext,
     brief: &Brief,
     teammate: &Teammate,
+    workspace: &str,
     env: &[(String, String)],
 ) -> Result<Option<report::Server>> {
     if teammate.horch_access != HorchAccess::Report {
@@ -819,8 +824,14 @@ fn start_report_server(
     }
     let path = report::socket_path(&ctx.paths.state_root, &brief.record_id);
     let env = env.to_vec();
-    let exec: Box<report::Executor> =
-        Box::new(move |request: &report::Request| run_horch_quiet(&env, &report_args(request)));
+    let spool = message::spool_dir(&ctx.paths.state_root, workspace);
+    let (workspace, role) = (workspace.to_string(), brief.role.clone());
+    let exec: Box<report::Executor> = Box::new(move |request: &report::Request| match request {
+        report::Request::Message { name } => {
+            message::read_spooled(&spool, &workspace, &role, name).map(Some)
+        }
+        other => run_horch_quiet(&env, &report_args(other)).map(|()| None),
+    });
     report::Server::start(path, report_target(brief), exec).map(Some)
 }
 
@@ -829,6 +840,7 @@ fn start_report_server(
     _ctx: &RuntimeContext,
     _brief: &Brief,
     teammate: &Teammate,
+    _workspace: &str,
     _env: &[(String, String)],
 ) -> Result<Option<()>> {
     if teammate.horch_access == HorchAccess::Report {
@@ -1375,12 +1387,12 @@ mod tests {
             tmp.path().to_string_lossy().into_owned(),
         )];
         let mut t = Teammate::default();
-        assert!(start_report_server(&ctx, &brief, &t, &env)
+        assert!(start_report_server(&ctx, &brief, &t, "w9", &env)
             .unwrap()
             .is_none());
 
         t.horch_access = HorchAccess::Report;
-        let server = start_report_server(&ctx, &brief, &t, &env)
+        let server = start_report_server(&ctx, &brief, &t, "w9", &env)
             .unwrap()
             .unwrap();
         let path = report::socket_path(tmp.path(), "r1");
@@ -1398,6 +1410,43 @@ mod tests {
         assert!(err.to_string().contains("running horch"), "{err}");
         drop(server);
         assert!(!path.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_report_pane_reads_only_the_spooled_messages_of_its_role() {
+        let tmp = tempfile::Builder::new()
+            .tempdir_in("/tmp")
+            .or_else(|_| tempfile::tempdir())
+            .unwrap();
+        let mut ctx = RuntimeContext::from_env(&MapEnv::new("/")).unwrap();
+        ctx.paths.state_root = tmp.path().to_path_buf();
+        let brief = report_brief(ReportTarget::Orchestrator);
+        let t = Teammate {
+            horch_access: HorchAccess::Report,
+            ..Teammate::default()
+        };
+        let add = |workspace: &str, to: &str| {
+            let dir = message::spool_dir(tmp.path(), workspace);
+            let path = message::spool(&dir, workspace, "orchestrator", to, "long text").unwrap();
+            path.file_name().unwrap().to_str().unwrap().to_string()
+        };
+        let mine = add("w9", &brief.role);
+        let other = add("w9", "sonnet-9");
+        let elsewhere = add("w8", &brief.role);
+        let _server = start_report_server(&ctx, &brief, &t, "w9", &[])
+            .unwrap()
+            .unwrap();
+        let socket = report::socket_path(tmp.path(), "r1");
+        let read = |name: &str| {
+            let name = name.to_string();
+            report::send(&socket, &report::Request::Message { name })
+        };
+
+        assert_eq!(read(&mine).unwrap().as_deref(), Some("long text"));
+        for name in [other, elsewhere, "../w8/x.md".into()] {
+            assert!(read(&name).is_err(), "{name}");
+        }
     }
 
     #[cfg(unix)]
