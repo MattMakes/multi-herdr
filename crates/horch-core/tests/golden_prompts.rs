@@ -2168,6 +2168,10 @@ about git writes and worktrees.
   relative to the root of your worktree. No git hook runs.
 - Worktrees: only horch ledger worktree new and horch ledger worktree drop.
   horch ledger worktree scratch and horch worktree new do not work.
+- horch ledger worktree new prints the path. It is outside the project, in the
+  only worktree folder that this pane can write. If the claim gives you a
+  worktree of an earlier attempt, also run horch ledger worktree new <name>:
+  it moves that worktree into the folder. Work in the path that it prints.
 - Land: only horch ledger finish. It rebases your branch, runs your check,
   lands the branch and removes the worktree.
 - If finish stops with a conflict, edit the files that it lists and remove the
