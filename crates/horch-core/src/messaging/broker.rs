@@ -4,6 +4,8 @@ use std::sync::Arc;
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::harness::HarnessKind;
+use crate::roster::{HorchAccess, PermissionMode, Teammate};
 use crate::runtime::EnvSource;
 use crate::taskledger::finish::{self, land, WorktreeRow};
 use crate::taskledger::git::Git;
@@ -15,11 +17,69 @@ use crate::taskledger::tasks::{self, Task};
 use crate::taskledger::workers;
 use crate::taskledger::worktree_ops::{self, valid_name};
 
-pub const MAX_REQUEST: usize = 16 * 1024;
+pub const ENV: &str = "HORCH_BROKER_SOCKET";
+
+pub const MAX_REQUEST: usize = super::report::MAX_REQUEST;
 
 const MAX_TEXT: usize = 4096;
 
 const MAX_PATHS: usize = 1000;
+
+fn socket_path(state_root: &Path, record_id: &str) -> Option<PathBuf> {
+    let mut root = state_root.file_name()?.to_os_string();
+    root.push("-broker");
+    let socket = format!("{}.sock", super::file_safe(record_id));
+    Some(state_root.with_file_name(root).join(socket))
+}
+
+pub fn hooks_dir(socket: &Path) -> Option<PathBuf> {
+    socket.parent().map(|root| root.join("hooks"))
+}
+
+fn sandboxed(teammate: &Teammate) -> bool {
+    match teammate.agent {
+        HarnessKind::Claude => teammate.sandbox.is_some(),
+        HarnessKind::Antigravity => teammate
+            .permission_mode
+            .and_then(PermissionMode::antigravity_args)
+            .unwrap_or_default()
+            .iter()
+            .chain(&teammate.args)
+            .any(|a| a == "--sandbox"),
+        _ => false,
+    }
+}
+
+pub fn socket_for(
+    state_root: &Path,
+    teammate: &Teammate,
+    worker_id: Option<&str>,
+    record_id: &str,
+) -> Option<PathBuf> {
+    let ledger_worker = worker_id.is_some_and(|id| !id.is_empty());
+    let full = teammate.horch_access == HorchAccess::Full;
+    (cfg!(unix) && ledger_worker && full && sandboxed(teammate))
+        .then(|| socket_path(state_root, record_id))
+        .flatten()
+}
+
+#[cfg(unix)]
+pub fn serve(
+    path: PathBuf,
+    identity: Identity,
+    exec: Box<dyn Executor>,
+) -> Result<super::report::Server> {
+    super::report::Server::serve(
+        path,
+        Box::new(move |line| {
+            let reply = match line {
+                Ok(line) => handle(&line, &identity, exec.as_ref()),
+                Err(e) => Reply::refused(format!("reading the request: {e}")),
+            };
+            serde_json::to_string(&reply).unwrap_or_default()
+        }),
+    )
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "verb", rename_all = "snake_case", deny_unknown_fields)]
@@ -386,6 +446,7 @@ fn require_plain_folder(path: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod ledger_tests {
+    use super::tests::{send_line, short_tmp};
     use super::*;
     use crate::runtime::MapEnv;
     use crate::taskledger::model::Actor;
@@ -744,13 +805,58 @@ mod ledger_tests {
 
         assert!(reply.error.unwrap().contains("no worker nobody"));
     }
+
+    #[test]
+    fn a_served_socket_answers_a_valid_and_a_refused_request_of_a_real_ledger() {
+        let w = world();
+        let state = short_tmp();
+        let path = socket_path(&state.path().join("state"), "r1").unwrap();
+        let _server = serve(path.clone(), w.me.clone(), Box::new(w.exec)).unwrap();
+
+        let made = send_line(&path, br#"{"verb": "worktree_new", "name": "feat"}"#);
+        let refused = send_line(&path, br#"{"verb": "worktree_new", "name": "../x"}"#);
+
+        assert_eq!(made.branch.as_deref(), Some("fleet/r1-T1-feat"), "{made:?}");
+        assert!(w.root.join(".worktrees/T1-feat/README.md").is_file());
+        assert!(!refused.ok && refused.error.is_some(), "{refused:?}");
+        assert!(!w.root.join("x").exists());
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::symlink;
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    use std::os::unix::net::UnixStream;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
+
+    pub(super) fn short_tmp() -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .tempdir_in("/tmp")
+            .or_else(|_| tempfile::tempdir())
+            .unwrap()
+    }
+
+    pub(super) fn send_line(path: &Path, line: &[u8]) -> Reply {
+        let mut stream = UnixStream::connect(path).unwrap();
+        stream.write_all(line).unwrap();
+        stream.write_all(b"\n").unwrap();
+        let mut reply = String::new();
+        BufReader::new(stream).read_line(&mut reply).unwrap();
+        serde_json::from_str(&reply).unwrap()
+    }
+
+    impl<T: Executor> Executor for Arc<T> {
+        fn claim(&self, identity: &Identity) -> Result<Claim> {
+            (**self).claim(identity)
+        }
+
+        fn run(&self, identity: &Identity, request: &Request) -> Result<Reply> {
+            (**self).run(identity, request)
+        }
+    }
 
     struct Fake {
         claim: Claim,
@@ -1112,5 +1218,152 @@ mod tests {
             assert_eq!(exec.ran(), 0, "{path}");
         }
         assert!(ask(&fake(&wt), &commit(&["real", "inside", "gone/x"])).ok);
+    }
+
+    #[test]
+    fn the_broker_root_is_a_sibling_of_the_state_root() {
+        let path = |state: &str, record: &str| socket_path(Path::new(state), record);
+        assert_eq!(
+            path("/home/op/.local/state/horch", "r1"),
+            Some(PathBuf::from("/home/op/.local/state/horch-broker/r1.sock"))
+        );
+        assert_eq!(
+            path("/scratch/state", "../x"),
+            Some(PathBuf::from("/scratch/state-broker/___x.sock"))
+        );
+        assert_eq!(path("/", "r1"), None);
+        assert_eq!(
+            hooks_dir(Path::new("/scratch/state-broker/r1.sock")),
+            Some(PathBuf::from("/scratch/state-broker/hooks"))
+        );
+    }
+
+    fn sandboxed_claude() -> Teammate {
+        Teammate {
+            agent: HarnessKind::Claude,
+            sandbox: Some(serde_json::Map::new()),
+            ..Teammate::default()
+        }
+    }
+
+    fn gets_a_broker(teammate: &Teammate, worker_id: Option<&str>) -> bool {
+        socket_for(Path::new("/s/horch"), teammate, worker_id, "r1").is_some()
+    }
+
+    #[test]
+    fn a_broker_needs_a_ledger_worker_a_sandbox_and_full_access() {
+        let claude = sandboxed_claude();
+        assert_eq!(
+            socket_for(Path::new("/s/horch"), &claude, Some("w1"), "r1"),
+            Some(PathBuf::from("/s/horch-broker/r1.sock"))
+        );
+        assert!(!gets_a_broker(&claude, None));
+        assert!(!gets_a_broker(&claude, Some("")));
+        let mut report = sandboxed_claude();
+        report.horch_access = HorchAccess::Report;
+        assert!(!gets_a_broker(&report, Some("w1")));
+        let mut open = sandboxed_claude();
+        open.sandbox = None;
+        assert!(!gets_a_broker(&open, Some("w1")));
+    }
+
+    #[test]
+    fn agy_gets_a_broker_only_with_its_sandbox_flag() {
+        let agy = |mode, args: &[&str]| Teammate {
+            agent: HarnessKind::Antigravity,
+            permission_mode: mode,
+            args: args.iter().map(|a| a.to_string()).collect(),
+            ..Teammate::default()
+        };
+        let auto = agy(Some(PermissionMode::Auto), &[]);
+        assert!(gets_a_broker(&auto, Some("w1")));
+        assert!(!gets_a_broker(&auto, None));
+        assert!(gets_a_broker(&agy(None, &["--sandbox"]), Some("w1")));
+        assert!(!gets_a_broker(&agy(None, &[]), Some("w1")));
+        let bypass = agy(Some(PermissionMode::BypassPermissions), &[]);
+        assert!(!gets_a_broker(&bypass, Some("w1")));
+        let codex = Teammate {
+            agent: HarnessKind::Codex,
+            args: vec!["--sandbox".into(), "workspace-write".into()],
+            ..Teammate::default()
+        };
+        assert!(!gets_a_broker(&codex, Some("w1")));
+    }
+
+    fn mode(path: &Path) -> u32 {
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    #[test]
+    fn the_served_socket_is_private_and_goes_away_with_the_server() {
+        let tmp = short_tmp();
+        let path = socket_path(&tmp.path().join("state"), "r1").unwrap();
+        let root = path.parent().unwrap();
+        std::fs::create_dir(root).unwrap();
+        std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(&path, "stale").unwrap();
+
+        let server = serve(path.clone(), me(), Box::new(fake(tmp.path()))).unwrap();
+
+        assert_eq!(server.path(), path);
+        assert_eq!(mode(root), 0o700);
+        assert_eq!(mode(&path), 0o600);
+        drop(server);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_served_socket_refuses_an_oversize_line_and_runs_nothing() {
+        let tmp = short_tmp();
+        let path = socket_path(&tmp.path().join("state"), "r1").unwrap();
+        let exec = Arc::new(fake(tmp.path()));
+        let _server = serve(path.clone(), me(), Box::new(exec.clone())).unwrap();
+
+        let long = " ".repeat(MAX_REQUEST + 1);
+        let reply = send_line(&path, long.as_bytes());
+
+        assert!(reply.error.unwrap().contains("over 16384 bytes"));
+        assert_eq!(exec.ran(), 0);
+        assert!(send_line(&path, br#"{"verb": "land_rebase"}"#).ok);
+        assert_eq!(exec.ran(), 1);
+    }
+
+    struct Slow {
+        busy: AtomicBool,
+        overlapped: AtomicBool,
+    }
+
+    impl Executor for Slow {
+        fn claim(&self, _identity: &Identity) -> Result<Claim> {
+            Ok(fake(Path::new("/wt")).claim)
+        }
+
+        fn run(&self, _identity: &Identity, _request: &Request) -> Result<Reply> {
+            if self.busy.swap(true, Ordering::SeqCst) {
+                self.overlapped.store(true, Ordering::SeqCst);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            self.busy.store(false, Ordering::SeqCst);
+            Ok(Reply::done())
+        }
+    }
+
+    #[test]
+    fn the_server_runs_1_request_at_a_time() {
+        let tmp = short_tmp();
+        let path = socket_path(&tmp.path().join("state"), "r1").unwrap();
+        let exec = Arc::new(Slow {
+            busy: AtomicBool::new(false),
+            overlapped: AtomicBool::new(false),
+        });
+        let _server = serve(path.clone(), me(), Box::new(exec.clone())).unwrap();
+
+        std::thread::scope(|s| {
+            for _ in 0..4 {
+                s.spawn(|| assert!(send_line(&path, br#"{"verb": "land_rebase"}"#).ok));
+            }
+        });
+
+        assert!(!exec.overlapped.load(Ordering::SeqCst));
     }
 }

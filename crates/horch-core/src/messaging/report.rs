@@ -12,7 +12,7 @@ use std::sync::Arc;
 #[cfg(unix)]
 use std::thread::JoinHandle;
 #[cfg(unix)]
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[cfg(unix)]
 use anyhow::Context;
@@ -114,24 +114,35 @@ pub fn handle(line: &[u8], report_to: Option<&str>, exec: &Executor) -> Reply {
 }
 
 #[cfg(unix)]
-fn read_request(stream: &UnixStream) -> std::io::Result<Vec<u8>> {
+fn read_request(stream: &UnixStream, limit: Duration) -> std::io::Result<Vec<u8>> {
+    let end = Instant::now() + limit;
     let mut line = Vec::new();
-    BufReader::new(stream.take(MAX_REQUEST as u64 + 2)).read_until(b'\n', &mut line)?;
-    if line.last() == Some(&b'\n') {
-        line.pop();
+    let mut chunk = [0; 4096];
+    while line.len() <= MAX_REQUEST {
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        stream.set_read_timeout(Some(left))?;
+        let mut source = stream;
+        let read = source.read(&mut chunk)?;
+        let newline = chunk[..read].iter().position(|b| *b == b'\n');
+        line.extend_from_slice(&chunk[..newline.unwrap_or(read)]);
+        if read == 0 || newline.is_some() {
+            break;
+        }
     }
     Ok(line)
 }
 
 #[cfg(unix)]
-fn serve_one(stream: UnixStream, report_to: Option<&str>, exec: &Executor) {
-    let _ = stream.set_read_timeout(Some(READ_TIMEOUT));
-    let reply = match read_request(&stream) {
-        Ok(line) => handle(&line, report_to, exec),
-        Err(e) => Reply::refused(format!("reading the request: {e}")),
-    };
-    let mut text = serde_json::to_string(&reply).unwrap_or_default();
+pub(super) type Answer = dyn Fn(std::io::Result<Vec<u8>>) -> String + Send;
+
+#[cfg(unix)]
+fn serve_one(stream: UnixStream, answer: &Answer) {
+    let mut text = answer(read_request(&stream, READ_TIMEOUT));
     text.push('\n');
+    let _ = stream.set_write_timeout(Some(READ_TIMEOUT));
     let _ = (&stream).write_all(text.as_bytes());
 }
 
@@ -145,14 +156,27 @@ pub struct Server {
 #[cfg(unix)]
 impl Server {
     pub fn start(path: PathBuf, report_to: Option<String>, exec: Box<Executor>) -> Result<Server> {
-        let dir = path.parent().context("the report socket has no folder")?;
+        Server::serve(
+            path,
+            Box::new(move |line| {
+                let reply = match line {
+                    Ok(line) => handle(&line, report_to.as_deref(), exec.as_ref()),
+                    Err(e) => Reply::refused(format!("reading the request: {e}")),
+                };
+                serde_json::to_string(&reply).unwrap_or_default()
+            }),
+        )
+    }
+
+    pub(super) fn serve(path: PathBuf, answer: Box<Answer>) -> Result<Server> {
+        let dir = path.parent().context("the socket has no folder")?;
         crate::fsx::ensure_private_dir(dir)?;
         if path.exists() {
             std::fs::remove_file(&path)
                 .with_context(|| format!("removing the old socket {}", path.display()))?;
         }
         let listener = UnixListener::bind(&path)
-            .with_context(|| format!("binding the report socket {}", path.display()))?;
+            .with_context(|| format!("binding the socket {}", path.display()))?;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
@@ -162,7 +186,7 @@ impl Server {
                     break;
                 }
                 if let Ok(stream) = stream {
-                    serve_one(stream, report_to.as_deref(), exec.as_ref());
+                    serve_one(stream, answer.as_ref());
                 }
             }
         });
@@ -413,6 +437,31 @@ mod tests {
             "{err}"
         );
         mute.join().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_client_that_sends_1_byte_at_a_time_cannot_pass_the_read_limit() {
+        let (server, mut client) = UnixStream::pair().unwrap();
+        let drip = std::thread::spawn(move || {
+            while client.write_all(b"x").is_ok() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+        let start = std::time::Instant::now();
+
+        let err = read_request(&server, Duration::from_millis(200)).unwrap_err();
+
+        assert!(start.elapsed() < Duration::from_secs(5));
+        assert!(
+            matches!(
+                err.kind(),
+                std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+            ),
+            "{err}"
+        );
+        drop(server);
+        drip.join().unwrap();
     }
 
     #[cfg(unix)]
