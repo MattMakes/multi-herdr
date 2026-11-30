@@ -21,6 +21,8 @@ use serde::{Deserialize, Serialize};
 
 use super::brief::Brief;
 use crate::execution::ReportTarget;
+#[cfg(unix)]
+use crate::harness::prime::MAX_SOCKET_BYTES;
 
 pub const ENV: &str = "HORCH_REPORT_SOCKET";
 
@@ -28,6 +30,9 @@ pub const MAX_REQUEST: usize = 16 * 1024;
 
 #[cfg(unix)]
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
+
+#[cfg(unix)]
+const ACCEPT_WAIT: Duration = Duration::from_millis(50);
 
 pub fn socket_path(state_root: &Path, record_id: &str) -> PathBuf {
     state_root
@@ -139,7 +144,23 @@ fn read_request(stream: &UnixStream, limit: Duration) -> std::io::Result<Vec<u8>
 pub(super) type Answer = dyn Fn(std::io::Result<Vec<u8>>) -> String + Send;
 
 #[cfg(unix)]
+fn require_short(path: &Path) -> Result<()> {
+    let length = path.as_os_str().len();
+    if length > MAX_SOCKET_BYTES {
+        bail!(
+            "the socket path {} has {length} bytes, and the limit is {MAX_SOCKET_BYTES} bytes; \
+             set HORCH_STATE_DIR to a shorter folder",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
 fn serve_one(stream: UnixStream, answer: &Answer) {
+    if stream.set_nonblocking(false).is_err() {
+        return;
+    }
     let mut text = answer(read_request(&stream, READ_TIMEOUT));
     text.push('\n');
     let _ = stream.set_write_timeout(Some(READ_TIMEOUT));
@@ -169,6 +190,7 @@ impl Server {
     }
 
     pub(super) fn serve(path: PathBuf, answer: Box<Answer>) -> Result<Server> {
+        require_short(&path)?;
         let dir = path.parent().context("the socket has no folder")?;
         crate::fsx::ensure_private_dir(dir)?;
         if path.exists() {
@@ -178,15 +200,14 @@ impl Server {
         let listener = UnixListener::bind(&path)
             .with_context(|| format!("binding the socket {}", path.display()))?;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+        listener.set_nonblocking(true)?;
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let thread = std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                if flag.load(Ordering::SeqCst) {
-                    break;
-                }
-                if let Ok(stream) = stream {
-                    serve_one(stream, answer.as_ref());
+            while !flag.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((stream, _)) => serve_one(stream, answer.as_ref()),
+                    Err(_) => std::thread::sleep(ACCEPT_WAIT),
                 }
             }
         });
@@ -206,7 +227,6 @@ impl Server {
 impl Drop for Server {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        let _ = UnixStream::connect(&self.path);
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -246,7 +266,7 @@ pub fn send(path: &Path, request: &Request) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::messaging) mod tests {
     use super::*;
     #[cfg(unix)]
     use std::io::{BufRead, BufReader, Write};
@@ -462,6 +482,67 @@ mod tests {
         );
         drop(server);
         drip.join().unwrap();
+    }
+
+    #[cfg(unix)]
+    fn short_tmp() -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .tempdir_in("/tmp")
+            .or_else(|_| tempfile::tempdir())
+            .unwrap()
+    }
+
+    #[cfg(unix)]
+    fn server_at(path: &Path) -> Server {
+        let (_, exec) = recorder();
+        Server::start(path.to_path_buf(), None, exec).unwrap()
+    }
+
+    #[cfg(unix)]
+    pub(in crate::messaging) fn assert_drop_is_bounded(server: Server) {
+        let (done, dropped) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            drop(server);
+            let _ = done.send(());
+        });
+        dropped
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the drop did not return");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_drop_returns_when_the_socket_file_is_gone() {
+        let tmp = short_tmp();
+        let path = socket_path(tmp.path(), "r1");
+        let server = server_at(&path);
+        std::fs::remove_file(&path).unwrap();
+        assert_drop_is_bounded(server);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_drop_returns_when_another_listener_has_the_path() {
+        let tmp = short_tmp();
+        let path = socket_path(tmp.path(), "r1");
+        let server = server_at(&path);
+        std::fs::remove_file(&path).unwrap();
+        let _other = UnixListener::bind(&path).unwrap();
+        assert_drop_is_bounded(server);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_socket_path_over_the_limit_is_refused_by_name() {
+        let tmp = short_tmp();
+        let path = socket_path(&tmp.path().join("s".repeat(100)), "r1");
+        let (_, exec) = recorder();
+        let err = Server::start(path.clone(), None, exec).err().unwrap();
+        let text = format!("{err:#}");
+        assert!(text.contains(&path.display().to_string()), "{text}");
+        assert!(text.contains("103 bytes"), "{text}");
+        assert!(text.contains("HORCH_STATE_DIR"), "{text}");
+        assert!(!path.parent().unwrap().exists());
     }
 
     #[cfg(unix)]

@@ -1679,6 +1679,25 @@ mod tests {
     }
 
     #[test]
+    fn the_drop_of_a_broker_returns_when_its_socket_file_is_gone() {
+        let tmp = short_tmp();
+        let path = socket_path(&tmp.path().join("state"), "r1").unwrap();
+        let server = serve(path.clone(), me(), Box::new(fake(tmp.path()))).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        crate::messaging::report::tests::assert_drop_is_bounded(server);
+    }
+
+    #[test]
+    fn a_broker_socket_path_over_the_limit_is_refused_by_name() {
+        let tmp = short_tmp();
+        let path = socket_path(&tmp.path().join("s".repeat(100)), "r1").unwrap();
+        let err = serve(path.clone(), me(), Box::new(fake(tmp.path()))).err();
+        let text = format!("{:#}", err.unwrap());
+        assert!(text.contains(&path.display().to_string()), "{text}");
+        assert!(text.contains("103 bytes"), "{text}");
+    }
+
+    #[test]
     fn a_served_socket_refuses_an_oversize_line_and_runs_nothing() {
         let tmp = short_tmp();
         let path = socket_path(&tmp.path().join("state"), "r1").unwrap();
