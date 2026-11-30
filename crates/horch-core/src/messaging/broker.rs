@@ -628,7 +628,7 @@ mod ledger_tests {
         let me = add_worker(&mut store, &run, "opus-1");
         let env = MapEnv::default()
             .with("PATH", &std::env::var("PATH").unwrap())
-            .with("HOME", "/nonexistent");
+            .with("HOME", &top.join("home").to_string_lossy());
         let exec = LedgerExecutor {
             ledger,
             git: "git".into(),
@@ -837,7 +837,10 @@ mod ledger_tests {
 
     impl Stopped {
         fn at(files: &[&str], commits: &[&[&str]]) -> Stopped {
-            let w = world();
+            Stopped::in_world(world(), files, commits)
+        }
+
+        fn in_world(w: World, files: &[&str], commits: &[&[&str]]) -> Stopped {
             let wt = w.open();
             for paths in commits {
                 for file in *paths {
@@ -1026,6 +1029,54 @@ mod ledger_tests {
         write(&s.wt, "a.txt", "both\n");
 
         s.w.ok(s.next(&["a.txt"]));
+
+        assert!(!marker.exists());
+    }
+
+    fn program(w: &World, name: &str, body: &str) -> String {
+        let path = w.top.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        crate::runtime::process::make_executable(&path).unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    fn user_drivers(w: &World, program: &str) {
+        let home = w.top.join("home");
+        std::fs::create_dir(&home).unwrap();
+        let file = home.join(".gitconfig").to_string_lossy().into_owned();
+        for key in [
+            "filter.x.clean",
+            "filter.x.smudge",
+            "diff.x.textconv",
+            "diff.x.command",
+            "diff.external",
+            "merge.x.driver",
+        ] {
+            let args = ["config", "--file", &file, key, program];
+            w.git.run(&w.top, &args).unwrap();
+        }
+    }
+
+    #[test]
+    fn no_driver_of_the_user_runs_in_a_rebase_that_stops_and_continues() {
+        let w = world();
+        let marker = w.top.join("marker");
+        let driver = program(&w, "driver", &format!("touch '{}'; cat", marker.display()));
+        user_drivers(&w, &driver);
+        let attributes = "* filter=x diff=x merge=x\n";
+        write(&w.root, ".gitattributes", attributes);
+        w.git.run(&w.root, &["add", "."]).unwrap();
+        w.git.run(&w.root, &["commit", "-q", "-m", "attr"]).unwrap();
+        let run_ref = format!("refs/heads/{RUN_BRANCH}");
+        w.git
+            .run(&w.root, &["update-ref", &run_ref, "HEAD"])
+            .unwrap();
+        let s = Stopped::in_world(w, &["a.txt"], &[&["a.txt"]]);
+        assert_stopped(&s.reply, &["a.txt"]);
+        assert!(s.w.refusal(s.next(&["a.txt"])).contains("conflict marker"));
+        write(&s.wt, "a.txt", "both\n");
+
+        assert!(s.w.ok(s.next(&["a.txt"])).head.is_some());
 
         assert!(!marker.exists());
     }

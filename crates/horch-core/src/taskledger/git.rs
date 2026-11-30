@@ -36,6 +36,16 @@ const HARDENED_CONFIG: [&str; 4] = [
     "submodule.recurse=false",
 ];
 
+const REPOSITORY_ENV: [(&str, &str); 3] = [
+    ("GIT_CONFIG_GLOBAL", "/dev/null"),
+    ("GIT_CONFIG_SYSTEM", "/dev/null"),
+    ("GIT_ATTR_NOSYSTEM", "1"),
+];
+
+const REPOSITORY_CONFIG: [&str; 2] = ["core.attributesFile=/dev/null", "maintenance.auto=false"];
+
+const USER_KEYS: &str = r"^((user|author|committer)\.(name|email)|core\.excludesfile)$";
+
 const PUSH_CONFIG: [&str; 4] = [
     "protocol.ext.allow=never",
     "protocol.file.allow=always",
@@ -89,6 +99,7 @@ struct Hardened {
     common: PathBuf,
     hooks: PathBuf,
     env: Vec<(&'static str, OsString)>,
+    carried: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -135,8 +146,26 @@ fn names_dot_git_of(pointer: &Path, work_tree: &Path) -> bool {
             .is_some_and(|p| p == work_tree)
 }
 
+fn config_pairs(listed: &str) -> Vec<String> {
+    listed
+        .split('\0')
+        .filter_map(|entry| entry.split_once('\n'))
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect()
+}
+
 impl Hardened {
-    fn new(root: &Path, hooks: &Path, env: &dyn EnvSource) -> Result<Hardened> {
+    fn new(bin: &Path, root: &Path, hooks: &Path, env: &dyn EnvSource) -> Result<Hardened> {
+        let mut made = Hardened::with_the_repository_only(root, hooks, env)?;
+        made.carried = made.user_values(bin)?;
+        Ok(made)
+    }
+
+    fn with_the_repository_only(
+        root: &Path,
+        hooks: &Path,
+        env: &dyn EnvSource,
+    ) -> Result<Hardened> {
         let real = root
             .canonicalize()
             .with_context(|| format!("resolving {}", root.display()))?;
@@ -154,7 +183,21 @@ impl Hardened {
                 .iter()
                 .filter_map(|k| env.var_os(k).map(|v| (*k, v)))
                 .collect(),
+            carried: Vec::new(),
         })
+    }
+
+    fn user_values(&self, bin: &Path) -> Result<Vec<String>> {
+        let main = Place {
+            git_dir: self.common.clone(),
+            work_tree: self.root.clone(),
+        };
+        let args = ["config", "-z", "--get-regexp", USER_KEYS];
+        let listed = self.spawn(self.user_command(bin, &main)?, &args)?;
+        if !listed.ok && !listed.stderr.is_empty() {
+            bail!("git config failed: {}", listed.stderr);
+        }
+        Ok(config_pairs(&listed.stdout))
     }
 
     fn place(&self, dir: &Path) -> Result<Place> {
@@ -227,6 +270,16 @@ impl Hardened {
     }
 
     fn command(&self, bin: &Path, place: &Place) -> Result<Command> {
+        let mut cmd = self.user_command(bin, place)?;
+        cmd.envs(REPOSITORY_ENV);
+        let carried = self.carried.iter().map(String::as_str);
+        for config in REPOSITORY_CONFIG.into_iter().chain(carried) {
+            cmd.arg("-c").arg(config);
+        }
+        Ok(cmd)
+    }
+
+    fn user_command(&self, bin: &Path, place: &Place) -> Result<Command> {
         self.require_empty_hooks()?;
         let mut cmd = Command::new(bin);
         cmd.current_dir(&place.work_tree)
@@ -243,13 +296,12 @@ impl Hardened {
         Ok(cmd)
     }
 
-    fn spawn(&self, bin: &Path, place: &Place, args: &[&str]) -> Result<Out> {
-        let out = self
-            .command(bin, place)?
+    fn spawn(&self, mut cmd: Command, args: &[&str]) -> Result<Out> {
+        let out = cmd
             .args(args)
             .stdin(Stdio::null())
             .output()
-            .with_context(|| format!("running {} {}", bin.display(), args.join(" ")))?;
+            .with_context(|| format!("running git {}", args.join(" ")))?;
         Ok(Out {
             ok: out.status.success(),
             stdout: String::from_utf8_lossy(&out.stdout).trim_end().to_string(),
@@ -258,7 +310,7 @@ impl Hardened {
     }
 
     fn has_submodule(&self, bin: &Path, place: &Place) -> Result<bool> {
-        let index = self.spawn(bin, place, &["ls-files", "--stage"])?;
+        let index = self.spawn(self.command(bin, place)?, &["ls-files", "--stage"])?;
         if !index.ok {
             bail!("git ls-files failed: {}", index.stderr);
         }
@@ -273,7 +325,7 @@ impl Hardened {
                 dir.display()
             );
         }
-        self.spawn(bin, &place, args)
+        self.spawn(self.command(bin, &place)?, args)
     }
 
     fn push(&self, bin: &Path, dir: &Path, remote: &str, branch: &str) -> Result<Out> {
@@ -281,12 +333,18 @@ impl Hardened {
         if remote.is_empty() || remote.starts_with('-') {
             return Ok(Out::refused(format!("{remote:?} is not a remote name")));
         }
-        let named = self.spawn(bin, &place, &["remote", "get-url", "--push", remote])?;
+        let mut cmd = self.user_command(bin, &place)?;
+        let named = self.spawn(
+            self.user_command(bin, &place)?,
+            &["remote", "get-url", "--push", remote],
+        )?;
         if !named.ok {
             return Ok(named);
         }
-        let configured = self.spawn(bin, &place, &["config", "--get-regexp", STALL_KEYS])?;
-        let mut cmd = self.command(bin, &place)?;
+        let configured = self.spawn(
+            self.user_command(bin, &place)?,
+            &["config", "--get-regexp", STALL_KEYS],
+        )?;
         for config in network::stall_config(&configured.stdout) {
             cmd.arg("-c").arg(config);
         }
@@ -304,7 +362,7 @@ impl Hardened {
         if !self.has_submodule(bin, &place)? {
             return Ok(());
         }
-        let undone = self.spawn(bin, &place, &["read-tree", "HEAD"])?;
+        let undone = self.spawn(self.command(bin, &place)?, &["read-tree", "HEAD"])?;
         if !undone.ok {
             bail!("git read-tree failed: {}", undone.stderr);
         }
@@ -378,10 +436,9 @@ impl Git {
         hooks: &Path,
         env: &dyn EnvSource,
     ) -> Result<Git> {
-        Ok(Git {
-            runner: GitRunner::new(bin),
-            hardened: Some(Hardened::new(root, hooks, env)?),
-        })
+        let runner = GitRunner::new(bin);
+        let hardened = Some(Hardened::new(runner.bin(), root, hooks, env)?);
+        Ok(Git { runner, hardened })
     }
 
     pub fn try_run(&self, dir: &Path, args: &[&str]) -> Result<Out> {
@@ -652,9 +709,13 @@ mod tests {
     }
 
     fn env() -> MapEnv {
+        env_of("/nonexistent")
+    }
+
+    fn env_of(home: &str) -> MapEnv {
         MapEnv::default()
             .with("PATH", &std::env::var("PATH").unwrap())
-            .with("HOME", "/nonexistent")
+            .with("HOME", home)
     }
 
     fn set_identity(git: &Git, dir: &Path) {
@@ -729,6 +790,234 @@ mod tests {
             "{:#}",
             git.run(dir, &["status", "--porcelain"]).unwrap_err()
         )
+    }
+
+    struct Home {
+        path: PathBuf,
+        marker: PathBuf,
+        program: String,
+        git: Git,
+    }
+
+    impl Home {
+        fn of(w: &World) -> Home {
+            let path = w.top.join("home");
+            std::fs::create_dir(&path).unwrap();
+            let marker = w.top.join("marker");
+            let program = w.top.join("program");
+            script(&program, &marker);
+            let env = env_of(&path.to_string_lossy());
+            Home {
+                git: Git::hardened("git", &w.root, &w.top.join("hooks"), &env).unwrap(),
+                path,
+                marker,
+                program: program.to_string_lossy().into_owned(),
+            }
+        }
+
+        fn set(&self, w: &World, key: &str, value: &str) {
+            let file = self.path.join(".gitconfig");
+            let args = ["config", "--file", &file.to_string_lossy(), key, value];
+            w.plain.run(&w.top, &args).unwrap();
+        }
+
+        fn ran(&self) -> bool {
+            self.marker.exists()
+        }
+    }
+
+    fn select(w: &World, attributes: &str) {
+        std::fs::write(w.wt.join(".gitattributes"), attributes).unwrap();
+        w.plain.run(&w.wt, &["add", ".gitattributes"]).unwrap();
+        w.plain.run(&w.wt, &["commit", "-qm", "attr"]).unwrap();
+    }
+
+    #[test]
+    fn a_filter_of_the_user_does_not_run() {
+        let w = world();
+        let home = Home::of(&w);
+        for key in ["filter.x.clean", "filter.x.smudge", "filter.x.process"] {
+            home.set(&w, key, &home.program);
+        }
+        select(&w, "* filter=x\n");
+        std::fs::write(w.wt.join("a.txt"), "a\n").unwrap();
+        std::fs::write(w.wt.join("README.md"), "y\n").unwrap();
+
+        home.git.dirty(&w.wt).unwrap();
+        home.git
+            .commit_paths(&w.wt, "m", &["a.txt".to_string()])
+            .unwrap();
+        home.git
+            .stage_resolved(&w.wt, &["README.md".to_string()])
+            .unwrap();
+        let path = w.root.join(".worktrees/T2-y");
+        let at = path.to_string_lossy();
+        let args = ["worktree", "add", "-q", "-b", "y", &at, "feat"];
+        home.git.run(&w.root, &args).unwrap();
+
+        assert!(!home.ran());
+        assert_eq!(std::fs::read(path.join("a.txt")).unwrap(), b"a\n");
+    }
+
+    #[test]
+    fn an_attributes_file_of_the_user_selects_no_driver() {
+        let w = world();
+        let home = Home::of(&w);
+        let program = home.program.clone();
+        w.plain
+            .run(&w.root, &["config", "filter.x.clean", &program])
+            .unwrap();
+        let folder = home.path.join(".config/git");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("attributes"), "* filter=x\n").unwrap();
+        std::fs::write(w.wt.join("a.txt"), "a\n").unwrap();
+
+        home.git
+            .commit_paths(&w.wt, "m", &["a.txt".to_string()])
+            .unwrap();
+
+        assert!(!home.ran());
+    }
+
+    #[test]
+    fn a_diff_program_of_the_user_does_not_run() {
+        let w = world();
+        let home = Home::of(&w);
+        for key in ["diff.x.textconv", "diff.x.command", "diff.external"] {
+            home.set(&w, key, &home.program);
+        }
+        select(&w, "* diff=x\n");
+        std::fs::write(w.wt.join("README.md"), "y\n").unwrap();
+
+        home.git.run(&w.wt, &["diff"]).unwrap();
+        home.git
+            .stage_resolved(&w.wt, &["README.md".to_string()])
+            .unwrap();
+
+        assert!(!home.ran());
+    }
+
+    #[test]
+    fn a_merge_driver_of_the_user_does_not_run_in_a_rebase() {
+        let w = world();
+        let home = Home::of(&w);
+        home.set(&w, "merge.x.driver", &home.program);
+        home.set(&w, "merge.default", "x");
+        select(&w, "* merge=x\n");
+        std::fs::write(w.wt.join("README.md"), "theirs\n").unwrap();
+        w.plain.run(&w.wt, &["commit", "-qam", "t"]).unwrap();
+        std::fs::write(w.root.join("README.md"), "ours\n").unwrap();
+        w.plain.run(&w.root, &["commit", "-qam", "o"]).unwrap();
+
+        let out = home.git.try_run(&w.wt, &["rebase", "main"]).unwrap();
+
+        assert!(!out.ok);
+        assert_eq!(home.git.conflicts(&w.wt).unwrap(), ["README.md"]);
+        assert!(!home.ran());
+    }
+
+    #[test]
+    fn a_signing_program_of_the_user_does_not_run() {
+        let w = world();
+        let home = Home::of(&w);
+        w.plain
+            .run(&w.root, &["config", "--unset", "commit.gpgsign"])
+            .unwrap();
+        home.set(&w, "commit.gpgsign", "true");
+        home.set(&w, "gpg.program", &home.program);
+        std::fs::write(w.wt.join("a.txt"), "a\n").unwrap();
+
+        home.git
+            .commit_paths(&w.wt, "m", &["a.txt".to_string()])
+            .unwrap();
+
+        assert!(!home.ran());
+    }
+
+    fn author(w: &World, home: &Home) -> String {
+        std::fs::write(w.wt.join("a.txt"), "a\n").unwrap();
+        let env = env_of(&home.path.to_string_lossy());
+        let git = Git::hardened("git", &w.root, &w.top.join("hooks"), &env).unwrap();
+        git.commit_paths(&w.wt, "m", &["a.txt".to_string()])
+            .unwrap();
+        let format = "--format=%an <%ae> %cn <%ce>";
+        git.run(&w.wt, &["log", "-1", format]).unwrap()
+    }
+
+    fn unset_identity(w: &World) {
+        for key in ["user.name", "user.email"] {
+            w.plain.run(&w.root, &["config", "--unset", key]).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_identity_of_the_user_makes_the_commit() {
+        let w = world();
+        let home = Home::of(&w);
+        unset_identity(&w);
+        home.set(&w, "user.name", "Ann = B");
+        home.set(&w, "user.email", "ann@example.com");
+
+        let by = author(&w, &home);
+
+        assert_eq!(by, "Ann = B <ann@example.com> Ann = B <ann@example.com>");
+    }
+
+    #[test]
+    fn the_identity_that_the_user_includes_for_the_repository_makes_the_commit() {
+        let w = world();
+        let home = Home::of(&w);
+        unset_identity(&w);
+        home.set(&w, "user.name", "Ann");
+        home.set(&w, "user.email", "ann@example.com");
+        let work = "[user]\n\temail = work@example.com\n[committer]\n\tname = C\n";
+        std::fs::write(home.path.join("work"), work).unwrap();
+        let only = format!("includeIf.gitdir:{}/.path", w.root.display());
+        home.set(&w, &only, "~/work");
+
+        let by = author(&w, &home);
+
+        assert_eq!(by, "Ann <work@example.com> C <work@example.com>");
+    }
+
+    #[test]
+    fn the_identity_of_the_repository_wins() {
+        let w = world();
+        let home = Home::of(&w);
+        home.set(&w, "user.name", "Ann");
+        home.set(&w, "user.email", "ann@example.com");
+
+        let by = author(&w, &home);
+
+        assert_eq!(by, "t <t@example.com> t <t@example.com>");
+    }
+
+    #[test]
+    fn the_ignore_file_of_the_user_still_hides_files() {
+        let w = world();
+        let home = Home::of(&w);
+        home.set(&w, "core.excludesFile", "~/ignored");
+        std::fs::write(home.path.join("ignored"), "*.swp\n").unwrap();
+        std::fs::write(w.wt.join("a.swp"), "a\n").unwrap();
+        let env = env_of(&home.path.to_string_lossy());
+        let git = Git::hardened("git", &w.root, &w.top.join("hooks"), &env).unwrap();
+
+        assert!(git.dirty(&w.wt).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_push_uses_the_transport_setup_of_the_user() {
+        let w = world();
+        let home = Home::of(&w);
+        let remote = bare(&w, "remote.git");
+        add_remote(&w, "origin", "short:remote.git");
+        let long = format!("url.{}/.insteadOf", w.top.display());
+        home.set(&w, &long, "short:");
+
+        let out = home.git.push_branch(&w.root, "origin", "feat").unwrap();
+
+        assert!(out.ok, "{}", out.stderr);
+        assert_eq!(refs(&w, &remote).lines().count(), 1);
     }
 
     #[test]
