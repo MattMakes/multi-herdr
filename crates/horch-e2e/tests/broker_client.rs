@@ -299,9 +299,7 @@ fn rebase_continue_and_abort_send_1_request() {
     assert!(err(&stopped).contains("b.txt"), "{}", text(&stopped));
     assert!(err(&stopped).contains("horch ledger rebase-continue -- "));
     assert!(pane.ok(&resume).contains("head: abc"));
-    assert!(pane
-        .ok(&["ledger", "rebase-abort"])
-        .contains("head: old"));
+    assert!(pane.ok(&["ledger", "rebase-abort"]).contains("head: old"));
 
     let sent = json!({"verb": "rebase_continue", "paths": ["a.txt"]});
     assert_eq!(
@@ -433,11 +431,9 @@ fn step(report: &Value, name: &str) -> (String, String) {
 
 const CHECK: &str = "test -z \"$HORCH_BROKER_SOCKET\" && test -f a.txt";
 
-fn events(h: &Harness, kind: &str) -> usize {
-    let v = ok(h, &["ledger", "events", "--json"]);
-    v.lines()
-        .filter(|l| l.contains(&format!("\"{kind}\"")))
-        .count()
+fn count(text: &str, kind: &str) -> usize {
+    let field = format!("\"kind\": \"{kind}\"");
+    text.lines().filter(|l| l.contains(&field)).count()
 }
 
 #[test]
@@ -458,9 +454,15 @@ fn a_worker_whose_git_cannot_write_makes_commits_lands_and_cleans_up() {
     assert_eq!(parent_of, base);
     assert!(step(&report, "land").1.contains(&head[..12]), "{report:#}");
     assert!(!wt.exists());
-    assert_eq!(events(&h, "landed"), 1);
-    assert_eq!(events(&h, "cleaned"), 1);
-    assert!(!pane.git.calls().contains("rebase "), "{}", pane.git.calls());
+    let run_events = ok(&h, &["ledger", "events", "--json"]);
+    assert_eq!(count(&run_events, "landed"), 1, "{run_events}");
+    let task = ok(&h, &["ledger", "show", "T-1", "--json"]);
+    assert_eq!(count(&task, "cleaned"), 1, "{task}");
+    assert!(
+        !pane.git.calls().contains("rebase "),
+        "{}",
+        pane.git.calls()
+    );
 }
 
 #[test]
@@ -496,6 +498,21 @@ fn a_conflict_stops_finish_and_the_worker_continues_the_rebase() {
     assert_eq!(landed["complete"], true, "{landed:#}");
     let parent_of = git_in(&h, &h.project, &["rev-parse", &format!("{RUN_BRANCH}~1")]);
     assert_eq!(parent_of, base);
+}
+
+#[test]
+fn a_worktree_with_no_commit_is_dropped_in_the_cleanup_step() {
+    let h = world("broker-no-commit");
+    let w = claimed(&h, "land,cleanup", "true");
+    let parent = Parent::serve(&h, &w);
+    let pane = Pane::new(&h, &w, &parent.socket);
+    let wt = worktree_path(&pane.ok(&["ledger", "worktree", "new", "feat"]));
+
+    let report = pane.finish();
+
+    assert_eq!(report["complete"], true, "{report:#}");
+    assert_eq!(step(&report, "cleanup").0, "passed", "{report:#}");
+    assert!(!wt.exists());
 }
 
 #[test]

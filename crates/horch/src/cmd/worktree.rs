@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, bail, Result};
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger;
 use horch_core::taskledger::git::Git;
@@ -46,7 +46,15 @@ fn role(ctx: &RuntimeContext) -> &str {
         .unwrap_or("orchestrator")
 }
 
+fn refuse_with_broker(ctx: &RuntimeContext, use_instead: &str) -> Result<()> {
+    if ctx.broker_socket.is_some() {
+        bail!("this sandboxed pane cannot write .git; run {use_instead}");
+    }
+    Ok(())
+}
+
 pub fn new(ctx: &RuntimeContext, name: &str) -> Result<()> {
+    refuse_with_broker(ctx, "horch ledger worktree new <name>")?;
     let dir = ctx.paths.current_dir()?;
     let record_id = ctx
         .worker
@@ -71,6 +79,7 @@ pub fn new(ctx: &RuntimeContext, name: &str) -> Result<()> {
 }
 
 pub fn land(ctx: &RuntimeContext, name: Option<&str>, check: Option<&str>) -> Result<()> {
+    refuse_with_broker(ctx, "horch ledger finish")?;
     let dir = ctx.paths.current_dir()?;
     let result = landing(ctx).land(&dir, role(ctx), name, check)?;
     let short: String = result.commit.chars().take(7).collect();

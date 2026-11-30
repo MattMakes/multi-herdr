@@ -36,6 +36,7 @@ pub struct Tools {
     pub shell: PathBuf,
     pub reviewers_down: Vec<(String, String)>,
     pub codex: CodexSandbox,
+    pub broker: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Default)]

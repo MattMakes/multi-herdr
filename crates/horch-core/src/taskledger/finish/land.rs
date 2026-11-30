@@ -6,6 +6,7 @@ use anyhow::{bail, Context, Result};
 use rusqlite::params;
 
 use super::{set_worktree, worktree_of, Ctx, Outcome, WorktreeRow};
+use crate::messaging::broker::{self, Request};
 use crate::taskledger::git::{dir_bytes, Git, Out};
 use crate::taskledger::model::{Actor, EventKind, StepName, WorktreeStatus};
 use crate::taskledger::sql_words::{word, WORKTREES_OPEN};
@@ -26,7 +27,7 @@ const REAP_WAIT: Duration = Duration::from_secs(5);
 
 const LOCK_NOTICE_EVERY: Duration = Duration::from_secs(30);
 
-const RESOLVE_REBASE: &str = "edit the files and remove the conflict markers, then run \
+pub const RESOLVE_REBASE: &str = "edit the files and remove the conflict markers, then run \
      horch ledger rebase-continue -- <paths>, or go back with horch ledger rebase-abort";
 
 fn check_timeout_path(evidence_root: &Path, task_id: &str) -> PathBuf {
@@ -78,6 +79,7 @@ fn run_check(
         .stdout(file.try_clone()?)
         .stderr(file.try_clone()?);
     crate::runtime::process::scrub_child_env(&mut cmd);
+    cmd.env_remove(broker::ENV);
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     let child = cmd
@@ -290,6 +292,9 @@ pub fn check(cx: &Ctx<'_>, name: StepName) -> Result<Outcome> {
         Ok(None) => return Ok(Outcome::not_applicable("the ticket says `**Check:** none`")),
         Err(e) => return Ok(Outcome::fail("no check", None, &format!("{e:#}"))),
     };
+    if cx.tools.broker.is_some() {
+        require_no_rebase(&cx.tools.git, &cx.dir)?;
+    }
     require_clean(&cx.tools.git, &cx.dir, !cx.task.uses_worktree())?;
     let log = cx
         .evidence_dir
@@ -420,6 +425,9 @@ pub fn land(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
         return land_again(cx, &wt, &run_branch, &log);
     }
     let dir = PathBuf::from(&wt.path);
+    if let Some(socket) = &cx.tools.broker {
+        return land_by_broker(store, cx, &wt, socket, log);
+    }
     match land_stages(store, cx, &wt, &dir, &run_branch, &log) {
         Ok((_lock, new)) => finish_landed(store, cx, &wt, &run_branch, &new, log),
         Err(Stop::Red(why)) => red(store, cx, &wt, log, why),
@@ -483,13 +491,7 @@ fn land_stages(
     require_clean(&cx.tools.git, dir, false)?;
     still_mine(store, cx)?;
     set_worktree(store.conn(), &wt.worktree_id, WorktreeStatus::Landing, None)?;
-    util::event(
-        store.conn(),
-        &about(cx),
-        Actor::Worker,
-        EventKind::LandStarted,
-        &format!("Landing {} on {run_branch}.", wt.branch),
-    )?;
+    land_started(store, cx, wt, run_branch)?;
     let tip = cx.tools.git.rev(dir, "HEAD")?;
     let landed = rebase_and_check(cx, dir, run_branch, log).and_then(|(lock, new)| {
         still_mine(store, cx)?;
@@ -497,6 +499,103 @@ fn land_stages(
         Ok((lock, new))
     });
     landed.map_err(|stop| undo_rebase(&cx.tools.git, dir, &tip, stop))
+}
+
+fn land_by_broker(
+    store: &Store,
+    cx: &Ctx<'_>,
+    wt: &WorktreeRow,
+    socket: &Path,
+    log: PathBuf,
+) -> Result<Outcome> {
+    match broker_stages(store, cx, wt, socket, &log) {
+        Ok(new) => advanced(cx, wt, &new, log),
+        Err(Stop::Red(why)) => red(store, cx, wt, log, why),
+        Err(Stop::NotMine(o)) => Ok(*o),
+        Err(Stop::Error(e)) => Err(e),
+    }
+}
+
+fn advanced(cx: &Ctx<'_>, wt: &WorktreeRow, new: &str, log: PathBuf) -> Result<Outcome> {
+    let run_branch = cx.run.run_branch.as_deref().unwrap_or_default();
+    let note = landed_note(wt, run_branch, new);
+    match push_landed(cx, run_branch)? {
+        Pushed::Failed(why) => Ok(Outcome::fail("landed, not pushed", Some(log), &why)),
+        Pushed::Done(pushed) => landed_outcome(new, log, &format!("{note}{pushed}")),
+    }
+}
+
+fn broker_stages(
+    store: &Store,
+    cx: &Ctx<'_>,
+    wt: &WorktreeRow,
+    socket: &Path,
+    log: &Path,
+) -> Result<String, Stop> {
+    let dir = Path::new(&wt.path);
+    let run_branch = cx.run.run_branch.as_deref().unwrap_or_default();
+    require_no_rebase(&cx.tools.git, dir)?;
+    require_clean(&cx.tools.git, dir, false)?;
+    still_mine(store, cx)?;
+    land_started(store, cx, wt, run_branch)?;
+    for _ in 0..MAX_LAND_TRIES {
+        let head = broker_rebase(socket, run_branch, log)?;
+        if let Some((_, why)) = check_in(cx, dir, log)? {
+            return Err(Stop::Red(format!("after the rebase: {why}")));
+        }
+        still_mine(store, cx)?;
+        if let Some(landed) = broker_advance(cx, socket, run_branch, &head)? {
+            return Ok(landed);
+        }
+    }
+    Err(moved_too_often(run_branch))
+}
+
+fn broker_rebase(socket: &Path, run_branch: &str, log: &Path) -> Result<String, Stop> {
+    let reply = broker::send(socket, &Request::LandRebase {})?;
+    if reply.conflict {
+        let files = reply.files.join(", ");
+        std::fs::write(log, format!("conflicts in: {files}\n")).map_err(anyhow::Error::from)?;
+        return Err(Stop::Red(format!(
+            "rebase on {run_branch} conflicts in: {files}; {RESOLVE_REBASE}, then run finish again"
+        )));
+    }
+    let head = reply.head.context("the broker reply has no head")?;
+    Ok(head)
+}
+
+fn broker_advance(
+    cx: &Ctx<'_>,
+    socket: &Path,
+    run_branch: &str,
+    head: &str,
+) -> Result<Option<String>, Stop> {
+    let request = Request::LandAdvance {
+        tested: head.to_string(),
+    };
+    match broker::send(socket, &request) {
+        Ok(reply) => Ok(Some(
+            reply.landed.context("the broker reply has no landed")?,
+        )),
+        Err(_) if !cx.tools.git.is_ancestor(&cx.root, run_branch, head) => Ok(None),
+        Err(e) => Err(Stop::Error(e)),
+    }
+}
+
+fn moved_too_often(run_branch: &str) -> Stop {
+    Stop::Red(format!(
+        "{run_branch} moved during each of {MAX_LAND_TRIES} checks; run finish again"
+    ))
+}
+
+fn land_started(store: &Store, cx: &Ctx<'_>, wt: &WorktreeRow, run_branch: &str) -> Result<()> {
+    util::event(
+        store.conn(),
+        &about(cx),
+        Actor::Worker,
+        EventKind::LandStarted,
+        &format!("Landing {} on {run_branch}.", wt.branch),
+    )
 }
 
 fn undo_rebase(git: &Git, dir: &Path, tip: &str, stop: Stop) -> Stop {
@@ -568,9 +667,7 @@ fn rebase_and_check(
         }
         held = Some(lock);
     }
-    Err(Stop::Red(format!(
-        "{run_branch} moved during each of {MAX_LAND_TRIES} checks; run finish again"
-    )))
+    Err(moved_too_often(run_branch))
 }
 
 fn lock_wait_stop(e: anyhow::Error) -> Stop {
@@ -833,9 +930,18 @@ pub fn land_advance(
 
 fn record_advanced(store: &Store, wt: &WorktreeRow, run_branch: &str, head: &str) -> Result<()> {
     record_landed(store, wt, head)?;
+    let task = wt
+        .task_id
+        .as_deref()
+        .map(|id| super::tasks::get(store.conn(), id))
+        .transpose()?;
+    let about = About {
+        run: task.as_ref().map(|t| t.run_id.as_str()),
+        ..about_worktree(wt)
+    };
     util::event(
         store.conn(),
-        &about_worktree(wt),
+        &about,
         Actor::Worker,
         EventKind::Landed,
         &landed_note(wt, run_branch, head),
@@ -894,20 +1000,12 @@ fn finish_landed(
     log: PathBuf,
 ) -> Result<Outcome> {
     let mut note = landed_note(wt, run_branch, new);
-    if let Some(remote) = &cx.run.remote {
-        let push = cx.tools.git.try_network(
-            &cx.root,
-            &["push", remote, &format!("{run_branch}:{run_branch}")],
-        )?;
-        if !push.ok {
+    match push_landed(cx, run_branch)? {
+        Pushed::Failed(why) => {
             record_landed(store, wt, new)?;
-            return Ok(Outcome::fail(
-                "landed, not pushed",
-                Some(log),
-                &format!("push of {run_branch} to {remote} failed: {}", push.stderr),
-            ));
+            return Ok(Outcome::fail("landed, not pushed", Some(log), &why));
         }
-        note.push_str(&format!("; pushed to {remote}"));
+        Pushed::Done(pushed) => note.push_str(&pushed),
     }
     record_landed(store, wt, new)?;
     util::event(
@@ -917,8 +1015,34 @@ fn finish_landed(
         EventKind::Landed,
         &note,
     )?;
+    landed_outcome(new, log, &note)
+}
+
+fn landed_outcome(new: &str, log: PathBuf, note: &str) -> Result<Outcome> {
     std::fs::write(&log, format!("{note}\n"))?;
-    Ok(Outcome::pass(new, Some(log), &note))
+    Ok(Outcome::pass(new, Some(log), note))
+}
+
+enum Pushed {
+    Done(String),
+    Failed(String),
+}
+
+fn push_landed(cx: &Ctx<'_>, run_branch: &str) -> Result<Pushed> {
+    let Some(remote) = &cx.run.remote else {
+        return Ok(Pushed::Done(String::new()));
+    };
+    let refs = format!("{run_branch}:{run_branch}");
+    let git = &cx.tools.git;
+    let push = git.try_network(&cx.root, &["push", remote, &refs])?;
+    Ok(if push.ok {
+        Pushed::Done(format!("; pushed to {remote}"))
+    } else {
+        Pushed::Failed(format!(
+            "push of {run_branch} to {remote} failed: {}",
+            push.stderr
+        ))
+    })
 }
 
 fn is_landed(wt: &WorktreeRow) -> bool {
@@ -1208,6 +1332,9 @@ pub fn cleanup(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
     let Some(wt) = worktree_of(store.conn(), &cx.task.task_id)? else {
         return Ok(Outcome::not_applicable("the task has no worktree"));
     };
+    if let Some(socket) = &cx.tools.broker {
+        return cleanup_by_broker(&cx.tools.git, &wt, socket);
+    }
     let run_branch = cx
         .run
         .run_branch
@@ -1220,6 +1347,26 @@ pub fn cleanup(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
         &run_branch,
         cx.run.remote.as_deref(),
     )
+}
+
+fn cleanup_by_broker(git: &Git, wt: &WorktreeRow, socket: &Path) -> Result<Outcome> {
+    let request = removal_request(git, wt)?;
+    Ok(match broker::send(socket, &request) {
+        Ok(_) => Outcome::pass("removed", None, &format!("{} is gone", wt.path)),
+        Err(e) => Outcome::fail("kept", None, &format!("the worktree stays: {e:#}")),
+    })
+}
+
+fn removal_request(git: &Git, wt: &WorktreeRow) -> Result<Request> {
+    let name = Path::new(&wt.path).file_name().and_then(|n| n.to_str());
+    if is_landed(wt) || !no_commits_since_claim(git, wt)? {
+        return Ok(Request::WorktreeRemove {});
+    }
+    Ok(Request::WorktreeDrop {
+        name: name.context("the worktree has no folder name")?.to_string(),
+        reason: "no commits".into(),
+        keep_branch: false,
+    })
 }
 
 fn retry_one(store: &Store, git: &Git, wt: WorktreeRow) -> Result<Option<(String, Outcome)>> {
@@ -1340,6 +1487,7 @@ mod tests {
                 shell: "/bin/sh".into(),
                 reviewers_down: Vec::new(),
                 codex: CodexSandbox::default(),
+                broker: None,
             };
             let mut t = NewTask::work("feature", "t.md", "opus");
             shape(&mut t);
