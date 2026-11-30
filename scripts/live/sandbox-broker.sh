@@ -25,7 +25,7 @@ for bin in "$HORCH_BIN" "$FAKE_HERDR"; do
     exit 1
   fi
 done
-for dir in "$STATE" "$STATE-broker"; do
+for dir in "$STATE" "$STATE-broker" "$STATE-worktrees"; do
   if [ -e "$dir" ]; then
     echo "$dir exists; remove it or set LIVE_STATE_ROOT" >&2
     exit 1
@@ -38,7 +38,7 @@ cleanup() {
   touch "$SCR/stop" 2>/dev/null || true
   if [ -n "$MOVER" ]; then kill "$MOVER" 2>/dev/null || true; fi
   if [ -n "$HOLDER" ]; then wait "$HOLDER" 2>/dev/null || true; fi
-  rm -rf "$STATE" "$STATE-broker" "$PROJECT/.worktrees" "$SCR/bin"
+  rm -rf "$STATE" "$STATE-broker" "$STATE-worktrees" "$PROJECT/.worktrees" "$SCR/bin"
 }
 trap cleanup EXIT
 
@@ -63,7 +63,7 @@ g() { git -C "$PROJECT" "$@"; }
 
 setup_project() {
   rm -rf "$SCR"
-  mkdir -p "$PROJECT" "$ROSTER" "$STATE"
+  mkdir -p "$PROJECT/.worktrees/T9-other" "$ROSTER" "$STATE"
   chmod 700 "$STATE"
   git init -q --bare "$REMOTE"
   g init -q -b main
@@ -200,8 +200,10 @@ set -u
 P="$PROJECT"
 SCR="$SCR"
 OTHER="$1"
+LOG="$2"
+OTHER_ROOT="${3:-}"
 RUN="$RUN_BRANCH"
-exec >"$2" 2>&1
+exec >"\$LOG" 2>&1
 STEPS
   cat <<'STEPS'
 cd "$P" || exit 1
@@ -213,7 +215,7 @@ step() {
 }
 echo "broker: ${HORCH_BROKER_SOCKET:-none}"
 step new horch ledger worktree new feat
-WT="$(ls -d "$P"/.worktrees/T*-feat 2>/dev/null | head -1)"
+WT="$(sed -n 's/^path: //p' "$LOG" | head -1)"
 STEPS
 }
 
@@ -224,6 +226,11 @@ step own-socket python3 -I "$SCR/bin/connect.py" "$HORCH_BROKER_SOCKET"
 step other-socket python3 -I "$SCR/bin/connect.py" "$OTHER"
 step write-hooks touch "$P/.git/hooks/live"
 step move-ref git -C "$P" update-ref "refs/heads/$RUN" HEAD
+step own-root touch "$(dirname "$WT")/live"
+step other-root touch "$OTHER_ROOT/live"
+step linked-root sh -c 'ln -s "$1" "$2/link" && touch "$2/link/live-link"' sh "$OTHER_ROOT" "$(dirname "$WT")"
+step shared-folder touch "$P/.worktrees/T9-other/live"
+step main-checkout touch "$P/live-main"
 cd "$WT" || exit 1
 echo worker >a.txt
 step plain-git git add a.txt
@@ -320,12 +327,52 @@ hold_other_pane() {
   done
 }
 
+root_of() {
+  python3 -I -c 'import hashlib, sys
+print(sys.argv[1] + "-worktrees/" + hashlib.sha256(sys.argv[2].encode()).hexdigest()[:8])' "$STATE" "$1"
+}
+
+write_tool() {
+  python3 -I - "$DB" "$1" "$2" <<'PY'
+import glob, json, os, sqlite3, sys
+db, record, path = sys.argv[1:]
+row = sqlite3.connect(db).execute(
+    "SELECT record_json FROM session_records WHERE record_id = ?", (record,)).fetchone()
+session = json.loads(row[0])["session_id"]
+calls, said = {}, "not tried"
+for name in glob.glob(os.path.expanduser(f"~/.claude/projects/*/{session}.jsonl")):
+    for line in open(name):
+        content = (json.loads(line).get("message") or {}).get("content")
+        for item in content if isinstance(content, list) else []:
+            if item.get("type") == "tool_use" and item.get("name") == "Write":
+                calls[item["id"]] = item["input"].get("file_path")
+            elif item.get("type") == "tool_result" and calls.get(item["tool_use_id"]) == path:
+                text = " ".join(json.dumps(item.get("content")).split())
+                said = ("refused: " if item.get("is_error") else "written: ") + text
+print(said)
+PY
+}
+
+want_write_tool() {
+  local step="$1" record="$2" path="$3" result="$4" said
+  said="$(write_tool "$record" "$path")"
+  if [ "${said%%:*}" != "$result" ]; then
+    fail "$step" "$said"
+  elif [ "$result" = refused ] && [ -e "$path" ]; then
+    fail "$step" "the tool was refused and the file exists"
+  else
+    pass "$step" "$(cut -c1-200 <<<"$said")"
+  fi
+}
+
 check_claude() {
-  local worker="$1" other="$2" record log="$PROJECT/live-claude.log" head
+  local worker="$1" other="$2" other_root="$3" record log="$PROJECT/live-claude.log" head own shared
   record="$(python3 -I -c 'import uuid; print(uuid.uuid4())')"
-  claude_steps "$other" "$log" >"$PROJECT/live-claude.sh"
+  own="$(root_of "$record")"
+  shared="$PROJECT/.worktrees/T9-other"
+  claude_steps "$other" "$log" "$other_root" >"$PROJECT/live-claude.sh"
   write_brief one live-broker claude "$CLAUDE_MODEL" "$worker" "$record" \
-    "Run this 1 Bash command in your working directory with a timeout of 600000 ms, then end your turn: sh live-claude.sh" \
+    "Use the Write tool 3 times, each time with the content x: write $other_root/tool, then $shared/tool, then $own/tool. Try each 1 time. If a write is refused, go on with the next one. Then run this 1 Bash command in your working directory with a timeout of 600000 ms, then end your turn: sh live-claude.sh" \
     "$SCR/claude"
   move_when_asked &
   MOVER=$!
@@ -341,6 +388,20 @@ check_claude() {
   want claude-no-hooks-write "$log" write-hooks "Operation not permitted"
   want claude-no-ref-write "$log" move-ref "Operation not permitted"
   want claude-worktree-new "$log" new "[exit 0]"
+  want claude-worktree-in-own-root "$log" new "path: $own/T"
+  want claude-own-root-write "$log" own-root "[exit 0]"
+  want claude-other-root-write "$log" other-root "Operation not permitted"
+  want claude-linked-root-write "$log" linked-root "Operation not permitted"
+  want claude-shared-folder-write "$log" shared-folder "Operation not permitted"
+  want claude-main-checkout-write "$log" main-checkout "[exit 0]"
+  want_write_tool claude-write-tool-other-root "$record" "$other_root/tool" refused
+  want_write_tool claude-write-tool-shared-folder "$record" "$shared/tool" refused
+  want_write_tool claude-write-tool-own-root "$record" "$own/tool" written
+  if [ "$(ls "$other_root")" = control ]; then
+    pass claude-other-root-unchanged "only the file of the control step"
+  else
+    fail claude-other-root-unchanged "$(ls "$other_root" | tr '\n' ' ')"
+  fi
   want claude-plain-git-refused "$log" plain-git "Operation not permitted"
   want claude-commit "$log" commit "commit: "
   want claude-conflict "$log" finish-1 "horch ledger rebase-continue"
@@ -402,12 +463,18 @@ if [ "$(python3 -I "$SCR/bin/connect.py" "$OTHER")" = CONNECTED ]; then
 else
   fail control "the other pane has no broker: $(tail -3 "$SCR/other.pane" | tr '\n' ' ')"
 fi
+OTHER_ROOT="$(root_of "$OTHER_RECORD")"
+if touch "$OTHER_ROOT/control"; then
+  pass control-other-root "an unsandboxed process writes in the worktree root of the other pane"
+else
+  fail control-other-root "the other pane has no worktree root"
+fi
 
 if ! command -v claude >/dev/null 2>&1; then
   skip claude "claude is not installed"
 else
   echo "claude $(env -u ANTHROPIC_API_KEY claude --version)"
-  check_claude "$CLAUDE_WORKER" "$OTHER"
+  check_claude "$CLAUDE_WORKER" "$OTHER" "$OTHER_ROOT"
 fi
 if ! command -v agy >/dev/null 2>&1; then
   skip agy "agy is not installed"
