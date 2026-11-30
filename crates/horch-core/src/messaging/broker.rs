@@ -1,11 +1,19 @@
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::taskledger::model::TaskStatus;
-use crate::taskledger::sql_words::TASKS_ENDED;
-use crate::taskledger::worktree_ops::valid_name;
+use crate::runtime::EnvSource;
+use crate::taskledger::finish::{self, land, WorktreeRow};
+use crate::taskledger::git::Git;
+use crate::taskledger::model::{StepStatus, TaskStatus, WorktreeStatus};
+use crate::taskledger::runs::{self, Run};
+use crate::taskledger::sql_words::{TASKS_ENDED, WORKTREES_LANDED};
+use crate::taskledger::store::Store;
+use crate::taskledger::tasks::{self, Task};
+use crate::taskledger::workers;
+use crate::taskledger::worktree_ops::{self, valid_name};
 
 pub const MAX_REQUEST: usize = 16 * 1024;
 
@@ -200,6 +208,542 @@ fn resolved(path: &Path) -> Result<PathBuf> {
         .find(|p| std::fs::symlink_metadata(p).is_ok())
         .context("no part of the path exists")?;
     Ok(existing.canonicalize()?)
+}
+
+pub struct LedgerExecutor {
+    pub ledger: PathBuf,
+    pub git: PathBuf,
+    pub evidence_root: PathBuf,
+    pub hooks: PathBuf,
+    pub env: Arc<dyn EnvSource + Send + Sync>,
+}
+
+struct Held<'a> {
+    exec: &'a LedgerExecutor,
+    store: Store,
+    worker_id: String,
+    run: Run,
+    task: Task,
+    worktree: Option<WorktreeRow>,
+}
+
+impl Executor for LedgerExecutor {
+    fn claim(&self, identity: &Identity) -> Result<Claim> {
+        Ok(Held::open(self, identity)?.claim())
+    }
+
+    fn run(&self, identity: &Identity, request: &Request) -> Result<Reply> {
+        let mut held = Held::open(self, identity)?;
+        require_owner(identity, &held.claim())?;
+        let root = PathBuf::from(&held.run.project_root);
+        let git = Git::hardened(&self.git, &root, &self.hooks, self.env.as_ref())?;
+        match request {
+            Request::WorktreeNew { name, from } => held.create(&git, name, from.as_deref()),
+            Request::WorktreeDrop {
+                name,
+                reason,
+                keep_branch,
+            } => held.drop_named(&git, name, reason, *keep_branch),
+            Request::Commit { message, paths } => held.commit(&git, message, paths),
+            Request::LandRebase {} => held.rebase(&git),
+            Request::LandAdvance { tested } => held.advance(&git, tested),
+            Request::WorktreeRemove {} => held.remove(&git),
+        }
+    }
+}
+
+impl<'a> Held<'a> {
+    fn open(exec: &'a LedgerExecutor, identity: &Identity) -> Result<Held<'a>> {
+        let store = Store::open(&exec.ledger)?;
+        let worker = workers::get(store.conn(), &identity.worker_id)?;
+        let task_id = worker
+            .task_id
+            .context("this worker holds no task: run horch ledger claim first")?;
+        let task = tasks::get(store.conn(), &task_id)?;
+        let run = runs::get(store.conn(), &task.run_id)?;
+        let worktree = finish::worktree_of(store.conn(), &task_id)?;
+        Ok(Held {
+            exec,
+            store,
+            worker_id: identity.worker_id.clone(),
+            run,
+            task,
+            worktree,
+        })
+    }
+
+    fn claim(&self) -> Claim {
+        Claim {
+            owner: self.task.current_worker_id.clone(),
+            status: self.task.status.clone(),
+            worktree: self.worktree.as_ref().map(|w| PathBuf::from(&w.path)),
+        }
+    }
+
+    fn own(&self) -> Result<&WorktreeRow> {
+        self.worktree.as_ref().context("this task has no worktree")
+    }
+
+    fn run_branch(&self) -> Result<&str> {
+        self.run
+            .run_branch
+            .as_deref()
+            .context("the run has no run branch")
+    }
+
+    fn create(&mut self, git: &Git, name: &str, from: Option<&str>) -> Result<Reply> {
+        require_plain_folder(&Path::new(&self.run.project_root).join(".worktrees"))?;
+        let wt = worktree_ops::create(&mut self.store, git, &self.worker_id, name, from, false)?;
+        Ok(Reply {
+            path: Some(wt.path),
+            branch: Some(wt.branch),
+            base: Some(wt.base),
+            ..Reply::done()
+        })
+    }
+
+    fn drop_named(
+        &mut self,
+        git: &Git,
+        name: &str,
+        reason: &str,
+        keep_branch: bool,
+    ) -> Result<Reply> {
+        let wt = worktree_ops::find(&self.store, &self.run.run_id, name)?;
+        if wt.worker_id.as_deref() != Some(self.worker_id.as_str()) {
+            bail!("the worktree {name} belongs to another worker");
+        }
+        let dropped = worktree_ops::drop_worktree(
+            &mut self.store,
+            git,
+            &self.run.run_id,
+            &wt.worktree_id,
+            reason,
+            keep_branch,
+        )?;
+        Ok(Reply {
+            status: Some(dropped.status),
+            ..Reply::done()
+        })
+    }
+
+    fn commit(&self, git: &Git, message: &str, paths: &[String]) -> Result<Reply> {
+        let wt = self.own()?;
+        if wt.status != WorktreeStatus::Open.as_str() {
+            bail!("the worktree {} is {}", wt.path, wt.status);
+        }
+        land::require_recorded_branch(git, wt)?;
+        let commit = git.commit_paths(Path::new(&wt.path), message, paths)?;
+        Ok(Reply {
+            commit: Some(commit),
+            ..Reply::done()
+        })
+    }
+
+    fn rebase(&self, git: &Git) -> Result<Reply> {
+        let head = land::land_rebase(git, self.own()?, self.run_branch()?)?;
+        Ok(Reply {
+            head: Some(head),
+            ..Reply::done()
+        })
+    }
+
+    fn advance(&self, git: &Git, tested: &str) -> Result<Reply> {
+        let landed = land::land_advance(
+            &self.store,
+            git,
+            &self.exec.evidence_root,
+            self.own()?,
+            self.run_branch()?,
+            tested,
+        )?;
+        Ok(Reply {
+            landed: Some(landed),
+            ..Reply::done()
+        })
+    }
+
+    fn remove(&self, git: &Git) -> Result<Reply> {
+        let wt = self.own()?;
+        if !WORKTREES_LANDED.iter().any(|s| s.as_str() == wt.status) {
+            bail!("the worktree {} did not land; it is {}", wt.path, wt.status);
+        }
+        let remote = self.run.remote.as_deref();
+        let outcome = land::remove(&self.store, git, wt, self.run_branch()?, remote)?;
+        if outcome.status != StepStatus::Passed {
+            bail!(outcome.note);
+        }
+        Ok(Reply::done())
+    }
+}
+
+fn require_plain_folder(path: &Path) -> Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if !meta.is_dir() => bail!("{} is not a plain folder", path.display()),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(all(test, unix))]
+mod ledger_tests {
+    use super::*;
+    use crate::runtime::MapEnv;
+    use crate::taskledger::model::Actor;
+    use crate::taskledger::runs::NewRun;
+    use crate::taskledger::tasks::NewTask;
+    use crate::taskledger::workers::NewWorker;
+    use serde_json::json;
+
+    const RUN_BRANCH: &str = "fleet/r1";
+
+    struct World {
+        _tmp: tempfile::TempDir,
+        top: PathBuf,
+        root: PathBuf,
+        git: Git,
+        run: Run,
+        store: Store,
+        exec: LedgerExecutor,
+        me: Identity,
+    }
+
+    fn make_repo(root: &Path) -> Git {
+        let git = Git::new("git");
+        std::fs::create_dir(root).unwrap();
+        git.run(root, &["init", "-q", "-b", "main"]).unwrap();
+        for (k, v) in [
+            ("user.name", "t"),
+            ("user.email", "t@example.com"),
+            ("commit.gpgsign", "false"),
+        ] {
+            git.run(root, &["config", k, v]).unwrap();
+        }
+        std::fs::write(root.join("README.md"), "x\n").unwrap();
+        std::fs::write(root.join(".gitignore"), ".worktrees/\n").unwrap();
+        git.run(root, &["add", "."]).unwrap();
+        git.run(root, &["commit", "-q", "-m", "init"]).unwrap();
+        git.run(root, &["branch", RUN_BRANCH]).unwrap();
+        git
+    }
+
+    fn make_run(store: &mut Store, root: &Path) -> Run {
+        store
+            .immediate(|tx| {
+                runs::create(
+                    tx,
+                    root,
+                    &NewRun {
+                        slug: "r1".into(),
+                        base_branch: Some("main".into()),
+                        run_branch: Some(RUN_BRANCH.into()),
+                        ..Default::default()
+                    },
+                )
+            })
+            .unwrap()
+    }
+
+    fn add_worker(store: &mut Store, run: &Run, role: &str) -> Identity {
+        let worker_id = store
+            .immediate(|tx| {
+                tasks::add(
+                    tx,
+                    run,
+                    &NewTask::work("feature", &format!("{role}.md"), "opus"),
+                    Actor::Orchestrator,
+                )?;
+                let id = workers::insert(
+                    tx,
+                    &NewWorker {
+                        run_id: run.run_id.clone(),
+                        persona: "opus".into(),
+                        role: Some(role.into()),
+                        ..Default::default()
+                    },
+                )?;
+                workers::supervisor_started(tx, &id, 4242, Some(1))?;
+                workers::agent_started(tx, &id, 4243, Some(2))?;
+                tasks::claim(tx, &id)?;
+                Ok(id)
+            })
+            .unwrap();
+        Identity { worker_id }
+    }
+
+    fn world() -> World {
+        let tmp = tempfile::tempdir().unwrap();
+        let top = tmp.path().canonicalize().unwrap();
+        let root = top.join("repo");
+        let git = make_repo(&root);
+        let ledger = top.join("ledger.sqlite3");
+        let mut store = Store::open(&ledger).unwrap();
+        let run = make_run(&mut store, &root);
+        let me = add_worker(&mut store, &run, "opus-1");
+        let env = MapEnv::default()
+            .with("PATH", &std::env::var("PATH").unwrap())
+            .with("HOME", "/nonexistent");
+        let exec = LedgerExecutor {
+            ledger,
+            git: "git".into(),
+            evidence_root: top.join("evidence"),
+            hooks: top.join("hooks"),
+            env: Arc::new(env),
+        };
+        World {
+            _tmp: tmp,
+            top,
+            root,
+            git,
+            run,
+            store,
+            exec,
+            me,
+        }
+    }
+
+    impl World {
+        fn ask_as(&self, who: &Identity, v: serde_json::Value) -> Reply {
+            handle(&serde_json::to_vec(&v).unwrap(), who, &self.exec)
+        }
+
+        fn ok(&self, v: serde_json::Value) -> Reply {
+            let reply = self.ask_as(&self.me, v.clone());
+            assert!(reply.ok, "{v}: {reply:?}");
+            reply
+        }
+
+        fn refusal(&self, v: serde_json::Value) -> String {
+            let reply = self.ask_as(&self.me, v.clone());
+            assert!(!reply.ok, "{v}: {reply:?}");
+            reply.error.unwrap()
+        }
+
+        fn open(&self) -> PathBuf {
+            let reply = self.ok(json!({"verb": "worktree_new", "name": "feat"}));
+            PathBuf::from(reply.path.unwrap())
+        }
+
+        fn commit(&self, wt: &Path, file: &str) -> String {
+            std::fs::write(wt.join(file), format!("{file}\n")).unwrap();
+            let v = json!({"verb": "commit", "message": file, "paths": [file]});
+            self.ok(v).commit.unwrap()
+        }
+
+        fn row(&self) -> Option<WorktreeRow> {
+            finish::worktree_of(self.store.conn(), &self.task_id()).unwrap()
+        }
+
+        fn task_id(&self) -> String {
+            workers::get(self.store.conn(), &self.me.worker_id)
+                .unwrap()
+                .task_id
+                .unwrap()
+        }
+
+        fn head_of(&self, branch: &str) -> String {
+            self.git.rev(&self.root, branch).unwrap()
+        }
+    }
+
+    #[test]
+    fn a_worker_makes_commits_lands_and_removes_its_worktree() {
+        let w = world();
+        let made = w.ok(json!({"verb": "worktree_new", "name": "feat"}));
+        let wt = PathBuf::from(made.path.unwrap());
+        assert_eq!(wt, w.root.join(".worktrees/T1-feat"));
+        assert_eq!(made.branch.as_deref(), Some("fleet/r1-T1-feat"));
+        assert_eq!(made.base.as_deref(), Some(RUN_BRANCH));
+
+        let commit = w.commit(&wt, "a.txt");
+        assert_eq!(w.head_of("fleet/r1-T1-feat"), commit);
+        let head = w.ok(json!({"verb": "land_rebase"})).head.unwrap();
+        assert_eq!(head, commit);
+        let landed = w.ok(json!({"verb": "land_advance", "tested": head}));
+        assert_eq!(landed.landed.as_deref(), Some(commit.as_str()));
+        assert_eq!(w.head_of(RUN_BRANCH), commit);
+
+        assert_eq!(w.ok(json!({"verb": "worktree_remove"})), Reply::done());
+        assert!(!wt.exists());
+        assert!(!w.git.branch_exists(&w.root, "fleet/r1-T1-feat"));
+        assert_eq!(w.row(), None);
+    }
+
+    #[test]
+    fn worktree_new_starts_at_a_ref_that_resolves() {
+        let w = world();
+        let why = w.refusal(json!({"verb": "worktree_new", "name": "x", "from": "no-such-ref"}));
+        assert!(why.contains("no-such-ref"), "{why}");
+        assert_eq!(w.row(), None);
+
+        let made = w.ok(json!({"verb": "worktree_new", "name": "x", "from": "main"}));
+
+        assert_eq!(made.base.as_deref(), Some("main"));
+    }
+
+    #[test]
+    fn worktree_new_refuses_a_worktrees_folder_that_is_a_symlink() {
+        let w = world();
+        let outside = w.top.join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, w.root.join(".worktrees")).unwrap();
+
+        let why = w.refusal(json!({"verb": "worktree_new", "name": "x"}));
+
+        assert!(why.contains("not a plain folder"), "{why}");
+        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+        assert!(!w.git.branch_exists(&w.root, "fleet/r1-T1-x"));
+    }
+
+    #[test]
+    fn a_worker_drops_its_own_worktree() {
+        let w = world();
+        let wt = w.open();
+        let v = json!({"verb": "worktree_drop", "name": "T1-feat", "reason": "r", "keep_branch": false});
+
+        let reply = w.ok(v);
+
+        assert_eq!(reply.status.as_deref(), Some("abandoned"));
+        assert!(!wt.exists());
+        assert!(!w.git.branch_exists(&w.root, "fleet/r1-T1-feat"));
+    }
+
+    #[test]
+    fn a_worker_cannot_drop_the_worktree_of_another_worker() {
+        let mut w = world();
+        let wt = w.open();
+        let other = add_worker(&mut w.store, &w.run, "opus-2");
+        let v =
+            json!({"verb": "worktree_drop", "name": "T1-feat", "reason": "r", "keep_branch": true});
+
+        let reply = w.ask_as(&other, v);
+
+        assert!(reply.error.unwrap().contains("another worker"));
+        assert!(wt.exists());
+        assert_eq!(w.row().unwrap().status, "open");
+    }
+
+    #[test]
+    fn land_advance_never_moves_the_branch_a_worktree_started_from() {
+        let w = world();
+        let main = w.head_of("main");
+        let v = json!({"verb": "worktree_new", "name": "feat", "from": "main"});
+        let wt = PathBuf::from(w.ok(v).path.unwrap());
+        let commit = w.commit(&wt, "a.txt");
+
+        w.ok(json!({"verb": "land_advance", "tested": commit}));
+
+        assert_eq!(w.head_of("main"), main);
+        assert_eq!(w.head_of(RUN_BRANCH), commit);
+    }
+
+    #[test]
+    fn a_land_without_a_worktree_is_refused() {
+        let w = world();
+        for v in [
+            json!({"verb": "land_rebase"}),
+            json!({"verb": "land_advance", "tested": "0".repeat(40)}),
+            json!({"verb": "worktree_remove"}),
+        ] {
+            let why = w.refusal(v);
+            assert!(why.contains("no worktree"), "{why}");
+        }
+    }
+
+    #[test]
+    fn worktree_remove_keeps_a_worktree_that_did_not_land() {
+        let w = world();
+        let wt = w.open();
+
+        let why = w.refusal(json!({"verb": "worktree_remove"}));
+
+        assert!(why.contains("did not land"), "{why}");
+        assert!(wt.exists());
+    }
+
+    #[test]
+    fn worktree_remove_keeps_a_worktree_with_uncommitted_files() {
+        let w = world();
+        let wt = w.open();
+        let head = w.commit(&wt, "a.txt");
+        w.ok(json!({"verb": "land_advance", "tested": head}));
+        std::fs::write(wt.join("later.txt"), "x").unwrap();
+
+        let why = w.refusal(json!({"verb": "worktree_remove"}));
+
+        assert!(why.contains("the worktree stays"), "{why}");
+        assert!(wt.join("later.txt").exists());
+    }
+
+    #[test]
+    fn commit_needs_an_open_worktree_on_its_recorded_branch() {
+        let w = world();
+        let wt = w.open();
+        w.git.run(&wt, &["switch", "-q", "-c", "other"]).unwrap();
+        std::fs::write(wt.join("a.txt"), "a\n").unwrap();
+        let v = json!({"verb": "commit", "message": "m", "paths": ["a.txt"]});
+        let why = w.refusal(v.clone());
+        assert!(why.contains("not its recorded branch"), "{why}");
+
+        w.git
+            .run(&wt, &["switch", "-q", "fleet/r1-T1-feat"])
+            .unwrap();
+        let head = w.ok(v).commit.unwrap();
+        w.ok(json!({"verb": "land_advance", "tested": head}));
+        std::fs::write(wt.join("b.txt"), "b\n").unwrap();
+        let why = w.refusal(json!({"verb": "commit", "message": "m", "paths": ["b.txt"]}));
+        assert!(why.contains("is landed"), "{why}");
+    }
+
+    #[test]
+    fn a_forged_git_file_stops_every_verb_that_uses_the_worktree() {
+        let w = world();
+        let wt = w.open();
+        let forged = wt.join("forged");
+        std::fs::create_dir(&forged).unwrap();
+        w.git.run(&forged, &["init", "-q"]).unwrap();
+        let pointer = format!("gitdir: {}\n", forged.join(".git").display());
+        std::fs::write(wt.join(".git"), pointer).unwrap();
+        for v in [
+            json!({"verb": "commit", "message": "m", "paths": ["README.md"]}),
+            json!({"verb": "land_rebase"}),
+            json!({"verb": "land_advance", "tested": w.head_of(RUN_BRANCH)}),
+            json!({"verb": "worktree_drop", "name": "T1-feat", "reason": "r", "keep_branch": true}),
+        ] {
+            w.refusal(v);
+        }
+        assert!(wt.exists());
+        assert_eq!(w.row().unwrap().status, "open");
+    }
+
+    #[test]
+    fn a_worker_whose_task_moved_on_or_ended_is_refused() {
+        let w = world();
+        let wt = w.open();
+        std::fs::write(wt.join("a.txt"), "a\n").unwrap();
+        let set = |sql: &str| {
+            w.store.conn().execute(sql, [w.task_id()]).unwrap();
+        };
+        let v = json!({"verb": "commit", "message": "m", "paths": ["a.txt"]});
+
+        set("UPDATE tasks SET status = 'done' WHERE task_id = ?1");
+        assert!(w.refusal(v.clone()).contains("is done"));
+        set("UPDATE tasks SET status = 'running', current_worker_id = NULL WHERE task_id = ?1");
+        assert!(w.refusal(v).contains("no longer owns"));
+
+        assert_eq!(w.head_of("fleet/r1-T1-feat"), w.head_of(RUN_BRANCH));
+    }
+
+    #[test]
+    fn a_worker_with_no_row_is_refused() {
+        let w = world();
+        let nobody = Identity {
+            worker_id: "nobody".into(),
+        };
+
+        let reply = w.ask_as(&nobody, json!({"verb": "land_rebase"}));
+
+        assert!(reply.error.unwrap().contains("no worker nobody"));
+    }
 }
 
 #[cfg(all(test, unix))]
