@@ -3,6 +3,7 @@ use rusqlite::{params, Connection};
 use serde::Serialize;
 
 use super::model::{EventKind, OutboxEvent, ProgressSource, RunStatus, Verdict};
+use super::orchestrator_heartbeat::{self, Lists};
 use super::outbox::{self, Wake};
 use super::runs::Run;
 use super::sql_words::{self, word};
@@ -702,6 +703,38 @@ pub const UNCLAIMED_AFTER_S: i64 = 180;
 pub struct Sighting {
     board: String,
     since: String,
+    heartbeat_checked: Option<String>,
+}
+
+impl Sighting {
+    fn of(board: String, since: String, seen: Option<&Sighting>) -> Sighting {
+        Sighting {
+            board,
+            since,
+            heartbeat_checked: seen.and_then(|s| s.heartbeat_checked.clone()),
+        }
+    }
+}
+
+pub fn heartbeat(
+    conn: &Connection,
+    run: &Run,
+    now: &str,
+    setting: Option<&str>,
+    pane_status: &dyn Fn(&str) -> Option<String>,
+    seen: &mut Option<Sighting>,
+) -> Result<Option<Wake>> {
+    let checked = &mut seen.get_or_insert_default().heartbeat_checked;
+    let every_s = orchestrator_heartbeat::every(setting);
+    if !orchestrator_heartbeat::due(checked, every_s, now)
+        || orchestrator_heartbeat::orchestrator_works(conn, run, pane_status)?
+    {
+        return Ok(None);
+    }
+    *checked = Some(now.to_string());
+    let written_at = orchestrator_heartbeat::transcript_written_at;
+    let lists = Lists::read(conn, run, now, &written_at)?;
+    orchestrator_heartbeat::decide(conn, run, now, &lists)
 }
 
 pub fn startable_rewake(
@@ -715,15 +748,15 @@ pub fn startable_rewake(
         .filter(|p| p.spawn > 0)
         .collect();
     if plan.is_empty() {
-        *seen = None;
+        *seen = seen
+            .take()
+            .filter(|s| s.heartbeat_checked.is_some())
+            .map(|s| Sighting::of(String::new(), String::new(), Some(&s)));
         return Ok(None);
     }
     let board = outbox::board(conn, &run.run_id, true)?;
     if seen.as_ref().is_none_or(|s| s.board != board) {
-        *seen = Some(Sighting {
-            board: board.clone(),
-            since: now.to_string(),
-        });
+        *seen = Some(Sighting::of(board.clone(), now.to_string(), seen.as_ref()));
     }
     let ready: Vec<String> = tasks::startable(conn, &run.run_id)?
         .iter()
@@ -1684,6 +1717,71 @@ mod reconcile_tests {
             }
             assert_eq!(seen, None);
         }
+    }
+
+    fn beat(
+        s: &Store,
+        run: &Run,
+        at: &str,
+        pane: &str,
+        seen: &mut Option<Sighting>,
+    ) -> Option<String> {
+        let pane_status = |_: &str| Some(pane.to_string());
+        let wake = heartbeat(s.conn(), run, at, None, &pane_status, seen).unwrap()?;
+        let text = wake.text.clone();
+        outbox::write_now(s, &run.run_id, |_| Ok(Some(wake))).unwrap();
+        let sent = outbox::drain(s, outbox::Scope::Run(&run.run_id), |_| Ok(())).unwrap();
+        assert_eq!(sent.delivered.len(), 1);
+        Some(text)
+    }
+
+    fn with_orchestrator(s: &mut Store, run: &Run) -> Run {
+        let w = worker(s, run, "working");
+        for sql in [
+            "UPDATE workers SET kind = 'orchestrator', pane_id = 'p1' WHERE worker_id = ?1",
+            "UPDATE runs SET orchestrator_worker_id = ?1",
+        ] {
+            s.conn().execute(sql, [&w]).unwrap();
+        }
+        runs::get(s.conn(), &run.run_id).unwrap()
+    }
+
+    #[test]
+    fn passes_every_30_s_send_1_heartbeat_per_period_and_hold_it_during_a_turn() {
+        let (_dir, mut s, run) = world();
+        let run = with_orchestrator(&mut s, &run);
+        let t0 = crate::clock::now();
+        let mut seen = None;
+        let mut sent = Vec::new();
+        for secs in (0..=4200).step_by(RECONCILE_S as usize) {
+            let pane = if secs < 720 { "working" } else { "idle" };
+            let now = at(&t0, secs);
+            startable_rewake(s.conn(), &run, &now, &mut seen).unwrap();
+            if let Some(text) = beat(&s, &run, &now, pane, &mut seen) {
+                sent.push((secs, text));
+            }
+        }
+        let line = "[horch] NOTE: heartbeat: startable T-1".to_string();
+        assert_eq!(sent, [(720, line.clone()), (2520, line)]);
+    }
+
+    #[test]
+    fn a_pass_with_nothing_startable_keeps_the_heartbeat_period() {
+        let (_dir, mut s, run) = world();
+        s.conn()
+            .execute("UPDATE tasks SET held_reason = 'x'", [])
+            .unwrap();
+        worker(&mut s, &run, "done");
+        let t0 = crate::clock::now();
+        let mut seen = None;
+        for secs in (0..600).step_by(RECONCILE_S as usize) {
+            startable_rewake(s.conn(), &run, &at(&t0, secs), &mut seen).unwrap();
+            assert_eq!(beat(&s, &run, &at(&t0, secs), "idle", &mut seen), None);
+        }
+        assert_eq!(
+            beat(&s, &run, &at(&t0, 600), "idle", &mut seen).as_deref(),
+            Some("[horch] NOTE: heartbeat: operator T-1 held")
+        );
     }
 
     #[test]

@@ -4,7 +4,7 @@ use std::process::{Command, ExitCode, Stdio};
 use anyhow::{bail, Context, Result};
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::runtime::RuntimeContext;
-use horch_core::taskledger::finish::{self, detach, land};
+use horch_core::taskledger::finish::{self, detach, land, prnote};
 use horch_core::taskledger::model::StopRequester;
 use horch_core::taskledger::runs;
 use horch_core::taskledger::stop;
@@ -41,6 +41,30 @@ pub fn finish_cmd(ctx: &RuntimeContext, store: &mut Store, how: How) -> Result<E
         Some(run) => start_detached(ctx, store, &wid, &run, how.rereview),
         None => foreground(ctx, store, &wid, how.as_json, how.rereview),
     }
+}
+
+pub fn pr_note_cmd(
+    ctx: &RuntimeContext,
+    store: &Store,
+    file: Option<&Path>,
+    no_section: Option<&str>,
+) -> Result<ExitCode> {
+    let wid = worker_id(ctx)?;
+    let root = tools(ctx).evidence_root;
+    let task = match (file, no_section) {
+        (_, Some(reason)) => prnote::set_no_section(store, &root, &wid, reason)?,
+        (Some(file), None) => {
+            let text = std::fs::read_to_string(file)
+                .with_context(|| format!("reading {}", file.display()))?;
+            prnote::set_note(store, &root, &wid, &text)?
+        }
+        (None, None) => bail!("name a file, or give --no-section \"<reason>\""),
+    };
+    output::println(&format!(
+        "{}: recorded. The pr step of horch ledger finish reads it.",
+        task.short()
+    ));
+    Ok(ExitCode::SUCCESS)
 }
 
 fn run_file(ctx: &RuntimeContext, store: &Store, wid: &str) -> Result<Option<PathBuf>> {

@@ -130,3 +130,10 @@ fn installed_skill_returns_its_install_path() {
     assert!(path.join("SKILL.md").is_file(), "{}", path.display());
     assert!(path.starts_with(w.root.join("data/horch/skills/demo")));
 }
+
+#[test]
+fn path_accepts_the_horch_prefix_that_briefings_print() {
+    let w = World::new();
+    let want = w.path(&["skills", "path", "tdd"]);
+    assert_eq!(w.path(&["skills", "path", "horch:tdd"]), want);
+}

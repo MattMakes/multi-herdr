@@ -21,15 +21,8 @@ compact_window: 150000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills:
-  - asc-cli-usage
-  - asc-id-resolver
-  - asc-xcode-build
-  - asc-crash-triage
-  - asc-submission-health
-  - asc-metadata-sync
-  - appstore-review
-  - app-store-changelog
+skills: [asc-cli-usage, asc-submission-health, appstore-review]
+available_skills: [asc-id-resolver, asc-xcode-build, asc-crash-triage, asc-metadata-sync, app-store-changelog]
 
 # Release safety has 3 lines. (1) The OS sandbox below: Bash commands, and
 # every process they start, reach only api.appstoreconnect.apple.com, read

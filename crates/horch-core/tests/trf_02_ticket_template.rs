@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::map;
 
 fn template() -> String {
@@ -46,13 +47,14 @@ fn trf_02_template_example_ticket_has_the_c1_field_block() {
     let ticket = fenced_after(&template(), "== Example ticket ==");
     let mut lines = ticket.lines().filter(|l| !l.trim().is_empty());
     assert!(lines.next().unwrap().starts_with("# 01: "));
-    let block: Vec<&str> = lines.take(6).collect();
+    let block: Vec<&str> = lines.take(7).collect();
     let want = [
         "<!-- horch-ticket: 1 -->",
         "**Persona:**",
         "**Kind:**",
         "**Review:**",
         "**Check:**",
+        "**Skills:**",
         "**Own:**",
     ];
     for (line, prefix) in block.iter().zip(want) {
@@ -63,6 +65,7 @@ fn trf_02_template_example_ticket_has_the_c1_field_block() {
     assert!(facts.primary.is_some(), "no primary persona");
     assert!(facts.fallback.is_some(), "no fallback persona");
     assert!(facts.check.is_some(), "no Check command");
+    assert!(!facts.skills.is_empty(), "no Skills ids");
     assert!(!facts.own.is_empty(), "no Own paths");
 }
 
@@ -78,7 +81,8 @@ fn trf_02_template_example_map_parses_with_the_ticket() {
     let dir = tempfile::tempdir().unwrap();
     let map_path = lay_out(dir.path(), &ticket, &map_text);
 
-    let parsed = map::read(&map_path, dir.path()).expect("the example MAP parses");
+    let parsed = map::read(&map_path, dir.path(), &SkillCatalog::bundled().unwrap())
+        .expect("the example MAP parses");
     assert!(parsed
         .spec_ref
         .as_deref()

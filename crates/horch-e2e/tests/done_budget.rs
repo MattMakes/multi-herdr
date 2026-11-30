@@ -169,7 +169,9 @@ fn done_finishes_in_time_against_a_stuck_orchestrator() {
         "{mail:?}"
     );
     assert_eq!(record(&h)["status"], "done", "{}", record(&h));
-    assert!(worker_pane_closed(&h), "the worker pane closes");
+    wait_for("the worker pane to close", || {
+        worker_pane_closed(&h).then_some(())
+    });
 }
 
 fn ok(cmd: &mut Command) -> String {
@@ -250,7 +252,9 @@ fn ledger_done_finishes_in_time_against_a_stuck_orchestrator() {
         "{mail:?}"
     );
     assert_eq!(record(&h)["status"], "done", "{}", record(&h));
-    assert!(worker_pane_closed(&h), "the worker pane closes");
+    wait_for("the worker pane to close", || {
+        worker_pane_closed(&h).then_some(())
+    });
 }
 
 #[test]
@@ -292,7 +296,9 @@ fn ledger_done_killed_during_the_wake_push_has_recorded_the_report() {
     ok(retry.env("HORCH_WORKER_ID", &worker));
     assert_eq!(done_entries(&h), 1, "{}", record(&h));
     assert_eq!(pending(&h).len(), 2, "{:?}", pending(&h));
-    assert!(worker_pane_closed(&h), "the retry closes the pane");
+    wait_for("the retry to close the pane", || {
+        worker_pane_closed(&h).then_some(())
+    });
 }
 
 #[test]
@@ -338,7 +344,9 @@ fn done_retried_after_a_kill_during_the_push_records_one_done() {
     );
     assert_eq!(done_entries(&h), 1, "{}", record(&h));
     assert_eq!(pending(&h).len(), 1, "{:?}", pending(&h));
-    assert!(worker_pane_closed(&h), "the retry closes the pane");
+    wait_for("the retry to close the pane", || {
+        worker_pane_closed(&h).then_some(())
+    });
 }
 
 #[test]

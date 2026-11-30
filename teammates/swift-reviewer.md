@@ -29,14 +29,8 @@ permission_mode: auto
 inherit_plugins: false
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent, Edit, Write, NotebookEdit]
-skills:
-  - code-review
-  - security-review
-  - swiftui-pro
-  - swift-concurrency-pro
-  - swiftui-performance-audit
-  - swift-security-expert
-  - swift-code-audit
+skills: [code-review, swiftui-pro, swift-concurrency-pro]
+available_skills: [security-review, swiftui-performance-audit, swift-security-expert, swift-code-audit]
 # Compiler warnings are swift-code-audit's ground truth: mobilebuildmcp
 # builds without Xcode open (see swift-developer.md for the pin).
 mcp_servers:

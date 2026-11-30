@@ -24,15 +24,9 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills:
-  - ue-networking-replication
-  - ue-gameplay-framework
-  - ue-gameplay-abilities
-  - ue-character-movement
-  - ue-mover
-  - ue-build-verify
+skills: [ue-networking-replication, ue-gameplay-framework, ue-build-verify]
 # Named by name only: the skills this one's skills point to most.
-available_skills: [ue-actor-component-architecture, ue-cpp-foundations, ue-physics-collision]
+available_skills: [ue-gameplay-abilities, ue-character-movement, ue-mover, ue-actor-component-architecture, ue-cpp-foundations, ue-physics-collision]
 # No MCP servers: the engine headers, not a docs server, are the API source.
 mcp_servers: {}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.

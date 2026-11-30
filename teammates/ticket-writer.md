@@ -88,6 +88,9 @@ per line, in this order. Values in backticks are literal.
 - **Check:** `<command>`: the command that proves this ticket, for example
   `cargo test -p horch-core -- trf_02`. Omit the line to inherit the run's
   default check. Write **Check:** none only when the ticket has no check.
+- **Skills:** `<skill-id>`, `<skill-id>`: optional, 1 to 3 ids from horch
+  skills. Name the skills that hold the knowledge of the ticket: the worker
+  loads each one before its first edit. Omit the line when no skill fits.
 - **Own:** `<path>`, `<dir/>`: every file or directory the ticket may edit,
   as repo-relative paths. Omit it only for a report ticket.
 - **Do not touch:** `<path>`: optional. Paths the worker must not edit.
@@ -108,6 +111,7 @@ has requirement ids), Steps, Done when.
 **Kind:** feature
 **Review:** light
 **Check:** `cargo test -p app-core -- retry_limit`
+**Skills:** `tdd`
 **Own:** `crates/app-core/src/config.rs`, `crates/app-core/tests/retry_limit.rs`
 **Do not touch:** `crates/app-core/src/net/`
 

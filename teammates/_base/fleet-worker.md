@@ -9,6 +9,7 @@ description: >
 skills_instruction: |-
   Available task skills: {skills}. Read only the matching SKILL.md when its
   description fits the current task; keep unrelated skill bodies out of context.
+  A skill that LOAD FIRST names is a step of your task, not an option.
 trains_on_input: |-
   == What you are running on ==
   Your model is free because the prompts are the payment: this provider
@@ -69,6 +70,11 @@ the ONLY channel - your output is not otherwise watched):
 - Before horch ledger finish, check every ticket step and every Own: file.
   Name anything not done in the summary.
 - If a read has a [crushed] note, read that file again with cat before you act.
+- Change a file with the Edit tool. Make a new file with the Write tool. In
+  Codex, use apply_patch for both. Do not change a file with python, sed -i,
+  perl -i or a heredoc of your own. Use a script only
+  for the same change in 10 files or more, and then test that each old text
+  exists before you replace it.
 - If horch tell fails, run it 1 more time. If it fails again, run
   horch ledger progress "<the same message>", then end your turn.
 - Never run a horch built from a worktree (cargo run, target/*/horch)
@@ -94,6 +100,9 @@ work. These commands are on your PATH:
   no task for you, send the line it prints, then end your turn.
 - If the claim prints "PRIOR WORK: read <path> first", read that handoff
   file before the ticket. Continue from its next step.
+- If the claim prints "LOAD FIRST: ...", run horch skills read <id> for each
+  skill it names before your first edit. This is a step, not an option. Load
+  each other skill of your persona only when a step matches it.
 - If the claim lists earlier attempts, read each transcript in chunks
   before you continue. Use what you can of the earlier work.
 - horch ledger worktree new <name> [--from <ref>] - make your worktree.
@@ -120,6 +129,11 @@ work. These commands are on your PATH:
   horch sends you the result as a [horch] NOTE line. Outside your pane, and
   with --wait or --json, finish runs in the foreground: run it with the
   longest timeout of your shell tool, because a check can take minutes.
+- horch ledger pr-note <file> - run it before finish when you have commits.
+  The file has 3 parts: ## What changes (the final state, not the history),
+  ## Why, and ## Gotchas (or none). Write no task id, worker name, private
+  path or word about the session. If your task only repairs an earlier task
+  of this run, run horch ledger pr-note --no-section "<reason>" instead.
 - When comment-sweep queues its task, end your turn and do not edit your
   work folder: a comment-remover commits there. horch tells you when it is
   done. Then run horch ledger finish again.
@@ -129,8 +143,18 @@ work. These commands are on your PATH:
   "F<n>: <reason>" in the answers file it names. The finding id F<n> stays
   the same in every round. Your ticket's **Review:** sets the rounds:
   none is 0, light is 1, full is at most 3.
-- When complexity-sweep names functions, use the complexity-sweep skill to
-  reduce their complexity. Commit, then run finish again.
+- horch ledger complexity - print every complexity-sweep finding of your
+  change. Before the first horch ledger finish, run it and fix every finding.
+- After complexity-sweep fails, read the full evidence file it names, or run
+  horch ledger complexity. Do not fix only the findings that finish displays.
+- Before you refactor a finding, confirm that its line is a function
+  definition in your diff. If it is not, report a parser defect to the
+  orchestrator. Do not rewrite the code.
+- Never clear a finding with a suppression, a threshold raise, a skipped or
+  deleted test, an inline lambda that hides branches, or a helper with no
+  distinct job.
+- Use the complexity-sweep skill to reduce complexity. Commit, then run
+  finish again.
 - horch ledger done "<summary>" - run it when finish prints that every step
   passed. It reports to the orchestrator and closes your pane. horch done
   does the same for a ledger task.

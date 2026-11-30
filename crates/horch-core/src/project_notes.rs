@@ -85,7 +85,7 @@ pub fn display(state_root: &Path, project: &Path) -> Result<String> {
             .join("\n")
     })
 }
-pub fn host_line() -> String {
+pub fn host_line(shell: Option<&str>) -> String {
     let tools = if cfg!(target_os = "macos") {
         "BSD tools; no GNU timeout; sed -i requires a backup suffix"
     } else if cfg!(target_os = "linux") {
@@ -93,9 +93,32 @@ pub fn host_line() -> String {
     } else {
         "host tools vary; check command support before use"
     };
+    let zsh = if shell.is_some_and(|s| Path::new(s).file_name().is_some_and(|n| n == "zsh")) {
+        r#"; zsh: quote a word that starts with "=" ; a glob with no match is an error (test with ls or use (N)); $var does not split (use an array or ${=var})"#
+    } else {
+        ""
+    };
     format!(
-        "{} / {}; {tools}",
+        "{} / {}; {tools}{zsh}",
         std::env::consts::OS,
         std::env::consts::ARCH
     )
+}
+#[cfg(test)]
+mod tests {
+    use super::host_line;
+
+    const ZSH: &str = r#"zsh: quote a word that starts with "=" ; a glob with no match is an error (test with ls or use (N)); $var does not split (use an array or ${=var})"#;
+
+    #[test]
+    fn host_line_adds_the_zsh_facts_for_a_zsh_shell() {
+        let line = host_line(Some("/bin/zsh"));
+        assert_eq!(line, format!("{}; {ZSH}", host_line(None)));
+    }
+
+    #[test]
+    fn host_line_has_no_zsh_facts_for_another_shell() {
+        assert_eq!(host_line(Some("/bin/bash")), host_line(None));
+        assert!(!host_line(None).contains("zsh"));
+    }
 }

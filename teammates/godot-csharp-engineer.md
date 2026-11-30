@@ -27,17 +27,9 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills:
-  - godot-library
-  - godot-csharp-godot
-  - godot-csharp-signals
-  - godot-testing
-  - godot-multithreading
-  - godot-build-verify
-  - godot-scene-files
-  - godot-language-choice
+skills: [godot-library, godot-csharp-godot, godot-csharp-signals]
 # Named by name only: related skills.
-available_skills: [godot-gdextension, godot-event-bus, godot-save-load]
+available_skills: [godot-language-choice, godot-build-verify, godot-testing, godot-event-bus, godot-debug-levers, godot-multithreading, godot-scene-files, godot-gdextension, godot-save-load]
 # No MCP servers: the shell and `godot --doctool` give a worker everything
 # DONE: needs.
 mcp_servers: {}

@@ -4,8 +4,10 @@ use std::process::ExitCode;
 
 use anyhow::{bail, Context, Result};
 use clap::{Args, Subcommand};
+use horch_core::execution::ExecutionPlan;
 use horch_core::messaging::delivery;
 use horch_core::runtime::RuntimeContext;
+use horch_core::skills::{SkillCatalog, SkillResolution};
 use horch_core::taskledger::finish::{self, land};
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::import;
@@ -150,6 +152,24 @@ pub enum LedgerCommand {
         /// The detached run that a plain finish starts (#160).
         #[arg(long, hide = true)]
         run_steps: bool,
+    },
+    /// (worker) Give the text of your task's section in the run's pull
+    /// request, before the pr step. FILE holds 3 parts: `## What changes`
+    /// (the final state), `## Why` and `## Gotchas` (or none).
+    PrNote {
+        #[arg(required_unless_present = "no_section")]
+        file: Option<PathBuf>,
+        /// The task only repairs an earlier task of the run: it gets no
+        /// section, and the ledger records the reason.
+        #[arg(long, value_name = "REASON", conflicts_with = "file")]
+        no_section: Option<String>,
+    },
+    /// (worker) Print every complexity-sweep finding of your change, before
+    /// finish. Exit 0: none. Exit 1: findings. Exit 2: no analysable file.
+    /// Without a claimed task, it judges this git worktree against main.
+    Complexity {
+        #[arg(long)]
+        json: bool,
     },
     /// The finish steps of a task (default: this worker's) with evidence.
     Steps {
@@ -342,6 +362,10 @@ pub enum RunCommand {
 #[derive(Args)]
 pub struct NewRunArgs {
     slug: String,
+    /// The title of the run's pull request: a fragment that names the
+    /// change. Default: the title of the first task that lands.
+    #[arg(long)]
+    title: Option<String>,
     /// The branch tasks land on; default `fleet/<slug>`.
     #[arg(long)]
     branch: Option<String>,
@@ -454,6 +478,10 @@ pub struct AddArgs {
     /// Seconds the check may run before it is killed (default 1200).
     #[arg(long = "check-timeout")]
     check_timeout: Option<u64>,
+    /// A skill the worker loads before its first edit, at most 3. Repeat
+    /// the flag. Default: the ticket's `**Skills:**`.
+    #[arg(long = "skill", value_name = "ID")]
+    skills: Vec<String>,
     #[arg(long)]
     phase: Option<String>,
     #[arg(long)]
@@ -484,6 +512,10 @@ pub struct TaskArgs {
     /// check. Default: the ticket's `**Check:**`.
     #[arg(long)]
     check: Option<String>,
+    /// A skill the worker loads before its first edit, at most 3. Repeat
+    /// the flag. Default: the ticket's `**Skills:**`.
+    #[arg(long = "skill", value_name = "ID")]
+    skills: Vec<String>,
 }
 
 pub fn project_root(ctx: &RuntimeContext) -> Result<PathBuf> {
@@ -595,6 +627,8 @@ fn group_of(command: &LedgerCommand) -> Group {
         C::Claim { .. }
             | C::Worktree { .. }
             | C::Finish { .. }
+            | C::PrNote { .. }
+            | C::Complexity { .. }
             | C::Steps { .. }
             | C::Done { .. }
             | C::Handoff { .. }
@@ -745,6 +779,17 @@ fn worker_side_cmd(
             run_steps,
         };
         return super::taskledger_finish::finish_cmd(ctx, &mut store, how);
+    }
+    if let LedgerCommand::PrNote { file, no_section } = command {
+        return super::taskledger_finish::pr_note_cmd(
+            ctx,
+            &store,
+            file.as_deref(),
+            no_section.as_deref(),
+        );
+    }
+    if let LedgerCommand::Complexity { json: as_json } = command {
+        return super::taskledger_complexity::complexity_cmd(ctx, &store, as_json);
     }
     if let LedgerCommand::Steps {
         task,
@@ -1772,8 +1817,11 @@ fn gate_cmd(
         Some(c) => c.to_string(),
         None => finish::default_check(store.conn(), &r.run_id)?.with_context(|| {
             format!(
-                "run {} has no check. Pass --check \"<cmd>\", or create the run with horch ledger run new <slug> --check \"<cmd>\"",
-                r.slug
+                "run {} has no check. Pass --check \"<cmd>\", or create the run with horch ledger run new <slug> --check \"<cmd>\".{}",
+                r.slug,
+                stack_check_hint(Path::new(&r.project_root))
+                    .map(|h| format!(" {h}"))
+                    .unwrap_or_default()
             )
         })?,
     };
@@ -1845,6 +1893,7 @@ fn new_run_cmd(
     }
     let new = NewRun {
         slug: a.slug.clone(),
+        title: a.title.clone(),
         workspace_id,
         base_branch: base,
         run_branch: is_repo.then_some(run_branch),
@@ -1862,6 +1911,11 @@ fn new_run_cmd(
     let check = a.check.as_deref().filter(|c| !c.trim().is_empty());
     let r = insert_run(ctx, store, root, &new, check)?;
     report_created(&r);
+    if check.is_none() {
+        if let Some(hint) = stack_check_hint(root) {
+            output::println(&format!("NOTE: run {} has no check. {hint}", r.slug));
+        }
+    }
     Ok(ExitCode::SUCCESS)
 }
 
@@ -1903,6 +1957,11 @@ fn default_branches(
     let remote = (a.remote.clone())
         .or_else(|| (is_repo && git.has_remote(root, "origin")).then(|| "origin".to_string()));
     (run_branch, base, remote)
+}
+
+fn stack_check_hint(root: &Path) -> Option<String> {
+    horch_core::roster::suggested_check(root)
+        .map(|c| format!("The stack check for this project is: --check '{c}'"))
 }
 
 fn report_created(r: &Run) {
@@ -2093,6 +2152,11 @@ fn new_task(root: &Path, file: String, facts: map::TicketFacts, a: AddArgs) -> N
             WorktreeMode::Worktree
         },
         check_none,
+        skills: if a.skills.is_empty() {
+            facts.skills
+        } else {
+            a.skills
+        },
         land_check,
         kind: TaskKind::Work,
         parent_task_id: None,
@@ -2106,6 +2170,17 @@ fn new_task(root: &Path, file: String, facts: map::TicketFacts, a: AddArgs) -> N
         work_kind: facts.kind,
         review_mode,
         ticket_snapshot: None,
+    }
+}
+
+fn refuse_bad_skills(ctx: &RuntimeContext, new: &NewTask) -> Result<()> {
+    if new.skills.is_empty() {
+        return Ok(());
+    }
+    let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
+    match map::skills_problem(&new.skills, &catalog) {
+        Some(problem) => bail!(problem),
+        None => Ok(()),
     }
 }
 
@@ -2129,6 +2204,7 @@ fn add(ctx: &RuntimeContext, store: &mut Store, a: AddArgs) -> Result<ExitCode> 
     let _ = a.parallel;
     let check_timeout = a.check_timeout;
     let new = new_task(&root, file, facts, a);
+    refuse_bad_skills(ctx, &new)?;
     let t = store.immediate(|tx| tasks::add(tx, &run, &new, Actor::Orchestrator))?;
     if let Some(secs) = check_timeout {
         finish::land::set_check_timeout(
@@ -2163,6 +2239,7 @@ fn queue_one_off_in(ctx: &RuntimeContext, store: &mut Store, a: TaskArgs) -> Res
         bail!("horch ledger task needs a herdr workspace. Run it in a herdr pane, or queue the task with horch ledger add --run <slug>");
     };
     let new = one_off_task(ctx, &root, a)?;
+    refuse_bad_skills(ctx, &new)?;
     let run = solo_run(ctx, store, &root, &workspace)?;
     let t = store.immediate(|tx| tasks::add(tx, &run, &new, Actor::Orchestrator))?;
     output::println(&format!(
@@ -2193,6 +2270,7 @@ fn one_off_task(ctx: &RuntimeContext, root: &Path, a: TaskArgs) -> Result<NewTas
         let mut new = NewTask::work(&a.title, ONE_OFF_TICKET, &a.persona);
         new.ticket_snapshot = Some(format!("# {}\n", a.title.trim()));
         (new.check_none, new.land_check) = resolve_check(a.check, false, None);
+        new.skills = a.skills;
         return Ok(new);
     };
     let file = ticket_path(root, &file, &cwd_or_root(ctx, root))?;
@@ -2203,6 +2281,11 @@ fn one_off_task(ctx: &RuntimeContext, root: &Path, a: TaskArgs) -> Result<NewTas
     new.work_kind = facts.kind;
     new.own = facts.own;
     new.no_touch = facts.no_touch;
+    new.skills = if a.skills.is_empty() {
+        facts.skills
+    } else {
+        a.skills
+    };
     Ok(new)
 }
 
@@ -2229,7 +2312,11 @@ fn solo_run(ctx: &RuntimeContext, store: &mut Store, root: &Path, workspace: &st
 fn add_map_dry_run(ctx: &RuntimeContext, path: &Path) -> Result<ExitCode> {
     let root = project_root(ctx)?;
     let path = cwd_or_root(ctx, &root).join(path);
-    let (parsed, problems) = map::check(&path, &root)?;
+    let (parsed, problems) = map::check(
+        &path,
+        &root,
+        &SkillCatalog::installed(&ctx.paths.data_root)?,
+    )?;
     for p in &problems {
         output::println(&p.to_string());
     }
@@ -2258,7 +2345,11 @@ fn add_map(
 ) -> Result<ExitCode> {
     let root = project_root(ctx)?;
     let path = cwd_or_root(ctx, &root).join(path);
-    let parsed = map::read(&path, &root)?;
+    let parsed = map::read(
+        &path,
+        &root,
+        &SkillCatalog::installed(&ctx.paths.data_root)?,
+    )?;
     let run = resolve_run(ctx, store, arg)?;
     let items: Vec<(String, NewTask)> = parsed.items.into_iter().map(|i| (i.key, i.task)).collect();
     let added = store.immediate(|tx| {
@@ -2358,9 +2449,17 @@ fn worktree_holds(ctx: &RuntimeContext, c: &Claimed, run: &Run, file: &str) -> b
     }
 }
 
+const REVIEWERS: [&str; 5] = [
+    "codex-reviewer",
+    "architect-reviewer",
+    "godot-code-reviewer",
+    "rust-reviewer",
+    "swift-reviewer",
+];
+
 pub(super) fn reviewers_down(ctx: &RuntimeContext) -> Vec<(String, String)> {
     let roster = super::load_roster_unwarned(ctx, None).ok();
-    ["codex-reviewer", "architect-reviewer"]
+    REVIEWERS
         .into_iter()
         .filter_map(|p| {
             let why = match roster.as_ref().and_then(|r| r.get(p)) {
@@ -2394,13 +2493,15 @@ pub fn tools(ctx: &RuntimeContext) -> finish::Tools {
         ctx.paths.data_root.clone(),
     ];
     roots.extend(local_marketplaces(&ctx.paths.data_root));
+    let evidence_root = evidence_root(ctx);
     finish::Tools {
         git: Git::new(&ctx.bins.harness.git),
         gh: tool_bin("HORCH_GH_BIN", "gh"),
         node: tool_bin("HORCH_NODE_BIN", "node"),
         complexity_cli: complexity_cli(&roots),
+        gdcomplexity_cli: gdcomplexity_cli(&evidence_root),
         code_sweep_dir: code_sweep_dir(&roots),
-        evidence_root: evidence_root(ctx),
+        evidence_root,
         shell: PathBuf::from(if cfg!(unix) { "/bin/sh" } else { "sh" }),
         reviewers_down: Vec::new(),
         codex: finish::CodexSandbox {
@@ -2443,6 +2544,11 @@ fn complexity_cli(roots: &[PathBuf]) -> Option<PathBuf> {
         })
         .map(|d| d.join("code/cli/dist/index.js"))
     })
+}
+
+fn gdcomplexity_cli(evidence_root: &Path) -> Option<PathBuf> {
+    env_path("HORCH_GDCOMPLEXITY_CLI")
+        .or_else(|| finish::complexity::write_gdcomplexity(evidence_root).ok())
 }
 
 fn evidence_root(ctx: &RuntimeContext) -> PathBuf {
@@ -2674,6 +2780,36 @@ pub fn is_ledger_worker(ctx: &RuntimeContext) -> bool {
         })
 }
 
+pub(crate) fn add_ticket_skills(
+    store: &Store,
+    worker_id: &str,
+    skills: &SkillResolution,
+    plan: &mut ExecutionPlan,
+) -> Result<()> {
+    let have = &plan.launch.teammate;
+    let wanted: Vec<String> = tasks::skills_to_claim(store.conn(), worker_id)?
+        .into_iter()
+        .filter(|s| !have.skills.contains(s) && !have.available_skills.contains(s))
+        .collect();
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    let mut teammate = have.clone();
+    teammate.available_skills.extend(wanted);
+    match skills.plan(&teammate) {
+        Ok(activation) => {
+            plan.execution.skills = activation.activated.clone();
+            plan.skills = activation;
+            plan.launch.teammate = teammate;
+        }
+        Err(e) => eprintln!(
+            "horch spawn: NOTE: the ticket skills are not in the bundle of {}: {e:#}. The worker reads them with horch skills read.",
+            teammate.name
+        ),
+    }
+    Ok(())
+}
+
 pub fn render_claim(c: &Claimed) -> String {
     let t = &c.task;
     let mut out = format!(
@@ -2684,6 +2820,12 @@ pub fn render_claim(c: &Claimed) -> String {
     );
     if let Some(path) = &c.handoff_path {
         out.push_str(&format!("PRIOR WORK: read {path} first\n"));
+    }
+    if !t.skills.is_empty() {
+        out.push_str(&format!(
+            "LOAD FIRST: run horch skills read <id> for each of: {}. Do this before your first edit.\n",
+            t.skills.join(", ")
+        ));
     }
     render_ticket(c, &mut out);
     if let Some(p) = &t.phase {
@@ -2933,8 +3075,11 @@ mod tests {
         LedgerCommand, Run,
     };
     use clap::Subcommand;
+    use horch_core::execution::plan::{plan_launch, MintedIds, PlanInputs};
+    use horch_core::execution::{ExecutionPlan, SpawnRequest};
     use horch_core::roster::{ExecDecision, Roster};
     use horch_core::runtime::{MapEnv, RuntimeContext};
+    use horch_core::skills::{harness_support, Bundle, SkillCatalog, SkillResolution};
     use horch_core::taskledger::model::{Actor, WorktreeMode};
     use horch_core::taskledger::runs::{self, NewRun};
     use horch_core::taskledger::stop;
@@ -2942,6 +3087,23 @@ mod tests {
     use horch_core::taskledger::workers::{self, NewWorker};
     use horch_core::taskledger::Store;
     use std::path::Path;
+
+    #[test]
+    fn a_domain_reviewer_without_its_harness_is_down() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = MapEnv::new(dir.path())
+            .with("HOME", &dir.path().to_string_lossy())
+            .with("PATH", &dir.path().to_string_lossy())
+            .with("HORCH_CLAUDE_BIN", "no-such-claude");
+        let ctx = RuntimeContext::from_env(&env).unwrap();
+        let down: Vec<String> = super::reviewers_down(&ctx)
+            .into_iter()
+            .map(|(persona, _)| persona)
+            .collect();
+        for persona in ["godot-code-reviewer", "rust-reviewer", "swift-reviewer"] {
+            assert!(down.iter().any(|d| d == persona), "{persona}: {down:?}");
+        }
+    }
 
     #[test]
     fn trf_45_run_new_writes_the_orchestrator_harness() {
@@ -2971,7 +3133,7 @@ mod tests {
             .insert(LedgerRecordV1 {
                 record_id: "orch-1".into(),
                 agent: "codex".into(),
-                model: "gpt-5.6-sol".into(),
+                model: "gpt-6.2-sol".into(),
                 role: "orchestrator".into(),
                 kind: KIND_ORCHESTRATOR.into(),
                 ..LedgerRecordV1::default()
@@ -2996,7 +3158,7 @@ mod tests {
                 .unwrap();
             (w.harness, w.model)
         };
-        let own = (Some("codex".to_string()), Some("gpt-5.6-sol".to_string()));
+        let own = (Some("codex".to_string()), Some("gpt-6.2-sol".to_string()));
         assert_eq!(run(&mut store, &ctx, "a"), own);
         assert_eq!(run(&mut store, &env(None), "b"), own);
     }
@@ -3039,7 +3201,8 @@ mod tests {
         branch: Option<&str>,
         shape: impl FnOnce(&mut NewTask),
     ) -> (RuntimeContext, Store, Claimed) {
-        let ctx = RuntimeContext::from_env(&MapEnv::new(dir)).unwrap();
+        let ctx = RuntimeContext::from_env(&MapEnv::new(dir).with("HOME", &dir.to_string_lossy()))
+            .unwrap();
         let mut store = Store::open(&dir.join("ledger.sqlite3")).unwrap();
         let new_run = NewRun {
             slug: "r1".into(),
@@ -3200,7 +3363,10 @@ mod tests {
         }
         let dir = tempfile::tempdir().unwrap();
         let root = project(dir.path(), false);
-        let ctx = RuntimeContext::from_env(&MapEnv::new(dir.path())).unwrap();
+        let ctx = RuntimeContext::from_env(
+            &MapEnv::new(dir.path()).with("HOME", &dir.path().to_string_lossy()),
+        )
+        .unwrap();
         let mut store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
         for (slug, check, want) in [
             ("r1", Some("cargo test"), Some("cargo test")),
@@ -3222,6 +3388,18 @@ mod tests {
                 horch_core::taskledger::finish::default_check(store.conn(), &run.run_id).unwrap();
             assert_eq!(got.as_deref(), want, "{slug}");
         }
+    }
+
+    #[test]
+    fn grs_14_stack_check_hint_names_the_rust_check_in_a_cargo_project() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(super::stack_check_hint(dir.path()), None);
+        std::fs::write(dir.path().join("Cargo.toml"), "").unwrap();
+        let hint = super::stack_check_hint(dir.path()).unwrap();
+        assert!(
+            hint.contains("--check 'cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings'"),
+            "{hint}"
+        );
     }
 
     fn takes_check(cmd: &clap::Command) -> bool {
@@ -3315,7 +3493,8 @@ mod tests {
             std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let _ = std::process::Command::new(&gh).output();
-        let ctx = RuntimeContext::from_env(&MapEnv::new(dir)).unwrap();
+        let ctx = RuntimeContext::from_env(&MapEnv::new(dir).with("HOME", &dir.to_string_lossy()))
+            .unwrap();
         let mut t = tools(&ctx);
         t.git = Git::new("git");
         t.gh = gh;
@@ -3569,7 +3748,9 @@ mod tests {
     }
 
     fn task_world(dir: &Path, root: &Path, workspace: Option<&str>) -> (RuntimeContext, Store) {
-        let mut env = MapEnv::new(root).with("HORCH_PROJECT_DIR", root.to_str().unwrap());
+        let mut env = MapEnv::new(root)
+            .with("HOME", &dir.to_string_lossy())
+            .with("HORCH_PROJECT_DIR", root.to_str().unwrap());
         if let Some(ws) = workspace {
             env = env.with("HORCH_WORKSPACE_ID", ws);
         }
@@ -3584,7 +3765,127 @@ mod tests {
             persona: "opus".into(),
             file: file.map(Path::to_path_buf),
             check: check.map(str::to_string),
+            skills: Vec::new(),
         }
+    }
+
+    #[test]
+    fn task_takes_skills_from_the_flag_or_the_ticket_and_refuses_an_unknown_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = project(dir.path(), false);
+        let (ctx, mut store) = task_world(dir.path(), &root, Some("w7"));
+        let ticket = root.join("tickets/s.md");
+        std::fs::write(&ticket, "# s\n\n**Skills:** `tdd`\n").unwrap();
+        let mut queue = |file: Option<&Path>, skills: &[&str]| {
+            let mut args = task_args("s", file, Some("true"));
+            args.skills = skills.iter().map(|s| s.to_string()).collect();
+            super::task_cmd(&ctx, &mut store, args)
+        };
+        queue(None, &["trace"]).unwrap();
+        queue(Some(&ticket), &[]).unwrap();
+        queue(Some(&ticket), &["check"]).unwrap();
+        let err = queue(None, &["no-such-skill"]).unwrap_err().to_string();
+        assert!(err.contains("'no-such-skill'"), "{err}");
+        let run = runs::active_solo(store.conn(), &root, "w7")
+            .unwrap()
+            .unwrap();
+        let skills: Vec<Vec<String>> = tasks::of_run(store.conn(), &run.run_id)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.skills)
+            .collect();
+        assert_eq!(skills, [["trace"], ["tdd"], ["check"]]);
+    }
+
+    fn sonnet_plan(skills: &SkillResolution) -> ExecutionPlan {
+        let mut req = SpawnRequest::worker(Some("sonnet".parse().unwrap()), "claim");
+        req.pinned = true;
+        plan_launch(
+            &req,
+            &PlanInputs {
+                roster: &Roster::builtin().unwrap(),
+                skills,
+                gate: None,
+                existing: None,
+                now: horch_core::clock::now(),
+                ids: &MintedIds {
+                    execution: "e1".parse().unwrap(),
+                    session: "s1".parse().unwrap(),
+                },
+                project: Path::new("/work/alpha"),
+            },
+        )
+        .unwrap()
+    }
+
+    fn queued_worker(dir: &Path, root: &Path, skills: &[&str]) -> (Store, String) {
+        let (_ctx, mut store) = task_world(dir, root, None);
+        let new_run = NewRun {
+            slug: "r1".into(),
+            ..Default::default()
+        };
+        let run = store
+            .immediate(|tx| runs::create(tx, root, &new_run))
+            .unwrap();
+        let mut task = NewTask::work("t", "tickets/t.md", "sonnet");
+        task.skills = skills.iter().map(|s| s.to_string()).collect();
+        store
+            .immediate(|tx| tasks::add(tx, &run, &task, Actor::Orchestrator))
+            .unwrap();
+        let worker = NewWorker {
+            run_id: run.run_id.clone(),
+            persona: "sonnet".into(),
+            ..Default::default()
+        };
+        let worker = store.immediate(|tx| workers::insert(tx, &worker)).unwrap();
+        (store, worker)
+    }
+
+    #[test]
+    fn the_bundle_holds_a_ticket_skill_that_the_persona_lacks() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = project(dir.path(), true);
+        let (store, worker) = queued_worker(dir.path(), &root, &["godot-build-verify", "tdd"]);
+        let skills = SkillResolution::read(
+            SkillCatalog::bundled().unwrap(),
+            None,
+            None,
+            harness_support,
+        )
+        .unwrap();
+        let mut plan = sonnet_plan(&skills);
+        assert!(!plan.skills.activated_ids().contains(&"godot-build-verify"));
+        super::add_ticket_skills(&store, &worker, &skills, &mut plan).unwrap();
+        assert!(plan.skills.activated_ids().contains(&"godot-build-verify"));
+        assert_eq!(plan.execution.skills, plan.skills.activated);
+        let bundle = Bundle::install(&dir.path().join("state"), &plan.launch.teammate)
+            .unwrap()
+            .unwrap();
+        for skill in ["godot-build-verify", "tdd"] {
+            let file = bundle.skills_dir().join(skill).join("SKILL.md");
+            assert!(file.is_file(), "{}", file.display());
+        }
+    }
+
+    #[test]
+    fn a_teammate_that_loads_no_skills_still_spawns_without_the_ticket_skills() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = project(dir.path(), true);
+        let (store, worker) = queued_worker(dir.path(), &root, &["tdd"]);
+        let skills = SkillResolution::read(
+            SkillCatalog::bundled().unwrap(),
+            None,
+            None,
+            harness_support,
+        )
+        .unwrap();
+        let mut plan = sonnet_plan(&skills);
+        plan.launch.teammate.skills.clear();
+        plan.launch.teammate.available_skills.clear();
+        plan.launch.teammate.disable_skills = true;
+        let before = plan.clone();
+        super::add_ticket_skills(&store, &worker, &skills, &mut plan).unwrap();
+        assert_eq!(plan, before);
     }
 
     #[test]

@@ -25,14 +25,10 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills:
-  - blender-ue-pipeline
-  - blender-modeling
-  - blender-rigging
-  - blender-baking
+skills: [blender-ue-pipeline, blender-modeling, blender-rigging]
 # Named by name only: the UE teammate imports with it, so this one knows
 # what the import side needs.
-available_skills: [ue-editor-scripting]
+available_skills: [blender-baking, ue-editor-scripting]
 # blender: the official Blender Lab MCP server (projects.blender.org/lab/blender_mcp,
 # GPL-3.0-or-later), pinned to tag v1.0.3 by commit: fleet launches are
 # reproducible. Do not use `uvx blender-mcp`: that PyPI name is a different

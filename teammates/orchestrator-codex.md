@@ -5,7 +5,8 @@ hidden: true
 base: fleet-orchestrator
 agent: codex
 phase: plan
-skills: [orchestrate, make-videos]
+skills: [orchestrate, ship-run]
+available_skills: [game-overhaul-brief, make-videos]
 model: gpt-6-astra
 effort: medium
 compact_at: 300000

@@ -33,16 +33,21 @@ const REPO_ORIGINAL: &[&str] = &[
     "blender-rigging",
     "blender-ue-pipeline",
     "comment-pruning",
+    "complexity-sweep",
     "creative-council",
     "data-migrations",
+    "game-highlight-reel",
     "game-juice",
+    "game-overhaul-brief",
     "godot-build-verify",
     "godot-combat-system",
     "godot-cutscenes",
+    "godot-debug-levers",
     "godot-dimension-port",
     "godot-economy-system",
     "godot-gameplay-loops",
     "godot-genre-blueprints",
+    "godot-hfr-hunt",
     "godot-language-choice",
     "godot-library",
     "godot-project-context",
@@ -60,6 +65,14 @@ const REPO_ORIGINAL: &[&str] = &[
     "pixel-vfx",
     "pixel-vfx-library",
     "product-requirements",
+    "rust-async",
+    "rust-cargo-workspace",
+    "rust-error-handling",
+    "rust-fuzz",
+    "rust-perf",
+    "rust-testing",
+    "rust-unsafe-review",
+    "ship-run",
     "sound-sourcing",
     "system-design",
     "ue-build-verify",
@@ -160,6 +173,9 @@ const SKIP_NEW_TEAMMATES: &[&str] = &[
     "opus-creative",
     "pixel-vfx-artist",
     "root-cause-auditor",
+    "rust-developer",
+    "rust-qa-engineer",
+    "rust-reviewer",
     "skill-importer",
     "sound-engineer",
     "spec-writer",
@@ -447,7 +463,16 @@ const EXEMPT_FROM_TEXT_ONLY: &[&str] = &[
 ];
 
 const EXEMPT_FILES: &[&str] = &[
+    "game-highlight-reel/scripts/assemble_reel.py",
+    "game-highlight-reel/scripts/capture.sh",
+    "godot-build-verify/scripts/godot-check.sh",
     "godot-build-verify/scripts/godot-run.sh",
+    "godot-debug-levers/references/DebugBoot.gd",
+    "godot-debug-levers/references/DebugLevers.gd",
+    "godot-hfr-hunt/scripts/hfr_bench.py",
+    "godot-visual-verification/scripts/capture.sh",
+    "godot-visual-verification/scripts/input_driver.gd",
+    "ship-run/scripts/pr_body.sh",
     "ui-prop-tester/scripts/ui-prop-tester",
 ];
 
@@ -939,7 +964,7 @@ fn skl_11_materialized_bundle_keeps_the_execute_bit() {
     let catalog = SkillCatalog::bundled().unwrap();
     let t = Teammate {
         name: "exec".into(),
-        available_skills: vec!["godot-build-verify".into()],
+        available_skills: vec!["godot-build-verify".into(), "godot-hfr-hunt".into()],
         phase: Some(Phase::Implementation),
         ..Teammate::default()
     };
@@ -948,16 +973,18 @@ fn skl_11_materialized_bundle_keeps_the_execute_bit() {
     let files = MaterializedSkills::materialize(&plan, &catalog, tmp.path(), "exec")
         .unwrap()
         .unwrap();
-    let dir = files.skills_dir().join("godot-build-verify");
     let mode = |rel: &str| {
-        std::fs::metadata(dir.join(rel))
+        std::fs::metadata(files.skills_dir().join(rel))
             .unwrap()
             .permissions()
             .mode()
             & 0o777
     };
-    assert_eq!(mode("scripts/godot-run.sh"), 0o755);
-    assert_eq!(mode("SKILL.md") & 0o111, 0);
+    assert_eq!(mode("godot-build-verify/scripts/godot-run.sh"), 0o755);
+    assert_eq!(mode("godot-build-verify/scripts/godot-check.sh"), 0o755);
+    assert_eq!(mode("godot-build-verify/SKILL.md") & 0o111, 0);
+    assert_eq!(mode("godot-hfr-hunt/scripts/hfr_bench.py"), 0o755);
+    assert_eq!(mode("godot-hfr-hunt/SKILL.md") & 0o111, 0);
 }
 
 fn check_problems(t: Teammate, home: Option<&Path>) -> Vec<String> {

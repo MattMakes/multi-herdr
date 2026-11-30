@@ -12,6 +12,7 @@ pub(crate) mod activation;
 pub mod briefing;
 pub mod catalog;
 pub(crate) mod materialize;
+pub mod overlay;
 pub mod reading;
 pub mod resolution;
 pub(crate) mod selection;
@@ -21,6 +22,7 @@ pub use activation::{InvocationPolicy, ResolvedSkillRef, SkillActivationPlan};
 pub use briefing::BriefingContext;
 pub use catalog::{CatalogSource, SkillCatalog};
 pub use materialize::MaterializedSkills;
+pub use overlay::SkillsOverlay;
 pub use resolution::{harness_support, SkillResolution, SupportCheck};
 pub(crate) use selection::phase_skills;
 pub use selection::selected;
@@ -280,7 +282,7 @@ mod tests {
         let bundle = Bundle::install(tmp.path(), t).unwrap().unwrap();
         let brief = bundle.briefing_in(t, None);
         let all = catalog().unwrap();
-        for skill in ["tdd", "security-review"] {
+        for skill in ["tdd", "api-contracts"] {
             let description = all[skill]
                 .0
                 .description
@@ -336,10 +338,12 @@ mod tests {
             activated(roster.require("orchestrator").unwrap()).unwrap(),
             [
                 "create-plan",
+                "game-overhaul-brief",
                 "handoff",
                 "make-videos",
                 "orchestrate",
                 "pre-flight",
+                "ship-run",
                 "skill-creator"
             ]
         );
@@ -347,10 +351,12 @@ mod tests {
             activated(roster.require("orchestrator-codex").unwrap()).unwrap(),
             [
                 "create-plan",
+                "game-overhaul-brief",
                 "handoff",
                 "make-videos",
                 "orchestrate",
-                "pre-flight"
+                "pre-flight",
+                "ship-run"
             ]
         );
         assert_eq!(

@@ -20,11 +20,11 @@ compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
 skills: [pixel-vfx, pixel-vfx-library]
-# Named by name only: the direction contract, when a design team set one.
-available_skills: [art-direction]
-# On a Godot project, the palette-locked art pipeline and Godot's own
-# particle nodes join the launch.
-skills_when: {"project.godot": [godot-pixel-art-pipeline, godot-particles-vfx]}
+# Named by name only: the direction contract, when a design team set one, and
+# Godot's own particle nodes.
+available_skills: [art-direction, godot-particles-vfx]
+# On a Godot project, the palette-locked art pipeline joins the launch.
+skills_when: {"project.godot": [godot-pixel-art-pipeline]}
 # No MCP servers: node and the Read tool (which shows PNGs) are all it needs.
 mcp_servers: {}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.

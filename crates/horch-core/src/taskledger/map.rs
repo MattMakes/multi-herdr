@@ -3,8 +3,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
-use super::model::{ReviewMode, TaskKind, WorkKind, WorktreeMode};
+use super::model::{ReviewMode, TaskKind, WorkKind, WorktreeMode, MAX_TASK_SKILLS};
 use super::tasks::NewTask;
+use crate::skills::SkillCatalog;
 
 #[derive(Debug, Clone)]
 pub struct MapItem {
@@ -164,6 +165,7 @@ pub struct TicketFacts {
     pub kind: Option<WorkKind>,
     pub review: Option<ReviewMode>,
     pub check_none: bool,
+    pub skills: Vec<String>,
 }
 
 impl TicketFacts {
@@ -215,7 +217,8 @@ fn parse_parallel(v: &str) -> Option<bool> {
 }
 
 type ListField = (&'static str, fn(&mut TicketFacts) -> &mut Vec<String>);
-const LIST_FIELDS: [ListField; 2] = [
+const LIST_FIELDS: [ListField; 3] = [
+    ("**skills:**", |f| &mut f.skills),
     ("**own:**", |f| &mut f.own),
     ("**do not touch:**", |f| &mut f.no_touch),
 ];
@@ -257,10 +260,18 @@ pub fn ticket_facts(text: &str) -> TicketFacts {
     f
 }
 
-const FIELDS: [&str; 6] = ["Persona", "Kind", "Review", "Check", "Own", "Do not touch"];
+const FIELDS: [&str; 7] = [
+    "Persona",
+    "Kind",
+    "Review",
+    "Check",
+    "Skills",
+    "Own",
+    "Do not touch",
+];
 const PERSONA: usize = 0;
 const KIND: usize = 1;
-const OWN: usize = 4;
+const OWN: usize = 5;
 
 fn field_name(line: &str) -> Option<&str> {
     let rest = line.strip_prefix("**")?;
@@ -272,7 +283,28 @@ fn not_one_of(what: &str, word: &str, all: &[&str]) -> String {
     format!("{what} '{word}' is not one of: {}", all.join(", "))
 }
 
-fn field_problem(idx: usize, line: &str) -> Option<String> {
+pub fn skills_problem(ids: &[String], catalog: &SkillCatalog) -> Option<String> {
+    if ids.len() > MAX_TASK_SKILLS {
+        return Some(format!(
+            "Skills names {} skills; a ticket names at most {MAX_TASK_SKILLS}",
+            ids.len()
+        ));
+    }
+    let unknown = ids.iter().find(|id| catalog.lookup(id).is_none())?;
+    Some(format!(
+        "Skills names '{unknown}', which is not in the skill catalog; list skills with horch skills"
+    ))
+}
+
+fn skills_field_problem(line: &str, catalog: &SkillCatalog) -> Option<String> {
+    let ids = ticked_list(line);
+    if ids.is_empty() {
+        return Some("Skills names no backticked skill id".into());
+    }
+    skills_problem(&ids, catalog)
+}
+
+fn field_problem(idx: usize, line: &str, catalog: &SkillCatalog) -> Option<String> {
     let lower = line.to_lowercase();
     let word = |prefix: &str| field_word(&lower, prefix).to_string();
     match FIELDS[idx] {
@@ -304,6 +336,7 @@ fn field_problem(idx: usize, line: &str) -> Option<String> {
         }
         "Check" => (ticked_after(line, "**check:**").is_none() && word("**check:**") != "none")
             .then(|| "Check needs a backticked command or the word none".into()),
+        "Skills" => skills_field_problem(line, catalog),
         _ => ticked_list(line).is_empty().then(|| {
             format!(
                 "{} names no backticked path",
@@ -329,7 +362,7 @@ fn field_block(lines: &[&str]) -> Result<(usize, Vec<usize>), (usize, String)> {
     Ok((start, block))
 }
 
-pub fn ticket_problems(text: &str) -> Vec<(usize, String)> {
+pub fn ticket_problems(text: &str, catalog: &SkillCatalog) -> Vec<(usize, String)> {
     let lines: Vec<&str> = text.lines().collect();
     let (start, block) = match field_block(&lines) {
         Ok(b) => b,
@@ -386,7 +419,7 @@ pub fn ticket_problems(text: &str) -> Vec<(usize, String)> {
             continue;
         }
         seen.push(idx);
-        out.extend(field_problem(idx, l).map(|p| (i + 1, p)));
+        out.extend(field_problem(idx, l, catalog).map(|p| (i + 1, p)));
     }
     let kind = ticket_facts(text).kind;
     let missing = [
@@ -506,6 +539,7 @@ struct RowContext<'a> {
     relative_to: &'a Path,
     map_file: String,
     mode: Mode,
+    catalog: &'a SkillCatalog,
 }
 
 fn cell(row: &[String], i: Option<usize>) -> String {
@@ -543,11 +577,18 @@ fn personas(facts: &TicketFacts, cell: Option<&str>) -> (Option<String>, Option<
     (primary, fallback)
 }
 
-fn c1_problems(text: &str, facts: &TicketFacts, mode: Mode) -> Vec<(usize, String)> {
-    match (&facts.version, mode) {
-        (Some(_), _) => ticket_problems(text),
-        (None, Mode::DryRun) => ticket_problems(text),
-        (None, Mode::Queue) => Vec::new(),
+fn c1_problems(text: &str, facts: &TicketFacts, ctx: &RowContext) -> Vec<(usize, String)> {
+    match (&facts.version, ctx.mode) {
+        (Some(_), _) | (None, Mode::DryRun) => ticket_problems(text, ctx.catalog),
+        (None, Mode::Queue) => {
+            let at = text
+                .lines()
+                .position(|l| l.trim().to_lowercase().starts_with("**skills:**"));
+            skills_problem(&facts.skills, ctx.catalog)
+                .map(|p| (at.map_or(1, |i| i + 1), p))
+                .into_iter()
+                .collect()
+        }
     }
 }
 
@@ -601,7 +642,7 @@ fn map_item(
     }
     let (text, file) = read_ticket(row, &key, ctx, problems)?;
     let facts = ticket_facts(&text);
-    let c1 = c1_problems(&text, &facts, ctx.mode);
+    let c1 = c1_problems(&text, &facts, ctx);
     let at_ticket = |(line, problem): (usize, String)| Problem {
         file: file.clone(),
         line,
@@ -654,6 +695,7 @@ fn map_item(
         review_mode: facts.review_mode(),
         ticket_snapshot: Some(text),
         check_none: facts.check_none,
+        skills: facts.skills.clone(),
     };
     let blockers = blocker_tokens(&cell(row.cells, cols.blocked));
     Some((MapItem { key, task }, blockers))
@@ -760,7 +802,12 @@ fn map_problem(map_file: &str, line: usize, problem: String) -> Vec<Problem> {
     }]
 }
 
-fn parse(path: &Path, relative_to: &Path, mode: Mode) -> Result<(Map, Vec<Problem>)> {
+fn parse(
+    path: &Path,
+    relative_to: &Path,
+    catalog: &SkillCatalog,
+    mode: Mode,
+) -> Result<(Map, Vec<Problem>)> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("reading the ticket map {}", path.display()))?;
     let map_file = project_path(path, relative_to);
@@ -792,6 +839,7 @@ fn parse(path: &Path, relative_to: &Path, mode: Mode) -> Result<(Map, Vec<Proble
         relative_to,
         map_file,
         mode,
+        catalog,
     };
     let mut problems = Vec::new();
     let mut issue_to_key = BTreeMap::new();
@@ -840,21 +888,37 @@ fn joined(problems: &[Problem]) -> String {
         .join("\n")
 }
 
-pub fn read(path: &Path, relative_to: &Path) -> Result<Map> {
-    let (map, problems) = parse(path, relative_to, Mode::Queue)?;
+pub fn read(path: &Path, relative_to: &Path, catalog: &SkillCatalog) -> Result<Map> {
+    let (map, problems) = parse(path, relative_to, catalog, Mode::Queue)?;
     if !problems.is_empty() {
         bail!("{}", joined(&problems));
     }
     Ok(map)
 }
 
-pub fn check(path: &Path, relative_to: &Path) -> Result<(Map, Vec<Problem>)> {
-    parse(path, relative_to, Mode::DryRun)
+pub fn check(
+    path: &Path,
+    relative_to: &Path,
+    catalog: &SkillCatalog,
+) -> Result<(Map, Vec<Problem>)> {
+    parse(path, relative_to, catalog, Mode::DryRun)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn read(path: &Path, relative_to: &Path) -> Result<Map> {
+        super::read(path, relative_to, &SkillCatalog::bundled()?)
+    }
+
+    fn check(path: &Path, relative_to: &Path) -> Result<(Map, Vec<Problem>)> {
+        super::check(path, relative_to, &SkillCatalog::bundled()?)
+    }
+
+    fn ticket_problems(text: &str) -> Vec<(usize, String)> {
+        super::ticket_problems(text, &SkillCatalog::bundled().unwrap())
+    }
 
     #[test]
     fn blocked_by_cells() {
@@ -869,6 +933,27 @@ mod tests {
             vec!["#33", "#37", "#38", "#39", "#40", "#42"]
         );
         assert_eq!(blocker_tokens("02 (The store), T-4"), vec!["02", "T-4"]);
+    }
+
+    #[test]
+    fn a_ticket_without_a_version_cannot_queue_an_unknown_skill() {
+        let dir = tempfile::tempdir().unwrap();
+        let map = dir.path().join("MAP.md");
+        std::fs::write(&map, "| # | Title |\n|---|---|\n| 01 | [A](a.md) |\n").unwrap();
+        let ticket = |skills: &str| {
+            std::fs::write(
+                dir.path().join("a.md"),
+                format!("# 01: A\n\n**Persona:** primary `dev`\n**Skills:** {skills}\n"),
+            )
+            .unwrap();
+            read(&map, dir.path())
+        };
+        let problem = format!("{:#}", ticket("`tdd`, `no-such-skill`").err().unwrap());
+        assert!(
+            problem.contains("a.md:4: Skills names 'no-such-skill'"),
+            "{problem}"
+        );
+        assert!(ticket("`tdd`").is_ok());
     }
 
     #[test]
@@ -1080,6 +1165,37 @@ mod tests {
         assert_eq!(ticket_problems(&c1(GOOD)), Vec::<(usize, String)>::new());
         let report = c1("**Persona:** primary `opus`\n**Kind:** report\n**Check:** none");
         assert_eq!(ticket_problems(&report), Vec::<(usize, String)>::new());
+    }
+
+    #[test]
+    fn a_ticket_names_1_to_3_known_skills_after_the_check() {
+        let with =
+            |list: &str| c1(&GOOD.replace("**Own:**", &format!("**Skills:** {list}\n**Own:**")));
+        for (list, want) in [
+            ("`tdd`", &["tdd"][..]),
+            ("`tdd`, `trace`, `check`", &["tdd", "trace", "check"][..]),
+        ] {
+            let text = with(list);
+            assert_eq!(ticket_problems(&text), Vec::<(usize, String)>::new());
+            assert_eq!(ticket_facts(&text).skills, want);
+        }
+        for (list, want) in [
+            ("tdd", "no backticked skill id"),
+            ("`tdd`, `trace`, `check`, `debug`", "at most 3"),
+            ("`tdd`, `no-such-skill`", "'no-such-skill'"),
+        ] {
+            let got = ticket_problems(&with(list));
+            assert_eq!(got.len(), 1, "{got:?}");
+            assert_eq!(got[0].0, 7, "{got:?}");
+            assert!(got[0].1.contains(want), "{got:?}");
+        }
+        let late = c1(&format!("{GOOD}\n**Skills:** `tdd`"));
+        let got = ticket_problems(&late);
+        assert!(
+            got[0].1.contains("field 'Skills' is out of order"),
+            "{got:?}"
+        );
+        assert!(ticket_facts(&c1(GOOD)).skills.is_empty());
     }
 
     #[test]

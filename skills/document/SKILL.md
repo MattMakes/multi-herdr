@@ -1,6 +1,6 @@
 ---
 name: document
-description: Use when documenting actual architecture, developer workflows, or behavior changed by completed work.
+description: "Load before you edit a README, a `docs/` page, an architecture note or a setup guide, or when your change makes a documented command, flag or default wrong. Skip it and readers run commands that fail."
 ---
 
 # Document

@@ -27,16 +27,9 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills:
-  - godot-library
-  - godot-cutscenes
-  - godot-animation-system
-  - godot-tween-animation
-  - godot-camera-system
-  - godot-build-verify
-  - godot-scene-files
+skills: [godot-library, godot-build-verify, godot-cutscenes]
 # Named by name only: related skills.
-available_skills: [godot-dialogue-system, godot-particles-vfx, godot-shader-basics, godot-audio-system, godot-localization, godot-visual-verification, godot-testing, godot-phantom-camera, godot-dialogue-manager, game-juice, godot-language-choice]
+available_skills: [godot-language-choice, godot-scene-files, godot-animation-system, godot-camera-system, godot-phantom-camera, godot-visual-verification, godot-tween-animation, godot-dialogue-system, godot-particles-vfx, godot-shader-basics, godot-audio-system, godot-localization, godot-testing, godot-dialogue-manager, game-juice]
 # A C# project (a *.csproj next to project.godot) adds the C# skills to this
 # builder (GW11, roster/offer.rs project_skills). godot-csharp-engineer owns
 # interop, .NET builds and source-generator problems.

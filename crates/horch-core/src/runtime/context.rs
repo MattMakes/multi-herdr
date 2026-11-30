@@ -172,6 +172,7 @@ pub struct Inherited {
     pub rlm_max_depth: Option<String>,
     pub claude_code_auto_compact_window: Option<String>,
     pub prime_agent_dir: Option<PathBuf>,
+    pub shell: Option<String>,
 }
 
 pub(crate) const DEFAULT_ENV_YIELD: [&str; 2] =
@@ -195,6 +196,7 @@ impl Inherited {
             path: env.var_os("PATH"),
             claude_base_url_host: nonempty("ANTHROPIC_BASE_URL").map(|url| base_url_host(&url)),
             pathext: env.var("PATHEXT"),
+            shell: env.var("SHELL"),
             blender_path: env.var_os("BLENDER_PATH").filter(|p| !p.is_empty()),
             godot_path: env.var_os("GODOT_PATH").filter(|p| !p.is_empty()),
             godot_mono_path: env.var_os("GODOT_MONO_PATH").filter(|p| !p.is_empty()),

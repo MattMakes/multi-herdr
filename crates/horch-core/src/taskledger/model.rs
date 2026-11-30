@@ -1,5 +1,7 @@
 use anyhow::{bail, Result};
 
+pub const MAX_TASK_SKILLS: usize = 3;
+
 macro_rules! ledger_enum {
     ($(#[$meta:meta])* $name:ident { $($variant:ident = $text:literal),+ $(,)? }) => {
         $(#[$meta])*
