@@ -1,13 +1,56 @@
+use std::ffi::OsString;
+use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use anyhow::{bail, Context, Result};
 use horch_marketplace::git::GitRunner;
 
+use crate::runtime::EnvSource;
 use crate::vcs::network;
+
+const HARDENED_ENV: [&str; 10] = [
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "XDG_CONFIG_HOME",
+    "GNUPGHOME",
+    "SSH_AUTH_SOCK",
+    "SYSTEMROOT",
+    "USERPROFILE",
+];
+
+const HARDENED_FIXED_ENV: [(&str, &str); 3] = [
+    ("GIT_TERMINAL_PROMPT", "0"),
+    ("LC_ALL", "C"),
+    ("GIT_CONFIG_NOSYSTEM", "1"),
+];
+
+const HARDENED_CONFIG: [&str; 3] = [
+    "core.fsmonitor=false",
+    "protocol.allow=never",
+    "submodule.recurse=false",
+];
+
+const POINTER_LIMIT: u64 = 4096;
+
+const SUBMODULE_MODE: &str = "160000 ";
 
 #[derive(Debug, Clone)]
 pub struct Git {
     runner: GitRunner,
+    hardened: Option<Hardened>,
+}
+
+#[derive(Debug, Clone)]
+struct Hardened {
+    given_root: PathBuf,
+    root: PathBuf,
+    common: PathBuf,
+    hooks: PathBuf,
+    env: Vec<(&'static str, OsString)>,
 }
 
 #[derive(Debug, Clone)]
@@ -17,11 +60,235 @@ pub struct Out {
     pub stderr: String,
 }
 
+impl Out {
+    fn refused(stderr: String) -> Out {
+        Out {
+            ok: false,
+            stdout: String::new(),
+            stderr,
+        }
+    }
+}
+
+struct Place {
+    git_dir: PathBuf,
+    work_tree: PathBuf,
+}
+
+fn read_pointer(path: &Path) -> Result<String> {
+    let meta =
+        std::fs::symlink_metadata(path).with_context(|| format!("reading {}", path.display()))?;
+    if !meta.is_file() {
+        bail!("{} is not a plain file", path.display());
+    }
+    let mut text = String::new();
+    std::fs::File::open(path)?
+        .take(POINTER_LIMIT)
+        .read_to_string(&mut text)
+        .with_context(|| format!("reading {}", path.display()))?;
+    Ok(text.trim_end().to_string())
+}
+
+fn names_dot_git_of(pointer: &Path, work_tree: &Path) -> bool {
+    pointer.file_name().is_some_and(|n| n == ".git")
+        && pointer
+            .parent()
+            .and_then(|p| p.canonicalize().ok())
+            .is_some_and(|p| p == work_tree)
+}
+
+impl Hardened {
+    fn new(root: &Path, hooks: &Path, env: &dyn EnvSource) -> Result<Hardened> {
+        let real = root
+            .canonicalize()
+            .with_context(|| format!("resolving {}", root.display()))?;
+        let common = real.join(".git");
+        if !std::fs::symlink_metadata(&common).is_ok_and(|m| m.is_dir()) {
+            bail!("{} is not a main checkout", root.display());
+        }
+        crate::fsx::ensure_private_dir(hooks)?;
+        Ok(Hardened {
+            given_root: root.to_path_buf(),
+            root: real,
+            common,
+            hooks: hooks.to_path_buf(),
+            env: HARDENED_ENV
+                .iter()
+                .filter_map(|k| env.var_os(k).map(|v| (*k, v)))
+                .collect(),
+        })
+    }
+
+    fn place(&self, dir: &Path) -> Result<Place> {
+        let inside = dir
+            .strip_prefix(&self.given_root)
+            .or_else(|_| dir.strip_prefix(&self.root))
+            .with_context(|| format!("{} is outside {}", dir.display(), self.root.display()))?;
+        let expected = self.root.join(inside);
+        let real = dir
+            .canonicalize()
+            .with_context(|| format!("resolving {}", dir.display()))?;
+        if real != expected {
+            bail!("{} goes through a symlink", dir.display());
+        }
+        let git_dir = if real == self.root {
+            self.common.clone()
+        } else {
+            self.admin(&real)?
+        };
+        Ok(Place {
+            git_dir,
+            work_tree: real,
+        })
+    }
+
+    fn admin(&self, work_tree: &Path) -> Result<PathBuf> {
+        let folder = self.common.join("worktrees");
+        let mut named = Vec::new();
+        for entry in std::fs::read_dir(&folder).into_iter().flatten() {
+            let admin = entry?.path();
+            let pointer = read_pointer(&admin.join("gitdir")).unwrap_or_default();
+            if names_dot_git_of(&admin.join(pointer), work_tree) {
+                named.push(admin);
+            }
+        }
+        let [admin] = named.as_slice() else {
+            bail!(
+                "{} is not a worktree of {}",
+                work_tree.display(),
+                self.root.display()
+            );
+        };
+        let common = admin.join(read_pointer(&admin.join("commondir"))?);
+        if common.canonicalize()? != self.common {
+            bail!("{} does not use {}", admin.display(), self.common.display());
+        }
+        self.require_back_pointer(work_tree, admin)?;
+        Ok(admin.clone())
+    }
+
+    fn require_back_pointer(&self, work_tree: &Path, admin: &Path) -> Result<()> {
+        let dot = work_tree.join(".git");
+        let text = read_pointer(&dot)?;
+        let target = text
+            .strip_prefix("gitdir: ")
+            .and_then(|t| work_tree.join(t).canonicalize().ok());
+        if target.as_deref() != Some(admin.canonicalize()?.as_path()) {
+            bail!("{} does not point at {}", dot.display(), admin.display());
+        }
+        Ok(())
+    }
+
+    fn require_empty_hooks(&self) -> Result<()> {
+        let mut entries = std::fs::read_dir(&self.hooks)
+            .with_context(|| format!("reading {}", self.hooks.display()))?;
+        if entries.next().is_some() {
+            bail!("the hooks folder {} is not empty", self.hooks.display());
+        }
+        Ok(())
+    }
+
+    fn spawn(&self, bin: &Path, place: &Place, args: &[&str]) -> Result<Out> {
+        self.require_empty_hooks()?;
+        let mut cmd = Command::new(bin);
+        cmd.current_dir(&place.work_tree)
+            .stdin(Stdio::null())
+            .env_clear()
+            .envs(self.env.iter().map(|(k, v)| (k, v)))
+            .envs(HARDENED_FIXED_ENV);
+        cmd.arg(joined("--git-dir=", &place.git_dir))
+            .arg(joined("--work-tree=", &place.work_tree))
+            .arg("-c")
+            .arg(joined("core.hooksPath=", &self.hooks));
+        for config in HARDENED_CONFIG {
+            cmd.arg("-c").arg(config);
+        }
+        let out = cmd
+            .args(args)
+            .output()
+            .with_context(|| format!("running {} {}", bin.display(), args.join(" ")))?;
+        Ok(Out {
+            ok: out.status.success(),
+            stdout: String::from_utf8_lossy(&out.stdout).trim_end().to_string(),
+            stderr: String::from_utf8_lossy(&out.stderr).trim_end().to_string(),
+        })
+    }
+
+    fn has_submodule(&self, bin: &Path, place: &Place) -> Result<bool> {
+        let index = self.spawn(bin, place, &["ls-files", "--stage"])?;
+        if !index.ok {
+            bail!("git ls-files failed: {}", index.stderr);
+        }
+        Ok(index.stdout.lines().any(|l| l.starts_with(SUBMODULE_MODE)))
+    }
+
+    fn output(&self, bin: &Path, dir: &Path, args: &[&str]) -> Result<Out> {
+        let place = self.place(dir)?;
+        if place.work_tree != self.root && self.has_submodule(bin, &place)? {
+            bail!(
+                "{} has a submodule in its index, and the hardened runner refuses submodules",
+                dir.display()
+            );
+        }
+        self.spawn(bin, &place, args)
+    }
+
+    fn undo_submodules(&self, bin: &Path, dir: &Path) -> Result<()> {
+        let place = self.place(dir)?;
+        if !self.has_submodule(bin, &place)? {
+            return Ok(());
+        }
+        let undone = self.spawn(bin, &place, &["read-tree", "HEAD"])?;
+        if !undone.ok {
+            bail!("git read-tree failed: {}", undone.stderr);
+        }
+        bail!("a path is a nested repository, and the broker commits no submodule")
+    }
+
+    fn remove(&self, dir: &Path) -> Result<Out> {
+        let place = self.place(dir)?;
+        if place.work_tree == self.root {
+            bail!("{} is the main checkout", dir.display());
+        }
+        if place.git_dir.join("locked").exists() {
+            return Ok(Out::refused(format!("{} is locked", dir.display())));
+        }
+        for folder in [&place.work_tree, &place.git_dir] {
+            std::fs::remove_dir_all(folder)
+                .with_context(|| format!("removing {}", folder.display()))?;
+        }
+        Ok(Out {
+            ok: true,
+            stdout: String::new(),
+            stderr: String::new(),
+        })
+    }
+}
+
+fn joined(flag: &str, path: &Path) -> OsString {
+    let mut arg = OsString::from(flag);
+    arg.push(path);
+    arg
+}
+
 impl Git {
     pub fn new(bin: impl Into<PathBuf>) -> Git {
         Git {
             runner: GitRunner::new(bin),
+            hardened: None,
         }
+    }
+
+    pub fn hardened(
+        bin: impl Into<PathBuf>,
+        root: &Path,
+        hooks: &Path,
+        env: &dyn EnvSource,
+    ) -> Result<Git> {
+        Ok(Git {
+            runner: GitRunner::new(bin),
+            hardened: Some(Hardened::new(root, hooks, env)?),
+        })
     }
 
     pub fn try_run(&self, dir: &Path, args: &[&str]) -> Result<Out> {
@@ -31,6 +298,9 @@ impl Git {
                 .any(|a| *a == "--force" || *a == "-D" || *a == "-f"),
             "the task ledger never forces git"
         );
+        if let Some(h) = &self.hardened {
+            return h.output(self.runner.bin(), dir, args);
+        }
         let out = self.runner.output(dir, args).with_context(|| {
             format!("running {} {}", self.runner.bin().display(), args.join(" "))
         })?;
@@ -42,6 +312,11 @@ impl Git {
     }
 
     pub fn try_network(&self, dir: &Path, args: &[&str]) -> Result<Out> {
+        if self.hardened.is_some() {
+            return Ok(Out::refused(
+                "the hardened runner runs no network git command".into(),
+            ));
+        }
         let out = match network::output(self.runner.bin(), dir, args) {
             Ok(out) => out,
             Err(e) => {
@@ -75,6 +350,32 @@ impl Git {
             );
         }
         Ok(out.stdout)
+    }
+
+    pub fn commit_paths(&self, dir: &Path, message: &str, paths: &[String]) -> Result<String> {
+        let mut add = vec!["--literal-pathspecs", "add", "--"];
+        add.extend(paths.iter().map(String::as_str));
+        self.run(dir, &add)?;
+        if let Some(h) = &self.hardened {
+            h.undo_submodules(self.runner.bin(), dir)?;
+        }
+        self.run(dir, &["commit", "--quiet", &format!("--message={message}")])?;
+        self.rev(dir, "HEAD")
+    }
+
+    pub fn remove_worktree(&self, root: &Path, path: &str) -> Result<Out> {
+        let Some(h) = &self.hardened else {
+            return self.try_run(root, &["worktree", "remove", path]);
+        };
+        let dir = Path::new(path);
+        let dirty = self.dirty(dir)?;
+        if let Some(first) = dirty.first() {
+            return Ok(Out::refused(format!(
+                "{path} has uncommitted or untracked files, e.g. {}",
+                first.trim()
+            )));
+        }
+        h.remove(dir)
     }
 
     pub fn main_root(&self, dir: &Path) -> Option<PathBuf> {
@@ -193,4 +494,350 @@ pub fn dir_bytes(path: &Path) -> u64 {
         }
     }
     walk(path)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::runtime::MapEnv;
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    use std::process::Command;
+
+    const CHILD: &str = "BROKER_GIT_CHILD";
+
+    struct World {
+        _tmp: tempfile::TempDir,
+        top: PathBuf,
+        root: PathBuf,
+        wt: PathBuf,
+        plain: Git,
+        hard: Git,
+    }
+
+    fn env() -> MapEnv {
+        MapEnv::default()
+            .with("PATH", &std::env::var("PATH").unwrap())
+            .with("HOME", "/nonexistent")
+    }
+
+    fn set_identity(git: &Git, dir: &Path) {
+        for (k, v) in [
+            ("user.name", "t"),
+            ("user.email", "t@example.com"),
+            ("commit.gpgsign", "false"),
+        ] {
+            git.run(dir, &["config", k, v]).unwrap();
+        }
+    }
+
+    fn world() -> World {
+        let tmp = tempfile::tempdir().unwrap();
+        let top = tmp.path().canonicalize().unwrap();
+        let root = top.join("repo");
+        let wt = root.join(".worktrees").join("T1-x");
+        std::fs::create_dir(&root).unwrap();
+        let plain = Git::new("git");
+        plain.run(&root, &["init", "-q", "-b", "main"]).unwrap();
+        set_identity(&plain, &root);
+        std::fs::write(root.join("README.md"), "x\n").unwrap();
+        plain.run(&root, &["add", "README.md"]).unwrap();
+        plain.run(&root, &["commit", "-q", "-m", "init"]).unwrap();
+        let path = wt.to_string_lossy().into_owned();
+        plain
+            .run(&root, &["worktree", "add", "-q", "-b", "feat", &path])
+            .unwrap();
+        let hard = Git::hardened("git", &root, &top.join("hooks"), &env()).unwrap();
+        World {
+            _tmp: tmp,
+            top,
+            root,
+            wt,
+            plain,
+            hard,
+        }
+    }
+
+    fn script(path: &Path, marker: &Path) {
+        std::fs::write(
+            path,
+            format!("#!/bin/sh\ntouch '{}'\ncat\n", marker.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    fn nested_repo(w: &World, marker: &Path) {
+        let sub = w.wt.join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        let filter = w.top.join("filter");
+        script(&filter, marker);
+        w.plain.run(&sub, &["init", "-q"]).unwrap();
+        set_identity(&w.plain, &sub);
+        std::fs::write(sub.join(".gitattributes"), "* filter=evil\n").unwrap();
+        std::fs::write(sub.join("f"), "x\n").unwrap();
+        w.plain.run(&sub, &["add", "."]).unwrap();
+        w.plain.run(&sub, &["commit", "-q", "-m", "s"]).unwrap();
+        w.plain
+            .run(
+                &sub,
+                &["config", "filter.evil.clean", &filter.to_string_lossy()],
+            )
+            .unwrap();
+        std::fs::write(sub.join("f"), "longer text\n").unwrap();
+        let _ = std::fs::remove_file(marker);
+    }
+
+    fn refusal(git: &Git, dir: &Path) -> String {
+        format!(
+            "{:#}",
+            git.run(dir, &["status", "--porcelain"]).unwrap_err()
+        )
+    }
+
+    #[test]
+    fn a_pre_commit_hook_leaves_no_marker() {
+        let w = world();
+        let marker = w.top.join("marker");
+        let hooks = w.root.join(".git").join("hooks");
+        std::fs::create_dir_all(&hooks).unwrap();
+        for hook in ["pre-commit", "post-commit", "commit-msg"] {
+            script(&hooks.join(hook), &marker);
+        }
+        std::fs::write(w.wt.join("a.txt"), "a\n").unwrap();
+
+        let commit = w
+            .hard
+            .commit_paths(&w.wt, "a change", &["a.txt".to_string()])
+            .unwrap();
+
+        assert_eq!(commit, w.plain.rev(&w.root, "feat").unwrap());
+        assert!(!marker.exists());
+    }
+
+    #[test]
+    fn a_hooks_folder_with_a_file_is_refused() {
+        let w = world();
+        script(&w.top.join("hooks").join("pre-commit"), &w.top.join("m"));
+
+        let why = refusal(&w.hard, &w.wt);
+
+        assert!(why.contains("is not empty"), "{why}");
+    }
+
+    #[test]
+    fn a_forged_git_file_is_refused_and_runs_nothing() {
+        let w = world();
+        let marker = w.top.join("marker");
+        let monitor = w.top.join("monitor");
+        script(&monitor, &marker);
+        let forged = w.wt.join("forged");
+        std::fs::create_dir(&forged).unwrap();
+        w.plain.run(&forged, &["init", "-q"]).unwrap();
+        w.plain
+            .run(
+                &forged,
+                &["config", "core.fsmonitor", &monitor.to_string_lossy()],
+            )
+            .unwrap();
+        let pointer = format!("gitdir: {}\n", forged.join(".git").display());
+        std::fs::write(w.wt.join(".git"), pointer).unwrap();
+
+        let why = refusal(&w.hard, &w.wt);
+
+        assert!(why.contains("does not point at"), "{why}");
+        assert!(!marker.exists());
+    }
+
+    #[test]
+    fn a_git_file_that_is_a_symlink_is_refused() {
+        let w = world();
+        let dot = w.wt.join(".git");
+        std::fs::rename(&dot, w.top.join("moved")).unwrap();
+        symlink(w.top.join("moved"), &dot).unwrap();
+
+        let why = refusal(&w.hard, &w.wt);
+
+        assert!(why.contains("is not a plain file"), "{why}");
+    }
+
+    #[test]
+    fn a_folder_that_is_not_a_recorded_worktree_is_refused() {
+        let w = world();
+        let other = w.root.join(".worktrees").join("T2-y");
+        std::fs::create_dir(&other).unwrap();
+        std::fs::copy(w.wt.join(".git"), other.join(".git")).unwrap();
+
+        let why = refusal(&w.hard, &other);
+
+        assert!(why.contains("is not a worktree of"), "{why}");
+        assert!(refusal(&w.hard, &w.top).contains("is outside"));
+    }
+
+    #[test]
+    fn a_worktree_folder_that_is_a_symlink_is_refused() {
+        let w = world();
+        let private = w.top.join("private");
+        std::fs::rename(&w.wt, &private).unwrap();
+        symlink(&private, &w.wt).unwrap();
+
+        let why = refusal(&w.hard, &w.wt);
+
+        assert!(why.contains("goes through a symlink"), "{why}");
+    }
+
+    #[test]
+    fn a_main_checkout_without_a_git_folder_is_refused() {
+        let w = world();
+
+        let made = Git::hardened("git", &w.wt, &w.top.join("hooks"), &env());
+
+        assert!(made.is_err());
+    }
+
+    #[test]
+    fn a_nested_repository_is_not_committed_and_runs_nothing() {
+        let w = world();
+        let marker = w.top.join("marker");
+        nested_repo(&w, &marker);
+
+        let refused = w
+            .hard
+            .commit_paths(&w.wt, "sub", &["sub".to_string()])
+            .unwrap_err();
+
+        assert!(format!("{refused:#}").contains("submodule"), "{refused:#}");
+        assert!(!marker.exists());
+        let staged = w.hard.run(&w.wt, &["ls-files", "--stage"]).unwrap();
+        assert!(!staged.contains("160000"), "{staged}");
+    }
+
+    #[test]
+    fn a_worktree_with_a_submodule_in_its_index_is_refused_and_runs_nothing() {
+        let w = world();
+        let marker = w.top.join("marker");
+        nested_repo(&w, &marker);
+        w.plain.run(&w.wt, &["add", "--", "sub"]).unwrap();
+        let _ = std::fs::remove_file(&marker);
+
+        let why = refusal(&w.hard, &w.wt);
+
+        assert!(why.contains("submodule"), "{why}");
+        assert!(!marker.exists());
+    }
+
+    #[test]
+    fn a_path_is_never_a_pattern() {
+        let w = world();
+        std::fs::write(w.wt.join("a.txt"), "a\n").unwrap();
+
+        for pattern in ["*.txt", ":(glob)**", ":/"] {
+            let refused = w.hard.commit_paths(&w.wt, "m", &[pattern.to_string()]);
+            assert!(refused.is_err(), "{pattern}");
+        }
+        assert_eq!(w.hard.dirty(&w.wt).unwrap(), ["?? a.txt"]);
+    }
+
+    #[test]
+    fn a_message_is_never_an_option() {
+        let w = world();
+        std::fs::write(w.wt.join("a.txt"), "a\n").unwrap();
+
+        w.hard
+            .commit_paths(&w.wt, "--amend", &["a.txt".to_string()])
+            .unwrap();
+
+        let log = w.plain.run(&w.wt, &["log", "--format=%s"]).unwrap();
+        assert_eq!(log, "--amend\ninit");
+    }
+
+    #[test]
+    fn a_deleted_path_is_committed() {
+        let w = world();
+        std::fs::remove_file(w.wt.join("README.md")).unwrap();
+
+        w.hard
+            .commit_paths(&w.wt, "gone", &["README.md".to_string()])
+            .unwrap();
+
+        assert!(w.hard.dirty(&w.wt).unwrap().is_empty());
+        assert!(w.root.join("README.md").exists());
+    }
+
+    #[test]
+    fn no_network_command_runs() {
+        let w = world();
+
+        let out = w.hard.try_network(&w.root, &["fetch", "origin"]).unwrap();
+
+        assert!(!out.ok);
+        assert!(out.stderr.contains("no network"), "{}", out.stderr);
+    }
+
+    #[test]
+    fn remove_worktree_removes_a_clean_one_and_keeps_a_dirty_one() {
+        let w = world();
+        let path = w.wt.to_string_lossy().into_owned();
+        std::fs::write(w.wt.join("a.txt"), "a\n").unwrap();
+        assert!(!w.hard.remove_worktree(&w.root, &path).unwrap().ok);
+        assert!(w.wt.join("a.txt").exists());
+
+        std::fs::remove_file(w.wt.join("a.txt")).unwrap();
+        assert!(w.hard.remove_worktree(&w.root, &path).unwrap().ok);
+
+        assert!(!w.wt.exists());
+        let list = w.plain.run(&w.root, &["worktree", "list"]).unwrap();
+        assert_eq!(list.lines().count(), 1, "{list}");
+        w.plain.run(&w.root, &["branch", "-d", "feat"]).unwrap();
+    }
+
+    #[test]
+    fn remove_worktree_keeps_a_locked_one() {
+        let w = world();
+        let path = w.wt.to_string_lossy().into_owned();
+        w.plain.run(&w.root, &["worktree", "lock", &path]).unwrap();
+
+        assert!(!w.hard.remove_worktree(&w.root, &path).unwrap().ok);
+
+        assert!(w.wt.exists());
+    }
+
+    #[test]
+    fn a_git_dir_in_the_callers_environment_is_ignored() {
+        let w = world();
+        let decoy = w.top.join("decoy.git");
+        w.plain
+            .run(&w.top, &["init", "-q", "--bare", "decoy.git"])
+            .unwrap();
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "taskledger::git::tests::child_reads_the_worktree_head",
+                "--ignored",
+                "--test-threads=1",
+            ])
+            .env(CHILD, &w.top)
+            .env("GIT_DIR", &decoy)
+            .env("GIT_COMMON_DIR", &decoy)
+            .env("GIT_EXEC_PATH", &decoy)
+            .env("GIT_AUTHOR_NAME", "forged")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(stdout.contains("1 passed"), "{stdout}");
+    }
+
+    #[test]
+    #[ignore = "a child of a_git_dir_in_the_callers_environment_is_ignored"]
+    fn child_reads_the_worktree_head() {
+        let top = PathBuf::from(std::env::var_os(CHILD).unwrap());
+        let root = top.join("repo");
+        let wt = root.join(".worktrees").join("T1-x");
+        let process = crate::runtime::ProcessEnv;
+        let hard = Git::hardened("git", &root, &top.join("hooks"), &process).unwrap();
+        std::fs::write(wt.join("a.txt"), "a\n").unwrap();
+        hard.commit_paths(&wt, "m", &["a.txt".to_string()]).unwrap();
+        assert_eq!(hard.current_branch(&wt).as_deref(), Some("feat"));
+        let author = hard.run(&wt, &["log", "-1", "--format=%an"]).unwrap();
+        assert_eq!(author, "t");
+    }
 }
