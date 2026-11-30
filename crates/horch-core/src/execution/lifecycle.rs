@@ -1449,6 +1449,11 @@ mod tests {
         brief.worker_id = Some("w1".into());
         assert!(rules(&brief, &t).contains("horch ledger commit -m"));
 
+        t.agent = HarnessKind::Antigravity;
+        t.permission_mode = Some(crate::roster::PermissionMode::Auto);
+        assert_eq!(rules(&brief, &t), "p");
+
+        t.agent = HarnessKind::Claude;
         t.sandbox = None;
         assert_eq!(rules(&brief, &t), "p");
     }

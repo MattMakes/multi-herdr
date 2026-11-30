@@ -15,7 +15,7 @@ use crate::execution::SessionMode;
 use crate::messaging::delivery::{self, Readiness, Timing};
 use crate::messaging::mail;
 use crate::messaging::mailbox::Mailbox;
-use crate::roster::{ExecRule, HarnessDefault, PermissionMode, Teammate};
+use crate::roster::{ExecRule, HarnessDefault, Teammate};
 use crate::runtime::bins::{host_tool_bin, BLENDER_APP};
 use crate::runtime::context::DEFAULT_ENV_YIELD;
 #[cfg(test)]
@@ -614,18 +614,8 @@ fn report_socket(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> Option<PathBu
     ))
 }
 
-pub(crate) fn sandboxed(teammate: &Teammate) -> bool {
-    match teammate.agent {
-        HarnessKind::Claude => teammate.sandbox.is_some(),
-        HarnessKind::Antigravity => teammate
-            .permission_mode
-            .and_then(PermissionMode::antigravity_args)
-            .unwrap_or_default()
-            .iter()
-            .chain(&teammate.args)
-            .any(|a| a == "--sandbox"),
-        _ => false,
-    }
+pub(crate) fn sandbox_opens_a_socket(teammate: &Teammate) -> bool {
+    teammate.agent == HarnessKind::Claude && teammate.sandbox.is_some()
 }
 
 fn broker_socket(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> Option<PathBuf> {
@@ -1247,17 +1237,26 @@ mod tests {
         let agy = Teammate {
             agent: HarnessKind::Antigravity,
             model: Some("gemini-3.8-flash".into()),
-            permission_mode: Some(PermissionMode::Auto),
+            permission_mode: Some(crate::roster::PermissionMode::Auto),
             ..Teammate::default()
         };
+        assert_eq!(broker_env(&agy, Some("w1")), None);
+        let claude = Teammate {
+            sandbox: Some(serde_json::Map::new()),
+            ..Roster::builtin()
+                .unwrap()
+                .require("sonnet")
+                .unwrap()
+                .clone()
+        };
         assert_eq!(
-            broker_env(&agy, Some("w1")).as_deref(),
+            broker_env(&claude, Some("w1")).as_deref(),
             Some(std::ffi::OsStr::new("/s/horch-broker/r1.sock"))
         );
-        assert_eq!(broker_env(&agy, None), None);
+        assert_eq!(broker_env(&claude, None), None);
         let open = Teammate {
-            permission_mode: None,
-            ..agy
+            sandbox: None,
+            ..claude
         };
         assert_eq!(broker_env(&open, Some("w1")), None);
     }

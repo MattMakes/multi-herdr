@@ -45,7 +45,7 @@ pub fn socket_for(
 ) -> Option<PathBuf> {
     let ledger_worker = worker_id.is_some_and(|id| !id.is_empty());
     let full = teammate.horch_access == HorchAccess::Full;
-    (cfg!(unix) && ledger_worker && full && launch::sandboxed(teammate))
+    (cfg!(unix) && ledger_worker && full && launch::sandbox_opens_a_socket(teammate))
         .then(|| socket_path(state_root, record_id))
         .flatten()
 }
@@ -1636,20 +1636,18 @@ mod tests {
     }
 
     #[test]
-    fn agy_gets_a_broker_only_with_its_sandbox_flag() {
+    fn only_claude_gets_a_broker() {
         let agy = |mode, args: &[&str]| Teammate {
             agent: HarnessKind::Antigravity,
             permission_mode: mode,
             args: args.iter().map(|a| a.to_string()).collect(),
+            sandbox: Some(serde_json::Map::new()),
             ..Teammate::default()
         };
         let auto = agy(Some(PermissionMode::Auto), &[]);
-        assert!(gets_a_broker(&auto, Some("w1")));
-        assert!(!gets_a_broker(&auto, None));
-        assert!(gets_a_broker(&agy(None, &["--sandbox"]), Some("w1")));
+        assert!(!gets_a_broker(&auto, Some("w1")));
+        assert!(!gets_a_broker(&agy(None, &["--sandbox"]), Some("w1")));
         assert!(!gets_a_broker(&agy(None, &[]), Some("w1")));
-        let bypass = agy(Some(PermissionMode::BypassPermissions), &[]);
-        assert!(!gets_a_broker(&bypass, Some("w1")));
         let codex = Teammate {
             agent: HarnessKind::Codex,
             args: vec!["--sandbox".into(), "workspace-write".into()],
