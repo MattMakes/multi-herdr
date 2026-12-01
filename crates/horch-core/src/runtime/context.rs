@@ -114,6 +114,7 @@ pub struct Bins {
     pub horch_exe: PathBuf,
     pub harness: HarnessBins,
     pub overrides: BinOverrides,
+    pub chrome: Option<PathBuf>,
 }
 
 impl Bins {
@@ -335,6 +336,7 @@ impl RuntimeContext {
             ),
             current_exe,
             overrides,
+            chrome: nonempty_path(env, "HORCH_CHROME_BIN"),
         };
 
         let raw_now = env.var("HORCH_NOW").filter(|s| !s.trim().is_empty());
@@ -398,7 +400,7 @@ impl RuntimeContext {
     pub(crate) fn chrome_bin(&self) -> Option<PathBuf> {
         let local_app_data = self.inherited.local_app_data.as_deref();
         super::bins::chrome_bin(
-            &self.bins.overrides,
+            self.bins.chrome.as_deref(),
             &super::bins::chrome_installs(&self.paths.home, local_app_data),
             self.inherited.path.as_deref(),
             self.inherited.pathext.as_deref(),
@@ -538,7 +540,7 @@ mod tests {
             ctx.bins.harness.herdr_app,
             PathBuf::from("/fake/HORCH_HERDR_APP_BIN")
         );
-        assert_eq!(ctx.bins.overrides.env_pairs().len(), 13);
+        assert_eq!(ctx.bins.overrides.env_pairs().len(), 12);
 
         let s = &ctx.settings;
         assert_eq!(s.now, crate::clock::parse("2026-09-28T18:00:00Z"));

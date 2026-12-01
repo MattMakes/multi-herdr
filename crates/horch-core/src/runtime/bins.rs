@@ -32,14 +32,12 @@ pub struct BinOverrides {
     pub ollama: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git: Option<PathBuf>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub chrome: Option<PathBuf>,
 }
 
 type Slot = fn(&mut BinOverrides) -> &mut Option<PathBuf>;
 
 impl BinOverrides {
-    const SLOTS: [(&'static str, Slot); 13] = [
+    const SLOTS: [(&'static str, Slot); 12] = [
         ("HORCH_CLAUDE_BIN", |o| &mut o.claude),
         ("HORCH_CODEX_BIN", |o| &mut o.codex),
         ("HORCH_OPENCODE_BIN", |o| &mut o.opencode),
@@ -52,14 +50,13 @@ impl BinOverrides {
         ("HORCH_SQLITE3_BIN", |o| &mut o.sqlite3),
         ("HORCH_OLLAMA_BIN", |o| &mut o.ollama),
         ("HORCH_GIT_BIN", |o| &mut o.git),
-        ("HORCH_CHROME_BIN", |o| &mut o.chrome),
     ];
 
     #[cfg(test)]
-    pub(crate) const VARS: [&'static str; 13] = {
-        let mut names = [""; 13];
+    pub(crate) const VARS: [&'static str; 12] = {
+        let mut names = [""; 12];
         let mut i = 0;
-        while i < 13 {
+        while i < 12 {
             names[i] = Self::SLOTS[i].0;
             i += 1;
         }
@@ -250,13 +247,12 @@ pub(crate) fn chrome_installs(home: &Path, local_app_data: Option<&Path>) -> Vec
 }
 
 pub(crate) fn chrome_bin(
-    o: &BinOverrides,
+    var: Option<&Path>,
     installs: &[PathBuf],
     path: Option<&OsStr>,
     pathext: Option<&str>,
 ) -> Option<PathBuf> {
-    o.chrome
-        .clone()
+    var.map(Path::to_path_buf)
         .or_else(|| installs.iter().find(|p| p.is_file()).cloned())
         .or_else(|| {
             CHROME_NAMES
@@ -342,20 +338,18 @@ mod tests {
         std::fs::write(&installed, "").unwrap();
         let path = std::env::join_paths([tmp.path()]).unwrap();
         let installs = [tmp.path().join("absent"), installed.clone()];
-        let none = BinOverrides::default();
-        let env = MapEnv::new("/").with("HORCH_CHROME_BIN", "/custom/chrome");
-        let set = BinOverrides::from_env(&env);
+        let custom = Path::new("/custom/chrome");
 
         assert_eq!(
-            chrome_bin(&set, &installs, Some(&path), None),
-            Some(PathBuf::from("/custom/chrome"))
+            chrome_bin(Some(custom), &installs, Some(&path), None),
+            Some(custom.to_path_buf())
         );
         assert_eq!(
-            chrome_bin(&none, &installs, Some(&path), None),
+            chrome_bin(None, &installs, Some(&path), None),
             Some(installed)
         );
-        assert_eq!(chrome_bin(&none, &[], Some(&path), None), Some(on_path));
-        assert_eq!(chrome_bin(&none, &[], None, None), None);
+        assert_eq!(chrome_bin(None, &[], Some(&path), None), Some(on_path));
+        assert_eq!(chrome_bin(None, &[], None, None), None);
     }
 
     #[cfg(unix)]
