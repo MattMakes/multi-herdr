@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::readers::Cursors;
 use super::{Event, TokenClasses};
+use crate::clock;
 use crate::routing::quota;
 use crate::usage::{self, Price};
 
@@ -150,15 +151,16 @@ pub(crate) struct Kept {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct Table {
-    pub kept: Vec<Kept>,
-    pub rows: Vec<Row>,
+pub struct Table {
+    pub(crate) kept: Vec<Kept>,
+    pub(crate) rows: Vec<Row>,
     row_ids: HashMap<Row, u32>,
-    pub names: Interner,
+    pub(crate) names: Interner,
+    earliest: Option<Box<str>>,
 }
 
 impl Table {
-    pub(crate) fn from_events<'a>(events: impl IntoIterator<Item = &'a Event>) -> Table {
+    pub fn from_events<'a>(events: impl IntoIterator<Item = &'a Event>) -> Table {
         let mut t = Table::default();
         for e in events {
             t.push(e);
@@ -166,7 +168,19 @@ impl Table {
         t
     }
 
+    pub fn earliest(&self) -> Option<&str> {
+        self.earliest.as_deref()
+    }
+
+    fn note_earliest(&mut self, ts: &str) {
+        let earlier = self.earliest.as_deref().is_none_or(|e| ts < e);
+        if earlier && clock::parse(ts).is_some() {
+            self.earliest = Some(ts.into());
+        }
+    }
+
     pub(crate) fn push(&mut self, e: &Event) {
+        self.note_earliest(&e.ts);
         let row = Row::intern(e, &mut self.names);
         let next = self.rows.len() as u32;
         let id = *self.row_ids.entry(row).or_insert(next);
@@ -253,6 +267,29 @@ fn event_files(dir: &Path) -> Vec<(String, PathBuf)> {
     out
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FileFacts {
+    pub count: usize,
+    pub bytes: u64,
+    pub starts_at: Option<String>,
+}
+
+pub fn event_file_facts(dir: &Path) -> FileFacts {
+    let files = event_files(dir);
+    FileFacts {
+        count: files.len(),
+        bytes: files.iter().map(|(_, path)| file_len(path)).sum(),
+        starts_at: files
+            .into_iter()
+            .map(|(date, _)| date)
+            .find(|date| clock::parse(date).is_some()),
+    }
+}
+
+fn file_len(path: &Path) -> u64 {
+    std::fs::metadata(path).map_or(0, |m| m.len())
+}
+
 fn prune_event_files(dir: &Path, oldest: &str) -> Vec<(String, PathBuf)> {
     let mut files = event_files(dir);
     files.retain(|(date, path)| {
@@ -291,6 +328,10 @@ impl Store {
 
     pub fn dir(&self) -> &Path {
         &self.dir
+    }
+
+    pub fn table(&self) -> &Table {
+        &self.table
     }
 
     pub fn advance(&mut self, now: DateTime<Utc>) {

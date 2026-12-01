@@ -3,6 +3,7 @@ pub mod context;
 pub(crate) mod cursor;
 pub mod invocations;
 pub mod lock;
+pub mod query;
 pub mod readers;
 pub mod start;
 pub mod store;
