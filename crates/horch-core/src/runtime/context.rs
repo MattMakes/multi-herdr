@@ -478,7 +478,7 @@ mod tests {
     }
 
     #[test]
-    fn arc_05_context_from_map_env() {
+    fn arc_05_context_from_map_env_paths_and_herdr() {
         let ctx = RuntimeContext::from_env(&full_env()).unwrap();
 
         assert_eq!(ctx.paths.cwd, Some(PathBuf::from("/cwd")));
@@ -491,6 +491,11 @@ mod tests {
 
         assert_eq!(ctx.herdr.workspace.as_ref().unwrap().as_str(), "w7");
         assert_eq!(ctx.herdr.pane.as_ref().unwrap().as_str(), "p_2");
+    }
+
+    #[test]
+    fn arc_05_context_from_map_env() {
+        let ctx = RuntimeContext::from_env(&full_env()).unwrap();
 
         assert_eq!(ctx.bins.roster_override, Some(PathBuf::from("/roster")));
         assert_eq!(
@@ -512,6 +517,11 @@ mod tests {
             PathBuf::from("/fake/HORCH_HERDR_APP_BIN")
         );
         assert_eq!(ctx.bins.overrides.env_pairs().len(), 12);
+    }
+
+    #[test]
+    fn arc_05_context_from_map_env_settings() {
+        let ctx = RuntimeContext::from_env(&full_env()).unwrap();
 
         let s = &ctx.settings;
         assert_eq!(s.now, crate::clock::parse("2026-09-28T18:00:00Z"));
@@ -525,6 +535,11 @@ mod tests {
         assert_eq!(s.tell_grace, Some(Duration::ZERO));
         assert_eq!(s.spawn_wait, Some(Duration::from_millis(1500)));
         assert!(s.faults.has("after-append") && s.faults.has("abort-after-append"));
+    }
+
+    #[test]
+    fn arc_05_context_from_map_env_inherited() {
+        let ctx = RuntimeContext::from_env(&full_env()).unwrap();
 
         let i = &ctx.inherited;
         assert_eq!(i.home_var, Some(OsString::from("/home/a")));
@@ -538,12 +553,20 @@ mod tests {
         assert_eq!(i.hostname.as_deref(), Some("box"));
         assert_eq!(i.herdr_session.as_deref(), Some("s"));
         assert_eq!(i.herdr_socket_path, Some(PathBuf::from("/herdr.sock")));
+    }
+
+    #[test]
+    fn arc_05_context_from_map_env_worker() {
+        let ctx = RuntimeContext::from_env(&full_env()).unwrap();
 
         let w = ctx.worker.as_ref().unwrap();
         assert_eq!(w.role.as_deref(), Some("sonnet-1"));
         assert_eq!(w.record_id.as_deref(), Some("r1"));
         assert_eq!(w.task.as_deref(), Some("t"));
+    }
 
+    #[test]
+    fn arc_05_context_from_map_env_defaults() {
         let ctx = RuntimeContext::from_env(&MapEnv::default()).unwrap();
         assert_eq!(ctx.paths.cwd, None);
         assert_eq!(ctx.paths.project_dir, None);
