@@ -882,7 +882,12 @@ impl Command {
         !matches!(
             self,
             Command::Launch(LaunchCommand::Channel { .. } | LaunchCommand::Mail { .. })
-                | Command::Tool(ToolCommand::Worker { .. })
+                | Command::Tool(
+                    ToolCommand::Worker { .. }
+                        | ToolCommand::Browser {
+                            command: cmd::browser::BrowserCommand::Supervise { .. }
+                        }
+                )
                 | Command::Grid(GridCommand::Tile { .. } | GridCommand::Balance { .. })
                 | Command::Messaging(MessagingCommand::Inbox { roles: false, .. })
         )
@@ -891,10 +896,15 @@ impl Command {
     fn watched(&self) -> bool {
         !matches!(
             self,
-            Command::Tool(ToolCommand::Worker { .. } | ToolCommand::Install { .. })
-                | Command::Grid(GridCommand::Ledger {
-                    command: cmd::taskledger::LedgerCommand::Watch { .. }
-                })
+            Command::Tool(
+                ToolCommand::Worker { .. }
+                    | ToolCommand::Install { .. }
+                    | ToolCommand::Browser {
+                        command: cmd::browser::BrowserCommand::Supervise { .. }
+                    }
+            ) | Command::Grid(GridCommand::Ledger {
+                command: cmd::taskledger::LedgerCommand::Watch { .. }
+            })
         )
     }
 }
@@ -1715,6 +1725,8 @@ mod tests {
         assert!(!parse(&["horch", "install"]).watched());
         assert!(!parse(&["horch", "ledger", "watch"]).watched());
         assert!(parse(&["horch", "ledger", "path"]).watched());
+        let supervise = parse(&["horch", "browser", "supervise"]);
+        assert!(!supervise.reminds() && !supervise.watched());
         assert!(parse(&["horch", "done", "x"]).adopts_identity());
         assert!(parse(&["horch", "ledger", "path"]).adopts_identity());
         assert!(!parse(&["horch", "peek", "r"]).adopts_identity());

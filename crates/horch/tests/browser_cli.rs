@@ -3,12 +3,12 @@
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -18,6 +18,9 @@ struct MockChrome {
     port: u16,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    closed: PathBuf,
+    stubborn: bool,
+    _tmp: tempfile::TempDir,
 }
 
 impl MockChrome {
@@ -26,19 +29,31 @@ impl MockChrome {
         let port = listener.local_addr().unwrap().port();
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
+        let tmp = tempfile::tempdir().unwrap();
+        let closed = tmp.path().join("closed");
+        let marker = closed.clone();
         let thread = std::thread::spawn(move || {
             for stream in listener.incoming() {
                 if flag.load(Ordering::SeqCst) {
                     return;
                 }
-                answer(stream.unwrap(), port);
+                answer(stream.unwrap(), port, &marker);
             }
         });
         MockChrome {
             port,
             stop,
             thread: Some(thread),
+            closed,
+            stubborn: false,
+            _tmp: tmp,
         }
+    }
+
+    fn stubborn() -> MockChrome {
+        let mut chrome = MockChrome::start();
+        chrome.stubborn = true;
+        chrome
     }
 
     fn ws_url(&self) -> String {
@@ -54,7 +69,7 @@ impl Drop for MockChrome {
     }
 }
 
-fn answer(mut stream: TcpStream, port: u16) {
+fn answer(mut stream: TcpStream, port: u16, closed: &Path) {
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
@@ -66,16 +81,47 @@ fn answer(mut stream: TcpStream, port: u16) {
             _ => return,
         }
     }
+    if head.starts_with(format!("GET {WS_PATH} ").as_bytes()) {
+        answer_command(&mut stream, closed);
+        return;
+    }
     let body = if head.starts_with(b"GET /json/version ") {
         format!(r#"{{"webSocketDebuggerUrl":"ws://127.0.0.1:{port}{WS_PATH}"}}"#)
     } else {
-        r#"[{"type":"page","url":"about:blank"}]"#.to_string()
+        r#"[{"type":"page","url":"about:blank","webSocketDebuggerUrl":"ws://p"}]"#.to_string()
     };
     let _ = write!(
         stream,
         "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     );
+}
+
+fn answer_command(stream: &mut TcpStream, closed: &Path) {
+    let accepted = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\
+        Connection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n";
+    if stream.write_all(accepted.as_bytes()).is_err() {
+        return;
+    }
+    let mut head = [0u8; 6];
+    if stream.read_exact(&mut head).is_err() {
+        return;
+    }
+    let mut command = vec![0u8; usize::from(head[1] & 0x7f)];
+    if stream.read_exact(&mut command).is_err() {
+        return;
+    }
+    for (i, byte) in command.iter_mut().enumerate() {
+        *byte ^= head[2 + i % 4];
+    }
+    let command: Value = serde_json::from_slice(&command).unwrap();
+    if command["method"] == "Browser.close" {
+        std::fs::write(closed, b"").unwrap();
+    }
+    let reply = r#"{"id":1,"result":{"browserContextIds":[]}}"#;
+    let mut frame = vec![0x81, u8::try_from(reply.len()).unwrap()];
+    frame.extend(reply.as_bytes());
+    let _ = stream.write_all(&frame);
 }
 
 struct World {
@@ -109,6 +155,7 @@ impl World {
             .env("HORCH_PROJECT_DIR", &self.root)
             .env("HORCH_CHROME_BIN", self.root.join("fake-chrome"))
             .env("HORCH_NOW", "2026-12-01T10:00:00Z")
+            .env("HORCH_BROWSER_POLL_MS", "50")
             .env("HORCH_NO_WATCHDOG", "1")
             .output()
             .unwrap()
@@ -140,10 +187,12 @@ impl World {
             "echo run >> '{runs}'\necho starting >&2\nmkdir -p '{profile}'\n\
              printf '%s\\n%s' '{port}' '{WS_PATH}' > '{profile}/DevToolsActivePort.part'\n\
              mv '{profile}/DevToolsActivePort.part' '{profile}/DevToolsActivePort'\n\
-             exec sleep 60",
+             {trap}\nfor i in $(seq 1200); do\n[ -e '{closed}' ] && exit 0\nsleep 0.05\ndone",
             runs = self.root.join("runs").display(),
             profile = profile.display(),
             port = chrome.port,
+            trap = if chrome.stubborn { "trap '' TERM" } else { ":" },
+            closed = chrome.closed.display(),
         ));
     }
 
@@ -154,19 +203,64 @@ impl World {
             .count()
     }
 
+    fn read_json(&self, file: &str) -> Option<Value> {
+        let raw = std::fs::read(self.browser().join(file)).ok()?;
+        serde_json::from_slice(&raw).ok()
+    }
+
     fn recorded_pid(&self) -> Option<i32> {
-        let raw = std::fs::read(self.browser().join("state.json")).ok()?;
-        let state: Value = serde_json::from_slice(&raw).ok()?;
-        i32::try_from(state["pid"].as_i64()?).ok()
+        i32::try_from(self.read_json("state.json")?["pid"].as_i64()?).ok()
+    }
+
+    fn supervisor_pid(&self) -> Option<i32> {
+        i32::try_from(self.read_json("supervisor.lock/owner")?["pid"].as_i64()?).ok()
+    }
+
+    fn starting_supervisor_pid(&self) -> Option<i32> {
+        i32::try_from(self.read_json("state.json")?["supervisor"]["pid"].as_i64()?).ok()
+    }
+
+    fn started(&self, chrome: &MockChrome) -> (i32, i32) {
+        self.fake_chrome_for(chrome);
+        self.stdout(&["endpoint"]);
+        until(
+            || self.supervisor_pid().is_some(),
+            "the supervisor takes its lock",
+        );
+        (self.recorded_pid().unwrap(), self.supervisor_pid().unwrap())
+    }
+
+    fn assert_stopped(&self, chrome_pid: i32, supervisor_pid: i32) {
+        until(|| !alive(chrome_pid), "Chrome ends");
+        until(|| !alive(supervisor_pid), "the supervisor ends");
+        assert!(!self.browser().join("profile/DevToolsActivePort").exists());
+        assert!(!self.browser().join("state.json").exists());
+        assert!(!self.browser().join("start.lock").exists());
     }
 }
 
 impl Drop for World {
     fn drop(&mut self) {
-        if let Some(pid) = self.recorded_pid() {
-            // SAFETY: kill takes plain integers; the pid is the detached fake Chrome of this test.
-            unsafe { libc::kill(pid, libc::SIGKILL) };
+        let supervisors = [self.supervisor_pid(), self.starting_supervisor_pid()];
+        for pid in supervisors.into_iter().chain([self.recorded_pid()]) {
+            if let Some(pid) = pid {
+                // SAFETY: killpg takes plain integers; the group is a detached process of this test.
+                unsafe { libc::killpg(pid, libc::SIGKILL) };
+            }
         }
+    }
+}
+
+fn alive(pid: i32) -> bool {
+    // SAFETY: signal 0 only checks that the process exists.
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+fn until(done: impl Fn() -> bool, what: &str) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !done() {
+        assert!(Instant::now() < deadline, "too late: {what}");
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 
@@ -272,4 +366,164 @@ fn status_of_a_running_chrome_shows_its_addresses() {
     );
     assert!(!w.browser().join("start.lock").exists());
     assert_eq!(w.runs(), 1);
+}
+
+#[test]
+fn endpoint_starts_one_detached_supervisor_and_records_it() {
+    let w = World::new();
+    let chrome = MockChrome::start();
+
+    let (_, supervisor) = w.started(&chrome);
+    w.stdout(&["endpoint"]);
+
+    assert_eq!(w.supervisor_pid(), Some(supervisor), "it is not replaced");
+    assert_eq!(w.starting_supervisor_pid(), Some(supervisor));
+    // SAFETY: getsid takes a plain integer and touches no memory.
+    assert_eq!(
+        unsafe { libc::getsid(supervisor) },
+        supervisor,
+        "its own session"
+    );
+}
+
+#[test]
+fn endpoint_replaces_a_killed_supervisor() {
+    let w = World::new();
+    let chrome = MockChrome::start();
+    let (pid, first) = w.started(&chrome);
+    // SAFETY: kill takes plain integers; the pid is the supervisor of this test.
+    unsafe { libc::kill(first, libc::SIGKILL) };
+    until(|| !alive(first), "the first supervisor ends");
+
+    w.stdout(&["endpoint"]);
+
+    let second = w.starting_supervisor_pid().unwrap();
+    assert_ne!(second, first);
+    until(
+        || w.supervisor_pid() == Some(second),
+        "the second supervisor takes the lock",
+    );
+    assert_eq!((w.recorded_pid(), w.runs()), (Some(pid), 1));
+}
+
+#[test]
+fn a_supervisor_ends_on_sigterm_and_leaves_chrome() {
+    let w = World::new();
+    let chrome = MockChrome::start();
+    let (pid, supervisor) = w.started(&chrome);
+    // SAFETY: kill takes plain integers; the pid is the supervisor of this test.
+    unsafe { libc::kill(supervisor, libc::SIGTERM) };
+    until(|| !alive(supervisor), "the supervisor ends");
+    assert!(
+        !w.browser().join("supervisor.lock").exists(),
+        "it gave up its lock"
+    );
+    assert!(alive(pid));
+    assert_eq!(w.recorded_pid(), Some(pid));
+}
+
+#[test]
+fn the_supervisor_stops_an_idle_chrome_and_ends() {
+    let w = World::new();
+    let chrome = MockChrome::start();
+    w.fake_chrome_for(&chrome);
+    w.stdout(&["endpoint", "--idle-timeout", "0"]);
+    until(
+        || w.supervisor_pid().is_some(),
+        "the supervisor takes its lock",
+    );
+    let (pid, supervisor) = (w.recorded_pid().unwrap(), w.supervisor_pid().unwrap());
+    assert!(alive(pid), "the recent endpoint call keeps it");
+
+    std::fs::write(w.browser().join("activity"), "2026-12-01T09:00:00Z\n").unwrap();
+
+    w.assert_stopped(pid, supervisor);
+    assert!(chrome.closed.exists(), "it got Browser.close");
+}
+
+#[test]
+fn stop_closes_chrome_and_is_idempotent() {
+    let w = World::new();
+    let chrome = MockChrome::start();
+    let (pid, supervisor) = w.started(&chrome);
+
+    assert_eq!(w.stdout(&["stop"]), "The shared Chrome is stopped.\n");
+
+    w.assert_stopped(pid, supervisor);
+    assert!(chrome.closed.exists(), "it got Browser.close");
+    assert_eq!(w.stdout(&["stop"]), "The shared Chrome was not running.\n");
+    assert_eq!(
+        w.stdout(&["stop", "--force"]),
+        "The shared Chrome was not running.\n"
+    );
+}
+
+#[test]
+fn a_forced_stop_kills_the_group_of_a_stubborn_chrome() {
+    let w = World::new();
+    let chrome = MockChrome::stubborn();
+    let (pid, supervisor) = w.started(&chrome);
+
+    w.stdout(&["stop", "--force"]);
+
+    w.assert_stopped(pid, supervisor);
+    assert!(!chrome.closed.exists(), "a forced stop sends no command");
+}
+
+#[test]
+fn stop_does_not_signal_a_recycled_pid() {
+    let w = World::new();
+    let mut bystander = Command::new("sleep").arg("60").spawn().unwrap();
+    let state = serde_json::json!({
+        "pid": bystander.id(), "started": 1, "port": 9, "ws_url": "ws://127.0.0.1:9/x",
+        "profile": w.browser().join("profile"), "launched_at": "2026-12-01T09:00:00Z",
+        "idle_timeout_secs": 600, "supervisor": {"pid": bystander.id(), "started": 1},
+    });
+    std::fs::create_dir_all(w.browser()).unwrap();
+    std::fs::write(w.browser().join("state.json"), state.to_string()).unwrap();
+
+    let stopped = [w.horch(&["stop"]), w.horch(&["stop", "--force"])];
+
+    let untouched = bystander.try_wait().unwrap().is_none();
+    bystander.kill().unwrap();
+    bystander.wait().unwrap();
+    assert!(untouched);
+    assert!(stopped.iter().all(|out| out.status.success()));
+    assert!(!w.browser().join("state.json").exists());
+}
+
+#[test]
+fn status_shows_the_supervisor_the_contexts_and_the_idle_time() {
+    let w = World::new();
+    let chrome = MockChrome::start();
+    let (_, supervisor) = w.started(&chrome);
+    std::fs::write(w.browser().join("activity"), "2026-12-01T09:00:00Z\n").unwrap();
+    until(
+        || w.browser().join("supervisor.lock/idle_since").exists(),
+        "the countdown starts",
+    );
+
+    let json = w.json(&["status", "--json"]);
+    let text = w.stdout(&["status"]);
+
+    assert_eq!(json["supervisor"]["pid"], supervisor);
+    assert_eq!(json["supervisor"]["alive"], true);
+    assert_eq!(json["contexts"], 0);
+    assert_eq!(json["idle_secs"], 0);
+    assert_eq!(json["idle_timeout_secs"], 600);
+    for line in [
+        format!("supervisor:    {supervisor} (alive)"),
+        "contexts:      0".to_string(),
+        "idle:          0s of 600s".to_string(),
+    ] {
+        assert!(text.contains(&line), "{text}");
+    }
+}
+
+#[test]
+fn help_hides_supervise() {
+    let w = World::new();
+    let help = w.stdout(&["--help"]);
+    assert!(help.contains("stop"), "{help}");
+    assert!(!help.contains("supervise"), "{help}");
 }

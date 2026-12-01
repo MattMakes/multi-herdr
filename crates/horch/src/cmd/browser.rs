@@ -1,9 +1,11 @@
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::Result;
 use clap::Subcommand;
 use horch_core::browser::endpoint::{self, BrowserStatus, EndpointOptions};
+use horch_core::browser::supervisor::{self, Stopped};
 use horch_core::browser::OsRuntime;
 use horch_core::runtime::RuntimeContext;
 
@@ -30,6 +32,37 @@ pub enum BrowserCommand {
         #[arg(long)]
         json: bool,
     },
+
+    /// Stop the shared Chrome and its supervisor. Succeeds when it does not
+    /// run.
+    Stop {
+        /// End Chrome with SIGTERM and do not ask it to close first.
+        #[arg(long)]
+        force: bool,
+    },
+
+    #[command(hide = true)]
+    Supervise {
+        #[arg(long, value_name = "SECS")]
+        idle_timeout: Option<u64>,
+    },
+}
+
+static TERM: AtomicBool = AtomicBool::new(false);
+
+#[cfg(unix)]
+extern "C" fn on_term(_: libc::c_int) {
+    TERM.store(true, Ordering::SeqCst);
+}
+
+fn exit_between_polls() {
+    #[cfg(unix)]
+    // SAFETY: the handler only stores to an atomic, which is
+    // async-signal-safe.
+    unsafe {
+        let handler = on_term as extern "C" fn(libc::c_int) as libc::sighandler_t;
+        libc::signal(libc::SIGTERM, handler);
+    }
 }
 
 pub fn run(ctx: &RuntimeContext, command: BrowserCommand) -> Result<()> {
@@ -55,6 +88,18 @@ pub fn run(ctx: &RuntimeContext, command: BrowserCommand) -> Result<()> {
                 true => serde_json::to_string_pretty(&status)?,
                 false => status_text(&status),
             });
+        }
+        BrowserCommand::Stop { force } => {
+            output::println(match supervisor::stop(ctx, &OsRuntime, force)? {
+                Stopped::Stopped => "The shared Chrome is stopped.",
+                Stopped::WasStopped => "The shared Chrome was not running.",
+            });
+        }
+        BrowserCommand::Supervise { idle_timeout } => {
+            exit_between_polls();
+            let idle_timeout = idle_timeout.map(Duration::from_secs);
+            let stop = || TERM.load(Ordering::SeqCst);
+            supervisor::supervise(ctx, &OsRuntime, idle_timeout, &stop)?;
         }
     }
     Ok(())

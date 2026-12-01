@@ -1,13 +1,18 @@
+pub mod cdp;
 pub mod endpoint;
 pub mod http;
+pub mod supervisor;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
+use crate::procid::{self, Stop};
 use crate::runtime::process;
 
 const HTTP_TIMEOUT: Duration = Duration::from_secs(2);
@@ -40,6 +45,14 @@ impl BrowserPaths {
         self.root.join("start.lock")
     }
 
+    pub fn supervisor_lock(&self) -> PathBuf {
+        self.root.join("supervisor.lock")
+    }
+
+    pub fn idle_since(&self) -> PathBuf {
+        self.supervisor_lock().join("idle_since")
+    }
+
     pub fn state_file(&self) -> PathBuf {
         self.root.join("state.json")
     }
@@ -50,6 +63,10 @@ impl BrowserPaths {
 
     pub fn log(&self) -> PathBuf {
         self.root.join("chrome.log")
+    }
+
+    pub fn supervisor_log(&self) -> PathBuf {
+        self.root.join("supervisor.log")
     }
 }
 
@@ -81,6 +98,12 @@ impl DevTools {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Process {
+    pub pid: u32,
+    pub started: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BrowserState {
     pub pid: Option<u32>,
@@ -90,6 +113,21 @@ pub struct BrowserState {
     pub profile: PathBuf,
     pub launched_at: String,
     pub idle_timeout_secs: u64,
+}
+
+impl BrowserState {
+    fn process(&self) -> Option<Process> {
+        let (pid, started) = self.pid.zip(self.started)?;
+        Some(Process { pid, started })
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct StateFile {
+    #[serde(flatten)]
+    chrome: BrowserState,
+    #[serde(default)]
+    supervisor: Option<Process>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,6 +155,30 @@ pub trait BrowserRuntime {
     fn is_same(&self, pid: u32, started: u64) -> bool;
     fn now(&self) -> Instant;
     fn sleep(&self, time: Duration);
+
+    fn utc_now(&self) -> DateTime<Utc> {
+        crate::clock::now()
+    }
+
+    fn cdp(&self, devtools: &DevTools, method: &str) -> std::io::Result<Value> {
+        cdp::call(devtools, method, HTTP_TIMEOUT)
+    }
+
+    fn spawn_supervisor(&self, _spec: &LaunchSpec) -> std::io::Result<u32> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+
+    fn signal(&self, _process: Process, _how: Stop) -> bool {
+        false
+    }
+
+    fn group_alive(&self, process: Process) -> bool {
+        self.is_same(process.pid, process.started)
+    }
+
+    fn kill_group(&self, _process: Process) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -128,23 +190,38 @@ impl BrowserRuntime for OsRuntime {
     }
 
     fn spawn(&self, spec: &LaunchSpec) -> std::io::Result<Box<dyn ChromeProcess>> {
-        let log = std::fs::File::create(&spec.log)?;
-        let mut command = Command::new(&spec.bin);
-        command
-            .args(&spec.args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(log);
-        let child = process::spawn_detached(&mut command)?;
-        Ok(Box::new(OsProcess(child)))
+        Ok(Box::new(OsProcess(spawn_logged(spec)?)))
+    }
+
+    fn spawn_supervisor(&self, spec: &LaunchSpec) -> std::io::Result<u32> {
+        Ok(spawn_logged(spec)?.id())
+    }
+
+    fn signal(&self, process: Process, how: Stop) -> bool {
+        procid::stop_same(process.pid, process.started, how)
+    }
+
+    #[cfg(unix)]
+    fn group_alive(&self, process: Process) -> bool {
+        procid::is_same_group(process.pid, process.started)
+    }
+
+    #[cfg(unix)]
+    fn kill_group(&self, process: Process) -> bool {
+        self.group_alive(process) && process::kill_pgid(process.pid)
+    }
+
+    #[cfg(not(unix))]
+    fn kill_group(&self, process: Process) -> bool {
+        self.signal(process, Stop::Kill)
     }
 
     fn start_time(&self, pid: u32) -> Option<u64> {
-        crate::procid::start_time(pid)
+        procid::start_time(pid)
     }
 
     fn is_same(&self, pid: u32, started: u64) -> bool {
-        crate::procid::is_same(pid, started)
+        procid::is_same(pid, started)
     }
 
     fn now(&self) -> Instant {
@@ -154,6 +231,17 @@ impl BrowserRuntime for OsRuntime {
     fn sleep(&self, time: Duration) {
         std::thread::sleep(time);
     }
+}
+
+fn spawn_logged(spec: &LaunchSpec) -> std::io::Result<Child> {
+    let log = std::fs::File::create(&spec.log)?;
+    let mut command = Command::new(&spec.bin);
+    command
+        .args(&spec.args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(log);
+    process::spawn_detached(&mut command)
 }
 
 struct OsProcess(Child);

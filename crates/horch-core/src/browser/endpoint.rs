@@ -1,13 +1,16 @@
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{BrowserPaths, BrowserRuntime, BrowserState, ChromeProcess, DevTools, LaunchSpec};
-use crate::fsx::{self, DirLock, PRIVATE_FILE};
+use super::{
+    BrowserPaths, BrowserRuntime, BrowserState, ChromeProcess, DevTools, LaunchSpec, Process,
+    StateFile,
+};
+use crate::fsx::{self, DirLock, DirLockGuard, FsxError, PRIVATE_FILE};
 use crate::runtime::RuntimeContext;
 
 const START_ATTEMPTS: u32 = 3;
@@ -128,10 +131,12 @@ pub fn ensure(
     options: &EndpointOptions,
 ) -> Result<Endpoint> {
     let browser = Browser::new(ctx, runtime);
-    match browser.live() {
-        Some(live) => browser.existing(&live),
-        None => browser.start(options),
+    if let Some(live) = browser.live() {
+        if let Some(found) = browser.attach(&live)? {
+            return Ok(found);
+        }
     }
+    browser.start(options)
 }
 
 pub fn status(ctx: &RuntimeContext, runtime: &dyn BrowserRuntime) -> BrowserStatus {
@@ -141,20 +146,25 @@ pub fn status(ctx: &RuntimeContext, runtime: &dyn BrowserRuntime) -> BrowserStat
         Some(live) => browser.state_of(live),
         None => browser.state(),
     };
-    let process = state.as_ref().and_then(|s| s.pid.zip(s.started));
+    let process = state.as_ref().and_then(|s| s.chrome.process());
     let settings = &ctx.settings.browser;
-    let recorded_timeout = live.as_ref().and(state).map(|s| s.idle_timeout_secs);
+    let recorded_timeout = live.as_ref().and(state).map(|s| s.chrome.idle_timeout_secs);
+    let supervisor = browser.known_supervisor().map(|p| SupervisorStatus {
+        pid: p.pid,
+        alive: browser.is_running(p),
+    });
+    let supervised = supervisor.as_ref().is_some_and(|s| s.alive);
     BrowserStatus {
         running: live.is_some(),
-        pid: process.map(|(pid, _)| pid),
-        pid_alive: process.map(|(pid, started)| runtime.is_same(pid, started)),
+        pid: process.map(|p| p.pid),
+        pid_alive: process.map(|p| browser.is_running(p)),
         http_url: live.as_ref().map(DevTools::http_url),
         ws_url: live.as_ref().map(DevTools::ws_url),
         profile: browser.paths.profile(),
         pages: live.as_ref().and_then(|l| browser.pages(l)),
-        contexts: None,
-        supervisor: None,
-        idle_secs: None,
+        contexts: live.as_ref().and_then(|l| browser.contexts(l)),
+        supervisor,
+        idle_secs: browser.idle_secs().filter(|_| supervised),
         idle_timeout_secs: recorded_timeout.unwrap_or(settings.idle_timeout.as_secs()),
         guard: GuardStatus {
             count: None,
@@ -163,14 +173,27 @@ pub fn status(ctx: &RuntimeContext, runtime: &dyn BrowserRuntime) -> BrowserStat
     }
 }
 
-struct Browser<'a> {
-    ctx: &'a RuntimeContext,
-    runtime: &'a dyn BrowserRuntime,
-    paths: BrowserPaths,
+pub(super) struct Browser<'a> {
+    pub(super) ctx: &'a RuntimeContext,
+    pub(super) runtime: &'a dyn BrowserRuntime,
+    pub(super) paths: BrowserPaths,
+}
+
+pub(super) fn lock(
+    root: &Path,
+    name: &str,
+    stale_after: Duration,
+    timeout: Duration,
+) -> Result<Option<DirLockGuard>> {
+    match DirLock::acquire(root, name, stale_after, timeout) {
+        Ok(guard) => Ok(Some(guard)),
+        Err(FsxError::LockTimeout { .. }) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
 }
 
 impl<'a> Browser<'a> {
-    fn new(ctx: &'a RuntimeContext, runtime: &'a dyn BrowserRuntime) -> Browser<'a> {
+    pub(super) fn new(ctx: &'a RuntimeContext, runtime: &'a dyn BrowserRuntime) -> Browser<'a> {
         Browser {
             ctx,
             runtime,
@@ -178,7 +201,11 @@ impl<'a> Browser<'a> {
         }
     }
 
-    fn live(&self) -> Option<DevTools> {
+    pub(super) fn is_running(&self, process: Process) -> bool {
+        self.runtime.is_same(process.pid, process.started)
+    }
+
+    pub(super) fn live(&self) -> Option<DevTools> {
         let raw = fsx::read_regular_bounded(&self.paths.port_file()).ok()??;
         let found = DevTools::parse(&raw)?;
         let version = self.json(&found, "/json/version")?;
@@ -186,24 +213,23 @@ impl<'a> Browser<'a> {
         answered.then_some(found)
     }
 
-    fn json(&self, devtools: &DevTools, path: &str) -> Option<Value> {
+    pub(super) fn json(&self, devtools: &DevTools, path: &str) -> Option<Value> {
         let body = self.runtime.http_get(devtools.port, path).ok()?;
         serde_json::from_str(&body).ok()
     }
 
     fn pages(&self, live: &DevTools) -> Option<usize> {
         let list = self.json(live, "/json/list")?;
-        let is_page = |t: &&Value| t.get("type").and_then(Value::as_str) == Some("page");
-        Some(list.as_array()?.iter().filter(is_page).count())
+        Some(list.as_array()?.iter().filter(|t| is_page(t)).count())
     }
 
-    fn state(&self) -> Option<BrowserState> {
+    pub(super) fn state(&self) -> Option<StateFile> {
         let raw = fsx::read_regular_bounded(&self.paths.state_file()).ok()??;
         serde_json::from_str(&raw).ok()
     }
 
-    fn state_of(&self, live: &DevTools) -> Option<BrowserState> {
-        self.state().filter(|s| s.ws_url == live.ws_url())
+    pub(super) fn state_of(&self, live: &DevTools) -> Option<StateFile> {
+        self.state().filter(|s| s.chrome.ws_url == live.ws_url())
     }
 
     fn endpoint(&self, live: &DevTools, pid: Option<u32>, launched: bool) -> Endpoint {
@@ -217,40 +243,72 @@ impl<'a> Browser<'a> {
         }
     }
 
-    fn existing(&self, live: &DevTools) -> Result<Endpoint> {
+    fn existing(&self, live: &DevTools) -> Endpoint {
+        let pid = self.state_of(live).and_then(|s| s.chrome.pid);
+        self.endpoint(live, pid, false)
+    }
+
+    fn attach(&self, live: &DevTools) -> Result<Option<Endpoint>> {
         self.touch()?;
-        let pid = self.state_of(live).and_then(|s| s.pid);
-        Ok(self.endpoint(live, pid, false))
+        if self.supervisor_holds_start_lock() {
+            return Ok(None);
+        }
+        if !self.supervised() {
+            let lock = self.lock_start(Duration::ZERO)?;
+            if self.live().as_ref() != Some(live) {
+                return Ok(None);
+            }
+            if lock.is_some() {
+                self.ensure_supervisor(live);
+            }
+        }
+        Ok(Some(self.existing(live)))
     }
 
     fn touch(&self) -> Result<()> {
-        let stamp = format!("{}\n", crate::clock::now_stamp());
+        let stamp = format!("{}\n", crate::clock::stamp(self.runtime.utc_now()));
         fsx::write_atomic(&self.paths.activity(), stamp.as_bytes(), PRIVATE_FILE)
             .context("recording browser activity")
     }
 
-    fn start(&self, options: &EndpointOptions) -> Result<Endpoint> {
+    pub(super) fn lock_start(&self, timeout: Duration) -> Result<Option<DirLockGuard>> {
+        lock(self.paths.root(), "start", LOCK_STALE_AFTER, timeout)
+    }
+
+    pub(super) fn wait_for_start_lock(&self) -> Result<DirLockGuard> {
         fsx::ensure_private_dir(self.paths.root())?;
-        let _lock = DirLock::acquire(self.paths.root(), "start", LOCK_STALE_AFTER, LOCK_TIMEOUT)?;
+        let root = self.paths.root();
+        Ok(DirLock::acquire(
+            root,
+            "start",
+            LOCK_STALE_AFTER,
+            LOCK_TIMEOUT,
+        )?)
+    }
+
+    fn start(&self, options: &EndpointOptions) -> Result<Endpoint> {
+        let _lock = self.wait_for_start_lock()?;
         if let Some(live) = self.await_recorded()? {
-            return self.existing(&live);
+            self.touch()?;
+            self.ensure_supervisor(&live);
+            return Ok(self.existing(&live));
         }
         let spec = self.launch_spec(options)?;
         let (live, pid) = self.launch(&spec)?;
-        self.record(&live, pid, options)?;
+        self.record(&self.new_state(&live, pid, options.idle_timeout))?;
         self.touch()?;
+        self.ensure_supervisor(&live);
         Ok(self.endpoint(&live, pid, pid.is_some()))
     }
 
     fn await_recorded(&self) -> Result<Option<DevTools>> {
-        let recorded = self.state().and_then(|s| s.pid.zip(s.started));
+        let recorded = self.state().and_then(|s| s.chrome.process());
         let deadline = self.runtime.now() + START_TIMEOUT;
         loop {
             if let Some(live) = self.live() {
                 return Ok(Some(live));
             }
-            let running = recorded.filter(|(pid, start)| self.runtime.is_same(*pid, *start));
-            let Some((pid, _)) = running else {
+            let Some(Process { pid, .. }) = recorded.filter(|p| self.is_running(*p)) else {
                 return Ok(None);
             };
             if self.runtime.now() >= deadline {
@@ -323,30 +381,52 @@ impl<'a> Browser<'a> {
     }
 
     fn remove_port_file(&self) -> Result<()> {
-        let path = self.paths.port_file();
-        match std::fs::remove_file(&path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                Err(e).with_context(|| format!("removing {}", path.display()))
-            }
-            _ => Ok(()),
-        }
+        remove_file(&self.paths.port_file())
     }
 
-    fn record(&self, live: &DevTools, pid: Option<u32>, options: &EndpointOptions) -> Result<()> {
-        let idle_timeout = options
-            .idle_timeout
-            .unwrap_or(self.ctx.settings.browser.idle_timeout);
-        let state = BrowserState {
+    pub(super) fn clear(&self) -> Result<()> {
+        self.remove_port_file()?;
+        remove_file(&self.paths.state_file())
+    }
+
+    pub(super) fn new_state(
+        &self,
+        live: &DevTools,
+        pid: Option<u32>,
+        idle_timeout: Option<Duration>,
+    ) -> StateFile {
+        let idle_timeout = idle_timeout.unwrap_or(self.ctx.settings.browser.idle_timeout);
+        let chrome = BrowserState {
             pid,
             started: pid.and_then(|pid| self.runtime.start_time(pid)),
             port: live.port,
             ws_url: live.ws_url(),
             profile: self.paths.profile(),
-            launched_at: crate::clock::now_stamp(),
+            launched_at: crate::clock::stamp(self.runtime.utc_now()),
             idle_timeout_secs: idle_timeout.as_secs(),
         };
-        let json = serde_json::to_vec_pretty(&state)?;
+        StateFile {
+            chrome,
+            supervisor: self.state().and_then(|s| s.supervisor),
+        }
+    }
+
+    pub(super) fn record(&self, state: &StateFile) -> Result<()> {
+        let json = serde_json::to_vec_pretty(state)?;
         fsx::write_atomic(&self.paths.state_file(), &json, PRIVATE_FILE)
             .context("recording the shared Chrome")
     }
+}
+
+fn remove_file(path: &Path) -> Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err(e).with_context(|| format!("removing {}", path.display()))
+        }
+        _ => Ok(()),
+    }
+}
+
+pub(super) fn is_page(target: &Value) -> bool {
+    target.get("type").and_then(Value::as_str) == Some("page")
 }
