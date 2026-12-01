@@ -4,6 +4,14 @@
 
 ## Unreleased
 
+- Branches, run slugs and worktree folders have readable names. `horch ledger
+  task` names a new solo run from the title of its first task
+  (`solo-fix-the-quota-refresh`, branch `fleet/fix-the-quota-refresh`) and no
+  longer from the workspace id. Active solo runs of an older horch keep their
+  names and take new tasks. `horch ledger run new` and `horch ledger worktree
+  new` refuse a name that holds 12 or more hex characters in a row with a
+  digit.
+
 ## v0.5.3 - 2026-11-22
 
 - The video team grows from 7 to 10 seats, plus 1 Blender seat, so that a film

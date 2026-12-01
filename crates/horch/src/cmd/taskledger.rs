@@ -57,8 +57,9 @@ pub enum LedgerCommand {
     /// Queue 1 task from a ticket file.
     Add(AddArgs),
     /// Queue 1 one-off task in this workspace's solo run
-    /// (`solo-<workspace>`). Creates that run with the minimal profile when
-    /// it is absent. Prints the spawn line to run next.
+    /// (`solo-<title>`, from the title of its first task). Creates that run
+    /// with the minimal profile when it is absent. Prints the spawn line to
+    /// run next.
     Task(TaskArgs),
     /// Queue every ticket of a ticket map (MAP.md) in 1 transaction.
     /// `--dry-run` checks the map and every ticket against the ticket
@@ -1881,6 +1882,8 @@ fn new_run_cmd(
     let git = Git::new(&ctx.bins.harness.git);
     let is_repo = git.main_root(root).is_some();
     let (run_branch, base, remote) = default_branches(&git, root, is_repo, &a);
+    runs::refuse_opaque_id(&a.slug)?;
+    runs::refuse_opaque_id(&run_branch)?;
     let workspace_id = super::sessionscmd::caller_workspace(ctx);
     let probe = NewRun {
         slug: a.slug.clone(),
@@ -2240,7 +2243,7 @@ fn queue_one_off_in(ctx: &RuntimeContext, store: &mut Store, a: TaskArgs) -> Res
     };
     let new = one_off_task(ctx, &root, a)?;
     refuse_bad_skills(ctx, &new)?;
-    let run = solo_run(ctx, store, &root, &workspace)?;
+    let run = solo_run(ctx, store, &root, &workspace, &new.title)?;
     let t = store.immediate(|tx| tasks::add(tx, &run, &new, Actor::Orchestrator))?;
     output::println(&format!(
         "{} queued in run {} for {}: {}.",
@@ -2289,14 +2292,59 @@ fn one_off_task(ctx: &RuntimeContext, root: &Path, a: TaskArgs) -> Result<NewTas
     Ok(new)
 }
 
-fn solo_run(ctx: &RuntimeContext, store: &mut Store, root: &Path, workspace: &str) -> Result<Run> {
+fn work_name(title: &str) -> String {
+    let name = slug(title);
+    if name.is_empty() {
+        return horch_core::clock::now()
+            .format("one-off-%Y-%m-%d")
+            .to_string();
+    }
+    name
+}
+
+fn branch_taken(git: &Git, root: &Path, branch: &str) -> Result<bool> {
+    let local = format!("refs/heads/{branch}");
+    let remote = format!("refs/remotes/*/{branch}");
+    let refs = git.run(root, &["for-each-ref", "--count=1", &local, &remote])?;
+    Ok(!refs.is_empty())
+}
+
+fn free_solo_name(
+    store: &Store,
+    git: &Git,
+    root: &Path,
+    is_repo: bool,
+    title: &str,
+) -> Result<String> {
+    let used = runs::of_project(store.conn(), root)?;
+    let base = work_name(title);
+    let mut name = base.clone();
+    let mut n = 2;
+    while used.iter().any(|r| r.slug == runs::solo_slug(&name))
+        || (is_repo && branch_taken(git, root, &format!("fleet/{name}"))?)
+    {
+        name = format!("{base}-{n}");
+        n += 1;
+    }
+    Ok(name)
+}
+
+fn solo_run(
+    ctx: &RuntimeContext,
+    store: &mut Store,
+    root: &Path,
+    workspace: &str,
+    title: &str,
+) -> Result<Run> {
     if let Some(run) = runs::active_solo(store.conn(), root, workspace)? {
         return Ok(run);
     }
-    let mut new = runs::solo_new_run(workspace);
     let git = Git::new(&ctx.bins.harness.git);
-    if git.main_root(root).is_some() {
-        let branch = format!("fleet/{}", new.slug);
+    let is_repo = git.main_root(root).is_some();
+    let name = free_solo_name(store, &git, root, is_repo, title)?;
+    let mut new = runs::solo_run_named(workspace, &name);
+    if is_repo {
+        let branch = format!("fleet/{name}");
         let base = git.current_branch(root);
         let remote = git.has_remote(root, "origin").then(|| "origin".to_string());
         run_branches(&git, root, &branch, base.as_deref(), remote.as_deref())?;
@@ -2901,7 +2949,7 @@ fn render_workplace(c: &Claimed, out: &mut String) {
         }
         (None, true) => out.push_str(&format!(
             "Make your worktree first: horch ledger worktree new {}\n",
-            slug(&t.title)
+            work_name(&t.title)
         )),
         (None, false) => out.push_str("Work in the shared checkout.\n"),
     }
@@ -2932,25 +2980,22 @@ fn render_prior(prior: &[tasks::PriorAttempt], out: &mut String) {
 }
 
 pub fn slug(title: &str) -> String {
-    let mut s: String = title
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() {
-                c.to_ascii_lowercase()
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    while s.contains("--") {
-        s = s.replace("--", "-");
+    let lower = title.to_ascii_lowercase();
+    let words = lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty() && runs::opaque_id(w).is_none());
+    let mut s = String::new();
+    for word in words {
+        if s.is_empty() {
+            s.extend(word.chars().take(40));
+        } else if s.len() + 1 + word.len() <= 40 {
+            s.push('-');
+            s.push_str(word);
+        } else {
+            break;
+        }
     }
-    let s = s.trim_matches('-');
-    s.chars()
-        .take(40)
-        .collect::<String>()
-        .trim_matches('-')
-        .to_string()
+    s
 }
 
 fn progress(ctx: &RuntimeContext, kind: EventKind, text: &str) -> Result<ExitCode> {
@@ -3904,7 +3949,7 @@ mod tests {
         let all = runs::of_project(store.conn(), &root).unwrap();
         assert_eq!(all.len(), 1, "1 solo run: {all:?}");
         let run = &all[0];
-        assert_eq!(run.slug, "solo-w7");
+        assert_eq!(run.slug, "solo-fix-a-typo");
         assert_eq!(run.workspace_id.as_deref(), Some("w7"));
         assert_eq!(run.steps().unwrap(), VerifyProfile::Minimal.steps());
         let queued = tasks::of_run(store.conn(), &run.run_id).unwrap();
@@ -3917,7 +3962,7 @@ mod tests {
         assert_eq!(first.ticket_snapshot.as_deref(), Some("# fix a typo\n"));
         assert_eq!(
             super::spawn_line("opus", run),
-            "Run next: horch spawn opus --run solo-w7"
+            "Run next: horch spawn opus --run solo-fix-a-typo"
         );
     }
 
@@ -4061,7 +4106,7 @@ mod tests {
         assert!(!queued[0].check_none);
         assert!(queued[1].check_none, "--check none sets check_none");
         assert_eq!(queued[1].land_check, None, "none is not a command");
-        git_in(&root, &["checkout", "-q", "fleet/solo-w7"]);
+        git_in(&root, &["checkout", "-q", "fleet/no-check"]);
 
         let (check, land) = land_one_off(dir.path(), &ctx, &mut store, &root);
         assert_eq!(check.status, StepStatus::Failed, "no check: {check:?}");
@@ -4083,5 +4128,246 @@ mod tests {
         let out = render_claim(&c);
         assert!(!out.contains("add-map"), "{out}");
         assert!(out.contains("# fix a typo"), "{out}");
+    }
+
+    const HC_WORKSPACE: &str = "sp5465b3798dd0df521adb0ec7c4a3692d";
+
+    fn git_project(dir: &Path) -> std::path::PathBuf {
+        let root = dir.join("repo");
+        std::fs::create_dir(&root).unwrap();
+        git_in(&root, &["init", "-q", "-b", "main"]);
+        std::fs::write(root.join("a"), "a").unwrap();
+        git_in(&root, &["add", "a"]);
+        git_in(&root, &["commit", "-qm", "a"]);
+        root.canonicalize().unwrap()
+    }
+
+    fn one_off(ctx: &RuntimeContext, store: &mut Store, title: &str) -> Run {
+        super::queue_one_off_in(ctx, store, task_args(title, None, None))
+            .unwrap()
+            .0
+    }
+
+    fn close_run(store: &mut Store, run: &Run) {
+        store
+            .immediate(|tx| {
+                runs::close(
+                    tx,
+                    &run.run_id,
+                    horch_core::taskledger::model::RunStatus::Done,
+                )
+            })
+            .unwrap();
+    }
+
+    fn claimed_one_off(store: &mut Store, run: &Run) -> String {
+        let worker = NewWorker {
+            run_id: run.run_id.clone(),
+            persona: "opus".into(),
+            ..Default::default()
+        };
+        let id = store.immediate(|tx| workers::insert(tx, &worker)).unwrap();
+        let claim = store.immediate(|tx| tasks::claim(tx, &id)).unwrap();
+        assert!(matches!(claim, ClaimOutcome::Claimed(_)));
+        id
+    }
+
+    fn new_worktree(
+        store: &mut Store,
+        worker: &str,
+        name: &str,
+        from: Option<&str>,
+        scratch: bool,
+    ) -> anyhow::Result<finish::WorktreeRow> {
+        let git = Git::new("git");
+        horch_core::taskledger::worktree_ops::create(store, &git, worker, name, from, scratch)
+    }
+
+    #[test]
+    fn a_solo_run_takes_its_names_from_the_title_of_its_first_task() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = git_project(dir.path());
+        let (ctx, mut store) = task_world(dir.path(), &root, Some(HC_WORKSPACE));
+        let run = one_off(&ctx, &mut store, "Fix the quota refresh");
+        assert_eq!(run.slug, "solo-fix-the-quota-refresh");
+        assert_eq!(
+            run.run_branch.as_deref(),
+            Some("fleet/fix-the-quota-refresh")
+        );
+        assert_eq!(run.workspace_id.as_deref(), Some(HC_WORKSPACE));
+        let second = one_off(&ctx, &mut store, "Bump a dep");
+        assert_eq!(second.run_id, run.run_id);
+    }
+
+    #[test]
+    fn no_branch_or_folder_of_a_solo_run_holds_the_workspace_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = git_project(dir.path());
+        let (ctx, mut store) = task_world(dir.path(), &root, Some(HC_WORKSPACE));
+        let title = format!("Close {HC_WORKSPACE} now");
+        let run = one_off(&ctx, &mut store, &title);
+        assert_eq!(run.slug, "solo-close-now");
+        let worker = claimed_one_off(&mut store, &run);
+        let task = new_worktree(&mut store, &worker, "close-now", None, false).unwrap();
+        let scratch = new_worktree(&mut store, &worker, "probe", None, true).unwrap();
+        assert_eq!(task.branch, "fleet/close-now-T1-close-now");
+        assert_eq!(scratch.branch, "fleet-scratch-solo-close-now-probe");
+        let branches = git_in(&root, &["branch", "--format=%(refname)"]);
+        assert_eq!(branches.lines().count(), 4, "{branches}");
+        for name in [&branches, &task.path, &scratch.path] {
+            assert!(!name.contains(HC_WORKSPACE), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_task_joins_the_active_solo_run_of_its_workspace_under_any_slug() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = project(dir.path(), false);
+        for (workspace, slug) in [("w7", "solo-w7"), (HC_WORKSPACE, "solo-spffff")] {
+            let (ctx, mut store) = task_world(dir.path(), &root, Some(workspace));
+            let legacy = NewRun {
+                slug: slug.into(),
+                workspace_id: Some(workspace.into()),
+                ..Default::default()
+            };
+            let legacy = store
+                .immediate(|tx| runs::create(tx, &root, &legacy))
+                .unwrap();
+            let run = one_off(&ctx, &mut store, "Fix a typo");
+            assert_eq!((run.run_id, run.slug.as_str()), (legacy.run_id, slug));
+        }
+    }
+
+    #[test]
+    fn a_legacy_run_branch_never_blocks_its_own_tasks() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = git_project(dir.path());
+        let (_, mut store) = task_world(dir.path(), &root, Some(HC_WORKSPACE));
+        let branch = format!("fleet/solo-{HC_WORKSPACE}");
+        git_in(&root, &["branch", &branch]);
+        let legacy = NewRun {
+            slug: format!("solo-{HC_WORKSPACE}"),
+            workspace_id: Some(HC_WORKSPACE.into()),
+            run_branch: Some(branch.clone()),
+            ..Default::default()
+        };
+        let run = store
+            .immediate(|tx| runs::create(tx, &root, &legacy))
+            .unwrap();
+        store
+            .immediate(|tx| {
+                let new = NewTask::work("t", "tickets/t.md", "opus");
+                tasks::add(tx, &run, &new, Actor::Orchestrator)
+            })
+            .unwrap();
+        let worker = claimed_one_off(&mut store, &run);
+        new_worktree(&mut store, &worker, "probe", None, true).unwrap();
+        let task = new_worktree(&mut store, &worker, "fix", Some(&branch), false).unwrap();
+        let again = new_worktree(&mut store, &worker, HC_WORKSPACE, None, false).unwrap();
+        assert_eq!(again.worktree_id, task.worktree_id);
+    }
+
+    #[test]
+    fn a_solo_run_name_collision_numbers_the_slug_and_the_branch_together() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = git_project(dir.path());
+        let (ctx, mut store) = task_world(dir.path(), &root, Some("w7"));
+        let names = |run: &Run| (run.slug.clone(), run.run_branch.clone().unwrap());
+        let pair = |s: &str, b: &str| (s.to_string(), b.to_string());
+
+        let first = one_off(&ctx, &mut store, "Fix it");
+        close_run(&mut store, &first);
+        git_in(&root, &["branch", "-q", "-D", "fleet/fix-it"]);
+        let closed = one_off(&ctx, &mut store, "Fix it");
+        assert_eq!(names(&closed), pair("solo-fix-it-2", "fleet/fix-it-2"));
+
+        close_run(&mut store, &closed);
+        git_in(&root, &["branch", "fleet/fix-it-3"]);
+        git_in(
+            &root,
+            &["update-ref", "refs/remotes/upstream/fleet/fix-it-4", "HEAD"],
+        );
+        let third = one_off(&ctx, &mut store, "Fix it");
+        assert_eq!(names(&third), pair("solo-fix-it-5", "fleet/fix-it-5"));
+    }
+
+    #[test]
+    fn a_title_without_ascii_letters_or_digits_names_the_run_by_date() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = git_project(dir.path());
+        let (ctx, mut store) = task_world(dir.path(), &root, Some("w7"));
+        let before = horch_core::clock::now().format("%Y-%m-%d").to_string();
+        let run = one_off(&ctx, &mut store, "修复");
+        let after = horch_core::clock::now().format("%Y-%m-%d").to_string();
+        let name = run.slug.strip_prefix("solo-one-off-").unwrap();
+        assert!(name == before || name == after, "{name}");
+        assert_eq!(run.run_branch, Some(format!("fleet/one-off-{name}")));
+    }
+
+    #[test]
+    fn slug_cuts_at_a_word_boundary() {
+        for (title, want) in [
+            (
+                "Name each branch from its work, never from a workspace id",
+                "name-each-branch-from-its-work-never",
+            ),
+            ("Fix the quota refresh", "fix-the-quota-refresh"),
+            (&"a".repeat(45), &"a".repeat(40)),
+            (&format!("{} b", "a".repeat(45)), &"a".repeat(40)),
+            (
+                &format!("{} b", "a".repeat(38)),
+                &format!("{}-b", "a".repeat(38)),
+            ),
+            (&format!("{} b", "a".repeat(39)), &"a".repeat(39)),
+            ("  --Hello,  World!", "hello-world"),
+            ("修复", ""),
+        ] {
+            assert_eq!(super::slug(title), want, "{title}");
+        }
+    }
+
+    #[test]
+    fn run_new_refuses_an_opaque_id_in_the_slug_or_the_branch() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = git_project(dir.path());
+        let (ctx, mut store) = task_world(dir.path(), &root, None);
+        let mut branch = new_run_args("plan");
+        branch.branch = Some("fleet/x-0123456789AB".into());
+        let slug = format!("fix-{HC_WORKSPACE}");
+        for (args, part) in [
+            (new_run_args(&slug), &HC_WORKSPACE[2..]),
+            (branch, "0123456789AB"),
+        ] {
+            let err = super::new_run_cmd(&ctx, &mut store, &root, args).unwrap_err();
+            let err = format!("{err:#}");
+            assert!(err.contains(&format!("'{part}'")), "{err}");
+            assert!(err.contains("says what the work is"), "{err}");
+        }
+        assert!(runs::of_project(store.conn(), &root).unwrap().is_empty());
+        assert_eq!(
+            git_in(&root, &["branch", "--format=%(refname)"]),
+            "refs/heads/main"
+        );
+        for readable in ["fix-0123456789a", "abcdefabcdef", "r-123456-789abc"] {
+            super::new_run_cmd(&ctx, &mut store, &root, new_run_args(readable)).unwrap();
+        }
+    }
+
+    #[test]
+    fn worktree_new_refuses_an_opaque_id_for_task_and_scratch() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = git_project(dir.path());
+        let (ctx, mut store) = task_world(dir.path(), &root, Some("w7"));
+        let run = one_off(&ctx, &mut store, "Fix it");
+        let worker = claimed_one_off(&mut store, &run);
+        let part = &HC_WORKSPACE[2..];
+        for (from, scratch) in [(None, false), (Some("main"), false), (None, true)] {
+            let err = new_worktree(&mut store, &worker, HC_WORKSPACE, from, scratch)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(&format!("'{part}'")), "{err}");
+            assert!(err.contains("says what the work is"), "{err}");
+        }
+        assert!(!root.join(".worktrees").exists());
     }
 }
