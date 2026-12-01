@@ -752,11 +752,13 @@ const laneTip = row => [row.role, row.teammate, `${clock(row.started_at)} UTC`, 
 const laneAttrs = row => interactive(laneTip(row), `data-session="${esc(row.record_id)}"`);
 const bubbleRadius = (cost, max) => 3 + 5 * Math.sqrt(Math.max(0, num(cost)) / max);
 
-function laneBox(span, i, { midnight, max, roster }) {
-  const x = dayX(span.start, midnight);
-  const right = Math.min(876, Math.max(x + 9, dayX(span.end, midnight)));
-  return { x, right, y: 28 + i * 19, paint: paintOf(colorIndex(span.row.teammate, roster)), r: bubbleRadius(span.row.cost_usd, max) };
-}
+const laneEnds = (x, end) => ({ x, right: Math.min(876, Math.max(x + 9, end)) });
+const laneLook = (row, { max, roster }) => ({ paint: paintOf(colorIndex(row.teammate, roster)), r: bubbleRadius(row.cost_usd, max) });
+const laneBox = ({ row, start, end }, i, day) => ({
+  ...laneEnds(dayX(start, day.midnight), dayX(end, day.midnight)),
+  ...laneLook(row, day),
+  y: 28 + i * 19
+});
 
 const laneTarget = ({ x, right, y }) => el('rect', { x, y: y - 8, width: Math.max(10, right - x), height: 16, fill: 'transparent' });
 const laneBar = ({ x, right, y, paint }) => el('line', { x1: x, x2: right, y1: y, y2: y, stroke: paint, 'stroke-width': 2, opacity: .65 });
@@ -794,8 +796,10 @@ const brushX = (time, { from, to }) => clamp(1000 * ratio(time - from, to - from
 const BRUSH_FRAME = { y: 1, height: 42, rx: 5, fill: 'var(--accent)', 'fill-opacity': .2, stroke: 'var(--accent)' };
 const brushGrips = (left, right) => el('path', { d: `M${px(left + 4)} 14v16M${px(right - 4)} 14v16`, stroke: 'var(--accent)', 'stroke-width': 2 });
 
+const brushEdge = (time, i, domain) => brushX(time, domain);
+
 function brushWindow(domain) {
-  const [left, right] = domain.selection.map(time => brushX(time, domain));
+  const [left, right] = project(domain.selection, brushEdge, domain);
   const frame = el('rect', { class: 'brush-selection', x: left, width: Math.max(2, right - left), ...BRUSH_FRAME });
   return frame + brushGrips(left, right);
 }
