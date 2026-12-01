@@ -27,20 +27,9 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills:
-  - godot-library
-  - godot-gdscript-patterns
-  - godot-resource-pattern
-  - godot-ability-system
-  - godot-inventory-system
-  - godot-economy-system
-  - godot-quest-system
-  - godot-save-load
-  - godot-event-bus
-  - godot-build-verify
-  - godot-scene-files
+skills: [godot-library, godot-build-verify, godot-save-load]
 # Named by name only: related skills.
-available_skills: [godot-component-system, godot-hud-system, godot-dialogue-system, godot-language-choice, godot-balance-model-data, godot-upgrade-tree-design, godot-feature-seams-and-saves, godot-save-security]
+available_skills: [godot-language-choice, godot-debug-levers, godot-inventory-system, godot-economy-system, godot-balance-model-data, godot-upgrade-tree-design, godot-gdscript-patterns, godot-resource-pattern, godot-ability-system, godot-quest-system, godot-event-bus, godot-scene-files, godot-component-system, godot-hud-system, godot-dialogue-system, godot-feature-seams-and-saves, godot-save-security]
 # A C# project (a *.csproj next to project.godot) adds the C# skills to this
 # builder (GW11, roster/offer.rs project_skills). godot-csharp-engineer owns
 # interop, .NET builds and source-generator problems.

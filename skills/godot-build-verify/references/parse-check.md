@@ -68,6 +68,8 @@ func _initialize() -> void:
 	for path in _failed:
 		print("PARSE_CHECK FAIL ", path)
 	print("PARSE_CHECK checked=%d failed=%d" % [_checked, _failed.size()])
+	for autoload in root.get_children():
+		autoload.free()
 	quit(1 if not _failed.is_empty() else 0)
 
 
@@ -93,6 +95,9 @@ func _check(path: String) -> void:
 ```
 
 Side effects: loading a script runs its static variable initializers and its
-`_static_init()` (measured), and nothing else. A script that writes files from
-static code does so during the check. The check does not instantiate scenes;
+`_static_init()` (measured). A script that writes files from static code does
+so during the check. Godot also creates each autoload and runs its `_init()`.
+The check frees the autoloads before it quits, so their `_ready()` does not
+run: an autoload that needs the main scene prints no `SCRIPT ERROR` (measured).
+The smoke run covers `_ready()`. The check does not instantiate scenes;
 `godot-scene-files` does that for the scenes you changed.

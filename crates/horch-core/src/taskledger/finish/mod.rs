@@ -4,6 +4,7 @@ pub mod complexity;
 pub mod detach;
 pub mod land;
 pub mod pr;
+pub mod prnote;
 
 use std::path::{Path, PathBuf};
 
@@ -21,6 +22,7 @@ use super::store::{optional, Store};
 use super::tasks::{self, Task};
 use super::util::{self, About};
 use super::workers::{self, Worker};
+use crate::workspace::paneshell::PaneShell;
 
 #[derive(Debug, Clone)]
 pub struct Tools {
@@ -28,6 +30,7 @@ pub struct Tools {
     pub gh: PathBuf,
     pub node: PathBuf,
     pub complexity_cli: Option<PathBuf>,
+    pub gdcomplexity_cli: Option<PathBuf>,
     pub code_sweep_dir: Option<PathBuf>,
     pub evidence_root: PathBuf,
     pub shell: PathBuf,
@@ -715,6 +718,20 @@ impl<'a> Attempt<'a> {
     }
 }
 
+impl Attempt<'_> {
+    fn leave_worktree(&self) -> String {
+        let root = self.root.to_string_lossy();
+        if self.tools.codex.runs(&self.w) {
+            format!("Set the working directory to {root} and run:")
+        } else {
+            format!(
+                "Run `cd {}` alone first. Then run:",
+                PaneShell::Posix.quote(&root)
+            )
+        }
+    }
+}
+
 #[derive(Default)]
 struct Ran {
     stopped_at: Option<String>,
@@ -735,13 +752,15 @@ impl Ran {
         }
     }
 
-    fn report(self, store: &Store, task: &Task, worker_id: &str) -> Result<FinishReport> {
-        let steps = steps_of(store.conn(), &task.task_id, worker_id)?;
+    fn report(self, store: &Store, a: &Attempt<'_>) -> Result<FinishReport> {
+        let task = &a.task;
+        let steps = steps_of(store.conn(), &task.task_id, &a.w.worker_id)?;
         let complete = self.stopped_at.is_none() && steps.iter().all(|s| through(&s.status));
         let message = if complete {
             format!(
-                "{}: every finish step passed. Run: horch ledger done \"<summary>\"",
-                task.short()
+                "{}: every finish step passed. {} horch ledger done \"<summary>\"",
+                task.short(),
+                a.leave_worktree()
             )
         } else {
             self.message
@@ -769,7 +788,7 @@ pub fn finish(store: &mut Store, tools: &Tools, worker_id: &str) -> Result<Finis
             ran.add(&a.task, name, outcome);
         }
     }
-    ran.report(store, &a.task, &a.w.worker_id)
+    ran.report(store, &a)
 }
 
 pub fn rereview(store: &mut Store, tools: &Tools, worker_id: &str) -> Result<()> {

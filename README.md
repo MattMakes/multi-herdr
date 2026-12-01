@@ -877,7 +877,7 @@ Every teammate states its model and effort in its file, and `horch teammates
 | agent | model | effort levels | notes |
 |---|---|---|---|
 | `claude` | alias: `fable` (Fable 5.2) `opus` `sonnet` `haiku`, or a `claude-*` id | `low` `medium` `high` `xhigh` `max` | Not on `haiku`: Haiku 4.5 has no effort setting |
-| `codex` | literal slug, e.g. `gpt-5.6-sol` | `none` `low` `medium` `high` `xhigh` `max` | Required on an offered teammate. Never `minimal` (API error) or `ultra` (multiplies spend) |
+| `codex` | family alias: `sol` `terra` `luna` `astra`, or a pinned `gpt-*` slug | `none` `low` `medium` `high` `xhigh` `max` | Required on an offered teammate. Never `minimal` (API error) or `ultra` (multiplies spend) |
 | `opencode` | `provider/model` | the model's variants | The free `opencode/*` models have none, so no effort |
 | `pi` `prime` | `provider/id` | `off` `minimal` `low` `medium` `high` `xhigh` `max` | |
 
@@ -1169,7 +1169,7 @@ with land, pr and cleanup.
 | profile | steps before land | token cost |
 |---|---|---|
 | `full` | check, comment-sweep, code-sweep, complexity-sweep, recheck | highest: code-sweep runs up to 3 AI reviewers per round, and a ticket's `**Review:**` sets the rounds (none 0, light 1, full at most 3) |
-| `light` (default) | check, comment-sweep, complexity-sweep | low: the check is the task's own command; comment-sweep is 1 `comment-remover` worker per task; complexity-sweep is a local analyser for TS/JS/Python and clippy for Rust |
+| `light` (default) | check, comment-sweep, complexity-sweep | low: the check is the task's own command; comment-sweep is 1 `comment-remover` worker per task; complexity-sweep is a local analyser for TS/JS/Python, `gdcomplexity.py` for GDScript and clippy for Rust |
 | `minimal` | check, comment-sweep | lowest: the check and 1 `comment-remover` worker per task |
 
 ```sh

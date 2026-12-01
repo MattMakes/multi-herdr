@@ -4,6 +4,7 @@ pub mod import;
 pub mod map;
 pub mod model;
 pub mod orchestrator;
+pub mod orchestrator_heartbeat;
 pub mod outbox;
 pub mod prestage;
 pub mod runs;

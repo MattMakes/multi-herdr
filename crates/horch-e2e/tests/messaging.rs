@@ -1,6 +1,6 @@
 use std::process::Output;
 
-use horch_e2e::harness::{fixtures, wait_for_or, Harness};
+use horch_e2e::harness::{fixtures, wait_for, wait_for_or, Harness};
 use serde_json::Value;
 
 const NOW: &str = "2026-09-28T18:00:00Z";
@@ -987,10 +987,8 @@ fn t11_followup_done_warns_when_the_registration_stays() {
         .unwrap_or_else(|| panic!("no warning in {}", text(&done)));
     assert!(warning.contains(&role), "{warning}");
     assert_eq!(record(&h, &id)["status"], "done");
-    let panes = herdr(&h, &["pane", "list"]);
-    assert!(
-        !String::from_utf8_lossy(&panes.stdout).contains(&pane),
-        "{}",
-        text(&panes)
-    );
+    wait_for("the worker pane to close", || {
+        let panes = herdr(&h, &["pane", "list"]);
+        (!String::from_utf8_lossy(&panes.stdout).contains(&pane)).then_some(())
+    });
 }

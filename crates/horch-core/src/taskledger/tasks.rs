@@ -7,7 +7,7 @@ use serde::Serialize;
 use super::model::{
     Actor, EndReason, EventKind, FileMode, FindingStatus, HeldReason, Origin, OutboxEvent,
     ReviewMode, StepName, TaskKind, TaskStatus, WorkKind, WorkerKind, WorkerStatus, WorktreeMode,
-    WorktreeStatus,
+    WorktreeStatus, MAX_TASK_SKILLS,
 };
 use super::outbox::{self, Wake};
 use super::runs::Run;
@@ -57,6 +57,7 @@ pub struct Task {
     pub ticket_snapshot: Option<String>,
     pub ticket_sha: Option<String>,
     pub check_none: bool,
+    pub skills: Vec<String>,
 }
 
 impl Task {
@@ -121,6 +122,7 @@ impl Task {
             ticket_snapshot: r.get("ticket_snapshot")?,
             ticket_sha: r.get("ticket_sha")?,
             check_none: r.get::<_, i64>("check_none")? != 0,
+            skills: util::parse_json_list(Some(&r.get::<_, String>("skills")?)),
         })
     }
 }
@@ -148,6 +150,7 @@ pub struct NewTask {
     pub review_mode: Option<ReviewMode>,
     pub ticket_snapshot: Option<String>,
     pub check_none: bool,
+    pub skills: Vec<String>,
 }
 
 impl NewTask {
@@ -174,6 +177,7 @@ impl NewTask {
             review_mode: None,
             ticket_snapshot: None,
             check_none: false,
+            skills: Vec::new(),
         }
     }
 }
@@ -465,6 +469,12 @@ fn validate(new: &NewTask) -> Result<()> {
     if new.fallback.as_deref() == Some(new.primary.as_str()) {
         bail!("the fallback persona is the primary persona");
     }
+    if new.skills.len() > MAX_TASK_SKILLS {
+        bail!(
+            "a task names {} skills; a task names at most {MAX_TASK_SKILLS}",
+            new.skills.len()
+        );
+    }
     Ok(())
 }
 
@@ -480,9 +490,9 @@ fn insert(conn: &Connection, run: &Run, new: &NewTask) -> Result<String> {
         "INSERT INTO tasks (task_id, run_id, seq, title, task_file, issue_url, spec_ref,
             primary_persona, fallback_persona, claimable_by, phase, parallel, priority, wave,
             worktree_mode, land_check, kind, parent_task_id, status, origin, created_at, updated_at,
-            work_kind, review_mode, ticket_snapshot, ticket_sha, check_none)
+            work_kind, review_mode, ticket_snapshot, ticket_sha, check_none, skills)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-            ?18, ?19, ?20, ?20, ?21, ?22, ?23, ?24, ?25)",
+            ?18, ?19, ?20, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
         params![
             id,
             run.run_id,
@@ -509,6 +519,7 @@ fn insert(conn: &Connection, run: &Run, new: &NewTask) -> Result<String> {
             new.ticket_snapshot,
             new.ticket_snapshot.as_deref().map(ticket_sha),
             new.check_none as i64,
+            util::json_list(&new.skills),
         ],
     )?;
     for (paths, mode) in [
@@ -904,27 +915,39 @@ fn check_claimer(w: &Worker) -> Result<(String, String)> {
 }
 
 fn pick_task(conn: &Connection, w: &Worker, run_id: &str, persona: &str) -> Result<Option<Task>> {
+    Ok(claimable(conn, w, run_id, persona)?.into_iter().next())
+}
+
+pub fn skills_to_claim(conn: &Connection, worker_id: &str) -> Result<Vec<String>> {
+    let w = workers::get(conn, worker_id)?;
+    let (run_id, persona) = check_claimer(&w)?;
+    let skills: BTreeSet<String> = claimable(conn, &w, &run_id, &persona)?
+        .into_iter()
+        .flat_map(|t| t.skills)
+        .collect();
+    Ok(skills.into_iter().collect())
+}
+
+fn claimable(conn: &Connection, w: &Worker, run_id: &str, persona: &str) -> Result<Vec<Task>> {
     let board = Board::load(conn, run_id)?;
     let startable = board.startable();
     if let Some(target) = &w.target_task_id {
         if let Some(t) = startable.iter().find(|t| &t.task_id == target) {
-            return Ok(Some((*t).clone()));
+            return Ok(vec![(*t).clone()]);
         }
     }
     let reserved = reserved_for_others(conn, w, run_id)?;
     let mine =
         |t: &&Task| t.claimable_by.as_deref() == Some(persona) && !reserved.contains(&t.task_id);
     let predecessor = predecessor_task(conn, w)?;
-    let first = |pred: Option<&str>| {
-        startable
-            .iter()
-            .copied()
-            .filter(mine)
-            .find(|t| pred.is_none_or(|p| t.task_id == p))
-    };
-    Ok(first(predecessor.as_deref())
-        .or_else(|| first(None))
-        .cloned())
+    let all: Vec<Task> = startable.iter().copied().filter(mine).cloned().collect();
+    let left = all
+        .iter()
+        .find(|t| predecessor.as_deref() == Some(t.task_id.as_str()));
+    Ok(match left {
+        Some(t) => vec![t.clone()],
+        None => all,
+    })
 }
 
 fn reserved_for_others(conn: &Connection, w: &Worker, run_id: &str) -> Result<BTreeSet<String>> {
@@ -1618,6 +1641,53 @@ mod tests {
             ..Default::default()
         };
         assert!(store2.immediate(|tx| workers::insert(tx, &new)).is_err());
+    }
+
+    #[test]
+    fn a_spawn_takes_the_skills_of_its_target_or_of_each_task_it_can_claim() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut store, run) = store_with_run(dir.path());
+        let mut add_task = |title: &str, persona: &str, skills: &[&str], blocked_by: &[&str]| {
+            let mut new = NewTask::work(title, &format!("tickets/{title}.md"), persona);
+            new.skills = skills.iter().map(|s| s.to_string()).collect();
+            new.blocked_by = blocked_by.iter().map(|s| s.to_string()).collect();
+            store
+                .immediate(|tx| add(tx, &run, &new, Actor::Orchestrator))
+                .unwrap()
+                .task_id
+        };
+        add_task("a", "dev", &["tdd", "trace"], &[]);
+        let target = add_task("b", "dev", &["check", "tdd"], &[]);
+        add_task("c", "dev", &["debug"], &["T-1"]);
+        add_task("d", "other", &["execute"], &[]);
+
+        let plain = spawn_for(&mut store, &run, "dev", None);
+        assert_eq!(
+            skills_to_claim(store.conn(), &plain).unwrap(),
+            ["check", "tdd", "trace"]
+        );
+        let aimed = spawn_for(&mut store, &run, "dev", Some(&target));
+        assert_eq!(
+            skills_to_claim(store.conn(), &aimed).unwrap(),
+            ["check", "tdd"]
+        );
+        assert_eq!(
+            skills_to_claim(store.conn(), &plain).unwrap(),
+            ["tdd", "trace"],
+            "the target is reserved"
+        );
+    }
+
+    #[test]
+    fn a_task_names_at_most_3_skills() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut store, run) = store_with_run(dir.path());
+        let mut new = NewTask::work("a", "tickets/a.md", "dev");
+        new.skills = ["a", "b", "c", "d"].map(String::from).to_vec();
+        let err = store
+            .immediate(|tx| add(tx, &run, &new, Actor::Orchestrator))
+            .unwrap_err();
+        assert!(err.to_string().contains("at most 3"), "{err}");
     }
 
     #[test]

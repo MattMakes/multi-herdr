@@ -7,7 +7,8 @@ use horch_core::roster::Phase;
 use horch_core::runtime::RuntimeContext;
 use horch_core::skills::catalog::marketplace::{parse_source, InstallOptions, Lockfile, Store};
 use horch_core::skills::catalog::{self, CatalogEntry, Copied, StoreState};
-use horch_core::skills::{reading, CatalogSource, SkillCatalog};
+use horch_core::skills::overlay::Rules;
+use horch_core::skills::{reading, CatalogSource, SkillCatalog, SkillsOverlay};
 use serde_json::json;
 
 use crate::output;
@@ -59,8 +60,9 @@ pub enum SkillsCommand {
     /// Re-resolve the requested revision of every installed skill, or of
     /// one, and install what changed.
     Update { id: Option<String> },
-    /// Verify every locked skill's files against its digest. Exit 1 on a
-    /// missing or changed version.
+    /// Verify every locked skill's files against its digest, and the
+    /// project's `.fleet/skills.toml`. Exit 1 on a missing or changed
+    /// version, or an unknown skill id.
     Doctor,
 }
 
@@ -81,12 +83,18 @@ fn dispatch(ctx: &RuntimeContext, command: SkillsCommand) -> Result<()> {
     match command {
         SkillsCommand::List { phase, json } => list(phase, json),
         SkillsCommand::Show { id, json } => show(ctx, &id, json),
-        SkillsCommand::Read { id, file, files } => read(ctx, &id, file.as_deref(), files),
-        SkillsCommand::Path { id, script } => skill_path(ctx, &id, script.as_deref()),
+        SkillsCommand::Read { id, file, files } => {
+            read(ctx, unprefixed(&id), file.as_deref(), files)
+        }
+        SkillsCommand::Path { id, script } => skill_path(ctx, unprefixed(&id), script.as_deref()),
         SkillsCommand::Install { source, path } => install(ctx, &source, path.as_deref()),
         SkillsCommand::Update { id } => update(ctx, id.as_deref()),
         SkillsCommand::Doctor => unreachable!("run handles doctor"),
     }
+}
+
+fn unprefixed(id: &str) -> &str {
+    id.strip_prefix("horch:").unwrap_or(id)
 }
 
 fn show(ctx: &RuntimeContext, id: &str, json: bool) -> Result<()> {
@@ -249,6 +257,7 @@ fn doctor(ctx: &RuntimeContext) -> Result<ExitCode> {
         }
         output::println(&line);
     }
+    problems += report_overlay(&ctx.paths.project()?, &ctx.paths.data_root)?;
     output::println(&format!(
         "{} skill(s) checked, {problems} problem(s); store {}",
         checks.len(),
@@ -259,6 +268,45 @@ fn doctor(ctx: &RuntimeContext) -> Result<ExitCode> {
     } else {
         ExitCode::FAILURE
     })
+}
+
+fn report_overlay(project: &Path, data_root: &Path) -> Result<usize> {
+    let overlay = match SkillsOverlay::read(project) {
+        Ok(Some(overlay)) => overlay,
+        Ok(None) => {
+            let path = SkillsOverlay::path_in(project);
+            output::println(&format!(
+                "overlay  none ({} does not exist)",
+                path.display()
+            ));
+            return Ok(0);
+        }
+        Err(e) => {
+            output::println(&format!("invalid  {}", printable(&format!("{e:#}"))));
+            return Ok(1);
+        }
+    };
+    output::println(&format!("overlay  {}", overlay.path.display()));
+    print_rules("project", &overlay.project);
+    for (persona, rules) in &overlay.roles {
+        print_rules(&format!("role {persona}"), rules);
+    }
+    let problems = overlay.problems(&SkillCatalog::installed(data_root)?);
+    for problem in &problems {
+        output::println(&format!("unknown  {}", printable(problem)));
+    }
+    Ok(problems.len())
+}
+
+fn print_rules(place: &str, rules: &Rules) {
+    for (key, ids) in [("add", &rules.add), ("drop", &rules.drop)] {
+        if !ids.is_empty() {
+            output::println(&format!(
+                "         {place} {key}: {}",
+                printable(&ids.join(", "))
+            ));
+        }
+    }
 }
 
 fn printable(text: &str) -> String {

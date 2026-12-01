@@ -132,7 +132,7 @@ fn skl_06_e2e_exposure_codex() {
         "skl06x",
         "skl-codex",
         "codex",
-        "gpt-5.6-sol",
+        "gpt-6.2-sol",
         &["tdd", "debug"],
     );
     let r = launch(&h, "skl-codex", || {});
@@ -506,7 +506,7 @@ fn operator_skills_e2e_exposure_codex() {
     if cfg!(windows) {
         return;
     }
-    let h = operator_world("opskx", "op-codex", "codex", "gpt-5.6-sol");
+    let h = operator_world("opskx", "op-codex", "codex", "gpt-6.2-sol");
     let r = launch(&h, "op-codex", || {});
     assert_eq!(strings(&r["skills"]), ["tdd", "test-modernizer"], "{r}");
     let files = strings(&r["files"]);
@@ -711,4 +711,150 @@ fn plugin_skills_e2e_changed_since_spawn_fails_the_launch() {
     assert!(t.contains("the skills changed since"), "{t}");
     assert!(t.contains("'code:review' was 1.2.0+"), "{t}");
     assert!(h.calls_of("claude").is_empty(), "the agent ran: {t}");
+}
+
+#[test]
+fn a_ledger_spawn_exposes_the_ticket_skills_that_the_persona_lacks() {
+    let h = world("skltk", "skl-ticket", "claude", "sonnet", &["tdd", "debug"]);
+    let ticket = h.project.join("t.md");
+    std::fs::write(&ticket, "# T\n").unwrap();
+    for args in [
+        &["ledger", "run", "new", "r1"][..],
+        &[
+            "ledger",
+            "add",
+            "--file",
+            "t.md",
+            "--primary",
+            "skl-ticket",
+            "--skill",
+            "trace",
+            "--run",
+            "r1",
+        ][..],
+    ] {
+        let out = h.run(args);
+        assert!(out.status.success(), "{args:?}: {}", text(&out));
+    }
+    let r = launch(&h, "skl-ticket", || {});
+    assert_eq!(strings(&r["skills"]), ["debug", "tdd", "trace"], "{r}");
+}
+
+fn overlay(h: &Harness, text: &str) {
+    let dir = h.project.join(".fleet");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("skills.toml"), text).unwrap();
+}
+
+fn spawn_lines(h: &Harness, name: &str) -> String {
+    let out = h.run(&["spawn", name, "--from-pane", "w1:p1", "--no-tile"]);
+    assert!(out.status.success(), "{}", text(&out));
+    text(&out)
+}
+
+#[test]
+fn a_project_overlay_adds_and_drops_skills_of_a_spawned_worker() {
+    let h = world(
+        "sklov",
+        "skl-overlay",
+        "claude",
+        "sonnet",
+        &["tdd", "debug"],
+    );
+    overlay(
+        &h,
+        "add = [\"trace\"]\ndrop = [\"debug\"]\n[role.skl-overlay]\nadd = [\"check\"]\n\
+         [role.other]\nadd = [\"execute\"]\n",
+    );
+    let r = launch(&h, "skl-overlay", || {});
+    assert_eq!(strings(&r["skills"]), ["check", "tdd", "trace"], "{r}");
+}
+
+#[test]
+fn a_project_overlay_with_an_unknown_id_is_reported_and_the_spawn_continues() {
+    let h = world("sklou", "skl-unknown", "claude", "sonnet", &["tdd"]);
+    overlay(&h, "add = [\"no-such-skill\", \"trace\"]\n");
+    let lines = spawn_lines(&h, "skl-unknown");
+    assert!(
+        lines.contains("skills.toml: add names 'no-such-skill'"),
+        "{lines}"
+    );
+    let record = ledger_record(&h, "skl-unknown");
+    let ids: Vec<&str> = record["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["tdd", "trace"], "{record}");
+}
+
+#[test]
+fn a_project_overlay_that_does_not_parse_is_reported_and_the_spawn_continues() {
+    let h = world("sklob", "skl-broken", "claude", "sonnet", &["tdd"]);
+    overlay(&h, "adds = [\"trace\"]\n");
+    let lines = spawn_lines(&h, "skl-broken");
+    assert!(lines.contains("line 1: unknown key 'adds'"), "{lines}");
+    let record = ledger_record(&h, "skl-broken");
+    assert_eq!(record["skills"].as_array().unwrap().len(), 1, "{record}");
+}
+
+#[test]
+fn a_ticket_skill_wins_over_a_drop_of_the_project_overlay() {
+    let h = world("sklot", "skl-wins", "claude", "sonnet", &["tdd", "debug"]);
+    add_phase(&h, "skl-wins", "implementation");
+    overlay(&h, "drop = [\"tdd\", \"debug\"]\n");
+    std::fs::write(h.project.join("t.md"), "# T\n").unwrap();
+    for args in [
+        &["ledger", "run", "new", "r1"][..],
+        &[
+            "ledger",
+            "add",
+            "--file",
+            "t.md",
+            "--primary",
+            "skl-wins",
+            "--skill",
+            "tdd",
+            "--run",
+            "r1",
+        ][..],
+    ] {
+        let out = h.run(args);
+        assert!(out.status.success(), "{args:?}: {}", text(&out));
+    }
+    let r = launch(&h, "skl-wins", || {});
+    assert_eq!(
+        strings(&r["skills"]),
+        ["check", "execute", "handoff", "tdd"],
+        "{r}"
+    );
+    let settings: Value = serde_json::from_str(r["settings"].as_str().unwrap()).unwrap();
+    let overrides = &settings["skillOverrides"];
+    assert_eq!(overrides["horch:debug"], "off", "{settings}");
+    assert!(overrides.get("horch:tdd").is_none(), "{settings}");
+}
+
+fn add_phase(h: &Harness, name: &str, phase: &str) {
+    let path = h.home.join(format!(".config/horch/teammates/{name}.md"));
+    let text = std::fs::read_to_string(&path).unwrap();
+    let phased = text.replacen("base: ", &format!("phase: {phase}\nbase: "), 1);
+    std::fs::write(path, phased).unwrap();
+}
+
+#[test]
+fn a_project_overlay_that_a_persona_cannot_load_is_noted_and_the_spawn_continues() {
+    let h = world("sklon", "skl-off", "claude", "sonnet", &[]);
+    let path = h.home.join(".config/horch/teammates/skl-off.md");
+    let persona = std::fs::read_to_string(&path).unwrap();
+    let off = persona.replacen("skills: []", "skills: []\ndisable_skills: true", 1);
+    std::fs::write(path, off).unwrap();
+    overlay(&h, "add = [\"trace\"]\n");
+    let lines = spawn_lines(&h, "skl-off");
+    assert!(
+        lines.contains("skills.toml does not apply to skl-off: "),
+        "{lines}"
+    );
+    let record = ledger_record(&h, "skl-off");
+    assert!(record.get("skills").is_none(), "{record}");
 }

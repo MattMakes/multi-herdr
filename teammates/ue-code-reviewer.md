@@ -25,14 +25,9 @@ permission_mode: auto
 inherit_plugins: false
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent, Edit, Write, NotebookEdit]
-skills:
-  - code-review
-  - ue-cpp-foundations
-  - ue-actor-component-architecture
-  - ue-networking-replication
-  - ue-async-threading
+skills: [code-review, ue-cpp-foundations, ue-networking-replication]
 # Named by name only: the skills this one's skills point to most.
-available_skills: [ue-gameplay-framework, ue-gameplay-abilities, ue-blueprint-cpp-interop]
+available_skills: [ue-actor-component-architecture, ue-async-threading, ue-gameplay-framework, ue-gameplay-abilities, ue-blueprint-cpp-interop]
 mcp_servers: {}
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]

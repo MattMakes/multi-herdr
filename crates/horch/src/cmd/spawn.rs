@@ -18,7 +18,7 @@ use horch_core::routing::decision::{GateFlags, RoutingDecision, RoutingProvenanc
 use horch_core::routing::policy::BalanceMode;
 use horch_core::routing::quota::QuotaView;
 use horch_core::runtime::RuntimeContext;
-use horch_core::skills::{harness_support, SkillResolution};
+use horch_core::skills::{harness_support, SkillCatalog, SkillResolution, SkillsOverlay};
 use horch_core::taskledger::model::{Actor, EventKind};
 use horch_core::taskledger::util::{event as ledger_event, About};
 use horch_core::workspace::arrange;
@@ -201,6 +201,19 @@ fn spawn_worker(
             plan.execution.workdir = Some(path);
         }
     }
+    let skills = read_skills(ctx, &req, &sc.roster, existing.as_ref())?;
+    add_project_skills(
+        &sc.project,
+        &sc.roster.skill_catalog()?,
+        &skills,
+        &mut plan,
+        &mut |line| eprintln!("{line}"),
+    );
+    if let Some(l) = ledger.filter(|_| !has_task_text(&args)) {
+        let store = horch_core::taskledger::open(ctx)?;
+        super::taskledger::add_ticket_skills(&store, &l.worker_id, &skills, &mut plan)?;
+        enable_available(&mut plan.launch.teammate);
+    }
     launch(ctx, &sc, plan, args.role.as_deref(), ledger, sandboxed)
 }
 
@@ -210,6 +223,49 @@ fn needs_prestaged_worktree(args: &SpawnArgs, teammate: &Teammate) -> bool {
         && teammate.agent == HarnessKind::Claude
         && teammate.sandbox.is_some()
         && teammate.horch_access == HorchAccess::Full
+}
+
+fn add_project_skills(
+    project: &Path,
+    catalog: &SkillCatalog,
+    skills: &SkillResolution,
+    plan: &mut ExecutionPlan,
+    note: &mut dyn FnMut(&str),
+) {
+    let overlay = match SkillsOverlay::read(project) {
+        Ok(Some(overlay)) => overlay,
+        Ok(None) => return,
+        Err(e) => {
+            note(&format!(
+                "horch spawn: ERROR: {e:#}. The spawn continues without this file."
+            ));
+            return;
+        }
+    };
+    let applied = overlay.apply(&plan.launch.teammate, catalog);
+    for problem in &applied.problems {
+        note(&format!(
+            "horch spawn: ERROR: {problem}. The spawn continues without this id."
+        ));
+    }
+    match skills.plan(&applied.teammate) {
+        Ok(activation) => {
+            plan.execution.skills = activation.activated.clone();
+            plan.skills = activation;
+            plan.launch.teammate = applied.teammate;
+        }
+        Err(e) => note(&format!(
+            "horch spawn: NOTE: {} does not apply to {}: {e:#}.",
+            overlay.path.display(),
+            applied.teammate.name
+        )),
+    }
+}
+
+fn enable_available(t: &mut Teammate) {
+    let available = &t.available_skills;
+    t.disabled_skills
+        .retain(|d| !available.iter().any(|s| *d == format!("horch:{s}")));
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -580,7 +636,7 @@ fn build_request(args: &SpawnArgs, task: &str) -> Result<SpawnRequest> {
 
 fn spawn_context(ctx: &RuntimeContext) -> Result<SpawnContext> {
     let roster_dir = super::path_text(ctx.bins.roster_override.as_deref());
-    let roster = super::load_roster(ctx, roster_dir.as_deref())?;
+    let roster = super::load_resolved_roster(ctx, roster_dir.as_deref())?;
     let herdr = PaneHost::of(ctx);
     let mailbox = Mailbox::resolve_in(&herdr, ctx).context(
         "horch spawn needs HORCH_WORKSPACE_ID set, or to run inside a herdr pane or a Herdr app terminal (HERDR_PANE_ID and HC_TERMINAL_ID are unset)",
@@ -788,7 +844,12 @@ fn record_failed_start(
 
 fn spawned_line(out: &SpawnOutcome) -> String {
     let (launch, role, pane) = (&out.plan.launch, &out.plan.execution.role, &out.pane);
-    let what = format!("{} {}", launch.teammate.agent, launch.model);
+    let alias = launch
+        .model_alias
+        .as_deref()
+        .map(|alias| format!(" ({alias})"))
+        .unwrap_or_default();
+    let what = format!("{} {}{alias}", launch.teammate.agent, launch.model);
     match &launch.session {
         SessionMode::Resume(id) => {
             format!("spawned {role} (pane {pane}): {what}, RESUMING session {id}")

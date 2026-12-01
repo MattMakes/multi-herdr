@@ -1,6 +1,6 @@
 ---
 name: debug
-description: Use when a test, build, runtime behavior, or integration fails unexpectedly and the cause is unknown.
+description: "Use when a test, build, command or run fails and you do not know why, a failure is intermittent, or your first fix did not work. Load before you edit code for it. Skip it and you patch a symptom."
 ---
 
 # Debug
