@@ -7,6 +7,7 @@ pub mod endpoint;
 mod fingerprint;
 mod process;
 mod reflex;
+pub mod semaphore;
 pub mod shared_local;
 mod tracker;
 
@@ -30,6 +31,7 @@ use cdp::{Cdp, CdpError};
 use coverage::Coverage;
 use endpoint::{Endpoint, EndpointProvider, SystemEndpoints};
 use process::ChromeProcess;
+use semaphore::{ContextPermit, ContextSemaphore};
 use tracker::PageTracker;
 
 const NAVIGATION_TIMEOUT: Duration = Duration::from_secs(30);
@@ -50,14 +52,54 @@ pub fn open_with(
     config: &BrowserConfig,
     endpoints: &dyn EndpointProvider,
 ) -> Result<Box<dyn Driver>, DriverError> {
-    Ok(Box::new(BrowserDriver::open(config, endpoints)?))
+    open_within(config, endpoints, &OpenLimits::process_wide()?)
+}
+
+pub fn open_within(
+    config: &BrowserConfig,
+    endpoints: &dyn EndpointProvider,
+    limits: &OpenLimits,
+) -> Result<Box<dyn Driver>, DriverError> {
+    Ok(Box::new(BrowserDriver::open(config, endpoints, limits)?))
 }
 
 pub fn open_shared(
     config: &BrowserConfig,
     websocket_url: &str,
 ) -> Result<Box<dyn Driver>, DriverError> {
-    Ok(Box::new(BrowserDriver::open_shared(config, websocket_url)?))
+    let limits = OpenLimits::process_wide()?;
+    Ok(Box::new(BrowserDriver::open_shared(
+        config,
+        websocket_url,
+        &limits,
+    )?))
+}
+
+#[derive(Clone)]
+pub struct OpenLimits {
+    pub contexts: ContextSemaphore,
+    pub connect_timeout: Duration,
+}
+
+impl OpenLimits {
+    pub fn process_wide() -> Result<OpenLimits, DriverError> {
+        Ok(OpenLimits {
+            contexts: ContextSemaphore::process_wide()?,
+            connect_timeout: CONNECT_TIMEOUT,
+        })
+    }
+
+    fn admit(&self) -> Admission {
+        Admission {
+            permit: Some(self.contexts.acquire()),
+            connect_timeout: self.connect_timeout,
+        }
+    }
+}
+
+struct Admission {
+    permit: Option<ContextPermit>,
+    connect_timeout: Duration,
 }
 
 enum Ownership {
@@ -85,6 +127,7 @@ pub struct BrowserDriver {
     coverage: Option<Coverage>,
     blocked_seen: usize,
     shut_down: bool,
+    permit: Option<ContextPermit>,
 }
 
 fn setup<E: std::fmt::Display>(context: &str) -> impl Fn(E) -> DriverError + '_ {
@@ -122,8 +165,10 @@ impl BrowserDriver {
     pub fn open(
         config: &BrowserConfig,
         endpoints: &dyn EndpointProvider,
+        limits: &OpenLimits,
     ) -> Result<BrowserDriver, DriverError> {
         let checked = check_config(config)?;
+        let admission = limits.admit();
         let (ownership, websocket_url, page_hint) = match endpoints.resolve(config)? {
             Endpoint::External(endpoint) => {
                 let (url, page_hint) = external_endpoint(&endpoint).map_err(DriverError::Setup)?;
@@ -141,7 +186,8 @@ impl BrowserDriver {
             }
             Endpoint::ProcessLocal(url) | Endpoint::Shared(url) => (Ownership::Isolated, url, None),
         };
-        let mut driver = BrowserDriver::connect(config, checked, ownership, &websocket_url)?;
+        let mut driver =
+            BrowserDriver::connect(config, checked, admission, ownership, &websocket_url)?;
         driver.attach(page_hint)?;
         driver.configure()?;
         Ok(driver)
@@ -150,10 +196,13 @@ impl BrowserDriver {
     pub fn open_shared(
         config: &BrowserConfig,
         websocket_url: &str,
+        limits: &OpenLimits,
     ) -> Result<BrowserDriver, DriverError> {
         let checked = check_config(config)?;
+        let admission = limits.admit();
+        let ownership = Ownership::Isolated;
         let mut driver =
-            BrowserDriver::connect(config, checked, Ownership::Isolated, websocket_url)?;
+            BrowserDriver::connect(config, checked, admission, ownership, websocket_url)?;
         driver.attach(None)?;
         driver.configure()?;
         Ok(driver)
@@ -162,10 +211,12 @@ impl BrowserDriver {
     fn connect(
         config: &BrowserConfig,
         (origin_url, boundary): (String, Boundary),
+        admission: Admission,
         ownership: Ownership,
         websocket_url: &str,
     ) -> Result<BrowserDriver, DriverError> {
-        let cdp = Cdp::connect(websocket_url, CONNECT_TIMEOUT).map_err(DriverError::Setup)?;
+        let cdp =
+            Cdp::connect(websocket_url, admission.connect_timeout).map_err(DriverError::Setup)?;
         Ok(BrowserDriver {
             config: config.clone(),
             cdp,
@@ -185,6 +236,7 @@ impl BrowserDriver {
             coverage: None,
             blocked_seen: 0,
             shut_down: false,
+            permit: admission.permit,
         })
     }
 
@@ -844,6 +896,7 @@ impl BrowserDriver {
                 let _ = std::fs::remove_dir_all(path);
             }
         }
+        self.permit = None;
     }
 
     fn release_call(
