@@ -1185,6 +1185,30 @@ mod line_reader_tests {
     }
 
     #[test]
+    fn antigravity_counts_tokens_across_three_model_steps() {
+        let steps = [
+            r#"{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-25T02:07:11Z","model":"gemini-3.8-flash-medium","input_tokens":100,"cache_read_tokens":0,"output_tokens":10}"#,
+            r#"{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-25T02:07:28Z","model":"gemini-3.8-flash-medium","input_tokens":20,"cache_read_tokens":90,"output_tokens":5}"#,
+            r#"{"step_index":6,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-25T02:07:39Z","model":"gemini-3.8-flash-medium","input_tokens":15,"cache_read_tokens":110,"output_tokens":8}"#,
+        ];
+        let (observations, _) = run(
+            |c, at, line, out| read_line("antigravity", false, c, at, line, out),
+            &steps,
+        );
+        let calls = usages(&observations);
+        let mut tokens = TokenClasses::default();
+        for call in &calls {
+            tokens.add(&call.tokens);
+        }
+        assert_eq!(calls.len(), 3);
+        assert_eq!(tokens.total(), 358);
+        assert_eq!(
+            (tokens.input, tokens.cache_read, tokens.output),
+            (135, 200, 23)
+        );
+    }
+
+    #[test]
     fn pi_line_roles_models_times_and_ids() {
         let line = r#"{"id":"e1","timestamp":"2026-09-20T12:00:00Z","message":{"role":"assistant","provider":"acme","model":"m1","usage":{"input":5,"output":2,"cacheWrite":9,"cacheWrite1h":4,"cacheRead":1}}}"#;
         let obs = pi(line);

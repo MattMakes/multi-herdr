@@ -161,7 +161,7 @@ fn host_warnings(ctx: &RuntimeContext, roster: &Roster) -> (Vec<String>, Vec<Str
     .chain(export_problem)
     .chain(broken_harness_warnings(&facts))
     .chain(reviewer_warnings(roster, &facts))
-    .chain(watchdog_blind_warnings(roster))
+    .chain(watchdog_blind_warnings(watchdog_capabilities(roster)))
     .chain(stale_skill_warnings(&ctx.paths.home))
     .chain(operator_effort_warnings(
         home,
@@ -380,13 +380,23 @@ fn reviewer_warnings(
         .collect()
 }
 
-fn watchdog_blind_warnings(roster: &Roster) -> Vec<String> {
-    let mut seen = Vec::new();
-    for t in roster.offered() {
+fn watchdog_capabilities(roster: &Roster) -> impl Iterator<Item = (HarnessKind, bool, bool)> + '_ {
+    roster.offered().into_iter().map(|t| {
         let kind = t.agent;
-        let blind = kind != HarnessKind::None
-            && !has_transcript(kind)
-            && Agent::of_harness(kind.as_str()).is_none();
+        (
+            kind,
+            Agent::of_harness(kind.as_str()).is_some(),
+            has_transcript(kind),
+        )
+    })
+}
+
+fn watchdog_blind_warnings(
+    harnesses: impl IntoIterator<Item = (HarnessKind, bool, bool)>,
+) -> Vec<String> {
+    let mut seen = Vec::new();
+    for (kind, has_timer, has_transcript) in harnesses {
+        let blind = kind != HarnessKind::None && !has_timer && !has_transcript;
         if blind && !seen.contains(&kind) {
             seen.push(kind);
         }
@@ -1758,8 +1768,16 @@ mod tests {
                 .any(|t| t.agent == HarnessKind::Antigravity),
             "the builtin roster offers an antigravity teammate"
         );
-        let warnings = watchdog_blind_warnings(&r);
+        let warnings = watchdog_blind_warnings(watchdog_capabilities(&r));
         assert!(warnings.is_empty(), "{warnings:?}");
+    }
+
+    #[test]
+    fn a_harness_with_no_timer_and_no_transcript_is_a_doctor_warning() {
+        let warnings = watchdog_blind_warnings([(HarnessKind::Antigravity, false, false)]);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0]
+            .contains("harness antigravity has no timer format and no transcript lookup"));
     }
 
     #[test]
