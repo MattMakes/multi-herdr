@@ -83,7 +83,7 @@ pub enum InvocationBody {
     Rhythm {
         weekdays: Vec<String>,
         hours: Vec<String>,
-        counts: [[u64; 24]; 7],
+        counts: Vec<[u64; 24]>,
     },
     Rows {
         limit: usize,

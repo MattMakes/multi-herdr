@@ -175,6 +175,7 @@ fn the_window_includes_from_and_excludes_to() {
         event("2026-12-01T12:59:59Z", "r1", None),
         event("2026-12-01T13:00:00Z", "r1", None),
         event("soon", "r1", None),
+        event("", "r1", None),
     ];
     let got = series(&events, &hours(Metric::Events));
     assert_eq!(got["series"][0]["values"], json!([1, 0, 1]));
