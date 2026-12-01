@@ -48,6 +48,7 @@ pub fn config(origin: &str) -> BrowserConfig {
         remote_debugger: None,
         create_target: false,
         chrome: None,
+        own_chrome: true,
     }
 }
 

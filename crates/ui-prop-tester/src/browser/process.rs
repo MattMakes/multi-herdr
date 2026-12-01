@@ -74,6 +74,9 @@ pub fn find_chrome(explicit: Option<&Path>) -> Option<PathBuf> {
     None
 }
 
+pub const NO_CHROME: &str =
+    "no Chromium found; install Google Chrome or Chromium, or pass --chrome <FILE>";
+
 pub struct ChromeProcess {
     child: Option<Child>,
     profile: Option<TempDir>,
@@ -82,10 +85,8 @@ pub struct ChromeProcess {
 
 impl ChromeProcess {
     pub fn launch(config: &BrowserConfig) -> Result<ChromeProcess, String> {
-        let executable = find_chrome(config.chrome.as_deref()).ok_or_else(|| {
-            "no Chromium found; install Google Chrome or Chromium, or pass --chrome <FILE>"
-                .to_string()
-        })?;
+        let executable =
+            find_chrome(config.chrome.as_deref()).ok_or_else(|| NO_CHROME.to_string())?;
         let profile = tempfile::Builder::new()
             .prefix("ui-prop-tester-profile-")
             .tempdir()
@@ -181,6 +182,10 @@ impl ChromeProcess {
                 }
             }
         }
+    }
+
+    pub fn is_running(&mut self) -> bool {
+        !self.wait_for_exit(Duration::ZERO)
     }
 
     pub fn wait_for_exit(&mut self, timeout: Duration) -> bool {

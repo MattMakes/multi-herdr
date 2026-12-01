@@ -3,9 +3,11 @@ mod boundary;
 mod cdp;
 mod cookies;
 mod coverage;
+pub mod endpoint;
 mod fingerprint;
 mod process;
 mod reflex;
+pub mod shared_local;
 mod tracker;
 
 use std::collections::HashMap;
@@ -26,6 +28,7 @@ pub use process::find_chrome;
 
 use cdp::{Cdp, CdpError};
 use coverage::Coverage;
+use endpoint::{Endpoint, EndpointProvider, SystemEndpoints};
 use process::ChromeProcess;
 use tracker::PageTracker;
 
@@ -40,7 +43,14 @@ const FRAME_SCRIPT: &str = "new Promise((resolve) => { let done = false; const f
 const DEFAULT_PERMISSIONS: &[&str] = &["localNetworkAccess", "localNetwork", "loopbackNetwork"];
 
 pub fn open(config: &BrowserConfig) -> Result<Box<dyn Driver>, DriverError> {
-    Ok(Box::new(BrowserDriver::open(config)?))
+    open_with(config, &SystemEndpoints::from_env())
+}
+
+pub fn open_with(
+    config: &BrowserConfig,
+    endpoints: &dyn EndpointProvider,
+) -> Result<Box<dyn Driver>, DriverError> {
+    Ok(Box::new(BrowserDriver::open(config, endpoints)?))
 }
 
 pub fn open_shared(
@@ -109,11 +119,14 @@ fn external_endpoint(endpoint: &str) -> Result<(String, Option<String>), String>
 }
 
 impl BrowserDriver {
-    pub fn open(config: &BrowserConfig) -> Result<BrowserDriver, DriverError> {
+    pub fn open(
+        config: &BrowserConfig,
+        endpoints: &dyn EndpointProvider,
+    ) -> Result<BrowserDriver, DriverError> {
         let checked = check_config(config)?;
-        let (ownership, websocket_url, page_hint) = match &config.remote_debugger {
-            Some(endpoint) => {
-                let (url, page_hint) = external_endpoint(endpoint).map_err(DriverError::Setup)?;
+        let (ownership, websocket_url, page_hint) = match endpoints.resolve(config)? {
+            Endpoint::External(endpoint) => {
+                let (url, page_hint) = external_endpoint(&endpoint).map_err(DriverError::Setup)?;
                 let ownership = if config.create_target {
                     Ownership::Isolated
                 } else {
@@ -121,11 +134,12 @@ impl BrowserDriver {
                 };
                 (ownership, url, page_hint)
             }
-            None => {
+            Endpoint::OwnChrome => {
                 let process = ChromeProcess::launch(config).map_err(DriverError::Setup)?;
                 let url = process.websocket_url.clone();
                 (Ownership::Launched(process), url, None)
             }
+            Endpoint::ProcessLocal(url) | Endpoint::Shared(url) => (Ownership::Isolated, url, None),
         };
         let mut driver = BrowserDriver::connect(config, checked, ownership, &websocket_url)?;
         driver.attach(page_hint)?;

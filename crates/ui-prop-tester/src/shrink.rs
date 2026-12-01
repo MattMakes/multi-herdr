@@ -52,6 +52,14 @@ impl Search<'_> {
     }
 }
 
+fn replay_target(kind: DriverKind, input: &Trace, args: &ShrinkArgs) -> Result<Target, String> {
+    let mut target = Target::from_header(kind, &input.header.target)?;
+    if let Target::Browser(config) = &mut target {
+        config.own_chrome = args.own_chrome;
+    }
+    Ok(target)
+}
+
 pub fn run(
     kind: DriverKind,
     args: &ShrinkArgs,
@@ -85,7 +93,7 @@ pub fn run(
             ),
         );
     }
-    let target = match Target::from_header(kind, &input.header.target) {
+    let target = match replay_target(kind, &input, args) {
         Ok(target) => target,
         Err(message) => return fail(io, &message),
     };
