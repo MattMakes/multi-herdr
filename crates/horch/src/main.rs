@@ -571,6 +571,12 @@ enum ToolCommand {
         check: bool,
     },
 
+    /// The one headless Chrome that every run on this machine shares.
+    Browser {
+        #[command(subcommand)]
+        command: cmd::browser::BrowserCommand,
+    },
+
     /// Self-verifying checks of the machinery. Run these after installing.
     Smoke {
         #[command(subcommand)]
@@ -1170,6 +1176,7 @@ impl ToolCommand {
             ToolCommand::Doctor { clean } => done(cmd::doctor::doctor(ctx, clean)),
             ToolCommand::Install { dir } => done(cmd::install::install(ctx, dir.as_deref())),
             ToolCommand::SelfUpdate { check } => cmd::selfupdate::self_update(ctx, check),
+            ToolCommand::Browser { command } => done(cmd::browser::run(ctx, command)),
             ToolCommand::Smoke { command } => cmd::smoke::run(ctx, command),
             ToolCommand::Worker { role } => cmd::worker::worker(ctx, &role),
             ToolCommand::PaneLaunch {

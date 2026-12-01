@@ -64,6 +64,7 @@ open first.
 | `project_notes` | durable project facts (`horch note --fact`) and the host line of every brief | `crates/horch-core/src/project_notes.rs` |
 | `taskledger` | the SQLite task ledger (`horch ledger`): runs, tasks, claims, workers, the watchdog, the finish steps, deterministic stop, the import of old JSON ledgers, the worktree triage of parked worktrees (`taskledger/triage/`) | `crates/horch-core/src/taskledger/mod.rs`, `crates/horch-core/src/taskledger/finish/mod.rs` |
 | `compaction` | context windows, thresholds, row states and the compaction job | `crates/horch-core/src/compaction/policy.rs`, `crates/horch-core/src/compaction/job.rs` |
+| `browser` | the one shared headless Chrome of the machine: `<state root>/browser/`, the `BrowserRuntime` seam, start and verification, status | `crates/horch-core/src/browser/endpoint.rs`, `crates/horch-core/src/browser/mod.rs` |
 | `workspace` | the `PaneHost` handle (`herdr` and `hc` + `herdr-app` clients), bounded CLI command runner, spawn placement, layout, tiling and balancing | `crates/horch-core/src/workspace/host.rs`, `crates/horch-core/src/workspace/herdr.rs`, `crates/horch-core/src/workspace/hc.rs`, `crates/horch-core/src/workspace/exec.rs`, `crates/horch-core/src/workspace/place.rs`, `crates/horch-core/src/workspace/tile.rs` |
 | `telemetry` | live per-pane token telemetry and the collector | `crates/horch-core/src/telemetry/collect.rs`, `crates/horch-core/src/telemetry/readers.rs` |
 | `usage` | what a run cost, read back from each harness's own records | `crates/horch-core/src/usage.rs` |
@@ -84,6 +85,7 @@ in `harness/capabilities.rs`.
 |---|---|
 | `agentlist.rs` | `horch agent-list` |
 | `balancecmd.rs` | `horch balance` |
+| `browser.rs` | `horch browser endpoint`, `status` (the shared headless Chrome) |
 | `channel.rs` | `horch channel serve` (hidden; the worker-report channel relay, an MCP stdio server) |
 | `compact.rs` | `horch compact` |
 | `context.rs` | `horch context` |

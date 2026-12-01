@@ -142,6 +142,29 @@ pub struct Settings {
     pub update_timeout: Duration,
     pub update_cooldown_days: u32,
     pub faults: Faults,
+    pub browser: BrowserSettings,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrowserSettings {
+    pub idle_timeout: Duration,
+    pub poll: Duration,
+    pub guard_limit: usize,
+}
+
+impl BrowserSettings {
+    fn from_env(env: &dyn EnvSource) -> BrowserSettings {
+        let number = |key: &str| env.var(key).and_then(|v| v.trim().parse::<u64>().ok());
+        BrowserSettings {
+            idle_timeout: Duration::from_secs(
+                number("HORCH_BROWSER_IDLE_TIMEOUT_SECS").unwrap_or(600),
+            ),
+            poll: Duration::from_millis(number("HORCH_BROWSER_POLL_MS").unwrap_or(15_000)),
+            guard_limit: number("HORCH_BROWSER_GUARD_LIMIT")
+                .and_then(|n| usize::try_from(n).ok())
+                .unwrap_or(3),
+        }
+    }
 }
 
 pub(crate) const DEFAULT_UPDATE_TIMEOUT: Duration = Duration::from_millis(180_000);
@@ -345,6 +368,7 @@ impl RuntimeContext {
                 .and_then(|days| days.trim().parse::<u32>().ok())
                 .unwrap_or(crate::harness::cooldown::DEFAULT_DAYS),
             faults: Faults::parse(env.var("HORCH_FAULT").as_deref()),
+            browser: BrowserSettings::from_env(env),
         };
 
         Ok(RuntimeContext {
@@ -369,6 +393,16 @@ impl RuntimeContext {
             self.inherited.path.as_deref(),
             self.inherited.pathext.as_deref(),
         );
+    }
+
+    pub(crate) fn chrome_bin(&self) -> Option<PathBuf> {
+        let local_app_data = self.inherited.local_app_data.as_deref();
+        super::bins::chrome_bin(
+            &self.bins.overrides,
+            &super::bins::chrome_installs(&self.paths.home, local_app_data),
+            self.inherited.path.as_deref(),
+            self.inherited.pathext.as_deref(),
+        )
     }
 
     pub fn prepend_own_dir_to_path(&mut self) -> Option<OsString> {
@@ -504,7 +538,7 @@ mod tests {
             ctx.bins.harness.herdr_app,
             PathBuf::from("/fake/HORCH_HERDR_APP_BIN")
         );
-        assert_eq!(ctx.bins.overrides.env_pairs().len(), 12);
+        assert_eq!(ctx.bins.overrides.env_pairs().len(), 13);
 
         let s = &ctx.settings;
         assert_eq!(s.now, crate::clock::parse("2026-09-28T18:00:00Z"));

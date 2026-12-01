@@ -32,12 +32,14 @@ pub struct BinOverrides {
     pub ollama: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chrome: Option<PathBuf>,
 }
 
 type Slot = fn(&mut BinOverrides) -> &mut Option<PathBuf>;
 
 impl BinOverrides {
-    const SLOTS: [(&'static str, Slot); 12] = [
+    const SLOTS: [(&'static str, Slot); 13] = [
         ("HORCH_CLAUDE_BIN", |o| &mut o.claude),
         ("HORCH_CODEX_BIN", |o| &mut o.codex),
         ("HORCH_OPENCODE_BIN", |o| &mut o.opencode),
@@ -50,13 +52,14 @@ impl BinOverrides {
         ("HORCH_SQLITE3_BIN", |o| &mut o.sqlite3),
         ("HORCH_OLLAMA_BIN", |o| &mut o.ollama),
         ("HORCH_GIT_BIN", |o| &mut o.git),
+        ("HORCH_CHROME_BIN", |o| &mut o.chrome),
     ];
 
     #[cfg(test)]
-    pub(crate) const VARS: [&'static str; 12] = {
-        let mut names = [""; 12];
+    pub(crate) const VARS: [&'static str; 13] = {
+        let mut names = [""; 13];
         let mut i = 0;
-        while i < 12 {
+        while i < 13 {
             names[i] = Self::SLOTS[i].0;
             i += 1;
         }
@@ -214,6 +217,54 @@ pub fn git_bin(o: &BinOverrides) -> PathBuf {
     or_default(&o.git, "git")
 }
 
+const CHROME_INSTALLS: [&str; 10] = [
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+    "/opt/google/chrome/chrome",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "/snap/bin/chromium",
+    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+];
+
+const CHROME_NAMES: [&str; 5] = [
+    "google-chrome",
+    "google-chrome-stable",
+    "chromium",
+    "chromium-browser",
+    "chrome",
+];
+
+pub(crate) fn chrome_installs(home: &Path, local_app_data: Option<&Path>) -> Vec<PathBuf> {
+    let user = home.join("Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
+    let local = local_app_data.map(|d| d.join("Google/Chrome/Application/chrome.exe"));
+    CHROME_INSTALLS
+        .iter()
+        .map(PathBuf::from)
+        .chain([user])
+        .chain(local)
+        .collect()
+}
+
+pub(crate) fn chrome_bin(
+    o: &BinOverrides,
+    installs: &[PathBuf],
+    path: Option<&OsStr>,
+    pathext: Option<&str>,
+) -> Option<PathBuf> {
+    o.chrome
+        .clone()
+        .or_else(|| installs.iter().find(|p| p.is_file()).cloned())
+        .or_else(|| {
+            CHROME_NAMES
+                .iter()
+                .find_map(|name| process::which(path, pathext, name))
+        })
+}
+
 pub const BLENDER_APP: Option<&str> = if cfg!(target_os = "macos") {
     Some("/Applications/Blender.app/Contents/MacOS/Blender")
 } else {
@@ -278,6 +329,33 @@ mod tests {
         assert_eq!(b.hc, PathBuf::from("hc"));
         assert_eq!(b.herdr_app, PathBuf::from("herdr-app"));
         assert_eq!(b.git, PathBuf::from("git"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn chrome_is_the_override_then_an_install_then_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let on_path = tmp.path().join("chromium");
+        std::fs::write(&on_path, "#!/bin/sh\n").unwrap();
+        process::make_executable(&on_path).unwrap();
+        let installed = tmp.path().join("Google Chrome");
+        std::fs::write(&installed, "").unwrap();
+        let path = std::env::join_paths([tmp.path()]).unwrap();
+        let installs = [tmp.path().join("absent"), installed.clone()];
+        let none = BinOverrides::default();
+        let env = MapEnv::new("/").with("HORCH_CHROME_BIN", "/custom/chrome");
+        let set = BinOverrides::from_env(&env);
+
+        assert_eq!(
+            chrome_bin(&set, &installs, Some(&path), None),
+            Some(PathBuf::from("/custom/chrome"))
+        );
+        assert_eq!(
+            chrome_bin(&none, &installs, Some(&path), None),
+            Some(installed)
+        );
+        assert_eq!(chrome_bin(&none, &[], Some(&path), None), Some(on_path));
+        assert_eq!(chrome_bin(&none, &[], None, None), None);
     }
 
     #[cfg(unix)]
