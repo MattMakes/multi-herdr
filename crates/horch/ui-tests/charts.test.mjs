@@ -1,0 +1,397 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import * as charts from '../ui/charts.js';
+import * as format from '../ui/format.js';
+import * as tables from '../ui/tables.js';
+
+const HOSTILE = '<script>alert("x")</script>';
+const DAY = 86400000;
+const NOW = Date.parse('2026-12-01T18:00:00Z');
+const iso = time => new Date(time).toISOString();
+const days = count => Array.from({ length: count }, (_, i) => iso(Date.parse('2026-11-01T00:00:00Z') + i * DAY));
+const count = (markup, pattern) => (markup.match(pattern) ?? []).length;
+
+function assertClean(markup) {
+  assert.equal(typeof markup, 'string');
+  assert.doesNotMatch(markup, /NaN|Infinity|undefined|\[object/);
+  assert.doesNotMatch(markup, /<script|\sstyle=|\son[a-z]+=/i);
+}
+
+function assertActionableMarks(markup) {
+  for (const [tag] of markup.matchAll(/<(?:path|rect|circle|g|text)\b[^>]*data-(?:filter|session|teammate-drawer)=[^>]*>/g)) {
+    for (const attribute of ['tabindex="0"', 'data-tip="', 'aria-label="']) assert.ok(tag.includes(attribute), `${attribute} missing in ${tag}`);
+  }
+}
+
+const seriesOf = (groups, buckets, value) => ({
+  metric: 'cost', bucket: '1d', buckets: days(buckets),
+  series: groups.map((key, i) => ({ key, values: days(buckets).map((_, j) => value(i, j)), total: 1, unpriced_events: 0 }))
+});
+const NORMAL_SERIES = seriesOf(['opus', 'sonnet'], 5, (i, j) => 1 + i + j);
+const EMPTY_SERIES = { metric: 'cost', bucket: '1d', buckets: [], series: [] };
+const ONE_POINT_SERIES = seriesOf(['opus'], 1, () => 2);
+const ZERO_SERIES = seriesOf(['opus', 'sonnet'], 4, () => 0);
+const WIDE_SERIES = seriesOf(Array.from({ length: 25 }, (_, i) => `mate-${i}`), 3, (i, j) => i + j);
+const GAP_SERIES = { ...EMPTY_SERIES, buckets: days(3), series: [{ key: 'opus', values: [1, null] }] };
+
+const WINDOW = { name: '7d', minutes: 10080, scope_model: null, used: 0.79, resets_at: iso(NOW + 2 * DAY) };
+const HISTORY = [
+  { ts: iso(NOW - 4 * DAY), pool: 'claude', window: '7d', scope_model: null, used: 0.2, source: 'get_usage' },
+  { ts: iso(NOW - 2 * DAY), pool: 'claude', window: '7d', scope_model: null, used: 0.5, source: 'get_usage' },
+  { ts: iso(NOW - DAY), pool: 'claude', window: '7d', scope_model: null, used: 0.79, source: 'manual', action: 'set' }
+];
+const burn = (window, entries = HISTORY, pool = 'claude') => charts.burnChart({ pool, window, entries, now: NOW });
+
+const session = (id, start, minutes, extra = {}) => ({
+  record_id: id, role: `${id}-1`, teammate: 'opus', started_at: start, minutes, cost_usd: 2, unpriced_events: 0, ...extra
+});
+const turn = (index, extra = {}) => ({
+  index, subagent: false, cost_usd: 0.1, cumulative_cost_usd: index * 0.1, context_tokens: index * 1000,
+  ts: iso(NOW + index * 60000), unpriced: false,
+  tokens: { input: 10, cache_write_5m: 5, cache_write_1h: 7, cache_read: 100, output: 40, reasoning: 20 }, ...extra
+});
+const TURNS = [turn(1), turn(2, { subagent: true, context_tokens: null }), turn(3)];
+const CONTEXT = { current_tokens: 3000, threshold: 300000, compactions: [{ at: iso(NOW + 150000), pre_tokens: 9000, post_tokens: 100 }] };
+const LINKS = [
+  { requested: 'opus', target: 'opus', outcome: 'spawned', count: 8 },
+  { requested: 'opus', target: 'codex-sol', outcome: 'substituted', count: 2 },
+  { requested: 'sonnet', target: 'refused', outcome: 'refused', count: 1 }
+];
+const rhythm = value => ({
+  weekdays: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+  hours: Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0')),
+  counts: Array.from({ length: 7 }, () => Array(24).fill(value))
+});
+const PIVOT = {
+  by: ['teammate', 'project'], row_keys: ['opus', 'sonnet'], col_keys: ['/x/a'],
+  cells: [{ row: 'opus', col: '/x/a', cost_usd: 4, records: 2, unpriced_events: 1 }]
+};
+
+const CASES = {
+  streamGraph: {
+    draw: data => charts.streamGraph(data, { key: 'teammate' }),
+    inputs: { normal: NORMAL_SERIES, empty: EMPTY_SERIES, 'one point': ONE_POINT_SERIES, zeros: ZERO_SERIES, 'many groups': WIDE_SERIES, gaps: GAP_SERIES }
+  },
+  stackedBars: {
+    draw: data => charts.stackedBars(data, { key: 'teammate' }),
+    inputs: { normal: NORMAL_SERIES, empty: EMPTY_SERIES, 'one point': ONE_POINT_SERIES, zeros: ZERO_SERIES, 'many groups': WIDE_SERIES, gaps: GAP_SERIES, pivot: PIVOT }
+  },
+  lineChart: {
+    draw: data => charts.lineChart(data, { key: 'teammate', endLabels: true }),
+    inputs: { normal: NORMAL_SERIES, empty: EMPTY_SERIES, 'one point': ONE_POINT_SERIES, zeros: ZERO_SERIES, 'many groups': WIDE_SERIES, gaps: GAP_SERIES, pivot: PIVOT }
+  },
+  heatMap: {
+    draw: data => charts.heatMap(data, { key: 'teammate' }),
+    inputs: { normal: PIVOT, empty: { row_keys: [], col_keys: [], cells: [] }, 'one point': { ...PIVOT, row_keys: ['opus'] }, series: NORMAL_SERIES, zeros: ZERO_SERIES }
+  },
+  rhythmHeat: {
+    draw: charts.rhythmHeat,
+    inputs: { normal: rhythm(3), empty: { weekdays: [], hours: [], counts: [] }, 'one point': { ...rhythm(0), counts: [[4]] }, zeros: rhythm(0) }
+  },
+  spendCalendar: {
+    draw: charts.spendCalendar,
+    inputs: { normal: seriesOf(['a'], 35, (_, j) => j), empty: EMPTY_SERIES, 'one point': ONE_POINT_SERIES, zeros: ZERO_SERIES, long: seriesOf(['a'], 36, () => 1) }
+  },
+  flowChart: {
+    draw: links => charts.flowChart({ links }),
+    inputs: { normal: LINKS, empty: [], 'one point': LINKS.slice(0, 1), zeros: [{ ...LINKS[0], count: 0 }], 'many groups': Array.from({ length: 25 }, (_, i) => ({ requested: `m${i}`, target: `m${i}`, outcome: 'spawned', count: 1 })) }
+  },
+  burnChart: {
+    draw: ({ window, entries }) => burn(window, entries),
+    inputs: {
+      normal: { window: WINDOW, entries: HISTORY }, empty: { window: WINDOW, entries: [] }, 'one point': { window: WINDOW, entries: HISTORY.slice(0, 1) },
+      'past reset': { window: { ...WINDOW, resets_at: iso(NOW - DAY) }, entries: HISTORY }, 'no reset': { window: { ...WINDOW, resets_at: null }, entries: HISTORY },
+      'no minutes': { window: { ...WINDOW, minutes: 0 }, entries: HISTORY }, 'just started': { window: { ...WINDOW, resets_at: iso(NOW + 7 * DAY) }, entries: [] },
+      zeros: { window: { ...WINDOW, used: 0 }, entries: [] }, full: { window: { ...WINDOW, used: 1 }, entries: HISTORY }
+    }
+  },
+  timeline: {
+    draw: rows => charts.timeline(rows, '2026-12-01'),
+    inputs: { normal: [session('a', '2026-12-01T10:00:00Z', 30), session('b', '2026-12-01T11:00:00Z', 90)], empty: [], 'one point': [session('a', '2026-12-01T10:00:00Z', 0)], zeros: [session('a', '2026-12-01T10:00:00Z', 0, { cost_usd: 0 })] }
+  },
+  brushContour: {
+    draw: data => charts.brushContour(data, { from: NOW - 35 * DAY, to: NOW, selection: [NOW - DAY, NOW] }),
+    inputs: { normal: NORMAL_SERIES, empty: EMPTY_SERIES, 'one point': ONE_POINT_SERIES, zeros: ZERO_SERIES }
+  },
+  turnTokens: { draw: charts.turnTokens, inputs: { normal: TURNS, empty: [], 'one point': TURNS.slice(0, 1) } },
+  cumulativeCost: { draw: charts.cumulativeCost, inputs: { normal: TURNS, empty: [], 'one point': TURNS.slice(0, 1) } },
+  contextSize: {
+    draw: ({ turns, context }) => charts.contextSize(turns, context),
+    inputs: {
+      normal: { turns: TURNS, context: CONTEXT }, empty: { turns: [], context: CONTEXT }, 'one point': { turns: TURNS.slice(0, 1), context: CONTEXT },
+      'null context': { turns: TURNS, context: null }, 'no threshold': { turns: TURNS, context: { current_tokens: null, threshold: null } },
+      'subagents only': { turns: [TURNS[1]], context: CONTEXT }
+    }
+  },
+  tickTiming: {
+    draw: charts.tickTiming,
+    inputs: { normal: [{ ts: iso(NOW), total_ms: 14, phases: { read: 4, build: 3 } }, { ts: iso(NOW + 2000), total_ms: 10, phases: {} }], empty: [], 'one point': [{ ts: iso(NOW), total_ms: 14 }] }
+  },
+  gauge: { draw: reading => charts.gauge('claude', reading), inputs: { normal: { used: 0.79, state: 'tight' }, empty: null, 'one point': { used: 0, state: 'ok' }, 'no used': { used: null, state: 'unknown' } } },
+  sparkline: { draw: values => charts.sparkline(values, 'opus'), inputs: { normal: [1, 2, 3], empty: [], 'one point': [4], zeros: [0, 0] } },
+  trendCard: { draw: values => charts.trendCard('opus', values, 3), inputs: { normal: [1, 2], empty: [], 'one point': [1] } },
+  flowList: { draw: charts.flowList, inputs: { normal: LINKS, empty: [], 'one point': LINKS.slice(0, 1), zeros: [{ ...LINKS[0], count: 0 }] } },
+  legend: { draw: groups => charts.legend(groups, { key: 'teammate' }), inputs: { normal: ['opus', 'sonnet'], empty: [], 'one point': ['opus'] } }
+};
+
+for (const [name, { draw, inputs }] of Object.entries(CASES)) {
+  for (const [label, input] of Object.entries(inputs)) {
+    test(`${name} draws ${label} input`, () => {
+      const markup = draw(input);
+      assertClean(markup);
+      assertActionableMarks(markup);
+    });
+  }
+}
+
+const HOSTILE_CASES = {
+  streamGraph: () => charts.streamGraph(seriesOf([HOSTILE], 2, () => 1), { key: 'teammate' }),
+  stackedBars: () => charts.stackedBars(seriesOf([HOSTILE], 2, () => 1), { key: HOSTILE }),
+  lineChart: () => charts.lineChart(seriesOf([HOSTILE], 2, () => 1), { endLabels: true }),
+  heatMap: () => charts.heatMap({ ...PIVOT, row_keys: [HOSTILE], col_keys: [HOSTILE] }, { key: 'teammate' }),
+  rhythmHeat: () => charts.rhythmHeat({ ...rhythm(1), weekdays: [HOSTILE] }),
+  flowChart: () => charts.flowChart({ links: [{ requested: HOSTILE, target: HOSTILE, outcome: 'spawned', count: 1 }] }),
+  burnChart: () => burn({ ...WINDOW, name: HOSTILE }, HISTORY, HOSTILE),
+  timeline: () => charts.timeline([session(HOSTILE, '2026-12-01T10:00:00Z', 5, { teammate: HOSTILE })], '2026-12-01'),
+  tickTiming: () => charts.tickTiming([{ ts: iso(NOW), total_ms: 1, phases: { [HOSTILE]: 1 } }]),
+  gauge: () => charts.gauge(HOSTILE, { used: 0.1, state: HOSTILE }),
+  sparkline: () => charts.sparkline([1], HOSTILE),
+  trendCard: () => charts.trendCard(HOSTILE, [1], 1),
+  flowList: () => charts.flowList([{ requested: 'a', target: HOSTILE, outcome: 'spawned', count: 1 }]),
+  legend: () => charts.legend([HOSTILE], { key: 'teammate' }),
+  table: () => tables.table(HOSTILE, [{ label: HOSTILE, value: row => row.a, live: HOSTILE }], [{ a: HOSTILE }], { rowId: row => row.a, rowAttrs: row => tables.rowFilter('teammate', row.a) }),
+  badge: () => tables.badge(HOSTILE),
+  emptyState: () => format.emptyState(HOSTILE)
+};
+
+for (const [name, draw] of Object.entries(HOSTILE_CASES)) {
+  test(`${name} escapes a script label`, () => {
+    const markup = draw();
+    assertClean(markup);
+    assert.match(markup, /&lt;script&gt;/);
+  });
+}
+
+test('empty series show the empty state', () => {
+  assert.equal(charts.streamGraph(EMPTY_SERIES, {}), format.emptyState());
+  assert.equal(charts.flowChart({ links: [] }), format.emptyState());
+  assert.equal(tables.table('t', [{ label: 'A', value: row => row.a }], []), format.emptyState());
+});
+
+test('a stream layer filters by its group and keeps 1 tip per bucket', () => {
+  const markup = charts.streamGraph(NORMAL_SERIES, { key: 'teammate', roster: ['opus', 'sonnet'] });
+  assert.equal(count(markup, /class="stream-layer"/g), 2);
+  assert.match(markup, /data-filter="teammate" data-value="opus"/);
+  const tips = JSON.parse(markup.match(/data-stream-tips="([^"]*)"/)[1].replaceAll('&quot;', '"'));
+  assert.equal(tips.length, 5);
+  assert.equal(tips[0], 'Nov 1 · opus · $1.00');
+});
+
+test('2 stream graphs on 1 page can use different gradient ids', () => {
+  assert.match(charts.streamGraph(NORMAL_SERIES, { id: 'drawer' }), /url\(#drawer-0\)/);
+});
+
+test('stacked bars sum each bucket to the height of the tallest', () => {
+  const markup = charts.stackedBars(seriesOf(['a', 'b'], 1, () => 5), {});
+  const heights = [...markup.matchAll(/<rect[^>]* height="([\d.]+)"/g)].map(match => Number(match[1]));
+  assert.deepEqual(heights, [149.5, 149.5]);
+});
+
+test('a pivot filters bars by column and lists row labels', () => {
+  const markup = charts.stackedBars(PIVOT, { key: 'project', label: () => 'a' });
+  assert.match(markup, /data-filter="project" data-value="\/x\/a"/);
+  assert.match(markup, />opus<\/text>/);
+});
+
+test('a label formatter changes the text and keeps the raw filter value', () => {
+  const markup = charts.legend(['/x/multi-herdr'], { key: 'project', label: () => 'multi-herdr' });
+  assert.match(markup, /data-value="\/x\/multi-herdr"/);
+  assert.match(markup, /multi-herdr<\/button>/);
+});
+
+test('21 teammates get 21 colors and the color does not depend on the chart', () => {
+  const roster = Array.from({ length: 21 }, (_, i) => `mate-${i}`);
+  assert.equal(new Set(roster.map(name => format.colorClass(name, roster))).size, 21);
+  assert.equal(format.colorClass('mate-3', roster), format.colorClass('mate-3', roster.toReversed()));
+  assert.match(format.colorClass('not-in-roster', roster), /^c(?:1?\d|20)$/);
+  assert.equal(format.colorClass('not-in-roster', roster), format.colorClass('not-in-roster', []));
+  const pool = format.colorClass('opus', ['opus', 'sonnet']);
+  const markup = charts.stackedBars(seriesOf(['sonnet', 'opus'], 1, () => 1), { key: 'teammate', roster: ['opus', 'sonnet'] });
+  assert.ok(markup.includes(`<span class="swatch ${pool}"></span>opus`));
+});
+
+test('the gauge draws the used fraction and a dash without a signal', () => {
+  assert.match(charts.gauge('claude', { used: 0.79, state: 'tight' }), /stroke="var\(--tight\)"[^>]*stroke-dasharray="79 100"/);
+  assert.match(charts.gauge('claude', { used: 0.79, state: 'tight' }), />79%</);
+  assert.match(charts.gauge('local', null), />—</);
+  assert.match(charts.gauge('x', { used: 0.1, state: 'new-state' }), /var\(--unknown\)/);
+});
+
+test('the calendar shows 35 days and filters by date', () => {
+  const markup = charts.spendCalendar(seriesOf(['a', 'b'], 36, () => 2));
+  assert.equal(count(markup, /<rect/g), 35);
+  assert.match(markup, /data-filter="date" data-value="2026-12-06"/);
+  assert.match(markup, /2026-12-06 · \$4\.00/);
+  assert.doesNotMatch(markup, /2026-11-01/);
+});
+
+test('a rhythm cell filters by hour and weekday', () => {
+  const markup = charts.rhythmHeat(rhythm(2));
+  assert.equal(count(markup, /<rect/g), 168);
+  assert.match(markup, /data-filter="hour" data-value="9" data-weekday="1"/);
+});
+
+test('a series heat map filters by the series key', () => {
+  assert.match(charts.heatMap(NORMAL_SERIES, { key: 'teammate' }), /data-filter="teammate" data-value="opus"/);
+});
+
+test('the flow separates teammates from outcomes', () => {
+  const markup = charts.flowChart({ links: LINKS });
+  assert.match(markup, /data-filter="requested" data-value="opus"/);
+  assert.match(markup, /data-filter="ran_as" data-value="codex-sol"/);
+  assert.match(markup, /data-filter="outcome" data-value="refused"/);
+});
+
+test('a teammate named refused stays a teammate in the flow', () => {
+  const markup = charts.flowChart({ links: [{ requested: 'refused', target: 'refused', outcome: 'spawned', count: 1 }] });
+  assert.match(markup, /data-filter="ran_as" data-value="refused"/);
+  assert.doesNotMatch(markup, /data-filter="outcome"/);
+});
+
+test('the burn-down draws each line, the manual step and the reset guide', () => {
+  const markup = burn(WINDOW);
+  for (const part of ['data-line="ideal"', 'data-line="actual"', 'data-line="forecast"', 'data-line="reset"', 'data-line="override"']) assert.ok(markup.includes(part), part);
+  assert.match(markup, /Manual override · 50\.0% → 79\.0%/);
+});
+
+test('the burn-down ignores other windows, scopes and pools', () => {
+  const others = [{ ...HISTORY[2], window: '5h' }, { ...HISTORY[2], scope_model: 'fable' }, { ...HISTORY[2], pool: 'codex' }];
+  assert.doesNotMatch(burn(WINDOW, others), /data-line="override"/);
+});
+
+test('the burn-down has no forecast after the reset or without a reset time', () => {
+  for (const resets_at of [iso(NOW - DAY), null, 'not a date']) assert.doesNotMatch(burn({ ...WINDOW, resets_at }), /data-line="forecast"/);
+});
+
+test('the forecast stops at 100%', () => {
+  const path = burn(WINDOW).match(/data-line="forecast" d="([^"]*)"/)[1];
+  const heights = [...path.matchAll(/,([\d.]+)/g)].map(match => Number(match[1]));
+  assert.equal(Math.min(...heights), 14);
+  assert.equal(heights.length, 3);
+});
+
+test('a timeline lane opens its session and clips at midnight', () => {
+  const markup = charts.timeline([session('late', '2026-11-30T23:00:00Z', 120)], '2026-12-01');
+  assert.match(markup, /data-session="late"/);
+  assert.match(markup, /<line x1="156" x2="186"/);
+});
+
+test('the timeline drops a session of another day', () => {
+  assert.equal(charts.timeline([session('old', '2026-11-29T10:00:00Z', 5)], '2026-12-01'), format.emptyState());
+});
+
+test('turn bars do not add reasoning to output and tag subagents', () => {
+  const markup = charts.turnTokens(TURNS);
+  assert.match(markup, /Turn 2 \(subagent\) · Output · 40 · reasoning 20/);
+  assert.doesNotMatch(markup, /· Reasoning · /);
+});
+
+test('a subagent turn has no point on the context curve', () => {
+  const markup = charts.contextSize(TURNS, CONTEXT);
+  assert.equal(count(markup, /<circle/g), 2);
+  assert.match(markup, /Compaction threshold/);
+  assert.match(markup, /data-line="compaction"/);
+});
+
+test('a tick tip lists the phases', () => {
+  assert.match(charts.tickTiming([{ ts: iso(NOW), total_ms: 14.2, phases: { read: 4.1 } }]), /14\.2 ms · read 4\.1 ms/);
+});
+
+test('the brush draws its selection and a tip per day', () => {
+  const markup = charts.brushContour(NORMAL_SERIES, { from: Date.parse(NORMAL_SERIES.buckets[0]), to: Date.parse(NORMAL_SERIES.buckets[4]) + DAY, selection: [Date.parse(NORMAL_SERIES.buckets[0]), Date.parse(NORMAL_SERIES.buckets[1])] });
+  assert.match(markup, /class="brush-selection" x="0" width="200"/);
+  assert.match(markup, /data-tip="Nov 1 · \$3\.00"/);
+});
+
+const COLUMNS = [
+  { label: 'Name', value: row => row.name },
+  { label: 'Cost', value: row => row.cost, format: format.money, live: 'cost', bar: true }
+];
+const ROWS = [{ name: 'a', cost: 1 }, { name: 'b', cost: null }, { name: 'c', cost: 4 }];
+const firstCells = markup => [...markup.matchAll(/<tr[^>]*><td[^>]*>([a-z])/g)].map(match => match[1]);
+
+test('a table marks the sorted column', () => {
+  const markup = tables.table('costs', COLUMNS, ROWS, { sort: { index: 1, direction: -1 } });
+  assert.match(markup, /aria-sort="descending"><button data-sort="costs" data-index="1">Cost ↓/);
+});
+
+test('a table sorts numbers and keeps missing values last in both directions', () => {
+  assert.deepEqual(firstCells(tables.table('t', COLUMNS, ROWS, { sort: { index: 1, direction: 1 } })), ['a', 'c', 'b']);
+  assert.deepEqual(firstCells(tables.table('t', COLUMNS, ROWS, { sort: { index: 1, direction: -1 } })), ['c', 'a', 'b']);
+});
+
+test('a server-sorted table keeps the row order', () => {
+  assert.deepEqual(firstCells(tables.table('t', COLUMNS, ROWS, { sort: { index: 1, direction: -1 }, serverSorted: true })), ['a', 'b', 'c']);
+});
+
+test('a table draws live cells, proportional bars and row attributes', () => {
+  const markup = tables.table('t', COLUMNS, ROWS, { rowId: row => row.name, rowAttrs: row => tables.rowFilter('teammate', row.name), barColor: () => 'c4' });
+  assert.match(markup, /<span data-live="a" data-field="cost">\$1\.00<\/span>/);
+  assert.match(markup, /<rect width="25" height="4" fill="var\(--c4\)"\/>/);
+  assert.match(markup, /<tr data-row="filter" data-filter="teammate" data-value="a" tabindex="0"/);
+  assertClean(markup);
+});
+
+test('an empty numeric row set and zero values make no broken bar', () => {
+  assertClean(tables.table('t', COLUMNS, [{ name: 'a', cost: 0 }], { barColor: () => 'c1' }));
+});
+
+test('a cell without a finite value is a dash', () => {
+  for (const name of [NaN, Infinity, undefined, null]) assert.match(tables.table('t', COLUMNS, [{ name, cost: 1 }]), /<td[^>]*>—<\/td>/);
+});
+
+test('a limit applies after the sort', () => {
+  assert.deepEqual(firstCells(tables.table('t', COLUMNS, ROWS, { sort: { index: 1, direction: -1 }, limit: 1 })), ['c']);
+});
+
+test('money carries the unpriced suffix', () => {
+  assert.equal(format.money(1234.5), '$1,234.50');
+  assert.equal(format.money(1, 2), '$1.00*');
+  assert.equal(format.money(null), '—');
+});
+
+test('numbers format and reject non-finite values', () => {
+  assert.equal(format.integer(95135), '95,135');
+  assert.equal(format.compact(95135), '95.1K');
+  assert.equal(format.percent(0.914), '91.4%');
+  for (const write of [format.integer, format.compact, format.percent, format.duration]) {
+    for (const value of [NaN, Infinity, undefined, null]) assert.equal(write(value), '—');
+  }
+});
+
+test('durations show days, hours and minutes', () => {
+  assert.equal(format.duration(46), '0h 46m');
+  assert.equal(format.duration(125), '2h 5m');
+  assert.equal(format.duration(3 * 1440 + 130), '3d 2h');
+  assert.equal(format.duration(-5), '0h 0m');
+});
+
+test('dates are UTC and a bad date is a dash', () => {
+  assert.equal(format.utcDate('2026-12-01T23:30:00-05:00'), '2026-12-02');
+  assert.equal(format.clock('2026-12-01T18:05:00Z'), '18:05');
+  assert.equal(format.shortDate('2026-12-01T18:05:00Z'), 'Dec 1');
+  assert.equal(format.dateTime('2026-12-01T18:05:00Z'), '2026-12-01 18:05');
+  for (const write of [format.utcDate, format.clock, format.shortDate, format.dateTime]) assert.equal(write('no'), '—');
+  for (const write of [format.utcDate, format.clock, format.shortDate, format.dateTime]) assert.equal(write(null), '—');
+});
+
+test('project names add parents only where base names collide', () => {
+  const names = format.projectNames(['/a/app', '/b/app', '/b/solo/', '/a/app']);
+  assert.deepEqual([...names], [['/a/app', 'a/app'], ['/b/app', 'b/app'], ['/b/solo/', 'solo']]);
+  assert.equal(format.projectNames(['/app', '/b/app']).get('/app'), '/app');
+});
+
+test('esc escapes every markup character', () => {
+  assert.equal(format.esc(`<a b="c" d='e'>&`), '&lt;a b=&quot;c&quot; d=&#39;e&#39;&gt;&amp;');
+  assert.equal(format.esc(null), '');
+});
