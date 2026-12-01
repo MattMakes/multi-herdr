@@ -8,6 +8,10 @@ const WHOLE = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 const COMPACT = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 const MONTH_DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
+export const range = length => Array.from({ length }, (_, i) => i);
+export const project = (items, make, context) => items.map((item, i) => make(item, i, context));
+export const render = (items, draw, context) => project(items, draw, context).join('');
+
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ENTITIES[char]);
 
 const numeric = write => value => Number.isFinite(value) ? write(value) : DASH;
@@ -16,19 +20,18 @@ export const compact = numeric(value => COMPACT.format(value));
 export const percent = numeric(value => `${(100 * value).toFixed(1)}%`);
 export const milliseconds = numeric(value => `${value.toFixed(1)} ms`);
 export const axisMoney = numeric(value => Math.abs(value) < 1000 ? DOLLARS.format(value) : SHORT_DOLLARS.format(value));
-export const money = (value, unpricedEvents = 0) =>
-  Number.isFinite(value) ? DOLLARS.format(value) + (unpricedEvents > 0 ? '*' : '') : DASH;
+const dollars = numeric(value => DOLLARS.format(value));
+const unpricedMark = (value, events) => Number.isFinite(value) && events > 0 ? '*' : '';
+export const money = (value, unpricedEvents = 0) => dollars(value) + unpricedMark(value, unpricedEvents);
 
-export const duration = numeric(minutes => {
-  const total = Math.max(0, Math.round(minutes));
-  if (total >= MINUTES_PER_DAY) return `${Math.floor(total / MINUTES_PER_DAY)}d ${Math.floor(total % MINUTES_PER_DAY / 60)}h`;
-  return `${Math.floor(total / 60)}h ${total % 60}m`;
-});
+const daysAndHours = total => `${Math.floor(total / MINUTES_PER_DAY)}d ${Math.floor(total % MINUTES_PER_DAY / 60)}h`;
+const hoursAndMinutes = total => `${Math.floor(total / 60)}h ${total % 60}m`;
+const durationText = total => total >= MINUTES_PER_DAY ? daysAndHours(total) : hoursAndMinutes(total);
+export const duration = numeric(minutes => durationText(Math.max(0, Math.round(minutes))));
 
-const dated = write => value => {
-  const date = new Date(value ?? Number.NaN);
-  return Number.isNaN(date.getTime()) ? DASH : write(date);
-};
+const isDate = date => !Number.isNaN(date.getTime());
+const writeDate = (date, write) => isDate(date) ? write(date) : DASH;
+const dated = write => value => writeDate(new Date(value ?? Number.NaN), write);
 export const utcDate = dated(date => date.toISOString().slice(0, 10));
 export const clock = dated(date => date.toISOString().slice(11, 16));
 export const dateTime = dated(date => date.toISOString().slice(0, 16).replace('T', ' '));
@@ -39,30 +42,19 @@ export function title(value) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-function suffixOf(path, depth) {
-  const parts = path.split('/').filter(Boolean);
-  return depth > parts.length ? path : parts.slice(-depth).join('/');
-}
+const lastParts = (path, depth) => path.split('/').filter(Boolean).slice(-depth).join('/');
+const partCount = path => path.split('/').filter(Boolean).length;
+const suffixOf = (path, depth) => depth > partCount(path) ? path : lastParts(path, depth);
+const isShared = (path, depth, paths) => paths.some(other => other !== path && suffixOf(other, depth) === suffixOf(path, depth));
+const suffixDepth = (path, paths) => range(partCount(path) + 1).findIndex(i => !isShared(path, i + 1, paths)) + 1;
+const projectName = (path, paths) => suffixOf(path, suffixDepth(path, paths) || partCount(path) + 1) || path;
+const namedProject = (path, i, paths) => [path, projectName(path, paths)];
+const distinctText = values => [...new Set(values.map(String))];
+const namedProjects = paths => new Map(project(paths, namedProject, paths));
+export const projectNames = paths => namedProjects(distinctText(paths));
 
-function projectName(path, paths) {
-  const depths = path.split('/').length;
-  for (let depth = 1; depth <= depths; depth++) {
-    const name = suffixOf(path, depth);
-    if (paths.every(other => other === path || suffixOf(other, depth) !== name)) return name;
-  }
-  return path;
-}
-
-export function projectNames(paths) {
-  const distinct = [...new Set(paths.map(String))];
-  return new Map(distinct.map(path => [path, projectName(path, distinct) || path]));
-}
-
-function hash(text) {
-  let value = 2166136261;
-  for (const char of text) value = Math.imul(value ^ char.codePointAt(0), 16777619) >>> 0;
-  return value;
-}
+const mix = (value, char) => Math.imul(value ^ char.codePointAt(0), 16777619) >>> 0;
+const hash = text => [...text].reduce(mix, 2166136261);
 
 export function colorIndex(name, roster = []) {
   const position = [...new Set(roster)].sort().indexOf(name);

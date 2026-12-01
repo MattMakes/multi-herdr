@@ -1,74 +1,71 @@
-import { colorVar, emptyState, esc, filterAttrs } from './format.js';
+import { colorVar, emptyState, esc, filterAttrs, render } from './format.js';
 
 const STATES = new Set(['ok', 'tight', 'exhausted', 'cooling', 'broken', 'unknown']);
-const DIRECTIONS = { 1: ['ascending', ' ↑'], '-1': ['descending', ' ↓'] };
+const ARIA_SORT = { 1: ' aria-sort="ascending"', '-1': ' aria-sort="descending"' };
+const ARROWS = { 1: ' ↑', '-1': ' ↓' };
 const collator = new Intl.Collator('en', { numeric: true });
 
 export const stateName = state => STATES.has(state) ? state : 'unknown';
 export const badge = state => `<span class="state state-${stateName(state)}">${esc(state || 'unknown')}</span>`;
-export const rowFilter = (key, value) =>
-  `data-row="filter" ${filterAttrs(key, value)} tabindex="0" aria-label="${esc(`Filter by ${key} ${value}`)}"`;
-export const rowSession = recordId =>
-  `data-row="session" data-session="${esc(recordId)}" tabindex="0" aria-label="${esc(`Open session ${recordId}`)}"`;
+
+const rowAttributes = (kind, attrs, label) => `data-row="${kind}" ${attrs} tabindex="0" aria-label="${esc(label)}"`;
+export const rowFilter = (key, value) => rowAttributes('filter', filterAttrs(key, value), `Filter by ${key} ${value}`);
+export const rowSession = recordId => rowAttributes('session', `data-session="${esc(recordId)}"`, `Open session ${recordId}`);
+
+const shareOf = (value, ceiling) => ceiling > 0 ? Math.max(0, Math.min(100, 100 * value / ceiling)) : 0;
 
 export function cellTrack(value, ceiling, color) {
-  const share = ceiling > 0 ? Math.max(0, Math.min(100, 100 * value / ceiling)) : 0;
-  return `<svg class="cell-track" width="100%" height="4" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true">` +
-    `<rect width="${Number(share.toFixed(2))}" height="4" fill="${esc(colorVar(color))}"/></svg>`;
+  const bar = `<rect width="${Number(shareOf(value, ceiling).toFixed(2))}" height="4" fill="${esc(colorVar(color))}"/>`;
+  return `<svg class="cell-track" width="100%" height="4" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true">${bar}</svg>`;
 }
 
-const isMissing = value => value === null || value === undefined || (typeof value === 'number' && !Number.isFinite(value));
-
-function compareValues(left, right, direction) {
-  if (isMissing(left) || isMissing(right)) return Number(isMissing(left)) - Number(isMissing(right));
-  const order = typeof left === 'number' && typeof right === 'number' ? left - right : collator.compare(String(left), String(right));
-  return order * direction;
-}
+const isNumber = value => typeof value === 'number';
+const isMissing = value => value === null || value === undefined || (isNumber(value) && !Number.isFinite(value));
+const missingOrder = (left, right) => Number(isMissing(left)) - Number(isMissing(right));
+const order = (left, right) => isNumber(left) && isNumber(right) ? left - right : collator.compare(String(left), String(right));
+const compareValues = (left, right, direction) =>
+  isMissing(left) || isMissing(right) ? missingOrder(left, right) : direction * order(left, right);
+const sortBy = (rows, value, direction) => rows.toSorted((a, b) => compareValues(value(a), value(b), direction));
 
 export function sortRows(rows, columns, sort) {
   const value = columns[sort?.index]?.value;
-  return value ? rows.toSorted((a, b) => compareValues(value(a), value(b), sort.direction)) : rows;
+  return value ? sortBy(rows, value, sort.direction) : rows;
 }
 
-function header(column, id, index, sort) {
-  const [aria, arrow] = sort?.index === index ? DIRECTIONS[sort.direction] ?? [] : [];
-  const tip = column.tip ? ` data-tip="${esc(column.tip)}"` : '';
-  return `<th scope="col"${aria ? ` aria-sort="${aria}"` : ''}><button data-sort="${esc(id)}" data-index="${index}"${tip}>${esc(column.label)}${arrow ?? ''}</button></th>`;
+const tipAttr = tip => tip ? ` data-tip="${esc(tip)}"` : '';
+
+function header(column, index, { id, sort }) {
+  const direction = sort?.index === index ? sort.direction : 0;
+  const button = `<button data-sort="${esc(id)}" data-index="${index}"${tipAttr(column.tip)}>${esc(column.label)}${ARROWS[direction] ?? ''}</button>`;
+  return `<th scope="col"${ARIA_SORT[direction] ?? ''}>${button}</th>`;
 }
 
-function ceilingOf(column, rows) {
-  return rows.reduce((max, row) => {
-    const value = column.value(row);
-    return Number.isFinite(value) ? Math.max(max, value) : max;
-  }, 0);
-}
+const maxOf = values => values.filter(Number.isFinite).reduce((max, value) => Math.max(max, value), 0);
+const withCeiling = rows => column => ({ ...column, ceiling: column.bar ? maxOf(rows.map(column.value)) : 0 });
 
-function cellContent(column, value, row) {
-  if (column.html) return column.html(value, row);
-  if (column.format) return esc(column.format(value, row));
-  return isMissing(value) ? '—' : esc(value);
-}
+const plainCell = value => isMissing(value) ? '—' : esc(value);
+const formatCell = (format, value, row) => format ? esc(format(value, row)) : plainCell(value);
+const cellContent = (column, value, row) => column.html ? column.html(value, row) : formatCell(column.format, value, row);
+const liveSpan = (id, field, content) => `<span data-live="${esc(id)}" data-field="${esc(field)}">${content}</span>`;
+const cellLive = (field, content, row, rowId) => field && rowId ? liveSpan(rowId(row), field, content) : content;
+const hasBar = (column, value) => column.bar && Number.isFinite(value);
+const cellBar = (column, value, row, barColor) => barColor && hasBar(column, value) ? cellTrack(value, column.ceiling, barColor(row)) : '';
 
-function cellLive(column, content, row, rowId) {
-  if (!column.live || !rowId) return content;
-  return `<span data-live="${esc(rowId(row))}" data-field="${esc(column.live)}">${content}</span>`;
-}
-
-function cell(column, row, ceiling, { rowId, barColor }) {
+function cell(column, i, { row, options }) {
   const value = column.value(row);
-  const content = cellLive(column, cellContent(column, value, row), row, rowId);
-  const track = barColor && column.bar && Number.isFinite(value) ? cellTrack(value, ceiling, barColor(row)) : '';
-  return `<td${typeof value === 'number' ? ' class="number"' : ''}>${content}${track}</td>`;
+  const content = cellLive(column.live, cellContent(column, value, row), row, options.rowId);
+  return `<td${isNumber(value) ? ' class="number"' : ''}>${content}${cellBar(column, value, row, options.barColor)}</td>`;
 }
 
-export function table(id, columns, rows, { sort, serverSorted = false, limit, rowAttrs = () => '', rowId, barColor, empty } = {}) {
-  if (!rows.length) return emptyState(empty);
-  const visible = (serverSorted ? rows : sortRows(rows, columns, sort)).slice(0, limit);
-  const ceilings = columns.map(column => column.bar ? ceilingOf(column, visible) : 0);
-  const headings = columns.map((column, index) => header(column, id, index, sort)).join('');
-  const body = visible.map(row => {
-    const attrs = rowAttrs(row);
-    return `<tr${attrs ? ` ${attrs}` : ''}>${columns.map((column, index) => cell(column, row, ceilings[index], { rowId, barColor })).join('')}</tr>`;
-  }).join('');
-  return `<div class="table-scroll" tabindex="0" role="region" aria-label="${esc(id)} table"><table><thead><tr>${headings}</tr></thead><tbody>${body}</tbody></table></div>`;
+const openRow = attrs => attrs ? `<tr ${attrs}>` : '<tr>';
+const bodyRow = (row, i, { columns, options }) => `${openRow(options.rowAttrs?.(row))}${render(columns, cell, { row, options })}</tr>`;
+
+function drawTable(id, columns, rows, options) {
+  const ordered = options.serverSorted ? rows : sortRows(rows, columns, options.sort);
+  const visible = ordered.slice(0, options.limit);
+  const head = render(columns, header, { id, sort: options.sort });
+  const body = render(visible, bodyRow, { columns: columns.map(withCeiling(visible)), options });
+  return `<div class="table-scroll" tabindex="0" role="region" aria-label="${esc(id)} table"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
+
+export const table = (id, columns, rows, options = {}) => rows.length ? drawTable(id, columns, rows, options) : emptyState(options.empty);

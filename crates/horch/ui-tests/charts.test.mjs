@@ -17,10 +17,12 @@ function assertClean(markup) {
   assert.doesNotMatch(markup, /<script|\sstyle=|\son[a-z]+=/i);
 }
 
+const MARK_ATTRIBUTES = ['tabindex="0"', 'data-tip="', 'aria-label="'];
+const isIncomplete = ([tag]) => !MARK_ATTRIBUTES.every(attribute => tag.includes(attribute));
+
 function assertActionableMarks(markup) {
-  for (const [tag] of markup.matchAll(/<(?:path|rect|circle|g|text)\b[^>]*data-(?:filter|session|teammate-drawer)=[^>]*>/g)) {
-    for (const attribute of ['tabindex="0"', 'data-tip="', 'aria-label="']) assert.ok(tag.includes(attribute), `${attribute} missing in ${tag}`);
-  }
+  const marks = markup.matchAll(/<(?:path|rect|circle|g|text)\b[^>]*data-(?:filter|session|teammate-drawer)=[^>]*>/g);
+  assert.deepEqual([...marks].filter(isIncomplete), []);
 }
 
 const seriesOf = (groups, buckets, value) => ({
@@ -50,7 +52,7 @@ const turn = (index, extra = {}) => ({
   ts: iso(NOW + index * 60000), unpriced: false,
   tokens: { input: 10, cache_write_5m: 5, cache_write_1h: 7, cache_read: 100, output: 40, reasoning: 20 }, ...extra
 });
-const TURNS = [turn(1), turn(2, { subagent: true, context_tokens: null }), turn(3)];
+const TURNS = [turn(1), turn(2, { subagent: true, context_tokens: 999 }), turn(3)];
 const CONTEXT = { current_tokens: 3000, threshold: 300000, compactions: [{ at: iso(NOW + 150000), pre_tokens: 9000, post_tokens: 100 }] };
 const LINKS = [
   { requested: 'opus', target: 'opus', outcome: 'spawned', count: 8 },
@@ -172,11 +174,15 @@ for (const [name, draw] of Object.entries(HOSTILE_CASES)) {
   });
 }
 
-test('empty series show the empty state', () => {
-  assert.equal(charts.streamGraph(EMPTY_SERIES, {}), format.emptyState());
-  assert.equal(charts.flowChart({ links: [] }), format.emptyState());
-  assert.equal(tables.table('t', [{ label: 'A', value: row => row.a }], []), format.emptyState());
-});
+const EMPTY_DRAWINGS = {
+  streamGraph: () => charts.streamGraph(EMPTY_SERIES, {}),
+  flowChart: () => charts.flowChart({ links: [] }),
+  table: () => tables.table('t', [{ label: 'A', value: row => row.a }], [])
+};
+
+for (const [name, draw] of Object.entries(EMPTY_DRAWINGS)) {
+  test(`an empty ${name} shows the empty state`, () => assert.equal(draw(), format.emptyState()));
+}
 
 test('a stream layer filters by its group and keeps 1 tip per bucket', () => {
   const markup = charts.streamGraph(NORMAL_SERIES, { key: 'teammate', roster: ['opus', 'sonnet'] });
@@ -191,33 +197,56 @@ test('2 stream graphs on 1 page can use different gradient ids', () => {
   assert.match(charts.streamGraph(NORMAL_SERIES, { id: 'drawer' }), /url\(#drawer-0\)/);
 });
 
+const numberOf = match => Number(match[1]);
+const captured = (markup, pattern) => [...markup.matchAll(pattern)].map(numberOf);
+const evenBars = () => charts.stackedBars(seriesOf(['a', 'b'], 1, () => 5), {});
+const baseName = path => path.split('/').at(-1);
+
 test('stacked bars sum each bucket to the height of the tallest', () => {
-  const markup = charts.stackedBars(seriesOf(['a', 'b'], 1, () => 5), {});
-  const heights = [...markup.matchAll(/<rect[^>]* height="([\d.]+)"/g)].map(match => Number(match[1]));
-  assert.deepEqual(heights, [149.5, 149.5]);
+  assert.deepEqual(captured(evenBars(), /<rect[^>]* height="([\d.]+)"/g), [149.5, 149.5]);
 });
 
 test('a pivot filters bars by column and lists row labels', () => {
-  const markup = charts.stackedBars(PIVOT, { key: 'project', label: () => 'a' });
+  const markup = charts.stackedBars(PIVOT, { key: 'project', label: baseName });
   assert.match(markup, /data-filter="project" data-value="\/x\/a"/);
   assert.match(markup, />opus<\/text>/);
 });
 
 test('a label formatter changes the text and keeps the raw filter value', () => {
-  const markup = charts.legend(['/x/multi-herdr'], { key: 'project', label: () => 'multi-herdr' });
+  const markup = charts.legend(['/x/multi-herdr'], { key: 'project', label: baseName });
   assert.match(markup, /data-value="\/x\/multi-herdr"/);
   assert.match(markup, /multi-herdr<\/button>/);
 });
 
-test('21 teammates get 21 colors and the color does not depend on the chart', () => {
-  const roster = Array.from({ length: 21 }, (_, i) => `mate-${i}`);
-  assert.equal(new Set(roster.map(name => format.colorClass(name, roster))).size, 21);
-  assert.equal(format.colorClass('mate-3', roster), format.colorClass('mate-3', roster.toReversed()));
-  assert.match(format.colorClass('not-in-roster', roster), /^c(?:1?\d|20)$/);
-  assert.equal(format.colorClass('not-in-roster', roster), format.colorClass('not-in-roster', []));
-  const pool = format.colorClass('opus', ['opus', 'sonnet']);
-  const markup = charts.stackedBars(seriesOf(['sonnet', 'opus'], 1, () => 1), { key: 'teammate', roster: ['opus', 'sonnet'] });
-  assert.ok(markup.includes(`<span class="swatch ${pool}"></span>opus`));
+const ROSTER = Array.from({ length: 21 }, (_, i) => `mate-${i}`);
+const rosterColor = name => format.colorClass(name, ROSTER);
+
+test('21 teammates get 21 colors', () => assert.equal(new Set(ROSTER.map(rosterColor)).size, 21));
+
+test('the roster order does not change a color', () => {
+  assert.equal(rosterColor('mate-3'), format.colorClass('mate-3', ROSTER.toReversed()));
+});
+
+test('a teammate outside the roster keeps 1 color', () => {
+  assert.match(rosterColor('not-in-roster'), /^c(?:1?\d|20)$/);
+  assert.equal(rosterColor('not-in-roster'), format.colorClass('not-in-roster', []));
+});
+
+test('the position in a chart does not change a teammate color', () => {
+  const roster = ['opus', 'sonnet'];
+  const markup = charts.stackedBars(seriesOf(['sonnet', 'opus'], 1, () => 1), { key: 'teammate', roster });
+  const expected = `<span class="swatch ${format.colorClass('opus', roster)}"></span>opus`;
+  assert.ok(markup.includes(expected));
+});
+
+test('the last axis label stays inside the drawing', () => {
+  assert.match(charts.lineChart(NORMAL_SERIES, {}), /<text x="800" y="212" text-anchor="end">Nov 5</);
+});
+
+test('small flow nodes keep their labels 16 units apart', () => {
+  const links = [{ ...LINKS[0], count: 100 }, { ...LINKS[0], requested: 'a', count: 4 }, { ...LINKS[0], requested: 'b', count: 1 }];
+  const [, second, third] = captured(charts.flowChart({ links }), /<text x="168" y="([\d.]+)"/g);
+  assert.ok(third - second >= 16, `${third - second}`);
 });
 
 test('the gauge draws the used fraction and a dash without a signal', () => {
@@ -258,24 +287,29 @@ test('a teammate named refused stays a teammate in the flow', () => {
   assert.doesNotMatch(markup, /data-filter="outcome"/);
 });
 
-test('the burn-down draws each line, the manual step and the reset guide', () => {
-  const markup = burn(WINDOW);
-  for (const part of ['data-line="ideal"', 'data-line="actual"', 'data-line="forecast"', 'data-line="reset"', 'data-line="override"']) assert.ok(markup.includes(part), part);
-  assert.match(markup, /Manual override · 50\.0% → 79\.0%/);
-});
+for (const line of ['ideal', 'actual', 'forecast', 'reset', 'override']) {
+  test(`the burn-down draws the ${line} line`, () => assert.ok(burn(WINDOW).includes(`data-line="${line}"`)));
+}
+
+test('the manual step names both values', () => assert.match(burn(WINDOW), /Manual override · 50\.0% → 79\.0%/));
 
 test('the burn-down ignores other windows, scopes and pools', () => {
   const others = [{ ...HISTORY[2], window: '5h' }, { ...HISTORY[2], scope_model: 'fable' }, { ...HISTORY[2], pool: 'codex' }];
   assert.doesNotMatch(burn(WINDOW, others), /data-line="override"/);
 });
 
-test('the burn-down has no forecast after the reset or without a reset time', () => {
-  for (const resets_at of [iso(NOW - DAY), null, 'not a date']) assert.doesNotMatch(burn({ ...WINDOW, resets_at }), /data-line="forecast"/);
+for (const resets_at of [iso(NOW - DAY), null, 'not a date']) {
+  test(`the burn-down has no forecast with reset ${resets_at}`, () => assert.doesNotMatch(burn({ ...WINDOW, resets_at }), /data-line="forecast"/));
+}
+
+test('a reading over 100% stays inside the burn-down', () => {
+  const levels = captured(burn({ ...WINDOW, used: 1.5 }), /cy="(-?[\d.]+)"/g);
+  assert.equal(Math.min(...levels), 14);
 });
 
 test('the forecast stops at 100%', () => {
   const path = burn(WINDOW).match(/data-line="forecast" d="([^"]*)"/)[1];
-  const heights = [...path.matchAll(/,([\d.]+)/g)].map(match => Number(match[1]));
+  const heights = captured(path, /,([\d.]+)/g);
   assert.equal(Math.min(...heights), 14);
   assert.equal(heights.length, 3);
 });
@@ -342,13 +376,13 @@ test('a table draws live cells, proportional bars and row attributes', () => {
   assertClean(markup);
 });
 
-test('an empty numeric row set and zero values make no broken bar', () => {
-  assertClean(tables.table('t', COLUMNS, [{ name: 'a', cost: 0 }], { barColor: () => 'c1' }));
-});
+const barTable = cost => tables.table('t', COLUMNS, [{ name: 'a', cost }], { barColor: () => 'c1' });
 
-test('a cell without a finite value is a dash', () => {
-  for (const name of [NaN, Infinity, undefined, null]) assert.match(tables.table('t', COLUMNS, [{ name, cost: 1 }]), /<td[^>]*>—<\/td>/);
-});
+test('a zero value makes no broken bar', () => assertClean(barTable(0)));
+
+for (const name of [NaN, Infinity, undefined, null]) {
+  test(`a cell with ${name} is a dash`, () => assert.match(tables.table('t', COLUMNS, [{ name, cost: 1 }]), /<td[^>]*>—<\/td>/));
+}
 
 test('a limit applies after the sort', () => {
   assert.deepEqual(firstCells(tables.table('t', COLUMNS, ROWS, { sort: { index: 1, direction: -1 }, limit: 1 })), ['c']);
@@ -360,14 +394,20 @@ test('money carries the unpriced suffix', () => {
   assert.equal(format.money(null), '—');
 });
 
-test('numbers format and reject non-finite values', () => {
+test('numbers format', () => {
   assert.equal(format.integer(95135), '95,135');
   assert.equal(format.compact(95135), '95.1K');
   assert.equal(format.percent(0.914), '91.4%');
-  for (const write of [format.integer, format.compact, format.percent, format.duration]) {
-    for (const value of [NaN, Infinity, undefined, null]) assert.equal(write(value), '—');
-  }
 });
+
+for (const name of ['integer', 'compact', 'percent', 'duration', 'money']) {
+  test(`${name} writes a dash for each non-finite value`, () => {
+    const dashes = [NaN, Infinity, undefined, null].map(value => format[name](value));
+    assert.deepEqual(dashes, ['—', '—', '—', '—']);
+    assert.notEqual(format[name](0), '—');
+    assert.equal(typeof format[name](0), 'string');
+  });
+}
 
 test('durations show days, hours and minutes', () => {
   assert.equal(format.duration(46), '0h 46m');
@@ -376,14 +416,18 @@ test('durations show days, hours and minutes', () => {
   assert.equal(format.duration(-5), '0h 0m');
 });
 
-test('dates are UTC and a bad date is a dash', () => {
+for (const name of ['utcDate', 'clock', 'shortDate', 'dateTime']) {
+  test(`${name} writes a dash for a bad date`, () => {
+    assert.equal(format[name]('no'), '—');
+    assert.equal(format[name](null), '—');
+  });
+}
+
+test('dates are UTC', () => {
   assert.equal(format.utcDate('2026-12-01T23:30:00-05:00'), '2026-12-02');
   assert.equal(format.clock('2026-12-01T18:05:00Z'), '18:05');
   assert.equal(format.shortDate('2026-12-01T18:05:00Z'), 'Dec 1');
-  assert.equal(format.dateTime('2026-12-01T18:05:00Z'), '2026-12-01 18:05');
-  for (const write of [format.utcDate, format.clock, format.shortDate, format.dateTime]) assert.equal(write('no'), '—');
-  for (const write of [format.utcDate, format.clock, format.shortDate, format.dateTime]) assert.equal(write(null), '—');
-});
+  assert.equal(format.dateTime('2026-12-01T18:05:00Z'), '2026-12-01 18:05');});
 
 test('project names add parents only where base names collide', () => {
   const names = format.projectNames(['/a/app', '/b/app', '/b/solo/', '/a/app']);

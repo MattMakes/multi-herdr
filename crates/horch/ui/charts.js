@@ -1,17 +1,18 @@
 import {
   axisMoney, clock, colorIndex, colorVar, compact, duration, emptyState, esc, filterAttrs, integer, mark, milliseconds,
-  money, percent, shortDate, tipAttrs, title, utcDate
+  money, percent, project, range, render, shortDate, tipAttrs, title, utcDate
 } from './format.js';
 import { cellTrack, stateName } from './tables.js';
 
 const DAY = 86400000;
 const COLORS = 21;
-const CALENDAR_DAYS = 35;
 const LEFT = 62;
 const TOP = 14;
 const BOTTOM = 32;
-const CHARACTER = 7.4;
+const TIMELINE_LEFT = 156;
+const TIMELINE_WIDTH = 720;
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DAILY_BUCKETS = new Set(['1d', '1w']);
 const TEAMMATE_KEYS = new Set(['teammate', 'requested', 'ran_as', 'via']);
 const UNRUN_OUTCOMES = new Set(['refused', 'launch_failed']);
 const TOKEN_CLASSES = ['input', 'cache_write_5m', 'cache_write_1h', 'cache_read', 'output'];
@@ -20,654 +21,809 @@ const num = value => Number.isFinite(value) ? value : 0;
 const px = value => Number(num(value).toFixed(2));
 const ratio = (a, b) => b ? a / b : 0;
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
-const peak = values => values.reduce((max, value) => Math.max(max, num(value)), 0);
-const short = (value, limit = 14) => {
-  const text = String(value);
-  return text.length > limit ? `${text.slice(0, limit - 2)}…` : text;
-};
+const larger = (max, value) => Math.max(max, num(value));
+const peak = values => values.reduce(larger, 0);
+const sumOf = values => values.reduce((total, value) => total + num(value), 0);
+const addValues = (a, b) => a.map((value, i) => value + b[i]);
+const cut = (text, limit) => text.length > limit ? `${text.slice(0, limit - 2)}…` : text;
+const short = value => cut(String(value), 14);
+const textWidth = text => text.length * 7.4;
 const paintOf = index => colorVar(`c${index % COLORS}`);
-const linePath = points => points.map(([x, y], i) => `${i ? 'L' : 'M'}${px(x)},${px(y)}`).join(' ');
+const pathPoint = ([x, y], i) => `${i ? 'L' : 'M'}${px(x)},${px(y)}`;
+const linePath = points => points.map(pathPoint).join(' ');
 const interactive = (tip, attrs) => attrs ? mark(tip, `role="button" ${attrs}`) : `role="img" ${tipAttrs(tip)}`;
 const filterFor = (key, value) => key ? filterAttrs(key, value) : '';
 
-function svg(label, w, h, content) {
-  return `<svg class="chart" viewBox="0 0 ${w} ${px(h)}" role="group" aria-label="${esc(label)}">${content}</svg>`;
+const attributeText = value => typeof value === 'number' ? px(value) : esc(value);
+const attribute = ([name, value]) => value === undefined ? '' : ` ${name}="${attributeText(value)}"`;
+const closing = (name, content) => content === undefined ? '/>' : `>${content}</${name}>`;
+
+function el(name, attrs, content, raw = '') {
+  const list = Object.entries(attrs).map(attribute).join('');
+  return `<${name}${list}${raw && ` ${raw}`}${closing(name, content)}`;
 }
 
+const label = (x, y, anchor, text) => el('text', { x, y, 'text-anchor': anchor }, esc(text));
+const svg = (name, w, h, content) => el('svg', { class: 'chart', viewBox: `0 0 ${w} ${px(h)}`, role: 'group', 'aria-label': name }, content);
 const scroll = (content, extra = '') => `<div class="chart-scroll${extra}">${content}</div>`;
 
-function colorFor(name, position, { key, roster }) {
-  return TEAMMATE_KEYS.has(key) ? colorIndex(name, roster) : position % COLORS;
-}
+const colorFor = (name, position, { key, roster }) => TEAMMATE_KEYS.has(key) ? colorIndex(name, roster) : position % COLORS;
+const paintGroup = (group, i, options) => ({ ...group, paint: paintOf(colorFor(group.key, i, options)) });
 
-function bucketLabels(buckets, size) {
-  if (size === '1d' || size === '1w') return buckets.map(shortDate);
-  const sameDay = new Set(buckets.map(utcDate)).size <= 1;
-  return buckets.map(time => sameDay ? clock(time) : `${shortDate(time)} ${clock(time)}`);
-}
+const dateAndClock = time => `${shortDate(time)} ${clock(time)}`;
+const spansDays = buckets => new Set(buckets.map(utcDate)).size > 1;
+const timeWriter = buckets => spansDays(buckets) ? dateAndClock : clock;
+const bucketLabels = (buckets, size) => buckets.map(DAILY_BUCKETS.has(size) ? shortDate : timeWriter(buckets));
 
-function seriesMatrix({ buckets, bucket, series, metric }, text) {
-  return {
-    labels: bucketLabels(buckets, bucket),
-    money: metric === 'cost',
-    groups: series.map(entry => ({
-      key: entry.key, text: text(entry.key), unpriced: num(entry.unpriced_events), marks: [],
-      values: buckets.map((_, i) => num(entry.values[i]))
-    }))
-  };
-}
+const dense = (values, length) => range(length).map(i => num(values[i]));
+const seriesGroup = (entry, i, { length, text }) => ({
+  key: entry.key,
+  text: text(entry.key),
+  unpriced: num(entry.unpriced_events),
+  marks: [],
+  values: dense(entry.values, length)
+});
+const seriesMatrix = ({ buckets, bucket, series, metric }, text) => ({
+  labels: bucketLabels(buckets, bucket),
+  money: metric === 'cost',
+  groups: project(series, seriesGroup, { length: buckets.length, text })
+});
 
 const cellKey = (row, col) => JSON.stringify([row, col]);
+const keyedCell = cell => [cellKey(cell.row, cell.col), cell];
+const cellAt = (row, i, { lookup, col }) => lookup.get(cellKey(row, col));
+const cellUnpriced = cell => num(cell?.unpriced_events);
+const cellAmount = (cell, i, value) => cell ? num(value(cell)) : 0;
+const costOrCount = cell => cell.cost_usd ?? cell.count;
 
-function pivotGroup(col, rowKeys, cells, value, text) {
-  const column = rowKeys.map(row => cells.get(cellKey(row, col)));
-  const marks = column.map(cell => num(cell?.unpriced_events));
-  return {
-    key: col, text: text(col), marks, unpriced: marks.reduce((a, b) => a + b, 0),
-    values: column.map(cell => cell ? num(value(cell)) : 0)
-  };
+function pivotGroup(col, i, { rows, lookup, text, value }) {
+  const cells = project(rows, cellAt, { lookup, col });
+  const marks = cells.map(cellUnpriced);
+  return { key: col, text: text(col), marks, unpriced: sumOf(marks), values: project(cells, cellAmount, value) };
 }
 
-function pivotMatrix({ row_keys, col_keys, cells }, text, value = cell => cell.cost_usd ?? cell.count) {
-  const lookup = new Map(cells.map(cell => [cellKey(cell.row, cell.col), cell]));
-  return {
-    labels: row_keys.map(String),
-    money: cells.some(cell => 'cost_usd' in cell),
-    groups: col_keys.map(col => pivotGroup(col, row_keys, lookup, value, text))
-  };
+const pivotMatrix = ({ row_keys: rows, col_keys, cells }, text, value) => ({
+  labels: rows.map(String),
+  money: cells.some(cell => 'cost_usd' in cell),
+  groups: project(col_keys, pivotGroup, { rows, lookup: new Map(cells.map(keyedCell)), text, value })
+});
+
+function matrixOf(response, { label: text = String, value = costOrCount } = {}) {
+  const matrix = response.cells ? pivotMatrix(response, text, value) : seriesMatrix(response, text);
+  return { ...matrix, blank: !matrix.labels.length || !matrix.groups.length };
 }
 
-function matrixOf(response, { label = String, value } = {}) {
-  return response.cells ? pivotMatrix(response, label, value) : seriesMatrix(response, label);
-}
+const AXIS_WRITERS = new Map([[money, axisMoney], [integer, compact]]);
 
 function formatsOf(matrix, { format, axis }) {
   const write = format ?? (matrix.money ? money : integer);
-  return { write, axis: axis ?? (write === money ? axisMoney : write === integer ? compact : write) };
+  return { write, axis: axis ?? AXIS_WRITERS.get(write) ?? write };
 }
 
-const isBlank = ({ labels, groups }) => !labels.length || !groups.length;
-const totalsOf = ({ labels, groups }) => labels.map((_, i) => groups.reduce((total, group) => total + group.values[i], 0));
-const ceilingFor = (max, write) => write === integer ? Math.max(4, Math.ceil(max / 4) * 4) : max || 1;
+const totalAt = (_, i, groups) => groups.reduce((total, group) => total + group.values[i], 0);
+const totalsOf = ({ labels, groups }) => project(labels, totalAt, groups);
+const wholeCeiling = max => Math.max(4, Math.ceil(max / 4) * 4);
+const ceilingFor = (max, write) => write === integer ? wholeCeiling(max) : max || 1;
+const levelOf = (share, h) => TOP + (h - TOP - BOTTOM) * (1 - share);
 
-function grid(w, h, max, axis, right = w - 12) {
-  return Array.from({ length: 5 }, (_, i) => {
-    const y = px(TOP + (h - TOP - BOTTOM) * i / 4);
-    return `<line class="gridline" x1="${LEFT}" x2="${right}" y1="${y}" y2="${y}"/>` +
-      `<text x="${LEFT - 8}" y="${y + 4}" text-anchor="end">${esc(axis(max * (1 - i / 4)))}</text>`;
-  }).join('');
+const stackNext = ({ layers, floor }, group) => ({
+  layers: [...layers, { ...group, base: floor }],
+  floor: addValues(floor, group.values)
+});
+const stackGroups = (groups, floor) => groups.reduce(stackNext, { layers: [], floor }).layers;
+
+function gridLine(i, _, { right, h, max, axis }) {
+  const y = levelOf(1 - i / 4, h);
+  return el('line', { class: 'gridline', x1: LEFT, x2: right, y1: y, y2: y }) + label(LEFT - 8, y + 4, 'end', axis(max * (1 - i / 4)));
 }
 
-function xLabels(labels, x, y, slot) {
-  const texts = labels.map(label => short(label));
-  const widest = peak(texts.map(text => text.length)) * CHARACTER + 8;
-  const stride = Math.max(1, Math.ceil(ratio(widest, slot)));
-  return texts.map((text, i) => i % stride ? '' : `<text x="${px(x(i))}" y="${y}" text-anchor="middle">${esc(text)}</text>`).join('');
+const gridLines = plot => render(range(5), gridLine, plot);
+
+function axisLabel(text, i, { plot, stride }) {
+  const x = plot.x(i);
+  const overflows = x + textWidth(text) / 2 > plot.w;
+  return i % stride ? '' : label(overflows ? plot.w : x, plot.labelY, overflows ? 'end' : 'middle', text);
 }
 
-function legendItem({ key, text, tip }, position, options) {
-  const swatch = `<span class="swatch c${colorFor(key, position, options)}"></span>${esc(text)}`;
-  if (!options.key) return `<span>${swatch}</span>`;
-  return `<button ${filterAttrs(options.key, key)}${tip ? ` data-tip="${esc(tip)}"` : ''}>${swatch}</button>`;
+function xLabels(plot) {
+  const texts = plot.labels.map(short);
+  const widest = peak(texts.map(textWidth)) + 8;
+  return render(texts, axisLabel, { plot, stride: Math.max(1, Math.ceil(ratio(widest, plot.slot))) });
 }
 
-function legendOf(items, options) {
-  if (!items.length) return '';
-  return `<div class="legend" role="group" aria-label="Chart legend">${items.map((item, i) => legendItem(item, i, options)).join('')}</div>`;
+const legendText = (text, color) => `<span class="swatch c${color}"></span>${esc(text)}`;
+const legendButton = (item, key, content) => el('button', { 'data-filter': key, 'data-value': item.key, 'data-tip': item.tip }, content);
+
+function legendItem(item, i, options) {
+  const content = legendText(item.text, colorFor(item.key, i, options));
+  return options.key ? legendButton(item, options.key, content) : `<span>${content}</span>`;
 }
 
-export function legend(keys, options = {}) {
-  const text = options.label ?? String;
-  return legendOf(keys.map(key => ({ key, text: text(key) })), options);
+const legendBox = content => content && `<div class="legend" role="group" aria-label="Chart legend">${content}</div>`;
+const keyItem = (key, i, text) => ({ key, text: text(key) });
+const totalItem = (group, i, write) => ({ key: group.key, text: group.text, tip: `${group.text} · ${write(sumOf(group.values), group.unpriced)}` });
+const matrixLegend = ({ groups }, write, options) => legendBox(render(project(groups, totalItem, write), legendItem, options));
+
+export const legend = (keys, options = {}) => legendBox(render(project(keys, keyItem, options.label ?? String), legendItem, options));
+
+const pointTip = (group, i, { labels, write }) =>
+  group.tips?.[i] ?? `${labels[i]} · ${group.text} · ${write(group.values[i], group.marks?.[i])}`;
+const pointAttrs = (group, i, plot) => interactive(pointTip(group, i, plot), filterFor(plot.key, group.key));
+
+const bandScale = (count, max, { w, h }) => ({
+  slot: (w - LEFT - 12) / count,
+  x: i => LEFT + (i + .5) * (w - LEFT - 12) / count,
+  y: value => levelOf(value / max, h)
+});
+
+const barBox = (value, i, base, { x, y, slot }) => ({
+  x: x(i) - slot * .38,
+  y: y(base + value),
+  width: slot * .76,
+  height: y(base) - y(base + value)
+});
+
+function barSegment(value, i, { group, plot }) {
+  const box = barBox(value, i, group.base[i], plot);
+  return value > 0 ? el('rect', { ...box, fill: group.paint }, undefined, pointAttrs(group, i, plot)) : '';
 }
 
-function matrixLegend({ groups }, write, options) {
-  const items = groups.map(group => {
-    const total = group.values.reduce((a, b) => a + b, 0);
-    return { ...group, tip: `${group.text} · ${write(total, group.unpriced)}` };
-  });
-  return legendOf(items, options);
+const barLayer = (group, i, plot) => render(group.values, barSegment, { group, plot });
+
+const frameOf = (size, matrix, options) => ({ ...size, ...options, ...formatsOf(matrix, options), labels: matrix.labels });
+const withEdges = frame => ({ ...frame, right: frame.w - 12, labelY: frame.h - 8 });
+
+function barPlot(matrix, options) {
+  const frame = withEdges(frameOf({ w: 1000, h: 345 }, matrix, options));
+  const max = ceilingFor(peak(totalsOf(matrix)), frame.write);
+  return { ...frame, ...bandScale(matrix.labels.length, max, frame), max };
 }
 
-function barSegment(group, i, base, scale, matrix, write, paint, key) {
-  const value = group.values[i];
-  if (value <= 0) return '';
-  const { x, y, width } = scale;
-  const tip = group.tips?.[i] ?? `${matrix.labels[i]} · ${group.text} · ${write(value, group.marks[i])}`;
-  return `<rect x="${px(x(i) - width * .38)}" y="${px(y(base + value))}" width="${px(width * .76)}" height="${px(y(base) - y(base + value))}"` +
-    ` fill="${paint}" ${interactive(tip, filterFor(key, group.key))}/>`;
+const paintedStack = (matrix, options, floor) => stackGroups(project(matrix.groups, paintGroup, options), floor);
+const zeros = ({ labels }) => labels.map(() => 0);
+
+function barChart(matrix, options) {
+  const plot = barPlot(matrix, options);
+  const layers = render(paintedStack(matrix, options, zeros(matrix)), barLayer, plot);
+  const drawing = svg(options.title ?? 'Stacked bar chart', plot.w, plot.h, gridLines(plot) + layers + xLabels(plot));
+  return scroll(drawing) + matrixLegend(matrix, plot.write, options);
 }
 
-function barScale(labels, max, w, h) {
-  const width = (w - LEFT - 12) / labels.length;
-  return { width, x: i => LEFT + (i + .5) * width, y: value => TOP + (h - TOP - BOTTOM) * (1 - value / max) };
+const barsOrEmpty = (matrix, options) => matrix.blank ? emptyState() : barChart(matrix, options);
+
+export const stackedBars = (response, options = {}) => barsOrEmpty(matrixOf(response, options), options);
+
+const slopeNext = (slopes, values, i) => ({
+  weighted: slopes.weighted + (slopes.lower + (values[i] - values[i - 1]) / 2) * values[i],
+  lower: slopes.lower + values[i] - values[i - 1]
+});
+const slopeAt = (groups, i) => groups.reduce((slopes, group) => slopeNext(slopes, group.values, i), { weighted: 0, lower: 0 }).weighted;
+const slopeShare = (total, i, groups) => i ? ratio(slopeAt(groups, i), total) : 0;
+const runningDrop = (offsets, share) => [...offsets, (offsets.at(-1) ?? 0) - share];
+const streamBaseline = (groups, totals) => project(totals, slopeShare, groups).reduce(runningDrop, []);
+
+function streamScale(totals, base, { w, h }) {
+  const floor = Math.min(...base);
+  const height = Math.max(...addValues(totals, base)) - floor;
+  const slot = (w - 24) / totals.length;
+  return { slot, x: i => 12 + (i + .5) * slot, y: value => levelOf(ratio(value - floor, height), h) };
 }
 
-function drawBars(matrix, options) {
-  const { w = 1000, h = 345, key, title: label = 'Stacked bar chart' } = options;
-  if (isBlank(matrix)) return emptyState();
-  const { write, axis } = formatsOf(matrix, options);
-  const max = ceilingFor(peak(totalsOf(matrix)), write);
-  const scale = barScale(matrix.labels, max, w, h);
-  let base = matrix.labels.map(() => 0);
-  const layers = matrix.groups.map((group, position) => {
-    const paint = paintOf(colorFor(group.key, position, options));
-    const layer = group.values.map((_, i) => barSegment(group, i, base[i], scale, matrix, write, paint, key)).join('');
-    base = base.map((value, i) => value + group.values[i]);
-    return layer;
-  });
-  return scroll(svg(label, w, h, grid(w, h, max, axis) + layers.join('') + xLabels(matrix.labels, scale.x, h - 8, scale.width))) +
-    matrixLegend(matrix, write, options);
+const curve = (middle, from, to) => `C${px(middle)},${px(from[1])} ${px(middle)},${px(to[1])} ${px(to[0])},${px(to[1])}`;
+const curveTo = (point, from) => curve((from[0] + point[0]) / 2, from, point);
+const edgePart = (point, i, points) => i ? curveTo(point, points[i - 1]) : `${px(point[0])},${px(point[1])}`;
+const smoothEdge = points => points.map(edgePart).join(' ');
+const streamPoint = (value, i, { x, y }) => [x(i), y(value)];
+
+function streamEdge(values, plot) {
+  const points = project(values, streamPoint, plot);
+  const [first, last] = [points[0], points.at(-1)];
+  return [[first[0] - plot.slot / 2, first[1]], ...points, [last[0] + plot.slot / 2, last[1]]];
 }
 
-export const stackedBars = (response, options = {}) => drawBars(matrixOf(response, options), options);
+const streamTip = (value, i, { group, plot }) => pointTip(group, i, plot);
+const lastPositive = values => values.findLastIndex(value => value > 0);
 
-function streamSlope(series, i) {
-  let lowerSlope = 0;
-  let weightedSlope = 0;
-  for (const values of series) {
-    const slope = values[i] - values[i - 1];
-    weightedSlope += (lowerSlope + slope / 2) * values[i];
-    lowerSlope += slope;
-  }
-  return weightedSlope;
+function streamGradient(id, paint) {
+  const stops = el('stop', { 'stop-color': paint, 'stop-opacity': .93 }) + el('stop', { offset: 1, 'stop-color': paint, 'stop-opacity': .42 });
+  return el('defs', {}, el('linearGradient', { id, x2: '0%', y2: '100%' }, stops));
 }
 
-function streamBaseline(series, totals) {
-  let offset = 0;
-  return totals.map((total, i) => {
-    if (i) offset -= ratio(streamSlope(series, i), total);
-    return offset;
-  });
+function streamShape(group, plot) {
+  const top = streamEdge(addValues(group.base, group.values), plot);
+  const floor = streamEdge(group.base, plot).reverse();
+  return `M${smoothEdge(top)}L${smoothEdge(floor)}Z`;
 }
 
-function streamScale(totals, base, w, h) {
-  const floor = base.reduce((low, value) => Math.min(low, value), base[0]);
-  const ceiling = totals.reduce((high, total, i) => Math.max(high, total + base[i]), base[0]);
-  const width = (w - 24) / totals.length;
-  return { width, x: i => 12 + (i + .5) * width, y: value => TOP + (h - TOP - BOTTOM) * (1 - ratio(value - floor, ceiling - floor)) };
+function streamLayer(group, i, plot) {
+  const id = `${plot.id}-${i}`;
+  const tips = project(group.values, streamTip, { group, plot });
+  const attrs = { class: 'stream-layer', d: streamShape(group, plot), fill: `url(#${id})`, 'data-stream-tips': JSON.stringify(tips) };
+  const action = interactive(tips.at(lastPositive(group.values)), filterFor(plot.key, group.key));
+  return streamGradient(id, group.paint) + el('path', attrs, undefined, action);
 }
 
-function smoothEdge(points) {
-  return points.map(([x, y], i) => {
-    if (!i) return `${px(x)},${px(y)}`;
-    const [previousX, previousY] = points[i - 1];
-    const middle = px((x + previousX) / 2);
-    return `C${middle},${px(previousY)} ${middle},${px(y)} ${px(x)},${px(y)}`;
-  }).join(' ');
+function streamPlot(matrix, base, options) {
+  const frame = withEdges(frameOf({ w: 1000, h: 345, id: 'stream' }, matrix, options));
+  return { ...frame, ...streamScale(totalsOf(matrix), base, frame) };
 }
 
-function streamEdge(values, { width, x, y }) {
-  const points = values.map((value, i) => [x(i), y(value)]);
-  return [[x(0) - width / 2, points[0][1]], ...points, [x(points.length - 1) + width / 2, points.at(-1)[1]]];
+function streamChart(matrix, options) {
+  const base = streamBaseline(matrix.groups, totalsOf(matrix));
+  const plot = streamPlot(matrix, base, options);
+  const layers = render(paintedStack(matrix, options, base), streamLayer, plot);
+  const drawing = svg(options.title ?? 'Spend stream graph', plot.w, plot.h, layers + xLabels(plot));
+  return scroll(drawing) + matrixLegend(matrix, plot.write, options);
 }
 
-function streamLayer(group, gradientId, paint, base, scale, labels, write, key) {
-  const top = base.map((value, i) => value + group.values[i]);
-  const shape = `M${smoothEdge(streamEdge(top, scale))}L${smoothEdge(streamEdge(base, scale).reverse())}Z`;
-  const tips = labels.map((label, i) => `${label} · ${group.text} · ${write(group.values[i])}`);
-  const recent = group.values.findLastIndex(value => value > 0);
-  const tip = tips.at(recent);
-  const gradient = `<linearGradient id="${gradientId}" x2="0%" y2="100%"><stop stop-color="${paint}" stop-opacity=".93"/><stop offset="1" stop-color="${paint}" stop-opacity=".42"/></linearGradient>`;
-  return {
-    top,
-    markup: `<defs>${gradient}</defs><path class="stream-layer" d="${shape}" fill="url(#${gradientId})" ${interactive(tip, filterFor(key, group.key))} data-stream-tips="${esc(JSON.stringify(tips))}"/>`
-  };
+const streamOrEmpty = (matrix, options) => matrix.blank ? emptyState() : streamChart(matrix, options);
+
+export const streamGraph = (response, options = {}) => streamOrEmpty(matrixOf(response, options), options);
+
+const isLevel = guide => guide.axis === 'y';
+const valueOf = item => item.value;
+const valuesOf = entry => entry.values;
+
+function linesCeiling({ series, guides, write }) {
+  const levels = guides.filter(isLevel).map(valueOf);
+  return ceilingFor(peak([...series.flatMap(valuesOf), ...levels]), write);
 }
 
-export function streamGraph(response, options = {}) {
-  const { w = 1000, h = 345, key, id = 'stream', title: label = 'Spend stream graph' } = options;
-  const matrix = matrixOf(response, options);
-  if (isBlank(matrix)) return emptyState();
-  const { write } = formatsOf(matrix, options);
-  const totals = totalsOf(matrix);
-  let base = streamBaseline(matrix.groups.map(group => group.values), totals);
-  const scale = streamScale(totals, base, w, h);
-  const layers = matrix.groups.map((group, position) => {
-    const paint = paintOf(colorFor(group.key, position, options));
-    const layer = streamLayer(group, `${esc(id)}-${position}`, paint, base, scale, matrix.labels, write, key);
-    base = layer.top;
-    return layer.markup;
-  });
-  return scroll(svg(label, w, h, layers.join('') + xLabels(matrix.labels, scale.x, h - 8, scale.width))) + matrixLegend(matrix, write, options);
+const pointScale = (count, max, right, h) => ({
+  slot: (right - LEFT) / Math.max(1, count - 1),
+  x: i => LEFT + (right - LEFT) * i / Math.max(1, count - 1),
+  y: value => levelOf(clamp(value / max, 0, 1), h)
+});
+
+const lineRight = ({ w, endLabels: ends }) => w - (ends ? 166 : 12);
+
+function linePlot(spec, options) {
+  const frame = withEdges({ w: 800, h: 220, max: linesCeiling(spec), ...options, ...spec });
+  const right = lineRight(frame);
+  return { ...frame, ...pointScale(spec.labels.length, frame.max, right, frame.h), right };
 }
 
-function lineScale(labels, max, w, h, right) {
-  return {
-    slot: (right - LEFT) / Math.max(1, labels.length - 1),
-    x: i => LEFT + (right - LEFT) * i / Math.max(1, labels.length - 1),
-    y: value => TOP + (h - TOP - BOTTOM) * (1 - clamp(value / max, 0, 1))
-  };
+const isDrawn = point => Number.isFinite(point.value);
+const linePoint = (value, i, { x, y }) => ({ value, i, x: x(i), y: y(value) });
+const xy = point => [point.x, point.y];
+const lineDot = (point, _, { entry, plot }) =>
+  el('circle', { cx: point.x, cy: point.y, r: 5, fill: entry.paint }, undefined, pointAttrs(entry, point.i, plot));
+const strokePath = (points, stroke, extra) => el('path', { ...extra, d: linePath(points), stroke, 'stroke-width': 2.5, fill: 'none' });
+const strokeOrNone = (points, paint) => points.length ? strokePath(points, paint) : '';
+
+function lineSeries(entry, i, plot) {
+  const points = project(entry.values, linePoint, plot).filter(isDrawn);
+  return strokeOrNone(points.map(xy), entry.paint) + render(points, lineDot, { entry, plot });
 }
 
-function lineSeries(entry, { x, y }, labels, write, key) {
-  const points = entry.values.flatMap((value, i) => Number.isFinite(value) ? [[x(i), y(value), i]] : []);
-  if (!points.length) return '';
-  const path = `<path d="${linePath(points)}" stroke="${entry.paint}" stroke-width="2.5" fill="none"/>`;
-  return path + points.map(([cx, cy, i]) => {
-    const tip = entry.tips?.[i] ?? `${entry.text} · ${labels[i]} · ${write(entry.values[i], entry.marks?.[i])}`;
-    return `<circle cx="${px(cx)}" cy="${px(cy)}" r="5" fill="${entry.paint}" ${interactive(tip, filterFor(key, entry.key))}/>`;
-  }).join('');
+const GUIDE_ENDS = {
+  x: (value, { x, h }) => ({ x1: x(value), x2: x(value), y1: TOP, y2: h - BOTTOM }),
+  y: (value, { y, right }) => ({ x1: LEFT, x2: right, y1: y(value), y2: y(value) })
+};
+
+const DASHED = { 'stroke-dasharray': '5 5' };
+
+function guideLine(guide, i, plot) {
+  const ends = GUIDE_ENDS[guide.axis](guide.value, plot);
+  const attrs = { 'data-line': guide.name, ...ends, stroke: guide.paint, 'stroke-width': 2, ...DASHED };
+  return el('line', attrs, undefined, interactive(guide.text));
 }
 
-function guideLine({ axis, value, text, paint, name }, { x, y }, h, right) {
-  const ends = axis === 'x'
-    ? `x1="${px(x(value))}" x2="${px(x(value))}" y1="${TOP}" y2="${h - BOTTOM}"`
-    : `x1="${LEFT}" x2="${right}" y1="${px(y(value))}" y2="${px(y(value))}"`;
-  return `<line data-line="${name}" ${ends} stroke="${paint}" stroke-width="2" stroke-dasharray="5 5" role="img" ${tipAttrs(text)}/>`;
+const lastValue = ({ text, paint, values }) => ({ text, paint, value: values.findLast(Number.isFinite) });
+const withLevel = (end, i, y) => ({ ...end, y: y(end.value) });
+const byLevel = (a, b) => a.y - b.y;
+const spreadNext = (ends, end) => [...ends, { ...end, labelY: Math.max((ends.at(-1)?.labelY ?? TOP - 16) + 16, end.y) }];
+
+function lineEnds({ series, guides, y }) {
+  const ends = [...series.map(lastValue), ...guides.filter(isLevel)].filter(isDrawn);
+  return project(ends, withLevel, y).sort(byLevel).reduce(spreadNext, []);
 }
 
-function lineEnds(series, guides, { y }) {
-  const lasts = series.map(entry => ({ text: entry.text, paint: entry.paint, value: entry.values.findLast(Number.isFinite) }));
-  const levels = guides.filter(guide => guide.axis === 'y');
-  return [...lasts, ...levels].filter(end => Number.isFinite(end.value)).map(end => ({ ...end, y: y(end.value) })).sort((a, b) => a.y - b.y);
+const endLabel = (end, i, right) =>
+  el('path', { d: linePath([[right, end.y], [right + 12, end.labelY]]), stroke: end.paint }) +
+  label(right + 16, end.labelY + 4, 'start', cut(end.text, 20));
+
+const endLabels = plot => render(lineEnds(plot), endLabel, plot.right);
+
+function drawLines(spec, options) {
+  const plot = linePlot(spec, options);
+  const marks = render(spec.guides, guideLine, plot) + render(spec.series, lineSeries, plot);
+  const drawing = gridLines(plot) + marks + (options.endLabels ? endLabels(plot) : '') + xLabels(plot);
+  return scroll(svg(spec.name, plot.w, plot.h, drawing), options.endLabels ? ' drawer-chart' : '');
 }
 
-function endLabels(series, guides, scale, right) {
-  let minimum = TOP;
-  return lineEnds(series, guides, scale).map(end => {
-    const labelY = Math.max(minimum, end.y);
-    minimum = labelY + 16;
-    return `<path d="M${right},${px(end.y)} L${right + 12},${px(labelY)}" stroke="${end.paint}"/>` +
-      `<text x="${right + 16}" y="${px(labelY + 4)}">${esc(short(end.text, 20))}</text>`;
-  }).join('');
+const linesOrEmpty = (spec, options) => spec.labels.length ? drawLines(spec, options) : emptyState();
+
+const lineSpec = (matrix, options) => ({
+  ...formatsOf(matrix, options),
+  name: options.title ?? 'Line chart',
+  labels: matrix.labels,
+  guides: options.guides ?? [],
+  series: project(matrix.groups, paintGroup, options)
+});
+
+function matrixLines(matrix, options) {
+  const spec = lineSpec(matrix, options);
+  return drawLines(spec, options) + (options.endLabels ? '' : matrixLegend(matrix, spec.write, options));
 }
 
-function linesCeiling(series, guides, write, max) {
-  const levels = guides.filter(guide => guide.axis === 'y').map(guide => guide.value);
-  return max ?? ceilingFor(peak([...series.flatMap(entry => entry.values), ...levels]), write);
-}
+const matrixLinesOrEmpty = (matrix, options) => matrix.blank ? emptyState() : matrixLines(matrix, options);
 
-function drawLines({ label, labels, series, guides = [], write, axis }, { w = 800, h = 220, max, key, endLabels: ends = false }) {
-  if (!labels.length || !series.length) return emptyState();
-  const ceiling = linesCeiling(series, guides, write, max);
-  const right = w - (ends ? 166 : 12);
-  const scale = lineScale(labels, ceiling, w, h, right);
-  const plots = series.map(entry => lineSeries(entry, scale, labels, write, key)).join('');
-  const content = grid(w, h, ceiling, axis, right) + guides.map(guide => guideLine(guide, scale, h, right)).join('') + plots +
-    (ends ? endLabels(series, guides, scale, right) : '') + xLabels(labels, scale.x, h - 8, scale.slot);
-  return scroll(svg(label, w, h, content), ends ? ' drawer-chart' : '');
-}
+export const lineChart = (response, options = {}) => matrixLinesOrEmpty(matrixOf(response, options), options);
 
-export function lineChart(response, options = {}) {
-  const matrix = matrixOf(response, options);
-  if (isBlank(matrix)) return emptyState();
-  const { write, axis } = formatsOf(matrix, options);
-  const series = matrix.groups.map((group, position) => ({ ...group, paint: paintOf(colorFor(group.key, position, options)) }));
-  return drawLines({ label: options.title ?? 'Line chart', labels: matrix.labels, series, guides: options.guides, write, axis }, options) +
-    (options.endLabels ? '' : matrixLegend(matrix, write, options));
-}
+const DRAWER_LINES = { w: 640, endLabels: true };
+const turnName = turn => `Turn ${turn.index}`;
+const turnLabel = turn => turnName(turn) + (turn.subagent ? ' (subagent)' : '');
+const reasoningNote = (name, tokens) => name === 'output' && tokens.reasoning > 0 ? ` · reasoning ${integer(tokens.reasoning)}` : '';
+const turnTokenTip = (turn, i, name) =>
+  `${turnLabel(turn)} · ${title(name)} · ${integer(num(turn.tokens[name]))}${reasoningNote(name, turn.tokens)}`;
+const turnTokenCount = (turn, i, name) => num(turn.tokens[name]);
+const tokenGroup = (name, i, turns) => ({
+  key: name,
+  text: title(name),
+  unpriced: 0,
+  values: project(turns, turnTokenCount, name),
+  tips: project(turns, turnTokenTip, name)
+});
+const turnMatrix = turns => ({ labels: turns.map(turnName), blank: !turns.length, money: false, groups: project(TOKEN_CLASSES, tokenGroup, turns) });
 
-const turnLabel = turn => `Turn ${turn.index}${turn.subagent ? ' (subagent)' : ''}`;
+export const turnTokens = turns => barsOrEmpty(turnMatrix(turns), { w: 640, h: 220, title: 'Tokens per turn' });
 
-function turnTip(turn, name) {
-  const reasoning = name === 'output' && turn.tokens.reasoning ? ` · reasoning ${integer(turn.tokens.reasoning)}` : '';
-  return `${turnLabel(turn)} · ${title(name)} · ${integer(num(turn.tokens[name]))}${reasoning}`;
-}
+const isUnpriced = turn => !Number.isFinite(turn.cost_usd);
+const unpricedThrough = (turns, i) => turns.slice(0, i + 1).filter(isUnpriced).length;
+const cumulativeOf = turn => turn.cumulative_cost_usd;
+const cumulativeTip = (turn, i, turns) => `${turnLabel(turn)} · Total USD · ${money(turn.cumulative_cost_usd, unpricedThrough(turns, i))}`;
+const cumulativeSeries = turns => ({ text: 'Total USD', paint: paintOf(0), values: turns.map(cumulativeOf), tips: project(turns, cumulativeTip, turns) });
+const cumulativeSpec = turns => ({
+  name: 'Cumulative cost by turn',
+  labels: turns.map(turnName),
+  series: [cumulativeSeries(turns)],
+  guides: [],
+  write: money,
+  axis: axisMoney
+});
 
-export function turnTokens(turns) {
-  const groups = TOKEN_CLASSES.map(name => ({
-    key: name, text: title(name), unpriced: 0, marks: [],
-    values: turns.map(turn => num(turn.tokens[name])), tips: turns.map(turn => turnTip(turn, name))
-  }));
-  return drawBars({ labels: turns.map(turn => `Turn ${turn.index}`), money: false, groups }, { w: 640, h: 220, title: 'Tokens per turn' });
-}
+export const cumulativeCost = turns => linesOrEmpty(cumulativeSpec(turns), DRAWER_LINES);
 
-function cumulativeTips(turns) {
-  let unpriced = 0;
-  return turns.map(turn => {
-    if (!Number.isFinite(turn.cost_usd)) unpriced += 1;
-    return `${turnLabel(turn)} · Total USD · ${money(turn.cumulative_cost_usd, unpriced)}`;
-  });
-}
+const firstTurnAfter = (turns, at) => turns.findIndex(turn => Date.parse(turn.ts) >= Date.parse(at));
+const compactionPosition = (after, count) => after < 0 ? count - 1 : Math.max(0, after - .5);
+const compactionGuide = ({ at, pre_tokens, post_tokens }, i, turns) => ({
+  axis: 'x',
+  name: 'compaction',
+  paint: 'var(--cooling)',
+  value: compactionPosition(firstTurnAfter(turns, at), turns.length),
+  text: `Compaction · ${clock(at)} UTC · ${integer(pre_tokens)} → ${integer(post_tokens)} tokens`
+});
+const thresholdGuide = value => ({ axis: 'y', name: 'threshold', value, paint: 'var(--tight)', text: 'Compaction threshold' });
+const contextGuides = (turns, context) => [
+  ...[context?.threshold].filter(Number.isFinite).map(thresholdGuide),
+  ...project(context?.compactions ?? [], compactionGuide, turns)
+];
+const contextOf = turn => turn.subagent ? null : turn.context_tokens;
+const contextSpec = (turns, context) => ({
+  name: 'Context size and compaction threshold',
+  labels: turns.map(turnName),
+  series: [{ text: 'Context', paint: paintOf(0), values: turns.map(contextOf) }],
+  guides: contextGuides(turns, context),
+  write: integer,
+  axis: compact
+});
 
-export function cumulativeCost(turns) {
-  const series = [{ text: 'Total USD', paint: paintOf(0), values: turns.map(turn => turn.cumulative_cost_usd), tips: cumulativeTips(turns) }];
-  return drawLines({ label: 'Cumulative cost by turn', labels: turns.map(turn => `Turn ${turn.index}`), series, write: money, axis: axisMoney },
-    { w: 640, endLabels: true });
-}
+export const contextSize = (turns, context) => linesOrEmpty(contextSpec(turns, context), DRAWER_LINES);
 
-function compactionGuide({ at, pre_tokens, post_tokens }, turns) {
-  const after = turns.findIndex(turn => Date.parse(turn.ts) >= Date.parse(at));
-  const value = after < 0 ? turns.length - 1 : Math.max(0, after - .5);
-  return { axis: 'x', name: 'compaction', value, paint: 'var(--cooling)', text: `Compaction · ${clock(at)} UTC · ${integer(pre_tokens)} → ${integer(post_tokens)} tokens` };
-}
+const phaseText = ([name, value]) => `${name} ${milliseconds(value)}`;
+const phaseTexts = phases => Object.entries(phases ?? {}).map(phaseText);
+const tickTip = ({ ts, total_ms, phases }) => [`${clock(ts)} UTC`, milliseconds(total_ms), ...phaseTexts(phases)].join(' · ');
+const tickTime = sample => sample.total_ms;
+const tickClock = sample => clock(sample.ts);
+const tickSpec = samples => ({
+  name: 'Collector tick time in milliseconds',
+  labels: samples.map(tickClock),
+  series: [{ text: 'Tick time', paint: paintOf(0), values: samples.map(tickTime), tips: samples.map(tickTip) }],
+  guides: [],
+  write: milliseconds,
+  axis: milliseconds
+});
 
-function thresholdGuides(context) {
-  const value = context?.threshold;
-  if (!Number.isFinite(value)) return [];
-  return [{ axis: 'y', name: 'threshold', value, paint: 'var(--tight)', text: 'Compaction threshold' }];
-}
+export const tickTiming = samples => linesOrEmpty(tickSpec(samples), { w: 1000, h: 260 });
 
-export function contextSize(turns, context) {
-  const series = [{ text: 'Context', paint: paintOf(0), values: turns.map(turn => turn.subagent ? null : turn.context_tokens) }];
-  const guides = [...thresholdGuides(context), ...(context?.compactions ?? []).map(entry => compactionGuide(entry, turns))];
-  return drawLines({ label: 'Context size and compaction threshold', labels: turns.map(turn => `Turn ${turn.index}`), series, guides, write: integer, axis: compact },
-    { w: 640, endLabels: true });
-}
-
-function tickTip({ ts, total_ms, phases }) {
-  const parts = Object.entries(phases ?? {}).map(([name, value]) => `${name} ${milliseconds(value)}`);
-  return [`${clock(ts)} UTC`, milliseconds(total_ms), ...parts].join(' · ');
-}
-
-export function tickTiming(samples) {
-  const series = [{ text: 'Tick time', paint: paintOf(0), values: samples.map(sample => sample.total_ms), tips: samples.map(tickTip) }];
-  return drawLines({ label: 'Collector tick time in milliseconds', labels: samples.map(sample => clock(sample.ts)), series, write: milliseconds, axis: milliseconds },
-    { w: 1000, h: 260 });
-}
-
-function gaugeArc(used, state) {
-  if (!used) return '';
-  return `<circle cx="34" cy="34" r="26" fill="none" stroke="${colorVar(state)}" stroke-width="5" pathLength="100" stroke-dasharray="${px(used)} 100" stroke-linecap="round" transform="rotate(-90 34 34)"/>`;
-}
+const RING = { cx: 34, cy: 34, r: 26, fill: 'none' };
+const ARC = { pathLength: 100, 'stroke-linecap': 'round', transform: 'rotate(-90 34 34)' };
+const gaugeArc = (used, state) => el('circle', { ...RING, ...ARC, stroke: colorVar(state), 'stroke-width': 5, 'stroke-dasharray': `${px(used)} 100` });
+const gaugeLabel = used => Number.isFinite(used) ? `${Math.round(100 * clamp(used, 0, 1))}%` : '—';
+const gaugeTip = (pool, used) => `${pool} · ${Number.isFinite(used) ? `${gaugeLabel(used)} used` : 'No quota signal'}`;
+const gaugeText = used => el('text', { x: 34, y: 39, 'text-anchor': 'middle', fill: 'var(--ink)', 'font-size': 15, 'font-weight': 700 }, gaugeLabel(used));
+const GAUGE_BOX = { viewBox: '0 0 68 68', width: 64, height: 64, class: 'gauge', role: 'img' };
 
 export function gauge(pool, reading) {
-  const known = Number.isFinite(reading?.used);
-  const used = known ? clamp(100 * reading.used, 0, 100) : 0;
-  const label = known ? `${Math.round(used)}%` : '—';
-  return `<svg viewBox="0 0 68 68" width="64" height="64" class="gauge" role="img" ${tipAttrs(`${pool} · ${known ? `${label} used` : 'No quota signal'}`)}>` +
-    `<circle cx="34" cy="34" r="26" fill="none" stroke="var(--rule)" stroke-width="5"/>${gaugeArc(used, stateName(reading?.state))}` +
-    `<text x="34" y="39" text-anchor="middle" fill="var(--ink)" font-size="15" font-weight="700">${label}</text></svg>`;
+  const used = reading?.used;
+  const ring = el('circle', { ...RING, stroke: 'var(--rule)', 'stroke-width': 5 });
+  const arc = used > 0 ? gaugeArc(100 * clamp(used, 0, 1), stateName(reading.state)) : '';
+  return el('svg', GAUGE_BOX, ring + arc + gaugeText(used), tipAttrs(gaugeTip(pool, used)));
 }
 
-export function sparkline(values, name, { roster, stretch = false, format = integer } = {}) {
-  const numbers = values.length ? values.map(num) : [0];
-  const max = peak(numbers) || 1;
-  const points = numbers.map((value, i) => [2 + i * 84 / Math.max(1, numbers.length - 1), 22 - 20 * value / max]);
-  if (points.length === 1) points.push([86, points[0][1]]);
-  return `<svg width="${stretch ? '100%' : 88}" height="${stretch ? 36 : 24}" viewBox="0 0 88 24"${stretch ? ' preserveAspectRatio="none"' : ''} role="img" ${tipAttrs(`${name} · ${numbers.map(value => format(value)).join(' / ')}`)}>` +
-    `<path d="${linePath(points)}" stroke="${paintOf(colorIndex(name, roster))}" stroke-width="2" fill="none" vector-effect="non-scaling-stroke"/></svg>`;
+const SPARK_BOX = { viewBox: '0 0 88 24', width: 88, height: 24, role: 'img' };
+const STRETCHED_BOX = { ...SPARK_BOX, width: '100%', height: 36, preserveAspectRatio: 'none' };
+const sparkPath = (points, stroke) =>
+  el('path', { d: linePath(points), stroke, 'stroke-width': 2, fill: 'none', 'vector-effect': 'non-scaling-stroke' });
+const sparkPoint = (value, i, { step, max }) => [2 + i * step, 22 - 20 * value / max];
+const sparkScale = values => ({ step: 84 / Math.max(1, values.length - 1), max: peak(values) || 1 });
+const sparkPoints = values => project(values, sparkPoint, sparkScale(values));
+const doubled = values => values.length > 1 ? values : [num(values[0]), num(values[0])];
+const sparkTip = (name, values, format) => [name, values.map(value => format(num(value))).join(' / ')].filter(Boolean).join(' · ');
+
+export function sparkline(values, name, options = {}) {
+  const points = sparkPoints(doubled(values.map(num)));
+  const line = sparkPath(points, paintOf(colorIndex(name, options.roster)));
+  const tip = tipAttrs(sparkTip(name, values, options.format ?? integer));
+  return el('svg', options.stretch ? STRETCHED_BOX : SPARK_BOX, line, tip);
 }
+
+const trendHeading = (name, roster) => `<strong>${legendText(name, colorIndex(name, roster))}</strong>`;
+const trendTotal = text => `<span class="trend-total">${text}</span>`;
 
 export function trendCard(name, values, count, { roster } = {}) {
-  return `<button class="trend-card" data-teammate-drawer="${esc(name)}" ${tipAttrs(`Open teammate ${name} · ${integer(count)} invocations`)}>` +
-    `<strong><span class="swatch c${colorIndex(name, roster)}"></span>${esc(name)}</strong>` +
-    `${sparkline(values, name, { roster, stretch: true })}<span class="trend-total">${integer(count)} invocations</span></button>`;
+  const total = `${integer(count)} invocations`;
+  const content = trendHeading(name, roster) + sparkline(values, name, { roster, stretch: true }) + trendTotal(total);
+  return el('button', { class: 'trend-card', 'data-teammate-drawer': name }, content, tipAttrs(`Open teammate ${name} · ${total}`));
 }
 
-function heatCell(cell, max, x, y, width) {
-  return `<rect x="${px(x)}" y="${y}" width="${px(Math.max(1, width - 3))}" height="23" rx="4" fill="var(--accent)" opacity="${px(.08 + .92 * cell.value / max)}" ${interactive(cell.tip, cell.attrs)}/>`;
+const heatOpacity = (value, max) => .08 + .92 * value / max;
+const heatBox = (x, y, width, opacity) => ({ x, y, width, height: 23, rx: 4, fill: 'var(--accent)', opacity });
+const heatRect = (cell, box) => el('rect', box, undefined, interactive(cell.tip, cell.attrs));
+
+function heatCell(cell, j, { y, plot }) {
+  const width = Math.max(1, plot.slot - 3);
+  return heatRect(cell, heatBox(123 + j * plot.slot, y, width, heatOpacity(cell.value, plot.max)));
 }
 
-function drawHeat(label, rows, columns) {
-  if (!rows.length || !columns.length) return emptyState();
-  const w = 800;
-  const width = (w - 130) / columns.length;
-  const max = peak(rows.flatMap(row => row.cells.map(cell => cell.value))) || 1;
-  const content = rows.map((row, i) => {
-    const y = 21 + i * 27;
-    return `<text x="116" y="${y + 17}" text-anchor="end">${esc(short(row.text, 16))}</text>` +
-      row.cells.map((cell, j) => heatCell(cell, max, 123 + j * width, y, width)).join('');
-  }).join('');
-  return scroll(svg(label, w, 30 + rows.length * 27, content + xLabels(columns, j => 123 + (j + .5) * width, 13, width)));
+function heatRow(row, i, plot) {
+  const y = 21 + i * 27;
+  return label(116, y + 17, 'end', cut(row.text, 16)) + render(row.cells, heatCell, { y, plot });
 }
 
-function pivotHeatRows(matrix, response, write, { key, rowLabel = String }) {
-  return matrix.labels.map((rowText, i) => ({
-    text: rowLabel(rowText),
-    cells: matrix.groups.map(group => ({
-      value: group.values[i], attrs: filterFor(key, response.row_keys[i]),
-      tip: `${rowLabel(rowText)} · ${group.text} · ${write(group.values[i], group.marks[i])}`
-    }))
-  }));
+const rowValues = row => row.cells.map(valueOf);
+
+const heatScale = slot => ({ slot, x: j => 123 + (j + .5) * slot });
+
+function heatPlot(rows, labels) {
+  const max = peak(rows.flatMap(rowValues)) || 1;
+  return { ...heatScale(670 / labels.length), labels, max, w: 800, labelY: 13 };
 }
 
-function seriesHeatRows(matrix, write, { key }) {
-  return matrix.groups.map(group => ({
-    text: group.text,
-    cells: group.values.map((value, i) => ({ value, attrs: filterFor(key, group.key), tip: `${group.text} · ${matrix.labels[i]} · ${write(value)}` }))
-  }));
+function heatChart(name, rows, labels) {
+  const plot = heatPlot(rows, labels);
+  return scroll(svg(name, plot.w, 30 + rows.length * 27, render(rows, heatRow, plot) + xLabels(plot)));
 }
+
+const heatOrEmpty = (name, rows, labels) => rows.length && labels.length ? heatChart(name, rows, labels) : emptyState();
+
+const pivotCell = (group, _, { row, i, plot }) => ({
+  value: group.values[i],
+  attrs: filterFor(plot.key, row),
+  tip: `${plot.rowLabel(row)} · ${group.text} · ${plot.write(group.values[i], group.marks[i])}`
+});
+const pivotRow = (row, i, plot) => ({ text: plot.rowLabel(row), cells: project(plot.groups, pivotCell, { row, i, plot }) });
+const seriesCell = (value, i, { group, plot }) => ({
+  value,
+  attrs: filterFor(plot.key, group.key),
+  tip: `${group.text} · ${plot.labels[i]} · ${plot.write(value)}`
+});
+const seriesRow = (group, i, plot) => ({ text: group.text, cells: project(group.values, seriesCell, { group, plot }) });
+const groupText = group => group.text;
+const pivotHeat = (rows, plot) => heatOrEmpty(plot.title, project(rows, pivotRow, plot), plot.groups.map(groupText));
+const seriesHeat = plot => heatOrEmpty(plot.title, project(plot.groups, seriesRow, plot), plot.labels);
 
 export function heatMap(response, options = {}) {
   const matrix = matrixOf(response, options);
-  const { write } = formatsOf(matrix, options);
-  const name = options.title ?? 'Heat map';
-  if (response.cells) return drawHeat(name, pivotHeatRows(matrix, response, write, options), matrix.groups.map(group => group.text));
-  return drawHeat(name, seriesHeatRows(matrix, write, options), matrix.labels);
+  const plot = { title: 'Heat map', rowLabel: String, ...options, ...matrix, ...formatsOf(matrix, options) };
+  return response.cells ? pivotHeat(response.row_keys, plot) : seriesHeat(plot);
 }
 
-export function rhythmHeat({ weekdays, hours, counts }) {
-  const rows = weekdays.map((weekday, day) => ({
-    text: weekday,
-    cells: hours.map((hour, i) => {
-      const value = num(counts[day]?.[i]);
-      return { value, tip: `${weekday} · ${hour}:00 UTC · ${integer(value)}`, attrs: `${filterAttrs('hour', Number(hour))} data-weekday="${day}"` };
-    })
-  }));
-  return drawHeat('Invocations by weekday and hour', rows, hours);
+const rhythmCell = (hour, i, { weekday, day, counts }) => ({
+  value: num(counts?.[i]),
+  attrs: `${filterAttrs('hour', Number(hour))} data-weekday="${day}"`,
+  tip: `${weekday} · ${hour}:00 UTC · ${integer(num(counts?.[i]))}`
+});
+const rhythmRow = (weekday, day, { hours, counts }) => ({
+  text: weekday,
+  cells: project(hours, rhythmCell, { weekday, day, counts: counts[day] })
+});
+
+export const rhythmHeat = rhythm =>
+  heatOrEmpty('Invocations by weekday and hour', project(rhythm.weekdays, rhythmRow, rhythm), rhythm.hours);
+
+const bucketTotal = (series, i) => sumOf(series.map(entry => entry.values[i]));
+const dayTotal = (time, i, series) => [utcDate(time), bucketTotal(series, i)];
+const dailyTotals = ({ buckets, series }) => new Map(project(buckets, dayTotal, series));
+
+const calendarDay = (offset, i, { last, totals }) => {
+  const time = last - (34 - offset) * DAY;
+  return { time, day: utcDate(time), cost: totals.get(utcDate(time)) ?? 0 };
+};
+const costOf = entry => entry.cost;
+const calendarBox = (i, opacity) => ({ ...heatBox(62 + i % 7 * 84, 25 + Math.floor(i / 7) * 27, 74, opacity) });
+const calendarCell = ({ day, cost }, i, max) =>
+  el('rect', calendarBox(i, heatOpacity(cost, max)), undefined, interactive(`${day} · ${money(cost)}`, filterAttrs('date', day)));
+const weekdayHead = ({ time }, i) => label(99 + i * 84, 13, 'middle', WEEKDAYS[new Date(time).getUTCDay()]);
+const weekHead = ({ time }, i) => label(49, 42 + i * 27, 'end', shortDate(time));
+const startsWeek = (_, i) => i % 7 === 0;
+const calendarDays = response =>
+  project(range(35), calendarDay, { last: Date.parse(utcDate(response.buckets.at(-1))), totals: dailyTotals(response) });
+
+function calendarChart(days) {
+  const heads = render(days.slice(0, 7), weekdayHead) + render(days.filter(startsWeek), weekHead);
+  const cells = render(days, calendarCell, peak(days.map(costOf)) || 1);
+  return scroll(svg('35-day spend calendar', 650, 163, heads + cells));
 }
 
-function dailyTotals({ buckets, series }) {
-  return new Map(buckets.map((time, i) => [utcDate(time), series.reduce((total, entry) => total + num(entry.values[i]), 0)]));
-}
-
-function calendarCell(time, index, cost, max) {
-  const day = utcDate(time);
-  return `<rect x="${62 + index % 7 * 84}" y="${25 + Math.floor(index / 7) * 27}" width="74" height="23" rx="4" fill="var(--accent)" opacity="${px(.08 + .92 * cost / max)}" ${interactive(`${day} · ${money(cost)}`, filterAttrs('date', day))}/>`;
-}
-
-export function spendCalendar(response) {
-  if (!response.buckets.length) return emptyState();
-  const totals = dailyTotals(response);
-  const last = Date.parse(utcDate(response.buckets.at(-1)));
-  const days = Array.from({ length: CALENDAR_DAYS }, (_, i) => last - (CALENDAR_DAYS - 1 - i) * DAY);
-  const costs = days.map(time => totals.get(utcDate(time)) ?? 0);
-  const max = peak(costs) || 1;
-  const heads = days.slice(0, 7).map((time, i) => `<text x="${99 + i * 84}" y="13" text-anchor="middle">${WEEKDAYS[new Date(time).getUTCDay()]}</text>`);
-  const weeks = days.filter((_, i) => i % 7 === 0).map((time, i) => `<text x="49" y="${42 + i * 27}" text-anchor="end">${shortDate(time)}</text>`);
-  const cells = days.map((time, i) => calendarCell(time, i, costs[i], max));
-  return scroll(svg('35-day spend calendar', 650, 163, [...heads, ...weeks, ...cells].join('')));
-}
-
-const targetKind = link => UNRUN_OUTCOMES.has(link.outcome) ? 'outcome' : 'ran_as';
-
-function sumNodes(links, nodeOf) {
-  const nodes = new Map();
-  for (const link of links) {
-    const { kind, name } = nodeOf(link);
-    const key = `${kind}|${name}`;
-    const node = nodes.get(key) ?? { kind, name, count: 0 };
-    node.count += num(link.count);
-    nodes.set(key, node);
-  }
-  return new Map([...nodes].sort(([, a], [, b]) => b.count - a.count));
-}
+export const spendCalendar = response => response.buckets.length ? calendarChart(calendarDays(response)) : emptyState();
 
 const sourceOf = link => ({ kind: 'requested', name: link.requested });
-const targetOf = link => ({ kind: targetKind(link), name: link.target });
+const targetKind = outcome => UNRUN_OUTCOMES.has(outcome) ? 'outcome' : 'ran_as';
+const targetOf = link => ({ kind: targetKind(link.outcome), name: link.target });
+const nodeKey = ({ kind, name }) => `${kind}|${name}`;
 
-function placeNodes(nodes, scale) {
-  let position = 33;
-  for (const node of nodes.values()) {
-    node.height = node.count * scale;
-    node.y = position;
-    node.used = 0;
-    position += Math.max(16, node.height + 6);
-  }
-  return position;
+function addToNode(nodes, { node, count }) {
+  const key = nodeKey(node);
+  const total = (nodes.get(key)?.count ?? 0) + count;
+  return nodes.set(key, { ...node, key, count: total });
 }
 
-function flowNode(node, left, roster) {
-  const x = left ? 174 : 620;
-  const paint = node.kind === 'outcome' ? 'var(--muted)' : paintOf(colorIndex(node.name, roster));
-  return `<g ${interactive(`${node.name} · ${integer(node.count)}`, filterAttrs(node.kind, node.name))}>` +
-    `<rect x="${x}" y="${px(node.y)}" width="9" height="${px(node.height)}" fill="${paint}"/>` +
-    `<text x="${left ? x - 6 : x + 15}" y="${px(node.y + node.height / 2 + 4)}" text-anchor="${left ? 'end' : 'start'}">${esc(short(node.name, 23))}</text></g>`;
+const nodeCount = (link, i, nodeOf) => ({ node: nodeOf(link), count: num(link.count) });
+const byCount = (a, b) => b.count - a.count;
+const flowNodes = (links, nodeOf) => [...project(links, nodeCount, nodeOf).reduce(addToNode, new Map()).values()].sort(byCount);
+
+const nodePitch = height => Math.max(height + 6, height / 2 + 16);
+const placeNext = (scale, placed, node) => {
+  const height = node.count * scale;
+  const y = placed.at(-1)?.next ?? 33;
+  return [...placed, { ...node, height, y, next: y + nodePitch(height) }];
+};
+const placeNodes = (nodes, scale) => nodes.reduce(placeNext.bind(undefined, scale), []);
+
+const NODE_SIDES = {
+  left: { x: 174, textX: 168, anchor: 'end' },
+  right: { x: 620, textX: 635, anchor: 'start' }
+};
+const nodePaint = (node, roster) => node.kind === 'outcome' ? 'var(--muted)' : paintOf(colorIndex(node.name, roster));
+const nodeAttrs = node => interactive(`${node.name} · ${integer(node.count)}`, filterAttrs(node.kind, node.name));
+
+function flowNode(node, i, { side, roster }) {
+  const bar = el('rect', { x: side.x, y: node.y, width: 9, height: node.height, fill: nodePaint(node, roster) });
+  const text = label(side.textX, node.y + node.height / 2 + 4, side.anchor, cut(node.name, 23));
+  return el('g', {}, bar + text, nodeAttrs(node));
 }
 
-function claim(node, width) {
-  const center = node.y + node.used + width / 2;
-  node.used += width;
-  return px(center);
+const startOf = node => [node.key, node.y];
+const portsOf = nodes => new Map(nodes.map(startOf));
+
+function claimPort(ports, key, width) {
+  const top = ports.get(key);
+  ports.set(key, top + width);
+  return px(top + width / 2);
 }
 
-function flowLink(link, source, target, scale, roster) {
+const ribbonTip = link => `${link.requested} → ${link.target} · ${link.outcome} · ${integer(num(link.count))} invocations`;
+const ribbonAttrs = link => interactive(ribbonTip(link), filterAttrs('requested', link.requested));
+const ribbonLook = (link, roster) => ({
+  stroke: paintOf(colorIndex(link.requested, roster)),
+  opacity: link.requested === link.target ? .6 : .38,
+  fill: 'none'
+});
+
+function flowRibbon(link, i, { left, right, scale, roster }) {
   const width = num(link.count) * scale;
-  const left = claim(source, width);
-  const right = claim(target, width);
-  const tip = `${link.requested} → ${link.target} · ${link.outcome} · ${integer(num(link.count))} invocations`;
-  return `<path d="M183 ${left} C370 ${left},430 ${right},620 ${right}" stroke="${paintOf(colorIndex(link.requested, roster))}" stroke-width="${px(Math.max(.8, width))}"` +
-    ` opacity="${link.requested === link.target ? .6 : .38}" fill="none" ${interactive(tip, filterAttrs('requested', link.requested))}/>`;
+  const from = claimPort(left, nodeKey(sourceOf(link)), width);
+  const to = claimPort(right, nodeKey(targetOf(link)), width);
+  const attrs = { d: `M183 ${from} C370 ${from},430 ${to},620 ${to}`, 'stroke-width': Math.max(.8, width), ...ribbonLook(link, roster) };
+  return el('path', attrs, undefined, ribbonAttrs(link));
 }
 
-export function flowChart({ links }, { roster } = {}) {
-  if (!links.length) return emptyState();
-  const left = sumNodes(links, sourceOf);
-  const right = sumNodes(links, targetOf);
-  const scale = ratio(280, links.reduce((total, link) => total + num(link.count), 0));
-  const height = Math.max(placeNodes(left, scale), placeNodes(right, scale)) + 13;
-  const ribbons = links.map(link => {
-    const target = targetOf(link);
-    return flowLink(link, left.get(`requested|${link.requested}`), right.get(`${target.kind}|${target.name}`), scale, roster);
-  });
-  const nodes = [...left.values()].map(node => flowNode(node, true, roster)).concat([...right.values()].map(node => flowNode(node, false, roster)));
-  return scroll(svg('Requested to ran-as invocation flow', 800, height,
-    `<text x="174" y="15" text-anchor="end">REQUESTED</text><text x="635" y="15">RAN AS / OUTCOME</text>${ribbons.join('')}${nodes.join('')}`));
+const linkCount = link => link.count;
+
+function flowLayout(links) {
+  const scale = ratio(280, sumOf(links.map(linkCount)));
+  const left = placeNodes(flowNodes(links, sourceOf), scale);
+  const right = placeNodes(flowNodes(links, targetOf), scale);
+  return { scale, left, right, height: Math.max(left.at(-1).next, right.at(-1).next) + 13 };
 }
 
-export function flowList(links, { roster } = {}) {
-  const nodes = [...sumNodes(links, targetOf).values()];
-  if (!nodes.length) return emptyState();
-  const items = nodes.map(node => {
-    const color = node.kind === 'outcome' ? 'muted' : `c${colorIndex(node.name, roster)}`;
-    const swatch = node.kind === 'outcome' ? '' : `<span class="swatch ${color}"></span>`;
-    return `<li><span>${swatch}${esc(node.name)}</span><span class="meta">${integer(node.count)}</span>${cellTrack(node.count, nodes[0].count, color)}</li>`;
-  });
-  return `<ul class="flow-list">${items.join('')}</ul>`;
+const flowNodeMarks = ({ left, right }, roster) =>
+  render(left, flowNode, { side: NODE_SIDES.left, roster }) + render(right, flowNode, { side: NODE_SIDES.right, roster });
+const FLOW_HEADS = label(174, 15, 'end', 'REQUESTED') + label(635, 15, 'start', 'RAN AS / OUTCOME');
+
+function drawFlow(links, roster) {
+  const layout = flowLayout(links);
+  const ports = { left: portsOf(layout.left), right: portsOf(layout.right) };
+  const ribbons = render(links, flowRibbon, { ...ports, scale: layout.scale, roster });
+  return scroll(svg('Requested to ran-as invocation flow', 800, layout.height, FLOW_HEADS + ribbons + flowNodeMarks(layout, roster)));
 }
+
+export const flowChart = ({ links }, { roster } = {}) => links.length ? drawFlow(links, roster) : emptyState();
+
+const flowItemName = (node, roster) => node.kind === 'outcome' ? esc(node.name) : legendText(node.name, colorIndex(node.name, roster));
+const flowItemColor = (node, roster) => node.kind === 'outcome' ? 'muted' : `c${colorIndex(node.name, roster)}`;
+
+function flowItem(node, i, { ceiling, roster }) {
+  const track = cellTrack(node.count, ceiling, flowItemColor(node, roster));
+  return `<li><span>${flowItemName(node, roster)}</span><span class="meta">${integer(node.count)}</span>${track}</li>`;
+}
+
+const flowItems = (nodes, roster) => `<ul class="flow-list">${render(nodes, flowItem, { ceiling: nodes[0].count, roster })}</ul>`;
+
+export const flowList = (links, { roster } = {}) => links.length ? flowItems(flowNodes(links, targetOf), roster) : emptyState();
+
+const burnX = (time, { start, end }) => LEFT + 566 * ratio(clamp(time, start, end) - start, end - start);
+const burnY = used => levelOf(clamp(num(used), 0, 1), 196);
+const burnPoint = ([time, used], i, frame) => [burnX(time, frame), burnY(used)];
+const dateValue = text => Date.parse(text ?? '');
 
 function burnFrame({ minutes, resets_at }, now) {
-  if (!(minutes > 0)) return null;
-  const reset = Date.parse(resets_at ?? '');
+  const reset = dateValue(resets_at);
   const hasReset = Number.isFinite(reset);
   const end = hasReset ? reset : now;
   const start = end - minutes * 60000;
-  const at = clamp(now, start, end);
-  const x = time => LEFT + 566 * (clamp(time, start, end) - start) / (end - start);
-  const y = share => TOP + 150 * (1 - clamp(num(share), 0, 1));
-  return { start, end, at, hasReset, upcoming: hasReset && reset > now, x, y };
+  return { start, end, hasReset, at: clamp(now, start, end), upcoming: hasReset && reset > now };
 }
 
-const sameScope = (a, b) => (a ?? '').toLowerCase() === (b ?? '').toLowerCase();
+const lower = text => (text ?? '').toLowerCase();
+const sameWindow = (entry, { pool, window }) =>
+  entry.pool === pool && entry.window === window.name && lower(entry.scope_model) === lower(window.scope_model);
+const historyPoint = entry => ({ time: Date.parse(entry.ts), used: entry.used, manual: entry.source === 'manual' });
+const isInside = (point, { start, at }) => point.time >= start && point.time <= at && Number.isFinite(point.used);
+const byTime = (a, b) => a.time - b.time;
 
-function burnPoints({ pool, window, entries }, { start, at }) {
-  return entries
-    .filter(entry => entry.pool === pool && entry.window === window.name && sameScope(entry.scope_model, window.scope_model))
-    .map(entry => ({ time: Date.parse(entry.ts), used: entry.used, manual: entry.source === 'manual' }))
-    .filter(point => point.time >= start && point.time <= at && Number.isFinite(point.used))
-    .sort((a, b) => a.time - b.time);
+const usedBefore = (points, i, window) => points[i - 1]?.used ?? window.probe_used ?? points[i].used;
+const withBefore = (point, i, { points, window }) => ({ ...point, before: usedBefore(points, i, window) });
+const windowPoints = burn => burn.entries.filter(entry => sameWindow(entry, burn)).map(historyPoint);
+const pointsInside = (points, frame) => points.filter(point => isInside(point, frame)).sort(byTime);
+
+function burnHistory(burn, frame) {
+  const points = pointsInside(windowPoints(burn), frame);
+  return project(points, withBefore, { points, window: burn.window });
 }
 
-function burnLine(name, points, { x, y }, paint, dash) {
-  return `<path data-line="${name}" d="${linePath(points.map(([time, used]) => [x(time), y(used)]))}" stroke="${paint}" stroke-width="2.5" fill="none"${dash ? ' stroke-dasharray="5 5"' : ''}/>`;
+const timeAndUsed = point => [point.time, point.used];
+const currentPoints = ({ used }, frame) => Number.isFinite(used) ? [{ time: frame.at, used }] : [];
+
+const burnPath = (points, paint, frame, extra) => strokePath(project(points, burnPoint, frame), paint, extra);
+const idealLine = frame => frame.hasReset ? burnPath([[frame.start, 0], [frame.end, 1]], 'var(--muted)', frame, { 'data-line': 'ideal', ...DASHED }) : '';
+const actualLine = (points, frame) =>
+  points.length ? burnPath(points.map(timeAndUsed), 'var(--accent)', frame, { 'data-line': 'actual' }) : '';
+
+const growth = (used, { start, at }) => ratio(num(used), at - start);
+const limitPoints = (full, { at, end }) => full < end ? [[Math.max(at, full), 1], [end, 1]] : [];
+
+function forecastPoints(used, frame) {
+  const rate = growth(used, frame);
+  const atLimit = limitPoints(frame.at + ratio(1 - used, rate), frame);
+  const atReset = [[frame.end, used + rate * (frame.end - frame.at)]];
+  return [[frame.at, used], ...(atLimit.length ? atLimit : atReset)];
 }
 
-function forecastPoints({ used }, { start, end, at, upcoming }) {
-  const rate = ratio(used, at - start);
-  if (!upcoming || !Number.isFinite(used) || !(rate > 0)) return [];
-  const full = at + (1 - used) / rate;
-  if (full >= end) return [[at, used], [end, used + rate * (end - at)]];
-  return [[at, used], [Math.max(at, full), 1], [end, 1]];
+const forecastPath = (used, frame) => burnPath(forecastPoints(used, frame), 'var(--tight)', frame, { ...DASHED, 'data-line': 'forecast' });
+const forecastLine = (used, frame) => frame.upcoming && growth(used, frame) > 0 ? forecastPath(used, frame) : '';
+
+const isManual = point => point.manual;
+const stepPath = (right, before, used) => `M${px(Math.max(LEFT, right - 20))} ${px(burnY(before))}H${px(right)}V${px(burnY(used))}`;
+
+function burnStep({ time, used, before }, i, frame) {
+  const path = { 'data-line': 'override', d: stepPath(burnX(time, frame), before, used), stroke: 'var(--ok)', 'stroke-width': 3, fill: 'none' };
+  return el('path', path, undefined, mark(`Manual override · ${percent(before)} → ${percent(used)}`, 'role="img"'));
 }
 
-function burnForecast(window, frame) {
-  const points = forecastPoints(window, frame);
-  return points.length ? burnLine('forecast', points, frame, 'var(--tight)', true) : '';
+const burnTip = ({ time, used }) => `Actual · ${dateAndClock(time)} UTC · ${percent(used)}`;
+const burnDot = (point, i, frame) =>
+  el('circle', { cx: burnX(point.time, frame), cy: burnY(point.used), r: 5, fill: 'var(--accent)' }, undefined, `role="img" ${tipAttrs(burnTip(point))}`);
+const RESET_LINE = { y1: TOP, y2: 164, stroke: 'var(--cooling)', 'stroke-dasharray': '3 5' };
+const resetLine = frame => frame.hasReset ? el('line', { 'data-line': 'reset', x1: LEFT + 566, x2: LEFT + 566, ...RESET_LINE }) : '';
+const elapsedLabel = (part, i, { start, end }) => label(LEFT + 566 * part, 188, 'middle', duration((end - start) * part / 60000));
+const burnAxis = frame =>
+  render([0, .25, .5, .75], elapsedLabel, frame) + label(640, 188, 'end', frame.hasReset ? 'Reset' : 'Now') +
+  (frame.upcoming ? label(burnX(frame.at, frame), 10, 'middle', 'Now') : '');
+const burnGrid = frame => gridLines({ right: 628, h: 196, max: 1, axis: percent }) + resetLine(frame) + burnAxis(frame);
+
+function burnMarks(burn, frame) {
+  const history = burnHistory(burn, frame);
+  const actual = [...history, ...currentPoints(burn.window, frame)];
+  const steps = render(history.filter(isManual), burnStep, frame);
+  return forecastLine(burn.window.used, frame) + actualLine(actual, frame) + render(actual, burnDot, frame) + steps;
 }
 
-function burnStep(point, before, { x, y }) {
-  const right = x(point.time);
-  return `<path data-line="override" d="M${px(Math.max(LEFT, right - 20))} ${px(y(before))}H${px(right)}V${px(y(point.used))}" stroke="var(--ok)" stroke-width="3" fill="none" role="img" ${mark(`Manual override · ${percent(before)} → ${percent(point.used)}`)}/>`;
+function drawBurn(burn) {
+  const frame = burnFrame(burn.window, burn.now);
+  const drawing = burnGrid(frame) + idealLine(frame) + burnMarks(burn, frame);
+  return scroll(svg(`${burn.pool} ${burn.window.name} quota burn-down`, 640, 196, drawing));
 }
 
-function burnSteps(points, window, frame) {
-  return points.map((point, i) => point.manual ? burnStep(point, points[i - 1]?.used ?? window.probe_used ?? point.used, frame) : '').join('');
-}
+export const burnChart = burn => burn.window.minutes > 0 ? drawBurn(burn) : emptyState();
 
-function burnDots(points, { x, y }) {
-  return points.map(({ time, used }) =>
-    `<circle cx="${px(x(time))}" cy="${px(y(used))}" r="5" fill="var(--accent)" role="img" ${tipAttrs(`Actual · ${shortDate(time)} ${clock(time)} UTC · ${percent(used)}`)}/>`).join('');
-}
-
-function burnReset({ x, end, hasReset }) {
-  if (!hasReset) return '';
-  const at = px(x(end));
-  return `<line data-line="reset" x1="${at}" x2="${at}" y1="${TOP}" y2="164" stroke="var(--cooling)" stroke-dasharray="3 5"/>`;
-}
-
-function burnAxis({ x, start, end, at, hasReset, upcoming }) {
-  const ticks = [0, .25, .5, .75].map(part => [start + (end - start) * part, duration((end - start) * part / 60000)]);
-  const labels = [...ticks, [end, hasReset ? 'Reset' : 'Now']].map(([time, text]) => `<text x="${px(x(time))}" y="188" text-anchor="middle">${text}</text>`);
-  return labels.join('') + (upcoming ? `<text x="${px(x(at))}" y="10" text-anchor="middle">Now</text>` : '');
-}
-
-export function burnChart({ pool, window, entries, now }) {
-  const frame = burnFrame(window, now);
-  if (!frame) return emptyState();
-  const history = burnPoints({ pool, window, entries }, frame);
-  const current = Number.isFinite(window.used) ? [{ time: frame.at, used: window.used }] : [];
-  const actual = [...history, ...current];
-  const ideal = frame.hasReset ? burnLine('ideal', [[frame.start, 0], [frame.end, 1]], frame, 'var(--muted)', true) : '';
-  const line = actual.length ? burnLine('actual', actual.map(({ time, used }) => [time, used]), frame, 'var(--accent)', false) : '';
-  return scroll(svg(`${pool} ${window.name} quota burn-down`, 640, 196,
-    grid(640, 196, 1, percent) + burnReset(frame) + ideal + burnForecast(window, frame) + line + burnDots(actual, frame) +
-    burnSteps(history, window, frame) + burnAxis(frame)));
-}
-
-function laneSpan(row, midnight) {
+function laneSpan(row, i, midnight) {
   const start = Date.parse(row.started_at);
   const end = start + num(row.minutes) * 60000;
-  return { row, start, end, visible: start < midnight + DAY && (end > midnight || start >= midnight) };
+  return { row, start, end, onDay: start < midnight + DAY && (end > midnight || start >= midnight) };
 }
 
-function timelineLane({ row, start, end }, index, midnight, max, roster) {
-  const x = 156 + 720 * Math.max(0, start - midnight) / DAY;
-  const right = Math.min(876, Math.max(x + 9, 156 + 720 * (end - midnight) / DAY));
-  const y = 28 + index * 19;
-  const paint = paintOf(colorIndex(row.teammate, roster));
-  const tip = `${row.role} · ${row.teammate} · ${clock(row.started_at)} UTC · ${integer(num(row.minutes))} min · ${money(row.cost_usd, row.unpriced_events)}`;
-  return `<text x="146" y="${y + 4}" text-anchor="end">${esc(short(row.role, 20))}</text>` +
-    `<g ${interactive(tip, `data-session="${esc(row.record_id)}"`)}><rect x="${px(x)}" y="${y - 8}" width="${px(Math.max(10, right - x))}" height="16" fill="transparent"/>` +
-    `<line x1="${px(x)}" x2="${px(right)}" y1="${y}" y2="${y}" stroke="${paint}" stroke-width="2" opacity=".65"/>` +
-    `<circle cx="${px(Math.min(876, x + 5))}" cy="${y}" r="${px(3 + 5 * Math.sqrt(Math.max(0, num(row.cost_usd)) / max))}" fill="${paint}"/></g>`;
+const isOnDay = span => span.onDay;
+const byStart = (a, b) => a.start - b.start;
+const dayX = (time, midnight) => TIMELINE_LEFT + TIMELINE_WIDTH * clamp((time - midnight) / DAY, 0, 1);
+const laneTip = row => [row.role, row.teammate, `${clock(row.started_at)} UTC`, `${integer(num(row.minutes))} min`, money(row.cost_usd, row.unpriced_events)].join(' · ');
+const laneAttrs = row => interactive(laneTip(row), `data-session="${esc(row.record_id)}"`);
+const bubbleRadius = (cost, max) => 3 + 5 * Math.sqrt(Math.max(0, num(cost)) / max);
+
+function laneBox(span, i, { midnight, max, roster }) {
+  const x = dayX(span.start, midnight);
+  const right = Math.min(876, Math.max(x + 9, dayX(span.end, midnight)));
+  return { x, right, y: 28 + i * 19, paint: paintOf(colorIndex(span.row.teammate, roster)), r: bubbleRadius(span.row.cost_usd, max) };
 }
+
+const laneTarget = ({ x, right, y }) => el('rect', { x, y: y - 8, width: Math.max(10, right - x), height: 16, fill: 'transparent' });
+const laneBar = ({ x, right, y, paint }) => el('line', { x1: x, x2: right, y1: y, y2: y, stroke: paint, 'stroke-width': 2, opacity: .65 });
+const laneBubble = ({ x, y, paint, r }) => el('circle', { cx: Math.min(876, x + 5), cy: y, r, fill: paint });
+
+function timelineLane(span, i, day) {
+  const box = laneBox(span, i, day);
+  const marks = laneTarget(box) + laneBar(box) + laneBubble(box);
+  return label(146, box.y + 4, 'end', cut(String(span.row.role), 20)) + el('g', {}, marks, laneAttrs(span.row));
+}
+
+function hourGuide(i, _, h) {
+  const x = TIMELINE_LEFT + i * 90;
+  return el('line', { class: 'gridline', x1: x, x2: x, y1: 20, y2: h - 5 }) + label(x, 14, 'middle', `${String(i * 3).padStart(2, '0')}:00`);
+}
+
+const rowCost = span => span.row.cost_usd;
+const TIMELINE_BOX = { class: 'chart-scroll timeline', tabindex: 0, role: 'region', 'aria-label': 'Scrollable session timeline' };
+
+function drawTimeline(spans, midnight, roster) {
+  const h = 38 + spans.length * 19;
+  const lanes = render(spans, timelineLane, { midnight, max: peak(spans.map(rowCost)) || 1, roster });
+  return el('div', TIMELINE_BOX, svg('Session bubble timeline', 910, h, render(range(9), hourGuide, h) + lanes));
+}
+
+const daySpans = (rows, midnight) => project(rows, laneSpan, midnight).filter(isOnDay).sort(byStart);
 
 export function timeline(rows, day, { roster } = {}) {
   const midnight = Date.parse(`${day}T00:00:00Z`);
-  const spans = rows.map(row => laneSpan(row, midnight)).filter(span => span.visible).sort((a, b) => a.start - b.start);
-  if (!spans.length) return emptyState();
-  const h = 38 + spans.length * 19;
-  const guides = Array.from({ length: 9 }, (_, i) => {
-    const x = 156 + i * 90;
-    return `<line class="gridline" x1="${x}" x2="${x}" y1="20" y2="${h - 5}"/><text x="${x}" y="14" text-anchor="middle">${String(i * 3).padStart(2, '0')}:00</text>`;
-  }).join('');
-  const max = peak(spans.map(({ row }) => row.cost_usd)) || 1;
-  const lanes = spans.map((span, i) => timelineLane(span, i, midnight, max, roster)).join('');
-  return `<div class="chart-scroll timeline" tabindex="0" role="region" aria-label="Scrollable session timeline">${svg('Session bubble timeline', 910, h, guides + lanes)}</div>`;
+  const spans = daySpans(rows, midnight);
+  return spans.length ? drawTimeline(spans, midnight, roster) : emptyState();
 }
 
-function brushSelection(selection, x) {
-  if (!selection) return '';
-  const [left, right] = selection.map(x);
-  return `<rect class="brush-selection" x="${px(left)}" width="${px(Math.max(2, right - left))}" y="1" height="42" rx="5" fill="var(--accent)" fill-opacity=".2" stroke="var(--accent)"/>` +
-    `<path d="M${px(left + 4)} 14v16M${px(right - 4)} 14v16" stroke="var(--accent)" stroke-width="2"/>`;
+const brushX = (time, { from, to }) => clamp(1000 * ratio(time - from, to - from), 0, 1000);
+const BRUSH_FRAME = { y: 1, height: 42, rx: 5, fill: 'var(--accent)', 'fill-opacity': .2, stroke: 'var(--accent)' };
+const brushGrips = (left, right) => el('path', { d: `M${px(left + 4)} 14v16M${px(right - 4)} 14v16`, stroke: 'var(--accent)', 'stroke-width': 2 });
+
+function brushWindow(domain) {
+  const [left, right] = domain.selection.map(time => brushX(time, domain));
+  const frame = el('rect', { class: 'brush-selection', x: left, width: Math.max(2, right - left), ...BRUSH_FRAME });
+  return frame + brushGrips(left, right);
 }
 
-function brushLine(days, x) {
-  if (!days.length) return '';
-  const max = peak(days.map(day => day.cost)) || 1;
-  const heights = days.map(day => [x(day.time), 42 - 37 * day.cost / max]);
-  const points = heights.length === 1 ? [[0, heights[0][1]], [1000, heights[0][1]]] : heights;
-  const contour = linePath(points);
-  return `<path d="${contour}L${px(points.at(-1)[0])} 43H${px(points[0][0])}Z" fill="var(--c0)" fill-opacity=".22"/><path d="${contour}" fill="none" stroke="var(--c0)" stroke-width="1.4"/>`;
+const brushSelection = domain => domain.selection ? brushWindow(domain) : '';
+const brushDay = ([day, cost]) => ({ time: Date.parse(day), cost });
+const brushPoint = ({ time, cost }, i, { domain, max }) => [brushX(time, domain), 42 - 37 * cost / max];
+const acrossBrush = ([point]) => [[0, point[1]], [1000, point[1]]];
+const spreadPoints = points => points.length === 1 ? acrossBrush(points) : points;
+const closeArea = points => `${linePath(points)}L${px(points.at(-1)[0])} 43H${px(points[0][0])}Z`;
+const BRUSH_LINE = { fill: 'none', stroke: 'var(--c0)', 'stroke-width': 1.4 };
+
+function drawContour(days, domain) {
+  const points = spreadPoints(project(days, brushPoint, { domain, max: peak(days.map(costOf)) || 1 }));
+  return el('path', { d: closeArea(points), fill: 'var(--c0)', 'fill-opacity': .22 }) + el('path', { d: linePath(points), ...BRUSH_LINE });
 }
 
-export function brushContour(response, { from, to, selection }) {
-  const x = time => clamp(1000 * ratio(time - from, to - from), 0, 1000);
-  const days = [...dailyTotals(response)].map(([day, cost]) => ({ time: Date.parse(day), cost }));
-  const targets = days.map(({ time, cost }) =>
-    `<rect x="${px(x(time))}" y="0" width="${px(x(time + DAY) - x(time))}" height="44" fill="transparent" ${tipAttrs(`${shortDate(time)} · ${money(cost)}`)}/>`);
-  return `<svg viewBox="0 0 1000 44" preserveAspectRatio="none" aria-hidden="true">${brushLine(days, x)}${brushSelection(selection, x)}${targets.join('')}</svg>`;
+const contourOrNone = (days, domain) => days.length ? drawContour(days, domain) : '';
+
+function brushTarget({ time, cost }, i, domain) {
+  const x = brushX(time, domain);
+  const box = { x, y: 0, width: brushX(time + DAY, domain) - x, height: 44, fill: 'transparent' };
+  return el('rect', box, undefined, tipAttrs(`${shortDate(time)} · ${money(cost)}`));
+}
+
+const BRUSH_BOX = { viewBox: '0 0 1000 44', preserveAspectRatio: 'none', 'aria-hidden': 'true' };
+
+export function brushContour(response, domain) {
+  const days = [...dailyTotals(response)].map(brushDay);
+  return el('svg', BRUSH_BOX, contourOrNone(days, domain) + brushSelection(domain) + render(days, brushTarget, domain));
 }
