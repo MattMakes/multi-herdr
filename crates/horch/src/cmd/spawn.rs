@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{bail, Context, Result};
 use horch_core::execution::legacy::Record;
@@ -15,11 +15,14 @@ use horch_core::messaging::mailbox::Mailbox;
 use horch_core::roster::{HorchAccess, Phase, Roster, Teammate};
 use horch_core::routing::decision::{GateFlags, RoutingDecision, RoutingProvenance};
 use horch_core::routing::policy::BalanceMode;
-use horch_core::routing::quota::QuotaView;
+use horch_core::routing::quota::{self, QuotaView};
 use horch_core::runtime::RuntimeContext;
 use horch_core::skills::{harness_support, SkillCatalog, SkillResolution, SkillsOverlay};
 use horch_core::taskledger::model::{Actor, EventKind};
 use horch_core::taskledger::util::{event as ledger_event, About};
+use horch_core::telemetry::invocations::{
+    self, Invocation, InvocationMode, InvocationOutcome, InvokedBy,
+};
 use horch_core::workspace::arrange;
 use horch_core::workspace::model::Direction;
 use horch_core::workspace::PaneHost;
@@ -89,7 +92,10 @@ fn check_task_text(
     if controller.is_some() && report && args.resume.is_none() {
         return Ok(());
     }
-    bail!(refuse_task_text(args.teammate.as_deref(), &args.task))
+    bail!(SpawnRefused::task_text(refuse_task_text(
+        args.teammate.as_deref(),
+        &args.task
+    )))
 }
 
 fn refuse_task_text(teammate: Option<&str>, task: &str) -> String {
@@ -106,7 +112,204 @@ fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
+#[derive(Debug)]
+struct SpawnRefused {
+    message: String,
+    reason: String,
+}
+
+impl SpawnRefused {
+    fn new(message: String) -> Self {
+        let reason = message.clone();
+        SpawnRefused { message, reason }
+    }
+
+    fn task_text(message: String) -> Self {
+        SpawnRefused {
+            message,
+            reason: "horch spawn takes no task text".into(),
+        }
+    }
+}
+
+impl std::fmt::Display for SpawnRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for SpawnRefused {}
+
+struct Attempt {
+    row: Invocation,
+    started: Instant,
+    task_text: String,
+    resumes_orchestrator: bool,
+}
+
+impl Attempt {
+    fn start(
+        ctx: &RuntimeContext,
+        args: &SpawnArgs,
+        registered_role: bool,
+        started: Instant,
+    ) -> Option<Attempt> {
+        let resumed = args
+            .resume
+            .as_deref()
+            .and_then(|key| ExecutionStore::open_in(ctx).ok()?.get(key).ok());
+        let requested = requested_name(args, resumed.as_ref())?;
+        let mode = InvocationMode::of(args.replaces.as_deref(), args.resume.as_deref());
+        let by = InvokedBy::resolve(ctx.settings.invoked_by.as_deref(), registered_role);
+        let mut row = Invocation::new(requested, mode, by);
+        row.project = super::path_text(ctx.paths.project().ok().as_deref());
+        row.workspace = ctx.herdr.workspace.as_ref().map(|w| w.to_string());
+        row.replaces = args.replaces.clone();
+        row.task = super::taskledger_spawn::known_task(ctx, args);
+        row.model = args.model.clone();
+        row.effort = args.effort.clone();
+        row.phase = args.phase.map(|p| p.to_string());
+        row.flags = spawn_flags(args);
+        Some(Attempt {
+            row,
+            started,
+            task_text: args.task.trim().to_string(),
+            resumes_orchestrator: resumed.is_some_and(|r| r.is_orchestrator()),
+        })
+    }
+
+    fn describe(&mut self, roster: &Roster, view: Option<&QuotaView>) {
+        let Some(t) = roster.get(&self.row.requested) else {
+            return;
+        };
+        let row = &mut self.row;
+        row.model = row.model.take().or_else(|| t.model.clone());
+        row.effort = row.effort.take().or_else(|| t.effort.clone());
+        row.phase = row.phase.take().or_else(|| t.phase.map(|p| p.to_string()));
+        let agent = t.agent.as_str();
+        let model = row.model.as_deref().unwrap_or_default();
+        row.pool = Some(quota::pool_for(agent, model).to_string());
+        if let Some(a) = view.map(|v| v.assess(agent, model)) {
+            row.pool = Some(a.pool);
+            row.pool_state = Some(a.state.to_string());
+        }
+        row.agent = Some(agent.to_string());
+    }
+
+    fn planned(&mut self, plan: &ExecutionPlan) {
+        let row = &mut self.row;
+        let (agent, model) = (plan.launch.teammate.agent.as_str(), &plan.launch.model);
+        let routing = plan.execution.routing.as_ref();
+        row.agent = Some(agent.to_string());
+        row.model = Some(model.clone());
+        row.effort = plan.execution.effort.clone();
+        row.phase = plan.execution.phase.map(|p| p.to_string());
+        row.ran_pool = Some(quota::pool_for(agent, model).to_string());
+        row.ran_as =
+            Some(routing.map_or_else(|| row.requested.clone(), |r| r.resolved.to_string()));
+        row.reason = routing.and_then(|r| r.reason.clone());
+    }
+
+    fn created(&mut self, record_id: &str, role: &str) {
+        self.row.record_id = Some(record_id.to_string());
+        self.row.role = Some(role.to_string());
+    }
+
+    fn record(mut self, ctx: &RuntimeContext, result: &Result<String>) {
+        match result {
+            Ok(_) => self.launched(),
+            Err(e) => self.failed(ctx, e),
+        }
+        record_invocation(ctx, self.row, self.started);
+    }
+
+    fn launched(&mut self) {
+        self.row.outcome = if self.row.ran_as.as_ref() == Some(&self.row.requested) {
+            InvocationOutcome::Spawned
+        } else {
+            InvocationOutcome::Substituted
+        };
+    }
+
+    fn failed(&mut self, ctx: &RuntimeContext, e: &anyhow::Error) {
+        if self.row.agent.is_none() {
+            let dir = super::path_text(ctx.bins.roster_override.as_deref());
+            if let Ok(roster) = super::load_resolved_roster_unwarned(ctx, dir.as_deref()) {
+                self.describe(&roster, None);
+            }
+        }
+        let refusal = self.refusal(e);
+        self.row.ran_pool = None;
+        if refusal.is_some() {
+            self.row.outcome = InvocationOutcome::Refused;
+            self.row.ran_as = None;
+        }
+        let reason = refusal.unwrap_or_else(|| format!("{e:#}"));
+        self.row.reason = Some(self.without_task_text(reason));
+    }
+
+    fn refusal(&self, e: &anyhow::Error) -> Option<String> {
+        if let Some(refused) = e.downcast_ref::<SpawnRefused>() {
+            return Some(refused.reason.clone());
+        }
+        match e.downcast_ref::<SpawnError>()? {
+            SpawnError::Refused { line, .. } => Some(line.clone()),
+            e @ SpawnError::Plan(plan::PlanError::NotResumable { .. })
+                if self.resumes_orchestrator =>
+            {
+                Some(e.to_string())
+            }
+            _ => None,
+        }
+    }
+
+    fn without_task_text(&self, reason: String) -> String {
+        if self.task_text.is_empty() {
+            reason
+        } else {
+            reason.replace(&self.task_text, "(task text)")
+        }
+    }
+}
+
+fn requested_name(args: &SpawnArgs, resumed: Option<&Record>) -> Option<String> {
+    match (&args.teammate, &args.resume) {
+        (Some(name), _) => {
+            let named = !name.is_empty() && !name.contains(char::is_whitespace);
+            named.then(|| name.clone())
+        }
+        (None, Some(_)) => {
+            let tier = resumed.map(|r| r.tier.clone()).filter(|t| !t.is_empty());
+            Some(tier.unwrap_or_else(|| "unknown".into()))
+        }
+        (None, None) => None,
+    }
+}
+
+fn spawn_flags(args: &SpawnArgs) -> Vec<String> {
+    [
+        ("effort_override", args.effort.is_some()),
+        ("exact", args.exact),
+        ("force", args.force),
+        ("model_override", args.model.is_some()),
+        ("phase_override", args.phase.is_some()),
+    ]
+    .into_iter()
+    .filter(|(_, active)| *active)
+    .map(|(name, _)| name.to_string())
+    .collect()
+}
+
+pub(super) fn record_invocation(ctx: &RuntimeContext, mut row: Invocation, started: Instant) {
+    row.ts = horch_core::clock::now_stamp();
+    row.launch_ms = u64::try_from(started.elapsed().as_millis()).ok();
+    if let Err(e) = invocations::append(&ctx.paths.state_root, &row) {
+        eprintln!("horch: warning: could not record invocation: {e:#}");
+    }
+}
+
 pub fn spawn(ctx: &RuntimeContext, args: SpawnArgs) -> Result<String> {
+    let started = Instant::now();
     let mut resolved = ctx.clone();
     if resolved.herdr.pane.is_none() {
         if let Some(ws) = &resolved.herdr.workspace {
@@ -114,8 +317,23 @@ pub fn spawn(ctx: &RuntimeContext, args: SpawnArgs) -> Result<String> {
         }
     }
     let ctx = &resolved;
+    let seat = seat(ctx);
+    let caller = seat.as_ref().and_then(|s| caller(ctx, s));
+    let mut attempt = Attempt::start(ctx, &args, seat.is_some(), started);
+    let result = spawn_as(ctx, args, caller, &mut attempt);
+    if let Some(attempt) = attempt {
+        attempt.record(ctx, &result);
+    }
+    result
+}
+
+fn spawn_as(
+    ctx: &RuntimeContext,
+    args: SpawnArgs,
+    caller: Option<Caller>,
+    attempt: &mut Option<Attempt>,
+) -> Result<String> {
     let roster_dir = super::path_text(ctx.bins.roster_override.as_deref());
-    let caller = caller(ctx);
     let controller = spawn_only_check(caller.as_ref(), &args, roster_dir.as_deref(), &Procs::os())?;
     let brief = has_task_text(&args);
     if brief {
@@ -129,11 +347,15 @@ pub fn spawn(ctx: &RuntimeContext, args: SpawnArgs) -> Result<String> {
         .and(caller.as_ref())
         .and_then(|c| c.worker_id.as_deref());
     let ledger = super::taskledger_spawn::prepare(ctx, &args, controller_row)?;
-    let result = match ledger.as_ref() {
-        Some(l) if !brief => refuse_over_plan(ctx, l)
-            .and_then(|()| spawn_worker(ctx, args, ledger.as_ref(), controller, sandboxed)),
-        _ => spawn_worker(ctx, args, ledger.as_ref(), controller, sandboxed),
+    if let (Some(a), Some(l)) = (attempt.as_mut(), &ledger) {
+        a.row.run = Some(l.run.slug.clone());
+    }
+    let allowed = match ledger.as_ref() {
+        Some(l) if !brief => refuse_over_plan(ctx, l),
+        _ => Ok(()),
     };
+    let result = allowed
+        .and_then(|()| spawn_worker(ctx, args, ledger.as_ref(), controller, sandboxed, attempt));
     if let (Err(e), Some(l)) = (&result, &ledger) {
         let reason = match e.downcast_ref::<SpawnError>() {
             Some(SpawnError::Refused { line, .. }) => line.clone(),
@@ -157,7 +379,7 @@ fn refuse_over_plan(ctx: &RuntimeContext, l: &super::taskledger_spawn::LedgerSpa
         return Ok(());
     };
     match horch_core::taskledger::tasks::spawn_refusal(store.conn(), &l.run.run_id, &l.worker_id)? {
-        Some(why) => bail!("horch spawn refused: {why}"),
+        Some(why) => bail!(SpawnRefused::new(format!("horch spawn refused: {why}"))),
         None => Ok(()),
     }
 }
@@ -176,6 +398,7 @@ fn spawn_worker(
     ledger: Option<&super::taskledger_spawn::LedgerSpawn>,
     controller: Option<String>,
     sandboxed: bool,
+    attempt: &mut Option<Attempt>,
 ) -> Result<String> {
     let task = if has_task_text(&args) {
         args.task.clone()
@@ -184,8 +407,11 @@ fn spawn_worker(
     };
     let req = build_request(&args, &task)?;
     let sc = spawn_context(ctx)?;
+    if let Some(a) = attempt {
+        a.row.workspace = Some(sc.mailbox.workspace_id().to_string());
+    }
     let existing = resume_record(&req, &sc)?;
-    let planned = plan_request(ctx, &req, &sc, existing.as_ref());
+    let planned = plan_request(ctx, &req, &sc, existing.as_ref(), attempt);
     if let Some(rec) = GateRecord::of(&planned) {
         record_gate(
             ctx,
@@ -195,6 +421,9 @@ fn spawn_worker(
     }
     let mut plan = planned?;
     plan.controller = controller;
+    if let Some(l) = ledger {
+        plan.execution.run = Some(l.run.slug.clone());
+    }
     let skills = read_skills(ctx, &req, &sc.roster, existing.as_ref())?;
     add_project_skills(
         &sc.project,
@@ -208,7 +437,15 @@ fn spawn_worker(
         super::taskledger::add_ticket_skills(&store, &l.worker_id, &skills, &mut plan)?;
         enable_available(&mut plan.launch.teammate);
     }
-    launch(ctx, &sc, plan, args.role.as_deref(), ledger, sandboxed)
+    launch(
+        ctx,
+        &sc,
+        plan,
+        args.role.as_deref(),
+        ledger,
+        sandboxed,
+        attempt,
+    )
 }
 
 fn add_project_skills(
@@ -430,7 +667,12 @@ fn parent_pid(_pid: u32) -> Option<u32> {
     None
 }
 
-fn caller(ctx: &RuntimeContext) -> Option<Caller> {
+struct Seat {
+    role: String,
+    mailbox: Mailbox,
+}
+
+fn seat(ctx: &RuntimeContext) -> Option<Seat> {
     let pane = ctx.herdr.pane.as_ref()?;
     let info = PaneHost::of(ctx).pane_get(pane.as_str()).ok()?;
     let workspace = info
@@ -442,7 +684,12 @@ fn caller(ctx: &RuntimeContext) -> Option<Caller> {
         .roles()
         .into_iter()
         .find(|(_, p)| *p == info.pane_id)?;
-    let brief = mailbox.read_brief(&role).ok()?;
+    Some(Seat { role, mailbox })
+}
+
+fn caller(ctx: &RuntimeContext, seat: &Seat) -> Option<Caller> {
+    let role = seat.role.clone();
+    let brief = seat.mailbox.read_brief(&role).ok()?;
     let agent = brief
         .worker_id
         .as_deref()
@@ -478,32 +725,34 @@ fn spawn_only_check(
     let who = format!("{} (teammate {})", c.role, c.teammate.name);
     let only = c.teammate.spawn_only.join(", ");
     if args.resume.is_some() {
-        bail!("horch spawn refused: {who} has spawn_only [{only}], so --resume is refused");
+        bail!(SpawnRefused::new(format!(
+            "horch spawn refused: {who} has spawn_only [{only}], so --resume is refused"
+        )));
     }
     if roster_dir != c.teammates_dir.as_deref() {
-        bail!(
+        bail!(SpawnRefused::new(format!(
             "horch spawn refused: {who} has spawn_only [{only}], so HORCH_TEAMMATES_DIR={} \
              is refused; its brief names {}",
             roster_dir.unwrap_or("(unset)"),
             c.teammates_dir.as_deref().unwrap_or("(unset)")
-        );
+        )));
     }
     let name = args.teammate.as_deref().unwrap_or_default();
     if !c.teammate.may_spawn(name) {
-        bail!("horch spawn refused: {who} may spawn only [{only}], and '{name}' matches none");
+        bail!(SpawnRefused::new(format!(
+            "horch spawn refused: {who} may spawn only [{only}], and '{name}' matches none"
+        )));
     }
     if has_task_text(args) && !runs_in(c.agent, procs) {
         let refusal = refuse_task_text(args.teammate.as_deref(), &args.task);
         if c.worker_id.is_some() {
-            bail!(refusal);
+            bail!(SpawnRefused::task_text(refusal));
         }
-        bail!(
+        bail!(SpawnRefused::task_text(format!(
             "{refusal}\n{} is in no ledger run, so it sends no brief. Queue its work with \
              horch ledger task \"<title>\" --persona {}, then spawn {}.",
-            c.role,
-            c.teammate.name,
-            c.teammate.name
-        );
+            c.role, c.teammate.name, c.teammate.name
+        )));
     }
     Ok(Some(c.role.clone()))
 }
@@ -522,8 +771,12 @@ fn plan_request(
     req: &SpawnRequest,
     sc: &SpawnContext,
     existing: Option<&Record>,
+    attempt: &mut Option<Attempt>,
 ) -> Result<ExecutionPlan> {
     let gated = gate_inputs(ctx, req, &sc.roster)?;
+    if let Some(a) = attempt {
+        a.describe(&sc.roster, gated.as_ref().map(|(view, _)| view));
+    }
     let ids = MintedIds {
         execution: ExecutionId::new(horch_core::mint_uuid())?,
         session: SessionId::new(horch_core::mint_uuid())?,
@@ -544,7 +797,7 @@ fn plan_request(
     let plan = plan(req, &inputs)?;
     if ctx.herdr.backend == horch_core::runtime::Backend::Hc {
         if let Some(why) = horch_core::harness::launch::refusal_on_hc(plan.launch.teammate.agent) {
-            bail!(why);
+            bail!(SpawnRefused::new(why));
         }
     }
     if let Some(line) = &plan.gate_line {
@@ -560,7 +813,11 @@ fn launch(
     role: Option<&str>,
     ledger: Option<&super::taskledger_spawn::LedgerSpawn>,
     sandboxed: bool,
+    attempt: &mut Option<Attempt>,
 ) -> Result<String> {
+    if let Some(a) = attempt {
+        a.planned(&plan);
+    }
     fleet_warnings(ctx, true);
 
     let tile = |pane: &str, tiling: TilingMode| tile_pane(ctx, sc, pane, tiling);
@@ -577,11 +834,18 @@ fn launch(
         ledger_worker: ledger.map(|l| l.worker_id.as_str()),
     };
     let started = SystemTime::now();
-    let out = service.spawn(plan, role).inspect_err(|e| {
+    let id = plan.execution.id.clone();
+    let spawned = service.spawn(plan, role).inspect_err(|e| {
         if let Some(l) = ledger {
             l.launch_failed(&format!("{e:#}"));
         }
-    })?;
+    });
+    if let Some(a) = attempt {
+        if let Ok(r) = sc.store.get(id.as_str()) {
+            a.created(&r.record_id, &r.role);
+        }
+    }
+    let out = spawned?;
     sweep_state(ctx, sandboxed);
     let launch = &out.plan.launch;
     if let Some(l) = ledger {
@@ -644,7 +908,7 @@ fn refuse_competition_record(existing: Option<&Record>) -> Result<()> {
     let Some(r) = existing.filter(|r| r.round_id.is_some()) else {
         return Ok(());
     };
-    bail!(
+    bail!(SpawnRefused::new(format!(
         "record {} is a competition {} (round {}) from a removed feature, \
          so horch spawn --resume refuses it",
         r.record_id,
@@ -654,7 +918,7 @@ fn refuse_competition_record(existing: Option<&Record>) -> Result<()> {
             "judge"
         },
         r.round_id.as_deref().unwrap_or_default()
-    )
+    )))
 }
 
 fn gate_inputs(
@@ -1391,7 +1655,7 @@ mod tests {
                 Err(e) => println!("pane_get: {e:#}"),
             }
         }
-        let caller = caller(&ctx);
+        let caller = seat(&ctx).and_then(|s| caller(&ctx, &s));
         println!(
             "caller: role={:?} worker_id={:?} agent={:?}",
             caller.as_ref().map(|c| c.role.clone()),
@@ -1692,5 +1956,565 @@ mod trf_41_tests {
         )
         .unwrap();
         record_gate(&ctx, None, &GateRecord::refused(&refusal()).unwrap());
+    }
+}
+
+#[cfg(test)]
+mod invocation_tests {
+    use horch_core::execution::records::SessionLedger;
+    use horch_core::runtime::MapEnv;
+    use horch_core::taskledger::runs::{self, NewRun};
+    use horch_core::taskledger::tasks::{self, NewTask};
+    use horch_core::taskledger::workers;
+    use serde_json::json;
+
+    use super::*;
+
+    const SECRET: &str = "SENTINEL-CONTENT fix it";
+
+    struct World {
+        dir: tempfile::TempDir,
+        env: MapEnv,
+    }
+
+    fn pool(used: f64) -> serde_json::Value {
+        let windows: Vec<_> = [("5h", 300), ("7d", 10080)]
+            .into_iter()
+            .map(|(name, minutes)| {
+                json!({"name": name, "minutes": minutes, "scope_model": null, "used": used,
+                       "resets_at": "2099-01-01T00:00:00Z"})
+            })
+            .collect();
+        json!({"state": "?", "observed_at": horch_core::clock::now_stamp(),
+               "source": "get_usage", "windows": windows})
+    }
+
+    const HERDR: &str = r#"#!/bin/sh
+case "$*" in
+'pane get p1') echo '{"result":{"pane":{"pane_id":"p1","workspace_id":"w1"}}}' ;;
+'pane split p1 '*) echo '{"result":{"pane":{"pane_id":"p2"}}}' ;;
+'pane run '*) : START ;;
+warm*) ;;
+*) exit 1 ;;
+esac
+"#;
+
+    impl World {
+        fn new(claude: f64, codex: f64) -> World {
+            let dir = tempfile::tempdir().unwrap();
+            let path = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+            let quota = json!({"schema": 1, "written_at": horch_core::clock::now_stamp(),
+                "pools": {"claude": pool(claude), "codex": pool(codex)}});
+            std::fs::write(path("quota.json"), quota.to_string()).unwrap();
+            std::fs::create_dir(path("repo")).unwrap();
+            let env = MapEnv::new(dir.path().join("repo"))
+                .with_exe("/opt/horch/bin/horch")
+                .with("HOME", &path("home"))
+                .with("HORCH_STATE_DIR", &path("state"))
+                .with("HORCH_DATA_DIR", &path("data"))
+                .with("HORCH_LEDGER_DB", &path("ledger.sqlite3"))
+                .with("HORCH_PROJECT_DIR", &path("repo"))
+                .with("HORCH_QUOTA_FILE", &path("quota.json"))
+                .with("HORCH_HERDR_BIN", &path("herdr"))
+                .with("HORCH_CODEX_BIN", &path("no-codex"))
+                .with("HORCH_WORKSPACE_ID", "w1")
+                .with("HORCH_SPAWN_WAIT_MS", "0");
+            let w = World { dir, env };
+            w.herdr(HERDR);
+            w
+        }
+
+        fn herdr(&self, script: &str) {
+            let bin = self.dir.path().join("herdr");
+            let warm = crate::test_support::write_warmed(&bin, script, &["warm"]);
+            assert!(warm.status.success());
+        }
+
+        fn with(mut self, key: &str, value: &str) -> World {
+            self.env = self.env.with(key, value);
+            self
+        }
+
+        fn ctx(&self) -> RuntimeContext {
+            RuntimeContext::from_env(&self.env).unwrap()
+        }
+
+        fn store(&self) -> horch_core::taskledger::Store {
+            horch_core::taskledger::open(&self.ctx()).unwrap()
+        }
+
+        fn run(&self, personas: &[&str]) -> runs::Run {
+            let mut store = self.store();
+            store
+                .immediate(|tx| {
+                    let run = runs::create(
+                        tx,
+                        &self.dir.path().join("repo"),
+                        &NewRun {
+                            slug: "r1".into(),
+                            workspace_id: Some("w1".into()),
+                            ..Default::default()
+                        },
+                    )?;
+                    for p in personas {
+                        let task = NewTask::work("alpha", "tickets/alpha.md", p);
+                        tasks::add(tx, &run, &task, Actor::Orchestrator)?;
+                    }
+                    Ok(run)
+                })
+                .unwrap()
+        }
+
+        fn spawn(&self, args: SpawnArgs) -> Result<String> {
+            spawn(&self.ctx(), args)
+        }
+
+        fn text(&self) -> String {
+            let Ok(files) = std::fs::read_dir(self.dir.path().join("state/telemetry")) else {
+                return String::new();
+            };
+            files
+                .map(|f| f.unwrap().path())
+                .filter(|p| p.to_string_lossy().contains("/invocations-"))
+                .map(|p| std::fs::read_to_string(p).unwrap())
+                .collect()
+        }
+
+        fn rows(&self) -> Vec<Invocation> {
+            self.text()
+                .lines()
+                .map(|l| serde_json::from_str(l).unwrap())
+                .collect()
+        }
+
+        fn only(&self) -> Invocation {
+            let mut rows = self.rows();
+            assert_eq!(rows.len(), 1, "{rows:#?}");
+            rows.remove(0)
+        }
+
+        fn records(&self) -> Vec<Record> {
+            ExecutionStore::open_in(&self.ctx())
+                .unwrap()
+                .read()
+                .unwrap()
+        }
+
+        fn add_record(&self, record: Record) {
+            SessionLedger::open_in(&self.ctx())
+                .unwrap()
+                .insert(Record {
+                    project: self.env.vars.get("HORCH_PROJECT_DIR").cloned(),
+                    ..record
+                })
+                .unwrap();
+        }
+    }
+
+    fn args(teammate: Option<&str>) -> SpawnArgs {
+        SpawnArgs {
+            teammate: teammate.map(str::to_string),
+            task: String::new(),
+            resume: None,
+            phase: None,
+            effort: None,
+            model: None,
+            role: None,
+            from_pane: Some("p1".into()),
+            direction: Direction::Right,
+            tiling: TilingMode::Disabled,
+            exact: false,
+            force: false,
+            replaces: None,
+            run: None,
+        }
+    }
+
+    fn in_run(teammate: &str) -> SpawnArgs {
+        SpawnArgs {
+            run: Some("r1".into()),
+            ..args(Some(teammate))
+        }
+    }
+
+    fn resume(key: &str) -> SpawnArgs {
+        SpawnArgs {
+            resume: Some(key.into()),
+            ..args(None)
+        }
+    }
+
+    fn old_record(id: &str) -> Record {
+        Record {
+            record_id: id.into(),
+            session_id: Some("s-1".into()),
+            agent: "claude".into(),
+            tier: "opus".into(),
+            model: "opus".into(),
+            role: "opus-9".into(),
+            ..Record::default()
+        }
+    }
+
+    #[test]
+    fn a_spawn_in_a_run_records_1_spawned_row_and_the_run_of_the_record() {
+        let w = World::new(0.1, 0.1);
+        w.run(&["opus"]);
+        w.spawn(in_run("opus")).unwrap();
+        let row = w.only();
+        let record = w.records().remove(0);
+        assert_eq!(row.outcome, InvocationOutcome::Spawned);
+        assert_eq!(row.requested, "opus");
+        assert_eq!(row.ran_as.as_deref(), Some("opus"));
+        assert_eq!(row.agent.as_deref(), Some("claude"));
+        assert_eq!(row.model, Some(record.model));
+        assert_eq!(row.effort, record.effort);
+        assert_eq!(row.phase, record.phase.map(|p| p.to_string()));
+        assert_eq!(
+            (row.pool.as_deref(), row.pool_state.as_deref()),
+            (Some("claude"), Some("ok"))
+        );
+        assert_eq!(row.ran_pool.as_deref(), Some("claude"));
+        assert_eq!(row.mode, InvocationMode::Fresh);
+        assert_eq!(row.by, InvokedBy::Operator);
+        assert_eq!(row.run.as_deref(), Some("r1"));
+        assert_eq!(record.run.as_deref(), Some("r1"));
+        assert_eq!(row.record_id, Some(record.record_id));
+        assert_eq!(row.role.as_deref(), Some("opus-1"));
+        assert_eq!(row.workspace.as_deref(), Some("w1"));
+        assert_eq!(row.project.as_ref(), w.env.vars.get("HORCH_PROJECT_DIR"));
+        assert_eq!(row.flags, [""; 0]);
+        assert!(row.launch_ms.is_some());
+    }
+
+    #[test]
+    fn a_substitution_names_both_teammates_and_both_pools() {
+        let w = World::new(1.0, 0.1);
+        w.spawn(args(Some("researcher"))).unwrap();
+        let row = w.only();
+        assert_eq!(row.outcome, InvocationOutcome::Substituted);
+        assert_eq!(row.requested, "researcher");
+        assert_eq!(row.ran_as.as_deref(), Some("codex-sol"));
+        assert_eq!(row.pool.as_deref(), Some("claude"));
+        assert_eq!(row.pool_state.as_deref(), Some("exhausted"));
+        assert_eq!(row.ran_pool.as_deref(), Some("codex"));
+        assert_eq!(row.agent.as_deref(), Some("codex"));
+        assert!(row.reason.unwrap().starts_with("claude "));
+    }
+
+    #[test]
+    fn a_gate_refusal_records_the_refusal_line_and_no_record() {
+        let w = World::new(1.0, 1.0);
+        w.spawn(args(Some("researcher"))).unwrap_err();
+        let row = w.only();
+        assert_eq!(row.outcome, InvocationOutcome::Refused);
+        assert!(row.reason.unwrap().starts_with("REFUSED: researcher"));
+        assert_eq!((row.ran_as, row.ran_pool), (None, None));
+        assert_eq!((row.record_id, row.role), (None, None));
+        assert_eq!(row.pool.as_deref(), Some("claude"));
+        assert_eq!(row.pool_state.as_deref(), Some("exhausted"));
+    }
+
+    #[test]
+    fn a_spawn_over_the_plan_is_refused_with_the_pool_of_the_teammate() {
+        let w = World::new(0.1, 0.1);
+        w.run(&[]);
+        w.spawn(in_run("opus")).unwrap_err();
+        let row = w.only();
+        assert_eq!(row.outcome, InvocationOutcome::Refused);
+        assert!(row.reason.unwrap().contains("0 startable task(s)"));
+        assert_eq!(row.run.as_deref(), Some("r1"));
+        assert_eq!(row.agent.as_deref(), Some("claude"));
+        assert_eq!(row.pool.as_deref(), Some("claude"));
+        assert_eq!(row.ran_as, None);
+    }
+
+    #[test]
+    fn each_resume_refusal_is_refused_and_an_unknown_record_fails() {
+        let w = World::new(0.1, 0.1);
+        w.add_record(Record {
+            kind: horch_core::execution::legacy::KIND_ORCHESTRATOR.into(),
+            ..old_record("rec-orch")
+        });
+        w.add_record(Record {
+            round_id: Some("round-1".into()),
+            ..old_record("rec-round")
+        });
+        for key in ["rec-orch", "rec-round", "rec-none"] {
+            w.spawn(resume(key)).unwrap_err();
+        }
+        let got: Vec<_> = w
+            .rows()
+            .into_iter()
+            .map(|r| (r.requested, r.mode, r.outcome))
+            .collect();
+        let resume = InvocationMode::Resume;
+        assert_eq!(
+            got,
+            [
+                ("opus".into(), resume, InvocationOutcome::Refused),
+                ("opus".into(), resume, InvocationOutcome::Refused),
+                ("unknown".into(), resume, InvocationOutcome::LaunchFailed),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_resumed_session_records_the_resume_mode() {
+        let w = World::new(0.1, 0.1);
+        w.add_record(old_record("rec-1"));
+        ExecutionStore::open_in(&w.ctx())
+            .unwrap()
+            .end_live("rec-1", ExecutionStatus::Done)
+            .unwrap();
+        w.spawn(resume("rec-1")).unwrap();
+        let row = w.only();
+        assert_eq!(row.mode, InvocationMode::Resume);
+        assert_eq!(row.outcome, InvocationOutcome::Spawned);
+        assert_eq!(row.requested, "opus");
+        assert_eq!(row.record_id.as_deref(), Some("rec-1"));
+        assert_eq!(row.pool_state, None, "a resume runs no gate");
+    }
+
+    #[test]
+    fn a_replacement_names_the_worker_and_its_task() {
+        let w = World::new(0.1, 0.1);
+        let run = w.run(&["opus"]);
+        let old = ended_worker(&w, &run);
+        let mut a = in_run("opus");
+        a.replaces = Some(old.clone());
+        w.spawn(a).unwrap();
+        let row = w.only();
+        assert_eq!(row.mode, InvocationMode::Replace);
+        assert_eq!(row.replaces, Some(old));
+        assert_eq!(row.task.as_deref(), Some("T-1"));
+    }
+
+    fn ended_worker(w: &World, run: &runs::Run) -> String {
+        let mut store = w.store();
+        let id = store
+            .immediate(|tx| {
+                workers::insert(
+                    tx,
+                    &workers::NewWorker {
+                        run_id: run.run_id.clone(),
+                        persona: "opus".into(),
+                        ..Default::default()
+                    },
+                )
+            })
+            .unwrap();
+        let task = &tasks::of_run(store.conn(), &run.run_id).unwrap()[0];
+        store
+            .conn()
+            .execute(
+                "UPDATE workers SET status = 'stopped', task_id = ?2 WHERE worker_id = ?1",
+                [&id, &task.task_id],
+            )
+            .unwrap();
+        id
+    }
+
+    #[test]
+    fn a_failed_pane_split_is_a_launch_failure_with_its_record() {
+        let w = World::new(0.1, 0.1).with("HORCH_FAULT", "fail-pane-split");
+        w.spawn(args(Some("opus"))).unwrap_err();
+        let row = w.only();
+        assert_eq!(row.outcome, InvocationOutcome::LaunchFailed);
+        assert!(row.reason.unwrap().contains("failed splitting a pane"));
+        assert_eq!(row.ran_as.as_deref(), Some("opus"));
+        assert_eq!(row.ran_pool, None);
+        assert_eq!(row.record_id, Some(w.records().remove(0).record_id));
+        assert_eq!(row.role.as_deref(), Some("opus-1"));
+    }
+
+    #[test]
+    fn a_planning_error_is_a_launch_failure_without_a_record() {
+        let w = World::new(0.1, 0.1);
+        w.spawn(args(Some("nobody"))).unwrap_err();
+        let row = w.only();
+        assert_eq!(row.outcome, InvocationOutcome::LaunchFailed);
+        assert_eq!((row.ran_as, row.record_id), (None, None));
+        assert_eq!((row.agent, row.pool), (None, None));
+    }
+
+    #[test]
+    fn a_worker_that_fails_to_start_is_a_launch_failure_without_its_task_text() {
+        let w = World::new(0.1, 0.1).with("HORCH_SPAWN_WAIT_MS", "10000");
+        let errors = w.dir.path().join("data/startup-errors");
+        let script = HERDR.replace(
+            ": START",
+            &format!(
+                "mkdir -p '{0}' && echo 'no claude: {SECRET}' > '{0}/pane-p2.txt'",
+                errors.display()
+            ),
+        );
+        w.herdr(&script);
+        let ctx = w.ctx();
+        let mut attempt = Attempt::start(&ctx, &args(Some("opus")), false, Instant::now());
+        attempt.as_mut().unwrap().task_text = SECRET.into();
+        let result = spawn_as(&ctx, args(Some("opus")), None, &mut attempt);
+        attempt.unwrap().record(&ctx, &result);
+        let row = w.only();
+        assert_eq!(row.outcome, InvocationOutcome::LaunchFailed);
+        assert_eq!(row.role.as_deref(), Some("opus-1"));
+        let reason = row.reason.unwrap();
+        assert!(reason.ends_with("no claude: (task text)"), "{reason}");
+        assert!(!w.text().contains("SENTINEL"), "{}", w.text());
+    }
+
+    #[test]
+    fn a_refused_task_text_is_recorded_without_the_text() {
+        let w = World::new(0.1, 0.1);
+        let mut a = args(Some("opus"));
+        a.task = SECRET.into();
+        w.spawn(a).unwrap_err();
+        let row = w.only();
+        assert_eq!(row.outcome, InvocationOutcome::Refused);
+        assert_eq!(
+            row.reason.as_deref(),
+            Some("horch spawn takes no task text")
+        );
+        assert!(!w.text().contains("SENTINEL"), "{}", w.text());
+    }
+
+    #[test]
+    fn a_text_in_the_place_of_the_teammate_records_nothing() {
+        let w = World::new(0.1, 0.1);
+        w.spawn(args(Some(SECRET))).unwrap_err();
+        w.spawn(args(None)).unwrap_err();
+        assert_eq!(w.rows(), []);
+    }
+
+    fn outcome_of(resumes_orchestrator: bool, e: anyhow::Error) -> InvocationOutcome {
+        let row = Invocation::new("opus".into(), InvocationMode::Fresh, InvokedBy::Operator);
+        let attempt = Attempt {
+            row,
+            started: Instant::now(),
+            task_text: String::new(),
+            resumes_orchestrator,
+        };
+        match attempt.refusal(&e) {
+            Some(_) => InvocationOutcome::Refused,
+            None => InvocationOutcome::LaunchFailed,
+        }
+    }
+
+    #[test]
+    fn each_refusal_keeps_its_type_through_anyhow() {
+        use InvocationOutcome::{LaunchFailed, Refused};
+        let not_resumable = || {
+            anyhow::Error::from(SpawnError::Plan(plan::PlanError::NotResumable {
+                id: "r".into(),
+                reason: "no".into(),
+            }))
+        };
+        let codex_only = horch_core::harness::HarnessKind::ALL
+            .iter()
+            .find_map(|k| horch_core::harness::launch::refusal_on_hc(*k))
+            .unwrap();
+        assert_eq!(
+            outcome_of(false, anyhow::anyhow!(SpawnRefused::new(codex_only))),
+            Refused
+        );
+        assert_eq!(outcome_of(true, not_resumable()), Refused);
+        assert_eq!(outcome_of(false, not_resumable()), LaunchFailed);
+        assert_eq!(
+            outcome_of(true, anyhow::anyhow!("horch spawn refused: x")),
+            LaunchFailed
+        );
+    }
+
+    #[test]
+    fn a_spawn_only_caller_records_its_refusal_as_an_orchestrator() {
+        let w = World::new(0.1, 0.1).with("HERDR_PANE_ID", "p1");
+        let ctx = w.ctx();
+        register(&ctx, "controller-1");
+        let caller = Caller {
+            role: "controller-1".into(),
+            teammate: Teammate {
+                name: "controller".into(),
+                spawn_only: vec!["intake-*".into()],
+                ..Default::default()
+            },
+            teammates_dir: None,
+            worker_id: None,
+            agent: None,
+        };
+        let seated = seat(&ctx).is_some();
+        let mut attempt = Attempt::start(&ctx, &args(Some("opus")), seated, Instant::now());
+        let result = spawn_as(&ctx, args(Some("opus")), Some(caller), &mut attempt);
+        attempt.unwrap().record(&ctx, &result);
+        let row = w.only();
+        assert_eq!(row.outcome, InvocationOutcome::Refused);
+        assert_eq!(row.by, InvokedBy::Orchestrator);
+        assert!(row.reason.unwrap().contains("may spawn only [intake-*]"));
+    }
+
+    fn register(ctx: &RuntimeContext, role: &str) {
+        let mailbox = Mailbox::under(&ctx.paths.state_root, "w1");
+        std::fs::create_dir_all(mailbox.dir()).unwrap();
+        mailbox.register_role(role, "p1").unwrap();
+    }
+
+    #[test]
+    fn the_orchestrator_pane_and_each_setting_name_who_invoked_the_spawn() {
+        let by = |setting: &str, registered: bool| {
+            let w = World::new(0.1, 0.1)
+                .with("HERDR_PANE_ID", "p1")
+                .with("HORCH_INVOKED_BY", setting);
+            if registered {
+                register(&w.ctx(), "orchestrator");
+            }
+            w.spawn(args(Some("opus"))).unwrap();
+            w.only().by
+        };
+        assert_eq!(by("", true), InvokedBy::Orchestrator);
+        assert_eq!(by("", false), InvokedBy::Operator);
+        assert_eq!(by("horch", true), InvokedBy::Horch);
+        assert_eq!(by("respawn", true), InvokedBy::Respawn);
+    }
+
+    #[test]
+    fn each_modifier_is_1_flag_in_sorted_order() {
+        let flag = |set: &dyn Fn(&mut SpawnArgs)| {
+            let mut a = args(Some("opus"));
+            set(&mut a);
+            spawn_flags(&a)
+        };
+        assert_eq!(flag(&|a| a.exact = true), ["exact"]);
+        assert_eq!(flag(&|a| a.force = true), ["force"]);
+        assert_eq!(flag(&|a| a.model = Some("m".into())), ["model_override"]);
+        assert_eq!(
+            flag(&|a| a.effort = Some("low".into())),
+            ["effort_override"]
+        );
+        assert_eq!(flag(&|a| a.phase = Some(Phase::Plan)), ["phase_override"]);
+        let w = World::new(0.1, 0.1);
+        let mut a = args(Some("opus"));
+        (a.exact, a.force, a.model) = (true, true, Some("sonnet".into()));
+        (a.effort, a.phase) = (Some("low".into()), Some(Phase::Plan));
+        w.spawn(a).unwrap();
+        let row = w.only();
+        let sorted = [
+            "effort_override",
+            "exact",
+            "force",
+            "model_override",
+            "phase_override",
+        ];
+        assert_eq!(row.flags, sorted);
+        assert_eq!(row.effort.as_deref(), Some("low"));
+        assert_eq!(row.phase.as_deref(), Some("plan"));
+    }
+
+    #[test]
+    fn a_failed_append_does_not_fail_the_spawn() {
+        let w = World::new(0.1, 0.1);
+        let state = w.dir.path().join("state");
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::write(state.join("telemetry"), "a file").unwrap();
+        assert_eq!(w.spawn(args(Some("opus"))).unwrap(), "p2");
+        assert!(state.join("telemetry").is_file());
     }
 }
