@@ -448,8 +448,7 @@ mod tests {
             &Policy::default(),
             StdDuration::from_millis(50),
         )
-        .err()
-        .expect("no collector tick answers");
+        .expect_err("no collector tick answers");
         assert_eq!(
             err.to_string(),
             "quota refresh failed: the collector published no new reading within 0 s"
