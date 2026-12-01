@@ -2239,6 +2239,47 @@ mod tests {
     }
 
     #[test]
+    fn a_worker_loaded_from_a_written_brief_has_its_persona() {
+        let tmp = tempfile::tempdir().unwrap();
+        let roster = Roster::builtin().unwrap();
+        let original = roster.require("codex-luna").unwrap().clone();
+        assert!(!original.persona.is_empty());
+        let brief = Brief {
+            schema: SCHEMA,
+            role: "codex-1".into(),
+            teammate: original.name.clone(),
+            agent: "codex".into(),
+            model: "test".into(),
+            record_id: "r1".into(),
+            session: SessionMode::Fresh(None),
+            task: "t".into(),
+            project_dir: tmp.path().to_string_lossy().into_owned(),
+            state_dir: None,
+            claude_bin: None,
+            codex_bin: None,
+            resolved: Some(original.clone()),
+            teammates_dir: None,
+            workdir: None,
+            bin_overrides: BinOverrides::default(),
+            report_to: ReportTarget::Orchestrator,
+            worker_id: None,
+            ledger_db: None,
+            controller: None,
+            backend: Default::default(),
+        };
+        let mailbox = Mailbox::under(tmp.path(), "w1");
+        mailbox.write_brief(&brief).unwrap();
+        let loaded = mailbox.read_brief("codex-1").unwrap();
+        assert!(loaded.resolved.as_ref().unwrap().persona.is_empty());
+        let mut ctx = RuntimeContext::from_env(&MapEnv::new(tmp.path())).unwrap();
+        let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
+        let worker = PaneWorker::new(&mut ctx, "codex-1", &enter_dir);
+        let (_, teammate) = worker.load_roster(&loaded).unwrap();
+        assert!(!teammate.persona.is_empty());
+        assert_eq!(teammate.persona, original.persona);
+    }
+
+    #[test]
     fn a_teammate_from_the_brief_gets_its_persona_back() {
         let roster = Roster::builtin().unwrap();
         let original = roster.require("codex-luna").unwrap().clone();
