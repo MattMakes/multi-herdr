@@ -1,6 +1,7 @@
 pub mod collect;
 pub mod context;
 pub(crate) mod cursor;
+pub mod invocations;
 pub mod lock;
 pub mod readers;
 pub mod start;
@@ -126,6 +127,8 @@ pub struct Event {
     pub cost_usd: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub harness_cost: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
 }
 
 impl Event {

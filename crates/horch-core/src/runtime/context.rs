@@ -142,6 +142,9 @@ pub struct Settings {
     pub update_timeout: Duration,
     pub update_cooldown_days: u32,
     pub faults: Faults,
+    pub telemetry_port: Option<u16>,
+    pub browser_bin: Option<PathBuf>,
+    pub invoked_by: Option<String>,
 }
 
 pub(crate) const DEFAULT_UPDATE_TIMEOUT: Duration = Duration::from_millis(180_000);
@@ -345,6 +348,10 @@ impl RuntimeContext {
                 .and_then(|days| days.trim().parse::<u32>().ok())
                 .unwrap_or(crate::harness::cooldown::DEFAULT_DAYS),
             faults: Faults::parse(env.var("HORCH_FAULT").as_deref()),
+            telemetry_port: nonempty("HORCH_TELEMETRY_PORT")
+                .and_then(|port| port.parse::<u16>().ok()),
+            browser_bin: nonempty_path(env, "HORCH_BROWSER_BIN"),
+            invoked_by: nonempty("HORCH_INVOKED_BY"),
         };
 
         Ok(RuntimeContext {
@@ -625,6 +632,36 @@ mod tests {
         assert_eq!(days(Some("")), 7);
         assert_eq!(days(Some("-1")), 7);
         assert_eq!(days(Some("a week")), 7);
+    }
+
+    #[test]
+    fn the_telemetry_ui_settings_read_their_variables() {
+        let read = |port: &str, browser: &str, by: &str| {
+            let env = MapEnv::new("/")
+                .with("HORCH_TELEMETRY_PORT", port)
+                .with("HORCH_BROWSER_BIN", browser)
+                .with("HORCH_INVOKED_BY", by);
+            let s = RuntimeContext::from_env(&env).unwrap().settings;
+            (s.telemetry_port, s.browser_bin, s.invoked_by)
+        };
+        assert_eq!(
+            read("4690", "/bin/fake-browser", "horch"),
+            (
+                Some(4690),
+                Some(PathBuf::from("/bin/fake-browser")),
+                Some("horch".to_string())
+            )
+        );
+        assert_eq!(read("0", "", "").0, Some(0));
+        for bad in ["", "soon", "-1", "65536"] {
+            assert_eq!(read(bad, "", ""), (None, None, None), "{bad:?}");
+        }
+        let unset = RuntimeContext::from_env(&MapEnv::new("/"))
+            .unwrap()
+            .settings;
+        assert_eq!(unset.telemetry_port, None);
+        assert_eq!(unset.browser_bin, None);
+        assert_eq!(unset.invoked_by, None);
     }
 
     #[test]

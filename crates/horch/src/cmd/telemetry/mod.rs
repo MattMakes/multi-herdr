@@ -823,19 +823,32 @@ fn collector_command(ctx: &RuntimeContext, exe: &Path, id: &str) -> String {
         args.push(dir);
     }
     let data_root = ctx.paths.data_root.to_string_lossy();
-    horch_core::workspace::paneshell::PaneShell::host().command_line_with_env(
-        exe,
-        &[
-            ("HORCH_DATA_DIR", data_root.as_ref()),
-            (start::START_ENV, id),
-        ],
-        &args,
-    )
+    let port = ctx.settings.telemetry_port.map(|p| p.to_string());
+    let mut env = vec![
+        ("HORCH_DATA_DIR", data_root.as_ref()),
+        (start::START_ENV, id),
+    ];
+    env.extend(port.as_deref().map(|p| ("HORCH_TELEMETRY_PORT", p)));
+    horch_core::workspace::paneshell::PaneShell::host().command_line_with_env(exe, &env, &args)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_collector_command_passes_a_set_telemetry_port_only() {
+        let command = |env: horch_core::runtime::MapEnv| {
+            let ctx = RuntimeContext::from_env(&env).unwrap();
+            collector_command(&ctx, Path::new("/bin/horch"), "id-1")
+        };
+        let env = horch_core::runtime::MapEnv::new("/");
+        let unset = command(env.clone());
+        assert!(!unset.contains("HORCH_TELEMETRY_PORT"), "{unset}");
+        let set = command(env.with("HORCH_TELEMETRY_PORT", "0"));
+        assert!(set.contains("HORCH_TELEMETRY_PORT"), "{set}");
+        assert!(set.contains("id-1"), "{set}");
+    }
 
     #[test]
     fn the_replace_line_says_what_changed() {

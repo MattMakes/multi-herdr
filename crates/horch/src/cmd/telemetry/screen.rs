@@ -1218,6 +1218,7 @@ mod tests {
             },
             cost_usd: Some(1.0),
             harness_cost: None,
+            run: None,
         };
         let lines: Vec<String> = [event("/p", "e1"), event("/q", "e2")]
             .iter()

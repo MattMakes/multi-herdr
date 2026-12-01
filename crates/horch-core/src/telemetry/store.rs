@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::readers::Cursors;
 use super::{Event, TokenClasses};
+use crate::routing::quota;
 use crate::usage::{self, Price};
 
 pub type Key = (String, String, String);
@@ -51,9 +52,91 @@ impl Interner {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct Row {
+pub struct Row {
     pub record: u32,
-    pub groups: [u32; 6],
+    pub(crate) dims: [u32; 12],
+}
+
+impl Row {
+    fn intern(e: &Event, names: &mut Interner) -> Row {
+        Row {
+            record: names.id(&e.record_id),
+            dims: [
+                &e.teammate,
+                e.via.as_deref().unwrap_or("-"),
+                e.phase.as_deref().unwrap_or("-"),
+                &e.agent,
+                &e.model,
+                e.effort.as_deref().unwrap_or("-"),
+                e.project.as_deref().unwrap_or("-"),
+                e.plan.as_deref().unwrap_or("-"),
+                e.run.as_deref().unwrap_or("-"),
+                &e.kind,
+                quota::pool_for(&e.agent, &e.model),
+                &e.role,
+            ]
+            .map(|name| names.id(name)),
+        }
+    }
+
+    pub fn teammate(&self) -> u32 {
+        self.dims[0]
+    }
+
+    pub fn via(&self) -> u32 {
+        self.dims[1]
+    }
+
+    pub fn phase(&self) -> u32 {
+        self.dims[2]
+    }
+
+    pub fn agent(&self) -> u32 {
+        self.dims[3]
+    }
+
+    pub fn model(&self) -> u32 {
+        self.dims[4]
+    }
+
+    pub fn effort(&self) -> u32 {
+        self.dims[5]
+    }
+
+    pub fn project(&self) -> u32 {
+        self.dims[6]
+    }
+
+    pub fn plan(&self) -> u32 {
+        self.dims[7]
+    }
+
+    pub fn run(&self) -> u32 {
+        self.dims[8]
+    }
+
+    pub fn kind(&self) -> u32 {
+        self.dims[9]
+    }
+
+    pub fn pool(&self) -> u32 {
+        self.dims[10]
+    }
+
+    pub fn role(&self) -> u32 {
+        self.dims[11]
+    }
+
+    pub(crate) fn groups(&self) -> [u32; GROUPS.len()] {
+        [
+            self.teammate(),
+            self.phase(),
+            self.agent(),
+            self.project(),
+            self.plan(),
+            self.kind(),
+        ]
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -84,10 +167,7 @@ impl Table {
     }
 
     pub(crate) fn push(&mut self, e: &Event) {
-        let row = Row {
-            record: self.names.id(&e.record_id),
-            groups: GROUPS.map(|g| self.names.id(group_key(e, g))),
-        };
+        let row = Row::intern(e, &mut self.names);
         let next = self.rows.len() as u32;
         let id = *self.row_ids.entry(row).or_insert(next);
         if id == next {
@@ -127,7 +207,7 @@ fn replace_private_with(path: &Path, bytes: &[u8], sync: bool) -> std::io::Resul
     std::fs::rename(&tmp, path)
 }
 
-fn private_options() -> std::fs::OpenOptions {
+pub(crate) fn private_options() -> std::fs::OpenOptions {
     #[allow(unused_mut)]
     let mut o = std::fs::OpenOptions::new();
     #[cfg(unix)]
@@ -565,6 +645,7 @@ mod tests {
             },
             cost_usd: Some(cost),
             harness_cost: None,
+            run: None,
         }
     }
 
@@ -584,6 +665,71 @@ mod tests {
         assert_eq!(s.len(), 1);
         assert!(s.contains(&a.key()));
         assert!(tmp.path().join("events-2026-09-28.jsonl").is_file());
+    }
+
+    fn named_row(e: &Event) -> [String; 12] {
+        let t = Table::from_events([e]);
+        let r = t.rows[0];
+        assert_eq!(&*t.names.names[r.record as usize], e.record_id);
+        let by_accessor = [
+            r.teammate(),
+            r.via(),
+            r.phase(),
+            r.agent(),
+            r.model(),
+            r.effort(),
+            r.project(),
+            r.plan(),
+            r.run(),
+            r.kind(),
+            r.pool(),
+            r.role(),
+        ];
+        assert_eq!(by_accessor, r.dims);
+        by_accessor.map(|id| t.names.names[id as usize].to_string())
+    }
+
+    #[test]
+    fn a_row_holds_the_twelve_dimensions_of_its_event() {
+        let mut e = ev("m1", "2026-09-28T17:00:00Z", "rec", 1, 0.1);
+        e.via = Some("opus".into());
+        e.effort = Some("high".into());
+        e.plan = Some("plan".into());
+        e.run = Some("telemetry-ui".into());
+        assert_eq!(
+            named_row(&e),
+            [
+                "sonnet",
+                "opus",
+                "implementation",
+                "claude",
+                "claude-sonnet-5",
+                "high",
+                "/p",
+                "plan",
+                "telemetry-ui",
+                "worker",
+                "claude",
+                "r"
+            ]
+        );
+        (e.via, e.phase, e.effort) = (None, None, None);
+        (e.project, e.plan, e.run) = (None, None, None);
+        let row = named_row(&e);
+        for dim in [1, 2, 5, 6, 7, 8] {
+            assert_eq!(row[dim], "-", "dimension {dim}");
+        }
+    }
+
+    #[test]
+    fn events_that_differ_in_a_dimension_get_their_own_row() {
+        let a = ev("m1", "2026-09-28T17:00:00Z", "rec", 1, 0.1);
+        let mut b = a.clone();
+        b.run = Some("telemetry-ui".into());
+        let t = Table::from_events([&a, &b, &a]);
+        assert_eq!(t.rows.len(), 2);
+        let rows: Vec<u32> = t.kept.iter().map(|k| k.row).collect();
+        assert_eq!(rows, [0, 1, 0]);
     }
 
     #[test]
@@ -615,7 +761,7 @@ mod tests {
             (t.kept.iter())
                 .map(|k| {
                     let row = t.rows[k.row as usize];
-                    let groups = row.groups.map(name);
+                    let groups = row.groups().map(name);
                     let (record, model) = (name(row.record), name(k.model));
                     format!(
                         "{} {:?} {:?} {record} {groups:?} {model} {}",

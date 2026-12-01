@@ -84,6 +84,8 @@ pub struct LiveRow {
     pub pool: String,
     #[serde(default)]
     pub pool_state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -284,7 +286,7 @@ impl Collector {
         let records = self.merged();
         let mut fold = RollupFold::new(index, &done_ids(&records), now);
         if let Some(id) = index.names.get(project) {
-            let mine: Vec<bool> = index.rows.iter().map(|r| r.groups[3] == id).collect();
+            let mine: Vec<bool> = index.rows.iter().map(|r| r.project() == id).collect();
             for e in index.kept.iter().filter(|e| mine[e.row as usize]) {
                 fold.add(e);
             }
@@ -824,6 +826,7 @@ pub(crate) fn event_for(r: &Record, u: super::RawUsage, prices: &BTreeMap<String
         tokens: u.tokens,
         cost_usd,
         harness_cost: u.harness_cost,
+        run: r.run.clone(),
     }
 }
 
@@ -902,7 +905,7 @@ impl<'t> RollupFold<'t> {
             }
             self.row_tokens[w * rows + row].add(&e.tokens);
             self.row_seen[w * rows + row] = true;
-            for (g, key) in r.groups.iter().enumerate() {
+            for (g, key) in r.groups().iter().enumerate() {
                 let at = (w * store::GROUPS.len() + g) * names + *key as usize;
                 let c = &mut self.costs[at];
                 c.0 += cost;
@@ -927,7 +930,7 @@ impl<'t> RollupFold<'t> {
                 if !self.row_seen[w * rows + row] {
                     continue;
                 }
-                for (g, key) in r.groups.iter().enumerate() {
+                for (g, key) in r.groups().iter().enumerate() {
                     let (tokens, recs) = groups[g].entry(*key).or_default();
                     tokens.add(&self.row_tokens[w * rows + row]);
                     recs.insert(r.record);
@@ -1058,7 +1061,7 @@ fn fold_events<'e>(
     let is_orch: Vec<bool> = index
         .rows
         .iter()
-        .map(|r| &*index.names.names[r.groups[5] as usize] == KIND_ORCHESTRATOR)
+        .map(|r| &*index.names.names[r.kind() as usize] == KIND_ORCHESTRATOR)
         .collect();
     for e in &index.kept {
         let row = e.row as usize;
@@ -1151,6 +1154,7 @@ fn live_row(r: &Record, a: Option<&Acc>, idle: bool, assessment: Assessment) -> 
         idle,
         pool: assessment.pool,
         pool_state: assessment.state.as_str().to_string(),
+        run: r.run.clone(),
     }
 }
 
@@ -1214,6 +1218,7 @@ mod tests {
                     },
                     cost_usd: (rng.below(6) > 0).then(|| rng.below(1_000_000) as f64 / 7e6),
                     harness_cost: None,
+                    run: None,
                 }
             })
             .collect()
