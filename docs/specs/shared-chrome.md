@@ -252,30 +252,35 @@ Every requirement is tested through high-level public seams that never require s
      - **Option 1**: 1 shared headless Chrome per machine (keyed by the `horch` state root), shared across all runs, orchestrators, workers, and tests (D1).
      - **Option 2**: 1 shared headless Chrome per fleet run (keyed by run ID).
    - **Recommendation**: **Option 1 (1 per machine, D1)**. A machine running 2 or 3 concurrent fleet runs (such as `telemetry-ui` and `readable-branch-names`) would pay ~220 MB per run under Option 2 and would require every external CLI invocation and `cargo test` run to know which run ID it belongs to. Option 1 keeps baseline memory to a single ~220 MB instance for the whole laptop and keeps `DevToolsActivePort` discovery uniform across runs and standalone CLI calls, while `HORCH_STATE_DIR` still isolates test runs cleanly.
+   - Decision: Option 1, 1 shared Chrome for each machine (orchestrator; the operator can change it)
 
 2. **Is a headed browser ever necessary?**
    - **Options**:
      - **Option 1**: Headless only for the shared Chrome; keep `--own-chrome` for any operator who explicitly wants a headed `ui-prop-tester` session locally.
      - **Option 2**: Support switching or running the shared Chrome in headed mode.
    - **Recommendation**: **Option 1 (Headless only)**. Zero `ui-prop-tester` tests require a headed browser, MCP teammates inspect rendered pages through screenshots and DOM/network snapshots, and a headed shared browser would steal window focus and pop up windows on the operator's desktop during background fleet work.
+   - Decision: Option 1, headless only (orchestrator; the operator can change it)
 
 3. **Should the shared Chrome use a fixed debugging port?**
    - **Options**:
      - **Option 1**: Ephemeral port (`--remote-debugging-port=0`) discovered through `DevToolsActivePort` and verified with `/json/version` (D2).
      - **Option 2**: Fixed port (such as `127.0.0.1:9333`).
    - **Recommendation**: **Option 1 (No fixed port, D2)**. A fixed port collides with other developer tools or test harnesses and encourages clients to attach blindly to whatever process owns that port. `--remote-debugging-port=0` with `DevToolsActivePort` plus `/json/version` verification eliminates port conflicts and guarantees clients attach only to `horch`'s verified browser.
+   - Decision: Option 1, no fixed port (orchestrator; the operator can change it)
 
 4. **Default per-process open context limit in `ui-prop-tester` (D6)**:
    - **Options**:
      - **Option 1**: Default limit of **4** open contexts per process (~500 MB total for 1 process; ~1.0 GB across 3 concurrent workers), overridable via `UI_PROP_TESTER_MAX_CONTEXTS`.
      - **Option 2**: Default limit of **8** open contexts per process (~780 MB for 1 process; ~1.9 GB across 3 concurrent workers).
    - **Recommendation**: **Option 1 (4 open contexts per process)**. Based on the measured 70 MB per trivial context (and ~100–140 MB for real app pages), 4 contexts keeps a single `browser_driver` run around 0.5 GB and 3 simultaneous fleet workers around 1 GB—safe on a 16 GB laptop—while still finishing the 46-test suite quickly on a warm shared Chrome.
+   - Decision: Option 1, a limit of 4 open contexts for each process (orchestrator)
 
 5. **Do these test seams match your expectations?**
    - **Options**:
      - **Option 1**: Use the proposed seams (`BrowserRuntime` in `horch-core` for 0-Chrome lifecycle/supervisor/guard unit tests, stdio fake-child tests for `horch browser mcp`, `EndpointProvider` + mock loopback CDP server in `ui-prop-tester` for context/semaphore/fallback tests, plus targeted single-Chrome integration tests).
      - **Option 2**: Require live Chrome processes across all unit and integration suites.
    - **Recommendation**: **Option 1 (Use the proposed seams)**. It directly satisfies the requirement that every behavior have a deterministic test seam without launching 20 Chrome instances, runs in milliseconds under CI (including environments without Chrome installed), and still validates real Chrome CDP isolation and rendering in the targeted single-Chrome integration suite.
+   - Decision: Option 1, the proposed test seams (orchestrator)
 
 ## Further Notes
 
