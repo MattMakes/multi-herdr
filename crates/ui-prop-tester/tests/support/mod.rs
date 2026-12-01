@@ -94,8 +94,6 @@ pub struct Session {
 const OWNED_LIMIT: usize = 2;
 static OWNED_SLOTS: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
 
-/// A permit to run a Chrome that belongs to one test. At most
-/// `OWNED_LIMIT` exist at once, next to the shared Chrome of the binary.
 pub struct OwnedSlot;
 
 impl OwnedSlot {
@@ -139,7 +137,8 @@ fn browser_command(websocket_url: &str, method: &str, params: Value) -> Result<V
         let tungstenite::Message::Text(text) = message else {
             continue;
         };
-        let reply: Value = serde_json::from_str(text.as_str()).map_err(|error| error.to_string())?;
+        let reply: Value =
+            serde_json::from_str(text.as_str()).map_err(|error| error.to_string())?;
         if reply["id"] == 1 {
             return match reply.get("error") {
                 Some(error) => Err(error.to_string()),
@@ -149,8 +148,6 @@ fn browser_command(websocket_url: &str, method: &str, params: Value) -> Result<V
     }
 }
 
-/// A tab of the shared Chrome in a window of its own: a tab that shares a
-/// window with the others is hidden, and a hidden tab renders no frames.
 struct SharedTab {
     browser: String,
     id: String,
@@ -202,7 +199,6 @@ extern "C" fn stop_shared_chrome() {
     }
 }
 
-/// The 1 Chrome of this test binary: each test opens its own tab in it.
 pub fn shared_chrome(executable: &Path) -> &'static ExternalChrome {
     SHARED_CHROME.get_or_init(|| {
         let chrome = ExternalChrome::spawn(executable, None);
@@ -223,8 +219,6 @@ impl Session {
         Session::launch(config, Some(setup), false)
     }
 
-    /// A browser-wide setting (cookies, the download directory) would leak
-    /// into the other tabs of the shared Chrome, so the session gets its own.
     pub fn open_isolated(config: BrowserConfig) -> Option<Session> {
         Session::launch(config, None, true)
     }
@@ -276,8 +270,12 @@ impl Session {
             source: READY_SCRIPT.to_string(),
         }];
         matches!(
-            self.driver.extract(&probe).map(|outcomes| outcomes.into_iter().next()),
-            Ok(Some(ui_prop_tester::ExtractOutcome::Value(Value::Bool(true))))
+            self.driver
+                .extract(&probe)
+                .map(|outcomes| outcomes.into_iter().next()),
+            Ok(Some(ui_prop_tester::ExtractOutcome::Value(Value::Bool(
+                true
+            ))))
         )
     }
 
@@ -425,8 +423,6 @@ if ! kill -0 "$1" 2>/dev/null; then
 fi
 "#;
 
-/// Outlives a test binary that is killed: once the binary is gone, the
-/// watchdog ends the Chrome process group and removes its profile folder.
 fn guard_chrome(chrome: u32, profile: &Path) {
     let _ = Command::new("sh")
         .arg("-c")
@@ -443,7 +439,6 @@ fn guard_chrome(chrome: u32, profile: &Path) {
 }
 
 impl ExternalChrome {
-    /// A Chrome that belongs to 1 test.
     pub fn launch(executable: &Path) -> ExternalChrome {
         ExternalChrome::spawn(executable, Some(OwnedSlot::take()))
     }

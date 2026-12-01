@@ -369,7 +369,7 @@ mod navigation {
         });
         let mut settings = config(&site.url("/"));
         settings.allow_urls = vec!["http://127.0.0.1/*".into(), "http://localhost/*".into()];
-        let Some(mut session) = Session::open(settings) else {
+        let Some(mut session) = Session::open_isolated(settings) else {
             return;
         };
         assert_eq!(session.state["history"]["index"], 0);
@@ -1190,6 +1190,7 @@ mod setup {
         if crate::support::chrome().is_none() {
             return;
         }
+        let _slot = crate::support::OwnedSlot::take();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         drop(listener);
