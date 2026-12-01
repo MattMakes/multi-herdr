@@ -95,7 +95,7 @@ pub fn start_checkins(
             }
             if since >= every {
                 since = Duration::ZERO;
-                let result = beat(&db, &worker_id, &lookup, &mut session_known)
+                let result = beat(&db, &worker_id, &lookup, &mut session_known, &stop::Os)
                     .map_err(|e| format!("{e:#}"));
                 if let Some(line) = log.record(result, Instant::now()) {
                     eprintln!("{line}");
@@ -158,6 +158,7 @@ fn beat(
     worker_id: &str,
     lookup: &SessionLookup,
     session_known: &mut bool,
+    procs: &dyn stop::Processes,
 ) -> Result<()> {
     let s = Store::open(db)?;
     workers::checkin(s.conn(), worker_id)?;
@@ -174,7 +175,7 @@ fn beat(
             *session_known = w.session_id.is_some() && w.transcript_path.is_some();
         }
     }
-    stop::end_agent_after_failed_close(&s, worker_id, &stop::Os, &stop::StopOptions::default())?;
+    stop::end_agent_after_failed_close(&s, worker_id, procs, &stop::StopOptions::default())?;
     Ok(())
 }
 
@@ -418,40 +419,28 @@ mod tests {
         assert_eq!(exited_text(&f), ["agent exited with code 7"]);
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn the_supervisor_ends_an_agent_whose_done_could_not_close_the_pane() {
-        use std::os::unix::process::ExitStatusExt;
+    fn fixture_with_failed_close() -> Fixture {
         let f = fixture("done");
-        let mut agent = std::process::Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .unwrap();
-        agent_started(&f.db, &f.worker, agent.id()).unwrap();
+        workers::agent_started(f.store.conn(), &f.worker, 4000, Some(7)).unwrap();
         let refused = Err(anyhow::anyhow!("herdr is unreachable"));
         closed_own_pane(&f.db, &f.worker, "p1", &refused).unwrap();
-        let checkins = start_checkins(
-            f.db.clone(),
-            f.worker.clone(),
-            Duration::from_millis(20),
-            Box::new(|| (None, None)),
-        );
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(agent.wait());
-        });
-        let status = rx
-            .recv_timeout(Duration::from_secs(10))
-            .expect("the supervisor did not end the agent")
-            .unwrap();
-        checkins.stop();
-        assert_eq!(status.signal(), Some(libc::SIGTERM));
+        f
+    }
+
+    #[test]
+    fn the_supervisor_ends_an_agent_whose_done_could_not_close_the_pane() {
+        let f = fixture_with_failed_close();
+        let procs = stop::test_processes::Scripted::new(true, true, true);
+        let lookup: SessionLookup = Box::new(|| (None, None));
+        beat(&f.db, &f.worker, &lookup, &mut false, &procs).unwrap();
+        assert_eq!(*procs.sent.borrow(), [crate::procid::Stop::Term]);
         let reason: String = f
             .store
             .conn()
             .query_row(
-                "SELECT reason FROM stops WHERE target = 'agent' AND result = 'sent'",
-                [],
+                "SELECT reason FROM stops WHERE worker_id = ?1
+                 AND target = 'agent' AND signal = 'TERM' AND result = 'sent'",
+                [&f.worker],
                 |r| r.get(0),
             )
             .unwrap();

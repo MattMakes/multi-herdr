@@ -1341,6 +1341,10 @@ mod tests {
                 ctx: &ctx,
                 outgoing: std::cell::RefCell::new(None),
                 after_mark_done: &|| {},
+                backend: Backend::Herdr,
+                pane_env: "p1",
+                unsettled: std::cell::RefCell::new(None),
+                closes_later: std::cell::Cell::new(false),
             };
             steps.close_failed("p1", &anyhow::anyhow!("herdr is unreachable"));
         };

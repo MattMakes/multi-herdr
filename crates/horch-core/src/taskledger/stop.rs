@@ -415,10 +415,59 @@ pub fn stop_cancelled(
 }
 
 #[cfg(test)]
+pub(crate) mod test_processes {
+    use std::cell::RefCell;
+
+    use super::{procid, Processes};
+
+    pub(crate) struct Scripted {
+        pub(super) alive: RefCell<bool>,
+        term_ok: bool,
+        term_kills: bool,
+        kill_ok: bool,
+        pub(crate) sent: RefCell<Vec<procid::Stop>>,
+    }
+    impl Scripted {
+        pub(crate) fn new(term_ok: bool, term_kills: bool, kill_ok: bool) -> Self {
+            Scripted {
+                alive: RefCell::new(true),
+                term_ok,
+                term_kills,
+                kill_ok,
+                sent: RefCell::new(vec![]),
+            }
+        }
+    }
+    impl Processes for Scripted {
+        fn is_same(&self, _: u32, started: u64) -> bool {
+            started == 7 && *self.alive.borrow()
+        }
+        fn exists(&self, _: u32) -> bool {
+            *self.alive.borrow()
+        }
+        fn stop_same(&self, pid: u32, started: u64, how: procid::Stop) -> bool {
+            if !self.is_same(pid, started) {
+                return false;
+            }
+            self.sent.borrow_mut().push(how);
+            let ok = match how {
+                procid::Stop::Term => self.term_ok,
+                procid::Stop::Kill => self.kill_ok,
+            };
+            if ok && (how == procid::Stop::Kill || self.term_kills) {
+                *self.alive.borrow_mut() = false;
+            }
+            ok
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use std::cell::RefCell;
     use std::path::Path;
 
+    use super::test_processes::Scripted;
     use super::*;
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::workers::NewWorker;
@@ -540,47 +589,6 @@ mod tests {
         .unwrap();
         assert!(procs.sent.borrow().is_empty());
         assert_eq!(r.steps[0].result, "not_same_process");
-    }
-
-    struct Scripted {
-        alive: RefCell<bool>,
-        term_ok: bool,
-        term_kills: bool,
-        kill_ok: bool,
-        sent: RefCell<Vec<procid::Stop>>,
-    }
-    impl Scripted {
-        fn new(term_ok: bool, term_kills: bool, kill_ok: bool) -> Self {
-            Scripted {
-                alive: RefCell::new(true),
-                term_ok,
-                term_kills,
-                kill_ok,
-                sent: RefCell::new(vec![]),
-            }
-        }
-    }
-    impl Processes for Scripted {
-        fn is_same(&self, _: u32, started: u64) -> bool {
-            started == 7 && *self.alive.borrow()
-        }
-        fn exists(&self, _: u32) -> bool {
-            *self.alive.borrow()
-        }
-        fn stop_same(&self, pid: u32, started: u64, how: procid::Stop) -> bool {
-            if !self.is_same(pid, started) {
-                return false;
-            }
-            self.sent.borrow_mut().push(how);
-            let ok = match how {
-                procid::Stop::Term => self.term_ok,
-                procid::Stop::Kill => self.kill_ok,
-            };
-            if ok && (how == procid::Stop::Kill || self.term_kills) {
-                *self.alive.borrow_mut() = false;
-            }
-            ok
-        }
     }
 
     struct Pane {
@@ -777,6 +785,24 @@ mod tests {
         let again = end_agent_after_failed_close(&s, &id, &procs, &fast()).unwrap();
         assert!(again.is_empty(), "{again:?}");
         assert_eq!(agent_rows(&s).len(), 1);
+    }
+
+    #[test]
+    fn a_deferred_pane_close_error_records_one_request_that_ends_the_agent() {
+        let (_d, s, id) = after_done(true, "done");
+        let count: i64 = s
+            .conn()
+            .query_row(
+                "SELECT COUNT(*) FROM stops WHERE worker_id = ?1 AND requested_by = 'self'
+                 AND target = 'pane' AND pane_id = 'p1' AND result = 'error'",
+                [&id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1);
+        let procs = Scripted::new(true, true, true);
+        end_agent_after_failed_close(&s, &id, &procs, &fast()).unwrap();
+        assert_eq!(*procs.sent.borrow(), [procid::Stop::Term]);
     }
 
     #[test]
