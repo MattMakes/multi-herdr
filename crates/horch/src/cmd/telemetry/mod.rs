@@ -80,20 +80,62 @@ fn pct(x: f64) -> String {
     format!("{:.0}%", (x * 100.0).round() + 0.0)
 }
 
+const MANUAL: &str = "(manual)";
+
+struct PoolColumns {
+    five_h: usize,
+    seven_d: usize,
+    scoped: usize,
+    state: usize,
+}
+
+impl PoolColumns {
+    fn fit(pools: &std::collections::BTreeMap<String, PoolReading>, now: DateTime<Utc>) -> Self {
+        let mut cols = PoolColumns {
+            five_h: 8,
+            seven_d: 7,
+            scoped: 14,
+            state: 12,
+        };
+        for (name, r) in pools {
+            widen(&mut cols.five_h, &unscoped_cell(r, 300, now));
+            widen(&mut cols.seven_d, &unscoped_cell(r, 10_080, now));
+            widen(&mut cols.scoped, &scoped_cell(r, now));
+            widen(&mut cols.state, &state_cell(name, r));
+        }
+        cols
+    }
+}
+
+fn widen(column: &mut usize, cell: &str) {
+    if cell.ends_with(MANUAL) {
+        *column = (*column).max(cell.chars().count() + 1);
+    }
+}
+
+fn mark(cell: String, manual: bool) -> String {
+    if manual {
+        cell + MANUAL
+    } else {
+        cell
+    }
+}
+
 pub fn pool_table(
     pools: &std::collections::BTreeMap<String, PoolReading>,
     now: DateTime<Utc>,
     width: usize,
     only_with_reading: &[&str],
 ) -> Vec<String> {
+    let cols = PoolColumns::fit(pools, now);
     let mut out = vec![clip(
         &format!(
             "{}{}{}{}{}{}{}",
             pad("POOL", 14),
-            pad("5h", 8),
-            pad("7d", 7),
-            pad("scoped", 14),
-            pad("state", 12),
+            pad("5h", cols.five_h),
+            pad("7d", cols.seven_d),
+            pad("scoped", cols.scoped),
+            pad("state", cols.state),
             pad("resets", 15),
             "headroom/h"
         ),
@@ -111,27 +153,26 @@ pub fn pool_table(
     out.extend(names.into_iter().map(|name| {
         let line = match pools.get(name) {
             None => format!("{}no reading", pad(name, 14)),
-            Some(r) => pool_row(name, r, now),
+            Some(r) => pool_row(name, r, now, &cols),
         };
         clip(line.trim_end(), width)
     }));
     out
 }
 
-fn pool_row(name: &str, r: &PoolReading, now: DateTime<Utc>) -> String {
-    let (state, shown) = pool_state(r);
+fn pool_row(name: &str, r: &PoolReading, now: DateTime<Utc>, cols: &PoolColumns) -> String {
     match (name == quota::POOL_ZEN, r.windows.is_empty()) {
-        (true, true) => zen_row(name, r, state, shown),
-        (false, true) => no_window_row(name, r, &shown),
-        (_, false) => window_row(name, r, &shown, now),
+        (true, true) => zen_row(name, r, cols),
+        (false, true) => no_window_row(name, r, cols),
+        (_, false) => window_row(name, r, now, cols),
     }
 }
 
-fn zen_row(name: &str, r: &PoolReading, state: &str, shown: String) -> String {
-    let (s, note) = if state == "ok" {
-        ("ok*".to_string(), "* public work only")
+fn zen_row(name: &str, r: &PoolReading, cols: &PoolColumns) -> String {
+    let note = if pool_state(r).0 == "ok" {
+        "* public work only"
     } else {
-        (shown, "")
+        ""
     };
     let resets = r
         .cooling_until
@@ -141,15 +182,15 @@ fn zen_row(name: &str, r: &PoolReading, state: &str, shown: String) -> String {
     format!(
         "{}{}{}{}{}{}",
         pad(name, 14),
-        pad("no signal", 29),
-        pad(&s, 12),
+        pad("no signal", cols.five_h + cols.seven_d + cols.scoped),
+        pad(&state_cell(name, r), cols.state),
         pad(&resets, 15),
         pad("-", 11),
         note
     )
 }
 
-fn no_window_row(name: &str, r: &PoolReading, shown: &str) -> String {
+fn no_window_row(name: &str, r: &PoolReading, cols: &PoolColumns) -> String {
     let why = r
         .error
         .clone()
@@ -158,10 +199,10 @@ fn no_window_row(name: &str, r: &PoolReading, shown: &str) -> String {
     format!(
         "{}{}{}{}{}{}",
         pad(name, 14),
-        pad("-", 8),
-        pad("-", 7),
-        pad("-", 14),
-        pad(shown, 12),
+        pad("-", cols.five_h),
+        pad("-", cols.seven_d),
+        pad("-", cols.scoped),
+        pad(&state_cell(name, r), cols.state),
         why
     )
 }
@@ -177,17 +218,28 @@ fn most_used(r: &PoolReading, now: DateTime<Utc>, scoped: bool) -> Option<&quota
         })
 }
 
-fn window_row(name: &str, r: &PoolReading, shown: &str, now: DateTime<Utc>) -> String {
-    let unscoped = |mins: u64| unscoped_pct(r, mins, now);
-    let scoped = most_used(r, now, true)
+fn state_cell(name: &str, r: &PoolReading) -> String {
+    let (state, shown) = pool_state(r);
+    let public_only = name == quota::POOL_ZEN && r.windows.is_empty() && state == "ok";
+    let shown = if public_only { "ok*".into() } else { shown };
+    mark(shown, r.manual_state.is_some_and(|s| s.as_str() == state))
+}
+
+fn scoped_cell(r: &PoolReading, now: DateTime<Utc>) -> String {
+    most_used(r, now, true)
         .map(|w| {
-            format!(
-                "{} {}",
-                w.scope_model.as_deref().unwrap_or_default(),
-                pct(w.used_at(now))
-            )
+            let scope = w.scope_model.as_deref().unwrap_or_default();
+            mark(format!("{scope} {}", pct(w.used_at(now))), w.manual)
         })
-        .unwrap_or_else(|| "-".into());
+        .unwrap_or_else(|| "-".into())
+}
+
+fn unscoped_cell(r: &PoolReading, mins: u64, now: DateTime<Utc>) -> String {
+    let manual = unscoped_window(r, mins).is_some_and(|w| w.manual);
+    mark(unscoped_pct(r, mins, now), manual)
+}
+
+fn window_row(name: &str, r: &PoolReading, now: DateTime<Utc>, cols: &PoolColumns) -> String {
     let resets = most_used(r, now, false)
         .and_then(|w| w.resets_at.as_deref())
         .map(quota::short_time)
@@ -206,10 +258,10 @@ fn window_row(name: &str, r: &PoolReading, shown: &str, now: DateTime<Utc>) -> S
     format!(
         "{}{}{}{}{}{}{}",
         pad(name, 14),
-        pad(&unscoped(300), 8),
-        pad(&unscoped(10_080), 7),
-        pad(&scoped, 14),
-        pad(shown, 12),
+        pad(&unscoped_cell(r, 300, now), cols.five_h),
+        pad(&unscoped_cell(r, 10_080, now), cols.seven_d),
+        pad(&scoped_cell(r, now), cols.scoped),
+        pad(&state_cell(name, r), cols.state),
         pad(&resets, 15),
         headroom
     )
@@ -229,10 +281,14 @@ fn pool_state(r: &PoolReading) -> (&str, String) {
     (state, shown)
 }
 
-fn unscoped_pct(r: &PoolReading, mins: u64, now: DateTime<Utc>) -> String {
+fn unscoped_window(r: &PoolReading, mins: u64) -> Option<&quota::Window> {
     r.windows
         .iter()
         .find(|w| w.minutes == mins && w.scope_model.is_none())
+}
+
+fn unscoped_pct(r: &PoolReading, mins: u64, now: DateTime<Utc>) -> String {
+    unscoped_window(r, mins)
         .map(|w| pct(w.used_at(now)))
         .unwrap_or_else(|| "-".into())
 }
@@ -959,6 +1015,44 @@ mod tests {
             "local         no reading",
         ];
         assert_eq!(rows, want);
+    }
+
+    #[test]
+    fn pool_table_marks_manual_values_and_stays_aligned() {
+        use horch_core::routing::quota::{State, Window};
+        let now = DateTime::parse_from_rfc3339("2026-10-30T10:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let forced = |state: &str, manual_state| PoolReading {
+            state: state.into(),
+            manual_state: Some(manual_state),
+            ..PoolReading::default()
+        };
+        let mut codex = forced("tight", State::Tight);
+        codex.windows = vec![
+            Window::new(300, 1.0, None, None),
+            Window::new(10_080, 0.5, None, None),
+        ];
+        codex.windows[0].manual = true;
+        let pools = std::collections::BTreeMap::from([
+            ("codex".to_string(), codex),
+            (quota::POOL_ZEN.to_string(), forced("ok", State::Ok)),
+            ("local".to_string(), forced("broken", State::Ok)),
+        ]);
+        let rows = pool_table(&pools, now, 120, &[]);
+        let want = [
+            "POOL          5h           7d     scoped        state         resets         headroom/h",
+            "claude        no reading",
+            "codex         100%(manual) 50%    -             TIGHT(manual) -              0.0%",
+            "opencode-zen  no signal                         ok*(manual)   -              -          * public work only",
+            "google        no reading",
+            "local         -            -      -             BROKEN        -",
+        ];
+        assert_eq!(rows, want);
+        assert_eq!(
+            pool_compact(&pools, now, 60, &POOLS)[0],
+            "codex         5h 100%  7d 50%   TIGHT"
+        );
     }
 
     fn fixture_snapshot() -> Snapshot {

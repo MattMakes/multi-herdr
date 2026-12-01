@@ -430,7 +430,10 @@ enum MeasureCommand {
     },
 
     /// The usage pools (claude, codex, opencode-zen, google, local) and their state.
+    #[command(args_conflicts_with_subcommands = true)]
     Quota {
+        #[command(subcommand)]
+        command: Option<cmd::quotacmd::QuotaCommand>,
         #[arg(long)]
         json: bool,
         /// Probe now, when no collector is live and the reading is stale.
@@ -1105,9 +1108,11 @@ impl MeasureCommand {
             MeasureCommand::AgentList { json, no_probe } => {
                 done(cmd::agentlist::agent_list(ctx, json, no_probe))
             }
-            MeasureCommand::Quota { json, refresh } => {
-                done(cmd::quotacmd::quota(ctx, json, refresh))
-            }
+            MeasureCommand::Quota {
+                command,
+                json,
+                refresh,
+            } => done(cmd::quotacmd::run(ctx, command, json, refresh)),
             MeasureCommand::Route {
                 teammate,
                 json,
