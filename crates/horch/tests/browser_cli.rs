@@ -242,11 +242,10 @@ impl World {
 impl Drop for World {
     fn drop(&mut self) {
         let supervisors = [self.supervisor_pid(), self.starting_supervisor_pid()];
-        for pid in supervisors.into_iter().chain([self.recorded_pid()]) {
-            if let Some(pid) = pid {
-                // SAFETY: killpg takes plain integers; the group is a detached process of this test.
-                unsafe { libc::killpg(pid, libc::SIGKILL) };
-            }
+        let found = supervisors.into_iter().chain([self.recorded_pid()]);
+        for pid in found.flatten() {
+            // SAFETY: killpg takes plain integers; the group is a detached process of this test.
+            unsafe { libc::killpg(pid, libc::SIGKILL) };
         }
     }
 }
@@ -379,11 +378,8 @@ fn endpoint_starts_one_detached_supervisor_and_records_it() {
     assert_eq!(w.supervisor_pid(), Some(supervisor), "it is not replaced");
     assert_eq!(w.starting_supervisor_pid(), Some(supervisor));
     // SAFETY: getsid takes a plain integer and touches no memory.
-    assert_eq!(
-        unsafe { libc::getsid(supervisor) },
-        supervisor,
-        "its own session"
-    );
+    let session = unsafe { libc::getsid(supervisor) };
+    assert_eq!(session, supervisor, "its own session");
 }
 
 #[test]
