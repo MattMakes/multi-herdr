@@ -6,9 +6,11 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
+use super::query::session_span;
 use super::readers::Cursors;
 use super::{Event, TokenClasses};
 use crate::clock;
+use crate::execution::legacy::Record;
 use crate::routing::quota;
 use crate::usage::{self, Price};
 
@@ -460,6 +462,36 @@ pub fn read_all(dir: &Path) -> Vec<Event> {
             }
         }
     }
+    out
+}
+
+pub fn session_events(
+    dir: &Path,
+    record: &Record,
+    last_event: Option<&str>,
+    now: DateTime<Utc>,
+) -> Vec<Event> {
+    let Some((start, end)) = session_span(record, last_event, now) else {
+        return Vec::new();
+    };
+    let end = last_event
+        .and_then(clock::parse)
+        .map_or(end, |l| l.max(end));
+    let [first, last] = [start, end].map(|t| t.format("%Y-%m-%d").to_string());
+    let prices = usage::builtin_prices();
+    let mut keys = HashSet::new();
+    let mut out = Vec::new();
+    for (_, path) in event_files(dir)
+        .iter()
+        .filter(|(date, _)| (&first..=&last).contains(&date))
+    {
+        for_each_event(path, &prices, |e| {
+            if e.record_id == record.record_id && keys.insert(e.key()) {
+                out.push(e);
+            }
+        });
+    }
+    out.sort_by(|a, b| a.ts.cmp(&b.ts));
     out
 }
 
