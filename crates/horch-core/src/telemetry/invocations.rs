@@ -1,6 +1,16 @@
+use std::io::Write;
+use std::path::Path;
+
+use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
+use super::store::private_options;
+
 pub const INVOCATION_RETENTION_DAYS: i64 = 400;
+
+const MAX_LINE_BYTES: usize = 4096;
+const MAX_REASON_CHARS: usize = 240;
+const MAX_FLAGS: usize = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -56,6 +66,128 @@ pub struct Invocation {
     pub launch_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub backfilled: bool,
+}
+
+impl InvocationMode {
+    pub fn of(replaces: Option<&str>, resume: Option<&str>) -> Self {
+        match (replaces, resume) {
+            (Some(_), _) => Self::Replace,
+            (None, Some(_)) => Self::Resume,
+            (None, None) => Self::Fresh,
+        }
+    }
+}
+
+impl InvokedBy {
+    pub const HORCH: &'static str = "horch";
+    pub const RESPAWN: &'static str = "respawn";
+
+    pub fn resolve(setting: Option<&str>, registered_role: bool) -> Self {
+        match setting {
+            Some(Self::HORCH) => Self::Horch,
+            Some(Self::RESPAWN) => Self::Respawn,
+            _ if registered_role => Self::Orchestrator,
+            _ => Self::Operator,
+        }
+    }
+}
+
+impl Invocation {
+    pub fn new(requested: String, mode: InvocationMode, by: InvokedBy) -> Self {
+        Invocation {
+            ts: crate::clock::now_stamp(),
+            invocation_id: crate::mint_uuid(),
+            project: None,
+            workspace: None,
+            requested,
+            ran_as: None,
+            outcome: InvocationOutcome::LaunchFailed,
+            reason: None,
+            agent: None,
+            model: None,
+            effort: None,
+            phase: None,
+            pool: None,
+            pool_state: None,
+            ran_pool: None,
+            mode,
+            replaces: None,
+            run: None,
+            task: None,
+            record_id: None,
+            role: None,
+            by,
+            flags: Vec::new(),
+            launch_ms: None,
+            backfilled: false,
+        }
+    }
+
+    fn texts(&mut self) -> impl Iterator<Item = &mut String> {
+        [
+            &mut self.project,
+            &mut self.workspace,
+            &mut self.ran_as,
+            &mut self.reason,
+            &mut self.agent,
+            &mut self.model,
+            &mut self.effort,
+            &mut self.phase,
+            &mut self.pool,
+            &mut self.pool_state,
+            &mut self.ran_pool,
+            &mut self.replaces,
+            &mut self.run,
+            &mut self.task,
+            &mut self.record_id,
+            &mut self.role,
+        ]
+        .into_iter()
+        .flatten()
+        .chain([&mut self.requested])
+        .chain(self.flags.iter_mut())
+    }
+}
+
+fn clip(text: &str, chars: usize) -> String {
+    text.chars().take(chars).collect()
+}
+
+fn one_line(text: &str) -> Option<String> {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    (!words.is_empty()).then(|| clip(&words.join(" "), MAX_REASON_CHARS))
+}
+
+fn line(row: &Invocation) -> Result<String> {
+    let mut row = row.clone();
+    row.reason = row.reason.as_deref().and_then(one_line);
+    row.flags.truncate(MAX_FLAGS);
+    for chars in [usize::MAX, 240, 60, 12] {
+        for text in row.texts() {
+            *text = clip(text, chars);
+        }
+        let text = serde_json::to_string(&row)? + "\n";
+        if text.len() < MAX_LINE_BYTES {
+            return Ok(text);
+        }
+    }
+    bail!("the invocation line is over {MAX_LINE_BYTES} bytes")
+}
+
+pub fn append(state_root: &Path, row: &Invocation) -> Result<()> {
+    let at = crate::clock::parse(&row.ts)
+        .with_context(|| format!("invocation timestamp {} is not RFC 3339", row.ts))?;
+    let text = line(row)?;
+    let dir = super::dir(state_root);
+    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    let path = dir.join(format!("invocations-{}.jsonl", at.format("%Y-%m")));
+    let mut file = private_options()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .with_context(|| format!("opening {}", path.display()))?;
+    file.write_all(text.as_bytes())
+        .with_context(|| format!("writing {}", path.display()))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,5 +281,177 @@ mod tests {
         });
         let meta: BackfillMeta = serde_json::from_value(want.clone()).unwrap();
         assert_eq!(serde_json::to_value(&meta).unwrap(), want);
+    }
+
+    fn row() -> Invocation {
+        serde_json::from_value(example()).unwrap()
+    }
+
+    fn month_file(state: &Path) -> std::path::PathBuf {
+        state.join("telemetry").join("invocations-2026-12.jsonl")
+    }
+
+    fn rows(state: &Path) -> Vec<Invocation> {
+        std::fs::read_to_string(month_file(state))
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    }
+
+    fn written(row: &Invocation) -> (String, Invocation) {
+        let dir = tempfile::tempdir().unwrap();
+        append(dir.path(), row).unwrap();
+        let text = std::fs::read_to_string(month_file(dir.path())).unwrap();
+        let back = serde_json::from_str(&text).unwrap();
+        (text, back)
+    }
+
+    #[test]
+    fn an_append_adds_one_line_to_the_month_file_of_the_timestamp() {
+        let dir = tempfile::tempdir().unwrap();
+        append(dir.path(), &row()).unwrap();
+        append(dir.path(), &row()).unwrap();
+        assert_eq!(rows(dir.path()), [row(), row()]);
+        let mut late = row();
+        late.ts = "2026-12-31T23:30:00-01:00".into();
+        append(dir.path(), &late).unwrap();
+        assert!(dir
+            .path()
+            .join("telemetry/invocations-2027-01.jsonl")
+            .is_file());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_month_file_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        append(dir.path(), &row()).unwrap();
+        let mode = std::fs::metadata(month_file(dir.path()))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    #[test]
+    fn two_threads_append_intact_lines() {
+        const EACH: usize = 100;
+        let dir = tempfile::tempdir().unwrap();
+        let start = std::sync::Barrier::new(2);
+        std::thread::scope(|s| {
+            for name in ["a", "b"] {
+                let (start, state) = (&start, dir.path());
+                s.spawn(move || {
+                    let mut r = row();
+                    r.requested = name.into();
+                    r.project = Some(name.repeat(3000));
+                    start.wait();
+                    for _ in 0..EACH {
+                        append(state, &r).unwrap();
+                    }
+                });
+            }
+        });
+        let rows = rows(dir.path());
+        assert_eq!(rows.len(), 2 * EACH);
+        for name in ["a", "b"] {
+            let project = Some(name.repeat(3000));
+            let of_name = rows
+                .iter()
+                .filter(|r| r.requested == name && r.project == project);
+            assert_eq!(of_name.count(), EACH, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_long_reason_and_flag_list_are_truncated() {
+        let mut r = row();
+        r.reason = Some(format!("first\n second\t{}", "é".repeat(400)));
+        r.flags = (0..40).map(|n| format!("flag-{n}")).collect();
+        let (_, back) = written(&r);
+        let reason = back.reason.unwrap();
+        assert!(reason.starts_with("first second éé"), "{reason}");
+        assert_eq!(reason.chars().count(), 240);
+        assert_eq!(back.flags, r.flags[..16]);
+    }
+
+    #[test]
+    fn a_reason_of_only_white_space_is_null() {
+        let mut r = row();
+        r.reason = Some(" \n".into());
+        assert_eq!(written(&r).1.reason, None);
+    }
+
+    #[test]
+    fn a_path_that_fits_is_not_cut() {
+        let mut r = row();
+        r.project = Some("/p".repeat(1500));
+        assert_eq!(written(&r).1.project, r.project);
+    }
+
+    #[test]
+    fn every_line_is_under_the_size_bound() {
+        for wide in ["x", "\"", "\u{1}", "😀"] {
+            let text = Some(wide.repeat(5000));
+            let r = Invocation {
+                project: text.clone(),
+                workspace: text.clone(),
+                requested: wide.repeat(5000),
+                ran_as: text.clone(),
+                reason: text.clone(),
+                agent: text.clone(),
+                model: text.clone(),
+                effort: text.clone(),
+                phase: text.clone(),
+                pool: text.clone(),
+                pool_state: text.clone(),
+                ran_pool: text.clone(),
+                replaces: text.clone(),
+                run: text.clone(),
+                task: text.clone(),
+                record_id: text.clone(),
+                role: text.clone(),
+                flags: vec![wide.repeat(5000); 40],
+                ..row()
+            };
+            let (line, back) = written(&r);
+            assert!(line.len() < 4096, "{wide:?}: {}", line.len());
+            assert_eq!(line.matches('\n').count(), 1);
+            assert!(!back.requested.is_empty());
+            assert_eq!(back.invocation_id, r.invocation_id);
+        }
+    }
+
+    #[test]
+    fn a_bad_timestamp_and_an_unwritable_folder_are_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut bad = row();
+        bad.ts = "yesterday".into();
+        assert!(append(dir.path(), &bad).is_err());
+        let file = dir.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        assert!(append(&file, &row()).is_err());
+    }
+
+    #[test]
+    fn the_mode_comes_from_the_replaced_worker_then_the_resumed_record() {
+        use InvocationMode::*;
+        assert_eq!(InvocationMode::of(None, None), Fresh);
+        assert_eq!(InvocationMode::of(None, Some("r1")), Resume);
+        assert_eq!(InvocationMode::of(Some("w1"), None), Replace);
+        assert_eq!(InvocationMode::of(Some("w1"), Some("r1")), Replace);
+    }
+
+    #[test]
+    fn the_caller_comes_from_the_setting_then_the_registered_role() {
+        use InvokedBy::*;
+        assert_eq!(InvokedBy::resolve(Some("horch"), true), Horch);
+        assert_eq!(InvokedBy::resolve(Some("respawn"), false), Respawn);
+        assert_eq!(InvokedBy::resolve(None, true), Orchestrator);
+        assert_eq!(InvokedBy::resolve(Some("other"), true), Orchestrator);
+        assert_eq!(InvokedBy::resolve(None, false), Operator);
+        assert_eq!(InvokedBy::resolve(Some("other"), false), Operator);
     }
 }
