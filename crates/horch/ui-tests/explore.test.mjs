@@ -45,52 +45,36 @@ const INVOCATION_PAIR = {
 const EMPTY_SERIES = { ...SERIES, buckets: [], series: [] };
 const EMPTY_PAIR = { ...PAIR, row_keys: [], col_keys: [], cells: [] };
 
+const SNAPSHOT = { filter_options: { projects: [PROJECT, OTHER], teammates: ['opus', 'sonnet'] } };
+const recorded = (calls, responses, call) => calls.push(call) && responses[call.route];
+const answer = (calls, responses) => route => async (params, signal) => recorded(calls, responses, { route, params, signal });
+const fakeApi = (calls, responses) => Object.fromEntries(['series', 'breakdown', 'invocations'].map(route => [route, answer(calls, responses)(route)]));
+const collector = list => item => list.push(item);
+
 function fakeContext(search, responses = {}) {
-  const calls = [];
-  const settings = [];
-  const toasts = [];
-  const answer = route => async (params, signal) => {
-    calls.push({ route, params, signal });
-    return responses[route];
-  };
+  const log = { calls: [], settings: [], toasts: [] };
   const ctx = {
     state: stateOf(search),
-    snapshot: { filter_options: { projects: [PROJECT, OTHER], teammates: ['opus', 'sonnet'] } },
-    api: { series: answer('series'), breakdown: answer('breakdown'), invocations: answer('invocations') },
-    setSettings: pairs => settings.push(pairs),
-    toast: message => toasts.push(message)
+    snapshot: SNAPSHOT,
+    api: fakeApi(log.calls, responses),
+    setSettings: collector(log.settings),
+    toast: collector(log.toasts)
   };
-  return { ctx, calls, settings, toasts };
+  return { ctx, ...log };
 }
 
 const routeFor = search => requestOf(pivotOf(stateOf(search)), stateOf(search), NOW);
+const routeSummary = search => [routeFor(search)[0], routeFor(search)[1].metric, routeFor(search)[1].bucket, routeFor(search)[1].by];
 
-test('each event metric reads /api/series for a time bucket', () => {
-  for (const metric of EVENT_METRICS) {
-    const [route, params] = routeFor(`?metric=${metric}&rows=model&cols=bucket&bucket=1h`);
-    assert.equal(route, 'series', metric);
-    assert.equal(params.metric, metric);
-    assert.equal(params.bucket, '1h');
-    assert.equal(params.by, 'model');
-  }
-});
+const routeCase = (search, expected) => () => assert.deepEqual(routeSummary(search), expected);
 
-test('each event metric reads the 1-key breakdown for Time bucket All', () => {
-  for (const metric of EVENT_METRICS) {
-    const [route, params] = routeFor(`?metric=${metric}&rows=model&cols=bucket&bucket=all`);
-    assert.equal(route, 'breakdown', metric);
-    assert.equal(params.by, 'model');
-    assert.equal(params.metric, undefined);
-  }
-});
+function eventRouteTests(metric) {
+  test(`${metric} reads /api/series for a time bucket`, routeCase(`?metric=${metric}&rows=model&cols=bucket&bucket=1h`, ['series', metric, '1h', 'model']));
+  test(`${metric} reads the 1-key breakdown for Time bucket All`, routeCase(`?metric=${metric}&rows=model&cols=bucket&bucket=all`, ['breakdown', undefined, undefined, 'model']));
+  test(`${metric} reads the 2-key breakdown for 2 dimensions`, routeCase(`?metric=${metric}&rows=model&cols=phase&bucket=1d`, ['breakdown', undefined, undefined, 'model,phase']));
+}
 
-test('each event metric reads the 2-key breakdown for 2 dimensions', () => {
-  for (const metric of EVENT_METRICS) {
-    const [route, params] = routeFor(`?metric=${metric}&rows=model&cols=phase&bucket=1d`);
-    assert.equal(route, 'breakdown', metric);
-    assert.equal(params.by, 'model,phase');
-  }
-});
+EVENT_METRICS.forEach(eventRouteTests);
 
 test('events read /api/series for a time bucket and for Time bucket All', () => {
   const [bucketed, bucketParams] = routeFor('?metric=events&rows=model&cols=bucket&bucket=5m');
@@ -119,9 +103,11 @@ test('the request carries the time window and only the filters valid for the rou
   assert.deepEqual(eventParams.filter, ['via:pane']);
 });
 
+const isNot = key => other => other !== key;
+
 test('the columns of a metric are the time bucket and every other valid dimension', () => {
-  assert.deepEqual(columnsFor('cost', 'model'), ['bucket', ...EVENT_DIMENSIONS.filter(key => key !== 'model')]);
-  assert.deepEqual(columnsFor('invocations', 'outcome'), ['bucket', ...INVOCATION_DIMENSIONS.filter(key => key !== 'outcome')]);
+  assert.deepEqual(columnsFor('cost', 'model'), ['bucket', ...EVENT_DIMENSIONS.filter(isNot('model'))]);
+  assert.deepEqual(columnsFor('invocations', 'outcome'), ['bucket', ...INVOCATION_DIMENSIONS.filter(isNot('outcome'))]);
   assert.deepEqual(columnsFor('events', 'model'), ['bucket']);
 });
 
@@ -246,23 +232,25 @@ test('the pressed plot button matches the plot setting', async () => {
   assert.match(html, /data-value="table" aria-pressed="false"/);
 });
 
-test('an empty result shows the empty note in every plot mode', async () => {
-  for (const plot of ['table', 'bars', 'lines', 'heat']) {
-    const pair = await renderWith(`?view=explore&plot=${plot}`, { breakdown: EMPTY_PAIR });
-    assert.match(pair, /No records in this selection\./, plot);
-    const series = await renderWith(`?view=explore&cols=bucket&bucket=1h&plot=${plot}`, { series: EMPTY_SERIES });
-    assert.match(series, /No records in this selection\./, plot);
-  }
-});
+const EMPTY_NOTE = /No records in this selection\./;
+const HOSTILE = { ...PAIR, row_keys: ['<b>x</b>'], cells: [cell('<b>x</b>', PROJECT, 1)] };
 
-test('the view escapes every value and has no inline style', async () => {
-  const hostile = { ...PAIR, row_keys: ['<b>x</b>'], cells: [cell('<b>x</b>', PROJECT, 1)] };
-  for (const plot of ['table', 'bars', 'lines', 'heat']) {
-    const html = await renderWith(`?view=explore&plot=${plot}`, { breakdown: hostile });
-    assert.doesNotMatch(html, /<b>x/, plot);
-    assert.doesNotMatch(html, /style=/, plot);
-  }
-});
+const matchCase = (search, responses, pattern) => async () => assert.match(await renderWith(search, responses), pattern);
+const noMatchCase = (search, responses, pattern) => async () => assert.doesNotMatch(await renderWith(search, responses), pattern);
+
+function emptyPlotTests(plot) {
+  test(`an empty 2-key result shows the empty note in plot ${plot}`, matchCase(`?view=explore&plot=${plot}`, { breakdown: EMPTY_PAIR }, EMPTY_NOTE));
+  test(`an empty series shows the empty note in plot ${plot}`, matchCase(`?view=explore&cols=bucket&bucket=1h&plot=${plot}`, { series: EMPTY_SERIES }, EMPTY_NOTE));
+}
+
+function safePlotTests(plot) {
+  test(`plot ${plot} escapes every value`, noMatchCase(`?view=explore&plot=${plot}`, { breakdown: HOSTILE }, /<b>x/));
+  test(`plot ${plot} has no inline style`, noMatchCase(`?view=explore&plot=${plot}`, { breakdown: HOSTILE }, /style=/));
+}
+
+const PLOT_MODES = ['table', 'bars', 'lines', 'heat'];
+PLOT_MODES.forEach(emptyPlotTests);
+PLOT_MODES.forEach(safePlotTests);
 
 test('a CSV field is quoted only when it holds a quote, a comma or a line break', () => {
   assert.equal(csvField('plain'), 'plain');
@@ -308,24 +296,47 @@ test('the CSV of an empty result has only the header', () => {
   assert.equal(file.text, 'Teammate,Total\r\n');
 });
 
-test('the export action downloads the CSV and shows the row count and size', async () => {
-  const { ctx, toasts } = fakeContext('?view=explore&metric=cost&rows=teammate&cols=project', { breakdown: PAIR });
-  const clicked = [];
-  const doc = { createElement: () => ({ click() { clicked.push({ href: this.href, download: this.download }); } }), defaultView: { setTimeout: run => run() } };
-  const urls = { createObjectURL: blob => { urls.blob = blob; return 'blob:x'; }, revokeObjectURL: url => { urls.revoked = url; } };
-  const saved = globalThis.URL.createObjectURL;
-  const savedRevoke = globalThis.URL.revokeObjectURL;
-  Object.assign(globalThis.URL, urls);
+function clickRecorder(clicked) {
+  return { click() { clicked.push({ href: this.href, download: this.download }); } };
+}
+
+const fakeDocument = clicked => ({ createElement: () => clickRecorder(clicked), defaultView: { setTimeout: run => run() } });
+
+const keepBlob = seen => blob => Object.assign(seen, { blob }) && 'blob:x';
+const keepRevoked = seen => url => Object.assign(seen, { revoked: url });
+const fakeUrls = seen => ({ createObjectURL: keepBlob(seen), revokeObjectURL: keepRevoked(seen) });
+
+async function withUrls(urls, run) {
+  const saved = { createObjectURL: URL.createObjectURL, revokeObjectURL: URL.revokeObjectURL };
+  Object.assign(URL, urls);
   try {
-    await explore.actions.export({ ownerDocument: doc }, ctx);
+    await run();
   } finally {
-    Object.assign(globalThis.URL, { createObjectURL: saved, revokeObjectURL: savedRevoke });
+    Object.assign(URL, saved);
   }
-  assert.deepEqual(clicked, [{ href: 'blob:x', download: 'horch-telemetry-cost-teammate-project.csv' }]);
-  assert.equal(urls.revoked, 'blob:x');
-  assert.equal(await urls.blob.text(), `Teammate,${PROJECT},${OTHER},Total\r\nopus,1,2,3\r\nsonnet,0,3,3\r\n`);
-  assert.match(toasts[0], /2 rows/);
-  assert.match(toasts[0], new RegExp(`${urls.blob.size} bytes`));
+}
+
+async function exportPair() {
+  const { ctx, toasts } = fakeContext('?view=explore&metric=cost&rows=teammate&cols=project', { breakdown: PAIR });
+  const seen = { clicked: [] };
+  await withUrls(fakeUrls(seen), () => explore.actions.export({ ownerDocument: fakeDocument(seen.clicked) }, ctx));
+  return { ...seen, toasts };
+}
+
+test('the export action clicks a download link with the file name', async () => {
+  const seen = await exportPair();
+  assert.deepEqual(seen.clicked, [{ href: 'blob:x', download: 'horch-telemetry-cost-teammate-project.csv' }]);
+  assert.equal(seen.revoked, 'blob:x');
+});
+
+test('the exported file holds the CSV rows of the table', async () => {
+  const seen = await exportPair();
+  assert.equal(await seen.blob.text(), `Teammate,${PROJECT},${OTHER},Total\r\nopus,1,2,3\r\nsonnet,0,3,3\r\n`);
+});
+
+test('the export toast names the row count and the byte size', async () => {
+  const seen = await exportPair();
+  assert.match(seen.toasts[0], new RegExp(`2 rows · ${seen.blob.size} bytes`));
 });
 
 test('a failed export shows the error in a toast', async () => {

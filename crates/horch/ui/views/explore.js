@@ -87,15 +87,22 @@ const seriesColumns = response => response.buckets.map(key => ({ key, label: buc
 const cellKey = (row, col) => JSON.stringify([row, col]);
 const cellLookup = cells => new Map(cells.map(cell => [cellKey(cell.row, cell.col), cell]));
 
+const cellIn = (lookup, row) => col => lookup.get(cellKey(row, col));
+const cellMark = cell => num(cell?.unpriced_events);
+const cellAmount = metric => cell => cell ? valueOf(metric, cell) : 0;
+
 function pairRow(key, { cols, lookup, metric }) {
-  const cells = cols.map(col => lookup.get(cellKey(key, col)));
-  const marks = cells.map(cell => num(cell?.unpriced_events));
-  return gridRow(key, cells.map(cell => cell ? valueOf(metric, cell) : 0), marks, sum(marks));
+  const cells = cols.map(cellIn(lookup, key));
+  const marks = cells.map(cellMark);
+  return gridRow(key, cells.map(cellAmount(metric)), marks, sum(marks));
 }
+
+const labeledColumn = label => key => ({ key, label: label(key) });
+const pairRowIn = context => key => pairRow(key, context);
 
 function pairGrid(response, metric, label) {
   const context = { cols: response.col_keys, lookup: cellLookup(response.cells), metric };
-  return { columns: response.col_keys.map(key => ({ key, label: label(key) })), rows: response.row_keys.map(key => pairRow(key, context)) };
+  return { columns: response.col_keys.map(labeledColumn(label)), rows: response.row_keys.map(pairRowIn(context)) };
 }
 
 const GRIDS = {
@@ -107,28 +114,31 @@ const GRIDS = {
 
 const gridOf = (data, labels) => GRIDS[kindOf(data.pivot)](data.response, data.pivot, labels);
 
-const projectLabel = ctx => {
-  const names = projectNames(ctx.snapshot?.filter_options?.projects ?? []);
-  return key => names.get(key) ?? String(key);
-};
+const nameOr = names => key => names.get(key) ?? String(key);
+const projectLabel = ctx => nameOr(projectNames(ctx.snapshot?.filter_options?.projects ?? []));
 const labelFor = (dimension, ctx) => dimension === 'project' ? projectLabel(ctx) : String;
 const labelsOf = (pivot, ctx) => ({ rows: labelFor(pivot.rows, ctx), cols: labelFor(pivot.cols, ctx) });
 const writerOf = metric => metric === 'cost' ? money : integer;
 
 const valueColumn = write => (column, i) => ({ label: column.label, value: row => row.values[i], format: (value, row) => write(value, row.marks[i]) });
 
+const rowLabel = label => row => label(row.key);
+const rowTotal = row => row.total;
+const totalFormat = write => (value, row) => write(value, row.unpriced);
+const headColumn = (pivot, labels) => ({ label: title(pivot.rows), value: rowLabel(labels.rows) });
+const totalColumn = write => ({ label: 'Total', value: rowTotal, format: totalFormat(write) });
+
 function tableColumns(pivot, grid, labels) {
   const write = writerOf(pivot.metric);
-  const head = { label: title(pivot.rows), value: row => labels.rows(row.key) };
-  const total = { label: 'Total', value: row => row.total, format: (value, row) => write(value, row.unpriced) };
-  return [head, ...grid.columns.map(valueColumn(write)), total];
+  return [headColumn(pivot, labels), ...grid.columns.map(valueColumn(write)), totalColumn(write)];
 }
 
 const sortedRows = (grid, columns, ctx) => sortRows(grid.rows, columns, ctx.state.sorts?.pivot);
+const rowAttrsFor = key => row => rowFilter(key, row.key);
 
 function pivotTable(view) {
   const columns = tableColumns(view.pivot, view.grid, view.labels);
-  return table('pivot', columns, view.grid.rows, { sort: view.ctx.state.sorts?.pivot, rowAttrs: row => rowFilter(view.pivot.rows, row.key) });
+  return table('pivot', columns, view.grid.rows, { sort: view.ctx.state.sorts?.pivot, rowAttrs: rowAttrsFor(view.pivot.rows) });
 }
 
 const pivotCell = (row, column, i) => ({ row: row.key, col: column.key, value: row.values[i], unpriced_events: row.marks[i] });
@@ -223,10 +233,12 @@ export function csvFile(data, ctx) {
   return { name: `horch-telemetry-${metric}-${rowKey}-${cols}.csv`, rows: rows.length, text: csvText([csvHeader(view.pivot, view.grid), ...rows.map(csvRecord)]) };
 }
 
+const revoke = url => () => URL.revokeObjectURL(url);
+
 function download(doc, blob, name) {
   const url = URL.createObjectURL(blob);
   Object.assign(doc.createElement('a'), { href: url, download: name }).click();
-  doc.defaultView.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  doc.defaultView.setTimeout(revoke(url), 1000);
 }
 
 async function saveCsv(element, ctx) {
