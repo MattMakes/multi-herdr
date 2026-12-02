@@ -120,7 +120,7 @@ const liveNote = rows => `${integer(rows.length)} live panes`;
 const liveBody = (rows, ctx) => liveTable(rows, { id: LIVE, projects: knownProjects(ctx), roster: rosterOf(ctx), sort: ctx.state.sorts?.[LIVE] });
 
 const searchInput = data =>
-  `<label>Search sessions<input type="search" data-action="search" value="${esc(data.query.q)}" placeholder="Role, model, project or task" aria-describedby="session-records-count"></label>`;
+  `<label>Search sessions<input type="search" data-action="search" value="${esc(data.query.q)}" placeholder="Role, model or task" aria-describedby="session-records-count"></label>`;
 
 const rangeText = ({ total, offset, rows }) => `Rows ${integer(offset + 1)}–${integer(offset + rows.length)} of ${integer(total)}`;
 const countText = records => records.total ? rangeText(records) : 'No matching sessions';
