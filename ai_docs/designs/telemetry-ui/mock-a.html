@@ -1,0 +1,1183 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Horch · Mission Control</title>
+<style>
+:root {
+  --blue-950:#090e15;--blue-900:#0e1722;--blue-850:#142130;--blue-800:#1b2b39;--blue-700:#273949;
+  --blue-550:#567387;--blue-350:#9bb0c3;--blue-100:#e1edf6;--blue-50:#f4f8fc;--blue-75:#eaf2f9;--blue-150:#dbe8f1;--blue-250:#c5d6e2;--blue-650:#425b70;
+  --cyan-300:#50e5f6;--cyan-700:#006779;--green-300:#6de1ab;--green-700:#176644;--amber-300:#ffca75;--amber-800:#805000;
+  --red-300:#ff8792;--red-700:#a62037;--violet-300:#bda8fa;--violet-700:#6748a3;--sky-300:#8ab8fb;--sky-700:#2c5f9b;
+  --rose-300:#eea9d3;--rose-700:#883f72;--white-tint:#f9fcfe;--veil:#070c14a8;
+  --space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:20px;--space-6:24px;--space-8:32px;
+  --sans:system-ui,-apple-system,BlinkMacSystemFont,sans-serif;--mono:ui-monospace,SFMono-Regular,Consolas,monospace;
+  --sm:12px;--base:13px;--title:20px;--metric:26px;--radius:3px;--rail:64px;--header:56px;
+  --page:var(--blue-950);--card:var(--blue-900);--raised:var(--blue-850);--hover:var(--blue-800);--rule:var(--blue-700);
+  --input:var(--blue-550);--muted:var(--blue-350);--text:var(--blue-100);--accent:var(--cyan-300);--accent-ink:var(--blue-950);
+  --ok:var(--green-300);--tight:var(--amber-300);--exhausted:var(--red-300);--cooling:var(--sky-300);--broken:var(--rose-300);--unknown:var(--blue-350);--series-violet:var(--violet-300);
+  --control-bg:var(--raised);--control-border:var(--input);--panel-bg:var(--card);--chart-rule:var(--rule);--focus:var(--accent);
+  color-scheme:dark;
+}
+[data-theme="light"] {
+  --page:var(--blue-75);--card:var(--white-tint);--raised:var(--blue-50);--hover:var(--blue-150);--rule:var(--blue-250);
+  --input:var(--blue-550);--muted:var(--blue-650);--text:var(--blue-950);--accent:var(--cyan-700);--accent-ink:var(--white-tint);
+  --ok:var(--green-700);--tight:var(--amber-800);--exhausted:var(--red-700);--cooling:var(--sky-700);--broken:var(--rose-700);--unknown:var(--blue-650);--series-violet:var(--violet-700);
+  color-scheme:light;
+}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--text);font:var(--base)/1.45 var(--sans);font-variant-numeric:tabular-nums}
+button,select,input{font:inherit;color:inherit}
+button,select,input:not([type="range"]){min-height:28px;border:1px solid var(--control-border);border-radius:var(--radius);background:var(--control-bg);padding:var(--space-1) var(--space-2)}
+button,select{cursor:pointer}
+button:active{transform:translateY(1px)}
+button:disabled{opacity:.55;cursor:not-allowed}
+button:hover:not(:disabled),select:hover{background:var(--hover)}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
+button.primary:hover{background:var(--accent);filter:brightness(.9)}
+button.danger{color:var(--exhausted)}
+input{min-width:0}
+input[type="range"]{accent-color:var(--accent)}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+[hidden]{display:none!important}
+h1,h2,h3,p{margin:0}
+h1{font-size:var(--title);letter-spacing:-.025em;line-height:1.15}
+h2,h3{font-size:var(--base);font-weight:700}
+svg{display:block;max-width:100%}
+.mono,.number,.axis,.eyebrow,.badge,.ticker,.panel-meta,.address,.live{font-family:var(--mono)}
+.muted,.axis,.panel-meta,.address{color:var(--muted)}
+.eyebrow{font-size:var(--sm);text-transform:uppercase;letter-spacing:.09em;color:var(--muted)}
+.accent{color:var(--accent)}
+.top{height:var(--header);display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:0 var(--space-5);border-bottom:1px solid var(--rule);background:var(--card)}
+.brand,.top-right,.heading,.controls,.filter,.ticker,.panel-head,.pool-title,.dialog-actions,.legend{display:flex;align-items:center;gap:var(--space-2)}
+.brand{gap:var(--space-3);white-space:nowrap}
+.brand-mark{width:26px;height:26px;color:var(--accent)}
+.brand strong{font-family:var(--mono);font-size:var(--title);letter-spacing:-.055em}
+.brand .divider{height:20px;border-left:1px solid var(--rule)}
+.top-right{gap:var(--space-4)}
+.live{color:var(--ok);white-space:nowrap}
+.live::before,.badge::before,.dot{content:"";display:inline-block;width:6px;height:6px;background:currentColor;margin-right:var(--space-2);vertical-align:2px}
+.live::before{box-shadow:0 0 8px currentColor}
+.icon-button{display:grid;place-items:center;min-width:30px}
+.icon{width:18px;height:18px;flex:none}
+.rail{position:fixed;inset:var(--header) auto 0 0;width:var(--rail);display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-3) var(--space-2);border-right:1px solid var(--rule);background:var(--card)}
+.rail button{height:52px;display:grid;place-content:center;justify-items:center;gap:var(--space-1);border-color:transparent;background:transparent;color:var(--muted);font-size:var(--sm);padding:0}
+.rail button[aria-current="page"]{color:var(--accent);border-color:var(--rule);background:var(--raised);box-shadow:inset 2px 0 var(--accent)}
+.rail button:last-child{margin-top:auto}
+.shell{height:calc(100dvh - var(--header));margin-left:var(--rail);display:flex;flex-direction:column;min-width:0}
+.ticker{min-height:32px;padding:0 var(--space-4);border-bottom:1px solid var(--rule);background:var(--raised);gap:var(--space-4);overflow:auto;white-space:nowrap;font-size:var(--sm)}
+.ticker b{font-weight:600}
+.ticker-item{color:var(--muted)}
+.ticker .rate{margin-left:auto;color:var(--accent)}
+.gauge-strip{display:grid;grid-template-columns:2.2fr repeat(4,1fr);gap:var(--space-2);padding:var(--space-3) var(--space-4) 0;min-width:0}
+.pool-tile{min-width:0;border:1px solid var(--rule);background:var(--card);padding:var(--space-2) var(--space-3)}
+.pool-tile button,.ticker button,.legend button,.table-action{padding:0;border:0;background:transparent;min-height:24px;text-align:left}
+.pool-title{justify-content:space-between;white-space:nowrap}
+.pool-title button{font:600 var(--base) var(--mono)}
+.badge{color:var(--status,var(--muted));font-size:var(--sm);white-space:nowrap}
+.ok{--status:var(--ok)}.tight{--status:var(--tight)}.exhausted{--status:var(--exhausted)}.cooling{--status:var(--cooling)}.broken{--status:var(--broken)}.unknown{--status:var(--unknown)}
+.gauge-bank{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;align-items:center;gap:var(--space-1);margin-top:var(--space-1)}
+.gauge-unit{min-width:0;display:flex;align-items:center;gap:var(--space-1)}
+.gauge-svg{width:58px;flex:none}
+.gauge-svg text{fill:var(--text);font:700 19px var(--mono)}
+.track{stroke:var(--rule)}
+.gauge-fill{stroke:var(--status,var(--accent))}
+.gauge-needle{stroke:var(--text)}
+.gauge-label,.gauge-eta{display:block;white-space:nowrap;font:var(--sm) var(--mono)}
+.gauge-eta{color:var(--status,var(--muted));margin-top:var(--space-1)}
+.no-signal{padding-top:var(--space-2);display:grid;gap:var(--space-1)}
+.no-signal strong{font:600 var(--base) var(--mono)}
+.toolbar{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);flex-wrap:wrap;padding:var(--space-3) var(--space-4)}
+.heading{gap:var(--space-3);min-width:0}
+.heading .eyebrow{border-left:1px solid var(--rule);padding-left:var(--space-3)}
+.filters,.chips{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2)}
+.filter{gap:var(--space-1);font-size:var(--sm)}
+.filter span{color:var(--muted)}
+.chip{color:var(--accent);border-color:var(--rule)}
+.workspace{flex:1;min-height:0;overflow:auto;padding:0 var(--space-4) var(--space-4)}
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--space-3);align-content:start}
+.overview{height:100%;grid-template-rows:88px minmax(195px,1fr) minmax(278px,1.32fr);align-content:stretch}
+.panel{min-width:0;min-height:0;background:var(--panel-bg);border:1px solid var(--rule);display:flex;flex-direction:column}
+.panel-head{min-height:40px;justify-content:space-between;flex-wrap:wrap;padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--rule)}
+.panel-head h2{display:flex;align-items:center;gap:var(--space-2)}
+.panel-head h2::before{content:"";height:10px;width:2px;background:var(--accent)}
+.panel-body{min-width:0;min-height:0;flex:1;overflow:auto;padding:var(--space-3)}
+.panel-body.flush{padding:0}
+.panel-meta{font-size:var(--sm)}
+.span-12{grid-column:span 12}.span-9{grid-column:span 9}.span-8{grid-column:span 8}.span-6{grid-column:span 6}.span-4{grid-column:span 4}.span-3{grid-column:span 3}
+.metrics{grid-column:1/-1;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border:1px solid var(--rule);background:var(--card)}
+.metric{padding:var(--space-2) var(--space-3);min-width:0;border-right:1px solid var(--rule)}
+.metric:last-child{border-right:0}
+.metric strong{display:block;font:650 var(--metric)/1.25 var(--mono);letter-spacing:-.075em;margin:var(--space-1) 0}
+.metric small{font-size:var(--sm);color:var(--muted)}
+.metric:first-child strong{color:var(--accent)}
+.chart{display:block;width:100%;height:auto;overflow:visible}
+.chart text{fill:var(--muted);font:var(--sm) var(--mono)}
+.chart .gridline{stroke:var(--chart-rule);stroke-width:1;vector-effect:non-scaling-stroke}
+.chart .trace{fill:none;stroke-width:1.6;vector-effect:non-scaling-stroke;filter:drop-shadow(0 0 3px currentColor)}
+.chart [data-cross],.chart [data-session]{cursor:pointer}
+.chart [data-cross]:hover,.chart [data-session]:hover{filter:brightness(1.4)}
+.plot{display:flex;flex-direction:column;min-height:100%;gap:var(--space-2)}
+.plot>.chart{flex:1;min-height:128px}
+.legend{flex-wrap:wrap;column-gap:var(--space-3);row-gap:0}
+.legend button{font:var(--sm) var(--mono);padding:0 var(--space-1);color:var(--muted)}
+.legend .dot{background:var(--item-color);margin-right:var(--space-1)}
+.legend-static{font:var(--sm) var(--mono);color:var(--muted);white-space:nowrap}
+.table-wrap{overflow:auto;max-height:100%;min-width:0}
+table{border-collapse:collapse;width:100%;white-space:nowrap}
+th,td{height:26px;text-align:left;padding:0 var(--space-3);border-bottom:1px solid var(--rule)}
+th{position:sticky;top:0;z-index:1;background:var(--raised);color:var(--muted);font-size:var(--sm);font-weight:500}
+th button{font:inherit;display:block;border:0;background:transparent;min-height:26px;padding:0;width:100%;text-align:inherit}
+td.numeric,th.numeric{text-align:right;font-family:var(--mono)}
+tr[data-action]:hover td{background:var(--raised)}
+tr[data-action]{cursor:pointer}
+.table-action{color:var(--accent)}
+.empty{padding:var(--space-4);color:var(--muted)}
+.notice{display:grid;gap:var(--space-1);padding:var(--space-3) 0;border-bottom:1px solid var(--rule)}
+.notice:first-child{padding-top:0}
+.notice:last-child{border:0}
+.notice strong{font-weight:600}
+.readout{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-2);margin-bottom:var(--space-3)}
+.readout div{padding:var(--space-2);border-left:1px solid var(--rule)}
+.readout strong{display:block;font:600 16px var(--mono)}
+.pool-section{grid-column:1/-1;display:grid;gap:var(--space-2)}
+.pool-section>.panel-head{background:var(--raised);border:1px solid var(--rule)}
+.pool-windows{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-2)}
+.pool-windows .panel:only-child{grid-column:1/-1}
+.manual{font:var(--sm) var(--mono);color:var(--tight);border:1px solid var(--rule);padding:0 var(--space-1)}
+.tool-row{padding:var(--space-2) var(--space-3);display:flex;gap:var(--space-2);flex-wrap:wrap;border-bottom:1px solid var(--rule)}
+.tool-row label{display:flex;align-items:center;gap:var(--space-1);color:var(--muted)}
+.long-table{max-height:400px}
+.timeline-scroll{max-height:370px;overflow:auto}
+.flow-scroll{max-height:340px;overflow:auto}
+.spark{width:62px;height:17px;margin-left:auto}
+dialog{padding:0;color:var(--text);background:var(--card);border:1px solid var(--input);width:min(520px,calc(100% - 32px));max-height:90dvh}
+dialog::backdrop{background:var(--veil)}
+dialog.drawer{margin:0 0 0 auto;inset:0 0 0 auto;height:100dvh;max-height:100dvh;width:min(660px,100%)}
+dialog .panel-head{position:sticky;z-index:2;top:0;background:var(--card)}
+.dialog-content{padding:var(--space-4);display:grid;gap:var(--space-3)}
+.dialog-actions{justify-content:flex-end;padding:var(--space-3) var(--space-4);border-top:1px solid var(--rule)}
+.dialog-content label{display:grid;gap:var(--space-1);color:var(--muted)}
+.range-row{display:grid;grid-template-columns:1fr 76px;gap:var(--space-3)}
+.identity{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-2);margin:0}
+.identity div{min-width:0;border-bottom:1px solid var(--rule);padding:var(--space-2) 0}
+.identity dt{color:var(--muted)}
+.identity dd{margin:var(--space-1) 0 0;font-family:var(--mono);overflow-wrap:anywhere}
+.toast,.tooltip{position:fixed;z-index:10;background:var(--raised);color:var(--text);border:1px solid var(--input);padding:var(--space-2) var(--space-3);font:var(--sm) var(--mono)}
+.toast{inset:auto var(--space-4) var(--space-4) auto}
+.tooltip{pointer-events:none;margin:0;inset:auto;max-width:calc(100% - 16px)}
+@media(min-width:1001px) and (max-width:1350px){
+  .gauge-svg{width:52px}.gauge-strip{grid-template-columns:2.35fr repeat(4,1fr)}.metric strong{font-size:22px}
+}
+@media(min-width:1001px) and (min-height:875px){
+  .overview{grid-template-rows:88px minmax(195px,1fr) minmax(302px,1.38fr)}
+}
+@media(min-width:1001px) and (max-height:820px){
+  .overview{grid-template-rows:82px minmax(178px,1fr) minmax(188px,1.15fr)}
+}
+@media(max-width:1000px){
+  .shell{height:auto;min-height:calc(100dvh - var(--header))}.overview{height:auto;grid-template-rows:auto}.gauge-strip{grid-template-columns:repeat(4,minmax(0,1fr))}.pool-tile:first-child{grid-column:1/-1}
+  .metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.metric{border-bottom:1px solid var(--rule)}
+  .grid>.panel{grid-column:1/-1}.overview .table-wrap{max-height:288px}.pool-windows{grid-template-columns:1fr}
+}
+@media(max-width:600px){
+  :root{--rail:0px;--header:62px}
+  .top{padding:0 var(--space-3)}.brand{gap:var(--space-2)}.brand .divider,.brand>span:last-child{display:none}
+  .top-right{display:grid;grid-template-columns:auto 44px;gap:0 var(--space-2);text-align:right;font-size:var(--sm)}.top-right .address{grid-area:2/1}
+  .top-right .live{grid-area:1/1}.top-right .icon-button{grid-area:1/2/span 2;height:44px}
+  .rail{inset:auto 0 0 0;width:auto;height:58px;padding:var(--space-1);display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid var(--rule);border-right:0;z-index:3}
+  .rail button{height:48px;font-size:10px}.rail button:last-child{margin-top:0}.rail button[aria-current="page"]{box-shadow:inset 0 2px var(--accent)}
+  .shell{padding-bottom:58px}.ticker,.toolbar,.workspace{padding-inline:var(--space-2)}.gauge-strip{display:flex;overflow:auto;padding-inline:var(--space-2)}
+  .pool-tile{flex:0 0 158px}.pool-tile:first-child{flex-basis:360px}.gauge-svg{width:47px}
+  .toolbar{align-items:flex-start}.filters{display:grid;width:100%;grid-template-columns:1fr 1fr}.filter{display:grid;min-width:0}.filters select{min-width:0;width:100%}
+  .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.metric strong{font-size:22px}.grid{gap:var(--space-2)}.identity{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .panel-head{gap:var(--space-1)}.panel-body{padding:var(--space-2)}.toast{bottom:66px}.gauge-eta,.gauge-label{font-size:11px}
+  .overview .chart text{font-size:20px}
+}
+@media(pointer:coarse){button,select,input:not([type="range"]){min-height:44px}.rail button,.ticker button,.pool-title button{min-height:44px}}
+@media(prefers-reduced-motion:reduce){button:active{transform:none}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><svg class="brand-mark" viewBox="0 0 28 28" fill="none" aria-hidden="true"><path d="M14 2 26 14 14 26 2 14Z M7 14h4l2-5 3 10 2-5h3" stroke="currentColor" stroke-width="1.5"/></svg><strong>horch</strong><span class="divider"></span><span class="eyebrow">Mission Control</span></div>
+  <div class="top-right"><span class="address">http://127.0.0.1:4690</span><span class="live">collector live</span><button id="theme" class="icon-button" aria-label="Switch to light theme" title="Switch theme"></button></div>
+</header>
+<nav id="rail" class="rail" aria-label="Telemetry views"></nav>
+<div class="shell">
+  <div id="ticker" class="ticker" aria-label="Fleet status"></div>
+  <section class="gauge-strip" id="gauges" aria-label="Usage pool gauges"></section>
+  <div class="toolbar">
+    <div class="heading"><h1 id="heading">Overview</h1><span class="eyebrow">Sample data · UTC</span></div>
+    <div class="filters" id="filters"></div>
+    <div id="chips" class="chips" hidden></div>
+  </div>
+  <main id="workspace" class="workspace" aria-labelledby="heading"></main>
+</div>
+<dialog id="override" aria-labelledby="override-title"></dialog>
+<dialog id="drawer" class="drawer" aria-labelledby="drawer-title"></dialog>
+<div id="tooltip" class="tooltip" popover="manual"></div>
+<div id="toast" class="toast" role="status" hidden></div>
+<script>
+"use strict";
+const teammates = ["orchestrator","opus","sonnet","codex-sol","codex-terra","codex-luna","rust-developer","frontend-developer","backend-developer","qa-engineer","researcher","spec-writer","ticket-writer","codex-reviewer","architect-reviewer","comment-remover","design-critic","visual-prototyper","opus-hardening","sonnet-sweep","antigravity"];
+const projects = ["multi-herdr","games/monuments","games/miner","infra","repo/blog"];
+const runs = ["fleetd-finish","external-imports","readable-branch-names","video-formats","skill-intake"];
+const phases = ["research","plan","implementation","validation"];
+const classes = ["input","cache_write","cache_read","output","reasoning"];
+const keys = ["teammate","agent","model","phase","project","run"];
+const outcomes = ["spawned","substituted","refused","launch_failed"];
+const poolStates = ["ok","tight","exhausted","cooling","broken","unknown"];
+const hour = 3600000;
+const day = 24 * hour;
+const tickMs = 2000;
+const probeInterval = 15 * 60 * 1000;
+const sampleHour = 17;
+const now = Date.UTC(2026, 11, 1, sampleHour);
+const midnight = Math.floor(now / day) * day;
+const pools = [
+  {name:"claude", state:"tight", windows:[
+    {name:"5h", used:22, hours:5, left:3.5},
+    {name:"7d", used:79, hours:168, left:69, reset:"Fri 14:00Z"},
+    {name:"7d · fable", used:87, hours:168, left:69, reset:"Fri 14:00Z"}]},
+  {name:"codex",state:"ok",windows:[{name:"7d",used:1,hours:168,left:93.967,reset:"Sat 14:58Z"}]},
+  {name:"google",state:"ok",windows:[{name:"5h · gemini",used:0,hours:5,left:4}]},
+  {name:"opencode-zen",state:"ok",note:"public work only",windows:[]},
+  {name:"local",state:"ok",note:"pi and ollama answer",windows:[]}
+];
+const models = {
+  claude:["claude-opus-5-5","claude-sonnet-5-5","claude-haiku-5-5"],
+  codex:["gpt-6.2-sol","gpt-6.2-terra"],
+  google:["gemini-3.8-flash"]
+};
+const unread = [
+  {session:"codex-terra-4",reason:"Session log is missing its final usage record"},
+  {session:"sonnet-8",reason:"Collector could not open the session log"}
+];
+function seeded(seed) {
+  return function next() {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+const random = seeded(42);
+function pick(values) {
+  return values[Math.floor(random() * values.length)];
+}
+function profile(teammate, index) {
+  if (teammate.startsWith("codex")) return {pool:"codex",agent:"codex",model:teammate.endsWith("terra") ? models.codex[1] : models.codex[0]};
+  if (teammate === "antigravity") return {pool:"google",agent:"antigravity",model:models.google[0]};
+  if (index % 41 === 0) return {pool:"opencode-zen",agent:"opencode",model:models.codex[0]};
+  if (index % 37 === 0) return {pool:"local",agent:"pi",model:models.claude[2]};
+  const model = teammate.includes("opus") || teammate === "orchestrator" ? models.claude[0] : models.claude[1];
+  return {pool:"claude",agent:"claude",model};
+}
+function makeInvocation(index, time, project, run, requested, live) {
+  const route = profile(requested,index);
+  const chance = random();
+  const outcome = chance < .02 ? "launch_failed" : chance < .05 ? "refused" : chance < .17 && route.pool === "claude" ? "substituted" : "spawned";
+  return {
+    id:index,time,project,run,requested,teammate:requested,agent:route.agent,model:route.model,phase:pick(phases),
+    ranAs:outcome === "substituted" ? "codex-sol" : outcome === "spawned" ? requested : "—",
+    outcome:live ? "spawned" : outcome,
+    reason:({spawned:"Ready",substituted:"Claude pool is tight",refused:"Pool headroom reserved",launch_failed:"Harness did not start"})[live ? "spawned" : outcome],
+    pool:route.pool,state:route.pool === "claude" ? "tight" : "ok",
+    mode:pick(["fresh","fresh","fresh","resume","replace"]),
+    invokedBy:pick(["orchestrator","orchestrator","orchestrator","operator","horch"]),
+    task:`T-${1 + index % 29}`,launch:130 + Math.floor(random() * 1760)
+  };
+}
+function makeSession(invocation, teammate, live, idle) {
+  const {id,time,project,run,task} = invocation;
+  const route = profile(teammate,id);
+  const minutes = 7 + Math.floor(random() * 95);
+  const input = 1200 + Math.floor(random() * 13800);
+  const cache_write = Math.floor(input * (.3 + random() * .5));
+  const cache_read = Math.floor((input + cache_write) * (7 + random() * 4));
+  const output = 900 + Math.floor(random() * 9600);
+  const reasoning = Math.floor(output * random() * .5);
+  const cost = (1.5 + random() * 3.4) * (teammate === "orchestrator" ? 2.35 : 1);
+  return {
+    ...route,id,time,project,run,task,invocation,teammate,minutes,live,idle,input,cache_write,cache_read,output,reasoning,cost,
+    state:route.pool === "claude" ? "tight" : "ok",
+    role:`${teammate}-${1 + id % 9}`,phase:pick(phases),effort:pick(["low","medium","high","max"]),
+    finished:!live && random() < .79
+  };
+}
+function historyDay(offset) {
+  const start = midnight - offset * day;
+  const weekday = new Date(start).getUTCDay();
+  const count = Math.floor((weekday % 6 === 0 ? 62 : 125) + random() * (weekday % 6 === 0 ? 42 : 105));
+  const records = [];
+  for (let row = 0; row < count; row++) {
+    const rhythm = (random() + random() + random()) / 3;
+    const time = start + Math.floor((offset ? 24 : sampleHour) * rhythm * hour);
+    const requested = random() < .14 ? teammates[0] : pick(teammates.slice(1));
+    records.push(makeInvocation(offset * 300 + row,time,pick(projects),pick(runs),requested,false));
+  }
+  return records;
+}
+const invocations = Array.from({length:35}, (_,offset) => historyDay(offset)).flat();
+const sessions = invocations.filter(record => record.ranAs !== "—").map(record => makeSession(record,record.ranAs,false,random() < .09));
+const livePanes = ["orchestrator","opus","sonnet","codex-sol","rust-developer","frontend-developer","qa-engineer","codex-terra","antigravity"].map(makeLivePane);
+function makeLivePane(teammate,index) {
+  const invocation = makeInvocation(11000 + index,now - (9 + index * 7) * hour / 60,projects[index % 2],runs[index % 2],teammate,true);
+  invocation.ranAs = teammate;
+  invocations.push(invocation);
+  return makeSession(invocation,teammate,true,index === 2 || index === 6);
+}
+sessions.push(...livePanes);
+const sum = (records,key) => records.reduce((total,record) => total + (record[key] || 0),0);
+const fresh = row => row.input + row.cache_write;
+const tokens = row => fresh(row) + row.cache_read + row.output + row.reasoning;
+const filters = {range:"today",project:"",pool:"",teammate:""};
+const extraFilters = {};
+const rangeStart = { "5h":now - 5 * hour,today:midnight,"7d":midnight - 6 * day,"30d":midnight - 29 * day };
+function dimension(row,key) {
+  const record = row.invocation || row;
+  const dimensions = {day:new Date(row.time).toISOString().slice(0,10),hour:new Date(row.time).getUTCHours(),weekday:new Date(row.time).getUTCDay(),outcome:record.outcome,requested:record.requested,ranAs:record.ranAs};
+  if (key.startsWith("bucket-")) return bucket(row,key.slice(7));
+  return dimensions[key] ?? row[key] ?? "—";
+}
+function matchesFilters(row) {
+  if (row.time < rangeStart[filters.range]) return false;
+  for (const key of ["project","pool","teammate"]) {
+    if (filters[key] && filters[key] !== row[key]) return false;
+  }
+  return Object.entries(extraFilters).every(([key,value]) => String(dimension(row,key)) === String(value));
+}
+console.info(`Seed 42 · total cost $${sum(sessions,"cost").toFixed(2)}`);
+const views = [
+  ["overview","Overview","Overview","M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"],
+  ["pools","Pools","Pools","M4 10a8 8 0 0 1 16 0v3H4zM12 10l4-4M7 17h10M9 21h6"],
+  ["teammates","Teammates","Team","M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M16 15h2a4 4 0 0 1 4 4v2M16 3a4 4 0 0 1 0 8 M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0"],
+  ["sessions","Sessions","Sessions","M4 6h16v12H4zM7 10l2 2-2 2m5 0h4"],
+  ["explore","Explore","Explore","M4 20h16M6 16v-3m4 3V9m4 7V5m4 11v-5"],
+  ["drawer","Session drawer","Inspect","M3 5h18v14H3zM14 5v14m3-10h1m-1 4h1"],
+  ["system","System","System","M3 4h18v6H3zM3 14h18v6H3zM7 7h1m-1 10h1m7-10h3m-3 10h3"]
+];
+const state = {
+  view:"overview",stack:"teammate",day:"",search:"",page:0,teammate:"",session:livePanes[0].id,
+  metric:"cost",rows:"teammate",columns:"phase",bucket:"day",format:"table",sorts:{},overrides:new Map(),history:[],tick:0
+};
+const $ = id => document.getElementById(id);
+const esc = value => String(value).replace(/[&<>"']/g,character => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[character]);
+const usd = new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format;
+const integer = value => Math.round(value).toLocaleString("en-US");
+const compact = new Intl.NumberFormat("en-US",{notation:"compact",maximumFractionDigits:1}).format;
+const percent = value => `${(value * 100).toFixed(1)}%`;
+const utc = time => new Date(time).toISOString().slice(11,16) + "Z";
+const dateLabel = time => new Date(time).toISOString().slice(5,10);
+const badge = value => `<span class="badge ${esc(value)}">${esc(value.toUpperCase())}</span>`;
+const icon = path => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+const sun = "M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M19 5l-1 1M6 18l-1 1M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0";
+const moon = "M20 15A8 8 0 0 1 9 4a8.5 8.5 0 1 0 11 11Z";
+const capitalize = value => value[0].toUpperCase() + value.slice(1);
+function optionMarkup(items, selected) {
+  return items.map(item => {
+    const [value,label] = Array.isArray(item) ? item : [item,item];
+    return `<option value="${esc(value)}"${value === selected ? " selected" : ""}>${esc(label)}</option>`;
+  }).join("");
+}
+function select(label,key,items,selected,control = "data-setting") {
+  return `<label class="filter"><span>${esc(label)}</span><select ${control}="${key}">${optionMarkup(items,selected)}</select></label>`;
+}
+function renderNav() {
+  $("rail").innerHTML = views.map(([id,label,short,path]) => `<button data-view="${id}" aria-label="${label}" title="${label}" ${id === state.view ? 'aria-current="page"' : ""}>${icon(path)}<span>${short}</span></button>`).join("");
+}
+function setTheme() {
+  const root = document.documentElement;
+  const light = root.dataset.theme === "dark";
+  root.dataset.theme = light ? "light" : "dark";
+  $("theme").innerHTML = icon(light ? moon : sun);
+  $("theme").setAttribute("aria-label",`Switch to ${light ? "dark" : "light"} theme`);
+}
+function crossAttrs(key,value) {
+  return `data-cross="${esc(key)}" data-value="${esc(value)}"`;
+}
+function renderFilters() {
+  $("filters").innerHTML = [
+    select("Range","range",["5h",["today","Today"],"7d","30d"],filters.range,"data-filter"),
+    select("Project","project",[["","All projects"],...projects],filters.project,"data-filter"),
+    select("Pool","pool",[["","All pools"],...pools.map(pool => pool.name)],filters.pool,"data-filter"),
+    select("Teammate","teammate",[["","All teammates"],...teammates],filters.teammate,"data-filter")
+  ].join("");
+  const active = Object.entries({...filters,...extraFilters}).filter(([key,value]) => key === "range" ? value !== "today" : value !== "");
+  $("chips").hidden = !active.length;
+  $("chips").innerHTML = active.map(([key,value]) => `<button class="chip" data-remove="${esc(key)}" aria-label="Remove ${esc(key)} filter">${esc(key)} · ${esc(value)} ×</button>`).join("");
+}
+function crossFilter(key,value) {
+  const target = key in filters ? filters : extraFilters;
+  target[key] = value;
+  state.page = 0;
+  if (key === "day") state.day = value;
+  render();
+}
+function clearFilter(key) {
+  if (key in filters) filters[key] = key === "range" ? "today" : "";
+  else delete extraFilters[key];
+  if (key === "day") state.day = "";
+  state.page = 0;
+  render();
+}
+function setView(view) {
+  if (view === "drawer") {
+    openSession(state.session);
+    return;
+  }
+  state.view = view;
+  render();
+  $("workspace").scrollTop = 0;
+}
+const panel = (title,content,span=12,meta="",bodyClass="") => `<section class="panel span-${span}"><header class="panel-head"><h2>${title}</h2>${meta}</header><div class="panel-body ${bodyClass}">${content}</div></section>`;
+const empty = message => `<p class="empty">${esc(message)}</p>`;
+function render() {
+  $("heading").textContent = views.find(view => view[0] === state.view)[1];
+  renderNav();
+  renderFilters();
+  renderPoolStrip();
+  const rows = sessions.filter(matchesFilters);
+  const calls = invocations.filter(matchesFilters);
+  $("workspace").innerHTML = renderers[state.view](rows,calls);
+}
+const seriesColors = ["--accent","--cooling","--series-violet","--ok","--tight","--broken","--unknown","--exhausted"];
+const colors = value => `var(${seriesColors[hash(value) % seriesColors.length]})`;
+const weekdayNames = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const group = (rows,key) => Map.groupBy(rows,row => dimension(row,key));
+function hash(value) {
+  let total = 7;
+  for (const character of String(value)) total = Math.imul(total,31) + character.charCodeAt(0);
+  return total >>> 0;
+}
+function svg(content,width,height,label,extra = "") {
+  return `<svg class="chart" viewBox="0 0 ${width} ${height}" role="group" aria-label="${esc(label)}" ${extra}>${content}</svg>`;
+}
+function mark(text,key,value) {
+  const tip = `data-tip="${esc(text)}"`;
+  return key ? `${tip} ${crossAttrs(key,value)} tabindex="0" role="button" aria-label="${esc(text)}"` : tip;
+}
+const pathPoints = points => points.map(([x,y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
+function axes(maximum,width,height,format) {
+  return [0,.25,.5,.75,1].map(fraction => {
+    const y = height - 26 - fraction * (height - 40);
+    return `<text x="46" y="${y + 4}" text-anchor="end">${esc(format(fraction * maximum))}</text><path class="gridline" d="M54 ${y}H${width - 8}"/>`;
+  }).join("");
+}
+function timeSlots(daily = false) {
+  const hourly = !daily && (filters.range === "today" || filters.range === "5h");
+  const interval = hourly ? hour : day;
+  const first = Math.floor(rangeStart[filters.range] / interval) * interval;
+  const last = hourly ? now : midnight;
+  return Array.from({length:Math.floor((last - first) / interval) + 1},(_,index) => {
+    const time = first + index * interval;
+    return {time,label:hourly ? utc(time).slice(0,5) : dateLabel(time),value:hourly ? new Date(time).getUTCHours() : dimension({time},"day")};
+  });
+}
+function legend(items,key,extra="") {
+  return `<div class="legend">${items.map(item => {
+    const value = typeof item === "string" ? item : item.name;
+    const color = typeof item === "string" ? colors(item) : item.color;
+    return `<button ${crossAttrs(key,value)}><span class="dot" style="--item-color:${color}"></span>${esc(value)}</button>`;
+  }).join("")}${extra}</div>`;
+}
+function graphConfig(rows,key,metric,label,daily = false) {
+  const slots = timeSlots(daily);
+  const step = !daily && (filters.range === "5h" || filters.range === "today") ? hour : day;
+  const bins = Map.groupBy(rows,row => Math.floor(row.time / step) * step);
+  const ranking = [...group(rows,key)].sort((a,b) => measure(b[1],metric) - measure(a[1],metric));
+  const top = ranking.slice(0,7).map(([name]) => name);
+  const others = ranking.slice(7).map(([name]) => name);
+  const names = others.length ? [...top,"Other"] : top;
+  const series = names.map((name,index) => ({
+    name,key:name === "Other" ? "" : key,color:name === "Other" ? "var(--muted)" : `var(${seriesColors[index]})`,
+    values:slots.map(slot => measure((bins.get(slot.time) || []).filter(row => name === "Other" ? others.includes(dimension(row,key)) : dimension(row,key) === name),metric))
+  }));
+  return {slots,series,label,metric,slotKey:step === day ? "day" : "hour"};
+}
+function seriesChart(config,kind,width=880,height=174) {
+  const {slots,series,label,metric,slotKey} = config;
+  if (!series.length || !slots.length) return empty("No activity matches these filters.");
+  const stacked = kind !== "lines";
+  const totals = slots.map((_,i) => series.reduce((total,row) => total + row.values[i],0));
+  const max = (stacked ? totals : series.flatMap(row => row.values)).reduce((maximum,value) => Math.max(maximum,value),1);
+  const maximum = Math.ceil(max / Math.pow(10,Math.floor(Math.log10(max)))) * Math.pow(10,Math.floor(Math.log10(max)));
+  const step = (width - 68) / slots.length;
+  const x = i => 54 + step * (i + .5);
+  const y = value => height - 26 - value / maximum * (height - 40);
+  const previous = Array(slots.length).fill(0);
+  const artwork = series.map(row => plotSeries(row,slots,kind,previous,x,y,step,metric,slotKey)).join("");
+  const labels = slots.map((slot,i) => i % Math.max(1,Math.ceil(slots.length / 10)) === 0 ? `<text x="${x(i)}" y="${height - 7}" text-anchor="middle">${esc(slot.label)}</text>` : "").join("");
+  return svg(axes(maximum,width,height,value => metric === "cost" ? "$" + compact(value) : compact(value)) + artwork + labels,width,height,label);
+}
+function plotSeries(row,slots,kind,previous,x,y,step,metric,slotKey) {
+  const bottom = previous.map((value,i) => [x(i),y(kind === "lines" ? 0 : value)]);
+  const top = row.values.map((value,i) => [x(i),y(value + (kind === "lines" ? 0 : previous[i]))]);
+  if (kind !== "lines") row.values.forEach((value,i) => previous[i] += value);
+  const style = `style="color:${row.color}"`;
+  const trace = `<polyline class="trace" points="${pathPoints(top)}" stroke="currentColor" ${style}/>`;
+  const area = `<polygon points="${pathPoints([...top,...bottom.slice().reverse()])}" fill="currentColor" opacity=".16" ${style}/>`;
+  const marks = row.values.map((value,i) => plotMark({value,i,row,slot:slots[i],kind,top,bottom,step,metric,style,slotKey})).join("");
+  return ({area:area + trace,lines:trace,bars:""})[kind] + marks;
+}
+function plotMark({value,i,row,slot,kind,top,bottom,step,metric,style,slotKey}) {
+  if (!value) return "";
+  const [x,y] = top[i];
+  const height = Math.max(1,bottom[i][1] - y);
+  const attrs = mark(`${slot.label} · ${row.name} · ${metric === "cost" ? usd(value) : integer(value)}`,row.key || slotKey,row.key ? row.name : slot.value);
+  if (kind === "bars") return `<rect x="${x - step * .34}" y="${y}" width="${step * .68}" height="${height}" fill="currentColor" opacity=".78" ${style} ${attrs}/>`;
+  if (kind === "area") return `<rect x="${x - step / 2}" y="${y}" width="${step}" height="${height}" fill="transparent" ${attrs}/>`;
+  return `<circle cx="${x}" cy="${y}" r="4" fill="currentColor" ${style} ${attrs}/>`;
+}
+function lineChart(lines,{maximum,label,labels=[],guides=[],width=580,height=168,format=integer}) {
+  const length = Math.max(2,...lines.map(line => line.points.length));
+  const x = index => 54 + (width - 68) * index / (length - 1);
+  const y = value => height - 26 - (height - 40) * value / maximum;
+  const traces = lines.map(line => {
+    const points = line.points.flatMap((value,index) => {
+      if (value === null) return [];
+      return line.step && line.points[index - 1] != null ? [[x(index),y(line.points[index - 1])],[x(index),y(value)]] : [[x(index),y(value)]];
+    });
+    const style = `style="color:${line.color || "var(--accent)"}"`;
+    const marks = line.points.map((value,i) => value === null ? "" : `<circle cx="${x(i)}" cy="${y(value)}" r="5" fill="transparent" ${mark(`${line.name} · ${line.details?.[i] || format(value)}`)}/>`).join("");
+    return `<polyline class="trace" points="${pathPoints(points)}" stroke="currentColor" ${style} ${line.dash ? 'stroke-dasharray="4 4"' : ""}/>${marks}`;
+  }).join("");
+  const labelsMarkup = labels.map(([index,text]) => `<text x="${x(index)}" y="${height - 7}" text-anchor="middle">${esc(text)}</text>`).join("");
+  const guideMarkup = guides.map(index => `<path class="gridline" stroke-dasharray="3 3" d="M${x(index)} 13V${height - 26}"/>`).join("");
+  return svg(axes(maximum,width,height,format) + guideMarkup + traces + labelsMarkup,width,height,label);
+}
+function heatChart(cells,rowLabels,colLabels,key,label) {
+  if (!cells.length || !colLabels.length) return empty("No values for this selection.");
+  const colWidth = colLabels.length > 14 ? 23 : 67;
+  const labelWidth = 154;
+  const width = labelWidth + colWidth * colLabels.length + 12;
+  const height = 36 + cells.length * 24;
+  const max = cells.reduce((maximum,row) => row.reduce((largest,cell) => Math.max(largest,cell.value),maximum),1);
+  const headings = colLabels.map((text,i) => `<text x="${labelWidth + colWidth * (i + .5)}" y="16" text-anchor="middle"><title>${esc(text)}</title>${esc(String(text).slice(0,colWidth === 23 ? 2 : 9))}</text>`).join("");
+  const rows = cells.map((row,r) => `<text x="${labelWidth - 8}" y="${39 + r * 24}" text-anchor="end">${esc(rowLabels[r])}</text>` + row.map((cell,c) => {
+    const x = labelWidth + c * colWidth;
+    const y = 24 + r * 24;
+    return `<rect x="${x}" y="${y}" width="${colWidth - 2}" height="22" fill="var(--accent)" opacity="${.08 + .78 * cell.value / max}" ${mark(cell.tip,cell.key || key,cell.filter ?? colLabels[c])} ${cell.rowKey ? `data-row-key="${esc(cell.rowKey)}" data-row-value="${esc(cell.rowValue)}"` : ""}/>`;
+  }).join("")).join("");
+  return svg(headings + rows,width,height,label);
+}
+function windowStatus(pool,window,index) {
+  const override = state.overrides.get(pool.name);
+  const used = override?.values[index] ?? window.used;
+  const remaining = override?.reset ? Math.max(0,(Date.parse(override.reset + "Z") - now) / hour) : window.left;
+  const pace = (used / 100) / Math.max(.01,1 - remaining / window.hours);
+  const headroom = (100 - used) / Math.max(.01,remaining);
+  const forecast = used ? (100 - used) * Math.max(0,window.hours - remaining) / used : Infinity;
+  const status = override?.exhausted || used >= 100 ? "exhausted" : used >= 75 || forecast < remaining ? "tight" : pool.state === "tight" ? "ok" : pool.state;
+  return {used,remaining,pace,headroom,forecast,status,reset:override?.reset ? override.reset.replace("T"," ") + "Z" : window.reset,override};
+}
+function poolStatus(pool) {
+  if (state.overrides.get(pool.name)?.exhausted) return "exhausted";
+  const statuses = pool.windows.map((window,index) => windowStatus(pool,window,index).status);
+  return statuses.includes("exhausted") ? "exhausted" : statuses.includes("tight") ? "tight" : pool.windows.length ? "ok" : pool.state;
+}
+function duration(hours) {
+  if (!Number.isFinite(hours)) return "—";
+  const minutes = Math.max(0,Math.round(hours * 60));
+  const h = Math.floor(minutes / 60);
+  return `${h >= 24 ? Math.floor(h / 24) + "d " : ""}${h % 24}h ${String(minutes % 60).padStart(2,"0")}m`;
+}
+function gauge(window,data) {
+  const {used,pace,remaining,forecast,status,headroom} = data;
+  const angle = Math.PI * (1 - Math.min(2,pace) / 2);
+  const x = 40 + 39 * Math.cos(angle);
+  const y = 43 - 39 * Math.sin(angle);
+  const label = `${window.name} · ${used}% used · ${pace.toFixed(1)}× pace · ${headroom.toFixed(2)}%/h headroom · resets in ${duration(remaining)} · ${forecast < remaining ? "runs out in " + duration(forecast) : "within budget"}`;
+  const eta = forecast >= 1 ? Math.floor(forecast) + "h" : Math.floor(forecast * 60) + "m";
+  return `<div class="gauge-unit ${status}" ${mark(label)} tabindex="0" aria-label="${esc(label)}"><svg class="gauge-svg" viewBox="0 0 80 47" aria-hidden="true"><path class="track" d="M6 43A34 34 0 0 1 74 43" fill="none" stroke-width="5"/><path class="gauge-fill" d="M6 43A34 34 0 0 1 74 43" pathLength="100" fill="none" stroke-width="5" stroke-dasharray="${used} 100"/><path class="gauge-needle" d="M${x.toFixed(1)} ${y.toFixed(1)}L${(40 + 28 * Math.cos(angle)).toFixed(1)} ${(43 - 28 * Math.sin(angle)).toFixed(1)}" stroke-width="1.5"/><text x="40" y="39" text-anchor="middle">${used}%</text></svg><span><span class="gauge-label">${esc(window.name)}</span><span class="gauge-eta">${forecast < remaining ? "T−" + eta : pace.toFixed(1) + "× pace"}</span></span></div>`;
+}
+function stripTile(pool) {
+  const body = pool.windows.length ?
+    `<div class="gauge-bank">${pool.windows.map((window,index) => gauge(window,windowStatus(pool,window,index))).join("")}</div>` :
+    `<div class="no-signal"><strong>No limit signal</strong><span class="muted">${esc(pool.note)}</span></div>`;
+  return `<article class="pool-tile"><div class="pool-title"><button ${crossAttrs("pool",pool.name)}>${pool.name}</button>${badge(poolStatus(pool))}</div>${body}</article>`;
+}
+function renderPoolStrip() {
+  const shown = pools.filter(pool => !filters.pool || pool.name === filters.pool);
+  $("gauges").innerHTML = shown.map(stripTile).join("");
+  const today = sessions.filter(row => row.time >= midnight && matchesFilters(row));
+  $("ticker").innerHTML = `<span class="eyebrow">Pool status</span>${shown.map(pool => `<button class="ticker-item" ${crossAttrs("pool",pool.name)}>${pool.name.toUpperCase()} ${badge(poolStatus(pool))}</button>`).join("")}<b class="rate" id="spend-rate">${usd(todaySpend(today) / sampleHour)}/h</b>`;
+}
+const metricLabels = {cost:"Cost",tokens:"Tokens",fresh:"Fresh",cache_read:"Cache read",output:"Output",invocations:"Invocations"};
+const metricsByKey = {cost:row => row.cost,tokens,fresh,cache_read:row => row.cache_read,output:row => row.output,invocations:() => 1};
+function measure(rows,metric) {
+  return rows.reduce((total,row) => total + (metricsByKey[metric](row) || 0),0);
+}
+function cacheHit(rows) {
+  const read = sum(rows,"cache_read");
+  return read / (read + measure(rows,"fresh") || 1);
+}
+function costPerDone(rows) {
+  const done = rows.filter(row => row.finished);
+  return sum(done,"cost") / (done.length || 1);
+}
+function todaySpend(rows) {
+  return sum(rows,"cost") + sum(rows,"liveCost");
+}
+function col(key,label,format = esc,numeric = false) {
+  return {key,label,format,numeric};
+}
+function sorted(rows,id,columns) {
+  const order = state.sorts[id];
+  if (!order) return rows;
+  const column = columns.find(item => item.key === order.key);
+  if (!column) return rows;
+  return rows.slice().sort((a,b) => {
+    const x = a[column.key];
+    const y = b[column.key];
+    return order.dir * (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y),undefined,{numeric:true}));
+  });
+}
+function table(rows,columns,id,rowAttrs = () => "",wrapper = "",ordered = false) {
+  const sort = state.sorts[id];
+  const headings = columns.map(column => {
+    const direction = sort?.key === column.key ? sort.dir : 0;
+    return `<th scope="col" class="${column.numeric ? "numeric" : ""}" aria-sort="${({1:"ascending",0:"none","-1":"descending"})[direction]}"><button data-sort="${esc(id)}" data-key="${esc(column.key)}">${esc(column.label)}${direction ? direction === 1 ? " ↑" : " ↓" : ""}</button></th>`;
+  }).join("");
+  const data = ordered ? rows : sorted(rows,id,columns);
+  const body = data.map(row => `<tr ${rowAttrs(row)}>${columns.map(column => `<td class="${column.numeric ? "numeric" : ""}">${column.format(row[column.key],row)}</td>`).join("")}</tr>`).join("");
+  return `<div class="table-wrap ${wrapper}"><table><thead><tr>${headings}</tr></thead><tbody>${body || `<tr><td colspan="${columns.length}" class="muted">No rows match these filters.</td></tr>`}</tbody></table></div>`;
+}
+function spark(values,label,format=integer) {
+  const maximum = Math.max(1,...values);
+  const points = values.map((value,i) => [2 + 58 * i / Math.max(1,values.length - 1),15 - value / maximum * 13]);
+  const circles = points.map(([x,y],i) => `<circle cx="${x}" cy="${y}" r="4" fill="transparent" ${mark(`${label} · ${values.length - i - 1}d ago · ${format(values[i])}`)}/>`).join("");
+  return `<svg class="spark chart" viewBox="0 0 62 17" role="img" aria-label="${esc(label)}"><polyline class="trace" points="${pathPoints(points)}" stroke="var(--accent)"/>${circles}</svg>`;
+}
+const liveColumns = [
+  col("role","Pane",(value,row) => `<button class="table-action" data-session="${row.id}">${esc(value)}</button>`),
+  col("model","Model"),col("phase","Phase"),col("run","Run"),col("pool","Pool",(value,row) => `<span title="${value}">${badge(row.state)}</span>`),
+  col("freshTotal","Fresh",compact,true),col("cache_read","Cache read",compact,true),col("output","Output",compact,true),
+  col("liveSpend","Cost",(value,row) => `<span data-live-cost="${row.id}">${usd(value)}</span>`,true),
+  col("rate","tok/min",(value,row) => `<span data-live-rate="${row.id}">${row.idle ? "Idle" : integer(value)}</span>`,true)
+];
+const sessionAction = row => `data-action="session" data-id="${row.id}"`;
+function liveRate(row) {
+  return row.idle ? 0 : Math.round(tokens(row) / row.minutes + Math.sin(state.tick + row.id) * 67);
+}
+function liveTable(rows) {
+  const data = rows.filter(row => row.live).map(row => ({...row,freshTotal:fresh(row),rate:liveRate(row),liveSpend:row.cost + (row.liveCost || 0)}));
+  return table(data,liveColumns,"live",sessionAction);
+}
+function metricTile(label,value,detail,tip,id="") {
+  return `<article class="metric" title="${esc(tip)}"><h2 class="eyebrow">${label}</h2><strong ${id ? `id="${id}"` : ""}>${value}</strong><small>${detail}</small></article>`;
+}
+function insightTiles(rows,calls) {
+  const today = rows.filter(row => row.time >= midnight);
+  const total = sum(rows,"cost");
+  const share = sum(rows.filter(row => row.teammate === "orchestrator"),"cost") / (total || 1);
+  const idle = sum(rows.filter(row => row.idle),"cost") / (total || 1);
+  const todayCalls = calls.filter(row => row.time >= midnight);
+  return `<section class="metrics" aria-label="Fleet insights">${[
+    metricTile("Spend today",usd(todaySpend(today)),"UTC day","Cost since 00:00 UTC, within active filters.","spend-today"),
+    metricTile("Orchestrator share",percent(share),"of filtered spend","Orchestrator cost divided by total filtered cost."),
+    metricTile("Cache hit",percent(cacheHit(rows)),"read / reusable tokens","Cache read divided by cache read plus input and cache write."),
+    metricTile("Idle spend",percent(idle),"of filtered spend","Cost attributed to idle sessions divided by total filtered cost."),
+    metricTile("Cost per DONE",usd(costPerDone(rows)),`${integer(rows.filter(row => row.finished).length)} finished sessions`,"Cost of finished sessions divided by the number of finished sessions."),
+    metricTile("Invocations today",integer(todayCalls.length),`${todayCalls.filter(row => row.outcome === "substituted").length} substituted`,"Requests to start a teammate since 00:00 UTC, within active filters.")
+  ].join("")}</section>`;
+}
+function spendActivity(rows) {
+  const graph = graphConfig(rows,state.stack,"cost","Stacked spend over time");
+  const shown = graph.series.filter(row => row.key);
+  const other = graph.series.some(row => !row.key) ? '<span class="legend-static"><span class="dot"></span>Other</span>' : "";
+  return `<div class="plot">${seriesChart(graph,"area",880,157)}${legend(shown,state.stack,other)}</div>`;
+}
+function overview(rows,calls) {
+  const liveCount = rows.filter(row => row.live).length;
+  const idleCount = rows.filter(row => row.live && row.idle).length;
+  const notice = `<div class="notice"><strong class="tight badge">Unpriced model *</strong><span>gemini-3.8-flash · pricing is provisional in this sample</span></div><div class="notice"><strong>${unread.length} unread sessions</strong><span class="muted">${esc(unread.map(row => row.session).join(", "))}</span><button data-view="system" class="table-action">Collector diagnostics →</button></div>`;
+  return `<div class="grid overview">${insightTiles(rows,calls)}${panel("Spend over time",spendActivity(rows),9,select("Stack by","stack",keys.map(key => [key,capitalize(key)]),state.stack))}${panel("Collector notices",notice,3,`<span class="panel-meta">${unread.length + 1} FLAGS</span>`)}${panel("Live panes",liveTable(rows),12,`<span class="panel-meta">${liveCount} LIVE · ${idleCount} IDLE · 2s TICK</span>`,"flush")}</div>`;
+}
+const stateKey = value => `<span title="Pool state">${badge(value)}</span>`;
+function burnChart(window,data) {
+  const elapsed = Math.max(1,Math.min(13,Math.round((1 - data.remaining / window.hours) * 14)));
+  const actual = Array(15).fill(null);
+  const override = data.override;
+  for (let i = 0; i <= elapsed; i++) {
+    actual[i] = window.used * Math.pow(i / elapsed,1.25) * (i === elapsed ? 1 : .93 + (hash(window.name + i) % 14) / 100);
+  }
+  const ideal = Array.from({length:15},(_,i) => i * 100 / 14);
+  const forecast = ideal.map((_,i) => i < elapsed ? null : Math.min(100,data.used + (i - elapsed) * data.used / elapsed));
+  const annotations = [[0,"Start"],[elapsed,override ? "Manual step" : "Probe"],[14,"Reset"]];
+  const traces = [
+    {name:"Ideal",color:"var(--muted)",points:ideal,dash:true},
+    {name:"Actual",points:actual},
+    {name:"Forecast",color:"var(--tight)",points:forecast,dash:true}
+  ];
+  if (override) {
+    const probe = Array(15).fill(null);
+    probe[elapsed - 1] = actual[elapsed - 1];
+    probe[elapsed] = data.used;
+    traces.push({name:"Manual step",points:probe,color:"var(--broken)",step:true});
+  }
+  return lineChart(traces,{maximum:100,label:`${window.name} burn-down`,labels:annotations,guides:[elapsed,14],width:520,height:152,format:value => value.toFixed(1) + "%"});
+}
+function poolWindow(pool,window,index) {
+  const data = windowStatus(pool,window,index);
+  const probe = `<span class="panel-meta">Probe ${window.used}%</span>${data.override ? '<span class="manual">manual</span>' : ""}`;
+  const plot = `<div class="readout"><div><span class="eyebrow">Used</span><strong>${data.used}%</strong></div><div><span class="eyebrow">Pace</span><strong>${data.pace.toFixed(1)}×</strong></div><div><span class="eyebrow">Headroom</span><strong>${data.headroom.toFixed(2)}%/h</strong></div></div>${burnChart(window,data)}<p class="panel-meta">Reset in ${duration(data.remaining)}${data.reset ? " · " + esc(data.reset) : ""}${data.forecast < data.remaining ? " · Run-out in " + duration(data.forecast) : ""}</p><p class="panel-meta"><span class="accent">Actual</span> · Ideal · <span class="tight badge">Forecast</span></p>`;
+  return panel(esc(window.name),plot,12,`<div class="controls">${probe}${badge(data.status)}</div>`);
+}
+function poolSection(pool,rows) {
+  const ranking = [...group(rows.filter(row => row.pool === pool.name),"teammate")].sort((a,b) => sum(b[1],"cost") - sum(a[1],"cost")).slice(0,5);
+  const top = ranking.map(([name,items]) => `<button ${crossAttrs("teammate",name)}>${esc(name)} <span class="number">${usd(sum(items,"cost"))}</span></button>`).join(" ");
+  const override = state.overrides.get(pool.name);
+  return `<section class="pool-section"><header class="panel-head"><h2><button class="table-action" ${crossAttrs("pool",pool.name)}>${pool.name}</button> ${badge(poolStatus(pool))}</h2><div class="controls"><button data-override="${pool.name}" ${pool.windows.length ? "" : 'disabled title="This pool has no usage windows"'}>Set usage</button><button data-clear="${pool.name}" ${override ? "" : "disabled"}>Clear override</button><button class="danger" data-exhaust="${pool.name}" ${override?.exhausted ? "disabled" : ""}>Mark exhausted</button></div></header><div class="pool-windows">${pool.windows.map((window,i) => poolWindow(pool,window,i)).join("") || panel("No limit signal",esc(pool.note))}</div><div class="tool-row"><span class="eyebrow">Top teammates</span> ${top || '<span class="muted">No matching sessions</span>'}${override ? `<span class="manual">${esc(override.mode)}${override.note ? " · " + esc(override.note) : ""}</span>` : ""}</div></section>`;
+}
+function poolHistory(calls) {
+  const refusals = calls.filter(row => row.outcome === "refused").map(row => ({...row,event:"Refused",note:row.reason}));
+  const history = state.history.filter(row => !filters.pool || row.pool === filters.pool);
+  const rows = [...history,...refusals].sort((a,b) => b.time - a.time);
+  const columns = [col("time","Time",utc),col("pool","Pool"),col("event","Event"),col("note","Detail")];
+  return table(rows,columns,"pool-history",row => `data-action="filter" ${crossAttrs("pool",row.pool)}`,"long-table");
+}
+function poolsView(rows,calls) {
+  const cards = pools.filter(pool => !filters.pool || pool.name === filters.pool).map(pool => poolSection(pool,rows)).join("");
+  return `<div class="grid">${cards}${panel("Override and refusal history",poolHistory(calls),12,"","flush")}${panel("Pool states",poolStates.map(stateKey).join(" &nbsp; "),12)}</div>`;
+}
+function openOverride(name) {
+  const pool = pools.find(item => item.name === name);
+  const current = state.overrides.get(name);
+  const windows = pool.windows.map((window,index) => {
+    const value = current?.values[index] ?? window.used;
+    return `<div><h3>${esc(window.name)} · ${window.used}% probe</h3><div class="range-row"><label>Usage slider<input aria-label="${esc(window.name)} usage slider" type="range" data-window="${index}" min="0" max="100" value="${value}"></label><label>Used (%)<input name="used-${index}" aria-label="${esc(window.name)} used percent" type="number" required min="0" max="100" value="${value}" data-window="${index}"></label></div></div>`;
+  }).join("");
+  $("override").innerHTML = `<form id="override-form" data-pool="${name}"><header class="panel-head"><h2 id="override-title">Set usage · ${name}</h2></header><div class="dialog-content">${windows}<label>Reset time (UTC)<input type="datetime-local" name="reset" value="${esc(current?.reset || "")}"></label><label>Override duration<select name="mode">${optionMarkup(["until next probe","pinned"],current?.mode || "until next probe")}</select></label><label>Note<input name="note" maxlength="100" value="${esc(current?.note || "")}"></label></div><footer class="dialog-actions"><button type="button" data-close="override">Cancel</button><button class="primary" type="submit">Save</button></footer></form>`;
+  $("override").showModal();
+}
+function recordOverride(pool,event,note) {
+  state.history.unshift({pool,event,note,time:now + state.tick * tickMs});
+  render();
+  showToast(`${pool} · ${event}`);
+}
+function saveOverride(form) {
+  const name = form.dataset.pool;
+  const fields = new FormData(form);
+  const pool = pools.find(item => item.name === name);
+  const values = pool.windows.map((_,i) => Number(fields.get("used-" + i)));
+  const record = {values,reset:fields.get("reset"),mode:fields.get("mode"),note:fields.get("note"),exhausted:false};
+  state.overrides.set(name,record);
+  $("override").close();
+  recordOverride(name,"Usage set",record.note || `${values.join("% / ")}% · ${record.mode}`);
+}
+function exhaust(name) {
+  const pool = pools.find(item => item.name === name);
+  const current = state.overrides.get(name);
+  state.overrides.set(name,{...current,values:pool.windows.map(() => 100),exhausted:true,mode:"pinned",note:current?.note || "Marked exhausted"});
+  recordOverride(name,"Marked exhausted","Manual state");
+}
+function clearOverride(name) {
+  state.overrides.delete(name);
+  recordOverride(name,"Override cleared","Probe values restored");
+}
+const invocationColumns = [
+  col("time","Time",utc),col("requested","Requested"),col("ranAs","Ran as"),col("outcome","Outcome"),col("reason","Reason"),
+  col("pool","Pool"),col("state","Pool state",badge),col("mode","Mode"),col("invokedBy","Invoked by"),col("project","Project"),
+  col("run","Run"),col("task","Task"),col("launch","Launch ms",integer,true)
+];
+const invocationAction = row => `data-action="filter" ${crossAttrs("outcome",row.outcome)}`;
+function median(values) {
+  if (!values.length) return 0;
+  const ordered = values.slice().sort((a,b) => a - b);
+  return (ordered[Math.floor((ordered.length - 1) / 2)] + ordered[Math.ceil((ordered.length - 1) / 2)]) / 2;
+}
+function teammateStats(rows,calls) {
+  const bySession = group(rows,"teammate");
+  const byCall = group(calls,"teammate");
+  const names = [...new Set([...bySession.keys(),...byCall.keys()])];
+  return names.map(name => {
+    const matching = bySession.get(name) || [];
+    const requested = byCall.get(name) || [];
+    const breakdown = group(requested,"outcome");
+    const sparkline = timeSlots().map(slot => requested.filter(row => dimension(row,filters.range === "5h" || filters.range === "today" ? "hour" : "day") === slot.value).length);
+    return {
+      name,count:requested.length,share:requested.length / (calls.length || 1),substituted:breakdown.get("substituted")?.length || 0,
+      refused:breakdown.get("refused")?.length || 0,failed:breakdown.get("launch_failed")?.length || 0,
+      tokens:measure(matching,"tokens"),cost:sum(matching,"cost"),done:costPerDone(matching),hit:cacheHit(matching),
+      median:median(matching.map(row => row.minutes)),spark:sparkline
+    };
+  }).sort((a,b) => b.count - a.count);
+}
+const teammateColumns = [
+  col("name","Teammate",(value,row) => `<button class="table-action" data-detail="${esc(row.name)}">${esc(value)} ↗</button>`),
+  col("count","Invocations",integer,true),col("share","Share",percent,true),col("substituted","Substituted",integer,true),
+  col("refused","Refused",integer,true),col("failed","Launch failed",integer,true),col("tokens","Tokens",compact,true),
+  col("cost","Cost",usd,true),col("done","Cost / DONE",usd,true),col("hit","Cache hit",percent,true),col("median","Median min",integer,true),
+  col("spark","Trend",(value,row) => spark(value,row.name),true)
+];
+function matrixCell(count,weekday,h) {
+  const label = `${weekdayNames[weekday]} · ${String(h).padStart(2,"0")}:00Z · ${count} invocations`;
+  return {value:count,tip:label,filter:h,rowKey:"weekday",rowValue:weekday};
+}
+function invocationHeat(calls) {
+  const hours = Array.from({length:24},(_,i) => String(i).padStart(2,"0"));
+  const counts = Array.from({length:7},() => Array(24).fill(0));
+  for (const row of calls) counts[dimension(row,"weekday")][dimension(row,"hour")]++;
+  return heatChart(counts.map((row,w) => row.map((count,h) => matrixCell(count,w,h))),weekdayNames,hours,"hour","Invocations by UTC hour and weekday");
+}
+function flowChart(calls) {
+  if (!calls.length) return empty("No invocations match these filters.");
+  const byRequest = [...group(calls,"requested")].sort((a,b) => b[1].length - a[1].length);
+  const incoming = byRequest.flatMap(([,rows]) => rows);
+  const byResult = [...group(incoming,"ranAs")].sort((a,b) => b[1].length - a[1].length);
+  const width = 560;
+  const y = i => 36 + i * 20;
+  const left = byRequest.map(([name,rows],i) => `<text x="152" y="${y(i) + 4}" text-anchor="end" ${mark(`${name} · ${rows.length} requests`,"requested",name)}>${esc(name)}</text>`).join("");
+  const right = byResult.map(([name,rows],i) => `<text x="406" y="${y(i) + 4}" ${mark(`${name === "—" ? "No launch" : name} · ${rows.length} requests`,"ranAs",name)}>${esc(name === "—" ? "No launch" : name)}</text>`).join("");
+  const links = byRequest.map(([name,rows],i) => [...group(rows,"ranAs")].map(([target,items]) => {
+    const end = y(byResult.findIndex(([result]) => result === target));
+    return `<path d="M161 ${y(i)}C245 ${y(i)} 319 ${end} 397 ${end}" fill="none" stroke="${colors(target)}" opacity=".58" stroke-width="${Math.min(14,1 + items.length * .8)}" ${mark(`${name} → ${target} · ${items.length}`,"ranAs",target)} data-row-key="requested" data-row-value="${esc(name)}"/>`;
+  }).join("")).join("");
+  return `<div class="flow-scroll">${svg(`<text x="152" y="14" text-anchor="end">Requested</text><text x="406" y="14">Ran as</text>${links}${left}${right}`,width,y(Math.max(byRequest.length,byResult.length)),"Requested to ran-as flow")}</div>`;
+}
+function teammateDetail(rows,calls) {
+  const name = state.teammate;
+  const sessionsForTeammate = rows.filter(row => row.teammate === name);
+  const invocationsForTeammate = calls.filter(row => row.requested === name);
+  const modelRows = [...group(sessionsForTeammate,"model")].map(([model,items]) => ({model,count:items.length,cost:sum(items,"cost")}));
+  const outcomeRows = outcomes.map(outcome => ({outcome,count:invocationsForTeammate.filter(row => row.outcome === outcome).length}));
+  const latest = invocationsForTeammate.slice().sort((a,b) => b.time - a.time).slice(0,20);
+  const trend = graphConfig(sessionsForTeammate,"model","cost","Teammate spend by model");
+  const overviewButton = '<button data-detail="">Back to leaderboard</button>';
+  const filterButton = `<button ${crossAttrs("teammate",name)}>Filter to teammate</button>`;
+  return `<div class="grid">${panel(esc(name) + " · spend trend",seriesChart(trend,"lines"),12,`<div class="controls">${filterButton}${overviewButton}</div>`)}${panel("Invocation outcomes",table(outcomeRows,[col("outcome","Outcome"),col("count","Invocations",integer,true)],"detail-outcomes",invocationAction),6,"","flush")}${panel("Models",table(modelRows,[col("model","Model"),col("count","Sessions",integer,true),col("cost","Cost",usd,true)],"detail-models",row => `data-action="filter" ${crossAttrs("model",row.model)}`),6,"","flush")}${panel("Last 20 invocations",table(latest,invocationColumns,"detail-calls",invocationAction,"long-table"),12,"","flush")}</div>`;
+}
+function teammatesView(rows,calls) {
+  if (state.teammate) return teammateDetail(rows,calls);
+  const activity = graphConfig(calls,"teammate","invocations","Invocations per day by teammate",true);
+  const chart = seriesChart(activity,"bars") + legend(activity.series.filter(row => row.key),"teammate");
+  const leaderboard = table(teammateStats(rows,calls),teammateColumns,"teammates",row => `data-action="filter" ${crossAttrs("teammate",row.name)}`,"long-table");
+  return `<div class="grid">${panel("Invocations over time",chart,12,`<span class="panel-meta">${integer(calls.length)} REQUESTS · UTC</span>`)}${panel("Teammate leaderboard",leaderboard,12,`<span class="panel-meta">REQUESTED · SESSION SPEND</span>`,"flush")}${panel("Requested → ran as",flowChart(calls),6)}${panel("Invocations by weekday and hour",invocationHeat(calls),6,`<span class="panel-meta">UTC</span>`)}</div>`;
+}
+const sessionColumns = [
+  col("time","Start",time => dateLabel(time) + " " + utc(time)),col("role","Session",(value,row) => `<button class="table-action" data-session="${row.id}">${esc(value)}</button>`),
+  col("project","Project"),col("model","Model"),col("phase","Phase"),col("run","Run"),col("minutes","Minutes",integer,true),
+  col("freshTotal","Fresh",integer,true),col("cache_read","Cache read",integer,true),col("output","Output",integer,true),col("cost","Cost",usd,true),
+  col("finished","State",(value,row) => row.live ? row.idle ? "Idle" : "Live" : value ? "DONE" : "Ended")
+];
+function timeline(rows,selected) {
+  const start = Date.parse(selected + "T00:00:00Z");
+  if (!rows.length) return empty("No sessions match this day and these filters.");
+  const width = 1024;
+  const height = 28 + rows.length * 19;
+  const x = elapsed => 154 + elapsed / day * 854;
+  const grid = [0,3,6,9,12,15,18,21,24].map(h => `<path class="gridline" d="M${x(h * hour)} 21V${height}"/><text x="${x(h * hour)}" y="14" text-anchor="middle">${String(h).padStart(2,"0")}:00</text>`).join("");
+  const lanes = rows.slice().sort((a,b) => a.time - b.time).map((row,i) => {
+    const y = 23 + i * 19;
+    const startX = x(row.time - start);
+    const endX = x(Math.min(day,row.time - start + row.minutes * hour / 60));
+    const tip = `${row.role} · ${utc(row.time)} · ${row.minutes} min · ${usd(row.cost)}`;
+    return `<path class="gridline" d="M0 ${y + 17}H${width}"/><text x="4" y="${y + 11}">${esc(row.role)}</text><rect x="${startX}" y="${y + 2}" height="12" width="${Math.max(4,endX - startX)}" fill="${colors(row.teammate)}" opacity="${Math.min(1,.35 + row.cost / 13)}" data-session="${row.id}" ${mark(tip)} tabindex="0" role="button" aria-label="${esc(tip)}"/>`;
+  }).join("");
+  return `<div class="timeline-scroll">${svg(grid + lanes,width,height,"Session timeline in UTC",`style="min-width:700px"`)}</div>`;
+}
+function sessionSearch(row) {
+  const haystack = [row.role,row.project,row.run,row.model,row.phase,row.task].join(" ").toLowerCase();
+  return haystack.includes(state.search.toLowerCase());
+}
+function sessionsView(rows) {
+  const dates = [...new Set(rows.map(row => dimension(row,"day")))].sort().reverse();
+  const selected = dates.includes(state.day) ? state.day : dates[0] || dimension({time:now},"day");
+  const dayRows = rows.filter(row => dimension(row,"day") === selected && sessionSearch(row));
+  const data = rows.filter(sessionSearch).map(row => ({...row,freshTotal:fresh(row)})).sort((a,b) => b.time - a.time);
+  const ordered = sorted(data,"sessions",sessionColumns);
+  const lastPage = Math.max(0,Math.ceil(ordered.length / 40) - 1);
+  state.page = Math.min(state.page,lastPage);
+  const position = `<div class="controls"><button data-page="-1" ${state.page === 0 ? "disabled" : ""}>Previous</button><span class="panel-meta">${state.page + 1} / ${lastPage + 1}</span><button data-page="1" ${state.page === lastPage ? "disabled" : ""}>Next</button></div>`;
+  const search = `<label class="filter"><span>Find session</span><input id="session-search" type="search" value="${esc(state.search)}" placeholder="Pane, model or task"></label>`;
+  return `<div class="grid">${panel("Live panes",liveTable(rows),12,"","flush")}${panel("Session timeline",timeline(dayRows,selected),12,select("Day","day",dates.length ? dates : [selected],selected))}${panel("Session records",table(ordered.slice(state.page * 40,state.page * 40 + 40),sessionColumns,"sessions",sessionAction,"long-table",true),12,`<div class="controls">${search}${position}</div>`,"flush")}</div>`;
+}
+const pivotKeys = [...keys,"pool","outcome","time"];
+function bucket(row,interval = state.bucket) {
+  const date = new Date(row.time);
+  const stamp = date.toISOString();
+  if (interval === "hour") return stamp.slice(0,13).replace("T"," ") + ":00";
+  if (interval === "week") return new Date(Math.floor(row.time / day) * day - ((date.getUTCDay() + 6) % 7) * day).toISOString().slice(0,10);
+  return stamp.slice(0,10);
+}
+function pivotValue(row,key) {
+  if (key === "time") return bucket(row);
+  if (key === "none") return "Total";
+  return dimension(row,key);
+}
+function pivotData(rows,calls) {
+  const source = state.metric === "invocations" ? calls : rows;
+  const groups = Map.groupBy(source,row => pivotValue(row,state.rows));
+  const headings = [...new Set(source.map(row => pivotValue(row,state.columns)))].sort();
+  const data = [...groups].map(([name,items]) => {
+    const sets = Map.groupBy(items,row => pivotValue(row,state.columns));
+    const values = Object.fromEntries(headings.map(heading => [heading,measure(sets.get(heading) || [],state.metric)]));
+    return {name,values,total:measure(items,state.metric)};
+  });
+  data.sort((a,b) => state.rows === "time" ? a.name.localeCompare(b.name) : b.total - a.total);
+  return {headings,data};
+}
+const metricFormat = value => state.metric === "cost" ? usd(value) : integer(value);
+const pivotFilterKey = key => key === "time" ? "bucket-" + state.bucket : key;
+function pivotTable({headings,data}) {
+  const columns = [col("name",capitalize(state.rows)),...headings.map(heading => col("value:" + heading,heading,metricFormat,true)),col("total","Total",metricFormat,true)];
+  const records = data.map(row => ({...row,...Object.fromEntries(headings.map(heading => ["value:" + heading,row.values[heading]]))}));
+  return table(records,columns,"pivot",row => `data-action="filter" ${crossAttrs(pivotFilterKey(state.rows),row.name)}`,"long-table");
+}
+function pivotHeat({headings,data}) {
+  const cells = data.map(row => headings.map(heading => ({
+    value:row.values[heading],tip:`${row.name} · ${heading} · ${metricFormat(row.values[heading])}`,
+    key:pivotFilterKey(state.columns === "none" ? state.rows : state.columns),filter:state.columns === "none" ? row.name : heading,
+    rowKey:state.columns === "none" ? "" : pivotFilterKey(state.rows),rowValue:row.name
+  })));
+  return `<div class="timeline-scroll">${heatChart(cells,data.map(row => row.name),headings,state.columns,"Pivot heat map")}</div>`;
+}
+function pivotChart({headings,data},kind) {
+  const slots = data.map(row => ({label:row.name,value:row.name}));
+  const series = headings.map(name => ({name,key:state.columns === "none" ? "" : pivotFilterKey(state.columns),color:colors(name),values:data.map(row => row.values[name])}));
+  return `<div class="timeline-scroll">${seriesChart({slots,series,label:"Pivot " + kind,metric:state.metric,slotKey:pivotFilterKey(state.rows)},kind,1100,265)}</div>${state.columns === "none" ? "" : legend(headings,pivotFilterKey(state.columns))}`;
+}
+let currentPivot;
+function exploreView(rows,calls) {
+  currentPivot = pivotData(rows,calls);
+  const viewFormats = [["table","Table"],["bars","Stacked bars"],["lines","Lines"],["heat","Heat map"]];
+  const controls = [
+    select("Metric","metric",Object.entries(metricLabels),state.metric),
+    select("Rows","rows",pivotKeys,state.rows),
+    select("Columns","columns",[["none","None"],...pivotKeys],state.columns),
+    select("Time bucket","bucket",["hour","day","week"],state.bucket)
+  ].join("");
+  const formatControls = viewFormats.map(([value,label]) => `<button data-format="${value}" class="${state.format === value ? "primary" : ""}" aria-pressed="${state.format === value}">${label}</button>`).join("");
+  const pivot = ({table:pivotTable,heat:pivotHeat,bars:data => pivotChart(data,"bars"),lines:data => pivotChart(data,"lines")})[state.format](currentPivot);
+  return `<div class="grid">${panel("Pivot query",`<div class="tool-row">${controls}</div><div class="tool-row">${formatControls}</div>`,12,'<button id="export">Export CSV</button>',"flush")}${panel(metricLabels[state.metric] + " by " + state.rows,pivot,12,`<span class="panel-meta">${integer(currentPivot.data.length)} ROWS · UTC</span>`,state.format === "table" ? "flush" : "")}</div>`;
+}
+function exportPivot() {
+  const {headings,data} = currentPivot;
+  const quote = value => '"' + String(value).replaceAll('"','""') + '"';
+  const cells = [[state.rows,...headings,"Total"],...data.map(row => [row.name,...headings.map(key => row.values[key]),row.total])];
+  const csv = cells.map(row => row.map(quote).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "horch-pivot.csv";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url),1000);
+  showToast(`Exported ${data.length} data rows`);
+}
+const tokenColors = ["var(--accent)","var(--cooling)","var(--series-violet)","var(--ok)","var(--tight)"];
+function sessionTurns(row) {
+  const rng = seeded(42 + row.id);
+  const weights = Array.from({length:12},() => .25 + rng());
+  const total = weights.reduce((a,b) => a + b,0);
+  return weights.map((weight,index) => ({
+    label:`Turn ${index + 1}`,weight:weight / total,context:Math.round((index * 13000 + 4700) * (.82 + rng() / 3))
+  }));
+}
+function identityFields(entries) {
+  return `<dl class="identity">${entries.map(([label,value]) => `<div><dt>${esc(label)}</dt><dd>${value}</dd></div>`).join("")}</dl>`;
+}
+function sessionCharts(row,turns) {
+  let cumulative = 0;
+  const cost = turns.map(turn => cumulative += row.cost * turn.weight);
+  const series = classes.map((name,i) => ({name,color:tokenColors[i],values:turns.map(turn => Math.round(row[name] * turn.weight))}));
+  const tokensChart = seriesChart({slots:turns,series,label:"Tokens per turn by class",metric:"tokens"},"bars",580,168);
+  const labels = [[0,"Turn 1"],[5,"Turn 6"],[11,"Turn 12"]];
+  const costs = lineChart([{name:"Cumulative cost",points:cost}],{maximum:Math.ceil(row.cost),label:"Cumulative cost",labels,format:usd});
+  const context = lineChart([
+    {name:"Context",points:turns.map(turn => turn.context),details:turns.map(turn => integer(turn.context) + " tokens")},
+    {name:"Compaction threshold",points:turns.map(() => 160000),color:"var(--tight)",dash:true}
+  ],{maximum:180000,label:"Context against compaction threshold",labels,format:compact});
+  const tokenLegend = classes.map((name,i) => `<span><span class="dot" style="--item-color:${tokenColors[i]}"></span>${esc(name)}</span>`).join("");
+  return panel("Tokens by turn",tokensChart + `<div class="legend panel-meta">${tokenLegend}</div>`) + panel("Cumulative cost",costs,12,`<span class="panel-meta">${usd(row.cost)}</span>`) + panel("Context and compaction",context,12,'<span class="panel-meta">160K THRESHOLD</span>');
+}
+function openSession(id) {
+  const row = sessions.find(record => record.id === Number(id));
+  state.session = row.id;
+  const identity = identityFields([
+    ["Teammate",esc(row.teammate)],["Model",esc(row.model)],["Effort",esc(row.effort)],["Phase",esc(row.phase)],["Run",esc(row.run)],
+    ["Task",esc(row.task)],["Project",esc(row.project)],["Agent",esc(row.agent)],["Pool at spawn",badge(row.state) + " " + esc(row.pool)]
+  ]);
+  $("drawer").innerHTML = `<header class="panel-head"><div><span class="eyebrow">Session drawer</span><h2 id="drawer-title">${esc(row.role)}</h2></div><button data-close="drawer" aria-label="Close session drawer">Close ×</button></header><div class="dialog-content">${identity}${panel("Invocation",table([row.invocation],invocationColumns,"drawer-call",invocationAction),12,"","flush")}${sessionCharts(row,sessionTurns(row))}</div>`;
+  if (!$("drawer").open) $("drawer").showModal();
+}
+function systemView(rows,calls) {
+  const start = midnight - 34 * day;
+  const history = Array.from({length:19},(_,i) => 1980 + hash("collector-" + i) % 60);
+  const files = [
+    {file:"token-events.jsonl",size:rows.length * 606,start,records:rows.length},
+    {file:"invocations.jsonl",size:calls.length * 292,start,records:calls.length},
+    {file:"pool-probes.jsonl",size:39243,start:start + day,records:286},
+    {file:"live-panes.json",size:rows.filter(row => row.live).length * 648,start:midnight,records:rows.filter(row => row.live).length}
+  ];
+  const fileColumns = [col("file","Data file"),col("size","Size",value => (value / 1024).toFixed(1) + " KiB",true),col("start","Starts UTC",value => dimension({time:value},"day")),col("records","Rows",integer,true)];
+  const settings = [{name:"tick_ms",value:2000},{name:"retention_days",value:35},{name:"probe_interval_min",value:15}];
+  const collector = identityFields([["Collector PID","4690"],["Version","0.5.3"],["Uptime","2d 08h 14m"],["Listener","127.0.0.1:4690"],["State",'<span class="live">collector live</span>'],["Clock","UTC"]]);
+  const chart = lineChart([{name:"Tick interval",points:history,details:history.map(value => integer(value) + " ms")},{name:"Target",points:history.map(() => 2000),color:"var(--tight)",dash:true}],{maximum:2500,label:"Collector tick timing",labels:[[0,"−36s"],[6,"−24s"],[12,"−12s"],[18,"Now"]],format:value => (value / 1000).toFixed(2) + "s"});
+  const unreadRows = unread.filter(row => !filters.teammate || row.session.startsWith(filters.teammate + "-"));
+  return `<div class="grid">${panel("Collector",collector,4)}${panel("Tick timing",chart,8,'<span class="panel-meta">TARGET 2,000 ms</span>')}${panel("Data files",table(files,fileColumns,"system-files"),8,"","flush")}${panel("Settings",table(settings,[col("name","Key"),col("value","Value",integer,true)],"system-settings"),4,"","flush")}${panel("Unread sessions",table(unreadRows,[col("session","Session"),col("reason","Reason")],"system-unread"),12,`<span class="panel-meta">${unreadRows.length} UNREAD</span>`,"flush")}</div>`;
+}
+const renderers = {overview,pools:poolsView,teammates:teammatesView,sessions:sessionsView,explore:exploreView,system:systemView};
+let toastTimer;
+function showToast(message) {
+  const toast = $("toast");
+  toast.textContent = message;
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.hidden = true; },3200);
+}
+function sortTable(target) {
+  const {sort,key} = target.dataset;
+  const before = state.sorts[sort];
+  state.sorts[sort] = {key,dir:before?.key === key ? -before.dir : 1};
+  if (sort === "sessions") state.page = 0;
+  if (sort === "drawer-call") openSession(state.session);
+  else render();
+}
+function setFiltersFromMark(target) {
+  const {cross,value,rowKey,rowValue} = target.dataset;
+  if (rowKey && rowKey !== cross) {
+    const destination = rowKey in filters ? filters : extraFilters;
+    destination[rowKey] = rowValue;
+  }
+  if ($("drawer").open) $("drawer").close();
+  crossFilter(cross,value);
+}
+const actions = [
+  ["[data-view]",target => setView(target.dataset.view)],
+  ["[data-close]",target => $(target.dataset.close).close()],
+  ["[data-remove]",target => clearFilter(target.dataset.remove)],
+  ["[data-sort]",sortTable],
+  ["[data-session]",target => openSession(target.dataset.session)],
+  ["[data-detail]",target => { state.teammate = target.dataset.detail; render(); $("workspace").scrollTop = 0; }],
+  ["[data-cross]",setFiltersFromMark],
+  ['[data-action="session"]',target => openSession(target.dataset.id)],
+  ["[data-override]",target => openOverride(target.dataset.override)],
+  ["[data-exhaust]",target => exhaust(target.dataset.exhaust)],
+  ["[data-clear]",target => clearOverride(target.dataset.clear)],
+  ["[data-format]",target => { state.format = target.dataset.format; render(); }],
+  ["[data-page]",target => { state.page += Number(target.dataset.page); render(); }],
+  ["#theme",setTheme],
+  ["#export",exportPivot]
+];
+function handleClick(event) {
+  const target = event.target.closest(actions.map(([selector]) => selector).join(","));
+  if (!target) return;
+  hideTooltip();
+  const [,run] = actions.find(([selector]) => target.matches(selector));
+  run(target);
+}
+function handleChange(event) {
+  const {filter,setting} = event.target.dataset;
+  if (filter) {
+    filters[filter] = event.target.value;
+    state.page = 0;
+    state.day = "";
+  } else if (setting) state[setting] = event.target.value;
+  else return;
+  render();
+}
+function handleInput(event) {
+  const {target} = event;
+  if (target.dataset.window !== undefined) {
+    const paired = target.closest(".range-row").querySelector(target.type === "range" ? '[type="number"]' : '[type="range"]');
+    paired.value = target.value;
+  }
+  if (target.id !== "session-search") return;
+  state.search = target.value;
+  state.page = 0;
+  const cursor = target.value.length;
+  render();
+  $("session-search").focus();
+  $("session-search").setSelectionRange(cursor,cursor);
+}
+function showTooltip(target,x,y) {
+  const tip = $("tooltip");
+  tip.textContent = target.dataset.tip;
+  if (!tip.matches(":popover-open")) tip.showPopover();
+  tip.style.left = Math.max(8,Math.min(x + 12,innerWidth - tip.offsetWidth - 8)) + "px";
+  tip.style.top = Math.max(8,Math.min(y + 14,innerHeight - tip.offsetHeight - 8)) + "px";
+}
+function hideTooltip() {
+  const tip = $("tooltip");
+  if (tip.matches(":popover-open")) tip.hidePopover();
+}
+function handlePointer(event) {
+  const target = event.target.closest("[data-tip]");
+  if (target) showTooltip(target,event.clientX,event.clientY);
+  else hideTooltip();
+}
+let navPrefix = 0;
+const shortcuts = {o:"overview",p:"pools",t:"teammates",s:"sessions",e:"explore",d:"drawer",y:"system"};
+function handleKey(event) {
+  if (event.key === "Escape") hideTooltip();
+  const target = event.target;
+  if (target instanceof SVGElement && target.matches("[data-cross],[data-session]") && ["Enter"," "].includes(event.key)) {
+    event.preventDefault();
+    target.dispatchEvent(new MouseEvent("click",{bubbles:true}));
+    return;
+  }
+  if (document.querySelector("dialog[open]") || target.matches("input,select,textarea") || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (event.key === "/") {
+    event.preventDefault();
+    $("filters").querySelector("select").focus();
+  }
+  if (event.key === "g") navPrefix = Date.now();
+  else if (Date.now() - navPrefix < 1400 && shortcuts[event.key]) {
+    setView(shortcuts[event.key]);
+    navPrefix = 0;
+  }
+}
+function updateLivePane(row) {
+  if (!row.idle) row.liveCost = (row.liveCost || 0) + (.0014 + (hash(row.id + "-" + state.tick) % 7) / 950);
+  const cost = document.querySelector(`[data-live-cost="${row.id}"]`);
+  const rate = document.querySelector(`[data-live-rate="${row.id}"]`);
+  if (cost) cost.textContent = usd(row.cost + (row.liveCost || 0));
+  if (rate && !row.idle) rate.textContent = integer(liveRate(row));
+}
+function refreshProbes() {
+  let changed = false;
+  for (const [pool,override] of state.overrides) {
+    if (override.mode !== "until next probe") continue;
+    state.overrides.delete(pool);
+    state.history.unshift({pool,event:"Probe received",note:"Temporary override ended",time:now + state.tick * tickMs});
+    changed = true;
+  }
+  if (changed) render();
+}
+function updateLive() {
+  state.tick++;
+  if (state.tick * tickMs % probeInterval === 0) refreshProbes();
+  livePanes.forEach(updateLivePane);
+  const today = sessions.filter(row => row.time >= midnight && matchesFilters(row));
+  if ($("spend-today")) $("spend-today").textContent = usd(todaySpend(today));
+  $("spend-rate").textContent = usd(todaySpend(today) / sampleHour) + "/h";
+}
+document.addEventListener("click",handleClick);
+document.addEventListener("change",handleChange);
+document.addEventListener("input",handleInput);
+document.addEventListener("keydown",handleKey);
+document.addEventListener("pointermove",handlePointer);
+document.addEventListener("focusin",event => {
+  if (!event.target.dataset.tip) return;
+  const bounds = event.target.getBoundingClientRect();
+  showTooltip(event.target,bounds.left,bounds.bottom);
+});
+document.addEventListener("focusout",hideTooltip);
+document.addEventListener("submit",event => {
+  if (event.target.id !== "override-form") return;
+  event.preventDefault();
+  saveOverride(event.target);
+});
+for (const modal of [$("drawer"),$("override")]) {
+  modal.addEventListener("click",event => {
+    if (event.target === modal) modal.close();
+  });
+  modal.addEventListener("close",hideTooltip);
+}
+$("theme").innerHTML = icon(sun);
+render();
+setInterval(updateLive,tickMs);
+</script>
+</body>
+</html>
