@@ -453,8 +453,8 @@ enum MeasureCommand {
         force: bool,
     },
 
-    /// The fleet telemetry space: the collector and its screen, or a viewer
-    /// when a collector is already live.
+    /// The fleet telemetry collector and its web page. Prints the address
+    /// and exits when a collector is already live.
     Telemetry {
         #[command(subcommand)]
         command: Option<TelemetrySub>,
@@ -697,23 +697,11 @@ enum TelemetrySub {
     /// Open the telemetry web page in the browser, and start the collector
     /// first when none is live.
     Open,
-    /// Run exactly one collector tick, with no screen. Exit 2 when a live
-    /// collector holds the lock.
+    /// Run exactly one collector tick, with no HTTP server. Exit 2 when a
+    /// live collector holds the lock.
     Collect {
         #[arg(long)]
         once: bool,
-    },
-    /// Print one frame of the screen as plain text.
-    Render {
-        /// A snapshot file. Defaults to the state root's.
-        #[arg(long, value_name = "FILE")]
-        snapshot: Option<String>,
-        #[arg(long, default_value = "120x40")]
-        size: String,
-        #[arg(long, default_value = "teammate")]
-        group: String,
-        #[arg(long, default_value = "live")]
-        window: String,
     },
 }
 
@@ -1307,17 +1295,6 @@ fn telemetry_command(
              collector is plain `horch telemetry`"
         ),
         Some(TelemetrySub::Collect { once: true }) => T::CollectOnce,
-        Some(TelemetrySub::Render {
-            snapshot,
-            size,
-            group,
-            window,
-        }) => T::Render {
-            snapshot,
-            size,
-            group,
-            window,
-        },
     };
     cmd::telemetry::run(ctx, command)
 }
@@ -1618,20 +1595,6 @@ mod tests {
             (vec!["horch", "telemetry"], "measure"),
             (vec!["horch", "telemetry", "ensure"], "measure"),
             (vec!["horch", "telemetry", "collect", "--once"], "measure"),
-            (
-                vec![
-                    "horch",
-                    "telemetry",
-                    "render",
-                    "--size",
-                    "80x24",
-                    "--group",
-                    "phase",
-                    "--window",
-                    "7d",
-                ],
-                "measure",
-            ),
             (
                 vec![
                     "horch", "usage", "--json", "--by", "plan", "--window", "today",

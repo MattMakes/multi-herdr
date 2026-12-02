@@ -9,26 +9,22 @@ use chrono::{DateTime, Utc};
 use horch_core::clock;
 use horch_core::routing::quota::{self, PoolReading, POOLS};
 use horch_core::runtime::RuntimeContext;
-use horch_core::telemetry::collect::{self, Collector, Probing, Snapshot};
+use horch_core::telemetry::collect::{Collector, Probing};
 use horch_core::telemetry::lock::{self, Holder};
-use horch_core::telemetry::{start, store};
+use horch_core::telemetry::start;
 use horch_core::usage::Locations;
 use horch_core::workspace::PaneHost;
 
 use crate::output;
 
 mod collector;
-mod screen;
 mod server;
-mod view;
+mod status;
 
 use collector::Running;
-use screen::{Feed, LiveFeed, Source};
-pub use view::{render, ViewState};
+use status::{Pane, Status};
 
 pub const WORKSPACE_LABEL: &str = "horch telemetry";
-
-pub const VIEW_WINDOWS: [&str; 4] = ["live", "5h", "today", "7d"];
 
 const URL_WAIT: Duration = Duration::from_millis(2000);
 const URL_POLL: Duration = Duration::from_millis(50);
@@ -299,138 +295,12 @@ fn unscoped_pct(r: &PoolReading, mins: u64, now: DateTime<Utc>) -> String {
         .unwrap_or_else(|| "-".into())
 }
 
-pub const COMPACT_STATE: usize = 32;
-
-pub fn pool_compact(
-    pools: &std::collections::BTreeMap<String, PoolReading>,
-    now: DateTime<Utc>,
-    width: usize,
-    only_with_reading: &[&str],
-) -> Vec<String> {
-    let mut names: Vec<&str> = POOLS
-        .into_iter()
-        .filter(|p| !only_with_reading.contains(p) || pools.contains_key(*p))
-        .collect();
-    for extra in pools.keys() {
-        if !names.contains(&extra.as_str()) {
-            names.push(extra);
-        }
-    }
-    names
-        .into_iter()
-        .map(|name| {
-            let line = match pools.get(name) {
-                None => format!("{} no reading", pad(name, 13)),
-                Some(r) => {
-                    let (state, shown) = pool_state(r);
-                    let shown = if name == quota::POOL_ZEN && r.windows.is_empty() && state == "ok"
-                    {
-                        "ok*".to_string()
-                    } else {
-                        shown
-                    };
-                    format!(
-                        "{} 5h {} 7d {} {}",
-                        pad(name, 13),
-                        pad(&unscoped_pct(r, 300, now), 5),
-                        pad(&unscoped_pct(r, 10_080, now), 5),
-                        shown
-                    )
-                }
-            };
-            clip(&line, width)
-        })
-        .collect()
-}
-
-pub const MIN_SIZE: (u16, u16) = (20, 6);
-
-fn parse_size(size: &str) -> Result<(u16, u16)> {
-    let (w, h) = size
-        .split_once('x')
-        .and_then(|(w, h)| Some((w.parse::<u16>().ok()?, h.parse::<u16>().ok()?)))
-        .with_context(|| format!("--size takes WIDTHxHEIGHT, e.g. 120x40, not '{size}'"))?;
-    if w < MIN_SIZE.0 || h < MIN_SIZE.1 {
-        bail!(
-            "--size {size} is too small: the minimum is {}x{}",
-            MIN_SIZE.0,
-            MIN_SIZE.1
-        );
-    }
-    Ok((w, h))
-}
-
-fn short_model(model: &str) -> String {
-    let m = model.rsplit('/').next().unwrap_or(model);
-    let m = m.strip_prefix("claude-").unwrap_or(m);
-    let m = m.strip_prefix("gpt-").unwrap_or(m);
-    match m.split_once('-') {
-        Some((fam, ver)) if ver.chars().all(|c| c.is_ascii_digit() || c == '-') => {
-            format!("{fam}-{}", ver.replace('-', "."))
-        }
-        _ => m.to_string(),
-    }
-}
-
-fn short_phase(p: Option<&str>) -> &'static str {
-    match p {
-        Some("research") => "res",
-        Some("plan") => "plan",
-        Some("implementation") => "impl",
-        Some("validation") => "val",
-        _ => "-",
-    }
-}
-
-fn project_name(p: Option<&str>) -> String {
-    p.and_then(|p| {
-        Path::new(p)
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-    })
-    .unwrap_or_else(|| "-".into())
-}
-
-fn money(cost: f64, unpriced: u64) -> String {
-    if unpriced > 0 {
-        format!("{cost:.2}*")
-    } else {
-        format!("{cost:.2}")
-    }
-}
-
-fn unpriced_line(rows: &[store::UnpricedRow], width: usize) -> Option<String> {
-    if rows.is_empty() {
-        return None;
-    }
-    let events: u64 = rows.iter().map(|u| u.events).sum();
-    let tokens: u64 = rows.iter().map(|u| u.tokens.total()).sum();
-    let models: Vec<String> = rows
-        .iter()
-        .map(|u| format!("{} {}", u.model, u.events))
-        .collect();
-    Some(clip(
-        &format!(
-            "* UNPRICED  plus {events} event(s), {} tokens, not in $: {}",
-            human(tokens),
-            models.join(", ")
-        ),
-        width,
-    ))
-}
-
 pub enum TelemetryCommand {
     Run,
     Ensure,
     Url,
     Open,
     CollectOnce,
-    Render {
-        snapshot: Option<String>,
-        size: String,
-        group: String,
-        window: String,
-    },
 }
 
 pub fn run(ctx: &RuntimeContext, command: TelemetryCommand) -> Result<ExitCode> {
@@ -443,21 +313,6 @@ pub fn run(ctx: &RuntimeContext, command: TelemetryCommand) -> Result<ExitCode> 
         TelemetryCommand::Url => Ok(print_url(&ctx.paths.state_root)),
         TelemetryCommand::Open => open(ctx),
         TelemetryCommand::CollectOnce => collect_once(ctx),
-        TelemetryCommand::Render {
-            snapshot,
-            size,
-            group,
-            window,
-        } => {
-            let path = snapshot
-                .map(PathBuf::from)
-                .unwrap_or_else(|| collect::snapshot_path(&ctx.paths.state_root));
-            let snap = Snapshot::read(&path)?;
-            let (w, h) = parse_size(&size)?;
-            let view = ViewState::with(&group, &window)?;
-            output::println(&render(&snap, &view, w, h).join("\n"));
-            Ok(ExitCode::SUCCESS)
-        }
     }
 }
 
@@ -490,63 +345,88 @@ fn space(ctx: &RuntimeContext) -> Result<ExitCode> {
     install_signal_handlers();
     let root = ctx.paths.state_root.clone();
     let started_for = start::started_for();
-    match &started_for {
-        Some(id) => {
-            if let Err(e) = start::mark(&root, id, &clock::now_stamp()) {
-                eprintln!("horch: could not mark the telemetry collector start: {e:#}");
-            }
-        }
-        None => report_failed_start(&root),
-    }
+    mark_start(&root, started_for.as_deref());
     let me = lock::this_process(&clock::now_stamp(), ctx);
-    let source = match lock::acquire(&root, &me)? {
-        Ok(held) => {
-            if let Some(request) = start::current(&root) {
-                close_after_claim(ctx, &root, &request, started_for.as_deref());
-                start::clear(&root);
-            }
-            Source::Collector(Box::new(Running::start(ctx, held)?))
-        }
-        Err(other) => {
-            if let Some(id) = &started_for {
-                eprintln!(
-                    "horch: collector pid {} is live; this telemetry collector start ends",
-                    other.pid
-                );
-                start::withdraw(&root, id);
-                return Ok(ExitCode::SUCCESS);
-            }
-            eprintln!(
-                "horch: collector pid {} is live; this is a read-only viewer",
-                other.pid
-            );
-            Source::Viewer
-        }
+    let held = match lock::acquire(&root, &me)? {
+        Ok(held) => held,
+        Err(other) => return Ok(locked(&root, &other, started_for.as_deref())),
     };
-    let mut feed = LiveFeed::new(ctx, &root, source);
+    if let Some(request) = start::current(&root) {
+        close_after_claim(ctx, &root, &request, started_for.as_deref());
+        start::clear(&root);
+    }
+    let running = Running::start(ctx, held)?;
     let tick = Duration::from_millis(
         super::quotacmd::load_policy(ctx, &root)
             .map(|p| p.tick_ms)
             .unwrap_or(2000),
     );
-    if std::io::stdout().is_terminal() {
-        screen::screen(&mut feed, tick)?;
-    } else {
-        while !SHUTDOWN.load(Ordering::SeqCst) {
-            if let Err(e) = feed.next() {
-                eprintln!("horch telemetry: {e:#}");
-            }
-            sleep_until_shutdown(tick);
-        }
-    }
-    drop(feed);
+    collect_until_stopped(running, tick);
     Ok(ExitCode::SUCCESS)
 }
 
-fn sleep_until_shutdown(d: Duration) {
-    let until = Instant::now() + d;
-    while Instant::now() < until && !SHUTDOWN.load(Ordering::SeqCst) {
-        std::thread::sleep(Duration::from_millis(50));
+fn mark_start(root: &Path, started_for: Option<&str>) {
+    match started_for {
+        Some(id) => {
+            if let Err(e) = start::mark(root, id, &clock::now_stamp()) {
+                eprintln!("horch: could not mark the telemetry collector start: {e:#}");
+            }
+        }
+        None => report_failed_start(root),
+    }
+}
+
+fn locked(root: &Path, other: &lock::LockInfo, started_for: Option<&str>) -> ExitCode {
+    if let Some(id) = started_for {
+        eprintln!(
+            "horch: collector pid {} is live; this telemetry collector start ends",
+            other.pid
+        );
+        start::withdraw(root, id);
+        return ExitCode::SUCCESS;
+    }
+    output::println(&live_line(other.pid, served_by(root, other)));
+    ExitCode::SUCCESS
+}
+
+fn live_line(pid: u32, url: Option<String>) -> String {
+    let url = url.unwrap_or_else(|| "http server unavailable".to_string());
+    format!("telemetry collector is live (pid {pid}): {url}")
+}
+
+fn collect_until_stopped(mut running: Running, tick: Duration) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    running.live().wake.set_waker(tx);
+    let mut status = Status {
+        url: running.url().map(str::to_string),
+        pid: std::process::id(),
+        ..Status::default()
+    };
+    let mut pane = std::io::stdout()
+        .is_terminal()
+        .then(|| Pane::new(std::io::stdout()));
+    show(&mut pane, &status);
+    status::run_ticks(tick, &rx, &SHUTDOWN, || {
+        let began = Instant::now();
+        let outcome = running
+            .tick(clock::now())
+            .map(drop)
+            .map_err(|e| format!("{e:#}"));
+        status.record(began.elapsed(), outcome);
+        show(&mut pane, &status);
+    });
+}
+
+fn show(pane: &mut Option<Pane<std::io::Stdout>>, status: &Status) {
+    match pane {
+        Some(pane) => {
+            let _ = pane.draw(status);
+        }
+        None => {
+            if let Some(e) = &status.last_error {
+                eprintln!("horch telemetry: {e}");
+            }
+        }
     }
 }
 
@@ -1052,7 +932,6 @@ mod tests {
             "stopped telemetry collector pid 7: it did not record its binary"
         );
     }
-    use horch_core::telemetry::store::GROUPS;
 
     #[test]
     fn pct_never_prints_a_negative_zero() {
@@ -1164,67 +1043,18 @@ mod tests {
             "local         -            -      -             BROKEN        -",
         ];
         assert_eq!(rows, want);
-        assert_eq!(
-            pool_compact(&pools, now, 60, &POOLS)[0],
-            "codex         5h 100%  7d 50%   TIGHT"
-        );
-    }
-
-    fn fixture_snapshot() -> Snapshot {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/snapshot-fixture.json");
-        Snapshot::read(&path).unwrap()
-    }
-
-    fn check_golden(name: &str, frame: &str) {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/golden")
-            .join(name);
-        if std::env::var("HORCH_BLESS").ok().as_deref() == Some("1") {
-            std::fs::write(&path, frame).unwrap();
-            return;
-        }
-        let want = std::fs::read_to_string(&path).unwrap_or_else(|e| {
-            panic!(
-                "{}: {e}; run with HORCH_BLESS=1 once and review it",
-                path.display()
-            )
-        });
-        assert_eq!(frame, want, "{name}");
     }
 
     #[test]
-    fn tel_10_the_screen_lists_unpriced_events() {
-        let mut snap = fixture_snapshot();
-        let today = snap.rollups.get_mut("today").unwrap();
-        today.by_teammate[0].unpriced_events = 3;
-        today.unpriced = vec![store::UnpricedRow {
-            model: "codex-auto-review".into(),
-            events: 3,
-            tokens: horch_core::telemetry::TokenClasses {
-                input: 12_000,
-                ..Default::default()
-            },
-        }];
-        let cost = format!("{:.2}*", today.by_teammate[0].cost_usd);
-        let frame = render(
-            &snap,
-            &ViewState::with("teammate", "today").unwrap(),
-            120,
-            40,
+    fn spc_02_the_locked_line_names_the_pid_and_the_url() {
+        assert_eq!(
+            live_line(4242, Some("http://127.0.0.1:4690/".into())),
+            "telemetry collector is live (pid 4242): http://127.0.0.1:4690/"
         );
-        let text = frame.join("\n");
-        assert!(
-            text.contains("* UNPRICED  plus 3 event(s), 12k tokens, not in $: codex-auto-review 3"),
-            "{text}"
+        assert_eq!(
+            live_line(4242, None),
+            "telemetry collector is live (pid 4242): http server unavailable"
         );
-        assert!(text.contains(&cost), "{text}");
-        let plain = render(
-            &fixture_snapshot(),
-            &ViewState::with("teammate", "today").unwrap(),
-            120,
-            40,
-        );
-        assert!(!plain.join("\n").contains("UNPRICED"));
     }
 
     #[cfg(unix)]
@@ -1440,192 +1270,9 @@ mod tests {
         assert!(herdr_calls.contains("pane run w1:p1"), "{herdr_calls}");
     }
 
-    #[test]
-    fn spc_04_render_goldens() {
-        let snap = fixture_snapshot();
-        for (size, group, window, file) in [
-            (
-                (120, 40),
-                "teammate",
-                "7d",
-                "telemetry-120x40-teammate-7d.txt",
-            ),
-            (
-                (80, 24),
-                "teammate",
-                "live",
-                "telemetry-80x24-teammate-live.txt",
-            ),
-        ] {
-            let view = ViewState::with(group, window).unwrap();
-            let frame = render(&snap, &view, size.0, size.1).join("\n") + "\n";
-            check_golden(file, &frame);
-        }
-    }
-
-    #[test]
-    fn spc_04_render_layout_goldens() {
-        let snap = layout_snapshot();
-        for (w, h, group, window) in [
-            (80, 24, "project", "5h"),
-            (100, 20, "teammate", "live"),
-            (120, 40, "project", "7d"),
-            (200, 50, "teammate", "5h"),
-        ] {
-            let view = ViewState::with(group, window).unwrap();
-            let frame = render(&snap, &view, w, h).join("\n") + "\n";
-            check_golden(&format!("telemetry-layout-{w}x{h}.txt"), &frame);
-        }
-    }
-
-    fn layout_snapshot() -> Snapshot {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/golden/telemetry-layout-fixture.json");
-        Snapshot::read(&path).unwrap()
-    }
-
-    fn table<'a>(frame: &'a [String], title: &str) -> (&'a str, Vec<&'a str>) {
-        let at = frame
-            .iter()
-            .position(|l| l.starts_with(&format!(" {title}")))
-            .unwrap_or_else(|| panic!("no table {title}:\n{}", frame.join("\n")));
-        let shown = frame[at]
-            .split_once("rows ")
-            .and_then(|(_, r)| r.split_once(" of"))
-            .and_then(|(r, _)| r.split_once('-'))
-            .map(|(a, b)| b.parse::<usize>().unwrap() + 1 - a.parse::<usize>().unwrap())
-            .unwrap_or(0);
-        let rows = frame[at + 2..at + 2 + shown]
-            .iter()
-            .map(|l| l.as_str())
-            .collect();
-        (frame[at + 1].as_str(), rows)
-    }
-
-    fn column(head: &str, name: &str) -> Option<usize> {
-        let mut at = 0;
-        for word in head.split(' ') {
-            if word == name {
-                return Some(at);
-            }
-            at += word.chars().count() + 1;
-        }
-        None
-    }
-
-    #[test]
-    fn spc_04_the_layout_keeps_money_flags_and_gutters() {
-        let snap = layout_snapshot();
-        let money = |s: &str| {
-            let s = s.trim_end_matches('*');
-            s.split_once('.')
-                .is_some_and(|(a, b)| b.len() == 2 && a.chars().all(|c| c.is_ascii_digit()))
-        };
-        for (w, h) in [(80u16, 24u16), (100, 20), (120, 40), (200, 50)] {
-            for g in GROUPS {
-                for win in VIEW_WINDOWS {
-                    let view = ViewState::with(g, win).unwrap();
-                    let frame = render(&snap, &view, w, h);
-                    let at = format!("{w}x{h} {g} {win}");
-                    assert!(frame.last().unwrap().starts_with("? help  q quit"), "{at}");
-                    let (head, rows) = table(&frame, "live panes");
-                    assert!(!head.contains('…'), "{at}: {head}");
-                    for name in ["LIVE", "out", "$", "tok/min", "state"] {
-                        assert!(column(head, name).is_some(), "{at}: {name} in {head}");
-                    }
-                    let state = column(head, "state").unwrap();
-                    for row in &rows {
-                        let flags: String = row.chars().skip(state).collect();
-                        assert!(!flags.contains('…'), "{at}: {row:?}");
-                    }
-                    let mut tables = vec![(head, rows, column(head, "$").unwrap())];
-                    if win != "live" {
-                        let (head, rows) = table(&frame, &format!("{win} by {g}"));
-                        assert!(!head.contains('…'), "{at}: {head}");
-                        for name in ["tokens", "$", "share"] {
-                            assert!(column(head, name).is_some(), "{at}: {name} in {head}");
-                        }
-                        tables.push((head, rows, column(head, "$").unwrap()));
-                    }
-                    for (head, rows, cost) in tables {
-                        let starts: Vec<usize> = [
-                            "model", "phase", "plan", "fresh", "c.read", "out", "$", "tok/min",
-                            "state", "tokens", "share", "cache", "$/DONE",
-                        ]
-                        .iter()
-                        .filter_map(|name| column(head, name))
-                        .collect();
-                        for row in rows {
-                            let chars: Vec<char> = row.chars().collect();
-                            for &c in &starts {
-                                if c < chars.len() {
-                                    assert_eq!(chars[c - 1], ' ', "{at}: column {c} in {row:?}");
-                                }
-                            }
-                            let cell: String =
-                                chars[cost..].iter().take_while(|c| **c != ' ').collect();
-                            assert!(money(&cell), "{at}: $ {cell:?} in {row:?}");
-                        }
-                    }
-                    let text = frame.join("\n");
-                    assert!(
-                        text.contains(" idle") && text.contains(" claude:tight"),
-                        "{at}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn spc_04_project_names_and_wide_roles() {
-        let snap = layout_snapshot();
-        let text = render(&snap, &ViewState::with("project", "7d").unwrap(), 120, 40).join("\n");
-        for name in [
-            "games/lawn-mower-manor",
-            "work/lawn-mower-manor",
-            "multi-herdr ",
-        ] {
-            assert!(text.contains(name), "{name}\n{text}");
-        }
-        assert!(!text.contains("/Users/x"), "{text}");
-        let text = render(&snap, &ViewState::with("teammate", "5h").unwrap(), 200, 50).join("\n");
-        assert!(text.contains("architect-reviewer-1 "), "{text}");
-        assert!(text.contains("timeline-integration-wave7"), "{text}");
-    }
-
-    #[test]
-    fn spc_04_a_short_terminal_gives_the_rows_to_the_tables() {
-        let snap = layout_snapshot();
-        let frame = render(&snap, &ViewState::with("teammate", "live").unwrap(), 80, 24);
-        let text = frame.join("\n");
-        assert!(!text.contains("POOL"), "{text}");
-        assert!(frame[1].starts_with("claude        5h "), "{text}");
-        let (_, rows) = table(&frame, "live panes");
-        assert!(rows.len() >= 8, "{} rows\n{text}", rows.len());
-        let facts = frame.iter().filter(|l| l.contains("UNREAD")).count();
-        assert_eq!(facts, 1, "{text}");
-        assert!(
-            frame[22].contains("UNREAD") && frame[22].contains("orchestrators"),
-            "{text}"
-        );
-        assert!(frame[0].starts_with("horch telemetry · 17:42Z"), "{text}");
-    }
-
-    #[test]
-    fn spc_04_render_rejects_a_size_below_the_minimum() {
-        assert_eq!(parse_size("120x40").unwrap(), (120, 40));
-        assert_eq!(parse_size("20x6").unwrap(), (20, 6));
-        for bad in ["10x3", "19x40", "120x5"] {
-            let err = format!("{:#}", parse_size(bad).unwrap_err());
-            assert!(err.contains("minimum is 20x6"), "{err}");
-        }
-        assert!(parse_size("wide").is_err());
-    }
-
     #[cfg(unix)]
     #[test]
-    fn spc_04_sighup_ends_the_screen_like_sigterm() {
+    fn spc_04_sighup_ends_the_collector_like_sigterm() {
         install_signal_handlers();
         let handler = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
         for sig in [libc::SIGHUP, libc::SIGTERM, libc::SIGINT] {
@@ -1638,43 +1285,11 @@ mod tests {
     }
 
     #[test]
-    fn spc_04_render_every_group_and_window_fits() {
-        let snap = fixture_snapshot();
-        for (w, h) in [(120u16, 40u16), (80, 24)] {
-            for g in GROUPS {
-                for win in VIEW_WINDOWS {
-                    let view = ViewState::with(g, win).unwrap();
-                    let frame = render(&snap, &view, w, h);
-                    assert!(frame.len() <= h as usize, "{g} {win} {w}x{h}");
-                    assert!(
-                        frame.iter().all(|l| l.chars().count() <= w as usize),
-                        "{g} {win} {w}x{h}"
-                    );
-                    assert!(frame[0].contains(&format!("group: {g}")));
-                    assert!(frame[0].contains(&format!("window: {win}")));
-                    if win != "live" {
-                        assert!(
-                            frame.iter().any(|l| l.starts_with(&format!(
-                                "{} BY {}",
-                                win.to_uppercase(),
-                                g.to_uppercase()
-                            ))),
-                            "{g} {win}"
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
     fn numbers_read_short() {
         assert_eq!(human(412_000), "412k");
         assert_eq!(human(9_800_000), "9.8M");
         assert_eq!(human(88_000_000), "88M");
         assert_eq!(human(950), "950");
-        assert_eq!(short_model("claude-opus-5-5"), "opus-5.5");
-        assert_eq!(short_model("gpt-6.2-sol"), "6.2-sol");
         assert_eq!(
             clip("golden-prompts-whitespace", 20),
             "golden-prompts-whit…"

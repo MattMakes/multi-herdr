@@ -12,7 +12,6 @@ use horch_core::telemetry::collect::{Collector, Probing, SharedHandle, Snapshot}
 use horch_core::telemetry::lock::CollectorLock;
 use horch_core::usage::Locations;
 
-use super::screen::Request;
 use super::server::{self, Server};
 
 pub const SUBSCRIBERS: usize = 16;
@@ -31,7 +30,7 @@ struct Signals {
 pub struct Wake {
     signals: Mutex<Signals>,
     changed: Condvar,
-    waker: Mutex<Option<Sender<Request>>>,
+    waker: Mutex<Option<Sender<()>>>,
     quota_env: OnceLock<QuotaEnv>,
 }
 
@@ -111,7 +110,7 @@ impl Wake {
         s.acked.values().all(|&a| a >= seq)
     }
 
-    pub fn set_waker(&self, tx: Sender<Request>) {
+    pub fn set_waker(&self, tx: Sender<()>) {
         *self.waker.lock().unwrap_or_else(PoisonError::into_inner) = Some(tx);
     }
 
@@ -127,7 +126,7 @@ impl Wake {
             .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
         {
-            let _ = tx.send(Request::Refresh);
+            let _ = tx.send(());
         }
         ticket
     }
@@ -205,7 +204,7 @@ pub struct Live {
 }
 
 pub struct Running {
-    _server: Option<Server>,
+    server: Option<Server>,
     pub collector: Collector,
     live: Live,
     _lock: CollectorLock,
@@ -226,7 +225,7 @@ impl Running {
             clock::now(),
         )?;
         let mut running = Running::new(collector, lock);
-        running._server = server::start(ctx, running.live.clone());
+        running.server = server::start(ctx, running.live.clone());
         Ok(running)
     }
 
@@ -237,7 +236,7 @@ impl Running {
         };
         live.wake.set_quota_env(collector.quota_env.clone());
         Running {
-            _server: None,
+            server: None,
             collector,
             live,
             _lock: lock,
@@ -246,6 +245,10 @@ impl Running {
 
     pub fn live(&self) -> &Live {
         &self.live
+    }
+
+    pub fn url(&self) -> Option<&str> {
+        self.server.as_ref().map(Server::url)
     }
 
     pub fn tick(&mut self, now: DateTime<Utc>) -> Result<Snapshot> {
@@ -296,13 +299,13 @@ mod tests {
     }
 
     #[test]
-    fn a_refresh_ticket_wakes_the_screen_and_ends_at_the_next_tick() {
+    fn a_refresh_ticket_wakes_the_tick_loop_and_ends_at_the_next_tick() {
         let wake = Wake::default();
         let (tx, rx) = mpsc::channel();
         wake.set_waker(tx);
         assert_eq!(wake.refresh_asked(), None);
         let ticket = wake.ask_refresh();
-        assert_eq!(rx.try_recv().ok(), Some(Request::Refresh));
+        assert_eq!(rx.try_recv().ok(), Some(()));
         assert_eq!(wake.refresh_asked(), Some(ticket));
         assert!(!wake.wait_refreshed(ticket, Duration::from_millis(10)));
         wake.ticked(Some(ticket));

@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use horch_e2e::harness::{copy_tree, fixtures, Harness};
+use horch_e2e::harness::{copy_tree, fixtures, wait_for, Harness};
 use serde_json::Value;
 
 fn pass(step: &str) {
@@ -65,22 +65,82 @@ fn no_duplicate_keys(events: &[Value]) {
     }
 }
 
-fn check_golden(name: &str, frame: &str) {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/golden")
-        .join(name);
-    if std::env::var("HORCH_BLESS").ok().as_deref() == Some("1") {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, frame).unwrap();
-        return;
-    }
-    let want = std::fs::read_to_string(&path).unwrap_or_else(|e| {
-        panic!(
-            "{}: {e}; run once with HORCH_BLESS=1 and review",
-            path.display()
-        )
+fn week_cost(snapshot: &Value) -> f64 {
+    snapshot["rollups"]["7d"]["by_kind"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["cost_usd"].as_f64().unwrap())
+        .sum()
+}
+
+fn http_get(port: u16, path: &str) -> (u16, String, String) {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let raw = format!(
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+    );
+    stream.write_all(raw.as_bytes()).unwrap();
+    let mut bytes = Vec::new();
+    stream.read_to_end(&mut bytes).unwrap();
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+    let status = head.split(' ').nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+    (status, head.to_string(), body.to_string())
+}
+
+fn served_port(h: &Harness) -> u16 {
+    let file = h.state.join("telemetry/server.json");
+    let info: Value = wait_for("telemetry/server.json", || {
+        serde_json::from_str(&std::fs::read_to_string(&file).ok()?).ok()
     });
-    assert_eq!(frame, want, "{name}");
+    u16::try_from(info["port"].as_u64().unwrap()).unwrap()
+}
+
+fn ticked_snapshot(port: u16) -> Value {
+    wait_for("a snapshot after 1 tick", || {
+        let (status, _, body) = http_get(port, "/api/snapshot");
+        let body: Value = serde_json::from_str(&body).ok()?;
+        (status == 200 && body["server"]["tick_count"].as_u64()? >= 1).then_some(body)
+    })
+}
+
+fn stop(child: &mut std::process::Child) {
+    let pid = child.id();
+    if let Some(started) = horch_core::procid::start_time(pid) {
+        horch_core::procid::signal_same(pid, started, libc::SIGTERM);
+    }
+    let _ = child.wait();
+}
+
+fn serve_and_check(h: &Harness) {
+    let on_disk: Value = serde_json::from_str(
+        &std::fs::read_to_string(h.state.join("telemetry/snapshot.json")).unwrap(),
+    )
+    .unwrap();
+    let mut child = h
+        .horch(&["telemetry"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let port = served_port(h);
+    let (status, head, body) = http_get(port, "/");
+    assert_eq!(status, 200, "{head}");
+    assert!(body.contains("<meta name=\"horch-token\""), "{body}");
+    let served = ticked_snapshot(port);
+    stop(&mut child);
+    assert!(
+        close(week_cost(&served["snapshot"]), week_cost(&on_disk)),
+        "7d cost {} served, {} on disk",
+        week_cost(&served["snapshot"]),
+        week_cost(&on_disk)
+    );
+    assert!(
+        !h.state.join("telemetry/server.json").exists(),
+        "server.json outlived SIGTERM"
+    );
 }
 
 #[test]
@@ -231,21 +291,12 @@ fn story(slow_ollama: bool) {
     h.unset("HORCH_WORKSPACE_ID");
     pass("8 spawn opus: exit 3, ledger unchanged, no pane split");
 
-    let out = h.run(&["telemetry", "render", "--size", "120x40", "--window", "7d"]);
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    check_golden("telemetry-e2e.txt", &String::from_utf8_lossy(&out.stdout));
-    if !slow_ollama {
-        println!("{}", String::from_utf8_lossy(&out.stdout));
-    }
+    serve_and_check(&h);
     assert!(
         !h.calls_of("ollama").is_empty(),
         "the local check ran ollama"
     );
-    pass("9 render 120x40 equals golden/telemetry-e2e.txt");
+    pass("9 the collector serves / and /api/snapshot with the stored 7d cost");
 
     for p in h
         .state_files()
