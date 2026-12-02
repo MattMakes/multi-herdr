@@ -152,7 +152,7 @@ function spendStat(today, rows) {
 }
 
 const stat = ([name, value, tip, attrs = '']) =>
-  `<div class="stat" ${tipAttrs(tip)}><small>${esc(name)}</small><strong${attrs}>${esc(value)}</strong></div>`;
+  `<div class="stat" ${tipAttrs(tip)} tabindex="0" role="group"><small>${esc(name)}</small><strong${attrs}>${esc(value)}</strong></div>`;
 
 const RANGE_TILES = [
   ['Orchestrator share', totals => percent(totals.orchestrator_share), DEFINITIONS.orchestrator],

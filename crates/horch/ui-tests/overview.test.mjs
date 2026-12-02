@@ -437,3 +437,9 @@ const googleRow = () => between(renderWith(NORMAL_DATA, {}, snapshotBody({ pools
 test('a pool with only scoped windows names its worst scoped window', () => assert.match(googleRow(), /7d gemini 10%/));
 
 test('a pool with only scoped windows never prints an epoch reset', () => assert.doesNotMatch(googleRow(), /1970/));
+
+test('each KPI tile takes keyboard focus so its definition shows on focus', () => {
+  const tiles = [...renderWith(NORMAL_DATA).matchAll(/<div class="stat"[^>]*>/g)].map(match => match[0]);
+  assert.equal(tiles.length, 6);
+  tiles.forEach(tile => assert.match(tile, /tabindex="0"/));
+});

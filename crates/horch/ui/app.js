@@ -507,8 +507,8 @@ const showTipAt = (app, element, event) => element ? placeTip(app, element, poin
 const onPointer = (app, event) => showTipAt(app, event.target.closest?.('[data-tip]'), event);
 const focusPoint = element => ({ x: element.getBoundingClientRect().left, y: element.getBoundingClientRect().bottom });
 const focusTip = (app, element) => placeTip(app, element, focusPoint(element), element.dataset.tip);
-const tipOnFocus = element => element && !element.dataset.streamTips;
-const onFocusTip = (app, event) => tipOnFocus(event.target.closest?.('[data-tip]')) && focusTip(app, event.target.closest('[data-tip]'));
+const focusTipOf = (app, element) => element && focusTip(app, element);
+const onFocusTip = (app, event) => focusTipOf(app, event.target.closest?.('[data-tip]'));
 
 function onPopState(app) {
   const next = model.decode(app.win.location.search);
