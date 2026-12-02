@@ -7,6 +7,7 @@
 | Author | The fleet orchestrator |
 | Evidence | [S], [H] and [Q] mark facts from the telemetry-source, herdr-surface and quota-signal research. |
 | Build target | Buildable and verifiable in a remote Claude cloud session. Section 16 says how. Section 17 lists what only the operator's Mac can prove. |
+| Web UI | [`telemetry-ui.md`](telemetry-ui.md) specifies the web page, its HTTP API, the invocation log, the quota history, the manual overrides and `server.json`. Where the 2 specs differ, `telemetry-ui.md` wins for the sections it names. |
 
 ---
 
@@ -452,6 +453,8 @@ For each window: `left_h = hours until resets_at`; `elapsed = 1 - left_h / (minu
 A reading whose `resets_at` has passed is treated as `used = 0` for that window until the next reading.
 
 ## 12. The telemetry space
+
+The collector serves the web page at `http://127.0.0.1:<port>/`. The page, the HTTP API, `horch telemetry url`, `horch telemetry open` and the new files are in [`telemetry-ui.md`](telemetry-ui.md) (sections 3, 4.3 and 6).
 
 ### 12.1 Commands
 

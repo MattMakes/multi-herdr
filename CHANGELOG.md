@@ -4,6 +4,31 @@
 
 ## Unreleased
 
+- The telemetry collector serves a web page at `http://127.0.0.1:<port>/`.
+  It has 6 views (Overview, Pools, Teammates, Sessions, Explore, System),
+  a session and a teammate drawer, a time brush, filters in the URL, live
+  updates and CSV export. `horch fleet` and `horch telemetry ensure` print
+  the URL. `horch telemetry url` prints it, and `horch telemetry open` opens
+  it in the browser. The server listens on `127.0.0.1` only, checks the
+  `Host` of every request, and accepts a `POST` only with the page's
+  `Origin` and token.
+- The terminal screen of `horch telemetry` and `horch telemetry render` are
+  gone. `horch telemetry` now runs the collector, the web server and a short
+  status line. When a collector is already live, it prints that
+  collector's URL and exits.
+- `horch quota set` overrides the use of 1 pool window
+  (`--window 7d --used 85%`) or forces a pool state
+  (`--state ok|tight|exhausted`). `horch quota clear` removes the overrides.
+  An override holds until a newer probe reads the pool, or with `--pin`
+  until you clear it. `horch quota`, `horch route`, the spawn gate and the
+  web page read the same merged state and mark it `(manual)`.
+- `horch spawn` and `horch fleet` record each launch attempt, refusals and
+  launch failures included, in
+  `<state root>/telemetry/invocations-YYYY-MM.jsonl`. The collector records
+  each change of a pool window or state in `quota-history-YYYY-MM.jsonl`.
+  Both are kept 400 days. At its first start the collector backfills the
+  invocation log from the ledger records.
+
 ## v0.5.3 - 2026-11-22
 
 - The video team grows from 7 to 10 seats, plus 1 Blender seat, so that a film
