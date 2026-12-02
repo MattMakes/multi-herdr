@@ -492,26 +492,29 @@ function onLockData(st, ok, chunk) {
 
 const onLockError = (ok, no) => (e) => (e.code === "ENOENT" ? ok(null) : no(e));
 
-function onLockExit(st, ok, code) {
-  if (st.out.includes(ACQUIRED)) return;
+function runUnlocked(ok, code) {
   console.error(`text_audit: horch browser run-exclusive --hold exited ${code} before ACQUIRED; Chrome starts without the machine-wide lock`);
   ok(null);
 }
 
+const lockData = (st, ok) => (chunk) => onLockData(st, ok, chunk);
+const onLockExit = (st, ok) => (code) => st.out.includes(ACQUIRED) || runUnlocked(ok, code);
+
 function acquireLock() {
   const lock = spawn("horch", LOCK_ARGS, { stdio: ["pipe", "pipe", "ignore"] });
   const st = { lock, out: "" }, got = Promise.withResolvers();
-  lock.stdout.on("data", (chunk) => onLockData(st, got.resolve, chunk));
+  lock.stdout.on("data", lockData(st, got.resolve));
   lock.on("error", onLockError(got.resolve, got.reject));
-  lock.on("exit", (code) => onLockExit(st, got.resolve, code));
+  lock.on("exit", onLockExit(st, got.resolve));
   return got.promise;
 }
 
-async function releaseLock(lock) {
-  if (!lock) return;
+function endLock(lock) {
   lock.stdin.end();
-  if (running(lock)) await once(lock, "exit");
+  return running(lock) ? once(lock, "exit") : undefined;
 }
+
+const releaseLock = (lock) => (lock ? endLock(lock) : undefined);
 
 async function connect(browser) {
   browser.ws = await openSocket(await devtoolsUrl(browser.proc));
@@ -711,18 +714,24 @@ async function signalRun(stubs, log) {
   return code;
 }
 
-async function testLockAndSignal() {
-  const stubs = writeStubs(), log = join(stubs, "log");
-  const code = await signalRun(stubs, log);
-  const text = readLog(log);
-  rmSync(stubs, { recursive: true, force: true });
-  const [, pid = "0", profile = ""] = CHROME_LINE.exec(text) ?? [];
-  const order = text.trim().split("\n").map(firstWord).join(",");
+function checkLockOrder(text) {
   assertEq(text.split("\n")[0], "lock browser run-exclusive --hold", "lock command");
-  assertEq(order, "lock,acquired,chrome,released", "lock and Chrome order");
+  assertEq(text.trim().split("\n").map(firstWord).join(","), "lock,acquired,chrome,released", "lock and Chrome order");
+}
+
+function checkSignalCleanup(text, code) {
+  const [, pid = "0", profile = ""] = CHROME_LINE.exec(text) ?? [];
   assertEq(code, 143, "exit code after SIGTERM");
   check(processGone(pid), `Chrome ${pid} still runs after SIGTERM`);
   check(profile !== "" && !existsSync(profile), `Chrome profile ${profile} remains after SIGTERM`);
+}
+
+async function testLockAndSignal() {
+  const stubs = writeStubs(), log = join(stubs, "log");
+  const code = await signalRun(stubs, log), text = readLog(log);
+  rmSync(stubs, { recursive: true, force: true });
+  checkLockOrder(text);
+  checkSignalCleanup(text, code);
 }
 
 const FIXTURE_CASES = [

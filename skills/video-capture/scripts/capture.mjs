@@ -139,10 +139,12 @@ function onLockData(st, ok, chunk) {
 function onLockError(ok, fail, e) {
   return e.code === 'ENOENT' ? ok(null) : fail(e);
 }
-function onLockExit(st, ok, code) {
-  if (st.out.includes(ACQUIRED)) return;
+function runUnlocked(ok, code) {
   console.error(`horch browser run-exclusive --hold exited ${code} before ACQUIRED; Chrome starts without the machine-wide lock`);
   ok(null);
+}
+function onLockExit(st, ok, code) {
+  return st.out.includes(ACQUIRED) || runUnlocked(ok, code);
 }
 function watchLock(lock, ok, fail) {
   const st = { lock, out: '' };
@@ -154,10 +156,12 @@ function acquireLock() {
   const lock = spawn('horch', ['browser', 'run-exclusive', '--hold'], { stdio: ['pipe', 'pipe', 'ignore'] });
   return new Promise(watchLock.bind(null, lock));
 }
-async function releaseLock(lock) {
-  if (!lock) return;
+function endLock(lock) {
   lock.stdin.end();
-  if (lock.exitCode === null && lock.signalCode === null) await once(lock, 'exit');
+  return lock.exitCode === null && lock.signalCode === null ? once(lock, 'exit') : undefined;
+}
+function releaseLock(lock) {
+  return lock ? endLock(lock) : undefined;
 }
 function killChrome(p) {
   spawnSync('pkill', ['-KILL', '-P', String(p.pid)]);
@@ -176,8 +180,7 @@ function noChrome() {
   process.exit(2);
 }
 function chromeMissing(e) {
-  if (e.code !== 'ENOENT') throw e;
-  noChrome();
+  return e.code === 'ENOENT' ? noChrome() : Promise.reject(e);
 }
 existsSync(chromePath) || noChrome();
 const lock = await timed('chrome-lock', acquireLock);
@@ -523,13 +526,22 @@ function runDir(dir, i) {
 async function runChecks(dirs) {
   const [main] = dirs, lock = await testLockAndSignal(main);
   const rec = testRecCast(await runAsync(main, process.execPath, recCastArgs()), main);
-  const webs = await inSequence(dirs, captureWeb), err = await captureIn(main, 'err'), term = await captureIn(main, 'term');
-  return [...lock, ...rec, ...testDeterminism(dirs, webs), ...testTelemetry(main), ...testPlates(main, term), ...testErrors(err), ...testMissingChrome(main)];
+  const webs = testDeterminism(dirs, await inSequence(dirs, captureWeb));
+  return [...lock, ...rec, ...webs, ...(await sceneChecks(main))];
 }
 
-async function inSequence(items, fn) {
-  const results = [];
-  for (const item of items) results.push(await fn(item));
+async function sceneChecks(main) {
+  const err = await captureIn(main, 'err'), term = await captureIn(main, 'term');
+  return [...testTelemetry(main), ...testPlates(main, term), ...testErrors(err), ...testMissingChrome(main)];
+}
+
+function inSequence(items, fn) {
+  return items.reduce(chainResult.bind(null, fn), Promise.resolve([]));
+}
+
+async function chainResult(fn, chain, item) {
+  const results = await chain;
+  results.push(await fn(item));
   return results;
 }
 
@@ -560,7 +572,11 @@ async function untilLogHas(log, text, tries) {
 }
 
 function delay(ms) {
-  return new Promise((ok) => setTimeout(ok, ms));
+  return new Promise(waitFor.bind(null, ms));
+}
+
+function waitFor(ms, ok) {
+  setTimeout(ok, ms);
 }
 
 function firstWord(line) {
@@ -571,21 +587,35 @@ function processGone(pid) {
   return spawnSync('kill', ['-0', pid]).status !== 0;
 }
 
-async function testLockAndSignal(dir) {
-  const stubs = writeStubs(dir), log = join(stubs, 'log');
-  const env = { ...process.env, PATH: `${stubs}:${process.env.PATH}`, CHROME_PATH: join(stubs, 'chrome'), HORCH_STUB_LOG: log };
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '.', 'web'], { cwd: dir, env, stdio: 'ignore' });
+function stubEnv(stubs, log) {
+  return { ...process.env, PATH: `${stubs}:${process.env.PATH}`, CHROME_PATH: join(stubs, 'chrome'), HORCH_STUB_LOG: log };
+}
+
+async function terminateAfterChrome(dir, log) {
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '.', 'web'], { cwd: dir, env: stubEnv(dirname(log), log), stdio: 'ignore' });
   const exited = once(child, 'exit');
   await untilLogHas(log, 'chrome ', 500);
   child.kill('SIGTERM');
   const [code] = await exited;
   await untilLogHas(log, 'released', 500);
-  const text = readLog(log), [, pid = '0', profile = ''] = /^chrome (\d+) .*--user-data-dir=(\S+)/m.exec(text) || [];
+  return code;
+}
+
+function lockOrder(text) {
   const order = text.trim().split('\n').map(firstWord).join(',');
-  return [outcome(text.startsWith('lock browser run-exclusive --hold\n') && order === 'lock,acquired,chrome,released',
-      `Chrome starts only after horch browser run-exclusive --hold prints ACQUIRED (order ${order})`),
-    outcome(code === 143 && processGone(pid) && profile !== '' && !existsSync(profile),
-      `SIGTERM exits 143, kills Chrome and removes its profile (exit ${code})`)];
+  const ok = text.startsWith('lock browser run-exclusive --hold\n') && order === 'lock,acquired,chrome,released';
+  return outcome(ok, `Chrome starts only after horch browser run-exclusive --hold prints ACQUIRED (order ${order})`);
+}
+
+function signalCleanup(text, code) {
+  const [, pid = '0', profile = ''] = /^chrome (\d+) .*--user-data-dir=(\S+)/m.exec(text) || [];
+  const ok = code === 143 && processGone(pid) && profile !== '' && !existsSync(profile);
+  return outcome(ok, `SIGTERM exits 143, kills Chrome and removes its profile (exit ${code})`);
+}
+
+async function testLockAndSignal(dir) {
+  const log = join(writeStubs(dir), 'log'), code = await terminateAfterChrome(dir, log), text = readLog(log);
+  return [lockOrder(text), signalCleanup(text, code)];
 }
 
 function captureWeb(dir) {
