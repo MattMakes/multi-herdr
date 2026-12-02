@@ -1,5 +1,6 @@
 """Tests for assets/starter.html."""
 
+import os
 import re
 import subprocess
 import sys
@@ -21,9 +22,10 @@ def rule_body(css, selector):
 
 def chrome_cannot_run(chrome):
     """Reason the found Chrome cannot run, or None when --version exits 0."""
+    argv, timeout = check_page.one_shot([chrome, "--version"])
     try:
-        done = subprocess.run([chrome, "--version"], stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL, timeout=60,
+        done = subprocess.run(argv, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=timeout,
                               check=False)
     except (OSError, subprocess.TimeoutExpired) as err:
         return f"{chrome} --version failed: {err}"
@@ -122,14 +124,67 @@ class Starter(unittest.TestCase):
             source = Path(tmp) / "big.html"
             pdf = Path(tmp) / "big.pdf"
             source.write_text(bigger, encoding="utf-8")
-            subprocess.run([chrome, "--headless", "--no-pdf-header-footer",
-                            f"--print-to-pdf={pdf}", source.as_uri()],
-                           stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL, timeout=120, check=True)
+            argv, timeout = check_page.one_shot(
+                [chrome, "--headless", "--no-pdf-header-footer",
+                 f"--print-to-pdf={pdf}", source.as_uri()])
+            subprocess.run(argv, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=timeout,
+                           check=True)
             self.assertEqual(page_sizes_in_pdf(pdf.read_bytes()), [(30.0, 20.0)])
 
 
+FAKE_CHROME = """#!/bin/sh
+for arg in "$@"; do
+  case "$arg" in --screenshot=*) /usr/bin/touch "${arg#--screenshot=}" ;; esac
+done
+echo "$@" > "$(/usr/bin/dirname "$0")/chrome.log"
+"""
+
+FAKE_HORCH = """#!/bin/sh
+echo "$@" > "$(/usr/bin/dirname "$0")/horch.log"
+shift 3
+exec "$@"
+"""
+
+OLD_HORCH = """#!/bin/sh
+exit 2
+"""
+
+
+def write_stub(folder, name, body):
+    stub = folder / name
+    stub.write_text(body, encoding="utf-8")
+    stub.chmod(0o755)
+    return stub
+
+
+def stub_path(test):
+    """Point PATH at a fresh empty folder for 1 test and return that folder."""
+    tmp = tempfile.TemporaryDirectory()
+    test.addCleanup(tmp.cleanup)
+    folder = Path(tmp.name) / "bin"
+    folder.mkdir()
+    test.addCleanup(os.environ.__setitem__, "PATH", os.environ["PATH"])
+    os.environ["PATH"] = str(folder)
+    return folder
+
+
 class ChromeProbe(unittest.TestCase):
+    def setUp(self):
+        self.bin = stub_path(self)
+
+    def test_a_probe_with_horch_runs_behind_run_exclusive(self):
+        write_stub(self.bin, "horch", FAKE_HORCH)
+        self.assertIsNone(chrome_cannot_run("/usr/bin/true"))
+        self.assertEqual((self.bin / "horch.log").read_text().split(),
+                         ["browser", "run-exclusive", "--", "/usr/bin/true",
+                          "--version"])
+
+    def test_a_horch_without_run_exclusive_fails_the_probe(self):
+        write_stub(self.bin, "horch", OLD_HORCH)
+        self.assertEqual(chrome_cannot_run("/usr/bin/true"),
+                         "/usr/bin/true --version exited 2")
+
     def test_a_chrome_that_exits_0_can_run(self):
         self.assertIsNone(chrome_cannot_run("/usr/bin/true"))
 
@@ -141,6 +196,45 @@ class ChromeProbe(unittest.TestCase):
         reason = chrome_cannot_run("/nonexistent/chrome")
         self.assertTrue(reason.startswith("/nonexistent/chrome --version failed:"),
                         reason)
+
+
+class ExclusivePreview(unittest.TestCase):
+    def setUp(self):
+        self.bin = stub_path(self)
+        self.chrome = write_stub(self.bin, "chrome", FAKE_CHROME)
+        self.page = self.bin / "page.html"
+        self.page.write_text("<main class=sheet></main>", encoding="utf-8")
+        self.png = self.bin / "out.png"
+
+    def preview(self):
+        return check_page.make_preview(self.page, self.png, (17.0, 11.0))
+
+    def test_horch_on_path_wraps_chrome_in_run_exclusive(self):
+        write_stub(self.bin, "horch", FAKE_HORCH)
+        self.assertEqual(self.preview(), f"preview: {self.png.resolve()}")
+        horch_args = (self.bin / "horch.log").read_text().split()
+        self.assertEqual(horch_args[:4],
+                         ["browser", "run-exclusive", "--", str(self.chrome)])
+        self.assertIn("--disable-features=MacAppCodeSignClone", horch_args)
+        self.assertTrue((self.bin / "chrome.log").exists())
+
+    def test_no_horch_runs_chrome_directly(self):
+        self.assertEqual(self.preview(), f"preview: {self.png.resolve()}")
+        self.assertFalse((self.bin / "horch.log").exists())
+        self.assertIn("--headless", (self.bin / "chrome.log").read_text())
+
+    def test_one_shot_without_horch_keeps_the_chrome_bound(self):
+        argv = ["chrome", "--headless"]
+        self.assertEqual(check_page.one_shot(argv),
+                         (argv, check_page.CHROME_TIMEOUT))
+
+    def test_one_shot_with_horch_wraps_and_extends_the_bound(self):
+        argv = ["chrome", "--headless"]
+        horch = write_stub(self.bin, "horch", FAKE_HORCH)
+        wrapped, timeout = check_page.one_shot(argv)
+        self.assertEqual(wrapped,
+                         [str(horch), "browser", "run-exclusive", "--", *argv])
+        self.assertGreater(timeout, check_page.CHROME_TIMEOUT)
 
 
 if __name__ == "__main__":

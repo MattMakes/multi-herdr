@@ -30,6 +30,8 @@ SIZE_H = "--sheet-h"
 CALLOUT_CAP = 8
 LAYER_UNITS = 100.0
 SCREEN_PPI = 96
+CHROME_TIMEOUT = 120
+EXCLUSIVE_WAIT = 600
 FALLBACK_SIZE = (17.0, 11.0)
 INCHES_PER = {"in": 1.0, "cm": 1 / 2.54, "mm": 1 / 25.4}
 NO_CLOSE = frozenset(
@@ -408,6 +410,15 @@ def find_chrome():
     return next((c for c in _chrome_candidates() if c), None)
 
 
+def one_shot(argv):
+    """Argv and timeout for 1 Chrome run, behind horch's 1-Chrome lock."""
+    horch = shutil.which("horch")
+    if not horch:
+        return argv, CHROME_TIMEOUT
+    return ([horch, "browser", "run-exclusive", "--", *argv],
+            CHROME_TIMEOUT + EXCLUSIVE_WAIT)
+
+
 def make_preview(page_path, png_path, size):
     """Ask headless Chrome for a screenshot. Return the line to print."""
     chrome = find_chrome()
@@ -420,9 +431,10 @@ def make_preview(page_path, png_path, size):
             "--disable-features=MacAppCodeSignClone",
             "--window-size=" + window, "--screenshot=" + str(target),
             Path(page_path).resolve().as_uri()]
+    argv, timeout = one_shot(argv)
     try:
         subprocess.run(argv, stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, timeout=120, check=False)
+                       stderr=subprocess.DEVNULL, timeout=timeout, check=False)
     except (OSError, subprocess.TimeoutExpired) as err:
         return f"preview: failed, {err}"
     if target.exists():
