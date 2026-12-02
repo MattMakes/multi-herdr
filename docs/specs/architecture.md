@@ -1586,7 +1586,7 @@ byte-identical.
 
 | | |
 |---|---|
-| Created | `scripts/phase-gate.sh`, `justfile` recipe `gate`, the phase-gate inputs (retired once every phase landed), both design docs, `crates/horch-core/tests/baseline_oracles.rs` + `tests/oracles/**`, `crates/horch/tests/baseline_cli.rs` + `tests/oracles/**`, telemetry render goldens (`crates/horch/tests/golden/telemetry-*.txt`, `crates/horch-e2e/tests/golden/telemetry-e2e.txt`, blessed once in a separate commit) |
+| Created | `scripts/phase-gate.sh`, `justfile` recipe `gate`, the phase-gate inputs (retired once every phase landed), both design docs, `crates/horch-core/tests/baseline_oracles.rs` + `tests/oracles/**`, `crates/horch/tests/baseline_cli.rs` + `tests/oracles/**`; the telemetry render goldens it also created were removed with the terminal screen |
 | Changed | `scripts/check-req-coverage.sh` (scans all designs, Phase column, `--through`, `--phase`, duplicate check), `scripts/check-deps.sh` and `nfr.rs` (sha2 allowlist) |
 | Moved | none |
 | Shims | none |

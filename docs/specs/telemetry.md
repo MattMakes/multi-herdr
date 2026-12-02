@@ -998,6 +998,9 @@ Where the build departs from sections 1-19, and why:
 | B16 | `collect --once` | also probes when the collector schedule says a probe is due | it is the collector, for one tick |
 | B17 | the codex orchestrator's commands | `horch quota` and `horch route` added to `_base/codex-orchestrator-execpolicy.md` | the briefing names them; a codex orchestrator could not run them otherwise |
 
+Later note on B6 and B12: the render goldens were removed with the terminal
+screen. `horch telemetry render`, `ratatui` and `crossterm` are gone too.
+
 Evidence corrections, from the reports: the "8 sessions per socket" figure
 is not in the herdr docs [H]; `report_metadata` allows 16 keys per report and
 32 per workspace [H]; pi's Node >= 22.19 floor belongs to
