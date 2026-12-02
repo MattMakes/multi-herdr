@@ -55,11 +55,10 @@ const unpricedTip = list => list?.length ? `Includes ${integer(eventCount(list))
 const joinTips = (...tips) => tips.filter(Boolean).join(' ');
 const tipOr = text => text ? ` ${tipAttrs(text)}` : '';
 
-const section = (name, content, { id, sig, extra = '', note = '' } = {}) => {
-  const head = `<div class="section-head"><div><h2>${esc(name)}</h2>${note ? `<p>${note}</p>` : ''}</div>${extra}</div>`;
-  const attrs = id ? ` id="${id}" data-sig="${sig}"` : '';
-  return `<section class="card"${attrs}>${head}${content}</section>`;
-};
+const noteHtml = note => note ? `<p>${note}</p>` : '';
+const sectionHead = (name, { extra = '', note = '' }) => `<div class="section-head"><div><h2>${esc(name)}</h2>${noteHtml(note)}</div>${extra}</div>`;
+const sectionAttrs = ({ id, sig }) => id ? ` id="${id}" data-sig="${sig}"` : '';
+const section = (name, content, parts = {}) => `<section class="card"${sectionAttrs(parts)}>${sectionHead(name, parts)}${content}</section>`;
 
 const mix = (value, char) => Math.imul(value ^ char.charCodeAt(0), 16777619) >>> 0;
 const signature = text => [...text].reduce(mix, 2166136261).toString(36);
@@ -67,10 +66,8 @@ const signature = text => [...text].reduce(mix, 2166136261).toString(36);
 const option = selected => key => `<option value="${esc(key)}"${key === selected ? ' selected' : ''}>${esc(title(key))}</option>`;
 const stackSelect = stack => `<label>Stack by<select id="overview-stack" name="stack" data-action="stack">${STACK_KEYS.map(option(stack)).join('')}</select></label>`;
 
-const projectLabel = ctx => {
-  const names = projectNames(optionsOf(ctx).projects ?? []);
-  return key => names.get(key) ?? String(key);
-};
+const nameOr = names => key => names.get(key) ?? String(key);
+const projectLabel = ctx => nameOr(projectNames(optionsOf(ctx).projects ?? []));
 const labelFor = (stack, ctx) => stack === 'project' ? projectLabel(ctx) : String;
 
 function heroFigure(range) {
@@ -153,16 +150,18 @@ function spendStat(today, rows) {
 const stat = ([name, value, tip, attrs = '']) =>
   `<div class="stat" ${tipAttrs(tip)}><small>${esc(name)}</small><strong${attrs}>${esc(value)}</strong></div>`;
 
+const RANGE_TILES = [
+  ['Orchestrator share', totals => percent(totals.orchestrator_share), DEFINITIONS.orchestrator],
+  ['Cache hit', totals => percent(totals.cache_hit), DEFINITIONS.cache],
+  ['Idle spend share', totals => percent(totals.idle_spend_share), DEFINITIONS.idle],
+  ['Cost per DONE', totals => money(totals.cost_per_done, totals.unpriced_events), DEFINITIONS.done]
+];
+
+const rangeTile = totals => ([name, value, tip]) => [name, value(totals), tip];
+const launchTile = launches => ['Invocations today', integer(num(launches?.total)), DEFINITIONS.launches];
+
 function insights(data, rows) {
-  const totals = totalsOf(data.range);
-  const tiles = [
-    spendStat(data.today, rows),
-    ['Orchestrator share', percent(totals.orchestrator_share), DEFINITIONS.orchestrator],
-    ['Cache hit', percent(totals.cache_hit), DEFINITIONS.cache],
-    ['Idle spend share', percent(totals.idle_spend_share), DEFINITIONS.idle],
-    ['Cost per DONE', money(totals.cost_per_done, totals.unpriced_events), DEFINITIONS.done],
-    ['Invocations today', integer(num(data.launches?.total)), DEFINITIONS.launches]
-  ];
+  const tiles = [spendStat(data.today, rows), ...RANGE_TILES.map(rangeTile(totalsOf(data.range))), launchTile(data.launches)];
   return `<div class="card stats">${tiles.map(stat).join('')}</div>`;
 }
 
@@ -180,10 +179,9 @@ function liveSection(rows, ctx) {
 const calendarSection = data =>
   section('35-day spend calendar', spendCalendar(data.calendar ?? { buckets: [] }), { note: esc('Daily UTC spend inside the current filters') });
 
-const lastEventOf = ctx => {
-  const times = new Map(allLive(ctx).map(row => [row.record_id, row.last_event_at]));
-  return id => times.get(id) ?? null;
-};
+const lastEventEntry = row => [row.record_id, row.last_event_at];
+const lastEventIn = times => id => times.get(id) ?? null;
+const lastEventOf = ctx => lastEventIn(new Map(allLive(ctx).map(lastEventEntry)));
 
 const unpricedNotice = row => ({
   signal: 'Unpriced model', record: `${row.model} *`, reason: `${integer(num(row.events))} event(s), ${integer(tokenCount(row.tokens))} tokens not in $`,
@@ -226,11 +224,16 @@ function render(data, ctx) {
   return `${heading(ctx)}<div class="stack">${hero}${insights(data, rows)}${tail}</div>`;
 }
 
-function rewrite(root, markup) {
-  const id = markup.match(/^<section class="card" id="([^"]+)" data-sig="([^"]+)"/);
-  const node = root.querySelector(`#${id[1]}`);
-  if (node && node.dataset.sig !== id[2]) node.outerHTML = markup;
+const SECTION_HEAD = /^<section class="card" id="([^"]+)" data-sig="([^"]+)"/;
+const isStale = (node, sig) => Boolean(node) && node.dataset.sig !== sig;
+
+function replaceNode(node, markup) {
+  node.outerHTML = markup;
 }
+
+const rewriteNode = (node, sig, markup) => isStale(node, sig) && replaceNode(node, markup);
+const rewriteKey = (root, [, id, sig], markup) => rewriteNode(root.querySelector(`#${id}`), sig, markup);
+const rewrite = root => markup => rewriteKey(root, markup.match(SECTION_HEAD), markup);
 
 const storedUnpriced = root => JSON.parse(root.querySelector('[data-unpriced-models]')?.dataset.unpricedModels ?? '[]');
 
@@ -242,7 +245,7 @@ function spendEntry(root, rows) {
 
 function live(ctx, root) {
   const rows = liveRows(ctx);
-  [poolsSection(ctx), liveSection(rows, ctx), noticesSection(storedUnpriced(root), ctx)].forEach(markup => rewrite(root, markup));
+  [poolsSection(ctx), liveSection(rows, ctx), noticesSection(storedUnpriced(root), ctx)].forEach(rewrite(root));
   const overview = [spendEntry(root, rows), { id: 'overview', field: 'live-note', text: liveNoteText(rows, ctx) }];
   applyPlan(root, [...livePlan(rows), ...overview]);
 }

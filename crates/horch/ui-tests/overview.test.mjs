@@ -99,10 +99,17 @@ function fakeContext(overrides = {}, body = snapshotBody()) {
 const renderWith = (data, overrides, body) => overview.render(data, fakeContext(overrides, body));
 const count = (html, text) => html.split(text).length - 1;
 const between = (html, start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
-const callsOf = async ctx => {
+const callKey = call => `${call.name}:${call.params.by ?? call.params.bucket ?? call.params.mode}`;
+const keyedCalls = calls => Object.fromEntries(calls.map(call => [callKey(call), call]));
+
+async function callsOf(ctx) {
   await overview.load(ctx, 'signal');
-  return Object.fromEntries(ctx.calls.map(call => [`${call.name}:${call.params.by ?? call.params.bucket ?? call.params.mode}`, call]));
-};
+  return keyedCalls(ctx.calls);
+}
+
+const utcMidnight = () => new Date(Math.floor(Date.now() / 86400000) * 86400000).toISOString();
+const startsAt = from => call => call.params.from === from;
+const callName = call => call.name;
 
 test('stack keys are the 11 keys of the spec', () => {
   assert.deepEqual(STACK_KEYS, ['teammate', 'phase', 'agent', 'project', 'plan', 'run', 'kind', 'model', 'pool', 'via', 'effort']);
@@ -124,10 +131,9 @@ test('load falls back to the teammate stack for an unknown stack key', async () 
 test('load asks for today spend and today launches from UTC midnight', async () => {
   const ctx = fakeContext({ range: '30d' });
   await overview.load(ctx);
-  const midnight = new Date(Math.floor(Date.now() / 86400000) * 86400000).toISOString();
-  const today = ctx.calls.filter(call => call.params.from === midnight);
-  assert.deepEqual(today.map(call => call.name).sort(), ['breakdown', 'invocations']);
-  assert.equal(today.find(call => call.name === 'invocations').params.mode, 'breakdown');
+  const today = keyedCalls(ctx.calls.filter(startsAt(utcMidnight())));
+  assert.deepEqual(Object.values(today).map(callName).sort(), ['breakdown', 'invocations']);
+  assert.ok(today['invocations:outcome']);
 });
 
 test('load asks for the 35-day calendar without the time filters', async () => {
@@ -333,16 +339,23 @@ function fakeNode(attrs, text = '') {
   return { dataset: { ...attrs }, textContent: text, outerHTML: '' };
 }
 
-function fakeRoot(html) {
-  const nodes = [...html.matchAll(/<(\w+)([^>]*data-live="([^"]*)" data-field="([^"]*)"[^>]*)>([^<]*)/g)].map(parseLive);
-  const sections = new Map([...html.matchAll(/<section class="card" id="([^"]+)" data-sig="([^"]+)"/g)].map(([, id, sig]) => [id, fakeNode({ sig })]));
-  const today = nodes.find(node => node.dataset.field === 'spend-today');
-  return { nodes, sections, querySelectorAll: () => nodes, querySelector: selector => selector.startsWith('#') ? sections.get(selector.slice(1)) : selector.includes('spend-today') ? today : null };
-}
+const LIVE_NODE = /<(\w+)([^>]*data-live="([^"]*)" data-field="([^"]*)"[^>]*)>([^<]*)/g;
+const SECTION_NODE = /<section class="card" id="([^"]+)" data-sig="([^"]+)"/g;
+const attrValue = (attrs, name) => attrs.match(new RegExp(`data-${name}="([^"]*)"`))?.[1]?.replaceAll('&quot;', '"');
+const sectionEntry = ([, id, sig]) => [id, fakeNode({ sig })];
+const isSpendToday = node => node.dataset.field === 'spend-today';
+const otherNode = (selector, today) => selector.includes('spend-today') ? today : null;
+const lookup = (sections, today) => selector => selector.startsWith('#') ? sections.get(selector.slice(1)) : otherNode(selector, today);
 
 function parseLive([, , attrs, live, field, text]) {
-  const value = name => attrs.match(new RegExp(`data-${name}="([^"]*)"`))?.[1]?.replaceAll('&quot;', '"');
-  return fakeNode({ live, field, base: value('base'), unpriced: value('unpriced'), costs: value('costs') }, text);
+  const data = { live, field, base: attrValue(attrs, 'base'), unpriced: attrValue(attrs, 'unpriced'), costs: attrValue(attrs, 'costs') };
+  return fakeNode(data, text);
+}
+
+function fakeRoot(html) {
+  const nodes = [...html.matchAll(LIVE_NODE)].map(parseLive);
+  const sections = new Map([...html.matchAll(SECTION_NODE)].map(sectionEntry));
+  return { nodes, sections, querySelectorAll: () => nodes, querySelector: lookup(sections, nodes.find(isSpendToday)) };
 }
 
 const textOf = (root, live, field) => root.nodes.find(node => node.dataset.live === live && node.dataset.field === field).textContent;
