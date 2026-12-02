@@ -485,11 +485,7 @@ const exitOnSignal = (signal) => process.exit(128 + constants.signals[signal]);
 const ACQUIRED = "ACQUIRED\n";
 const LOCK_ARGS = ["browser", "run-exclusive", "--hold"];
 
-function onLockData(st, ok, chunk) {
-  st.out += chunk;
-  return st.out.includes(ACQUIRED) && ok(st.lock);
-}
-
+const lockData = (st, ok) => (chunk) => (st.out += chunk).includes(ACQUIRED) && ok(st.lock);
 const onLockError = (ok, no) => (e) => (e.code === "ENOENT" ? ok(null) : no(e));
 
 function runUnlocked(ok, code) {
@@ -497,7 +493,6 @@ function runUnlocked(ok, code) {
   ok(null);
 }
 
-const lockData = (st, ok) => (chunk) => onLockData(st, ok, chunk);
 const onLockExit = (st, ok) => (code) => st.out.includes(ACQUIRED) || runUnlocked(ok, code);
 
 function acquireLock() {
@@ -509,12 +504,10 @@ function acquireLock() {
   return got.promise;
 }
 
-function endLock(lock) {
-  lock.stdin.end();
-  return running(lock) ? once(lock, "exit") : undefined;
+function releaseLock(lock) {
+  lock?.stdin.end();
+  return lock && running(lock) ? once(lock, "exit") : undefined;
 }
-
-const releaseLock = (lock) => (lock ? endLock(lock) : undefined);
 
 async function connect(browser) {
   browser.ws = await openSocket(await devtoolsUrl(browser.proc));
@@ -535,7 +528,8 @@ async function evaluate(cdp, sessionId, expression) {
   return d ? fail(`page script failed: ${d.exception?.description ?? d.text}`) : res.result.value;
 }
 
-const sceneUrl = (target) => (/^[a-z][a-z0-9+.-]*:/i.test(target) ? target : pathToFileURL(resolve(target)).href);
+const isUrl = (target) => /^[a-z][a-z0-9+.-]*:/i.test(target);
+const sceneUrl = (target) => (isUrl(target) ? target : pathToFileURL(resolve(target)).href);
 const isSet = (v) => v !== undefined && v !== null;
 const pick = (...values) => values.find(isSet);
 const isPage = (t) => t.type === "page";
@@ -787,8 +781,6 @@ function cliOptions(argv) {
   });
   return values;
 }
-
-const isUrl = (target) => /^[a-z][a-z0-9+.-]*:/i.test(target);
 
 function auditOptions(v) {
   check(v.scene, `--scene is required\n${HELP}`, UsageError);

@@ -105,15 +105,18 @@ impl World {
 
     fn with_chrome(chrome: &MockChrome) -> World {
         let world = World::new();
-        let profile = world.browser().join("profile");
-        std::fs::create_dir_all(&profile).unwrap();
+        std::fs::create_dir_all(world.browser().join("profile")).unwrap();
+        world.point_at(chrome);
+        world.fake_npx();
+        world
+    }
+
+    fn point_at(&self, chrome: &MockChrome) {
         std::fs::write(
-            profile.join("DevToolsActivePort"),
+            self.browser().join("profile/DevToolsActivePort"),
             format!("{}\n{WS_PATH}", chrome.port),
         )
         .unwrap();
-        world.fake_npx();
-        world
     }
 
     fn browser(&self) -> PathBuf {
@@ -130,11 +133,13 @@ impl World {
             "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{args}'\n\
              while IFS= read -r line; do\n\
              printf '%s\\n' \"$line\" >> '{seen}'\n\
+             [ -e '{mute}' ] && continue\n\
              id=$(printf '%s' \"$line\" | sed -n 's/.*\"id\":\\([0-9][0-9]*\\).*/\\1/p')\n\
              [ -n \"$id\" ] && printf '{{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{{\"pid\":%s}}}}\\n' \"$id\" \"$$\"\n\
              done\necho eof > '{eof}'\n",
             args = self.file("args").display(),
             seen = self.file("seen").display(),
+            mute = self.file("mute").display(),
             eof = self.file("eof").display(),
         );
         std::fs::write(&path, script).unwrap();
@@ -363,4 +368,127 @@ fn stdin_eof_ends_the_child_and_keeps_chrome() {
     assert!(!alive(child_pid), "the child MCP server still runs");
     assert!(world.browser().join("profile/DevToolsActivePort").exists());
     assert!(chrome.answers_version());
+}
+
+fn tools_call(id: u64) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+        "params": {"name": "browser_navigate", "arguments": {"url": "about:blank"}}})
+}
+
+fn initialized() -> Value {
+    json!({"jsonrpc": "2.0", "method": "notifications/initialized"})
+}
+
+fn pid_of(reply: &Value) -> i32 {
+    i32::try_from(reply["result"]["pid"].as_i64().unwrap()).unwrap()
+}
+
+fn await_gone(pid: i32) {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let out = Command::new("/bin/ps")
+            .args(["-o", "stat=", "-p", &pid.to_string()])
+            .output()
+            .unwrap();
+        let stat = String::from_utf8_lossy(&out.stdout);
+        if stat.trim().is_empty() || stat.trim_start().starts_with('Z') {
+            return;
+        }
+        assert!(Instant::now() < deadline, "pid {pid} still runs");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+struct Session {
+    wrapper: Wrapper,
+    world: World,
+    chrome: MockChrome,
+    first_pid: i32,
+    sent: Vec<Value>,
+}
+
+impl Session {
+    fn start() -> Session {
+        let chrome = MockChrome::start();
+        let world = World::with_chrome(&chrome);
+        let wrapper = world.wrapper("playwright");
+        let mut session = Session {
+            wrapper,
+            world,
+            chrome,
+            first_pid: 0,
+            sent: Vec::new(),
+        };
+        session.send(request(1, "initialize"));
+        assert_eq!(session.wrapper.recv()["id"], 1);
+        session.send(initialized());
+        session.first_pid = pid_of(&session.call(2));
+        assert_eq!(session.world.child_args()[3], session.chrome.ws_url());
+        session
+    }
+
+    fn send(&mut self, message: Value) {
+        self.wrapper.send(&message);
+        self.sent.push(message);
+    }
+
+    fn call(&mut self, id: u64) -> Value {
+        self.send(tools_call(id));
+        let reply = self.wrapper.recv();
+        assert_eq!(reply["id"], id, "{reply}");
+        reply
+    }
+
+    fn assert_restarted(&self, reply: &Value, ws_url: &str) {
+        assert_ne!(pid_of(reply), self.first_pid);
+        assert!(!alive(self.first_pid), "the stale child still runs");
+        assert_eq!(self.world.child_args()[3], ws_url);
+    }
+
+    fn assert_replayed(&self, id: u64) {
+        let mut expected = self.sent[..self.sent.len() - 1].to_vec();
+        expected.extend([request(1, "initialize"), initialized(), tools_call(id)]);
+        assert_eq!(self.world.seen(), expected);
+    }
+
+    fn finish(mut self) {
+        assert!(self.wrapper.close_stdin().success());
+        assert!(self.wrapper.no_more_output());
+    }
+}
+
+#[test]
+fn chrome_port_change_restarts_the_child_and_replays_the_handshake() {
+    let mut session = Session::start();
+    let moved = MockChrome::start();
+    session.world.point_at(&moved);
+    let reply = session.call(3);
+    session.assert_restarted(&reply, &moved.ws_url());
+    session.assert_replayed(3);
+    session.finish();
+}
+
+#[test]
+fn dead_child_restarts_and_replays_the_handshake() {
+    let mut session = Session::start();
+    // SAFETY: kill takes plain integers; the pid is the fake MCP server of this test.
+    unsafe { libc::kill(session.first_pid, libc::SIGKILL) };
+    await_gone(session.first_pid);
+    let reply = session.call(3);
+    let ws_url = session.chrome.ws_url();
+    session.assert_restarted(&reply, &ws_url);
+    session.assert_replayed(3);
+    session.finish();
+}
+
+#[test]
+fn unanswered_replay_returns_an_error_for_the_call() {
+    let mut session = Session::start();
+    std::fs::write(session.world.file("mute"), "").unwrap();
+    let moved = MockChrome::start();
+    session.world.point_at(&moved);
+    let reply = session.call(3);
+    assert!(reply.get("result").is_none(), "{reply}");
+    assert!(reply["error"]["message"].as_str().is_some(), "{reply}");
+    session.finish();
 }

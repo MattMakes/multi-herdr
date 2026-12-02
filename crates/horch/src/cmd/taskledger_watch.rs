@@ -327,7 +327,14 @@ pub fn watch(
 ) -> Result<ExitCode> {
     let _guard = take_lock(ctx, run)?;
     if once {
-        let checked = pass(ctx, &mut store, run, force, &mut None, &mut Guard::default())?;
+        let checked = pass(
+            ctx,
+            &mut store,
+            run,
+            force,
+            &mut None,
+            &mut Guard::default(),
+        )?;
         print_checked(&checked, as_json)?;
         return Ok(ExitCode::SUCCESS);
     }

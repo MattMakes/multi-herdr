@@ -2275,6 +2275,64 @@ mod tests {
         );
     }
 
+    fn browser_entry(name: &str, server: &str) -> serde_json::Value {
+        let r = Roster::builtin().unwrap();
+        let cmd = command_in(
+            &LaunchEnv::for_test(),
+            r.require(name).unwrap(),
+            Session::Unmanaged,
+            "p",
+            None,
+        )
+        .unwrap();
+        let a = argv(&cmd);
+        let json = a
+            .iter()
+            .find(|x| x.starts_with(r#"{"mcpServers""#))
+            .expect("an --mcp-config payload");
+        let parsed: serde_json::Value = serde_json::from_str(json).unwrap();
+        parsed["mcpServers"][server].clone()
+    }
+
+    #[test]
+    fn browser_mcp_entries_route_through_horch_browser_mcp() {
+        let playwright = [
+            "design-critic",
+            "design-system-engineer",
+            "frontend-developer",
+            "landing-page-builder",
+            "motion-engineer",
+            "qa-engineer",
+        ];
+        for name in playwright {
+            let entry = browser_entry(name, "playwright");
+            assert_eq!(entry["command"], "horch", "{name}: {entry}");
+            assert_eq!(
+                entry["args"],
+                serde_json::json!(["browser", "mcp", "playwright"]),
+                "{name}"
+            );
+        }
+        let r = Roster::builtin().unwrap();
+        for name in [
+            "frontend-developer",
+            "landing-page-builder",
+            "motion-engineer",
+        ] {
+            let entry = browser_entry(name, "chrome-devtools");
+            assert_eq!(entry["command"], "horch", "{name}: {entry}");
+            assert_eq!(
+                entry["args"],
+                serde_json::json!(["browser", "mcp", "chrome-devtools"]),
+                "{name}"
+            );
+            assert!(
+                r.require(name).unwrap().persona.contains("isolatedContext"),
+                "{name} lacks isolatedContext guidance"
+            );
+        }
+    }
+
     #[test]
     fn variadic_flags_are_fenced_off_from_the_prompt_by_model() {
         let (_home, env) = fake_home(OPERATOR);
