@@ -1,10 +1,15 @@
-use std::io::Write;
-use std::path::Path;
+use std::collections::{BTreeMap, HashSet};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
+use chrono::{DateTime, Datelike, Duration, Months, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
-use super::store::private_options;
+use super::store::{private_options, replace_private};
+use crate::clock;
+use crate::execution::legacy::Record;
+use crate::routing::quota;
 
 pub const INVOCATION_RETENTION_DAYS: i64 = 400;
 
@@ -196,6 +201,259 @@ pub struct BackfillMeta {
     pub completed_at: String,
     pub complete_since: String,
     pub rows: u64,
+}
+
+pub const INVOCATION_MEMORY_DAYS: i64 = 35;
+pub const BACKFILL_FILE: &str = "invocations-backfill.json";
+
+fn month_start(at: DateTime<Utc>) -> NaiveDate {
+    at.date_naive().with_day(1).unwrap_or(at.date_naive())
+}
+
+fn next_month(first: NaiveDate) -> NaiveDate {
+    first
+        .checked_add_months(Months::new(1))
+        .unwrap_or(NaiveDate::MAX)
+}
+
+fn month_path(state_root: &Path, first: NaiveDate) -> PathBuf {
+    super::dir(state_root).join(format!("invocations-{}.jsonl", first.format("%Y-%m")))
+}
+
+fn month_paths(state_root: &Path, from: DateTime<Utc>, to: DateTime<Utc>) -> Vec<PathBuf> {
+    let last = month_start(to);
+    std::iter::successors(Some(month_start(from)), |m| Some(next_month(*m)))
+        .take_while(|m| *m <= last)
+        .map(|m| month_path(state_root, m))
+        .collect()
+}
+
+fn month_of(name: &str) -> Option<NaiveDate> {
+    let month = name.strip_prefix("invocations-")?.strip_suffix(".jsonl")?;
+    NaiveDate::parse_from_str(&format!("{month}-01"), "%Y-%m-%d").ok()
+}
+
+fn month_files(state_root: &Path) -> Vec<(NaiveDate, PathBuf)> {
+    let Ok(entries) = std::fs::read_dir(super::dir(state_root)) else {
+        return Vec::new();
+    };
+    let mut files: Vec<(NaiveDate, PathBuf)> = entries
+        .flatten()
+        .filter_map(|e| Some((month_of(e.file_name().to_str()?)?, e.path())))
+        .collect();
+    files.sort();
+    files
+}
+
+fn read_lines(path: &Path, offset: u64) -> std::io::Result<(Vec<Invocation>, u64)> {
+    let mut file = std::fs::File::open(path)?;
+    file.seek(SeekFrom::Start(offset))?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    let complete = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+    let rows = bytes[..complete]
+        .split(|b| *b == b'\n')
+        .filter_map(|l| serde_json::from_slice(l).ok())
+        .collect();
+    Ok((rows, complete as u64))
+}
+
+fn read_file(path: &Path) -> Vec<Invocation> {
+    read_lines(path, 0)
+        .map(|(rows, _)| rows)
+        .unwrap_or_default()
+}
+
+fn in_range(row: &Invocation, from: DateTime<Utc>, to: DateTime<Utc>) -> bool {
+    clock::parse(&row.ts).is_some_and(|t| from <= t && t <= to)
+}
+
+pub fn read_between(state_root: &Path, from: DateTime<Utc>, to: DateTime<Utc>) -> Vec<Invocation> {
+    month_paths(state_root, from, to)
+        .iter()
+        .flat_map(|p| read_file(p))
+        .filter(|r| in_range(r, from, to))
+        .collect()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Tailed {
+    identity: (u64, u64),
+    offset: u64,
+}
+
+#[derive(Debug, Default)]
+pub struct InvocationTail {
+    files: BTreeMap<PathBuf, Tailed>,
+    rows: Vec<Invocation>,
+    ids: HashSet<String>,
+    since: Option<DateTime<Utc>>,
+}
+
+impl InvocationTail {
+    pub fn rows(&self) -> &[Invocation] {
+        &self.rows
+    }
+
+    pub fn since(&self) -> Option<DateTime<Utc>> {
+        self.since
+    }
+
+    pub fn tick(&mut self, state_root: &Path, now: DateTime<Utc>) -> bool {
+        let since = now - Duration::days(INVOCATION_MEMORY_DAYS);
+        self.since = Some(since);
+        let paths = month_paths(state_root, since, now);
+        self.files.retain(|p, _| paths.contains(p));
+        let mut changed = false;
+        for path in paths {
+            changed |= self.follow(path);
+        }
+        self.evict(since) || changed
+    }
+
+    fn follow(&mut self, path: PathBuf) -> bool {
+        let Ok(meta) = std::fs::metadata(&path) else {
+            self.files.remove(&path);
+            return false;
+        };
+        let identity = super::cursor::file_identity(&meta);
+        let start = match self.files.get(&path) {
+            Some(t) if t.identity == identity && t.offset == meta.len() => return false,
+            Some(t) if t.identity == identity && t.offset < meta.len() => t.offset,
+            _ => 0,
+        };
+        let Ok((rows, read)) = read_lines(&path, start) else {
+            return false;
+        };
+        let offset = start + read;
+        self.files.insert(path, Tailed { identity, offset });
+        self.add(rows)
+    }
+
+    fn add(&mut self, rows: Vec<Invocation>) -> bool {
+        let before = self.rows.len();
+        for row in rows {
+            if self.ids.insert(row.invocation_id.clone()) {
+                self.rows.push(row);
+            }
+        }
+        self.rows.len() != before
+    }
+
+    fn evict(&mut self, since: DateTime<Utc>) -> bool {
+        let before = self.rows.len();
+        let ids = &mut self.ids;
+        self.rows.retain(|r| {
+            let keep = clock::parse(&r.ts).is_some_and(|t| t >= since);
+            if !keep {
+                ids.remove(&r.invocation_id);
+            }
+            keep
+        });
+        self.rows.len() != before
+    }
+}
+
+fn last_day(first: NaiveDate) -> NaiveDate {
+    next_month(first).pred_opt().unwrap_or(first)
+}
+
+pub fn prune(state_root: &Path, now: DateTime<Utc>) -> Result<usize> {
+    let cutoff = (now - Duration::days(INVOCATION_RETENTION_DAYS)).date_naive();
+    let old: Vec<PathBuf> = month_files(state_root)
+        .into_iter()
+        .filter(|(first, _)| last_day(*first) < cutoff)
+        .map(|(_, path)| path)
+        .collect();
+    for path in &old {
+        std::fs::remove_file(path).with_context(|| format!("removing {}", path.display()))?;
+    }
+    Ok(old.len())
+}
+
+pub fn read_backfill(state_root: &Path) -> Option<BackfillMeta> {
+    let text = std::fs::read(super::dir(state_root).join(BACKFILL_FILE)).ok()?;
+    serde_json::from_slice(&text).ok()
+}
+
+fn earliest_live(rows: &[Invocation]) -> Option<String> {
+    rows.iter()
+        .filter(|r| !r.backfilled)
+        .filter_map(|r| Some((clock::parse(&r.ts)?, &r.ts)))
+        .min_by_key(|(t, _)| *t)
+        .map(|(_, ts)| ts.clone())
+}
+
+fn synthesized(r: &Record) -> Invocation {
+    let requested = if r.tier.is_empty() { &r.role } else { &r.tier };
+    let by = if r.is_orchestrator() {
+        InvokedBy::Operator
+    } else {
+        InvokedBy::Orchestrator
+    };
+    let pool = Some(quota::pool_for(&r.agent, &r.model).to_string());
+    Invocation {
+        ts: r.created_at.clone(),
+        invocation_id: format!("backfill-{}", r.record_id),
+        project: r.project.clone(),
+        workspace: r.workspace_id.clone(),
+        ran_as: Some(r.via.clone().unwrap_or_else(|| requested.clone())),
+        outcome: if r.via.is_some() {
+            InvocationOutcome::Substituted
+        } else {
+            InvocationOutcome::Spawned
+        },
+        reason: r.substitution_reason.clone(),
+        agent: Some(r.agent.clone()),
+        model: Some(r.model.clone()),
+        effort: r.effort.clone(),
+        pool: pool.clone(),
+        ran_pool: pool,
+        run: r.run.clone(),
+        record_id: Some(r.record_id.clone()),
+        role: Some(r.role.clone()),
+        backfilled: true,
+        ..Invocation::new(requested.clone(), InvocationMode::Fresh, by)
+    }
+}
+
+pub fn backfill(
+    state_root: &Path,
+    records: &[Record],
+    now: DateTime<Utc>,
+    retention_days: i64,
+) -> Result<Option<BackfillMeta>> {
+    let meta_path = super::dir(state_root).join(BACKFILL_FILE);
+    if meta_path.exists() {
+        return Ok(None);
+    }
+    let existing: Vec<Invocation> = month_files(state_root)
+        .iter()
+        .flat_map(|(_, p)| read_file(p))
+        .collect();
+    let mut known: HashSet<&str> = existing
+        .iter()
+        .filter_map(|r| r.record_id.as_deref())
+        .collect();
+    let oldest = now - Duration::days(retention_days);
+    let mut rows = 0;
+    for r in records {
+        let recent = clock::parse(&r.created_at).is_some_and(|t| t >= oldest);
+        if recent && !r.record_id.is_empty() && known.insert(&r.record_id) {
+            append(state_root, &synthesized(r))?;
+            rows += 1;
+        }
+    }
+    let completed_at = clock::stamp(now);
+    let meta = BackfillMeta {
+        schema: 1,
+        complete_since: earliest_live(&existing).unwrap_or_else(|| completed_at.clone()),
+        completed_at,
+        rows,
+    };
+    replace_private(&meta_path, &serde_json::to_vec_pretty(&meta)?)
+        .with_context(|| format!("writing {}", meta_path.display()))?;
+    Ok(Some(meta))
 }
 
 #[cfg(test)]

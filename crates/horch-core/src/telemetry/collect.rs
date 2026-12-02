@@ -7,6 +7,7 @@ use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::cursor::Cursor;
+use super::invocations::{self, Invocation, InvocationTail};
 use super::readers::{self, Cursors, Located, Polled, Unreadable};
 use super::store::{self, GroupSums, Kept, Rollup, Store, Table, UnpricedRow};
 use super::timing::TickTiming;
@@ -158,6 +159,9 @@ pub struct Collector {
     pub print_timing: bool,
     snapshot_hash: Option<u64>,
     tidied_at: Option<DateTime<Utc>>,
+    invocations: InvocationTail,
+    invocations_complete_since: Option<String>,
+    invocations_started: bool,
 }
 
 impl Collector {
@@ -256,7 +260,57 @@ impl Collector {
             print_timing: false,
             snapshot_hash: None,
             tidied_at: None,
+            invocations: InvocationTail::default(),
+            invocations_complete_since: None,
+            invocations_started: false,
         })
+    }
+
+    pub fn invocations(&self) -> &[Invocation] {
+        self.invocations.rows()
+    }
+
+    pub fn invocations_complete_since(&self) -> Option<&str> {
+        self.invocations_complete_since.as_deref()
+    }
+
+    pub fn invocations_between(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> Vec<Invocation> {
+        match self.invocations.since() {
+            Some(since) if from >= since => (self.invocations.rows().iter())
+                .filter(|r| clock::parse(&r.ts).is_some_and(|t| from <= t && t <= to))
+                .cloned()
+                .collect(),
+            _ => invocations::read_between(&self.state_root, from, to),
+        }
+    }
+
+    fn holds_lock(&self) -> bool {
+        matches!(
+            super::lock::holder(&self.state_root),
+            super::lock::Holder::Live(info) if info.pid == std::process::id()
+        )
+    }
+
+    fn start_invocations(&mut self, records: &[Record], now: DateTime<Utc>) {
+        if self.holds_lock() {
+            if let Err(e) = invocations::prune(&self.state_root, now) {
+                eprintln!("horch: warning: could not prune invocations: {e:#}");
+            }
+            let days = self.policy.retention_days;
+            if let Err(e) = invocations::backfill(&self.state_root, records, now, days) {
+                eprintln!("horch: warning: could not backfill invocations: {e:#}");
+            }
+        }
+        self.invocations_complete_since =
+            invocations::read_backfill(&self.state_root).map(|m| m.complete_since);
+    }
+
+    fn tick_invocations(&mut self, records: &[Record], now: DateTime<Utc>) {
+        if !self.invocations_started {
+            self.invocations_started = true;
+            self.start_invocations(records, now);
+        }
+        self.invocations.tick(&self.state_root, now);
     }
 
     pub(crate) fn with_faults(mut self, faults: &crate::runtime::Faults) -> Collector {
@@ -316,6 +370,9 @@ impl Collector {
         let merged = self.merged();
         let records: Vec<&Record> = merged.iter().collect();
         self.timing.lap("ledgers", start);
+        let invocations_start = Instant::now();
+        self.tick_invocations(&merged, now);
+        self.timing.lap("invocations", invocations_start);
         let snapshot = self.tick_on(&records, now);
         self.timing.total = start.elapsed();
         if self.print_timing {
