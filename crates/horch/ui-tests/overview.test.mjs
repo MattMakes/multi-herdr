@@ -343,6 +343,7 @@ const LIVE_NODE = /<(\w+)([^>]*data-live="([^"]*)" data-field="([^"]*)"[^>]*)>([
 const SECTION_NODE = /<section class="card" id="([^"]+)" data-sig="([^"]+)"/g;
 const attrValue = (attrs, name) => attrs.match(new RegExp(`data-${name}="([^"]*)"`))?.[1]?.replaceAll('&quot;', '"');
 const sectionEntry = ([, id, sig]) => [id, fakeNode({ sig })];
+const always = value => () => value;
 const isSpendToday = node => node.dataset.field === 'spend-today';
 const otherNode = (selector, today) => selector.includes('spend-today') ? today : null;
 const lookup = (sections, today) => selector => selector.startsWith('#') ? sections.get(selector.slice(1)) : otherNode(selector, today);
@@ -355,7 +356,7 @@ function parseLive([, , attrs, live, field, text]) {
 function fakeRoot(html) {
   const nodes = [...html.matchAll(LIVE_NODE)].map(parseLive);
   const sections = new Map([...html.matchAll(SECTION_NODE)].map(sectionEntry));
-  return { nodes, sections, querySelectorAll: () => nodes, querySelector: lookup(sections, nodes.find(isSpendToday)) };
+  return { nodes, sections, querySelectorAll: always(nodes), querySelector: lookup(sections, nodes.find(isSpendToday)) };
 }
 
 const textOf = (root, live, field) => root.nodes.find(node => node.dataset.live === live && node.dataset.field === field).textContent;
