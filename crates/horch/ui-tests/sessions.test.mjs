@@ -418,10 +418,24 @@ test('a null invocation shows its note and a dash for the spawn pool state', () 
   assert.match(markup, /<dt>Task<\/dt><dd>T-4<\/dd>/);
 });
 
-test('a null context says the context is unreadable', () => {
-  const markup = session.render({ ...DETAIL, context: null }, fakeContext());
+const NO_POINTS = [turn(1, { context_tokens: null }), turn(2, { subagent: true })];
+
+test('a null context with no context points says the context is unreadable', () => {
+  const markup = session.render({ ...DETAIL, turns: NO_POINTS, context: null }, fakeContext());
   assertClean(markup);
   assert.match(markup, /Context unreadable/);
+});
+
+test('an unread current context with plotted points shows the last point and the threshold', () => {
+  const markup = session.render({ ...DETAIL, context: { ...DETAIL.context, current_tokens: null } }, fakeContext());
+  assert.match(markup, /93,000 \/ 300,000 tokens/);
+  assert.doesNotMatch(markup, /Context unreadable/);
+});
+
+test('a null context with plotted points shows the last point', () => {
+  const markup = session.render({ ...DETAIL, context: null }, fakeContext());
+  assert.match(markup, /93,000 tokens/);
+  assert.doesNotMatch(markup, /Context unreadable/);
 });
 
 test('a session with no turns and no via renders empty charts', () => {

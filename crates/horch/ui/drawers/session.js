@@ -74,10 +74,13 @@ const section = (name, content, aside = '') =>
   `<section class="card"><div class="section-head"><div><h2>${esc(name)}</h2></div>${aside}</div>${content}</section>`;
 
 const costFigure = s => `<strong class="hero-figure">${costHtml(s)}</strong>`;
-const hasContext = context => Number.isFinite(context?.current_tokens);
-const thresholdText = context => Number.isFinite(context.threshold) ? ` / ${integer(context.threshold)}` : '';
-const contextText = context => hasContext(context) ? `${integer(context.current_tokens)}${thresholdText(context)} tokens` : 'Context unreadable';
-const contextNote = context => `<span class="note">${esc(contextText(context))}</span>`;
+const isPlotted = turn => !turn.subagent && Number.isFinite(turn.context_tokens);
+const lastPlotted = turns => turns.findLast(isPlotted)?.context_tokens ?? null;
+const currentOf = (context, turns) => Number.isFinite(context?.current_tokens) ? context.current_tokens : lastPlotted(turns);
+const thresholdText = context => Number.isFinite(context?.threshold) ? ` / ${integer(context.threshold)}` : '';
+const readText = (current, context) => `${integer(current)}${thresholdText(context)} tokens`;
+const contextText = (context, turns) => Number.isFinite(currentOf(context, turns)) ? readText(currentOf(context, turns), context) : 'Context unreadable';
+const contextNote = (context, turns) => `<span class="note">${esc(contextText(context, turns))}</span>`;
 
 function parts(data, ctx) {
   const turns = data.turns ?? [];
@@ -87,7 +90,7 @@ function parts(data, ctx) {
     section('Invocation record', invocationRecord(data.invocation, ctx)),
     section('Tokens per turn', turnTokens(turns)),
     section('Cumulative cost', cumulativeCost(turns), costFigure(data.session)),
-    section('Context size', contextSize(turns, data.context), contextNote(data.context))
+    section('Context size', contextSize(turns, data.context), contextNote(data.context, turns))
   ];
 }
 
