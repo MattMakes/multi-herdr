@@ -221,6 +221,16 @@ fn a_spawn_with_the_horch_tag_is_attributed_to_horch() {
 }
 
 #[test]
+fn a_spawn_with_the_respawn_tag_is_attributed_to_respawn() {
+    let mut h = world("inv-by-respawn", "all-ok");
+    h.set("HORCH_INVOKED_BY", "respawn");
+    spawn_ok(&h, &["opus"]);
+    let row = only_row(&h);
+    assert_eq!(row["by"], "respawn", "{row:#}");
+    assert_eq!(row["outcome"], "spawned", "{row:#}");
+}
+
+#[test]
 fn two_spawns_at_the_same_time_write_two_valid_lines() {
     let h = world("inv-parallel", "all-ok");
     let spawn_child = |role: &str| {
