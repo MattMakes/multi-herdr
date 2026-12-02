@@ -388,6 +388,7 @@ pub(super) mod kit {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::path::Path;
     use std::time::Duration;
 
@@ -395,7 +396,7 @@ mod tests {
     use horch_core::telemetry::collect::Collector;
     use serde_json::json;
 
-    use super::kit::{kit, kit_with};
+    use super::kit::{kit, kit_with, Kit};
 
     const SET: &str = r#"{"action":"set","pool":"claude","windows":[{"window":"7d","scope_model":null,"used":0.85,"resets_at":null}],"hold":"until_probe","note":"settings page shows 85%"}"#;
 
@@ -512,20 +513,10 @@ mod tests {
         assert_eq!(k.post("/api/quota/override", &body).0, 413);
     }
 
-    fn fake_claude(dir: &Path) -> std::path::PathBuf {
-        let bin = dir.join("fake-claude");
-        let log = dir.join("probes.log");
-        let script = format!("#!/bin/sh\necho probe >> '{}'\nexit 1\n", log.display());
-        std::fs::write(&bin, script).unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-        bin
-    }
-
     fn probe_with_fake(c: &mut Collector, dir: &Path) {
         let missing = dir.join("no-such-binary");
         c.bins = ProbeBins {
-            claude: fake_claude(dir),
+            claude: missing.clone(),
             codex: missing.clone(),
             antigravity: missing.clone(),
             pi: missing.clone(),
@@ -537,8 +528,10 @@ mod tests {
         c.quota_env.probe_timeout = Some(Duration::from_secs(2));
     }
 
-    fn probes(dir: &Path) -> usize {
-        std::fs::read_to_string(dir.join("probes.log")).map_or(0, |t| t.lines().count())
+    fn probe_stamps(k: &Kit) -> BTreeSet<String> {
+        let shared = k.live.shared.read().unwrap();
+        let pools = shared.snapshot.pools.values();
+        pools.filter_map(|p| p.probed_at.clone()).collect()
     }
 
     #[test]
@@ -546,11 +539,11 @@ mod tests {
         let mut k = kit_with(probe_with_fake);
         k.start_ticking();
         std::thread::sleep(Duration::from_millis(100));
-        assert_eq!(probes(k.tmp.path()), 0, "plain ticks do not probe");
+        assert!(probe_stamps(&k).is_empty(), "plain ticks do not probe");
         let (status, body) = k.post("/api/refresh", "");
         assert_eq!(status, 200, "{body}");
         assert_eq!(body["ok"], true);
         assert!(body["generated_at"].is_string());
-        assert_eq!(probes(k.tmp.path()), 1);
+        assert_eq!(probe_stamps(&k).len(), 1, "1 probe stamps every pool once");
     }
 }
