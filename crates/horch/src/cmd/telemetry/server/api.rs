@@ -691,6 +691,7 @@ mod tests {
                 "cost_per_done",
                 "median_minutes",
                 "unpriced_events",
+                "events",
             ],
         );
         assert_eq!(

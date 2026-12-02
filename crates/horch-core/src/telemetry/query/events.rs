@@ -95,6 +95,7 @@ pub struct BreakdownRow {
     pub cost_per_done: Option<f64>,
     pub median_minutes: Option<f64>,
     pub unpriced_events: u64,
+    pub events: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -108,6 +109,14 @@ pub struct BreakdownTotals {
     pub orchestrator_share: Option<f64>,
     pub idle_spend_share: Option<f64>,
     pub unpriced_events: u64,
+    pub events: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct UnpricedModel {
+    #[serde(flatten)]
+    pub usage: UnpricedRow,
+    pub last_event_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -121,6 +130,7 @@ pub struct BreakdownCell {
     pub cache_hit: Option<f64>,
     pub cost_per_done: Option<f64>,
     pub unpriced_events: u64,
+    pub events: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -130,7 +140,7 @@ pub struct Breakdown {
     pub by: [EventKey; 1],
     pub data_starts_at: Option<String>,
     pub rows: Vec<BreakdownRow>,
-    pub unpriced: Vec<UnpricedRow>,
+    pub unpriced: Vec<UnpricedModel>,
     pub totals: BreakdownTotals,
 }
 
@@ -143,7 +153,7 @@ pub struct Pivot {
     pub row_keys: Vec<String>,
     pub col_keys: Vec<String>,
     pub cells: Vec<BreakdownCell>,
-    pub unpriced: Vec<UnpricedRow>,
+    pub unpriced: Vec<UnpricedModel>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -251,6 +261,7 @@ struct Sums {
     done_cost: f64,
     records: HashSet<u32>,
     unpriced: u64,
+    events: u64,
 }
 
 impl Sums {
@@ -261,6 +272,7 @@ impl Sums {
         self.done_cost += if done { cost } else { 0.0 };
         self.records.insert(hit.row.record);
         self.unpriced += u64::from(hit.event.cost.is_none());
+        self.events += 1;
     }
 }
 
@@ -320,24 +332,32 @@ fn by_spend(table: &Table, key: EventKey, spend: HashMap<i64, f64>) -> Vec<(i64,
 }
 
 #[derive(Default)]
-struct Unpriced<'t>(BTreeMap<&'t str, UnpricedRow>);
+struct Unpriced<'t>(BTreeMap<&'t str, (UnpricedRow, &'t str)>);
 
 impl<'t> Unpriced<'t> {
-    fn add(&mut self, table: &'t Table, event: &Kept) {
+    fn add(&mut self, table: &'t Table, event: &'t Kept) {
         if event.cost.is_some() {
             return;
         }
         let model = &*table.names.names[event.model as usize];
-        let row = self.0.entry(model).or_insert_with(|| UnpricedRow {
-            model: model.to_string(),
-            ..UnpricedRow::default()
+        let (row, last) = self.0.entry(model).or_insert_with(|| {
+            let row = UnpricedRow {
+                model: model.to_string(),
+                ..UnpricedRow::default()
+            };
+            (row, &event.ts)
         });
         row.events += 1;
         row.tokens.add(&event.tokens);
+        *last = (*last).max(&event.ts);
     }
 
-    fn rows(self) -> Vec<UnpricedRow> {
-        self.0.into_values().collect()
+    fn rows(self) -> Vec<UnpricedModel> {
+        let model = |(usage, last): (UnpricedRow, &str)| UnpricedModel {
+            usage,
+            last_event_at: last.to_string(),
+        };
+        self.0.into_values().map(model).collect()
     }
 }
 
@@ -404,6 +424,7 @@ fn row(records: &Records, key: String, sums: &Sums, total_cost: f64) -> Breakdow
         cost_per_done: records.cost_per_done(sums),
         median_minutes: records.median_minutes(sums),
         unpriced_events: sums.unpriced,
+        events: sums.events,
     }
 }
 
@@ -438,6 +459,7 @@ impl Totals {
             orchestrator_share: share(self.orchestrator, all.cost),
             idle_spend_share: share(self.idle, all.cost),
             unpriced_events: all.unpriced,
+            events: all.events,
         }
     }
 }
@@ -495,5 +517,6 @@ fn cell(records: &Records, row: &str, col: &str, sums: &Sums) -> BreakdownCell {
         cache_hit: sums.tokens.cache_hit(),
         cost_per_done: records.cost_per_done(sums),
         unpriced_events: sums.unpriced,
+        events: sums.events,
     }
 }

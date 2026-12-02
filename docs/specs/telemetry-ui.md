@@ -580,7 +580,7 @@ Returns `200 OK`, `application/json`:
     "live": [ "...LiveRow (with run field added)..." ],
     "rollups": { "5h": {}, "today": {}, "7d": {} },
     "insights": { "orchestrator_share": 0.27, "cache_hit": 0.91, "idle_spend_share": 0.06, "top_plan": "..." },
-    "unread": [ { "record_id": "...", "role": "...", "agent": "...", "reason": "..." } ],
+    "unread": [ { "record_id": "...", "role": "...", "agent": "...", "reason": "...", "project": "/Users/x/multi-herdr", "teammate": "opus", "pool": "claude", "last_event_at": null } ],
     "projects": 2
   },
   "overrides": { "schema": 1, "overrides": [], "state_overrides": [] },
@@ -664,10 +664,11 @@ Returns `200 OK`, `application/json`:
           "cache_hit": 0.93,
           "cost_per_done": 3.80,
           "median_minutes": 24.5,
-          "unpriced_events": 0
+          "unpriced_events": 0,
+          "events": 310
         }
       ],
-      "unpriced": [ { "model": "...", "events": 2, "tokens": {} } ],
+      "unpriced": [ { "model": "...", "events": 2, "tokens": {}, "last_event_at": "2026-12-01T17:42:10Z" } ],
       "totals": {
         "tokens": {},
         "cost_usd": 85.80,
@@ -677,7 +678,8 @@ Returns `200 OK`, `application/json`:
         "cost_per_done": 3.55,
         "orchestrator_share": 0.27,
         "idle_spend_share": 0.04,
-        "unpriced_events": 0
+        "unpriced_events": 0,
+        "events": 655
       }
     }
     ```
@@ -688,7 +690,7 @@ Returns `200 OK`, `application/json`:
       "row_keys": ["opus", "sonnet"],
       "col_keys": ["/Users/x/multi-herdr"],
       "cells": [
-        { "row": "opus", "col": "/Users/x/multi-herdr", "tokens": {}, "cost_usd": 41.20, "records": 12, "done": 10, "cache_hit": 0.93, "cost_per_done": 3.80, "unpriced_events": 0 }
+        { "row": "opus", "col": "/Users/x/multi-herdr", "tokens": {}, "cost_usd": 41.20, "records": 12, "done": 10, "cache_hit": 0.93, "cost_per_done": 3.80, "unpriced_events": 0, "events": 310 }
       ],
       "unpriced": []
     }

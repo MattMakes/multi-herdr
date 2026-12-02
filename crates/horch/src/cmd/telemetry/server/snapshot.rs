@@ -4,11 +4,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError};
 
 use chrono::NaiveDate;
+use horch_core::execution::legacy::Record;
 use horch_core::routing::policy::Policy;
-use horch_core::routing::quota::POOLS;
+use horch_core::routing::quota::{pool_for, POOLS};
 use horch_core::routing::quota_override::QuotaOverrides;
 use horch_core::telemetry::collect::{SharedState, Snapshot};
+use horch_core::telemetry::query::last_events;
+use horch_core::telemetry::store::read_table;
 use horch_core::telemetry::timing::TickSample;
+use horch_core::telemetry::Unread;
 use serde_json::{json, Value};
 
 use super::{Ctx, Reply};
@@ -35,6 +39,7 @@ struct Held {
     policy: Policy,
     complete_since: Option<String>,
     options: Value,
+    unread: Vec<Value>,
 }
 
 fn hold(ctx: &Ctx) -> Held {
@@ -52,7 +57,37 @@ fn hold(ctx: &Ctx) -> Held {
         policy: s.policy.clone(),
         complete_since: s.invocations_complete_since.clone(),
         options: filter_options(&s),
+        unread: unread_rows(&s),
     }
+}
+
+fn unread_rows(s: &SharedState) -> Vec<Value> {
+    if s.snapshot.unread.is_empty() {
+        return Vec::new();
+    }
+    let table = read_table(&s.table);
+    let last = last_events(&table);
+    let row = |u: &Unread| {
+        let record = s.records.iter().find(|r| r.record_id == u.record_id);
+        unread_row(u, record, last.get(u.record_id.as_str()).copied())
+    };
+    s.snapshot.unread.iter().map(row).collect()
+}
+
+fn unread_row(u: &Unread, record: Option<&Record>, last_event_at: Option<&str>) -> Value {
+    let pool = record
+        .map(|r| pool_for(&r.agent, &r.model))
+        .filter(|p| POOLS.contains(p));
+    json!({
+        "record_id": u.record_id,
+        "role": u.role,
+        "agent": u.agent,
+        "reason": u.reason,
+        "project": record.and_then(|r| r.project.as_deref()),
+        "teammate": record.map(|r| r.tier.as_str()).filter(|t| !t.is_empty()),
+        "pool": pool,
+        "last_event_at": last_event_at,
+    })
 }
 
 #[derive(Default)]
@@ -208,8 +243,10 @@ fn server_json(ctx: &Ctx, held: &Held, dir: &Path) -> Value {
 pub fn body(ctx: &Ctx) -> Value {
     let held = hold(ctx);
     let dir = horch_core::telemetry::dir(&ctx.state_root);
+    let mut snapshot = json!(*held.snapshot);
+    snapshot["unread"] = Value::from(held.unread.clone());
     json!({
-        "snapshot": *held.snapshot,
+        "snapshot": snapshot,
         "overrides": held.overrides,
         "server": server_json(ctx, &held, &dir),
         "filter_options": held.options,

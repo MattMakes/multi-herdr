@@ -162,7 +162,10 @@ fn serve(h: &Harness) -> Served {
 }
 
 fn seeded(name: &str) -> (Harness, Value, Served) {
-    let h = world(name);
+    seed(world(name))
+}
+
+fn seed(h: Harness) -> (Harness, Value, Served) {
     run_ok(&h, &["spawn", "opus", "--from-pane", "w1:p1", "--no-tile"]);
     run_ok(
         &h,
@@ -334,6 +337,103 @@ fn a_two_key_breakdown_answers_a_pivot_that_adds_up() {
         !keys.is_empty() && keys.iter().all(|k| k.starts_with("codex")),
         "{keys:?}"
     );
+}
+
+fn unread_rows(s: &Served) -> Vec<Value> {
+    ok(s, "/api/snapshot")["snapshot"]["unread"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+fn assert_text_or_null(row: &Value, key: &str) {
+    let value = row
+        .get(key)
+        .unwrap_or_else(|| panic!("no {key} in {row:#}"));
+    assert!(value.is_string() || value.is_null(), "{key}: {row:#}");
+}
+
+#[test]
+fn each_unread_row_names_its_project_teammate_pool_and_last_event() {
+    let (_h, _usage, s) = seeded("tapi-unread");
+    let rows = unread_rows(&s);
+    assert!(!rows.is_empty(), "the seeded world has no unread row");
+    for row in &rows {
+        for key in ["project", "teammate", "pool", "last_event_at"] {
+            assert_text_or_null(row, key);
+        }
+    }
+    let spawned = rows
+        .iter()
+        .find(|r| r["teammate"] == "opus")
+        .unwrap_or_else(|| panic!("no unread row for the spawned opus: {rows:#?}"));
+    assert_eq!(spawned["pool"], "claude", "{spawned:#}");
+    assert!(spawned["last_event_at"].is_null(), "{spawned:#}");
+}
+
+fn usage_counted(row: &Value) -> u64 {
+    row["events"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("no events count in {row:#}"))
+}
+
+#[test]
+fn each_breakdown_row_cell_and_total_counts_its_usage_events() {
+    let (_h, _usage, s) = seeded("tapi-events");
+    let one = ok(&s, &format!("/api/breakdown?by=pool&{RANGE}"));
+    let rows = one["rows"].as_array().unwrap();
+    let total = usage_counted(&one["totals"]);
+    assert!(total > 0, "{one:#}");
+    assert_eq!(rows.iter().map(usage_counted).sum::<u64>(), total);
+    for row in rows {
+        assert!(usage_counted(row) >= row["unpriced_events"].as_u64().unwrap());
+    }
+    let two = ok(&s, &format!("/api/breakdown?by=pool,project&{RANGE}"));
+    let cells = two["cells"].as_array().unwrap();
+    assert_eq!(cells.iter().map(usage_counted).sum::<u64>(), total);
+}
+
+fn unpriced_rows(body: &Value) -> Vec<Value> {
+    body["unpriced"].as_array().unwrap().clone()
+}
+
+fn with_unpriced_model(name: &str) -> Harness {
+    let h = world(name);
+    let file = h
+        .home
+        .join(".claude/projects/-work-alpha/22222222-2222-4222-8222-222222222222.jsonl");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("\"claude-sonnet-5\""), "{}", file.display());
+    let text = text.replace("\"claude-sonnet-5\"", "\"claude-unpriced-0\"");
+    std::fs::write(&file, text).unwrap();
+    h
+}
+
+#[test]
+fn each_unpriced_breakdown_row_gives_its_last_event_and_usage_json_stays_the_same() {
+    let (_h, usage, s) = seed(with_unpriced_model("tapi-unpriced"));
+    for by in ["pool", "pool,project"] {
+        let body = ok(&s, &format!("/api/breakdown?by={by}&{RANGE}"));
+        let rows = unpriced_rows(&body);
+        assert!(
+            !rows.is_empty(),
+            "the fixture has no unpriced event: {body:#}"
+        );
+        for row in &rows {
+            let at = row["last_event_at"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{row:#}"));
+            assert!(
+                ("2026-09-01T00:00:00Z".."2026-09-29T00:00:00Z").contains(&at),
+                "{at}"
+            );
+        }
+    }
+    let usage_rows = unpriced_rows(&usage);
+    assert!(!usage_rows.is_empty(), "{usage:#}");
+    for row in &usage_rows {
+        assert_eq!(keys(row), ["events", "model", "tokens"], "{row:#}");
+    }
 }
 
 #[test]
