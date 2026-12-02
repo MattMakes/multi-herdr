@@ -130,6 +130,7 @@ label { display: grid; gap: var(--s1); color: var(--muted); font-size: var(--sm)
 .chart { width: 100%; height: auto; display: block; overflow: visible }
 .chart text { fill: var(--muted); font: 12px var(--mono) }
 .chart .gridline { stroke: var(--rule); stroke-width: 1 }
+.chart text.over { fill: var(--ink) }
 .chart [data-tip]:hover { filter: brightness(1.22) }
 .animate { animation: appear var(--duration) var(--ease) both }
 @keyframes appear { from { opacity: 0; transform: translateY(4px) } to { opacity: 1; transform: translateY(0) } }

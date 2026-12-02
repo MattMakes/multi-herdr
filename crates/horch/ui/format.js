@@ -34,6 +34,7 @@ const writeDate = (date, write) => isDate(date) ? write(date) : DASH;
 const dated = write => value => writeDate(new Date(value ?? Number.NaN), write);
 export const utcDate = dated(date => date.toISOString().slice(0, 10));
 export const clock = dated(date => date.toISOString().slice(11, 16));
+export const clockSeconds = dated(date => date.toISOString().slice(11, 19));
 export const dateTime = dated(date => date.toISOString().slice(0, 16).replace('T', ' '));
 export const shortDate = dated(date => MONTH_DAY.format(date));
 

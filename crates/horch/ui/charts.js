@@ -1,5 +1,5 @@
 import {
-  axisMoney, clock, colorIndex, colorVar, compact, duration, emptyState, esc, filterAttrs, integer, mark, milliseconds,
+  axisMoney, clock, clockSeconds, colorIndex, colorVar, compact, duration, emptyState, esc, filterAttrs, integer, mark, milliseconds,
   money, percent, project, range, render, shortDate, tipAttrs, title, utcDate
 } from './format.js';
 import { cellTrack, stateName } from './tables.js';
@@ -112,10 +112,13 @@ const stackNext = ({ layers, floor }, group) => ({
 });
 const stackGroups = (groups, floor) => groups.reduce(stackNext, { layers: [], floor }).layers;
 
-function gridLine(i, _, { right, h, max, axis }) {
+function gridLine(i, _, { right, h, max, axis, left = LEFT }) {
   const y = levelOf(1 - i / 4, h);
-  return el('line', { class: 'gridline', x1: LEFT, x2: right, y1: y, y2: y }) + label(LEFT - 8, y + 4, 'end', axis(max * (1 - i / 4)));
+  return el('line', { class: 'gridline', x1: left, x2: right, y1: y, y2: y }) + label(left - 8, y + 4, 'end', axis(max * (1 - i / 4)));
 }
+
+const gridTexts = (max, axis) => range(5).map(i => axis(max * (1 - i / 4)));
+const gutterFor = (max, axis) => Math.max(LEFT, peak(gridTexts(max, axis).map(textWidth)) + 16);
 
 const gridLines = plot => render(range(5), gridLine, plot);
 
@@ -269,9 +272,9 @@ function linesCeiling({ series, guides, write }) {
   return ceilingFor(peak([...series.flatMap(valuesOf), ...levels]), write);
 }
 
-const pointScale = (count, max, right, h) => ({
-  slot: (right - LEFT) / Math.max(1, count - 1),
-  x: i => LEFT + (right - LEFT) * i / Math.max(1, count - 1),
+const pointScale = (count, max, { left, right, h }) => ({
+  slot: (right - left) / Math.max(1, count - 1),
+  x: i => left + (right - left) * i / Math.max(1, count - 1),
   y: value => levelOf(clamp(value / max, 0, 1), h)
 });
 
@@ -279,8 +282,8 @@ const lineRight = ({ w, endLabels: ends }) => w - (ends ? 166 : 12);
 
 function linePlot(spec, options) {
   const frame = withEdges({ w: 800, h: 220, max: linesCeiling(spec), ...options, ...spec });
-  const right = lineRight(frame);
-  return { ...frame, ...pointScale(spec.labels.length, frame.max, right, frame.h), right };
+  const edges = { left: gutterFor(frame.max, frame.axis), right: lineRight(frame), h: frame.h };
+  return { ...frame, ...edges, ...pointScale(spec.labels.length, frame.max, edges) };
 }
 
 const isDrawn = point => Number.isFinite(point.value);
@@ -291,14 +294,20 @@ const lineDot = (point, _, { entry, plot }) =>
 const strokePath = (points, stroke, extra) => el('path', { ...extra, d: linePath(points), stroke, 'stroke-width': 2.5, fill: 'none' });
 const strokeOrNone = (points, paint) => points.length ? strokePath(points, paint) : '';
 
+const isOver = max => point => point.value > max;
+const overAnchor = (x, plot) => x < (plot.left + plot.right) / 2 ? 'start' : 'end';
+const overLabel = (point, _, plot) =>
+  el('text', { x: point.x, y: TOP - 4, 'text-anchor': overAnchor(point.x, plot), class: 'over' }, esc(plot.write(point.value)));
+const overLabels = (points, plot) => render(points.filter(isOver(plot.max)), overLabel, plot);
+
 function lineSeries(entry, i, plot) {
   const points = project(entry.values, linePoint, plot).filter(isDrawn);
-  return strokeOrNone(points.map(xy), entry.paint) + render(points, lineDot, { entry, plot });
+  return strokeOrNone(points.map(xy), entry.paint) + render(points, lineDot, { entry, plot }) + overLabels(points, plot);
 }
 
 const GUIDE_ENDS = {
   x: (value, { x, h }) => ({ x1: x(value), x2: x(value), y1: TOP, y2: h - BOTTOM }),
-  y: (value, { y, right }) => ({ x1: LEFT, x2: right, y1: y(value), y2: y(value) })
+  y: (value, { y, left, right }) => ({ x1: left, x2: right, y1: y(value), y2: y(value) })
 };
 
 const DASHED = { 'stroke-dasharray': '5 5' };
@@ -415,7 +424,15 @@ const phaseText = ([name, value]) => `${name} ${milliseconds(value)}`;
 const phaseTexts = phases => Object.entries(phases ?? {}).map(phaseText);
 const tickTip = ({ ts, total_ms, phases }) => [`${clock(ts)} UTC`, milliseconds(total_ms), ...phaseTexts(phases)].join(' · ');
 const tickTime = sample => sample.total_ms;
-const tickClock = sample => clock(sample.ts);
+const tickClock = sample => clockSeconds(sample.ts);
+const byNumber = (a, b) => a - b;
+const percentile = (sorted, share) => sorted[Math.floor(share * (sorted.length - 1))];
+const usualCeiling = sorted => percentile(sorted, 0.95) * 1.25;
+const capAt = (top, ceiling) => ceiling > 0 && top > ceiling ? ceiling : top || 1;
+const tickCeiling = samples => {
+  const sorted = samples.map(tickTime).filter(Number.isFinite).sort(byNumber);
+  return capAt(sorted.at(-1) ?? 0, usualCeiling(sorted));
+};
 const tickSpec = samples => ({
   name: 'Collector tick time in milliseconds',
   labels: samples.map(tickClock),
@@ -425,7 +442,7 @@ const tickSpec = samples => ({
   axis: milliseconds
 });
 
-export const tickTiming = samples => linesOrEmpty(tickSpec(samples), { w: 1000, h: 260 });
+export const tickTiming = samples => linesOrEmpty(tickSpec(samples), { w: 1000, h: 260, max: tickCeiling(samples) });
 
 const RING = { cx: 34, cy: 34, r: 26, fill: 'none' };
 const ARC = { pathLength: 100, 'stroke-linecap': 'round', transform: 'rotate(-90 34 34)' };

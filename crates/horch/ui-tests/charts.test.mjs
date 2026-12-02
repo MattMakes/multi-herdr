@@ -439,3 +439,27 @@ test('esc escapes every markup character', () => {
   assert.equal(format.esc(`<a b="c" d='e'>&`), '&lt;a b=&quot;c&quot; d=&#39;e&#39;&gt;&amp;');
   assert.equal(format.esc(null), '');
 });
+
+const tickSample = (i, total) => ({ ts: iso(NOW + i * 2000), total_ms: total, phases: { read: 1 } });
+const STARTUP_TICKS = [tickSample(0, 5735.8), ...Array.from({ length: 79 }, (_, i) => tickSample(i + 1, 9 + (i % 4)))];
+const axisTexts = markup => [...markup.matchAll(/<text x="([\d.]+)" y="[\d.]+" text-anchor="end">([^<]*)<\/text>/g)].map(match => ({ x: Number(match[1]), text: match[2] }));
+const textWidth = text => text.length * 7.4;
+
+test('the tick chart scales its axis to the usual ticks, not the startup tick', () => {
+  const top = axisTexts(charts.tickTiming(STARTUP_TICKS))[0];
+  assert.ok(Number.parseFloat(top.text) < 20, top.text);
+});
+
+test('a tick above the axis is marked at the top with its value', () => {
+  assert.match(charts.tickTiming(STARTUP_TICKS), /<text x="[\d.]+" y="[\d.]+" text-anchor="start" class="over">5735\.8 ms<\/text>/);
+});
+
+test('the axis gutter fits the widest axis label', () => {
+  const labels = axisTexts(charts.tickTiming([tickSample(0, 5735.8), tickSample(1, 5000)]));
+  assert.ok(labels.some(label => label.text === '5735.8 ms'));
+  labels.forEach(label => assert.ok(label.x >= textWidth(label.text), `${label.text} at ${label.x}`));
+});
+
+test('the tick chart x labels show seconds', () => {
+  assert.match(charts.tickTiming(STARTUP_TICKS), />18:0\d:\d\d</);
+});
