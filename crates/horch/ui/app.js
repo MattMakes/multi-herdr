@@ -53,6 +53,7 @@ const ctxSession = (app, id, back) => openDrawer(app, { type: 'session', id, bac
 const ctxTeammate = (app, name) => openDrawer(app, { type: 'teammate', id: name });
 const ctxDialog = (app, html) => app.dialogs.openModal(html);
 const ctxToast = (app, message, options) => app.dialogs.toast(message, options);
+const ctxSettings = (app, pairs) => commit(app, pairs.reduce((s, [k, v]) => model.setSetting(s, k, v), app.state));
 
 function contextOf(app) {
   return {
@@ -64,6 +65,7 @@ function contextOf(app) {
     openTeammate: ctxTeammate.bind(null, app),
     openDialog: ctxDialog.bind(null, app),
     toast: ctxToast.bind(null, app),
+    setSettings: ctxSettings.bind(null, app),
     refresh: reload.bind(null, app)
   };
 }
