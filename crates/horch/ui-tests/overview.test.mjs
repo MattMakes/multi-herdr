@@ -378,6 +378,13 @@ test('a stream update changes live numbers in place and keeps the sections', () 
   assert.equal([...root.sections.values()].filter(node => node.outerHTML).length, 0);
 });
 
+test('a stream update that only reorders the panes keeps the live panes section', () => {
+  const body = snapshotBody();
+  const root = fakeRoot(renderWith(NORMAL_DATA, {}, body));
+  overview.live(fakeContext({}, { ...body, snapshot: { ...body.snapshot, live: [...LIVE].reverse() } }), root);
+  assert.equal(root.sections.get('overview-live').outerHTML, '');
+});
+
 test('a stream update that adds a pane rewrites only the live panes section', () => {
   const body = snapshotBody();
   const root = fakeRoot(renderWith(NORMAL_DATA, {}, body));

@@ -169,7 +169,8 @@ const liveNoteText = (rows, ctx) => `${integer(rows.length)} of ${integer(allLiv
 const liveNote = (rows, ctx) => `<span data-live="overview" data-field="live-note">${esc(liveNoteText(rows, ctx))}</span>`;
 const STRUCTURE = ['record_id', 'role', 'via', 'project', 'model', 'phase', 'run', 'plan', 'idle', 'pool', 'pool_state'];
 const structureOf = row => STRUCTURE.map(key => row[key] ?? null);
-const liveSig = (rows, ctx) => signature(JSON.stringify([rows.map(structureOf), ctx.state.sorts?.live ?? null]));
+const structureText = row => JSON.stringify(structureOf(row));
+const liveSig = (rows, ctx) => signature(JSON.stringify([rows.map(structureText).sort(), ctx.state.sorts?.live ?? null]));
 
 function liveSection(rows, ctx) {
   const options = { sort: ctx.state.sorts?.live, projects: optionsOf(ctx).projects ?? [], roster: optionsOf(ctx).teammates ?? [] };
