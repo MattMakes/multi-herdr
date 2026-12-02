@@ -80,24 +80,22 @@ const unreadInner = (server, snapshot, ctx) =>
   head('Unread sessions', 'Sessions the collector could not read') + unreadTable(snapshot.snapshot?.unread, ctx.state?.sorts);
 
 const PARTS = [
-  ['ticks', 'section', 'card', ticksInner],
-  ['stats', 'div', 'card stats', statsInner],
-  ['policy', 'section', 'card', policyInner],
-  ['files', 'section', 'card', filesInner],
-  ['unread', 'section', 'card', unreadInner]
+  { name: 'ticks', tag: 'section', classes: 'card', inner: ticksInner },
+  { name: 'stats', tag: 'div', classes: 'card stats', inner: statsInner },
+  { name: 'policy', tag: 'section', classes: 'card', inner: policyInner },
+  { name: 'files', tag: 'section', classes: 'card', inner: filesInner },
+  { name: 'unread', tag: 'section', classes: 'card', inner: unreadInner }
 ];
 
-const partInner = (inner, snapshot, ctx) => inner(snapshot.server, snapshot, ctx);
-
-function partMarkup([name, tag, classes, inner], i, { snapshot, ctx }) {
-  const content = partInner(inner, snapshot, ctx);
-  return `<${tag} data-part="${name}" data-sig="${signature(content)}" class="${classes}">${content}</${tag}>`;
-}
+const partInner = (part, ctx) => part.inner(ctx.snapshot.server, ctx.snapshot, ctx);
+const wrapPart = ({ name, tag, classes }, content) =>
+  `<${tag} data-part="${name}" data-sig="${signature(content)}" class="${classes}">${content}</${tag}>`;
+const partMarkup = (part, i, ctx) => wrapPart(part, partInner(part, ctx));
 
 const heading = '<div class="page-heading"><div><h1>System</h1><p>Collector health, tick timing, data files and the effective policy.</p></div></div>';
 const waiting = () => `${heading}${emptyState('Waiting for the collector.')}`;
 const hasServer = snapshot => Boolean(snapshot?.server);
-const body = ctx => `${heading}<div class="stack">${join(PARTS, partMarkup, { snapshot: ctx.snapshot, ctx })}</div>`;
+const body = ctx => `${heading}<div class="stack">${join(PARTS, partMarkup, ctx)}</div>`;
 
 const render = (data, ctx) => hasServer(ctx.snapshot) ? body(ctx) : waiting();
 
@@ -107,12 +105,8 @@ function writePart(node, content) {
 }
 
 const isStale = (node, content) => Boolean(node) && node.dataset.sig !== signature(content);
-
-function refreshPart([name, , , inner], ctx, root) {
-  const node = root.querySelector(`[data-part="${name}"]`);
-  const content = partInner(inner, ctx.snapshot, ctx);
-  if (isStale(node, content)) writePart(node, content);
-}
+const writeStale = (node, content) => isStale(node, content) && writePart(node, content);
+const refreshPart = (part, ctx, root) => writeStale(root.querySelector(`[data-part="${part.name}"]`), partInner(part, ctx));
 
 const live = (ctx, root) => hasServer(ctx.snapshot) && PARTS.forEach(part => refreshPart(part, ctx, root));
 

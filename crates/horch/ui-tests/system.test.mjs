@@ -30,11 +30,13 @@ const COVERAGE = {
   quota_history_since: null
 };
 
-const server = (overrides = {}) => ({
+const SERVER = {
   url: 'http://127.0.0.1:4690/', port: 4690, pid: 46901, version: '0.5.3', started_at: '2026-11-27T10:00:00Z',
   uptime_sec: 374400, tick_count: 187200, last_tick_ms: 11.4, last_error: null, tick_samples: samples(1),
-  files: FILES, policy: POLICY, data_coverage: COVERAGE, ...overrides
-});
+  files: FILES, policy: POLICY, data_coverage: COVERAGE
+};
+
+const server = (overrides = {}) => ({ ...SERVER, ...overrides });
 
 const UNREAD = [{ record_id: 'rec-1', role: 'opus', agent: 'claude', reason: HOSTILE }];
 const body = (overrides = {}, unread = UNREAD) => ({ snapshot: { unread }, server: server(overrides), filter_options: {} });
@@ -47,6 +49,7 @@ function assertClean(markup) {
   assert.doesNotMatch(markup, /<img|<script|\sstyle=|\son[a-z]+=/i);
 }
 
+const firstGroup = match => match[1];
 const circles = markup => (markup.match(/<circle /g) ?? []).length;
 const sectionOf = (markup, part) => markup.split(`data-part="${part}"`)[1]?.split('data-part=')[0] ?? '';
 const fileRow = (markup, name) => sectionOf(markup, 'files').split('<tr').find(row => row.includes(`>${name}<`)) ?? '';
@@ -72,15 +75,18 @@ test('180 ticks draw 180 points', () => {
   assert.equal(circles(sectionOf(markup, 'ticks')), 180);
 });
 
+const assertPhase = tip => name => assert.match(tip, new RegExp(`${name} \\d+\\.\\d ms`));
+const assertIncludes = markup => text => assert.ok(markup.includes(text), text);
+const assertPolicyItem = markup => ([key, value]) => assert.match(markup, new RegExp(`<dt>${key}</dt><dd>${value}</dd>`));
+
 test('a tick tooltip names all 9 phases', () => {
   const tip = sectionOf(draw(), 'ticks').match(/data-tip="([^"]*)"/)[1];
-  for (const name of PHASES) assert.match(tip, new RegExp(`${name} \\d+\\.\\d ms`));
+  PHASES.forEach(assertPhase(tip));
   assert.match(tip, /12:00 UTC · 10\.0 ms/);
 });
 
 test('the stat strip shows the collector fields', () => {
-  const stats = sectionOf(draw(), 'stats');
-  for (const text of ['46901', '0.5.3', '4d 8h', '187,200', '11.4 ms', '2026-11-27 10:00']) assert.ok(stats.includes(text), text);
+  ['46901', '0.5.3', '4d 8h', '187,200', '11.4 ms', '2026-11-27 10:00'].forEach(assertIncludes(sectionOf(draw(), 'stats')));
 });
 
 test('no last_error shows no alert', () => assert.doesNotMatch(draw(), /role="alert"/));
@@ -93,8 +99,7 @@ test('a last_error shows an escaped alert in the tick card', () => {
 });
 
 test('the policy table shows every key the server sends', () => {
-  const policy = sectionOf(draw(), 'policy');
-  for (const [key, value] of Object.entries(POLICY)) assert.match(policy, new RegExp(`<dt>${key}</dt><dd>${value}</dd>`));
+  Object.entries(POLICY).forEach(assertPolicyItem(sectionOf(draw(), 'policy')));
 });
 
 test('an unknown policy key shows with no change to the view', () => {
@@ -128,7 +133,7 @@ test('the files card calls out invocations complete since', () => {
 
 test('the files table follows the sort of the shell', () => {
   const markup = system.render(undefined, context(body(), { files: { index: 2, direction: -1 } }));
-  const names = [...sectionOf(markup, 'files').matchAll(/<tr><td>([^<]+)</g)].map(match => match[1]);
+  const names = [...sectionOf(markup, 'files').matchAll(/<tr><td>([^<]+)</g)].map(firstGroup);
   assert.deepEqual(names, ['events-*.jsonl', 'invocations-*.jsonl', 'cursors.json', 'quota-history-*.jsonl', 'quota-overrides.json']);
 });
 
@@ -146,14 +151,23 @@ test('no snapshot shows the waiting note', () => {
   assert.match(markup, /Waiting for the collector/);
 });
 
+const blankNode = () => ({ innerHTML: '', dataset: {} });
+const partName = selector => selector.match(/data-part="([^"]+)"/)[1];
+const nodeFor = (nodes, part) => nodes.get(part) ?? nodes.set(part, blankNode()).get(part);
+const findNode = (nodes, selector) => nodeFor(nodes, partName(selector));
+
 function fakeRoot() {
   const nodes = new Map();
-  const node = part => nodes.get(part) ?? nodes.set(part, { innerHTML: '', dataset: {} }).get(part);
-  return { nodes, querySelector: selector => node(selector.match(/data-part="([^"]+)"/)[1]) };
+  return { nodes, querySelector: findNode.bind(null, nodes) };
 }
 
 const writeCounter = node => ({ dataset: node.dataset, get innerHTML() { return node.html; }, set innerHTML(value) { node.html = value; node.writes += 1; } });
+const countedOrBlank = (counted, selector) => selector.includes('files') ? writeCounter(counted) : blankNode();
+const countingRoot = counted => ({ querySelector: countedOrBlank.bind(null, counted) });
 const sigOf = (markup, part) => markup.match(new RegExp(`data-part="${part}" data-sig="([^"]+)"`))[1];
+const countedFiles = () => ({ html: '', writes: 0, dataset: { sig: sigOf(draw(), 'files') } });
+const EMPTY_ROOT = { querySelector: () => null };
+const liveOnEmptyRoot = () => system.live(context(body()), EMPTY_ROOT);
 
 test('live writes the new ticks into the tick part', () => {
   const root = fakeRoot();
@@ -164,20 +178,16 @@ test('live writes the new ticks into the tick part', () => {
 });
 
 test('live leaves a part alone when its signature matches the rendered one', () => {
-  const counted = { html: '', writes: 0, dataset: { sig: sigOf(draw(), 'files') } };
-  const root = { querySelector: selector => selector.includes('files') ? writeCounter(counted) : { innerHTML: '', dataset: {} } };
-  system.live(context(body({ tick_samples: samples(5) })), root);
+  const counted = countedFiles();
+  system.live(context(body({ tick_samples: samples(5) })), countingRoot(counted));
   assert.equal(counted.writes, 0);
 });
 
 test('live rewrites a part and its signature when the part changes', () => {
-  const counted = { html: '', writes: 0, dataset: { sig: sigOf(draw(), 'files') } };
-  const root = { querySelector: selector => selector.includes('files') ? writeCounter(counted) : { innerHTML: '', dataset: {} } };
-  system.live(context(body({ files: FILES.slice(0, 2) })), root);
+  const counted = countedFiles();
+  system.live(context(body({ files: FILES.slice(0, 2) })), countingRoot(counted));
   assert.equal(counted.writes, 1);
   assert.notEqual(counted.dataset.sig, sigOf(draw(), 'files'));
 });
 
-test('live skips a part that is not on the page', () => {
-  assert.doesNotThrow(() => system.live(context(body()), { querySelector: () => null }));
-});
+test('live skips a part that is not on the page', () => assert.doesNotThrow(liveOnEmptyRoot));
