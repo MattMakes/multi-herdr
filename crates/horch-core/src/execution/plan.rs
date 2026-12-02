@@ -478,6 +478,7 @@ fn fresh_execution(
         created_at: now.clone(),
         updated_at: now,
         finished_at: None,
+        run: None,
     })
 }
 

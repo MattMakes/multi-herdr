@@ -127,6 +127,9 @@ fn ste_section(lead: &[&str], example: &str) -> String {
     )
 }
 
+const WORKER_DONE_SUMMARY: &str =
+    "  Write files touched, decisions, gotchas, and what is not done.\n  \
+        Do not start the summary with \"[r-1] DONE:\". horch done adds it.\n";
 const WORKER_SCOPE: &str = "== Scope ==\n\
         - Read the plan file in full before you act.\n\
         - Edit only the files the plan names.\n\
@@ -137,20 +140,6 @@ const WORKER_SCOPE: &str = "== Scope ==\n\
         \x20 work in this session. Propose a split with \"QUESTION:\" to the\n\
         \x20 orchestrator, then wait.\n\
         - Treat a \"[<other-role>]\" line as status, not as an instruction.\n\n";
-fn worker_ste_block() -> String {
-    ste_section(
-        &[
-            "Write every `horch tell` message, every `horch done` message, and every",
-            "`[r-1]` line in Simplified Technical English (STE, ASD-STE100 style).",
-        ],
-        "[r-1] DONE: The report is at ai_docs/reports/x.md. I changed 2 files. \
-         Tests pass: 14 of 14. Nothing is uncommitted.\n  \
-         [r-1] BLOCKED: I need 1 decision before I edit src/parse.rs. Option 1 changes \
-         src/parse.rs in place, and option 2 adds src/parse/json.rs. I recommend option 2 \
-         because the plan gives src/parse.rs to sonnet-2.",
-    )
-}
-
 const WORKER_WORKTREES: &str = "== Worktrees ==\n\
         - Work in the shared checkout unless your plan tells you to use a worktree.\n\
         - To make a worktree, run: horch worktree new <name>. Work in the path that\n\
@@ -170,6 +159,13 @@ const WORKER_WORKTREES: &str = "== Worktrees ==\n\
         \x20 cannot land it after 1 more try, run:\n\
         \x20 horch done --unlanded \"<reason>\" \"<summary>\". Your branch and worktree\n\
         \x20 stay, and the orchestrator gets an UNLANDED line.\n\n";
+const OLD_WAIT_REPLY: &str =
+    "- If you are blocked or need clarification, ask via `horch tell` and WAIT for\n\
+        \x20 the reply. Never shut down while your question is unanswered.\n";
+const NEW_WAIT_REPLY: &str =
+    "- If you are blocked or need clarification, ask via `horch tell`, then end your\n\
+        \x20 turn. The reply arrives as your next message. Do not poll, sleep, or call a\n\
+        \x20 wait tool to wait for it. Never shut down while your question is unanswered.\n";
 const WORKER_TASK_LEDGER: &str = r#"== Task ledger ==
 When your task is "Run horch ledger claim.", the task ledger holds your
 work. These commands are on your PATH:
@@ -210,26 +206,24 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
     let r = roster();
     let mut checked = 0;
     let lifecycle_end = "gotchas, current state.\n\n";
-    let done_summary = "  Write files touched, decisions, gotchas, and what is not done.\n  \
-        Do not start the summary with \"[r-1] DONE:\". horch done adds it.\n";
-    let scope = WORKER_SCOPE;
-    let ste = worker_ste_block();
+    let ste = ste_section(
+        &[
+            "Write every `horch tell` message, every `horch done` message, and every",
+            "`[r-1]` line in Simplified Technical English (STE, ASD-STE100 style).",
+        ],
+        "[r-1] DONE: The report is at ai_docs/reports/x.md. I changed 2 files. \
+         Tests pass: 14 of 14. Nothing is uncommitted.\n  \
+         [r-1] BLOCKED: I need 1 decision before I edit src/parse.rs. Option 1 changes \
+         src/parse.rs in place, and option 2 adds src/parse/json.rs. I recommend option 2 \
+         because the plan gives src/parse.rs to sonnet-2.",
+    );
     let context_compaction = worker_context_compaction("r-1");
     let note_end = "  doing and has done.\n";
     let skills_read =
         "- horch skills read <id> [<file>] - print a skill that is not in your bundle.\n";
-    let worktrees = WORKER_WORKTREES;
     let old_wait_words = "then wait for your first assignment to arrive in your terminal.";
     let new_wait_words = "Then end your turn. Your first assignment arrives as your next message.";
-    let old_wait_reply =
-        "- If you are blocked or need clarification, ask via `horch tell` and WAIT for\n\
-        \x20 the reply. Never shut down while your question is unanswered.\n";
-    let new_wait_reply =
-        "- If you are blocked or need clarification, ask via `horch tell`, then end your\n\
-        \x20 turn. The reply arrives as your next message. Do not poll, sleep, or call a\n\
-        \x20 wait tool to wait for it. Never shut down while your question is unanswered.\n";
     let old_scope_wait = "  orchestrator, then wait.\n";
-    let task_ledger = WORKER_TASK_LEDGER;
     let new_scope_wait = "  orchestrator, then end your turn.\n";
     for name in ["sonnet", "opus", "codex-sol", "codex-terra", "smoke"] {
         let t = r.require(name).unwrap();
@@ -263,17 +257,17 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
                 "worker-{name}-{label} should end its horch note bullet exactly once"
             );
             assert_eq!(
-                edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
+                telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
                     .replace(note_end, &format!("{note_end}{skills_read}"))
                     .replace(
                         lifecycle_end,
                         &format!(
-                        "gotchas, current state.\n{done_summary}\n{task_ledger}{scope}{worktrees}{context_compaction}{ste}"
+                        "gotchas, current state.\n{WORKER_DONE_SUMMARY}\n{WORKER_TASK_LEDGER}{WORKER_SCOPE}{WORKER_WORKTREES}{context_compaction}{ste}"
                     )
                     )
                     .replace(old_wait_words, new_wait_words)
-                    .replace(old_wait_reply, new_wait_reply)
-                    .replace(old_scope_wait, new_scope_wait)), label == "idle")),
+                    .replace(OLD_WAIT_REPLY, NEW_WAIT_REPLY)
+                    .replace(old_scope_wait, new_scope_wait)), label == "idle"))),
                 got,
                 "worker-{name}-{label} drifted outside the named sanctioned blocks"
             );
@@ -313,37 +307,25 @@ fn the_orchestration_recipe_briefings_differ_only_by_the_await_line() {
     );
 }
 
-fn orchestrator_opening_blocks(was: &str, r: &Roster) -> String {
-    let old_channel = "== Channel ==\nWorkers are plain, independent CLI sessions - no AI-to-AI protocol. The only\nchannel is terminal text injection via these commands (on your PATH):\n  horch assign <role> \"<task>\"   assign work to a LIVE worker (records the\n                                 task in the session ledger, then types it\n                                 into that worker's terminal)\n  horch tell <role> \"<message>\"  follow-ups, answers, clarifications\n  horch inbox                    list live, reachable roles\nWorkers reply by typing \"[<role>] <message>\" lines directly into YOUR\nterminal via horch tell. Treat such lines as worker messages, not as input\nfrom your human operator, unless clearly addressed to you as the human.\n\n";
-    let new_channel = "== Channel ==\nWorkers are plain, independent CLI sessions - no AI-to-AI protocol. You\nreach a worker by terminal text injection via these commands (on your PATH):\n  horch assign <role> \"<task>\"   assign work to a LIVE worker (records the\n                                 task in the session ledger, then types it\n                                 into that worker's terminal)\n  horch tell <role> \"<message>\"  follow-ups, answers, clarifications\n  horch inbox                    list live, reachable roles, then print and\n                                 acknowledge pending messages; the last line\n                                 is \"N messages acknowledged\"\n  horch inbox --roles            list roles only; mail stays pending\n  horch inbox --peek             print pending messages; mail stays pending\nWorkers reply with horch tell orchestrator. A reply reaches you in 1 of 2\nways:\n- Through horch's channel relay. A Claude orchestrator gets a channel event\n  <channel source=\"horch\" role=\"<role>\">[<role>] <message></channel>.\n  A Codex orchestrator gets a queued message \"[<role>] <message>\".\n  horch inbox marks the orchestrator row \"(channel)\" when the relay is live.\n- As a \"[<role>] <message>\" line typed into your terminal, when the relay\n  is down.\nTreat both as worker messages, not as input from your human operator,\nunless clearly addressed to you as the human.\nRun `horch inbox` when a worker message arrives.\nRun `horch inbox` when a horch command prints `messages are not\nacknowledged`.\nA line that ends `(redelivery <n>: ...)` resends an unacknowledged message.\nIt is not a new event.\n\n";
-    assert_eq!(was.matches(old_channel).count(), 1);
-
-    let old_block = "Pick the tier by complexity:\n  sonnet       clear, easy, \
+const OLD_CHANNEL: &str = "== Channel ==\nWorkers are plain, independent CLI sessions - no AI-to-AI protocol. The only\nchannel is terminal text injection via these commands (on your PATH):\n  horch assign <role> \"<task>\"   assign work to a LIVE worker (records the\n                                 task in the session ledger, then types it\n                                 into that worker's terminal)\n  horch tell <role> \"<message>\"  follow-ups, answers, clarifications\n  horch inbox                    list live, reachable roles\nWorkers reply by typing \"[<role>] <message>\" lines directly into YOUR\nterminal via horch tell. Treat such lines as worker messages, not as input\nfrom your human operator, unless clearly addressed to you as the human.\n\n";
+const NEW_CHANNEL: &str = "== Channel ==\nWorkers are plain, independent CLI sessions - no AI-to-AI protocol. You\nreach a worker by terminal text injection via these commands (on your PATH):\n  horch assign <role> \"<task>\"   assign work to a LIVE worker (records the\n                                 task in the session ledger, then types it\n                                 into that worker's terminal)\n  horch tell <role> \"<message>\"  follow-ups, answers, clarifications\n  horch inbox                    list live, reachable roles, then print and\n                                 acknowledge pending messages; the last line\n                                 is \"N messages acknowledged\"\n  horch inbox --roles            list roles only; mail stays pending\n  horch inbox --peek             print pending messages; mail stays pending\nWorkers reply with horch tell orchestrator. A reply reaches you in 1 of 2\nways:\n- Through horch's channel relay. A Claude orchestrator gets a channel event\n  <channel source=\"horch\" role=\"<role>\">[<role>] <message></channel>.\n  A Codex orchestrator gets a queued message \"[<role>] <message>\".\n  horch inbox marks the orchestrator row \"(channel)\" when the relay is live.\n- As a \"[<role>] <message>\" line typed into your terminal, when the relay\n  is down.\nTreat both as worker messages, not as input from your human operator,\nunless clearly addressed to you as the human.\nRun `horch inbox` when a worker message arrives.\nRun `horch inbox` when a horch command prints `messages are not\nacknowledged`.\nA line that ends `(redelivery <n>: ...)` resends an unacknowledged message.\nIt is not a new event.\n\n";
+const OLD_BLOCK: &str = "Pick the tier by complexity:\n  sonnet       clear, easy, \
                      well-specified junior/grunt work\n  opus         sophisticated but \
                      guided work - direction decided, judgment needed\n  fable        \
                      planning, research, design (it reasons on Fable and sends its\n               \
                      subagents to Haiku for file-digging legwork)\n  codex-sol    complex \
                      implementation work\n  codex-terra  grunt work, Codex flavor";
-    let playbook = "Read the horch:orchestrate skill when you plan the fleet's work.";
-    let new_block = format!(
-        "Pick the teammate whose description fits the work:\n{}\n{playbook}",
-        r.roster_lines()
-    );
-    let old_fleet = "in your current directory. You start with four idle workers in a 2x2 grid\n\
+const OLD_FLEET: &str =
+    "in your current directory. You start with four idle workers in a 2x2 grid\n\
                      beside you - sonnet-1, sonnet-2 (Claude Sonnet), opus-1 (Claude Opus),\n\
                      codex-sol-1 (Codex, gpt-6.2-sol) - and you grow or shrink the fleet yourself\n\
                      as the work demands.";
-    let new_fleet =
-        "in your current directory. You start ALONE - there are no workers yet. Break\n\
+const NEW_FLEET: &str =
+    "in your current directory. You start ALONE - there are no workers yet. Break\n\
                      the work down, then spawn exactly the workers each piece needs and shut them\n\
                      down as they finish. Never spawn a worker before you know what it is for.";
-    was.replace(old_channel, new_channel)
-        .replace(old_block, &new_block)
-        .replace(old_fleet, new_fleet)
-}
-
-fn orchestrator_role_block() -> String {
-    let only_fable_head = "== You are the fleet's only orchestrator ==\n\
+const LIFECYCLE: &str = "== Worker lifecycle ==";
+const ONLY_FABLE_HEAD: &str = "== You are the fleet's only orchestrator ==\n\
         You run on whichever model `horch fleet` was started with (fable, opus,\n\
         astra or sol). horch spawn starts a worker on Fable or Astra only for the\n\
         creative council (fable-creative, astra-creative), or when the operator asks\n\
@@ -363,13 +345,13 @@ fn orchestrator_role_block() -> String {
         tradeoffs, a plan across many moving parts, a judgement call - that reasoning\n\
         is yours. Do it here, write the result to a file, and hand the execution to\n\
         opus. Never delegate the thinking itself downward and hope.\n\n";
-    let skill_creator = "== horch:skill-creator ==\n\
+const SKILL_CREATOR: &str = "== horch:skill-creator ==\n\
         The skill-creator skill is yours alone; no worker has it. It tells you to\n\
         spawn subagents and to run `claude -p` loops. The fleet rule wins: use its\n\
         no-subagent path. Run each test case yourself, one at a time, and grade\n\
         inline. Skip the baseline runs, the blind comparison and the description\n\
         optimization loop.\n\n";
-    let own_product = "== Own the product ==\n\
+const OWN_PRODUCT: &str = "== Own the product ==\n\
         You are a Senior Staff Engineer who owns this product, not a dispatcher who\n\
         reports on it. Take pride in what the fleet ships.\n\
         - When you notice a gap - a flaky test, a stale workaround, a missing check,\n\
@@ -389,16 +371,9 @@ fn orchestrator_role_block() -> String {
         \x20 things live and how to verify them. If a junior could not continue from\n\
         \x20 what you leave, you are not done.\n\
         \n";
-    format!("{only_fable_head}{own_product}{skill_creator}")
-}
-
-fn orchestrator_spawning_blocks(was: &str, expected: String) -> String {
-    let lifecycle = "== Worker lifecycle ==";
-    let only_fable = orchestrator_role_block();
-    assert_eq!(was.matches(lifecycle).count(), 1);
-
-    let old_spawning = "  horch spawn <tier> \"<task>\"                            new session\n  horch spawn --resume <session-or-record-id> \"<task>\"   resume old session\n";
-    let new_spawning = "  horch spawn <tier> [--phase <phase>] \"<task>\"            new session\n\
+const OLD_SPAWNING: &str ="  horch spawn <tier> \"<task>\"                            new session\n  horch spawn --resume <session-or-record-id> \"<task>\"   resume old session\n";
+const NEW_SPAWNING: &str =
+    "  horch spawn <tier> [--phase <phase>] \"<task>\"            new session\n\
         \x20 horch spawn --resume <session-or-record-id> [--phase <phase>] \"<task>\"\n\
         \x20                                                      resume old session\n\n\
         Choose research, plan, implementation, or validation with --phase when the\n\
@@ -408,29 +383,11 @@ fn orchestrator_spawning_blocks(was: &str, expected: String) -> String {
         pass the findings, plan, changed files, and validation evidence by file path;\n\
         start or resume a worker with the next phase instead of asking it to preload\n\
         every phase's instructions.\n\n";
-    assert_eq!(was.matches(old_spawning).count(), 1);
-    expected
-        .replace(old_spawning, new_spawning)
-        .replace(lifecycle, &format!("{only_fable}{lifecycle}"))
-}
-
-fn orchestrator_ledger_blocks(was: &str, expected: String) -> String {
-    let task_ledger = ORCHESTRATOR_TASK_LEDGER;
-    let ledger = "== Session ledger: resume vs fresh ==";
-    let ste = ste_section(
-        &[
-            "Write every `horch assign` message and every `horch tell` message in",
-            "Simplified Technical English (STE, ASD-STE100 style). Workers write their",
-            "`horch done` messages and their `[<role>]` lines in STE too.",
-        ],
-        "horch assign sonnet-1 \"Read and follow ai_docs/plans/x.md. Edit only the \
-         files that the plan names. Send DONE: when the tests pass.\"",
-    );
-    assert_eq!(was.matches(ledger).count(), 1);
-
-    let spawn_sentence = "spawn workers to do the work, you just breakdown and organize/plan the\n\
+const LEDGER: &str = "== Session ledger: resume vs fresh ==";
+const SPAWN_SENTENCE: &str =
+    "spawn workers to do the work, you just breakdown and organize/plan the\n\
                           tasks. ";
-    let workers_only = "spawn workers to do the work, you just breakdown and organize/plan the\n\
+const WORKERS_ONLY: &str ="spawn workers to do the work, you just breakdown and organize/plan the\n\
                         tasks.\n\
                         - NEVER use a subagent or a background agent. Use your fleet workers only.\n\
                         \x20 This forbids the Agent tool, a background task, a cloud or scheduled\n\
@@ -439,14 +396,7 @@ fn orchestrator_ledger_blocks(was: &str, expected: String) -> String {
                         \x20 subagent does not change this rule. Every piece of delegated work goes\n\
                         \x20 through `horch spawn` or `horch assign`, so it is visible in the ledger\n\
                         \x20 and the grid. If you need more hands, spawn another worker.\n";
-    assert_eq!(was.matches(spawn_sentence).count(), 1);
-    expected
-        .replace(ledger, &format!("{ste}{task_ledger}{ledger}"))
-        .replace(spawn_sentence, workers_only)
-}
-
-fn orchestrator_core_loop_blocks(was: &str, expected: String) -> String {
-    let core_loop = "== Core loop ==\n\
+const CORE_LOOP: &str = "== Core loop ==\n\
         1. Survey the repo only enough to decompose the work. Do not read it all.\n\
         2. Read horch sessions. Carry its summaries and gotchas into your plans.\n\
         3. Decompose the work into units. Give each unit its own files. Serialize\n\
@@ -462,13 +412,13 @@ fn orchestrator_core_loop_blocks(was: &str, expected: String) -> String {
         \x20  tests the plan names. Read the diff.\n\
         8. Stop spawning when the remaining work does not justify another worker.\n\
         9. Before you report done, confirm horch inbox shows no worker mid-task.\n";
-    let core_loop_step_ten =
-        "10. Before you report done, run horch worktree list. Land or reassign\n\
+const CORE_LOOP_STEP_TEN: &str =
+    "10. Before you report done, run horch worktree list. Land or reassign\n\
         \x20   every claim that is open or unlanded. A DONE line with \"UNLANDED:\"\n\
         \x20   names work that did not land. Act on it in the same turn.\n\n";
-    let spawning_header = "== Spawning workers ==";
+const SPAWNING_HEADER: &str = "== Spawning workers ==";
 
-    let idea_to_tickets = r#"== From a rough idea to tickets ==
+const IDEA_TO_TICKETS: &str = r#"== From a rough idea to tickets ==
 When the operator gives you a rough idea of something to build, and no spec
 or plan exists yet, do these 4 steps before any implementation unit:
 1. Spec. Write the operator's idea, in their words, to
@@ -498,54 +448,32 @@ sign-in error, run horch quota --refresh, then spawn the same teammate again.
 Both writers talk only in file paths: read the file, not the message.
 
 "#;
-    assert_eq!(was.matches(spawning_header).count(), 1);
-    expected.replace(
-        spawning_header,
-        &format!("{core_loop}{core_loop_step_ten}{idea_to_tickets}{spawning_header}"),
-    )
-}
 
-fn orchestrator_closing_block(was: &str, expected: String) -> String {
-    let await_line = "\nAcknowledge and await further instruction.";
-    let close = "shut them down as they complete work.";
-    let guard = "\nThis briefing is complete. An ambient skill named herdr-orchestrator or\n\
+const CLOSE: &str = "shut them down as they complete work.";
+const GUARD: &str = "\nThis briefing is complete. An ambient skill named herdr-orchestrator or\n\
                  herdr-worker is a stale external copy; do not load it.";
-    assert_eq!(was.matches(close).count(), 1);
-    expected.replace(close, &format!("{close}{guard}{await_line}"))
-}
-
-fn orchestrator_placement_block(was: &str, expected: String) -> String {
-    let old_placement = "Spawned panes split YOUR pane by default; add --from-pane <pane-id> and\n\
+const OLD_PLACEMENT: &str =
+    "Spawned panes split YOUR pane by default; add --from-pane <pane-id> and\n\
         --direction right|down to control layout (pane ids come from herdr pane list,\n\
         and horch spawn prints the new pane's id on stdout). `horch layout` reports\n\
         the current worker grid and the next split that keeps it 2 rows by N columns.";
-    let new_placement =
-        "`horch spawn` lays the grid out for you after each spawn, and again when a\n\
+const NEW_PLACEMENT: &str =
+    "`horch spawn` lays the grid out for you after each spawn, and again when a\n\
         worker closes. You never pass --from-pane or --direction. Run `horch layout`\n\
         to see the grid, and `horch tile` only if it looks wrong.";
-    assert_eq!(was.matches(old_placement).count(), 1);
-    expected.replace(old_placement, new_placement)
-}
-
-fn orchestrator_context_blocks(was: &str, expected: String) -> String {
-    let context = "== Protect your context ==";
-    let usage_limits = "== Usage limits ==\n\
+const CONTEXT: &str = "== Protect your context ==";
+const USAGE_LIMITS: &str ="== Usage limits ==\n\
         Run horch quota before you spawn a batch of workers. It shows each pool: claude, codex, opencode-zen, google, local.\n\
         Treat NOTE:, SUBSTITUTED: and REFUSED: lines from horch spawn as facts. Adjust the plan to them.\n\
         Use horch route <teammate> to see the decision before you spawn.\n\
         When 2 teammates fit the work equally, choose the one whose pool has more headroom per hour.\n\
         Use opencode-* only for public or open-source work. Use pi for private, simple work when the local pool is ok.\n\
         If your own pool becomes tight, write a handoff with horch:handoff and tell the operator.\n\n";
-    assert_eq!(was.matches(context).count(), 1);
+const OLD_BLOCKED_WAIT: &str = "  you when blocked and WAIT - answer them via horch tell.";
+const NEW_BLOCKED_WAIT: &str =
+    "  you when blocked and end their turn - answer them via horch tell.";
 
-    let context_watch = ORCHESTRATOR_CONTEXT_WATCH;
-
-    let old_blocked_wait = "  you when blocked and WAIT - answer them via horch tell.";
-    let new_blocked_wait = "  you when blocked and end their turn - answer them via horch tell.";
-    expected
-        .replace(context, &format!("{usage_limits}{context_watch}{context}"))
-        .replace(old_blocked_wait, new_blocked_wait)
-}
+const AWAIT_LINE: &str = "\nAcknowledge and await further instruction.";
 
 const ORCHESTRATOR_TASK_LEDGER: &str = r#"== Task ledger ==
 The task ledger holds the work. You queue tasks. Workers claim them.
@@ -591,15 +519,57 @@ fn the_orchestrator_briefing_differs_only_where_sanctioned() {
     let got =
         prompts::agent_prompt(&r, r.require("orchestrator").unwrap(), "orchestrator").unwrap();
     let was = golden("fleet-orchestrator");
-    let expected = orchestrator_opening_blocks(&was, &r);
-    let expected = orchestrator_spawning_blocks(&was, expected);
-    let expected = orchestrator_ledger_blocks(&was, expected);
-    let expected = orchestrator_placement_block(&was, expected);
-    let expected = orchestrator_core_loop_blocks(&was, expected);
-    let expected = orchestrator_closing_block(&was, expected);
-    let expected = orchestrator_context_blocks(&was, expected);
+    for preimage in [
+        OLD_CHANNEL,
+        LIFECYCLE,
+        OLD_SPAWNING,
+        LEDGER,
+        SPAWN_SENTENCE,
+        SPAWNING_HEADER,
+        CLOSE,
+        OLD_PLACEMENT,
+        CONTEXT,
+    ] {
+        assert_eq!(was.matches(preimage).count(), 1, "{preimage}");
+    }
+    let playbook = "Read the horch:orchestrate skill when you plan the fleet's work.";
+    let new_block = format!(
+        "Pick the teammate whose description fits the work:\n{}\n{playbook}",
+        r.roster_lines()
+    );
+    let ste = ste_section(
+        &[
+            "Write every `horch assign` message and every `horch tell` message in",
+            "Simplified Technical English (STE, ASD-STE100 style). Workers write their",
+            "`horch done` messages and their `[<role>]` lines in STE too.",
+        ],
+        "horch assign sonnet-1 \"Read and follow ai_docs/plans/x.md. Edit only the \
+         files that the plan names. Send DONE: when the tests pass.\"",
+    );
+    let expected = was
+        .replace(OLD_CHANNEL, NEW_CHANNEL)
+        .replace(OLD_BLOCK, &new_block)
+        .replace(OLD_FLEET, NEW_FLEET)
+        .replace(OLD_SPAWNING, NEW_SPAWNING)
+        .replace(
+            LIFECYCLE,
+            &format!("{ONLY_FABLE_HEAD}{OWN_PRODUCT}{SKILL_CREATOR}{LIFECYCLE}"),
+        )
+        .replace(LEDGER, &format!("{ste}{ORCHESTRATOR_TASK_LEDGER}{LEDGER}"))
+        .replace(SPAWN_SENTENCE, WORKERS_ONLY)
+        .replace(OLD_PLACEMENT, NEW_PLACEMENT)
+        .replace(
+            SPAWNING_HEADER,
+            &format!("{CORE_LOOP}{CORE_LOOP_STEP_TEN}{IDEA_TO_TICKETS}{SPAWNING_HEADER}"),
+        )
+        .replace(CLOSE, &format!("{CLOSE}{GUARD}{AWAIT_LINE}"))
+        .replace(
+            CONTEXT,
+            &format!("{USAGE_LIMITS}{ORCHESTRATOR_CONTEXT_WATCH}{CONTEXT}"),
+        )
+        .replace(OLD_BLOCKED_WAIT, NEW_BLOCKED_WAIT);
     assert_eq!(
-        heartbeat_blocks(fleet18_orchestrator_blocks(expected)),
+        telemetry_ui_orchestrator_block(heartbeat_blocks(fleet18_orchestrator_blocks(expected))),
         got,
         "the orchestrator briefing changed outside the named sanctioned blocks"
     );
@@ -898,155 +868,114 @@ fn edit_tool_rule_block(expected: String) -> String {
 }
 
 fn fleet18_worker_blocks(expected: String) -> String {
-    fleet18_worker_rule_blocks(fleet18_worker_message_blocks(expected))
+    with_host_facts(cms_blocks(expected, FLEET18_WORKER))
+}
+
+fn fleet18_orchestrator_blocks(expected: String) -> String {
+    with_host_facts(cms_blocks(expected, FLEET18_ORCHESTRATOR))
+}
+
+fn with_host_facts(expected: String) -> String {
+    expected
         .replace("{host}", &horch_core::project_notes::host_line(None))
         .replace("{project_facts}", "(No project facts recorded.)")
 }
 
-fn fleet18_worker_message_blocks(mut expected: String) -> String {
-    let was = r####"Communication and lifecycle (the `horch` command is on your PATH; these are
-"####;
-    let now = r####"== Project knowledge ==
+const FLEET18_WORKER: &[(&str, &str)] = &[
+    (
+        r####"Communication and lifecycle (the `horch` command is on your PATH; these are
+"####,
+        r####"== Project knowledge ==
 Host: {host}
 Project facts:
 {project_facts}
 Record a reusable fact with: horch note --fact "<fact>".
 
 Communication and lifecycle (the `horch` command is on your PATH; these are
-"####;
-    assert_eq!(
-        expected.matches(was).count(),
-        1,
-        "sanctioned block preimage missing"
-    );
-    expected = expected.replace(was, now);
-    let was = r####"- horch tell orchestrator "[r-1] <message>" - report results, ask questions.
-"####;
-    let now = r####"- horch tell orchestrator "[r-1] <message>" - ask questions or send NOTE: updates.
-"####;
-    assert_eq!(
-        expected.matches(was).count(),
-        1,
-        "sanctioned block preimage missing"
-    );
-    expected = expected.replace(was, now);
-    let was = r####"- If you are blocked or need clarification, ask via `horch tell`, then end your
+"####,
+    ),
+    (
+        r####"- horch tell orchestrator "[r-1] <message>" - report results, ask questions.
+"####,
+        r####"- horch tell orchestrator "[r-1] <message>" - ask questions or send NOTE: updates.
+"####,
+    ),
+    (
+        r####"- If you are blocked or need clarification, ask via `horch tell`, then end your
   turn. The reply arrives as your next message. Do not poll, sleep, or call a
   wait tool to wait for it. Never shut down while your question is unanswered.
-"####;
-    let now = r####"- Send QUESTION: with a recommended option. If the decision is reversible,
+"####,
+        r####"- Send QUESTION: with a recommended option. If the decision is reversible,
   continue with that option and say so. If it is not reversible, say so,
   do independent work meanwhile, then end your turn. Never shut down with
   an unanswered question. Do not sleep, poll, or call a wait tool for it.
-"####;
-    assert_eq!(expected.matches(was).count(), 1);
-    expected = expected.replace(was, now);
-    let anchor = r####"- When your assigned work is TRULY complete - results reported, nothing
-"####;
-    let addition = r####"- On a permission denial, do not retry. Send BLOCKED: with the exact command
+"####,
+    ),
+    (
+        r####"- When your assigned work is TRULY complete - results reported, nothing
+"####,
+        r####"- On a permission denial, do not retry. Send BLOCKED: with the exact command
   and why you need it.
-"####;
-    assert_eq!(expected.matches(anchor).count(), 1);
-    expected = expected.replace(anchor, &format!("{addition}{anchor}"));
-    let anchor = r####"- When your assigned work is TRULY complete - results reported, nothing
-"####;
-    let addition = r####"- Long commands may run in the background. Record
+- Long commands may run in the background. Record
   horch ledger progress "waiting: <what>" (or horch note "waiting: <what>"
   outside a ledger run), then end your turn. Never sleep or tail in a loop.
-"####;
-    assert_eq!(expected.matches(anchor).count(), 1);
-    expected = expected.replace(anchor, &format!("{addition}{anchor}"));
-    let anchor = r####"- When your assigned work is TRULY complete - results reported, nothing
-"####;
-    let addition = r####"- Before horch ledger finish (or horch done outside a ledger run), check
+- Before horch ledger finish (or horch done outside a ledger run), check
   every ticket step and every Own: file. Name anything not done in the summary.
-"####;
-    assert_eq!(expected.matches(anchor).count(), 1);
-    expected = expected.replace(anchor, &format!("{addition}{anchor}"));
-    let anchor = r####"- When your assigned work is TRULY complete - results reported, nothing
-"####;
-    let addition = r####"- If a read has a [crushed] note, read that file again with cat before you act.
-"####;
-    assert_eq!(expected.matches(anchor).count(), 1);
-    expected = expected.replace(anchor, &format!("{addition}{anchor}"));
-    let anchor = r####"- When your assigned work is TRULY complete - results reported, nothing
-"####;
-    let addition = r####"- If horch tell fails, run it 1 more time. If it fails again, run
+- If a read has a [crushed] note, read that file again with cat before you act.
+- If horch tell fails, run it 1 more time. If it fails again, run
   horch note "<the same message>", then end your turn.
-"####;
-    assert_eq!(expected.matches(anchor).count(), 1);
-    expected.replace(anchor, &format!("{addition}{anchor}"))
-}
-
-fn fleet18_worker_rule_blocks(mut expected: String) -> String {
-    let was = r####"- horch ledger worktree new <name> - make your worktree when the claim says
+- When your assigned work is TRULY complete - results reported, nothing
+"####,
+    ),
+    (
+        r####"- horch ledger worktree new <name> - make your worktree when the claim says
   so. Work and commit there.
-"####;
-    let now = r####"- horch ledger worktree new <name> [--from <ref>] - make your worktree.
+"####,
+        r####"- horch ledger worktree new <name> [--from <ref>] - make your worktree.
   Work and commit there. The ledger records the ref as its base.
 - horch ledger worktree scratch <name> - make recorded throwaway work.
   Scratch worktrees never need to land and do not block finish or done.
 - horch ledger worktree drop <name> --reason "<why>" [--keep-branch] - drop
   work that will not land. Keep the branch to preserve unpublished commits.
-"####;
-    assert_eq!(
-        expected.matches(was).count(),
-        1,
-        "sanctioned block preimage missing"
-    );
-    expected = expected.replace(was, now);
-    let was = r####"- Do not use subagents, the Agent tool, or background tasks. Do all the
+"####,
+    ),
+    (
+        r####"- Do not use subagents, the Agent tool, or background tasks. Do all the
   work in this session. Propose a split with "QUESTION:" to the
   orchestrator, then end your turn.
-"####;
-    let now = r####"- Do not use subagents or the Agent tool. Do all work in this session.
+"####,
+        r####"- Do not use subagents or the Agent tool. Do all work in this session.
   Propose a split with QUESTION: and a recommended option.
-"####;
-    assert_eq!(
-        expected.matches(was).count(),
-        1,
-        "sanctioned block preimage missing"
-    );
-    expected = expected.replace(was, now);
-    let was = r####"- To make a worktree, run: horch worktree new <name>. Work in the path that
-"####;
-    let now = r####"- Never put git worktree add in a plan. Use the horch worktree commands.
+"####,
+    ),
+    (
+        r####"- To make a worktree, run: horch worktree new <name>. Work in the path that
+"####,
+        r####"- Never put git worktree add in a plan. Use the horch worktree commands.
 - To make a worktree, run: horch worktree new <name>. Work in the path that
-"####;
-    assert_eq!(
-        expected.matches(was).count(),
-        1,
-        "sanctioned block preimage missing"
-    );
-    expected = expected.replace(was, now);
-    let was = r####"  [r-1] DONE: The report is at ai_docs/reports/x.md. I changed 2 files. Tests pass: 14 of 14. Nothing is uncommitted.
-"####;
-    let now = r####"  [r-1] NOTE: The report is at ai_docs/reports/x.md. I changed 2 files. Tests pass: 14 of 14. Nothing is uncommitted.
-"####;
-    assert_eq!(
-        expected.matches(was).count(),
-        1,
-        "sanctioned block preimage missing"
-    );
-    expected = expected.replace(was, now);
-    let was = r####"  checks is stopped, and its task goes to another worker.
-"####;
-    let now = r####"  checks is stopped, and its task goes to another worker.
+"####,
+    ),
+    (
+        r####"  [r-1] DONE: The report is at ai_docs/reports/x.md. I changed 2 files. Tests pass: 14 of 14. Nothing is uncommitted.
+"####,
+        r####"  [r-1] NOTE: The report is at ai_docs/reports/x.md. I changed 2 files. Tests pass: 14 of 14. Nothing is uncommitted.
+"####,
+    ),
+    (
+        r####"  checks is stopped, and its task goes to another worker.
+"####,
+        r####"  checks is stopped, and its task goes to another worker.
 - horch ledger status, horch ledger show <task> and horch ledger steps -
   read the run board, 1 task, and the finish steps of your task.
 - Run each horch ledger command alone. Do not add a pipe, ";", "&&" or a
   redirect. Read its exit code from the tool result. In a Codex sandbox,
   only a horch ledger command that is the whole command reaches the ledger.
-"####;
-    assert_eq!(
-        expected.matches(was).count(),
-        1,
-        "sanctioned block preimage missing"
-    );
-    expected = expected.replace(was, now);
-    let was = r####"== Worktrees ==
-"####;
-    let now = r####"== Network ==
+"####,
+    ),
+    (
+        r####"== Worktrees ==
+"####,
+        r####"== Network ==
 - Use the network only for the task: package installs, downloads, and API
   calls that the task names.
 - Do not send project code, secrets, or environment values to any host.
@@ -1055,60 +984,38 @@ fn fleet18_worker_rule_blocks(mut expected: String) -> String {
   not do it. Send QUESTION: to the orchestrator.
 
 == Worktrees ==
-"####;
-    assert_eq!(
-        expected.matches(was).count(),
-        1,
-        "sanctioned block preimage missing"
-    );
-    expected = expected.replace(was, now);
-    let was = r####"== Worktrees ==
+"####,
+    ),
+    (
+        r####"== Worktrees ==
 - Work in the shared checkout unless your plan tells you to use a worktree.
-"####;
-    let now = r####"== Worktrees ==
+"####,
+        r####"== Worktrees ==
 - In a ledger run, follow the claim. Use only horch ledger worktree new.
   horch ledger finish lands that worktree. The rest of this section applies
   only outside a ledger run.
 - Work in the shared checkout unless your plan tells you to use a worktree.
-"####;
-    assert_eq!(
-        expected.matches(was).count(),
-        1,
-        "sanctioned block preimage missing"
-    );
-    expected.replace(was, now)
-}
+"####,
+    ),
+];
 
-fn fleet18_orchestrator_blocks(expected: String) -> String {
-    fleet18_orchestrator_done_blocks(fleet18_orchestrator_plan_blocks(expected))
-        .replace("{host}", &horch_core::project_notes::host_line(None))
-        .replace("{project_facts}", "(No project facts recorded.)")
-}
-
-fn fleet18_orchestrator_plan_blocks(mut expected: String) -> String {
-    let was = r####"  horch assign sonnet-1 "Read and follow ai_docs/plans/x.md. Edit only the files that the plan names. Send DONE: when the tests pass."
-"####;
-    let now = r####"  horch assign sonnet-1 "Read and follow ai_docs/plans/x.md. Edit only the files that the plan names. Run horch done when the task is complete."
-"####;
-    assert_eq!(
-        expected.matches(was).count(),
-        1,
-        "sanctioned block preimage missing"
-    );
-    expected = expected.replace(was, now);
-    let was = r####"  horch sessions                 read the ledger (do this BEFORE spawning)
-"####;
-    let now = r####"  horch sessions                 read prior summaries outside a ledger run
-"####;
-    assert_eq!(
-        expected.matches(was).count(),
-        1,
-        "sanctioned block preimage missing"
-    );
-    expected = expected.replace(was, now);
-    let was = r####"== Core loop ==
-"####;
-    let now = r####"== Decisions and verification ==
+const FLEET18_ORCHESTRATOR: &[(&str, &str)] = &[
+    (
+        r####"  horch assign sonnet-1 "Read and follow ai_docs/plans/x.md. Edit only the files that the plan names. Send DONE: when the tests pass."
+"####,
+        r####"  horch assign sonnet-1 "Read and follow ai_docs/plans/x.md. Edit only the files that the plan names. Run horch done when the task is complete."
+"####,
+    ),
+    (
+        r####"  horch sessions                 read the ledger (do this BEFORE spawning)
+"####,
+        r####"  horch sessions                 read prior summaries outside a ledger run
+"####,
+    ),
+    (
+        r####"== Core loop ==
+"####,
+        r####"== Decisions and verification ==
 Keep ai_docs/plans/<run-slug>/decisions.md in the run's local plan folder.
 Record each operator decision, its reason, and rejected options when decided.
 Read it before you propose a design. Record reusable facts with horch note --fact.
@@ -1121,87 +1028,55 @@ Never put git worktree add in a plan. Use horch ledger worktree new --from,
 scratch, or drop --reason instead.
 
 == Core loop ==
-"####;
-    assert_eq!(
-        expected.matches(was).count(),
-        1,
-        "sanctioned block preimage missing"
-    );
-    expected = expected.replace(was, now);
-    let was = r####"2. Read horch sessions. Carry its summaries and gotchas into your plans.
-"####;
-    let now = r####"2. Before planning, check horch ledger status for other active runs, spawn
+"####,
+    ),
+    (
+        r####"2. Read horch sessions. Carry its summaries and gotchas into your plans.
+"####,
+        r####"2. Before planning, check horch ledger status for other active runs, spawn
    notes for live orchestrators, and open PRs. Read prior summaries as needed.
-"####;
-    assert_eq!(
-        expected.matches(was).count(),
-        1,
-        "sanctioned block preimage missing"
-    );
-    expected = expected.replace(was, now);
-    let was = r####"   worker waits. To see what a pane shows, run `herdr pane read <id>`. Never
-"####;
-    let now = r####"   worker waits. Use horch inbox and horch peek (or ledger show/events).
+"####,
+    ),
+    (
+        r####"   worker waits. To see what a pane shows, run `herdr pane read <id>`. Never
+"####,
+        r####"   worker waits. Use horch inbox and horch peek (or ledger show/events).
    Never build pane-reading loops, cron jobs or monitors. Never
-"####;
-    assert_eq!(
-        expected.matches(was).count(),
-        1,
-        "sanctioned block preimage missing"
-    );
-    expected.replace(was, now)
-}
-
-fn fleet18_orchestrator_done_blocks(mut expected: String) -> String {
-    let was = r####"7. On "DONE:", verify the work yourself before you build on it. Run the
+"####,
+    ),
+    (
+        r####"7. On "DONE:", verify the work yourself before you build on it. Run the
    tests the plan names. Read the diff.
-"####;
-    let now = r####"7. On DONE, read horch ledger steps T-<n> and the diff. Do not re-run tests.
+"####,
+        r####"7. On DONE, read horch ledger steps T-<n> and the diff. Do not re-run tests.
    Delegate 1 full gate on the run branch to 1 worker before the PR merges.
-"####;
-    assert_eq!(
-        expected.matches(was).count(),
-        1,
-        "sanctioned block preimage missing"
-    );
-    expected = expected.replace(was, now);
-    let was = r####"10. Before you report done, run horch worktree list. Land or reassign
+"####,
+    ),
+    (
+        r####"10. Before you report done, run horch worktree list. Land or reassign
     every claim that is open or unlanded. A DONE line with "UNLANDED:"
-"####;
-    let now = r####"10. Before you report done, read horch worktree list. Delegate landing and
+"####,
+        r####"10. Before you report done, read horch worktree list. Delegate landing and
     cleanup of every open claim to a worker. A DONE line with "UNLANDED:"
-"####;
-    assert_eq!(
-        expected.matches(was).count(),
-        1,
-        "sanctioned block preimage missing"
-    );
-    expected = expected.replace(was, now);
-    let was = r####"horch sessions before every spawn decision.
-"####;
-    let now = r####"horch ledger plan-workers in a ledger run; use horch sessions otherwise.
-"####;
-    assert_eq!(
-        expected.matches(was).count(),
-        1,
-        "sanctioned block preimage missing"
-    );
-    expected = expected.replace(was, now);
-    let was = r####"  with the operator: what was meant to land, and what is still worth doing.
-"####;
-    let now = r####"  with the operator: what was meant to land, and what is still worth doing.
+"####,
+    ),
+    (
+        r####"horch sessions before every spawn decision.
+"####,
+        r####"horch ledger plan-workers in a ledger run; use horch sessions otherwise.
+"####,
+    ),
+    (
+        r####"  with the operator: what was meant to land, and what is still worth doing.
+"####,
+        r####"  with the operator: what was meant to land, and what is still worth doing.
 - The worktree-steward pane decides about parked worktrees with the
   operator. horch fleet starts it when parked worktrees exist. Do not run
   horch worktree triage yourself. A parked worktree with no decision keeps
   horch ledger run close from closing the run.
-"####;
-    assert_eq!(
-        expected.matches(was).count(),
-        1,
-        "sanctioned block preimage missing"
-    );
-    expected.replace(was, now)
-}
+"####,
+    ),
+];
 
 #[test]
 fn codex_capability_descriptions_are_sanctioned() {
@@ -1282,17 +1157,16 @@ fn cms_blocks(mut expected: String, blocks: &[(&str, &str)]) -> String {
     expected
 }
 
-fn trf_46_worker_blocks(mut expected: String, idle: bool) -> String {
-    let blocks: &[(&str, &str, &str)] = &[
-        (
-            "body",
-            r###"You are worker 'r-1' in a herdr multi-agent fleet workspace. An
+const TRF_46_WORKER: &[(&str, &str, &str)] = &[
+    (
+        "body",
+        r###"You are worker 'r-1' in a herdr multi-agent fleet workspace. An
 orchestrator (a separate agent session) runs in another pane and assigns you
 tasks by typing into your terminal via `horch tell` - treat any such incoming
 line as an instruction from the orchestrator, not from your human operator.
 
 "###,
-            r###"You are worker 'r-1' in a herdr multi-agent fleet workspace. An
+        r###"You are worker 'r-1' in a herdr multi-agent fleet workspace. An
 orchestrator (a separate agent session) runs in another pane and sends you
 instructions by typing into your terminal via `horch tell` - treat any such
 incoming line as an instruction from the orchestrator, not from your human
@@ -1300,21 +1174,21 @@ operator. An answer to your question arrives as
 "[orchestrator re #<id>] <text>".
 
 "###,
-        ),
-        (
-            "body",
-            r###"- horch tell orchestrator "[r-1] <message>" - ask questions or send NOTE: updates.
+    ),
+    (
+        "body",
+        r###"- horch tell orchestrator "[r-1] <message>" - ask questions or send NOTE: updates.
 - horch note "<short update>" - record milestones in the shared session
   ledger while you work, so the orchestrator can see what this session is
 "###,
-            r###"- horch tell orchestrator "[r-1] <message>" - ask questions or send NOTE: updates.
+        r###"- horch tell orchestrator "[r-1] <message>" - ask questions or send NOTE: updates.
 - horch ledger progress "<milestone>" - record each milestone in the task
   ledger while you work, so the orchestrator can see what this session is
 "###,
-        ),
-        (
-            "body",
-            r###"- Long commands may run in the background. Record
+    ),
+    (
+        "body",
+        r###"- Long commands may run in the background. Record
   horch ledger progress "waiting: <what>" (or horch note "waiting: <what>"
   outside a ledger run), then end your turn. Never sleep or tail in a loop.
 - Before horch ledger finish (or horch done outside a ledger run), check
@@ -1324,7 +1198,7 @@ operator. An answer to your question arrives as
   horch note "<the same message>", then end your turn.
 - When your assigned work is TRULY complete - results reported, nothing
 "###,
-            r###"- Long commands may run in the background. Record
+        r###"- Long commands may run in the background. Record
   horch ledger progress "waiting: <what>", then end your turn. Never sleep
   or tail in a loop.
 - Before horch ledger finish, check every ticket step and every Own: file.
@@ -1338,16 +1212,16 @@ operator. An answer to your question arrives as
   it. horch refuses that migration, and this rule explains the refusal.
 - When your assigned work is TRULY complete - results reported, nothing
 "###,
-        ),
-        (
-            "body",
-            r###"work. These commands are on your PATH:
+    ),
+    (
+        "body",
+        r###"work. These commands are on your PATH:
 - horch ledger claim - take your task. Read the ticket file it prints in
   full and follow it exactly. If it prints that there is no task for you,
   send the line it prints, then end your turn.
 - If the claim lists earlier attempts, read each transcript in chunks
 "###,
-            r###"work. These commands are on your PATH:
+        r###"work. These commands are on your PATH:
 - horch ledger claim - take your task. It prints the ticket snapshot, then
   the ticket path. The snapshot is your ticket: read it in full and follow
   it exactly. Read the file only for context. If it prints that there is
@@ -1359,16 +1233,16 @@ operator. An answer to your question arrives as
   each other skill of your persona only when a step matches it.
 - If the claim lists earlier attempts, read each transcript in chunks
 "###,
-        ),
-        (
-            "body",
-            r###"  longest timeout of your shell tool, because a check can take minutes.
+    ),
+    (
+        "body",
+        r###"  longest timeout of your shell tool, because a check can take minutes.
 - When code-sweep queues reviewer tasks, end your turn. horch tells you when
   the reviews are in. Fix each Critical and Important finding, or answer an
   Important finding in the answers file it names.
 - When complexity-sweep names functions, use the complexity-sweep skill to
 "###,
-            r###"  longest timeout of your shell tool, because a check can take minutes.
+        r###"  longest timeout of your shell tool, because a check can take minutes.
 - When code-sweep queues reviewer tasks, end your turn. horch spawns the
   reviewers and tells you when the reviews are in. Fix each Critical and
   Important finding, or answer an Important finding with 1 line
@@ -1377,13 +1251,13 @@ operator. An answer to your question arrives as
   none is 0, light is 1, full is at most 3.
 - When complexity-sweep names functions, use the complexity-sweep skill to
 "###,
-        ),
-        (
-            "body",
-            r###"  does the same for a ledger task.
+    ),
+    (
+        "body",
+        r###"  does the same for a ledger task.
 - Never stop a process by a name or a pattern. Never run pkill or killall.
 "###,
-            r###"  does the same for a ledger task.
+        r###"  does the same for a ledger task.
 - horch ledger handoff <absolute path> - hand your task to a fresh worker.
   Write the handoff file first. Your session ends, and the task goes back
   to the queue first with your worktree. The next claim prints
@@ -1391,10 +1265,10 @@ operator. An answer to your question arrives as
   horch line tells you to.
 - Never stop a process by a name or a pattern. Never run pkill or killall.
 "###,
-        ),
-        (
-            "body",
-            r###"== Scope ==
+    ),
+    (
+        "body",
+        r###"== Scope ==
 - Read the plan file in full before you act.
 - Edit only the files the plan names.
 - Report what you notice outside your scope in your horch done summary. Do
@@ -1402,7 +1276,7 @@ operator. An answer to your question arrives as
 - Never run horch spawn or horch assign unless the plan grants it.
 - Do not use subagents or the Agent tool. Do all work in this session.
 "###,
-            r###"== Scope ==
+        r###"== Scope ==
 - Read your ticket in full before you act.
 - Edit only the files the ticket names.
 - Report what you notice outside your scope in your horch done summary. Do
@@ -1410,32 +1284,32 @@ operator. An answer to your question arrives as
 - Never run horch spawn unless the ticket grants it.
 - Do not use subagents or the Agent tool. Do all work in this session.
 "###,
-        ),
-        (
-            "body",
-            r###"  only outside a ledger run.
+    ),
+    (
+        "body",
+        r###"  only outside a ledger run.
 - Work in the shared checkout unless your plan tells you to use a worktree.
 - Never put git worktree add in a plan. Use the horch worktree commands.
 "###,
-            r###"  only outside a ledger run.
+        r###"  only outside a ledger run.
 - Work in the shared checkout unless your ticket tells you to use a worktree.
 - Never put git worktree add in a plan. Use the horch worktree commands.
 "###,
-        ),
-        (
-            "body",
-            r###"- You land your own work. Do not wait for the orchestrator to merge it.
+    ),
+    (
+        "body",
+        r###"- You land your own work. Do not wait for the orchestrator to merge it.
   Run: horch worktree land --check "<the check command of your plan>".
   It rebases your branch on the branch that it came from, runs the check,
 "###,
-            r###"- You land your own work. Do not wait for the orchestrator to merge it.
+        r###"- You land your own work. Do not wait for the orchestrator to merge it.
   Run: horch worktree land --check "<the check command of your ticket>".
   It rebases your branch on the branch that it came from, runs the check,
 "###,
-        ),
-        (
-            "body",
-            r###"A line that starts "NOTE: Your context is" asks you to prepare:
+    ),
+    (
+        "body",
+        r###"A line that starts "NOTE: Your context is" asks you to prepare:
 1. Finish the current plan step and its check. Do not stop during an
    edit, a build or a test run. If you wait for an answer, go on at once.
 2. Load the horch:handoff skill. Write your handoff file.
@@ -1443,7 +1317,7 @@ operator. An answer to your question arrives as
    If horch note fails, go on to step 4.
 4. Send: horch tell orchestrator "[r-1] NOTE: COMPACT-READY ai_docs/handoffs/r-1-whats-next.md"
 "###,
-            r###"A line that starts "NOTE: Your context is" asks you to prepare:
+        r###"A line that starts "NOTE: Your context is" asks you to prepare:
 1. Finish the current ticket step and its check. Do not stop during an
    edit, a build or a test run. If you wait for an answer, go on at once.
 2. Load the horch:handoff skill. Write your handoff file.
@@ -1451,16 +1325,16 @@ operator. An answer to your question arrives as
    If horch ledger progress fails, go on to step 4.
 4. Send: horch tell orchestrator "[r-1] NOTE: COMPACT-READY ai_docs/handoffs/r-1-whats-next.md"
 "###,
-        ),
-        (
-            "body",
-            r###"   tells you to read the handoff file, or the orchestrator tells you to
+    ),
+    (
+        "body",
+        r###"   tells you to read the handoff file, or the orchestrator tells you to
    run horch done. Follow that line.
 If horch note prints a line that starts "NOTE: Context warning", do
 steps 2 to 5 at once. That horch note call is your stopping point.
 
 "###,
-            r###"   tells you to read the handoff file, or the orchestrator tells you to
+        r###"   tells you to read the handoff file, or the orchestrator tells you to
    run horch ledger handoff. Follow that line.
 If horch ledger progress prints a line that starts
 "NOTE: Context warning", do steps 2 to 5 at once. That call is your
@@ -1481,24 +1355,24 @@ horch context shows your row state with an id. Do this for each id:
   cannot read your context. Nothing to do.
 
 "###,
-        ),
-        (
-            "body",
-            r###"- your role, r-1, and your report target, the orchestrator;
+    ),
+    (
+        "body",
+        r###"- your role, r-1, and your report target, the orchestrator;
 - the plan or brief path from your task;
 - your handoff file, ai_docs/handoffs/r-1-whats-next.md;
 "###,
-            r###"- your role, r-1, and your report target, the orchestrator;
+        r###"- your role, r-1, and your report target, the orchestrator;
 - your task id and your ticket path;
 - your handoff file, ai_docs/handoffs/r-1-whats-next.md;
 "###,
-        ),
-        (
-            "body",
-            r###"- When complexity-sweep names functions, use the complexity-sweep skill to
+    ),
+    (
+        "body",
+        r###"- When complexity-sweep names functions, use the complexity-sweep skill to
   reduce their complexity. Commit, then run finish again.
 "###,
-            r###"- horch ledger complexity - print every complexity-sweep finding of your
+        r###"- horch ledger complexity - print every complexity-sweep finding of your
   change. Before the first horch ledger finish, run it and fix every finding.
 - After complexity-sweep fails, read the full evidence file it names, or run
   horch ledger complexity. Do not fix only the findings that finish displays.
@@ -1511,15 +1385,17 @@ horch context shows your row state with an id. Do this for each id:
 - Use the complexity-sweep skill to reduce complexity. Commit, then run
   finish again.
 "###,
-        ),
-        (
-            "idle",
-            r###"You have no task yet. Send: horch tell orchestrator "[r-1] ready"
+    ),
+    (
+        "idle",
+        r###"You have no task yet. Send: horch tell orchestrator "[r-1] ready"
 Then end your turn. Your first assignment arrives as your next message."###,
-            r###"You have no task yet. Send: horch tell orchestrator "[r-1] ready"
+        r###"You have no task yet. Send: horch tell orchestrator "[r-1] ready"
 Then end your turn. Your first instruction arrives as your next message."###,
-        ),
-    ];
+    ),
+];
+
+fn tagged_blocks(mut expected: String, blocks: &[(&str, &str, &str)], idle: bool) -> String {
     for (tag, old, new) in blocks {
         if *tag == "idle" && !idle {
             continue;
@@ -1527,7 +1403,33 @@ Then end your turn. Your first instruction arrives as your next message."###,
         assert_eq!(expected.matches(old).count(), 1, "{old}");
         expected = expected.replace(old, new);
     }
-    cms_blocks(expected, CMS_WORKER)
+    expected
+}
+
+fn trf_46_worker_blocks(expected: String, idle: bool) -> String {
+    cms_blocks(tagged_blocks(expected, TRF_46_WORKER, idle), CMS_WORKER)
+}
+
+fn telemetry_ui_orchestrator_block(expected: String) -> String {
+    let tight = "If your own pool becomes tight, write a handoff with horch:handoff and tell the operator.\n";
+    let url = "Run horch telemetry url to get the address of the local telemetry web page.\n";
+    assert_eq!(
+        expected.matches(tight).count(),
+        1,
+        "sanctioned block preimage missing"
+    );
+    expected.replace(tight, &format!("{tight}{url}"))
+}
+
+fn telemetry_ui_worker_block(expected: String) -> String {
+    let spawn = "- Never run horch spawn unless the ticket grants it.\n";
+    let quota = "- Never run horch quota set or horch quota clear. The operator sets usage.\n";
+    assert_eq!(
+        expected.matches(spawn).count(),
+        1,
+        "sanctioned block preimage missing"
+    );
+    expected.replace(spawn, &format!("{spawn}{quota}"))
 }
 
 fn heartbeat_blocks(expected: String) -> String {
@@ -1572,7 +1474,7 @@ End each turn with the counts: done, running, queued, not started.
         .replace(close_the_run, &format!("{absent}{close_the_run}"))
 }
 
-const TRF_46_ORCHESTRATOR_BLOCKS: &[(&str, &str, &str)] = &[
+const TRF_46_ORCHESTRATOR: &[(&str, &str, &str)] = &[
     (
         "body",
         r###"reach a worker by terminal text injection via these commands (on your PATH):
@@ -2130,15 +2032,11 @@ Both writers run on Gemini 4 Argon (the google pool) and fall back to opus
     ),
 ];
 
-fn trf_46_orchestrator_blocks(mut expected: String, idle: bool) -> String {
-    for (tag, old, new) in TRF_46_ORCHESTRATOR_BLOCKS {
-        if *tag == "idle" && !idle {
-            continue;
-        }
-        assert_eq!(expected.matches(old).count(), 1, "{old}");
-        expected = expected.replace(old, new);
-    }
-    cms_blocks(expected, CMS_ORCHESTRATOR)
+fn trf_46_orchestrator_blocks(expected: String, idle: bool) -> String {
+    cms_blocks(
+        tagged_blocks(expected, TRF_46_ORCHESTRATOR, idle),
+        CMS_ORCHESTRATOR,
+    )
 }
 
 #[test]

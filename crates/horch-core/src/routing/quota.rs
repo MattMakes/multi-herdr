@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use crate::clock;
 use crate::routing::policy::Policy;
+use crate::routing::quota_override::OverrideHold;
 use crate::telemetry::QuotaSignal;
 
 pub const POOL_CLAUDE: &str = "claude";
@@ -27,6 +28,16 @@ pub struct Window {
     pub used: f64,
     #[serde(default)]
     pub resets_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probe_used: Option<f64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub manual: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub override_hold: Option<OverrideHold>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub override_set_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub override_note: Option<String>,
 }
 
 pub fn window_name(minutes: u64) -> String {
@@ -45,6 +56,11 @@ impl Window {
             scope_model: scope.map(|s| s.to_ascii_lowercase()),
             used,
             resets_at,
+            probe_used: None,
+            manual: false,
+            override_hold: None,
+            override_set_at: None,
+            override_note: None,
         }
     }
 
@@ -64,6 +80,11 @@ impl Window {
             Some(r) if r <= now => 0.0,
             _ => self.used,
         }
+    }
+
+    pub fn shown_pct(&self, now: DateTime<Utc>) -> String {
+        let marker = if self.manual { " (manual)" } else { "" };
+        format!("{}{marker}", pct(self.used_at(now)))
     }
 
     pub(crate) fn left_h(&self, now: DateTime<Utc>) -> Option<f64> {
@@ -150,6 +171,14 @@ pub struct PoolReading {
     pub models: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub probed_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manual_state: Option<State>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manual_state_hold: Option<OverrideHold>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manual_state_note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manual_state_set_at: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -427,7 +456,8 @@ impl QuotaView {
     fn assess_reading(&self, pool: &str, scope: Option<&str>, r: &PoolReading) -> Assessment {
         let rules = Rules::new(self, pool, scope, r);
         rules
-            .full_window()
+            .forced_state()
+            .or_else(|| rules.full_window())
             .or_else(|| rules.refused())
             .or_else(|| rules.usage_barred())
             .or_else(|| rules.keyless_pool())
@@ -502,11 +532,32 @@ impl<'a> Rules<'a> {
     }
 
     fn describe(&self, w: &Window) -> String {
-        let mut s = format!("{} {}", w.label(), pct(w.used_at(self.view.now)));
+        let mut s = format!("{} {}", w.label(), w.shown_pct(self.view.now));
         if let Some(at) = &w.resets_at {
             s.push_str(&format!(", resets {at}"));
         }
         s
+    }
+
+    fn forced_state(&self) -> Option<Assessment> {
+        let state = self.r.manual_state?;
+        let headroom = match state {
+            State::Exhausted => Some(0.0),
+            State::Tight | State::Ok => self.headroom,
+            _ => return None,
+        };
+        let note = self
+            .r
+            .manual_state_note
+            .as_ref()
+            .map(|n| format!(": {n}"))
+            .unwrap_or_default();
+        Some(self.out(
+            state,
+            format!("manual override ({state}){note}"),
+            None,
+            headroom,
+        ))
     }
 
     fn full_window(&self) -> Option<Assessment> {
@@ -549,8 +600,10 @@ impl<'a> Rules<'a> {
     }
 
     fn keyless_pool(&self) -> Option<Assessment> {
+        let manual = self.windows.iter().any(|w| w.manual);
         match self.pool {
-            POOL_ZEN => Some(self.zen_state()),
+            POOL_ZEN => Some(self.zen_state()).filter(|a| !manual || a.state == State::Cooling),
+            POOL_LOCAL if manual => None,
             POOL_LOCAL => Some(self.out(State::Ok, "pi and ollama answer".into(), None, None)),
             _ => None,
         }
@@ -586,6 +639,7 @@ impl<'a> Rules<'a> {
     fn soft_limit(&self, scope: Option<&str>) -> Assessment {
         let now = self.view.now;
         let fresh = self.view.from_override
+            || self.worst.is_some_and(|w| w.manual)
             || self
                 .r
                 .observed_at

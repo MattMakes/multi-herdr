@@ -145,6 +145,9 @@ pub struct Settings {
     pub update_cooldown_days: u32,
     pub faults: Faults,
     pub browser: BrowserSettings,
+    pub telemetry_port: Option<u16>,
+    pub browser_bin: Option<PathBuf>,
+    pub invoked_by: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -377,6 +380,10 @@ impl RuntimeContext {
                 .unwrap_or(crate::harness::cooldown::DEFAULT_DAYS),
             faults: Faults::parse(env.var("HORCH_FAULT").as_deref()),
             browser: BrowserSettings::from_env(env),
+            telemetry_port: nonempty("HORCH_TELEMETRY_PORT")
+                .and_then(|port| port.parse::<u16>().ok()),
+            browser_bin: nonempty_path(env, "HORCH_BROWSER_BIN"),
+            invoked_by: nonempty("HORCH_INVOKED_BY"),
         };
 
         Ok(RuntimeContext {
@@ -514,7 +521,7 @@ mod tests {
     }
 
     #[test]
-    fn arc_05_context_from_map_env() {
+    fn arc_05_context_from_map_env_paths_and_herdr() {
         let ctx = RuntimeContext::from_env(&full_env()).unwrap();
 
         assert_eq!(ctx.paths.cwd, Some(PathBuf::from("/cwd")));
@@ -527,6 +534,11 @@ mod tests {
 
         assert_eq!(ctx.herdr.workspace.as_ref().unwrap().as_str(), "w7");
         assert_eq!(ctx.herdr.pane.as_ref().unwrap().as_str(), "p_2");
+    }
+
+    #[test]
+    fn arc_05_context_from_map_env() {
+        let ctx = RuntimeContext::from_env(&full_env()).unwrap();
 
         assert_eq!(ctx.bins.roster_override, Some(PathBuf::from("/roster")));
         assert_eq!(
@@ -548,6 +560,11 @@ mod tests {
             PathBuf::from("/fake/HORCH_HERDR_APP_BIN")
         );
         assert_eq!(ctx.bins.overrides.env_pairs().len(), 12);
+    }
+
+    #[test]
+    fn arc_05_context_from_map_env_settings() {
+        let ctx = RuntimeContext::from_env(&full_env()).unwrap();
 
         let s = &ctx.settings;
         assert_eq!(s.now, crate::clock::parse("2026-09-28T18:00:00Z"));
@@ -561,6 +578,11 @@ mod tests {
         assert_eq!(s.tell_grace, Some(Duration::ZERO));
         assert_eq!(s.spawn_wait, Some(Duration::from_millis(1500)));
         assert!(s.faults.has("after-append") && s.faults.has("abort-after-append"));
+    }
+
+    #[test]
+    fn arc_05_context_from_map_env_inherited() {
+        let ctx = RuntimeContext::from_env(&full_env()).unwrap();
 
         let i = &ctx.inherited;
         assert_eq!(i.home_var, Some(OsString::from("/home/a")));
@@ -574,12 +596,20 @@ mod tests {
         assert_eq!(i.hostname.as_deref(), Some("box"));
         assert_eq!(i.herdr_session.as_deref(), Some("s"));
         assert_eq!(i.herdr_socket_path, Some(PathBuf::from("/herdr.sock")));
+    }
+
+    #[test]
+    fn arc_05_context_from_map_env_worker() {
+        let ctx = RuntimeContext::from_env(&full_env()).unwrap();
 
         let w = ctx.worker.as_ref().unwrap();
         assert_eq!(w.role.as_deref(), Some("sonnet-1"));
         assert_eq!(w.record_id.as_deref(), Some("r1"));
         assert_eq!(w.task.as_deref(), Some("t"));
+    }
 
+    #[test]
+    fn arc_05_context_from_map_env_defaults() {
         let ctx = RuntimeContext::from_env(&MapEnv::default()).unwrap();
         assert_eq!(ctx.paths.cwd, None);
         assert_eq!(ctx.paths.project_dir, None);
@@ -668,6 +698,36 @@ mod tests {
         assert_eq!(days(Some("")), 7);
         assert_eq!(days(Some("-1")), 7);
         assert_eq!(days(Some("a week")), 7);
+    }
+
+    #[test]
+    fn the_telemetry_ui_settings_read_their_variables() {
+        let read = |port: &str, browser: &str, by: &str| {
+            let env = MapEnv::new("/")
+                .with("HORCH_TELEMETRY_PORT", port)
+                .with("HORCH_BROWSER_BIN", browser)
+                .with("HORCH_INVOKED_BY", by);
+            let s = RuntimeContext::from_env(&env).unwrap().settings;
+            (s.telemetry_port, s.browser_bin, s.invoked_by)
+        };
+        assert_eq!(
+            read("4690", "/bin/fake-browser", "horch"),
+            (
+                Some(4690),
+                Some(PathBuf::from("/bin/fake-browser")),
+                Some("horch".to_string())
+            )
+        );
+        assert_eq!(read("0", "", "").0, Some(0));
+        for bad in ["", "soon", "-1", "65536"] {
+            assert_eq!(read(bad, "", ""), (None, None, None), "{bad:?}");
+        }
+        let unset = RuntimeContext::from_env(&MapEnv::new("/"))
+            .unwrap()
+            .settings;
+        assert_eq!(unset.telemetry_port, None);
+        assert_eq!(unset.browser_bin, None);
+        assert_eq!(unset.invoked_by, None);
     }
 
     #[test]

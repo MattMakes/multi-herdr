@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Observatory · horch telemetry</title>
+<link rel="stylesheet" href="/assets/styles.css">
+<script type="module" src="/assets/app.js"></script>
+</head>
+<body>
+<header>
+  <div class="shell">
+    <div class="mast">
+      <div class="brand">
+        <svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><circle cx="18" cy="18" r="13" stroke="currentColor"/><ellipse cx="18" cy="18" rx="17" ry="6" transform="rotate(-38 18 18)" stroke="currentColor"/><circle cx="18" cy="18" r="3" fill="currentColor"/></svg>
+        <div><span>Observatory <small>by horch</small></span><span class="meta mast-summary" id="summary">Waiting for the collector</span></div>
+      </div>
+      <nav aria-label="Telemetry views" id="nav"></nav>
+      <div class="connection">
+        <span class="meta" id="server-url"></span>
+        <span class="live meta reconnecting" id="status" role="status">reconnecting…</span>
+        <button id="refresh" data-command="refresh" data-tip="Ask the collector for a tick and a fresh quota probe now (r)">Refresh</button>
+        <button id="theme" data-command="theme" aria-label="Switch to light theme">Light</button>
+        <button id="help-button" data-command="help" aria-label="Keyboard shortcuts">?</button>
+      </div>
+    </div>
+    <div class="brush-wrap">
+      <div><strong>Time range</strong><div class="meta">Drag to select · UTC</div></div>
+      <div><div id="brush" tabindex="0" aria-label="Time brush. Use the arrow keys to move the selection by 1 day."></div><div class="brush-dates meta" id="brush-dates"></div></div>
+    </div>
+  </div>
+</header>
+<main>
+  <div class="filters" id="filters" role="group" aria-label="Global filters"></div>
+  <div id="view"></div>
+</main>
+<dialog id="drawer" aria-labelledby="drawer-title"></dialog>
+<dialog id="modal" aria-label="Dialog"></dialog>
+<dialog id="help" aria-labelledby="help-title"></dialog>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>

@@ -369,7 +369,7 @@ mod navigation {
         });
         let mut settings = config(&site.url("/"));
         settings.allow_urls = vec!["http://127.0.0.1/*".into(), "http://localhost/*".into()];
-        let Some(mut session) = Session::open(settings) else {
+        let Some(mut session) = Session::open_isolated(settings) else {
             return;
         };
         assert_eq!(session.state["history"]["index"], 0);
@@ -549,7 +549,7 @@ mod navigation {
             "/report.csv" => Reply::download("report.csv", "a,b\n1,2\n"),
             _ => Reply::not_found(),
         });
-        let Some(mut session) = Session::open(config(&site.url("/"))) else {
+        let Some(mut session) = Session::open_isolated(config(&site.url("/"))) else {
             return;
         };
         session.click_id("get");
@@ -672,7 +672,7 @@ mod actions {
             match request.path.as_str() {
             "/" => page(
                 "<button id=twice ondblclick=\"document.title = 'double'\">twice</button>\
-                 <button id=later onclick=\"setTimeout(() => { document.title = 'later'; }, 300)\">later</button>",
+                 <button id=later onclick=\"setTimeout(() => { document.title = 'later'; }, 2000)\">later</button>",
             ),
             _ => Reply::not_found(),
         }
@@ -687,11 +687,11 @@ mod actions {
         assert_eq!(session.title(), "double");
         session.click_id("later");
         assert_ne!(session.title(), "later");
-        session.apply(json!({"kind": "wait", "ms": 600}));
+        session.apply(json!({"kind": "wait", "ms": 3000}));
         assert_eq!(session.title(), "later");
         assert_eq!(
             session.state["last_action"],
-            json!({"kind": "wait", "ms": 600})
+            json!({"kind": "wait", "ms": 3000})
         );
         session.shutdown();
     }
@@ -949,7 +949,7 @@ mod setup {
         let site = Fixture::start(|_| page("<p>permissions</p>"));
         let mut settings = config(&site.url("/"));
         settings.grant_permissions = vec!["geolocation".into(), "clipboard-read-write".into()];
-        let Some(mut session) = Session::open(settings) else {
+        let Some(mut session) = Session::open_isolated(settings) else {
             return;
         };
         let state = session.eval(
@@ -999,7 +999,7 @@ mod setup {
             "scoped=xyz; Domain=localhost; Path=/".into(),
         ];
         settings.allow_urls = vec!["http://127.0.0.1/*".into(), "http://localhost/*".into()];
-        let Some(mut session) = Session::open(settings) else {
+        let Some(mut session) = Session::open_isolated(settings) else {
             return;
         };
         let first = site.requests_to("/").pop().unwrap();
@@ -1190,6 +1190,7 @@ mod setup {
         if crate::support::chrome().is_none() {
             return;
         }
+        let _slot = crate::support::OwnedSlot::take();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         drop(listener);
@@ -1404,7 +1405,9 @@ mod external {
         assert!(session.url().ends_with("/next"));
         session.shutdown();
         assert!(external.is_running());
-        assert_eq!(external.page_urls(), vec![site.url("/next")]);
+        external.wait_for_pages("the attached page to rest on /next", |urls| {
+            urls == [site.url("/next")]
+        });
         let loads = site.requests_to("/next").len();
         let Some(session) = Session::open(settings) else {
             return;
@@ -1430,10 +1433,12 @@ mod external {
             return;
         };
         assert_eq!(session.url(), site.url("/"));
-        assert_eq!(external.page_urls().len(), before.len() + 1);
+        external.wait_for_pages("the created page to be listed", |urls| {
+            urls.len() == before.len() + 1
+        });
         session.shutdown();
         assert!(external.is_running());
-        assert_eq!(external.page_urls(), before);
+        external.wait_for_pages("the created page to be closed", |urls| urls == before);
     }
 
     #[test]

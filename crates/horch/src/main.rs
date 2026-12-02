@@ -436,7 +436,10 @@ enum MeasureCommand {
     },
 
     /// The usage pools (claude, codex, opencode-zen, google, local) and their state.
+    #[command(args_conflicts_with_subcommands = true)]
     Quota {
+        #[command(subcommand)]
+        command: Option<cmd::quotacmd::QuotaCommand>,
         #[arg(long)]
         json: bool,
         /// Probe now, when no collector is live and the reading is stale.
@@ -706,6 +709,12 @@ enum TelemetrySub {
     /// Open the collector in its own herdr workspace, unless one is live.
     /// Never focuses, moves or splits an existing pane.
     Ensure,
+    /// Print the address of the live telemetry web page. Exit 1 when no
+    /// collector serves it.
+    Url,
+    /// Open the telemetry web page in the browser, and start the collector
+    /// first when none is live.
+    Open,
     /// Run exactly one collector tick, with no screen. Exit 2 when a live
     /// collector holds the lock.
     Collect {
@@ -1144,9 +1153,11 @@ impl MeasureCommand {
             MeasureCommand::AgentList { json, no_probe } => {
                 done(cmd::agentlist::agent_list(ctx, json, no_probe))
             }
-            MeasureCommand::Quota { json, refresh } => {
-                done(cmd::quotacmd::quota(ctx, json, refresh))
-            }
+            MeasureCommand::Quota {
+                command,
+                json,
+                refresh,
+            } => done(cmd::quotacmd::run(ctx, command, json, refresh)),
             MeasureCommand::Route {
                 teammate,
                 json,
@@ -1330,6 +1341,8 @@ fn telemetry_command(
     let command = match command {
         None => T::Run,
         Some(TelemetrySub::Ensure) => T::Ensure,
+        Some(TelemetrySub::Url) => T::Url,
+        Some(TelemetrySub::Open) => T::Open,
         Some(TelemetrySub::Collect { once: false }) => anyhow::bail!(
             "`horch telemetry collect` needs --once; the long-running \
              collector is plain `horch telemetry`"
