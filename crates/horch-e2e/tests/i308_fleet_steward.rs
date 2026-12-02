@@ -123,6 +123,25 @@ fn a_fleet_with_an_abandoned_worktree_spawns_the_worktree_steward() {
 }
 
 #[test]
+fn a_fleet_with_a_worktree_in_the_root_of_a_pane_spawns_the_worktree_steward() {
+    let h = harness("i308-outside-steward");
+    let path = h.root.join("horch-worktrees/0a1b2c3d/left");
+    let text = path.to_string_lossy().into_owned();
+    git(&h, &h.project, &["worktree", "add", "-b", "left", &text]);
+
+    let said = fleet(&h);
+
+    assert!(
+        said.contains("1 parked worktrees: starting the worktree steward"),
+        "{said}"
+    );
+    let listed: serde_json::Value =
+        serde_json::from_str(&ok(&h, &["worktree", "triage", "--json"])).unwrap();
+    assert_eq!(listed["rows"][0]["name"], "0a1b2c3d/left", "{listed:#}");
+    assert!(path.exists());
+}
+
+#[test]
 fn an_exhausted_claude_pool_starts_no_codex_steward() {
     let mut h = harness("i308-no-codex-steward");
     h.set(

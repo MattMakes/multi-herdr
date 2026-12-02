@@ -62,6 +62,7 @@ open first.
 | `execution` | executions: model, the session record (`horch sessions`) and its store in the `session_records` table, spawn plan, the spawn service, lifecycle (`done`) | `crates/horch-core/src/execution/service.rs`, `crates/horch-core/src/execution/store.rs` |
 | `messaging` | the worker brief, the mailbox and message delivery | `crates/horch-core/src/messaging/brief.rs`, `crates/horch-core/src/messaging/mailbox.rs` |
 | `project_notes` | durable project facts (`horch note --fact`) and the host line of every brief | `crates/horch-core/src/project_notes.rs` |
+| `review` | the operator review: the notes file, the blob hash, the slug, target and round resolver, and the key state machine | `crates/horch-core/src/review/notes.rs`, `crates/horch-core/src/review/session/mod.rs` |
 | `taskledger` | the SQLite task ledger (`horch ledger`): runs, tasks, claims, workers, the watchdog, the finish steps, deterministic stop, the import of old JSON ledgers, the worktree triage of parked worktrees (`taskledger/triage/`) | `crates/horch-core/src/taskledger/mod.rs`, `crates/horch-core/src/taskledger/finish/mod.rs` |
 | `compaction` | context windows, thresholds, row states and the compaction job | `crates/horch-core/src/compaction/policy.rs`, `crates/horch-core/src/compaction/job.rs` |
 | `workspace` | the `PaneHost` handle (`herdr` and `hc` + `herdr-app` clients), bounded CLI command runner, spawn placement, layout, tiling and balancing | `crates/horch-core/src/workspace/host.rs`, `crates/horch-core/src/workspace/herdr.rs`, `crates/horch-core/src/workspace/hc.rs`, `crates/horch-core/src/workspace/exec.rs`, `crates/horch-core/src/workspace/place.rs`, `crates/horch-core/src/workspace/tile.rs` |
@@ -102,12 +103,14 @@ in `harness/capabilities.rs`.
 | `quotacmd.rs` | `horch quota` |
 | `recipes.rs` | `horch fleet`, `horch orchestration`, `horch pane-launch` (hidden) |
 | `restore.rs` | herdr's agent session restore: the restored pane's identity, and the warning in `fleet` and `doctor` |
+| `review/` | `horch review` |
 | `route.rs` | `horch route` |
 | `selfupdate.rs` | `horch self-update`, and the stale-version warning at boot |
 | `skillscmd.rs` | `horch skills` |
 | `smoke.rs` | `horch smoke messaging`, `fleet`, `tile` |
 | `spawn.rs` | `horch spawn` |
 | `taskledger.rs` | `horch ledger` (the SQLite task ledger): every subcommand except `legacy` |
+| `taskledger_broker.rs` | `horch ledger commit`, `rebase-continue`, `rebase-abort`, and `worktree new` and `drop` in a pane with a git broker |
 | `taskledger_complexity.rs` | `horch ledger complexity`: every complexity-sweep finding of the change before finish, or of this worktree against main without a claimed task |
 | `taskledger_finish.rs` | `horch ledger finish`: the finish steps in the foreground or detached, and the mail with the result of a detached finish |
 | `taskledger_spawn.rs` | the task-ledger side of `horch spawn`: the worker row and its id in the brief |

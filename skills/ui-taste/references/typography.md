@@ -2,6 +2,8 @@
 
 Type carries the design. Wrong type cannot be saved by anything else on the page.
 
+A guide id `<category>/<name>` below is a guide of the skill `web-platform-guides`, in `skills/web-platform-guides/references/<category>.md`.
+
 ## Rules
 
 - **A pairing, not one font.** One display face and one body face. A third face (an "outlier") is allowed for one role only, in at most two places: the wordmark and a hero figure, or code. Same family at different weights is one family. Mono counts as a family when it appears outside code. A single-family page is allowed only when the single face is the idea (a true terminal or poster aesthetic).
@@ -13,10 +15,10 @@ Type carries the design. Wrong type cannot be saved by anything else on the page
 - **Roman headings.** No italic headings and no italic emphasis word inside a heading. Italic is for emphasis in body paragraphs.
 - **Real punctuation.** `“ ” ‘ ’ …`, en dash for ranges, non-breaking space before units (`10 kg`).
 - **Numbers.** `font-variant-numeric: tabular-nums` on tables, prices, stats, and timers.
-- **Loading.** `font-display: swap`; load only the weights you use; never synthesized bold or italic. Use the framework font loader (`next/font`, `@fontsource/*`) or self-hosted `@font-face` in production. Match fallback metrics (`size-adjust`, `ascent-override`) to limit layout shift.
+- **Loading.** `font-display: swap`; load only the weights you use; never synthesized bold or italic. Use the framework font loader (`next/font`, `@fontsource/*`) or self-hosted `@font-face` in production. Match the fallback with a numeric `font-size-adjust` to limit layout shift; the `size-adjust` and `ascent-override` descriptors are for browsers without it (`visual-design/visually-stable-font-fallbacks`).
 - **Floors.** Body 16 px. Nothing below 12 px. No all-caps paragraphs. No justified text without hyphenation.
 - **Semantic order.** `h1` then `h2` then `h3`; style freely, but do not skip levels.
-- **Wrapping.** `text-wrap: balance` on headings and `text-wrap: pretty` on short paragraphs to avoid one-word last lines.
+- **Wrapping.** `text-wrap: balance` on short headings without a visible box, and `text-wrap: pretty` on paragraphs of 3 lines or more, to avoid one-word last lines. Neither on all elements (`visual-design/improve-text-layout-and-legibility`).
 
 ## Choosing faces
 
@@ -67,7 +69,7 @@ A 1.25 scale from 16 px, as tokens:
 }
 ```
 
-Keep the display maximum at or below 5.5rem (88 px), 6rem for heavy poster themes. Only a single word or short number of 12 characters or less goes larger.
+Keep the display maximum at or below 5.5rem (88 px), 6rem for heavy poster themes. The `clamp()` maximum is at most 2.5 times its minimum, and its middle value has a font-relative part, never `vw` alone, so text still zooms to 200% (`visual-design/typography`). Only a single word or short number of 12 characters or less goes larger.
 
 ## Hero headline sizing
 

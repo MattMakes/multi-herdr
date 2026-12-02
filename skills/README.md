@@ -166,6 +166,14 @@ These skills are own text. They belong to no phase; the Rust seats name them, as
 | --- | --- |
 | [ui-prop-tester](ui-prop-tester/SKILL.md) | own text |
 
+## Web platform skill
+
+`web-platform-guides` is own text. It gives short guides on native HTML, CSS and browser APIs in `references/`, 1 file for each category, with an index; a worker finds a guide with the index or `rg`, with no tool and no network. It belongs to no phase; `frontend-developer`, `landing-page-builder`, `motion-engineer` and `design-critic` name it under `skills`.
+
+| Skill | Kind |
+| --- | --- |
+| [web-platform-guides](web-platform-guides/SKILL.md) | own text |
+
 ## Unreal Engine skills
 
 These skills belong to no phase; an Unreal Engine teammate attaches them by name. `ue-project-context` is adapted: its interview becomes `[unknown]` markers and one `QUESTION:` to the orchestrator. The 3 own-text skills are written in this repository. `blender-ue-pipeline` is for the Blender teammate that hands assets to the Unreal teammates; it is checked against the Blender 5.2 API and the Unreal Engine 5.8 FBX pipeline docs. `blender-modeling`, `blender-rigging` and `blender-baking` are own text for the same teammate: they cover building the asset that `blender-ue-pipeline` exports, and every helper function in their references was run against the `bpy` 5.0.1 module.

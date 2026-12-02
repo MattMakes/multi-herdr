@@ -161,6 +161,12 @@ enum MessagingCommand {
         peek: bool,
     },
 
+    /// Print a truncated message in full, in a pane with horch_access: report.
+    Message {
+        /// The file that the truncated message names.
+        file: std::path::PathBuf,
+    },
+
     /// Read the last lines of a registered role's pane without typing.
     Peek {
         role: String,
@@ -571,6 +577,12 @@ enum ToolCommand {
         check: bool,
     },
 
+    /// Review a spec or a ticket map in this terminal: add notes to line
+    /// ranges, finish as approved, annotated or dismissed, write the notes
+    /// file, and tell the orchestrator.
+    #[command(override_usage = "horch review <FILE> [--slug <SLUG>] [--target <spec|map>]")]
+    Review(cmd::review::ReviewArgs),
+
     /// Self-verifying checks of the machinery. Run these after installing.
     Smoke {
         #[command(subcommand)]
@@ -836,6 +848,9 @@ impl Command {
                 to: role,
                 text: joined(&message),
             }),
+            Command::Messaging(MessagingCommand::Message { file }) => Some(Request::Message {
+                name: file.file_name()?.to_str()?.to_string(),
+            }),
             Command::Session(SessionCommand::Done {
                 unlanded: None,
                 summary,
@@ -946,6 +961,10 @@ impl MessagingCommand {
             MessagingCommand::Inbox { roles, peek } => {
                 done(cmd::messaging::inbox(ctx, roles, peek))
             }
+            MessagingCommand::Message { file } => done(Err(anyhow::anyhow!(
+                "horch message works only in a pane with horch_access: report; read {}",
+                file.display()
+            ))),
             MessagingCommand::Peek { role, lines } => done(cmd::messaging::peek(ctx, &role, lines)),
             MessagingCommand::Note { text, fact } => note_command(ctx, &joined(&text), fact),
         }
@@ -1170,6 +1189,7 @@ impl ToolCommand {
             ToolCommand::Doctor { clean } => done(cmd::doctor::doctor(ctx, clean)),
             ToolCommand::Install { dir } => done(cmd::install::install(ctx, dir.as_deref())),
             ToolCommand::SelfUpdate { check } => cmd::selfupdate::self_update(ctx, check),
+            ToolCommand::Review(args) => cmd::review::review(ctx, &args),
             ToolCommand::Smoke { command } => cmd::smoke::run(ctx, command),
             ToolCommand::Worker { role } => cmd::worker::worker(ctx, &role),
             ToolCommand::PaneLaunch {
@@ -1328,7 +1348,7 @@ mod tests {
         let log = seen.clone();
         let exec: Box<report::Executor> = Box::new(move |r: &Request| {
             log.lock().unwrap().push(r.clone());
-            Ok(())
+            Ok(None)
         });
         let _server =
             report::Server::start(path.clone(), Some("orchestrator".into()), exec).unwrap();
@@ -1370,6 +1390,23 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn report_mode_sends_only_the_file_name_of_a_message() {
+        use horch_core::messaging::report::Request;
+        for given in ["m-1.md", "/state/messages/w1/m-1.md", "../../m-1.md"] {
+            let cli = Cli::try_parse_from(["horch", "message", given]).unwrap();
+            assert_eq!(
+                cli.command.report_request(),
+                Some(Request::Message {
+                    name: "m-1.md".into()
+                }),
+                "{given}"
+            );
+        }
+        let cli = Cli::try_parse_from(["horch", "message", "/"]).unwrap();
+        assert_eq!(cli.command.report_request(), None);
     }
 
     #[cfg(unix)]
@@ -1662,6 +1699,7 @@ mod tests {
             ("update", false),
             ("tell", false),
             ("inbox", false),
+            ("message", false),
             ("peek", false),
             ("note", false),
             ("context", false),
@@ -1687,6 +1725,7 @@ mod tests {
             ("doctor", false),
             ("install", false),
             ("self-update", false),
+            ("review", false),
             ("smoke", false),
             ("worker", true),
             ("pane-launch", true),

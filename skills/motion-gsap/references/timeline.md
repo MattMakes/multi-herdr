@@ -72,7 +72,7 @@ Do not put a `scrollTrigger` on a nested child. Only a top-level timeline or twe
 
 `play()`, `pause()`, `resume()`, `reverse()`, `restart()`, `seek(time | label)`, `time(2)`, `progress(0.5)`, `timeScale(2)`, `kill()`, `revert()`.
 
-For a toggle (menu open and close), build one paused timeline and call `play()` or `reverse()`; do not create a new timeline on each click.
+For a toggle (menu open and close), build one paused timeline and call `play()` or `reverse()`; do not create a new timeline on each click. The timeline adds motion only. State, focus and dismissal come from a popover or `<dialog>`: guides `ui-components/menu` in `skills/web-platform-guides/references/ui-components.md` and `ui-behaviors/declarative-dialog-popover-control` in `skills/web-platform-guides/references/ui-behaviors.md`.
 
 ```javascript
 const menu = gsap.timeline({ paused: true })

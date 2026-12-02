@@ -32,10 +32,14 @@ pub fn report_mode(socket: &std::path::Path, request: Option<report::Request>) -
     let Some(request) = request else {
         bail!(
             "this pane has horch_access: report. Only `horch ledger progress <text>`, \
-             `horch tell <report target> <text>` and `horch done <summary>` work here"
+             `horch tell <report target> <text>`, `horch message <file>` and \
+             `horch done <summary>` work here"
         );
     };
-    report::send(socket, &request)
+    if let Some(text) = report::send(socket, &request)? {
+        output::println(&text);
+    }
+    Ok(())
 }
 
 pub fn tell(ctx: &RuntimeContext, role: &str, text: &str) -> Result<()> {

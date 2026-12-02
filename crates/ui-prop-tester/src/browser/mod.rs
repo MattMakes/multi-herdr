@@ -730,6 +730,25 @@ impl BrowserDriver {
         Ok(())
     }
 
+    fn close_created_target(&mut self, timeout: Duration) {
+        let deadline = Instant::now() + timeout;
+        let closing = self.cdp.call_within(
+            None,
+            "Target.closeTarget",
+            json!({"targetId": self.target_id}),
+            timeout,
+        );
+        if closing.is_err() {
+            return;
+        }
+        while let Some(event) = self.cdp.next_event(deadline) {
+            let target = event.params.get("targetId").and_then(Value::as_str);
+            if event.method == "Target.targetDestroyed" && target == Some(&self.target_id) {
+                return;
+            }
+        }
+    }
+
     fn release(&mut self) {
         if self.shut_down {
             return;
@@ -749,12 +768,7 @@ impl BrowserDriver {
             let session = self.session.clone();
             let short = Duration::from_secs(5);
             if self.created_target {
-                let _ = self.cdp.call_within(
-                    None,
-                    "Target.closeTarget",
-                    json!({"targetId": self.target_id}),
-                    short,
-                );
+                self.close_created_target(short);
             } else {
                 for method in [
                     "Fetch.disable",

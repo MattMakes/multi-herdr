@@ -102,8 +102,10 @@ Every family has a base name (same as `.out`), `.in`, `.out` and `.inOut`:
 A hover or toggle that calls `reverse()` should feel the same both ways: set `easeReverse: true`. GSAP eases the remaining distance from wherever the playhead turned, also inside a reversed timeline.
 
 ```javascript
-const open = gsap.to(".menu", { height: "auto", duration: 0.4, ease: "power2.out", easeReverse: true, paused: true });
+const open = gsap.fromTo(".menu", { yPercent: -10, autoAlpha: 0 }, { yPercent: 0, autoAlpha: 1, duration: 0.4, ease: "power2.out", easeReverse: true, paused: true });
 ```
+
+For a panel that opens to the height of its content, use CSS, not a `height: "auto"` tween: guide `css/animate-to-intrinsic-sizes` in `skills/web-platform-guides/references/css.md`.
 
 Use only these names. For any other curve, register CustomEase (see `plugins.md`):
 

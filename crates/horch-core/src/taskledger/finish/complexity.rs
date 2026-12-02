@@ -371,9 +371,11 @@ fn analyse_rust(
     Ok(Ok(clippy_violations(&json, &root, dir)))
 }
 
-fn rust_starts(dir: &Path, files: &[String]) -> BTreeMap<String, Vec<u64>> {
+fn rust_starts<'a>(
+    dir: &Path,
+    files: impl Iterator<Item = &'a String>,
+) -> BTreeMap<String, Vec<u64>> {
     files
-        .iter()
         .map(|f| {
             let text = std::fs::read_to_string(dir.join(f)).unwrap_or_default();
             (f.clone(), fn_starts(&text))
@@ -652,13 +654,14 @@ pub fn rust_violations(
 ) -> Result<std::result::Result<RustFindings, Outcome>> {
     let mut found = Vec::new();
     let mut evidence = Vec::new();
-    for (i, (krate, files)) in crates.iter().enumerate() {
+    let starts = rust_starts(dir, changed.keys());
+    for (i, krate) in crates.keys().enumerate() {
         let path = clippy_evidence(evidence_dir, seq, i);
         let group = match analyse_rust(krate, dir, &path)? {
             Ok(group) => group,
             Err(failed) => return Ok(Err(failed)),
         };
-        for v in keep_changed(group, &rust_starts(dir, files), changed) {
+        for v in keep_changed(group, &starts, changed) {
             push_new(&mut found, v);
         }
         evidence.push(path);
@@ -991,6 +994,80 @@ pub fn tangled(v: &[u32]) -> u32 {
             out.note
                 .contains("src/lib.rs:5 tangled cognitiveComplexity=5 (max 2)"),
             "{out:?}"
+        );
+    }
+
+    const LATER: &str = "
+pub fn later(x: u32) -> u32 {
+    x + 1
+}
+";
+
+    const WORKSPACE: &str = "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n";
+
+    fn write_crate(d: &Path, name: &str, lib: &str) {
+        std::fs::create_dir_all(d.join(name).join("src")).unwrap();
+        std::fs::write(
+            d.join(name).join("Cargo.toml"),
+            format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        )
+        .unwrap();
+        std::fs::write(d.join(name).join("src/lib.rs"), lib).unwrap();
+    }
+
+    fn two_crate_repo() -> (tempfile::TempDir, Git) {
+        let (dir, git) = crate_repo();
+        let d = dir.path();
+        std::fs::remove_dir_all(d.join("src")).unwrap();
+        std::fs::write(d.join("Cargo.toml"), WORKSPACE).unwrap();
+        write_crate(d, "a", &format!("{LIB}{LATER}"));
+        write_crate(d, "b", LATER);
+        commit(&git, d);
+        git.run(d, &["update-ref", "refs/heads/base", "HEAD"])
+            .unwrap();
+        (dir, git)
+    }
+
+    fn replace_in(git: &Git, d: &Path, file: &str, old: &str, new: &str) {
+        let text = std::fs::read_to_string(d.join(file)).unwrap();
+        assert!(text.contains(old), "{file} has no {old}");
+        std::fs::write(d.join(file), text.replace(old, new)).unwrap();
+        commit(git, d);
+    }
+
+    fn judge_two_crates(git: &Git, d: &Path) -> Vec<(String, String)> {
+        let names = git.run(d, &["diff", "--name-only", "base...HEAD"]).unwrap();
+        let crates = rust_crates(&names, d);
+        assert_eq!(crates.len(), 2, "{crates:?}");
+        let diff = git.run(d, &["diff", "-U0", "base...HEAD", "--"]).unwrap();
+        let (found, evidence) = rust_violations(d, &crates, &changed_lines(&diff), d, 0)
+            .unwrap()
+            .expect("clippy runs");
+        assert_eq!(evidence.len(), 2, "{evidence:?}");
+        found
+            .into_iter()
+            .map(|v| (v.file_path, v.function_name))
+            .collect()
+    }
+
+    #[test]
+    fn t_42_a_second_crate_run_does_not_blame_an_unchanged_function() {
+        let (dir, git) = two_crate_repo();
+        let d = dir.path();
+        replace_in(&git, d, "b/src/lib.rs", "x + 1", "x + 2");
+        replace_in(
+            &git,
+            d,
+            "a/src/lib.rs",
+            "pub fn later(x: u32) -> u32 {\n    x + 1",
+            "pub fn later(x: u32) -> u32 {\n    x + 3",
+        );
+        assert_eq!(judge_two_crates(&git, d), Vec::new());
+
+        replace_in(&git, d, "a/src/lib.rs", "n += 1", "n += 2");
+        assert_eq!(
+            judge_two_crates(&git, d),
+            vec![("a/src/lib.rs".to_string(), "tangled".to_string())]
         );
     }
 

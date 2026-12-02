@@ -2,6 +2,8 @@
 
 Detect the version before you write config: Tailwind v4 has `@import "tailwindcss"` in CSS and usually no `tailwind.config.*`; v3 has `@tailwind base;` and a config file. shadcn/ui projects have `components.json`. Follow what the project already uses; do not migrate versions as a side effect.
 
+A guide id `<category>/<name>` below is a guide of the skill `web-platform-guides`, in `skills/web-platform-guides/references/<category>.md`.
+
 ## Tailwind v4 (CSS-first)
 
 Semantic variables live in `:root` and `.dark`; `@theme inline` maps them to utilities. This is the current shadcn/ui layout.
@@ -11,6 +13,7 @@ Semantic variables live in `:root` and `.dark`; `@theme inline` maps them to uti
 @custom-variant dark (&:is(.dark *));
 
 :root {
+  color-scheme: light;
   --radius: 0.625rem;
   --background: oklch(1 0 0);            --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);                  --card-foreground: oklch(0.145 0 0);
@@ -24,6 +27,7 @@ Semantic variables live in `:root` and `.dark`; `@theme inline` maps them to uti
   --ring: oklch(0.708 0 0);
 }
 .dark {
+  color-scheme: dark;
   --background: oklch(0.145 0 0);        --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);              --card-foreground: oklch(0.985 0 0);
   --primary: oklch(0.922 0 0);           --primary-foreground: oklch(0.205 0 0);
@@ -52,6 +56,7 @@ Semantic variables live in `:root` and `.dark`; `@theme inline` maps them to uti
 }
 ```
 
+- Set `color-scheme` with each theme, so that native controls and scrollbars follow it (`visual-design/dark-mode`).
 - `@theme inline` keeps the `var()` reference, so `.dark` overrides reach the utilities.
 - Plain `@theme` (no `inline`) creates new primitives: `--color-brand-500: oklch(...)` gives `bg-brand-500`. Use it for primitive ramps and custom scales (`--spacing-section: 6rem`, `--breakpoint-3xl: 120rem`, `--shadow-card: ...`).
 - Measure the defaults too. In the neutral set above, `muted-foreground` on `background` is 4.74:1 (pass) but on `muted` it is 4.35:1 (fails for normal text); `input` against `background` is 1.26:1 and `ring` is 2.58:1 (both below 3:1). Darken `muted-foreground` to about `oklch(0.5 0 0)`, and darken `input` and `ring` when the field boundary or the focus ring must meet 3:1. Measure again after every change.
@@ -92,7 +97,7 @@ Do not mix channel values and full color values in one project.
 - Extend variants in the component, not with ad-hoc classes at call sites:
 
 ```tsx
-const buttonVariants = cva("inline-flex items-center justify-center gap-2 rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50", {
+const buttonVariants = cva("inline-flex items-center justify-center gap-2 rounded-md text-sm font-medium transition-colors outline-ring focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50", {
   variants: {
     variant: {
       default: "bg-primary text-primary-foreground hover:bg-primary/90",
@@ -108,12 +113,13 @@ const buttonVariants = cva("inline-flex items-center justify-center gap-2 rounde
 });
 ```
 
+- Focus is an `outline` with an offset. A `ring-*` utility is a box-shadow, which goes away in forced colors (`accessibility/accessibility`). Tailwind v3 also needs `focus-visible:outline`.
 - Use `className` with `cn()` for one-off layout (margin, width), not for color or radius overrides.
 - Compound components (`Card`, `CardHeader`, `CardContent`) over one component with many props.
-- Pick the right primitive: `Dialog` for modal content, `AlertDialog` for destructive confirmation, `Sheet` for side panels, `Popover` for contextual content, `DropdownMenu` for action lists, `Tooltip` for hints (one `TooltipProvider` at the app root), `Command` for search palettes, `Toaster` (Sonner) once in the root layout.
+- Pick the right primitive: `Dialog` for modal content, `AlertDialog` for destructive confirmation, `Sheet` for side panels, `Popover` for contextual content, `DropdownMenu` for action lists, `Tooltip` for hints (one `TooltipProvider` at the app root), `Command` for search palettes, `Toaster` (Sonner) once in the root layout. Where the project does not have the primitive, use the native element before you add one (`ui-components/dialog`, `ui-components/accordion`).
 - Forms: the current pattern is `Field`, `FieldLabel`, `FieldDescription`, `FieldError` with React Hook Form `Controller` or TanStack Form; older projects use `Form`, `FormField`, `FormItem`, `FormMessage`. Follow the one the repo has.
 - Component base: shadcn supports Radix primitives and other bases (Base UI, React Aria). `asChild` exists only on Radix components; Base UI uses `render`. Check `components.json` before you compose.
-- Install `next-themes` (Next.js) or a small script for class-based dark mode.
+- Dark mode follows the system first. For a manual choice, use the `next-themes` package (Next.js) or a small inline script for class-based dark mode.
 
 ## Radix behavior you get for free (do not rebuild)
 
@@ -129,13 +135,15 @@ Do not override generated ARIA attributes. Do add names: an icon-only `SelectTri
 
 ## Dark mode toggle
 
+Offer light, dark and system. Store no value for system. Read `ui-components/dark-mode-toggle` for the `storage` and system-change listeners.
+
 ```tsx
 // Next.js: <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
 // Put suppressHydrationWarning on <html>.
 ```
 
 ```js
-// Without a library: run before first paint to avoid a flash
+// Without a library: an inline script in <head>, before first paint, to avoid a flash
 const t = localStorage.theme;
 const dark = t === "dark" || (!t && matchMedia("(prefers-color-scheme: dark)").matches);
 document.documentElement.classList.toggle("dark", dark);
@@ -147,25 +155,18 @@ Multiple brand themes: scope semantic overrides with `[data-theme="x"] { --prima
 
 - Mobile first: base classes for small screens, then `sm` 640, `md` 768, `lg` 1024, `xl` 1280, `2xl` 1536. Use 2 or 3 breakpoints per element.
 - Container: `mx-auto max-w-7xl px-4 sm:px-6 lg:px-8`. Text measure: `max-w-prose` (65ch).
-- Use container queries (`@container`, `@md:`) for components that live in variable-width slots.
+- Use container queries (`@container`, `@md:`) for components that live in variable-width slots. The container is a wrapper, not the styled element (`css/size-aware-styling`).
 - Full-height sections: `min-h-dvh`, not `h-screen`.
 - Use grid for two-dimensional layout, flex for one row or column. Do not compute columns with `calc()` percentages.
-- `motion-safe:` and `motion-reduce:` variants gate animation. Combine with the global reduced-motion rule:
-
-```css
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
-}
-```
+- Gate each animation with `motion-safe:`. Where the state change needs a cue, give a `motion-reduce:` alternative such as an opacity fade. Add no global near-zero duration rule (`ui-behaviors/motion`).
 
 ## Fonts
 
 - Next.js: `next/font` with `variable: "--font-body"`, then reference the variable in the theme.
-- Elsewhere: self-host or load with `display=swap`, preload only the 1 or 2 critical files, and set a metric-matched fallback to limit layout shift.
+- Elsewhere: self-host or load with `display=swap`, preload only the 1 or 2 critical files with `crossorigin` (`performance/optimize-preload-priority`), and match the fallback with `font-size-adjust` to limit layout shift (`visual-design/visually-stable-font-fallbacks`).
 
 ## Checks
 
 - `grep -rn "dark:" src` in a token-driven project should find few hits: semantic tokens should make most `dark:` classes unnecessary.
 - `grep -rnE "bg-(red|blue|green|gray|slate|zinc)-[0-9]+" src/components` finds palette utilities that bypass semantic tokens.
-- `grep -rn "focus:outline-none" src | grep -v "focus-visible:ring"` finds removed focus rings.
+- `grep -rnE "outline-(none|hidden)" src | grep -v "focus-visible:outline-[0-9]"` finds removed focus outlines, also those that only a ring replaces.

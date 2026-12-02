@@ -382,6 +382,7 @@ fn t22_the_role_briefings_name_no_refused_horch_command() {
                 "{name}"
             );
             assert!(p.contains("horch tell <controller>"), "{name}");
+            assert!(p.contains("horch message <file>"), "{name}");
             assert!(p.contains("horch done \"<summary>\""), "{name}");
         }
     }
