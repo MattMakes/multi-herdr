@@ -104,14 +104,14 @@ const coolingText = reading => reading.cooling_until ? `cooling until ${shortDat
 const signalNote = reading => reading.no_signal ? 'no signal · public work only' : reading.reason ?? 'no reading';
 const emptyNote = reading => reading.error ?? signalNote(reading);
 
-function windowNote(reading, item, now) {
-  return [item.name, ...paceParts(item, now), ...scopedWindows(reading).map(scopedText)];
-}
+const worstScoped = reading => scopedWindows(reading).reduce(higher, null);
+const scopedPart = reading => worstScoped(reading) ? scopedText(worstScoped(reading)) : '';
+const windowNote = (item, now) => [item.name, ...paceParts(item, now)];
 
 function poolNote(reading, now) {
   const item = worstWindow(reading);
-  const parts = item ? windowNote(reading, item, now) : [emptyNote(reading)];
-  return [...parts, coolingText(reading), reading.manual_state_note ?? ''].filter(Boolean).join(' · ');
+  const parts = item ? windowNote(item, now) : [emptyNote(reading)];
+  return [...parts, scopedPart(reading), coolingText(reading), reading.manual_state_note ?? ''].filter(Boolean).join(' · ');
 }
 
 const manualPill = reading => isManual(reading) ? ' <span class="badge" data-tip="A manual override is active">manual</span>' : '';

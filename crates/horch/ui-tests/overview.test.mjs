@@ -259,6 +259,13 @@ test('a live pane with unpriced events stars its cost and today spend', () => {
   assert.match(html, /Spend today<\/small><strong[^>]*>\$7\.25\*</);
 });
 
+test('a pool with only scoped windows shows an empty gauge and its worst scoped window', () => {
+  const scopedOnly = { google: { state: 'ok', reason: 'scoped only', windows: [window('7d', 10080, 0.1, { scope_model: 'gemini' }), window('5h', 300, 0.4, { scope_model: 'argon' })] } };
+  const html = renderWith(NORMAL_DATA, {}, snapshotBody({ pools: scopedOnly }));
+  assert.match(html, /google · No quota signal/);
+  assert.match(html, /scoped only · 5h argon 40%</);
+});
+
 test('a pool that fills before its reset reports the run-out time', () => {
   const fast = { claude: { state: 'tight', windows: [window('5h', 300, 0.8, { resets_at: '2026-12-01T20:00:00Z' })] } };
   const html = renderWith(NORMAL_DATA, {}, snapshotBody({ pools: fast }));
