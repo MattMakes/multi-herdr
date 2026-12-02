@@ -2314,7 +2314,11 @@ mod tests {
             );
         }
         let r = Roster::builtin().unwrap();
-        for name in ["frontend-developer", "landing-page-builder", "motion-engineer"] {
+        for name in [
+            "frontend-developer",
+            "landing-page-builder",
+            "motion-engineer",
+        ] {
             let entry = browser_entry(name, "chrome-devtools");
             assert_eq!(entry["command"], "horch", "{name}: {entry}");
             assert_eq!(
