@@ -36,6 +36,24 @@ Severity: high = a feature does not work, medium = a spec row or a user flow is 
 | B12 | low | Pools | `Set usage` on `opencode-zen`. Choose `Custom`, type `3d`, value 12, `Save`. | The new window is labelled `4320m window` and `Resets —`. | Keep the label the operator typed (`3d`). | `crates/horch/ui/views/pools.js` (window label) |
 | B13 | low | All | Open `/` at 540 px. | The nav scrolls horizontally and `System` is cut at the edge (`Syst`) with no scroll cue. | All 6 views visible or an obvious scroll cue. | `crates/horch/ui/styles.css:94` |
 
+## Results of the fix ticket (T-25)
+
+Checked in the shared Chrome on a seeded scratch state at 390, 768, 1280 and 1440 px in both themes, with 0 CSP violations. Each result has a node test where a test can cover it.
+
+- B1: fixed. The Leaderboard column is `Cost share` (the `share` of `/api/breakdown`, row cost / total cost), and the Explore cost table has a `Cost share` column. The invocation share column is removed. Section 8.1 row 32 now passes.
+- B2: fixed. A modifier key down (`Shift`, `Control`, `Alt`, `Meta`, `CapsLock`) keeps the pending `g`. A real `g`, `Shift`+`S` chord opens System in the browser.
+- B3: fixed. The masthead is 1 row (72 px) at 1280 and 1440 px. The URL shows as `:<port>` with the full URL in a tooltip.
+- B4: partly fixed. Live panes fits at 1280 px with no scroll bar. Session records still scrolls (1371 px needed at 1440, 1326 px shown) after text clipping and tighter cells. Reason: the spec fixes its 13 columns and their order (`docs/specs/telemetry-ui.md` line 980). The Role column is now sticky and the table shows a right edge shadow when it scrolls.
+- B5: partly fixed. Overview notices group unread sessions by reason (1 row and a count for each reason) and show at most 10 rows with `Show all`. The page is 2,324 px tall at 1280 (was 10,123). Not fixed: the global filters on unread rows. Reason: `snapshot.unread[]` had no project, teammate or pool field. A Rust task added the fields, and a later UI task uses them.
+- B6: not fixed. Reason: `snapshot.unread[]` had no `last_event_at` and `/api/breakdown unpriced[]` had no time field. A Rust task added the fields, and a later UI task uses them. A grouped unread row shows the newest last event of a live pane in the group when one is known.
+- B7: fixed. The table shows the newest 48 time columns with the note `Showing the newest 48 of N time columns`. The Total covers all columns. The CSV keeps all columns.
+- B8: fixed. The CSV uses the table labels (project base names) for dimension values. Time bucket columns keep the exact ISO start time.
+- B9: fixed. The 6 KPI tiles take keyboard focus and show their definition on focus. A focused stream layer shows its tooltip.
+- B10: fixed in the UI. After a 403 on a POST, the page reads the new token from `/` and retries once. Verified: restart on the same port, `Refresh` gave 403, then 200, with no error toast.
+- B11: fixed. An epoch or missing reset time is unknown: `Resets —`, no `Reset passed`, no `1970` date. The duplicate `7d · gemini` and `7d · argon` windows are 2 scope models in the data, so both stay.
+- B12: fixed. A window name in minutes shows in whole days or hours (`4320m` shows as `3d`). `Resets —` stays when no reset time was set.
+- B13: fixed. At 540 px and below the nav is a 3-column grid, and all 6 views are visible at 390 px.
+
 Observation (not a finding): `POST /api/refresh` took 5.6 s and 6.8 s on the seeded state, so the button reads `Refreshing…` for about 6 s. The button state and the `r` shortcut are correct. A real fleet can differ.
 
 ## Checks from the ticket (steps 3 to 5)

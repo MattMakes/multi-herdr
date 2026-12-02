@@ -292,6 +292,32 @@ the fixes that the TUI removal needs.
 - Expected: draw the Actual line without dots, and mark only `Now` and the
   window start.
 
+## Results of the fix ticket (T-25)
+
+Checked in the shared Chrome on a seeded scratch state at 390, 768, 1280 and 1440 px in both themes, with 0 CSP violations. Each result has a node test where a test can cover it.
+
+- C1: fixed. Overview groups unread sessions by reason and shows at most 10 notice rows. System shows 20 unread rows and `Show all N`. Overview is 2,324 px tall at 1280 with the seed.
+- C2: fixed. A first load and a view change show the heading and `Loading <view>…`. A reload of the same view keeps the old content at reduced opacity.
+- C3: fixed. A failed load keeps the heading and intro, shows `Could not load <view>: <error>` and a `Retry` button. A failed drawer shows the same with its own `Retry`. No "not built" copy is left.
+- C4: fixed. Chart text renders at 12.8 px at every width (a `--text-scale` per chart from its viewBox and its shown width). A chart in a scroll box keeps a minimum width so the scale stays at most 1.5. Crowded axis labels are hidden. Bars, burn-down and calendar have gutters for the largest label. If a label still cannot fit, only that chart's text shrinks. Measured: 0 clipped labels and a 15 px line box (12.8 px text) on all charts at 390, 768, 1280 and 1440 px.
+- C5: fixed. The left gutter fits the widest axis label. The y axis scales to the 95th percentile x 1.25, and the highest point above it is labelled at the top. The x labels show seconds.
+- C6: fixed. Roster positions map to a palette order that spreads hues, so the 8 seed teammates get 8 distinct hue families. The view repaints when the roster in the snapshot changes, so the Overview legend and the Leaderboard always agree.
+- C7: fixed. A manual window plots the probe as Actual and draws the green step from the probe value to the override value at Now, with the tooltip `Manual override · <probe> → <override>`.
+- C8: fixed. 1 row at 1280 and 1440 px. The URL is `:<port>`.
+- C9: fixed. At 540 px and below the nav is a 3-column grid.
+- C10: fixed. Long text clips at 12ch with a tooltip, cells are tighter, and the Role column is sticky with an edge shadow. Cost and State stay in the spec order (`docs/specs/telemetry-ui.md` line 980).
+- C11: partly fixed. Sort headers, legend pills, text buttons, the `Top plan` chip and toast buttons are 44 px under `(pointer: coarse)`, and `?` is 44 px wide. Not fixed: the bars of the Teammate drawer trend chart. Reason: the bars sit a few px apart, so a 44 px hit area would overlap the next day. The same data is in the drawer tables.
+- C12: fixed. The note shows `<current> / <threshold> tokens`. When the current context is not read, it uses the last plotted point. `Context unreadable` shows only when no point exists.
+- C13: fixed. A pool with only scoped windows shows its worst scoped window (`7d gemini 10%`). An epoch reset time is unknown and never printed.
+- C14: fixed, agreed by the orchestrator. `--mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace` and `--heading: ui-rounded, "SF Pro Rounded", system-ui, sans-serif`. No web fonts. Labels fit at 390 and 1280 px.
+- C15: fixed on Overview (next to `Top plan`), Pools and Explore. Not added on System. Reason: System shows collector state, and the time range does not filter it.
+- C16: fixed. An empty chart shows a centered note in a 160 px box. The spend card no longer stretches to the height of the pools rail.
+- C17: fixed. 1 message: `No sessions match this selection.`
+- C18: fixed. Numeric headers are right-aligned in every table, and `Export CSV` uses the outline style.
+- C19: fixed. Every row of a table with text buttons has the button row height (48 px, 60 px on touch).
+- C20: fixed. Every numeric Leaderboard column draws an in-cell bar.
+- C21: fixed. The Actual line marks only the first reading and Now.
+
 ## Known gaps, decided earlier (not new findings)
 
 - Explore offers the metric Events only with Time bucket columns.
