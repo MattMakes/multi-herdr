@@ -1,1 +1,119 @@
-export default {};
+import { tickTiming } from '../charts.js';
+import { dateTime, duration, emptyState, esc, integer, milliseconds, render as join, tipAttrs } from '../format.js';
+import { table } from '../tables.js';
+
+const KIB = 1024;
+const MIB = KIB * KIB;
+const COVERAGE_KEYS = {
+  'events-*.jsonl': 'events_since',
+  'invocations-*.jsonl': 'invocations_since',
+  'quota-history-*.jsonl': 'quota_history_since'
+};
+const COMPLETE_TIP = 'Refusals and launch failures are in the log only from this time. Earlier invocation rows are backfilled from the ledger.';
+
+const mix = (value, char) => Math.imul(value ^ char.codePointAt(0), 16777619) >>> 0;
+const signature = text => [...text].reduce(mix, 2166136261).toString(36);
+
+const stat = ([label, value, tip]) => `<div class="stat" ${tipAttrs(tip)}><small>${esc(label)}</small><strong>${esc(value)}</strong></div>`;
+const plain = value => value ?? '—';
+
+const statRows = server => [
+  ['Collector PID', plain(server.pid), 'Process id of the collector that serves this page'],
+  ['Version', plain(server.version), 'horch version of the collector'],
+  ['Uptime', duration(server.uptime_sec / 60), 'Time since the collector started'],
+  ['Tick count', integer(server.tick_count), 'Collector ticks since start'],
+  ['Last tick', milliseconds(server.last_tick_ms), 'Processing time of the most recent tick'],
+  ['Started (UTC)', dateTime(server.started_at), 'Start time of the collector']
+];
+
+const statsInner = server => join(statRows(server), stat);
+
+const errorAlert = error => error ? `<p class="note form-error" role="alert">Last tick failed: ${esc(error)}</p>` : '';
+const statusBadge = error => error ? '<span class="live meta disconnected">collector error</span>' : '<span class="live meta">collector live</span>';
+const tickChart = samples => samples.length ? tickTiming(samples) : emptyState('No collector ticks yet.');
+
+const head = (name, note, extra = '') =>
+  `<div class="section-head"><div><h2>${esc(name)}</h2>${note ? `<p>${esc(note)}</p>` : ''}</div>${extra}</div>`;
+
+const ticksInner = server =>
+  head('Collector tick timing', 'Recent tick processing times · milliseconds · hover a point for the 9 phases', statusBadge(server.last_error)) +
+  errorAlert(server.last_error) + tickChart(server.tick_samples ?? []);
+
+const policyText = value => typeof value === 'object' ? JSON.stringify(value) : String(value);
+const policyItem = ([key, value]) => `<div><dt>${esc(key)}</dt><dd>${esc(policyText(value))}</dd></div>`;
+const policyList = policy => {
+  const entries = Object.entries(policy ?? {});
+  return entries.length ? `<dl class="kv">${join(entries, policyItem)}</dl>` : emptyState('The server sent no policy.');
+};
+const policyInner = server => head('Effective policy', 'Read-only · from policy.json and its defaults') + policyList(server.policy);
+
+const sizeText = bytes => bytes >= MIB ? `${(bytes / MIB).toFixed(1)} MiB` : `${(bytes / KIB).toFixed(1)} KiB`;
+const fileSize = (bytes, row) => row.file_count > 0 ? sizeText(bytes) : 'Missing';
+const startOf = (file, coverage) => coverage?.[COVERAGE_KEYS[file.name]] ?? file.starts_at;
+const fileRow = coverage => file => ({ ...file, starts: startOf(file, coverage) });
+
+const FILE_COLUMNS = [
+  { label: 'File', value: row => row.name },
+  { label: 'Files', value: row => row.file_count, format: integer },
+  { label: 'Size', value: row => row.bytes, format: fileSize },
+  { label: 'Starts (UTC)', value: row => row.starts, format: dateTime }
+];
+
+const completeText = since => since ? `Invocations complete since ${dateTime(since)} UTC` : 'Invocations complete since: not known';
+const completeNote = coverage => `<p class="note" ${tipAttrs(COMPLETE_TIP)}>${esc(completeText(coverage?.invocations_complete_since))}</p>`;
+const fileRows = server => (server.files ?? []).map(fileRow(server.data_coverage));
+const filesTable = (server, sorts) => table('files', FILE_COLUMNS, fileRows(server), { sort: sorts?.files, empty: 'The server listed no files.' });
+
+const filesInner = (server, snapshot, ctx) =>
+  head('Data files & coverage', 'Telemetry files on disk and the earliest data in each') +
+  completeNote(server.data_coverage) + filesTable(server, ctx.state?.sorts);
+
+const UNREAD_COLUMNS = [
+  { label: 'Record ID', value: row => row.record_id },
+  { label: 'Role', value: row => row.role },
+  { label: 'Agent', value: row => row.agent },
+  { label: 'Reason', value: row => row.reason }
+];
+
+const unreadTable = (rows, sorts) => table('unread', UNREAD_COLUMNS, rows ?? [], { sort: sorts?.unread, empty: 'No unread sessions.' });
+const unreadInner = (server, snapshot, ctx) =>
+  head('Unread sessions', 'Sessions the collector could not read') + unreadTable(snapshot.snapshot?.unread, ctx.state?.sorts);
+
+const PARTS = [
+  ['ticks', 'section', 'card', ticksInner],
+  ['stats', 'div', 'card stats', statsInner],
+  ['policy', 'section', 'card', policyInner],
+  ['files', 'section', 'card', filesInner],
+  ['unread', 'section', 'card', unreadInner]
+];
+
+const partInner = (inner, snapshot, ctx) => inner(snapshot.server, snapshot, ctx);
+
+function partMarkup([name, tag, classes, inner], i, { snapshot, ctx }) {
+  const content = partInner(inner, snapshot, ctx);
+  return `<${tag} data-part="${name}" data-sig="${signature(content)}" class="${classes}">${content}</${tag}>`;
+}
+
+const heading = '<div class="page-heading"><div><h1>System</h1><p>Collector health, tick timing, data files and the effective policy.</p></div></div>';
+const waiting = () => `${heading}${emptyState('Waiting for the collector.')}`;
+const hasServer = snapshot => Boolean(snapshot?.server);
+const body = ctx => `${heading}<div class="stack">${join(PARTS, partMarkup, { snapshot: ctx.snapshot, ctx })}</div>`;
+
+const render = (data, ctx) => hasServer(ctx.snapshot) ? body(ctx) : waiting();
+
+function writePart(node, content) {
+  node.innerHTML = content;
+  node.dataset.sig = signature(content);
+}
+
+const isStale = (node, content) => Boolean(node) && node.dataset.sig !== signature(content);
+
+function refreshPart([name, , , inner], ctx, root) {
+  const node = root.querySelector(`[data-part="${name}"]`);
+  const content = partInner(inner, ctx.snapshot, ctx);
+  if (isStale(node, content)) writePart(node, content);
+}
+
+const live = (ctx, root) => hasServer(ctx.snapshot) && PARTS.forEach(part => refreshPart(part, ctx, root));
+
+export default { render, live };
