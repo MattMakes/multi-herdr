@@ -202,24 +202,24 @@ fn listeners_on(port: u64) -> Vec<String> {
         .collect()
 }
 
-fn viewer(h: &Harness) -> Collector {
-    let second = Collector::start(h);
-    harness::wait_for("the second collector to find the lock held", || {
-        second
-            .stderr()
-            .contains("this is a read-only viewer")
-            .then_some(())
-    });
-    second
+fn second_run(h: &Harness, first: &Collector, info: &Value) {
+    let second = h.run(&["telemetry"]);
+    assert_eq!(second.status.code(), Some(0), "{}", text(&second));
+    let live = format!(
+        "telemetry collector is live (pid {}): {}",
+        first.pid(),
+        url_of(info)
+    );
+    assert!(has_line(&second, &live), "{}", text(&second));
 }
 
 #[test]
-fn a_second_collector_is_a_viewer_and_starts_no_second_server() {
+fn a_second_collector_prints_the_live_url_and_starts_no_second_server() {
     let h = world("tst-second");
     let (first, info) = served(&h);
     let file = h.state.join("telemetry/server.json");
     let before = std::fs::read_to_string(&file).unwrap();
-    let mut second = viewer(&h);
+    second_run(&h, &first, &info);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
     let port = info["port"].as_u64().unwrap();
     assert_eq!(listeners_on(port), [first.pid().to_string()]);
@@ -233,7 +233,6 @@ fn a_second_collector_is_a_viewer_and_starts_no_second_server() {
     let once = h.run(&["telemetry", "collect", "--once"]);
     assert_eq!(once.status.code(), Some(2), "{}", text(&once));
     assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
-    second.terminate();
     assert_eq!(server_info(&h), info, "the first server stays up");
     assert_eq!(listeners_on(port), [first.pid().to_string()]);
 }
