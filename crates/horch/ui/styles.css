@@ -85,7 +85,7 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 var(--s2); border: 1px
 .shell, main { width: min(100%, var(--shell)); margin: auto; padding-inline: var(--s8) }
 header { border-bottom: 1px solid var(--rule); background: var(--panel); color: var(--ink) }
 .mast, .section-head, .filters, .lineup, .legend, .chips, .pool-actions, .dialog-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3) }
-.mast { min-height: 72px; gap: var(--s4); justify-content: space-between }
+.mast { min-height: 72px; gap: var(--s3); justify-content: space-between }
 .brand { display: flex; align-items: center; gap: var(--s3); font-weight: 750; letter-spacing: -.025em; white-space: nowrap }
 .brand > div { display: grid }
 .brand svg { width: 34px; height: 34px; color: var(--accent) }
@@ -93,9 +93,10 @@ header { border-bottom: 1px solid var(--rule); background: var(--panel); color: 
 .mast-summary { font-weight: 400; letter-spacing: 0 }
 nav { display: flex; gap: var(--s1); overflow: auto; padding: var(--s1); max-width: 100% }
 nav button, .chip, .top-plan { border-radius: var(--pill); white-space: nowrap }
+nav button { padding-inline: var(--s2) }
 nav button:not([aria-pressed=true]) { background: var(--clear); border-color: var(--clear); color: var(--muted) }
 nav button:hover:not([aria-pressed=true]) { background: var(--control); color: var(--ink) }
-.connection { display: flex; gap: var(--s3); align-items: center }
+.connection { display: flex; gap: var(--s2); align-items: center }
 .live { color: var(--ok); white-space: nowrap }
 .live.reconnecting { color: var(--tight) }
 .live.disconnected { color: var(--exhausted) }
@@ -243,6 +244,7 @@ dialog::backdrop { background: var(--overlay) }
 @media (max-width: 540px) {
   h1 { font-size: 2.44rem }
   .mast { padding-top: var(--s3); gap: var(--s2) }
+  .mast nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: visible }
   .connection { width: 100%; flex-wrap: wrap; justify-content: space-between; gap: var(--s1) }
   .connection .meta { font-size: var(--xs) }
   .brush-wrap { display: block }

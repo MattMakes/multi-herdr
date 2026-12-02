@@ -1,7 +1,7 @@
 import { createApi, connectStream } from './api.js';
 import { brushContour } from './charts.js';
 import { Dialogs } from './dialogs.js';
-import { clock, esc, loadFailed, loadingFrame, projectNames, shortDate } from './format.js';
+import { clock, esc, loadFailed, loadingFrame, portLabel, projectNames, shortDate } from './format.js';
 import * as model from './state.js';
 import overview from './views/overview.js';
 import pools from './views/pools.js';
@@ -538,10 +538,16 @@ const freshState = win => ({ state: model.decode(win.location.search), snapshot:
 const loaders = () => ({ brush: { series: null, anchor: null, preview: null }, view: { controller: null, data: undefined, ready: false }, drawer: { route: null, controller: null, data: undefined } });
 const createApp = (doc, win) => ({ doc, win, ...services(doc, win), ...freshState(win), ...loaders() });
 
+function showServer(node, url) {
+  node.textContent = portLabel(url);
+  node.dataset.tip = `Collector at ${url}`;
+  node.setAttribute('aria-label', `Collector at ${url}`);
+}
+
 async function start(doc, win) {
   const app = createApp(doc, win);
   applyTheme(doc, readTheme(win));
-  $(doc, '#server-url').textContent = metaContent(doc, 'horch-url') || win.location.origin;
+  showServer($(doc, '#server-url'), metaContent(doc, 'horch-url') || win.location.origin);
   listen(app);
   app.snapshot = await app.api.snapshot().catch(orElse(null));
   renderChrome(app);

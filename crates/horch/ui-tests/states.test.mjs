@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { loadFailed, loadingFrame, pageHeading } from '../ui/format.js';
+import { loadFailed, loadingFrame, pageHeading, portLabel } from '../ui/format.js';
 import explore from '../ui/views/explore.js';
 import overview from '../ui/views/overview.js';
 import pools from '../ui/views/pools.js';
@@ -43,3 +43,9 @@ const headedView = ([id, view]) => () => {
 };
 
 Object.entries(VIEWS).forEach(entry => test(`view ${entry[0]} has a title and an intro`, headedView(entry)));
+
+test('the server label is the port of the URL', () => assert.equal(portLabel('http://127.0.0.1:64311/'), ':64311'));
+
+test('a server URL without a port keeps its host', () => assert.equal(portLabel('http://example.test/'), 'example.test'));
+
+test('a server label of a bad URL is the text itself', () => assert.equal(portLabel('not a url'), 'not a url'));

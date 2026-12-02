@@ -80,3 +80,7 @@ export const loadFailed = (head, message, command) =>
 
 export const loadingFrame = head =>
   `${pageHeading(head.title, head.intro)}<div class="card load-state"><p class="note">Loading ${esc(head.title)}…</p></div>`;
+
+const parsedUrl = text => URL.canParse(text) ? new URL(text) : null;
+const urlLabel = url => url.port ? `:${url.port}` : url.hostname;
+export const portLabel = text => parsedUrl(text) ? urlLabel(parsedUrl(text)) : text;
