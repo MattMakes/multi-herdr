@@ -3,8 +3,9 @@ use std::path::Path;
 
 const SHARED: &str = "shared";
 
-const FAMILIES: [(&str, &str); 7] = [
+const FAMILIES: [(&str, &str); 8] = [
     ("ui-prop-tester-profile-", "ui-prop-tester"),
+    ("ui-prop-test-external-", "ui-prop-tester"),
     ("video-qa-text-audit-chrome-", "video-qa-text-audit-chrome"),
     ("video-render-chrome-", "video-render-chrome"),
     ("materials-chrome-", "materials-chrome"),
@@ -104,4 +105,19 @@ pub fn ps_lines() -> std::io::Result<Vec<String>> {
 #[cfg(not(unix))]
 pub fn ps_lines() -> std::io::Result<Vec<String>> {
     Err(std::io::ErrorKind::Unsupported.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn census_counts_external_ui_prop_tester_profiles() {
+        let lines = ["123 /opt/Chrome --headless --user-data-dir=/tmp/ui-prop-test-external-abc"]
+            .map(str::to_owned);
+        let found = census(&lines, Path::new("/tmp/shared"));
+
+        assert_eq!(found.count, 1);
+        assert_eq!(found.families.get("ui-prop-tester"), Some(&1));
+    }
 }

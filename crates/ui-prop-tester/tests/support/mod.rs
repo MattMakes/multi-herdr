@@ -217,7 +217,10 @@ pub struct ExternalChrome {
 
 impl ExternalChrome {
     pub fn launch(executable: &Path) -> ExternalChrome {
-        let profile = tempfile::tempdir().expect("profile directory");
+        let profile = tempfile::Builder::new()
+            .prefix("ui-prop-test-external-")
+            .tempdir()
+            .expect("profile directory");
         let mut command = Command::new(executable);
         command
             .arg("--headless")

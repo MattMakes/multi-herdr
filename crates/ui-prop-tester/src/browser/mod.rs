@@ -468,6 +468,7 @@ impl BrowserDriver {
             .unwrap_or_default()
             .to_string();
         self.tracker.main_frame = main_frame.clone();
+        self.tracker.seed_child_frames(&tree["frameTree"]);
         self.cdp.reflexes.main_frame = Some(main_frame);
         Ok(())
     }
