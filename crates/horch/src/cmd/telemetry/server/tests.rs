@@ -267,13 +267,11 @@ fn the_snapshot_route_answers_every_section() {
 #[test]
 fn unfilled_routes_answer_404_json() {
     let f = serve();
-    for path in ["/api/series", "/api/stream", "/nope"] {
+    for path in ["/api/unknown", "/nope"] {
         let got = get(&f, path);
         assert_eq!(got.status, 404, "{path}");
         assert_eq!(got.json()["error"], "not found", "{path}");
     }
-    let got = post_with(&f, "/api/refresh", &good_post(&f), "");
-    assert_eq!(got.status, 404);
 }
 
 #[test]

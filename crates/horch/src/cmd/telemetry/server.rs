@@ -45,6 +45,7 @@ pub struct Ctx {
     pub info: ServerInfo,
     pub state_root: PathBuf,
     pub started: Instant,
+    pub runtime: RuntimeContext,
 }
 
 pub struct Reply {
@@ -135,6 +136,7 @@ fn try_start(ctx: &RuntimeContext, live: Live, file: &Path) -> Result<Server> {
         info,
         state_root: ctx.paths.state_root.clone(),
         started: Instant::now(),
+        runtime: ctx.clone(),
     });
     let stop = Arc::new(AtomicBool::new(false));
     Ok(Server {
