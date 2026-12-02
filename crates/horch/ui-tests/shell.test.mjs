@@ -486,3 +486,35 @@ test('the seed refuses a directory that is not empty', () => {
   assert.throws(() => seed(dir, NOW), /is not empty/);
   rmSync(dir, { recursive: true });
 });
+
+const RESTARTED_PAGE = '<html><head><meta name="horch-token" content="fresh">\n<meta name="horch-url" content="http://127.0.0.1:4691"></head></html>';
+const tokenOf = call => call.init.headers?.['X-Horch-Token'];
+
+function restartedCollector(call) {
+  if (call === '/') return response(200, RESTARTED_PAGE);
+  return response(200, '{"ok":true}');
+}
+
+const restartReply = (url, init) => init.headers?.['X-Horch-Token'] === 'old' ? response(403, '{"error":"forbidden"}') : restartedCollector(url);
+
+test('a POST that gets 403 reads the new token from the page and retries once', async () => {
+  const fake = fakeFetch(restartReply);
+  const api = createApi({ fetch: fake.fetch, token: 'old' });
+  assert.deepEqual(await api.refresh(), { ok: true });
+  assert.deepEqual(fake.calls.map(call => call.url), ['/api/refresh', '/', '/api/refresh']);
+  assert.equal(tokenOf(fake.calls[2]), 'fresh');
+});
+
+test('the next POST after a token reload sends the new token at once', async () => {
+  const fake = fakeFetch(restartReply);
+  const api = createApi({ fetch: fake.fetch, token: 'old' });
+  await api.refresh();
+  await api.override({});
+  assert.equal(tokenOf(fake.calls[3]), 'fresh');
+  assert.equal(fake.calls.length, 4);
+});
+
+test('a 403 with the same token after the reload is reported', async () => {
+  const fake = fakeFetch(url => url === '/' ? response(200, RESTARTED_PAGE.replace('fresh', 'old')) : response(403, '{"error":"forbidden"}'));
+  await assert.rejects(createApi({ fetch: fake.fetch, token: 'old' }).refresh(), { message: 'forbidden', status: 403 });
+});

@@ -26,9 +26,26 @@ const checked = response => body => response.ok ? body : fail(body, response);
 const read = response => response.text().then(parse).then(checked(response));
 
 const getter = fetch => (path, params, signal) => fetch(`/api/${path}${query(params)}`, { method: 'GET', signal }).then(read);
+const FORBIDDEN = 403;
+const TOKEN_META = /<meta name="horch-token" content="([^"]*)"/;
 const postHeaders = token => ({ 'Content-Type': 'application/json', 'X-Horch-Token': token });
 const postInit = (token, body) => ({ method: 'POST', headers: postHeaders(token), body: JSON.stringify(body ?? {}) });
-const poster = (fetch, token) => (path, body) => fetch(`/api/${path}`, postInit(token, body)).then(read);
+const postOnce = (fetch, auth, path, body) => fetch(`/api/${path}`, postInit(auth.token, body));
+const pageToken = fetch => fetch('/', { method: 'GET' }).then(page => page.text()).then(html => html.match(TOKEN_META)?.[1] ?? null, () => null);
+
+async function retryWithPageToken(fetch, auth, path, body, first) {
+  const token = await pageToken(fetch);
+  if (!token || token === auth.token) return read(first);
+  auth.token = token;
+  return read(await postOnce(fetch, auth, path, body));
+}
+
+async function post(fetch, auth, path, body) {
+  const first = await postOnce(fetch, auth, path, body);
+  return first.status === FORBIDDEN ? retryWithPageToken(fetch, auth, path, body, first) : read(first);
+}
+
+const poster = (fetch, token) => post.bind(null, fetch, { token });
 
 const LIST_ROUTES = [['series', 'series'], ['breakdown', 'breakdown'], ['invocations', 'invocations'], ['sessions', 'sessions'], ['quotaHistory', 'quota/history']];
 const listRoute = get => ([name, path]) => [name, (params, signal) => get(path, params, signal)];
