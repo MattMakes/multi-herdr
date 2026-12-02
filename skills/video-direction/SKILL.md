@@ -123,9 +123,9 @@ horch browser run-exclusive -- \
   "file://$PWD/directions/d1/index.html"
 ```
 
-`$CHROME` is `CHROME_PATH`, or on macOS
-`/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`.
-`horch browser run-exclusive --` lets 1 dedicated Chrome run at a time. Without `horch` on `PATH`, omit that line. Open each
+`$CHROME` is `CHROME_PATH`, else `$(horch browser binary)`. Without `horch`,
+use `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` and
+omit the first line, which lets 1 dedicated Chrome run at a time. Open each
 PNG and look at it before you send it. The sections below describe the
 chosen direction only.
 
