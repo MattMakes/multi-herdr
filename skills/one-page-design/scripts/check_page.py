@@ -419,6 +419,23 @@ def one_shot(argv):
             CHROME_TIMEOUT + EXCLUSIVE_WAIT)
 
 
+def run_one_shot(argv, timeout, check=False):
+    proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        raise
+    if check and proc.returncode:
+        raise subprocess.CalledProcessError(proc.returncode, argv)
+    return proc.returncode
+
+
 def make_preview(page_path, png_path, size):
     """Ask headless Chrome for a screenshot. Return the line to print."""
     chrome = find_chrome()
@@ -433,8 +450,7 @@ def make_preview(page_path, png_path, size):
             Path(page_path).resolve().as_uri()]
     argv, timeout = one_shot(argv)
     try:
-        subprocess.run(argv, stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, timeout=timeout, check=False)
+        run_one_shot(argv, timeout)
     except (OSError, subprocess.TimeoutExpired) as err:
         return f"preview: failed, {err}"
     if target.exists():

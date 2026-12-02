@@ -493,14 +493,26 @@ function runUnlocked(ok, code) {
   ok(null);
 }
 
-const onLockExit = (st, ok) => (code) => st.out.includes(ACQUIRED) || runUnlocked(ok, code);
+function handleLockFailure(st, ok, no, code) {
+  return /unrecognized subcommand ['‘](?:browser|run-exclusive)['’]/.test(st.err)
+    ? runUnlocked(ok, code) : no(new Error(`horch browser run-exclusive failed (${code}): ${st.err}`));
+}
+
+function onLockExit(st, ok, no, code) {
+  return st.out.includes(ACQUIRED) || handleLockFailure(st, ok, no, code);
+}
+
+function onLockStderr(st, chunk) {
+  st.err += chunk;
+}
 
 function acquireLock() {
-  const lock = spawn("horch", LOCK_ARGS, { stdio: ["pipe", "pipe", "ignore"] });
-  const st = { lock, out: "" }, got = Promise.withResolvers();
+  const lock = spawn("horch", LOCK_ARGS, { stdio: ["pipe", "pipe", "pipe"] });
+  const st = { lock, out: "", err: "" }, got = Promise.withResolvers();
   lock.stdout.on("data", lockData(st, got.resolve));
+  lock.stderr.on("data", onLockStderr.bind(null, st));
   lock.on("error", onLockError(got.resolve, got.reject));
-  lock.on("exit", onLockExit(st, got.resolve));
+  lock.on("close", onLockExit.bind(null, st, got.resolve, got.reject));
   return got.promise;
 }
 
@@ -728,6 +740,17 @@ async function testLockAndSignal() {
   checkSignalCleanup(text, code);
 }
 
+function testFailedLock() {
+  const stubs = writeStubs(), log = join(stubs, "log");
+  writeFileSync(join(stubs, "horch"), "#!/bin/sh\necho lock-failed >&2\nexit 1\n", { mode: 0o755 });
+  writeFileSync(join(stubs, "chrome"), "#!/bin/sh\necho chrome >> \"$HORCH_STUB_LOG\"\nexit 1\n", { mode: 0o755 });
+  const env = { ...process.env, PATH: `${stubs}:${process.env.PATH}`, CHROME_PATH: join(stubs, "chrome"), HORCH_STUB_LOG: log };
+  const result = spawnSync(process.execPath, [SELF, "--scene", join(FIXTURES, "clean.html")], { env, timeout: 2000 });
+  const launched = readLog(log).includes("chrome");
+  rmSync(stubs, { recursive: true, force: true });
+  check(result.status !== 0 && !launched, "failed lock prevents Chrome launch");
+}
+
 const FIXTURE_CASES = [
   ["fail-four.html", ["overlap", "placeholder", "too_short", "too_small"]],
   ["fail-position.html", ["off_frame", "safe_zone"]],
@@ -754,7 +777,7 @@ const notOk = (line) => line.startsWith("not ok");
 async function selfTest() {
   const fixtures = existsSync(chromePath()) ? FIXTURE_CASES.map(fixtureTest) : skipFixtures();
   const tests = [["rules on synthetic samples", testUnits], ["exit 2 without Chrome", testNoChrome],
-    ["Chrome starts after ACQUIRED, SIGTERM cleans up", testLockAndSignal], ...fixtures];
+    ["Chrome starts after ACQUIRED, SIGTERM cleans up", testLockAndSignal], ["failed lock prevents Chrome launch", testFailedLock], ...fixtures];
   const lines = [];
   await tests.reduce((prev, test) => prev.then(() => runTest(test)).then(pusher(lines)), Promise.resolve());
   const failed = lines.filter(notOk).length;

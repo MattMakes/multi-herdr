@@ -143,17 +143,25 @@ function runUnlocked(ok, code) {
   console.error(`horch browser run-exclusive --hold exited ${code} before ACQUIRED; Chrome starts without the machine-wide lock`);
   ok(null);
 }
-function onLockExit(st, ok, code) {
-  return st.out.includes(ACQUIRED) || runUnlocked(ok, code);
+function handleLockFailure(st, ok, fail, code) {
+  return /unrecognized subcommand ['‘](?:browser|run-exclusive)['’]/.test(st.err)
+    ? runUnlocked(ok, code) : fail(new Error(`horch browser run-exclusive failed (${code}): ${st.err}`));
+}
+function onLockExit(st, ok, fail, code) {
+  return st.out.includes(ACQUIRED) || handleLockFailure(st, ok, fail, code);
+}
+function onLockStderr(st, chunk) {
+  st.err += chunk;
 }
 function watchLock(lock, ok, fail) {
-  const st = { lock, out: '' };
+  const st = { lock, out: '', err: '' };
   lock.stdout.on('data', onLockData.bind(null, st, ok));
+  lock.stderr.on('data', onLockStderr.bind(null, st));
   lock.on('error', onLockError.bind(null, ok, fail));
-  lock.on('exit', onLockExit.bind(null, st, ok));
+  lock.on('close', onLockExit.bind(null, st, ok, fail));
 }
 function acquireLock() {
-  const lock = spawn('horch', ['browser', 'run-exclusive', '--hold'], { stdio: ['pipe', 'pipe', 'ignore'] });
+  const lock = spawn('horch', ['browser', 'run-exclusive', '--hold'], { stdio: ['pipe', 'pipe', 'pipe'] });
   return new Promise(watchLock.bind(null, lock));
 }
 function endLock(lock) {
@@ -525,9 +533,18 @@ function runDir(dir, i) {
 
 async function runChecks(dirs) {
   const [main] = dirs, lock = await testLockAndSignal(main);
+  const failedLock = testFailedLock(main);
   const rec = testRecCast(await runAsync(main, process.execPath, recCastArgs()), main);
   const webs = testDeterminism(dirs, await inSequence(dirs, captureWeb));
-  return [...lock, ...rec, ...webs, ...(await sceneChecks(main))];
+  return [...lock, failedLock, ...rec, ...webs, ...(await sceneChecks(main))];
+}
+
+function testFailedLock(dir) {
+  const stubs = writeStubs(dir), log = join(stubs, 'failed-log');
+  writeFileSync(join(stubs, 'horch'), '#!/bin/sh\necho lock-failed >&2\nexit 1\n', { mode: 0o755 });
+  writeFileSync(join(stubs, 'chrome'), '#!/bin/sh\necho chrome >> "$HORCH_STUB_LOG"\nexit 1\n', { mode: 0o755 });
+  const result = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '.', 'web'], { cwd: dir, env: stubEnv(stubs, log), timeout: 2000 });
+  return outcome(result.status !== 0 && !readLog(log).includes('chrome'), 'failed lock prevents Chrome launch');
 }
 
 async function sceneChecks(main) {

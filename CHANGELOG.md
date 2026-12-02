@@ -64,8 +64,8 @@
   `run-exclusive` and `mcp` manage it, and a supervisor stops it after an idle
   time. `ui-prop-tester` attaches to it in shared mode with a limit of 4
   contexts, and falls back to its own Chrome when the shared one is not
-  available. The video and design skill scripts take the exclusive lock, so
-  only 1 of them uses the shared Chrome at a time. The watchdog counts fleet
+  available. The exclusive lock serializes cooperating dedicated Chrome launches;
+  it does not serialize use of the shared Chrome. The watchdog counts fleet
   Chrome processes and guards against too many. The frozen-frame gate of
   `check_plate.py` applies only to plates with a sidecar. The skill scripts
   need the `horch` of this release for the shared Chrome.

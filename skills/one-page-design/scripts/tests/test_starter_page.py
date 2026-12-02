@@ -2,11 +2,15 @@
 
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from functools import partial
 from pathlib import Path
+from unittest.mock import patch
 
 SKILL = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SKILL / "scripts"))
@@ -127,9 +131,7 @@ class Starter(unittest.TestCase):
             argv, timeout = check_page.one_shot(
                 [chrome, "--headless", "--no-pdf-header-footer",
                  f"--print-to-pdf={pdf}", source.as_uri()])
-            subprocess.run(argv, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL, timeout=timeout,
-                           check=True)
+            check_page.run_one_shot(argv, timeout, check=True)
             self.assertEqual(page_sizes_in_pdf(pdf.read_bytes()), [(30.0, 20.0)])
 
 
@@ -166,6 +168,27 @@ def stub_path(test):
     test.addCleanup(os.environ.__setitem__, "PATH", os.environ["PATH"])
     os.environ["PATH"] = str(folder)
     return folder
+
+
+def start_when_ready(folder, original, *args, **kwargs):
+    proc = original(*args, **kwargs)
+    (folder / "wrapper-pid").write_text(str(proc.pid))
+    deadline = time.monotonic() + 5
+    while not (folder / "ready").exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    if not (folder / "ready").exists():
+        proc.kill()
+        proc.wait()
+        raise RuntimeError("child did not start")
+    return proc
+
+
+def stop_pid(path):
+    if path.exists():
+        try:
+            os.kill(int(path.read_text()), signal.SIGKILL)
+        except ProcessLookupError:
+            pass
 
 
 class ChromeProbe(unittest.TestCase):
@@ -221,6 +244,43 @@ class ExclusivePreview(unittest.TestCase):
         self.assertEqual(self.preview(), f"preview: {self.png.resolve()}")
         self.assertFalse((self.bin / "horch.log").exists())
         self.assertIn("--headless", (self.bin / "chrome.log").read_text())
+
+    def test_timeout_terminates_wrapper_and_child_before_next_caller(self):
+        child = write_stub(self.bin, "child", f"""#!{sys.executable}
+import os, signal
+from pathlib import Path
+root = Path(__file__).parent
+(root / 'child-pid').write_text(str(os.getpid()))
+(root / 'ready').touch()
+signal.pause()
+""")
+        wrapper = write_stub(self.bin, "wrapper", f"""#!{sys.executable}
+import os, signal, subprocess, sys
+from pathlib import Path
+root = Path(__file__).parent
+(root / 'lock').mkdir()
+def stop(signum, frame):
+    (root / 'term').touch()
+    child.terminate()
+    child.wait()
+    (root / 'lock').rmdir()
+    sys.exit(0)
+signal.signal(signal.SIGTERM, stop)
+child = subprocess.Popen([{str(child)!r}])
+signal.pause()
+""")
+        original = subprocess.Popen
+        try:
+            with patch.object(check_page.subprocess, "Popen", partial(start_when_ready, self.bin, original)):
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    check_page.run_one_shot([str(wrapper)], 0.1)
+            self.assertTrue((self.bin / "term").exists())
+            with self.assertRaises(ProcessLookupError):
+                os.kill(int((self.bin / "child-pid").read_text()), 0)
+            (self.bin / "lock").mkdir()
+        finally:
+            stop_pid(self.bin / "child-pid")
+            stop_pid(self.bin / "wrapper-pid")
 
     def test_one_shot_without_horch_keeps_the_chrome_bound(self):
         argv = ["chrome", "--headless"]

@@ -177,8 +177,7 @@ The `horch browser` commands (`cmd/browser.rs`):
 
 - `endpoint` prints the WebSocket URL, and starts Chrome when none answers.
 - `status` starts nothing. It shows health, pages, contexts, idle time and
-  the count of fleet Chrome processes by family, with the limit. `status --json` prints the same data
-  for a script.
+  the count of fleet Chrome processes with the limit. The JSON output includes the family breakdown.
 - `stop` stops Chrome and its supervisor. It succeeds when Chrome is not
   running.
 - `run-exclusive -- <command>` runs a command that starts its own Chrome
