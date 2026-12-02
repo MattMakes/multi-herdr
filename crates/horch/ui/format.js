@@ -57,11 +57,24 @@ export const projectNames = paths => namedProjects(distinctText(paths));
 const mix = (value, char) => Math.imul(value ^ char.codePointAt(0), 16777619) >>> 0;
 const hash = text => [...text].reduce(mix, 2166136261);
 
-const SPREAD = [0, 1, 2, 3, 4, 5, 10, 9, 18, 14, 8, 16, 7, 11, 13, 6, 12, 15, 17, 19, 20];
+const fallbackColors = new Map();
+const rosterColors = roster => range(Math.min(roster.length, PALETTE_SIZE));
+const probe = start => range(PALETTE_SIZE).map(i => (start + i) % PALETTE_SIZE);
+const freeColor = (start, taken) => probe(start).find(i => !taken.has(i)) ?? start;
+
+function fallbackIndex(name, roster) {
+  const key = String(name);
+  if (!fallbackColors.has(key)) {
+    const taken = new Set([...rosterColors(roster), ...fallbackColors.values()]);
+    fallbackColors.set(key, freeColor(hash(key) % PALETTE_SIZE, taken));
+  }
+  return fallbackColors.get(key);
+}
 
 export function colorIndex(name, roster = []) {
-  const position = [...new Set(roster)].sort().indexOf(name);
-  return position < 0 ? hash(String(name)) % PALETTE_SIZE : SPREAD[position % PALETTE_SIZE];
+  const names = [...new Set(roster)].sort();
+  const position = names.indexOf(name);
+  return position < 0 ? fallbackIndex(name, names) : position % PALETTE_SIZE;
 }
 
 export const colorClass = (name, roster) => `c${colorIndex(name, roster)}`;
