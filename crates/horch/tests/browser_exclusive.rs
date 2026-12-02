@@ -1,0 +1,404 @@
+#![cfg(unix)]
+
+use std::io::{BufRead, BufReader, Read};
+use std::path::PathBuf;
+use std::process::{Child, Command, ExitStatus, Output, Stdio};
+use std::sync::mpsc::{channel, Receiver};
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+
+const LIMIT: Duration = Duration::from_secs(30);
+
+struct World {
+    _tmp: tempfile::TempDir,
+    root: PathBuf,
+}
+
+impl World {
+    fn new() -> World {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("home")).unwrap();
+        World { _tmp: tmp, root }
+    }
+
+    fn lock(&self) -> PathBuf {
+        self.root.join("state/browser/exclusive.lock")
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.root.join(name)
+    }
+
+    fn read(&self, name: &str) -> String {
+        std::fs::read_to_string(self.file(name)).unwrap_or_default()
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = self.program(env!("CARGO_BIN_EXE_horch"));
+        command.args(["browser", "run-exclusive"]).args(args);
+        command
+    }
+
+    fn caller(&self, script: &str) -> Command {
+        let mut command = self.program("/bin/sh");
+        command.args(["-c", script, env!("CARGO_BIN_EXE_horch")]);
+        command
+    }
+
+    fn program(&self, bin: &str) -> Command {
+        let mut command = Command::new(bin);
+        command
+            .current_dir(&self.root)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", self.root.join("home"))
+            .env("XDG_DATA_HOME", self.root.join("data"))
+            .env("HORCH_STATE_DIR", self.root.join("state"))
+            .env("HORCH_LEDGER_DB", self.root.join("ledger.db"))
+            .env("HORCH_PROJECT_DIR", &self.root)
+            .env("HORCH_NO_WATCHDOG", "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        command
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
+    }
+
+    fn start(&self, args: &[&str]) -> Running {
+        Running::of(self.command(args).stdin(Stdio::piped()))
+    }
+
+    fn start_shell(&self, script: &str) -> Running {
+        self.start(&["--", "/bin/sh", "-c", script])
+    }
+
+    fn hold(&self) -> Running {
+        let mut holder = self.start(&["--hold"]);
+        assert_eq!(holder.line(), "ACQUIRED\n");
+        holder
+    }
+
+    fn owner_pid(&self) -> Option<u64> {
+        let raw = std::fs::read(self.lock().join("owner")).ok()?;
+        let owner: serde_json::Value = serde_json::from_slice(&raw).ok()?;
+        owner["pid"].as_u64()
+    }
+}
+
+struct Running {
+    child: Child,
+    lines: Receiver<String>,
+}
+
+impl Running {
+    fn of(command: &mut Command) -> Running {
+        let mut child = command.spawn().unwrap();
+        let mut stdout = BufReader::new(child.stdout.take().unwrap());
+        let (sender, lines) = channel();
+        std::thread::spawn(move || loop {
+            let mut line = String::new();
+            let read = stdout.read_line(&mut line).unwrap_or(0);
+            if read == 0 || sender.send(line).is_err() {
+                return;
+            }
+        });
+        Running { child, lines }
+    }
+
+    fn line(&mut self) -> String {
+        self.lines.recv_timeout(LIMIT).expect("a line on stdout")
+    }
+
+    fn close_stdin(&mut self) {
+        drop(self.child.stdin.take());
+    }
+
+    fn signal(&self, signal: libc::c_int) {
+        let pid = libc::pid_t::try_from(self.child.id()).unwrap();
+        // SAFETY: kill takes plain integers; the pid is an unreaped child of this test.
+        assert_eq!(unsafe { libc::kill(pid, signal) }, 0);
+    }
+
+    fn assert_waits(&mut self) {
+        let window = Instant::now() + Duration::from_millis(400);
+        while Instant::now() < window {
+            assert_eq!(self.child.try_wait().unwrap(), None, "it must wait");
+            assert!(self.lines.try_recv().is_err(), "it must wait silently");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn wait(&mut self) -> ExitStatus {
+        let mut status = None;
+        until(
+            || {
+                status = self.child.try_wait().unwrap();
+                status.is_some()
+            },
+            "the process ends",
+        );
+        status.unwrap()
+    }
+
+    fn assert_exits(&mut self, code: i32) {
+        let status = self.wait();
+        let mut stderr = String::new();
+        let mut pipe = self.child.stderr.take().unwrap();
+        pipe.read_to_string(&mut stderr).unwrap();
+        assert_eq!(status.code(), Some(code), "{status}: {stderr}");
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.close_stdin();
+        if matches!(self.child.try_wait(), Ok(None)) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+}
+
+fn until(mut done: impl FnMut() -> bool, what: &str) {
+    let deadline = Instant::now() + LIMIT;
+    while !done() {
+        assert!(Instant::now() < deadline, "too late: {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn stderr(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+#[test]
+fn concurrent_commands_run_one_at_a_time() {
+    let w = World::new();
+    let script = "echo start >> order; sleep 0.3; echo end >> order; exit 7";
+
+    let mut runs: Vec<Running> = (0..3).map(|_| w.start_shell(script)).collect();
+    for run in &mut runs {
+        run.assert_exits(7);
+    }
+
+    assert_eq!(w.read("order"), "start\nend\n".repeat(3));
+    assert!(!w.lock().exists());
+}
+
+#[test]
+fn a_command_gets_the_stdio_of_its_caller() {
+    let w = World::new();
+    let input = w.file("input");
+    std::fs::write(&input, "hello\n").unwrap();
+
+    let out = w
+        .command(&["--", "/bin/sh", "-c", "cat; echo problem >&2"])
+        .stdin(std::fs::File::open(&input).unwrap())
+        .output()
+        .unwrap();
+
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "hello\n");
+    assert_eq!(stderr(&out), "problem\n");
+}
+
+#[test]
+fn a_command_that_a_signal_killed_exits_with_128_plus_the_signal() {
+    let w = World::new();
+    let out = w.run(&["--", "/bin/sh", "-c", "kill -KILL $$"]);
+    assert_eq!(out.status.code(), Some(137), "{}", stderr(&out));
+    assert!(!w.lock().exists());
+}
+
+#[test]
+fn a_command_that_cannot_start_releases_the_lock() {
+    let w = World::new();
+    let out = w.run(&["--", "/nowhere/chrome"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stderr(&out).contains("/nowhere/chrome"), "{}", stderr(&out));
+    assert!(!w.lock().exists());
+}
+
+#[test]
+fn it_needs_a_command_or_hold_and_not_both() {
+    let w = World::new();
+    for args in [&[][..], &["--"], &["--hold", "--", "true"]] {
+        let out = w.run(args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {}", stderr(&out));
+        assert!(!stderr(&out).contains("unrecognized"), "{}", stderr(&out));
+        assert!(!w.lock().exists());
+    }
+}
+
+#[test]
+fn signals_reach_the_command_and_its_children() {
+    for (signal, name) in [(libc::SIGTERM, "TERM"), (libc::SIGINT, "INT")] {
+        let w = World::new();
+        let mut run = w.start_shell(&format!(
+            "trap 'echo parent >> got; exit 9' {name}; \
+             /bin/sh -c 'trap \"echo child >> got; exit 0\" {name}; \
+             echo ready; while :; do sleep 0.05; done'; exit 1"
+        ));
+        assert_eq!(run.line(), "ready\n");
+
+        run.signal(signal);
+
+        run.assert_exits(9);
+        assert_eq!(w.read("got"), "child\nparent\n");
+        assert!(!w.lock().exists());
+    }
+}
+
+#[test]
+fn the_lock_stays_until_a_command_that_got_sigterm_ends() {
+    let w = World::new();
+    let mut first = w.start_shell(
+        "trap 'echo stopping; while [ ! -e go ]; do sleep 0.02; done; exit 0' TERM; \
+         echo ready; while :; do sleep 0.02; done",
+    );
+    assert_eq!(first.line(), "ready\n");
+    first.signal(libc::SIGTERM);
+    assert_eq!(first.line(), "stopping\n");
+
+    let mut second = w.start(&["--hold"]);
+    second.assert_waits();
+    std::fs::write(w.file("go"), "").unwrap();
+
+    first.assert_exits(0);
+    assert_eq!(second.line(), "ACQUIRED\n");
+}
+
+#[test]
+fn hold_keeps_other_callers_out_until_its_stdin_closes() {
+    let w = World::new();
+    let mut first = w.hold();
+    let mut second = w.start(&["--hold"]);
+    second.assert_waits();
+
+    first.close_stdin();
+    assert_eq!(second.line(), "ACQUIRED\n");
+    first.assert_exits(0);
+
+    let mut third = w.start_shell("echo ran");
+    third.assert_waits();
+    second.close_stdin();
+    assert_eq!(third.line(), "ran\n");
+    second.assert_exits(0);
+    third.assert_exits(0);
+    assert!(!w.lock().exists());
+}
+
+#[test]
+fn hold_releases_when_its_caller_is_killed() {
+    let w = World::new();
+    let script = "mkfifo pipe; \"$0\" browser run-exclusive --hold < pipe & \
+                  exec 3> pipe; while :; do sleep 0.05; done";
+    let mut caller = Running::of(&mut w.caller(script));
+    assert_eq!(caller.line(), "ACQUIRED\n");
+    assert!(w.lock().exists());
+
+    caller.signal(libc::SIGKILL);
+    caller.wait();
+
+    until(|| !w.lock().exists(), "the lock is released");
+}
+
+#[test]
+fn a_signal_ends_a_hold_and_releases_the_lock() {
+    for signal in [libc::SIGTERM, libc::SIGINT] {
+        let w = World::new();
+        let mut holder = w.hold();
+        holder.signal(signal);
+        holder.assert_exits(0);
+        assert!(!w.lock().exists());
+    }
+}
+
+#[test]
+fn a_signal_ends_a_caller_that_waits() {
+    let w = World::new();
+    let holder = w.hold();
+    for (signal, code) in [(libc::SIGTERM, 143), (libc::SIGINT, 130)] {
+        let mut hold = w.start(&["--hold"]);
+        let mut run = w.start_shell("echo ran >> ran");
+        hold.assert_waits();
+        run.assert_waits();
+        hold.signal(signal);
+        run.signal(signal);
+        hold.assert_exits(code);
+        run.assert_exits(code);
+    }
+    assert_eq!(w.read("ran"), "");
+    assert_eq!(w.owner_pid(), Some(u64::from(holder.child.id())));
+}
+
+#[test]
+fn a_hold_that_waits_ends_when_its_stdin_closes() {
+    let w = World::new();
+    let holder = w.hold();
+    let mut second = w.start(&["--hold"]);
+    second.assert_waits();
+
+    second.close_stdin();
+
+    second.assert_exits(1);
+    assert!(second.lines.recv_timeout(LIMIT).is_err(), "no ACQUIRED");
+    assert_eq!(w.owner_pid(), Some(u64::from(holder.child.id())));
+}
+
+#[test]
+fn a_killed_holder_does_not_keep_the_lock() {
+    let w = World::new();
+    let mut first = w.hold();
+    first.signal(libc::SIGKILL);
+    first.wait();
+    assert!(w.lock().exists());
+
+    let mut second = w.start_shell("echo ran");
+
+    assert_eq!(second.line(), "ran\n");
+    second.assert_exits(0);
+    assert!(!w.lock().exists());
+}
+
+#[test]
+fn a_lock_whose_pid_now_names_another_process_is_broken() {
+    let w = World::new();
+    let first = w.hold();
+    let owner = w.lock().join("owner");
+    let mut record: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&owner).unwrap()).unwrap();
+    record["pid"] = json!(std::process::id());
+    std::fs::write(&owner, record.to_string()).unwrap();
+
+    let mut second = w.hold();
+
+    assert_eq!(w.owner_pid(), Some(u64::from(second.child.id())));
+    drop(first);
+    assert_eq!(w.owner_pid(), Some(u64::from(second.child.id())));
+    second.close_stdin();
+    second.assert_exits(0);
+}
+
+#[test]
+fn an_old_lock_of_a_live_holder_is_not_broken() {
+    let w = World::new();
+    let mut first = w.hold();
+    let long_ago = std::time::SystemTime::now() - Duration::from_secs(30 * 24 * 3600);
+    std::fs::File::open(w.lock())
+        .unwrap()
+        .set_modified(long_ago)
+        .unwrap();
+
+    let mut second = w.start(&["--hold"]);
+    second.assert_waits();
+
+    first.close_stdin();
+    first.assert_exits(0);
+    assert_eq!(second.line(), "ACQUIRED\n");
+}

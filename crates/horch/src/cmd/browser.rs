@@ -1,10 +1,15 @@
+use std::ffi::OsString;
+use std::io::Write;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{bail, Result};
 use clap::Subcommand;
 use horch_core::browser::endpoint::{self, BrowserStatus, EndpointOptions};
+use horch_core::browser::exclusive::{self, Turn};
 use horch_core::browser::supervisor::{self, Stopped};
 use horch_core::browser::OsRuntime;
 use horch_core::runtime::RuntimeContext;
@@ -41,6 +46,18 @@ pub enum BrowserCommand {
         force: bool,
     },
 
+    /// Run a command that starts its own Chrome, 1 such command at a time on
+    /// this machine.
+    RunExclusive {
+        /// Print ACQUIRED when the lock is taken, and keep it until stdin
+        /// closes or SIGTERM or SIGINT arrives.
+        #[arg(long, conflicts_with = "command")]
+        hold: bool,
+        /// The command and its arguments, after `--`.
+        #[arg(last = true, required_unless_present = "hold", value_name = "COMMAND")]
+        command: Vec<OsString>,
+    },
+
     #[command(hide = true)]
     Supervise {
         #[arg(long, value_name = "SECS")]
@@ -65,8 +82,10 @@ fn exit_between_polls() {
     }
 }
 
-pub fn run(ctx: &RuntimeContext, command: BrowserCommand) -> Result<()> {
+pub fn run(ctx: &RuntimeContext, command: BrowserCommand) -> Result<ExitCode> {
     match command {
+        BrowserCommand::RunExclusive { hold: true, .. } => return hold(ctx),
+        BrowserCommand::RunExclusive { command, .. } => return run_exclusive(ctx, &command),
         BrowserCommand::Endpoint {
             json,
             chrome,
@@ -102,7 +121,78 @@ pub fn run(ctx: &RuntimeContext, command: BrowserCommand) -> Result<()> {
             supervisor::supervise(ctx, &OsRuntime, idle_timeout, &stop)?;
         }
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
+}
+
+static SIGNALS: AtomicU32 = AtomicU32::new(0);
+
+#[cfg(unix)]
+extern "C" fn on_signal(signal: libc::c_int) {
+    SIGNALS.fetch_or(1 << signal, Ordering::SeqCst);
+}
+
+fn catch_term_and_int() {
+    #[cfg(unix)]
+    for signal in [libc::SIGTERM, libc::SIGINT] {
+        let handler = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
+        // SAFETY: the handler only updates an atomic, which is async-signal-safe.
+        unsafe { libc::signal(signal, handler) };
+    }
+}
+
+fn next_signal() -> Option<i32> {
+    let pending = SIGNALS.load(Ordering::SeqCst);
+    let signal = i32::try_from(pending.trailing_zeros())
+        .ok()
+        .filter(|s| *s < 32)?;
+    SIGNALS.fetch_and(!(1 << signal), Ordering::SeqCst);
+    Some(signal)
+}
+
+fn stopped_by_signal() -> Option<i32> {
+    next_signal().map(exclusive::exit_code_of_signal)
+}
+
+fn exit_code(code: i32) -> ExitCode {
+    ExitCode::from(u8::try_from(code).unwrap_or(1))
+}
+
+fn run_exclusive(ctx: &RuntimeContext, command: &[OsString]) -> Result<ExitCode> {
+    catch_term_and_int();
+    let _lock = match exclusive::acquire(ctx, &|| Ok(stopped_by_signal()))? {
+        Turn::Held(lock) => lock,
+        Turn::Stopped { code } => return Ok(exit_code(code)),
+    };
+    Ok(exit_code(exclusive::run(command, &next_signal)?))
+}
+
+fn hold(ctx: &RuntimeContext) -> Result<ExitCode> {
+    catch_term_and_int();
+    let input = watch_stdin();
+    let closed = || match input.try_recv() {
+        Err(TryRecvError::Disconnected) => bail!("stdin closed before the lock was free"),
+        _ => Ok(stopped_by_signal()),
+    };
+    let _lock = match exclusive::acquire(ctx, &closed)? {
+        Turn::Held(lock) => lock,
+        Turn::Stopped { code } => return Ok(exit_code(code)),
+    };
+    let mut stdout = std::io::stdout().lock();
+    stdout.write_all(b"ACQUIRED\n")?;
+    stdout.flush()?;
+    while next_signal().is_none()
+        && input.recv_timeout(exclusive::POLL) != Err(RecvTimeoutError::Disconnected)
+    {}
+    Ok(ExitCode::SUCCESS)
+}
+
+fn watch_stdin() -> Receiver<()> {
+    let (open, input) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _open = open;
+        let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+    });
+    input
 }
 
 fn status_text(status: &BrowserStatus) -> String {

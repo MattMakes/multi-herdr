@@ -1,5 +1,6 @@
 pub mod cdp;
 pub mod endpoint;
+pub mod exclusive;
 pub mod http;
 pub mod supervisor;
 

@@ -886,6 +886,7 @@ impl Command {
                     ToolCommand::Worker { .. }
                         | ToolCommand::Browser {
                             command: cmd::browser::BrowserCommand::Supervise { .. }
+                                | cmd::browser::BrowserCommand::RunExclusive { .. }
                         }
                 )
                 | Command::Grid(GridCommand::Tile { .. } | GridCommand::Balance { .. })
@@ -901,6 +902,7 @@ impl Command {
                     | ToolCommand::Install { .. }
                     | ToolCommand::Browser {
                         command: cmd::browser::BrowserCommand::Supervise { .. }
+                            | cmd::browser::BrowserCommand::RunExclusive { .. }
                     }
             ) | Command::Grid(GridCommand::Ledger {
                 command: cmd::taskledger::LedgerCommand::Watch { .. }
@@ -1186,7 +1188,7 @@ impl ToolCommand {
             ToolCommand::Doctor { clean } => done(cmd::doctor::doctor(ctx, clean)),
             ToolCommand::Install { dir } => done(cmd::install::install(ctx, dir.as_deref())),
             ToolCommand::SelfUpdate { check } => cmd::selfupdate::self_update(ctx, check),
-            ToolCommand::Browser { command } => done(cmd::browser::run(ctx, command)),
+            ToolCommand::Browser { command } => cmd::browser::run(ctx, command),
             ToolCommand::Smoke { command } => cmd::smoke::run(ctx, command),
             ToolCommand::Worker { role } => cmd::worker::worker(ctx, &role),
             ToolCommand::PaneLaunch {
@@ -1727,6 +1729,8 @@ mod tests {
         assert!(parse(&["horch", "ledger", "path"]).watched());
         let supervise = parse(&["horch", "browser", "supervise"]);
         assert!(!supervise.reminds() && !supervise.watched());
+        let exclusive = parse(&["horch", "browser", "run-exclusive", "--hold"]);
+        assert!(!exclusive.reminds() && !exclusive.watched());
         assert!(parse(&["horch", "done", "x"]).adopts_identity());
         assert!(parse(&["horch", "ledger", "path"]).adopts_identity());
         assert!(!parse(&["horch", "peek", "r"]).adopts_identity());
