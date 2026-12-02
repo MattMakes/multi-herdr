@@ -974,7 +974,8 @@ files that everything else reads
 machine, `http://127.0.0.1:<port>/` (`docs/specs/telemetry-ui.md`):
 
 ```bash
-horch telemetry                 # the collector, its web server and a status line; Ctrl-C stops it
+horch telemetry                 # the collector, its web server and a 7-line status block in a terminal pane; Ctrl-C stops it
+                                # while a collector is live: prints "telemetry collector is live (pid <n>): <url>" and exits 0
 horch telemetry ensure          # start it in its own herdr workspace, never focused, and print the URL (horch fleet does this)
 horch telemetry url             # print the URL of the live page; exit 1 when no collector serves it
 horch telemetry open            # open the page in the browser; start the collector first when none is live
