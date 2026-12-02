@@ -30,6 +30,7 @@ const WINDOW_OVERRIDE = {
 };
 const STATE_OVERRIDE = { pool: 'codex', force_state: 'tight', resets_at: null, set_at: '2026-12-01T17:30:00Z', hold: 'pinned', note: null };
 const OVERRIDES = { schema: 1, overrides: [WINDOW_OVERRIDE], state_overrides: [STATE_OVERRIDE] };
+const MARKED = { ...STATE_OVERRIDE, force_state: 'exhausted', set_at: '2026-12-01T18:00:00Z', note: 'Marked exhausted' };
 
 const snapshotWith = (pools, overrides = OVERRIDES) => ({
   snapshot: { pools }, overrides, filter_options: { pools: Object.keys(pools), teammates: ['opus', 'sonnet'] }
@@ -76,6 +77,9 @@ const answer = failure => failure ? Promise.reject(new Error(failure)) : Promise
 
 function recordPost(posts, failures, body) {
   posts.push(body);
+  if (body.action === 'mark_exhausted' && failures.length === 0) {
+    return Promise.resolve({ ok: true, overrides: { state_overrides: [{ ...MARKED, pool: body.pool }] } });
+  }
   return answer(failures.shift());
 }
 
@@ -384,30 +388,37 @@ test('a refused Save shows the server error inline and keeps the modal open', as
   assert.equal(log.toasts.length, 0);
 });
 
-test('Mark exhausted posts a pinned force_state body and offers undo', async () => {
+test('Mark exhausted checks the prior state before replacing it', async () => {
   const { ctx, log } = fakeContext();
   await pools.actions.markExhausted(button('codex', 'markExhausted'), ctx);
-  assert.deepEqual(log.posts, [{ action: 'force_state', pool: 'codex', state: 'exhausted', resets_at: null, hold: 'pinned', note: 'Marked exhausted' }]);
+  assert.deepEqual(log.posts, [{ action: 'mark_exhausted', pool: 'codex', prior: STATE_OVERRIDE }]);
   assert.equal(typeof log.toasts[0][1].undo, 'function');
 });
 
-test('undo clears the pool and posts again each override it had before', async () => {
+test('Undo restores only the prior state in one guarded write', async () => {
   const { ctx, log } = fakeContext();
   await pools.actions.markExhausted(button('codex', 'markExhausted'), ctx);
-  ctx.snapshot = snapshotWith(POOLS, { schema: 1, overrides: [], state_overrides: [] });
   await log.toasts[0][1].undo();
   assert.deepEqual(log.posts.slice(1), [
-    { action: 'clear', pool: 'codex', window: null, scope_model: null },
-    { action: 'set', pool: 'codex', windows: [{ window: '5h', scope_model: null, used: 0.5, resets_at: '2026-12-01T21:00:00Z' }], hold: 'until_probe', note: 'from the dashboard' },
-    { action: 'force_state', pool: 'codex', state: 'tight', resets_at: null, hold: 'pinned', note: null }
+    { action: 'undo_state', pool: 'codex', expected: MARKED, prior: STATE_OVERRIDE }
   ]);
 });
 
-test('undo of a pool without overrides only clears it', async () => {
+test('Undo without a prior state clears only the state', async () => {
   const { ctx, log } = fakeContext();
   await pools.actions.markExhausted(button('claude', 'markExhausted'), ctx);
   await log.toasts[0][1].undo();
-  assert.deepEqual(log.posts.slice(1), [{ action: 'clear', pool: 'claude', window: null, scope_model: null }]);
+  assert.deepEqual(log.posts.slice(1), [
+    { action: 'undo_state', pool: 'claude', expected: { ...MARKED, pool: 'claude' }, prior: null }
+  ]);
+});
+
+test('Undo shows the conflict when a newer state prevents it', async () => {
+  const { ctx, log } = fakeContext();
+  await pools.actions.markExhausted(button('codex', 'markExhausted'), ctx);
+  ctx.api.override = () => Promise.reject(new Error('the pool state override has changed'));
+  await log.toasts[0][1].undo();
+  assert.match(log.toasts.at(-1)[0], /Undo failed: the pool state override has changed/);
 });
 
 test('a refused Mark exhausted shows the error in a toast', async () => {

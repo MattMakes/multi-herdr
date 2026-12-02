@@ -240,26 +240,19 @@ async function save(form, ctx) {
   button.disabled = false;
 }
 
-const FORCE = pool => ({ action: 'force_state', pool, state: 'exhausted', resets_at: null, hold: 'pinned', note: 'Marked exhausted' });
 const CLEAR = pool => ({ action: 'clear', pool, window: null, scope_model: null });
 const ofPool = pool => item => item.pool === pool;
-const windowRepost = o => ({
-  action: 'set', pool: o.pool, hold: o.hold, note: o.note ?? null,
-  windows: [{ window: o.window, scope_model: o.scope_model ?? null, used: o.used, resets_at: o.resets_at ?? null }]
-});
-const stateRepost = o => ({ action: 'force_state', pool: o.pool, state: o.force_state, resets_at: o.resets_at ?? null, hold: o.hold, note: o.note ?? null });
-const priorOf = (list, pool, repost) => (list ?? []).filter(ofPool(pool)).map(repost);
-const undoBodies = (pool, saved) => [CLEAR(pool), ...priorOf(saved.overrides, pool, windowRepost), ...priorOf(saved.state_overrides, pool, stateRepost)];
-
-const postAll = (api, bodies) => bodies.reduce((chain, body) => chain.then(() => api.override(body)), Promise.resolve());
+const stateOf = (overrides, pool) => overrides.state_overrides?.find(ofPool(pool)) ?? null;
 const failed = (ctx, what) => error => ctx.toast(`${what} failed: ${error.message}`);
-const restored = (ctx, pool) => () => ctx.toast(`Restored the overrides of ${pool}`);
-const undoer = (ctx, pool, bodies) => () => postAll(ctx.api, bodies).then(restored(ctx, pool), failed(ctx, 'Undo'));
+const restored = (ctx, pool) => () => ctx.toast(`Restored the state override of ${pool}`);
+const undoer = (ctx, pool, expected, prior) => () =>
+  ctx.api.override({ action: 'undo_state', pool, expected, prior }).then(restored(ctx, pool), failed(ctx, 'Undo'));
 
 async function forceExhausted(pool, ctx) {
-  const bodies = undoBodies(pool, overridesOf(ctx));
-  await ctx.api.override(FORCE(pool));
-  ctx.toast(`Marked ${pool} exhausted`, { undo: undoer(ctx, pool, bodies) });
+  const prior = stateOf(overridesOf(ctx), pool);
+  const result = await ctx.api.override({ action: 'mark_exhausted', pool, prior });
+  const expected = stateOf(result.overrides, pool);
+  ctx.toast(`Marked ${pool} exhausted`, { undo: undoer(ctx, pool, expected, prior) });
 }
 
 async function clearPool(pool, ctx) {

@@ -394,7 +394,19 @@ fn live_line(pid: u32, url: Option<String>) -> String {
     format!("telemetry collector is live (pid {pid}): {url}")
 }
 
-fn collect_until_stopped(mut running: Running, tick: Duration) {
+fn collect_until_stopped(running: Running, tick: Duration) {
+    let pane = std::io::stdout()
+        .is_terminal()
+        .then(|| Pane::new(std::io::stdout()));
+    collect_ticks(running, tick, &SHUTDOWN, pane);
+}
+
+fn collect_ticks(
+    mut running: Running,
+    tick: Duration,
+    stop: &AtomicBool,
+    mut pane: Option<Pane<std::io::Stdout>>,
+) {
     let (tx, rx) = std::sync::mpsc::channel();
     running.live().wake.set_waker(tx);
     let mut status = Status {
@@ -402,11 +414,8 @@ fn collect_until_stopped(mut running: Running, tick: Duration) {
         pid: std::process::id(),
         ..Status::default()
     };
-    let mut pane = std::io::stdout()
-        .is_terminal()
-        .then(|| Pane::new(std::io::stdout()));
     show(&mut pane, &status);
-    status::run_ticks(tick, &rx, &SHUTDOWN, || {
+    status::run_ticks(tick, &rx, stop, || {
         let began = Instant::now();
         let outcome = running
             .tick(clock::now())

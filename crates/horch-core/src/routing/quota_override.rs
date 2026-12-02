@@ -1,6 +1,6 @@
 use std::fmt;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::clock;
@@ -180,6 +180,15 @@ pub struct StateRequest {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum OverrideRequest {
+    MarkExhausted {
+        pool: String,
+        prior: Option<StateOverride>,
+    },
+    UndoState {
+        pool: String,
+        expected: StateOverride,
+        prior: Option<StateOverride>,
+    },
     Set {
         pool: String,
         windows: Vec<WindowRequest>,
@@ -207,6 +216,7 @@ pub enum OverrideError {
     Reset(String),
     NoteLength(usize),
     ScopeWithoutWindow,
+    PriorState,
 }
 
 const USED_FORMS: &str = "a percentage from 0% to 100% (85%) or a fraction from 0.0 to 1.0 (0.85)";
@@ -234,6 +244,7 @@ impl fmt::Display for OverrideError {
                 write!(f, "the note has {n} characters (max {NOTE_MAX})")
             }
             OverrideError::ScopeWithoutWindow => f.write_str("a scope needs a window"),
+            OverrideError::PriorState => f.write_str("invalid prior state override for the pool"),
         }
     }
 }
@@ -242,6 +253,11 @@ impl std::error::Error for OverrideError {}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum OverrideChange {
+    ReplaceState {
+        pool: String,
+        expected: Option<StateOverride>,
+        replacement: Option<StateOverride>,
+    },
     Set {
         pool: String,
         windows: Vec<WindowOverride>,
@@ -265,7 +281,9 @@ pub enum ClearTarget {
 impl OverrideChange {
     pub fn pool(&self) -> &str {
         match self {
-            OverrideChange::Set { pool, .. } | OverrideChange::Clear { pool, .. } => pool,
+            OverrideChange::Set { pool, .. }
+            | OverrideChange::Clear { pool, .. }
+            | OverrideChange::ReplaceState { pool, .. } => pool,
         }
     }
 }
@@ -294,6 +312,29 @@ impl OverrideRequest {
         now: DateTime<Utc>,
     ) -> Result<OverrideChange, OverrideError> {
         match self {
+            OverrideRequest::MarkExhausted { pool, prior } => {
+                let pool = known_pool(pool, measured)?;
+                Ok(OverrideChange::ReplaceState {
+                    replacement: Some(marked_exhausted(&pool, now)),
+                    expected: prior.clone(),
+                    pool,
+                })
+            }
+            OverrideRequest::UndoState {
+                pool,
+                expected,
+                prior,
+            } => {
+                let pool = known_pool(pool, measured)?;
+                if let Some(prior) = prior {
+                    prior.check_restore(&pool)?;
+                }
+                Ok(OverrideChange::ReplaceState {
+                    pool,
+                    expected: Some(expected.clone()),
+                    replacement: prior.clone(),
+                })
+            }
             OverrideRequest::Set {
                 pool,
                 windows,
@@ -329,6 +370,29 @@ impl OverrideRequest {
                 target: clear_target(window.as_deref(), scope_model.as_deref(), *state)?,
             }),
         }
+    }
+}
+
+fn marked_exhausted(pool: &str, now: DateTime<Utc>) -> StateOverride {
+    StateOverride {
+        pool: pool.into(),
+        force_state: State::Exhausted,
+        resets_at: None,
+        set_at: now.to_rfc3339_opts(SecondsFormat::Nanos, true),
+        hold: OverrideHold::Pinned,
+        note: Some("Marked exhausted".into()),
+    }
+}
+
+impl StateOverride {
+    fn check_restore(&self, pool: &str) -> Result<(), OverrideError> {
+        if self.pool != pool || DateTime::parse_from_rfc3339(&self.set_at).is_err() {
+            return Err(OverrideError::PriorState);
+        }
+        state_of(self.force_state.as_str())?;
+        reset_of(self.resets_at.as_deref())?;
+        note_of(self.note.as_deref())?;
+        Ok(())
     }
 }
 
@@ -473,6 +537,11 @@ pub enum OverrideEffect {
 impl QuotaOverrides {
     pub fn apply(&mut self, change: OverrideChange) -> Vec<OverrideEffect> {
         match change {
+            OverrideChange::ReplaceState {
+                pool,
+                expected,
+                replacement,
+            } => self.replace_state(pool, expected.as_ref(), replacement),
             OverrideChange::Set { windows, state, .. } => {
                 let mut effects = Vec::new();
                 for w in windows {
@@ -514,6 +583,27 @@ impl QuotaOverrides {
                 effects
             }
         }
+    }
+
+    fn replace_state(
+        &mut self,
+        pool: String,
+        expected: Option<&StateOverride>,
+        replacement: Option<StateOverride>,
+    ) -> Vec<OverrideEffect> {
+        let current = self.state_overrides.iter().rev().find(|o| o.pool == pool);
+        if current != expected {
+            return Vec::new();
+        }
+        self.clear_state(&pool);
+        let effect = match replacement {
+            Some(state) => {
+                self.state_overrides.push(state.clone());
+                OverrideEffect::ForceState(state)
+            }
+            None => OverrideEffect::ClearPool(pool),
+        };
+        vec![effect]
     }
 
     fn clear_window(

@@ -1,8 +1,11 @@
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use horch_core::clock;
-use horch_core::routing::quota_override::{OverrideRequest, StateRequest, WindowRequest};
+use horch_core::routing::quota_override::{
+    OverrideChange, OverrideRequest, StateOverride, StateRequest, WindowRequest,
+};
 use horch_core::routing::snapshot::{self, CommittedOverride};
 use serde::Deserialize;
 use serde_json::json;
@@ -20,6 +23,15 @@ fn until_probe() -> String {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 enum Body {
+    MarkExhausted {
+        pool: String,
+        prior: Option<StateOverride>,
+    },
+    UndoState {
+        pool: String,
+        expected: StateOverride,
+        prior: Option<StateOverride>,
+    },
     Set {
         pool: String,
         windows: Vec<WindowRequest>,
@@ -52,6 +64,16 @@ enum Body {
 impl Body {
     fn request(self) -> OverrideRequest {
         match self {
+            Body::MarkExhausted { pool, prior } => OverrideRequest::MarkExhausted { pool, prior },
+            Body::UndoState {
+                pool,
+                expected,
+                prior,
+            } => OverrideRequest::UndoState {
+                pool,
+                expected,
+                prior,
+            },
             Body::Set {
                 pool,
                 windows,
@@ -110,6 +132,7 @@ pub fn quota_override(ctx: &Arc<Ctx>, body: &[u8]) -> Reply {
         Err(e) => return Reply::error(400, &e.to_string()),
     };
     let pool = change.pool().to_string();
+    let guarded = matches!(change, OverrideChange::ReplaceState { .. });
     let policy = ctx
         .live
         .shared
@@ -118,6 +141,9 @@ pub fn quota_override(ctx: &Arc<Ctx>, body: &[u8]) -> Reply {
         .policy
         .clone();
     match snapshot::commit_override(&ctx.state_root, change, now, &policy, env) {
+        Ok(done) if guarded && done.history.is_empty() => {
+            Reply::error(409, "the pool state override has changed")
+        }
         Ok(done) => committed(ctx, &pool, &done),
         Err(e) => failed(&e),
     }
@@ -151,20 +177,14 @@ fn committed(ctx: &Ctx, pool: &str, done: &CommittedOverride) -> Reply {
 }
 
 pub fn refresh(ctx: &Arc<Ctx>, _body: &[u8]) -> Reply {
-    let wake = &ctx.live.wake;
-    let ticket = wake.ask_refresh();
-    if !wake.wait_refreshed(ticket, REFRESH_WAIT) {
-        return Reply::json(202, &json!({ "ok": true, "pending": true }));
+    match ctx.live.wake.ask_refresh().recv_timeout(REFRESH_WAIT) {
+        Ok(Ok(generated_at)) => {
+            Reply::json(200, &json!({ "ok": true, "generated_at": generated_at }))
+        }
+        Ok(Err(error)) => Reply::error(500, &format!("collector tick failed: {error}")),
+        Err(RecvTimeoutError::Timeout) => Reply::json(202, &json!({ "ok": true, "pending": true })),
+        Err(RecvTimeoutError::Disconnected) => Reply::error(503, "the collector stopped"),
     }
-    let shared = ctx
-        .live
-        .shared
-        .read()
-        .unwrap_or_else(PoisonError::into_inner);
-    Reply::json(
-        200,
-        &json!({ "ok": true, "generated_at": shared.snapshot.generated_at }),
-    )
 }
 
 #[cfg(test)]
@@ -172,6 +192,8 @@ pub(super) mod kit {
     use std::io::{ErrorKind, Read, Write};
     use std::net::TcpStream;
     use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
     use std::thread::JoinHandle;
     use std::time::{Duration, Instant};
 
@@ -192,11 +214,13 @@ pub(super) mod kit {
         server: Option<Server>,
         running: Option<Running>,
         ticker: Option<JoinHandle<()>>,
+        stop: Arc<AtomicBool>,
     }
 
     impl Drop for Kit {
         fn drop(&mut self) {
             self.live.wake.close();
+            self.stop.store(true, Ordering::SeqCst);
             self.server.take();
             if let Some(ticker) = self.ticker.take() {
                 let _ = ticker.join();
@@ -242,6 +266,7 @@ pub(super) mod kit {
             server: Some(server),
             running: Some(running),
             ticker: None,
+            stop: Arc::default(),
         }
     }
 
@@ -250,6 +275,27 @@ pub(super) mod kit {
     }
 
     impl Kit {
+        pub fn start_headless(&mut self, fail: bool) {
+            use crate::cmd::telemetry::collector::Waited;
+
+            let mut running = self.running.take().unwrap();
+            running.collector.fail_after_append = fail;
+            let stop = self.stop.clone();
+            let mut sub = self.live.wake.subscribe().unwrap();
+            self.ticker = Some(std::thread::spawn(move || {
+                crate::cmd::telemetry::collect_ticks(
+                    running,
+                    Duration::from_secs(3600),
+                    &stop,
+                    None,
+                );
+            }));
+            assert!(matches!(
+                sub.wait(Duration::from_secs(10)),
+                Waited::Changed(_)
+            ));
+        }
+
         pub fn start_ticking(&mut self) {
             let mut running = self.running.take().expect("the kit ticks once");
             self.ticker = Some(std::thread::spawn(move || {
@@ -399,6 +445,86 @@ mod tests {
     use super::kit::{kit, kit_with, Kit};
 
     const SET: &str = r#"{"action":"set","pool":"claude","windows":[{"window":"7d","scope_model":null,"used":0.85,"resets_at":null}],"hold":"until_probe","note":"settings page shows 85%"}"#;
+    const MARK: &str = r#"{"action":"force_state","pool":"claude","state":"exhausted","hold":"pinned","note":"Marked exhausted"}"#;
+    const TIGHT: &str = r#"{"action":"force_state","pool":"claude","state":"tight","hold":"pinned","note":"prior state"}"#;
+
+    fn mark(k: &Kit) -> serde_json::Value {
+        let (status, body) = k.post("/api/quota/override", MARK);
+        assert_eq!(status, 200, "{body}");
+        body["overrides"]["state_overrides"][0].clone()
+    }
+
+    fn undo(
+        k: &Kit,
+        expected: serde_json::Value,
+        prior: serde_json::Value,
+    ) -> (u16, serde_json::Value) {
+        let body =
+            json!({"action": "undo_state", "pool": "claude", "expected": expected, "prior": prior});
+        k.post("/api/quota/override", &body.to_string())
+    }
+
+    #[test]
+    fn undo_clears_only_the_marked_state() {
+        let k = kit();
+        let (_, set) = k.post("/api/quota/override", SET);
+        let (status, body) = undo(&k, mark(&k), serde_json::Value::Null);
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(
+            body["overrides"]["overrides"],
+            set["overrides"]["overrides"]
+        );
+        assert_eq!(body["overrides"]["state_overrides"], json!([]));
+    }
+
+    #[test]
+    fn undo_restores_the_exact_prior_state() {
+        let k = kit();
+        let (status, set) = k.post("/api/quota/override", TIGHT);
+        assert_eq!(status, 200, "{set}");
+        let prior = &set["overrides"]["state_overrides"][0];
+        let (status, body) = undo(&k, mark(&k), prior.clone());
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(&body["overrides"]["state_overrides"][0], prior);
+    }
+
+    #[test]
+    fn undo_rejects_a_newer_state_override() {
+        let k = kit();
+        let marked = mark(&k);
+        let (status, body) = k.post("/api/quota/override", TIGHT);
+        assert_eq!(status, 200, "{body}");
+        let (status, reply) = undo(&k, marked, serde_json::Value::Null);
+        assert_eq!(status, 409, "{reply}");
+        assert_eq!(
+            k.live.shared.read().unwrap().overrides.state_overrides[0]
+                .force_state
+                .as_str(),
+            "tight"
+        );
+    }
+
+    #[test]
+    fn refresh_reports_a_failed_tick() {
+        let mut k = kit();
+        k.start_headless(true);
+        let (status, body) = k.post("/api/refresh", "");
+        assert_eq!(status, 500, "{body}");
+        assert!(body["error"]
+            .as_str()
+            .unwrap()
+            .contains("stopping before the cursor save"));
+    }
+
+    #[test]
+    fn refresh_wakes_a_headless_collector_with_a_long_interval() {
+        let mut k = kit_with(probe_with_fake);
+        k.start_headless(false);
+        let (status, body) = k.post("/api/refresh", "");
+        assert_eq!(status, 200, "{body}");
+        assert!(body["generated_at"].is_string());
+        assert_eq!(probe_stamps(&k).len(), 1);
+    }
 
     #[test]
     fn a_set_writes_the_file_and_answers_the_merged_reading() {

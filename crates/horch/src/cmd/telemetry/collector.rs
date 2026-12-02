@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -15,13 +15,13 @@ use horch_core::usage::Locations;
 use super::server::{self, Server};
 
 pub const SUBSCRIBERS: usize = 16;
+pub type RefreshResult = Result<String, String>;
 
 #[derive(Debug, Default)]
 struct Signals {
     seq: u64,
     closed: bool,
-    asked: u64,
-    done: u64,
+    refreshes: Vec<Sender<RefreshResult>>,
     next_id: u64,
     acked: BTreeMap<u64, u64>,
 }
@@ -75,7 +75,9 @@ impl Wake {
     }
 
     pub fn close(&self) {
-        self.lock().closed = true;
+        let mut s = self.lock();
+        s.closed = true;
+        s.refreshes.clear();
         self.changed.notify_all();
     }
 
@@ -114,12 +116,14 @@ impl Wake {
         *self.waker.lock().unwrap_or_else(PoisonError::into_inner) = Some(tx);
     }
 
-    pub fn ask_refresh(&self) -> u64 {
-        let ticket = {
-            let mut s = self.lock();
-            s.asked += 1;
-            s.asked
-        };
+    pub fn ask_refresh(&self) -> Receiver<RefreshResult> {
+        let (result, reply) = mpsc::channel();
+        let mut s = self.lock();
+        if s.closed {
+            return reply;
+        }
+        s.refreshes.push(result);
+        drop(s);
         if let Some(tx) = self
             .waker
             .lock()
@@ -128,25 +132,11 @@ impl Wake {
         {
             let _ = tx.send(());
         }
-        ticket
+        reply
     }
 
-    pub fn wait_refreshed(&self, ticket: u64, timeout: Duration) -> bool {
-        self.wait_until(timeout, |s| s.done >= ticket).done >= ticket
-    }
-
-    fn refresh_asked(&self) -> Option<u64> {
-        let s = self.lock();
-        (s.asked > s.done).then_some(s.asked)
-    }
-
-    fn ticked(&self, refreshed: Option<u64>) {
-        let mut s = self.lock();
-        s.seq += 1;
-        if let Some(ticket) = refreshed {
-            s.done = s.done.max(ticket);
-        }
-        self.changed.notify_all();
+    fn take_refreshes(&self) -> Vec<Sender<RefreshResult>> {
+        std::mem::take(&mut self.lock().refreshes)
     }
 
     pub fn set_quota_env(&self, env: QuotaEnv) {
@@ -252,10 +242,23 @@ impl Running {
     }
 
     pub fn tick(&mut self, now: DateTime<Utc>) -> Result<Snapshot> {
-        let asked = self.live.wake.refresh_asked();
-        let ticked = self.collector.tick_with_probe(now, asked.is_some());
-        self.live.wake.ticked(asked);
+        let refreshes = self.live.wake.take_refreshes();
+        let ticked = self.collector.tick_with_probe(now, !refreshes.is_empty());
+        self.live.wake.bump();
+        if !refreshes.is_empty() {
+            reply_to_refreshes(refreshes, &ticked);
+        }
         ticked
+    }
+}
+
+fn reply_to_refreshes(refreshes: Vec<Sender<RefreshResult>>, tick: &Result<Snapshot>) {
+    let outcome = tick
+        .as_ref()
+        .map(|snap| snap.generated_at.clone())
+        .map_err(|e| e.to_string());
+    for refresh in refreshes {
+        let _ = refresh.send(outcome.clone());
     }
 }
 
@@ -299,17 +302,16 @@ mod tests {
     }
 
     #[test]
-    fn a_refresh_ticket_wakes_the_tick_loop_and_ends_at_the_next_tick() {
+    fn a_refresh_wakes_the_tick_loop_and_receives_its_result() {
         let wake = Wake::default();
         let (tx, rx) = mpsc::channel();
         wake.set_waker(tx);
-        assert_eq!(wake.refresh_asked(), None);
-        let ticket = wake.ask_refresh();
+        let reply = wake.ask_refresh();
         assert_eq!(rx.try_recv().ok(), Some(()));
-        assert_eq!(wake.refresh_asked(), Some(ticket));
-        assert!(!wake.wait_refreshed(ticket, Duration::from_millis(10)));
-        wake.ticked(Some(ticket));
-        assert!(wake.wait_refreshed(ticket, Duration::from_millis(10)));
-        assert_eq!(wake.refresh_asked(), None);
+        assert_eq!(reply.try_recv(), Err(mpsc::TryRecvError::Empty));
+        let refreshes = wake.take_refreshes();
+        reply_to_refreshes(refreshes, &Err(anyhow::anyhow!("tick error")));
+        assert_eq!(reply.try_recv(), Ok(Err("tick error".into())));
+        assert!(wake.take_refreshes().is_empty());
     }
 }
