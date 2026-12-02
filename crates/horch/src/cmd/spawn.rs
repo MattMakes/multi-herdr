@@ -2511,10 +2511,14 @@ esac
     #[test]
     fn a_failed_append_does_not_fail_the_spawn() {
         let w = World::new(0.1, 0.1);
-        let state = w.dir.path().join("state");
-        std::fs::create_dir_all(&state).unwrap();
-        std::fs::write(state.join("telemetry"), "a file").unwrap();
+        let month = horch_core::clock::now().format("%Y-%m");
+        let file = w
+            .dir
+            .path()
+            .join(format!("state/telemetry/invocations-{month}.jsonl"));
+        std::fs::create_dir_all(&file).unwrap();
         assert_eq!(w.spawn(args(Some("opus"))).unwrap(), "p2");
-        assert!(state.join("telemetry").is_file());
+        assert!(file.is_dir());
+        assert_eq!(std::fs::read_dir(&file).unwrap().count(), 0);
     }
 }
