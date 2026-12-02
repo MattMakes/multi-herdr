@@ -702,7 +702,8 @@ function burnHistory(burn, frame) {
 }
 
 const timeAndUsed = point => [point.time, point.used];
-const currentPoints = ({ used }, frame) => Number.isFinite(used) ? [{ time: frame.at, used }] : [];
+const readingOf = window => window.manual ? window.probe_used : window.used;
+const currentPoints = (window, frame) => Number.isFinite(readingOf(window)) ? [{ time: frame.at, used: readingOf(window) }] : [];
 
 const burnPath = (points, paint, frame, extra) => strokePath(project(points, burnPoint, frame), paint, extra);
 const idealLine = frame => frame.hasReset ? burnPath([[frame.start, 0], [frame.end, 1]], 'var(--muted)', frame, { 'data-line': 'ideal', ...DASHED }) : '';
@@ -741,10 +742,14 @@ const burnAxis = frame =>
   (frame.upcoming ? label(burnX(frame.at, frame), 10, 'middle', 'Now') : '');
 const burnGrid = frame => gridLines({ right: 628, h: 196, max: 1, axis: percent }) + resetLine(frame) + burnAxis(frame);
 
+const isPinned = (window, history) => Boolean(window.manual) && Number.isFinite(window.used) && !history.at(-1)?.manual;
+const pinnedBefore = (window, history) => window.probe_used ?? history.at(-1)?.used ?? window.used;
+const pinnedStep = (window, history, frame) => isPinned(window, history) ? [{ time: frame.at, used: window.used, before: pinnedBefore(window, history) }] : [];
+
 function burnMarks(burn, frame) {
   const history = burnHistory(burn, frame);
   const actual = [...history, ...currentPoints(burn.window, frame)];
-  const steps = render(history.filter(isManual), burnStep, frame);
+  const steps = render([...history.filter(isManual), ...pinnedStep(burn.window, history, frame)], burnStep, frame);
   return forecastLine(burn.window.used, frame) + actualLine(actual, frame) + render(actual, burnDot, frame) + steps;
 }
 

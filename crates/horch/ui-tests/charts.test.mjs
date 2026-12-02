@@ -472,3 +472,22 @@ test('the axis gutter fits the widest axis label', () => {
 test('the tick chart x labels show seconds', () => {
   assert.match(charts.tickTiming(STARTUP_TICKS), />18:0\d:\d\d</);
 });
+
+const PROBE_ONLY = [{ ts: iso(NOW - DAY), pool: 'codex', window: '7d', scope_model: null, used: 0.02, source: 'app-server' }];
+const PINNED = { ...WINDOW, used: 0.5, probe_used: 0.02, manual: true };
+const burnPinned = () => burn(PINNED, PROBE_ONLY, 'codex');
+const levelAt = used => 14 + 150 * (1 - used);
+
+test('a pinned override with no history entry draws the green step from the probe value', () => {
+  assert.match(burnPinned(), /data-line="override"[^>]*data-tip="Manual override · 2\.0% → 50\.0%"/);
+});
+
+test('a pinned override is not plotted as an actual reading', () => {
+  const levels = captured(burnPinned(), /cy="(-?[\d.]+)"/g);
+  assert.ok(!levels.includes(levelAt(0.5)), levels.join(','));
+});
+
+test('the actual line of a pinned override ends at the probe value', () => {
+  const path = burnPinned().match(/data-line="actual" d="([^"]*)"/)[1];
+  assert.equal(captured(path, /,([\d.]+)/g).at(-1), levelAt(0.02));
+});
