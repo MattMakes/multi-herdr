@@ -5,8 +5,8 @@
   --accent: #c8b3ff; --accent-ink: #21163d; --ok: #72e2bd; --tight: #ffd383;
   --exhausted: #ff99ab; --cooling: #84ceff; --broken: #f6a5ef; --unknown: #b0b4d2;
   --overlay: #0a0b16bb; --clear: transparent; --duration: 280ms; --ease: cubic-bezier(.2, .75, .3, 1);
-  --body: system-ui, sans-serif; --mono: ui-monospace, monospace;
-  --heading: ui-rounded, system-ui, sans-serif; --floating: 4;
+  --body: system-ui, sans-serif; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --heading: ui-rounded, "SF Pro Rounded", system-ui, sans-serif; --floating: 4;
   --xs: .8rem; --sm: .9rem; --base: 1rem; --lg: 1.25rem; --xl: 1.56rem; --display: 3.05rem;
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s6: 24px; --s8: 32px; --s12: 48px;
   --radius: 12px; --pill: 999px; --target: 44px; --shell: 1600px;
@@ -271,6 +271,12 @@ dialog::backdrop { background: var(--overlay) }
   .help-list { grid-template-columns: minmax(0, 1fr) }
   .kv div { display: grid; justify-content: stretch }
   .kv dd { text-align: left }
+}
+
+#help-button { min-width: var(--target) }
+
+@media (pointer: coarse) {
+  .legend button, th button, .text-button, .top-plan, #toast button { min-height: var(--target) }
 }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important } }
