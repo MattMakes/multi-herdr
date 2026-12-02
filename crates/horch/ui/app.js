@@ -351,11 +351,16 @@ async function runRefresh(app) {
 
 const refresh = app => $(app.doc, '#refresh').disabled || runRefresh(app);
 
+const rosterKey = body => JSON.stringify(body?.filter_options?.teammates ?? []);
+const liveView = app => viewModule(app).live?.(contextOf(app), $(app.doc, '#view'));
+const updateView = (app, rosterMoved) => rosterMoved ? paintView(app) : liveView(app);
+
 function onSnapshot(app, body) {
+  const rosterMoved = rosterKey(app.snapshot) !== rosterKey(body);
   app.snapshot = body;
   renderSummary(app);
   renderFilters(app);
-  if (app.view.ready) viewModule(app).live?.(contextOf(app), $(app.doc, '#view'));
+  if (app.view.ready) updateView(app, rosterMoved);
 }
 
 const nextSort = (current, index) => ({ index, direction: current?.index === index ? -current.direction : 1 });

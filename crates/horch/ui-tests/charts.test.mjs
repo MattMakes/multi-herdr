@@ -223,6 +223,15 @@ const rosterColor = name => format.colorClass(name, ROSTER);
 
 test('21 teammates get 21 colors', () => assert.equal(new Set(ROSTER.map(rosterColor)).size, 21));
 
+const SEED_ROSTER = ['antigravity', 'codex-sol', 'codex-terra', 'frontend-developer', 'local-pi', 'opus', 'orchestrator', 'sonnet'];
+const BLUES = new Set(['c3', 'c6', 'c8', 'c17', 'c19']);
+const ORANGES = new Set(['c2', 'c7', 'c12', 'c15']);
+const inSet = set => name => set.has(format.colorClass(name, SEED_ROSTER));
+
+test('the seed roster gets at most 1 blue color', () => assert.ok(SEED_ROSTER.filter(inSet(BLUES)).length <= 1));
+
+test('the seed roster gets at most 1 orange or red color', () => assert.ok(SEED_ROSTER.filter(inSet(ORANGES)).length <= 1));
+
 test('the roster order does not change a color', () => {
   assert.equal(rosterColor('mate-3'), format.colorClass('mate-3', ROSTER.toReversed()));
 });

@@ -143,8 +143,11 @@ function goTo(event) {
 const PENDING = Object.freeze({ action: null, pending: true });
 const plainKey = event => event.key === 'g' ? PENDING : { action: PLAIN_KEYS[event.key] ?? null, pending: false };
 const helpToggle = (event, context) => context.dialog === 'help' && event.key === '?' ? { action: 'help', pending: false } : NONE;
+const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
+const keepPending = context => ({ action: null, pending: context.pending });
 const afterG = (event, context) => context.pending ? goTo(event) : plainKey(event);
-const unblocked = (event, context) => context.dialog ? helpToggle(event, context) : afterG(event, context);
+const afterKey = (event, context) => MODIFIER_KEYS.has(event.key) ? keepPending(context) : afterG(event, context);
+const unblocked = (event, context) => context.dialog ? helpToggle(event, context) : afterKey(event, context);
 const ignored = (event, context) => hasModifier(event) || (context.typing && !context.dialog);
 const handled = (event, context) => event.key === 'Escape' ? { action: escapeAction(context), pending: false } : unblocked(event, context);
 export const shortcut = (event, context) => ignored(event, context) ? NONE : handled(event, context);

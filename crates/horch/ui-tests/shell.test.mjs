@@ -149,6 +149,14 @@ test('g then a letter switches the view', () => {
   assert.deepEqual(state.shortcut(key('x'), { ...IDLE, pending: true }), { action: null, pending: false });
 });
 
+test('the Shift key down between g and S keeps the pending view switch', () => {
+  assert.deepEqual(state.shortcut(key('Shift', { shiftKey: true }), { ...IDLE, pending: true }), { action: null, pending: true });
+});
+
+test('a modifier key alone does not start a pending view switch', () => {
+  assert.deepEqual(state.shortcut(key('Shift', { shiftKey: true }), IDLE), { action: null, pending: false });
+});
+
 test('a letter without g does not switch the view', () => {
   assert.deepEqual(state.shortcut(key('o'), IDLE), { action: null, pending: false });
 });
