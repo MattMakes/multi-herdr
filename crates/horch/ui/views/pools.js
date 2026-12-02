@@ -67,7 +67,13 @@ const UNTIL_TEXT = [[left => hasLeft(left), left => duration(left * 60)], [left 
 const untilText = left => UNTIL_TEXT.find(([when]) => when(left))?.[1](left) ?? '—';
 const resetText = window => Number.isFinite(resetTime(window)) ? `${shortDate(resetTime(window))} ${clock(resetTime(window))}Z` : '—';
 
-const windowLabel = window => window.scope_model ? `${window.name} · ${window.scope_model}` : String(window.name);
+const MINUTE_NAME = /^(\d+)m$/;
+const UNITS = [[1440, 'd'], [60, 'h']];
+const wholeUnit = minutes => UNITS.find(([size]) => minutes % size === 0);
+const unitName = minutes => wholeUnit(minutes) ? `${minutes / wholeUnit(minutes)[0]}${wholeUnit(minutes)[1]}` : `${minutes}m`;
+const minuteName = name => MINUTE_NAME.test(name) ? unitName(Number(name.match(MINUTE_NAME)[1])) : name;
+const nameOf = window => minuteName(String(window.name));
+const windowLabel = window => window.scope_model ? `${nameOf(window)} · ${window.scope_model}` : nameOf(window);
 const probeText = window => Number.isFinite(window.probe_used) ? `Probe ${percent(window.probe_used)}` : 'Manual window';
 const probeMeta = window => window.manual ? `${esc(probeText(window))} ${MANUAL_BADGE}` : esc(`Probe ${percent(window.used)}`);
 

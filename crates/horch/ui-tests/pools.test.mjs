@@ -443,3 +443,13 @@ test('an epoch reset time shows as unknown, not as a passed reset', () => {
   assert.doesNotMatch(card, /Reset passed|1970|Jan 1/);
   assert.match(card, /Resets —/);
 });
+
+const CUSTOM_WINDOW = { name: '4320m', minutes: 4320, scope_model: null, used: 0.12, resets_at: null, manual: true };
+
+test('a custom window in minutes is named in whole days or hours', () => {
+  const card = cardOf(renderPools({ pools: { 'opencode-zen': { state: 'ok', windows: [CUSTOM_WINDOW, { ...CUSTOM_WINDOW, name: '90m', minutes: 90 }, { ...CUSTOM_WINDOW, name: '720m', minutes: 720 }] } } }), 'opencode-zen');
+  assert.match(card, /<h3>3d window<\/h3>/);
+  assert.match(card, /<h3>12h window<\/h3>/);
+  assert.match(card, /<h3>90m window<\/h3>/);
+  assert.doesNotMatch(card, /4320m/);
+});
