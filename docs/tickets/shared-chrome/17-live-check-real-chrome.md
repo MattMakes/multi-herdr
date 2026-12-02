@@ -32,7 +32,7 @@ Google Chrome with 1 script, and records the result. Spec: `docs/specs/shared-ch
    - After `SIGKILL` of Chrome, the next `endpoint` starts a new Chrome. `status` shows no stale
      PID.
    - With `--idle-timeout 5` and `HORCH_BROWSER_POLL_MS=500`, Chrome and the supervisor are gone
-     within 30 s when no client is attached.
+     within the 5-second idle timeout, 60-second activity grace plus the poll interval when no client is attached.
    - `ui-prop-tester browser test` with a small spec file works in shared mode against this Chrome
      with `HORCH_BROWSER_ENDPOINT` set. During the run `status --json` reports 1 client context.
      After it, 0 contexts and still 1 Chrome. Use a spec from `crates/ui-prop-tester/tests` or

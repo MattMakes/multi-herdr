@@ -20,7 +20,9 @@ const widths = [[375, 812], [768, 1024], [1280, 800], [1440, 900]];
 let wsUrl = null;
 try {
   wsUrl = execFileSync("horch", ["browser", "endpoint"], { encoding: "utf8" }).trim();
-} catch {}
+} catch (error) {
+  if (error.code !== "ENOENT") throw error;
+}
 const browser = wsUrl ? await chromium.connectOverCDP(wsUrl) : await chromium.launch();
 for (const [w, h] of widths) {
   const context = await browser.newContext({ viewport: { width: w, height: h }, reducedMotion: "reduce" });
