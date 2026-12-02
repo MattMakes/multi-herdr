@@ -13,10 +13,6 @@ pub const POLL: Duration = Duration::from_millis(20);
 
 pub const HELD_ENV: &str = "HORCH_EXCLUSIVE_HELD";
 
-pub fn held_by_caller() -> bool {
-    std::env::var_os(HELD_ENV).is_some_and(|value| value == "1")
-}
-
 const NEVER_STALE_BY_AGE: Duration = Duration::MAX;
 
 #[derive(Debug)]

@@ -11,6 +11,7 @@ use super::bins::{BinOverrides, HarnessBins};
 use super::fault::Faults;
 use super::paths::{nonempty_path, Paths};
 use super::process;
+use crate::browser::exclusive::HELD_ENV;
 use crate::execution::TilingMode;
 use crate::ids::{PaneId, WorkspaceId};
 
@@ -152,6 +153,7 @@ pub struct BrowserSettings {
     pub poll: Duration,
     pub guard_limit: usize,
     pub mcp_npx: Option<PathBuf>,
+    pub exclusive_held: bool,
 }
 
 impl BrowserSettings {
@@ -166,6 +168,7 @@ impl BrowserSettings {
                 .and_then(|n| usize::try_from(n).ok())
                 .unwrap_or(3),
             mcp_npx: nonempty_path(env, "HORCH_BROWSER_MCP_NPX"),
+            exclusive_held: env.var_os(HELD_ENV).is_some_and(|value| value == "1"),
         }
     }
 }

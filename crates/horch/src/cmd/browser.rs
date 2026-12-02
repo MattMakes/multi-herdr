@@ -106,7 +106,7 @@ fn exit_between_polls() {
 
 pub fn run(ctx: &RuntimeContext, command: BrowserCommand) -> Result<ExitCode> {
     match command {
-        BrowserCommand::RunExclusive { .. } if exclusive::held_by_caller() => {
+        BrowserCommand::RunExclusive { .. } if ctx.settings.browser.exclusive_held => {
             eprintln!(
                 "horch: this call already runs under `horch browser run-exclusive`; remove the inner `run-exclusive` wrapper."
             );
