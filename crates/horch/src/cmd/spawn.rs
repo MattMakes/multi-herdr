@@ -1399,7 +1399,9 @@ mod tests {
                 backend: horch_core::runtime::Backend::Hc,
             })
             .unwrap();
-        let c = caller(&ctx).expect("the hc pane resolves its caller");
+        let c = seat(&ctx)
+            .and_then(|s| caller(&ctx, &s))
+            .expect("the hc pane resolves its caller");
         assert_eq!(c.role, "skill-importer-1");
         assert_eq!(c.worker_id.as_deref(), Some("w-ctl"));
         assert_eq!(c.teammate.spawn_only, vec!["intake-*".to_string()]);
