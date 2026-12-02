@@ -477,21 +477,20 @@ const frameDropper = (target) => () => dropFrames(target);
 const HOLD_ARGS = ["browser", "run-exclusive", "--hold"];
 const LOCK_EXIT_MS = 5000;
 
-function acquiredIn(out, proc, ok) {
-  return (data) => {
-    out.text += data;
-    return out.text.includes("ACQUIRED\n") && ok(proc);
-  };
+function sawAcquired(out, data) {
+  out.text += data;
+  return out.text.includes("ACQUIRED\n");
 }
+
+const acquiredIn = (out, proc, ok) => (data) => sawAcquired(out, data) && ok(proc);
 
 function noHorch(proc, ok) {
   live.locks.delete(proc);
   ok(null);
 }
 
-function lockError(proc, ok, no) {
-  return (e) => (e.code === "ENOENT" ? noHorch(proc, ok) : no(new Error(`horch browser run-exclusive --hold failed: ${e.message}`)));
-}
+const lockFailure = (e) => new Error(`horch browser run-exclusive --hold failed: ${e.message}`);
+const lockError = (proc, ok, no) => (e) => (e.code === "ENOENT" ? noHorch(proc, ok) : no(lockFailure(e)));
 
 const lockExit = (no) => (code) => no(new Error(`horch browser run-exclusive --hold exited with code ${code} before ACQUIRED`));
 
@@ -1662,8 +1661,7 @@ function spawnHangRender(root) {
   return spawn(process.execPath, args, { stdio: "ignore" });
 }
 
-async function testSigterm(root) {
-  clearLockLog();
+async function terminatedRender(root) {
   const child = spawnHangRender(root);
   const exited = once(child, "exit");
   const chrome = await waitFor(() => chromeOf(child.pid));
@@ -1671,9 +1669,17 @@ async function testSigterm(root) {
   const helpers = childPids(chrome.pid);
   child.kill("SIGTERM");
   const [code] = await exited;
+  return { code, chrome, helpers };
+}
+
+const userDataDirOf = (chrome) => chrome.command.match(/--user-data-dir=(\S+)/)[1];
+
+async function testSigterm(root) {
+  clearLockLog();
+  const { code, chrome, helpers } = await terminatedRender(root);
   assertEq(code, 143, "exit code after SIGTERM");
   assertEq(livePids([chrome.pid, ...helpers]), [], "live Chrome processes");
-  check(!existsSync(chrome.command.match(/--user-data-dir=(\S+)/)[1]), "the Chrome user-data-dir is still there");
+  check(!existsSync(userDataDirOf(chrome)), "the Chrome user-data-dir is still there");
   assertEq(lockEvents(), ["acquired", "released"], "lock events");
 }
 
@@ -2102,10 +2108,11 @@ function main() {
 
 const exitWith = (code) => live.stopping || process.exit(code);
 
+const dieCode = (e) => (e instanceof UsageError || String(e.code).startsWith("ERR_PARSE_ARGS") ? 2 : 1);
+
 function die(e) {
-  if (live.stopping) return;
-  process.stderr.write(`render_frames: ${e.message}\n`);
-  exitWith(e instanceof UsageError || String(e.code).startsWith("ERR_PARSE_ARGS") ? 2 : 1);
+  process.stderr.write(live.stopping ? "" : `render_frames: ${e.message}\n`);
+  exitWith(dieCode(e));
 }
 
 async function stopChild(child) {
