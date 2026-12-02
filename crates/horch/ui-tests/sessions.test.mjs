@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mock, test } from 'node:test';
+import { test } from 'node:test';
 import sessions, { createSessionsView } from '../ui/views/sessions.js';
 import session from '../ui/drawers/session.js';
 
@@ -54,29 +54,33 @@ function fakeContext({ filters = [], answer = null, snapshot = SNAPSHOT } = {}) 
   return { calls, toasts, api: fakeApi(calls, answer), snapshot, state, toast: message => toasts.push(message) };
 }
 
+const noNodes = () => [];
+
 function fakeNode(selector) {
-  return { selector, innerHTML: '', focused: false, focus() { this.focused = true; }, querySelectorAll: () => [] };
+  return { selector, innerHTML: '', focused: false, focus() { this.focused = true; }, querySelectorAll: noNodes };
 }
 
 const nodeIn = (nodes, selector) => nodes.get(selector) ?? nodes.set(selector, fakeNode(selector)).get(selector);
 
 function fakeRoot() {
   const nodes = new Map();
-  return { nodes, querySelector: nodeIn.bind(null, nodes), querySelectorAll: () => [] };
+  return { nodes, querySelector: nodeIn.bind(null, nodes), querySelectorAll: noNodes };
 }
 
-async function withTimers(run) {
-  mock.timers.enable({ apis: ['setTimeout'] });
-  try {
-    return await run();
-  } finally {
-    mock.timers.reset();
-  }
+function timersOf(t) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  return t.mock.timers;
 }
 
-function searchFor(view, ctx, root, value) {
-  view.actions.search(fakeElement(root, value), ctx);
-  mock.timers.tick(300);
+function searchFor(page, value) {
+  page.view.actions.search(fakeElement(page.root, value), page.ctx);
+  page.timers.tick(300);
+}
+
+async function searchPage(t, options) {
+  const timers = timersOf(t);
+  const { view, ctx } = await loaded(options);
+  return { view, ctx, timers, root: fakeRoot() };
 }
 
 const fakeElement = (root, value = '', dataset = {}) => ({ value, dataset, closest: () => root });
@@ -196,36 +200,39 @@ test('a header click sorts on the server and restarts at offset 0', async () => 
   assert.deepEqual([second.params.sort, second.params.dir], ['cost', 'desc']);
 });
 
-async function typeTwice() {
-  const { view, ctx } = await loaded();
-  const before = ctx.calls.length;
-  const root = fakeRoot();
-  view.actions.search(fakeElement(root, 'son'), ctx);
-  const waiting = ctx.calls.length - before;
-  searchFor(view, ctx, root, 'sonnet ');
-  return { waiting, fresh: ctx.calls.slice(before) };
+async function typeTwice(t) {
+  const searching = await searchPage(t);
+  const before = searching.ctx.calls.length;
+  searching.view.actions.search(fakeElement(searching.root, 'son'), searching.ctx);
+  const waiting = searching.ctx.calls.length - before;
+  searchFor(searching, 'sonnet ');
+  return { waiting, fresh: searching.ctx.calls.slice(before) };
 }
 
-test('the search sends nothing before a pause', () => withTimers(async () => {
-  assert.equal((await typeTwice()).waiting, 0);
-}));
+const queryOf = call => call.params.q;
 
-test('the search fetches records and timeline 1 time with the trimmed q', () => withTimers(async () => {
-  const { fresh } = await typeTwice();
-  assert.deepEqual(fresh.map(call => call.params.q), ['sonnet', 'sonnet']);
-}));
+test('the search sends nothing before a pause', async t => {
+  assert.equal((await typeTwice(t)).waiting, 0);
+});
 
-const resolveAll = (calls, records) => calls.forEach(call => call.resolve(isTimeline(call) ? page([]) : records));
+test('the search fetches records and timeline 1 time with the trimmed q', async t => {
+  const { fresh } = await typeTwice(t);
+  assert.deepEqual(fresh.map(queryOf), ['sonnet', 'sonnet']);
+});
 
-async function raceSearches() {
-  const view = createSessionsView();
-  const ctx = fakeContext({ answer: answerWith(page([])) });
-  await view.load(ctx, SIGNAL);
-  ctx.api = fakeApi(ctx.calls, null);
-  const root = fakeRoot();
-  searchFor(view, ctx, root, 'old');
-  searchFor(view, ctx, root, 'new');
-  const calls = ctx.calls.slice(-4);
+const answerFor = records => call => call.resolve(isTimeline(call) ? page([]) : records);
+const resolveAll = (calls, records) => calls.forEach(answerFor(records));
+
+async function startRace(t) {
+  const racing = await searchPage(t);
+  racing.ctx.api = fakeApi(racing.ctx.calls, null);
+  searchFor(racing, 'old');
+  searchFor(racing, 'new');
+  return { root: racing.root, calls: racing.ctx.calls.slice(-4) };
+}
+
+async function raceSearches(t) {
+  const { root, calls } = await startRace(t);
   resolveAll(calls.slice(2), page([sessionRow('fresh-hit')], 1));
   await flush();
   resolveAll(calls.slice(0, 2), page([sessionRow('stale-hit')], 1));
@@ -233,26 +240,27 @@ async function raceSearches() {
   return { root, oldSignal: calls[0].signal };
 }
 
-test('a stale search response is dropped and its request is aborted', () => withTimers(async () => {
-  const { root, oldSignal } = await raceSearches();
+test('a stale search response is dropped and its request is aborted', async t => {
+  const { root, oldSignal } = await raceSearches(t);
   assert.match(part(root, 'records'), /fresh-hit/);
   assert.doesNotMatch(part(root, 'records'), /stale-hit/);
   assert.ok(oldSignal.aborted);
-}));
+});
 
-test('a search result never replaces the search box', () => withTimers(async () => {
-  const { root } = await raceSearches();
-  assert.deepEqual([...root.nodes.keys()].filter(key => key.includes('search')), []);
-}));
+const isSearchNode = key => key.includes('search');
 
-test('the search also filters the live sessions', () => withTimers(async () => {
-  const { view, ctx } = await loaded();
-  const root = fakeRoot();
-  searchFor(view, ctx, root, 'OPUS');
+test('a search result never replaces the search box', async t => {
+  const { root } = await raceSearches(t);
+  assert.deepEqual([...root.nodes.keys()].filter(isSearchNode), []);
+});
+
+test('the search also filters the live sessions', async t => {
+  const searching = await searchPage(t);
+  searchFor(searching, 'OPUS');
   await flush();
-  assert.match(part(root, 'live'), /live-b/);
-  assert.doesNotMatch(part(root, 'live'), /live-a/);
-}));
+  assert.match(part(searching.root, 'live'), /live-b/);
+  assert.doesNotMatch(part(searching.root, 'live'), /live-a/);
+});
 
 test('a failed fetch shows a toast and keeps the shown rows', async () => {
   const { view, ctx } = await loaded({ records: page([sessionRow('kept')], 1) });
@@ -310,10 +318,11 @@ test('records show the via badge and the unpriced mark with clean markup', async
   assert.match(markup, /\$1\.42\*/);
 });
 
+const STATE_WORDS = ['Live', 'Idle', 'DONE', 'Failed', 'Closed'];
+const lacksCell = markup => word => !markup.includes(`<td>${word}</td>`);
+
 test('records show every state word', async () => {
-  const markup = await mixedMarkup();
-  const words = ['Live', 'Idle', 'DONE', 'Failed', 'Closed'].filter(word => !markup.includes(`<td>${word}</td>`));
-  assert.deepEqual(words, []);
+  assert.deepEqual(STATE_WORDS.filter(lacksCell(await mixedMarkup())), []);
 });
 
 test('the live table follows the global filters and updates in place', async () => {
@@ -354,11 +363,20 @@ const DETAIL = {
 const FACT_NAMES = ['Teammate', 'Via', 'Agent', 'Model', 'Effort', 'Phase', 'Project', 'Run', 'Plan', 'Task', 'Pool', 'Pool state at spawn', 'Status', 'Total cost', 'Started UTC', 'Duration'];
 const DRAWER_SECTIONS = ['Invocation record', 'Tokens per turn', 'Cumulative cost', 'Context size'];
 
-test('the drawer shows the identity grid, the invocation and the 3 charts', () => {
-  const markup = session.render(DETAIL, fakeContext());
+const drawerMarkup = () => session.render(DETAIL, fakeContext());
+const factNames = markup => [...markup.matchAll(/<dt>([^<]*)<\/dt>/g)].map(match => match[1]);
+const lacksHeading = markup => name => !markup.includes(`<h2>${name}</h2>`);
+const missingSections = markup => DRAWER_SECTIONS.filter(lacksHeading(markup));
+
+test('the drawer shows every identity fact in order', () => {
+  const markup = drawerMarkup();
   assertClean(markup);
-  assert.deepEqual([...markup.matchAll(/<dt>([^<]*)<\/dt>/g)].map(match => match[1]), FACT_NAMES);
-  assert.deepEqual(DRAWER_SECTIONS.filter(name => !markup.includes(`<h2>${name}</h2>`)), []);
+  assert.deepEqual(factNames(markup), FACT_NAMES);
+});
+
+test('the drawer shows the invocation, the 3 charts and the context note', () => {
+  const markup = drawerMarkup();
+  assert.deepEqual(missingSections(markup), []);
   assert.match(markup, /93,000 \/ 300,000 tokens/);
 });
 
