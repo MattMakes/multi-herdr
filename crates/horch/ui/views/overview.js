@@ -1,7 +1,7 @@
 import { gauge, spendCalendar, streamGraph } from '../charts.js';
-import { clock, duration, emptyState, esc, filterAttrs, integer, knownTime, money, pageHeading, percent, projectNames, shortDate, tipAttrs, title } from '../format.js';
+import { clock, duration, emptyState, esc, filterAttrs, integer, knownTime, money, pageHeading, percent, rangeLabel, projectNames, shortDate, tipAttrs, title } from '../format.js';
 import { applyPlan, livePlan, liveTable, matchesFilters } from '../live.js';
-import { brushDomain, eventQuery, invocationQuery } from '../state.js';
+import { brushDomain, eventQuery, invocationQuery, timeWindow } from '../state.js';
 import { badge, rowFilter, rowSession, shownRows, table } from '../tables.js';
 
 export const STACK_KEYS = ['teammate', 'phase', 'agent', 'project', 'plan', 'run', 'kind', 'model', 'pool', 'via', 'effort'];
@@ -232,8 +232,9 @@ function noticesSection(unpriced, ctx) {
 
 const topPlan = plan => plan ? `<button class="top-plan" ${filterAttrs('plan', plan)}><small>Top plan</small>${esc(plan)}</button>` : '';
 
-const heading = ctx =>
-  pageHeading(HEAD.title, HEAD.intro, topPlan(snapOf(ctx).insights?.top_plan));
+const headingAside = ctx =>
+  `<div class="lineup">${topPlan(snapOf(ctx).insights?.top_plan)}${rangeLabel(timeWindow(ctx.state, nowOf(ctx)))}</div>`;
+const heading = ctx => pageHeading(HEAD.title, HEAD.intro, headingAside(ctx));
 
 function render(data, ctx) {
   const rows = liveRows(ctx);

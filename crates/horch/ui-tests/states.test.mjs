@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { loadFailed, loadingFrame, pageHeading, portLabel } from '../ui/format.js';
+import { loadFailed, loadingFrame, pageHeading, portLabel, rangeLabel } from '../ui/format.js';
 import explore from '../ui/views/explore.js';
 import overview from '../ui/views/overview.js';
 import pools from '../ui/views/pools.js';
@@ -49,3 +49,7 @@ test('the server label is the port of the URL', () => assert.equal(portLabel('ht
 test('a server URL without a port keeps its host', () => assert.equal(portLabel('http://example.test/'), 'example.test'));
 
 test('a server label of a bad URL is the text itself', () => assert.equal(portLabel('not a url'), 'not a url'));
+
+test('the range label names both dates in UTC', () => {
+  assert.equal(rangeLabel([Date.parse('2026-11-02T00:00:00Z'), Date.parse('2026-12-01T18:00:00Z')]), '<span class="meta">Nov 2 – Dec 1 · UTC</span>');
+});

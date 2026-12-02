@@ -443,3 +443,9 @@ test('each KPI tile takes keyboard focus so its definition shows on focus', () =
   assert.equal(tiles.length, 6);
   tiles.forEach(tile => assert.match(tile, /tabindex="0"/));
 });
+
+test('the overview heading shows the selected range next to the top plan', () => {
+  const heading = renderWith(NORMAL_DATA, { custom: [Date.parse('2026-11-02T00:00:00Z'), Date.parse('2026-12-01T18:00:00Z')] }).split('<div class="stack">')[0];
+  assert.match(heading, /Top plan/);
+  assert.match(heading, /Nov 2 – Dec 1 · UTC/);
+});

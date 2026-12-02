@@ -87,3 +87,5 @@ export const portLabel = text => parsedUrl(text) ? urlLabel(parsedUrl(text)) : t
 
 const positiveTime = time => time > 0 ? time : Number.NaN;
 export const knownTime = text => positiveTime(Date.parse(text ?? ''));
+
+export const rangeLabel = ([from, to]) => `<span class="meta">${esc(shortDate(from))} – ${esc(shortDate(to))} · UTC</span>`;

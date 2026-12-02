@@ -379,3 +379,8 @@ test('the CSV rows use the project base names of the table', () => {
   const response = { ...SINGLE, rows: [{ ...SINGLE.rows[0], key: PROJECT }] };
   assert.equal(csvFile({ pivot: pivotOf(ctx.state), response }, ctx).text, 'Project,All,Total\r\nmulti-herdr,3.5,3.5\r\n');
 });
+
+test('the explore heading shows the selected range', async () => {
+  const html = await renderWith('?view=explore&from=2026-11-02T00:00:00Z&to=2026-12-01T18:00:00Z', { breakdown: PAIR });
+  assert.match(html.split('<div class="stack">')[0], /Nov 2 – Dec 1 · UTC/);
+});

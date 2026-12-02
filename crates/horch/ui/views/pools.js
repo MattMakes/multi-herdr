@@ -1,6 +1,6 @@
 import { burnChart } from '../charts.js';
-import { clock, colorClass, dateTime, duration, emptyState, esc, knownTime, money, pageHeading, percent, range, render as each, shortDate, tipAttrs } from '../format.js';
-import { eventQuery, invocationQuery, iso } from '../state.js';
+import { clock, colorClass, dateTime, duration, emptyState, esc, knownTime, money, pageHeading, percent, range, rangeLabel, render as each, shortDate, tipAttrs } from '../format.js';
+import { eventQuery, invocationQuery, iso, timeWindow } from '../state.js';
 import { badge, rowFilter, table } from '../tables.js';
 
 const MINUTE = 60000;
@@ -167,11 +167,11 @@ const historyTable = (data, ctx) => table('quota-history', HISTORY_COLUMNS, hist
 const section = (name, content) => `<section class="card"><div class="section-head"><h2>${esc(name)}</h2></div>${content}</section>`;
 const stateLegend = () => `<div class="lineup meta" aria-label="Pool states">${STATES.map(badge).join('')}</div>`;
 const HEAD = { title: 'Usage pools', intro: 'Compare consumption with the reset schedule and adjust probe readings.' };
-const HEADING = pageHeading(HEAD.title, HEAD.intro);
+const heading = (ctx, now) => pageHeading(HEAD.title, HEAD.intro, rangeLabel(timeWindow(ctx.state, now)));
 
 function render(data, ctx) {
   const cards = poolCards(selectedPools(ctx), { data, roster: rosterOf(ctx) });
-  return `${HEADING}<div class="stack">${stateLegend()}${cards}${section('Override and refusal history', historyTable(data, ctx))}</div>`;
+  return `${heading(ctx, data.now)}<div class="stack">${stateLegend()}${cards}${section('Override and refusal history', historyTable(data, ctx))}</div>`;
 }
 
 const percentValue = used => Number.isFinite(used) ? Math.round(used * 1000) / 10 : 0;

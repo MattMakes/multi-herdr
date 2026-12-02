@@ -453,3 +453,7 @@ test('a custom window in minutes is named in whole days or hours', () => {
   assert.match(card, /<h3>90m window<\/h3>/);
   assert.doesNotMatch(card, /4320m/);
 });
+
+test('the pools heading shows the selected range', () => {
+  assert.match(renderPools({}).split('<div class="stack">')[0], /<span class="meta">[A-Z][a-z]{2} \d+ – [A-Z][a-z]{2} \d+ · UTC<\/span>/);
+});

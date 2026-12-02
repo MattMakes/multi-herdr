@@ -1,6 +1,6 @@
 import { heatMap, lineChart, stackedBars } from '../charts.js';
-import { dateTime, emptyState, esc, integer, money, pageHeading, percent, projectNames, title, utcDate } from '../format.js';
-import { eventQuery, invocationQuery } from '../state.js';
+import { dateTime, emptyState, esc, integer, money, pageHeading, percent, projectNames, rangeLabel, title, utcDate } from '../format.js';
+import { eventQuery, invocationQuery, timeWindow } from '../state.js';
 import { rowFilter, sortRows, table } from '../tables.js';
 
 export const METRICS = [
@@ -209,7 +209,7 @@ const section = (name, content, extra = '', note = '') =>
   `<section class="card"><div class="section-head"><div><h2>${esc(name)}</h2>${note ? `<p>${esc(note)}</p>` : ''}</div>${extra}</div>${content}</section>`;
 
 const HEAD = { title: 'Explore', intro: 'Build a pivot across the selected telemetry. Click a row, bar or cell to filter by it.' };
-const HEADING = pageHeading(HEAD.title, HEAD.intro);
+const heading = ctx => pageHeading(HEAD.title, HEAD.intro, rangeLabel(timeWindow(ctx.state, Date.now())));
 
 const viewOf = (data, ctx) => {
   const labels = labelsOf(data.pivot, ctx);
@@ -219,7 +219,7 @@ const viewOf = (data, ctx) => {
 function render(data, ctx) {
   const view = viewOf(data, ctx);
   const results = section('Results', plotOutput(view), plotButtons(view.pivot), resultNote(view.pivot));
-  return `${HEADING}<div class="stack">${section('Pivot builder', controls(view.pivot))}${results}</div>`;
+  return `${heading(ctx)}<div class="stack">${section('Pivot builder', controls(view.pivot))}${results}</div>`;
 }
 
 const LINE_BREAK = /[",\r\n]/;
