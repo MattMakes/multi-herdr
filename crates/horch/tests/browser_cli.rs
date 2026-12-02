@@ -138,7 +138,54 @@ impl World {
     }
 
     fn browser(&self) -> PathBuf {
-        self.root.join("state/browser")
+        self.root.join("state/browser/local")
+    }
+
+    fn fleet(&self, id: &str) -> PathBuf {
+        self.root.join("state/browser/fleets").join(id)
+    }
+
+    fn in_fleet(&self, id: &str, args: &[&str]) -> String {
+        let out = self
+            .command(args)
+            .env("HORCH_WORKSPACE_ID", id)
+            .env(
+                "HORCH_BROWSER_CHROME",
+                self.root.join(format!("fake-chrome-{id}")),
+            )
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    fn start_fleet(&self, id: &str, chrome: &MockChrome) -> (i32, i32) {
+        let script = self.root.join(format!("fake-chrome-{id}"));
+        self.write_fake_chrome(&script, &self.fleet(id).join("profile"), chrome);
+        assert_eq!(
+            self.in_fleet(id, &["endpoint"]),
+            format!("{}\n", chrome.ws_url())
+        );
+        let dir = self.fleet(id);
+        until(
+            || pid_in(&dir, "supervisor.lock/owner", "pid").is_some(),
+            "the fleet supervisor takes its lock",
+        );
+        let chrome_pid = pid_in(&dir, "state.json", "pid").unwrap();
+        (
+            chrome_pid,
+            pid_in(&dir, "supervisor.lock/owner", "pid").unwrap(),
+        )
+    }
+
+    fn instances(&self) -> Vec<PathBuf> {
+        let fleets = std::fs::read_dir(self.root.join("state/browser/fleets"));
+        let fleets = fleets.into_iter().flatten().flatten().map(|e| e.path());
+        std::iter::once(self.browser()).chain(fleets).collect()
     }
 
     fn horch(&self, args: &[&str]) -> Output {
@@ -197,8 +244,12 @@ impl World {
     }
 
     fn fake_chrome_for(&self, chrome: &MockChrome) {
-        let profile = self.browser().join("profile");
-        self.fake_chrome(&format!(
+        let script = self.root.join("fake-chrome");
+        self.write_fake_chrome(&script, &self.browser().join("profile"), chrome);
+    }
+
+    fn write_fake_chrome(&self, script: &Path, profile: &Path, chrome: &MockChrome) {
+        let body = format!(
             "echo run >> '{runs}'\necho starting >&2\nmkdir -p '{profile}'\n\
              printf '%s\\n%s' '{port}' '{WS_PATH}' > '{profile}/DevToolsActivePort.part'\n\
              mv '{profile}/DevToolsActivePort.part' '{profile}/DevToolsActivePort'\n\
@@ -208,7 +259,9 @@ impl World {
             port = chrome.port,
             trap = if chrome.stubborn { "trap '' TERM" } else { ":" },
             closed = chrome.closed.display(),
-        ));
+        );
+        std::fs::write(script, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(script, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     fn runs(&self) -> usize {
@@ -219,8 +272,7 @@ impl World {
     }
 
     fn read_json(&self, file: &str) -> Option<Value> {
-        let raw = std::fs::read(self.browser().join(file)).ok()?;
-        serde_json::from_slice(&raw).ok()
+        read_json_in(&self.browser(), file)
     }
 
     fn recorded_pid(&self) -> Option<i32> {
@@ -256,13 +308,28 @@ impl World {
 
 impl Drop for World {
     fn drop(&mut self) {
-        let supervisors = [self.supervisor_pid(), self.starting_supervisor_pid()];
-        let found = supervisors.into_iter().chain([self.recorded_pid()]);
-        for pid in found.flatten() {
-            // SAFETY: killpg takes plain integers; the group is a detached process of this test.
-            unsafe { libc::killpg(pid, libc::SIGKILL) };
+        for dir in self.instances() {
+            let found = [
+                pid_in(&dir, "supervisor.lock/owner", "pid"),
+                read_json_in(&dir, "state.json")
+                    .and_then(|s| i32::try_from(s["supervisor"]["pid"].as_i64()?).ok()),
+                pid_in(&dir, "state.json", "pid"),
+            ];
+            for pid in found.into_iter().flatten() {
+                // SAFETY: killpg takes plain integers; the group is a detached process of this test.
+                unsafe { libc::killpg(pid, libc::SIGKILL) };
+            }
         }
     }
+}
+
+fn read_json_in(dir: &Path, file: &str) -> Option<Value> {
+    let raw = std::fs::read(dir.join(file)).ok()?;
+    serde_json::from_slice(&raw).ok()
+}
+
+fn pid_in(dir: &Path, file: &str, key: &str) -> Option<i32> {
+    i32::try_from(read_json_in(dir, file)?[key].as_i64()?).ok()
 }
 
 fn alive(pid: i32) -> bool {
@@ -590,4 +657,89 @@ fn help_hides_supervise() {
     let help = w.stdout(&["--help"]);
     assert!(help.contains("stop"), "{help}");
     assert!(!help.contains("supervise"), "{help}");
+}
+
+#[test]
+fn two_fleets_run_two_chromes_and_stop_of_one_leaves_the_other() {
+    let w = World::new();
+    let (chrome_a, chrome_b) = (MockChrome::start(), MockChrome::start());
+    let (pid_a, supervisor_a) = w.start_fleet("wa", &chrome_a);
+    let (pid_b, supervisor_b) = w.start_fleet("wb", &chrome_b);
+
+    let stopped = w.in_fleet("wa", &["stop"]);
+
+    assert_eq!(stopped, "The shared Chrome is stopped.\n");
+    until(|| !alive(pid_a) && !alive(supervisor_a), "fleet wa ends");
+    assert!(chrome_a.closed.exists());
+    assert!(alive(pid_b) && alive(supervisor_b), "fleet wb runs on");
+    assert!(!chrome_b.closed.exists());
+    let status_b: Value = serde_json::from_str(&w.in_fleet("wb", &["status", "--json"])).unwrap();
+    assert_eq!(status_b["running"], true);
+    assert_eq!(status_b["fleet"], "wb");
+    assert_eq!(status_b["ws_url"], chrome_b.ws_url());
+}
+
+#[test]
+fn status_all_and_stop_all_cover_every_instance() {
+    let w = World::new();
+    let chromes = [
+        MockChrome::start(),
+        MockChrome::start(),
+        MockChrome::start(),
+    ];
+    let (local, local_supervisor) = w.started(&chromes[0]);
+    let (pid_a, _) = w.start_fleet("wa", &chromes[1]);
+    let (pid_b, _) = w.start_fleet("wb", &chromes[2]);
+
+    let all = w.json(&["status", "--all", "--json"]);
+    let text = w.stdout(&["status", "--all"]);
+
+    let fleets: Vec<&Value> = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| &s["fleet"])
+        .collect();
+    assert_eq!(
+        fleets,
+        [&Value::Null, &Value::from("wa"), &Value::from("wb")]
+    );
+    assert!(
+        all.as_array().unwrap().iter().all(|s| s["running"] == true),
+        "{all}"
+    );
+    assert_eq!(text.matches("shared Chrome: running").count(), 3, "{text}");
+
+    let stopped = w.stdout(&["stop", "--all"]);
+
+    assert_eq!(
+        stopped,
+        "local: The shared Chrome is stopped.\n\
+         fleet wa: The shared Chrome is stopped.\n\
+         fleet wb: The shared Chrome is stopped.\n"
+    );
+    w.assert_stopped(local, local_supervisor);
+    until(|| !alive(pid_a) && !alive(pid_b), "both fleet Chromes end");
+    let after = w.json(&["status", "--all", "--json"]);
+    assert!(
+        after
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s["running"] == false),
+        "{after}"
+    );
+}
+
+#[test]
+fn status_all_with_no_instance_prints_none() {
+    let w = World::new();
+    assert_eq!(
+        w.json(&["status", "--all", "--json"]),
+        serde_json::json!([])
+    );
+    assert_eq!(
+        w.stdout(&["stop", "--all"]),
+        "No shared Chrome was running.\n"
+    );
 }

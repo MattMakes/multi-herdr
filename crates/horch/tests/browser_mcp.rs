@@ -120,7 +120,7 @@ impl World {
     }
 
     fn browser(&self) -> PathBuf {
-        self.root.join("state/browser")
+        self.root.join("state/browser/local")
     }
 
     fn file(&self, name: &str) -> PathBuf {

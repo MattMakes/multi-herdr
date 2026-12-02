@@ -12,6 +12,7 @@ use horch_core::browser::{
     http, install, BrowserPaths, BrowserRuntime, BrowserState, ChromeExit, ChromeProcess, DevTools,
     LaunchSpec,
 };
+use horch_core::ids::WorkspaceId;
 use horch_core::runtime::{MapEnv, RuntimeContext};
 use horch_core::sweep;
 use horch_core::workspace::testing::FakeWorkspace;
@@ -230,16 +231,24 @@ struct World {
 
 impl World {
     fn new() -> World {
+        World::in_fleet(None)
+    }
+
+    fn in_fleet(fleet: Option<&str>) -> World {
         let tmp = tempfile::tempdir().unwrap();
         let state = tmp.path().join("state");
         let chrome = tmp.path().join("fake-chrome");
-        let env = MapEnv::new(tmp.path())
+        let mut env = MapEnv::new(tmp.path())
             .with("HOME", &tmp.path().to_string_lossy())
             .with("HORCH_STATE_DIR", &state.to_string_lossy())
             .with("HORCH_BROWSER_CHROME", &chrome.to_string_lossy());
+        if let Some(fleet) = fleet {
+            env = env.with("HORCH_WORKSPACE_ID", fleet);
+        }
         std::fs::write(&chrome, "").unwrap();
         let ctx = RuntimeContext::from_env(&env).unwrap();
-        let paths = BrowserPaths::new(&state);
+        let fleet = fleet.map(|f| WorkspaceId::new(f).unwrap());
+        let paths = BrowserPaths::new(&state, fleet.as_ref());
         World {
             _tmp: tmp,
             ctx,
@@ -312,6 +321,57 @@ fn a_malformed_port_file_is_refused() {
     ] {
         assert_eq!(DevTools::parse(raw), None, "{raw:?}");
     }
+}
+
+fn fleet_runtime(ctx: &RuntimeContext) -> FakeRuntime {
+    let paths = BrowserPaths::new(&ctx.paths.state_root, ctx.herdr.workspace.as_ref());
+    FakeRuntime::new(&paths, &[Launch::Ready])
+}
+
+fn in_fleet(ctx: &RuntimeContext, fleet: &str) -> RuntimeContext {
+    ctx.in_workspace(Some(WorkspaceId::new(fleet).unwrap()))
+}
+
+#[test]
+fn two_fleets_get_two_profiles_and_two_endpoints() {
+    let w = World::new();
+    let (a, b) = (in_fleet(&w.ctx, "wa"), in_fleet(&w.ctx, "wb"));
+    let (runtime_a, runtime_b) = (fleet_runtime(&a), fleet_runtime(&b));
+
+    let found_a = ensure(&a, &runtime_a, &options()).unwrap();
+    let found_b = ensure(&b, &runtime_b, &options()).unwrap();
+    let again_a = ensure(&a, &runtime_a, &options()).unwrap();
+
+    let browser = w.ctx.paths.state_root.join("browser");
+    assert_eq!(found_a.profile, browser.join("fleets/wa/profile"));
+    assert_eq!(found_b.profile, browser.join("fleets/wb/profile"));
+    assert_ne!(found_a.ws_url, found_b.ws_url);
+    assert!(found_a.launched && found_b.launched);
+    assert_eq!(again_a.ws_url, found_a.ws_url);
+    assert_eq!((runtime_a.launch_count(), runtime_b.launch_count()), (1, 1));
+}
+
+#[test]
+fn a_caller_without_a_workspace_uses_the_local_instance() {
+    let w = World::new();
+    let runtime = w.runtime(&[Launch::Ready]);
+
+    let found = ensure(&w.ctx, &runtime, &options()).unwrap();
+
+    let local = w.ctx.paths.state_root.join("browser/local");
+    assert_eq!(w.paths.root(), local);
+    assert_eq!(found.profile, local.join("profile"));
+    assert!(local.join("state.json").exists());
+}
+
+#[test]
+fn a_path_like_workspace_id_stays_inside_the_fleets_folder() {
+    let state = Path::new("/state");
+    let fleet = WorkspaceId::new("../a/b").unwrap();
+
+    let paths = BrowserPaths::new(state, Some(&fleet));
+
+    assert_eq!(paths.root(), Path::new("/state/browser/fleets/___a_b"));
 }
 
 #[test]
@@ -948,7 +1008,10 @@ fn endpoint_never_starts_google_chrome() {
     w.fake_npx("0", 0);
     w.put_google_chrome();
     let ctx = w.ctx();
-    let runtime = FakeRuntime::new(&BrowserPaths::new(&w.root.join("state")), &[Launch::Ready]);
+    let runtime = FakeRuntime::new(
+        &BrowserPaths::new(&w.root.join("state"), None),
+        &[Launch::Ready],
+    );
 
     ensure(&ctx, &runtime, &options()).unwrap();
 

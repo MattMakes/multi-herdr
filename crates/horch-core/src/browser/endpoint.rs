@@ -75,6 +75,7 @@ pub struct GuardStatus {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BrowserStatus {
+    pub fleet: Option<String>,
     pub running: bool,
     pub pid: Option<u32>,
     pub pid_alive: Option<bool>,
@@ -152,6 +153,7 @@ pub fn status(ctx: &RuntimeContext, runtime: &dyn BrowserRuntime) -> BrowserStat
     });
     let supervised = supervisor.as_ref().is_some_and(|s| s.alive);
     BrowserStatus {
+        fleet: ctx.herdr.workspace.as_ref().map(ToString::to_string),
         running: live.is_some(),
         pid: process.map(|p| p.pid),
         pid_alive: process.map(|p| browser.is_running(p)),
@@ -213,7 +215,7 @@ impl<'a> Browser<'a> {
         Browser {
             ctx,
             runtime,
-            paths: BrowserPaths::new(&ctx.paths.state_root),
+            paths: BrowserPaths::of(ctx),
         }
     }
 
@@ -231,7 +233,8 @@ impl<'a> Browser<'a> {
 
     fn census(&self) -> Option<Census> {
         let lines = self.runtime.processes().ok()?;
-        Some(guard::census(&lines, &self.paths.profile()))
+        let browser = super::browser_dir(&self.ctx.paths.state_root);
+        Some(guard::census(&lines, &browser))
     }
 
     fn guard_status(&self) -> GuardStatus {

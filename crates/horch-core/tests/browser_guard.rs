@@ -32,13 +32,20 @@ fn helper(user_data_dir: &str) -> String {
     format!("  401 {CHROME_BIN} Helper --type=renderer --user-data-dir={user_data_dir}")
 }
 
-fn shared() -> &'static Path {
-    Path::new("/Users/op/.local/state/horch/browser/profile")
+fn browser_dir() -> &'static Path {
+    Path::new("/Users/op/.local/state/horch/browser")
 }
 
-fn fleet_families() -> [(&'static str, String); 8] {
+fn shared(instance: &str) -> String {
+    browser_dir()
+        .join(instance)
+        .join("profile")
+        .display()
+        .to_string()
+}
+
+fn fleet_families() -> [(&'static str, String); 7] {
     [
-        ("shared", shared().display().to_string()),
         ("ui-prop-tester", "/tmp/ui-prop-tester-profile-41".into()),
         ("cap-chrome", "/tmp/cap-chrome-7Yq".into()),
         ("materials-chrome", "/tmp/materials-chrome-a1".into()),
@@ -69,10 +76,10 @@ fn every_fleet_profile_family_is_one_chrome_main_process() {
         .map(|(_, dir)| chrome(300, dir))
         .collect();
 
-    let found = census(&lines, shared());
+    let found = census(&lines, browser_dir());
 
     let all: Vec<(&str, usize)> = fleet_families().iter().map(|(f, _)| (*f, 1)).collect();
-    assert_eq!(found.count, 8);
+    assert_eq!(found.count, 7);
     assert_eq!(found.families, families(&all));
 }
 
@@ -80,14 +87,30 @@ fn every_fleet_profile_family_is_one_chrome_main_process() {
 fn helpers_and_the_personal_chrome_are_not_counted() {
     let lines = vec![
         helper("/tmp/cap-chrome-7Yq"),
-        helper(&shared().display().to_string()),
+        helper(&shared("fleets/w1")),
         format!("  300 {CHROME_BIN}"),
         chrome(300, "/Users/op/Library/Application Support/Google/Chrome"),
         "  300 /usr/bin/node playwright-mcp --user-data-dir=/tmp/cap-chrome-1".into(),
         "  300 /usr/bin/vim notes.txt".into(),
     ];
 
-    assert_eq!(census(&lines, shared()), Census::default());
+    assert_eq!(census(&lines, browser_dir()), Census::default());
+}
+
+#[test]
+fn the_shared_instances_of_every_fleet_are_not_counted() {
+    let shell = "/Users/op/.local/state/horch/browser-bin/chrome-headless-shell";
+    let lines = vec![
+        chrome(300, &shared("fleets/w1")),
+        chrome(1, &shared("fleets/w2")),
+        chrome(300, &shared("local")),
+        format!("  300 {shell} --headless --user-data-dir=/tmp/cap-chrome-7Yq --no-first-run"),
+    ];
+
+    let found = census(&lines, browser_dir());
+
+    assert_eq!(found.count, 1);
+    assert_eq!(found.families, families(&[("cap-chrome", 1)]));
 }
 
 #[test]
@@ -98,7 +121,7 @@ fn an_orphan_under_pid_1_counts_like_a_live_chrome() {
         chrome(1, "/var/folders/x/T/ui-prop-tester-profile-3"),
     ];
 
-    let found = census(&lines, shared());
+    let found = census(&lines, browser_dir());
 
     assert_eq!(found.count, 3);
     assert_eq!(
@@ -110,7 +133,7 @@ fn an_orphan_under_pid_1_counts_like_a_live_chrome() {
 #[test]
 fn a_profile_path_with_spaces_is_read_to_the_next_flag() {
     let dir = "/Users/op/Library/Application Support/x/cap-chrome-2";
-    let found = census(&[chrome(300, dir)], shared());
+    let found = census(&[chrome(300, dir)], browser_dir());
     assert_eq!(found.families, families(&[("cap-chrome", 1)]));
 }
 
@@ -231,7 +254,7 @@ impl World {
             })
             .unwrap();
         World {
-            paths: BrowserPaths::new(&state),
+            paths: BrowserPaths::new(&state, None),
             _tmp: tmp,
             ctx,
             store,

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-const SHARED: &str = "shared";
+use super::BrowserPaths;
 
 const FAMILIES: [(&str, &str); 8] = [
     ("ui-prop-tester-profile-", "ui-prop-tester"),
@@ -22,16 +22,16 @@ pub struct Census {
     pub families: BTreeMap<String, usize>,
 }
 
-pub fn census(lines: &[String], shared_profile: &Path) -> Census {
+pub fn census(lines: &[String], browser_dir: &Path) -> Census {
     let mut found = Census::default();
-    for family in lines.iter().filter_map(|l| family(l, shared_profile)) {
+    for family in lines.iter().filter_map(|l| family(l, browser_dir)) {
         found.count += 1;
         *found.families.entry(family.to_string()).or_default() += 1;
     }
     found
 }
 
-fn family(line: &str, shared_profile: &Path) -> Option<&'static str> {
+fn family(line: &str, browser_dir: &Path) -> Option<&'static str> {
     let command = without_ppid(line);
     let (program, _) = command.split_once(" --")?;
     if command.contains(" --type=") || !program.to_lowercase().contains("chrom") {
@@ -39,8 +39,8 @@ fn family(line: &str, shared_profile: &Path) -> Option<&'static str> {
     }
     let (_, rest) = command.split_once(USER_DATA_DIR)?;
     let dir = rest.split(" --").next()?.trim();
-    if Path::new(dir) == shared_profile {
-        return Some(SHARED);
+    if BrowserPaths::is_shared_profile(browser_dir, Path::new(dir)) {
+        return None;
     }
     FAMILIES
         .iter()
