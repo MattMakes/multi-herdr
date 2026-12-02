@@ -1,1 +1,166 @@
-export default {};
+const MINUTE = 60000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const BRUSH_DAYS = 35;
+const MIN_SELECTION = 15 * MINUTE;
+
+export const VIEWS = [
+  ['overview', 'Overview'],
+  ['pools', 'Pools'],
+  ['teammates', 'Teammates'],
+  ['sessions', 'Sessions'],
+  ['explore', 'Explore'],
+  ['system', 'System']
+];
+const VIEW_IDS = new Set(VIEWS.map(([id]) => id));
+
+export const RANGES = [['5h', '5h'], ['today', 'Today'], ['7d', '7d'], ['30d', '30d']];
+const RANGE_IDS = new Set(RANGES.map(([id]) => id));
+
+const TIME_KEYS = ['date', 'hour', 'weekday'];
+export const EVENT_KEYS = new Set(['teammate', 'via', 'phase', 'agent', 'model', 'effort', 'project', 'plan', 'run', 'kind', 'pool', 'role', 'record', ...TIME_KEYS]);
+export const INVOCATION_KEYS = new Set(['requested', 'ran_as', 'outcome', 'by', 'mode', 'project', 'run', 'task', 'pool', 'ran_pool', 'pool_state', 'teammate', 'agent', 'model', 'phase', 'role', 'record', ...TIME_KEYS]);
+export const FILTER_KEYS = new Set([...EVENT_KEYS, ...INVOCATION_KEYS]);
+
+const SETTINGS = { stack: 'teammate', metric: 'cost', rows: 'teammate', cols: 'project', bucket: 'all', plot: 'table' };
+const SETTING_KEYS = Object.keys(SETTINGS);
+
+export const DEFAULTS = Object.freeze({ view: 'overview', range: '30d', custom: null, filters: [], ...SETTINGS });
+
+const utcMidnight = now => Math.floor(now / DAY) * DAY;
+const RANGE_STARTS = {
+  '5h': now => now - 5 * HOUR,
+  today: utcMidnight,
+  '7d': now => utcMidnight(now) - 6 * DAY,
+  '30d': now => utcMidnight(now) - 29 * DAY
+};
+
+export const rangeWindow = (range, now) => [RANGE_STARTS[range](now), now];
+export const timeWindow = (value, now) => value.custom ?? rangeWindow(value.range, now);
+export const iso = time => new Date(time).toISOString();
+
+const pairKey = ([key, value]) => `${key}\u0000${value}`;
+const distinctPairs = pairs => [...new Map(pairs.map(pair => [pairKey(pair), pair])).values()];
+const isFilterPair = ([key, value]) => FILTER_KEYS.has(key) && value !== '';
+
+function splitPair(text) {
+  const at = text.indexOf(':');
+  return at < 0 ? null : [text.slice(0, at), text.slice(at + 1)];
+}
+
+const readFilters = params => distinctPairs(params.getAll('filter').map(splitPair).filter(Boolean).filter(isFilterPair));
+const parseTime = text => text === null ? Number.NaN : Date.parse(text);
+const isRange = ([from, to]) => Number.isFinite(from) && Number.isFinite(to) && from < to;
+
+function readCustom(params) {
+  const custom = [parseTime(params.get('from')), parseTime(params.get('to'))];
+  return isRange(custom) ? custom : null;
+}
+
+const pick = (value, allowed, fallback) => allowed.has(value) ? value : fallback;
+const readSetting = (params, key) => params.get(key) || SETTINGS[key];
+const readSettings = params => Object.fromEntries(SETTING_KEYS.map(key => [key, readSetting(params, key)]));
+
+export function decode(search) {
+  const params = new URLSearchParams(search);
+  return {
+    view: pick(params.get('view'), VIEW_IDS, DEFAULTS.view),
+    range: pick(params.get('range'), RANGE_IDS, DEFAULTS.range),
+    custom: readCustom(params),
+    filters: readFilters(params),
+    ...readSettings(params)
+  };
+}
+
+const timeEntries = value => value.custom ? [['from', iso(value.custom[0])], ['to', iso(value.custom[1])]] : [['range', value.range]];
+const filterEntry = ([key, value]) => ['filter', `${key}:${value}`];
+const isChanged = ([key, value]) => DEFAULTS[key] !== value;
+const settingEntries = value => SETTING_KEYS.map(key => [key, value[key]]);
+
+export function encode(value) {
+  const entries = [['view', value.view], ...timeEntries(value), ...value.filters.map(filterEntry), ...settingEntries(value)];
+  const query = new URLSearchParams(entries.filter(isChanged)).toString();
+  return query ? `?${query}` : '';
+}
+
+const withoutKey = (filters, key) => filters.filter(([name]) => name !== key);
+const withoutPair = (filters, key, value) => filters.filter(([name, text]) => name !== key || text !== value);
+const addPair = (filters, key, value) => value === '' ? filters : [...filters, [key, String(value)]];
+
+export function setFilter(value, key, text) {
+  if (!FILTER_KEYS.has(key)) return value;
+  return { ...value, filters: addPair(withoutKey(value.filters, key), key, text ?? '') };
+}
+
+const dropFilter = (value, key, text) => text === undefined ? withoutKey(value.filters, key) : withoutPair(value.filters, key, text);
+
+export function removeFilter(value, key, text) {
+  if (key === 'time') return { ...value, custom: null };
+  return { ...value, filters: dropFilter(value, key, text) };
+}
+
+export function clearNewest(value) {
+  if (value.filters.length) return { ...value, filters: value.filters.slice(0, -1) };
+  return { ...value, custom: null };
+}
+
+export const setRange = (value, range) => RANGE_IDS.has(range) ? { ...value, range, custom: null } : value;
+export const setCustom = (value, custom) => custom ? { ...value, custom } : value;
+export const setView = (value, view) => VIEW_IDS.has(view) ? { ...value, view } : value;
+export const setSetting = (value, key, text) => SETTING_KEYS.includes(key) ? { ...value, [key]: text || SETTINGS[key] } : value;
+
+const encodePair = ([key, value]) => `${key}:${encodeURIComponent(value)}`;
+export const apiFilter = (filters, keys) => filters.filter(([key]) => keys.has(key)).map(encodePair);
+
+function query(value, now, keys) {
+  const [from, to] = timeWindow(value, now);
+  return { from: iso(from), to: iso(to), filter: apiFilter(value.filters, keys) };
+}
+
+export const eventQuery = (value, now) => query(value, now, EVENT_KEYS);
+export const invocationQuery = (value, now) => query(value, now, INVOCATION_KEYS);
+
+export const brushDomain = now => ({ from: utcMidnight(now) - (BRUSH_DAYS - 1) * DAY, to: now });
+
+const clamp = (time, { from, to }) => Math.min(to, Math.max(from, time));
+
+export function brushSelect(anchor, end, domain) {
+  const [from, to] = [clamp(anchor, domain), clamp(end, domain)].sort((a, b) => a - b);
+  return to - from >= MIN_SELECTION ? [from, to] : null;
+}
+
+export function brushShift([from, to], direction, domain) {
+  const shift = Math.min(domain.to - to, Math.max(domain.from - from, direction * DAY));
+  return [from + shift, to + shift];
+}
+
+const VIEW_KEYS = { o: 'overview', p: 'pools', t: 'teammates', s: 'sessions', e: 'explore', y: 'system', S: 'system' };
+const PLAIN_KEYS = { '/': 'focus-filters', r: 'refresh', '?': 'help' };
+const NONE = Object.freeze({ action: null, pending: false });
+
+const hasModifier = event => event.ctrlKey || event.metaKey || event.altKey;
+const viewAfterG = event => VIEW_KEYS[event.shiftKey ? event.key : event.key.toLowerCase()];
+const escapeAction = context => context.dialog ? 'close' : 'clear-newest';
+
+function goTo(event) {
+  const view = viewAfterG(event);
+  return view ? { action: 'view', view, pending: false } : NONE;
+}
+
+function plainKey(event) {
+  if (event.key === 'g') return { action: null, pending: true };
+  return { action: PLAIN_KEYS[event.key] ?? null, pending: false };
+}
+
+const helpToggle = (event, context) => context.dialog === 'help' && event.key === '?' ? { action: 'help', pending: false } : NONE;
+
+function unblocked(event, context) {
+  if (context.dialog) return helpToggle(event, context);
+  return context.pending ? goTo(event) : plainKey(event);
+}
+
+export function shortcut(event, context) {
+  if (hasModifier(event) || (context.typing && !context.dialog)) return NONE;
+  if (event.key === 'Escape') return { action: escapeAction(context), pending: false };
+  return unblocked(event, context);
+}

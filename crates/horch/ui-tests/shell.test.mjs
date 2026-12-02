@@ -1,0 +1,393 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import * as state from '../ui/state.js';
+import { createApi, connectStream } from '../ui/api.js';
+import * as live from '../ui/live.js';
+
+const MINUTE = 60000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const NOW = Date.parse('2026-12-01T18:00:00Z');
+const MIDNIGHT = Date.parse('2026-12-01T00:00:00Z');
+
+const roundTrip = value => state.decode(state.encode(value));
+
+test('the default state encodes to an empty query', () => {
+  assert.equal(state.encode(state.decode('')), '');
+});
+
+test('a full state survives the URL round trip', () => {
+  const value = {
+    ...state.decode(''),
+    view: 'explore',
+    custom: [Date.parse('2026-11-20T06:00:00Z'), Date.parse('2026-11-22T00:00:00Z')],
+    filters: [['project', '/Users/x/multi-herdr'], ['pool', 'claude'], ['pool', 'codex'], ['hour', '5']],
+    stack: 'phase',
+    metric: 'tokens',
+    rows: 'model',
+    cols: 'bucket',
+    bucket: '1h',
+    plot: 'lines'
+  };
+  assert.deepEqual(roundTrip(value), value);
+});
+
+test('a value with a comma, a colon and a space survives the round trip', () => {
+  const value = { ...state.decode(''), filters: [['plan', 'a,b: c&d=e']] };
+  assert.deepEqual(roundTrip(value).filters, [['plan', 'a,b: c&d=e']]);
+});
+
+test('a named range is in the URL and a custom range wins over it', () => {
+  assert.equal(state.encode({ ...state.decode(''), range: '7d' }), '?range=7d');
+  const decoded = state.decode('?range=7d&from=2026-11-01T00:00:00.000Z&to=2026-11-02T00:00:00.000Z');
+  assert.deepEqual(decoded.custom, [Date.parse('2026-11-01T00:00:00Z'), Date.parse('2026-11-02T00:00:00Z')]);
+});
+
+test('the decoder drops an unknown view, key, range and a reversed custom range', () => {
+  const decoded = state.decode('?view=nope&range=99d&filter=secret:x&filter=pool:&filter=nocolon&from=2026-11-02T00:00:00Z&to=2026-11-01T00:00:00Z');
+  assert.equal(decoded.view, 'overview');
+  assert.equal(decoded.range, '30d');
+  assert.deepEqual(decoded.filters, []);
+  assert.equal(decoded.custom, null);
+});
+
+test('the decoder drops a repeated pair', () => {
+  assert.deepEqual(state.decode('?filter=pool:claude&filter=pool:claude').filters, [['pool', 'claude']]);
+});
+
+test('each named range ends now and starts at its UTC boundary', () => {
+  const start = range => state.timeWindow({ ...state.decode(''), range }, NOW)[0];
+  assert.equal(start('5h'), NOW - 5 * HOUR);
+  assert.equal(start('today'), MIDNIGHT);
+  assert.equal(start('7d'), MIDNIGHT - 6 * DAY);
+  assert.equal(start('30d'), MIDNIGHT - 29 * DAY);
+  assert.equal(state.timeWindow(state.decode(''), NOW)[1], NOW);
+});
+
+test('setFilter replaces every value of the key and an empty value removes it', () => {
+  const base = { ...state.decode(''), filters: [['pool', 'claude'], ['pool', 'codex'], ['model', 'x']] };
+  assert.deepEqual(state.setFilter(base, 'pool', 'google').filters, [['model', 'x'], ['pool', 'google']]);
+  assert.deepEqual(state.setFilter(base, 'pool', '').filters, [['model', 'x']]);
+  assert.deepEqual(base.filters.length, 3);
+});
+
+test('setFilter ignores an unknown key', () => {
+  const base = state.decode('');
+  assert.equal(state.setFilter(base, 'secret', 'x'), base);
+});
+
+test('removeFilter removes 1 pair and clearNewest removes the newest filter, then the brush range', () => {
+  const base = { ...state.decode(''), custom: [1, 2 * HOUR], filters: [['pool', 'claude'], ['pool', 'codex'], ['model', 'x']] };
+  assert.deepEqual(state.removeFilter(base, 'pool', 'codex').filters, [['pool', 'claude'], ['model', 'x']]);
+  const first = state.clearNewest(base);
+  assert.deepEqual(first.filters, [['pool', 'claude'], ['pool', 'codex']]);
+  const cleared = state.clearNewest(state.clearNewest(first));
+  assert.deepEqual(cleared.filters, []);
+  assert.deepEqual(cleared.custom, [1, 2 * HOUR]);
+  assert.equal(state.clearNewest(cleared).custom, null);
+});
+
+test('removeFilter with the time key clears the brush range', () => {
+  assert.equal(state.removeFilter({ ...state.decode(''), custom: [1, 2] }, 'time').custom, null);
+});
+
+test('setRange leaves the brush selection and setView changes only the view', () => {
+  const base = { ...state.decode(''), custom: [1, 2] };
+  assert.deepEqual([state.setRange(base, '7d').range, state.setRange(base, '7d').custom], ['7d', null]);
+  assert.equal(state.setRange(base, 'bogus'), base);
+  assert.equal(state.setView(base, 'pools').view, 'pools');
+  assert.equal(state.setView(base, 'nope'), base);
+});
+
+test('the API filter keeps only the keys that the route accepts and encodes each value', () => {
+  const filters = [['outcome', 'refused'], ['project', '/a,b:c'], ['teammate', 'opus']];
+  assert.deepEqual(state.apiFilter(filters, state.EVENT_KEYS), ['project:%2Fa%2Cb%3Ac', 'teammate:opus']);
+  assert.deepEqual(state.apiFilter(filters, state.INVOCATION_KEYS), ['outcome:refused', 'project:%2Fa%2Cb%3Ac', 'teammate:opus']);
+});
+
+test('eventQuery and invocationQuery carry the window as RFC 3339', () => {
+  const value = { ...state.decode(''), range: 'today', filters: [['outcome', 'spawned']] };
+  assert.deepEqual(state.eventQuery(value, NOW), { from: '2026-12-01T00:00:00.000Z', to: '2026-12-01T18:00:00.000Z', filter: [] });
+  assert.deepEqual(state.invocationQuery(value, NOW).filter, ['outcome:spawned']);
+});
+
+test('the brush domain covers 35 UTC days and ends now', () => {
+  assert.deepEqual(state.brushDomain(NOW), { from: MIDNIGHT - 34 * DAY, to: NOW });
+});
+
+test('a brush drag is clamped to the domain and ordered', () => {
+  const domain = state.brushDomain(NOW);
+  assert.deepEqual(state.brushSelect(NOW + DAY, NOW - DAY, domain), [NOW - DAY, NOW]);
+  assert.deepEqual(state.brushSelect(0, domain.from + HOUR, domain), [domain.from, domain.from + HOUR]);
+});
+
+test('a brush drag shorter than 15 minutes selects nothing', () => {
+  const domain = state.brushDomain(NOW);
+  assert.equal(state.brushSelect(NOW - 14 * MINUTE, NOW, domain), null);
+  assert.deepEqual(state.brushSelect(NOW - 15 * MINUTE, NOW, domain), [NOW - 15 * MINUTE, NOW]);
+});
+
+test('an arrow key shifts the window by 1 day and stops at each edge', () => {
+  const domain = state.brushDomain(NOW);
+  assert.deepEqual(state.brushShift([NOW - 3 * DAY, NOW - 2 * DAY], 1, domain), [NOW - 2 * DAY, NOW - DAY]);
+  assert.deepEqual(state.brushShift([NOW - 2 * DAY, NOW - HOUR], 1, domain), [NOW - 2 * DAY + HOUR, NOW]);
+  assert.deepEqual(state.brushShift([domain.from + HOUR, domain.from + DAY], -1, domain), [domain.from, domain.from + DAY - HOUR]);
+});
+
+const IDLE = { typing: false, dialog: null, pending: false };
+const key = (name, extra = {}) => ({ key: name, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, ...extra });
+
+test('g then a letter switches the view', () => {
+  const first = state.shortcut(key('g'), IDLE);
+  assert.deepEqual(first, { action: null, pending: true });
+  const cases = { o: 'overview', p: 'pools', t: 'teammates', s: 'sessions', e: 'explore', y: 'system' };
+  for (const [letter, view] of Object.entries(cases)) {
+    assert.deepEqual(state.shortcut(key(letter), { ...IDLE, pending: true }), { action: 'view', view, pending: false });
+  }
+  assert.deepEqual(state.shortcut(key('S', { shiftKey: true }), { ...IDLE, pending: true }), { action: 'view', view: 'system', pending: false });
+  assert.deepEqual(state.shortcut(key('x'), { ...IDLE, pending: true }), { action: null, pending: false });
+});
+
+test('a letter without g does not switch the view', () => {
+  assert.deepEqual(state.shortcut(key('o'), IDLE), { action: null, pending: false });
+});
+
+test('slash, r and question mark have their actions', () => {
+  assert.equal(state.shortcut(key('/'), IDLE).action, 'focus-filters');
+  assert.equal(state.shortcut(key('r'), IDLE).action, 'refresh');
+  assert.equal(state.shortcut(key('?', { shiftKey: true }), IDLE).action, 'help');
+});
+
+test('no shortcut fires while the user types or a dialog is open', () => {
+  for (const name of ['/', 'r', 'g', '?']) {
+    assert.equal(state.shortcut(key(name), { ...IDLE, typing: true }).action, null, name);
+    assert.equal(state.shortcut(key(name), { ...IDLE, dialog: 'drawer' }).action, null, name);
+  }
+  assert.equal(state.shortcut(key('g'), { ...IDLE, typing: true }).pending, false);
+});
+
+test('question mark closes the open help modal', () => {
+  assert.equal(state.shortcut(key('?'), { ...IDLE, dialog: 'help' }).action, 'help');
+});
+
+test('a key with Control, Meta or Alt is never a shortcut', () => {
+  for (const modifier of ['ctrlKey', 'metaKey', 'altKey']) assert.equal(state.shortcut(key('r', { [modifier]: true }), IDLE).action, null);
+});
+
+test('Escape closes a dialog first, then clears the newest filter', () => {
+  assert.equal(state.shortcut(key('Escape'), { ...IDLE, dialog: 'drawer' }).action, 'close');
+  assert.equal(state.shortcut(key('Escape'), IDLE).action, 'clear-newest');
+  assert.equal(state.shortcut(key('Escape'), { ...IDLE, typing: true }).action, null);
+});
+
+function fakeFetch(reply) {
+  const calls = [];
+  const fetch = async (url, init = {}) => {
+    calls.push({ url, init });
+    return reply(url, init);
+  };
+  return { calls, fetch };
+}
+
+const response = (status, body) => ({ ok: status < 400, status, statusText: 'Status', text: async () => body });
+
+test('a GET carries the query and the abort signal', async () => {
+  const { calls, fetch } = fakeFetch(() => response(200, '{"rows":[]}'));
+  const api = createApi({ fetch, token: 't' });
+  const signal = new AbortController().signal;
+  assert.deepEqual(await api.sessions({ q: 'a b', limit: 5, filter: ['pool:claude', 'pool:codex'], skip: undefined, none: null, empty: '' }, signal), { rows: [] });
+  assert.equal(calls[0].url, '/api/sessions?q=a+b&limit=5&filter=pool%3Aclaude&filter=pool%3Acodex');
+  assert.equal(calls[0].init.signal, signal);
+  assert.equal(calls[0].init.method, 'GET');
+});
+
+test('each GET route has its path', async () => {
+  const { calls, fetch } = fakeFetch(() => response(200, '{}'));
+  const api = createApi({ fetch, token: 't' });
+  await api.snapshot();
+  await api.series({ metric: 'cost' });
+  await api.breakdown({ by: 'teammate' });
+  await api.invocations({ mode: 'rows' });
+  await api.session('a/b c');
+  await api.quotaHistory({ pool: 'claude' });
+  assert.deepEqual(calls.map(call => call.url), [
+    '/api/snapshot', '/api/series?metric=cost', '/api/breakdown?by=teammate', '/api/invocations?mode=rows',
+    '/api/session/a%2Fb%20c', '/api/quota/history?pool=claude'
+  ]);
+});
+
+test('a POST sends the token and JSON', async () => {
+  const { calls, fetch } = fakeFetch(() => response(200, '{"ok":true}'));
+  const api = createApi({ fetch, token: 'abc' });
+  await api.override({ action: 'clear', pool: 'claude' });
+  await api.refresh();
+  assert.equal(calls[0].url, '/api/quota/override');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.headers['X-Horch-Token'], 'abc');
+  assert.equal(calls[0].init.headers['Content-Type'], 'application/json');
+  assert.deepEqual(JSON.parse(calls[0].init.body), { action: 'clear', pool: 'claude' });
+  assert.equal(calls[1].url, '/api/refresh');
+  assert.equal(calls[1].init.headers['X-Horch-Token'], 'abc');
+});
+
+test('an error response throws the JSON error text and the status', async () => {
+  const { fetch } = fakeFetch(() => response(400, '{"error":"used must be in 0..=1"}'));
+  await assert.rejects(createApi({ fetch, token: 't' }).override({}), { message: 'used must be in 0..=1', status: 400 });
+});
+
+test('an error response without JSON throws the status line', async () => {
+  const { fetch } = fakeFetch(() => response(502, '<html>'));
+  await assert.rejects(createApi({ fetch, token: 't' }).snapshot(), { message: 'HTTP 502 Status', status: 502 });
+});
+
+class FakeSource {
+  static made = [];
+  constructor(url) {
+    this.url = url;
+    this.listeners = {};
+    this.closed = false;
+    FakeSource.made.push(this);
+  }
+  addEventListener(type, listener) {
+    this.listeners[type] = listener;
+  }
+  emit(type, event = {}) {
+    this.listeners[type]?.(event);
+  }
+  close() {
+    this.closed = true;
+  }
+}
+
+function fakeTimers() {
+  const pending = [];
+  return {
+    pending,
+    set: (run, delay) => pending.push({ run, delay }),
+    clear: () => pending.splice(0),
+    fire: () => pending.shift().run()
+  };
+}
+
+function stream() {
+  FakeSource.made = [];
+  const timers = fakeTimers();
+  const statuses = [];
+  const snapshots = [];
+  const handle = connectStream({
+    EventSource: FakeSource,
+    timers,
+    onStatus: value => statuses.push(value),
+    onSnapshot: value => snapshots.push(value)
+  });
+  return { timers, statuses, snapshots, handle };
+}
+
+test('the stream opens /api/stream, reports live and passes each snapshot frame', () => {
+  const { statuses, snapshots } = stream();
+  const [source] = FakeSource.made;
+  assert.equal(source.url, '/api/stream');
+  source.emit('open');
+  source.emit('snapshot', { data: '{"snapshot":{"schema":1}}' });
+  assert.deepEqual(statuses, ['reconnecting', 'live']);
+  assert.deepEqual(snapshots, [{ snapshot: { schema: 1 } }]);
+});
+
+test('an error closes the source and reconnects with a longer delay each time', () => {
+  const { timers, statuses } = stream();
+  FakeSource.made[0].emit('open');
+  const delays = [];
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    FakeSource.made.at(-1).emit('error');
+    assert.equal(FakeSource.made.at(-1).closed, true);
+    delays.push(timers.pending[0].delay);
+    timers.fire();
+  }
+  assert.deepEqual(delays, [1000, 2000, 5000, 10000, 30000]);
+  assert.equal(FakeSource.made.length, 6);
+  assert.deepEqual(statuses, ['reconnecting', 'live', 'reconnecting', 'reconnecting', 'reconnecting', 'disconnected', 'disconnected']);
+});
+
+test('an open after errors resets the delay and reports live', () => {
+  const { timers, statuses } = stream();
+  FakeSource.made[0].emit('error');
+  timers.fire();
+  FakeSource.made[1].emit('open');
+  FakeSource.made[1].emit('error');
+  assert.equal(timers.pending[0].delay, 1000);
+  assert.deepEqual(statuses.slice(-2), ['live', 'reconnecting']);
+});
+
+test('close stops the source and the pending reconnect', () => {
+  const { timers, handle } = stream();
+  FakeSource.made[0].emit('error');
+  handle.close();
+  assert.equal(timers.pending.length, 0);
+  assert.equal(FakeSource.made.length, 1);
+  assert.equal(FakeSource.made[0].closed, true);
+});
+
+const LIVE_ROW = {
+  record_id: 'r-1', role: 'opus-1', teammate: 'opus', via: null, agent: 'claude', model: 'claude-opus-5', kind: 'worker',
+  phase: 'implementation', plan: 'p', run: 'telemetry-ui', project: '/Users/x/multi-herdr', pool: 'claude', pool_state: 'tight',
+  tokens: { input: 1000, cache_write_5m: 200, cache_write_1h: 300, cache_read: 90000, output: 400, reasoning: 50 },
+  cost_usd: 1.5, unpriced_events: 0, rate_tokens_per_min: 2300.4, rate_usd_per_hour: 2, idle: false, status: 'working', task_head: 'x'
+};
+
+test('the live plan has 1 entry for each live field of each row', () => {
+  const plan = live.livePlan([LIVE_ROW, { ...LIVE_ROW, record_id: 'r-2', unpriced_events: 2 }]);
+  assert.deepEqual(plan.slice(0, 5), [
+    { id: 'r-1', field: 'fresh', text: '1,500' },
+    { id: 'r-1', field: 'cache_read', text: '90,000' },
+    { id: 'r-1', field: 'output', text: '400' },
+    { id: 'r-1', field: 'cost', text: '$1.50' },
+    { id: 'r-1', field: 'tpm', text: '2,300' }
+  ]);
+  assert.deepEqual(plan[8], { id: 'r-2', field: 'cost', text: '$1.50*' });
+});
+
+class FakeNode {
+  constructor(id, field, text) {
+    this.dataset = { live: id, field };
+    this.textContent = text;
+  }
+}
+
+function fakeRoot(nodes) {
+  return { querySelectorAll: selector => selector === '[data-live]' ? nodes : [] };
+}
+
+test('applyPlan writes only the cells whose text changed', () => {
+  const nodes = [new FakeNode('r-1', 'cost', '$1.00'), new FakeNode('r-1', 'output', '400'), new FakeNode('other', 'cost', 'x')];
+  const changed = live.applyPlan(fakeRoot(nodes), [{ id: 'r-1', field: 'cost', text: '$1.50' }, { id: 'r-1', field: 'output', text: '400' }]);
+  assert.equal(changed, 1);
+  assert.deepEqual(nodes.map(node => node.textContent), ['$1.50', '400', 'x']);
+});
+
+test('sameRows tells a new or a removed pane from a metric change', () => {
+  const nodes = [new FakeNode('r-1', 'cost', ''), new FakeNode('r-1', 'tpm', ''), new FakeNode('r-2', 'cost', '')];
+  const root = fakeRoot(nodes);
+  assert.equal(live.sameRows(root, [{ record_id: 'r-2' }, { record_id: 'r-1' }]), true);
+  assert.equal(live.sameRows(root, [{ record_id: 'r-1' }]), false);
+  assert.equal(live.sameRows(root, [{ record_id: 'r-1' }, { record_id: 'r-2' }, { record_id: 'r-3' }]), false);
+});
+
+test('the live table marks each live cell with the record id and field', () => {
+  const markup = live.liveTable([LIVE_ROW], { projects: ['/Users/x/multi-herdr'], roster: ['opus'] });
+  for (const field of live.LIVE_FIELDS) assert.match(markup, new RegExp(`data-live="r-1" data-field="${field}"`));
+  assert.match(markup, /data-session="r-1"/);
+  assert.match(markup, /claude:tight/);
+  assert.doesNotMatch(markup, /\sstyle=|undefined|NaN/);
+});
+
+test('the live table escapes server text', () => {
+  const markup = live.liveTable([{ ...LIVE_ROW, role: '<script>x</script>', via: '<b>' }], {});
+  assert.doesNotMatch(markup, /<script>|<b>/);
+  assert.match(markup, /&lt;script&gt;/);
+});
+
+test('the live filter keeps a row that matches 1 value of each key and ignores keys the row lacks', () => {
+  assert.equal(live.matchesFilters(LIVE_ROW, [['pool', 'codex'], ['pool', 'claude'], ['outcome', 'refused']]), true);
+  assert.equal(live.matchesFilters(LIVE_ROW, [['pool', 'claude'], ['model', 'other']]), false);
+  assert.equal(live.matchesFilters({ ...LIVE_ROW, plan: null }, [['plan', 'p']]), false);
+});
