@@ -1,6 +1,7 @@
 import { execFile, spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { constants, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
@@ -114,9 +115,49 @@ function watchChrome(p, ok, fail) {
   p.on('exit', onChromeExit.bind(null, fail));
   setTimeout(ok, 15000, '').unref();
 }
+const live = { chrome: null };
 function launchChrome() {
-  const p = spawn(chromePath, chromeArgs, { stdio: ['ignore', 'ignore', 'pipe'] });
+  const p = spawn(chromePath, chromeArgs, { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+  live.chrome = p;
   return { p, url: new Promise(watchChrome.bind(null, p)) };
+}
+function cleanupOnExit() {
+  live.chrome && spawnSync('kill', ['-KILL', '--', `-${live.chrome.pid}`]);
+  rmSync(userDir, { recursive: true, force: true });
+}
+function exitOnSignal(signal) {
+  process.exit(128 + constants.signals[signal]);
+}
+process.on('exit', cleanupOnExit);
+process.on('SIGTERM', exitOnSignal);
+process.on('SIGINT', exitOnSignal);
+const ACQUIRED = 'ACQUIRED\n';
+function onLockData(st, ok, chunk) {
+  st.out += chunk;
+  return st.out.includes(ACQUIRED) && ok(st.lock);
+}
+function onLockError(ok, fail, e) {
+  return e.code === 'ENOENT' ? ok(null) : fail(e);
+}
+function onLockExit(st, ok, code) {
+  if (st.out.includes(ACQUIRED)) return;
+  console.error(`horch browser run-exclusive --hold exited ${code} before ACQUIRED; Chrome starts without the machine-wide lock`);
+  ok(null);
+}
+function watchLock(lock, ok, fail) {
+  const st = { lock, out: '' };
+  lock.stdout.on('data', onLockData.bind(null, st, ok));
+  lock.on('error', onLockError.bind(null, ok, fail));
+  lock.on('exit', onLockExit.bind(null, st, ok));
+}
+function acquireLock() {
+  const lock = spawn('horch', ['browser', 'run-exclusive', '--hold'], { stdio: ['pipe', 'pipe', 'ignore'] });
+  return new Promise(watchLock.bind(null, lock));
+}
+async function releaseLock(lock) {
+  if (!lock) return;
+  lock.stdin.end();
+  if (lock.exitCode === null && lock.signalCode === null) await once(lock, 'exit');
 }
 function killChrome(p) {
   spawnSync('pkill', ['-KILL', '-P', String(p.pid)]);
@@ -130,12 +171,16 @@ async function startChrome(tries) {
   const c = launchChrome(), url = await c.url;
   return url ? { chrome: c.p, wsUrl: url } : retryChrome(c, tries);
 }
-function chromeMissing(e) {
-  if (e.code !== 'ENOENT') throw e;
+function noChrome() {
   console.error(`Chrome not found at ${chromePath}. Set CHROME_PATH or install Google Chrome.`);
-  rmSync(userDir, { recursive: true, force: true });
   process.exit(2);
 }
+function chromeMissing(e) {
+  if (e.code !== 'ENOENT') throw e;
+  noChrome();
+}
+existsSync(chromePath) || noChrome();
+const lock = await timed('chrome-lock', acquireLock);
 const { chrome, wsUrl } = await timed('chrome-start', () => startChrome(3)).catch(chromeMissing);
 const ws = new WebSocket(wsUrl);
 await new Promise((ok, fail) => { ws.onopen = ok; ws.onerror = fail; });
@@ -439,7 +484,8 @@ try {
   ff.stdin.end(); const code = await timed('encode-finish', () => ffDone);
   tel.duration_sec = +(out / fps).toFixed(4);
   writeFileSync(join(projectDir, 'captures', `${sceneId}.json`), JSON.stringify(tel, null, 2) + '\n');
-  ws.close(); await timed('chrome-exit', stopChrome); rmSync(userDir, { recursive: true, force: true });
+  ws.close(); await timed('chrome-exit', stopChrome); live.chrome = null; rmSync(userDir, { recursive: true, force: true });
+  await releaseLock(lock);
   if (code !== 0) errors.push(`ffmpeg exited ${code}`);
 }
 if (errors.length) { console.error(errors.join('\n')); process.exit(1); }
@@ -475,10 +521,71 @@ function runDir(dir, i) {
 }
 
 async function runChecks(dirs) {
-  const [main] = dirs, webs = Promise.all(dirs.map(captureWeb)), err = captureIn(main, 'err');
+  const [main] = dirs, lock = await testLockAndSignal(main);
   const rec = testRecCast(await runAsync(main, process.execPath, recCastArgs()), main);
-  const term = await captureIn(main, 'term');
-  return [...rec, ...testDeterminism(dirs, await webs), ...testTelemetry(main), ...testPlates(main, term), ...testErrors(await err), ...testMissingChrome(main)];
+  const webs = await inSequence(dirs, captureWeb), err = await captureIn(main, 'err'), term = await captureIn(main, 'term');
+  return [...lock, ...rec, ...testDeterminism(dirs, webs), ...testTelemetry(main), ...testPlates(main, term), ...testErrors(err), ...testMissingChrome(main)];
+}
+
+async function inSequence(items, fn) {
+  const results = [];
+  for (const item of items) results.push(await fn(item));
+  return results;
+}
+
+function horchStub() {
+  return '#!/bin/sh\necho "lock $*" >> "$HORCH_STUB_LOG"\nsleep 1\necho acquired >> "$HORCH_STUB_LOG"\necho ACQUIRED\n' +
+    'cat > /dev/null\necho released >> "$HORCH_STUB_LOG"\n';
+}
+
+function chromeStub() {
+  return '#!/bin/sh\necho "chrome $$ $*" >> "$HORCH_STUB_LOG"\nexec sleep 30\n';
+}
+
+function writeStubs(dir) {
+  const stubs = join(dir, 'stubs');
+  mkdirSync(stubs, { recursive: true });
+  writeFileSync(join(stubs, 'horch'), horchStub(), { mode: 0o755 });
+  writeFileSync(join(stubs, 'chrome'), chromeStub(), { mode: 0o755 });
+  return stubs;
+}
+
+function readLog(log) {
+  return existsSync(log) ? readFileSync(log, 'utf8') : '';
+}
+
+async function untilLogHas(log, text, tries) {
+  const found = readLog(log).includes(text);
+  return found || tries === 0 ? found : delay(20).then(untilLogHas.bind(null, log, text, tries - 1));
+}
+
+function delay(ms) {
+  return new Promise((ok) => setTimeout(ok, ms));
+}
+
+function firstWord(line) {
+  return line.split(' ')[0];
+}
+
+function processGone(pid) {
+  return spawnSync('kill', ['-0', pid]).status !== 0;
+}
+
+async function testLockAndSignal(dir) {
+  const stubs = writeStubs(dir), log = join(stubs, 'log');
+  const env = { ...process.env, PATH: `${stubs}:${process.env.PATH}`, CHROME_PATH: join(stubs, 'chrome'), HORCH_STUB_LOG: log };
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '.', 'web'], { cwd: dir, env, stdio: 'ignore' });
+  const exited = once(child, 'exit');
+  await untilLogHas(log, 'chrome ', 500);
+  child.kill('SIGTERM');
+  const [code] = await exited;
+  await untilLogHas(log, 'released', 500);
+  const text = readLog(log), [, pid = '0', profile = ''] = /^chrome (\d+) .*--user-data-dir=(\S+)/m.exec(text) || [];
+  const order = text.trim().split('\n').map(firstWord).join(',');
+  return [outcome(text.startsWith('lock browser run-exclusive --hold\n') && order === 'lock,acquired,chrome,released',
+      `Chrome starts only after horch browser run-exclusive --hold prints ACQUIRED (order ${order})`),
+    outcome(code === 143 && processGone(pid) && profile !== '' && !existsSync(profile),
+      `SIGTERM exits 143, kills Chrome and removes its profile (exit ${code})`)];
 }
 
 function captureWeb(dir) {
