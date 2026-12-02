@@ -51,7 +51,8 @@ const prelude = `(() => {
   const run = (fn, a) => { try { typeof fn === 'function' && fn(...a); } catch (e) { reportError(e); } };
   let inflight = 0; const landed = () => { inflight--; }; // the harness waits on this count
   const realFetch = fetch.bind(globalThis), realSend = XMLHttpRequest.prototype.send;
-  globalThis.fetch = (...a) => { inflight++; return realFetch(...a).finally(landed); };
+  const bodyRead = (r) => r.clone().arrayBuffer().then(() => r, () => r);
+  globalThis.fetch = (...a) => { inflight++; return realFetch(...a).then(bodyRead).finally(landed); };
   XMLHttpRequest.prototype.send = function (...a) { inflight++; this.addEventListener('loadend', landed, { once: true }); return realSend.apply(this, a); };
   const css = '*,*::before,*::after{caret-color:transparent!important;cursor:none!important}' +
     '::-webkit-scrollbar{display:none!important}html{scrollbar-width:none!important}';
