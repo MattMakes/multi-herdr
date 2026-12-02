@@ -185,7 +185,7 @@ pub(super) mod kit {
     use crate::cmd::telemetry::collector::{Live, Running};
 
     pub struct Kit {
-        pub tmp: tempfile::TempDir,
+        _tmp: tempfile::TempDir,
         pub state: PathBuf,
         pub info: ServerInfo,
         pub live: Live,
@@ -236,7 +236,7 @@ pub(super) mod kit {
         let text = std::fs::read_to_string(server_file(&state)).unwrap();
         Kit {
             info: serde_json::from_str(&text).unwrap(),
-            tmp,
+            _tmp: tmp,
             state,
             live,
             server: Some(server),
