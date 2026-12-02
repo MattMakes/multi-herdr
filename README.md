@@ -1037,6 +1037,16 @@ CORS header.
 The collector deletes a month file at start when the whole month is older
 than 400 days.
 
+**Known limits:**
+
+- A collector with no terminal (its output is not a TTY) starts a refresh
+  at its next tick, not at once.
+- At most 16 pages can stream live updates at once. The server answers a
+  17th with 503.
+- A restarted collector has a new write token. Reload an open page before
+  you set or clear an override from it.
+- The session records table scrolls sideways at a width of 1280 px.
+
 To retune the roster from these numbers, use the `tune-fleet` skill
 (`.claude/skills/tune-fleet/SKILL.md`) from a session in this repo.
 
