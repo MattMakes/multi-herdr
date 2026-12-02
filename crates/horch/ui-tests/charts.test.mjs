@@ -491,3 +491,8 @@ test('the actual line of a pinned override ends at the probe value', () => {
   const path = burnPinned().match(/data-line="actual" d="([^"]*)"/)[1];
   assert.equal(captured(path, /,([\d.]+)/g).at(-1), levelAt(0.02));
 });
+
+test('only the highest tick above the axis gets a value label', () => {
+  const ticks = [...STARTUP_TICKS, tickSample(80, 2607), tickSample(81, 1424)];
+  assert.equal(count(charts.tickTiming(ticks), /class="over"/g), 1);
+});

@@ -298,7 +298,9 @@ const isOver = max => point => point.value > max;
 const overAnchor = (x, plot) => x < (plot.left + plot.right) / 2 ? 'start' : 'end';
 const overLabel = (point, _, plot) =>
   el('text', { x: point.x, y: TOP - 4, 'text-anchor': overAnchor(point.x, plot), class: 'over' }, esc(plot.write(point.value)));
-const overLabels = (points, plot) => render(points.filter(isOver(plot.max)), overLabel, plot);
+const higherPoint = (top, point) => !top || point.value > top.value ? point : top;
+const highestOver = (points, max) => points.filter(isOver(max)).reduce(higherPoint, null);
+const overLabels = (points, plot) => render([highestOver(points, plot.max)].filter(Boolean), overLabel, plot);
 
 function lineSeries(entry, i, plot) {
   const points = project(entry.values, linePoint, plot).filter(isDrawn);
