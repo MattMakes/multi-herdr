@@ -490,6 +490,15 @@ fn run_agent(
     checkins: Option<Checkins>,
 ) -> Result<Option<i32>> {
     let (roster, teammate) = (plan.roster, plan.teammate);
+    let observe = |pid| {
+        if let Some(checkins) = &checkins {
+            warn_worker(
+                &brief.role,
+                "the task ledger did not record the agent PID",
+                checkins.agent_started(pid),
+            );
+        }
+    };
     let code = launch::run_flow_code(
         ctx,
         LaunchRequest {
@@ -509,6 +518,7 @@ fn run_agent(
                 .fleet_window(teammate, teammate.model.as_deref().unwrap_or_default()),
             briefing_skill: None,
         },
+        Some(&observe),
     );
     if let Some(c) = checkins {
         c.stop();
@@ -523,6 +533,7 @@ pub struct PaneWorker<'a> {
     mailbox: Option<Mailbox>,
     path: Option<std::ffi::OsString>,
     launched: bool,
+    pane_id: Option<String>,
     ledger: Option<(PathBuf, String)>,
 }
 
@@ -539,6 +550,7 @@ impl<'a> PaneWorker<'a> {
             mailbox: None,
             path: None,
             launched: false,
+            pane_id: None,
             ledger: None,
         }
     }
@@ -616,22 +628,15 @@ impl<'a> PaneWorker<'a> {
     }
 
     fn start_checkins(&self, brief: &Brief) -> Option<Checkins> {
+        let pane_id = self.pane_id.clone()?;
         self.ledger.clone().map(|(db, id)| {
-            let (obs_db, obs_id, role) = (db.clone(), id.clone(), brief.role.clone());
-            launch::observe_agent_start(move |pid| {
-                warn_worker(
-                    &role,
-                    "the task ledger did not record the agent PID",
-                    crate::taskledger::supervisor::agent_started(&obs_db, &obs_id, pid),
-                );
-            });
             let every = crate::taskledger::supervisor::interval(&db, &id);
             let lookup = session_lookup(
                 self.ctx.clone(),
                 brief.record_id.clone(),
                 brief.agent.clone(),
             );
-            crate::taskledger::supervisor::start_checkins(db, id, every, lookup)
+            crate::taskledger::supervisor::start_checkins(db, id, pane_id, every, lookup)
         })
     }
 
@@ -699,8 +704,9 @@ impl WorkerSteps for PaneWorker<'_> {
             bail!("a worker cannot register the role orchestrator: only horch fleet takes it");
         }
         let herdr = self.herdr();
-        let (mailbox, _pane) = Mailbox::register_in(&herdr, self.ctx, self.role)?;
+        let (mailbox, pane_id) = Mailbox::register_in(&herdr, self.ctx, self.role)?;
         self.mailbox = Some(mailbox);
+        self.pane_id = Some(pane_id);
         Ok(())
     }
 

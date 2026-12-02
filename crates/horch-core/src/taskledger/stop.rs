@@ -348,15 +348,23 @@ pub fn stop_worker(
 pub const SELF_CLOSE_FAILED: &str =
     "horch done recorded the worker as finished but could not close its pane, so the supervisor ended the agent";
 
-fn own_close_failed(conn: &Connection, worker_id: &str) -> Result<bool> {
+fn own_close_failed(
+    conn: &Connection,
+    worker_id: &str,
+    pane_id: &str,
+    since: &str,
+) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM stops
-         WHERE worker_id = ?1 AND requested_by = ?2 AND target = ?3 AND result = ?4)",
+         WHERE worker_id = ?1 AND requested_by = ?2 AND target = ?3 AND result = ?4
+         AND (pane_id IS NULL OR pane_id = ?5) AND at >= ?6)",
         params![
             worker_id,
             StopRequester::SelfExit.as_str(),
             StopTarget::Pane.as_str(),
-            StopResult::Error.as_str()
+            StopResult::Error.as_str(),
+            pane_id,
+            since
         ],
         |r| r.get(0),
     )?)
@@ -365,17 +373,30 @@ fn own_close_failed(conn: &Connection, worker_id: &str) -> Result<bool> {
 pub fn end_agent_after_failed_close(
     store: &Store,
     worker_id: &str,
+    child: Option<(u32, u64)>,
+    pane_id: &str,
+    since: &str,
     procs: &dyn Processes,
     opts: &StopOptions,
 ) -> Result<Vec<StopStep>> {
+    let Some((pid, started)) = child else {
+        return Ok(Vec::new());
+    };
     let w = workers::get(store.conn(), worker_id)?;
     if w.status()?.is_live()
-        || live_identity(procs, w.agent_pid, w.agent_started).is_err()
-        || !own_close_failed(store.conn(), worker_id)?
+        || !procs.is_same(pid, started)
+        || !own_close_failed(store.conn(), worker_id, pane_id, since)?
     {
         return Ok(Vec::new());
     }
-    let steps = stop_process(procs, StopTarget::Agent, w.agent_pid, w.agent_started, opts);
+    let started = Some(started as i64);
+    let steps = stop_process(
+        procs,
+        StopTarget::Agent,
+        Some(i64::from(pid)),
+        started,
+        opts,
+    );
     for s in &steps {
         record(
             store.conn(),
@@ -383,7 +404,7 @@ pub fn end_agent_after_failed_close(
             StopRequester::SelfExit,
             SELF_CLOSE_FAILED,
             s,
-            w.agent_started,
+            started,
         )?;
     }
     Ok(steps)
@@ -426,6 +447,7 @@ pub(crate) mod test_processes {
         term_kills: bool,
         kill_ok: bool,
         pub(crate) sent: RefCell<Vec<procid::Stop>>,
+        pub(crate) targets: RefCell<Vec<(u32, u64)>>,
     }
     impl Scripted {
         pub(crate) fn new(term_ok: bool, term_kills: bool, kill_ok: bool) -> Self {
@@ -435,6 +457,7 @@ pub(crate) mod test_processes {
                 term_kills,
                 kill_ok,
                 sent: RefCell::new(vec![]),
+                targets: RefCell::new(vec![]),
             }
         }
     }
@@ -450,6 +473,7 @@ pub(crate) mod test_processes {
                 return false;
             }
             self.sent.borrow_mut().push(how);
+            self.targets.borrow_mut().push((pid, started));
             let ok = match how {
                 procid::Stop::Term => self.term_ok,
                 procid::Stop::Kill => self.kill_ok,
@@ -756,6 +780,9 @@ mod tests {
         if failed_close {
             let refused = Err(anyhow::anyhow!("herdr is unreachable"));
             crate::taskledger::supervisor::closed_own_pane(&db, &id, "p1", &refused).unwrap();
+            s.conn()
+                .execute("UPDATE stops SET at = ?1", [SUPERVISOR_START])
+                .unwrap();
         }
         (dir, s, id)
     }
@@ -771,18 +798,87 @@ mod tests {
         rows.map(|r| r.unwrap()).collect()
     }
 
+    const SUPERVISOR_START: &str = "2026-01-02T00:00:00Z";
+
+    fn failed_close_at(pane: Option<&str>, at: &str) -> (tempfile::TempDir, Store, String) {
+        let (dir, s, id) = after_done(true, "done");
+        s.conn()
+            .execute("UPDATE stops SET pane_id = ?1, at = ?2", params![pane, at])
+            .unwrap();
+        (dir, s, id)
+    }
+
+    fn stop_after_launch(
+        s: &Store,
+        id: &str,
+        procs: &Scripted,
+        child: Option<(u32, u64)>,
+    ) -> Vec<StopStep> {
+        end_agent_after_failed_close(s, id, child, "p1", SUPERVISOR_START, procs, &fast()).unwrap()
+    }
+
+    fn assert_no_agent_stop(s: &Store, id: &str, child: Option<(u32, u64)>) {
+        let procs = Scripted::new(true, true, true);
+        assert!(stop_after_launch(s, id, &procs, child).is_empty());
+        assert!(procs.sent.borrow().is_empty());
+        assert!(agent_rows(s).is_empty());
+    }
+
+    #[test]
+    fn failed_close_signals_the_supervisors_child_even_if_the_ledger_pid_differs() {
+        let (_d, s, id) = failed_close_at(Some("p1"), SUPERVISOR_START);
+        let procs = Scripted::new(true, true, true);
+        stop_after_launch(&s, &id, &procs, Some((4001, 7)));
+        assert_eq!(*procs.targets.borrow(), [(4001, 7)]);
+        assert_eq!(*procs.sent.borrow(), [procid::Stop::Term]);
+    }
+
+    #[test]
+    fn failed_close_without_a_known_child_leaves_no_agent_stop() {
+        let (_d, s, id) = failed_close_at(Some("p1"), SUPERVISOR_START);
+        assert_no_agent_stop(&s, &id, None);
+    }
+
+    #[test]
+    fn failed_close_before_the_supervisor_start_leaves_no_agent_stop() {
+        let (_d, s, id) = failed_close_at(Some("p1"), "2026-01-01T23:59:59Z");
+        assert_no_agent_stop(&s, &id, Some((4000, 7)));
+    }
+
+    #[test]
+    fn failed_close_at_the_supervisor_start_ends_the_child() {
+        let (_d, s, id) = failed_close_at(Some("p1"), SUPERVISOR_START);
+        let procs = Scripted::new(true, true, true);
+        stop_after_launch(&s, &id, &procs, Some((4000, 7)));
+        assert_eq!(*procs.sent.borrow(), [procid::Stop::Term]);
+    }
+
+    #[test]
+    fn failed_close_of_another_pane_leaves_no_agent_stop() {
+        let (_d, s, id) = failed_close_at(Some("other"), SUPERVISOR_START);
+        assert_no_agent_stop(&s, &id, Some((4000, 7)));
+    }
+
+    #[test]
+    fn failed_close_without_a_pane_id_ends_the_child() {
+        let (_d, s, id) = failed_close_at(None, SUPERVISOR_START);
+        let procs = Scripted::new(true, true, true);
+        stop_after_launch(&s, &id, &procs, Some((4000, 7)));
+        assert_eq!(*procs.sent.borrow(), [procid::Stop::Term]);
+    }
+
     #[test]
     fn an_agent_left_running_after_a_failed_self_close_is_ended() {
         let (_d, s, id) = after_done(true, "done");
         let procs = Scripted::new(true, true, true);
-        let steps = end_agent_after_failed_close(&s, &id, &procs, &fast()).unwrap();
+        let steps = stop_after_launch(&s, &id, &procs, Some((4000, 7)));
         assert_eq!(*procs.sent.borrow(), vec![procid::Stop::Term]);
         assert_eq!(steps.len(), 1);
         assert_eq!(
             agent_rows(&s),
             [("self".to_string(), "TERM".to_string(), "sent".to_string())]
         );
-        let again = end_agent_after_failed_close(&s, &id, &procs, &fast()).unwrap();
+        let again = stop_after_launch(&s, &id, &procs, Some((4000, 7)));
         assert!(again.is_empty(), "{again:?}");
         assert_eq!(agent_rows(&s).len(), 1);
     }
@@ -801,7 +897,7 @@ mod tests {
             .unwrap();
         assert_eq!(count, 1);
         let procs = Scripted::new(true, true, true);
-        end_agent_after_failed_close(&s, &id, &procs, &fast()).unwrap();
+        stop_after_launch(&s, &id, &procs, Some((4000, 7)));
         assert_eq!(*procs.sent.borrow(), [procid::Stop::Term]);
     }
 
@@ -810,7 +906,7 @@ mod tests {
         for (failed_close, status) in [(false, "done"), (true, "working"), (true, "claiming")] {
             let (_d, s, id) = after_done(failed_close, status);
             let procs = Scripted::new(true, true, true);
-            let steps = end_agent_after_failed_close(&s, &id, &procs, &fast()).unwrap();
+            let steps = stop_after_launch(&s, &id, &procs, Some((4000, 7)));
             assert!(steps.is_empty(), "{status} {failed_close}: {steps:?}");
             assert!(procs.sent.borrow().is_empty(), "{status} {failed_close}");
             assert!(agent_rows(&s).is_empty(), "{status} {failed_close}");

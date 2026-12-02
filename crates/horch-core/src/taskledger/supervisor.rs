@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -28,18 +28,39 @@ pub fn started(db: &Path, worker_id: &str, role: &str) -> Result<()> {
 }
 
 pub fn agent_started(db: &Path, worker_id: &str, pid: u32) -> Result<()> {
+    record_agent_start(db, worker_id, pid, crate::procid::start_time(pid))
+}
+
+fn record_agent_start(db: &Path, worker_id: &str, pid: u32, started: Option<u64>) -> Result<()> {
     let mut s = Store::open(db)?;
-    s.immediate(|tx| workers::agent_started(tx, worker_id, pid, crate::procid::start_time(pid)))
+    s.immediate(|tx| workers::agent_started(tx, worker_id, pid, started))
 }
 
 pub type SessionLookup = Box<dyn Fn() -> (Option<String>, Option<String>) + Send>;
 
+struct CheckinTarget {
+    db: PathBuf,
+    worker_id: String,
+    pane_id: String,
+    started_at: String,
+    child: OnceLock<(u32, u64)>,
+}
+
 pub struct Checkins {
+    target: Arc<CheckinTarget>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Checkins {
+    pub(crate) fn agent_started(&self, pid: u32) -> Result<()> {
+        let started = crate::procid::start_time(pid);
+        if let Some(started) = started {
+            let _ = self.target.child.set((pid, started));
+        }
+        record_agent_start(&self.target.db, &self.target.worker_id, pid, started)
+    }
+
     pub fn stop(mut self) {
         self.halt();
     }
@@ -79,9 +100,18 @@ pub fn interval(db: &Path, worker_id: &str) -> Duration {
 pub fn start_checkins(
     db: PathBuf,
     worker_id: String,
+    pane_id: String,
     every: Duration,
     lookup: SessionLookup,
 ) -> Checkins {
+    let target = Arc::new(CheckinTarget {
+        db,
+        worker_id,
+        pane_id,
+        started_at: util::now(),
+        child: OnceLock::new(),
+    });
+    let launch = Arc::clone(&target);
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     let thread = std::thread::spawn(move || {
@@ -95,8 +125,14 @@ pub fn start_checkins(
             }
             if since >= every {
                 since = Duration::ZERO;
-                let result = beat(&db, &worker_id, &lookup, &mut session_known, &stop::Os)
-                    .map_err(|e| format!("{e:#}"));
+                let result = beat(
+                    &launch,
+                    launch.child.get().copied(),
+                    &lookup,
+                    &mut session_known,
+                    &stop::Os,
+                )
+                .map_err(|e| format!("{e:#}"));
                 if let Some(line) = log.record(result, Instant::now()) {
                     eprintln!("{line}");
                 }
@@ -106,6 +142,7 @@ pub fn start_checkins(
         }
     });
     Checkins {
+        target,
         stop,
         thread: Some(thread),
     }
@@ -154,13 +191,14 @@ impl CheckinLog {
 }
 
 fn beat(
-    db: &Path,
-    worker_id: &str,
+    target: &CheckinTarget,
+    child: Option<(u32, u64)>,
     lookup: &SessionLookup,
     session_known: &mut bool,
     procs: &dyn stop::Processes,
 ) -> Result<()> {
-    let s = Store::open(db)?;
+    let s = Store::open(&target.db)?;
+    let worker_id = &target.worker_id;
     workers::checkin(s.conn(), worker_id)?;
     if !*session_known {
         let (session, transcript) = lookup();
@@ -175,7 +213,15 @@ fn beat(
             *session_known = w.session_id.is_some() && w.transcript_path.is_some();
         }
     }
-    stop::end_agent_after_failed_close(&s, worker_id, procs, &stop::StopOptions::default())?;
+    stop::end_agent_after_failed_close(
+        &s,
+        worker_id,
+        child,
+        &target.pane_id,
+        &target.started_at,
+        procs,
+        &stop::StopOptions::default(),
+    )?;
     Ok(())
 }
 
@@ -424,15 +470,33 @@ mod tests {
         workers::agent_started(f.store.conn(), &f.worker, 4000, Some(7)).unwrap();
         let refused = Err(anyhow::anyhow!("herdr is unreachable"));
         closed_own_pane(&f.db, &f.worker, "p1", &refused).unwrap();
+        f.store
+            .conn()
+            .execute("UPDATE stops SET at = ?1", ["2026-01-02T00:00:00Z"])
+            .unwrap();
         f
     }
 
     #[test]
     fn the_supervisor_ends_an_agent_whose_done_could_not_close_the_pane() {
         let f = fixture_with_failed_close();
+        let launch = CheckinTarget {
+            db: f.db.clone(),
+            worker_id: f.worker.clone(),
+            pane_id: "p1".into(),
+            started_at: "2026-01-02T00:00:00Z".into(),
+            child: OnceLock::from((4000, 7)),
+        };
         let procs = stop::test_processes::Scripted::new(true, true, true);
         let lookup: SessionLookup = Box::new(|| (None, None));
-        beat(&f.db, &f.worker, &lookup, &mut false, &procs).unwrap();
+        beat(
+            &launch,
+            launch.child.get().copied(),
+            &lookup,
+            &mut false,
+            &procs,
+        )
+        .unwrap();
         assert_eq!(*procs.sent.borrow(), [crate::procid::Stop::Term]);
         let reason: String = f
             .store
