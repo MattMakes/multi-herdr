@@ -2,7 +2,7 @@
 
 Visual styles with where they fit, where they fail, the token decisions they imply, and their accessibility risk. Curated from an 88-style dataset (deprecated rows and landing-page section patterns removed). Use it at step 2 to name a direction and to see what it does to tokens. For art direction and taste judgment, use the `art-direction` or `ui-taste` skill if available.
 
-A guide id `<category>/<name>` below is a guide of the skill `web-platform-guides`, in `skills/web-platform-guides/references/<category>.md`. Read it before you build the effect.
+See the introduction in `ux-guidelines.md` for the location of guides to read before building an effect.
 
 ## How to use
 

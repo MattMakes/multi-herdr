@@ -1,6 +1,6 @@
 # Theme spec record
 
-A theme record proves that a person accepted the theme values, and names the check that can fail for each claim. It sits beside `DESIGN.md` (for example `design/theme.spec.md`). It does not replace `DESIGN.md`: `DESIGN.md` says how to build a screen, the record says why the values are right and how to see when they stop being right. The record never copies token values. It points at the source file.
+A theme record proves that a person accepted the theme values, and names the check that can fail for each claim. It sits beside `DESIGN.md` (for example `design/theme.spec.md`). See the introduction in `design-md-template.md` for the purpose of each file. The record never copies token values. It points at the source file.
 
 ## Front matter
 

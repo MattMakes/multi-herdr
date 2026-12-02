@@ -1,17 +1,18 @@
+import importlib.util
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
 
 sys.dont_write_bytecode = True
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-
-import palette
-
-SCRIPT = os.path.join(HERE, "palette.py")
+SCRIPT = Path(__file__).resolve().parents[3] / "skills/design-system/scripts/palette.py"
+spec = importlib.util.spec_from_file_location("palette", SCRIPT)
+palette = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = palette
+spec.loader.exec_module(palette)
 
 VECTORS = [
     ("TV-01", "#2563eb", "light", 10, {}, 0.2241, 0.1223, 262.88, False, "#001053", 17.51, 1.20),

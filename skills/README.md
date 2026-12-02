@@ -78,6 +78,8 @@ To refresh a copied skill:
 | [ui-redesign](ui-redesign/SKILL.md) | combined and rewritten |
 | [ui-taste](ui-taste/SKILL.md) | combined and rewritten |
 
+`design-system` bundles its palette generator. Run its repository tests with `python3 -m unittest discover -s tests/skills/design-system -p 'test_*.py'`.
+
 ## Swift and Apple skills
 
 These skills attach by name to the Swift teammates and belong to no phase. The App Store skills never change App Store Connect: each live write becomes a dry-run sent to the orchestrator.

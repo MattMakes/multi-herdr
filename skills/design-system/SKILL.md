@@ -33,45 +33,28 @@ If product type, required modes, or the accessibility target is missing and chan
 2. **Set the direction.** Choose a style, seed colors, and a font pairing that fit the product. Start from brand inputs; otherwise use `references/styles.md`, `references/palettes.md` (seed rows), and `references/font-pairings.md` as starting points, not as final answers.
    Check: one paragraph that names the style, the seed colors (1 primary and at most 1 accent, plus a seed per status), the heading and body fonts, the density, and the modes. Every choice has a one-line reason tied to the product.
 
-3. **Generate the palette and define primitives** (layer 1). Run `python3 -I skills/design-system/scripts/palette.py ramp --seed accent=<hex> --seed danger=<hex> --seed success=<hex> --seed warning=<hex> --seed info=<hex> --json palette.json --css palette.css`. Read warnings and diagnostics (`references/palette-generation.md`). Then define font families, a type scale, a 4 px spacing scale, radii, elevation, motion, and a z-index scale. Load `references/tokens.md`.
+3. **Generate the palette and define primitives** (layer 1). See `references/palette-generation.md` sections ramp, Output and Read warnings, then `references/tokens.md` section Primitive scales and `references/font-pairings.md` section Loading example.
    Check: the script exits 0; every ramp is monotonic; the 2 closest families differ by `closest_delta_e` of about 15 or more; all raw values live in one primitives block or file; no primitive name carries meaning (`accent-50`, not `brand-blue`).
 
-4. **Define semantic tokens** (layer 2). Take the derived roles from `palette.json` (`background`, `foreground`, a `-foreground` partner for every fill, `border`, `input`, `ring`, status roles). They keep the shadcn names. Edit a role only for a reason you can write down, such as a brand value. Write the light set and the dark set.
-   Check: `python3 -I skills/design-system/scripts/palette.py check palette.json` exits 0. It reports the required palette pairs and missing tokens for the selected modes. After a hand edit, run it again on the edited file. Verify component-specific pairs against their rendered grounds.
+4. **Define semantic tokens** (layer 2). Use the derived light and dark roles from `palette.json` as described in `references/tokens.md` section Semantic set. Edit a role only for a reason you can write down, such as a brand value.
+   Check: follow `references/palette-generation.md` section check and `references/tokens.md` section Contrast check, including after a hand edit.
 
-5. **Spec components** (layer 3): for each component, list variants, sizes, states (default, hover, active, focus-visible, disabled, loading, error, selected where it applies), and anatomy. Load `references/components.md`.
+5. **Spec components** (layer 3). See `references/components.md` sections States and Spec template.
    Check: a state matrix per component with no empty cell. Component tokens point at semantic tokens only.
 
 6. **Wire it into the code.** Emit CSS variables, map them into the Tailwind theme (v4 `@theme inline` or the v3 config), and align shadcn/ui variables. Load `references/shadcn-tailwind.md`.
    Check: the project builds; a utility such as `bg-primary text-primary-foreground` renders the token value; theme switching changes only semantic variables.
 
-7. **Dark mode.** Override semantic tokens only. Use lighter, less saturated tints on dark surfaces, not an inversion. Raise elevation with lighter surfaces, not darker shadows.
-   Check: `palette.py check` passes for the dark set; screenshots of the same screen in both modes, if a browser tool is available.
+7. **Dark mode.** See `references/tokens.md` section Dark mode rules.
+   Check: follow `references/ux-guidelines.md` section Pre-delivery pass for contrast and screenshots, if a browser tool is available for screenshots.
 
 8. **Verify the code obeys the system.** Run, adapting paths:
    `grep -rnE '#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(' src --include='*.tsx' --include='*.jsx' --include='*.vue' --include='*.svelte'`
    `grep -rnE '\b(p|m|gap|w|h|text|rounded)-\[[0-9.]+(px|rem)\]' src`
-   Check: zero hits outside token files, or each remaining hit has a written reason. Tab through one screen: every interactive element shows a visible focus ring. With `prefers-reduced-motion: reduce`, no non-essential motion runs. At 375, 768, 1024, and 1440 px there is no horizontal scroll.
+   Check: zero hits outside token files, or each remaining hit has a written reason. Follow `references/ux-guidelines.md` sections 1 and 4 and Pre-delivery pass for focus, reduced motion and responsive checks.
 
-9. **Write `DESIGN.md`** at the project root (or update it) from `references/design-md-template.md`. It records the decisions, the exact values, the component rules, and the banned patterns. Write the theme record beside it from `references/theme-spec-template.md`: it stores the `receipt` of step 3, the output of `palette.py check` as contrast evidence, and the decision log.
+9. **Write or update `DESIGN.md` and its theme record.** See `references/design-md-template.md` section Template and `references/theme-spec-template.md` section Body sections, in this order.
    Check: every value in `DESIGN.md` matches the code; a reader can build a new screen from `DESIGN.md` alone; the record names a test that can fail for each contract.
-
-## Rules
-
-- One naming system per project: keep the current names (shadcn names in a shadcn project). The colour grammar in `references/tokens.md` maps to them.
-- Three layers: primitive, semantic, component. Components read semantic or component tokens, never primitives and never raw values.
-- Pair every fill with its foreground token. Name tokens by purpose (`destructive`), not by look (`red`).
-- One primary and at most one accent per product. Status colors (success, warning, error, info) are not accents.
-- Color never carries meaning alone. Add an icon, a label, or a pattern.
-- Spacing comes from a 4 px base (4, 8, 12, 16, 24, 32, 48, 64, 96). Body text is at least 16 px with line height 1.5 to 1.75 and a measure of 60 to 75 characters.
-- One type scale with a fixed ratio. Headings 600 to 700, body 400, labels 500. Use tabular figures for numbers in tables, prices, and timers.
-- One elevation scale and one radius scale. Do not invent a shadow or radius in a component.
-- Use `:focus-visible` with a ring at least 2 px wide and 3:1 against its background. Never remove an outline without a replacement.
-- Disabled uses the native `disabled` attribute or `aria-disabled="true"`, reduced emphasis, and no action. Read-only looks different from disabled.
-- Touch targets are at least 44 x 44 px on touch screens; web pointer targets are at least 24 x 24 CSS px.
-- Motion tokens: animate `transform` and `opacity` only, exit faster than enter, honor `prefers-reduced-motion`.
-- Edit an existing theme in place. Do not overwrite customized shadcn components; preview with `npx shadcn@latest add <name> --dry-run`, if the CLI is available.
-- `DESIGN.md` and the token files change together in the same commit.
 
 ## Review checklist
 
@@ -84,18 +67,7 @@ If product type, required modes, or the accessibility target is missing and chan
 - [ ] Reduced motion, keyboard focus, and the 4 breakpoints were checked.
 - [ ] `DESIGN.md` exists, is complete, and matches the code; the theme record exists and holds the palette receipt.
 
-## References
-
-- `references/palette-generation.md`: load at steps 3 and 4. The `palette.py` commands, inputs, output, warnings.
-- `references/tokens.md`: load at steps 3 and 4. Layer model, naming and the colour grammar, primitive scales and formulas, semantic set, role derivation, theme inheritance, dark mode, contrast, DTCG JSON.
-- `references/components.md`: load at step 5. Variant, size, and state specs for button, input, card, badge, alert, dialog, table; state priority; ARIA states.
-- `references/shadcn-tailwind.md`: load at step 6. Tailwind v4 and v3 theme wiring, shadcn/ui variables and conventions, Radix behavior, dark-mode toggling.
-- `references/styles.md`: load at step 2. Style catalog with fit, misfit, token implications, and accessibility risk.
-- `references/palettes.md`: load at step 2. Seed colors by product type and color-role rules.
-- `references/font-pairings.md`: load at step 2. Heading and body pairings by mood and product.
-- `references/ux-guidelines.md`: load at step 8 and for any UI review. Priority-ordered UX and accessibility rules with checks.
-- `references/design-md-template.md`: load at step 9. The `DESIGN.md` structure and a filled example.
-- `references/theme-spec-template.md`: load at step 9. The theme record that sits beside `DESIGN.md`.
+For any UI review, use the priority order and Pre-delivery pass in `references/ux-guidelines.md`.
 
 ## Worker coordination
 

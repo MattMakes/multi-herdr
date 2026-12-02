@@ -2,7 +2,7 @@
 
 Detect the version before you write config: Tailwind v4 has `@import "tailwindcss"` in CSS and usually no `tailwind.config.*`; v3 has `@tailwind base;` and a config file. shadcn/ui projects have `components.json`. Follow what the project already uses; do not migrate versions as a side effect.
 
-A guide id `<category>/<name>` below is a guide of the skill `web-platform-guides`, in `skills/web-platform-guides/references/<category>.md`.
+See the introduction in `ux-guidelines.md` for the location of cited guides.
 
 ## Tailwind v4 (CSS-first)
 
@@ -92,7 +92,7 @@ Do not mix channel values and full color values in one project.
 
 ## shadcn/ui conventions
 
-- Initialize with `npx shadcn@latest init`; add with `npx shadcn@latest add button card dialog`. Preview changes to existing files with `--dry-run`. Components are copied into the repo (`@/components/ui`) and are yours to edit.
+- Edit an existing theme in place and preserve customized shadcn components. Initialize a new setup with `npx shadcn@latest init`; add with `npx shadcn@latest add button card dialog`. Preview changes to existing files with `--dry-run`. Components are copied into the repo (`@/components/ui`) and are yours to edit.
 - Theme through variables first; add a variant with `cva` second; edit component source last.
 - Extend variants in the component, not with ad-hoc classes at call sites:
 
@@ -113,13 +113,12 @@ const buttonVariants = cva("inline-flex items-center justify-center gap-2 rounde
 });
 ```
 
-- Focus is an `outline` with an offset. A `ring-*` utility is a box-shadow, which goes away in forced colors (`accessibility/accessibility`). Tailwind v3 also needs `focus-visible:outline`.
+- Use `components.md` § States for focus. A `ring-*` utility is a box-shadow, which goes away in forced colors (`accessibility/accessibility`). Tailwind v3 also needs `focus-visible:outline`.
 - Use `className` with `cn()` for one-off layout (margin, width), not for color or radius overrides.
 - Compound components (`Card`, `CardHeader`, `CardContent`) over one component with many props.
 - Pick the right primitive: `Dialog` for modal content, `AlertDialog` for destructive confirmation, `Sheet` for side panels, `Popover` for contextual content, `DropdownMenu` for action lists, `Tooltip` for hints (one `TooltipProvider` at the app root), `Command` for search palettes, `Toaster` (Sonner) once in the root layout. Where the project does not have the primitive, use the native element before you add one (`ui-components/dialog`, `ui-components/accordion`).
 - Forms: the current pattern is `Field`, `FieldLabel`, `FieldDescription`, `FieldError` with React Hook Form `Controller` or TanStack Form; older projects use `Form`, `FormField`, `FormItem`, `FormMessage`. Follow the one the repo has.
 - Component base: shadcn supports Radix primitives and other bases (Base UI, React Aria). `asChild` exists only on Radix components; Base UI uses `render`. Check `components.json` before you compose.
-- Dark mode follows the system first. For a manual choice, use the `next-themes` package (Next.js) or a small inline script for class-based dark mode.
 
 ## Radix behavior you get for free (do not rebuild)
 
@@ -135,7 +134,7 @@ Do not override generated ARIA attributes. Do add names: an icon-only `SelectTri
 
 ## Dark mode toggle
 
-Offer light, dark and system. Store no value for system. Read `ui-components/dark-mode-toggle` for the `storage` and system-change listeners.
+Offer light, dark and system. Store no value for system. Follow [Dark mode rules in tokens.md](tokens.md#dark-mode-rules), using `next-themes` on Next.js or a small inline script for class-based dark mode. Read `ui-components/dark-mode-toggle` for the `storage` and system-change listeners.
 
 ```tsx
 // Next.js: <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
@@ -163,7 +162,7 @@ Multiple brand themes: scope semantic overrides with `[data-theme="x"] { --prima
 ## Fonts
 
 - Next.js: `next/font` with `variable: "--font-body"`, then reference the variable in the theme.
-- Elsewhere: self-host or load with `display=swap`, preload only the 1 or 2 critical files with `crossorigin` (`performance/optimize-preload-priority`), and match the fallback with `font-size-adjust` to limit layout shift (`visual-design/visually-stable-font-fallbacks`).
+- Elsewhere, see `font-pairings.md` § Type rules that apply to every pairing.
 
 ## Checks
 

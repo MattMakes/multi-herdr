@@ -103,14 +103,10 @@ targets <24 px web / 44 pt touch>, reduced motion honored.
 
 Pick the ones that fit the product and the chosen style; delete the rest. For a deeper taste list, use the `ui-taste` skill if available.
 
-- Raw hex, rgb, or pixel values in components.
-- More than one accent color; status colors used as decoration.
-- Pure `#000000` text on white for long reading (prefer an off-black).
+- See `tokens.md` section Layer model and `palettes.md` section Color roles for raw values, accent count, status colors and off-black text.
 - Gradient text on large headings; neon outer glows on buttons.
 - Emoji as icons; mixed icon families or stroke widths.
-- Placeholder used as a label; errors shown only at the top of a form.
-- `height: 100vh` on mobile layouts; `h-screen` in Tailwind.
-- Arbitrary `z-index: 9999`.
+- See `ux-guidelines.md` sections 4 and 9 for layout and form anti-patterns, including arbitrary `z-index: 9999`.
 - Generic filler content: "John Doe", "Acme", "Lorem ipsum", invented round metrics such as "99.99%".
 - Marketing cliché copy ("Elevate", "Seamless", "Unleash", "Next-gen").
 - Infinite decorative animation without a reduced-motion path.

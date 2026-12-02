@@ -8,7 +8,7 @@
 | Semantic | Purpose aliases | `--primary: var(--color-blue-600)` | The theme or mode changes |
 | Component | Per-component knobs | `--button-bg: var(--primary)` | One component needs its own value |
 
-References point downward only: component to semantic, semantic to primitive. A component stylesheet reads semantic or component tokens. Primitives appear only in the semantic layer.
+References point downward only: component to semantic, semantic to primitive. A component stylesheet reads semantic or component tokens. Primitives appear only in the semantic layer. Components never contain raw values.
 
 ## Naming
 
@@ -79,9 +79,9 @@ Either one file with ordered sections, or one file per layer:
 
 ### Color ramps
 
-Generate ramps with `python3 -I scripts/palette.py ramp` (see `palette-generation.md`). A ramp has 1 colour per tone stop: stops 0, 5, ... 100 (21 stops) or 0, 10, ... 100 (compact, 11 stops). The tone determines starting lightness. Pin corrections can shift that lightness. Stop 0 is `#000000` and stop 100 is `#ffffff`. Name a primitive `--color-<family>-<stop>`, for example `--color-accent-50`. Before pin corrections the dark ramp uses 15 percent less chroma.
+See `palette-generation.md` sections ramp and Exact brand colours for stops, pins and primitive names.
 
-One neutral ramp per product; do not mix a cool gray and a warm gray. Tint it with `--gray-tint` (`none`, `warm`, `cool`, `from-seed`). Hand-made ramps are allowed as seeds. A project that keeps 50 to 950 names maps each name to 1 tone stop and still runs `palette.py check`.
+See `palettes.md` section Color roles for the neutral family and `palette-generation.md` section ramp for tinting. Hand-made ramps are allowed as seeds. A project that keeps 50 to 950 names maps each name to 1 tone stop and still runs `palette.py check`.
 
 ```css
 :root {
@@ -126,6 +126,8 @@ Density presets for section rhythm: spacious 24 to 96 px (marketing), standard 1
 
 ### Radius, elevation, motion, z-index
 
+Use one elevation scale and one radius scale. Do not invent a shadow or radius in a component.
+
 ```css
 :root {
   --radius-none: 0; --radius-sm: 0.25rem; --radius-md: 0.375rem; --radius-lg: 0.5rem;
@@ -143,11 +145,13 @@ Density presets for section rhythm: spacious 24 to 96 px (marketing), standard 1
 }
 ```
 
-Elevation map: card `sm`, raised card or dropdown `md`, popover `lg`, dialog `xl`. Tint shadows toward the background hue on colored surfaces. Exit durations are about 60 to 70 percent of enter durations.
+Elevation map: card `sm`, raised card or dropdown `md`, popover `lg`, dialog `xl`. Tint shadows toward the background hue on colored surfaces. See `ux-guidelines.md` section 8 for enter and exit timing.
 
 ## Semantic set
 
 Minimum set (shadcn-compatible names):
+
+Pair every fill with its foreground token. Name tokens by purpose (`destructive`), not by look (`red`).
 
 | Token | Role | Pair |
 |---|---|---|
@@ -204,7 +208,7 @@ Measured: `primary` on white 5.16:1; `muted-foreground` on `muted` 6.87:1 (light
 | `muted-foreground` | start neutral `[30 / 65]`, need 4.5:1 on every surface |
 | `secondary-icon` | start neutral `[45 / 65]`, need 3:1 on every surface |
 | `input` (control edge) | start neutral `[60 / 50]`, need 3:1 on every surface |
-| `primary`, status fill | Light uses the seed stop. Dark uses the seed when its pin remains valid and contrast passes. Otherwise it searches from stop 70. |
+| `primary`, status fill | Light uses the seed stop. Dark uses the seed when its pin remains valid and contrast passes. Otherwise it searches for the passing inner stop nearest 70. |
 | `primary-foreground`, `<status>-foreground` | first choice neutral 100 (light) or 5 (dark); warning prefers 5; the other if the first fails 4.5:1; then the ramp end |
 | `accent` (tint) | accent ramp `[85 / 30]` |
 | `<status>-muted` (tint) | status ramp 85 (light) or stop 75 at alpha 61/255 (dark) |
@@ -218,7 +222,7 @@ Stop search: order all stops by distance from the start; on a tie take the one t
 
 "Every surface" is page, surface and card. A light fill under 3:1 on a light surface gets a warning with the first darker colour that passes (RGB scaled by `1 - i/100`). Never invent a hue for a gray seed: if its chroma is under 0.02, treat it as neutral.
 
-Use `palette.py derive overrides.json --base palette.json` to derive content for a theme that overrides status fills, tints or contrast grounds. The command inherits fills and tints from the base and keeps every explicit override. Fill content uses the theme's higher-contrast content colour with black or white as a fallback. Status text targets 4.58:1 on surface and card. The solver keeps the fill hue, or uses the base status hue for a fill outside the chroma or lightness range. It performs up to 32 bisection steps and reduces chroma to fit sRGB. The derived text needs OKLCH chroma of at least 0.03 and lightness from 0.20 to 0.95. Resolve references to concrete colours in the theme before using this command.
+Use `palette.py derive overrides.json --base palette.json` to derive content, text and borders for a theme that overrides status fills, tints or contrast grounds. The command inherits fills and tints from the base and keeps every explicit override. Fill content uses the theme's higher-contrast content colour with black or white as a fallback. Status text targets 4.58:1 on surface and card. The solver keeps the fill hue, or uses the base status hue for a fill outside the chroma or lightness range. It performs up to 32 bisection steps and reduces chroma to fit sRGB. The derived text needs OKLCH chroma of at least 0.03 and lightness from 0.20 to 0.95. Resolve CSS references in the theme to concrete hex colours before derivation and checking the resulting palette.
 
 For component-specific secondary text on a tinted ground such as a neutral track or coloured card, check 4.5:1 in the component on every surface and under the hover overlay. Store any adjustment in the component override.
 
@@ -250,7 +254,7 @@ WCAG 2.2 ratio. Compute it; do not estimate it: `python3 -I scripts/palette.py c
 | Large text (24 px, or 18.66 px bold) | 3:1 (AAA 4.5:1) | 1.4.3 |
 | Disabled controls | exempt | - |
 
-For a translucent colour, composite it over the real ground (`top * alpha + under * (1 - alpha)` per channel), round to 8-bit hex, then measure. Run `palette.py check` on the token file to verify the standard role pairs. Check component-specific pairs separately. The ramp JSON `contrast` records show the ground colours and preferred and chosen stops for searched roles.
+For a translucent colour, composite it over the real ground (`top * alpha + under * (1 - alpha)` per channel), round to 8-bit hex, then measure. Run `palette.py check` on the token file to verify the standard role pairs. The checker composites translucent status tints over `background`, `surface` and `card` before measuring tint content and role text. Check component-specific pairs separately. See [Output in palette-generation.md](palette-generation.md#output) for the ramp JSON fields.
 
 ## Scale formulas
 

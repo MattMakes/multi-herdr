@@ -21,15 +21,15 @@ A guide id `<category>/<name>` below is a guide of the skill `web-platform-guide
 
 | Rule | Check |
 |---|---|
-| Text contrast 4.5:1 (large text 3:1); meaningful icons, control boundaries, and focus rings 3:1 | Computed contrast table per mode |
-| Visible focus on every interactive element; use `:focus-visible`; never remove an outline without a replacement | Tab through the page; every stop shows a ring |
+| See `tokens.md` § Contrast check | Computed contrast table per mode |
+| See `components.md` § States for focus | Tab through the page; every stop shows a ring |
 | Focus is not hidden by sticky headers, banners, or chat widgets | Tab near sticky UI; set `scroll-padding-top` to the header height |
 | Tab order follows visual order; no keyboard traps; every action works without a pointer | Complete the main task with the keyboard only |
-| Icon-only controls have an accessible name; decorative icons next to text are `aria-hidden="true"` | Accessibility tree or a screen reader lists a name for each control |
-| Meaningful images have alt text; decorative images have `alt=""` | Grep `<img` without `alt` |
+| Icon-only controls have an accessible name (`aria-label` or visually hidden text); decorative icons next to text are `aria-hidden="true"` | Accessibility tree or a screen reader lists a name for each control |
+| Follow `accessibility/accessibility` for image alternatives | Grep `<img` without `alt` |
 | Headings go in order (h1 to h6) without skips; landmarks (`header`, `nav`, `main`, `footer`) exist | Heading outline tool or a manual list |
 | Skip link to main content on pages with long navigation | First Tab shows "Skip to content" |
-| Color is never the only signal (errors, status, chart series) | Grayscale view still conveys the state |
+| Color is never the only signal (errors, status, chart series); add an icon, a label, or a pattern | Grayscale view still conveys the state |
 | Honor `prefers-reduced-motion`: remove parallax, scroll-jacking, and non-essential animation; show the final state | Toggle the OS setting and reload |
 | Text resizes to 200% and reflows at 320 px width without loss; no clipped text in fixed-height boxes | Zoom 200% and check at 320 px |
 | Every drag action has a single-pointer or keyboard alternative | Reorder or resize without dragging |
@@ -60,7 +60,7 @@ A guide id `<category>/<name>` below is a guide of the skill `web-platform-guide
 |---|---|
 | Images: WebP or AVIF, `srcset`/`sizes`, `loading="lazy"` below the fold, explicit `width`/`height` or `aspect-ratio` | Lighthouse image audits |
 | Reserve space for async content; CLS under 0.1 | Lighthouse or Web Vitals |
-| Fonts: `font-display: swap`, preload only critical files, `font-size-adjust` on the fallback (`visual-design/visually-stable-font-fallbacks`) | Network panel |
+| See `font-pairings.md` § Type rules that apply to every pairing | Network panel |
 | Split code by route; lazy-load heavy components and dialogs | Bundle report |
 | Third-party scripts `async` or `defer`; remove unused ones | Network panel |
 | `content-visibility: auto` for long content below the first viewport (`performance/defer-rendering-heavy-content`); virtualize lists over about 1000 items (`ui-behaviors/dynamic-sort`); do heavy scroll work on `scrollend` (`performance/defer-work-until-scroll-ends`); debounce resize and input handlers | Profile scroll at 60 fps |
@@ -80,7 +80,7 @@ A guide id `<category>/<name>` below is a guide of the skill `web-platform-guide
 | Consistent max content width (for example 1280 px) and gutters that grow with width | Compare pages |
 | Overlays use the top layer (`<dialog>`, popover); a defined z-index scale for the rest; no arbitrary large values (`css/css-layout`) | Grep `z-index` and `z-[` |
 | Fixed headers and bottom bars reserve space for content and respect safe areas | Scroll to page ends |
-| Wide tables scroll inside a named, focusable region or become cards (`ui-atoms/responsive-table`) | Check at 375 px |
+| Wide tables scroll inside a named, focusable region or become stacked cards with a container query (`ui-atoms/responsive-table`) | Check at 375 px |
 | Long tokens (URLs, IDs) wrap with `overflow-wrap: anywhere`; flex and grid text children have `min-width: 0` | Paste a 60-character URL |
 | Badges and chips keep labels on one line; the collection wraps; hidden overflow is an operable "+n" | Add many chips |
 
@@ -115,13 +115,13 @@ A guide id `<category>/<name>` below is a guide of the skill `web-platform-guide
 
 | Rule | Check |
 |---|---|
-| Body 16 px minimum, line height 1.5 to 1.75 | Inspect computed styles |
+| See `font-pairings.md` § Type rules that apply to every pairing for body text | Inspect computed styles |
 | One type scale; headings clearly differ from body in size and weight | Render the scale |
-| Tabular figures for numbers in columns, prices, timers | Inspect `font-variant-numeric` |
+| See `font-pairings.md` section Type rules that apply to every pairing for tabular figures | Inspect `font-variant-numeric` |
 | Semantic color tokens in components; no raw hex | Raw-value grep (SKILL.md step 8) |
-| Dark mode uses tuned tints, not inversion; `color-scheme` matches the theme (`visual-design/dark-mode`); tested on its own | Contrast table for dark |
+| Follow `tokens.md` section Dark mode rules and `shadcn-tailwind.md` section Tailwind v4 for `color-scheme` | Contrast table for dark |
 | Prefer wrapping to truncation; when truncating, show the full text on focus and hover (`ui-atoms/single-line-overflow`) | Keyboard-focus a truncated item |
-| Balanced wrapping (`text-wrap: balance`) for short headings, `text-wrap: pretty` for body text (`visual-design/improve-text-layout-and-legibility`); no forced non-breaking spaces | Resize the window |
+| Follow `visual-design/improve-text-layout-and-legibility` for wrapping; no forced non-breaking spaces | Resize the window |
 
 ## 8. Motion (MEDIUM)
 
@@ -142,16 +142,16 @@ A guide id `<category>/<name>` below is a guide of the skill `web-platform-guide
 
 | Rule | Check |
 |---|---|
-| Visible label for every input; placeholder is never the label | Grep inputs without `<label>` or `aria-label` |
+| Visible label for every input; a placeholder is an example, never the label | Grep inputs without `<label>` or `aria-label` |
 | Help text is between the label and the field (`forms/validate-after-interaction`) | Inspect field order |
 | Errors appear below the field on `:user-invalid`, say what is wrong and how to fix it, and link with `aria-describedby` only while they show (`forms/required-feedback`) | Submit an invalid form |
-| After a failed submit with several errors, focus a summary at the top that links to each field | Submit with 3 errors |
+| After a failed submit with several errors, focus a summary at the top that links to each field, and keep inline errors | Submit with 3 errors |
 | Validate on blur, not on each keystroke; input only clears an error (`forms/form-basics`) | Type in a field |
-| Correct `type`, `inputmode`, and `autocomplete` on every field | Inspect fields on mobile |
-| Required fields have `required` in the markup and a visible mark; an asterisk is explained once (`forms/required-feedback`) | Review labels |
+| Correct `type`, `inputmode`, and `autocomplete` on every field; keep autofilled fields readable (`forms/autofill-highlight`) | Inspect fields on mobile |
+| Required fields have `required` in the markup and a visible mark; screen readers announce the attribute, so add no hidden "(required)" text; explain an asterisk once above the form (`forms/required-feedback`) | Review labels |
 | Submit shows loading, then success or error | Submit on a slow network |
 | Destructive actions ask for confirmation or offer undo | Delete something |
-| Toasts: polite, do not steal focus, stay until dismissed if possible, else pause on hover and focus (`ui-components/toast`) | Trigger a toast with a screen reader |
+| Follow `ui-components/toast` and pause timed dismissal on hover as well as focus | Trigger a toast with a screen reader |
 | Empty states explain and offer one action; error states offer recovery | Clear all data |
 | Multi-step flows show progress and allow going back; long forms save drafts | Walk a flow |
 | Disabled and read-only look different and are announced differently | Inspect both |
