@@ -45,7 +45,10 @@ const withCeiling = rows => column => ({ ...column, ceiling: column.bar ? maxOf(
 
 const plainCell = value => isMissing(value) ? '—' : esc(value);
 const formatCell = (format, value, row) => format ? esc(format(value, row)) : plainCell(value);
-const cellContent = (column, value, row) => column.html ? column.html(value, row) : formatCell(column.format, value, row);
+const clipped = text => `<span class="clip" data-tip="${text}">${text}</span>`;
+const clipCell = (column, value, row) => isMissing(value) ? '—' : clipped(formatCell(column.format, value, row));
+const textCell = (column, value, row) => column.clip ? clipCell(column, value, row) : formatCell(column.format, value, row);
+const cellContent = (column, value, row) => column.html ? column.html(value, row) : textCell(column, value, row);
 const liveSpan = (id, field, content) => `<span data-live="${esc(id)}" data-field="${esc(field)}">${content}</span>`;
 const cellLive = (field, content, row, rowId) => field && rowId ? liveSpan(rowId(row), field, content) : content;
 const hasBar = (column, value) => column.bar && Number.isFinite(value);

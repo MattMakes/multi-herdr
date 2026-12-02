@@ -154,7 +154,11 @@ label { display: grid; gap: var(--s1); color: var(--muted); font-size: var(--sm)
 
 .table-scroll, .chart-scroll { overflow: auto; max-width: 100% }
 table { border-collapse: collapse; width: 100%; font-size: var(--sm) }
-th, td { text-align: left; padding: var(--s2) var(--s3); border-bottom: 1px solid var(--rule); white-space: nowrap }
+th, td { text-align: left; padding: var(--s2); border-bottom: 1px solid var(--rule); white-space: nowrap }
+.clip { display: inline-block; max-width: 12ch; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom }
+.table-scroll { background: linear-gradient(to left, var(--panel), var(--panel)) right / var(--s3) 100% no-repeat local, radial-gradient(farthest-side at 100% 50%, var(--rule), var(--clear)) right / var(--s3) 100% no-repeat scroll }
+.table-scroll th:first-child, .table-scroll td:first-child { position: sticky; left: 0; z-index: 1; background: var(--panel) }
+.table-scroll tbody tr:hover td:first-child { background: var(--control) }
 th { color: var(--muted); font-weight: 600 }
 th button, .text-button { background: var(--clear); color: inherit; border-color: var(--clear); padding: 0 var(--s1); min-height: 32px; text-align: left }
 th button:hover, .text-button:hover { text-decoration: underline }

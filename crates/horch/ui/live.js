@@ -18,7 +18,7 @@ const viaBadge = via => via ? ` <span class="badge" data-tip="Ran as ${esc(via)}
 
 function roleCell(row, roster) {
   const swatch = `<span class="swatch ${colorClass(row.teammate, roster)}"></span>`;
-  return `<button class="text-button" data-session="${esc(row.record_id)}">${swatch}${esc(row.role)}</button>${viaBadge(row.via)}`;
+  return `<button class="text-button" data-session="${esc(row.record_id)}">${swatch}<span class="clip" data-tip="${esc(row.role)}">${esc(row.role)}</span></button>${viaBadge(row.via)}`;
 }
 
 const runOrPlan = row => row.run ?? row.plan ?? null;
@@ -42,8 +42,8 @@ const costOf = row => row.cost_usd;
 const rateOf = row => row.rate_tokens_per_min;
 
 const TAIL_COLUMNS = [
-  { label: 'Model', value: modelOf },
-  { label: 'Phase', value: phaseOf },
+  { label: 'Model', value: modelOf, clip: true },
+  { label: 'Phase', value: phaseOf, clip: true },
   { label: 'Run / Plan', value: runOrPlan, html: runPlanHtml },
   metric('Fresh', 'fresh', freshOf),
   metric('Cache read', 'cache_read', cacheReadOf),

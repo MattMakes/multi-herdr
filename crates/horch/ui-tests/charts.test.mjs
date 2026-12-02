@@ -496,3 +496,18 @@ test('only the highest tick above the axis gets a value label', () => {
   const ticks = [...STARTUP_TICKS, tickSample(80, 2607), tickSample(81, 1424)];
   assert.equal(count(charts.tickTiming(ticks), /class="over"/g), 1);
 });
+
+const CLIP_COLUMNS = [{ label: 'Model', value: row => row.model, clip: true }];
+
+test('a clipped cell keeps the full text in its tooltip', () => {
+  const markup = tables.table('t', CLIP_COLUMNS, [{ model: 'claude-sonnet-5-5' }]);
+  assert.match(markup, /<td><span class="clip" data-tip="claude-sonnet-5-5">claude-sonnet-5-5<\/span><\/td>/);
+});
+
+test('a clipped cell escapes its text and tooltip', () => {
+  assert.doesNotMatch(tables.table('t', CLIP_COLUMNS, [{ model: HOSTILE }]), /<script/);
+});
+
+test('a clipped missing value is a plain dash', () => {
+  assert.match(tables.table('t', CLIP_COLUMNS, [{ model: null }]), /<td>—<\/td>/);
+});

@@ -1,5 +1,5 @@
 import { timeline } from '../charts.js';
-import { colorClass, dateTime, esc, integer, money, projectNames, shortDate, utcDate } from '../format.js';
+import { clock, colorClass, esc, integer, money, projectNames, shortDate, utcDate } from '../format.js';
 import { applyPlan, livePlan, liveTable, matchesFilters, sameRows } from '../live.js';
 import { eventQuery, iso, timeWindow } from '../state.js';
 import { rowSession, table } from '../tables.js';
@@ -21,23 +21,24 @@ const freshQuery = () => ({ q: '', sort: { index: 2, direction: -1 }, offset: 0,
 const viaBadge = via => via ? ` <span class="badge" data-tip="Ran as ${esc(via)}">&gt;${esc(via)}</span>` : '';
 const swatch = (name, roster) => `<span class="swatch ${colorClass(name, roster)}"></span>`;
 const roleButton = (row, roster) =>
-  `<button class="text-button" data-session="${esc(row.record_id)}" aria-label="Open session ${esc(row.role)}">${swatch(row.teammate, roster)}${esc(row.role)}</button>`;
+  `<button class="text-button" data-session="${esc(row.record_id)}" aria-label="Open session ${esc(row.role)}">${swatch(row.teammate, roster)}<span class="clip" data-tip="${esc(row.role)}">${esc(row.role)}</span></button>`;
 const roleHtml = roster => (_, row) => roleButton(row, roster) + viaBadge(row.via);
 const runOrPlan = row => row.run ?? row.plan ?? null;
 const runPlanHtml = (_, row) => `<span data-tip="${esc(`Run ${row.run ?? DASH} · plan ${row.plan ?? DASH}`)}">${esc(runOrPlan(row) ?? DASH)}</span>`;
 const liveWord = row => row.idle ? 'Idle' : 'Live';
 export const stateWord = row => row.live ? liveWord(row) : STATE_WORDS[row.status] ?? 'Closed';
+const startText = value => `${shortDate(value)} ${clock(value)}`;
 const minutesText = value => Number.isFinite(value) ? value.toFixed(1) : DASH;
 const costText = (value, row) => money(value, row.unpriced_events);
 const projectOf = names => row => names.get(row.project) ?? row.project ?? null;
 
 const recordColumns = (names, roster) => [
   { key: 'role', label: 'Role', value: row => row.role, html: roleHtml(roster) },
-  { key: 'teammate', label: 'Teammate', value: row => row.teammate },
-  { key: 'started_at', label: 'Start (UTC)', value: row => row.started_at, format: dateTime },
+  { key: 'teammate', label: 'Teammate', value: row => row.teammate, clip: true },
+  { key: 'started_at', label: 'Start (UTC)', value: row => row.started_at, format: startText },
   { key: 'project', label: 'Project', value: projectOf(names), tip: 'Project base name' },
-  { key: 'model', label: 'Model', value: row => row.model },
-  { key: 'phase', label: 'Phase', value: row => row.phase },
+  { key: 'model', label: 'Model', value: row => row.model, clip: true },
+  { key: 'phase', label: 'Phase', value: row => row.phase, clip: true },
   { key: 'run', label: 'Run / Plan', value: runOrPlan, html: runPlanHtml },
   { key: 'fresh', label: 'Fresh', value: row => row.fresh, format: integer, bar: true },
   { key: 'cache_read', label: 'Cache read', value: row => row.tokens.cache_read, format: integer, bar: true },
