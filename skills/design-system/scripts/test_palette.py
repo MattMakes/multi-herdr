@@ -339,6 +339,17 @@ class TestCli(unittest.TestCase):
             self.assertEqual(res.returncode, 1)
             self.assertIn("dark warning-muted-foreground on warning-muted over surface 2.02 need 4.5 FAIL", res.stdout)
 
+    def test_check_requires_the_neutral_primary_icon_without_an_accent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "palette.json")
+            out = palette.generate({"modes": ["light"], "families": [{"id": "brand", "seed": "#2563eb"}]})
+            del out["roles"]["light"]["primary-icon"]
+            with open(path, "w") as fh:
+                json.dump(out, fh)
+            res = run("check", path)
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("light primary-icon on background missing primary-icon", res.stdout)
+
     def test_derive_keeps_explicit_content_and_inherits_other_fills(self):
         with tempfile.TemporaryDirectory() as tmp:
             base_path = os.path.join(tmp, "base.json")
@@ -358,6 +369,8 @@ class TestCli(unittest.TestCase):
             self.assertEqual(roles["warning-muted"], original["warning-muted"])
             self.assertGreaterEqual(palette.contrast_ratio(roles["warning-text"], roles["surface"]), 4.58)
             self.assertNotEqual(roles["warning-text"], original["warning-text"])
+            self.assertEqual(roles["warning-icon"], roles["warning-text"])
+            self.assertEqual(roles["warning-border"], roles["warning-text"])
 
 
 if __name__ == "__main__":

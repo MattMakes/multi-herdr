@@ -17,6 +17,8 @@ TINTS = {"none": (0.0, 0.0), "warm": (0.018, 75.0), "cool": (0.018, 250.0)}
 STATUS_ROLES = {"danger": "destructive", "success": "success", "warning": "warning", "info": "info"}
 ROLE_IDS = {"accent", *STATUS_ROLES}
 SURFACES = ("background", "surface", "card")
+STATUS_TINTS = {intent + "-muted" for intent in STATUS_ROLES.values()}
+ACCENT_TOKENS = {"primary", "primary-foreground", "primary-text", "accent-foreground"}
 FIXED_NEUTRALS = {
     "primary-icon": (0, 100),
     "disabled-text": (60, 35),
@@ -759,6 +761,7 @@ class RoleBuilder:
             roles[intent + "-muted"] = r["tint"]
             roles[intent + "-muted-foreground"] = r["on_tint"]
             roles[intent + "-text"] = r["text"]
+            roles[intent + "-icon"] = r["text"]
             roles[intent + "-border"] = r["border"]
         return roles
 
@@ -954,6 +957,7 @@ for _intent in ("destructive", "success", "warning", "info"):
             (_intent + "-border", _surface, 3.0),
             (_intent, _surface, 3.0),
         ]
+    ROLE_PAIRS.extend((_intent + "-icon", surface, 3.0) for surface in SURFACES)
 
 
 def resolve(value, ground):
@@ -1016,30 +1020,32 @@ def solve_status_text(fill, base_fill, grounds):
     return color if valid_status_color(color) else None
 
 
-def derive_status_text(roles, base, intent):
+def derive_status_text(roles, base, overrides, intent):
     surfaces = [roles.get(name) for name in SURFACES]
-    tint = roles.get(intent + "-muted")
+    tint_token, text_token = intent + "-muted", intent + "-text"
+    tint = roles.get(tint_token)
     fill, base_fill = roles[intent], base.get(intent)
     if not all(map(concrete_role, [fill, base_fill, *surfaces])):
         return {}
     page, surface, card = [resolve(color, "#ffffff") for color in surfaces]
     fill = resolve(fill, page)
     base_fill = resolve(base_fill, page)
-    text = solve_status_text(fill, base_fill, [surface, card])
-    values = {intent + "-text": text, intent + "-border": text}
-    if concrete_role(tint):
+    values = {}
+    if {intent, text_token, *SURFACES}.intersection(overrides):
+        text = overrides.get(text_token) or solve_status_text(fill, base_fill, [surface, card])
+        values.update({text_token: text, intent + "-icon": text, intent + "-border": text})
+    if {intent, tint_token, "surface", "background"}.intersection(overrides) and concrete_role(tint):
         values[intent + "-muted-foreground"] = solve_status_text(fill, base_fill, [resolve(tint, surface)])
     return values
 
 
 def derive_status(roles, base, overrides, intent):
-    relevant = {intent, intent + "-muted", *SURFACES, "content-on-dark", "content-on-light"}
-    if not relevant.intersection(overrides) or intent not in roles:
+    if intent not in roles:
         return
-    values = derive_status_text(roles, base, intent)
-    fill = roles[intent]
-    page = roles.get("background")
-    if concrete_role(fill) and concrete_role(page):
+    values = derive_status_text(roles, base, overrides, intent)
+    fill, page = roles[intent], roles.get("background")
+    content_inputs = {intent, "background", "content-on-dark", "content-on-light"}
+    if content_inputs.intersection(overrides) and concrete_role(fill) and concrete_role(page):
         values[intent + "-foreground"] = contrasting_content(resolve(fill, resolve(page, "#ffffff")), roles)
     for token, value in values.items():
         if token in overrides:
@@ -1103,17 +1109,18 @@ def add_cli_pins(families, entries):
 
 def required_pairs(request):
     unused = set()
+    unused_tokens = set()
     if "families" in request:
         ids = {family["id"] for family in request["families"]}
         unused = {intent for fid, intent in STATUS_ROLES.items() if fid not in ids}
         if "accent" not in ids:
-            unused.update(("primary", "accent"))
+            unused_tokens = ACCENT_TOKENS
     pairs = []
     for fg, bg, need in ROLE_PAIRS:
-        if fg.split("-", 1)[0] in unused:
+        if fg in unused_tokens or fg.split("-", 1)[0] in unused:
             continue
         pairs.append((fg, bg, need, None))
-        if bg in {intent + "-muted" for intent in STATUS_ROLES.values()}:
+        if bg in STATUS_TINTS:
             pairs.extend((fg, bg, need, under) for under in ("surface", "card"))
     return pairs
 

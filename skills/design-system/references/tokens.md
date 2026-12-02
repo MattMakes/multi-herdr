@@ -209,6 +209,7 @@ Measured: `primary` on white 5.16:1; `muted-foreground` on `muted` 6.87:1 (light
 | `accent` (tint) | accent ramp `[85 / 30]` |
 | `<status>-muted` (tint) | status ramp 85 (light) or stop 75 at alpha 61/255 (dark) |
 | `<status>-text` | start at the seed stop (exact fill) or `[45 / 80]`, need 4.5:1 on every surface and on the tint |
+| `<status>-icon` | use the status text colour |
 | `<status>-muted-foreground` | start `[25 / 80]`, need 4.5:1 on the tint |
 | `<status>-border` | start `[80 / 65]`, need 3:1 on every surface |
 | `ring` | start at the seed stop, need 3:1 on every surface |
