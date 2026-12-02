@@ -165,6 +165,102 @@ class TestGenerate(unittest.TestCase):
             self.assertIn("pass", checked.stdout)
             self.assertNotIn("FAIL", checked.stdout)
 
+    def test_neutral_roles_use_the_specified_stops_and_alpha(self):
+        out = palette.generate({"families": [{"id": "brand", "seed": "#2563eb"}]})
+        roles = out["roles"]["dark"]
+        neutral = out["families"]["neutral"]["dark"]
+        self.assertEqual(roles["surface"], neutral["15"])
+        self.assertEqual(roles["disabled-text"], neutral["35"])
+        self.assertEqual(roles["primary-icon"], neutral["100"])
+        self.assertEqual(roles["skeleton"], neutral["35"])
+        self.assertEqual(roles["strong-border"], neutral["35"])
+        self.assertEqual(roles["overlay-hover"], "#ffffff0d")
+        self.assertEqual(roles["overlay-pressed"], "#ffffff1a")
+        self.assertGreaterEqual(palette.contrast_ratio(roles["secondary-icon"], roles["surface"]), 3)
+
+    def test_contrast_records_show_stop_and_grounds(self):
+        out = palette.generate({"families": [{"id": "brand", "seed": "#2563eb"}]})
+        record = next(row for row in out["contrast"] if row["token"] == "input" and row["mode"] == "light")
+        self.assertEqual(record["preferred_stop"], 60)
+        self.assertEqual(record["chosen_stop"], 55)
+        self.assertIn("moved to stop 55", record["note"])
+        self.assertIn(out["roles"]["light"]["surface"], record["grounds"])
+        self.assertEqual(record["need"], 3)
+        self.assertTrue(record["pass"])
+
+
+def pin(stop, color, policy="pin-exact", **options):
+    return dict(mode="light", stop=stop, hex=color, policy=policy, **options)
+
+
+def generate_brand(*pins):
+    return palette.generate({"families": [{"id": "brand", "seed": "#2563eb", "pins": pins}]})
+
+
+class TestPins(unittest.TestCase):
+    def test_seed_pin_matches_role_and_ramp(self):
+        out = palette.generate({"families": [{"id": "accent", "seed": "#3366ee"}]})
+        stop = str(out["seed_stops"]["accent"])
+        for mode in ("light", "dark"):
+            self.assertEqual(out["families"]["accent"][mode][stop], "#3366ee")
+            self.assertEqual(out["roles"][mode]["primary"], "#3366ee")
+
+    def test_gray_role_seed_uses_neutral_ramp(self):
+        out = palette.generate({"families": [{"id": "accent", "seed": "#777777"}]})
+        ramp = out["families"]["accent"]["light"]
+        self.assertEqual(ramp["50"], "#777777")
+        self.assertLess(palette.hex_to_oklch(ramp["40"])[1], 0.001)
+        self.assertEqual(out["roles"]["light"]["background"], "#f1f1f1")
+
+    def test_two_exact_pins_interpolate_source_and_spread(self):
+        out = generate_brand(pin(30, "#4a385c"), pin(75, "#bdb6a8"))
+        ramp = out["families"]["brand"]["light"]
+        self.assertEqual(ramp["30"], "#4a385c")
+        self.assertEqual(ramp["75"], "#bdb6a8")
+        self.assertNotEqual(ramp["50"], "#366ee6")
+        self.assertEqual(ramp["5"], palette.stop_color("#4a385c", "light", 5)["hex"])
+        self.assertEqual(ramp["100"], "#ffffff")
+
+    def test_pin_sources_mix_hue_across_zero(self):
+        out = generate_brand(pin(30, "#573047", "pin-near", max_delta_e=100),
+                             pin(70, "#cf927c", "pin-near", max_delta_e=100))
+        ramp = out["families"]["brand"]["light"]
+        hue = palette.hex_to_oklch(ramp["50"])[2]
+        self.assertAlmostEqual(hue, 12.6, delta=1)
+        self.assertEqual(ramp["95"], palette.stop_color("#cf927c", "light", 95)["hex"])
+
+    def test_pull_moves_thirty_five_percent_toward_pin(self):
+        out = generate_brand(pin(50, "#6e6e6e", "pin-pull"))
+        received = out["families"]["brand"]["light"]["50"]
+        self.assertLessEqual(channel_gap(received, "#847241"), 1)
+
+    def test_near_reports_received_color_within_tolerance(self):
+        out = generate_brand(pin(50, "#6e6e6e", "pin-near", max_delta_e=1))
+        diagnostic, = out["diagnostics"]["brand"]["light"]["pins"]
+        received = out["families"]["brand"]["light"]["50"]
+        self.assertEqual(diagnostic["received"], received)
+        self.assertAlmostEqual(diagnostic["delta_e"], palette.delta_e(received, "#6e6e6e"))
+        self.assertLessEqual(diagnostic["delta_e"], 1)
+
+    def test_nonmonotonic_pins_reject_only_the_affected_family(self):
+        out = generate_brand(pin(30, "#dddddd"), pin(70, "#222222"))
+        self.assertNotIn("brand", out["families"])
+        self.assertIn("neutral", out["families"])
+        self.assertIn("brand light ramp is not monotonic after pins", out["errors"])
+
+    def test_pins_reject_duplicate_mode_and_stop(self):
+        with self.assertRaisesRegex(palette.PaletteError, "duplicate pin"):
+            generate_brand(pin(50, "#777777"), pin(50, "#808080"))
+
+    def test_pins_reject_colored_endpoint(self):
+        with self.assertRaisesRegex(palette.PaletteError, "pin at stop 0"):
+            generate_brand(pin(0, "#222222"))
+
+    def test_cli_pin_is_exact(self):
+        res = run("ramp", "--seed", "brand=#2563eb", "--pin", "brand:light:50=#777777:pin-exact")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(json.loads(res.stdout)["families"]["brand"]["light"]["50"], "#777777")
+
 
 class TestCli(unittest.TestCase):
     def test_help_exits_zero(self):
@@ -191,6 +287,16 @@ class TestCli(unittest.TestCase):
         res = run("ramp", "--seed", "accent=nothex")
         self.assertNotEqual(res.returncode, 0)
 
+    def test_ramp_rejects_role_without_inner_stop(self):
+        res = run("ramp", "--seed", "accent=#2563eb", "--stops", "0,100")
+        self.assertEqual(res.returncode, 2)
+        self.assertIn("role families require an inner stop", res.stderr)
+
+    def test_ramp_rejects_neutral_with_reserved_role_id(self):
+        res = run("ramp", "--seed", "blue=#2563eb", "--neutral", "accent=#777777")
+        self.assertEqual(res.returncode, 2)
+        self.assertIn("neutral family cannot use role id accent", res.stderr)
+
     def test_check_fails_on_low_contrast(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "tokens.json")
@@ -200,12 +306,58 @@ class TestCli(unittest.TestCase):
             self.assertEqual(res.returncode, 1)
             self.assertIn("FAIL", res.stdout)
 
-    def test_check_passes_on_good_pair(self):
+    def test_check_fails_when_a_passing_pair_has_missing_roles(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "tokens.json")
             with open(path, "w") as fh:
                 json.dump({"light": {"background": "#ffffff", "foreground": "#111111"}}, fh)
-            self.assertEqual(run("check", path).returncode, 0)
+            res = run("check", path)
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("light foreground on background 18.88 need 4.5 pass", res.stdout)
+            self.assertIn("light primary-foreground on primary", res.stdout)
+            self.assertIn("missing primary-foreground, primary", res.stdout)
+            self.assertIn("dark missing mode", res.stdout)
+
+    def test_check_reports_a_missing_token_for_the_selected_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "tokens.json")
+            with open(path, "w") as fh:
+                json.dump({"light": {"background": "#ffffff", "foreground": "#111111"}}, fh)
+            res = run("check", path, "--modes", "light")
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("light foreground on card missing card", res.stdout)
+            self.assertNotIn("dark ", res.stdout)
+
+    def test_check_measures_translucent_tint_over_surface(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "tokens.json")
+            tokens = {"background": "#ffffff", "surface": "#000000", "card": "#ffffff",
+                      "warning-muted": "#ffffff40", "warning-muted-foreground": "#000000"}
+            with open(path, "w") as fh:
+                json.dump({"dark": tokens}, fh)
+            res = run("check", path, "--modes", "dark")
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("dark warning-muted-foreground on warning-muted over surface 2.02 need 4.5 FAIL", res.stdout)
+
+    def test_derive_keeps_explicit_content_and_inherits_other_fills(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base_path = os.path.join(tmp, "base.json")
+            tokens_path = os.path.join(tmp, "tokens.json")
+            base = run("ramp", *TestGenerate.SEEDS, "--json", base_path)
+            self.assertEqual(base.returncode, 0, base.stderr)
+            with open(base_path) as fh:
+                original = json.load(fh)["roles"]["light"]
+            with open(tokens_path, "w") as fh:
+                json.dump({"light": {"warning": "#dd9000", "warning-foreground": "#111111"}}, fh)
+            res = run("derive", tokens_path, "--base", base_path)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            roles = json.loads(res.stdout)["roles"]["light"]
+            self.assertEqual(roles["warning"], "#dd9000")
+            self.assertEqual(roles["warning-foreground"], "#111111")
+            self.assertEqual(roles["success"], original["success"])
+            self.assertEqual(roles["warning-muted"], original["warning-muted"])
+            self.assertGreaterEqual(palette.contrast_ratio(roles["warning-text"], roles["surface"]), 4.58)
+            self.assertNotEqual(roles["warning-text"], original["warning-text"])
 
 
 if __name__ == "__main__":

@@ -37,7 +37,7 @@ If product type, required modes, or the accessibility target is missing and chan
    Check: the script exits 0; every ramp is monotonic; the 2 closest families differ by `closest_delta_e` of about 15 or more; all raw values live in one primitives block or file; no primitive name carries meaning (`accent-50`, not `brand-blue`).
 
 4. **Define semantic tokens** (layer 2). Take the derived roles from `palette.json` (`background`, `foreground`, a `-foreground` partner for every fill, `border`, `input`, `ring`, status roles). They keep the shadcn names. Edit a role only for a reason you can write down, such as a brand value. Write the light set and the dark set.
-   Check: `python3 -I skills/design-system/scripts/palette.py check palette.json` exits 0. It prints every text pair (4.5:1) and UI boundary (3:1) in each mode. After a hand edit, run it again on the edited file.
+   Check: `python3 -I skills/design-system/scripts/palette.py check palette.json` exits 0. It reports the required palette pairs and missing tokens for the selected modes. After a hand edit, run it again on the edited file. Verify component-specific pairs against their rendered grounds.
 
 5. **Spec components** (layer 3): for each component, list variants, sizes, states (default, hover, active, focus-visible, disabled, loading, error, selected where it applies), and anatomy. Load `references/components.md`.
    Check: a state matrix per component with no empty cell. Component tokens point at semantic tokens only.

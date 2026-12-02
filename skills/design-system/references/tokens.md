@@ -79,7 +79,7 @@ Either one file with ordered sections, or one file per layer:
 
 ### Color ramps
 
-Generate ramps with `python3 -I scripts/palette.py ramp` (see `palette-generation.md`). A ramp has 1 colour per tone stop: stops 0, 5, ... 100 (21 stops) or 0, 10, ... 100 (compact, 11 stops). A tone is CIE L*, so the same stop has the same lightness in every family. Stop 0 is `#000000` and stop 100 is `#ffffff`. Name a primitive `--color-<family>-<stop>`: `--color-accent-50`. Dark mode has its own ramp per family with the same lightness and 15 percent less chroma.
+Generate ramps with `python3 -I scripts/palette.py ramp` (see `palette-generation.md`). A ramp has 1 colour per tone stop: stops 0, 5, ... 100 (21 stops) or 0, 10, ... 100 (compact, 11 stops). The tone determines starting lightness. Pin corrections can shift that lightness. Stop 0 is `#000000` and stop 100 is `#ffffff`. Name a primitive `--color-<family>-<stop>`, for example `--color-accent-50`. Before pin corrections the dark ramp uses 15 percent less chroma.
 
 One neutral ramp per product; do not mix a cool gray and a warm gray. Tint it with `--gray-tint` (`none`, `warm`, `cool`, `from-seed`). Hand-made ramps are allowed as seeds. A project that keeps 50 to 950 names maps each name to 1 tone stop and still runs `palette.py check`.
 
@@ -193,17 +193,21 @@ Measured: `primary` on white 5.16:1; `muted-foreground` on `muted` 6.87:1 (light
 |---|---|
 | `background`, `muted`, `secondary` | neutral `[95 / 10]` |
 | `card`, `popover` | neutral `[100 / 10]` |
-| surface (raised page area) | neutral `[100 / 15]` |
-| `foreground` | neutral `[0 / 100]` |
-| inverted surface (tooltip, toast) | neutral `[10 / 95]` |
+| `surface` (raised page area) | neutral `[100 / 15]` |
+| `foreground`, `primary-icon` | neutral `[0 / 100]` |
+| `disabled-text`, `disabled-icon` | neutral `[60 / 35]` |
+| `strong-border`, `skeleton` | neutral `[85 / 35]` |
+| `content-on-dark`, `content-on-light` | neutral 100 and 5, respectively |
+| `inverted` (tooltip, toast) | neutral `[10 / 95]` |
 | `border` | neutral 0 at alpha 20/255 (light), neutral 100 at alpha 26/255 (dark), composited to hex |
-| hover and pressed overlay | neutral `[0 / 100]` at alpha 13/255 and 26/255 |
+| `overlay-hover`, `overlay-pressed` | neutral `[0 / 100]` at alpha 13/255 and 26/255 |
 | `muted-foreground` | start neutral `[30 / 65]`, need 4.5:1 on every surface |
+| `secondary-icon` | start neutral `[45 / 65]`, need 3:1 on every surface |
 | `input` (control edge) | start neutral `[60 / 50]`, need 3:1 on every surface |
-| `primary`, status fill | light: the seed. Dark: the seed if its content reaches 4.5:1 and it reaches 3:1 on every dark surface; else the stop nearest 70 that does. |
+| `primary`, status fill | Light uses the seed stop. Dark uses the seed when its pin remains valid and contrast passes. Otherwise it searches from stop 70. |
 | `primary-foreground`, `<status>-foreground` | first choice neutral 100 (light) or 5 (dark); warning prefers 5; the other if the first fails 4.5:1; then the ramp end |
 | `accent` (tint) | accent ramp `[85 / 30]` |
-| `<status>-muted` (tint) | status ramp 85 (light); stop 75 at alpha 61/255 (dark), composited over the page |
+| `<status>-muted` (tint) | status ramp 85 (light) or stop 75 at alpha 61/255 (dark) |
 | `<status>-text` | start at the seed stop (exact fill) or `[45 / 80]`, need 4.5:1 on every surface and on the tint |
 | `<status>-muted-foreground` | start `[25 / 80]`, need 4.5:1 on the tint |
 | `<status>-border` | start `[80 / 65]`, need 3:1 on every surface |
@@ -213,9 +217,9 @@ Stop search: order all stops by distance from the start; on a tie take the one t
 
 "Every surface" is page, surface and card. A light fill under 3:1 on a light surface gets a warning with the first darker colour that passes (RGB scaled by `1 - i/100`). Never invent a hue for a gray seed: if its chroma is under 0.02, treat it as neutral.
 
-If a theme sets only status fills, derive their content per mode and never create a fill. Content on a fill: the theme's light or dark content colour, whichever contrasts more; below 4.5:1, `#fff` or `#000`. Status text: keep the fill hue and chroma, solve for lightness to reach 4.58:1 (4.5 plus a 0.08 margin) on surface and card, 32 bisection steps, and lower chroma by 10 percent per step until it is in gamut. A status fill or text colour needs OKLCH chroma 0.03 or more and lightness 0.20 to 0.95; else use the base theme's hue. Derive a role again when the theme sets a colour the role is measured against. A value the theme sets always wins.
+Use `palette.py derive overrides.json --base palette.json` to derive content for a theme that overrides status fills, tints or contrast grounds. The command inherits fills and tints from the base and keeps every explicit override. Fill content uses the theme's higher-contrast content colour with black or white as a fallback. Status text targets 4.58:1 on surface and card. The solver keeps the fill hue, or uses the base status hue for a fill outside the chroma or lightness range. It performs up to 32 bisection steps and reduces chroma to fit sRGB. The derived text needs OKLCH chroma of at least 0.03 and lightness from 0.20 to 0.95. Resolve references to concrete colours in the theme before using this command.
 
-Secondary text on a tinted ground (accent tint, neutral track, coloured card): search the neutral ramp for 4.5:1 on that ground over every surface and under the hover overlay. Emit it as a per-component override, not a new token.
+For component-specific secondary text on a tinted ground such as a neutral track or coloured card, check 4.5:1 in the component on every surface and under the hover overlay. Store any adjustment in the component override.
 
 ## Dark mode rules
 
@@ -245,7 +249,7 @@ WCAG 2.2 ratio. Compute it; do not estimate it: `python3 -I scripts/palette.py c
 | Large text (24 px, or 18.66 px bold) | 3:1 (AAA 4.5:1) | 1.4.3 |
 | Disabled controls | exempt | - |
 
-For a translucent colour, composite it over the real ground (`top * alpha + under * (1 - alpha)` per channel), round to 8-bit hex, then measure. Run `palette.py check` on the token file; it prints 1 line per pair.
+For a translucent colour, composite it over the real ground (`top * alpha + under * (1 - alpha)` per channel), round to 8-bit hex, then measure. Run `palette.py check` on the token file to verify the standard role pairs. Check component-specific pairs separately. The ramp JSON `contrast` records show the ground colours and preferred and chosen stops for searched roles.
 
 ## Scale formulas
 
@@ -256,7 +260,9 @@ For a translucent colour, composite it over the real ground (`top * alpha + unde
 - Motion: tempo is clamped to 0.75 to 1.5 and multiplies every duration. A character (`crisp`, `standard`, `expressive`) sets the easing curves. An explicit duration wins over tempo, an explicit token over both. Busy-indicator loops ignore tempo.
 - Adaptation rules are ordered `{when, value}` pairs. `when` combines a width bound (sm 640, md 768, lg 1024, xl 1280, 2xl 1536 px), pointer (`coarse`, `fine`), contrast preference and reduced motion. A rule compiles to 1 media query. A rule cannot turn reduced motion off for the whole theme.
 
-## Theme inheritance
+## Theme inheritance in the project
+
+Apply these rules in the project's theme builder. The palette CLI handles palette roles and status overrides.
 
 - A child names 1 base theme. The base must be a fully built theme; anything else is an error, never a partial theme.
 - The built child is complete and flat. Its stylesheet works without the base stylesheet.
