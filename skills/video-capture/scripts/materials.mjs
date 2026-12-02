@@ -1,4 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,7 +17,7 @@ const ARG_RULES = [
   [(o) => !URL.canParse(o.url), (o) => `${o.url} is not a URL.`],
   [(o) => !isLocalUrl(o.url) && !o.allowNetwork,
     (o) => `${o.url} is not a local URL. Pass --allow-network only when the operator agrees to read this site.`],
-  [() => !existsSync(CHROME), () => `Chrome not found at ${CHROME}. Set CHROME_PATH or install Google Chrome.`],
+  [() => process.env.CHROME_PATH && !existsSync(CHROME), noChromeText],
 ];
 const LOGO_SOURCES = [
   [(logo) => logo.kind === 'svg', (logo) => ({ bytes: Buffer.from(svgFile(logo.markup)), ext: 'svg' })],
@@ -23,6 +25,12 @@ const LOGO_SOURCES = [
   [() => true, urlBytes],
 ];
 const MODES = { '--self-test': selfTest, '--check': checkMode };
+const MOCK_RESULTS = {
+  'Target.createBrowserContext': { browserContextId: 'ctx-mock' },
+  'Target.createTarget': { targetId: 'target-mock' },
+  'Target.attachToTarget': { sessionId: 'session-mock' },
+};
+const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const inOrder = (list, fn) => list.reduce((chain, x) => chain.then(() => fn(x)), Promise.resolve());
 const fetchBase64 = (url) => `fetch(${JSON.stringify(url)}).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error('HTTP ' + r.status)))
@@ -531,9 +539,111 @@ function rowFails(dir, row) {
   return [...missing, ...noUrl];
 }
 
+function noChromeText() {
+  return `Chrome not found at ${CHROME}. Set CHROME_PATH or install Google Chrome.`;
+}
+
+function noChrome() {
+  throw new Error(noChromeText());
+}
+
 async function withChrome(fn) {
-  const chrome = await startChrome(mkdtempSync(join(tmpdir(), 'materials-chrome-')), 3);
-  return openPage(chrome).then(fn).finally(closeChrome.bind(null, chrome));
+  const url = process.env.CHROME_PATH ? '' : sharedEndpoint();
+  return url ? withShared(url, fn) : withDedicated(fn);
+}
+
+function sharedEndpoint() {
+  const r = spawnSync('horch', ['browser', 'endpoint'], { encoding: 'utf8' });
+  return r.error?.code === 'ENOENT' ? '' : endpointUrl(r);
+}
+
+function endpointFailed(r) {
+  throw new Error(`horch browser endpoint failed: ${(r.stderr || r.error?.message || `exit ${r.status}`).trim()}`);
+}
+
+function endpointUrl(r) {
+  const m = r.status === 0 && r.stdout.match(/ws:\/\/\S+/);
+  return m ? m[0] : endpointFailed(r);
+}
+
+async function withShared(url, fn) {
+  const cdp = await connect(url);
+  return attachShared(cdp).then(fn).finally(closeShared.bind(null, cdp));
+}
+
+async function attachShared(cdp) {
+  cdp.contextId = (await cdp.send('Target.createBrowserContext', { disposeOnDetach: true })).browserContextId;
+  const page = await attachTarget(cdp, { browserContextId: cdp.contextId });
+  await page.send('Emulation.setScrollbarsHidden', { hidden: true });
+  return page;
+}
+
+function disposeContext(cdp) {
+  cdp.sessionId = undefined;
+  const live = cdp.contextId && cdp.ws.readyState === WebSocket.OPEN;
+  return live ? cdp.send('Target.disposeBrowserContext', { browserContextId: cdp.contextId }).catch(nothing) : undefined;
+}
+
+function wsClosed(ws, ok) {
+  return ws.readyState === WebSocket.CLOSED ? ok() : ws.addEventListener('close', ok);
+}
+
+async function closeShared(cdp) {
+  await disposeContext(cdp);
+  const closed = new Promise(wsClosed.bind(null, cdp.ws));
+  cdp.ws.close();
+  await closed;
+}
+
+async function withDedicated(fn) {
+  existsSync(CHROME) || noChrome();
+  const chrome = { lock: await takeLock(), userDir: mkdtempSync(join(tmpdir(), 'materials-chrome-')) };
+  chrome.stop = stopOnSignal.bind(null, chrome);
+  process.once('SIGTERM', chrome.stop).once('SIGINT', chrome.stop);
+  return startChrome(chrome, 3).then(openPage).then(fn).finally(endDedicated.bind(null, chrome));
+}
+
+function onLockError(ok, fail, e) {
+  return e.code === 'ENOENT' ? ok(null) : fail(e);
+}
+
+function onLockOut(lock, ok, chunk) {
+  return String(chunk).includes('ACQUIRED') && ok(lock);
+}
+
+function onLockExit(fail, code) {
+  fail(new Error(`horch browser run-exclusive --hold exited ${code} before ACQUIRED`));
+}
+
+function watchLock(lock, ok, fail) {
+  lock.on('error', onLockError.bind(null, ok, fail));
+  lock.stdout.on('data', onLockOut.bind(null, lock, ok));
+  lock.on('exit', onLockExit.bind(null, fail));
+}
+
+function takeLock() {
+  const lock = spawn('horch', ['browser', 'run-exclusive', '--hold'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  return new Promise(watchLock.bind(null, lock));
+}
+
+function killGroup(p) {
+  try {
+    process.kill(-p.pid, 'SIGKILL');
+  } catch {
+  }
+}
+
+function stopOnSignal(chrome, signal) {
+  chrome.p && killGroup(chrome.p);
+  chrome.lock?.stdin.end();
+  rmSync(chrome.userDir, { recursive: true, force: true });
+  process.exit(signal === 'SIGINT' ? 130 : 143);
+}
+
+async function endDedicated(chrome) {
+  process.off('SIGTERM', chrome.stop).off('SIGINT', chrome.stop);
+  await closeChrome(chrome);
+  chrome.lock?.stdin.end();
 }
 
 function chromeArgs(userDir) {
@@ -558,16 +668,15 @@ function watchChrome(p, ok, fail) {
   setTimeout(ok, 15000, '').unref();
 }
 
-async function startChrome(userDir, tries) {
-  const p = spawn(CHROME, chromeArgs(userDir), { stdio: ['ignore', 'ignore', 'pipe'] });
-  const url = await new Promise(watchChrome.bind(null, p));
-  return url ? { p, url, userDir } : retryChrome(p, userDir, tries);
+async function startChrome(chrome, tries) {
+  chrome.p = spawn(CHROME, chromeArgs(chrome.userDir), { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+  chrome.url = await new Promise(watchChrome.bind(null, chrome.p));
+  return chrome.url ? chrome : retryChrome(chrome, tries);
 }
 
-function retryChrome(p, userDir, tries) {
-  spawnSync('pkill', ['-KILL', '-P', String(p.pid)]);
-  p.kill('SIGKILL');
-  return tries > 1 ? startChrome(userDir, tries - 1) : Promise.reject(new Error('chrome did not print its DevTools URL in 15 s, 3 tries'));
+function retryChrome(chrome, tries) {
+  killGroup(chrome.p);
+  return tries > 1 ? startChrome(chrome, tries - 1) : Promise.reject(new Error('chrome did not print its DevTools URL in 15 s, 3 tries'));
 }
 
 function killMain(p, ok) {
@@ -575,9 +684,13 @@ function killMain(p, ok) {
   p.kill();
 }
 
+function hasExited(p) {
+  return p.exitCode !== null || p.signalCode !== null;
+}
+
 async function closeChrome(chrome) {
   chrome.ws?.close();
-  await new Promise(killMain.bind(null, chrome.p));
+  chrome.p && !hasExited(chrome.p) && (await new Promise(killMain.bind(null, chrome.p)));
   rmSync(chrome.userDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 
@@ -606,17 +719,22 @@ function wsOpen(ws, ok, fail) {
   ws.onerror = fail;
 }
 
-async function openPage(chrome) {
-  const ws = new WebSocket(chrome.url), cdp = { ws, id: 0, pending: new Map(), handlers: {}, blocked: [] };
-  chrome.ws = ws;
+async function connect(url) {
+  const ws = new WebSocket(url), cdp = { ws, id: 0, pending: new Map(), handlers: {}, blocked: [] };
   await new Promise(wsOpen.bind(null, ws));
   ws.onmessage = onWsMessage.bind(null, cdp);
   cdp.send = cdpSend.bind(null, cdp);
-  return attachTarget(cdp);
+  return cdp;
 }
 
-async function attachTarget(cdp) {
-  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+async function openPage(chrome) {
+  const cdp = await connect(chrome.url);
+  chrome.ws = cdp.ws;
+  return attachTarget(cdp, {});
+}
+
+async function attachTarget(cdp, place) {
+  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank', ...place });
   cdp.sessionId = (await cdp.send('Target.attachToTarget', { targetId, flatten: true })).sessionId;
   return Object.assign(cdp, { evaluate: evaluate.bind(null, cdp), open: openUrl.bind(null, cdp) });
 }
@@ -679,10 +797,10 @@ header{display:flex;gap:12px;padding:12px}button{background:#ff5a1f;color:#fff;b
 <img src="https://cdn.example.test/hero.png" alt="hero"><div class="tall"></div><p>Made for launch teams.</p>`;
 }
 
-function selfTest() {
+async function selfTest() {
   const dir = mkdtempSync(join(tmpdir(), 'materials-selftest-'));
   process.on('exit', rmSync.bind(null, dir, { recursive: true, force: true }));
-  const results = [...testRefusals(dir), ...testCapture(dir), ...testCheck(dir)];
+  const results = [...testRefusals(dir), ...(await testShared(dir)), ...(await testEndpoint(dir)), ...testCapture(dir), ...testCheck(dir)];
   const passed = results.filter(Boolean).length;
   console.log(`materials self-test: ${passed} of ${results.length} checks pass`);
   return passed === results.length ? 0 : 1;
@@ -734,10 +852,174 @@ function exitNote(r) {
 }
 
 function testCapture(dir) {
-  const project = join(dir, 'site');
+  const project = join(dir, 'site'), bin = fakeHorch(join(dir, 'lock-bin'), '');
   writeFixture(project);
-  const r = run([project, fixtureUrl(project, 'index.html')]), out = readOutputs(project);
-  return [outcome(r.status === 0, `a local page captures with exit 0${exitNote(r)}`), ...testShots(out), ...testData(out), ...testLists(out, project)];
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, CHROME_PATH: CHROME };
+  const r = run([project, fixtureUrl(project, 'index.html')], env), out = readOutputs(project);
+  return [outcome(r.status === 0, `a local page captures with exit 0${exitNote(r)}`),
+    outcome(readOut(bin, 'calls') === 'browser run-exclusive --hold\n', 'an explicit CHROME_PATH runs 1 dedicated Chrome behind 1 run-exclusive --hold lock'),
+    ...testShots(out), ...testData(out), ...testLists(out, project)];
+}
+
+function fakeHorch(bin, endpoint) {
+  mkdirSync(bin, { recursive: true });
+  endpoint && writeFileSync(join(bin, 'endpoint'), `${endpoint}\n`);
+  writeFileSync(join(bin, 'horch'), `#!/bin/sh\ndir=$(dirname "$0")\necho "$*" >> "$dir/calls"\n`
+    + `[ "$2" = endpoint ] && exec cat "$dir/endpoint"\necho ACQUIRED\nexec cat > /dev/null\n`, { mode: 0o755 });
+  return bin;
+}
+
+function setEnv([name, value]) {
+  return value === undefined ? delete process.env[name] : (process.env[name] = value);
+}
+
+function envPair(name) {
+  return [name, process.env[name]];
+}
+
+async function withEnv(vars, fn) {
+  const saved = Object.keys(vars).map(envPair);
+  Object.entries(vars).forEach(setEnv);
+  return Promise.resolve().then(fn).finally(saved.forEach.bind(saved, setEnv));
+}
+
+function enablePage(page) {
+  return page.send('Page.enable');
+}
+
+function failStep() {
+  throw new Error('capture step failed');
+}
+
+async function sharedRuns() {
+  await withChrome(enablePage);
+  return withChrome(failStep).then(nothing, failure);
+}
+
+function callsOf(mock, method) {
+  return mock.calls.filter(hasMethod.bind(null, method));
+}
+
+function hasMethod(method, call) {
+  return call.method === method;
+}
+
+function inMockContext(call) {
+  return call.params.browserContextId === MOCK_RESULTS['Target.createBrowserContext'].browserContextId;
+}
+
+function hidesScrollbars(call) {
+  return call.params.hidden === true && call.sessionId === MOCK_RESULTS['Target.attachToTarget'].sessionId;
+}
+
+function disposesOnDetach(call) {
+  return call.params.disposeOnDetach === true;
+}
+
+function disposesMockContext(call) {
+  return inMockContext(call) && !call.sessionId;
+}
+
+function allOf(list, count, test) {
+  return list.length === count && list.every(test);
+}
+
+async function testShared(dir) {
+  const mock = await mockCdp(), bin = fakeHorch(join(dir, 'shared-bin'), mock.url);
+  const failed = await withEnv({ PATH: `${bin}:${process.env.PATH}`, CHROME_PATH: undefined }, sharedRuns);
+  mock.server.close();
+  const of = callsOf.bind(null, mock);
+  return [
+    outcome(failed?.error === 'capture step failed', 'a failing step in shared mode rejects with its own error'),
+    outcome(allOf(of('Target.createBrowserContext'), 2, disposesOnDetach), 'each shared run creates its own browser context with disposeOnDetach: true'),
+    outcome(allOf(of('Target.createTarget'), 2, inMockContext), 'the page target opens inside the created browser context'),
+    outcome(allOf(of('Emulation.setScrollbarsHidden'), 2, hidesScrollbars), 'scrollbars are hidden on the page session through Emulation.setScrollbarsHidden'),
+    outcome(allOf(of('Target.disposeBrowserContext'), 2, disposesMockContext), 'the browser context is disposed on normal exit and on error'),
+    outcome(of('Browser.close').length === 0, 'shared mode never calls Browser.close'),
+    outcome(mock.closed === 2, 'shared mode closes its CDP socket after each run'),
+    outcome(readOut(bin, 'calls') === 'browser endpoint\nbrowser endpoint\n', 'shared mode asks horch browser endpoint and takes no exclusive lock'),
+  ];
+}
+
+function endpointError() {
+  return Promise.resolve().then(sharedEndpoint).then(nothing, failure);
+}
+
+async function testEndpoint(dir) {
+  const empty = join(dir, 'no-horch'), broken = fakeHorch(join(dir, 'broken-bin'), '');
+  mkdirSync(empty, { recursive: true });
+  const missing = await withEnv({ PATH: empty }, sharedEndpoint), failed = await withEnv({ PATH: `${broken}:${process.env.PATH}` }, endpointError);
+  return [
+    outcome(missing === '', 'a missing horch gives no shared endpoint, so the run falls back to a dedicated Chrome'),
+    outcome(failed?.error?.startsWith('horch browser endpoint failed') === true, 'a failing horch browser endpoint stops the run with its error'),
+  ];
+}
+
+function mockUrl(mock) {
+  mock.url = `ws://127.0.0.1:${mock.server.address().port}/devtools/browser/mock`;
+  return mock;
+}
+
+function listen(server, ok) {
+  server.listen(0, '127.0.0.1', ok);
+}
+
+async function mockCdp() {
+  const mock = { calls: [], closed: 0 };
+  mock.server = createServer().on('upgrade', acceptWs.bind(null, mock));
+  await new Promise(listen.bind(null, mock.server));
+  return mockUrl(mock);
+}
+
+function acceptWs(mock, req, socket) {
+  const accept = createHash('sha1').update(req.headers['sec-websocket-key'] + WS_GUID).digest('base64');
+  socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+  socket.on('data', readFrames.bind(null, mock, socket, { buf: Buffer.alloc(0) }));
+}
+
+function readFrames(mock, socket, state, chunk) {
+  state.buf = Buffer.concat([state.buf, chunk]);
+  for (let f = nextFrame(state); f; f = nextFrame(state)) onFrame(mock, socket, f);
+}
+
+function frameSize(b) {
+  const short = b[1] & 127, head = short === 126 ? 8 : 6;
+  return { head, len: short === 126 ? b.readUInt16BE(2) : short };
+}
+
+function unmask(mask, byte, i) {
+  return byte ^ mask[i % 4];
+}
+
+function nextFrame(state) {
+  const b = state.buf, size = b.length >= 4 ? frameSize(b) : { head: 6, len: 0 }, end = size.head + size.len;
+  return b.length >= end ? takeFrame(state, b, size, end) : null;
+}
+
+function takeFrame(state, b, size, end) {
+  const mask = b.subarray(size.head - 4, size.head);
+  state.buf = b.subarray(end);
+  return { op: b[0] & 15, text: Buffer.from(b.subarray(size.head, end).map(unmask.bind(null, mask))).toString() };
+}
+
+function onFrame(mock, socket, f) {
+  return f.op === 8 ? closeMock(mock, socket) : answer(mock, socket, JSON.parse(f.text));
+}
+
+function closeMock(mock, socket) {
+  mock.closed += 1;
+  socket.end(Buffer.from([0x88, 0]));
+}
+
+function answer(mock, socket, m) {
+  mock.calls.push(m);
+  socket.write(wsText(JSON.stringify({ id: m.id, result: MOCK_RESULTS[m.method] || {} })));
+}
+
+function wsText(text) {
+  const body = Buffer.from(text), n = body.length;
+  const head = n < 126 ? Buffer.from([0x81, n]) : Buffer.from([0x81, 126, n >> 8, n & 255]);
+  return Buffer.concat([head, body]);
 }
 
 function pngSize(file) {
