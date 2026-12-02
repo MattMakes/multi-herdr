@@ -127,7 +127,7 @@ const topTeammates = (pool, { data, roster }) => `<div><h3>Top teammates by spen
 function poolCard([pool, reading], i, context) {
   const notes = banners(reading);
   const head = `<div class="section-head"><h2>${esc(pool)} ${badge(reading.state)}</h2>${controls(pool, notes.length > 0)}</div>`;
-  const body = `<div class="stack">${notes.join('')}${windowsBlock(pool, reading, context.data)}${topTeammates(pool, context)}</div>`;
+  const body = `<div class="stack">${notes.length ? `<div>${notes.join('')}</div>` : ''}${windowsBlock(pool, reading, context.data)}${topTeammates(pool, context)}</div>`;
   return `<section class="card pool-card" data-pool="${esc(pool)}">${head}${body}</section>`;
 }
 
