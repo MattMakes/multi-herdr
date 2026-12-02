@@ -49,6 +49,7 @@ pub trait Feed {
     fn next(&mut self) -> Result<Option<Snapshot>>;
     fn filter(&mut self, snap: &Snapshot, project: &str, now: DateTime<Utc>) -> Snapshot;
     fn mode(&self) -> &'static str;
+    fn set_waker(&mut self, _tx: Sender<Request>) {}
 }
 
 struct GoneGuard<'a>(&'a Sender<Msg>, bool);
@@ -227,6 +228,7 @@ pub struct LiveFeed<'a> {
     pub root: PathBuf,
     pub source: Source,
     seen: Option<(SystemTime, u64)>,
+    waker: Option<Sender<Request>>,
 }
 
 impl<'a> LiveFeed<'a> {
@@ -236,6 +238,7 @@ impl<'a> LiveFeed<'a> {
             root: root.to_path_buf(),
             source,
             seen: None,
+            waker: None,
         }
     }
 }
@@ -248,8 +251,15 @@ impl LiveFeed<'_> {
         }
         if let Ok(Ok(held)) = lock::acquire(root, &lock::this_process(&clock::now_stamp(), ctx)) {
             self.source = Source::Collector(Box::new(Running::start(ctx, held)?));
+            self.register_waker();
         }
         Ok(())
+    }
+
+    fn register_waker(&self) {
+        if let (Source::Collector(running), Some(tx)) = (&self.source, &self.waker) {
+            running.live().wake.set_waker(tx.clone());
+        }
     }
 
     fn read_if_new(&mut self) -> Result<Option<Snapshot>> {
@@ -291,6 +301,11 @@ impl Feed for LiveFeed<'_> {
             Source::Collector(_) => "collector",
             Source::Viewer => "viewer",
         }
+    }
+
+    fn set_waker(&mut self, tx: Sender<Request>) {
+        self.waker = Some(tx);
+        self.register_waker();
     }
 }
 
@@ -382,6 +397,7 @@ where
     U: FnOnce(&Receiver<Msg>, &Sender<Request>) -> Result<()>,
 {
     let (req_tx, req_rx) = mpsc::channel();
+    feed.set_waker(req_tx.clone());
     let (tx, rx) = mpsc::channel();
     let stop = AtomicBool::new(false);
     std::thread::scope(|s| {
