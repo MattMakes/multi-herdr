@@ -62,14 +62,9 @@ const rosterColors = roster => range(Math.min(roster.length, PALETTE_SIZE));
 const probe = start => range(PALETTE_SIZE).map(i => (start + i) % PALETTE_SIZE);
 const freeColor = (start, taken) => probe(start).find(i => !taken.has(i)) ?? start;
 
-function fallbackIndex(name, roster) {
-  const key = String(name);
-  if (!fallbackColors.has(key)) {
-    const taken = new Set([...rosterColors(roster), ...fallbackColors.values()]);
-    fallbackColors.set(key, freeColor(hash(key) % PALETTE_SIZE, taken));
-  }
-  return fallbackColors.get(key);
-}
+const takenColors = roster => new Set([...rosterColors(roster), ...fallbackColors.values()]);
+const assignFallback = (key, roster) => fallbackColors.set(key, freeColor(hash(key) % PALETTE_SIZE, takenColors(roster))).get(key);
+const fallbackIndex = (name, roster) => fallbackColors.get(String(name)) ?? assignFallback(String(name), roster);
 
 export function colorIndex(name, roster = []) {
   const names = [...new Set(roster)].sort();

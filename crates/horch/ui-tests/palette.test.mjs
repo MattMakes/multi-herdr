@@ -11,46 +11,52 @@ const BACKGROUNDS = ['bg', 'raised', 'panel', 'control'];
 const CSS = readFileSync(new URL('../ui/styles.css', import.meta.url), 'utf8');
 const [DARK_BLOCK, LIGHT_BLOCK] = CSS.split('[data-theme=light]');
 
-const tokensOf = block => Object.fromEntries([...block.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-f]{6})\b/g)].map(m => [m[1], m[2]]));
+const tokenEntry = match => [match[1], match[2]];
+const tokensOf = block => Object.fromEntries([...block.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-f]{6})\b/g)].map(tokenEntry));
 const THEMES = { dark: tokensOf(DARK_BLOCK), light: tokensOf(LIGHT_BLOCK) };
 const paletteOf = tokens => Array.from({ length: PALETTE_SIZE }, (_, i) => tokens[`c${i}`]);
 
-const pairsOf = colors => colors.flatMap((a, i) => colors.slice(i + 1).map((b, j) => [i, i + j + 1]));
+const laterPairs = (i, size) => Array.from({ length: size - i - 1 }, (_, k) => [i, i + k + 1]);
+const pairsOf = size => Array.from({ length: size }, (_, i) => laterPairs(i, size)).flat();
 const pairDistance = colors => ([i, j]) => ({ pair: `c${i}/c${j}`, value: deltaE2000(colors[i], colors[j]) });
 const closest = (best, next) => next.value < best.value ? next : best;
-const closestPair = colors => pairsOf(colors).map(pairDistance(colors)).reduce(closest);
+const closestPair = colors => pairsOf(colors.length).map(pairDistance(colors)).reduce(closest);
 
-for (const [theme, tokens] of Object.entries(THEMES)) {
-  test(`every pair of the ${theme} palette has a CIEDE2000 distance of at least ${MIN_DELTA_E}`, () => {
-    const colors = paletteOf(tokens);
-    assert.equal(colors.filter(Boolean).length, PALETTE_SIZE);
-    const { pair, value } = closestPair(colors);
-    assert.ok(value >= MIN_DELTA_E, `${theme} ${pair} has ΔE ${value.toFixed(1)}`);
-  });
-
-  test(`every ${theme} palette colour has ${MIN_CONTRAST}:1 contrast on each background`, () => {
-    const weak = paletteOf(tokens).flatMap((color, i) =>
-      BACKGROUNDS.filter(bg => contrast(color, tokens[bg]) < MIN_CONTRAST).map(bg => `c${i} on ${bg}`));
-    assert.deepEqual(weak, []);
-  });
+function assertDistinct(theme) {
+  const colors = paletteOf(THEMES[theme]);
+  assert.equal(colors.filter(Boolean).length, PALETTE_SIZE);
+  const { pair, value } = closestPair(colors);
+  assert.ok(value >= MIN_DELTA_E, `${theme} ${pair} has ΔE ${value.toFixed(1)}`);
 }
 
-test('a roster of 21 teammates gets 21 different colours', () => {
-  const roster = Array.from({ length: PALETTE_SIZE }, (_, i) => `teammate-${i}`);
-  assert.equal(new Set(roster.map(name => colorIndex(name, roster))).size, PALETTE_SIZE);
+const weakOn = (color, tokens) => BACKGROUNDS.filter(bg => contrast(color, tokens[bg]) < MIN_CONTRAST);
+const weakEntries = tokens => (color, i) => weakOn(color, tokens).map(bg => `c${i} on ${bg}`);
+const weakColors = theme => paletteOf(THEMES[theme]).flatMap(weakEntries(THEMES[theme]));
+
+test('CIEDE2000 gives 100 for black and white', () => assert.equal(deltaE2000('#000000', '#ffffff').toFixed(2), '100.00'));
+test('CIEDE2000 gives 52.88 for pure red and pure blue', () => assert.equal(deltaE2000('#ff0000', '#0000ff').toFixed(2), '52.88'));
+
+test('every pair of the dark palette has a CIEDE2000 distance of at least 20', () => assertDistinct('dark'));
+test('every pair of the light palette has a CIEDE2000 distance of at least 20', () => assertDistinct('light'));
+test('every dark palette color has 3:1 contrast on each background', () => assert.deepEqual(weakColors('dark'), []));
+test('every light palette color has 3:1 contrast on each background', () => assert.deepEqual(weakColors('light'), []));
+
+const ROSTER_21 = Array.from({ length: PALETTE_SIZE }, (_, i) => `teammate-${i}`);
+const rosterColor = name => colorIndex(name, ROSTER_21);
+
+test('a roster of 21 teammates gets 21 different colors', () => {
+  assert.equal(new Set(ROSTER_21.map(rosterColor)).size, PALETTE_SIZE);
 });
 
-test('the fallback gives 2 names outside a small roster 2 different colours', () => {
+test('the fallback gives 2 names outside a small roster 2 different colors', () => {
   const roster = ['codex-terra'];
-  const names = ['frontend-developer', 'orchestrator'];
-  const colors = names.map(name => colorIndex(name, roster));
+  const colors = ['frontend-developer', 'orchestrator'].map(name => colorIndex(name, roster));
   assert.notEqual(colors[0], colors[1]);
   assert.ok(!colors.includes(colorIndex('codex-terra', roster)));
 });
 
-test('the fallback gives 2 names different colours when no roster arrived', () => {
-  const names = ['frontend-developer', 'orchestrator'];
-  const colors = names.map(name => colorIndex(name));
+test('the fallback gives 2 names different colors when no roster arrived', () => {
+  const colors = ['frontend-developer', 'orchestrator'].map(name => colorIndex(name));
   assert.notEqual(colors[0], colors[1]);
-  assert.equal(colorIndex(names[0]), colors[0]);
+  assert.equal(colorIndex('frontend-developer'), colors[0]);
 });
