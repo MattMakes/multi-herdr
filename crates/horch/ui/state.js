@@ -101,7 +101,7 @@ export function removeFilter(value, key, text) {
 
 export function clearNewest(value) {
   if (value.filters.length) return { ...value, filters: value.filters.slice(0, -1) };
-  return { ...value, custom: null };
+  return value.custom ? { ...value, custom: null } : value;
 }
 
 export const setRange = (value, range) => RANGE_IDS.has(range) ? { ...value, range, custom: null } : value;

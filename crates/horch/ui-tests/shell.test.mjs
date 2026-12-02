@@ -3,6 +3,10 @@ import { test } from 'node:test';
 import * as state from '../ui/state.js';
 import { createApi, connectStream } from '../ui/api.js';
 import * as live from '../ui/live.js';
+import { seed } from './seed.mjs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const MINUTE = 60000;
 const HOUR = 60 * MINUTE;
@@ -390,4 +394,51 @@ test('the live filter keeps a row that matches 1 value of each key and ignores k
   assert.equal(live.matchesFilters(LIVE_ROW, [['pool', 'codex'], ['pool', 'claude'], ['outcome', 'refused']]), true);
   assert.equal(live.matchesFilters(LIVE_ROW, [['pool', 'claude'], ['model', 'other']]), false);
   assert.equal(live.matchesFilters({ ...LIVE_ROW, plan: null }, [['plan', 'p']]), false);
+});
+
+test('clearNewest returns the same state when nothing is set', () => {
+  const base = state.decode('');
+  assert.equal(state.clearNewest(base), base);
+});
+
+const seedDir = () => mkdtempSync(join(tmpdir(), 'horch-seed-'));
+const readLines = path => readFileSync(path, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+const telemetryFiles = (dir, prefix) => readdirSync(join(dir, 'telemetry')).filter(name => name.startsWith(prefix));
+
+test('the seed writes 35 days of events relative to now', () => {
+  const dir = seedDir();
+  seed(dir, NOW);
+  const days = telemetryFiles(dir, 'events-');
+  assert.equal(days.length, 35);
+  assert.ok(days.includes('events-2026-12-01.jsonl'));
+  assert.ok(days.includes('events-2026-10-28.jsonl'));
+  rmSync(dir, { recursive: true });
+});
+
+test('the seed writes invocations with all 4 outcomes and records for each launch', () => {
+  const dir = seedDir();
+  seed(dir, NOW);
+  const rows = telemetryFiles(dir, 'invocations-2').flatMap(name => readLines(join(dir, 'telemetry', name)));
+  assert.deepEqual([...new Set(rows.map(row => row.outcome))].sort(), ['launch_failed', 'refused', 'spawned', 'substituted']);
+  const records = JSON.parse(readFileSync(join(dir, 'seed-workspace.json'), 'utf8'));
+  assert.equal(records.length, rows.filter(row => row.record_id).length);
+  assert.ok(records.some(record => record.status === 'working'));
+  rmSync(dir, { recursive: true });
+});
+
+test('the seed writes quota, quota history and overrides', () => {
+  const dir = seedDir();
+  seed(dir, NOW);
+  const quota = JSON.parse(readFileSync(join(dir, 'telemetry', 'quota.json'), 'utf8'));
+  assert.deepEqual(Object.keys(quota.pools).sort(), ['claude', 'codex', 'google', 'local', 'opencode-zen']);
+  assert.ok(readLines(join(dir, 'telemetry', 'quota-history-2026-12.jsonl')).some(entry => entry.source === 'manual'));
+  assert.equal(JSON.parse(readFileSync(join(dir, 'telemetry', 'quota-overrides.json'), 'utf8')).overrides.length, 1);
+  rmSync(dir, { recursive: true });
+});
+
+test('the seed refuses a directory that is not empty', () => {
+  const dir = seedDir();
+  seed(dir, NOW);
+  assert.throws(() => seed(dir, NOW), /is not empty/);
+  rmSync(dir, { recursive: true });
 });
