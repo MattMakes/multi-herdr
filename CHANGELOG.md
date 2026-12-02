@@ -4,10 +4,13 @@
 
 ## Unreleased
 
-- 1 headless Chrome now serves the whole machine, so parallel workers stop
-  starting their own. `horch browser endpoint`, `status`, `stop`,
+- 1 headless `chrome-headless-shell` now serves each fleet, so parallel workers
+  stop starting their own. It is never the operator's Google Chrome, so no
+  Chrome window appears from the Dock. The state of each fleet is in
+  `browser/fleets/<workspace id>/`, and the binary is in `browser-bin/`.
+  `horch browser binary`, `endpoint`, `status` (`--all`), `stop` (`--all`),
   `run-exclusive` and `mcp` manage it, and a supervisor stops it after an idle
-  time. `ui-prop-tester` attaches to it in shared mode with a limit of 4
+  time. `HORCH_BROWSER_CHROME` replaces `HORCH_CHROME_BIN`. `ui-prop-tester` attaches to it in shared mode with a limit of 4
   contexts, and falls back to its own Chrome when the shared one is not
   available. The exclusive lock serializes cooperating dedicated Chrome launches;
   it does not serialize use of the shared Chrome. The watchdog counts fleet
