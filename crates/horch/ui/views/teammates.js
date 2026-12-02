@@ -58,15 +58,15 @@ const trendCell = roster => (value, row) => sparkline(row.trend, row.name, { ros
 const leaderColumns = roster => [
   { label: 'Teammate', value: row => row.name, html: drawerButton(roster) },
   { label: 'Invocations', value: row => row.count, format: integer, bar: true },
-  { label: 'Substituted', value: row => row.substituted, format: integer },
-  { label: 'Refused', value: row => row.refused, format: integer },
-  { label: 'Launch failed', value: row => row.launch_failed, format: integer },
+  { label: 'Substituted', value: row => row.substituted, format: integer, bar: true },
+  { label: 'Refused', value: row => row.refused, format: integer, bar: true },
+  { label: 'Launch failed', value: row => row.launch_failed, format: integer, bar: true },
   { label: 'Tokens', value: row => row.tokens, format: integer, bar: true },
   { label: 'Cost', value: row => row.cost_usd, format: costText, bar: true },
-  { label: 'Cost share', value: row => row.share, format: percent, tip: 'Teammate cost divided by the total cost in the selection' },
-  { label: 'Cost / DONE', value: row => row.cost_per_done, format: money },
-  { label: 'Cache hit', value: row => row.cache_hit, format: percent },
-  { label: 'Median min', value: row => row.median_minutes, format: medianText },
+  { label: 'Cost share', value: row => row.share, format: percent, bar: true, tip: 'Teammate cost divided by the total cost in the selection' },
+  { label: 'Cost / DONE', value: row => row.cost_per_done, format: money, bar: true },
+  { label: 'Cache hit', value: row => row.cache_hit, format: percent, bar: true },
+  { label: 'Median min', value: row => row.median_minutes, format: medianText, bar: true },
   { label: 'Trend', value: row => row.trend.at(-1) ?? 0, html: trendCell(roster) }
 ];
 

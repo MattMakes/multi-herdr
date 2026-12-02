@@ -308,3 +308,8 @@ test('a teammate with no invocations renders zero tiles and empty states', () =>
   assert.match(markup, /ghost/);
   assert.ok((markup.match(/No records in this selection/g) ?? []).length >= 4);
 });
+
+test('every numeric leaderboard column draws an in-cell bar', () => {
+  const row = rowOf(teammates.render(VIEW_DATA, fakeContext()), 'opus');
+  assert.equal((row.match(/class="cell-track"/g) ?? []).length, 10);
+});
