@@ -764,7 +764,10 @@ fn one_real_process_local_chrome_runs_without_horch_and_leaves_no_profile() {
 fn the_headless_shell_comes_from_horch_browser_binary() {
     let horch = Horch::new("echo /fleet/browser-bin/chrome-headless-shell");
     let found = headless_shell(&horch.path());
-    assert_eq!(found, Some(PathBuf::from("/fleet/browser-bin/chrome-headless-shell")));
+    assert_eq!(
+        found,
+        Some(PathBuf::from("/fleet/browser-bin/chrome-headless-shell"))
+    );
     assert_eq!(horch.calls(), "browser binary\n");
 }
 
