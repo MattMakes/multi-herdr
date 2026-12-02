@@ -180,6 +180,11 @@ fn push_mcp_args(cmd: &mut Command, env: &LaunchEnv, teammate: &Teammate) {
 
 fn mcp_servers_config(env: &LaunchEnv, teammate: &Teammate) -> String {
     let mut servers = teammate.mcp_servers.clone().unwrap_or_default();
+    for server in servers.values_mut() {
+        if server.get("command").and_then(|c| c.as_str()) == Some("horch") {
+            server["command"] = json!(env.horch_exe);
+        }
+    }
     if teammate.worker_channel {
         servers.insert(
             "horch".into(),
@@ -2469,6 +2474,36 @@ mod tests {
             ]
         );
         assert!(settings > rest.iter().position(|x| x == "--plugin-dir").unwrap());
+    }
+
+    #[test]
+    fn mcp_server_command_horch_resolves_to_horch_exe() {
+        let mut env = LaunchEnv::for_test();
+        env.horch_exe = PathBuf::from("/opt/fleet/bin/horch");
+        let mut t = quiet("m");
+        t.mcp_servers = Some(
+            [
+                (
+                    "playwright".to_string(),
+                    json!({"command": "horch", "args": ["browser", "mcp", "playwright"]}),
+                ),
+                (
+                    "other".to_string(),
+                    json!({"command": "npx", "args": ["-y", "pkg"]}),
+                ),
+            ]
+            .into(),
+        );
+        let config: serde_json::Value =
+            serde_json::from_str(&mcp_servers_config(&env, &t)).unwrap();
+        assert_eq!(
+            config["mcpServers"]["playwright"],
+            json!({"command": "/opt/fleet/bin/horch", "args": ["browser", "mcp", "playwright"]})
+        );
+        assert_eq!(
+            config["mcpServers"]["other"],
+            json!({"command": "npx", "args": ["-y", "pkg"]})
+        );
     }
 
     #[test]

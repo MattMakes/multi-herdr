@@ -2,8 +2,8 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { constants, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -452,6 +452,7 @@ async function stopChrome(browser) {
   await killMain(browser.proc);
   await helpersGone(helpers);
   rmSync(browser.userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  liveBrowsers.delete(browser);
 }
 
 const isStartTimeout = (e) => e instanceof ChromeStartTimeout;
@@ -463,12 +464,49 @@ async function abortLaunch(browser, tries, e) {
   return isStartTimeout(e) && tries > 1 ? launchChrome(tries - 1) : Promise.reject(e);
 }
 
+const liveBrowsers = new Set();
+
 function spawnChrome() {
-  const binary = chromePath();
-  check(existsSync(binary), `Chrome not found at ${binary}. Set CHROME_PATH or install Google Chrome.`, UsageError);
   const userDataDir = mkdtempSync(join(tmpdir(), "video-qa-text-audit-chrome-"));
-  const proc = spawn(binary, chromeArgs(userDataDir), { stdio: ["ignore", "ignore", "pipe"] });
-  return { proc, userDataDir, ws: null };
+  const proc = spawn(chromePath(), chromeArgs(userDataDir), { stdio: ["ignore", "ignore", "pipe"], detached: true });
+  const browser = { proc, userDataDir, ws: null };
+  liveBrowsers.add(browser);
+  return browser;
+}
+
+function killOnExit(browser) {
+  spawnSync("kill", ["-KILL", "--", `-${browser.proc.pid}`]);
+  rmSync(browser.userDataDir, { recursive: true, force: true });
+}
+
+const cleanupOnExit = () => liveBrowsers.forEach(killOnExit);
+const exitOnSignal = (signal) => process.exit(128 + constants.signals[signal]);
+
+const ACQUIRED = "ACQUIRED\n";
+const LOCK_ARGS = ["browser", "run-exclusive", "--hold"];
+
+const lockData = (st, ok) => (chunk) => (st.out += chunk).includes(ACQUIRED) && ok(st.lock);
+const onLockError = (ok, no) => (e) => (e.code === "ENOENT" ? ok(null) : no(e));
+
+function runUnlocked(ok, code) {
+  console.error(`text_audit: horch browser run-exclusive --hold exited ${code} before ACQUIRED; Chrome starts without the machine-wide lock`);
+  ok(null);
+}
+
+const onLockExit = (st, ok) => (code) => st.out.includes(ACQUIRED) || runUnlocked(ok, code);
+
+function acquireLock() {
+  const lock = spawn("horch", LOCK_ARGS, { stdio: ["pipe", "pipe", "ignore"] });
+  const st = { lock, out: "" }, got = Promise.withResolvers();
+  lock.stdout.on("data", lockData(st, got.resolve));
+  lock.on("error", onLockError(got.resolve, got.reject));
+  lock.on("exit", onLockExit(st, got.resolve));
+  return got.promise;
+}
+
+function releaseLock(lock) {
+  lock?.stdin.end();
+  return lock && running(lock) ? once(lock, "exit") : undefined;
 }
 
 async function connect(browser) {
@@ -490,7 +528,8 @@ async function evaluate(cdp, sessionId, expression) {
   return d ? fail(`page script failed: ${d.exception?.description ?? d.text}`) : res.result.value;
 }
 
-const sceneUrl = (target) => (/^[a-z][a-z0-9+.-]*:/i.test(target) ? target : pathToFileURL(resolve(target)).href);
+const isUrl = (target) => /^[a-z][a-z0-9+.-]*:/i.test(target);
+const sceneUrl = (target) => (isUrl(target) ? target : pathToFileURL(resolve(target)).href);
 const isSet = (v) => v !== undefined && v !== null;
 const pick = (...values) => values.find(isSet);
 const isPage = (t) => t.type === "page";
@@ -565,9 +604,15 @@ function report(opts, { frame, samples }, findings) {
   };
 }
 
-export async function auditScene(opts) {
+async function sampleWithChrome(opts) {
   const browser = await launchChrome();
-  const run = await sampleScene(browser.cdp, opts).finally(stopper(browser));
+  return sampleScene(browser.cdp, opts).finally(stopper(browser));
+}
+
+export async function auditScene(opts) {
+  check(existsSync(chromePath()), `Chrome not found at ${chromePath()}. Set CHROME_PATH or install Google Chrome.`, UsageError);
+  const lock = await acquireLock();
+  const run = await sampleWithChrome(opts).finally(() => releaseLock(lock));
   const { width, height } = run.frame;
   return report(opts, run, audit(run.samples, { width, height, step: opts.step, minPhonePx: opts.minPhonePx }));
 }
@@ -620,6 +665,69 @@ function testNoChrome() {
   check(res.stderr.includes("Chrome not found"), `stderr names the missing Chrome: ${res.stderr}`);
 }
 
+const HORCH_STUB = `#!/bin/sh
+echo "lock $*" >> "$HORCH_STUB_LOG"
+sleep 1
+echo acquired >> "$HORCH_STUB_LOG"
+echo ACQUIRED
+cat > /dev/null
+echo released >> "$HORCH_STUB_LOG"
+`;
+const CHROME_STUB = `#!/bin/sh
+echo "chrome $$ $*" >> "$HORCH_STUB_LOG"
+exec sleep 30
+`;
+
+function writeStubs() {
+  const stubs = mkdtempSync(join(tmpdir(), "text-audit-stubs-"));
+  writeFileSync(join(stubs, "horch"), HORCH_STUB, { mode: 0o755 });
+  writeFileSync(join(stubs, "chrome"), CHROME_STUB, { mode: 0o755 });
+  return stubs;
+}
+
+const readLog = (log) => (existsSync(log) ? readFileSync(log, "utf8") : "");
+const retryLog = (log, text, tries) => () => untilLogHas(log, text, tries - 1);
+
+async function untilLogHas(log, text, tries = 500) {
+  const found = readLog(log).includes(text);
+  return found || tries === 0 ? found : sleep(20).then(retryLog(log, text, tries));
+}
+
+const firstWord = (line) => line.split(" ")[0];
+const processGone = (pid) => spawnSync("kill", ["-0", pid]).status !== 0;
+const CHROME_LINE = /^chrome (\d+) .*--user-data-dir=(\S+)/m;
+
+async function signalRun(stubs, log) {
+  const env = { ...process.env, PATH: `${stubs}:${process.env.PATH}`, CHROME_PATH: join(stubs, "chrome"), HORCH_STUB_LOG: log };
+  const child = spawn(process.execPath, [SELF, "--scene", join(FIXTURES, "clean.html")], { env, stdio: "ignore" });
+  const exited = once(child, "exit");
+  await untilLogHas(log, "chrome ");
+  child.kill("SIGTERM");
+  const [code] = await exited;
+  await untilLogHas(log, "released");
+  return code;
+}
+
+function checkLockOrder(text) {
+  assertEq(text.split("\n")[0], "lock browser run-exclusive --hold", "lock command");
+  assertEq(text.trim().split("\n").map(firstWord).join(","), "lock,acquired,chrome,released", "lock and Chrome order");
+}
+
+function checkSignalCleanup(text, code) {
+  const [, pid = "0", profile = ""] = CHROME_LINE.exec(text) ?? [];
+  assertEq(code, 143, "exit code after SIGTERM");
+  check(processGone(pid), `Chrome ${pid} still runs after SIGTERM`);
+  check(profile !== "" && !existsSync(profile), `Chrome profile ${profile} remains after SIGTERM`);
+}
+
+async function testLockAndSignal() {
+  const stubs = writeStubs(), log = join(stubs, "log");
+  const code = await signalRun(stubs, log), text = readLog(log);
+  rmSync(stubs, { recursive: true, force: true });
+  checkLockOrder(text);
+  checkSignalCleanup(text, code);
+}
+
 const FIXTURE_CASES = [
   ["fail-four.html", ["overlap", "placeholder", "too_short", "too_small"]],
   ["fail-position.html", ["off_frame", "safe_zone"]],
@@ -645,7 +753,8 @@ const notOk = (line) => line.startsWith("not ok");
 
 async function selfTest() {
   const fixtures = existsSync(chromePath()) ? FIXTURE_CASES.map(fixtureTest) : skipFixtures();
-  const tests = [["rules on synthetic samples", testUnits], ["exit 2 without Chrome", testNoChrome], ...fixtures];
+  const tests = [["rules on synthetic samples", testUnits], ["exit 2 without Chrome", testNoChrome],
+    ["Chrome starts after ACQUIRED, SIGTERM cleans up", testLockAndSignal], ...fixtures];
   const lines = [];
   await tests.reduce((prev, test) => prev.then(() => runTest(test)).then(pusher(lines)), Promise.resolve());
   const failed = lines.filter(notOk).length;
@@ -672,8 +781,6 @@ function cliOptions(argv) {
   });
   return values;
 }
-
-const isUrl = (target) => /^[a-z][a-z0-9+.-]*:/i.test(target);
 
 function auditOptions(v) {
   check(v.scene, `--scene is required\n${HELP}`, UsageError);
@@ -713,4 +820,11 @@ function die(e) {
 
 const exitWith = (code) => process.exit(code);
 const isEntry = Boolean(process.argv[1]) && resolve(process.argv[1]) === SELF;
+function installCleanup() {
+  process.on("exit", cleanupOnExit);
+  process.on("SIGTERM", exitOnSignal);
+  process.on("SIGINT", exitOnSignal);
+}
+
+if (isEntry) installCleanup();
 if (isEntry) Promise.resolve().then(main).then(exitWith, die);

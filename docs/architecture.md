@@ -65,6 +65,7 @@ open first.
 | `review` | the operator review: the notes file, the blob hash, the slug, target and round resolver, and the key state machine | `crates/horch-core/src/review/notes.rs`, `crates/horch-core/src/review/session/mod.rs` |
 | `taskledger` | the SQLite task ledger (`horch ledger`): runs, tasks, claims, workers, the watchdog, the finish steps, deterministic stop, the import of old JSON ledgers, the worktree triage of parked worktrees (`taskledger/triage/`) | `crates/horch-core/src/taskledger/mod.rs`, `crates/horch-core/src/taskledger/finish/mod.rs` |
 | `compaction` | context windows, thresholds, row states and the compaction job | `crates/horch-core/src/compaction/policy.rs`, `crates/horch-core/src/compaction/job.rs` |
+| `browser` | the one shared headless Chrome of the machine: `<state root>/browser/`, the `BrowserRuntime` seam, start and verification, status | `crates/horch-core/src/browser/endpoint.rs`, `crates/horch-core/src/browser/mod.rs` |
 | `workspace` | the `PaneHost` handle (`herdr` and `hc` + `herdr-app` clients), bounded CLI command runner, spawn placement, layout, tiling and balancing | `crates/horch-core/src/workspace/host.rs`, `crates/horch-core/src/workspace/herdr.rs`, `crates/horch-core/src/workspace/hc.rs`, `crates/horch-core/src/workspace/exec.rs`, `crates/horch-core/src/workspace/place.rs`, `crates/horch-core/src/workspace/tile.rs` |
 | `telemetry` | live per-pane token telemetry and the collector | `crates/horch-core/src/telemetry/collect.rs`, `crates/horch-core/src/telemetry/readers.rs` |
 | `usage` | what a run cost, read back from each harness's own records | `crates/horch-core/src/usage.rs` |
@@ -85,6 +86,7 @@ in `harness/capabilities.rs`.
 |---|---|
 | `agentlist.rs` | `horch agent-list` |
 | `balancecmd.rs` | `horch balance` |
+| `browser.rs` | `horch browser endpoint`, `status` (the shared headless Chrome) |
 | `channel.rs` | `horch channel serve` (hidden; the worker-report channel relay, an MCP stdio server) |
 | `compact.rs` | `horch compact` |
 | `context.rs` | `horch context` |
@@ -137,6 +139,7 @@ environment), `crates/horch/src/exit.rs` (exit codes), `crates/horch/src/output.
 | task ledger | `$HORCH_LEDGER_DB`, else `~/.horch/ledger.sqlite3`, 1 file per machine | `taskledger/store.rs` `default_path` |
 | skill bundles per launch | `<state root>/skill-bundles/<execution id>/` | `skills.rs`, `harness/launch.rs` |
 | marketplace skills (data root) | `$HORCH_DATA_DIR`, else `${XDG_DATA_HOME:-~/.local/share}/horch/` | `runtime/paths.rs` `data_root` |
+| shared headless Chrome | `<state root>/browser/` (layout below) | `browser/mod.rs`, `cmd/browser.rs` |
 
 `horch ledger legacy path` prints the old JSON session ledger path for the current project.
 `horch ledger path` prints the task ledger path.
@@ -151,6 +154,39 @@ So every horch process in a fleet gets the spawner's data root this way:
   `run`, through `PaneShell::command_line_with_env`). The brief carries no
   `data_root` field. `horch worker` and its agent inherit the variable. See
   [command-flow.md](command-flow.md), section 2.
+
+## Shared headless Chrome state
+
+One headless Chrome serves the whole machine. Its state lives in
+`<state root>/browser/` (`browser/mod.rs`):
+
+| path | what |
+|---|---|
+| `profile/` | the Chrome user-data folder |
+| `start.lock` | serializes the start of Chrome |
+| `supervisor.lock` | 1 idle-stop supervisor at a time |
+| `exclusive.lock` | held by `horch browser run-exclusive`, so that 1 command at a time starts its own Chrome |
+| `state.json` | pid and endpoint of the running Chrome |
+| `activity` | the time of the last client use, which the supervisor reads |
+| `chrome.log`, `supervisor.log` | output of Chrome and of the supervisor |
+
+`HORCH_STATE_DIR` moves this folder, so tests use their own Chrome. The
+state sweep (`sweep.rs`) leaves `browser/` untouched.
+
+The `horch browser` commands (`cmd/browser.rs`):
+
+- `endpoint` prints the WebSocket URL, and starts Chrome when none answers.
+- `status` starts nothing. It shows health, pages, contexts, idle time and
+  the count of fleet Chrome processes by family, with the limit. `status --json` prints the same data
+  for a script.
+- `stop` stops Chrome and its supervisor. It succeeds when Chrome is not
+  running.
+- `run-exclusive -- <command>` runs a command that starts its own Chrome
+  while it holds `exclusive.lock`. `--hold` keeps the lock until stdin
+  closes. It sets `HORCH_EXCLUSIVE_HELD` in the child. A nested
+  `run-exclusive` call sees that variable, prints a message and exits 2.
+- `mcp <server>` runs the Playwright or the Chrome DevTools MCP server on
+  stdio, attached to the shared Chrome.
 
 ## How teammates and skills get into the binary
 

@@ -75,6 +75,9 @@ pub fn find_chrome(explicit: Option<&Path>) -> Option<PathBuf> {
     None
 }
 
+pub const NO_CHROME: &str =
+    "no Chromium found; install Google Chrome or Chromium, or pass --chrome <FILE>";
+
 fn chrome_command(executable: &Path, config: &BrowserConfig, profile: &Path) -> Command {
     let mut command = Command::new(executable);
     command
@@ -202,10 +205,8 @@ pub struct ChromeProcess {
 
 impl ChromeProcess {
     pub fn launch(config: &BrowserConfig) -> Result<ChromeProcess, String> {
-        let executable = find_chrome(config.chrome.as_deref()).ok_or_else(|| {
-            "no Chromium found; install Google Chrome or Chromium, or pass --chrome <FILE>"
-                .to_string()
-        })?;
+        let executable =
+            find_chrome(config.chrome.as_deref()).ok_or_else(|| NO_CHROME.to_string())?;
         launch_within(&executable, config, LAUNCH_LIMIT)
     }
 
@@ -227,6 +228,10 @@ impl ChromeProcess {
             websocket_url: String::new(),
         };
         Ok((process, stderr_lines(stderr)))
+    }
+
+    pub fn is_running(&mut self) -> bool {
+        !self.wait_for_exit(Duration::ZERO)
     }
 
     pub fn wait_for_exit(&mut self, timeout: Duration) -> bool {

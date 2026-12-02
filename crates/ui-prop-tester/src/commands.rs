@@ -1,9 +1,11 @@
+use crate::browser::shared_local::SharedLocal;
 use crate::cli::{BrowserCommand, Cli, Command, TerminalCommand};
 use crate::driver::{DriverFactory, DriverKind};
 use crate::engine::{self, Target};
 use crate::{fuzz, inspect, shrink, trace_cmd, Io};
 
 pub fn dispatch(cli: Cli, io: &mut Io<'_>, drivers: &dyn DriverFactory) -> i32 {
+    let _shared_local = SharedLocal::process_wide().guard();
     match cli.command {
         Command::Trace(args) => trace_cmd::run(&args, io),
         Command::Browser(BrowserCommand::Inspect(args)) => inspect::run(&args, io),

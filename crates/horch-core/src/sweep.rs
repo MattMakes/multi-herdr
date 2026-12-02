@@ -454,7 +454,8 @@ impl Scanner<'_> {
             };
             let name = entry.file_name().to_string_lossy().into_owned();
             if kind.is_dir() {
-                if depth == 0 && matches!(name.as_str(), "skill-bundles" | "codex-home") {
+                if depth == 0 && matches!(name.as_str(), "skill-bundles" | "codex-home" | "browser")
+                {
                     continue;
                 }
                 self.temp_files(&path, depth + 1);

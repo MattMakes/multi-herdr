@@ -11,6 +11,7 @@ use super::bins::{BinOverrides, HarnessBins};
 use super::fault::Faults;
 use super::paths::{nonempty_path, Paths};
 use super::process;
+use crate::browser::exclusive::HELD_ENV;
 use crate::execution::TilingMode;
 use crate::ids::{PaneId, WorkspaceId};
 
@@ -114,6 +115,7 @@ pub struct Bins {
     pub horch_exe: PathBuf,
     pub harness: HarnessBins,
     pub overrides: BinOverrides,
+    pub chrome: Option<PathBuf>,
 }
 
 impl Bins {
@@ -142,6 +144,33 @@ pub struct Settings {
     pub update_timeout: Duration,
     pub update_cooldown_days: u32,
     pub faults: Faults,
+    pub browser: BrowserSettings,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrowserSettings {
+    pub idle_timeout: Duration,
+    pub poll: Duration,
+    pub guard_limit: usize,
+    pub mcp_npx: Option<PathBuf>,
+    pub exclusive_held: bool,
+}
+
+impl BrowserSettings {
+    fn from_env(env: &dyn EnvSource) -> BrowserSettings {
+        let number = |key: &str| env.var(key).and_then(|v| v.trim().parse::<u64>().ok());
+        BrowserSettings {
+            idle_timeout: Duration::from_secs(
+                number("HORCH_BROWSER_IDLE_TIMEOUT_SECS").unwrap_or(600),
+            ),
+            poll: Duration::from_millis(number("HORCH_BROWSER_POLL_MS").unwrap_or(15_000)),
+            guard_limit: number("HORCH_BROWSER_GUARD_LIMIT")
+                .and_then(|n| usize::try_from(n).ok())
+                .unwrap_or(3),
+            mcp_npx: nonempty_path(env, "HORCH_BROWSER_MCP_NPX"),
+            exclusive_held: env.var_os(HELD_ENV).is_some_and(|value| value == "1"),
+        }
+    }
 }
 
 pub(crate) const DEFAULT_UPDATE_TIMEOUT: Duration = Duration::from_millis(180_000);
@@ -313,6 +342,7 @@ impl RuntimeContext {
             ),
             current_exe,
             overrides,
+            chrome: nonempty_path(env, "HORCH_CHROME_BIN"),
         };
 
         let raw_now = env.var("HORCH_NOW").filter(|s| !s.trim().is_empty());
@@ -346,6 +376,7 @@ impl RuntimeContext {
                 .and_then(|days| days.trim().parse::<u32>().ok())
                 .unwrap_or(crate::harness::cooldown::DEFAULT_DAYS),
             faults: Faults::parse(env.var("HORCH_FAULT").as_deref()),
+            browser: BrowserSettings::from_env(env),
         };
 
         Ok(RuntimeContext {
@@ -371,6 +402,16 @@ impl RuntimeContext {
             self.inherited.path.as_deref(),
             self.inherited.pathext.as_deref(),
         );
+    }
+
+    pub(crate) fn chrome_bin(&self) -> Option<PathBuf> {
+        let local_app_data = self.inherited.local_app_data.as_deref();
+        super::bins::chrome_bin(
+            self.bins.chrome.as_deref(),
+            &super::bins::chrome_installs(&self.paths.home, local_app_data),
+            self.inherited.path.as_deref(),
+            self.inherited.pathext.as_deref(),
+        )
     }
 
     pub fn prepend_own_dir_to_path(&mut self) -> Option<OsString> {

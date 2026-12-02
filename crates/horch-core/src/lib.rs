@@ -1,5 +1,6 @@
 #![warn(unreachable_pub)]
 
+pub mod browser;
 pub mod clock;
 pub mod compaction;
 pub mod digest;
