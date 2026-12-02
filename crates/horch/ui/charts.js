@@ -768,7 +768,7 @@ function burnMarks(burn, frame) {
 function drawBurn(burn) {
   const frame = burnFrame(burn.window, burn.now);
   const drawing = burnGrid(frame) + idealLine(frame) + burnMarks(burn, frame);
-  return scroll(svg(`${burn.pool} ${burn.window.name} quota burn-down`, 640, 196, drawing));
+  return scroll(svg(`${burn.pool} ${burn.label ?? burn.window.name} quota burn-down`, 640, 196, drawing));
 }
 
 export const burnChart = burn => burn.window.minutes > 0 ? drawBurn(burn) : emptyState();

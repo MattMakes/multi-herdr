@@ -94,7 +94,7 @@ const LEGEND = [['accent', 'Actual'], ['muted', 'Ideal'], ['tight', 'Forecast']]
 const legendItem = ([color, name]) => `<span><i class="swatch swatch-${color}"></i>${name}</span>`;
 const windowLegend = window => `<div class="lineup note">${LEGEND.map(legendItem).join('')}<span>Resets ${esc(resetText(window))}</span></div>`;
 const windowHead = window => `<div class="section-head"><h3>${esc(windowLabel(window))} window</h3><span class="meta">${probeMeta(window)}</span></div>`;
-const burnOf = (window, { pool, data }) => burnChart({ pool, window, entries: data.history?.entries ?? [], now: data.now });
+const burnOf = (window, { pool, data }) => burnChart({ pool, window, label: nameOf(window), entries: data.history?.entries ?? [], now: data.now });
 
 const windowCard = (window, i, context) =>
   `<article class="pool-window">${windowHead(window)}${windowStats(window, context.data.now)}${burnOf(window, context)}${windowLegend(window)}</article>`;
