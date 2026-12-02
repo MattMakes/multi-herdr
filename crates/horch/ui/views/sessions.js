@@ -124,7 +124,7 @@ const searchInput = data =>
   `<label>Search sessions<input type="search" data-action="search" value="${esc(data.query.q)}" placeholder="Role, model or task" aria-describedby="session-records-count"></label>`;
 
 const rangeText = ({ total, offset, rows }) => `Rows ${integer(offset + 1)}–${integer(offset + rows.length)} of ${integer(total)}`;
-const countText = records => records.total ? rangeText(records) : 'No matching sessions';
+const countText = records => records.total ? rangeText(records) : 'No sessions match this selection.';
 const pageButton = (name, label, offset, enabled) =>
   `<button data-action="page" data-page="${name}" data-offset="${offset}"${enabled ? '' : ' disabled'}>${label}</button>`;
 
@@ -139,14 +139,15 @@ const pager = (records, offset) =>
 
 const sessionAttrs = row => rowSession(row.record_id);
 const teammateBar = roster => row => colorClass(row.teammate, roster);
-const recordOptions = (query, roster) => ({ sort: query.sort, serverSorted: true, rowAttrs: sessionAttrs, barColor: teammateBar(roster), empty: 'No sessions match this selection.' });
+const recordOptions = (query, roster) => ({ sort: query.sort, serverSorted: true, rowAttrs: sessionAttrs, barColor: teammateBar(roster) });
 
 function recordsTable(records, query, ctx) {
   const columns = recordColumns(namesFor(ctx, records.rows), rosterOf(ctx));
   return table(RECORDS, columns, records.rows, recordOptions(query, rosterOf(ctx))).replaceAll(SORT_HOOK, SORT_ACTION);
 }
 
-const recordsBody = (data, ctx) => recordsTable(data.records, data.query, ctx) + pager(data.records, data.query.offset);
+const recordsPart = (data, ctx) => data.records.rows.length ? recordsTable(data.records, data.query, ctx) : '';
+const recordsBody = (data, ctx) => recordsPart(data, ctx) + pager(data.records, data.query.offset);
 const recordsNote = data => `${integer(data.records.total)} matching sessions · sorted and paged on the server`;
 
 const HEAD = { title: 'Sessions', intro: 'Follow each pane through the day and inspect its turns.' };

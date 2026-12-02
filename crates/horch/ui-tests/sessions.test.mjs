@@ -444,3 +444,9 @@ test('a session with no turns and no via renders empty charts', () => {
   assert.doesNotMatch(markup, /<dt>Via<\/dt>/);
   assert.ok((markup.match(/No records in this selection/g) ?? []).length >= 3);
 });
+
+test('an empty selection shows 1 empty message in the session records card', async () => {
+  const { view, ctx, data } = await loaded({ snapshot: { snapshot: { live: [] }, filter_options: {} } });
+  const card = view.render(data, ctx).split('Session records')[1] ?? '';
+  assert.equal((card.match(/No matching sessions|No sessions match this selection/g) ?? []).length, 1);
+});
