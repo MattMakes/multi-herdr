@@ -384,3 +384,8 @@ test('the explore heading shows the selected range', async () => {
   const html = await renderWith('?view=explore&from=2026-11-02T00:00:00Z&to=2026-12-01T18:00:00Z', { breakdown: PAIR });
   assert.match(html.split('<div class="stack">')[0], /Nov 2 – Dec 1 · UTC/);
 });
+
+test('the Export CSV button uses the outline style', async () => {
+  const html = await renderWith('?view=explore', { breakdown: PAIR });
+  assert.match(html, /<button data-action="export">Export CSV<\/button>/);
+});

@@ -34,10 +34,13 @@ export function sortRows(rows, columns, sort) {
 
 const tipAttr = tip => tip ? ` data-tip="${esc(tip)}"` : '';
 
-function header(column, index, { id, sort }) {
+const isNumeric = (column, rows) => rows.some(row => isNumber(column.value(row)));
+const numberClass = (column, rows) => isNumeric(column, rows) ? ' class="number"' : '';
+
+function header(column, index, { id, sort, rows }) {
   const direction = sort?.index === index ? sort.direction : 0;
   const button = `<button data-sort="${esc(id)}" data-index="${index}"${tipAttr(column.tip)}>${esc(column.label)}${ARROWS[direction] ?? ''}</button>`;
-  return `<th scope="col"${ARIA_SORT[direction] ?? ''}>${button}</th>`;
+  return `<th scope="col"${numberClass(column, rows)}${ARIA_SORT[direction] ?? ''}>${button}</th>`;
 }
 
 const maxOf = values => values.filter(Number.isFinite).reduce((max, value) => Math.max(max, value), 0);
@@ -70,7 +73,7 @@ const moreNote = (id, options, visible, ordered) => options.expandable && visibl
 function drawTable(id, columns, rows, options) {
   const ordered = options.serverSorted ? rows : sortRows(rows, columns, options.sort);
   const visible = ordered.slice(0, options.limit);
-  const head = render(columns, header, { id, sort: options.sort });
+  const head = render(columns, header, { id, sort: options.sort, rows: visible });
   const body = render(visible, bodyRow, { columns: columns.map(withCeiling(visible)), options });
   const scroller = `<div class="table-scroll" tabindex="0" role="region" aria-label="${esc(id)} table"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
   return scroller + moreNote(id, options, visible, ordered);

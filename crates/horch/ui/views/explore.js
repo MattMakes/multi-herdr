@@ -195,7 +195,7 @@ function controls(pivot) {
     selectTag('cols', 'Columns', columnsFor(pivot.metric, pivot.rows).map(dimensionChoice), pivot.cols),
     selectTag('bucket', 'Time bucket', BUCKETS, pivot.bucket, pivot.cols !== TIME)
   ];
-  return `<div class="lineup">${selects.join('')}<button class="primary" data-action="export">Export CSV</button></div>`;
+  return `<div class="lineup">${selects.join('')}<button data-action="export">Export CSV</button></div>`;
 }
 
 const plotButton = current => ([id, label]) => `<button data-action="plot" data-value="${id}" aria-pressed="${id === current}">${esc(label)}</button>`;

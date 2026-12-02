@@ -541,3 +541,9 @@ test('an empty chart uses the chart empty state', () => {
 test('an empty table keeps the plain empty note', () => {
   assert.match(tables.table('t', CLIP_COLUMNS, []), /<p class="note">/);
 });
+
+test('a numeric column header is right-aligned like its cells', () => {
+  const markup = tables.table('t', COLUMNS, ROWS);
+  const heads = [...markup.matchAll(/<th scope="col"([^>]*)>/g)].map(match => match[1]);
+  assert.deepEqual(heads, ['', ' class="number"']);
+});
