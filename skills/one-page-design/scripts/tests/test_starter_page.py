@@ -159,7 +159,6 @@ def write_stub(folder, name, body):
 
 
 def stub_path(test):
-    """Point PATH at a fresh empty folder for 1 test and return that folder."""
     tmp = tempfile.TemporaryDirectory()
     test.addCleanup(tmp.cleanup)
     folder = Path(tmp.name) / "bin"
