@@ -11,6 +11,7 @@ use crate::routing::policy::{self, Policy};
 use crate::routing::quota::{probe_due, quota_path, QuotaFile, QuotaView};
 use crate::routing::quota_override::{
     merge_overrides, OverrideChange, QuotaHistoryEntry, QuotaOverrides,
+    QUOTA_HISTORY_RETENTION_DAYS,
 };
 use crate::routing::quota_probe::{probe_all, ProbeBins};
 
@@ -221,6 +222,33 @@ pub fn append_quota_history(state_root: &Path, entries: &[QuotaHistoryEntry]) ->
             .with_context(|| format!("appending to {}", path.display()))?;
     }
     Ok(())
+}
+
+pub fn prune_quota_history(state_root: &Path, now: DateTime<Utc>) -> Result<usize> {
+    let dir = crate::telemetry::dir(state_root);
+    let cutoff = (now - chrono::Duration::days(QUOTA_HISTORY_RETENTION_DAYS)).date_naive();
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", dir.display())),
+    };
+    let old: Vec<PathBuf> = (entries.flatten())
+        .filter(|e| history_month_end(&e.file_name()).is_some_and(|end| end < cutoff))
+        .map(|e| e.path())
+        .collect();
+    for path in &old {
+        std::fs::remove_file(path).with_context(|| format!("removing {}", path.display()))?;
+    }
+    Ok(old.len())
+}
+
+fn history_month_end(name: &std::ffi::OsStr) -> Option<chrono::NaiveDate> {
+    let month = name
+        .to_str()?
+        .strip_prefix("quota-history-")?
+        .strip_suffix(".jsonl")?;
+    let first = chrono::NaiveDate::parse_from_str(&format!("{month}-01"), "%Y-%m-%d").ok()?;
+    first.checked_add_months(chrono::Months::new(1))?.pred_opt()
 }
 
 pub fn read_quota_history(state_root: &Path, month: &str) -> Result<Vec<QuotaHistoryEntry>> {

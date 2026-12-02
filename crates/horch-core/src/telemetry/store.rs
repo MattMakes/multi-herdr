@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Duration, Utc};
@@ -16,12 +17,23 @@ use crate::usage::{self, Price};
 
 pub type Key = (String, String, String);
 
+pub type SharedTable = Arc<RwLock<Table>>;
+
+pub fn read_table(table: &SharedTable) -> RwLockReadGuard<'_, Table> {
+    table.read().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn write_table(table: &SharedTable) -> RwLockWriteGuard<'_, Table> {
+    table.write().unwrap_or_else(PoisonError::into_inner)
+}
+
 #[derive(Debug, Default)]
 pub struct Store {
     dir: PathBuf,
     keys: HashSet<(u32, u32, Box<str>)>,
+    agents: Interner,
     sessions: Interner,
-    pub(crate) table: Table,
+    table: SharedTable,
     pub bytes_written: u64,
     retention_days: i64,
     oldest: String,
@@ -168,6 +180,14 @@ impl Table {
             t.push(e);
         }
         t
+    }
+
+    pub fn len(&self) -> usize {
+        self.kept.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.kept.is_empty()
     }
 
     pub fn earliest(&self) -> Option<&str> {
@@ -317,14 +337,17 @@ impl Store {
         let prices = usage::builtin_prices();
         let files = prune_event_files(dir, &oldest);
         let lines: usize = files.iter().map(|(_, path)| count_lines(path)).sum();
-        store.reserve(lines + lines / 8);
+        let mut table = Table::default();
+        store.keys.reserve(lines + lines / 8);
+        table.kept.reserve_exact(lines + lines / 8);
         for (_, path) in &files {
             for_each_event(path, &prices, |event| {
                 if store.insert_key(&event) {
-                    store.table.push(&event);
+                    table.push(&event);
                 }
             });
         }
+        store.table = Arc::new(RwLock::new(table));
         Ok(store)
     }
 
@@ -332,30 +355,28 @@ impl Store {
         &self.dir
     }
 
-    pub fn table(&self) -> &Table {
-        &self.table
+    pub fn table(&self) -> RwLockReadGuard<'_, Table> {
+        read_table(&self.table)
+    }
+
+    pub fn shared_table(&self) -> SharedTable {
+        Arc::clone(&self.table)
     }
 
     pub fn advance(&mut self, now: DateTime<Utc>) {
         self.oldest = oldest_date(now, self.retention_days);
     }
 
-    fn reserve(&mut self, n: usize) {
-        self.keys.reserve(n);
-        self.table.kept.reserve_exact(n);
-    }
-
     pub fn len(&self) -> usize {
-        self.table.kept.len()
+        self.table().len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.table.kept.is_empty()
+        self.table().is_empty()
     }
 
     pub fn contains(&self, key: &Key) -> bool {
-        let (Some(agent), Some(session)) =
-            (self.table.names.get(&key.0), self.sessions.get(&key.1))
+        let (Some(agent), Some(session)) = (self.agents.get(&key.0), self.sessions.get(&key.1))
         else {
             return false;
         };
@@ -368,22 +389,36 @@ impl Store {
     }
 
     fn insert_key(&mut self, e: &Event) -> bool {
-        let agent = self.table.names.id(&e.agent);
+        let agent = self.agents.id(&e.agent);
         let session = self.sessions.id(&e.session_id);
         self.keys
             .insert((agent, session, e.event_id.as_str().into()))
     }
 
     pub fn append(&mut self, events: Vec<Event>) -> Result<usize> {
-        let mut n = 0;
+        let mut written = Vec::new();
         for (path, batch) in self.group_new(events) {
-            self.bytes_written += write_batch(&path, &batch)?;
-            n += batch.len();
-            for e in &batch {
-                self.table.push(e);
+            match write_batch(&path, &batch) {
+                Ok(bytes) => self.bytes_written += bytes,
+                Err(e) => {
+                    self.push_all(&written);
+                    return Err(e);
+                }
             }
+            written.extend(batch);
         }
-        Ok(n)
+        self.push_all(&written);
+        Ok(written.len())
+    }
+
+    fn push_all(&self, events: &[Event]) {
+        if events.is_empty() {
+            return;
+        }
+        let mut table = write_table(&self.table);
+        for e in events {
+            table.push(e);
+        }
     }
 
     fn group_new(&mut self, events: Vec<Event>) -> BTreeMap<PathBuf, Vec<Event>> {
@@ -843,12 +878,12 @@ mod tests {
                 })
                 .collect()
         };
-        assert_eq!(resolved(&s.table), resolved(&Table::from_events(&all)));
+        assert_eq!(resolved(&s.table()), resolved(&Table::from_events(&all)));
         assert!(all.iter().all(|e| s.contains(&e.key())));
         assert_eq!(s.keys.len(), 80);
 
         let lines = 81;
-        let (cap, at) = (s.table.kept.capacity(), s.table.kept.as_ptr());
+        let (cap, at) = (s.table().kept.capacity(), s.table().kept.as_ptr());
         assert_eq!(cap, lines + lines / 8);
         let more: Vec<Event> = (80..80 + lines / 8)
             .map(|i| {
@@ -862,7 +897,11 @@ mod tests {
             })
             .collect();
         assert_eq!(s.append(more).unwrap(), lines / 8);
-        assert_eq!(s.table.kept.as_ptr(), at, "the table moved to a new block");
+        assert_eq!(
+            s.table().kept.as_ptr(),
+            at,
+            "the table moved to a new block"
+        );
     }
 
     #[test]
@@ -1046,7 +1085,7 @@ mod tests {
         assert_eq!(cost("kept"), Some(0.5), "the stored price is kept");
         assert_eq!(cost("unknown"), None, "unpriced, not $0");
         let opened = Store::open(tmp.path(), now(), 35).unwrap();
-        let costs: Vec<Option<f64>> = opened.table.kept.iter().map(|k| k.cost).collect();
+        let costs: Vec<Option<f64>> = opened.table().kept.iter().map(|k| k.cost).collect();
         assert_eq!(costs, vec![want, Some(0.5), None]);
     }
 

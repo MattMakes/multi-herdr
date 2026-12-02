@@ -1,5 +1,6 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Instant;
 
 use anyhow::{Context, Result};
@@ -9,8 +10,8 @@ use serde::{Deserialize, Serialize};
 use super::cursor::Cursor;
 use super::invocations::{self, Invocation, InvocationTail};
 use super::readers::{self, Cursors, Located, Polled, Unreadable};
-use super::store::{self, GroupSums, Kept, Rollup, Store, Table, UnpricedRow};
-use super::timing::TickTiming;
+use super::store::{self, GroupSums, Kept, Rollup, SharedTable, Store, Table, UnpricedRow};
+use super::timing::{TickSample, TickTiming};
 use super::{Event, Observation, QuotaSignal, TokenClasses, Unread};
 use crate::clock;
 use crate::execution::legacy::{Record, KIND_ORCHESTRATOR};
@@ -18,8 +19,9 @@ use crate::execution::model::ExecutionStatus;
 use crate::execution::store as execution_store;
 use crate::routing::policy::Policy;
 use crate::routing::quota::{self, Assessment, QuotaFile, QuotaView};
+use crate::routing::quota_override::{measured_history, merge_overrides, QuotaOverrides};
 use crate::routing::quota_probe::{self, ProbeBins};
-use crate::routing::snapshot::QuotaEnv;
+use crate::routing::snapshot::{self, QuotaEnv};
 use crate::usage::{self, Locations, Price};
 
 pub fn read_ledgers(state_root: &Path) -> Vec<Record> {
@@ -49,6 +51,67 @@ pub enum Probing {
     Never,
     Scheduled,
     OnDemand,
+    Forced,
+}
+
+impl Probing {
+    fn due(self, file: &QuotaFile, now: DateTime<Utc>, policy: &Policy) -> bool {
+        match self {
+            Probing::Never => false,
+            Probing::Scheduled => quota::probe_due(file, now, policy.probe_interval_min),
+            Probing::OnDemand => quota::probe_due(file, now, policy.probe_on_demand_age_min),
+            Probing::Forced => true,
+        }
+    }
+}
+
+pub const TICK_SAMPLES: usize = 180;
+
+pub type SharedHandle = Arc<RwLock<SharedState>>;
+
+#[derive(Debug)]
+pub struct SharedState {
+    pub snapshot: Arc<Snapshot>,
+    pub overrides: QuotaOverrides,
+    pub table: SharedTable,
+    pub records: Vec<Record>,
+    pub invocations: Vec<Invocation>,
+    pub invocations_complete_since: Option<String>,
+    pub tick_count: u64,
+    pub tick_samples: VecDeque<TickSample>,
+    pub last_error: Option<String>,
+    pub policy: Policy,
+}
+
+impl SharedState {
+    fn new(table: SharedTable, policy: Policy) -> SharedState {
+        SharedState {
+            snapshot: Arc::default(),
+            overrides: QuotaOverrides::default(),
+            table,
+            records: Vec::new(),
+            invocations: Vec::new(),
+            invocations_complete_since: None,
+            tick_count: 0,
+            tick_samples: VecDeque::with_capacity(TICK_SAMPLES),
+            last_error: None,
+            policy,
+        }
+    }
+
+    fn add_sample(&mut self, sample: TickSample) {
+        self.tick_count += 1;
+        if self.tick_samples.len() == TICK_SAMPLES {
+            self.tick_samples.pop_front();
+        }
+        self.tick_samples.push_back(sample);
+    }
+}
+
+struct Ticked {
+    records: Vec<Record>,
+    snapshot: Snapshot,
+    invocations: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -162,6 +225,8 @@ pub struct Collector {
     invocations: InvocationTail,
     invocations_complete_since: Option<String>,
     invocations_started: bool,
+    overrides: QuotaOverrides,
+    shared: SharedHandle,
 }
 
 impl Collector {
@@ -228,6 +293,7 @@ impl Collector {
         let dir = super::dir(state_root);
         let store = Store::open(&dir, now, policy.retention_days)?;
         let cursors = store::load_cursors(&dir);
+        let shared = SharedState::new(store.shared_table(), policy.clone());
         Ok(Collector {
             state_root: state_root.to_path_buf(),
             bins: ProbeBins {
@@ -263,7 +329,13 @@ impl Collector {
             invocations: InvocationTail::default(),
             invocations_complete_since: None,
             invocations_started: false,
+            overrides: QuotaOverrides::default(),
+            shared: Arc::new(RwLock::new(shared)),
         })
+    }
+
+    pub fn shared(&self) -> SharedHandle {
+        Arc::clone(&self.shared)
     }
 
     pub fn invocations(&self) -> &[Invocation] {
@@ -291,10 +363,13 @@ impl Collector {
         )
     }
 
-    fn start_invocations(&mut self, records: &[Record], now: DateTime<Utc>) {
+    fn start_up(&mut self, records: &[Record], now: DateTime<Utc>) {
         if self.holds_lock() {
             if let Err(e) = invocations::prune(&self.state_root, now) {
                 eprintln!("horch: warning: could not prune invocations: {e:#}");
+            }
+            if let Err(e) = snapshot::prune_quota_history(&self.state_root, now) {
+                eprintln!("horch: warning: could not prune the quota history: {e:#}");
             }
             let days = self.policy.retention_days;
             if let Err(e) = invocations::backfill(&self.state_root, records, now, days) {
@@ -305,12 +380,13 @@ impl Collector {
             invocations::read_backfill(&self.state_root).map(|m| m.complete_since);
     }
 
-    fn tick_invocations(&mut self, records: &[Record], now: DateTime<Utc>) {
-        if !self.invocations_started {
+    fn tick_invocations(&mut self, records: &[Record], now: DateTime<Utc>) -> bool {
+        let first = !self.invocations_started;
+        if first {
             self.invocations_started = true;
-            self.start_invocations(records, now);
+            self.start_up(records, now);
         }
-        self.invocations.tick(&self.state_root, now);
+        self.invocations.tick(&self.state_root, now) || first
     }
 
     pub(crate) fn with_faults(mut self, faults: &crate::runtime::Faults) -> Collector {
@@ -336,7 +412,7 @@ impl Collector {
     }
 
     pub fn project_rollups(&self, project: &str, now: DateTime<Utc>) -> BTreeMap<String, Rollup> {
-        let index = &self.store.table;
+        let index = &*self.store.table();
         let records = self.merged();
         let mut fold = RollupFold::new(index, &done_ids(&records), now);
         if let Some(id) = index.names.get(project) {
@@ -364,24 +440,75 @@ impl Collector {
     }
 
     pub fn tick(&mut self, now: DateTime<Utc>) -> Result<Snapshot> {
+        self.tick_with_probe(now, false)
+    }
+
+    pub fn tick_with_probe(&mut self, now: DateTime<Utc>, force_probe: bool) -> Result<Snapshot> {
         self.timing = TickTiming::default();
         let start = Instant::now();
-        self.refresh_ledgers();
-        let merged = self.merged();
-        let records: Vec<&Record> = merged.iter().collect();
-        self.timing.lap("ledgers", start);
-        let invocations_start = Instant::now();
-        self.tick_invocations(&merged, now);
-        self.timing.lap("invocations", invocations_start);
-        let snapshot = self.tick_on(&records, now);
+        let ticked = self.tick_steps(now, force_probe);
         self.timing.total = start.elapsed();
         if self.print_timing {
             eprintln!("{}", self.timing.line());
         }
-        snapshot
+        self.publish(now, ticked)
     }
 
-    fn tick_on(&mut self, records: &[&Record], now: DateTime<Utc>) -> Result<Snapshot> {
+    fn tick_steps(&mut self, now: DateTime<Utc>, force_probe: bool) -> Result<Ticked> {
+        let start = Instant::now();
+        self.refresh_ledgers();
+        let merged = self.merged();
+        let at = self.timing.lap("ledgers", start);
+        let invocations = self.tick_invocations(&merged, now);
+        self.timing.lap("invocations", at);
+        let records: Vec<&Record> = merged.iter().collect();
+        let probing = if force_probe {
+            Probing::Forced
+        } else {
+            self.probing
+        };
+        let snapshot = self.tick_on(&records, now, probing)?;
+        Ok(Ticked {
+            records: merged,
+            snapshot,
+            invocations,
+        })
+    }
+
+    fn publish(&mut self, now: DateTime<Utc>, ticked: Result<Ticked>) -> Result<Snapshot> {
+        let sample = self.timing.sample(clock::stamp(now));
+        let ticked = match ticked {
+            Ok(t) => t,
+            Err(e) => {
+                let mut shared = self.shared.write().unwrap_or_else(PoisonError::into_inner);
+                shared.add_sample(sample);
+                shared.last_error = Some(format!("{e:#}"));
+                return Err(e);
+            }
+        };
+        let snapshot = Arc::new(ticked.snapshot.clone());
+        let rows = ticked.invocations.then(|| self.invocations.rows().to_vec());
+        let since = self.invocations_complete_since.clone();
+        let overrides = std::mem::take(&mut self.overrides);
+        let mut shared = self.shared.write().unwrap_or_else(PoisonError::into_inner);
+        shared.add_sample(sample);
+        shared.last_error = None;
+        shared.snapshot = snapshot;
+        shared.records = ticked.records;
+        if let Some(rows) = rows {
+            shared.invocations = rows;
+        }
+        shared.invocations_complete_since = since;
+        shared.overrides = overrides;
+        Ok(ticked.snapshot)
+    }
+
+    fn tick_on(
+        &mut self,
+        records: &[&Record],
+        now: DateTime<Utc>,
+        probing: Probing,
+    ) -> Result<Snapshot> {
         let oldest = clock::stamp(now - Duration::days(self.policy.retention_days));
         self.store.advance(now);
         let batch = self.batch.max(1);
@@ -400,11 +527,11 @@ impl Collector {
         self.store_batch(pass.pending, pass.moved.then_some(true))?;
 
         let at = Instant::now();
-        let quota = self.update_quota(now, &pass.signals)?;
+        let quota = self.update_quota(now, &pass.signals, probing)?;
         let at = self.timing.lap("quota", at);
         let snapshot = build_indexed(
             records,
-            &self.store.table,
+            &self.store.table(),
             quota,
             pass.unread,
             now,
@@ -606,17 +733,33 @@ impl Collector {
         changed
     }
 
-    fn update_quota(&mut self, now: DateTime<Utc>, signals: &[QuotaSignal]) -> Result<QuotaView> {
-        match &self.quota_env.quota_file {
-            Some(p) => {
-                let file = QuotaFile::load(&self.state_root, Some(p))?;
-                Ok(QuotaView::new(file, now, self.policy.clone(), true))
-            }
-            None => self.merged_quota(now, signals),
-        }
+    fn update_quota(
+        &mut self,
+        now: DateTime<Utc>,
+        signals: &[QuotaSignal],
+        probing: Probing,
+    ) -> Result<QuotaView> {
+        let fixed = self.quota_env.quota_file.clone();
+        let file = match &fixed {
+            Some(p) => QuotaFile::load(&self.state_root, Some(p))?,
+            None => self.merged_quota(now, signals, probing)?,
+        };
+        self.overrides = QuotaOverrides::load(&self.state_root)?;
+        let merged = merge_overrides(&file, &self.overrides, now);
+        Ok(QuotaView::new(
+            merged,
+            now,
+            self.policy.clone(),
+            fixed.is_some(),
+        ))
     }
 
-    fn merged_quota(&mut self, now: DateTime<Utc>, signals: &[QuotaSignal]) -> Result<QuotaView> {
+    fn merged_quota(
+        &mut self,
+        now: DateTime<Utc>,
+        signals: &[QuotaSignal],
+        probing: Probing,
+    ) -> Result<QuotaFile> {
         let path = quota::quota_path(&self.state_root);
         let on_disk = path
             .is_file()
@@ -624,12 +767,7 @@ impl Collector {
             .flatten();
         let mut file = on_disk.clone().unwrap_or_default();
         file.apply_signals(signals, &self.policy);
-        let due = match self.probing {
-            Probing::Never => false,
-            Probing::Scheduled => quota::probe_due(&file, now, self.policy.probe_interval_min),
-            Probing::OnDemand => quota::probe_due(&file, now, self.policy.probe_on_demand_age_min),
-        };
-        if due {
+        if probing.due(&file, now, &self.policy) {
             quota_probe::probe_all(
                 &mut file,
                 &self.bins,
@@ -643,8 +781,28 @@ impl Collector {
             file.write(&self.state_root, now, &self.policy)?;
             let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
             self.timing.wrote("quota", bytes);
+            self.log_quota_change(on_disk.as_ref(), next, now)?;
         }
-        Ok(QuotaView::new(file, now, self.policy.clone(), false))
+        Ok(file)
+    }
+
+    fn log_quota_change(
+        &mut self,
+        prior: Option<&QuotaFile>,
+        next: QuotaFile,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        let view = QuotaView::new(next, now, self.policy.clone(), false);
+        let lines = measured_history(prior, &view);
+        if lines.is_empty() {
+            return Ok(());
+        }
+        let path = snapshot::quota_history_path(&self.state_root, &clock::stamp(now)[..7]);
+        let size = || std::fs::metadata(&path).map_or(0, |m| m.len());
+        let before = size();
+        snapshot::append_quota_history(&self.state_root, &lines)?;
+        self.timing.wrote("history", size().saturating_sub(before));
+        Ok(())
     }
 }
 
@@ -1410,11 +1568,11 @@ mod tests {
                 order.extend(by_day);
             }
             let fresh = |events: &[Event]| snapshot(&records, &Table::from_events(events));
-            assert_eq!(snapshot(&records, &store.table), fresh(&order));
+            assert_eq!(snapshot(&records, &store.table()), fresh(&order));
             let reopened = Store::open(tmp.path(), now(), 35).unwrap();
             assert_eq!(reopened.len(), events.len());
             let on_disk = store::read_all(tmp.path());
-            assert_eq!(snapshot(&records, &reopened.table), fresh(&on_disk));
+            assert_eq!(snapshot(&records, &reopened.table()), fresh(&on_disk));
         });
     }
 

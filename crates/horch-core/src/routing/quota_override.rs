@@ -598,6 +598,45 @@ fn pool_line(view: &QuotaView, pool: &str, action: &str) -> QuotaHistoryEntry {
     }
 }
 
+pub fn measured_history(prior: Option<&QuotaFile>, view: &QuotaView) -> Vec<QuotaHistoryEntry> {
+    let mut lines = Vec::new();
+    for (pool, reading) in &view.file.pools {
+        let before = prior.and_then(|p| p.pools.get(pool));
+        let line = measured_line(view, pool, reading);
+        let changed = (reading.windows.iter()).filter(|w| window_changed(before, w));
+        let windows: Vec<QuotaHistoryEntry> = changed
+            .map(|w| QuotaHistoryEntry {
+                window: Some(w.name.clone()),
+                minutes: Some(w.minutes),
+                scope_model: w.scope_model.clone(),
+                used: Some(w.used),
+                resets_at: w.resets_at.clone(),
+                ..line.clone()
+            })
+            .collect();
+        let state_changed = before.is_none_or(|b| b.state != reading.state);
+        if windows.is_empty() && state_changed {
+            lines.push(line);
+        }
+        lines.extend(windows);
+    }
+    lines
+}
+
+fn window_changed(before: Option<&PoolReading>, w: &Window) -> bool {
+    let same = |b: &&Window| b.name == w.name && same_scope(&b.scope_model, &w.scope_model);
+    let prior = before.and_then(|b| b.windows.iter().find(same));
+    prior.is_none_or(|b| (b.minutes, b.used, &b.resets_at) != (w.minutes, w.used, &w.resets_at))
+}
+
+fn measured_line(view: &QuotaView, pool: &str, reading: &PoolReading) -> QuotaHistoryEntry {
+    QuotaHistoryEntry {
+        source: reading.source.clone().unwrap_or_else(|| "unknown".into()),
+        action: None,
+        ..pool_line(view, pool, "")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -658,5 +697,73 @@ mod tests {
         });
         let read: QuotaHistoryEntry = serde_json::from_value(want.clone()).unwrap();
         assert_eq!(serde_json::to_value(&read).unwrap(), want);
+    }
+
+    fn reading(state: &str, windows: &[(u64, f64)]) -> PoolReading {
+        PoolReading {
+            state: state.into(),
+            source: Some("get_usage".into()),
+            windows: (windows.iter())
+                .map(|(m, u)| Window::new(*m, *u, None, None))
+                .collect(),
+            ..PoolReading::default()
+        }
+    }
+
+    fn file(pools: &[(&str, PoolReading)]) -> QuotaFile {
+        QuotaFile {
+            pools: (pools.iter())
+                .map(|(n, r)| (n.to_string(), r.clone()))
+                .collect(),
+            ..QuotaFile::default()
+        }
+    }
+
+    fn history_of(prior: &QuotaFile, next: &QuotaFile) -> Vec<QuotaHistoryEntry> {
+        let now = clock::parse("2026-09-28T18:00:00Z").unwrap();
+        let policy = crate::routing::policy::Policy::default();
+        let view = QuotaView::new(next.clone(), now, policy, false);
+        measured_history(Some(prior), &view)
+    }
+
+    #[test]
+    fn an_unchanged_reading_has_no_history() {
+        let f = file(&[("claude", reading("ok", &[(300, 0.1), (10_080, 0.2)]))]);
+        assert_eq!(history_of(&f, &f), []);
+    }
+
+    #[test]
+    fn each_changed_window_has_one_line() {
+        let prior = file(&[("claude", reading("ok", &[(300, 0.1), (10_080, 0.2)]))]);
+        let next = file(&[("claude", reading("ok", &[(300, 0.1), (10_080, 0.3)]))]);
+        let lines = history_of(&prior, &next);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        let line = &lines[0];
+        assert_eq!(line.window.as_deref(), Some("7d"));
+        assert_eq!((line.minutes, line.used), (Some(10_080), Some(0.3)));
+        assert_eq!(
+            (line.source.as_str(), line.action.as_deref()),
+            ("get_usage", None)
+        );
+        assert_eq!(line.ts, "2026-09-28T18:00:00Z");
+    }
+
+    #[test]
+    fn a_state_change_alone_has_one_windowless_line() {
+        let prior = file(&[("local", reading("ok", &[]))]);
+        let next = file(&[("local", reading("broken", &[]))]);
+        let lines = history_of(&prior, &next);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_eq!((lines[0].window.as_deref(), lines[0].used), (None, None));
+        assert_eq!(lines[0].pool, "local");
+    }
+
+    #[test]
+    fn a_new_pool_logs_its_windows_and_no_extra_state_line() {
+        let prior = file(&[]);
+        let next = file(&[("codex", reading("ok", &[(10_080, 0.5)]))]);
+        let lines = history_of(&prior, &next);
+        let windows: Vec<Option<&str>> = lines.iter().map(|l| l.window.as_deref()).collect();
+        assert_eq!(windows, [Some("7d")]);
     }
 }
