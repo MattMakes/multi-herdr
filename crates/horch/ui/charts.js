@@ -758,11 +758,13 @@ const isPinned = (window, history) => Boolean(window.manual) && Number.isFinite(
 const pinnedBefore = (window, history) => window.probe_used ?? history.at(-1)?.used ?? window.used;
 const pinnedStep = (window, history, frame) => isPinned(window, history) ? [{ time: frame.at, used: window.used, before: pinnedBefore(window, history) }] : [];
 
+const endPoints = points => points.length > 1 ? [points[0], points.at(-1)] : points;
+
 function burnMarks(burn, frame) {
   const history = burnHistory(burn, frame);
   const actual = [...history, ...currentPoints(burn.window, frame)];
   const steps = render([...history.filter(isManual), ...pinnedStep(burn.window, history, frame)], burnStep, frame);
-  return forecastLine(burn.window.used, frame) + actualLine(actual, frame) + render(actual, burnDot, frame) + steps;
+  return forecastLine(burn.window.used, frame) + actualLine(actual, frame) + render(endPoints(actual), burnDot, frame) + steps;
 }
 
 function drawBurn(burn) {

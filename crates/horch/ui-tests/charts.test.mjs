@@ -547,3 +547,7 @@ test('a numeric column header is right-aligned like its cells', () => {
   const heads = [...markup.matchAll(/<th scope="col"([^>]*)>/g)].map(match => match[1]);
   assert.deepEqual(heads, ['', ' class="number"']);
 });
+
+test('the burn-down marks only the first reading and Now with a dot', () => {
+  assert.equal(count(burn(WINDOW), /<circle /g), 2);
+});
