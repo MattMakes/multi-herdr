@@ -1,5 +1,5 @@
 import {
-  axisMoney, clock, clockSeconds, colorIndex, knownTime, colorVar, compact, duration, emptyState, esc, filterAttrs, integer, mark, milliseconds,
+  axisMoney, clock, clockSeconds, colorIndex, knownTime, colorVar, compact, duration, emptyChart, esc, filterAttrs, integer, mark, milliseconds,
   money, percent, project, range, render, shortDate, tipAttrs, title, utcDate
 } from './format.js';
 import { cellTrack, stateName } from './tables.js';
@@ -202,7 +202,7 @@ function barChart(matrix, options) {
   return scroll(drawing) + matrixLegend(matrix, plot.write, options);
 }
 
-const barsOrEmpty = (matrix, options) => matrix.blank ? emptyState() : barChart(matrix, options);
+const barsOrEmpty = (matrix, options) => matrix.blank ? emptyChart() : barChart(matrix, options);
 
 export const stackedBars = (response, options = {}) => barsOrEmpty(matrixOf(response, options), options);
 
@@ -269,7 +269,7 @@ function streamChart(matrix, options) {
   return scroll(drawing) + matrixLegend(matrix, plot.write, options);
 }
 
-const streamOrEmpty = (matrix, options) => matrix.blank ? emptyState() : streamChart(matrix, options);
+const streamOrEmpty = (matrix, options) => matrix.blank ? emptyChart() : streamChart(matrix, options);
 
 export const streamGraph = (response, options = {}) => streamOrEmpty(matrixOf(response, options), options);
 
@@ -353,7 +353,7 @@ function drawLines(spec, options) {
   return scroll(svg(spec.name, plot.w, plot.h, drawing), options.endLabels ? ' drawer-chart' : '');
 }
 
-const linesOrEmpty = (spec, options) => spec.labels.length ? drawLines(spec, options) : emptyState();
+const linesOrEmpty = (spec, options) => spec.labels.length ? drawLines(spec, options) : emptyChart();
 
 const lineSpec = (matrix, options) => ({
   ...formatsOf(matrix, options),
@@ -368,7 +368,7 @@ function matrixLines(matrix, options) {
   return drawLines(spec, options) + (options.endLabels ? '' : matrixLegend(matrix, spec.write, options));
 }
 
-const matrixLinesOrEmpty = (matrix, options) => matrix.blank ? emptyState() : matrixLines(matrix, options);
+const matrixLinesOrEmpty = (matrix, options) => matrix.blank ? emptyChart() : matrixLines(matrix, options);
 
 export const lineChart = (response, options = {}) => matrixLinesOrEmpty(matrixOf(response, options), options);
 
@@ -525,7 +525,7 @@ function heatChart(name, rows, labels) {
   return scroll(svg(name, plot.w, 30 + rows.length * 27, render(rows, heatRow, plot) + xLabels(plot)));
 }
 
-const heatOrEmpty = (name, rows, labels) => rows.length && labels.length ? heatChart(name, rows, labels) : emptyState();
+const heatOrEmpty = (name, rows, labels) => rows.length && labels.length ? heatChart(name, rows, labels) : emptyChart();
 
 const pivotCell = (group, _, { row, i, plot }) => ({
   value: group.values[i],
@@ -586,7 +586,7 @@ function calendarChart(days) {
   return scroll(svg('35-day spend calendar', 650, 163, heads + cells));
 }
 
-export const spendCalendar = response => response.buckets.length ? calendarChart(calendarDays(response)) : emptyState();
+export const spendCalendar = response => response.buckets.length ? calendarChart(calendarDays(response)) : emptyChart();
 
 const sourceOf = link => ({ kind: 'requested', name: link.requested });
 const targetKind = outcome => UNRUN_OUTCOMES.has(outcome) ? 'outcome' : 'ran_as';
@@ -669,7 +669,7 @@ function drawFlow(links, roster) {
   return scroll(svg('Requested to ran-as invocation flow', 800, layout.height, FLOW_HEADS + ribbons + flowNodeMarks(layout, roster)));
 }
 
-export const flowChart = ({ links }, { roster } = {}) => links.length ? drawFlow(links, roster) : emptyState();
+export const flowChart = ({ links }, { roster } = {}) => links.length ? drawFlow(links, roster) : emptyChart();
 
 const flowItemName = (node, roster) => node.kind === 'outcome' ? esc(node.name) : legendText(node.name, colorIndex(node.name, roster));
 const flowItemColor = (node, roster) => node.kind === 'outcome' ? 'muted' : `c${colorIndex(node.name, roster)}`;
@@ -681,7 +681,7 @@ function flowItem(node, i, { ceiling, roster }) {
 
 const flowItems = (nodes, roster) => `<ul class="flow-list">${render(nodes, flowItem, { ceiling: nodes[0].count, roster })}</ul>`;
 
-export const flowList = (links, { roster } = {}) => links.length ? flowItems(flowNodes(links, targetOf), roster) : emptyState();
+export const flowList = (links, { roster } = {}) => links.length ? flowItems(flowNodes(links, targetOf), roster) : emptyChart();
 
 const burnX = (time, { start, end }) => LEFT + 566 * ratio(clamp(time, start, end) - start, end - start);
 const burnY = used => levelOf(clamp(num(used), 0, 1), 196);
@@ -771,7 +771,7 @@ function drawBurn(burn) {
   return scroll(svg(`${burn.pool} ${burn.label ?? burn.window.name} quota burn-down`, 640, 196, drawing));
 }
 
-export const burnChart = burn => burn.window.minutes > 0 ? drawBurn(burn) : emptyState();
+export const burnChart = burn => burn.window.minutes > 0 ? drawBurn(burn) : emptyChart();
 
 function laneSpan(row, i, midnight) {
   const start = Date.parse(row.started_at);
@@ -823,7 +823,7 @@ const daySpans = (rows, midnight) => project(rows, laneSpan, midnight).filter(is
 export function timeline(rows, day, { roster } = {}) {
   const midnight = Date.parse(`${day}T00:00:00Z`);
   const spans = daySpans(rows, midnight);
-  return spans.length ? drawTimeline(spans, midnight, roster) : emptyState();
+  return spans.length ? drawTimeline(spans, midnight, roster) : emptyChart();
 }
 
 const brushX = (time, { from, to }) => clamp(1000 * ratio(time - from, to - from), 0, 1000);

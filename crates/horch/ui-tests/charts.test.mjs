@@ -176,12 +176,11 @@ for (const [name, draw] of Object.entries(HOSTILE_CASES)) {
 
 const EMPTY_DRAWINGS = {
   streamGraph: () => charts.streamGraph(EMPTY_SERIES, {}),
-  flowChart: () => charts.flowChart({ links: [] }),
-  table: () => tables.table('t', [{ label: 'A', value: row => row.a }], [])
+  flowChart: () => charts.flowChart({ links: [] })
 };
 
 for (const [name, draw] of Object.entries(EMPTY_DRAWINGS)) {
-  test(`an empty ${name} shows the empty state`, () => assert.equal(draw(), format.emptyState()));
+  test(`an empty ${name} shows the chart empty state`, () => assert.equal(draw(), format.emptyChart()));
 }
 
 test('a stream layer filters by its group and keeps 1 tip per bucket', () => {
@@ -330,7 +329,7 @@ test('a timeline lane opens its session and clips at midnight', () => {
 });
 
 test('the timeline drops a session of another day', () => {
-  assert.equal(charts.timeline([session('old', '2026-11-29T10:00:00Z', 5)], '2026-12-01'), format.emptyState());
+  assert.equal(charts.timeline([session('old', '2026-11-29T10:00:00Z', 5)], '2026-12-01'), format.emptyChart());
 });
 
 test('turn bars do not add reasoning to output and tag subagents', () => {
@@ -533,4 +532,12 @@ test('labels with room between them are not crowded', () => {
 test('the axis gutter fits labels drawn at the maximum text scale', () => {
   const labels = axisTexts(charts.tickTiming([tickSample(0, 5735.8), tickSample(1, 5000)]));
   labels.forEach(label => assert.ok(label.x >= label.text.length * 7.7 * charts.MAX_TEXT_SCALE, `${label.text} at ${label.x}`));
+});
+
+test('an empty chart uses the chart empty state', () => {
+  assert.match(charts.streamGraph(EMPTY_SERIES), /<p class="note empty-chart">No records in this selection\.<\/p>/);
+});
+
+test('an empty table keeps the plain empty note', () => {
+  assert.match(tables.table('t', CLIP_COLUMNS, []), /<p class="note">/);
 });

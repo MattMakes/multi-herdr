@@ -125,7 +125,7 @@ label { display: grid; gap: var(--s1); color: var(--muted); font-size: var(--sm)
 .card { min-width: 0; border: 1px solid var(--rule); border-radius: var(--radius); background: linear-gradient(145deg, var(--raised), var(--panel)); color: var(--ink); padding: var(--s6) }
 .section-head { justify-content: space-between; margin-bottom: var(--s4) }
 .section-head p { color: var(--muted); font-size: var(--sm) }
-.hero-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(256px, 1fr); gap: var(--s4) }
+.hero-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(256px, 1fr); gap: var(--s4); align-items: start }
 .hero-figure { font-size: var(--xl); font-weight: 700 }
 
 .chart { width: 100%; height: auto; display: block; overflow: visible }
@@ -169,6 +169,7 @@ tr.dim { color: var(--muted) }
 .number { text-align: right }
 .badge { display: inline-block; border: 1px solid var(--rule); border-radius: var(--pill); padding: 0 var(--s2); color: var(--accent); font: var(--xs)/1.6 var(--mono) }
 .note { color: var(--muted); font-size: var(--sm) }
+.empty-chart { display: grid; place-items: center; min-height: 160px }
 .table-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s3) }
 .load-state { display: grid; justify-items: start; align-content: center; gap: var(--s3); min-height: 160px }
 .drawer-head + .load-state { margin-top: var(--s6) }

@@ -70,7 +70,9 @@ export const colorVar = name => `var(--${name})`;
 export const filterAttrs = (key, value) => `data-filter="${esc(key)}" data-value="${esc(value)}"`;
 export const tipAttrs = text => `data-tip="${esc(text)}" aria-label="${esc(text)}"`;
 export const mark = (text, attrs = '') => `${tipAttrs(text)} ${attrs} tabindex="0"`;
-export const emptyState = (text = 'No records in this selection.') => `<p class="note">${esc(text)}</p>`;
+const NO_RECORDS = 'No records in this selection.';
+export const emptyState = (text = NO_RECORDS) => `<p class="note">${esc(text)}</p>`;
+export const emptyChart = () => `<p class="note empty-chart">${esc(NO_RECORDS)}</p>`;
 
 export const pageHeading = (name, intro, extra = '') =>
   `<div class="page-heading"><div><h1>${esc(name)}</h1><p>${esc(intro)}</p></div>${extra}</div>`;
