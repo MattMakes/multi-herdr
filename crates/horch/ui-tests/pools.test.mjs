@@ -435,3 +435,11 @@ test('an SSE frame reloads the view only when the pools or overrides change', as
   assert.equal(log.refreshes.length, 1);
   await settle();
 });
+
+const EPOCH_WINDOW = { name: '5h', minutes: 300, scope_model: 'gpt-oss', used: 0, resets_at: '1970-01-01T00:00:00Z' };
+
+test('an epoch reset time shows as unknown, not as a passed reset', () => {
+  const card = cardOf(renderPools({ pools: { google: { state: 'ok', windows: [EPOCH_WINDOW] } } }), 'google');
+  assert.doesNotMatch(card, /Reset passed|1970|Jan 1/);
+  assert.match(card, /Resets —/);
+});

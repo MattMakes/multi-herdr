@@ -263,7 +263,7 @@ test('a pool with only scoped windows shows an empty gauge and its worst scoped 
   const scopedOnly = { google: { state: 'ok', reason: 'scoped only', windows: [window('7d', 10080, 0.1, { scope_model: 'gemini' }), window('5h', 300, 0.4, { scope_model: 'argon' })] } };
   const html = renderWith(NORMAL_DATA, {}, snapshotBody({ pools: scopedOnly }));
   assert.match(html, /google · No quota signal/);
-  assert.match(html, /scoped only · 5h argon 40%</);
+  assert.match(html, /class="note">5h argon 40%</);
 });
 
 test('a pool that fills before its reset reports the run-out time', () => {
@@ -426,3 +426,14 @@ test('a grouped unread notice shows the newest known last event', () => {
   const unread = [unreadNote(1, 'gone'), { ...unreadNote(2, 'gone'), record_id: 'r1' }];
   assert.match(noticesOf(renderWith(NORMAL_DATA, {}, snapshotBody({ unread }))), /17:59/);
 });
+
+const EPOCH = '1970-01-01T00:00:00Z';
+const SCOPED_ONLY = {
+  state: 'ok', reason: `5h:gpt-oss 0%, resets ${EPOCH} · 7d gemini 10%`,
+  windows: [window('5h', 300, 0, { scope_model: 'gpt-oss', resets_at: EPOCH }), window('7d', 10080, 0.1, { scope_model: 'gemini' })]
+};
+const googleRow = () => between(renderWith(NORMAL_DATA, {}, snapshotBody({ pools: { google: SCOPED_ONLY } })), 'data-value="google"', '</div></div>');
+
+test('a pool with only scoped windows names its worst scoped window', () => assert.match(googleRow(), /7d gemini 10%/));
+
+test('a pool with only scoped windows never prints an epoch reset', () => assert.doesNotMatch(googleRow(), /1970/));

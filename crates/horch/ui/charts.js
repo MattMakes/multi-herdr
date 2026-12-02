@@ -1,5 +1,5 @@
 import {
-  axisMoney, clock, clockSeconds, colorIndex, colorVar, compact, duration, emptyState, esc, filterAttrs, integer, mark, milliseconds,
+  axisMoney, clock, clockSeconds, colorIndex, knownTime, colorVar, compact, duration, emptyState, esc, filterAttrs, integer, mark, milliseconds,
   money, percent, project, range, render, shortDate, tipAttrs, title, utcDate
 } from './format.js';
 import { cellTrack, stateName } from './tables.js';
@@ -686,7 +686,7 @@ export const flowList = (links, { roster } = {}) => links.length ? flowItems(flo
 const burnX = (time, { start, end }) => LEFT + 566 * ratio(clamp(time, start, end) - start, end - start);
 const burnY = used => levelOf(clamp(num(used), 0, 1), 196);
 const burnPoint = ([time, used], i, frame) => [burnX(time, frame), burnY(used)];
-const dateValue = text => Date.parse(text ?? '');
+const dateValue = text => knownTime(text);
 
 function burnFrame({ minutes, resets_at }, now) {
   const reset = dateValue(resets_at);

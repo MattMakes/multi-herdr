@@ -1,5 +1,5 @@
 import { burnChart } from '../charts.js';
-import { clock, colorClass, dateTime, duration, emptyState, esc, money, pageHeading, percent, range, render as each, shortDate, tipAttrs } from '../format.js';
+import { clock, colorClass, dateTime, duration, emptyState, esc, knownTime, money, pageHeading, percent, range, render as each, shortDate, tipAttrs } from '../format.js';
 import { eventQuery, invocationQuery, iso } from '../state.js';
 import { badge, rowFilter, table } from '../tables.js';
 
@@ -53,7 +53,7 @@ const isSelected = selected => ([pool]) => isChosen(selected, pool);
 const selectedPools = ctx => Object.entries(snapshotPools(ctx)).filter(isSelected(poolFilter(ctx.state)));
 
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
-const resetTime = window => Date.parse(window.resets_at ?? '');
+const resetTime = window => knownTime(window.resets_at);
 const hoursLeft = (window, now) => (resetTime(window) - now) / HOUR;
 const hasLeft = left => Number.isFinite(left) && left > 0;
 const usedAt = (window, now) => resetTime(window) <= now ? 0 : window.used;

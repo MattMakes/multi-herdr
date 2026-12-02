@@ -1,5 +1,5 @@
 import { gauge, spendCalendar, streamGraph } from '../charts.js';
-import { clock, duration, emptyState, esc, filterAttrs, integer, money, pageHeading, percent, projectNames, shortDate, tipAttrs, title } from '../format.js';
+import { clock, duration, emptyState, esc, filterAttrs, integer, knownTime, money, pageHeading, percent, projectNames, shortDate, tipAttrs, title } from '../format.js';
 import { applyPlan, livePlan, liveTable, matchesFilters } from '../live.js';
 import { brushDomain, eventQuery, invocationQuery } from '../state.js';
 import { badge, rowFilter, rowSession, shownRows, table } from '../tables.js';
@@ -91,7 +91,7 @@ const worstWindow = reading => unscoped(reading).reduce(higher, null);
 const isManual = reading => Boolean(reading.manual_state) || (reading.windows ?? []).some(item => item.manual);
 const stateOf = reading => reading.manual_state ?? reading.state;
 
-const minutesLeft = (item, now) => (Date.parse(item.resets_at) - now) / MINUTE;
+const minutesLeft = (item, now) => (knownTime(item.resets_at) - now) / MINUTE;
 const elapsedOf = (item, now) => item.minutes - minutesLeft(item, now);
 const paceOf = (item, now) => num(item.used) / Math.max(0.01, elapsedOf(item, now) / item.minutes);
 const untilFull = (item, now) => (1 - item.used) * elapsedOf(item, now) / item.used;
@@ -110,9 +110,11 @@ const worstScoped = reading => scopedWindows(reading).reduce(higher, null);
 const scopedPart = reading => worstScoped(reading) ? scopedText(worstScoped(reading)) : '';
 const windowNote = (item, now) => [item.name, ...paceParts(item, now)];
 
+const noWindowNote = reading => scopedWindows(reading).length ? [] : [emptyNote(reading)];
+
 function poolNote(reading, now) {
   const item = worstWindow(reading);
-  const parts = item ? windowNote(item, now) : [emptyNote(reading)];
+  const parts = item ? windowNote(item, now) : noWindowNote(reading);
   return [...parts, scopedPart(reading), coolingText(reading), reading.manual_state_note ?? ''].filter(Boolean).join(' · ');
 }
 

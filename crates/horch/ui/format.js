@@ -84,3 +84,6 @@ export const loadingFrame = head =>
 const parsedUrl = text => URL.canParse(text) ? new URL(text) : null;
 const urlLabel = url => url.port ? `:${url.port}` : url.hostname;
 export const portLabel = text => parsedUrl(text) ? urlLabel(parsedUrl(text)) : text;
+
+const positiveTime = time => time > 0 ? time : Number.NaN;
+export const knownTime = text => positiveTime(Date.parse(text ?? ''));
