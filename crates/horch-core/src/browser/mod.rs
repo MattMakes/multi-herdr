@@ -1,6 +1,7 @@
 pub mod cdp;
 pub mod endpoint;
 pub mod exclusive;
+pub mod guard;
 pub mod http;
 pub mod supervisor;
 
@@ -180,6 +181,10 @@ pub trait BrowserRuntime {
     fn kill_group(&self, _process: Process) -> bool {
         false
     }
+
+    fn processes(&self) -> std::io::Result<Vec<String>> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -231,6 +236,10 @@ impl BrowserRuntime for OsRuntime {
 
     fn sleep(&self, time: Duration) {
         std::thread::sleep(time);
+    }
+
+    fn processes(&self) -> std::io::Result<Vec<String>> {
+        guard::ps_lines()
     }
 }
 

@@ -12,7 +12,11 @@ use super::tasks;
 use super::timer;
 use super::util;
 use super::workers::{self, Worker};
+use crate::browser::endpoint;
+use crate::browser::guard::Guard;
+use crate::browser::BrowserRuntime;
 use crate::exeid::ExeIdentity;
+use crate::runtime::RuntimeContext;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Observation {
@@ -983,6 +987,20 @@ pub fn review_round(conn: &Connection, parent_id: &str) -> Result<String> {
         [parent_id],
         |r| r.get(0),
     )?)
+}
+
+pub fn browser_pass(
+    ctx: &RuntimeContext,
+    runtime: &dyn BrowserRuntime,
+    guard: &mut Guard,
+) -> Option<Wake> {
+    if let Err(e) = endpoint::adopt(ctx, runtime) {
+        eprintln!("horch ledger watch: adopting the shared Chrome failed: {e:#}");
+    }
+    let found = endpoint::fleet_chromes(ctx, runtime)?;
+    let text = guard.observe(&found, ctx.settings.browser.guard_limit)?;
+    let subject = format!("browser-guard:{}", util::new_id());
+    Some(Wake::new(OutboxEvent::Held, subject, text))
 }
 
 #[cfg(test)]

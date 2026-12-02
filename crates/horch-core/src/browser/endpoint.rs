@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -6,6 +7,7 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 use serde_json::Value;
 
+use super::guard::{self, Census};
 use super::{
     BrowserPaths, BrowserRuntime, BrowserState, ChromeProcess, DevTools, LaunchSpec, Process,
     StateFile,
@@ -66,6 +68,7 @@ pub struct SupervisorStatus {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct GuardStatus {
     pub count: Option<usize>,
+    pub families: BTreeMap<String, usize>,
     pub limit: usize,
 }
 
@@ -166,11 +169,30 @@ pub fn status(ctx: &RuntimeContext, runtime: &dyn BrowserRuntime) -> BrowserStat
         supervisor,
         idle_secs: browser.idle_secs().filter(|_| supervised),
         idle_timeout_secs: recorded_timeout.unwrap_or(settings.idle_timeout.as_secs()),
-        guard: GuardStatus {
-            count: None,
-            limit: settings.guard_limit,
-        },
+        guard: browser.guard_status(),
     }
+}
+
+pub fn fleet_chromes(ctx: &RuntimeContext, runtime: &dyn BrowserRuntime) -> Option<Census> {
+    Browser::new(ctx, runtime).census()
+}
+
+pub fn adopt(ctx: &RuntimeContext, runtime: &dyn BrowserRuntime) -> Result<bool> {
+    let browser = Browser::new(ctx, runtime);
+    let Some(live) = browser.live() else {
+        return Ok(false);
+    };
+    if browser.supervised() || browser.supervisor_holds_start_lock() {
+        return Ok(false);
+    }
+    let Some(_lock) = browser.lock_start(Duration::ZERO)? else {
+        return Ok(false);
+    };
+    if browser.live().as_ref() != Some(&live) {
+        return Ok(false);
+    }
+    browser.ensure_supervisor(&live);
+    Ok(browser.supervised())
 }
 
 pub(super) struct Browser<'a> {
@@ -211,6 +233,20 @@ impl<'a> Browser<'a> {
         let version = self.json(&found, "/json/version")?;
         let answered = version.get("webSocketDebuggerUrl")?.as_str()? == found.ws_url();
         answered.then_some(found)
+    }
+
+    fn census(&self) -> Option<Census> {
+        let lines = self.runtime.processes().ok()?;
+        Some(guard::census(&lines, &self.paths.profile()))
+    }
+
+    fn guard_status(&self) -> GuardStatus {
+        let found = self.census();
+        GuardStatus {
+            count: found.as_ref().map(|c| c.count),
+            families: found.map(|c| c.families).unwrap_or_default(),
+            limit: self.ctx.settings.browser.guard_limit,
+        }
     }
 
     pub(super) fn json(&self, devtools: &DevTools, path: &str) -> Option<Value> {
