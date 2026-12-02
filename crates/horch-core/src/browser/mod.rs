@@ -3,6 +3,7 @@ pub mod endpoint;
 pub mod exclusive;
 pub mod guard;
 pub mod http;
+pub mod mcp;
 pub mod supervisor;
 
 use std::ffi::OsString;

@@ -151,6 +151,7 @@ pub struct BrowserSettings {
     pub idle_timeout: Duration,
     pub poll: Duration,
     pub guard_limit: usize,
+    pub mcp_npx: Option<PathBuf>,
 }
 
 impl BrowserSettings {
@@ -164,6 +165,7 @@ impl BrowserSettings {
             guard_limit: number("HORCH_BROWSER_GUARD_LIMIT")
                 .and_then(|n| usize::try_from(n).ok())
                 .unwrap_or(3),
+            mcp_npx: nonempty_path(env, "HORCH_BROWSER_MCP_NPX"),
         }
     }
 }

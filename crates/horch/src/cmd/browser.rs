@@ -7,9 +7,10 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::time::Duration;
 
 use anyhow::{bail, Result};
-use clap::Subcommand;
+use clap::{Subcommand, ValueEnum};
 use horch_core::browser::endpoint::{self, BrowserStatus, EndpointOptions};
 use horch_core::browser::exclusive::{self, Turn};
+use horch_core::browser::mcp;
 use horch_core::browser::supervisor::{self, Stopped};
 use horch_core::browser::OsRuntime;
 use horch_core::runtime::RuntimeContext;
@@ -58,11 +59,32 @@ pub enum BrowserCommand {
         command: Vec<OsString>,
     },
 
+    /// Run an MCP server on stdio, attached to the shared Chrome.
+    Mcp {
+        #[arg(value_enum)]
+        server: McpServer,
+    },
+
     #[command(hide = true)]
     Supervise {
         #[arg(long, value_name = "SECS")]
         idle_timeout: Option<u64>,
     },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum McpServer {
+    Playwright,
+    ChromeDevtools,
+}
+
+impl From<McpServer> for mcp::Server {
+    fn from(server: McpServer) -> mcp::Server {
+        match server {
+            McpServer::Playwright => mcp::Server::Playwright,
+            McpServer::ChromeDevtools => mcp::Server::ChromeDevtools,
+        }
+    }
 }
 
 static TERM: AtomicBool = AtomicBool::new(false);
@@ -86,6 +108,10 @@ pub fn run(ctx: &RuntimeContext, command: BrowserCommand) -> Result<ExitCode> {
     match command {
         BrowserCommand::RunExclusive { hold: true, .. } => return hold(ctx),
         BrowserCommand::RunExclusive { command, .. } => return run_exclusive(ctx, &command),
+        BrowserCommand::Mcp { server } => {
+            let status = mcp::run(ctx, server.into())?;
+            return Ok(exit_code(status.code().unwrap_or(1)));
+        }
         BrowserCommand::Endpoint {
             json,
             chrome,

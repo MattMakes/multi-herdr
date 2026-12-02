@@ -887,6 +887,7 @@ impl Command {
                         | ToolCommand::Browser {
                             command: cmd::browser::BrowserCommand::Supervise { .. }
                                 | cmd::browser::BrowserCommand::RunExclusive { .. }
+                                | cmd::browser::BrowserCommand::Mcp { .. }
                         }
                 )
                 | Command::Grid(GridCommand::Tile { .. } | GridCommand::Balance { .. })
@@ -903,6 +904,7 @@ impl Command {
                     | ToolCommand::Browser {
                         command: cmd::browser::BrowserCommand::Supervise { .. }
                             | cmd::browser::BrowserCommand::RunExclusive { .. }
+                            | cmd::browser::BrowserCommand::Mcp { .. }
                     }
             ) | Command::Grid(GridCommand::Ledger {
                 command: cmd::taskledger::LedgerCommand::Watch { .. }
@@ -1731,6 +1733,8 @@ mod tests {
         assert!(!supervise.reminds() && !supervise.watched());
         let exclusive = parse(&["horch", "browser", "run-exclusive", "--hold"]);
         assert!(!exclusive.reminds() && !exclusive.watched());
+        let mcp = parse(&["horch", "browser", "mcp", "playwright"]);
+        assert!(!mcp.reminds() && !mcp.watched());
         assert!(parse(&["horch", "done", "x"]).adopts_identity());
         assert!(parse(&["horch", "ledger", "path"]).adopts_identity());
         assert!(!parse(&["horch", "peek", "r"]).adopts_identity());
