@@ -19,30 +19,30 @@ const spawnState = invocation => invocation?.pool_state ? badge(invocation.pool_
 const unpricedTip = s => s.unpriced_events > 0 ? tipAttrs(`${integer(s.unpriced_events)} unpriced events are not in this cost`) : '';
 const costHtml = s => `<span ${unpricedTip(s)}>${esc(money(s.cost_usd, s.unpriced_events))}</span>`;
 
-function facts(data, ctx) {
-  const s = data.session;
-  return [
-    ['Teammate', text(s.teammate)],
-    ...(s.via ? [['Via', text(viaText(s))]] : []),
-    ['Agent', text(s.agent)],
-    ['Model', text(s.model)],
-    ['Effort', text(s.effort)],
-    ['Phase', text(s.phase)],
-    ['Project', text(projectText(ctx, s.project))],
-    ['Run', text(s.run)],
-    ['Plan', text(s.plan)],
-    ['Task', text(taskText(s, data.task))],
-    ['Pool', text(s.pool)],
-    ['Pool state at spawn', spawnState(data.invocation)],
-    ['Status', text(title(s.status))],
-    ['Total cost', costHtml(s)],
-    ['Started UTC', text(dateTime(s.started_at))],
-    ['Duration', text(duration(s.minutes))]
-  ];
-}
+const field = name => ({ session }) => text(session[name]);
 
-const fact = ([name, html]) => `<div><dt>${esc(name)}</dt><dd>${html}</dd></div>`;
-const identity = (data, ctx) => `<dl class="drawer-facts">${facts(data, ctx).map(fact).join('')}</dl>`;
+const FACTS = [
+  ['Teammate', field('teammate')],
+  ['Via', ({ session }) => text(viaText(session)), ({ session }) => Boolean(session.via)],
+  ['Agent', field('agent')],
+  ['Model', field('model')],
+  ['Effort', field('effort')],
+  ['Phase', field('phase')],
+  ['Project', ({ session }, ctx) => text(projectText(ctx, session.project))],
+  ['Run', field('run')],
+  ['Plan', field('plan')],
+  ['Task', ({ session, task }) => text(taskText(session, task))],
+  ['Pool', field('pool')],
+  ['Pool state at spawn', ({ invocation }) => spawnState(invocation)],
+  ['Status', ({ session }) => text(title(session.status))],
+  ['Total cost', ({ session }) => costHtml(session)],
+  ['Started UTC', ({ session }) => text(dateTime(session.started_at))],
+  ['Duration', ({ session }) => text(duration(session.minutes))]
+];
+
+const isShown = data => ([, , shown]) => !shown || shown(data);
+const fact = (data, ctx) => ([name, html]) => `<div><dt>${esc(name)}</dt><dd>${html(data, ctx)}</dd></div>`;
+const identity = (data, ctx) => `<dl class="drawer-facts">${FACTS.filter(isShown(data)).map(fact(data, ctx)).join('')}</dl>`;
 
 function head(s, roster) {
   const swatch = `<span class="swatch ${colorClass(s.teammate, roster)}"></span>`;

@@ -136,10 +136,13 @@ function pageButtons(records, offset) {
 const pager = (records, offset) =>
   `<div class="pager"><span id="session-records-count">${countText({ ...records, offset })}</span>${records.total > PAGE_SIZE ? pageButtons(records, offset) : ''}</div>`;
 
+const sessionAttrs = row => rowSession(row.record_id);
+const teammateBar = roster => row => colorClass(row.teammate, roster);
+const recordOptions = (query, roster) => ({ sort: query.sort, serverSorted: true, rowAttrs: sessionAttrs, barColor: teammateBar(roster), empty: 'No sessions match this selection.' });
+
 function recordsTable(records, query, ctx) {
-  const roster = rosterOf(ctx);
-  const options = { sort: query.sort, serverSorted: true, rowAttrs: row => rowSession(row.record_id), barColor: row => colorClass(row.teammate, roster), empty: 'No sessions match this selection.' };
-  return table(RECORDS, recordColumns(namesFor(ctx, records.rows), roster), records.rows, options).replaceAll(SORT_HOOK, SORT_ACTION);
+  const columns = recordColumns(namesFor(ctx, records.rows), rosterOf(ctx));
+  return table(RECORDS, columns, records.rows, recordOptions(query, rosterOf(ctx))).replaceAll(SORT_HOOK, SORT_ACTION);
 }
 
 const recordsBody = (data, ctx) => recordsTable(data.records, data.query, ctx) + pager(data.records, data.query.offset);
@@ -160,10 +163,8 @@ function render(data, ctx) {
   ].join('')}</div>`;
 }
 
-const writePart = root => ([name, html]) => {
-  const node = root.querySelector(`[data-part="${name}"]`);
-  if (node) node.innerHTML = html;
-};
+const setHtml = (node, html) => node ? Object.assign(node, { innerHTML: html }) : null;
+const writePart = root => ([name, html]) => setHtml(root.querySelector(`[data-part="${name}"]`), html);
 
 const liveParts = (ctx, q) => [['live', liveBody(liveRows(ctx, q), ctx)], ['live-note', esc(liveNote(liveRows(ctx, q)))]];
 const PAINTS = {
@@ -175,20 +176,21 @@ const PAINTS = {
 const paint = (data, ctx, root, names) => names.flatMap(name => PAINTS[name](data, ctx)).forEach(writePart(root));
 const focusAfter = (root, selector) => selector && root.querySelector(selector)?.focus({ preventScroll: true });
 
-function show(store, seq, plan, outcome) {
-  if (seq !== store.seq) return;
-  if (outcome.error) return plan.ctx.toast(`Sessions failed: ${outcome.error.message}`);
-  Object.assign(store.data, { query: plan.request.query }, outcome.data);
+function applied(store, plan, data) {
+  Object.assign(store.data, { query: plan.request.query }, data);
   paint(store.data, plan.ctx, plan.root, plan.paints);
   focusAfter(plan.root, plan.focus);
 }
 
+const failed = (plan, error) => plan.ctx.toast(`Sessions failed: ${error.message}`);
+const applyOutcome = (store, plan, outcome) => outcome.error ? failed(plan, outcome.error) : applied(store, plan, outcome.data);
+const show = (store, seq, plan, outcome) => seq === store.seq && applyOutcome(store, plan, outcome);
 const settle = promise => promise.then(data => ({ data }), error => ({ error }));
 
 function run(store, plan) {
   const seq = startRequest(store);
-  const signal = store.controller.signal;
-  return settle(fetchParts(plan.ctx, plan.request, signal, plan.fetch)).then(outcome => show(store, seq, plan, outcome));
+  const fetched = fetchParts(plan.ctx, plan.request, store.controller.signal, plan.fetch);
+  return settle(fetched).then(show.bind(null, store, seq, plan));
 }
 
 function change(store, ctx, element, edit) {
@@ -201,7 +203,7 @@ function change(store, ctx, element, edit) {
 function search(store, element, ctx) {
   clearTimeout(store.timer);
   const edit = { query: { q: element.value.trim(), offset: 0 }, fetch: ['records', 'timeline'], paints: ['records', 'timeline', 'live'] };
-  store.timer = setTimeout(() => change(store, ctx, element, edit), SEARCH_DELAY_MS);
+  store.timer = setTimeout(change.bind(null, store, ctx, element, edit), SEARCH_DELAY_MS);
 }
 
 const nextSort = (sort, index) => ({ index, direction: sort.index === index ? -sort.direction : 1 });
@@ -225,19 +227,13 @@ function live(store, ctx, root) {
   liveParts(ctx, store.query.q).forEach(writePart(root));
 }
 
+const bindEntry = store => ([name, handle]) => [name, handle.bind(null, store)];
+const bindAll = (actions, store) => Object.fromEntries(Object.entries(actions).map(bindEntry(store)));
+
 export function createSessionsView() {
   const store = { query: freshQuery(), data: null, seq: 0, timer: null, controller: null };
-  return {
-    load: (ctx, signal) => load(store, ctx, signal),
-    render,
-    live: (ctx, root) => live(store, ctx, root),
-    actions: {
-      search: (element, ctx) => search(store, element, ctx),
-      sortRecords: (element, ctx) => sortRecords(store, element, ctx),
-      page: (element, ctx) => page(store, element, ctx),
-      day: (element, ctx) => day(store, element, ctx)
-    }
-  };
+  const actions = { search, sortRecords, page, day };
+  return { load: load.bind(null, store), render, live: live.bind(null, store), actions: bindAll(actions, store) };
 }
 
 export default createSessionsView();

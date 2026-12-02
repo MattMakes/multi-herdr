@@ -38,20 +38,14 @@ const SNAPSHOT = {
   filter_options: { projects: [PROJECT], teammates: ['opus', 'sonnet'] }
 };
 
-function deferred() {
-  const parts = {};
-  parts.promise = new Promise(resolve => { parts.resolve = resolve; });
-  return parts;
+function sessionsRoute(calls, answer, params, signal) {
+  const pending = Promise.withResolvers();
+  calls.push({ params, signal, resolve: pending.resolve });
+  return answer ? Promise.resolve(answer(params)) : pending.promise;
 }
 
-function fakeApi(calls, answer) {
-  const sessionsRoute = (params, signal) => {
-    const pending = deferred();
-    calls.push({ params, signal, resolve: pending.resolve });
-    return answer ? Promise.resolve(answer(params)) : pending.promise;
-  };
-  return { sessions: sessionsRoute, session: (id, signal) => Promise.resolve({ id, signal }) };
-}
+const sessionRoute = (id, signal) => Promise.resolve({ id, signal });
+const fakeApi = (calls, answer) => ({ sessions: sessionsRoute.bind(null, calls, answer), session: sessionRoute });
 
 function fakeContext({ filters = [], answer = null, snapshot = SNAPSHOT } = {}) {
   const calls = [];
@@ -64,10 +58,25 @@ function fakeNode(selector) {
   return { selector, innerHTML: '', focused: false, focus() { this.focused = true; }, querySelectorAll: () => [] };
 }
 
+const nodeIn = (nodes, selector) => nodes.get(selector) ?? nodes.set(selector, fakeNode(selector)).get(selector);
+
 function fakeRoot() {
   const nodes = new Map();
-  const nodeFor = selector => nodes.get(selector) ?? nodes.set(selector, fakeNode(selector)).get(selector);
-  return { nodes, querySelector: nodeFor, querySelectorAll: () => [] };
+  return { nodes, querySelector: nodeIn.bind(null, nodes), querySelectorAll: () => [] };
+}
+
+async function withTimers(run) {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    return await run();
+  } finally {
+    mock.timers.reset();
+  }
+}
+
+function searchFor(view, ctx, root, value) {
+  view.actions.search(fakeElement(root, value), ctx);
+  mock.timers.tick(300);
 }
 
 const fakeElement = (root, value = '', dataset = {}) => ({ value, dataset, closest: () => root });
@@ -126,15 +135,26 @@ test('the day input is bounded to the window', async () => {
   assert.match(view.render(data, ctx), /type="date" data-action="day" min="2026-11-25" max="2026-12-01" value="2026-12-01"/);
 });
 
-test('412 rows show a counter, server sort arrows and page controls', async () => {
+async function firstPageMarkup() {
   const { view, ctx, data } = await loaded({ records: page(pageRows(200, 0), 412) });
-  const markup = view.render(data, ctx);
+  return view.render(data, ctx);
+}
+
+test('412 rows show a counter and 200 session rows', async () => {
+  const markup = await firstPageMarkup();
   assertClean(markup);
   assert.match(markup, /Rows 1–200 of 412/);
+  assert.equal((markup.match(/data-row="session" data-session="r\d+"/g) ?? []).length, 200);
+});
+
+test('the first of 412 rows has page controls with Previous disabled', async () => {
+  const markup = await firstPageMarkup();
   assert.match(markup, /data-action="page" data-page="prev" data-offset="0" disabled/);
   assert.match(markup, /data-action="page" data-page="next" data-offset="200">/);
-  assert.match(markup, /data-action="sortRecords" data-sort="session records" data-index="2">Start \(UTC\) ↓/);
-  assert.equal((markup.match(/data-row="session" data-session="r\d+"/g) ?? []).length, 200);
+});
+
+test('the record headers sort on the server and show the start arrow', async () => {
+  assert.match(await firstPageMarkup(), /data-action="sortRecords" data-sort="session records" data-index="2">Start \(UTC\) ↓/);
 });
 
 test('the last page disables Next and counts to the total', async () => {
@@ -145,13 +165,22 @@ test('the last page disables Next and counts to the total', async () => {
   assert.match(markup, /data-page="next" data-offset="600" disabled/);
 });
 
-test('the page action fetches the next offset and patches only the records part', async () => {
+async function nextPage() {
   const { view, ctx } = await loaded({ records: page(pageRows(200, 0), 412) });
   const root = fakeRoot();
   ctx.api = fakeApi(ctx.calls, answerWith(page(pageRows(200, 200), 412, 200)));
   view.actions.page(fakeElement(root, '', { offset: '200', page: 'next' }), ctx);
   await flush();
+  return { ctx, root };
+}
+
+test('the page action fetches the next offset', async () => {
+  const { ctx } = await nextPage();
   assert.equal(recordCalls(ctx.calls).at(-1).params.offset, 200);
+});
+
+test('the page action patches only the records part and keeps the focus on its button', async () => {
+  const { root } = await nextPage();
   assert.match(part(root, 'records'), /Rows 201–400 of 412/);
   assert.equal(part(root, 'timeline'), '');
   assert.ok(root.nodes.get('[data-page="next"]').focused);
@@ -167,66 +196,63 @@ test('a header click sorts on the server and restarts at offset 0', async () => 
   assert.deepEqual([second.params.sort, second.params.dir], ['cost', 'desc']);
 });
 
-test('the search waits for a pause, then fetches records and timeline with q', async () => {
-  mock.timers.enable({ apis: ['setTimeout'] });
-  try {
-    const { view, ctx } = await loaded();
-    const before = ctx.calls.length;
-    const root = fakeRoot();
-    view.actions.search(fakeElement(root, 'son'), ctx);
-    view.actions.search(fakeElement(root, 'sonnet '), ctx);
-    assert.equal(ctx.calls.length, before);
-    mock.timers.tick(300);
-    const fresh = ctx.calls.slice(before);
-    assert.equal(fresh.length, 2);
-    assert.deepEqual(fresh.map(call => call.params.q), ['sonnet', 'sonnet']);
-  } finally {
-    mock.timers.reset();
-  }
-});
+async function typeTwice() {
+  const { view, ctx } = await loaded();
+  const before = ctx.calls.length;
+  const root = fakeRoot();
+  view.actions.search(fakeElement(root, 'son'), ctx);
+  const waiting = ctx.calls.length - before;
+  searchFor(view, ctx, root, 'sonnet ');
+  return { waiting, fresh: ctx.calls.slice(before) };
+}
 
-test('a stale search response is dropped and the search box is never replaced', async () => {
-  mock.timers.enable({ apis: ['setTimeout'] });
-  try {
-    const view = createSessionsView();
-    const ctx = fakeContext({ answer: answerWith(page([])) });
-    await view.load(ctx, SIGNAL);
-    ctx.api = fakeApi(ctx.calls, null);
-    const root = fakeRoot();
-    view.actions.search(fakeElement(root, 'old'), ctx);
-    mock.timers.tick(300);
-    view.actions.search(fakeElement(root, 'new'), ctx);
-    mock.timers.tick(300);
-    const [oldRecords, oldLanes, newRecords, newLanes] = ctx.calls.slice(-4);
-    newRecords.resolve(page([sessionRow('fresh-hit')], 1));
-    newLanes.resolve(page([]));
-    await flush();
-    oldRecords.resolve(page([sessionRow('stale-hit')], 1));
-    oldLanes.resolve(page([]));
-    await flush();
-    assert.match(part(root, 'records'), /fresh-hit/);
-    assert.doesNotMatch(part(root, 'records'), /stale-hit/);
-    assert.ok(oldRecords.signal.aborted);
-    assert.ok(![...root.nodes.keys()].some(key => key.includes('search')));
-  } finally {
-    mock.timers.reset();
-  }
-});
+test('the search sends nothing before a pause', () => withTimers(async () => {
+  assert.equal((await typeTwice()).waiting, 0);
+}));
 
-test('the search also filters the live sessions', async () => {
-  mock.timers.enable({ apis: ['setTimeout'] });
-  try {
-    const { view, ctx } = await loaded();
-    const root = fakeRoot();
-    view.actions.search(fakeElement(root, 'OPUS'), ctx);
-    mock.timers.tick(300);
-    await flush();
-    assert.match(part(root, 'live'), /live-b/);
-    assert.doesNotMatch(part(root, 'live'), /live-a/);
-  } finally {
-    mock.timers.reset();
-  }
-});
+test('the search fetches records and timeline 1 time with the trimmed q', () => withTimers(async () => {
+  const { fresh } = await typeTwice();
+  assert.deepEqual(fresh.map(call => call.params.q), ['sonnet', 'sonnet']);
+}));
+
+const resolveAll = (calls, records) => calls.forEach(call => call.resolve(isTimeline(call) ? page([]) : records));
+
+async function raceSearches() {
+  const view = createSessionsView();
+  const ctx = fakeContext({ answer: answerWith(page([])) });
+  await view.load(ctx, SIGNAL);
+  ctx.api = fakeApi(ctx.calls, null);
+  const root = fakeRoot();
+  searchFor(view, ctx, root, 'old');
+  searchFor(view, ctx, root, 'new');
+  const calls = ctx.calls.slice(-4);
+  resolveAll(calls.slice(2), page([sessionRow('fresh-hit')], 1));
+  await flush();
+  resolveAll(calls.slice(0, 2), page([sessionRow('stale-hit')], 1));
+  await flush();
+  return { root, oldSignal: calls[0].signal };
+}
+
+test('a stale search response is dropped and its request is aborted', () => withTimers(async () => {
+  const { root, oldSignal } = await raceSearches();
+  assert.match(part(root, 'records'), /fresh-hit/);
+  assert.doesNotMatch(part(root, 'records'), /stale-hit/);
+  assert.ok(oldSignal.aborted);
+}));
+
+test('a search result never replaces the search box', () => withTimers(async () => {
+  const { root } = await raceSearches();
+  assert.deepEqual([...root.nodes.keys()].filter(key => key.includes('search')), []);
+}));
+
+test('the search also filters the live sessions', () => withTimers(async () => {
+  const { view, ctx } = await loaded();
+  const root = fakeRoot();
+  searchFor(view, ctx, root, 'OPUS');
+  await flush();
+  assert.match(part(root, 'live'), /live-b/);
+  assert.doesNotMatch(part(root, 'live'), /live-a/);
+}));
 
 test('a failed fetch shows a toast and keeps the shown rows', async () => {
   const { view, ctx } = await loaded({ records: page([sessionRow('kept')], 1) });
@@ -238,14 +264,22 @@ test('a failed fetch shows a toast and keeps the shown rows', async () => {
   assert.equal(part(root, 'records'), '');
 });
 
-test('the day action loads that day and patches the timeline', async () => {
+async function pickDay() {
   const lanes = page([sessionRow('late', { started_at: '2026-11-29T23:00:00Z', minutes: 120 })]);
   const { view, ctx } = await loaded({ lanes });
   const root = fakeRoot();
   view.actions.day(fakeElement(root, '2026-11-30'), ctx);
   await flush();
-  const call = timelineCalls(ctx.calls).at(-1);
+  return { root, call: timelineCalls(ctx.calls).at(-1) };
+}
+
+test('the day action asks for that UTC day', async () => {
+  const { call } = await pickDay();
   assert.deepEqual([call.params.from, call.params.to], ['2026-11-30T00:00:00.000Z', '2026-12-01T00:00:00.000Z']);
+});
+
+test('the day action patches the timeline and its note', async () => {
+  const { root } = await pickDay();
   assert.match(part(root, 'timeline'), /data-session="late"/);
   assert.match(part(root, 'timeline-note'), /1 sessions/);
 });
@@ -256,20 +290,30 @@ test('a session that crosses midnight has a lane on the next day', async () => {
   assert.match(view.render(data, ctx), /role="button" data-session="night"/);
 });
 
-test('records show the via badge, the unpriced mark, a dash for null minutes and every state word', async () => {
-  const rows = [
-    sessionRow('a', { via: 'codex-sol', unpriced_events: 2, minutes: null, role: HOSTILE }),
-    sessionRow('b', { live: true, idle: true }),
-    sessionRow('c', { live: false, status: 'done', done: true }),
-    sessionRow('d', { live: false, status: 'failed' }),
-    sessionRow('e', { live: false, status: 'working' })
-  ];
-  const { view, ctx, data } = await loaded({ records: page(rows) });
-  const markup = view.render(data, ctx);
+const MIXED_ROWS = [
+  sessionRow('a', { via: 'codex-sol', unpriced_events: 2, minutes: null, role: HOSTILE }),
+  sessionRow('b', { live: true, idle: true }),
+  sessionRow('c', { live: false, status: 'done', done: true }),
+  sessionRow('d', { live: false, status: 'failed' }),
+  sessionRow('e', { live: false, status: 'working' })
+];
+
+async function mixedMarkup() {
+  const { view, ctx, data } = await loaded({ records: page(MIXED_ROWS) });
+  return view.render(data, ctx);
+}
+
+test('records show the via badge and the unpriced mark with clean markup', async () => {
+  const markup = await mixedMarkup();
   assertClean(markup);
   assert.match(markup, /&gt;codex-sol/);
   assert.match(markup, /\$1\.42\*/);
-  for (const word of ['Live', 'Idle', 'DONE', 'Failed', 'Closed']) assert.match(markup, new RegExp(`<td>${word}</td>`));
+});
+
+test('records show every state word', async () => {
+  const markup = await mixedMarkup();
+  const words = ['Live', 'Idle', 'DONE', 'Failed', 'Closed'].filter(word => !markup.includes(`<td>${word}</td>`));
+  assert.deepEqual(words, []);
 });
 
 test('the live table follows the global filters and updates in place', async () => {
@@ -307,18 +351,24 @@ const DETAIL = {
   context: { current_tokens: 93000, threshold: 300000, window: 1000000, provisional: false, pending: false, compactions: [] }
 };
 
+const FACT_NAMES = ['Teammate', 'Via', 'Agent', 'Model', 'Effort', 'Phase', 'Project', 'Run', 'Plan', 'Task', 'Pool', 'Pool state at spawn', 'Status', 'Total cost', 'Started UTC', 'Duration'];
+const DRAWER_SECTIONS = ['Invocation record', 'Tokens per turn', 'Cumulative cost', 'Context size'];
+
 test('the drawer shows the identity grid, the invocation and the 3 charts', () => {
   const markup = session.render(DETAIL, fakeContext());
   assertClean(markup);
-  const facts = ['Teammate', 'Via', 'Agent', 'Model', 'Effort', 'Phase', 'Project', 'Run', 'Plan', 'Task', 'Pool', 'Pool state at spawn', 'Status', 'Total cost', 'Started UTC', 'Duration'];
-  assert.deepEqual([...markup.matchAll(/<dt>([^<]*)<\/dt>/g)].map(match => match[1]), facts);
+  assert.deepEqual([...markup.matchAll(/<dt>([^<]*)<\/dt>/g)].map(match => match[1]), FACT_NAMES);
+  assert.deepEqual(DRAWER_SECTIONS.filter(name => !markup.includes(`<h2>${name}</h2>`)), []);
+  assert.match(markup, /93,000 \/ 300,000 tokens/);
+});
+
+test('the drawer names the task, the substitution and the teammate, and has no own Back button', () => {
+  const markup = session.render(DETAIL, fakeContext());
   assert.match(markup, /T-4 · Build the read API/);
   assert.match(markup, /sonnet · claude 7d 79%/);
   assert.match(markup, /data-teammate-drawer="sonnet"/);
-  assert.match(markup, /Close/);
+  assert.match(markup, /data-close="drawer"/);
   assert.doesNotMatch(markup, /Back to/);
-  for (const name of ['Invocation record', 'Tokens per turn', 'Cumulative cost', 'Context size']) assert.ok(markup.includes(name), name);
-  assert.match(markup, /93,000 \/ 300,000 tokens/);
 });
 
 test('reasoning shows in the output tooltip and is not a bar of its own', () => {
