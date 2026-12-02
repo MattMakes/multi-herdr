@@ -253,7 +253,10 @@ dialog::backdrop { background: var(--overlay) }
   h1 { font-size: 2.44rem }
   .mast { padding-top: var(--s3); gap: var(--s2) }
   .mast nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: visible }
-  .connection { width: 100%; flex-wrap: wrap; justify-content: space-between; gap: var(--s1) }
+  .connection { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--s1) }
+  #server-url { grid-column: 1; grid-row: 1 }
+  #status { grid-column: 2 / -1; grid-row: 1; justify-self: end }
+  #refresh { justify-self: start }
   .connection .meta { font-size: var(--xs) }
   .brush-wrap { display: block }
   .page-heading { display: block }
