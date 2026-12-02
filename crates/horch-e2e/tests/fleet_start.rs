@@ -224,3 +224,42 @@ fn a_fleet_with_a_ledger_override_passes_it_to_the_orchestrator_pane() {
     assert!(runs[0].contains(&set), "{}", runs[0]);
     assert!(!default_ledger(&h).exists());
 }
+
+struct Collector(std::process::Child);
+
+impl Drop for Collector {
+    fn drop(&mut self) {
+        let pid = self.0.id();
+        if let Some(started) = horch_core::procid::start_time(pid) {
+            horch_core::procid::signal_same(pid, started, libc::SIGTERM);
+        }
+        let _ = self.0.wait();
+    }
+}
+
+fn served_collector(h: &Harness) -> (Collector, String) {
+    let child = h
+        .horch(&["telemetry"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("starting horch telemetry");
+    let collector = Collector(child);
+    let file = h.state.join("telemetry/server.json");
+    let url = horch_e2e::harness::wait_for("telemetry/server.json", || {
+        let info: Value = serde_json::from_str(&std::fs::read_to_string(&file).ok()?).ok()?;
+        info["url"].as_str().map(str::to_string)
+    });
+    (collector, url)
+}
+
+#[test]
+fn a_fleet_prints_the_telemetry_url() {
+    let h = harness("f-tel-url", "");
+    let (_collector, url) = served_collector(&h);
+    let o = h.run(&["fleet", "opus", "--no-update", "--cwd", &cwd(&h)]);
+    assert!(o.status.success(), "{}{}", out(&o), err(&o));
+    let line = format!("telemetry: {url}");
+    assert!(out(&o).lines().any(|l| l == line), "{}{}", out(&o), err(&o));
+}

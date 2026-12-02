@@ -461,8 +461,9 @@ fn launch_fleet(
 
     start_worktree_steward(ctx, &ws);
 
-    if let Err(e) = super::telemetry::ensure(ctx, herdr, true) {
-        println!("warning: telemetry space not started: {e:#}");
+    match super::telemetry::ensure(ctx, herdr, true) {
+        Ok(address) => println!("{}", address.line()),
+        Err(e) => println!("warning: telemetry space not started: {e:#}"),
     }
 
     if !herdr.pane_exists(&ws.root_pane_id) {

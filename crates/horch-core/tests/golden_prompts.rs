@@ -255,7 +255,7 @@ work. These commands are on your PATH:
                 "worker-{name}-{label} should end its horch note bullet exactly once"
             );
             assert_eq!(
-                edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
+                telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
                     .replace(note_end, &format!("{note_end}{skills_read}"))
                     .replace(
                         lifecycle_end,
@@ -265,7 +265,7 @@ work. These commands are on your PATH:
                     )
                     .replace(old_wait_words, new_wait_words)
                     .replace(old_wait_reply, new_wait_reply)
-                    .replace(old_scope_wait, new_scope_wait)), label == "idle")),
+                    .replace(old_scope_wait, new_scope_wait)), label == "idle"))),
                 got,
                 "worker-{name}-{label} drifted outside the named sanctioned blocks"
             );
@@ -566,7 +566,7 @@ The task ledger holds the work. You queue tasks. Workers claim them.
         .replace(context, &format!("{usage_limits}{context_watch}{context}"))
         .replace(old_blocked_wait, new_blocked_wait);
     assert_eq!(
-        heartbeat_blocks(fleet18_orchestrator_blocks(expected)),
+        telemetry_ui_orchestrator_block(heartbeat_blocks(fleet18_orchestrator_blocks(expected))),
         got,
         "the orchestrator briefing changed outside the named sanctioned blocks"
     );
@@ -1483,6 +1483,28 @@ Then end your turn. Your first instruction arrives as your next message."###,
         expected = expected.replace(old, new);
     }
     cms_blocks(expected, CMS_WORKER)
+}
+
+fn telemetry_ui_orchestrator_block(expected: String) -> String {
+    let tight = "If your own pool becomes tight, write a handoff with horch:handoff and tell the operator.\n";
+    let url = "Run horch telemetry url to get the address of the local telemetry web page.\n";
+    assert_eq!(
+        expected.matches(tight).count(),
+        1,
+        "sanctioned block preimage missing"
+    );
+    expected.replace(tight, &format!("{tight}{url}"))
+}
+
+fn telemetry_ui_worker_block(expected: String) -> String {
+    let spawn = "- Never run horch spawn unless the ticket grants it.\n";
+    let quota = "- Never run horch quota set or horch quota clear. The operator sets usage.\n";
+    assert_eq!(
+        expected.matches(spawn).count(),
+        1,
+        "sanctioned block preimage missing"
+    );
+    expected.replace(spawn, &format!("{spawn}{quota}"))
 }
 
 fn heartbeat_blocks(expected: String) -> String {

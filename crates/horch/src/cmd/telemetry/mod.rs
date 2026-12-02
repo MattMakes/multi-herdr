@@ -30,6 +30,9 @@ pub const WORKSPACE_LABEL: &str = "horch telemetry";
 
 pub const VIEW_WINDOWS: [&str; 4] = ["live", "5h", "today", "7d"];
 
+const URL_WAIT: Duration = Duration::from_millis(2000);
+const URL_POLL: Duration = Duration::from_millis(50);
+
 static SHUTDOWN: AtomicBool = AtomicBool::new(false);
 
 #[cfg(unix)]
@@ -419,6 +422,8 @@ fn unpriced_line(rows: &[store::UnpricedRow], width: usize) -> Option<String> {
 pub enum TelemetryCommand {
     Run,
     Ensure,
+    Url,
+    Open,
     CollectOnce,
     Render {
         snapshot: Option<String>,
@@ -432,9 +437,11 @@ pub fn run(ctx: &RuntimeContext, command: TelemetryCommand) -> Result<ExitCode> 
     match command {
         TelemetryCommand::Run => space(ctx),
         TelemetryCommand::Ensure => {
-            ensure(ctx, &PaneHost::of(ctx), false)?;
+            output::println(&ensure(ctx, &PaneHost::of(ctx), false)?.line());
             Ok(ExitCode::SUCCESS)
         }
+        TelemetryCommand::Url => Ok(print_url(&ctx.paths.state_root)),
+        TelemetryCommand::Open => open(ctx),
         TelemetryCommand::CollectOnce => collect_once(ctx),
         TelemetryCommand::Render {
             snapshot,
@@ -543,12 +550,122 @@ fn sleep_until_shutdown(d: Duration) {
     }
 }
 
-pub fn ensure(ctx: &RuntimeContext, herdr: &PaneHost, quiet: bool) -> Result<()> {
-    ensure_current(ctx, herdr, quiet, &ctx.bins.exe()?, true)
+pub enum Address {
+    Served(String),
+    Unavailable(u32),
+    Starting,
+}
+
+impl Address {
+    pub fn line(&self) -> String {
+        match self {
+            Address::Served(url) => format!("telemetry: {url}"),
+            Address::Unavailable(pid) => {
+                format!("telemetry: http server unavailable (collector pid {pid})")
+            }
+            Address::Starting => {
+                "telemetry: starting (run 'horch telemetry url' once ready)".to_string()
+            }
+        }
+    }
+}
+
+pub fn ensure(ctx: &RuntimeContext, herdr: &PaneHost, quiet: bool) -> Result<Address> {
+    let root = &ctx.paths.state_root;
+    if ensure_current(ctx, herdr, quiet, &ctx.bins.exe()?, true)? {
+        return Ok(wait_for_url(root).map_or(Address::Starting, Address::Served));
+    }
+    Ok(match lock::holder(root) {
+        Holder::Live(info) => {
+            served_by(root, &info).map_or(Address::Unavailable(info.pid), Address::Served)
+        }
+        _ => Address::Starting,
+    })
+}
+
+fn served_by(root: &Path, info: &lock::LockInfo) -> Option<String> {
+    let text = std::fs::read_to_string(server::server_file(root)).ok()?;
+    let served: server::ServerInfo = serde_json::from_str(&text).ok()?;
+    (served.pid == info.pid && served.pid_start == info.pid_start).then_some(served.url)
+}
+
+fn served_url(root: &Path) -> Option<String> {
+    match lock::holder(root) {
+        Holder::Live(info) => served_by(root, &info),
+        _ => None,
+    }
+}
+
+fn wait_for_url(root: &Path) -> Option<String> {
+    let until = Instant::now() + URL_WAIT;
+    loop {
+        let url = served_url(root);
+        if url.is_some() || Instant::now() >= until {
+            return url;
+        }
+        std::thread::sleep(URL_POLL);
+    }
+}
+
+fn print_url(root: &Path) -> ExitCode {
+    match served_url(root) {
+        Some(url) => {
+            output::println(&url);
+            ExitCode::SUCCESS
+        }
+        None => {
+            eprintln!("horch: no live telemetry server; run 'horch telemetry ensure'");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn open(ctx: &RuntimeContext) -> Result<ExitCode> {
+    let address = match served_url(&ctx.paths.state_root) {
+        Some(url) => Address::Served(url),
+        None => ensure(ctx, &PaneHost::of(ctx), true)?,
+    };
+    let Address::Served(url) = address else {
+        eprintln!("horch: {}", address.line());
+        return Ok(ExitCode::FAILURE);
+    };
+    output::println(&url);
+    let (program, mut args) = match &ctx.settings.browser_bin {
+        Some(bin) => (bin.clone(), Vec::new()),
+        None => default_browser(),
+    };
+    args.push(url);
+    let status = std::process::Command::new(&program)
+        .args(&args)
+        .stdin(std::process::Stdio::null())
+        .status()
+        .with_context(|| format!("running {}", program.display()))?;
+    if !status.success() {
+        bail!("{} exited with {status}", program.display());
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(target_os = "macos")]
+fn default_browser() -> (PathBuf, Vec<String>) {
+    ("open".into(), Vec::new())
+}
+
+#[cfg(windows)]
+fn default_browser() -> (PathBuf, Vec<String>) {
+    (
+        "cmd".into(),
+        vec!["/C".into(), "start".into(), String::new()],
+    )
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn default_browser() -> (PathBuf, Vec<String>) {
+    ("xdg-open".into(), Vec::new())
 }
 
 pub fn restart_if_stale(ctx: &RuntimeContext, herdr: &PaneHost, installed: &Path) -> Result<()> {
-    ensure_current(ctx, herdr, false, installed, false)
+    ensure_current(ctx, herdr, false, installed, false).map(|_| ())
 }
 
 fn ensure_current(
@@ -557,7 +674,7 @@ fn ensure_current(
     quiet: bool,
     exe: &Path,
     start_if_none: bool,
-) -> Result<()> {
+) -> Result<bool> {
     let root = ctx.paths.state_root.clone();
     let mut old_location: Option<(Option<String>, Option<String>)> = None;
     let go = match lock::holder(&root) {
@@ -573,13 +690,17 @@ fn ensure_current(
         }
         _ => start_if_none,
     };
-    if !go || start_pending(&root, quiet) {
-        return Ok(());
+    if !go {
+        return Ok(false);
+    }
+    if start_pending(&root, quiet) {
+        return Ok(true);
     }
     let target_host = old_location
         .and_then(|(ws, pane)| host_holding_collector(ctx, herdr, ws.as_deref(), pane.as_deref()))
         .unwrap_or_else(|| herdr.clone());
-    start(ctx, &target_host, quiet, exe)
+    start(ctx, &target_host, quiet, exe)?;
+    Ok(true)
 }
 
 fn candidate_hosts(ctx: &RuntimeContext, primary: &PaneHost) -> Vec<PaneHost> {
