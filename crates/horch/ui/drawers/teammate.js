@@ -104,20 +104,33 @@ function head(name, roster) {
   return `<div class="drawer-head"><div><small class="drawer-eyebrow">Teammate</small><h2 id="drawer-title">${swatch}${esc(name)}</h2></div><button data-close="drawer">Close</button></div>`;
 }
 
-function render(data, ctx) {
-  const { name } = data;
-  const roster = rosterOf(ctx);
-  const calls = rowFor(data.invocations, name);
-  const recent = data.recent.rows ?? [];
-  const tables = section('Outcomes', table('outcomes', OUTCOME_COLUMNS, outcomeRows(calls), { sort: ctx.state.sorts?.outcomes })) +
-    section('Models', table('models', MODEL_COLUMNS, data.models.rows ?? [], modelOptions(ctx)));
-  return head(name, roster) + tiles(calls, rowFor(data.spend, name)) +
-    section('Invocation trend', trendChart(data.trend), 'card drawer-chart') +
-    `<div class="two-up drawer-tables">${tables}</div>` +
-    section('Requested as this teammate, ran as', flowList(data.flows.links ?? [], { roster })) +
-    section('Last 20 invocations', table('recent invocations', recentColumns(name, recentProjects(recent)), recent, recentOptions(ctx, name))) +
-    `<button class="primary drawer-filter" data-action="filterTeammate" data-teammate="${esc(name)}">Filter the page to this teammate</button>`;
+function twoTables(data, ctx) {
+  const outcomes = table('outcomes', OUTCOME_COLUMNS, outcomeRows(rowFor(data.invocations, data.name)), { sort: ctx.state.sorts?.outcomes });
+  const models = table('models', MODEL_COLUMNS, data.models.rows ?? [], modelOptions(ctx));
+  return `<div class="two-up drawer-tables">${section('Outcomes', outcomes)}${section('Models', models)}</div>`;
 }
+
+function recentTable(data, ctx) {
+  const recent = data.recent.rows ?? [];
+  return table('recent invocations', recentColumns(data.name, recentProjects(recent)), recent, recentOptions(ctx, data.name));
+}
+
+const filterButton = name =>
+  `<button class="primary drawer-filter" data-action="filterTeammate" data-teammate="${esc(name)}">Filter the page to this teammate</button>`;
+
+function parts(data, ctx, roster) {
+  return [
+    head(data.name, roster),
+    tiles(rowFor(data.invocations, data.name), rowFor(data.spend, data.name)),
+    section('Invocation trend', trendChart(data.trend), 'card drawer-chart'),
+    twoTables(data, ctx),
+    section('Requested as this teammate, ran as', flowList(data.flows.links ?? [], { roster })),
+    section('Last 20 invocations', recentTable(data, ctx)),
+    filterButton(data.name)
+  ];
+}
+
+const render = (data, ctx) => parts(data, ctx, rosterOf(ctx)).join('');
 
 const actions = {
   session: (element, ctx) => ctx.openSession(element.dataset.record, element.dataset.teammate),

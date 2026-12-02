@@ -61,21 +61,38 @@ const EMPTY_VIEW = {
 
 const snapshot = { filter_options: { teammates: ['codex-sol', 'idle-mate', 'opus'] } };
 
+function recordCall(calls, name, params, signal) {
+  calls.push({ name, params, signal });
+  return Promise.resolve({ route: name, params });
+}
+
+const recorder = (calls, name) => recordCall.bind(null, calls, name);
+const fakeApi = calls => ({ series: recorder(calls, 'series'), breakdown: recorder(calls, 'breakdown'), invocations: recorder(calls, 'invocations') });
+const pusher = list => (...values) => list.push(values);
+
 function fakeContext(overrides = {}) {
   const calls = [];
-  const record = name => (params, signal) => {
-    calls.push({ name, params, signal });
-    return Promise.resolve({ route: name, params });
-  };
-  const api = { series: record('series'), breakdown: record('breakdown'), invocations: record('invocations') };
   const opened = [];
   const filters = [];
-  return {
-    calls, opened, filters,
-    api, snapshot, state: { ...BASE_STATE, ...overrides },
-    openSession: (id, back) => opened.push([id, back]),
-    setFilter: (key, value) => filters.push([key, value])
-  };
+  const state = { ...BASE_STATE, ...overrides };
+  return { calls, opened, filters, api: fakeApi(calls), snapshot, state, openSession: pusher(opened), setFilter: pusher(filters) };
+}
+
+const routeKey = ({ name, params }) => `${name}:${params.mode ?? ''}:${params.by ?? ''}`;
+const routeMap = calls => new Map(calls.map(call => [routeKey(call), call.params]));
+const SIGNAL = new AbortController().signal;
+const signalOf = call => call.signal;
+
+async function viewCalls(filters = []) {
+  const ctx = fakeContext({ filters });
+  const data = await teammates.load(ctx, SIGNAL);
+  return { ctx, data, routes: routeMap(ctx.calls) };
+}
+
+async function drawerCalls(filters = []) {
+  const ctx = fakeContext({ filters });
+  await teammate.load('opus', ctx, SIGNAL);
+  return routeMap(ctx.calls);
 }
 
 function assertClean(markup) {
@@ -87,21 +104,30 @@ function assertClean(markup) {
 const leaderboardRows = markup => [...markup.matchAll(/<tr data-row="filter" data-filter="teammate" data-value="([^"]*)"/g)].map(match => match[1]);
 const rowOf = (markup, name) => markup.split('<tbody>')[1].split('<tr ').find(row => row.includes(`data-value="${name}"`)) ?? '';
 
-test('the view loads 6 routes with the invocation and event filters split', async () => {
-  const ctx = fakeContext({ filters: [['outcome', 'refused'], ['model', 'opus-5']] });
-  const signal = new AbortController().signal;
-  const data = await teammates.load(ctx, signal);
-  const routes = ctx.calls.map(({ name, params }) => `${name}:${params.mode ?? ''}:${params.by ?? ''}`).sort();
-  assert.deepEqual(routes, [
+const VIEW_FILTERS = [['outcome', 'refused'], ['model', 'opus-5']];
+
+test('the view loads 6 routes', async () => {
+  const { routes } = await viewCalls();
+  assert.deepEqual([...routes.keys()].sort(), [
     'breakdown::teammate', 'invocations:breakdown:requested', 'invocations:flows:', 'invocations:rhythm:',
     'invocations:series:requested', 'invocations:series:teammate'
   ]);
-  assert.ok(ctx.calls.every(call => call.signal === signal));
-  const eventCall = ctx.calls.find(call => call.name === 'breakdown');
-  assert.deepEqual(eventCall.params.filter, ['model:opus-5']);
-  const flowCall = ctx.calls.find(call => call.params.mode === 'flows');
-  assert.deepEqual(flowCall.params.filter, ['outcome:refused', 'model:opus-5']);
-  assert.equal(data.from, flowCall.params.from);
+});
+
+test('the view passes the abort signal to every route', async () => {
+  const { ctx } = await viewCalls();
+  assert.deepEqual([...new Set(ctx.calls.map(signalOf))], [SIGNAL]);
+});
+
+test('the event route gets only the event filters', async () => {
+  const { routes } = await viewCalls(VIEW_FILTERS);
+  assert.deepEqual(routes.get('breakdown::teammate').filter, ['model:opus-5']);
+});
+
+test('the invocation routes get the invocation filters and the same from', async () => {
+  const { data, routes } = await viewCalls(VIEW_FILTERS);
+  assert.deepEqual(routes.get('invocations:flows:').filter, ['outcome:refused', 'model:opus-5']);
+  assert.equal(data.from, routes.get('invocations:flows:').from);
 });
 
 test('the leaderboard joins both routes and keeps a teammate that is in only 1 of them', () => {
@@ -188,34 +214,51 @@ const DRAWER_DATA = {
   recent: { total: 4, rows: [INVOCATION, REFUSED, FAILED, BACKFILLED] }
 };
 
-test('the drawer loads its routes filtered to the requested teammate', async () => {
-  const ctx = fakeContext({ filters: [['teammate', 'sonnet'], ['outcome', 'refused']] });
-  await teammate.load('opus', ctx, new AbortController().signal);
-  const byRoute = ctx.calls.map(({ name, params }) => [`${name}:${params.mode ?? ''}:${params.by ?? ''}`, params]);
-  const routes = byRoute.map(([key]) => key).sort();
-  assert.deepEqual(routes, [
+const DRAWER_FILTERS = [['teammate', 'sonnet'], ['outcome', 'refused']];
+
+test('the drawer loads 6 routes', async () => {
+  const routes = await drawerCalls();
+  assert.deepEqual([...routes.keys()].sort(), [
     'breakdown::model', 'breakdown::teammate', 'invocations:breakdown:requested', 'invocations:flows:',
     'invocations:rows:', 'invocations:series:outcome'
   ]);
-  const rows = Object.fromEntries(byRoute)['invocations:rows:'];
-  assert.equal(rows.limit, 20);
-  assert.equal(rows.sort, 'ts');
-  assert.equal(rows.dir, 'desc');
-  assert.deepEqual(rows.filter, ['teammate:sonnet', 'outcome:refused', 'requested:opus']);
-  assert.deepEqual(Object.fromEntries(byRoute)['breakdown::model'].filter, ['teammate:opus']);
-  assert.deepEqual(Object.fromEntries(byRoute)['invocations:breakdown:requested'].filter, ['teammate:sonnet', 'outcome:refused']);
 });
 
-test('the drawer shows 6 tiles, the trend, the tables and the filter button', () => {
+test('the drawer asks for the 20 newest invocations of the requested teammate', async () => {
+  const rows = (await drawerCalls(DRAWER_FILTERS)).get('invocations:rows:');
+  assert.deepEqual([rows.limit, rows.sort, rows.dir], [20, 'ts', 'desc']);
+  assert.deepEqual(rows.filter, ['teammate:sonnet', 'outcome:refused', 'requested:opus']);
+});
+
+test('the drawer replaces the teammate filter of the event routes', async () => {
+  const routes = await drawerCalls(DRAWER_FILTERS);
+  assert.deepEqual(routes.get('breakdown::model').filter, ['teammate:opus']);
+});
+
+test('the drawer share comes from all invocations of the page filters', async () => {
+  const routes = await drawerCalls(DRAWER_FILTERS);
+  assert.deepEqual(routes.get('invocations:breakdown:requested').filter, ['teammate:sonnet', 'outcome:refused']);
+});
+
+const DRAWER_SECTIONS = ['Invocations', 'Share of all invocations', 'Cost per DONE', 'Cache hit', 'Median session minutes',
+  'Invocation trend', 'Outcomes', 'Models', 'Requested as this teammate, ran as', 'Last 20 invocations', 'Filter the page to this teammate'];
+const missingFrom = markup => DRAWER_SECTIONS.filter(name => !markup.includes(name));
+
+test('the drawer shows 6 tiles and every section', () => {
   const markup = teammate.render(DRAWER_DATA, fakeContext());
   assertClean(markup);
   assert.equal((markup.match(/class="stat"/g) ?? []).length, 6);
-  for (const name of ['Invocations', 'Share of all invocations', 'Cost per DONE', 'Cache hit', 'Median session minutes',
-    'Invocation trend', 'Outcomes', 'Models', 'Requested as this teammate, ran as', 'Last 20 invocations', 'Filter the page to this teammate']) {
-    assert.ok(markup.includes(name), name);
-  }
+  assert.deepEqual(missingFrom(markup), []);
+});
+
+test('the drawer tiles show the unpriced cost and the share', () => {
+  const markup = teammate.render(DRAWER_DATA, fakeContext());
   assert.match(markup, /\$12\.00\*/);
   assert.match(markup, /55\.6%/);
+});
+
+test('a drawer model row filters by model and the drawer has no own Back button', () => {
+  const markup = teammate.render(DRAWER_DATA, fakeContext());
   assert.match(markup, /data-filter="model" data-value="claude-opus-5"/);
   assert.doesNotMatch(markup, /Back to/);
 });

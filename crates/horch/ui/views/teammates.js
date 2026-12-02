@@ -28,39 +28,29 @@ const tokenTotal = tokens => tokens ? TOKEN_CLASSES.reduce((total, name) => tota
 const keyed = rows => new Map((rows ?? []).map(row => [row.key, row]));
 const trendOf = (series, name) => series.series?.find(entry => entry.key === name)?.values ?? (series.buckets ?? []).map(() => 0);
 
+const NO_CALLS = { count: 0, share: 0, substituted: 0, refused: 0, launch_failed: 0 };
+const NO_SPEND = { cost_usd: null, unpriced_events: 0, cost_per_done: null, cache_hit: null, median_minutes: null };
+
 function leaderRow(name, { invoked, spent, trends }) {
-  const calls = invoked.get(name);
   const spend = spent.get(name);
-  return {
-    name,
-    count: calls?.count ?? 0,
-    share: calls?.share ?? 0,
-    substituted: calls?.substituted ?? 0,
-    refused: calls?.refused ?? 0,
-    failed: calls?.launch_failed ?? 0,
-    tokens: tokenTotal(spend?.tokens),
-    cost: spend?.cost_usd ?? null,
-    unpriced: spend?.unpriced_events ?? 0,
-    perDone: spend?.cost_per_done ?? null,
-    cache: spend?.cache_hit ?? null,
-    median: spend?.median_minutes ?? null,
-    trend: trendOf(trends, name)
-  };
+  const tokens = tokenTotal(spend?.tokens);
+  return { ...NO_SPEND, ...spend, ...NO_CALLS, ...invoked.get(name), name, tokens, trend: trendOf(trends, name) };
 }
 
 const byCount = (a, b) => b.count - a.count;
+const leaderRowFrom = sources => name => leaderRow(name, sources);
+const unionKeys = (left, right) => [...new Set([...left.keys(), ...right.keys()])];
 
 function leaderRows(data) {
   const sources = { invoked: keyed(data.invocations.rows), spent: keyed(data.spend.rows), trends: data.trends };
-  const names = [...new Set([...sources.invoked.keys(), ...sources.spent.keys()])];
-  return names.map(name => leaderRow(name, sources)).sort(byCount);
+  return unionKeys(sources.invoked, sources.spent).map(leaderRowFrom(sources)).sort(byCount);
 }
 
 const swatch = (name, roster) => `<span class="swatch ${colorClass(name, roster)}"></span>`;
 const drawerButton = roster => name =>
   `<button class="text-button" data-teammate-drawer="${esc(name)}" aria-label="Open teammate ${esc(name)}">${swatch(name, roster)}${esc(name)} ↗</button>`;
-const costText = (value, row) => money(value, row.unpriced);
-const medianText = value => value === null ? '—' : value.toFixed(1);
+const costText = (value, row) => money(value, row.unpriced_events);
+const medianText = value => Number.isFinite(value) ? value.toFixed(1) : '—';
 const trendCell = roster => (value, row) => sparkline(row.trend, row.name, { roster });
 
 const leaderColumns = roster => [
@@ -69,12 +59,12 @@ const leaderColumns = roster => [
   { label: 'Share', value: row => row.share, format: percent },
   { label: 'Substituted', value: row => row.substituted, format: integer },
   { label: 'Refused', value: row => row.refused, format: integer },
-  { label: 'Launch failed', value: row => row.failed, format: integer },
+  { label: 'Launch failed', value: row => row.launch_failed, format: integer },
   { label: 'Tokens', value: row => row.tokens, format: integer, bar: true },
-  { label: 'Cost', value: row => row.cost, format: costText, bar: true },
-  { label: 'Cost / DONE', value: row => row.perDone, format: money },
-  { label: 'Cache hit', value: row => row.cache, format: percent },
-  { label: 'Median min', value: row => row.median, format: medianText },
+  { label: 'Cost', value: row => row.cost_usd, format: costText, bar: true },
+  { label: 'Cost / DONE', value: row => row.cost_per_done, format: money },
+  { label: 'Cache hit', value: row => row.cache_hit, format: percent },
+  { label: 'Median min', value: row => row.median_minutes, format: medianText },
   { label: 'Trend', value: row => row.trend.at(-1) ?? 0, html: trendCell(roster) }
 ];
 
@@ -99,17 +89,22 @@ const leaderOptions = (ctx, roster) => ({
   barColor: row => colorClass(row.name, roster)
 });
 
-function render(data, ctx) {
-  const roster = rosterOf(ctx);
+const attemptsText = series => `${integer(series.total ?? 0)} launch attempts in selected range`;
+const invocationBars = (series, roster) => stackedBars(series, { key: 'teammate', roster, format: integer, title: 'Invocations per day by teammate' });
+const isInvoked = row => row.count > 0;
+const rhythmChart = rhythm => rhythm.total ? rhythmHeat(rhythm) : emptyState();
+
+function sections(data, ctx, roster) {
   const rows = leaderRows(data);
-  const attempts = `${integer(data.series.total ?? 0)} launch attempts in selected range`;
-  return heading(data) + '<div class="stack">' +
-    section('Invocations per day', stackedBars(data.series, { key: 'teammate', roster, format: integer, title: 'Invocations per day by teammate' }), attempts) +
-    section('Leaderboard', table('leaderboard', leaderColumns(roster), rows, leaderOptions(ctx, roster))) +
-    section('Teammate trends', trendGrid(rows.filter(row => row.count > 0), roster)) +
-    section('Requested → ran as', flowChart(data.flows, { roster }), 'Band width represents invocation count') +
-    section('Invocation rhythm', data.rhythm.total ? rhythmHeat(data.rhythm) : emptyState(), 'By weekday and UTC hour') +
-    '</div>';
+  return [
+    section('Invocations per day', invocationBars(data.series, roster), attemptsText(data.series)),
+    section('Leaderboard', table('leaderboard', leaderColumns(roster), rows, leaderOptions(ctx, roster))),
+    section('Teammate trends', trendGrid(rows.filter(isInvoked), roster)),
+    section('Requested → ran as', flowChart(data.flows, { roster }), 'Band width represents invocation count'),
+    section('Invocation rhythm', rhythmChart(data.rhythm), 'By weekday and UTC hour')
+  ];
 }
+
+const render = (data, ctx) => `${heading(data)}<div class="stack">${sections(data, ctx, rosterOf(ctx)).join('')}</div>`;
 
 export default { load, render };
