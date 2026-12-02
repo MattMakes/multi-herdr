@@ -76,7 +76,7 @@ Every requirement has an ID. Tests carry the ID in their name (section 16.4), an
 | QUO-04 | Windows are identified by duration, never by position. Units are normalized to a fraction 0-1 and UTC timestamps. Model-scoped windows keep their scope. |
 | QUO-05 | Pool states follow section 11.4. Every threshold is a setting. |
 | QUO-06 | OpenCode Zen enters a cooldown after a `FreeUsageLimitError`. The local pool is `broken` when `pi --version` fails or the model is missing from `ollama list`. |
-| QUO-07 | Only the collector probes on a schedule. A CLI probes on demand only when no collector runs and the reading is stale. |
+| QUO-07 | The collector probes every 5 minutes by default. Plain `horch quota` displays stored readings. `horch quota --refresh` requests an immediate probe and exits non-zero if no provider returns a new reading. `HORCH_QUOTA_FILE` bypasses probing. |
 
 ### Space (SPC)
 
@@ -405,7 +405,7 @@ Probe rules:
 
 - The Claude probe runs `--model haiku`, so any accidental turn costs the least. The probe never writes a user message. The fake used in tests fails loudly if one arrives (section 16.3).
 - Probes run inside the collector every `probe_interval_min`. The spawn gate probes only when no live collector holds the lock and the reading is older than `probe_on_demand_age_min`.
-- `horch quota --refresh` always probes. With no live collector, it probes at once. With a live collector, it writes a request file under `telemetry/quota-refresh/`, and the collector probes on its next tick and removes the file after it writes `quota.json`. At the deadline, the command prints a failure line and exits non-zero.
+- With no live collector, `horch quota --refresh` probes at once. With a live collector, it writes a request file under `telemetry/quota-refresh/`, and the collector probes on its next tick and removes the file after it writes `quota.json`. On probe failure, text output shows available windows with their age and each probe error. JSON retains the windows, observation timestamps and errors. The command exits non-zero when no provider returns a new quota reading or the collector misses the deadline. With `HORCH_QUOTA_FILE` set, it displays the file and exits zero if the file loads successfully.
 - A scheduled collector also forces a probe on its first tick, on a request file, on an account change, and when a stored window has a `resets_at` in the past. The passed-reset trigger fires only when the `probed_at` of the pool is absent or earlier than that `resets_at`, so each reset forces 1 probe, also when the probe fails.
 - Account detection reads only `oauthAccount.accountUuid` from `.claude.json` when its mtime changes, and keeps only a hash in memory. It uses only the mtime and size of Codex `auth.json` and of `~/.gemini/google_accounts.json`.
 - Probe output is parsed field by field into the normalized form, and every other field is dropped. Account ids, emails and spend in dollars never leave the parser (TEL-11).
@@ -465,7 +465,7 @@ A reading whose `resets_at` has passed is treated as `used = 0` for that window 
 | `horch telemetry collect --once` | Takes the lock, runs exactly 1 tick with no TUI, and releases the lock. Exit 2 if a live collector holds the lock. Tests use a private `HORCH_STATE_DIR`. |
 | `horch telemetry render [--snapshot F] [--size 120x40] [--group G] [--window W]` | Render 1 frame to stdout as plain text. Used by golden tests and by the cloud verification. |
 | `horch usage [--json] [--since T] [--project P] [--by teammate\|phase\|agent\|project\|plan\|kind] [--window 5h\|today\|7d]` | Report from the event store. If no live collector holds the lock, it first runs the same step as `collect --once`, so the store is current. Otherwise it reads the store as it is. Each record lists its `unpriced_models` and `unpriced_events`; the total says "plus N unpriced event(s)", and the report lists the unpriced events per model with their tokens. |
-| `horch quota [--json] [--refresh]` | The pool table (section 12.4 header block). `--refresh` probes now, subject to QUO-07. |
+| `horch quota [--json] [--refresh]` | The pool table (section 12.4 header block). `--refresh` requests an immediate probe and exits non-zero if no provider returns a new reading. With `HORCH_QUOTA_FILE`, the command displays the file and succeeds if the file loads. |
 | `horch route <teammate> [--json]` | Print the gate decision (section 13.4) with no side effects. |
 
 #### 12.1.1 The start handshake
@@ -485,7 +485,7 @@ Nothing within the retention bounds, so there is no spool. The collector only pu
 
 - Ledgers: every `<state>/*.json` is read each tick (`collect.rs` `refresh_ledgers`). No horch code prunes ledger records.
 - Transcripts: Claude, Codex, Pi and Prime session files and `opencode.db` stay where the harness writes them (`usage.rs` `Locations`, `readers.rs` `locate`). `cursors.json` resumes each read where the last saved cursor stopped; the store drops repeats (section 8.2).
-- Quota signals come from the same transcripts. Probes are readings of the moment, and `horch quota` and `horch usage` run an on-demand step when no collector is live (QUO-07).
+- Quota signals come from the same transcripts. Plain `horch quota` displays stored readings. Use `horch quota --refresh` to probe on demand (QUO-07).
 
 The 2 bounds:
 
@@ -792,7 +792,7 @@ Test names start with the requirement ID. U = unit test in the module; I = integ
 | QUO-04 | `quo_04_windows_by_duration` (the 09-11 and 09-27 rollouts), `quo_04_units_normalized` (0-1, 0-100, ISO, epoch), `quo_04_scoped_windows` | U |
 | QUO-05 | `quo_05_state_table`: 1 case per row of section 11.4, plus the edges (0.849/0.85, 0.979/0.98, pace 1.25), plus `policy.json` overrides | U |
 | QUO-06 | `quo_06_opencode_cooldown`, `quo_06_local_broken` (fake-pi `crash`, fake-ollama `model_missing`) | U, E |
-| QUO-07 | `quo_07_cli_does_not_probe_when_collector_live`, `quo_07_probe_cadence` (with `HORCH_NOW` stepped) | E |
+| QUO-07 | `quo_07_plain_quota_does_not_probe_when_collector_live`, `quo_07_probe_cadence`, `quota_refresh_direct_failure_shows_previous_windows`, `quota_refresh_collector_failure_shows_previous_windows` | E |
 | SPC-01 | `spc_01_second_collector_is_refused`, `spc_01_stale_lock_is_broken` (a lock with a dead pid) | I |
 | SPC-02 | `spc_02_viewer_when_locked` | I |
 | SPC-03 | `spc_03_ensure_argv` (fake-herdr log: `workspace create ... --no-focus`, `pane run`, and only read-only calls besides), `spc_03_restart_after_a_dead_collector_leaves_1_telemetry_workspace`, `spc_03_restart_closes_an_old_workspace_it_cannot_reuse`, `spc_03_a_live_collector_keeps_every_workspace` (E), `spc_03_old_collector_workspaces` (U), `spc_03_ensure_noop_when_live` (E: a live collector that records the binary under test), `spc_03_ensure_warns_and_succeeds_for_a_collector_it_cannot_stop` (E). `spc_03_ensure_leaves_a_collector_it_cannot_stop` (U). `spc_03_a_slow_collector_start_loses_no_event`, `spc_03_a_start_that_never_runs_is_reported_and_retried`, `spc_03_quota_reports_a_failed_collector_start` (E, `telemetry_start_handshake.rs`), `spc_03_an_unseen_start_fails_only_after_the_bound`, `spc_03_a_marker_decides_by_its_pid` (U). `spc_03_ensure_restarts_a_collector_on_an_older_binary`, `a_collector_on_another_binary_is_found`, `stop_ends_the_recorded_collector`, `stop_never_signals_a_process_that_is_not_the_recorded_collector` (U, with a fake collector record) | E, U |
@@ -915,7 +915,7 @@ Local fleet mapping, if the operator builds with the fleet rather than the cloud
 |---|---|---|
 | R1 | `get_usage` and `account/rateLimits/read` are experimental [Q] | Tolerant parsing, the harness version stored with each reading, the on-disk fallbacks, and a parse failure never yields `ok`. L1 and L3 re-check after every harness update. |
 | R2 | The exact `control_response` envelope of `get_usage` is not documented. The parser searches for the first nested object with `rate_limits`. | L3 confirms the real shape. The fixture is updated from L1 output. |
-| R3 | Each Claude probe starts a Claude process: SessionStart hooks run, and the session may appear in the session list | Cadence of 15 min (OD5). The probe runs in an empty temp dir. L4 measures what is left behind. |
+| R3 | Each Claude probe starts a Claude process: SessionStart hooks run, and the session may appear in the session list | The collector probes every 5 minutes by default (OD5). Operators can probe on demand with `horch quota --refresh`. The probe runs in an empty temp dir. L4 measures what is left behind. |
 | R4 | A specialist persona may assume Claude-only tools on a Codex fallback | Roster warning (13.3 rule 6). M5 audits the 8 personas. |
 | R5 | The `prime` credential type is unknown [Q] | Mapped to the claude pool until checked |
 | R6 | The OpenCode free window is undocumented [Q] | The cooldown is a setting |

@@ -344,6 +344,24 @@ mod tests {
     }
 
     #[test]
+    fn a_google_accounts_metadata_change_forces_one_probe() {
+        let r = rig(FUTURE);
+        let accounts = r.home.join(".gemini/google_accounts.json");
+        std::fs::create_dir_all(accounts.parent().unwrap()).unwrap();
+        std::fs::write(&accounts, "{}").unwrap();
+        set_mtime(&accounts, 1_000);
+        let mut c = r.collector(Probing::Scheduled);
+        c.tick(at(0)).unwrap();
+        c.tick(at(1)).unwrap();
+        assert_eq!(r.probes(), 1);
+        set_mtime(&accounts, 1_001);
+        c.tick(at(2)).unwrap();
+        assert_eq!(r.probes(), 2);
+        c.tick(at(3)).unwrap();
+        assert_eq!(r.probes(), 2);
+    }
+
+    #[test]
     fn the_watch_honors_the_harness_home_overrides() {
         let tmp = tempfile::tempdir().unwrap();
         let (claude, codex) = (tmp.path().join("ccd"), tmp.path().join("cxh"));
@@ -405,16 +423,16 @@ mod tests {
     }
 
     #[test]
-    fn refresh_advances_probed_at_under_a_live_collector() {
+    fn refresh_advances_observed_at_under_a_live_collector() {
         let r = rig(FUTURE);
         let mut c = r.collector(Probing::Scheduled);
         c.tick(at(0)).unwrap();
         let before = QuotaFile::load(&r.state, None).unwrap().pools["claude"]
-            .probed_at
+            .observed_at
             .clone();
         let policy = Policy::default();
         let stop = std::sync::atomic::AtomicBool::new(false);
-        let view = std::thread::scope(|s| {
+        let (view, succeeded) = std::thread::scope(|s| {
             let ticks = s.spawn(|| {
                 while !stop.load(std::sync::atomic::Ordering::SeqCst) {
                     c.tick(at(1)).unwrap();
@@ -432,8 +450,9 @@ mod tests {
             view
         })
         .unwrap();
+        assert!(succeeded);
         assert_eq!(r.probes(), 2);
-        assert!(view.file.pools["claude"].probed_at > before);
+        assert!(view.file.pools["claude"].observed_at > before);
         assert!(pending(&r.state).is_empty(), "the collector consumed it");
     }
 

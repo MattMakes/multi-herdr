@@ -6,7 +6,9 @@ use chrono::{DateTime, Utc};
 
 use crate::clock;
 use crate::routing::policy::{self, Policy};
-use crate::routing::quota::{probe_due, quota_path, QuotaFile, QuotaView};
+use crate::routing::quota::{
+    probe_due, quota_path, PoolReading, QuotaFile, QuotaView, POOL_CLAUDE, POOL_CODEX, POOL_GOOGLE,
+};
 use crate::routing::quota_probe::{probe_all, probe_budget, ProbeBins};
 
 #[derive(Debug, Clone)]
@@ -119,9 +121,9 @@ pub fn refresh(
     now: DateTime<Utc>,
     policy: &Policy,
     env: &QuotaEnv,
-) -> Result<QuotaView> {
+) -> Result<(QuotaView, bool)> {
     if env.quota_file.is_some() {
-        return obtain(state_root, now, policy, false, env);
+        return Ok((obtain(state_root, now, policy, false, env)?, true));
     }
     if crate::telemetry::lock::collector_live(state_root) {
         let tick = StdDuration::from_millis(policy.tick_ms);
@@ -129,9 +131,35 @@ pub fn refresh(
         return refresh_through_collector(state_root, now, policy, wait);
     }
     let mut file = QuotaFile::load(state_root, None).unwrap_or_default();
+    let before = file.clone();
     probe_all(&mut file, &env.bins, now, env.probe_timeout, &env.temp_root);
     file.write(state_root, now, policy)?;
-    Ok(QuotaView::new(file, now, policy.clone(), false))
+    Ok(refresh_result(&before, file, now, policy))
+}
+
+fn observed_at(reading: &PoolReading) -> Option<DateTime<Utc>> {
+    reading.observed_at.as_deref().and_then(clock::parse)
+}
+
+fn refresh_result(
+    before: &QuotaFile,
+    file: QuotaFile,
+    now: DateTime<Utc>,
+    policy: &Policy,
+) -> (QuotaView, bool) {
+    let succeeded = [POOL_CLAUDE, POOL_CODEX, POOL_GOOGLE]
+        .into_iter()
+        .any(|pool| observation_advanced(before, &file, pool));
+    (QuotaView::new(file, now, policy.clone(), false), succeeded)
+}
+
+fn observation_advanced(before: &QuotaFile, file: &QuotaFile, pool: &str) -> bool {
+    let Some(reading) = file.pools.get(pool) else {
+        return false;
+    };
+    reading.error.is_none()
+        && !reading.windows.is_empty()
+        && observed_at(reading) > before.pools.get(pool).and_then(observed_at)
 }
 
 pub(crate) fn refresh_through_collector(
@@ -139,18 +167,15 @@ pub(crate) fn refresh_through_collector(
     now: DateTime<Utc>,
     policy: &Policy,
     wait: StdDuration,
-) -> Result<QuotaView> {
-    let before = QuotaFile::load(state_root, None)
-        .unwrap_or_default()
-        .latest_probe()
-        .map(str::to_owned);
+) -> Result<(QuotaView, bool)> {
+    let before = QuotaFile::load(state_root, None).unwrap_or_default();
     let request = crate::telemetry::refresh::request(state_root)?;
     let deadline = Instant::now() + wait;
     while Instant::now() < deadline {
         if !request.exists() {
             let file = QuotaFile::load(state_root, None)?;
-            if file.latest_probe().is_some() && file.latest_probe() >= before.as_deref() {
-                return Ok(QuotaView::new(file, now, policy.clone(), false));
+            if file.latest_probe().is_some() {
+                return Ok(refresh_result(&before, file, now, policy));
             }
         }
         std::thread::sleep(REFRESH_POLL);

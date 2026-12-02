@@ -571,11 +571,12 @@ fn quo_03_fallback_on_probe_failure() {
     for scenario in ["hang", "error"] {
         let mut h = corpus(&format!("quo03-{scenario}"));
         h.set("HORCH_FAKE_SCENARIO", scenario);
+        disable_google_probe(&mut h);
         if scenario == "hang" {
             h.set("HORCH_PROBE_TIMEOUT_MS", "1500");
         }
         let out = h.run(&["quota", "--refresh", "--json"]);
-        assert!(out.status.success(), "{}", stderr(&out));
+        assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
         let q = json(&out);
         let codex = &q["pools"]["codex"];
         assert_eq!(codex["source"], "rollout", "{scenario}: {codex}");
@@ -588,10 +589,92 @@ fn quo_03_fallback_on_probe_failure() {
             q["pools"]["claude"]["state"], "ok",
             "a failed probe never reads ok"
         );
-        let text = stdout(&h.run(&["quota"]));
+        let plain = h.run(&["quota"]);
+        assert!(plain.status.success(), "{}", stderr(&plain));
+        let text = stdout(&plain);
         assert!(text.contains("codex: from a rollout written"), "{text}");
         assert!(text.contains("min old"), "{text}");
     }
+}
+
+fn disable_google_probe(h: &mut Harness) {
+    h.set(
+        "HORCH_ANTIGRAVITY_BIN",
+        h.bin.join("absent-agy").to_string_lossy().into_owned(),
+    );
+}
+
+fn failing_quota_refresh(name: &str) -> Harness {
+    let mut h = corpus(name);
+    disable_google_probe(&mut h);
+    warm_quota_fakes(&h);
+    h.set("HORCH_FAKE_SCENARIO", "usage_ok");
+    let seed = h.run(&["quota", "--refresh"]);
+    assert!(seed.status.success(), "{}", stderr(&seed));
+    h.set("HORCH_FAKE_SCENARIO", "error");
+    h.set("HORCH_NOW", "2026-09-28T18:10:00Z");
+    h
+}
+
+fn assert_failed_quota_refresh(out: &Output) {
+    let text = stdout(out);
+    assert_eq!(out.status.code(), Some(1), "{text}\n{}", stderr(out));
+    assert!(text.lines().any(contains_claude_windows), "{text}");
+    assert!(text.contains("claude: last reading 10 min old"), "{text}");
+    assert!(text.contains("claude: get_usage"), "{text}");
+}
+
+fn contains_claude_windows(line: &str) -> bool {
+    line.starts_with("claude") && line.contains("12%") && line.contains("40%")
+}
+
+#[test]
+fn quota_refresh_direct_failure_shows_previous_windows() {
+    let h = failing_quota_refresh("quota-direct-failure");
+    assert_failed_quota_refresh(&h.run(&["quota", "--refresh"]));
+}
+
+#[cfg(unix)]
+#[test]
+fn quota_refresh_collector_failure_shows_previous_windows() {
+    let h = failing_quota_refresh("quota-collector-failure");
+    let _guard = CollectorGuard(h.state.clone());
+    let mut collector = h
+        .horch(&["telemetry"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    wait_started(&h);
+    let out = h.run(&["quota", "--refresh"]);
+    collector.kill().unwrap();
+    collector.wait().unwrap();
+    assert_failed_quota_refresh(&out);
+}
+
+#[test]
+fn quota_refresh_succeeds_with_one_new_reading_and_reports_errors() {
+    let mut h = failing_quota_refresh("quota-partial");
+    h.set("HORCH_FAKE_SCENARIO", "usage_garbage");
+    let out = h.run(&["quota", "--refresh"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let text = stdout(&out);
+    assert!(
+        text.contains("claude: get_usage reply has no rate_limits"),
+        "{text}"
+    );
+    assert!(text.contains("claude: last reading 10 min old"), "{text}");
+}
+
+#[test]
+fn quota_refresh_uses_quota_file_without_probing() {
+    let mut h = Harness::new("quota-override");
+    h.set("HORCH_NOW", NOW);
+    h.set("HORCH_QUOTA_FILE", quota_fixture("all-exhausted"));
+    let out = h.run(&["quota", "--refresh", "--json"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(json(&out)["pools"]["claude"]["state"], "exhausted");
+    assert!(h.calls().is_empty());
 }
 
 #[test]
