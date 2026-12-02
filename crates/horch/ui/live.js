@@ -28,24 +28,37 @@ const poolCell = row => `<span class="state state-${stateName(row.pool_state)}">
 const liveState = row => row.idle ? 'Idle' : 'Live';
 
 const metric = (label, field, value) => ({ label, live: field, value, format: (_, row) => LIVE_TEXT[field](row) });
+const roleOf = row => row.role;
+const modelOf = row => row.model;
+const phaseOf = row => row.phase ?? null;
+const poolStateOf = row => `${row.pool}:${row.pool_state}`;
+const projectOf = names => row => names.get(row.project) ?? row.project ?? null;
+const roleHtml = roster => (_, row) => roleCell(row, roster);
+const runPlanHtml = (_, row) => runPlanCell(row);
+const poolHtml = (_, row) => poolCell(row);
+const cacheReadOf = row => row.tokens.cache_read;
+const outputOf = row => row.tokens.output;
+const costOf = row => row.cost_usd;
+const rateOf = row => row.rate_tokens_per_min;
 
-function columns({ projects = [], roster = [] }) {
-  const names = projectNames(projects);
-  return [
-    { label: 'Role', value: row => row.role, html: (_, row) => roleCell(row, roster) },
-    { label: 'Project', value: row => names.get(row.project) ?? row.project ?? null, tip: 'Project base name' },
-    { label: 'Model', value: row => row.model },
-    { label: 'Phase', value: row => row.phase ?? null },
-    { label: 'Run / Plan', value: runOrPlan, html: (_, row) => runPlanCell(row) },
-    metric('Fresh', 'fresh', freshOf),
-    metric('Cache read', 'cache_read', row => row.tokens.cache_read),
-    metric('Output', 'output', row => row.tokens.output),
-    metric('Cost', 'cost', row => row.cost_usd),
-    metric('Tokens/min', 'tpm', row => row.rate_tokens_per_min),
-    { label: 'Pool state', value: row => `${row.pool}:${row.pool_state}`, html: (_, row) => poolCell(row) },
-    { label: 'State', value: liveState }
-  ];
-}
+const TAIL_COLUMNS = [
+  { label: 'Model', value: modelOf },
+  { label: 'Phase', value: phaseOf },
+  { label: 'Run / Plan', value: runOrPlan, html: runPlanHtml },
+  metric('Fresh', 'fresh', freshOf),
+  metric('Cache read', 'cache_read', cacheReadOf),
+  metric('Output', 'output', outputOf),
+  metric('Cost', 'cost', costOf),
+  metric('Tokens/min', 'tpm', rateOf),
+  { label: 'Pool state', value: poolStateOf, html: poolHtml },
+  { label: 'State', value: liveState }
+];
+
+const roleColumn = roster => ({ label: 'Role', value: roleOf, html: roleHtml(roster) });
+const projectColumn = names => ({ label: 'Project', value: projectOf(names), tip: 'Project base name' });
+const columnList = (names, roster) => [roleColumn(roster), projectColumn(names), ...TAIL_COLUMNS];
+
+const columns = ({ projects = [], roster = [] }) => columnList(projectNames(projects), roster);
 
 const rowAttrs = row => `${rowSession(row.record_id)}${row.idle ? ' class="dim"' : ''}`;
 
@@ -71,25 +84,16 @@ function writeCell(node, texts) {
   return 1;
 }
 
-export function applyPlan(root, plan) {
-  const texts = textByCell(plan);
-  return [...root.querySelectorAll('[data-live]')].reduce((count, node) => count + writeCell(node, texts), 0);
-}
+const liveNodes = root => [...root.querySelectorAll('[data-live]')];
+const writeEach = texts => (count, node) => count + writeCell(node, texts);
+export const applyPlan = (root, plan) => liveNodes(root).reduce(writeEach(textByCell(plan)), 0);
 
 const isRowCell = node => LIVE_FIELD_SET.has(node.dataset.field);
-const shownIds = root => new Set([...root.querySelectorAll('[data-live]')].filter(isRowCell).map(node => node.dataset.live));
+const shownIds = root => new Set(liveNodes(root).filter(isRowCell).map(node => node.dataset.live));
+const sameSet = (left, right) => left.size === right.size && [...right].every(id => left.has(id));
+export const sameRows = (root, rows) => sameSet(shownIds(root), new Set(rows.map(row => row.record_id)));
 
-export function sameRows(root, rows) {
-  const shown = shownIds(root);
-  const ids = new Set(rows.map(row => row.record_id));
-  return shown.size === ids.size && [...ids].every(id => shown.has(id));
-}
-
-function valuesByKey(filters) {
-  const groups = new Map();
-  for (const [key, value] of filters) groups.set(key, [...(groups.get(key) ?? []), value]);
-  return groups;
-}
-
+const groupValue = (groups, [key, value]) => groups.set(key, [...(groups.get(key) ?? []), value]);
+const valuesByKey = filters => filters.reduce(groupValue, new Map());
 const keyMatches = row => ([key, values]) => !(key in row) || values.includes(String(row[key]));
 export const matchesFilters = (row, filters) => [...valuesByKey(filters)].every(keyMatches(row));

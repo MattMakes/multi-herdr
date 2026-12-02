@@ -28,109 +28,106 @@ export const drawerMarkup = (html, back) => `<div class="stack">${backButton(bac
 
 const isOutside = (rect, event) =>
   event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom;
-
-function closeOnBackdrop(event) {
-  const dialog = event.currentTarget;
-  if (event.target === dialog && isOutside(dialog.getBoundingClientRect(), event)) dialog.close();
-}
-
-function restoreFocus(dialog, focus) {
-  const target = focus.get(dialog);
-  focus.delete(dialog);
-  if (target?.isConnected) target.focus({ preventScroll: true });
-}
-
-function wire(dialog, focus) {
-  dialog.addEventListener('click', closeOnBackdrop);
-  dialog.addEventListener('close', () => restoreFocus(dialog, focus));
-}
-
-function show(dialog, html, focus) {
-  if (!dialog.open) focus.set(dialog, dialog.ownerDocument.activeElement);
-  dialog.innerHTML = html;
-  if (!dialog.open) dialog.showModal();
-}
+const backdropClick = event => event.target === event.currentTarget && isOutside(event.currentTarget.getBoundingClientRect(), event);
+const closeOnBackdrop = event => backdropClick(event) && event.currentTarget.close();
 
 const sortButtons = dialog => [...dialog.querySelectorAll('[data-sort]')];
 const focusedSort = dialog => sortButtons(dialog).indexOf(dialog.ownerDocument.activeElement);
-
-function keepSortFocus(dialog, index) {
-  sortButtons(dialog)[index]?.focus({ preventScroll: true });
-}
+const focusQuietly = element => element?.focus({ preventScroll: true });
 
 function focusStart(dialog) {
   dialog.scrollTop = 0;
-  dialog.querySelector('[data-close]')?.focus({ preventScroll: true });
+  focusQuietly(dialog.querySelector('[data-close]'));
 }
 
-function toastContent(doc, message, undo) {
-  const text = doc.createElement('span');
-  text.textContent = message;
-  if (!undo) return [text];
-  const button = doc.createElement('button');
-  button.textContent = 'Undo';
-  button.dataset.undo = '';
-  return [text, button];
-}
+const undoButton = doc => Object.assign(doc.createElement('button'), { textContent: 'Undo', className: 'undo' });
+const messageSpan = (doc, message) => Object.assign(doc.createElement('span'), { textContent: message });
+const toastContent = (doc, message, undo) => undo ? [messageSpan(doc, message), undoButton(doc)] : [messageSpan(doc, message)];
 
-export function createDialogs(doc) {
-  const focus = new Map();
-  const drawer = doc.getElementById('drawer');
-  const modal = doc.getElementById('modal');
-  const help = doc.getElementById('help');
-  const toastBox = doc.getElementById('toast');
-  const route = { key: null, timer: null, undo: null };
-  for (const dialog of [drawer, modal, help]) wire(dialog, focus);
-
-  function showDrawer(key, html, back) {
-    const same = drawer.open && route.key === key;
-    const index = same ? focusedSort(drawer) : -1;
-    route.key = key;
-    show(drawer, drawerMarkup(html, back), focus);
-    if (same) keepSortFocus(drawer, index);
-    else focusStart(drawer);
+export class Dialogs {
+  constructor(doc) {
+    this.doc = doc;
+    this.drawer = doc.getElementById('drawer');
+    this.modal = doc.getElementById('modal');
+    this.help = doc.getElementById('help');
+    this.toastBox = doc.getElementById('toast');
+    this.returnFocus = new Map();
+    this.drawerKey = null;
+    this.toastTimer = null;
+    this.undo = null;
+    [this.drawer, this.modal, this.help].forEach(this.wire, this);
+    this.toastBox.addEventListener('click', this.onToastClick.bind(this));
   }
 
-  function openModal(html) {
-    show(modal, html, focus);
-    modal.querySelector('input,select,textarea,button')?.focus();
-    return modal;
+  wire(dialog) {
+    dialog.addEventListener('click', closeOnBackdrop);
+    dialog.addEventListener('close', this.onClose.bind(this, dialog));
   }
 
-  function toggleHelp() {
-    if (help.open) help.close();
-    else show(help, helpMarkup(), focus);
+  onClose(dialog) {
+    const target = this.returnFocus.get(dialog);
+    this.returnFocus.delete(dialog);
+    this.drawerKey = dialog === this.drawer ? null : this.drawerKey;
+    if (target?.isConnected) focusQuietly(target);
   }
 
-  function hideToast() {
-    toastBox.hidden = true;
-    route.undo = null;
+  show(dialog, html) {
+    const opening = !dialog.open;
+    dialog.innerHTML = html;
+    return opening && this.reveal(dialog);
   }
 
-  function toast(message, { undo } = {}) {
-    toastBox.replaceChildren(...toastContent(doc, message, undo));
-    toastBox.hidden = false;
-    route.undo = undo ?? null;
-    clearTimeout(route.timer);
-    route.timer = setTimeout(hideToast, undo ? UNDO_MS : TOAST_MS);
+  reveal(dialog) {
+    this.returnFocus.set(dialog, this.doc.activeElement);
+    dialog.showModal();
   }
 
-  function undoToast() {
-    const undo = route.undo;
-    hideToast();
-    undo?.();
+  showDrawer(key, html, back) {
+    const same = this.drawer.open && this.drawerKey === key;
+    const index = same ? focusedSort(this.drawer) : -1;
+    this.drawerKey = key;
+    this.show(this.drawer, drawerMarkup(html, back));
+    return same ? focusQuietly(sortButtons(this.drawer)[index]) : focusStart(this.drawer);
   }
 
-  toastBox.addEventListener('click', event => event.target.closest('[data-undo]') && undoToast());
-  drawer.addEventListener('close', () => { route.key = null; });
+  closeDrawer() {
+    return this.drawer.open && this.drawer.close();
+  }
 
-  return {
-    showDrawer,
-    closeDrawer: () => drawer.open && drawer.close(),
-    drawerOpen: () => drawer.open,
-    openModal,
-    toggleHelp,
-    toast,
-    openDialog: () => doc.querySelector('dialog[open]')
-  };
+  openModal(html) {
+    this.show(this.modal, html);
+    this.modal.querySelector('input,select,textarea,button')?.focus();
+    return this.modal;
+  }
+
+  toggleHelp() {
+    return this.help.open ? this.help.close() : this.show(this.help, helpMarkup());
+  }
+
+  openDialog() {
+    return this.doc.querySelector('dialog[open]');
+  }
+
+  toast(message, { undo } = {}) {
+    this.toastBox.replaceChildren(...toastContent(this.doc, message, undo));
+    this.toastBox.hidden = false;
+    this.undo = undo ?? null;
+    clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(this.hideToast.bind(this), undo ? UNDO_MS : TOAST_MS);
+  }
+
+  hideToast() {
+    this.toastBox.hidden = true;
+    this.undo = null;
+  }
+
+  onToastClick(event) {
+    const undo = event.target.closest('.undo') ? this.undo : null;
+    return undo && this.runUndo(undo);
+  }
+
+  runUndo(undo) {
+    this.hideToast();
+    undo();
+  }
 }

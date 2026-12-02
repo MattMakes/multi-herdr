@@ -4,11 +4,9 @@ const DISCONNECTED_AFTER = 3;
 const isBlank = value => value === undefined || value === null || value === '';
 const valuesOf = value => Array.isArray(value) ? value : [value];
 const paramPairs = ([key, value]) => valuesOf(value).filter(item => !isBlank(item)).map(item => [key, String(item)]);
+const prefixed = text => text ? `?${text}` : '';
 
-export function query(params = {}) {
-  const text = new URLSearchParams(Object.entries(params).flatMap(paramPairs)).toString();
-  return text ? `?${text}` : '';
-}
+export const query = (params = {}) => prefixed(new URLSearchParams(Object.entries(params).flatMap(paramPairs)).toString());
 
 export class ApiError extends Error {
   constructor(message, status) {
@@ -17,72 +15,70 @@ export class ApiError extends Error {
   }
 }
 
-function parse(text) {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-}
-
+const parse = text => Promise.resolve(text).then(JSON.parse).catch(() => undefined);
 const errorText = (body, response) => typeof body?.error === 'string' ? body.error : `HTTP ${response.status} ${response.statusText}`;
 
-async function read(response) {
-  const body = parse(await response.text());
-  if (!response.ok) throw new ApiError(errorText(body, response), response.status);
-  return body;
-}
+const fail = (body, response) => {
+  throw new ApiError(errorText(body, response), response.status);
+};
 
-export function createApi({ fetch, token }) {
-  const get = (path, params, signal) => fetch(`/api/${path}${query(params)}`, { method: 'GET', signal }).then(read);
-  const headers = { 'Content-Type': 'application/json', 'X-Horch-Token': token };
-  const post = (path, body) => fetch(`/api/${path}`, { method: 'POST', headers, body: JSON.stringify(body ?? {}) }).then(read);
-  return {
-    snapshot: signal => get('snapshot', {}, signal),
-    series: (params, signal) => get('series', params, signal),
-    breakdown: (params, signal) => get('breakdown', params, signal),
-    invocations: (params, signal) => get('invocations', params, signal),
-    sessions: (params, signal) => get('sessions', params, signal),
-    session: (id, signal) => get(`session/${encodeURIComponent(id)}`, {}, signal),
-    quotaHistory: (params, signal) => get('quota/history', params, signal),
-    override: body => post('quota/override', body),
-    refresh: () => post('refresh', {})
-  };
-}
+const checked = response => body => response.ok ? body : fail(body, response);
+const read = response => response.text().then(parse).then(checked(response));
+
+const getter = fetch => (path, params, signal) => fetch(`/api/${path}${query(params)}`, { method: 'GET', signal }).then(read);
+const postHeaders = token => ({ 'Content-Type': 'application/json', 'X-Horch-Token': token });
+const postInit = (token, body) => ({ method: 'POST', headers: postHeaders(token), body: JSON.stringify(body ?? {}) });
+const poster = (fetch, token) => (path, body) => fetch(`/api/${path}`, postInit(token, body)).then(read);
+
+const LIST_ROUTES = [['series', 'series'], ['breakdown', 'breakdown'], ['invocations', 'invocations'], ['sessions', 'sessions'], ['quotaHistory', 'quota/history']];
+const listRoute = get => ([name, path]) => [name, (params, signal) => get(path, params, signal)];
+const listRoutes = get => Object.fromEntries(LIST_ROUTES.map(listRoute(get)));
+const snapshotRoute = get => signal => get('snapshot', {}, signal);
+const sessionRoute = get => (id, signal) => get(`session/${encodeURIComponent(id)}`, {}, signal);
+const postRoute = (post, path) => body => post(path, body);
+
+const routes = (get, post) => ({
+  ...listRoutes(get), snapshot: snapshotRoute(get), session: sessionRoute(get), override: postRoute(post, 'quota/override'), refresh: postRoute(post, 'refresh')
+});
+
+export const createApi = ({ fetch, token }) => routes(getter(fetch), poster(fetch, token));
 
 const delayFor = attempts => RECONNECT_DELAYS[Math.min(attempts, RECONNECT_DELAYS.length) - 1];
 const statusFor = attempts => attempts > DISCONNECTED_AFTER ? 'disconnected' : 'reconnecting';
+const reopen = link => () => open(link);
 
-export function connectStream({ EventSource, timers, onStatus, onSnapshot, url = '/api/stream' }) {
-  const link = { source: null, timer: null, attempts: 0, stopped: false };
+function markLive(link) {
+  link.attempts = 0;
+  link.onStatus('live');
+}
 
-  function fail() {
-    link.source.close();
-    link.attempts += 1;
-    onStatus(statusFor(link.attempts));
-    link.timer = timers.set(open, delayFor(link.attempts));
-  }
+function retry(link) {
+  link.source.close();
+  link.attempts += 1;
+  link.onStatus(statusFor(link.attempts));
+  link.timer = link.timers.set(reopen(link), delayFor(link.attempts));
+}
 
-  function opened() {
-    link.attempts = 0;
-    onStatus('live');
-  }
+const deliver = (link, event) => link.onSnapshot(JSON.parse(event.data));
+const SOURCE_EVENTS = { open: markLive, error: retry, snapshot: deliver };
+const addHandler = (source, link) => ([type, handle]) => source.addEventListener(type, event => handle(link, event));
 
-  function open() {
-    if (link.stopped) return;
-    link.source = new EventSource(url);
-    link.source.addEventListener('open', opened);
-    link.source.addEventListener('error', fail);
-    link.source.addEventListener('snapshot', event => onSnapshot(JSON.parse(event.data)));
-  }
+function attach(link, source) {
+  link.source = source;
+  Object.entries(SOURCE_EVENTS).forEach(addHandler(source, link));
+}
 
-  function close() {
-    link.stopped = true;
-    timers.clear(link.timer);
-    link.source?.close();
-  }
+const open = link => link.stopped || attach(link, new link.EventSource(link.url));
 
-  onStatus('reconnecting');
-  open();
-  return { close };
+function close(link) {
+  link.stopped = true;
+  link.timers.clear(link.timer);
+  link.source?.close();
+}
+
+export function connectStream(options) {
+  const link = { url: '/api/stream', ...options, source: null, timer: null, attempts: 0, stopped: false };
+  link.onStatus('reconnecting');
+  open(link);
+  return { close: () => close(link) };
 }

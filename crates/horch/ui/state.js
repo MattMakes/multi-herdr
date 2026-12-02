@@ -87,26 +87,20 @@ const withoutKey = (filters, key) => filters.filter(([name]) => name !== key);
 const withoutPair = (filters, key, value) => filters.filter(([name, text]) => name !== key || text !== value);
 const addPair = (filters, key, value) => value === '' ? filters : [...filters, [key, String(value)]];
 
-export function setFilter(value, key, text) {
-  if (!FILTER_KEYS.has(key)) return value;
-  return { ...value, filters: addPair(withoutKey(value.filters, key), key, text ?? '') };
-}
+const replaceKey = (value, key, text) => ({ ...value, filters: addPair(withoutKey(value.filters, key), key, text ?? '') });
+export const setFilter = (value, key, text) => FILTER_KEYS.has(key) ? replaceKey(value, key, text) : value;
 
 const dropFilter = (value, key, text) => text === undefined ? withoutKey(value.filters, key) : withoutPair(value.filters, key, text);
+const clearTime = value => ({ ...value, custom: null });
+export const removeFilter = (value, key, text) => key === 'time' ? clearTime(value) : { ...value, filters: dropFilter(value, key, text) };
 
-export function removeFilter(value, key, text) {
-  if (key === 'time') return { ...value, custom: null };
-  return { ...value, filters: dropFilter(value, key, text) };
-}
-
-export function clearNewest(value) {
-  if (value.filters.length) return { ...value, filters: value.filters.slice(0, -1) };
-  return value.custom ? { ...value, custom: null } : value;
-}
+const dropNewest = value => ({ ...value, filters: value.filters.slice(0, -1) });
+const dropCustom = value => value.custom ? clearTime(value) : value;
+export const clearNewest = value => value.filters.length ? dropNewest(value) : dropCustom(value);
 
 export const setRange = (value, range) => RANGE_IDS.has(range) ? { ...value, range, custom: null } : value;
 export const setCustom = (value, custom) => custom ? { ...value, custom } : value;
-export const setView = (value, view) => VIEW_IDS.has(view) ? { ...value, view } : value;
+export const setView = (value, view) => VIEW_IDS.has(view) && view !== value.view ? { ...value, view } : value;
 export const setSetting = (value, key, text) => SETTING_KEYS.includes(key) ? { ...value, [key]: text || SETTINGS[key] } : value;
 
 const encodePair = ([key, value]) => `${key}:${encodeURIComponent(value)}`;
@@ -124,10 +118,9 @@ export const brushDomain = now => ({ from: utcMidnight(now) - (BRUSH_DAYS - 1) *
 
 const clamp = (time, { from, to }) => Math.min(to, Math.max(from, time));
 
-export function brushSelect(anchor, end, domain) {
-  const [from, to] = [clamp(anchor, domain), clamp(end, domain)].sort((a, b) => a - b);
-  return to - from >= MIN_SELECTION ? [from, to] : null;
-}
+const ordered = (a, b) => [Math.min(a, b), Math.max(a, b)];
+const keepLong = pair => pair[1] - pair[0] >= MIN_SELECTION ? pair : null;
+export const brushSelect = (anchor, end, domain) => keepLong(ordered(clamp(anchor, domain), clamp(end, domain)));
 
 export function brushShift([from, to], direction, domain) {
   const shift = Math.min(domain.to - to, Math.max(domain.from - from, direction * DAY));
@@ -147,20 +140,11 @@ function goTo(event) {
   return view ? { action: 'view', view, pending: false } : NONE;
 }
 
-function plainKey(event) {
-  if (event.key === 'g') return { action: null, pending: true };
-  return { action: PLAIN_KEYS[event.key] ?? null, pending: false };
-}
-
+const PENDING = Object.freeze({ action: null, pending: true });
+const plainKey = event => event.key === 'g' ? PENDING : { action: PLAIN_KEYS[event.key] ?? null, pending: false };
 const helpToggle = (event, context) => context.dialog === 'help' && event.key === '?' ? { action: 'help', pending: false } : NONE;
-
-function unblocked(event, context) {
-  if (context.dialog) return helpToggle(event, context);
-  return context.pending ? goTo(event) : plainKey(event);
-}
-
-export function shortcut(event, context) {
-  if (hasModifier(event) || (context.typing && !context.dialog)) return NONE;
-  if (event.key === 'Escape') return { action: escapeAction(context), pending: false };
-  return unblocked(event, context);
-}
+const afterG = (event, context) => context.pending ? goTo(event) : plainKey(event);
+const unblocked = (event, context) => context.dialog ? helpToggle(event, context) : afterG(event, context);
+const ignored = (event, context) => hasModifier(event) || (context.typing && !context.dialog);
+const handled = (event, context) => event.key === 'Escape' ? { action: escapeAction(context), pending: false } : unblocked(event, context);
+export const shortcut = (event, context) => ignored(event, context) ? NONE : handled(event, context);
