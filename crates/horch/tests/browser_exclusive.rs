@@ -408,6 +408,11 @@ fn exit_within(run: &mut Running, limit: Duration) -> ExitStatus {
     }
 }
 
+fn launch_once(w: &World) {
+    let out = w.run(&["--help"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+}
+
 fn assert_refused_fast(mut run: Running) {
     let status = exit_within(&mut run, Duration::from_secs(2));
     let mut text = String::new();
@@ -438,6 +443,7 @@ fn a_call_under_the_marker_fails_at_once_without_the_lock() {
 fn a_nested_call_fails_at_once() {
     let w = World::new();
     let horch = env!("CARGO_BIN_EXE_horch");
+    launch_once(&w);
     assert_refused_fast(w.start(&["--", horch, "browser", "run-exclusive", "--", "true"]));
     assert!(!w.lock().exists());
 }
