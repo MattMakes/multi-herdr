@@ -11,6 +11,12 @@ use crate::runtime::RuntimeContext;
 
 pub const POLL: Duration = Duration::from_millis(20);
 
+pub const HELD_ENV: &str = "HORCH_EXCLUSIVE_HELD";
+
+pub fn held_by_caller() -> bool {
+    std::env::var_os(HELD_ENV).is_some_and(|value| value == "1")
+}
+
 const NEVER_STALE_BY_AGE: Duration = Duration::MAX;
 
 #[derive(Debug)]
@@ -42,7 +48,7 @@ pub fn acquire(ctx: &RuntimeContext, stop: &dyn Fn() -> Result<Option<i32>>) -> 
 pub fn run(argv: &[OsString], next_signal: &dyn Fn() -> Option<i32>) -> Result<i32> {
     let (bin, args) = argv.split_first().context("no command to run")?;
     let mut command = Command::new(bin);
-    command.args(args);
+    command.args(args).env(HELD_ENV, "1");
     let own_group = !std::io::stdin().is_terminal();
     if own_group {
         lead_group(&mut command);

@@ -386,6 +386,63 @@ fn a_lock_whose_pid_now_names_another_process_is_broken() {
 }
 
 #[test]
+fn a_command_runs_with_the_held_marker() {
+    let w = World::new();
+    let out = w.run(&["--", "/bin/sh", "-c", "echo \"$HORCH_EXCLUSIVE_HELD\""]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "1\n");
+}
+
+fn exit_within(run: &mut Running, limit: Duration) -> ExitStatus {
+    let deadline = Instant::now() + limit;
+    loop {
+        if let Some(status) = run.child.try_wait().unwrap() {
+            return status;
+        }
+        if Instant::now() > deadline {
+            run.signal(libc::SIGTERM);
+            run.wait();
+            panic!("it must not wait");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn assert_refused_fast(mut run: Running) {
+    let status = exit_within(&mut run, Duration::from_secs(2));
+    let mut text = String::new();
+    let mut pipe = run.child.stderr.take().unwrap();
+    pipe.read_to_string(&mut text).unwrap();
+    assert_eq!(status.code(), Some(2), "{text}");
+    assert_eq!(text.lines().count(), 1, "{text}");
+    assert!(text.contains("already runs under"), "{text}");
+    assert!(text.contains("remove the inner"), "{text}");
+}
+
+#[test]
+fn a_call_under_the_marker_fails_at_once_without_the_lock() {
+    let w = World::new();
+    let holder = w.hold();
+    for args in [&["--hold"][..], &["--", "/bin/sh", "-c", "echo ran >> ran"]] {
+        let mut command = w.command(args);
+        command
+            .env("HORCH_EXCLUSIVE_HELD", "1")
+            .stdin(Stdio::piped());
+        assert_refused_fast(Running::of(&mut command));
+    }
+    assert_eq!(w.read("ran"), "");
+    assert_eq!(w.owner_pid(), Some(u64::from(holder.child.id())));
+}
+
+#[test]
+fn a_nested_call_fails_at_once() {
+    let w = World::new();
+    let horch = env!("CARGO_BIN_EXE_horch");
+    assert_refused_fast(w.start(&["--", horch, "browser", "run-exclusive", "--", "true"]));
+    assert!(!w.lock().exists());
+}
+
+#[test]
 fn an_old_lock_of_a_live_holder_is_not_broken() {
     let w = World::new();
     let mut first = w.hold();
