@@ -9,7 +9,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-const DEFAULT_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const CDP_TIMEOUT_MS = 60_000;
 const CHROME_START_MS = 15_000;
 const CHROME_TRIES = 3;
@@ -32,7 +31,9 @@ const fail = (message, Kind = Error) => {
   throw new Kind(message);
 };
 const check = (cond, message, Kind) => cond || fail(message, Kind);
-const chromePath = () => process.env.CHROME_PATH || DEFAULT_CHROME;
+const shell = spawnSync("horch", ["browser", "binary"]);
+const chromePath = () => process.env.CHROME_PATH || (shell.status === 0 && `${shell.stdout}`.trim()) ||
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 export const minShowSec = (text) => 0.4 + 0.2 * words(text);
 const words = (text) => text.split(/\s+/).filter(Boolean).length;
@@ -678,6 +679,7 @@ function testNoChrome() {
 }
 
 const HORCH_STUB = `#!/bin/sh
+[ "$2" = binary ] && exec echo "\${0%/*}/chrome"
 echo "lock $*" >> "$HORCH_STUB_LOG"
 sleep 1
 echo acquired >> "$HORCH_STUB_LOG"
@@ -710,7 +712,7 @@ const processGone = (pid) => spawnSync("kill", ["-0", pid]).status !== 0;
 const CHROME_LINE = /^chrome (\d+) .*--user-data-dir=(\S+)/m;
 
 async function signalRun(stubs, log) {
-  const env = { ...process.env, PATH: `${stubs}:${process.env.PATH}`, CHROME_PATH: join(stubs, "chrome"), HORCH_STUB_LOG: log };
+  const env = { ...process.env, PATH: `${stubs}:${process.env.PATH}`, CHROME_PATH: "", HORCH_STUB_LOG: log };
   const child = spawn(process.execPath, [SELF, "--scene", join(FIXTURES, "clean.html")], { env, stdio: "ignore" });
   const exited = once(child, "exit");
   await untilLogHas(log, "chrome ");
