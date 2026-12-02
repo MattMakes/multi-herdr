@@ -1,5 +1,5 @@
 import { tickTiming } from '../charts.js';
-import { dateTime, duration, emptyState, esc, integer, milliseconds, render as join, tipAttrs } from '../format.js';
+import { clock, dateTime, duration, emptyState, esc, integer, milliseconds, render as join, shortDate, tipAttrs } from '../format.js';
 import { table } from '../tables.js';
 
 const KIB = 1024;
@@ -16,6 +16,7 @@ const signature = text => [...text].reduce(mix, 2166136261).toString(36);
 
 const stat = ([label, value, tip]) => `<div class="stat" ${tipAttrs(tip)}><small>${esc(label)}</small><strong>${esc(value)}</strong></div>`;
 const plain = value => value ?? '—';
+const startedText = at => at ? `${shortDate(at)} ${clock(at)}` : '—';
 
 const statRows = server => [
   ['Collector PID', plain(server.pid), 'Process id of the collector that serves this page'],
@@ -23,7 +24,7 @@ const statRows = server => [
   ['Uptime', duration(server.uptime_sec / 60), 'Time since the collector started'],
   ['Tick count', integer(server.tick_count), 'Collector ticks since start'],
   ['Last tick', milliseconds(server.last_tick_ms), 'Processing time of the most recent tick'],
-  ['Started (UTC)', dateTime(server.started_at), 'Start time of the collector']
+  ['Started (UTC)', startedText(server.started_at), `Started ${dateTime(server.started_at)} UTC`]
 ];
 
 const statsInner = server => join(statRows(server), stat);

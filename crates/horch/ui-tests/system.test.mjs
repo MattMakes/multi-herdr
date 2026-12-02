@@ -86,7 +86,7 @@ test('a tick tooltip names all 9 phases', () => {
 });
 
 test('the stat strip shows the collector fields', () => {
-  ['46901', '0.5.3', '4d 8h', '187,200', '11.4 ms', '2026-11-27 10:00'].forEach(assertIncludes(sectionOf(draw(), 'stats')));
+  ['46901', '0.5.3', '4d 8h', '187,200', '11.4 ms', 'Nov 27 10:00', 'Started 2026-11-27 10:00 UTC'].forEach(assertIncludes(sectionOf(draw(), 'stats')));
 });
 
 test('no last_error shows no alert', () => assert.doesNotMatch(draw(), /role="alert"/));
