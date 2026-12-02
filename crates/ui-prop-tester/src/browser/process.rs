@@ -402,6 +402,7 @@ mod tests {
             remote_debugger: None,
             create_target: false,
             chrome: None,
+            own_chrome: true,
         }
     }
 
