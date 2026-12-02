@@ -92,7 +92,10 @@ pub fn ps_lines() -> std::io::Result<Vec<String>> {
         .stderr(std::process::Stdio::null())
         .output()?;
     if !out.status.success() {
-        return Err(std::io::Error::other(format!("ps exited with {}", out.status)));
+        return Err(std::io::Error::other(format!(
+            "ps exited with {}",
+            out.status
+        )));
     }
     let text = String::from_utf8_lossy(&out.stdout);
     Ok(text.lines().map(str::to_string).collect())

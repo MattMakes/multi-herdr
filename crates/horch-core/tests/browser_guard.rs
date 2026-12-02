@@ -82,10 +82,7 @@ fn helpers_and_the_personal_chrome_are_not_counted() {
         helper("/tmp/cap-chrome-7Yq"),
         helper(&shared().display().to_string()),
         format!("  300 {CHROME_BIN}"),
-        chrome(
-            300,
-            "/Users/op/Library/Application Support/Google/Chrome",
-        ),
+        chrome(300, "/Users/op/Library/Application Support/Google/Chrome"),
         "  300 /usr/bin/node playwright-mcp --user-data-dir=/tmp/cap-chrome-1".into(),
         "  300 /usr/bin/vim notes.txt".into(),
     ];
@@ -179,12 +176,18 @@ impl BrowserRuntime for Fake {
     fn sleep(&self, _time: Duration) {}
 
     fn signal(&self, process: Process, how: Stop) -> bool {
-        self.stops.lock().unwrap().push(format!("{how:?} {}", process.pid));
+        self.stops
+            .lock()
+            .unwrap()
+            .push(format!("{how:?} {}", process.pid));
         false
     }
 
     fn kill_group(&self, process: Process) -> bool {
-        self.stops.lock().unwrap().push(format!("kill group {}", process.pid));
+        self.stops
+            .lock()
+            .unwrap()
+            .push(format!("kill group {}", process.pid));
         false
     }
 
@@ -299,7 +302,10 @@ fn a_count_over_the_limit_sends_1_note_with_the_breakdown() {
     let notes = w.notes();
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(notes[0].starts_with("[horch] NOTE:"), "{notes:?}");
-    assert!(notes[0].contains("4 fleet Chrome main processes"), "{notes:?}");
+    assert!(
+        notes[0].contains("4 fleet Chrome main processes"),
+        "{notes:?}"
+    );
     assert!(notes[0].contains("limit of 3"), "{notes:?}");
     assert!(notes[0].contains("cap-chrome 4"), "{notes:?}");
     assert!(notes[0].contains("horch browser status"), "{notes:?}");
@@ -316,7 +322,10 @@ fn a_count_back_at_the_limit_rearms_the_guard_for_a_new_spike() {
 
     let notes = w.notes();
     assert_eq!(notes.len(), 2, "{notes:?}");
-    assert!(notes[1].contains("6 fleet Chrome main processes"), "{notes:?}");
+    assert!(
+        notes[1].contains("6 fleet Chrome main processes"),
+        "{notes:?}"
+    );
     assert_eq!(*runtime.stops.lock().unwrap(), Vec::<String>::new());
 }
 
