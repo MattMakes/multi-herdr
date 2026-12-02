@@ -270,12 +270,18 @@ impl BrowserDriver {
         let result = self
             .cdp
             .call_within(Some(&session), method, params, timeout);
-        self.pump();
+        self.handle_received();
         result
     }
 
     fn pump(&mut self) {
         for event in self.cdp.drain_events() {
+            self.tracker.handle(&event);
+        }
+    }
+
+    fn handle_received(&mut self) {
+        while let Some(event) = self.cdp.next_event(Instant::now()) {
             self.tracker.handle(&event);
         }
     }
@@ -686,6 +692,8 @@ impl BrowserDriver {
                 "the page kept navigating during the state capture".into(),
             ));
         }
+        let console = self.tracker.console.clone();
+        let exceptions = self.tracker.exceptions.clone();
         let clickables: Vec<Value> = page
             .get("clickables")
             .and_then(Value::as_array)
@@ -724,8 +732,8 @@ impl BrowserDriver {
                 "kind": self.tracker.navigation_kind,
             },
             "history": history,
-            "console": self.tracker.console,
-            "exceptions": self.tracker.exceptions,
+            "console": console,
+            "exceptions": exceptions,
             "resources": resources,
             "coverage": coverage,
             "scroll": page["scroll"],
