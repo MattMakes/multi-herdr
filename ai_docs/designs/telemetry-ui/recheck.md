@@ -12,9 +12,9 @@ Date: 2026-12-02 (UTC). Branch base: `fleet/telemetry-ui` at `e1915018` (after T
 ## Summary
 
 - 34 findings: 29 fixed, 4 not fixed with an accepted reason, 1 not fixed (C6).
-- Open major or medium findings: **1** (C6, major). The removal of the terminal screen must wait for C6, or for the orchestrator to change its severity.
+- Open major or medium findings: **0** after the fix pass (see Fix results). Before the fix pass: 1 (C6, major).
 - 1 fixed finding has a residual defect (R1 under C4, minor). 4 new minor findings (N1 to N4).
-- New score: **24 of 30** (was 20). Verdict: **Needs 1 fix** (C6).
+- New score: **24 of 30** (was 20). Verdict before the fix pass: **Needs 1 fix** (C6). After the fix pass: no open major or medium finding.
 
 ## Findings
 
@@ -66,6 +66,19 @@ Status: `fixed`, `not fixed`, or `accepted` (not fixed with an accepted reason).
 | N2 | minor | Overview, Collector notices | `Last event (UTC)` shows only `HH:MM` (`clock`). A row from an earlier day shows no date. System shows `2026-11-06 18:47`. | Show the date when the event is not from today, as System does. |
 | N3 | minor | Masthead, 390 px | The `?` button wraps alone to a third row. The masthead is 263 px tall at 390 and 215 px at 540. | Keep `?` on the row with `Refresh` and the theme button. |
 | N4 | minor | All, collector offline | If no snapshot ever arrives, colors fall back to the name hash. frontend-developer and orchestrator then get the same color (`rgb(166,220,136)`). | Part of C6. Use a roster from `/api/*` data when the snapshot is missing, or accept it as an offline edge. |
+
+## Fix results
+
+Checked in the shared Chrome at 390, 768, 1280 and 1440 px, dark and light, on a seeded scratch collector.
+
+| id | status | result |
+|---|---|---|
+| C6 | fixed | New 21-color palette in each theme. Smallest CIEDE2000 distance of any pair: **21.8 dark, 21.2 light** (node test, minimum 20). Smallest contrast on bg, raised, panel and control: 3.10 in both themes. The roster position picks the color directly. Rendered seed teammates: smallest ΔE 21.8 dark, 21.5 light (was 13 and 15). |
+| N4 | fixed | A name outside the roster gets the first free color after its hash, skipping roster colors and earlier fallback names. frontend-developer and orchestrator now get 2 colors with no roster and with a 1-name roster (node test). |
+| R1 | fixed | Cause: a refit measured labels that the previous fit had hidden (`display: none`, zero box), so `fitChart` used the 0.5 floor. `fitChart` now shows all labels before it measures. With an end label forced hidden, a refit keeps 12.8 px at all 4 widths in both themes (was 6.4 px). |
+| N1 | fixed | Leaderboard headers wrap. At 1280 px the table is 1166 of 1166 px with no scroll. Its minimum width is 1084 px. |
+| N2 | fixed | `Last event (UTC)` shows `2026-11-06 18:47` for an earlier day and `16:42` for today, relative to the snapshot time (node tests). |
+| N3 | fixed | At 390 and 540 px, `Refresh`, the theme button and `?` share 1 row. Masthead is 238 px at 390 px (was 263). |
 
 ## Score
 

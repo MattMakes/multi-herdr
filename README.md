@@ -970,11 +970,14 @@ from `opencode.db` with the `sqlite3` CLI.
 One collector per machine reads every ledger under the state root, every
 harness's transcripts, and each harness's own usage limits, and writes
 files that everything else reads
-(`docs/specs/telemetry.md`):
+(`docs/specs/telemetry.md`). The collector also serves a web page on this
+machine, `http://127.0.0.1:<port>/` (`docs/specs/telemetry-ui.md`):
 
 ```bash
-horch telemetry                 # the collector and its screen (g, w, p, q); a viewer if one runs
-horch telemetry ensure          # open it in its own herdr workspace, never focused (horch fleet does this)
+horch telemetry                 # the collector, its web server and a status line; Ctrl-C stops it
+horch telemetry ensure          # start it in its own herdr workspace, never focused, and print the URL (horch fleet does this)
+horch telemetry url             # print the URL of the live page; exit 1 when no collector serves it
+horch telemetry open            # open the page in the browser; start the collector first when none is live
 horch usage --by plan --window 7d   # where the tokens went, every project
 horch agent-list                # every harness: binary, version, efforts, models, pool state
 horch quota --refresh           # the pools: claude, codex, opencode-zen, google, local
@@ -991,6 +994,58 @@ fallback it prints `REFUSED:` and exits 3. `--exact` never substitutes,
 `<state root>/policy.json`) softens the gate. No automatic choice ever picks
 a free `opencode-*` teammate. The quota probes use each harness's own client
 (`get_usage`, `account/rateLimits/read`); horch never holds a credential.
+
+`horch fleet` prints `telemetry: http://127.0.0.1:<port>/` when it starts.
+The page has 6 views (Overview, Pools, Teammates, Sessions, Explore,
+System), a time brush, filters that live in the URL, and live updates. The
+port is the last one used, else the first free one in 4690 to 4699, else
+any free port.
+
+**Manual overrides.** When a probe reads a pool wrong, or cannot read it,
+set the use yourself, from the Pools view or the CLI:
+
+```bash
+horch quota set claude --window 7d --used 85% --note "settings page shows 85%"
+horch quota set codex --state exhausted --pin    # force the pool state: ok, tight or exhausted
+horch quota clear codex --state                  # remove the forced state only
+horch quota clear claude                         # remove every override of the pool
+```
+
+`--used` takes a percentage (`85%`) or a fraction (`0.85`). An override
+holds until a newer probe reads the pool, or until `--resets <rfc3339>`;
+`--pin` keeps it until you clear it. `horch quota`, `horch route`, the
+spawn gate and the page all read the same merged state, and mark an
+overridden value `(manual)`. Workers never run `horch quota set` or
+`horch quota clear`.
+
+**Local only.** The server listens on `127.0.0.1` only, with no TLS and no
+sign-in. It answers only a request whose `Host` is `127.0.0.1:<port>` or
+`localhost:<port>`. A `POST` also needs a matching `Origin` and the token
+from `server.json` in `X-Horch-Token`; the page sends both. It sends no
+CORS header.
+
+**Files** under `<state root>/telemetry/`, each mode `0600`:
+
+| file | holds | kept |
+|---|---|---|
+| `server.json` | the URL, port, pid and write token of the live server | removed when the collector exits |
+| `invocations-YYYY-MM.jsonl` | 1 line per launch attempt of `horch spawn` and `horch fleet`: spawned, substituted, refused or launch failed | 400 days |
+| `invocations-backfill.json` | the one-time backfill from ledger records, and the date since which refusals and launch failures are complete | |
+| `quota-history-YYYY-MM.jsonl` | 1 line per change of a pool window or state, and per manual action | 400 days |
+| `quota-overrides.json` | the active manual overrides | until cleared or expired |
+
+The collector deletes a month file at start when the whole month is older
+than 400 days.
+
+**Known limits:**
+
+- A collector with no terminal (its output is not a TTY) starts a refresh
+  at its next tick, not at once.
+- At most 16 pages can stream live updates at once. The server answers a
+  17th with 503.
+- A restarted collector has a new write token. Reload an open page before
+  you set or clear an override from it.
+- The session records table scrolls sideways at a width of 1280 px.
 
 To retune the roster from these numbers, use the `tune-fleet` skill
 (`.claude/skills/tune-fleet/SKILL.md`) from a session in this repo.

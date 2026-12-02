@@ -1,5 +1,5 @@
 import { gauge, spendCalendar, streamGraph } from '../charts.js';
-import { clock, duration, emptyState, esc, filterAttrs, integer, knownTime, money, pageHeading, percent, rangeLabel, projectNames, shortDate, tipAttrs, title } from '../format.js';
+import { clock, dateTime, duration, emptyState, esc, filterAttrs, integer, knownTime, money, pageHeading, percent, rangeLabel, projectNames, shortDate, tipAttrs, title, utcDate } from '../format.js';
 import { applyPlan, livePlan, liveTable, matchesFilters } from '../live.js';
 import { brushDomain, eventQuery, invocationQuery, timeWindow } from '../state.js';
 import { badge, rowFilter, rowSession, shownRows, table } from '../tables.js';
@@ -210,12 +210,13 @@ const unreadMatcher = filters => note => matchesFilters(note, filters.filter(isU
 const unreadRows = ctx => (snapOf(ctx).unread ?? []).filter(unreadMatcher(ctx.state.filters));
 const errorNotices = error => error ? [{ signal: 'Collector error', record: 'collector', reason: error, at: null }] : [];
 
-const clockOr = value => value ? clock(value) : DASH;
-const NOTICE_COLUMNS = [
+const dayTime = (value, now) => utcDate(value) === utcDate(now) ? clock(value) : dateTime(value);
+const eventTime = now => value => value ? dayTime(value, now) : DASH;
+const noticeColumns = now => [
   { label: 'Signal', value: row => row.signal },
   { label: 'Record', value: row => row.record },
   { label: 'Reason', value: row => row.reason },
-  { label: 'Last event (UTC)', value: row => row.at, format: clockOr }
+  { label: 'Last event (UTC)', value: row => row.at, format: eventTime(now) }
 ];
 
 function noticeRows(unpriced, ctx) {
@@ -226,7 +227,7 @@ function noticeRows(unpriced, ctx) {
 function noticesSection(unpriced, ctx) {
   const rows = noticeRows(unpriced, ctx);
   const options = { sort: ctx.state.sorts?.notices, rowAttrs: row => row.attrs, empty: 'No collector notices.', ...shownRows(ctx.state, 'notices', NOTICE_LIMIT) };
-  const content = `<div data-unpriced-models="${esc(JSON.stringify(unpriced))}">${table('notices', NOTICE_COLUMNS, rows, options)}</div>`;
+  const content = `<div data-unpriced-models="${esc(JSON.stringify(unpriced))}">${table('notices', noticeColumns(nowOf(ctx)), rows, options)}</div>`;
   return section('Collector notices', content, { id: 'overview-notices', sig: signature(content) });
 }
 

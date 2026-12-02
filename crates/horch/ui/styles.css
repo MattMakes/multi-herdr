@@ -10,10 +10,10 @@
   --xs: .8rem; --sm: .9rem; --base: 1rem; --lg: 1.25rem; --xl: 1.56rem; --display: 3.05rem;
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s6: 24px; --s8: 32px; --s12: 48px;
   --radius: 12px; --pill: 999px; --target: 44px; --shell: 1600px;
-  --c0: #b8a0ff; --c1: #68ddc4; --c2: #f3bc76; --c3: #78abff; --c4: #f78eb9;
-  --c5: #d8de77; --c6: #99b8ff; --c7: #f09879; --c8: #75cbf2; --c9: #d697f6;
-  --c10: #a6dc88; --c11: #f0adcb; --c12: #ceb78f; --c13: #92e0a8; --c14: #9894f4;
-  --c15: #fa9b9d; --c16: #8edbcf; --c17: #b1c5eb; --c18: #edd093; --c19: #7ba7be; --c20: #cf9dbc;
+  --c0: #ff0076; --c1: #00a61b; --c2: #00a3ff; --c3: #9c6200; --c4: #e00000;
+  --c5: #d1a000; --c6: #6c7400; --c7: #0a798e; --c8: #ff9791; --c9: #40e1ff;
+  --c10: #a59cff; --c11: #00a794; --c12: #00ff00; --c13: #ff00ff; --c14: #ff7700;
+  --c15: #eef000; --c16: #00ffd2; --c17: #0062ff; --c18: #ffd7b2; --c19: #fcd5ff; --c20: #b4c799;
 }
 
 [data-theme=light] {
@@ -22,10 +22,10 @@
   --ink: #201833; --muted: #5b526f; --rule: #d6cce6; --input: #897d9d;
   --accent: #6640ad; --accent-ink: #fbf7ff; --ok: #19634f; --tight: #855200;
   --exhausted: #a32448; --cooling: #145d91; --broken: #962d80; --unknown: #5b526f;
-  --c0: #7755c9; --c1: #218874; --c2: #a45814; --c3: #356ad5; --c4: #b43c78;
-  --c5: #777c19; --c6: #4968a5; --c7: #ad492d; --c8: #1a759b; --c9: #9543b9;
-  --c10: #427922; --c11: #a94772; --c12: #806439; --c13: #257745; --c14: #5d55b6;
-  --c15: #ad4049; --c16: #2d7f76; --c17: #506f9f; --c18: #866918; --c19: #3b718a; --c20: #915684;
+  --c0: #ff0081; --c1: #009a00; --c2: #005a8b; --c3: #bb7400; --c4: #ff0000;
+  --c5: #463c00; --c6: #a5786e; --c7: #0090ad; --c8: #ac0033; --c9: #6c6187;
+  --c10: #6971ff; --c11: #0000ff; --c12: #005c00; --c13: #a40083; --c14: #913c00;
+  --c15: #7a7700; --c16: #00816b; --c17: #001d5c; --c18: #3a1500; --c19: #e000ff; --c20: #44002c;
 }
 
 .c0 { --bar-color: var(--c0); color: var(--c0) }
@@ -161,6 +161,7 @@ th, td { text-align: left; padding: var(--s2); border-bottom: 1px solid var(--ru
 .table-scroll th:first-child, .table-scroll td:first-child { position: sticky; left: 0; z-index: 1; background: var(--panel) }
 .table-scroll tbody tr:hover td:first-child { background: var(--control) }
 th { color: var(--muted); font-weight: 600 }
+[aria-label="leaderboard table"] th { white-space: normal }
 th button, .text-button { background: var(--clear); color: inherit; border-color: var(--clear); padding: 0 var(--s1); min-height: 32px; text-align: left }
 th button:hover, .text-button:hover { text-decoration: underline }
 tr[data-row] { cursor: pointer }
@@ -252,7 +253,10 @@ dialog::backdrop { background: var(--overlay) }
   h1 { font-size: 2.44rem }
   .mast { padding-top: var(--s3); gap: var(--s2) }
   .mast nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: visible }
-  .connection { width: 100%; flex-wrap: wrap; justify-content: space-between; gap: var(--s1) }
+  .connection { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--s1) }
+  #server-url { grid-column: 1; grid-row: 1 }
+  #status { grid-column: 2 / -1; grid-row: 1; justify-self: end }
+  #refresh { justify-self: start }
   .connection .meta { font-size: var(--xs) }
   .brush-wrap { display: block }
   .page-heading { display: block }

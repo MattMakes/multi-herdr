@@ -58,7 +58,7 @@ open first.
 | `prompts` | rendering briefings from `teammates/` | `crates/horch-core/src/prompts.rs` |
 | `skills` | skill catalogs, phase selection, activation plans, launch bundles | `crates/horch-core/src/skills/selection.rs`, `crates/horch-core/src/skills/catalog.rs` |
 | `harness` | 1 adapter per agent CLI (claude, codex, OpenCode, pi, Prime, Antigravity), capabilities, the launch flow, the `agent-list` inventory | `crates/horch-core/src/harness/mod.rs`, `crates/horch-core/src/harness/launch.rs` |
-| `routing` | quota-aware routing: policy, quota pools, the spawn decision | `crates/horch-core/src/routing/decision.rs`, `crates/horch-core/src/routing/quota.rs` |
+| `routing` | quota-aware routing: policy, quota pools, the spawn decision, manual overrides and their merge (`merge_overrides`), the quota history | `crates/horch-core/src/routing/decision.rs`, `crates/horch-core/src/routing/quota.rs`, `crates/horch-core/src/routing/quota_override.rs`, `crates/horch-core/src/routing/snapshot.rs` |
 | `execution` | executions: model, the session record (`horch sessions`) and its store in the `session_records` table, spawn plan, the spawn service, lifecycle (`done`) | `crates/horch-core/src/execution/service.rs`, `crates/horch-core/src/execution/store.rs` |
 | `messaging` | the worker brief, the mailbox and message delivery | `crates/horch-core/src/messaging/brief.rs`, `crates/horch-core/src/messaging/mailbox.rs` |
 | `project_notes` | durable project facts (`horch note --fact`) and the host line of every brief | `crates/horch-core/src/project_notes.rs` |
@@ -67,7 +67,7 @@ open first.
 | `compaction` | context windows, thresholds, row states and the compaction job | `crates/horch-core/src/compaction/policy.rs`, `crates/horch-core/src/compaction/job.rs` |
 | `browser` | the one shared headless Chrome of the machine: `<state root>/browser/`, the `BrowserRuntime` seam, start and verification, status | `crates/horch-core/src/browser/endpoint.rs`, `crates/horch-core/src/browser/mod.rs` |
 | `workspace` | the `PaneHost` handle (`herdr` and `hc` + `herdr-app` clients), bounded CLI command runner, spawn placement, layout, tiling and balancing | `crates/horch-core/src/workspace/host.rs`, `crates/horch-core/src/workspace/herdr.rs`, `crates/horch-core/src/workspace/hc.rs`, `crates/horch-core/src/workspace/exec.rs`, `crates/horch-core/src/workspace/place.rs`, `crates/horch-core/src/workspace/tile.rs` |
-| `telemetry` | live per-pane token telemetry and the collector | `crates/horch-core/src/telemetry/collect.rs`, `crates/horch-core/src/telemetry/readers.rs` |
+| `telemetry` | live per-pane token telemetry and the collector; the invocation log (`invocations`); the pure queries the web page reads (`query`, `query/`) | `crates/horch-core/src/telemetry/collect.rs`, `crates/horch-core/src/telemetry/readers.rs`, `crates/horch-core/src/telemetry/invocations.rs`, `crates/horch-core/src/telemetry/query.rs` |
 | `usage` | what a run cost, read back from each harness's own records | `crates/horch-core/src/usage.rs` |
 | `vcs` | typed git and landing | `crates/horch-core/src/vcs/git.rs` |
 | `digest` | sha256 digests over canonical JSON | `crates/horch-core/src/digest.rs` |
@@ -102,7 +102,7 @@ in `harness/capabilities.rs`.
 | `messaging.rs` | `horch tell`, `inbox`, `peek`, `note`, `done` |
 | `mod.rs` | the module list and `load_roster` |
 | `mode.rs` | `horch mode` (switches a Codex pane between write and plan) |
-| `quotacmd.rs` | `horch quota` |
+| `quotacmd.rs` | `horch quota`, `quota set`, `quota clear` |
 | `recipes.rs` | `horch fleet`, `horch orchestration`, `horch pane-launch` (hidden) |
 | `restore.rs` | herdr's agent session restore: the restored pane's identity, and the warning in `fleet` and `doctor` |
 | `review/` | `horch review` |
@@ -119,7 +119,7 @@ in `harness/capabilities.rs`.
 | `taskledger_wake.rs` | the wake lines the task ledger sends the orchestrator |
 | `taskledger_watch.rs` | `horch ledger watch` (the watchdog) and its restart when it goes quiet |
 | `teammatescmd.rs` | `horch teammates` |
-| `telemetry/` | `horch telemetry` |
+| `telemetry/` | `horch telemetry`, `ensure`, `url`, `open`, `collect`; `collector.rs` runs the ticks and the shared state, `server.rs` and `server/` the `tiny_http` server on `127.0.0.1` (routes, security checks, SSE, writes, embedded assets) |
 | `tilecmd.rs` | `horch tile` |
 | `update.rs` | `horch update`, and the update step of `fleet` and `orchestration` |
 | `usagecmd.rs` | `horch usage` |
@@ -130,6 +130,10 @@ Shared files: `crates/horch/src/bootstrap.rs` (the one read of the process
 environment), `crates/horch/src/exit.rs` (exit codes), `crates/horch/src/output.rs`
 (stdout without a panic on a closed pipe).
 
+`crates/horch/ui/` holds the telemetry web page: plain ES modules and CSS,
+with no build step. `cmd/telemetry/server/assets.rs` embeds them into the
+binary with `include_bytes!`.
+
 ## Where state lives
 
 | what | path | source |
@@ -138,6 +142,7 @@ environment), `crates/horch/src/exit.rs` (exit codes), `crates/horch/src/output.
 | session records | the `session_records` table of the task ledger (`<state root>/ledger.sqlite3` when `HORCH_STATE_DIR` is set); an old `<state root>/<slug of the project path>.json` is read only | `execution/store.rs` `ExecutionStore::for_project` |
 | task ledger | `$HORCH_LEDGER_DB`, else `~/.horch/ledger.sqlite3`, 1 file per machine | `taskledger/store.rs` `default_path` |
 | skill bundles per launch | `<state root>/skill-bundles/<execution id>/` | `skills.rs`, `harness/launch.rs` |
+| telemetry: collector lock, snapshot, server address, invocation log, quota history, manual overrides | `<state root>/telemetry/` (`server.json`, `invocations-YYYY-MM.jsonl`, `quota-history-YYYY-MM.jsonl`, `quota-overrides.json`) | `telemetry/mod.rs` `dir`, `telemetry/invocations.rs`, `routing/snapshot.rs` |
 | marketplace skills (data root) | `$HORCH_DATA_DIR`, else `${XDG_DATA_HOME:-~/.local/share}/horch/` | `runtime/paths.rs` `data_root` |
 | shared headless Chrome | `<state root>/browser/` (layout below) | `browser/mod.rs`, `cmd/browser.rs` |
 

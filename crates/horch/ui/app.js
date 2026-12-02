@@ -564,11 +564,9 @@ const addToRow = (rows, node) => rows.set(rowKey(node), [...(rows.get(rowKey(nod
 const showLabel = node => node.classList.remove('crowded');
 const labelRows = labels => [...labels.reduce(addToRow, new Map()).values()];
 
-function thinLabels(chart) {
-  const labels = [...chart.querySelectorAll('text')];
-  labels.forEach(showLabel);
-  labelRows(labels).forEach(thinRow);
-}
+const chartLabels = chart => [...chart.querySelectorAll('text')];
+const showLabels = chart => chartLabels(chart).forEach(showLabel);
+const thinLabels = chart => labelRows(chartLabels(chart)).forEach(thinRow);
 
 const MIN_SHARE = 0.5;
 const insideShare = edge => node => Math.max(MIN_SHARE, Math.min(1, (boxOf(node).right - edge) / Math.max(1, boxOf(node).width)));
@@ -577,6 +575,7 @@ const setScale = (chart, scale) => chart.style.setProperty('--text-scale', Strin
 
 function fitChart(chart) {
   setMinWidth(chart);
+  showLabels(chart);
   const scale = textScale(viewWidth(chart), boxOf(chart).width);
   setScale(chart, scale);
   setScale(chart, scale * fittingShare(chart));

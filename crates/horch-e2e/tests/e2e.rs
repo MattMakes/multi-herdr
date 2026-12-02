@@ -749,55 +749,37 @@ fn quo_07_probe_cadence() {
 
 #[cfg(unix)]
 #[test]
-fn spc_02_viewer_when_locked() {
+fn spc_02_a_held_lock_prints_the_live_collector_and_exits_0() {
     let h = corpus("spc02");
     hold_lock(&h);
-    let mut child = h
-        .horch(&["telemetry"])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    let stderr_text = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
-    {
-        let mut pipe = child.stderr.take().unwrap();
-        let text = stderr_text.clone();
-        std::thread::spawn(move || {
-            use std::io::Read;
-            let mut buf = [0u8; 4096];
-            while let Ok(n @ 1..) = pipe.read(&mut buf) {
-                text.lock()
-                    .unwrap()
-                    .push_str(&String::from_utf8_lossy(&buf[..n]));
-            }
-        });
-    }
-    harness::wait_for_or(
-        "the read-only viewer line",
-        || {
-            (stderr_text.lock().unwrap().contains("read-only viewer")
-                || child.try_wait().unwrap().is_some())
-            .then_some(())
-        },
-        || stderr_text.lock().unwrap().clone(),
+    let out = h.run(&["telemetry"]);
+    assert_eq!(out.status.code(), Some(0));
+    let pid = std::process::id();
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        format!("telemetry collector is live (pid {pid}): http server unavailable\n")
     );
-    let text = stderr_text.lock().unwrap().clone();
-    assert!(text.contains("read-only viewer"), "{text}");
     let info: Value = serde_json::from_str(
         &std::fs::read_to_string(h.state.join("telemetry/collector.json")).unwrap(),
     )
     .unwrap();
     assert_eq!(
         info["pid"].as_u64(),
-        Some(std::process::id() as u64),
-        "the viewer took no lock"
+        Some(u64::from(pid)),
+        "the second horch telemetry took no lock"
     );
-    assert!(
-        child.try_wait().unwrap().is_none(),
-        "the viewer keeps running"
+    let served = serde_json::json!({
+        "schema": 1, "url": "http://127.0.0.1:4690/", "host": "127.0.0.1", "port": 4690,
+        "pid": info["pid"], "pid_start": info["pid_start"], "token": "t",
+        "started_at": NOW,
+    });
+    std::fs::write(h.state.join("telemetry/server.json"), served.to_string()).unwrap();
+    let out = h.run(&["telemetry"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        format!("telemetry collector is live (pid {pid}): http://127.0.0.1:4690/\n")
     );
-    let _ = child.kill();
-    let _ = child.wait();
     assert_eq!(
         h.run(&["telemetry", "collect", "--once"]).status.code(),
         Some(2)

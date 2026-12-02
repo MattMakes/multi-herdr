@@ -86,6 +86,13 @@ pub struct Server {
     stop: Arc<AtomicBool>,
     threads: Vec<JoinHandle<()>>,
     file: PathBuf,
+    url: String,
+}
+
+impl Server {
+    pub fn url(&self) -> &str {
+        &self.url
+    }
 }
 
 impl Drop for Server {
@@ -139,10 +146,12 @@ fn try_start(ctx: &RuntimeContext, live: Live, file: &Path) -> Result<Server> {
         runtime: ctx.clone(),
     });
     let stop = Arc::new(AtomicBool::new(false));
+    let url = ctx.info.url.clone();
     Ok(Server {
         threads: spawn(http, ctx, Arc::clone(&stop)),
         stop,
         file: file.to_path_buf(),
+        url,
     })
 }
 
