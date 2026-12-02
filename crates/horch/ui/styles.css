@@ -182,7 +182,7 @@ tr.dim { color: var(--muted) }
 dialog { width: min(640px, calc(100% - 32px)); max-height: 94dvh; overflow: auto; border: 1px solid var(--input); border-radius: var(--radius); color: var(--ink); background: var(--panel); padding: var(--s6) }
 dialog::backdrop { background: var(--overlay) }
 #drawer { position: fixed; margin: 0 0 0 auto; inset: 0; width: min(720px, 100%); max-width: 100%; height: 100dvh; max-height: 100dvh; border-radius: var(--radius) 0 0 var(--radius) }
-#modal form, #help { display: grid; gap: var(--s4) }
+#modal form, #help[open] { display: grid; gap: var(--s4) }
 .drawer-head { display: flex; align-items: start; justify-content: space-between; gap: var(--s3) }
 .drawer-head > div { min-width: 0 }
 .drawer-head h2 { font-family: var(--heading); font-size: var(--xl); overflow-wrap: anywhere }
