@@ -11,6 +11,8 @@
   rendered as nothing: each worker ran without the text of its teammate file,
   for built-in and project teammates. This was so from the first commit. The
   supervisor now takes the persona from the roster entry of the same name.
+  The brief now carries the persona selected at spawn, with the roster lookup
+  as a fallback for older briefs.
 
 ## v0.5.3 - 2026-11-22
 

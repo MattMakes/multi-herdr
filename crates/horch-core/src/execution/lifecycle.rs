@@ -588,8 +588,15 @@ impl<'a> PaneWorker<'a> {
             eprintln!("warning: {w}");
         }
         let teammate = match &brief.resolved {
-            Some(t) => with_persona(t.clone(), &roster),
+            Some(t) => t.clone(),
             None => roster.require(&brief.teammate)?.clone(),
+        };
+        let teammate = match &brief.persona {
+            Some(persona) => Teammate {
+                persona: persona.clone(),
+                ..teammate
+            },
+            None => with_persona(teammate, &roster),
         };
         Ok((roster, teammate))
     }
@@ -1279,6 +1286,7 @@ mod tests {
             claude_bin: None,
             codex_bin: None,
             resolved: None,
+            persona: None,
             teammates_dir: None,
             workdir: None,
             bin_overrides: BinOverrides::default(),
@@ -1374,6 +1382,7 @@ mod tests {
             claude_bin: None,
             codex_bin: None,
             resolved: None,
+            persona: None,
             teammates_dir: Some("/roster".into()),
             workdir: None,
             bin_overrides: BinOverrides::default(),
@@ -1770,6 +1779,7 @@ mod tests {
                     claude_bin: None,
                     codex_bin: None,
                     resolved: None,
+                    persona: None,
                     teammates_dir: None,
                     workdir: None,
                     bin_overrides: BinOverrides::default(),
@@ -2258,6 +2268,7 @@ mod tests {
             claude_bin: None,
             codex_bin: None,
             resolved: Some(original.clone()),
+            persona: Some(original.persona.clone()),
             teammates_dir: None,
             workdir: None,
             bin_overrides: BinOverrides::default(),
@@ -2277,6 +2288,45 @@ mod tests {
         let (_, teammate) = worker.load_roster(&loaded).unwrap();
         assert!(!teammate.persona.is_empty());
         assert_eq!(teammate.persona, original.persona);
+    }
+
+    fn worker_persona_from_brief(persona: Option<&str>) -> String {
+        let tmp = tempfile::tempdir().unwrap();
+        let roster = Roster::builtin().unwrap();
+        let original = roster.require("codex-luna").unwrap();
+        let mut brief = report_brief(ReportTarget::Orchestrator);
+        brief.role = "codex-1".into();
+        brief.teammate = original.name.clone();
+        brief.project_dir = tmp.path().to_string_lossy().into_owned();
+        brief.resolved = Some(original.clone());
+        brief.persona = persona.map(str::to_owned);
+        let mailbox = Mailbox::under(tmp.path(), "w1");
+        mailbox.write_brief(&brief).unwrap();
+        let loaded = mailbox.read_brief("codex-1").unwrap();
+        let mut ctx = RuntimeContext::from_env(&MapEnv::new(tmp.path())).unwrap();
+        let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
+        let worker = PaneWorker::new(&mut ctx, "codex-1", &enter_dir);
+        let (_, teammate) = worker.load_roster(&loaded).unwrap();
+        teammate.persona
+    }
+
+    #[test]
+    fn written_brief_persona_takes_precedence_over_the_roster() {
+        let selected = "Persona selected at spawn.";
+        assert_eq!(worker_persona_from_brief(Some(selected)), selected);
+    }
+
+    #[test]
+    fn written_brief_persona_preserves_an_empty_string() {
+        assert_eq!(worker_persona_from_brief(Some("")), "");
+    }
+
+    #[test]
+    fn written_brief_persona_falls_back_when_absent() {
+        let roster = Roster::builtin().unwrap();
+        let original = roster.require("codex-luna").unwrap();
+        assert!(!original.persona.is_empty());
+        assert_eq!(worker_persona_from_brief(None), original.persona);
     }
 
     #[test]
