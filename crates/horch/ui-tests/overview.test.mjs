@@ -447,10 +447,10 @@ const UNREAD_SPREAD = [
   unreadNote(3, 'three')
 ];
 const filteredNotices = filters => noticesOf(renderWith(NORMAL_DATA, { filters }, snapshotBody({ unread: UNREAD_SPREAD })));
-const noticeCase = (filters, kept) => () => {
-  const notices = filteredNotices(filters);
-  UNREAD_SPREAD.forEach(note => assert.equal(notices.includes(`>${note.reason}<`), kept.includes(note.reason), note.reason));
-};
+const reasonShown = notices => note => notices.includes(`>${note.reason}<`);
+const reasonOf = note => note.reason;
+const shownReasons = notices => UNREAD_SPREAD.filter(reasonShown(notices)).map(reasonOf);
+const noticeCase = (filters, kept) => () => assert.deepEqual(shownReasons(filteredNotices(filters)), kept);
 
 test('unread notices follow the project filter', noticeCase([['project', PROJECT]], ['one']));
 test('unread notices follow the teammate filter', noticeCase([['teammate', 'sonnet']], ['two']));

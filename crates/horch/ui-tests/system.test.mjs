@@ -219,10 +219,10 @@ const SPREAD = [
   placed('rec-c', {})
 ];
 const drawFiltered = filters => sectionOf(system.render(undefined, { ...context(body({}, SPREAD)), state: { view: 'system', filters, sorts: {} } }), 'unread');
-const unreadCase = (filters, kept) => () => {
-  const unread = drawFiltered(filters);
-  SPREAD.forEach(row => assert.equal(unread.includes(`>${row.record_id}<`), kept.includes(row.record_id), row.record_id));
-};
+const recordShown = unread => row => unread.includes(`>${row.record_id}<`);
+const recordOf = row => row.record_id;
+const shownRecords = unread => SPREAD.filter(recordShown(unread)).map(recordOf);
+const unreadCase = (filters, kept) => () => assert.deepEqual(shownRecords(drawFiltered(filters)), kept);
 
 test('the unread table follows the project filter', unreadCase([['project', PROJECT]], ['rec-a']));
 test('the unread table follows the teammate filter', unreadCase([['teammate', 'sonnet']], ['rec-b']));
