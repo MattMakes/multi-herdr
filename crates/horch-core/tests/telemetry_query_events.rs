@@ -402,15 +402,16 @@ fn a_one_key_breakdown_has_rows_unpriced_models_and_totals() {
         "rows": [
             {"key": "opus", "tokens": tokens(2), "cost_usd": 4.0, "share": 0.5,
              "records": 2, "done": 1, "cache_hit": hit, "cost_per_done": 4.0,
-             "median_minutes": 40.0, "unpriced_events": 1},
+             "median_minutes": 40.0, "unpriced_events": 1, "events": 2},
             {"key": "sonnet", "tokens": tokens(3), "cost_usd": 4.0, "share": 0.5,
              "records": 2, "done": 1, "cache_hit": hit, "cost_per_done": 3.0,
-             "median_minutes": 15.0, "unpriced_events": 0},
+             "median_minutes": 15.0, "unpriced_events": 0, "events": 3},
         ],
-        "unpriced": [{"model": "gpt-6.2-sol", "events": 1, "tokens": tokens(1)}],
+        "unpriced": [{"model": "gpt-6.2-sol", "events": 1, "tokens": tokens(1),
+                      "last_event_at": "2026-12-01T10:04:00Z"}],
         "totals": {"tokens": tokens(5), "cost_usd": 8.0, "records": 4, "done": 2,
                    "cache_hit": hit, "cost_per_done": 3.5, "orchestrator_share": 0.5,
-                   "idle_spend_share": 0.125, "unpriced_events": 1},
+                   "idle_spend_share": 0.125, "unpriced_events": 1, "events": 5},
     });
     assert_eq!(breakdown(&fleet(), &q), want);
 }
@@ -446,7 +447,7 @@ fn a_two_key_breakdown_is_a_sparse_pivot() {
         cells[2],
         json!({"row": "sonnet", "col": "r1", "tokens": tokens(2), "cost_usd": 3.0,
                "records": 1, "done": 1, "cache_hit": 8.0 / 15.0,
-               "cost_per_done": 3.0, "unpriced_events": 0})
+               "cost_per_done": 3.0, "unpriced_events": 0, "events": 2})
     );
     assert_eq!(got["unpriced"][0]["events"], 1);
     assert_eq!(got["totals"], Value::Null);
