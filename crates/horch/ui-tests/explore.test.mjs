@@ -284,7 +284,7 @@ test('the CSV file has the header, the table rows in table order and the totals'
   const file = csvFile({ pivot: pivotOf(ctx.state), response: PAIR }, ctx);
   assert.equal(file.name, 'horch-telemetry-cost-teammate-project.csv');
   assert.equal(file.rows, 2);
-  assert.equal(file.text, `Teammate,${PROJECT},${OTHER},Total\r\nsonnet,0,3,3\r\nopus,1,2,3\r\n`);
+  assert.equal(file.text, `Teammate,multi-herdr,miner,Total\r\nsonnet,0,3,3\r\nopus,1,2,3\r\n`);
 });
 
 test('the CSV of a time bucket uses the bucket timestamps as columns', () => {
@@ -343,7 +343,7 @@ test('the export action clicks a download link with the file name', async () => 
 
 test('the exported file holds the CSV rows of the table', async () => {
   const seen = await exportPair();
-  assert.equal(await seen.blob.text(), `Teammate,${PROJECT},${OTHER},Total\r\nopus,1,2,3\r\nsonnet,0,3,3\r\n`);
+  assert.equal(await seen.blob.text(), `Teammate,multi-herdr,miner,Total\r\nopus,1,2,3\r\nsonnet,0,3,3\r\n`);
 });
 
 test('the export toast names the row count and the byte size', async () => {
@@ -356,4 +356,26 @@ test('a failed export shows the error in a toast', async () => {
   ctx.api.breakdown = async () => { throw new Error('HTTP 500'); };
   await explore.actions.export({ ownerDocument: {} }, ctx);
   assert.match(toasts[0], /Export failed: HTTP 500/);
+});
+
+const HOURS = Array.from({ length: 100 }, (_, i) => new Date(Date.parse('2026-11-27T00:00:00Z') + i * 3600000).toISOString());
+const WIDE = { ...SERIES, bucket: '1h', buckets: HOURS, series: [{ key: 'opus', values: HOURS.map(() => 1), total: 100, unpriced_events: 0 }] };
+const headCount = html => (html.match(/<th scope="col"/g) ?? []).length;
+
+test('a table with more than 48 time columns shows the newest 48 and says so', async () => {
+  const html = await renderWith('?view=explore&metric=tokens&rows=teammate&cols=bucket&bucket=1h', { series: { ...WIDE, metric: 'tokens' } });
+  assert.equal(headCount(html), 1 + 48 + 1);
+  assert.match(html, /Showing the newest 48 of 100 time columns/);
+  assert.match(html, />100</);
+});
+
+test('a table with 48 time columns or fewer has no column note', async () => {
+  const html = await renderWith('?view=explore&metric=cost&rows=teammate&cols=bucket&bucket=1d', { series: SERIES });
+  assert.doesNotMatch(html, /Showing the newest/);
+});
+
+test('the CSV rows use the project base names of the table', () => {
+  const { ctx } = fakeContext('?view=explore&metric=cost&rows=project&cols=bucket&bucket=all');
+  const response = { ...SINGLE, rows: [{ ...SINGLE.rows[0], key: PROJECT }] };
+  assert.equal(csvFile({ pivot: pivotOf(ctx.state), response }, ctx).text, 'Project,All,Total\r\nmulti-herdr,3.5,3.5\r\n');
 });

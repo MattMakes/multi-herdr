@@ -120,7 +120,12 @@ const labelFor = (dimension, ctx) => dimension === 'project' ? projectLabel(ctx)
 const labelsOf = (pivot, ctx) => ({ rows: labelFor(pivot.rows, ctx), cols: labelFor(pivot.cols, ctx) });
 const writerOf = metric => metric === 'cost' ? money : integer;
 
-const valueColumn = write => (column, i) => ({ label: column.label, value: row => row.values[i], format: (value, row) => write(value, row.marks[i]) });
+const MAX_COLUMNS = 48;
+const valueColumn = write => ([column, i]) => ({ label: column.label, value: row => row.values[i], format: (value, row) => write(value, row.marks[i]) });
+const indexed = (column, i) => [column, i];
+const shownColumns = grid => grid.columns.map(indexed).slice(-MAX_COLUMNS);
+const columnsNote = grid => grid.columns.length > MAX_COLUMNS
+  ? `<p class="note">Showing the newest ${MAX_COLUMNS} of ${integer(grid.columns.length)} time columns. The Total covers all of them. Choose a larger time bucket to see each one.</p>` : '';
 
 const rowLabel = label => row => label(row.key);
 const rowTotal = row => row.total;
@@ -134,7 +139,7 @@ const shareColumns = (pivot, grid) => pivot.metric === 'cost' ? [shareColumn(sum
 
 function tableColumns(pivot, grid, labels) {
   const write = writerOf(pivot.metric);
-  return [headColumn(pivot, labels), ...grid.columns.map(valueColumn(write)), totalColumn(write), ...shareColumns(pivot, grid)];
+  return [headColumn(pivot, labels), ...shownColumns(grid).map(valueColumn(write)), totalColumn(write), ...shareColumns(pivot, grid)];
 }
 
 const sortedRows = (grid, columns, ctx) => sortRows(grid.rows, columns, ctx.state.sorts?.pivot);
@@ -142,7 +147,7 @@ const rowAttrsFor = key => row => rowFilter(key, row.key);
 
 function pivotTable(view) {
   const columns = tableColumns(view.pivot, view.grid, view.labels);
-  return table('pivot', columns, view.grid.rows, { sort: view.ctx.state.sorts?.pivot, rowAttrs: rowAttrsFor(view.pivot.rows) });
+  return columnsNote(view.grid) + table('pivot', columns, view.grid.rows, { sort: view.ctx.state.sorts?.pivot, rowAttrs: rowAttrsFor(view.pivot.rows) });
 }
 
 const pivotCell = (row, column, i) => ({ row: row.key, col: column.key, value: row.values[i], unpriced_events: row.marks[i] });
@@ -228,14 +233,17 @@ export function csvField(value) {
 
 export const csvText = records => records.map(record => `${record.map(csvField).join(',')}\r\n`).join('');
 
-const csvHeader = (pivot, grid) => [title(pivot.rows), ...grid.columns.map(column => column.key === ALL ? 'All' : column.key), 'Total'];
-const csvRecord = row => [row.key, ...row.values, row.total];
+const columnText = (column, pivot) => pivot.cols === TIME ? column.key : column.label;
+const csvColumn = pivot => column => column.key === ALL ? 'All' : columnText(column, pivot);
+const csvHeader = (pivot, grid) => [title(pivot.rows), ...grid.columns.map(csvColumn(pivot)), 'Total'];
+const csvRecord = label => row => [label(row.key), ...row.values, row.total];
 
 export function csvFile(data, ctx) {
   const view = viewOf(data, ctx);
   const rows = sortedRows(view.grid, tableColumns(view.pivot, view.grid, view.labels), ctx);
   const { metric, rows: rowKey, cols } = view.pivot;
-  return { name: `horch-telemetry-${metric}-${rowKey}-${cols}.csv`, rows: rows.length, text: csvText([csvHeader(view.pivot, view.grid), ...rows.map(csvRecord)]) };
+  const records = [csvHeader(view.pivot, view.grid), ...rows.map(csvRecord(view.labels.rows))];
+  return { name: `horch-telemetry-${metric}-${rowKey}-${cols}.csv`, rows: rows.length, text: csvText(records) };
 }
 
 const revoke = url => () => URL.revokeObjectURL(url);
