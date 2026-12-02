@@ -86,28 +86,46 @@ impl Review {
     }
 
     fn write(&self, decision: ReviewDecision, notes: Vec<ReviewNote>) -> Result<(u32, String)> {
-        let round = self.round()?;
-        let path = notes_path(&self.slug, self.target, round);
-        let text = format_notes_file(&ReviewDocument {
-            target: self.target,
-            round,
-            reviewed_path: self.path.clone(),
-            blob_sha: blob_sha(&self.content),
-            decision,
-            notes,
-        });
-        write_notes(&self.root.join(&path), &text)
-            .with_context(|| format!("writing {path}. The notes are:\n{text}"))?;
-        Ok((round, path))
+        self.write_from(self.round()?, decision, notes)
+    }
+
+    fn write_from(
+        &self,
+        mut round: u32,
+        decision: ReviewDecision,
+        notes: Vec<ReviewNote>,
+    ) -> Result<(u32, String)> {
+        loop {
+            let path = notes_path(&self.slug, self.target, round);
+            let text = format_notes_file(&ReviewDocument {
+                target: self.target,
+                round,
+                reviewed_path: self.path.clone(),
+                blob_sha: blob_sha(&self.content),
+                decision,
+                notes: notes.clone(),
+            });
+            match write_notes(&self.root.join(&path), &text) {
+                Ok(true) => return Ok((round, path)),
+                Ok(false) => round += 1,
+                Err(error) => {
+                    return Err(error)
+                        .with_context(|| format!("writing {path}. The notes are:\n{text}"))
+                }
+            }
+        }
     }
 }
 
-fn write_notes(file: &Path, text: &str) -> Result<()> {
+fn write_notes(file: &Path, text: &str) -> Result<bool> {
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    fsx::write_atomic(file, text.as_bytes(), NOTES_MODE)?;
-    Ok(())
+    match fsx::create_immutable(file, text.as_bytes(), NOTES_MODE) {
+        Ok(fsx::Created::Written) => Ok(true),
+        Ok(fsx::Created::AlreadyIdentical) | Err(fsx::FsxError::Conflict { .. }) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn repo_root(cwd: &Path) -> PathBuf {
@@ -255,6 +273,28 @@ mod tests {
             assert!(repo.path().join(path).is_file());
         }
         assert_eq!(review.header().unwrap().round, 3);
+    }
+
+    #[test]
+    fn overlapping_writers_do_not_replace_review_notes() {
+        let repo = repo();
+        let review = Review::load(repo.path(), &args("docs/specs/retry.md", None, None)).unwrap();
+        let first_round = review.round().unwrap();
+        let second_round = review.round().unwrap();
+        assert_eq!(first_round, second_round);
+        let (_, first_path) = review
+            .write_from(first_round, ReviewDecision::Approved, vec![])
+            .unwrap();
+        let first = std::fs::read_to_string(repo.path().join(&first_path)).unwrap();
+        let (round, path) = review
+            .write_from(second_round, ReviewDecision::Dismissed, vec![])
+            .unwrap();
+        assert_eq!(round, second_round + 1);
+        assert!(repo.path().join(path).is_file());
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join(first_path)).unwrap(),
+            first
+        );
     }
 
     #[test]

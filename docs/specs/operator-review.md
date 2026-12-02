@@ -15,7 +15,7 @@ Add a subcommand `horch review <file> [--slug <slug>] [--target spec|map]` to th
 The workflow from the operator's perspective:
 
 1. **Open**: At the spec gate or the ticket-map gate, the operator runs `horch review docs/specs/<slug>.md` or `horch review docs/tickets/<slug>/MAP.md` in a herdr pane (or the orchestrator prints the exact command for the operator to run).
-2. **Resolve target and round**: `horch review` resolves `<target>` (`spec` or `map`) and `<slug>` from the flags or by inferring them from the file path (`docs/specs/<slug>.md` -> target `spec`, slug `<slug>`; `docs/tickets/<slug>/MAP.md` or `docs/tickets/<slug>/<file>.md` -> target `map`, slug `<slug>`). It computes the git blob SHA-1 of the reviewed file content and picks the next review round `<n>` (from `1`) by scanning `ai_docs/plans/<slug>/review-<target>-<n>.md` for the lowest unused positive integer.
+2. **Resolve target and round**: `horch review` resolves `<target>` (`spec` or `map`) and `<slug>` from the flags or by inferring them from the file path (`docs/specs/<slug>.md` -> target `spec`, slug `<slug>`; `docs/tickets/<slug>/MAP.md` or `docs/tickets/<slug>/<file>.md` -> target `map`, slug `<slug>`). It computes the git blob SHA-1 of the reviewed file content and picks the next review round `<n>` as one greater than the highest existing round, or `1` when none exists. If another writer claims that round, it tries the next round until publication succeeds.
 3. **Read and annotate**: The terminal UI shows the file content with 1-based line numbers, a cursor line, an optional visual selection anchor for multi-line ranges, and a side or bottom notes pane listing all current notes `N1`, `N2`, ... in line order. The operator moves through the file, selects a single line or a line range (`L<start>-L<end>`), adds a note with a kind (`change`, `question`, or `delete`) and free-text body, edits or deletes existing notes, and inspects the notes list.
 4. **Finish**: The operator chooses one of the three gate decisions—`approved`, `annotated`, or `dismissed`:
    - `horch review` writes the notes file to `ai_docs/plans/<slug>/review-<target>-<n>.md` (creating parent directories if needed) using the exact contract defined in `docs/specs/task-ledger.md` section 5.5b (ticket 01 of `docs/tickets/external-imports/`).
@@ -108,7 +108,7 @@ horch review <FILE> [--slug <SLUG>] [--target <spec|map>]
 `horch review` writes the exact format defined by ticket 01 (`docs/specs/task-ledger.md` section 5.5b):
 
 - **Output path**: `<repo_root>/ai_docs/plans/<slug>/review-<target>-<n>.md`, where `<target>` is `spec` or `map` and `<n>` is the positive integer round (`1`, `2`, ...).
-- **Round selection**: Before opening the UI (and re-verified at write time), scan `ai_docs/plans/<slug>/` for existing `review-<target>-<k>.md` files and set `<n>` to `max(<k>) + 1` (or `1` when none exists).
+- **Round selection**: Before opening the UI and at write time, scan `ai_docs/plans/<slug>/` for existing `review-<target>-<k>.md` files and set `<n>` to `max(<k>) + 1` (or `1` when none exists). If another writer claims that round, try the next round until publication succeeds.
 - **File structure**:
 
 ```markdown
