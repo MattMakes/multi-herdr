@@ -38,12 +38,13 @@ function fetchAll(ctx, signal, invocations, now) {
   ]);
 }
 
+const viewData = (now, from, [history, refusals, spend]) => ({ now, from, history, refusals, spend });
+
 async function load(ctx, signal) {
   const now = Date.now();
   const invocations = invocationQuery(ctx.state, now);
   seen.key = poolsKey(ctx);
-  const [history, refusals, spend] = await fetchAll(ctx, signal, invocations, now);
-  return { now, from: invocations.from, history, refusals, spend };
+  return viewData(now, invocations.from, await fetchAll(ctx, signal, invocations, now));
 }
 
 const poolFilter = state => state.filters.filter(([key]) => key === 'pool').map(([, value]) => value);
