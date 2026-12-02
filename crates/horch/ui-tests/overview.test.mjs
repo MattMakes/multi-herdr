@@ -436,6 +436,16 @@ test('an unread notice shows its own last event without a live pane', () => {
   assert.match(noticesOf(renderWith(NORMAL_DATA, {}, snapshotBody({ live: [], unread }))), /16:42/);
 });
 
+test('an unread notice from an earlier day shows its date', () => {
+  const unread = [unreadNote(1, 'gone', { last_event_at: '2026-11-06T18:47:00Z' })];
+  assert.match(noticesOf(renderWith(NORMAL_DATA, {}, snapshotBody({ live: [], unread }))), />2026-11-06 18:47</);
+});
+
+test('an unread notice from today shows only its time', () => {
+  const unread = [unreadNote(1, 'gone', { last_event_at: '2026-12-01T16:42:00Z' })];
+  assert.match(noticesOf(renderWith(NORMAL_DATA, {}, snapshotBody({ live: [], unread }))), />16:42</);
+});
+
 test('an unread notice with no last event shows a dash', () => {
   const notices = noticesOf(renderWith(NORMAL_DATA, {}, snapshotBody({ live: [], unread: [unreadNote(1, 'gone')] })));
   assert.match(notices, /<td[^>]*>—<\/td>/);
