@@ -115,8 +115,6 @@ user-visible behavior changed.
 | `crates/horch-core/tests/oracles/ledgers/` | ledger reads | `baseline_oracles.rs` |
 | `crates/horch/tests/oracles/` | `horch skills` and `horch sessions` output | `crates/horch/tests/baseline_cli.rs` |
 | `crates/horch-core/tests/golden/` | rendered briefings and execpolicy files | `golden_prompts.rs` |
-| `crates/horch/tests/golden/` | telemetry screen frames (`ratatui` `TestBackend` text) | unit tests in `crates/horch/src/cmd/telemetry/mod.rs` |
-| `crates/horch-e2e/tests/golden/` | the telemetry e2e frame | `crates/horch-e2e/tests/scenario.rs` |
 | `crates/horch-core/tests/fixtures/harness/` | launch snapshots from before the harness move | `crates/horch-core/tests/harness.rs` |
 
 `arc_01_baseline_oracles_present` in `baseline_oracles.rs` counts the oracle
@@ -125,14 +123,12 @@ files. It expects 33 launch oracles (`TEAMMATES_AT_A0`).
 ## HORCH_BLESS
 
 `HORCH_BLESS=1` makes a comparison test write its expected file instead of
-comparing. The 7 files that read it behave in 2 ways:
+comparing. The 3 files that read it behave in 2 ways:
 
 | file | behavior under `HORCH_BLESS=1` |
 |---|---|
 | `crates/horch-core/tests/baseline_oracles.rs` | overwrites the oracle |
 | `crates/horch/tests/baseline_cli.rs` | overwrites the oracle |
-| `crates/horch/src/cmd/telemetry.rs` (unit tests) | overwrites the golden |
-| `crates/horch-e2e/tests/scenario.rs` | overwrites the golden |
 | `crates/horch-core/tests/harness.rs` | writes the fixture only when it is absent |
 
 The rules:
