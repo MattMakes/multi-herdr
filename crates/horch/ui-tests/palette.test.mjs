@@ -48,15 +48,19 @@ test('a roster of 21 teammates gets 21 different colors', () => {
   assert.equal(new Set(ROSTER_21.map(rosterColor)).size, PALETTE_SIZE);
 });
 
+const FALLBACK_NAMES = ['frontend-developer', 'orchestrator'];
+const SMALL_ROSTER = ['codex-terra'];
+const smallRosterColor = name => colorIndex(name, SMALL_ROSTER);
+const noRosterColor = name => colorIndex(name);
+
 test('the fallback gives 2 names outside a small roster 2 different colors', () => {
-  const roster = ['codex-terra'];
-  const colors = ['frontend-developer', 'orchestrator'].map(name => colorIndex(name, roster));
+  const colors = FALLBACK_NAMES.map(smallRosterColor);
   assert.notEqual(colors[0], colors[1]);
-  assert.ok(!colors.includes(colorIndex('codex-terra', roster)));
+  assert.ok(!colors.includes(smallRosterColor('codex-terra')));
 });
 
 test('the fallback gives 2 names different colors when no roster arrived', () => {
-  const colors = ['frontend-developer', 'orchestrator'].map(name => colorIndex(name));
+  const colors = FALLBACK_NAMES.map(noRosterColor);
   assert.notEqual(colors[0], colors[1]);
   assert.equal(colorIndex('frontend-developer'), colors[0]);
 });
