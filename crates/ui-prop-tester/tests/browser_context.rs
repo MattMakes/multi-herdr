@@ -1,6 +1,8 @@
+use std::io::ErrorKind;
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use tungstenite::{Message, WebSocket};
@@ -9,6 +11,8 @@ use ui_prop_tester::{BrowserConfig, Driver, DriverError};
 
 const CONTEXT: &str = "context-1";
 const ORIGIN: &str = "http://127.0.0.1:4321";
+const DOWNLOAD_FRAME: &str = "download-frame";
+const OTHER_FRAME: &str = "other-frame";
 
 struct Call {
     method: String,
@@ -20,6 +24,7 @@ struct Call {
 struct Log {
     calls: Vec<Call>,
     closed_cleanly: bool,
+    evaluated_during_load: bool,
 }
 
 impl Log {
@@ -71,7 +76,7 @@ impl MockBrowser {
                 let (stream, _) = listener.accept().expect("accept the driver");
                 serve(
                     tungstenite::accept(stream).expect("open the socket"),
-                    answer,
+                    |socket, _, request| send_reply(socket, request, answer(method(request))),
                 )
             }),
         }
@@ -82,31 +87,182 @@ impl MockBrowser {
     }
 }
 
-fn serve(mut socket: WebSocket<TcpStream>, answer: fn(&str) -> Result<Value, &'static str>) -> Log {
+fn serve(
+    mut socket: WebSocket<TcpStream>,
+    mut answer: impl FnMut(&mut WebSocket<TcpStream>, &mut Log, &Value),
+) -> Log {
     let mut log = Log::default();
     while let Ok(message) = socket.read() {
         match message {
             Message::Text(text) => {
                 let request: Value = serde_json::from_str(text.as_str()).expect("a CDP message");
-                let method = request["method"].as_str().expect("a method").to_string();
-                let response = match answer(&method) {
-                    Ok(result) => json!({"id": request["id"], "result": result}),
-                    Err(message) => json!({"id": request["id"], "error": {"message": message}}),
-                };
                 log.calls.push(Call {
-                    method,
+                    method: method(&request).to_string(),
                     params: request["params"].clone(),
                     session: request["sessionId"].as_str().map(str::to_string),
                 });
-                socket
-                    .send(Message::text(response.to_string()))
-                    .expect("answer the driver");
+                answer(&mut socket, &mut log, &request);
             }
             Message::Close(_) => log.closed_cleanly = true,
             _ => {}
         }
     }
     log
+}
+
+fn method(request: &Value) -> &str {
+    request["method"].as_str().expect("a method")
+}
+
+fn send_reply(socket: &mut WebSocket<TcpStream>, request: &Value, result: Result<Value, &str>) {
+    let response = match result {
+        Ok(result) => json!({"id": request["id"], "result": result}),
+        Err(message) => json!({"id": request["id"], "error": {"message": message}}),
+    };
+    send_message(socket, response);
+}
+
+fn send_message(socket: &mut WebSocket<TcpStream>, message: Value) {
+    socket
+        .send(Message::text(message.to_string()))
+        .expect("send a CDP message");
+}
+
+fn serve_download_context(listener: &TcpListener, frame: &'static str) -> JoinHandle<Log> {
+    let (stream, _) = listener.accept().expect("accept a context driver");
+    stream.set_nodelay(true).expect("disable Nagle");
+    std::thread::spawn(move || {
+        serve(
+            tungstenite::accept(stream).expect("open the context socket"),
+            |socket, log, request| answer_download_context(socket, log, request, frame),
+        )
+    })
+}
+
+fn answer_download_context(
+    socket: &mut WebSocket<TcpStream>,
+    log: &mut Log,
+    request: &Value,
+    frame: &str,
+) {
+    let result = match method(request) {
+        "Target.createBrowserContext" => Ok(json!({"browserContextId": frame})),
+        "Target.createTarget" => Ok(json!({"targetId": frame})),
+        "Page.getFrameTree" => Ok(json!({"frameTree": {"frame": {"id": frame}}})),
+        "Page.reload" => {
+            send_page_event(
+                socket,
+                "Page.frameStartedLoading",
+                json!({"frameId": frame}),
+            );
+            send_download(socket, "during-load");
+            Ok(json!({}))
+        }
+        "Runtime.evaluate" => {
+            if log.params_of("Runtime.evaluate").len() == 1 {
+                send_download(socket, "during-settle");
+                if frame == DOWNLOAD_FRAME {
+                    send_download(socket, "during-load");
+                }
+            }
+            Ok(json!({"result": {"value": {}}}))
+        }
+        method => reply(method),
+    };
+    send_reply(socket, request, result);
+    if method(request) == "Page.reload" {
+        finish_mock_navigation(socket, log, frame);
+    }
+}
+
+fn send_download(socket: &mut WebSocket<TcpStream>, guid: &str) {
+    send_message(
+        socket,
+        json!({
+            "method": "Browser.downloadWillBegin",
+            "params": {
+                "guid": guid, "frameId": DOWNLOAD_FRAME, "url": format!("{ORIGIN}/{guid}"),
+                "suggestedFilename": guid,
+            }
+        }),
+    );
+    send_message(
+        socket,
+        json!({
+            "method": "Browser.downloadProgress",
+            "params": {"guid": guid, "state": "completed"}
+        }),
+    );
+}
+
+fn send_page_event(socket: &mut WebSocket<TcpStream>, method: &str, params: Value) {
+    send_message(
+        socket,
+        json!({"method": method, "sessionId": "session-1", "params": params}),
+    );
+}
+
+fn finish_mock_navigation(socket: &mut WebSocket<TcpStream>, log: &mut Log, frame: &str) {
+    socket
+        .get_ref()
+        .set_read_timeout(Some(Duration::from_millis(250)))
+        .unwrap();
+    log.evaluated_during_load = match socket.get_ref().peek(&mut [0]) {
+        Ok(1) => true,
+        Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => false,
+        other => panic!("expected a command or timeout, got {other:?}"),
+    };
+    socket.get_ref().set_read_timeout(None).unwrap();
+    send_page_event(
+        socket,
+        "Page.frameNavigated",
+        json!({"frame": {"id": frame}}),
+    );
+    send_page_event(
+        socket,
+        "Page.frameStoppedLoading",
+        json!({"frameId": frame}),
+    );
+}
+
+#[test]
+fn a_download_does_not_affect_another_browser_context() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind the mock browser");
+    let url = format!(
+        "ws://{}/devtools/browser/mock",
+        listener.local_addr().unwrap()
+    );
+    let server = std::thread::spawn(move || {
+        let owner = serve_download_context(&listener, DOWNLOAD_FRAME);
+        let other = serve_download_context(&listener, OTHER_FRAME);
+        owner.join().unwrap();
+        other.join().unwrap()
+    });
+    let mut owner = browser::open_shared(&settings(), &url).expect("open the download context");
+    let mut other = browser::open_shared(&settings(), &url).expect("open the other context");
+
+    let owner_state = owner
+        .apply(&json!({"kind": "wait", "ms": 0}))
+        .unwrap()
+        .state;
+    let other_state = other.apply(&json!({"kind": "reload"})).unwrap().state;
+    drop(owner);
+    drop(other);
+    let log = server.join().unwrap();
+
+    let download = &owner_state["downloads"][0];
+    assert_eq!(download["suggested_filename"], "during-settle");
+    assert_eq!(download["state"], "completed");
+    assert_eq!(
+        (other_state["downloads"].clone(), log.evaluated_during_load),
+        (json!([]), false),
+        "the other driver must keep loading and ignore the foreign downloads"
+    );
+    assert_eq!(
+        log.params_of("Runtime.evaluate").len(),
+        2,
+        "one settle barrier and one capture"
+    );
 }
 
 fn reply(method: &str) -> Result<Value, &'static str> {
