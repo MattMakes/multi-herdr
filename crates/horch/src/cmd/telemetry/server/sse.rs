@@ -1,10 +1,10 @@
 use std::io::Write;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use horch_core::routing::quota_override::QuotaOverrides;
-use horch_core::telemetry::collect::Snapshot;
+use horch_core::telemetry::collect::{SharedState, Snapshot};
 use tiny_http::Request;
 
 use super::{respond, snapshot, Ctx, Reply};
@@ -35,23 +35,25 @@ pub fn stream(ctx: &Arc<Ctx>, request: Request) {
 struct Shown {
     snapshot: Arc<Snapshot>,
     overrides: QuotaOverrides,
+    tick_count: u64,
+    last_error: Option<String>,
 }
 
 impl Shown {
-    fn now(ctx: &Ctx) -> Shown {
-        let s = ctx
-            .live
-            .shared
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
+    fn capture(s: &SharedState) -> Shown {
         Shown {
             snapshot: Arc::clone(&s.snapshot),
             overrides: s.overrides.clone(),
+            tick_count: s.tick_count,
+            last_error: s.last_error.clone(),
         }
     }
 
-    fn same(&self, other: &Shown) -> bool {
-        if self.overrides != other.overrides {
+    fn same(&self, other: &SharedState) -> bool {
+        if self.tick_count != other.tick_count
+            || self.last_error != other.last_error
+            || self.overrides != other.overrides
+        {
             return false;
         }
         if Arc::ptr_eq(&self.snapshot, &other.snapshot) {
@@ -69,16 +71,19 @@ fn send(out: &mut Out, text: &str) -> bool {
         .is_ok()
 }
 
-fn frame(ctx: &Ctx, seq: u64) -> String {
+fn frame(ctx: &Ctx, seq: u64, held: snapshot::Held) -> String {
     format!(
         "event: snapshot\nid: {seq}\ndata: {}\n\n",
-        snapshot::body(ctx)
+        snapshot::body(ctx, held)
     )
 }
 
 fn serve(ctx: &Ctx, mut sub: Subscription, mut out: Out) {
-    let mut shown = Shown::now(ctx);
-    if send(&mut out, HEAD) && send(&mut out, &frame(ctx, sub.seq())) {
+    let state = snapshot::read(ctx);
+    let mut shown = Shown::capture(&state);
+    let held = snapshot::hold(&state);
+    drop(state);
+    if send(&mut out, HEAD) && send(&mut out, &frame(ctx, sub.seq(), held)) {
         sub.ack();
         follow(ctx, &mut sub, &mut out, &mut shown);
     }
@@ -106,22 +111,184 @@ fn follow(ctx: &Ctx, sub: &mut Subscription, out: &mut Out, shown: &mut Shown) {
 }
 
 fn changed(ctx: &Ctx, seq: u64, out: &mut Out, shown: &mut Shown) -> Option<bool> {
-    let next = Shown::now(ctx);
-    if shown.same(&next) {
+    let state = snapshot::read(ctx);
+    if shown.same(&state) {
         return Some(false);
     }
-    *shown = next;
-    send(out, &frame(ctx, seq)).then_some(true)
+    *shown = Shown::capture(&state);
+    let held = snapshot::hold(&state);
+    drop(state);
+    send(out, &frame(ctx, seq, held)).then_some(true)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::io;
+    use std::sync::mpsc::{self, Receiver, Sender};
+    use std::thread::{self, JoinHandle};
     use std::time::{Duration, Instant};
 
+    use horch_core::runtime::{MapEnv, RuntimeContext};
+    use horch_core::telemetry::timing::TickSample;
+    use serde_json::Value;
+
     use super::super::writes::kit::{kit, Kit, Stream};
-    use crate::cmd::telemetry::collector::SUBSCRIBERS;
+    use super::super::ServerInfo;
+    use super::*;
+    use crate::cmd::telemetry::collector::{Live, SUBSCRIBERS};
 
     const WAIT: Duration = Duration::from_secs(5);
+
+    struct FrameWriter(Sender<String>);
+
+    impl Write for FrameWriter {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            let frame = String::from_utf8(bytes.to_vec()).unwrap();
+            self.0.send(frame).map_err(io::Error::other)?;
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    struct OpenStream {
+        ctx: Arc<Ctx>,
+        output: Receiver<String>,
+        thread: Option<JoinHandle<()>>,
+        _dir: tempfile::TempDir,
+    }
+
+    impl Drop for OpenStream {
+        fn drop(&mut self) {
+            self.ctx.live.wake.close();
+            self.thread.take().unwrap().join().unwrap();
+        }
+    }
+
+    impl OpenStream {
+        fn update(&self, update: impl FnOnce(&mut SharedState)) -> Option<Value> {
+            update(&mut self.ctx.live.shared.write().unwrap());
+            let seq = self.ctx.live.wake.bump();
+            assert!(self.ctx.live.wake.wait_acked(seq, WAIT));
+            self.output.try_recv().ok().map(|frame| data(&frame))
+        }
+    }
+
+    fn stream_context(dir: &std::path::Path, error: Option<&str>) -> Ctx {
+        let runtime = RuntimeContext::from_env(&MapEnv::new("/")).unwrap();
+        let shared = SharedState {
+            snapshot: Arc::default(),
+            overrides: Default::default(),
+            table: Default::default(),
+            records: Vec::new(),
+            invocations: Vec::new(),
+            invocations_complete_since: None,
+            tick_count: 0,
+            tick_samples: Default::default(),
+            last_error: error.map(str::to_owned),
+            policy: Default::default(),
+        };
+        let info = ServerInfo {
+            schema: 1,
+            url: "http://127.0.0.1:4600".into(),
+            host: "127.0.0.1".into(),
+            port: 4600,
+            pid: 1,
+            pid_start: None,
+            token: String::new(),
+            started_at: "2026-12-01T00:00:00Z".into(),
+        };
+        Ctx {
+            live: Live {
+                shared: Arc::new(std::sync::RwLock::new(shared)),
+                wake: Arc::default(),
+            },
+            info,
+            state_root: dir.to_owned(),
+            started: Instant::now(),
+            runtime,
+        }
+    }
+
+    fn data(frame: &str) -> Value {
+        let (_, body) = frame.split_once("\ndata: ").expect("a snapshot frame");
+        serde_json::from_str(body).unwrap()
+    }
+
+    fn open_stream(error: Option<&str>) -> OpenStream {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = Arc::new(stream_context(dir.path(), error));
+        let sub = ctx.live.wake.subscribe().unwrap();
+        let (tx, output) = mpsc::channel();
+        let thread_ctx = Arc::clone(&ctx);
+        let thread = thread::spawn(move || serve(&thread_ctx, sub, Box::new(FrameWriter(tx))));
+        let stream = OpenStream {
+            ctx,
+            output,
+            thread: Some(thread),
+            _dir: dir,
+        };
+        assert_eq!(stream.output.recv_timeout(WAIT).unwrap(), HEAD);
+        let first = stream.output.recv_timeout(WAIT).unwrap();
+        assert_eq!(data(&first)["server"]["last_error"], Value::from(error));
+        stream
+    }
+
+    fn append_tick(s: &mut SharedState) {
+        s.tick_count += 1;
+        s.tick_samples.push_back(TickSample {
+            ts: "2026-12-01T00:00:01Z".into(),
+            total_ms: 9.0,
+            ..TickSample::default()
+        });
+    }
+
+    #[test]
+    fn an_open_stream_reports_a_collector_error() {
+        let stream = open_stream(None);
+        let frame = stream
+            .update(|s| s.last_error = Some("read failed".into()))
+            .expect("a snapshot when the collector fails");
+        assert_eq!(frame["server"]["last_error"], "read failed");
+    }
+
+    #[test]
+    fn an_open_stream_reports_a_changed_collector_error() {
+        let stream = open_stream(Some("read failed"));
+        let frame = stream
+            .update(|s| s.last_error = Some("write failed".into()))
+            .expect("a snapshot when the collector error changes");
+        assert_eq!(frame["server"]["last_error"], "write failed");
+    }
+
+    #[test]
+    fn an_open_stream_reports_collector_recovery() {
+        let stream = open_stream(Some("read failed"));
+        let frame = stream
+            .update(|s| s.last_error = None)
+            .expect("a snapshot when the collector recovers");
+        assert!(frame["server"]["last_error"].is_null());
+    }
+
+    #[test]
+    fn an_open_stream_reports_a_tick_with_stable_usage() {
+        let stream = open_stream(None);
+        let frame = stream.update(append_tick).expect("a snapshot for the tick");
+        assert_eq!(frame["server"]["tick_count"], 1);
+        assert_eq!(frame["server"]["tick_samples"][0]["total_ms"], 9.0);
+        assert_eq!(frame["server"]["last_tick_ms"], 9.0);
+    }
+
+    #[test]
+    fn an_open_stream_ignores_a_timestamp_only_wake() {
+        let stream = open_stream(None);
+        let frame = stream.update(|s| {
+            Arc::make_mut(&mut s.snapshot).generated_at = "2026-12-01T00:00:01Z".into();
+        });
+        assert!(frame.is_none());
+    }
 
     fn set(used: f64) -> String {
         format!(

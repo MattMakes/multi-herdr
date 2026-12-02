@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, PoisonError};
+use std::sync::{Arc, PoisonError, RwLockReadGuard};
 
 use chrono::NaiveDate;
 use horch_core::execution::legacy::Record;
@@ -30,7 +30,7 @@ const SINGLES: [&str; 4] = [
 ];
 const FIRST_LINE_LIMIT: u64 = 64 * 1024;
 
-struct Held {
+pub(super) struct Held {
     snapshot: Arc<Snapshot>,
     overrides: QuotaOverrides,
     tick_count: u64,
@@ -42,12 +42,14 @@ struct Held {
     unread: Vec<Value>,
 }
 
-fn hold(ctx: &Ctx) -> Held {
-    let s = ctx
-        .live
+pub(super) fn read(ctx: &Ctx) -> RwLockReadGuard<'_, SharedState> {
+    ctx.live
         .shared
         .read()
-        .unwrap_or_else(PoisonError::into_inner);
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(super) fn hold(s: &SharedState) -> Held {
     Held {
         snapshot: Arc::clone(&s.snapshot),
         overrides: s.overrides.clone(),
@@ -56,8 +58,8 @@ fn hold(ctx: &Ctx) -> Held {
         last_error: s.last_error.clone(),
         policy: s.policy.clone(),
         complete_since: s.invocations_complete_since.clone(),
-        options: filter_options(&s),
-        unread: unread_rows(&s),
+        options: filter_options(s),
+        unread: unread_rows(s),
     }
 }
 
@@ -240,8 +242,7 @@ fn server_json(ctx: &Ctx, held: &Held, dir: &Path) -> Value {
     })
 }
 
-pub fn body(ctx: &Ctx) -> Value {
-    let held = hold(ctx);
+pub(super) fn body(ctx: &Ctx, held: Held) -> Value {
     let dir = horch_core::telemetry::dir(&ctx.state_root);
     let mut snapshot = json!(*held.snapshot);
     snapshot["unread"] = Value::from(held.unread.clone());
@@ -254,5 +255,6 @@ pub fn body(ctx: &Ctx) -> Value {
 }
 
 pub fn reply(ctx: &Ctx) -> Reply {
-    Reply::json(200, &body(ctx))
+    let held = hold(&read(ctx));
+    Reply::json(200, &body(ctx, held))
 }
