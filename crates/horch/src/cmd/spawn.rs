@@ -235,7 +235,7 @@ impl Attempt {
     fn failed(&mut self, ctx: &RuntimeContext, e: &anyhow::Error) {
         if self.row.agent.is_none() {
             let dir = super::path_text(ctx.bins.roster_override.as_deref());
-            if let Ok(roster) = super::load_resolved_roster_unwarned(ctx, dir.as_deref()) {
+            if let Ok(roster) = super::load_roster_unwarned(ctx, dir.as_deref()) {
                 self.describe(&roster, None);
             }
         }
@@ -407,7 +407,7 @@ fn spawn_worker(
         worker_task(ledger.is_some()).to_string()
     };
     let req = build_request(&args, &task)?;
-    let sc = spawn_context(ctx)?;
+    let sc = spawn_context(ctx, req.teammate.as_ref())?;
     if let Some(a) = attempt {
         a.row.workspace = Some(sc.mailbox.workspace_id().to_string());
     }
@@ -895,9 +895,12 @@ fn build_request(args: &SpawnArgs, task: &str) -> Result<SpawnRequest> {
     Ok(req)
 }
 
-fn spawn_context(ctx: &RuntimeContext) -> Result<SpawnContext> {
+fn spawn_context(ctx: &RuntimeContext, requested: Option<&TeammateName>) -> Result<SpawnContext> {
     let roster_dir = super::path_text(ctx.bins.roster_override.as_deref());
-    let roster = super::load_resolved_roster(ctx, roster_dir.as_deref())?;
+    let mut roster = super::load_roster(ctx, roster_dir.as_deref())?;
+    if requested.is_none_or(|name| roster.get(name.as_str()).is_some()) {
+        roster = super::resolve_roster(ctx, roster);
+    }
     let herdr = PaneHost::of(ctx);
     let mailbox = Mailbox::resolve_in(&herdr, ctx).context(
         "horch spawn needs HORCH_WORKSPACE_ID set, or to run inside a herdr pane or a Herdr app terminal (HERDR_PANE_ID and HC_TERMINAL_ID are unset)",
