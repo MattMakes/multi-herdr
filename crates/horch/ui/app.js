@@ -1,7 +1,7 @@
 import { createApi, connectStream } from './api.js';
 import { brushContour } from './charts.js';
 import { Dialogs } from './dialogs.js';
-import { clock, esc, projectNames, shortDate } from './format.js';
+import { clock, esc, loadFailed, loadingFrame, projectNames, shortDate } from './format.js';
 import * as model from './state.js';
 import overview from './views/overview.js';
 import pools from './views/pools.js';
@@ -28,7 +28,7 @@ const $ = (doc, selector) => doc.querySelector(selector);
 const metaContent = (doc, name) => doc.querySelector(`meta[name="${name}"]`)?.content ?? '';
 const viewModule = app => VIEW_MODULES[app.state.view];
 const viewTitle = id => model.VIEWS.find(([name]) => name === id)?.[1] ?? id;
-const errorNote = error => `<p class="note form-error" role="alert">${esc(error.message || String(error))}</p>`;
+const errorText = error => error.message || String(error);
 const orElse = value => () => value;
 const settle = promise => promise.then(data => ({ data }), error => ({ error }));
 
@@ -242,8 +242,8 @@ function crossFilter(app, pairs) {
   commit(app, pairs.reduce(applyPair, app.state));
 }
 
-const placeholder = title => `<div class="page-heading"><div><h1>${esc(title)}</h1><p>This view is not built yet.</p></div></div>`;
-const viewHtml = (app, view) => view.render ? view.render(app.view.data, contextOf(app)) : placeholder(viewTitle(app.state.view));
+const headOf = app => ({ title: viewModule(app).title ?? viewTitle(app.state.view), intro: viewModule(app).intro ?? '' });
+const viewHtml = (app, view) => view.render(app.view.data, contextOf(app));
 
 function paintView(app, animate = false) {
   const root = $(app.doc, '#view');
@@ -255,17 +255,25 @@ function paintView(app, animate = false) {
 }
 
 function paintViewError(app, error) {
-  $(app.doc, '#view').innerHTML = placeholder(viewTitle(app.state.view)) + errorNote(error);
+  $(app.doc, '#view').innerHTML = loadFailed(headOf(app), errorText(error), 'retry-view');
 }
 
 const setBusy = (app, busy) => busy ? $(app.doc, '#view').setAttribute('aria-busy', 'true') : $(app.doc, '#view').removeAttribute('aria-busy');
 const fetchView = async (app, view, signal) => view.load ? view.load(contextOf(app), signal) : undefined;
 
-function restartView(app) {
+const needsFrame = (root, fresh) => fresh || !root.childElementCount;
+
+function showLoading(app, fresh) {
+  const root = $(app.doc, '#view');
+  if (needsFrame(root, fresh)) root.innerHTML = loadingFrame(headOf(app));
+}
+
+function restartView(app, fresh) {
   app.view.controller?.abort();
   const controller = new AbortController();
   app.view = { controller, data: undefined, ready: false };
   setBusy(app, true);
+  showLoading(app, fresh);
   return controller;
 }
 
@@ -280,20 +288,22 @@ function showOutcome(app, outcome, animate) {
 const showCurrentView = (app, controller, outcome, animate) => app.view.controller === controller && showOutcome(app, outcome, animate);
 
 async function loadView(app, animate = false) {
-  const controller = restartView(app);
+  const controller = restartView(app, animate);
   const outcome = await settle(fetchView(app, viewModule(app), controller.signal));
   showCurrentView(app, controller, outcome, animate);
 }
 
 const drawerKey = route => `${route.type}:${route.id}`;
 
-const drawerPlaceholder = route =>
-  `<div class="drawer-head"><div><small class="drawer-eyebrow">${esc(DRAWER_TITLES[route.type])}</small><h2 id="drawer-title">${esc(route.id)}</h2></div><button data-close="drawer">Close</button></div><p class="note">This drawer is not built yet.</p>`;
+const drawerHead = route =>
+  `<div class="drawer-head"><div><small class="drawer-eyebrow">${esc(DRAWER_TITLES[route.type])}</small><h2 id="drawer-title">${esc(route.id)}</h2></div><button data-close="drawer">Close</button></div>`;
+const drawerFailed = (route, error) =>
+  `${drawerHead(route)}<div class="load-state"><p class="form-error" role="alert">Could not load ${esc(route.id)}: ${esc(errorText(error))}</p><button data-command="retry-drawer">Retry</button></div>`;
 
-const drawerHtml = (app, drawer, route) => drawer.render ? drawer.render(app.drawer.data, contextOf(app)) : drawerPlaceholder(route);
+const drawerHtml = (app, drawer) => drawer.render(app.drawer.data, contextOf(app));
 const showDrawer = (app, route, html) => app.dialogs.showDrawer(drawerKey(route), html, route.back);
-const paintDrawer = app => showDrawer(app, app.drawer.route, drawerHtml(app, DRAWERS[app.drawer.route.type], app.drawer.route));
-const paintDrawerError = (app, error) => showDrawer(app, app.drawer.route, drawerPlaceholder(app.drawer.route) + errorNote(error));
+const paintDrawer = app => showDrawer(app, app.drawer.route, drawerHtml(app, DRAWERS[app.drawer.route.type]));
+const paintDrawerError = (app, error) => showDrawer(app, app.drawer.route, drawerFailed(app.drawer.route, error));
 const fetchDrawer = async (app, drawer, route, signal) => drawer.load ? drawer.load(route.id, contextOf(app), signal) : undefined;
 
 function restartDrawer(app, route) {
@@ -377,7 +387,13 @@ const weekdayPair = element => element.dataset.weekday === undefined ? [] : [['w
 const filterFrom = (app, element) => crossFilter(app, [...weekdayPair(element), [element.dataset.filter, element.dataset.value]]);
 const backFrom = (app, element) => inDrawer(app, element) && app.drawer.route.type === 'teammate' ? app.drawer.route.id : undefined;
 
-const COMMANDS = { refresh, theme: toggleTheme, help: app => app.dialogs.toggleHelp() };
+const COMMANDS = {
+  refresh,
+  theme: toggleTheme,
+  help: app => app.dialogs.toggleHelp(),
+  'retry-view': app => loadView(app),
+  'retry-drawer': app => openDrawer(app, app.drawer.route)
+};
 
 const HANDLERS = [
   ['action', runAction],

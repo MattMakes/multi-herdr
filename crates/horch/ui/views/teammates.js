@@ -3,6 +3,7 @@ import { colorClass, emptyState, esc, integer, money, percent, shortDate, utcDat
 import { eventQuery, invocationQuery } from '../state.js';
 import { rowFilter, table } from '../tables.js';
 
+const HEAD = { title: 'Teammates', intro: 'Launch outcomes, token spend and the routes between teammates.' };
 const TOKEN_CLASSES = ['input', 'cache_write_5m', 'cache_write_1h', 'cache_read', 'output'];
 
 const LOADS = {
@@ -78,7 +79,7 @@ const coverageNote = (since, from) => isLater(since, from) ? `<p class="note">${
 
 function heading(data) {
   const range = `${shortDate(data.from)} – ${shortDate(data.series.to ?? Date.now())} · UTC`;
-  const intro = '<p>Launch outcomes, token spend and the routes between teammates.</p>';
+  const intro = `<p>${esc(HEAD.intro)}</p>`;
   return `<div class="page-heading"><div><h1>Teammates</h1>${intro}${coverageNote(data.invocations.complete_since, data.from)}</div><span class="meta">${esc(range)}</span></div>`;
 }
 
@@ -108,4 +109,4 @@ function sections(data, ctx, roster) {
 
 const render = (data, ctx) => `${heading(data)}<div class="stack">${sections(data, ctx, rosterOf(ctx)).join('')}</div>`;
 
-export default { load, render };
+export default { ...HEAD, load, render };

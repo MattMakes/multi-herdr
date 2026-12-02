@@ -162,6 +162,9 @@ tr.dim { color: var(--muted) }
 .number { text-align: right }
 .badge { display: inline-block; border: 1px solid var(--rule); border-radius: var(--pill); padding: 0 var(--s2); color: var(--accent); font: var(--xs)/1.6 var(--mono) }
 .note { color: var(--muted); font-size: var(--sm) }
+.table-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s3) }
+.load-state { display: grid; justify-items: start; align-content: center; gap: var(--s3); min-height: 160px }
+.drawer-head + .load-state { margin-top: var(--s6) }
 .pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s3); margin-top: var(--s3); color: var(--muted); font-size: var(--sm) }
 .pager .lineup { gap: var(--s2) }
 

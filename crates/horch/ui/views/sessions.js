@@ -148,9 +148,11 @@ function recordsTable(records, query, ctx) {
 const recordsBody = (data, ctx) => recordsTable(data.records, data.query, ctx) + pager(data.records, data.query.offset);
 const recordsNote = data => `${integer(data.records.total)} matching sessions · sorted and paged on the server`;
 
+const HEAD = { title: 'Sessions', intro: 'Follow each pane through the day and inspect its turns.' };
+
 function heading(data) {
   const range = `${shortDate(data.window[0])} – ${shortDate(data.window[1])} · UTC`;
-  const intro = '<p>Follow each pane through the day and inspect its turns.</p>';
+  const intro = `<p>${esc(HEAD.intro)}</p>`;
   return `<div class="page-heading"><div><h1>Sessions</h1>${intro}</div><span class="meta">${esc(range)}</span></div>`;
 }
 
@@ -233,7 +235,7 @@ const bindAll = (actions, store) => Object.fromEntries(Object.entries(actions).m
 export function createSessionsView() {
   const store = { query: freshQuery(), data: null, seq: 0, timer: null, controller: null };
   const actions = { search, sortRecords, page, day };
-  return { load: load.bind(null, store), render, live: live.bind(null, store), actions: bindAll(actions, store) };
+  return { ...HEAD, load: load.bind(null, store), render, live: live.bind(null, store), actions: bindAll(actions, store) };
 }
 
 export default createSessionsView();

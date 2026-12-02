@@ -1,5 +1,5 @@
 import { tickTiming } from '../charts.js';
-import { clock, dateTime, duration, emptyState, esc, integer, milliseconds, render as join, shortDate, tipAttrs } from '../format.js';
+import { clock, dateTime, duration, emptyState, esc, integer, milliseconds, pageHeading, render as join, shortDate, tipAttrs } from '../format.js';
 import { shownRows, table } from '../tables.js';
 
 const KIB = 1024;
@@ -95,7 +95,8 @@ const wrapPart = ({ name, tag, classes }, content) =>
   `<${tag} data-part="${name}" data-sig="${signature(content)}" class="${classes}">${content}</${tag}>`;
 const partMarkup = (part, i, ctx) => wrapPart(part, partInner(part, ctx));
 
-const heading = '<div class="page-heading"><div><h1>System</h1><p>Collector health, tick timing, data files and the effective policy.</p></div></div>';
+const HEAD = { title: 'System', intro: 'Collector health, tick timing, data files and the effective policy.' };
+const heading = pageHeading(HEAD.title, HEAD.intro);
 const waiting = () => `${heading}${emptyState('Waiting for the collector.')}`;
 const hasServer = snapshot => Boolean(snapshot?.server);
 const body = ctx => `${heading}<div class="stack">${join(PARTS, partMarkup, ctx)}</div>`;
@@ -113,4 +114,4 @@ const refreshPart = (part, ctx, root) => writeStale(root.querySelector(`[data-pa
 
 const live = (ctx, root) => hasServer(ctx.snapshot) && PARTS.forEach(part => refreshPart(part, ctx, root));
 
-export default { render, live };
+export default { ...HEAD, render, live };

@@ -68,3 +68,12 @@ export const filterAttrs = (key, value) => `data-filter="${esc(key)}" data-value
 export const tipAttrs = text => `data-tip="${esc(text)}" aria-label="${esc(text)}"`;
 export const mark = (text, attrs = '') => `${tipAttrs(text)} ${attrs} tabindex="0"`;
 export const emptyState = (text = 'No records in this selection.') => `<p class="note">${esc(text)}</p>`;
+
+export const pageHeading = (name, intro, extra = '') =>
+  `<div class="page-heading"><div><h1>${esc(name)}</h1><p>${esc(intro)}</p></div>${extra}</div>`;
+
+export const loadFailed = (head, message, command) =>
+  `${pageHeading(head.title, head.intro)}<div class="card load-state"><p class="form-error" role="alert">Could not load ${esc(head.title)}: ${esc(message)}</p><button data-command="${esc(command)}">Retry</button></div>`;
+
+export const loadingFrame = head =>
+  `${pageHeading(head.title, head.intro)}<div class="card load-state"><p class="note">Loading ${esc(head.title)}…</p></div>`;

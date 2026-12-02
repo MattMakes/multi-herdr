@@ -1,5 +1,5 @@
 import { gauge, spendCalendar, streamGraph } from '../charts.js';
-import { clock, duration, emptyState, esc, filterAttrs, integer, money, percent, projectNames, shortDate, tipAttrs, title } from '../format.js';
+import { clock, duration, emptyState, esc, filterAttrs, integer, money, pageHeading, percent, projectNames, shortDate, tipAttrs, title } from '../format.js';
 import { applyPlan, livePlan, liveTable, matchesFilters } from '../live.js';
 import { brushDomain, eventQuery, invocationQuery } from '../state.js';
 import { badge, rowFilter, rowSession, shownRows, table } from '../tables.js';
@@ -10,6 +10,7 @@ const MINUTE = 60000;
 const TIME_KEYS = new Set(['date', 'hour', 'weekday']);
 const TOKEN_CLASSES = ['input', 'cache_write_5m', 'cache_write_1h', 'cache_read', 'output'];
 const DASH = '—';
+const HEAD = { title: 'Fleet overview', intro: 'Spend, quota headroom and the panes running now.' };
 const NOTICE_LIMIT = 10;
 
 const DEFINITIONS = {
@@ -230,7 +231,7 @@ function noticesSection(unpriced, ctx) {
 const topPlan = plan => plan ? `<button class="top-plan" ${filterAttrs('plan', plan)}><small>Top plan</small>${esc(plan)}</button>` : '';
 
 const heading = ctx =>
-  `<div class="page-heading"><div><h1>Fleet overview</h1><p>Spend, quota headroom and the panes running now.</p></div>${topPlan(snapOf(ctx).insights?.top_plan)}</div>`;
+  pageHeading(HEAD.title, HEAD.intro, topPlan(snapOf(ctx).insights?.top_plan));
 
 function render(data, ctx) {
   const rows = liveRows(ctx);
@@ -269,4 +270,4 @@ const actions = {
   stack: (element, ctx) => ctx.setSettings([['stack', element.value]])
 };
 
-export default { load, render, live, actions };
+export default { ...HEAD, load, render, live, actions };

@@ -1,5 +1,5 @@
 import { burnChart } from '../charts.js';
-import { clock, colorClass, dateTime, duration, emptyState, esc, money, percent, range, render as each, shortDate, tipAttrs } from '../format.js';
+import { clock, colorClass, dateTime, duration, emptyState, esc, money, pageHeading, percent, range, render as each, shortDate, tipAttrs } from '../format.js';
 import { eventQuery, invocationQuery, iso } from '../state.js';
 import { badge, rowFilter, table } from '../tables.js';
 
@@ -160,7 +160,8 @@ const historyTable = (data, ctx) => table('quota-history', HISTORY_COLUMNS, hist
 
 const section = (name, content) => `<section class="card"><div class="section-head"><h2>${esc(name)}</h2></div>${content}</section>`;
 const stateLegend = () => `<div class="lineup meta" aria-label="Pool states">${STATES.map(badge).join('')}</div>`;
-const HEADING = '<div class="page-heading"><div><h1>Usage pools</h1><p>Compare consumption with the reset schedule and adjust probe readings.</p></div></div>';
+const HEAD = { title: 'Usage pools', intro: 'Compare consumption with the reset schedule and adjust probe readings.' };
+const HEADING = pageHeading(HEAD.title, HEAD.intro);
 
 function render(data, ctx) {
   const cards = poolCards(selectedPools(ctx), { data, roster: rosterOf(ctx) });
@@ -272,4 +273,4 @@ const live = ctx => poolsKey(ctx) !== seen.key && reloadOnChange(ctx, poolsKey(c
 
 const actions = { setUsage, sync, save, markExhausted, clearOverride };
 
-export default { load, render, actions, live };
+export default { ...HEAD, load, render, actions, live };

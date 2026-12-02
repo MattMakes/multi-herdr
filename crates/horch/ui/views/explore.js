@@ -1,5 +1,5 @@
 import { heatMap, lineChart, stackedBars } from '../charts.js';
-import { dateTime, emptyState, esc, integer, money, percent, projectNames, title, utcDate } from '../format.js';
+import { dateTime, emptyState, esc, integer, money, pageHeading, percent, projectNames, title, utcDate } from '../format.js';
 import { eventQuery, invocationQuery } from '../state.js';
 import { rowFilter, sortRows, table } from '../tables.js';
 
@@ -203,7 +203,8 @@ const resultNote = pivot => `${metricLabel(pivot.metric)} by ${title(pivot.rows)
 const section = (name, content, extra = '', note = '') =>
   `<section class="card"><div class="section-head"><div><h2>${esc(name)}</h2>${note ? `<p>${esc(note)}</p>` : ''}</div>${extra}</div>${content}</section>`;
 
-const HEADING = '<div class="page-heading"><div><h1>Explore</h1><p>Build a pivot across the selected telemetry. Click a row, bar or cell to filter by it.</p></div></div>';
+const HEAD = { title: 'Explore', intro: 'Build a pivot across the selected telemetry. Click a row, bar or cell to filter by it.' };
+const HEADING = pageHeading(HEAD.title, HEAD.intro);
 
 const viewOf = (data, ctx) => {
   const labels = labelsOf(data.pivot, ctx);
@@ -261,4 +262,4 @@ const actions = {
   export: exportCsv
 };
 
-export default { load, render, actions };
+export default { ...HEAD, load, render, actions };
