@@ -9,14 +9,14 @@ use chrono::{DateTime, Utc};
 use crossterm::event::{Event, KeyEvent, MouseEvent, MouseEventKind};
 use horch_core::clock;
 use horch_core::runtime::RuntimeContext;
-use horch_core::telemetry::collect::{self, Collector, Probing, Snapshot};
+use horch_core::telemetry::collect::{self, Snapshot};
 use horch_core::telemetry::lock;
 use horch_core::telemetry::store;
-use horch_core::usage::Locations;
 use ratatui::backend::CrosstermBackend;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
+use super::collector::Running;
 use super::view::{draw_buf, on_key, on_wheel, table_at, Action, Rows, ViewState};
 use super::SHUTDOWN;
 
@@ -218,10 +218,7 @@ pub fn worker<F: Feed>(
 }
 
 pub enum Source {
-    Collector {
-        collector: Box<Collector>,
-        _lock: lock::CollectorLock,
-    },
+    Collector(Box<Running>),
     Viewer,
 }
 
@@ -250,16 +247,7 @@ impl LiveFeed<'_> {
             return Ok(());
         }
         if let Ok(Ok(held)) = lock::acquire(root, &lock::this_process(&clock::now_stamp(), ctx)) {
-            let c = Collector::open_in(
-                ctx,
-                Locations::from_context(ctx),
-                Probing::Scheduled,
-                clock::now(),
-            )?;
-            self.source = Source::Collector {
-                collector: Box::new(c),
-                _lock: held,
-            };
+            self.source = Source::Collector(Box::new(Running::start(ctx, held)?));
         }
         Ok(())
     }
@@ -282,16 +270,16 @@ impl Feed for LiveFeed<'_> {
     fn next(&mut self) -> Result<Option<Snapshot>> {
         self.take_over()?;
         match &mut self.source {
-            Source::Collector { collector, .. } => collector.tick(clock::now()).map(Some),
+            Source::Collector(running) => running.tick(clock::now()).map(Some),
             Source::Viewer => self.read_if_new(),
         }
     }
 
     fn filter(&mut self, snap: &Snapshot, project: &str, now: DateTime<Utc>) -> Snapshot {
         match &self.source {
-            Source::Collector { collector, .. } => {
+            Source::Collector(running) => {
                 let mut out = snap.clone();
-                out.rollups = collector.project_rollups(project, now);
+                out.rollups = running.collector.project_rollups(project, now);
                 out
             }
             Source::Viewer => filtered(snap, project, &self.root, now),
@@ -300,7 +288,7 @@ impl Feed for LiveFeed<'_> {
 
     fn mode(&self) -> &'static str {
         match self.source {
-            Source::Collector { .. } => "collector",
+            Source::Collector(_) => "collector",
             Source::Viewer => "viewer",
         }
     }
@@ -1182,7 +1170,9 @@ mod tests {
 
     #[test]
     fn spc_09_a_collector_filters_a_project_without_reading_event_files() {
+        use horch_core::telemetry::collect::{Collector, Probing};
         use horch_core::telemetry::{Event, TokenClasses};
+        use horch_core::usage::Locations;
         let tmp = tempfile::tempdir().unwrap();
         let state = tmp.path().join("state");
         let ctx = RuntimeContext::from_env(
@@ -1242,10 +1232,7 @@ mod tests {
         let mut feed = LiveFeed::new(
             &ctx,
             &state,
-            Source::Collector {
-                collector: Box::new(collector),
-                _lock: held,
-            },
+            Source::Collector(Box::new(Running::new(collector, held))),
         );
         std::fs::remove_file(&file).unwrap();
         let out = feed.filter(&Snapshot::default(), "/p", now);

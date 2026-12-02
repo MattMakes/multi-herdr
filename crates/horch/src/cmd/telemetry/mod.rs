@@ -17,9 +17,12 @@ use horch_core::workspace::PaneHost;
 
 use crate::output;
 
+mod collector;
 mod screen;
+mod server;
 mod view;
 
+use collector::Running;
 use screen::{Feed, LiveFeed, Source};
 pub use view::{render, ViewState};
 
@@ -495,16 +498,7 @@ fn space(ctx: &RuntimeContext) -> Result<ExitCode> {
                 close_after_claim(ctx, &root, &request, started_for.as_deref());
                 start::clear(&root);
             }
-            let c = Collector::open_in(
-                ctx,
-                Locations::from_context(ctx),
-                Probing::Scheduled,
-                clock::now(),
-            )?;
-            Source::Collector {
-                collector: Box::new(c),
-                _lock: held,
-            }
+            Source::Collector(Box::new(Running::start(ctx, held)?))
         }
         Err(other) => {
             if let Some(id) = &started_for {
