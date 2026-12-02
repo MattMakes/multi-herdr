@@ -263,10 +263,11 @@ const fetchView = async (app, view, signal) => view.load ? view.load(contextOf(a
 
 const needsFrame = (root, fresh) => fresh || !root.childElementCount;
 
-function showLoading(app, fresh) {
-  const root = $(app.doc, '#view');
-  if (needsFrame(root, fresh)) root.innerHTML = loadingFrame(headOf(app));
+function paintFrame(app, root) {
+  root.innerHTML = loadingFrame(headOf(app));
 }
+
+const showLoading = (app, fresh) => needsFrame($(app.doc, '#view'), fresh) && paintFrame(app, $(app.doc, '#view'));
 
 function restartView(app, fresh) {
   app.view.controller?.abort();
@@ -545,21 +546,28 @@ const byLeft = (a, b) => a.box.left - b.box.left;
 const labelEntry = node => ({ node, box: boxOf(node) });
 const rowKey = node => node.getAttribute('y');
 
+const minWidthOf = chart => inScroller(chart) ? `${minChartWidth(viewWidth(chart))}px` : '';
+
 function setMinWidth(chart) {
-  if (inScroller(chart)) chart.style.minWidth = `${minChartWidth(viewWidth(chart))}px`;
+  chart.style.minWidth = minWidthOf(chart);
 }
+
+const entryBox = entry => entry.box;
+const hideCrowded = sorted => i => sorted[i].node.classList.add('crowded');
 
 function thinRow(entries) {
   const sorted = entries.sort(byLeft);
-  crowdedIndexes(sorted.map(entry => entry.box)).forEach(i => sorted[i].node.classList.add('crowded'));
+  crowdedIndexes(sorted.map(entryBox)).forEach(hideCrowded(sorted));
 }
 
 const addToRow = (rows, node) => rows.set(rowKey(node), [...(rows.get(rowKey(node)) ?? []), labelEntry(node)]);
+const showLabel = node => node.classList.remove('crowded');
+const labelRows = labels => [...labels.reduce(addToRow, new Map()).values()];
 
 function thinLabels(chart) {
   const labels = [...chart.querySelectorAll('text')];
-  labels.forEach(node => node.classList.remove('crowded'));
-  [...labels.reduce(addToRow, new Map()).values()].forEach(thinRow);
+  labels.forEach(showLabel);
+  labelRows(labels).forEach(thinRow);
 }
 
 const MIN_SHARE = 0.5;
@@ -580,15 +588,18 @@ const fitCharts = app => () => {
   app.doc.querySelectorAll('svg.chart[viewBox]').forEach(fitChart);
 };
 
-function queueFit(app) {
-  if (app.fitQueued) return;
+function scheduleFit(app) {
   app.fitQueued = true;
   app.win.requestAnimationFrame(fitCharts(app));
 }
 
+const queueFit = app => app.fitQueued || scheduleFit(app);
+const fitLater = app => () => queueFit(app);
+const TREE_CHANGES = { childList: true, subtree: true };
+
 function watchCharts(app) {
-  new app.win.MutationObserver(() => queueFit(app)).observe(app.doc.body, { childList: true, subtree: true });
-  app.win.addEventListener('resize', () => queueFit(app));
+  new app.win.MutationObserver(fitLater(app)).observe(app.doc.body, TREE_CHANGES);
+  app.win.addEventListener('resize', fitLater(app));
 }
 
 function showServer(node, url) {

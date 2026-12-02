@@ -438,10 +438,13 @@ test('a pool with only scoped windows names its worst scoped window', () => asse
 
 test('a pool with only scoped windows never prints an epoch reset', () => assert.doesNotMatch(googleRow(), /1970/));
 
+const statTags = html => [...html.matchAll(/<div class="stat"[^>]*>/g)].map(match => match[0]);
+const unfocusable = tags => tags.filter(tag => !tag.includes('tabindex="0"'));
+
 test('each KPI tile takes keyboard focus so its definition shows on focus', () => {
-  const tiles = [...renderWith(NORMAL_DATA).matchAll(/<div class="stat"[^>]*>/g)].map(match => match[0]);
+  const tiles = statTags(renderWith(NORMAL_DATA));
   assert.equal(tiles.length, 6);
-  tiles.forEach(tile => assert.match(tile, /tabindex="0"/));
+  assert.deepEqual(unfocusable(tiles), []);
 });
 
 test('the overview heading shows the selected range next to the top plan', () => {

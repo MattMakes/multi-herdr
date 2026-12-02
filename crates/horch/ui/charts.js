@@ -112,9 +112,12 @@ const stackNext = ({ layers, floor }, group) => ({
 });
 const stackGroups = (groups, floor) => groups.reduce(stackNext, { layers: [], floor }).layers;
 
-function gridLine(i, _, { right, h, max, axis, left = LEFT }) {
-  const y = levelOf(1 - i / 4, h);
-  return el('line', { class: 'gridline', x1: left, x2: right, y1: y, y2: y }) + label(left - 8, y + 4, 'end', axis(max * (1 - i / 4)));
+const gridText = (i, { max, axis }) => axis(max * (1 - i / 4));
+
+function gridLine(i, _, plot) {
+  const left = plot.left ?? LEFT;
+  const y = levelOf(1 - i / 4, plot.h);
+  return el('line', { class: 'gridline', x1: left, x2: plot.right, y1: y, y2: y }) + label(left - 8, y + 4, 'end', gridText(i, plot));
 }
 
 export const MAX_TEXT_SCALE = 1.5;

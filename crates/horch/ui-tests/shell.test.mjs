@@ -490,10 +490,9 @@ test('the seed refuses a directory that is not empty', () => {
 const RESTARTED_PAGE = '<html><head><meta name="horch-token" content="fresh">\n<meta name="horch-url" content="http://127.0.0.1:4691"></head></html>';
 const tokenOf = call => call.init.headers?.['X-Horch-Token'];
 
-function restartedCollector(call) {
-  if (call === '/') return response(200, RESTARTED_PAGE);
-  return response(200, '{"ok":true}');
-}
+const pageOr = (url, page, other) => url === '/' ? response(200, page) : other;
+const restartedCollector = url => pageOr(url, RESTARTED_PAGE, response(200, '{"ok":true}'));
+const sameTokenReply = url => pageOr(url, RESTARTED_PAGE.replace('fresh', 'old'), response(403, '{"error":"forbidden"}'));
 
 const restartReply = (url, init) => init.headers?.['X-Horch-Token'] === 'old' ? response(403, '{"error":"forbidden"}') : restartedCollector(url);
 
@@ -515,6 +514,6 @@ test('the next POST after a token reload sends the new token at once', async () 
 });
 
 test('a 403 with the same token after the reload is reported', async () => {
-  const fake = fakeFetch(url => url === '/' ? response(200, RESTARTED_PAGE.replace('fresh', 'old')) : response(403, '{"error":"forbidden"}'));
+  const fake = fakeFetch(sameTokenReply);
   await assert.rejects(createApi({ fetch: fake.fetch, token: 'old' }).refresh(), { message: 'forbidden', status: 403 });
 });

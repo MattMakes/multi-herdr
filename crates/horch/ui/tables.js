@@ -70,13 +70,15 @@ const showAll = (id, shown, total) =>
   `<p class="note table-more">Showing ${shown} of ${total} rows <button class="text-button" data-expand="${esc(id)}">Show all ${total}</button></p>`;
 const moreNote = (id, options, visible, ordered) => options.expandable && visible.length < ordered.length ? showAll(id, visible.length, ordered.length) : '';
 
+const tableHead = (id, columns, options, visible) => render(columns, header, { id, sort: options.sort, rows: visible });
+const tableBody = (columns, options, visible) => render(visible, bodyRow, { columns: columns.map(withCeiling(visible)), options });
+const scrollBox = (id, head, body) =>
+  `<div class="table-scroll" tabindex="0" role="region" aria-label="${esc(id)} table"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+
 function drawTable(id, columns, rows, options) {
   const ordered = options.serverSorted ? rows : sortRows(rows, columns, options.sort);
   const visible = ordered.slice(0, options.limit);
-  const head = render(columns, header, { id, sort: options.sort, rows: visible });
-  const body = render(visible, bodyRow, { columns: columns.map(withCeiling(visible)), options });
-  const scroller = `<div class="table-scroll" tabindex="0" role="region" aria-label="${esc(id)} table"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
-  return scroller + moreNote(id, options, visible, ordered);
+  return scrollBox(id, tableHead(id, columns, options, visible), tableBody(columns, options, visible)) + moreNote(id, options, visible, ordered);
 }
 
 export const table = (id, columns, rows, options = {}) => rows.length ? drawTable(id, columns, rows, options) : emptyState(options.empty);

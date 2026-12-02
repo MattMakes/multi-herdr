@@ -452,6 +452,10 @@ const tickSample = (i, total) => ({ ts: iso(NOW + i * 2000), total_ms: total, ph
 const STARTUP_TICKS = [tickSample(0, 5735.8), ...Array.from({ length: 79 }, (_, i) => tickSample(i + 1, 9 + (i % 4)))];
 const axisTexts = markup => [...markup.matchAll(/<text x="([\d.]+)" y="[\d.]+" text-anchor="end">([^<]*)<\/text>/g)].map(match => ({ x: Number(match[1]), text: match[2] }));
 const textWidth = text => text.length * 7.4;
+const scaledWidth = text => text.length * 7.7 * charts.MAX_TEXT_SCALE;
+const narrowLabels = (labels, width) => labels.filter(label => label.x < width(label.text));
+const labelTexts = labels => labels.map(label => label.text);
+const headAttrs = markup => [...markup.matchAll(/<th scope="col"([^>]*)>/g)].map(match => match[1]);
 
 test('the tick chart scales its axis to the usual ticks, not the startup tick', () => {
   const top = axisTexts(charts.tickTiming(STARTUP_TICKS))[0];
@@ -464,8 +468,8 @@ test('a tick above the axis is marked at the top with its value', () => {
 
 test('the axis gutter fits the widest axis label', () => {
   const labels = axisTexts(charts.tickTiming([tickSample(0, 5735.8), tickSample(1, 5000)]));
-  assert.ok(labels.some(label => label.text === '5735.8 ms'));
-  labels.forEach(label => assert.ok(label.x >= textWidth(label.text), `${label.text} at ${label.x}`));
+  assert.ok(labelTexts(labels).includes('5735.8 ms'));
+  assert.deepEqual(narrowLabels(labels, textWidth), []);
 });
 
 test('the tick chart x labels show seconds', () => {
@@ -531,7 +535,7 @@ test('labels with room between them are not crowded', () => {
 
 test('the axis gutter fits labels drawn at the maximum text scale', () => {
   const labels = axisTexts(charts.tickTiming([tickSample(0, 5735.8), tickSample(1, 5000)]));
-  labels.forEach(label => assert.ok(label.x >= label.text.length * 7.7 * charts.MAX_TEXT_SCALE, `${label.text} at ${label.x}`));
+  assert.deepEqual(narrowLabels(labels, scaledWidth), []);
 });
 
 test('an empty chart uses the chart empty state', () => {
@@ -543,9 +547,7 @@ test('an empty table keeps the plain empty note', () => {
 });
 
 test('a numeric column header is right-aligned like its cells', () => {
-  const markup = tables.table('t', COLUMNS, ROWS);
-  const heads = [...markup.matchAll(/<th scope="col"([^>]*)>/g)].map(match => match[1]);
-  assert.deepEqual(heads, ['', ' class="number"']);
+  assert.deepEqual(headAttrs(tables.table('t', COLUMNS, ROWS)), ['', ' class="number"']);
 });
 
 test('the burn-down marks only the first reading and Now with a dot', () => {
