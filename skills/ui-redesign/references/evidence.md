@@ -11,23 +11,29 @@ A redesign is finished when the improvement is shown, not described. Capture the
 - **Themes.** Light and dark when the product has both.
 - **Naming.** `<dir>/<page>-<width>[-<state>][-dark].png`, with `before/` and `after/` folders. Store them where the plan says (for example `ai_docs/reports/<unit>/screenshots/`), or outside the repository if binaries are not wanted. Never write them into the app's public assets.
 
-A minimal Playwright capture, if the project already has it:
+A minimal Playwright capture, if the project already has it. When `horch` is on your PATH, attach to the shared Chrome with `horch browser endpoint` and use an isolated context. Close only your context, never the shared browser. Use `chromium.launch()` and `browser.close()` only when `horch` is absent:
 
 ```js
 import { chromium } from "playwright";
+import { execFileSync } from "node:child_process";
 const widths = [[375, 812], [768, 1024], [1280, 800], [1440, 900]];
-const browser = await chromium.launch();
+let wsUrl = null;
+try {
+  wsUrl = execFileSync("horch", ["browser", "endpoint"], { encoding: "utf8" }).trim();
+} catch {}
+const browser = wsUrl ? await chromium.connectOverCDP(wsUrl) : await chromium.launch();
 for (const [w, h] of widths) {
-  const page = await browser.newPage({ viewport: { width: w, height: h }, reducedMotion: "reduce" });
+  const context = await browser.newContext({ viewport: { width: w, height: h }, reducedMotion: "reduce" });
+  const page = await context.newPage();
   await page.goto(process.env.URL, { waitUntil: "networkidle" });
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: `${process.env.OUT}/home-${w}.png` });
   await page.screenshot({ path: `${process.env.OUT}/home-${w}-full.png`, fullPage: true });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
   if (overflow) console.log(`horizontal scroll at ${w}`);
-  await page.close();
+  await context.close();
 }
-await browser.close();
+if (!wsUrl) await browser.close();
 ```
 
 ## Measurements to record
