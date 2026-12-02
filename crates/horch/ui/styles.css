@@ -129,7 +129,8 @@ label { display: grid; gap: var(--s1); color: var(--muted); font-size: var(--sm)
 .hero-figure { font-size: var(--xl); font-weight: 700 }
 
 .chart { width: 100%; height: auto; display: block; overflow: visible }
-.chart text { fill: var(--muted); font: 12px var(--mono) }
+.chart text { fill: var(--muted); font-family: var(--mono); font-size: calc(var(--xs) * var(--text-scale, 1)) }
+.chart text.crowded { display: none }
 .chart .gridline { stroke: var(--rule); stroke-width: 1 }
 .chart text.over { fill: var(--ink) }
 .chart [data-tip]:hover { filter: brightness(1.22) }

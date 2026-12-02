@@ -117,8 +117,18 @@ function gridLine(i, _, { right, h, max, axis, left = LEFT }) {
   return el('line', { class: 'gridline', x1: left, x2: right, y1: y, y2: y }) + label(left - 8, y + 4, 'end', axis(max * (1 - i / 4)));
 }
 
+export const MAX_TEXT_SCALE = 1.5;
+const MONO_CHAR = 7.7;
+const LABEL_GAP = 12;
+export const textScale = (viewWidth, shownWidth) => shownWidth > 0 ? viewWidth / shownWidth : 1;
+export const minChartWidth = viewWidth => viewWidth / MAX_TEXT_SCALE;
+
+const crowdedNext = ({ hidden, edge }, box, i) => box.left < edge + LABEL_GAP ? { hidden: [...hidden, i], edge } : { hidden, edge: box.right };
+export const crowdedIndexes = boxes => boxes.reduce(crowdedNext, { hidden: [], edge: -Infinity }).hidden;
+
+const gutterText = text => text.length * MONO_CHAR * MAX_TEXT_SCALE;
 const gridTexts = (max, axis) => range(5).map(i => axis(max * (1 - i / 4)));
-const gutterFor = (max, axis) => Math.max(LEFT, peak(gridTexts(max, axis).map(textWidth)) + 16);
+const gutterFor = (max, axis) => Math.max(LEFT, peak(gridTexts(max, axis).map(gutterText)) + 16);
 
 const gridLines = plot => render(range(5), gridLine, plot);
 

@@ -1,5 +1,5 @@
 import { createApi, connectStream } from './api.js';
-import { brushContour } from './charts.js';
+import { brushContour, crowdedIndexes, minChartWidth, textScale } from './charts.js';
 import { Dialogs } from './dialogs.js';
 import { clock, esc, loadFailed, loadingFrame, portLabel, projectNames, shortDate } from './format.js';
 import * as model from './state.js';
@@ -538,6 +538,52 @@ const freshState = win => ({ state: model.decode(win.location.search), snapshot:
 const loaders = () => ({ brush: { series: null, anchor: null, preview: null }, view: { controller: null, data: undefined, ready: false }, drawer: { route: null, controller: null, data: undefined } });
 const createApp = (doc, win) => ({ doc, win, ...services(doc, win), ...freshState(win), ...loaders() });
 
+const viewWidth = chart => chart.viewBox?.baseVal?.width ?? 0;
+const inScroller = chart => Boolean(chart.parentElement?.classList.contains('chart-scroll'));
+const boxOf = node => node.getBoundingClientRect();
+const byLeft = (a, b) => a.box.left - b.box.left;
+const labelEntry = node => ({ node, box: boxOf(node) });
+const rowKey = node => node.getAttribute('y');
+
+function setMinWidth(chart) {
+  if (inScroller(chart)) chart.style.minWidth = `${minChartWidth(viewWidth(chart))}px`;
+}
+
+function thinRow(entries) {
+  const sorted = entries.sort(byLeft);
+  crowdedIndexes(sorted.map(entry => entry.box)).forEach(i => sorted[i].node.classList.add('crowded'));
+}
+
+const addToRow = (rows, node) => rows.set(rowKey(node), [...(rows.get(rowKey(node)) ?? []), labelEntry(node)]);
+
+function thinLabels(chart) {
+  const labels = [...chart.querySelectorAll('text')];
+  labels.forEach(node => node.classList.remove('crowded'));
+  [...labels.reduce(addToRow, new Map()).values()].forEach(thinRow);
+}
+
+function fitChart(chart) {
+  setMinWidth(chart);
+  chart.style.setProperty('--text-scale', String(textScale(viewWidth(chart), boxOf(chart).width)));
+  thinLabels(chart);
+}
+
+const fitCharts = app => () => {
+  app.fitQueued = false;
+  app.doc.querySelectorAll('svg.chart[viewBox]').forEach(fitChart);
+};
+
+function queueFit(app) {
+  if (app.fitQueued) return;
+  app.fitQueued = true;
+  app.win.requestAnimationFrame(fitCharts(app));
+}
+
+function watchCharts(app) {
+  new app.win.MutationObserver(() => queueFit(app)).observe(app.doc.body, { childList: true, subtree: true });
+  app.win.addEventListener('resize', () => queueFit(app));
+}
+
 function showServer(node, url) {
   node.textContent = portLabel(url);
   node.dataset.tip = `Collector at ${url}`;
@@ -549,6 +595,7 @@ async function start(doc, win) {
   applyTheme(doc, readTheme(win));
   showServer($(doc, '#server-url'), metaContent(doc, 'horch-url') || win.location.origin);
   listen(app);
+  watchCharts(app);
   app.snapshot = await app.api.snapshot().catch(orElse(null));
   renderChrome(app);
   loadView(app, true);

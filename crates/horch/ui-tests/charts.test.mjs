@@ -511,3 +511,26 @@ test('a clipped cell escapes its text and tooltip', () => {
 test('a clipped missing value is a plain dash', () => {
   assert.match(tables.table('t', CLIP_COLUMNS, [{ model: null }]), /<td>—<\/td>/);
 });
+
+test('the text scale is the viewBox width over the shown width', () => {
+  assert.equal(charts.textScale(1000, 500), 2);
+  assert.equal(charts.textScale(1000, 0), 1);
+});
+
+test('the minimum chart width keeps the text scale at most the maximum', () => {
+  assert.equal(charts.textScale(1000, charts.minChartWidth(1000)), charts.MAX_TEXT_SCALE);
+});
+
+test('a label that overlaps the last shown label on its row is crowded', () => {
+  const boxes = [{ left: 0, right: 50 }, { left: 40, right: 90 }, { left: 62, right: 110 }, { left: 130, right: 170 }];
+  assert.deepEqual(charts.crowdedIndexes(boxes), [1]);
+});
+
+test('labels with room between them are not crowded', () => {
+  assert.deepEqual(charts.crowdedIndexes([{ left: 0, right: 50 }, { left: 62, right: 90 }]), []);
+});
+
+test('the axis gutter fits labels drawn at the maximum text scale', () => {
+  const labels = axisTexts(charts.tickTiming([tickSample(0, 5735.8), tickSample(1, 5000)]));
+  labels.forEach(label => assert.ok(label.x >= label.text.length * 7.7 * charts.MAX_TEXT_SCALE, `${label.text} at ${label.x}`));
+});
