@@ -163,9 +163,9 @@ const pointTip = (group, i, { labels, write }) =>
   group.tips?.[i] ?? `${labels[i]} · ${group.text} · ${write(group.values[i], group.marks?.[i])}`;
 const pointAttrs = (group, i, plot) => interactive(pointTip(group, i, plot), filterFor(plot.key, group.key));
 
-const bandScale = (count, max, { w, h }) => ({
-  slot: (w - LEFT - 12) / count,
-  x: i => LEFT + (i + .5) * (w - LEFT - 12) / count,
+const bandScale = (count, max, { w, h, left }) => ({
+  slot: (w - left - 12) / count,
+  x: i => left + (i + .5) * (w - left - 12) / count,
   y: value => levelOf(value / max, h)
 });
 
@@ -189,7 +189,8 @@ const withEdges = frame => ({ ...frame, right: frame.w - 12, labelY: frame.h - 8
 function barPlot(matrix, options) {
   const frame = withEdges(frameOf({ w: 1000, h: 345 }, matrix, options));
   const max = ceilingFor(peak(totalsOf(matrix)), frame.write);
-  return { ...frame, ...bandScale(matrix.labels.length, max, frame), max };
+  const left = gutterFor(max, frame.axis);
+  return { ...frame, ...bandScale(matrix.labels.length, max, { ...frame, left }), max, left };
 }
 
 const paintedStack = (matrix, options, floor) => stackGroups(project(matrix.groups, paintGroup, options), floor);
@@ -570,12 +571,13 @@ const calendarDay = (offset, i, { last, totals }) => {
   const time = last - (34 - offset) * DAY;
   return { time, day: utcDate(time), cost: totals.get(utcDate(time)) ?? 0 };
 };
+const CALENDAR_LEFT = 80;
 const costOf = entry => entry.cost;
-const calendarBox = (i, opacity) => ({ ...heatBox(62 + i % 7 * 84, 25 + Math.floor(i / 7) * 27, 74, opacity) });
+const calendarBox = (i, opacity) => ({ ...heatBox(CALENDAR_LEFT + i % 7 * 84, 25 + Math.floor(i / 7) * 27, 74, opacity) });
 const calendarCell = ({ day, cost }, i, max) =>
   el('rect', calendarBox(i, heatOpacity(cost, max)), undefined, interactive(`${day} · ${money(cost)}`, filterAttrs('date', day)));
-const weekdayHead = ({ time }, i) => label(99 + i * 84, 13, 'middle', WEEKDAYS[new Date(time).getUTCDay()]);
-const weekHead = ({ time }, i) => label(49, 42 + i * 27, 'end', shortDate(time));
+const weekdayHead = ({ time }, i) => label(CALENDAR_LEFT + 37 + i * 84, 13, 'middle', WEEKDAYS[new Date(time).getUTCDay()]);
+const weekHead = ({ time }, i) => label(CALENDAR_LEFT - 8, 42 + i * 27, 'end', shortDate(time));
 const startsWeek = (_, i) => i % 7 === 0;
 const calendarDays = response =>
   project(range(35), calendarDay, { last: Date.parse(utcDate(response.buckets.at(-1))), totals: dailyTotals(response) });
@@ -583,7 +585,7 @@ const calendarDays = response =>
 function calendarChart(days) {
   const heads = render(days.slice(0, 7), weekdayHead) + render(days.filter(startsWeek), weekHead);
   const cells = render(days, calendarCell, peak(days.map(costOf)) || 1);
-  return scroll(svg('35-day spend calendar', 650, 163, heads + cells));
+  return scroll(svg('35-day spend calendar', CALENDAR_LEFT + 588, 163, heads + cells));
 }
 
 export const spendCalendar = response => response.buckets.length ? calendarChart(calendarDays(response)) : emptyChart();
@@ -618,9 +620,11 @@ const NODE_SIDES = {
 const nodePaint = (node, roster) => node.kind === 'outcome' ? 'var(--muted)' : paintOf(colorIndex(node.name, roster));
 const nodeAttrs = node => interactive(`${node.name} · ${integer(node.count)}`, filterAttrs(node.kind, node.name));
 
+const FLOW_LABEL = 14;
+
 function flowNode(node, i, { side, roster }) {
   const bar = el('rect', { x: side.x, y: node.y, width: 9, height: node.height, fill: nodePaint(node, roster) });
-  const text = label(side.textX, node.y + node.height / 2 + 4, side.anchor, cut(node.name, 23));
+  const text = label(side.textX, node.y + node.height / 2 + 4, side.anchor, cut(node.name, FLOW_LABEL));
   return el('g', {}, bar + text, nodeAttrs(node));
 }
 
@@ -660,7 +664,7 @@ function flowLayout(links) {
 
 const flowNodeMarks = ({ left, right }, roster) =>
   render(left, flowNode, { side: NODE_SIDES.left, roster }) + render(right, flowNode, { side: NODE_SIDES.right, roster });
-const FLOW_HEADS = label(174, 15, 'end', 'REQUESTED') + label(635, 15, 'start', 'RAN AS / OUTCOME');
+const FLOW_HEADS = label(174, 15, 'end', 'REQUESTED') + label(800, 15, 'end', 'RAN AS / OUTCOME');
 
 function drawFlow(links, roster) {
   const layout = flowLayout(links);
@@ -683,7 +687,9 @@ const flowItems = (nodes, roster) => `<ul class="flow-list">${render(nodes, flow
 
 export const flowList = (links, { roster } = {}) => links.length ? flowItems(flowNodes(links, targetOf), roster) : emptyChart();
 
-const burnX = (time, { start, end }) => LEFT + 566 * ratio(clamp(time, start, end) - start, end - start);
+const BURN_LEFT = 80;
+const BURN_WIDTH = 548;
+const burnX = (time, { start, end }) => BURN_LEFT + BURN_WIDTH * ratio(clamp(time, start, end) - start, end - start);
 const burnY = used => levelOf(clamp(num(used), 0, 1), 196);
 const burnPoint = ([time, used], i, frame) => [burnX(time, frame), burnY(used)];
 const dateValue = text => knownTime(text);
@@ -736,7 +742,7 @@ const forecastPath = (used, frame) => burnPath(forecastPoints(used, frame), 'var
 const forecastLine = (used, frame) => frame.upcoming && growth(used, frame) > 0 ? forecastPath(used, frame) : '';
 
 const isManual = point => point.manual;
-const stepPath = (right, before, used) => `M${px(Math.max(LEFT, right - 20))} ${px(burnY(before))}H${px(right)}V${px(burnY(used))}`;
+const stepPath = (right, before, used) => `M${px(Math.max(BURN_LEFT, right - 20))} ${px(burnY(before))}H${px(right)}V${px(burnY(used))}`;
 
 function burnStep({ time, used, before }, i, frame) {
   const path = { 'data-line': 'override', d: stepPath(burnX(time, frame), before, used), stroke: 'var(--ok)', 'stroke-width': 3, fill: 'none' };
@@ -747,12 +753,12 @@ const burnTip = ({ time, used }) => `Actual · ${dateAndClock(time)} UTC · ${pe
 const burnDot = (point, i, frame) =>
   el('circle', { cx: burnX(point.time, frame), cy: burnY(point.used), r: 5, fill: 'var(--accent)' }, undefined, `role="img" ${tipAttrs(burnTip(point))}`);
 const RESET_LINE = { y1: TOP, y2: 164, stroke: 'var(--cooling)', 'stroke-dasharray': '3 5' };
-const resetLine = frame => frame.hasReset ? el('line', { 'data-line': 'reset', x1: LEFT + 566, x2: LEFT + 566, ...RESET_LINE }) : '';
-const elapsedLabel = (part, i, { start, end }) => label(LEFT + 566 * part, 188, 'middle', duration((end - start) * part / 60000));
+const resetLine = frame => frame.hasReset ? el('line', { 'data-line': 'reset', x1: BURN_LEFT + BURN_WIDTH, x2: BURN_LEFT + BURN_WIDTH, ...RESET_LINE }) : '';
+const elapsedLabel = (part, i, { start, end }) => label(BURN_LEFT + BURN_WIDTH * part, 188, 'middle', duration((end - start) * part / 60000));
 const burnAxis = frame =>
   render([0, .25, .5, .75], elapsedLabel, frame) + label(640, 188, 'end', frame.hasReset ? 'Reset' : 'Now') +
   (frame.upcoming ? label(burnX(frame.at, frame), 10, 'middle', 'Now') : '');
-const burnGrid = frame => gridLines({ right: 628, h: 196, max: 1, axis: percent }) + resetLine(frame) + burnAxis(frame);
+const burnGrid = frame => gridLines({ right: 628, h: 196, max: 1, axis: percent, left: BURN_LEFT }) + resetLine(frame) + burnAxis(frame);
 
 const isPinned = (window, history) => Boolean(window.manual) && Number.isFinite(window.used) && !history.at(-1)?.manual;
 const pinnedBefore = (window, history) => window.probe_used ?? history.at(-1)?.used ?? window.used;

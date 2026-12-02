@@ -551,3 +551,13 @@ test('a numeric column header is right-aligned like its cells', () => {
 test('the burn-down marks only the first reading and Now with a dot', () => {
   assert.equal(count(burn(WINDOW), /<circle /g), 2);
 });
+
+test('a flow node label fits 14 characters and keeps the full name in its tip', () => {
+  const markup = charts.flowChart({ links: [{ requested: 'frontend-developer-extra', target: 'opus', outcome: 'spawned', count: 2 }] });
+  assert.match(markup, /data-tip="frontend-developer-extra · 2"/);
+  assert.match(markup, />frontend-dev…</);
+});
+
+test('the right flow heading ends at the right edge', () => {
+  assert.match(charts.flowChart({ links: [{ requested: 'opus', target: 'opus', outcome: 'spawned', count: 1 }] }), /<text x="800" y="15" text-anchor="end">RAN AS \/ OUTCOME<\/text>/);
+});

@@ -562,9 +562,16 @@ function thinLabels(chart) {
   [...labels.reduce(addToRow, new Map()).values()].forEach(thinRow);
 }
 
+const MIN_SHARE = 0.5;
+const insideShare = edge => node => Math.max(MIN_SHARE, Math.min(1, (boxOf(node).right - edge) / Math.max(1, boxOf(node).width)));
+const fittingShare = chart => Math.min(1, ...[...chart.querySelectorAll('text[text-anchor="end"]')].map(insideShare(boxOf(chart).left)));
+const setScale = (chart, scale) => chart.style.setProperty('--text-scale', String(scale));
+
 function fitChart(chart) {
   setMinWidth(chart);
-  chart.style.setProperty('--text-scale', String(textScale(viewWidth(chart), boxOf(chart).width)));
+  const scale = textScale(viewWidth(chart), boxOf(chart).width);
+  setScale(chart, scale);
+  setScale(chart, scale * fittingShare(chart));
   thinLabels(chart);
 }
 
