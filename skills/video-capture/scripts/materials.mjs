@@ -928,16 +928,21 @@ async function testShared(dir) {
   const mock = await mockCdp(), bin = fakeHorch(join(dir, 'shared-bin'), mock.url);
   const failed = await withEnv({ PATH: `${bin}:${process.env.PATH}`, CHROME_PATH: undefined }, sharedRuns);
   mock.server.close();
-  const of = callsOf.bind(null, mock);
   return [
     outcome(failed?.error === 'capture step failed', 'a failing step in shared mode rejects with its own error'),
+    ...contextChecks(callsOf.bind(null, mock)),
+    outcome(mock.closed === 2, 'shared mode closes its CDP socket after each run'),
+    outcome(readOut(bin, 'calls') === 'browser endpoint\nbrowser endpoint\n', 'shared mode asks horch browser endpoint and takes no exclusive lock'),
+  ];
+}
+
+function contextChecks(of) {
+  return [
     outcome(allOf(of('Target.createBrowserContext'), 2, disposesOnDetach), 'each shared run creates its own browser context with disposeOnDetach: true'),
     outcome(allOf(of('Target.createTarget'), 2, inMockContext), 'the page target opens inside the created browser context'),
     outcome(allOf(of('Emulation.setScrollbarsHidden'), 2, hidesScrollbars), 'scrollbars are hidden on the page session through Emulation.setScrollbarsHidden'),
     outcome(allOf(of('Target.disposeBrowserContext'), 2, disposesMockContext), 'the browser context is disposed on normal exit and on error'),
     outcome(of('Browser.close').length === 0, 'shared mode never calls Browser.close'),
-    outcome(mock.closed === 2, 'shared mode closes its CDP socket after each run'),
-    outcome(readOut(bin, 'calls') === 'browser endpoint\nbrowser endpoint\n', 'shared mode asks horch browser endpoint and takes no exclusive lock'),
   ];
 }
 
@@ -979,7 +984,14 @@ function acceptWs(mock, req, socket) {
 
 function readFrames(mock, socket, state, chunk) {
   state.buf = Buffer.concat([state.buf, chunk]);
-  for (let f = nextFrame(state); f; f = nextFrame(state)) onFrame(mock, socket, f);
+  drainFrames(mock, socket, state);
+}
+
+function drainFrames(mock, socket, state) {
+  const f = nextFrame(state);
+  if (!f) return;
+  onFrame(mock, socket, f);
+  drainFrames(mock, socket, state);
 }
 
 function frameSize(b) {
