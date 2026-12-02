@@ -1,5 +1,6 @@
 import { tickTiming } from '../charts.js';
 import { clock, dateTime, duration, emptyState, esc, integer, milliseconds, pageHeading, render as join, shortDate, tipAttrs } from '../format.js';
+import { matchesFilters } from '../live.js';
 import { shownRows, table } from '../tables.js';
 
 const KIB = 1024;
@@ -17,6 +18,7 @@ const signature = text => [...text].reduce(mix, 2166136261).toString(36);
 const stat = ([label, value, tip]) => `<div class="stat" ${tipAttrs(tip)}><small>${esc(label)}</small><strong>${esc(value)}</strong></div>`;
 const plain = value => value ?? '—';
 const startedText = at => at ? `${shortDate(at)} ${clock(at)}` : '—';
+const plainTime = at => at ? dateTime(at) : '—';
 
 const statRows = server => [
   ['Collector PID', plain(server.pid), 'Process id of the collector that serves this page'],
@@ -73,12 +75,17 @@ const UNREAD_COLUMNS = [
   { label: 'Record ID', value: row => row.record_id },
   { label: 'Role', value: row => row.role },
   { label: 'Agent', value: row => row.agent },
-  { label: 'Reason', value: row => row.reason }
+  { label: 'Reason', value: row => row.reason },
+  { label: 'Last event (UTC)', value: row => row.last_event_at ?? null, format: plainTime }
 ];
 
 const UNREAD_LIMIT = 20;
+const UNREAD_FILTER_KEYS = new Set(['project', 'teammate', 'pool']);
+const isUnreadFilter = ([key]) => UNREAD_FILTER_KEYS.has(key);
+const unreadMatcher = filters => row => matchesFilters(row, filters.filter(isUnreadFilter));
+const shownUnread = (rows, state) => (rows ?? []).filter(unreadMatcher(state?.filters ?? []));
 const unreadOptions = state => ({ sort: state?.sorts?.unread, empty: 'No unread sessions.', ...shownRows(state, 'unread', UNREAD_LIMIT) });
-const unreadTable = (rows, state) => table('unread', UNREAD_COLUMNS, rows ?? [], unreadOptions(state));
+const unreadTable = (rows, state) => table('unread', UNREAD_COLUMNS, shownUnread(rows, state), unreadOptions(state));
 const unreadInner = (server, snapshot, ctx) =>
   head('Unread sessions', 'Sessions the collector could not read') + unreadTable(snapshot.snapshot?.unread, ctx.state);
 

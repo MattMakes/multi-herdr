@@ -23,7 +23,7 @@ const PLOT_IDS = ids(PLOTS);
 const pick = (value, allowed, fallback) => allowed.includes(value) ? value : fallback;
 const isInvocations = metric => metric === 'invocations';
 export const dimensionsFor = metric => isInvocations(metric) ? INVOCATION_DIMENSIONS : EVENT_DIMENSIONS;
-const dimensionColumns = (metric, rows) => metric === 'events' ? [] : dimensionsFor(metric).filter(key => key !== rows);
+const dimensionColumns = (metric, rows) => dimensionsFor(metric).filter(key => key !== rows);
 export const columnsFor = (metric, rows) => [TIME, ...dimensionColumns(metric, rows)];
 const defaultColumn = columns => columns.includes('project') ? 'project' : TIME;
 
@@ -36,13 +36,12 @@ export function pivotOf(state) {
 
 export const settingPairs = (state, key, value) => Object.entries(pivotOf({ ...state, [key]: value })).filter(([name]) => SETTING_KEYS.includes(name));
 
-const timeKind = pivot => pivot.bucket !== ALL ? 'series' : pivot.metric === 'events' ? 'total' : 'single';
+const timeKind = pivot => pivot.bucket !== ALL ? 'series' : 'single';
 const kindOf = pivot => pivot.cols === TIME ? timeKind(pivot) : 'pair';
 const pairKey = pivot => `${pivot.rows},${pivot.cols}`;
 
 const EVENT_ROUTES = {
   series: (pivot, base) => ['series', { ...base, metric: pivot.metric, bucket: pivot.bucket, by: pivot.rows }],
-  total: (pivot, base) => ['series', { ...base, metric: pivot.metric, bucket: 'auto', by: pivot.rows }],
   single: (pivot, base) => ['breakdown', { ...base, by: pivot.rows }],
   pair: (pivot, base) => ['breakdown', { ...base, by: pairKey(pivot) }]
 };
@@ -72,6 +71,7 @@ const VALUES = {
   fresh: tokenSum(['input', 'cache_write_5m', 'cache_write_1h']),
   cache_read: tokenSum(['cache_read']),
   output: tokenSum(['output']),
+  events: cell => cell.events,
   invocations: cell => cell.count
 };
 const valueOf = (metric, cell) => num(VALUES[metric](cell));
@@ -80,7 +80,6 @@ const bucketText = size => DAILY.has(size) ? utcDate : dateTime;
 const ALL_COLUMN = [{ key: ALL, label: 'All' }];
 const gridRow = (key, values, marks, unpriced) => ({ key, values, marks, total: sum(values), unpriced });
 const seriesRow = entry => gridRow(entry.key, entry.values.map(num), entry.values.map(() => 0), num(entry.unpriced_events));
-const totalRow = entry => gridRow(entry.key, [num(entry.total)], [0], num(entry.unpriced_events));
 const singleRow = metric => row => gridRow(row.key, [valueOf(metric, row)], [num(row.unpriced_events)], num(row.unpriced_events));
 
 const seriesColumns = response => response.buckets.map(key => ({ key, label: bucketText(response.bucket)(key) }));
@@ -107,7 +106,6 @@ function pairGrid(response, metric, label) {
 
 const GRIDS = {
   series: response => ({ columns: seriesColumns(response), rows: response.series.map(seriesRow) }),
-  total: response => ({ columns: ALL_COLUMN, rows: response.series.map(totalRow) }),
   single: (response, pivot) => ({ columns: ALL_COLUMN, rows: response.rows.map(singleRow(pivot.metric)) }),
   pair: (response, pivot, labels) => pairGrid(response, pivot.metric, labels.cols)
 };
@@ -156,7 +154,7 @@ const pivotResponse = grid => ({ row_keys: grid.rows.map(row => row.key), col_ke
 const cellValue = cell => cell.value;
 const columnLabel = grid => key => grid.columns.find(column => column.key === key)?.label ?? String(key);
 
-const CHART_KEYS = { series: pivot => pivot.rows, pair: pivot => pivot.cols, total: () => undefined, single: () => undefined };
+const CHART_KEYS = { series: pivot => pivot.rows, pair: pivot => pivot.cols, single: () => undefined };
 
 function chartInput(view) {
   const kind = kindOf(view.pivot);

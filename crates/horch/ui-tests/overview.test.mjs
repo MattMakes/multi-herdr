@@ -74,7 +74,7 @@ const snapshotBody = (extra = {}, server = {}) => ({
   snapshot: {
     generated_at: NOW, pools: POOLS, live: LIVE, projects: 2,
     insights: { orchestrator_share: 0.3, cache_hit: 0.9, idle_spend_share: 0.05, top_plan: 'plan-a' },
-    unread: [{ record_id: 'r1', role: 'r1-role', agent: 'claude', reason: 'waiting on review' }],
+    unread: [{ record_id: 'r1', role: 'r1-role', agent: 'claude', reason: 'waiting on review', project: PROJECT, teammate: 'opus', pool: 'claude', last_event_at: '2026-12-01T17:59:00Z' }],
     ...extra
   },
   server: { last_error: null, ...server },
@@ -403,7 +403,9 @@ test('a stream update with a new pool state rewrites the pools section', () => {
   assert.match(root.sections.get('overview-pools').outerHTML, /state-exhausted/);
 });
 
-const unreadNote = (i, reason) => ({ record_id: `u${i}`, role: `role-${i}`, agent: 'claude', reason });
+const unreadNote = (i, reason, extra = {}) => ({
+  record_id: `u${i}`, role: `role-${i}`, agent: 'claude', reason, project: null, teammate: null, pool: null, last_event_at: null, ...extra
+});
 const manyUnread = count => Array.from({ length: count }, (_, i) => unreadNote(i, i % 2 ? 'transcript missing' : 'no session file'));
 const noticesOf = html => between(html, 'id="overview-notices"', '</section>');
 const noticeRowCount = notices => count(notices, '<tr ');
@@ -422,9 +424,46 @@ test('a grouped unread notice opens the System view', () => {
   assert.doesNotMatch(notices, /data-session=/);
 });
 
-test('a grouped unread notice shows the newest known last event', () => {
-  const unread = [unreadNote(1, 'gone'), { ...unreadNote(2, 'gone'), record_id: 'r1' }];
-  assert.match(noticesOf(renderWith(NORMAL_DATA, {}, snapshotBody({ unread }))), /17:59/);
+test('a grouped unread notice shows the newest last event of its sessions', () => {
+  const unread = [unreadNote(1, 'gone', { last_event_at: '2026-12-01T09:10:00Z' }), unreadNote(2, 'gone', { last_event_at: '2026-12-01T11:20:00Z' })];
+  const notices = noticesOf(renderWith(NORMAL_DATA, {}, snapshotBody({ live: [], unread })));
+  assert.match(notices, /11:20/);
+  assert.doesNotMatch(notices, /09:10/);
+});
+
+test('an unread notice shows its own last event without a live pane', () => {
+  const unread = [unreadNote(1, 'gone', { last_event_at: '2026-12-01T16:42:00Z' })];
+  assert.match(noticesOf(renderWith(NORMAL_DATA, {}, snapshotBody({ live: [], unread }))), /16:42/);
+});
+
+test('an unread notice with no last event shows a dash', () => {
+  const notices = noticesOf(renderWith(NORMAL_DATA, {}, snapshotBody({ live: [], unread: [unreadNote(1, 'gone')] })));
+  assert.match(notices, /<td[^>]*>—<\/td>/);
+});
+
+const UNREAD_SPREAD = [
+  unreadNote(1, 'one', { project: PROJECT, teammate: 'opus', pool: 'claude' }),
+  unreadNote(2, 'two', { project: '/Users/x/other', teammate: 'sonnet', pool: 'codex' }),
+  unreadNote(3, 'three')
+];
+const filteredNotices = filters => noticesOf(renderWith(NORMAL_DATA, { filters }, snapshotBody({ unread: UNREAD_SPREAD })));
+const noticeCase = (filters, kept) => () => {
+  const notices = filteredNotices(filters);
+  UNREAD_SPREAD.forEach(note => assert.equal(notices.includes(`>${note.reason}<`), kept.includes(note.reason), note.reason));
+};
+
+test('unread notices follow the project filter', noticeCase([['project', PROJECT]], ['one']));
+test('unread notices follow the teammate filter', noticeCase([['teammate', 'sonnet']], ['two']));
+test('unread notices follow the pool filter', noticeCase([['pool', 'claude'], ['pool', 'codex']], ['one', 'two']));
+test('unread notices ignore the other filters', noticeCase([['model', 'claude-opus-5-5']], ['one', 'two', 'three']));
+
+const UNPRICED_AT = [{ ...UNPRICED[0], last_event_at: '2026-12-01T14:05:00Z' }, { ...UNPRICED[0], model: 'no-time-model', last_event_at: null }];
+
+test('an unpriced notice shows the last event of its model', () => {
+  const data = { ...UNPRICED_DATA, range: breakdown(42.5, UNPRICED_AT) };
+  const notices = noticesOf(renderWith(data, {}, snapshotBody({ unread: [] })));
+  assert.match(notices, /seed-unpriced-model \*.*?14:05/s);
+  assert.match(notices, /no-time-model \*<\/td><td[^>]*>[^<]*<\/td><td[^>]*>—<\/td>/);
 });
 
 const EPOCH = '1970-01-01T00:00:00Z';

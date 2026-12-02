@@ -184,30 +184,30 @@ function liveSection(rows, ctx) {
 const calendarSection = data =>
   section('35-day spend calendar', spendCalendar(data.calendar ?? { buckets: [] }), { note: esc('Daily UTC spend inside the current filters') });
 
-const lastEventEntry = row => [row.record_id, row.last_event_at];
-const lastEventIn = times => id => times.get(id) ?? null;
-const lastEventOf = ctx => lastEventIn(new Map(allLive(ctx).map(lastEventEntry)));
-
 const unpricedNotice = row => ({
   signal: 'Unpriced model', record: `${row.model} *`, reason: `${integer(num(row.events))} event(s), ${integer(tokenCount(row.tokens))} tokens not in $`,
-  at: null, attrs: rowFilter('model', row.model)
+  at: row.last_event_at ?? null, attrs: rowFilter('model', row.model)
 });
-const unreadNotice = (note, lastEvent) => ({
-  signal: 'Unread session', record: `${note.role} (${note.agent})`, reason: note.reason, at: lastEvent(note.record_id), attrs: rowSession(note.record_id)
+const unreadNotice = note => ({
+  signal: 'Unread session', record: `${note.role} (${note.agent})`, reason: note.reason, at: note.last_event_at ?? null, attrs: rowSession(note.record_id)
 });
 
 const newer = (left, right) => !left || (right && Date.parse(right) > Date.parse(left)) ? right : left;
-const newestOf = times => times.reduce(newer, null);
+const lastEventAt = note => note.last_event_at;
+const newestOf = notes => notes.map(lastEventAt).reduce(newer, null) ?? null;
 const systemRow = size => `data-row="view" data-view="system" tabindex="0" aria-label="Open the System view for ${size} unread sessions"`;
 
-const groupNotice = (notes, lastEvent) => ({
-  signal: 'Unread sessions', record: `${integer(notes.length)} sessions`, reason: notes[0].reason,
-  at: newestOf(notes.map(note => lastEvent(note.record_id))), attrs: systemRow(notes.length)
+const groupNotice = notes => ({
+  signal: 'Unread sessions', record: `${integer(notes.length)} sessions`, reason: notes[0].reason, at: newestOf(notes), attrs: systemRow(notes.length)
 });
 
-const reasonNotice = lastEvent => notes => notes.length > 1 ? groupNotice(notes, lastEvent) : unreadNotice(notes[0], lastEvent);
+const reasonNotice = notes => notes.length > 1 ? groupNotice(notes) : unreadNotice(notes[0]);
 const byReason = (groups, note) => groups.set(note.reason, [...(groups.get(note.reason) ?? []), note]);
-const unreadNotices = (unread, lastEvent) => [...unread.reduce(byReason, new Map()).values()].map(reasonNotice(lastEvent));
+const unreadNotices = unread => [...unread.reduce(byReason, new Map()).values()].map(reasonNotice);
+const UNREAD_FILTER_KEYS = new Set(['project', 'teammate', 'pool']);
+const isUnreadFilter = ([key]) => UNREAD_FILTER_KEYS.has(key);
+const unreadMatcher = filters => note => matchesFilters(note, filters.filter(isUnreadFilter));
+const unreadRows = ctx => (snapOf(ctx).unread ?? []).filter(unreadMatcher(ctx.state.filters));
 const errorNotices = error => error ? [{ signal: 'Collector error', record: 'collector', reason: error, at: null }] : [];
 
 const clockOr = value => value ? clock(value) : DASH;
@@ -219,7 +219,7 @@ const NOTICE_COLUMNS = [
 ];
 
 function noticeRows(unpriced, ctx) {
-  const unread = unreadNotices(snapOf(ctx).unread ?? [], lastEventOf(ctx));
+  const unread = unreadNotices(unreadRows(ctx));
   return [...unpriced.map(unpricedNotice), ...unread, ...errorNotices(ctx.snapshot?.server?.last_error)];
 }
 

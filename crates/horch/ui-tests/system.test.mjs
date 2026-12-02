@@ -210,3 +210,29 @@ test('an expanded unread table shows every row and no Show all button', () => {
 });
 
 test('20 unread sessions need no Show all button', () => assert.doesNotMatch(draw({}, manyUnread(20)), /data-expand=/));
+
+const PROJECT = '/Users/x/multi-herdr';
+const placed = (record_id, extra) => ({ record_id, role: 'opus', agent: 'claude', reason: 'gone', project: null, teammate: null, pool: null, last_event_at: null, ...extra });
+const SPREAD = [
+  placed('rec-a', { project: PROJECT, teammate: 'opus', pool: 'claude', last_event_at: '2026-12-01T16:42:00Z' }),
+  placed('rec-b', { project: '/Users/x/other', teammate: 'sonnet', pool: 'codex' }),
+  placed('rec-c', {})
+];
+const drawFiltered = filters => sectionOf(system.render(undefined, { ...context(body({}, SPREAD)), state: { view: 'system', filters, sorts: {} } }), 'unread');
+const unreadCase = (filters, kept) => () => {
+  const unread = drawFiltered(filters);
+  SPREAD.forEach(row => assert.equal(unread.includes(`>${row.record_id}<`), kept.includes(row.record_id), row.record_id));
+};
+
+test('the unread table follows the project filter', unreadCase([['project', PROJECT]], ['rec-a']));
+test('the unread table follows the teammate filter', unreadCase([['teammate', 'sonnet']], ['rec-b']));
+test('the unread table follows the pool filter', unreadCase([['pool', 'claude'], ['pool', 'codex']], ['rec-a', 'rec-b']));
+test('the unread table ignores the other filters', unreadCase([['model', 'claude-opus-5-5']], ['rec-a', 'rec-b', 'rec-c']));
+
+test('the unread table shows the last event in UTC and a dash when it is unknown', () => {
+  const unread = drawFiltered([]);
+  assert.match(unread, /Last event \(UTC\)/);
+  assert.match(unread, />2026-12-01 16:42</);
+  assert.match(unread, />rec-c<.*?<td[^>]*>—<\/td><\/tr>/s);
+  assertClean(unread);
+});

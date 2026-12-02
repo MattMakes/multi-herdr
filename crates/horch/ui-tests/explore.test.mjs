@@ -8,7 +8,7 @@ import * as state from '../ui/state.js';
 const NOW = Date.parse('2026-12-01T18:00:00Z');
 const PROJECT = '/Users/seed/repo/multi-herdr';
 const OTHER = '/Users/seed/games/miner';
-const EVENT_METRICS = ['cost', 'tokens', 'fresh', 'cache_read', 'output'];
+const EVENT_METRICS = ['cost', 'tokens', 'fresh', 'cache_read', 'output', 'events'];
 const TOKENS = { input: 1, cache_write_5m: 2, cache_write_1h: 3, cache_read: 40, output: 500, reasoning: 7 };
 
 const stateOf = search => ({ ...state.decode(search), sorts: {} });
@@ -76,15 +76,6 @@ function eventRouteTests(metric) {
 
 EVENT_METRICS.forEach(eventRouteTests);
 
-test('events read /api/series for a time bucket and for Time bucket All', () => {
-  const [bucketed, bucketParams] = routeFor('?metric=events&rows=model&cols=bucket&bucket=5m');
-  assert.equal(bucketed, 'series');
-  assert.deepEqual([bucketParams.metric, bucketParams.bucket], ['events', '5m']);
-  const [all, allParams] = routeFor('?metric=events&rows=model&cols=bucket&bucket=all');
-  assert.equal(all, 'series');
-  assert.deepEqual([allParams.metric, allParams.bucket, allParams.by], ['events', 'auto', 'model']);
-});
-
 test('invocations read the series, 1-key and 2-key modes of /api/invocations', () => {
   const [series, seriesParams] = routeFor('?metric=invocations&rows=requested&cols=bucket&bucket=1w');
   assert.deepEqual([series, seriesParams.mode, seriesParams.bucket, seriesParams.by], ['invocations', 'series', '1w', 'requested']);
@@ -108,7 +99,10 @@ const isNot = key => other => other !== key;
 test('the columns of a metric are the time bucket and every other valid dimension', () => {
   assert.deepEqual(columnsFor('cost', 'model'), ['bucket', ...EVENT_DIMENSIONS.filter(isNot('model'))]);
   assert.deepEqual(columnsFor('invocations', 'outcome'), ['bucket', ...INVOCATION_DIMENSIONS.filter(isNot('outcome'))]);
-  assert.deepEqual(columnsFor('events', 'model'), ['bucket']);
+});
+
+test('events offer the time bucket and every other event dimension as columns', () => {
+  assert.deepEqual(columnsFor('events', 'model'), ['bucket', ...EVENT_DIMENSIONS.filter(isNot('model'))]);
 });
 
 test('a metric change replaces an invalid row and column dimension', () => {
@@ -127,9 +121,9 @@ test('a metric change keeps a dimension that stays valid', () => {
   assert.deepEqual([pairs.rows, pairs.cols], ['model', 'phase']);
 });
 
-test('events reset a dimension column to the time bucket', () => {
+test('events keep a dimension column', () => {
   const pairs = Object.fromEntries(settingPairs(stateOf('?metric=cost&rows=model&cols=phase'), 'metric', 'events'));
-  assert.equal(pairs.cols, 'bucket');
+  assert.equal(pairs.cols, 'phase');
 });
 
 test('a row that equals the column moves the column to another dimension', () => {
@@ -154,7 +148,7 @@ test('the selects offer only the dimensions valid for the metric', async () => {
   assert.deepEqual(optionValues(html, 'explore-metric'), METRICS.map(([id]) => id));
   const events = fakeContext('?view=explore&metric=events&rows=model&cols=bucket&bucket=1d', { series: SERIES });
   const eventsHtml = explore.render(await explore.load(events.ctx), events.ctx);
-  assert.deepEqual(optionValues(eventsHtml, 'explore-cols'), ['bucket']);
+  assert.deepEqual(optionValues(eventsHtml, 'explore-cols'), columnsFor('cost', 'model'));
 });
 
 test('a select change writes the whole valid pivot through setSettings', () => {
@@ -220,10 +214,22 @@ test('the token metrics read the token classes of a breakdown row', async () => 
   assert.match(tokens, />546</);
 });
 
-test('events with Time bucket All show each series total', async () => {
-  const html = await renderWith('?view=explore&metric=events&rows=teammate&cols=bucket&bucket=all', { series: { ...SERIES, metric: 'events', series: [{ key: 'opus', values: [3, 4], total: 7, unpriced_events: 0 }] } });
+const withEvents = (row, events) => ({ ...row, events });
+
+test('events with Time bucket All read the events of each breakdown row', async () => {
+  const single = { ...SINGLE, rows: [withEvents(SINGLE.rows[0], 7), withEvents(SINGLE.rows[1], 11)] };
+  const html = await renderWith('?view=explore&metric=events&rows=teammate&cols=bucket&bucket=all', { breakdown: single });
   assert.match(html, />All</);
   assert.match(html, />7</);
+  assert.match(html, />11</);
+});
+
+test('events by 2 dimensions read the events of each breakdown cell', async () => {
+  const pair = { ...PAIR, cells: [withEvents(PAIR.cells[0], 13), withEvents(PAIR.cells[1], 17), withEvents(PAIR.cells[2], 19)] };
+  const html = await renderWith('?view=explore&metric=events&rows=teammate&cols=project', { breakdown: pair });
+  assert.match(html, />13</);
+  assert.match(html, />30</);
+  assert.match(html, />19</);
 });
 
 test('each plot mode draws marks that cross-filter', async () => {
