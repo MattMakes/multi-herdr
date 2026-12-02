@@ -10,6 +10,7 @@ use anyhow::{bail, Result};
 use clap::{Subcommand, ValueEnum};
 use horch_core::browser::endpoint::{self, BrowserStatus, EndpointOptions};
 use horch_core::browser::exclusive::{self, Turn};
+use horch_core::browser::install;
 use horch_core::browser::mcp;
 use horch_core::browser::supervisor::{self, Stopped};
 use horch_core::browser::OsRuntime;
@@ -24,7 +25,7 @@ pub enum BrowserCommand {
     Endpoint {
         #[arg(long)]
         json: bool,
-        /// The Chrome binary to start. Overrides `HORCH_CHROME_BIN`.
+        /// The Chrome binary to start. Overrides `HORCH_BROWSER_CHROME`.
         #[arg(long, value_name = "PATH")]
         chrome: Option<PathBuf>,
         /// Seconds without a client before a Chrome started by this call
@@ -32,6 +33,10 @@ pub enum BrowserCommand {
         #[arg(long, value_name = "SECS")]
         idle_timeout: Option<u64>,
     },
+
+    /// Print the path of the `chrome-headless-shell` binary that the shared
+    /// Chrome runs. Installs it with `npx` when it is missing.
+    Binary,
 
     /// The state of the shared Chrome. Starts nothing.
     Status {
@@ -132,6 +137,9 @@ pub fn run(ctx: &RuntimeContext, command: BrowserCommand) -> Result<ExitCode> {
                 true => serde_json::to_string_pretty(&found)?,
                 false => found.ws_url,
             });
+        }
+        BrowserCommand::Binary => {
+            output::println(&install::binary(ctx)?.display().to_string());
         }
         BrowserCommand::Status { json } => {
             let status = endpoint::status(ctx, &OsRuntime);

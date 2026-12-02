@@ -142,7 +142,12 @@ impl World {
     }
 
     fn horch(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_horch"))
+        self.command(args).output().unwrap()
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_horch"));
+        command
             .arg("browser")
             .args(args)
             .current_dir(&self.root)
@@ -153,10 +158,20 @@ impl World {
             .env("HORCH_STATE_DIR", self.root.join("state"))
             .env("HORCH_LEDGER_DB", self.root.join("ledger.db"))
             .env("HORCH_PROJECT_DIR", &self.root)
-            .env("HORCH_CHROME_BIN", self.root.join("fake-chrome"))
+            .env("HORCH_BROWSER_CHROME", self.root.join("fake-chrome"))
             .env("HORCH_NOW", "2026-12-01T10:00:00Z")
             .env("HORCH_BROWSER_POLL_MS", "50")
-            .env("HORCH_NO_WATCHDOG", "1")
+            .env("HORCH_NO_WATCHDOG", "1");
+        command
+    }
+
+    fn binary_without_override(&self, npx_body: &str) -> Output {
+        let npx = self.root.join("fake-npx");
+        std::fs::write(&npx, format!("#!/bin/sh\n{npx_body}\n")).unwrap();
+        std::fs::set_permissions(&npx, std::fs::Permissions::from_mode(0o755)).unwrap();
+        self.command(&["binary"])
+            .env_remove("HORCH_BROWSER_CHROME")
+            .env("HORCH_BROWSER_MCP_NPX", npx)
             .output()
             .unwrap()
     }
@@ -322,6 +337,59 @@ fn endpoint_fails_when_the_chrome_binary_is_missing() {
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert!(stderr.contains("/nowhere/chrome"), "{stderr}");
+}
+
+#[test]
+fn binary_prints_only_the_override_path() {
+    let w = World::new();
+    w.fake_chrome(":");
+
+    let text = w.stdout(&["binary"]);
+
+    assert_eq!(text, format!("{}\n", w.root.join("fake-chrome").display()));
+}
+
+#[test]
+fn binary_installs_the_headless_shell_and_prints_only_its_path() {
+    let w = World::new();
+    let out = w.binary_without_override(
+        "bin=\"$6/chrome-headless-shell/linux-200.0.1/chrome-headless-shell-linux64/chrome-headless-shell\"\n\
+         mkdir -p \"$(dirname \"$bin\")\"\ntouch \"$bin\"\necho progress >&2\n\
+         echo \"chrome-headless-shell@200.0.1 $bin\"",
+    );
+
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let shell = w.root.join(
+        "state/browser-bin/chrome-headless-shell/linux-200.0.1/chrome-headless-shell-linux64/chrome-headless-shell",
+    );
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        format!("{}\n", shell.display())
+    );
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(stderr.lines().count(), 1, "{stderr}");
+    assert!(stderr.contains("chrome-headless-shell"), "{stderr}");
+}
+
+#[test]
+fn binary_fails_with_one_line_when_the_install_fails() {
+    let w = World::new();
+    let out = w.binary_without_override("echo broken >&2\nexit 1");
+
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    let last = stderr.lines().last().unwrap_or_default();
+    assert!(last.starts_with("horch: "), "{stderr}");
+    assert!(last.contains("HORCH_BROWSER_CHROME"), "{stderr}");
+    assert!(
+        last.contains("npx -y @puppeteer/browsers install chrome-headless-shell@stable --path"),
+        "{stderr}"
+    );
 }
 
 #[test]

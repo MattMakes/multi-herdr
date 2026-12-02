@@ -214,53 +214,6 @@ pub fn git_bin(o: &BinOverrides) -> PathBuf {
     or_default(&o.git, "git")
 }
 
-const CHROME_INSTALLS: [&str; 10] = [
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/Applications/Chromium.app/Contents/MacOS/Chromium",
-    "/usr/bin/google-chrome",
-    "/usr/bin/google-chrome-stable",
-    "/opt/google/chrome/chrome",
-    "/usr/bin/chromium",
-    "/usr/bin/chromium-browser",
-    "/snap/bin/chromium",
-    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-    r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-];
-
-const CHROME_NAMES: [&str; 5] = [
-    "google-chrome",
-    "google-chrome-stable",
-    "chromium",
-    "chromium-browser",
-    "chrome",
-];
-
-pub(crate) fn chrome_installs(home: &Path, local_app_data: Option<&Path>) -> Vec<PathBuf> {
-    let user = home.join("Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
-    let local = local_app_data.map(|d| d.join("Google/Chrome/Application/chrome.exe"));
-    CHROME_INSTALLS
-        .iter()
-        .map(PathBuf::from)
-        .chain([user])
-        .chain(local)
-        .collect()
-}
-
-pub(crate) fn chrome_bin(
-    var: Option<&Path>,
-    installs: &[PathBuf],
-    path: Option<&OsStr>,
-    pathext: Option<&str>,
-) -> Option<PathBuf> {
-    var.map(Path::to_path_buf)
-        .or_else(|| installs.iter().find(|p| p.is_file()).cloned())
-        .or_else(|| {
-            CHROME_NAMES
-                .iter()
-                .find_map(|name| process::which(path, pathext, name))
-        })
-}
-
 pub const BLENDER_APP: Option<&str> = if cfg!(target_os = "macos") {
     Some("/Applications/Blender.app/Contents/MacOS/Blender")
 } else {
@@ -325,31 +278,6 @@ mod tests {
         assert_eq!(b.hc, PathBuf::from("hc"));
         assert_eq!(b.herdr_app, PathBuf::from("herdr-app"));
         assert_eq!(b.git, PathBuf::from("git"));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn chrome_is_the_override_then_an_install_then_path() {
-        let tmp = tempfile::tempdir().unwrap();
-        let on_path = tmp.path().join("chromium");
-        std::fs::write(&on_path, "#!/bin/sh\n").unwrap();
-        process::make_executable(&on_path).unwrap();
-        let installed = tmp.path().join("Google Chrome");
-        std::fs::write(&installed, "").unwrap();
-        let path = std::env::join_paths([tmp.path()]).unwrap();
-        let installs = [tmp.path().join("absent"), installed.clone()];
-        let custom = Path::new("/custom/chrome");
-
-        assert_eq!(
-            chrome_bin(Some(custom), &installs, Some(&path), None),
-            Some(custom.to_path_buf())
-        );
-        assert_eq!(
-            chrome_bin(None, &installs, Some(&path), None),
-            Some(installed)
-        );
-        assert_eq!(chrome_bin(None, &[], Some(&path), None), Some(on_path));
-        assert_eq!(chrome_bin(None, &[], None, None), None);
     }
 
     #[cfg(unix)]

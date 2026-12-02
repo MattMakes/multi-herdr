@@ -1,6 +1,6 @@
 # Live check: shared Chrome
 
-This family proves `horch browser` against 1 real Google Chrome: `endpoint`, `status`, `stop`, the idle-stop supervisor, self-healing after `SIGKILL`, and attaching `ui-prop-tester browser test` in shared mode. Spec: [shared-chrome.md](../specs/shared-chrome.md).
+This family proves `horch browser` against 1 real `chrome-headless-shell`: `binary`, `endpoint`, `status`, `stop`, the idle-stop supervisor, self-healing after `SIGKILL`, and attaching `ui-prop-tester browser test` in shared mode. It also proves that the shared Chrome does not register as the Google Chrome app of the operator. Spec: [shared-chrome.md](../specs/shared-chrome.md).
 
 Run it:
 
@@ -8,7 +8,39 @@ Run it:
 bash scripts/live/shared-chrome.sh
 ```
 
-It needs Google Chrome (or `HORCH_CHROME_BIN`), `jq` and `cargo`. A missing Chrome or `jq` is `SKIP`. It builds `horch` and `ui-prop-tester` with `cargo build`, sets `HORCH_STATE_DIR` to a new folder under `.worktrees/_scratch/live-shared-chrome/`, and counts Chrome main processes by the `--user-data-dir` of that folder (command lines with `--type=` are excluded). It never touches the default state folder or the shared Chrome of the operator. On exit, also on a failure, it stops its Chrome, kills each process it started and removes the folder. It starts at most 1 Chrome at a time. The run takes about 2 minutes, because the `idle-stop` step waits 65 s.
+It needs `npx` (or `HORCH_BROWSER_CHROME`), `jq` and `cargo`. A missing `npx` and `HORCH_BROWSER_CHROME`, or a missing `jq`, is `SKIP`. Without `HORCH_BROWSER_CHROME`, the `binary` step downloads `chrome-headless-shell` into the temporary state folder with `npx`. The `operator-chrome` step counts `lsappinfo list | grep -c "Google Chrome"` before and after the first `endpoint`. It builds `horch` and `ui-prop-tester` with `cargo build`, sets `HORCH_STATE_DIR` to a new folder under `.worktrees/_scratch/live-shared-chrome/`, and counts Chrome main processes by the `--user-data-dir` of that folder (command lines with `--type=` are excluded). It never touches the default state folder or the shared Chrome of the operator. On exit, also on a failure, it stops its Chrome, kills each process it started and removes the folder. It starts at most 1 Chrome at a time. The run takes about 2 minutes, because the `idle-stop` step waits 65 s.
+
+## 2026-12-02: chrome-headless-shell
+
+Command: `bash scripts/live/shared-chrome.sh`, with `HORCH_BROWSER_CHROME` unset. Binary: `chrome-headless-shell` 158.0.8127.91 (Google Chrome for Testing), installed by `horch browser binary` with `npx`. macOS (aarch64). Load average at the start: about 70.
+
+The script ran 1 time. It exited 0 with 12 `PASS` and 0 `FAIL`. The shared Chrome started with the same flags as before, `--headless` included.
+
+Output:
+
+```text
+     profile: <repo>/.worktrees/_scratch/live-shared-chrome/run.Nrijny/state/browser/profile
+PASS binary: <repo>/.worktrees/_scratch/live-shared-chrome/run.Nrijny/state/browser-bin/chrome-headless-shell/mac_arm-158.0.8127.91/chrome-headless-shell-mac-arm64/chrome-headless-shell (Google Chrome for Testing 158.0.8127.91)
+PASS endpoint: ws://127.0.0.1:49532/devtools/browser/98842350-0662-4b2a-8b6c-7cfc1adf03b0; 1 chrome-headless-shell main process (87754 )
+PASS operator-chrome: lsappinfo counts 0 Google Chrome entries before and after endpoint
+PASS endpoint-repeat: same address; 1 Chrome main process
+PASS endpoint-concurrent: both calls printed ws://127.0.0.1:49548/devtools/browser/5bd44a2f-554e-41d8-9573-02d5862377d2; 1 Chrome main process
+PASS status: chrome pid 87928, supervisor pid 87948, contexts 0
+PASS supervisor-kill: new supervisor 88067 replaced 87948; Chrome pid 87928 unchanged
+PASS chrome-kill: new Chrome pid 88128 replaced 87928; status pid 88128; ws://127.0.0.1:49576/devtools/browser/37ff9ce7-5f47-4b65-9fb0-4c37e48139d5
+PASS idle-stop: Chrome 88276 and supervisor 88292 gone after 65 s (the 60 s activity grace applies)
+PASS ui-prop-tester: exit 0; peak contexts 1; after: contexts 0, 1 Chrome, pid 6860 unchanged
+PASS stop: Chrome 6860 and supervisor 6870 gone; 0 processes with the profile
+```
+
+| step | claim it proves | tool version | result | evidence |
+|---|---|---|---|---|
+| binary | `horch browser binary` installs `chrome-headless-shell` under `<state root>/browser-bin/` and prints only its path | chrome-headless-shell 158.0.8127.91 | PASS | 1 line on stdout; an executable path that is not in `Google Chrome.app` |
+| endpoint | `endpoint` starts the binary of `horch browser binary`, not Google Chrome | chrome-headless-shell 158.0.8127.91 | PASS | the main process command contains `chrome-headless-shell` |
+| operator-chrome | the shared Chrome does not register as the Google Chrome app, so the Dock icon of the operator's Google Chrome opens the operator's Chrome | chrome-headless-shell 158.0.8127.91 | PASS | `lsappinfo list \| grep -c "Google Chrome"` is 0 before and 0 after `endpoint` |
+| endpoint-repeat to stop | the 9 steps of 2026-12-01 | chrome-headless-shell 158.0.8127.91 | PASS | as in the output above |
+
+The operator's Google Chrome did not run during the check, so the count was 0 before and after. The check did not start the operator's Google Chrome.
 
 ## 2026-12-01
 

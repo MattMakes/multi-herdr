@@ -235,7 +235,7 @@ impl World {
         let env = MapEnv::new(tmp.path())
             .with("HOME", &tmp.path().to_string_lossy())
             .with("HORCH_STATE_DIR", &state.to_string_lossy())
-            .with("HORCH_CHROME_BIN", "/nowhere/chrome")
+            .with("HORCH_BROWSER_CHROME", "/nowhere/chrome")
             .with_exe(tmp.path().join("horch"));
         let paths = BrowserPaths::new(&state);
         let fake = Fake {

@@ -341,7 +341,7 @@ impl RuntimeContext {
             ),
             current_exe,
             overrides,
-            chrome: nonempty_path(env, "HORCH_CHROME_BIN"),
+            chrome: nonempty_path(env, "HORCH_BROWSER_CHROME"),
         };
 
         let raw_now = env.var("HORCH_NOW").filter(|s| !s.trim().is_empty());
@@ -400,16 +400,6 @@ impl RuntimeContext {
             self.inherited.path.as_deref(),
             self.inherited.pathext.as_deref(),
         );
-    }
-
-    pub(crate) fn chrome_bin(&self) -> Option<PathBuf> {
-        let local_app_data = self.inherited.local_app_data.as_deref();
-        super::bins::chrome_bin(
-            self.bins.chrome.as_deref(),
-            &super::bins::chrome_installs(&self.paths.home, local_app_data),
-            self.inherited.path.as_deref(),
-            self.inherited.pathext.as_deref(),
-        )
     }
 
     pub fn prepend_own_dir_to_path(&mut self) -> Option<OsString> {
