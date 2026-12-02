@@ -161,6 +161,7 @@ th, td { text-align: left; padding: var(--s2); border-bottom: 1px solid var(--ru
 .table-scroll th:first-child, .table-scroll td:first-child { position: sticky; left: 0; z-index: 1; background: var(--panel) }
 .table-scroll tbody tr:hover td:first-child { background: var(--control) }
 th { color: var(--muted); font-weight: 600 }
+[aria-label="leaderboard table"] th { white-space: normal }
 th button, .text-button { background: var(--clear); color: inherit; border-color: var(--clear); padding: 0 var(--s1); min-height: 32px; text-align: left }
 th button:hover, .text-button:hover { text-decoration: underline }
 tr[data-row] { cursor: pointer }
