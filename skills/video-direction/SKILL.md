@@ -125,9 +125,7 @@ horch browser run-exclusive -- \
 
 `$CHROME` is `CHROME_PATH`, or on macOS
 `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`.
-`horch browser run-exclusive --` waits until no other dedicated Chrome runs
-on the machine. If `horch` is not on `PATH`, run the same command without
-that first line. Open each
+`horch browser run-exclusive --` lets 1 dedicated Chrome run at a time. Without `horch` on `PATH`, omit that line. Open each
 PNG and look at it before you send it. The sections below describe the
 chosen direction only.
 
