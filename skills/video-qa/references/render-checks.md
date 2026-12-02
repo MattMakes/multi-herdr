@@ -1,6 +1,6 @@
 # Render checks
 
-Read this when a check fails or skips.
+Read this when a check fails or skips. Checks 12-20 refer to sections in `motion-checks.md`.
 
 | # | Check | Fails when |
 | :--- | :--- | :--- |
@@ -15,15 +15,15 @@ Read this when a check fails or skips.
 | 9 | `audio_boundary_pops` | Audio peak within `20 ms` of a scene cut is above `-3.0 dBFS` |
 | 10 | `variants_captions` | A present aspect variant has the wrong size, a duration more than `0.05 s` off, or a frame count different from `master.mp4`; a present caption file does not parse, has an empty cue, overlapping cues, or a cue outside `[0, meta.duration_sec]` |
 | 11 | `safe_zone_flash` | A `critical_regions` box leaves `[0, 1]`, crosses the caption zone (`y + h > 0.82`) or, for `9:16`, the right UI zone (`x + w > 0.85`); more than 3 full-frame luminance transitions above `20%` occur in 1 s |
-| 12 | `frame_pops` | 1 frame jumps away from its neighbours and the next frame comes back (a pop, or a flash when mean luma changes by more than `20%`) |
-| 13 | `cuts_vs_plan` | A hard cut is more than `0.5 s` from every scene boundary (`transition_out` time) |
-| 14 | `dead_time` | Little motion for `2.0 s` or longer outside a `static_hold` scene |
-| 15 | `flat_opening` | Motion per second in `0-5 s` is under `0.5x` the rest of the film (films of `7 s` or more) |
-| 16 | `motion_contrast` | The busiest seconds have under `1.5x` the motion of the calmest (90th vs 10th percentile, films of `6 s` or more) |
-| 17 | `loop_seam` | `short` only: `meta.loop` is `true` and the last frame to frame 0 step is above `max(0.02, 3x` the typical step near the ends`)` |
-| 18 | `raster_upscale` | A raster image is drawn at `1.2x` its natural size or more; above `1.12x` for `0.5 s` or more is a warning |
-| 19 | `cut_flash` | The final 2 frames of a scene differ in mean luma by more than `6%`, except a declared fade hold |
-| 20 | `gate_results` | An expected result is missing, has no `pass`/`passed` field, reports failure, or predates its master |
+| 12 | `frame_pops` | See check 12. |
+| 13 | `cuts_vs_plan` | See check 13. |
+| 14 | `dead_time` | See check 14. |
+| 15 | `flat_opening` | See check 15. |
+| 16 | `motion_contrast` | See check 16. |
+| 17 | `loop_seam` | `short` only; see check 17. |
+| 18 | `raster_upscale` | See check 18. |
+| 19 | `cut_flash` | See check 19. |
+| 20 | `gate_results` | See check 20. |
 | 21 | `format_fit` | `meta.format` is absent or not `short` or `long`; the master length is outside `15-90 s` (`short`) or `180-900 s` (`long`), `+-0.05 s` |
 
 Variant sizes follow the master's short side `S` and long side `L`:
@@ -32,11 +32,6 @@ Variant sizes follow the master's short side `S` and long side `L`:
 Scan scope for check 1: files under `node_modules/`, `vendor/` or `lib/`
 folders and `*.min.js` files are vendored libraries and are not scanned.
 Comments are not scanned.
-
-Checks 12 to 17 and 19 read every frame in grey at `96 px` on the long side. The measures,
-thresholds, gate-result defaults and the `raster-sizes.json` format for check 18 are in
-`motion-checks.md`. Without that file check 18
-fails when a scene draws an image or video, and skips otherwise.
 
 The gate reads scene bounds from `timeline-master.json` when it exists.
 Otherwise, it reads scene bounds from `timeline.json`. Required fields are:
