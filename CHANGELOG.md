@@ -56,6 +56,9 @@
 - Fix: `ui-prop-tester` waits for its page to close before it returns, and
   starts Chrome again, at most 3 times, when Chrome hangs at its start. A
   Chrome that needs more than 30 seconds to start now fails.
+- Usage readings now refresh every 5 min, on an account switch, on a collector
+  start and after a limit reset. `horch quota --refresh` now always gets a new
+  reading.
 
 ## v0.5.3 - 2026-11-22
 
