@@ -20,20 +20,13 @@ test('the default state encodes to an empty query', () => {
   assert.equal(state.encode(state.decode('')), '');
 });
 
+const FULL_CUSTOM = [Date.parse('2026-11-20T06:00:00Z'), Date.parse('2026-11-22T00:00:00Z')];
+const FULL_FILTERS = [['project', '/Users/x/multi-herdr'], ['pool', 'claude'], ['pool', 'codex'], ['hour', '5']];
+const FULL_SETTINGS = { stack: 'phase', metric: 'tokens', rows: 'model', cols: 'bucket', bucket: '1h', plot: 'lines' };
+const FULL_STATE = { ...state.decode(''), view: 'explore', custom: FULL_CUSTOM, filters: FULL_FILTERS, ...FULL_SETTINGS };
+
 test('a full state survives the URL round trip', () => {
-  const value = {
-    ...state.decode(''),
-    view: 'explore',
-    custom: [Date.parse('2026-11-20T06:00:00Z'), Date.parse('2026-11-22T00:00:00Z')],
-    filters: [['project', '/Users/x/multi-herdr'], ['pool', 'claude'], ['pool', 'codex'], ['hour', '5']],
-    stack: 'phase',
-    metric: 'tokens',
-    rows: 'model',
-    cols: 'bucket',
-    bucket: '1h',
-    plot: 'lines'
-  };
-  assert.deepEqual(roundTrip(value), value);
+  assert.deepEqual(roundTrip(FULL_STATE), FULL_STATE);
 });
 
 test('a value with a comma, a colon and a space survives the round trip', () => {
@@ -131,12 +124,16 @@ test('a brush drag shorter than 15 minutes selects nothing', () => {
   assert.deepEqual(state.brushSelect(NOW - 15 * MINUTE, NOW, domain), [NOW - 15 * MINUTE, NOW]);
 });
 
-test('an arrow key shifts the window by 1 day and stops at each edge', () => {
-  const domain = state.brushDomain(NOW);
-  assert.deepEqual(state.brushShift([NOW - 3 * DAY, NOW - 2 * DAY], 1, domain), [NOW - 2 * DAY, NOW - DAY]);
-  assert.deepEqual(state.brushShift([NOW - 2 * DAY, NOW - HOUR], 1, domain), [NOW - 2 * DAY + HOUR, NOW]);
-  assert.deepEqual(state.brushShift([domain.from + HOUR, domain.from + DAY], -1, domain), [domain.from, domain.from + DAY - HOUR]);
-});
+const DOMAIN = state.brushDomain(NOW);
+const SHIFT_CASES = [
+  ['an arrow key shifts the window by 1 day', [NOW - 3 * DAY, NOW - 2 * DAY], 1, [NOW - 2 * DAY, NOW - DAY]],
+  ['a shift right stops at the end of the domain', [NOW - 2 * DAY, NOW - HOUR], 1, [NOW - 2 * DAY + HOUR, NOW]],
+  ['a shift left stops at the start of the domain', [DOMAIN.from + HOUR, DOMAIN.from + DAY], -1, [DOMAIN.from, DOMAIN.from + DAY - HOUR]]
+];
+
+for (const [name, window, direction, expected] of SHIFT_CASES) {
+  test(name, () => assert.deepEqual(state.brushShift(window, direction, DOMAIN), expected));
+}
 
 const IDLE = { typing: false, dialog: null, pending: false };
 const key = (name, extra = {}) => ({ key: name, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, ...extra });
@@ -162,21 +159,25 @@ test('slash, r and question mark have their actions', () => {
   assert.equal(state.shortcut(key('?', { shiftKey: true }), IDLE).action, 'help');
 });
 
-test('no shortcut fires while the user types or a dialog is open', () => {
-  for (const name of ['/', 'r', 'g', '?']) {
-    assert.equal(state.shortcut(key(name), { ...IDLE, typing: true }).action, null, name);
-    assert.equal(state.shortcut(key(name), { ...IDLE, dialog: 'drawer' }).action, null, name);
-  }
-  assert.equal(state.shortcut(key('g'), { ...IDLE, typing: true }).pending, false);
+const TYPING = { ...IDLE, typing: true };
+const IN_DRAWER = { ...IDLE, dialog: 'drawer' };
+
+for (const name of ['/', 'r', 'g', '?']) {
+  test(`${name} does not fire while the user types`, () => assert.equal(state.shortcut(key(name), TYPING).action, null));
+  test(`${name} does not fire while a dialog is open`, () => assert.equal(state.shortcut(key(name), IN_DRAWER).action, null));
+}
+
+test('g does not start a pending view switch while the user types', () => {
+  assert.equal(state.shortcut(key('g'), TYPING).pending, false);
 });
 
 test('question mark closes the open help modal', () => {
   assert.equal(state.shortcut(key('?'), { ...IDLE, dialog: 'help' }).action, 'help');
 });
 
-test('a key with Control, Meta or Alt is never a shortcut', () => {
-  for (const modifier of ['ctrlKey', 'metaKey', 'altKey']) assert.equal(state.shortcut(key('r', { [modifier]: true }), IDLE).action, null);
-});
+for (const modifier of ['ctrlKey', 'metaKey', 'altKey']) {
+  test(`a key with ${modifier} is never a shortcut`, () => assert.equal(state.shortcut(key('r', { [modifier]: true }), IDLE).action, null));
+}
 
 test('Escape closes a dialog first, then clears the newest filter', () => {
   assert.equal(state.shortcut(key('Escape'), { ...IDLE, dialog: 'drawer' }).action, 'close');
@@ -184,16 +185,22 @@ test('Escape closes a dialog first, then clears the newest filter', () => {
   assert.equal(state.shortcut(key('Escape'), { ...IDLE, typing: true }).action, null);
 });
 
-function fakeFetch(reply) {
-  const calls = [];
-  const fetch = async (url, init = {}) => {
-    calls.push({ url, init });
-    return reply(url, init);
-  };
-  return { calls, fetch };
+class FakeFetch {
+  constructor(reply) {
+    this.calls = [];
+    this.reply = reply;
+    this.fetch = this.request.bind(this);
+  }
+
+  async request(url, init = {}) {
+    this.calls.push({ url, init });
+    return this.reply(url, init);
+  }
 }
 
+const fakeFetch = reply => new FakeFetch(reply);
 const response = (status, body) => ({ ok: status < 400, status, statusText: 'Status', text: async () => body });
+const apiReplying = (status, body) => createApi({ fetch: fakeFetch(() => response(status, body)).fetch, token: 't' });
 
 test('a GET carries the query and the abort signal', async () => {
   const { calls, fetch } = fakeFetch(() => response(200, '{"rows":[]}'));
@@ -220,29 +227,28 @@ test('each GET route has its path', async () => {
   ]);
 });
 
-test('a POST sends the token and JSON', async () => {
-  const { calls, fetch } = fakeFetch(() => response(200, '{"ok":true}'));
-  const api = createApi({ fetch, token: 'abc' });
-  await api.override({ action: 'clear', pool: 'claude' });
-  await api.refresh();
-  assert.equal(calls[0].url, '/api/quota/override');
-  assert.equal(calls[0].init.method, 'POST');
-  assert.equal(calls[0].init.headers['X-Horch-Token'], 'abc');
-  assert.equal(calls[0].init.headers['Content-Type'], 'application/json');
-  assert.deepEqual(JSON.parse(calls[0].init.body), { action: 'clear', pool: 'claude' });
-  assert.equal(calls[1].url, '/api/refresh');
-  assert.equal(calls[1].init.headers['X-Horch-Token'], 'abc');
+const postApi = fake => createApi({ fetch: fake.fetch, token: 'abc' });
+const okFetch = () => fakeFetch(() => response(200, '{"ok":true}'));
+const sent = call => ({ url: call.url, method: call.init.method, headers: call.init.headers, body: JSON.parse(call.init.body) });
+const JSON_HEADERS = { 'Content-Type': 'application/json', 'X-Horch-Token': 'abc' };
+
+test('a POST to the override route sends the token and JSON', async () => {
+  const fake = okFetch();
+  await postApi(fake).override({ action: 'clear', pool: 'claude' });
+  assert.deepEqual(sent(fake.calls[0]), { url: '/api/quota/override', method: 'POST', headers: JSON_HEADERS, body: { action: 'clear', pool: 'claude' } });
 });
 
-test('an error response throws the JSON error text and the status', async () => {
-  const { fetch } = fakeFetch(() => response(400, '{"error":"used must be in 0..=1"}'));
-  await assert.rejects(createApi({ fetch, token: 't' }).override({}), { message: 'used must be in 0..=1', status: 400 });
+test('a POST to the refresh route sends the token', async () => {
+  const fake = okFetch();
+  await postApi(fake).refresh();
+  assert.deepEqual(sent(fake.calls[0]), { url: '/api/refresh', method: 'POST', headers: JSON_HEADERS, body: {} });
 });
 
-test('an error response without JSON throws the status line', async () => {
-  const { fetch } = fakeFetch(() => response(502, '<html>'));
-  await assert.rejects(createApi({ fetch, token: 't' }).snapshot(), { message: 'HTTP 502 Status', status: 502 });
-});
+test('an error response throws the JSON error text and the status', () =>
+  assert.rejects(apiReplying(400, '{"error":"used must be in 0..=1"}').override({}), { message: 'used must be in 0..=1', status: 400 }));
+
+test('an error response without JSON throws the status line', () =>
+  assert.rejects(apiReplying(502, '<html>').snapshot(), { message: 'HTTP 502 Status', status: 502 }));
 
 class FakeSource {
   static made = [];
@@ -263,19 +269,27 @@ class FakeSource {
   }
 }
 
-function fakeTimers() {
-  const pending = [];
-  return {
-    pending,
-    set: (run, delay) => pending.push({ run, delay }),
-    clear: () => pending.splice(0),
-    fire: () => pending.shift().run()
-  };
+class FakeTimers {
+  constructor() {
+    this.pending = [];
+  }
+
+  set(run, delay) {
+    return this.pending.push({ run, delay });
+  }
+
+  clear() {
+    this.pending.splice(0);
+  }
+
+  fire() {
+    this.pending.shift().run();
+  }
 }
 
 function stream() {
   FakeSource.made = [];
-  const timers = fakeTimers();
+  const timers = new FakeTimers();
   const statuses = [];
   const snapshots = [];
   const handle = connectStream({
@@ -297,17 +311,33 @@ test('the stream opens /api/stream, reports live and passes each snapshot frame'
   assert.deepEqual(snapshots, [{ snapshot: { schema: 1 } }]);
 });
 
-test('an error closes the source and reconnects with a longer delay each time', () => {
-  const { timers, statuses } = stream();
+function failAndRetry(timers) {
+  const source = FakeSource.made.at(-1);
+  source.emit('error');
+  const result = { closed: source.closed, delay: timers.pending[0].delay };
+  timers.fire();
+  return result;
+}
+
+const retry = timers => () => failAndRetry(timers);
+
+function failFiveTimes() {
+  const run = stream();
   FakeSource.made[0].emit('open');
-  const delays = [];
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    FakeSource.made.at(-1).emit('error');
-    assert.equal(FakeSource.made.at(-1).closed, true);
-    delays.push(timers.pending[0].delay);
-    timers.fire();
-  }
-  assert.deepEqual(delays, [1000, 2000, 5000, 10000, 30000]);
+  return { ...run, results: Array.from({ length: 5 }, retry(run.timers)) };
+}
+
+const delayOf = result => result.delay;
+const closedOf = result => result.closed;
+
+test('an error closes the source and reconnects with a longer delay each time', () => {
+  const { results } = failFiveTimes();
+  assert.deepEqual(results.map(closedOf), [true, true, true, true, true]);
+  assert.deepEqual(results.map(delayOf), [1000, 2000, 5000, 10000, 30000]);
+});
+
+test('each reconnect opens a new source and the status turns disconnected after 3 failures', () => {
+  const { statuses } = failFiveTimes();
   assert.equal(FakeSource.made.length, 6);
   assert.deepEqual(statuses, ['reconnecting', 'live', 'reconnecting', 'reconnecting', 'reconnecting', 'disconnected', 'disconnected']);
 });
@@ -357,9 +387,8 @@ class FakeNode {
   }
 }
 
-function fakeRoot(nodes) {
-  return { querySelectorAll: selector => selector === '[data-live]' ? nodes : [] };
-}
+const selectLive = nodes => selector => selector === '[data-live]' ? nodes : [];
+const fakeRoot = nodes => ({ querySelectorAll: selectLive(nodes) });
 
 test('applyPlan writes only the cells whose text changed', () => {
   const nodes = [new FakeNode('r-1', 'cost', '$1.00'), new FakeNode('r-1', 'output', '400'), new FakeNode('other', 'cost', 'x')];
@@ -415,14 +444,21 @@ test('the seed writes 35 days of events relative to now', () => {
   rmSync(dir, { recursive: true });
 });
 
+const readTelemetry = dir => name => readLines(join(dir, 'telemetry', name));
+const readInvocations = dir => telemetryFiles(dir, 'invocations-2').flatMap(readTelemetry(dir));
+const readRecords = dir => JSON.parse(readFileSync(join(dir, 'seed-workspace.json'), 'utf8'));
+const outcomeOf = row => row.outcome;
+const hasRecord = row => Boolean(row.record_id);
+const isWorking = record => record.status === 'working';
+
 test('the seed writes invocations with all 4 outcomes and records for each launch', () => {
   const dir = seedDir();
   seed(dir, NOW);
-  const rows = telemetryFiles(dir, 'invocations-2').flatMap(name => readLines(join(dir, 'telemetry', name)));
-  assert.deepEqual([...new Set(rows.map(row => row.outcome))].sort(), ['launch_failed', 'refused', 'spawned', 'substituted']);
-  const records = JSON.parse(readFileSync(join(dir, 'seed-workspace.json'), 'utf8'));
-  assert.equal(records.length, rows.filter(row => row.record_id).length);
-  assert.ok(records.some(record => record.status === 'working'));
+  const rows = readInvocations(dir);
+  const records = readRecords(dir);
+  assert.deepEqual([...new Set(rows.map(outcomeOf))].sort(), ['launch_failed', 'refused', 'spawned', 'substituted']);
+  assert.equal(records.length, rows.filter(hasRecord).length);
+  assert.ok(records.some(isWorking));
   rmSync(dir, { recursive: true });
 });
 
