@@ -2481,6 +2481,7 @@ mod tests {
                 .unwrap()
                 .join("home")
                 .join(".horch");
+            let ledger = resolve_from(None, &ledger).unwrap();
             let ledger = ledger.to_string_lossy();
             assert_eq!(
                 got,
