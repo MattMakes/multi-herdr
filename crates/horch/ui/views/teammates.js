@@ -1,27 +1,34 @@
 import { flowChart, rhythmHeat, sparkline, stackedBars, trendCard } from '../charts.js';
 import { colorClass, emptyState, esc, integer, money, percent, shortDate, utcDate } from '../format.js';
-import { eventQuery, invocationQuery } from '../state.js';
+import { apiFilter, EVENT_KEYS, INVOCATION_KEYS, invocationQuery } from '../state.js';
 import { rowFilter, table } from '../tables.js';
 
 const HEAD = { title: 'Teammates', intro: 'Launch outcomes, token spend and the routes between teammates.' };
 const TOKEN_CLASSES = ['input', 'cache_write_5m', 'cache_write_1h', 'cache_read', 'output'];
 
 const LOADS = {
-  series: (api, query, signal) => api.invocations({ ...query, mode: 'series', by: 'teammate' }, signal),
-  trends: (api, query, signal) => api.invocations({ ...query, mode: 'series', by: 'requested' }, signal),
-  invocations: (api, query, signal) => api.invocations({ ...query, mode: 'breakdown', by: 'requested' }, signal),
-  flows: (api, query, signal) => api.invocations({ ...query, mode: 'flows' }, signal),
-  rhythm: (api, query, signal) => api.invocations({ ...query, mode: 'rhythm' }, signal),
-  spend: (api, query, signal, events) => api.breakdown({ ...events, by: 'teammate' }, signal)
+  series: ['invocation', (api, query, signal) => api.invocations({ ...query, mode: 'series', by: 'teammate' }, signal)],
+  trends: ['shared', (api, query, signal) => api.invocations({ ...query, mode: 'series', by: 'requested' }, signal)],
+  invocations: ['shared', (api, query, signal) => api.invocations({ ...query, mode: 'breakdown', by: 'requested' }, signal)],
+  flows: ['invocation', (api, query, signal) => api.invocations({ ...query, mode: 'flows' }, signal)],
+  rhythm: ['invocation', (api, query, signal) => api.invocations({ ...query, mode: 'rhythm' }, signal)],
+  spend: ['shared', (api, query, signal) => api.breakdown({ ...query, by: 'teammate' }, signal)]
 };
 
-const loadEntry = (ctx, signal, now) => ([name, fetch]) =>
-  fetch(ctx.api, invocationQuery(ctx.state, now), signal, eventQuery(ctx.state, now)).then(body => [name, body]);
+const acceptsBoth = key => EVENT_KEYS.has(key) && INVOCATION_KEYS.has(key);
+const SHARED_KEYS = new Set([...EVENT_KEYS].filter(acceptsBoth));
+const outsideSharedScope = ([key]) => !SHARED_KEYS.has(key);
+const filterKey = ([key]) => key;
+const excludedKeys = filters => [...new Set(filters.filter(outsideSharedScope).map(filterKey))];
 
-async function load(ctx, signal) {
-  const now = Date.now();
-  const entries = await Promise.all(Object.entries(LOADS).map(loadEntry(ctx, signal, now)));
-  return { from: invocationQuery(ctx.state, now).from, ...Object.fromEntries(entries) };
+const loadEntry = (api, queries, signal) => ([name, [scope, fetch]]) =>
+  fetch(api, queries[scope], signal).then(body => [name, body]);
+
+async function load({ api, state }, signal) {
+  const invocation = invocationQuery(state, Date.now());
+  const shared = { ...invocation, filter: apiFilter(state.filters, SHARED_KEYS) };
+  const entries = await Promise.all(Object.entries(LOADS).map(loadEntry(api, { invocation, shared }, signal)));
+  return { from: shared.from, excluded: excludedKeys(state.filters), ...Object.fromEntries(entries) };
 }
 
 const rosterOf = ctx => ctx.snapshot?.filter_options?.teammates ?? [];
@@ -95,12 +102,13 @@ const attemptsText = series => `${integer(series.total ?? 0)} launch attempts in
 const invocationBars = (series, roster) => stackedBars(series, { key: 'teammate', roster, format: integer, title: 'Invocations per day by teammate' });
 const isInvoked = row => row.count > 0;
 const rhythmChart = rhythm => rhythm.total ? rhythmHeat(rhythm) : emptyState();
+const leaderboardNote = excluded => excluded?.length ? `Leaderboard columns exclude ${excluded.join(', ')} filters.` : '';
 
 function sections(data, ctx, roster) {
   const rows = leaderRows(data);
   return [
     section('Invocations per day', invocationBars(data.series, roster), attemptsText(data.series)),
-    section('Leaderboard', table('leaderboard', leaderColumns(roster), rows, leaderOptions(ctx, roster))),
+    section('Leaderboard', table('leaderboard', leaderColumns(roster), rows, leaderOptions(ctx, roster)), leaderboardNote(data.excluded)),
     section('Teammate trends', trendGrid(rows.filter(isInvoked), roster)),
     section('Requested → ran as', flowChart(data.flows, { roster }), 'Band width represents invocation count'),
     section('Invocation rhythm', rhythmChart(data.rhythm), 'By weekday and UTC hour')

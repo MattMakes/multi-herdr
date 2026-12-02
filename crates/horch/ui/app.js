@@ -3,7 +3,7 @@ import { brushContour, crowdedIndexes, minChartWidth, textScale } from './charts
 import { Dialogs } from './dialogs.js';
 import { clock, esc, loadFailed, loadingFrame, portLabel, projectNames, shortDate } from './format.js';
 import * as model from './state.js';
-import overview from './views/overview.js';
+import overview, { fleetCount } from './views/overview.js';
 import pools from './views/pools.js';
 import teammates from './views/teammates.js';
 import sessions from './views/sessions.js';
@@ -83,12 +83,10 @@ function renderNav(app) {
 }
 
 const liveCount = body => body.snapshot?.live?.length ?? 0;
-const fleetCount = body => body.snapshot?.projects ?? 0;
-const summaryText = body => `${fleetCount(body)} fleets · ${liveCount(body)} live panes · ${clock(body.snapshot?.generated_at)}Z`;
-
-function renderSummary(app) {
-  $(app.doc, '#summary').textContent = app.snapshot ? summaryText(app.snapshot) : WAITING;
-}
+const summaryText = body => `${fleetCount(body.snapshot)} fleets · ${liveCount(body)} live panes · ${clock(Date.now())}Z`;
+const summaryLabel = snapshot => snapshot ? summaryText(snapshot) : WAITING;
+const updateSummary = (node, text) => node.textContent === text || (node.textContent = text);
+const renderSummary = app => updateSummary($(app.doc, '#summary'), summaryLabel(app.snapshot));
 
 function renderStatus(app, status) {
   const pill = $(app.doc, '#status');
@@ -532,7 +530,11 @@ const browserTimers = win => ({ set: (run, delay) => win.setTimeout(run, delay),
 const statusHandler = app => status => renderStatus(app, status);
 const snapshotHandler = app => body => onSnapshot(app, body);
 const streamOptions = app => ({ EventSource: app.win.EventSource, timers: browserTimers(app.win), onStatus: statusHandler(app), onSnapshot: snapshotHandler(app) });
-const connect = app => connectStream(streamOptions(app));
+
+function startLiveUpdates(app) {
+  app.win.setInterval(renderSummary.bind(null, app), 1000);
+  connectStream(streamOptions(app));
+}
 
 const services = (doc, win) => ({ api: createApi({ fetch: win.fetch.bind(win), token: metaContent(doc, 'horch-token') }), dialogs: new Dialogs(doc) });
 const freshState = win => ({ state: model.decode(win.location.search), snapshot: null, sorts: {}, expanded: [], pending: false, filtersMarkup: '' });
@@ -617,7 +619,7 @@ async function start(doc, win) {
   renderChrome(app);
   loadView(app, true);
   loadBrush(app);
-  connect(app);
+  startLiveUpdates(app);
 }
 
 start(document, window);

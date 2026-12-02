@@ -105,6 +105,7 @@ const leaderboardRows = markup => [...markup.matchAll(/<tr data-row="filter" dat
 const rowOf = (markup, name) => markup.split('<tbody>')[1].split('<tr ').find(row => row.includes(`data-value="${name}"`)) ?? '';
 
 const VIEW_FILTERS = [['outcome', 'refused'], ['model', 'opus-5']];
+const MIXED_FILTERS = [...VIEW_FILTERS, ['plan', 'release']];
 
 test('the view loads 6 routes', async () => {
   const { routes } = await viewCalls();
@@ -124,10 +125,29 @@ test('the event route gets only the event filters', async () => {
   assert.deepEqual(routes.get('breakdown::teammate').filter, ['model:opus-5']);
 });
 
-test('the invocation routes get the invocation filters and the same from', async () => {
+test('the invocation flow route gets the invocation filters and the same from', async () => {
   const { data, routes } = await viewCalls(VIEW_FILTERS);
   assert.deepEqual(routes.get('invocations:flows:').filter, ['outcome:refused', 'model:opus-5']);
   assert.equal(data.from, routes.get('invocations:flows:').from);
+});
+
+const LEADERBOARD_ROUTES = ['breakdown::teammate', 'invocations:breakdown:requested', 'invocations:series:requested'];
+const comparisonParams = ({ filter, from, to }) => ({ filter, from, to });
+const mixedContext = () => fakeContext({ filters: MIXED_FILTERS, custom: [Date.parse(FROM), Date.parse(TO)] });
+
+test('mixed filters give every leaderboard column the same selection', async () => {
+  const ctx = mixedContext();
+  await teammates.load(ctx, SIGNAL);
+  const routes = routeMap(ctx.calls);
+  const expected = { filter: ['model:opus-5'], from: FROM, to: TO };
+  assert.deepEqual(LEADERBOARD_ROUTES.map(route => comparisonParams(routes.get(route))), LEADERBOARD_ROUTES.map(() => expected));
+});
+
+test('the leaderboard identifies filters outside its shared selection', async () => {
+  const ctx = mixedContext();
+  const data = await teammates.load(ctx, SIGNAL);
+  const markup = teammates.render({ ...data, ...VIEW_DATA }, ctx);
+  assert.ok(markup.includes('Leaderboard columns exclude outcome, plan filters.'));
 });
 
 test('the leaderboard joins both routes and keeps a teammate that is in only 1 of them', () => {

@@ -169,7 +169,9 @@ function insights(data, rows) {
   return `<div class="card stats">${tiles.map(stat).join('')}</div>`;
 }
 
-const liveNoteText = (rows, ctx) => `${integer(rows.length)} of ${integer(allLive(ctx).length)} panes in selection · ${integer(num(snapOf(ctx).projects))} fleets · updates live`;
+const isOrchestrator = row => row.kind === 'orchestrator';
+export const fleetCount = snapshot => (snapshot?.live ?? []).filter(isOrchestrator).length;
+const liveNoteText = (rows, ctx) => `${integer(rows.length)} of ${integer(allLive(ctx).length)} panes in selection · ${integer(fleetCount(snapOf(ctx)))} fleets · updates live`;
 const liveNote = (rows, ctx) => `<span data-live="overview" data-field="live-note">${esc(liveNoteText(rows, ctx))}</span>`;
 const STRUCTURE = ['record_id', 'role', 'via', 'project', 'model', 'phase', 'run', 'plan', 'idle', 'pool', 'pool_state'];
 const structureOf = row => STRUCTURE.map(key => row[key] ?? null);

@@ -239,9 +239,15 @@ test('the pool filter keeps only the chosen pool', () => {
 
 test('the live panes table shows each pane with its counts and subtitle', () => {
   const html = renderWith(NORMAL_DATA);
-  assert.match(html, /2 of 2 panes in selection · 2 fleets · updates live/);
+  assert.match(html, /2 of 2 panes in selection · 0 fleets · updates live/);
   assert.match(html, /data-session="r1"/);
   assert.match(html, /data-live="r1" data-field="cost">\$1\.50</);
+});
+
+test('the live panes subtitle counts both orchestrators of the same project', () => {
+  const live = [liveRow('a', { kind: 'orchestrator' }), liveRow('b', { kind: 'orchestrator' }), liveRow('c')];
+  const html = renderWith(NORMAL_DATA, {}, snapshotBody({ live, projects: 1 }));
+  assert.match(html, /3 of 3 panes in selection · 2 fleets · updates live/);
 });
 
 test('an idle substituted pane is dimmed with a via badge and an Idle state', () => {

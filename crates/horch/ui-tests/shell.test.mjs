@@ -14,6 +14,65 @@ const DAY = 24 * HOUR;
 const NOW = Date.parse('2026-12-01T18:00:00Z');
 const MIDNIGHT = Date.parse('2026-12-01T00:00:00Z');
 
+const ignore = () => {};
+const falseValue = () => false;
+const fakeElement = () => ({ dataset: {}, addEventListener: ignore, setAttribute: ignore, removeAttribute: ignore, contains: falseValue });
+const shellElement = (elements, id) => elements.get(id) ?? elements.set(id, fakeElement()).get(id);
+const shellSelector = (getElementById, selector) => selector.startsWith('#') ? getElementById(selector.slice(1)) : null;
+
+function shellDocument() {
+  const getElementById = shellElement.bind(null, new Map());
+  return { documentElement: fakeElement(), getElementById, querySelector: shellSelector.bind(null, getElementById), addEventListener: ignore };
+}
+
+const SHELL_SNAPSHOT = {
+  snapshot: {
+    generated_at: '2026-12-01T17:55:00Z', projects: 1,
+    live: [{ kind: 'orchestrator', project: 'a' }, { kind: 'orchestrator', project: 'a' }, { kind: 'worker', project: 'a' }]
+  }
+};
+const shellFetch = async path => path === '/api/snapshot'
+  ? new Response(JSON.stringify(SHELL_SNAPSHOT))
+  : new Response('', { status: 503 });
+
+function shellWindow(timers, onConnect) {
+  return {
+    location: { search: '', origin: 'http://localhost' },
+    localStorage: { getItem: ignore },
+    fetch: shellFetch,
+    addEventListener: ignore,
+    MutationObserver: class { observe() {} },
+    EventSource: class { constructor() { onConnect(); } addEventListener() {} },
+    setInterval: timers.set.bind(timers)
+  };
+}
+
+function restoreShellGlobals() {
+  delete globalThis.document;
+  delete globalThis.window;
+}
+
+async function startShell(t) {
+  const doc = shellDocument();
+  const timers = new FakeTimers();
+  const { promise, resolve } = Promise.withResolvers();
+  const now = t.mock.method(Date, 'now', () => NOW);
+  globalThis.document = doc;
+  globalThis.window = shellWindow(timers, resolve);
+  t.after(restoreShellGlobals);
+  await import('../ui/app.js');
+  await promise;
+  return { summary: doc.getElementById('summary'), timers, now };
+}
+
+test('the masthead clock advances during a quiet stream and displays the live fleet count', async t => {
+  const { summary, timers, now } = await startShell(t);
+  assert.match(summary.textContent, /18:00Z$/);
+  now.mock.mockImplementation(() => NOW + MINUTE);
+  timers.fire();
+  assert.equal(summary.textContent, '2 fleets · 3 live panes · 18:01Z');
+});
+
 const roundTrip = value => state.decode(state.encode(value));
 
 test('the default state encodes to an empty query', () => {
