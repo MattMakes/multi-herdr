@@ -70,7 +70,7 @@ function contextActions(app) {
 function contextOf(app) {
   return {
     api: app.api,
-    state: { ...app.state, sorts: app.sorts },
+    state: { ...app.state, sorts: app.sorts, expanded: app.expanded },
     snapshot: app.snapshot,
     ...contextActions(app)
   };
@@ -365,6 +365,11 @@ function sortTable(app, element) {
 
 const repaintSorted = (app, element, id, index) => element.closest('#drawer') ? paintDrawer(app) : repaintView(app, id, index);
 
+function expandTable(app, element) {
+  app.expanded = [...app.expanded, element.dataset.expand];
+  paintView(app);
+}
+
 const inDrawer = (app, element) => Boolean(element.closest('#drawer') && app.drawer.route);
 const actionOwner = (app, element) => inDrawer(app, element) ? DRAWERS[app.drawer.route.type] : viewModule(app);
 const runAction = (app, element) => actionOwner(app, element).actions?.[element.dataset.action]?.(element, contextOf(app));
@@ -381,6 +386,7 @@ const HANDLERS = [
   ['clear', (app, element) => commit(app, model.removeFilter(app.state, element.dataset.clear, element.dataset.value))],
   ['close', (app, element) => app.doc.getElementById(element.dataset.close)?.close()],
   ['sort', sortTable],
+  ['expand', expandTable],
   ['teammateDrawer', (app, element) => openDrawer(app, { type: 'teammate', id: element.dataset.teammateDrawer })],
   ['session', (app, element) => openDrawer(app, { type: 'session', id: element.dataset.session, back: backFrom(app, element) })],
   ['filter', filterFrom]
@@ -507,7 +513,7 @@ const streamOptions = app => ({ EventSource: app.win.EventSource, timers: browse
 const connect = app => connectStream(streamOptions(app));
 
 const services = (doc, win) => ({ api: createApi({ fetch: win.fetch.bind(win), token: metaContent(doc, 'horch-token') }), dialogs: new Dialogs(doc) });
-const freshState = win => ({ state: model.decode(win.location.search), snapshot: null, sorts: {}, pending: false, filtersMarkup: '' });
+const freshState = win => ({ state: model.decode(win.location.search), snapshot: null, sorts: {}, expanded: [], pending: false, filtersMarkup: '' });
 const loaders = () => ({ brush: { series: null, anchor: null, preview: null }, view: { controller: null, data: undefined, ready: false }, drawer: { route: null, controller: null, data: undefined } });
 const createApp = (doc, win) => ({ doc, win, ...services(doc, win), ...freshState(win), ...loaders() });
 

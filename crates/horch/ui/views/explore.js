@@ -1,5 +1,5 @@
 import { heatMap, lineChart, stackedBars } from '../charts.js';
-import { dateTime, emptyState, esc, integer, money, projectNames, title, utcDate } from '../format.js';
+import { dateTime, emptyState, esc, integer, money, percent, projectNames, title, utcDate } from '../format.js';
 import { eventQuery, invocationQuery } from '../state.js';
 import { rowFilter, sortRows, table } from '../tables.js';
 
@@ -128,9 +128,13 @@ const totalFormat = write => (value, row) => write(value, row.unpriced);
 const headColumn = (pivot, labels) => ({ label: title(pivot.rows), value: rowLabel(labels.rows) });
 const totalColumn = write => ({ label: 'Total', value: rowTotal, format: totalFormat(write) });
 
+const SHARE_TIP = 'Row cost divided by the total cost in the selection';
+const shareColumn = whole => ({ label: 'Cost share', tip: SHARE_TIP, value: row => whole > 0 ? row.total / whole : null, format: percent });
+const shareColumns = (pivot, grid) => pivot.metric === 'cost' ? [shareColumn(sum(grid.rows.map(rowTotal)))] : [];
+
 function tableColumns(pivot, grid, labels) {
   const write = writerOf(pivot.metric);
-  return [headColumn(pivot, labels), ...grid.columns.map(valueColumn(write)), totalColumn(write)];
+  return [headColumn(pivot, labels), ...grid.columns.map(valueColumn(write)), totalColumn(write), ...shareColumns(pivot, grid)];
 }
 
 const sortedRows = (grid, columns, ctx) => sortRows(grid.rows, columns, ctx.state.sorts?.pivot);

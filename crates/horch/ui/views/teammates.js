@@ -28,13 +28,14 @@ const tokenTotal = tokens => tokens ? TOKEN_CLASSES.reduce((total, name) => tota
 const keyed = rows => new Map((rows ?? []).map(row => [row.key, row]));
 const trendOf = (series, name) => series.series?.find(entry => entry.key === name)?.values ?? (series.buckets ?? []).map(() => 0);
 
-const NO_CALLS = { count: 0, share: 0, substituted: 0, refused: 0, launch_failed: 0 };
-const NO_SPEND = { cost_usd: null, unpriced_events: 0, cost_per_done: null, cache_hit: null, median_minutes: null };
+const NO_CALLS = { count: 0, substituted: 0, refused: 0, launch_failed: 0 };
+const NO_SPEND = { cost_usd: null, share: null, unpriced_events: 0, cost_per_done: null, cache_hit: null, median_minutes: null };
+const callsOf = row => row ? { count: row.count, substituted: row.substituted, refused: row.refused, launch_failed: row.launch_failed } : {};
 
 function leaderRow(name, { invoked, spent, trends }) {
   const spend = spent.get(name);
   const tokens = tokenTotal(spend?.tokens);
-  return { ...NO_SPEND, ...spend, ...NO_CALLS, ...invoked.get(name), name, tokens, trend: trendOf(trends, name) };
+  return { ...NO_SPEND, ...spend, ...NO_CALLS, ...callsOf(invoked.get(name)), name, tokens, trend: trendOf(trends, name) };
 }
 
 const byCount = (a, b) => b.count - a.count;
@@ -56,12 +57,12 @@ const trendCell = roster => (value, row) => sparkline(row.trend, row.name, { ros
 const leaderColumns = roster => [
   { label: 'Teammate', value: row => row.name, html: drawerButton(roster) },
   { label: 'Invocations', value: row => row.count, format: integer, bar: true },
-  { label: 'Share', value: row => row.share, format: percent },
   { label: 'Substituted', value: row => row.substituted, format: integer },
   { label: 'Refused', value: row => row.refused, format: integer },
   { label: 'Launch failed', value: row => row.launch_failed, format: integer },
   { label: 'Tokens', value: row => row.tokens, format: integer, bar: true },
   { label: 'Cost', value: row => row.cost_usd, format: costText, bar: true },
+  { label: 'Cost share', value: row => row.share, format: percent, tip: 'Teammate cost divided by the total cost in the selection' },
   { label: 'Cost / DONE', value: row => row.cost_per_done, format: money },
   { label: 'Cache hit', value: row => row.cache_hit, format: percent },
   { label: 'Median min', value: row => row.median_minutes, format: medianText },

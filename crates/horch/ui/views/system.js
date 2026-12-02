@@ -1,6 +1,6 @@
 import { tickTiming } from '../charts.js';
 import { clock, dateTime, duration, emptyState, esc, integer, milliseconds, render as join, shortDate, tipAttrs } from '../format.js';
-import { table } from '../tables.js';
+import { shownRows, table } from '../tables.js';
 
 const KIB = 1024;
 const MIB = KIB * KIB;
@@ -76,9 +76,11 @@ const UNREAD_COLUMNS = [
   { label: 'Reason', value: row => row.reason }
 ];
 
-const unreadTable = (rows, sorts) => table('unread', UNREAD_COLUMNS, rows ?? [], { sort: sorts?.unread, empty: 'No unread sessions.' });
+const UNREAD_LIMIT = 20;
+const unreadOptions = state => ({ sort: state?.sorts?.unread, empty: 'No unread sessions.', ...shownRows(state, 'unread', UNREAD_LIMIT) });
+const unreadTable = (rows, state) => table('unread', UNREAD_COLUMNS, rows ?? [], unreadOptions(state));
 const unreadInner = (server, snapshot, ctx) =>
-  head('Unread sessions', 'Sessions the collector could not read') + unreadTable(snapshot.snapshot?.unread, ctx.state?.sorts);
+  head('Unread sessions', 'Sessions the collector could not read') + unreadTable(snapshot.snapshot?.unread, ctx.state);
 
 const PARTS = [
   { name: 'ticks', tag: 'section', classes: 'card', inner: ticksInner },

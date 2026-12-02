@@ -191,3 +191,22 @@ test('live rewrites a part and its signature when the part changes', () => {
 });
 
 test('live skips a part that is not on the page', () => assert.doesNotThrow(liveOnEmptyRoot));
+
+const manyUnread = count => Array.from({ length: count }, (_, i) => ({ record_id: `rec-${String(i).padStart(3, '0')}`, role: 'opus', agent: 'claude', reason: 'gone' }));
+const unreadRows = markup => (sectionOf(markup, 'unread').split('<tbody>')[1]?.match(/<tr>/g) ?? []).length;
+const drawExpanded = (unread, expanded) => system.render(undefined, { ...context(body({}, unread)), state: { view: 'system', filters: [], sorts: {}, expanded } });
+
+test('the unread table shows 20 rows and a Show all button for 204 sessions', () => {
+  const markup = draw({}, manyUnread(204));
+  assert.equal(unreadRows(markup), 20);
+  assert.match(sectionOf(markup, 'unread'), /Showing 20 of 204 rows/);
+  assert.match(sectionOf(markup, 'unread'), /<button class="text-button" data-expand="unread">Show all 204<\/button>/);
+});
+
+test('an expanded unread table shows every row and no Show all button', () => {
+  const markup = drawExpanded(manyUnread(204), ['unread']);
+  assert.equal(unreadRows(markup), 204);
+  assert.doesNotMatch(markup, /data-expand=/);
+});
+
+test('20 unread sessions need no Show all button', () => assert.doesNotMatch(draw({}, manyUnread(20)), /data-expand=/));

@@ -402,3 +402,27 @@ test('a stream update with a new pool state rewrites the pools section', () => {
   overview.live(fakeContext({}, changed), root);
   assert.match(root.sections.get('overview-pools').outerHTML, /state-exhausted/);
 });
+
+const unreadNote = (i, reason) => ({ record_id: `u${i}`, role: `role-${i}`, agent: 'claude', reason });
+const manyUnread = count => Array.from({ length: count }, (_, i) => unreadNote(i, i % 2 ? 'transcript missing' : 'no session file'));
+const noticesOf = html => between(html, 'id="overview-notices"', '</section>');
+const noticeRowCount = notices => count(notices, '<tr ');
+
+test('many unread sessions give 1 notice row for each reason', () => {
+  const notices = noticesOf(renderWith(NORMAL_DATA, {}, snapshotBody({ unread: manyUnread(205) })));
+  assert.equal(noticeRowCount(notices), 2);
+  assert.match(notices, /103 sessions/);
+  assert.match(notices, /102 sessions/);
+  assert.match(notices, /Unread sessions/);
+});
+
+test('a grouped unread notice opens the System view', () => {
+  const notices = noticesOf(renderWith(NORMAL_DATA, {}, snapshotBody({ unread: manyUnread(4) })));
+  assert.match(notices, /<tr data-row="view" data-view="system" tabindex="0" aria-label="Open the System view for 2 unread sessions"/);
+  assert.doesNotMatch(notices, /data-session=/);
+});
+
+test('a grouped unread notice shows the newest known last event', () => {
+  const unread = [unreadNote(1, 'gone'), { ...unreadNote(2, 'gone'), record_id: 'r1' }];
+  assert.match(noticesOf(renderWith(NORMAL_DATA, {}, snapshotBody({ unread }))), /17:59/);
+});

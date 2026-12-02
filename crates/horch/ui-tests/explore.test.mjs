@@ -194,6 +194,18 @@ test('the table has 1 column per bucket and a total column with the unpriced mar
   assert.match(html, /data-sort="pivot"/);
 });
 
+test('the cost table has a cost share column of each row total', async () => {
+  const html = await renderWith('?view=explore&metric=cost&rows=teammate&cols=bucket&bucket=all', { breakdown: SINGLE });
+  assert.match(html, />Cost share</);
+  assert.match(html, />45\.2%</);
+  assert.match(html, />54\.8%</);
+});
+
+test('a token table has no cost share column', async () => {
+  const html = await renderWith('?view=explore&metric=tokens&rows=teammate&cols=bucket&bucket=all', { breakdown: SINGLE });
+  assert.doesNotMatch(html, /Cost share/);
+});
+
 test('the 2-key table fills a missing cell with 0 and sums the total', async () => {
   const html = await renderWith('?view=explore&metric=cost&rows=teammate&cols=project', { breakdown: PAIR });
   assert.match(html, /\$3\.00/);

@@ -154,7 +154,15 @@ test('refused and launch failed counts and the unpriced mark reach the leaderboa
   assert.match(row, /\$12\.00\*/);
   assert.match(row, /9,550/);
   const cells = [...row.matchAll(/<td class="number">([^<]*)</g)].map(match => match[1]);
-  assert.deepEqual(cells.slice(0, 5), ['5', '55.6%', '0', '1', '1']);
+  assert.deepEqual(cells.slice(0, 4), ['5', '0', '1', '1']);
+});
+
+test('the leaderboard share is the cost share of the breakdown route', () => {
+  const markup = teammates.render(VIEW_DATA, fakeContext());
+  assert.match(markup, />Cost share</);
+  assert.doesNotMatch(markup, />Share</);
+  assert.match(rowOf(markup, 'opus'), /<td class="number">50\.0%</);
+  assert.doesNotMatch(rowOf(markup, 'opus'), /55\.6%/);
 });
 
 test('the flow chart sends a null ran_as to its outcome node', () => {

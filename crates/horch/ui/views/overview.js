@@ -2,7 +2,7 @@ import { gauge, spendCalendar, streamGraph } from '../charts.js';
 import { clock, duration, emptyState, esc, filterAttrs, integer, money, percent, projectNames, shortDate, tipAttrs, title } from '../format.js';
 import { applyPlan, livePlan, liveTable, matchesFilters } from '../live.js';
 import { brushDomain, eventQuery, invocationQuery } from '../state.js';
-import { badge, rowFilter, rowSession, table } from '../tables.js';
+import { badge, rowFilter, rowSession, shownRows, table } from '../tables.js';
 
 export const STACK_KEYS = ['teammate', 'phase', 'agent', 'project', 'plan', 'run', 'kind', 'model', 'pool', 'via', 'effort'];
 const DAY = 86400000;
@@ -10,6 +10,7 @@ const MINUTE = 60000;
 const TIME_KEYS = new Set(['date', 'hour', 'weekday']);
 const TOKEN_CLASSES = ['input', 'cache_write_5m', 'cache_write_1h', 'cache_read', 'output'];
 const DASH = '—';
+const NOTICE_LIMIT = 10;
 
 const DEFINITIONS = {
   spend: 'Cost from UTC midnight to now inside the filters.',
@@ -188,9 +189,22 @@ const unpricedNotice = row => ({
   signal: 'Unpriced model', record: `${row.model} *`, reason: `${integer(num(row.events))} event(s), ${integer(tokenCount(row.tokens))} tokens not in $`,
   at: null, attrs: rowFilter('model', row.model)
 });
-const unreadNotice = lastEvent => note => ({
+const unreadNotice = (note, lastEvent) => ({
   signal: 'Unread session', record: `${note.role} (${note.agent})`, reason: note.reason, at: lastEvent(note.record_id), attrs: rowSession(note.record_id)
 });
+
+const newer = (left, right) => !left || (right && Date.parse(right) > Date.parse(left)) ? right : left;
+const newestOf = times => times.reduce(newer, null);
+const systemRow = size => `data-row="view" data-view="system" tabindex="0" aria-label="Open the System view for ${size} unread sessions"`;
+
+const groupNotice = (notes, lastEvent) => ({
+  signal: 'Unread sessions', record: `${integer(notes.length)} sessions`, reason: notes[0].reason,
+  at: newestOf(notes.map(note => lastEvent(note.record_id))), attrs: systemRow(notes.length)
+});
+
+const reasonNotice = lastEvent => notes => notes.length > 1 ? groupNotice(notes, lastEvent) : unreadNotice(notes[0], lastEvent);
+const byReason = (groups, note) => groups.set(note.reason, [...(groups.get(note.reason) ?? []), note]);
+const unreadNotices = (unread, lastEvent) => [...unread.reduce(byReason, new Map()).values()].map(reasonNotice(lastEvent));
 const errorNotices = error => error ? [{ signal: 'Collector error', record: 'collector', reason: error, at: null }] : [];
 
 const clockOr = value => value ? clock(value) : DASH;
@@ -202,13 +216,13 @@ const NOTICE_COLUMNS = [
 ];
 
 function noticeRows(unpriced, ctx) {
-  const unread = (snapOf(ctx).unread ?? []).map(unreadNotice(lastEventOf(ctx)));
+  const unread = unreadNotices(snapOf(ctx).unread ?? [], lastEventOf(ctx));
   return [...unpriced.map(unpricedNotice), ...unread, ...errorNotices(ctx.snapshot?.server?.last_error)];
 }
 
 function noticesSection(unpriced, ctx) {
   const rows = noticeRows(unpriced, ctx);
-  const options = { sort: ctx.state.sorts?.notices, rowAttrs: row => row.attrs, empty: 'No collector notices.' };
+  const options = { sort: ctx.state.sorts?.notices, rowAttrs: row => row.attrs, empty: 'No collector notices.', ...shownRows(ctx.state, 'notices', NOTICE_LIMIT) };
   const content = `<div data-unpriced-models="${esc(JSON.stringify(unpriced))}">${table('notices', NOTICE_COLUMNS, rows, options)}</div>`;
   return section('Collector notices', content, { id: 'overview-notices', sig: signature(content) });
 }
