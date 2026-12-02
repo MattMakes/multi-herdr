@@ -28,15 +28,21 @@ const historyFrom = (ctx, from, now) => iso(Math.min(Date.parse(from), now - lon
 const refusalQuery = query => ({ ...query, mode: 'rows', filter: [...query.filter, 'outcome:refused'], limit: HISTORY_LIMIT });
 const spendQuery = (ctx, now) => ({ ...eventQuery(ctx.state, now), by: 'pool,teammate' });
 
+const historyQuery = (ctx, from, now) => ({ from: historyFrom(ctx, from, now), to: iso(now) });
+
+function fetchAll(ctx, signal, invocations, now) {
+  return Promise.all([
+    ctx.api.quotaHistory(historyQuery(ctx, invocations.from, now), signal),
+    ctx.api.invocations(refusalQuery(invocations), signal),
+    ctx.api.breakdown(spendQuery(ctx, now), signal)
+  ]);
+}
+
 async function load(ctx, signal) {
   const now = Date.now();
   const invocations = invocationQuery(ctx.state, now);
   seen.key = poolsKey(ctx);
-  const [history, refusals, spend] = await Promise.all([
-    ctx.api.quotaHistory({ from: historyFrom(ctx, invocations.from, now), to: iso(now) }, signal),
-    ctx.api.invocations(refusalQuery(invocations), signal),
-    ctx.api.breakdown(spendQuery(ctx, now), signal)
-  ]);
+  const [history, refusals, spend] = await fetchAll(ctx, signal, invocations, now);
   return { now, from: invocations.from, history, refusals, spend };
 }
 

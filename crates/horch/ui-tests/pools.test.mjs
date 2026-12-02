@@ -72,12 +72,11 @@ function recordCall(calls, name, params, signal) {
 
 const recorder = (calls, name) => recordCall.bind(null, calls, name);
 
-function postRecorder(posts, failures) {
-  return body => {
-    posts.push(body);
-    const failure = failures.shift();
-    return failure ? Promise.reject(new Error(failure)) : Promise.resolve({ ok: true });
-  };
+const answer = failure => failure ? Promise.reject(new Error(failure)) : Promise.resolve({ ok: true });
+
+function recordPost(posts, failures, body) {
+  posts.push(body);
+  return answer(failures.shift());
 }
 
 function fakeApi(calls, posts, failures) {
@@ -85,24 +84,34 @@ function fakeApi(calls, posts, failures) {
     quotaHistory: recorder(calls, 'quotaHistory'),
     invocations: recorder(calls, 'invocations'),
     breakdown: recorder(calls, 'breakdown'),
-    override: postRecorder(posts, failures)
+    override: recordPost.bind(null, posts, failures)
   };
 }
 
 const pusher = list => (...values) => list.push(values);
+const CONTEXT_DEFAULTS = { filters: [], pools: POOLS, overrides: OVERRIDES, failures: [] };
+const freshLog = () => ({ calls: [], posts: [], dialogs: [], toasts: [], refreshes: [] });
 
-function fakeContext({ filters = [], pools = POOLS, overrides = OVERRIDES, failures = [] } = {}) {
-  const log = { calls: [], posts: [], dialogs: [], toasts: [], refreshes: [] };
-  const ctx = {
-    api: fakeApi(log.calls, log.posts, failures),
-    state: { ...BASE_STATE, filters },
-    snapshot: snapshotWith(pools, overrides),
+function contextFrom(options, log) {
+  return {
+    api: fakeApi(log.calls, log.posts, [...options.failures]),
+    state: { ...BASE_STATE, filters: options.filters },
+    snapshot: snapshotWith(options.pools, options.overrides),
     openDialog: pusher(log.dialogs),
     toast: pusher(log.toasts),
     refresh: pusher(log.refreshes)
   };
-  return { ctx, log };
 }
+
+function fakeContext(options = {}) {
+  const log = freshLog();
+  return { ctx: contextFrom({ ...CONTEXT_DEFAULTS, ...options }, log), log };
+}
+
+const nameOf = call => call.name;
+const signalOf = call => call.signal;
+const isRoute = name => call => call.name === name;
+const paramsOf = (log, name) => log.calls.find(isRoute(name)).params;
 
 function assertClean(markup) {
   assert.equal(typeof markup, 'string');
@@ -121,20 +130,25 @@ function fakeField(name, value, extra = {}) {
 
 const windowValues = windows => windows.flatMap((window, i) => [[`window-${i}`, window.name], [`scope-${i}`, window.scope_model ?? '']]);
 
+const fieldOf = ([name, value]) => fakeField(name, value);
+const formFields = (values, windows) => [...windowValues(windows), ...Object.entries(values)].map(fieldOf);
+const isNamed = name => field => field.name === name;
+const fieldFinder = fields => name => fields.find(isNamed(name)) ?? null;
+const closeDialog = dialog => Object.assign(dialog, { closed: true });
+const fakeDialog = () => Object.assign({ closed: false }, { close() { closeDialog(this); } });
+const formParts = () => ({ error: { textContent: '', hidden: true }, dialog: fakeDialog(), submit: { disabled: false } });
+const partFinder = parts => selector => ({ '[data-error]': parts.error, '[type="submit"]': parts.submit })[selector] ?? null;
+const dialogFinder = parts => selector => selector === 'dialog' ? parts.dialog : null;
+
 function fakeForm(pool, values, windows = []) {
-  const fields = [...windowValues(windows), ...Object.entries(values)].map(([name, value]) => fakeField(name, value));
-  const error = { textContent: '', hidden: true };
-  const dialog = { closed: false, close() { this.closed = true; } };
-  const submit = { disabled: false };
-  const form = {
+  const parts = formParts();
+  return {
+    ...parts,
     dataset: { pool, windows: String(windows.length) },
-    error,
-    dialog,
-    elements: { namedItem: name => fields.find(field => field.name === name) ?? null },
-    querySelector: selector => ({ '[data-error]': error, '[type="submit"]': submit })[selector] ?? null,
-    closest: selector => selector === 'dialog' ? dialog : null
+    elements: { namedItem: fieldFinder(formFields(values, windows)) },
+    querySelector: partFinder(parts),
+    closest: dialogFinder(parts)
   };
-  return form;
 }
 
 const button = (pool, action) => ({ dataset: { pool, action } });
@@ -143,14 +157,14 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 test('the view loads 3 routes and passes the abort signal to each', async () => {
   const { ctx, log } = fakeContext();
   await pools.load(ctx, SIGNAL);
-  assert.deepEqual(log.calls.map(call => call.name).sort(), ['breakdown', 'invocations', 'quotaHistory']);
-  assert.deepEqual([...new Set(log.calls.map(call => call.signal))], [SIGNAL]);
+  assert.deepEqual(log.calls.map(nameOf).sort(), ['breakdown', 'invocations', 'quotaHistory']);
+  assert.deepEqual([...new Set(log.calls.map(signalOf))], [SIGNAL]);
 });
 
 test('the refusal route asks for refused rows and keeps the page filters', async () => {
   const { ctx, log } = fakeContext({ filters: [['pool', 'claude']] });
   await pools.load(ctx, SIGNAL);
-  const params = log.calls.find(call => call.name === 'invocations').params;
+  const params = paramsOf(log, 'invocations');
   assert.equal(params.mode, 'rows');
   assert.deepEqual(params.filter, ['pool:claude', 'outcome:refused']);
 });
@@ -158,23 +172,26 @@ test('the refusal route asks for refused rows and keeps the page filters', async
 test('the spend route breaks down cost by pool and teammate', async () => {
   const { ctx, log } = fakeContext();
   await pools.load(ctx, SIGNAL);
-  assert.equal(log.calls.find(call => call.name === 'breakdown').params.by, 'pool,teammate');
+  assert.equal(paramsOf(log, 'breakdown').by, 'pool,teammate');
 });
 
 test('the history route starts at the start of the longest window when that is earlier than the range', async () => {
   const { ctx, log } = fakeContext();
   const data = await pools.load(ctx, SIGNAL);
-  const params = log.calls.find(call => call.name === 'quotaHistory').params;
+  const params = paramsOf(log, 'quotaHistory');
   assert.ok(Date.parse(params.from) <= data.now - 10080 * 60000);
   assert.ok(Date.parse(params.from) <= Date.parse(data.from));
 });
 
-test('the view shows 1 card per pool and a state legend', () => {
+test('the view shows 1 card per pool', () => {
   const markup = renderPools();
   assertClean(markup);
   assert.equal(markup.split('<section class="card pool-card"').length - 1, 3);
-  for (const state of ['ok', 'tight', 'exhausted', 'cooling', 'broken', 'unknown']) assert.match(markup, new RegExp(`state-${state}`));
 });
+
+for (const state of ['ok', 'tight', 'exhausted', 'cooling', 'broken', 'unknown']) {
+  test(`the state legend shows ${state}`, () => assert.match(renderPools().split('aria-label="Pool states"')[1], new RegExp(`state-${state}`)));
+}
 
 test('the pool filter keeps only the cards of the selected pools', () => {
   const markup = renderPools({ filters: [['pool', 'codex']] });
@@ -182,10 +199,9 @@ test('the pool filter keeps only the cards of the selected pools', () => {
   assert.ok(cardOf(markup, 'codex'));
 });
 
-test('a pool card shows each unscoped and scoped window', () => {
-  const card = cardOf(renderPools(), 'claude');
-  for (const title of ['5h window', '7d window', '7d · fable window']) assert.ok(windowOf(card, title), title);
-});
+for (const title of ['5h window', '7d window', '7d · fable window']) {
+  test(`the claude card shows the ${title}`, () => assert.ok(windowOf(cardOf(renderPools(), 'claude'), title)));
+}
 
 test('a window shows its 4 stats', () => {
   const part = windowOf(cardOf(renderPools(), 'claude'), '5h window');
@@ -310,18 +326,31 @@ test('an invalid number leaves its slider alone', () => {
   assert.equal(slider.value, '40');
 });
 
-test('Save posts a set body with every window of the pool', async () => {
+const CLAUDE_VALUES = { 'used-0': '25', 'used-1': '90', 'used-2': '3', resets_at: '2026-12-04T14:00', hold: 'pinned', note: 'checked' };
+const RESET = '2026-12-04T14:00:00Z';
+const CLAUDE_BODY = {
+  action: 'set', pool: 'claude', hold: 'pinned', note: 'checked',
+  windows: [
+    { window: '5h', scope_model: null, used: 0.25, resets_at: RESET },
+    { window: '7d', scope_model: null, used: 0.9, resets_at: RESET },
+    { window: '7d', scope_model: 'fable', used: 0.03, resets_at: RESET }
+  ]
+};
+
+async function savedClaude() {
   const { ctx, log } = fakeContext();
-  const form = fakeForm('claude', { 'used-0': '25', 'used-1': '90', 'used-2': '3', resets_at: '2026-12-04T14:00', hold: 'pinned', note: 'checked' }, POOLS.claude.windows);
+  const form = fakeForm('claude', CLAUDE_VALUES, POOLS.claude.windows);
   await pools.actions.save(form, ctx);
-  assert.deepEqual(log.posts, [{
-    action: 'set', pool: 'claude', hold: 'pinned', note: 'checked',
-    windows: [
-      { window: '5h', scope_model: null, used: 0.25, resets_at: '2026-12-04T14:00:00Z' },
-      { window: '7d', scope_model: null, used: 0.9, resets_at: '2026-12-04T14:00:00Z' },
-      { window: '7d', scope_model: 'fable', used: 0.03, resets_at: '2026-12-04T14:00:00Z' }
-    ]
-  }]);
+  return { form, log };
+}
+
+test('Save posts a set body with every window of the pool', async () => {
+  const { log } = await savedClaude();
+  assert.deepEqual(log.posts, [CLAUDE_BODY]);
+});
+
+test('a successful Save closes the modal and shows a toast', async () => {
+  const { form, log } = await savedClaude();
   assert.equal(form.dialog.closed, true);
   assert.match(log.toasts[0][0], /claude/);
 });
