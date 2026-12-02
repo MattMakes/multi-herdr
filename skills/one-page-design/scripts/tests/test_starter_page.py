@@ -152,6 +152,19 @@ OLD_HORCH = """#!/bin/sh
 exit 2
 """
 
+SHELL_HORCH = """#!/bin/sh
+here="$(/usr/bin/dirname "$0")"
+echo "$@" >> "$here/horch.log"
+if [ "$1 $2" = "browser binary" ]; then echo "$here/headless-shell"; exit 0; fi
+shift 3
+exec "$@"
+"""
+
+FAILING_HORCH = """#!/bin/sh
+echo "cannot install the headless shell" >&2
+exit 1
+"""
+
 
 def write_stub(folder, name, body):
     stub = folder / name
@@ -294,6 +307,32 @@ signal.pause()
         self.assertEqual(wrapped,
                          [str(horch), "browser", "run-exclusive", "--", *argv])
         self.assertGreater(timeout, check_page.CHROME_TIMEOUT)
+
+
+class HeadlessShell(unittest.TestCase):
+    def setUp(self):
+        self.bin = stub_path(self)
+        self.chrome = write_stub(self.bin, "chrome", FAKE_CHROME)
+        self.shell = write_stub(self.bin, "headless-shell", FAKE_CHROME)
+
+    def test_horch_browser_binary_comes_before_chrome_on_path(self):
+        write_stub(self.bin, "horch", SHELL_HORCH)
+        self.assertEqual(check_page.find_chrome(), str(self.shell))
+
+    def test_a_failing_horch_keeps_the_chrome_on_path(self):
+        write_stub(self.bin, "horch", FAILING_HORCH)
+        self.assertEqual(check_page.find_chrome(), str(self.chrome))
+
+    def test_the_preview_runs_the_headless_shell_behind_run_exclusive(self):
+        write_stub(self.bin, "horch", SHELL_HORCH)
+        page = self.bin / "page.html"
+        page.write_text("<main class=sheet></main>", encoding="utf-8")
+        png = self.bin / "out.png"
+        check_page.make_preview(page, png, (17.0, 11.0))
+        calls = (self.bin / "horch.log").read_text().splitlines()
+        self.assertEqual(calls[0], "browser binary")
+        self.assertTrue(calls[1].startswith(
+            f"browser run-exclusive -- {self.shell} "), calls)
 
 
 if __name__ == "__main__":
