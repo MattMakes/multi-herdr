@@ -387,6 +387,7 @@ fn create_worktree(
     task: &Task,
     name: &str,
 ) -> Result<WorktreeRow> {
+    runs::refuse_opaque_id(name)?;
     let run = runs::get(store.conn(), &task.run_id)?;
     let root = PathBuf::from(&run.project_root);
     let base = run
