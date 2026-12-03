@@ -1,5 +1,6 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Instant;
 
 use anyhow::{Context, Result};
@@ -7,9 +8,11 @@ use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::cursor::Cursor;
+use super::invocations::{self, Invocation, InvocationTail};
 use super::readers::{self, Cursors, Located, Polled, Unreadable};
-use super::store::{self, GroupSums, Kept, Rollup, Store, Table, UnpricedRow};
-use super::timing::TickTiming;
+use super::refresh::{self, AccountWatch};
+use super::store::{self, GroupSums, Kept, Rollup, SharedTable, Store, Table, UnpricedRow};
+use super::timing::{TickSample, TickTiming};
 use super::{Event, Observation, QuotaSignal, TokenClasses, Unread};
 use crate::clock;
 use crate::execution::legacy::{Record, KIND_ORCHESTRATOR};
@@ -17,8 +20,9 @@ use crate::execution::model::ExecutionStatus;
 use crate::execution::store as execution_store;
 use crate::routing::policy::Policy;
 use crate::routing::quota::{self, Assessment, QuotaFile, QuotaView};
+use crate::routing::quota_override::{measured_history, merge_overrides, QuotaOverrides};
 use crate::routing::quota_probe::{self, ProbeBins};
-use crate::routing::snapshot::QuotaEnv;
+use crate::routing::snapshot::{self, QuotaEnv};
 use crate::usage::{self, Locations, Price};
 
 pub fn read_ledgers(state_root: &Path) -> Vec<Record> {
@@ -48,6 +52,67 @@ pub enum Probing {
     Never,
     Scheduled,
     OnDemand,
+    Forced,
+}
+
+impl Probing {
+    fn due(self, file: &QuotaFile, now: DateTime<Utc>, policy: &Policy) -> bool {
+        match self {
+            Probing::Never => false,
+            Probing::Scheduled => quota::probe_due(file, now, policy.probe_interval_min),
+            Probing::OnDemand => quota::probe_due(file, now, policy.probe_on_demand_age_min),
+            Probing::Forced => true,
+        }
+    }
+}
+
+pub const TICK_SAMPLES: usize = 180;
+
+pub type SharedHandle = Arc<RwLock<SharedState>>;
+
+#[derive(Debug)]
+pub struct SharedState {
+    pub snapshot: Arc<Snapshot>,
+    pub overrides: QuotaOverrides,
+    pub table: SharedTable,
+    pub records: Vec<Record>,
+    pub invocations: Vec<Invocation>,
+    pub invocations_complete_since: Option<String>,
+    pub tick_count: u64,
+    pub tick_samples: VecDeque<TickSample>,
+    pub last_error: Option<String>,
+    pub policy: Policy,
+}
+
+impl SharedState {
+    fn new(table: SharedTable, policy: Policy) -> SharedState {
+        SharedState {
+            snapshot: Arc::default(),
+            overrides: QuotaOverrides::default(),
+            table,
+            records: Vec::new(),
+            invocations: Vec::new(),
+            invocations_complete_since: None,
+            tick_count: 0,
+            tick_samples: VecDeque::with_capacity(TICK_SAMPLES),
+            last_error: None,
+            policy,
+        }
+    }
+
+    fn add_sample(&mut self, sample: TickSample) {
+        self.tick_count += 1;
+        if self.tick_samples.len() == TICK_SAMPLES {
+            self.tick_samples.pop_front();
+        }
+        self.tick_samples.push_back(sample);
+    }
+}
+
+struct Ticked {
+    records: Vec<Record>,
+    snapshot: Snapshot,
+    invocations: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -84,6 +149,8 @@ pub struct LiveRow {
     pub pool: String,
     #[serde(default)]
     pub pool_state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -156,6 +223,13 @@ pub struct Collector {
     pub print_timing: bool,
     snapshot_hash: Option<u64>,
     tidied_at: Option<DateTime<Utc>>,
+    accounts: AccountWatch,
+    started: bool,
+    invocations: InvocationTail,
+    invocations_complete_since: Option<String>,
+    invocations_started: bool,
+    overrides: QuotaOverrides,
+    shared: SharedHandle,
 }
 
 impl Collector {
@@ -202,6 +276,11 @@ impl Collector {
         let mut c = c.with_faults(&ctx.settings.faults);
         c.task_ledger = Some(ctx.paths.ledger_db.clone());
         c.session_db = execution_store::session_db(&ctx.paths);
+        c.accounts = AccountWatch::new(
+            &c.loc.home,
+            ctx.inherited.claude_config_dir.as_deref(),
+            ctx.inherited.codex_home.as_deref(),
+        );
         use crate::runtime::EnvSource;
         c.print_timing = crate::runtime::ProcessEnv
             .var("HORCH_TELEMETRY_TIMING")
@@ -222,6 +301,8 @@ impl Collector {
         let dir = super::dir(state_root);
         let store = Store::open(&dir, now, policy.retention_days)?;
         let cursors = store::load_cursors(&dir);
+        let accounts = AccountWatch::new(&loc.home, None, None);
+        let shared = SharedState::new(store.shared_table(), policy.clone());
         Ok(Collector {
             state_root: state_root.to_path_buf(),
             bins: ProbeBins {
@@ -254,7 +335,69 @@ impl Collector {
             print_timing: false,
             snapshot_hash: None,
             tidied_at: None,
+            accounts,
+            started: false,
+            invocations: InvocationTail::default(),
+            invocations_complete_since: None,
+            invocations_started: false,
+            overrides: QuotaOverrides::default(),
+            shared: Arc::new(RwLock::new(shared)),
         })
+    }
+
+    pub fn shared(&self) -> SharedHandle {
+        Arc::clone(&self.shared)
+    }
+
+    pub fn invocations(&self) -> &[Invocation] {
+        self.invocations.rows()
+    }
+
+    pub fn invocations_complete_since(&self) -> Option<&str> {
+        self.invocations_complete_since.as_deref()
+    }
+
+    pub fn invocations_between(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> Vec<Invocation> {
+        match self.invocations.since() {
+            Some(since) if from >= since => (self.invocations.rows().iter())
+                .filter(|r| clock::parse(&r.ts).is_some_and(|t| from <= t && t <= to))
+                .cloned()
+                .collect(),
+            _ => invocations::read_between(&self.state_root, from, to),
+        }
+    }
+
+    fn holds_lock(&self) -> bool {
+        matches!(
+            super::lock::holder(&self.state_root),
+            super::lock::Holder::Live(info) if info.pid == std::process::id()
+        )
+    }
+
+    fn start_up(&mut self, records: &[Record], now: DateTime<Utc>) {
+        if self.holds_lock() {
+            if let Err(e) = invocations::prune(&self.state_root, now) {
+                eprintln!("horch: warning: could not prune invocations: {e:#}");
+            }
+            if let Err(e) = snapshot::prune_quota_history(&self.state_root, now) {
+                eprintln!("horch: warning: could not prune the quota history: {e:#}");
+            }
+            let days = self.policy.retention_days;
+            if let Err(e) = invocations::backfill(&self.state_root, records, now, days) {
+                eprintln!("horch: warning: could not backfill invocations: {e:#}");
+            }
+        }
+        self.invocations_complete_since =
+            invocations::read_backfill(&self.state_root).map(|m| m.complete_since);
+    }
+
+    fn tick_invocations(&mut self, records: &[Record], now: DateTime<Utc>) -> bool {
+        let first = !self.invocations_started;
+        if first {
+            self.invocations_started = true;
+            self.start_up(records, now);
+        }
+        self.invocations.tick(&self.state_root, now) || first
     }
 
     pub(crate) fn with_faults(mut self, faults: &crate::runtime::Faults) -> Collector {
@@ -280,11 +423,11 @@ impl Collector {
     }
 
     pub fn project_rollups(&self, project: &str, now: DateTime<Utc>) -> BTreeMap<String, Rollup> {
-        let index = &self.store.table;
+        let index = &*self.store.table();
         let records = self.merged();
         let mut fold = RollupFold::new(index, &done_ids(&records), now);
         if let Some(id) = index.names.get(project) {
-            let mine: Vec<bool> = index.rows.iter().map(|r| r.groups[3] == id).collect();
+            let mine: Vec<bool> = index.rows.iter().map(|r| r.project() == id).collect();
             for e in index.kept.iter().filter(|e| mine[e.row as usize]) {
                 fold.add(e);
             }
@@ -308,21 +451,75 @@ impl Collector {
     }
 
     pub fn tick(&mut self, now: DateTime<Utc>) -> Result<Snapshot> {
+        self.tick_with_probe(now, false)
+    }
+
+    pub fn tick_with_probe(&mut self, now: DateTime<Utc>, force_probe: bool) -> Result<Snapshot> {
         self.timing = TickTiming::default();
         let start = Instant::now();
-        self.refresh_ledgers();
-        let merged = self.merged();
-        let records: Vec<&Record> = merged.iter().collect();
-        self.timing.lap("ledgers", start);
-        let snapshot = self.tick_on(&records, now);
+        let ticked = self.tick_steps(now, force_probe);
         self.timing.total = start.elapsed();
         if self.print_timing {
             eprintln!("{}", self.timing.line());
         }
-        snapshot
+        self.publish(now, ticked)
     }
 
-    fn tick_on(&mut self, records: &[&Record], now: DateTime<Utc>) -> Result<Snapshot> {
+    fn tick_steps(&mut self, now: DateTime<Utc>, force_probe: bool) -> Result<Ticked> {
+        let start = Instant::now();
+        self.refresh_ledgers();
+        let merged = self.merged();
+        let at = self.timing.lap("ledgers", start);
+        let invocations = self.tick_invocations(&merged, now);
+        self.timing.lap("invocations", at);
+        let records: Vec<&Record> = merged.iter().collect();
+        let probing = if force_probe {
+            Probing::Forced
+        } else {
+            self.probing
+        };
+        let snapshot = self.tick_on(&records, now, probing)?;
+        Ok(Ticked {
+            records: merged,
+            snapshot,
+            invocations,
+        })
+    }
+
+    fn publish(&mut self, now: DateTime<Utc>, ticked: Result<Ticked>) -> Result<Snapshot> {
+        let sample = self.timing.sample(clock::stamp(now));
+        let ticked = match ticked {
+            Ok(t) => t,
+            Err(e) => {
+                let mut shared = self.shared.write().unwrap_or_else(PoisonError::into_inner);
+                shared.add_sample(sample);
+                shared.last_error = Some(format!("{e:#}"));
+                return Err(e);
+            }
+        };
+        let snapshot = Arc::new(ticked.snapshot.clone());
+        let rows = ticked.invocations.then(|| self.invocations.rows().to_vec());
+        let since = self.invocations_complete_since.clone();
+        let overrides = std::mem::take(&mut self.overrides);
+        let mut shared = self.shared.write().unwrap_or_else(PoisonError::into_inner);
+        shared.add_sample(sample);
+        shared.last_error = None;
+        shared.snapshot = snapshot;
+        shared.records = ticked.records;
+        if let Some(rows) = rows {
+            shared.invocations = rows;
+        }
+        shared.invocations_complete_since = since;
+        shared.overrides = overrides;
+        Ok(ticked.snapshot)
+    }
+
+    fn tick_on(
+        &mut self,
+        records: &[&Record],
+        now: DateTime<Utc>,
+        probing: Probing,
+    ) -> Result<Snapshot> {
         let oldest = clock::stamp(now - Duration::days(self.policy.retention_days));
         self.store.advance(now);
         let batch = self.batch.max(1);
@@ -341,11 +538,11 @@ impl Collector {
         self.store_batch(pass.pending, pass.moved.then_some(true))?;
 
         let at = Instant::now();
-        let quota = self.update_quota(now, &pass.signals)?;
+        let quota = self.update_quota(now, &pass.signals, probing)?;
         let at = self.timing.lap("quota", at);
         let snapshot = build_indexed(
             records,
-            &self.store.table,
+            &self.store.table(),
             quota,
             pass.unread,
             now,
@@ -547,17 +744,33 @@ impl Collector {
         changed
     }
 
-    fn update_quota(&mut self, now: DateTime<Utc>, signals: &[QuotaSignal]) -> Result<QuotaView> {
-        match &self.quota_env.quota_file {
-            Some(p) => {
-                let file = QuotaFile::load(&self.state_root, Some(p))?;
-                Ok(QuotaView::new(file, now, self.policy.clone(), true))
-            }
-            None => self.merged_quota(now, signals),
-        }
+    fn update_quota(
+        &mut self,
+        now: DateTime<Utc>,
+        signals: &[QuotaSignal],
+        probing: Probing,
+    ) -> Result<QuotaView> {
+        let fixed = self.quota_env.quota_file.clone();
+        let file = match &fixed {
+            Some(p) => QuotaFile::load(&self.state_root, Some(p))?,
+            None => self.merged_quota(now, signals, probing)?,
+        };
+        self.overrides = QuotaOverrides::load(&self.state_root)?;
+        let merged = merge_overrides(&file, &self.overrides, now);
+        Ok(QuotaView::new(
+            merged,
+            now,
+            self.policy.clone(),
+            fixed.is_some(),
+        ))
     }
 
-    fn merged_quota(&mut self, now: DateTime<Utc>, signals: &[QuotaSignal]) -> Result<QuotaView> {
+    fn merged_quota(
+        &mut self,
+        now: DateTime<Utc>,
+        signals: &[QuotaSignal],
+        probing: Probing,
+    ) -> Result<QuotaFile> {
         let path = quota::quota_path(&self.state_root);
         let on_disk = path
             .is_file()
@@ -565,12 +778,11 @@ impl Collector {
             .flatten();
         let mut file = on_disk.clone().unwrap_or_default();
         file.apply_signals(signals, &self.policy);
-        let due = match self.probing {
-            Probing::Never => false,
-            Probing::Scheduled => quota::probe_due(&file, now, self.policy.probe_interval_min),
-            Probing::OnDemand => quota::probe_due(&file, now, self.policy.probe_on_demand_age_min),
+        let requests = match self.probing {
+            Probing::Never => Vec::new(),
+            _ => refresh::pending(&self.state_root),
         };
-        if due {
+        if self.probe_wanted(&file, now, probing, !requests.is_empty()) {
             quota_probe::probe_all(
                 &mut file,
                 &self.bins,
@@ -584,8 +796,45 @@ impl Collector {
             file.write(&self.state_root, now, &self.policy)?;
             let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
             self.timing.wrote("quota", bytes);
+            self.log_quota_change(on_disk.as_ref(), next, now)?;
         }
-        Ok(QuotaView::new(file, now, self.policy.clone(), false))
+        refresh::clear(&requests);
+        Ok(file)
+    }
+
+    fn log_quota_change(
+        &mut self,
+        prior: Option<&QuotaFile>,
+        next: QuotaFile,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        let view = QuotaView::new(next, now, self.policy.clone(), false);
+        let lines = measured_history(prior, &view);
+        if lines.is_empty() {
+            return Ok(());
+        }
+        let path = snapshot::quota_history_path(&self.state_root, &clock::stamp(now)[..7]);
+        let size = || std::fs::metadata(&path).map_or(0, |m| m.len());
+        let before = size();
+        snapshot::append_quota_history(&self.state_root, &lines)?;
+        self.timing.wrote("history", size().saturating_sub(before));
+        Ok(())
+    }
+
+    fn probe_wanted(
+        &mut self,
+        file: &QuotaFile,
+        now: DateTime<Utc>,
+        probing: Probing,
+        requested: bool,
+    ) -> bool {
+        let aged = probing.due(file, now, &self.policy);
+        if self.probing != Probing::Scheduled {
+            return aged || requested;
+        }
+        let first = !std::mem::replace(&mut self.started, true);
+        let account = self.accounts.changed();
+        aged || requested || first || account || file.has_passed_reset(now)
     }
 }
 
@@ -824,6 +1073,7 @@ pub(crate) fn event_for(r: &Record, u: super::RawUsage, prices: &BTreeMap<String
         tokens: u.tokens,
         cost_usd,
         harness_cost: u.harness_cost,
+        run: r.run.clone(),
     }
 }
 
@@ -902,7 +1152,7 @@ impl<'t> RollupFold<'t> {
             }
             self.row_tokens[w * rows + row].add(&e.tokens);
             self.row_seen[w * rows + row] = true;
-            for (g, key) in r.groups.iter().enumerate() {
+            for (g, key) in r.groups().iter().enumerate() {
                 let at = (w * store::GROUPS.len() + g) * names + *key as usize;
                 let c = &mut self.costs[at];
                 c.0 += cost;
@@ -927,7 +1177,7 @@ impl<'t> RollupFold<'t> {
                 if !self.row_seen[w * rows + row] {
                     continue;
                 }
-                for (g, key) in r.groups.iter().enumerate() {
+                for (g, key) in r.groups().iter().enumerate() {
                     let (tokens, recs) = groups[g].entry(*key).or_default();
                     tokens.add(&self.row_tokens[w * rows + row]);
                     recs.insert(r.record);
@@ -1058,7 +1308,7 @@ fn fold_events<'e>(
     let is_orch: Vec<bool> = index
         .rows
         .iter()
-        .map(|r| &*index.names.names[r.groups[5] as usize] == KIND_ORCHESTRATOR)
+        .map(|r| &*index.names.names[r.kind() as usize] == KIND_ORCHESTRATOR)
         .collect();
     for e in &index.kept {
         let row = e.row as usize;
@@ -1151,6 +1401,7 @@ fn live_row(r: &Record, a: Option<&Acc>, idle: bool, assessment: Assessment) -> 
         idle,
         pool: assessment.pool,
         pool_state: assessment.state.as_str().to_string(),
+        run: r.run.clone(),
     }
 }
 
@@ -1214,6 +1465,7 @@ mod tests {
                     },
                     cost_usd: (rng.below(6) > 0).then(|| rng.below(1_000_000) as f64 / 7e6),
                     harness_cost: None,
+                    run: None,
                 }
             })
             .collect()
@@ -1348,11 +1600,11 @@ mod tests {
                 order.extend(by_day);
             }
             let fresh = |events: &[Event]| snapshot(&records, &Table::from_events(events));
-            assert_eq!(snapshot(&records, &store.table), fresh(&order));
+            assert_eq!(snapshot(&records, &store.table()), fresh(&order));
             let reopened = Store::open(tmp.path(), now(), 35).unwrap();
             assert_eq!(reopened.len(), events.len());
             let on_disk = store::read_all(tmp.path());
-            assert_eq!(snapshot(&records, &reopened.table), fresh(&on_disk));
+            assert_eq!(snapshot(&records, &reopened.table()), fresh(&on_disk));
         });
     }
 

@@ -358,8 +358,8 @@ sandbox:
 #                    the unsandboxed `horch worker` parent serves, and sets
 #                    HORCH_REPORT_SOCKET. In the pane only `horch ledger
 #                    progress`, `horch tell <report target>` (the
-#                    orchestrator) and `horch done` work; horch refuses every
-#                    other command. The parent sets the role and record, not
+#                    orchestrator), `horch message <file>` and `horch done`
+#                    work; horch refuses every other command. The parent sets the role and record, not
 #                    the pane. For a role that reads hostile text (see
 #                    intake-auditor.md and
 #                    docs/security/sandboxed-pane-horch-access.md).

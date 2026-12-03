@@ -25,6 +25,7 @@ pub struct PageTracker {
     committed: bool,
     current_loader: String,
     statuses: HashMap<String, u16>,
+    cache_refusals: HashMap<String, Vec<String>>,
     child_frames: HashSet<String>,
 }
 
@@ -169,6 +170,7 @@ impl PageTracker {
                     self.activity += 1;
                 }
             }
+            "Page.backForwardCacheNotUsed" => self.record_cache_refusal(params),
             "Page.frameNavigated" => self.frame_navigated(params),
             "Page.navigatedWithinDocument" => {
                 if text("/frameId") == Some(self.main_frame.as_str()) {
@@ -272,6 +274,27 @@ impl PageTracker {
             self.navigation_status = Some(status);
         }
         self.statuses.insert(loader, status);
+    }
+
+    fn record_cache_refusal(&mut self, params: &Value) {
+        let Some(loader) = params["loaderId"].as_str() else {
+            return;
+        };
+        let reasons = params["notRestoredExplanations"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|explanation| explanation["reason"].as_str())
+            .map(str::to_string)
+            .collect();
+        self.cache_refusals.insert(loader.to_string(), reasons);
+    }
+
+    pub fn not_restored(&self) -> Vec<String> {
+        self.cache_refusals
+            .get(&self.current_loader)
+            .cloned()
+            .unwrap_or_default()
     }
 
     pub fn downloads_json(&self) -> Value {

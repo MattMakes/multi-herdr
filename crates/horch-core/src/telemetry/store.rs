@@ -1,23 +1,39 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
+use super::query::session_span;
 use super::readers::Cursors;
 use super::{Event, TokenClasses};
+use crate::clock;
+use crate::execution::legacy::Record;
+use crate::routing::quota;
 use crate::usage::{self, Price};
 
 pub type Key = (String, String, String);
+
+pub type SharedTable = Arc<RwLock<Table>>;
+
+pub fn read_table(table: &SharedTable) -> RwLockReadGuard<'_, Table> {
+    table.read().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn write_table(table: &SharedTable) -> RwLockWriteGuard<'_, Table> {
+    table.write().unwrap_or_else(PoisonError::into_inner)
+}
 
 #[derive(Debug, Default)]
 pub struct Store {
     dir: PathBuf,
     keys: HashSet<(u32, u32, Box<str>)>,
+    agents: Interner,
     sessions: Interner,
-    pub(crate) table: Table,
+    table: SharedTable,
     pub bytes_written: u64,
     retention_days: i64,
     oldest: String,
@@ -51,9 +67,91 @@ impl Interner {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct Row {
+pub struct Row {
     pub record: u32,
-    pub groups: [u32; 6],
+    pub(crate) dims: [u32; 12],
+}
+
+impl Row {
+    fn intern(e: &Event, names: &mut Interner) -> Row {
+        Row {
+            record: names.id(&e.record_id),
+            dims: [
+                &e.teammate,
+                e.via.as_deref().unwrap_or("-"),
+                e.phase.as_deref().unwrap_or("-"),
+                &e.agent,
+                &e.model,
+                e.effort.as_deref().unwrap_or("-"),
+                e.project.as_deref().unwrap_or("-"),
+                e.plan.as_deref().unwrap_or("-"),
+                e.run.as_deref().unwrap_or("-"),
+                &e.kind,
+                quota::pool_for(&e.agent, &e.model),
+                &e.role,
+            ]
+            .map(|name| names.id(name)),
+        }
+    }
+
+    pub fn teammate(&self) -> u32 {
+        self.dims[0]
+    }
+
+    pub fn via(&self) -> u32 {
+        self.dims[1]
+    }
+
+    pub fn phase(&self) -> u32 {
+        self.dims[2]
+    }
+
+    pub fn agent(&self) -> u32 {
+        self.dims[3]
+    }
+
+    pub fn model(&self) -> u32 {
+        self.dims[4]
+    }
+
+    pub fn effort(&self) -> u32 {
+        self.dims[5]
+    }
+
+    pub fn project(&self) -> u32 {
+        self.dims[6]
+    }
+
+    pub fn plan(&self) -> u32 {
+        self.dims[7]
+    }
+
+    pub fn run(&self) -> u32 {
+        self.dims[8]
+    }
+
+    pub fn kind(&self) -> u32 {
+        self.dims[9]
+    }
+
+    pub fn pool(&self) -> u32 {
+        self.dims[10]
+    }
+
+    pub fn role(&self) -> u32 {
+        self.dims[11]
+    }
+
+    pub(crate) fn groups(&self) -> [u32; GROUPS.len()] {
+        [
+            self.teammate(),
+            self.phase(),
+            self.agent(),
+            self.project(),
+            self.plan(),
+            self.kind(),
+        ]
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -67,15 +165,16 @@ pub(crate) struct Kept {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct Table {
-    pub kept: Vec<Kept>,
-    pub rows: Vec<Row>,
+pub struct Table {
+    pub(crate) kept: Vec<Kept>,
+    pub(crate) rows: Vec<Row>,
     row_ids: HashMap<Row, u32>,
-    pub names: Interner,
+    pub(crate) names: Interner,
+    earliest: Option<Box<str>>,
 }
 
 impl Table {
-    pub(crate) fn from_events<'a>(events: impl IntoIterator<Item = &'a Event>) -> Table {
+    pub fn from_events<'a>(events: impl IntoIterator<Item = &'a Event>) -> Table {
         let mut t = Table::default();
         for e in events {
             t.push(e);
@@ -83,11 +182,28 @@ impl Table {
         t
     }
 
+    pub fn len(&self) -> usize {
+        self.kept.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.kept.is_empty()
+    }
+
+    pub fn earliest(&self) -> Option<&str> {
+        self.earliest.as_deref()
+    }
+
+    fn note_earliest(&mut self, ts: &str) {
+        let earlier = self.earliest.as_deref().is_none_or(|e| ts < e);
+        if earlier && clock::parse(ts).is_some() {
+            self.earliest = Some(ts.into());
+        }
+    }
+
     pub(crate) fn push(&mut self, e: &Event) {
-        let row = Row {
-            record: self.names.id(&e.record_id),
-            groups: GROUPS.map(|g| self.names.id(group_key(e, g))),
-        };
+        self.note_earliest(&e.ts);
+        let row = Row::intern(e, &mut self.names);
         let next = self.rows.len() as u32;
         let id = *self.row_ids.entry(row).or_insert(next);
         if id == next {
@@ -127,7 +243,7 @@ fn replace_private_with(path: &Path, bytes: &[u8], sync: bool) -> std::io::Resul
     std::fs::rename(&tmp, path)
 }
 
-fn private_options() -> std::fs::OpenOptions {
+pub(crate) fn private_options() -> std::fs::OpenOptions {
     #[allow(unused_mut)]
     let mut o = std::fs::OpenOptions::new();
     #[cfg(unix)]
@@ -173,6 +289,29 @@ fn event_files(dir: &Path) -> Vec<(String, PathBuf)> {
     out
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FileFacts {
+    pub count: usize,
+    pub bytes: u64,
+    pub starts_at: Option<String>,
+}
+
+pub fn event_file_facts(dir: &Path) -> FileFacts {
+    let files = event_files(dir);
+    FileFacts {
+        count: files.len(),
+        bytes: files.iter().map(|(_, path)| file_len(path)).sum(),
+        starts_at: files
+            .into_iter()
+            .map(|(date, _)| date)
+            .find(|date| clock::parse(date).is_some()),
+    }
+}
+
+fn file_len(path: &Path) -> u64 {
+    std::fs::metadata(path).map_or(0, |m| m.len())
+}
+
 fn prune_event_files(dir: &Path, oldest: &str) -> Vec<(String, PathBuf)> {
     let mut files = event_files(dir);
     files.retain(|(date, path)| {
@@ -198,14 +337,17 @@ impl Store {
         let prices = usage::builtin_prices();
         let files = prune_event_files(dir, &oldest);
         let lines: usize = files.iter().map(|(_, path)| count_lines(path)).sum();
-        store.reserve(lines + lines / 8);
+        let mut table = Table::default();
+        store.keys.reserve(lines + lines / 8);
+        table.kept.reserve_exact(lines + lines / 8);
         for (_, path) in &files {
             for_each_event(path, &prices, |event| {
                 if store.insert_key(&event) {
-                    store.table.push(&event);
+                    table.push(&event);
                 }
             });
         }
+        store.table = Arc::new(RwLock::new(table));
         Ok(store)
     }
 
@@ -213,26 +355,28 @@ impl Store {
         &self.dir
     }
 
+    pub fn table(&self) -> RwLockReadGuard<'_, Table> {
+        read_table(&self.table)
+    }
+
+    pub fn shared_table(&self) -> SharedTable {
+        Arc::clone(&self.table)
+    }
+
     pub fn advance(&mut self, now: DateTime<Utc>) {
         self.oldest = oldest_date(now, self.retention_days);
     }
 
-    fn reserve(&mut self, n: usize) {
-        self.keys.reserve(n);
-        self.table.kept.reserve_exact(n);
-    }
-
     pub fn len(&self) -> usize {
-        self.table.kept.len()
+        self.table().len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.table.kept.is_empty()
+        self.table().is_empty()
     }
 
     pub fn contains(&self, key: &Key) -> bool {
-        let (Some(agent), Some(session)) =
-            (self.table.names.get(&key.0), self.sessions.get(&key.1))
+        let (Some(agent), Some(session)) = (self.agents.get(&key.0), self.sessions.get(&key.1))
         else {
             return false;
         };
@@ -245,22 +389,36 @@ impl Store {
     }
 
     fn insert_key(&mut self, e: &Event) -> bool {
-        let agent = self.table.names.id(&e.agent);
+        let agent = self.agents.id(&e.agent);
         let session = self.sessions.id(&e.session_id);
         self.keys
             .insert((agent, session, e.event_id.as_str().into()))
     }
 
     pub fn append(&mut self, events: Vec<Event>) -> Result<usize> {
-        let mut n = 0;
+        let mut written = Vec::new();
         for (path, batch) in self.group_new(events) {
-            self.bytes_written += write_batch(&path, &batch)?;
-            n += batch.len();
-            for e in &batch {
-                self.table.push(e);
+            match write_batch(&path, &batch) {
+                Ok(bytes) => self.bytes_written += bytes,
+                Err(e) => {
+                    self.push_all(&written);
+                    return Err(e);
+                }
             }
+            written.extend(batch);
         }
-        Ok(n)
+        self.push_all(&written);
+        Ok(written.len())
+    }
+
+    fn push_all(&self, events: &[Event]) {
+        if events.is_empty() {
+            return;
+        }
+        let mut table = write_table(&self.table);
+        for e in events {
+            table.push(e);
+        }
     }
 
     fn group_new(&mut self, events: Vec<Event>) -> BTreeMap<PathBuf, Vec<Event>> {
@@ -339,6 +497,36 @@ pub fn read_all(dir: &Path) -> Vec<Event> {
             }
         }
     }
+    out
+}
+
+pub fn session_events(
+    dir: &Path,
+    record: &Record,
+    last_event: Option<&str>,
+    now: DateTime<Utc>,
+) -> Vec<Event> {
+    let Some((start, end)) = session_span(record, last_event, now) else {
+        return Vec::new();
+    };
+    let end = last_event
+        .and_then(clock::parse)
+        .map_or(end, |l| l.max(end));
+    let [first, last] = [start, end].map(|t| t.format("%Y-%m-%d").to_string());
+    let prices = usage::builtin_prices();
+    let mut keys = HashSet::new();
+    let mut out = Vec::new();
+    for (_, path) in event_files(dir)
+        .iter()
+        .filter(|(date, _)| (&first..=&last).contains(&date))
+    {
+        for_each_event(path, &prices, |e| {
+            if e.record_id == record.record_id && keys.insert(e.key()) {
+                out.push(e);
+            }
+        });
+    }
+    out.sort_by(|a, b| a.ts.cmp(&b.ts));
     out
 }
 
@@ -565,6 +753,7 @@ mod tests {
             },
             cost_usd: Some(cost),
             harness_cost: None,
+            run: None,
         }
     }
 
@@ -584,6 +773,71 @@ mod tests {
         assert_eq!(s.len(), 1);
         assert!(s.contains(&a.key()));
         assert!(tmp.path().join("events-2026-09-28.jsonl").is_file());
+    }
+
+    fn named_row(e: &Event) -> [String; 12] {
+        let t = Table::from_events([e]);
+        let r = t.rows[0];
+        assert_eq!(&*t.names.names[r.record as usize], e.record_id);
+        let by_accessor = [
+            r.teammate(),
+            r.via(),
+            r.phase(),
+            r.agent(),
+            r.model(),
+            r.effort(),
+            r.project(),
+            r.plan(),
+            r.run(),
+            r.kind(),
+            r.pool(),
+            r.role(),
+        ];
+        assert_eq!(by_accessor, r.dims);
+        by_accessor.map(|id| t.names.names[id as usize].to_string())
+    }
+
+    #[test]
+    fn a_row_holds_the_twelve_dimensions_of_its_event() {
+        let mut e = ev("m1", "2026-09-28T17:00:00Z", "rec", 1, 0.1);
+        e.via = Some("opus".into());
+        e.effort = Some("high".into());
+        e.plan = Some("plan".into());
+        e.run = Some("telemetry-ui".into());
+        assert_eq!(
+            named_row(&e),
+            [
+                "sonnet",
+                "opus",
+                "implementation",
+                "claude",
+                "claude-sonnet-5",
+                "high",
+                "/p",
+                "plan",
+                "telemetry-ui",
+                "worker",
+                "claude",
+                "r"
+            ]
+        );
+        (e.via, e.phase, e.effort) = (None, None, None);
+        (e.project, e.plan, e.run) = (None, None, None);
+        let row = named_row(&e);
+        for dim in [1, 2, 5, 6, 7, 8] {
+            assert_eq!(row[dim], "-", "dimension {dim}");
+        }
+    }
+
+    #[test]
+    fn events_that_differ_in_a_dimension_get_their_own_row() {
+        let a = ev("m1", "2026-09-28T17:00:00Z", "rec", 1, 0.1);
+        let mut b = a.clone();
+        b.run = Some("telemetry-ui".into());
+        let t = Table::from_events([&a, &b, &a]);
+        assert_eq!(t.rows.len(), 2);
+        let rows: Vec<u32> = t.kept.iter().map(|k| k.row).collect();
+        assert_eq!(rows, [0, 1, 0]);
     }
 
     #[test]
@@ -615,7 +869,7 @@ mod tests {
             (t.kept.iter())
                 .map(|k| {
                     let row = t.rows[k.row as usize];
-                    let groups = row.groups.map(name);
+                    let groups = row.groups().map(name);
                     let (record, model) = (name(row.record), name(k.model));
                     format!(
                         "{} {:?} {:?} {record} {groups:?} {model} {}",
@@ -624,12 +878,12 @@ mod tests {
                 })
                 .collect()
         };
-        assert_eq!(resolved(&s.table), resolved(&Table::from_events(&all)));
+        assert_eq!(resolved(&s.table()), resolved(&Table::from_events(&all)));
         assert!(all.iter().all(|e| s.contains(&e.key())));
         assert_eq!(s.keys.len(), 80);
 
         let lines = 81;
-        let (cap, at) = (s.table.kept.capacity(), s.table.kept.as_ptr());
+        let (cap, at) = (s.table().kept.capacity(), s.table().kept.as_ptr());
         assert_eq!(cap, lines + lines / 8);
         let more: Vec<Event> = (80..80 + lines / 8)
             .map(|i| {
@@ -643,7 +897,11 @@ mod tests {
             })
             .collect();
         assert_eq!(s.append(more).unwrap(), lines / 8);
-        assert_eq!(s.table.kept.as_ptr(), at, "the table moved to a new block");
+        assert_eq!(
+            s.table().kept.as_ptr(),
+            at,
+            "the table moved to a new block"
+        );
     }
 
     #[test]
@@ -827,7 +1085,7 @@ mod tests {
         assert_eq!(cost("kept"), Some(0.5), "the stored price is kept");
         assert_eq!(cost("unknown"), None, "unpriced, not $0");
         let opened = Store::open(tmp.path(), now(), 35).unwrap();
-        let costs: Vec<Option<f64>> = opened.table.kept.iter().map(|k| k.cost).collect();
+        let costs: Vec<Option<f64>> = opened.table().kept.iter().map(|k| k.cost).collect();
         assert_eq!(costs, vec![want, Some(0.5), None]);
     }
 

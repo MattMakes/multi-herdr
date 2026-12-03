@@ -94,6 +94,7 @@ const REPO_ORIGINAL: &[&str] = &[
     "video-render",
     "video-storyboard",
     "video-webgl",
+    "web-platform-guides",
 ];
 
 const PHASES: [Option<Phase>; 5] = [
@@ -446,6 +447,7 @@ const EXEMPT_FROM_TEXT_ONLY: &[&str] = &[
     "blender-time-of-day",
     "blender-video-editing",
     "blender-weather-fx",
+    "design-system",
     "hark",
     "incremental-game-design",
     "one-page-design",
@@ -460,6 +462,7 @@ const EXEMPT_FROM_TEXT_ONLY: &[&str] = &[
     "video-qa",
     "video-render",
     "video-storyboard",
+    "web-platform-guides",
 ];
 
 const EXEMPT_FILES: &[&str] = &[

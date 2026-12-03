@@ -1,13 +1,16 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, ensure, Result};
 use horch_core::execution::store::ExecutionStore;
 use horch_core::runtime::RuntimeContext;
+use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::{Actor, EventKind, RunStatus, WorkerKind};
+use horch_core::taskledger::prestage::{self, Prestaged};
 use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::util::{self, About};
 use horch_core::taskledger::workers::{self, NewWorker};
-use horch_core::taskledger::{self, Store};
+use horch_core::taskledger::{self, tasks, Store};
+use horch_core::telemetry::invocations::InvokedBy;
 
 use super::spawn::SpawnArgs;
 use super::taskledger::{project_root, RunArg};
@@ -16,8 +19,11 @@ pub const CLAIM_TASK: &str = "Run horch ledger claim. Read the ticket file it pr
 
 pub const CLAIM_TARGET_ENV: &str = "HORCH_CLAIM_TARGET";
 
+const INVOKED_BY_ENV: &str = "HORCH_INVOKED_BY";
+
 pub struct LedgerSpawn {
     store: std::cell::RefCell<Store>,
+    prestaged: std::cell::RefCell<Option<(Git, Prestaged)>>,
     pub run: Run,
     pub worker_id: String,
 }
@@ -48,6 +54,7 @@ pub fn prepare(
     }
     Ok(Some(LedgerSpawn {
         store: std::cell::RefCell::new(store),
+        prestaged: std::cell::RefCell::new(None),
         run,
         worker_id: id,
     }))
@@ -217,6 +224,22 @@ fn claim_target() -> Option<String> {
         .filter(|v| !v.trim().is_empty())
 }
 
+pub(super) fn known_task(ctx: &RuntimeContext, args: &SpawnArgs) -> Option<String> {
+    task_of(ctx, args.replaces.as_deref(), claim_target())
+}
+
+fn task_of(ctx: &RuntimeContext, replaces: Option<&str>, target: Option<String>) -> Option<String> {
+    if replaces.is_none() && target.is_none() {
+        return None;
+    }
+    let store = taskledger::open_existing_read_only(ctx).ok()??;
+    let task = target.or_else(|| {
+        let prev = workers::find(store.conn(), replaces?).ok()??;
+        prev.task_id.or(prev.target_task_id)
+    })?;
+    tasks::get(store.conn(), &task).ok().map(|t| t.short())
+}
+
 fn ensure_active(run: &Run) -> Result<()> {
     ensure!(
         run.status == RunStatus::Active.as_str(),
@@ -281,6 +304,28 @@ impl LedgerSpawn {
         if let Err(e) = r {
             eprintln!("horch spawn: the task ledger did not record the failed start: {e:#}");
         }
+        if let Some((git, staged)) = self.prestaged.borrow_mut().take() {
+            let released = prestage::release(&mut self.store.borrow_mut(), &git, &staged);
+            if let Err(e) = released {
+                eprintln!(
+                    "horch spawn: worktree {} stays for its task: {e:#}",
+                    staged.path.display()
+                );
+            }
+        }
+    }
+
+    pub fn prestage_worktree(&self, ctx: &RuntimeContext) -> Result<Option<PathBuf>> {
+        let git = Git::new(&ctx.bins.harness.git);
+        let staged = prestage::prestage(
+            &mut self.store.borrow_mut(),
+            &git,
+            &self.worker_id,
+            &|task| super::taskledger::slug(&task.title),
+        )?;
+        let path = staged.as_ref().map(|s| s.path.clone());
+        *self.prestaged.borrow_mut() = staged.map(|s| (git, s));
+        Ok(path)
     }
 }
 
@@ -306,12 +351,7 @@ impl SpawnReviewer for CliSpawn {
             Ok(exe) => exe,
             Err(e) => return ReviewSpawn::Failed(format!("finding the horch binary: {e}")),
         };
-        let out = std::process::Command::new(exe)
-            .args(["spawn", persona, "--run", &run.slug])
-            .env(CLAIM_TARGET_ENV, task_id)
-            .stdin(std::process::Stdio::null())
-            .output();
-        match out {
+        match spawn_command(&exe, persona, run, task_id).output() {
             Ok(o) => spawn_outcome(
                 o.status.code(),
                 &String::from_utf8_lossy(&o.stdout),
@@ -320,6 +360,16 @@ impl SpawnReviewer for CliSpawn {
             Err(e) => ReviewSpawn::Failed(format!("starting horch spawn: {e}")),
         }
     }
+}
+
+fn spawn_command(exe: &Path, persona: &str, run: &Run, task_id: &str) -> std::process::Command {
+    let mut command = std::process::Command::new(exe);
+    command
+        .args(["spawn", persona, "--run", &run.slug])
+        .env(CLAIM_TARGET_ENV, task_id)
+        .env(INVOKED_BY_ENV, InvokedBy::HORCH)
+        .stdin(std::process::Stdio::null());
+    command
 }
 
 pub fn spawn_outcome(code: Option<i32>, stdout: &str, stderr: &str) -> ReviewSpawn {
@@ -742,6 +792,61 @@ mod trf_33_34_tests {
             run_to_join(&store, dir.path(), None, Some("w1"), &bare).unwrap(),
             Some(Some(made[0].run_id.clone()))
         );
+    }
+
+    #[test]
+    fn a_reviewer_spawn_says_that_horch_invoked_it() {
+        let (_dir, _store, made) = world(&[("r1", Some("w1"))]);
+        let command = spawn_command(Path::new("/horch"), "opus-reviewer", &made[0], "task-1");
+        let argv: Vec<_> = command.get_args().collect();
+        assert_eq!(argv, ["spawn", "opus-reviewer", "--run", "r1"]);
+        let env: std::collections::BTreeMap<_, _> = command
+            .get_envs()
+            .map(|(k, v)| (k.to_str().unwrap(), v.and_then(|v| v.to_str())))
+            .collect();
+        assert_eq!(env["HORCH_INVOKED_BY"], Some("horch"));
+        assert_eq!(env["HORCH_CLAIM_TARGET"], Some("task-1"));
+    }
+
+    #[test]
+    fn the_task_is_the_claim_target_then_the_task_of_the_replaced_worker() {
+        let (dir, mut store, made) = world(&[("r1", Some("w1"))]);
+        let ids: Vec<String> = ["alpha", "beta"]
+            .into_iter()
+            .map(|title| {
+                let task = NewTask::work(title, "tickets/a.md", "opus");
+                store
+                    .immediate(|tx| tasks::add(tx, &made[0], &task, Actor::Orchestrator))
+                    .unwrap()
+                    .task_id
+            })
+            .collect();
+        let worker = |store: &mut Store, target: Option<String>| {
+            let new = NewWorker {
+                run_id: made[0].run_id.clone(),
+                persona: "opus".into(),
+                target_task_id: target,
+                ..Default::default()
+            };
+            store.immediate(|tx| workers::insert(tx, &new)).unwrap()
+        };
+        let targeted = worker(&mut store, Some(ids[0].clone()));
+        let bare = worker(&mut store, None);
+        let db: String = store
+            .conn()
+            .query_row("SELECT file FROM pragma_database_list", [], |r| r.get(0))
+            .unwrap();
+        let env = horch_core::runtime::MapEnv::new(dir.path()).with("HORCH_LEDGER_DB", &db);
+        let ctx = RuntimeContext::from_env(&env).unwrap();
+        let task = |replaces: Option<&str>, target: Option<&String>| {
+            task_of(&ctx, replaces, target.cloned())
+        };
+        assert_eq!(task(None, Some(&ids[1])).as_deref(), Some("T-2"));
+        assert_eq!(task(Some(&targeted), Some(&ids[1])).as_deref(), Some("T-2"));
+        assert_eq!(task(Some(&targeted), None).as_deref(), Some("T-1"));
+        assert_eq!(task(Some(&bare), None), None);
+        assert_eq!(task(Some("nobody"), None), None);
+        assert_eq!(task(None, None), None);
     }
 
     #[test]

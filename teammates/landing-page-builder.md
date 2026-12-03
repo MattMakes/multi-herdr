@@ -16,7 +16,7 @@ effort: medium
 compact_window: 200000
 compact_at: 300000
 permission_mode: auto
-skills: [landing-page, ui-taste, art-direction]
+skills: [landing-page, ui-taste, art-direction, web-platform-guides]
 available_skills: [motion-gsap]
 inherit_plugins: false
 

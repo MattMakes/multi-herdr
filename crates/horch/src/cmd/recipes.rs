@@ -1,5 +1,6 @@
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Instant;
 
 use anyhow::{Context, Result};
 use horch::project::project_facts;
@@ -17,6 +18,9 @@ use horch_core::runtime::RuntimeContext;
 use horch_core::skills::{harness_support, SkillResolution};
 use horch_core::taskledger::model::{VerifyProfile, VERIFY_ENV};
 use horch_core::taskledger::orchestrator::{self, Respawn};
+use horch_core::telemetry::invocations::{
+    Invocation, InvocationMode, InvocationOutcome, InvokedBy,
+};
 use horch_core::workspace::model::{Direction, NewWorkspace};
 use horch_core::workspace::paneshell::PaneShell;
 use horch_core::workspace::PaneHost;
@@ -320,21 +324,114 @@ pub fn fleet_with(
         super::restore::warn_if_resume_on(ctx);
     }
 
+    let auto = flavor == FleetFlavor::Auto;
     let flavor = choose_flavor(ctx, flavor)?;
     warn_about_other_run_steps(ctx, &cwd, options.verify());
 
     let mut ctx = ctx.clone();
     ctx.paths.project_dir = Some(PathBuf::from(&cwd));
+    let row = fleet_invocation(&cwd, flavor, auto, options);
+    launch_recorded(&mut ctx, &herdr, flavor, options, row)
+}
 
-    let ledger = open_ledger(&ctx, &herdr)?;
-    horch_core::sweep::run_due(&ctx);
-    let start = orchestrator_start(&ctx, &cwd, flavor, options)?;
+fn launch_recorded(
+    ctx: &mut RuntimeContext,
+    herdr: &PaneHost,
+    flavor: FleetFlavor,
+    options: &FleetOptions,
+    mut row: Invocation,
+) -> Result<()> {
+    let started = Instant::now();
+    let cwd = row.project.clone().unwrap_or_default();
+    let result = launch_fleet(ctx, herdr, &cwd, flavor, options, &mut row);
+    end_fleet_invocation(&mut row, &result);
+    super::spawn::record_invocation(ctx, row, started);
+    result
+}
+
+fn fleet_invocation(
+    cwd: &str,
+    flavor: FleetFlavor,
+    auto: bool,
+    options: &FleetOptions,
+) -> Invocation {
+    let teammate = flavor.pane_kind().teammate_file().to_string();
+    let mode = InvocationMode::of(
+        options.respawn.as_ref().map(|r| r.slug.as_str()),
+        options.resume.as_deref(),
+    );
+    let by = match &options.respawn {
+        Some(_) => InvokedBy::Respawn,
+        None => InvokedBy::Operator,
+    };
+    let mut row = Invocation::new(teammate, mode, by);
+    row.project = Some(cwd.to_string());
+    row.model = Some(flavor.model().to_string());
+    if auto {
+        row.flags.push("auto_flavor".into());
+    }
+    if let Some(r) = &options.respawn {
+        row.run = Some(r.slug.clone());
+        row.workspace = Some(r.workspace_id.clone());
+        row.replaces = Some(
+            r.old_pane_id
+                .clone()
+                .unwrap_or_else(|| r.old_worker_id.clone()),
+        );
+    }
+    row
+}
+
+fn note_orchestrator_record(row: &mut Invocation, r: &Record) {
+    let pool = quota::pool_for(&r.agent, &r.model).to_string();
+    row.ran_as = Some(row.requested.clone());
+    row.agent = Some(r.agent.clone());
+    row.model = Some(r.model.clone());
+    row.effort = r.effort.clone();
+    row.phase = r.phase.map(|p| p.to_string());
+    row.pool = Some(pool.clone());
+    row.ran_pool = Some(pool);
+}
+
+fn note_orchestrator_launch(row: &mut Invocation, ledger: &SessionLedger, record_id: &str) {
+    if let Ok(r) = ledger.get(record_id) {
+        row.record_id = Some(r.record_id);
+        row.role = Some(r.role);
+        row.workspace = r.workspace_id;
+    }
+}
+
+fn end_fleet_invocation(row: &mut Invocation, result: &Result<()>) {
+    match result {
+        Ok(()) => row.outcome = InvocationOutcome::Spawned,
+        Err(e) => {
+            row.outcome = InvocationOutcome::LaunchFailed;
+            row.ran_pool = None;
+            row.reason = Some(format!("{e:#}"));
+        }
+    }
+}
+
+fn launch_fleet(
+    ctx: &mut RuntimeContext,
+    herdr: &PaneHost,
+    cwd: &str,
+    flavor: FleetFlavor,
+    options: &FleetOptions,
+    row: &mut Invocation,
+) -> Result<()> {
+    let ledger = open_ledger(ctx, herdr)?;
+    horch_core::sweep::run_due(ctx);
+    let start = orchestrator_start(ctx, cwd, flavor, options)?;
     let record_id = start.record.record_id.clone();
+    note_orchestrator_record(row, &start.record);
 
     if let Some(respawn) = &options.respawn {
         ledger.supersede_orchestrators(|ws| ws != respawn.workspace_id)?;
-        let ws = respawn_pane(&herdr, respawn)?;
-        if let Err(e) = start_orchestrator(&mut ctx, &herdr, &ws, &ledger, start) {
+        let ws = respawn_pane(herdr, respawn)?;
+        let launched = start_orchestrator(ctx, herdr, &ws, &ledger, start);
+        note_orchestrator_launch(row, &ledger, &record_id);
+        if let Err(e) = launched {
             abandon_record(&ledger, &record_id, &e);
             return Err(e);
         }
@@ -350,20 +447,23 @@ pub fn fleet_with(
     }
 
     println!("Creating fleet workspace rooted at {cwd}...");
-    let label = workspace_label(Path::new(&cwd), ctx.paths.cwd.as_deref());
-    let ws = herdr.workspace_create(&label, Some(&cwd), true)?;
-    if let Err(e) = start_orchestrator(&mut ctx, &herdr, &ws, &ledger, start) {
-        abandon_start(&herdr, &ws.workspace_id, Some((&ledger, &record_id)), &e);
+    let label = workspace_label(Path::new(cwd), ctx.paths.cwd.as_deref());
+    let ws = herdr.workspace_create(&label, Some(cwd), true)?;
+    let launched = start_orchestrator(ctx, herdr, &ws, &ledger, start);
+    note_orchestrator_launch(row, &ledger, &record_id);
+    if let Err(e) = launched {
+        abandon_start(herdr, &ws.workspace_id, Some((&ledger, &record_id)), &e);
         return Err(e);
     }
-    let ctx = &ctx;
+    let ctx: &RuntimeContext = ctx;
 
     super::delivery_probe::fleet(ctx, &ws.workspace_id, &ws.root_pane_id);
 
     start_worktree_steward(ctx, &ws);
 
-    if let Err(e) = super::telemetry::ensure(ctx, &herdr, true) {
-        println!("warning: telemetry space not started: {e:#}");
+    match super::telemetry::ensure(ctx, herdr, true) {
+        Ok(address) => println!("{}", address.line()),
+        Err(e) => println!("warning: telemetry space not started: {e:#}"),
     }
 
     if !herdr.pane_exists(&ws.root_pane_id) {
@@ -409,9 +509,16 @@ fn start_worktree_steward(ctx: &RuntimeContext, ws: &NewWorkspace) {
             return;
         }
     };
-    if let Err(e) = super::spawn::spawn(ctx, steward_spawn_args(&ws.root_pane_id, &run.slug)) {
+    let args = steward_spawn_args(&ws.root_pane_id, &run.slug);
+    if let Err(e) = super::spawn::spawn(&steward_context(ctx), args) {
         println!("warning: the worktree steward did not start: {e:#}");
     }
+}
+
+fn steward_context(ctx: &RuntimeContext) -> RuntimeContext {
+    let mut ctx = ctx.clone();
+    ctx.settings.invoked_by = Some(InvokedBy::HORCH.to_string());
+    ctx
 }
 
 const WORKTREE_STEWARD: &str = "worktree-steward";
@@ -1890,6 +1997,160 @@ mod tests {
         ] {
             assert!(first.contains(item), "{first}");
         }
+    }
+
+    #[test]
+    fn the_steward_is_spawned_by_horch() {
+        let ctx = steward_context(&test_ctx());
+        assert_eq!(ctx.settings.invoked_by.as_deref(), Some("horch"));
+    }
+
+    #[test]
+    fn a_fleet_start_is_a_fresh_invocation_of_the_operator() {
+        let options = FleetOptions::default();
+        let row = fleet_invocation("/repo", FleetFlavor::Sol, false, &options);
+        assert_eq!(row.requested, "orchestrator-codex");
+        assert_eq!(row.mode, InvocationMode::Fresh);
+        assert_eq!(row.by, InvokedBy::Operator);
+        assert_eq!(row.project.as_deref(), Some("/repo"));
+        assert_eq!((row.run, row.replaces), (None, None));
+        assert_eq!(row.flags, [""; 0]);
+        let auto = fleet_invocation("/repo", FleetFlavor::Opus, true, &options);
+        assert_eq!(auto.requested, "orchestrator");
+        assert_eq!(auto.flags, ["auto_flavor"]);
+    }
+
+    #[test]
+    fn a_fleet_resume_is_a_resume_invocation() {
+        let options = FleetOptions {
+            resume: Some("s-1".into()),
+            ..Default::default()
+        };
+        let row = fleet_invocation("/repo", FleetFlavor::Opus, false, &options);
+        assert_eq!(row.mode, InvocationMode::Resume);
+    }
+
+    #[test]
+    fn a_respawn_without_a_pane_replaces_the_old_worker() {
+        let options = FleetOptions {
+            respawn: Some(respawn(None)),
+            ..Default::default()
+        };
+        let row = fleet_invocation("/repo", FleetFlavor::Opus, false, &options);
+        assert_eq!(row.mode, InvocationMode::Replace);
+        assert_eq!(row.by, InvokedBy::Respawn);
+        assert_eq!(row.run.as_deref(), Some("r1"));
+        assert_eq!(row.replaces.as_deref(), Some("w-old"));
+    }
+
+    fn launch(respawn: Option<Respawn>, herdr_cases: &str) -> (Result<()>, Invocation) {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("herdr");
+        let script = format!(
+            "#!/bin/sh\ncase \"$*\" in\n{herdr_cases}\n\
+             'workspace close '*) echo '{{}}' ;;\nwarm*) ;;\n*) exit 1 ;;\nesac\n"
+        );
+        assert!(crate::test_support::write_warmed(&bin, &script, &["warm"])
+            .status
+            .success());
+        let path = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+        let env = horch_core::runtime::MapEnv::new(dir.path())
+            .with_exe("/opt/horch/bin/horch")
+            .with("HOME", &path("home"))
+            .with("HORCH_STATE_DIR", &path("state"))
+            .with("HORCH_DATA_DIR", &path("data"))
+            .with("HORCH_LEDGER_DB", &path("ledger.sqlite3"))
+            .with("HORCH_PROJECT_DIR", &path("repo"))
+            .with("HORCH_HERDR_BIN", &path("herdr"))
+            .with("HORCH_CODEX_BIN", &path("no-codex"))
+            .with("HORCH_FAULT", "delivery-probe-ms:100");
+        let mut ctx = RuntimeContext::from_env(&env).unwrap();
+        let cwd = path("repo");
+        std::fs::create_dir(&cwd).unwrap();
+        let options = FleetOptions {
+            respawn,
+            ..Default::default()
+        };
+        let host = PaneHost::herdr_bin(bin);
+        let row = fleet_invocation(&cwd, FleetFlavor::Opus, false, &options);
+        let result = launch_recorded(&mut ctx, &host, FleetFlavor::Opus, &options, row);
+        (result, only_invocation(&ctx))
+    }
+
+    fn only_invocation(ctx: &RuntimeContext) -> Invocation {
+        let dir = ctx.paths.state_root.join("telemetry");
+        let text: String = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|f| f.unwrap().path())
+            .filter(|p| p.to_string_lossy().contains("/invocations-"))
+            .map(|p| std::fs::read_to_string(p).unwrap())
+            .collect();
+        assert_eq!(text.lines().count(), 1, "{text}");
+        serde_json::from_str(&text).unwrap()
+    }
+
+    const OLD_PANE: &str = r#"'pane get p1') echo '{"result":{"pane":{"pane_id":"p1"}}}' ;;"#;
+    const NEW_SPACE: &str = r#"'workspace create '*) echo '{"result":{"workspace":{"workspace_id":"w5"},"root_pane":{"pane_id":"p5"}}}' ;;"#;
+
+    #[test]
+    fn a_respawn_records_1_spawned_row_of_its_run() {
+        let cases = format!("{OLD_PANE}\n'pane run '*) ;;");
+        let (result, row) = launch(Some(respawn(Some("p1"))), &cases);
+        result.unwrap();
+        assert_eq!(row.outcome, InvocationOutcome::Spawned);
+        assert_eq!(row.ran_as.as_deref(), Some("orchestrator"));
+        assert_eq!(row.replaces.as_deref(), Some("p1"));
+        assert_eq!(row.workspace.as_deref(), Some("w1"));
+        assert_eq!(row.agent.as_deref(), Some("claude"));
+        assert_eq!(row.pool.as_deref(), Some("claude"));
+        assert_eq!(row.ran_pool.as_deref(), Some("claude"));
+        assert_eq!(row.role.as_deref(), Some("orchestrator"));
+        assert!(row.record_id.is_some() && row.launch_ms.is_some());
+    }
+
+    #[test]
+    fn a_respawn_without_a_workspace_pane_is_a_launch_failure() {
+        let (result, row) = launch(Some(respawn(None)), "");
+        assert!(result.is_err());
+        assert_eq!(row.outcome, InvocationOutcome::LaunchFailed);
+        assert_eq!((row.record_id, row.ran_pool), (None, None));
+        assert!(row.reason.is_some());
+    }
+
+    #[test]
+    fn an_orchestrator_start_error_is_a_launch_failure_with_its_record() {
+        let (result, row) = launch(None, NEW_SPACE);
+        assert!(result.is_err());
+        assert_eq!(row.outcome, InvocationOutcome::LaunchFailed);
+        assert_eq!(row.workspace.as_deref(), Some("w5"));
+        assert!(row.record_id.is_some());
+    }
+
+    #[test]
+    fn an_orchestrator_pane_that_exits_at_once_is_a_launch_failure() {
+        let cases = format!("{NEW_SPACE}\n'pane run '*) ;;");
+        let (result, row) = launch(None, &cases);
+        assert!(result.is_err());
+        assert_eq!(row.outcome, InvocationOutcome::LaunchFailed);
+        let reason = row.reason.unwrap();
+        assert!(
+            reason.starts_with("the orchestrator pane p5 exited"),
+            "{reason}"
+        );
+        assert_eq!(row.ran_pool, None);
+    }
+
+    #[test]
+    fn a_live_orchestrator_pane_is_a_spawned_row() {
+        let cases = format!(
+            "{NEW_SPACE}\n'pane run '*) ;;\n{}",
+            OLD_PANE.replace("p1", "p5")
+        );
+        let (result, row) = launch(None, &cases);
+        result.unwrap();
+        assert_eq!(row.outcome, InvocationOutcome::Spawned);
+        assert_eq!(row.by, InvokedBy::Operator);
+        assert_eq!(row.workspace.as_deref(), Some("w5"));
     }
 
     #[test]

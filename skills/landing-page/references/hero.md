@@ -16,7 +16,7 @@ Load at workflow step 5. The hero is the first viewport: it states the value pro
 | Viewport units | Use `min-height: 100svh` or `100dvh`, not `100vh`, on mobile heroes. |
 | Contrast over imagery | Text over a photo or video uses a scrim, a solid panel or a measured clear area; 4.5:1 for body text, 3:1 for large text. |
 
-Font scale: plan the headline size and the visual size together. A long headline (more than 6 words) next to a large visual starts around 40-56 px at desktop; a 3-5 word headline may go larger. Use `clamp()` so 390 px does not overflow. For italic display words with descenders (g, j, p, q, y), use line-height at least 1.1 and some bottom padding so descenders do not clip.
+Font scale: plan the headline size and the visual size together. A long headline (more than 6 words) next to a large visual starts around 40-56 px at desktop; a 3-5 word headline may go larger. Use `clamp()` so 390 px does not overflow, with a font-relative part in the middle value and a maximum at most 2.5 times the minimum (guide `visual-design/typography` in `skills/web-platform-guides/references/visual-design.md`). For italic display words with descenders (g, j, p, q, y), use line-height at least 1.1 and some bottom padding so descenders do not clip.
 
 ## 2. Hero paradigms
 
