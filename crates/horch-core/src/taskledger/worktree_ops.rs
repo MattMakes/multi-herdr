@@ -126,6 +126,7 @@ pub fn create(
             return take_over(store, git, &wt, worker_id, outside);
         }
     }
+    runs::refuse_opaque_id(name)?;
     let root = Path::new(&run.project_root);
     let base = from
         .or(run.run_branch.as_deref())

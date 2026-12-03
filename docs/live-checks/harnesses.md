@@ -101,7 +101,7 @@ a fleet and a trusted directory, so the script does not run them:
    exit.
 2. In a running fleet:
    `horch ledger task "Print the repo's top-level files" --persona antigravity --check none`,
-   then run the `horch spawn antigravity --run solo-<workspace>` line it prints.
+   then run the `horch spawn antigravity --run <slug>` line it prints.
 3. `horch sessions --json`: the record has a `session_id`.
 4. `AGY_READ_CACHE=1 scripts/live/harnesses.sh`: `agy-cache-format` passes.
 5. `horch ledger task "Say what you did before" --persona antigravity --check none`,

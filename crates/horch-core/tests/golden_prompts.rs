@@ -1577,9 +1577,9 @@ never type a task into a worker.
   [--check "<command>"].
 - A one-off task outside a planned run: horch ledger task "<title>"
   --persona <persona> [--file <ticket>] [--check "<command>"|none]. It
-  queues the task in the solo run solo-<workspace>, and makes that run when
-  it is absent. It prints the spawn line to run next:
-  horch spawn <persona> --run solo-<workspace>.
+  queues the task in the solo run of this workspace, and makes that run when
+  it is absent. The run takes its name from the title of its first task:
+  solo-<title>. Run the horch spawn line that horch ledger task prints.
 - Add --shared only when a worktree is impractical (large assets). A
 "###,
     ),

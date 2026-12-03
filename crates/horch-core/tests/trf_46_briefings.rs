@@ -93,7 +93,7 @@ fn trf_46_the_push_check_finds_each_push_phrase() {
         assert!(!push_phrases(line).is_empty(), "{line}");
     }
     for line in [
-        "Run next: horch spawn opus --run solo-w1",
+        "Run next: horch spawn opus --run solo-fix-a-typo",
         "`horch spawn <persona>`. Then \"end your turn\".",
     ] {
         assert!(push_phrases(line).is_empty(), "{line}");

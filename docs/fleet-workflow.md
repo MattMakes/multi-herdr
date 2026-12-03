@@ -83,7 +83,8 @@ reviewers write `- F<n> accepted` or `- F<n> rejected: <why>` under
 A workspace holds at most 1 active run that is not a solo run. A spawn with
 no `--run` joins only the active run of its own workspace. A run made outside
 herdr by an older horch has no workspace id and needs `--run <slug>`. One-off
-tasks go to the solo run `solo-<workspace>`.
+tasks go to the solo run of the workspace, which takes its name from the title
+of its first task: `solo-<title>`.
 
 On the `hc` backend (`herdr-core` + `herdr-app`), a running fleet keeps going
 when the Herdr app window is closed: reads, `horch tell`, mail delivery, the

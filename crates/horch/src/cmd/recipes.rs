@@ -1391,7 +1391,7 @@ mod tests {
         assert_eq!(run.run_id, all[0].run_id);
 
         let args = steward_spawn_args("w7:p1", &run.slug);
-        assert_eq!(args.run.as_deref(), Some("solo-w7"));
+        assert_eq!(args.run.as_deref(), Some("solo-parked-worktrees-3"));
         assert_eq!(args.teammate.as_deref(), Some(WORKTREE_STEWARD));
         assert_eq!(args.from_pane.as_deref(), Some("w7:p1"));
     }

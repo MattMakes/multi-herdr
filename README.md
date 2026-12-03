@@ -79,7 +79,7 @@ operator: a brief, or a rough idea
 
 Pull is the only dispatch model: `horch spawn` takes no task text, and every
 worker claims its task. A one-off goes through `horch ledger task "<title>"
---persona <p>`, which queues it in the solo run `solo-<workspace>` and prints
+--persona <p>`, which queues it in the workspace's solo run `solo-<title>` and prints
 the spawn line. The deep sections: [The task ledger](#the-task-ledger),
 [How the panes talk](#how-the-panes-talk),
 [From a rough idea to tickets](#from-a-rough-idea-to-tickets),
