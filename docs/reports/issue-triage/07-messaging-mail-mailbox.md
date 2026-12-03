@@ -1,6 +1,11 @@
 # Issue triage 07: messaging mail and mailbox
 
-## #381 VALID-DEFERRED
+## #381 VALID
+
+Worth fixing: yes
+Value: low
+Effort: small
+Reason: The removal deletes about 60 lines of dead legacy reads, but it must wait for a cutoff release because releases before v0.4.6 still write these files.
 
 Evidence:
 
@@ -18,7 +23,12 @@ Change: none.
 
 Proposed fix: The operator sets a cutoff release, for example the first release 7 days or more after every known install ran `v0.4.6`. After it, delete `answer_path`, `answered_at`, `answers_dir`, `answer_markers`, the `answered` filter in `open_questions`, and the test `an_answer_of_an_earlier_release_still_counts`. `horch doctor` or the sweep can delete a left-over `answers/` folder. Size: about 60 removed lines in `mail.rs`, no added logic. Risk: low. A question that a pre-`v0.4.6` release asked and answered shows as open again for at most 7 days.
 
-## #382 VALID-DEFERRED
+## #382 VALID
+
+Worth fixing: yes
+Value: medium
+Effort: medium
+Reason: The removal deletes a security-relevant copy path and a temp-dir scan over 4 files, but it must wait for a cutoff release because releases before v0.4.1 wrote the temp registry.
 
 Evidence:
 
