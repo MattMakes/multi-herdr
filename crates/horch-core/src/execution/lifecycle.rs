@@ -91,6 +91,7 @@ pub trait DoneSteps {
     fn closes_later(&self, _pane: &str) -> bool {
         false
     }
+    fn close_failed(&self, _pane: &str, _error: &anyhow::Error) {}
 }
 
 pub fn done(ws: &dyn WorkspaceClient, steps: &dyn DoneSteps, req: &DoneRequest) -> Result<()> {
@@ -231,7 +232,7 @@ fn close(ws: &dyn WorkspaceClient, steps: &dyn DoneSteps, req: &DoneRequest) -> 
     );
 
     let pane = pane.filter(|p| !steps.closes_later(&p.pane_id));
-    close_pane(ws, pane, unreachable)
+    close_pane(ws, pane, unreachable).inspect_err(|e| steps.close_failed(req.pane, e))
 }
 
 fn lookup_pane(ws: &dyn WorkspaceClient, pane: &str) -> (Option<Pane>, Option<anyhow::Error>) {
@@ -489,6 +490,15 @@ fn run_agent(
     checkins: Option<Checkins>,
 ) -> Result<Option<i32>> {
     let (roster, teammate) = (plan.roster, plan.teammate);
+    let observe = |pid| {
+        if let Some(checkins) = &checkins {
+            warn_worker(
+                &brief.role,
+                "the task ledger did not record the agent PID",
+                checkins.agent_started(pid),
+            );
+        }
+    };
     let code = launch::run_flow_code(
         ctx,
         LaunchRequest {
@@ -508,6 +518,7 @@ fn run_agent(
                 .fleet_window(teammate, teammate.model.as_deref().unwrap_or_default()),
             briefing_skill: None,
         },
+        Some(&observe),
     );
     if let Some(c) = checkins {
         c.stop();
@@ -522,6 +533,7 @@ pub struct PaneWorker<'a> {
     mailbox: Option<Mailbox>,
     path: Option<std::ffi::OsString>,
     launched: bool,
+    pane_id: Option<String>,
     ledger: Option<(PathBuf, String)>,
 }
 
@@ -538,6 +550,7 @@ impl<'a> PaneWorker<'a> {
             mailbox: None,
             path: None,
             launched: false,
+            pane_id: None,
             ledger: None,
         }
     }
@@ -622,22 +635,15 @@ impl<'a> PaneWorker<'a> {
     }
 
     fn start_checkins(&self, brief: &Brief) -> Option<Checkins> {
+        let pane_id = self.pane_id.clone()?;
         self.ledger.clone().map(|(db, id)| {
-            let (obs_db, obs_id, role) = (db.clone(), id.clone(), brief.role.clone());
-            launch::observe_agent_start(move |pid| {
-                warn_worker(
-                    &role,
-                    "the task ledger did not record the agent PID",
-                    crate::taskledger::supervisor::agent_started(&obs_db, &obs_id, pid),
-                );
-            });
             let every = crate::taskledger::supervisor::interval(&db, &id);
             let lookup = session_lookup(
                 self.ctx.clone(),
                 brief.record_id.clone(),
                 brief.agent.clone(),
             );
-            crate::taskledger::supervisor::start_checkins(db, id, every, lookup)
+            crate::taskledger::supervisor::start_checkins(db, id, pane_id, every, lookup)
         })
     }
 
@@ -705,8 +711,9 @@ impl WorkerSteps for PaneWorker<'_> {
             bail!("a worker cannot register the role orchestrator: only horch fleet takes it");
         }
         let herdr = self.herdr();
-        let (mailbox, _pane) = Mailbox::register_in(&herdr, self.ctx, self.role)?;
+        let (mailbox, pane_id) = Mailbox::register_in(&herdr, self.ctx, self.role)?;
         self.mailbox = Some(mailbox);
+        self.pane_id = Some(pane_id);
         Ok(())
     }
 
@@ -1166,6 +1173,9 @@ mod tests {
             self.order.borrow_mut().push("unregister");
         }
         fn settle(&self, _: &str) {}
+        fn close_failed(&self, _: &str, _: &anyhow::Error) {
+            self.order.borrow_mut().push("close_failed");
+        }
     }
 
     fn claim_request<'a>(pane: &'a str, unlanded: Option<&'a str>) -> DoneRequest<'a> {
@@ -1819,6 +1829,7 @@ mod tests {
         close_pane: bool,
         at: Step,
         ran: std::cell::RefCell<Vec<String>>,
+        failed: std::cell::RefCell<Vec<String>>,
     }
 
     impl HerdrDown<'_> {
@@ -1858,6 +1869,9 @@ mod tests {
             self.ran.borrow_mut().push(format!("settle {workspace}"));
             self.reach(Step::Close);
         }
+        fn close_failed(&self, pane: &str, _: &anyhow::Error) {
+            self.failed.borrow_mut().push(pane.to_string());
+        }
     }
 
     #[test]
@@ -1873,6 +1887,7 @@ mod tests {
                         close_pane,
                         at,
                         ran: Default::default(),
+                        failed: Default::default(),
                     };
                     let req = DoneRequest {
                         record_id: "r1",
@@ -1885,6 +1900,8 @@ mod tests {
                     };
                     let case = format!("{at:?}, {workspace:?}, close_pane {close_pane}");
                     let got = done(&ws, &steps, &req);
+                    let failed = steps.failed.into_inner();
+                    assert_eq!(failed.is_empty(), got.is_ok(), "{case}: {failed:?}");
                     let ran = steps.ran.into_inner();
                     assert_eq!(ran[0], "mark_done finished", "{case}");
                     let known = workspace.is_some() || at == Step::Close;
