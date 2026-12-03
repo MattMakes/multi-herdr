@@ -7,6 +7,7 @@
 | Author | The fleet orchestrator |
 | Evidence | [S], [H] and [Q] mark facts from the telemetry-source, herdr-surface and quota-signal research. |
 | Build target | Buildable and verifiable in a remote Claude cloud session. Section 16 says how. Section 17 lists what only the operator's Mac can prove. |
+| Web UI | [`telemetry-ui.md`](telemetry-ui.md) specifies the web page, its HTTP API, the invocation log, the quota history, the manual overrides and `server.json`. Where the 2 specs differ, `telemetry-ui.md` wins for the sections it names. |
 
 ---
 
@@ -76,21 +77,21 @@ Every requirement has an ID. Tests carry the ID in their name (section 16.4), an
 | QUO-04 | Windows are identified by duration, never by position. Units are normalized to a fraction 0-1 and UTC timestamps. Model-scoped windows keep their scope. |
 | QUO-05 | Pool states follow section 11.4. Every threshold is a setting. |
 | QUO-06 | OpenCode Zen enters a cooldown after a `FreeUsageLimitError`. The local pool is `broken` when `pi --version` fails or the model is missing from `ollama list`. |
-| QUO-07 | Only the collector probes on a schedule. A CLI probes on demand only when no collector runs and the reading is stale. |
+| QUO-07 | The collector probes every 5 minutes by default. Plain `horch quota` displays stored readings. `horch quota --refresh` requests an immediate probe and exits non-zero if no provider returns a new reading. `HORCH_QUOTA_FILE` bypasses probing. |
 
 ### Space (SPC)
 
 | ID | Requirement |
 |---|---|
 | SPC-01 | At most 1 collector runs per state root. A stale lock (its pid is dead) is broken and reported. |
-| SPC-02 | `horch telemetry` becomes a read-only viewer when the lock is held. Any number of viewers can run. |
+| SPC-02 | When a live collector holds the lock, `horch telemetry` prints `telemetry collector is live (pid <n>): <url>` (`http server unavailable` in place of the URL when the collector serves none) and exits 0. It takes no lock. |
 | SPC-03 | `horch telemetry ensure` opens the collector in its own herdr workspace with `--no-focus`. It never focuses, moves, splits or tiles any existing pane, and it does nothing when a live collector runs the current binary. A live collector on another binary is stopped (by pid and start time) and replaced. A live collector that horch cannot stop safely (it recorded no start time) is left running: `ensure` warns on stderr with the pid and the way to stop it by hand, reports it live and exits 0. `ensure` never waits for the collector it starts, so no wall-clock limit decides whether it succeeds: it records the start in `telemetry/start.json` and exits 0 (section 12.1). While that start is in progress, a later `ensure` reports it and starts no other. A failed start (its process ended before it took the lock, or no process marked it within 5 min) is reported on stderr by the next `ensure`, `horch telemetry` or `horch quota`, and the next `ensure` starts the collector again. A start leaves 1 `horch telemetry` workspace: it runs the collector in an old collector workspace (labelled `horch telemetry`, 1 pane, not the live collector's) when one exists. The new collector closes the other old ones once it holds the lock, and a duplicate start that finds the lock held ends. It never closes a workspace with another label or the live collector's workspace. |
-| SPC-04 | The screen shows pools, live panes, rollups and insights, with keys `g`, `w`, `p`, `r`, `?`, `Esc`, `q` and Ctrl-C (section 12.4). The help is modal. The columns follow the column rule: money and the state flags never go, 1 space between columns, project base names. A short terminal (24 rows or fewer) shows 1 line per pool and 1 line of facts. A project change shows `loading <project>…` until its rollup arrives. A lost terminal, SIGHUP, SIGINT or SIGTERM ends the screen and restores the terminal. `horch telemetry render` prints 1 `ratatui` frame as plain text, at 20x6 or more. |
-| SPC-05 | `horch usage` and `horch quota` print the same data as the screen, as text or `--json`. |
+| SPC-04 | When `horch telemetry` takes the lock, it runs the collector and its HTTP server. On a terminal it shows a status block that it rewrites in place after each tick: the URL, the pid, the tick count, the last tick time, the last error and `Ctrl-C to stop` (section 12.4). Without a terminal it prints only errors. SIGHUP, SIGINT or SIGTERM ends the ticks, the server and the SSE streams, removes `server.json` and releases the lock. |
+| SPC-05 | `horch usage` and `horch quota` print the same data as the web page, as text or `--json`. |
 | SPC-06 | `horch fleet` calls `ensure`. If `ensure` fails, the fleet still starts and prints 1 warning line. |
-| SPC-07 | The live panes and rollup tables scroll and have 1 selected row: `Tab` / `Shift-Tab` focus, `↓` `j` / `↑` `k`, `PgDn` / `PgUp`, `Home` / `End` (held keys repeat), and the mouse wheel (buttons and wheel reports only). A selection keeps its row across an update and while the wheel scrolls it in view (section 12.4). |
-| SPC-08 | The screen writes nothing to the terminal while nothing changes: it draws only on an update, a view change, a resize or a new minute; an equal frame writes nothing; only the changed cells are written, inside a synchronized update that always ends; the loop never sends `Clear(All)`, also not on a resize. |
-| SPC-09 | The UI thread does no file I/O and runs no tick: a worker thread does. Ticks start every `tick_ms` from the last tick's start. The filtered snapshot is cached by `generated_at`, project and minute, and is recomputed at the minute; a collector computes it from memory without reading an event file; a viewer reads `snapshot.json` only when it changed. A mode change is an update. |
+| SPC-09 | Ticks start every `tick_ms` from the last tick's start; a tick that overruns is followed at once. A refresh request (`POST /api/refresh`) starts the next tick at once. |
+
+SPC-07 and SPC-08 were the scroll and redraw rules of the terminal screen. They ended with the screen. The web page has its own rules in [`telemetry-ui.md`](telemetry-ui.md) section 7.
 
 ### Balancing (BAL)
 
@@ -114,7 +115,7 @@ Every requirement has an ID. Tests carry the ID in their name (section 16.4), an
 | NFR-02 | Budgets: a steady-state tick with 50 live sessions takes under 200 ms. A cold start over 1 GB of transcripts takes under 30 s. Collector RSS stays under 150 MB. The collector keeps at most 320 B in memory per stored event (a test guard), and a steady tick reads only the ledgers and transcripts that changed. A tick holds at most 1 batch of new events (10,000) before it stores them (a test guard), so a first read of a large history does not hold the history. Measured on the 1 GB corpus (1,541,871 events, W18, a loaded host): cold tick 13.8 to 15.9 s before and 14.8 to 23.4 s after batches, with the same thread CPU (12.0 to 12.6 s); the difference is the wait for 1 event-file sync per batch. Peak RSS 3.4 GB before and 0.51 to 0.57 GB after; most of what is left is the index of 1.5 million stored events at about 200 B each. A tick with no new input writes nothing: no event, no cursor, no `quota.json` (unless its content, all but `written_at`, changed) and no `snapshot.json` (unless its content, all but `generated_at`, changed); the snapshot is still rebuilt each tick, so a window start that moves drops old events from its rollup. The cursors stay small: the cursor of a gone file, or of a session with no live record, no record in the retention window and an input quiet for 24 hours, is dropped; a done session's cursor quiet for 24 hours keeps only its newest 4 message ids; an input that grows again is read again, no event is counted twice and no event older than the retention window is stored. Measured on the operator's store (120,254 events, 65 MB of event files, about 1,700 inputs, 1,677 cursors, 32 live panes, 2026-10-07, T2 and T3): a steady tick took a median of 17.5 ms before and 8.1 ms after (thread CPU 10 and 8 ms); a quiet tick wrote 163 KB of snapshot and 2.9 KB of `quota.json` before and 0 B after; `cursors.json` was 2.32 MB before the tidy and 1.65 MB after a cold tick (each quiet done cursor keeps its newest 4 message ids); the store keeps 236 B per event (the guard is 320 B). A cold `collect --once` without a probe took 1.3 to 2.5 s and peaked at 148 to 151 MB RSS before the memory cuts (164 to 165 MB on the same store later that day, its transcripts grown) and 90 to 93 MB after (93 MB on the grown input). In one process, RSS is 39 MiB after the store opens and 93 MiB after the cold tick and after 20 steady ticks. On macOS a freed block of more than about 128 KiB stays resident in the allocator's cache, so the collector reuses its large buffers instead of allocating them again: the transcript line buffer is kept from read to read, the store sizes its table and key index once at open from the line count (with 1/8 more room), and a reader skims a line's type before it parses the whole line. |
 | NFR-03 | Existing tests, `horch teammates --check` and the prompt goldens stay green. Every touched `.rs` file is rustfmt-clean. |
 | NFR-04 | Linux and macOS both pass (the cloud VM is Linux; the operator runs macOS). No Unix-only call without a Windows `cfg` path. |
-| NFR-05 | New runtime crates: only `ratatui` and `crossterm`, in the `horch` crate only. SQLite is reached through the `sqlite3` CLI. |
+| NFR-05 | New runtime crates: only `tiny_http` (the web page server), in the `horch` crate only. SQLite is reached through the `sqlite3` CLI. |
 
 ## 4. Decisions
 
@@ -160,10 +161,10 @@ Every requirement has an ID. Tests carry the ID in their name (section 16.4), an
      └── quota.json      <── probes: claude get_usage · codex app-server · pi/ollama health
                                            │
             ┌──────────────────────────────┴───────────────────────────┐
-            │ horch telemetry   (collector + TUI; singleton by lock)   │  lives in herdr workspace
+            │ horch telemetry   (collector + web page; lock singleton) │  lives in herdr workspace
             └──────────────────────────────────────────────────────────┘  "horch telemetry", --no-focus
    readers of the files:
-     horch telemetry (viewer)   horch usage   horch quota   horch route   horch spawn (gate)
+     horch usage   horch quota   horch route   horch spawn (gate)
      the orchestrator (through horch quota / horch usage / spawn output lines)
 ```
 
@@ -179,7 +180,7 @@ New code:
 | `crates/horch-core/src/quota.rs` | pools, probes, normalization, states, `quota.json` |
 | `crates/horch-core/src/balance_policy.rs` | fallback merge, `decide()` (named to avoid `balance.rs`, which is column balancing) |
 | `crates/horch-core/src/clock.rs` | `now()` with the `HORCH_NOW` override |
-| `crates/horch/src/cmd/telemetry.rs` | `horch telemetry`, `ensure`, `collect --once`, `render` |
+| `crates/horch/src/cmd/telemetry/` | `horch telemetry`, `ensure`, `url`, `open`, `collect --once`, the HTTP server |
 | `crates/horch/src/cmd/usagecmd.rs`, `quotacmd.rs`, `route.rs` | the CLIs |
 | `crates/horch-e2e/` | fake harness binaries and end-to-end tests (section 16.3) |
 
@@ -296,7 +297,7 @@ Every `tick_ms` (default 2000):
 3. Resolve each record to its reader and files. A found transcript stays found while it is a file. A record with no transcript is searched for on every tick while its `updated_at` is under 10 minutes old (a new spawn), else every 30 s: a search walks the transcript trees. Claude subagent files are listed again when a directory of the last listing changed. Poll a record only when one of its files changed its length, inode or modification time (OpenCode: the database or its `-wal` file; an empty `-wal` counts as none, because on Linux the first `sqlite3 -readonly` read of a WAL database creates an empty one).
 4. Append events, then save cursors (8.2 order), once per batch of new events. A tick that polled nothing saves no cursor. The first tick, and then 1 tick per hour, tidy the cursors (section 8.2): their changes are saved with the tick's last batch, after its events.
 5. Hand `QuotaSignal`s to the quota module. Run a probe if one is due (section 11.2). `quota.json` is written only when its content, all but `written_at`, changed.
-6. Recompute the snapshot on every tick. Write it (compact JSON, temp file + rename) only when its content, all but `generated_at`, differs from the file: a hash of the compact bytes is compared. So on disk `generated_at` is the time of the last change; a viewer takes its clock from the system. In the timing record, `serialize` is the content hash and, for a changed snapshot, its JSON; `write` is the file replace alone.
+6. Recompute the snapshot on every tick. Write it (compact JSON, temp file + rename) only when its content, all but `generated_at`, differs from the file: a hash of the compact bytes is compared. So on disk `generated_at` is the time of the last change. In the timing record, `serialize` is the content hash and, for a changed snapshot, its JSON; `write` is the file replace alone.
 
 `horch telemetry collect --once` runs exactly 1 tick and exits. The tests use it (section 16).
 
@@ -350,8 +351,8 @@ An optional `state_root/policy.json`. Every key has a compiled default, and an u
 |---|---|---|
 | `tick_ms` | 2000 | collector |
 | `retention_days` | 35 | store |
-| `probe_interval_min` | 15 | quota (OD5) |
-| `probe_on_demand_age_min` | 10 | spawn gate, `horch quota` |
+| `probe_interval_min` | 5 | quota (OD5) |
+| `probe_on_demand_age_min` | 10 | spawn gate |
 | `stale_after_min` | 30 | quota state `unknown` |
 | `tight_used` | 0.85 | state rules |
 | `exhausted_used` | 0.98 | state rules |
@@ -404,7 +405,10 @@ Windows can be scoped to a model family (`seven_day_opus`, `seven_day_sonnet`, `
 Probe rules:
 
 - The Claude probe runs `--model haiku`, so any accidental turn costs the least. The probe never writes a user message. The fake used in tests fails loudly if one arrives (section 16.3).
-- Probes run inside the collector every `probe_interval_min`. `horch quota --refresh` and the spawn gate probe only when no live collector holds the lock and the reading is older than `probe_on_demand_age_min`.
+- Probes run inside the collector every `probe_interval_min`. The spawn gate probes only when no live collector holds the lock and the reading is older than `probe_on_demand_age_min`.
+- With no live collector, `horch quota --refresh` probes at once. With a live collector, it writes a request file under `telemetry/quota-refresh/`, and the collector probes on its next tick and removes the file after it writes `quota.json`. On probe failure, text output shows available windows with their age and each probe error. JSON retains the windows, observation timestamps and errors. The command exits non-zero when no provider returns a new quota reading or the collector misses the deadline. With `HORCH_QUOTA_FILE` set, it displays the file and exits zero if the file loads successfully.
+- A scheduled collector also forces a probe on its first tick, on a request file, on an account change, and when a stored window has a `resets_at` in the past. The passed-reset trigger fires only when the `probed_at` of the pool is absent or earlier than that `resets_at`, so each reset forces 1 probe, also when the probe fails.
+- Account detection reads only `oauthAccount.accountUuid` from `.claude.json` when its mtime changes, and keeps only a hash in memory. It uses only the mtime and size of Codex `auth.json` and of `~/.gemini/google_accounts.json`.
 - Probe output is parsed field by field into the normalized form, and every other field is dropped. Account ids, emails and spend in dollars never leave the parser (TEL-11).
 - The harness version (`claude --version`, `codex --version`, read once per collector start) is stored with each reading.
 
@@ -453,16 +457,17 @@ A reading whose `resets_at` has passed is treated as `used = 0` for that window 
 
 ## 12. The telemetry space
 
+The collector serves the web page at `http://127.0.0.1:<port>/`. The page, the HTTP API, `horch telemetry url`, `horch telemetry open` and the new files are in [`telemetry-ui.md`](telemetry-ui.md) (sections 3, 4.3 and 6).
+
 ### 12.1 Commands
 
 | command | behavior |
 |---|---|
-| `horch telemetry` | Try the lock. If acquired: collector + TUI. If held by a live pid: viewer (TUI over `snapshot.json`, refreshed every `tick_ms`). |
+| `horch telemetry` | Try the lock. If acquired: the collector, the HTTP server and the status block (section 12.4). If held by a live pid: print `telemetry collector is live (pid <n>): <url>` and exit 0. |
 | `horch telemetry ensure` | If a live collector holds the lock and runs the current binary: print its location, exit 0. If it runs another binary (section 12.2): stop it, then start a new one as below. If a start is in progress (below): print where, start no other, exit 0. Else: run `horch telemetry` in an old collector workspace with 1 pane, or in a new one from `herdr workspace create --label "horch telemetry" --no-focus`, record the start, and exit 0 without waiting. A failed earlier start is reported on stderr first and replaced. |
-| `horch telemetry collect --once` | Takes the lock, runs exactly 1 tick with no TUI, and releases the lock. Exit 2 if a live collector holds the lock. Tests use a private `HORCH_STATE_DIR`. |
-| `horch telemetry render [--snapshot F] [--size 120x40] [--group G] [--window W]` | Render 1 frame to stdout as plain text. Used by golden tests and by the cloud verification. |
+| `horch telemetry collect --once` | Takes the lock, runs exactly 1 tick with no HTTP server, and releases the lock. Exit 2 if a live collector holds the lock. Tests use a private `HORCH_STATE_DIR`. |
 | `horch usage [--json] [--since T] [--project P] [--by teammate\|phase\|agent\|project\|plan\|kind] [--window 5h\|today\|7d]` | Report from the event store. If no live collector holds the lock, it first runs the same step as `collect --once`, so the store is current. Otherwise it reads the store as it is. Each record lists its `unpriced_models` and `unpriced_events`; the total says "plus N unpriced event(s)", and the report lists the unpriced events per model with their tokens. |
-| `horch quota [--json] [--refresh]` | The pool table (section 12.4 header block). `--refresh` probes now, subject to QUO-07. |
+| `horch quota [--json] [--refresh]` | The pool table: 1 row per pool with the 5h, 7d and scoped windows, the state, the reset and the headroom per hour. `--refresh` requests an immediate probe, subject to QUO-07, and exits non-zero if no provider returns a new reading. With `HORCH_QUOTA_FILE`, the command displays the file and succeeds if the file loads. |
 | `horch route <teammate> [--json]` | Print the gate decision (section 13.4) with no side effects. |
 
 #### 12.1.1 The start handshake
@@ -472,7 +477,7 @@ No fixed wait decides whether `ensure` succeeds: on an idle host the new collect
 1. `ensure` writes `telemetry/start.json` = `{id, requested_at, workspace_id, pane_id, herdr}` before `herdr pane run`, and runs `horch telemetry` with `HORCH_TELEMETRY_START=<id>`. It exits 0. A failed `pane run` removes the request and fails `ensure`.
 2. The started process writes `telemetry/starting.json` = `{id, pid, pid_start, started_at}` as its first step, then tries the lock.
 3. The process that takes the lock reads `start.json`, closes every old collector workspace except its own with the recorded `herdr`, and removes both files. A collector the operator started by hand ends an outstanding start the same way.
-4. A started process that finds the lock held by a live collector removes its own request and marker (never a later one) and ends: it never becomes a viewer.
+4. A started process that finds the lock held by a live collector removes its own request and marker (never a later one) and ends.
 
 While no collector holds the lock, `start.json` is classified (`start::pending`): a marker of the same id whose pid is live (pid and start time) is a start in progress at any age; a marker whose pid is dead is a failed start at once; no marker is a start in progress until `start.json` is 5 min old (its modification time, not `HORCH_NOW`), then a failed start. `ensure`, `horch telemetry` and `horch quota` print a failed start on stderr (`horch quota --json` keeps stdout JSON). The 5 min bound decides only when to retry, never whether `ensure` succeeds. A wrong guess costs nothing: the lock lets 1 collector run, and the loser ends.
 
@@ -482,7 +487,7 @@ Nothing within the retention bounds, so there is no spool. The collector only pu
 
 - Ledgers: every `<state>/*.json` is read each tick (`collect.rs` `refresh_ledgers`). No horch code prunes ledger records.
 - Transcripts: Claude, Codex, Pi and Prime session files and `opencode.db` stay where the harness writes them (`usage.rs` `Locations`, `readers.rs` `locate`). `cursors.json` resumes each read where the last saved cursor stopped; the store drops repeats (section 8.2).
-- Quota signals come from the same transcripts. Probes are readings of the moment, and `horch quota` and `horch usage` run an on-demand step when no collector is live (QUO-07).
+- Quota signals come from the same transcripts. Plain `horch quota` displays stored readings. Use `horch quota --refresh` to probe on demand (QUO-07).
 
 The 2 bounds:
 
@@ -503,62 +508,32 @@ Only a collector that is down for weeks reaches either bound.
 
 - `ensure` uses only `herdr workspace create --no-focus`, `herdr pane run` and read-only list calls. The new collector, once it holds the lock, uses only read-only list calls and `herdr workspace close` of an old collector workspace (SPC-03, W17). It never calls `focus`, `tile`, `split` or `move`, and it never closes a pane or another workspace. The fake herdr in section 16.3 records every argv, and a test asserts this list.
 - The space's workspace never contains a fleet worker, so `horch tile` and `horch balance` never touch it. `horch tile` skips any workspace labelled `horch telemetry` as a second guard.
-- A viewer can run in any herdr session, because the data comes from files. That is the answer to the 8-session limit [H].
-- Not planned (§18, M7): a sidebar where the collector pushes `$spend` and `$pool` tokens with `workspace.report_metadata` onto fleet workspaces in its own herdr session (limits: 16 keys, 80-char values) [H]. The screen and `horch usage` cover it.
+- The web page opens in a browser from any herdr session, because the collector serves it on `127.0.0.1`. That is the answer to the 8-session limit [H].
+- Not planned (§18, M7): a sidebar where the collector pushes `$spend` and `$pool` tokens with `workspace.report_metadata` onto fleet workspaces in its own herdr session (limits: 16 keys, 80-char values) [H]. The web page and `horch usage` cover it.
 
-### 12.4 Screen
+### 12.4 Status block
 
-`ratatui` + `crossterm`, in `crates/horch/src/cmd/telemetry/` (`view.rs`: the view state, the keys and `draw`; `screen.rs`: the threads and the loop).
+`horch telemetry` has no terminal screen. The web page shows the data (`telemetry-ui.md` section 7). The collector pane shows only a status block, in `crates/horch/src/cmd/telemetry/status.rs`.
 
-**Layout, top to bottom.**
-
-1. Header (1 line): `horch telemetry · N fleets · N live panes · HH:MMZ` on the left; `[collector|viewer]  group: G  window: W  project: P` on the right. The left part gives way first: it drops the fleets, then the panes, and keeps the clock.
-2. Pools: the `pool_table()` text that `horch quota` prints. The state is green for ok, yellow for tight and red for exhausted. The text is the same without colors.
-3. Live panes: a table titled `live panes  rows A-B of N`. It scrolls and has 1 selected row (reversed when the table has the focus). An idle pane is dimmed. Its columns: project (`LIVE`), role, model, phase, plan, fresh, c.read, out, `$`, tok/min, state. The state column holds the flags `idle` and `<pool>:<state>` for a tight, exhausted, broken or cooling pool.
-4. Rollup (not in the `live` window): a table titled `<window> by <group>  rows A-B of N`, with the same scroll and selection. Its columns: the key, tokens, `$`, share, cache hit, `$/DONE`.
-5. Facts: the status line (`! <error>`, or `refreshing…` after `r`), the `UNPRICED` line, the `UNREAD` line and the insights line.
-6. Footer (1 line): `? help  q quit  Tab focus  ↑↓ jk move  PgUp PgDn  Home End  g group  w window  p project  r refresh`, clipped to the width. `? help` and `q quit` come first, so a narrow footer keeps them.
-
-**Column rule.** Every column is as wide as its longest value or its header, up to a base width (project 13, role 16, model 10, phase 5, plan 20, the key 30); the numbers, money and the state take their full width. There is 1 space between every 2 columns, always. When the width is short, the live table drops columns in this order: plan, c.read, phase, fresh, model; then it shortens the role (down to 8), then the project (down to 6). The rollup drops `$/DONE`, then cache hit, then shortens the key (down to 10). Money (`$`), out, tok/min and the state flags never go, and a money cell is never cut. When the width is to spare, it goes to the role, then the project, then the plan (the key in the rollup), each up to its longest value. A cut value ends with `…`.
-
-**Project names.** A project shows as the base name of its path, in the live table, in the rollup by project and in the header. When 2 projects in the snapshot have the same base name, each shows its parent folder and its base name (`games/lawn-mower-manor`); the full path only when that is still the same.
-
-**Short terminal.** At 24 rows or fewer, the pools take 1 line each with only the pool, 5h, 7d and the state (`claude        5h 3%    7d 100%  EXHAUSTED`, no header line), and the facts merge into 1 line. The tables get the rest. On any terminal the pools, then the facts, give way to the tables' minimum of 3 lines each.
-
-**Keys.** `Tab` / `Shift-Tab` move the focus to the next or the previous table that exists (1 table in the `live` window). `↓` `j` / `↑` `k` move the selection 1 row, and the table scrolls to keep it visible. `PgDn` / `PgUp` move 1 page; `Home` / `End` go to the first or the last row. The mouse wheel scrolls the table under the pointer; the selection stays on its row while that row shows, and is clamped to the view when it does not. A held motion key (`↓` `j` `↑` `k` `PgDn` `PgUp` `Home` `End`) repeats; every other key acts once per press. `g` cycles the grouping (teammate, phase, agent, project, plan, kind); `w` cycles the window (live, 5h, today, 7d); `p` cycles the project filter; `r` asks for a tick now and shows `refreshing…` until the next update; `?` shows or hides the help popup; `Esc` closes the help, else clears the project filter; `q` and Ctrl-C quit. The help is modal: while it is open only `?`, `Esc`, `q` and Ctrl-C act, and the wheel does nothing. It lists the keys in 12 lines, so it fits a 60x12 terminal; with room it adds the groups and the meaning of the 4 windows. When an update changes the rows, a selection stays on the same row (the pane's record id, or the rollup key) when that row still exists; else it is clamped. The mouse reports buttons and the wheel only (modes 1000 and 1006), not every pointer move.
-
-**Project change.** `p` and `Esc` set the view's project at once: the header names it and the live table filters its rows. Until the filtered snapshot for that project arrives (an `Update` names the project it was computed for), the rollup shows `loading <project>…` and no row, and the `UNPRICED` line is not shown. The screen never shows the global rollup under a project.
-
-**Threads.** A worker thread owns the source: the collector with its lock, or a viewer. It starts a tick every `tick_ms` from the start of the last one (a tick that overruns is followed at once, with no catch-up), and at once on `r`. It computes the project-filtered snapshot and caches it by the snapshot's `generated_at`, the project and the current minute (a new minute moves the window starts); with a project set it wakes at each minute and sends the new filtered snapshot. A collector filters from its memory (`Collector::project_rollups`) and reads no event file; a viewer reads the event files on the worker thread. A snapshot that differs from the last one only in `generated_at` is no update; a change of the mode (a viewer that takes over the collector) is one, and every `r` gets one. A viewer reads `snapshot.json` only when its modification time or length changed. An input thread forwards terminal events and SIGINT, SIGTERM and SIGHUP; when a read fails it tells the UI (`InputGone`) before it ends. The UI also looks at the signal flag itself at least every 250 ms. The UI thread holds only `Arc<Snapshot>`s: it reads no file and runs no tick. On `q`, Ctrl-C, a signal, a lost terminal or a worker panic, the UI stops and joins the worker (which releases the lock), then restores the terminal; a guard restores it after a panic too, and ends an open synchronized update first.
-
-**Redraw rule.** The UI thread draws only when an update arrived, a key or the mouse changed the view, the terminal was resized, or the minute of the header clock changed. It waits on its channel until the next minute boundary; there is no fixed redraw interval. A frame equal to the last one writes nothing. Otherwise the loop writes only the cells that differ from the last frame (`Buffer::diff`) through the `ratatui` crossterm backend, inside `BeginSynchronizedUpdate` / `EndSynchronizedUpdate`; a guard ends the update when a write fails. The loop never sends `Clear(All)`, also not on a resize: after a resize it draws at once and writes every cell of the new frame. The live screen draws at `clock::now()`: on disk `generated_at` is the time of the last content change, not of the last tick.
-
-**Testing.** `on_key` and `on_wheel` are pure functions of a `ViewState` and an input; `draw(frame, snapshot, view, now)` is a pure function of its inputs. `horch telemetry render [--snapshot F] [--size WxH] [--group G] [--window W]` draws 1 frame into a `TestBackend` of that size at the snapshot's `generated_at`, and prints the buffer as plain text: 1 line per row, trailing spaces trimmed, no color codes. A size below 20x6 is an error that names the minimum. `NO_COLOR` turns the colors off on the live screen.
+**Status block.** On a terminal, the collector prints 7 lines before its first tick and rewrites them in place after each tick. It moves the cursor up and clears each line. It never clears the screen.
 
 ```
-horch telemetry · 2 fleets · 4 live panes · 17:42Z                             group: teammate  window: 7d  project: all
-POOL          5h      7d     scoped        state       resets         headroom/h
-claude        3%      100%   fable 3%      EXHAUSTED   Fri 14:00Z     0.0%
-codex         -       99%    -             EXHAUSTED   Sat 19:16Z     0.0%
-opencode-zen  no signal                    ok*         -              -          * public work only
-local         -       -      -             BROKEN      pi --version exited 1
- live panes  rows 1-4 of 4 ─────────────────────────────────────────────────────────────────────────────────────────────
-LIVE                            model    phase plan                 fresh c.read out  $     tok/min state
-multi-herdr orchestrator        opus-5.5 plan  -                    412k  9.8M   61k  21.40 4.1k    claude:exhausted
-            sonnet-3            sonnet-5 impl  golden-prompts-whit… 98k   1.2M   22k  1.10  2.3k    claude:exhausted
-other       orchestrator        5.6-sol  plan  -                    90k   700k   15k  3.20  900     codex:exhausted
-            researcher-1>codex… 5.6-sol  res   -                    30k   200k   4.0k 0.90  0       idle codex:exhausted
- 7d by teammate  rows 1-4 of 4 ─────────────────────────────────────────────────────────────────────────────────────────
-7D BY TEAMMATE tokens $      share cache hit $/DONE
-opus           88M    412.00 48%   93%       9.20
-orchestrator   41M    230.00 27%   96%       -
-sonnet         21M    60.00  7%    95%       2.10
-codex-sol      8.2M   150.00 18%   89%       14.00
-...
-? help  q quit  Tab focus  ↑↓ jk move  PgUp PgDn  Home End  g group  w window  p project  r refresh
+horch telemetry collector
+url         http://127.0.0.1:4690/
+pid         51234
+ticks       42
+last tick   118 ms
+last error  -
+Ctrl-C to stop
 ```
 
-A cost with a `*` leaves out events with no price. The tail then has 1 line for the shown window (5h for `live`): `* UNPRICED  plus <n> event(s), <tokens> tokens, not in $: <model> <n>, ...`.
+`url` is `http server unavailable` when the server did not start. `last error` shows the error of the last tick, and `-` after a good tick. Without a terminal, the collector prints nothing on stdout. It prints each tick error on stderr.
+
+**Tick loop.** The main thread runs the ticks. A tick starts every `tick_ms` from the start of the last one; a tick that overruns is followed at once, with no catch-up. `POST /api/refresh` sends a wake on a channel, and the next tick starts at once. The loop looks at the signal flag at least every 50 ms.
+
+**Stop.** SIGHUP, SIGINT (Ctrl-C) and SIGTERM set the signal flag. The loop ends, and dropping the collector closes the wake (which ends each SSE stream), stops the server threads, removes `server.json` and releases the lock (ADR 0160).
+
+**Locked.** When a live collector holds the lock, `horch telemetry` prints `telemetry collector is live (pid <n>): <url>` and exits 0. The URL comes from `server.json` when its `pid` and `pid_start` match the lock holder; else the line says `http server unavailable`. A process started by `ensure` withdraws its start instead (section 12.1.1).
 
 ## 13. Balancing
 
@@ -690,7 +665,7 @@ If your own pool becomes tight, write a handoff with horch:handoff and tell the 
 | the repo | cloned from GitHub at the chosen branch | this document and the 3 reports must be committed before the session starts |
 | OS | Linux | NFR-04; no macOS-only assumption |
 | Rust toolchain | check with `cargo --version`; else install `rustup` in the setup script | - |
-| crates.io | with the network level at "Trusted" | needed for `ratatui` and `crossterm` |
+| crates.io | with the network level at "Trusted" | needed for `tiny_http` |
 | `sqlite3` CLI | may be absent; install with `apt-get install -y sqlite3` in the setup script | `HORCH_REQUIRE_SQLITE=1` makes the OpenCode tests fail instead of skip |
 | herdr | absent | the required checks use `fake-herdr`. An optional real check uses `herdr server` (headless) if `herdr-install` can reach GitHub releases. |
 | codex, opencode, pi, prime, ollama | absent | fakes only |
@@ -715,7 +690,7 @@ Every external dependency has a seam, and every seam has a fake:
 | herdr | `HORCH_HERDR_BIN` (new; `herdr.rs` calls `herdr_bin()`) | `fake-herdr` |
 | sqlite3 | `HORCH_SQLITE3_BIN` (new) | the real `sqlite3` on a fixture database |
 | quota | `HORCH_QUOTA_FILE` (new) | fixture `quota.json` files |
-| TUI | `render()` into a `ratatui` `TestBackend` | text goldens |
+| status block | `Status::lines()` and `Pane::draw()` into a `Vec<u8>` | exact lines and escape codes |
 
 ### 16.3 Test infrastructure
 
@@ -777,7 +752,7 @@ Test names start with the requirement ID. U = unit test in the module; I = integ
 | TEL-07 | `tel_07_append_in_stages_equals_whole`: split each fixture at every line boundary and at 3 mid-line offsets, tick after each part, and compare with 1 tick over the whole file. `tel_07_restart_resumes`. `tel_07_crash_between_append_and_cursor` (inject a failure after the append) -> no duplicate keys. `tel_07_rotation_resets`. | I |
 | TEL-08 | `tel_08_plan_slug_parsed` (table of task texts), `tel_08_kind_and_phase_on_events` | U |
 | TEL-09 | `tel_09_two_projects_both_counted` | I |
-| TEL-10 | `tel_10_usage_equals_cost`: `horch usage --json` against `horch cost --json` on the same fixtures, per record and per class (E). `tel_10_usage_and_cost_agree_per_record_with_an_unpriced_model`: one fixture with a priced and an unpriced model, before and after the stored costs are erased (U). `tel_10_a_stored_event_without_a_cost_is_priced_at_read_time`, `tel_10_rollups_list_unpriced_events_and_never_count_them_as_zero`, `tel_10_the_screen_lists_unpriced_events` (U) | E, U |
+| TEL-10 | `tel_10_usage_equals_cost`: `horch usage --json` against `horch cost --json` on the same fixtures, per record and per class (E). `tel_10_usage_and_cost_agree_per_record_with_an_unpriced_model`: one fixture with a priced and an unpriced model, before and after the stored costs are erased (U). `tel_10_a_stored_event_without_a_cost_is_priced_at_read_time`, `tel_10_rollups_list_unpriced_events_and_never_count_them_as_zero` (U) | E, U |
 | TEL-11 | `tel_11_no_content_or_identity_persisted`: after a full e2e run, scan every file under the state dir for fixture sentinels (`SENTINEL-CONTENT`, the fixture emails, `acct_`, `user.email`) -> 0 hits | E |
 | TEL-12 | `tel_12_text_prints_the_tables_and_dir_moves_the_files`: `--text` prints the tables of all 3 windows; `--dir` holds the 3 files and the project gets none. `tel_13_no_filter_writes_3_window_files_that_count_calls_by_their_own_time` also checks the file names, the summary and the table columns. | U |
 | TEL-13 | `tel_13_a_span_counts_calls_and_skill_loads_by_their_own_time` (a 40-day-old session in 24h, 7d and 30d spans). `tel_13_no_filter_writes_3_window_files_that_count_calls_by_their_own_time`: the 24h report holds the old worker with only its last call. `tel_10_a_window_equals_horch_usage_over_the_same_range`: per window, stored events in the range equal the report rows (TEL-10). | U |
@@ -789,16 +764,14 @@ Test names start with the requirement ID. U = unit test in the module; I = integ
 | QUO-04 | `quo_04_windows_by_duration` (the 09-11 and 09-27 rollouts), `quo_04_units_normalized` (0-1, 0-100, ISO, epoch), `quo_04_scoped_windows` | U |
 | QUO-05 | `quo_05_state_table`: 1 case per row of section 11.4, plus the edges (0.849/0.85, 0.979/0.98, pace 1.25), plus `policy.json` overrides | U |
 | QUO-06 | `quo_06_opencode_cooldown`, `quo_06_local_broken` (fake-pi `crash`, fake-ollama `model_missing`) | U, E |
-| QUO-07 | `quo_07_cli_does_not_probe_when_collector_live`, `quo_07_probe_cadence` (with `HORCH_NOW` stepped) | E |
+| QUO-07 | `quo_07_plain_quota_does_not_probe_when_collector_live`, `quo_07_probe_cadence`, `quota_refresh_direct_failure_shows_previous_windows`, `quota_refresh_collector_failure_shows_previous_windows` | E |
 | SPC-01 | `spc_01_second_collector_is_refused`, `spc_01_stale_lock_is_broken` (a lock with a dead pid) | I |
-| SPC-02 | `spc_02_viewer_when_locked` | I |
+| SPC-02 | `spc_02_a_held_lock_prints_the_live_collector_and_exits_0` (E: without and with a matching `server.json`), `spc_02_the_locked_line_names_the_pid_and_the_url` (U) | E, U |
 | SPC-03 | `spc_03_ensure_argv` (fake-herdr log: `workspace create ... --no-focus`, `pane run`, and only read-only calls besides), `spc_03_restart_after_a_dead_collector_leaves_1_telemetry_workspace`, `spc_03_restart_closes_an_old_workspace_it_cannot_reuse`, `spc_03_a_live_collector_keeps_every_workspace` (E), `spc_03_old_collector_workspaces` (U), `spc_03_ensure_noop_when_live` (E: a live collector that records the binary under test), `spc_03_ensure_warns_and_succeeds_for_a_collector_it_cannot_stop` (E). `spc_03_ensure_leaves_a_collector_it_cannot_stop` (U). `spc_03_a_slow_collector_start_loses_no_event`, `spc_03_a_start_that_never_runs_is_reported_and_retried`, `spc_03_quota_reports_a_failed_collector_start` (E, `telemetry_start_handshake.rs`), `spc_03_an_unseen_start_fails_only_after_the_bound`, `spc_03_a_marker_decides_by_its_pid` (U). `spc_03_ensure_restarts_a_collector_on_an_older_binary`, `a_collector_on_another_binary_is_found`, `stop_ends_the_recorded_collector`, `stop_never_signals_a_process_that_is_not_the_recorded_collector` (U, with a fake collector record) | E, U |
-| SPC-04 | `spc_04_render_goldens` (120x40 and 80x24, from `snapshot-fixture.json`), `spc_04_render_layout_goldens` (80x24, 100x20, 120x40, 200x50, from `telemetry-layout-fixture.json`), `spc_04_the_layout_keeps_money_flags_and_gutters` (every size, group and window), `spc_04_project_names_and_wide_roles`, `spc_04_a_short_terminal_gives_the_rows_to_the_tables`, `spc_04_columns_have_a_gutter`, `spc_04_the_column_rule`, `spc_04_render_every_group_and_window_fits` (every `g` and `w` value), `spc_04_render_rejects_a_size_below_the_minimum`, `spc_04_the_header_clock_is_the_given_time`, `spc_04_keys_p_q_r`, `spc_04_r_shows_refreshing`, `spc_04_a_refresh_always_sends_an_update`, `spc_04_the_help_is_modal`, `spc_04_the_help_fits_60x12`, `spc_04_a_new_project_loads_before_its_rollups_show`, `spc_04_a_loading_project_shows_no_global_rollup`, `spc_04_an_input_error_ends_the_screen_and_stops_the_worker`, `spc_04_sighup_ends_the_screen_like_sigterm` | G, U |
+| SPC-04 | `spc_04_the_status_names_the_url_pid_ticks_and_the_way_to_stop`, `spc_04_a_tick_error_shows_until_the_next_good_tick`, `spc_04_no_server_shows_in_the_status`, `spc_04_the_pane_redraws_the_status_in_place` (no `ESC[2J`), `spc_04_a_stop_ends_the_wait_between_ticks`, `spc_04_sighup_ends_the_collector_like_sigterm` (U). The scenario step 9 and `telemetry_server_smoke.rs` check that SIGTERM removes `server.json` (E). | E, U |
 | SPC-05 | `spc_05_usage_json_schema`, `spc_05_quota_json_schema` (every field in sections 9 and 11.3 present, with its type) | E |
 | SPC-06 | `spc_06_fleet_survives_ensure_failure` (fake-herdr fails `workspace create` for the label) | E |
-| SPC-07 | `spc_07_j_at_the_last_row_stays`, `spc_07_page_down_and_end` (87 rows, a page of 20), `spc_07_tab_cycles_over_the_tables_that_exist`, `spc_07_selection_keeps_its_row_key_across_an_update`, `spc_07_esc_closes_help_before_it_clears_the_project`, `spc_07_wheel_scrolls_and_keeps_the_selection_visible`, `spc_07_the_wheel_keeps_a_visible_selection`, `spc_07_motion_keys_repeat_and_action_keys_do_not`, `spc_07_the_mouse_reports_buttons_and_the_wheel_only` | U |
-| SPC-08 | `spc_08_no_change_gives_no_draw` (the redraw rule), `spc_08_a_failed_draw_still_ends_the_synchronized_update`, `spc_08_a_resize_writes_every_cell_and_no_clear`. A manual pty run on a state copy measured 0 bytes between ticks; T5 measured 0 B in 3 s idle and no `ESC[2J` over 2 resizes on the live state. | U |
-| SPC-09 | `spc_09_the_worker_caches_the_filtered_snapshot`, `spc_09_a_new_minute_recomputes_the_filtered_snapshot`, `spc_09_a_new_generated_at_alone_is_no_update`, `spc_09_the_worker_sends_no_update_for_an_equal_snapshot`, `spc_09_a_viewer_reads_the_snapshot_only_when_it_changed`, `spc_09_a_filtered_rollup_expires_at_the_minute_without_a_tick`, `spc_09_the_tick_interval_counts_from_the_tick_start`, `spc_09_a_mode_change_is_an_update`, `spc_09_a_collector_filters_a_project_without_reading_event_files` | U |
+| SPC-09 | `spc_09_the_tick_interval_counts_from_the_tick_start`, `spc_09_a_refresh_wakes_the_next_tick_at_once` | U |
 | BAL-01 | `bal_01_merge_rule`: a field-by-field table for researcher -> codex-sol | U |
 | BAL-02 | `bal_02_roster_rules`: 1 failing roster per rule in section 13.3 | U |
 | BAL-03 | `bal_03_decision_table`: every cell of the table in section 13.4, x 3 modes, x the flags | U |
@@ -826,7 +799,7 @@ Test names start with the requirement ID. U = unit test in the module; I = integ
 6. `horch route opus` prints `SUBSTITUTED: opus runs on codex-sol`, for a quota fixture with claude exhausted and codex ok.
 7. `horch route opus` prints `REFUSED`, exit 3, for claude and codex both exhausted (today's real state).
 8. `horch spawn opus` with the fixture from step 7: exit 3, the ledger is unchanged, and fake-herdr has no `pane split`.
-9. `horch telemetry render --size 120x40` equals `golden/telemetry-e2e.txt`.
+9. Start `horch telemetry` in the background. `GET /` returns the page with its token, and `GET /api/snapshot` returns the same 7d cost as `snapshot.json`. SIGTERM ends it and removes `server.json`.
 10. Scan the state dir for sentinels (TEL-11): 0 hits.
 11. `horch usage --json` equals `horch cost --json` per record (TEL-10).
 
@@ -856,7 +829,7 @@ Network level: Trusted (crates.io, the Ubuntu archive, GitHub).
 1. The output of `just verify`: the test count before and after, and `0 failed`.
 2. The output of `scripts/check-req-coverage.sh` for the milestone's IDs, with the test names found.
 3. For M4 and later: the full output of `scripts/verify-telemetry-e2e.sh`.
-4. For M6: the rendered frame from step 9, pasted as a code block.
+4. For M6: the `PASS 9` line from step 9.
 5. A list titled `Not verifiable here`, with the section 17 steps that apply to the milestone.
 6. `git diff --stat main...HEAD`, and a statement that no file outside the milestone's list changed.
 
@@ -912,7 +885,7 @@ Local fleet mapping, if the operator builds with the fleet rather than the cloud
 |---|---|---|
 | R1 | `get_usage` and `account/rateLimits/read` are experimental [Q] | Tolerant parsing, the harness version stored with each reading, the on-disk fallbacks, and a parse failure never yields `ok`. L1 and L3 re-check after every harness update. |
 | R2 | The exact `control_response` envelope of `get_usage` is not documented. The parser searches for the first nested object with `rate_limits`. | L3 confirms the real shape. The fixture is updated from L1 output. |
-| R3 | Each Claude probe starts a Claude process: SessionStart hooks run, and the session may appear in the session list | Cadence of 15 min (OD5). The probe runs in an empty temp dir. L4 measures what is left behind. |
+| R3 | Each Claude probe starts a Claude process: SessionStart hooks run, and the session may appear in the session list | The collector probes every 5 minutes by default (OD5). Operators can probe on demand with `horch quota --refresh`. The probe runs in an empty temp dir. L4 measures what is left behind. |
 | R4 | A specialist persona may assume Claude-only tools on a Codex fallback | Roster warning (13.3 rule 6). M5 audits the 8 personas. |
 | R5 | The `prime` credential type is unknown [Q] | Mapped to the claude pool until checked |
 | R6 | The OpenCode free window is undocumented [Q] | The cooldown is a setting |
@@ -1024,6 +997,10 @@ Where the build departs from sections 1-19, and why:
 | B15 | `horch route`: no side effects | it may run the same on-demand probe as the gate (it writes `quota.json` only) | otherwise route and gate could decide on different readings (BAL-06) |
 | B16 | `collect --once` | also probes when the collector schedule says a probe is due | it is the collector, for one tick |
 | B17 | the codex orchestrator's commands | `horch quota` and `horch route` added to `_base/codex-orchestrator-execpolicy.md` | the briefing names them; a codex orchestrator could not run them otherwise |
+
+The telemetry terminal screen, `horch telemetry render`, and the render
+goldens from B6 and B12 were removed. `horch review` still uses `ratatui`
+and `crossterm` for its terminal interface.
 
 Evidence corrections, from the reports: the "8 sessions per socket" figure
 is not in the herdr docs [H]; `report_metadata` allows 16 keys per report and

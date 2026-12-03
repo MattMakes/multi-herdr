@@ -174,6 +174,7 @@ pub fn to_execution(r: &LedgerRecordV1) -> Result<Execution, LegacyError> {
         created_at: r.created_at.clone(),
         updated_at: r.updated_at.clone(),
         finished_at: r.finished_at.clone(),
+        run: r.run.clone(),
     })
 }
 
@@ -258,6 +259,7 @@ pub fn from_execution(e: &Execution) -> LedgerRecordV1 {
         compact_window: None,
         model_override: e.model_override,
         backend: e.backend,
+        run: e.run.clone(),
     }
 }
 
@@ -828,6 +830,7 @@ fn render_records(records: &[LedgerRecordV1], out: &mut String) {
 struct LedgerWorker {
     worker: crate::taskledger::workers::Worker,
     task: Option<String>,
+    run: Option<String>,
 }
 
 fn ledger_workers(db: &Path, project: &Path) -> Vec<LedgerWorker> {
@@ -837,7 +840,7 @@ fn ledger_workers(db: &Path, project: &Path) -> Vec<LedgerWorker> {
     let read = || -> Result<Vec<LedgerWorker>> {
         let store = crate::taskledger::Store::open(db)?;
         let mut stmt = store.conn().prepare(
-            "SELECT w.*, t.seq AS task_seq, t.title AS task_title
+            "SELECT w.*, t.seq AS task_seq, t.title AS task_title, r.slug AS run_slug
              FROM workers w
              JOIN runs r ON r.run_id = w.run_id
              JOIN projects p ON p.project_id = r.project_id
@@ -853,6 +856,7 @@ fn ledger_workers(db: &Path, project: &Path) -> Vec<LedgerWorker> {
                 Ok(LedgerWorker {
                     worker: crate::taskledger::workers::Worker::from_row(row)?,
                     task: seq.zip(title).map(|(s, t)| format!("T-{s}: {t}")),
+                    run: row.get("run_slug")?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -952,6 +956,7 @@ fn overlay_record(r: &mut LedgerRecordV1, lw: &LedgerWorker) {
     fill(&mut r.session_id, &w.session_id);
     fill(&mut r.pane_id, &w.pane_id);
     fill(&mut r.workspace_id, &w.workspace_id);
+    fill(&mut r.run, &lw.run);
     if w.backend != crate::runtime::Backend::Herdr {
         r.backend = w.backend;
     }
@@ -1027,6 +1032,7 @@ fn synthesized_record(lw: &LedgerWorker, records: &[LedgerRecordV1]) -> LedgerRe
         workspace_id: w.workspace_id.clone(),
         pane_id: w.pane_id.clone(),
         backend: w.backend,
+        run: lw.run.clone(),
         ..LedgerRecordV1::default()
     };
     r.set_state(worker_state(w));
@@ -1194,6 +1200,23 @@ mod trf_44_tests {
             f.ledger.store().read_file().unwrap()[0].task,
             "Run horch ledger claim."
         );
+    }
+
+    #[test]
+    fn a_linked_worker_has_the_run_of_its_worker_row() {
+        let f = fixture();
+        add_record(&f, "r1", "opus-1", "Run horch ledger claim.");
+        add_record(&f, "r2", "opus-2", "no run");
+        add_worker(&f, worker("opus-1", Some("r1")), "status = 'working'");
+        assert_eq!(f.ledger.get("r1").unwrap().run.as_deref(), Some("r1"));
+        assert_eq!(f.ledger.get("r2").unwrap().run, None);
+    }
+
+    #[test]
+    fn a_worker_row_without_a_record_has_its_run() {
+        let f = fixture();
+        let id = add_worker(&f, worker("opus-1", None), "status = 'working'");
+        assert_eq!(f.ledger.get(&id).unwrap().run.as_deref(), Some("r1"));
     }
 
     #[test]

@@ -767,10 +767,10 @@ pub fn restore(store: &Store, git: &Git, root: &Path, name: &str) -> Result<Stri
         store.conn().execute(
             &format!(
                 "UPDATE worktrees SET status = {open}, decision = NULL, decided_at = NULL, cleaned_at = NULL,
-                    worker_id = NULL, reason = ?2 WHERE worktree_id = ?1",
+                    worker_id = NULL, reason = ?2, path = ?3 WHERE worktree_id = ?1",
                 open = word(WorktreeStatus::Open)
             ),
-            params![id, format!("restored from {r}")],
+            params![id, format!("restored from {r}"), path_text],
         )?;
     }
     Ok(format!(

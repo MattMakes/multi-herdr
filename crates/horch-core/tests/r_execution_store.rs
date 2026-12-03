@@ -1,7 +1,9 @@
 use horch_core::execution::legacy::{
     LedgerRecordV1, KIND_ORCHESTRATOR, KIND_WORKER, STATUS_WORKING,
 };
-use horch_core::execution::store::{to_execution, ExecutionStore, LegacyError, PANE_CLOSED};
+use horch_core::execution::store::{
+    from_execution, to_execution, ExecutionStore, LegacyError, PANE_CLOSED,
+};
 use horch_core::execution::{ExecutionKind, ExecutionStatus, FailureKind, SessionState};
 use horch_core::workspace::client::WorkspaceClient;
 use horch_core::workspace::testing::FakeWorkspace;
@@ -31,6 +33,28 @@ fn kind_error(r: &LedgerRecordV1) -> String {
         }
         other => panic!("{other}"),
     }
+}
+
+#[test]
+fn the_run_of_a_record_survives_the_typed_view_and_ends_the_record() {
+    let r = LedgerRecordV1 {
+        run: Some("telemetry-ui".into()),
+        ..record()
+    };
+    let back = from_execution(&to_execution(&r).unwrap());
+    let text = serde_json::to_string(&r).unwrap();
+    assert_eq!(serde_json::to_string(&back).unwrap(), text);
+    assert!(text.ends_with(r#","run":"telemetry-ui"}"#), "{text}");
+}
+
+#[test]
+fn a_record_without_a_run_writes_no_run_key() {
+    let text = serde_json::to_string(&record()).unwrap();
+    assert!(!text.contains("\"run\""), "{text}");
+    let read: LedgerRecordV1 = serde_json::from_str(&text).unwrap();
+    assert_eq!(read.run, None);
+    let back = from_execution(&to_execution(&read).unwrap());
+    assert_eq!(serde_json::to_string(&back).unwrap(), text);
 }
 
 #[test]

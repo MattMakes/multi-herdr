@@ -2,6 +2,8 @@
 
 Use this file for the self-critique in build mode and for every review. A review has three parts: hard gates (pass or fail, measured), the six-axis score (judgment with anchors), and a ranked fix list.
 
+A guide id `<category>/<name>` below is a guide of the skill `web-platform-guides`, in `skills/web-platform-guides/references/<category>.md`.
+
 ## 1. Hard gates
 
 Each gate is pass or fail. Record the evidence (a measurement, a `file:line`, a screenshot name). A gate you could not check is `not checked`, never `pass`.
@@ -21,7 +23,7 @@ Severity:
 | A4 | Every interactive element shows a focus ring on keyboard focus, and the ring appears instantly. | Tab through the page. Search `outline: none`, `outline-none`, `outline: 0`; each hit needs a `:focus-visible` replacement. The ring must not be in a `transition`. | critical |
 | A5 | Touch targets are 44 x 44 CSS px or more. | Measure buttons, icon buttons, nav links, and form controls in devtools at 375 px. | major |
 | A6 | No state is signaled by color alone. | Errors have text and an icon or border change; required fields have a label marker. | major |
-| A7 | All motion has a `prefers-reduced-motion: reduce` fallback. | Every `@keyframes`, `transition` on `transform`, and JS animation is covered. | major |
+| A7 | All motion has a `prefers-reduced-motion: reduce` fallback. | Every `@keyframes`, `transition` on `transform`, and JS animation has its own reduced form or sits in a no-preference query. A global duration override on `*` fails (`ui-behaviors/motion`). | major |
 | A8 | Images that carry meaning have useful `alt`; decorative SVG has `aria-hidden="true"`. | Search `<img` and `<svg`. | major |
 
 ### Typography
@@ -54,11 +56,11 @@ Severity:
 | # | Gate | How to check | Severity |
 | --- | --- | --- | --- |
 | L1 | Every margin, padding, and gap is on one spacing scale (4 px base). | Search for raw `px` values in spacing properties and Tailwind arbitrary spacing (`p-[17px]`). | minor |
-| L2 | No horizontal scroll at 320, 375, 414, 768, 1280, and 1440 px. | Render each width; check `document.documentElement.scrollWidth <= innerWidth`. `html, body { overflow-x: clip; }` is the safety net, not the fix. | critical |
+| L2 | No horizontal scroll at 320, 375, 414, 768, 1280, and 1440 px. | Render each width; check `document.documentElement.scrollWidth <= innerWidth`. Overflow hidden or clipped on `html` or `body` fails; fix the wide element (`user-experience/form-factor-adaptation`). | critical |
 | L3 | No button, nav link, tab, or CTA label wraps to two lines at any width. | Render each width. | major |
 | L4 | At 1280 x 800 the hero headline, its supporting line, and the primary action are visible without scrolling. The headline is at most 3 lines at 1280 px. | Screenshot at 1280 x 800. | major |
 | L5 | No three-equal-column icon-card row, no card inside a card, no repeated section layout. | List sections and their layout family. | major |
-| L6 | Grid tracks that hold images use `minmax(0, 1fr)`, not bare `1fr`; display headings have `overflow-wrap: anywhere; min-width: 0`. | Search `grid-template-columns` and the heading rules. | minor |
+| L6 | Grid tracks that hold images use `minmax(0, 1fr)`, not bare `1fr`; display headings have `overflow-wrap: break-word; min-width: 0`. | Search `grid-template-columns` and the heading rules. | minor |
 | L7 | Z-index values come from a named scale; none above the scale (no `9999`). | Search `z-index`, `z-[`. | minor |
 
 ### States and content
@@ -67,7 +69,7 @@ Severity:
 | --- | --- | --- | --- |
 | S1 | Each interactive element has default, hover (inside `@media (hover: hover)`), focus-visible, active, and disabled styles. | Read the component styles. | major |
 | S2 | Async and data UI has loading, empty, error, and success states. | Read the component; trigger them if you can. | major |
-| S3 | Inputs keep a constant border width in every state; the label is above the input; the helper or error slot reserves its height. | Read the input styles. | major |
+| S3 | Inputs keep a constant border width in every state; label and help are above the input, and the help stays in the error state; the error slot below reserves its height. | Read the input styles (`forms/validate-after-interaction`). | major |
 | S4 | No invented metric, testimonial, customer, or logo. | Compare every number and name with the brief. | critical |
 | S5 | No placeholder names or stock filler (Jane Doe, Acme, Lorem ipsum). | Search; see `anti-patterns.md`. | major |
 | S6 | Every requested deliverable is present and complete; no stub comments. | Search `TODO`, `// ...`, `rest of`, `similar to above`; compare deliverables with the request. `TODO(image)` slots pass only when the handoff lists them. | critical |

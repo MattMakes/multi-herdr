@@ -2,6 +2,8 @@
 
 Load at workflow step 3. Pick one page pattern, then build its sections from the section catalog. Adapt the order to the brief; the pattern is a start, not a template.
 
+A guide id `<category>/<name>` below is a guide of the skill `web-platform-guides`, in `skills/web-platform-guides/references/<category>.md`. Read it before you build the section.
+
 ## 1. Section jobs
 
 Every section does exactly one of these jobs. A section without a job is cut.
@@ -33,7 +35,7 @@ Choose by the primary action and the proof you have. "CTA" is where the primary 
 | Pricing led | Value hero, 2-4 plan cards, feature comparison, FAQ, CTA | Every card and the end | Pricing is the decision | Show real monthly and annual totals |
 | Scroll story | Hook, problem chapter, journey chapter, solution chapter, CTA | End of each chapter and the climax | Brand, agency, mission or cause pages | Must read completely with motion off |
 | Waitlist or launch | Hero with form, teaser, benefits of early access, form again | Form above the fold, sticky form | Pre-launch | No fake scarcity; show a dated, verified count or none |
-| Event or webinar | Hero (date, time zone, place), speakers, agenda, sponsors, register | Sticky register, after speakers, end | Conference, meetup, webinar | Deadline as text; pause any countdown motion |
+| Event or webinar | Hero (date, time zone, place), speakers, agenda, sponsors, register | Sticky register, after speakers, end | Conference, meetup, webinar | Deadline as text; pause any countdown motion; times in other zones per `js/coordinate-global-events`, time left per `js/calculate-event-differentials` |
 | App download | Hero with device frame, screenshots, features, ratings, store buttons | Store buttons throughout | Mobile app | Real screenshots; current verified ratings only |
 | Trust and authority | Mission hero, proof (logos, certifications), solutions by role or industry, contact sales | Contact sales, nav | Enterprise, legal, B2B services | Path selection ("I am a ..."); low-friction form |
 | Portfolio | Name and role, project grid, about, contact | Project cards, footer | Personal or studio work | Visuals first; fast image loading |
@@ -60,7 +62,8 @@ Choose by the primary action and the proof you have. "CTA" is where the primary 
 ### Nav
 - One line at 1024 px and wider. At most 80 px high (64-72 px default).
 - Logo, 3-5 links, the primary CTA. On mobile, the CTA stays visible outside the menu.
-- A sticky nav must not cover a focused element or an anchor target (`scroll-margin-top`).
+- Collapse the links when a measurement shows that they do not fit (`ui-components/navbar`).
+- A sticky nav must not cover a focused element or an anchor target (`scroll-padding-top` on the scroller). It stays below 12% of the viewport height, or it hides on scroll down (`user-experience/content-first-noise-reduction`).
 
 ### Hero
 See `hero.md`. The hero holds the value proposition and the CTA only.
@@ -73,7 +76,7 @@ See `hero.md`. The hero holds the value proposition and the CTA only.
 
 ### Features
 - 3-6 items. Each item: a benefit headline (at most 8 words), one sentence (at most 25 words), one visual.
-- Do not use a row of 3 identical icon cards. Use one of: asymmetric bento, alternating split rows (at most 2 in a row), a tabbed demo, a sticky visual with scrolling text, a numbered narrative without "Step" labels.
+- Do not use a row of 3 identical icon cards. Use one of: asymmetric bento, alternating split rows (at most 2 in a row), a tabbed demo (`ui-components/tabs`), a sticky visual with scrolling text (`ui-behaviors/scrollytelling`), a numbered narrative without "Step" labels.
 - Bento: exactly as many cells as items. At least 2 cells carry a real visual (image, product crop, pattern, tinted fill).
 
 ### How it works
@@ -82,7 +85,7 @@ See `hero.md`. The hero holds the value proposition and the CTA only.
 
 ### Testimonials
 - 1-3 quotes. Each quote at most 3 lines, with name, role, company and a real photo or none.
-- One strong quote beats a carousel. If you use a carousel: previous, next and pause controls, keyboard access, no autoplay under reduced motion.
+- One strong quote beats a carousel. If you use a carousel: a native scroller with snap, real previous and next buttons, a pause control if it moves by itself, keyboard access, no autoplay under reduced motion (`ui-components/carousel`).
 
 ### Results and stats
 - Numbers from the brief or a dated source only. State the unit and the period ("38% fewer tickets in 90 days").
@@ -91,7 +94,7 @@ See `hero.md`. The hero holds the value proposition and the CTA only.
 ### Comparison
 - Your product plus 2-3 named alternatives or "the old way". Highlight your column.
 - Rows are outcomes, not internal feature names. At most 8 rows; link to the full table.
-- On mobile: a stacked card per competitor or a horizontally scrollable table with a sticky first column.
+- On mobile: a stacked card per competitor or a table in a named, focusable scroll region with a sticky first column (`ui-atoms/responsive-table`).
 
 ### Pricing
 - 2-4 plans. Recommend one plan for the main audience. Each card has its own CTA.
@@ -100,14 +103,15 @@ See `hero.md`. The hero holds the value proposition and the CTA only.
 
 ### FAQ
 - 4-8 real objections from the brief read, answered in at most 3 sentences each.
-- Use `<details>`/`<summary>` or an accessible accordion. The first answer may be open.
+- Use `<details>`/`<summary>`, without an exclusive group, so visitors can compare answers (`ui-components/accordion`). The first answer may be open.
 
 ### Final CTA
 - Restate the value proposition in new words, the same CTA label, and one risk reducer (free trial length, cancel terms, guarantee) if true.
 
 ### Form
-- Labels above inputs, never placeholder-as-label. Helper text under the label, error text under the input.
-- Only the fields you need. Correct `type`, `autocomplete` and `inputmode`.
+- Labels above inputs, never placeholder-as-label. Helper text under the label, error text under the input, shown with `:user-invalid` (`forms/required-feedback`).
+- Only the fields you need. Correct `type`, `autocomplete` and `inputmode`; autofilled fields stay readable (`forms/autofill-highlight`).
+- Submit stays enabled until a valid submit is in flight (`forms/form-basics`).
 - Loading, success and error states are built and visible in the review.
 
 ### Footer

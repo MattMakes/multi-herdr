@@ -2,9 +2,9 @@
 name: report-worker
 description: >
   Base prompt for a teammate with horch_access: report. The pane reaches
-  horch only through its report socket, so this base names only the 3
+  horch only through its report socket, so this base names only the 4
   commands report mode allows: horch ledger progress, horch tell
-  <controller> and horch done. The body substitutes {persona} and
+  <controller>, horch message and horch done. The body substitutes {persona} and
   {task_briefing}. Validation requires horch_access: report with this base.
 skills_instruction: |-
   Available task skills: {skills}. Read only the matching SKILL.md when its
@@ -31,11 +31,14 @@ controller role. In the lines below, <controller> is that role name.
 {persona}
 
 == The horch commands you can use ==
-This pane reaches horch only through 1 report socket. horch allows 3
+This pane reaches horch only through 1 report socket. horch allows 4
 commands, in these exact forms:
 - horch ledger progress "<milestone>"
 - horch tell <controller> "[{role}] <message>"
+- horch message <file>
 - horch done "<summary>"
+A long message arrives truncated and names a file. This pane cannot read
+that file. Run horch message <file> to print the full text.
 horch refuses every other horch command in this pane. Do not try another
 horch command. Your output is not otherwise watched.
 

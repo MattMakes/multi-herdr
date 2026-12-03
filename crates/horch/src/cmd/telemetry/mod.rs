@@ -9,23 +9,25 @@ use chrono::{DateTime, Utc};
 use horch_core::clock;
 use horch_core::routing::quota::{self, PoolReading, POOLS};
 use horch_core::runtime::RuntimeContext;
-use horch_core::telemetry::collect::{self, Collector, Probing, Snapshot};
+use horch_core::telemetry::collect::{Collector, Probing};
 use horch_core::telemetry::lock::{self, Holder};
-use horch_core::telemetry::{start, store};
+use horch_core::telemetry::start;
 use horch_core::usage::Locations;
 use horch_core::workspace::PaneHost;
 
 use crate::output;
 
-mod screen;
-mod view;
+mod collector;
+mod server;
+mod status;
 
-use screen::{Feed, LiveFeed, Source};
-pub use view::{render, ViewState};
+use collector::Running;
+use status::{Pane, Status};
 
 pub const WORKSPACE_LABEL: &str = "horch telemetry";
 
-pub const VIEW_WINDOWS: [&str; 4] = ["live", "5h", "today", "7d"];
+const URL_WAIT: Duration = Duration::from_millis(2000);
+const URL_POLL: Duration = Duration::from_millis(50);
 
 static SHUTDOWN: AtomicBool = AtomicBool::new(false);
 
@@ -80,20 +82,62 @@ fn pct(x: f64) -> String {
     format!("{:.0}%", (x * 100.0).round() + 0.0)
 }
 
+const MANUAL: &str = "(manual)";
+
+struct PoolColumns {
+    five_h: usize,
+    seven_d: usize,
+    scoped: usize,
+    state: usize,
+}
+
+impl PoolColumns {
+    fn fit(pools: &std::collections::BTreeMap<String, PoolReading>, now: DateTime<Utc>) -> Self {
+        let mut cols = PoolColumns {
+            five_h: 8,
+            seven_d: 7,
+            scoped: 14,
+            state: 12,
+        };
+        for (name, r) in pools {
+            widen(&mut cols.five_h, &unscoped_cell(r, 300, now));
+            widen(&mut cols.seven_d, &unscoped_cell(r, 10_080, now));
+            widen(&mut cols.scoped, &scoped_cell(r, now));
+            widen(&mut cols.state, &state_cell(name, r));
+        }
+        cols
+    }
+}
+
+fn widen(column: &mut usize, cell: &str) {
+    if cell.ends_with(MANUAL) {
+        *column = (*column).max(cell.chars().count() + 1);
+    }
+}
+
+fn mark(cell: String, manual: bool) -> String {
+    if manual {
+        cell + MANUAL
+    } else {
+        cell
+    }
+}
+
 pub fn pool_table(
     pools: &std::collections::BTreeMap<String, PoolReading>,
     now: DateTime<Utc>,
     width: usize,
     only_with_reading: &[&str],
 ) -> Vec<String> {
+    let cols = PoolColumns::fit(pools, now);
     let mut out = vec![clip(
         &format!(
             "{}{}{}{}{}{}{}",
             pad("POOL", 14),
-            pad("5h", 8),
-            pad("7d", 7),
-            pad("scoped", 14),
-            pad("state", 12),
+            pad("5h", cols.five_h),
+            pad("7d", cols.seven_d),
+            pad("scoped", cols.scoped),
+            pad("state", cols.state),
             pad("resets", 15),
             "headroom/h"
         ),
@@ -111,27 +155,26 @@ pub fn pool_table(
     out.extend(names.into_iter().map(|name| {
         let line = match pools.get(name) {
             None => format!("{}no reading", pad(name, 14)),
-            Some(r) => pool_row(name, r, now),
+            Some(r) => pool_row(name, r, now, &cols),
         };
         clip(line.trim_end(), width)
     }));
     out
 }
 
-fn pool_row(name: &str, r: &PoolReading, now: DateTime<Utc>) -> String {
-    let (state, shown) = pool_state(r);
+fn pool_row(name: &str, r: &PoolReading, now: DateTime<Utc>, cols: &PoolColumns) -> String {
     match (name == quota::POOL_ZEN, r.windows.is_empty()) {
-        (true, true) => zen_row(name, r, state, shown),
-        (false, true) => no_window_row(name, r, &shown),
-        (_, false) => window_row(name, r, &shown, now),
+        (true, true) => zen_row(name, r, cols),
+        (false, true) => no_window_row(name, r, cols),
+        (_, false) => window_row(name, r, now, cols),
     }
 }
 
-fn zen_row(name: &str, r: &PoolReading, state: &str, shown: String) -> String {
-    let (s, note) = if state == "ok" {
-        ("ok*".to_string(), "* public work only")
+fn zen_row(name: &str, r: &PoolReading, cols: &PoolColumns) -> String {
+    let note = if pool_state(r).0 == "ok" {
+        "* public work only"
     } else {
-        (shown, "")
+        ""
     };
     let resets = r
         .cooling_until
@@ -141,15 +184,15 @@ fn zen_row(name: &str, r: &PoolReading, state: &str, shown: String) -> String {
     format!(
         "{}{}{}{}{}{}",
         pad(name, 14),
-        pad("no signal", 29),
-        pad(&s, 12),
+        pad("no signal", cols.five_h + cols.seven_d + cols.scoped),
+        pad(&state_cell(name, r), cols.state),
         pad(&resets, 15),
         pad("-", 11),
         note
     )
 }
 
-fn no_window_row(name: &str, r: &PoolReading, shown: &str) -> String {
+fn no_window_row(name: &str, r: &PoolReading, cols: &PoolColumns) -> String {
     let why = r
         .error
         .clone()
@@ -158,10 +201,10 @@ fn no_window_row(name: &str, r: &PoolReading, shown: &str) -> String {
     format!(
         "{}{}{}{}{}{}",
         pad(name, 14),
-        pad("-", 8),
-        pad("-", 7),
-        pad("-", 14),
-        pad(shown, 12),
+        pad("-", cols.five_h),
+        pad("-", cols.seven_d),
+        pad("-", cols.scoped),
+        pad(&state_cell(name, r), cols.state),
         why
     )
 }
@@ -177,17 +220,28 @@ fn most_used(r: &PoolReading, now: DateTime<Utc>, scoped: bool) -> Option<&quota
         })
 }
 
-fn window_row(name: &str, r: &PoolReading, shown: &str, now: DateTime<Utc>) -> String {
-    let unscoped = |mins: u64| unscoped_pct(r, mins, now);
-    let scoped = most_used(r, now, true)
+fn state_cell(name: &str, r: &PoolReading) -> String {
+    let (state, shown) = pool_state(r);
+    let public_only = name == quota::POOL_ZEN && r.windows.is_empty() && state == "ok";
+    let shown = if public_only { "ok*".into() } else { shown };
+    mark(shown, r.manual_state.is_some_and(|s| s.as_str() == state))
+}
+
+fn scoped_cell(r: &PoolReading, now: DateTime<Utc>) -> String {
+    most_used(r, now, true)
         .map(|w| {
-            format!(
-                "{} {}",
-                w.scope_model.as_deref().unwrap_or_default(),
-                pct(w.used_at(now))
-            )
+            let scope = w.scope_model.as_deref().unwrap_or_default();
+            mark(format!("{scope} {}", pct(w.used_at(now))), w.manual)
         })
-        .unwrap_or_else(|| "-".into());
+        .unwrap_or_else(|| "-".into())
+}
+
+fn unscoped_cell(r: &PoolReading, mins: u64, now: DateTime<Utc>) -> String {
+    let manual = unscoped_window(r, mins).is_some_and(|w| w.manual);
+    mark(unscoped_pct(r, mins, now), manual)
+}
+
+fn window_row(name: &str, r: &PoolReading, now: DateTime<Utc>, cols: &PoolColumns) -> String {
     let resets = most_used(r, now, false)
         .and_then(|w| w.resets_at.as_deref())
         .map(quota::short_time)
@@ -206,10 +260,10 @@ fn window_row(name: &str, r: &PoolReading, shown: &str, now: DateTime<Utc>) -> S
     format!(
         "{}{}{}{}{}{}{}",
         pad(name, 14),
-        pad(&unscoped(300), 8),
-        pad(&unscoped(10_080), 7),
-        pad(&scoped, 14),
-        pad(shown, 12),
+        pad(&unscoped_cell(r, 300, now), cols.five_h),
+        pad(&unscoped_cell(r, 10_080, now), cols.seven_d),
+        pad(&scoped_cell(r, now), cols.scoped),
+        pad(&state_cell(name, r), cols.state),
         pad(&resets, 15),
         headroom
     )
@@ -229,169 +283,36 @@ fn pool_state(r: &PoolReading) -> (&str, String) {
     (state, shown)
 }
 
-fn unscoped_pct(r: &PoolReading, mins: u64, now: DateTime<Utc>) -> String {
+fn unscoped_window(r: &PoolReading, mins: u64) -> Option<&quota::Window> {
     r.windows
         .iter()
         .find(|w| w.minutes == mins && w.scope_model.is_none())
+}
+
+fn unscoped_pct(r: &PoolReading, mins: u64, now: DateTime<Utc>) -> String {
+    unscoped_window(r, mins)
         .map(|w| pct(w.used_at(now)))
         .unwrap_or_else(|| "-".into())
-}
-
-pub const COMPACT_STATE: usize = 32;
-
-pub fn pool_compact(
-    pools: &std::collections::BTreeMap<String, PoolReading>,
-    now: DateTime<Utc>,
-    width: usize,
-    only_with_reading: &[&str],
-) -> Vec<String> {
-    let mut names: Vec<&str> = POOLS
-        .into_iter()
-        .filter(|p| !only_with_reading.contains(p) || pools.contains_key(*p))
-        .collect();
-    for extra in pools.keys() {
-        if !names.contains(&extra.as_str()) {
-            names.push(extra);
-        }
-    }
-    names
-        .into_iter()
-        .map(|name| {
-            let line = match pools.get(name) {
-                None => format!("{} no reading", pad(name, 13)),
-                Some(r) => {
-                    let (state, shown) = pool_state(r);
-                    let shown = if name == quota::POOL_ZEN && r.windows.is_empty() && state == "ok"
-                    {
-                        "ok*".to_string()
-                    } else {
-                        shown
-                    };
-                    format!(
-                        "{} 5h {} 7d {} {}",
-                        pad(name, 13),
-                        pad(&unscoped_pct(r, 300, now), 5),
-                        pad(&unscoped_pct(r, 10_080, now), 5),
-                        shown
-                    )
-                }
-            };
-            clip(&line, width)
-        })
-        .collect()
-}
-
-pub const MIN_SIZE: (u16, u16) = (20, 6);
-
-fn parse_size(size: &str) -> Result<(u16, u16)> {
-    let (w, h) = size
-        .split_once('x')
-        .and_then(|(w, h)| Some((w.parse::<u16>().ok()?, h.parse::<u16>().ok()?)))
-        .with_context(|| format!("--size takes WIDTHxHEIGHT, e.g. 120x40, not '{size}'"))?;
-    if w < MIN_SIZE.0 || h < MIN_SIZE.1 {
-        bail!(
-            "--size {size} is too small: the minimum is {}x{}",
-            MIN_SIZE.0,
-            MIN_SIZE.1
-        );
-    }
-    Ok((w, h))
-}
-
-fn short_model(model: &str) -> String {
-    let m = model.rsplit('/').next().unwrap_or(model);
-    let m = m.strip_prefix("claude-").unwrap_or(m);
-    let m = m.strip_prefix("gpt-").unwrap_or(m);
-    match m.split_once('-') {
-        Some((fam, ver)) if ver.chars().all(|c| c.is_ascii_digit() || c == '-') => {
-            format!("{fam}-{}", ver.replace('-', "."))
-        }
-        _ => m.to_string(),
-    }
-}
-
-fn short_phase(p: Option<&str>) -> &'static str {
-    match p {
-        Some("research") => "res",
-        Some("plan") => "plan",
-        Some("implementation") => "impl",
-        Some("validation") => "val",
-        _ => "-",
-    }
-}
-
-fn project_name(p: Option<&str>) -> String {
-    p.and_then(|p| {
-        Path::new(p)
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-    })
-    .unwrap_or_else(|| "-".into())
-}
-
-fn money(cost: f64, unpriced: u64) -> String {
-    if unpriced > 0 {
-        format!("{cost:.2}*")
-    } else {
-        format!("{cost:.2}")
-    }
-}
-
-fn unpriced_line(rows: &[store::UnpricedRow], width: usize) -> Option<String> {
-    if rows.is_empty() {
-        return None;
-    }
-    let events: u64 = rows.iter().map(|u| u.events).sum();
-    let tokens: u64 = rows.iter().map(|u| u.tokens.total()).sum();
-    let models: Vec<String> = rows
-        .iter()
-        .map(|u| format!("{} {}", u.model, u.events))
-        .collect();
-    Some(clip(
-        &format!(
-            "* UNPRICED  plus {events} event(s), {} tokens, not in $: {}",
-            human(tokens),
-            models.join(", ")
-        ),
-        width,
-    ))
 }
 
 pub enum TelemetryCommand {
     Run,
     Ensure,
+    Url,
+    Open,
     CollectOnce,
-    Render {
-        snapshot: Option<String>,
-        size: String,
-        group: String,
-        window: String,
-    },
 }
 
 pub fn run(ctx: &RuntimeContext, command: TelemetryCommand) -> Result<ExitCode> {
     match command {
         TelemetryCommand::Run => space(ctx),
         TelemetryCommand::Ensure => {
-            ensure(ctx, &PaneHost::of(ctx), false)?;
+            output::println(&ensure(ctx, &PaneHost::of(ctx), false)?.line());
             Ok(ExitCode::SUCCESS)
         }
+        TelemetryCommand::Url => Ok(print_url(&ctx.paths.state_root)),
+        TelemetryCommand::Open => open(ctx),
         TelemetryCommand::CollectOnce => collect_once(ctx),
-        TelemetryCommand::Render {
-            snapshot,
-            size,
-            group,
-            window,
-        } => {
-            let path = snapshot
-                .map(PathBuf::from)
-                .unwrap_or_else(|| collect::snapshot_path(&ctx.paths.state_root));
-            let snap = Snapshot::read(&path)?;
-            let (w, h) = parse_size(&size)?;
-            let view = ViewState::with(&group, &window)?;
-            output::println(&render(&snap, &view, w, h).join("\n"));
-            Ok(ExitCode::SUCCESS)
-        }
     }
 }
 
@@ -424,81 +345,218 @@ fn space(ctx: &RuntimeContext) -> Result<ExitCode> {
     install_signal_handlers();
     let root = ctx.paths.state_root.clone();
     let started_for = start::started_for();
-    match &started_for {
-        Some(id) => {
-            if let Err(e) = start::mark(&root, id, &clock::now_stamp()) {
-                eprintln!("horch: could not mark the telemetry collector start: {e:#}");
-            }
-        }
-        None => report_failed_start(&root),
-    }
+    mark_start(&root, started_for.as_deref());
     let me = lock::this_process(&clock::now_stamp(), ctx);
-    let source = match lock::acquire(&root, &me)? {
-        Ok(held) => {
-            if let Some(request) = start::current(&root) {
-                close_after_claim(ctx, &root, &request, started_for.as_deref());
-                start::clear(&root);
-            }
-            let c = Collector::open_in(
-                ctx,
-                Locations::from_context(ctx),
-                Probing::Scheduled,
-                clock::now(),
-            )?;
-            Source::Collector {
-                collector: Box::new(c),
-                _lock: held,
-            }
-        }
-        Err(other) => {
-            if let Some(id) = &started_for {
-                eprintln!(
-                    "horch: collector pid {} is live; this telemetry collector start ends",
-                    other.pid
-                );
-                start::withdraw(&root, id);
-                return Ok(ExitCode::SUCCESS);
-            }
-            eprintln!(
-                "horch: collector pid {} is live; this is a read-only viewer",
-                other.pid
-            );
-            Source::Viewer
-        }
+    let held = match lock::acquire(&root, &me)? {
+        Ok(held) => held,
+        Err(other) => return Ok(locked(&root, &other, started_for.as_deref())),
     };
-    let mut feed = LiveFeed::new(ctx, &root, source);
+    if let Some(request) = start::current(&root) {
+        close_after_claim(ctx, &root, &request, started_for.as_deref());
+        start::clear(&root);
+    }
+    let running = Running::start(ctx, held)?;
     let tick = Duration::from_millis(
         super::quotacmd::load_policy(ctx, &root)
             .map(|p| p.tick_ms)
             .unwrap_or(2000),
     );
-    if std::io::stdout().is_terminal() {
-        screen::screen(&mut feed, tick)?;
-    } else {
-        while !SHUTDOWN.load(Ordering::SeqCst) {
-            if let Err(e) = feed.next() {
-                eprintln!("horch telemetry: {e:#}");
-            }
-            sleep_until_shutdown(tick);
-        }
-    }
-    drop(feed);
+    collect_until_stopped(running, tick);
     Ok(ExitCode::SUCCESS)
 }
 
-fn sleep_until_shutdown(d: Duration) {
-    let until = Instant::now() + d;
-    while Instant::now() < until && !SHUTDOWN.load(Ordering::SeqCst) {
-        std::thread::sleep(Duration::from_millis(50));
+fn mark_start(root: &Path, started_for: Option<&str>) {
+    match started_for {
+        Some(id) => {
+            if let Err(e) = start::mark(root, id, &clock::now_stamp()) {
+                eprintln!("horch: could not mark the telemetry collector start: {e:#}");
+            }
+        }
+        None => report_failed_start(root),
     }
 }
 
-pub fn ensure(ctx: &RuntimeContext, herdr: &PaneHost, quiet: bool) -> Result<()> {
-    ensure_current(ctx, herdr, quiet, &ctx.bins.exe()?, true)
+fn locked(root: &Path, other: &lock::LockInfo, started_for: Option<&str>) -> ExitCode {
+    if let Some(id) = started_for {
+        eprintln!(
+            "horch: collector pid {} is live; this telemetry collector start ends",
+            other.pid
+        );
+        start::withdraw(root, id);
+        return ExitCode::SUCCESS;
+    }
+    output::println(&live_line(other.pid, served_by(root, other)));
+    ExitCode::SUCCESS
+}
+
+fn live_line(pid: u32, url: Option<String>) -> String {
+    let url = url.unwrap_or_else(|| "http server unavailable".to_string());
+    format!("telemetry collector is live (pid {pid}): {url}")
+}
+
+fn collect_until_stopped(running: Running, tick: Duration) {
+    let pane = std::io::stdout()
+        .is_terminal()
+        .then(|| Pane::new(std::io::stdout()));
+    collect_ticks(running, tick, &SHUTDOWN, pane);
+}
+
+fn collect_ticks(
+    mut running: Running,
+    tick: Duration,
+    stop: &AtomicBool,
+    mut pane: Option<Pane<std::io::Stdout>>,
+) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    running.live().wake.set_waker(tx);
+    let mut status = Status {
+        url: running.url().map(str::to_string),
+        pid: std::process::id(),
+        ..Status::default()
+    };
+    show(&mut pane, &status);
+    status::run_ticks(tick, &rx, stop, || {
+        let began = Instant::now();
+        let outcome = running
+            .tick(clock::now())
+            .map(drop)
+            .map_err(|e| format!("{e:#}"));
+        status.record(began.elapsed(), outcome);
+        show(&mut pane, &status);
+    });
+}
+
+fn show(pane: &mut Option<Pane<std::io::Stdout>>, status: &Status) {
+    match pane {
+        Some(pane) => {
+            let _ = pane.draw(status);
+        }
+        None => {
+            if let Some(e) = &status.last_error {
+                eprintln!("horch telemetry: {e}");
+            }
+        }
+    }
+}
+
+const PANE_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
+
+pub enum Address {
+    Served(String),
+    Unavailable(u32),
+    Starting,
+}
+
+impl Address {
+    pub fn line(&self) -> String {
+        match self {
+            Address::Served(url) => format!("telemetry: {url}"),
+            Address::Unavailable(pid) => {
+                format!("telemetry: http server unavailable (collector pid {pid})")
+            }
+            Address::Starting => {
+                "telemetry: starting (run 'horch telemetry url' once ready)".to_string()
+            }
+        }
+    }
+}
+
+pub fn ensure(ctx: &RuntimeContext, herdr: &PaneHost, quiet: bool) -> Result<Address> {
+    let root = &ctx.paths.state_root;
+    if ensure_current(ctx, herdr, quiet, &ctx.bins.exe()?, true)? {
+        return Ok(wait_for_url(root).map_or(Address::Starting, Address::Served));
+    }
+    Ok(match lock::holder(root) {
+        Holder::Live(info) => {
+            served_by(root, &info).map_or(Address::Unavailable(info.pid), Address::Served)
+        }
+        _ => Address::Starting,
+    })
+}
+
+fn served_by(root: &Path, info: &lock::LockInfo) -> Option<String> {
+    let text = std::fs::read_to_string(server::server_file(root)).ok()?;
+    let served: server::ServerInfo = serde_json::from_str(&text).ok()?;
+    (served.pid == info.pid && served.pid_start == info.pid_start).then_some(served.url)
+}
+
+fn served_url(root: &Path) -> Option<String> {
+    match lock::holder(root) {
+        Holder::Live(info) => served_by(root, &info),
+        _ => None,
+    }
+}
+
+fn wait_for_url(root: &Path) -> Option<String> {
+    let until = Instant::now() + URL_WAIT;
+    loop {
+        let url = served_url(root);
+        if url.is_some() || Instant::now() >= until {
+            return url;
+        }
+        std::thread::sleep(URL_POLL);
+    }
+}
+
+fn print_url(root: &Path) -> ExitCode {
+    match served_url(root) {
+        Some(url) => {
+            output::println(&url);
+            ExitCode::SUCCESS
+        }
+        None => {
+            eprintln!("horch: no live telemetry server; run 'horch telemetry ensure'");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn open(ctx: &RuntimeContext) -> Result<ExitCode> {
+    let address = match served_url(&ctx.paths.state_root) {
+        Some(url) => Address::Served(url),
+        None => ensure(ctx, &PaneHost::of(ctx), true)?,
+    };
+    let Address::Served(url) = address else {
+        eprintln!("horch: {}", address.line());
+        return Ok(ExitCode::FAILURE);
+    };
+    output::println(&url);
+    let (program, mut args) = match &ctx.settings.browser_bin {
+        Some(bin) => (bin.clone(), Vec::new()),
+        None => default_browser(),
+    };
+    args.push(url);
+    let status = std::process::Command::new(&program)
+        .args(&args)
+        .stdin(std::process::Stdio::null())
+        .status()
+        .with_context(|| format!("running {}", program.display()))?;
+    if !status.success() {
+        bail!("{} exited with {status}", program.display());
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(target_os = "macos")]
+fn default_browser() -> (PathBuf, Vec<String>) {
+    ("open".into(), Vec::new())
+}
+
+#[cfg(windows)]
+fn default_browser() -> (PathBuf, Vec<String>) {
+    (
+        "cmd".into(),
+        vec!["/C".into(), "start".into(), String::new()],
+    )
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn default_browser() -> (PathBuf, Vec<String>) {
+    ("xdg-open".into(), Vec::new())
 }
 
 pub fn restart_if_stale(ctx: &RuntimeContext, herdr: &PaneHost, installed: &Path) -> Result<()> {
-    ensure_current(ctx, herdr, false, installed, false)
+    ensure_current(ctx, herdr, false, installed, false).map(|_| ())
 }
 
 fn ensure_current(
@@ -507,7 +565,7 @@ fn ensure_current(
     quiet: bool,
     exe: &Path,
     start_if_none: bool,
-) -> Result<()> {
+) -> Result<bool> {
     let root = ctx.paths.state_root.clone();
     let mut old_location: Option<(Option<String>, Option<String>)> = None;
     let go = match lock::holder(&root) {
@@ -523,13 +581,18 @@ fn ensure_current(
         }
         _ => start_if_none,
     };
-    if !go || start_pending(&root, quiet) {
-        return Ok(());
+    if !go {
+        return Ok(false);
     }
+    if start_pending(ctx, &root, quiet) {
+        return Ok(true);
+    }
+    let stopped_pane = old_location.as_ref().and_then(|(_, pane)| pane.clone());
     let target_host = old_location
         .and_then(|(ws, pane)| host_holding_collector(ctx, herdr, ws.as_deref(), pane.as_deref()))
         .unwrap_or_else(|| herdr.clone());
-    start(ctx, &target_host, quiet, exe)
+    start(ctx, &target_host, quiet, exe, stopped_pane.as_deref())?;
+    Ok(true)
 }
 
 fn candidate_hosts(ctx: &RuntimeContext, primary: &PaneHost) -> Vec<PaneHost> {
@@ -596,8 +659,13 @@ fn replaced_line(pid: u32, ran: Option<&horch_core::exeid::ExeIdentity>, exe: &P
     format!("stopped telemetry collector pid {pid}: {why}")
 }
 
-fn start_pending(root: &Path, quiet: bool) -> bool {
-    match start::pending(root) {
+fn start_pending(ctx: &RuntimeContext, root: &Path, quiet: bool) -> bool {
+    let pane_ended = |request: &start::Request| {
+        PaneHost::for_backend(ctx, request.backend)
+            .with_timeout(PANE_CHECK_TIMEOUT)
+            .pane_ended(&request.pane_id)
+    };
+    match start::pending_with(root, pane_ended) {
         start::Pending::Starting(request) => {
             report_starting(&request, quiet);
             true
@@ -673,7 +741,13 @@ fn old_collector_workspaces(
         .collect()
 }
 
-fn start(ctx: &RuntimeContext, herdr: &PaneHost, quiet: bool, exe: &Path) -> Result<()> {
+fn start(
+    ctx: &RuntimeContext,
+    herdr: &PaneHost,
+    quiet: bool,
+    exe: &Path,
+    stopped_pane: Option<&str>,
+) -> Result<()> {
     let root = ctx.paths.state_root.clone();
     let id = start::new_id();
     let command = collector_command(ctx, exe, &id);
@@ -690,7 +764,7 @@ fn start(ctx: &RuntimeContext, herdr: &PaneHost, quiet: bool, exe: &Path) -> Res
             create_host = host.clone();
         }
         let old = old_collector_workspaces(&all, &live_collector_in(&host, &root));
-        if let Some(reused) = start_in_old(ctx, &host, &id, &command, &old)? {
+        if let Some(reused) = start_in_old(ctx, &host, &id, &command, &old, stopped_pane)? {
             started = Some(reused);
             break;
         }
@@ -730,9 +804,15 @@ fn start_in_old(
     id: &str,
     command: &str,
     old: &[String],
+    stopped_pane: Option<&str>,
 ) -> Result<Option<(String, String)>> {
+    let exits_with_collector = |pane: &str| {
+        herdr.backend() == horch_core::runtime::Backend::Hc && stopped_pane == Some(pane)
+    };
     let reusable = old.iter().find_map(|ws| match herdr.pane_list(ws) {
-        Ok(panes) if panes.len() == 1 => Some((ws.clone(), panes[0].pane_id.clone())),
+        Ok(panes) if panes.len() == 1 && !exits_with_collector(&panes[0].pane_id) => {
+            Some((ws.clone(), panes[0].pane_id.clone()))
+        }
         _ => None,
     });
     let Some((ws, pane)) = reusable else {
@@ -823,19 +903,32 @@ fn collector_command(ctx: &RuntimeContext, exe: &Path, id: &str) -> String {
         args.push(dir);
     }
     let data_root = ctx.paths.data_root.to_string_lossy();
-    horch_core::workspace::paneshell::PaneShell::host().command_line_with_env(
-        exe,
-        &[
-            ("HORCH_DATA_DIR", data_root.as_ref()),
-            (start::START_ENV, id),
-        ],
-        &args,
-    )
+    let port = ctx.settings.telemetry_port.map(|p| p.to_string());
+    let mut env = vec![
+        ("HORCH_DATA_DIR", data_root.as_ref()),
+        (start::START_ENV, id),
+    ];
+    env.extend(port.as_deref().map(|p| ("HORCH_TELEMETRY_PORT", p)));
+    horch_core::workspace::paneshell::PaneShell::host().command_line_with_env(exe, &env, &args)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_collector_command_passes_a_set_telemetry_port_only() {
+        let command = |env: horch_core::runtime::MapEnv| {
+            let ctx = RuntimeContext::from_env(&env).unwrap();
+            collector_command(&ctx, Path::new("/bin/horch"), "id-1")
+        };
+        let env = horch_core::runtime::MapEnv::new("/");
+        let unset = command(env.clone());
+        assert!(!unset.contains("HORCH_TELEMETRY_PORT"), "{unset}");
+        let set = command(env.with("HORCH_TELEMETRY_PORT", "0"));
+        assert!(set.contains("HORCH_TELEMETRY_PORT"), "{set}");
+        assert!(set.contains("id-1"), "{set}");
+    }
 
     #[test]
     fn the_replace_line_says_what_changed() {
@@ -868,7 +961,6 @@ mod tests {
             "stopped telemetry collector pid 7: it did not record its binary"
         );
     }
-    use horch_core::telemetry::store::GROUPS;
 
     #[test]
     fn pct_never_prints_a_negative_zero() {
@@ -948,61 +1040,50 @@ mod tests {
         assert_eq!(rows, want);
     }
 
-    fn fixture_snapshot() -> Snapshot {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/snapshot-fixture.json");
-        Snapshot::read(&path).unwrap()
-    }
-
-    fn check_golden(name: &str, frame: &str) {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/golden")
-            .join(name);
-        if std::env::var("HORCH_BLESS").ok().as_deref() == Some("1") {
-            std::fs::write(&path, frame).unwrap();
-            return;
-        }
-        let want = std::fs::read_to_string(&path).unwrap_or_else(|e| {
-            panic!(
-                "{}: {e}; run with HORCH_BLESS=1 once and review it",
-                path.display()
-            )
-        });
-        assert_eq!(frame, want, "{name}");
+    #[test]
+    fn pool_table_marks_manual_values_and_stays_aligned() {
+        use horch_core::routing::quota::{State, Window};
+        let now = DateTime::parse_from_rfc3339("2026-10-30T10:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let forced = |state: &str, manual_state| PoolReading {
+            state: state.into(),
+            manual_state: Some(manual_state),
+            ..PoolReading::default()
+        };
+        let mut codex = forced("tight", State::Tight);
+        codex.windows = vec![
+            Window::new(300, 1.0, None, None),
+            Window::new(10_080, 0.5, None, None),
+        ];
+        codex.windows[0].manual = true;
+        let pools = std::collections::BTreeMap::from([
+            ("codex".to_string(), codex),
+            (quota::POOL_ZEN.to_string(), forced("ok", State::Ok)),
+            ("local".to_string(), forced("broken", State::Ok)),
+        ]);
+        let rows = pool_table(&pools, now, 120, &[]);
+        let want = [
+            "POOL          5h           7d     scoped        state         resets         headroom/h",
+            "claude        no reading",
+            "codex         100%(manual) 50%    -             TIGHT(manual) -              0.0%",
+            "opencode-zen  no signal                         ok*(manual)   -              -          * public work only",
+            "google        no reading",
+            "local         -            -      -             BROKEN        -",
+        ];
+        assert_eq!(rows, want);
     }
 
     #[test]
-    fn tel_10_the_screen_lists_unpriced_events() {
-        let mut snap = fixture_snapshot();
-        let today = snap.rollups.get_mut("today").unwrap();
-        today.by_teammate[0].unpriced_events = 3;
-        today.unpriced = vec![store::UnpricedRow {
-            model: "codex-auto-review".into(),
-            events: 3,
-            tokens: horch_core::telemetry::TokenClasses {
-                input: 12_000,
-                ..Default::default()
-            },
-        }];
-        let cost = format!("{:.2}*", today.by_teammate[0].cost_usd);
-        let frame = render(
-            &snap,
-            &ViewState::with("teammate", "today").unwrap(),
-            120,
-            40,
+    fn spc_02_the_locked_line_names_the_pid_and_the_url() {
+        assert_eq!(
+            live_line(4242, Some("http://127.0.0.1:4690/".into())),
+            "telemetry collector is live (pid 4242): http://127.0.0.1:4690/"
         );
-        let text = frame.join("\n");
-        assert!(
-            text.contains("* UNPRICED  plus 3 event(s), 12k tokens, not in $: codex-auto-review 3"),
-            "{text}"
+        assert_eq!(
+            live_line(4242, None),
+            "telemetry collector is live (pid 4242): http server unavailable"
         );
-        assert!(text.contains(&cost), "{text}");
-        let plain = render(
-            &fixture_snapshot(),
-            &ViewState::with("teammate", "today").unwrap(),
-            120,
-            40,
-        );
-        assert!(!plain.join("\n").contains("UNPRICED"));
     }
 
     #[cfg(unix)]
@@ -1218,192 +1299,9 @@ mod tests {
         assert!(herdr_calls.contains("pane run w1:p1"), "{herdr_calls}");
     }
 
-    #[test]
-    fn spc_04_render_goldens() {
-        let snap = fixture_snapshot();
-        for (size, group, window, file) in [
-            (
-                (120, 40),
-                "teammate",
-                "7d",
-                "telemetry-120x40-teammate-7d.txt",
-            ),
-            (
-                (80, 24),
-                "teammate",
-                "live",
-                "telemetry-80x24-teammate-live.txt",
-            ),
-        ] {
-            let view = ViewState::with(group, window).unwrap();
-            let frame = render(&snap, &view, size.0, size.1).join("\n") + "\n";
-            check_golden(file, &frame);
-        }
-    }
-
-    #[test]
-    fn spc_04_render_layout_goldens() {
-        let snap = layout_snapshot();
-        for (w, h, group, window) in [
-            (80, 24, "project", "5h"),
-            (100, 20, "teammate", "live"),
-            (120, 40, "project", "7d"),
-            (200, 50, "teammate", "5h"),
-        ] {
-            let view = ViewState::with(group, window).unwrap();
-            let frame = render(&snap, &view, w, h).join("\n") + "\n";
-            check_golden(&format!("telemetry-layout-{w}x{h}.txt"), &frame);
-        }
-    }
-
-    fn layout_snapshot() -> Snapshot {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/golden/telemetry-layout-fixture.json");
-        Snapshot::read(&path).unwrap()
-    }
-
-    fn table<'a>(frame: &'a [String], title: &str) -> (&'a str, Vec<&'a str>) {
-        let at = frame
-            .iter()
-            .position(|l| l.starts_with(&format!(" {title}")))
-            .unwrap_or_else(|| panic!("no table {title}:\n{}", frame.join("\n")));
-        let shown = frame[at]
-            .split_once("rows ")
-            .and_then(|(_, r)| r.split_once(" of"))
-            .and_then(|(r, _)| r.split_once('-'))
-            .map(|(a, b)| b.parse::<usize>().unwrap() + 1 - a.parse::<usize>().unwrap())
-            .unwrap_or(0);
-        let rows = frame[at + 2..at + 2 + shown]
-            .iter()
-            .map(|l| l.as_str())
-            .collect();
-        (frame[at + 1].as_str(), rows)
-    }
-
-    fn column(head: &str, name: &str) -> Option<usize> {
-        let mut at = 0;
-        for word in head.split(' ') {
-            if word == name {
-                return Some(at);
-            }
-            at += word.chars().count() + 1;
-        }
-        None
-    }
-
-    #[test]
-    fn spc_04_the_layout_keeps_money_flags_and_gutters() {
-        let snap = layout_snapshot();
-        let money = |s: &str| {
-            let s = s.trim_end_matches('*');
-            s.split_once('.')
-                .is_some_and(|(a, b)| b.len() == 2 && a.chars().all(|c| c.is_ascii_digit()))
-        };
-        for (w, h) in [(80u16, 24u16), (100, 20), (120, 40), (200, 50)] {
-            for g in GROUPS {
-                for win in VIEW_WINDOWS {
-                    let view = ViewState::with(g, win).unwrap();
-                    let frame = render(&snap, &view, w, h);
-                    let at = format!("{w}x{h} {g} {win}");
-                    assert!(frame.last().unwrap().starts_with("? help  q quit"), "{at}");
-                    let (head, rows) = table(&frame, "live panes");
-                    assert!(!head.contains('…'), "{at}: {head}");
-                    for name in ["LIVE", "out", "$", "tok/min", "state"] {
-                        assert!(column(head, name).is_some(), "{at}: {name} in {head}");
-                    }
-                    let state = column(head, "state").unwrap();
-                    for row in &rows {
-                        let flags: String = row.chars().skip(state).collect();
-                        assert!(!flags.contains('…'), "{at}: {row:?}");
-                    }
-                    let mut tables = vec![(head, rows, column(head, "$").unwrap())];
-                    if win != "live" {
-                        let (head, rows) = table(&frame, &format!("{win} by {g}"));
-                        assert!(!head.contains('…'), "{at}: {head}");
-                        for name in ["tokens", "$", "share"] {
-                            assert!(column(head, name).is_some(), "{at}: {name} in {head}");
-                        }
-                        tables.push((head, rows, column(head, "$").unwrap()));
-                    }
-                    for (head, rows, cost) in tables {
-                        let starts: Vec<usize> = [
-                            "model", "phase", "plan", "fresh", "c.read", "out", "$", "tok/min",
-                            "state", "tokens", "share", "cache", "$/DONE",
-                        ]
-                        .iter()
-                        .filter_map(|name| column(head, name))
-                        .collect();
-                        for row in rows {
-                            let chars: Vec<char> = row.chars().collect();
-                            for &c in &starts {
-                                if c < chars.len() {
-                                    assert_eq!(chars[c - 1], ' ', "{at}: column {c} in {row:?}");
-                                }
-                            }
-                            let cell: String =
-                                chars[cost..].iter().take_while(|c| **c != ' ').collect();
-                            assert!(money(&cell), "{at}: $ {cell:?} in {row:?}");
-                        }
-                    }
-                    let text = frame.join("\n");
-                    assert!(
-                        text.contains(" idle") && text.contains(" claude:tight"),
-                        "{at}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn spc_04_project_names_and_wide_roles() {
-        let snap = layout_snapshot();
-        let text = render(&snap, &ViewState::with("project", "7d").unwrap(), 120, 40).join("\n");
-        for name in [
-            "games/lawn-mower-manor",
-            "work/lawn-mower-manor",
-            "multi-herdr ",
-        ] {
-            assert!(text.contains(name), "{name}\n{text}");
-        }
-        assert!(!text.contains("/Users/x"), "{text}");
-        let text = render(&snap, &ViewState::with("teammate", "5h").unwrap(), 200, 50).join("\n");
-        assert!(text.contains("architect-reviewer-1 "), "{text}");
-        assert!(text.contains("timeline-integration-wave7"), "{text}");
-    }
-
-    #[test]
-    fn spc_04_a_short_terminal_gives_the_rows_to_the_tables() {
-        let snap = layout_snapshot();
-        let frame = render(&snap, &ViewState::with("teammate", "live").unwrap(), 80, 24);
-        let text = frame.join("\n");
-        assert!(!text.contains("POOL"), "{text}");
-        assert!(frame[1].starts_with("claude        5h "), "{text}");
-        let (_, rows) = table(&frame, "live panes");
-        assert!(rows.len() >= 8, "{} rows\n{text}", rows.len());
-        let facts = frame.iter().filter(|l| l.contains("UNREAD")).count();
-        assert_eq!(facts, 1, "{text}");
-        assert!(
-            frame[22].contains("UNREAD") && frame[22].contains("orchestrators"),
-            "{text}"
-        );
-        assert!(frame[0].starts_with("horch telemetry · 17:42Z"), "{text}");
-    }
-
-    #[test]
-    fn spc_04_render_rejects_a_size_below_the_minimum() {
-        assert_eq!(parse_size("120x40").unwrap(), (120, 40));
-        assert_eq!(parse_size("20x6").unwrap(), (20, 6));
-        for bad in ["10x3", "19x40", "120x5"] {
-            let err = format!("{:#}", parse_size(bad).unwrap_err());
-            assert!(err.contains("minimum is 20x6"), "{err}");
-        }
-        assert!(parse_size("wide").is_err());
-    }
-
     #[cfg(unix)]
     #[test]
-    fn spc_04_sighup_ends_the_screen_like_sigterm() {
+    fn spc_04_sighup_ends_the_collector_like_sigterm() {
         install_signal_handlers();
         let handler = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
         for sig in [libc::SIGHUP, libc::SIGTERM, libc::SIGINT] {
@@ -1416,43 +1314,11 @@ mod tests {
     }
 
     #[test]
-    fn spc_04_render_every_group_and_window_fits() {
-        let snap = fixture_snapshot();
-        for (w, h) in [(120u16, 40u16), (80, 24)] {
-            for g in GROUPS {
-                for win in VIEW_WINDOWS {
-                    let view = ViewState::with(g, win).unwrap();
-                    let frame = render(&snap, &view, w, h);
-                    assert!(frame.len() <= h as usize, "{g} {win} {w}x{h}");
-                    assert!(
-                        frame.iter().all(|l| l.chars().count() <= w as usize),
-                        "{g} {win} {w}x{h}"
-                    );
-                    assert!(frame[0].contains(&format!("group: {g}")));
-                    assert!(frame[0].contains(&format!("window: {win}")));
-                    if win != "live" {
-                        assert!(
-                            frame.iter().any(|l| l.starts_with(&format!(
-                                "{} BY {}",
-                                win.to_uppercase(),
-                                g.to_uppercase()
-                            ))),
-                            "{g} {win}"
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
     fn numbers_read_short() {
         assert_eq!(human(412_000), "412k");
         assert_eq!(human(9_800_000), "9.8M");
         assert_eq!(human(88_000_000), "88M");
         assert_eq!(human(950), "950");
-        assert_eq!(short_model("claude-opus-5-5"), "opus-5.5");
-        assert_eq!(short_model("gpt-6.2-sol"), "6.2-sol");
         assert_eq!(
             clip("golden-prompts-whitespace", 20),
             "golden-prompts-whit…"

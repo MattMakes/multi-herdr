@@ -26,6 +26,7 @@ use horch_core::taskledger::workers::{self, NewWorker};
 use horch_core::taskledger::{self, Store};
 
 use super::sessionscmd::LegacyCommand;
+use super::taskledger_broker::{CommitArgs, ResolvedArgs};
 use crate::output;
 
 pub const EXIT_NOT_COMPLETE: u8 = 1;
@@ -136,6 +137,18 @@ pub enum LedgerCommand {
         #[command(subcommand)]
         command: WorktreeCommand,
     },
+    #[command(
+        about = "(worker) Commit paths of your worktree. No hook runs. In a sandboxed pane the parent process makes the commit."
+    )]
+    Commit(CommitArgs),
+    #[command(
+        about = "(sandboxed worker) Continue the rebase that stopped with conflicts in horch ledger finish."
+    )]
+    RebaseContinue(ResolvedArgs),
+    #[command(
+        about = "(sandboxed worker) Undo the rebase that stopped with conflicts in horch ledger finish."
+    )]
+    RebaseAbort,
     /// (worker) Run the run's finish steps in order (under `--verify full`:
     /// check, comment-sweep, code-sweep, complexity-sweep, recheck, land, pr,
     /// cleanup).
@@ -661,6 +674,9 @@ pub fn run(ctx: &RuntimeContext, command: LedgerCommand) -> Result<ExitCode> {
     {
         return add_map_dry_run(ctx, path);
     }
+    if let Some(done) = super::taskledger_broker::run(ctx, &command)? {
+        return Ok(done);
+    }
     let store = taskledger::open(ctx)?;
     let dispatch: [GroupCmd; 4] = [board_cmd, control_cmd, worker_side_cmd, admin_cmd];
     dispatch[group_of(&command) as usize](ctx, store, command)
@@ -1095,18 +1111,12 @@ fn worktree_cmd(
     let git = Git::new(&ctx.bins.harness.git);
     match command {
         WorktreeCommand::New { name, from } => {
-            let wt =
-                taskledger::worktree_ops::create(store, &git, &wid, &name, from.as_deref(), false)?;
-            output::println(&format!("path: {}", wt.path));
-            output::println(&format!("branch: {}", wt.branch));
-            output::println(&format!("base: {}", wt.base));
-            output::println(&format!(
-                "Work and commit in {}. When the work is complete, run: horch ledger finish",
-                wt.path
-            ));
+            let from = from.as_deref();
+            let wt = taskledger::worktree_ops::create(store, &git, &wid, &name, from, false, None)?;
+            print_created(&wt.path, &wt.branch, &wt.base);
         }
         WorktreeCommand::Scratch { name } => {
-            let wt = taskledger::worktree_ops::create(store, &git, &wid, &name, None, true)?;
+            let wt = taskledger::worktree_ops::create(store, &git, &wid, &name, None, true, None)?;
             output::println(&format!("path: {}", wt.path));
             output::println(&format!("branch: {}", wt.branch));
             output::println("Scratch worktree: drop it when it is no longer needed; it does not block completion.");
@@ -1122,6 +1132,15 @@ fn worktree_cmd(
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+pub(super) fn print_created(path: &str, branch: &str, base: &str) {
+    output::println(&format!("path: {path}"));
+    output::println(&format!("branch: {branch}"));
+    output::println(&format!("base: {base}"));
+    output::println(&format!(
+        "Work and commit in {path}. When the work is complete, run: horch ledger finish"
+    ));
 }
 
 fn drop_run_id(ctx: &RuntimeContext, store: &Store, wid: &str, run: &RunArg) -> Result<String> {
@@ -2557,6 +2576,7 @@ pub fn tools(ctx: &RuntimeContext) -> finish::Tools {
             state_root: ctx.paths.state_root.clone(),
             personas: Vec::new(),
         },
+        broker: ctx.broker_socket.clone(),
     }
 }
 
@@ -2599,7 +2619,7 @@ fn gdcomplexity_cli(evidence_root: &Path) -> Option<PathBuf> {
         .or_else(|| finish::complexity::write_gdcomplexity(evidence_root).ok())
 }
 
-fn evidence_root(ctx: &RuntimeContext) -> PathBuf {
+pub(super) fn evidence_root(ctx: &RuntimeContext) -> PathBuf {
     ctx.paths
         .ledger_db
         .parent()
@@ -4180,7 +4200,7 @@ mod tests {
         scratch: bool,
     ) -> anyhow::Result<finish::WorktreeRow> {
         let git = Git::new("git");
-        horch_core::taskledger::worktree_ops::create(store, &git, worker, name, from, scratch)
+        horch_core::taskledger::worktree_ops::create(store, &git, worker, name, from, scratch, None)
     }
 
     #[test]

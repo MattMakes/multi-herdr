@@ -15,6 +15,7 @@ use super::runs;
 use super::sql_words::{self, word};
 use super::store::{optional, Store};
 use super::util;
+use crate::vcs::outside_root;
 
 pub const HEAVY_BYTES: u64 = 1 << 30;
 
@@ -649,7 +650,9 @@ fn fleet_worktrees(git: &Git, root: &Path) -> Vec<String> {
             out.stdout
                 .lines()
                 .filter_map(|l| l.strip_prefix("worktree "))
-                .filter(|p| p.contains("/.worktrees/"))
+                .filter(|p| {
+                    p.contains("/.worktrees/") || outside_root::name(Path::new(p)).is_some()
+                })
                 .map(str::to_string)
                 .collect()
         })

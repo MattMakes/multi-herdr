@@ -72,7 +72,7 @@ useGSAP((context, contextSafe) => {
 
 ## Toggles driven by state
 
-Build the timeline once and drive it from state; do not rebuild it on every render.
+Build the timeline once and drive it from state; do not rebuild it on every render. The element itself stays native: a drawer is a `<dialog>` or a popover, with focus and close from the platform (guide `ui-components/navigation-drawer` in `skills/web-platform-guides/references/ui-components.md`). A plain open and close needs no GSAP (guide `ui-behaviors/animate-to-from-top-layer` in `skills/web-platform-guides/references/ui-behaviors.md`).
 
 ```jsx
 const tl = useRef();

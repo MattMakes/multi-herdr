@@ -49,6 +49,9 @@ Each recipe names every file to change and the check for each step.
   boundaries and the `arc_*` rules.
 - [`specs/telemetry.md`](specs/telemetry.md): telemetry, usage
   limits and routing.
+- [`specs/telemetry-ui.md`](specs/telemetry-ui.md): the telemetry web
+  page, its HTTP API, the invocation log, the quota history and the manual
+  overrides.
 
 ## Decisions
 

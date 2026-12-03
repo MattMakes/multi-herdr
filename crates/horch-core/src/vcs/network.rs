@@ -85,7 +85,9 @@ pub fn bound(args: &[&str]) -> Duration {
     }
 }
 
-fn stall_config(configured: &str) -> Vec<String> {
+pub(crate) const STALL_KEYS: &str = r"^(core\.sshcommand|http\.lowspeedlimit|http\.lowspeedtime)$";
+
+pub(crate) fn stall_config(configured: &str) -> Vec<String> {
     let set: Vec<String> = configured
         .lines()
         .filter_map(|l| l.split_whitespace().next())
@@ -100,21 +102,11 @@ fn stall_config(configured: &str) -> Vec<String> {
 
 pub fn output(bin: &Path, dir: &Path, args: &[&str]) -> anyhow::Result<GitOutput> {
     let configured = GitRunner::new(bin)
-        .output(
-            dir,
-            &[
-                "config",
-                "--get-regexp",
-                r"^(core\.sshcommand|http\.lowspeedlimit|http\.lowspeedtime)$",
-            ],
-        )
+        .output(dir, &["config", "--get-regexp", STALL_KEYS])
         .map(|o| o.stdout_text())
         .unwrap_or_default();
     let mut cmd = Command::new(bin);
-    cmd.current_dir(dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    cmd.current_dir(dir);
     for (k, v) in FIXED_ENV {
         cmd.env(k, v);
     }
@@ -122,8 +114,6 @@ pub fn output(bin: &Path, dir: &Path, args: &[&str]) -> anyhow::Result<GitOutput
         cmd.env_remove(k);
     }
     scrub_repo_env(&mut cmd);
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     cmd.arg("-C")
         .arg(std::path::absolute(dir)?)
         .arg("-c")
@@ -131,10 +121,20 @@ pub fn output(bin: &Path, dir: &Path, args: &[&str]) -> anyhow::Result<GitOutput
     for c in stall_config(&configured) {
         cmd.arg("-c").arg(c);
     }
-    cmd.args(args);
+    bounded(cmd, args)
+}
+
+pub(crate) fn bounded(mut cmd: Command, args: &[&str]) -> anyhow::Result<GitOutput> {
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    let bin = Path::new(cmd.get_program()).display().to_string();
     let mut child = cmd
         .spawn()
-        .map_err(|e| anyhow::anyhow!("cannot run {}: {e}", bin.display()))?;
+        .map_err(|e| anyhow::anyhow!("cannot run {bin}: {e}"))?;
     let drain = |pipe: Option<Box<dyn Read + Send>>| {
         std::thread::spawn(move || {
             let mut buf = Vec::new();

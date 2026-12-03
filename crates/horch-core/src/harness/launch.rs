@@ -59,6 +59,7 @@ pub struct LaunchEnv {
     pub backend: crate::runtime::Backend,
     pub host_sockets: Vec<PathBuf>,
     pub report_socket: Option<PathBuf>,
+    pub broker_socket: Option<PathBuf>,
     pub skill_bundle: Option<PathBuf>,
     pub roster_dir: Option<PathBuf>,
     pub claude_config_dir: Option<PathBuf>,
@@ -111,6 +112,7 @@ impl LaunchEnv {
             backend: ctx.herdr.backend,
             host_sockets,
             report_socket: None,
+            broker_socket: None,
             skill_bundle: None,
             roster_dir: ctx.bins.roster_override.clone(),
             claude_config_dir: ctx.inherited.claude_config_dir.clone(),
@@ -138,6 +140,7 @@ impl LaunchEnv {
             backend: crate::runtime::Backend::Herdr,
             host_sockets: Vec::new(),
             report_socket: None,
+            broker_socket: None,
             skill_bundle: None,
             roster_dir: None,
             claude_config_dir: None,
@@ -564,6 +567,7 @@ fn launch_command(
     }
     env.compact_window = Some(launch.decision.clone());
     env.report_socket = report_socket(ctx, req);
+    env.broker_socket = broker_socket(ctx, req);
     if let Some((_, dir)) = req
         .child_env
         .iter()
@@ -590,6 +594,9 @@ fn launch_command(
         launch.skills.as_ref(),
         req.child_env.clone(),
     )?;
+    if let Some(socket) = &env.broker_socket {
+        cmd.env(crate::messaging::broker::ENV, socket);
+    }
     for (key, value) in &launch.prepared.env {
         cmd.env(key, value);
     }
@@ -605,6 +612,25 @@ fn report_socket(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> Option<PathBu
         &ctx.paths.state_root,
         target.record_id,
     ))
+}
+
+pub(crate) fn sandbox_opens_a_socket(teammate: &Teammate) -> bool {
+    teammate.agent == HarnessKind::Claude && teammate.sandbox.is_some()
+}
+
+fn broker_socket(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> Option<PathBuf> {
+    let target = req.record.as_ref()?;
+    let worker_id = req
+        .child_env
+        .iter()
+        .rfind(|(key, _)| key == "HORCH_WORKER_ID")
+        .map(|(_, value)| value.as_str());
+    crate::messaging::broker::socket_for(
+        &ctx.paths.state_root,
+        req.teammate,
+        worker_id,
+        target.record_id,
+    )
 }
 
 fn record_window(ctx: &RuntimeContext, req: &LaunchRequest<'_>, decision: &WindowDecision) {
@@ -1165,6 +1191,77 @@ mod tests {
         cmd.get_args()
             .map(|a| a.to_string_lossy().into_owned())
             .collect()
+    }
+
+    fn broker_env(teammate: &Teammate, worker_id: Option<&str>) -> Option<std::ffi::OsString> {
+        let tmp = tempfile::tempdir().unwrap();
+        let tools = super::super::claude::sandbox_tools_path(&tmp.path().join("tools"), true);
+        let ctx = RuntimeContext::from_env(
+            &crate::runtime::MapEnv::new(tmp.path())
+                .with("HORCH_STATE_DIR", "/s/horch")
+                .with("PATH", &tools.to_string_lossy()),
+        )
+        .unwrap();
+        let mailbox = Mailbox::under(tmp.path(), "w9");
+        let req = LaunchRequest {
+            role: "w-1",
+            teammate,
+            session: &SessionMode::Fresh(None),
+            prompt: "p",
+            model_override: None,
+            exec_rules: &[],
+            child_env: worker_id
+                .map(|id| ("HORCH_WORKER_ID".to_string(), id.to_string()))
+                .into_iter()
+                .collect(),
+            record: Some(DiscoveryTarget {
+                mailbox: &mailbox,
+                record_id: "r1",
+                workdir: "/w",
+            }),
+            fleet_window: None,
+            briefing_skill: None,
+        };
+        let launch = PreparedLaunch {
+            skills: None,
+            prepared: Default::default(),
+            decision: window::decide(None, None),
+            v1_catalog_ready: true,
+        };
+        let (cmd, _) = launch_command(&ctx, &req, &launch).unwrap();
+        cmd.get_envs()
+            .find(|(k, _)| *k == "HORCH_BROKER_SOCKET")
+            .and_then(|(_, v)| v.map(Into::into))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_an_agent_with_a_broker_gets_the_broker_socket_variable() {
+        let agy = Teammate {
+            agent: HarnessKind::Antigravity,
+            model: Some("gemini-3.8-flash".into()),
+            permission_mode: Some(crate::roster::PermissionMode::Auto),
+            ..Teammate::default()
+        };
+        assert_eq!(broker_env(&agy, Some("w1")), None);
+        let claude = Teammate {
+            sandbox: Some(serde_json::Map::new()),
+            ..Roster::builtin()
+                .unwrap()
+                .require("sonnet")
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(
+            broker_env(&claude, Some("w1")).as_deref(),
+            Some(std::ffi::OsStr::new("/s/horch-broker/r1.sock"))
+        );
+        assert_eq!(broker_env(&claude, None), None);
+        let open = Teammate {
+            sandbox: None,
+            ..claude
+        };
+        assert_eq!(broker_env(&open, Some("w1")), None);
     }
 
     #[test]

@@ -78,6 +78,8 @@ To refresh a copied skill:
 | [ui-redesign](ui-redesign/SKILL.md) | combined and rewritten |
 | [ui-taste](ui-taste/SKILL.md) | combined and rewritten |
 
+`design-system` bundles its palette generator. Run its repository tests with `python3 -m unittest discover -s tests/skills/design-system -p 'test_*.py'`.
+
 ## Swift and Apple skills
 
 These skills attach by name to the Swift teammates and belong to no phase. The App Store skills never change App Store Connect: each live write becomes a dry-run sent to the orchestrator.
@@ -165,6 +167,14 @@ These skills are own text. They belong to no phase; the Rust seats name them, as
 | Skill | Kind |
 | --- | --- |
 | [ui-prop-tester](ui-prop-tester/SKILL.md) | own text |
+
+## Web platform skill
+
+`web-platform-guides` is own text. It gives short guides on native HTML, CSS and browser APIs in `references/`, 1 file for each category, with an index; a worker finds a guide with the index or `rg`, with no tool and no network. It belongs to no phase; `frontend-developer`, `landing-page-builder`, `motion-engineer` and `design-critic` name it under `skills`.
+
+| Skill | Kind |
+| --- | --- |
+| [web-platform-guides](web-platform-guides/SKILL.md) | own text |
 
 ## Unreal Engine skills
 
