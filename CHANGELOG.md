@@ -57,6 +57,16 @@
   starts Chrome again, at most 3 times, when Chrome hangs at its start. A
   Chrome that needs more than 30 seconds to start now fails.
 
+## v0.5.5 - 2026-12-03
+
+- Branches, run slugs and worktree folders have readable names. `horch ledger
+  task` names a new solo run from the title of its first task
+  (`solo-fix-the-quota-refresh`, branch `fleet/fix-the-quota-refresh`) and no
+  longer from the workspace id. Active solo runs of an older horch keep their
+  names and take new tasks. `horch ledger run new` and `horch ledger worktree
+  new` refuse a name that holds 12 or more hex characters in a row with a
+  digit.
+
 ## v0.5.4 - 2026-12-03
 
 - 1 headless `chrome-headless-shell` now serves each fleet, so parallel workers

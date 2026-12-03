@@ -303,7 +303,7 @@ fn the_no_change_steward_task_finishes_without_a_worktree() {
     let h = harness("i308-no-worktree-finish");
     abandoned_worktree(&h);
     fleet(&h);
-    let status = board(&h, "solo-w1");
+    let status = board(&h, "solo-parked-worktrees-1");
     let worker = status["workers"]
         .as_array()
         .unwrap()
@@ -315,7 +315,7 @@ fn the_no_change_steward_task_finishes_without_a_worktree() {
     let finished = worker_ok(&h, worker, &["ledger", "finish", "--wait"]);
     assert!(finished.contains("every finish step passed"), "{finished}");
     worker_ok(&h, worker, &["ledger", "done", "triage complete"]);
-    let status = board(&h, "solo-w1");
+    let status = board(&h, "solo-parked-worktrees-1");
     assert_eq!(status["tasks"][0]["task"]["status"], "done");
     assert!(status["worktrees"].as_array().unwrap().is_empty());
 }
