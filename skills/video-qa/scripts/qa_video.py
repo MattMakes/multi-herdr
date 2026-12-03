@@ -1,31 +1,4 @@
 #!/usr/bin/env python3
-"""Numeric render QA gate for a video project.
-
-Runs 21 numeric checks on render/master.mp4 against timeline.json, writes
-qa/render-check.json, and draws 3 inspection sheets:
-qa/contact-sheet-360p.png, qa/phone-sheet-360w.png and qa/hook-strip.png.
-
-Python 3 standard library only. Needs ffmpeg and ffprobe on PATH.
-Each check has a state: pass, fail or skip. A skip means the check does not
-apply to the input (a 4 s film has no motion contrast). A check that applies
-but cannot run (no probe frames for HTML scenes, no raster report for scenes
-that draw images, 0 files or 0 samples) is a fail, never a skip.
-Exit 0: no check failed. Exit 1: a check failed. Exit 2: bad input; the
-report is still written, with passed false and the error.
-
-Usage:
-  qa_video.py --video render/master.mp4 --timeline timeline.json
-              [--scenes-dir scenes] [--render-dir render]
-              [--out qa/render-check.json]
-              [--contact-sheet qa/contact-sheet-360p.png]
-              [--hook-strip qa/hook-strip.png]
-              [--phone-sheet qa/phone-sheet-360w.png]
-              [--phone-frames qa/phone-frames]
-              [--raster-sizes render/raster-sizes.json]
-              [--expect GATE-RESULT ...]
-              [--probe-forward DIR --probe-reverse DIR]
-  qa_video.py --self-test
-"""
 
 import argparse
 import json
@@ -202,13 +175,11 @@ def scene_at(scenes, t):
 
 
 def fade_windows(scenes):
-    """Time windows where a declared fade transition may show black frames."""
     windows = []
     for scene in scenes:
-        tr = scene.get("transition_out")
-        kind = tr if isinstance(tr, str) else (tr or {}).get("type", "")
-        if "fade" not in str(kind).lower():
+        if "fade" not in transition_kind(scene):
             continue
+        tr = scene["transition_out"]
         dur = DEFAULT_FADE_SEC if isinstance(tr, str) else float(tr.get("duration_sec", DEFAULT_FADE_SEC))
         edge = scene_end(scene)
         windows.append((edge - dur, edge + dur))
@@ -307,8 +278,11 @@ def sampled_frames(video, rate, width, height, end_sec, pix_fmt):
     pick = f"eq(n\\,0)+gt(floor((t+0.0005)*{rate})\\,floor((prev_selected_t+0.0005)*{rate}))"
     proc = ffmpeg("-i", str(video), "-t", f"{end_sec:.3f}", "-vf", f"select={pick},scale={width}:{height}",
                   "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", pix_fmt, "-", binary=True)
-    size = width * height * (3 if pix_fmt == "rgb24" else 1)
-    return [proc.stdout[i:i + size] for i in range(0, len(proc.stdout) - size + 1, size)]
+    return split_frames(proc.stdout, width * height * (3 if pix_fmt == "rgb24" else 1))
+
+
+def split_frames(data, size):
+    return [data[i:i + size] for i in range(0, len(data) - size + 1, size)]
 
 
 def frame_diff(a, b):
@@ -316,7 +290,6 @@ def frame_diff(a, b):
 
 
 def motion_size(meta):
-    """Frame size for motion analysis: MOTION_LONG_SIDE px on the long side, at least 2 px."""
     width, height = float(meta["width"]), float(meta["height"])
     scale = MOTION_LONG_SIDE / max(width, height)
     return max(2, round(width * scale)), max(2, round(height * scale))
@@ -327,24 +300,20 @@ def grey_frames(video, w, h):
                   "-f", "rawvideo", "-pix_fmt", "gray", "-", binary=True)
     if proc.returncode != 0:
         raise InputError(f"ffmpeg cannot decode grey frames of {video}")
-    size = w * h
-    return [proc.stdout[i:i + size] for i in range(0, len(proc.stdout) - size + 1, size)]
+    return split_frames(proc.stdout, w * h)
 
 
 def motion_frames(video, meta):
-    """Every frame as small grey raw bytes, plus diffs[i] = diff(frame i-1, frame i), diffs[0] = 0."""
     frames = grey_frames(video, *motion_size(meta))
     diffs = [0.0] + [frame_diff(a, b) for a, b in zip(frames, frames[1:])]
     return types.SimpleNamespace(frames=frames, diffs=diffs, fps=float(meta["fps"]))
 
 
 def skip(reason, **extra):
-    """The check does not apply to this input."""
     return {"skipped": True, "applies": False, "reason": reason, **extra}, []
 
 
 def skip_applicable(reason, **extra):
-    """The check applies to this input but cannot run: a fail."""
     return {"skipped": True, "applies": True, "reason": reason, **extra}, \
         [(f"check applies but did not run: {reason}", None)]
 
@@ -354,7 +323,6 @@ def check_state(details, errors):
 
 
 def scene_files(root):
-    """Scene source files under root, without vendored and minified code."""
     if root is None or not root.is_dir():
         return []
     return [path for path in sorted(root.rglob("*"))
@@ -367,7 +335,6 @@ def has_html_scenes(ctx):
 
 
 def draws_rasters(ctx):
-    """True when a scene source draws a raster image or video, or the project has capture plates."""
     texts = (strip_comments(path.read_text(errors="replace")) for path in scene_files(ctx.scenes_dir))
     captures = ctx.project / "captures"
     return any(RASTER_SOURCE.search(text) for text in texts) or (
@@ -397,7 +364,6 @@ def forbidden_call_errors(rel, text):
 
 
 def css_motions(text, suffix):
-    """(offset, match) of each CSS animation or transition that is not none."""
     found = [(offset + m.start(), m) for offset, block in css_blocks(text, suffix) for m in CSS_MOTION.finditer(block)]
     return [(at, m) for at, m in found if m.group(2).strip().lower() not in ("", "none")]
 
@@ -523,7 +489,7 @@ def check_stream_integrity(ctx):
             errors.append((f"{kind} duration {dur} s differs from meta.duration_sec {target} s "
                            f"by > {DURATION_TOL_SEC} s", None))
     expected = round(target * float(fps))
-    nb = int(v["nb_frames"]) if str(v.get("nb_frames", "")).isdigit() else len(ctx.analysis["frames"])
+    nb = master_frame_count(ctx)
     if abs(nb - expected) > 1:
         errors.append((f"nb_frames {nb}, expected {expected} +-1", None))
     details = {"r_frame_rate": str(r_rate), "avg_frame_rate": str(avg_rate), "pix_fmt": v.get("pix_fmt"),
@@ -544,7 +510,6 @@ def format_fit_errors(fmt, length):
 
 
 def check_format_fit(ctx):
-    """The encoded master length must fit the range of meta.format."""
     fmt, length = ctx.meta.get("format"), stream_duration(ctx.info, "video")
     details = {"format": fmt, "master_sec": length, "range_sec": FORMAT_RANGES_SEC.get(fmt)}
     return details, format_fit_errors(fmt, length)
@@ -569,9 +534,7 @@ def check_frame0(ctx):
 def check_hook_motion(ctx):
     w, h = 160, max(2, round(160 * ctx.meta["height"] / ctx.meta["width"]))
     frames = sampled_frames(ctx.video, 1 / HOOK_STEP_SEC, w, h, HOOK_WINDOW_SEC + HOOK_STEP_SEC / 2, "gray")
-    diffs = []
-    for a, b in zip(frames, frames[1:]):
-        diffs.append(round(sum(abs(x - y) for x, y in zip(a, b)) / (255.0 * len(a)), 4))
+    diffs = [round(frame_diff(a, b), 4) for a, b in zip(frames, frames[1:])]
     best = max(diffs, default=0.0)
     errors = []
     if best < HOOK_MIN_DIFF:
@@ -645,18 +608,11 @@ def check_boundary_pops(ctx):
 
 
 def read_gate_result(path):
-    """Read one gate result. Producers use either `pass` or `passed`."""
-    path = Path(path)
-    label = f"cannot read gate result {path}"
-    object_type = dict
-    data = None
     try:
         data = json.loads(path.read_text())
     except (OSError, ValueError) as exc:
-        raise InputError(f"{label}: {exc}") from exc
-    if not isinstance(data, object_type):
-        return {}
-    return data
+        raise InputError(f"cannot read gate result {path}: {exc}") from exc
+    return data if isinstance(data, dict) else {}
 
 
 def result_source(ctx, path):
@@ -805,7 +761,6 @@ def caption_errors(root, duration):
 
 
 def checked_files(root, frame_counts):
-    """The derived videos and caption files present in `root`."""
     return [name for name in frame_counts if name != "master.mp4"] + present(root, [n for n, _ in CAPTION_FILES])
 
 
@@ -845,7 +800,6 @@ def check_safe_zone_flash(ctx):
 
 
 def find_pops(motion):
-    """Frames that jump away for exactly 1 frame and come back."""
     f, d = motion.frames, motion.diffs
     pops = []
     for i in range(1, len(f) - 1):
@@ -947,7 +901,6 @@ def check_cuts_vs_plan(ctx):
 
 
 def still_runs(motion):
-    """(start_sec, end_sec) of runs where every frame step is below DEAD_DIFF."""
     runs, start = [], None
     for i, value in enumerate(motion.diffs[1:] + [math.inf], start=1):
         if value < DEAD_DIFF:
@@ -959,7 +912,6 @@ def still_runs(motion):
 
 
 def dead_runs(ctx):
-    """Return (start, end, planned) for each still run of DEAD_MAX_SEC or longer."""
     windows, tol = hold_windows(ctx.scenes), 1.0 / ctx.motion.fps
     runs = [(start, end) for start, end in still_runs(ctx.motion) if end - start >= DEAD_MAX_SEC]
     return [(start, end, inside(start, end, windows, tol)) for start, end in runs]
@@ -982,7 +934,6 @@ def check_dead_time(ctx):
 
 
 def motion_per_second(motion):
-    """Sum of frame differences in each whole second of the video."""
     seconds = int(len(motion.diffs) / motion.fps)
     per = [0.0] * seconds
     for i, value in enumerate(motion.diffs):
@@ -1029,7 +980,6 @@ def check_motion_contrast(ctx):
 
 
 def typical_seam_step(motion):
-    """The median frame step in the first and last second, around the loop seam."""
     n = max(1, int(motion.fps))
     near = sorted(motion.diffs[1:n + 1] + motion.diffs[-n:])
     return near[len(near) // 2]
@@ -1054,7 +1004,6 @@ def check_loop_seam(ctx):
 
 
 def raster_sample(s):
-    """(t_sec, src, natural_px, drawn_px, nearest) of 1 report sample."""
     return (float(s["t_sec"]), str(s["src"]), [float(v) for v in s["natural_px"]],
             [float(v) for v in s["drawn_px"]], s.get("sampling") == "nearest")
 
@@ -1079,7 +1028,6 @@ def read_raster_sizes(path):
 
 
 def load_raster_sizes(path):
-    """Return (step_sec, samples, detail check errors) of a raster size report."""
     report = read_raster_sizes(path)
     if any(min(n) <= 0 for _, _, n, _, _ in report[1]):
         raise InputError(f"{path}: natural_px must be positive")
@@ -1087,7 +1035,6 @@ def load_raster_sizes(path):
 
 
 def longest_run(series, step):
-    """Longest span (samples x step) of consecutive samples above the warn scale, and its start time."""
     longest, start, count, first = 0.0, None, 0, None
     for t, scale in series:
         if scale <= RASTER_WARN_SCALE:
@@ -1101,29 +1048,22 @@ def longest_run(series, step):
 
 
 def integer_scale(natural, drawn):
-    """The whole-number scale k >= 1 of a draw at k x on both axes, else None."""
     scales = [d / n for d, n in zip(drawn, natural)]
     k = round(scales[0])
     return k if k >= 1 and all(abs(s - k) <= RASTER_INTEGER_TOL for s in scales) else None
 
 
 def pixel_art(sample):
-    """A nearest-neighbour draw at a whole-number scale keeps every source pixel sharp."""
     _, _, natural, drawn, nearest = sample
     return nearest and integer_scale(natural, drawn) is not None
 
 
 def drawn_scale(sample):
-    """The larger axis ratio drawn / natural of 1 sample."""
     natural, drawn = sample[2], sample[3]
     return max(drawn[0] / natural[0], drawn[1] / natural[1])
 
 
 def raster_series(samples):
-    """Map each raster source to its [(time, drawn scale)] samples, in time order.
-
-    Pixel-art samples (nearest-neighbour at a whole-number scale) are left out: they pass.
-    """
     by_src = {}
     for sample in sorted(s for s in samples if not pixel_art(s)):
         by_src.setdefault(sample[1], []).append((sample[0], drawn_scale(sample)))
@@ -1265,7 +1205,6 @@ def write_png(path, width, height, rgb):
 
 
 def make_sheet(ctx, out, fps, end_sec, max_tiles=None, tile_w=None):
-    """Tiles SHEET_TILE_H px high, or tile_w px wide when tile_w is set."""
     w, h = ctx.meta["width"], ctx.meta["height"]
     if tile_w:
         tw, th = tile_w, max(2, 2 * round(tile_w * h / w / 2))
@@ -1347,7 +1286,6 @@ class Context:
         self.analyse_video()
 
     def load_timelines(self, project):
-        """Read meta from timeline.json, and scenes from timeline-master.json when it exists."""
         self.meta, self.scenes = load_timeline(self.timeline)
         master = project / "timeline-master.json"
         self.scene_timeline = master if master.is_file() else self.timeline
@@ -1485,6 +1423,7 @@ def sh(*args):
 
 FIXTURE_SEC = 15.0
 CALM_FROM_SEC = 8.0
+X264 = ("-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p")
 
 
 def make_fixture_video(path, vf="null", tone_db=None, clip=False, width=320, height=180, fps=30, dur=FIXTURE_SEC):
@@ -1493,8 +1432,7 @@ def make_fixture_video(path, vf="null", tone_db=None, clip=False, width=320, hei
     audio = f"aevalsrc=sin(440*2*PI*t)|sin(440*2*PI*t):s=48000:d={dur}" if clip else f"sine=f=440:sample_rate=48000:d={dur}"
     afilter = "anull" if clip else f"volume={tone_db}dB"
     sh("-f", "lavfi", "-i", src, "-f", "lavfi", "-i", audio, "-vf", vf, "-af", afilter, "-ac", "2",
-       "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-r", str(fps),
-       "-c:a", "aac", "-b:a", "192k", "-t", str(dur), str(path))
+       *X264, "-r", str(fps), "-c:a", "aac", "-b:a", "192k", "-t", str(dur), str(path))
 
 
 def tone_gain_db(tmp):
@@ -1525,10 +1463,9 @@ def fixture_timeline(static_hold):
 
 def make_variants(render, fps):
     sizes = (("16x9.mp4", "320:180"), ("9x16.mp4", "180:320"), ("1x1.mp4", "180:180"))
-    codec = ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-r", str(fps)]
     master = str(render / "master.mp4")
     for name, size in sizes:
-        sh("-i", master, "-vf", f"scale={size}", "-an", *codec, str(render / name))
+        sh("-i", master, "-vf", f"scale={size}", "-an", *X264, "-r", str(fps), str(render / name))
 
 
 def make_probe_frame(side, frame):
@@ -1545,9 +1482,8 @@ def make_probe_pair(forward, reverse, frame):
 def make_probes(probe):
     forward, reverse = probe / "forward", probe / "reverse"
     reverse.mkdir(parents=True, exist_ok=True)
-    make_probe_pair(forward, reverse, 0)
-    make_probe_pair(forward, reverse, 30)
-    make_probe_pair(forward, reverse, 60)
+    for frame in (0, 30, 60):
+        make_probe_pair(forward, reverse, frame)
 
 
 def write_fixture_files(root, opts):
@@ -1558,17 +1494,11 @@ def write_fixture_files(root, opts):
     (root / "render" / "captions.vtt").write_text(VTT_OK)
 
 
-def write_gate_result(root, name, value):
-    path = root / name
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value))
-
-
 def write_gate_results(root):
-    write_gate_result(root, "qa/audio-check.json", {"passed": True})
-    write_gate_result(root, "audio/music-continuity.json", {"pass": True})
-    write_gate_result(root, "qa/timeline-check.json", {"passed": True})
-    write_gate_result(root, "qa/plate-check.json", {"passed": True})
+    write_report(root / "qa/audio-check.json", {"passed": True})
+    write_report(root / "audio/music-continuity.json", {"pass": True})
+    write_report(root / "qa/timeline-check.json", {"passed": True})
+    write_report(root / "qa/plate-check.json", {"passed": True})
 
 
 FIXTURE_DEFAULTS = {"video_vf": "null", "clip": False, "scene_html": SCENE_OK, "gain": 0.0, "probes": True,
@@ -1822,20 +1752,24 @@ def cut_flash_test_fixture():
     return scenes, motion
 
 
+def cut_flash_errors(scenes, motion):
+    return check_cut_flash(types.SimpleNamespace(motion=motion, scenes=scenes))[1]
+
+
 def assert_equal_cut_luma(scenes, motion):
-    _, errors = check_cut_flash(types.SimpleNamespace(motion=motion, scenes=scenes))
+    errors = cut_flash_errors(scenes, motion)
     assert not errors, f"equal cut luma must pass: {errors}"
 
 
 def assert_dark_cut_frame(scenes, motion):
     motion.frames[-1] = bytes([0])
-    _, errors = check_cut_flash(types.SimpleNamespace(motion=motion, scenes=scenes))
+    errors = cut_flash_errors(scenes, motion)
     assert len(errors) == 1 and "frames 2 and 3" in errors[0][0], f"dark cut frame must fail: {errors}"
 
 
 def assert_fade_hold(scenes, motion):
     scenes[0].update({"static_hold": True, "static_hold_reason": "Fade to the end card."})
-    _, errors = check_cut_flash(types.SimpleNamespace(motion=motion, scenes=scenes))
+    errors = cut_flash_errors(scenes, motion)
     assert not errors, f"declared fade hold must allow a luma change: {errors}"
 
 
@@ -1886,8 +1820,7 @@ def self_test_gate_results(tmp):
 
 def format_clip(path, seconds):
     """A tiny still clip: 64x36 at 5 fps, so a 20 s clip encodes in well under 1 s."""
-    sh("-f", "lavfi", "-i", f"color=c=0x203040:s=64x36:r=5:d={seconds}", "-c:v", "libx264",
-       "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(path))
+    sh("-f", "lavfi", "-i", f"color=c=0x203040:s=64x36:r=5:d={seconds}", *X264, str(path))
     return ffprobe(path)
 
 
@@ -1946,8 +1879,7 @@ def motion_clip(path, amp, cut_at=None, flash_frame=None, freeze=None):
     graph = f"{bg}[bg];color=c=white:s=40x40:r=30:d=8[box];[bg][box]overlay=x='{x}':y=25"
     if flash_frame is not None:
         graph += f",drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='eq(n,{flash_frame})'"
-    sh("-f", "lavfi", "-i", graph + "[out0]", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
-       str(path))
+    sh("-f", "lavfi", "-i", graph + "[out0]", *X264, str(path))
 
 
 def motion_failures(path, loop=False, fmt="short"):
@@ -2095,7 +2027,6 @@ def report_path(args):
 
 
 def remove_old_report(out):
-    """An old report must never read as the result of this run."""
     return out is not None and out.unlink(missing_ok=True)
 
 
