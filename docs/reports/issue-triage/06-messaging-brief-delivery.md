@@ -1,6 +1,11 @@
 # Issue triage 06: messaging brief and delivery
 
-## #379 VALID-DEFERRED
+## #379 VALID
+
+Worth fixing: no
+Value: low
+Effort: medium
+Reason: The fix saves 2 duplicate fields in each brief but needs an operator cutoff release and drops compatibility with briefs and workers older than v0.2.0.
 
 Evidence:
 
