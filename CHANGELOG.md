@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v0.5.5 - 2026-12-03
+
 - Branches, run slugs and worktree folders have readable names. `horch ledger
   task` names a new solo run from the title of its first task
   (`solo-fix-the-quota-refresh`, branch `fleet/fix-the-quota-refresh`) and no
