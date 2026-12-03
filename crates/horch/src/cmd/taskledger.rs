@@ -4200,7 +4200,7 @@ mod tests {
         scratch: bool,
     ) -> anyhow::Result<finish::WorktreeRow> {
         let git = Git::new("git");
-        horch_core::taskledger::worktree_ops::create(store, &git, worker, name, from, scratch)
+        horch_core::taskledger::worktree_ops::create(store, &git, worker, name, from, scratch, None)
     }
 
     #[test]
