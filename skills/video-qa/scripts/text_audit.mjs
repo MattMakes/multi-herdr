@@ -2,7 +2,7 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -18,8 +18,7 @@ const FIXTURES = join(dirname(SELF), "fixtures", "text-audit");
 
 export const PHONE_WIDTH = 360;
 export const RULES = ["too_small", "too_short", "overlap", "off_frame", "safe_zone", "placeholder"];
-const CAPTION_ZONE_FILE = join(dirname(SELF), "caption_zone.json");
-const CAPTION_ZONE_Y = JSON.parse(readFileSync(CAPTION_ZONE_FILE, "utf8")).top;
+const CAPTION_ZONE_Y = 0.82;
 const APP_ZONE_X = 0.85;
 const EDGE_TOLERANCE_PX = 1;
 const SETTLED_PX = 1;
@@ -614,16 +613,6 @@ function testUnits() {
   assertEq(clock(61.5), "01:01.500", "clock");
 }
 
-const sharedZoneTop = () => JSON.parse(readFileSync(CAPTION_ZONE_FILE, "utf8")).top;
-const boxEndingAt = (y) => item("a", "Swipe", [100, y - 80, 300, 80]);
-const zoneHits = (y) => ruleSet(audit(series(20, always(boxEndingAt(y))), UNIT_OPTS));
-
-function testSharedCaptionZone() {
-  const edge = sharedZoneTop() * UNIT_OPTS.height;
-  assertEq(zoneHits(edge + 5), ["safe_zone"], "text below caption_zone.json top");
-  assertEq(zoneHits(edge - 5), [], "text above caption_zone.json top");
-}
-
 function testNoChrome() {
   const env = { ...process.env, CHROME_PATH: join(tmpdir(), "no-such-chrome") };
   const res = spawnSync(process.execPath, [SELF, "--scene", join(FIXTURES, "clean.html")], { env, encoding: "utf8" });
@@ -656,7 +645,7 @@ const notOk = (line) => line.startsWith("not ok");
 
 async function selfTest() {
   const fixtures = existsSync(chromePath()) ? FIXTURE_CASES.map(fixtureTest) : skipFixtures();
-  const tests = [["rules on synthetic samples", testUnits], ["exit 2 without Chrome", testNoChrome], ["caption zone from caption_zone.json", testSharedCaptionZone], ...fixtures];
+  const tests = [["rules on synthetic samples", testUnits], ["exit 2 without Chrome", testNoChrome], ...fixtures];
   const lines = [];
   await tests.reduce((prev, test) => prev.then(() => runTest(test)).then(pusher(lines)), Promise.resolve());
   const failed = lines.filter(notOk).length;
