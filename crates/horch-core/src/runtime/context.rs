@@ -297,6 +297,12 @@ pub struct RuntimeContext {
 }
 
 impl RuntimeContext {
+    pub fn in_workspace(&self, workspace: Option<WorkspaceId>) -> RuntimeContext {
+        let mut ctx = self.clone();
+        ctx.herdr.workspace = workspace;
+        ctx
+    }
+
     pub fn from_env(env: &dyn EnvSource) -> Result<RuntimeContext> {
         Self::from_env_with_backend(env, None)
     }
@@ -345,7 +351,7 @@ impl RuntimeContext {
             ),
             current_exe,
             overrides,
-            chrome: nonempty_path(env, "HORCH_CHROME_BIN"),
+            chrome: nonempty_path(env, "HORCH_BROWSER_CHROME"),
         };
 
         let raw_now = env.var("HORCH_NOW").filter(|s| !s.trim().is_empty());

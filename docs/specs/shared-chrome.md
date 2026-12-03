@@ -12,14 +12,14 @@ The proliferation comes from every browser-driving component starting its own is
 - Video and design skill scripts launch their own headless Chrome processes (up to 8 parallel workers for multi-scene video rendering, up to 4 in capture self-tests, plus one-shot screenshot and PDF commands) without any machine-wide concurrency bound or signal cleanup.
 - Nothing in `horch` detects runaway fleet Chrome counts or alerts the orchestrator when processes accumulate, and worker briefings and ticket rules do not prohibit running duplicate test binaries concurrently or managing browsers manually.
 
-The operator needs multi-herdr to run **one shared headless Google Chrome instance per machine** across all runs, orchestrators, workers, CLI invocations, and tests, with strict per-client isolation, automatic idle shutdown, bounded context concurrency, a machine-wide limit for rendering scripts that require dedicated launch flags, and a process-count guard.
+The operator needs multi-herdr to run **one shared headless Chrome instance for each fleet** across the orchestrator, workers, CLI invocations, and tests of that fleet, with strict per-client isolation, automatic idle shutdown, bounded context concurrency, a machine-wide limit for rendering scripts that require dedicated launch flags, and a process-count guard.
 
 ## Solution
 
-Move browser lifecycle management into `horch` under a new `horch browser` command group implementing a single shared headless Google Chrome instance per machine (Design B), backed by a fixed profile directory inside the `horch` state root and an ephemeral debugging port (`--remote-debugging-port=0`).
+Move browser lifecycle management into `horch` under a new `horch browser` command group implementing a single shared headless `chrome-headless-shell` instance for each fleet (Design B), backed by a fixed profile directory for each fleet inside the `horch` state root and an ephemeral debugging port (`--remote-debugging-port=0`).
 
-1. **Machine-Wide Shared Chrome (`horch browser`)**:
-   - `horch browser endpoint` ensures the machine's single headless Chrome is running, verifies liveness through `DevToolsActivePort` plus a loopback HTTP `/json/version` check, serializes concurrent starts with a cross-process directory lock, spawns or adopts a detached idle-stop supervisor, and prints the browser WebSocket debugger URL.
+1. **Shared Chrome for Each Fleet (`horch browser`)**:
+   - `horch browser endpoint` ensures the headless Chrome of the fleet (the fleet of `HORCH_WORKSPACE_ID`, or the `local` instance when the caller has none) is running, verifies liveness through `DevToolsActivePort` plus a loopback HTTP `/json/version` check, serializes concurrent starts with a cross-process directory lock, spawns or adopts a detached idle-stop supervisor, and prints the browser WebSocket debugger URL.
    - `horch browser status` gives the operator a read-only view of the shared Chrome (running state, PID, debugger URLs, supervisor state, open browser context count, idle duration, and fleet Chrome process count) without starting a browser.
    - `horch browser stop` cleanly shuts down the supervisor and shared Chrome for the operator.
    - When no client is active for a configurable idle period (default 10 minutes), the detached supervisor cleanly stops Chrome and exits. If the supervisor dies while Chrome stays alive, Chrome remains discoverable in its fixed profile folder, and the next `horch browser endpoint` (or task-ledger watchdog pass) adopts it and starts a fresh supervisor.
@@ -40,7 +40,7 @@ Move browser lifecycle management into `horch` under a new `horch browser` comma
 
 ## User Stories
 
-1. As an operator, I want all fleet runs, workers, MCP browser tools, and tests on my machine to share one headless Google Chrome instance, so that memory usage stays within laptop limits instead of spawning 20 or more separate Chrome processes.
+1. As an operator, I want all runs, workers, MCP browser tools, and tests of 1 fleet to share one headless Chrome instance, so that memory usage stays within laptop limits instead of spawning 20 or more separate Chrome processes.
 2. As an operator, I want `horch browser endpoint` to start the shared Chrome if none is answering and print its WebSocket debugger URL, so that any tool or script can discover the live shared browser with one command.
 3. As an operator, I want the shared Chrome to use a fixed non-default profile directory inside the `horch` state root and an ephemeral debugging port (`--remote-debugging-port=0`), so that it never collides with fixed ports or my personal Chrome profile.
 4. As an operator, I want `horch browser endpoint` to verify the address read from `DevToolsActivePort` with a live `/json/version` request before returning it, so that a stale port file left behind by a crashed or closed Chrome is never handed to clients.
@@ -110,7 +110,7 @@ Every requirement is tested through high-level public seams that never require s
   - All `horch-core` and `horch` browser functionality uses only existing workspace dependencies (`std::net::TcpStream`, `serde_json`, `uuid`, `sha2`, `libc` / `windows-sys`, `chrono`, `clap`, `anyhow`). Loopback HTTP requests (`/json/version`, `/json/list`) and the minimal two-command loopback CDP client (`Target.getBrowserContexts`, `Browser.close`) are implemented directly over `TcpStream` so the strict dependency allowlist stays unchanged.
 
 - **Shared Chrome State Layout and Launch Contract (D1, D2)**:
-  - All shared-Chrome state lives under a dedicated `browser` subdirectory of the `horch` state root (`state_root`), keeping one shared instance per machine by default while allowing full test isolation via `HORCH_STATE_DIR`.
+  - All shared-Chrome state lives under a dedicated `browser` subdirectory of the `horch` state root (`state_root`), keeping one shared instance for each fleet (`browser/fleets/<workspace id>/`, or `browser/local/` for a caller with no workspace id) while allowing full test isolation via `HORCH_STATE_DIR`. `exclusive.lock` stays machine-wide at `browser/exclusive.lock`. The binary lives in `browser-bin/` of the state root.
   - Contents of the `browser` directory:
     - Fixed Chrome profile directory (`profile`), passed via `--user-data-dir` (non-default, satisfying Chrome 136+ remote debugging requirements).
     - Cross-process `DirLock` directories (per ADR 0070): `start.lock` (serializes starts and stops), `supervisor.lock` (single idle-stop supervisor), and `exclusive.lock` (serializes dedicated-Chrome scripts under D8).
@@ -119,7 +119,7 @@ Every requirement is tested through high-level public seams that never require s
     - Detached process logs (`chrome.log`, `supervisor.log`).
   - State sweep explicitly leaves the `browser` subdirectory untouched.
   - Shared Chrome launch arguments: `--headless`, `--remote-debugging-port=0`, `--user-data-dir=<profile>`, `--window-size=1024,768`, `--no-first-run`, `--no-default-browser-check`, `--disable-background-networking`, `--disable-background-timer-throttling`, `--disable-backgrounding-occluded-windows`, `--disable-renderer-backgrounding`, `--disable-component-update`, `--disable-default-apps`, `--disable-sync`, `--disable-extensions`, `--disable-smooth-scrolling`, `--force-color-profile=srgb`, `--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,DialMediaRouteProvider,MacAppCodeSignClone` (ADR 0005), `--metrics-recording-only`, `--password-store=basic`, `--use-mock-keychain`, `--mute-audio`, and `about:blank`.
-  - Chrome binary resolution checks `HORCH_CHROME_BIN` (or `--chrome` on `horch browser endpoint`), then standard macOS/Linux/Windows install paths, then `PATH`.
+  - Binary resolution (`horch browser binary`): `--chrome` on `horch browser endpoint` wins. Else `HORCH_BROWSER_CHROME`. Else a `chrome-headless-shell` under `<state root>/browser-bin/`. Else 1 `npx -y @puppeteer/browsers install` into `browser-bin/` under `install.lock`, with a 300 s limit. A failure exits 1 with 1 line that names `HORCH_BROWSER_CHROME` and the npx command. The old `HORCH_CHROME_BIN` is ignored.
 
 - **Endpoint Discovery, Verification, and Concurrent Start Serialization (D2)**:
   - `horch browser endpoint [--json] [--idle-timeout <SECS>]`:
@@ -243,7 +243,6 @@ Every requirement is tested through high-level public seams that never require s
 ### Later
 
 - **Machine-wide concurrency limit for the `check` step of `horch ledger finish` (proposal P2)**: Serializing or capping concurrent heavy `check` steps (such as multiple workers running `cargo test --workspace`) via a state-root semaphore is deferred to a separate spec.
-- **Switching from full Google Chrome to `chrome-headless-shell`**: Moving the shared browser binary to `chrome-headless-shell` (measured at ~47 MB baseline + ~18 MB per context vs ~220 MB + ~70 MB for full Chrome) is orthogonal to sharing and is deferred until rendering parity and all 46 `ui-prop-tester` browser tests are validated against `chrome-headless-shell`.
 
 ## Open Questions
 
@@ -252,7 +251,8 @@ Every requirement is tested through high-level public seams that never require s
      - **Option 1**: 1 shared headless Chrome per machine (keyed by the `horch` state root), shared across all runs, orchestrators, workers, and tests (D1).
      - **Option 2**: 1 shared headless Chrome per fleet run (keyed by run ID).
    - **Recommendation**: **Option 1 (1 per machine, D1)**. A machine running 2 or 3 concurrent fleet runs (such as `telemetry-ui` and `readable-branch-names`) would pay ~220 MB per run under Option 2 and would require every external CLI invocation and `cargo test` run to know which run ID it belongs to. Option 1 keeps baseline memory to a single ~220 MB instance for the whole laptop and keeps `DevToolsActivePort` discovery uniform across runs and standalone CLI calls, while `HORCH_STATE_DIR` still isolates test runs cleanly.
-   - Decision: Option 1, 1 shared Chrome for each machine (orchestrator; the operator can change it)
+   - Decision: 1 shared Chrome for each fleet, keyed by the workspace id (`HORCH_WORKSPACE_ID`). This replaces the earlier decision "1 Chrome for each machine". A caller with no workspace id uses `browser/local/`. Reason: a fleet that stops or crashes its Chrome must not affect another fleet.
+   - Decision: the shared and dedicated Chromes use `chrome-headless-shell`, never the operator's Google Chrome. Reason: macOS treats Google Chrome as an open app, so the operator's Chrome does not appear from the Dock when a fleet runs. `chrome-headless-shell` is also smaller (about 47 MB baseline and 18 MB for each context, against about 220 MB and 70 MB).
 
 2. **Is a headed browser ever necessary?**
    - **Options**:

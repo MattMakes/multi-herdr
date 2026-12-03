@@ -37,6 +37,7 @@ Work in `motion-match/<scene-id>/`.
    - Warning: the local `ffmpeg` has no `drawtext` filter. Do not label tiles with `ffmpeg`.
    - Write `contact-sheet.html`: a CSS grid of `<img>` tiles with an HTML caption under each tile.
    - Capture it with headless Chrome: `horch browser run-exclusive -- "<chrome>" --headless=new --disable-features=MacAppCodeSignClone --screenshot=contact-sheet.png --window-size=1920,1080 file://$PWD/contact-sheet.html`.
+   - `"<chrome>"` is `CHROME_PATH` when it is set. Else it is the path that `horch browser binary` prints. Without `horch`, it is `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`.
    - `horch browser run-exclusive --` waits until no other dedicated Chrome runs on the machine. If `horch` is not on `PATH`, run the same command without that prefix.
 6. Write `motion-spec.json` (format below).
 

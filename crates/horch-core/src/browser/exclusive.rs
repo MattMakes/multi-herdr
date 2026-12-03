@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 
-use super::{endpoint, BrowserPaths};
+use super::{browser_dir, endpoint};
 use crate::fsx::{self, DirLockGuard};
 use crate::runtime::RuntimeContext;
 
@@ -26,11 +26,10 @@ pub fn exit_code_of_signal(signal: i32) -> i32 {
 }
 
 pub fn acquire(ctx: &RuntimeContext, stop: &dyn Fn() -> Result<Option<i32>>) -> Result<Turn> {
-    let paths = BrowserPaths::new(&ctx.paths.state_root);
-    let root = paths.root();
-    fsx::ensure_private_dir(root)?;
+    let root = browser_dir(&ctx.paths.state_root);
+    fsx::ensure_private_dir(&root)?;
     loop {
-        let lock = endpoint::lock(root, "exclusive", NEVER_STALE_BY_AGE, Duration::ZERO);
+        let lock = endpoint::lock(&root, "exclusive", NEVER_STALE_BY_AGE, Duration::ZERO);
         if let Some(guard) = lock.context("taking the exclusive browser lock")? {
             return Ok(Turn::Held(guard));
         }

@@ -32,6 +32,7 @@ LAYER_UNITS = 100.0
 SCREEN_PPI = 96
 CHROME_TIMEOUT = 120
 EXCLUSIVE_WAIT = 600
+INSTALL_WAIT = 330
 FALLBACK_SIZE = (17.0, 11.0)
 INCHES_PER = {"in": 1.0, "cm": 1 / 2.54, "mm": 1 / 25.4}
 NO_CLOSE = frozenset(
@@ -405,9 +406,25 @@ def _chrome_candidates():
             yield bundle
 
 
+def horch_binary():
+    """Path that `horch browser binary` prints, or None."""
+    horch = shutil.which("horch")
+    if not horch:
+        return None
+    try:
+        done = subprocess.run([horch, "browser", "binary"],
+                              capture_output=True, text=True,
+                              timeout=INSTALL_WAIT, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    path = done.stdout.strip()
+    return path if done.returncode == 0 and path else None
+
+
 def find_chrome():
-    """Path of a headless-capable Chrome: PATH first, then macOS apps."""
-    return next((c for c in _chrome_candidates() if c), None)
+    """Path of a headless Chrome: horch's headless shell, PATH, macOS apps."""
+    return horch_binary() or next(
+        (c for c in _chrome_candidates() if c), None)
 
 
 def one_shot(argv):

@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -231,11 +232,15 @@ impl Browser<'_> {
         let mut state = recorded.unwrap_or_else(|| self.new_state(live, None, None));
         let bin = self.end_replaced_supervisor()?;
         let timeout = state.chrome.idle_timeout_secs.to_string();
+        let mut args: Vec<OsString> = ["browser", "supervise", "--idle-timeout", &timeout]
+            .map(Into::into)
+            .to_vec();
+        if let Some(fleet) = &self.ctx.herdr.workspace {
+            args.extend(["--workspace", fleet.as_str()].map(OsString::from));
+        }
         let spec = LaunchSpec {
             bin: bin.map_or_else(|| self.ctx.bins.exe(), Ok)?,
-            args: ["browser", "supervise", "--idle-timeout", &timeout]
-                .map(Into::into)
-                .to_vec(),
+            args,
             log: self.paths.supervisor_log(),
         };
         let pid = self

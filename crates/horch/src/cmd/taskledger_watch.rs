@@ -7,6 +7,7 @@ use anyhow::{bail, ensure, Result};
 use horch_core::browser::guard::Guard;
 use horch_core::browser::OsRuntime;
 use horch_core::exeid::exe_identity;
+use horch_core::ids::WorkspaceId;
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger::finish::land;
 use horch_core::taskledger::git::Git;
@@ -150,7 +151,9 @@ fn pass(
     taskledger_wake::after_watch(ctx, store, run);
     let now = horch_core::taskledger::util::now();
     reconcile_at(ctx, store, run, &now, seen);
-    let browser = watchdog::browser_pass(ctx, &OsRuntime, guard);
+    let fleet = run.workspace_id.as_deref().map(WorkspaceId::new);
+    let fleet = fleet.and_then(Result::ok).or(ctx.herdr.workspace.clone());
+    let browser = watchdog::browser_pass(&ctx.in_workspace(fleet), &OsRuntime, guard);
     taskledger_wake::wake_as(ctx, store, run, |_| Ok(browser));
     let orch_backend = run
         .orchestrator_worker_id

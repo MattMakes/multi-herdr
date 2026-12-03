@@ -25,7 +25,7 @@ use crate::driver::{
 
 pub use boundary::{file_url, Boundary, MatchPattern};
 pub use fingerprint::match_recorded_click;
-pub use process::find_chrome;
+pub use process::{find_chrome, headless_shell};
 
 use cdp::{Cdp, CdpError};
 use coverage::Coverage;

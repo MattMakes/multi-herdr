@@ -59,16 +59,6 @@
 - Usage readings now refresh every 5 min, on an account switch, on a collector
   start and after a limit reset. `horch quota --refresh` now always gets a new
   reading.
-- 1 headless Chrome now serves the whole machine, so parallel workers stop
-  starting their own. `horch browser endpoint`, `status`, `stop`,
-  `run-exclusive` and `mcp` manage it, and a supervisor stops it after an idle
-  time. `ui-prop-tester` attaches to it in shared mode with a limit of 4
-  contexts, and falls back to its own Chrome when the shared one is not
-  available. The exclusive lock serializes cooperating dedicated Chrome launches;
-  it does not serialize use of the shared Chrome. The watchdog counts fleet
-  Chrome processes and guards against too many. The frozen-frame gate of
-  `check_plate.py` applies only to plates with a sidecar. The skill scripts
-  need the `horch` of this release for the shared Chrome.
 - The telemetry collector serves a web page at `http://127.0.0.1:<port>/`.
   It has 6 views (Overview, Pools, Teammates, Sessions, Explore, System),
   a session and a teammate drawer, a time brush, filters in the URL, live
@@ -93,6 +83,22 @@
   each change of a pool window or state in `quota-history-YYYY-MM.jsonl`.
   Both are kept 400 days. At its first start the collector backfills the
   invocation log from the ledger records.
+
+## v0.5.4 - 2026-12-03
+
+- 1 headless `chrome-headless-shell` now serves each fleet, so parallel workers
+  stop starting their own. It is never the operator's Google Chrome, so no
+  Chrome window appears from the Dock. The state of each fleet is in
+  `browser/fleets/<workspace id>/`, and the binary is in `browser-bin/`.
+  `horch browser binary`, `endpoint`, `status` (`--all`), `stop` (`--all`),
+  `run-exclusive` and `mcp` manage it, and a supervisor stops it after an idle
+  time. `HORCH_BROWSER_CHROME` replaces `HORCH_CHROME_BIN`. `ui-prop-tester` attaches to it in shared mode with a limit of 4
+  contexts, and falls back to its own Chrome when the shared one is not
+  available. The exclusive lock serializes cooperating dedicated Chrome launches;
+  it does not serialize use of the shared Chrome. The watchdog counts fleet
+  Chrome processes and guards against too many. The frozen-frame gate of
+  `check_plate.py` applies only to plates with a sidecar. The skill scripts
+  need the `horch` of this release for the shared Chrome.
 
 ## v0.5.3 - 2026-11-22
 

@@ -31,7 +31,11 @@ export function fail(message, Kind = Error) {
 }
 
 export const check = (cond, message, Kind) => cond || fail(message, Kind);
-const chromePath = () => process.env.CHROME_PATH || DEFAULT_CHROME;
+const horchChrome = () => {
+  const r = spawnSync("horch", ["browser", "binary"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  return r.status === 0 ? r.stdout.trim() : "";
+};
+const chromePath = () => process.env.CHROME_PATH || horchChrome() || DEFAULT_CHROME;
 const range = (n) => Array.from({ length: n }, (_, i) => i);
 const sum = (list) => list.reduce((a, b) => a + b, 0);
 const chunk = (list, size) => range(Math.ceil(list.length / size)).map((i) => list.slice(i * size, i * size + size));
@@ -1595,7 +1599,7 @@ const testWorkers = () => {
 };
 
 const FAKE_HORCH = `#!${process.execPath}
-const { appendFileSync, mkdirSync, rmdirSync } = require("node:fs");
+const { appendFileSync, mkdirSync, rmdirSync, writeSync } = require("node:fs");
 const { join } = require("node:path");
 const dir = process.env.FAKE_HORCH_DIR;
 const log = (word) => appendFileSync(join(dir, "log"), word + " " + process.pid + "\\n");
@@ -1603,6 +1607,8 @@ const take = () => { try { mkdirSync(join(dir, "lock")); return true; } catch { 
 const done = () => { log("released"); rmdirSync(join(dir, "lock")); process.exit(0); };
 const hold = () => { log("acquired"); process.stdout.write("ACQUIRED\\n"); process.stdin.on("end", done); process.stdin.resume(); };
 const wait = () => (take() ? hold() : setTimeout(wait, 20));
+const binary = () => { if (!process.env.FAKE_HORCH_CHROME) process.exit(1); writeSync(1, process.env.FAKE_HORCH_CHROME + "\\n"); process.exit(0); };
+if (process.argv.slice(2).join(" ") === "browser binary") binary();
 if (process.argv.slice(2).join(" ") !== "browser run-exclusive --hold") process.exit(2);
 wait();
 `;
@@ -1618,8 +1624,8 @@ function installFakeHorch(root) {
   const dir = join(root, "fake-horch");
   mkdirSync(join(dir, "bin"), { recursive: true });
   writeScript(join(dir, "bin", "horch"), FAKE_HORCH);
-  const saved = { PATH: process.env.PATH, FAKE_HORCH_DIR: process.env.FAKE_HORCH_DIR };
-  Object.assign(process.env, { PATH: `${join(dir, "bin")}:${saved.PATH}`, FAKE_HORCH_DIR: dir });
+  const saved = { PATH: process.env.PATH, FAKE_HORCH_DIR: process.env.FAKE_HORCH_DIR, FAKE_HORCH_CHROME: process.env.FAKE_HORCH_CHROME };
+  Object.assign(process.env, { PATH: `${join(dir, "bin")}:${saved.PATH}`, FAKE_HORCH_DIR: dir, FAKE_HORCH_CHROME: chromePath() });
   return () => Object.entries(saved).forEach(([key, value]) => restoreEnv(key, value));
 }
 
@@ -1635,6 +1641,18 @@ async function testLockBeforeChrome(root) {
     .then(() => null, (e) => e)
     .finally(() => restoreEnv("CHROME_PATH", saved));
   check(error, "the fake Chrome render did not fail");
+  assertEq(lockEvents(), ["acquired", "chrome", "released"], "lock events");
+}
+
+async function testHorchBinary(root) {
+  clearLockLog();
+  const saved = { CHROME_PATH: process.env.CHROME_PATH, FAKE_HORCH_CHROME: process.env.FAKE_HORCH_CHROME };
+  delete process.env.CHROME_PATH;
+  process.env.FAKE_HORCH_CHROME = writeScript(join(root, "fake-shell"), FAKE_CHROME);
+  const error = await renderScene({ scene: join(root, "none.html"), out: join(root, "horch-binary"), fps: 10, width: 64, height: 48, frames: "1" })
+    .then(() => null, (e) => e)
+    .finally(() => Object.entries(saved).forEach(([key, value]) => restoreEnv(key, value)));
+  check(error, "the fake headless shell render did not fail");
   assertEq(lockEvents(), ["acquired", "chrome", "released"], "lock events");
 }
 
@@ -1952,6 +1970,7 @@ const BASE_TESTS = [
   ["subframe n of frame k seeks k + n / count", testSubframeTimes],
   ["default --scenes workers is 1", testWorkers],
   ["horch browser run-exclusive --hold is acquired before Chrome starts and released after", testLockBeforeChrome],
+  ["without CHROME_PATH, Chrome is the binary that horch browser binary prints", testHorchBinary],
   ["without horch on PATH the render runs without the lock", testNoHorch],
   ["scope samples are first, quarters and last", testSamples],
   ["--self-notes needs 3 timestamped notes inside the film", testSelfNotes],

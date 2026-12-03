@@ -47,6 +47,23 @@ pub fn find_chrome(explicit: Option<&Path>) -> Option<PathBuf> {
     if let Some(path) = explicit {
         return Some(path.to_path_buf());
     }
+    let no_horch = std::env::var("UI_PROP_TESTER_NO_HORCH").as_deref() == Ok("1");
+    let shell = (!no_horch).then(|| headless_shell(Path::new("horch")));
+    shell.flatten().or_else(installed_chrome)
+}
+
+pub fn headless_shell(horch: &Path) -> Option<PathBuf> {
+    let output = Command::new(horch)
+        .args(["browser", "binary"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let printed = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    (output.status.success() && !printed.is_empty()).then(|| PathBuf::from(printed))
+}
+
+fn installed_chrome() -> Option<PathBuf> {
     let home_paths = std::env::var_os("HOME").map(|home| {
         let home = PathBuf::from(home);
         vec![

@@ -8,6 +8,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::guard::{self, Census};
+use super::install;
 use super::{
     BrowserPaths, BrowserRuntime, BrowserState, ChromeProcess, DevTools, LaunchSpec, Process,
     StateFile,
@@ -74,6 +75,7 @@ pub struct GuardStatus {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BrowserStatus {
+    pub fleet: Option<String>,
     pub running: bool,
     pub pid: Option<u32>,
     pub pid_alive: Option<bool>,
@@ -90,7 +92,6 @@ pub struct BrowserStatus {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EndpointError {
-    NoChrome,
     Exited { code: Option<i32>, log: PathBuf },
     StartTimeout { attempts: u32, log: PathBuf },
     Unresponsive { pid: u32 },
@@ -99,12 +100,6 @@ pub enum EndpointError {
 impl std::fmt::Display for EndpointError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            EndpointError::NoChrome => {
-                write!(
-                    f,
-                    "no Google Chrome found; pass --chrome or set HORCH_CHROME_BIN"
-                )
-            }
             EndpointError::Exited { code, log } => {
                 let how = code.map_or("on a signal".to_string(), |c| format!("with code {c}"));
                 write!(
@@ -158,6 +153,7 @@ pub fn status(ctx: &RuntimeContext, runtime: &dyn BrowserRuntime) -> BrowserStat
     });
     let supervised = supervisor.as_ref().is_some_and(|s| s.alive);
     BrowserStatus {
+        fleet: ctx.herdr.workspace.as_ref().map(ToString::to_string),
         running: live.is_some(),
         pid: process.map(|p| p.pid),
         pid_alive: process.map(|p| browser.is_running(p)),
@@ -219,7 +215,7 @@ impl<'a> Browser<'a> {
         Browser {
             ctx,
             runtime,
-            paths: BrowserPaths::new(&ctx.paths.state_root),
+            paths: BrowserPaths::of(ctx),
         }
     }
 
@@ -237,7 +233,8 @@ impl<'a> Browser<'a> {
 
     fn census(&self) -> Option<Census> {
         let lines = self.runtime.processes().ok()?;
-        Some(guard::census(&lines, &self.paths.profile()))
+        let browser = super::browser_dir(&self.ctx.paths.state_root);
+        Some(guard::census(&lines, &browser))
     }
 
     fn guard_status(&self) -> GuardStatus {
@@ -323,13 +320,17 @@ impl<'a> Browser<'a> {
     }
 
     fn start(&self, options: &EndpointOptions) -> Result<Endpoint> {
+        let bin = match &options.chrome {
+            Some(chrome) => Ok(chrome.clone()),
+            None => install::binary(self.ctx),
+        };
         let _lock = self.wait_for_start_lock()?;
         if let Some(live) = self.await_recorded()? {
             self.touch()?;
             self.ensure_supervisor(&live);
             return Ok(self.existing(&live));
         }
-        let spec = self.launch_spec(options)?;
+        let spec = self.launch_spec(bin?)?;
         let (live, pid) = self.launch(&spec)?;
         self.record(&self.new_state(&live, pid, options.idle_timeout))?;
         self.touch()?;
@@ -354,8 +355,7 @@ impl<'a> Browser<'a> {
         }
     }
 
-    fn launch_spec(&self, options: &EndpointOptions) -> Result<LaunchSpec> {
-        let bin = options.chrome.clone().or_else(|| self.ctx.chrome_bin());
+    fn launch_spec(&self, bin: PathBuf) -> Result<LaunchSpec> {
         let profile = self.paths.profile();
         let mut user_data_dir = OsString::from("--user-data-dir=");
         user_data_dir.push(&profile);
@@ -364,7 +364,7 @@ impl<'a> Browser<'a> {
         args.extend(FLAGS_AFTER_PROFILE.map(OsString::from));
         fsx::ensure_private_dir(&profile)?;
         Ok(LaunchSpec {
-            bin: bin.ok_or(EndpointError::NoChrome)?,
+            bin,
             args,
             log: self.paths.log(),
         })

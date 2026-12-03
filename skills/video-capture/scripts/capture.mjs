@@ -51,7 +51,8 @@ const prelude = `(() => {
   const run = (fn, a) => { try { typeof fn === 'function' && fn(...a); } catch (e) { reportError(e); } };
   let inflight = 0; const landed = () => { inflight--; }; // the harness waits on this count
   const realFetch = fetch.bind(globalThis), realSend = XMLHttpRequest.prototype.send;
-  globalThis.fetch = (...a) => { inflight++; return realFetch(...a).finally(landed); };
+  const bodyRead = (r) => r.clone().arrayBuffer().then(() => r, () => r);
+  globalThis.fetch = (...a) => { inflight++; return realFetch(...a).then(bodyRead).finally(landed); };
   XMLHttpRequest.prototype.send = function (...a) { inflight++; this.addEventListener('loadend', landed, { once: true }); return realSend.apply(this, a); };
   const css = '*,*::before,*::after{caret-color:transparent!important;cursor:none!important}' +
     '::-webkit-scrollbar{display:none!important}html{scrollbar-width:none!important}';
@@ -96,7 +97,11 @@ const prelude = `(() => {
 })();`;
 
 const userDir = mkdtempSync(join(tmpdir(), 'cap-chrome-'));
-const chromePath = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+function horchBinary() {
+  const r = spawnSync('horch', ['browser', 'binary'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  return r.status === 0 ? r.stdout.trim() : '';
+}
+const chromePath = process.env.CHROME_PATH || horchBinary() || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const chromeArgs = ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${userDir}`,
   '--hide-scrollbars', '--mute-audio', '--no-first-run', '--no-default-browser-check',
   '--force-color-profile=srgb', '--font-render-hinting=none', '--disable-lcd-text',
@@ -532,7 +537,7 @@ function runDir(dir, i) {
 }
 
 async function runChecks(dirs) {
-  const [main] = dirs, lock = await testLockAndSignal(main);
+  const [main] = dirs, lock = [...(await testLockAndSignal(main)), ...(await testHorchBinary(main))];
   const failedLock = testFailedLock(main);
   const rec = testRecCast(await runAsync(main, process.execPath, recCastArgs()), main);
   const webs = testDeterminism(dirs, await inSequence(dirs, captureWeb));
@@ -563,7 +568,8 @@ async function chainResult(fn, chain, item) {
 }
 
 function horchStub() {
-  return '#!/bin/sh\necho "lock $*" >> "$HORCH_STUB_LOG"\nsleep 1\necho acquired >> "$HORCH_STUB_LOG"\necho ACQUIRED\n' +
+  return '#!/bin/sh\nif [ "$1 $2" = "browser binary" ]; then echo binary >> "$HORCH_STUB_LOG"; echo "$(dirname "$0")/chrome"; exit 0; fi\n' +
+    'echo "lock $*" >> "$HORCH_STUB_LOG"\nsleep 1\necho acquired >> "$HORCH_STUB_LOG"\necho ACQUIRED\n' +
     'cat > /dev/null\necho released >> "$HORCH_STUB_LOG"\n';
 }
 
@@ -608,8 +614,14 @@ function stubEnv(stubs, log) {
   return { ...process.env, PATH: `${stubs}:${process.env.PATH}`, CHROME_PATH: join(stubs, 'chrome'), HORCH_STUB_LOG: log };
 }
 
-async function terminateAfterChrome(dir, log) {
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '.', 'web'], { cwd: dir, env: stubEnv(dirname(log), log), stdio: 'ignore' });
+function horchBinaryEnv(stubs, log) {
+  const env = stubEnv(stubs, log);
+  delete env.CHROME_PATH;
+  return env;
+}
+
+async function terminateAfterChrome(dir, log, env) {
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '.', 'web'], { cwd: dir, env, stdio: 'ignore' });
   const exited = once(child, 'exit');
   await untilLogHas(log, 'chrome ', 500);
   child.kill('SIGTERM');
@@ -631,8 +643,15 @@ function signalCleanup(text, code) {
 }
 
 async function testLockAndSignal(dir) {
-  const log = join(writeStubs(dir), 'log'), code = await terminateAfterChrome(dir, log), text = readLog(log);
+  const log = join(writeStubs(dir), 'log'), code = await terminateAfterChrome(dir, log, stubEnv(dirname(log), log)), text = readLog(log);
   return [lockOrder(text), signalCleanup(text, code)];
+}
+
+async function testHorchBinary(dir) {
+  const stubs = writeStubs(join(dir, 'binary')), log = join(stubs, 'log');
+  await terminateAfterChrome(dir, log, horchBinaryEnv(stubs, log));
+  const order = readLog(log).trim().split('\n').map(firstWord).join(',');
+  return [outcome(order === 'binary,lock,acquired,chrome,released', `without CHROME_PATH, Chrome is the binary that horch browser binary prints (order ${order})`)];
 }
 
 function captureWeb(dir) {

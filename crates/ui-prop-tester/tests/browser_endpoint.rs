@@ -14,7 +14,7 @@ use tempfile::TempDir;
 use tungstenite::Message;
 use ui_prop_tester::browser::endpoint::{Endpoint, EndpointProvider, SystemEndpoints};
 use ui_prop_tester::browser::shared_local::SharedLocal;
-use ui_prop_tester::browser::{find_chrome, open_with};
+use ui_prop_tester::browser::{find_chrome, headless_shell, open_with};
 use ui_prop_tester::cli::{BrowserCommand, Cli, Command as CliCommand};
 use ui_prop_tester::trace::{write_trace_file, Trace, TraceHeader, TraceState, Violation};
 use ui_prop_tester::{BrowserConfig, DriverError, DriverKind};
@@ -758,4 +758,55 @@ fn one_real_process_local_chrome_runs_without_horch_and_leaves_no_profile() {
         .filter(|name| name.starts_with("ui-prop-tester-"))
         .collect();
     assert!(left.is_empty(), "{left:?}");
+}
+
+#[test]
+fn the_headless_shell_comes_from_horch_browser_binary() {
+    let horch = Horch::new("echo /fleet/browser-bin/chrome-headless-shell");
+    let found = headless_shell(&horch.path());
+    assert_eq!(
+        found,
+        Some(PathBuf::from("/fleet/browser-bin/chrome-headless-shell"))
+    );
+    assert_eq!(horch.calls(), "browser binary\n");
+}
+
+#[test]
+fn a_failing_or_missing_horch_gives_no_headless_shell() {
+    let failing = Horch::new("echo 'cannot install' >&2\nexit 1");
+    assert_eq!(headless_shell(&failing.path()), None);
+    assert_eq!(headless_shell(Path::new("/missing/horch")), None);
+}
+
+#[test]
+fn own_chrome_launches_the_binary_that_horch_prints() {
+    let browser = MockBrowser::start();
+    let horch = Horch::new(&format!("echo '{}'", browser.chrome().display()));
+    run(own_chrome_run(&browser).env("PATH", horch.search_path()));
+    assert_eq!(horch.calls(), "browser binary\n");
+    browser.only_launch();
+    browser.assert_dedicated();
+}
+
+#[test]
+fn an_explicit_chrome_comes_before_horch_browser_binary() {
+    let browser = MockBrowser::start();
+    let horch = Horch::new("echo /missing/chrome-headless-shell");
+    run(own_chrome_run(&browser)
+        .arg("--chrome")
+        .arg(browser.chrome())
+        .env("PATH", horch.search_path()));
+    assert_eq!(horch.calls(), "");
+    browser.only_launch();
+}
+
+fn own_chrome_run(browser: &MockBrowser) -> Command {
+    let output = browser.path("out.trace");
+    let mut command = tool(&["browser", "test", "--own-chrome", "--actions-max", "1"]);
+    command
+        .arg("--output-path")
+        .arg(output)
+        .arg(ORIGIN)
+        .current_dir(browser.directory.path());
+    command
 }

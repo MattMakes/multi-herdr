@@ -9,7 +9,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-const DEFAULT_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const CDP_TIMEOUT_MS = 60_000;
 const CHROME_START_MS = 15_000;
 const CHROME_TRIES = 3;
@@ -32,7 +31,8 @@ const fail = (message, Kind = Error) => {
   throw new Kind(message);
 };
 const check = (cond, message, Kind) => cond || fail(message, Kind);
-const chromePath = () => process.env.CHROME_PATH || DEFAULT_CHROME;
+const chromePath = () => process.env.CHROME_PATH || `${spawnSync("horch", ["browser", "binary"]).stdout ?? ""}`.trim() ||
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 export const minShowSec = (text) => 0.4 + 0.2 * words(text);
 const words = (text) => text.split(/\s+/).filter(Boolean).length;

@@ -11,6 +11,7 @@ use horch_core::browser::supervisor::{stop, supervise, Outcome, StopError, Stopp
 use horch_core::browser::{
     cdp, BrowserPaths, BrowserRuntime, ChromeProcess, DevTools, LaunchSpec, Process,
 };
+use horch_core::ids::WorkspaceId;
 use horch_core::procid::Stop;
 use horch_core::runtime::{MapEnv, RuntimeContext};
 use serde_json::{json, Value};
@@ -230,14 +231,22 @@ struct World {
 
 impl World {
     fn empty() -> World {
+        World::empty_in(None)
+    }
+
+    fn empty_in(fleet: Option<&str>) -> World {
         let tmp = tempfile::tempdir().unwrap();
         let state = tmp.path().join("state");
-        let env = MapEnv::new(tmp.path())
+        let mut env = MapEnv::new(tmp.path())
             .with("HOME", &tmp.path().to_string_lossy())
             .with("HORCH_STATE_DIR", &state.to_string_lossy())
-            .with("HORCH_CHROME_BIN", "/nowhere/chrome")
+            .with("HORCH_BROWSER_CHROME", "/nowhere/chrome")
             .with_exe(tmp.path().join("horch"));
-        let paths = BrowserPaths::new(&state);
+        if let Some(fleet) = fleet {
+            env = env.with("HORCH_WORKSPACE_ID", fleet);
+        }
+        let fleet = fleet.map(|f| WorkspaceId::new(f).unwrap());
+        let paths = BrowserPaths::new(&state, fleet.as_ref());
         let fake = Fake {
             paths: paths.clone(),
             epoch: Instant::now(),
@@ -266,7 +275,11 @@ impl World {
     }
 
     fn with_chrome() -> World {
-        let w = World::empty();
+        World::with_chrome_in(None)
+    }
+
+    fn with_chrome_in(fleet: Option<&str>) -> World {
+        let w = World::empty_in(fleet);
         std::fs::create_dir_all(w.paths.profile()).unwrap();
         std::fs::write(w.paths.port_file(), format!("{PORT}\n{WS_PATH}")).unwrap();
         w.write_state(Some(CHROME), None);
@@ -620,6 +633,28 @@ fn endpoint_starts_a_missing_supervisor_and_records_it() {
     assert_eq!(state["supervisor"], json!({"pid": 99, "started": 990}));
     assert_eq!(state["pid"], 77, "the Chrome record stays");
     assert!(!w.paths.start_lock().exists());
+}
+
+#[test]
+fn the_supervisor_of_a_fleet_is_told_its_fleet() {
+    let w = World::with_chrome_in(Some("w1"));
+
+    w.endpoint();
+
+    let specs = w.fake.supervisors.lock().unwrap();
+    assert_eq!(
+        specs[0].args,
+        [
+            "browser",
+            "supervise",
+            "--idle-timeout",
+            "42",
+            "--workspace",
+            "w1"
+        ]
+    );
+    assert!(w.paths.root().ends_with("browser/fleets/w1"));
+    assert_eq!(specs[0].log, w.paths.supervisor_log());
 }
 
 #[test]

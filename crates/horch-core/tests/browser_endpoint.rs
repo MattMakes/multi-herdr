@@ -9,9 +9,10 @@ use std::time::{Duration, Instant, SystemTime};
 
 use horch_core::browser::endpoint::{ensure, status, EndpointError, EndpointOptions};
 use horch_core::browser::{
-    http, BrowserPaths, BrowserRuntime, BrowserState, ChromeExit, ChromeProcess, DevTools,
+    http, install, BrowserPaths, BrowserRuntime, BrowserState, ChromeExit, ChromeProcess, DevTools,
     LaunchSpec,
 };
+use horch_core::ids::WorkspaceId;
 use horch_core::runtime::{MapEnv, RuntimeContext};
 use horch_core::sweep;
 use horch_core::workspace::testing::FakeWorkspace;
@@ -230,15 +231,24 @@ struct World {
 
 impl World {
     fn new() -> World {
+        World::in_fleet(None)
+    }
+
+    fn in_fleet(fleet: Option<&str>) -> World {
         let tmp = tempfile::tempdir().unwrap();
         let state = tmp.path().join("state");
         let chrome = tmp.path().join("fake-chrome");
-        let env = MapEnv::new(tmp.path())
+        let mut env = MapEnv::new(tmp.path())
             .with("HOME", &tmp.path().to_string_lossy())
             .with("HORCH_STATE_DIR", &state.to_string_lossy())
-            .with("HORCH_CHROME_BIN", &chrome.to_string_lossy());
+            .with("HORCH_BROWSER_CHROME", &chrome.to_string_lossy());
+        if let Some(fleet) = fleet {
+            env = env.with("HORCH_WORKSPACE_ID", fleet);
+        }
+        std::fs::write(&chrome, "").unwrap();
         let ctx = RuntimeContext::from_env(&env).unwrap();
-        let paths = BrowserPaths::new(&state);
+        let fleet = fleet.map(|f| WorkspaceId::new(f).unwrap());
+        let paths = BrowserPaths::new(&state, fleet.as_ref());
         World {
             _tmp: tmp,
             ctx,
@@ -311,6 +321,57 @@ fn a_malformed_port_file_is_refused() {
     ] {
         assert_eq!(DevTools::parse(raw), None, "{raw:?}");
     }
+}
+
+fn fleet_runtime(ctx: &RuntimeContext) -> FakeRuntime {
+    let paths = BrowserPaths::new(&ctx.paths.state_root, ctx.herdr.workspace.as_ref());
+    FakeRuntime::new(&paths, &[Launch::Ready])
+}
+
+fn in_fleet(ctx: &RuntimeContext, fleet: &str) -> RuntimeContext {
+    ctx.in_workspace(Some(WorkspaceId::new(fleet).unwrap()))
+}
+
+#[test]
+fn two_fleets_get_two_profiles_and_two_endpoints() {
+    let w = World::new();
+    let (a, b) = (in_fleet(&w.ctx, "wa"), in_fleet(&w.ctx, "wb"));
+    let (runtime_a, runtime_b) = (fleet_runtime(&a), fleet_runtime(&b));
+
+    let found_a = ensure(&a, &runtime_a, &options()).unwrap();
+    let found_b = ensure(&b, &runtime_b, &options()).unwrap();
+    let again_a = ensure(&a, &runtime_a, &options()).unwrap();
+
+    let browser = w.ctx.paths.state_root.join("browser");
+    assert_eq!(found_a.profile, browser.join("fleets/wa/profile"));
+    assert_eq!(found_b.profile, browser.join("fleets/wb/profile"));
+    assert_ne!(found_a.ws_url, found_b.ws_url);
+    assert!(found_a.launched && found_b.launched);
+    assert_eq!(again_a.ws_url, found_a.ws_url);
+    assert_eq!((runtime_a.launch_count(), runtime_b.launch_count()), (1, 1));
+}
+
+#[test]
+fn a_caller_without_a_workspace_uses_the_local_instance() {
+    let w = World::new();
+    let runtime = w.runtime(&[Launch::Ready]);
+
+    let found = ensure(&w.ctx, &runtime, &options()).unwrap();
+
+    let local = w.ctx.paths.state_root.join("browser/local");
+    assert_eq!(w.paths.root(), local);
+    assert_eq!(found.profile, local.join("profile"));
+    assert!(local.join("state.json").exists());
+}
+
+#[test]
+fn a_path_like_workspace_id_stays_inside_the_fleets_folder() {
+    let state = Path::new("/state");
+    let fleet = WorkspaceId::new("../a/b").unwrap();
+
+    let paths = BrowserPaths::new(state, Some(&fleet));
+
+    assert_eq!(paths.root(), Path::new("/state/browser/fleets/___a_b"));
 }
 
 #[test]
@@ -742,4 +803,222 @@ fn dead_pid() -> u32 {
     let pid = child.id();
     child.wait().unwrap();
     pid
+}
+
+const SHELL_RELATIVE: &str =
+    "chrome-headless-shell/mac_arm-200.0.1/chrome-headless-shell-mac-arm64/chrome-headless-shell";
+
+struct Install {
+    _tmp: tempfile::TempDir,
+    root: PathBuf,
+}
+
+impl Install {
+    fn new() -> Install {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        Install { _tmp: tmp, root }
+    }
+
+    fn bin_dir(&self) -> PathBuf {
+        self.root.join("state/browser-bin")
+    }
+
+    fn shell(&self) -> PathBuf {
+        self.bin_dir().join(SHELL_RELATIVE)
+    }
+
+    fn env(&self) -> MapEnv {
+        MapEnv::new(&self.root)
+            .with("HOME", &self.root.join("home").to_string_lossy())
+            .with("PATH", &self.root.join("path").to_string_lossy())
+            .with(
+                "HORCH_STATE_DIR",
+                &self.root.join("state").to_string_lossy(),
+            )
+            .with(
+                "HORCH_BROWSER_MCP_NPX",
+                &self.root.join("npx").to_string_lossy(),
+            )
+    }
+
+    fn ctx(&self) -> RuntimeContext {
+        RuntimeContext::from_env(&self.env()).unwrap()
+    }
+
+    fn ctx_with_override(&self, path: &Path) -> RuntimeContext {
+        let env = self
+            .env()
+            .with("HORCH_BROWSER_CHROME", &path.to_string_lossy());
+        RuntimeContext::from_env(&env).unwrap()
+    }
+
+    fn fake_npx(&self, delay: &str, exit: i32) {
+        let body = format!(
+            "echo \"$*\" >> '{calls}'\nsleep {delay}\n[ {exit} = 0 ] || exit {exit}\n\
+             bin=\"$6/{SHELL_RELATIVE}\"\nmkdir -p \"$(dirname \"$bin\")\"\n\
+             printf '#!/bin/sh\\n' > \"$bin\"\nchmod 755 \"$bin\"\n\
+             echo \"chrome-headless-shell@200.0.1 $bin\"",
+            calls = self.root.join("npx.calls").display(),
+        );
+        write_script(&self.root.join("npx"), &body);
+    }
+
+    fn npx_calls(&self) -> Vec<String> {
+        std::fs::read_to_string(self.root.join("npx.calls"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    fn put_google_chrome(&self) {
+        let app = self
+            .root
+            .join("home/Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
+        write_script(&app, ":");
+        write_script(&self.root.join("path/chrome"), ":");
+        write_script(&self.root.join("path/google-chrome"), ":");
+    }
+}
+
+fn write_script(path: &Path, body: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+fn binary_error(error: &anyhow::Error) -> String {
+    let text = format!("{error:#}");
+    assert!(text.contains("HORCH_BROWSER_CHROME"), "{text}");
+    assert!(
+        text.contains("npx -y @puppeteer/browsers install chrome-headless-shell@stable --path"),
+        "{text}"
+    );
+    assert_eq!(text.lines().count(), 1, "{text}");
+    text
+}
+
+#[cfg(unix)]
+#[test]
+fn the_override_comes_first_and_runs_no_install() {
+    let w = Install::new();
+    w.fake_npx("0", 0);
+    let custom = w.root.join("custom-shell");
+    write_script(&custom, ":");
+    write_script(&w.shell(), ":");
+
+    let found = install::binary(&w.ctx_with_override(&custom)).unwrap();
+
+    assert_eq!(found, custom);
+    assert!(w.npx_calls().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_override_that_names_no_file_fails_and_names_both_ways_out() {
+    let w = Install::new();
+    w.fake_npx("0", 0);
+    let missing = w.root.join("no-shell");
+
+    let error = install::binary(&w.ctx_with_override(&missing)).unwrap_err();
+
+    assert!(binary_error(&error).contains("no-shell"));
+    assert!(w.npx_calls().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_installed_shell_comes_before_an_install() {
+    let w = Install::new();
+    w.fake_npx("0", 0);
+    write_script(&w.shell(), ":");
+
+    assert_eq!(install::binary(&w.ctx()).unwrap(), w.shell());
+    assert!(w.npx_calls().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_missing_shell_is_installed_with_npx_into_the_state_folder() {
+    let w = Install::new();
+    w.fake_npx("0", 0);
+    w.put_google_chrome();
+
+    let found = install::binary(&w.ctx()).unwrap();
+
+    assert_eq!(found, w.shell());
+    let expected = format!(
+        "-y @puppeteer/browsers install chrome-headless-shell@stable --path {}",
+        w.bin_dir().display()
+    );
+    assert_eq!(w.npx_calls(), [expected]);
+    assert!(!w.bin_dir().join("install.lock").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn two_callers_at_once_install_one_time() {
+    let w = Install::new();
+    w.fake_npx("1", 0);
+    let ctx = w.ctx();
+
+    let found: Vec<PathBuf> = std::thread::scope(|s| {
+        let callers: Vec<_> = (0..2)
+            .map(|_| s.spawn(|| install::binary(&ctx).unwrap()))
+            .collect();
+        callers.into_iter().map(|c| c.join().unwrap()).collect()
+    });
+
+    assert_eq!(found, [w.shell(), w.shell()]);
+    assert_eq!(w.npx_calls().len(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_install_fails_with_one_line_and_leaves_no_lock() {
+    let w = Install::new();
+    w.fake_npx("0", 3);
+    w.put_google_chrome();
+
+    let error = install::binary(&w.ctx()).unwrap_err();
+
+    binary_error(&error);
+    assert_eq!(w.npx_calls().len(), 1);
+    assert!(!w.bin_dir().join("install.lock").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_install_that_prints_no_binary_fails() {
+    let w = Install::new();
+    write_script(&w.root.join("npx"), "echo 'nothing installed'");
+
+    binary_error(&install::binary(&w.ctx()).unwrap_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn endpoint_never_starts_google_chrome() {
+    let w = Install::new();
+    w.fake_npx("0", 0);
+    w.put_google_chrome();
+    let ctx = w.ctx();
+    let runtime = FakeRuntime::new(
+        &BrowserPaths::new(&w.root.join("state"), None),
+        &[Launch::Ready],
+    );
+
+    ensure(&ctx, &runtime, &options()).unwrap();
+
+    let launches = runtime.launches.lock().unwrap();
+    assert_eq!(launches[0].bin, w.shell());
+    assert!(!launches[0]
+        .bin
+        .to_string_lossy()
+        .contains("Google Chrome.app"));
 }

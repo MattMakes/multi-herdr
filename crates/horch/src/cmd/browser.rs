@@ -10,9 +10,11 @@ use anyhow::{bail, Result};
 use clap::{Subcommand, ValueEnum};
 use horch_core::browser::endpoint::{self, BrowserStatus, EndpointOptions};
 use horch_core::browser::exclusive::{self, Turn};
+use horch_core::browser::install;
 use horch_core::browser::mcp;
 use horch_core::browser::supervisor::{self, Stopped};
-use horch_core::browser::OsRuntime;
+use horch_core::browser::{self, OsRuntime};
+use horch_core::ids::WorkspaceId;
 use horch_core::runtime::RuntimeContext;
 
 use crate::output;
@@ -24,7 +26,7 @@ pub enum BrowserCommand {
     Endpoint {
         #[arg(long)]
         json: bool,
-        /// The Chrome binary to start. Overrides `HORCH_CHROME_BIN`.
+        /// The Chrome binary to start. Overrides `HORCH_BROWSER_CHROME`.
         #[arg(long, value_name = "PATH")]
         chrome: Option<PathBuf>,
         /// Seconds without a client before a Chrome started by this call
@@ -33,18 +35,28 @@ pub enum BrowserCommand {
         idle_timeout: Option<u64>,
     },
 
-    /// The state of the shared Chrome. Starts nothing.
+    /// Print the path of the `chrome-headless-shell` binary that the shared
+    /// Chrome runs. Installs it with `npx` when it is missing.
+    Binary,
+
+    /// The state of the shared Chrome of this fleet. Starts nothing.
     Status {
         #[arg(long)]
         json: bool,
+        /// Show the shared Chrome of every fleet on this machine.
+        #[arg(long)]
+        all: bool,
     },
 
-    /// Stop the shared Chrome and its supervisor. Succeeds when it does not
-    /// run.
+    /// Stop the shared Chrome of this fleet and its supervisor. Succeeds when
+    /// it does not run.
     Stop {
         /// End Chrome with SIGTERM and do not ask it to close first.
         #[arg(long)]
         force: bool,
+        /// Stop the shared Chrome of every fleet on this machine.
+        #[arg(long)]
+        all: bool,
     },
 
     /// Run a command that starts its own Chrome, 1 such command at a time on
@@ -69,6 +81,8 @@ pub enum BrowserCommand {
     Supervise {
         #[arg(long, value_name = "SECS")]
         idle_timeout: Option<u64>,
+        #[arg(long, value_name = "ID")]
+        workspace: Option<WorkspaceId>,
     },
 }
 
@@ -133,27 +147,81 @@ pub fn run(ctx: &RuntimeContext, command: BrowserCommand) -> Result<ExitCode> {
                 false => found.ws_url,
             });
         }
-        BrowserCommand::Status { json } => {
-            let status = endpoint::status(ctx, &OsRuntime);
-            output::println(&match json {
-                true => serde_json::to_string_pretty(&status)?,
-                false => status_text(&status),
-            });
+        BrowserCommand::Binary => {
+            output::println(&install::binary(ctx)?.display().to_string());
         }
-        BrowserCommand::Stop { force } => {
-            output::println(match supervisor::stop(ctx, &OsRuntime, force)? {
-                Stopped::Stopped => "The shared Chrome is stopped.",
-                Stopped::WasStopped => "The shared Chrome was not running.",
-            });
-        }
-        BrowserCommand::Supervise { idle_timeout } => {
+        BrowserCommand::Status { json, all } => status(ctx, json, all)?,
+        BrowserCommand::Stop { force, all } => stop(ctx, force, all)?,
+        BrowserCommand::Supervise {
+            idle_timeout,
+            workspace,
+        } => {
             exit_between_polls();
+            let ctx = match workspace {
+                Some(fleet) => ctx.in_workspace(Some(fleet)),
+                None => ctx.clone(),
+            };
             let idle_timeout = idle_timeout.map(Duration::from_secs);
             let stop = || TERM.load(Ordering::SeqCst);
-            supervisor::supervise(ctx, &OsRuntime, idle_timeout, &stop)?;
+            supervisor::supervise(&ctx, &OsRuntime, idle_timeout, &stop)?;
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn fleets(ctx: &RuntimeContext, all: bool) -> Vec<RuntimeContext> {
+    match all {
+        true => browser::instances(&ctx.paths.state_root)
+            .into_iter()
+            .map(|fleet| ctx.in_workspace(fleet))
+            .collect(),
+        false => vec![ctx.clone()],
+    }
+}
+
+fn status(ctx: &RuntimeContext, json: bool, all: bool) -> Result<()> {
+    let found: Vec<BrowserStatus> = fleets(ctx, all)
+        .iter()
+        .map(|fleet| endpoint::status(fleet, &OsRuntime))
+        .collect();
+    let text = match (json, all) {
+        (true, true) => serde_json::to_string_pretty(&found)?,
+        (true, false) => serde_json::to_string_pretty(&found[0])?,
+        (false, _) => found
+            .iter()
+            .map(status_text)
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+    };
+    if !text.is_empty() {
+        output::println(&text);
+    }
+    Ok(())
+}
+
+fn stop(ctx: &RuntimeContext, force: bool, all: bool) -> Result<()> {
+    let fleets = fleets(ctx, all);
+    if fleets.is_empty() {
+        output::println("No shared Chrome was running.");
+    }
+    for fleet in &fleets {
+        let said = match supervisor::stop(fleet, &OsRuntime, force)? {
+            Stopped::Stopped => "The shared Chrome is stopped.",
+            Stopped::WasStopped => "The shared Chrome was not running.",
+        };
+        output::println(&match all {
+            true => format!("{}: {said}", fleet_label(fleet)),
+            false => said.to_string(),
+        });
+    }
+    Ok(())
+}
+
+fn fleet_label(ctx: &RuntimeContext) -> String {
+    match &ctx.herdr.workspace {
+        Some(fleet) => format!("fleet {fleet}"),
+        None => "local".to_string(),
+    }
 }
 
 static SIGNALS: AtomicU32 = AtomicU32::new(0);
@@ -242,6 +310,10 @@ fn status_text(status: &BrowserStatus) -> String {
     let or_dash = |v: Option<String>| v.unwrap_or_else(|| "-".to_string());
     [
         format!("shared Chrome: {running}"),
+        format!(
+            "fleet:         {}",
+            status.fleet.as_deref().unwrap_or("local")
+        ),
         format!("pid:           {}", or_dash(pid)),
         format!("http:          {}", or_dash(status.http_url.clone())),
         format!("websocket:     {}", or_dash(status.ws_url.clone())),

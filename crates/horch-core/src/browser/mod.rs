@@ -3,6 +3,7 @@ pub mod endpoint;
 pub mod exclusive;
 pub mod guard;
 pub mod http;
+pub mod install;
 pub mod mcp;
 pub mod supervisor;
 
@@ -15,8 +16,9 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::ids::WorkspaceId;
 use crate::procid::{self, Stop};
-use crate::runtime::process;
+use crate::runtime::{process, RuntimeContext};
 
 const HTTP_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -25,10 +27,64 @@ pub struct BrowserPaths {
     root: PathBuf,
 }
 
+const LOCAL: &str = "local";
+const PROFILE: &str = "profile";
+const FLEETS: &str = "fleets";
+
+pub fn browser_dir(state_root: &Path) -> PathBuf {
+    state_root.join("browser")
+}
+
+pub fn instances(state_root: &Path) -> Vec<Option<WorkspaceId>> {
+    let browser = browser_dir(state_root);
+    let local = browser.join(LOCAL).is_dir().then_some(None);
+    let entries = std::fs::read_dir(browser.join(FLEETS))
+        .into_iter()
+        .flatten();
+    let mut fleets: Vec<WorkspaceId> = entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| WorkspaceId::new(e.file_name().to_str()?).ok())
+        .collect();
+    fleets.sort();
+    local
+        .into_iter()
+        .chain(fleets.into_iter().map(Some))
+        .collect()
+}
+
+fn fleet_dir_name(fleet: &WorkspaceId) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    fleet
+        .as_str()
+        .chars()
+        .map(|c| if plain(c) { c } else { '_' })
+        .collect()
+}
+
 impl BrowserPaths {
-    pub fn new(state_root: &Path) -> BrowserPaths {
-        BrowserPaths {
-            root: state_root.join("browser"),
+    pub fn new(state_root: &Path, fleet: Option<&WorkspaceId>) -> BrowserPaths {
+        let browser = browser_dir(state_root);
+        let root = match fleet {
+            Some(fleet) => browser.join(FLEETS).join(fleet_dir_name(fleet)),
+            None => browser.join(LOCAL),
+        };
+        BrowserPaths { root }
+    }
+
+    pub fn of(ctx: &RuntimeContext) -> BrowserPaths {
+        BrowserPaths::new(&ctx.paths.state_root, ctx.herdr.workspace.as_ref())
+    }
+
+    pub fn is_shared_profile(browser_dir: &Path, dir: &Path) -> bool {
+        let Ok(rest) = dir.strip_prefix(browser_dir) else {
+            return false;
+        };
+        let parts: Vec<_> = rest.components().map(|c| c.as_os_str()).collect();
+        match parts.as_slice() {
+            [instance, profile] => *instance == LOCAL && *profile == PROFILE,
+            [fleets, _, profile] => *fleets == FLEETS && *profile == PROFILE,
+            _ => false,
         }
     }
 
@@ -37,7 +93,7 @@ impl BrowserPaths {
     }
 
     pub fn profile(&self) -> PathBuf {
-        self.root.join("profile")
+        self.root.join(PROFILE)
     }
 
     pub fn port_file(&self) -> PathBuf {

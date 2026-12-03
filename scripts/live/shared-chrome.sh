@@ -84,9 +84,8 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 command -v jq >/dev/null || { skip shared-chrome "jq is not installed"; exit 0; }
-if [ -z "${HORCH_CHROME_BIN:-}" ] && [ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ] \
-    && ! command -v google-chrome >/dev/null; then
-    skip shared-chrome "no Google Chrome found"
+if [ -z "${HORCH_BROWSER_CHROME:-}" ] && ! command -v npx >/dev/null; then
+    skip shared-chrome "neither HORCH_BROWSER_CHROME nor npx is set up"
     exit 0
 fi
 
@@ -101,20 +100,45 @@ case "$PROFILE" in
     "$RUN"/*) ;;
     *) fail setup "profile $PROFILE is outside the temporary folder $RUN"; exit 1 ;;
 esac
-echo "     chrome: $(
-    "${HORCH_CHROME_BIN:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}" --version 2>/dev/null
-)"
 echo "     profile: $PROFILE"
 
+check_binary() {
+    local bin
+    bin=$(horch browser binary 2>"$RUN/binary.err") || { fail binary "exit $?: $(cat "$RUN/binary.err")"; exit 1; }
+    case "$bin" in
+        *"Google Chrome.app"* | "") fail binary "'$bin' is not a chrome-headless-shell"; exit 1 ;;
+    esac
+    if [ "$(printf '%s\n' "$bin" | wc -l | tr -d ' ')" = 1 ] && [ -x "$bin" ]; then
+        pass binary "$bin ($("$bin" --version 2>/dev/null))"
+    else
+        fail binary "stdout is not 1 executable path: '$bin'"
+        exit 1
+    fi
+}
+
+chrome_apps() {
+    command -v lsappinfo >/dev/null || { echo none; return; }
+    lsappinfo list | grep -c "Google Chrome"
+}
+
 check_endpoint_first() {
-    local ws
+    local ws apps_before apps_after command
+    apps_before=$(chrome_apps)
     ws=$(horch browser endpoint 2>"$RUN/err") || { fail endpoint "exit $?: $(cat "$RUN/err")"; return; }
     note_status_pids
     FIRST_WS=$ws
-    if [[ "$ws" == ws://127.0.0.1:*/devtools/browser/* ]] && wait_until 10 main_count_is 1; then
-        pass endpoint "$ws; 1 Chrome main process ($(main_pids | tr '\n' ' '))"
+    command=$(ps -p "$(main_pids | head -1)" -o command= 2>/dev/null)
+    if [[ "$ws" == ws://127.0.0.1:*/devtools/browser/* ]] && wait_until 10 main_count_is 1 \
+        && [[ "$command" == *chrome-headless-shell* ]]; then
+        pass endpoint "$ws; 1 chrome-headless-shell main process ($(main_pids | tr '\n' ' '))"
     else
-        fail endpoint "address '$ws'; Chrome main processes: $(main_count)"
+        fail endpoint "address '$ws'; Chrome main processes: $(main_count); command: ${command%% --*}"
+    fi
+    apps_after=$(chrome_apps)
+    if [ "$apps_before" = "$apps_after" ]; then
+        pass operator-chrome "lsappinfo counts $apps_before Google Chrome entries before and after endpoint"
+    else
+        fail operator-chrome "lsappinfo counts $apps_before Google Chrome entries before and $apps_after after endpoint"
     fi
 }
 
@@ -270,6 +294,7 @@ check_stop() {
     fi
 }
 
+check_binary
 check_endpoint_first
 check_endpoint_repeat
 check_endpoint_concurrent

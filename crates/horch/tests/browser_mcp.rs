@@ -120,7 +120,7 @@ impl World {
     }
 
     fn browser(&self) -> PathBuf {
-        self.root.join("state/browser")
+        self.root.join("state/browser/local")
     }
 
     fn file(&self, name: &str) -> PathBuf {
@@ -158,7 +158,7 @@ impl World {
             .env("HORCH_STATE_DIR", self.root.join("state"))
             .env("HORCH_LEDGER_DB", self.root.join("ledger.db"))
             .env("HORCH_PROJECT_DIR", &self.root)
-            .env("HORCH_CHROME_BIN", self.root.join("no-chrome"))
+            .env("HORCH_BROWSER_CHROME", self.root.join("no-chrome"))
             .env("HORCH_BROWSER_MCP_NPX", self.file("fake-npx"))
             .env("HORCH_BROWSER_IDLE_TIMEOUT_SECS", "3600")
             .env("HORCH_NOW", "2026-12-01T10:00:00Z")
