@@ -1,6 +1,11 @@
 # Issue triage 15: usage prices
 
-## #402 VALID-DEFERRED
+## #402 VALID
+
+Worth fixing: yes
+Value: high
+Effort: large
+Reason: The fleet runs `gemini-4-argon` in 3 teammate files, and its built-in price has been too low since 2026-11-30.
 
 Evidence:
 
@@ -15,7 +20,12 @@ Change: none.
 
 Proposed fix: Add optional dated rows to `Price`, for example `until: Option<String>` plus a `then: Box<Price>`, or a list of `(from, Price)` entries. Add a `ts` argument to `cost_of`, and update its callers in `telemetry/collect.rs`, `telemetry/mod.rs`, `telemetry/store.rs`, `cmd/cost.rs`, `cmd/teammatescmd.rs` and `cmd/usagecmd.rs`. Make `horch cost` price each call, or split `Usage.by_model` by price period. Enter the post-promotion prices from the issue body. Size: about 200 to 300 lines in 7 files. Risk: medium. The change alters the pricing JSON format (it is additive, so old files still parse) and the cost that `horch cost` reports for old sessions.
 
-## #403 VALID-DEFERRED
+## #403 VALID
+
+Worth fixing: yes
+Value: low
+Effort: small
+Reason: No teammate file runs `gpt-5.6-terra` or `gpt-5.6-luna`, so only the cost of old sessions can be wrong, but the fix is 2 lines after one price check.
 
 Evidence:
 
@@ -28,7 +38,12 @@ Change: none.
 
 Proposed fix: The operator reads OpenAI's published pricing for `gpt-5.6-terra` and `gpt-5.6-luna`. Then the operator corrects the 2 rows and records the source and date in the CHANGELOG. ADR 0004 forbids a comment next to the row. Size: 2 changed lines and 1 CHANGELOG line. Risk: low.
 
-## #404 VALID-DEFERRED
+## #404 VALID
+
+Worth fixing: yes
+Value: low
+Effort: large
+Reason: No teammate file runs `gemini-3.1-pro`, and a correct fix needs the same per-call pricing change as #402, so do it with #402.
 
 Evidence:
 
