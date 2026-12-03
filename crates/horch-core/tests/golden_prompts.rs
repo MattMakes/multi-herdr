@@ -255,7 +255,7 @@ work. These commands are on your PATH:
                 "worker-{name}-{label} should end its horch note bullet exactly once"
             );
             assert_eq!(
-                trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
+                edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
                     .replace(note_end, &format!("{note_end}{skills_read}"))
                     .replace(
                         lifecycle_end,
@@ -265,7 +265,7 @@ work. These commands are on your PATH:
                     )
                     .replace(old_wait_words, new_wait_words)
                     .replace(old_wait_reply, new_wait_reply)
-                    .replace(old_scope_wait, new_scope_wait)), label == "idle"),
+                    .replace(old_scope_wait, new_scope_wait)), label == "idle")),
                 got,
                 "worker-{name}-{label} drifted outside the named sanctioned blocks"
             );
@@ -329,7 +329,7 @@ fn the_orchestrator_briefing_differs_only_where_sanctioned() {
     );
     let old_fleet = "in your current directory. You start with four idle workers in a 2x2 grid\n\
                      beside you - sonnet-1, sonnet-2 (Claude Sonnet), opus-1 (Claude Opus),\n\
-                     codex-sol-1 (Codex, gpt-5.6-sol) - and you grow or shrink the fleet yourself\n\
+                     codex-sol-1 (Codex, gpt-6.2-sol) - and you grow or shrink the fleet yourself\n\
                      as the work demands.";
     let new_fleet =
         "in your current directory. You start ALONE - there are no workers yet. Break\n\
@@ -566,7 +566,7 @@ The task ledger holds the work. You queue tasks. Workers claim them.
         .replace(context, &format!("{usage_limits}{context_watch}{context}"))
         .replace(old_blocked_wait, new_blocked_wait);
     assert_eq!(
-        trf_46_orchestrator_blocks(fleet18_orchestrator_blocks(expected), false),
+        heartbeat_blocks(fleet18_orchestrator_blocks(expected)),
         got,
         "the orchestrator briefing changed outside the named sanctioned blocks"
     );
@@ -851,6 +851,19 @@ fn ctx_19_every_fleet_briefing_has_one_keep_list_block() {
     }
 }
 
+fn edit_tool_rule_block(expected: String) -> String {
+    let anchor = r####"- If horch tell fails, run it 1 more time. If it fails again, run
+"####;
+    let addition = r####"- Change a file with the Edit tool. Make a new file with the Write tool. In
+  Codex, use apply_patch for both. Do not change a file with python, sed -i,
+  perl -i or a heredoc of your own. Use a script only
+  for the same change in 10 files or more, and then test that each old text
+  exists before you replace it.
+"####;
+    assert_eq!(expected.matches(anchor).count(), 1);
+    expected.replace(anchor, &format!("{addition}{anchor}"))
+}
+
 fn fleet18_worker_blocks(mut expected: String) -> String {
     let was = r####"Communication and lifecycle (the `horch` command is on your PATH; these are
 "####;
@@ -1023,7 +1036,7 @@ Communication and lifecycle (the `horch` command is on your PATH; these are
     );
     expected = expected.replace(was, now);
     expected
-        .replace("{host}", &horch_core::project_notes::host_line())
+        .replace("{host}", &horch_core::project_notes::host_line(None))
         .replace("{project_facts}", "(No project facts recorded.)")
 }
 
@@ -1141,7 +1154,7 @@ scratch, or drop --reason instead.
     );
     expected = expected.replace(was, now);
     expected
-        .replace("{host}", &horch_core::project_notes::host_line())
+        .replace("{host}", &horch_core::project_notes::host_line(None))
         .replace("{project_facts}", "(No project facts recorded.)")
 }
 
@@ -1176,7 +1189,12 @@ const CMS_WORKER: &[(&str, &str)] = &[
     (
         r###"- When code-sweep queues reviewer tasks, end your turn. horch spawns the
 "###,
-        r###"- When comment-sweep queues its task, end your turn and do not edit your
+        r###"- horch ledger pr-note <file> - run it before finish when you have commits.
+  The file has 3 parts: ## What changes (the final state, not the history),
+  ## Why, and ## Gotchas (or none). Write no task id, worker name, private
+  path or word about the session. If your task only repairs an earlier task
+  of this run, run horch ledger pr-note --no-section "<reason>" instead.
+- When comment-sweep queues its task, end your turn and do not edit your
   work folder: a comment-remover commits there. horch tells you when it is
   done. Then run horch ledger finish again.
 - When code-sweep queues reviewer tasks, end your turn. horch spawns the
@@ -1184,11 +1202,12 @@ const CMS_WORKER: &[(&str, &str)] = &[
     ),
 ];
 
-const CMS_ORCHESTRATOR: &[(&str, &str)] = &[(
-    r###"
+const CMS_ORCHESTRATOR: &[(&str, &str)] = &[
+    (
+        r###"
 == Code review ==
 "###,
-    r###"
+        r###"
 == Comment sweep ==
 horch ledger finish runs comment-sweep in every profile: no task lands with
 the comments it added. horch spawns 1 comment-remover for the task itself
@@ -1198,7 +1217,17 @@ the sweep of that 1 task: the step then passes.
 
 == Code review ==
 "###,
-)];
+    ),
+    (
+        r###"- horch ledger run new <slug> [--check "<command>"] - create the run and
+  its run branch, once. Pass --check when the project has 1 check for the
+  whole run. Each ticket"###,
+        r###"- horch ledger run new <slug> [--title "<PR title>"] [--check "<command>"]
+  - create the run and its run branch, once. --title names the change for
+  the run PR. Without it, the first task that lands gives the title.
+  Pass --check when the project has 1 check for the whole run. Each ticket"###,
+    ),
+];
 
 fn cms_blocks(mut expected: String, blocks: &[(&str, &str)]) -> String {
     for (old, new) in blocks {
@@ -1280,6 +1309,9 @@ operator. An answer to your question arrives as
   no task for you, send the line it prints, then end your turn.
 - If the claim prints "PRIOR WORK: read <path> first", read that handoff
   file before the ticket. Continue from its next step.
+- If the claim prints "LOAD FIRST: ...", run horch skills read <id> for each
+  skill it names before your first edit. This is a step, not an option. Load
+  each other skill of your persona only when a step matches it.
 - If the claim lists earlier attempts, read each transcript in chunks
 "###,
         ),
@@ -1417,6 +1449,25 @@ horch context shows your row state with an id. Do this for each id:
 "###,
         ),
         (
+            "body",
+            r###"- When complexity-sweep names functions, use the complexity-sweep skill to
+  reduce their complexity. Commit, then run finish again.
+"###,
+            r###"- horch ledger complexity - print every complexity-sweep finding of your
+  change. Before the first horch ledger finish, run it and fix every finding.
+- After complexity-sweep fails, read the full evidence file it names, or run
+  horch ledger complexity. Do not fix only the findings that finish displays.
+- Before you refactor a finding, confirm that its line is a function
+  definition in your diff. If it is not, report a parser defect to the
+  orchestrator. Do not rewrite the code.
+- Never clear a finding with a suppression, a threshold raise, a skipped or
+  deleted test, an inline lambda that hides branches, or a helper with no
+  distinct job.
+- Use the complexity-sweep skill to reduce complexity. Commit, then run
+  finish again.
+"###,
+        ),
+        (
             "idle",
             r###"You have no task yet. Send: horch tell orchestrator "[r-1] ready"
 Then end your turn. Your first assignment arrives as your next message."###,
@@ -1432,6 +1483,48 @@ Then end your turn. Your first instruction arrives as your next message."###,
         expected = expected.replace(old, new);
     }
     cms_blocks(expected, CMS_WORKER)
+}
+
+fn heartbeat_blocks(expected: String) -> String {
+    let expected = trf_46_orchestrator_blocks(expected, false);
+    let wakes = "  when the run is settled. Do not poll.\n";
+    let heartbeat = r###"- While a run is open, horch also sends you 1 heartbeat each 10 minutes when
+  work stands still: "[horch] NOTE: heartbeat: ...". It has no #<id> and
+  needs no acknowledgement. horch sends nothing when nothing stands still,
+  and sends the same lists again only after 30 minutes. Act on each list:
+  - stalled <role> T-<n> <minutes> min: read the pane with horch peek <role>.
+    Then answer the worker, requeue the task, or replace the worker, except
+    when the pane shows a usage-limit message.
+  - startable T-<n>: run horch ledger plan-workers and spawn what it names.
+  - landing T-<n> <minutes> min: over 20 minutes, read horch ledger steps
+    T-<n>.
+  - operator <item>: decide it if it is not the operator's. If it is, follow
+    "When the operator is absent".
+"###;
+    let close_the_run = "== Close the run ==\n";
+    let absent = r###"== When the operator is absent ==
+Do not wait for the operator at these points. They are not stop points:
+- a merge of the run PR;
+- a "go" for the next step;
+- a decision that has a clear recommendation.
+Do these steps:
+1. Open the run PR. You still do not merge it.
+2. Record the recommendation and each open question in
+   ai_docs/plans/<run-slug>/decisions.md.
+3. Continue with the next work that does not need the answer.
+Stop only for:
+- a credential;
+- a paid run;
+- an action that deletes data;
+- a product direction with no recommendation.
+End each turn with the counts: done, running, queued, not started.
+
+"###;
+    assert_eq!(expected.matches(wakes).count(), 1);
+    assert_eq!(expected.matches(close_the_run).count(), 1);
+    expected
+        .replace(wakes, &format!("{wakes}{heartbeat}"))
+        .replace(close_the_run, &format!("{absent}{close_the_run}"))
 }
 
 fn trf_46_orchestrator_blocks(mut expected: String, idle: bool) -> String {

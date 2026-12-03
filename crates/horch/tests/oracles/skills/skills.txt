@@ -1,12 +1,12 @@
 Phase: all
   brainstorm         Use when refining a feature, rewrite, or refactor into a design before implementation planning.
-  check              Use when verifying completed implementation against its plan, requirements, tests, and build.
-  code-analysis      Use when assessing changed code for complexity, maintainability, or configured static-analysis violations.
+  check              Load before you write DONE, say that work is complete, or run `horch ledger finish`, and when a brief asks you to verify an implementation against its plan. Skip it and a missed step comes back as a failed review.
+  code-analysis      Use when complexity-sweep or `horch ledger complexity` names a function, an analyzer reports a threshold violation, or a brief asks you to assess complexity. Load before you refactor. Skip it and the next sweep fails on the same function.
   code-review        Use when reviewing a diff, branch, or completed feature for correctness, maintainability, and regression risk.
   create-plan        Use when a design or requirements are settled and need executable implementation tasks with verification.
-  debug              Use when a test, build, runtime behavior, or integration fails unexpectedly and the cause is unknown.
-  document           Use when documenting actual architecture, developer workflows, or behavior changed by completed work.
-  execute            Use when implementing an existing plan or resuming its unfinished tasks.
+  debug              Use when a test, build, command or run fails and you do not know why, a failure is intermittent, or your first fix did not work. Load before you edit code for it. Skip it and you patch a symptom.
+  document           Load before you edit a README, a `docs/` page, an architecture note or a setup guide, or when your change makes a documented command, flag or default wrong. Skip it and readers run commands that fail.
+  execute            Load before your first edit for a plan or ticket with numbered steps, and when you resume PRIOR WORK or half-done tasks. Skip it and you build on an unverified checkmark or miss a step.
   handoff            Use when work must transfer to another worker or continue after context loss.
   orchestrate        Use when directing a herdr fleet: decomposing work, writing plan files, choosing teammates, verifying DONE reports, and wrapping up.
   pre-flight         Use before executing a plan to verify wiring, contracts, preservation, configuration, and prerequisites against source.

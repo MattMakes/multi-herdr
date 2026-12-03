@@ -22,12 +22,28 @@ pub(crate) fn phase_skills(phase: Phase) -> &'static [&'static str] {
     }
 }
 
+pub(crate) fn phased_names(teammate: &Teammate, phase: Option<Phase>) -> BTreeSet<String> {
+    phase
+        .map(phase_skills)
+        .unwrap_or_default()
+        .iter()
+        .filter(|name| !drops(teammate, name))
+        .map(|name| (*name).to_owned())
+        .collect()
+}
+
+pub(crate) fn dropped_name(name: &str) -> String {
+    format!("horch:{name}")
+}
+
+fn drops(teammate: &Teammate, name: &str) -> bool {
+    teammate.disabled_skills.contains(&dropped_name(name))
+}
+
 pub fn selected(teammate: &Teammate) -> Result<Vec<String>> {
     let catalog = SkillCatalog::bundled()?;
     let mut names: BTreeSet<String> = teammate.skills.iter().cloned().collect();
-    if let Some(phase) = teammate.phase {
-        names.extend(phase_skills(phase).iter().map(|s| (*s).to_owned()));
-    }
+    names.extend(phased_names(teammate, teammate.phase));
     names.extend(teammate.available_skills.iter().cloned());
     check(teammate, &names, &catalog)?;
     Ok(names.into_iter().collect())

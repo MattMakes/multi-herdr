@@ -24,20 +24,9 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills:
-  - godot-library
-  - godot-project-context
-  - godot-grill
-  - godot-brainstorming
-  - godot-scene-organization
-  - godot-project-setup
-  - godot-genre-blueprints
-  - godot-event-bus
-  - godot-dependency-injection
-  - godot-language-choice
-  - godot-fleet-game-dev
+skills: [godot-library, godot-project-context, godot-language-choice]
 # Named by name only: related skills.
-available_skills: [godot-component-system, godot-resource-pattern, godot-version-migration, godot-balance-model-data, godot-upgrade-tree-design, godot-safe-refactor]
+available_skills: [godot-scene-organization, godot-project-setup, godot-grill, godot-brainstorming, godot-genre-blueprints, godot-fleet-game-dev, godot-event-bus, godot-dependency-injection, godot-component-system, godot-resource-pattern, godot-version-migration, godot-balance-model-data, godot-upgrade-tree-design, godot-safe-refactor]
 # No MCP servers: the shell and `godot --doctool` give a worker everything
 # DONE: needs.
 mcp_servers: {}

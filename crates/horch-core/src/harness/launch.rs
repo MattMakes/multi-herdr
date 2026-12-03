@@ -1436,7 +1436,7 @@ mod tests {
         let a = argv(&cmd);
         assert_eq!(a[0], "resume");
         assert_eq!(a[1], "-c");
-        assert_eq!(a[2], r#"model="gpt-5.6-sol""#);
+        assert_eq!(a[2], r#"model="gpt-6.2-sol""#);
         assert_eq!(a.last().unwrap(), "p");
         assert!(a.contains(&"rid".to_string()));
     }
@@ -1512,7 +1512,7 @@ mod tests {
                 &t,
                 Session::Unmanaged,
                 "p",
-                Some("gpt-5.6-sol"),
+                Some("gpt-6.2-sol"),
             )
             .unwrap(),
         );
@@ -2273,6 +2273,64 @@ mod tests {
             !a.iter().any(|x| x == "--plugin-dir"),
             "legacy local plugins: {a:?}"
         );
+    }
+
+    fn browser_entry(name: &str, server: &str) -> serde_json::Value {
+        let r = Roster::builtin().unwrap();
+        let cmd = command_in(
+            &LaunchEnv::for_test(),
+            r.require(name).unwrap(),
+            Session::Unmanaged,
+            "p",
+            None,
+        )
+        .unwrap();
+        let a = argv(&cmd);
+        let json = a
+            .iter()
+            .find(|x| x.starts_with(r#"{"mcpServers""#))
+            .expect("an --mcp-config payload");
+        let parsed: serde_json::Value = serde_json::from_str(json).unwrap();
+        parsed["mcpServers"][server].clone()
+    }
+
+    #[test]
+    fn browser_mcp_entries_route_through_horch_browser_mcp() {
+        let playwright = [
+            "design-critic",
+            "design-system-engineer",
+            "frontend-developer",
+            "landing-page-builder",
+            "motion-engineer",
+            "qa-engineer",
+        ];
+        for name in playwright {
+            let entry = browser_entry(name, "playwright");
+            assert_eq!(entry["command"], "horch", "{name}: {entry}");
+            assert_eq!(
+                entry["args"],
+                serde_json::json!(["browser", "mcp", "playwright"]),
+                "{name}"
+            );
+        }
+        let r = Roster::builtin().unwrap();
+        for name in [
+            "frontend-developer",
+            "landing-page-builder",
+            "motion-engineer",
+        ] {
+            let entry = browser_entry(name, "chrome-devtools");
+            assert_eq!(entry["command"], "horch", "{name}: {entry}");
+            assert_eq!(
+                entry["args"],
+                serde_json::json!(["browser", "mcp", "chrome-devtools"]),
+                "{name}"
+            );
+            assert!(
+                r.require(name).unwrap().persona.contains("isolatedContext"),
+                "{name} lacks isolatedContext guidance"
+            );
+        }
     }
 
     #[test]

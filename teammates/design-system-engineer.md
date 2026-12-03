@@ -24,7 +24,7 @@ inherit_plugins: false
 # Playwright renders the component states and takes the screenshots; context7
 # pulls current docs for the styling library in use.
 mcp_servers:
-  playwright: {"type":"stdio","command":"npx","args":["-y","@playwright/mcp@latest"]}
+  playwright: {"type":"stdio","command":"horch","args":["browser","mcp","playwright"]}
   context7: {"type":"stdio","command":"npx","args":["-y","@upstash/context7-mcp@4.1.1"]}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent]

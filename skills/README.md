@@ -22,11 +22,12 @@ A bundle is one of these kinds:
 - `make-videos` is own text, from the operator's brief for devblog videos of a game. It plans a series from the git history (milestones, a plan table, scripts and packaging under `devblog/`), holds 2 operator gates, and sends each approved cut through [`orchestrate/references/video-pipeline.md`](orchestrate/references/video-pipeline.md). It also updates a series that exists. It is attached to `orchestrator` and `orchestrator-codex` by name and belongs to no phase.
 - `skill-creator` is a verbatim copy of a whole skill directory. It is attached to the Claude `orchestrator` by name and belongs to no phase. `horch teammates --check` fails any other teammate that names it, and every Claude pane switches off the official plugin and the claude.ai-synced copy. The skill tells its user to spawn subagents and to run `claude -p`; the orchestrator's persona tells it to take the skill's no-subagent path instead.
 - 13 Godot skills are adapted copies of the `godot-incremental` plugin of `MattMakes/skill-marketplace`: `godot-balance-model-data`, `godot-bot-balance-loop`, `godot-feature-seams-and-saves`, `godot-fleet-game-dev`, `godot-game-audio`, `godot-headless-runs`, `godot-perf-measure`, `godot-pixel-art-pipeline`, `godot-release-and-store`, `godot-safe-refactor`, `godot-test-loop`, `godot-upgrade-tree-design` and `godot-visual-verification`. The adaptations: each name has the `godot-` prefix; each plugin script is a code block on a `references/script-*.md` page; each `SKILL.md` moves detail into `references/*.md` to stay within the 12 KB budget.
+- `complexity-sweep` is own text. It gives the code shape that clears each metric, with synthetic examples, and the moves that are forbidden. `teammates/_base/fleet-worker.md` names it.
 - `tdd` retains red/green/refactor for meaningful behavior changes and removes unrelated skill-authoring machinery and destructive instructions to delete existing work. Structural checks are appropriate for low-impact prose/config changes.
 
 ## Copied files
 
-[copied.json](copied.json) has one entry per bundled skill: `{"name", "copied_files", "verbatim"}` and, when needed, `"budget_exempt"`, sorted by name. `copied_files` lists the files, relative to the skill directory, that were copied into this repository; an own-text skill has `"copied_files": []`. The Godot checks (`scripts/godot/*_check.py --strict-own skills/copied.json`) report a problem in a copied file but do not fail on it; a problem in any other file fails. `"verbatim": true` marks an unchanged copy: `copied_files` lists every file in the directory, and nobody edited them. A test fails a verbatim skill that holds a file outside `copied_files`. A verbatim skill is exempt from the bundled size budget. A renamed, adapted or combined skill over the budget is not verbatim: its entry gives the reason in `"budget_exempt": "<reason>"` instead. Set `budget_exempt` only on a skill over the budget; a test fails a stale one. Every bundled skill needs an entry. A new skill keeps `SKILL.md` at or under 12 KB and its whole directory at or under 160 KB, in `.md` and `.txt` files only; every verbatim skill and every skill with a `budget_exempt` reason is exempt from the size budget, and only `skill-creator`, the 27 copied [Blender skills that ship scripts](#blender-skills), the own-text `blender-3d-print` (2 Python scripts), the 8 [`video-*` skills that ship scripts](#video-skills), the own-text `one-page-design` (its page checker, the checker tests and an HTML starter page) [`skill-intake`](#skill-intake) (its `intake` tool), and the 2 [sound skills](#sound-skills): `hark` (its engine package and launcher) and `sound-sourcing` (its workflow scripts and JSON templates) are exempt from the text-only rule, plus 2 files: `godot-build-verify/scripts/godot-run.sh`, the wrapper for every Godot call, and `ui-prop-tester/scripts/ui-prop-tester`, the launcher of the [UI property testing skill](#ui-property-testing-skill) (SKL-11 keeps their execute bits). No skill directory holds a licence or notice file. `horch skills show <id>` prints the copied files. The build never bundles a file or directory whose name starts with `.`.
+[copied.json](copied.json) has one entry per bundled skill: `{"name", "copied_files", "verbatim"}` and, when needed, `"budget_exempt"`, sorted by name. `copied_files` lists the files, relative to the skill directory, that were copied into this repository; an own-text skill has `"copied_files": []`. The Godot checks (`scripts/godot/*_check.py --strict-own skills/copied.json`) report a problem in a copied file but do not fail on it; a problem in any other file fails. `"verbatim": true` marks an unchanged copy: `copied_files` lists every file in the directory, and nobody edited them. A test fails a verbatim skill that holds a file outside `copied_files`. A verbatim skill is exempt from the bundled size budget. A renamed, adapted or combined skill over the budget is not verbatim: its entry gives the reason in `"budget_exempt": "<reason>"` instead. Set `budget_exempt` only on a skill over the budget; a test fails a stale one. Every bundled skill needs an entry. A new skill keeps `SKILL.md` at or under 12 KB and its whole directory at or under 160 KB, in `.md` and `.txt` files only; every verbatim skill and every skill with a `budget_exempt` reason is exempt from the size budget, and only `skill-creator`, the 27 copied [Blender skills that ship scripts](#blender-skills), the own-text `blender-3d-print` (2 Python scripts), the 8 [`video-*` skills that ship scripts](#video-skills), the own-text `one-page-design` (its page checker, the checker tests and an HTML starter page) [`skill-intake`](#skill-intake) (its `intake` tool), and the 2 [sound skills](#sound-skills): `hark` (its engine package and launcher) and `sound-sourcing` (its workflow scripts and JSON templates) are exempt from the text-only rule, plus the 2 GDScript templates in `godot-debug-levers/references/` and 2 files: `godot-build-verify/scripts/godot-run.sh`, the wrapper for every Godot call, and `ui-prop-tester/scripts/ui-prop-tester`, the launcher of the [UI property testing skill](#ui-property-testing-skill) (SKL-11 keeps their execute bits). No skill directory holds a licence or notice file. `horch skills show <id>` prints the copied files. The build never bundles a file or directory whose name starts with `.`.
 
 To refresh a copied skill:
 
@@ -42,6 +43,7 @@ To refresh a copied skill:
 | [check](check/SKILL.md) | adapted |
 | [code-analysis](code-analysis/SKILL.md) | adapted |
 | [code-review](code-review/SKILL.md) | adapted |
+| [complexity-sweep](complexity-sweep/SKILL.md) | own text |
 | [create-plan](create-plan/SKILL.md) | adapted |
 | [debug](debug/SKILL.md) | adapted |
 | [document](document/SKILL.md) | adapted |
@@ -52,6 +54,7 @@ To refresh a copied skill:
 | [pre-flight](pre-flight/SKILL.md) | adapted |
 | [research-codebase](research-codebase/SKILL.md) | adapted |
 | [security-review](security-review/SKILL.md) | adapted |
+| [ship-run](ship-run/SKILL.md) | own text |
 | [skill-creator](skill-creator/SKILL.md) | verbatim |
 | [tdd](tdd/SKILL.md) | adapted |
 | [trace](trace/SKILL.md) | adapted |
@@ -65,7 +68,9 @@ To refresh a copied skill:
 | [brand-identity](brand-identity/SKILL.md) | combined and rewritten |
 | [design-imagery](design-imagery/SKILL.md) | combined and rewritten |
 | [design-system](design-system/SKILL.md) | combined and rewritten |
+| [game-highlight-reel](game-highlight-reel/SKILL.md) | own text |
 | [game-juice](game-juice/SKILL.md) | own text |
+| [game-overhaul-brief](game-overhaul-brief/SKILL.md) | own text |
 | [incremental-game-design](incremental-game-design/SKILL.md) | own text |
 | [landing-page](landing-page/SKILL.md) | combined and rewritten |
 | [motion-gsap](motion-gsap/SKILL.md) | combined and rewritten |
@@ -138,6 +143,20 @@ These skills belong to no phase; each attaches by name to the specialist whose w
 | [patch-around-audit](patch-around-audit/SKILL.md) | own text |
 | [product-requirements](product-requirements/SKILL.md) | own text |
 | [system-design](system-design/SKILL.md) | own text |
+
+## Rust skills
+
+These skills are own text. They belong to no phase; the Rust seats name them, as `docs/specs/godot-rust-support.md` sets out. `rust-unsafe-review` covers `// SAFETY:` contracts, pointer provenance and aliasing, FFI and GDExtension boundaries, and Miri. `rust-async` covers ownership across `.await`, cancellation in `select!`, `Send` bounds, blocking calls and bounded channels. `rust-cargo-workspace` covers `[workspace.dependencies]`, additive features, MSRV, the lockfile and the workspace clippy gate. `rust-error-handling` covers typed library errors, contextual application errors, the cause chain and no panics on untrusted input. `rust-perf` covers measuring first with `cargo bench` and Criterion baselines, allocation profiling, borrowing instead of cloning, iterator versus index trade-offs and no `unsafe` without a benchmark. `rust-fuzz` covers property tests with a fixed-seed PRNG or `proptest`, `cargo fuzz` harnesses, and shrinking each failure into a named regression test. `rust-testing` covers unit, integration and doc tests, hermetic temp-dir fixtures, `cargo test --workspace --no-fail-fast` and `cargo nextest`, and asserting error variants. Each tells the worker to follow the repository's own crates and to check library behaviour with a docs tool.
+
+| Skill | Kind |
+| --- | --- |
+| [rust-async](rust-async/SKILL.md) | own text |
+| [rust-cargo-workspace](rust-cargo-workspace/SKILL.md) | own text |
+| [rust-error-handling](rust-error-handling/SKILL.md) | own text |
+| [rust-fuzz](rust-fuzz/SKILL.md) | own text |
+| [rust-perf](rust-perf/SKILL.md) | own text |
+| [rust-testing](rust-testing/SKILL.md) | own text |
+| [rust-unsafe-review](rust-unsafe-review/SKILL.md) | own text |
 
 ## UI property testing skill
 
@@ -295,7 +314,7 @@ The licences of the first 7 rows, `blender-skills`, `effectcraft` and the Remoti
 
 ## Godot skills
 
-Skills for the 20 `godot-*` teammates (see [`teammates/README.md`](../teammates/README.md)). They belong to no phase; a Godot teammate attaches them by name. The 82 skills are of 4 kinds, named in the Kind column: 31 **renamed** or **adapted** skills; 36 **combined** skills, each a renamed skill with an extended description plus own-text `references/*.md`; and **own text**, which is 15 skills written in this repository (genres, gameplay loops, combat, economy, quests, dimension ports, version migration, cutscenes, `godot-project-context`, `godot-build-verify`, `godot-scene-files`, `godot-language-choice`, `godot-sound-design`, `godot-save-security`, `godot-library`). `godot-library` is a reference library, not a procedure: its `SKILL.md` is an index and each of its 35 `references/*.md` shelves holds the advanced and less-common techniques of one area, written from the stable manual, the class reference and the engine team's release notes and articles. Every Godot teammate expects it and names the shelves for its role in the 2nd paragraph of its briefing. Own-text references and code blocks are written in this repository's own words. `godot-grill` and `godot-brainstorming` are adapted: they ask the orchestrator one `QUESTION:` instead of asking a human. The 5 addon skills name their pinned addon version in the text. The skills target Godot 4.7 only (4.7.2 is the latest stable release): `scripts/godot/api_check.py` checks the engine calls in a skill against a `--doctool` dump of 4.7.2, and `scripts/godot/gdscript_blocks_check.py` parses its GDScript blocks on 4.7.2. Each command in the other own-text skills was run on Godot 4.7.2, except `godot-cutscenes`: the session that wrote it had no engine, so every block in it carries `proof: not run (needs Godot)` and gets its first parse in the gate on a host with Godot; the library's code blocks were checked against the 4.7.2 class reference and get their first engine parse in the gate. Failures in copied text do not fail these checks; they ratchet against `scripts/godot/copied-baseline.json` (a count can only go down). `scripts/godot/gameplay_scenarios.py` runs the gameplay, combat, economy and quest bundles headless in the gate.
+Skills for the 20 `godot-*` teammates (see [`teammates/README.md`](../teammates/README.md)). They belong to no phase; a Godot teammate attaches them by name. The 84 skills are of 4 kinds, named in the Kind column: 31 **renamed** or **adapted** skills; 36 **combined** skills, each a renamed skill with an extended description plus own-text `references/*.md`; and **own text**, which is 17 skills written in this repository (genres, gameplay loops, combat, economy, quests, dimension ports, version migration, cutscenes, `godot-project-context`, `godot-build-verify`, `godot-scene-files`, `godot-language-choice`, `godot-sound-design`, `godot-save-security`, `godot-library`, `godot-hfr-hunt`, `godot-debug-levers`). `godot-hfr-hunt` is a 5-step workflow that finds what keeps a game from 200 to 300 fps, written from the 5 reports in `ai_docs/reports/godot-hfr/`; its GDScript recorder ran in a macOS release export of Godot 4.7.2. `godot-library` is a reference library, not a procedure: its `SKILL.md` is an index and each of its 35 `references/*.md` shelves holds the advanced and less-common techniques of one area, written from the stable manual, the class reference and the engine team's release notes and articles. Every Godot teammate expects it and names the shelves for its role in the 2nd paragraph of its briefing. Own-text references and code blocks are written in this repository's own words. `godot-grill` and `godot-brainstorming` are adapted: they ask the orchestrator one `QUESTION:` instead of asking a human. The 5 addon skills name their pinned addon version in the text. The skills target Godot 4.7 only (4.7.2 is the latest stable release): `scripts/godot/api_check.py` checks the engine calls in a skill against a `--doctool` dump of 4.7.2, and `scripts/godot/gdscript_blocks_check.py` parses its GDScript blocks on 4.7.2. Each command in the other own-text skills was run on Godot 4.7.2, except `godot-cutscenes`: the session that wrote it had no engine, so every block in it carries `proof: not run (needs Godot)` and gets its first parse in the gate on a host with Godot; the library's code blocks were checked against the 4.7.2 class reference and get their first engine parse in the gate. Failures in copied text do not fail these checks; they ratchet against `scripts/godot/copied-baseline.json` (a count can only go down). `scripts/godot/gameplay_scenarios.py` runs the gameplay, combat, economy and quest bundles headless in the gate.
 
 **Proof levels.** A note `proof: <level>` next to a claim says how far this repository proved it on Godot 4.7.2:
 
@@ -327,6 +346,7 @@ The notes are in own text. A copied file keeps its upstream text and has a note 
 | [godot-csharp-godot](godot-csharp-godot/SKILL.md) | renamed |
 | [godot-csharp-signals](godot-csharp-signals/SKILL.md) | renamed |
 | [godot-cutscenes](godot-cutscenes/SKILL.md) | own text |
+| [godot-debug-levers](godot-debug-levers/SKILL.md) | own text |
 | [godot-debugging](godot-debugging/SKILL.md) | combined |
 | [godot-dedicated-server](godot-dedicated-server/SKILL.md) | combined |
 | [godot-dependency-injection](godot-dependency-injection/SKILL.md) | combined |
@@ -346,6 +366,7 @@ The notes are in own text. A copied file keeps its upstream text and has a note 
 | [godot-genre-blueprints](godot-genre-blueprints/SKILL.md) | own text |
 | [godot-grill](godot-grill/SKILL.md) | adapted |
 | [godot-headless-runs](godot-headless-runs/SKILL.md) | adapted |
+| [godot-hfr-hunt](godot-hfr-hunt/SKILL.md) | own text |
 | [godot-hud-system](godot-hud-system/SKILL.md) | renamed |
 | [godot-input-handling](godot-input-handling/SKILL.md) | combined |
 | [godot-inventory-system](godot-inventory-system/SKILL.md) | combined |

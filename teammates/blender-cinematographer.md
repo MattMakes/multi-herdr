@@ -26,15 +26,9 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills:
-  - blender-core
-  - blender-scene-setup
-  - blender-animation
-  - blender-lighting-lookdev
-  - blender-rendering
-  - video-plates
+skills: [blender-core, blender-lighting-lookdev, blender-rendering]
 # Named by name only: related skills.
-available_skills: [blender-simulation, blender-weather-fx, blender-time-of-day, blender-stylized-npr, blender-geometry-nodes, blender-pbr-materials, blender-video-editing, blender-pipeline-automation, video-motion-craft]
+available_skills: [blender-scene-setup, blender-animation, video-plates, blender-simulation, blender-pbr-materials, video-motion-craft, blender-geometry-nodes, blender-pipeline-automation, blender-stylized-npr, blender-time-of-day, blender-video-editing, blender-weather-fx]
 # No MCP servers: every shot is a Python script run by a headless Blender,
 # so that another worker can render it again.
 mcp_servers: {}

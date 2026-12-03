@@ -26,8 +26,8 @@ available_skills: [codebase-design, ui-prop-tester]
 # library docs instead of relying on training-set memory of a framework API.
 # Both browser servers steer Chrome, so drive with one at a time.
 mcp_servers:
-  playwright: {"type":"stdio","command":"npx","args":["-y","@playwright/mcp@latest"]}
-  chrome-devtools: {"type":"stdio","command":"npx","args":["-y","chrome-devtools-mcp@latest"]}
+  playwright: {"type":"stdio","command":"horch","args":["browser","mcp","playwright"]}
+  chrome-devtools: {"type":"stdio","command":"horch","args":["browser","mcp","chrome-devtools"]}
   context7: {"type":"stdio","command":"npx","args":["-y","@upstash/context7-mcp@4.1.1"]}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent]
@@ -56,3 +56,7 @@ change tokens, themes or component states, and reuse the project's existing
 tokens before you add one. Brand inputs - guidelines, logo colours, brand
 fonts - override the palettes and font pairings in the design skills. Check
 the result in screenshots at 390, 768 and 1440 px wide.
+
+Whenever you open a page with the `chrome-devtools` MCP, pass `isolatedContext`
+set to `frontend-developer`. The shared browser then keeps your tabs apart from
+those of other workers.

@@ -12,7 +12,8 @@ phase: plan
 # make-videos plans a game's devblog video series from its git history and
 # sends the approved scripts through the video pipeline. Both orchestrators
 # name it; it belongs to no phase.
-skills: [orchestrate, skill-creator, make-videos]
+skills: [orchestrate, ship-run]
+available_skills: [game-overhaul-brief, make-videos, skill-creator]
 model: fable
 effort: medium
 compact_window: 300000

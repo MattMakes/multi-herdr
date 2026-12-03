@@ -21,13 +21,9 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills:
-  - ue-project-context
-  - ue-module-build-system
-  - ue-game-features
-  - ue-cpp-foundations
+skills: [ue-project-context, ue-module-build-system, ue-cpp-foundations]
 # Named by name only: the skills this one's skills point to most.
-available_skills: [ue-actor-component-architecture, ue-gameplay-framework, ue-testing-debugging]
+available_skills: [ue-game-features, ue-actor-component-architecture, ue-gameplay-framework, ue-testing-debugging]
 # No MCP servers: the engine headers, not a docs server, are the API source.
 mcp_servers: {}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.

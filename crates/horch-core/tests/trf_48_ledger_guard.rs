@@ -5,6 +5,8 @@ use horch_core::taskledger::store::{self, migrate_refusal, Store};
 use rusqlite::Connection;
 
 const DOWNGRADE_V7_TO_V6: &str = "
+ALTER TABLE runs DROP COLUMN title;
+ALTER TABLE tasks DROP COLUMN skills;
 ALTER TABLE workers DROP COLUMN backend;
 DROP INDEX session_records_by_slug;
 DROP TABLE session_records;
@@ -29,7 +31,7 @@ PRAGMA user_version = 6;";
 fn version_6_file(path: &Path) {
     assert_eq!(
         schema::VERSION,
-        9,
+        11,
         "update DOWNGRADE_V7_TO_V6 for the new version (version 8 needs no undo: it builds task_steps again from its rows)"
     );
     drop(Store::open(path).unwrap());

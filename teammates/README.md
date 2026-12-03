@@ -125,7 +125,7 @@ by name, not by phase, so `--phase` never hands them to another teammate.
 | `landing-page-builder` | implementation | claude, opus, medium | playwright, chrome-devtools, context7 | landing and marketing pages |
 | `design-system-engineer` | implementation | claude, sonnet, medium | playwright, context7 | tokens, themes, components, brand kit |
 | `motion-engineer` | implementation | claude, opus, medium | playwright, chrome-devtools, context7 | GSAP scroll scenes and transitions |
-| `visual-prototyper` | implementation | codex, gpt-5.6-sol, medium | none | generated images and a static prototype |
+| `visual-prototyper` | implementation | codex, gpt-6.2-sol, medium | none | generated images and a static prototype |
 | `one-page-design` | research | claude, opus, medium | none | one printable one-page design sheet (HTML) of a game or feature design, picture first |
 
 `design-critic` denies `Edit` and `NotebookEdit` but keeps `Write` for its one
@@ -173,11 +173,11 @@ Derived Data Cache, and nobody has tried it on a UE project yet. When the
 Claude pool is out, `horch route` refuses and the orchestrator waits. Add a
 Codex fallback after a trial on a real project. Every implementation
 teammate and `ue-qa-engineer` carry `ue-build-verify`. `ue-technical-artist`
-and `ue-tools-engineer` also carry `ue-editor-scripting`, and so they may
+and `ue-tools-engineer` also may load `ue-editor-scripting`, and so they may
 change an asset through editor Python or a commandlet. The others never
 touch `.uasset` or `.umap` files and list the asset change for a human.
-`available_skills:` names at most 3 related skills per teammate, picked from
-the "Related Skills" sections of its own skills.
+Each teammate expects at most 3 skills. `available_skills:` names the related
+skills that a task may load.
 
 Each persona carries the same six standing rules: read
 `.agents/ue-project-context.md` first, never write asset bytes, check APIs in
@@ -247,13 +247,14 @@ or `godot-qa-engineer` in a Codex pane runs every Godot command through
 `godot-build-verify/scripts/godot-run.sh`: it keeps the user data directory
 inside the project and sets the TLS overrides of
 `docs/live-checks/godot-codex.md`. Every implementation
-teammate and `godot-qa-engineer` carry `godot-build-verify`, and every seat
-that edits scenes carries `godot-scene-files`. `godot-code-reviewer` denies
+teammate and `godot-qa-engineer` carry or may load `godot-build-verify`, and
+every seat that edits scenes carries or may load `godot-scene-files` (only
+`godot-world-builder` expects it). `godot-code-reviewer` denies
 `Edit`, `Write` and `NotebookEdit`, the same as `ue-code-reviewer`.
 `godot-release-engineer` builds export artifacts and never uploads them (no
 `butler push`, no store upload); like `app-release-preparer`, it ends at a
-plan for the orchestrator. `available_skills:` names the related skills of
-each teammate, 3 for most.
+plan for the orchestrator. Each teammate expects at most 3 skills, and
+`available_skills:` names the related ones.
 
 `godot-cutscene-director` carries the own-text `godot-cutscenes` skill. A
 game cutscene must give control back in a known state, so the skill builds
@@ -299,15 +300,15 @@ add-on. Its `env` sets `BLENDER_PATH: "{path_of:blender}"`: an `env` value that
 is exactly `{path_of:<tool>}` (today only `blender`) becomes the resolved path
 of that tool, found like `horch doctor` finds it (`BLENDER_PATH`, then
 `blender` on PATH, then the macOS app). When the tool is not found, the
-variable is left out and the launch still works. It carries `blender-ue-pipeline`, `blender-modeling`, `blender-rigging`
-and `blender-baking`, and names `ue-editor-scripting`. It
+variable is left out and the launch still works. It expects `blender-ue-pipeline`, `blender-modeling` and `blender-rigging`, and
+may load `blender-baking` and `ue-editor-scripting`. It
 exports to a source-art folder and never writes `.uasset`; `ue-technical-artist`
 or `ue-tools-engineer` imports. No fallback: Codex has no MCP parity here.
 
 `blender-cinematographer` makes the 3D shots of a video. It is offered on a
 `*.blend` file, a `timeline.json` or a `video` folder, and requires Blender.
-It carries `blender-core`, `blender-scene-setup`, `blender-animation`,
-`blender-lighting-lookdev`, `blender-rendering` and `video-plates`, has no
+It expects `blender-core`, `blender-lighting-lookdev` and `blender-rendering`,
+may load `blender-scene-setup`, `blender-animation` and `video-plates`, has no
 MCP server, and works headless from a shot script so that another worker can
 render the shot again. It renders frames to a folder, encodes once, and
 delivers a plate with a sidecar to the video team. A model, a rig or a
@@ -326,15 +327,15 @@ shot comes from `blender-cinematographer` (see "The Blender teammate").
 
 | teammate | phase | agent, model, effort | skills | use for |
 |---|---|---|---|---|
-| `video-producer` | plan | claude, opus, high | `video-produce` | workflow pick, `PRODUCTION.md`, blind A/B labels, taste notes, batch summary, share kit |
+| `video-producer` | plan | claude, opus, high | `video-produce`; names `game-highlight-reel` | workflow pick, `PRODUCTION.md`, blind A/B labels, taste notes, batch summary, share kit |
 | `video-director` | plan | claude, opus, high | `video-direction`, `video-storyboard`, `video-motion-styles` | brief, direction with a named style per direction, storyboard, `timeline.json` and the plan gate |
-| `video-capture` | implementation | claude, sonnet, medium | `video-capture` | deterministic browser and terminal plates with telemetry |
+| `video-capture` | implementation | claude, sonnet, medium | `video-capture`; names `game-highlight-reel` | deterministic browser and terminal plates with telemetry |
 | `video-audio` | implementation | claude, sonnet, medium | `video-audio`, `video-storyboard` | voice-over, timing reconciliation, beat grid, SFX, -14 LUFS master |
-| `video-animator` | implementation | claude, opus, medium | `video-motion`, `video-character`, `video-motion-match`, `motion-gsap`, `video-motion-craft` | deterministic HTML scenes, character rigs, reference matching, animator timing and the audit for template motion |
+| `video-animator` | implementation | claude, opus, medium | `video-motion`, `motion-gsap`, `video-motion-craft`; names `video-character`, `video-motion-match` | deterministic HTML scenes, character rigs, reference matching, animator timing and the audit for template motion |
 | `video-illustrator` | implementation | claude, opus, medium | `video-art-motion`, `video-motion`, `video-motion-craft` | painterly and hand-drawn scenes in code: living paintings in an art style, doodles, line boil, seamless loops |
 | `video-math-animator` | implementation | claude, opus, medium | `video-manim`, `video-plates`, `video-motion-craft` | Manim scenes (formulas, graphs, geometry, algorithm steps) as frame-exact plates |
-| `video-3d-animator` | implementation | claude, opus, medium | `video-webgl`, `video-motion`, `video-motion-craft`, `video-plates` | three.js scenes, particle systems, shaders and the post-processing finish, deterministic per frame |
-| `video-editor` | implementation | claude, sonnet, medium | `video-render`, `video-plates` | plate checks and layer composites, frame-stepped render, `render/master.mp4`, aspect variants, publish pack |
+| `video-3d-animator` | implementation | claude, opus, medium | `video-webgl`, `video-motion`, `video-motion-craft`; names `video-plates` | three.js scenes, particle systems, shaders and the post-processing finish, deterministic per frame |
+| `video-editor` | implementation | claude, sonnet, medium | `video-render`, `video-plates`; names `game-highlight-reel` | plate checks and layer composites, frame-stepped render, `render/master.mp4`, aspect variants, publish pack |
 | `video-critic` | validation | claude, opus, high | `video-qa`, `video-direction` | numeric render QA and a blind 8-axis review |
 
 No `offer_when`: an ordinary code repo asks for a launch video before any
@@ -364,8 +365,9 @@ techniques each skill restates.
 |---|---|---|---|---|
 | `pixel-vfx-artist` | implementation | claude, opus, medium | `codex-sol` | pixel art effects and sprite animations as code; sprite sheets and JSON for any engine |
 
-It carries `pixel-vfx` and `pixel-vfx-library` and names `art-direction`. A Godot project adds
-`godot-pixel-art-pipeline` and `godot-particles-vfx` through `skills_when`.
+It carries `pixel-vfx` and `pixel-vfx-library` and names `art-direction` and
+`godot-particles-vfx`. A Godot project adds `godot-pixel-art-pipeline` through
+`skills_when`.
 It is offered in every project, because pixel games ship on many engines and
 on the web. It needs only `node` and the Read tool, which shows PNG files, so
 it has no MCP servers and `requires:` nothing. Every effect goes through at
@@ -378,9 +380,9 @@ least 3 rounds of render, look and fix before `DONE:`.
 | `game-design-incremental-specialist` | plan | claude, opus, high | `codex-sol` | the math of incremental, idle and upgrade-driven games: design and prove a new game, rebalance a built game with the smallest change, add a system, install the tuning bench; says "not ready" when the proof fails |
 
 It carries `incremental-game-design` and names `game-juice`,
-`godot-economy-system` and `godot-gameplay-loops`. A Godot project adds
-`godot-balance-model-data`, `godot-upgrade-tree-design` and
-`godot-bot-balance-loop` through `skills_when`. It is offered in every
+`godot-economy-system`, `godot-gameplay-loops` and `godot-bot-balance-loop`. A
+Godot project adds `godot-balance-model-data` and `godot-upgrade-tree-design`
+through `skills_when`. It is offered in every
 project, because it also works from a design document or an idea before any
 project file exists. The design, the proof and the scan of a Godot project
 need no engine, so it `requires:` nothing; the skill's scripts need `python3`,
@@ -441,6 +443,25 @@ Every intake teammate denies `Agent`, `WebFetch`, `WebSearch` and
 `NotebookEdit`, and has no fallback. `skill-importer` also denies Read on
 `contaminated/*/quarantine/**`.
 
+## The Rust team
+
+Three specialists staff Rust work. Each sets `offer_when: ["Cargo.toml"]` and
+`requires: [rust]`, so `horch teammates` offers them in a Cargo project and
+`horch doctor` checks `cargo`, `rustc` and `cargo clippy`. Each falls back to
+`codex-sol`.
+
+| teammate | phase | agent, model, effort | use for |
+|---|---|---|---|
+| `rust-developer` | implementation | claude, opus, medium | crates and workspaces, ownership, async, `unsafe`, error types, test-first builds |
+| `rust-reviewer` | validation | claude, opus, high | ownership, `unsafe` soundness, async cancellation, API contracts; never edits |
+| `rust-qa-engineer` | validation | claude, sonnet, high | failing unit, integration and property tests first; `cargo test`, fuzz and Miri runs |
+
+`rust-reviewer` denies `Edit`, `Write` and `NotebookEdit`, the same as
+`godot-code-reviewer`. The 7 own-text skills are `rust-unsafe-review`,
+`rust-async`, `rust-cargo-workspace`, `rust-perf`, `rust-fuzz`,
+`rust-testing` and `rust-error-handling`. Each is expected or available on at
+least 1 Rust seat (`docs/specs/godot-rust-support.md`, GRS-06 and GRS-07).
+
 ## The Swift and Apple team
 
 Seven specialists staff Swift and Apple-platform work. Each sets
@@ -457,7 +478,7 @@ orchestrator is offered them only on an Apple project. All except
 | `swift-qa-engineer` | validation | claude, sonnet, high | none | Swift Testing, XCTest migration, simulator repros |
 | `apple-accessibility-auditor` | validation | claude, sonnet, high | `codex-terra` | VoiceOver, Dynamic Type, Voice Control, UI copy; never edits |
 | `app-release-preparer` | implementation | claude, sonnet, medium | none | archive, export, readiness audit, notes; writes the upload command for a human; never uploads or submits |
-| `codex-swift-reviewer` | validation | codex, gpt-5.6-sol, high | `opus` | cross-vendor Swift review of Claude-built changes |
+| `codex-swift-reviewer` | validation | codex, gpt-6.2-sol, high | `opus` | cross-vendor Swift review of Claude-built changes |
 
 Every persona's first move is a toolchain check (`xcodebuild -version`,
 `swift --version`, `xcrun simctl list devices available`). A builder or QA
@@ -697,7 +718,7 @@ The native window, first match wins:
 
 The values in the files are the thresholds of 2026-10-07 on the operator's
 machine: 300000 for Claude (the operator's 500000 window), 160000 for Codex
-`gpt-5.6-sol`, 120000 for `gpt-5.6-terra`, and the computed value for pi,
+`gpt-6.2-sol`, 120000 for `gpt-6.1-terra`, and the computed value for pi,
 Prime and opencode. `horch context --windows` shows each teammate's
 `compact_at` and its source (`teammate` or `fleet base`) beside the
 threshold.

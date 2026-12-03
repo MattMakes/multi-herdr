@@ -1,6 +1,6 @@
 ---
 name: execute
-description: Use when implementing an existing plan or resuming its unfinished tasks.
+description: "Load before your first edit for a plan or ticket with numbered steps, and when you resume PRIOR WORK or half-done tasks. Skip it and you build on an unverified checkmark or miss a step."
 ---
 
 # Execute

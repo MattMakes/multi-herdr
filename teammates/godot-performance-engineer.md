@@ -27,18 +27,9 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills:
-  - godot-library
-  - godot-optimization
-  - godot-multithreading
-  - godot-gdscript-advanced
-  - godot-debugging
-  - godot-physics-system
-  - godot-assets-pipeline
-  - godot-build-verify
-  - godot-perf-measure
+skills: [godot-library, godot-hfr-hunt, godot-perf-measure]
 # Named by name only: related skills.
-available_skills: [godot-gdextension, godot-shader-basics, godot-particles-vfx, godot-language-choice, godot-headless-runs]
+available_skills: [godot-language-choice, godot-build-verify, godot-optimization, godot-multithreading, godot-debugging, godot-assets-pipeline, godot-gdscript-advanced, godot-physics-system, godot-gdextension, godot-shader-basics, godot-particles-vfx, godot-headless-runs]
 # A C# project (a *.csproj next to project.godot) adds the C# skills to this
 # builder (GW11, roster/offer.rs project_skills). godot-csharp-engineer owns
 # interop, .NET builds and source-generator problems.

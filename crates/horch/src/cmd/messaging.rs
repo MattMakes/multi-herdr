@@ -14,9 +14,11 @@ use horch_core::messaging::mailbox::{Mailbox, PaneState, RoleEntry};
 use horch_core::messaging::message;
 use horch_core::messaging::report;
 use horch_core::prompts;
-use horch_core::runtime::RuntimeContext;
+use horch_core::runtime::process::spawn_detached;
+use horch_core::runtime::{Backend, RuntimeContext};
 use horch_core::skills::catalog::marketplace::GitError;
 use horch_core::taskledger::model::EventKind;
+use horch_core::taskledger::orchestrator_heartbeat::is_heartbeat;
 use horch_core::vcs::git::GitCli;
 use horch_core::vcs::git::GitClient;
 use horch_core::vcs::landing::Landing;
@@ -134,7 +136,7 @@ fn queue_as<'a>(
         None => render_line(ctx, mailbox.workspace_id(), sender.as_deref(), role, text)?,
     };
     let target = mailbox.pane_for(role);
-    let durable = is_durable(sender.as_deref(), role);
+    let durable = is_durable(sender.as_deref(), role) && !is_heartbeat(text);
     let courier_now = durable && delivery::push_time_left().is_some();
     let mut queued = None;
     if durable {
@@ -794,13 +796,18 @@ pub fn done_then(
         Some(ws) => PaneHost::for_workspace(ctx, ws),
         None => PaneHost::of(ctx),
     };
+    let steps = CliDone {
+        ctx,
+        outgoing: std::cell::RefCell::new(None),
+        after_mark_done,
+        backend: herdr.backend(),
+        pane_env: &pane_env,
+        unsettled: std::cell::RefCell::new(None),
+        closes_later: std::cell::Cell::new(false),
+    };
     let closed = lifecycle::done(
         &herdr,
-        &CliDone {
-            ctx,
-            outgoing: std::cell::RefCell::new(None),
-            after_mark_done,
-        },
+        &steps,
         &DoneRequest {
             record_id: &record_id,
             role: &role,
@@ -811,12 +818,54 @@ pub fn done_then(
             unlanded,
         },
     );
+    if steps.closes_later.get() {
+        output::println(&format!(
+            "The summary is recorded. This pane closes in {} s. End your turn now.",
+            CLOSE_DELAY.as_secs()
+        ));
+        return closed;
+    }
+    steps.settle_now();
     if closed.is_ok() {
-        horch_core::harness::prime::finish_pane(
-            &ctx.paths.state_root,
-            &ctx.bins.harness.prime,
-            &pane_env,
-        );
+        finish_prime(ctx, &pane_env);
+    }
+    closed
+}
+
+fn finish_prime(ctx: &RuntimeContext, pane_env: &str) {
+    horch_core::harness::prime::finish_pane(
+        &ctx.paths.state_root,
+        &ctx.bins.harness.prime,
+        pane_env,
+    );
+}
+
+const CLOSE_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
+
+pub fn close_pane(ctx: &RuntimeContext, pane: &str) -> Result<()> {
+    std::io::copy(&mut std::io::stdin(), &mut std::io::sink())?;
+    std::thread::sleep(CLOSE_DELAY);
+    let host = PaneHost::of(ctx);
+    let closed = host.pane_close(pane).or_else(|e| {
+        if host.pane_get(pane).is_err() && host.server_reachable() {
+            Ok(())
+        } else {
+            Err(e)
+        }
+    });
+    if let Some(workspace) = &ctx.herdr.workspace {
+        arrange::settle_after_close(ctx, workspace.as_str());
+    }
+    let pane_env = ctx.herdr.pane.as_ref().map_or(pane, |p| p.as_str());
+    match (&closed, super::taskledger::worker_id_opt(ctx)) {
+        (Ok(()), _) => finish_prime(ctx, pane_env),
+        (Err(_), Some(id)) => horch_core::taskledger::supervisor::closed_own_pane(
+            &ctx.paths.ledger_db,
+            &id,
+            pane,
+            &closed,
+        )?,
+        (Err(_), None) => {}
     }
     closed
 }
@@ -847,9 +896,48 @@ struct CliDone<'a> {
     ctx: &'a RuntimeContext,
     outgoing: std::cell::RefCell<Option<Outgoing<'a>>>,
     after_mark_done: &'a dyn Fn(),
+    backend: Backend,
+    pane_env: &'a str,
+    unsettled: std::cell::RefCell<Option<String>>,
+    closes_later: std::cell::Cell<bool>,
 }
 
 impl CliDone<'_> {
+    fn settle_now(&self) {
+        if let Some(workspace) = self.unsettled.take() {
+            arrange::settle_after_close(self.ctx, &workspace);
+        }
+    }
+
+    fn start_close(&self, pane: &str) -> Result<()> {
+        let exe = self
+            .ctx
+            .bins
+            .current_exe
+            .clone()
+            .context("the horch binary path is unknown")?;
+        let pane_key = match self.backend {
+            Backend::Herdr => "HERDR_PANE_ID",
+            Backend::Hc => "HC_TERMINAL_ID",
+        };
+        let workspace = self.unsettled.borrow().clone();
+        let worker_id = super::taskledger::worker_id_opt(self.ctx);
+        let mut cmd = std::process::Command::new(&exe);
+        cmd.args(["close-pane", pane])
+            .env("HORCH_STATE_DIR", &self.ctx.paths.state_root)
+            .env("HORCH_BACKEND", self.backend.as_str())
+            .env(pane_key, self.pane_env)
+            .envs(workspace.map(|w| ("HORCH_WORKSPACE_ID", w)))
+            .envs(worker_id.map(|id| ("HORCH_WORKER_ID", id)))
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        let child =
+            spawn_detached(&mut cmd).with_context(|| format!("starting {}", exe.display()))?;
+        std::mem::forget(child);
+        Ok(())
+    }
+
     fn scan_unregistered(&self, dir: &std::path::Path) -> Result<Vec<String>> {
         Landing::new(
             self.ctx.bins.harness.git.clone(),
@@ -987,7 +1075,18 @@ impl DoneSteps for CliDone<'_> {
     }
 
     fn settle(&self, workspace: &str) {
-        arrange::settle_after_close(self.ctx, workspace);
+        *self.unsettled.borrow_mut() = Some(workspace.to_string());
+    }
+
+    fn closes_later(&self, pane: &str) -> bool {
+        match self.start_close(pane) {
+            Ok(()) => self.closes_later.set(true),
+            Err(e) => {
+                eprintln!("horch done: closing the pane now ({e:#})");
+                self.settle_now();
+            }
+        }
+        self.closes_later.get()
     }
 
     fn record_session(&self, workspace: &str, role: &str, record_id: &str) -> Result<()> {

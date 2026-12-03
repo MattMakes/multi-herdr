@@ -17,6 +17,7 @@ pub struct Run {
     pub project_id: String,
     pub project_root: String,
     pub slug: String,
+    pub title: Option<String>,
     pub orchestrator_worker_id: Option<String>,
     pub workspace_id: Option<String>,
     pub base_branch: Option<String>,
@@ -56,6 +57,7 @@ impl Run {
             project_id: r.get("project_id")?,
             project_root: r.get("root")?,
             slug: r.get("slug")?,
+            title: r.get("title")?,
             orchestrator_worker_id: r.get("orchestrator_worker_id")?,
             workspace_id: r.get("workspace_id")?,
             base_branch: r.get("base_branch")?,
@@ -117,6 +119,7 @@ pub fn ensure_project(conn: &Connection, root: &Path) -> Result<String> {
 #[derive(Debug, Clone, Default)]
 pub struct NewRun {
     pub slug: String,
+    pub title: Option<String>,
     pub workspace_id: Option<String>,
     pub base_branch: Option<String>,
     pub run_branch: Option<String>,
@@ -166,8 +169,8 @@ pub fn create(conn: &Connection, root: &Path, new: &NewRun) -> Result<Run> {
     let id = util::new_id();
     conn.execute(
         "INSERT INTO runs (run_id, project_id, slug, workspace_id, base_branch, run_branch,
-            remote, finish_steps, status, origin, started_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            remote, finish_steps, status, origin, started_at, title)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             id,
             project,
@@ -180,6 +183,10 @@ pub fn create(conn: &Connection, root: &Path, new: &NewRun) -> Result<Run> {
             RunStatus::Active.as_str(),
             Origin::Native.as_str(),
             util::now(),
+            new.title
+                .as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty()),
         ],
     )?;
     let t = &new.thresholds;

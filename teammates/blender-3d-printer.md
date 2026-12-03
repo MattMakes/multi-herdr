@@ -25,15 +25,9 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills:
-  - blender-core
-  - blender-3d-print
-  - blender-hardsurface-modeling
-  - blender-retopology-uv
-  - blender-sculpting
-  - blender-asset-qa
+skills: [blender-core, blender-3d-print]
 # Named by name only: node-based repair and batch runs.
-available_skills: [blender-geometry-nodes, blender-pipeline-automation]
+available_skills: [blender-hardsurface-modeling, blender-retopology-uv, blender-sculpting, blender-asset-qa, blender-geometry-nodes, blender-pipeline-automation]
 # blender: the ahujasid server (github.com/ahujasid/mcp-for-blender, MIT),
 # hardened (decision D1 of ai_docs/plans/blender-teammates/decisions.md):
 # - pinned by commit 992233bb (v2.2.6, 2026-10-29), Python 3.12, its 2 direct

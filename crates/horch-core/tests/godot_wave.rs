@@ -13,11 +13,7 @@ use horch_core::skills::{SkillCatalog, BUNDLED_SKILL_FILES};
 
 const CSHARP_SKILLS: [&str; 2] = ["godot-csharp-godot", "godot-csharp-signals"];
 
-const NO_CSHARP_SEATS: [&str; 3] = [
-    "godot-tech-lead",
-    "godot-code-reviewer",
-    "godot-qa-engineer",
-];
+const NO_CSHARP_SEATS: [&str; 1] = ["godot-tech-lead"];
 
 const CSHARP_SEAT: &str = "godot-csharp-engineer";
 
@@ -214,7 +210,7 @@ fn gdw_03_a_csharp_project_adds_the_csharp_skills_to_the_builder_seats() {
             );
         }
     }
-    assert_eq!(builders, 16);
+    assert_eq!(builders, 18);
 }
 
 #[test]
@@ -363,7 +359,7 @@ fn gdw_06_copied_failures_fail_only_above_the_baseline() {
 #[test]
 fn gdw_07_the_catalog_has_82_godot_skills_and_no_excluded_one() {
     let skills = godot_skills();
-    assert_eq!(skills.len(), 82, "{skills:?}");
+    assert_eq!(skills.len(), 84, "{skills:?}");
     for name in EXCLUDED {
         assert!(!skills.contains(name), "{name} is excluded");
     }
@@ -408,14 +404,14 @@ fn gdw_07_godot_skills_carry_no_licence_or_credit_line() {
 }
 
 #[test]
-fn gdw_08_every_godot_seat_expects_5_to_11_skills_from_the_catalog() {
+fn gdw_08_every_godot_seat_expects_at_most_3_skills_from_the_catalog() {
     let roster = roster();
     let seats = seats(&roster);
     assert_eq!(seats.len(), 20);
     let catalog = SkillCatalog::bundled().unwrap();
     for t in seats {
         let n = t.skills.len();
-        assert!((5..=11).contains(&n), "{} expects {n} skills", t.name);
+        assert!((1..=3).contains(&n), "{} expects {n} skills", t.name);
         for s in t.skills.iter().chain(&t.available_skills) {
             assert!(
                 catalog.lookup(s).is_some(),
@@ -502,7 +498,7 @@ fn gdw_11_the_language_skill_is_on_every_godot_seat() {
     for t in seats {
         let expects = t.skills.iter().any(|s| s == SKILL);
         let offers = t.available_skills.iter().any(|s| s == SKILL);
-        if t.name == "godot-tech-lead" || t.name == CSHARP_SEAT {
+        if t.name == "godot-tech-lead" {
             assert!(expects && !offers, "{}: {SKILL} not in skills:", t.name);
         } else {
             assert!(
