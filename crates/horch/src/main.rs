@@ -586,7 +586,7 @@ enum ToolCommand {
     #[command(override_usage = "horch review <FILE> [--slug <SLUG>] [--target <spec|map>]")]
     Review(cmd::review::ReviewArgs),
 
-    /// The one headless Chrome that every run on this machine shares.
+    #[command(about = "Manage the shared headless Chrome for this fleet")]
     Browser {
         #[command(subcommand)]
         command: cmd::browser::BrowserCommand,
