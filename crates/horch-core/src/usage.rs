@@ -966,7 +966,10 @@ mod tests {
         let prime_path = pi.join("2026-09-24_sid-p.jsonl");
         assert!(read_session(&loc, "prime", prime_path.to_str()).is_ok());
         let (agy_path, agy_usage) = read_session(&loc, "antigravity", Some("sid-a")).unwrap();
-        assert_eq!(agy_path, agy.join("transcript.jsonl"));
+        assert_eq!(
+            agy_path,
+            std::fs::canonicalize(agy.join("transcript.jsonl")).unwrap()
+        );
         assert_eq!(agy_usage.calls, 1);
         assert_eq!(
             read_session(&loc, "antigravity", Some("gone")).unwrap_err(),
