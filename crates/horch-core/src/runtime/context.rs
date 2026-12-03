@@ -417,16 +417,6 @@ impl RuntimeContext {
         );
     }
 
-    pub(crate) fn chrome_bin(&self) -> Option<PathBuf> {
-        let local_app_data = self.inherited.local_app_data.as_deref();
-        super::bins::chrome_bin(
-            self.bins.chrome.as_deref(),
-            &super::bins::chrome_installs(&self.paths.home, local_app_data),
-            self.inherited.path.as_deref(),
-            self.inherited.pathext.as_deref(),
-        )
-    }
-
     pub fn prepend_own_dir_to_path(&mut self) -> Option<OsString> {
         let exe = self.bins.current_exe.as_deref()?;
         let next = process::path_with_own_dir(exe, self.inherited.path.as_deref())?;
