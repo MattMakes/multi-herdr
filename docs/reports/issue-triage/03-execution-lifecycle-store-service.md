@@ -44,3 +44,4 @@ Change: none on this branch. The patch holds this change:
 ## Outside my scope
 
 - `crates/horch-core/src/execution/service.rs:22`: `SpawnError::Plan` holds a `PlanError` and prints it in `Display`, and `source()` returns `None` for it. No caller needs its cause today.
+- `crates/horch-core/src/messaging/channel.rs:1021`: the test `messaging::channel::tests::arc_30_codex_output_runs_codex_queue` is flaky under load. In the check of this ticket it panicked with `send message: NotDelivered(write channel request: Broken pipe (os error 32))` at a load average of 42 to 50. It passed 5 of 5 runs alone, and each run took 22 to 33 seconds.
