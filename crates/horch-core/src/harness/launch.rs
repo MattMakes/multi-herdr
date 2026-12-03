@@ -411,10 +411,14 @@ pub fn session_for<'a>(caps: &Capabilities, mode: &'a SessionMode) -> Session<'a
 }
 
 pub fn run_flow(ctx: &RuntimeContext, req: LaunchRequest<'_>) -> Result<ExitCode> {
-    Ok(exit_code(run_flow_code(ctx, req)?))
+    Ok(exit_code(run_flow_code(ctx, req, None)?))
 }
 
-pub(crate) fn run_flow_code(ctx: &RuntimeContext, req: LaunchRequest<'_>) -> Result<Option<i32>> {
+pub(crate) fn run_flow_code(
+    ctx: &RuntimeContext,
+    req: LaunchRequest<'_>,
+    observe: Option<&dyn Fn(u32)>,
+) -> Result<Option<i32>> {
     let adapter = req.teammate.agent.adapter();
     let launch = prepare_launch(ctx, &req)?;
     let (mut cmd, teammate) = launch_command(ctx, &req, &launch)?;
@@ -433,7 +437,7 @@ pub(crate) fn run_flow_code(ctx: &RuntimeContext, req: LaunchRequest<'_>) -> Res
         adapter.capabilities(),
         launch.prepared.sessions_dir.clone(),
     );
-    let code = run_agent_code(cmd, name.trim_matches('"'));
+    let code = run_agent_code(cmd, name.trim_matches('"'), observe);
     if let Some(d) = discovery {
         d.stop();
     }
@@ -1091,15 +1095,11 @@ fn exit_code(code: Option<i32>) -> ExitCode {
     }
 }
 
-type AgentObserver = Box<dyn Fn(u32) + Send + Sync>;
-
-static AGENT_OBSERVER: std::sync::Mutex<Option<AgentObserver>> = std::sync::Mutex::new(None);
-
-pub fn observe_agent_start(f: impl Fn(u32) + Send + Sync + 'static) {
-    *AGENT_OBSERVER.lock().unwrap_or_else(|p| p.into_inner()) = Some(Box::new(f));
-}
-
-fn run_agent_code(mut cmd: Command, name: &str) -> Result<Option<i32>> {
+fn run_agent_code(
+    mut cmd: Command,
+    name: &str,
+    observe: Option<&dyn Fn(u32)>,
+) -> Result<Option<i32>> {
     let mut child = cmd.spawn().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             anyhow::anyhow!(
@@ -1110,12 +1110,8 @@ fn run_agent_code(mut cmd: Command, name: &str) -> Result<Option<i32>> {
             anyhow::Error::new(e).context(format!("launching {name}"))
         }
     })?;
-    if let Some(f) = AGENT_OBSERVER
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .as_ref()
-    {
-        f(child.id());
+    if let Some(observe) = observe {
+        observe(child.id());
     }
     let status = child
         .wait()
@@ -2828,6 +2824,7 @@ mod tests {
                     fleet_window: None,
                     briefing_skill: None,
                 },
+                None,
             )
             .unwrap();
             assert_eq!(code, Some(0), "{name}");

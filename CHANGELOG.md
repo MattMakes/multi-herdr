@@ -14,6 +14,14 @@
   inside the state root adds no folder. The sandbox of the land step does not
   change.
 
+## v0.5.7 - 2026-12-03
+
+- An `antigravity` worker in auto mode no longer leaves its pane open after
+  `horch done`. agy's sandbox refuses every Unix socket, so `horch done`
+  cannot reach herdr to close the pane. It now records the failed close in
+  the task ledger, and the worker's supervisor, which runs outside the
+  sandbox, ends the agent at its next check-in. The pane then closes.
+
 ## v0.5.6 - 2026-12-03
 
 - The orchestrator now asks you to review each spec and each ticket map before
