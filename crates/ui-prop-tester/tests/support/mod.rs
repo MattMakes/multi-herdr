@@ -48,6 +48,7 @@ pub fn config(origin: &str) -> BrowserConfig {
         remote_debugger: None,
         create_target: false,
         chrome: None,
+        own_chrome: true,
     }
 }
 
@@ -222,7 +223,10 @@ impl ExternalChrome {
     }
 
     fn start(executable: &Path) -> Option<ExternalChrome> {
-        let profile = tempfile::tempdir().expect("profile directory");
+        let profile = tempfile::Builder::new()
+            .prefix("ui-prop-test-external-")
+            .tempdir()
+            .expect("profile directory");
         let mut command = Command::new(executable);
         command
             .arg("--headless")

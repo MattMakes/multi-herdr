@@ -24,8 +24,8 @@ inherit_plugins: false
 # console, network and performance; context7 pulls current library docs.
 # Both browser servers steer Chrome, so drive with one at a time.
 mcp_servers:
-  playwright: {"type":"stdio","command":"npx","args":["-y","@playwright/mcp@latest"]}
-  chrome-devtools: {"type":"stdio","command":"npx","args":["-y","chrome-devtools-mcp@latest"]}
+  playwright: {"type":"stdio","command":"horch","args":["browser","mcp","playwright"]}
+  chrome-devtools: {"type":"stdio","command":"horch","args":["browser","mcp","chrome-devtools"]}
   context7: {"type":"stdio","command":"npx","args":["-y","@upstash/context7-mcp@4.1.1"]}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent]
@@ -55,3 +55,7 @@ tokens unless the task gives you those files.
 Before you report done, load the page in the browser. Take screenshots at
 390, 768 and 1440 px wide and look at each one. Fix what is broken. Report
 the files you changed, the screenshot paths, and what you did not build.
+
+Whenever you open a page with the `chrome-devtools` MCP, pass `isolatedContext`
+set to `landing-page-builder`. The shared browser then keeps your tabs apart
+from those of other workers.

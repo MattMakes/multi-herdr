@@ -4,7 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { availableParallelism, tmpdir } from "node:os";
+import { constants, tmpdir } from "node:os";
 import { dirname, extname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -31,7 +31,11 @@ export function fail(message, Kind = Error) {
 }
 
 export const check = (cond, message, Kind) => cond || fail(message, Kind);
-const chromePath = () => process.env.CHROME_PATH || DEFAULT_CHROME;
+const horchChrome = () => {
+  const r = spawnSync("horch", ["browser", "binary"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  return r.status === 0 ? r.stdout.trim() : "";
+};
+const chromePath = () => process.env.CHROME_PATH || horchChrome() || DEFAULT_CHROME;
 const range = (n) => Array.from({ length: n }, (_, i) => i);
 const sum = (list) => list.reduce((a, b) => a + b, 0);
 const chunk = (list, size) => range(Math.ceil(list.length / size)).map((i) => list.slice(i * size, i * size + size));
@@ -50,8 +54,18 @@ function collect(stream) {
 
 const runError = (cmd, code, stderr) => `${cmd} exited ${code}: ${stderr.trim().split("\n").slice(-8).join("\n")}`;
 
+const live = { browsers: new Set(), locks: new Set(), children: new Set(), stopping: false };
+
+const forget = (set, item) => () => set.delete(item);
+
+function track(set, proc) {
+  set.add(proc);
+  proc.once("close", forget(set, proc));
+  return proc;
+}
+
 export async function run(cmd, args) {
-  const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
+  const child = track(live.children, spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] }));
   const stdout = collect(child.stdout);
   const stderr = collect(child.stderr);
   const [code] = await once(child, "close");
@@ -247,6 +261,7 @@ async function helpersGone(pids, tries = 500) {
 }
 
 async function stopChrome(browser) {
+  live.browsers.delete(browser);
   browser.ws?.close();
   const helpers = childPids(browser.proc.pid);
   await killChrome(browser.proc);
@@ -284,6 +299,7 @@ async function startChrome(width, height) {
   const userDataDir = mkdtempSync(join(tmpdir(), "video-render-chrome-"));
   const proc = spawn(binary, chromeArgs(userDataDir, width, height), { stdio: ["ignore", "ignore", "pipe"] });
   const browser = { proc, userDataDir, ws: null };
+  live.browsers.add(browser);
   browser.ws = await connect(proc).catch((e) => abortLaunch(browser, e));
   browser.cdp = new Cdp(browser.ws);
   return browser;
@@ -462,9 +478,57 @@ const dropFrames = (target) => target.toMp4 && rmSync(target.framesDir, { recurs
 const stopper = (browser) => () => stopChrome(browser);
 const frameDropper = (target) => () => dropFrames(target);
 
-async function launchAndRender(opts, target) {
+const HOLD_ARGS = ["browser", "run-exclusive", "--hold"];
+const LOCK_EXIT_MS = 5000;
+
+function sawAcquired(out, data) {
+  out.text += data;
+  return out.text.includes("ACQUIRED\n");
+}
+
+const acquiredIn = (out, proc, ok) => (data) => sawAcquired(out, data) && ok(proc);
+
+function noHorch(proc, ok) {
+  live.locks.delete(proc);
+  ok(null);
+}
+
+const lockFailure = (e) => new Error(`horch browser run-exclusive --hold failed: ${e.message}`);
+const lockError = (proc, ok, no) => (e) => (e.code === "ENOENT" ? noHorch(proc, ok) : no(lockFailure(e)));
+
+const lockExit = (no) => (code) => no(new Error(`horch browser run-exclusive --hold exited with code ${code} before ACQUIRED`));
+
+function watchLock(proc, ok, no) {
+  const out = { text: "" };
+  proc.stdout.on("data", acquiredIn(out, proc, ok));
+  proc.on("error", lockError(proc, ok, no));
+  proc.on("exit", lockExit(no));
+}
+
+export function acquireLock() {
+  const proc = track(live.locks, spawn("horch", HOLD_ARGS, { stdio: ["pipe", "pipe", "inherit"] }));
+  proc.stdin.on("error", ignore);
+  const got = Promise.withResolvers();
+  watchLock(proc, got.resolve, got.reject);
+  return got.promise;
+}
+
+async function releaseLock(proc) {
+  const closed = proc && live.locks.has(proc) ? once(proc, "close").catch(ignore) : null;
+  proc?.stdin.end();
+  await Promise.race([closed, sleep(LOCK_EXIT_MS, null, { ref: false })]);
+}
+
+async function renderWithChrome(opts, target) {
   const browser = await launchChrome(opts.width, opts.height);
   return renderInBrowser(browser.cdp, opts, target).finally(stopper(browser));
+}
+
+const releaser = (lock) => () => releaseLock(lock);
+
+async function launchAndRender(opts, target) {
+  const lock = await acquireLock();
+  return renderWithChrome(opts, target).finally(releaser(lock));
 }
 
 export async function renderScene(opts) {
@@ -938,7 +1002,7 @@ export function chapters(timeline) {
   return { text: list.map((c) => `${stamp(c.sec)} ${c.title}\n`).join(""), warnings: chapterWarnings(list, total) };
 }
 
-export const defaultWorkers = (cpus = availableParallelism()) => Math.max(1, Math.min(8, Math.floor(cpus * 0.6)));
+const DEFAULT_WORKERS = 1;
 
 const isHtml = (path) => /\.html?(\?|$)/i.test(path);
 const platePath = (s) => (typeof s.plate === "string" && s.plate ? s.plate : null);
@@ -1531,8 +1595,118 @@ const testSubframeTimes = () => {
 };
 
 const testWorkers = () => {
-  assertEq([1, 4, 10, 14, 64].map(defaultWorkers), [1, 2, 6, 8, 8], "60 % of CPUs, 1 to 8");
+  assertEq([workers({}), workers({ workers: "3" })], [1, 3], "default 1, --workers 3");
 };
+
+const FAKE_HORCH = `#!${process.execPath}
+const { appendFileSync, mkdirSync, rmdirSync, writeSync } = require("node:fs");
+const { join } = require("node:path");
+const dir = process.env.FAKE_HORCH_DIR;
+const log = (word) => appendFileSync(join(dir, "log"), word + " " + process.pid + "\\n");
+const take = () => { try { mkdirSync(join(dir, "lock")); return true; } catch { return false; } };
+const done = () => { log("released"); rmdirSync(join(dir, "lock")); process.exit(0); };
+const hold = () => { log("acquired"); process.stdout.write("ACQUIRED\\n"); process.stdin.on("end", done); process.stdin.resume(); };
+const wait = () => (take() ? hold() : setTimeout(wait, 20));
+const binary = () => { if (!process.env.FAKE_HORCH_CHROME) process.exit(1); writeSync(1, process.env.FAKE_HORCH_CHROME + "\\n"); process.exit(0); };
+if (process.argv.slice(2).join(" ") === "browser binary") binary();
+if (process.argv.slice(2).join(" ") !== "browser run-exclusive --hold") process.exit(2);
+wait();
+`;
+
+const FAKE_CHROME = '#!/bin/sh\necho chrome >> "$FAKE_HORCH_DIR/log"\nexit 1\n';
+
+function writeScript(file, text) {
+  writeFileSync(file, text, { mode: 0o755 });
+  return file;
+}
+
+function installFakeHorch(root) {
+  const dir = join(root, "fake-horch");
+  mkdirSync(join(dir, "bin"), { recursive: true });
+  writeScript(join(dir, "bin", "horch"), FAKE_HORCH);
+  const saved = { PATH: process.env.PATH, FAKE_HORCH_DIR: process.env.FAKE_HORCH_DIR, FAKE_HORCH_CHROME: process.env.FAKE_HORCH_CHROME };
+  Object.assign(process.env, { PATH: `${join(dir, "bin")}:${saved.PATH}`, FAKE_HORCH_DIR: dir, FAKE_HORCH_CHROME: chromePath() });
+  return () => Object.entries(saved).forEach(([key, value]) => restoreEnv(key, value));
+}
+
+const lockLog = () => join(process.env.FAKE_HORCH_DIR, "log");
+const clearLockLog = () => rmSync(lockLog(), { force: true });
+const lockEvents = () => (existsSync(lockLog()) ? readFileSync(lockLog(), "utf8").split("\n").filter(Boolean).map((l) => l.split(" ")[0]) : []);
+
+async function testLockBeforeChrome(root) {
+  clearLockLog();
+  const saved = process.env.CHROME_PATH;
+  process.env.CHROME_PATH = writeScript(join(root, "fake-chrome"), FAKE_CHROME);
+  const error = await renderScene({ scene: join(root, "none.html"), out: join(root, "lock-order"), fps: 10, width: 64, height: 48, frames: "1" })
+    .then(() => null, (e) => e)
+    .finally(() => restoreEnv("CHROME_PATH", saved));
+  check(error, "the fake Chrome render did not fail");
+  assertEq(lockEvents(), ["acquired", "chrome", "released"], "lock events");
+}
+
+async function testHorchBinary(root) {
+  clearLockLog();
+  const saved = { CHROME_PATH: process.env.CHROME_PATH, FAKE_HORCH_CHROME: process.env.FAKE_HORCH_CHROME };
+  delete process.env.CHROME_PATH;
+  process.env.FAKE_HORCH_CHROME = writeScript(join(root, "fake-shell"), FAKE_CHROME);
+  const error = await renderScene({ scene: join(root, "none.html"), out: join(root, "horch-binary"), fps: 10, width: 64, height: 48, frames: "1" })
+    .then(() => null, (e) => e)
+    .finally(() => Object.entries(saved).forEach(([key, value]) => restoreEnv(key, value)));
+  check(error, "the fake headless shell render did not fail");
+  assertEq(lockEvents(), ["acquired", "chrome", "released"], "lock events");
+}
+
+const HANG_HTML = `<!doctype html><html><body><script>
+window.__videoMeta = { duration: 1 };
+window.__seekToFrame = () => new Promise(() => undefined);
+</script></body></html>`;
+
+const commandOf = (pid) => ({ pid, command: spawnSync("ps", ["-o", "command=", "-p", pid], { encoding: "utf8" }).stdout.trim() });
+const isChrome = (p) => p.command.includes("--user-data-dir=");
+const chromeOf = (pid) => childPids(pid).map(commandOf).find(isChrome);
+
+async function waitFor(fn, tries = 1500) {
+  const value = fn();
+  if (value || tries === 0) return value;
+  await sleep(10);
+  return waitFor(fn, tries - 1);
+}
+
+function spawnHangRender(root) {
+  const scene = join(root, "hang.html");
+  writeFileSync(scene, HANG_HTML);
+  const args = [fileURLToPath(import.meta.url), "--scene", scene, "--out", join(root, "hang"), "--fps", "10", "--width", "64", "--height", "48", "--frames", "1"];
+  return spawn(process.execPath, args, { stdio: "ignore" });
+}
+
+async function terminatedRender(root) {
+  const child = spawnHangRender(root);
+  const exited = once(child, "exit");
+  const chrome = await waitFor(() => chromeOf(child.pid));
+  check(chrome, "the render did not start Chrome");
+  const helpers = childPids(chrome.pid);
+  child.kill("SIGTERM");
+  const [code] = await exited;
+  return { code, chrome, helpers };
+}
+
+const userDataDirOf = (chrome) => chrome.command.match(/--user-data-dir=(\S+)/)[1];
+
+async function testSigterm(root) {
+  clearLockLog();
+  const { code, chrome, helpers } = await terminatedRender(root);
+  assertEq(code, 143, "exit code after SIGTERM");
+  assertEq(livePids([chrome.pid, ...helpers]), [], "live Chrome processes");
+  check(!existsSync(userDataDirOf(chrome)), "the Chrome user-data-dir is still there");
+  assertEq(lockEvents(), ["acquired", "released"], "lock events");
+}
+
+async function testNoHorch(root) {
+  const saved = process.env.PATH;
+  process.env.PATH = join(root, "no-bin");
+  const lock = await Promise.resolve().then(acquireLock).finally(() => restoreEnv("PATH", saved));
+  assertEq(lock, null, "lock without horch");
+}
 
 const testSamples = () => {
   assertEq(sampleFrames(8), [0, 2, 4, 6, 7], "8 frames");
@@ -1600,7 +1774,9 @@ const frameCountOf = (dir) => async (id) => (await probe(join(dir, `${id}.mp4`))
 
 async function testParallelScenes(root) {
   const { dir, timelineFile } = scopeProject(root);
+  clearLockLog();
   const report = await renderScenes({ timelineFile, outDir: join(dir, "render/scenes"), workers: 2, subframes: 1, sample: false });
+  assertEq(lockEvents(), ["acquired", "released", "acquired", "released"], "1 Chrome at a time");
   assertEq(report.scenes.map(sceneId), ["a", "b"], "HTML scenes only");
   const counts = await Promise.all(["a", "b"].map(frameCountOf(join(dir, "render/scenes"))));
   assertEq(counts, ["8", "5"], "frames with the tail handle");
@@ -1792,7 +1968,10 @@ const BASE_TESTS = [
   ["a missing Chrome binary gives a usage error with a clear message", testMissingChrome],
   ["Chrome starts with the macOS code-sign clone off", testNoCodeSignClone],
   ["subframe n of frame k seeks k + n / count", testSubframeTimes],
-  ["default workers are 60 % of CPUs, 1 to 8", testWorkers],
+  ["default --scenes workers is 1", testWorkers],
+  ["horch browser run-exclusive --hold is acquired before Chrome starts and released after", testLockBeforeChrome],
+  ["without CHROME_PATH, Chrome is the binary that horch browser binary prints", testHorchBinary],
+  ["without horch on PATH the render runs without the lock", testNoHorch],
   ["scope samples are first, quarters and last", testSamples],
   ["--self-notes needs 3 timestamped notes inside the film", testSelfNotes],
   ["tmix averages each window of subframes into 1 frame", testAverage],
@@ -1808,7 +1987,8 @@ const CHROME_TESTS = [
   ["8 subframes blur a moving square, 1 subframe keeps it sharp", testBlurWidth],
   ["a blurred .mp4 keeps CFR and duration x fps frames", testBlurMp4],
   ["blurred frames are byte-identical forward and reverse", testBlurReverse],
-  ["--scenes renders HTML scenes in parallel workers with tail handles", testParallelScenes],
+  ["--scenes workers hold the exclusive lock 1 at a time and keep tail handles", testParallelScenes],
+  ["SIGTERM stops Chrome, removes its user-data-dir and releases the lock", testSigterm],
   ["scope check passes a fix inside scope and names a changed scene outside it", testScope],
   ["raster sizes cover background, canvas image and video, poster and SVG image, not SVG files", testRasterKinds],
   ["qa_video raster_upscale passes a 1x image from --scene --raster-sizes", testRasterClean],
@@ -1833,7 +2013,8 @@ async function selfTest() {
   const root = mkdtempSync(join(tmpdir(), "video-render-selftest-"));
   const tests = [...BASE_TESTS, ...(existsSync(chromePath()) ? CHROME_TESTS : skipChrome())];
   const results = [];
-  await inSequence(tests, async (t) => results.push(await runTest(root, t)));
+  const restore = installFakeHorch(root);
+  await inSequence(tests, async (t) => results.push(await runTest(root, t))).finally(restore);
   rmSync(root, { recursive: true, force: true });
   const passed = results.filter(Boolean).length;
   console.log(`${passed} of ${results.length} tests passed`);
@@ -1873,7 +2054,7 @@ function subframes(v) {
 }
 
 function workers(v) {
-  const n = positive(v.workers, "--workers", defaultWorkers());
+  const n = positive(v.workers, "--workers", DEFAULT_WORKERS);
   return Number.isInteger(n) ? n : fail("--workers must be an integer", UsageError);
 }
 
@@ -1944,10 +2125,31 @@ function main() {
   return mode[1](values);
 }
 
+const exitWith = (code) => live.stopping || process.exit(code);
+
+const dieCode = (e) => (e instanceof UsageError || String(e.code).startsWith("ERR_PARSE_ARGS") ? 2 : 1);
+
 function die(e) {
-  process.stderr.write(`render_frames: ${e.message}\n`);
-  process.exit(e instanceof UsageError || String(e.code).startsWith("ERR_PARSE_ARGS") ? 2 : 1);
+  process.stderr.write(live.stopping ? "" : `render_frames: ${e.message}\n`);
+  exitWith(dieCode(e));
 }
 
+async function stopChild(child) {
+  const closed = once(child, "close").catch(ignore);
+  child.kill("SIGTERM");
+  await closed;
+}
+
+async function shutdown(signal) {
+  live.stopping = true;
+  await Promise.allSettled([...live.children].map(stopChild));
+  await Promise.allSettled([...live.browsers].map(stopChrome));
+  await Promise.allSettled([...live.locks].map(releaseLock));
+  process.exit(128 + constants.signals[signal]);
+}
+
+const onSignal = (signal) => process.once(signal, shutdown);
+
 const isEntry = process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isEntry) Promise.resolve().then(main).then((code) => process.exit(code), die);
+if (isEntry) ["SIGTERM", "SIGINT"].forEach(onSignal);
+if (isEntry) Promise.resolve().then(main).then(exitWith, die);

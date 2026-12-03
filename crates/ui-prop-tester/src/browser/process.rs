@@ -47,6 +47,23 @@ pub fn find_chrome(explicit: Option<&Path>) -> Option<PathBuf> {
     if let Some(path) = explicit {
         return Some(path.to_path_buf());
     }
+    let no_horch = std::env::var("UI_PROP_TESTER_NO_HORCH").as_deref() == Ok("1");
+    let shell = (!no_horch).then(|| headless_shell(Path::new("horch")));
+    shell.flatten().or_else(installed_chrome)
+}
+
+pub fn headless_shell(horch: &Path) -> Option<PathBuf> {
+    let output = Command::new(horch)
+        .args(["browser", "binary"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let printed = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    (output.status.success() && !printed.is_empty()).then(|| PathBuf::from(printed))
+}
+
+fn installed_chrome() -> Option<PathBuf> {
     let home_paths = std::env::var_os("HOME").map(|home| {
         let home = PathBuf::from(home);
         vec![
@@ -74,6 +91,9 @@ pub fn find_chrome(explicit: Option<&Path>) -> Option<PathBuf> {
     }
     None
 }
+
+pub const NO_CHROME: &str =
+    "no Chromium found; install Google Chrome or Chromium, or pass --chrome <FILE>";
 
 fn chrome_command(executable: &Path, config: &BrowserConfig, profile: &Path) -> Command {
     let mut command = Command::new(executable);
@@ -202,10 +222,8 @@ pub struct ChromeProcess {
 
 impl ChromeProcess {
     pub fn launch(config: &BrowserConfig) -> Result<ChromeProcess, String> {
-        let executable = find_chrome(config.chrome.as_deref()).ok_or_else(|| {
-            "no Chromium found; install Google Chrome or Chromium, or pass --chrome <FILE>"
-                .to_string()
-        })?;
+        let executable =
+            find_chrome(config.chrome.as_deref()).ok_or_else(|| NO_CHROME.to_string())?;
         launch_within(&executable, config, LAUNCH_LIMIT)
     }
 
@@ -227,6 +245,10 @@ impl ChromeProcess {
             websocket_url: String::new(),
         };
         Ok((process, stderr_lines(stderr)))
+    }
+
+    pub fn is_running(&mut self) -> bool {
+        !self.wait_for_exit(Duration::ZERO)
     }
 
     pub fn wait_for_exit(&mut self, timeout: Duration) -> bool {

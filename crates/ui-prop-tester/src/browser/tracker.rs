@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use serde_json::{json, Value};
@@ -25,6 +25,7 @@ pub struct PageTracker {
     committed: bool,
     current_loader: String,
     statuses: HashMap<String, u16>,
+    child_frames: HashSet<String>,
 }
 
 impl PageTracker {
@@ -47,40 +48,69 @@ impl PageTracker {
         self.soft_since = None;
     }
 
+    pub fn seed_child_frames(&mut self, tree: &Value) {
+        let children = tree["childFrames"].as_array().into_iter().flatten();
+        for child in children {
+            self.add_child_frame(child.pointer("/frame/id").and_then(Value::as_str));
+            self.seed_child_frames(child);
+        }
+    }
+
+    fn add_child_frame(&mut self, id: Option<&str>) {
+        if let Some(id) = id {
+            self.child_frames.insert(id.to_string());
+        }
+    }
+
+    fn download_started(&mut self, params: &Value) {
+        let Some(frame) = params["frameId"].as_str() else {
+            return;
+        };
+        if frame != self.main_frame && !self.child_frames.contains(frame) {
+            return;
+        }
+        let Some(guid) = params["guid"].as_str() else {
+            return;
+        };
+        self.downloads.push(json!({
+            "url": params["url"].as_str().unwrap_or_default(),
+            "suggested_filename": params["suggestedFilename"].as_str().unwrap_or_default(),
+            "state": "in_progress",
+            "path": null,
+            "guid": guid,
+        }));
+        self.finish_loading();
+        self.activity += 1;
+    }
+
+    fn download_progress(&mut self, params: &Value) {
+        let Some(guid) = params["guid"].as_str() else {
+            return;
+        };
+        if let Some(download) = self
+            .downloads
+            .iter_mut()
+            .find(|download| download["guid"] == guid)
+        {
+            let state = match params["state"].as_str() {
+                Some("completed") => "completed",
+                Some("canceled") => "canceled",
+                _ => "in_progress",
+            };
+            download["state"] = json!(state);
+            if let Some(path) = params["filePath"].as_str() {
+                download["path"] = json!(path);
+            }
+        }
+    }
+
     pub fn handle(&mut self, event: &Event) {
         let params = &event.params;
         let ours = event.session.as_deref() == Some(self.session.as_str());
         let text = |pointer: &str| params.pointer(pointer).and_then(Value::as_str);
         match event.method.as_str() {
-            "Browser.downloadWillBegin" => {
-                self.downloads.push(json!({
-                    "url": text("/url").unwrap_or_default(),
-                    "suggested_filename": text("/suggestedFilename").unwrap_or_default(),
-                    "state": "in_progress",
-                    "path": null,
-                    "guid": text("/guid").unwrap_or_default(),
-                }));
-                self.finish_loading();
-                self.activity += 1;
-            }
-            "Browser.downloadProgress" => {
-                let guid = text("/guid").unwrap_or_default();
-                if let Some(download) = self
-                    .downloads
-                    .iter_mut()
-                    .find(|download| download["guid"] == guid)
-                {
-                    let state = match text("/state") {
-                        Some("completed") => "completed",
-                        Some("canceled") => "canceled",
-                        _ => "in_progress",
-                    };
-                    download["state"] = json!(state);
-                    if let Some(path) = text("/filePath") {
-                        download["path"] = json!(path);
-                    }
-                }
-            }
+            "Browser.downloadWillBegin" => self.download_started(params),
+            "Browser.downloadProgress" => self.download_progress(params),
             "Target.detachedFromTarget" => {
                 if text("/sessionId") == Some(self.session.as_str()) {
                     self.ended = true;
@@ -96,9 +126,22 @@ impl PageTracker {
                     self.crashed = true;
                 }
             }
-            _ if !ours => {}
+            method if ours => self.handle_page_event(method, params),
+            _ => {}
+        }
+    }
+
+    fn handle_page_event(&mut self, method: &str, params: &Value) {
+        let text = |pointer: &str| params.pointer(pointer).and_then(Value::as_str);
+        match method {
             "Inspector.targetCrashed" => self.crashed = true,
             "Inspector.detached" => self.ended = true,
+            "Page.frameAttached" => self.add_child_frame(text("/frameId")),
+            "Page.frameDetached" if text("/reason") != Some("swap") => {
+                if let Some(id) = text("/frameId") {
+                    self.child_frames.remove(id);
+                }
+            }
             "Page.frameStartedLoading" => {
                 if text("/frameId") == Some(self.main_frame.as_str()) {
                     self.loading = true;
@@ -126,40 +169,7 @@ impl PageTracker {
                     self.activity += 1;
                 }
             }
-            "Page.frameNavigated" => {
-                let frame = &params["frame"];
-                if frame.get("parentId").is_some() {
-                    return;
-                }
-                if let Some(id) = frame.get("id").and_then(Value::as_str) {
-                    self.main_frame = id.to_string();
-                }
-                self.committed = true;
-                let loader = frame
-                    .get("loaderId")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                let mime = frame
-                    .get("mimeType")
-                    .and_then(Value::as_str)
-                    .unwrap_or("text/html");
-                let restored = text("/type") == Some("BackForwardCacheRestore");
-                if restored {
-                    self.finish_loading();
-                }
-                self.navigation_kind = if restored {
-                    "bfcache".into()
-                } else if mime == "text/html" || mime == "application/xhtml+xml" {
-                    "load".into()
-                } else {
-                    "non_document".into()
-                };
-                self.current_loader = loader.to_string();
-                self.navigation_status = self.statuses.get(loader).copied();
-                self.console.clear();
-                self.exceptions.clear();
-                self.activity += 1;
-            }
+            "Page.frameNavigated" => self.frame_navigated(params),
             "Page.navigatedWithinDocument" => {
                 if text("/frameId") == Some(self.main_frame.as_str()) {
                     self.navigation_kind = "same_document".into();
@@ -167,31 +177,7 @@ impl PageTracker {
                     self.activity += 1;
                 }
             }
-            "Network.responseReceived" => {
-                if text("/type") != Some("Document")
-                    || text("/frameId") != Some(self.main_frame.as_str())
-                {
-                    return;
-                }
-                let url = text("/response/url")
-                    .unwrap_or_default()
-                    .to_ascii_lowercase();
-                if !(url.starts_with("http://") || url.starts_with("https://")) {
-                    return;
-                }
-                let Some(status) = params
-                    .pointer("/response/status")
-                    .and_then(Value::as_f64)
-                    .map(|status| status as u16)
-                else {
-                    return;
-                };
-                let loader = text("/loaderId").unwrap_or_default().to_string();
-                if loader == self.current_loader {
-                    self.navigation_status = Some(status);
-                }
-                self.statuses.insert(loader, status);
-            }
+            "Network.responseReceived" => self.record_navigation_status(params),
             "Network.webSocketFrameReceived" | "Network.eventSourceMessageReceived" => {
                 self.activity += 1;
             }
@@ -230,6 +216,62 @@ impl PageTracker {
             }
             _ => {}
         }
+    }
+
+    fn frame_navigated(&mut self, params: &Value) {
+        let frame = &params["frame"];
+        let id = frame["id"].as_str();
+        if frame.get("parentId").is_some() {
+            self.add_child_frame(id);
+            return;
+        }
+        if let Some(id) = id {
+            self.main_frame = id.to_string();
+        }
+        self.committed = true;
+        let loader = frame["loaderId"].as_str().unwrap_or_default();
+        let mime = frame["mimeType"].as_str().unwrap_or("text/html");
+        let restored = params["type"].as_str() == Some("BackForwardCacheRestore");
+        if restored {
+            self.finish_loading();
+        }
+        self.navigation_kind = if restored {
+            "bfcache".into()
+        } else if mime == "text/html" || mime == "application/xhtml+xml" {
+            "load".into()
+        } else {
+            "non_document".into()
+        };
+        self.current_loader = loader.to_string();
+        self.navigation_status = self.statuses.get(loader).copied();
+        self.console.clear();
+        self.exceptions.clear();
+        self.activity += 1;
+    }
+
+    fn record_navigation_status(&mut self, params: &Value) {
+        let text = |pointer: &str| params.pointer(pointer).and_then(Value::as_str);
+        if text("/type") != Some("Document") || text("/frameId") != Some(self.main_frame.as_str()) {
+            return;
+        }
+        let url = text("/response/url")
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if !(url.starts_with("http://") || url.starts_with("https://")) {
+            return;
+        }
+        let Some(status) = params
+            .pointer("/response/status")
+            .and_then(Value::as_f64)
+            .map(|status| status as u16)
+        else {
+            return;
+        };
+        let loader = text("/loaderId").unwrap_or_default().to_string();
+        if loader == self.current_loader {
+            self.navigation_status = Some(status);
+        }
+        self.statuses.insert(loader, status);
     }
 
     pub fn downloads_json(&self) -> Value {
