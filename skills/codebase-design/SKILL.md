@@ -1,6 +1,6 @@
 ---
 name: codebase-design
-description: Shared vocabulary for designing deep modules. Use when the task is to design or improve a module's interface, find deepening opportunities, decide where a seam goes, make code more testable or AI-navigable, or when another skill needs the deep-module vocabulary.
+description: "Load before you add a module, trait or public interface, split a file, move a seam, or when a test must mock internals. Skip it and you add a shallow interface that each caller must change later."
 ---
 
 # Codebase Design

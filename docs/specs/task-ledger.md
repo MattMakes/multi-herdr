@@ -132,6 +132,7 @@ answer.
 | `watchdog_checkin_at` | TEXT NULL | the watchdog's own heartbeat (section 10) |
 | `status` | TEXT | `active`, `done`, `abandoned` |
 | `started_at`, `ended_at` | TEXT | audit |
+| `title` | TEXT NULL | `run new --title`: the title of the run's pull request (5.5). Added by schema v11. |
 | `default_check` | TEXT NULL | `run new --check`: the check of every task that names none (5.5) |
 | `pr_declined_reason` | TEXT NULL | `run close --pr-declined "<reason>"` |
 | `orchestrator_stopped_at` | TEXT NULL | a deliberate stop (`horch fleet stop`, `run close`): no respawn after it. An orchestrator launch clears it. |
@@ -173,6 +174,7 @@ contract; the row is the routing and state around it.
 | `attempts` | INTEGER | how many `workers` rows have claimed it. Starts 0. |
 | `current_worker_id` | TEXT NULL FK | the worker that holds it now |
 | `summary` | TEXT NULL | the final `done` summary of the attempt that finished it |
+| `skills` | TEXT | JSON array of 0 to 3 skill ids from the ticket's `**Skills:**` line or `add --skill`. The claim prints them as `LOAD FIRST`, and the skill bundle of the spawned worker holds them. Default `[]`. Added by schema v10. |
 | `created_at`, `updated_at`, `finished_at` | TEXT | audit |
 
 `tasks.status`:
@@ -548,6 +550,30 @@ so `ledger show` explains a reap.
 The watchdog tells the orchestrator only when a verdict changes, so a
 healthy fleet makes no noise.
 
+**Orchestrator heartbeat** (`taskledger::orchestrator_heartbeat`). When
+work stands still, the watchdog sends the orchestrator 1 line,
+`[horch] NOTE: heartbeat: ...`, with the lists that are not empty:
+
+- `stalled`: a live worker with no claim, progress note or transcript write
+  for 600 s. A worker that waits or lands is not in the list.
+- `startable`: a task that can start and has no worker on its way.
+- `landing`: each task in `landing`, with its age.
+- `operator`: a held task, a parked worktree with no decision, an open
+  question.
+
+Its rules:
+
+- `HORCH_HEARTBEAT_SECS` sets the period in seconds. The default is 600. 0
+  turns the heartbeat off. A value that is not a number of 0 or more gives
+  the default.
+- The first pass of a watchdog only starts the period.
+- The same names in the same lists repeat after 1800 s at the earliest.
+- Nothing is sent while the orchestrator pane is `working`.
+- The line has at most 600 characters.
+- It uses the outbox with `event = held` and a subject that starts with
+  `heartbeat:`. It is not durable mail: each pass deletes the rows that it
+  could not deliver, and an undelivered line does not count as sent.
+
 ### 5.4 Reap and replace a dead worker
 
 `horch ledger reap <worker>` (the watchdog runs it on `dead`; the
@@ -683,14 +709,27 @@ without a flag, 1 line on stderr says why.
    fails with the command and the bound, and the next `finish` runs it again.
 6. **pr** - makes sure the run's PR exists (creates it from `run_branch`
    into `base_branch` if `runs.pr_number` is empty) and updates its
-   description: 1 section per task between markers
-   `<!-- horch:task T-<n> -->`, holding the title, the subjects of the
-   task's own commits, the files they touch (folded), who landed it at
-   which commit, the verdicts of the sweeps that ran, and "Closes #<n>"
-   when `issue_url` is set. The task's own commits are those of
-   `landed_commit` that neither `base_branch` nor an earlier land of the
-   run holds. A task with no commit of its own (a gate task) gets no
-   section, and the step is not applicable. Updates run under the landing
+   description. The PR title is `runs.title`, else the title of the first
+   task whose pr step creates the PR; horch never changes it after that.
+   Horch removes task ids and private paths from a title. The body starts
+   with `## What changes`, `## Why` and `## Gotchas`, made once from the
+   note of that task; `ship-run` writes them again from the full diff.
+   Then it has 1 section per task between markers
+   `<!-- horch:task T-<n> -->`, holding the title, the 3 parts of the
+   worker's PR note, each code-sweep waiver under its gotchas, and
+   "Closes #<n>" when `issue_url` is set. A new section goes after the last
+   section, so it stays inside a `<details>` block that holds them. The
+   worker gives the note with `horch ledger pr-note <file>`; horch keeps it
+   in `<evidence>/<task>/pr-note.json`. The step fails when a task with its
+   own commits has no note, or when the note has an empty part, a path
+   under `/Users/` or `/home/`, an HTML comment, a task id or the name of a
+   worker of the run. A task that only repairs an earlier task runs
+   `horch ledger pr-note --no-section "<reason>"`: an event records the
+   reason and the body stays as it is. That is refused while the run has no
+   PR, and for a task with a code-sweep waiver. The task's own commits are
+   those of `landed_commit` that neither `base_branch` nor an earlier land
+   of the run holds. A task with no commit of its own (a gate task) needs
+   no note, and the step is not applicable. Updates run under the landing
    lock, so 2 workers never overwrite each other's section. Passes when
    the PR's head contains `landed_commit`.
 7. **cleanup** - removes the worktree only when no work can be lost. All of
@@ -735,8 +774,13 @@ pathspec commit plus push, and `cleanup` is `not_applicable`.
 
 - `ledger done` writes `tasks.summary`, `status = done`, `finished_at`;
   `workers.summary`, `status = done`; an `events` row; then tells the
-  orchestrator `[<role>] DONE: ...` as today. `horch worker` then closes
-  its exact pane.
+  orchestrator `[<role>] DONE: ...` as today.
+- `horch done` then starts a detached, hidden `horch close-pane <pane>`,
+  prints that the pane closes in 2 s, and exits 0. The child waits until
+  the `horch done` process ends (end of file on its stdin), waits 2 s, and
+  closes the exact pane. If the child cannot start, `horch done` closes the
+  pane at once. A late close that fails writes a `stops` row with
+  `requested_by = self` and `result = error`.
 - `horch ledger status` prints each task with its state, worker and age,
   and exits 0 only when the run is settled: every task is `done` or
   `cancelled`, no task is parked, and every worktree is `cleaned`,
@@ -770,9 +814,10 @@ All under `horch ledger`. `--json` on every read command.
 | `worktree scratch <name>` | worker | a recorded throwaway worktree that never lands (added after v0.3.0) |
 | `worktree drop <name> --reason "<why>" [--keep-branch]` | worker | drop a clean worktree that will not land (added after v0.3.0) |
 | `finish` | worker | run the finish pipeline from the first step not passed (5.5) |
+| `pr-note <file>`, `pr-note --no-section "<reason>"` | worker | give the text of the task's PR section, or the reason that it has none (5.5) |
 | `steps [<task>]` | anyone | the finish steps of a task with their evidence |
 | `add-map <MAP.md> [--dry-run] [--again]` | orchestrator | queue every ticket of a ticket map (5.5a); `--dry-run` checks and writes nothing |
-| `run new <slug> [--check "<cmd>"]` | orchestrator | create the run and its run branch from the main branch; `--check` sets `default_check` |
+| `run new <slug> [--title "<text>"] [--check "<cmd>"]` | orchestrator | create the run and its run branch from the main branch; `--title` sets the PR title, `--check` sets `default_check` |
 | `run gate [--check "<cmd>"]` | orchestrator | run the whole-run check on the run-branch tip (added by trace-fixes) |
 | `run close [--pr-declined "<reason>"\|--abandon "<reason>"]`, `run list` | orchestrator | close a settled, gated run with a merged or declined PR; list the project's runs (added after v0.3.0) |
 | `unblock <task> --from <task>` | orchestrator | drop 1 dependency (added after v0.3.0) |

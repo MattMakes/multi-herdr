@@ -1,17 +1,6 @@
 ---
 name: godot-fleet-game-dev
-description: >-
-  Habits that let many agent sessions build one Godot game at the same time without
-  breaking each other: one git worktree per plan unit, a fresh import, a baseline, small
-  committed steps, merges of a moving base, a finish gate, and a clean land. It also covers
-  the shared-machine rules (a slot runner for headless Godot, mkdir locks for the window,
-  the timing machine and the main checkout), scope questions, dependency waits, compaction
-  handoffs, long runs, the steward who lands branches, the balance lead, and the owner who
-  decides gameplay changes. Use it whenever a fleet, an orchestrator, a worker, a steward
-  or several parallel agents work on a game repo, or someone asks how to split a feature
-  into parallel units, why a worktree fails its tests after a merge, how to land a branch
-  safely, how to stop agents from overloading one machine, or how a worker should wait or
-  ask, even if nobody says "fleet".
+description: "Load before you start a Godot ticket in a fresh worktree, merge a moved base, land a branch, or run Godot beside other workers. Use it on `Identifier not declared` after a merge. Skip it and a stale import cache fails your suite."
 ---
 
 # Fleet Game Dev

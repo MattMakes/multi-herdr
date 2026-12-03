@@ -143,7 +143,7 @@ fn g56_facts_reach_claim_and_launch_context_and_are_project_scoped() {
     let claim = worker_ok(&h, &w, &["ledger", "claim"]);
     assert!(claim.contains("Use BSD sed"), "{claim}");
     let r = Roster::builtin().unwrap();
-    let host = horch_core::project_notes::host_line();
+    let host = horch_core::project_notes::host_line(None);
     let display = horch_core::project_notes::display(&h.state, &h.project).unwrap();
     let p = prompts::worker_prompt_with_context(
         &r,
@@ -584,7 +584,7 @@ fn g58_claude_workers_share_read_only_preapprovals() {
             names.push(name);
         }
     }
-    assert_eq!(names.len(), 94);
+    assert_eq!(names.len(), 97);
     assert!(names.contains(&"sound-engineer"), "{names:?}");
     assert!(!names.contains(&"audio-reviewer"), "{names:?}");
     for pattern in expected {

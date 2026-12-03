@@ -1,6 +1,6 @@
 ---
 name: code-analysis
-description: Use when assessing changed code for complexity, maintainability, or configured static-analysis violations.
+description: "Use when complexity-sweep or `horch ledger complexity` names a function, an analyzer reports a threshold violation, or a brief asks you to assess complexity. Load before you refactor. Skip it and the next sweep fails on the same function."
 ---
 
 # Code Analysis

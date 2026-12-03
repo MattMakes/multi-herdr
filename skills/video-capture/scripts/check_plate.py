@@ -195,13 +195,18 @@ def stream_checks(info, meta, scene, path):
     ]
 
 
+def frozen_checks(path, frozen):
+    if not has_sidecar(path):
+        return []
+    return [(frozen["frames"] <= 1, f"G5 frozen run starts at {frozen['start_sec']} s and lasts "
+                                    f"{frozen['length_sec']} s ({frozen['frames']} frames)")]
+
+
 def picture_checks(path, frozen):
     y = luma(path)
     return [
         (int(y.get("YMAX", 0)) - int(y.get("YMIN", 0)) >= 24, f"G3 frame 0 is blank: {y}"),
-        (frozen["frames"] <= 1, f"G5 frozen run starts at {frozen['start_sec']} s and lasts "
-                                f"{frozen['length_sec']} s ({frozen['frames']} frames)"),
-    ]
+    ] + frozen_checks(path, frozen)
 
 
 def load_scene(sid):
@@ -234,12 +239,13 @@ def gate(sid, zoom_plan=()):
 CASES = [
     {"id": "pass-1x", "source": "testsrc2=size=320x180:rate=60", "seconds": 1.0, "width": 320, "want": []},
     {"id": "pass-2x", "source": "testsrc2=size=640x360:rate=60", "seconds": 1.0, "width": 640, "want": []},
-    {"id": "blank", "source": "color=c=black:size=320x180:rate=60", "seconds": 1.0, "width": 320, "want": ["G3", "G5"]},
+    {"id": "blank", "source": "color=c=black:size=320x180:rate=60", "seconds": 1.0, "width": 320, "plate": True, "want": ["G3", "G5"]},
     {"id": "short", "source": "testsrc2=size=320x180:rate=60", "seconds": 0.5, "width": 320, "want": ["G2"]},
     {"id": "rate", "source": "testsrc2=size=320x180:rate=30", "seconds": 1.0, "width": 320, "want": ["G1 rate"]},
     {"id": "size", "source": "testsrc2=size=480x270:rate=60", "seconds": 1.0, "width": 480, "want": ["G1 size"]},
     {"id": "freeze-pass", "source": "testsrc2=size=320x180:rate=60", "seconds": 1.0, "width": 320, "want": []},
-    {"id": "freeze-fail", "source": "testsrc2=size=320x180:rate=60,trim=end_frame=1,tpad=stop_mode=clone:stop_duration=1", "seconds": 1.0, "width": 320, "want": ["G5"]},
+    {"id": "freeze-fail", "source": "testsrc2=size=320x180:rate=60,trim=end_frame=1,tpad=stop_mode=clone:stop_duration=1", "seconds": 1.0, "width": 320, "plate": True, "want": ["G5"]},
+    {"id": "freeze-no-sidecar", "source": "testsrc2=size=320x180:rate=60,trim=end_frame=1,tpad=stop_mode=clone:stop_duration=1", "seconds": 1.0, "width": 320, "want": []},
     {"id": "sidecar-pass", "source": "testsrc2=size=320x180:rate=60", "seconds": 1.0, "width": 320, "plate": True, "want": []},
     {"id": "sidecar-fail", "source": "testsrc2=size=320x180:rate=60", "seconds": 1.0, "width": 320, "plate": True, "bad_sidecar": True, "want": ["G6 sidecar fields", "G6 sidecar fps", "G6 sidecar frame_count", "G6 sidecar timers_forced"]},
     {"id": "render-scale-fail", "source": "testsrc2=size=320x180:rate=60", "seconds": 1.0, "width": 320, "plate": True, "render_scale": 0.5, "want": ["G6 sidecar render_scale must"]},

@@ -24,16 +24,9 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills:
-  - check
-  - debug
-  - blender-core
-  - blender-asset-qa
-  - blender-game-optimization
-  - blender-scene-setup
-  - blender-lighting-lookdev
+skills: [blender-core, blender-asset-qa, blender-game-optimization]
 # Named by name only: the skills of the work it checks.
-available_skills: [blender-3d-print, blender-export-pipelines, blender-retopology-uv, blender-character-rigging, blender-animation]
+available_skills: [blender-scene-setup, blender-lighting-lookdev, blender-export-pipelines, blender-retopology-uv, blender-character-rigging, blender-3d-print, blender-animation, check, debug]
 # blender: the ahujasid server (github.com/ahujasid/mcp-for-blender, MIT),
 # hardened (decision D1 of ai_docs/plans/blender-teammates/decisions.md):
 # - pinned by commit 992233bb (v2.2.6, 2026-10-29), Python 3.12, its 2 direct

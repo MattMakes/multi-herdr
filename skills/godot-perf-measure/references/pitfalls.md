@@ -2,8 +2,8 @@
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| Frame time sits at 8.33 ms (or 16.67 ms) with vsync "off". | Saved user settings force vsync on, or the fps cap is on. | Vsync off and `--max-fps 0` in a scratch settings file for each run. |
-| Every GPU timer reads 0. | The driver gives no GPU timestamps (for example Metal). | Use another driver, or compare wall time and render CPU time. |
+| Frame time sits at 8.33 ms (or 16.67 ms) with vsync "off". | Game code (saved user settings) or the driver turns vsync on, or the fps cap is on. | `--disable-vsync`, `--max-fps 0` and a scratch settings file for each run; check the driver settings. |
+| Every GPU timer reads 0. | The driver gives no GPU timestamps on this device. | Detect it at run time, report it, and compare wall time and render CPU time. |
 | Render time is tiny next to the frame (for example 0.15 ms against 1.65 ms). | The measure reads only the root viewport. | Sum every SubViewport. |
 | Numbers jump when you switch apps. | The OS throttles a background window. | Run in the foreground. |
 | Memory and object counts grow in headless runs only. | Headless uses a dummy renderer. | Measure memory and render cost in a window. |

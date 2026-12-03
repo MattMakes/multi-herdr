@@ -683,7 +683,7 @@ mod tests {
             .into_iter()
             .filter(|s| s != "tdd")
             .collect();
-        assert!(backend_unused.contains(&"security-review".to_string()));
+        assert!(backend_unused.contains(&"api-contracts".to_string()));
         assert_eq!(backend.expected_unused, backend_unused);
         let reviewer = &report.rows[1];
         let reviewer_unused: Vec<String> = expected_skills(Some(&roster), "codex-reviewer")

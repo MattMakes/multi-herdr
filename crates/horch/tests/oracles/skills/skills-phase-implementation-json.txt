@@ -1,13 +1,13 @@
 {
   "estimate_note": "Names and descriptions only; bytes/4 estimate excludes harness wrappers, paths, ambient skills and tools. Full bodies load on demand.",
-  "metadata_bytes": 468,
-  "metadata_tokens_estimate": 117,
+  "metadata_bytes": 795,
+  "metadata_tokens_estimate": 199,
   "phase": "implementation",
   "skills": [
     {
-      "description": "Use when implementing an existing plan or resuming its unfinished tasks.",
+      "description": "Load before your first edit for a plan or ticket with numbered steps, and when you resume PRIOR WORK or half-done tasks. Skip it and you build on an unverified checkmark or miss a step.",
       "name": "execute",
-      "skill_file_bytes": 2733
+      "skill_file_bytes": 2848
     },
     {
       "description": "Use when adding or changing behavior that needs a regression test, before implementing the change.",
@@ -15,14 +15,14 @@
       "skill_file_bytes": 2701
     },
     {
-      "description": "Use when a test, build, runtime behavior, or integration fails unexpectedly and the cause is unknown.",
+      "description": "Use when a test, build, command or run fails and you do not know why, a failure is intermittent, or your first fix did not work. Load before you edit code for it. Skip it and you patch a symptom.",
       "name": "debug",
-      "skill_file_bytes": 2638
+      "skill_file_bytes": 2734
     },
     {
-      "description": "Use when verifying completed implementation against its plan, requirements, tests, and build.",
+      "description": "Load before you write DONE, say that work is complete, or run `horch ledger finish`, and when a brief asks you to verify an implementation against its plan. Skip it and a missed step comes back as a failed review.",
       "name": "check",
-      "skill_file_bytes": 2590
+      "skill_file_bytes": 2712
     },
     {
       "description": "Use when work must transfer to another worker or continue after context loss.",

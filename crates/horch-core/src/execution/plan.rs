@@ -11,6 +11,7 @@ use crate::execution::model::{
 use crate::execution::store::{to_execution, PANE_CLOSED};
 use crate::harness::HarnessKind;
 use crate::ids::{ExecutionId, IdError, RoleName, SessionId, WorkerId, WorkspaceId};
+use crate::roster::models::resolve_codex_model;
 use crate::roster::validation::model_agent_problem;
 use crate::roster::{effort_problem, ModelSource, Phase, Roster, Teammate};
 use crate::routing::decision::{self, Decision, RoutingDecision, RoutingMode, RoutingProvenance};
@@ -131,6 +132,7 @@ fn fresh_session(agent: HarnessKind, minted: &SessionId) -> SessionMode {
 struct Draft {
     teammate: Teammate,
     model: String,
+    model_alias: Option<String>,
     model_source: ModelSource,
     session: SessionMode,
     via: Option<String>,
@@ -216,9 +218,10 @@ fn resume_teammate(
     if record.effort.is_some() {
         teammate.effort = record.effort.clone();
     }
-    if record.model_override {
+    if !record.model.is_empty() {
         teammate.model = Some(record.model.clone());
-    } else {
+    }
+    if !record.model_override {
         Roster::is_spawnable(&teammate).map_err(unspawnable)?;
     }
     Ok(teammate)
@@ -233,8 +236,13 @@ fn draft_resume(key: &str, req: &SpawnRequest, inputs: &PlanInputs) -> Result<Dr
     let teammate = resume_teammate(record, req, inputs.roster)?;
     let routing = resume_routing(record, inputs.roster)?;
     let resumed = to_execution(record).map_err(|e| refusal(record, e.to_string()))?;
+    let alias_name = record.via.as_deref().unwrap_or(&record.tier);
     Ok(Draft {
         model: record.model.clone(),
+        model_alias: (!record.model_override)
+            .then(|| inputs.roster.model_alias(alias_name))
+            .flatten()
+            .map(str::to_string),
         model_source: if record.model_override {
             ModelSource::Operator
         } else {
@@ -249,21 +257,37 @@ fn draft_resume(key: &str, req: &SpawnRequest, inputs: &PlanInputs) -> Result<Dr
     })
 }
 
-fn apply_model(teammate: &mut Teammate, req: &SpawnRequest) -> Result<ModelSource, PlanError> {
+fn resolved_model(agent: HarnessKind, model: &str, roster: &Roster) -> String {
+    if agent != HarnessKind::Codex {
+        return model.to_string();
+    }
+    roster
+        .teammates
+        .values()
+        .filter(|t| t.agent == agent && roster.model_alias(&t.name) == Some(model))
+        .find_map(|t| t.model.clone())
+        .unwrap_or_else(|| resolve_codex_model(model, Err("no teammate names the family")))
+}
+
+fn apply_model(
+    teammate: &mut Teammate,
+    req: &SpawnRequest,
+    roster: &Roster,
+) -> Result<ModelSource, PlanError> {
     let Some(model) = &req.model else {
         return Ok(ModelSource::Teammate);
     };
     if let Some(why) = model_agent_problem(teammate.agent, model) {
         return Err(PlanError::BadModel(format!("{}: {why}", teammate.name)));
     }
-    teammate.model = Some(model.clone());
+    teammate.model = Some(resolved_model(teammate.agent, model, roster));
     Ok(ModelSource::Operator)
 }
 
 fn draft_fresh(name: &str, req: &SpawnRequest, inputs: &PlanInputs) -> Result<Draft, PlanError> {
     let mut teammate = require(inputs.roster, name)?.clone();
     teammate.phase = resolve_phase(req.phase, None, teammate.phase);
-    let model_source = apply_model(&mut teammate, req)?;
+    let model_source = apply_model(&mut teammate, req, inputs.roster)?;
     if model_source == ModelSource::Teammate {
         Roster::is_spawnable(&teammate).map_err(unspawnable)?;
     }
@@ -273,6 +297,10 @@ fn draft_fresh(name: &str, req: &SpawnRequest, inputs: &PlanInputs) -> Result<Dr
     }
     Ok(Draft {
         model: teammate.model.clone().unwrap_or_default(),
+        model_alias: (model_source == ModelSource::Teammate)
+            .then(|| inputs.roster.model_alias(name))
+            .flatten()
+            .map(str::to_string),
         model_source,
         session: fresh_session(teammate.agent, &inputs.ids.session),
         teammate,
@@ -316,6 +344,7 @@ fn gate(
                     PlanError::UnknownTeammate(format!("fallback '{via}' vanished from the roster"))
                 })?;
             draft.model = merged.model.clone().unwrap_or_default();
+            draft.model_alias = roster.model_alias(via).map(str::to_string);
             draft.session = fresh_session(merged.agent, &inputs.ids.session);
             draft.teammate = merged;
             draft.via = Some(via.clone());
@@ -475,6 +504,7 @@ pub fn plan_launch(req: &SpawnRequest, inputs: &PlanInputs) -> Result<ExecutionP
         launch: LaunchPlan {
             teammate: draft.teammate,
             model: draft.model,
+            model_alias: draft.model_alias,
             session: draft.session,
             task: req.task.clone(),
         },
@@ -584,6 +614,80 @@ mod tests {
             err.contains("horch ledger legacy done r1 \"pane closed without horch done\""),
             "{err}"
         );
+    }
+
+    fn plan_with(
+        roster: &Roster,
+        req: &SpawnRequest,
+        existing: Option<&LedgerRecordV1>,
+    ) -> ExecutionPlan {
+        let skills = bundled_skills();
+        let ids = MintedIds {
+            execution: ExecutionId::new("e1").unwrap(),
+            session: SessionId::new("s9").unwrap(),
+        };
+        let inputs = PlanInputs {
+            roster,
+            skills: &skills,
+            gate: None,
+            existing,
+            now: crate::clock::parse("2026-10-04T00:00:00Z").unwrap(),
+            ids: &ids,
+            project: Path::new("/work/alpha"),
+        };
+        plan_launch(req, &inputs).unwrap()
+    }
+
+    fn roster_with_sol(slug: &str) -> Roster {
+        let mut roster = Roster::builtin().unwrap();
+        roster.resolve_codex_models(Path::new("missing-codex"));
+        let seats: Vec<Teammate> = roster
+            .teammates
+            .values()
+            .filter(|t| roster.model_alias(&t.name) == Some("sol"))
+            .cloned()
+            .collect();
+        for mut seat in seats {
+            seat.model = Some(slug.into());
+            roster.insert_for_test(seat);
+        }
+        roster
+    }
+
+    #[test]
+    fn a_resume_launches_the_recorded_model_and_not_the_newest_one() {
+        let record = LedgerRecordV1 {
+            record_id: "r1".into(),
+            session_id: Some("s1".into()),
+            tier: "codex-sol".into(),
+            agent: "codex".into(),
+            model: "gpt-6.1-sol".into(),
+            role: "codex-sol-1".into(),
+            status: "done".into(),
+            ..LedgerRecordV1::default()
+        };
+        let mut req = SpawnRequest::worker(None, "");
+        req.resume = Some("r1".into());
+        let plan = plan_with(&roster_with_sol("gpt-9-sol"), &req, Some(&record));
+        assert_eq!(plan.launch.model, "gpt-6.1-sol");
+        assert_eq!(plan.launch.teammate.model.as_deref(), Some("gpt-6.1-sol"));
+    }
+
+    #[test]
+    fn an_operator_family_is_stored_as_the_resolved_slug() {
+        for (asked, stored) in [
+            ("sol", "gpt-9-sol"),
+            ("terra", "gpt-6.1-terra"),
+            ("gpt-6.1-sol", "gpt-6.1-sol"),
+        ] {
+            let mut req = SpawnRequest::worker(Some("codex-sol".parse().unwrap()), "build");
+            req.pinned = true;
+            req.model = Some(asked.into());
+            let plan = plan_with(&roster_with_sol("gpt-9-sol"), &req, None);
+            assert_eq!(plan.launch.model, stored, "{asked}");
+            assert_eq!(plan.launch.teammate.model.as_deref(), Some(stored));
+            assert!(plan.execution.model_override, "{asked}");
+        }
     }
 
     #[test]

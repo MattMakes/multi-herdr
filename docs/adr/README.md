@@ -49,6 +49,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0026](0026-horch-reads-codex-config-with-a-line-scanner-and-profile-files.md) horch reads the codex config with a line scanner and profile files
 - [0027](0027-the-state-root-is-a-codex-panes-one-extra-writable-root.md) The state root is a codex pane's 1 extra writable root
 - [0028](0028-windows-codex-fleet-rules-go-in-the-shared-rules-file.md) On Windows the codex fleet rules go in the shared rules file
+- [0196](0196-codex-teammates-name-a-model-family.md) Codex teammates name a model family; horch resolves the newest listed version
 
 ## Harness: launch and the other agent CLIs
 
@@ -115,6 +116,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0077](0077-run-cost-is-read-from-harness-transcripts-by-session-id.md) Run cost is read from harness transcripts by session id
 - [0078](0078-teammate-skills-resolve-from-a-validated-digest-pinned-catalog.md) Teammate skills resolve from a validated, digest-pinned catalog
 - [0079](0079-the-sweep-removes-state-only-when-its-owner-is-provably-gone.md) The sweep removes state only when its owner is provably gone
+- [0195](0195-code-and-comment-sweeps-adapt-to-project-languages.md) Code and comment sweeps adapt to project languages
 
 ## Task ledger
 

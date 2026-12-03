@@ -13,7 +13,7 @@ Write 3 short paragraphs and keep them in your notes. The review compares the pa
 ## 2. One review round
 
 1. **Serve the page.** Use the project's dev server, or a static server for a single file (for example `python3 -m http.server 8000` in the page folder). Static `file://` URLs are acceptable if fonts and scripts load.
-2. **Capture screenshots.** Use a browser tool if the harness has one, or a headless browser that the project already uses (for example an existing Playwright setup). Capture:
+2. **Capture screenshots.** Use a browser tool if the harness has one, or a headless browser that the project already uses (for example an existing Playwright setup). In a local Playwright script, when `horch` is on your PATH, get the WebSocket URL from `horch browser endpoint`, attach with `chromium.connectOverCDP(wsUrl)`, and call `browser.newContext({ viewport, reducedMotion: "reduce" })` for each width. Close only your context with `await context.close()`. Never call `browser.close()` on the shared Chrome. Use `chromium.launch()` only when `horch` is absent. See `skills/ui-redesign/references/evidence.md` for a full snippet. Capture:
    - full page at 390 x 844, 768 x 1024 and 1440 x 900;
    - the first viewport only at each of the 3 widths (the fold check);
    - name them `review/r<round>-<width>.png` and `review/r<round>-<width>-fold.png` next to the page, or where the brief says.

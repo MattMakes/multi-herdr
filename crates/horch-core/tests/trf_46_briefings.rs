@@ -132,3 +132,24 @@ fn instructed_ids(text: &str) -> Vec<&str> {
         .flat_map(|(ids, _)| ids.split(", ").map(str::trim))
         .collect()
 }
+
+#[test]
+fn the_orchestrator_texts_describe_the_heartbeat_and_the_absent_operator() {
+    let mut texts = orchestrators(&roster());
+    texts.push((
+        "skills/orchestrate/SKILL.md".into(),
+        repo_file("skills/orchestrate/SKILL.md"),
+    ));
+    for (name, text) in &texts {
+        for want in [
+            "heartbeat each 10 minutes",
+            "horch peek",
+            "horch ledger steps",
+            "When the operator is absent",
+            "a product direction with no recommendation",
+            "End each turn with the counts: done, running, queued, not started.",
+        ] {
+            assert!(text.contains(want), "{name} does not say {want:?}");
+        }
+    }
+}

@@ -27,17 +27,9 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills:
-  - godot-library
-  - godot-version-migration
-  - godot-dimension-port
-  - godot-multiplayer-basics
-  - godot-mobile-development
-  - godot-gdscript-advanced
-  - godot-build-verify
-  - godot-scene-files
+skills: [godot-library, godot-build-verify, godot-version-migration]
 # Named by name only: related skills.
-available_skills: [godot-export-pipeline, godot-testing, godot-input-handling, godot-language-choice]
+available_skills: [godot-language-choice, godot-scene-files, godot-dimension-port, godot-mobile-development, godot-multiplayer-basics, godot-gdscript-advanced, godot-export-pipeline, godot-testing, godot-input-handling]
 # A C# project (a *.csproj next to project.godot) adds the C# skills to this
 # builder (GW11, roster/offer.rs project_skills). godot-csharp-engineer owns
 # interop, .NET builds and source-generator problems.

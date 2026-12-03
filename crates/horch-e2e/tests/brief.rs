@@ -93,3 +93,39 @@ fn arc_07_e2e_bin_overrides_reach_worker() {
     assert!(!keys.iter().any(|k| k == "ANTHROPIC_API_KEY"), "{keys:?}");
     assert_eq!(claude["violations"], serde_json::json!([]), "{claude}");
 }
+
+fn briefing_of_a_worker_with_shell(name: &str, shell: &str) -> String {
+    let mut h = Harness::new(name);
+    let quota = fixtures().join("quota/all-ok.json");
+    h.set("HORCH_QUOTA_FILE", quota.to_string_lossy());
+    h.set("HORCH_WORKSPACE_ID", "w1");
+    h.set("SHELL", shell);
+    let mut create = std::process::Command::new(h.bin.join("herdr"));
+    h.seal(&mut create);
+    let created = create
+        .args(["workspace", "create", "--label", name])
+        .output()
+        .unwrap();
+    assert!(created.status.success(), "{}", text(&created));
+    let out = h.run(&["spawn", "sonnet", "--from-pane", "w1:p1", "--no-tile"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let mut worker = h.horch(&["worker", "sonnet-1"]);
+    worker.env("HERDR_PANE_ID", String::from_utf8_lossy(&out.stdout).trim());
+    let out = worker.output().unwrap();
+    assert!(out.status.success(), "{}", text(&out));
+    let claude = h
+        .calls_of("claude")
+        .into_iter()
+        .last()
+        .expect("the worker launched claude");
+    claude["argv"].to_string()
+}
+
+#[test]
+fn the_briefing_of_a_zsh_worker_states_the_zsh_facts() {
+    let zsh = briefing_of_a_worker_with_shell("briefzsh", "/bin/zsh");
+    assert!(zsh.contains("zsh: quote a word"), "{zsh}");
+    let bash = briefing_of_a_worker_with_shell("briefbash", "/bin/bash");
+    assert!(bash.contains("== Project knowledge =="), "{bash}");
+    assert!(!bash.contains("zsh: quote a word"), "{bash}");
+}

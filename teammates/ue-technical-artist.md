@@ -24,16 +24,9 @@ compact_window: 200000
 compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
-skills:
-  - ue-materials-rendering
-  - ue-niagara-effects
-  - ue-audio-system
-  - ue-sequencer-cinematics
-  - ue-procedural-generation
-  - ue-build-verify
-  - ue-editor-scripting
+skills: [ue-materials-rendering, ue-niagara-effects, ue-build-verify]
 # Named by name only: the skills this one's skills point to most.
-available_skills: [ue-actor-component-architecture, ue-data-assets-tables, ue-animation-system]
+available_skills: [ue-audio-system, ue-sequencer-cinematics, ue-procedural-generation, ue-editor-scripting, ue-data-assets-tables, ue-animation-system, ue-actor-component-architecture]
 # No MCP servers: the engine headers, not a docs server, are the API source.
 mcp_servers: {}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
