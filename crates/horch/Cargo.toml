@@ -25,6 +25,7 @@ ratatui = { version = "0.29", default-features = false, features = ["crossterm"]
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 sha2 = "0.10"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+tiny_http = { version = "0.12", default-features = false }
 
 [dev-dependencies]
 horch-marketplace.workspace = true

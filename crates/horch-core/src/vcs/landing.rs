@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use crate::fsx::{self, DirLock, PRIVATE_FILE};
+use crate::vcs::outside_root;
 
 const LOCK_STALE_AFTER: Duration = Duration::from_secs(60 * 60);
 const LOCK_TIMEOUT: Duration = Duration::from_secs(30);
@@ -535,7 +536,10 @@ impl Landing {
         Ok(self
             .worktrees(&repo.top)?
             .into_iter()
-            .filter(|worktree| worktree.path != repo.top && worktree.path.starts_with(&root))
+            .filter(|worktree| worktree.path != repo.top)
+            .filter(|worktree| {
+                worktree.path.starts_with(&root) || outside_root::name(&worktree.path).is_some()
+            })
             .collect())
     }
 
@@ -1647,6 +1651,25 @@ mod tests {
         let found = fixture.landing.unregistered(&fixture.repo).unwrap();
         assert!(found.is_empty(), "entries: {:?}", found.entries);
         assert!(found.skipped.is_empty(), "skipped: {:?}", found.skipped);
+    }
+
+    #[test]
+    fn unregistered_lists_a_worktree_in_the_root_of_a_pane() {
+        let fixture = Fixture::new();
+        let path = fixture._temp.path().join("horch-worktrees/0a1b2c3d/raw");
+        let text = path.to_str().unwrap();
+        fixture.git(
+            &fixture.repo,
+            &["worktree", "add", "-b", "raw", text, "main"],
+        );
+        fixture.commit_file(&path, "raw.txt", "raw\n", "raw");
+        let found = fixture.landing.unregistered(&fixture.repo).unwrap();
+        assert_eq!(found.entries.len(), 1);
+        assert_eq!(found.entries[0].path, path.canonicalize().unwrap());
+
+        let recorded = configured_landing(&fixture.state, &fixture.config)
+            .with_recorded_worktrees(vec![path.canonicalize().unwrap()]);
+        assert!(recorded.unregistered(&fixture.repo).unwrap().is_empty());
     }
 
     #[test]

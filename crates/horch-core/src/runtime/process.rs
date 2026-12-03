@@ -184,6 +184,7 @@ pub const PANE_IDENTITY_ENV: &[&str] = &[
     "HC_TERMINAL_ID",
     "HC_SCOPE",
     "HORCH_BACKEND",
+    crate::messaging::broker::ENV,
 ];
 
 fn scrub_pane_identity(cmd: &mut Command, inherited: &dyn super::context::EnvSource) {
@@ -350,7 +351,7 @@ mod tests {
             .collect()
     }
 
-    const PANE_KEYS: [&str; 8] = [
+    const PANE_KEYS: [&str; 9] = [
         "HORCH_ROLE",
         "HORCH_RECORD_ID",
         "HORCH_WORKER_ID",
@@ -359,6 +360,7 @@ mod tests {
         "HC_TERMINAL_ID",
         "HC_SCOPE",
         "HORCH_BACKEND",
+        "HORCH_BROKER_SOCKET",
     ];
 
     #[test]
@@ -411,6 +413,7 @@ mod tests {
             .env("HC_TERMINAL_ID", "t7")
             .env("HC_SCOPE", "sp1")
             .env("HORCH_BACKEND", "hc")
+            .env("HORCH_BROKER_SOCKET", "/state-broker/r-1.sock")
             .output()
             .unwrap();
         let stdout = String::from_utf8_lossy(&out.stdout);
@@ -454,6 +457,7 @@ mod tests {
         inherited = inherited.with("HC_TERMINAL_ID", "t7");
         inherited = inherited.with("HC_SCOPE", "sp1");
         inherited = inherited.with("HORCH_BACKEND", "hc");
+        inherited = inherited.with("HORCH_BROKER_SOCKET", "/state-broker/r-1.sock");
         inherited = inherited.with("TMPDIR", "/state/tmp/sonnet-2");
         let mut cmd = Command::new("true");
         scrub_pane_identity(&mut cmd, &inherited);

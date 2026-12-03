@@ -109,11 +109,7 @@ pub fn summary(a: &Assessment, view: &QuotaView) -> String {
                 .as_ref()
                 .map(|r| format!(", resets {}", quota::short_time(r)))
                 .unwrap_or_default();
-            format!(
-                "{} {}{pace}{resets}",
-                w.label(),
-                quota::pct(w.used_at(view.now))
-            )
+            format!("{} {}{pace}{resets}", w.label(), w.shown_pct(view.now))
         }
         _ => a.reason.clone(),
     }
@@ -122,12 +118,7 @@ pub fn summary(a: &Assessment, view: &QuotaView) -> String {
 fn reason_line(a: &Assessment, view: &QuotaView) -> String {
     match &a.worst {
         Some(w) if a.state != State::Unknown && a.reason.contains('%') => {
-            let mut s = format!(
-                "{} {} {}",
-                a.pool,
-                w.label(),
-                quota::pct(w.used_at(view.now))
-            );
+            let mut s = format!("{} {} {}", a.pool, w.label(), w.shown_pct(view.now));
             if let Some(r) = w.resets_at.as_deref().and_then(crate::clock::parse) {
                 let r = r + chrono::Duration::seconds(30);
                 s.push_str(&format!(", resets {}", r.format("%Y-%m-%dT%H:%MZ")));

@@ -16,7 +16,7 @@ effort: medium
 compact_window: 200000
 compact_at: 300000
 permission_mode: auto
-skills: [motion-gsap, ui-taste]
+skills: [motion-gsap, ui-taste, web-platform-guides]
 inherit_plugins: false
 
 # Playwright drives the page and takes the screenshots; chrome-devtools

@@ -133,3 +133,36 @@ Code: `horch_core::execution::records::SessionLedger`. Read by
 `horch spawn`, `horch note` and `horch done`. `horch ledger import` copies
 it into the task ledger.
 _Avoid_: ledger (alone), execution ledger
+
+## Telemetry
+
+**Invocation**:
+1 launch attempt by `horch spawn` or `horch fleet`, recorded as 1 line in
+`<state root>/telemetry/invocations-YYYY-MM.jsonl` with its outcome:
+`spawned`, `substituted`, `refused` or `launch_failed`. A refused attempt
+has no session record, so only the invocation log counts it. Code:
+`horch_core::telemetry::invocations`. Kept 400 days.
+_Avoid_: spawn (for a refused attempt), launch
+
+**Manual override**:
+A use value that the operator sets for 1 pool window with
+`horch quota set <pool> --window <w> --used <v>` or the Set usage dialog of
+the web page. It replaces the probe value until a newer probe reads the
+pool, until its `--resets` time, or, with `--pin`, until
+`horch quota clear`. Stored in `<state root>/telemetry/quota-overrides.json`
+and merged by `horch_core::routing::quota_override::merge_overrides`.
+Output marks it `(manual)`.
+_Avoid_: quota edit, fake usage
+
+**Forced state**:
+A pool state (`ok`, `tight` or `exhausted`) that the operator sets with
+`horch quota set <pool> --state <s>` or Mark exhausted on the web page. It
+wins over every measured window. It is a manual override of the pool, not
+of a window, and has the same hold rules.
+_Avoid_: pool lock, block
+
+**Quota history**:
+The append-only log of each change of a pool window or state, from a probe
+or a manual action, in `<state root>/telemetry/quota-history-YYYY-MM.jsonl`.
+The Pools view draws its burn-down charts from it. Kept 400 days.
+_Avoid_: quota log, usage history

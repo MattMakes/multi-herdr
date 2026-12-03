@@ -33,6 +33,8 @@ gsap.registerPlugin(Flip, SplitText);
 
 Revert or kill plugin instances on unmount (`split.revert()`, `draggable.kill()`, `observer.kill()`, `smoother.kill()`), or create them inside a context so the context reverts them.
 
+A guide id `<category>/<name>` below is a guide of the skill `web-platform-guides`, in `skills/web-platform-guides/references/<category>.md`. The native form it describes comes before the plugin.
+
 ## ScrollSmoother
 
 ```html
@@ -61,6 +63,8 @@ gsap.to(window, { duration: 0.8, scrollTo: { y: "#pricing", offsetY: 80 } });
 gsap.to(listEl, { duration: 0.5, scrollTo: { x: "max" } });
 ```
 
+For a plain anchor scroll, use native scroll with `scroll-margin-top`, and wait for `scrollend` before work that follows it (`ui-behaviors/scroll-completion-effects`).
+
 `scrollTo` keys: `x`, `y` (number, selector, element or `"max"`), `offsetX`, `offsetY`, `autoKill` (stop when the user scrolls). A bare value scrolls `y`. Remove CSS `scroll-behavior: smooth` from the scroller: it conflicts with ScrollToPlugin. In reduced-motion mode, use `duration: 0` or native `scrollIntoView()`.
 
 ## Observer
@@ -81,11 +85,11 @@ const obs = Observer.create({
 - `type` default is `"wheel,touch,pointer"`. Also `"scroll"`.
 - Direction names follow the pointer or finger movement. Test the paging direction with a wheel and with touch.
 - Callbacks: `onUp`, `onDown`, `onLeft`, `onRight`, `onChange`, `onPress`, `onRelease`, `onDrag`, `onHover`, `onStop`. `self.deltaX`, `self.deltaY`, `self.velocityX`, `self.velocityY`.
-- Observer does not link to scroll position. Use it for full-screen section paging and swipe gestures. A paged section hijacks scroll: give keyboard users the same navigation and disable it in reduced-motion mode.
+- Slides and swipe panels are native scroll snap first (`ui-components/carousel`, `ui-behaviors/swipe-to-reveal`). Observer does not link to scroll position. Use it for full-screen section paging and for gestures that native scroll cannot give. A paged section hijacks scroll: give keyboard users the same navigation and disable it in reduced-motion mode.
 
 ## Flip
 
-Record the state, change the DOM, then animate from the old state.
+For one change of view or layout, use a view transition (`ui-behaviors/same-document-transitions`, `ui-behaviors/group-element-transitions`). Use Flip when the change needs interruption, seek, or a place in a timeline. Record the state, change the DOM, then animate from the old state.
 
 ```javascript
 const state = Flip.getState(".card");          // 1. first
@@ -119,7 +123,7 @@ Give matching elements across states the same `data-flip-id`. `Flip.getState(tar
 
 ```javascript
 gsap.registerPlugin(Draggable, InertiaPlugin);
-Draggable.create(".slider-track", { type: "x", bounds: ".slider", inertia: true, edgeResistance: 0.85,
+Draggable.create(".card-stack .top", { type: "x", bounds: ".card-stack", inertia: true, edgeResistance: 0.85,
   snap: (v) => Math.round(v / 320) * 320 });
 Draggable.create(".knob", { type: "rotation", inertia: true });
 ```
@@ -127,7 +131,8 @@ Draggable.create(".knob", { type: "rotation", inertia: true });
 - `type`: `"x,y"` (default), `"x"`, `"y"`, `"top,left"`, `"top"`, `"left"`, `"rotation"`.
 - `bounds`: element, selector or `{ minX, maxX, minY, maxY }`. `inertia: true` needs InertiaPlugin. `snap` sets where the throw lands.
 - Callbacks: `onPress`, `onDragStart`, `onDrag`, `onDragEnd`, `onRelease`, `onClick`, `onThrowUpdate`, `onThrowComplete`. `this.x`, `this.y`, `this.rotation` inside them.
-- A draggable control also needs a keyboard path (arrow keys or buttons).
+- A row of slides is a native scroller, not a Draggable track (`ui-components/carousel`).
+- A draggable control also needs a keyboard path and a single-pointer path without drag, for example buttons (`ui-behaviors/drag`).
 - `InertiaPlugin.track(el, "x")` tracks velocity; `gsap.to(el, { inertia: { x: "auto" } })` continues it to a stop.
 
 ## SplitText (3.13+ API)
@@ -208,6 +213,8 @@ gsap.to(".dot", { duration: 3, ease: "none",
 `path` accepts a path element, a selector, path data or an array of points; `curviness` (0 straight, 1 default, 2 very curvy) smooths point arrays; `start` and `end` (progress, default 0 and 1) use part of the path, and values outside 0 to 1 wrap around.
 
 ## Ease plugins
+
+A single spring or bounce transition is a CSS `linear()` easing (`ui-behaviors/physics-based-easing`). Use these for eases inside GSAP tweens.
 
 ```javascript
 gsap.registerPlugin(CustomEase, CustomWiggle, CustomBounce);

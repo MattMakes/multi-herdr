@@ -14,6 +14,7 @@ use super::git::Git;
 use super::model::{FindingStatus, TaskStatus, WorkerStatus, WorktreeStatus};
 use super::sql_words::{self, word};
 use super::store::optional;
+use crate::vcs::outside_root;
 
 pub use facts::{Age, Diff, Disk, Uncommitted};
 
@@ -173,9 +174,8 @@ pub fn name_of(root: &Path, path: &Path) -> String {
     let under = std::fs::canonicalize(&under).unwrap_or(under);
     match path.strip_prefix(&under) {
         Ok(rel) if !rel.as_os_str().is_empty() => rel.to_string_lossy().into_owned(),
-        _ => path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
+        _ => outside_root::name(&path)
+            .or_else(|| path.file_name().map(|n| n.to_string_lossy().into_owned()))
             .unwrap_or_default(),
     }
 }
@@ -210,7 +210,8 @@ fn folder_rows(git: &Git, root: &Path, known: &HashSet<PathBuf>) -> Vec<Listed> 
         .into_iter()
         .filter(|l| {
             let p = canonical(&l.path);
-            p.starts_with(&under) && p.exists() && !known.contains(&p)
+            let fleet = p.starts_with(&under) || outside_root::name(&p).is_some();
+            fleet && p.exists() && !known.contains(&p)
         })
         .collect()
 }
@@ -311,7 +312,11 @@ fn folder_row_of(conn: &Connection, root: &Path, l: &Listed, base: &str) -> Resu
     row.branch = l.branch.clone();
     row.findings = findings_of(conn, None, &l.path)?;
     row.age.created_at = facts::created_at(Path::new(&l.path));
-    row.why_parked = Some("a folder under .worktrees/ that no ledger row names".into());
+    let place = match outside_root::name(&canonical(&l.path)) {
+        Some(_) => "in the root of a pane",
+        None => "under .worktrees/",
+    };
+    row.why_parked = Some(format!("a folder {place} that no ledger row names"));
     Ok(row)
 }
 

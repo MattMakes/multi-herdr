@@ -231,6 +231,50 @@ fn delete_writes_a_trash_ref_removes_folder_and_branch_and_restore_works() {
     assert_eq!(git(&path, &["rev-parse", "HEAD"]), tip);
 }
 
+fn outside_feat(w: &World) -> PathBuf {
+    let base = w.rev("main");
+    let path = w.outside_worktree("feat", "feat", &base);
+    commit(&path, "f.txt", "work\n");
+    path
+}
+
+#[test]
+fn a_worktree_in_the_root_of_a_pane_is_archived_and_restored_in_the_worktrees_folder() {
+    let mut w = World::new();
+    let path = outside_feat(&w);
+    let g = w.git.clone();
+
+    let a = decide(&mut w, &g, "0a1b2c3d/feat", "ARCHIVE", "");
+    assert!(a.ok, "{}", a.line());
+    assert!(!path.exists());
+    let archived = "refs/horch/archive/0a1b2c3d/feat";
+    assert_eq!(column(&w, &path, "archive_ref").as_deref(), Some(archived));
+
+    apply::restore(&w.store, &g, &w.root, "0a1b2c3d/feat").unwrap();
+    let restored = w.root.join(".worktrees/0a1b2c3d/feat");
+    assert_eq!(git(&restored, &["branch", "--show-current"]), "feat");
+    assert_eq!(column(&w, &restored, "status").as_deref(), Some("open"));
+    let listed = rows(&w, &g);
+    assert_eq!(listed.len(), 1, "{listed:#?}");
+    assert_eq!(listed[0].origin, "ledger");
+    assert!(listed[0].on_disk);
+}
+
+#[test]
+fn a_worktree_in_the_root_of_a_pane_is_deleted_or_landed() {
+    for (decision, status) in [("DELETE", "trashed"), ("LAND", "cleaned")] {
+        let mut w = World::new();
+        let path = outside_feat(&w);
+        let g = w.git.clone();
+        let a = decide(&mut w, &g, "0a1b2c3d/feat", decision, "");
+        assert!(a.ok, "{}", a.line());
+        assert!(!path.exists());
+        assert_eq!(column(&w, &path, "status").as_deref(), Some(status));
+        assert!(!git(&w.root, &["worktree", "list"]).contains("horch-worktrees"));
+        assert!(rows(&w, &g).is_empty());
+    }
+}
+
 #[test]
 fn gc_keeps_a_trash_ref_at_29_days_and_deletes_it_at_31() {
     let w = World::new();

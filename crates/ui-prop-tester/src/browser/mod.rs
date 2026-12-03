@@ -25,7 +25,7 @@ use crate::driver::{
 
 pub use boundary::{file_url, Boundary, MatchPattern};
 pub use fingerprint::match_recorded_click;
-pub use process::{find_chrome, headless_shell};
+pub use process::{find_chrome, headless_shell, installed_chrome};
 
 use cdp::{Cdp, CdpError};
 use coverage::Coverage;
@@ -731,6 +731,7 @@ impl BrowserDriver {
             "navigation": {
                 "status": self.tracker.navigation_status,
                 "kind": self.tracker.navigation_kind,
+                "not_restored": self.tracker.not_restored(),
             },
             "history": history,
             "console": console,

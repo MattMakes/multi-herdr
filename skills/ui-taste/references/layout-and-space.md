@@ -2,6 +2,8 @@
 
 Generated pages are caught by structure before color: hero, three cards, CTA band, link-farm footer; everything centered; every gap 24 px. Two pages for two briefs must look like two sites, not two color swaps.
 
+A guide id `<category>/<name>` below is a guide of the skill `web-platform-guides`, in `skills/web-platform-guides/references/<category>.md`. For the choice of a layout mode, read `css/css-layout`.
+
 ## Hierarchy
 
 - Each view has one primary element. Size, weight, contrast, and position all point at it. A reader names the primary, secondary, and tertiary items within 2 seconds.
@@ -49,9 +51,9 @@ Choose a density in the design read and hold it:
 - **Vary column widths.** `grid-template-columns: 1.2fr 1fr 0.8fr`, or a 12-column grid with different spans, instead of equal thirds.
 - **Do not repeat a section layout family.** A page with 8 sections uses at least 4 different families (split, grid, list, full-bleed statement, table, quote, sticky stack, marquee). No more than 2 image-text zigzag sections in a row.
 - **Cards only for real objects.** A card is a thing a user can pick, open, or move. Otherwise group with spacing, a rule, or a tinted band. Never a card inside a card.
-- **Bento grids:** exactly as many cells as you have content, no empty cells, varied cell sizes, and at least two cells with real visual variation (an image, a chart, a tint). Use `grid-auto-flow: dense` and check the spans interlock.
+- **Bento grids:** exactly as many cells as you have content, no empty cells, varied cell sizes, and at least two cells with real visual variation (an image, a chart, a tint). Place the cells so the spans interlock in DOM order. `grid-auto-flow: dense` only when no cell is interactive, because focus follows DOM order (`css/css-layout`).
 - **Section heads:** a heading alone is usually enough. A label above it is optional and stacked in the same column. A paragraph under the heading is stacked, at most 65 ch.
-- **Long lists (more than 5 items):** group into 2 or 3 clusters, use cards with a visual each, columns, tabs, or a disclosure, instead of one long divided list.
+- **Long lists (more than 5 items):** group into 2 or 3 clusters, use cards with a visual each, columns, tabs (`ui-components/tabs`), or a `<details>` disclosure (`ui-components/accordion`), instead of one long divided list.
 
 ## Hero
 
@@ -69,27 +71,24 @@ Choose a density in the design read and hold it:
 
 ## Z-index
 
-A named scale; nothing outside it.
+A named scale for layers inside the page; nothing outside it. Modals, menus, tooltips, and toasts are a native `<dialog>` or a popover: they are in the top layer and need no z-index (`css/css-layout`).
 
 ```css
-:root {
-  --z-raised: 10; --z-dropdown: 100; --z-sticky: 200;
-  --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
-}
+:root { --z-raised: 10; --z-sticky: 200; --z-sticky-nav: 300; }
 ```
 
-A second sticky element under a sticky nav uses `top: var(--nav-height)`, not `top: 0`.
+A second sticky element under a sticky nav uses `top: var(--nav-height)`, not `top: 0`. Set `scroll-padding-top` on the scroller to the height of the sticky bars, so they do not cover focus or anchor targets (`ui-atoms/sticky-header-state`).
 
 ## Responsive floor
 
 Every page works at 320, 375, 414, and 768 px, and at 1280 and 1440 px.
 
-- Mobile-first: base styles for the smallest width, `min-width` queries upward, breakpoints in `rem` where the content breaks.
-- `html, body { overflow-x: clip; }` (not `hidden`, which breaks `position: sticky`). This is a safety net; still find the element that overflows.
+- Mobile-first: base styles for the smallest width, `min-width` queries upward, breakpoints in `rem` where the content breaks. Media queries are for the page and user preferences; a component adapts with a container query (`css/responsive-design`, `css/size-aware-styling`).
+- Do not hide or clip page overflow on `html` or `body`. Find and correct the wide element (`user-experience/form-factor-adaptation`).
 - Image-bearing grid tracks: `minmax(0, 1fr)`, not `1fr`.
-- Display headings: `overflow-wrap: anywhere; min-width: 0`.
+- Display headings: `overflow-wrap: break-word; min-width: 0`. Keep `anywhere` for links and code.
 - Asymmetric desktop layouts collapse to one column below about 768 px, declared in the same component.
-- Clickable labels never wrap: shorten the label first, then `white-space: nowrap`, then collapse the nav into a menu.
+- Clickable labels never wrap: shorten the label first, then `white-space: nowrap`, then collapse the nav when a measurement shows that the links do not fit (`ui-components/navbar`).
 - Container: `max-width` about 1200 to 1440 px with fluid side padding, `padding-inline: clamp(1rem, 4vw, 4rem)`.
 - `dvh` or `svh` for full-height sections; never `100vh` or `100vw`.
 - Hover effects inside `@media (hover: hover)`; touch has an equivalent.
