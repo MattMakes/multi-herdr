@@ -24,6 +24,7 @@ import math
 import re
 
 import pw_players
+import pw_proof
 from pw_sim import Sim
 
 HOUR = 3600.0
@@ -41,16 +42,13 @@ BANK_CUR = "charge"
 GEN_VALUE = 0.5
 PERM_CAP = 1
 SIDE_CAP = 1
-DIFF_LIMIT = 0.20
+DIFF_LIMIT = pw_proof.DIFF_LIMIT
 PO3_MARGIN = 1.05
 SOLVER_INPUTS = dict(
     q_lines=0.5,
     bank_levels=1,
     line_first_cost=100.0,
     step_top=None)
-
-
-FACTOR_TOL = 0.2
 
 
 class ContentError(Exception):
@@ -1913,8 +1911,7 @@ def r_window(x):
 
 def fixed_times(sim, ax, moved, t_end):
     """The unlock times of active_greedy that the placement does not move: axis steps, and the first purchase of
-    each line or milestone that is not moved. The content repair after the fit (content_slots) counts content only:
-    an axis step is not content (fun row FM-1)."""
+    each line or milestone that is not moved."""
     steps = [v[0] for v in sim.step_clock[ax].values()] if ax else []
     firsts = [e["real"] for e in sim.events if is_unlock(e) and e["id"] not in moved]
     return sorted(t for t in steps + firsts if 0 < t < t_end)
@@ -1962,109 +1959,6 @@ def freeze(plan, gen_cost):
     plan.amounts = {i: (plan.time_currency.get(i, "coin"), float("%.4g" % plan.total_at(plan.time_currency.get(
         i, "coin"), t))) for i, t in plan.times.items()}
     plan.costs = {i: float("%.3g" % max(gen_cost, plan.income_at(t) * COST_SECONDS)) for i, t in plan.times.items()}
-
-
-def freeze_some(plan, gen_cost, ids):
-    """freeze for the elements of ids only: the other elements keep their totals and costs."""
-    moved = sorted(ids)
-    for i in moved:
-        freeze_one(plan, gen_cost, i)
-
-
-def freeze_one(plan, gen_cost, i):
-    t, cur = plan.times[i], plan.time_currency.get(i, "coin")
-    plan.amounts[i] = (cur, float("%.4g" % plan.total_at(cur, t)))
-    plan.costs[i] = float("%.3g" % max(gen_cost, plan.income_at(t) * COST_SECONDS))
-
-
-REPAIR_STEPS = 200
-
-
-def content_slots(plan, sim, tv, t_end):
-    """{id: new time} of the content repair. The content of the run is each first purchase, each first milestone and
-    the first reset (an axis step is not content). While a gap is above the FM-1 band (limit_at), the movable element
-    at the start of the gap moves later, or the one at its end moves earlier, to the middle of its 2 neighbours,
-    inside its window. A move must lower the larger of the 2 gaps below the gap it splits. The elements keep their
-    order. A gap that no move lowers stays: the report names the missing content (proof row CG)."""
-    content = content_list(sim, t_end)
-    wins = {i: element_window(plan, sim, i, tv, t_end) for i, _ in content if i in plan.times}
-    times = [t for _, t in content]
-    repair_moves(times, content, wins, (t_end, tv))
-    return {i: times[k] for k, (i, t) in enumerate(content) if i in wins and abs(times[k] - t) > 1.0}
-
-
-def repair_moves(times, content, wins, ctx):
-    """The moves of content_slots on times, at most REPAIR_STEPS. A gap that no move lowers goes into skip."""
-    skip, steps = set(), 0
-    gap = worst_gap(times, ctx[0], ctx[1], skip)
-    while gap is not None and steps < REPAIR_STEPS:
-        skip |= set() if move_into(gap, times, content, wins, ctx) else {gap}
-        gap = worst_gap(times, ctx[0], ctx[1], skip)
-        steps += 1
-    return steps
-
-
-def content_list(sim, t_end):
-    """[(id, time)] of the content of the run up to t_end, in time order: the first time of each id."""
-    first = {}
-    for cid, t in ((content_id(e), e["real"]) for e in sim.events if is_content(e, t_end)):
-        first.setdefault(cid, t)
-    return list(first.items())
-
-
-def content_id(e):
-    return "first reset" if e["kind"] == "prestige" else e["id"]
-
-
-def is_content(e, t_end):
-    return (is_unlock(e) or e["kind"] == "prestige") and 0 < e["real"] < t_end
-
-
-def element_window(plan, sim, i, tv, t_end):
-    """(earliest, latest) time of a movable element: a side system after its demo floor, an element of the reset
-    currency after the first reset, an element of a side currency after that currency starts, a line of R inside
-    R_WINDOW, each at most 1 unlock gap target before the end."""
-    x, cur = plan.by_id[i], plan.time_currency.get(i, "coin")
-    lo = demo_floor(plan, tv) if place_kind(x) == "side" else 0.0
-    if cur != "coin":
-        lo = max(lo, Curve(sim).first_total(cur) or 0.0)
-    hi = min(r_window(x) or math.inf, t_end - tv["ugap_max"] * 60.0)
-    return lo, hi
-
-
-def worst_gap(times, t_end, tv, skip):
-    """The index k of the gap from point k to point k + 1 of [0] + times + [t_end] with the largest gap / band
-    above 1 and not in skip, or None."""
-    pts = [0.0] + times + [t_end]
-    ratios = [((pts[k + 1] - pts[k]) / limit_at(pts[k], tv), k) for k in range(len(pts) - 1) if k not in skip]
-    best = max(ratios, default=(0.0, None))
-    return best[1] if best[0] > 1.0 + 1e-9 else None
-
-
-def move_into(k, times, content, wins, ctx):
-    """Move the element at the start of gap k later, else the element at its end earlier. True when 1 moved."""
-    t_end, tv = ctx
-    pts = [0.0] + times + [t_end]
-    sides = [j for j in (k - 1, k) if 0 <= j < len(times)]
-    moves = ((j, try_move(j, pts, wins.get(content[j][0]), tv)) for j in sides)
-    j, new = next(((j, new) for j, new in moves if new is not None), (None, None))
-    if j is not None:
-        times[j] = new
-    return j is not None
-
-
-def try_move(j, pts, win, tv):
-    """The new time of the element j (point j + 1) at the middle of its 2 neighbours, inside its window, when it
-    lowers the larger of its 2 gaps; else None (also for an element that is not movable)."""
-    if win is None:
-        return None
-    p, t, q = pts[j], pts[j + 1], pts[j + 2]
-    new = min(max((p + q) / 2.0, win[0]), win[1])
-    if not p < new < q:
-        return None
-    before = max((t - p) / limit_at(p, tv), (q - t) / limit_at(t, tv))
-    after = max((new - p) / limit_at(p, tv), (q - new) / limit_at(new, tv))
-    return new if after < before - 1e-9 else None
 
 
 def reach_fix(plan, sim, t_end):

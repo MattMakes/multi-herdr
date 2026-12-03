@@ -36,7 +36,6 @@ OPEN_STAGES = 100000
 PASSES_N = 3
 GAIN_DIGITS = "%.3g"
 STAGE_SHARE = 0.8
-REPAIR_ROUNDS = 0
 
 
 class Timeline:
@@ -185,30 +184,11 @@ def fit(d, ctx):
     """The passes of the fit. ctx: build (the model dict of the design now), load (the model with the defaults),
     gen_cost (the first cost of a placed line at least), spine (the currency of the stages), slope0 and p. Each pass
     plays StageSim 1 time. Then the fit restores the best pass, plays it again, and sets the walls and N from it.
-    After that, the content repair moves elements into the content gaps of that run, and the passes run again
-    (REPAIR_ROUNDS times at most). Returns the run of the final model (with the walls) and the record of the
-    passes."""
-    tl = d.timeline
+    Returns the run of the final model (with the walls) and the record of the passes."""
     f = Fit(d, ctx)
     d.fit_gain = getattr(d, "fit_gain", None)
     f.plan.reset_map = getattr(f.plan, "reset_map", None) or {}
-    run = fit_passes(f, tl)
-    for _ in range(REPAIR_ROUNDS):
-        moved = rb.content_slots(f.plan, run.sim, d.tv, tl.hard_end)
-        if not moved:
-            break
-        run = repair_round(f, tl, run, moved)
-    return run, f.passes
-
-
-def repair_round(f, tl, run, moved):
-    """1 round of the content repair: the moved elements get the totals of the run at their new times, and the
-    passes run again."""
-    f.plan.times.update(moved)
-    f.plan.curve = rb.Curve(run.sim)
-    rb.freeze_some(f.plan, f.ctx["gen_cost"], moved)
-    f.best = None
-    return fit_passes(f, tl)
+    return fit_passes(f, d.timeline), f.passes
 
 
 def fit_passes(f, tl):
