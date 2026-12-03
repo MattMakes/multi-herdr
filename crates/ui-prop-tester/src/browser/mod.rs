@@ -3,9 +3,12 @@ mod boundary;
 mod cdp;
 mod cookies;
 mod coverage;
+pub mod endpoint;
 mod fingerprint;
 mod process;
 mod reflex;
+pub mod semaphore;
+pub mod shared_local;
 mod tracker;
 
 use std::collections::HashMap;
@@ -22,11 +25,13 @@ use crate::driver::{
 
 pub use boundary::{file_url, Boundary, MatchPattern};
 pub use fingerprint::match_recorded_click;
-pub use process::find_chrome;
+pub use process::{find_chrome, headless_shell};
 
 use cdp::{Cdp, CdpError};
 use coverage::Coverage;
+use endpoint::{Endpoint, EndpointProvider, SystemEndpoints};
 use process::ChromeProcess;
+use semaphore::{ContextPermit, ContextSemaphore};
 use tracker::PageTracker;
 
 const NAVIGATION_TIMEOUT: Duration = Duration::from_secs(30);
@@ -34,21 +39,82 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const DOWNLOAD_GRACE: Duration = Duration::from_millis(1500);
 const SOFT_NAVIGATION_GRACE: Duration = Duration::from_secs(2);
 const FRAME_TIMEOUT: Duration = Duration::from_secs(5);
+const RELEASE_TIMEOUT: Duration = Duration::from_secs(5);
 const CAPTURE_SCRIPT: &str = include_str!("capture.js");
 const FRAME_SCRIPT: &str = "new Promise((resolve) => { let done = false; const finish = () => { if (!done) { done = true; resolve(true); } }; requestAnimationFrame(() => requestAnimationFrame(finish)); setTimeout(finish, 1000); })";
 const DEFAULT_PERMISSIONS: &[&str] = &["localNetworkAccess", "localNetwork", "loopbackNetwork"];
 
 pub fn open(config: &BrowserConfig) -> Result<Box<dyn Driver>, DriverError> {
-    Ok(Box::new(BrowserDriver::open(config)?))
+    open_with(config, &SystemEndpoints::from_env())
+}
+
+pub fn open_with(
+    config: &BrowserConfig,
+    endpoints: &dyn EndpointProvider,
+) -> Result<Box<dyn Driver>, DriverError> {
+    open_within(config, endpoints, &OpenLimits::process_wide()?)
+}
+
+pub fn open_within(
+    config: &BrowserConfig,
+    endpoints: &dyn EndpointProvider,
+    limits: &OpenLimits,
+) -> Result<Box<dyn Driver>, DriverError> {
+    Ok(Box::new(BrowserDriver::open(config, endpoints, limits)?))
+}
+
+pub fn open_shared(
+    config: &BrowserConfig,
+    websocket_url: &str,
+) -> Result<Box<dyn Driver>, DriverError> {
+    let limits = OpenLimits::process_wide()?;
+    Ok(Box::new(BrowserDriver::open_shared(
+        config,
+        websocket_url,
+        &limits,
+    )?))
+}
+
+#[derive(Clone)]
+pub struct OpenLimits {
+    pub contexts: ContextSemaphore,
+    pub connect_timeout: Duration,
+}
+
+impl OpenLimits {
+    pub fn process_wide() -> Result<OpenLimits, DriverError> {
+        Ok(OpenLimits {
+            contexts: ContextSemaphore::process_wide()?,
+            connect_timeout: CONNECT_TIMEOUT,
+        })
+    }
+
+    fn admit(&self) -> Admission {
+        Admission {
+            permit: Some(self.contexts.acquire()),
+            connect_timeout: self.connect_timeout,
+        }
+    }
+}
+
+struct Admission {
+    permit: Option<ContextPermit>,
+    connect_timeout: Duration,
+}
+
+enum Ownership {
+    Launched(ChromeProcess),
+    Isolated,
+    InPlace,
 }
 
 pub struct BrowserDriver {
     config: BrowserConfig,
     cdp: Cdp,
-    process: Option<ChromeProcess>,
+    ownership: Ownership,
+    browser_context_id: Option<String>,
     session: String,
     target_id: String,
-    created_target: bool,
     origin_url: String,
     boundary: Boundary,
     downloads: Option<TempDir>,
@@ -61,53 +127,103 @@ pub struct BrowserDriver {
     coverage: Option<Coverage>,
     blocked_seen: usize,
     shut_down: bool,
+    permit: Option<ContextPermit>,
 }
 
 fn setup<E: std::fmt::Display>(context: &str) -> impl Fn(E) -> DriverError + '_ {
     move |error| DriverError::Setup(format!("{context}: {error}"))
 }
 
-impl BrowserDriver {
-    pub fn open(config: &BrowserConfig) -> Result<BrowserDriver, DriverError> {
-        let origin_url = boundary::origin_url(&config.origin).map_err(DriverError::Setup)?;
-        let boundary =
-            Boundary::new(&origin_url, &config.allow_urls).map_err(DriverError::Setup)?;
-        if config.device_scale_factor.is_nan()
-            || config.device_scale_factor <= 0.0
-            || config.width == 0
-            || config.height == 0
-        {
-            return Err(DriverError::Setup(
-                "the viewport needs a positive width, height and device scale factor".into(),
-            ));
+fn check_config(config: &BrowserConfig) -> Result<(String, Boundary), DriverError> {
+    let origin_url = boundary::origin_url(&config.origin).map_err(DriverError::Setup)?;
+    let boundary = Boundary::new(&origin_url, &config.allow_urls).map_err(DriverError::Setup)?;
+    if config.device_scale_factor.is_nan()
+        || config.device_scale_factor <= 0.0
+        || config.width == 0
+        || config.height == 0
+    {
+        return Err(DriverError::Setup(
+            "the viewport needs a positive width, height and device scale factor".into(),
+        ));
+    }
+    Ok((origin_url, boundary))
+}
+
+fn external_endpoint(endpoint: &str) -> Result<(String, Option<String>), String> {
+    let url = process::browser_websocket_url(endpoint)?;
+    match url.split_once("/devtools/page/") {
+        Some((base, page)) => {
+            let http = base.replacen("ws://", "http://", 1);
+            let browser = process::browser_websocket_url(&http)?;
+            Ok((browser, Some(page.to_string())))
         }
-        let (process, websocket_url, page_hint) = match &config.remote_debugger {
-            Some(endpoint) => {
-                let url = process::browser_websocket_url(endpoint).map_err(DriverError::Setup)?;
-                match url.split_once("/devtools/page/") {
-                    Some((base, page)) => {
-                        let http = base.replacen("ws://", "http://", 1);
-                        let browser =
-                            process::browser_websocket_url(&http).map_err(DriverError::Setup)?;
-                        (None, browser, Some(page.to_string()))
-                    }
-                    None => (None, url, None),
-                }
+        None => Ok((url, None)),
+    }
+}
+
+impl BrowserDriver {
+    pub fn open(
+        config: &BrowserConfig,
+        endpoints: &dyn EndpointProvider,
+        limits: &OpenLimits,
+    ) -> Result<BrowserDriver, DriverError> {
+        let checked = check_config(config)?;
+        let admission = limits.admit();
+        let (ownership, websocket_url, page_hint) = match endpoints.resolve(config)? {
+            Endpoint::External(endpoint) => {
+                let (url, page_hint) = external_endpoint(&endpoint).map_err(DriverError::Setup)?;
+                let ownership = if config.create_target {
+                    Ownership::Isolated
+                } else {
+                    Ownership::InPlace
+                };
+                (ownership, url, page_hint)
             }
-            None => {
+            Endpoint::OwnChrome => {
                 let process = ChromeProcess::launch(config).map_err(DriverError::Setup)?;
                 let url = process.websocket_url.clone();
-                (Some(process), url, None)
+                (Ownership::Launched(process), url, None)
             }
+            Endpoint::ProcessLocal(url) | Endpoint::Shared(url) => (Ownership::Isolated, url, None),
         };
-        let cdp = Cdp::connect(&websocket_url, CONNECT_TIMEOUT).map_err(DriverError::Setup)?;
-        let mut driver = BrowserDriver {
+        let mut driver =
+            BrowserDriver::connect(config, checked, admission, ownership, &websocket_url)?;
+        driver.attach(page_hint)?;
+        driver.configure()?;
+        Ok(driver)
+    }
+
+    pub fn open_shared(
+        config: &BrowserConfig,
+        websocket_url: &str,
+        limits: &OpenLimits,
+    ) -> Result<BrowserDriver, DriverError> {
+        let checked = check_config(config)?;
+        let admission = limits.admit();
+        let ownership = Ownership::Isolated;
+        let mut driver =
+            BrowserDriver::connect(config, checked, admission, ownership, websocket_url)?;
+        driver.attach(None)?;
+        driver.configure()?;
+        Ok(driver)
+    }
+
+    fn connect(
+        config: &BrowserConfig,
+        (origin_url, boundary): (String, Boundary),
+        admission: Admission,
+        ownership: Ownership,
+        websocket_url: &str,
+    ) -> Result<BrowserDriver, DriverError> {
+        let cdp =
+            Cdp::connect(websocket_url, admission.connect_timeout).map_err(DriverError::Setup)?;
+        Ok(BrowserDriver {
             config: config.clone(),
             cdp,
-            process,
+            ownership,
+            browser_context_id: None,
             session: String::new(),
             target_id: String::new(),
-            created_target: false,
             origin_url,
             boundary,
             downloads: None,
@@ -120,14 +236,15 @@ impl BrowserDriver {
             coverage: None,
             blocked_seen: 0,
             shut_down: false,
-        };
-        driver.attach(page_hint)?;
-        driver.configure()?;
-        Ok(driver)
+            permit: admission.permit,
+        })
     }
 
-    fn launched(&self) -> bool {
-        self.process.is_some()
+    fn scoped(&self, mut params: Value) -> Value {
+        if let Some(id) = &self.browser_context_id {
+            params["browserContextId"] = json!(id);
+        }
+        params
     }
 
     fn browser_call(&mut self, method: &str, params: Value) -> Result<Value, CdpError> {
@@ -153,7 +270,7 @@ impl BrowserDriver {
         let result = self
             .cdp
             .call_within(Some(&session), method, params, timeout);
-        self.pump();
+        self.handle_received();
         result
     }
 
@@ -163,61 +280,17 @@ impl BrowserDriver {
         }
     }
 
+    fn handle_received(&mut self) {
+        while let Some(event) = self.cdp.next_event(Instant::now()) {
+            self.tracker.handle(&event);
+        }
+    }
+
     fn attach(&mut self, page_hint: Option<String>) -> Result<(), DriverError> {
-        let targets = self
-            .browser_call("Target.getTargets", json!({}))
-            .map_err(setup("listing browser targets"))?;
-        let pages: Vec<(String, String)> = targets
-            .get("targetInfos")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter(|info| info.get("type").and_then(Value::as_str) == Some("page"))
-            .filter_map(|info| {
-                Some((
-                    info.get("targetId")?.as_str()?.to_string(),
-                    info.get("url")?.as_str()?.to_string(),
-                ))
-            })
-            .collect();
-        let external = self.config.remote_debugger.is_some();
-        let chosen = if let Some(hint) = page_hint.filter(|_| !self.config.create_target) {
-            Some(hint)
-        } else if external && self.config.create_target {
-            None
-        } else if external {
-            let inside = pages
-                .iter()
-                .find(|(_, url)| self.boundary.allows(url))
-                .or_else(|| {
-                    pages
-                        .iter()
-                        .find(|(_, url)| !url.starts_with("devtools://"))
-                });
-            match inside {
-                Some((id, _)) => Some(id.clone()),
-                None => {
-                    return Err(DriverError::Setup(
-                        "the browser has no page to attach to; pass --create-target".into(),
-                    ))
-                }
-            }
-        } else {
-            pages.first().map(|(id, _)| id.clone())
-        };
-        let target_id = match chosen {
-            Some(id) => id,
-            None => {
-                let created = self
-                    .browser_call("Target.createTarget", json!({"url": "about:blank"}))
-                    .map_err(setup("creating a page"))?;
-                self.created_target = external;
-                created
-                    .get("targetId")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| DriverError::Setup("the new page has no target id".into()))?
-                    .to_string()
-            }
+        let target_id = match self.ownership {
+            Ownership::Isolated => self.create_isolated_target()?,
+            Ownership::Launched(_) => self.launched_target()?,
+            Ownership::InPlace => self.existing_target(page_hint)?,
         };
         let attached = self
             .browser_call(
@@ -237,6 +310,80 @@ impl BrowserDriver {
         self.cdp.reflexes.target_id = Some(target_id);
         self.cdp.reflexes.boundary = Some(self.boundary.clone());
         Ok(())
+    }
+
+    fn create_isolated_target(&mut self) -> Result<String, DriverError> {
+        let created = self
+            .browser_call(
+                "Target.createBrowserContext",
+                json!({"disposeOnDetach": true}),
+            )
+            .map_err(setup("creating a browser context"))?;
+        let id = created
+            .get("browserContextId")
+            .and_then(Value::as_str)
+            .ok_or_else(|| DriverError::Setup("the new browser context has no id".into()))?;
+        self.browser_context_id = Some(id.to_string());
+        self.create_target()
+    }
+
+    fn create_target(&mut self) -> Result<String, DriverError> {
+        let params = self.scoped(json!({"url": "about:blank"}));
+        let created = self
+            .browser_call("Target.createTarget", params)
+            .map_err(setup("creating a page"))?;
+        created
+            .get("targetId")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(|| DriverError::Setup("the new page has no target id".into()))
+    }
+
+    fn launched_target(&mut self) -> Result<String, DriverError> {
+        match self.pages()?.into_iter().next() {
+            Some((id, _)) => Ok(id),
+            None => self.create_target(),
+        }
+    }
+
+    fn existing_target(&mut self, page_hint: Option<String>) -> Result<String, DriverError> {
+        let pages = self.pages()?;
+        if let Some(hint) = page_hint {
+            return Ok(hint);
+        }
+        pages
+            .iter()
+            .find(|(_, url)| self.boundary.allows(url))
+            .or_else(|| {
+                pages
+                    .iter()
+                    .find(|(_, url)| !url.starts_with("devtools://"))
+            })
+            .map(|(id, _)| id.clone())
+            .ok_or_else(|| {
+                DriverError::Setup(
+                    "the browser has no page to attach to; pass --create-target".into(),
+                )
+            })
+    }
+
+    fn pages(&mut self) -> Result<Vec<(String, String)>, DriverError> {
+        let targets = self
+            .browser_call("Target.getTargets", json!({}))
+            .map_err(setup("listing browser targets"))?;
+        Ok(targets
+            .get("targetInfos")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|info| info.get("type").and_then(Value::as_str) == Some("page"))
+            .filter_map(|info| {
+                Some((
+                    info.get("targetId")?.as_str()?.to_string(),
+                    info.get("url")?.as_str()?.to_string(),
+                ))
+            })
+            .collect())
     }
 
     fn configure(&mut self) -> Result<(), DriverError> {
@@ -301,11 +448,11 @@ impl BrowserDriver {
             .map_err(setup("creating the download directory"))?;
         let download_path = downloads.path().to_string_lossy().to_string();
         self.downloads = Some(downloads);
-        self.browser_call(
-            "Browser.setDownloadBehavior",
+        let behavior = self.scoped(
             json!({"behavior": "allow", "downloadPath": download_path, "eventsEnabled": true}),
-        )
-        .map_err(setup("routing downloads"))?;
+        );
+        self.browser_call("Browser.setDownloadBehavior", behavior)
+            .map_err(setup("routing downloads"))?;
         self.page_call(
             "Fetch.enable",
             json!({"patterns": [{"urlPattern": "*", "resourceType": "Document", "requestStage": "Request"}]}),
@@ -321,6 +468,7 @@ impl BrowserDriver {
             .unwrap_or_default()
             .to_string();
         self.tracker.main_frame = main_frame.clone();
+        self.tracker.seed_child_frames(&tree["frameTree"]);
         self.cdp.reflexes.main_frame = Some(main_frame);
         Ok(())
     }
@@ -342,17 +490,19 @@ impl BrowserDriver {
         let origin = boundary::Url::parse(&self.origin_url)
             .filter(|url| url.scheme == "http" || url.scheme == "https")
             .map(|url| url.origin());
-        let with_origin = |permissions: Vec<String>| {
-            let mut params = json!({"permissions": permissions});
-            if let Some(origin) = &origin {
-                params["origin"] = json!(origin);
-            }
+        let mut base = self.scoped(json!({}));
+        if let Some(origin) = origin {
+            base["origin"] = json!(origin);
+        }
+        let granting = |permissions: Vec<String>| {
+            let mut params = base.clone();
+            params["permissions"] = json!(permissions);
             params
         };
         for permission in DEFAULT_PERMISSIONS {
             let _ = self.browser_call(
                 "Browser.grantPermissions",
-                with_origin(vec![permission.to_string()]),
+                granting(vec![permission.to_string()]),
             );
         }
         if !self.config.grant_permissions.is_empty() {
@@ -362,7 +512,7 @@ impl BrowserDriver {
                 .iter()
                 .map(|name| camel_case(name.trim()))
                 .collect();
-            self.browser_call("Browser.grantPermissions", with_origin(names))
+            self.browser_call("Browser.grantPermissions", granting(names))
                 .map_err(setup("granting permissions"))?;
         }
         Ok(())
@@ -543,6 +693,8 @@ impl BrowserDriver {
                 "the page kept navigating during the state capture".into(),
             ));
         }
+        let console = self.tracker.console.clone();
+        let exceptions = self.tracker.exceptions.clone();
         let clickables: Vec<Value> = page
             .get("clickables")
             .and_then(Value::as_array)
@@ -581,8 +733,8 @@ impl BrowserDriver {
                 "kind": self.tracker.navigation_kind,
             },
             "history": history,
-            "console": self.tracker.console,
-            "exceptions": self.tracker.exceptions,
+            "console": console,
+            "exceptions": exceptions,
             "resources": resources,
             "coverage": coverage,
             "scroll": page["scroll"],
@@ -735,50 +887,17 @@ impl BrowserDriver {
             return;
         }
         self.shut_down = true;
-        if self.launched() {
-            let _ = self
-                .cdp
-                .call_within(None, "Browser.close", json!({}), Duration::from_secs(5));
-            self.cdp.close();
-            if let Some(process) = self.process.as_mut() {
-                process.wait_for_exit(Duration::from_secs(5));
-                process.kill();
+        match self.ownership {
+            Ownership::Launched(_) => {
+                let _ = self.release_call(None, "Browser.close", json!({}));
             }
-            self.process = None;
-        } else {
-            let session = self.session.clone();
-            let short = Duration::from_secs(5);
-            if self.created_target {
-                let _ = self.cdp.call_within(
-                    None,
-                    "Target.closeTarget",
-                    json!({"targetId": self.target_id}),
-                    short,
-                );
-            } else {
-                for method in [
-                    "Fetch.disable",
-                    "Emulation.clearDeviceMetricsOverride",
-                    "Debugger.disable",
-                ] {
-                    let _ = self
-                        .cdp
-                        .call_within(Some(&session), method, json!({}), short);
-                }
-                let _ = self.cdp.call_within(
-                    None,
-                    "Target.detachFromTarget",
-                    json!({"sessionId": session}),
-                    short,
-                );
-            }
-            let _ = self.cdp.call_within(
-                None,
-                "Browser.setDownloadBehavior",
-                json!({"behavior": "default"}),
-                short,
-            );
-            self.cdp.close();
+            Ownership::Isolated => self.dispose_context(),
+            Ownership::InPlace => self.leave_page(),
+        }
+        self.cdp.close();
+        if let Ownership::Launched(process) = &mut self.ownership {
+            process.wait_for_exit(RELEASE_TIMEOUT);
+            process.kill();
         }
         if let Some(downloads) = self.downloads.take() {
             let path = downloads.path().to_path_buf();
@@ -786,6 +905,48 @@ impl BrowserDriver {
                 let _ = std::fs::remove_dir_all(path);
             }
         }
+        self.permit = None;
+    }
+
+    fn release_call(
+        &mut self,
+        session: Option<&str>,
+        method: &str,
+        params: Value,
+    ) -> Result<Value, CdpError> {
+        self.cdp
+            .call_within(session, method, params, RELEASE_TIMEOUT)
+    }
+
+    fn dispose_context(&mut self) {
+        if let Some(id) = self.browser_context_id.take() {
+            let _ = self.release_call(
+                None,
+                "Target.disposeBrowserContext",
+                json!({"browserContextId": id}),
+            );
+        }
+    }
+
+    fn leave_page(&mut self) {
+        let session = self.session.clone();
+        for method in [
+            "Fetch.disable",
+            "Emulation.clearDeviceMetricsOverride",
+            "Debugger.disable",
+        ] {
+            let _ = self.release_call(Some(&session), method, json!({}));
+        }
+        let _ = self.release_call(
+            None,
+            "Target.detachFromTarget",
+            json!({"sessionId": session}),
+        );
+        let _ = self.release_call(
+            None,
+            "Browser.setDownloadBehavior",
+            json!({"behavior": "default"}),
+        );
     }
 }
 
@@ -835,9 +996,8 @@ impl Driver for BrowserDriver {
                 )
             })
             .unwrap_or_default();
-        let attach_in_place = self.config.remote_debugger.is_some()
-            && !self.created_target
-            && self.boundary.allows(&current);
+        let attach_in_place =
+            matches!(self.ownership, Ownership::InPlace) && self.boundary.allows(&current);
         if !attach_in_place {
             self.navigate_to_origin()?;
         }

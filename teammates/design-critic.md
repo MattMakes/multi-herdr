@@ -23,7 +23,7 @@ skills: [ui-taste, ui-redesign]
 inherit_plugins: false
 # Playwright loads the page and takes the screenshots.
 mcp_servers:
-  playwright: {"type":"stdio","command":"npx","args":["-y","@playwright/mcp@latest"]}
+  playwright: {"type":"stdio","command":"horch","args":["browser","mcp","playwright"]}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent, Edit, NotebookEdit]
 # Stale external copies of the fleet briefing; the repo carries the real one.

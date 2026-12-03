@@ -11,6 +11,19 @@
   names and take new tasks. `horch ledger run new` and `horch ledger worktree
   new` refuse a name that holds 12 or more hex characters in a row with a
   digit.
+- 1 headless `chrome-headless-shell` now serves each fleet, so parallel workers
+  stop starting their own. It is never the operator's Google Chrome, so no
+  Chrome window appears from the Dock. The state of each fleet is in
+  `browser/fleets/<workspace id>/`, and the binary is in `browser-bin/`.
+  `horch browser binary`, `endpoint`, `status` (`--all`), `stop` (`--all`),
+  `run-exclusive` and `mcp` manage it, and a supervisor stops it after an idle
+  time. `HORCH_BROWSER_CHROME` replaces `HORCH_CHROME_BIN`. `ui-prop-tester` attaches to it in shared mode with a limit of 4
+  contexts, and falls back to its own Chrome when the shared one is not
+  available. The exclusive lock serializes cooperating dedicated Chrome launches;
+  it does not serialize use of the shared Chrome. The watchdog counts fleet
+  Chrome processes and guards against too many. The frozen-frame gate of
+  `check_plate.py` applies only to plates with a sidecar. The skill scripts
+  need the `horch` of this release for the shared Chrome.
 
 ## v0.5.3 - 2026-11-22
 

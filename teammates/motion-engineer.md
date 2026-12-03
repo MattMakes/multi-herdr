@@ -23,8 +23,8 @@ inherit_plugins: false
 # records performance traces to find dropped frames and layout thrash;
 # context7 pulls current GSAP docs. Drive Chrome with one server at a time.
 mcp_servers:
-  playwright: {"type":"stdio","command":"npx","args":["-y","@playwright/mcp@latest"]}
-  chrome-devtools: {"type":"stdio","command":"npx","args":["-y","chrome-devtools-mcp@latest"]}
+  playwright: {"type":"stdio","command":"horch","args":["browser","mcp","playwright"]}
+  chrome-devtools: {"type":"stdio","command":"horch","args":["browser","mcp","chrome-devtools"]}
   context7: {"type":"stdio","command":"npx","args":["-y","@upstash/context7-mcp@4.1.1"]}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent]
@@ -50,3 +50,7 @@ Before you report done, load the page in the browser. Take screenshots at
 Record a performance trace of the heaviest scene and confirm it holds 60
 frames per second on the desktop width. Report the files you changed, the
 screenshot paths, the trace result, and the reduced-motion behaviour.
+
+Whenever you open a page with the `chrome-devtools` MCP, pass `isolatedContext`
+set to `motion-engineer`. The shared browser then keeps your tabs apart from
+those of other workers.

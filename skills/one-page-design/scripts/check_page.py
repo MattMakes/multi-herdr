@@ -30,6 +30,9 @@ SIZE_H = "--sheet-h"
 CALLOUT_CAP = 8
 LAYER_UNITS = 100.0
 SCREEN_PPI = 96
+CHROME_TIMEOUT = 120
+EXCLUSIVE_WAIT = 600
+INSTALL_WAIT = 330
 FALLBACK_SIZE = (17.0, 11.0)
 INCHES_PER = {"in": 1.0, "cm": 1 / 2.54, "mm": 1 / 25.4}
 NO_CLOSE = frozenset(
@@ -403,9 +406,51 @@ def _chrome_candidates():
             yield bundle
 
 
+def horch_binary():
+    """Path that `horch browser binary` prints, or None."""
+    horch = shutil.which("horch")
+    if not horch:
+        return None
+    try:
+        done = subprocess.run([horch, "browser", "binary"],
+                              capture_output=True, text=True,
+                              timeout=INSTALL_WAIT, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    path = done.stdout.strip()
+    return path if done.returncode == 0 and path else None
+
+
 def find_chrome():
-    """Path of a headless-capable Chrome: PATH first, then macOS apps."""
-    return next((c for c in _chrome_candidates() if c), None)
+    """Path of a headless Chrome: horch's headless shell, PATH, macOS apps."""
+    return horch_binary() or next(
+        (c for c in _chrome_candidates() if c), None)
+
+
+def one_shot(argv):
+    """Argv and timeout for 1 Chrome run, behind horch's 1-Chrome lock."""
+    horch = shutil.which("horch")
+    if not horch:
+        return argv, CHROME_TIMEOUT
+    return ([horch, "browser", "run-exclusive", "--", *argv],
+            CHROME_TIMEOUT + EXCLUSIVE_WAIT)
+
+
+def run_one_shot(argv, timeout, check=False):
+    proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        raise
+    if check and proc.returncode:
+        raise subprocess.CalledProcessError(proc.returncode, argv)
+    return proc.returncode
 
 
 def make_preview(page_path, png_path, size):
@@ -420,9 +465,9 @@ def make_preview(page_path, png_path, size):
             "--disable-features=MacAppCodeSignClone",
             "--window-size=" + window, "--screenshot=" + str(target),
             Path(page_path).resolve().as_uri()]
+    argv, timeout = one_shot(argv)
     try:
-        subprocess.run(argv, stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, timeout=120, check=False)
+        run_one_shot(argv, timeout)
     except (OSError, subprocess.TimeoutExpired) as err:
         return f"preview: failed, {err}"
     if target.exists():

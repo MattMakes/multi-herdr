@@ -52,6 +52,14 @@ impl Search<'_> {
     }
 }
 
+fn replay_target(kind: DriverKind, input: &Trace, args: &ShrinkArgs) -> Result<Target, String> {
+    let mut target = Target::from_header(kind, &input.header.target)?;
+    if let Target::Browser(config) = &mut target {
+        config.own_chrome = args.own_chrome;
+    }
+    Ok(target)
+}
+
 pub fn run(
     kind: DriverKind,
     args: &ShrinkArgs,
@@ -85,7 +93,7 @@ pub fn run(
             ),
         );
     }
-    let target = match Target::from_header(kind, &input.header.target) {
+    let target = match replay_target(kind, &input, args) {
         Ok(target) => target,
         Err(message) => return fail(io, &message),
     };
@@ -100,27 +108,9 @@ pub fn run(
             .as_ref()
             .map(Specification::from_record),
     };
-    let violated = input.violated_properties();
-    let property = match &args.property {
-        Some(name) => name.clone(),
-        None => match violated.as_slice() {
-            [] => {
-                return fail(
-                    io,
-                    "the trace records no violation, so there is nothing to shrink",
-                )
-            }
-            [only] => only.clone(),
-            several => {
-                return fail(
-                    io,
-                    &format!(
-                        "the trace violates several properties ({}); choose one with --property",
-                        several.join(", ")
-                    ),
-                )
-            }
-        },
+    let property = match property_to_shrink(&input, args) {
+        Ok(property) => property,
+        Err(message) => return fail(io, &message),
     };
     let search = Search {
         target: &target,
@@ -137,77 +127,13 @@ pub fn run(
         original.len(),
         input.header.seed
     );
-    let mut best: Option<Trace> = None;
-    for run in 1..=args.calibration_runs {
-        match search.replay(&original) {
-            Attempt::Reproduced(trace) => {
-                if best.is_none() {
-                    best = Some(*trace);
-                }
-            }
-            Attempt::Missed(why) | Attempt::Invalid(why) => {
-                return fail(
-                    io,
-                    &format!(
-                        "calibration run {run} of {} did not reproduce {property}: {why}",
-                        args.calibration_runs
-                    ),
-                )
-            }
-        }
-    }
-    let mut current = match &best {
-        Some(trace) => trace.actions(),
-        None => original.clone(),
+    let calibrated = match calibrate(&search, &original, args.calibration_runs) {
+        Ok(calibrated) => calibrated,
+        Err(message) => return fail(io, &message),
     };
-    let deadline = args.time_limit.map(|limit| Instant::now() + limit);
-    let out_of_time =
-        || interrupted() || deadline.is_some_and(|deadline| Instant::now() >= deadline);
-    let parallelism = args.parallelism.max(1);
-    let mut chunk = (current.len() / 2).max(1);
-    while !out_of_time() && !current.is_empty() {
-        let mut changed = false;
-        let mut start = 0;
-        while start < current.len() && !out_of_time() {
-            let positions: Vec<usize> = (0..parallelism)
-                .map(|offset| start + offset * chunk)
-                .filter(|&position| position < current.len())
-                .collect();
-            let candidates: Vec<Vec<Action>> = positions
-                .iter()
-                .map(|&position| {
-                    let end = (position + chunk).min(current.len());
-                    let mut candidate = current[..position].to_vec();
-                    candidate.extend_from_slice(&current[end..]);
-                    candidate
-                })
-                .collect();
-            let results = confirm_all(&search, &candidates);
-            let accepted = results
-                .into_iter()
-                .enumerate()
-                .find_map(|(slot, trace)| trace.map(|trace| (slot, trace)));
-            match accepted {
-                Some((slot, trace)) => {
-                    current = trace.actions();
-                    best = Some(trace);
-                    start = positions[slot];
-                    changed = true;
-                }
-                None => {
-                    start = positions.last().copied().unwrap_or(start) + chunk;
-                }
-            }
-        }
-        if chunk > 1 {
-            chunk = (chunk / 2).max(1);
-        } else if !changed {
-            break;
-        }
-    }
-    let best = match best {
+    let best = match minimise(&search, &original, calibrated, args) {
         Some(trace) => trace,
-        None => match search.replay(&current) {
+        None => match search.replay(&original) {
             Attempt::Reproduced(trace) => *trace,
             Attempt::Missed(why) | Attempt::Invalid(why) => {
                 return fail(
@@ -232,6 +158,96 @@ pub fn run(
         args.output_path.display()
     );
     EXIT_OK
+}
+
+fn property_to_shrink(input: &Trace, args: &ShrinkArgs) -> Result<String, String> {
+    if let Some(name) = &args.property {
+        return Ok(name.clone());
+    }
+    match input.violated_properties().as_slice() {
+        [] => Err("the trace records no violation, so there is nothing to shrink".into()),
+        [only] => Ok(only.clone()),
+        several => Err(format!(
+            "the trace violates several properties ({}); choose one with --property",
+            several.join(", ")
+        )),
+    }
+}
+
+fn calibrate(search: &Search<'_>, original: &[Action], runs: u32) -> Result<Option<Trace>, String> {
+    let mut best = None;
+    for run in 1..=runs {
+        match search.replay(original) {
+            Attempt::Reproduced(trace) => {
+                best.get_or_insert(*trace);
+            }
+            Attempt::Missed(why) | Attempt::Invalid(why) => {
+                return Err(format!(
+                    "calibration run {run} of {runs} did not reproduce {}: {why}",
+                    search.property
+                ))
+            }
+        }
+    }
+    Ok(best)
+}
+
+fn minimise(
+    search: &Search<'_>,
+    original: &[Action],
+    mut best: Option<Trace>,
+    args: &ShrinkArgs,
+) -> Option<Trace> {
+    let mut current = match &best {
+        Some(trace) => trace.actions(),
+        None => original.to_vec(),
+    };
+    let deadline = args.time_limit.map(|limit| Instant::now() + limit);
+    let out_of_time =
+        || interrupted() || deadline.is_some_and(|deadline| Instant::now() >= deadline);
+    let parallelism = args.parallelism.max(1);
+    let mut chunk = (current.len() / 2).max(1);
+    while !out_of_time() && !current.is_empty() {
+        let mut changed = false;
+        let mut start = 0;
+        while start < current.len() && !out_of_time() {
+            let positions: Vec<usize> = (0..parallelism)
+                .map(|offset| start + offset * chunk)
+                .filter(|&position| position < current.len())
+                .collect();
+            let candidates: Vec<Vec<Action>> = positions
+                .iter()
+                .map(|&position| {
+                    let end = (position + chunk).min(current.len());
+                    let mut candidate = current[..position].to_vec();
+                    candidate.extend_from_slice(&current[end..]);
+                    candidate
+                })
+                .collect();
+            let results = confirm_all(search, &candidates);
+            let accepted = results
+                .into_iter()
+                .enumerate()
+                .find_map(|(slot, trace)| trace.map(|trace| (slot, trace)));
+            match accepted {
+                Some((slot, trace)) => {
+                    current = trace.actions();
+                    best = Some(trace);
+                    start = positions[slot];
+                    changed = true;
+                }
+                None => {
+                    start = positions.last().copied().unwrap_or(start) + chunk;
+                }
+            }
+        }
+        if chunk > 1 {
+            chunk = (chunk / 2).max(1);
+        } else if !changed {
+            break;
+        }
+    }
+    best
 }
 
 fn confirm_all(search: &Search<'_>, candidates: &[Vec<Action>]) -> Vec<Option<Trace>> {

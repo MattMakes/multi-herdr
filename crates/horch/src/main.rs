@@ -571,6 +571,12 @@ enum ToolCommand {
         check: bool,
     },
 
+    /// The one headless Chrome that every run on this machine shares.
+    Browser {
+        #[command(subcommand)]
+        command: cmd::browser::BrowserCommand,
+    },
+
     /// Self-verifying checks of the machinery. Run these after installing.
     Smoke {
         #[command(subcommand)]
@@ -876,7 +882,14 @@ impl Command {
         !matches!(
             self,
             Command::Launch(LaunchCommand::Channel { .. } | LaunchCommand::Mail { .. })
-                | Command::Tool(ToolCommand::Worker { .. })
+                | Command::Tool(
+                    ToolCommand::Worker { .. }
+                        | ToolCommand::Browser {
+                            command: cmd::browser::BrowserCommand::Supervise { .. }
+                                | cmd::browser::BrowserCommand::RunExclusive { .. }
+                                | cmd::browser::BrowserCommand::Mcp { .. }
+                        }
+                )
                 | Command::Grid(GridCommand::Tile { .. } | GridCommand::Balance { .. })
                 | Command::Messaging(MessagingCommand::Inbox { roles: false, .. })
         )
@@ -885,10 +898,17 @@ impl Command {
     fn watched(&self) -> bool {
         !matches!(
             self,
-            Command::Tool(ToolCommand::Worker { .. } | ToolCommand::Install { .. })
-                | Command::Grid(GridCommand::Ledger {
-                    command: cmd::taskledger::LedgerCommand::Watch { .. }
-                })
+            Command::Tool(
+                ToolCommand::Worker { .. }
+                    | ToolCommand::Install { .. }
+                    | ToolCommand::Browser {
+                        command: cmd::browser::BrowserCommand::Supervise { .. }
+                            | cmd::browser::BrowserCommand::RunExclusive { .. }
+                            | cmd::browser::BrowserCommand::Mcp { .. }
+                    }
+            ) | Command::Grid(GridCommand::Ledger {
+                command: cmd::taskledger::LedgerCommand::Watch { .. }
+            })
         )
     }
 }
@@ -1170,6 +1190,7 @@ impl ToolCommand {
             ToolCommand::Doctor { clean } => done(cmd::doctor::doctor(ctx, clean)),
             ToolCommand::Install { dir } => done(cmd::install::install(ctx, dir.as_deref())),
             ToolCommand::SelfUpdate { check } => cmd::selfupdate::self_update(ctx, check),
+            ToolCommand::Browser { command } => cmd::browser::run(ctx, command),
             ToolCommand::Smoke { command } => cmd::smoke::run(ctx, command),
             ToolCommand::Worker { role } => cmd::worker::worker(ctx, &role),
             ToolCommand::PaneLaunch {
@@ -1687,6 +1708,7 @@ mod tests {
             ("doctor", false),
             ("install", false),
             ("self-update", false),
+            ("browser", false),
             ("smoke", false),
             ("worker", true),
             ("pane-launch", true),
@@ -1707,6 +1729,12 @@ mod tests {
         assert!(!parse(&["horch", "install"]).watched());
         assert!(!parse(&["horch", "ledger", "watch"]).watched());
         assert!(parse(&["horch", "ledger", "path"]).watched());
+        let supervise = parse(&["horch", "browser", "supervise"]);
+        assert!(!supervise.reminds() && !supervise.watched());
+        let exclusive = parse(&["horch", "browser", "run-exclusive", "--hold"]);
+        assert!(!exclusive.reminds() && !exclusive.watched());
+        let mcp = parse(&["horch", "browser", "mcp", "playwright"]);
+        assert!(!mcp.reminds() && !mcp.watched());
         assert!(parse(&["horch", "done", "x"]).adopts_identity());
         assert!(parse(&["horch", "ledger", "path"]).adopts_identity());
         assert!(!parse(&["horch", "peek", "r"]).adopts_identity());
