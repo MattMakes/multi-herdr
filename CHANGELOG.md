@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v0.5.6 - 2026-12-03
+
 - The orchestrator now asks you to review each spec and each ticket map before
   the next step starts. Your notes go to a notes file whose `Result` line is
   `approved`, `annotated` or `dismissed`. `annotated` sends the notes back to
