@@ -63,7 +63,7 @@ pub fn headless_shell(horch: &Path) -> Option<PathBuf> {
     (output.status.success() && !printed.is_empty()).then(|| PathBuf::from(printed))
 }
 
-fn installed_chrome() -> Option<PathBuf> {
+pub fn installed_chrome() -> Option<PathBuf> {
     let home_paths = std::env::var_os("HOME").map(|home| {
         let home = PathBuf::from(home);
         vec![

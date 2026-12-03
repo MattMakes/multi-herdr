@@ -37,7 +37,7 @@ mod errors {
         assert!(console[1]["url"].as_str().unwrap().ends_with('/'));
         assert_eq!(
             session.state["navigation"],
-            json!({"status": 200, "kind": "load"})
+            json!({"status": 200, "kind": "load", "not_restored": []})
         );
         session.click_id("next");
         assert!(session.url().ends_with("/quiet"));
@@ -354,9 +354,8 @@ mod navigation {
         session.shutdown();
     }
 
-    #[test]
-    fn back_and_forward_move_through_history_and_report_bfcache_restores() {
-        let site = Fixture::start(|request| {
+    fn bfcache_site() -> Fixture {
+        Fixture::start(|request| {
             match request.path.as_str() {
             "/" => page(
                 "<a id=second>second</a><script>document.getElementById('second').href = 'http://localhost:' + location.port + '/second';</script>",
@@ -366,12 +365,84 @@ mod navigation {
             ),
             _ => Reply::not_found(),
         }
-        });
+        })
+    }
+
+    fn bfcache_settings(site: &Fixture) -> ui_prop_tester::driver::BrowserConfig {
         let mut settings = config(&site.url("/"));
         settings.allow_urls = vec!["http://127.0.0.1/*".into(), "http://localhost/*".into()];
+        settings
+    }
+
+    fn not_restored(session: &Session) -> Vec<String> {
+        session.state["navigation"]["not_restored"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no not_restored list in {}", session.state["navigation"]))
+            .iter()
+            .map(|reason| reason.as_str().unwrap_or_default().to_string())
+            .collect()
+    }
+
+    fn assert_restored(session: &Session) {
+        assert_eq!(
+            session.state["navigation"]["kind"],
+            "bfcache",
+            "not restored: {:?}",
+            not_restored(session)
+        );
+        assert_eq!(session.title(), "second restored");
+        assert!(not_restored(session).is_empty());
+    }
+
+    fn assert_restored_or_refused_with_reasons(session: &Session) {
+        if session.state["navigation"]["kind"] == "bfcache" {
+            assert_restored(session);
+            return;
+        }
+        assert_eq!(session.state["navigation"]["kind"], "load");
+        assert_eq!(session.title(), "second");
+        assert!(
+            !not_restored(session).is_empty(),
+            "a load after forward reports why the cache was not used"
+        );
+    }
+
+    #[test]
+    fn back_and_forward_move_through_history_and_report_bfcache_restores() {
+        let site = bfcache_site();
+        let Some(mut session) = Session::open_isolated(bfcache_settings(&site)) else {
+            return;
+        };
+        walk_back_and_forward(&mut session, &site);
+        assert_restored_or_refused_with_reasons(&session);
+        assert_eq!(session.state["navigation"]["status"], 200);
+        session.apply(json!({"kind": "forward"}));
+        assert!(session.url().ends_with("/second"));
+        session.shutdown();
+    }
+
+    #[test]
+    fn a_full_chrome_restores_a_page_from_the_back_forward_cache() {
+        let site = bfcache_site();
+        let mut settings = bfcache_settings(&site);
+        if crate::support::chrome().is_none() {
+            return;
+        }
+        let Some(chrome) = ui_prop_tester::browser::installed_chrome() else {
+            eprintln!("skipping the browser test: no full Chrome or Chromium is installed");
+            return;
+        };
+        settings.chrome = Some(chrome);
         let Some(mut session) = Session::open_isolated(settings) else {
             return;
         };
+        walk_back_and_forward(&mut session, &site);
+        assert_restored(&session);
+        assert_eq!(session.state["navigation"]["status"], 200);
+        session.shutdown();
+    }
+
+    fn walk_back_and_forward(session: &mut Session, site: &Fixture) {
         assert_eq!(session.state["history"]["index"], 0);
         session.click_id("second");
         assert_eq!(
@@ -391,15 +462,6 @@ mod navigation {
         assert_eq!(session.url(), site.url("/"));
         session.apply(json!({"kind": "forward"}));
         assert!(session.url().ends_with("/second"));
-        if session.state["navigation"]["kind"] != "bfcache" {
-            let reasons = session.eval("(s) => JSON.stringify(s.window.performance.getEntriesByType('navigation')[0].notRestoredReasons)");
-            panic!("not restored from the back/forward cache: {reasons}");
-        }
-        assert_eq!(session.title(), "second restored");
-        assert_eq!(session.state["navigation"]["status"], 200);
-        session.apply(json!({"kind": "forward"}));
-        assert!(session.url().ends_with("/second"));
-        session.shutdown();
     }
 
     #[test]
