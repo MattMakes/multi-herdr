@@ -1,5 +1,3 @@
-"""Tests for pw_bench.py. Run: python3 -m unittest discover -s skills/incremental-game-design/scripts/tests"""
-
 import re
 import sys
 import unittest
