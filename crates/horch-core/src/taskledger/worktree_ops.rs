@@ -69,6 +69,7 @@ pub fn create(
             return finish::worktree(store.conn(), &wt.worktree_id);
         }
     }
+    runs::refuse_opaque_id(name)?;
     let root = Path::new(&run.project_root);
     let base = from
         .or(run.run_branch.as_deref())
