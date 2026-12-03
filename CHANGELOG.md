@@ -11,6 +11,9 @@
   names and take new tasks. `horch ledger run new` and `horch ledger worktree
   new` refuse a name that holds 12 or more hex characters in a row with a
   digit.
+
+## v0.5.4 - 2026-12-03
+
 - 1 headless `chrome-headless-shell` now serves each fleet, so parallel workers
   stop starting their own. It is never the operator's Google Chrome, so no
   Chrome window appears from the Dock. The state of each fleet is in
