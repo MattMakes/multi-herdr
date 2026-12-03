@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v0.5.8 - 2026-12-03
+
 - Fix: a Codex worker can finish its task. The `fleet_write` profile of a
   Codex pane made the state root writable (`~/.local/state/horch`), but not the
   folder of the task ledger (`~/.horch` by default). So `horch ledger progress`
