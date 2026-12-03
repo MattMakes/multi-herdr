@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v0.5.7 - 2026-12-03
+
 - An `antigravity` worker in auto mode no longer leaves its pane open after
   `horch done`. agy's sandbox refuses every Unix socket, so `horch done`
   cannot reach herdr to close the pane. It now records the failed close in
