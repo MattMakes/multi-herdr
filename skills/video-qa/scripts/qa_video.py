@@ -85,7 +85,7 @@ POP_PEAK_MAX_DBFS = -3.0
 FLASH_DELTA = 0.20
 FLASH_MAX_PER_SEC = 3
 DEFAULT_FADE_SEC = 0.4
-CAPTION_ZONE_BOTTOM = 0.82
+CAPTION_ZONE_BOTTOM = json.loads((Path(__file__).resolve().parent / "caption_zone.json").read_text())["top"]
 VERTICAL_UI_RIGHT = 0.85
 SHEET_TILE_H = 360
 SHEET_COLUMNS = 6
@@ -1641,7 +1641,7 @@ GATE_CASES = [
 def stray_files(skill_dir):
     """Files in the skill that are not text sources."""
     files = [p for p in skill_dir.rglob("*") if p.is_file() and "__pycache__" not in p.parts]
-    return [p for p in files if p.suffix not in (".md", ".py", ".mjs", ".html")]
+    return [p for p in files if p.suffix not in (".md", ".py", ".mjs", ".html", ".json")]
 
 
 def self_test_static():
