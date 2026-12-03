@@ -44,7 +44,12 @@ The 4 partial rows name these gaps: no stated single-writer rule (C2), no herdr 
 
 ## Verdict
 
-**VALID-DEFERRED.** The design still applies. Nearly all of it exists, but only on draft PR #360, which is not merged into `main`. `main` has only the per-worker config isolation (C19).
+**VALID.** The design still applies. Nearly all of it exists, but only on draft PR #360, which is not merged into `main`. `main` has only the per-worker config isolation (C19).
+
+Worth fixing: yes
+Value: high
+Effort: large
+Reason: The design removes the fleet's known failure modes, but it needs the 815 commits of draft PR #360 to land on `main`.
 
 ## Recommendation
 
