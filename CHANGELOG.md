@@ -14,6 +14,18 @@
   The brief now carries the persona selected at spawn, with the roster lookup
   as a fallback for older briefs.
 
+## v0.5.8 - 2026-12-03
+
+- Fix: a Codex worker can finish its task. The `fleet_write` profile of a
+  Codex pane made the state root writable (`~/.local/state/horch`), but not the
+  folder of the task ledger (`~/.horch` by default). So `horch ledger progress`
+  and `horch ledger done` failed with `attempt to write a readonly database`
+  after the work landed, and the watchdog then reaped the idle worker and
+  queued its task again. The profile now makes the ledger folder writable too,
+  as the sandbox block of the Claude harness already does. A `HORCH_LEDGER_DB`
+  inside the state root adds no folder. The sandbox of the land step does not
+  change.
+
 ## v0.5.7 - 2026-12-03
 
 - An `antigravity` worker in auto mode no longer leaves its pane open after
