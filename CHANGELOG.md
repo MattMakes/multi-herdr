@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v0.5.10 - 2026-12-04
+
 - The watchdog sees the progress of an `antigravity` worker. horch finds the
   transcript of its conversation under `~/.gemini/antigravity-cli/brain/`, so
   a growing transcript is a proxy check-in, and `horch doctor` no longer warns
