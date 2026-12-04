@@ -1,5 +1,6 @@
 #![warn(unreachable_pub)]
 
+pub mod browser;
 pub mod clock;
 pub mod compaction;
 pub mod digest;
@@ -13,6 +14,7 @@ pub mod messaging;
 pub mod procid;
 pub mod project_notes;
 pub mod prompts;
+pub mod review;
 pub mod roster;
 pub mod routing;
 pub mod runtime;

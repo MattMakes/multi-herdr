@@ -20,7 +20,7 @@ inherit_plugins: false
 skills: [check, debug, tdd]
 available_skills: [ui-prop-tester]
 mcp_servers:
-  playwright: {"type":"stdio","command":"npx","args":["-y","@playwright/mcp@latest"]}
+  playwright: {"type":"stdio","command":"horch","args":["browser","mcp","playwright"]}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.

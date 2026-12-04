@@ -2,6 +2,8 @@
 
 The goal: every frame of the main motion finishes inside the display's frame budget (16.7 ms at 60 Hz), with no layout shift.
 
+A guide id `<category>/<name>` below is a guide of the skill `web-platform-guides`, in `skills/web-platform-guides/references/<category>.md`.
+
 ## Animate compositor-friendly properties
 
 | Prefer | Instead of |
@@ -13,7 +15,7 @@ The goal: every frame of the main motion finishes inside the display's frame bud
 | `clipPath` (`inset()`, `circle()`) for reveals | animating container height |
 
 - `filter: blur()` and large `box-shadow` animations repaint every frame. Use them on small elements only, or animate the `opacity` of a pre-blurred or pre-shadowed layer.
-- To animate height (accordion), measure once and tween `height` from 0 to the measured value on a short duration, or use Flip. Do not tween height on many elements at once.
+- To animate height (accordion), use CSS: `interpolate-size: allow-keywords` with a `block-size` transition, and an instant open without support (`css/animate-to-intrinsic-sizes`). Only when the height is a step of a GSAP timeline, measure once and tween `height` to the measured value, or use Flip. Do not tween height on many elements at once.
 
 ## will-change
 
@@ -63,7 +65,7 @@ addEventListener("pointermove", (e) => { xTo(e.clientX); yTo(e.clientY); });
 ## Lifecycle
 
 - Kill or revert what you no longer show: route changes, closed modals, unmounted components.
-- Pause decorative loops when they leave the viewport (`ScrollTrigger` `toggleActions: "play pause resume pause"`).
+- Pause decorative loops when they leave the viewport (`ScrollTrigger` `toggleActions: "play pause resume pause"`). For a canvas or WebGL loop, use `contentvisibilityautostatechange` (`performance/efficient-background-processing`).
 - GSAP's ticker runs on `requestAnimationFrame`, so the browser throttles it in a hidden tab. `gsap.ticker.lagSmoothing()` keeps time sane after a stall; leave the default unless a smooth-scroll library needs `lagSmoothing(0)`.
 
 ## Measure

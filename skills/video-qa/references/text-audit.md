@@ -60,7 +60,7 @@ An item keeps 1 identity while its digits change, so a counter from `0` to
 | `too_short` | 1 continuous showing is shorter than `0.4 s + 0.2 s` per word. The showing time is the sample count x `--step`. |
 | `overlap` | 2 items with different words cover at least `10 %` of the smaller line box. The same words on 2 layers (glow, outline) do not count. |
 | `off_frame` | A settled box goes more than `1 px` past a frame edge. |
-| `safe_zone` | A settled box goes below `82 %` of the height (the caption zone), or, in a portrait frame, right of `85 %` of the width (the app zone). These are the zones of `qa_video.py` check 11. |
+| `safe_zone` | A settled box crosses the zones in `render-checks.md` check 11. |
 | `placeholder` | The text shows `NaN`, `undefined` or `[object Object]`. |
 
 Settled means the box moved at most `1 px` since the previous sample. A

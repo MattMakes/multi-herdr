@@ -127,6 +127,8 @@ pub struct BrowserConfig {
     pub remote_debugger: Option<String>,
     pub create_target: bool,
     pub chrome: Option<PathBuf>,
+    #[serde(default)]
+    pub own_chrome: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

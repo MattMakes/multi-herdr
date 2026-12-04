@@ -132,13 +132,7 @@ fn windows_of_another_scope_leave_the_pool_unknown() {
         POOL_CLAUDE,
         PoolReading {
             observed_at: Some(NOWS[0].into()),
-            windows: vec![Window {
-                name: "7d".into(),
-                minutes: 10080,
-                scope_model: Some("fable".into()),
-                used: 0.1,
-                resets_at: None,
-            }],
+            windows: vec![Window::new(10_080, 0.1, None, Some("fable".into()))],
             ..PoolReading::default()
         },
     );

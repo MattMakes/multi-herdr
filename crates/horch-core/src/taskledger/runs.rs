@@ -228,17 +228,36 @@ pub fn create(conn: &Connection, root: &Path, new: &NewRun) -> Result<Run> {
 
 pub const SOLO_PREFIX: &str = "solo-";
 
-pub fn solo_slug(workspace: &str) -> String {
-    format!("{SOLO_PREFIX}{workspace}")
+pub fn solo_slug(name: &str) -> String {
+    format!("{SOLO_PREFIX}{name}")
+}
+
+pub fn opaque_id(name: &str) -> Option<&str> {
+    name.split(|c: char| !c.is_ascii_hexdigit())
+        .find(|part| part.len() >= 12 && part.contains(|c: char| c.is_ascii_digit()))
+}
+
+pub fn refuse_opaque_id(name: &str) -> Result<()> {
+    match opaque_id(name) {
+        Some(part) => bail!(
+            "the name '{name}' holds the opaque id '{part}'. Give a name that says what the work is"
+        ),
+        None => Ok(()),
+    }
 }
 
 pub fn is_solo(run: &Run) -> bool {
     run.slug.starts_with(SOLO_PREFIX)
 }
 
+#[cfg(test)]
 pub fn solo_new_run(workspace: &str) -> NewRun {
+    solo_run_named(workspace, workspace)
+}
+
+pub fn solo_run_named(workspace: &str, name: &str) -> NewRun {
     NewRun {
-        slug: solo_slug(workspace),
+        slug: solo_slug(name),
         workspace_id: Some(workspace.to_string()),
         finish_steps: super::model::VerifyProfile::Minimal.steps(),
         ..Default::default()
@@ -246,10 +265,11 @@ pub fn solo_new_run(workspace: &str) -> NewRun {
 }
 
 pub fn active_solo(conn: &Connection, root: &Path, workspace: &str) -> Result<Option<Run>> {
-    let slug = solo_slug(workspace);
-    Ok(of_project(conn, root)?
-        .into_iter()
-        .find(|r| r.slug == slug && r.status == RunStatus::Active.as_str()))
+    Ok(of_project(conn, root)?.into_iter().find(|r| {
+        is_solo(r)
+            && r.workspace_id.as_deref() == Some(workspace)
+            && r.status == RunStatus::Active.as_str()
+    }))
 }
 
 pub fn refuse_a_2nd_workspace_run(conn: &Connection, root: &Path, new: &NewRun) -> Result<()> {
