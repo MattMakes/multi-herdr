@@ -10,6 +10,8 @@ mod doctor_extras_watchdog;
 mod done_budget;
 #[path = "e2e.rs"]
 mod e2e;
+#[path = "fake_log_lines.rs"]
+mod fake_log_lines;
 #[path = "fakes.rs"]
 mod fakes;
 #[path = "fleet_start.rs"]

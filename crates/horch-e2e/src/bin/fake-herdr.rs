@@ -378,7 +378,7 @@ fn run(call: &mut Call) -> i32 {
                 .open(path)
                 .and_then(|mut file| {
                     for line in lines {
-                        writeln!(file, "{line}")?;
+                        file.write_all(format!("{line}\n").as_bytes())?;
                     }
                     Ok(())
                 });
