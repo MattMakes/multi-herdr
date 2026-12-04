@@ -122,6 +122,7 @@ impl World {
             shell: "/bin/sh".into(),
             reviewers_down: Vec::new(),
             codex: CodexSandbox::default(),
+            broker: None,
         };
         World {
             tmp,

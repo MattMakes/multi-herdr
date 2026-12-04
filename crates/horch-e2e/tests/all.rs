@@ -1,5 +1,7 @@
 #[path = "brief.rs"]
 mod brief;
+#[path = "broker_client.rs"]
+mod broker_client;
 #[path = "channel.rs"]
 mod channel;
 #[path = "doctor_extras_reviewer.rs"]
@@ -28,6 +30,8 @@ mod fleet_start;
 mod hc_courier;
 #[path = "hc_doctor.rs"]
 mod hc_doctor;
+#[path = "hc_controller_spawn.rs"]
+mod hc_controller_spawn;
 #[path = "hc_fleet_start.rs"]
 mod hc_fleet_start;
 #[path = "heartbeat_watch.rs"]
@@ -52,8 +56,12 @@ mod pane_host_contract;
 mod relay_first_delivery;
 #[path = "restored_pane.rs"]
 mod restored_pane;
+#[path = "review.rs"]
+mod review;
 #[path = "routing_provenance.rs"]
 mod routing_provenance;
+#[path = "sandboxed_worktree.rs"]
+mod sandboxed_worktree;
 #[path = "scenario.rs"]
 mod scenario;
 #[path = "skill_intake_spawn.rs"]
@@ -66,8 +74,22 @@ mod smoke;
 mod startup_error;
 #[path = "taskledger.rs"]
 mod taskledger;
+#[path = "telemetry_hc_restart.rs"]
+mod telemetry_hc_restart;
+#[path = "telemetry_server_smoke.rs"]
+mod telemetry_server_smoke;
 #[path = "telemetry_start_handshake.rs"]
 mod telemetry_start_handshake;
+#[path = "telemetry_ui_api.rs"]
+mod telemetry_ui_api;
+#[path = "telemetry_ui_invocations.rs"]
+mod telemetry_ui_invocations;
+#[path = "telemetry_ui_overrides.rs"]
+mod telemetry_ui_overrides;
+#[path = "telemetry_ui_security.rs"]
+mod telemetry_ui_security;
+#[path = "telemetry_ui_start.rs"]
+mod telemetry_ui_start;
 #[path = "tell_grace.rs"]
 mod tell_grace;
 #[path = "update.rs"]

@@ -1,5 +1,11 @@
 #[path = "architecture_doc.rs"]
 mod architecture_doc;
+#[path = "browser_endpoint.rs"]
+mod browser_endpoint;
+#[path = "browser_guard.rs"]
+mod browser_guard;
+#[path = "browser_supervisor.rs"]
+mod browser_supervisor;
 #[path = "cms_comment_sweep.rs"]
 mod cms_comment_sweep;
 #[path = "common/mod.rs"]
@@ -52,6 +58,8 @@ mod no_greedy_kills;
 mod pi_compact;
 #[path = "procid.rs"]
 mod procid;
+#[path = "quota_override.rs"]
+mod quota_override;
 #[path = "r_execution_service.rs"]
 mod r_execution_service;
 #[path = "r_execution_store.rs"]
@@ -80,8 +88,18 @@ mod taskledger_queue;
 mod telemetry_collect;
 #[path = "telemetry_executions.rs"]
 mod telemetry_executions;
+#[path = "telemetry_invocations.rs"]
+mod telemetry_invocations;
+#[path = "telemetry_query_events.rs"]
+mod telemetry_query_events;
+#[path = "telemetry_query_invocations.rs"]
+mod telemetry_query_invocations;
+#[path = "telemetry_query_sessions.rs"]
+mod telemetry_query_sessions;
 #[path = "telemetry_readers.rs"]
 mod telemetry_readers;
+#[path = "telemetry_shared.rs"]
+mod telemetry_shared;
 #[path = "trf_02_ticket_template.rs"]
 mod trf_02_ticket_template;
 #[path = "trf_18_shared_diff_base.rs"]

@@ -19,11 +19,11 @@ compact_at: 300000
 # architect-reviewer. Write stays: the critique is a file, and the persona
 # limits Write to that one file. Not plan mode: ExitPlanMode asks a human.
 permission_mode: auto
-skills: [ui-taste, ui-redesign]
+skills: [ui-taste, ui-redesign, web-platform-guides]
 inherit_plugins: false
 # Playwright loads the page and takes the screenshots.
 mcp_servers:
-  playwright: {"type":"stdio","command":"npx","args":["-y","@playwright/mcp@latest"]}
+  playwright: {"type":"stdio","command":"horch","args":["browser","mcp","playwright"]}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent, Edit, NotebookEdit]
 # Stale external copies of the fleet briefing; the repo carries the real one.

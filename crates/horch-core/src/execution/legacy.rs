@@ -88,6 +88,8 @@ pub struct LedgerRecordV1 {
     pub model_override: bool,
     #[serde(default, skip_serializing_if = "is_herdr")]
     pub backend: crate::runtime::Backend,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,6 +152,7 @@ impl Default for LedgerRecordV1 {
             compact_window: None,
             model_override: false,
             backend: crate::runtime::Backend::Herdr,
+            run: None,
         }
     }
 }

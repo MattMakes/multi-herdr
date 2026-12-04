@@ -250,13 +250,14 @@ fn failed(
     )
 }
 
-fn check_identity(git: &Git, wt: &WorktreeRow) -> Result<()> {
+fn check_identity(git: &Git, wt: &WorktreeRow, other_ok: bool) -> Result<Option<String>> {
     let dir = Path::new(&wt.path);
     if !dir.exists() || wt.branch.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     match git.current_branch(dir) {
-        Some(b) if b == wt.branch => Ok(()),
+        Some(b) if b == wt.branch => Ok(None),
+        Some(b) if other_ok => Ok(Some(b)),
         Some(b) => bail!(
             "the worktree is on {b}, not its recorded branch {}; nothing removed",
             wt.branch
@@ -281,7 +282,7 @@ fn check_identity(git: &Git, wt: &WorktreeRow) -> Result<()> {
             if refs.is_empty() {
                 bail!("the worktree HEAD is detached at a unique commit; nothing removed");
             }
-            Ok(())
+            Ok(None)
         }
     }
 }
@@ -317,17 +318,35 @@ fn tip(git: &Git, root: &Path, wt: &WorktreeRow) -> Result<String> {
     git.rev(root, &wt.branch)
 }
 
-fn prepare(git: &Git, root: &Path, row: &Row, wt: &WorktreeRow) -> Result<String> {
-    check_identity(git, wt)?;
+struct Prepared {
+    tip: String,
+    other: Option<String>,
+}
+
+fn prepare(
+    git: &Git,
+    root: &Path,
+    row: &Row,
+    wt: &WorktreeRow,
+    other_ok: bool,
+) -> Result<Prepared> {
+    let other = check_identity(git, wt, other_ok)?;
     commit_wip(git, wt, &row.name)?;
-    tip(git, root, wt)
+    Ok(Prepared {
+        tip: tip(git, root, wt)?,
+        other,
+    })
+}
+
+fn both_stay(other: &str, recorded: &str) -> String {
+    format!("the worktree was on {other}, not its recorded branch {recorded}; both branches stay")
 }
 
 fn must_be_safe(git: &Git, root: &Path, wt: &WorktreeRow, holder: &str, tip: &str) -> Result<()> {
     let mut w = wt.clone();
-    if w.branch.is_empty() {
-        w.branch = tip.to_string();
-    }
+    w.branch = git
+        .current_branch(Path::new(&wt.path))
+        .unwrap_or_else(|| tip.to_string());
     if let Some(why) = land::unsafe_to_remove(git, root, &w, holder, None)? {
         bail!("the worktree stays: {why}");
     }
@@ -348,19 +367,25 @@ fn remove_folder(git: &Git, root: &Path, wt: &WorktreeRow) -> Result<u64> {
 }
 
 fn archive(env: &Env<'_>, row: &Row, wt: &WorktreeRow) -> Result<Done> {
-    let tip = prepare(env.git, env.root, row, wt)?;
-    archive_at(env, row, wt, &tip, "")
+    let p = prepare(env.git, env.root, row, wt, true)?;
+    archive_at(env, row, wt, &p, "")
 }
 
-fn archive_at(env: &Env<'_>, row: &Row, wt: &WorktreeRow, tip: &str, before: &str) -> Result<Done> {
+fn archive_at(
+    env: &Env<'_>,
+    row: &Row,
+    wt: &WorktreeRow,
+    p: &Prepared,
+    before: &str,
+) -> Result<Done> {
     let r = refs::archive_ref(&row.name);
-    refs::write(env.git, env.root, &r, tip)?;
-    must_be_safe(env.git, env.root, wt, &r, tip)?;
+    refs::write(env.git, env.root, &r, &p.tip)?;
+    must_be_safe(env.git, env.root, wt, &r, &p.tip)?;
     let bytes = remove_folder(env.git, env.root, wt)?;
-    let branch = if wt.branch.is_empty() {
-        String::new()
-    } else {
-        format!("; the branch {} stays", wt.branch)
+    let branch = match &p.other {
+        Some(other) => format!("; {}", both_stay(other, &wt.branch)),
+        None if wt.branch.is_empty() => String::new(),
+        None => format!("; the branch {} stays", wt.branch),
     };
     Ok(Done {
         status: Some(WorktreeStatus::Archived),
@@ -404,9 +429,12 @@ fn delete_branch(
     root: &Path,
     wt: &WorktreeRow,
     trash: &str,
-    tip: &str,
+    p: &Prepared,
 ) -> Result<String> {
-    let b = &wt.branch;
+    if let Some(other) = &p.other {
+        return Ok(both_stay(other, &wt.branch));
+    }
+    let (b, tip) = (&wt.branch, p.tip.as_str());
     if b.is_empty() || !git.branch_exists(root, b) {
         return Ok("no branch to delete".into());
     }
@@ -424,12 +452,12 @@ fn delete_branch(
 }
 
 fn delete(env: &Env<'_>, row: &Row, wt: &WorktreeRow) -> Result<Done> {
-    let tip = prepare(env.git, env.root, row, wt)?;
+    let p = prepare(env.git, env.root, row, wt, true)?;
     let trash = refs::trash_ref(&row.name, crate::clock::now());
-    refs::write(env.git, env.root, &trash, &tip)?;
-    must_be_safe(env.git, env.root, wt, &trash, &tip)?;
+    refs::write(env.git, env.root, &trash, &p.tip)?;
+    must_be_safe(env.git, env.root, wt, &trash, &p.tip)?;
     let bytes = remove_folder(env.git, env.root, wt)?;
-    let branch = delete_branch(env.git, env.root, wt, &trash, &tip)?;
+    let branch = delete_branch(env.git, env.root, wt, &trash, &p)?;
     Ok(Done {
         status: Some(WorktreeStatus::Trashed),
         archive_ref: Some(trash.clone()),
@@ -476,7 +504,7 @@ fn land_decision(store: &mut Store, env: &Env<'_>, row: &Row, wt: &WorktreeRow) 
     if !dir.exists() {
         bail!("the folder is gone; choose ARCHIVE or DELETE");
     }
-    check_identity(git, wt)?;
+    check_identity(git, wt, false)?;
     let dest = git
         .current_branch(root)
         .context("the main checkout is detached; check out the branch to land on")?;
@@ -695,7 +723,7 @@ fn pr(env: &Env<'_>, row: &Row, wt: &WorktreeRow, direction: &str) -> Result<Don
     let (Some(gh), Some(remote)) = (env.gh, env.remote) else {
         bail!("PR is not offered here: gh or a git remote is missing");
     };
-    let tip = prepare(env.git, env.root, row, wt)?;
+    let p = prepare(env.git, env.root, row, wt, false)?;
     let b = &wt.branch;
     let push = env
         .git
@@ -725,7 +753,7 @@ fn pr(env: &Env<'_>, row: &Row, wt: &WorktreeRow, direction: &str) -> Result<Don
         env,
         row,
         wt,
-        &tip,
+        &p,
         &format!("pushed {b} to {remote}; opened {url}; "),
     )
 }
@@ -767,10 +795,10 @@ pub fn restore(store: &Store, git: &Git, root: &Path, name: &str) -> Result<Stri
         store.conn().execute(
             &format!(
                 "UPDATE worktrees SET status = {open}, decision = NULL, decided_at = NULL, cleaned_at = NULL,
-                    worker_id = NULL, reason = ?2 WHERE worktree_id = ?1",
+                    worker_id = NULL, reason = ?2, path = ?3 WHERE worktree_id = ?1",
                 open = word(WorktreeStatus::Open)
             ),
-            params![id, format!("restored from {r}")],
+            params![id, format!("restored from {r}"), path_text],
         )?;
     }
     Ok(format!(

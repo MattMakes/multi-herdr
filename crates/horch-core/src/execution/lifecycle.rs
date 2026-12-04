@@ -11,8 +11,10 @@ use crate::harness::launch::{self, DiscoveryTarget, LaunchRequest};
 use crate::harness::HarnessKind;
 use crate::messaging::brief::Brief;
 use crate::messaging::mailbox::Mailbox;
+#[cfg(unix)]
+use crate::messaging::message;
 use crate::messaging::message::strip_done_prefix;
-use crate::messaging::report;
+use crate::messaging::{broker, report};
 use crate::roster::{HorchAccess, Roster, Teammate};
 use crate::runtime::{process, RuntimeContext};
 use crate::taskledger::supervisor::Checkins;
@@ -89,6 +91,7 @@ pub trait DoneSteps {
     fn closes_later(&self, _pane: &str) -> bool {
         false
     }
+    fn close_failed(&self, _pane: &str, _error: &anyhow::Error) {}
 }
 
 pub fn done(ws: &dyn WorkspaceClient, steps: &dyn DoneSteps, req: &DoneRequest) -> Result<()> {
@@ -229,7 +232,7 @@ fn close(ws: &dyn WorkspaceClient, steps: &dyn DoneSteps, req: &DoneRequest) -> 
     );
 
     let pane = pane.filter(|p| !steps.closes_later(&p.pane_id));
-    close_pane(ws, pane, unreachable)
+    close_pane(ws, pane, unreachable).inspect_err(|e| steps.close_failed(req.pane, e))
 }
 
 fn lookup_pane(ws: &dyn WorkspaceClient, pane: &str) -> (Option<Pane>, Option<anyhow::Error>) {
@@ -487,6 +490,15 @@ fn run_agent(
     checkins: Option<Checkins>,
 ) -> Result<Option<i32>> {
     let (roster, teammate) = (plan.roster, plan.teammate);
+    let observe = |pid| {
+        if let Some(checkins) = &checkins {
+            warn_worker(
+                &brief.role,
+                "the task ledger did not record the agent PID",
+                checkins.agent_started(pid),
+            );
+        }
+    };
     let code = launch::run_flow_code(
         ctx,
         LaunchRequest {
@@ -506,6 +518,7 @@ fn run_agent(
                 .fleet_window(teammate, teammate.model.as_deref().unwrap_or_default()),
             briefing_skill: None,
         },
+        Some(&observe),
     );
     if let Some(c) = checkins {
         c.stop();
@@ -520,6 +533,7 @@ pub struct PaneWorker<'a> {
     mailbox: Option<Mailbox>,
     path: Option<std::ffi::OsString>,
     launched: bool,
+    pane_id: Option<String>,
     ledger: Option<(PathBuf, String)>,
 }
 
@@ -536,6 +550,7 @@ impl<'a> PaneWorker<'a> {
             mailbox: None,
             path: None,
             launched: false,
+            pane_id: None,
             ledger: None,
         }
     }
@@ -600,7 +615,7 @@ impl<'a> PaneWorker<'a> {
 
     fn worker_prompt(&self, brief: &Brief, roster: &Roster, teammate: &Teammate) -> Result<String> {
         let ctx: &RuntimeContext = self.ctx;
-        crate::prompts::worker_prompt_with_context(
+        let prompt = crate::prompts::worker_prompt_with_context(
             roster,
             teammate,
             self.role,
@@ -608,26 +623,20 @@ impl<'a> PaneWorker<'a> {
             &brief.session,
             &crate::project_notes::display(&ctx.paths.state_root, &ctx.paths.project()?)?,
             &crate::project_notes::host_line(ctx.inherited.shell.as_deref()),
-        )
+        )?;
+        Ok(add_broker_rules(ctx, brief, teammate, prompt))
     }
 
     fn start_checkins(&self, brief: &Brief) -> Option<Checkins> {
+        let pane_id = self.pane_id.clone()?;
         self.ledger.clone().map(|(db, id)| {
-            let (obs_db, obs_id, role) = (db.clone(), id.clone(), brief.role.clone());
-            launch::observe_agent_start(move |pid| {
-                warn_worker(
-                    &role,
-                    "the task ledger did not record the agent PID",
-                    crate::taskledger::supervisor::agent_started(&obs_db, &obs_id, pid),
-                );
-            });
             let every = crate::taskledger::supervisor::interval(&db, &id);
             let lookup = session_lookup(
                 self.ctx.clone(),
                 brief.record_id.clone(),
                 brief.agent.clone(),
             );
-            crate::taskledger::supervisor::start_checkins(db, id, every, lookup)
+            crate::taskledger::supervisor::start_checkins(db, id, pane_id, every, lookup)
         })
     }
 
@@ -695,8 +704,9 @@ impl WorkerSteps for PaneWorker<'_> {
             bail!("a worker cannot register the role orchestrator: only horch fleet takes it");
         }
         let herdr = self.herdr();
-        let (mailbox, _pane) = Mailbox::register_in(&herdr, self.ctx, self.role)?;
+        let (mailbox, pane_id) = Mailbox::register_in(&herdr, self.ctx, self.role)?;
         self.mailbox = Some(mailbox);
+        self.pane_id = Some(pane_id);
         Ok(())
     }
 
@@ -725,7 +735,9 @@ impl WorkerSteps for PaneWorker<'_> {
                 .with_context(|| format!("entering workdir {workdir}"))?;
         }
         let env = child_env(mailbox, brief, self.path.clone());
-        let _report = start_report_server(ctx, brief, &teammate, &env)?;
+        let workspace = mailbox.workspace_id();
+        let _report = start_report_server(ctx, brief, &teammate, workspace, &env)?;
+        let _broker = start_broker(ctx, brief, &teammate)?;
         let checkins = self.start_checkins(brief);
         if teammate.agent == HarnessKind::None {
             self.run_smoke_agent(&env, checkins)
@@ -802,6 +814,7 @@ fn report_args(request: &report::Request) -> Vec<&str> {
         report::Request::Progress { text } => vec!["ledger", "progress", text],
         report::Request::Tell { to, text } => vec!["tell", to, text],
         report::Request::Done { text } => vec!["done", text],
+        report::Request::Message { name } => vec!["message", name],
     }
 }
 
@@ -810,6 +823,7 @@ fn start_report_server(
     ctx: &RuntimeContext,
     brief: &Brief,
     teammate: &Teammate,
+    workspace: &str,
     env: &[(String, String)],
 ) -> Result<Option<report::Server>> {
     if teammate.horch_access != HorchAccess::Report {
@@ -817,8 +831,14 @@ fn start_report_server(
     }
     let path = report::socket_path(&ctx.paths.state_root, &brief.record_id);
     let env = env.to_vec();
-    let exec: Box<report::Executor> =
-        Box::new(move |request: &report::Request| run_horch_quiet(&env, &report_args(request)));
+    let spool = message::spool_dir(&ctx.paths.state_root, workspace);
+    let (workspace, role) = (workspace.to_string(), brief.role.clone());
+    let exec: Box<report::Executor> = Box::new(move |request: &report::Request| match request {
+        report::Request::Message { name } => {
+            message::read_spooled(&spool, &workspace, &role, name).map(Some)
+        }
+        other => run_horch_quiet(&env, &report_args(other)).map(|()| None),
+    });
     report::Server::start(path, report_target(brief), exec).map(Some)
 }
 
@@ -827,11 +847,82 @@ fn start_report_server(
     _ctx: &RuntimeContext,
     _brief: &Brief,
     teammate: &Teammate,
+    _workspace: &str,
     _env: &[(String, String)],
 ) -> Result<Option<()>> {
     if teammate.horch_access == HorchAccess::Report {
         bail!("horch_access: report needs a Unix host");
     }
+    Ok(None)
+}
+
+fn broker_socket(ctx: &RuntimeContext, brief: &Brief, teammate: &Teammate) -> Option<PathBuf> {
+    let worker_id = brief.worker_id.as_deref();
+    broker::socket_for(&ctx.paths.state_root, teammate, worker_id, &brief.record_id)
+}
+
+fn add_broker_rules(
+    ctx: &RuntimeContext,
+    brief: &Brief,
+    teammate: &Teammate,
+    prompt: String,
+) -> String {
+    match broker_socket(ctx, brief, teammate) {
+        Some(_) => crate::prompts::with_broker_block(&prompt),
+        None => prompt,
+    }
+}
+
+#[cfg(unix)]
+struct OutsideRoot(PathBuf);
+
+#[cfg(unix)]
+impl OutsideRoot {
+    fn open(socket: &Path) -> Result<Self> {
+        let folder =
+            broker::worktree_root(socket).context("the broker socket has no worktree root")?;
+        broker::open_outside(&folder)?;
+        Ok(Self(folder))
+    }
+}
+
+#[cfg(unix)]
+impl Drop for OutsideRoot {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir(&self.0);
+    }
+}
+
+#[cfg(unix)]
+fn start_broker(
+    ctx: &RuntimeContext,
+    brief: &Brief,
+    teammate: &Teammate,
+) -> Result<Option<(report::Server, OutsideRoot)>> {
+    let worker_id = brief.worker_id.as_deref();
+    let socket = broker_socket(ctx, brief, teammate);
+    let (Some(socket), Some(worker_id)) = (socket, worker_id) else {
+        return Ok(None);
+    };
+    let root = OutsideRoot::open(&socket)?;
+    let ledger = ctx.paths.ledger_db.clone();
+    let exec = broker::LedgerExecutor {
+        git: ctx.bins.harness.git.clone(),
+        evidence_root: ledger.with_file_name("evidence"),
+        hooks: broker::hooks_dir(&socket).context("the broker socket has no folder")?,
+        worktrees: Some(root.0.clone()),
+        env: std::sync::Arc::new(crate::runtime::ProcessEnv),
+        ledger,
+    };
+    let identity = broker::Identity {
+        worker_id: worker_id.to_string(),
+    };
+    let server = broker::serve(socket, identity, Box::new(exec))?;
+    Ok(Some((server, root)))
+}
+
+#[cfg(not(unix))]
+fn start_broker(_ctx: &RuntimeContext, _brief: &Brief, _teammate: &Teammate) -> Result<Option<()>> {
     Ok(None)
 }
 
@@ -917,6 +1008,7 @@ fn horch_command(env: &[(String, String)]) -> Command {
     let mut cmd = Command::new("horch");
     process::inherit_env(&mut cmd, env.iter().map(|(k, v)| (k, v)));
     cmd.env_remove(report::ENV);
+    cmd.env_remove(broker::ENV);
     cmd
 }
 
@@ -1065,6 +1157,9 @@ mod tests {
             self.order.borrow_mut().push("unregister");
         }
         fn settle(&self, _: &str) {}
+        fn close_failed(&self, _: &str, _: &anyhow::Error) {
+            self.order.borrow_mut().push("close_failed");
+        }
     }
 
     fn claim_request<'a>(pane: &'a str, unlanded: Option<&'a str>) -> DoneRequest<'a> {
@@ -1325,12 +1420,12 @@ mod tests {
             tmp.path().to_string_lossy().into_owned(),
         )];
         let mut t = Teammate::default();
-        assert!(start_report_server(&ctx, &brief, &t, &env)
+        assert!(start_report_server(&ctx, &brief, &t, "w9", &env)
             .unwrap()
             .is_none());
 
         t.horch_access = HorchAccess::Report;
-        let server = start_report_server(&ctx, &brief, &t, &env)
+        let server = start_report_server(&ctx, &brief, &t, "w9", &env)
             .unwrap()
             .unwrap();
         let path = report::socket_path(tmp.path(), "r1");
@@ -1348,6 +1443,176 @@ mod tests {
         assert!(err.to_string().contains("running horch"), "{err}");
         drop(server);
         assert!(!path.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_report_pane_reads_only_the_spooled_messages_of_its_role() {
+        let tmp = tempfile::Builder::new()
+            .tempdir_in("/tmp")
+            .or_else(|_| tempfile::tempdir())
+            .unwrap();
+        let mut ctx = RuntimeContext::from_env(&MapEnv::new("/")).unwrap();
+        ctx.paths.state_root = tmp.path().to_path_buf();
+        let brief = report_brief(ReportTarget::Orchestrator);
+        let t = Teammate {
+            horch_access: HorchAccess::Report,
+            ..Teammate::default()
+        };
+        let add = |workspace: &str, to: &str| {
+            let dir = message::spool_dir(tmp.path(), workspace);
+            let path = message::spool(&dir, workspace, "orchestrator", to, "long text").unwrap();
+            path.file_name().unwrap().to_str().unwrap().to_string()
+        };
+        let mine = add("w9", &brief.role);
+        let other = add("w9", "sonnet-9");
+        let elsewhere = add("w8", &brief.role);
+        let _server = start_report_server(&ctx, &brief, &t, "w9", &[])
+            .unwrap()
+            .unwrap();
+        let socket = report::socket_path(tmp.path(), "r1");
+        let read = |name: &str| {
+            let name = name.to_string();
+            report::send(&socket, &report::Request::Message { name })
+        };
+
+        assert_eq!(read(&mine).unwrap().as_deref(), Some("long text"));
+        for name in [other, elsewhere, "../w8/x.md".into()] {
+            assert!(read(&name).is_err(), "{name}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_parent_serves_the_broker_only_for_a_sandboxed_full_ledger_worker() {
+        let tmp = tempfile::Builder::new()
+            .tempdir_in("/tmp")
+            .or_else(|_| tempfile::tempdir())
+            .unwrap();
+        let mut ctx = RuntimeContext::from_env(&MapEnv::new("/")).unwrap();
+        ctx.paths.state_root = tmp.path().join("state");
+        ctx.paths.ledger_db = tmp.path().join("ledger.sqlite3");
+        let socket = tmp.path().join("state-broker/r1.sock");
+        let mut brief = report_brief(ReportTarget::Orchestrator);
+        let mut t = Teammate {
+            agent: HarnessKind::Claude,
+            sandbox: Some(serde_json::Map::new()),
+            ..Teammate::default()
+        };
+        assert!(start_broker(&ctx, &brief, &t).unwrap().is_none());
+
+        let root = broker::worktree_root(&socket).unwrap();
+        assert!(!root.exists());
+
+        brief.worker_id = Some("w1".into());
+        let pane = start_broker(&ctx, &brief, &t).unwrap().unwrap();
+        assert_eq!(pane.0.path(), socket);
+        assert!(root.is_dir());
+        let reply = ask_broker(&socket, r#"{"verb": "land_rebase"}"#);
+        assert!(reply.error.unwrap().contains("no worker w1"));
+        let reply = ask_broker(&socket, r#"{"verb": "spawn"}"#);
+        assert!(reply.error.unwrap().contains("not a broker request"));
+        drop(pane);
+        assert!(!socket.exists());
+        assert!(!root.exists(), "an empty root is removed");
+
+        t.sandbox = None;
+        assert!(start_broker(&ctx, &brief, &t).unwrap().is_none());
+        assert!(!root.exists());
+    }
+
+    #[cfg(unix)]
+    fn broker_pane(tmp: &Path) -> (RuntimeContext, Brief, Teammate, PathBuf) {
+        let mut ctx = RuntimeContext::from_env(&MapEnv::new("/")).unwrap();
+        ctx.paths.state_root = tmp.join("state");
+        ctx.paths.ledger_db = tmp.join("ledger.sqlite3");
+        let mut brief = report_brief(ReportTarget::Orchestrator);
+        brief.worker_id = Some("w1".into());
+        let teammate = Teammate {
+            agent: HarnessKind::Claude,
+            sandbox: Some(serde_json::Map::new()),
+            ..Teammate::default()
+        };
+        let root = broker::worktree_root(&tmp.join("state-broker/r1.sock")).unwrap();
+        (ctx, brief, teammate, root)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_worktree_that_is_left_in_the_root_of_the_pane_is_kept() {
+        let tmp = tempfile::Builder::new()
+            .tempdir_in("/tmp")
+            .or_else(|_| tempfile::tempdir())
+            .unwrap();
+        let (ctx, brief, teammate, root) = broker_pane(tmp.path());
+        let pane = start_broker(&ctx, &brief, &teammate).unwrap();
+        std::fs::create_dir(root.join("T1-left")).unwrap();
+
+        drop(pane);
+
+        assert!(root.join("T1-left").is_dir());
+        assert!(start_broker(&ctx, &brief, &teammate).unwrap().is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_broker_does_not_start_with_a_worktree_root_that_is_a_symlink() {
+        let tmp = tempfile::Builder::new()
+            .tempdir_in("/tmp")
+            .or_else(|_| tempfile::tempdir())
+            .unwrap();
+        let (ctx, brief, teammate, root) = broker_pane(tmp.path());
+        std::fs::create_dir_all(root.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(tmp.path(), &root).unwrap();
+
+        let error = start_broker(&ctx, &brief, &teammate).err().unwrap();
+
+        assert!(error.to_string().contains("not a plain folder"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_a_worker_with_a_broker_reads_the_broker_rules() {
+        let ctx = RuntimeContext::from_env(&MapEnv::new("/")).unwrap();
+        let mut brief = report_brief(ReportTarget::Orchestrator);
+        let mut t = Teammate {
+            agent: HarnessKind::Claude,
+            sandbox: Some(serde_json::Map::new()),
+            ..Teammate::default()
+        };
+        let rules = |brief: &Brief, t: &Teammate| add_broker_rules(&ctx, brief, t, "p".into());
+        assert_eq!(rules(&brief, &t), "p");
+
+        brief.worker_id = Some("w1".into());
+        assert!(rules(&brief, &t).contains("horch ledger commit -m"));
+
+        t.agent = HarnessKind::Antigravity;
+        t.permission_mode = Some(crate::roster::PermissionMode::Auto);
+        assert_eq!(rules(&brief, &t), "p");
+
+        t.agent = HarnessKind::Claude;
+        t.sandbox = None;
+        assert_eq!(rules(&brief, &t), "p");
+    }
+
+    #[cfg(unix)]
+    fn ask_broker(socket: &Path, line: &str) -> broker::Reply {
+        use std::io::{BufRead, BufReader, Write};
+        let mut stream = std::os::unix::net::UnixStream::connect(socket).unwrap();
+        stream.write_all(format!("{line}\n").as_bytes()).unwrap();
+        let mut reply = String::new();
+        BufReader::new(stream).read_line(&mut reply).unwrap();
+        serde_json::from_str(&reply).unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_horch_command_of_the_parent_has_no_agent_socket() {
+        let cmd = horch_command(&[]);
+        for key in [report::ENV, broker::ENV] {
+            let removed = cmd.get_envs().any(|(k, v)| k == key && v.is_none());
+            assert!(removed, "{key}");
+        }
     }
 
     #[test]
@@ -1546,6 +1811,7 @@ mod tests {
         close_pane: bool,
         at: Step,
         ran: std::cell::RefCell<Vec<String>>,
+        failed: std::cell::RefCell<Vec<String>>,
     }
 
     impl HerdrDown<'_> {
@@ -1585,6 +1851,9 @@ mod tests {
             self.ran.borrow_mut().push(format!("settle {workspace}"));
             self.reach(Step::Close);
         }
+        fn close_failed(&self, pane: &str, _: &anyhow::Error) {
+            self.failed.borrow_mut().push(pane.to_string());
+        }
     }
 
     #[test]
@@ -1600,6 +1869,7 @@ mod tests {
                         close_pane,
                         at,
                         ran: Default::default(),
+                        failed: Default::default(),
                     };
                     let req = DoneRequest {
                         record_id: "r1",
@@ -1612,6 +1882,8 @@ mod tests {
                     };
                     let case = format!("{at:?}, {workspace:?}, close_pane {close_pane}");
                     let got = done(&ws, &steps, &req);
+                    let failed = steps.failed.into_inner();
+                    assert_eq!(failed.is_empty(), got.is_ok(), "{case}: {failed:?}");
                     let ran = steps.ran.into_inner();
                     assert_eq!(ran[0], "mark_done finished", "{case}");
                     let known = workspace.is_some() || at == Step::Close;

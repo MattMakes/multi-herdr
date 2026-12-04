@@ -1,5 +1,15 @@
 # ScrollTrigger
 
+Native CSS comes first. Read the guide of the effect before you use a pattern below; a guide id `<category>/<name>` is in `skills/web-platform-guides/references/<category>.md`.
+
+| Effect | First choice | ScrollTrigger when |
+|---|---|---|
+| Decorative reveal on enter or exit | `ui-behaviors/scroll-entry-exit-effects` | The reveal plays once on a clock, or needs a callback |
+| Parallax | `ui-behaviors/parallax-scroll-effects` | The layers are part of a larger timeline |
+| Text sections that drive a picture | `ui-behaviors/scrollytelling` | Pinning, labels with snap, or a scrubbed multi-step timeline |
+| Row of slides or cards | `ui-components/carousel` | Vertical scroll must move a pinned horizontal track |
+| Reading progress bar | `ui-atoms/scroll-progress` | The progress also drives other tweens |
+
 ```javascript
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
@@ -72,7 +82,7 @@ gsap.from(".section-title", {
 
 ### Batch reveals for many elements
 
-`ScrollTrigger.batch()` creates one trigger per element and groups callbacks that fire within a short interval. Use it instead of one tween per card or an IntersectionObserver.
+`ScrollTrigger.batch()` creates one trigger per element and groups callbacks that fire within a short interval. Use it instead of one tween per card, when the reveal needs GSAP (see the table above).
 
 ```javascript
 gsap.set(".card", { autoAlpha: 0, y: 40 });

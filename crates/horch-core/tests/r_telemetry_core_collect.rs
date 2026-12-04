@@ -41,13 +41,7 @@ fn a_quota_file_override_is_read_and_never_written() {
         POOL_CLAUDE.to_string(),
         PoolReading {
             observed_at: Some("2026-09-28T18:00:00Z".into()),
-            windows: vec![Window {
-                name: "7d".into(),
-                minutes: 10080,
-                scope_model: None,
-                used: 0.25,
-                resets_at: None,
-            }],
+            windows: vec![Window::new(10_080, 0.25, None, None)],
             ..PoolReading::default()
         },
     );

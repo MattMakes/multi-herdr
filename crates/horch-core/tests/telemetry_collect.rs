@@ -84,6 +84,36 @@ fn tel_09_two_projects_both_counted() {
 }
 
 #[test]
+fn the_run_of_a_record_is_on_its_events_and_its_live_row() {
+    const SID: &str = "66666666-6666-4666-8666-666666666666";
+    let w = world(Part::Whole);
+    copied_session(&w, "in-run", SID, "working", "2026-09-28T17:59:00Z");
+    let path = w.state.join("-in-run.json");
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        text.replace("\"task\":", "\"run\":\"telemetry-ui\",\"task\":"),
+    )
+    .unwrap();
+
+    let snap = tick(&w);
+    let (in_run, rest): (Vec<_>, Vec<_>) =
+        (snap.live.iter()).partition(|l| l.record_id == "rec-in-run");
+    assert_eq!(in_run[0].run.as_deref(), Some("telemetry-ui"));
+    assert!(!rest.is_empty() && rest.iter().all(|l| l.run.is_none()));
+
+    let (mine, others): (Vec<Event>, Vec<Event>) =
+        (events(&w).into_iter()).partition(|e| e.record_id == "rec-in-run");
+    assert!(!mine.is_empty() && !others.is_empty());
+    assert!(mine
+        .iter()
+        .all(|e| e.run.as_deref() == Some("telemetry-ui")));
+    assert!(others
+        .iter()
+        .all(|e| e.run.is_none() && !serde_json::to_string(e).unwrap().contains("\"run\"")));
+}
+
+#[test]
 fn tel_08_kind_and_phase_on_events() {
     let w = world(Part::Whole);
     tick(&w);

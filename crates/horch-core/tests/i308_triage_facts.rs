@@ -94,9 +94,63 @@ fn ids_follow_the_name_order_and_the_main_checkout_is_not_a_row() {
     assert_eq!(ids, vec![("W1", "alpha"), ("W2", "zed")]);
 }
 
+#[test]
+fn a_worktree_in_the_root_of_a_pane_is_a_row_and_a_checkout_elsewhere_is_not() {
+    let w = World::new();
+    let base = w.rev("main");
+    w.worktree("feat", "inside", &base);
+    let outside = w.outside_worktree("feat", "outside", &base);
+    let operator = w.top.join("operator-checkout");
+    let operator = operator.to_string_lossy().into_owned();
+    git(
+        &w.root,
+        &["worktree", "add", "--quiet", "-b", "mine", &operator],
+    );
+
+    let rows = collect(&w);
+
+    let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, vec!["0a1b2c3d/feat", "feat"]);
+    let r = row(&rows, "0a1b2c3d/feat");
+    assert_eq!(r.origin, "folder");
+    assert_eq!(r.path, outside.to_string_lossy());
+    assert_eq!(
+        r.why_parked.as_deref(),
+        Some("a folder in the root of a pane that no ledger row names")
+    );
+    assert_eq!(
+        row(&rows, "feat").why_parked.as_deref(),
+        Some("a folder under .worktrees/ that no ledger row names")
+    );
+}
+
+#[test]
+fn a_ledger_row_of_a_worktree_in_the_root_of_a_pane_is_listed_once() {
+    let w = World::new();
+    let base = w.rev("main");
+    let path = w.outside_worktree("left", "left", &base);
+    ledger_row_at(&w, &path, "left", "unlanded", None);
+
+    let rows = collect(&w);
+
+    let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, vec!["0a1b2c3d/left"]);
+    assert_eq!(rows[0].origin, "ledger");
+}
+
 fn ledger_row(w: &World, name: &str, status: &str, worker_status: Option<&str>) {
     let base = w.rev("main");
     let path = w.worktree(name, name, &base);
+    ledger_row_at(w, &path, name, status, worker_status);
+}
+
+fn ledger_row_at(
+    w: &World,
+    path: &std::path::Path,
+    name: &str,
+    status: &str,
+    worker_status: Option<&str>,
+) {
     let conn = w.store.conn();
     conn.execute_batch(
         "INSERT OR IGNORE INTO projects VALUES ('p', 'root', 'now');

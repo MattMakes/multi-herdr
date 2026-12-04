@@ -37,7 +37,7 @@ mod errors {
         assert!(console[1]["url"].as_str().unwrap().ends_with('/'));
         assert_eq!(
             session.state["navigation"],
-            json!({"status": 200, "kind": "load"})
+            json!({"status": 200, "kind": "load", "not_restored": []})
         );
         session.click_id("next");
         assert!(session.url().ends_with("/quiet"));
@@ -354,9 +354,8 @@ mod navigation {
         session.shutdown();
     }
 
-    #[test]
-    fn back_and_forward_move_through_history_and_report_bfcache_restores() {
-        let site = Fixture::start(|request| {
+    fn bfcache_site() -> Fixture {
+        Fixture::start(|request| {
             match request.path.as_str() {
             "/" => page(
                 "<a id=second>second</a><script>document.getElementById('second').href = 'http://localhost:' + location.port + '/second';</script>",
@@ -366,12 +365,84 @@ mod navigation {
             ),
             _ => Reply::not_found(),
         }
-        });
+        })
+    }
+
+    fn bfcache_settings(site: &Fixture) -> ui_prop_tester::driver::BrowserConfig {
         let mut settings = config(&site.url("/"));
         settings.allow_urls = vec!["http://127.0.0.1/*".into(), "http://localhost/*".into()];
-        let Some(mut session) = Session::open(settings) else {
+        settings
+    }
+
+    fn not_restored(session: &Session) -> Vec<String> {
+        session.state["navigation"]["not_restored"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no not_restored list in {}", session.state["navigation"]))
+            .iter()
+            .map(|reason| reason.as_str().unwrap_or_default().to_string())
+            .collect()
+    }
+
+    fn assert_restored(session: &Session) {
+        assert_eq!(
+            session.state["navigation"]["kind"],
+            "bfcache",
+            "not restored: {:?}",
+            not_restored(session)
+        );
+        assert_eq!(session.title(), "second restored");
+        assert!(not_restored(session).is_empty());
+    }
+
+    fn assert_restored_or_refused_with_reasons(session: &Session) {
+        if session.state["navigation"]["kind"] == "bfcache" {
+            assert_restored(session);
+            return;
+        }
+        assert_eq!(session.state["navigation"]["kind"], "load");
+        assert_eq!(session.title(), "second");
+        assert!(
+            !not_restored(session).is_empty(),
+            "a load after forward reports why the cache was not used"
+        );
+    }
+
+    #[test]
+    fn back_and_forward_move_through_history_and_report_bfcache_restores() {
+        let site = bfcache_site();
+        let Some(mut session) = Session::open_isolated(bfcache_settings(&site)) else {
             return;
         };
+        walk_back_and_forward(&mut session, &site);
+        assert_restored_or_refused_with_reasons(&session);
+        assert_eq!(session.state["navigation"]["status"], 200);
+        session.apply(json!({"kind": "forward"}));
+        assert!(session.url().ends_with("/second"));
+        session.shutdown();
+    }
+
+    #[test]
+    fn a_full_chrome_restores_a_page_from_the_back_forward_cache() {
+        let site = bfcache_site();
+        let mut settings = bfcache_settings(&site);
+        if crate::support::chrome().is_none() {
+            return;
+        }
+        let Some(chrome) = ui_prop_tester::browser::installed_chrome() else {
+            eprintln!("skipping the browser test: no full Chrome or Chromium is installed");
+            return;
+        };
+        settings.chrome = Some(chrome);
+        let Some(mut session) = Session::open_isolated(settings) else {
+            return;
+        };
+        walk_back_and_forward(&mut session, &site);
+        assert_restored(&session);
+        assert_eq!(session.state["navigation"]["status"], 200);
+        session.shutdown();
+    }
+
+    fn walk_back_and_forward(session: &mut Session, site: &Fixture) {
         assert_eq!(session.state["history"]["index"], 0);
         session.click_id("second");
         assert_eq!(
@@ -391,15 +462,6 @@ mod navigation {
         assert_eq!(session.url(), site.url("/"));
         session.apply(json!({"kind": "forward"}));
         assert!(session.url().ends_with("/second"));
-        if session.state["navigation"]["kind"] != "bfcache" {
-            let reasons = session.eval("(s) => JSON.stringify(s.window.performance.getEntriesByType('navigation')[0].notRestoredReasons)");
-            panic!("not restored from the back/forward cache: {reasons}");
-        }
-        assert_eq!(session.title(), "second restored");
-        assert_eq!(session.state["navigation"]["status"], 200);
-        session.apply(json!({"kind": "forward"}));
-        assert!(session.url().ends_with("/second"));
-        session.shutdown();
     }
 
     #[test]
@@ -533,7 +595,6 @@ mod navigation {
         if crate::support::chrome().is_none() {
             return;
         }
-        let _permit = crate::support::browser_permit();
         let error = ui_prop_tester::browser::open(&settings)
             .err()
             .expect("refused");
@@ -550,7 +611,7 @@ mod navigation {
             "/report.csv" => Reply::download("report.csv", "a,b\n1,2\n"),
             _ => Reply::not_found(),
         });
-        let Some(mut session) = Session::open(config(&site.url("/"))) else {
+        let Some(mut session) = Session::open_isolated(config(&site.url("/"))) else {
             return;
         };
         session.click_id("get");
@@ -673,7 +734,7 @@ mod actions {
             match request.path.as_str() {
             "/" => page(
                 "<button id=twice ondblclick=\"document.title = 'double'\">twice</button>\
-                 <button id=later onclick=\"setTimeout(() => { document.title = 'later'; }, 300)\">later</button>",
+                 <button id=later onclick=\"setTimeout(() => { document.title = 'later'; }, 2000)\">later</button>",
             ),
             _ => Reply::not_found(),
         }
@@ -688,11 +749,11 @@ mod actions {
         assert_eq!(session.title(), "double");
         session.click_id("later");
         assert_ne!(session.title(), "later");
-        session.apply(json!({"kind": "wait", "ms": 600}));
+        session.apply(json!({"kind": "wait", "ms": 3000}));
         assert_eq!(session.title(), "later");
         assert_eq!(
             session.state["last_action"],
-            json!({"kind": "wait", "ms": 600})
+            json!({"kind": "wait", "ms": 3000})
         );
         session.shutdown();
     }
@@ -950,7 +1011,7 @@ mod setup {
         let site = Fixture::start(|_| page("<p>permissions</p>"));
         let mut settings = config(&site.url("/"));
         settings.grant_permissions = vec!["geolocation".into(), "clipboard-read-write".into()];
-        let Some(mut session) = Session::open(settings) else {
+        let Some(mut session) = Session::open_isolated(settings) else {
             return;
         };
         let state = session.eval(
@@ -1000,7 +1061,7 @@ mod setup {
             "scoped=xyz; Domain=localhost; Path=/".into(),
         ];
         settings.allow_urls = vec!["http://127.0.0.1/*".into(), "http://localhost/*".into()];
-        let Some(mut session) = Session::open(settings) else {
+        let Some(mut session) = Session::open_isolated(settings) else {
             return;
         };
         let first = site.requests_to("/").pop().unwrap();
@@ -1191,10 +1252,10 @@ mod setup {
         if crate::support::chrome().is_none() {
             return;
         }
+        let _slot = crate::support::OwnedSlot::take();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         drop(listener);
-        let _permit = crate::support::browser_permit();
         let mut driver =
             ui_prop_tester::browser::open(&config(&format!("http://127.0.0.1:{port}/"))).unwrap();
         let error = driver.start().expect_err("refused");
@@ -1268,14 +1329,20 @@ mod live {
     #[test]
     fn a_late_exception_appears_in_a_following_state() {
         let site = Fixture::start(|_| {
-            page("<button id=arm onclick=\"setTimeout(() => { throw new Error('late'); }, 400)\">arm</button>")
+            page("<button id=arm onclick=\"window.fire = () => setTimeout(() => { throw new Error('late'); })\">arm</button>")
         });
         let Some(mut session) = Session::open(config(&site.url("/"))) else {
             return;
         };
         session.click_id("arm");
         assert_eq!(session.state["exceptions"], json!([]));
-        session.apply(json!({"kind": "wait", "ms": 700}));
+        session.eval("(s) => s.window.fire() > 0");
+        for _ in 0..100 {
+            session.apply(json!({"kind": "wait", "ms": 100}));
+            if session.state["exceptions"] != json!([]) {
+                break;
+            }
+        }
         assert_eq!(session.state["exceptions"][0]["message"], "Error: late");
         session.shutdown();
     }
@@ -1400,7 +1467,9 @@ mod external {
         assert!(session.url().ends_with("/next"));
         session.shutdown();
         assert!(external.is_running());
-        assert_eq!(external.page_urls(), vec![site.url("/next")]);
+        external.wait_for_pages("the attached page to rest on /next", |urls| {
+            urls == [site.url("/next")]
+        });
         let loads = site.requests_to("/next").len();
         let Some(session) = Session::open(settings) else {
             return;
@@ -1426,9 +1495,31 @@ mod external {
             return;
         };
         assert_eq!(session.url(), site.url("/"));
-        assert_eq!(external.page_urls().len(), before.len() + 1);
+        external.wait_for_pages("the created page to be listed", |urls| {
+            urls.len() == before.len() + 1
+        });
         session.shutdown();
         assert!(external.is_running());
+        external.wait_for_pages("the created page to be closed", |urls| urls == before);
+    }
+
+    #[test]
+    fn test_external_shutdown_returns_after_a_slow_created_page_is_gone() {
+        let Some(chrome) = crate::support::chrome() else {
+            return;
+        };
+        let site = Fixture::start(|_| {
+            page("<script>addEventListener('pagehide', () => { const end = Date.now() + 400; while (Date.now() < end); });</script>")
+        });
+        let external = ExternalChrome::launch(&chrome);
+        let before = external.page_urls();
+        let mut settings = config(&site.url("/"));
+        settings.remote_debugger = Some(external.websocket_url.clone());
+        settings.create_target = true;
+        let Some(session) = Session::open(settings) else {
+            return;
+        };
+        session.shutdown();
         assert_eq!(external.page_urls(), before);
     }
 }

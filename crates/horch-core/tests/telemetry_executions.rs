@@ -132,6 +132,7 @@ fn event(record_id: &str, ts: &str) -> Event {
         tokens: TokenClasses::default(),
         cost_usd: Some(0.01),
         harness_cost: None,
+        run: None,
     }
 }
 

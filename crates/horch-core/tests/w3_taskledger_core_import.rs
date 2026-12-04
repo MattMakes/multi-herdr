@@ -83,7 +83,11 @@ impl Fixture {
     }
 
     fn worktree_add(&self, name: &str) -> PathBuf {
-        let path = self.repo.join(".worktrees").join(name);
+        self.worktree_at(self.repo.join(".worktrees").join(name))
+    }
+
+    fn worktree_at(&self, path: PathBuf) -> PathBuf {
+        let name = path.file_name().unwrap().to_str().unwrap();
         git(
             &self.repo,
             &["worktree", "add", "-q", "-b", name, path.to_str().unwrap()],
@@ -293,6 +297,27 @@ fn an_open_claim_with_unlanded_commits_and_dirty_files_raises_findings() {
         f.rows("SELECT CASE WHEN w.worker_id = wt.worker_id AND wt.task_id = w.task_id THEN 'tied' ELSE 'loose' END FROM worktrees wt, workers w"),
         vec![vec!["tied".to_string()]]
     );
+}
+
+#[test]
+fn a_worktree_in_the_root_of_a_pane_is_an_orphan_and_a_checkout_elsewhere_is_not() {
+    let mut f = fixture();
+    let top = f.repo.parent().unwrap().to_path_buf();
+    let outside = f.worktree_at(top.join("horch-worktrees/0a1b2c3d/outside"));
+    f.worktree_at(top.join("operator-checkout"));
+    f.write(
+        "ledger.json",
+        json!([session(
+            &f,
+            "a",
+            json!({"status": "done", "history": done_history("ok")})
+        )]),
+    );
+    f.import(false);
+    let rows = f.rows("SELECT detail FROM import_findings WHERE kind = 'worktree_orphan'");
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    let named = format!("{} is a git worktree", outside.display());
+    assert!(rows[0][0].starts_with(&named), "{}", rows[0][0]);
 }
 
 #[test]

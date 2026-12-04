@@ -4,6 +4,12 @@ mod agent_list;
 mod baseline_cli;
 #[path = "briefing_commands.rs"]
 mod briefing_commands;
+#[path = "browser_cli.rs"]
+mod browser_cli;
+#[path = "browser_exclusive.rs"]
+mod browser_exclusive;
+#[path = "browser_mcp.rs"]
+mod browser_mcp;
 #[path = "builds.rs"]
 mod builds;
 #[path = "context_cli.rs"]
@@ -16,6 +22,8 @@ mod done_exit;
 mod fleet_compete_briefing;
 #[path = "ledger_cli.rs"]
 mod ledger_cli;
+#[path = "quota_override_cli.rs"]
+mod quota_override_cli;
 #[path = "r_cli_cmds_ledger.rs"]
 mod r_cli_cmds_ledger;
 #[path = "r_cli_cmds_selfupdate.rs"]
