@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v0.5.9 - 2026-12-04
+
 - `horch worktree triage` now applies `DELETE` and `ARCHIVE` to a worktree
   that is on another branch than its recorded one, or that has a detached
   HEAD. The trash or archive ref holds the worktree's HEAD, and no branch is
