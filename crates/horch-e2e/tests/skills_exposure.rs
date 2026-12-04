@@ -558,7 +558,7 @@ fn git_env_cannot_reach_another_repository() {
     let out = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "skl_06_e2e_marketplace_offline",
+            "skills_exposure::skl_06_e2e_marketplace_offline",
             "--test-threads=1",
         ])
         .env("GIT_DIR", decoy.join(".git"))

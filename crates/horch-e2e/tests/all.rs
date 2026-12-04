@@ -1,0 +1,95 @@
+#[path = "brief.rs"]
+mod brief;
+#[path = "channel.rs"]
+mod channel;
+#[path = "doctor_extras_reviewer.rs"]
+mod doctor_extras_reviewer;
+#[path = "doctor_extras_watchdog.rs"]
+mod doctor_extras_watchdog;
+#[path = "done_budget.rs"]
+mod done_budget;
+#[path = "e2e.rs"]
+mod e2e;
+#[path = "fakes.rs"]
+mod fakes;
+#[path = "fleet_start.rs"]
+mod fleet_start;
+#[path = "fleet18_brief_worktree.rs"]
+mod fleet18_brief_worktree;
+#[path = "fleet18_delivery_probe.rs"]
+mod fleet18_delivery_probe;
+#[path = "fleet18_messaging.rs"]
+mod fleet18_messaging;
+#[path = "fleet18_observability.rs"]
+mod fleet18_observability;
+#[path = "hc_courier.rs"]
+mod hc_courier;
+#[path = "hc_doctor.rs"]
+mod hc_doctor;
+#[path = "hc_fleet_start.rs"]
+mod hc_fleet_start;
+#[path = "heartbeat_watch.rs"]
+mod heartbeat_watch;
+#[path = "i308_fleet_steward.rs"]
+mod i308_fleet_steward;
+#[path = "i308_triage.rs"]
+mod i308_triage;
+#[path = "lifecycle.rs"]
+mod lifecycle;
+#[path = "mail.rs"]
+mod mail;
+#[path = "marketplace.rs"]
+mod marketplace;
+#[path = "messaging.rs"]
+mod messaging;
+#[path = "model_family.rs"]
+mod model_family;
+#[path = "pane_host_contract.rs"]
+mod pane_host_contract;
+#[path = "relay_first_delivery.rs"]
+mod relay_first_delivery;
+#[path = "restored_pane.rs"]
+mod restored_pane;
+#[path = "routing_provenance.rs"]
+mod routing_provenance;
+#[path = "scenario.rs"]
+mod scenario;
+#[path = "skill_intake_spawn.rs"]
+mod skill_intake_spawn;
+#[path = "skills_exposure.rs"]
+mod skills_exposure;
+#[path = "smoke.rs"]
+mod smoke;
+#[path = "startup_error.rs"]
+mod startup_error;
+#[path = "taskledger.rs"]
+mod taskledger;
+#[path = "telemetry_start_handshake.rs"]
+mod telemetry_start_handshake;
+#[path = "tell_grace.rs"]
+mod tell_grace;
+#[path = "update.rs"]
+mod update;
+#[path = "watchdog_liveness.rs"]
+mod watchdog_liveness;
+#[path = "worktree.rs"]
+mod worktree;
+
+#[test]
+fn every_test_file_is_built() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let all = std::fs::read_to_string(root.join("tests/all.rs")).unwrap();
+    let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    let mut missing: Vec<String> = std::fs::read_dir(root.join("tests"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|file| file.ends_with(".rs") && file != "all.rs")
+        .filter(|file| !all.contains(&format!("#[path = \"{file}\"]\nmod ")))
+        .filter(|file| !manifest.contains(&format!("path = \"tests/{file}\"")))
+        .collect();
+    missing.sort();
+    assert!(
+        missing.is_empty(),
+        "no test target builds these tests/*.rs files: {missing:?}"
+    );
+}
