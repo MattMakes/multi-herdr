@@ -28,5 +28,8 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "warn"
 
+[profile.dev]
+codegen-units = 16
+
 [profile.release]
 strip = true
