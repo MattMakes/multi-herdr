@@ -14,8 +14,6 @@ mod e2e;
 mod fake_log_lines;
 #[path = "fakes.rs"]
 mod fakes;
-#[path = "fleet_start.rs"]
-mod fleet_start;
 #[path = "fleet18_brief_worktree.rs"]
 mod fleet18_brief_worktree;
 #[path = "fleet18_delivery_probe.rs"]
@@ -24,6 +22,8 @@ mod fleet18_delivery_probe;
 mod fleet18_messaging;
 #[path = "fleet18_observability.rs"]
 mod fleet18_observability;
+#[path = "fleet_start.rs"]
+mod fleet_start;
 #[path = "hc_courier.rs"]
 mod hc_courier;
 #[path = "hc_doctor.rs"]
