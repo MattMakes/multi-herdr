@@ -128,13 +128,19 @@ impl BrowserDriver {
             "scroll" => {
                 let dy = number(action, "dy")?;
                 let (width, height) = self.viewport;
-                self.mouse(json!({
-                    "type": "mouseWheel",
-                    "x": width as f64 / 2.0,
-                    "y": height as f64 / 2.0,
-                    "deltaX": 0,
-                    "deltaY": dy,
-                }))
+                self.page_call(
+                    "Input.synthesizeScrollGesture",
+                    json!({
+                        "x": width as f64 / 2.0,
+                        "y": height as f64 / 2.0,
+                        "xDistance": 0,
+                        "yDistance": -dy,
+                        "gestureSourceType": "mouse",
+                        "speed": 1000000,
+                    }),
+                )
+                .map(|_| ())
+                .or_else(|error| self.tolerate_navigation("scrolling", error))
             }
             "scroll_to_top" => self
                 .evaluate(

@@ -2,16 +2,52 @@
 
 pub mod server;
 
+use std::cell::OnceCell;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
+use std::sync::{mpsc, Condvar, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Value};
 use ui_prop_tester::driver::{Action, BrowserConfig, Driver, Observation};
 
 pub use server::{Fixture, Reply};
+
+const MAX_CHROME_TESTS: usize = 3;
+
+static CHROME_TESTS: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+struct ChromeSlot;
+
+impl ChromeSlot {
+    fn acquire() -> ChromeSlot {
+        let (running, freed) = &CHROME_TESTS;
+        let mut running = freed
+            .wait_while(running.lock().unwrap(), |count| *count >= MAX_CHROME_TESTS)
+            .unwrap();
+        *running += 1;
+        ChromeSlot
+    }
+}
+
+impl Drop for ChromeSlot {
+    fn drop(&mut self) {
+        let (running, freed) = &CHROME_TESTS;
+        *running.lock().unwrap() -= 1;
+        freed.notify_one();
+    }
+}
+
+thread_local! {
+    static CHROME_SLOT: OnceCell<ChromeSlot> = const { OnceCell::new() };
+}
+
+fn hold_a_chrome_slot() {
+    CHROME_SLOT.with(|slot| {
+        slot.get_or_init(ChromeSlot::acquire);
+    });
+}
 
 pub fn chrome() -> Option<PathBuf> {
     if std::env::var_os("CI").is_some()
@@ -22,7 +58,10 @@ pub fn chrome() -> Option<PathBuf> {
     }
     let explicit = std::env::var_os("UI_PROP_TESTER_CHROME").map(PathBuf::from);
     match ui_prop_tester::browser::find_chrome(explicit.as_deref()) {
-        Some(path) => Some(path),
+        Some(path) => {
+            hold_a_chrome_slot();
+            Some(path)
+        }
         None => {
             eprintln!("skipping the browser test: no Chromium found");
             None
@@ -239,6 +278,12 @@ impl ExternalChrome {
         }
         let mut child = command.spawn().expect("launch the external browser");
         let stderr = child.stderr.take().expect("stderr");
+        let mut chrome = ExternalChrome {
+            child,
+            _profile: profile,
+            websocket_url: String::new(),
+            http_url: String::new(),
+        };
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let reader = BufReader::new(stderr);
@@ -248,21 +293,18 @@ impl ExternalChrome {
                 }
             }
         });
-        let websocket_url = receiver
+        chrome.websocket_url = receiver
             .recv_timeout(Duration::from_secs(90))
             .expect("the external browser reports its debugging address");
-        let authority = websocket_url
+        let authority = chrome
+            .websocket_url
             .trim_start_matches("ws://")
             .split('/')
             .next()
             .unwrap_or_default()
             .to_string();
-        ExternalChrome {
-            child,
-            _profile: profile,
-            websocket_url,
-            http_url: format!("http://{authority}"),
-        }
+        chrome.http_url = format!("http://{authority}");
+        chrome
     }
 
     pub fn is_running(&mut self) -> bool {
