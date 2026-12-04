@@ -98,7 +98,7 @@ in any other file.
 3. Run the targeted check, then the gate:
 
    ```bash
-   cargo test -p horch-core --test skills_catalog
+   cargo test -p horch-core --test all skills_catalog::
    horch skills show <id>     # prints the new digest
    ```
 

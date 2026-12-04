@@ -166,7 +166,7 @@ cursors), 8 ticks, same host:
 | steady tick | 2.6 to 7.1 s wall, 1.0 to 1.5 s CPU | 39 to 86 ms wall, 20 to 22 ms CPU |
 
 Run it with `HORCH_PERF_STATE=<copy of a state root> cargo test --release -p
-horch-core --test nfr -- --ignored --nocapture nfr_02_live_store_rss`. The
+horch-core --test all -- --ignored --nocapture nfr::nfr_02_live_store_rss`. The
 ticks write into the copy, so never point it at the live state root.
 
 ## Run 2026-10-06 (UTC 2026-10-07), after W18 and W20

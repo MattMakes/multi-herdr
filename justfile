@@ -99,4 +99,4 @@ test-linux:
 
 # NFR-02, slow: the collector's tick and cold-start budgets over a generated 1 GB corpus. Not part of `verify`.
 verify-perf:
-    cargo test --release -p horch-core --test nfr -- --ignored --nocapture nfr_02
+    cargo test --release -p horch-core --test all -- --ignored --nocapture nfr::nfr_02
