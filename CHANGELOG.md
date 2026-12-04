@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+- The watchdog sees the progress of an `antigravity` worker. horch finds the
+  transcript of its conversation under `~/.gemini/antigravity-cli/brain/`, so
+  a growing transcript is a proxy check-in, and `horch doctor` no longer warns
+  that the watchdog cannot see the harness. `horch cost` reads the token
+  counts of agy sessions from the same file.
 ## v0.5.9 - 2026-12-04
 
 - `horch worktree triage` now applies `DELETE` and `ARCHIVE` to a worktree
