@@ -2,6 +2,8 @@
 
 Choosing images is a taste decision before it is a production task. For generating images, logos, or illustrations, use the `design-imagery` skill if it is available. This file covers what to show and what never to fake.
 
+A guide id `<category>/<name>` below is a guide of the skill `web-platform-guides`, in `skills/web-platform-guides/references/<category>.md`.
+
 ## Does the brief need images?
 
 Decide from the subject. Act on the first row that matches.
@@ -36,13 +38,13 @@ A text-only page is right for docs and statements, and wrong for a subject peopl
 - Crop, grade, or tint to the palette; an untouched stock photo is on a hundred other sites.
 - Asymmetric crops over centered subjects.
 - Hero media: `fetchpriority="high"`, never `loading="lazy"`. Lazy-load below the fold. Always `width` and `height`.
-- Video: `autoplay muted loop playsinline`, a `poster`, captions if speech; never sound on autoplay.
+- Video: `autoplay muted loop playsinline`, a `poster`, captions if speech; never sound on autoplay. A background video also has a user playback control and does not autoplay under reduced motion (`html/html`, `performance/lazy-load-video-and-audio`).
 - No captions, pills, or labels laid over photos as decoration; a functional caption goes below the image.
 - No photo-credit lines unless a real photographer is credited for a real photo.
 
 ## Icons
 
-- One library per project, one stroke width, sizes 16, 20, 24, or 32 px, colored with `currentColor`. Use the library the project already has. Otherwise choose for the need: Phosphor (several weights), Tabler (breadth), Heroicons (Tailwind projects), Lucide (common default), Radix icons (Radix projects).
+- One library per project, one stroke width, sizes 16, 20, 24, or 32 px, colored with `currentColor`. Use the library the project already has. Otherwise choose for the need: Phosphor (several weights), Tabler (breadth), Heroicons (Tailwind projects), Lucide (common default), Radix icons (Radix projects). For the technique (CSS mask, SVG `use` or inline SVG), read `ui-atoms/icons`.
 - Do not hand-draw icon paths. If a glyph is missing, use a close match from the same library.
 - No emoji as icons, bullets, or badges. Emoji render differently on every device and break the stroke voice.
 - Avoid cliché metaphors (a rocket for "launch", a shield for "security") when a more precise icon exists.

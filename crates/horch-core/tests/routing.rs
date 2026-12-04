@@ -192,7 +192,7 @@ fn arc_13_routing_never_launches() {
         }
         scanned += 1;
     }
-    assert_eq!(scanned, 6);
+    assert_eq!(scanned, 7);
 }
 
 fn with(roster: &mut Roster, from: &str, edit: impl FnOnce(&mut Teammate)) {

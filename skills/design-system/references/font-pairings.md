@@ -123,7 +123,7 @@ Check the license of every family before you ship it. Self-host when the product
 - Weights: do not use weights under 400 below 16 px. Use 500 for labels and buttons.
 - Numbers in tables, prices, and timers: `font-variant-numeric: tabular-nums`.
 - Short headings: `text-wrap: balance`. Prose: `text-wrap: pretty` where supported. Long URLs and IDs: `overflow-wrap: anywhere`.
-- Load with `font-display: swap`, preload only the critical file, and set a metric-matched fallback (`size-adjust`, or `next/font` which does it for you).
+- Self-host or load with `font-display: swap`. Preload only 1 or 2 critical files with `crossorigin` (`performance/optimize-preload-priority`). Match fallback metrics with `size-adjust`, `font-size-adjust` or `next/font` (`visual-design/visually-stable-font-fallbacks`).
 
 ## Loading example
 

@@ -489,11 +489,12 @@ class CommandLine(unittest.TestCase):
             self.assertIs(options["stderr"], subprocess.DEVNULL)
             seen["argv"] = argv
             shot.write_bytes(b"\x89PNG")
+            return mock.Mock(returncode=0)
 
         buffer = io.StringIO()
         with mock.patch.object(check_page, "find_chrome",
                                return_value="/usr/local/bin/chromium"), \
-                mock.patch.object(check_page.subprocess, "run",
+                mock.patch.object(check_page.subprocess, "Popen",
                                   pretend_chrome), \
                 contextlib.redirect_stdout(buffer):
             status = check_page.main([str(target), "--min-pt", "12",
@@ -510,15 +511,13 @@ class CommandLine(unittest.TestCase):
 
     def test_preview_window_when_size_unknown(self):
         target = self.save(sheet_html(root_rule=False))
-        calls = []
         with mock.patch.object(check_page, "find_chrome",
                                return_value="/usr/local/bin/chromium"), \
-                mock.patch.object(check_page.subprocess, "run",
-                                  lambda argv, **o: calls.append(argv)), \
+                mock.patch.object(check_page.subprocess, "Popen") as launch, \
                 contextlib.redirect_stdout(io.StringIO()):
             check_page.main([str(target), "--preview",
                              str(self.folder / "shot.png")])
-        self.assertIn("--window-size=1728,1152", calls[0])
+        self.assertIn("--window-size=1728,1152", launch.call_args.args[0])
 
     def test_chrome_search_order(self):
         with mock.patch.object(check_page.shutil, "which",

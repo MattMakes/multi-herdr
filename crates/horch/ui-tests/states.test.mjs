@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { loadFailed, loadingFrame, pageHeading, portLabel, rangeLabel } from '../ui/format.js';
+import explore from '../ui/views/explore.js';
+import overview from '../ui/views/overview.js';
+import pools from '../ui/views/pools.js';
+import sessions from '../ui/views/sessions.js';
+import system from '../ui/views/system.js';
+import teammates from '../ui/views/teammates.js';
+
+const HOSTILE = '<img src=x>';
+const VIEWS = { overview, pools, teammates, sessions, explore, system };
+
+test('a page heading escapes its title and intro', () => {
+  assert.equal(pageHeading(HOSTILE, HOSTILE), '<div class="page-heading"><div><h1>&lt;img src=x&gt;</h1><p>&lt;img src=x&gt;</p></div></div>');
+});
+
+test('a failed load keeps the heading and names the view and the error', () => {
+  const markup = loadFailed({ title: 'Usage pools', intro: 'Pools intro.' }, 'HTTP 500 Internal', 'retry-view');
+  assert.match(markup, /<h1>Usage pools<\/h1><p>Pools intro\.<\/p>/);
+  assert.match(markup, /role="alert"[^>]*>Could not load Usage pools: HTTP 500 Internal</);
+  assert.match(markup, /<button data-command="retry-view">Retry<\/button>/);
+});
+
+test('a failed load never says that the view is not built', () => {
+  assert.doesNotMatch(loadFailed({ title: 'System', intro: '' }, 'x', 'retry-view'), /not built/);
+});
+
+test('a failed load escapes the error text', () => {
+  assert.doesNotMatch(loadFailed({ title: 'System', intro: '' }, HOSTILE, 'retry-view'), /<img/);
+});
+
+test('the loading frame keeps the heading and says that the view loads', () => {
+  const markup = loadingFrame({ title: 'Sessions', intro: 'Sessions intro.' });
+  assert.match(markup, /<h1>Sessions<\/h1>/);
+  assert.match(markup, /Loading Sessions…/);
+});
+
+const headedView = ([id, view]) => () => {
+  assert.equal(typeof view.title, 'string', id);
+  assert.ok(view.title.length > 0, id);
+  assert.ok(view.intro.length > 0, id);
+};
+
+Object.entries(VIEWS).forEach(entry => test(`view ${entry[0]} has a title and an intro`, headedView(entry)));
+
+test('the server label is the port of the URL', () => assert.equal(portLabel('http://127.0.0.1:64311/'), ':64311'));
+
+test('a server URL without a port keeps its host', () => assert.equal(portLabel('http://example.test/'), 'example.test'));
+
+test('a server label of a bad URL is the text itself', () => assert.equal(portLabel('not a url'), 'not a url'));
+
+test('the range label names both dates in UTC', () => {
+  assert.equal(rangeLabel([Date.parse('2026-11-02T00:00:00Z'), Date.parse('2026-12-01T18:00:00Z')]), '<span class="meta">Nov 2 – Dec 1 · UTC</span>');
+});

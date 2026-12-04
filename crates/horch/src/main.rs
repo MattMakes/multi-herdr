@@ -161,6 +161,12 @@ enum MessagingCommand {
         peek: bool,
     },
 
+    /// Print a truncated message in full, in a pane with horch_access: report.
+    Message {
+        /// The file that the truncated message names.
+        file: std::path::PathBuf,
+    },
+
     /// Read the last lines of a registered role's pane without typing.
     Peek {
         role: String,
@@ -231,8 +237,9 @@ enum SessionCommand {
     Mode {
         /// The registered role of the Codex pane.
         role: String,
-        /// write: the fleet_write profile (the state root and the project
-        /// are writable). plan: Read Only, as the pane launched.
+        /// write: the fleet_write profile (the state root, the project,
+        /// and the task ledger folder when allowed). plan: Read Only,
+        /// as the pane launched.
         #[arg(value_parser = ["write", "plan"])]
         mode: String,
         /// The maximum wait, in seconds, for the pane to be at its prompt.
@@ -430,7 +437,10 @@ enum MeasureCommand {
     },
 
     /// The usage pools (claude, codex, opencode-zen, google, local) and their state.
+    #[command(args_conflicts_with_subcommands = true)]
     Quota {
+        #[command(subcommand)]
+        command: Option<cmd::quotacmd::QuotaCommand>,
         #[arg(long)]
         json: bool,
         /// Probe now, when no collector is live and the reading is stale.
@@ -450,8 +460,8 @@ enum MeasureCommand {
         force: bool,
     },
 
-    /// The fleet telemetry space: the collector and its screen, or a viewer
-    /// when a collector is already live.
+    /// The fleet telemetry collector and its web page. Prints the address
+    /// and exits when a collector is already live.
     Telemetry {
         #[command(subcommand)]
         command: Option<TelemetrySub>,
@@ -571,6 +581,18 @@ enum ToolCommand {
         check: bool,
     },
 
+    /// Review a spec or a ticket map in this terminal: add notes to line
+    /// ranges, finish as approved, annotated or dismissed, write the notes
+    /// file, and tell the orchestrator.
+    #[command(override_usage = "horch review <FILE> [--slug <SLUG>] [--target <spec|map>]")]
+    Review(cmd::review::ReviewArgs),
+
+    #[command(about = "Manage the shared headless Chrome for this fleet")]
+    Browser {
+        #[command(subcommand)]
+        command: cmd::browser::BrowserCommand,
+    },
+
     /// Self-verifying checks of the machinery. Run these after installing.
     Smoke {
         #[command(subcommand)]
@@ -688,23 +710,17 @@ enum TelemetrySub {
     /// Open the collector in its own herdr workspace, unless one is live.
     /// Never focuses, moves or splits an existing pane.
     Ensure,
-    /// Run exactly one collector tick, with no screen. Exit 2 when a live
-    /// collector holds the lock.
+    /// Print the address of the live telemetry web page. Exit 1 when no
+    /// collector serves it.
+    Url,
+    /// Open the telemetry web page in the browser, and start the collector
+    /// first when none is live.
+    Open,
+    /// Run exactly one collector tick, with no HTTP server. Exit 2 when a
+    /// live collector holds the lock.
     Collect {
         #[arg(long)]
         once: bool,
-    },
-    /// Print one frame of the screen as plain text.
-    Render {
-        /// A snapshot file. Defaults to the state root's.
-        #[arg(long, value_name = "FILE")]
-        snapshot: Option<String>,
-        #[arg(long, default_value = "120x40")]
-        size: String,
-        #[arg(long, default_value = "teammate")]
-        group: String,
-        #[arg(long, default_value = "live")]
-        window: String,
     },
 }
 
@@ -836,6 +852,9 @@ impl Command {
                 to: role,
                 text: joined(&message),
             }),
+            Command::Messaging(MessagingCommand::Message { file }) => Some(Request::Message {
+                name: file.file_name()?.to_str()?.to_string(),
+            }),
             Command::Session(SessionCommand::Done {
                 unlanded: None,
                 summary,
@@ -876,7 +895,14 @@ impl Command {
         !matches!(
             self,
             Command::Launch(LaunchCommand::Channel { .. } | LaunchCommand::Mail { .. })
-                | Command::Tool(ToolCommand::Worker { .. })
+                | Command::Tool(
+                    ToolCommand::Worker { .. }
+                        | ToolCommand::Browser {
+                            command: cmd::browser::BrowserCommand::Supervise { .. }
+                                | cmd::browser::BrowserCommand::RunExclusive { .. }
+                                | cmd::browser::BrowserCommand::Mcp { .. }
+                        }
+                )
                 | Command::Grid(GridCommand::Tile { .. } | GridCommand::Balance { .. })
                 | Command::Messaging(MessagingCommand::Inbox { roles: false, .. })
         )
@@ -885,10 +911,17 @@ impl Command {
     fn watched(&self) -> bool {
         !matches!(
             self,
-            Command::Tool(ToolCommand::Worker { .. } | ToolCommand::Install { .. })
-                | Command::Grid(GridCommand::Ledger {
-                    command: cmd::taskledger::LedgerCommand::Watch { .. }
-                })
+            Command::Tool(
+                ToolCommand::Worker { .. }
+                    | ToolCommand::Install { .. }
+                    | ToolCommand::Browser {
+                        command: cmd::browser::BrowserCommand::Supervise { .. }
+                            | cmd::browser::BrowserCommand::RunExclusive { .. }
+                            | cmd::browser::BrowserCommand::Mcp { .. }
+                    }
+            ) | Command::Grid(GridCommand::Ledger {
+                command: cmd::taskledger::LedgerCommand::Watch { .. }
+            })
         )
     }
 }
@@ -946,6 +979,10 @@ impl MessagingCommand {
             MessagingCommand::Inbox { roles, peek } => {
                 done(cmd::messaging::inbox(ctx, roles, peek))
             }
+            MessagingCommand::Message { file } => done(Err(anyhow::anyhow!(
+                "horch message works only in a pane with horch_access: report; read {}",
+                file.display()
+            ))),
             MessagingCommand::Peek { role, lines } => done(cmd::messaging::peek(ctx, &role, lines)),
             MessagingCommand::Note { text, fact } => note_command(ctx, &joined(&text), fact),
         }
@@ -1105,9 +1142,11 @@ impl MeasureCommand {
             MeasureCommand::AgentList { json, no_probe } => {
                 done(cmd::agentlist::agent_list(ctx, json, no_probe))
             }
-            MeasureCommand::Quota { json, refresh } => {
-                done(cmd::quotacmd::quota(ctx, json, refresh))
-            }
+            MeasureCommand::Quota {
+                command,
+                json,
+                refresh,
+            } => done(cmd::quotacmd::run(ctx, command, json, refresh)),
             MeasureCommand::Route {
                 teammate,
                 json,
@@ -1170,6 +1209,8 @@ impl ToolCommand {
             ToolCommand::Doctor { clean } => done(cmd::doctor::doctor(ctx, clean)),
             ToolCommand::Install { dir } => done(cmd::install::install(ctx, dir.as_deref())),
             ToolCommand::SelfUpdate { check } => cmd::selfupdate::self_update(ctx, check),
+            ToolCommand::Review(args) => cmd::review::review(ctx, &args),
+            ToolCommand::Browser { command } => cmd::browser::run(ctx, command),
             ToolCommand::Smoke { command } => cmd::smoke::run(ctx, command),
             ToolCommand::Worker { role } => cmd::worker::worker(ctx, &role),
             ToolCommand::PaneLaunch {
@@ -1289,22 +1330,13 @@ fn telemetry_command(
     let command = match command {
         None => T::Run,
         Some(TelemetrySub::Ensure) => T::Ensure,
+        Some(TelemetrySub::Url) => T::Url,
+        Some(TelemetrySub::Open) => T::Open,
         Some(TelemetrySub::Collect { once: false }) => anyhow::bail!(
             "`horch telemetry collect` needs --once; the long-running \
              collector is plain `horch telemetry`"
         ),
         Some(TelemetrySub::Collect { once: true }) => T::CollectOnce,
-        Some(TelemetrySub::Render {
-            snapshot,
-            size,
-            group,
-            window,
-        }) => T::Render {
-            snapshot,
-            size,
-            group,
-            window,
-        },
     };
     cmd::telemetry::run(ctx, command)
 }
@@ -1328,7 +1360,7 @@ mod tests {
         let log = seen.clone();
         let exec: Box<report::Executor> = Box::new(move |r: &Request| {
             log.lock().unwrap().push(r.clone());
-            Ok(())
+            Ok(None)
         });
         let _server =
             report::Server::start(path.clone(), Some("orchestrator".into()), exec).unwrap();
@@ -1370,6 +1402,23 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn report_mode_sends_only_the_file_name_of_a_message() {
+        use horch_core::messaging::report::Request;
+        for given in ["m-1.md", "/state/messages/w1/m-1.md", "../../m-1.md"] {
+            let cli = Cli::try_parse_from(["horch", "message", given]).unwrap();
+            assert_eq!(
+                cli.command.report_request(),
+                Some(Request::Message {
+                    name: "m-1.md".into()
+                }),
+                "{given}"
+            );
+        }
+        let cli = Cli::try_parse_from(["horch", "message", "/"]).unwrap();
+        assert_eq!(cli.command.report_request(), None);
     }
 
     #[cfg(unix)]
@@ -1607,20 +1656,6 @@ mod tests {
             (vec!["horch", "telemetry", "collect", "--once"], "measure"),
             (
                 vec![
-                    "horch",
-                    "telemetry",
-                    "render",
-                    "--size",
-                    "80x24",
-                    "--group",
-                    "phase",
-                    "--window",
-                    "7d",
-                ],
-                "measure",
-            ),
-            (
-                vec![
                     "horch", "usage", "--json", "--by", "plan", "--window", "today",
                 ],
                 "measure",
@@ -1662,6 +1697,7 @@ mod tests {
             ("update", false),
             ("tell", false),
             ("inbox", false),
+            ("message", false),
             ("peek", false),
             ("note", false),
             ("context", false),
@@ -1687,6 +1723,8 @@ mod tests {
             ("doctor", false),
             ("install", false),
             ("self-update", false),
+            ("review", false),
+            ("browser", false),
             ("smoke", false),
             ("worker", true),
             ("pane-launch", true),
@@ -1707,6 +1745,12 @@ mod tests {
         assert!(!parse(&["horch", "install"]).watched());
         assert!(!parse(&["horch", "ledger", "watch"]).watched());
         assert!(parse(&["horch", "ledger", "path"]).watched());
+        let supervise = parse(&["horch", "browser", "supervise"]);
+        assert!(!supervise.reminds() && !supervise.watched());
+        let exclusive = parse(&["horch", "browser", "run-exclusive", "--hold"]);
+        assert!(!exclusive.reminds() && !exclusive.watched());
+        let mcp = parse(&["horch", "browser", "mcp", "playwright"]);
+        assert!(!mcp.reminds() && !mcp.watched());
         assert!(parse(&["horch", "done", "x"]).adopts_identity());
         assert!(parse(&["horch", "ledger", "path"]).adopts_identity());
         assert!(!parse(&["horch", "peek", "r"]).adopts_identity());

@@ -25,7 +25,8 @@ flowchart TB
     subgraph fleet["horch: the fleet"]
         HF2["herdr-fleet [flavor]"] --> FL["horch fleet"]
         FL --> ORCH["orchestrator pane<br/>(Claude or Codex)"]
-        FL --> TEL["telemetry space<br/>(horch telemetry collector)"]
+        FL --> TEL["telemetry space<br/>(horch telemetry collector<br/>+ web server on 127.0.0.1)"]
+        TEL --> WEB["web page<br/>(horch telemetry url / open)"]
         ORCH -->|"horch spawn &lt;teammate&gt;"| SVC
         SVC --> WK["worker pane<br/>(horch worker → claude, codex, opencode,<br/>pi, prime or antigravity)"]
     end
@@ -73,6 +74,7 @@ sequenceDiagram
     H->>L: insert record (Planned)
     H->>W: write brief, split pane, run `horch worker`
     H->>L: Starting, pane id recorded
+    H->>H: append 1 invocation line (spawned, substituted, refused or launch_failed) to telemetry/invocations-YYYY-MM.jsonl
     W->>L: Running; session id recorded (minted or discovered)
     W->>L: horch ledger claim (prints the ticket snapshot)
     W->>W: agent works
@@ -183,7 +185,7 @@ The panes that get it:
 |---|---|---|
 | orchestrator | `horch pane-launch` | `crates/horch/src/cmd/recipes.rs` |
 | worker | `horch worker <role>` | `crates/horch-core/src/execution/service.rs` |
-| telemetry collector | `horch telemetry` | `crates/horch/src/cmd/telemetry.rs` |
+| telemetry collector | `horch telemetry` | `crates/horch/src/cmd/telemetry/mod.rs` `collector_command` |
 | smoke checks | `horch register <role>` | `crates/horch/src/cmd/smoke.rs` |
 
 The state dir travels separately: as `--state-dir` on the pane command when
@@ -199,7 +201,9 @@ and `HORCH_LEDGER_DB` is not (#199).
 
 Side commands any time: `horch inbox` (live roles), `horch layout` /
 `horch tile` / `horch balance` (the pane grid), `horch quota` (the usage
-pools: claude, codex, opencode-zen, google, local), `horch agent-list` (the
+pools: claude, codex, opencode-zen, google, local), `horch quota set` /
+`horch quota clear` (manual overrides, operator only), `horch telemetry url`
+/ `horch telemetry open` (the telemetry web page), `horch agent-list` (the
 agent CLIs, their versions and pool state), `horch spawn --resume <id>`
 (continue an old worker's session; inside a run it claims the next task).
 

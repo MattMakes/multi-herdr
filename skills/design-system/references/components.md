@@ -2,6 +2,8 @@
 
 Spec each component as: purpose, anatomy, variants, sizes, a state matrix, tokens, and ARIA. Component tokens point at semantic tokens.
 
+See the introduction in `ux-guidelines.md` for the location of cited guides. Start each component from the native element. Menus and other anchored panels use popover and anchor positioning (`ui-components/menu`, `ui-atoms/anchored-panel`).
+
 ## States
 
 | State | Trigger | Visual change | Semantics |
@@ -9,10 +11,10 @@ Spec each component as: purpose, anatomy, variants, sizes, a state matrix, token
 | default | none | base | - |
 | hover | pointer over (pointer devices only) | one step of lightness or a `/90` opacity fill | - |
 | active / pressed | pointer down, key down | one more step; optional `scale(0.98)` | `aria-pressed` for toggles |
-| focus-visible | keyboard focus | ring 2 px, offset 2 px, `ring` color, 3:1 | - |
-| disabled | not available | 0.5 opacity or `muted` fill, `cursor: not-allowed`, no action | `disabled` or `aria-disabled="true"` |
-| loading | async work running | spinner or skeleton in place, width kept, input blocked | `aria-busy="true"`, live status text |
-| error | invalid value | `destructive` border, message below, icon | `aria-invalid="true"`, `aria-describedby` |
+| focus-visible | keyboard focus | `outline` at least 2 px, offset 2 px, `ring` color, 3:1; never remove an outline without a replacement | - |
+| disabled | not available | 0.5 opacity or `muted` fill, `cursor: not-allowed`, no action | `disabled`, or `aria-disabled="true"` with a script that blocks the action (`accessibility/accessibility`) |
+| loading | async work running | spinner or skeleton in place, width kept, input blocked | `aria-busy="true"`, live status text (`ui-components/spinner`) |
+| error | `:user-invalid` (`forms/required-feedback`) | `destructive` border, message below, icon | `aria-invalid="true"`, `aria-describedby` while the error shows |
 | selected / checked | chosen | `accent` fill or check mark, not color alone | `aria-selected`, `aria-checked`, `aria-current` |
 | read-only | visible, not editable | normal text, no input chrome | `readonly` |
 
@@ -39,32 +41,30 @@ Transitions: color, background, border, and shadow 150 ms ease-in-out; transform
 | icon | 40 x 40 px | 0 | - | 18 px |
 
 - Anatomy: optional leading icon, label, optional trailing icon. Label in sentence case.
-- Icon-only buttons need an accessible name (`aria-label` or visually hidden text).
+- See section 1 in `ux-guidelines.md` for naming icon-only controls.
 - Loading: keep the width, replace the icon or overlay a spinner, set `aria-busy`, block repeat submits.
-- On touch screens make the hit area at least 44 x 44 px even when the visual is smaller.
-- Use `<button>` for actions and `<a href>` for navigation. Never a clickable `<div>`.
+- See `ux-guidelines.md` § 2 for hit areas and action and navigation semantics.
 
 ## Input
 
 | Size | Height | Padding | Font |
 |---|---|---|---|
-| sm | 32 px | 8 x 12 px | 14 px |
-| default | 40 px | 8 x 12 px | 14-16 px (16 px on mobile to stop iOS zoom) |
+| sm | 32 px | 4 x 12 px | 16 px |
+| default | 40 px | 8 x 12 px | 16 px |
 | lg | 48 px | 12 x 16 px | 16 px |
+
+On coarse pointers (`@media (pointer: coarse)`) each size is at least 48 px high (`forms/form-basics`).
 
 | State | Border | Fill | Ring |
 |---|---|---|---|
 | default | `input` | `background` | none |
 | hover | one step darker | `background` | none |
 | focus-visible | `ring` | `background` | `ring` 2 px |
-| error | `destructive` | `background` | `destructive` 2 px on focus |
+| error (`:user-invalid`) | `destructive` | `background` | `destructive` 2 px on focus |
 | disabled | `border` | `muted` | none |
 
-- Anatomy: visible label above, field, helper text, error text below the field. Placeholder is an example, never the label.
-- Use the right `type` and `inputmode`, plus `autocomplete`. Allow paste and password managers.
-- Validate on blur, not on every keystroke. After a failed submit, focus an error summary at the top that links to each field, and keep inline errors.
-- Mark required fields with text or an asterisk plus visually hidden "(required)".
-- Variants with the same states: textarea, select, checkbox, radio, switch. Checkbox and radio hit areas reach 24 px minimum on web.
+- See sections 1 and 9 in `ux-guidelines.md` for field anatomy, autofill, validation and required fields.
+- Variants with the same states: textarea, select, checkbox, radio, switch. Style the native control first (`forms/select-branded`, `forms/accent-color`, `forms/switch`). Checkbox and radio hit areas reach 24 px minimum on web and 44 px on coarse pointers.
 
 ## Card
 
@@ -76,7 +76,7 @@ Transitions: color, background, border, and shadow 150 ms ease-in-out; transform
 | interactive | `sm` to `md` on hover | 1 px `border` | Whole card is one link or action |
 
 - Anatomy: header (title, description), content, footer (actions). Padding 24 px (16 px compact), gap 16 px.
-- An interactive card has one primary link; extend its hit area with a pseudo-element instead of nesting interactive elements.
+- An interactive card has one primary link; extend its hit area with a pseudo-element instead of nesting interactive elements. A selectable card takes its state from `:has(:checked)`. A card that changes layout uses a container query (`ui-components/card`).
 - In dense layouts prefer dividers or spacing over cards.
 
 ## Badge, tag, chip
@@ -91,8 +91,7 @@ Transitions: color, background, border, and shadow 150 ms ease-in-out; transform
 Sizes: sm 20 px high, 11-12 px text; default 24 px, 12 px; lg 28 px, 14 px. Radius `full` or `sm` by style.
 
 - Pick the element by meaning: a static status is a `<span>`; a filter is a toggle `<button aria-pressed>`; a removable value has a remove button with a name ("Remove tag: Design").
-- Keep a label on one line; wrap the collection, not the label. Replace hidden overflow with an operable "+3" disclosure.
-- A changing count is announced as a full phrase ("3 items in cart") in one polite live region.
+- See sections 1 and 4 in `ux-guidelines.md` for live counts and badge overflow, such as a "+3" disclosure.
 
 ## Alert and toast
 
@@ -104,7 +103,7 @@ Sizes: sm 20 px high, 11-12 px text; default 24 px, 12 px; lg 28 px, 14 px. Radi
 | destructive | alert | destructive tint | destructive |
 
 - An alert is inline and persistent; use `role="alert"` only for urgent messages. A toast is transient.
-- Toasts: polite live region, do not steal focus, 3 to 5 s, pause on hover and focus, include an action such as Undo when one exists.
+- See section 9 in `ux-guidelines.md` for toast behavior.
 
 ## Dialog, sheet, alert dialog
 
@@ -117,11 +116,12 @@ Sizes: sm 20 px high, 11-12 px text; default 24 px, 12 px; lg 28 px, 14 px. Radi
 | full | 100% - 32 px | Mobile |
 
 - Anatomy: header (title, description), scrollable body, footer (Cancel left of the confirm action). Close button with a name.
-- Focus moves into the dialog, is trapped, Esc closes, and focus returns to the trigger.
+- Use a native `<dialog>` opened with `showModal()` (`ui-components/dialog`). The browser moves focus in, holds it, closes on Esc and returns focus. Add no focus trap and no Escape handler. Put `autofocus` on the element that gets focus first.
+- Set `closedby` for the dismissal you want, such as `closedby="any"` for a click outside (`ui-behaviors/light-dismiss-a-dialog`).
 - Every dialog has a title (visually hidden if needed). Link a description with `aria-describedby` when there is one.
 - Use an alert dialog for destructive confirmation; name the action ("Delete project"), not "OK".
-- Sheet: side panel for navigation, filters, settings; set the side explicitly.
-- Overlay: `rgb(0 0 0 / 0.5)` or stronger; measure foreground legibility on the real page.
+- Sheet: side panel for navigation, filters, settings; set the side explicitly (`ui-components/navigation-drawer`).
+- Overlay: `::backdrop` with `rgb(0 0 0 / 0.5)` or stronger; measure foreground legibility on the real page.
 
 ## Table
 
@@ -134,13 +134,13 @@ Sizes: sm 20 px high, 11-12 px text; default 24 px, 12 px; lg 28 px, 14 px. Radi
 | Selected row | `primary` at 10% plus a checkbox |
 | Alignment | text left, numbers right with tabular figures, status center, actions right |
 
-- Use `<table>` with `<thead>`, `<tbody>`, `<th scope>`. Sortable headers are buttons and set `aria-sort`.
-- On narrow screens scroll the table inside its container, or switch to stacked cards.
+- Use `<table>` with `<thead>`, `<tbody>`, `<th scope>`. Sortable headers hold buttons. Only the sorted header has `aria-sort` (`ui-behaviors/sortable-table`).
+- See section 4 in `ux-guidelines.md` for narrow tables.
 - Provide empty, loading (skeleton rows), and error states.
 
 ## Loading, empty, error patterns
 
-- Under about 1 s: no indicator. 1 to 10 s: skeleton that matches the final layout, or an inline spinner for small actions. Over 10 s: progress with text.
+- Under about 1 s: no indicator. 1 to 10 s: skeleton that matches the final layout, or an inline spinner for small actions. Over 10 s: a labelled `<progress>` with text (`ui-components/progress`).
 - Empty state: what this is, why it is empty, and one action to fill it.
 - Error state: what happened, and a recovery action (retry, edit, contact).
 

@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use clap::builder::FalseyValueParser;
 use clap::{Args, Parser, Subcommand};
 
 use crate::driver::{BrowserConfig, TerminalConfig};
@@ -186,6 +187,13 @@ pub struct ShrinkArgs {
         help = "Use this specification instead of the one stored in the trace"
     )]
     pub specification: Option<PathBuf>,
+    #[arg(
+        long,
+        env = "UI_PROP_TESTER_OWN_CHROME",
+        value_parser = FalseyValueParser::new(),
+        help = "Launch a dedicated Chromium instead of attaching to the shared one"
+    )]
+    pub own_chrome: bool,
 }
 
 #[derive(Debug, Clone, Args)]
@@ -242,6 +250,13 @@ pub struct ChromeArgs {
         help = "Chromium executable to launch"
     )]
     pub chrome: Option<PathBuf>,
+    #[arg(
+        long,
+        env = "UI_PROP_TESTER_OWN_CHROME",
+        value_parser = FalseyValueParser::new(),
+        help = "Launch a dedicated Chromium instead of attaching to the shared one"
+    )]
+    pub own_chrome: bool,
 }
 
 #[derive(Debug, Clone, Args)]
@@ -419,6 +434,7 @@ impl ChromeArgs {
             remote_debugger: remote_debugger.map(str::to_string),
             create_target,
             chrome: self.chrome.clone(),
+            own_chrome: self.own_chrome,
         }
     }
 }

@@ -1,0 +1,336 @@
+use std::ffi::OsString;
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
+use std::time::Duration;
+
+use anyhow::{bail, Result};
+use clap::{Subcommand, ValueEnum};
+use horch_core::browser::endpoint::{self, BrowserStatus, EndpointOptions};
+use horch_core::browser::exclusive::{self, Turn};
+use horch_core::browser::install;
+use horch_core::browser::mcp;
+use horch_core::browser::supervisor::{self, Stopped};
+use horch_core::browser::{self, OsRuntime};
+use horch_core::ids::WorkspaceId;
+use horch_core::runtime::RuntimeContext;
+
+use crate::output;
+
+#[derive(Subcommand)]
+pub enum BrowserCommand {
+    /// Print the WebSocket debugger URL of the shared Chrome. Starts it when
+    /// none answers.
+    Endpoint {
+        #[arg(long)]
+        json: bool,
+        /// The Chrome binary to start. Overrides `HORCH_BROWSER_CHROME`.
+        #[arg(long, value_name = "PATH")]
+        chrome: Option<PathBuf>,
+        /// Seconds without a client before a Chrome started by this call
+        /// stops. Overrides `HORCH_BROWSER_IDLE_TIMEOUT_SECS`.
+        #[arg(long, value_name = "SECS")]
+        idle_timeout: Option<u64>,
+    },
+
+    /// Print the path of the `chrome-headless-shell` binary that the shared
+    /// Chrome runs. Installs it with `npx` when it is missing.
+    Binary,
+
+    /// The state of the shared Chrome of this fleet. Starts nothing.
+    Status {
+        #[arg(long)]
+        json: bool,
+        /// Show the shared Chrome of every fleet on this machine.
+        #[arg(long)]
+        all: bool,
+    },
+
+    /// Stop the shared Chrome of this fleet and its supervisor. Succeeds when
+    /// it does not run.
+    Stop {
+        /// End Chrome with SIGTERM and do not ask it to close first.
+        #[arg(long)]
+        force: bool,
+        /// Stop the shared Chrome of every fleet on this machine.
+        #[arg(long)]
+        all: bool,
+    },
+
+    /// Run a command that starts its own Chrome, 1 such command at a time on
+    /// this machine.
+    RunExclusive {
+        /// Print ACQUIRED when the lock is taken, and keep it until stdin
+        /// closes or SIGTERM or SIGINT arrives.
+        #[arg(long, conflicts_with = "command")]
+        hold: bool,
+        /// The command and its arguments, after `--`.
+        #[arg(last = true, required_unless_present = "hold", value_name = "COMMAND")]
+        command: Vec<OsString>,
+    },
+
+    /// Run an MCP server on stdio, attached to the shared Chrome.
+    Mcp {
+        #[arg(value_enum)]
+        server: McpServer,
+    },
+
+    #[command(hide = true)]
+    Supervise {
+        #[arg(long, value_name = "SECS")]
+        idle_timeout: Option<u64>,
+        #[arg(long, value_name = "ID")]
+        workspace: Option<WorkspaceId>,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum McpServer {
+    Playwright,
+    ChromeDevtools,
+}
+
+impl From<McpServer> for mcp::Server {
+    fn from(server: McpServer) -> mcp::Server {
+        match server {
+            McpServer::Playwright => mcp::Server::Playwright,
+            McpServer::ChromeDevtools => mcp::Server::ChromeDevtools,
+        }
+    }
+}
+
+static TERM: AtomicBool = AtomicBool::new(false);
+
+#[cfg(unix)]
+extern "C" fn on_term(_: libc::c_int) {
+    TERM.store(true, Ordering::SeqCst);
+}
+
+fn exit_between_polls() {
+    #[cfg(unix)]
+    // SAFETY: the handler only stores to an atomic, which is
+    // async-signal-safe.
+    unsafe {
+        let handler = on_term as extern "C" fn(libc::c_int) as libc::sighandler_t;
+        libc::signal(libc::SIGTERM, handler);
+    }
+}
+
+pub fn run(ctx: &RuntimeContext, command: BrowserCommand) -> Result<ExitCode> {
+    match command {
+        BrowserCommand::RunExclusive { .. } if ctx.settings.browser.exclusive_held => {
+            eprintln!(
+                "horch: this call already runs under `horch browser run-exclusive`; remove the inner `run-exclusive` wrapper."
+            );
+            return Ok(ExitCode::from(2));
+        }
+        BrowserCommand::RunExclusive { hold: true, .. } => return hold(ctx),
+        BrowserCommand::RunExclusive { command, .. } => return run_exclusive(ctx, &command),
+        BrowserCommand::Mcp { server } => {
+            let status = mcp::run(ctx, server.into())?;
+            return Ok(exit_code(status.code().unwrap_or(1)));
+        }
+        BrowserCommand::Endpoint {
+            json,
+            chrome,
+            idle_timeout,
+        } => {
+            let options = EndpointOptions {
+                chrome,
+                idle_timeout: idle_timeout.map(Duration::from_secs),
+            };
+            let found = endpoint::ensure(ctx, &OsRuntime, &options)?;
+            output::println(&match json {
+                true => serde_json::to_string_pretty(&found)?,
+                false => found.ws_url,
+            });
+        }
+        BrowserCommand::Binary => {
+            output::println(&install::binary(ctx)?.display().to_string());
+        }
+        BrowserCommand::Status { json, all } => status(ctx, json, all)?,
+        BrowserCommand::Stop { force, all } => stop(ctx, force, all)?,
+        BrowserCommand::Supervise {
+            idle_timeout,
+            workspace,
+        } => {
+            exit_between_polls();
+            let ctx = match workspace {
+                Some(fleet) => ctx.in_workspace(Some(fleet)),
+                None => ctx.clone(),
+            };
+            let idle_timeout = idle_timeout.map(Duration::from_secs);
+            let stop = || TERM.load(Ordering::SeqCst);
+            supervisor::supervise(&ctx, &OsRuntime, idle_timeout, &stop)?;
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn fleets(ctx: &RuntimeContext, all: bool) -> Vec<RuntimeContext> {
+    match all {
+        true => browser::instances(&ctx.paths.state_root)
+            .into_iter()
+            .map(|fleet| ctx.in_workspace(fleet))
+            .collect(),
+        false => vec![ctx.clone()],
+    }
+}
+
+fn status(ctx: &RuntimeContext, json: bool, all: bool) -> Result<()> {
+    let found: Vec<BrowserStatus> = fleets(ctx, all)
+        .iter()
+        .map(|fleet| endpoint::status(fleet, &OsRuntime))
+        .collect();
+    let text = match (json, all) {
+        (true, true) => serde_json::to_string_pretty(&found)?,
+        (true, false) => serde_json::to_string_pretty(&found[0])?,
+        (false, _) => found
+            .iter()
+            .map(status_text)
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+    };
+    if !text.is_empty() {
+        output::println(&text);
+    }
+    Ok(())
+}
+
+fn stop(ctx: &RuntimeContext, force: bool, all: bool) -> Result<()> {
+    let fleets = fleets(ctx, all);
+    if fleets.is_empty() {
+        output::println("No shared Chrome was running.");
+    }
+    for fleet in &fleets {
+        let said = match supervisor::stop(fleet, &OsRuntime, force)? {
+            Stopped::Stopped => "The shared Chrome is stopped.",
+            Stopped::WasStopped => "The shared Chrome was not running.",
+        };
+        output::println(&match all {
+            true => format!("{}: {said}", fleet_label(fleet)),
+            false => said.to_string(),
+        });
+    }
+    Ok(())
+}
+
+fn fleet_label(ctx: &RuntimeContext) -> String {
+    match &ctx.herdr.workspace {
+        Some(fleet) => format!("fleet {fleet}"),
+        None => "local".to_string(),
+    }
+}
+
+static SIGNALS: AtomicU32 = AtomicU32::new(0);
+
+#[cfg(unix)]
+extern "C" fn on_signal(signal: libc::c_int) {
+    SIGNALS.fetch_or(1 << signal, Ordering::SeqCst);
+}
+
+fn catch_term_and_int() {
+    #[cfg(unix)]
+    for signal in [libc::SIGTERM, libc::SIGINT] {
+        let handler = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
+        // SAFETY: the handler only updates an atomic, which is async-signal-safe.
+        unsafe { libc::signal(signal, handler) };
+    }
+}
+
+fn next_signal() -> Option<i32> {
+    let pending = SIGNALS.load(Ordering::SeqCst);
+    let signal = i32::try_from(pending.trailing_zeros())
+        .ok()
+        .filter(|s| *s < 32)?;
+    SIGNALS.fetch_and(!(1 << signal), Ordering::SeqCst);
+    Some(signal)
+}
+
+fn stopped_by_signal() -> Option<i32> {
+    next_signal().map(exclusive::exit_code_of_signal)
+}
+
+fn exit_code(code: i32) -> ExitCode {
+    ExitCode::from(u8::try_from(code).unwrap_or(1))
+}
+
+fn run_exclusive(ctx: &RuntimeContext, command: &[OsString]) -> Result<ExitCode> {
+    catch_term_and_int();
+    let _lock = match exclusive::acquire(ctx, &|| Ok(stopped_by_signal()))? {
+        Turn::Held(lock) => lock,
+        Turn::Stopped { code } => return Ok(exit_code(code)),
+    };
+    Ok(exit_code(exclusive::run(command, &next_signal)?))
+}
+
+fn hold(ctx: &RuntimeContext) -> Result<ExitCode> {
+    catch_term_and_int();
+    let input = watch_stdin();
+    let closed = || match input.try_recv() {
+        Err(TryRecvError::Disconnected) => bail!("stdin closed before the lock was free"),
+        _ => Ok(stopped_by_signal()),
+    };
+    let _lock = match exclusive::acquire(ctx, &closed)? {
+        Turn::Held(lock) => lock,
+        Turn::Stopped { code } => return Ok(exit_code(code)),
+    };
+    let mut stdout = std::io::stdout().lock();
+    stdout.write_all(b"ACQUIRED\n")?;
+    stdout.flush()?;
+    while next_signal().is_none()
+        && input.recv_timeout(exclusive::POLL) != Err(RecvTimeoutError::Disconnected)
+    {}
+    Ok(ExitCode::SUCCESS)
+}
+
+fn watch_stdin() -> Receiver<()> {
+    let (open, input) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _open = open;
+        let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+    });
+    input
+}
+
+fn status_text(status: &BrowserStatus) -> String {
+    let running = if status.running { "running" } else { "stopped" };
+    let pid = status.pid.map(|pid| match status.pid_alive {
+        Some(true) => format!("{pid} (alive)"),
+        _ => format!("{pid} (dead)"),
+    });
+    let count = |n: Option<usize>| n.map(|n| n.to_string());
+    let supervisor = status.supervisor.as_ref().map(|s| match s.alive {
+        true => format!("{} (alive)", s.pid),
+        false => format!("{} (dead)", s.pid),
+    });
+    let idle = status.idle_secs.map(|s| format!("{s}s"));
+    let or_dash = |v: Option<String>| v.unwrap_or_else(|| "-".to_string());
+    [
+        format!("shared Chrome: {running}"),
+        format!(
+            "fleet:         {}",
+            status.fleet.as_deref().unwrap_or("local")
+        ),
+        format!("pid:           {}", or_dash(pid)),
+        format!("http:          {}", or_dash(status.http_url.clone())),
+        format!("websocket:     {}", or_dash(status.ws_url.clone())),
+        format!("profile:       {}", status.profile.display()),
+        format!("pages:         {}", or_dash(count(status.pages))),
+        format!("contexts:      {}", or_dash(count(status.contexts))),
+        format!("supervisor:    {}", or_dash(supervisor)),
+        format!(
+            "idle:          {} of {}s",
+            or_dash(idle),
+            status.idle_timeout_secs
+        ),
+        format!(
+            "fleet Chromes: {} (limit {})",
+            or_dash(count(status.guard.count)),
+            status.guard.limit
+        ),
+    ]
+    .join("\n")
+}

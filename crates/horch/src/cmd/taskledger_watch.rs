@@ -4,7 +4,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{bail, ensure, Result};
+use horch_core::browser::guard::Guard;
+use horch_core::browser::OsRuntime;
 use horch_core::exeid::exe_identity;
+use horch_core::ids::WorkspaceId;
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger::finish::land;
 use horch_core::taskledger::git::Git;
@@ -120,6 +123,7 @@ fn pass(
     run: &Run,
     force: bool,
     seen: &mut Option<Sighting>,
+    guard: &mut Guard,
 ) -> Result<Vec<watchdog::Checked>> {
     taskledger_wake::drain_run(ctx, store, run, None);
     let me = std::process::id();
@@ -147,6 +151,10 @@ fn pass(
     taskledger_wake::after_watch(ctx, store, run);
     let now = horch_core::taskledger::util::now();
     reconcile_at(ctx, store, run, &now, seen);
+    let fleet = run.workspace_id.as_deref().map(WorkspaceId::new);
+    let fleet = fleet.and_then(Result::ok).or(ctx.herdr.workspace.clone());
+    let browser = watchdog::browser_pass(&ctx.in_workspace(fleet), &OsRuntime, guard);
+    taskledger_wake::wake_as(ctx, store, run, |_| Ok(browser));
     let orch_backend = run
         .orchestrator_worker_id
         .as_deref()
@@ -322,7 +330,14 @@ pub fn watch(
 ) -> Result<ExitCode> {
     let _guard = take_lock(ctx, run)?;
     if once {
-        let checked = pass(ctx, &mut store, run, force, &mut None)?;
+        let checked = pass(
+            ctx,
+            &mut store,
+            run,
+            force,
+            &mut None,
+            &mut Guard::default(),
+        )?;
         print_checked(&checked, as_json)?;
         return Ok(ExitCode::SUCCESS);
     }
@@ -377,12 +392,13 @@ fn print_checked(checked: &[watchdog::Checked], as_json: bool) -> Result<()> {
 fn watch_loop(ctx: &RuntimeContext, store: &mut Store, run: &Run) -> Result<ExitCode> {
     exit_between_passes();
     let mut seen = None;
+    let mut guard = Guard::default();
     loop {
         let run_now = runs::get(store.conn(), &run.run_id)?;
         if run_now.status != "active" || TERM.load(Ordering::SeqCst) {
             return Ok(ExitCode::SUCCESS);
         }
-        if let Err(e) = pass(ctx, store, &run_now, false, &mut seen) {
+        if let Err(e) = pass(ctx, store, &run_now, false, &mut seen, &mut guard) {
             eprintln!("horch ledger watch: {e:#}");
         }
         let tick = (run_now.check_every_s / 10).clamp(1, watchdog::RECONCILE_S as i64) as u64;

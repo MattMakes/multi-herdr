@@ -280,6 +280,7 @@ impl Harness {
         env.insert("HORCH_TELL_GRACE_MS".into(), "0".into());
         env.insert("HORCH_SPAWN_WAIT_MS".into(), "0".into());
         env.insert("HORCH_NO_UPDATE".into(), "1".into());
+        env.insert("HORCH_TELEMETRY_PORT".into(), "0".into());
         env.insert("HORCH_FAULT".into(), DELIVERY_PROBE_FAULT.into());
         env.insert(
             "CODEX_HOME".into(),
