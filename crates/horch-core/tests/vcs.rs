@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 
@@ -98,7 +98,7 @@ fn git_rev_parse_and_toplevel() {
 #[test]
 fn git_env_cannot_reach_another_repository() {
     let Some(bin) = find_git() else { return };
-    common::assert_decoy_untouched(&bin, "git_env_decoy_child");
+    common::assert_decoy_untouched(&bin, "vcs::git_env_decoy_child");
 }
 
 #[test]

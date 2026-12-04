@@ -1,0 +1,63 @@
+#[path = "agent_list.rs"]
+mod agent_list;
+#[path = "baseline_cli.rs"]
+mod baseline_cli;
+#[path = "briefing_commands.rs"]
+mod briefing_commands;
+#[path = "builds.rs"]
+mod builds;
+#[path = "context_cli.rs"]
+mod context_cli;
+#[path = "context_policy_check.rs"]
+mod context_policy_check;
+#[path = "done_exit.rs"]
+mod done_exit;
+#[path = "fleet_compete_briefing.rs"]
+mod fleet_compete_briefing;
+#[path = "ledger_cli.rs"]
+mod ledger_cli;
+#[path = "r_cli_cmds_ledger.rs"]
+mod r_cli_cmds_ledger;
+#[path = "r_cli_cmds_selfupdate.rs"]
+mod r_cli_cmds_selfupdate;
+#[path = "roster_resilience.rs"]
+mod roster_resilience;
+#[path = "self_update_cli.rs"]
+mod self_update_cli;
+#[path = "skills_cli.rs"]
+mod skills_cli;
+#[path = "skills_path.rs"]
+mod skills_path;
+#[path = "skills_read_cli.rs"]
+mod skills_read_cli;
+#[path = "stack_check_cli.rs"]
+mod stack_check_cli;
+#[path = "trf_11_add_map_cli.rs"]
+mod trf_11_add_map_cli;
+#[path = "trf_37_ledger_handoff_cli.rs"]
+mod trf_37_ledger_handoff_cli;
+#[path = "w3_ledger_cli_pins.rs"]
+mod w3_ledger_cli_pins;
+#[path = "w4_145_usage_pins.rs"]
+mod w4_145_usage_pins;
+#[path = "w4_145_worktree_list_pins.rs"]
+mod w4_145_worktree_list_pins;
+
+#[test]
+fn every_test_file_is_built() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let all = std::fs::read_to_string(root.join("tests/all.rs")).unwrap();
+    let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    let mut missing: Vec<String> = std::fs::read_dir(root.join("tests"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|file| file.ends_with(".rs") && file != "all.rs")
+        .filter(|file| !all.contains(&format!("#[path = \"{file}\"]\nmod ")))
+        .filter(|file| !manifest.contains(&format!("path = \"tests/{file}\"")))
+        .collect();
+    missing.sort();
+    assert!(
+        missing.is_empty(),
+        "no test target builds these tests/*.rs files: {missing:?}"
+    );
+}

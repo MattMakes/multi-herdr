@@ -1,6 +1,5 @@
-mod i308_support;
-#[path = "common/warm.rs"]
-mod warm;
+use crate::i308_support;
+use crate::warm;
 
 use std::path::{Path, PathBuf};
 
