@@ -476,3 +476,104 @@ fn a_decision_closes_the_open_finding_of_its_worktree() {
         .unwrap();
     assert_eq!(status, "dismissed");
 }
+
+fn record_branch(w: &World, path: &Path, branch: &str) {
+    w.store
+        .conn()
+        .execute(
+            "INSERT INTO worktrees (worktree_id, repo_root, path, branch, base, status, created_at)
+             VALUES ('wt-1', ?1, ?2, ?3, 'main', 'abandoned', '2026-10-02T00:00:00Z')",
+            rusqlite::params![w.root.to_string_lossy(), path.to_string_lossy(), branch],
+        )
+        .unwrap();
+}
+
+fn feat_switched_to_other(w: &World) -> (PathBuf, String) {
+    let path = feat(w);
+    record_branch(w, &path, "feat");
+    git(&path, &["switch", "--quiet", "-c", "other"]);
+    commit(&path, "o.txt", "other\n");
+    write(&path, "wip.txt", "uncommitted\n");
+    (path, w.rev("feat"))
+}
+
+fn assert_both_branches_stay(w: &World, a: &Applied, feat_tip: &str, held: &str) {
+    assert!(a.ok, "{}", a.line());
+    assert_eq!(w.rev("feat"), feat_tip);
+    assert_eq!(w.rev("other"), held);
+    assert_eq!(
+        git(&w.root, &["show", &format!("{held}:wip.txt")]),
+        "uncommitted"
+    );
+    assert!(
+        a.text.contains("other") && a.text.contains("feat") && a.text.contains("stay"),
+        "{}",
+        a.text
+    );
+}
+
+#[test]
+fn delete_of_a_worktree_on_another_branch_trashes_its_head_and_keeps_both_branches() {
+    let mut w = World::new();
+    let (path, feat_tip) = feat_switched_to_other(&w);
+    let g = w.git.clone();
+    let a = decide(&mut w, &g, "feat", "DELETE", "");
+    assert!(!path.exists(), "{}", a.line());
+    let trash = column(&w, &path, "archive_ref").unwrap();
+    assert!(trash.starts_with("refs/horch/trash/feat/"), "{trash}");
+    assert_both_branches_stay(&w, &a, &feat_tip, &w.rev(&trash));
+    assert_eq!(column(&w, &path, "status").as_deref(), Some("trashed"));
+}
+
+#[test]
+fn archive_of_a_worktree_on_another_branch_archives_its_head_and_keeps_both_branches() {
+    let mut w = World::new();
+    let (path, feat_tip) = feat_switched_to_other(&w);
+    let g = w.git.clone();
+    let a = decide(&mut w, &g, "feat", "ARCHIVE", "");
+    assert!(!path.exists(), "{}", a.line());
+    assert_both_branches_stay(&w, &a, &feat_tip, &w.rev("refs/horch/archive/feat"));
+    assert_eq!(column(&w, &path, "status").as_deref(), Some("archived"));
+}
+
+#[test]
+fn delete_of_a_detached_gate_worktree_trashes_its_head() {
+    let mut w = World::new();
+    let head = w.rev("main");
+    let path = w.root.join(".worktrees").join("_gate-x");
+    git(
+        &w.root,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "--detach",
+            &path.to_string_lossy(),
+            &head,
+        ],
+    );
+    record_branch(&w, &path, "(detached)");
+    let g = w.git.clone();
+    let a = decide(&mut w, &g, "_gate-x", "DELETE", "");
+    assert!(a.ok, "{}", a.line());
+    assert!(!path.exists());
+    let trash = column(&w, &path, "archive_ref").unwrap();
+    assert_eq!(w.rev(&trash), head);
+}
+
+#[test]
+fn land_of_a_worktree_on_another_branch_still_refuses_and_removes_nothing() {
+    let mut w = World::new();
+    let (path, feat_tip) = feat_switched_to_other(&w);
+    let g = w.git.clone();
+    let a = decide(&mut w, &g, "feat", "LAND", "");
+    assert!(!a.ok, "{}", a.line());
+    assert!(
+        a.text.contains("not its recorded branch feat"),
+        "{}",
+        a.text
+    );
+    assert!(path.exists());
+    assert_eq!(w.rev("feat"), feat_tip);
+    assert!(!w.has_ref("refs/heads/land/feat"));
+}

@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+- `horch worktree triage` now applies `DELETE` and `ARCHIVE` to a worktree
+  that is on another branch than its recorded one, or that has a detached
+  HEAD. The trash or archive ref holds the worktree's HEAD, and no branch is
+  deleted in the other-branch case.
+
 ## v0.5.3 - 2026-11-22
 
 - The video team grows from 7 to 10 seats, plus 1 Blender seat, so that a film
