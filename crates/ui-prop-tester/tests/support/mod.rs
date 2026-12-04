@@ -5,13 +5,47 @@ pub mod server;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
+use std::sync::{mpsc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use serde_json::{json, Value};
 use ui_prop_tester::driver::{Action, BrowserConfig, Driver, Observation};
 
 pub use server::{Fixture, Reply};
+
+const BROWSER_LIMIT: usize = 3;
+
+static RUNNING_BROWSERS: Mutex<usize> = Mutex::new(0);
+static BROWSER_FREED: Condvar = Condvar::new();
+
+pub struct BrowserPermit(());
+
+pub fn browser_permit() -> BrowserPermit {
+    let mut running = RUNNING_BROWSERS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    while *running >= BROWSER_LIMIT {
+        running = BROWSER_FREED
+            .wait(running)
+            .unwrap_or_else(PoisonError::into_inner);
+    }
+    *running += 1;
+    BrowserPermit(())
+}
+
+impl Drop for BrowserPermit {
+    fn drop(&mut self) {
+        let mut running = RUNNING_BROWSERS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *running -= 1;
+        BROWSER_FREED.notify_one();
+    }
+}
+
+fn permit_for(config: &BrowserConfig) -> Option<BrowserPermit> {
+    config.remote_debugger.is_none().then(browser_permit)
+}
 
 pub fn chrome() -> Option<PathBuf> {
     if std::env::var_os("CI").is_some()
@@ -56,6 +90,7 @@ pub struct Session {
     pub state: Value,
     pub screenshot: Option<Vec<u8>>,
     pub ended: bool,
+    _permit: Option<BrowserPermit>,
 }
 
 impl Session {
@@ -65,6 +100,7 @@ impl Session {
         if config.chrome.is_none() {
             config.chrome = Some(chrome);
         }
+        let permit = permit_for(&config);
         let mut driver = ui_prop_tester::browser::open(&config)
             .unwrap_or_else(|error| panic!("opening the browser driver: {error}"));
         let first = driver
@@ -75,6 +111,7 @@ impl Session {
             state: Value::Null,
             screenshot: None,
             ended: false,
+            _permit: permit,
         };
         session.record(first);
         Some(session)
@@ -86,6 +123,7 @@ impl Session {
         if config.chrome.is_none() {
             config.chrome = Some(chrome);
         }
+        let permit = permit_for(&config);
         let mut driver = ui_prop_tester::browser::open(&config)
             .unwrap_or_else(|error| panic!("opening the browser driver: {error}"));
         driver.prepare(setup).expect("prepare");
@@ -95,6 +133,7 @@ impl Session {
             state: Value::Null,
             screenshot: None,
             ended: false,
+            _permit: permit,
         };
         session.record(first);
         Some(session)
@@ -212,10 +251,12 @@ pub struct ExternalChrome {
     _profile: tempfile::TempDir,
     pub websocket_url: String,
     pub http_url: String,
+    _permit: BrowserPermit,
 }
 
 impl ExternalChrome {
     pub fn launch(executable: &Path) -> ExternalChrome {
+        let permit = browser_permit();
         let profile = tempfile::tempdir().expect("profile directory");
         let mut command = Command::new(executable);
         command
@@ -262,6 +303,7 @@ impl ExternalChrome {
             _profile: profile,
             websocket_url,
             http_url: format!("http://{authority}"),
+            _permit: permit,
         }
     }
 

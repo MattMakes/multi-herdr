@@ -533,6 +533,7 @@ mod navigation {
         if crate::support::chrome().is_none() {
             return;
         }
+        let _permit = crate::support::browser_permit();
         let error = ui_prop_tester::browser::open(&settings)
             .err()
             .expect("refused");
@@ -1193,6 +1194,7 @@ mod setup {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         drop(listener);
+        let _permit = crate::support::browser_permit();
         let mut driver =
             ui_prop_tester::browser::open(&config(&format!("http://127.0.0.1:{port}/"))).unwrap();
         let error = driver.start().expect_err("refused");
