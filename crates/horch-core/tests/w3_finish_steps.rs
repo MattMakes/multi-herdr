@@ -1,5 +1,4 @@
-#[path = "common/warm.rs"]
-mod warm;
+use crate::warm;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

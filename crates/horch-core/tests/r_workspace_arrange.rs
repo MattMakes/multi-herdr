@@ -1,8 +1,7 @@
 use horch_core::runtime::{MapEnv, RuntimeContext};
 use horch_core::workspace::{arrange, PaneHost};
 
-#[path = "common/warm.rs"]
-mod warm;
+use crate::warm;
 
 fn layout(tab: &str, zoomed: bool, panes: &[(&str, i64, i64, i64, i64)]) -> String {
     let panes: Vec<String> = panes

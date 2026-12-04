@@ -113,7 +113,7 @@ pub fn log_call(program: &str, argv: &[String]) {
         .append(true)
         .open(log_file_in(&dir))
     {
-        let _ = writeln!(f, "{line}");
+        let _ = f.write_all(format!("{line}\n").as_bytes());
     }
 }
 
