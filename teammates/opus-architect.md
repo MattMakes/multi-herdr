@@ -23,6 +23,7 @@ compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
 skills: [trace, codebase-design, improve-codebase-architecture]
+available_skills: [schema-design-relational, schema-design-nosql, schema-design-graph]
 mcp_servers: {}
 first_instruction: |-
   Write your critique, design or triage to a file under ai_docs/ and reply

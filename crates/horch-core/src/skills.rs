@@ -369,6 +369,9 @@ mod tests {
                 "handoff",
                 "improve-codebase-architecture",
                 "pre-flight",
+                "schema-design-graph",
+                "schema-design-nosql",
+                "schema-design-relational",
                 "system-design"
             ]
         );

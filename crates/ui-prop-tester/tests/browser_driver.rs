@@ -1200,14 +1200,15 @@ mod setup {
     #[test]
     fn a_virtual_time_policy_is_applied_before_the_first_navigation() {
         let site = Fixture::start(|_| {
-            page("<script>const start = Date.now(); setTimeout(() => { document.title = 'fired'; }, 5000);</script>")
+            page("<script>const start = Date.now(); setTimeout(() => { document.title = 'fired'; }, 60000);</script>")
         });
         let mut settings = config(&site.url("/"));
         settings.virtual_time_policy = Some("advance".into());
         let Some(mut session) = Session::open(settings) else {
             return;
         };
-        session.apply(json!({"kind": "wait", "ms": 200}));
+        session.wait_until("(s) => s.document.title === 'fired'");
+        session.apply(json!({"kind": "wait", "ms": 0}));
         assert_eq!(session.title(), "fired");
         session.shutdown();
     }
@@ -1293,7 +1294,8 @@ mod live {
         let Some(mut session) = Session::open(config(&site.url("/"))) else {
             return;
         };
-        session.apply(json!({"kind": "wait", "ms": 800}));
+        session.wait_until("(s) => s.document.title === 'events 3'");
+        session.apply(json!({"kind": "wait", "ms": 0}));
         assert_eq!(session.title(), "events 3");
         session.shutdown();
     }

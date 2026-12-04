@@ -45,7 +45,7 @@ Use it when one of these is true:
 
 5. **Choose, and say why.** Pick one option. In one paragraph, name the forces that decided it. Then name each rejected option with the specific reason it lost. A builder who hits a surprise reads this to know which deviations are safe.
 
-6. **Specify the interfaces and data.** For the chosen option, write the contracts that other code depends on: function or endpoint signatures, message and record shapes, error cases, ordering and idempotency promises, ownership of each piece of data. Give the interface itself, not a description of it. For an HTTP or RPC boundary, `api-contracts` has the checklist; for persisted data, `data-migrations` has the change order.
+6. **Specify the interfaces and data.** For the chosen option, write the contracts that other code depends on: function or endpoint signatures, message and record shapes, error cases, ordering and idempotency promises, ownership of each piece of data. Give the interface itself, not a description of it. For an HTTP or RPC boundary, `api-contracts` has the checklist; for persisted data, `data-migrations` has the change order. For a new data model, use `schema-design-relational`, `schema-design-nosql` or `schema-design-graph`.
 
 7. **Walk the failure modes.** For each new call, store or job: what happens on timeout, on a partial write, on a duplicate delivery, on a restart halfway through, on bad input, on overload. Each one either recovers by a stated mechanism or fails in a stated, visible way. Check: no failure path ends in "should not happen".
 

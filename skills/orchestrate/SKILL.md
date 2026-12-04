@@ -26,7 +26,7 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
 ## 1. Decompose
 
 1. Survey the repository only far enough to name the units of work.
-2. Split the work into units that own disjoint files. The boundary is file ownership, not topic: 2 workers on 1 file make a conflict that neither can see.
+2. Split the work into units that own disjoint files. The boundary is file ownership, not topic: 2 workers on 1 file make a conflict neither sees.
 3. Serialize units that must share a file. Give the second a `Blocked by` edge on the first, and put the result of the first in its `PRIOR WORK`.
 4. Reviews, audits and research get 1 unit per item. Name the files each unit owns and must not touch.
 
@@ -34,25 +34,25 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
 
 1. Write one ticket per unit under `docs/tickets/<slug>/`, starting with the field block of `docs/specs/ticket-format.md`.
 2. Use these sections after the field block:
-   - `GOAL` — one sentence stating what done means.
-   - `CONTEXT` — why this unit exists, what neighboring work is in flight, decisions already settled.
-   - `PRIOR WORK` — summaries, decisions and gotchas pulled from `horch sessions`.
-   - `STEPS` — ordered steps, each with the check that proves the step landed.
-   - `CONSTRAINTS` — style, tests to keep green, commands to run, things to avoid.
+   - `GOAL`: one sentence stating what done means.
+   - `CONTEXT`: why this unit exists, what neighboring work is in flight, decisions already settled.
+   - `PRIOR WORK`: summaries, decisions and gotchas pulled from `horch sessions`.
+   - `STEPS`: ordered steps, each with the check that proves the step landed.
+   - `CONSTRAINTS`: style, tests to keep green, commands to run, things to avoid.
    - `DONE WHEN` — verifiable acceptance criteria: a test passes, a command prints a value, a file exists.
-   - `REPORT` — milestone notes and the summary for `horch ledger done`, the only DONE path.
+   - `REPORT`: milestone notes and the summary for `horch ledger done`, the only DONE path.
    Write 'end your turn' where a worker must wait for a reply. Never write 'wait': a worker can read it as an order to poll.
 3. Queue the ticket, then spawn its persona. Put every long passage, code sample and quoting-hostile string in the ticket, not on the command line.
 4. Do not summarize a ticket into a title: the worker acts on the summary.
 
 ## 3. Choose the teammate
 
-1. Read the roster in the briefing, or run `horch teammates`. `horch teammates --json` dumps every field.
-2. Choose a specialist when its `brief_description` fits the work. Choose a generic otherwise.
+1. Read the roster in the briefing, or run `horch teammates` (`--json` dumps every field).
+2. Choose a specialist when its `brief_description` fits the work. Choose a generic otherwise. Before a new or reshaped data model, schema, save format or persistence layer (software or games), spawn `database-dojo`.
 3. The generics are 3 ladders. Choose by cost, confidentiality and capability:
-   - Paid — `sonnet`, `opus`, `codex-sol`, `codex-terra`, `codex-luna`, `prime`. Send anything the project already trusts these providers with. Within it, cost falls from `opus`/`codex-sol` to `sonnet`/`codex-terra` to `codex-luna`: give a complete, mechanical plan to the cheapest one that can follow it.
-   - Free, and trains on input — `opencode-ultra`, `opencode-pickle`, `opencode-lightning`. Public and open-source work only. Never proprietary source, credentials, customer data, or unreleased plans.
-   - Local — `pi`. Use for anything that must not leave the machine.
+   - Paid: `sonnet`, `opus`, `codex-sol`, `codex-terra`, `codex-luna`, `prime`. Send anything the project already trusts these providers with. Within it, cost falls from `opus`/`codex-sol` to `sonnet`/`codex-terra` to `codex-luna`: give a complete, mechanical plan to the cheapest one that can follow it.
+   - Free, and trains on input: `opencode-ultra`, `opencode-pickle`, `opencode-lightning`. Public and open-source work only. Never proprietary source, credentials, customer data, or unreleased plans.
+   - Local: `pi`. Use for anything that must not leave the machine.
 4. Effort is set per teammate in its frontmatter, tuned to the role. `horch spawn <teammate> --effort <level>` overrides it for one spawn: raise it for a fix that already failed review, lower it for a mechanical task. For a different kind of reasoning, spawn a stronger teammate instead.
 5. For ledger add and ticket maps, Codex fleet_write permits project/.git writes and network; plan mode only reads.
 6. The top tier is reserved. `horch spawn` refuses Fable and Astra for any worker but the 2 council seats (§10). Add `--model fable` ONLY when the operator asks; say so in the spawn report.
@@ -62,7 +62,7 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
 ## 4. Keep the fleet busy
 
 1. Spawn every conflict-free unit at once.
-2. Answer a `QUESTION:` or `BLOCKED:` line `[<role> #<id>]` at once with `horch tell <role> --answers <id> "<answer>"`. A blocked worker produces nothing.
+2. Answer a `QUESTION:` or `BLOCKED:` line `[<role> #<id>]` at once with `horch tell <role> --answers <id> "<answer>"`.
 3. Decide, or escalate to the human. Acknowledge first when the decision comes later.
 4. `horch layout` shows the grid across tabs; `horch tile` rebuilds it and `horch balance` equalizes columns. `horch spawn` does both after each spawn and close.
 5. Run `horch inbox` to list roles, then print and acknowledge mail. `--roles`: roles only. `--peek`: keeps mail pending
@@ -72,24 +72,23 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
 
 1. Read the summary the worker sent.
 2. Read `horch ledger steps T-<n>` and its evidence. Do not re-run the tests.
-3. Read the diff of the files the ticket gave that worker. Confirm it touched nothing else.
+3. Read the worker's diff. Confirm it touched only its ticket's files.
 4. Run `horch sessions` to confirm the ledger holds the summary.
 5. Copy the gotchas and decisions from that summary into the next unit's `PRIOR WORK`.
-6. The worker's `horch ledger done` closed its pane. There is nothing to retire.
+6. The worker's `horch ledger done` closed its pane: nothing to retire.
 7. Act on every `UNLANDED:` or `UNREGISTERED:` part of the line. Requeue a parked task by `horch ledger requeue T-<n> "<reason>"`, or cancel it. Work that is not on the base is not done.
 
 ## 6. Resume versus fresh
 
-1. Spawn fresh by default.
+1. Spawn fresh by default, and always when 10 lines capture the session knowledge.
 2. Carry knowledge forward: pull the summary, notes, files touched and gotchas out of `horch sessions` and write them into the new ticket.
 3. Use `horch spawn --resume <ID>` only for state a written ticket cannot capture.
-4. If 10 lines capture the session knowledge, spawn fresh.
 
 ## 7. Wrap up
 
 1. Confirm `horch inbox` shows no worker mid-task and no message is pending.
 2. Run `horch worktree list`. Confirm that no claim is open or unlanded.
-3. Confirm every unit is finished or deliberately dropped, and say which were dropped.
+3. Confirm every unit is finished or deliberately dropped; name the dropped ones.
 4. Before the run PR merges, give `horch ledger run gate` to 1 worker.
 5. Report to the human what was built, which teammate built it, and what is undone.
 
