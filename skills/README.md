@@ -144,6 +144,16 @@ These skills belong to no phase; each attaches by name to the specialist whose w
 | [product-requirements](product-requirements/SKILL.md) | own text |
 | [system-design](system-design/SKILL.md) | own text |
 
+## Schema design skills
+
+These 3 skills are own text. They belong to no phase. `database-dojo` carries all 3. The seats that design, plan or research software and games name them under `available_skills`. Each interviews the engineer about the requirements, checks that its database type fits, gives the options for each choice with the benefit and the cost, and writes a data model record that works at today's scale and is easy to extend and to contract later. `schema-design-relational` covers relational databases, `schema-design-nosql` covers document, key-value and wide-column stores and event logs, and `schema-design-graph` covers labeled property graphs and RDF stores. Their sources are in `docs/research/schema-design/`.
+
+| Skill | Kind |
+| --- | --- |
+| [schema-design-graph](schema-design-graph/SKILL.md) | own text |
+| [schema-design-nosql](schema-design-nosql/SKILL.md) | own text |
+| [schema-design-relational](schema-design-relational/SKILL.md) | own text |
+
 ## Rust skills
 
 These skills are own text. They belong to no phase; the Rust seats name them, as `docs/specs/godot-rust-support.md` sets out. `rust-unsafe-review` covers `// SAFETY:` contracts, pointer provenance and aliasing, FFI and GDExtension boundaries, and Miri. `rust-async` covers ownership across `.await`, cancellation in `select!`, `Send` bounds, blocking calls and bounded channels. `rust-cargo-workspace` covers `[workspace.dependencies]`, additive features, MSRV, the lockfile and the workspace clippy gate. `rust-error-handling` covers typed library errors, contextual application errors, the cause chain and no panics on untrusted input. `rust-perf` covers measuring first with `cargo bench` and Criterion baselines, allocation profiling, borrowing instead of cloning, iterator versus index trade-offs and no `unsafe` without a benchmark. `rust-fuzz` covers property tests with a fixed-seed PRNG or `proptest`, `cargo fuzz` harnesses, and shrinking each failure into a named regression test. `rust-testing` covers unit, integration and doc tests, hermetic temp-dir fixtures, `cargo test --workspace --no-fail-fast` and `cargo nextest`, and asserting error variants. Each tells the worker to follow the repository's own crates and to check library behaviour with a docs tool.

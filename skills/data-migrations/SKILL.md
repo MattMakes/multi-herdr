@@ -15,6 +15,7 @@ Use the migration tool the repository already uses (Rails, Django, Alembic, Flyw
 - A backfill or a one-off data fix.
 - A change to a stored file format, a cache value shape, a serialized message or an event schema.
 - Not for: a brand-new table that no code reads yet, in a single additive migration. That is safe; write it and move on.
+- Not for: the design of a new data model. Use `schema-design-relational`, `schema-design-nosql` or `schema-design-graph`.
 
 ## The expand/contract order
 

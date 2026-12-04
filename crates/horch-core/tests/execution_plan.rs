@@ -245,6 +245,15 @@ fn err(kind: &str) -> Row {
 #[test]
 fn arc_15_plan_table() {
     let research = ["brainstorm", "handoff", "research-codebase", "trace"];
+    let researcher = [
+        "brainstorm",
+        "handoff",
+        "research-codebase",
+        "schema-design-graph",
+        "schema-design-nosql",
+        "schema-design-relational",
+        "trace",
+    ];
     let implementation = ["check", "debug", "execute", "handoff", "tdd"];
     let builder = [
         "check",
@@ -326,7 +335,7 @@ fn arc_15_plan_table() {
                 Some("medium"),
                 "fresh",
                 RoutingMode::Auto,
-                &research,
+                &researcher,
             ),
         ),
         (
@@ -444,7 +453,7 @@ fn arc_15_plan_table() {
                 Some("medium"),
                 "resume:s-old",
                 RoutingMode::Resume,
-                &research,
+                &researcher,
             ),
         ),
         (

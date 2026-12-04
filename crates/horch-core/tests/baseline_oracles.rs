@@ -71,6 +71,7 @@ const SKIP_NEW_TEAMMATES: &[&str] = &[
     "codex-swift-reviewer",
     "comment-purger",
     "comment-remover",
+    "database-dojo",
     "design-critic",
     "design-director",
     "design-system-engineer",
