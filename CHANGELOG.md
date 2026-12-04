@@ -12,6 +12,134 @@
   UE lead seats can load the 3 skills, and the orchestrator spawns
   `database-dojo` before a task that makes or reshapes a data model.
 
+## v0.5.8 - 2026-12-03
+
+- Fix: a Codex worker can finish its task. The `fleet_write` profile of a
+  Codex pane made the state root writable (`~/.local/state/horch`), but not the
+  folder of the task ledger (`~/.horch` by default). So `horch ledger progress`
+  and `horch ledger done` failed with `attempt to write a readonly database`
+  after the work landed, and the watchdog then reaped the idle worker and
+  queued its task again. The profile now makes the ledger folder writable too,
+  as the sandbox block of the Claude harness already does. A `HORCH_LEDGER_DB`
+  inside the state root adds no folder. The sandbox of the land step does not
+  change.
+
+## v0.5.7 - 2026-12-03
+
+- An `antigravity` worker in auto mode no longer leaves its pane open after
+  `horch done`. agy's sandbox refuses every Unix socket, so `horch done`
+  cannot reach herdr to close the pane. It now records the failed close in
+  the task ledger, and the worker's supervisor, which runs outside the
+  sandbox, ends the agent at its next check-in. The pane then closes.
+
+## v0.5.6 - 2026-12-03
+
+- The orchestrator now asks you to review each spec and each ticket map before
+  the next step starts. Your notes go to a notes file whose `Result` line is
+  `approved`, `annotated` or `dismissed`. `annotated` sends the notes back to
+  `spec-writer` or `ticket-writer`, which changes only what a note names.
+  `dismissed` is not an approval. When you answer in chat, the orchestrator
+  writes the notes file in your words.
+- `design-system` now generates color palettes from your seed colors with a
+  new `palette.py` script. It derives the light and dark color roles so that
+  text and UI boundaries meet their contrast targets, and `palette.py check`
+  proves it. The skill also writes a theme record beside `DESIGN.md`.
+- 3 web rules of the design skills are corrected. A modal built on a native
+  `<dialog>` gets no added `inert`, focus trap or Escape handler. Animation to
+  an intrinsic size follows current platform support. A decorative
+  scroll-linked effect uses a CSS scroll timeline first, and GSAP only for
+  what CSS cannot do. A new precedence rule settles conflicts: modern platform
+  guidance wins on platform API use and browser support, and `ui-taste` and
+  the direction contract win on look.
+- Fix: on the `hc` backend, `skill-intake` detects fleet mode, and a
+  controller pane in a sandbox can spawn its report workers. A failed spawn
+  now prints the whole error.
+- Fix: `horch ledger worktree new` removes the branch it made when the
+  worktree cannot be created.
+- `horch review <file>` is a new terminal tool for the review of a spec or a
+  ticket map. Run it in a pane, select line ranges, add `change`, `question`
+  or `delete` notes, and finish as approved, annotated or dismissed. It writes
+  the notes file and sends the orchestrator 1 mail line with its path. It
+  needs no browser and no network.
+- A sandboxed Claude ledger worker now makes its worktree, commits, resolves a
+  land conflict, lands and pushes with no orchestrator help: its parent process
+  does these git writes for it. The new `horch ledger commit -m <message> --
+  <paths>` is the commit command, and `rebase-continue` and `rebase-abort`
+  handle a conflict. Such a worker has its worktree in a folder of its own
+  outside the project. The parent's git commands read only the repository's
+  configuration, so a signature or Git LFS that is set up only in your user
+  configuration does not apply to these commits. This needs git 2.32 or later.
+  This is a convenience, not a security boundary: a worker with
+  `horch_access: full` can still change the ledger that the parent trusts. agy
+  workers do not have this. Verified on macOS only.
+- The new `web-platform-guides` skill holds 211 short guides to native HTML,
+  CSS and browser APIs, each with its rules, a fallback and dated support
+  data. The `frontend-developer`, `landing-page-builder`, `motion-engineer`
+  and `design-critic` teammates list it.
+- `ui-taste`, `motion-gsap`, `landing-page`, `ui-redesign` and
+  `design-system` now agree with those guides: native dialog, popover and
+  `details` before scripted widgets, CSS scroll timelines before GSAP, and
+  `:user-invalid` for form errors. Look rules do not change, and a project
+  that has shadcn or Radix primitives keeps them.
+- Fix: the complexity check of `horch ledger finish` no longer reports
+  unchanged Rust functions when a task changes 2 or more crates.
+- Fix: `ui-prop-tester` waits for its page to close before it returns, and
+  starts Chrome again, at most 3 times, when Chrome hangs at its start. A
+  Chrome that needs more than 30 seconds to start now fails.
+- Usage readings now refresh every 5 min, on an account switch, on a collector
+  start and after a limit reset. `horch quota --refresh` now always gets a new
+  reading.
+- The telemetry collector serves a web page at `http://127.0.0.1:<port>/`.
+  It has 6 views (Overview, Pools, Teammates, Sessions, Explore, System),
+  a session and a teammate drawer, a time brush, filters in the URL, live
+  updates and CSV export. `horch fleet` and `horch telemetry ensure` print
+  the URL. `horch telemetry url` prints it, and `horch telemetry open` opens
+  it in the browser. The server listens on `127.0.0.1` only, checks the
+  `Host` of every request, and accepts a `POST` only with the page's
+  `Origin` and token.
+- The terminal screen of `horch telemetry` and `horch telemetry render` are
+  gone. `horch telemetry` now runs the collector, the web server and a short
+  status line. When a collector is already live, it prints that
+  collector's URL and exits.
+- `horch quota set` overrides the use of 1 pool window
+  (`--window 7d --used 85%`) or forces a pool state
+  (`--state ok|tight|exhausted`). `horch quota clear` removes the overrides.
+  An override holds until a newer probe reads the pool, or with `--pin`
+  until you clear it. `horch quota`, `horch route`, the spawn gate and the
+  web page read the same merged state and mark it `(manual)`.
+- `horch spawn` and `horch fleet` record each launch attempt, refusals and
+  launch failures included, in
+  `<state root>/telemetry/invocations-YYYY-MM.jsonl`. The collector records
+  each change of a pool window or state in `quota-history-YYYY-MM.jsonl`.
+  Both are kept 400 days. At its first start the collector backfills the
+  invocation log from the ledger records.
+
+## v0.5.5 - 2026-12-03
+
+- Branches, run slugs and worktree folders have readable names. `horch ledger
+  task` names a new solo run from the title of its first task
+  (`solo-fix-the-quota-refresh`, branch `fleet/fix-the-quota-refresh`) and no
+  longer from the workspace id. Active solo runs of an older horch keep their
+  names and take new tasks. `horch ledger run new` and `horch ledger worktree
+  new` refuse a name that holds 12 or more hex characters in a row with a
+  digit.
+
+## v0.5.4 - 2026-12-03
+
+- 1 headless `chrome-headless-shell` now serves each fleet, so parallel workers
+  stop starting their own. It is never the operator's Google Chrome, so no
+  Chrome window appears from the Dock. The state of each fleet is in
+  `browser/fleets/<workspace id>/`, and the binary is in `browser-bin/`.
+  `horch browser binary`, `endpoint`, `status` (`--all`), `stop` (`--all`),
+  `run-exclusive` and `mcp` manage it, and a supervisor stops it after an idle
+  time. `HORCH_BROWSER_CHROME` replaces `HORCH_CHROME_BIN`. `ui-prop-tester` attaches to it in shared mode with a limit of 4
+  contexts, and falls back to its own Chrome when the shared one is not
+  available. The exclusive lock serializes cooperating dedicated Chrome launches;
+  it does not serialize use of the shared Chrome. The watchdog counts fleet
+  Chrome processes and guards against too many. The frozen-frame gate of
+  `check_plate.py` applies only to plates with a sidecar. The skill scripts
+  need the `horch` of this release for the shared Chrome.
+
 ## v0.5.3 - 2026-11-22
 
 - The video team grows from 7 to 10 seats, plus 1 Blender seat, so that a film

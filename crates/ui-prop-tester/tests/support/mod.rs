@@ -2,51 +2,46 @@
 
 pub mod server;
 
-use std::cell::OnceCell;
 use std::io::{BufRead, BufReader};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{mpsc, Condvar, Mutex};
-use std::time::Duration;
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::{mpsc, Condvar, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use ui_prop_tester::driver::{Action, BrowserConfig, Driver, Observation};
 
 pub use server::{Fixture, Reply};
 
-const MAX_CHROME_TESTS: usize = 3;
+const READY_DEADLINE: Duration = Duration::from_secs(120);
+const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
-static CHROME_TESTS: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+const READY_SCRIPT: &str = "(state) => {\
+    const framesLoaded = [...document.querySelectorAll('iframe')].every((frame) => {\
+        const source = frame.getAttribute('src');\
+        if (!source || /^(about|javascript|data):/.test(source)) return true;\
+        try {\
+            const inner = frame.contentDocument;\
+            return !inner || (inner.readyState === 'complete' && inner.URL !== 'about:blank');\
+        } catch (error) { return true; }\
+    });\
+    return document.readyState === 'complete' && framesLoaded;\
+}";
 
-struct ChromeSlot;
-
-impl ChromeSlot {
-    fn acquire() -> ChromeSlot {
-        let (running, freed) = &CHROME_TESTS;
-        let mut running = freed
-            .wait_while(running.lock().unwrap(), |count| *count >= MAX_CHROME_TESTS)
-            .unwrap();
-        *running += 1;
-        ChromeSlot
+pub fn wait_for<T>(what: &str, mut probe: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + READY_DEADLINE;
+    loop {
+        if let Some(found) = probe() {
+            return found;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{what} did not hold within {READY_DEADLINE:?}"
+        );
+        std::thread::sleep(POLL_INTERVAL);
     }
-}
-
-impl Drop for ChromeSlot {
-    fn drop(&mut self) {
-        let (running, freed) = &CHROME_TESTS;
-        *running.lock().unwrap() -= 1;
-        freed.notify_one();
-    }
-}
-
-thread_local! {
-    static CHROME_SLOT: OnceCell<ChromeSlot> = const { OnceCell::new() };
-}
-
-fn hold_a_chrome_slot() {
-    CHROME_SLOT.with(|slot| {
-        slot.get_or_init(ChromeSlot::acquire);
-    });
 }
 
 pub fn chrome() -> Option<PathBuf> {
@@ -58,10 +53,7 @@ pub fn chrome() -> Option<PathBuf> {
     }
     let explicit = std::env::var_os("UI_PROP_TESTER_CHROME").map(PathBuf::from);
     match ui_prop_tester::browser::find_chrome(explicit.as_deref()) {
-        Some(path) => {
-            hold_a_chrome_slot();
-            Some(path)
-        }
+        Some(path) => Some(path),
         None => {
             eprintln!("skipping the browser test: no Chromium found");
             None
@@ -87,6 +79,7 @@ pub fn config(origin: &str) -> BrowserConfig {
         remote_debugger: None,
         create_target: false,
         chrome: None,
+        own_chrome: true,
     }
 }
 
@@ -95,17 +88,167 @@ pub struct Session {
     pub state: Value,
     pub screenshot: Option<Vec<u8>>,
     pub ended: bool,
+    _slot: Option<OwnedSlot>,
+    _tab: Option<SharedTab>,
+}
+
+const OWNED_LIMIT: usize = 2;
+static OWNED_SLOTS: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+pub struct OwnedSlot;
+
+impl OwnedSlot {
+    pub fn take() -> OwnedSlot {
+        let (lock, released) = &OWNED_SLOTS;
+        let mut taken = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        while *taken >= OWNED_LIMIT {
+            taken = released.wait(taken).unwrap_or_else(PoisonError::into_inner);
+        }
+        *taken += 1;
+        OwnedSlot
+    }
+}
+
+impl Drop for OwnedSlot {
+    fn drop(&mut self) {
+        let (lock, released) = &OWNED_SLOTS;
+        *lock.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
+        released.notify_one();
+    }
+}
+
+fn browser_command(websocket_url: &str, method: &str, params: Value) -> Result<Value, String> {
+    let authority = websocket_url
+        .trim_start_matches("ws://")
+        .split('/')
+        .next()
+        .unwrap_or_default();
+    let stream = std::net::TcpStream::connect(authority).map_err(|error| error.to_string())?;
+    stream
+        .set_read_timeout(Some(READY_DEADLINE))
+        .map_err(|error| error.to_string())?;
+    let (mut socket, _) =
+        tungstenite::client(websocket_url, stream).map_err(|error| error.to_string())?;
+    let request = json!({"id": 1, "method": method, "params": params});
+    socket
+        .send(tungstenite::Message::text(request.to_string()))
+        .map_err(|error| error.to_string())?;
+    loop {
+        let message = socket.read().map_err(|error| error.to_string())?;
+        let tungstenite::Message::Text(text) = message else {
+            continue;
+        };
+        let reply: Value =
+            serde_json::from_str(text.as_str()).map_err(|error| error.to_string())?;
+        if reply["id"] == 1 {
+            return match reply.get("error") {
+                Some(error) => Err(error.to_string()),
+                None => Ok(reply["result"].clone()),
+            };
+        }
+    }
+}
+
+struct SharedTab {
+    browser: String,
+    id: String,
+}
+
+impl SharedTab {
+    fn open(browser: &str) -> SharedTab {
+        let created = browser_command(
+            browser,
+            "Target.createTarget",
+            json!({"url": "about:blank", "newWindow": true}),
+        )
+        .unwrap_or_else(|error| panic!("opening a tab in the shared browser: {error}"));
+        SharedTab {
+            browser: browser.to_string(),
+            id: created["targetId"].as_str().unwrap_or_default().to_string(),
+        }
+    }
+
+    fn page_url(&self) -> String {
+        let authority = self.browser.trim_start_matches("ws://").split('/').next();
+        format!(
+            "ws://{}/devtools/page/{}",
+            authority.unwrap_or_default(),
+            self.id
+        )
+    }
+}
+
+impl Drop for SharedTab {
+    fn drop(&mut self) {
+        let _ = browser_command(
+            &self.browser,
+            "Target.closeTarget",
+            json!({"targetId": self.id}),
+        );
+    }
+}
+
+static SHARED_CHROME: OnceLock<ExternalChrome> = OnceLock::new();
+static SHARED_CHROME_GROUP: AtomicI32 = AtomicI32::new(0);
+
+extern "C" fn stop_shared_chrome() {
+    let group = SHARED_CHROME_GROUP.load(Ordering::SeqCst);
+    if group > 0 {
+        unsafe {
+            libc::kill(-group, libc::SIGKILL);
+        }
+    }
+}
+
+pub fn shared_chrome(executable: &Path) -> &'static ExternalChrome {
+    SHARED_CHROME.get_or_init(|| {
+        let chrome = ExternalChrome::spawn(executable, None);
+        SHARED_CHROME_GROUP.store(chrome.child.id() as i32, Ordering::SeqCst);
+        unsafe {
+            libc::atexit(stop_shared_chrome);
+        }
+        chrome
+    })
 }
 
 impl Session {
     pub fn open(config: BrowserConfig) -> Option<Session> {
+        Session::launch(config, None, false)
+    }
+
+    pub fn open_with(config: BrowserConfig, setup: &ui_prop_tester::SpecSetup) -> Option<Session> {
+        Session::launch(config, Some(setup), false)
+    }
+
+    pub fn open_isolated(config: BrowserConfig) -> Option<Session> {
+        Session::launch(config, None, true)
+    }
+
+    fn launch(
+        mut config: BrowserConfig,
+        setup: Option<&ui_prop_tester::SpecSetup>,
+        isolated: bool,
+    ) -> Option<Session> {
         let chrome = chrome()?;
-        let mut config = config;
+        let mut slot = None;
+        let mut tab = None;
+        if config.remote_debugger.is_none() {
+            if isolated {
+                slot = Some(OwnedSlot::take());
+            } else {
+                let opened = SharedTab::open(&shared_chrome(&chrome).websocket_url);
+                config.remote_debugger = Some(opened.page_url());
+                tab = Some(opened);
+            }
+        }
         if config.chrome.is_none() {
             config.chrome = Some(chrome);
         }
         let mut driver = ui_prop_tester::browser::open(&config)
             .unwrap_or_else(|error| panic!("opening the browser driver: {error}"));
+        if let Some(setup) = setup {
+            driver.prepare(setup).expect("prepare");
+        }
         let first = driver
             .start()
             .unwrap_or_else(|error| panic!("starting the browser driver: {error}"));
@@ -114,29 +257,43 @@ impl Session {
             state: Value::Null,
             screenshot: None,
             ended: false,
+            _slot: slot,
+            _tab: tab,
         };
         session.record(first);
+        session.await_ready();
         Some(session)
     }
 
-    pub fn open_with(config: BrowserConfig, setup: &ui_prop_tester::SpecSetup) -> Option<Session> {
-        let chrome = chrome()?;
-        let mut config = config;
-        if config.chrome.is_none() {
-            config.chrome = Some(chrome);
+    fn page_is_ready(&mut self) -> bool {
+        let probe = [ui_prop_tester::RemoteExtractor {
+            id: 0,
+            source: READY_SCRIPT.to_string(),
+        }];
+        matches!(
+            self.driver
+                .extract(&probe)
+                .map(|outcomes| outcomes.into_iter().next()),
+            Ok(Some(ui_prop_tester::ExtractOutcome::Value(Value::Bool(
+                true
+            ))))
+        )
+    }
+
+    fn await_ready(&mut self) {
+        let deadline = Instant::now() + READY_DEADLINE;
+        let mut waited = false;
+        while !self.ended && !self.page_is_ready() {
+            assert!(
+                Instant::now() < deadline,
+                "the page was not ready within {READY_DEADLINE:?}"
+            );
+            self.apply(json!({"kind": "wait", "ms": 100}));
+            waited = true;
         }
-        let mut driver = ui_prop_tester::browser::open(&config)
-            .unwrap_or_else(|error| panic!("opening the browser driver: {error}"));
-        driver.prepare(setup).expect("prepare");
-        let first = driver.start().expect("start");
-        let mut session = Session {
-            driver,
-            state: Value::Null,
-            screenshot: None,
-            ended: false,
-        };
-        session.record(first);
-        Some(session)
+        if waited && !self.ended {
+            self.apply(json!({"kind": "wait", "ms": 20}));
+        }
     }
 
     fn record(&mut self, observation: Observation) {
@@ -184,6 +341,10 @@ impl Session {
     }
 
     pub fn click_id(&mut self, id: &str) -> &Value {
+        let deadline = Instant::now() + READY_DEADLINE;
+        while !self.has_clickable_id(id) && !self.ended && Instant::now() < deadline {
+            self.apply(json!({"kind": "wait", "ms": 100}));
+        }
         let candidate = self.clickable_by_id(id);
         self.apply(click_action(&candidate))
     }
@@ -249,21 +410,69 @@ pub fn temp_html(directory: &Path, name: &str, body: &str) -> PathBuf {
 pub struct ExternalChrome {
     child: Child,
     _profile: tempfile::TempDir,
+    _slot: Option<OwnedSlot>,
     pub websocket_url: String,
     pub http_url: String,
 }
 
+const WATCHDOG: &str = r#"
+while kill -0 "$1" 2>/dev/null && kill -0 "$2" 2>/dev/null; do sleep 1; done
+if ! kill -0 "$1" 2>/dev/null; then
+    kill -KILL -- "-$2" 2>/dev/null
+    sleep 1
+    rm -rf "$3"
+fi
+"#;
+
+fn guard_chrome(chrome: u32, profile: &Path) {
+    let _ = Command::new("sh")
+        .arg("-c")
+        .arg(WATCHDOG)
+        .arg("watchdog")
+        .arg(std::process::id().to_string())
+        .arg(chrome.to_string())
+        .arg(profile)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn();
+}
+
 impl ExternalChrome {
     pub fn launch(executable: &Path) -> ExternalChrome {
-        let profile = tempfile::tempdir().expect("profile directory");
+        ExternalChrome::spawn(executable, Some(OwnedSlot::take()))
+    }
+
+    fn spawn(executable: &Path, slot: Option<OwnedSlot>) -> ExternalChrome {
+        (0..3)
+            .find_map(|_| ExternalChrome::start(executable))
+            .map(|mut chrome| {
+                chrome._slot = slot;
+                chrome
+            })
+            .expect("the external browser reports its debugging address")
+    }
+
+    fn start(executable: &Path) -> Option<ExternalChrome> {
+        let profile = tempfile::Builder::new()
+            .prefix("ui-prop-test-external-")
+            .tempdir()
+            .expect("profile directory");
         let mut command = Command::new(executable);
         command
             .arg("--headless")
             .arg("--remote-debugging-port=0")
             .arg(format!("--user-data-dir={}", profile.path().display()))
+            .arg("--window-size=800,600")
             .args([
                 "--no-first-run",
                 "--no-default-browser-check",
+                "--disable-background-timer-throttling",
+                "--disable-backgrounding-occluded-windows",
+                "--disable-renderer-backgrounding",
+                "--disable-smooth-scrolling",
+                "--mute-audio",
                 "--use-mock-keychain",
                 "--password-store=basic",
             ])
@@ -271,19 +480,10 @@ impl ExternalChrome {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            command.process_group(0);
-        }
+        command.process_group(0);
         let mut child = command.spawn().expect("launch the external browser");
+        guard_chrome(child.id(), profile.path());
         let stderr = child.stderr.take().expect("stderr");
-        let mut chrome = ExternalChrome {
-            child,
-            _profile: profile,
-            websocket_url: String::new(),
-            http_url: String::new(),
-        };
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let reader = BufReader::new(stderr);
@@ -293,22 +493,30 @@ impl ExternalChrome {
                 }
             }
         });
-        chrome.websocket_url = receiver
-            .recv_timeout(Duration::from_secs(90))
-            .expect("the external browser reports its debugging address");
+        let mut chrome = ExternalChrome {
+            child,
+            _profile: profile,
+            _slot: None,
+            websocket_url: String::new(),
+            http_url: String::new(),
+        };
+        chrome.websocket_url = receiver.recv_timeout(Duration::from_secs(30)).ok()?;
         let authority = chrome
             .websocket_url
             .trim_start_matches("ws://")
             .split('/')
             .next()
-            .unwrap_or_default()
-            .to_string();
+            .unwrap_or_default();
         chrome.http_url = format!("http://{authority}");
-        chrome
+        Some(chrome)
     }
 
     pub fn is_running(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(None))
+    }
+
+    pub fn wait_for_pages(&self, what: &str, holds: impl Fn(&[String]) -> bool) -> Vec<String> {
+        wait_for(what, || Some(self.page_urls()).filter(|urls| holds(urls)))
     }
 
     pub fn page_urls(&self) -> Vec<String> {
@@ -324,7 +532,7 @@ impl ExternalChrome {
             )
             .expect("request the page list");
         stream
-            .set_read_timeout(Some(Duration::from_secs(10)))
+            .set_read_timeout(Some(READY_DEADLINE))
             .expect("read timeout");
         let mut text = String::new();
         let mut chunk = [0u8; 4096];
@@ -357,12 +565,19 @@ impl ExternalChrome {
 
 impl Drop for ExternalChrome {
     fn drop(&mut self) {
+        let group = -(self.child.id() as i32);
         #[cfg(unix)]
         unsafe {
-            libc::kill(-(self.child.id() as i32), libc::SIGKILL);
+            libc::kill(group, libc::SIGKILL);
         }
         let _ = self.child.kill();
         let _ = self.child.wait();
-        std::thread::sleep(Duration::from_millis(200));
+        #[cfg(unix)]
+        {
+            let deadline = Instant::now() + READY_DEADLINE;
+            while unsafe { libc::kill(group, 0) } == 0 && Instant::now() < deadline {
+                std::thread::sleep(POLL_INTERVAL);
+            }
+        }
     }
 }

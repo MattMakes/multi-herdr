@@ -345,6 +345,71 @@ pub fn stop_worker(
     })
 }
 
+pub const SELF_CLOSE_FAILED: &str =
+    "horch done recorded the worker as finished but could not close its pane, so the supervisor ended the agent";
+
+fn own_close_failed(
+    conn: &Connection,
+    worker_id: &str,
+    pane_id: &str,
+    since: &str,
+) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM stops
+         WHERE worker_id = ?1 AND requested_by = ?2 AND target = ?3 AND result = ?4
+         AND (pane_id IS NULL OR pane_id = ?5) AND at >= ?6)",
+        params![
+            worker_id,
+            StopRequester::SelfExit.as_str(),
+            StopTarget::Pane.as_str(),
+            StopResult::Error.as_str(),
+            pane_id,
+            since
+        ],
+        |r| r.get(0),
+    )?)
+}
+
+pub fn end_agent_after_failed_close(
+    store: &Store,
+    worker_id: &str,
+    child: Option<(u32, u64)>,
+    pane_id: &str,
+    since: &str,
+    procs: &dyn Processes,
+    opts: &StopOptions,
+) -> Result<Vec<StopStep>> {
+    let Some((pid, started)) = child else {
+        return Ok(Vec::new());
+    };
+    let w = workers::get(store.conn(), worker_id)?;
+    if w.status()?.is_live()
+        || !procs.is_same(pid, started)
+        || !own_close_failed(store.conn(), worker_id, pane_id, since)?
+    {
+        return Ok(Vec::new());
+    }
+    let started = Some(started as i64);
+    let steps = stop_process(
+        procs,
+        StopTarget::Agent,
+        Some(i64::from(pid)),
+        started,
+        opts,
+    );
+    for s in &steps {
+        record(
+            store.conn(),
+            &w,
+            StopRequester::SelfExit,
+            SELF_CLOSE_FAILED,
+            s,
+            started,
+        )?;
+    }
+    Ok(steps)
+}
+
 pub fn stop_cancelled(
     store: &mut Store,
     holders: &[String],
@@ -371,10 +436,62 @@ pub fn stop_cancelled(
 }
 
 #[cfg(test)]
+pub(crate) mod test_processes {
+    use std::cell::RefCell;
+
+    use super::{procid, Processes};
+
+    pub(crate) struct Scripted {
+        pub(super) alive: RefCell<bool>,
+        term_ok: bool,
+        term_kills: bool,
+        kill_ok: bool,
+        pub(crate) sent: RefCell<Vec<procid::Stop>>,
+        pub(crate) targets: RefCell<Vec<(u32, u64)>>,
+    }
+    impl Scripted {
+        pub(crate) fn new(term_ok: bool, term_kills: bool, kill_ok: bool) -> Self {
+            Scripted {
+                alive: RefCell::new(true),
+                term_ok,
+                term_kills,
+                kill_ok,
+                sent: RefCell::new(vec![]),
+                targets: RefCell::new(vec![]),
+            }
+        }
+    }
+    impl Processes for Scripted {
+        fn is_same(&self, _: u32, started: u64) -> bool {
+            started == 7 && *self.alive.borrow()
+        }
+        fn exists(&self, _: u32) -> bool {
+            *self.alive.borrow()
+        }
+        fn stop_same(&self, pid: u32, started: u64, how: procid::Stop) -> bool {
+            if !self.is_same(pid, started) {
+                return false;
+            }
+            self.sent.borrow_mut().push(how);
+            self.targets.borrow_mut().push((pid, started));
+            let ok = match how {
+                procid::Stop::Term => self.term_ok,
+                procid::Stop::Kill => self.kill_ok,
+            };
+            if ok && (how == procid::Stop::Kill || self.term_kills) {
+                *self.alive.borrow_mut() = false;
+            }
+            ok
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use std::cell::RefCell;
     use std::path::Path;
 
+    use super::test_processes::Scripted;
     use super::*;
     use crate::taskledger::runs::{self, NewRun};
     use crate::taskledger::workers::NewWorker;
@@ -496,47 +613,6 @@ mod tests {
         .unwrap();
         assert!(procs.sent.borrow().is_empty());
         assert_eq!(r.steps[0].result, "not_same_process");
-    }
-
-    struct Scripted {
-        alive: RefCell<bool>,
-        term_ok: bool,
-        term_kills: bool,
-        kill_ok: bool,
-        sent: RefCell<Vec<procid::Stop>>,
-    }
-    impl Scripted {
-        fn new(term_ok: bool, term_kills: bool, kill_ok: bool) -> Self {
-            Scripted {
-                alive: RefCell::new(true),
-                term_ok,
-                term_kills,
-                kill_ok,
-                sent: RefCell::new(vec![]),
-            }
-        }
-    }
-    impl Processes for Scripted {
-        fn is_same(&self, _: u32, started: u64) -> bool {
-            started == 7 && *self.alive.borrow()
-        }
-        fn exists(&self, _: u32) -> bool {
-            *self.alive.borrow()
-        }
-        fn stop_same(&self, pid: u32, started: u64, how: procid::Stop) -> bool {
-            if !self.is_same(pid, started) {
-                return false;
-            }
-            self.sent.borrow_mut().push(how);
-            let ok = match how {
-                procid::Stop::Term => self.term_ok,
-                procid::Stop::Kill => self.kill_ok,
-            };
-            if ok && (how == procid::Stop::Kill || self.term_kills) {
-                *self.alive.borrow_mut() = false;
-            }
-            ok
-        }
     }
 
     struct Pane {
@@ -688,6 +764,153 @@ mod tests {
             )
             .unwrap();
         assert_eq!(agent_pid, 7);
+    }
+
+    fn after_done(failed_close: bool, status: &str) -> (tempfile::TempDir, Store, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("l.sqlite3");
+        let mut s = Store::open(&db).unwrap();
+        let id = worker(&mut s, 7);
+        s.conn()
+            .execute(
+                "UPDATE workers SET status = ?2 WHERE worker_id = ?1",
+                params![id, status],
+            )
+            .unwrap();
+        if failed_close {
+            let refused = Err(anyhow::anyhow!("herdr is unreachable"));
+            crate::taskledger::supervisor::closed_own_pane(&db, &id, "p1", &refused).unwrap();
+            s.conn()
+                .execute("UPDATE stops SET at = ?1", [SUPERVISOR_START])
+                .unwrap();
+        }
+        (dir, s, id)
+    }
+
+    fn agent_rows(s: &Store) -> Vec<(String, String, String)> {
+        let mut q = s
+            .conn()
+            .prepare("SELECT requested_by, signal, result FROM stops WHERE target = 'agent'")
+            .unwrap();
+        let rows = q
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap();
+        rows.map(|r| r.unwrap()).collect()
+    }
+
+    const SUPERVISOR_START: &str = "2026-01-02T00:00:00Z";
+
+    fn failed_close_at(pane: Option<&str>, at: &str) -> (tempfile::TempDir, Store, String) {
+        let (dir, s, id) = after_done(true, "done");
+        s.conn()
+            .execute("UPDATE stops SET pane_id = ?1, at = ?2", params![pane, at])
+            .unwrap();
+        (dir, s, id)
+    }
+
+    fn stop_after_launch(
+        s: &Store,
+        id: &str,
+        procs: &Scripted,
+        child: Option<(u32, u64)>,
+    ) -> Vec<StopStep> {
+        end_agent_after_failed_close(s, id, child, "p1", SUPERVISOR_START, procs, &fast()).unwrap()
+    }
+
+    fn assert_no_agent_stop(s: &Store, id: &str, child: Option<(u32, u64)>) {
+        let procs = Scripted::new(true, true, true);
+        assert!(stop_after_launch(s, id, &procs, child).is_empty());
+        assert!(procs.sent.borrow().is_empty());
+        assert!(agent_rows(s).is_empty());
+    }
+
+    #[test]
+    fn failed_close_signals_the_supervisors_child_even_if_the_ledger_pid_differs() {
+        let (_d, s, id) = failed_close_at(Some("p1"), SUPERVISOR_START);
+        let procs = Scripted::new(true, true, true);
+        stop_after_launch(&s, &id, &procs, Some((4001, 7)));
+        assert_eq!(*procs.targets.borrow(), [(4001, 7)]);
+        assert_eq!(*procs.sent.borrow(), [procid::Stop::Term]);
+    }
+
+    #[test]
+    fn failed_close_without_a_known_child_leaves_no_agent_stop() {
+        let (_d, s, id) = failed_close_at(Some("p1"), SUPERVISOR_START);
+        assert_no_agent_stop(&s, &id, None);
+    }
+
+    #[test]
+    fn failed_close_before_the_supervisor_start_leaves_no_agent_stop() {
+        let (_d, s, id) = failed_close_at(Some("p1"), "2026-01-01T23:59:59Z");
+        assert_no_agent_stop(&s, &id, Some((4000, 7)));
+    }
+
+    #[test]
+    fn failed_close_at_the_supervisor_start_ends_the_child() {
+        let (_d, s, id) = failed_close_at(Some("p1"), SUPERVISOR_START);
+        let procs = Scripted::new(true, true, true);
+        stop_after_launch(&s, &id, &procs, Some((4000, 7)));
+        assert_eq!(*procs.sent.borrow(), [procid::Stop::Term]);
+    }
+
+    #[test]
+    fn failed_close_of_another_pane_leaves_no_agent_stop() {
+        let (_d, s, id) = failed_close_at(Some("other"), SUPERVISOR_START);
+        assert_no_agent_stop(&s, &id, Some((4000, 7)));
+    }
+
+    #[test]
+    fn failed_close_without_a_pane_id_ends_the_child() {
+        let (_d, s, id) = failed_close_at(None, SUPERVISOR_START);
+        let procs = Scripted::new(true, true, true);
+        stop_after_launch(&s, &id, &procs, Some((4000, 7)));
+        assert_eq!(*procs.sent.borrow(), [procid::Stop::Term]);
+    }
+
+    #[test]
+    fn an_agent_left_running_after_a_failed_self_close_is_ended() {
+        let (_d, s, id) = after_done(true, "done");
+        let procs = Scripted::new(true, true, true);
+        let steps = stop_after_launch(&s, &id, &procs, Some((4000, 7)));
+        assert_eq!(*procs.sent.borrow(), vec![procid::Stop::Term]);
+        assert_eq!(steps.len(), 1);
+        assert_eq!(
+            agent_rows(&s),
+            [("self".to_string(), "TERM".to_string(), "sent".to_string())]
+        );
+        let again = stop_after_launch(&s, &id, &procs, Some((4000, 7)));
+        assert!(again.is_empty(), "{again:?}");
+        assert_eq!(agent_rows(&s).len(), 1);
+    }
+
+    #[test]
+    fn a_deferred_pane_close_error_records_one_request_that_ends_the_agent() {
+        let (_d, s, id) = after_done(true, "done");
+        let count: i64 = s
+            .conn()
+            .query_row(
+                "SELECT COUNT(*) FROM stops WHERE worker_id = ?1 AND requested_by = 'self'
+                 AND target = 'pane' AND pane_id = 'p1' AND result = 'error'",
+                [&id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1);
+        let procs = Scripted::new(true, true, true);
+        stop_after_launch(&s, &id, &procs, Some((4000, 7)));
+        assert_eq!(*procs.sent.borrow(), [procid::Stop::Term]);
+    }
+
+    #[test]
+    fn an_agent_is_not_ended_while_its_worker_works_or_closed_its_pane() {
+        for (failed_close, status) in [(false, "done"), (true, "working"), (true, "claiming")] {
+            let (_d, s, id) = after_done(failed_close, status);
+            let procs = Scripted::new(true, true, true);
+            let steps = stop_after_launch(&s, &id, &procs, Some((4000, 7)));
+            assert!(steps.is_empty(), "{status} {failed_close}: {steps:?}");
+            assert!(procs.sent.borrow().is_empty(), "{status} {failed_close}");
+            assert!(agent_rows(&s).is_empty(), "{status} {failed_close}");
+        }
     }
 
     fn pane_step(r: &StopReport) -> &StopStep {

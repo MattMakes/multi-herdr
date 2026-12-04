@@ -2278,6 +2278,12 @@
       "verbatim": false
     },
     {
+      "name": "web-platform-guides",
+      "copied_files": [],
+      "verbatim": false,
+      "budget_exempt": "211 platform guides, read 1 at a time"
+    },
+    {
       "name": "widgets",
       "copied_files": [
         "SKILL.md",

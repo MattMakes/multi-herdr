@@ -56,6 +56,8 @@ Config: `base` (start value), `amount` (total spread) or `each` (step per target
 
 ## Common patterns
 
+An index helper is not a carousel: build the carousel from the guide `ui-components/carousel` in `skills/web-platform-guides/references/ui-components.md`.
+
 ```javascript
 // Pointer position to rotation, reused on every event
 const toRot = gsap.utils.mapRange(0, innerWidth, -15, 15);

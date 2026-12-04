@@ -6,6 +6,7 @@ pub mod model;
 pub mod orchestrator;
 pub mod orchestrator_heartbeat;
 pub mod outbox;
+pub mod prestage;
 pub mod runs;
 pub mod schema;
 pub mod sql_words;

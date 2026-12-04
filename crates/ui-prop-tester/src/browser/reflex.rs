@@ -4,6 +4,8 @@ use super::boundary::Boundary;
 use super::cdp::{Command, Event};
 
 const KEPT_EVENTS: &[&str] = &[
+    "Page.frameAttached",
+    "Page.frameDetached",
     "Page.frameStartedLoading",
     "Page.frameStoppedLoading",
     "Page.frameNavigated",

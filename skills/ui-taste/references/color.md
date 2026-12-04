@@ -2,16 +2,18 @@
 
 Generated UI fails on color first: one saturated blue or purple everywhere, pure black and white, a purple-to-cyan gradient, accent on a third of the page.
 
+A guide id `<category>/<name>` below is a guide of the skill `web-platform-guides`, in `skills/web-platform-guides/references/<category>.md`.
+
 ## Rules
 
-- **Use OKLCH for new palettes.** Lightness is perceptual, so tints and contrast are predictable. Keep the project's format if it already has one.
+- **Use OKLCH for new palettes.** Lightness is perceptual, so tints and contrast are predictable. Keep the project's format if it already has one. For a tint at runtime, use `color-mix(in oklab, ...)`, not a lightness change in `oklch()`, which can leave the gamut (`visual-design/color`).
 - **One accent.** Two at most, each with a stated role. The accent marks: the primary action, the active nav item, links, focus, a small mark beside a heading. It does not fill sections or giant buttons. About 5% of any view.
 - **No pure extremes.** No `#000` or `#fff` as base surface or body text. Tint toward the anchor hue.
 - **Tinted neutrals, one family.** Every gray carries chroma 0.005 to 0.015 at the anchor hue. A warm accent with cool grays reads wrong.
 - **Text sets its own surface.** Any rule that changes `background` also sets `color`. Accent fills use an `--color-accent-ink` token checked for contrast.
 - **Lock the theme.** One light or dark theme per page. A single deliberate full-bleed band is allowed when it is part of the system and its text flips with it.
 - **Opaque tokens.** A named color token is opaque. Alpha is for overlays and shadows only.
-- **Two stops.** Gradients have two stops in one hue family. Never on text. Never purple to blue, purple to pink, cyan to magenta, or orange to pink.
+- **Two stops.** Gradients have two stops in one hue family and state `in oklab`; check text over them against both stops (`visual-design/visual-effects`). Never on text. Never purple to blue, purple to pink, cyan to magenta, or orange to pink.
 - **Never color alone.** Red and green status needs a label or icon too.
 
 ## Palette construction
@@ -24,7 +26,7 @@ Build in this order.
 4. **Ink** (body text). Light paper: L 16 to 24%. Dark paper: L 88 to 96%. Tinted.
 5. **Ink-2, muted, rule** (secondary text, de-emphasized text, dividers). Step 6 to 10% L between paper and ink. Muted text must still pass 4.5:1 on every surface it sits on.
 6. **Focus.** Accent hue, chroma 0.18 to 0.22, 3:1 or more against the element and the page.
-7. **Accent-ink.** Text on an accent fill: ink if accent L > 50%, paper otherwise. Verify 4.5:1.
+7. **Accent-ink.** Text on an accent fill: ink if accent L > 50%, paper otherwise. Verify 4.5:1. For a fill that is not known in advance (a user or tenant color), use `contrast-color()` of the same property (`visual-design/contrast-color`).
 8. **Status.** Error, warning, success at moderate chroma, each with accessible text pairs.
 
 ```css
@@ -61,7 +63,7 @@ The procedure is in `rubric.md`. The cases that fail most: muted text on a raise
 - Accent: chroma down 0.02 to 0.04, L up 5 to 10%.
 - Elevation by lightness (about +3% L per level), not by shadow. No glows.
 - Body weight may drop one step (400 to 350) for light text on dark.
-- Define both modes as token swaps (`[data-theme="dark"]` or `prefers-color-scheme`). Check both modes before handoff when the product has both. Do not add a second mode the brief did not ask for; do leave the tokens ready for it.
+- With both modes, set `color-scheme: light dark` on the root and define each token with `light-dark()`; with one mode, set `color-scheme` to it, so native controls and scrollbars match (`visual-design/dark-mode`). A toggle is optional and only sets the scheme (`ui-components/dark-mode-toggle`). In a project that already swaps tokens by attribute or class, keep that and set `color-scheme` in each block. Check both modes before handoff when the product has both. Do not add a second mode the brief did not ask for; do leave the tokens ready for it.
 
 ## Palette families to avoid as a default
 

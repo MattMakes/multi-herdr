@@ -571,11 +571,12 @@ fn quo_03_fallback_on_probe_failure() {
     for scenario in ["hang", "error"] {
         let mut h = corpus(&format!("quo03-{scenario}"));
         h.set("HORCH_FAKE_SCENARIO", scenario);
+        disable_google_probe(&mut h);
         if scenario == "hang" {
             h.set("HORCH_PROBE_TIMEOUT_MS", "1500");
         }
         let out = h.run(&["quota", "--refresh", "--json"]);
-        assert!(out.status.success(), "{}", stderr(&out));
+        assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
         let q = json(&out);
         let codex = &q["pools"]["codex"];
         assert_eq!(codex["source"], "rollout", "{scenario}: {codex}");
@@ -588,10 +589,92 @@ fn quo_03_fallback_on_probe_failure() {
             q["pools"]["claude"]["state"], "ok",
             "a failed probe never reads ok"
         );
-        let text = stdout(&h.run(&["quota"]));
+        let plain = h.run(&["quota"]);
+        assert!(plain.status.success(), "{}", stderr(&plain));
+        let text = stdout(&plain);
         assert!(text.contains("codex: from a rollout written"), "{text}");
         assert!(text.contains("min old"), "{text}");
     }
+}
+
+fn disable_google_probe(h: &mut Harness) {
+    h.set(
+        "HORCH_ANTIGRAVITY_BIN",
+        h.bin.join("absent-agy").to_string_lossy().into_owned(),
+    );
+}
+
+fn failing_quota_refresh(name: &str) -> Harness {
+    let mut h = corpus(name);
+    disable_google_probe(&mut h);
+    warm_quota_fakes(&h);
+    h.set("HORCH_FAKE_SCENARIO", "usage_ok");
+    let seed = h.run(&["quota", "--refresh"]);
+    assert!(seed.status.success(), "{}", stderr(&seed));
+    h.set("HORCH_FAKE_SCENARIO", "error");
+    h.set("HORCH_NOW", "2026-09-28T18:10:00Z");
+    h
+}
+
+fn assert_failed_quota_refresh(out: &Output) {
+    let text = stdout(out);
+    assert_eq!(out.status.code(), Some(1), "{text}\n{}", stderr(out));
+    assert!(text.lines().any(contains_claude_windows), "{text}");
+    assert!(text.contains("claude: last reading 10 min old"), "{text}");
+    assert!(text.contains("claude: get_usage"), "{text}");
+}
+
+fn contains_claude_windows(line: &str) -> bool {
+    line.starts_with("claude") && line.contains("12%") && line.contains("40%")
+}
+
+#[test]
+fn quota_refresh_direct_failure_shows_previous_windows() {
+    let h = failing_quota_refresh("quota-direct-failure");
+    assert_failed_quota_refresh(&h.run(&["quota", "--refresh"]));
+}
+
+#[cfg(unix)]
+#[test]
+fn quota_refresh_collector_failure_shows_previous_windows() {
+    let h = failing_quota_refresh("quota-collector-failure");
+    let _guard = CollectorGuard(h.state.clone());
+    let mut collector = h
+        .horch(&["telemetry"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    wait_started(&h);
+    let out = h.run(&["quota", "--refresh"]);
+    collector.kill().unwrap();
+    collector.wait().unwrap();
+    assert_failed_quota_refresh(&out);
+}
+
+#[test]
+fn quota_refresh_succeeds_with_one_new_reading_and_reports_errors() {
+    let mut h = failing_quota_refresh("quota-partial");
+    h.set("HORCH_FAKE_SCENARIO", "usage_garbage");
+    let out = h.run(&["quota", "--refresh"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let text = stdout(&out);
+    assert!(
+        text.contains("claude: get_usage reply has no rate_limits"),
+        "{text}"
+    );
+    assert!(text.contains("claude: last reading 10 min old"), "{text}");
+}
+
+#[test]
+fn quota_refresh_uses_quota_file_without_probing() {
+    let mut h = Harness::new("quota-override");
+    h.set("HORCH_NOW", NOW);
+    h.set("HORCH_QUOTA_FILE", quota_fixture("all-exhausted"));
+    let out = h.run(&["quota", "--refresh", "--json"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(json(&out)["pools"]["claude"]["state"], "exhausted");
+    assert!(h.calls().is_empty());
 }
 
 #[test]
@@ -638,10 +721,10 @@ fn quota_probe_records_a_crashing_harness() {
 }
 
 #[test]
-fn quo_07_cli_does_not_probe_when_collector_live() {
+fn quo_07_plain_quota_does_not_probe_when_collector_live() {
     let h = corpus("quo07a");
     hold_lock(&h);
-    assert!(h.run(&["quota", "--refresh"]).status.success());
+    assert!(h.run(&["quota"]).status.success());
     assert!(
         probes_of(&h, "claude", "stream-json").is_empty(),
         "no probe with a live collector"
@@ -659,65 +742,44 @@ fn quo_07_probe_cadence() {
     assert_eq!(count(&h), 1);
     h.set("HORCH_NOW", "2026-09-28T18:05:00Z");
     h.run(&["quota", "--refresh"]);
-    assert_eq!(count(&h), 1, "5 min later: still fresh");
-    h.set("HORCH_NOW", "2026-09-28T18:11:00Z");
-    h.run(&["quota", "--refresh"]);
-    assert_eq!(count(&h), 2, "older than probe_on_demand_age_min");
+    assert_eq!(count(&h), 2, "--refresh ignores the reading age");
     h.run(&["quota"]);
     assert_eq!(count(&h), 2, "plain `horch quota` never probes");
 }
 
 #[cfg(unix)]
 #[test]
-fn spc_02_viewer_when_locked() {
+fn spc_02_a_held_lock_prints_the_live_collector_and_exits_0() {
     let h = corpus("spc02");
     hold_lock(&h);
-    let mut child = h
-        .horch(&["telemetry"])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    let stderr_text = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
-    {
-        let mut pipe = child.stderr.take().unwrap();
-        let text = stderr_text.clone();
-        std::thread::spawn(move || {
-            use std::io::Read;
-            let mut buf = [0u8; 4096];
-            while let Ok(n @ 1..) = pipe.read(&mut buf) {
-                text.lock()
-                    .unwrap()
-                    .push_str(&String::from_utf8_lossy(&buf[..n]));
-            }
-        });
-    }
-    harness::wait_for_or(
-        "the read-only viewer line",
-        || {
-            (stderr_text.lock().unwrap().contains("read-only viewer")
-                || child.try_wait().unwrap().is_some())
-            .then_some(())
-        },
-        || stderr_text.lock().unwrap().clone(),
+    let out = h.run(&["telemetry"]);
+    assert_eq!(out.status.code(), Some(0));
+    let pid = std::process::id();
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        format!("telemetry collector is live (pid {pid}): http server unavailable\n")
     );
-    let text = stderr_text.lock().unwrap().clone();
-    assert!(text.contains("read-only viewer"), "{text}");
     let info: Value = serde_json::from_str(
         &std::fs::read_to_string(h.state.join("telemetry/collector.json")).unwrap(),
     )
     .unwrap();
     assert_eq!(
         info["pid"].as_u64(),
-        Some(std::process::id() as u64),
-        "the viewer took no lock"
+        Some(u64::from(pid)),
+        "the second horch telemetry took no lock"
     );
-    assert!(
-        child.try_wait().unwrap().is_none(),
-        "the viewer keeps running"
+    let served = serde_json::json!({
+        "schema": 1, "url": "http://127.0.0.1:4690/", "host": "127.0.0.1", "port": 4690,
+        "pid": info["pid"], "pid_start": info["pid_start"], "token": "t",
+        "started_at": NOW,
+    });
+    std::fs::write(h.state.join("telemetry/server.json"), served.to_string()).unwrap();
+    let out = h.run(&["telemetry"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        format!("telemetry collector is live (pid {pid}): http://127.0.0.1:4690/\n")
     );
-    let _ = child.kill();
-    let _ = child.wait();
     assert_eq!(
         h.run(&["telemetry", "collect", "--once"]).status.code(),
         Some(2)

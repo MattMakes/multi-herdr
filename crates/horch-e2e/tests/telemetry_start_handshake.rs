@@ -117,6 +117,13 @@ fn spc_03_a_slow_collector_start_loses_no_event() {
         "{}",
         text(&out)
     );
+    assert!(
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .any(|l| l == "telemetry: starting (run 'horch telemetry url' once ready)"),
+        "{}",
+        text(&out)
+    );
     let transcript = h
         .home
         .join(format!(".claude/projects/-work-slow/{SESSION}.jsonl"));
@@ -263,5 +270,92 @@ fn spc_03_quota_reports_a_failed_collector_start() {
         )),
         "{}",
         text(&ended)
+    );
+}
+
+struct Running(std::process::Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let pid = self.0.id();
+        if let Some(started) = horch_core::procid::start_time(pid) {
+            horch_core::procid::signal_same(pid, started, libc::SIGTERM);
+        }
+        let _ = self.0.wait();
+    }
+}
+
+fn run_collector(h: &Harness) -> (Running, String) {
+    let child = h
+        .horch(&["telemetry"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("starting horch telemetry");
+    let running = Running(child);
+    let file = h.state.join("telemetry/server.json");
+    let url = harness::wait_for("telemetry/server.json", || {
+        let info: Value = serde_json::from_str(&std::fs::read_to_string(&file).ok()?).ok()?;
+        info["url"].as_str().map(str::to_string)
+    });
+    (running, url)
+}
+
+fn fake_browser(h: &mut Harness) -> std::path::PathBuf {
+    let argv = h.root.join("browser-argv");
+    let script = format!(
+        "#!/bin/sh\n\
+         if [ \"$1\" = warm ]; then exit 0; fi\n\
+         printf '%s\\n' \"$@\" > '{}'\n",
+        argv.display()
+    );
+    let path = h.write_warmed("fake-browser", script.as_bytes());
+    h.set("HORCH_BROWSER_BIN", path.to_string_lossy());
+    argv
+}
+
+#[test]
+fn telemetry_url_exits_1_without_a_server_and_0_with_one() {
+    let h = Harness::new("tstart-url");
+    let none = h.run(&["telemetry", "url"]);
+    assert_eq!(none.status.code(), Some(1), "{}", text(&none));
+    assert!(none.stdout.is_empty(), "{}", text(&none));
+    assert!(
+        String::from_utf8_lossy(&none.stderr)
+            .contains("no live telemetry server; run 'horch telemetry ensure'"),
+        "{}",
+        text(&none)
+    );
+
+    let (_collector, url) = run_collector(&h);
+    let some = h.run(&["telemetry", "url"]);
+    assert_eq!(some.status.code(), Some(0), "{}", text(&some));
+    assert_eq!(String::from_utf8_lossy(&some.stdout), format!("{url}\n"));
+}
+
+#[test]
+fn telemetry_open_passes_the_exact_url_to_the_browser() {
+    let mut h = Harness::new("tstart-open");
+    let argv = fake_browser(&mut h);
+    let (_collector, url) = run_collector(&h);
+    let out = h.run(&["telemetry", "open"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), format!("{url}\n"));
+    assert_eq!(std::fs::read_to_string(&argv).unwrap(), format!("{url}\n"));
+}
+
+#[test]
+fn telemetry_ensure_prints_the_url_of_a_live_server() {
+    let h = Harness::new("tstart-live");
+    let (_collector, url) = run_collector(&h);
+    let out = h.run(&["telemetry", "ensure"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .any(|l| l == format!("telemetry: {url}")),
+        "{}",
+        text(&out)
     );
 }

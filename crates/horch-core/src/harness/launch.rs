@@ -59,6 +59,7 @@ pub struct LaunchEnv {
     pub backend: crate::runtime::Backend,
     pub host_sockets: Vec<PathBuf>,
     pub report_socket: Option<PathBuf>,
+    pub broker_socket: Option<PathBuf>,
     pub skill_bundle: Option<PathBuf>,
     pub roster_dir: Option<PathBuf>,
     pub claude_config_dir: Option<PathBuf>,
@@ -111,6 +112,7 @@ impl LaunchEnv {
             backend: ctx.herdr.backend,
             host_sockets,
             report_socket: None,
+            broker_socket: None,
             skill_bundle: None,
             roster_dir: ctx.bins.roster_override.clone(),
             claude_config_dir: ctx.inherited.claude_config_dir.clone(),
@@ -138,6 +140,7 @@ impl LaunchEnv {
             backend: crate::runtime::Backend::Herdr,
             host_sockets: Vec::new(),
             report_socket: None,
+            broker_socket: None,
             skill_bundle: None,
             roster_dir: None,
             claude_config_dir: None,
@@ -408,10 +411,14 @@ pub fn session_for<'a>(caps: &Capabilities, mode: &'a SessionMode) -> Session<'a
 }
 
 pub fn run_flow(ctx: &RuntimeContext, req: LaunchRequest<'_>) -> Result<ExitCode> {
-    Ok(exit_code(run_flow_code(ctx, req)?))
+    Ok(exit_code(run_flow_code(ctx, req, None)?))
 }
 
-pub(crate) fn run_flow_code(ctx: &RuntimeContext, req: LaunchRequest<'_>) -> Result<Option<i32>> {
+pub(crate) fn run_flow_code(
+    ctx: &RuntimeContext,
+    req: LaunchRequest<'_>,
+    observe: Option<&dyn Fn(u32)>,
+) -> Result<Option<i32>> {
     let adapter = req.teammate.agent.adapter();
     let launch = prepare_launch(ctx, &req)?;
     let (mut cmd, teammate) = launch_command(ctx, &req, &launch)?;
@@ -430,7 +437,7 @@ pub(crate) fn run_flow_code(ctx: &RuntimeContext, req: LaunchRequest<'_>) -> Res
         adapter.capabilities(),
         launch.prepared.sessions_dir.clone(),
     );
-    let code = run_agent_code(cmd, name.trim_matches('"'));
+    let code = run_agent_code(cmd, name.trim_matches('"'), observe);
     if let Some(d) = discovery {
         d.stop();
     }
@@ -564,6 +571,7 @@ fn launch_command(
     }
     env.compact_window = Some(launch.decision.clone());
     env.report_socket = report_socket(ctx, req);
+    env.broker_socket = broker_socket(ctx, req);
     if let Some((_, dir)) = req
         .child_env
         .iter()
@@ -590,6 +598,9 @@ fn launch_command(
         launch.skills.as_ref(),
         req.child_env.clone(),
     )?;
+    if let Some(socket) = &env.broker_socket {
+        cmd.env(crate::messaging::broker::ENV, socket);
+    }
     for (key, value) in &launch.prepared.env {
         cmd.env(key, value);
     }
@@ -605,6 +616,25 @@ fn report_socket(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> Option<PathBu
         &ctx.paths.state_root,
         target.record_id,
     ))
+}
+
+pub(crate) fn sandbox_opens_a_socket(teammate: &Teammate) -> bool {
+    teammate.agent == HarnessKind::Claude && teammate.sandbox.is_some()
+}
+
+fn broker_socket(ctx: &RuntimeContext, req: &LaunchRequest<'_>) -> Option<PathBuf> {
+    let target = req.record.as_ref()?;
+    let worker_id = req
+        .child_env
+        .iter()
+        .rfind(|(key, _)| key == "HORCH_WORKER_ID")
+        .map(|(_, value)| value.as_str());
+    crate::messaging::broker::socket_for(
+        &ctx.paths.state_root,
+        req.teammate,
+        worker_id,
+        target.record_id,
+    )
 }
 
 fn record_window(ctx: &RuntimeContext, req: &LaunchRequest<'_>, decision: &WindowDecision) {
@@ -1065,15 +1095,11 @@ fn exit_code(code: Option<i32>) -> ExitCode {
     }
 }
 
-type AgentObserver = Box<dyn Fn(u32) + Send + Sync>;
-
-static AGENT_OBSERVER: std::sync::Mutex<Option<AgentObserver>> = std::sync::Mutex::new(None);
-
-pub fn observe_agent_start(f: impl Fn(u32) + Send + Sync + 'static) {
-    *AGENT_OBSERVER.lock().unwrap_or_else(|p| p.into_inner()) = Some(Box::new(f));
-}
-
-fn run_agent_code(mut cmd: Command, name: &str) -> Result<Option<i32>> {
+fn run_agent_code(
+    mut cmd: Command,
+    name: &str,
+    observe: Option<&dyn Fn(u32)>,
+) -> Result<Option<i32>> {
     let mut child = cmd.spawn().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             anyhow::anyhow!(
@@ -1084,12 +1110,8 @@ fn run_agent_code(mut cmd: Command, name: &str) -> Result<Option<i32>> {
             anyhow::Error::new(e).context(format!("launching {name}"))
         }
     })?;
-    if let Some(f) = AGENT_OBSERVER
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .as_ref()
-    {
-        f(child.id());
+    if let Some(observe) = observe {
+        observe(child.id());
     }
     let status = child
         .wait()
@@ -1165,6 +1187,77 @@ mod tests {
         cmd.get_args()
             .map(|a| a.to_string_lossy().into_owned())
             .collect()
+    }
+
+    fn broker_env(teammate: &Teammate, worker_id: Option<&str>) -> Option<std::ffi::OsString> {
+        let tmp = tempfile::tempdir().unwrap();
+        let tools = super::super::claude::sandbox_tools_path(&tmp.path().join("tools"), true);
+        let ctx = RuntimeContext::from_env(
+            &crate::runtime::MapEnv::new(tmp.path())
+                .with("HORCH_STATE_DIR", "/s/horch")
+                .with("PATH", &tools.to_string_lossy()),
+        )
+        .unwrap();
+        let mailbox = Mailbox::under(tmp.path(), "w9");
+        let req = LaunchRequest {
+            role: "w-1",
+            teammate,
+            session: &SessionMode::Fresh(None),
+            prompt: "p",
+            model_override: None,
+            exec_rules: &[],
+            child_env: worker_id
+                .map(|id| ("HORCH_WORKER_ID".to_string(), id.to_string()))
+                .into_iter()
+                .collect(),
+            record: Some(DiscoveryTarget {
+                mailbox: &mailbox,
+                record_id: "r1",
+                workdir: "/w",
+            }),
+            fleet_window: None,
+            briefing_skill: None,
+        };
+        let launch = PreparedLaunch {
+            skills: None,
+            prepared: Default::default(),
+            decision: window::decide(None, None),
+            v1_catalog_ready: true,
+        };
+        let (cmd, _) = launch_command(&ctx, &req, &launch).unwrap();
+        cmd.get_envs()
+            .find(|(k, _)| *k == "HORCH_BROKER_SOCKET")
+            .and_then(|(_, v)| v.map(Into::into))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_an_agent_with_a_broker_gets_the_broker_socket_variable() {
+        let agy = Teammate {
+            agent: HarnessKind::Antigravity,
+            model: Some("gemini-3.8-flash".into()),
+            permission_mode: Some(crate::roster::PermissionMode::Auto),
+            ..Teammate::default()
+        };
+        assert_eq!(broker_env(&agy, Some("w1")), None);
+        let claude = Teammate {
+            sandbox: Some(serde_json::Map::new()),
+            ..Roster::builtin()
+                .unwrap()
+                .require("sonnet")
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(
+            broker_env(&claude, Some("w1")).as_deref(),
+            Some(std::ffi::OsStr::new("/s/horch-broker/r1.sock"))
+        );
+        assert_eq!(broker_env(&claude, None), None);
+        let open = Teammate {
+            sandbox: None,
+            ..claude
+        };
+        assert_eq!(broker_env(&open, Some("w1")), None);
     }
 
     #[test]
@@ -2275,6 +2368,64 @@ mod tests {
         );
     }
 
+    fn browser_entry(name: &str, server: &str) -> serde_json::Value {
+        let r = Roster::builtin().unwrap();
+        let cmd = command_in(
+            &LaunchEnv::for_test(),
+            r.require(name).unwrap(),
+            Session::Unmanaged,
+            "p",
+            None,
+        )
+        .unwrap();
+        let a = argv(&cmd);
+        let json = a
+            .iter()
+            .find(|x| x.starts_with(r#"{"mcpServers""#))
+            .expect("an --mcp-config payload");
+        let parsed: serde_json::Value = serde_json::from_str(json).unwrap();
+        parsed["mcpServers"][server].clone()
+    }
+
+    #[test]
+    fn browser_mcp_entries_route_through_horch_browser_mcp() {
+        let playwright = [
+            "design-critic",
+            "design-system-engineer",
+            "frontend-developer",
+            "landing-page-builder",
+            "motion-engineer",
+            "qa-engineer",
+        ];
+        for name in playwright {
+            let entry = browser_entry(name, "playwright");
+            assert_eq!(entry["command"], "horch", "{name}: {entry}");
+            assert_eq!(
+                entry["args"],
+                serde_json::json!(["browser", "mcp", "playwright"]),
+                "{name}"
+            );
+        }
+        let r = Roster::builtin().unwrap();
+        for name in [
+            "frontend-developer",
+            "landing-page-builder",
+            "motion-engineer",
+        ] {
+            let entry = browser_entry(name, "chrome-devtools");
+            assert_eq!(entry["command"], "horch", "{name}: {entry}");
+            assert_eq!(
+                entry["args"],
+                serde_json::json!(["browser", "mcp", "chrome-devtools"]),
+                "{name}"
+            );
+            assert!(
+                r.require(name).unwrap().persona.contains("isolatedContext"),
+                "{name} lacks isolatedContext guidance"
+            );
+        }
+    }
+
     #[test]
     fn variadic_flags_are_fenced_off_from_the_prompt_by_model() {
         let (_home, env) = fake_home(OPERATOR);
@@ -2673,6 +2824,7 @@ mod tests {
                     fleet_window: None,
                     briefing_skill: None,
                 },
+                None,
             )
             .unwrap();
             assert_eq!(code, Some(0), "{name}");

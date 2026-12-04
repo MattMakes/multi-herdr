@@ -20,6 +20,8 @@ Upgrade an existing interface in safe, reviewable steps, and prove each step wit
 - The mode, if stated: **preserve** (modernize inside the current brand) or **overhaul** (new visual language, same content and structure).
 - Optional: a reference URL or screenshot to learn from, brand assets, a `design.md` or token file, known complaints.
 
+For precedence between skills, see the Precedence paragraph in `ui-taste`. For platform API use, see the skill `web-platform-guides`: find a guide in `skills/web-platform-guides/references/index.md` before you replace or add a widget or effect.
+
 ## Workflow
 
 1. **Classify the job.** Decide the mode (preserve or overhaul) and the scope (one page, or several pages that must share one system). If the mode is unclear and the answer changes the work, ask once: `horch tell orchestrator "[<role>] QUESTION: Preserve the brand or overhaul the visuals? I recommend <x> because <y>."` Continue the read-only steps while you wait.

@@ -1,10 +1,15 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
+#[cfg(unix)]
+use anyhow::{bail, Context};
 
 pub const MAX_INLINE: usize = 600;
 
 const HEAD: usize = 240;
+
+#[cfg(unix)]
+const MAX_SPOOLED: u64 = 1024 * 1024;
 
 pub fn ensure_tag(message: &str, role: &str) -> String {
     let tag = format!("[{role}]");
@@ -58,6 +63,49 @@ pub fn spool(dir: &Path, workspace: &str, from: &str, to: &str, message: &str) -
     let contents = format!("<!-- horch workspace={workspace} from={from} to={to} -->\n{message}");
     crate::messaging::private::write(&path, contents.as_bytes())?;
     Ok(path)
+}
+
+#[cfg(unix)]
+pub fn read_spooled(dir: &Path, workspace: &str, role: &str, name: &str) -> Result<String> {
+    if !is_spool_name(name) {
+        bail!("{name:?} is not the name of a message");
+    }
+    open_plain(&dir.join(name))
+        .and_then(|contents| addressed_text(&contents, workspace, role))
+        .with_context(|| format!("no message {name} for {role} in this workspace"))
+}
+
+#[cfg(unix)]
+fn is_spool_name(name: &str) -> bool {
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+    name.strip_suffix(".md")
+        .is_some_and(|stem| !stem.is_empty() && stem.chars().all(plain))
+}
+
+#[cfg(unix)]
+fn open_plain(path: &Path) -> Option<String> {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut contents = String::new();
+    file.take(MAX_SPOOLED).read_to_string(&mut contents).ok()?;
+    Some(contents)
+}
+
+#[cfg(unix)]
+fn addressed_text(contents: &str, workspace: &str, role: &str) -> Option<String> {
+    let (header, text) = contents.split_once('\n')?;
+    let from_here = header.starts_with(&format!("<!-- horch workspace={workspace} from="));
+    let to_role = header.ends_with(&format!(" to={role} -->"));
+    (from_here && to_role).then(|| text.to_string())
 }
 
 pub fn reference_line(message: &str, path: &Path) -> String {
@@ -177,6 +225,135 @@ mod tests {
             std::fs::read_to_string(&path).unwrap(),
             "<!-- horch workspace=w16 from=opus-1 to=orchestrator -->\n[opus-1] hi"
         );
+    }
+
+    #[cfg(unix)]
+    struct Spool {
+        _tmp: tempfile::TempDir,
+        dir: PathBuf,
+    }
+
+    #[cfg(unix)]
+    impl Spool {
+        fn new() -> Spool {
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = spool_dir(tmp.path(), "w1");
+            crate::messaging::private::ensure_dir(&dir).unwrap();
+            Spool { _tmp: tmp, dir }
+        }
+
+        fn add(&self, to: &str, text: &str) -> String {
+            let path = spool(&self.dir, "w1", "skill-importer-1", to, text).unwrap();
+            path.file_name().unwrap().to_str().unwrap().to_string()
+        }
+
+        fn raw(&self, name: &str, contents: &str) {
+            std::fs::write(self.dir.join(name), contents).unwrap();
+        }
+
+        fn read(&self, name: &str) -> Result<String> {
+            read_spooled(&self.dir, "w1", "intake-auditor-1", name)
+        }
+
+        fn refusal(&self, name: &str) -> String {
+            match self.read(name) {
+                Ok(text) => panic!("{name:?} was read: {text}"),
+                Err(e) => format!("{e:#}"),
+            }
+        }
+
+        fn assert_no_message(&self, name: &str) {
+            let text = self.refusal(name);
+            assert!(text.contains("no message"), "{name:?}: {text}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_role_reads_the_text_of_its_own_spooled_message() {
+        let s = Spool::new();
+        let name = s.add("intake-auditor-1", "line 1\n\nline 3");
+        assert_eq!(s.read(&name).unwrap(), "line 1\n\nline 3");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_role_cannot_read_the_message_of_another_role() {
+        let s = Spool::new();
+        for other in ["intake-writer-1", "intake-auditor-10", "orchestrator"] {
+            let name = s.add(other, "secret");
+            s.assert_no_message(&name);
+            let renamed = name.replace(other, "intake-auditor-1");
+            std::fs::rename(s.dir.join(&name), s.dir.join(&renamed)).unwrap();
+            s.assert_no_message(&renamed);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_role_cannot_give_a_path() {
+        let s = Spool::new();
+        let name = s.add("intake-auditor-1", "mine");
+        let outside = s.dir.join("../out.md");
+        std::fs::copy(s.dir.join(&name), &outside).unwrap();
+        for bad in [
+            "",
+            ".",
+            "..",
+            "../out.md",
+            "./out.md",
+            "a/../../out.md",
+            "..\\out.md",
+            "out",
+            ".md",
+            "a b.md",
+            "a\0.md",
+        ] {
+            let text = s.refusal(bad);
+            assert!(
+                text.contains("not the name of a message"),
+                "{bad:?}: {text}"
+            );
+        }
+        let absolute = outside.canonicalize().unwrap();
+        assert!(s
+            .refusal(absolute.to_str().unwrap())
+            .contains("not the name of a message"));
+        s.assert_no_message("20261130T000000Z-a-to-intake-auditor-1-00000000.md");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_a_folder_and_a_pipe_are_not_messages() {
+        let s = Spool::new();
+        let name = s.add("intake-auditor-1", "mine");
+        std::os::unix::fs::symlink(s.dir.join(&name), s.dir.join("link.md")).unwrap();
+        std::fs::create_dir(s.dir.join("folder.md")).unwrap();
+        let pipe = std::process::Command::new("mkfifo")
+            .arg(s.dir.join("pipe.md"))
+            .status();
+        assert!(pipe.unwrap().success());
+        for bad in ["link.md", "folder.md", "pipe.md"] {
+            s.assert_no_message(bad);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_without_the_header_of_this_workspace_and_role_is_not_a_message() {
+        let s = Spool::new();
+        s.raw("none.md", "text");
+        s.raw(
+            "ws.md",
+            "<!-- horch workspace=w2 from=a to=intake-auditor-1 -->\nx",
+        );
+        s.raw(
+            "second-line.md",
+            "x\n<!-- horch workspace=w1 from=a to=intake-auditor-1 -->\nx",
+        );
+        for bad in ["none.md", "ws.md", "second-line.md"] {
+            s.assert_no_message(bad);
+        }
     }
 
     #[test]

@@ -139,7 +139,7 @@ answer.
 | `orchestrator_respawns`, `last_respawn_at` | INTEGER, TEXT NULL | the respawn guard: at most 1 in 10 min and 3 in a run (section 9) |
 
 A workspace holds at most 1 active run that is not a solo run
-(`solo-<workspace>`): `run new` refuses a 2nd. `run new` in a herdr pane
+(`solo-<title>`): `run new` refuses a 2nd. `run new` in a herdr pane
 sets `workspace_id`. An orchestrator launch claims its run: it sets
 `workspace_id` to its own workspace and clears `orchestrator_stopped_at`.
 
@@ -443,8 +443,13 @@ CREATE INDEX session_records_by_slug ON session_records(slug);
    task of the run unless `--again` is given.
    A one-off goes through `horch ledger task "<title>" --persona <p>
    [--file <ticket>] [--check "<cmd>"|none]`. It queues the task in the
-   solo run `solo-<workspace>`, makes that run when it is absent, and prints
-   `Run next: horch spawn <p> --run solo-<workspace>`.
+   active solo run of the workspace, makes that run when it is absent, and
+   prints `Run next: horch spawn <p> --run <slug>`. A new solo run takes its
+   name from the title of its first task: slug `solo-<title>`, run branch
+   `fleet/<title>`. A name in use gets `-2`, `-3` and so on. A title with no
+   ASCII letter or digit gives `one-off-<YYYY-MM-DD>`. `run new` and
+   `worktree new` refuse a name with an opaque id: 12 or more consecutive hex
+   characters with at least 1 digit.
 2. It runs `horch ledger plan-workers`. For each persona that prints the
    number of tasks claimable now, minus the live workers of that persona in
    `spawning`, `starting` or `claiming`. That is how many to spawn.
@@ -770,6 +775,54 @@ pathspec commit plus push, and `cleanup` is `not_applicable`.
    transaction, with `spec_ref` and `issue_url` set. A run stays `active`
    while the operator keeps adding ideas.
 
+### 5.5b The review gate and its notes file
+
+The operator reviews each spec and each `MAP.md` before the next step of
+5.5a starts. The orchestrator asks for the review. The result goes in a
+notes file:
+
+- Path: `ai_docs/plans/<slug>/review-<target>-<n>.md`. `<target>` is
+  `spec` or `map`. `<n>` is the review round, from 1.
+- Header: `Reviewed: <path>` and `Blob: <git blob sha of that file>`.
+- Then 1 line `Result: approved|annotated|dismissed`.
+- Then the notes, numbered `N1`, `N2`, and so on. Each note has a kind
+  (`change`, `question` or `delete`), a line range of the reviewed file,
+  the start of the first line in quotes (at most 80 characters), and the
+  operator's text.
+
+`approved` lets the next step start. `annotated` makes the orchestrator
+queue a revision task for the same writer, with the notes file path in the
+brief. `dismissed` is not an approval: the orchestrator asks again or stops.
+The orchestrator records each result in `decisions.md`. When the operator
+answers in chat, the orchestrator writes the notes file in the operator's
+words. The writer answers each note under a "Revision <n>" section of its
+output: "applied", or "not applied: <reason>".
+
+`horch review <FILE> [--slug <SLUG>] [--target <spec|map>]` writes this
+file. The operator runs it in a herdr pane, adds notes to line ranges, and
+finishes as approved, annotated or dismissed. The tool then sends the
+orchestrator 1 mail line from `operator` with the result and the path of
+the notes file. `docs/specs/operator-review.md` specifies the tool.
+
+Example, `ai_docs/plans/retry-limit/review-spec-1.md`:
+
+```markdown
+# Review: spec, round 1
+
+Reviewed: docs/specs/retry-limit.md
+Blob: 3f2a9c41d07e5b8a1c6e2f90d4b7a3c5e8f1d2a6
+Result: annotated
+
+N1 change L12-L14 "As an operator, I want the retry limit in the con"
+Read the limit from the config file only. Drop the environment variable.
+
+N2 question L40-L40 "A negative limit means retry forever."
+Is "retry forever" needed? I expect a refusal instead.
+
+N3 delete L58-L63 "## Further Notes"
+Remove this section. It repeats the Solution.
+```
+
 ### 5.6 Done and "is the run done?"
 
 - `ledger done` writes `tasks.summary`, `status = done`, `finished_at`;
@@ -803,7 +856,7 @@ All under `horch ledger`. `--json` on every read command.
 | `add --file <ticket> --primary <p> [--fallback <p>] [--parallel\|--exclusive] [--blocked-by T-n ...] [--own <path> ...] [--no-touch <path> ...] [--check "<cmd>"] [--phase <ph>]` | orchestrator | queue 1 task |
 | `plan-workers` | orchestrator | per persona: how many workers to spawn now |
 | `fallback <task> "<reason>"` | orchestrator | let the fallback persona claim it |
-| `task "<title>" --persona <p> [--file <ticket>] [--check "<cmd>"\|none]` | orchestrator | queue 1 one-off task in the solo run `solo-<workspace>` (added by trace-fixes) |
+| `task "<title>" --persona <p> [--file <ticket>] [--check "<cmd>"\|none]` | orchestrator | queue 1 one-off task in the workspace's solo run `solo-<title>` (added by trace-fixes) |
 | `cancel <task> "<reason>"` | orchestrator | drop a queued or running task, and stop its worker by its recorded PIDs |
 | `status [--run <id>]` | anyone | the board; exit 0 only when the run is settled (5.6). Its `Orchestrator` line shows the respawns and a recorded stop. |
 | `show <task\|worker>` | anyone | 1 row with its events, checks, stops |

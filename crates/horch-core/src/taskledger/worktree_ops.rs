@@ -11,7 +11,7 @@ use anyhow::{bail, Context, Result};
 use rusqlite::params;
 use std::path::{Path, PathBuf};
 
-fn valid_name(name: &str) -> Result<()> {
+pub(crate) fn valid_name(name: &str) -> Result<()> {
     if name.is_empty()
         || name.len() > 60
         || !name
@@ -22,6 +22,69 @@ fn valid_name(name: &str) -> Result<()> {
     }
     Ok(())
 }
+
+pub(crate) fn add_worktree(
+    git: &Git,
+    root: &Path,
+    branch: &str,
+    path: &str,
+    commit: &str,
+) -> Result<()> {
+    let existed = git.branch_exists(root, branch);
+    let added = git.run(root, &["worktree", "add", "-b", branch, path, commit]);
+    if added.is_err() && !existed && git.branch_exists(root, branch) {
+        let reference = format!("refs/heads/{branch}");
+        let _ = git.try_run(root, &["update-ref", "-d", &reference, commit]);
+    }
+    added.map(|_| ())
+}
+
+pub(crate) fn folder(project: &Path, outside: Option<&Path>) -> PathBuf {
+    outside.map_or_else(|| project.join(".worktrees"), Path::to_path_buf)
+}
+
+pub(crate) fn taken(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok()
+}
+
+fn moved_to(existing: &WorktreeRow, outside: Option<&Path>) -> Result<Option<String>> {
+    let path = Path::new(&existing.path);
+    let Some(root) = outside.filter(|_| path.exists()) else {
+        return Ok(None);
+    };
+    let here = path.parent().and_then(|p| p.canonicalize().ok());
+    if here.is_some() && here == root.canonicalize().ok() {
+        return Ok(None);
+    }
+    let to = root.join(path.file_name().context("the worktree path has no name")?);
+    if taken(&to) {
+        bail!("{} exists already; nothing moved", to.display());
+    }
+    Ok(Some(to.to_string_lossy().into_owned()))
+}
+
+pub(crate) fn take_over(
+    store: &mut Store,
+    git: &Git,
+    existing: &WorktreeRow,
+    worker_id: &str,
+    outside: Option<&Path>,
+) -> Result<WorktreeRow> {
+    let to = moved_to(existing, outside)?;
+    store.immediate(|tx| {
+        tx.execute(
+            "UPDATE worktrees SET worker_id = ?2, path = COALESCE(?3, path) WHERE worktree_id = ?1",
+            params![existing.worktree_id, worker_id, to],
+        )?;
+        if let Some(to) = &to {
+            let root = Path::new(&existing.repo_root);
+            git.run(root, &["worktree", "move", &existing.path, to])?;
+        }
+        Ok(())
+    })?;
+    finish::worktree(store.conn(), &existing.worktree_id)
+}
+
 pub fn create(
     store: &mut Store,
     git: &Git,
@@ -29,9 +92,10 @@ pub fn create(
     name: &str,
     from: Option<&str>,
     scratch: bool,
+    outside: Option<&Path>,
 ) -> Result<WorktreeRow> {
     if !scratch && from.is_none() {
-        return finish::worktree_new(store, git, worker_id, name);
+        return finish::worktree_new_in(store, git, worker_id, name, outside);
     }
     valid_name(name)?;
     let worker = workers::get(store.conn(), worker_id)?;
@@ -59,16 +123,10 @@ pub fn create(
                     wt.base
                 );
             }
-            store.immediate(|tx| {
-                tx.execute(
-                    "UPDATE worktrees SET worker_id=?2 WHERE worktree_id=?1",
-                    params![wt.worktree_id, worker_id],
-                )?;
-                Ok(())
-            })?;
-            return finish::worktree(store.conn(), &wt.worktree_id);
+            return take_over(store, git, &wt, worker_id, outside);
         }
     }
+    runs::refuse_opaque_id(name)?;
     let root = Path::new(&run.project_root);
     let base = from
         .or(run.run_branch.as_deref())
@@ -83,7 +141,7 @@ pub fn create(
     } else {
         format!("T{}-{name}", task.as_ref().unwrap().seq)
     };
-    let path = root.join(".worktrees").join(slug);
+    let path = folder(root, outside.filter(|_| !scratch)).join(slug);
     let branch = if scratch {
         format!("fleet-scratch-{}-{name}", run.slug)
     } else {
@@ -93,20 +151,20 @@ pub fn create(
             task.as_ref().unwrap().seq
         )
     };
-    if path.exists() || git.branch_exists(root, &branch) {
+    if taken(&path) || git.branch_exists(root, &branch) {
         bail!("worktree path or branch already exists; pick another name");
     }
     let id = util::new_id();
     let path_text = path.to_string_lossy().into_owned();
     store.immediate(|tx| {
-        git.run(root,&["worktree","add","-b",&branch,&path_text,&commit])?;
+        add_worktree(git, root, &branch, &path_text, &commit)?;
         let persisted=(|| -> Result<()> {
             tx.execute(&format!("INSERT INTO worktrees (worktree_id,task_id,worker_id,repo_root,path,branch,base,base_commit,status,origin,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,{open},'native',?9)",open=word(WorktreeStatus::Open)),params![id,if scratch {None}else{task.as_ref().map(|t|t.task_id.as_str())},worker_id,run.project_root,path_text,branch,base,commit,util::now()])?;
             tx.execute("INSERT INTO worktree_modes(worktree_id,run_id,name,scratch) VALUES (?1,?2,?3,?4)",params![id,run.run_id,name,scratch])?;
             Ok(())
         })();
         if let Err(err)=persisted {
-            let _=git.try_run(root,&["worktree","remove",&path_text]);
+            let _=git.remove_worktree(root,&path_text);
             let _=git.try_run(root,&["branch","-d",&branch]);
             return Err(err);
         }
@@ -209,7 +267,10 @@ pub fn drop_worktree(
             bail!("worktree HEAD changed during the drop checks; nothing removed");
         }
         if path.exists() {
-            git.run(&root, &["worktree", "remove", &wt.path])?;
+            let out = git.remove_worktree(&root, &wt.path)?;
+            if !out.ok {
+                bail!("git worktree remove: {}", out.stderr);
+            }
         }
         if !keep_branch && git.branch_exists(&root, &wt.branch) {
             let _ = git.try_run(&root, &["branch", "-d", &wt.branch]);
@@ -230,4 +291,77 @@ pub fn is_scratch(store: &Store, id: &str) -> Result<bool> {
         |r| r.get::<_, bool>(0),
     ))?
     .unwrap_or(false))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn repo() -> (tempfile::TempDir, PathBuf, Git, String) {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap().join("repo");
+        let git = Git::new("git");
+        std::fs::create_dir(&root).unwrap();
+        git.run(&root, &["init", "-q"]).unwrap();
+        git.run(
+            &root,
+            &[
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.com",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "init",
+            ],
+        )
+        .unwrap();
+        let commit = git.rev(&root, "HEAD").unwrap();
+        (tmp, root, git, commit)
+    }
+
+    #[test]
+    fn a_failed_worktree_add_removes_the_branch_it_made() {
+        let (_tmp, root, git, commit) = repo();
+        let admin = root.join(".git").join("worktrees");
+        std::fs::create_dir(&admin).unwrap();
+        std::fs::set_permissions(&admin, std::fs::Permissions::from_mode(0o555)).unwrap();
+        if std::fs::create_dir(admin.join("probe")).is_ok() {
+            return;
+        }
+        let path = root.join(".worktrees").join("T1-x");
+
+        let added = add_worktree(&git, &root, "fleet-T1-x", &path.to_string_lossy(), &commit);
+        std::fs::set_permissions(&admin, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert!(added.is_err());
+        assert!(!git.branch_exists(&root, "fleet-T1-x"));
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_failed_worktree_add_keeps_a_branch_that_was_there_before() {
+        let (_tmp, root, git, commit) = repo();
+        git.run(&root, &["branch", "fleet-T1-x", &commit]).unwrap();
+        let path = root.join(".worktrees").join("T1-x");
+
+        let added = add_worktree(&git, &root, "fleet-T1-x", &path.to_string_lossy(), &commit);
+
+        assert!(added.is_err());
+        assert!(git.branch_exists(&root, "fleet-T1-x"));
+    }
+
+    #[test]
+    fn a_worktree_add_makes_the_branch_and_the_folder() {
+        let (_tmp, root, git, commit) = repo();
+        let path = root.join(".worktrees").join("T1-x");
+
+        add_worktree(&git, &root, "fleet-T1-x", &path.to_string_lossy(), &commit).unwrap();
+
+        assert!(git.branch_exists(&root, "fleet-T1-x"));
+        assert!(path.join(".git").exists());
+    }
 }
