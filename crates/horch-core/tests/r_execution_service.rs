@@ -7,14 +7,15 @@ use horch_core::execution::plan::{
 use horch_core::execution::service::{ExecutionService, SpawnError};
 use horch_core::execution::store::ExecutionStore;
 use horch_core::execution::{
-    ExecutionPlan, ExecutionStatus, LaunchStage, SpawnRequest, TilingMode,
+    ExecutionPlan, ExecutionStatus, LaunchStage, ReportTarget, SpawnRequest, TilingMode,
 };
 use horch_core::ids::{ExecutionId, SessionId};
+use horch_core::messaging::brief::SCHEMA;
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::roster::{Phase, Roster};
 use horch_core::routing::policy::{BalanceMode, Policy};
 use horch_core::routing::quota::{QuotaFile, QuotaView};
-use horch_core::runtime::{MapEnv, RuntimeContext};
+use horch_core::runtime::{Backend, MapEnv, RuntimeContext};
 use horch_core::skills::{harness_support, SkillCatalog, SkillResolution};
 use horch_core::workspace::client::WorkspaceClient;
 use horch_core::workspace::testing::FakeWorkspace;
@@ -30,10 +31,14 @@ struct World {
 }
 
 fn world() -> World {
+    world_with(&[])
+}
+
+fn world_with(extra: &[(&str, &str)]) -> World {
     let tmp = tempfile::tempdir().unwrap();
     let project = tmp.path().join("project");
     std::fs::create_dir_all(&project).unwrap();
-    let env = MapEnv::new(&project)
+    let mut env = MapEnv::new(&project)
         .with(
             "HORCH_STATE_DIR",
             &tmp.path().join("state").to_string_lossy(),
@@ -41,6 +46,9 @@ fn world() -> World {
         .with("HORCH_PROJECT_DIR", &project.to_string_lossy())
         .with("TMPDIR", &tmp.path().join("tmp").to_string_lossy())
         .with_exe("/opt/horch/bin/horch");
+    for (key, value) in extra {
+        env = env.with(key, value);
+    }
     let ctx = RuntimeContext::from_env(&env).unwrap();
     let store = ExecutionStore::open(&ctx.paths, &project);
     let mailbox = Mailbox::in_context(&ctx, "w1");
@@ -266,4 +274,110 @@ fn a_resume_whose_record_vanished_is_refused() {
     );
     assert!(w.store.read().unwrap().is_empty());
     assert!(w.pane_calls().is_empty());
+}
+
+#[test]
+fn mut_01_every_brief_field_carries_its_value_from_the_spawn() {
+    let w = world_with(&[
+        ("HORCH_TEAMMATES_DIR", "/roster"),
+        ("HORCH_LEDGER_DB", "/ledger/horch.db"),
+        ("HORCH_CLAUDE_BIN", "/bin/claude-x"),
+        ("HORCH_CODEX_BIN", "/bin/codex-x"),
+        ("HORCH_PI_BIN", "/bin/pi-x"),
+        ("HORCH_BACKEND", "hc"),
+    ]);
+    let mut plan = fresh("exec-1");
+    plan.execution.workdir = Some("/work/alpha/wt".into());
+    plan.report_to = ReportTarget::None;
+    plan.controller = Some("ctl-1".into());
+    let launch = plan.launch.clone();
+    assert!(!launch.teammate.persona.is_empty());
+    let tile = |_: &str, _: TilingMode| {};
+    let service = ExecutionService {
+        ctx: &w.ctx,
+        store: &w.store,
+        workspace: &w.fake,
+        mailbox: &w.mailbox,
+        tile: &tile,
+        open_pane: None,
+        ledger_worker: Some("worker-7"),
+    };
+    service.spawn(plan, Some("sonnet-9")).unwrap();
+
+    let brief = w.mailbox.read_brief("sonnet-9").unwrap();
+    let state = w._tmp.path().join("state");
+    let project = w.ctx.paths.project().unwrap();
+    let same_resolved = serde_json::to_value(&brief.resolved).unwrap()
+        == serde_json::to_value(&launch.teammate).unwrap();
+    let rows = [
+        ("schema", brief.schema == SCHEMA),
+        ("role", brief.role == "sonnet-9"),
+        ("teammate", brief.teammate == launch.teammate.name),
+        ("agent", brief.agent == launch.teammate.agent.as_str()),
+        ("model", brief.model == launch.model),
+        ("record_id", brief.record_id == "exec-1"),
+        ("session_id", brief.session == launch.session),
+        ("resume", brief.session == launch.session),
+        ("task", brief.task == "build"),
+        ("project_dir", Path::new(&brief.project_dir) == project),
+        (
+            "state_dir",
+            brief.state_dir.as_deref().map(Path::new) == Some(&state),
+        ),
+        (
+            "claude_bin",
+            brief.claude_bin.as_deref() == Some("/bin/claude-x"),
+        ),
+        (
+            "codex_bin",
+            brief.codex_bin.as_deref() == Some("/bin/codex-x"),
+        ),
+        ("resolved", same_resolved),
+        (
+            "persona",
+            brief.persona.as_deref() == Some(launch.teammate.persona.as_str()),
+        ),
+        (
+            "teammates_dir",
+            brief.teammates_dir.as_deref() == Some("/roster"),
+        ),
+        (
+            "workdir",
+            brief.workdir.as_deref() == Some("/work/alpha/wt"),
+        ),
+        (
+            "bin_overrides",
+            brief.bin_overrides.pi.as_deref() == Some(Path::new("/bin/pi-x")),
+        ),
+        ("report_to", brief.report_to == ReportTarget::None),
+        ("worker_id", brief.worker_id.as_deref() == Some("worker-7")),
+        (
+            "ledger_db",
+            brief.ledger_db.as_deref() == Some("/ledger/horch.db"),
+        ),
+        ("controller", brief.controller.as_deref() == Some("ctl-1")),
+        ("backend", brief.backend == Backend::Hc),
+    ];
+    let lost: Vec<&str> = rows.iter().filter(|(_, ok)| !ok).map(|(f, _)| *f).collect();
+    assert!(
+        lost.is_empty(),
+        "the written brief lost or changed: {lost:?}"
+    );
+
+    let written = serde_json::to_value(&brief).unwrap();
+    let unchecked: Vec<&String> = written
+        .as_object()
+        .unwrap()
+        .keys()
+        .filter(|key| !rows.iter().any(|(f, _)| f == key))
+        .collect();
+    assert!(
+        unchecked.is_empty(),
+        "brief fields without a row: {unchecked:?}"
+    );
+    assert_eq!(
+        written.as_object().unwrap().len(),
+        rows.len(),
+        "a row names no brief field"
+    );
 }
