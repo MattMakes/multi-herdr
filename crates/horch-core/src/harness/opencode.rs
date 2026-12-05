@@ -21,16 +21,21 @@ pub(crate) fn find_sessions(
     project_dir: &str,
     since: SystemTime,
 ) -> Vec<SessionCandidate> {
-    let output = Command::new(bin)
-        .args(["session", "list", "--format", "json"])
-        .current_dir(project_dir)
-        .output();
+    let output = session_list(bin, project_dir).output();
     match output {
         Ok(o) if o.status.success() => {
             parse_sessions(&String::from_utf8_lossy(&o.stdout), project_dir, since)
         }
         _ => Vec::new(),
     }
+}
+
+fn session_list(bin: &Path, project_dir: &str) -> Command {
+    let mut cmd = Command::new(bin);
+    cmd.args(["session", "list", "--format", "json"])
+        .current_dir(project_dir);
+    crate::runtime::process::scrub_child_env(&mut cmd);
+    cmd
 }
 
 pub fn parse_sessions(json: &str, project_dir: &str, since: SystemTime) -> Vec<SessionCandidate> {
@@ -486,6 +491,15 @@ mod tests {
         );
         assert!(with_config_defaults(Some("[]"), &t).is_err());
         assert!(with_config_defaults(Some("oops"), &t).is_err());
+    }
+
+    #[test]
+    fn mut_09_the_opencode_session_list_removes_the_anthropic_key() {
+        let cmd = session_list(Path::new("opencode"), "/tmp");
+        let removed = cmd
+            .get_envs()
+            .any(|(k, v)| k == "ANTHROPIC_API_KEY" && v.is_none());
+        assert!(removed, "{:?}", cmd.get_envs().collect::<Vec<_>>());
     }
 
     #[test]

@@ -11,6 +11,9 @@
   a worker pane without a readable brief is refused with a message that names
   its role. The orchestrator pane, and panes that `horch register` named
   without a spawn, spawn as before.
+- Fix: horch no longer passes `ANTHROPIC_API_KEY` to 2 harness commands that
+  kept it: `opencode session list`, which finds the session of an OpenCode
+  worker, and `codex queue`, which delivers a message to a Codex worker.
 
 ## v0.5.12 - 2026-12-06
 
