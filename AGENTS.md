@@ -148,6 +148,17 @@ A file in one of these folders is read by the build or by a test. Put their rule
 
 When the user requests a durable behavior change, record it here or in the relevant child AGENTS.md
 
+### A check or a doc line describes the project as it is now
+
+A tool check, a constant, a test that pins a list, or a line in a doc says what is true today. It is not an order to keep it true. The operator's request and the contracts in the AGENTS.md chain are the orders.
+
+- The request asks for the change (its primary intent): make the change, and update each check, test and doc that described the old state. Do not narrow the request to fit the old state
+- The change would be a side effect that the request did not ask for: stop and ask the operator first. If you cannot tell which case it is, ask
+- Nothing in the request touches the fact: keep to it
+- First look for a way to do what was asked that leaves the fact as it is
+- Never report your own narrowing as a limit. Say "I chose", not "the tool refuses"
+- A check that refuses on purpose gives its reason in the message, so that the reader can tell a decision from an accident
+
 ## Child KEYS Index
 
 - [crates/horch-core/AGENTS.md](crates/horch-core/AGENTS.md) — The domain: roster, harnesses, routing, executions, messaging, workspace, telemetry and the task ledger.

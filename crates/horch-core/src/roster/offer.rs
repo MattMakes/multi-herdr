@@ -51,7 +51,7 @@ impl ProjectFacts {
 }
 
 pub fn offered_in(t: &Teammate, facts: Option<&ProjectFacts>) -> bool {
-    if t.hidden {
+    if !t.offered {
         return false;
     }
     match facts {
@@ -179,11 +179,11 @@ mod tests {
     #[test]
     fn no_facts_offers_everything_and_hidden_is_never_offered() {
         assert!(offered_in(&domain(&["*.uproject"]), None));
-        let hidden = Teammate {
-            hidden: true,
+        let not_offered = Teammate {
+            offered: false,
             ..domain(&[])
         };
-        assert!(!offered_in(&hidden, None));
+        assert!(!offered_in(&not_offered, None));
     }
 
     fn csharp_builder() -> Teammate {

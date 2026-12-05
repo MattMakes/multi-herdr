@@ -1,12 +1,12 @@
 ---
 name: orchestrator-codex
 brief_description: "Fleet orchestrator. fleet_write: project/.git writes + network; other paths sandboxed. plan: read-only."
-hidden: true
+offered: false
 base: fleet-orchestrator
 agent: codex
 phase: plan
-skills: [orchestrate, ship-run]
-available_skills: [game-overhaul-brief, make-videos]
+skills: [orchestrate, ship-run, grill]
+available_skills: [decision-options, game-overhaul-brief, make-videos]
 model: gpt-6-astra
 effort: medium
 compact_at: 300000

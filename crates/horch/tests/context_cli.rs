@@ -671,7 +671,7 @@ fn ctx_21_compact_at_sets_base() {
     std::fs::write(
         dir.join("low-base.md"),
         "---\nname: low-base\nbrief_description: a teammate with its own watch base\n\
-         hidden: true\nbase: fleet-worker\nagent: claude\nmodel: opus\ncompact_at: 60000\n---\nbody\n",
+         offered: false\nbase: fleet-worker\nagent: claude\nmodel: opus\ncompact_at: 60000\n---\nbody\n",
     )
     .unwrap();
     w.add_record(record("rec-low", "low-1", "claude", "low-base", SMALL));
@@ -724,14 +724,14 @@ fn ctx_21_substituted_launch_takes_the_fallback_compact_at() {
     std::fs::write(
         dir.join("high-base.md"),
         "---\nname: high-base\nbrief_description: the requested teammate\n\
-         hidden: true\nbase: fleet-worker\nagent: claude\nmodel: opus\ncompact_at: 300000\n\
+         offered: false\nbase: fleet-worker\nagent: claude\nmodel: opus\ncompact_at: 300000\n\
          fallbacks: [low-base]\n---\nbody\n",
     )
     .unwrap();
     std::fs::write(
         dir.join("low-base.md"),
         "---\nname: low-base\nbrief_description: the fallback that ran\n\
-         hidden: true\nbase: fleet-worker\nagent: claude\nmodel: sonnet\ncompact_at: 60000\n---\nbody\n",
+         offered: false\nbase: fleet-worker\nagent: claude\nmodel: sonnet\ncompact_at: 60000\n---\nbody\n",
     )
     .unwrap();
     let mut routed = record("rec-sub", "sub-1", "claude", "high-base", OVER);
@@ -772,7 +772,7 @@ fn ctx_21_windows_table_names_the_compact_at_source() {
     std::fs::write(
         dir.join("no-base.md"),
         "---\nname: no-base\nbrief_description: a teammate without a watch base\n\
-         hidden: true\nbase: fleet-worker\nagent: claude\nmodel: opus\n---\nbody\n",
+         offered: false\nbase: fleet-worker\nagent: claude\nmodel: opus\n---\nbody\n",
     )
     .unwrap();
     let windows = w.stdout(&["context", "--windows"], &[]);

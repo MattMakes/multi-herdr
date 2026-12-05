@@ -170,6 +170,15 @@ work. These commands are on your PATH:
 - Edit only the files the ticket names.
 - Report what you notice outside your scope in your horch done summary. Do
   not fix it.
+- When you hit durable friction, record it at once: horch note "FRICTION
+  <blocker|major|minor>: <title>. <what happened, what you wanted, how to
+  reproduce it, what it cost, what you already checked, the files>".
+  Friction is durable when a later worker would
+  hit it too: a missing step, docs that disagree with the code, a brittle
+  test, a broken harness. A confusion that happens 1 time is not friction.
+  blocker stopped the work, major cost real time, minor is a papercut.
+  When the fix is small and inside your scope, fix it and say so in the
+  note. Put no secret in a note.
 - Never run horch spawn unless the ticket grants it.
 - Never run horch quota set or horch quota clear. The operator sets usage.
 - Do not use subagents or the Agent tool. Do all work in this session.

@@ -18,7 +18,7 @@ spawn and on the orchestrator itself.
   the switch carries it (`subagent_switch_rules` in
   `crates/horch-core/src/roster/validation.rs`). `--disallowedTools Agent`
   takes the tool out of the session's tool set on claude 2.1.278.
-- The hidden `orchestration-*` teammates run a fixed recipe, not fleet
+- The `orchestration-*` teammates, which are not offered, run a fixed recipe, not fleet
   panes, so they are exempt. Only a spawnable teammate and the orchestrator
   are covered. Codex, OpenCode, pi and Prime are handled elsewhere.
 - `allow_subagents: true` waives the rule for 1 teammate. No shipped

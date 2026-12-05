@@ -1,9 +1,9 @@
 ---
 name: intake-auditor
-brief_description: Hidden skill-intake auditor. Started only by skill-importer.
+brief_description: The skill-intake auditor. Not offered; started only by skill-importer.
 # skill-importer spawns it by name through `intake spawn`; the orchestrator
 # never picks it (spec section 6.4, H-2).
-hidden: true
+offered: false
 base: report-worker
 agent: claude
 # Sanctioned #58: subscription auto-mode read-only pre-approval; see live-check results.

@@ -31,7 +31,7 @@ defaults:
 fn teammate_file(name: &str, agent: &str, base: Option<&str>, extra: &str) -> String {
     let base = base.map(|b| format!("base: {b}\n")).unwrap_or_default();
     format!(
-        "---\nname: {name}\nbrief_description: test teammate\nhidden: true\n{base}agent: {agent}\nmodel: m\n{extra}---\nbody\n"
+        "---\nname: {name}\nbrief_description: test teammate\noffered: false\n{base}agent: {agent}\nmodel: m\n{extra}---\nbody\n"
     )
 }
 

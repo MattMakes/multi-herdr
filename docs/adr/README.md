@@ -91,6 +91,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0058](0058-relay-channel-socket-io-is-bounded-by-one-deadline.md) Relay channel socket I/O is bounded by 1 deadline per request
 - [0059](0059-roster-check-refuses-settings-an-agent-cannot-honour.md) Roster check refuses teammate settings an agent cannot honour
 - [0060](0060-top-model-tiers-are-reserved-for-the-orchestrator-and-named-seats.md) Top model tiers are reserved for the orchestrator and named seats
+- [0197](0197-a-teammate-that-exists-and-a-teammate-that-is-offered-are-two-facts.md) A teammate that exists and a teammate that is offered are 2 facts
 
 ## Routing and runtime
 

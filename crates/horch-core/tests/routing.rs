@@ -225,7 +225,7 @@ fn arc_13_exclusion_reasons() {
     });
     with(&mut r, "smoke", |t| {
         t.name = "smoke-visible".into();
-        t.hidden = false;
+        t.offered = true;
     });
     with(&mut r, "opus", |t| {
         t.name = "asker".into();
@@ -248,7 +248,7 @@ fn arc_13_exclusion_reasons() {
     let asker = r.require("asker").unwrap().clone();
     let fb = eligible_fallbacks(&asker, &r, &ok);
     expect(&fb, "ghost", ExclusionReason::NotInRoster);
-    expect(&fb, "smoke", ExclusionReason::Hidden);
+    expect(&fb, "smoke", ExclusionReason::NotOffered);
     expect(&fb, "astra-worker", ExclusionReason::ReservedTier);
     expect(&fb, "opencode-pickle", ExclusionReason::TrainsOnInput);
     assert_eq!(verdict_of(&fb, "codex-sol").verdict, Verdict::Eligible);

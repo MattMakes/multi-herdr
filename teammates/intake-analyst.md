@@ -1,9 +1,9 @@
 ---
 name: intake-analyst
-brief_description: Hidden skill-intake analyst. Started only by skill-importer.
+brief_description: The skill-intake analyst. Not offered; started only by skill-importer.
 # skill-importer spawns it by name through `intake spawn`; the orchestrator
 # never picks it (spec section 6.4, H-2).
-hidden: true
+offered: false
 base: report-worker
 agent: claude
 # Sanctioned #58: subscription auto-mode read-only pre-approval; see live-check results.

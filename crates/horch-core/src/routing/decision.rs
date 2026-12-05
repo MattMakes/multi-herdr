@@ -77,7 +77,7 @@ pub fn merge(original: &Teammate, fallback: &Teammate) -> Teammate {
     m.available_skills = original.available_skills.clone();
     m.operator_skills = original.operator_skills.clone();
     m.generic = original.generic;
-    m.hidden = original.hidden;
+    m.offered = original.offered;
     m.first_instruction = original.first_instruction.clone();
     if fallback.agent == HarnessKind::Claude {
         m.system_prompt = original.system_prompt.clone();
@@ -485,7 +485,7 @@ mod tests {
         req.fallbacks
             .iter()
             .filter_map(|name| roster.get(name))
-            .filter(|f| !f.hidden && Roster::is_routable(f).is_ok() && !trains_on_input(f))
+            .filter(|f| f.offered && Roster::is_routable(f).is_ok() && !trains_on_input(f))
             .map(|f| {
                 let a = view.assess(f.agent.as_str(), f.model.as_deref().unwrap_or_default());
                 Candidate {
@@ -606,7 +606,7 @@ mod bal_tables {
         assert_eq!(m.persona, r.persona);
         assert_eq!(m.phase, r.phase);
         assert_eq!(m.skills, r.skills);
-        assert_eq!((m.generic, m.hidden), (r.generic, r.hidden));
+        assert_eq!((m.generic, m.offered), (r.generic, r.offered));
         assert_eq!(m.effort.as_deref(), Some("medium"));
         let mut xhigh_claude = r.clone();
         xhigh_claude.effort = Some("bogus".into());
@@ -658,7 +658,7 @@ mod bal_tables {
             .any(|p| p.contains("does not exist")));
         assert!(with("researcher", &["smoke"], &none)
             .iter()
-            .any(|p| p.contains("is hidden")));
+            .any(|p| p.contains("is not offered")));
         let reserved = |r: &mut Roster| {
             let mut a = r.require("codex-sol").unwrap().clone();
             a.name = "astra-worker".into();

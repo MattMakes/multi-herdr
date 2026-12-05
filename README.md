@@ -558,7 +558,7 @@ runs the same persona on Opus and prints `SUBSTITUTED:`. Install `agy` with
 `curl -fsSL https://antigravity.google/cli/install.sh | bash`; `horch doctor`
 prints that line when it is missing.
 
-The two orchestrators are teammate files too, and hidden from the roster:
+The two orchestrators are teammate files too, and not offered in the roster:
 `orchestrator` (Claude; Opus or Fable) and `orchestrator-codex` (Codex; Astra
 or Sol). The fleet flavor picks the file and passes the model. They share one
 briefing in `teammates/_base/fleet-orchestrator.md`, and each file holds only
