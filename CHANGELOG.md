@@ -4,6 +4,16 @@
 
 ## Unreleased
 
+- Fix: a spawned worker gets its persona. `horch spawn` puts the resolved
+  teammate into the worker's brief file, and the persona is not serialized
+  (`#[serde(skip)]` on `Teammate::persona`). So the supervisor read the teammate
+  back with an empty persona, and `{persona}` in the `fleet-worker` base
+  rendered as nothing: each worker ran without the text of its teammate file,
+  for built-in and project teammates. This was so from the first commit. The
+  supervisor now takes the persona from the roster entry of the same name.
+  The brief now carries the persona selected at spawn, with the roster lookup
+  as a fallback for older briefs.
+
 ## v0.5.10 - 2026-12-04
 
 - The watchdog sees the progress of an `antigravity` worker. horch finds the

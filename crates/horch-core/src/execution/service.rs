@@ -195,6 +195,7 @@ impl ExecutionService<'_> {
             claude_bin: None,
             codex_bin: None,
             resolved: Some(launch.teammate.clone()),
+            persona: Some(launch.teammate.persona.clone()),
             teammates_dir: text(ctx.bins.roster_override.as_deref()),
             workdir: text(e.workdir.as_deref()),
             bin_overrides: Default::default(),
