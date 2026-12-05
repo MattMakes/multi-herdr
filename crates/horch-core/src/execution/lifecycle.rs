@@ -2810,7 +2810,7 @@ mod tests {
                 entered.borrow_mut().clear();
                 let mut ctx = pane.ctx();
                 let mut worker = PaneWorker::new(&mut ctx, "smoke-1", &enter_dir);
-                worker.mailbox = Some(Mailbox::under(&pane.path("mail"), "w9"));
+                worker.mailbox = Some(Mailbox::under(pane.path("mail"), "w9"));
                 worker.path = Some(pane.path("no-bin").into_os_string());
                 let err = worker.launch(brief).err().unwrap();
                 assert!(format!("{err:#}").contains("horch"), "{err:#}");
@@ -2865,7 +2865,7 @@ mod tests {
                 let mut ctx = pane.ctx();
                 let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", &enter_dir);
                 worker.enter_context(&brief).unwrap();
-                worker.mailbox = Some(Mailbox::under(&pane.path("mail"), "w9"));
+                worker.mailbox = Some(Mailbox::under(pane.path("mail"), "w9"));
                 worker.path = Some(bin.clone().into_os_string());
                 worker.launched = true;
                 worker.agent_exited(&brief, Some(3)).unwrap();
