@@ -309,6 +309,48 @@ mod tests {
     }
 
     #[test]
+    fn mut_13_bin_overrides_win_over_claude_bin_and_codex_bin() {
+        let mut b = brief();
+        b.claude_bin = Some("/side/claude".into());
+        b.codex_bin = Some("/side/codex".into());
+        b.bin_overrides = BinOverrides {
+            claude: Some("/map/claude".into()),
+            codex: Some("/map/codex".into()),
+            ..BinOverrides::default()
+        };
+        let read = Brief::from_json(&serde_json::to_string(&b).unwrap()).unwrap();
+        for (how, got) in [
+            ("overrides", b.overrides()),
+            ("from_json", read.bin_overrides),
+        ] {
+            assert_eq!(
+                (got.claude, got.codex),
+                (
+                    Some(PathBuf::from("/map/claude")),
+                    Some(PathBuf::from("/map/codex"))
+                ),
+                "{how}"
+            );
+        }
+
+        b.bin_overrides = BinOverrides::default();
+        let read = Brief::from_json(&serde_json::to_string(&b).unwrap()).unwrap();
+        for (how, got) in [
+            ("overrides", b.overrides()),
+            ("from_json", read.bin_overrides),
+        ] {
+            assert_eq!(
+                (got.claude, got.codex),
+                (
+                    Some(PathBuf::from("/side/claude")),
+                    Some(PathBuf::from("/side/codex"))
+                ),
+                "{how} without a map"
+            );
+        }
+    }
+
+    #[test]
     fn hcb_02_brief_carries_the_backend() {
         let mut b = brief();
         assert_eq!(b.backend, crate::runtime::Backend::Herdr);
