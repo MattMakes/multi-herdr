@@ -17,6 +17,25 @@ pub(crate) fn conversations_cache(home: &Path) -> PathBuf {
     home.join(".gemini/antigravity-cli/cache/last_conversations.json")
 }
 
+pub(crate) fn transcript(home: &Path, conversation: &str) -> Option<PathBuf> {
+    let mut parts = Path::new(conversation).components();
+    let plain = matches!(
+        (parts.next(), parts.next()),
+        (Some(std::path::Component::Normal(_)), None)
+    );
+    if !plain {
+        return None;
+    }
+    let brain = std::fs::canonicalize(home.join(".gemini/antigravity-cli/brain")).ok()?;
+    let path = std::fs::canonicalize(
+        brain
+            .join(conversation)
+            .join(".system_generated/logs/transcript.jsonl"),
+    )
+    .ok()?;
+    (path.starts_with(brain) && path.is_file()).then_some(path)
+}
+
 pub fn parse_last_conversations(json: &str, workdir: &Path) -> Option<String> {
     let map = serde_json::from_str::<serde_json::Value>(json).ok()?;
     let workdir = Workdir::new(workdir);
@@ -256,6 +275,68 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn the_transcript_of_a_conversation_is_under_its_brain_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let logs = home
+            .path()
+            .join(".gemini/antigravity-cli/brain/c-1/.system_generated/logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        std::fs::write(logs.join("transcript.jsonl"), "{}\n").unwrap();
+        assert_eq!(
+            transcript(home.path(), "c-1"),
+            Some(std::fs::canonicalize(logs.join("transcript.jsonl")).unwrap())
+        );
+        for other in ["c-2", "", "..", "c-1/..", "/c-1"] {
+            assert_eq!(transcript(home.path(), other), None, "{other}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn conversation_symlink_outside_brain_is_rejected() {
+        let home = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let brain = home.path().join(".gemini/antigravity-cli/brain");
+        let logs = outside.path().join(".system_generated/logs");
+        std::fs::create_dir_all(&brain).unwrap();
+        std::fs::create_dir_all(&logs).unwrap();
+        std::fs::write(logs.join("transcript.jsonl"), "{}\n").unwrap();
+        std::os::unix::fs::symlink(outside.path(), brain.join("c-1")).unwrap();
+        assert_eq!(transcript(home.path(), "c-1"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn transcript_symlink_outside_brain_is_rejected() {
+        let home = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let logs = home
+            .path()
+            .join(".gemini/antigravity-cli/brain/c-1/.system_generated/logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        let target = outside.path().join("transcript.jsonl");
+        std::fs::write(&target, "{}\n").unwrap();
+        std::os::unix::fs::symlink(target, logs.join("transcript.jsonl")).unwrap();
+        assert_eq!(transcript(home.path(), "c-1"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn conversation_symlink_inside_brain_resolves() {
+        let home = tempfile::tempdir().unwrap();
+        let brain = home.path().join(".gemini/antigravity-cli/brain");
+        let logs = brain.join("c-2/.system_generated/logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        let target = logs.join("transcript.jsonl");
+        std::fs::write(&target, "{}\n").unwrap();
+        std::os::unix::fs::symlink(brain.join("c-2"), brain.join("c-1")).unwrap();
+        assert_eq!(
+            transcript(home.path(), "c-1"),
+            Some(std::fs::canonicalize(target).unwrap())
+        );
     }
 
     #[test]

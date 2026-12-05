@@ -24,8 +24,10 @@ never moves the default branch.
 - After `DELETE` removed the folder, the worktree's branch is deleted only
   when the trash ref, read back, holds the branch's commit. The branch is
   then a 2nd name of work that the trash ref keeps.
-- A checked-out branch must be the recorded branch. A clean detached HEAD is
-  also safe when a durable branch, remote or tag already reaches it.
+- `LAND` and `PR` need the checked-out branch to be the recorded branch.
+  `DELETE` and `ARCHIVE` also take a worktree on another branch: the ref holds
+  its HEAD, and both branches stay. A clean detached HEAD is also safe when a
+  durable branch, remote or tag already reaches it.
 - The operator's reply is parsed by code (`triage::reply::parse`), never by a
   model. It is the markdown table that `template` prints, with `Decision`
   filled in. Each row is matched to a triage row by ID, its `Worktree` cell
