@@ -735,6 +735,25 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn mut_09_a_harness_updater_never_sees_the_anthropic_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = UpdateFiles {
+            dir: dir.path().to_path_buf(),
+            name: "codex",
+        };
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "printf %s \"${ANTHROPIC_API_KEY-unset}\""])
+            .env("ANTHROPIC_API_KEY", "fake-key");
+        let ran = run_updater(cmd, Duration::from_secs(600), &files, crate::clock::now());
+        assert!(matches!(ran, Ran::Done));
+        assert_eq!(
+            std::fs::read_to_string(files.file("stdout.log")).unwrap(),
+            "unset"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn arc_33_concurrent_updates_run_the_updater_once_and_the_second_skips() {
         let fake = FakeUpdater::gated(20_000);
         let (tx, rx) = std::sync::mpsc::channel();
