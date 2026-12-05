@@ -14,6 +14,20 @@
   The brief now carries the persona selected at spawn, with the roster lookup
   as a fallback for older briefs.
 
+## v0.5.10 - 2026-12-04
+
+- The watchdog sees the progress of an `antigravity` worker. horch finds the
+  transcript of its conversation under `~/.gemini/antigravity-cli/brain/`, so
+  a growing transcript is a proxy check-in, and `horch doctor` no longer warns
+  that the watchdog cannot see the harness. `horch cost` reads the token
+  counts of agy sessions from the same file.
+## v0.5.9 - 2026-12-04
+
+- `horch worktree triage` now applies `DELETE` and `ARCHIVE` to a worktree
+  that is on another branch than its recorded one, or that has a detached
+  HEAD. The trash or archive ref holds the worktree's HEAD, and no branch is
+  deleted in the other-branch case.
+
 ## v0.5.8 - 2026-12-03
 
 - Fix: a Codex worker can finish its task. The `fleet_write` profile of a
