@@ -49,6 +49,18 @@ failure. Without them, a test that cannot find `git` (for example in
 (`crates/horch-e2e/tests/fakes.rs`) returns early and passes. Always set
 both on a development Mac.
 
+## Test threads in CI
+
+The CI `test` job sets `RUST_TEST_THREADS=16`. Most tests wait on child
+processes and timers, not on the CPU: with the libtest default of 1 thread
+per core, a 4-core Linux runner was about 72 % idle during the test run. With
+16 threads the same run takes about 25 % less time. 24 threads gave no
+further gain. `just test-linux` uses the same value in a 4-CPU container (see
+[live-checks/linux.md](live-checks/linux.md)).
+
+A test that needs a quiet machine to pass is a bug in the test. Do not lower
+the thread count to hide it.
+
 ## Run the gate when many gates run
 
 Ten full gates at once (load 40 on 18 cores) made each gate slow and flaky.
