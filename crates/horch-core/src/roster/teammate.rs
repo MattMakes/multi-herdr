@@ -364,3 +364,227 @@ impl Default for HarnessDefault {
         }
     }
 }
+
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::*;
+
+    pub(crate) fn every_field(
+        tag: &str,
+        on: bool,
+        agent: HarnessKind,
+        model: &str,
+        effort: &str,
+    ) -> Teammate {
+        let one = |what: &str| vec![format!("{tag}-{what}")];
+        let map = |what: &str| BTreeMap::from([(format!("{tag}-{what}"), one(what))]);
+        let json = |what: &str| {
+            serde_json::Map::from_iter([(format!("{tag}-{what}"), serde_json::Value::Bool(on))])
+        };
+        Teammate {
+            name: tag.to_string(),
+            brief_description: format!("{tag} description"),
+            generic: on,
+            hidden: on,
+            base: Some(format!("{tag}-base")),
+            agent,
+            model: Some(model.to_string()),
+            effort: Some(effort.to_string()),
+            subagent_model: Some(format!("{tag}-subagent")),
+            inherit_plugins: !on,
+            plugin_dirs: one("plugin-dir"),
+            skills: one("skill"),
+            available_skills: one("available"),
+            operator_skills: Some(OperatorSkills {
+                dir: format!("{tag}-operator-dir"),
+                names: one("operator"),
+            }),
+            phase: Some(if on {
+                Phase::Research
+            } else {
+                Phase::Validation
+            }),
+            permission_mode: Some(if on {
+                PermissionMode::Auto
+            } else {
+                PermissionMode::Manual
+            }),
+            tools: Some(one("tool")),
+            allowed_tools: one("allowed"),
+            disallowed_tools: one("disallowed"),
+            allow_subagents: on,
+            setting_sources: Some(one("source")),
+            disable_skills: on,
+            inherit_claudeai_skills: on,
+            disabled_skills: one("disabled"),
+            plugin_skills: map("plugin-skill"),
+            remote_control: on,
+            worker_channel: on,
+            settings: Some(format!("{tag}-settings.json")),
+            sandbox: Some(json("sandbox")),
+            horch_access: if on {
+                HorchAccess::Report
+            } else {
+                HorchAccess::Full
+            },
+            spawn_only: one("spawn"),
+            mcp_servers: Some(BTreeMap::from([(
+                format!("{tag}-mcp"),
+                serde_json::Value::Bool(on),
+            )])),
+            mcp_config_files: one("mcp-file"),
+            args: one("arg"),
+            env: BTreeMap::from([(format!("{tag}_ENV"), tag.to_string())]),
+            trains_on_input: on,
+            first_instruction: Some(format!("{tag} first instruction")),
+            system_prompt: Some(format!("{tag}-prompt")),
+            system_prompt_text: Some(format!("{tag} prompt text")),
+            fallbacks: one("fallback"),
+            offer_when: one("offer"),
+            skills_when: map("when"),
+            requires: vec![if on {
+                Requirement::Xcode
+            } else {
+                Requirement::Docker
+            }],
+            harness_defaults: vec![HarnessDefault {
+                harness: agent,
+                base: Some(format!("{tag}-default")),
+                env: BTreeMap::from([(format!("{tag}_DEFAULT"), tag.to_string())]),
+                args: one("default-arg"),
+                settings: Some(json("settings")),
+                config: Some(json("config")),
+                agent_settings: Some(json("agent-settings")),
+                force: Some(format!("{tag}-force")),
+            }],
+            compact_window: Some(if on { 100_000 } else { 200_000 }),
+            compact_at: Some(if on { 80_000 } else { 160_000 }),
+            persona: format!("{tag} persona"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::every_field;
+    use super::*;
+
+    #[test]
+    fn mut_14_a_json_round_trip_keeps_every_field_but_the_persona() {
+        let sent = every_field("sent", true, HarnessKind::Codex, "gpt-6.2-sol", "high");
+        let back: Teammate = serde_json::from_str(&serde_json::to_string(&sent).unwrap()).unwrap();
+        let Teammate {
+            name,
+            brief_description,
+            generic,
+            hidden,
+            base,
+            agent,
+            model,
+            effort,
+            subagent_model,
+            inherit_plugins,
+            plugin_dirs,
+            skills,
+            available_skills,
+            operator_skills,
+            phase,
+            permission_mode,
+            tools,
+            allowed_tools,
+            disallowed_tools,
+            allow_subagents,
+            setting_sources,
+            disable_skills,
+            inherit_claudeai_skills,
+            disabled_skills,
+            plugin_skills,
+            remote_control,
+            worker_channel,
+            settings,
+            sandbox,
+            horch_access,
+            spawn_only,
+            mcp_servers,
+            mcp_config_files,
+            args,
+            env,
+            trains_on_input,
+            first_instruction,
+            system_prompt,
+            system_prompt_text,
+            fallbacks,
+            offer_when,
+            skills_when,
+            requires,
+            harness_defaults,
+            compact_window,
+            compact_at,
+            persona,
+        } = &back;
+        let default = Teammate::default();
+        macro_rules! row {
+            ($field:ident) => {
+                (
+                    stringify!($field),
+                    *$field == sent.$field,
+                    sent.$field != default.$field,
+                )
+            };
+        }
+        let rows = [
+            row!(name),
+            row!(brief_description),
+            row!(generic),
+            row!(hidden),
+            row!(base),
+            row!(agent),
+            row!(model),
+            row!(effort),
+            row!(subagent_model),
+            row!(inherit_plugins),
+            row!(plugin_dirs),
+            row!(skills),
+            row!(available_skills),
+            row!(operator_skills),
+            row!(phase),
+            row!(permission_mode),
+            row!(tools),
+            row!(allowed_tools),
+            row!(disallowed_tools),
+            row!(allow_subagents),
+            row!(setting_sources),
+            row!(disable_skills),
+            row!(inherit_claudeai_skills),
+            row!(disabled_skills),
+            row!(plugin_skills),
+            row!(remote_control),
+            row!(worker_channel),
+            row!(settings),
+            row!(sandbox),
+            row!(horch_access),
+            row!(spawn_only),
+            row!(mcp_servers),
+            row!(mcp_config_files),
+            row!(args),
+            row!(env),
+            row!(trains_on_input),
+            row!(first_instruction),
+            row!(system_prompt),
+            row!(system_prompt_text),
+            row!(fallbacks),
+            row!(offer_when),
+            row!(skills_when),
+            row!(requires),
+            row!(harness_defaults),
+            row!(compact_window),
+            row!(compact_at),
+        ];
+        let defaulted: Vec<&str> = rows.iter().filter(|r| !r.2).map(|r| r.0).collect();
+        assert!(defaulted.is_empty(), "set to the default: {defaulted:?}");
+        let lost: Vec<&str> = rows.iter().filter(|r| !r.1).map(|r| r.0).collect();
+        assert!(lost.is_empty(), "lost in the JSON round trip: {lost:?}");
+        assert!(!sent.persona.is_empty());
+        assert_eq!(persona, "", "the persona does not cross JSON");
+    }
+}

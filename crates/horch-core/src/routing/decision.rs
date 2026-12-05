@@ -558,6 +558,7 @@ mod tests {
 mod bal_tables {
     use super::{decide, merge, Decision, GateFlags};
     use crate::harness::HarnessKind;
+    use crate::roster::teammate::testing::every_field;
     use crate::roster::validation::{fallback_problems, fallback_warnings, names_tool};
     use crate::roster::{Roster, Teammate};
     use crate::routing::eligible::trains_on_input;
@@ -639,6 +640,205 @@ mod bal_tables {
         let m = merge(&o, &t("sonnet"));
         assert_eq!(m.system_prompt, o.system_prompt);
         assert_eq!(m.system_prompt_text, o.system_prompt_text);
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Owner {
+        Requested,
+        Fallback,
+    }
+
+    fn requested() -> Teammate {
+        every_field("requested", true, HarnessKind::Codex, "gpt-6.2-sol", "high")
+    }
+
+    fn fallback(agent: HarnessKind, model: &str) -> Teammate {
+        every_field("fallback", false, agent, model, "low")
+    }
+
+    fn misplaced(only: Owner) -> Vec<String> {
+        use Owner::{Fallback, Requested};
+        let req = requested();
+        let fb = fallback(HarnessKind::Claude, "opus");
+        let m = merge(&req, &fb);
+        let Teammate {
+            name,
+            brief_description,
+            generic,
+            hidden,
+            base,
+            agent,
+            model,
+            effort,
+            subagent_model,
+            inherit_plugins,
+            plugin_dirs,
+            skills,
+            available_skills,
+            operator_skills,
+            phase,
+            permission_mode,
+            tools,
+            allowed_tools,
+            disallowed_tools,
+            allow_subagents,
+            setting_sources,
+            disable_skills,
+            inherit_claudeai_skills,
+            disabled_skills,
+            plugin_skills,
+            remote_control,
+            worker_channel,
+            settings,
+            sandbox,
+            horch_access,
+            spawn_only,
+            mcp_servers,
+            mcp_config_files,
+            args,
+            env,
+            trains_on_input,
+            first_instruction,
+            system_prompt,
+            system_prompt_text,
+            fallbacks,
+            offer_when,
+            skills_when,
+            requires,
+            harness_defaults,
+            compact_window,
+            compact_at,
+            persona,
+        } = &m;
+        macro_rules! row {
+            ($field:ident, $owner:expr) => {
+                (
+                    stringify!($field),
+                    $owner,
+                    *$field == req.$field,
+                    *$field == fb.$field,
+                    req.$field == fb.$field,
+                )
+            };
+        }
+        let rows = [
+            row!(name, Requested),
+            row!(brief_description, Requested),
+            row!(generic, Requested),
+            row!(hidden, Requested),
+            row!(base, Requested),
+            row!(agent, Fallback),
+            row!(model, Fallback),
+            row!(effort, Requested),
+            row!(subagent_model, Fallback),
+            row!(inherit_plugins, Fallback),
+            row!(plugin_dirs, Fallback),
+            row!(skills, Requested),
+            row!(available_skills, Requested),
+            row!(operator_skills, Requested),
+            row!(phase, Requested),
+            row!(permission_mode, Fallback),
+            row!(tools, Fallback),
+            row!(allowed_tools, Fallback),
+            row!(disallowed_tools, Fallback),
+            row!(allow_subagents, Fallback),
+            row!(setting_sources, Fallback),
+            row!(disable_skills, Fallback),
+            row!(inherit_claudeai_skills, Fallback),
+            row!(disabled_skills, Fallback),
+            row!(plugin_skills, Fallback),
+            row!(remote_control, Fallback),
+            row!(worker_channel, Fallback),
+            row!(settings, Fallback),
+            row!(sandbox, Fallback),
+            row!(horch_access, Fallback),
+            row!(spawn_only, Fallback),
+            row!(mcp_servers, Fallback),
+            row!(mcp_config_files, Fallback),
+            row!(args, Fallback),
+            row!(env, Fallback),
+            row!(trains_on_input, Fallback),
+            row!(first_instruction, Requested),
+            row!(system_prompt, Requested),
+            row!(system_prompt_text, Requested),
+            row!(fallbacks, Requested),
+            row!(offer_when, Fallback),
+            row!(skills_when, Fallback),
+            row!(requires, Fallback),
+            row!(harness_defaults, Fallback),
+            row!(compact_window, Fallback),
+            row!(compact_at, Fallback),
+            row!(persona, Requested),
+        ];
+        let same: Vec<&str> = rows.iter().filter(|r| r.4).map(|r| r.0).collect();
+        assert!(same.is_empty(), "the 2 inputs share: {same:?}");
+        rows.iter()
+            .filter(|(_, owner, ..)| *owner == only)
+            .filter(|(_, owner, from_req, from_fb, _)| match owner {
+                Requested => !from_req,
+                Fallback => !from_fb,
+            })
+            .map(|(field, owner, ..)| format!("{field} is not the {owner:?} value"))
+            .collect()
+    }
+
+    #[test]
+    fn mut_03_merge_takes_each_field_of_the_requested_teammate() {
+        let wrong = misplaced(Owner::Requested);
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    #[test]
+    fn mut_04_merge_takes_every_other_field_from_the_fallback() {
+        let wrong = misplaced(Owner::Fallback);
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    #[test]
+    fn mut_05_the_system_prompt_follows_the_requested_teammate_only_onto_claude() {
+        let req = requested();
+        let onto_claude = merge(&req, &fallback(HarnessKind::Claude, "opus"));
+        assert_eq!(
+            (onto_claude.system_prompt, onto_claude.system_prompt_text),
+            (req.system_prompt.clone(), req.system_prompt_text.clone()),
+            "onto claude"
+        );
+        for agent in [HarnessKind::Codex, HarnessKind::Pi] {
+            let fb = fallback(agent, "fallback-model");
+            assert!(fb.system_prompt.is_some() && fb.system_prompt_text.is_some());
+            let m = merge(&req, &fb);
+            assert_eq!(
+                (m.system_prompt, m.system_prompt_text),
+                (None, None),
+                "onto {agent}"
+            );
+        }
+    }
+
+    #[test]
+    fn mut_06_the_effort_is_the_requested_one_only_where_the_fallback_takes_it() {
+        let fb = fallback(HarnessKind::Claude, "opus");
+        let with = |effort: Option<&str>| {
+            let mut req = requested();
+            req.effort = effort.map(str::to_string);
+            merge(&req, &fb).effort
+        };
+        let cases = [
+            ("valid on the fallback", Some("high"), Some("high")),
+            ("a codex level that claude lacks", Some("none"), Some("low")),
+            ("no level of any harness", Some("bogus"), Some("low")),
+            ("none requested", None, Some("low")),
+        ];
+        for (case, requested, want) in cases {
+            assert_eq!(with(requested).as_deref(), want, "{case}");
+        }
+        let mut no_effort_model = fb.clone();
+        no_effort_model.model = Some("haiku".into());
+        assert_eq!(
+            merge(&requested(), &no_effort_model).effort.as_deref(),
+            Some("low"),
+            "a fallback model with no effort setting"
+        );
     }
 
     #[test]
