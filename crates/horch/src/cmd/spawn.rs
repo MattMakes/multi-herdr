@@ -319,9 +319,9 @@ pub fn spawn(ctx: &RuntimeContext, args: SpawnArgs) -> Result<String> {
     }
     let ctx = &resolved;
     let seat = seat(ctx);
-    let caller = seat.as_ref().and_then(|s| caller(ctx, s));
+    let caller = seat.as_ref().map(|s| caller(ctx, s)).transpose();
     let mut attempt = Attempt::start(ctx, &args, seat.is_some(), started);
-    let result = spawn_as(ctx, args, caller, &mut attempt);
+    let result = caller.and_then(|caller| spawn_as(ctx, args, caller.flatten(), &mut attempt));
     if let Some(attempt) = attempt {
         attempt.record(ctx, &result);
     }
@@ -698,20 +698,75 @@ fn seat(ctx: &RuntimeContext) -> Option<Seat> {
     Some(Seat { role, mailbox })
 }
 
-fn caller(ctx: &RuntimeContext, seat: &Seat) -> Option<Caller> {
+fn caller(ctx: &RuntimeContext, seat: &Seat) -> Result<Option<Caller>> {
     let role = seat.role.clone();
-    let brief = seat.mailbox.read_brief(&role).ok()?;
+    let brief = match seat.mailbox.read_brief(&role) {
+        Ok(brief) => brief,
+        Err(_) if !runs_as_worker(ctx, seat)? => return Ok(None),
+        Err(e) => bail!(SpawnRefused::new(format!(
+            "horch spawn refused: {role} is a worker pane, and its brief cannot be read, so \
+             its spawn_only and sandbox limits are unknown ({e:#}). Ask the orchestrator to \
+             spawn the worker you need."
+        ))),
+    };
+    let teammate = match brief.resolved {
+        Some(teammate) => teammate,
+        None => roster_entry(ctx, &role, &brief.teammate, brief.teammates_dir.as_deref())?,
+    };
     let agent = brief
         .worker_id
         .as_deref()
         .and_then(|w| recorded_agent(ctx, w));
-    Some(Caller {
+    Ok(Some(Caller {
         role,
-        teammate: brief.resolved?,
+        teammate,
         teammates_dir: brief.teammates_dir,
         worker_id: brief.worker_id,
         agent,
-    })
+    }))
+}
+
+fn runs_as_worker(ctx: &RuntimeContext, seat: &Seat) -> Result<bool> {
+    if seat.role == "orchestrator" {
+        return Ok(false);
+    }
+    if seat.mailbox.has_brief(&seat.role) {
+        return Ok(true);
+    }
+    let workspace = seat.mailbox.workspace_id();
+    let live = ExecutionStore::open_in(ctx)
+        .and_then(|store| store.live())
+        .with_context(|| {
+            format!(
+                "horch spawn refused: {} has no brief, and the execution store that tells a \
+                 worker pane from another pane cannot be read",
+                seat.role
+            )
+        })?;
+    Ok(live
+        .iter()
+        .any(|r| r.role == seat.role && r.workspace_id.as_deref() == Some(workspace)))
+}
+
+fn roster_entry(
+    ctx: &RuntimeContext,
+    role: &str,
+    name: &str,
+    teammates_dir: Option<&str>,
+) -> Result<Teammate> {
+    let refused = |why: String| {
+        SpawnRefused::new(format!(
+            "horch spawn refused: the brief of {role} has no resolved teammate, and {why}, so \
+             its spawn_only and sandbox limits are unknown. Ask the orchestrator to spawn the \
+             worker you need."
+        ))
+    };
+    let roster = super::load_roster_unwarned(ctx, teammates_dir)
+        .map_err(|e| refused(format!("the roster cannot be read ({e:#})")))?;
+    match roster.get(name) {
+        Some(teammate) => Ok(teammate.clone()),
+        None => Err(refused(format!("the roster has no teammate '{name}'")).into()),
+    }
 }
 
 fn sandboxed(caller: Option<&Caller>) -> bool {
@@ -1404,7 +1459,7 @@ mod tests {
             })
             .unwrap();
         let c = seat(&ctx)
-            .and_then(|s| caller(&ctx, &s))
+            .and_then(|s| caller(&ctx, &s).unwrap())
             .expect("the hc pane resolves its caller");
         assert_eq!(c.role, "skill-importer-1");
         assert_eq!(c.worker_id.as_deref(), Some("w-ctl"));
@@ -1683,40 +1738,129 @@ mod tests {
         }
     }
 
+    fn unlimited(c: Option<&Caller>) -> bool {
+        matches!(
+            spawn_only_check(c, &args(Some("opus"), None), None, &outside_tree()),
+            Ok(None)
+        ) && !sandboxed(c)
+    }
+
+    fn refusal(r: Result<Option<Caller>>) -> String {
+        let e = r.err().expect("refused");
+        assert!(e.downcast_ref::<SpawnRefused>().is_some(), "{e:#}");
+        e.to_string()
+    }
+
+    fn live_record(ctx: &RuntimeContext, role: &str, kind: &str, workspace: &str) {
+        let mut record = Record {
+            record_id: format!("r-{role}-{workspace}"),
+            role: role.into(),
+            kind: kind.into(),
+            workspace_id: Some(workspace.into()),
+            ..Record::default()
+        };
+        record.set_state(horch_core::execution::ExecutionStatus::Running);
+        ExecutionStore::open_in(ctx)
+            .unwrap()
+            .insert(record)
+            .unwrap();
+    }
+
     #[test]
-    fn mut_08_a_worker_pane_without_a_resolved_teammate_spawns_without_limits_today() {
+    fn mut_08_a_worker_pane_whose_brief_cannot_be_read_is_refused() {
         let w = worker_seat("skill-importer-1");
         let path = w.seat.mailbox.dir().join("skill-importer-1.brief.json");
-        let unlimited = |c: Option<&Caller>| {
-            matches!(
-                spawn_only_check(c, &args(Some("opus"), None), None, &outside_tree()),
-                Ok(None)
-            ) && !sandboxed(c)
-        };
-
         std::fs::write(&path, "{ not a brief").unwrap();
-        let c = caller(&w.ctx, &w.seat);
-        assert!(c.is_none() && unlimited(c.as_ref()), "an unreadable brief");
+        let err = refusal(caller(&w.ctx, &w.seat));
+        assert!(
+            err.starts_with(
+                "horch spawn refused: skill-importer-1 is a worker pane, and its brief cannot \
+                 be read, so its spawn_only and sandbox limits are unknown ("
+            ),
+            "{err}"
+        );
+    }
 
-        w.seat.mailbox.write_brief(&importer_brief(None)).unwrap();
-        let c = caller(&w.ctx, &w.seat);
-        assert!(c.is_none() && unlimited(c.as_ref()), "no resolved teammate");
+    #[test]
+    fn mut_08_a_worker_pane_whose_brief_is_gone_is_refused() {
+        let w = worker_seat("skill-importer-1");
+        assert_eq!(
+            caller(&w.ctx, &w.seat).unwrap().map(|c| c.role),
+            None,
+            "a pane that horch register named, with no spawn behind it"
+        );
+        live_record(&w.ctx, "skill-importer-1", "worker", "w2");
+        assert_eq!(
+            caller(&w.ctx, &w.seat).unwrap().map(|c| c.role),
+            None,
+            "a worker of that name in another workspace"
+        );
+        live_record(&w.ctx, "skill-importer-1", "worker", "w1");
+        let err = refusal(caller(&w.ctx, &w.seat));
+        assert!(
+            err.starts_with("horch spawn refused: skill-importer-1 is a worker pane"),
+            "{err}"
+        );
+    }
 
+    #[test]
+    fn mut_08_a_brief_without_a_resolved_teammate_takes_the_limits_of_its_roster_entry() {
+        let w = worker_seat("skill-importer-1");
         let roster_entry = Roster::builtin()
             .unwrap()
             .require("skill-importer")
             .unwrap()
             .clone();
         assert!(!roster_entry.spawn_only.is_empty() && roster_entry.sandbox.is_some());
+
+        w.seat.mailbox.write_brief(&importer_brief(None)).unwrap();
+        let c = caller(&w.ctx, &w.seat).unwrap().expect("a caller");
+        assert_eq!(c.teammate, roster_entry);
+        assert!(!unlimited(Some(&c)) && sandboxed(Some(&c)));
+
+        let dir = w._tmp.path().join("brief-roster");
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../teammates/skill-importer.md"),
+        )
+        .unwrap()
+        .replace("spawn_only: [", "spawn_only: [opus, ");
+        std::fs::write(dir.join("skill-importer.md"), text).unwrap();
+        let mut brief = importer_brief(None);
+        brief.teammates_dir = Some(dir.to_string_lossy().into_owned());
+        w.seat.mailbox.write_brief(&brief).unwrap();
+        let c = caller(&w.ctx, &w.seat).unwrap().expect("a caller");
+        assert_eq!(c.teammate.spawn_only[0], "opus", "the roster of the brief");
+
+        let mut ghost = importer_brief(None);
+        ghost.teammate = "ghost".into();
+        w.seat.mailbox.write_brief(&ghost).unwrap();
+        let err = refusal(caller(&w.ctx, &w.seat));
+        assert!(
+            err.starts_with(
+                "horch spawn refused: the brief of skill-importer-1 has no resolved teammate, \
+                 and the roster has no teammate 'ghost'"
+            ),
+            "{err}"
+        );
+
         w.seat
             .mailbox
             .write_brief(&importer_brief(Some(roster_entry)))
             .unwrap();
-        let c = caller(&w.ctx, &w.seat);
+        let c = caller(&w.ctx, &w.seat).unwrap();
         assert!(
             !unlimited(c.as_ref()),
             "a resolved teammate keeps its limits"
         );
+    }
+
+    #[test]
+    fn mut_08_the_orchestrator_pane_has_no_brief_and_no_limits() {
+        let w = worker_seat("orchestrator");
+        live_record(&w.ctx, "orchestrator", "orchestrator", "w1");
+        let c = caller(&w.ctx, &w.seat).unwrap();
+        assert!(c.is_none() && unlimited(c.as_ref()));
     }
 
     #[test]
@@ -1933,7 +2077,7 @@ mod tests {
                 Err(e) => println!("pane_get: {e:#}"),
             }
         }
-        let caller = seat(&ctx).and_then(|s| caller(&ctx, &s));
+        let caller = seat(&ctx).and_then(|s| caller(&ctx, &s).unwrap());
         println!(
             "caller: role={:?} worker_id={:?} agent={:?}",
             caller.as_ref().map(|c| c.role.clone()),
