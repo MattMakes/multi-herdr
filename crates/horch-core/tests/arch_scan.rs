@@ -660,3 +660,198 @@ fn arc_88_children_are_scrubbed_in_one_place() {
         found.join("\n")
     );
 }
+
+const SKIPPED_TEXT_READERS: &[(&str, &str, &str)] = &[
+    (
+        "horch-core/roster/parser.rs",
+        "Teammate",
+        "parse_teammate reads YAML frontmatter and sets persona from the body of the file",
+    ),
+    (
+        "horch-core/roster/parser.rs",
+        "Base",
+        "parse_base reads YAML frontmatter and sets body from the body of the file",
+    ),
+    (
+        "horch-core/messaging/brief.rs",
+        "Brief",
+        "Brief::from_json reads resolved: Option<Teammate>; its persona is lost on main, and PR #469 adds Brief::persona to carry it",
+    ),
+];
+
+fn names_word(line: &str, word: &str) -> bool {
+    let is_ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    line.match_indices(word).any(|(at, _)| {
+        let before = line[..at].chars().next_back();
+        let after = line[at + word.len()..].chars().next();
+        !before.is_some_and(is_ident) && !after.is_some_and(is_ident)
+    })
+}
+
+fn type_name(line: &str) -> Option<String> {
+    let rest = line.trim_start().trim_start_matches("pub(crate) ");
+    let rest = rest.trim_start_matches("pub ");
+    let rest = rest
+        .strip_prefix("struct ")
+        .or_else(|| rest.strip_prefix("enum "))?;
+    let end = rest
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .unwrap_or(rest.len());
+    Some(rest[..end].to_string())
+}
+
+fn deserialized_bodies(lines: &[(usize, String)]) -> Vec<(String, Vec<String>)> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let derive = &lines[i].1;
+        i += 1;
+        if !(derive.trim_start().starts_with("#[derive(") && names_word(derive, "Deserialize")) {
+            continue;
+        }
+        while i < lines.len() && lines[i].1.trim_start().starts_with("#[") {
+            i += 1;
+        }
+        let Some(name) = lines.get(i).and_then(|(_, l)| type_name(l)) else {
+            continue;
+        };
+        let indent = lines[i].1.len() - lines[i].1.trim_start().len();
+        let mut body = vec![lines[i].1.clone()];
+        i += 1;
+        while i < lines.len() && !lines[i - 1].1.trim_end().ends_with(';') {
+            let line = &lines[i].1;
+            body.push(line.clone());
+            i += 1;
+            if line.trim() == "}" && line.len() - line.trim_start().len() == indent {
+                break;
+            }
+        }
+        out.push((name, body));
+    }
+    out
+}
+
+fn skipped_text_reads(sources: &[(String, Vec<(usize, String)>)]) -> Vec<(String, String, usize)> {
+    let mut carriers = vec!["Teammate".to_string(), "Base".to_string()];
+    loop {
+        let before = carriers.len();
+        for (_, lines) in sources {
+            for (name, body) in deserialized_bodies(lines) {
+                let carries = body[1..]
+                    .iter()
+                    .any(|l| carriers.iter().any(|c| names_word(l, c)));
+                if carries && !carriers.contains(&name) {
+                    carriers.push(name);
+                }
+            }
+        }
+        if carriers.len() == before {
+            break;
+        }
+    }
+    let reads = [
+        "from_str",
+        "from_value",
+        "from_slice",
+        "from_reader",
+        "deserialize(",
+    ];
+    let mut found = Vec::new();
+    for (file, lines) in sources {
+        for (k, (n, line)) in lines.iter().enumerate() {
+            if !reads.iter().any(|r| line.contains(r)) {
+                continue;
+            }
+            let opens = |l: &str| {
+                let l = l.trim_end();
+                l.ends_with([';', '}']) || (l.ends_with('{') && !names_word(l, "fn"))
+            };
+            let mut start = k;
+            while start > 0 && k - start < 3 && !opens(&lines[start - 1].1) {
+                start -= 1;
+            }
+            let statement: Vec<&str> = lines[start..=k].iter().map(|(_, l)| l.as_str()).collect();
+            for carrier in &carriers {
+                if statement.iter().any(|l| names_word(l, carrier)) {
+                    found.push((file.clone(), carrier.clone(), *n));
+                }
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn mut_15_only_listed_code_reads_a_teammate_or_a_base_with_serde() {
+    let mut sources = Vec::new();
+    for krate in ["horch-core", "horch"] {
+        let root = crate_src(krate);
+        let mut files = Vec::new();
+        rust_files(&root, &mut files);
+        for path in files {
+            let file = format!("{krate}/{}", relative(&path, &root));
+            sources.push((file, code_lines(&path)));
+        }
+    }
+    assert!(sources.len() > 100, "scanned only {} files", sources.len());
+    let found = skipped_text_reads(&sources);
+    let unlisted: Vec<String> = found
+        .iter()
+        .filter(|(file, carrier, _)| {
+            !SKIPPED_TEXT_READERS
+                .iter()
+                .any(|(f, c, _)| f == file && c == carrier)
+        })
+        .map(|(file, carrier, n)| format!("{file}:{n} reads {carrier}"))
+        .collect();
+    assert!(
+        unlisted.is_empty(),
+        "a Teammate or Base read with serde loses its #[serde(skip)] text; list it in \
+         SKIPPED_TEXT_READERS with how it gets the text back:\n{}",
+        unlisted.join("\n")
+    );
+    for (file, carrier, how) in SKIPPED_TEXT_READERS {
+        assert!(
+            found.iter().any(|(f, c, _)| f == file && c == carrier),
+            "{file} no longer reads {carrier} ({how}); remove it from the list"
+        );
+    }
+}
+
+#[test]
+fn mut_15_the_scan_follows_a_deserialized_type_that_holds_a_teammate() {
+    let lines = |text: &str| -> Vec<(usize, String)> {
+        text.lines()
+            .enumerate()
+            .map(|(i, l)| (i + 1, l.to_string()))
+            .collect()
+    };
+    let sources = vec![
+        (
+            "a.rs".to_string(),
+            lines(
+                "#[derive(Debug, Deserialize)]\n#[serde(default)]\npub struct Outer {\n    inner: Vec<Inner>,\n}\n\
+                 #[derive(Deserialize)]\nstruct Inner {\n    t: Option<Teammate>,\n}\n\
+                 #[derive(Deserialize)]\nstruct Plain {\n    teammate: String,\n    base_dir: String,\n}\n",
+            ),
+        ),
+        (
+            "b.rs".to_string(),
+            lines(
+                "let o: Outer = serde_json::from_str(raw)?;\nlet p: Plain = serde_json::from_str(raw)?;\n\
+                 let t =\n    serde_json::from_value::<Teammate>(v);\nlet b = Vec::<Base>::new();\n\
+                 fn load(raw: &str) -> Option<Inner> {\n    serde_json::from_str(raw).ok()\n}\n\
+                 if ok {\n    serde_json::from_str::<Plain>(raw)\n}\n",
+            ),
+        ),
+    ];
+    let found = skipped_text_reads(&sources);
+    assert_eq!(
+        found,
+        vec![
+            ("b.rs".to_string(), "Outer".to_string(), 1),
+            ("b.rs".to_string(), "Teammate".to_string(), 4),
+            ("b.rs".to_string(), "Inner".to_string(), 7),
+        ]
+    );
+}
