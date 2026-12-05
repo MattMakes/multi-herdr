@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v0.5.11 - 2026-12-05
+
 - Fix: a spawned worker gets its persona. `horch spawn` puts the resolved
   teammate into the worker's brief file, and the persona is not serialized
   (`#[serde(skip)]` on `Teammate::persona`). So the supervisor read the teammate
