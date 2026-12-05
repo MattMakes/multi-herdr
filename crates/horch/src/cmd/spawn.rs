@@ -1525,6 +1525,201 @@ mod tests {
     }
 
     #[test]
+    fn mut_07_each_spawn_only_refusal_is_reached_alone() {
+        let brief_text = "Read and follow /x/brief.md exactly.";
+        let with_task = |mut a: SpawnArgs| {
+            a.task = brief_text.into();
+            a
+        };
+        let dir = Some("/repo/teammates");
+        let refuse = |c: &Caller, a: &SpawnArgs, dir: Option<&str>, procs: &Procs| {
+            spawn_only_check(Some(c), a, dir, procs)
+                .err()
+                .map(|e| e.to_string())
+        };
+        type Row<'a> = (
+            &'a str,
+            Caller,
+            SpawnArgs,
+            Option<&'a str>,
+            SpawnArgs,
+            Procs<'a>,
+            String,
+        );
+        let rows: [Row; 5] = [
+            (
+                "--resume",
+                importer(&["intake-*"]),
+                args(Some("intake-auditor"), Some("s-1")),
+                dir,
+                args(Some("intake-auditor"), None),
+                outside_tree(),
+                "horch spawn refused: skill-importer-1 (teammate skill-importer) has \
+                 spawn_only [intake-*], so --resume is refused"
+                    .into(),
+            ),
+            (
+                "HORCH_TEAMMATES_DIR",
+                importer(&["intake-*"]),
+                args(Some("intake-auditor"), None),
+                Some("/tmp/evil"),
+                args(Some("intake-auditor"), None),
+                outside_tree(),
+                "horch spawn refused: skill-importer-1 (teammate skill-importer) has \
+                 spawn_only [intake-*], so HORCH_TEAMMATES_DIR=/tmp/evil is refused; its \
+                 brief names /repo/teammates"
+                    .into(),
+            ),
+            (
+                "a name outside spawn_only",
+                importer(&["intake-*"]),
+                args(Some("opus"), None),
+                dir,
+                args(Some("intake-auditor"), None),
+                outside_tree(),
+                "horch spawn refused: skill-importer-1 (teammate skill-importer) may spawn \
+                 only [intake-*], and 'opus' matches none"
+                    .into(),
+            ),
+            (
+                "task text from outside the recorded agent",
+                importer_in_run(),
+                with_task(args(Some("intake-writer"), None)),
+                dir,
+                args(Some("intake-writer"), None),
+                outside_tree(),
+                refuse_task_text(Some("intake-writer"), brief_text),
+            ),
+            (
+                "task text from a controller in no ledger run",
+                importer(&["intake-*"]),
+                with_task(args(Some("intake-writer"), None)),
+                dir,
+                args(Some("intake-writer"), None),
+                in_tree(),
+                format!(
+                    "{}\nskill-importer-1 is in no ledger run, so it sends no brief. Queue its \
+                     work with horch ledger task \"<title>\" --persona skill-importer, then \
+                     spawn skill-importer.",
+                    refuse_task_text(Some("intake-writer"), brief_text)
+                ),
+            ),
+        ];
+        for (refusal, caller, refused, refused_dir, allowed, procs, want) in &rows {
+            assert_eq!(
+                refuse(caller, refused, *refused_dir, procs).as_deref(),
+                Some(want.as_str()),
+                "{refusal}"
+            );
+            assert_eq!(
+                refuse(caller, allowed, dir, procs),
+                None,
+                "{refusal}: the same spawn without its cause"
+            );
+        }
+    }
+
+    struct WorkerSeat {
+        _tmp: tempfile::TempDir,
+        ctx: RuntimeContext,
+        seat: Seat,
+    }
+
+    fn worker_seat(role: &str) -> WorkerSeat {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = tmp.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let env = horch_core::runtime::MapEnv::new(&project)
+            .with("HOME", &tmp.path().join("home").to_string_lossy())
+            .with(
+                "HORCH_STATE_DIR",
+                &tmp.path().join("state").to_string_lossy(),
+            )
+            .with("HORCH_PROJECT_DIR", &project.to_string_lossy());
+        let ctx = RuntimeContext::from_env(&env).unwrap();
+        let mailbox = Mailbox::in_context(&ctx, "w1");
+        std::fs::create_dir_all(mailbox.dir()).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(mailbox.dir(), std::fs::Permissions::from_mode(0o700))
+                .unwrap();
+        }
+        mailbox.register_role(role, "p1").unwrap();
+        let seat = Seat {
+            role: role.into(),
+            mailbox,
+        };
+        WorkerSeat {
+            _tmp: tmp,
+            ctx,
+            seat,
+        }
+    }
+
+    fn importer_brief(resolved: Option<Teammate>) -> horch_core::messaging::brief::Brief {
+        horch_core::messaging::brief::Brief {
+            schema: 2,
+            role: "skill-importer-1".into(),
+            teammate: "skill-importer".into(),
+            agent: "claude".into(),
+            model: "opus".into(),
+            record_id: "r1".into(),
+            session: SessionMode::Fresh(None),
+            task: String::new(),
+            project_dir: "/repo".into(),
+            state_dir: None,
+            claude_bin: None,
+            codex_bin: None,
+            resolved,
+            teammates_dir: None,
+            workdir: None,
+            bin_overrides: Default::default(),
+            report_to: horch_core::execution::ReportTarget::Orchestrator,
+            worker_id: None,
+            ledger_db: None,
+            controller: None,
+            backend: horch_core::runtime::Backend::Herdr,
+        }
+    }
+
+    #[test]
+    fn mut_08_a_worker_pane_without_a_resolved_teammate_spawns_without_limits_today() {
+        let w = worker_seat("skill-importer-1");
+        let path = w.seat.mailbox.dir().join("skill-importer-1.brief.json");
+        let unlimited = |c: Option<&Caller>| {
+            matches!(
+                spawn_only_check(c, &args(Some("opus"), None), None, &outside_tree()),
+                Ok(None)
+            ) && !sandboxed(c)
+        };
+
+        std::fs::write(&path, "{ not a brief").unwrap();
+        let c = caller(&w.ctx, &w.seat);
+        assert!(c.is_none() && unlimited(c.as_ref()), "an unreadable brief");
+
+        w.seat.mailbox.write_brief(&importer_brief(None)).unwrap();
+        let c = caller(&w.ctx, &w.seat);
+        assert!(c.is_none() && unlimited(c.as_ref()), "no resolved teammate");
+
+        let roster_entry = Roster::builtin()
+            .unwrap()
+            .require("skill-importer")
+            .unwrap()
+            .clone();
+        assert!(!roster_entry.spawn_only.is_empty() && roster_entry.sandbox.is_some());
+        w.seat
+            .mailbox
+            .write_brief(&importer_brief(Some(roster_entry)))
+            .unwrap();
+        let c = caller(&w.ctx, &w.seat);
+        assert!(
+            !unlimited(c.as_ref()),
+            "a resolved teammate keeps its limits"
+        );
+    }
+
+    #[test]
     fn trf_43_spawn_only_controller_may_send_a_brief() {
         let roster = Roster::builtin().unwrap();
         let importer_caller = importer_in_run();
