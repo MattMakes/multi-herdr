@@ -11,31 +11,46 @@ Linux writes only under `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and
 just test-linux        # = scripts/live/linux.sh
 ```
 
-It needs `colima` and the `docker` CLI. A missing tool is `SKIP`. It starts
-no model session, so it costs no tokens. A full run takes about 20 minutes
-on a 4-CPU colima VM: the container builds the workspace from nothing.
+It needs the `docker` CLI and a docker daemon: one that already runs, or
+`colima`. A missing tool is `SKIP`. It starts no model session, so it costs
+no tokens.
 
-The script starts colima when it is stopped and stops it again at exit,
-also on failure. It builds no image: every step is 1 `docker run --rm` of
-the official `rust:1-bookworm` image (`linux/arm64`). That image stays
+The container has the size of a GitHub Linux runner: 4 CPUs and 8 GB
+(`docker run --cpus 4 --memory 8g`), whatever the host has. The first
+`cargo-test` run builds the workspace from nothing and takes 8 to 9
+minutes. Later runs take 3 to 5 minutes: the cargo registry and the target
+directory stay in the docker volumes `horch-live-linux-cargo` and
+`horch-live-linux-target`, so only the workspace crates build again.
+
+When no docker daemon runs, the script starts colima and stops it again at
+exit, also on failure. It builds no image: every step is 1 `docker run --rm`
+of the official `rust:1-bookworm` image (`linux/arm64`). That image stays
 after the run (2.1 GB on disk in `docker images`; 529 MB in
 `docker image inspect`). The source is a `git archive HEAD` snapshot, mounted
 read-only, so other workers' uncommitted edits in the shared checkout do not
-break the build. The target dir, `CARGO_HOME` and `HOME` are inside the
-container and go away with it. Logs go to `.worktrees/_scratch/live-linux/`.
+break the build. The snapshot is committed to a new git repository, because
+some tests run `git ls-files` on the source. `HOME` is inside the container
+and goes away with it. Logs go to `.worktrees/_scratch/live-linux/`.
 
 - `HORCH_LINUX_STEPS="cargo-test"` or `"godot"` runs 1 part.
 - `HORCH_LINUX_SRC=worktree` mounts the checkout as it is;
   `HORCH_LINUX_SRC=<dir>` mounts that directory.
 - `HORCH_LINUX_IMAGE` picks another image.
+- `HORCH_LINUX_CPUS` and `HORCH_LINUX_MEMORY` change the container size
+  (defaults `4` and `8g`).
+- `HORCH_LINUX_CACHE=0` builds from nothing and uses no volume. To drop the
+  cache: `docker volume rm horch-live-linux-cargo horch-live-linux-target`.
 
 Steps:
 
-- `colima`: colima runs (started by the script when it was stopped).
+- `colima`: a docker daemon runs (colima is started by the script when no
+  daemon runs).
 - `cargo-test`: `cargo test --workspace --locked --no-fail-fast` with
-  `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1`. The container installs
-  `sqlite3`, `bubblewrap` and `socat` (Claude Code's Linux sandbox needs the
-  last 2, and a test checks the host for them), then runs the tests as a
+  `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1` and 16 test threads, as in
+  CI. The container installs `sqlite3`, `bubblewrap` and `socat` (Claude
+  Code's Linux sandbox needs the last 2, and a test checks the host for
+  them), `lsof`, clippy and `uv` 0.11.6 (tests run them), then runs the
+  tests as a
   normal user: root ignores file modes, and
   `pro_07_cleanup_failure_recorded_history_intact` makes a directory
   read-only to force a failure. `/bin/sh` stays dash, the Debian and Ubuntu

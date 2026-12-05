@@ -93,7 +93,7 @@ verify:
 gate:
     ./scripts/phase-gate.sh
 
-# Live check, slow: cargo test --workspace and Godot headless in aarch64 Linux. Starts colima and stops it again.
+# Live check, slow: cargo test --workspace and Godot headless in a 4-CPU aarch64 Linux container. Starts colima when no docker daemon runs.
 test-linux:
     ./scripts/live/linux.sh
 
