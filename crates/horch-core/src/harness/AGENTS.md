@@ -1,0 +1,42 @@
+# harness
+
+## Purpose
+
+One adapter per agent CLI that a worker can run (claude, codex, OpenCode, pi, Prime, Antigravity), what each CLI accepts, and the launch flow that turns a teammate file into a command line.
+
+## Ownership
+
+- `mod.rs`: `HarnessKind` (`claude`, `codex`, `opencode`, `pi`, `prime`, `antigravity`, and `none` for the smoke fake)
+- `capabilities.rs`: one `Capabilities` constant per kind
+- `claude.rs`, `claude_plugins.rs`, `codex.rs`, `opencode.rs`, `pi.rs`, `prime.rs`, `antigravity.rs`, `none.rs`: the adapters
+- `launch.rs`: the launch flow and `FORBIDDEN_ENV`
+- `trust.rs`, `update.rs`, `cooldown.rs`, `inventory.rs`: trust entries, CLI updates, the release cooldown and the `agent-list` inventory
+
+## Local Contracts
+
+- Each real kind has 1 adapter file and 1 `Capabilities` constant. Code outside `harness/` and `roster/validation.rs` reads a capability and never matches a `HarnessKind` variant (`arc_10_harness_match_only_in_harness`, [ADR 0018](../../../../docs/adr/0018-harness-capabilities-record-what-each-cli-accepts.md))
+- One builder per agent derives every launch from the teammate file ([ADR 0036](../../../../docs/adr/0036-one-builder-per-agent-derives-every-launch-from-the-teammate-file.md))
+- `FORBIDDEN_ENV` in `launch.rs` names `ANTHROPIC_API_KEY`. No launch passes it to an agent
+- The claude command line is built in a fixed flag order, and a Claude pane gets 1 settings overlay ([ADR 0015](../../../../docs/adr/0015-claude-command-line-is-built-in-a-fixed-flag-order.md), [ADR 0016](../../../../docs/adr/0016-claude-panes-get-one-settings-overlay-that-sheds-ambient-state.md))
+- A Codex launch overrides config with `-c` pairs, and a Codex pane gets a private `CODEX_HOME` ([ADR 0023](../../../../docs/adr/0023-codex-fleet-launches-override-config-with-c-pairs.md), [ADR 0024](../../../../docs/adr/0024-codex-panes-get-a-private-codex-home.md))
+- A fleet pane cannot start subagents of its own ([ADR 0055](../../../../docs/adr/0055-fleet-panes-cannot-start-subagents.md))
+- horch mints the session id of a worker, or recovers it after launch ([ADR 0040](../../../../docs/adr/0040-worker-session-ids-are-minted-by-horch-or-recovered-after-launch.md))
+- An agent CLI update runs under a host lock, is never killed, and waits out a 7 day release cooldown ([ADR 0029](../../../../docs/adr/0029-agent-cli-updates-run-under-a-host-lock-and-are-never-killed.md), [ADR 0030](../../../../docs/adr/0030-agent-cli-updates-wait-out-a-7-day-release-cooldown.md))
+- A change to a launch argv, env or settings file shows as a diff in `tests/oracles/launch/` or `tests/fixtures/harness/`. That diff means user-visible behavior changed
+
+The "Harness" sections of `docs/adr/README.md` list the other decisions (0015 to 0040, 0196).
+
+## Work Guidance
+
+- To add an agent CLI, follow `docs/recipes/add-harness.md`
+- When a caller needs to know what a CLI can do, add a field to `Capabilities` and read it there
+
+## Verification
+
+- `cargo test -p horch-core --test harness --test harness_defaults --test baseline_oracles`
+- `cargo test -p horch-core --test arch_scan`
+- Live, outside the gate: `scripts/live/harnesses.sh`. It uses the operator's logins and sends only dummy prompts
+
+## Child KEYS Index
+
+- None

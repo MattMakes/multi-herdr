@@ -1,0 +1,43 @@
+# telemetry
+
+## Purpose
+
+Live token telemetry for each pane: the collector that reads harness transcripts, the invocation log, and the pure queries that the telemetry web page reads.
+
+## Ownership
+
+- `collect.rs`, `readers.rs`, `cursor.rs`, `refresh.rs`, `start.rs`, `lock.rs`: the collector and its inputs
+- `context.rs`: the current context of a pane
+- `invocations.rs`, `store.rs`: the invocation log and the store
+- `query.rs`, `query/`: the queries behind the HTTP API
+- The server and the page live in `crates/horch/src/cmd/telemetry/` and `crates/horch/ui/`
+- The specs are `docs/specs/telemetry.md` and `docs/specs/telemetry-ui.md`. State lives in `<state root>/telemetry/`
+
+## Local Contracts
+
+- Telemetry never routes. No file here names `routing::balance`, `routing::decision`, `routing::eligible`, `RoutingDecision` or `decide(` (`arc_23_telemetry_never_routes`)
+- One collector runs behind a directory lock, and it holds the lock for its whole life ([ADR 0101](../../../../docs/adr/0101-one-collector-runs-behind-a-directory-lock.md), [ADR 0160](../../../../docs/adr/0160-the-telemetry-collector-holds-its-lock-for-its-whole-life.md))
+- Events are synced before cursors are saved ([ADR 0104](../../../../docs/adr/0104-telemetry-events-are-synced-before-cursors-are-saved.md))
+- An event carries an id that is stable across re-reads ([ADR 0105](../../../../docs/adr/0105-telemetry-events-carry-ids-stable-across-re-reads.md))
+- The collector reads only inputs whose stamp changed, and reads a cold corpus in batches ([ADR 0106](../../../../docs/adr/0106-the-collector-reads-only-inputs-whose-stamp-changed.md), [ADR 0128](../../../../docs/adr/0128-the-telemetry-collector-reads-a-cold-corpus-in-batches.md))
+- Snapshot costs match the store to the last bit ([ADR 0103](../../../../docs/adr/0103-snapshot-costs-match-the-store-to-the-last-bit.md))
+- Token classes are priced without double counting or guessing ([ADR 0107](../../../../docs/adr/0107-token-classes-are-priced-without-double-counting-or-guessing.md))
+- Current context is read from the transcript tail ([ADR 0098](../../../../docs/adr/0098-current-context-is-read-from-the-transcript-tail.md))
+- A reader treats harness data as untrusted ([ADR 0125](../../../../docs/adr/0125-context-readers-treat-harness-data-as-untrusted.md))
+- A requirement ID in a spec table, for example `TEL-05`, needs a test whose name starts with `tel_05_`. `scripts/check-req-coverage.sh` fails without one
+
+## Work Guidance
+
+- When you add a requirement row to a spec, add its test in the same commit
+- `tests/fixtures/telemetry/EXPECTED.md` states what the telemetry fixtures must produce
+
+## Verification
+
+- `cargo test -p horch-core --test telemetry_collect --test telemetry_readers --test telemetry_invocations --test telemetry_shared`
+- `cargo test -p horch-core --test telemetry_query_events --test telemetry_query_invocations --test telemetry_query_sessions`
+- `scripts/check-req-coverage.sh` and `scripts/verify-telemetry-e2e.sh`
+- Slow, outside the gate: `just verify-perf` (the collector budgets over a 1 GB corpus)
+
+## Child KEYS Index
+
+- None

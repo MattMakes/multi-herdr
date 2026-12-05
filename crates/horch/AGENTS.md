@@ -1,0 +1,48 @@
+# horch (the CLI)
+
+## Purpose
+
+The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-core` and prints the result. It also holds the telemetry web server and its page.
+
+## Ownership
+
+- `src/main.rs`, `src/bootstrap.rs` (the one read of the process environment), `src/exit.rs` (exit codes), `src/output.rs` (stdout without a panic on a closed pipe)
+- `src/cmd/`: 1 file or folder per command group. `docs/architecture.md` has the table
+- `src/cmd/telemetry/`: `horch telemetry`, the collector loop and the `tiny_http` server on `127.0.0.1`
+- `ui/`: the telemetry web page, in plain ES modules and CSS with no build step
+- `tests/`: integration tests that run the real binary, and `tests/oracles/` for `horch skills` and `horch sessions` output
+- The domain logic belongs to `crates/horch-core`. Keep this crate thin
+
+## Local Contracts
+
+- The binary reads its environment only in `src/bootstrap.rs` ([ADR 0157](../../docs/adr/0157-the-horch-binary-reads-its-environment-only-in-bootstrap.md))
+- No `set_var(` or `remove_var(` in this crate (`arc_06_env_mutation_sites_reduced` in `crates/horch-core/tests/arch_scan.rs`)
+- Pick an exit code from `src/exit.rs` by the type of the error, never by its message text
+- Bulk output exits quietly on a closed pipe. Print through `src/output.rs` ([ADR 0140](../../docs/adr/0140-bulk-output-exits-quietly-on-a-closed-pipe.md))
+- Every entry in `src/cmd/` needs a row in `docs/architecture.md`. `every_cli_file_has_a_row_in_the_architecture_doc` fails without one, and it fails on any other file in that folder
+- Every file in `ui/` except `index.html` must be a `.js` or `.css` file in the asset table of `src/cmd/telemetry/server/assets.rs`. `ui_assets_serve_every_file` fails on any other file
+- `ui/` has no build step and no package manager. The files are embedded with `include_bytes!`
+- `horch spawn` validates before it touches herdr ([ADR 0152](../../docs/adr/0152-horch-spawn-validates-before-it-touches-herdr.md))
+- `horch done` records the work before it closes its own pane, and finishes inside the agent's 120 s command timeout ([ADR 0043](../../docs/adr/0043-horch-done-records-the-work-before-it-closes-its-own-pane.md), [ADR 0132](../../docs/adr/0132-horch-done-finishes-inside-the-agents-120-s-command-timeout.md))
+- `horch install` places a real binary by rename ([ADR 0150](../../docs/adr/0150-horch-install-places-a-real-binary-by-rename.md))
+- `scripts/check-deps.sh` (`allowed_horch`) lists the only direct dependencies this crate may have
+
+"The horch commands" section of `docs/adr/README.md` lists the other decisions (0136 to 0161).
+
+## Work Guidance
+
+- To add a command, follow `docs/recipes/add-command.md`
+- `docs/command-flow.md` shows each command as a diagram, and which commands need herdr, a fleet or model money
+- The spec of the web page and its HTTP API is `docs/specs/telemetry-ui.md`
+
+## Verification
+
+- `cargo test -p horch --test <file>` for the command you changed
+- `cargo test -p horch-core --test architecture_doc` after you add or rename a file in `src/cmd/`
+- `cargo test -p horch ui_assets_serve_every_file` after you change `ui/`
+- Web page end to end, after `cargo build --workspace --bins`: `cargo test -p horch-e2e --test telemetry_ui_api --test telemetry_ui_security`
+- `cargo clippy -p horch --bins --release -- -D warnings`: `just install` builds release
+
+## Child KEYS Index
+
+- None

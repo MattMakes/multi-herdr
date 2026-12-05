@@ -1,0 +1,47 @@
+# taskledger
+
+## Purpose
+
+The SQLite task ledger behind `horch ledger`: runs, tasks, claims, workers, the watchdog, the finish steps, deterministic stop, landing, and the triage of parked worktrees.
+
+## Ownership
+
+- `store.rs`, `schema.rs`, `model.rs`, `sql_words.rs`: the database, its schema and the status enums
+- `runs.rs`, `tasks.rs`, `workers.rs`, `status.rs`, `stop.rs`, `outbox.rs`: the ledger operations
+- `watchdog.rs`, `supervisor.rs`, `orchestrator.rs`, `orchestrator_heartbeat.rs`, `timer.rs`: liveness and wakes
+- `finish/`: the finish steps of `horch ledger finish`
+- `triage/`, `worktree_ops.rs`, `git.rs`: worktrees, landing and triage
+- `import.rs`: the read of old JSON ledgers
+- The CLI side lives in `crates/horch/src/cmd/taskledger*.rs`. The spec is `docs/specs/task-ledger.md`
+
+## Local Contracts
+
+- One ledger file per machine: `$HORCH_LEDGER_DB`, else `~/.horch/ledger.sqlite3`. Its path does not depend on the state root ([ADR 0001](../../../../docs/adr/0001-machine-wide-sqlite-task-ledger.md), [ADR 0066](../../../../docs/adr/0066-the-task-ledger-path-is-independent-of-the-state-root.md))
+- Every read-then-write runs in a `BEGIN IMMEDIATE` transaction ([ADR 0091](../../../../docs/adr/0091-ledger-read-then-writes-run-in-immediate-transactions.md))
+- The schema migrates forward in place from a frozen version 1. Do not edit an old migration ([ADR 0092](../../../../docs/adr/0092-ledger-schema-migrates-forward-from-a-frozen-version-1.md))
+- A status word in SQL comes from the model enums. A quoted status literal outside `model.rs` and `schema.rs` fails `no_status_literal_in_ledger_sql`, which also scans `crates/horch/src/cmd/taskledger*.rs` ([ADR 0093](../../../../docs/adr/0093-ledger-status-words-come-from-the-model-enums.md))
+- A cancel or a stop settles the ledger before any process is signalled ([ADR 0080](../../../../docs/adr/0080-a-cancel-or-stop-settles-the-ledger-before-any-signal.md))
+- A git call from the ledger never forces and never loses work. Worktree triage never loses work ([ADR 0089](../../../../docs/adr/0089-ledger-git-calls-never-force.md), [ADR 0097](../../../../docs/adr/0097-worktree-triage-never-loses-work.md))
+- Paths are stored and matched in canonical form ([ADR 0090](../../../../docs/adr/0090-ledger-paths-are-matched-in-canonical-form.md))
+- A wake is an outbox row first and a send second ([ADR 0084](../../../../docs/adr/0084-a-wake-is-an-outbox-row-first-and-a-send-second.md))
+- The finish pipeline keeps a passed step only while the tree it judged stands ([ADR 0088](../../../../docs/adr/0088-finish-keeps-a-passed-step-while-its-judged-tree-stands.md))
+- A land fast-forwards the run branch under a lock ([ADR 0082](../../../../docs/adr/0082-a-land-fast-forwards-the-run-branch-under-a-repository-lock.md))
+- An old JSON ledger is imported without a change to the file ([ADR 0094](../../../../docs/adr/0094-old-json-ledgers-are-imported-without-changing-them.md))
+
+The "Task ledger" section of `docs/adr/README.md` lists the other decisions (0080 to 0097).
+
+## Work Guidance
+
+- Read `docs/specs/task-ledger.md` before you change a command or a state
+- A new status goes in the enum in `model.rs`. `sql_words.rs` holds the status groups that SQL uses, built from those enums
+
+## Verification
+
+- `cargo test -p horch-core --test w5_status_words_scan --test taskledger_queue --test w3_finish_steps`
+- `cargo test -p horch-core --test w3_taskledger_core_runs --test w3_taskledger_core_tasks --test w3_taskledger_core_status --test w3_taskledger_core_import`
+- Triage: `cargo test -p horch-core --test i308_triage_apply --test i308_triage_facts --test i308_triage_reply`
+- End to end, after `cargo build --workspace --bins`: `cargo test -p horch-e2e --test taskledger`
+
+## Child KEYS Index
+
+- None

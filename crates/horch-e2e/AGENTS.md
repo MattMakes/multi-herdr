@@ -1,0 +1,41 @@
+# horch-e2e
+
+## Purpose
+
+Fake harness binaries and the hermetic end-to-end tests. The tests run the built `horch` against fakes of every agent CLI and of both pane hosts, with no network, no real agent and no herdr server.
+
+## Ownership
+
+- `src/bin/fake-*.rs`: 10 fakes (`claude`, `codex`, `opencode`, `pi`, `prime-agent`, `agy`, `herdr`, `hc`, `herdr-app`, `ollama`)
+- `src/harness.rs`: `Harness`, the sealed root of each test, and `FAKES`, the map from command name to fake
+- `src/hc_fake.rs`, `src/process.rs`: the shared state of `fake-hc` and `fake-herdr-app`, and process helpers
+- `tests/`: the end-to-end tests
+
+## Local Contracts
+
+- Each test runs in its own `Harness` root with a sealed environment that is cleared of the operator's variables ([ADR 0135](../../docs/adr/0135-the-e2e-harness-seals-each-test-with-linked-fakes.md))
+- A `bin/` entry is a link to the built fake in `target/`. On unix it is a symlink, never a hard link and never a copy
+- Never write into a harness `bin/` entry. A write changes the built fake. Use `Harness::write_bin`. `check_built_fakes` fails the test when a built fake changed
+- Teardown ends every process the harness started ([ADR 0130](../../docs/adr/0130-e2e-teardown-ends-every-process-the-harness-started.md))
+- `fake-herdr` runs each call detached under a state lock ([ADR 0131](../../docs/adr/0131-fake-herdr-runs-each-call-detached-under-a-state-lock.md))
+- One `PaneHost` contract suite runs against `fake-herdr` and against `fake-hc` with `fake-herdr-app` (`tests/pane_host_contract.rs`). Change both fakes when the contract changes
+- A new agent CLI needs a fake here and an entry in `FAKES`
+
+## Work Guidance
+
+- The tests run the built `horch` and do not rebuild it. Run `cargo build --workspace --bins` first, or they test a stale binary
+- `HORCH_E2E_KEEP=1` keeps the temp dir of a test
+- After a write into a `bin/` entry by mistake, delete the damaged `target/debug/fake-*` and rebuild
+- macOS kills a copied system binary (exit 137). Symlink it
+- `sqlite3` reads an argument that starts with `-` as an option. Feed SQL on stdin
+- More in the "Hermetic tests and fakes" and "e2e gotchas" sections of `docs/testing-and-gates.md`
+
+## Verification
+
+- `cargo build --workspace --bins && cargo test -p horch-e2e --test <file>`
+- `scripts/verify-telemetry-e2e.sh` for the hermetic telemetry story (`tests/scenario.rs`)
+- Against a real isolated `herdr-core`: `HORCH_LIVE_HC=1 cargo test -p horch-e2e --test pane_host_contract -- --ignored`
+
+## Child KEYS Index
+
+- None
