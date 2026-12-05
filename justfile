@@ -97,6 +97,14 @@ gate:
 test-linux:
     ./scripts/live/linux.sh
 
+# Mutation tests of the 4 files in .cargo/mutants.toml, 1 cargo-mutants run per file (docs/specs/mutation-tests.md section 4). Slow; not part of `gate` or CI. Reports land in target/mutants/<file>.
+mutants JOBS="4":
+    mkdir -p target/mutants/service target/mutants/decision target/mutants/brief target/mutants/spawn
+    -env -u HORCH_TEAMMATES_DIR cargo mutants --no-config --cargo-arg=--locked -j {{JOBS}} -o target/mutants/service -f crates/horch-core/src/execution/service.rs -- --lib --test r_execution_service
+    -env -u HORCH_TEAMMATES_DIR cargo mutants --no-config --cargo-arg=--locked -j {{JOBS}} -o target/mutants/decision -f crates/horch-core/src/routing/decision.rs -- --lib --test routing --test execution_plan
+    -env -u HORCH_TEAMMATES_DIR cargo mutants --no-config --cargo-arg=--locked -j {{JOBS}} -o target/mutants/brief -f crates/horch-core/src/messaging/brief.rs -- --lib --test r_execution_service
+    -env -u HORCH_TEAMMATES_DIR cargo mutants --no-config --cargo-arg=--locked -j {{JOBS}} -o target/mutants/spawn -f crates/horch/src/cmd/spawn.rs -F '\b(caller|runs_as_worker|roster_entry|sandboxed|spawn_only_check)\b' -- --bin horch
+
 # NFR-02, slow: the collector's tick and cold-start budgets over a generated 1 GB corpus. Not part of `verify`.
 verify-perf:
     cargo test --release -p horch-core --test all -- --ignored --nocapture nfr::nfr_02
