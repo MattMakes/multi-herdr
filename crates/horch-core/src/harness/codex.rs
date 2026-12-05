@@ -1555,6 +1555,17 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn mut_09_the_codex_catalog_command_never_sees_the_anthropic_key() {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "printf %s \"${ANTHROPIC_API_KEY-unset}\""])
+            .env("ANTHROPIC_API_KEY", "fake-key");
+        let out = run_with_deadline(cmd, Duration::from_secs(600)).unwrap();
+        assert!(out.status.success());
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "unset");
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn w3_a_command_past_its_deadline_is_killed_and_named() {
         let tmp = tempfile::tempdir().unwrap();
         let slow = fake_codex(tmp.path(), "slow", "sleep 30");

@@ -855,3 +855,88 @@ fn mut_15_the_scan_follows_a_deserialized_type_that_holds_a_teammate() {
         ]
     );
 }
+
+fn forbidden_env_lists(sources: &[(String, String)]) -> Vec<(String, Vec<String>)> {
+    let mut lists = Vec::new();
+    for (file, text) in sources {
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find("const FORBIDDEN_ENV:") {
+            let after = &rest[at..];
+            let open = after.find("= [").map(|i| i + 3).unwrap_or(after.len());
+            let close = after[open..].find(']').map_or(after.len(), |i| open + i);
+            let names: Vec<String> = after[open..close]
+                .split(',')
+                .map(|n| n.trim().trim_matches('"').to_string())
+                .filter(|n| !n.is_empty())
+                .collect();
+            lists.push((file.clone(), names));
+            rest = &after[close..];
+        }
+    }
+    lists
+}
+
+#[test]
+fn mut_10_every_forbidden_env_list_names_the_same_keys() {
+    let mut sources = Vec::new();
+    for krate in [
+        "horch-core",
+        "horch",
+        "horch-marketplace",
+        "herdr-install",
+        "herdr-docs-sync",
+        "horch-e2e",
+        "ui-prop-tester",
+    ] {
+        let root = crate_src(krate);
+        let mut files = Vec::new();
+        rust_files(&root, &mut files);
+        for path in files {
+            let text = code_lines(&path)
+                .into_iter()
+                .map(|(_, l)| l)
+                .collect::<Vec<_>>()
+                .join("\n");
+            sources.push((format!("{krate}/{}", relative(&path, &root)), text));
+        }
+    }
+    let lists = forbidden_env_lists(&sources);
+    let (_, want) = lists
+        .iter()
+        .find(|(file, _)| file == "horch-core/harness/launch.rs")
+        .expect("harness::launch::FORBIDDEN_ENV");
+    assert!(want.iter().any(|n| n == "ANTHROPIC_API_KEY"), "{want:?}");
+    let differ: Vec<String> = lists
+        .iter()
+        .filter(|(_, names)| names != want)
+        .map(|(file, names)| format!("{file}: {names:?}"))
+        .collect();
+    assert!(
+        differ.is_empty(),
+        "each FORBIDDEN_ENV list must name {want:?} like harness::launch:\n{}",
+        differ.join("\n")
+    );
+}
+
+#[test]
+fn mut_10_the_scan_reads_each_list() {
+    let sources = vec![
+        (
+            "a.rs".to_string(),
+            "pub const FORBIDDEN_ENV: [&str; 1] = [\"ANTHROPIC_API_KEY\"];\n".to_string(),
+        ),
+        (
+            "b.rs".to_string(),
+            "const FORBIDDEN_ENV: [&str; 2] = [\n    \"A\",\n    \"B\",\n];\nconst X: [&str; 0] = [];\nconst FORBIDDEN_ENV: [&str; 0] = [];\n"
+                .to_string(),
+        ),
+    ];
+    assert_eq!(
+        forbidden_env_lists(&sources),
+        vec![
+            ("a.rs".to_string(), vec!["ANTHROPIC_API_KEY".to_string()]),
+            ("b.rs".to_string(), vec!["A".to_string(), "B".to_string()]),
+            ("b.rs".to_string(), vec![]),
+        ]
+    );
+}

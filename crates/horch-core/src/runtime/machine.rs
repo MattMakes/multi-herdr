@@ -200,10 +200,14 @@ mod sys {
         }
     }
 
+    pub(super) fn command(bin: &Path, args: &[&str]) -> Command {
+        let mut cmd = Command::new(bin);
+        cmd.args(args).env_remove("ANTHROPIC_API_KEY");
+        cmd
+    }
+
     fn run(bin: &Path, args: &[&str]) -> Option<String> {
-        let mut child = Command::new(bin)
-            .args(args)
-            .env_remove("ANTHROPIC_API_KEY")
+        let mut child = command(bin, args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -379,6 +383,20 @@ mod tests {
 
     fn fixture_dir() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/machine")
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn mut_09_a_machine_probe_command_removes_the_anthropic_key() {
+        let mut cmd = sys::command(Path::new("sysctl"), &["-n", "hw.memsize"]);
+        cmd.env("HORCH_KEEP", "1");
+        let envs: Vec<_> = cmd.get_envs().collect();
+        assert!(
+            envs.iter()
+                .any(|(k, v)| *k == "ANTHROPIC_API_KEY" && v.is_none()),
+            "{envs:?}"
+        );
+        assert!(envs.iter().any(|(k, v)| *k == "HORCH_KEEP" && v.is_some()));
     }
 
     #[test]
