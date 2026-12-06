@@ -375,6 +375,9 @@ mod tests {
                 "improve-codebase-architecture",
                 "pre-flight",
                 "retro",
+                "schema-design-graph",
+                "schema-design-nosql",
+                "schema-design-relational",
                 "system-design"
             ]
         );

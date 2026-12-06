@@ -4,6 +4,14 @@
 
 ## Unreleased
 
+- `database-dojo` is a new plan seat that designs data models. It carries 3
+  new skills, `schema-design-relational`, `schema-design-nosql` and
+  `schema-design-graph`: each interviews for the requirements, gives the
+  options with their benefit and cost, and writes a model that scales today
+  and is easy to extend and to contract later. The plan, research, Godot and
+  UE lead seats can load the 3 skills, and the orchestrator spawns
+  `database-dojo` before a task that makes or reshapes a data model.
+
 ## v0.7.0 - 2026-12-06
 
 - New teammate `mutation-test-engineer` (Opus, high effort, validation phase).

@@ -26,7 +26,7 @@ permission_mode: auto
 inherit_plugins: false
 skills: [godot-library, godot-project-context, godot-language-choice]
 # Named by name only: related skills.
-available_skills: [godot-scene-organization, godot-project-setup, godot-grill, godot-brainstorming, godot-genre-blueprints, godot-fleet-game-dev, godot-event-bus, godot-dependency-injection, godot-component-system, godot-resource-pattern, godot-version-migration, godot-balance-model-data, godot-upgrade-tree-design, godot-safe-refactor]
+available_skills: [godot-scene-organization, godot-project-setup, godot-grill, godot-brainstorming, godot-genre-blueprints, godot-fleet-game-dev, godot-event-bus, godot-dependency-injection, godot-component-system, godot-resource-pattern, godot-version-migration, godot-balance-model-data, godot-upgrade-tree-design, godot-safe-refactor, schema-design-relational, schema-design-nosql, schema-design-graph]
 # No MCP servers: the shell and `godot --doctool` give a worker everything
 # DONE: needs.
 mcp_servers: {}

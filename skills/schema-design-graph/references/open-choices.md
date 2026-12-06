@@ -1,0 +1,13 @@
+# Open choices
+
+Notation: `[LPG]`, `[RDF]` or `[both]` names the graph variant. `[G-S<n>]`, `[N-S<n>]`, `[R-S<n>]` and `[SYN]` are sources in `sources.md`. "PDF" adds the section and page the guidance was read from. `(inference)` marks a statement that no source states.
+
+| Id | Point | Side A, and the condition that favors it | Side B, and the condition that favors it |
+|---|---|---|---|
+| O1 | Is a declared schema needed for a property graph? | No: AWS presents "no explicit schema" as a key strength of LPGs ([G-S28]). Favored for a single application in its prototype stage. | Yes: PG-Schema lists unmet schema requirements, Bonifati et al. report production needs in insurance, pharmaceuticals and GDPR, and Neo4j now ships graph types ([G-S1][G-S6][G-S26]). Favored when bad data has a high cost or the model is mature. |
+| O2 | Open or closed world | Open world: missing data is unknown ([G-S5] PDF §3.1.1 p. 13). Favored for incomplete data shared across sources. | Closed shapes: SHACL `sh:closed` and ShEx `CLOSED` reject unlisted properties ([G-S9][G-S10]). Favored where an application needs complete records. The Local Closed World Assumption sits between them. |
+| O3 | Context on an edge in RDF | Named graphs are the most flexible ([G-S5] PDF §3.3.3 p. 22). Favored for context on batches of triples or several context groups on 1 triple. | RDF-star is more compact, and each occurrence of 1 quoted triple denotes the same thing ([G-S19][G-S18]). Favored for 1 annotation set per triple. |
+| O4 | Is a quoted (embedded) triple asserted? | RDF*: yes, an embedded triple is asserted ([G-S18], the obsolete version). Applies to engines built on the 2014 proposal. | RDF-star: no, unless the triple also appears alone ([G-S19]; [G-S18] PDF p. 1). Applies to engines that follow the 2021 report. |
+| O5 | A date that queries filter on | A separate node or relationship ([G-S22]). Favored for range queries across many periods. | The date in the relationship type, `ACTED_IN_1995` ([G-S24]). Favored only for queries on 1 period with few periods in total (inference). |
+| O6 | Who owns schema change | A dedicated team, as in relational practice. Favored for a vocabulary shared by several teams (inference). | The application team: in graph projects the schema follows the application ([G-S6] PDF §1 p. 3). Favored for a graph that serves 1 application. |
+| O7 | Is ontology evolution a kind of schema evolution? | Yes: database work separates versioning from evolution in place. Favored when all consumers are known and deploy together (inference). | No: ontologies have explicit semantics and unknown importers, so evolution is harder ([G-S12]). Favored for a published vocabulary; use D43 and D44. |

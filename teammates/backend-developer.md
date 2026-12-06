@@ -19,7 +19,7 @@ compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
 skills: [tdd, api-contracts]
-available_skills: [data-migrations, security-review, codebase-design]
+available_skills: [data-migrations, security-review, codebase-design, schema-design-relational, schema-design-nosql, schema-design-graph]
 
 # context7 for current library and framework documentation. No browser servers:
 # this teammate has no page to look at.

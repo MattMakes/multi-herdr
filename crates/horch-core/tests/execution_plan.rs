@@ -242,48 +242,56 @@ fn err(kind: &str) -> Row {
     }
 }
 
-#[test]
-fn arc_15_plan_table() {
-    let research = ["brainstorm", "handoff", "research-codebase", "trace"];
-    let implementation = ["check", "debug", "execute", "handoff", "tdd"];
-    let builder = [
-        "check",
-        "codebase-design",
-        "debug",
-        "execute",
-        "handoff",
-        "tdd",
-    ];
-    let sonnet = || record("sonnet", "claude", "sonnet");
-    let mut working = sonnet();
-    working.status = "working".into();
-    let mut orchestrator = sonnet();
-    orchestrator.kind = KIND_ORCHESTRATOR.into();
-    let mut no_session = sonnet();
-    no_session.session_id = None;
-    let mut reserved = sonnet();
-    reserved.model = "claude-fable-5".into();
-    let mut substituted = record("researcher", "codex", "gpt-6.2-sol");
-    substituted.via = Some("codex-sol".into());
-    substituted.effort = None;
-    let effort = |mut r: SpawnRequest, e: &str| {
-        r.effort = Some(e.into());
-        r
-    };
-    let phase = |mut r: SpawnRequest, p: Phase| {
-        r.phase = Some(p);
-        r
-    };
-    let flags = |mut r: SpawnRequest, exact: bool, force: bool| {
-        r.flags = GateFlags { exact, force };
-        r
-    };
-    let pinned = |mut r: SpawnRequest| {
-        r.pinned = true;
-        r
-    };
+const RESEARCH: &[&str] = &["brainstorm", "handoff", "research-codebase", "trace"];
+const RESEARCHER: &[&str] = &[
+    "brainstorm",
+    "handoff",
+    "research-codebase",
+    "schema-design-graph",
+    "schema-design-nosql",
+    "schema-design-relational",
+    "trace",
+];
+const IMPLEMENTATION: &[&str] = &["check", "debug", "execute", "handoff", "tdd"];
+const BUILDER: &[&str] = &[
+    "check",
+    "codebase-design",
+    "debug",
+    "execute",
+    "handoff",
+    "tdd",
+];
 
-    let table: Vec<(&str, SpawnRequest, &str, Option<LedgerRecordV1>, Row)> = vec![
+type Case = (
+    &'static str,
+    SpawnRequest,
+    &'static str,
+    Option<LedgerRecordV1>,
+    Row,
+);
+
+fn effort(mut r: SpawnRequest, e: &str) -> SpawnRequest {
+    r.effort = Some(e.into());
+    r
+}
+
+fn phase(mut r: SpawnRequest, p: Phase) -> SpawnRequest {
+    r.phase = Some(p);
+    r
+}
+
+fn flags(mut r: SpawnRequest, exact: bool, force: bool) -> SpawnRequest {
+    r.flags = GateFlags { exact, force };
+    r
+}
+
+fn pinned(mut r: SpawnRequest) -> SpawnRequest {
+    r.pinned = true;
+    r
+}
+
+fn fresh_spawn_cases() -> Vec<Case> {
+    vec![
         (
             "fresh claude, caller-minted session",
             req("sonnet", "x"),
@@ -296,7 +304,7 @@ fn arc_15_plan_table() {
                 Some("medium"),
                 "fresh:sess-1",
                 RoutingMode::Auto,
-                &implementation,
+                IMPLEMENTATION,
             ),
         ),
         (
@@ -311,7 +319,7 @@ fn arc_15_plan_table() {
                 Some("medium"),
                 "fresh",
                 RoutingMode::Auto,
-                &builder,
+                BUILDER,
             ),
         ),
         (
@@ -326,7 +334,7 @@ fn arc_15_plan_table() {
                 Some("medium"),
                 "fresh",
                 RoutingMode::Auto,
-                &research,
+                RESEARCHER,
             ),
         ),
         (
@@ -355,7 +363,7 @@ fn arc_15_plan_table() {
                 Some("medium"),
                 "fresh:sess-1",
                 RoutingMode::Force,
-                &builder,
+                BUILDER,
             ),
         ),
         (
@@ -370,9 +378,14 @@ fn arc_15_plan_table() {
                 Some("medium"),
                 "fresh:sess-1",
                 RoutingMode::Pinned,
-                &builder,
+                BUILDER,
             ),
         ),
+    ]
+}
+
+fn request_option_cases() -> Vec<Case> {
+    vec![
         (
             "--phase selects the skills",
             phase(req("sonnet", "x"), Phase::Research),
@@ -385,7 +398,7 @@ fn arc_15_plan_table() {
                 Some("medium"),
                 "fresh:sess-1",
                 RoutingMode::Auto,
-                &research,
+                RESEARCH,
             ),
         ),
         (
@@ -400,7 +413,7 @@ fn arc_15_plan_table() {
                 Some("max"),
                 "fresh:sess-1",
                 RoutingMode::Auto,
-                &implementation,
+                IMPLEMENTATION,
             ),
         ),
         (
@@ -417,6 +430,23 @@ fn arc_15_plan_table() {
             None,
             err("unknown-teammate"),
         ),
+    ]
+}
+
+fn resume_cases() -> Vec<Case> {
+    let sonnet = || record("sonnet", "claude", "sonnet");
+    let mut working = sonnet();
+    working.status = "working".into();
+    let mut orchestrator = sonnet();
+    orchestrator.kind = KIND_ORCHESTRATOR.into();
+    let mut no_session = sonnet();
+    no_session.session_id = None;
+    let mut reserved = sonnet();
+    reserved.model = "claude-fable-5".into();
+    let mut substituted = record("researcher", "codex", "gpt-6.2-sol");
+    substituted.via = Some("codex-sol".into());
+    substituted.effort = None;
+    vec![
         (
             "resume keeps the record's effort and phase, ungated",
             resume("rec-1", "more"),
@@ -429,7 +459,7 @@ fn arc_15_plan_table() {
                 Some("high"),
                 "resume:s-old",
                 RoutingMode::Resume,
-                &research,
+                RESEARCH,
             ),
         ),
         (
@@ -444,7 +474,7 @@ fn arc_15_plan_table() {
                 Some("medium"),
                 "resume:s-old",
                 RoutingMode::Resume,
-                &research,
+                RESEARCHER,
             ),
         ),
         (
@@ -489,7 +519,15 @@ fn arc_15_plan_table() {
             None,
             err("nothing"),
         ),
-    ];
+    ]
+}
+
+#[test]
+fn arc_15_plan_table() {
+    let table = fresh_spawn_cases()
+        .into_iter()
+        .chain(request_option_cases())
+        .chain(resume_cases());
     let mut failures = Vec::new();
     for (name, req, fixture, existing, want) in table {
         let got = row(plan(&req, fixture, existing.as_ref()));

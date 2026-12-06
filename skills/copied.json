@@ -1642,6 +1642,21 @@
       "verbatim": false
     },
     {
+      "name": "schema-design-graph",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "schema-design-nosql",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
+      "name": "schema-design-relational",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "security-review",
       "copied_files": [
         "SKILL.md"

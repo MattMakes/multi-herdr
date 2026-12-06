@@ -375,6 +375,22 @@ on the web. It needs only `node` and the Read tool, which shows PNG files, so
 it has no MCP servers and `requires:` nothing. Every effect goes through at
 least 3 rounds of render, look and fix before `DONE:`.
 
+## The data model designer
+
+| teammate | phase | agent, model, effort | fallback | use for |
+|---|---|---|---|---|
+| `database-dojo` | plan | claude, opus, high | `codex-sol` | the data model of an application or a game: a schema, a save format or a persistence layer, for a relational, NoSQL or graph store |
+
+It carries `schema-design-relational`, `schema-design-nosql` and
+`schema-design-graph`, and names `data-migrations`, `system-design` and
+`api-contracts`. It reads the fit check of each skill to choose the database
+type, then follows that skill step by step. It answers the interview from the
+ticket, the spec and the code first, and sends the open questions to the
+orchestrator in 1 `QUESTION:` message. It writes the data model record to the
+path the task names, or `ai_docs/plans/<slug>/data-model.md`, and writes no
+application code. The orchestrator spawns it before a task that makes or
+reshapes a data model, a schema, a save format or a persistence layer.
+
 ## The incremental game designer
 
 | teammate | phase | agent, model, effort | fallback | use for |

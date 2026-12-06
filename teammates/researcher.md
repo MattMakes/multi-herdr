@@ -19,6 +19,7 @@ permission_mode: auto
 subagent_model: haiku
 inherit_plugins: false
 skills: [research-codebase, trace]
+available_skills: [schema-design-relational, schema-design-nosql, schema-design-graph]
 mcp_servers: {}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent]

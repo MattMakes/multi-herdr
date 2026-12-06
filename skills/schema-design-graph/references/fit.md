@@ -1,0 +1,13 @@
+# When a graph database fits, and when it does not
+
+Notation: `[LPG]`, `[RDF]` or `[both]` names the graph variant. `[G-S<n>]`, `[N-S<n>]`, `[R-S<n>]` and `[SYN]` are sources in `sources.md`. "PDF" adds the section and page the guidance was read from. `(inference)` marks a statement that no source states.
+
+- **F1.** If most requests read or write 1 cluster of data at a time (an order with its lines), and seldom follow links out of it, then consider a document store. Or consider a relational schema. A graph adds a hop for each property that could stay inside the aggregate. Source: [SYN] decision table; [N-S15][N-S23].
+- **F2.** If the main queries slice the same data in many ways with aggregates (reports, ad hoc analytics), then consider a relational schema. Or consider a graph only for the part with traversals of variable depth. Source: [SYN] decision table; [R-S3][R-S4].
+- **F3.** If the queries are few, known and stable, and need low latency at very high volume, then consider a wide-column store with 1 table per query. Or consider DynamoDB single-table design. Source: [SYN] decision table; [N-S2][N-S20].
+- **F4.** If facts need answers "as of time t" with full audit history, then consider relational temporal tables or Anchor Modeling. Or consider a graph with time on intermediate nodes (D14), if traversals also dominate. Source: [SYN] decision table; [R-S5][R-S7]; the graph option is (inference).
+- **F5.** If the main queries follow relationships to a depth that is not known in advance (reachability, paths, recommendations, fraud rings), and there are many relationship types, then consider a labeled property graph. Source: [SYN] decision table; [G-S21][G-S23]; [G-S5] PDF §2.2.3 p. 11 (path expressions).
+- **F6.** If the data comes from many sources whose structure is not known in advance, and the multiplicity of attributes keeps changing (0 to n names, venues, dates), then consider a graph. A relational schema here needs repeated remodelling, reloading and reindexing. Source: [G-S5] PDF §2 p. 5 (the tourism board example).
+- **F7.** If several organisations share the meaning of terms, link to external data, or need inference over classes, then consider RDF with RDFS or OWL. Or consider a labeled property graph if the data stays inside 1 application. Source: [SYN] decision table; [G-S5] PDF §3.1.1 p. 12–13.
+- **F8.** If the choice between LPG and RDF is still open, then let the available tools and query languages decide. Hogan et al. state that property graphs and directed edge-labelled graphs can be translated into each other without loss of information. Source: [G-S5] PDF §2.1.3 p. 7.
+- **F9.** If the data is mostly lookups of 1 value by key, then consider a key-value store. Source: [SYN] decision table; [N-S30].
