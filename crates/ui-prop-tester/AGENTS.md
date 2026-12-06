@@ -20,10 +20,12 @@ A second binary of this workspace: property testing for web and terminal UIs. It
 - It is a clean-room program. Write no code comments, and add no licence text, notice file or upstream code
 - It depends on no other crate of this workspace
 - The engine, replay and shrinking run behind the `Driver` trait. `src/fake.rs` holds a fake driver, so their tests need no browser and no terminal
+- A browser action returns after its effect is in the page. The scroll action sends `Input.synthesizeScrollGesture` (`src/browser/actions.rs`), which returns after the page has scrolled
 
 ## Work Guidance
 
 - A change to a flag, an exit code or the trace format also changes `skills/ui-prop-tester/`. A file there changes the skill's digest and its catalog checks
+- A browser test waits for a page condition (`wait_until` in `tests/browser_driver.rs`), not for a fixed time. A test that races a timer fails on a loaded machine
 
 ## Verification
 

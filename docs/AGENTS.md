@@ -13,6 +13,7 @@ The contributor handbook and the project's records: where each concern lives, th
 - `specs/`: 1 spec per feature. `tickets/<slug>/`: the tickets and the map of a spec
 - `live-checks/`: the tracked result of each live-check family
 - `cleanroom/`, `research/`, `security/`: notes and reviews
+- `research/schema-design/`: the sources of the skills `schema-design-relational`, `schema-design-nosql` and `schema-design-graph`. It holds 5 cited reports, the synthesis `README.md`, `guidance/` (1 file per database type, which its skill is built from), `pdfs/` (lists of where each source PDF can be had; no PDF is committed) and `gaps.md`
 
 ## Local Contracts
 
@@ -22,6 +23,7 @@ The contributor handbook and the project's records: where each concern lives, th
 - A ticket follows `specs/ticket-format.md`: 1 file `tickets/<slug>/<NN>-<name>.md`, numbered from `01` in dependency order. The `trf_02_*` tests pin the format
 - No file may hold the spec-todo marker that gate step 1 searches for, and no Markdown line may start with its pending placeholder. Close the marker before you commit
 - A live-check result file keeps its old tables. Append the new dated table
+- In `research/schema-design/`, a statement names its source or is marked `(inference)`, and each source list marks a source as `opened` or `abstract only`. A change to a `guidance/` file also changes the skill of that database type
 
 ## Work Guidance
 
