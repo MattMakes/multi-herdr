@@ -46,7 +46,6 @@ DIFF_TABLE: tuple[tuple[str, float, str, str, str, str, bool], ...] = (
     ("width_db", 6.0, "db", "wider", "narrower", "side/mid", False),
     ("bandwidth_hz", 1.4, "ratio", "more top end", "less top end", "bandwidth", True),
 )
-PEAK_WORDS = ("hotter peaks", "lower peaks")
 SIMILARITY = ((0.9, "nearly the same sound"), (0.75, "similar"), (0.5, "related"))
 
 

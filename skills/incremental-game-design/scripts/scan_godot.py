@@ -1255,7 +1255,6 @@ SAVE_FUNC = re.compile(r"save|load|offline|away|persist|restore|notification", r
 EXPORT_CALL = re.compile(r"\b([A-Z]\w*)\.get_\w*(?:mult|bonus|factor)\w*\s*\(")
 CLOCK_READ = re.compile(r"get_unix_time\w*|get_ticks_\w+")
 ALIAS = r"\bvar\s+(\w+)[^=\n]*=[^\n]*[\"']%s[\"']"
-LINE_SYSTEMS = ("S01", "S02", "S13", "S15")
 VALUE_RX = {"geometric": r"\bpow\s*\([^\n]*\b%s\b", "linear": r"[\"']%s[\"'][^\n]*\*", "cap": r"[\"']%s[\"']"}
 
 

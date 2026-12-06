@@ -50,7 +50,6 @@ FIT_USE = "a sound made by fitting a model to a public-domain recording"
 TOLERANCE_DUR = 0.10
 TOLERANCE_CENTROID = 1.26
 TOLERANCE_LUFS = 3.0
-TOLERANCE_CENTS = 50.0
 KNOWN_WARNINGS = frozenset({
     "pro_zip/up", "pro_zip/up_hi", "pro_zip/arc", "logo_sting/zip_ping", "pro_logo_sting/sweep_hit", "pop/2",
     "pro_pop/bloop", "typing_key/light", "typing_key/laptop", "pro_hover_tick/air", "pro_hover_tick/glass",
