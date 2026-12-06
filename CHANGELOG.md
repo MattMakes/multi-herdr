@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v0.6.0 - 2026-12-06
+
 - Fix: a worker keeps its `spawn_only` and `sandbox` limits when it runs
   `horch spawn`. Before, a worker pane whose brief could not be read, or whose
   brief named its teammate without the resolved copy, spawned as if it had no
