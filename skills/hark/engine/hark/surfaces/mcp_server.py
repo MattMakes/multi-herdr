@@ -411,8 +411,7 @@ def serve(warm: bool = False) -> int:
             how = install_command("mcp")
         except Exception:
             how = f'{sys.executable} -m pip install "mcp>=2"'
-        print(f"hark mcp: error: MLMissing: the MCP server needs the mcp extras. Install them with: {how}",
-              file=sys.stderr)
+        print(f"hark-deps-missing: mcp in {sys.executable}. Fix: {how}", file=sys.stderr)
         return 3
     server = build_server(warm=warm)
     print(f"hark {_version()} MCP server: {len(TOOLS)} tools on stdio, {threads} threads", file=sys.stderr)
