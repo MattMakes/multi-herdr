@@ -3,6 +3,11 @@ name = "horch"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [lints]
 workspace = true

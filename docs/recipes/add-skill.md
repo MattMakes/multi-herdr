@@ -78,7 +78,7 @@ A verbatim skill is an unchanged copy. Use it when a skill is good as it is
 2. Add the `copied.json` entry with `"verbatim": true` and every copied file
    in `copied_files`. That flag exempts the skill from the 12 KB and 160 KB
    size budget. It does not exempt it from the text-only rule.
-3. Check: `cargo test -p horch-core --test skills_catalog` and
+3. Check: `cargo test -p horch-core --test all skills_catalog::` and
    `horch skills show <id>` prints `verbatim:     true`.
 4. To refresh it, follow "Refresh a copied skill" in
    [skills-and-teams.md](../skills-and-teams.md#refresh-a-copied-skill).

@@ -189,7 +189,7 @@ fn write_session(file: &Path, resumed: bool) {
         .open(file)
     {
         for line in lines {
-            let _ = writeln!(f, "{line}");
+            let _ = f.write_all(format!("{line}\n").as_bytes());
         }
     }
 }

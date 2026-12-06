@@ -179,257 +179,132 @@ fn ok(result: Value) -> i32 {
 fn run(call: &mut Call) -> i32 {
     let argv = call.argv.clone();
     let args: Vec<&str> = argv.iter().map(String::as_str).collect();
-    if args.first() == Some(&"--version") {
-        say("herdr 0.8.2 (fake)");
-        return 0;
-    }
-    if let Some(noun) = args.first() {
-        if !COMMANDS.contains(noun) {
-            eprintln!("unknown command: {noun}\nrun 'herdr --help' for usage");
-            return 2;
-        }
+    if let Some(code) = reject_command(&args) {
+        return code;
     }
     let mut state = load();
+    record_mutation(call, &args);
+    match args.as_slice() {
+        ["workspace", rest @ ..] => workspace_command(&mut state, rest),
+        ["agent", "prompt", ..] | ["pane", "send-text" | "send-keys", ..] => {
+            typing_command(call, &mut state, &args)
+        }
+        ["pane", rest @ ..] => pane_command(call, &mut state, rest),
+        _ => other_command(&args),
+    }
+}
+
+fn reject_command(args: &[&str]) -> Option<i32> {
+    if args.first() == Some(&"--version") {
+        say("herdr 0.8.2 (fake)");
+        return Some(0);
+    }
+    let noun = args.first()?;
+    if COMMANDS.contains(noun) {
+        return None;
+    }
+    eprintln!("unknown command: {noun}\nrun 'herdr --help' for usage");
+    Some(2)
+}
+
+fn record_mutation(call: &mut Call, args: &[&str]) {
     if let Some(verb) = args.get(1) {
         if MUTATING.contains(verb) || (args.first() == Some(&"tab") && *verb == "focus") {
             call.violate(format!("mutating call: herdr {}", args.join(" ")));
         }
     }
-    match args.as_slice() {
-        ["workspace", "list", ..] => ok(json!({
+}
+
+fn workspace_command(state: &mut Value, args: &[&str]) -> i32 {
+    match args {
+        ["list", ..] => ok(json!({
             "type": "workspace_list",
             "workspaces": state["workspaces"].clone(),
         })),
-        ["workspace", "create", rest @ ..] => {
-            let label_fails = std::env::var("HORCH_FAKE_FAIL_LABEL")
-                .ok()
-                .is_some_and(|l| flag(rest, "--label") == Some(l.as_str()));
-            if scenario_has("fail_create") || label_fails {
-                eprintln!("fake-herdr: workspace create refused (scenario fail_create)");
-                return 1;
-            }
-            let label = flag(rest, "--label").unwrap_or("workspace");
-            let n = state["next"].as_u64().unwrap_or(1);
-            let ws = format!("w{n}");
-            let pane = format!("{ws}:p1");
-            let tab = format!("{ws}:t1");
-            state["next"] = json!(n + 1);
-            let mut root_pane = json!({"pane_id": pane, "workspace_id": ws, "tab_id": tab});
-            if scenario_has("mail_drop") {
-                root_pane["agent"] = json!("claude");
-                root_pane["agent_status"] = json!("working");
-            }
-            let entry = json!({
-                "workspace_id": ws, "label": label, "active_tab_id": tab,
-                "panes": [root_pane],
-                "next_pane": 2,
-                "focused": !rest.contains(&"--no-focus"),
-            });
-            state["workspaces"].as_array_mut().unwrap().push(entry);
-            save(&state);
-            ok(json!({
-                "type": "workspace_created",
-                "workspace": {"workspace_id": ws, "label": label, "active_tab_id": tab},
-                "root_pane": {"pane_id": pane, "workspace_id": ws, "tab_id": tab},
-            }))
-        }
-        ["pane", "test-state", id, rest @ ..] => {
-            let Some(pane) = find_pane_mut(&mut state, id) else {
-                eprintln!("fake-herdr: no pane {id}");
-                return 1;
-            };
-            if let Some(status) = flag(rest, "--status") {
-                pane["agent_status"] = json!(status);
-            }
-            if let Some(agent) = flag(rest, "--agent") {
-                pane["agent"] = json!(agent);
-            }
-            if let Some(text) = flag(rest, "--text") {
-                pane["test_screen"] = json!(text);
-            }
-            save(&state);
+        ["create", rest @ ..] => create_workspace(state, rest),
+        ["close", ws] => {
+            close_workspace(state, ws);
+            save(state);
             ok(json!({"type": "ok"}))
         }
-        ["notification", "show", _, ..] => ok(json!({"type": "ok"})),
-        ["pane", "get", id] => match find_pane(&state, id) {
+        _ => ok(json!({"type": "ok"})),
+    }
+}
+
+fn create_workspace(state: &mut Value, rest: &[&str]) -> i32 {
+    let label_fails = std::env::var("HORCH_FAKE_FAIL_LABEL")
+        .ok()
+        .is_some_and(|l| flag(rest, "--label") == Some(l.as_str()));
+    if scenario_has("fail_create") || label_fails {
+        eprintln!("fake-herdr: workspace create refused (scenario fail_create)");
+        return 1;
+    }
+    let label = flag(rest, "--label").unwrap_or("workspace");
+    let n = state["next"].as_u64().unwrap_or(1);
+    let ws = format!("w{n}");
+    let pane = format!("{ws}:p1");
+    let tab = format!("{ws}:t1");
+    state["next"] = json!(n + 1);
+    let mut root_pane = json!({"pane_id": pane, "workspace_id": ws, "tab_id": tab});
+    if scenario_has("mail_drop") {
+        root_pane["agent"] = json!("claude");
+        root_pane["agent_status"] = json!("working");
+    }
+    let entry = json!({
+        "workspace_id": ws, "label": label, "active_tab_id": tab,
+        "panes": [root_pane],
+        "next_pane": 2,
+        "focused": !rest.contains(&"--no-focus"),
+    });
+    state["workspaces"].as_array_mut().unwrap().push(entry);
+    save(state);
+    ok(json!({
+        "type": "workspace_created",
+        "workspace": {"workspace_id": ws, "label": label, "active_tab_id": tab},
+        "root_pane": {"pane_id": pane, "workspace_id": ws, "tab_id": tab},
+    }))
+}
+
+fn pane_command(call: &mut Call, state: &mut Value, args: &[&str]) -> i32 {
+    match args {
+        ["test-state", id, rest @ ..] => set_test_state(state, id, rest),
+        ["get", id] => match find_pane(state, id) {
             Some(p) => ok(json!({"type": "pane", "pane": p})),
             None => {
                 eprintln!("fake-herdr: no pane {id}");
                 1
             }
         },
-        ["pane", "list", rest @ ..] => {
-            let ws = flag(rest, "--workspace");
-            let panes: Vec<Value> = state["workspaces"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .filter(|w| ws.is_none() || w["workspace_id"].as_str() == ws)
-                .flat_map(|w| w["panes"].as_array().cloned().unwrap_or_default())
-                .collect();
-            ok(json!({"type": "pane_list", "panes": panes}))
-        }
-        ["pane", "run", pane, command] => {
-            if scenario_has("fail_run") {
-                eprintln!("fake-herdr: pane run refused (scenario fail_run)");
-                return 1;
-            }
-            call.extra.insert("ran".into(), json!(command));
-            if scenario_has("fleet_probe_ack") {
-                if let Some(target) = find_pane_mut(&mut state, pane) {
-                    target["agent"] = json!("claude");
-                    target["agent_status"] = json!("idle");
-                    save(&state);
-                }
-            }
-            if scenario_has("exec") {
-                if let Some(pid) = exec_detached(pane, command) {
-                    state["pids"][*pane] = json!(pid);
-                    if let Some(started) = horch_core::procid::start_time(pid) {
-                        state["started"][*pane] = json!(started);
-                    }
-                    save(&state);
-                }
-            }
-            ok(json!({"type": "ok"}))
-        }
-        ["pane", "read", pane, ..] => {
-            say(&pane_text(&state, pane));
+        ["list", rest @ ..] => list_panes(state, rest),
+        ["run", pane, command] => run_in_pane(call, state, pane, command),
+        ["read", pane, ..] => {
+            say(&pane_text(state, pane));
             0
         }
-        ["agent", "prompt", pane, ..] | ["pane", "send-text", pane, ..]
-            if scenario_has("fail_typing") =>
-        {
-            eprintln!("fake-herdr: typing into {pane} refused (scenario fail_typing)");
-            1
-        }
-        ["agent", "prompt", pane, ..] | ["pane", "send-text", pane, ..]
-            if scenario_has("fail_first_typing")
-                && match state["typing_failures"][*pane].as_u64().unwrap_or(0) {
-                    0 => args[0] == "agent",
-                    1 => args[0] == "pane",
-                    _ => false,
-                } =>
-        {
-            let failures = state["typing_failures"][*pane].as_u64().unwrap_or(0);
-            state["typing_failures"][*pane] = json!(failures + 1);
-            save(&state);
-            eprintln!("fake-herdr: typing into {pane} refused once (scenario fail_first_typing)");
-            1
-        }
-        ["agent", "prompt", pane, text]
-            if scenario_has("mail_drop") && !text.contains("(redelivery") =>
-        {
-            if let Some(target) = find_pane_mut(&mut state, pane) {
-                target["agent_status"] = json!("idle");
-                save(&state);
-            }
-            ok(json!({"type": "ok"}))
-        }
-        ["pane", "send-text", pane, text] if scenario_has("shell") => {
-            let typed = state["typed"][*pane].as_str().unwrap_or("").to_string();
-            state["typed"][*pane] = json!(format!("{typed}{text}"));
-            save(&state);
-            ok(json!({"type": "ok"}))
-        }
-        ["agent", "prompt", pane, text]
-            if scenario_has("fleet_probe_ack")
-                && text.contains("run horch inbox to confirm delivery") =>
-        {
-            let workspace = pane.split(':').next().unwrap_or(pane);
-            let Some(binary) = std::env::current_exe()
-                .ok()
-                .and_then(|p| p.canonicalize().ok())
-                .and_then(|p| p.parent().map(|dir| dir.join("horch")))
-            else {
-                return 1;
-            };
-            let mut command = std::process::Command::new(&binary);
-            command
-                .arg("inbox")
-                .env("HORCH_WORKSPACE_ID", workspace)
-                .env_remove("HORCH_ROLE")
-                .env_remove("HORCH_RECORD_ID")
-                .env_remove("HORCH_WORKER_ID")
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null());
-            if let Err(error) = command.spawn() {
-                call.extra.insert(
-                    "probe_inbox_error".into(),
-                    json!(format!("{}: {error}", binary.display())),
-                );
-                return 1;
-            }
-            ok(json!({"type": "ok"}))
-        }
-        ["agent", "prompt", pane, text]
-            if text.starts_with("/compact")
-                && std::env::var_os("HORCH_FAKE_COMPACT_TRANSCRIPT").is_some() =>
-        {
-            use std::io::Write;
-            let path = std::env::var_os("HORCH_FAKE_COMPACT_TRANSCRIPT").unwrap();
-            let lines = [
-                json!({"type":"system","subtype":"compact_boundary","timestamp":"2026-10-29T04:00:00Z","compactMetadata":{"trigger":"manual","preTokens":311225,"postTokens":1200}}),
-                json!({"type":"assistant","timestamp":"2026-10-29T04:00:01Z","sessionId":"fixture","message":{"id":"post-compact","model":"claude-opus-5-5","role":"assistant","usage":{"input_tokens":1200,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":1}}}),
-            ];
-            let result = std::fs::OpenOptions::new()
-                .append(true)
-                .open(path)
-                .and_then(|mut file| {
-                    for line in lines {
-                        writeln!(file, "{line}")?;
-                    }
-                    Ok(())
-                });
-            if result.is_err() {
-                return 1;
-            }
-            if let Some(p) = find_pane_mut(&mut state, pane) {
-                p["agent_status"] = json!("idle");
-            }
-            save(&state);
-            ok(json!({"type": "ok"}))
-        }
-        ["pane", "send-keys", pane, keys @ ..] if scenario_has("shell") => {
-            if keys.iter().any(|k| k.eq_ignore_ascii_case("enter")) {
-                let line = state["typed"][*pane].as_str().unwrap_or("").to_string();
-                state["typed"][*pane] = json!("");
-                save(&state);
-                if !line.trim().is_empty() {
-                    shell_line(pane, &line);
-                }
-            }
-            ok(json!({"type": "ok"}))
-        }
-        ["agent", "prompt", pane, ..] if scenario_has("shell") => {
-            eprintln!(
-                r#"{{"error":{{"code":"agent_not_found","message":"no agent in pane {pane}"}}}}"#
-            );
-            1
-        }
-        ["pane", "split", from, ..] => {
+        ["split", from, ..] => {
             if scenario_has("fail_split") {
                 eprintln!("fake-herdr: pane split refused (scenario fail_split)");
                 return 1;
             }
-            let pane = split_pane(&mut state, from);
-            save(&state);
+            let pane = split_pane(state, from);
+            save(state);
             ok(json!({"type": "pane", "pane": pane}))
         }
-        ["pane", "close", pane] => {
-            if !remove_pane(&mut state, pane) {
+        ["close", pane] => {
+            if !remove_pane(state, pane) {
                 eprintln!("fake-herdr: no pane {pane}");
                 return 1;
             }
-            save(&state);
+            save(state);
             ok(json!({"type": "ok"}))
         }
-        ["workspace", "close", ws] => {
-            close_workspace(&mut state, ws);
-            save(&state);
-            ok(json!({"type": "ok"}))
-        }
+        _ => ok(json!({"type": "ok"})),
+    }
+}
+
+fn other_command(args: &[&str]) -> i32 {
+    match args {
+        ["notification", "show", _, ..] => ok(json!({"type": "ok"})),
         ["session", "list", ..] => ok(json!({
             "type": "session_list",
             "sessions": [{"name": "default", "current": true}],
@@ -440,6 +315,199 @@ fn run(call: &mut Call) -> i32 {
         }
         _ => ok(json!({"type": "ok"})),
     }
+}
+
+fn set_test_state(state: &mut Value, id: &str, rest: &[&str]) -> i32 {
+    let Some(pane) = find_pane_mut(state, id) else {
+        eprintln!("fake-herdr: no pane {id}");
+        return 1;
+    };
+    if let Some(status) = flag(rest, "--status") {
+        pane["agent_status"] = json!(status);
+    }
+    if let Some(agent) = flag(rest, "--agent") {
+        pane["agent"] = json!(agent);
+    }
+    if let Some(text) = flag(rest, "--text") {
+        pane["test_screen"] = json!(text);
+    }
+    save(state);
+    ok(json!({"type": "ok"}))
+}
+
+fn list_panes(state: &Value, rest: &[&str]) -> i32 {
+    let ws = flag(rest, "--workspace");
+    let panes: Vec<Value> = state["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|w| ws.is_none() || w["workspace_id"].as_str() == ws)
+        .flat_map(|w| w["panes"].as_array().cloned().unwrap_or_default())
+        .collect();
+    ok(json!({"type": "pane_list", "panes": panes}))
+}
+
+fn run_in_pane(call: &mut Call, state: &mut Value, pane: &str, command: &str) -> i32 {
+    if scenario_has("fail_run") {
+        eprintln!("fake-herdr: pane run refused (scenario fail_run)");
+        return 1;
+    }
+    call.extra.insert("ran".into(), json!(command));
+    if scenario_has("fleet_probe_ack") {
+        if let Some(target) = find_pane_mut(state, pane) {
+            target["agent"] = json!("claude");
+            target["agent_status"] = json!("idle");
+            save(state);
+        }
+    }
+    if scenario_has("exec") {
+        if let Some(pid) = exec_detached(pane, command) {
+            state["pids"][pane] = json!(pid);
+            if let Some(started) = horch_core::procid::start_time(pid) {
+                state["started"][pane] = json!(started);
+            }
+            save(state);
+        }
+    }
+    ok(json!({"type": "ok"}))
+}
+
+fn typing_command(call: &mut Call, state: &mut Value, args: &[&str]) -> i32 {
+    if let Some(code) = refuse_typing(state, args) {
+        return code;
+    }
+    match args {
+        ["agent", "prompt", pane, text]
+            if scenario_has("mail_drop") && !text.contains("(redelivery") =>
+        {
+            if let Some(target) = find_pane_mut(state, pane) {
+                target["agent_status"] = json!("idle");
+                save(state);
+            }
+            ok(json!({"type": "ok"}))
+        }
+        ["pane", "send-text", pane, text] if scenario_has("shell") => {
+            let typed = state["typed"][*pane].as_str().unwrap_or("").to_string();
+            state["typed"][*pane] = json!(format!("{typed}{text}"));
+            save(state);
+            ok(json!({"type": "ok"}))
+        }
+        ["agent", "prompt", pane, text]
+            if scenario_has("fleet_probe_ack")
+                && text.contains("run horch inbox to confirm delivery") =>
+        {
+            start_probe_inbox(call, pane)
+        }
+        ["agent", "prompt", pane, text]
+            if text.starts_with("/compact")
+                && std::env::var_os("HORCH_FAKE_COMPACT_TRANSCRIPT").is_some() =>
+        {
+            compact_pane(state, pane)
+        }
+        ["pane", "send-keys", pane, keys @ ..] if scenario_has("shell") => {
+            press_keys(state, pane, keys)
+        }
+        ["agent", "prompt", pane, ..] if scenario_has("shell") => {
+            eprintln!(
+                r#"{{"error":{{"code":"agent_not_found","message":"no agent in pane {pane}"}}}}"#
+            );
+            1
+        }
+        _ => ok(json!({"type": "ok"})),
+    }
+}
+
+fn refuse_typing(state: &mut Value, args: &[&str]) -> Option<i32> {
+    let (["agent", "prompt", pane, ..] | ["pane", "send-text", pane, ..]) = args else {
+        return None;
+    };
+    if scenario_has("fail_typing") {
+        eprintln!("fake-herdr: typing into {pane} refused (scenario fail_typing)");
+        return Some(1);
+    }
+    if !scenario_has("fail_first_typing") {
+        return None;
+    }
+    let failures = state["typing_failures"][*pane].as_u64().unwrap_or(0);
+    let refuse = match failures {
+        0 => args[0] == "agent",
+        1 => args[0] == "pane",
+        _ => false,
+    };
+    if !refuse {
+        return None;
+    }
+    state["typing_failures"][*pane] = json!(failures + 1);
+    save(state);
+    eprintln!("fake-herdr: typing into {pane} refused once (scenario fail_first_typing)");
+    Some(1)
+}
+
+fn start_probe_inbox(call: &mut Call, pane: &str) -> i32 {
+    let workspace = pane.split(':').next().unwrap_or(pane);
+    let Some(binary) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.canonicalize().ok())
+        .and_then(|p| p.parent().map(|dir| dir.join("horch")))
+    else {
+        return 1;
+    };
+    let mut command = std::process::Command::new(&binary);
+    command
+        .arg("inbox")
+        .env("HORCH_WORKSPACE_ID", workspace)
+        .env_remove("HORCH_ROLE")
+        .env_remove("HORCH_RECORD_ID")
+        .env_remove("HORCH_WORKER_ID")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    if let Err(error) = command.spawn() {
+        call.extra.insert(
+            "probe_inbox_error".into(),
+            json!(format!("{}: {error}", binary.display())),
+        );
+        return 1;
+    }
+    ok(json!({"type": "ok"}))
+}
+
+fn compact_pane(state: &mut Value, pane: &str) -> i32 {
+    use std::io::Write;
+    let path = std::env::var_os("HORCH_FAKE_COMPACT_TRANSCRIPT").unwrap();
+    let lines = [
+        json!({"type":"system","subtype":"compact_boundary","timestamp":"2026-10-29T04:00:00Z","compactMetadata":{"trigger":"manual","preTokens":311225,"postTokens":1200}}),
+        json!({"type":"assistant","timestamp":"2026-10-29T04:00:01Z","sessionId":"fixture","message":{"id":"post-compact","model":"claude-opus-5-5","role":"assistant","usage":{"input_tokens":1200,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":1}}}),
+    ];
+    let result = std::fs::OpenOptions::new()
+        .append(true)
+        .open(path)
+        .and_then(|mut file| {
+            for line in lines {
+                file.write_all(format!("{line}\n").as_bytes())?;
+            }
+            Ok(())
+        });
+    if result.is_err() {
+        return 1;
+    }
+    if let Some(p) = find_pane_mut(state, pane) {
+        p["agent_status"] = json!("idle");
+    }
+    save(state);
+    ok(json!({"type": "ok"}))
+}
+
+fn press_keys(state: &mut Value, pane: &str, keys: &[&str]) -> i32 {
+    if keys.iter().any(|k| k.eq_ignore_ascii_case("enter")) {
+        let line = state["typed"][pane].as_str().unwrap_or("").to_string();
+        state["typed"][pane] = json!("");
+        save(state);
+        if !line.trim().is_empty() {
+            shell_line(pane, &line);
+        }
+    }
+    ok(json!({"type": "ok"}))
 }
 
 fn flag<'a>(args: &[&'a str], name: &str) -> Option<&'a str> {

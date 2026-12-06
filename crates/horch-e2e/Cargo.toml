@@ -5,6 +5,11 @@ edition.workspace = true
 rust-version.workspace = true
 publish = false
 description = "Fake harness binaries and hermetic end-to-end tests for horch."
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [lints]
 workspace = true
@@ -56,5 +61,4 @@ libc = "0.2"
 serde_json.workspace = true
 
 [dev-dependencies]
-anyhow.workspace = true
 tempfile = "3"

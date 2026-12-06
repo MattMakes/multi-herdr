@@ -418,7 +418,7 @@ fn git_env_cannot_reach_another_repository() {
     let out = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "git_env_decoy_child",
+            "skills_cli::git_env_decoy_child",
             "--ignored",
             "--test-threads=1",
         ])

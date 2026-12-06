@@ -32,7 +32,5 @@ mod rust_team;
 mod stack_check;
 #[path = "godot_rust_support/sweeps.rs"]
 mod sweeps;
-#[path = "common/warm.rs"]
-mod warm;
 #[path = "godot_rust_support/worktree_cache.rs"]
 mod worktree_cache;

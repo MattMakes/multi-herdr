@@ -68,7 +68,7 @@ variant (`Antigravity`) and `<bin>` the binary (`agy`).
     in `crates/horch-e2e/tests/skills_exposure.rs`. Add a test that the
     child never receives a forbidden key (model:
     `antigravity_child_never_receives_a_forbidden_key`). Check:
-    `cargo build --workspace --bins && cargo test -p horch-e2e --test lifecycle`.
+    `cargo build --workspace --bins && cargo test -p horch-e2e --test all lifecycle::`.
 11. Add the teammate `teammates/<name>.md` (see
     [add-teammate.md](add-teammate.md)). With `SkillExposure::None`, give it
     no `phase` and no `skills`, and add its name to the no-phase arm of

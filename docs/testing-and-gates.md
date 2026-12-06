@@ -49,16 +49,35 @@ failure. Without them, a test that cannot find `git` (for example in
 (`crates/horch-e2e/tests/fakes.rs`) returns early and passes. Always set
 both on a development Mac.
 
+## Test threads in CI
+
+The CI `test` job sets `RUST_TEST_THREADS=16`. Most tests wait on child
+processes and timers, not on the CPU: with the libtest default of 1 thread
+per core, a 4-core Linux runner was about 72 % idle during the test run. With
+16 threads the same run takes about 25 % less time. 24 threads gave no
+further gain. `just test-linux` uses the same value in a 4-CPU container (see
+[live-checks/linux.md](live-checks/linux.md)).
+
+A test that needs a quiet machine to pass is a bug in the test. Do not lower
+the thread count to hide it.
+
 ## Run the gate when many gates run
 
 Ten full gates at once (load 40 on 18 cores) made each gate slow and flaky.
 While you work, run only the tests you touch:
 
 ```bash
-cargo test -p <crate> --test <file>
+cargo test -p <crate> --test all <file>::
 cargo clippy -p <crate>
 rustfmt --check <files>
 ```
+
+Each of `horch`, `horch-core` and `horch-e2e` builds its integration tests as
+1 target, `all`. To run 1 file, use `cargo test -p <crate> --test all <file>::`.
+A new `tests/*.rs` file needs a `mod` line in `tests/all.rs`. Without it, the
+guard test `every_test_file_is_built` fails. A file with its own `[[test]]`
+entry in `Cargo.toml`, such as `baseline_oracles` in `horch-core`, keeps
+`--test <file>`.
 
 In a ledger run (see [fleet-workflow.md](fleet-workflow.md)), a worker runs
 only the tests it touches while it works. The `check` and `recheck` steps of
@@ -187,7 +206,7 @@ suite against both `fake-herdr` and `fake-hc` + `fake-herdr-app` in the gate.
 To verify the same windowless contract scenarios against a real isolated
 `herdr-core` session (`HC_SESSION=horch-contract-<pid>` with scratch XDG
 folders, stopped at the end without touching the operator's core), run
-`HORCH_LIVE_HC=1 cargo test -p horch-e2e --test pane_host_contract -- --ignored`.
+`HORCH_LIVE_HC=1 cargo test -p horch-e2e --test all pane_host_contract:: -- --ignored`.
 
 ## e2e gotchas
 

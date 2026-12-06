@@ -3,6 +3,23 @@ name = "horch-core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
+
+[[test]]
+name = "arch_scan"
+path = "tests/arch_scan.rs"
+
+[[test]]
+name = "baseline_oracles"
+path = "tests/baseline_oracles.rs"
+
+[[test]]
+name = "r_runtime_skills_host_name"
+path = "tests/r_runtime_skills_host_name.rs"
 
 [lints]
 workspace = true

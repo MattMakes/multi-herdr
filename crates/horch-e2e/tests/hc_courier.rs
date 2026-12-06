@@ -12,6 +12,7 @@ use serde_json::Value;
 fn hcb_06_a_detached_courier_for_an_hc_workspace_calls_hc() {
     let mut h = Harness::new("hc-courier");
     h.set("HORCH_TEST_MAIL_POLL_MS", "25");
+    h.set("HORCH_TEST_MAIL_REDELIVERY_MS", "50");
 
     let mut run_hc = Command::new(h.bin.join("hc"));
     h.seal(&mut run_hc);
