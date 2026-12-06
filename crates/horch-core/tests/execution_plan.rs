@@ -1069,6 +1069,7 @@ fn brief(record_id: &str) -> Brief {
         claude_bin: None,
         codex_bin: None,
         resolved: None,
+        persona: None,
         teammates_dir: None,
         workdir: None,
         bin_overrides: Default::default(),

@@ -1392,6 +1392,7 @@ mod tests {
                 claude_bin: None,
                 codex_bin: None,
                 resolved: Some(importer(&["intake-*"]).teammate),
+                persona: None,
                 teammates_dir: Some("/repo/teammates".into()),
                 workdir: None,
                 bin_overrides: Default::default(),

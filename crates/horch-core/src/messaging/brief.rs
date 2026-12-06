@@ -38,6 +38,8 @@ pub struct Brief {
     pub codex_bin: Option<String>,
     #[serde(default)]
     pub resolved: Option<Teammate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub persona: Option<String>,
     #[serde(default)]
     pub teammates_dir: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -191,6 +193,7 @@ mod tests {
             claude_bin: None,
             codex_bin: None,
             resolved: None,
+            persona: None,
             teammates_dir: Some("/roster".into()),
             workdir: None,
             bin_overrides: BinOverrides::default(),
