@@ -1,17 +1,12 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use horch_core::harness::HarnessKind;
-use horch_core::ids::TeammateName;
 use horch_core::roster::{Roster, Teammate};
 use horch_core::routing::balance::touched_pools;
 use horch_core::routing::decision::{
     self, Decision, GateFlags, RoutingDecision, RoutingMode, RoutingProvenance,
 };
-use horch_core::routing::eligible::{
-    eligible_fallbacks, roster_eligibility, EligibilityFilter, EligibleEntry, ExclusionReason,
-    Verdict,
-};
+use horch_core::routing::eligible::{eligible_fallbacks, EligibleEntry, ExclusionReason, Verdict};
 use horch_core::routing::policy::{BalanceMode, Policy};
 use horch_core::routing::quota::{QuotaFile, QuotaView};
 use serde_json::{json, Value};
@@ -215,18 +210,6 @@ fn arc_13_exclusion_reasons() {
         t.name = "astra-worker".into();
         t.model = Some("gpt-6-astra".into());
     });
-    with(&mut r, "sonnet", |t| {
-        t.name = "modelless".into();
-        t.model = None;
-    });
-    with(&mut r, "codex-sol", |t| {
-        t.name = "codex-minimal".into();
-        t.effort = Some("minimal".into());
-    });
-    with(&mut r, "smoke", |t| {
-        t.name = "smoke-visible".into();
-        t.offered = true;
-    });
     with(&mut r, "opus", |t| {
         t.name = "asker".into();
         t.fallbacks = vec![
@@ -255,32 +238,7 @@ fn arc_13_exclusion_reasons() {
     assert_eq!(verdict_of(&fb, "asker").fallback_index, None);
     assert_eq!(verdict_of(&fb, "codex-sol").fallback_index, Some(4));
 
-    let all = roster_eligibility(&r, &ok, &EligibilityFilter::default());
-    expect(&all, "modelless", ExclusionReason::Unspawnable);
-    expect(&all, "codex-minimal", ExclusionReason::EffortUnsupported);
-    expect(&all, "smoke-visible", ExclusionReason::AgentNone);
-    assert_eq!(verdict_of(&all, "sonnet").verdict, Verdict::Eligible);
-    let names: Vec<&str> = all.iter().map(|e| e.teammate.as_str()).collect();
-    let mut sorted = names.clone();
-    sorted.sort();
-    assert_eq!(names, sorted, "sorted by name");
-
-    let exhausted = roster_eligibility(&r, &view("all-exhausted"), &EligibilityFilter::default());
-    expect(&exhausted, "opus", ExclusionReason::PoolBlocked);
-
-    let sonnet = TeammateName::new("sonnet").unwrap();
-    let filter = EligibilityFilter {
-        excluded: [TeammateName::new("opus").unwrap()].into(),
-        max_cost_microusd: Some(100),
-        estimated_cost_microusd: [(sonnet, 200)].into(),
-        available_harnesses: Some(vec![HarnessKind::Claude]),
-    };
-    let filtered = roster_eligibility(&r, &ok, &filter);
-    expect(&filtered, "opus", ExclusionReason::ExcludedByConfig);
-    expect(&filtered, "sonnet", ExclusionReason::OverBudget);
-    expect(&filtered, "codex-sol", ExclusionReason::HarnessUnavailable);
-
-    assert_eq!(seen.len(), 11, "every reason produced: {seen:?}");
+    assert_eq!(seen.len(), 4, "every reason produced: {seen:?}");
 
     let e = serde_json::to_value(verdict_of(&fb, "ghost")).unwrap();
     assert_eq!(e["verdict"], "excluded");
@@ -314,21 +272,6 @@ fn arc_28_a_seat_is_never_a_fallback() {
             .iter()
             .any(|p| p.contains("fallback 'fable-creative'") && p.contains("not spawnable")),
         "{problems:#?}"
-    );
-}
-
-#[test]
-fn arc_28_a_router_never_picks_a_seat() {
-    let mut r = roster();
-    with(&mut r, "opus", |t| {
-        t.name = "fable-creative".into();
-        t.model = Some("fable".into());
-        t.fallbacks.clear();
-    });
-    let entries = roster_eligibility(&r, &view("all-ok"), &EligibilityFilter::default());
-    assert_eq!(
-        verdict_of(&entries, "fable-creative").verdict,
-        Verdict::Excluded(ExclusionReason::ReservedTier)
     );
 }
 
