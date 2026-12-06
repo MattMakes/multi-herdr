@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v0.7.0 - 2026-12-06
+
 - New teammate `mutation-test-engineer` (Opus, high effort, validation phase).
   It writes tests that are proven able to fail: for each test it applies a
   named fault to the code, sees the test fail at an assertion, and reverts it.
