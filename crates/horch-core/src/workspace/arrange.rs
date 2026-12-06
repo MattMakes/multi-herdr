@@ -736,8 +736,7 @@ mod tests {
         let file = tmp.path().join("a-file");
         std::fs::write(&file, "").unwrap();
         let err = tile_lock(&file.join("mailbox"), LOCK_STALE, SHORT_WAIT)
-            .err()
-            .expect("no directory, no lock");
+            .expect_err("no directory, no lock");
         assert!(
             format!("{err:#}").starts_with("taking the tile lock: "),
             "{err:#}"
