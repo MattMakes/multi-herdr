@@ -1055,7 +1055,12 @@ mod tests {
         )
         .unwrap();
         let prices = usage::builtin_prices();
-        let want = usage::cost_of(&prices, "claude-sonnet-5-5", &late.tokens.priced());
+        let want = usage::cost_of(
+            &prices,
+            "claude-sonnet-5-5",
+            &late.ts,
+            &late.tokens.priced(),
+        );
         assert!(want.is_some_and(|c| c > 0.0));
         let events = read_all(tmp.path());
         let cost = |id: &str| events.iter().find(|e| e.event_id == id).unwrap().cost_usd;
