@@ -758,15 +758,8 @@ fn codex_sandbox_hint(
     command: &str,
 ) -> Option<String> {
     fn herdr_failed(e: &anyhow::Error) -> bool {
-        let inner = match e.downcast_ref::<SpawnError>() {
-            Some(SpawnError::LaunchFailed { source, .. } | SpawnError::Store(source)) => {
-                herdr_failed(source)
-            }
-            _ => false,
-        };
-        inner
-            || e.chain()
-                .any(|c| c.is::<HerdrFailed>() || c.is::<horch_core::workspace::HcFailed>())
+        e.chain()
+            .any(|c| c.is::<HerdrFailed>() || c.is::<horch_core::workspace::HcFailed>())
     }
     (codex_sandbox.is_some() && herdr_failed(e)).then(|| {
         format!(
