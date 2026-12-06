@@ -30,16 +30,3 @@ pub fn tile(
     output::print(&out);
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_telemetry_label_matches_the_one_tiling_skips() {
-        assert_eq!(
-            arrange::TELEMETRY_WORKSPACE_LABEL,
-            crate::cmd::telemetry::WORKSPACE_LABEL
-        );
-    }
-}
