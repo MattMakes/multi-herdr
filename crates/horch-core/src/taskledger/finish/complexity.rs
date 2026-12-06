@@ -98,13 +98,25 @@ fn is_bracket_line(line: &str) -> bool {
         .starts_with(['{', '}', '(', ')', '[', ']'])
 }
 
+fn open_triple_quote(line: &str) -> Option<&'static str> {
+    ["\"\"\"", "'''"]
+        .into_iter()
+        .find(|q| line.matches(q).count() % 2 == 1)
+}
+
 fn body_end(lines: &[&str], start: u64, limit: u64) -> u64 {
     let Some(head) = start.checked_sub(1).and_then(|i| lines.get(i as usize)) else {
         return limit;
     };
     let base = indent(head);
     let mut end = start;
+    let mut quote: Option<&str> = None;
     for (n, line) in (start + 1..=limit).zip(lines.iter().skip(start as usize)) {
+        if let Some(q) = quote {
+            end = n;
+            quote = (line.matches(q).count() % 2 == 0).then_some(q);
+            continue;
+        }
         if line.trim().is_empty() {
             continue;
         }
@@ -112,15 +124,127 @@ fn body_end(lines: &[&str], start: u64, limit: u64) -> u64 {
             break;
         }
         end = n;
+        quote = open_triple_quote(line);
     }
     end
 }
 
-fn body_ends(source: &str, starts: &[u64]) -> BTreeMap<u64, u64> {
+#[derive(Clone, Copy)]
+struct Quote {
+    raw: bool,
+    hashes: usize,
+}
+
+#[derive(Default)]
+struct Braces {
+    depth: usize,
+    opened: bool,
+    quote: Option<Quote>,
+}
+
+fn is_ident(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+fn raw_open(chars: &[char], i: usize) -> Option<(usize, usize)> {
+    let word_start = i == 0
+        || !is_ident(chars[i - 1])
+        || (chars[i - 1] == 'b' && (i == 1 || !is_ident(chars[i - 2])));
+    if chars[i] != 'r' || !word_start {
+        return None;
+    }
+    let hashes = chars[i + 1..].iter().take_while(|c| **c == '#').count();
+    (chars.get(i + 1 + hashes) == Some(&'"')).then_some((hashes, i + hashes + 2))
+}
+
+fn char_literal_end(chars: &[char], i: usize) -> usize {
+    match chars.get(i + 1) {
+        Some('\\') => chars
+            .iter()
+            .skip(i + 3)
+            .position(|c| *c == '\'')
+            .map_or(i + 1, |p| i + 4 + p),
+        _ if chars.get(i + 2) == Some(&'\'') => i + 3,
+        _ => i + 1,
+    }
+}
+
+impl Braces {
+    fn in_quote(&mut self, chars: &[char], i: usize, q: Quote) -> usize {
+        if !q.raw && chars[i] == '\\' {
+            return i + 2;
+        }
+        let tail = chars.iter().skip(i + 1).take(q.hashes);
+        if chars[i] == '"' && tail.filter(|c| **c == '#').count() == q.hashes {
+            self.quote = None;
+            return i + 1 + q.hashes;
+        }
+        i + 1
+    }
+
+    fn in_code(&mut self, chars: &[char], i: usize) -> (usize, bool) {
+        if let Some((hashes, next)) = raw_open(chars, i) {
+            self.quote = Some(Quote { raw: true, hashes });
+            return (next, false);
+        }
+        match chars[i] {
+            '"' => {
+                self.quote = Some(Quote {
+                    raw: false,
+                    hashes: 0,
+                });
+                (i + 1, false)
+            }
+            '\'' => (char_literal_end(chars, i), false),
+            '/' if chars.get(i + 1) == Some(&'/') => (chars.len(), false),
+            '{' => {
+                self.depth += 1;
+                self.opened = true;
+                (i + 1, false)
+            }
+            '}' => {
+                self.depth = self.depth.saturating_sub(1);
+                (i + 1, self.opened && self.depth == 0)
+            }
+            _ => (i + 1, false),
+        }
+    }
+
+    fn closes_on(&mut self, line: &str) -> bool {
+        let chars: Vec<char> = line.chars().collect();
+        let mut i = 0;
+        while i < chars.len() {
+            let (next, closed) = match self.quote {
+                Some(q) => (self.in_quote(&chars, i, q), false),
+                None => self.in_code(&chars, i),
+            };
+            if closed {
+                return true;
+            }
+            i = next;
+        }
+        false
+    }
+}
+
+fn rust_body_end(lines: &[&str], start: u64, limit: u64) -> u64 {
+    let mut braces = Braces::default();
+    let from = start.saturating_sub(1) as usize;
+    (start..)
+        .zip(lines.iter().skip(from))
+        .find(|(_, line)| braces.closes_on(line))
+        .map_or(limit, |(n, _)| n)
+}
+
+fn body_ends(
+    source: &str,
+    starts: &[u64],
+    end_of: fn(&[&str], u64, u64) -> u64,
+) -> BTreeMap<u64, u64> {
     let lines: Vec<&str> = source.lines().collect();
     to_next_start(starts)
         .into_iter()
-        .map(|(start, limit)| (start, body_end(&lines, start, limit)))
+        .map(|(start, limit)| (start, end_of(&lines, start, limit)))
         .collect()
 }
 
@@ -157,7 +281,7 @@ pub fn in_changed_functions(
         lines.sort();
         let path = rel(&f.file_path, root);
         let spans = match std::fs::read_to_string(root.join(&path)) {
-            Ok(source) => body_ends(&source, &lines),
+            Ok(source) => body_ends(&source, &lines, body_end),
             Err(_) => to_next_start(&lines),
         };
         ends.insert(path, spans);
@@ -426,7 +550,10 @@ fn rust_ends<'a>(dir: &Path, files: impl Iterator<Item = &'a String>) -> Ends {
     files
         .map(|f| {
             let text = std::fs::read_to_string(dir.join(f)).unwrap_or_default();
-            (f.clone(), to_next_start(&fn_starts(&text)))
+            (
+                f.clone(),
+                body_ends(&text, &fn_starts(&text), rust_body_end),
+            )
         })
         .collect()
 }
@@ -933,8 +1060,70 @@ mod tests {
     #[test]
     fn a_function_ends_at_its_closing_bracket_and_not_at_the_next_function() {
         let js = "function f(a,\n  b) {\n  return a;\n}\n\nconst K = 1;\nconst L = [\n  2,\n];\n\nfunction g()\n{\n  return 1;\n}\n";
-        let ends = body_ends(js, &[1, 11]);
+        let ends = body_ends(js, &[1, 11], body_end);
         assert_eq!(ends, BTreeMap::from([(1, 4), (11, 14)]));
+    }
+
+    const RUST_SRC: &str = "fn a(x: u32) -> u32 {\n    if x > 1 {\n        return 1;\n    }\n    x\n}\n\nconst K: u32 = 1;\n\nfn b() {}\n";
+
+    fn rust_violations_for(hunk: (u64, u64)) -> Vec<Violation> {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("lib.rs"), RUST_SRC).unwrap();
+        let name = "lib.rs".to_string();
+        let ends = rust_ends(dir.path(), std::iter::once(&name));
+        let found = vec![Violation {
+            function_name: "a".to_string(),
+            file_path: name.clone(),
+            line: 1,
+            metric: "cognitiveComplexity".to_string(),
+            value: 5.0,
+            threshold: 2.0,
+        }];
+        keep_changed(found, &ends, &BTreeMap::from([(name, vec![hunk])]))
+    }
+
+    #[test]
+    fn a_hunk_on_module_code_after_a_rust_function_does_not_charge_it() {
+        assert_eq!(rust_violations_for((8, 8)), vec![]);
+        assert_eq!(rust_violations_for((7, 8)), vec![]);
+    }
+
+    #[test]
+    fn a_hunk_in_the_body_of_a_rust_function_still_charges_it() {
+        assert_eq!(rust_violations_for((1, 1)).len(), 1);
+        assert_eq!(rust_violations_for((3, 3)).len(), 1);
+        assert_eq!(rust_violations_for((6, 6)).len(), 1);
+    }
+
+    #[test]
+    fn a_rust_function_ends_at_its_closing_brace_past_strings_chars_and_lifetimes() {
+        let src = "fn f<'a>(x: &'a str) -> &'a str\nwhere\n    'a: 'a,\n{\n    let _c = '{';\n    let _q = '\\'';\n    let _s = \"}\\\"{\";\n    let _r = r#\"\n}\n\"#;\n    x\n}\nconst K: u32 = 1;\n";
+        let ends = body_ends(src, &fn_starts(src), rust_body_end);
+        assert_eq!(ends, BTreeMap::from([(1, 12)]));
+    }
+
+    const PY_STRING_SRC: &str =
+        "def f(x):\n    s = \"\"\"\nat column zero\n\"\"\"\n    return s\n\n\nFONT = 1\n";
+
+    fn py_string_violations(hunk: (u64, u64)) -> Vec<Violation> {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("m.py"), PY_STRING_SRC).unwrap();
+        let json = r#"{"files":[{"filePath":"m.py","functions":[{"name":"f","line":1}]}],
+          "violations":[
+            {"functionName":"f","filePath":"m.py","line":1,"metric":"scopeDepthRatio","value":1.4,"threshold":1.3,"severity":"warn"}]}"#;
+        let changed = BTreeMap::from([("m.py".to_string(), vec![hunk])]);
+        in_changed_functions(json, &changed, dir.path()).unwrap()
+    }
+
+    #[test]
+    fn a_python_function_does_not_end_inside_a_multi_line_string() {
+        assert_eq!(py_string_violations((5, 5)).len(), 1);
+        assert_eq!(py_string_violations((3, 3)).len(), 1);
+    }
+
+    #[test]
+    fn a_hunk_after_a_python_function_with_a_multi_line_string_does_not_charge_it() {
+        assert_eq!(py_string_violations((8, 8)), vec![]);
     }
 
     #[test]
