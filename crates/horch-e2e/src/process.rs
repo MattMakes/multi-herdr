@@ -7,12 +7,22 @@ pub struct Process {
 
 #[cfg(unix)]
 pub fn processes() -> Vec<Process> {
-    try_processes().unwrap_or_default()
+    processes_using("/bin/ps")
+}
+
+#[cfg(unix)]
+fn processes_using(ps: &str) -> Vec<Process> {
+    list_processes(ps).expect("ps lists the processes")
 }
 
 #[cfg(unix)]
 pub fn try_processes() -> std::io::Result<Vec<Process>> {
-    let out = std::process::Command::new("/bin/ps")
+    list_processes("/bin/ps")
+}
+
+#[cfg(unix)]
+fn list_processes(ps: &str) -> std::io::Result<Vec<Process>> {
+    let out = std::process::Command::new(ps)
         .args(["-axww", "-o", "pid=,pgid=,command="])
         .output()?;
     if !out.status.success() {
@@ -90,5 +100,28 @@ pub fn signal_groups(groups: &[u32], signal: &str) {
             // SAFETY: plain syscall; a group that has ended answers ESRCH.
             unsafe { libc::kill(-group, signal) };
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[should_panic(expected = "ps lists the processes")]
+    fn processes_panics_when_ps_exits_non_zero() {
+        processes_using("/usr/bin/false");
+    }
+
+    #[test]
+    #[should_panic(expected = "ps lists the processes")]
+    fn processes_panics_when_ps_does_not_start() {
+        processes_using("/nonexistent/ps");
+    }
+
+    #[test]
+    fn try_processes_lists_this_process() {
+        let me = std::process::id();
+        assert!(try_processes().unwrap().iter().any(|p| p.pid == me));
     }
 }
