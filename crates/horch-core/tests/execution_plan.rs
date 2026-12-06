@@ -209,7 +209,6 @@ fn row(result: Result<ExecutionPlan, PlanError>) -> Row {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn ok(
     decision: &str,
     teammate: &str,
