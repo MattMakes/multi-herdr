@@ -219,9 +219,7 @@ mod tests {
             .output(tmp.path(), &["status"])
             .unwrap()
             .stdout_text();
-        let network = output(&bin, tmp.path(), &["status"])
-            .unwrap()
-            .stdout_text();
+        let network = output(&bin, tmp.path(), &["status"]).unwrap().stdout_text();
         let differ: Vec<&str> = env_lines(&network)
             .symmetric_difference(&env_lines(&plain))
             .map(|l| l.split('=').next().unwrap_or(l))

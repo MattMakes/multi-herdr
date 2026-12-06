@@ -363,7 +363,9 @@ fn every_a0_teammate_is_in_the_roster_with_every_oracle() {
         );
         for phase in ["research", "plan", "implementation", "validation"] {
             assert!(
-                oracles().join(format!("skills/{name}-{phase}.txt")).is_file(),
+                oracles()
+                    .join(format!("skills/{name}-{phase}.txt"))
+                    .is_file(),
                 "{name} has no {phase} skills oracle"
             );
         }

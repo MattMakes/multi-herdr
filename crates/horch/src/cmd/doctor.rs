@@ -1678,7 +1678,9 @@ mod tests {
 
     #[cfg(unix)]
     fn shell_is_csharp(script: &str) -> String {
-        let start = script.find("is_csharp() {\n").expect("no is_csharp function");
+        let start = script
+            .find("is_csharp() {\n")
+            .expect("no is_csharp function");
         let len = script[start..].find("\n}\n").expect("no end of is_csharp") + 3;
         format!("{}is_csharp", &script[start..start + len])
     }

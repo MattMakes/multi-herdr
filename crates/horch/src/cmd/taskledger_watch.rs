@@ -641,7 +641,10 @@ mod tests {
         w.agent_started = Some(start + 1);
         assert!(!alive(&w), "the pid runs, but it started at another time");
         w.agent_started = None;
-        assert!(!alive(&w), "the pid runs, but a pid alone can name a reused pid");
+        assert!(
+            !alive(&w),
+            "the pid runs, but a pid alone can name a reused pid"
+        );
         w.agent_pid = Some(2_000_000_000);
         assert!(!alive(&w), "no process has this pid");
         (w.agent_pid, w.agent_started) = (None, Some(start));
