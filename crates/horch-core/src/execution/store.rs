@@ -285,7 +285,64 @@ pub fn session_files(state_root: &Path) -> (PathBuf, Option<PathBuf>) {
 struct SessionRow {
     project_root: String,
     slug: String,
+    json: String,
     record: LedgerRecordV1,
+}
+
+impl SessionRow {
+    fn into_stored(self) -> (StoredRow, LedgerRecordV1) {
+        let stored = StoredRow {
+            record_id: self.record.record_id.clone(),
+            project_root: self.project_root,
+            json: self.json,
+        };
+        (stored, self.record)
+    }
+}
+
+struct StoredRow {
+    record_id: String,
+    project_root: String,
+    json: String,
+}
+
+struct RecordRow<'a> {
+    record_id: &'a str,
+    json: String,
+    updated_at: &'a str,
+}
+
+const WORKER_OF_RECORD: &str = "(SELECT worker_id FROM workers
+     WHERE worker_id = ?1 OR legacy_record_id = ?1
+     ORDER BY rowid DESC LIMIT 1)";
+
+fn record_rows(records: &mut [LedgerRecordV1]) -> Result<Vec<RecordRow<'_>>> {
+    records
+        .iter_mut()
+        .for_each(LedgerRecordV1::sync_legacy_status);
+    records
+        .iter()
+        .map(|r| {
+            Ok(RecordRow {
+                record_id: &r.record_id,
+                json: serde_json::to_string(r)?,
+                updated_at: &r.updated_at,
+            })
+        })
+        .collect()
+}
+
+fn keeps_order(stored: &[StoredRow], rows: &[RecordRow]) -> bool {
+    let written: std::collections::HashSet<&str> = rows.iter().map(|r| r.record_id).collect();
+    if written.len() != rows.len() {
+        return false;
+    }
+    let kept: Vec<&str> = stored
+        .iter()
+        .map(|s| s.record_id.as_str())
+        .filter(|id| written.contains(id))
+        .collect();
+    rows[..kept.len()].iter().map(|r| r.record_id).eq(kept)
 }
 
 fn session_rows(conn: &rusqlite::Connection, slug: Option<&str>) -> Result<Vec<SessionRow>> {
@@ -309,6 +366,7 @@ fn session_rows(conn: &rusqlite::Connection, slug: Option<&str>) -> Result<Vec<S
             Some(SessionRow {
                 project_root,
                 slug,
+                json,
                 record,
             })
         })
@@ -506,26 +564,82 @@ impl ExecutionStore {
         out
     }
 
-    fn write(&self, tx: &rusqlite::Transaction, records: &mut [LedgerRecordV1]) -> Result<()> {
+    fn write(
+        &self,
+        tx: &rusqlite::Transaction,
+        stored: &[StoredRow],
+        records: &mut [LedgerRecordV1],
+    ) -> Result<()> {
+        let rows = record_rows(records)?;
+        if keeps_order(stored, &rows) {
+            self.write_changed(tx, stored, &rows)
+        } else {
+            self.rewrite(tx, &rows)
+        }
+    }
+
+    fn rewrite(&self, tx: &rusqlite::Transaction, rows: &[RecordRow]) -> Result<()> {
         tx.execute("DELETE FROM session_records WHERE slug = ?1", [&self.slug])?;
-        let mut insert = tx.prepare(
+        rows.iter().try_for_each(|row| self.insert_row(tx, row))
+    }
+
+    fn write_changed(
+        &self,
+        tx: &rusqlite::Transaction,
+        stored: &[StoredRow],
+        rows: &[RecordRow],
+    ) -> Result<()> {
+        let written: std::collections::HashSet<&str> = rows.iter().map(|r| r.record_id).collect();
+        for gone in stored
+            .iter()
+            .filter(|s| !written.contains(s.record_id.as_str()))
+        {
+            tx.execute(
+                "DELETE FROM session_records WHERE record_id = ?1",
+                [&gone.record_id],
+            )?;
+        }
+        let by_id: std::collections::HashMap<&str, &StoredRow> =
+            stored.iter().map(|s| (s.record_id.as_str(), s)).collect();
+        for row in rows {
+            match by_id.get(row.record_id) {
+                None => self.insert_row(tx, row)?,
+                Some(s) if s.json != row.json || s.project_root != self.project => {
+                    self.update_row(tx, row)?
+                }
+                Some(_) => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn insert_row(&self, tx: &rusqlite::Transaction, row: &RecordRow) -> Result<()> {
+        let sql = format!(
             "INSERT OR REPLACE INTO session_records
                  (record_id, worker_id, project_root, slug, record_json, updated_at)
-             VALUES (?1, (SELECT worker_id FROM workers
-                          WHERE worker_id = ?1 OR legacy_record_id = ?1
-                          ORDER BY rowid DESC LIMIT 1),
-                     ?2, ?3, ?4, ?5)",
-        )?;
-        for r in records.iter_mut() {
-            r.sync_legacy_status();
-            insert.execute(rusqlite::params![
-                r.record_id,
-                self.project,
-                self.slug,
-                serde_json::to_string(r)?,
-                r.updated_at,
-            ])?;
-        }
+             VALUES (?1, {WORKER_OF_RECORD}, ?2, ?3, ?4, ?5)"
+        );
+        self.execute_row(tx, &sql, row)
+    }
+
+    fn update_row(&self, tx: &rusqlite::Transaction, row: &RecordRow) -> Result<()> {
+        let sql = format!(
+            "UPDATE session_records
+             SET worker_id = {WORKER_OF_RECORD}, project_root = ?2, slug = ?3,
+                 record_json = ?4, updated_at = ?5
+             WHERE record_id = ?1"
+        );
+        self.execute_row(tx, &sql, row)
+    }
+
+    fn execute_row(&self, tx: &rusqlite::Transaction, sql: &str, row: &RecordRow) -> Result<()> {
+        tx.prepare_cached(sql)?.execute(rusqlite::params![
+            row.record_id,
+            self.project,
+            self.slug,
+            row.json,
+            row.updated_at,
+        ])?;
         Ok(())
     }
 
@@ -536,13 +650,14 @@ impl ExecutionStore {
         let mut store = crate::taskledger::Store::open(&self.db)
             .with_context(|| format!("opening the session records in {}", self.db.display()))?;
         store.immediate(|tx| {
-            let rows = session_rows(tx, Some(&self.slug))?;
-            let mut records = merge_legacy(
-                self.read_legacy()?,
-                rows.into_iter().map(|r| r.record).collect(),
-            );
+            let (stored, rows): (Vec<StoredRow>, Vec<LedgerRecordV1>) =
+                session_rows(tx, Some(&self.slug))?
+                    .into_iter()
+                    .map(SessionRow::into_stored)
+                    .unzip();
+            let mut records = merge_legacy(self.read_legacy()?, rows);
             let out = f(&mut records)?;
-            self.write(tx, &mut records)?;
+            self.write(tx, &stored, &mut records)?;
             Ok(out)
         })
     }
@@ -1401,6 +1516,103 @@ mod trf_45_tests {
             )
             .unwrap();
         assert_eq!(rows, 2);
+    }
+
+    fn store_with(ids: &[&str]) -> (tempfile::TempDir, ExecutionStore) {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = ExecutionStore::for_project(tmp.path(), "/repo");
+        for id in ids {
+            store
+                .insert(LedgerRecordV1 {
+                    record_id: (*id).into(),
+                    ..LedgerRecordV1::default()
+                })
+                .unwrap();
+        }
+        crate::taskledger::Store::open(store.db())
+            .unwrap()
+            .conn()
+            .execute_batch(
+                "CREATE TABLE test_writes (op TEXT NOT NULL, record_id TEXT NOT NULL);
+                 CREATE TRIGGER test_insert AFTER INSERT ON session_records
+                   BEGIN INSERT INTO test_writes VALUES ('insert', NEW.record_id); END;
+                 CREATE TRIGGER test_update AFTER UPDATE ON session_records
+                   BEGIN INSERT INTO test_writes VALUES ('update', NEW.record_id); END;
+                 CREATE TRIGGER test_delete AFTER DELETE ON session_records
+                   BEGIN INSERT INTO test_writes VALUES ('delete', OLD.record_id); END;",
+            )
+            .unwrap();
+        (tmp, store)
+    }
+
+    fn take_writes(store: &ExecutionStore) -> Vec<(String, String)> {
+        let db = crate::taskledger::Store::open(store.db()).unwrap();
+        let writes = db
+            .conn()
+            .prepare("SELECT op, record_id FROM test_writes ORDER BY rowid")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        db.conn().execute("DELETE FROM test_writes", []).unwrap();
+        writes
+    }
+
+    fn write(op: &str, id: &str) -> (String, String) {
+        (op.to_string(), id.to_string())
+    }
+
+    fn stored_ids(store: &ExecutionStore) -> Vec<String> {
+        store
+            .read()
+            .unwrap()
+            .into_iter()
+            .map(|r| r.record_id)
+            .collect()
+    }
+
+    #[test]
+    fn an_update_writes_only_the_records_it_changed() {
+        let (_tmp, store) = store_with(&["r-1", "r-2", "r-3"]);
+
+        store
+            .update_key("r-2", |r| r.task = "changed".into())
+            .unwrap();
+        assert_eq!(take_writes(&store), vec![write("update", "r-2")]);
+
+        store.update(|_| Ok(())).unwrap();
+        assert_eq!(take_writes(&store), Vec::new());
+
+        store
+            .insert(LedgerRecordV1 {
+                record_id: "r-4".into(),
+                ..LedgerRecordV1::default()
+            })
+            .unwrap();
+        assert_eq!(take_writes(&store), vec![write("insert", "r-4")]);
+
+        store
+            .update(|rs| {
+                rs.retain(|r| r.record_id != "r-1");
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(take_writes(&store), vec![write("delete", "r-1")]);
+        assert_eq!(stored_ids(&store), ["r-2", "r-3", "r-4"]);
+        assert_eq!(store.get("r-2").unwrap().task, "changed");
+    }
+
+    #[test]
+    fn an_update_that_reorders_the_records_keeps_the_new_order() {
+        let (_tmp, store) = store_with(&["r-1", "r-2", "r-3"]);
+        store
+            .update(|rs| {
+                rs.reverse();
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(stored_ids(&store), ["r-3", "r-2", "r-1"]);
     }
 
     #[test]
