@@ -40,14 +40,26 @@ impl std::fmt::Display for SpawnError {
                     LaunchStage::Split => "splitting a pane",
                     LaunchStage::Run => "running the worker",
                 };
-                write!(f, "launch of {id} failed {stage}: {source:#}")
+                write!(f, "launch of {id} failed {stage}")?;
+                if f.alternate() {
+                    write!(f, ": {source:#}")?;
+                }
+                Ok(())
             }
-            Self::Store(e) => write!(f, "{e:#}"),
+            Self::Store(e) if f.alternate() => write!(f, "recording the spawn failed: {e:#}"),
+            Self::Store(_) => f.write_str("recording the spawn failed"),
         }
     }
 }
 
-impl std::error::Error for SpawnError {}
+impl std::error::Error for SpawnError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::LaunchFailed { source, .. } | Self::Store(source) => Some(source.as_ref()),
+            Self::Refused { .. } | Self::Plan(_) => None,
+        }
+    }
+}
 
 impl From<PlanError> for SpawnError {
     fn from(e: PlanError) -> Self {
@@ -300,4 +312,50 @@ fn upsert(records: &mut Vec<LedgerRecordV1>, record: LedgerRecordV1, resumed: bo
         None => records.push(record),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug)]
+    struct Marker;
+
+    impl std::fmt::Display for Marker {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("the socket is closed")
+        }
+    }
+
+    impl std::error::Error for Marker {}
+
+    fn failed() -> SpawnError {
+        SpawnError::LaunchFailed {
+            id: ExecutionId::new("1a00fce6-6ca6-42ab-9d41-9cff5404221b").unwrap(),
+            stage: LaunchStage::Split,
+            source: anyhow::Error::new(Marker).context("herdr pane split"),
+        }
+    }
+
+    #[test]
+    fn a_spawn_error_exposes_its_cause_through_the_chain() {
+        for e in [
+            anyhow::Error::new(failed()),
+            anyhow::Error::new(SpawnError::Store(anyhow::Error::new(Marker))),
+        ] {
+            assert!(e.chain().any(|c| c.is::<Marker>()), "{e:#}");
+            let text = format!("{e:#}");
+            assert_eq!(text.matches("the socket is closed").count(), 1, "{text}");
+        }
+        assert_eq!(
+            format!("{:#}", anyhow::Error::new(failed())),
+            "launch of 1a00fce6-6ca6-42ab-9d41-9cff5404221b failed splitting a pane: \
+             herdr pane split: the socket is closed"
+        );
+        assert_eq!(
+            format!("{:#}", failed()),
+            "launch of 1a00fce6-6ca6-42ab-9d41-9cff5404221b failed splitting a pane: \
+             herdr pane split: the socket is closed"
+        );
+    }
 }
