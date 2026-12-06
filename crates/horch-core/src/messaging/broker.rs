@@ -1695,8 +1695,10 @@ while [ ! -e 'TOP/go' ]; do sleep 0.02; done";
         };
         let asked = std::thread::spawn(move || handle(&advance_line(&tested), &me, &exec));
         let signal = top.join("asked");
-        let came = came(&signal, || asked.is_finished());
-        assert!(came, "{} never came: {:?}", signal.display(), asked.join());
+        if !came(&signal, || asked.is_finished()) {
+            drop(held);
+            panic!("{} never came: {:?}", signal.display(), asked.join());
+        }
         std::thread::sleep(Duration::from_millis(300));
         revoke(&mut w);
         drop(held);
@@ -1759,8 +1761,10 @@ while [ ! -e 'TOP/go' ]; do sleep 0.02; done";
         let (exec, me) = (&w.exec, &w.me);
         let reply = std::thread::scope(|s| {
             let asked = s.spawn(|| handle(&advance_line(&tested), me, exec));
-            let came = came(&w.at("blocked"), || asked.is_finished());
-            assert!(came, "blocked never came: {:?}", asked.join());
+            if !came(&w.at("blocked"), || asked.is_finished()) {
+                w.touch("go");
+                panic!("blocked never came: {:?}", asked.join());
+            }
             let sql = "UPDATE tasks SET current_worker_id = NULL";
             w.store.conn().execute(sql, []).unwrap();
             w.touch("go");
@@ -1796,8 +1800,10 @@ while [ ! -e 'TOP/go' ]; do sleep 0.02; done";
         let (exec, me, other) = (&w.exec, &w.me, &other);
         let (a, moved, b) = std::thread::scope(|s| {
             let a = s.spawn(|| handle(&advance_line(&first), me, exec));
-            let came = came(&w.at("blocked"), || a.is_finished());
-            assert!(came, "blocked never came: {:?}", a.join());
+            if !came(&w.at("blocked"), || a.is_finished()) {
+                w.touch("go");
+                panic!("blocked never came: {:?}", a.join());
+            }
             let b = s.spawn(|| handle(&advance_line(&second), other, exec));
             let moved = w.run_branch_gets(&second, || b.is_finished());
             w.touch("go");
