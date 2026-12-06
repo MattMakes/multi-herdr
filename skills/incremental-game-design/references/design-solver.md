@@ -410,9 +410,9 @@ of the model. An unknown row id or band key stops the solver with exit 2. A fun 
 row, and a fun row never makes the result ready or not ready.
 
 The FM-1 band (`max_h1` and `max`, default 10 and 20 minutes) is the content gap band of the placement (`limit_at`),
-with the unlock gap targets as the fallback. The placement still counts axis steps as fixed marks. The content repair
-after the timing fit (`content_slots`) is in the code but off (`REPAIR_ROUNDS = 0`). It moves a movable element into
-each content gap above the band and runs the passes again. In a test game, every variant of it made PO5 fail, and some
+with the unlock gap targets as the fallback. The placement still counts axis steps as fixed marks. The solver has no
+content repair after the timing fit. A removed repair moved a movable element into each content gap above the band
+and ran the passes again. In a test game, every variant of it made PO5 fail, and some
 also made PC5, PC6 or PV fail. The cause: the fit moves the first reset and the stages after the placement, and a move
 of an element of large effect changes the c fit. So the report names the missing content (row CG) and does not move
 it.
