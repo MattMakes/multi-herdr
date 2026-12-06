@@ -86,31 +86,6 @@ impl Cursor {
     pub(crate) fn recalled(&self, id: &str) -> Option<&Seen> {
         self.recent.iter().find(|s| s.id == id)
     }
-
-    pub(crate) fn fill_from_key(&mut self, key: &str) {
-        let Some((agent, rest)) = key.split_once('|') else {
-            return;
-        };
-        if self.agent.is_empty() {
-            self.agent = agent.to_string();
-        }
-        let tail = format!("|{}", self.path);
-        let session = match rest.strip_suffix(&tail) {
-            Some(session) if !self.path.is_empty() => session,
-            _ => {
-                let Some((session, path)) = rest.rsplit_once('|') else {
-                    return;
-                };
-                if self.path.is_empty() {
-                    self.path = path.to_string();
-                }
-                session
-            }
-        };
-        if self.session_id.is_empty() {
-            self.session_id = session.to_string();
-        }
-    }
 }
 
 pub(crate) fn poll_lines_until(
@@ -192,6 +167,15 @@ mod tests {
         })
         .unwrap();
         out
+    }
+
+    #[test]
+    fn loading_does_not_split_the_key_into_fields() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut saved = crate::telemetry::readers::Cursors::new();
+        saved.insert("claude|s-1|/tmp/a|b.jsonl".into(), Cursor::default());
+        crate::telemetry::store::save_cursors(tmp.path(), &saved, false).unwrap();
+        assert_eq!(crate::telemetry::store::load_cursors(tmp.path()), saved);
     }
 
     #[test]
