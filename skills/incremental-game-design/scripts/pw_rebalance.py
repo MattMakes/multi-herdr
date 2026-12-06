@@ -23,6 +23,7 @@ import math
 import re
 
 import pw_players
+import pw_proof
 from pw_sim import Sim
 
 HOUR = 3600.0
@@ -39,16 +40,13 @@ BANK_SINK_GROWTH = 1.15
 BANK_CUR = "charge"
 GEN_VALUE = 0.5
 PERM_CAP = 1
-DIFF_LIMIT = 0.20
+DIFF_LIMIT = pw_proof.DIFF_LIMIT
 PO3_MARGIN = 1.05
 SOLVER_INPUTS = dict(
     q_lines=0.5,
     bank_levels=1,
     line_first_cost=100.0,
     step_top=None)
-
-
-FACTOR_TOL = 0.2
 
 
 class ContentError(Exception):
