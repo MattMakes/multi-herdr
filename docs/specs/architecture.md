@@ -1169,13 +1169,10 @@ pub struct Capabilities {
     pub caller_minted_session: bool,     // horch picks the session id (`--session-id`)
     pub resumes: bool,
     pub effort: &'static [&'static str], // accepted effort names; empty: no effort setting
-    pub daemon: bool,
-    pub exec_policy: bool,
     pub skill_exposure: SkillExposure,
     pub tool_lists: bool,
     pub tool_denylist: bool,
     pub headless: bool,                  // the B4 headless runner
-    pub local_model: bool,               // the model's weights count against memory
 }
 
 pub struct PrepareRequest<'a> {
@@ -1227,15 +1224,15 @@ pub trait Harness: Sync {
 
 Capabilities per harness (the constants in `harness/capabilities.rs`):
 
-| Harness | caller_minted_session | resumes | effort | daemon | exec_policy | skill_exposure | tool_lists | tool_denylist | extensions_flag | tool_selection | headless | local_model |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| claude | yes | yes | low, medium, high, xhigh, max | no | no | PluginDir (`--plugin-dir` + settings overlay) | yes | yes | no | no | yes (B4) | no |
-| codex | no | yes | none, low, medium, high, xhigh, max | no | yes | CodexHome (a `skills` link in the private `CODEX_HOME`) | no | no | no | no | no | no |
-| opencode | no | yes | none, minimal, low, medium, high, xhigh, max | no | no | ConfigPaths (`OPENCODE_CONFIG_CONTENT` `skills.paths`) | no | no | no | no | no | no |
-| pi | yes | yes | off, minimal, low, medium, high, xhigh, max | no | no | SkillFlag (`--skill <dir>`) | yes | yes | yes | yes | no | yes |
-| prime | no | yes | off, minimal, low, medium, high, xhigh, max | yes | no | SkillFlag (`--skill <dir>`) | yes | no | no | no | no | no |
-| antigravity | no | yes | low, medium, high | no | no | None (`agy` reads only shared skill directories) | no | no | no | no | no | no |
-| none | no | no | (none) | no | no | None | no | no | no | no | no | no |
+| Harness | caller_minted_session | resumes | effort | skill_exposure | tool_lists | tool_denylist | extensions_flag | tool_selection | headless |
+|---|---|---|---|---|---|---|---|---|---|
+| claude | yes | yes | low, medium, high, xhigh, max | PluginDir (`--plugin-dir` + settings overlay) | yes | yes | no | no | yes (B4) |
+| codex | no | yes | none, low, medium, high, xhigh, max | CodexHome (a `skills` link in the private `CODEX_HOME`) | no | no | no | no | no |
+| opencode | no | yes | none, minimal, low, medium, high, xhigh, max | ConfigPaths (`OPENCODE_CONFIG_CONTENT` `skills.paths`) | no | no | no | no | no |
+| pi | yes | yes | off, minimal, low, medium, high, xhigh, max | SkillFlag (`--skill <dir>`) | yes | yes | yes | yes | no |
+| prime | no | yes | off, minimal, low, medium, high, xhigh, max | SkillFlag (`--skill <dir>`) | yes | no | no | no | no |
+| antigravity | no | yes | low, medium, high | None (`agy` reads only shared skill directories) | no | no | no | no | no |
+| none | no | no | (none) | None | no | no | no | no | no |
 
 `arc_10_capabilities_match_legacy_predicates`
 checks every column against the pre-A4 predicates and effort table;
