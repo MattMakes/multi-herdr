@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v0.7.1 - 2026-12-06
+
 - `database-dojo` is a new plan seat that designs data models. It carries 3
   new skills, `schema-design-relational`, `schema-design-nosql` and
   `schema-design-graph`: each interviews for the requirements, gives the
