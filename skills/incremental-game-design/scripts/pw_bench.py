@@ -2251,10 +2251,15 @@ def refresh_notes(old, now, by_id):
             + ["controls: %d %s%s" % (len(ids), what, ids_text(ids)) for what, ids in groups])
 
 
+def person_items(old):
+    """The items of the controls list that a person owns: each item but a generated control that nobody edited."""
+    return [c for c in old if not (is_control(c) and untouched(c))]
+
+
 def refresh_controls(old, fresh):
     """Write the generated controls again from the present ledger. A control that a person edited or added
     stays as it is; with the id of a default control it stays in the place of that control."""
-    mine = [c for c in old if not (is_control(c) and untouched(c))]
+    mine = person_items(old)
     by_id = {c.get("id"): c for c in filter(is_control, mine)}
     now = [c["id"] for c in fresh]
     tail = [c for c in mine if not is_control(c) or c.get("id") not in now]
