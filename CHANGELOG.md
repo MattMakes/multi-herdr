@@ -13,6 +13,11 @@
   2026-11-21, `gemini-4-argon` $4 / $20 from 2026-11-30 and
   `gemini-3.8-flash` $1.50 / $7.50 from 2027-01-01. A row of a `--pricing`
   file can set `until` and `then` to date its rate.
+- Fix: the complexity sweep of `horch ledger finish` charges a changed line
+  only to the function that contains it. Before, a change to a `const`, a
+  `struct` or other module code after a function counted as a change to that
+  function, and a Python function with a multi-line string ended inside the
+  string. The sweep now flags no unchanged function for these changes.
 
 ## v0.7.1 - 2026-12-06
 
