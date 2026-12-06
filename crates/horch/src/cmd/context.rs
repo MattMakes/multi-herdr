@@ -279,11 +279,6 @@ pub(crate) fn shown_records(records: &[Record]) -> Vec<Record> {
         .collect()
 }
 
-#[allow(dead_code)]
-pub fn context(ctx: &RuntimeContext, over: bool, windows: bool, json: bool) -> Result<ExitCode> {
-    context_filtered(ctx, over, windows, json, false, false, None)
-}
-
 pub fn context_filtered(
     ctx: &RuntimeContext,
     over: bool,
@@ -361,7 +356,7 @@ fn append_pane_gone(mut text: String, json: &str) -> String {
     text
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub(crate) fn context_text(src: &Sources, over: bool) -> Result<String> {
     context_text_matching(src, over, super::sessionscmd::SessionFilter::default())
 }
@@ -459,7 +454,7 @@ pub(crate) struct JsonCompaction {
     pub post_tokens: Option<u64>,
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub(crate) fn context_json(src: &Sources, ws: &dyn WorkspaceClient) -> Result<String> {
     context_json_matching(src, ws, super::sessionscmd::SessionFilter::default())
 }

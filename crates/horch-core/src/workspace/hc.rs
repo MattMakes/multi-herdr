@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
@@ -239,14 +239,6 @@ impl HcApp {
             timeout: None,
             deadline: None,
         }
-    }
-
-    pub fn app_bin(&self) -> &Path {
-        &self.app
-    }
-
-    pub fn app_home(&self) -> Option<&Path> {
-        self.app_home.as_deref()
     }
 
     pub fn with_timeout(mut self, timeout: Duration) -> Self {

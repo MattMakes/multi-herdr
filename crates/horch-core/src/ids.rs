@@ -131,8 +131,6 @@ string_id!(PaneId, validate_plain);
 string_id!(WorkspaceId, validate_plain);
 string_id!(ExperimentId, validate_plain);
 string_id!(RoundId, validate_plain);
-string_id!(EventId, validate_plain);
-string_id!(JudgmentId, validate_plain);
 
 impl WorkerId {
     pub(crate) fn new_for(workspace: &WorkspaceId, role: &RoleName) -> Self {
@@ -140,24 +138,11 @@ impl WorkerId {
     }
 }
 
-impl ExperimentId {
-    pub fn short(&self) -> String {
-        let plain: Vec<char> = self.0.chars().filter(char::is_ascii_alphanumeric).collect();
-        plain[plain.len().saturating_sub(8)..].iter().collect()
+impl ExecutionId {
+    pub fn mint(at: DateTime<Utc>) -> Self {
+        Self(mint_v7(at).to_string())
     }
 }
-
-macro_rules! mintable {
-    ($($name:ident),*) => {$(
-        impl $name {
-            pub fn mint(at: DateTime<Utc>) -> Self {
-                Self(mint_v7(at).to_string())
-            }
-        }
-    )*};
-}
-
-mintable!(ExecutionId, EventId, ExperimentId, RoundId, JudgmentId);
 
 pub(crate) fn mint_v7(at: DateTime<Utc>) -> uuid::Uuid {
     let mut bytes = *uuid::Uuid::new_v4().as_bytes();
@@ -245,30 +230,6 @@ mod tests {
                 .get_version_num(),
             7
         );
-        for s in [
-            EventId::mint(at).to_string(),
-            ExperimentId::mint(at).to_string(),
-            RoundId::mint(at).to_string(),
-            JudgmentId::mint(at).to_string(),
-        ] {
-            assert_eq!(uuid::Uuid::parse_str(&s).unwrap().get_version_num(), 7);
-        }
-    }
-
-    #[test]
-    fn pre_01_experiment_short_is_the_random_tail() {
-        let at = DateTime::from_timestamp_millis(1_790_000_000_123).unwrap();
-        let a = ExperimentId::mint(at);
-        let b = ExperimentId::mint(at);
-        assert_eq!(a.short().len(), 8);
-        assert!(a.short().bytes().all(|c| c.is_ascii_hexdigit()));
-        assert!(a.as_str().ends_with(&a.short()));
-        assert_ne!(
-            a.short(),
-            b.short(),
-            "the same millisecond, different tails"
-        );
-        assert_eq!(ExperimentId::new("exp-1").unwrap().short(), "exp1");
     }
 
     #[test]

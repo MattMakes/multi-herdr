@@ -146,7 +146,8 @@ impl Mail {
         self.enqueue_inner(key.as_deref(), from, text, original)
     }
 
-    pub fn enqueue_with_key(
+    #[cfg(test)]
+    pub(crate) fn enqueue_with_key(
         &self,
         key: &str,
         from: &str,

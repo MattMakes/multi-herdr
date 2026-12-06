@@ -34,8 +34,4 @@ impl Catalog {
     pub fn bundled(&self, id: &SkillId) -> Option<&BundledSkill> {
         self.bundled.get(id)
     }
-
-    pub fn bundled_ids(&self) -> impl Iterator<Item = &SkillId> {
-        self.bundled.keys()
-    }
 }

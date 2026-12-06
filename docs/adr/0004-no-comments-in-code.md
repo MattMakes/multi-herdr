@@ -7,7 +7,7 @@ program or a reader can hold it to account: a name, a type, a test, an
 issue, or an ADR in this folder.
 
 `scripts/comments/comment_lint.py check` enforces it, in the gate
-(`comment_ban` in `scripts/phase-gate.sh`) and in CI (the `comments` job).
+(`comment_ban` in `scripts/phase-gate.sh`) and in CI (the `scripts` job).
 The ban is a ratchet, because the code held about 23 700 comment lines when
 it began. `scripts/comments/baseline.json` records, per file, how many
 lines hold a comment. A file may never hold more than its baseline, and a

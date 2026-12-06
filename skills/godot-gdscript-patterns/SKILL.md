@@ -329,6 +329,8 @@ match enemy_type:
 `@export` exposes a variable to the Inspector. Hint variants (`@export_range`, `@export_enum`, `@export_file`) constrain editor input. Use `@export_group` and `@export_subgroup` to organize. Node and Resource exports use NodePath / typed Resource references.
 
 > See [references/export-annotations.md](references/export-annotations.md) for the full export annotation catalog (basic exports, range/hint variants, groups, node and Resource exports).
+>
+> See [references/fleet-additions.md](references/fleet-additions.md) for how `@export_file` stores a `uid://` path (since 4.4) and for `@export_file_path` (since 4.5).
 
 ---
 

@@ -270,11 +270,6 @@ SEARCH = {
                         "g_low_tau", "g_snap", "g_snap_f", "g_wet", "g_rt", "g_length"],
                        {"g_warm": (0.0, 0.45), "g_wet": (0.1, 0.6), "g_length": (0.5, 1.2)}),
 }
-CHIRP_SEARCH = (["chirp_f0", "chirp_f1", "chirp_ms", "chirp_harm", "hum_f", "hum_sink", "hum_formant", "hum_buzz",
-                 "hum_level", "hum_fast", "hum_slow", "hum_mix", "length", "land", "thud", "sub", "sub_db"],
-                {"chirp_f0": (900.0, 3000.0, "log"), "chirp_f1": (100.0, 280.0, "log"),
-                 "chirp_ms": (50.0, 130.0, "log"), "hum_f": (55.0, 105.0, "log"), "length": (0.6, 1.6),
-                 "land": (0.2, 0.9), "thud": (0.2, 0.9), "sub": (0.1, 0.5), "sub_db": (60.0, 130.0)})
 
 
 def space_for(cat: str) -> dict:

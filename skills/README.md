@@ -35,6 +35,8 @@ To refresh a copied skill:
 2. Update the skill's `copied_files` in `copied.json` when the file list changes. Add or drop its `budget_exempt` reason when the copy crosses the size budget.
 3. Re-run the gate: `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate`.
 
+A file outside `copied_files` is own text, and the gate checks it for parts that nothing uses. Another file of the skill must name each own file under `references/`, or name its folder (`skills_own_reference_files_are_named_in_their_skill` in `crates/horch-core/tests/skills_catalog.rs`). `scripts/deadcode/dead_lint.py check` fails on a function, class or constant of an own script that nothing names. A script test belongs to a suite that `scripts/script-tests.sh` lists, and a test run writes no file into a skill folder: the build bundles every file there.
+
 ## Process skills
 
 | Skill | Kind |
@@ -147,6 +149,16 @@ These skills belong to no phase; each attaches by name to the specialist whose w
 | [patch-around-audit](patch-around-audit/SKILL.md) | own text |
 | [product-requirements](product-requirements/SKILL.md) | own text |
 | [system-design](system-design/SKILL.md) | own text |
+
+## Mutation testing skills
+
+These skills are own text and belong to no phase. `mutation-test-engineer` names them. `mutation-testing` covers a test together with its proof: the claim and where its expected value comes from, the mutation, the kill by assertion, and the record; its references hold the mutations to write by hand for each kind of boundary, the triage of a surviving mutant, and the research behind the rules with sources. `test-oracle-audit` covers tests that exist: the 12 kinds of test that cannot fail, the delete-the-body check, and telling a crash from an assertion kill. `cargo-mutants` covers the Rust tool, checked against version 27.1: what it generates, what it cannot, scoping a run, reading the results, and the config file. `mutation-test-engineer` gets it only in a project with a `Cargo.toml`.
+
+| Skill | Kind |
+| --- | --- |
+| [cargo-mutants](cargo-mutants/SKILL.md) | own text |
+| [mutation-testing](mutation-testing/SKILL.md) | own text |
+| [test-oracle-audit](test-oracle-audit/SKILL.md) | own text |
 
 ## Schema design skills
 

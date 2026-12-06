@@ -281,7 +281,8 @@ pub fn trust_fix(harness: HarnessKind, root: &Path) -> String {
     }
 }
 
-pub fn read_trust(
+#[cfg(test)]
+fn read_trust(
     harnesses: &[HarnessKind],
     home: &Path,
     claude_config_dir: Option<&Path>,
@@ -348,6 +349,7 @@ fn read_store(path: &Path) -> Result<Option<String>, ()> {
     }
 }
 
+#[cfg(test)]
 fn unreadable(harness: HarnessKind, file: &str) -> HarnessTrust {
     HarnessTrust::new(
         harness,

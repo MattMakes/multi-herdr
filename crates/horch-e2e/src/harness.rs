@@ -190,11 +190,6 @@ impl Harness {
         .expect("writing the codex trust fixture");
     }
 
-    pub fn untrust_project(&self) {
-        let _ = std::fs::remove_file(self.home.join(".claude.json"));
-        let _ = std::fs::remove_file(self.home.join(".codex").join("config.toml"));
-    }
-
     pub fn git_bin(&self) -> Option<&Path> {
         self.git.as_deref()
     }
@@ -440,15 +435,6 @@ impl Harness {
             Some(ms) => serde_json::json!(ms),
             None => Value::Null,
         };
-        crate::hc_fake::save_in(&self.state, &state);
-    }
-
-    pub fn set_hc_terminal_screen(&self, address: &str, text: &str) {
-        let _lock = crate::hc_fake::StateLock::acquire_in(&self.state);
-        let mut state = crate::hc_fake::load_in(&self.state);
-        let term = crate::hc_fake::find_terminal_mut(&mut state, address)
-            .unwrap_or_else(|| panic!("no fake-hc terminal {address}"));
-        term["test_screen"] = serde_json::json!(text);
         crate::hc_fake::save_in(&self.state, &state);
     }
 

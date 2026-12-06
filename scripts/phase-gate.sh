@@ -30,12 +30,14 @@ no_spec_todo() {
 }
 
 comment_ban() {
-  python3 -m unittest discover -s scripts/comments/tests
   python3 scripts/comments/comment_lint.py check
 }
 
+dead_code() {
+  python3 scripts/deadcode/dead_lint.py check
+}
+
 godot_skills() {
-  python3 -m unittest discover -s scripts/godot/tests
   local dirs=(skills/godot-*/)
   if [ ! -d "${dirs[0]}" ]; then
     echo "skipped: no skills/godot-*"
@@ -49,6 +51,7 @@ godot_skills() {
 
 step no_spec_todo
 step comment_ban
+step dead_code
 step cargo fmt --all --check
 step cargo build --workspace --all-targets
 step cargo build --workspace --bins
@@ -60,6 +63,6 @@ step env HORCH_TEAMMATES_DIR=teammates cargo run --quiet --bin horch -- teammate
 step scripts/check-req-coverage.sh
 step scripts/check-deps.sh
 step scripts/verify-telemetry-e2e.sh
-step python3 -m unittest discover -s scripts/skill-intake/tests
+step scripts/script-tests.sh
 step godot_skills
 echo "GATE GREEN"

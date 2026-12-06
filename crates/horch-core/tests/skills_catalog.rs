@@ -32,6 +32,7 @@ const REPO_ORIGINAL: &[&str] = &[
     "blender-modeling",
     "blender-rigging",
     "blender-ue-pipeline",
+    "cargo-mutants",
     "comment-pruning",
     "complexity-sweep",
     "creative-council",
@@ -61,6 +62,7 @@ const REPO_ORIGINAL: &[&str] = &[
     "hark",
     "incremental-game-design",
     "make-videos",
+    "mutation-testing",
     "one-page-design",
     "orchestrate",
     "patch-around-audit",
@@ -81,6 +83,7 @@ const REPO_ORIGINAL: &[&str] = &[
     "ship-run",
     "sound-sourcing",
     "system-design",
+    "test-oracle-audit",
     "ue-build-verify",
     "ue-editor-scripting",
     "ui-prop-tester",
@@ -177,6 +180,7 @@ const SKIP_NEW_TEAMMATES: &[&str] = &[
     "judge",
     "landing-page-builder",
     "motion-engineer",
+    "mutation-test-engineer",
     "one-page-design",
     "opus-creative",
     "pixel-vfx-artist",
@@ -348,6 +352,44 @@ fn skills_verbatim_lists_every_file() {
         }
     }
     assert!(verbatim > 0);
+}
+
+#[test]
+fn skills_own_reference_files_are_named_in_their_skill() {
+    let catalog = SkillCatalog::bundled().unwrap();
+    let mut unnamed = Vec::new();
+    for entry in catalog.entries() {
+        let prefix = format!("{}/", entry.id);
+        let files: Vec<(&str, String)> = BUNDLED_SKILL_FILES
+            .iter()
+            .filter_map(|&(path, bytes)| {
+                let rel = path.strip_prefix(&prefix)?;
+                Some((rel, String::from_utf8_lossy(bytes).into_owned()))
+            })
+            .collect();
+        let copied = entry.copied.as_ref();
+        for (rel, _) in &files {
+            let own = !copied.is_some_and(|c| c.copied_files.iter().any(|f| f == rel));
+            if !own || !rel.starts_with("references/") || !rel.ends_with(".md") {
+                continue;
+            }
+            let path = Path::new(rel);
+            let name = path.file_name().unwrap().to_string_lossy();
+            let folder = format!("{}/", path.parent().unwrap().to_string_lossy());
+            let named = files.iter().any(|(other, text)| {
+                other != rel
+                    && (text.contains(&*name)
+                        || (folder != "references/" && text.contains(&folder)))
+            });
+            if !named {
+                unnamed.push(format!("{prefix}{rel}"));
+            }
+        }
+    }
+    assert!(
+        unnamed.is_empty(),
+        "no file of its skill names these reference files, so no agent is told to read them: {unnamed:#?}"
+    );
 }
 
 const MAX_SKILL_MD_BYTES: usize = 12 * 1024;

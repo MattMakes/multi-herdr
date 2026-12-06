@@ -24,6 +24,8 @@ The integration tests of `horch-core`: behavior tests per module, the scans that
 - A test for a requirement ID starts with the lowercase ID: `tel_05_...` for `TEL-05`
 - A `mut_NN_*` test counts only after the mutation that its row in `docs/specs/mutation-tests.md` names made it fail. Apply the mutation by hand, see the test fail at an assertion, and revert it. Never commit a mutation. This also holds for the `mut_*` tests inside `src/` and in the other crates
 - A test sets each value it checks to something other than the default of the reading side. A table test that the spec calls complete uses an exhaustive struct pattern (no `..`), so a new field fails to compile until it has a row
+- A test names every file under `fixtures/`. `scripts/deadcode/dead_lint.py check` fails on a file that no test names, in a folder where the tests name most files. Delete a fixture with the last test that reads it
+- A helper in `src/` that only tests call does not stay a plain `pub` item: the same check fails on it. Put it behind `#[cfg(test)]` when unit tests use it. When a test in this folder needs it, add an entry with the reason to `scripts/deadcode/keep.json`
 - A test that times an executable runs it once first ([ADR 0011](../../../docs/adr/0011-tests-run-every-new-executable-once-before-timing-it.md))
 
 ## Work Guidance

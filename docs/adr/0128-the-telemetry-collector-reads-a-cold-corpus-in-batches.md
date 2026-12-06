@@ -12,11 +12,3 @@ stored twice. `crates/horch-core/tests/nfr.rs` checks the bound.
 - The peak RSS check reads `ru_maxrss` from `getrusage`, which reports
   bytes on macOS and KiB on Linux. The conversion divides by a per-OS
   factor.
-- The ignored `project_rollups_timing` benchmark in
-  `tests/telemetry_collect.rs` measures the screen's project filter on real
-  data: `Collector::project_rollups` for the project with the most events,
-  against the old path (every event file read, then `store::rollup`). It
-  does 3 runs of each and prints the median. It reads the directory in
-  `HORCH_PERF_STATE`, which is a COPY of a state directory, never the live
-  one: `HORCH_PERF_STATE=<copy> cargo test --release -p horch-core --test
-  telemetry_collect -- --ignored --nocapture project_rollups_timing`.

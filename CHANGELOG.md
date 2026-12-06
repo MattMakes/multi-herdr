@@ -12,6 +12,15 @@
   UE lead seats can load the 3 skills, and the orchestrator spawns
   `database-dojo` before a task that makes or reshapes a data model.
 
+## v0.7.0 - 2026-12-06
+
+- New teammate `mutation-test-engineer` (Opus, high effort, validation phase).
+  It writes tests that are proven able to fail: for each test it applies a
+  named fault to the code, sees the test fail at an assertion, and reverts it.
+  It also finds existing tests that cannot fail and triages surviving mutants.
+  It comes with 3 new skills: `mutation-testing`, `test-oracle-audit` and
+  `cargo-mutants` (the last only in a project with a `Cargo.toml`).
+
 ## v0.6.0 - 2026-12-06
 
 - Fix: a worker keeps its `spawn_only` and `sandbox` limits when it runs

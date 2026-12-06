@@ -196,15 +196,6 @@ pub struct Execution {
     pub run: Option<String>,
 }
 
-impl Execution {
-    pub fn idempotency_key(&self) -> Option<String> {
-        match &self.kind {
-            ExecutionKind::Candidate { round, label, .. } => Some(format!("spawn:{round}:{label}")),
-            _ => None,
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct SpawnRequest {
     pub teammate: Option<TeammateName>,

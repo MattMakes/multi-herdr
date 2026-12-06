@@ -461,6 +461,24 @@ Every intake teammate denies `Agent`, `WebFetch`, `WebSearch` and
 `NotebookEdit`, and has no fallback. `skill-importer` also denies Read on
 `contaminated/*/quarantine/**`.
 
+## The mutation test engineer
+
+`mutation-test-engineer` (validation; claude, opus, high; falls back to
+`codex-sol`) writes tests that are proven able to fail. For each test it names
+a fault, applies it to the production code, watches the test fail at an
+assertion, and reverts it. It also audits tests that exist for ones that
+cannot fail, and triages the surviving mutants of a tool run. It is offered in
+every project. Spawn it when a value crosses a boundary where a default or a
+fallback would hide its loss (a file format, a copy of one struct into another,
+a layered lookup, a permission check), when a bug got past passing tests, or
+when a change needs more than "the tests pass".
+
+It expects `mutation-testing`, `test-oracle-audit` and `tdd`. In a project with
+a `Cargo.toml` it also expects `cargo-mutants` and `rust-testing`
+(`skills_when`). It does not change production code unless its ticket says to
+fix what it finds; then the failing test comes first and the fix is its own
+commit.
+
 ## The Rust team
 
 Three specialists staff Rust work. Each sets `offer_when: ["Cargo.toml"]` and

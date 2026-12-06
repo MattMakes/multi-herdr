@@ -18,10 +18,6 @@ pub fn shell_config(script: &str) -> TerminalConfig {
     }
 }
 
-pub fn shell_arguments(script: &str) -> Vec<String> {
-    vec!["/bin/sh".into(), "-c".into(), script.into()]
-}
-
 pub struct Session {
     pub driver: Box<dyn Driver>,
     pub last: Observation,

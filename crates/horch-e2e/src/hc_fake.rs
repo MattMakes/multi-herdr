@@ -282,7 +282,6 @@ pub fn create_terminal(state: &mut Value, spec: NewTerminal<'_>) -> Value {
         "turn": 0,
         "sent": [],
         "keys": [],
-        "test_screen": Value::Null,
     });
     state["terminals"]
         .as_array_mut()
@@ -416,9 +415,6 @@ pub fn terminal_screen(state: &Value, address: &str) -> String {
     let Some(term) = find_terminal(state, address) else {
         return String::new();
     };
-    if let Some(text) = term["test_screen"].as_str() {
-        return text.to_string();
-    }
     let out = state_dir()
         .and_then(|d| std::fs::read_to_string(term_out_in(&d, address)).ok())
         .unwrap_or_default();

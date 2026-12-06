@@ -1,0 +1,164 @@
+[
+  {
+    "rule": "rust-test-only",
+    "path": "crates/horch-core/src/execution/records.rs",
+    "name": "with_workspace",
+    "reason": "test seam: tests/execution_store.rs sets the workspace that open_in reads from the runtime context"
+  },
+  {
+    "rule": "rust-test-only",
+    "path": "crates/horch-core/src/harness/trust.rs",
+    "name": "trust_fix",
+    "reason": "the trust NOTE lines print it once the trust-fix change lands; that change removes this entry"
+  },
+  {
+    "rule": "rust-test-only",
+    "path": "crates/horch-core/src/roster/repository.rs",
+    "name": "insert_for_test",
+    "reason": "test seam: tests of horch-core and horch add a teammate to a built roster"
+  },
+  {
+    "rule": "rust-test-only",
+    "path": "crates/horch-core/src/runtime/context.rs",
+    "name": "with_exe",
+    "reason": "test seam: tests name the horch executable of a MapEnv"
+  },
+  {
+    "rule": "rust-test-only",
+    "path": "crates/horch-core/src/skills/activation.rs",
+    "name": "activated_ids",
+    "reason": "test seam: tests compare the activated skill ids of a plan"
+  },
+  {
+    "rule": "rust-test-only",
+    "path": "crates/horch-core/src/taskledger/finish/mod.rs",
+    "name": "worktree_new",
+    "reason": "test seam: tests of the finish steps create a worktree with it"
+  },
+  {
+    "rule": "rust-test-only",
+    "path": "crates/horch-core/src/taskledger/triage/mod.rs",
+    "name": "for_test",
+    "reason": "test seam: tests/i308_triage_reply.rs builds a triage row"
+  },
+  {
+    "rule": "rust-test-only",
+    "path": "crates/horch-core/src/telemetry/collect.rs",
+    "name": "build_snapshot",
+    "reason": "test seam: tests/telemetry_executions.rs builds a snapshot without a collector"
+  },
+  {
+    "rule": "rust-test-only",
+    "path": "crates/horch-core/src/vcs/network.rs",
+    "name": "set_test_bound",
+    "reason": "test seam: tests/git_network_bound.rs shortens the network bound; debug builds only"
+  },
+  {
+    "rule": "rust-test-only",
+    "path": "crates/horch-core/src/workspace/testing.rs",
+    "name": "*",
+    "reason": "the fake workspace client that tests of horch-core and horch drive"
+  },
+  {
+    "rule": "rust-test-only",
+    "path": "crates/horch-marketplace/src/git.rs",
+    "name": "repo_state",
+    "reason": "test seam: tests prove that a git call left the repository unchanged"
+  },
+  {
+    "rule": "rust-test-only",
+    "path": "crates/horch-marketplace/src/store.rs",
+    "name": "lock_contentions",
+    "reason": "test seam: tests/marketplace.rs counts lock contention"
+  },
+  {
+    "rule": "rust-test-only",
+    "path": "crates/ui-prop-tester/src/browser/shared_local.rs",
+    "name": "with_executable",
+    "reason": "test seam: tests/browser_endpoint.rs points the browser at a fake executable"
+  },
+  {
+    "rule": "rust-test-only",
+    "path": "crates/ui-prop-tester/src/fake.rs",
+    "name": "FakeDrivers",
+    "reason": "the fake drivers that the engine tests run against"
+  },
+  {
+    "rule": "suppression",
+    "path": "crates/herdr-install/src/win.rs",
+    "name": "#![cfg_attr(not(windows), allow(dead_code))]",
+    "reason": "Windows installer code; other platforms compile it unused"
+  },
+  {
+    "rule": "suppression",
+    "path": "crates/horch-core/src/harness/codex.rs",
+    "name": "#[cfg_attr(not(windows), allow(dead_code))]",
+    "reason": "used on Windows only"
+  },
+  {
+    "rule": "suppression",
+    "path": "crates/horch-core/src/messaging/channel.rs",
+    "name": "#![cfg_attr(not(unix), allow(dead_code, unused_imports))]",
+    "reason": "Unix channel; other platforms compile it unused"
+  },
+  {
+    "rule": "suppression",
+    "path": "crates/horch-core/src/runtime/machine.rs",
+    "name": "#[cfg_attr(not(unix), allow(dead_code))]",
+    "reason": "used on Unix only"
+  },
+  {
+    "rule": "suppression",
+    "path": "crates/horch-core/src/telemetry/store.rs",
+    "name": "#[allow(unused_mut)]",
+    "reason": "the binding is mutated on Unix only"
+  },
+  {
+    "rule": "suppression",
+    "path": "crates/horch-core/tests/common/mod.rs",
+    "name": "#![allow(dead_code)]",
+    "reason": "shared test support: each test binary uses a subset of it"
+  },
+  {
+    "rule": "suppression",
+    "path": "crates/horch-core/tests/execution_store.rs",
+    "name": "#[allow(dead_code)]",
+    "reason": "an old reader's record shape: the test only deserializes it"
+  },
+  {
+    "rule": "suppression",
+    "path": "crates/horch-core/tests/i308_support/mod.rs",
+    "name": "#![allow(dead_code)]",
+    "reason": "shared test support: each test binary uses a subset of it"
+  },
+  {
+    "rule": "suppression",
+    "path": "crates/horch-core/tests/w4_145_build_script_pins.rs",
+    "name": "#[allow(dead_code)]",
+    "reason": "the build script is included as a module; the test calls 1 function of it"
+  },
+  {
+    "rule": "suppression",
+    "path": "crates/ui-prop-tester/tests/engine_harness/mod.rs",
+    "name": "#![allow(dead_code)]",
+    "reason": "shared test support: each test binary uses a subset of it"
+  },
+  {
+    "rule": "suppression",
+    "path": "crates/ui-prop-tester/tests/support/mod.rs",
+    "name": "#![allow(dead_code)]",
+    "reason": "shared test support: each test binary uses a subset of it"
+  },
+  {
+    "rule": "suppression",
+    "path": "crates/ui-prop-tester/tests/terminal_support/mod.rs",
+    "name": "#![allow(dead_code)]",
+    "reason": "shared test support: each test binary uses a subset of it"
+  },
+  {
+    "rule": "suppression",
+    "path": "crates/ui-prop-tester/tests/trace_fixtures.rs",
+    "name": "#![allow(dead_code)]",
+    "reason": "shared test support: each test binary uses a subset of it"
+  }
+]

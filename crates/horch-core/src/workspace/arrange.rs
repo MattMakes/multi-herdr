@@ -206,12 +206,6 @@ fn apply_op(herdr: &PaneHost, op: &Op, created: &mut HashMap<usize, String>) -> 
             target,
             ratio,
         } => move_pane(herdr, op, (pane, tab, created), (*split, target, *ratio)).map(|()| true),
-        Op::FocusTab { tab } => {
-            if let TabRef::Existing(id) = tab {
-                herdr.tab_focus(id)?;
-            }
-            Ok(false)
-        }
     }
 }
 

@@ -289,29 +289,6 @@ fn event_files(dir: &Path) -> Vec<(String, PathBuf)> {
     out
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct FileFacts {
-    pub count: usize,
-    pub bytes: u64,
-    pub starts_at: Option<String>,
-}
-
-pub fn event_file_facts(dir: &Path) -> FileFacts {
-    let files = event_files(dir);
-    FileFacts {
-        count: files.len(),
-        bytes: files.iter().map(|(_, path)| file_len(path)).sum(),
-        starts_at: files
-            .into_iter()
-            .map(|(date, _)| date)
-            .find(|date| clock::parse(date).is_some()),
-    }
-}
-
-fn file_len(path: &Path) -> u64 {
-    std::fs::metadata(path).map_or(0, |m| m.len())
-}
-
 fn prune_event_files(dir: &Path, oldest: &str) -> Vec<(String, PathBuf)> {
     let mut files = event_files(dir);
     files.retain(|(date, path)| {
@@ -704,7 +681,8 @@ pub fn rollup_rows<'a>(
     }))
 }
 
-pub fn rollup(events: &[Event], since: Option<&str>, done: &BTreeSet<String>) -> Rollup {
+#[cfg(test)]
+pub(crate) fn rollup(events: &[Event], since: Option<&str>, done: &BTreeSet<String>) -> Rollup {
     let pick = || {
         events
             .iter()
