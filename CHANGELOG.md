@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v0.5.12 - 2026-12-06
+
 - New clean-room skill `decision-options`, named by both orchestrators and `staff-engineer`. Imported with `skill-intake` from https://github.com/kentcdodds/kcd-skills (MIT); specs in `docs/cleanroom/decision-options/`.
 - The orchestrator asks 1 question at the start of a session: grill a
   document, a spec or an idea; do a retro of a recent run; get ideas for
