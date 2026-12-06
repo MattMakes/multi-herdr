@@ -1857,17 +1857,25 @@ def status(v, lo, hi):
 def sheet_dashboard(bk):
     ws = bk.wb.create_sheet("Dashboard", 0)
     dash_header(bk, ws)
-    ind = dash_indicators(bk)
-    bk.dash_rows = {}
-    for i, row in enumerate(ind, DASH_FIRST_ROW):
-        dash_row(bk, ws, i, row)
-    last = DASH_FIRST_ROW - 1 + len(ind)
-    words = (("OK", bk.GRN), ("LOW", bk.RED), ("HIGH", bk.RED), ("CHECK", bk.YEL))
-    for word, fill in words:
-        add_rule(ws, f"G5:G{last}", "CellIsRule", operator="equal", formula=[f'"{word}"'], fill=fill)
+    last = dash_fill(bk, ws, dash_indicators(bk))
+    words = dash_rules(bk, ws, last)
     r = dash_blocks(bk, ws, last + 2)
     pacing_chart(bk, ws, r)
     dash_presence_rows(bk, ws, r + PACING_CHART_ROWS, words)
+
+
+def dash_fill(bk, ws, ind):
+    bk.dash_rows = {}
+    for i, row in enumerate(ind, DASH_FIRST_ROW):
+        dash_row(bk, ws, i, row)
+    return DASH_FIRST_ROW - 1 + len(ind)
+
+
+def dash_rules(bk, ws, last):
+    words = (("OK", bk.GRN), ("LOW", bk.RED), ("HIGH", bk.RED), ("CHECK", bk.YEL))
+    for word, fill in words:
+        add_rule(ws, f"G5:G{last}", "CellIsRule", operator="equal", formula=[f'"{word}"'], fill=fill)
+    return words
 
 
 def dash_header(bk, ws):
@@ -1953,9 +1961,14 @@ def dash_gaps(bk, last, tail):
     ]
 
 
+def dash_gap_high(bk):
+    P = bk.P
+    return max(P["max_gap_sessions"] * P["session_minutes"], P["late_ratio"] * bk.A["last_beat_minutes"])
+
+
 def dash_spread(bk, tail):
-    A, P, nS = bk.A, bk.P, bk.nS
-    gap_high = max(P["max_gap_sessions"] * P["session_minutes"], P["late_ratio"] * A["last_beat_minutes"])
+    A, nS = bk.A, bk.nS
+    gap_high = dash_gap_high(bk)
     return [
         ("Longest gap between beats (min)", A["longest_gap_minutes"], f"=MAX(MAX({tl_range(bk.nT, 'gap')}),{tail})",
          0, round(gap_high, 2), "0.0",

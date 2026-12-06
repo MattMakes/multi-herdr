@@ -14,6 +14,7 @@ Exit code: 0 when the sheet is ready, 1 when it is not ready, 2 for a usage erro
 """
 import argparse
 import collections
+import contextlib
 import copy
 import itertools
 import json
@@ -557,16 +558,21 @@ def run_length(x):
     x["T_X"] = x["X_e"] ** (1.0 / x["s"]) * (x["c"] / x["A"]) ** (1.0 / x["alpha"]) / x.get("K_q", 1.0)
 
 
+def idle_shape(x):
+    ratio, power = x["V"] / x["T_X"], x["alpha"] - 1.0
+    with contextlib.suppress(OverflowError):
+        return x["alpha"] * ratio**power
+    return None
+
+
 def idle_terms(x):
     x["kappa"] = x["kappa_closed"] = x["kappa_overflow"] = None
     if missing(x, ("T_X", "f_open", "f_closed", "alpha")) or x.get("V") is None:
         return
-    try:
-        shape = x["alpha"] * (x["V"] / x["T_X"]) ** (x["alpha"] - 1.0)
-    except OverflowError:
-        x["kappa_overflow"] = True
-        return
-    x["kappa"], x["kappa_closed"] = x["f_open"] * shape, x["f_closed"] * shape
+    shape = idle_shape(x)
+    x["kappa_overflow"] = shape is None
+    if shape is not None:
+        x["kappa"], x["kappa_closed"] = x["f_open"] * shape, x["f_closed"] * shape
 
 
 def unlock_rate(x):
