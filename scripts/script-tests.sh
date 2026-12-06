@@ -45,6 +45,7 @@ step python3 -m unittest discover -s scripts/godot/tests
 step python3 -m unittest discover -s scripts/skill-intake/tests
 step python3 -m unittest discover -s tests/skills/design-system -p 'test_*.py'
 step python3 -m unittest discover -s skills/one-page-design/scripts/tests -t skills/one-page-design/scripts
+step python3 -m unittest discover -s skills/incremental-game-design/scripts/tests
 step python3 -I -B skills/web-platform-guides/scripts/test_check_index.py
 step node --test crates/horch/ui-tests/*.test.mjs
 step hark_engine
