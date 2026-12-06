@@ -2014,6 +2014,7 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
                 | "godot-code-reviewer"
                 | "rust-qa-engineer"
                 | "rust-reviewer"
+                | "mutation-test-engineer"
                 | "blender-qa"
                 | "video-critic"
                 | "root-cause-auditor" => Some(Phase::Validation),
@@ -2637,8 +2638,8 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
             .collect();
         assert_eq!(
             covered.len(),
-            91,
-            "the rule should cover 91 claude teammates"
+            92,
+            "the rule should cover 92 claude teammates"
         );
         assert!(covered.contains(&"sound-engineer"), "{covered:?}");
         assert!(!covered.contains(&"audio-reviewer"), "{covered:?}");

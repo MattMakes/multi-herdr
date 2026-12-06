@@ -458,6 +458,11 @@
       "verbatim": false
     },
     {
+      "name": "cargo-mutants",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "check",
       "copied_files": [
         "SKILL.md"
@@ -1528,6 +1533,11 @@
       "verbatim": false
     },
     {
+      "name": "mutation-testing",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "observability",
       "copied_files": [
         "SKILL.md",
@@ -1869,6 +1879,11 @@
       "copied_files": [
         "SKILL.md"
       ],
+      "verbatim": false
+    },
+    {
+      "name": "test-oracle-audit",
+      "copied_files": [],
       "verbatim": false
     },
     {

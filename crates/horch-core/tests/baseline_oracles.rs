@@ -105,6 +105,7 @@ const SKIP_NEW_TEAMMATES: &[&str] = &[
     "judge",
     "landing-page-builder",
     "motion-engineer",
+    "mutation-test-engineer",
     "one-page-design",
     "opus-creative",
     "pixel-vfx-artist",
