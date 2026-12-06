@@ -78,9 +78,55 @@ fn rel(p: &str, root: &Path) -> String {
         .unwrap_or_else(|_| p.trim_start_matches("./").to_string())
 }
 
+type Ends = BTreeMap<String, BTreeMap<u64, u64>>;
+
+fn to_next_start(starts: &[u64]) -> BTreeMap<u64, u64> {
+    let mut ends = BTreeMap::new();
+    for (i, start) in starts.iter().enumerate() {
+        let limit = starts.get(i + 1).map_or(u64::MAX, |next| next - 1);
+        ends.insert(*start, limit);
+    }
+    ends
+}
+
+fn indent(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+fn is_bracket_line(line: &str) -> bool {
+    line.trim_start()
+        .starts_with(['{', '}', '(', ')', '[', ']'])
+}
+
+fn body_end(lines: &[&str], start: u64, limit: u64) -> u64 {
+    let Some(head) = start.checked_sub(1).and_then(|i| lines.get(i as usize)) else {
+        return limit;
+    };
+    let base = indent(head);
+    let mut end = start;
+    for (n, line) in (start + 1..=limit).zip(lines.iter().skip(start as usize)) {
+        if line.trim().is_empty() {
+            continue;
+        }
+        if indent(line) <= base && !is_bracket_line(line) {
+            break;
+        }
+        end = n;
+    }
+    end
+}
+
+fn body_ends(source: &str, starts: &[u64]) -> BTreeMap<u64, u64> {
+    let lines: Vec<&str> = source.lines().collect();
+    to_next_start(starts)
+        .into_iter()
+        .map(|(start, limit)| (start, body_end(&lines, start, limit)))
+        .collect()
+}
+
 fn keep_changed(
     found: Vec<Violation>,
-    starts: &BTreeMap<String, Vec<u64>>,
+    ends: &Ends,
     changed: &BTreeMap<String, Vec<(u64, u64)>>,
 ) -> Vec<Violation> {
     let mut out = Vec::new();
@@ -88,10 +134,10 @@ fn keep_changed(
         let Some(ranges) = changed.get(&v.file_path) else {
             continue;
         };
-        let end = starts
+        let end = ends
             .get(&v.file_path)
-            .and_then(|s| s.iter().find(|l| **l > v.line).map(|l| l - 1))
-            .unwrap_or(u64::MAX);
+            .and_then(|e| e.range(..=v.line).next_back())
+            .map_or(u64::MAX, |(_, end)| *end);
         if ranges.iter().any(|(a, b)| *a <= end && *b >= v.line) {
             out.push(v);
         }
@@ -105,11 +151,16 @@ pub fn in_changed_functions(
     root: &Path,
 ) -> Result<Vec<Violation>> {
     let a: Analysis = serde_json::from_str(json).context("reading the analyser's JSON")?;
-    let mut starts: BTreeMap<String, Vec<u64>> = BTreeMap::new();
+    let mut ends: Ends = BTreeMap::new();
     for f in &a.files {
         let mut lines: Vec<u64> = f.functions.iter().map(|x| x.line).collect();
         lines.sort();
-        starts.insert(rel(&f.file_path, root), lines);
+        let path = rel(&f.file_path, root);
+        let spans = match std::fs::read_to_string(root.join(&path)) {
+            Ok(source) => body_ends(&source, &lines),
+            Err(_) => to_next_start(&lines),
+        };
+        ends.insert(path, spans);
     }
     let found = a
         .violations
@@ -119,7 +170,7 @@ pub fn in_changed_functions(
             v
         })
         .collect();
-    Ok(keep_changed(found, &starts, changed))
+    Ok(keep_changed(found, &ends, changed))
 }
 
 const CLIPPY_LINTS: &[(&str, &str)] = &[
@@ -371,14 +422,11 @@ fn analyse_rust(
     Ok(Ok(clippy_violations(&json, &root, dir)))
 }
 
-fn rust_starts<'a>(
-    dir: &Path,
-    files: impl Iterator<Item = &'a String>,
-) -> BTreeMap<String, Vec<u64>> {
+fn rust_ends<'a>(dir: &Path, files: impl Iterator<Item = &'a String>) -> Ends {
     files
         .map(|f| {
             let text = std::fs::read_to_string(dir.join(f)).unwrap_or_default();
-            (f.clone(), fn_starts(&text))
+            (f.clone(), to_next_start(&fn_starts(&text)))
         })
         .collect()
 }
@@ -654,14 +702,14 @@ pub fn rust_violations(
 ) -> Result<std::result::Result<RustFindings, Outcome>> {
     let mut found = Vec::new();
     let mut evidence = Vec::new();
-    let starts = rust_starts(dir, changed.keys());
+    let ends = rust_ends(dir, changed.keys());
     for (i, krate) in crates.keys().enumerate() {
         let path = clippy_evidence(evidence_dir, seq, i);
         let group = match analyse_rust(krate, dir, &path)? {
             Ok(group) => group,
             Err(failed) => return Ok(Err(failed)),
         };
-        for v in keep_changed(group, &starts, changed) {
+        for v in keep_changed(group, &ends, changed) {
             push_new(&mut found, v);
         }
         evidence.push(path);
@@ -855,6 +903,48 @@ mod tests {
         let v = in_changed_functions(json, &changed, Path::new("/repo")).unwrap();
         assert_eq!(v.len(), 1);
         assert_eq!(v[0].function_name, "g");
+    }
+
+    const SHEETS_PY: &str = "def fin(x):\n    if x is None:\n        return x\n    return min(x, 1e300)\n\n\nFONTS = dict(F=dict(name=\"Arial\"),\n             B=dict(name=\"Arial\", bold=True))\nDASH_NEVER = 'IFERROR(INDEX({0}))'\nDASH_LULLS = '=COUNTIF({lull})'\n\n\ndef col_letter(i):\n    return chr(64 + i)\n";
+
+    fn sheets_violations(hunk: (u64, u64)) -> Vec<Violation> {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("pw_sheets.py"), SHEETS_PY).unwrap();
+        let json = r#"{"files":[{"filePath":"pw_sheets.py","functions":[{"name":"fin","line":1},{"name":"col_letter","line":13}]}],
+          "violations":[
+            {"functionName":"fin","filePath":"pw_sheets.py","line":1,"metric":"scopeDepthRatio","value":1.4,"threshold":1.3,"severity":"warn"}]}"#;
+        let changed = BTreeMap::from([("pw_sheets.py".to_string(), vec![hunk])]);
+        in_changed_functions(json, &changed, dir.path()).unwrap()
+    }
+
+    #[test]
+    fn a_hunk_on_module_code_after_a_function_does_not_charge_it() {
+        assert_eq!(sheets_violations((10, 10)), vec![]);
+        assert_eq!(sheets_violations((7, 8)), vec![]);
+    }
+
+    #[test]
+    fn a_hunk_in_the_body_of_a_function_still_charges_it() {
+        assert_eq!(sheets_violations((3, 3)).len(), 1);
+        assert_eq!(sheets_violations((4, 4)).len(), 1);
+        assert_eq!(sheets_violations((1, 1)).len(), 1);
+    }
+
+    #[test]
+    fn a_function_ends_at_its_closing_bracket_and_not_at_the_next_function() {
+        let js = "function f(a,\n  b) {\n  return a;\n}\n\nconst K = 1;\nconst L = [\n  2,\n];\n\nfunction g()\n{\n  return 1;\n}\n";
+        let ends = body_ends(js, &[1, 11]);
+        assert_eq!(ends, BTreeMap::from([(1, 4), (11, 14)]));
+    }
+
+    #[test]
+    fn a_function_whose_source_is_missing_ends_at_the_next_start() {
+        assert_eq!(
+            to_next_start(&[3, 9]),
+            BTreeMap::from([(3, 8), (9, u64::MAX)])
+        );
+        assert_eq!(body_end(&["x"], 0, 5), 5);
+        assert_eq!(body_end(&["x"], 4, 6), 6);
     }
 
     #[test]
