@@ -217,11 +217,12 @@ fn script() -> String {
 
 fn step(script: &str, name: &str) -> String {
     let start = script
-        .find(&format!("# ---- {name} "))
+        .find(&format!("\n  step {name} "))
         .unwrap_or_else(|| panic!("scripts/live/context.sh has no step {name}"));
-    let rest = &script[start + 7..];
-    let end = rest.find("# ---- ").unwrap_or(rest.len());
-    rest[..end].to_string()
+    let rest = &script[start + 1..];
+    let next = rest[1..].find("\n  step ").map_or(rest.len(), |i| i + 1);
+    let close = rest.find("\n}\n").unwrap_or(rest.len());
+    rest[..next.min(close)].to_string()
 }
 
 #[test]
@@ -316,7 +317,7 @@ fn ctx_17_live_check_covers_slice_two_harnesses() {
         assert!(c3.contains(canary), "part C has {canary}");
     }
     let part_c = &s[s
-        .find("# ---- Part C")
+        .find("\npart_c() {")
         .expect("scripts/live/context.sh has no part C")..];
     assert!(
         part_c.contains("KEEP-CANARY-"),

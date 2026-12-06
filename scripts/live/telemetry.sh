@@ -293,16 +293,12 @@ elif printf '%s' "$first" | grep -q '^\(SPAWN\|SUBSTITUTED\)'; then pass "L9 rea
 else fail "L9 real gate" "pools $states but route said: $first"; fi
 
 if need just L10; then
-  perf_ok=1
-  for _ in 1 2 3; do
-    just verify-perf > "$S/perf.txt" 2>&1 && { perf_ok=0; break; }
-    grep -q 'could not compile' "$S/perf.txt" || break
-    sleep 60
-  done
-  if [ "$perf_ok" = 1 ] && grep -q 'could not compile' "$S/perf.txt"; then
-    skip "L10 perf (synthetic 1 GB corpus)" "the shared tree did not compile in 3 tries (another worker is mid-edit): $(grep -m1 '^error' "$S/perf.txt")"
-  elif [ "$perf_ok" = 0 ]; then pass "L10 perf (synthetic 1 GB corpus)" "$(grep -o 'cold [^,]*, steady [^ ]*' "$S/perf.txt" | tail -1)"
-  else fail "L10 perf (synthetic 1 GB corpus)" "just verify-perf failed; see $S/perf.txt"; fi
+  rm -rf "$S/perf-src" && mkdir -p "$S/perf-src"
+  git -C "$ROOT" archive HEAD | tar -x -C "$S/perf-src"
+  head=$(git -C "$ROOT" rev-parse --short HEAD)
+  if (cd "$S/perf-src" && CARGO_TARGET_DIR=$S/perf-target just verify-perf) > "$S/perf.txt" 2>&1; then
+    pass "L10 perf (synthetic 1 GB corpus, HEAD $head)" "$(grep -o 'cold [^,]*, steady [^ ]*' "$S/perf.txt" | tail -1)"
+  else fail "L10 perf (synthetic 1 GB corpus, HEAD $head)" "just verify-perf failed; see $S/perf.txt"; fi
   cpid=$(jq -r .pid "$TEL/collector.json"); kb=$(ps -o rss= -p "$cpid" 2>/dev/null | tr -d ' ' || true)
   if [ -n "$kb" ]; then
     mib=$(perl -e "printf '%.1f', $kb / 1024"); mb=$(perl -e "printf '%.1f', $kb * 1024 / 1e6")
@@ -311,6 +307,6 @@ if need just L10; then
   else skip "L10 collector RSS" "no live collector"; fi
 fi
 
-rm -rf "$S/oc" "$S/perf-corpus"
+rm -rf "$S/oc" "$S/perf-corpus" "$S/perf-src"
 echo "result: $fails FAIL"
 [ "$fails" -eq 0 ]
