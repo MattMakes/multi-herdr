@@ -133,7 +133,7 @@ class Page:
         self.surface = next((el for el in self.elements
                              if el.tag == SURFACE_TAG
                              and el.has_class(SURFACE_CLASS)), None)
-        self.size = None
+        self.size = root_size(self.css)
         self.scales = {}
 
 
@@ -240,7 +240,7 @@ def layer_view_box(el):
 
 def rule_surface_and_size(page):
     out = []
-    at_root = root_size(page.css)
+    at_root = page.size
     if page.surface is None:
         out.append(f'No sheet element: the page needs <{SURFACE_TAG} class="'
                    f'{SURFACE_CLASS}"> as its one printable surface.')
@@ -248,7 +248,6 @@ def rule_surface_and_size(page):
     else:
         on_surface = declared_size(page.surface.attr("style"))
     if at_root is not None:
-        page.size = at_root
         if on_surface is not None and any(
                 abs(a - b) > 1e-6 for a, b in zip(at_root, on_surface)):
             out.append(f"Conflicting sheet sizes: :root says "
