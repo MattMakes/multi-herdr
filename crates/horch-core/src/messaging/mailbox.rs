@@ -308,6 +308,10 @@ impl Mailbox {
         private::write(&path, json.as_bytes()).context("writing the brief")
     }
 
+    pub fn has_brief(&self, role: &str) -> bool {
+        self.brief_read_path(role).exists()
+    }
+
     pub fn read_brief(&self, role: &str) -> Result<Brief> {
         let path = self.brief_read_path(role);
         private::check(&self.dir)?;

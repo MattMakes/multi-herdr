@@ -16,7 +16,8 @@ One adapter per agent CLI that a worker can run (claude, codex, OpenCode, pi, Pr
 
 - Each real kind has 1 adapter file and 1 `Capabilities` constant. Code outside `harness/` and `roster/validation.rs` reads a capability and never matches a `HarnessKind` variant (`arc_10_harness_match_only_in_harness`, [ADR 0018](../../../../docs/adr/0018-harness-capabilities-record-what-each-cli-accepts.md))
 - One builder per agent derives every launch from the teammate file ([ADR 0036](../../../../docs/adr/0036-one-builder-per-agent-derives-every-launch-from-the-teammate-file.md))
-- `FORBIDDEN_ENV` in `launch.rs` names `ANTHROPIC_API_KEY`. No launch passes it to an agent
+- `FORBIDDEN_ENV` in `launch.rs` names `ANTHROPIC_API_KEY`. No launch passes it to an agent. A launch removes it in `Harness::build_command`, and `launch::agent_command` removes it again
+- An adapter command that is not a launch also runs without it: `opencode session list`, the Codex catalog command, the Prime status command and the updater. Each has a `mut_09_*` test
 - The claude command line is built in a fixed flag order, and a Claude pane gets 1 settings overlay ([ADR 0015](../../../../docs/adr/0015-claude-command-line-is-built-in-a-fixed-flag-order.md), [ADR 0016](../../../../docs/adr/0016-claude-panes-get-one-settings-overlay-that-sheds-ambient-state.md))
 - A Codex launch overrides config with `-c` pairs, and a Codex pane gets a private `CODEX_HOME` ([ADR 0023](../../../../docs/adr/0023-codex-fleet-launches-override-config-with-c-pairs.md), [ADR 0024](../../../../docs/adr/0024-codex-panes-get-a-private-codex-home.md))
 - A fleet pane cannot start subagents of its own ([ADR 0055](../../../../docs/adr/0055-fleet-panes-cannot-start-subagents.md))

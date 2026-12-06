@@ -25,6 +25,7 @@ How the orchestrator and the workers talk: the worker brief, the mailbox, durabl
 - Relay channel socket I/O is bounded by 1 deadline per request ([ADR 0058](../../../../docs/adr/0058-relay-channel-socket-io-is-bounded-by-one-deadline.md))
 - Messaging state lives in private per-workspace dirs under the state root ([ADR 0057](../../../../docs/adr/0057-messaging-state-lives-in-private-per-workspace-dirs.md))
 - A Unix socket path stays under the macOS limit of 104 bytes ([ADR 0013](../../../../docs/adr/0013-unix-socket-paths-stay-under-the-macos-104-byte-limit.md))
+- `codex queue`, which delivers a message to a Codex worker, runs without `ANTHROPIC_API_KEY`: `channel.rs` calls `runtime::process::scrub_child_env` (`mut_09_codex_queue_removes_the_anthropic_key`)
 - Text reaches a running agent only through `herdr agent prompt` ([ADR 0117](../../../../docs/adr/0117-text-reaches-a-running-agent-only-through-herdr-agent-prompt.md))
 
 ## Work Guidance

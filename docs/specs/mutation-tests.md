@@ -1,0 +1,127 @@
+# Spec: mutation tests for values that cross a boundary
+
+Status: approved by the operator on 2026-12-05; implemented on the branch `test/mutation-tests`.
+Origin: the review of PR #469. Section 6 lists where this text was corrected against the code.
+
+## 1. Why
+
+PR #469 fixed a bug that had been in the product since the first commit: `horch spawn` wrote the
+resolved teammate into the worker's brief, `Teammate::persona` is `#[serde(skip)]`, and the
+supervisor read the teammate back with an empty persona. Nothing failed. Every worker ran without
+the text of its teammate file.
+
+The review then found that the fix had the same weakness as the bug: with the write of the persona
+removed, every test still passed, because a roster fallback on the read side hid the loss.
+
+Both have one shape: a value crosses a boundary (a JSON file, a field-by-field copy, a layered
+lookup, a permission check), and a default or a fallback on the other side turns its loss into a
+quiet wrong answer. A test of the happy path cannot see that. A test passes this spec only when a
+named mutation of the production code makes it fail.
+
+## 2. Rules for every requirement
+
+1. Each requirement names a mutation. The test must fail when that mutation is applied to the
+   production code, and pass without it. The author applies the mutation by hand, runs the test,
+   records the result, and reverts it. A mutation is never committed.
+2. A test sets every value it checks to something that differs from the default on the reading
+   side. A value equal to the default proves nothing.
+3. A table test names the field or branch of each failing row in its message.
+4. Where the requirement says "complete", the test fails when a new field or branch is added
+   without a row. Use an exhaustive struct pattern (no `..`) or the keys of the serialized value.
+5. Tests take the names `mut_NN_*`, so `scripts/check-req-coverage.sh` finds them.
+6. A requirement marked "behaviour" changes the product. It gets its own commit and a line under
+   `## Unreleased` in `CHANGELOG.md`. All other requirements add tests only.
+7. No test reads the real environment. Tests of `ANTHROPIC_API_KEY` removal use a fake value in a
+   `MapEnv` or a built `Command`, as the existing ones do.
+
+## 3. Requirements
+
+Paths are relative to `crates/`. Line numbers are those of `main` at `49b3f49b`.
+
+### Group 1: the brief
+
+`ExecutionService::write_brief` (`horch-core/src/execution/service.rs`) is the only production
+writer of a brief. `Brief` (`horch-core/src/messaging/brief.rs`) gives most fields a default on
+read.
+
+| ID | Requirement | Mutation | Notes |
+|---|---|---|---|
+| MUT-01 | A spawn through `ExecutionService` writes every field of the brief with the value from the plan and the context. The table is complete: every key of the serialized brief has a row. | In `write_brief`, set 1 field to `None` or its default. Repeat for each field. | PR #469 added this test to `horch-core/tests/r_execution_service.rs`, with a `persona` row. It is on `main`. |
+| MUT-02 | The supervisor acts on each defaulted field of the brief: `teammates_dir`, `state_dir`, `ledger_db`, `workdir`, `report_to`, `controller`, `worker_id`, `backend`, `bin_overrides`, `claude_bin`, `codex_bin`, `resolved`. For each, a test shows a behaviour of the worker side that differs between the default and a set value. | At the place that reads the field, replace the read with the default. Repeat for each field. | Find each reader first (`lifecycle.rs`, `Brief::transport_env`, `harness/launch.rs`). A field with no reader is a finding: report it, do not invent a use. |
+
+### Group 2: the substituted teammate
+
+`merge` (`horch-core/src/routing/decision.rs:69`) builds the teammate that runs when a fallback
+replaces the requested one.
+
+| ID | Requirement | Mutation | Notes |
+|---|---|---|---|
+| MUT-03 | Every field that `merge` takes from the requested teammate has the requested value in the result, with the two inputs different in every field. | Delete 1 copy line of `merge`. Repeat for each line. | |
+| MUT-04 | Every other field of the result has the fallback's value. The table of MUT-03 and MUT-04 is complete over the fields of `Teammate`. | Add a copy line for a fallback-owned field (`model`, `agent`, `sandbox`, `tools`). | A new `Teammate` field must not compile or pass without a decision on its owner. |
+| MUT-05 | `system_prompt` and `system_prompt_text` come from the requested teammate when the fallback's agent is Claude, and are `None` otherwise. | Invert the condition. Swap the 2 branches. | |
+| MUT-06 | `effort` is the requested effort when it is valid for the fallback's agent and model, and the fallback's effort otherwise or when none was requested. | Always take the requested effort. Always take the fallback's. | Tests exist near `decision.rs:591`. Keep them; add what the mutations show is missing. |
+
+### Group 3: checks that must not fail open
+
+| ID | Requirement | Mutation | Notes |
+|---|---|---|---|
+| MUT-07 | Each refusal of `spawn_only_check` (`horch/src/cmd/spawn.rs`) has a test that reaches that refusal and no other. | Delete 1 refusal. Repeat for each. | List the refusals from the code; the review saw `--resume` and a changed `HORCH_TEAMMATES_DIR`. |
+| MUT-08 | Behaviour. A pane that is registered as a worker role keeps its limits when its brief cannot be read or has no `resolved` teammate. With a readable brief, `spawn_only` and `sandbox` come from the roster entry named by `brief.teammate`. With no readable brief, `horch spawn` is refused with a message that names the role. The orchestrator pane, which has no brief, is not affected. | Make `caller()` return `None` for a worker pane. | Before the fix `caller()` returned `None` in both cases, and `spawn_only_check` and `sandboxed` then treated the caller as unrestricted. A worker pane is a role other than `orchestrator` that has a brief file, or a live execution record in its workspace. A pane that `horch register` named with no spawn behind it (the panes of `horch orchestration`) has neither and is not affected either. The roster entry comes from the same layered roster the worker loads: the caller's `HORCH_TEAMMATES_DIR` and the brief's `teammates_dir`. |
+| MUT-09 | Each place that removes `ANTHROPIC_API_KEY` from a child process has its own test: the harness launch (`horch-core/src/harness/launch.rs`), the network git commands (`vcs/network.rs`), `runtime/machine.rs`, the pane shell command for unix and for PowerShell (`workspace/paneshell.rs`), and the worker's agent environment (`execution/lifecycle.rs`). | Remove the removal at 1 place. Repeat for each. | Some of these tests exist. Search for other places that start a harness or `claude`, and cover each. The harness launch removes the key in `Harness::build_command` (`harness/mod.rs`), and the shared removals are `runtime::process::scrub_child_env` and the filter of `runtime::process::inherit_env`. `execution/lifecycle.rs` removes nothing itself: the worker's agent command is built by `harness::launch::agent_command`. Further places that start a harness: the quota probes (`routing/quota_probe.rs`), the Codex model catalog (`harness/codex.rs`), the harness updater (`harness/update.rs`), the Prime status command (`harness/prime.rs`), `opencode session list` (`harness/opencode.rs`) and `codex queue` (`messaging/channel.rs`); the last 2 did not remove the key. The marketplace git runner (`horch-marketplace/src/git.rs`) has its own list. |
+| MUT-10 | There is 1 definition of the forbidden environment names, or a test that fails when the lists differ. | Empty 1 of the `FORBIDDEN_ENV` lists. | There are 3: `horch-core/src/harness/launch.rs`, `horch-core/src/vcs/network.rs` and `horch-marketplace/src/git.rs`. `ANTIGRAVITY_FORBIDDEN_ENV` is a different list. |
+
+### Group 4: precedence
+
+| ID | Requirement | Mutation | Notes |
+|---|---|---|---|
+| MUT-11 | In `PaneWorker::load_roster`, the `resolved` teammate of the brief wins over the roster entry of the same name, and the roster entry is used when the brief has none. | Swap the 2 arms. Always use the roster. | The persona precedence is covered by PR #469 (`written_brief_persona_takes_precedence_over_the_roster`). |
+| MUT-12 | `Roster::load_layered` applies its layers in the documented order. With 1 teammate name defined in every layer, each layer wins over all layers before it. | Reverse the order of 2 adjacent layers. Repeat for each adjacent pair. | Read the order from the code: the built-in roster, then `~/.config/horch/teammates`, then `HORCH_TEAMMATES_DIR`, then the explicit directory (in a worker, the brief's `teammates_dir`), which is the last overlay. |
+| MUT-13 | `Brief::overrides` and `Brief::from_json` resolve `claude_bin` and `codex_bin` against `bin_overrides` in 1 fixed order, tested with different values on both sides, for both fields. | Swap which side wins. | |
+
+### Group 5: fields that serialization skips
+
+| ID | Requirement | Mutation | Notes |
+|---|---|---|---|
+| MUT-14 | A JSON round trip of a `Teammate` with every field set returns the same value in every field except `persona`. | Add `#[serde(skip)]` to another field. Remove it from `persona`. | This pins the contract that PR #469 relies on. Complete over the fields of `Teammate`. |
+| MUT-15 | No production code reads a `Teammate` or a `Base` from JSON, apart from an allow-list that names each place and how it gets the skipped text back. | Add a `serde_json::from_str::<Teammate>` in production code. | A source scan in `horch-core/tests/arch_scan.rs` fits. The brief is on the list. |
+| MUT-16 | `first_push` (`horch-core/src/messaging/mail.rs:64`) has the value that the code after a reload expects, and the behaviour that depends on it is correct for mail read back from the store. | Invert the value that a reloaded mail gets. | Find what `first_push` controls first. A wrong behaviour after reload is a finding to fix under rule 6. It decides whether the mail courier of `horch` (`horch/src/cmd/mail.rs`) sends a mail's full text once more: only mail whose first push failed gets it. `Mail::pending` sets it from the pushed marker, and the behaviour after a reload is correct. |
+
+## 4. Tooling
+
+`cargo-mutants` generates operator, return-value and match-arm mutations. It does not generate
+most of the struct-literal and field-copy mutations of groups 1 and 2, which is why those are
+hand-written tables. Version 27 deletes a field from a struct expression only when the expression
+has a `..` base, so the `Brief` literal of `write_brief` and the copy lines of `merge` get none.
+
+- `.cargo/mutants.toml` limits the run to `execution/service.rs`, `routing/decision.rs`,
+  `messaging/brief.rs` of `horch-core` and `cmd/spawn.rs` of `horch`. `horch-core` is too large for
+  a whole-crate run.
+- `just mutants` runs it, 1 run per file with `--no-config -f <file>`: the file globs of the
+  config and of `-f` add up, and in 27.1.0 the field-deletion mutants ignore `-F`. The run of
+  `cmd/spawn.rs` is limited to the functions of section 3 (`caller`, `runs_as_worker`,
+  `roster_entry`, `sandboxed`, `spawn_only_check`), because the 192 mutants of the whole file take
+  well over 45 minutes. It is not part of `just gate` or CI.
+- The PR that adds the tests reports the caught and missed counts of 1 run per file, and either
+  kills each missed mutant in the functions of section 3 or says why it is equivalent.
+
+## 5. Done
+
+1. `scripts/check-req-coverage.sh` reports `ok` for MUT-01 to MUT-16.
+2. The PR body has 1 row per mutation applied: the mutation, the test, killed or not.
+3. `cargo test --workspace --locked`, release Clippy with `-D warnings`, `cargo fmt --all --check`
+   and `scripts/comments/comment_lint.py check` pass.
+4. No production file differs from `main`, except for requirements marked "behaviour", findings
+   fixed under rule 6, and the extraction of a command builder that a MUT-09 test needs to reach
+   the removal (`vcs/network.rs`, `runtime/machine.rs`, `harness/prime.rs`). Each such extraction
+   keeps the behaviour.
+
+## 6. Corrections made against the code
+
+- MUT-08: the rule for a worker pane, and why the panes of `horch orchestration` are not affected.
+- MUT-09: where the harness launch removes the key, that `execution/lifecycle.rs` removes nothing
+  itself, and the further places found; 2 of them did not remove the key.
+- MUT-10: 3 `FORBIDDEN_ENV` lists, not 2.
+- MUT-12: `HORCH_TEAMMATES_DIR` is not the last overlay; the explicit directory is.
+- MUT-16: the line of `first_push` is 64, and what it controls.
+- Section 4 and section 5 item 4: what cargo-mutants 27 generates, how `just mutants` scopes a run,
+  and the command builders extracted for MUT-09.

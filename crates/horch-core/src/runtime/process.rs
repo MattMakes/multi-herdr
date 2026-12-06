@@ -320,6 +320,41 @@ mod tests {
         assert_eq!(resolve(&ctx, Path::new("absent")), None);
     }
 
+    fn removed(cmd: &Command, key: &str) -> bool {
+        cmd.get_envs().any(|(k, v)| k == key && v.is_none())
+    }
+
+    #[test]
+    fn mut_09_scrub_child_env_removes_a_key_the_command_was_given() {
+        let mut cmd = Command::new("true");
+        cmd.env("ANTHROPIC_API_KEY", "fake-key")
+            .env("HORCH_KEEP", "1");
+        scrub_child_env(&mut cmd);
+        assert!(removed(&cmd, "ANTHROPIC_API_KEY"));
+        assert!(cmd
+            .get_envs()
+            .any(|(k, v)| k == "HORCH_KEEP" && v == Some(OsStr::new("1"))));
+    }
+
+    #[test]
+    fn mut_09_inherit_env_passes_no_forbidden_name_to_the_child() {
+        let mut cmd = Command::new("true");
+        inherit_env(
+            &mut cmd,
+            [("ANTHROPIC_API_KEY", "fake-key"), ("HORCH_KEEP", "1")],
+        );
+        let set: Vec<(String, Option<String>)> = cmd
+            .get_envs()
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().into_owned(),
+                    v.map(|v| v.to_string_lossy().into_owned()),
+                )
+            })
+            .collect();
+        assert_eq!(set, [("HORCH_KEEP".to_string(), Some("1".to_string()))]);
+    }
+
     #[test]
     fn spawn_detached_scrubs_every_forbidden_key() {
         let mut cmd = Command::new("true");

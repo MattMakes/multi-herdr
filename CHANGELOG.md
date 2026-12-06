@@ -4,6 +4,17 @@
 
 ## Unreleased
 
+- Fix: a worker keeps its `spawn_only` and `sandbox` limits when it runs
+  `horch spawn`. Before, a worker pane whose brief could not be read, or whose
+  brief named its teammate without the resolved copy, spawned as if it had no
+  limits. Now such a brief takes the limits of its teammate in the roster, and
+  a worker pane without a readable brief is refused with a message that names
+  its role. The orchestrator pane, and panes that `horch register` named
+  without a spawn, spawn as before.
+- Fix: horch no longer passes `ANTHROPIC_API_KEY` to 2 harness commands that
+  kept it: `opencode session list`, which finds the session of an OpenCode
+  worker, and `codex queue`, which delivers a message to a Codex worker.
+
 ## v0.5.12 - 2026-12-06
 
 - New clean-room skill `decision-options`, named by both orchestrators and `staff-engineer`. Imported with `skill-intake` from https://github.com/kentcdodds/kcd-skills (MIT); specs in `docs/cleanroom/decision-options/`.

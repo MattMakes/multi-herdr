@@ -105,6 +105,18 @@ pub fn output(bin: &Path, dir: &Path, args: &[&str]) -> anyhow::Result<GitOutput
         .output(dir, &["config", "--get-regexp", STALL_KEYS])
         .map(|o| o.stdout_text())
         .unwrap_or_default();
+    let mut cmd = command(bin, dir);
+    cmd.arg("-C")
+        .arg(std::path::absolute(dir)?)
+        .arg("-c")
+        .arg(FIXED_CONFIG);
+    for c in stall_config(&configured) {
+        cmd.arg("-c").arg(c);
+    }
+    bounded(cmd, args)
+}
+
+fn command(bin: &Path, dir: &Path) -> Command {
     let mut cmd = Command::new(bin);
     cmd.current_dir(dir);
     for (k, v) in FIXED_ENV {
@@ -114,14 +126,7 @@ pub fn output(bin: &Path, dir: &Path, args: &[&str]) -> anyhow::Result<GitOutput
         cmd.env_remove(k);
     }
     scrub_repo_env(&mut cmd);
-    cmd.arg("-C")
-        .arg(std::path::absolute(dir)?)
-        .arg("-c")
-        .arg(FIXED_CONFIG);
-    for c in stall_config(&configured) {
-        cmd.arg("-c").arg(c);
-    }
-    bounded(cmd, args)
+    cmd
 }
 
 pub(crate) fn bounded(mut cmd: Command, args: &[&str]) -> anyhow::Result<GitOutput> {
@@ -170,6 +175,20 @@ pub(crate) fn bounded(mut cmd: Command, args: &[&str]) -> anyhow::Result<GitOutp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mut_09_a_network_git_command_removes_the_anthropic_key() {
+        let cmd = command(Path::new("git"), Path::new("/repo"));
+        let envs: Vec<_> = cmd.get_envs().collect();
+        assert!(
+            envs.iter()
+                .any(|(k, v)| *k == "ANTHROPIC_API_KEY" && v.is_none()),
+            "{envs:?}"
+        );
+        assert!(envs
+            .iter()
+            .any(|(k, v)| *k == "GIT_TERMINAL_PROMPT" && v.is_some()));
+    }
 
     #[test]
     fn the_operator_config_wins() {

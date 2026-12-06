@@ -309,6 +309,103 @@ mod tests {
     }
 
     #[test]
+    fn mut_02_the_worker_env_carries_each_optional_field_only_when_it_is_set() {
+        let mut b = brief();
+        b.state_dir = None;
+        b.teammates_dir = None;
+        let env = |b: &Brief| -> std::collections::BTreeMap<String, String> {
+            b.transport_env().into_iter().collect()
+        };
+        let plain = env(&b);
+        b.state_dir = Some("/brief/state".into());
+        b.worker_id = Some("w-9".into());
+        b.ledger_db = Some("/brief/ledger.sqlite3".into());
+        b.teammates_dir = Some("/brief/roster".into());
+        b.backend = Backend::Hc;
+        b.claude_bin = Some("/side/claude".into());
+        b.codex_bin = Some("/side/codex".into());
+        b.bin_overrides = BinOverrides {
+            pi: Some("/map/pi".into()),
+            ..BinOverrides::default()
+        };
+        let set = env(&b);
+        let rows = [
+            ("state_dir", "HORCH_STATE_DIR", None, "/brief/state"),
+            ("worker_id", "HORCH_WORKER_ID", None, "w-9"),
+            (
+                "ledger_db",
+                "HORCH_LEDGER_DB",
+                None,
+                "/brief/ledger.sqlite3",
+            ),
+            (
+                "teammates_dir",
+                "HORCH_TEAMMATES_DIR",
+                None,
+                "/brief/roster",
+            ),
+            ("backend", "HORCH_BACKEND", Some("herdr"), "hc"),
+            ("claude_bin", "HORCH_CLAUDE_BIN", None, "/side/claude"),
+            ("codex_bin", "HORCH_CODEX_BIN", None, "/side/codex"),
+            ("bin_overrides", "HORCH_PI_BIN", None, "/map/pi"),
+        ];
+        let wrong: Vec<&str> = rows
+            .iter()
+            .filter(|(_, key, unset, value)| {
+                plain.get(*key).map(String::as_str) != *unset
+                    || set.get(*key).map(String::as_str) != Some(*value)
+            })
+            .map(|(field, ..)| *field)
+            .collect();
+        assert!(wrong.is_empty(), "not carried from the brief: {wrong:?}");
+        assert_eq!(b.workdir_or_project(), "/tmp/proj");
+        b.workdir = Some("/brief/wt".into());
+        assert_eq!(b.workdir_or_project(), "/brief/wt", "workdir");
+    }
+
+    #[test]
+    fn mut_13_bin_overrides_win_over_claude_bin_and_codex_bin() {
+        let mut b = brief();
+        b.claude_bin = Some("/side/claude".into());
+        b.codex_bin = Some("/side/codex".into());
+        b.bin_overrides = BinOverrides {
+            claude: Some("/map/claude".into()),
+            codex: Some("/map/codex".into()),
+            ..BinOverrides::default()
+        };
+        let read = Brief::from_json(&serde_json::to_string(&b).unwrap()).unwrap();
+        for (how, got) in [
+            ("overrides", b.overrides()),
+            ("from_json", read.bin_overrides),
+        ] {
+            assert_eq!(
+                (got.claude, got.codex),
+                (
+                    Some(PathBuf::from("/map/claude")),
+                    Some(PathBuf::from("/map/codex"))
+                ),
+                "{how}"
+            );
+        }
+
+        b.bin_overrides = BinOverrides::default();
+        let read = Brief::from_json(&serde_json::to_string(&b).unwrap()).unwrap();
+        for (how, got) in [
+            ("overrides", b.overrides()),
+            ("from_json", read.bin_overrides),
+        ] {
+            assert_eq!(
+                (got.claude, got.codex),
+                (
+                    Some(PathBuf::from("/side/claude")),
+                    Some(PathBuf::from("/side/codex"))
+                ),
+                "{how} without a map"
+            );
+        }
+    }
+
+    #[test]
     fn hcb_02_brief_carries_the_backend() {
         let mut b = brief();
         assert_eq!(b.backend, crate::runtime::Backend::Herdr);

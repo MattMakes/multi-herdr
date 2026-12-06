@@ -1221,6 +1221,33 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
+    #[test]
+    fn mut_02_horch_done_reports_to_the_target_of_the_brief() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ctx = RuntimeContext::from_env(&horch_core::runtime::MapEnv::new(tmp.path()).with(
+            "HORCH_STATE_DIR",
+            tmp.path().join("state").to_str().unwrap(),
+        ))
+        .unwrap();
+        let target = || report_target(&ctx, Some("w1"), "sonnet-1");
+        assert_eq!(target(), ReportTarget::Orchestrator, "no brief");
+        let brief: horch_core::messaging::brief::Brief =
+            serde_json::from_value(serde_json::json!({
+                "role": "sonnet-1",
+                "teammate": "sonnet",
+                "agent": "claude",
+                "model": "sonnet",
+                "record_id": "r1",
+                "session_id": "",
+                "resume": false,
+                "project_dir": "/p",
+                "report_to": "none",
+            }))
+            .unwrap();
+        Mailbox::in_context(&ctx, "w1").write_brief(&brief).unwrap();
+        assert_eq!(target(), ReportTarget::None, "report_to none");
+    }
+
     fn register_ctx(dir: &std::path::Path) -> (RuntimeContext, std::path::PathBuf) {
         let bin = dir.join("herdr");
         let warm = crate::test_support::write_warmed(

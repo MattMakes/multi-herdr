@@ -737,6 +737,24 @@ fn mkt_10_source_dispatch_localized() {
 }
 
 #[test]
+fn mut_09_a_marketplace_git_command_never_sees_the_anthropic_key() {
+    let Some(repo) = Repo::new() else { return };
+    let out = repo
+        .runner()
+        .with_env("ANTHROPIC_API_KEY", "fake-key")
+        .run(
+            repo.tmp.path(),
+            &[
+                "-c",
+                "alias.key=!printf %s \"${ANTHROPIC_API_KEY-unset}\"",
+                "key",
+            ],
+        )
+        .unwrap();
+    assert_eq!(out.stdout_text().trim(), "unset");
+}
+
+#[test]
 fn git_env_cannot_reach_another_repository() {
     let Some(repo) = Repo::new() else { return };
     let decoy = repo.tmp.path().join("decoy");
