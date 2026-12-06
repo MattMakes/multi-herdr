@@ -96,10 +96,6 @@ def _deterministic(model: dict, pair2: bool, min_part_ms: float) -> dict:
     return _sines_part(tonal, pair2, min_part_ms)
 
 
-def _tonal_len(tonal: dict) -> float:
-    return tonal["length_s"] if tonal["kind"] == "modal" else tonal["duration"]
-
-
 def _tonal_render(tonal: dict, seed: int, sv: float, varyv: float, wdt: float, tone_db: float,
                   ringv: bool, pair2: bool) -> np.ndarray:
     if tonal["kind"] == "modal":

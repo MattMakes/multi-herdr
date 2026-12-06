@@ -17,7 +17,6 @@ references/design-solver.md, section "Rebalance mode", explains the rules and th
 """
 import bisect
 import collections
-import copy
 import itertools
 import json
 import math
@@ -40,7 +39,6 @@ BANK_SINK_GROWTH = 1.15
 BANK_CUR = "charge"
 GEN_VALUE = 0.5
 PERM_CAP = 1
-SIDE_CAP = 1
 DIFF_LIMIT = 0.20
 PO3_MARGIN = 1.05
 SOLVER_INPUTS = dict(
@@ -779,15 +777,6 @@ def game_step(e):
     return 1.0 + v if fam == "pct" else 2.0
 
 
-def identity_steps(lines, lo, hi):
-    """{id: d}: the game step of each line on a log scale, mapped from [smallest, largest game step] to [lo, hi].
-    A line with a larger step in the game keeps a larger step."""
-    g = {x.id: math.log(game_step(x.e)) for x in lines}
-    a, b = min(g.values(), default=0.0), max(g.values(), default=0.0)
-    pos = {i: (v - a) / (b - a) if b > a else 0.0 for i, v in g.items()}
-    return {i: math.exp(math.log(lo) + q * (math.log(hi) - math.log(lo))) for i, q in pos.items()}
-
-
 def cap_room(k):
     """The largest sum of r of the capped lines. When a cap binds, R falls to R_end and lambda to
     (1 - R) / (1 - R_end) (BM L6, L7); lambda stays inside the tolerance of PO2 (DIFF_LIMIT) and R_end stays
@@ -835,14 +824,6 @@ def fit_capped(dv, b, room, b_max):
         return r, b
     need = math.exp(math.log(dv) / room) if room > 1e-12 else math.inf
     return (math.log(dv) / math.log(need), need) if need <= b_max else (None, None)
-
-
-def take_room(rs, room):
-    """The (id, r) pairs in order while the sum of r stays inside room; a pair that does not fit is left out."""
-    sums = itertools.accumulate((r for _, r in rs), lambda acc, r: acc + r if acc + r <= room + 1e-12 else acc,
-                                initial=0.0)
-    totals = list(sums)
-    return [(i, r) for (i, r), a, b in zip(rs, totals, totals[1:]) if b > a]
 
 
 def identity_fit(plan, d, k, lines):
@@ -1334,12 +1315,6 @@ def floor_effect(plan, f, floor):
         return dict(f)
     v = max(factor_of(f), 1.0 + floor)
     return dict(f, value=v if f["kind"] == "mult" else v - 1.0)
-
-
-def is_budget_factor(plan, f):
-    """A mult effect above 1 or a pct effect above 0 on the main income: a persistent constant factor (F of L6)."""
-    big = f["value"] > 1.0 if f["kind"] == "mult" else f["value"] > 0.0 if f["kind"] == "pct" else False
-    return big and stat_target(plan, f["stat"]) == "coin"
 
 
 def factor_of(f):
@@ -2882,10 +2857,6 @@ def map_lines(fm):
     return head + [f"| {mid} | {v['kind']} | {v['game_id'] or 'new: build'} | {v['place'] or ''} | "
                    f"{', '.join(v['fields'])} | {v.get('stat', '')} | {v.get('game_stat', '')} | {v.get('unlock', '')} | "
                    f"{v.get('new_name', '')} |" for mid, v in fm.items()]
-
-
-def copy_model(m):
-    return copy.deepcopy(m)
 
 
 BUILT_RESET_SYSTEM = "meta"

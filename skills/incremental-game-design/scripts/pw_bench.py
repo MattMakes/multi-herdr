@@ -359,16 +359,6 @@ class GdScan:
         return t2[1] if t2[0] in ("name", "string") else subscript
 
 
-def gd_literals(text):
-    """Return the list of the numeric literals of GDScript source, in the order of the file."""
-    return GdScan(text).out
-
-
-def shader_literals(text):
-    """Return the list of the numeric literals of a .gdshader source, in the order of the file."""
-    return GdScan(text, SHADER_TOKEN).out
-
-
 def gd_tokens(text):
     """The tokens of GDScript source as (kind, text, line), with no space and no comment. A string is 1 token."""
     starts = line_starts(text)
@@ -639,12 +629,6 @@ class VariantScan:
     def op_colon(self):
         top = self.stack[-1] if self.stack else list(VT_NO_FRAME)
         top[3] = False
-
-
-def variant_numbers(text):
-    """Each number of a .tres or .cfg text, and the type of the resource."""
-    scan = VariantScan(text)
-    return scan.out, scan.res_type
 
 
 def csv_cell(row, column, cell, head):
