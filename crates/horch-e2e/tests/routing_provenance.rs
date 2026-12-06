@@ -29,6 +29,7 @@ fn gated(name: &str, fixture: &str) -> Harness {
     h.set("HORCH_QUOTA_FILE", quota_fixture(fixture));
     h.set("HORCH_PROJECT_DIR", "/work/alpha");
     h.set("HORCH_WORKSPACE_ID", "w1");
+    h.seed_workspaces(&[("w1", "alpha", 1)]);
     h
 }
 

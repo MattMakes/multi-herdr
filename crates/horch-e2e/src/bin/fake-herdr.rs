@@ -286,7 +286,10 @@ fn pane_command(call: &mut Call, state: &mut Value, args: &[&str]) -> i32 {
                 eprintln!("fake-herdr: pane split refused (scenario fail_split)");
                 return 1;
             }
-            let pane = split_pane(state, from);
+            let Some(pane) = split_pane(state, from) else {
+                eprintln!("fake-herdr: no pane {from}");
+                return 1;
+            };
             save(state);
             ok(json!({"type": "pane", "pane": pane}))
         }
@@ -532,16 +535,14 @@ fn find_pane_mut<'a>(state: &'a mut Value, id: &str) -> Option<&'a mut Value> {
         .find(|pane| pane["pane_id"].as_str() == Some(id))
 }
 
-fn split_pane(state: &mut Value, from: &str) -> Value {
-    let Some(ws) = state["workspaces"].as_array_mut().and_then(|all| {
+fn split_pane(state: &mut Value, from: &str) -> Option<Value> {
+    let ws = state["workspaces"].as_array_mut().and_then(|all| {
         all.iter_mut().find(|w| {
             w["panes"]
                 .as_array()
                 .is_some_and(|p| p.iter().any(|p| p["pane_id"].as_str() == Some(from)))
         })
-    }) else {
-        return json!({"pane_id": format!("{from}-split")});
-    };
+    })?;
     let wid = ws["workspace_id"].as_str().unwrap_or("w0").to_string();
     let n = ws["next_pane"]
         .as_u64()
@@ -555,7 +556,7 @@ fn split_pane(state: &mut Value, from: &str) -> Value {
         .unwrap_or(Value::Null);
     let pane = json!({"pane_id": format!("{wid}:p{n}"), "workspace_id": wid, "tab_id": tab});
     panes.push(pane.clone());
-    pane
+    Some(pane)
 }
 
 fn highest_pane(ws: &Value, wid: &str) -> u64 {
@@ -755,13 +756,21 @@ mod tests {
     #[test]
     fn pane_ids_are_never_reused_after_a_close() {
         let mut state = one_workspace();
-        assert_eq!(id(&split_pane(&mut state, "w1:p1")), "w1:p2");
-        assert_eq!(id(&split_pane(&mut state, "w1:p1")), "w1:p3");
+        assert_eq!(id(&split_pane(&mut state, "w1:p1").unwrap()), "w1:p2");
+        assert_eq!(id(&split_pane(&mut state, "w1:p1").unwrap()), "w1:p3");
         assert!(remove_pane(&mut state, "w1:p3"));
         assert!(remove_pane(&mut state, "w1:p2"));
-        assert_eq!(id(&split_pane(&mut state, "w1:p1")), "w1:p4");
+        assert_eq!(id(&split_pane(&mut state, "w1:p1").unwrap()), "w1:p4");
         assert!(find_pane(&state, "w1:p2").is_none());
         assert!(find_pane(&state, "w1:p3").is_none());
+    }
+
+    #[test]
+    fn a_split_of_an_unknown_pane_is_refused() {
+        let mut state = one_workspace();
+        let before = state.clone();
+        assert!(split_pane(&mut state, "w1:p9").is_none());
+        assert_eq!(state, before);
     }
 
     #[test]
@@ -773,7 +782,7 @@ mod tests {
             .as_array_mut()
             .unwrap()
             .push(json!({"pane_id": "w1:p5", "workspace_id": "w1", "tab_id": "w1:t1"}));
-        assert_eq!(id(&split_pane(&mut state, "w1:p1")), "w1:p6");
-        assert_eq!(id(&split_pane(&mut state, "w1:p1")), "w1:p7");
+        assert_eq!(id(&split_pane(&mut state, "w1:p1").unwrap()), "w1:p6");
+        assert_eq!(id(&split_pane(&mut state, "w1:p1").unwrap()), "w1:p7");
     }
 }
