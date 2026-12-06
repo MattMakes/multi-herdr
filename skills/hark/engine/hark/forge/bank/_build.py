@@ -51,9 +51,8 @@ TOLERANCE_DUR = 0.10
 TOLERANCE_CENTROID = 1.26
 TOLERANCE_LUFS = 3.0
 KNOWN_WARNINGS = frozenset({
-    "pro_zip/up", "pro_zip/up_hi", "pro_zip/arc", "logo_sting/zip_ping", "pro_logo_sting/sweep_hit", "pop/2",
-    "pro_pop/bloop", "typing_key/light", "typing_key/laptop", "pro_hover_tick/air", "pro_hover_tick/glass",
-    "hover_tick/detent", "pro_typing_key/soft", "glitch/dropout", "logo_sting/reverse_bloom", "pro_shimmer/m3",
+    "pro_zip/up_hi", "logo_sting/zip_ping", "pro_logo_sting/sweep_hit", "pop/2", "pro_pop/bloop",
+    "pro_hover_tick/air", "hover_tick/detent", "logo_sting/reverse_bloom", "pro_shimmer/m3",
 })
 
 

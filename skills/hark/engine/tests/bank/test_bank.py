@@ -465,6 +465,13 @@ def test_at_34_dropped_ids_listed_shipped(shipped, open_ids):
     assert not set(doc["dropped"]) & set(shipped.ids())
 
 
+def test_known_warnings_hold_only_ids_that_fail_sfx_check(shipped):
+    from hark.forge.bank import _build
+
+    stale = sorted(i for i in _build.KNOWN_WARNINGS if shipped.render(i)[1]["checks"]["ok"])
+    assert stale == []
+
+
 def test_maintenance_cli_build_error(fixture_bank, tmp_path, monkeypatch, capsys):
     from hark.forge.bank.__main__ import main
 
