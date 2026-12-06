@@ -37,10 +37,10 @@ The "Task ledger" section of `docs/adr/README.md` lists the other decisions (008
 
 ## Verification
 
-- `cargo test -p horch-core --test w5_status_words_scan --test taskledger_queue --test w3_finish_steps`
-- `cargo test -p horch-core --test w3_taskledger_core_runs --test w3_taskledger_core_tasks --test w3_taskledger_core_status --test w3_taskledger_core_import`
-- Triage: `cargo test -p horch-core --test i308_triage_apply --test i308_triage_facts --test i308_triage_reply`
-- End to end, after `cargo build --workspace --bins`: `cargo test -p horch-e2e --test taskledger`
+- `cargo test -p horch-core --test all -- w5_status_words_scan:: taskledger_queue:: w3_finish_steps::`
+- `cargo test -p horch-core --test all -- w3_taskledger_core_runs:: w3_taskledger_core_tasks:: w3_taskledger_core_status:: w3_taskledger_core_import::`
+- Triage: `cargo test -p horch-core --test all -- i308_triage_apply:: i308_triage_facts:: i308_triage_reply::`
+- End to end, after `cargo build --workspace --bins`: `cargo test -p horch-e2e --test all taskledger::`
 
 ## Child KEYS Index
 

@@ -34,7 +34,7 @@ The integration tests of `horch-core`: behavior tests per module, the scans that
 
 ## Verification
 
-- `cargo test -p horch-core --test <file>` for the file you changed
+- `cargo test -p horch-core --test all <file>::` for the file you changed
 - `HORCH_BLESS=1 cargo test -p horch-core --test baseline_oracles <one test name>` when the plan names an oracle change
 
 ## Child KEYS Index
