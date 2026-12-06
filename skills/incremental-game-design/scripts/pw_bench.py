@@ -2261,13 +2261,18 @@ def outside_items(mine, now):
     return [c for c in mine if not is_control(c) or c.get("id") not in now]
 
 
+def replaced(fresh, by_id):
+    """The default controls, each in place of the control of a person with its id."""
+    return [by_id.get(c["id"], c) for c in fresh]
+
+
 def refresh_controls(old, fresh):
     """Write the generated controls again from the present ledger. A control that a person edited or added
     stays as it is; with the id of a default control it stays in the place of that control."""
     mine = person_items(old)
     by_id = {c.get("id"): c for c in filter(is_control, mine)}
     now = [c["id"] for c in fresh]
-    return [by_id.get(i, c) for i, c in zip(now, fresh)] + outside_items(mine, now), refresh_notes(old, now, by_id)
+    return replaced(fresh, by_id) + outside_items(mine, now), refresh_notes(old, now, by_id)
 
 
 def mixed_line(control, numbers):
