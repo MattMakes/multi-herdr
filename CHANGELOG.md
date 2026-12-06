@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+- `horch cost` and telemetry price each call at the rate of its own time. A
+  promotional rate ends on its date: `gpt-5.6-sol` costs $5 / $30 from
+  2026-11-21, `gemini-4-argon` $4 / $20 from 2026-11-30 and
+  `gemini-3.8-flash` $1.50 / $7.50 from 2027-01-01. A row of a `--pricing`
+  file can set `until` and `then` to date its rate.
+
 ## v0.7.1 - 2026-12-06
 
 - `database-dojo` is a new plan seat that designs data models. It carries 3
