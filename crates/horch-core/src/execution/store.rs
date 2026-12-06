@@ -66,6 +66,15 @@ const JUDGE_LABEL: &str = "judge:";
 
 pub const ABANDONED_AFTER: chrono::Duration = chrono::Duration::minutes(5);
 
+fn spawner_gone(r: &LedgerRecordV1, now: DateTime<Utc>) -> bool {
+    match (r.spawner_pid, r.spawner_started) {
+        (Some(pid), Some(started)) => {
+            !crate::procid::is_same(pid, started) && !crate::procid::is_same_sandboxed(pid, started)
+        }
+        _ => crate::clock::parse(&r.updated_at).is_some_and(|t| now - t >= ABANDONED_AFTER),
+    }
+}
+
 #[derive(Debug)]
 pub enum LegacyError {
     Id(IdError),
@@ -260,6 +269,8 @@ pub fn from_execution(e: &Execution) -> LedgerRecordV1 {
         model_override: e.model_override,
         backend: e.backend,
         run: e.run.clone(),
+        spawner_pid: None,
+        spawner_started: None,
     }
 }
 
@@ -677,9 +688,7 @@ impl ExecutionStore {
 
     pub fn recover_abandoned(&self, now: DateTime<Utc>) -> Result<Vec<LedgerRecordV1>> {
         let abandoned = |r: &LedgerRecordV1| {
-            r.state == Some(ExecutionStatus::Planned)
-                && r.pane_id.is_none()
-                && crate::clock::parse(&r.updated_at).is_some_and(|t| now - t >= ABANDONED_AFTER)
+            r.state == Some(ExecutionStatus::Planned) && r.pane_id.is_none() && spawner_gone(r, now)
         };
         if !self.read_file()?.iter().any(abandoned) {
             return Ok(Vec::new());
@@ -1619,5 +1628,76 @@ mod trf_45_tests {
             Some(crate::runtime::Backend::Hc)
         );
         assert_eq!(store.backend_of_workspace("unknown").unwrap(), None);
+    }
+
+    fn planned(id: &str, spawner: Option<(u32, u64)>, updated: DateTime<Utc>) -> LedgerRecordV1 {
+        let mut r = LedgerRecordV1 {
+            record_id: id.into(),
+            role: id.into(),
+            updated_at: crate::clock::stamp(updated),
+            spawner_pid: spawner.map(|s| s.0),
+            spawner_started: spawner.map(|s| s.1),
+            ..LedgerRecordV1::default()
+        };
+        r.set_state(ExecutionStatus::Planned);
+        r
+    }
+
+    fn live_spawner() -> (u32, u64) {
+        let pid = std::process::id();
+        (pid, crate::procid::start_time(pid).unwrap())
+    }
+
+    fn dead_spawner() -> (u32, u64) {
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        let pid = child.id();
+        child.wait().unwrap();
+        (pid, 1)
+    }
+
+    fn recover(records: Vec<LedgerRecordV1>) -> (Vec<String>, Vec<ExecutionStatus>) {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = ExecutionStore::for_project(tmp.path(), "/repo");
+        for r in records {
+            store.insert(r).unwrap();
+        }
+        let closed = store.recover_abandoned(crate::clock::now()).unwrap();
+        let ids = closed.iter().map(|r| r.record_id.clone()).collect();
+        let states = store
+            .read()
+            .unwrap()
+            .iter()
+            .map(|r| r.execution_status())
+            .collect();
+        (ids, states)
+    }
+
+    #[test]
+    fn a_planned_record_of_a_live_spawner_is_kept_after_the_fixed_limit() {
+        let old = crate::clock::now() - ABANDONED_AFTER * 12;
+        let (closed, states) = recover(vec![planned("p-live", Some(live_spawner()), old)]);
+        assert!(closed.is_empty(), "{closed:?}");
+        assert_eq!(states, vec![ExecutionStatus::Planned]);
+    }
+
+    #[test]
+    fn a_planned_record_of_a_dead_spawner_closes_at_once() {
+        let (closed, states) = recover(vec![planned(
+            "p-dead",
+            Some(dead_spawner()),
+            crate::clock::now(),
+        )]);
+        assert_eq!(closed, vec!["p-dead".to_string()]);
+        assert!(matches!(states[0], ExecutionStatus::LaunchFailed { .. }));
+    }
+
+    #[test]
+    fn a_planned_record_without_a_spawner_keeps_the_fixed_limit() {
+        let now = crate::clock::now();
+        let (closed, _) = recover(vec![
+            planned("p-old", None, now - ABANDONED_AFTER * 2),
+            planned("p-new", None, now),
+        ]);
+        assert_eq!(closed, vec!["p-old".to_string()]);
     }
 }
