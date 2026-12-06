@@ -10,6 +10,7 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 - `src/cmd/`: 1 file or folder per command group. `docs/architecture.md` has the table
 - `src/cmd/telemetry/`: `horch telemetry`, the collector loop and the `tiny_http` server on `127.0.0.1`
 - `ui/`: the telemetry web page, in plain ES modules and CSS with no build step
+- `ui-tests/`: the `node --test` suites of the page's modules, 1 `<module>.test.mjs` per area
 - `tests/`: integration tests that run the real binary, and `tests/oracles/` for `horch skills` and `horch sessions` output
 - The domain logic belongs to `crates/horch-core`. Keep this crate thin
 
@@ -43,6 +44,7 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 - `cargo test -p horch ui_assets_serve_every_file` after you change `ui/`
 - Web page end to end, after `cargo build --workspace --bins`: `cargo test -p horch-e2e --test telemetry_ui_api --test telemetry_ui_security`
 - `cargo clippy -p horch --bins --release -- -D warnings`: `just install` builds release
+- `node --test crates/horch/ui-tests/*.test.mjs` after you change `ui/`. The gate runs it through `scripts/script-tests.sh`
 
 ## Child KEYS Index
 

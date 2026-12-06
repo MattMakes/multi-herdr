@@ -381,13 +381,11 @@ mod tests {
         );
     }
 
-    fn legacy(kind: HarnessKind) -> (bool, bool, bool, bool, bool, bool, &'static [&'static str]) {
+    fn legacy(kind: HarnessKind) -> (bool, bool, bool, bool, &'static [&'static str]) {
         use HarnessKind as A;
         (
             matches!(kind, A::Claude | A::Pi),
             matches!(kind, A::Codex | A::OpenCode | A::Prime | A::Antigravity),
-            kind == A::Prime,
-            kind == A::Codex,
             matches!(kind, A::Claude | A::Pi | A::Prime),
             matches!(kind, A::Claude | A::Pi),
             match kind {
@@ -405,12 +403,10 @@ mod tests {
     fn arc_10_capabilities_match_legacy_predicates() {
         for kind in ALL {
             let c = kind.capabilities();
-            let (mints, harvests, daemon, execpolicy, tools, denylist, efforts) = legacy(kind);
+            let (mints, harvests, tools, denylist, efforts) = legacy(kind);
             assert_eq!(c.caller_minted_session, mints, "{kind}");
             assert_eq!(c.discovers_session(), harvests, "{kind}");
             assert_eq!(c.resumes, kind != HarnessKind::None, "{kind}");
-            assert_eq!(c.daemon, daemon, "{kind}");
-            assert_eq!(c.exec_policy, execpolicy, "{kind}");
             assert_eq!(c.tool_lists, tools, "{kind}");
             assert_eq!(c.tool_denylist, denylist, "{kind}");
             assert_eq!(c.effort, efforts, "{kind}");

@@ -1,7 +1,7 @@
 """Tests for scripts/godot/gameplay_scenarios.py (U-25). Run: python3 -m unittest discover -s scripts/godot/tests
 
 The scenario runs need Godot (GODOT_PATH, `godot` on PATH or the macOS app
-bundle); without it they are skipped. The gate step `godot_skills` runs this
+bundle); without it they are skipped. The gate step `scripts/script-tests.sh` runs this
 module, so the GW9 gameplay bundles run headless on every gate.
 """
 

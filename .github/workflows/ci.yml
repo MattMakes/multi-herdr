@@ -34,13 +34,16 @@ jobs:
           version: 0.11.6
       - run: cargo test --workspace --locked
 
-  comments:
+  scripts:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - run: python3 -m unittest discover -s scripts/comments/tests
-      - run: python3 -m unittest discover -s tests/skills/design-system -p 'test_*.py'
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: 0.11.6
       - run: python3 scripts/comments/comment_lint.py check
+      - run: python3 scripts/deadcode/dead_lint.py check
+      - run: scripts/script-tests.sh
 
   docs:
     runs-on: ubuntu-latest

@@ -54,10 +54,8 @@ variant (`Antigravity`) and `<bin>` the binary (`agy`).
    `arc_05_context_from_map_env` (`env_pairs().len()`) by 1. Check:
    `cargo test -p horch-core runtime::`.
 8. Nothing to edit for `horch agent-list` (`harness/inventory.rs` iterates
-   `HarnessKind::ALL`) or for dataset preflight (`kind_of` in
-   `crates/horch/src/dataset/preflight.rs` iterates `HarnessKind::ALL`).
-   Check: `./target/debug/horch agent-list --no-probe` shows a row for
-   `<name>`; `kind_of_names_every_harness` passes.
+   `HarnessKind::ALL`). Check: `./target/debug/horch agent-list --no-probe`
+   shows a row for `<name>`.
 9. Write the fake `crates/horch-e2e/src/bin/fake-<name>.rs`, add a `[[bin]]`
    entry to `crates/horch-e2e/Cargo.toml`, and add `("<bin>", "fake-<name>")`
    to `FAKES` in `crates/horch-e2e/src/harness.rs` (raise the array length).

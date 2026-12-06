@@ -64,7 +64,7 @@ def kind() -> str | None:
         return None
     if sys.platform.startswith("linux"):
         bwrap = shutil.which("bwrap")
-        if bwrap and _works([bwrap, "--ro-bind", "/", "/", "--dev", "/dev", "--unshare-net", "true"]):
+        if bwrap and _works([bwrap, "--ro-bind", "/", "/", "--dev", "/dev", "--unshare-net", "--", "true"]):
             return "bwrap"
     return None
 

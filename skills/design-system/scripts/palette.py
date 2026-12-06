@@ -593,12 +593,6 @@ class RoleBuilder:
             "card": self.n(100, 10),
         }
 
-    def grounds_for(self, extra=None):
-        base = list(self.surfaces().values())
-        if extra is None:
-            return base
-        return [composite(extra[0], extra[1], g) if extra[1] < 1 else extra[0] for g in base]
-
     def search(self, ramp, start_tone, need, grounds, token):
         order = sorted(
             self.stops,

@@ -26,12 +26,12 @@ mod fleet18_messaging;
 mod fleet18_observability;
 #[path = "fleet_start.rs"]
 mod fleet_start;
+#[path = "hc_controller_spawn.rs"]
+mod hc_controller_spawn;
 #[path = "hc_courier.rs"]
 mod hc_courier;
 #[path = "hc_doctor.rs"]
 mod hc_doctor;
-#[path = "hc_controller_spawn.rs"]
-mod hc_controller_spawn;
 #[path = "hc_fleet_start.rs"]
 mod hc_fleet_start;
 #[path = "heartbeat_watch.rs"]

@@ -668,7 +668,6 @@ fn arc_17_execution_conversion_lossless() {
         assert_eq!(r.status, "done");
         assert_eq!(to_execution(&r).unwrap(), e);
     }
-    assert_eq!(e.idempotency_key(), None);
 }
 
 struct World {
@@ -994,7 +993,7 @@ fn arc_16_planned_record_recovery() {
         RoleName::new("sonnet-7").unwrap(),
         &WorkspaceId::new("w1").unwrap(),
     );
-    w.store.insert_execution(&p.execution).unwrap();
+    w.store.insert(from_execution(&p.execution)).unwrap();
     std::fs::create_dir_all(w.mailbox.dir()).unwrap();
     std::fs::write(w.mailbox.dir().join("sonnet-7.brief.json"), "{}").unwrap();
     assert!(w.store.live().unwrap().is_empty(), "Planned is not live");

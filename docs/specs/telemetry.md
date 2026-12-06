@@ -177,8 +177,8 @@ New code:
 | `crates/horch-core/src/telemetry/cursor.rs` | cursor state, file identity, recent message ids |
 | `crates/horch-core/src/telemetry/store.rs` | event append, dedupe index, retention, rollups |
 | `crates/horch-core/src/telemetry/collect.rs` | the tick |
-| `crates/horch-core/src/quota.rs` | pools, probes, normalization, states, `quota.json` |
-| `crates/horch-core/src/balance_policy.rs` | fallback merge, `decide()` (named to avoid `balance.rs`, which is column balancing) |
+| `crates/horch-core/src/routing/quota.rs`, `quota_probe.rs` | pools, probes, normalization, states, `quota.json` |
+| `crates/horch-core/src/routing/decision.rs` | fallback merge, `decide()` |
 | `crates/horch-core/src/clock.rs` | `now()` with the `HORCH_NOW` override |
 | `crates/horch/src/cmd/telemetry/` | `horch telemetry`, `ensure`, `url`, `open`, `collect --once`, the HTTP server |
 | `crates/horch/src/cmd/usagecmd.rs`, `quotacmd.rs`, `route.rs` | the CLIs |

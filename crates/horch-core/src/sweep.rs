@@ -627,26 +627,6 @@ pub fn listed(herdr: &PaneHost) -> Option<BTreeSet<String>> {
     Some(workspaces.into_iter().map(|w| w.workspace_id).collect())
 }
 
-pub fn plan_in(ctx: &RuntimeContext, herdr: &PaneHost, budget: Duration) -> (Plan, Option<usize>) {
-    let deadline = Instant::now() + budget;
-    let herdr = herdr.clone().until(Some(deadline));
-    let herd = Herd {
-        listed: listed(&herdr),
-        client: &herdr,
-    };
-    let scope = scope_of(ctx);
-    let plan = scan(scope, &herd, SystemTime::now(), deadline);
-    let workspaces = herd.listed.as_ref().map(BTreeSet::len);
-    (plan, workspaces)
-}
-
-pub fn clean_in(ctx: &RuntimeContext, herdr: &PaneHost, budget: Duration) -> Applied {
-    let deadline = Instant::now() + budget;
-    let herdr = herdr.clone().until(Some(deadline));
-    let (plan, _) = plan_in(ctx, &herdr, budget);
-    plan.apply(&herdr)
-}
-
 fn scope_of(ctx: &RuntimeContext) -> Scope<'_> {
     Scope {
         state_root: &ctx.paths.state_root,

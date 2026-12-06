@@ -537,7 +537,6 @@ export async function renderScene(opts) {
 }
 
 export const RASTER_STEP_SEC = 0.1;
-export const PRE_UPSCALE_FACTOR = 2;
 export const PRE_UPSCALE_PSNR_DB = 40;
 
 function canvasDraws(probe, canvas) {

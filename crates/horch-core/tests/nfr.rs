@@ -221,6 +221,8 @@ fn nfr_08_phase_gate_runs_every_check() {
     let mut from = 0;
     for check in [
         "step no_spec_todo",
+        "step comment_ban",
+        "step dead_code",
         "cargo fmt --all --check",
         "cargo build --workspace --all-targets",
         "cargo build --workspace --bins",
@@ -232,6 +234,7 @@ fn nfr_08_phase_gate_runs_every_check() {
         "scripts/check-req-coverage.sh",
         "scripts/check-deps.sh",
         "scripts/verify-telemetry-e2e.sh",
+        "step scripts/script-tests.sh",
         "step godot_skills",
         "GATE GREEN",
     ] {

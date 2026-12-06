@@ -338,12 +338,21 @@ fn effort_is_recorded_rendered_and_optional_on_disk() {
     .unwrap();
     assert_eq!(l.get("r1").unwrap().effort, None);
     assert!(!l.store().stored_json().unwrap().contains("effort"));
-    l.set_effort("s1", Some("medium")).unwrap();
-    assert_eq!(l.get("r1").unwrap().effort.as_deref(), Some("medium"));
+    l.insert(Record {
+        record_id: "r2".into(),
+        session_id: Some("s2".into()),
+        agent: "claude".into(),
+        tier: "opus".into(),
+        model: "opus".into(),
+        role: "opus-2".into(),
+        task: "t".into(),
+        effort: Some("medium".into()),
+        ..Record::default()
+    })
+    .unwrap();
+    assert_eq!(l.get("r2").unwrap().effort.as_deref(), Some("medium"));
     assert!(l.render().unwrap().contains("model=opus effort=medium"));
-    l.set_effort("r1", None).unwrap();
-    assert_eq!(l.get("r1").unwrap().effort, None);
-    assert!(l.set_effort("missing", Some("low")).is_err());
+    assert!(l.store().stored_json().unwrap().contains("effort"));
 }
 
 #[test]

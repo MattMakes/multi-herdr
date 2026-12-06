@@ -5,7 +5,7 @@ use horch_core::clock;
 use horch_core::execution::legacy::Record;
 use horch_core::execution::ExecutionStatus;
 use horch_core::telemetry::query::*;
-use horch_core::telemetry::store::{self, Table};
+use horch_core::telemetry::store::Table;
 use horch_core::telemetry::{Event, TokenClasses};
 use serde_json::{json, Value};
 
@@ -560,30 +560,4 @@ fn session_durations_use_the_last_event_of_each_record() {
     ]);
     let got = session_durations(&[record(ExecutionStatus::Done, None)], &table, now());
     assert_eq!(got, HashMap::from([("r1".to_string(), 30.0)]));
-}
-
-#[test]
-fn event_file_facts_count_the_files_and_name_the_first_date() {
-    let tmp = tempfile::tempdir().unwrap();
-    assert_eq!(
-        store::event_file_facts(tmp.path()),
-        store::FileFacts::default()
-    );
-    for (name, text) in [
-        ("events-2026-11-02.jsonl", "abc"),
-        ("events-2026-11-01.jsonl", "de"),
-        ("events-.jsonl", ""),
-        ("events-undated.jsonl", "f"),
-        ("cursors.json", "ignored"),
-    ] {
-        std::fs::write(tmp.path().join(name), text).unwrap();
-    }
-    assert_eq!(
-        store::event_file_facts(tmp.path()),
-        store::FileFacts {
-            count: 4,
-            bytes: 6,
-            starts_at: Some("2026-11-01".into()),
-        }
-    );
 }

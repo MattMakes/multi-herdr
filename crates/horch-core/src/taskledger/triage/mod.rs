@@ -417,13 +417,6 @@ pub fn collect_without_ledger(git: &Git, root: &Path, measure: Measure) -> Resul
     collect(&conn, git, root, measure)
 }
 
-pub fn total_bytes(rows: &[Row]) -> u64 {
-    rows.iter()
-        .filter_map(|r| r.disk.as_ref())
-        .map(|d| d.bytes)
-        .sum()
-}
-
 pub fn to_json(rows: &[Row], pr_offered: bool) -> String {
     serde_json::to_string_pretty(&serde_json::json!({ "rows": rows, "pr_offered": pr_offered }))
         .unwrap_or_default()

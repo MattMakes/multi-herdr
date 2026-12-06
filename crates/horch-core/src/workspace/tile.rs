@@ -101,9 +101,6 @@ pub enum Op {
         target: String,
         ratio: Option<f64>,
     },
-    FocusTab {
-        tab: TabRef,
-    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -384,7 +381,6 @@ pub fn command_line(op: &Op) -> String {
                 split.as_str()
             )
         }
-        Op::FocusTab { tab } => format!("herdr tab focus {}", tab.describe()),
     }
 }
 
@@ -1020,7 +1016,6 @@ mod tests {
                     .map(|op| match op {
                         Op::NewTab { pane, .. } => pane.clone(),
                         Op::Move { pane, .. } => pane.clone(),
-                        Op::FocusTab { .. } => String::new(),
                     })
                     .collect()
             };

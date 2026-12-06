@@ -101,7 +101,7 @@ phase 8 (training Laya).
 
 | Spec A | Spec B | Today (PR #14) | Target |
 |---|---|---|---|
-| Teammate | role (`roles/*.md`) | `teammates/*.md`, `Teammate` | `roster::Teammate`, `TeammateName`; the judge is `teammates/judge.md` |
+| Teammate | role (`roles/*.md`) | `teammates/*.md`, `Teammate` | `roster::Teammate`, `TeammateName` |
 | Harness | candidate.harness | `teammates::Agent`, `Record.agent` | `harness::HarnessKind` |
 | Model | candidate.model | `Record.model` | `ModelId` |
 | Task | task{task_id, task_digest} | `Record.task` text | `execution::Task{TaskId, …}`; one Task per Round |
@@ -247,7 +247,7 @@ Lowercase non-ID entries (`bal_04`, `tel_*`, `nfr_03`, `quo_07`,
 | ARC-25 | Shims removed; pub(crate) | A12 | arc_25_no_shim_modules |
 | ARC-26 | E2E lifecycle matrix for all 5 harnesses | A6 | arc_26_e2e_lifecycle_matrix_claude, arc_26_e2e_lifecycle_matrix_codex, arc_26_e2e_lifecycle_matrix_opencode, arc_26_e2e_lifecycle_matrix_pi, arc_26_e2e_lifecycle_matrix_prime |
 | ARC-27 | tile/balance pure | A7 | arc_27_tile_balance_pure |
-| ARC-28 | Top-tier seats: only the 2 creative seats start on a reserved tier, by name only | A5 / A6 / B3 | arc_28_a_seat_on_its_own_tier_is_spawnable, arc_28_a_seat_on_the_other_tier_is_refused, arc_28_a_non_seat_on_a_reserved_tier_is_refused_as_before, arc_28_a_seat_resumes_only_on_its_own_tier, arc_28_a_seat_is_never_a_fallback, arc_28_a_router_never_picks_a_seat, arc_28_a_seat_never_competes, arc_28_check_fails_a_seat_off_its_tier_or_with_fallbacks |
+| ARC-28 | Top-tier seats: only the 2 creative seats start on a reserved tier, by name only | A5 / A6 / B3 | arc_28_a_seat_on_its_own_tier_is_spawnable, arc_28_a_seat_on_the_other_tier_is_refused, arc_28_a_non_seat_on_a_reserved_tier_is_refused_as_before, arc_28_a_seat_resumes_only_on_its_own_tier, arc_28_a_seat_is_never_a_fallback, arc_28_a_seat_never_competes, arc_28_check_fails_a_seat_off_its_tier_or_with_fallbacks |
 | ARC-29 | Every pane's harness trusts its workdir before the agent starts: written only when missing, atomic, never the home or its ancestors | A4 / A6 | arc_29_claude_entry_written_when_missing_and_other_keys_kept, arc_29_claude_already_trusted_writes_nothing, arc_29_claude_symlinked_store_is_skipped, arc_29_codex_table_appended_and_rest_of_file_byte_identical, arc_29_codex_explicit_untrusted_is_kept, arc_29_antigravity_workspace_added_and_other_keys_kept, arc_29_home_and_its_ancestors_are_never_trusted, arc_29_a_concurrent_write_is_not_lost, arc_29_a_held_claude_lock_is_waited_for_and_a_stale_one_is_taken, arc_29_harnesses_without_trust_are_skipped, arc_29_launch_trusts_the_workdir_before_the_agent_starts, arc_29_codex_header_comment_cannot_create_a_duplicate_table, arc_29_non_utf8_workdir_does_not_trust_its_lossy_sibling, arc_29_codex_unrecognised_project_headers_are_skipped, arc_29_codex_and_antigravity_writes_take_the_lock, arc_29_a_dead_writers_temp_file_is_removed |
 | ARC-30 | A worker's message to the orchestrator goes through horch's channel relay (`horch channel serve`, an MCP server of the orchestrator): a Claude orchestrator gets a channel event, a Codex orchestrator a `codex queue` message; when the relay is missing or refuses, it is typed as before | A6 | arc_30_both_orchestrators_set_worker_channel, arc_30_claude_channel_without_mcp_servers_is_not_strict, arc_30_claude_orchestrator_loads_the_horch_channel, arc_30_claude_without_worker_channel_adds_nothing, arc_30_codex_failure_answers_error, arc_30_codex_orchestrator_gets_the_horch_mcp_server, arc_30_codex_output_declares_no_channel_capability, arc_30_codex_output_runs_codex_queue, arc_30_codex_without_worker_channel_adds_nothing, arc_30_concurrent_senders_each_produce_one_whole_line, arc_30_e2e_codex_relay_runs_codex_queue, arc_30_e2e_relay_stdout_is_json_only, arc_30_e2e_tell_reaches_a_claude_relay, arc_30_e2e_tell_types_when_no_relay_runs, arc_30_e2e_tell_types_when_the_relay_fails, arc_30_e2e_unconfirmed_tell_types_with_the_resent_suffix, arc_30_eof_removes_the_socket, arc_30_failed_setup_removes_the_socket, arc_30_inbox_marks_a_live_relay, arc_30_initialize_declares_the_claude_channel_capability, arc_30_live_relay_is_not_replaced, arc_30_message_becomes_one_claude_notification_line, arc_30_send_reports_not_delivered_on_error_answer, arc_30_send_reports_unconfirmed_when_no_answer, arc_30_send_to_missing_socket_is_err, arc_30_silent_client_is_dropped_after_the_timeout, arc_30_socket_binds_only_after_initialized, arc_30_socket_path_is_file_safe, arc_30_stale_socket_file_is_replaced, arc_30_unknown_request_gets_method_not_found, arc_30_worker_channel_belongs_to_the_orchestrator_only, arc_30_worker_channel_needs_claude_or_codex |
 | ARC-31 | Workers create and land claimed worktrees with `horch worktree`; `horch done` refuses open claims and reports unlanded or unregistered work; a cleanup failure after the fast-forward is a NOTE, and a landed claim whose worktree still holds work reopens | A6 | arc_31_create_fails_on_detached_head, arc_31_create_makes_branch_and_worktree_from_base, arc_31_create_refuses_an_existing_name, arc_31_done_reconcile_reopens_a_landed_claim_of_the_record, arc_31_done_refuses_when_claims_cannot_be_read, arc_31_done_refuses_with_an_open_claim, arc_31_done_reports_unregistered_worktrees, arc_31_done_unlanded_marks_and_reports_one_line, arc_31_done_without_claims_is_unchanged, arc_31_e2e_done_refuses_then_unlanded_reports, arc_31_e2e_new_land_list, arc_31_failed_check_after_rebase_names_the_old_tip, arc_31_land_cleanup_failure_after_fast_forward_is_a_note, arc_31_land_cleanup_note_then_list_reopens_the_leftover, arc_31_land_failing_check_keeps_everything, arc_31_land_fast_forwards_base_removes_worktree_and_branch, arc_31_land_from_inside_the_worktree_completes, arc_31_land_rebase_conflict_aborts_and_keeps_everything, arc_31_land_rebases_when_base_moved, arc_31_land_refuses_base_checked_out_twice, arc_31_land_refuses_modified_or_untracked_files, arc_31_land_refuses_when_base_checkout_has_conflicting_edits, arc_31_land_updates_a_base_that_is_not_checked_out, arc_31_land_with_clean_cleanup_has_no_note, arc_31_landed_claim_whose_worktree_is_gone_stays_landed, arc_31_landed_claim_with_clean_leftover_stays_landed, arc_31_landed_claim_with_dirty_leftover_worktree_reopens, arc_31_landed_claim_with_unmerged_detached_head_reopens, arc_31_landed_claim_with_unmerged_leftover_commit_reopens, arc_31_landed_claim_with_unmerged_other_branch_reopens, arc_31_long_check_keeps_the_lock, arc_31_mark_unlanded_keeps_branch_and_worktree, arc_31_open_claims_are_per_record, arc_31_registry_round_trips, arc_31_reopen_check_error_reopens_only_that_claim, arc_31_two_lands_in_parallel_both_land, arc_31_unregistered_lists_raw_worktree_with_commits, arc_31_unregistered_skips_underscore_dirs_and_clean_detached |
@@ -362,8 +362,6 @@ string_id!(PaneId, validate_plain);
 string_id!(WorkspaceId, validate_plain);
 string_id!(ExperimentId, validate_plain);
 string_id!(RoundId, validate_plain);
-string_id!(EventId, validate_plain);
-string_id!(JudgmentId, validate_plain);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IdError {
@@ -380,13 +378,7 @@ impl std::error::Error for IdError {}
 pub(crate) fn mint_v7(at: chrono::DateTime<chrono::Utc>) -> uuid::Uuid;
 
 impl ExecutionId  { pub fn mint(at: chrono::DateTime<chrono::Utc>) -> Self; }
-impl EventId      { pub fn mint(at: chrono::DateTime<chrono::Utc>) -> Self; }
-impl ExperimentId { pub fn mint(at: chrono::DateTime<chrono::Utc>) -> Self; }
-impl RoundId      { pub fn mint(at: chrono::DateTime<chrono::Utc>) -> Self; }
-impl JudgmentId   { pub fn mint(at: chrono::DateTime<chrono::Utc>) -> Self; }
 impl WorkerId     { pub(crate) fn new_for(workspace: &WorkspaceId, role: &RoleName) -> Self; } // "<ws>:<role>"
-/// The last 8 ASCII letters and digits of the id: the `<exp8>` in `mh/exp/<exp8>/...`.
-impl ExperimentId { pub fn short(&self) -> String; }
 ```
 
 Validation rules:
@@ -728,10 +720,6 @@ pub struct Execution {
     pub updated_at: String,               // updated_at, the ledger's text
     pub finished_at: Option<String>,      // finished_at, the ledger's text
 }
-impl Execution {
-    /// `spawn:<round>:<label>` for a candidate; None for every other kind.
-    pub fn idempotency_key(&self) -> Option<String>;
-}
 ```
 
 Spec A §4 Execution has the 25 fields above
@@ -821,15 +809,9 @@ its key, because the store already finds an attempt again by that pair.
   only when none exists, so a repeated schedule reuses the record.
 - Each judge event carries its own per-attempt key:
   `judge.scheduled|started|failed|completed:<round>:<attempt>`.
-- `Execution::idempotency_key` stays `spawn:<round>:<label>` for a Candidate
-  and `None` for every other kind. The coordinator maps candidates by that
-  key, so a judge key there would mix judges into the candidate map.
-- Code: `execution/store.rs:kind_of`, `from_execution`, `JUDGE_LABEL`;
-  `execution/model.rs:Execution::idempotency_key`. Tests:
-  `crates/horch-core/tests/judging.rs:jdg_09_judge_execution_in_ledger`,
-  `jdg_04_resume_after_completed_writes_once`;
+- Code: `execution/store.rs:kind_of`, `from_execution`. Tests:
   `crates/horch-core/tests/execution_plan.rs:arc_17_execution_conversion_lossless`
-  (a Judge round-trips, and its `idempotency_key()` is `None`).
+  (a Candidate and a Judge round-trip).
 
 **The `status` / `state` compatibility rule.**
 
@@ -853,9 +835,7 @@ its key, because the store already finds an attempt again by that pair.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExclusionReason {
-    NotInRoster, Hidden, ReservedTier, TrainsOnInput, PoolBlocked, Unspawnable,
-    EffortUnsupported, HarnessUnavailable, AgentNone, ExcludedByConfig, OverBudget,
-    Unpriced,                          // no price for the model (the planner applies it)
+    NotInRoster, NotOffered, ReservedTier, TrainsOnInput,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "verdict", content = "reason", rename_all = "snake_case")]
@@ -873,18 +853,9 @@ pub struct EligibleEntry {
     #[serde(flatten)]
     pub verdict: Verdict,
 }
-#[derive(Debug, Clone, Default)]
-pub struct EligibilityFilter {          // B3 config exclusions and budget
-    pub excluded: BTreeSet<TeammateName>,
-    pub max_cost_microusd: Option<i64>,
-    pub estimated_cost_microusd: BTreeMap<TeammateName, i64>,
-    pub available_harnesses: Option<Vec<HarnessKind>>,   // a Vec: HarnessKind has no Ord
-}
 /// The requested teammate, then its fallbacks, in `fallbacks:` order.
 /// Same order and same drop rules as the pre-A5 private `candidates()`.
 pub fn eligible_fallbacks(req: &Teammate, roster: &Roster, view: &QuotaView) -> Vec<EligibleEntry>;
-/// Every roster teammate, sorted by name, each with a verdict.
-pub fn roster_eligibility(roster: &Roster, view: &QuotaView, filter: &EligibilityFilter) -> Vec<EligibleEntry>;
 
 // routing/decision.rs
 pub struct GateFlags { pub exact: bool, pub force: bool }
@@ -1104,7 +1075,6 @@ impl ExecutionStore {
     pub fn get(&self, key: &str) -> anyhow::Result<LedgerRecordV1>;
     pub fn live(&self) -> anyhow::Result<Vec<LedgerRecordV1>>;
     pub fn insert(&self, record: LedgerRecordV1) -> anyhow::Result<()>;
-    pub fn insert_execution(&self, e: &Execution) -> anyhow::Result<()>;
     pub fn update<T>(&self, f: impl FnOnce(&mut Vec<LedgerRecordV1>) -> anyhow::Result<T>) -> anyhow::Result<T>;
     pub fn set_state(&self, key: &str, state: ExecutionStatus) -> anyhow::Result<()>;
     pub fn set_skills(&self, key: &str, skills: Vec<ResolvedSkillRef>) -> anyhow::Result<()>;
@@ -1115,9 +1085,7 @@ impl ExecutionStore {
     pub fn recover_abandoned(&self, now: DateTime<Utc>) -> anyhow::Result<Vec<LedgerRecordV1>>;
     pub fn end_if_pane_closed(&self, key: &str, ws: &dyn WorkspaceClient) -> anyhow::Result<bool>;
 }
-// `key` is a record id or a session id. There is no idempotency lookup: the
-// coordinator (`competition/coordinator.rs`) maps the records by
-// `Execution::idempotency_key` itself.
+// `key` is a record id or a session id. There is no idempotency lookup.
 
 // execution/lifecycle.rs
 pub trait WorkerSteps {
@@ -1201,13 +1169,10 @@ pub struct Capabilities {
     pub caller_minted_session: bool,     // horch picks the session id (`--session-id`)
     pub resumes: bool,
     pub effort: &'static [&'static str], // accepted effort names; empty: no effort setting
-    pub daemon: bool,
-    pub exec_policy: bool,
     pub skill_exposure: SkillExposure,
     pub tool_lists: bool,
     pub tool_denylist: bool,
     pub headless: bool,                  // the B4 headless runner
-    pub local_model: bool,               // the model's weights count against memory
 }
 
 pub struct PrepareRequest<'a> {
@@ -1259,15 +1224,15 @@ pub trait Harness: Sync {
 
 Capabilities per harness (the constants in `harness/capabilities.rs`):
 
-| Harness | caller_minted_session | resumes | effort | daemon | exec_policy | skill_exposure | tool_lists | tool_denylist | extensions_flag | tool_selection | headless | local_model |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| claude | yes | yes | low, medium, high, xhigh, max | no | no | PluginDir (`--plugin-dir` + settings overlay) | yes | yes | no | no | yes (B4) | no |
-| codex | no | yes | none, low, medium, high, xhigh, max | no | yes | CodexHome (a `skills` link in the private `CODEX_HOME`) | no | no | no | no | no | no |
-| opencode | no | yes | none, minimal, low, medium, high, xhigh, max | no | no | ConfigPaths (`OPENCODE_CONFIG_CONTENT` `skills.paths`) | no | no | no | no | no | no |
-| pi | yes | yes | off, minimal, low, medium, high, xhigh, max | no | no | SkillFlag (`--skill <dir>`) | yes | yes | yes | yes | no | yes |
-| prime | no | yes | off, minimal, low, medium, high, xhigh, max | yes | no | SkillFlag (`--skill <dir>`) | yes | no | no | no | no | no |
-| antigravity | no | yes | low, medium, high | no | no | None (`agy` reads only shared skill directories) | no | no | no | no | no | no |
-| none | no | no | (none) | no | no | None | no | no | no | no | no | no |
+| Harness | caller_minted_session | resumes | effort | skill_exposure | tool_lists | tool_denylist | extensions_flag | tool_selection | headless |
+|---|---|---|---|---|---|---|---|---|---|
+| claude | yes | yes | low, medium, high, xhigh, max | PluginDir (`--plugin-dir` + settings overlay) | yes | yes | no | no | yes (B4) |
+| codex | no | yes | none, low, medium, high, xhigh, max | CodexHome (a `skills` link in the private `CODEX_HOME`) | no | no | no | no | no |
+| opencode | no | yes | none, minimal, low, medium, high, xhigh, max | ConfigPaths (`OPENCODE_CONFIG_CONTENT` `skills.paths`) | no | no | no | no | no |
+| pi | yes | yes | off, minimal, low, medium, high, xhigh, max | SkillFlag (`--skill <dir>`) | yes | yes | yes | yes | no |
+| prime | no | yes | off, minimal, low, medium, high, xhigh, max | SkillFlag (`--skill <dir>`) | yes | no | no | no | no |
+| antigravity | no | yes | low, medium, high | None (`agy` reads only shared skill directories) | no | no | no | no | no |
+| none | no | no | (none) | None | no | no | no | no | no |
 
 `arc_10_capabilities_match_legacy_predicates`
 checks every column against the pre-A4 predicates and effort table;

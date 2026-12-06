@@ -8,7 +8,9 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 
 - `phase-gate.sh`: the gate, run by `just gate`
 - `check-deps.sh`, `check-req-coverage.sh`, `verify-telemetry-e2e.sh`: gate steps
+- `script-tests.sh`: the runner of every test suite that is not Rust. The gate and the CI job `scripts` both call it
 - `comments/`: the comment lint, its baseline and its tests
+- `deadcode/`: the dead-code check `dead_lint.py`, its keep file `keep.json` and its tests
 - `godot/`: the checks of the `skills/godot-*` skills and their tests
 - `skill-intake/tests/`: the tests of the `skill-intake` skill's tool
 - `live/`: 1 live check per family (`<family>.sh`)
@@ -21,6 +23,9 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 - `phase-gate.sh` unsets every `GIT_*` variable that can aim a git call at a repository. Keep that list equal to `REPO_ENV` in `crates/horch-marketplace/src/git.rs` ([ADR 0183](../docs/adr/0183-repository-scripts-pin-the-environment-that-git-and-horch-read.md))
 - A script runs unchanged on macOS and on GNU hosts. macOS has no `timeout(1)`: bound a command with `perl -e 'alarm shift; exec @ARGV'` ([ADR 0184](../docs/adr/0184-scripts-run-unchanged-on-macos-and-gnu-hosts.md))
 - Never raise `comments/baseline.json` or `godot/copied-baseline.json` to pass a check. Fix the file the check names
+- Never add an entry to `deadcode/keep.json` to pass the check. Delete the item or give it a caller. An entry is for an item that must stay unused, and it states the reason. Remove an entry that `dead_lint.py` reports as matching nothing ([ADR 0198](../docs/adr/0198-dead-code-the-compiler-cannot-see-fails-a-text-check.md))
+- A test file that is not Rust (`test_*.py`, `*_test.py`, `*.test.mjs`) belongs to a suite that `script-tests.sh` lists. `dead_lint.py` fails on one that no suite runs
+- A step of `script-tests.sh` writes no file under `skills/`: the build bundles every file there. A suite that starts child processes runs from a temporary copy, as the hark step does
 - The gate never runs a live check. A live check prints `PASS`, `FAIL` or `SKIP` per step, and a missing tool is `SKIP`
 - A live check writes only under `.worktrees/_scratch/live-<family>/`, never `/tmp`
 - A harness live check sends only dummy prompts on the operator's logins ([ADR 0177](../docs/adr/0177-harness-live-checks-send-only-dummy-prompts-on-the-operators-logins.md)). It never uses `ANTHROPIC_API_KEY`
@@ -32,9 +37,8 @@ The repository's scripts: the gate, the checks the gate runs, the live checks th
 
 ## Verification
 
-- `python3 -m unittest discover -s scripts/comments/tests` and `python3 scripts/comments/comment_lint.py check`
-- `python3 -m unittest discover -s scripts/godot/tests`
-- `python3 -m unittest discover -s scripts/skill-intake/tests`
+- `python3 scripts/comments/comment_lint.py check` and `python3 scripts/deadcode/dead_lint.py check`
+- `scripts/script-tests.sh` runs every suite: `comments/tests`, `deadcode/tests`, `godot/tests`, `skill-intake/tests`, the skill script tests and the telemetry page tests. For 1 suite, run its line from that file
 - `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate` for a change to `phase-gate.sh`
 
 ## Child KEYS Index

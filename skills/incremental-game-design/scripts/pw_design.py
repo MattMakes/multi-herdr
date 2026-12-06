@@ -1076,12 +1076,6 @@ def care_elements(start):
     return [e for e in start if e.get("role") == CARE_ROLE] or [e for e in start if e.get("system") == "S30"]
 
 
-def core_ids(d):
-    """The ids of the start elements that core_names maps to a line of the solver."""
-    names = set(core_names(d).values())
-    return [e["id"] for e in start_elements(d) if e.get("name") in names]
-
-
 def timed_elements(d):
     return sorted([e for e in d.named if e.get("opens_min")], key=operator.itemgetter("opens_min"))
 

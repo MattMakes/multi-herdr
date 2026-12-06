@@ -81,7 +81,8 @@ class ArgvTest(IntakeTestCase):
         def refused(*a, **kw):
             raise AssertionError(f"a forbidden process call: {a!r}")
 
-        patches = [mock.patch.object(subprocess, "Popen", Recording), mock.patch.object(os, "system", refused)]
+        patches = [mock.patch.object(subprocess, "Popen", Recording), mock.patch.object(os, "system", refused),
+                   mock.patch.object(subprocess, "_USE_POSIX_SPAWN", False, create=True)]
         for name in dir(os):
             if name.startswith(("exec", "spawn", "posix_spawn")) and callable(getattr(os, name)):
                 patches.append(mock.patch.object(os, name, refused))

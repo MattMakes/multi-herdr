@@ -157,11 +157,6 @@ impl SessionLedger {
         })
     }
 
-    pub fn set_effort(&self, key: &str, effort: Option<&str>) -> Result<()> {
-        self.store
-            .update_key(key, |r| r.effort = effort.map(str::to_owned))
-    }
-
     pub fn has_session(&self, session_id: &str) -> Result<bool> {
         Ok(self
             .read()?

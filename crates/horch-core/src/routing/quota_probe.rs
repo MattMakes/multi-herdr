@@ -274,10 +274,6 @@ impl VersionProbe {
     }
 }
 
-pub fn harness_version(bin: &Path) -> Option<String> {
-    probe_version(bin).version()
-}
-
 pub fn probe_version(bin: &Path) -> VersionProbe {
     probe_version_within(bin, VERSION_TIMEOUT)
 }
@@ -700,7 +696,7 @@ mod tests {
             probe_version_within(&bin, UNTIL_IT_EXITS),
             VersionProbe::Broken(broken.into())
         );
-        assert_eq!(harness_version(&bin), None);
+        assert_eq!(probe_version(&bin).version(), None);
         let missing = tmp.path().join("absent");
         assert_eq!(probe_version(&missing), VersionProbe::NoAnswer);
 

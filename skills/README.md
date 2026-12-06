@@ -35,6 +35,8 @@ To refresh a copied skill:
 2. Update the skill's `copied_files` in `copied.json` when the file list changes. Add or drop its `budget_exempt` reason when the copy crosses the size budget.
 3. Re-run the gate: `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate`.
 
+A file outside `copied_files` is own text, and the gate checks it for parts that nothing uses. Another file of the skill must name each own file under `references/`, or name its folder (`skills_own_reference_files_are_named_in_their_skill` in `crates/horch-core/tests/skills_catalog.rs`). `scripts/deadcode/dead_lint.py check` fails on a function, class or constant of an own script that nothing names. A script test belongs to a suite that `scripts/script-tests.sh` lists, and a test run writes no file into a skill folder: the build bundles every file there.
+
 ## Process skills
 
 | Skill | Kind |

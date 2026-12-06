@@ -214,21 +214,6 @@ def sidechain_gain(trigger: np.ndarray, count: int, depth=0.55, tau=0.14, blk=48
     return _spread_blocks(1.0 - depth * np.clip(follower, 0, 1), blk, count)
 
 
-def duck_times(count: int, marks, depth=0.55, tau=0.14) -> np.ndarray:
-    """Time-list ducker: each (t, weight) pulls the gain down; overlaps keep the lowest gain."""
-    gains = np.ones(count)
-    span = int(0.6 * SR)
-    bump = np.exp(-np.arange(span) / SR / tau)
-    ramp = int(0.003 * SR)
-    bump[:ramp] *= raised_cosine(ramp)
-    for when, weight in marks:
-        first = int(round(when * SR))
-        from_, to_ = max(0, first), min(count, first + span)
-        if from_ < to_:
-            gains[from_:to_] = np.minimum(gains[from_:to_], 1.0 - depth * weight * bump[from_ - first:to_ - first])
-    return gains
-
-
 CHAIN_DEFAULTS = {"lufs": -14.0, "ceiling": 0.77, "mono_hz": 120.0, "comp": True, "use_glue": False,
           "fade": 0.0, "tail_zero": 480, "end_fade": 0.06}
 

@@ -105,10 +105,6 @@ func _ready() -> void:
 	_show_result()
 
 
-func show_tab(index: int) -> void:
-	_tabs.current_tab = index
-
-
 func _button(text: String, action: Callable) -> Button:
 	var button: Button = Button.new()
 	button.text = text

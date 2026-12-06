@@ -670,6 +670,10 @@ class StaticReadersTest(IntakeTestCase):
                                                "SKILL.md": "Run `bin/fmt`.\n"})
         return root, sweep.finish(sweep.scan_tree(root))
 
+    def readers_installed(self):
+        """Every reader resolves under /usr/bin, so a host without `otool` or `objdump` writes the same records."""
+        return mock.patch.object(opaque.shutil, "which", side_effect=lambda tool, path=None: f"/usr/bin/{tool}")
+
     def test_readers_run_only_through_the_sandbox_wrapper(self):
         root, hits = self.tree()
         calls = []
@@ -678,7 +682,7 @@ class StaticReadersTest(IntakeTestCase):
             calls.append((list(argv), kwargs))
             return subprocess.CompletedProcess(argv, 0, b"_main\n", b"")
 
-        with mock.patch.object(opaque.sandbox, "kind", return_value="sandbox-exec"), \
+        with self.readers_installed(), mock.patch.object(opaque.sandbox, "kind", return_value="sandbox-exec"), \
                 mock.patch.object(opaque.subprocess, "run", side_effect=record):
             self.assertEqual(opaque.write_records(root, hits, self.tmp / "out"), 2)
         allowed = {("nm", "-gU"), ("otool", "-L"), ("objdump", "-T"), ("objdump", "-h")}
@@ -708,7 +712,7 @@ class StaticReadersTest(IntakeTestCase):
     def test_no_sandbox_skips_every_reader_and_runs_nothing(self):
         os.environ["SKILL_INTAKE_NO_SANDBOX"] = "1"
         root, hits = self.tree()
-        with mock.patch.object(opaque.subprocess, "run", side_effect=AssertionError("ran")):
+        with self.readers_installed(), mock.patch.object(opaque.subprocess, "run", side_effect=AssertionError("ran")):
             opaque.write_records(root, hits, self.tmp / "out")
         recs = [json.loads(p.read_text(encoding="utf-8")) for p in (self.tmp / "out").glob("*.json")]
         self.assertEqual(len(recs), 2)

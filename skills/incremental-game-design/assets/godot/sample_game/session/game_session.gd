@@ -86,10 +86,6 @@ func advance_frame(delta: float) -> int:
 	return steps
 
 
-func pending_s() -> float:
-	return _left
-
-
 static func load_data() -> Dictionary:
 	var out: Dictionary = {}
 	for path: String in DATA_FILES:

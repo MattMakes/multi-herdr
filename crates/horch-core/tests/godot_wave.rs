@@ -300,8 +300,13 @@ fn gdw_06_xref_check_passes_on_the_bundled_godot_skills() {
     assert_eq!(code, 0);
 
     let gate = std::fs::read_to_string(repo().join("scripts/phase-gate.sh")).unwrap();
+    let suites = std::fs::read_to_string(repo().join("scripts/script-tests.sh")).unwrap();
+    assert!(
+        suites.contains("python3 -m unittest discover -s scripts/godot/tests"),
+        "the script suites lack the Godot check tests"
+    );
     for check in [
-        "python3 -m unittest discover -s scripts/godot/tests",
+        "step scripts/script-tests.sh",
         "python3 scripts/godot/xref_check.py",
         "gdscript_blocks_check.py --strict-own skills/copied.json",
         "csharp_blocks_check.py --strict-own skills/copied.json",

@@ -85,7 +85,7 @@ In the steps, `<name>` is the command, for example `agent-list`, and
 - A command that runs an agent CLI must never start a model turn by accident.
   `agent-list` runs only `--version`, and `--no-probe` runs nothing.
 - Probe timeouts: macOS scans a new executable on its first run, which can
-  take seconds under load. Use the shared probe (`harness_version` in
+  take seconds under load. Use the shared probe (`probe_version` in
   `routing/quota_probe.rs`) rather than a short timeout of your own.
 - `horch` subcommands that need herdr build a `Herdr` client from
   `ctx.bins.harness.herdr`. A command that does not need herdr must not build
