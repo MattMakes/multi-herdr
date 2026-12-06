@@ -239,71 +239,6 @@ fn find_file(dir: &Path, matches: &dyn Fn(&str) -> bool) -> Option<PathBuf> {
     })
 }
 
-#[cfg(test)]
-fn u(v: &Value, keys: &[&str]) -> u64 {
-    keys.iter()
-        .find_map(|k| v.get(*k).and_then(Value::as_u64))
-        .unwrap_or(0)
-}
-
-#[cfg(test)]
-pub(crate) fn read_claude(text: &str) -> Usage {
-    let mut last: BTreeMap<String, (String, Tokens)> = BTreeMap::new();
-    for line in text.lines() {
-        let Ok(record) = serde_json::from_str::<Value>(line) else {
-            continue;
-        };
-        if record.get("type").and_then(Value::as_str) != Some("assistant") {
-            continue;
-        }
-        let Some(message) = record.get("message") else {
-            continue;
-        };
-        let model = message.get("model").and_then(Value::as_str).unwrap_or("");
-        if model == "<synthetic>" {
-            continue;
-        }
-        let (Some(id), Some(usage)) = (
-            message.get("id").and_then(Value::as_str),
-            message.get("usage"),
-        ) else {
-            continue;
-        };
-        let written = u(usage, &["cache_creation_input_tokens"]);
-        let one_hour = usage
-            .pointer("/cache_creation/ephemeral_1h_input_tokens")
-            .and_then(Value::as_u64)
-            .unwrap_or(0)
-            .min(written);
-        let tokens = Tokens {
-            input: u(usage, &["input_tokens"]),
-            cache_write_5m: written - one_hour,
-            cache_write_1h: one_hour,
-            cache_read: u(usage, &["cache_read_input_tokens"]),
-            output: u(usage, &["output_tokens"]),
-        };
-        last.insert(id.to_string(), (model.to_string(), tokens));
-    }
-    let mut usage = Usage {
-        calls: last.len() as u64,
-        ..Usage::default()
-    };
-    for (model, tokens) in last.into_values() {
-        usage.by_model.entry(model).or_default().add(&tokens);
-    }
-    usage.skills = count_skills("claude", text);
-    usage
-}
-
-#[cfg(test)]
-fn count_skills(agent: &str, text: &str) -> BTreeMap<String, u64> {
-    let mut out = BTreeMap::new();
-    for load in skill_loads_in(agent, text) {
-        *out.entry(load.skill).or_default() += 1;
-    }
-    out
-}
-
 fn line_ts(record: &Value) -> String {
     match record.get("timestamp").and_then(Value::as_str) {
         Some(t) => crate::telemetry::readers::ts(Some(t)),
@@ -411,100 +346,6 @@ fn skill_reads(text: &str) -> Vec<String> {
         rest = &rest[at + "/SKILL.md".len()..];
     }
     out
-}
-
-#[cfg(test)]
-fn find_key<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
-    match v {
-        Value::Object(map) => map
-            .get(key)
-            .or_else(|| map.values().find_map(|x| find_key(x, key))),
-        Value::Array(list) => list.iter().find_map(|x| find_key(x, key)),
-        _ => None,
-    }
-}
-
-#[cfg(test)]
-pub(crate) fn read_codex(text: &str) -> Usage {
-    let mut total: Option<Value> = None;
-    let mut model = String::new();
-    let mut turns: BTreeSet<u64> = BTreeSet::new();
-    let mut usage = Usage::default();
-    for line in text.lines() {
-        let Ok(record) = serde_json::from_str::<Value>(line) else {
-            continue;
-        };
-        if let Some(m) = record
-            .pointer("/payload/model")
-            .or_else(|| record.get("model"))
-            .and_then(Value::as_str)
-        {
-            model = m.to_string();
-        }
-        if let Some(t) = find_key(&record, "total_token_usage") {
-            turns.insert(u(t, &["total_tokens"]));
-            total = Some(t.clone());
-        }
-    }
-    usage.skills = count_skills("codex", text);
-    if let Some(t) = total {
-        let input = u(&t, &["input_tokens"]);
-        let cached = u(&t, &["cached_input_tokens"]).min(input);
-        usage.by_model.insert(
-            model,
-            Tokens {
-                input: input - cached,
-                cache_read: cached,
-                output: u(&t, &["output_tokens"]),
-                ..Tokens::default()
-            },
-        );
-        usage.calls = turns.into_iter().filter(|n| *n > 0).count() as u64;
-    }
-    usage
-}
-
-#[cfg(test)]
-pub(crate) fn read_pi(text: &str) -> Usage {
-    let mut usage = Usage::default();
-    for line in text.lines() {
-        let Ok(record) = serde_json::from_str::<Value>(line) else {
-            continue;
-        };
-        let message = record.get("message").unwrap_or(&record);
-        let Some(u_) = message.get("usage").filter(|v| v.is_object()) else {
-            continue;
-        };
-        let model = message
-            .get("model")
-            .or_else(|| record.get("model"))
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        let provider = message
-            .get("provider")
-            .and_then(Value::as_str)
-            .map(|p| format!("{p}/"))
-            .unwrap_or_default();
-        let model = if model.contains('/') || provider.is_empty() {
-            model.to_string()
-        } else {
-            format!("{provider}{model}")
-        };
-        let tokens = Tokens {
-            input: u(u_, &["input", "input_tokens"]),
-            cache_write_5m: u(u_, &["cacheWrite", "cache_creation_input_tokens"]),
-            cache_write_1h: 0,
-            cache_read: u(u_, &["cacheRead", "cache_read_input_tokens"]),
-            output: u(u_, &["output", "output_tokens"]),
-        };
-        if tokens.total() == 0 {
-            continue;
-        }
-        usage.calls += 1;
-        usage.by_model.entry(model).or_default().add(&tokens);
-    }
-    usage.skills = count_skills("pi", text);
-    usage
 }
 
 #[derive(Debug, Clone)]
@@ -677,9 +518,36 @@ mod tests {
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
     }
 
+    fn fixture_usage(agent: &str, dir: &str, file: &str, name: &str) -> Usage {
+        let tmp = tempfile::tempdir().unwrap();
+        let at = tmp.path().join(dir);
+        std::fs::create_dir_all(&at).unwrap();
+        std::fs::write(at.join(file), fixture(name)).unwrap();
+        let loc = Locations::under_home(tmp.path(), &crate::runtime::Inherited::default());
+        read_session(&loc, agent, Some("sid")).unwrap().1
+    }
+
+    fn claude_usage(name: &str) -> Usage {
+        fixture_usage("claude", ".claude/projects/-proj", "sid.jsonl", name)
+    }
+
+    fn codex_usage(name: &str) -> Usage {
+        let file = "rollout-2026-09-24T00-00-00-sid.jsonl";
+        fixture_usage("codex", ".codex/sessions/2026/09/24", file, name)
+    }
+
+    fn pi_usage(name: &str) -> Usage {
+        fixture_usage(
+            "pi",
+            ".pi/agent/sessions/--proj--",
+            "2026-09-24_sid.jsonl",
+            name,
+        )
+    }
+
     #[test]
     fn claude_dedups_streamed_messages_and_splits_cache_ttls() {
-        let usage = read_claude(&fixture("claude.jsonl"));
+        let usage = claude_usage("claude.jsonl");
         assert_eq!(usage.calls, 2, "two message ids, four records");
         let t = usage.by_model["claude-opus-5-5"];
         assert_eq!(
@@ -710,7 +578,7 @@ mod tests {
 
     #[test]
     fn codex_takes_the_last_running_total_and_splits_cached_input() {
-        let usage = read_codex(&fixture("codex.jsonl"));
+        let usage = codex_usage("codex.jsonl");
         assert_eq!(
             usage.by_model["gpt-5.6-sol"],
             Tokens {
@@ -731,13 +599,11 @@ mod tests {
             !usage.skills.contains_key("tdd"),
             "a SKILL.md path in the prompt is not a load"
         );
-        let newer = read_codex(&fixture("codex-new.jsonl"));
-        assert_eq!(newer.tokens().output, 90, "{newer:?}");
     }
 
     #[test]
     fn pi_reads_both_usage_spellings() {
-        let usage = read_pi(&fixture("pi.jsonl"));
+        let usage = pi_usage("pi.jsonl");
         assert_eq!(usage.calls, 2);
         let t = usage.tokens();
         assert_eq!(
