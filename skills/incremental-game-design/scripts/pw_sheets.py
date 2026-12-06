@@ -39,11 +39,8 @@ def lull_formula(gap, before):
 
 def fin(x):
     """A number that a cell can hold, or None."""
-    if x is None or isinstance(x, str):
-        return x
-    if x != x or x in (INF, -INF):
-        return None
-    return min(x, 1e300)
+    passes = x is None or isinstance(x, str)
+    return x if passes else min(x, 1e300) if math.isfinite(x) else None
 
 
 FONTS = dict(F=dict(name="Arial", size=10), B=dict(name="Arial", size=10, bold=True),
@@ -1920,6 +1917,12 @@ def dash_starts(bk):
         ("Minutes to first purchase", nv(A["first_purchase_minutes"]), "=" + DASH_NEVER.format(tC, "purchase", tF),
          *band(bk, "first_purchase", 0, 1), "0.0",
          "The first decision. Slow starts lose players before the loop shows itself."),
+    ] + dash_firsts(bk)
+
+
+def dash_firsts(bk):
+    A, tC, tF = bk.A, bk.tC, bk.tF
+    return [
         ("Minutes to first new system", nv(A["first_system_unlock_minutes"]),
          "=" + DASH_NEVER.format(tC, "system_unlock", bk.tK), *band(bk, "first_system", 2, 15), "0.0",
          "The first proof that the game is larger than its first screen."),
@@ -1939,6 +1942,12 @@ def dash_beats(bk):
         ("Stacked beats", A["stacked_beats"], f"=SUM({bk.tM})-SUM({tN})", None, None, "0",
          "Beats that land within the merge seconds of another beat. They are lost as separate moments: spread "
          "them out."),
+    ] + dash_beat_rates(bk, hours)
+
+
+def dash_beat_rates(bk, hours):
+    A, tN = bk.A, bk.tN
+    return [
         ("Beats for each hour", A["beats"] / hours, f"=IFERROR(SUM({tN})/({PR['end']}/60),0)",
          *band(bk, "beats_per_hour", 3, 30), "0.0",
          "Low: long empty stretches. High: unlocks arrive faster than a player can absorb them."),
