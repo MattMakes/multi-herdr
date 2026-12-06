@@ -45,19 +45,23 @@ fn install_sealed_wrapper(h: &Harness, name: &str, scenario: &str) -> PathBuf {
     wrapper
 }
 
-fn wait_for_visible(host: &PaneHost, pane: &str, needle: &str) {
+fn wait_for_screen(host: &PaneHost, pane: &str, what: &str, seen: impl Fn(&str) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         let text = host.pane_read(pane, "visible").unwrap_or_default();
-        if text.contains(needle) {
+        if seen(&text) {
             return;
         }
         assert!(
             Instant::now() < deadline,
-            "did not observe {needle:?} in pane {pane}; last visible screen:\n{text}"
+            "did not observe {what:?} in pane {pane}; last visible screen:\n{text}"
         );
         std::thread::sleep(Duration::from_millis(40));
     }
+}
+
+fn wait_for_visible(host: &PaneHost, pane: &str, needle: &str) {
+    wait_for_screen(host, pane, needle, |text| text.contains(needle));
 }
 
 fn run_scenarios_in_workspace(host: &PaneHost, workspace_id: &str, root_pane: &str) {
@@ -301,6 +305,9 @@ fn hcb_14_contract_on_a_real_hc_core() {
     )
     .unwrap();
     std::fs::set_permissions(&wrapper_app, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let warmed_app = horch_e2e::harness::warm(Command::new(&wrapper_app).arg("--version"))
+        .expect("warming the herdr-app stub");
+    assert!(warmed_app.status.success());
 
     let _guard = IsolatedCoreGuard {
         wrapper_hc: wrapper_hc.clone(),
@@ -356,7 +363,6 @@ fn hcb_14_contract_on_a_real_hc_core() {
     );
     let seeded_json: serde_json::Value = serde_json::from_slice(&seeded.stdout).unwrap();
     let root_term = seeded_json["address"].as_str().unwrap().to_string();
-    std::thread::sleep(Duration::from_millis(400));
 
     let env = MapEnv::new(&work_dir)
         .with("HOME", &scratch.to_string_lossy())
@@ -371,6 +377,9 @@ fn hcb_14_contract_on_a_real_hc_core() {
         .with("HERDR_APP_HOME", &scratch.join("no-app").to_string_lossy());
     let ctx = RuntimeContext::from_env(&env).unwrap();
     let host = PaneHost::for_backend(&ctx, Backend::Hc).with_timeout(Duration::from_secs(15));
+    wait_for_screen(&host, &root_term, "a shell prompt", |text| {
+        !text.trim().is_empty()
+    });
 
     run_scenarios_in_workspace(&host, ws_id, &root_term);
 
