@@ -843,12 +843,16 @@ fn link_fake(from: &Path, to: &Path) -> std::io::Result<()> {
     return std::fs::hard_link(from, to);
 }
 
-fn unique() -> u128 {
-    let nanos = std::time::SystemTime::now()
+fn unique() -> u64 {
+    let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
+        .map(|d| d.as_secs())
         .unwrap_or(0);
-    nanos ^ (unique_sequence() as u128)
+    unique_token(secs, unique_sequence())
+}
+
+fn unique_token(secs: u64, sequence: u64) -> u64 {
+    (secs << 32) | (sequence & 0xffff_ffff)
 }
 
 fn unique_sequence() -> u64 {
@@ -899,7 +903,8 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        choose_harness_root, listed, process_list_or_sandbox, stop_stale_harnesses, OWNER_FILE,
+        choose_harness_root, listed, process_list_or_sandbox, stop_stale_harnesses, unique,
+        unique_token, OWNER_FILE,
     };
 
     #[test]
@@ -922,6 +927,32 @@ mod tests {
             "{message}"
         );
         assert!(message.contains(&long.display().to_string()), "{message}");
+    }
+
+    #[test]
+    fn two_harness_roots_of_one_process_differ_at_any_clock_reading() {
+        let clock = [0, 1, 2, 3, 1_796_000_000, 1_796_000_001, 1_796_000_002];
+        let mut tokens = std::collections::BTreeSet::new();
+        for secs in clock {
+            for sequence in 0..8 {
+                assert!(
+                    tokens.insert(unique_token(secs, sequence)),
+                    "clock {secs} with sequence {sequence} repeats the token of another harness"
+                );
+            }
+        }
+
+        let made: Vec<u64> = std::thread::scope(|scope| {
+            let threads: Vec<_> = (0..8)
+                .map(|_| scope.spawn(|| (0..1000).map(|_| unique()).collect::<Vec<u64>>()))
+                .collect();
+            threads
+                .into_iter()
+                .flat_map(|thread| thread.join().unwrap())
+                .collect()
+        });
+        let distinct: std::collections::BTreeSet<u64> = made.iter().copied().collect();
+        assert_eq!(distinct.len(), made.len());
     }
 
     #[test]

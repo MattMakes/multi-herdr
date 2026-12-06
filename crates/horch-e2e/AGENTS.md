@@ -14,6 +14,7 @@ Fake harness binaries and the hermetic end-to-end tests. The tests run the built
 ## Local Contracts
 
 - Each test runs in its own `Harness` root with a sealed environment that is cleared of the operator's variables ([ADR 0135](../../docs/adr/0135-the-e2e-harness-seals-each-test-with-linked-fakes.md))
+- Two harnesses never share a root. The folder is `horch-e2e-<name>-<pid>-<token>`, and `unique_token` in `src/harness.rs` keeps the sequence of the process in the low 32 bits of the token, so 2 tests that start together differ at any clock reading. A shared root truncates a built fake and removes the other test's state
 - A `bin/` entry is a link to the built fake in `target/`. On unix it is a symlink, never a hard link and never a copy
 - Never write into a harness `bin/` entry. A write changes the built fake. Use `Harness::write_bin`. `check_built_fakes` fails the test when a built fake changed
 - Teardown ends every process the harness started ([ADR 0130](../../docs/adr/0130-e2e-teardown-ends-every-process-the-harness-started.md))
