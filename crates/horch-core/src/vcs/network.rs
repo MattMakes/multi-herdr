@@ -62,21 +62,19 @@ fn show(d: Duration) -> String {
 }
 
 #[cfg(debug_assertions)]
-static TEST_BOUND_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+thread_local! {
+    static TEST_BOUND: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
+}
 
 #[cfg(debug_assertions)]
 pub fn set_test_bound(bound: Duration) {
-    TEST_BOUND_MS.store(
-        bound.as_millis() as u64,
-        std::sync::atomic::Ordering::SeqCst,
-    );
+    TEST_BOUND.with(|b| b.set(Some(bound)));
 }
 
 pub fn bound(args: &[&str]) -> Duration {
     #[cfg(debug_assertions)]
-    match TEST_BOUND_MS.load(std::sync::atomic::Ordering::SeqCst) {
-        0 => {}
-        ms => return Duration::from_millis(ms),
+    if let Some(limit) = TEST_BOUND.with(std::cell::Cell::get) {
+        return limit;
     }
     if args.first() == Some(&"push") {
         PUSH_BOUND
@@ -211,6 +209,14 @@ mod tests {
         assert_eq!(bound(&["push", "origin", "x"]), PUSH_BOUND);
         assert_eq!(bound(&["fetch", "origin", "x"]), OTHER_BOUND);
         assert_eq!(bound(&["ls-remote", "origin"]), OTHER_BOUND);
+    }
+
+    #[test]
+    fn a_test_bound_stays_on_the_thread_that_set_it() {
+        std::thread::spawn(|| set_test_bound(Duration::from_millis(1500)))
+            .join()
+            .unwrap();
+        assert_eq!(bound(&["push", "origin", "x"]), PUSH_BOUND);
     }
 
     #[test]

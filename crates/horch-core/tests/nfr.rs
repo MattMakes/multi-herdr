@@ -202,6 +202,42 @@ fn nfr_06_dependency_allowlist() {
 }
 
 #[test]
+fn nfr_05_check_deps_reads_the_allowlists_of_this_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let copy = dir.path().join("nfr.rs");
+    let text = std::fs::read_to_string(repo().join("crates/horch-core/tests/nfr.rs")).unwrap();
+    std::fs::write(&copy, text.replacen("\"rusqlite\",", "", 1)).unwrap();
+    let out = std::process::Command::new(repo().join("scripts/check-deps.sh"))
+        .env("HORCH_NFR_RS", &copy)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(!out.status.success(), "{stdout}");
+    assert!(
+        stdout.contains("horch-core depends on 'rusqlite'"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn nfr_02_live_perf_runs_on_a_head_snapshot() {
+    let script = std::fs::read_to_string(repo().join("scripts/live/telemetry.sh")).unwrap();
+    let l10 = &script[script.find("need just L10").unwrap()..];
+    assert!(
+        l10.contains("archive HEAD | tar -x"),
+        "L10 must build a snapshot of HEAD"
+    );
+    assert!(
+        !l10.contains("sleep"),
+        "L10 must not wait for the shared tree"
+    );
+    assert!(
+        !l10.contains("skip \"L10 perf"),
+        "L10 must fail, not skip, when HEAD does not compile"
+    );
+}
+
+#[test]
 fn nfr_09_no_async_runtime_deps() {
     assert_no_workspace_dep(
         &["tokio", "async-std", "smol", "futures", "sqlx", "diesel"],
