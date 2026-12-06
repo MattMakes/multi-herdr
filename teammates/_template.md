@@ -16,10 +16,10 @@ brief_description: One line, <=120 chars, describing when to pick this teammate.
 # second, so the orchestrator reads "match, else fall back".
 generic: false
 
-# true = loaded and spawnable by name, but never offered in the roster.
+# false = loaded and spawnable by name, but never offered in the roster.
 # For fixtures and machinery (see smoke.md), so they cost the orchestrator
 # nothing. Distinct from a leading `_`, which means "not parsed at all".
-hidden: false
+offered: true
 
 # Name globs (`*` and `?`, case-sensitive). When set, the orchestrator is
 # offered this teammate only when the fleet's project has a matching file or

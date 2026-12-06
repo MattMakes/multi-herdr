@@ -32,8 +32,17 @@ pub(crate) fn split_frontmatter(text: &str) -> Result<(&str, &str)> {
     Ok((&rest[..end], &rest[end + 5..]))
 }
 
+fn refuse_renamed_keys(front: &str) -> Result<()> {
+    let keys: serde_yaml::Mapping = serde_yaml::from_str(front).unwrap_or_default();
+    if keys.contains_key("hidden") {
+        bail!("the key `hidden` was renamed: write `offered: false` for a teammate that the orchestrator is not offered");
+    }
+    Ok(())
+}
+
 pub(crate) fn parse_teammate(stem: &str, text: &str) -> Result<Teammate> {
     let (front, body) = split_frontmatter(text)?;
+    refuse_renamed_keys(front)?;
     let mut t: Teammate = serde_yaml::from_str(front).context("parsing frontmatter")?;
     if t.name != stem {
         bail!(

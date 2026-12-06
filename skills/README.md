@@ -48,11 +48,13 @@ To refresh a copied skill:
 | [debug](debug/SKILL.md) | adapted |
 | [document](document/SKILL.md) | adapted |
 | [execute](execute/SKILL.md) | adapted |
+| [grill](grill/SKILL.md) | own text |
 | [handoff](handoff/SKILL.md) | adapted |
 | [make-videos](make-videos/SKILL.md) | own text |
 | [orchestrate](orchestrate/SKILL.md) | own text |
 | [pre-flight](pre-flight/SKILL.md) | adapted |
 | [research-codebase](research-codebase/SKILL.md) | adapted |
+| [retro](retro/SKILL.md) | own text |
 | [security-review](security-review/SKILL.md) | adapted |
 | [ship-run](ship-run/SKILL.md) | own text |
 | [skill-creator](skill-creator/SKILL.md) | verbatim |
@@ -430,4 +432,14 @@ The specs the writer worked from and the sweep result are in [docs/cleanroom/com
 | --- | --- |
 | [comment-pruning](comment-pruning/SKILL.md) | own text (clean-room) |
 
+
+## Clean-room intake: decision-options
+
+`decision-options` belongs to no phase. It is own text, written clean-room with `skill-intake`. A security sweep read https://github.com/kentcdodds/kcd-skills (MIT, commit `21b8959c7b42`) in a quarantine, one role worker wrote behaviour specs in its own words, and a second role worker that never saw the source wrote the skill from the specs alone. No text or code was copied, so the skill needs no notice file and no runtime download.
+
+The specs the writer worked from and the sweep result are in [docs/cleanroom/decision-options/](../docs/cleanroom/decision-options/).
+
+| Skill | Kind |
+| --- | --- |
+| [decision-options](decision-options/SKILL.md) | own text (clean-room) |
 

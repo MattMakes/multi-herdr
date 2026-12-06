@@ -1,0 +1,63 @@
+# horch-core
+
+## Purpose
+
+The domain of horch: roster, harnesses, routing, executions, messaging, workspace, telemetry and the task ledger. `crates/horch` is the CLI over it.
+
+## Ownership
+
+- Every module that `src/lib.rs` lists. `docs/architecture.md` has 1 row per module with the file to open first
+- `build.rs`: compiles `teammates/` and `skills/` into the crate
+- The child docs own `src/taskledger/`, `src/harness/`, `src/workspace/`, `src/messaging/`, `src/telemetry/` and `tests/`
+- This doc owns the other modules: `ids`, `clock`, `fsx`, `procid`, `exeid`, `heartbeat`, `sweep`, `runtime`, `roster`, `prompts`, `skills`, `routing`, `execution`, `project_notes`, `review`, `compaction`, `browser`, `usage`, `vcs`, `digest`, `testkit`
+
+## Local Contracts
+
+Tests in `tests/arch_scan.rs` and `tests/architecture_doc.rs` enforce these rules:
+
+| rule | test | do this instead |
+|---|---|---|
+| No `std::env` read outside `src/runtime/` | `arc_05_no_ambient_env_in_core` | Read the value in `runtime/` into `RuntimeContext` and pass it down |
+| No `set_var(` or `remove_var(` | `arc_06_env_mutation_sites_reduced` | Put the variable on the child `Command` |
+| No branch on the text of an error message | `arc_22_no_error_string_matching` | Match a typed error with `downcast_ref` |
+| Outside tests, `HarnessKind` variants are matched only under `harness/` and in `roster/validation.rs` | `arc_10_harness_match_only_in_harness` | Add a field to `Capabilities` in `harness/capabilities.rs` and read it |
+| No file that only re-exports | `arc_25_no_shim_modules` | Import an item from the module that owns it |
+| `env_remove` of the API key appears only in `runtime/` and `harness/launch.rs` | `arc_88_children_are_scrubbed_in_one_place` | Call `runtime::process::scrub_child_env` |
+| `prompts.rs` names no `HarnessKind`, `BalanceMode`, `ExecutionStatus` or `routing::` | `arc_10_prompts_hold_no_execution_policy` | Keep execution policy out of briefing rendering |
+| `skills.rs` and `skills/` name no harness flag | `skl_05_core_skill_model_has_no_harness_flags` | Put the flag in the harness adapter |
+| `compaction/window.rs` and `compaction/policy.rs` do no I/O | `ctx_07_compaction_pure_modules_do_no_io` | Do the I/O in `compaction/job.rs` or the caller |
+| Every `pub mod` in `src/lib.rs` has a row in `docs/architecture.md` | `every_core_module_has_a_row_in_the_architecture_doc` | Add the row in the same change |
+| No type named plain `Ledger` | `no_core_type_is_named_plain_ledger` | Name the store, for example `taskledger::store::Store` |
+
+Decisions that hold across modules:
+
+- Read the time only through `clock` ([ADR 0073](../../docs/adr/0073-horch-reads-the-time-from-one-pinnable-clock.md)). `HORCH_NOW` pins it
+- Do durable and bounded file I/O through `fsx` ([ADR 0072](../../docs/adr/0072-durable-and-bounded-file-io-goes-through-fsx.md)). A cross-process lock is a directory ([ADR 0070](../../docs/adr/0070-cross-process-locks-are-directories-published-with-their-owner.md))
+- Name a process by its pid and start time, and stop a worker only by that recorded identity ([ADR 0050](../../docs/adr/0050-a-process-is-named-by-its-pid-and-start-time.md), [ADR 0002](../../docs/adr/0002-stop-workers-only-by-recorded-pid.md))
+- Every child process gets a scrubbed environment, and none receives `ANTHROPIC_API_KEY` ([ADR 0064](../../docs/adr/0064-child-processes-get-a-scrubbed-environment.md), [ADR 0008](../../docs/adr/0008-no-child-process-receives-anthropic-api-key.md))
+- Identifiers are typed values from `ids` ([ADR 0074](../../docs/adr/0074-identifiers-are-typed-values-with-fixed-formats.md))
+- The sweep removes state only when its owner is provably gone ([ADR 0079](../../docs/adr/0079-the-sweep-removes-state-only-when-its-owner-is-provably-gone.md))
+- Session records stay byte-compatible with older horch versions ([ADR 0048](../../docs/adr/0048-session-records-stay-byte-compatible-with-older-horch-versions.md))
+
+`scripts/check-deps.sh` (`allowed_core`) lists the only direct dependencies this crate may have.
+
+## Work Guidance
+
+- Before you change a module, read its section of `docs/adr/README.md`. The records are grouped by subsystem
+- To add a teammate, a skill or a harness, follow `docs/recipes/add-teammate.md`, `add-skill.md` or `add-harness.md`
+- The roster rules that `horch teammates --check` applies are in `src/roster/validation.rs`
+
+## Verification
+
+- `cargo test -p horch-core --test arch_scan --test architecture_doc`
+- `cargo test -p horch-core --test <file>` for the module you changed
+- `scripts/check-deps.sh` after a change to `Cargo.toml`
+
+## Child KEYS Index
+
+- [src/taskledger/AGENTS.md](src/taskledger/AGENTS.md) — The SQLite task ledger: runs, tasks, claims, the watchdog, the finish steps and worktree triage.
+- [src/harness/AGENTS.md](src/harness/AGENTS.md) — One adapter per agent CLI, its capabilities and the launch flow.
+- [src/workspace/AGENTS.md](src/workspace/AGENTS.md) — The `PaneHost` handle over herdr and hc, placement, layout and tiling.
+- [src/messaging/AGENTS.md](src/messaging/AGENTS.md) — The worker brief, the mailbox, durable mail and message delivery.
+- [src/telemetry/AGENTS.md](src/telemetry/AGENTS.md) — Per-pane token telemetry, the collector, the invocation log and the queries.
+- [tests/AGENTS.md](tests/AGENTS.md) — Integration tests, architecture scans, oracles, goldens and fixtures.

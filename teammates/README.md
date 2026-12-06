@@ -33,8 +33,10 @@ choose from** — there is no registry to update and nothing to recompile.
   content hash, so a resumed pane reads the same text. Every `model: opus`
   teammate uses `sr_eng_system_prompt`. A fallback on another harness drops
   it. `horch teammates --check` fails an unknown name or a non-Claude agent.
-- **`hidden: true` means "loaded, but not offered."** The teammate never
-  appears in the roster. `smoke.md` uses this, so `horch smoke fleet` keeps
+- **`offered: false` means "loaded, but not offered."** The teammate never
+  appears in the roster, and routing never picks it or falls back to it. It
+  still exists: its owner launches it, and `skill-intake` can attach a skill
+  to it. `smoke.md` uses this, so `horch smoke fleet` keeps
   working without costing the orchestrator a roster line for a fake agent; the
   two orchestrators use it because they are launched into a pane, never spawned
   into one. An orchestrator starts with no task, so both orchestrator
@@ -422,17 +424,17 @@ feedback finding goes to `game-design-juicer`.
 the `skill-intake` skill: a security sweep, a clean-room rewrite, a verify
 gate, and an install. It is the controller and is offered everywhere. It
 starts each clean-room role as a separate fleet worker with `intake spawn`
-(`horch spawn --exact`). The 5 role teammates are hidden: started only by
+(`horch spawn --exact`). The 5 role teammates are not offered: started only by
 `skill-importer`.
 
 | teammate | agent, model, effort | side | reads | writes | offered |
 |---|---|---|---|---|---|
 | `skill-importer` | claude, opus, high | controller, never opens source | `intake` output, status files | through `intake` only | everywhere |
-| `intake-auditor` | claude, opus, high | contaminated | `contaminated/` | `contaminated/` | hidden: started only by `skill-importer` |
-| `intake-analyst` | claude, opus, medium | contaminated | `contaminated/`, `drafts/` | `drafts/` | hidden: started only by `skill-importer` |
-| `intake-sanitizer` | claude, opus, medium | source-blind | `drafts/` | `drafts/` | hidden: started only by `skill-importer` |
-| `intake-writer` | claude, opus, medium | clean | `clean/` | `clean/` | hidden: started only by `skill-importer` |
-| `intake-reviewer` | claude, opus, medium | clean, fresh | `clean/` | `clean/` | hidden: started only by `skill-importer` |
+| `intake-auditor` | claude, opus, high | contaminated | `contaminated/` | `contaminated/` | not offered: started only by `skill-importer` |
+| `intake-analyst` | claude, opus, medium | contaminated | `contaminated/`, `drafts/` | `drafts/` | not offered: started only by `skill-importer` |
+| `intake-sanitizer` | claude, opus, medium | source-blind | `drafts/` | `drafts/` | not offered: started only by `skill-importer` |
+| `intake-writer` | claude, opus, medium | clean | `clean/` | `clean/` | not offered: started only by `skill-importer` |
+| `intake-reviewer` | claude, opus, medium | clean, fresh | `clean/` | `clean/` | not offered: started only by `skill-importer` |
 
 Paths are under `~/.local/state/skill-intake/`. Each role's trust wall is
 static frontmatter: `tools:`, `disallowed_tools` path rules, and an OS
@@ -524,7 +526,7 @@ must run the skill digests that the ledger recorded.
 |---|---|---|---|---|
 | `comment-remover` | implementation | claude, opus, medium | none | Finish step comment-sweep only: deletes the comments a task added and commits in the author's work folder. |
 
-It carries `comment-pruning`, written clean-room with `skill-intake` (see [docs/cleanroom/comment-pruning/](../docs/cleanroom/comment-pruning/)). It is hidden: horch spawns it for the finish step `comment-sweep` (see [docs/specs/comment-sweep.md](../docs/specs/comment-sweep.md)), and the orchestrator never picks it.
+It carries `comment-pruning`, written clean-room with `skill-intake` (see [docs/cleanroom/comment-pruning/](../docs/cleanroom/comment-pruning/)). It is not offered: horch spawns it for the finish step `comment-sweep` (see [docs/specs/comment-sweep.md](../docs/specs/comment-sweep.md)), and the orchestrator never picks it.
 
 ## The comment-purger teammate
 

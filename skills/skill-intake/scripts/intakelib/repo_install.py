@@ -237,13 +237,25 @@ def parse_mapping(path: Path, repo: Path) -> dict:
         raise task.TaskError(f"--mapping option {option} needs existing teammates")
     if option == 1 and existing:
         raise task.TaskError("--mapping option 1 adds the skills to no existing teammate: drop existing")
-    visible = {n for n, _ in roster.visible(repo / "teammates")}
-    unknown = [n for n in existing if n not in visible]
-    if unknown:
-        raise task.TaskError(f"--mapping existing names a teammate that is not on the roster: "
-                             f"{evidence.escape(unknown[0])}")
+    check_existing(repo, existing)
     out["existing"] = sorted(set(existing))
     return out
+
+
+INTAKE_BASE = "report-worker"
+
+
+def check_existing(repo: Path, existing: list[str]) -> None:
+    """Refuse a teammate that has no file, and an intake role. A teammate that exists is
+    accepted, offered or not: `offered: false` keeps it out of the orchestrator's roster only."""
+    known = dict(roster.registered(repo / "teammates"))
+    for name in existing:
+        if name not in known:
+            raise task.TaskError(f"--mapping existing names a teammate that has no file under "
+                                 f"teammates/: {evidence.escape(name)}")
+        if known[name].get("base") == INTAKE_BASE:
+            raise task.TaskError(f"--mapping existing: {name} is an intake role (base: {INTAKE_BASE}). "
+                                 f"An imported skill is never attached to a role that judges imports")
 
 
 def read_persona(t: task.Task, vdoc: dict) -> str:

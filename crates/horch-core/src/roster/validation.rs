@@ -291,7 +291,7 @@ impl Roster {
         let is_top_tier_seat = TOP_TIER_SEATS
             .iter()
             .any(|(seat, _)| *seat == t.name.as_str());
-        if !t.hidden || is_top_tier_seat {
+        if t.offered || is_top_tier_seat {
             if let Err(e) = Roster::is_spawnable(t) {
                 problems.push(format!("{e:#}"));
             }
@@ -339,7 +339,7 @@ impl Roster {
     fn codex_effort_rules(&self, t: &Teammate) -> Vec<String> {
         let mut problems = Vec::new();
         let who = &t.name;
-        if t.agent == HarnessKind::Codex && !t.hidden && t.effort.is_none() {
+        if t.agent == HarnessKind::Codex && t.offered && t.effort.is_none() {
             problems.push(format!(
                 "{who}: a codex teammate must set effort; without it the pane \
                  inherits model_reasoning_effort from ~/.codex/config.toml"
@@ -371,7 +371,7 @@ impl Roster {
         let mut problems = Vec::new();
         let who = &t.name;
         if t.agent == HarnessKind::Claude
-            && (!t.hidden || t.name == "orchestrator")
+            && (t.offered || t.name == "orchestrator")
             && !t.allow_subagents
             && !t.disallowed_tools.iter().any(|x| x == "Agent")
         {
@@ -1571,8 +1571,8 @@ fn fallback_pair_problems(
 ) -> Vec<String> {
     let who = &t.name;
     let mut out = Vec::new();
-    if f.hidden {
-        out.push(format!("{who}: fallback '{fb}' is hidden"));
+    if !f.offered {
+        out.push(format!("{who}: fallback '{fb}' is not offered"));
     }
     if let Err(e) = Roster::is_routable(f) {
         out.push(format!("{who}: fallback '{fb}' is not spawnable: {e:#}"));
@@ -1743,7 +1743,7 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
         let r = Roster::builtin().unwrap();
         let mut t = r.require("opus").unwrap().clone();
         t.name = "w3-probe".into();
-        t.hidden = false;
+        t.offered = true;
         t.brief_description = String::new();
         t.base = Some("no-such-base".into());
         t.offer_when = vec!["***".into()];
@@ -1771,7 +1771,7 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
 
         let mut agy = r.require("opus").unwrap().clone();
         agy.name = "w3-agy".into();
-        agy.hidden = false;
+        agy.offered = true;
         agy.agent = HarnessKind::Antigravity;
         agy.model = Some("gemini-3.8-flash".into());
         agy.effort = None;
@@ -1781,7 +1781,7 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
         assert_eq!(got, expected, "{got:#?}");
         let mut codex = r.require("opus").unwrap().clone();
         codex.name = "w3-codex".into();
-        codex.hidden = false;
+        codex.offered = true;
         codex.agent = HarnessKind::Codex;
         codex.model = Some("gpt-6.2-sol".into());
         codex.effort = None;
@@ -2632,7 +2632,7 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
         let covered: Vec<&str> = r
             .teammates
             .values()
-            .filter(|t| t.agent == HarnessKind::Claude && (!t.hidden || t.name == "orchestrator"))
+            .filter(|t| t.agent == HarnessKind::Claude && (t.offered || t.name == "orchestrator"))
             .map(|t| t.name.as_str())
             .collect();
         assert_eq!(
@@ -2679,7 +2679,7 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
 
         let worker = r.teammates.get_mut("orchestration-worker").unwrap();
         assert_eq!(worker.agent, HarnessKind::Claude);
-        assert!(worker.hidden);
+        assert!(!worker.offered);
         assert!(worker.disallowed_tools.is_empty());
         assert!(
             !r.check().iter().any(|p| p.contains(MESSAGE)),
@@ -3002,7 +3002,7 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
         ] {
             let t = r.require(name).unwrap();
             assert_eq!(t.model.as_deref(), Some(model));
-            assert!(t.hidden, "{name} must never appear in the roster");
+            assert!(!t.offered, "{name} must never appear in the roster");
             assert!(
                 Roster::is_spawnable(t).is_err(),
                 "{name} must not be spawnable"
@@ -3016,7 +3016,7 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
         let mut wrong = r.require("opus").unwrap().clone();
         wrong.name = "fable-creative".into();
         wrong.model = Some("gpt-6-astra".into());
-        wrong.hidden = true;
+        wrong.offered = false;
         r.insert_for_test(wrong);
         let problems = r.check();
         assert!(
@@ -3031,7 +3031,7 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
         let mut seat = r.require("opus").unwrap().clone();
         seat.name = "fable-creative".into();
         seat.model = Some("fable".into());
-        seat.hidden = true;
+        seat.offered = false;
         seat.fallbacks = vec!["sonnet".into()];
         r.insert_for_test(seat);
         let problems = r.check();

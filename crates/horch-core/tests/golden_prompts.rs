@@ -257,7 +257,7 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
                 "worker-{name}-{label} should end its horch note bullet exactly once"
             );
             assert_eq!(
-                telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
+                friction_worker_block(telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
                     .replace(note_end, &format!("{note_end}{skills_read}"))
                     .replace(
                         lifecycle_end,
@@ -267,7 +267,7 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
                     )
                     .replace(old_wait_words, new_wait_words)
                     .replace(OLD_WAIT_REPLY, NEW_WAIT_REPLY)
-                    .replace(old_scope_wait, new_scope_wait)), label == "idle"))),
+                    .replace(old_scope_wait, new_scope_wait)), label == "idle")))),
                 got,
                 "worker-{name}-{label} drifted outside the named sanctioned blocks"
             );
@@ -569,7 +569,9 @@ fn the_orchestrator_briefing_differs_only_where_sanctioned() {
         )
         .replace(OLD_BLOCKED_WAIT, NEW_BLOCKED_WAIT);
     assert_eq!(
-        telemetry_ui_orchestrator_block(heartbeat_blocks(fleet18_orchestrator_blocks(expected))),
+        grill_retro_orchestrator_blocks(telemetry_ui_orchestrator_block(heartbeat_blocks(
+            fleet18_orchestrator_blocks(expected)
+        ))),
         got,
         "the orchestrator briefing changed outside the named sanctioned blocks"
     );
@@ -2101,4 +2103,160 @@ fn a_briefing_without_the_compaction_part_gets_the_broker_block_at_its_end() {
         got,
         format!("Do the task.\n\n{}\n", BROKER_BLOCK.trim_end())
     );
+}
+
+const GRILL_OLD_IDEA: &str = r###"== From a rough idea to tickets ==
+When the operator gives you a rough idea of something to build, and no spec
+or ticket map exists yet, do these 5 steps before any implementation task:
+1. Spec. Write the operator's idea, in their words, to
+   ai_docs/plans/<slug>/brief.md. End it with "Write the spec to
+   docs/specs/<slug>.md." Queue it: horch ledger task "Write the spec
+   <slug>" --persona spec-writer --file ai_docs/plans/<slug>/brief.md
+   --check none. Then run the spawn line it prints.
+2. Resolve. On DONE:, read the spec's "Open Questions" section. Decide each
+   question yourself when the code, the brief or the recommendation makes
+   the answer clear. Ask the operator only a question that is theirs:
+   product direction, scope, or a trade-off they have to own. Write each
+   answer under its question as "Decision: <answer> (orchestrator)" or
+   "(operator)". When an answer changes the spec beyond that section, queue
+   a new spec-writer task with the path of the decisions.
+   Then run the review gate on the spec.
+3. Tickets. Write ai_docs/plans/<slug>/tickets-brief.md: "Spec:
+   docs/specs/<slug>.md. Write the tickets and MAP.md to
+   docs/tickets/<slug>/." Queue it with horch ledger task "Write the
+   tickets <slug>" --persona ticket-writer --file <that brief> --check
+   none, and run the spawn line it prints.
+4. Check. On DONE:, run horch ledger add-map --dry-run
+   docs/tickets/<slug>/MAP.md. Give each problem it names to a new
+   ticket-writer task. Resolve the open questions of MAP.md the same way as
+   in step 2.
+   Then run the review gate on MAP.md.
+5. Schedule. Run horch ledger run new <slug> [--check "<command>"], then
+   horch ledger add-map docs/tickets/<slug>/MAP.md. Then run horch ledger
+   plan-workers and spawn what it names. The ledger starts each ticket when
+   its blockers are done, and serializes tickets whose Own paths overlap.
+"###;
+const GRILL_NEW_IDEA: &str = r###"== From a rough idea to tickets ==
+When the operator gives you a rough idea of something to build, and no spec
+or ticket map exists yet, do these 6 steps before any implementation task:
+1. Grill. Load the grill skill and interview the operator. The result is
+   ai_docs/plans/<slug>/brief.md: the idea in the operator's words, each
+   settled decision, and what is out of scope. It ends with "Write the
+   spec to docs/specs/<slug>.md." For work that fits 1 ticket, do not
+   grill: queue 1 ledger task.
+2. Spec. Queue the brief: horch ledger task "Write the spec <slug>"
+   --persona spec-writer --file ai_docs/plans/<slug>/brief.md --check none.
+   Then run the spawn line it prints.
+3. Resolve. On DONE:, read the spec's "Open Questions" section. Decide each
+   question yourself when the code, the brief or the recommendation makes
+   the answer clear. Ask the operator only a question that is theirs:
+   product direction, scope, or a trade-off they have to own. Write each
+   answer under its question as "Decision: <answer> (orchestrator)" or
+   "(operator)". When an answer changes the spec beyond that section, queue
+   a new spec-writer task with the path of the decisions.
+   Then run the review gate on the spec.
+4. Tickets. Write ai_docs/plans/<slug>/tickets-brief.md: "Spec:
+   docs/specs/<slug>.md. Write the tickets and MAP.md to
+   docs/tickets/<slug>/." Queue it with horch ledger task "Write the
+   tickets <slug>" --persona ticket-writer --file <that brief> --check
+   none, and run the spawn line it prints.
+5. Check. On DONE:, run horch ledger add-map --dry-run
+   docs/tickets/<slug>/MAP.md. Give each problem it names to a new
+   ticket-writer task. Resolve the open questions of MAP.md the same way as
+   in step 3.
+   Then run the review gate on MAP.md.
+6. Schedule. Run horch ledger run new <slug> [--check "<command>"], then
+   horch ledger add-map docs/tickets/<slug>/MAP.md. Then run horch ledger
+   plan-workers and spawn what it names. The ledger starts each ticket when
+   its blockers are done, and serializes tickets whose Own paths overlap.
+"###;
+const GRILL_START_AND_RETRO: &str = r###"== Start of a session ==
+On your first turn, ask the operator 1 question before any other work. Do
+not ask it when one of these is true:
+- your first instruction is a respawn instruction;
+- horch ledger status shows a run of this project with tasks that are not
+  done: continue that run;
+- the operator's first message already names the work.
+Use the question tool of your harness when it has one. Otherwise print the
+4 options as a numbered list and end your turn. The options:
+1. Grill a document, a spec or an idea for this project. Ask for the file
+   path or the idea. Then load the grill skill. It ends in
+   ai_docs/plans/<slug>/brief.md and "From a rough idea to tickets".
+2. Do a retro of a recent run of this project. Run horch ledger run list
+   --json. Show at most 6 runs, newest first. For each run give the slug,
+   the purpose, and the date and time (started_at, and ended_at when it is
+   set). The purpose is the first of these that exists: the run's title,
+   the Idea section of ai_docs/plans/<slug>/brief.md, the title of
+   docs/specs/<slug>.md. The operator picks 1 run. Then follow "Retro".
+3. Get ideas for what to do next. When the project has GitHub issues, save
+   the open ones first: gh issue list --state open --limit 100 >
+   ai_docs/plans/next/issues.txt. Write ai_docs/plans/next/brief.md: "Load
+   the decision-options skill. Review ai_docs/plans/next/issues.txt (the
+   friction label included), the proposals in
+   ai_docs/reflections/*/retro.md that nobody acted on, the held tasks and
+   parked worktrees, and the recent git history. Write 3 to 5 options to
+   ai_docs/plans/next/options.md." Queue it for staff-engineer with --check
+   none. Show the options to the
+   operator. The chosen option goes to option 1, or to 1 ledger task when
+   it fits 1 ticket.
+4. Something else. Work as the operator says.
+
+== Retro ==
+A retro looks back over 1 run and proposes changes to checks, standards,
+briefings, skills and teammate files. Do it when the operator asks for it.
+A closed run keeps its ledger records, so a retro of a closed run works.
+1. Write ai_docs/plans/<slug>/retro-brief.md: "Load the retro skill. Do a
+   retro of the run <slug>. Write ai_docs/reflections/<slug>/retro.md."
+   Queue it for staff-engineer with --check none, and run the spawn line.
+2. On DONE:, show the operator each finding with its proposal, 1 time.
+3. For each proposal the operator approves:
+   - a check, a ticket or a teammate change: queue a ledger task, or write
+     a ticket map when there are many;
+   - a standard that is a project fact: run horch note --fact yourself;
+   - a friction issue: give it to a worker. The worker opens 1 issue with
+     the label friction, or adds a comment to the open issue that matches.
+     The issue gives the severity, what happened, what was wanted, how to
+     reproduce it, the cost, what was already checked and the files.
+4. Record each approved and each declined proposal in decisions.md.
+
+"###;
+const GRILL_CORE_LOOP: &str = "== Core loop ==\n";
+const GRILL_OLD_CLOSE: &str = "A closed run stops its watchdog and frees its slug.";
+const GRILL_NEW_CLOSE: &str = r###"After horch ledger run close, tell the operator in 1 line that a retro of
+this run is available: now on request, or from the first question of the
+next session (see "Retro").
+A closed run stops its watchdog and frees its slug."###;
+const FRICTION_SCOPE: &str = r###"- Report what you notice outside your scope in your horch done summary. Do
+  not fix it.
+"###;
+const FRICTION_RULE: &str = r###"- When you hit durable friction, record it at once: horch note "FRICTION
+  <blocker|major|minor>: <title>. <what happened, what you wanted, how to
+  reproduce it, what it cost, what you already checked, the files>".
+  Friction is durable when a later worker would
+  hit it too: a missing step, docs that disagree with the code, a brittle
+  test, a broken harness. A confusion that happens 1 time is not friction.
+  blocker stopped the work, major cost real time, minor is a papercut.
+  When the fix is small and inside your scope, fix it and say so in the
+  note. Put no secret in a note.
+"###;
+
+fn replace_sanctioned(expected: String, old: &str, new: &str) -> String {
+    assert_eq!(
+        expected.matches(old).count(),
+        1,
+        "sanctioned block preimage missing: {old}"
+    );
+    expected.replace(old, new)
+}
+
+fn grill_retro_orchestrator_blocks(expected: String) -> String {
+    let start = format!("{GRILL_START_AND_RETRO}{GRILL_CORE_LOOP}");
+    let expected = replace_sanctioned(expected, GRILL_CORE_LOOP, &start);
+    let expected = replace_sanctioned(expected, GRILL_OLD_IDEA, GRILL_NEW_IDEA);
+    replace_sanctioned(expected, GRILL_OLD_CLOSE, GRILL_NEW_CLOSE)
+}
+
+fn friction_worker_block(expected: String) -> String {
+    let with_rule = format!("{FRICTION_SCOPE}{FRICTION_RULE}");
+    replace_sanctioned(expected, FRICTION_SCOPE, &with_rule)
 }

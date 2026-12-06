@@ -3,7 +3,7 @@ name: comment-remover
 brief_description: "Finish step comment-sweep only: deletes the comments a task added and commits in the author's work folder."
 # horch spawns it for the finish step comment-sweep; the orchestrator never
 # picks it.
-hidden: true
+offered: false
 base: fleet-worker
 agent: claude
 # Sanctioned #58: subscription auto-mode read-only pre-approval; see live-check results.

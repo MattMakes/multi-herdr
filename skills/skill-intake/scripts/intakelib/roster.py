@@ -75,17 +75,22 @@ def skill_names(fm: dict) -> set[str]:
     return names
 
 
-def visible(teammates_dir: Path) -> list[tuple[str, dict]]:
-    """(name, frontmatter) of every teammate the roster offers: no `_` file, not hidden."""
+def registered(teammates_dir: Path) -> list[tuple[str, dict]]:
+    """(name, frontmatter) of every teammate that has a file: no `_` file, offered or not."""
     out = []
     for p in sorted(teammates_dir.glob("*.md")):
         if p.name.startswith("_") or p.name == "README.md" or p.is_symlink():
             continue
         fm = read(p)
-        if not fm or fm.get("hidden", "false").strip().lower() == "true":
-            continue
-        out.append((p.stem, fm))
+        if fm:
+            out.append((p.stem, fm))
     return out
+
+
+def visible(teammates_dir: Path) -> list[tuple[str, dict]]:
+    """(name, frontmatter) of every teammate the roster offers: registered and not `offered: false`."""
+    return [(name, fm) for name, fm in registered(teammates_dir)
+            if fm.get("offered", "true").strip().lower() != "false"]
 
 
 def _is_sorted(items: list[str]) -> bool:

@@ -11,7 +11,7 @@ use crate::routing::quota::{QuotaView, State, POOL_UNKNOWN};
 #[serde(rename_all = "snake_case")]
 pub enum ExclusionReason {
     NotInRoster,
-    Hidden,
+    NotOffered,
     ReservedTier,
     TrainsOnInput,
     PoolBlocked,
@@ -26,7 +26,7 @@ pub enum ExclusionReason {
 
 const NAMES: [&str; 12] = [
     "not_in_roster",
-    "hidden",
+    "not_offered",
     "reserved_tier",
     "trains_on_input",
     "pool_blocked",
@@ -111,8 +111,8 @@ fn entry(t: &Teammate, view: &QuotaView, fallback_index: Option<u32>) -> Option<
 }
 
 fn fallback_rule(f: &Teammate) -> Option<ExclusionReason> {
-    if f.hidden {
-        Some(ExclusionReason::Hidden)
+    if !f.offered {
+        Some(ExclusionReason::NotOffered)
     } else if Roster::is_routable(f).is_err() {
         Some(ExclusionReason::ReservedTier)
     } else if trains_on_input(f) {
@@ -195,8 +195,8 @@ fn roster_rule(
     let model = t.model.as_deref().unwrap_or_default();
     if filter.excluded.contains(&e.teammate) {
         Some(ExclusionReason::ExcludedByConfig)
-    } else if t.hidden {
-        Some(ExclusionReason::Hidden)
+    } else if !t.offered {
+        Some(ExclusionReason::NotOffered)
     } else if t.agent == HarnessKind::None {
         Some(ExclusionReason::AgentNone)
     } else if Roster::is_routable(t).is_err() {
@@ -290,7 +290,7 @@ mod tests {
                 },
                 false,
             ),
-            b(R::Hidden, |t| t.hidden = true, NOTHING_F, false),
+            b(R::NotOffered, |t| t.offered = false, NOTHING_F, false),
             b(
                 R::AgentNone,
                 |t| t.agent = HarnessKind::None,
@@ -391,7 +391,7 @@ mod tests {
     fn every_reason_has_its_serde_name() {
         let names = [
             ExclusionReason::NotInRoster,
-            ExclusionReason::Hidden,
+            ExclusionReason::NotOffered,
             ExclusionReason::ReservedTier,
             ExclusionReason::TrainsOnInput,
             ExclusionReason::PoolBlocked,

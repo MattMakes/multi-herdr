@@ -522,6 +522,11 @@
       "verbatim": false
     },
     {
+      "name": "decision-options",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "design-imagery",
       "copied_files": [
         "SKILL.md"
@@ -1465,6 +1470,11 @@
       "budget_exempt": "copied base SKILL.md (renamed) plus own references; the copied base keeps its upstream length so a refresh stays a re-copy"
     },
     {
+      "name": "grill",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "handoff",
       "copied_files": [
         "SKILL.md"
@@ -1579,6 +1589,11 @@
       "copied_files": [
         "SKILL.md"
       ],
+      "verbatim": false
+    },
+    {
+      "name": "retro",
+      "copied_files": [],
       "verbatim": false
     },
     {

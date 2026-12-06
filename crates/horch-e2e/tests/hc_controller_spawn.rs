@@ -36,12 +36,12 @@ fn harness(name: &str) -> Harness {
     );
     let teammates = h.root.join("teammates");
     std::fs::create_dir_all(&teammates).unwrap();
-    let ctl = "---\nname: ctl\nbrief_description: Test-only ctl.\nhidden: true\n\
+    let ctl = "---\nname: ctl\nbrief_description: Test-only ctl.\noffered: false\n\
                base: fleet-worker\nagent: none\nmodel: none\nspawn_only: [\"intake-*\"]\n\
                ---\nTest-only controller.\n";
     std::fs::write(teammates.join("ctl.md"), ctl).unwrap();
     let role = "---\nname: intake-smoke\nbrief_description: Test-only intake-smoke.\n\
-                hidden: true\nbase: report-worker\nagent: none\nmodel: none\n\
+                offered: false\nbase: report-worker\nagent: none\nmodel: none\n\
                 horch_access: report\nsandbox: {}\n---\nTest-only report role.\n";
     std::fs::write(teammates.join("intake-smoke.md"), role).unwrap();
     h.set("HORCH_TEAMMATES_DIR", teammates.to_string_lossy());

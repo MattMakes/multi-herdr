@@ -49,7 +49,7 @@ fn roster_harness(label: &str) -> Harness {
     std::fs::create_dir_all(&teammates).unwrap();
     let smoke = |name: &str, extra: &str| {
         format!(
-            "---\nname: {name}\nbrief_description: Test-only {name}.\nhidden: true\n\
+            "---\nname: {name}\nbrief_description: Test-only {name}.\noffered: false\n\
              base: fleet-worker\nagent: none\nmodel: none\n{extra}---\nTest-only teammate.\n"
         )
     };
@@ -57,7 +57,7 @@ fn roster_harness(label: &str) -> Harness {
         std::fs::write(teammates.join(format!("{name}.md")), smoke(name, extra)).unwrap();
     }
     let role = "---\nname: intake-smoke\nbrief_description: Test-only intake-smoke.\n\
-                hidden: true\nbase: report-worker\nagent: none\nmodel: none\n\
+                offered: false\nbase: report-worker\nagent: none\nmodel: none\n\
                 horch_access: report\nsandbox: {}\n---\nTest-only report role.\n";
     std::fs::write(teammates.join("intake-smoke.md"), role).unwrap();
     h.set("HORCH_TEAMMATES_DIR", teammates.to_string_lossy());

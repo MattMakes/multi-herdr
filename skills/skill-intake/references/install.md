@@ -78,6 +78,10 @@ The answer goes in a JSON file that you pass with `--mapping FILE`:
 - `option` 2: a new teammate, and `existing` teammates also get the skills.
 - `option` 3: `existing` teammates only. No `teammate` and no
   `brief_description`.
+- `existing` takes any teammate that has a file under `teammates/`, offered
+  or not (both orchestrators, for example). It refuses the intake
+  roles (`base: report-worker`): an imported skill is never attached to a
+  role that judges imports.
 - `offer_when` and `requires` are optional. Set them only when the skills
   clearly need a project marker or a tool. `requires` takes `xcode`,
   `blender`, `godot` or `git-lfs`.

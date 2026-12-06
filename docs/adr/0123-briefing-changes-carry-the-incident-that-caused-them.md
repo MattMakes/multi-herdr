@@ -4,7 +4,7 @@ Each sanctioned change to the orchestrator or worker briefing is a pinned
 block in `crates/horch-core/tests/golden_prompts.rs`, and each block exists
 because of a named incident or fact. The briefing text states the rule. The
 test records why it is there, so the rule is not dropped as noise. The
-worker briefing differs from its golden in exactly 9 places.
+worker briefing differs from its golden in exactly 10 places.
 
 ## Consequences
 
@@ -47,3 +47,14 @@ worker briefing differs from its golden in exactly 9 places.
   worker run any check command outside its sandbox. It is replaced by 1
   allow rule per worker subcommand and 3 forbidden rules for the
   subcommands that take a check command.
+- Friction rule (the worker briefing's tenth change): a worker records
+  durable friction with `horch note "FRICTION ..."` when it meets it. Before
+  this rule, what slowed a run down was known only to the worker that met
+  it, and a retro had nothing but the ledger to read.
+- Session start, grill and retro blocks (orchestrator briefing): the
+  operator asked for 3 ways to begin a session (grill an idea, do a retro of
+  a past run, get ideas for what to do next), offered as 1 question. Before
+  this, an idea reached the spec writer through free chat, so a wrong
+  assumption showed up late, as an open question in the spec or a review
+  note. The idea-to-tickets steps start with a grill step, and closing a
+  run says that a retro is available.

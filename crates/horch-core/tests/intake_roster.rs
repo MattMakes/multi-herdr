@@ -162,7 +162,7 @@ fn t26_the_role_teammates_match_the_spec_table() {
         let t = r.require(role.name).unwrap();
         let who = role.name;
         assert_common(t, "report-worker");
-        assert!(t.hidden, "{who}");
+        assert!(!t.offered, "{who}");
         assert!(t.fallbacks.is_empty(), "{who}");
         assert_eq!(&t.allowed_tools, sonnet, "{who}");
         assert_eq!(t.model.as_deref(), Some(role.model), "{who}");
@@ -202,7 +202,7 @@ fn t26_the_skill_importer_is_the_offered_controller() {
     let r = Roster::builtin().unwrap();
     let t = r.require("skill-importer").unwrap();
     assert_common(t, "fleet-worker");
-    assert!(!t.hidden);
+    assert!(t.offered);
     assert!(t.offer_when.is_empty(), "offered everywhere");
     assert_eq!(t.model.as_deref(), Some("opus"));
     assert_eq!(t.effort.as_deref(), Some("high"));

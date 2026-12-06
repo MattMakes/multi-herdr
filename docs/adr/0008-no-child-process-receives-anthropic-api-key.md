@@ -1,7 +1,7 @@
 # No child process horch starts receives ANTHROPIC_API_KEY
 
 Nothing in a fleet uses `ANTHROPIC_API_KEY`. This is the operator's rule
-in `CLAUDE.md`. Every `claude` run signs in with the operator's claude.ai
+in `AGENTS.md`. Every `claude` run signs in with the operator's claude.ai
 subscription login. The shell that starts a fleet can export the key, so
 every agent CLI launch removes it: `FORBIDDEN_ENV` in
 `crates/horch-core/src/harness/launch.rs` lists the variables no agent CLI

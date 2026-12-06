@@ -1,0 +1,26 @@
+{
+  "task_id": "20261205-075811-ff7553",
+  "fetched_at": "2026-12-05T07:58:11+00:00",
+  "source": {
+    "kind": "github",
+    "name": "https://github.com/kentcdodds/kcd-skills.git",
+    "ref": null,
+    "commit": "21b8959c7b42f42ff96517be02f275689885a966",
+    "subdir": "skills/review-and-recommend"
+  },
+  "content_sha256": "64fa88b90fc495e225fe53f50358ca31bf41a05f4304454ba4871d3e254ed544",
+  "archive_sha256": null,
+  "licence": {
+    "spdx": "MIT",
+    "class": "permissive",
+    "flag": null
+  },
+  "skills": [
+    {
+      "name": "decision-options",
+      "renamed_from": null,
+      "sha256": "d8a683c42bf01df0911abfd1dca98e96e464e7c55be1f6d85ac9fe6fdf944ead"
+    }
+  ],
+  "gate2": "pass"
+}

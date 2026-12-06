@@ -35,7 +35,7 @@ fn roster_text(roster: &Roster) -> String {
         .unwrap_or(0)
         .max(4);
     offered_section(&mut out, roster, width);
-    hidden_section(&mut out, roster, width);
+    not_offered_section(&mut out, roster, width);
     out
 }
 
@@ -92,18 +92,18 @@ fn offered_section(out: &mut String, roster: &Roster, width: usize) {
     }
 }
 
-fn hidden_section(out: &mut String, roster: &Roster, width: usize) {
-    let hidden: Vec<_> = roster
+fn not_offered_section(out: &mut String, roster: &Roster, width: usize) {
+    let not_offered: Vec<_> = roster
         .names()
         .into_iter()
         .filter_map(|n| roster.get(n))
-        .filter(|t| t.hidden)
+        .filter(|t| !t.offered)
         .collect();
-    if hidden.is_empty() {
+    if not_offered.is_empty() {
         return;
     }
-    out.push_str("\nHIDDEN (never in the orchestrator's context)\n");
-    for t in hidden {
+    out.push_str("\nNOT OFFERED (never in the orchestrator's context)\n");
+    for t in not_offered {
         out.push_str(&format!(
             "    {:<width$}  {}\n",
             t.name, t.brief_description,
@@ -164,7 +164,7 @@ pub fn matrix_row(t: &Teammate) -> MatrixRow {
             .collect(),
         offer_when: t.offer_when.clone(),
         requires: t.requires.iter().map(|r| r.as_str().to_string()).collect(),
-        offered: !t.hidden,
+        offered: t.offered,
         generic: t.generic,
         trains_on_input: t.trains_on_input,
         price_in: price.map(|p| p.input),
@@ -231,7 +231,7 @@ fn price_cell(r: &MatrixRow) -> String {
 
 fn row_notes(r: &MatrixRow) -> Vec<String> {
     let flags = [
-        (!r.offered, "hidden".to_string()),
+        (!r.offered, "not offered".to_string()),
         (r.generic, "generic".to_string()),
         (r.trains_on_input, "trains on input".to_string()),
         (
@@ -372,7 +372,7 @@ mod tests {
         assert_eq!(row("prime").price_in, Some(4.0));
         for name in roster.names() {
             let t = roster.get(name).unwrap();
-            if t.agent == horch_core::harness::HarnessKind::Codex && !t.hidden {
+            if t.agent == horch_core::harness::HarnessKind::Codex && t.offered {
                 assert!(row(name).effort_is_explicit, "{name}");
             }
         }
@@ -446,7 +446,7 @@ mod tests {
         };
         let table = super::matrix_table(&[row(Some((1.5, 7.0))), row(None)]);
         let lines: Vec<&str> = table.lines().skip(2).collect();
-        let notes = "hidden, generic, trains on input, effort unset, offer when a or b, requires xcode, git";
+        let notes = "not offered, generic, trains on input, effort unset, offer when a or b, requires xcode, git";
         assert_eq!(
             lines[0],
             format!("| t | codex | m | inherits config.toml | - | - | - | 1.5 / 7 | {notes} |")

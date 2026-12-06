@@ -1,0 +1,40 @@
+# horch-core tests
+
+## Purpose
+
+The integration tests of `horch-core`: behavior tests per module, the scans that enforce architecture rules, and the frozen oracles, goldens and fixtures.
+
+## Ownership
+
+- `arch_scan.rs`, `architecture_doc.rs`, `skills_catalog.rs`, `w4_145_build_script_pins.rs`, `w5_status_words_scan.rs`: scans of the source tree and the build
+- `oracles/`: behavior captured before the architecture refactor (launch, skills, routing, ledgers), read by `baseline_oracles.rs`
+- `golden/`: rendered briefings and execpolicy files, read by `golden_prompts.rs`
+- `fixtures/`: inputs per area (`harness`, `telemetry`, `roster`, `usage`, and others)
+- `common/`: shared test helpers
+
+## Local Contracts
+
+- A golden or an oracle is a frozen capture of the old output. A test only reads it. A diff means user-visible behavior changed ([ADR 0127](../../../docs/adr/0127-test-goldens-and-oracles-are-frozen-captures-of-old-output.md))
+- Do not set `HORCH_BLESS=1` to make a test pass. Bless only when the plan says this output changes. Bless 1 test name at a time, then check that `git diff --stat` shows only the files the plan names
+- `HORCH_BLESS=1` overwrites the oracle in `baseline_oracles.rs` and in `crates/horch/tests/baseline_cli.rs`. In `harness.rs` it writes a fixture only when the file is absent
+- The briefing goldens (`worker-*.txt`, `fleet-orchestrator.txt`, `execpolicy-*.txt`) have no bless. When a line in `teammates/_base/` changes, add a named block with the reason to the matching test in `golden_prompts.rs`. Do not overwrite the golden ([ADR 0123](../../../docs/adr/0123-briefing-changes-carry-the-incident-that-caused-them.md))
+- A new teammate gets no oracle file. Add its name to `SKIP_NEW_TEAMMATES` in `baseline_oracles.rs` and in `skills_catalog.rs`, in alphabetical order. `arc_01_baseline_oracles_present` counts the oracle files, so a new launch oracle makes it fail
+- An architecture rule is enforced by a test, not by review. A new rule gets a scan ([ADR 0122](../../../docs/adr/0122-architecture-rules-are-enforced-by-tests.md))
+- Tests use no network, no real agent CLI and no herdr server
+- A test for a requirement ID starts with the lowercase ID: `tel_05_...` for `TEL-05`
+- A test that times an executable runs it once first ([ADR 0011](../../../docs/adr/0011-tests-run-every-new-executable-once-before-timing-it.md))
+
+## Work Guidance
+
+- Set `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1` on a development Mac. Without them, a test that cannot find `git` or `sqlite3` returns early and passes
+- `HORCH_NOW` pins the clock. `HORCH_FAULT` stops a process at a named point
+- `docs/testing-and-gates.md` explains oracles, goldens, `HORCH_BLESS` and the fakes in full
+
+## Verification
+
+- `cargo test -p horch-core --test <file>` for the file you changed
+- `HORCH_BLESS=1 cargo test -p horch-core --test baseline_oracles <one test name>` when the plan names an oracle change
+
+## Child KEYS Index
+
+- None

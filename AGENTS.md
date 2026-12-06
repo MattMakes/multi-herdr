@@ -1,0 +1,172 @@
+<!-- KEYS:begin -->
+# KEYS framework
+
+- KEYS is a high-performance AGENTS.md hierarchy installed here
+- Agent must follow KEYS instructions across any edits
+
+## Core Contract
+
+- AGENTS.md files are binding work contracts for their subtrees
+- Work products, source materials, instructions, records, assets, and durable docs must stay understandable from the nearest applicable AGENTS.md plus every parent AGENTS.md above it
+- AGENTS.md is the only agent instruction file in this project. Do not create CLAUDE.md, GEMINI.md, .cursorrules, or other agent instruction files. Put that content in the owning AGENTS.md
+
+## Read Before Editing
+
+1. Read the root AGENTS.md
+2. Identify every file or folder you expect to touch
+3. Walk from the repository root to each target path
+4. Read every AGENTS.md found along each route
+5. If a parent AGENTS.md lists a child AGENTS.md whose scope contains the path, read that child and continue from there
+6. Use the nearest AGENTS.md as the local contract and parent docs for repo-wide rules
+7. If docs conflict, the closer doc controls local work details, but no child doc may weaken KEYS
+
+Do not rely on memory. Re-read the applicable KEYS chain in the current session before editing.
+
+## Update After Editing
+
+Every meaningful change requires a KEYS pass before the task is done.
+
+Update the closest owning AGENTS.md when a change affects:
+
+- purpose, scope, ownership, or responsibilities
+- durable structure, contracts, workflows, or operating rules
+- required inputs, outputs, permissions, constraints, side effects, or artifacts
+- user preferences about behavior, communication, process, organization, or quality
+- AGENTS.md creation, deletion, move, rename, or index contents
+
+Update parent docs when parent-level structure, ownership, workflow, or child index changes. Update child docs when parent changes alter local rules. Remove stale or contradictory text immediately. Small edits that do not change behavior or contracts may leave docs unchanged, but the KEYS pass still must happen.
+
+## Hierarchy
+
+- Root AGENTS.md is the KEYS rail: project-wide instructions, global preferences, durable workflow rules, and the top-level Child KEYS Index
+- Child AGENTS.md files own domain-specific instructions and their own Child KEYS Index
+- Each parent explains what its direct children cover and what stays owned by the parent
+- The closer a doc is to the work, the more specific and practical it must be
+- Every AGENTS.md ends with a Child KEYS Index section. It lists only direct children: AGENTS.md files with no other AGENTS.md between them and this file
+- Each index entry is one line: - [<path>/AGENTS.md](<path>/AGENTS.md) — <scope in one sentence>. The path is relative to the folder of the listing AGENTS.md
+- A doc with no children writes - None under its Child KEYS Index
+
+## Child Doc Shape
+
+- Create a child AGENTS.md when a folder becomes a durable boundary with its own purpose, rules, responsibilities, workflow, materials, or quality standards
+- Work Guidance must reflect the current standards of the project or user instructions; if there are no specific standards or instructions yet, leave it empty
+- Verification must reflect an existing check; if no verification framework exists yet, leave it empty and update it when one exists
+
+Default section order:
+- Purpose
+- Ownership
+- Local Contracts
+- Work Guidance
+- Verification
+- Child KEYS Index
+
+## Style
+
+- Keep docs concise, current, and operational
+- Document stable contracts, not diary entries
+- Put broad rules in parent docs and concrete details in child docs
+- Prefer direct bullets with explicit names
+- Do not duplicate rules across many files unless each scope needs a local version
+- Delete stale notes instead of explaining history
+- Trim obvious statements, repeated rules, misplaced detail, and warnings for risks that no longer exist
+
+## Closeout
+
+1. Re-check changed paths against the KEYS chain
+2. Update nearest owning docs and any affected parents or children
+3. Refresh every affected Child KEYS Index
+4. Remove stale or contradictory text
+5. Run existing verification when relevant
+6. Report any docs intentionally left unchanged and why
+<!-- KEYS:end -->
+
+## Purpose
+
+multi-herdr builds `horch`: a CLI that runs a fleet of AI coding agents in Herdr panes. One orchestrator pane spawns worker panes. horch owns the task ledger, messaging, tiling, cost and telemetry. The repository also ships the roster (`teammates/`), the bundled skills (`skills/`), the Herdr installer and `ui-prop-tester`.
+
+## Ownership
+
+The root owns what no child doc covers:
+
+- `Cargo.toml`, `Cargo.lock`, `justfile`: the workspace of 7 crates and its recipes
+- `teammates/`: 1 file per teammate, plus `_base/`, `_template.md` and `system_prompt/`. Rules: `teammates/README.md`
+- `skills/`: 1 folder per bundled skill, plus `copied.json`. Rules: `skills/README.md`
+- `herdr-docs/`: the mirror of the herdr.dev docs that `crates/herdr-docs-sync` writes
+- `tests/skills/`: Python tests for bundled skill scripts
+- `.claude/skills/`: the project skills `/push-pr`, `/release`, `/delete-comment` and `/tune-fleet`
+- `.github/workflows/`: `ci.yml`, `auto-release.yml`, `release.yml`
+- `README.md` (user guide), `GLOSSARY.md` (terms), `CHANGELOG.md`, `ai_docs/` (design notes and reports)
+
+## Local Contracts
+
+### NEVER use ANTHROPIC_API_KEY - EVER
+
+This is an absolute rule from the operator. It has no exceptions.
+
+- Never read, print, set, export, pass or depend on `ANTHROPIC_API_KEY`
+- Never write code, config, docs or teammate files that use it
+- Every `claude` run uses the operator's claude.ai subscription login
+- The operator's shell can have the variable set. Remove it from every `claude` command you run: `env -u ANTHROPIC_API_KEY claude ...`
+- If a task seems to need an API key, stop and ask the operator
+
+### Folders that must not hold an AGENTS.md
+
+A file in one of these folders is read by the build or by a test. Put their rules in this doc or in the parent doc named below.
+
+- `teammates/` and its subfolders: `crates/horch-core/build.rs` and the roster loader read every `.md` except `README.md` as a teammate
+- `skills/` and every folder under it: the build compiles every file into the binary, and a file inside a skill folder changes that skill's digest
+- `crates/horch/src/cmd/`: every entry needs a row in `docs/architecture.md` (`crates/horch-core/tests/architecture_doc.rs`). Its rules are in `crates/horch/AGENTS.md`
+- `crates/horch/ui/`: `ui_assets_serve_every_file` fails on any file that is not `index.html`, `.js` or `.css`. Its rules are in `crates/horch/AGENTS.md`
+- `herdr-docs/`: it holds `agents.md`, which is the same name on a case-insensitive disk, and the sync prunes files
+
+### Repository rules
+
+- `teammates/` and `skills/` are product data that horch ships. They are not instruction files for agents that work in this repository. Adding a file there adds a teammate or a skill to the binary
+- Code carries no comments ([ADR 0004](docs/adr/0004-no-comments-in-code.md)). `scripts/comments/comment_lint.py check` fails on a new one. Never raise `scripts/comments/baseline.json` to pass
+- A decision that the code cannot state goes in a new ADR in `docs/adr/`, with a line in `docs/adr/README.md`
+- Do not add a crate dependency. `scripts/check-deps.sh` holds the allowed direct dependencies of `horch-core`, `horch` and `horch-marketplace`. No async runtime. The only HTTP crates are `ureq` and `tiny_http`
+- Never run the gate or a test under `git rebase -x` or from a git hook. Rebase first, then run the gate as its own command
+- Never share a Cargo target dir between checkouts or worktrees. A shared one can embed the other checkout's `teammates/` and `skills/` without an error
+- Do not edit `herdr-docs/` by hand. `herdr-docs-sync` overwrites pages and prunes pages the site no longer lists
+
+## Work Guidance
+
+- Start with the contributor handbook `docs/README.md`, then `docs/architecture.md` to find the file for a concern
+- Use the recipes in `docs/recipes/` to add a harness, a skill, a teammate or a command
+- Use the terms of `GLOSSARY.md`, and not the words an entry lists under "Avoid"
+- While you work, run only the tests you touch: `cargo test -p <crate> --test <file>`. Run the full gate once, before you report ready
+- A user-visible change gets a line in `CHANGELOG.md`. `auto-release.yml` runs on every push to `main`. Use `/push-pr` to open a pull request and `/release` to follow a release
+- Set `HORCH_BLESS=1` only when the plan says an oracle changes. The rules are in `crates/horch-core/tests/AGENTS.md`
+
+## Verification
+
+- The gate: `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate`. It runs `scripts/phase-gate.sh` and prints `GATE GREEN`. `docs/testing-and-gates.md` explains each step and each failure
+- CI (`.github/workflows/ci.yml`): `cargo test --workspace --locked` on Linux and macOS, the comment lint and its tests, `cargo doc` with `-D warnings`, `cargo clippy --release` with `-D warnings`, and a Windows build
+- Roster: `just teammates-check`
+
+## User Preferences
+
+When the user requests a durable behavior change, record it here or in the relevant child AGENTS.md
+
+### A check or a doc line describes the project as it is now
+
+A tool check, a constant, a test that pins a list, or a line in a doc says what is true today. It is not an order to keep it true. The operator's request and the contracts in the AGENTS.md chain are the orders.
+
+- The request asks for the change (its primary intent): make the change, and update each check, test and doc that described the old state. Do not narrow the request to fit the old state
+- The change would be a side effect that the request did not ask for: stop and ask the operator first. If you cannot tell which case it is, ask
+- Nothing in the request touches the fact: keep to it
+- First look for a way to do what was asked that leaves the fact as it is
+- Never report your own narrowing as a limit. Say "I chose", not "the tool refuses"
+- A check that refuses on purpose gives its reason in the message, so that the reader can tell a decision from an accident
+
+## Child KEYS Index
+
+- [crates/horch-core/AGENTS.md](crates/horch-core/AGENTS.md) — The domain: roster, harnesses, routing, executions, messaging, workspace, telemetry and the task ledger.
+- [crates/horch/AGENTS.md](crates/horch/AGENTS.md) — The `horch` CLI, the telemetry web server and its page.
+- [crates/horch-e2e/AGENTS.md](crates/horch-e2e/AGENTS.md) — Fake harness binaries and the hermetic end-to-end tests.
+- [crates/horch-marketplace/AGENTS.md](crates/horch-marketplace/AGENTS.md) — Skill sources, installs and the lockfile.
+- [crates/herdr-install/AGENTS.md](crates/herdr-install/AGENTS.md) — The installer of the Herdr CLI.
+- [crates/herdr-docs-sync/AGENTS.md](crates/herdr-docs-sync/AGENTS.md) — The mirror of the herdr.dev docs into `herdr-docs/`.
+- [crates/ui-prop-tester/AGENTS.md](crates/ui-prop-tester/AGENTS.md) — Property testing for web and terminal UIs.
+- [scripts/AGENTS.md](scripts/AGENTS.md) — The gate, its checks, the live checks, and the install and release scripts.
+- [docs/AGENTS.md](docs/AGENTS.md) — The contributor handbook, decision records, specs, tickets and live-check results.

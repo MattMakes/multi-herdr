@@ -31,7 +31,9 @@ GODOT = {
     "godot-ui": fixtures.teammate_md("godot-ui", "Godot 4 menus and HUD.",
                                      'skills_when: {"*.csproj": [godot-csharp-ui]}\n'),
     "web-dev": fixtures.teammate_md("web-dev", "Web pages and forms.", "skills:\n  - web-forms\n"),
-    "godot-hidden": fixtures.teammate_md("godot-hidden", "Hidden.", "hidden: true\nskills: [godot-x]\n"),
+    "godot-unoffered": fixtures.teammate_md("godot-unoffered", "Not offered.", "offered: false\nskills: [godot-x]\n"),
+    "intake-judge": fixtures.teammate_md("intake-judge", "Judges imports.", "offered: false\n").replace(
+        "base: fleet-worker", "base: report-worker"),
 }
 ANSWER_INDEPENDENT = {
     f"skills/{SKILL}/SKILL.md", f"skills/{SKILL}/references/script-tally.md", "skills/copied.json",
@@ -73,6 +75,16 @@ class RepoCase(VerifyCase):
         r = self.run_intake(*args)
         self.assertEqual(r.returncode, expect, r.stdout + r.stderr)
         return json.loads(r.stdout) if expect == 0 else {}
+
+    def refused(self, mapping: dict):
+        """The result of an install that a bad mapping stops: exit 2, nothing written."""
+        path = self.tmp / "mapping.json"
+        write_json(path, mapping)
+        r = self.run_intake("install", "--task", str(self.verified().c), "--target", "repo",
+                            "--repo", str(self.repo), "--mapping", str(path))
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertEqual(self.changed(), set())
+        return r
 
     def changed(self) -> set[str]:
         """Every path git sees as changed or new in the fixture checkout."""
@@ -233,6 +245,20 @@ class RepoInstallTest(RepoCase):
         self.assertIn(f"skills: [{SKILL}]\n", self.read("teammates/godot-ui.md"))
         self.assertIn("under `skills`", self.read("docs/skills-and-teams.md"))
 
+    def test_a_teammate_that_is_not_offered_gets_the_skills(self):
+        t = self.verified()
+        self.install(t, {"option": 3, "existing": ["godot-unoffered"]})
+        self.assertIn(f"available_skills: [{SKILL}]\n", self.read("teammates/godot-unoffered.md"))
+
+    def test_a_teammate_with_no_file_is_refused_by_name(self):
+        r = self.refused({"option": 3, "existing": ["nobody"]})
+        self.assertIn("has no file under teammates/: nobody", r.stderr)
+
+    def test_an_intake_role_is_refused_with_the_reason(self):
+        r = self.refused({"option": 3, "existing": ["intake-judge"]})
+        self.assertIn("intake-judge is an intake role (base: report-worker)", r.stderr)
+        self.assertIn("judges imports", r.stderr)
+
     def test_teammate_name_collision_gets_2(self):
         t = self.verified()
         (self.repo / "teammates" / "godot-ui-2.md").write_text("x\n")
@@ -261,7 +287,7 @@ class RepoInstallTest(RepoCase):
         t = self.verified()
         bad = [{"option": 4}, {"option": 1, "teammate": "Bad Name", "brief_description": "x"},
                {"option": 1, "teammate": "ok", "brief_description": "x" * 121},
-               {"option": 3, "existing": []}, {"option": 3, "existing": ["godot-hidden"]},
+               {"option": 3, "existing": []},
                {"option": 3, "existing": ["nobody"]}, {"option": 1, "teammate": "ok", "brief_description": "x",
                                                        "existing": ["web-dev"]},
                {"option": 3, "existing": ["web-dev"], "extra": 1}]
