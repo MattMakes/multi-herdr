@@ -1,4 +1,4 @@
-#![cfg(unix)]
+#![cfg(all(unix, debug_assertions))]
 
 use std::path::Path;
 use std::process::Command;

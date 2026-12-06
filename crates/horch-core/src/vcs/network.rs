@@ -230,6 +230,7 @@ mod tests {
         }
     }
 
+    #[cfg(debug_assertions)]
     #[test]
     fn a_test_bound_stays_on_the_thread_that_set_it() {
         std::thread::spawn(|| set_test_bound(Duration::from_millis(1500)))
