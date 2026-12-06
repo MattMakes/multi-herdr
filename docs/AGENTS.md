@@ -32,9 +32,9 @@ The contributor handbook and the project's records: where each concern lives, th
 
 ## Verification
 
-- `cargo test -p horch-core --test architecture_doc` after a change to `architecture.md`
+- `cargo test -p horch-core --test all architecture_doc::` after a change to `architecture.md`
 - `scripts/check-req-coverage.sh` after a change to a spec table
-- `cargo test -p horch-core --test trf_02_ticket_template` after a change to the ticket format
+- `cargo test -p horch-core --test all trf_02_ticket_template::` after a change to the ticket format
 
 ## Child KEYS Index
 

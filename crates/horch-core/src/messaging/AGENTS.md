@@ -32,8 +32,8 @@ How the orchestrator and the workers talk: the worker brief, the mailbox, durabl
 
 ## Verification
 
-- `cargo test -p horch-core --test messaging`
-- After `cargo build --workspace --bins`: `cargo test -p horch-e2e --test messaging --test mail --test channel --test relay_first_delivery --test tell_grace`
+- `cargo test -p horch-core --test all messaging::`
+- After `cargo build --workspace --bins`: `cargo test -p horch-e2e --test all -- messaging:: mail:: channel:: relay_first_delivery:: tell_grace::`
 - With a herdr server: `horch smoke messaging`
 
 ## Child KEYS Index
