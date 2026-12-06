@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
@@ -53,107 +53,22 @@ fn check_oracle(rel: &str, actual: &str) {
     }
 }
 
-const SKIP_NEW_TEAMMATES: &[&str] = &[
-    "addictive-game-design-reviewer",
-    "antigravity",
-    "app-release-preparer",
-    "apple-accessibility-auditor",
-    "apple-platform-developer",
-    "architect-reviewer-light",
-    "astra-creative",
-    "audio-reviewer",
-    "blender-3d-printer",
-    "blender-artist",
-    "blender-builder",
-    "blender-cinematographer",
-    "blender-qa",
-    "codex-reviewer-light",
-    "codex-swift-reviewer",
-    "comment-purger",
-    "comment-remover",
-    "database-dojo",
-    "design-critic",
-    "design-director",
-    "design-system-engineer",
-    "fable-creative",
-    "game-design-incremental-specialist",
-    "game-design-juicer",
-    "godot-ai-programmer",
-    "godot-animator",
-    "godot-code-reviewer",
-    "godot-csharp-engineer",
-    "godot-cutscene-director",
-    "godot-gameplay-programmer",
-    "godot-narrative-programmer",
-    "godot-native-engineer",
-    "godot-network-engineer",
-    "godot-performance-engineer",
-    "godot-porting-engineer",
-    "godot-qa-engineer",
-    "godot-release-engineer",
-    "godot-systems-programmer",
-    "godot-tech-lead",
-    "godot-technical-artist",
-    "godot-tools-engineer",
-    "godot-ui-developer",
-    "godot-world-builder",
-    "godot-xr-developer",
-    "intake-analyst",
-    "intake-auditor",
-    "intake-reviewer",
-    "intake-sanitizer",
-    "intake-writer",
-    "judge",
-    "landing-page-builder",
-    "motion-engineer",
-    "mutation-test-engineer",
-    "one-page-design",
-    "opus-creative",
-    "pixel-vfx-artist",
-    "root-cause-auditor",
-    "rust-developer",
-    "rust-qa-engineer",
-    "rust-reviewer",
-    "skill-importer",
-    "sound-engineer",
-    "spec-writer",
-    "swift-developer",
-    "swift-qa-engineer",
-    "swift-reviewer",
-    "ticket-writer",
-    "ue-ai-engineer",
-    "ue-character-engineer",
-    "ue-code-reviewer",
-    "ue-gameplay-engineer",
-    "ue-network-engineer",
-    "ue-qa-engineer",
-    "ue-tech-lead",
-    "ue-technical-artist",
-    "ue-tools-engineer",
-    "ue-ui-engineer",
-    "ue-world-engineer",
-    "video-3d-animator",
-    "video-animator",
-    "video-audio",
-    "video-capture",
-    "video-critic",
-    "video-director",
-    "video-editor",
-    "video-illustrator",
-    "video-math-animator",
-    "video-producer",
-    "visual-prototyper",
-    "worktree-steward",
-];
+fn a0_names() -> BTreeSet<String> {
+    std::fs::read_dir(oracles().join("skills"))
+        .unwrap()
+        .filter_map(|e| {
+            let name = e.unwrap().file_name().to_string_lossy().into_owned();
+            name.strip_suffix("-research.txt").map(str::to_string)
+        })
+        .collect()
+}
 
 fn oracle_names(roster: &Roster) -> Vec<String> {
+    let a0 = a0_names();
     roster
         .names()
         .into_iter()
-        .filter(|name| {
-            !SKIP_NEW_TEAMMATES.contains(name)
-                || oracles().join(format!("launch/{name}.json")).exists()
-        })
+        .filter(|name| a0.contains(*name))
         .map(str::to_string)
         .collect()
 }
@@ -431,6 +346,33 @@ fn hdf_04_oracle_world_pins_every_default_env_key() {
         assert!(
             PINNED.contains(&(key.as_str(), None)),
             "{key}: pin it to None in PINNED"
+        );
+    }
+}
+
+#[test]
+fn every_a0_teammate_is_in_the_roster_with_every_oracle() {
+    let roster = World::new().roster();
+    let a0 = a0_names();
+    assert_eq!(a0.len(), 33, "the A0 oracle set is frozen");
+    for name in &a0 {
+        assert!(roster.get(name).is_some(), "{name} left the roster");
+        assert!(
+            oracles().join(format!("launch/{name}.json")).is_file(),
+            "{name} has no launch oracle"
+        );
+        for phase in ["research", "plan", "implementation", "validation"] {
+            assert!(
+                oracles().join(format!("skills/{name}-{phase}.txt")).is_file(),
+                "{name} has no {phase} skills oracle"
+            );
+        }
+    }
+    for name in roster.names() {
+        assert_eq!(
+            oracles().join(format!("launch/{name}.json")).exists(),
+            a0.contains(name),
+            "{name}: a launch oracle and a skills oracle go together"
         );
     }
 }

@@ -99,7 +99,7 @@ A verbatim skill is an unchanged copy. Use it when a skill is good as it is
 - Attaching a skill by name to an A0 teammate changes its oracles
   `crates/horch-core/tests/oracles/skills/<teammate>-*.txt` and
   `crates/horch-core/tests/oracles/launch/<teammate>.json`. Attaching it to a
-  teammate in `SKIP_NEW_TEAMMATES` changes no oracle.
+  teammate with no oracle files changes no oracle.
 - Bless only what your plan names, 1 test at a time (`oracle_skills_match`,
   then `oracle_launch_matches`), and check `git status` (see
   [testing-and-gates.md](../testing-and-gates.md#horch_bless)).
