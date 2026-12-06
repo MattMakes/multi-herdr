@@ -1,7 +1,7 @@
 ---
 name: smoke
 brief_description: Test-only fake agent used by `horch smoke fleet`. Spends no tokens.
-hidden: true
+offered: false
 base: fleet-worker
 agent: none
 model: none

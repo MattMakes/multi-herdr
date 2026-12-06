@@ -24,7 +24,12 @@ work without asking anyone.
 
 == Inputs and output ==
 The orchestrator's task names 2 paths:
-- the brief: a file with the operator's idea, in their words;
+- the brief: a file with the operator's idea, in their words. It can also
+  hold a Decisions section and an Out of scope section from an interview
+  with the operator. Those are settled: do not put a recorded decision in
+  "Open Questions", and carry each Out of scope line into the spec. When
+  the brief has New terms or ADR candidates, list them in "Further Notes"
+  as glossary changes and decision records for a ticket to write;
 - the spec: the file you write, docs/specs/<slug>.md. Specs are
   committed.
 Write only the spec file. Do not publish to an issue tracker. Do not edit

@@ -78,6 +78,10 @@ The answer goes in a JSON file that you pass with `--mapping FILE`:
 - `option` 2: a new teammate, and `existing` teammates also get the skills.
 - `option` 3: `existing` teammates only. No `teammate` and no
   `brief_description`.
+- `existing` takes any teammate that has a file under `teammates/`, offered
+  or not (both orchestrators, for example). It refuses the intake
+  roles (`base: report-worker`): an imported skill is never attached to a
+  role that judges imports.
 - `offer_when` and `requires` are optional. Set them only when the skills
   clearly need a project marker or a tool. `requires` takes `xcode`,
   `blender`, `godot` or `git-lfs`.
@@ -98,7 +102,8 @@ Install fills the new teammate's frontmatter. The persona body is
    an earlier run of the same task created.
 2. Options 2 and 3 change the frozen oracles of each existing teammate that
    gets the skills. Then:
-   1. Run `HORCH_BLESS=1 cargo test -p horch-core --test baseline_oracles --test skills_catalog`.
+   1. Run `HORCH_BLESS=1 cargo test -p horch-core --test baseline_oracles`
+      and `HORCH_BLESS=1 cargo test -p horch-core --test all skills_catalog::`.
    2. Run `git status --porcelain`. Confirm that only the oracle files of the
       edited teammates changed. If any other oracle file changed, stop and
       report. Do not commit.

@@ -218,8 +218,30 @@ fresh clone has no `ai_docs/`. A run keeps its notes there, in `ai_docs/plans/<r
 |---|---|
 | `00-conventions.md` (or `00-common.md`) | the rules every unit follows: sources, the branch mode, shared files, the gate, hard rules |
 | `decisions.md` | the operator's decisions, their reasons and the rejected options |
-| `brief.md` | the operator's idea in their words, the input of the spec-writer task |
+| `brief.md` | the operator's idea in their words, the decisions settled in the `grill` interview and what is out of scope; the input of the spec-writer task |
 | `<unit>-impl.md` | optional: a detailed implementation plan a planner wrote for an executor |
+
+## Session start, friction notes and retros
+
+At the start of a session the orchestrator asks the operator 1 question with
+4 options: grill a document, a spec or an idea; do a retro of a recent run;
+get ideas for what to do next; or something else. It does not ask on a
+respawn, when a run of the project has open tasks, or when the operator's
+first message already names the work.
+
+| option | what runs | result |
+|---|---|---|
+| grill | the orchestrator, with the `grill` skill | `ai_docs/plans/<slug>/brief.md`, then spec and tickets |
+| retro | a `staff-engineer` task, with the `retro` skill | `ai_docs/reflections/<run>/retro.md` |
+| ideas | a `staff-engineer` task, with the `decision-options` skill | `ai_docs/plans/next/options.md` |
+
+A worker records durable friction when it hits it:
+`horch note "FRICTION <blocker|major|minor>: <title>. <details>"`. The note
+goes to the worker's ledger record. A retro reads those notes together with
+what the ledger recorded for the run (attempts, requeues, held tasks, failed
+checks, review findings). The operator approves each proposal. An approved
+friction item becomes a GitHub issue with the label `friction`; the issue is
+the record, and closing it resolves the friction.
 
 ## Phases and skills
 
@@ -359,7 +381,7 @@ rule lives in the 2 briefings in `teammates/_base/`.
 | `ai_docs/plans/<run>/` | plans: 1 directory per run |
 | `ai_docs/reports/<run>/` | reports: 1 directory per run |
 | `ai_docs/checkpoints/<run>/` | execution-state snapshots for a resumed run |
-| `ai_docs/reflections/<run>/` | what went well and badly after a run |
+| `ai_docs/reflections/<run>/` | `retro.md`: the findings of a retro of the run, each with its evidence and 1 proposal |
 
 The functional specs are not in `ai_docs/`. They are in `docs/specs/*.md`.
 Their requirement tables hold the IDs that the coverage check reads.

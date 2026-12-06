@@ -7,8 +7,7 @@ use horch_core::taskledger::git::Git;
 use horch_core::vcs::git::{GitCli, GitClient};
 use horch_core::vcs::landing::Landing;
 
-#[path = "common/warm.rs"]
-mod warm;
+use crate::warm;
 
 const FAKE_DIR: &str = "W3_VCS_FSX_FAKE_DIR";
 
@@ -92,7 +91,7 @@ fn child_setup() -> (PathBuf, PathBuf) {
 
 #[test]
 fn task_ledger_git_gets_the_runner_env() {
-    let call = record_one_call("task_ledger_git_child");
+    let call = record_one_call("w3_vcs_fsx_git_env::task_ledger_git_child");
     assert!(call.starts_with("ARGS ") && call.lines().next().unwrap().ends_with(" status"));
     assert_runner_env("taskledger::git::Git", &call);
 }
@@ -107,7 +106,7 @@ fn task_ledger_git_child() {
 
 #[test]
 fn dataset_git_cli_gets_the_runner_env() {
-    let call = record_one_call("dataset_git_cli_child");
+    let call = record_one_call("w3_vcs_fsx_git_env::dataset_git_cli_child");
     assert_runner_env("vcs::git::GitCli", &call);
 }
 
@@ -120,7 +119,7 @@ fn dataset_git_cli_child() {
 
 #[test]
 fn landing_git_gets_the_runner_env() {
-    let call = record_one_call("landing_git_child");
+    let call = record_one_call("w3_vcs_fsx_git_env::landing_git_child");
     assert_runner_env("vcs::landing::Landing", &call);
 }
 

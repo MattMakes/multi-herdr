@@ -32,6 +32,29 @@ fn write_opus(dir: &Path, brief: &str) {
 }
 
 #[test]
+fn a_teammate_that_says_offered_false_is_not_offered() {
+    let text = "---\nname: x\nbrief_description: X\nagent: claude\nmodel: opus\n\
+                offered: false\n---\nbody";
+    let t = parse_teammate("x", text).unwrap();
+    assert!(!t.offered);
+    assert!(!super::offer::offered_in(&t, None));
+}
+
+#[test]
+fn a_teammate_is_offered_by_default() {
+    let text = "---\nname: x\nbrief_description: X\nagent: claude\nmodel: opus\n---\nbody";
+    assert!(parse_teammate("x", text).unwrap().offered);
+}
+
+#[test]
+fn the_old_hidden_key_is_refused_with_the_new_key() {
+    let text = "---\nname: x\nbrief_description: X\nagent: claude\nmodel: opus\n\
+                hidden: true\n---\nbody";
+    let message = format!("{:#}", parse_teammate("x", text).unwrap_err());
+    assert!(message.contains("write `offered: false`"), "{message}");
+}
+
+#[test]
 fn arc_08_unknown_field_rejected() {
     let text = "---\nname: x\nbrief_description: X\nagent: claude\nmodel: opus\n\
                 permision_mode: auto\n---\nbody";

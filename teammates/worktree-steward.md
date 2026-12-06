@@ -2,7 +2,7 @@
 name: worktree-steward
 brief_description: Started by horch fleet when parked worktrees exist. Runs the worktree triage with the operator.
 # horch fleet spawns it by name; the orchestrator never picks it.
-hidden: true
+offered: false
 base: fleet-worker
 agent: claude
 # Sanctioned #58: subscription auto-mode read-only pre-approval; see live-check results.

@@ -1,0 +1,40 @@
+# messaging
+
+## Purpose
+
+How the orchestrator and the workers talk: the worker brief, the mailbox, durable mail and its courier, the channel relay, and the delivery of a line into a pane.
+
+## Ownership
+
+- `brief.rs`: the worker brief
+- `mailbox.rs`, `mail.rs`: the mailbox and durable mail
+- `delivery.rs`, `message.rs`, `report.rs`: message forms and delivery
+- `channel.rs`: the channel relay
+- `broker.rs`: the git broker socket, for `horch ledger commit` in a pane with a git broker
+- `private.rs`: the checks and writes for private per-workspace dirs
+- The CLI side is `crates/horch/src/cmd/messaging.rs`, `mail.rs` and `channel.rs`
+
+## Local Contracts
+
+- A worker cannot forge the role its messages carry ([ADR 0051](../../../../docs/adr/0051-a-worker-cannot-forge-the-role-its-messages-carry.md))
+- A message is typed into a pane, and a push is never a receipt ([ADR 0154](../../../../docs/adr/0154-messages-are-typed-into-panes-and-a-push-is-never-a-receipt.md))
+- An undelivered line waits as durable mail for a courier ([ADR 0161](../../../../docs/adr/0161-undelivered-lines-wait-as-durable-mail-for-a-courier.md))
+- Mail is enqueued in order and at most once per key ([ADR 0056](../../../../docs/adr/0056-mail-is-enqueued-durably-in-order-and-at-most-once.md))
+- Courier redelivery is bounded and never floods the orchestrator ([ADR 0143](../../../../docs/adr/0143-courier-redelivery-is-bounded-and-never-floods-the-orchestrator.md))
+- Orchestrator mail goes through the channel relay while the relay is live ([ADR 0133](../../../../docs/adr/0133-orchestrator-mail-goes-through-the-channel-relay-while-it-is-live.md))
+- Relay channel socket I/O is bounded by 1 deadline per request ([ADR 0058](../../../../docs/adr/0058-relay-channel-socket-io-is-bounded-by-one-deadline.md))
+- Messaging state lives in private per-workspace dirs under the state root ([ADR 0057](../../../../docs/adr/0057-messaging-state-lives-in-private-per-workspace-dirs.md))
+- A Unix socket path stays under the macOS limit of 104 bytes ([ADR 0013](../../../../docs/adr/0013-unix-socket-paths-stay-under-the-macos-104-byte-limit.md))
+- Text reaches a running agent only through `herdr agent prompt` ([ADR 0117](../../../../docs/adr/0117-text-reaches-a-running-agent-only-through-herdr-agent-prompt.md))
+
+## Work Guidance
+
+## Verification
+
+- `cargo test -p horch-core --test messaging`
+- After `cargo build --workspace --bins`: `cargo test -p horch-e2e --test messaging --test mail --test channel --test relay_first_delivery --test tell_grace`
+- With a herdr server: `horch smoke messaging`
+
+## Child KEYS Index
+
+- None

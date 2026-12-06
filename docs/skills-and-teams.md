@@ -98,7 +98,7 @@ in any other file.
 3. Run the targeted check, then the gate:
 
    ```bash
-   cargo test -p horch-core --test skills_catalog
+   cargo test -p horch-core --test all skills_catalog::
    horch skills show <id>     # prints the new digest
    ```
 
@@ -420,7 +420,8 @@ installs only what passes 2 gates.
 - The controller is `skill-importer` (opus, high, offered everywhere). It
   never opens a file under `quarantine/` (a Read deny rule too), never runs
   the source, and writes to the workspace only through `intake`.
-- In a horch fleet, each clean-room role is a separate hidden fleet worker:
+- In a horch fleet, each clean-room role is a separate fleet worker that the orchestrator is
+  not offered:
   `intake-auditor`, `intake-analyst`, `intake-sanitizer`, `intake-writer`
   and `intake-reviewer`. `skill-importer` starts them with `intake spawn`,
   always with `--exact`, and each one gets a row in the ledger run. Each
@@ -434,6 +435,10 @@ installs only what passes 2 gates.
 ### Clean-room intake: comment-pruning
 
 `comment-remover` carries the clean-room skill `comment-pruning`. The skill was imported with `skill-intake` (see [skills/README.md](../skills/README.md)).
+
+### Clean-room intake: decision-options
+
+Both orchestrators and `staff-engineer` name the clean-room skill `decision-options` under `available_skills`, so each loads it on demand. The skill was imported with `skill-intake` (see [skills/README.md](../skills/README.md)).
 
 ## `horch agent-list`: which harnesses can this machine run
 

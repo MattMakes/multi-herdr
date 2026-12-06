@@ -12,6 +12,33 @@
   UE lead seats can load the 3 skills, and the orchestrator spawns
   `database-dojo` before a task that makes or reshapes a data model.
 
+## v0.5.12 - 2026-12-06
+
+- New clean-room skill `decision-options`, named by both orchestrators and `staff-engineer`. Imported with `skill-intake` from https://github.com/kentcdodds/kcd-skills (MIT); specs in `docs/cleanroom/decision-options/`.
+- The orchestrator asks 1 question at the start of a session: grill a
+  document, a spec or an idea; do a retro of a recent run; get ideas for
+  what to do next; or something else. It does not ask on a respawn, when a
+  run has open tasks, or when the first message names the work.
+- New skill `grill`, named by both orchestrators. It interviews the operator
+  1 decision at a time, each with a recommended answer, and writes the
+  settled decisions to `ai_docs/plans/<slug>/brief.md`. It is the new first
+  step of "From a rough idea to tickets"; the spec writer does not reopen a
+  decision the brief records.
+- New skill `retro`, named by `staff-engineer`. It reads what the task ledger
+  recorded for a run and what the workers reported, and writes
+  `ai_docs/reflections/<run>/retro.md`: findings, most severe first, each
+  with 1 proposal. An approved friction proposal becomes a GitHub issue with
+  the label `friction`.
+- A worker records durable friction when it hits it:
+  `horch note "FRICTION <blocker|major|minor>: ..."`.
+- The teammate key `hidden: true` is now `offered: false`. A teammate file
+  that still says `hidden` fails to load with a message that names the new
+  key. `horch route` gives the reason `not_offered` in place of `hidden`,
+  and `horch teammates` prints "not offered".
+- `skill-intake`: the install mapping accepts a teammate that exists, offered
+  or not, so an imported skill can go to an orchestrator. It refuses the intake roles
+  and a teammate with no file, and each message gives the reason.
+
 ## v0.5.11 - 2026-12-05
 
 - Fix: a spawned worker gets its persona. `horch spawn` puts the resolved

@@ -47,8 +47,8 @@ pub struct Teammate {
     pub brief_description: String,
     #[serde(default)]
     pub generic: bool,
-    #[serde(default)]
-    pub hidden: bool,
+    #[serde(default = "yes")]
+    pub offered: bool,
     #[serde(default)]
     pub base: Option<String>,
     pub agent: HarnessKind,
@@ -142,7 +142,7 @@ impl Default for Teammate {
             name: String::new(),
             brief_description: String::new(),
             generic: false,
-            hidden: false,
+            offered: true,
             base: None,
             agent: HarnessKind::Claude,
             model: None,

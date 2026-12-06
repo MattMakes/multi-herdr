@@ -1,0 +1,44 @@
+# workspace
+
+## Purpose
+
+The `PaneHost` handle that hides the 2 pane hosts (`herdr`, and `hc` with `herdr-app`), the bounded runner for their CLI calls, and where panes go: spawn placement, layout, tiling and balancing.
+
+## Ownership
+
+- `host.rs`: `PaneHost`
+- `herdr.rs`, `hc.rs`, `client.rs`: the 2 host clients
+- `exec.rs`: the bounded CLI command runner
+- `paneshell.rs`: the command line a pane runs
+- `place.rs`, `layout.rs`, `tile.rs`, `arrange.rs`, `balance.rs`: placement and layout
+- The spec is `docs/specs/pane-host.md`. The herdr CLI reference is `herdr-docs/cli-reference.md`
+
+## Local Contracts
+
+- Both pane hosts sit behind one `PaneHost` handle. A new operation must work on both ([ADR 0003](../../../../docs/adr/0003-two-pane-hosts-behind-one-handle.md)). `crates/horch-e2e/tests/pane_host_contract.rs` runs 1 contract suite against `fake-herdr` and against `fake-hc` with `fake-herdr-app`
+- A herdr or hc call runs in a contained process tree, so no descendant outlives the call ([ADR 0110](../../../../docs/adr/0110-herdr-and-hc-calls-run-in-a-contained-process-tree.md))
+- A value reaches a herdr pane explicitly, never through an inherited environment. A pane does not inherit the environment of the `horch` that split it ([ADR 0014](../../../../docs/adr/0014-values-reach-a-herdr-pane-explicitly-not-through-inherited-environment.md))
+- A pane command line drops `FORBIDDEN_ENV` before it runs ([ADR 0114](../../../../docs/adr/0114-pane-command-lines-drop-forbidden-env-before-they-run.md))
+- Text reaches a running agent only through `herdr agent prompt` ([ADR 0117](../../../../docs/adr/0117-text-reaches-a-running-agent-only-through-herdr-agent-prompt.md))
+- The herdr wrapper targets herdr 0.6.1. Only tiling needs 0.8.2 ([ADR 0118](../../../../docs/adr/0118-the-herdr-wrapper-targets-herdr-0-6-1-and-tiling-needs-0-8-2.md))
+- A pane is closed by its public herdr id ([ADR 0045](../../../../docs/adr/0045-panes-are-closed-by-their-public-herdr-id.md))
+- An hc call strips terminal identity and never starts a core ([ADR 0109](../../../../docs/adr/0109-hc-calls-strip-terminal-identity-and-never-start-a-core.md))
+- Focus moves only by neighbour steps. Rearranging checks for a zoomed tab first. A resize loop re-plans from herdr's reply after every resize ([ADR 0111](../../../../docs/adr/0111-herdr-focus-moves-only-by-neighbour-steps.md), [ADR 0115](../../../../docs/adr/0115-rearranging-panes-checks-for-a-zoomed-tab-first.md), [ADR 0116](../../../../docs/adr/0116-resize-loops-re-plan-from-herdrs-reply-after-every-resize.md))
+- Tiling restores the operator's view ([ADR 0119](../../../../docs/adr/0119-tiling-restores-the-view-by-following-the-focused-pane.md))
+
+The "Workspace and pane layout" section of `docs/adr/README.md` lists the other decisions (0108 to 0120).
+
+## Work Guidance
+
+- Check a herdr command against `herdr-docs/` before you call it
+- After a herdr upgrade, run the smoke checks. They spend no tokens
+
+## Verification
+
+- `cargo test -p horch-core --test r_workspace_arrange`
+- After `cargo build --workspace --bins`: `cargo test -p horch-e2e --test pane_host_contract`
+- With a herdr server: `horch smoke messaging`, `horch smoke fleet`, `horch smoke tile`
+
+## Child KEYS Index
+
+- None

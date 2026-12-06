@@ -69,9 +69,9 @@ In the steps, `<name>` is the teammate id, for example `design-critic`.
      for an `agent: claude` teammate whose `base` is `fleet-worker` or
      `report-worker`. Its `allowed_tools` must equal those of `sonnet`.
    Check: `cargo test -p horch-core --test baseline_oracles`,
-   `cargo test -p horch-core --test skills_catalog`,
+   `cargo test -p horch-core --test all skills_catalog::`,
    `cargo test -p horch-core roster::`,
-   `cargo test -p horch-e2e --test fleet18_brief_worktree`.
+   `cargo test -p horch-e2e --test all fleet18_brief_worktree::`.
 6. Add the teammate to the team tables in `teammates/README.md` and, for a
    commonly used role, to the teammate table in `README.md`. If the
    orchestrator needs to know when to use it beyond the `brief_description`,

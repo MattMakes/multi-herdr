@@ -764,7 +764,9 @@ pathspec commit plus push, and `cleanup` is `not_applicable`.
 
 ### 5.5a Ideas become queued tasks
 
-1. The operator and the orchestrator discuss an idea until it is vetted.
+1. The operator and the orchestrator discuss an idea until it is vetted. The
+   orchestrator runs the `grill` skill: it asks 1 decision at a time and
+   writes the settled decisions to `ai_docs/plans/<slug>/brief.md`.
 2. The orchestrator writes the brief and queues a spec-writer task, then a
    ticket-writer task, through the ledger like any other work.
 3. The spec is `docs/specs/<slug>.md`; the tickets and `MAP.md` are in

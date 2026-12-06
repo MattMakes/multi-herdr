@@ -183,8 +183,8 @@ part_a() {
   fi
 
   # ---- A4 Codex limit ----------------------------------------------------------
-  local argv; argv=$(cargo test -q -p horch-core --test context_launch \
-      ctx_05_codex_fleet_limit_flag_only_without_operator_value -- --nocapture 2>/dev/null \
+  local argv; argv=$(cargo test -q -p horch-core --test all \
+      context_launch::ctx_05_codex_fleet_limit_flag_only_without_operator_value -- --nocapture 2>/dev/null \
     | grep -m1 'codex-sol argv' || true)
   local solrow; solrow=$(awk 'NR > 1 && $1 == "codex-sol"' "$S/windows.txt")
   local sset ssrc; read -r _ _ _ sset ssrc _ <<<"$solrow"

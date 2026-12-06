@@ -31,7 +31,7 @@ fn harness(label: &str) -> Harness {
     std::fs::create_dir_all(&teammates).unwrap();
     for (name, extra) in [("boxed", "sandbox: {}\n"), ("open", "")] {
         let body = format!(
-            "---\nname: {name}\nbrief_description: Test-only {name}.\nhidden: true\n\
+            "---\nname: {name}\nbrief_description: Test-only {name}.\noffered: false\n\
              base: fleet-worker\nagent: claude\nmodel: opus\n{extra}---\nTest-only teammate.\n"
         );
         std::fs::write(teammates.join(format!("{name}.md")), body).unwrap();

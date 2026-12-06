@@ -1,4 +1,4 @@
-mod i308_support;
+use crate::i308_support;
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;

@@ -1,0 +1,140 @@
+2026-12-04 14:01	clean_build_ws	rc=0	load_before=6.49	load_after=8.28	29.60
+2026-12-04 14:01	clean_test_norun	rc=0	load_before=8.28	load_after=10.08	33.34
+2026-12-04 14:02	incr_test_norun_1	rc=0	load_before=9.79	load_after=30.79	19.42
+2026-12-04 14:02	incr_test_norun_2	rc=0	load_before=30.79	load_after=39.91	17.87
+2026-12-04 14:03	incr_build_horch_1	rc=0	load_before=39.91	load_after=30.47	19.72
+2026-12-04 14:03	incr_build_horch_2	rc=0	load_before=30.47	load_after=28.43	3.41
+2026-12-04 14:03	clean_release_horch	rc=0	load_before=24.90	load_after=18.82	41.20
+2026-12-04 14:04	timings_build	rc=0	load_before=15.87	load_after=16.06	27.51
+2026-12-04 14:05	timings_test	rc=0	load_before=15.57	load_after=23.93	35.57
+2026-12-04 14:06	incr_test_timings	rc=0	load_before=16.70	load_after=29.23	16.95
+2026-12-04 14:07	link_clean_test	rc=0	load_before=25.35	load_after=26.68	37.97
+2026-12-04 14:07	link_incr_test	rc=0	load_before=21.12	load_after=25.22	19.44
+2026-12-04 14:08	base_clean_test	rc=0	load_before=17.02	load_after=21.02	35.68
+2026-12-04 14:09	base_incr_test_1	rc=0	load_before=21.02	load_after=29.42	16.30
+2026-12-04 14:09	base_incr_test_2	rc=0	load_before=29.42	load_after=35.46	14.84
+base target_kb 6047536
+2026-12-04 14:10	dbg_lto_clean_test	rc=0	load_before=27.61	load_after=32.00	31.51
+2026-12-04 14:10	dbg_lto_incr_test_1	rc=0	load_before=32.00	load_after=33.58	15.29
+2026-12-04 14:10	dbg_lto_incr_test_2	rc=0	load_before=33.58	load_after=28.86	15.04
+dbg_lto target_kb 5383320
+2026-12-04 14:11	dbg0_clean_test	rc=0	load_before=22.74	load_after=31.50	33.43
+2026-12-04 14:11	dbg0_incr_test_1	rc=0	load_before=31.50	load_after=41.99	21.23
+2026-12-04 14:12	dbg0_incr_test_2	rc=0	load_before=41.99	load_after=54.21	18.62
+dbg0 target_kb 4707592
+2026-12-04 14:12	depdbg0_clean_test	rc=0	load_before=50.43	load_after=37.75	36.01
+2026-12-04 14:13	depdbg0_incr_test_1	rc=0	load_before=37.75	load_after=38.48	20.99
+2026-12-04 14:13	depdbg0_incr_test_2	rc=0	load_before=38.48	load_after=40.29	20.04
+depdbg0 target_kb 5612104
+2026-12-04 14:14	base2_clean_test	rc=0	load_before=28.71	load_after=29.10	wall=36.21	user=247.00	sys=102.64
+2026-12-04 14:14	base2_incr_test_1	rc=0	load_before=29.10	load_after=30.07	wall=16.97	user=48.81	sys=273.33
+2026-12-04 14:15	base2_incr_test_2	rc=0	load_before=30.07	load_after=32.27	wall=17.71	user=48.99	sys=249.33
+base2 target_kb 6063160
+2026-12-04 14:16	noincr_clean_test	rc=0	load_before=25.42	load_after=24.85	wall=29.82	user=217.24	sys=67.33
+2026-12-04 14:16	noincr_incr_test_1	rc=0	load_before=24.85	load_after=21.50	wall=18.84	user=106.85	sys=32.29
+2026-12-04 14:16	noincr_incr_test_2	rc=0	load_before=21.50	load_after=22.21	wall=20.43	user=107.69	sys=37.69
+noincr target_kb 3736068
+2026-12-04 14:17	testnoincr_clean_test	rc=0	load_before=17.97	load_after=25.23	wall=28.58	user=215.65	sys=64.53
+2026-12-04 14:17	testnoincr_incr_test_1	rc=0	load_before=25.23	load_after=20.50	wall=19.16	user=107.30	sys=33.91
+2026-12-04 14:18	testnoincr_incr_test_2	rc=0	load_before=20.50	load_after=17.64	wall=19.30	user=107.63	sys=34.26
+testnoincr target_kb 3736068
+2026-12-04 14:18	cgu16_clean_test	rc=0	load_before=16.95	load_after=21.16	wall=34.30	user=238.27	sys=72.21
+2026-12-04 14:18	cgu16_incr_test_1	rc=0	load_before=21.16	load_after=26.25	wall=8.50	user=46.56	sys=61.42
+2026-12-04 14:19	cgu16_incr_test_2	rc=0	load_before=26.25	load_after=34.18	wall=8.32	user=47.49	sys=74.25
+cgu16 target_kb 5888100
+2026-12-04 14:19	cgu4_clean_test	rc=0	load_before=30.84	load_after=23.98	wall=36.88	user=230.01	sys=69.52
+2026-12-04 14:19	cgu4_incr_test_1	rc=0	load_before=23.98	load_after=23.10	wall=7.43	user=42.82	sys=36.32
+2026-12-04 14:20	cgu4_incr_test_2	rc=0	load_before=23.10	load_after=31.01	wall=6.48	user=43.62	sys=45.78
+cgu4 target_kb 5711444
+2026-12-04 14:20	cgu64_clean_test	rc=0	load_before=31.01	load_after=35.48	wall=32.19	user=255.89	sys=95.81
+2026-12-04 14:20	cgu64_incr_test_1	rc=0	load_before=35.48	load_after=35.62	wall=14.12	user=49.21	sys=207.29
+2026-12-04 14:21	cgu64_incr_test_2	rc=0	load_before=35.62	load_after=42.90	wall=13.40	user=49.66	sys=194.68
+cgu64 target_kb 6138632
+2026-12-04 14:22	base_clean_build_ws	rc=0	load_before=27.87	load_after=27.12	wall=26.53	user=125.67	sys=32.66
+2026-12-04 14:22	base_warm_test	rc=0	load_before=27.12	load_after=27.14	wall=24.70	user=119.78	sys=78.30
+2026-12-04 14:22	base_real_test_1	rc=0	load_before=27.14	load_after=34.84	wall=16.68	user=53.38	sys=271.56
+2026-12-04 14:23	base_real_test_2	rc=0	load_before=34.84	load_after=32.04	wall=16.96	user=50.79	sys=274.10
+2026-12-04 14:23	base_real_build_horch_1	rc=0	load_before=32.04	load_after=25.12	wall=16.94	user=35.88	sys=6.88
+2026-12-04 14:23	base_real_build_horch_2	rc=0	load_before=25.12	load_after=25.12	wall=3.12	user=2.72	sys=8.48
+2026-12-04 14:23	cgu16_clean_build_ws	rc=0	load_before=21.37	load_after=19.44	wall=23.85	user=122.55	sys=26.28
+2026-12-04 14:24	cgu16_warm_test	rc=0	load_before=19.44	load_after=20.71	wall=22.69	user=107.37	sys=41.79
+2026-12-04 14:24	cgu16_real_test_1	rc=0	load_before=20.71	load_after=21.21	wall=12.54	user=71.39	sys=59.91
+2026-12-04 14:24	cgu16_real_test_2	rc=0	load_before=21.21	load_after=24.04	wall=8.67	user=49.05	sys=64.31
+2026-12-04 14:24	cgu16_real_build_horch_1	rc=0	load_before=24.04	load_after=23.33	wall=17.96	user=35.45	sys=4.44
+2026-12-04 14:25	cgu16_real_build_horch_2	rc=0	load_before=23.33	load_after=24.74	wall=3.39	user=3.42	sys=1.22
+2026-12-04 14:25	cgu4_clean_build_ws	rc=0	load_before=24.03	load_after=27.15	wall=27.31	user=118.50	sys=26.10
+2026-12-04 14:26	cgu4_warm_test	rc=0	load_before=27.15	load_after=23.67	wall=23.14	user=99.92	sys=36.55
+2026-12-04 14:26	cgu4_real_test_1	rc=0	load_before=23.67	load_after=20.80	wall=13.48	user=74.28	sys=39.38
+2026-12-04 14:26	cgu4_real_test_2	rc=0	load_before=20.80	load_after=19.00	wall=9.80	user=51.07	sys=39.09
+2026-12-04 14:27	cgu4_real_build_horch_1	rc=0	load_before=19.00	load_after=17.03	wall=18.74	user=34.46	sys=4.02
+2026-12-04 14:27	cgu4_real_build_horch_2	rc=0	load_before=17.03	load_after=16.47	wall=4.95	user=4.92	sys=1.10
+2026-12-04 14:30	merged_clean_test	rc=0	load_before=9.38	load_after=14.29	wall=27.49	user=186.30	sys=49.33
+2026-12-04 14:30	merged_incr_test_1	rc=0	load_before=14.29	load_after=15.95	wall=5.77	user=15.07	sys=57.92
+2026-12-04 14:30	merged_incr_test_2	rc=0	load_before=15.95	load_after=21.08	wall=5.77	user=15.37	sys=64.34
+merged target_kb 4719532
+2026-12-04 14:31	merged_cgu16_clean_test	rc=0	load_before=21.08	load_after=16.35	wall=27.68	user=184.01	sys=41.06
+2026-12-04 14:31	merged_cgu16_incr_test_1	rc=0	load_before=16.35	load_after=15.36	wall=4.33	user=14.85	sys=17.69
+2026-12-04 14:31	merged_cgu16_incr_test_2	rc=0	load_before=15.36	load_after=14.93	wall=3.67	user=15.14	sys=18.12
+merged_cgu16 target_kb 4621872
+2026-12-04 14:31	merged_clean_build_ws	rc=0	load_before=14.05	load_after=12.73	wall=23.22	user=118.97	sys=28.91
+2026-12-04 14:32	merged_warm_test	rc=0	load_before=12.73	load_after=11.27	wall=17.40	user=66.55	sys=27.65
+2026-12-04 14:32	merged_real_test_1	rc=0	load_before=11.27	load_after=11.33	wall=6.13	user=18.69	sys=54.35
+2026-12-04 14:32	merged_real_test_2	rc=0	load_before=11.33	load_after=13.48	wall=5.69	user=15.82	sys=58.27
+2026-12-04 14:32	merged_real_build_horch_1	rc=0	load_before=13.48	load_after=12.95	wall=16.81	user=35.79	sys=6.04
+2026-12-04 14:32	merged_real_build_horch_2	rc=0	load_before=12.95	load_after=12.32	wall=3.26	user=2.78	sys=9.14
+2026-12-04 14:33	merged_cgu16_clean_build_ws	rc=0	load_before=12.32	load_after=11.42	wall=23.92	user=121.27	sys=26.77
+2026-12-04 14:33	merged_cgu16_warm_test	rc=0	load_before=11.42	load_after=11.12	wall=17.59	user=63.81	sys=19.45
+2026-12-04 14:33	merged_cgu16_real_test_1	rc=0	load_before=11.12	load_after=11.19	wall=8.89	user=36.78	sys=16.63
+2026-12-04 14:33	merged_cgu16_real_test_2	rc=0	load_before=11.19	load_after=10.77	wall=4.28	user=17.36	sys=15.87
+2026-12-04 14:33	merged_cgu16_real_build_horch_1	rc=0	load_before=10.77	load_after=9.50	wall=16.51	user=34.01	sys=4.12
+2026-12-04 14:34	merged_cgu16_real_build_horch_2	rc=0	load_before=9.50	load_after=9.50	wall=3.04	user=3.19	sys=1.08
+2026-12-04 14:35	base3_clean_test	rc=0	load_before=7.95	load_after=15.66	wall=29.63	user=239.34	sys=95.22
+2026-12-04 14:35	base3_incr_test_1	rc=0	load_before=15.66	load_after=24.91	wall=16.00	user=48.89	sys=278.29
+2026-12-04 14:35	base3_incr_test_2	rc=0	load_before=24.91	load_after=26.37	wall=17.05	user=50.33	sys=303.05
+base3 target_kb 6075848
+2026-12-04 14:36	base3_clean_build_ws	rc=0	load_before=24.90	load_after=21.15	wall=25.20	user=119.78	sys=29.28
+2026-12-04 14:36	base3_warm_test	rc=0	load_before=21.15	load_after=19.30	wall=22.78	user=117.57	sys=73.81
+2026-12-04 14:37	base3_real_test_1	rc=0	load_before=19.30	load_after=28.03	wall=16.42	user=53.44	sys=263.38
+2026-12-04 14:37	base3_real_test_2	rc=0	load_before=28.03	load_after=27.48	wall=17.16	user=52.50	sys=278.82
+2026-12-04 14:37	base3_real_build_horch_1	rc=0	load_before=27.48	load_after=23.73	wall=18.16	user=36.40	sys=7.80
+2026-12-04 14:37	base3_real_build_horch_2	rc=0	load_before=23.73	load_after=23.51	wall=3.37	user=2.85	sys=10.01
+2026-12-04 14:39	cgu16_lto_clean_test	rc=0	load_before=10.69	load_after=19.55	wall=27.09	user=207.12	sys=62.12
+2026-12-04 14:39	cgu16_lto_incr_test_1	rc=0	load_before=19.55	load_after=18.28	wall=7.18	user=45.74	sys=57.14
+2026-12-04 14:39	cgu16_lto_incr_test_2	rc=0	load_before=18.28	load_after=27.06	wall=6.88	user=46.81	sys=68.66
+cgu16_lto target_kb 5327608
+2026-12-04 14:40	sdi_off_clean_test	rc=0	load_before=27.06	load_after=26.50	wall=32.64	user=238.38	sys=93.86
+2026-12-04 14:40	sdi_off_incr_test_1	rc=0	load_before=26.50	load_after=30.61	wall=17.08	user=48.25	sys=317.72
+2026-12-04 14:41	sdi_off_incr_test_2	rc=0	load_before=30.61	load_after=44.68	wall=18.27	user=49.10	sys=353.91
+sdi_off target_kb 5866544
+2026-12-04 14:41	depopt1_clean_test	rc=0	load_before=41.34	load_after=39.15	wall=42.68	user=449.28	sys=109.78
+2026-12-04 14:42	depopt1_incr_test_1	rc=0	load_before=39.15	load_after=40.43	wall=16.37	user=47.30	sys=283.47
+2026-12-04 14:42	depopt1_incr_test_2	rc=0	load_before=40.43	load_after=37.73	wall=18.65	user=49.34	sys=299.70
+depopt1 target_kb 5928484
+2026-12-04 14:43	run_corelib_depopt1_1	rc=0	load_before=21.32	load_after=17.86	wall=21.00	user=17.79	sys=122.31
+2026-12-04 14:44	run_corelib_base_1	rc=0	load_before=17.86	load_after=17.23	wall=19.06	user=24.54	sys=148.72
+2026-12-04 14:44	run_corelib_depopt1_2	rc=0	load_before=17.23	load_after=17.00	wall=17.49	user=17.71	sys=124.85
+2026-12-04 14:44	run_corelib_base_2	rc=0	load_before=17.00	load_after=16.02	wall=18.41	user=24.70	sys=152.03
+2026-12-04 14:47	rel_base	rc=0	load_before=7.08	load_after=11.19	wall=38.28	user=163.01	sys=14.18
+rel_base size_bytes 32400880
+2026-12-04 14:48	rel_thin	rc=0	load_before=11.19	load_after=15.95	wall=37.44	user=177.25	sys=16.34
+rel_thin size_bytes 32587792
+2026-12-04 14:50	rel_fat_cgu1	rc=0	load_before=15.95	load_after=12.02	wall=118.38	user=160.19	sys=12.45
+rel_fat_cgu1 size_bytes 30424288
+2026-12-04 14:51	ci_base_1	rc=0	load_before=17.95	load_after=18.42	wall=18.93	user=121.06	sys=39.42
+2026-12-04 14:52	ci_base_2	rc=0	load_before=18.42	load_after=20.80	wall=19.26	user=120.70	sys=38.46
+2026-12-04 14:52	ci_dbg0_1	rc=0	load_before=21.64	load_after=25.56	wall=16.37	user=104.30	sys=40.44
+2026-12-04 14:53	ci_dbg0_2	rc=0	load_before=25.56	load_after=34.38	wall=16.39	user=104.62	sys=41.22
+2026-12-04 14:53	ci_lto_1	rc=0	load_before=38.65	load_after=32.73	wall=18.25	user=108.42	sys=40.16
+2026-12-04 14:54	ci_lto_2	rc=0	load_before=32.73	load_after=35.87	wall=17.69	user=108.11	sys=39.77
+2026-12-04 14:54	ci_merged_1	rc=0	load_before=30.72	load_after=28.00	wall=17.08	user=85.91	sys=21.42
+2026-12-04 14:55	ci_merged_2	rc=0	load_before=28.00	load_after=24.08	wall=17.58	user=86.43	sys=20.35
+2026-12-04 14:55	ci_merged_dbg0_1	rc=0	load_before=21.90	load_after=19.45	wall=13.79	user=68.16	sys=20.44
+2026-12-04 14:55	ci_merged_dbg0_2	rc=0	load_before=19.45	load_after=19.24	wall=13.62	user=67.62	sys=19.35
+2026-12-04 14:56	cgu16_deplto_clean_test	rc=0	load_before=15.36	load_after=24.30	wall=32.13	user=228.38	sys=66.75
+2026-12-04 14:56	cgu16_deplto_incr_test_1	rc=0	load_before=24.30	load_after=27.03	wall=8.02	user=47.19	sys=58.99
+2026-12-04 14:56	cgu16_deplto_incr_test_2	rc=0	load_before=27.03	load_after=24.67	wall=8.28	user=46.99	sys=69.78
+cgu16_deplto target_kb 5805512
+2026-12-04 14:57	cgu16_b_clean_test	rc=0	load_before=24.67	load_after=32.63	wall=32.87	user=231.82	sys=68.96
+2026-12-04 14:57	cgu16_b_incr_test_1	rc=0	load_before=32.63	load_after=36.74	wall=7.23	user=46.84	sys=56.41
+2026-12-04 14:57	cgu16_b_incr_test_2	rc=0	load_before=36.74	load_after=40.74	wall=7.35	user=47.52	sys=65.07
+cgu16_b target_kb 5871036

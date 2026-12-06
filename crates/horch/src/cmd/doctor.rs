@@ -1677,7 +1677,7 @@ mod tests {
             .collect();
         for seat in seats {
             r.insert_for_test(Teammate {
-                hidden: true,
+                offered: false,
                 ..seat
             });
         }

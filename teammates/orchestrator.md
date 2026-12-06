@@ -1,7 +1,7 @@
 ---
 name: orchestrator
 brief_description: The fleet orchestrator, Claude flavor. Never spawned as a worker; started by `horch fleet`.
-hidden: true
+offered: false
 base: fleet-orchestrator
 agent: claude
 phase: plan
@@ -12,8 +12,8 @@ phase: plan
 # make-videos plans a game's devblog video series from its git history and
 # sends the approved scripts through the video pipeline. Both orchestrators
 # name it; it belongs to no phase.
-skills: [orchestrate, ship-run]
-available_skills: [game-overhaul-brief, make-videos, skill-creator]
+skills: [orchestrate, ship-run, grill]
+available_skills: [decision-options, game-overhaul-brief, make-videos, skill-creator]
 model: fable
 effort: medium
 compact_window: 300000

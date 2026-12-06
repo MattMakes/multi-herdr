@@ -1,7 +1,7 @@
 ---
 name: orchestration-orchestrator
 brief_description: Orchestrator for the fixed 5-pane `horch orchestration` recipe. No ledger, no spawning.
-hidden: true
+offered: false
 agent: claude
 phase: plan
 model: fable
