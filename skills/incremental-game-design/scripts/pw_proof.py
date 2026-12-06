@@ -14,6 +14,7 @@ Exit code: 0 when the sheet is ready, 1 when it is not ready, 2 for a usage erro
 """
 import argparse
 import collections
+import contextlib
 import copy
 import itertools
 import json
@@ -100,7 +101,7 @@ PATTERN_ROWS = (
     ("PC6", "purchase rate", "The purchases of the active player in each minute stay at or below the purchase rate "
                              "target; the automation of the model (S24 auto-buy) takes the rest"),
 )
-PURCHASE_RATE_MAX = 30
+PURCHASE_RATE_MAX = pw_players.PURCHASE_RATE_MAX
 RATE_MARGIN = 0.2
 
 OBLIGATIONS = (
@@ -129,6 +130,7 @@ INPUT_TEXT = {
     "c": "c (the reset divisor)", "sigma": "sigma (the session length of the model)",
     "T_X": "T_X (the run length: it needs A and sigma)", "f_open": "f_open (the open income share)",
     "f_closed": "f_closed (the closed income share)", "kappa": "kappa (it needs T_X and f)",
+    "kappa_overflow": "kappa (alpha (V / T_X)^(alpha - 1) overflows: T_X is far too short for the visit V)",
     "w": "w (the wall ratio of the axis)", "N": "N (the axis count)", "H": "H (game.targets.length_hours)",
     "I0": "I_0 (the base income)", "a1": "a_1 (the first cost)", "u_model": "u (the unlock rate: it needs T_X)",
     "tools": "the presence tools of the game",
@@ -152,7 +154,7 @@ def mid(band):
 
 
 def missing(x, keys):
-    return [k for k in keys if x.get(k) is None]
+    return [k + "_overflow" if x.get(k + "_overflow") else k for k in keys if x.get(k) is None]
 
 
 def part(value, num=None, ok=None, limit="", fix="", reason=""):
@@ -556,15 +558,21 @@ def run_length(x):
     x["T_X"] = x["X_e"] ** (1.0 / x["s"]) * (x["c"] / x["A"]) ** (1.0 / x["alpha"]) / x.get("K_q", 1.0)
 
 
+def idle_shape(x):
+    ratio, power = x["V"] / x["T_X"], x["alpha"] - 1.0
+    with contextlib.suppress(OverflowError):
+        return x["alpha"] * ratio**power
+    return None
+
+
 def idle_terms(x):
-    x["kappa"] = x["kappa_closed"] = None
+    x["kappa"] = x["kappa_closed"] = x["kappa_overflow"] = None
     if missing(x, ("T_X", "f_open", "f_closed", "alpha")) or x.get("V") is None:
         return
-    try:
-        shape = x["alpha"] * (x["V"] / x["T_X"]) ** (x["alpha"] - 1.0)
-    except OverflowError:
-        return
-    x["kappa"], x["kappa_closed"] = x["f_open"] * shape, x["f_closed"] * shape
+    shape = idle_shape(x)
+    x["kappa_overflow"] = shape is None
+    if shape is not None:
+        x["kappa"], x["kappa_closed"] = x["f_open"] * shape, x["f_closed"] * shape
 
 
 def unlock_rate(x):

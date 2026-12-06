@@ -39,11 +39,8 @@ def lull_formula(gap, before):
 
 def fin(x):
     """A number that a cell can hold, or None."""
-    if x is None or isinstance(x, str):
-        return x
-    if x != x or x in (INF, -INF):
-        return None
-    return min(x, 1e300)
+    passes = x is None or isinstance(x, str)
+    return x if passes else min(x, 1e300) if math.isfinite(x) else None
 
 
 FONTS = dict(F=dict(name="Arial", size=10), B=dict(name="Arial", size=10, bold=True),
@@ -302,7 +299,7 @@ DASH_INTRO_TAIL = ("'At build' = the value of the script run: it needs no "
                    "recalculation. 'Live' = a formula that follows the yellow cells on Params; the two can differ "
                    "after an edit. Bands are starting values: change the blue cells for your game.")
 DASH_NEVER = 'IFERROR(INDEX({0},MATCH("{1}",{2},0)),"never")'
-DASH_LULLS_LIVE = '=COUNTIF({lull},"LULL")+IF(' + lull_formula("C14", "C13") + '="LULL",1,0)'
+DASH_FIRST_ROW = 5
 DASH_TARGET_LIVE = (f'=IFERROR(IF({PR["end"]}<{{m}},"n/a",ROUNDDOWN(LN(1+{{m}}*({PR["stretch"]}-1)/{PR["g0"]})/'
                     f'LN({PR["stretch"]}),0)-COUNTIFS({{tC}},"<="&{{m}},{{tN}},1)),"n/a")')
 DASH_TARGET_READ = ("Ideal beats by this hour (Target sheet inputs on Params) minus actual beats. Above 0 = late. "
@@ -1857,17 +1854,25 @@ def status(v, lo, hi):
 def sheet_dashboard(bk):
     ws = bk.wb.create_sheet("Dashboard", 0)
     dash_header(bk, ws)
-    ind = dash_indicators(bk)
-    bk.dash_rows = {}
-    for i, row in enumerate(ind, 5):
-        dash_row(bk, ws, i, row)
-    last = 4 + len(ind)
-    words = (("OK", bk.GRN), ("LOW", bk.RED), ("HIGH", bk.RED), ("CHECK", bk.YEL))
-    for word, fill in words:
-        add_rule(ws, f"G5:G{last}", "CellIsRule", operator="equal", formula=[f'"{word}"'], fill=fill)
+    last = dash_fill(bk, ws, dash_indicators(bk))
+    words = dash_rules(bk, ws, last)
     r = dash_blocks(bk, ws, last + 2)
     pacing_chart(bk, ws, r)
     dash_presence_rows(bk, ws, r + PACING_CHART_ROWS, words)
+
+
+def dash_fill(bk, ws, ind):
+    bk.dash_rows = {}
+    for i, row in enumerate(ind, DASH_FIRST_ROW):
+        dash_row(bk, ws, i, row)
+    return DASH_FIRST_ROW - 1 + len(ind)
+
+
+def dash_rules(bk, ws, last):
+    words = (("OK", bk.GRN), ("LOW", bk.RED), ("HIGH", bk.RED), ("CHECK", bk.YEL))
+    for word, fill in words:
+        add_rule(ws, f"G5:G{last}", "CellIsRule", operator="equal", formula=[f'"{word}"'], fill=fill)
+    return words
 
 
 def dash_header(bk, ws):
@@ -1897,11 +1902,11 @@ def dash_intro(bk):
 
 def dash_indicators(bk):
     """(name, value at build, live formula or None, low, high, format, how to read it)."""
-    ind = (dash_starts(bk) + dash_beats(bk) + dash_gaps(bk) + dash_spread(bk)
-           + [dash_target(bk, h) for h in TARGET_HOURS] + dash_robust(bk) + dash_options(bk) + dash_links(bk)
-           + dash_misses(bk) + dash_runs(bk))
-    assert ind[8][0].startswith("Last beat") and ind[9][0].startswith("Tail gap")
-    return ind
+    head = dash_starts(bk) + dash_beats(bk)
+    last = DASH_FIRST_ROW + len(head)
+    return (head + dash_gaps(bk, f"C{last}", f"C{last + 1}") + dash_spread(bk, f"C{last + 1}")
+            + [dash_target(bk, h) for h in TARGET_HOURS] + dash_robust(bk) + dash_options(bk) + dash_links(bk)
+            + dash_misses(bk) + dash_runs(bk))
 
 
 def dash_starts(bk):
@@ -1912,6 +1917,12 @@ def dash_starts(bk):
         ("Minutes to first purchase", nv(A["first_purchase_minutes"]), "=" + DASH_NEVER.format(tC, "purchase", tF),
          *band(bk, "first_purchase", 0, 1), "0.0",
          "The first decision. Slow starts lose players before the loop shows itself."),
+    ] + dash_firsts(bk)
+
+
+def dash_firsts(bk):
+    A, tC, tF = bk.A, bk.tC, bk.tF
+    return [
         ("Minutes to first new system", nv(A["first_system_unlock_minutes"]),
          "=" + DASH_NEVER.format(tC, "system_unlock", bk.tK), *band(bk, "first_system", 2, 15), "0.0",
          "The first proof that the game is larger than its first screen."),
@@ -1931,6 +1942,12 @@ def dash_beats(bk):
         ("Stacked beats", A["stacked_beats"], f"=SUM({bk.tM})-SUM({tN})", None, None, "0",
          "Beats that land within the merge seconds of another beat. They are lost as separate moments: spread "
          "them out."),
+    ] + dash_beat_rates(bk, hours)
+
+
+def dash_beat_rates(bk, hours):
+    A, tN = bk.A, bk.tN
+    return [
         ("Beats for each hour", A["beats"] / hours, f"=IFERROR(SUM({tN})/({PR['end']}/60),0)",
          *band(bk, "beats_per_hour", 3, 30), "0.0",
          "Low: long empty stretches. High: unlocks arrive faster than a player can absorb them."),
@@ -1940,26 +1957,40 @@ def dash_beats(bk):
     ]
 
 
-def dash_gaps(bk):
+def dash_gaps(bk, last, tail):
     A = bk.A
+    lulls = f'=COUNTIF({tl_range(bk.nT, "lull")},"LULL")+IF({lull_formula(tail, last)}="LULL",1,0)'
     return [
         ("Last beat at (played min)", A["last_beat_minutes"], f"=SUMPRODUCT(MAX({bk.tC}*{bk.tN}))", None, None,
          "0.0", "The start of the last moment."),
-        ("Tail gap (min)", A["tail_gap_minutes"], f"={PR['end']}-C13", None, None, "0.0",
+        ("Tail gap (min)", A["tail_gap_minutes"], f"={PR['end']}-{last}", None, None, "0.0",
          "From the last beat to the end of the simulation. It counts as a gap."),
-        ("Lulls", len(A["lulls"]), DASH_LULLS_LIVE.format(lull=tl_range(bk.nT, "lull")), *band(bk, "lulls", 0, 0),
+        ("Lulls", len(A["lulls"]), lulls, *band(bk, "lulls", 0, 0),
          "0", "Gaps that fail the Params thresholds, with the tail gap. Each one is on the Beats sheet in red."),
     ]
 
 
-def dash_spread(bk):
-    A, P, nS = bk.A, bk.P, bk.nS
-    gap_high = max(P["max_gap_sessions"] * P["session_minutes"], P["late_ratio"] * A["last_beat_minutes"])
+def dash_gap_high(bk):
+    P = bk.P
+    return max(P["max_gap_sessions"] * P["session_minutes"], P["late_ratio"] * bk.A["last_beat_minutes"])
+
+
+def dash_spread(bk, tail):
+    return dash_longest(bk, tail) + dash_ratios(bk)
+
+
+def dash_longest(bk, tail):
     return [
-        ("Longest gap between beats (min)", A["longest_gap_minutes"], f"=MAX(MAX({tl_range(bk.nT, 'gap')}),C14)",
-         0, round(gap_high, 2), "0.0",
+        ("Longest gap between beats (min)", bk.A["longest_gap_minutes"],
+         f"=MAX(MAX({tl_range(bk.nT, 'gap')}),{tail})", 0, round(dash_gap_high(bk), 2), "0.0",
          "The worst wait, with the tail gap. The high band is the lull limit at the last beat (max gap in "
          "sessions, or late lull ratio x time played)."),
+    ]
+
+
+def dash_ratios(bk):
+    A, nS = bk.A, bk.nS
+    return [
         ("Median gap ratio", A["median_gap_ratio"], f"=IFERROR(MEDIAN({tl_range(bk.nT, 'ratio')}),0)",
          *band(bk, "gap_ratio", 0.05, 0.6), "0.00",
          "Gap / time played before it, each moment. A steady value means that waits grow in step with the game. "

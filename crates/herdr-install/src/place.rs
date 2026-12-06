@@ -399,16 +399,25 @@ mod tests {
         assert!(!backup_path(&release).exists(), "backup was renamed back");
     }
 
+    fn set_dir_mtime(dir: &Path, time: std::time::SystemTime) {
+        let mut opts = std::fs::OpenOptions::new();
+        opts.read(true);
+        #[cfg(windows)]
+        opts.write(true);
+        opts.open(dir).unwrap().set_modified(time).unwrap();
+    }
+
     #[test]
     fn prune_keeps_the_current_release_and_the_newest_others() {
         let tmp = tempfile::tempdir().unwrap();
         let releases = tmp.path().to_path_buf();
         let current = releases.join("v3");
-        for name in ["v1", "v2", "v3"] {
+        let epoch = std::time::UNIX_EPOCH;
+        for (name, secs) in [("v3", 3_000), ("v2", 2_000), ("v1", 1_000)] {
             let dir = releases.join(name);
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join("herdr.exe"), name).unwrap();
-            std::thread::sleep(std::time::Duration::from_millis(20));
+            set_dir_mtime(&dir, epoch + std::time::Duration::from_secs(secs));
         }
 
         prune_old_releases(&releases, &current, 1);

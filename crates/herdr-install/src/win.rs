@@ -1,9 +1,8 @@
-#![cfg_attr(not(windows), allow(dead_code))]
-
 use std::path::Path;
 
 use anyhow::Result;
 
+#[cfg(any(windows, test))]
 pub fn prepend_path_entry(current: &str, entry: &str) -> Option<String> {
     let normalize = |s: &str| s.trim().trim_end_matches('\\').to_ascii_lowercase();
     let target = normalize(entry);
@@ -33,6 +32,7 @@ pub fn prepend_path_entry(current: &str, entry: &str) -> Option<String> {
     )
 }
 
+#[cfg(any(windows, test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JunctionAction {
     Create,
@@ -40,6 +40,7 @@ pub enum JunctionAction {
     Refuse,
 }
 
+#[cfg(any(windows, test))]
 pub fn plan_junction(exists: bool, is_link: bool, is_empty_dir: bool) -> JunctionAction {
     match (exists, is_link, is_empty_dir) {
         (false, _, _) => JunctionAction::Create,
@@ -49,6 +50,7 @@ pub fn plan_junction(exists: bool, is_link: bool, is_empty_dir: bool) -> Junctio
     }
 }
 
+#[cfg(any(windows, test))]
 pub fn inspect_junction_target(path: &Path) -> JunctionAction {
     let Ok(meta) = std::fs::symlink_metadata(path) else {
         return JunctionAction::Create;
@@ -68,7 +70,7 @@ fn is_reparse_point(meta: &std::fs::Metadata) -> bool {
     meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
 }
 
-#[cfg(not(windows))]
+#[cfg(all(not(windows), test))]
 fn is_reparse_point(_meta: &std::fs::Metadata) -> bool {
     false
 }
