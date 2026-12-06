@@ -18,6 +18,10 @@
   `struct` or other module code after a function counted as a change to that
   function, and a Python function with a multi-line string ended inside the
   string. The sweep now flags no unchanged function for these changes.
+- Fix: every hark bank sound passes its sfx check. 9 takes that failed are
+  retuned, and 8 sounds that were missing are in the bank:
+  `mallet/pluck`, `whoosh_big/thump_deep` and the 6 `pro_typing_run` sounds.
+  The `launch` kit uses `mallet/pluck` again for its text role.
 
 ## v0.7.1 - 2026-12-06
 

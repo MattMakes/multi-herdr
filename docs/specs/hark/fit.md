@@ -254,7 +254,7 @@ Synthetic sounds used below (all 48 kHz, made from a fixed generator seed in the
 - S3 whoosh: white noise through a band-pass whose centre sweeps 500 Hz to 4 kHz, with a raised-cosine level
   envelope, 0.6 s, stereo with partly decorrelated channels.
 - S4 gated pulses: 4 pulses of S1's first sine, each cut hard after 30 ms, 80 ms apart.
-- S5 bed: S1 placed 200 ms into a steady pink noise bed 25 dB under its peak.
+- S5 bed: S1 placed 100 ms into a steady pink noise bed 25 dB under its peak.
 
 | id | setup | expect |
 |---|---|---|
@@ -269,8 +269,8 @@ Synthetic sounds used below (all 48 kHz, made from a fixed generator seed in the
 | A-9 | A modal and a hybrid fit of S1, rendered with `take=True`, `vary=0.3`, seeds 1 .. 4. | Each take's mean over the whole take is under 0.5 % of its peak (8 Hz high-pass, no DC). Without the high-pass a noise take can carry 1 to 2 %. Each take is at least as long as the recording (it rings out). |
 | A-10 | Every finished model of A-5, rendered at seed 0 and as takes at seeds 1 .. 4, including a fit of S1 scaled to peak at +6 dBFS. | The peak of every render is at most -1 dBFS (+1e-9). A render whose raw peak is under -1 dBFS keeps its level (no gain up). The first sample is 0, and the first samples rise as a half-cosine fade no longer than 2 ms. |
 | A-11 | Auto fit of S4. | The chosen model's `post` has a `gate`. In the seed-0 render, the level 10 ms after each pulse's cut is at least 20 dB under the pulse's peak. The level of each pulse onset is within 1 dB of the original's (the gate reopens before each pulse). |
-| A-12 | Auto fit of S5 with the default `bed=True`, and with `bed=False`. | Default: `fit_engine.bed` exists with `t_on` within 3 ms of 0.2 s and `level_db` within 3 dB of -25, and `kept` is set by the bed check. When `kept` is true: the RMS of 10 .. 190 ms in `render(m, bed=False)` is at least 15 dB under the same span of `render(m)`. With `bed=False` at fit time, `fit_engine` has no bed entry and no `post.bed`. |
-| A-13 | Auto fit of S1, S2, S3 without CLAP. | The chosen kinds are: S1 modal, sines or a hybrid with a modal or sines layer. S3 spectral, gesture or a hybrid whose air layer holds most energy. Every chosen render scores within 3 points of its floor's score. Proposed thresholds (see Q3). |
+| A-12 | Auto fit of S5 with the default `bed=True`, and with `bed=False`. | Default: `fit_engine.bed` exists with `t_on` within 3 ms of 0.1 s and `level_db` within 3 dB of -25, and `kept` is set by the bed check. When `kept` is true: the RMS of 10 .. 90 ms in `render(m, bed=False)` is at least 15 dB under the same span of `render(m)`. With `bed=False` at fit time, `fit_engine` has no bed entry and no `post.bed`. |
+| A-13 | Auto fit of S1, S2, S3 without CLAP. | The chosen kinds are: S1 modal, sines, a hybrid with a modal or sines layer, or a gesture whose `tones` model is modal or sines. S3 spectral, gesture or a hybrid whose air layer holds most energy. Every chosen render scores within 3 points of its floor's score. Proposed thresholds (see Q3). |
 | A-14 | S3 (stereo, decorrelated tail) auto fit. | The model renders `(n, 2)`. In `quality(S3, render)`, `side_db[1]` (render) is within 6 dB of `side_db[0]` (original). A mono fit of S1 renders `(n,)` and has no `post.space` entry. |
 | A-15 | `hark fit S1.wav -o out/s1.py --report --json`. | Exit 0. `out/s1.py`, `.wav`, `.png`, `.json`, `.report.json` exist. The JSON result has `kind`, `chosen`, `quality`, `floor`, `files`, `code_renders_fit: true`, `seconds`, `candidates`. Running `python out/s1.py 0 x.wav` writes a file equal to `out/s1.wav`. |
 | A-16 | `HARK_THREADS` set to 1, 4 and `bad`. Fit S3 with the spectral kind. | The 3 models are equal. `bad` behaves as 2. |

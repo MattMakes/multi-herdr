@@ -131,12 +131,11 @@ def test_sfx_without_subcommand_exits_2(cli, capsys):
     assert "list" in capsys.readouterr().out
 
 
-def test_at_12_kind_filter_shipped(shipped, open_ids):
+def test_at_12_kind_filter_shipped(shipped):
     rows = sfx.sfx_list(kind="whoosh.long")
     cats = {r["category"] for r in rows["sounds"]}
-    want = 15 - len({"whoosh_big/thump_deep"} & open_ids["forge04"])
-    assert len(rows["sounds"]) == want and cats <= {"whoosh_big", "pro_whoosh_big"}
-    assert rows["summary"].startswith(f"{want} sounds")
+    assert len(rows["sounds"]) == 15 and cats <= {"whoosh_big", "pro_whoosh_big"}
+    assert rows["summary"].startswith("15 sounds")
 
 
 def test_at_12_kind_filter_fixture(fixture_bank):

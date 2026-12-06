@@ -233,7 +233,7 @@ Tests with exact numbers use hark renders only. "Median of 8 takes" means seeds 
 9. knock family space. `family_space(wood)` pins mat, f1, bend, body and jit to one-choice lists of the member's values
    and keeps the full ranges of the 24 fine keys.
 10. mallet gate. Member `glock` with jit = 0 and room = 0: M7 = min(2, 0.08478 + 7 x 0.0422 + 0.02, 0.00162 + 7 x 0.5027 + 0.02) =
-    0.39018 s. The level is 40 dB below its peak before 0.5 s.
+    0.40018 s. The level is 40 dB below its peak before 0.5 s.
 11. run frequencies. `run_freqs` with f0 1046.5, scale penta, notes 4, span 2, pattern up gives semitones 0, 4, 9, 14.
     With scale lydian, notes 3, span 2, pattern arc it gives semitones 0, 4, 0.
 12. note names. `note('C5')` = 523.2511 Hz, `note('A4')` = 440, `note('F#4')` = 369.994, `note('Bb3')` = 233.082

@@ -242,7 +242,7 @@
     "gap": 0.08,
     "var": 0.04,
     "dur": 1.5,
-    "swell_db": -42.0,
+    "swell_db": -48.0,
     "swell_len": 0.3
    },
    "rank_score": null,
@@ -286,7 +286,7 @@
     "gap": 0.08,
     "var": 0.04,
     "dur": 1.5,
-    "swell_db": -42.0,
+    "swell_db": -48.0,
     "swell_len": 0.3
    },
    "rank_score": null,
@@ -330,7 +330,7 @@
     "gap": 0.08,
     "var": 0.04,
     "dur": 1.5,
-    "swell_db": -42.0,
+    "swell_db": -48.0,
     "swell_len": 0.3
    },
    "rank_score": null,
@@ -374,7 +374,7 @@
     "gap": 0.08,
     "var": 0.04,
     "dur": 1.5,
-    "swell_db": -42.0,
+    "swell_db": -48.0,
     "swell_len": 0.3
    },
    "rank_score": null,
@@ -418,7 +418,7 @@
     "gap": 0.08,
     "var": 0.04,
     "dur": 1.5,
-    "swell_db": -42.0,
+    "swell_db": -48.0,
     "swell_len": 0.3
    },
    "rank_score": null,
@@ -462,7 +462,7 @@
     "gap": 0.08,
     "var": 0.04,
     "dur": 1.5,
-    "swell_db": -42.0,
+    "swell_db": -48.0,
     "swell_len": 0.3
    },
    "rank_score": null,
