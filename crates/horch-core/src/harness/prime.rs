@@ -208,14 +208,18 @@ impl Daemon {
         }
     }
 
-    fn daemon_pid(&self) -> Option<i32> {
+    fn status_command(&self) -> Command {
         let mut cmd = Command::new(&self.bin);
         cmd.args(["status", "--json"])
             .env("TMPDIR", self.tmpdir())
             .stdin(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());
         crate::runtime::process::scrub_child_env(&mut cmd);
-        let output = cmd.output().ok()?;
+        cmd
+    }
+
+    fn daemon_pid(&self) -> Option<i32> {
+        let output = self.status_command().output().ok()?;
         if !output.status.success() {
             return None;
         }
@@ -983,6 +987,18 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn mut_09_the_prime_status_command_removes_the_anthropic_key() {
+        let tmp = short_tempdir();
+        let daemon = Daemon::install(&tmp.path().join("state"), Path::new("prime-agent")).unwrap();
+        let cmd = daemon.status_command();
+        let removed = cmd
+            .get_envs()
+            .any(|(k, v)| k == "ANTHROPIC_API_KEY" && v.is_none());
+        assert!(removed, "{:?}", cmd.get_envs().collect::<Vec<_>>());
     }
 
     #[cfg(unix)]

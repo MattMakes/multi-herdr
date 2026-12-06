@@ -2626,4 +2626,274 @@ mod tests {
         teammate.persona = "Kept as it is.".into();
         assert_eq!(with_persona(teammate, &roster).persona, "Kept as it is.");
     }
+
+    mod brief_readers {
+        use super::*;
+        use crate::runtime::Backend;
+        use std::cell::RefCell;
+
+        struct WorkerPane {
+            tmp: tempfile::TempDir,
+            project: PathBuf,
+            env: MapEnv,
+        }
+
+        impl WorkerPane {
+            fn new() -> WorkerPane {
+                let tmp = tempfile::tempdir().unwrap();
+                let project = tmp.path().join("project");
+                std::fs::create_dir_all(&project).unwrap();
+                let env = MapEnv::new(tmp.path())
+                    .with(
+                        "HORCH_STATE_DIR",
+                        &tmp.path().join("own-state").to_string_lossy(),
+                    )
+                    .with("PATH", &tmp.path().join("no-bin").to_string_lossy())
+                    .with_exe("/opt/horch/bin/horch");
+                WorkerPane { tmp, project, env }
+            }
+
+            fn path(&self, name: &str) -> PathBuf {
+                self.tmp.path().join(name)
+            }
+
+            fn text(&self, name: &str) -> String {
+                self.path(name).to_string_lossy().into_owned()
+            }
+
+            fn ctx(&self) -> RuntimeContext {
+                RuntimeContext::from_env(&self.env).unwrap()
+            }
+
+            fn brief(&self) -> Brief {
+                let mut brief = report_brief(ReportTarget::Orchestrator);
+                brief.role = "sonnet-1".into();
+                brief.teammate = "sonnet".into();
+                brief.project_dir = self.project.to_string_lossy().into_owned();
+                brief
+            }
+        }
+
+        fn failed<'a>(rows: &[(&'a str, bool)]) -> Vec<&'a str> {
+            rows.iter().filter(|(_, ok)| !ok).map(|(f, _)| *f).collect()
+        }
+
+        #[test]
+        fn mut_02_entering_the_context_applies_each_field_of_the_brief() {
+            let pane = WorkerPane::new();
+            let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
+            let entered = |brief: &Brief| {
+                let mut ctx = pane.ctx();
+                let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", &enter_dir);
+                worker.enter_context(brief).unwrap();
+                let ledger = worker.ledger.clone();
+                drop(worker);
+                (ctx, ledger)
+            };
+            let mut brief = pane.brief();
+            let (plain, plain_ledger) = entered(&brief);
+            brief.state_dir = Some(pane.text("brief-state"));
+            brief.ledger_db = Some(pane.text("brief-ledger.sqlite3"));
+            brief.worker_id = Some("w-9".into());
+            brief.backend = Backend::Hc;
+            brief.claude_bin = Some("/side/claude".into());
+            brief.codex_bin = Some("/side/codex".into());
+            brief.bin_overrides = BinOverrides {
+                pi: Some("/map/pi".into()),
+                ..BinOverrides::default()
+            };
+            let (set, set_ledger) = entered(&brief);
+
+            let state = pane.path("brief-state");
+            let ledger = pane.path("brief-ledger.sqlite3");
+            let rows = [
+                (
+                    "state_dir",
+                    plain.paths.state_root != state && set.paths.state_root == state,
+                ),
+                (
+                    "ledger_db",
+                    plain.paths.ledger_db != ledger && set.paths.ledger_db == ledger,
+                ),
+                (
+                    "worker_id",
+                    plain_ledger.is_none() && set_ledger == Some((ledger.clone(), "w-9".into())),
+                ),
+                (
+                    "backend",
+                    plain.herdr.backend == Backend::Herdr && set.herdr.backend == Backend::Hc,
+                ),
+                (
+                    "claude_bin",
+                    plain.bins.harness.claude != Path::new("/side/claude")
+                        && set.bins.harness.claude == Path::new("/side/claude"),
+                ),
+                (
+                    "codex_bin",
+                    plain.bins.harness.codex != Path::new("/side/codex")
+                        && set.bins.harness.codex == Path::new("/side/codex"),
+                ),
+                (
+                    "bin_overrides",
+                    plain.bins.harness.pi != Path::new("/map/pi")
+                        && set.bins.harness.pi == Path::new("/map/pi"),
+                ),
+            ];
+            let wrong = failed(&rows);
+            assert!(wrong.is_empty(), "not applied from the brief: {wrong:?}");
+        }
+
+        #[test]
+        fn mut_02_the_roster_of_the_worker_comes_from_the_briefs_teammates_dir() {
+            let pane = WorkerPane::new();
+            let dir = pane.path("brief-roster");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("custom-x.md"),
+                "---\nname: custom-x\nbrief_description: From the brief roster\nagent: claude\nmodel: sonnet\n---\nbody\n",
+            )
+            .unwrap();
+            let mut ctx = pane.ctx();
+            let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
+            let worker = PaneWorker::new(&mut ctx, "custom-x-1", &enter_dir);
+            let mut brief = pane.brief();
+            brief.teammate = "custom-x".into();
+
+            let err = worker.load_roster(&brief).err().unwrap();
+            assert!(
+                err.to_string().contains("unknown teammate 'custom-x'"),
+                "{err}"
+            );
+
+            brief.teammates_dir = Some(dir.to_string_lossy().into_owned());
+            let (roster, teammate) = worker.load_roster(&brief).unwrap();
+            assert_eq!(teammate.brief_description, "From the brief roster");
+            assert_eq!(roster.sources, vec![dir]);
+        }
+
+        #[test]
+        fn mut_11_the_resolved_teammate_of_the_brief_wins_over_the_roster_entry() {
+            let pane = WorkerPane::new();
+            let mut ctx = pane.ctx();
+            let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
+            let worker = PaneWorker::new(&mut ctx, "sonnet-1", &enter_dir);
+            let roster_entry = Roster::builtin()
+                .unwrap()
+                .require("sonnet")
+                .unwrap()
+                .clone();
+            let mut resolved = roster_entry.clone();
+            resolved.model = Some("model-from-the-brief".into());
+            resolved.brief_description = "resolved at spawn".into();
+            resolved.spawn_only = vec!["intake-*".into()];
+            assert_ne!(resolved, roster_entry);
+            let mut brief = pane.brief();
+
+            brief.resolved = Some(resolved.clone());
+            let (_, got) = worker.load_roster(&brief).unwrap();
+            assert_eq!(got, resolved, "a brief with a resolved teammate");
+
+            brief.resolved = None;
+            let (_, got) = worker.load_roster(&brief).unwrap();
+            assert_eq!(got, roster_entry, "a brief without one");
+        }
+
+        #[test]
+        fn mut_02_the_worker_enters_the_briefs_workdir() {
+            let pane = WorkerPane::new();
+            let entered: RefCell<Vec<PathBuf>> = RefCell::new(Vec::new());
+            let enter_dir = |dir: &Path| -> Result<()> {
+                entered.borrow_mut().push(dir.to_path_buf());
+                Ok(())
+            };
+            let launched = |brief: &Brief| {
+                entered.borrow_mut().clear();
+                let mut ctx = pane.ctx();
+                let mut worker = PaneWorker::new(&mut ctx, "smoke-1", &enter_dir);
+                worker.mailbox = Some(Mailbox::under(pane.path("mail"), "w9"));
+                worker.path = Some(pane.path("no-bin").into_os_string());
+                let err = worker.launch(brief).err().unwrap();
+                assert!(format!("{err:#}").contains("horch"), "{err:#}");
+                entered.borrow().clone()
+            };
+            let mut brief = pane.brief();
+            brief.resolved = Some(Teammate {
+                name: "smoke".into(),
+                agent: HarnessKind::None,
+                ..Teammate::default()
+            });
+            assert_eq!(launched(&brief), Vec::<PathBuf>::new());
+            brief.workdir = Some(pane.text("wt"));
+            assert_eq!(launched(&brief), vec![pane.path("wt")]);
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn mut_02_only_a_brief_that_reports_to_the_orchestrator_tells_it_of_an_early_exit() {
+            use std::os::unix::fs::PermissionsExt;
+            let pane = WorkerPane::new();
+            let bin = pane.path("bin");
+            std::fs::create_dir_all(&bin).unwrap();
+            let fake = bin.join("horch");
+            std::fs::write(
+                &fake,
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"${0%/*}/calls\"\n",
+            )
+            .unwrap();
+            std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let calls = bin.join("calls");
+            let state = pane.path("brief-state");
+            let project = pane.project.to_string_lossy().into_owned();
+            let enter_dir = |_: &Path| -> Result<()> { Ok(()) };
+            let exited = |report_to: ReportTarget, record_id: &str| {
+                crate::execution::records::SessionLedger::for_project(&state, &project)
+                    .add(crate::execution::records::NewRecord {
+                        record_id,
+                        agent: "claude",
+                        tier: "sonnet",
+                        model: "sonnet",
+                        role: "sonnet-1",
+                        session_id: None,
+                        task: "t",
+                        phase: None,
+                    })
+                    .unwrap();
+                let mut brief = pane.brief();
+                brief.record_id = record_id.into();
+                brief.report_to = report_to;
+                brief.state_dir = Some(state.to_string_lossy().into_owned());
+                let mut ctx = pane.ctx();
+                let mut worker = PaneWorker::new(&mut ctx, "sonnet-1", &enter_dir);
+                worker.enter_context(&brief).unwrap();
+                worker.mailbox = Some(Mailbox::under(pane.path("mail"), "w9"));
+                worker.path = Some(bin.clone().into_os_string());
+                worker.launched = true;
+                worker.agent_exited(&brief, Some(3)).unwrap();
+                std::fs::read_to_string(&calls).unwrap_or_default()
+            };
+
+            assert_eq!(exited(ReportTarget::None, "r1"), "", "report_to none");
+            let told = exited(ReportTarget::Orchestrator, "r2");
+            assert!(
+                told.starts_with(
+                    "tell orchestrator [sonnet-1] BLOCKED: My agent exited with code 3"
+                ),
+                "{told}"
+            );
+        }
+
+        #[test]
+        fn mut_02_the_report_target_follows_the_controller_and_report_to() {
+            let mut brief = report_brief(ReportTarget::Orchestrator);
+            assert_eq!(report_target(&brief).as_deref(), Some("orchestrator"));
+            brief.report_to = ReportTarget::None;
+            assert_eq!(report_target(&brief), None, "report_to none");
+            brief.controller = Some("skill-importer-1".into());
+            assert_eq!(
+                report_target(&brief).as_deref(),
+                Some("skill-importer-1"),
+                "a controller"
+            );
+        }
+    }
 }

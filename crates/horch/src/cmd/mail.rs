@@ -680,6 +680,51 @@ mod tests {
     }
 
     #[test]
+    fn mut_16_mail_read_back_from_the_store_is_resent_only_when_its_push_failed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+        let queued = Mail::for_role(tmp.path(), "w1", "orchestrator");
+        let pushed = queued
+            .enqueue("sonnet-1", "[sonnet-1] DONE: pushed")
+            .unwrap();
+        queued
+            .enqueue("sonnet-2", "[sonnet-2] DONE: not pushed")
+            .unwrap();
+        queued.mark_pushed(&pushed).unwrap();
+
+        let mut messages = Mail::under(tmp.path(), "w1").pending().unwrap();
+        for message in &mut messages {
+            message.created_at = at;
+        }
+        let first_push: Vec<(&str, bool)> = messages
+            .iter()
+            .map(|m| (m.text.as_str(), m.first_push))
+            .collect();
+        assert_eq!(
+            first_push,
+            [
+                ("[sonnet-1] DONE: pushed", true),
+                ("[sonnet-2] DONE: not pushed", false)
+            ]
+        );
+        let mut push = super::OrchestratorPush::default();
+        push.observe(&messages, false);
+        let sent = an_hour_of_pushes(&mut push, &messages, at, |_| true);
+        let resent: Vec<&str> = sent
+            .iter()
+            .map(|(_, line)| line.as_str())
+            .filter(|line| line.contains("redelivery"))
+            .collect();
+        assert_eq!(
+            resent,
+            [format!(
+                "{} (redelivery 1: not acknowledged; run horch inbox)",
+                messages[1].line()
+            )]
+        );
+    }
+
+    #[test]
     fn told_mail_first_seen_late_gets_the_digest_only() {
         let tmp = tempfile::tempdir().unwrap();
         let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);

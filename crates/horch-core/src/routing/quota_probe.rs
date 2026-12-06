@@ -979,6 +979,19 @@ echo '{"id":2,"result":{"rateLimits":{"primary":{"windowDurationMins":300,"usedP
 
     #[cfg(unix)]
     #[test]
+    fn mut_09_a_probe_child_never_sees_the_anthropic_key() {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "printf %s \"${ANTHROPIC_API_KEY-unset}\""])
+            .env("ANTHROPIC_API_KEY", "fake-key");
+        let (status, out, _) = run_with_deadline(cmd, UNTIL_THE_FAKE_ANSWERS)
+            .unwrap()
+            .unwrap();
+        assert!(status.success());
+        assert_eq!(out, "unset");
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn probe_codex_says_where_the_app_server_gave_no_reply() {
         let tmp = tempfile::tempdir().unwrap();
         let absent = tmp.path().join("absent");

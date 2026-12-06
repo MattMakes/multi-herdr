@@ -1,0 +1,8 @@
+examine_globs = [
+  "crates/horch-core/src/execution/service.rs",
+  "crates/horch-core/src/routing/decision.rs",
+  "crates/horch-core/src/messaging/brief.rs",
+  "crates/horch/src/cmd/spawn.rs",
+]
+additional_cargo_args = ["--locked"]
+output = "target/mutants"

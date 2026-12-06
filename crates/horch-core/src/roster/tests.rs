@@ -95,6 +95,63 @@ fn arc_08_overlay_precedence() {
 }
 
 #[test]
+fn mut_12_each_roster_layer_wins_over_every_layer_before_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let empty_home = tmp.path().join("empty-home");
+    let roster_override = tmp.path().join("override");
+    let explicit = tmp.path().join("explicit");
+    write_opus(&home.join(".config/horch/teammates"), "home");
+    write_opus(&roster_override, "override");
+    write_opus(&explicit, "explicit");
+    let builtin = Roster::builtin()
+        .unwrap()
+        .require("opus")
+        .unwrap()
+        .brief_description
+        .clone();
+    let explicit = explicit.to_str().unwrap();
+
+    let cases = [
+        ("builtin", None, None, None),
+        ("home", Some(home.as_path()), None, None),
+        ("override", None, Some(roster_override.as_path()), None),
+        ("explicit", None, None, Some(explicit)),
+        (
+            "override",
+            Some(home.as_path()),
+            Some(roster_override.as_path()),
+            None,
+        ),
+        ("explicit", Some(home.as_path()), None, Some(explicit)),
+        (
+            "explicit",
+            None,
+            Some(roster_override.as_path()),
+            Some(explicit),
+        ),
+        (
+            "explicit",
+            Some(home.as_path()),
+            Some(roster_override.as_path()),
+            Some(explicit),
+        ),
+    ];
+    for (want, home, roster_override, explicit) in cases {
+        let home = home.unwrap_or(&empty_home);
+        let r = Roster::load_layered(Some(home), roster_override, explicit).unwrap();
+        let got = &r.require("opus").unwrap().brief_description;
+        let want = if want == "builtin" { &builtin } else { want };
+        assert_eq!(
+            got,
+            want,
+            "home={} override={roster_override:?} explicit={explicit:?}",
+            home.display()
+        );
+    }
+}
+
+#[test]
 fn arc_08_legacy_frontmatter_corpus_parses() {
     let dir = repo_teammates();
     let mut parsed = 0;

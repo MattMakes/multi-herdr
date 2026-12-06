@@ -89,6 +89,7 @@ multi-herdr builds `horch`: a CLI that runs a fleet of AI coding agents in Herdr
 The root owns what no child doc covers:
 
 - `Cargo.toml`, `Cargo.lock`, `justfile`: the workspace of 7 crates and its recipes
+- `.cargo/mutants.toml`: the 4 files that `cargo mutants` examines
 - `teammates/`: 1 file per teammate, plus `_base/`, `_template.md` and `system_prompt/`. Rules: `teammates/README.md`
 - `skills/`: 1 folder per bundled skill, plus `copied.json`. Rules: `skills/README.md`
 - `herdr-docs/`: the mirror of the herdr.dev docs that `crates/herdr-docs-sync` writes
@@ -143,6 +144,7 @@ A file in one of these folders is read by the build or by a test. Put their rule
 - The gate: `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate`. It runs `scripts/phase-gate.sh` and prints `GATE GREEN`. `docs/testing-and-gates.md` explains each step and each failure
 - CI (`.github/workflows/ci.yml`): `cargo test --workspace --locked` on Linux and macOS, the comment lint and its tests, `cargo doc` with `-D warnings`, `cargo clippy --release` with `-D warnings`, and a Windows build
 - Roster: `just teammates-check`
+- Mutation tests, outside the gate and CI: `just mutants`. It needs `cargo-mutants`, runs 1 pass per file of `.cargo/mutants.toml` and writes its reports to `target/mutants/`. `docs/specs/mutation-tests.md` section 4 has the limits of the tool
 
 ## User Preferences
 

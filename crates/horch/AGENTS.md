@@ -23,6 +23,7 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 - Every file in `ui/` except `index.html` must be a `.js` or `.css` file in the asset table of `src/cmd/telemetry/server/assets.rs`. `ui_assets_serve_every_file` fails on any other file
 - `ui/` has no build step and no package manager. The files are embedded with `include_bytes!`
 - `horch spawn` validates before it touches herdr ([ADR 0152](../../docs/adr/0152-horch-spawn-validates-before-it-touches-herdr.md))
+- `horch spawn` from a worker pane never runs without the worker's `spawn_only` and `sandbox` limits (`caller` in `src/cmd/spawn.rs`). A brief with no resolved teammate takes them from the roster entry it names. A worker pane whose brief or roster entry cannot be read is refused. A worker pane is a role other than `orchestrator` with a brief file or a live execution record. The orchestrator pane and a pane that `horch register` named without a spawn are not limited
 - `horch done` records the work before it closes its own pane, and finishes inside the agent's 120 s command timeout ([ADR 0043](../../docs/adr/0043-horch-done-records-the-work-before-it-closes-its-own-pane.md), [ADR 0132](../../docs/adr/0132-horch-done-finishes-inside-the-agents-120-s-command-timeout.md))
 - `horch install` places a real binary by rename ([ADR 0150](../../docs/adr/0150-horch-install-places-a-real-binary-by-rename.md))
 - `scripts/check-deps.sh` (`allowed_horch`) lists the only direct dependencies this crate may have

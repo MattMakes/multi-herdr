@@ -674,12 +674,18 @@ fn deliver<W: Write>(
     }
 }
 
-fn run_codex_queue(codex_bin: &Path, thread_id: &str, text: &str) -> Result<()> {
-    let mut child = Command::new(codex_bin)
-        .args(["queue", "--thread", thread_id, "--message", text])
+fn queue_command(codex_bin: &Path, thread_id: &str, text: &str) -> Command {
+    let mut cmd = Command::new(codex_bin);
+    cmd.args(["queue", "--thread", thread_id, "--message", text])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::null());
+    crate::runtime::process::scrub_child_env(&mut cmd);
+    cmd
+}
+
+fn run_codex_queue(codex_bin: &Path, thread_id: &str, text: &str) -> Result<()> {
+    let mut child = queue_command(codex_bin, thread_id, text)
         .spawn()
         .with_context(|| format!("run {} queue", codex_bin.display()))?;
     let deadline = Instant::now() + CODEX_QUEUE_TIMEOUT;
@@ -785,6 +791,15 @@ mod tests {
             assert!(Instant::now() < deadline, "socket was not created");
             thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn mut_09_codex_queue_removes_the_anthropic_key() {
+        let cmd = queue_command(Path::new("codex"), "t-1", "hello");
+        let removed = cmd
+            .get_envs()
+            .any(|(k, v)| k == "ANTHROPIC_API_KEY" && v.is_none());
+        assert!(removed, "{:?}", cmd.get_envs().collect::<Vec<_>>());
     }
 
     #[test]
