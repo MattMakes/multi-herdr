@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+- hark checks its Python packages only when it runs. A gap prints 1 line,
+  `hark-deps-missing: <what> in <python>. Fix: <command>`, and exits 3; hark
+  installs nothing. The gate checks the hark test packages only when hark
+  files change, and fails with the same line instead of a pytest crash. A
+  fleet worker sends the line to the orchestrator, which asks the operator
+  before anyone runs the fix.
 - Opening the task ledger no longer fails with `database is locked` while
   other workers write to it. A horch command now takes the ledger's write lock
   only to migrate an old schema, so `horch worker` checkins and other commands
