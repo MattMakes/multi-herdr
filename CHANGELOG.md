@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+- Opening the task ledger no longer fails with `database is locked` while
+  other workers write to it. A horch command now takes the ledger's write lock
+  only to migrate an old schema, so `horch worker` checkins and other commands
+  no longer wait behind a long write.
+
 ## v0.7.1 - 2026-12-06
 
 - `database-dojo` is a new plan seat that designs data models. It carries 3
