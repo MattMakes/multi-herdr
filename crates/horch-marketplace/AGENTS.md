@@ -26,8 +26,8 @@ Skill sources, installs and the lockfile behind `horch skills install` and `horc
 ## Verification
 
 - `HORCH_REQUIRE_GIT=1 cargo test -p horch-marketplace`
-- The CLI side: `cargo test -p horch --test skills_cli`
-- End to end, after `cargo build --workspace --bins`: `cargo test -p horch-e2e --test marketplace`
+- The CLI side: `cargo test -p horch --test all skills_cli::`
+- End to end, after `cargo build --workspace --bins`: `cargo test -p horch-e2e --test all marketplace::`
 
 ## Child KEYS Index
 
