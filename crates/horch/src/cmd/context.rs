@@ -953,7 +953,11 @@ pub(crate) mod testkit {
             rusqlite::Connection::open(db)
                 .unwrap()
                 .execute_batch(
-                    "CREATE TRIGGER block_writes BEFORE DELETE ON session_records
+                    "CREATE TRIGGER block_deletes BEFORE DELETE ON session_records
+                     BEGIN SELECT RAISE(ABORT, 'writes are blocked'); END;
+                     CREATE TRIGGER block_inserts BEFORE INSERT ON session_records
+                     BEGIN SELECT RAISE(ABORT, 'writes are blocked'); END;
+                     CREATE TRIGGER block_updates BEFORE UPDATE ON session_records
                      BEGIN SELECT RAISE(ABORT, 'writes are blocked'); END;",
                 )
                 .unwrap();
