@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use horch_marketplace::git::{scrub_repo_env, GitOutput, GitRunner};
+use horch_marketplace::git::{harden, GitOutput, GitRunner, FIXED_CONFIG};
 
 use crate::runtime::process;
 
@@ -19,14 +19,6 @@ const STALL_CONFIG: [(&str, &str); 3] = [
 
 pub const PUSH_BOUND: Duration = Duration::from_secs(10 * 60);
 pub const OTHER_BOUND: Duration = Duration::from_secs(3 * 60);
-
-const FIXED_ENV: [(&str, &str); 3] = [
-    ("GIT_TERMINAL_PROMPT", "0"),
-    ("LC_ALL", "C"),
-    ("GIT_CONFIG_NOSYSTEM", "1"),
-];
-const FORBIDDEN_ENV: [&str; 1] = ["ANTHROPIC_API_KEY"];
-const FIXED_CONFIG: &str = "core.hooksPath=/dev/null";
 
 #[derive(Debug)]
 pub struct Timeout {
@@ -106,10 +98,10 @@ pub fn output(bin: &Path, dir: &Path, args: &[&str]) -> anyhow::Result<GitOutput
         .map(|o| o.stdout_text())
         .unwrap_or_default();
     let mut cmd = command(bin, dir);
-    cmd.arg("-C")
-        .arg(std::path::absolute(dir)?)
-        .arg("-c")
-        .arg(FIXED_CONFIG);
+    cmd.arg("-C").arg(std::path::absolute(dir)?);
+    for c in FIXED_CONFIG {
+        cmd.arg("-c").arg(c);
+    }
     for c in stall_config(&configured) {
         cmd.arg("-c").arg(c);
     }
@@ -119,13 +111,7 @@ pub fn output(bin: &Path, dir: &Path, args: &[&str]) -> anyhow::Result<GitOutput
 fn command(bin: &Path, dir: &Path) -> Command {
     let mut cmd = Command::new(bin);
     cmd.current_dir(dir);
-    for (k, v) in FIXED_ENV {
-        cmd.env(k, v);
-    }
-    for k in FORBIDDEN_ENV {
-        cmd.env_remove(k);
-    }
-    scrub_repo_env(&mut cmd);
+    harden(&mut cmd);
     cmd
 }
 
@@ -211,6 +197,41 @@ mod tests {
         assert_eq!(bound(&["push", "origin", "x"]), PUSH_BOUND);
         assert_eq!(bound(&["fetch", "origin", "x"]), OTHER_BOUND);
         assert_eq!(bound(&["ls-remote", "origin"]), OTHER_BOUND);
+    }
+
+    #[cfg(unix)]
+    fn echo_git(dir: &Path) -> std::path::PathBuf {
+        let bin = dir.join("echo-git");
+        std::fs::write(&bin, "#!/bin/sh\nenv | sort\nprintf 'arg %s\\n' \"$@\"\n").unwrap();
+        process::make_executable(&bin).unwrap();
+        bin
+    }
+
+    #[cfg(unix)]
+    fn env_lines(out: &str) -> std::collections::BTreeSet<&str> {
+        out.lines().filter(|l| !l.starts_with("arg ")).collect()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn network_commands_run_with_the_runner_environment() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = echo_git(tmp.path());
+        let plain = GitRunner::new(&bin)
+            .output(tmp.path(), &["status"])
+            .unwrap()
+            .stdout_text();
+        let network = output(&bin, tmp.path(), &["status"])
+            .unwrap()
+            .stdout_text();
+        let differ: Vec<&str> = env_lines(&network)
+            .symmetric_difference(&env_lines(&plain))
+            .map(|l| l.split('=').next().unwrap_or(l))
+            .collect();
+        assert!(differ.is_empty(), "the environments differ in {differ:?}");
+        for line in plain.lines().filter(|l| l.starts_with("arg ")) {
+            assert!(network.lines().any(|n| n == line), "{line}");
+        }
     }
 
     #[test]
