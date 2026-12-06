@@ -22,6 +22,8 @@ The integration tests of `horch-core`: behavior tests per module, the scans that
 - An architecture rule is enforced by a test, not by review. A new rule gets a scan ([ADR 0122](../../../docs/adr/0122-architecture-rules-are-enforced-by-tests.md))
 - Tests use no network, no real agent CLI and no herdr server
 - A test for a requirement ID starts with the lowercase ID: `tel_05_...` for `TEL-05`
+- A `mut_NN_*` test counts only after the mutation that its row in `docs/specs/mutation-tests.md` names made it fail. Apply the mutation by hand, see the test fail at an assertion, and revert it. Never commit a mutation. This also holds for the `mut_*` tests inside `src/` and in the other crates
+- A test sets each value it checks to something other than the default of the reading side. A table test that the spec calls complete uses an exhaustive struct pattern (no `..`), so a new field fails to compile until it has a row
 - A test that times an executable runs it once first ([ADR 0011](../../../docs/adr/0011-tests-run-every-new-executable-once-before-timing-it.md))
 
 ## Work Guidance

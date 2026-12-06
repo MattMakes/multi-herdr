@@ -46,7 +46,7 @@ read.
 
 | ID | Requirement | Mutation | Notes |
 |---|---|---|---|
-| MUT-01 | A spawn through `ExecutionService` writes every field of the brief with the value from the plan and the context. The table is complete: every key of the serialized brief has a row. | In `write_brief`, set 1 field to `None` or its default. Repeat for each field. | PR #469 adds this test to `horch-core/tests/r_execution_service.rs` with a `persona` row. Copy it, without that row while `main` has no `Brief::persona`. |
+| MUT-01 | A spawn through `ExecutionService` writes every field of the brief with the value from the plan and the context. The table is complete: every key of the serialized brief has a row. | In `write_brief`, set 1 field to `None` or its default. Repeat for each field. | PR #469 added this test to `horch-core/tests/r_execution_service.rs`, with a `persona` row. It is on `main`. |
 | MUT-02 | The supervisor acts on each defaulted field of the brief: `teammates_dir`, `state_dir`, `ledger_db`, `workdir`, `report_to`, `controller`, `worker_id`, `backend`, `bin_overrides`, `claude_bin`, `codex_bin`, `resolved`. For each, a test shows a behaviour of the worker side that differs between the default and a set value. | At the place that reads the field, replace the read with the default. Repeat for each field. | Find each reader first (`lifecycle.rs`, `Brief::transport_env`, `harness/launch.rs`). A field with no reader is a finding: report it, do not invent a use. |
 
 ### Group 2: the substituted teammate

@@ -1727,6 +1727,7 @@ mod tests {
             claude_bin: None,
             codex_bin: None,
             resolved,
+            persona: None,
             teammates_dir: None,
             workdir: None,
             bin_overrides: Default::default(),

@@ -675,7 +675,7 @@ const SKIPPED_TEXT_READERS: &[(&str, &str, &str)] = &[
     (
         "horch-core/messaging/brief.rs",
         "Brief",
-        "Brief::from_json reads resolved: Option<Teammate>; its persona is lost on main, and PR #469 adds Brief::persona to carry it",
+        "Brief::from_json reads resolved: Option<Teammate> without its persona; Brief::persona carries it, and load_roster puts it back",
     ),
 ];
 

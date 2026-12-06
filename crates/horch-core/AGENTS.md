@@ -23,6 +23,8 @@ Tests in `tests/arch_scan.rs` and `tests/architecture_doc.rs` enforce these rule
 | Outside tests, `HarnessKind` variants are matched only under `harness/` and in `roster/validation.rs` | `arc_10_harness_match_only_in_harness` | Add a field to `Capabilities` in `harness/capabilities.rs` and read it |
 | No file that only re-exports | `arc_25_no_shim_modules` | Import an item from the module that owns it |
 | `env_remove` of the API key appears only in `runtime/` and `harness/launch.rs` | `arc_88_children_are_scrubbed_in_one_place` | Call `runtime::process::scrub_child_env` |
+| Every `FORBIDDEN_ENV` list names the same keys as the one in `harness/launch.rs` | `mut_10_every_forbidden_env_list_names_the_same_keys` | Change every list in the same change |
+| Only the code listed in `SKIPPED_TEXT_READERS` reads with serde a `Teammate`, a `Base` or a type that holds one | `mut_15_only_listed_code_reads_a_teammate_or_a_base_with_serde` | Add the reader to the list, with how it gets the skipped text (`persona`, `body`) back |
 | `prompts.rs` names no `HarnessKind`, `BalanceMode`, `ExecutionStatus` or `routing::` | `arc_10_prompts_hold_no_execution_policy` | Keep execution policy out of briefing rendering |
 | `skills.rs` and `skills/` name no harness flag | `skl_05_core_skill_model_has_no_harness_flags` | Put the flag in the harness adapter |
 | `compaction/window.rs` and `compaction/policy.rs` do no I/O | `ctx_07_compaction_pure_modules_do_no_io` | Do the I/O in `compaction/job.rs` or the caller |
@@ -37,6 +39,8 @@ Decisions that hold across modules:
 - Every child process gets a scrubbed environment, and none receives `ANTHROPIC_API_KEY` ([ADR 0064](../../docs/adr/0064-child-processes-get-a-scrubbed-environment.md), [ADR 0008](../../docs/adr/0008-no-child-process-receives-anthropic-api-key.md))
 - Identifiers are typed values from `ids` ([ADR 0074](../../docs/adr/0074-identifiers-are-typed-values-with-fixed-formats.md))
 - The sweep removes state only when its owner is provably gone ([ADR 0079](../../docs/adr/0079-the-sweep-removes-state-only-when-its-owner-is-provably-gone.md))
+- Every command that starts an agent CLI, `git` over the network or a probe runs without the `FORBIDDEN_ENV` keys, also outside a launch: session discovery, the updater, a quota probe, `codex queue`. Each such place has a `mut_09_*` test
+- A new field of `Teammate` needs a row in 3 tables, and their tests do not compile without it: `every_field` and the JSON round trip in `src/roster/teammate.rs`, and the owner table of `merge` in `src/routing/decision.rs`. `persona` is the only field that serde skips
 - Session records stay byte-compatible with older horch versions ([ADR 0048](../../docs/adr/0048-session-records-stay-byte-compatible-with-older-horch-versions.md))
 
 `scripts/check-deps.sh` (`allowed_core`) lists the only direct dependencies this crate may have.
