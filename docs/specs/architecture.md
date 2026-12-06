@@ -101,7 +101,7 @@ phase 8 (training Laya).
 
 | Spec A | Spec B | Today (PR #14) | Target |
 |---|---|---|---|
-| Teammate | role (`roles/*.md`) | `teammates/*.md`, `Teammate` | `roster::Teammate`, `TeammateName`; the judge is `teammates/judge.md` |
+| Teammate | role (`roles/*.md`) | `teammates/*.md`, `Teammate` | `roster::Teammate`, `TeammateName` |
 | Harness | candidate.harness | `teammates::Agent`, `Record.agent` | `harness::HarnessKind` |
 | Model | candidate.model | `Record.model` | `ModelId` |
 | Task | task{task_id, task_digest} | `Record.task` text | `execution::Task{TaskId, …}`; one Task per Round |
