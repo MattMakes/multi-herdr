@@ -40,28 +40,31 @@ def dist_name(req: str) -> str:
 
 
 def _installed(name: str) -> bool:
-    try:
-        metadata.distribution(name)
-    except metadata.PackageNotFoundError:
-        return False
-    return True
+    return next(iter(metadata.distributions(name=name)), None) is not None
 
 
 def _install(python: str, reqs: list[str]) -> str:
     return f"{shlex.quote(python)} -m pip install " + " ".join(shlex.quote(r) for r in reqs)
 
 
-def gap_line(python: str, extras: list[str]) -> str | None:
-    """The hark-deps-missing line for this python, or None when nothing is missing."""
-    reqs = requirements(extras)
-    if not os.access(python, os.X_OK):
-        venv = shlex.quote(str(Path(python).parent.parent))
-        return f"hark-deps-missing: the hark venv in {python}. Fix: python3 -m venv {venv} && {_install(python, reqs)}"
-    missing = [req for req in reqs if not _installed(dist_name(req))]
+def _venv_line(python: str, reqs: list[str]) -> str:
+    venv = shlex.quote(str(Path(python).parent.parent))
+    return f"hark-deps-missing: the hark venv in {python}. Fix: python3 -m venv {venv} && {_install(python, reqs)}"
+
+
+def _missing_line(python: str, missing: list[str]) -> str | None:
     if not missing:
         return None
     names = ", ".join(dist_name(req) for req in missing)
     return f"hark-deps-missing: {names} in {python}. Fix: {_install(python, missing)}"
+
+
+def gap_line(python: str, extras: list[str]) -> str | None:
+    """The hark-deps-missing line for this python, or None when nothing is missing."""
+    reqs = requirements(extras)
+    if not os.access(python, os.X_OK):
+        return _venv_line(python, reqs)
+    return _missing_line(python, [req for req in reqs if not _installed(dist_name(req))])
 
 
 def main(argv: list[str] | None = None) -> int:
