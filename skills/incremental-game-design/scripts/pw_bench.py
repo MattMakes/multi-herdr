@@ -2262,7 +2262,6 @@ def outside_items(mine, now):
 
 
 def replaced(fresh, by_id):
-    """The default controls, each in place of the control of a person with its id."""
     return [by_id.get(c["id"], c) for c in fresh]
 
 
