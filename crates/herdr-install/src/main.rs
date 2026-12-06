@@ -453,7 +453,7 @@ mod tests {
         );
         let preview = Cli::try_parse_from(["herdr-install", "--channel", "preview"]).unwrap();
         assert_eq!(
-            resolve_channel(&preview, target(Os::MacOs)).unwrap(),
+            resolve_channel(&preview, target(Os::Macos)).unwrap(),
             Channel::Preview
         );
     }
