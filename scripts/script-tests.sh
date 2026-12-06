@@ -18,16 +18,33 @@ hark_changed() {
     [ -n "$(git status --porcelain -- skills/hark skills/sound-sourcing)" ]
 }
 
-hark_engine() {
-  local py="${HARK_PYTHON:-$HOME/.local/state/hark/venv/bin/python}"
-  if [ ! -x "$py" ]; then
-    echo "skipped: no hark venv at $py"
+HARK_PY="${HARK_PYTHON:-$HOME/.local/state/hark/venv/bin/python}"
+
+hark_deps() {
+  local runner="$HARK_PY" gap
+  HARK_READY=0
+  [ -x "$HARK_PY" ] || runner=python3
+  if gap=$("$runner" -I skills/hark/scripts/check_deps.py --python "$HARK_PY" --extra dev); then
+    HARK_READY=1
     return 0
   fi
+  [ -n "$gap" ] || return 1
+  if [ -n "${CI:-}" ]; then
+    echo "skipped: $gap"
+    return 0
+  fi
+  echo "$gap"
+  return 1
+}
+
+hark_engine() {
+  local py="$HARK_PY"
   if ! hark_changed; then
     echo "skipped: skills/hark and skills/sound-sourcing match main"
     return 0
   fi
+  hark_deps || return 1
+  [ "$HARK_READY" = 1 ] || return 0
   local suite=skills/hark/engine/tests work
   work=$(mktemp -d)
   mkdir "$work/skills"
@@ -38,6 +55,11 @@ hark_engine() {
     -m "not ml and not live and not slow" -q "$work/$suite"
   rm -rf "$work"
 }
+
+if [ "${1:-}" = hark-deps ]; then
+  hark_deps
+  exit
+fi
 
 step python3 -m unittest discover -s scripts/comments/tests
 step python3 -m unittest discover -s scripts/deadcode/tests

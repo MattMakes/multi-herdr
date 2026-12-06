@@ -282,6 +282,47 @@ fn nfr_08_phase_gate_runs_every_check() {
     assert!(gate.contains("set -euo pipefail"));
 }
 
+fn python_without_packages(dir: &Path) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let fake = dir.join("python");
+    std::fs::write(&fake, "#!/bin/sh\nexec python3 -S \"$@\"\n").unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fake
+}
+
+fn hark_deps_step(python: &Path, ci: bool) -> (bool, String) {
+    let mut cmd = std::process::Command::new(repo().join("scripts/script-tests.sh"));
+    cmd.arg("hark-deps").env("HARK_PYTHON", python).env_remove("CI");
+    if ci {
+        cmd.env("CI", "true");
+    }
+    let out = cmd.output().unwrap();
+    (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+#[cfg(unix)]
+#[test]
+fn script_tests_hark_step_names_a_missing_pytest_and_fails_outside_ci() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = python_without_packages(dir.path());
+    let (ok, out) = hark_deps_step(&fake, false);
+    assert!(!ok, "the hark step passed without pytest: {out}");
+    assert_eq!(out.lines().count(), 1, "{out}");
+    assert!(out.starts_with("hark-deps-missing: "), "{out}");
+    assert!(out.contains("pytest-xdist in "), "{out}");
+    assert!(out.contains(". Fix: ") && out.contains(" -m pip install ") && out.contains(" 'pytest>=8' "), "{out}");
+}
+
+#[cfg(unix)]
+#[test]
+fn script_tests_hark_step_skips_a_missing_pytest_in_ci() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = python_without_packages(dir.path());
+    let (ok, out) = hark_deps_step(&fake, true);
+    assert!(ok, "the hark step failed in CI: {out}");
+    assert!(out.starts_with("skipped: hark-deps-missing: "), "{out}");
+}
+
 fn marker_scan(files: &[(&str, &str)]) -> Option<(bool, String)> {
     let found = std::env::var_os("PATH").and_then(|path| {
         std::env::split_paths(&path)
