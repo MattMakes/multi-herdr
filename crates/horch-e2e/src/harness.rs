@@ -438,15 +438,6 @@ impl Harness {
         crate::hc_fake::save_in(&self.state, &state);
     }
 
-    pub fn set_hc_terminal_screen(&self, address: &str, text: &str) {
-        let _lock = crate::hc_fake::StateLock::acquire_in(&self.state);
-        let mut state = crate::hc_fake::load_in(&self.state);
-        let term = crate::hc_fake::find_terminal_mut(&mut state, address)
-            .unwrap_or_else(|| panic!("no fake-hc terminal {address}"));
-        term["test_screen"] = serde_json::json!(text);
-        crate::hc_fake::save_in(&self.state, &state);
-    }
-
     pub fn close_hc_window(&self) {
         let _ = std::fs::write(crate::hc_fake::window_closed_in(&self.state), b"1");
         let _ = std::fs::remove_file(self.app_socket());

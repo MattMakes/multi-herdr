@@ -88,57 +88,9 @@ pub fn sha256_bytes(bytes: &[u8]) -> Digest {
     Digest(Sha256::digest(bytes).into())
 }
 
-pub fn canonical_json(value: &serde_json::Value) -> String {
-    let mut out = String::new();
-    write_canonical(value, &mut out);
-    out
-}
-
-fn write_canonical(value: &serde_json::Value, out: &mut String) {
-    use serde_json::Value;
-    match value {
-        Value::Null | Value::Bool(_) | Value::Number(_) => out.push_str(&value.to_string()),
-        Value::String(s) => write_string(s, out),
-        Value::Array(items) => {
-            out.push('[');
-            let mut sep = "";
-            for item in items {
-                out.push_str(sep);
-                write_canonical(item, out);
-                sep = ",";
-            }
-            out.push(']');
-        }
-        Value::Object(map) => {
-            let mut entries: Vec<_> = map.iter().collect();
-            entries.sort_by(|a, b| a.0.cmp(b.0));
-            out.push('{');
-            let mut sep = "";
-            for (k, v) in entries {
-                out.push_str(sep);
-                write_string(k, out);
-                out.push(':');
-                write_canonical(v, out);
-                sep = ",";
-            }
-            out.push('}');
-        }
-    }
-}
-
-fn write_string(s: &str, out: &mut String) {
-    out.push_str(&serde_json::to_string(s).expect("a string serializes"));
-}
-
-pub fn digest_json<T: Serialize + ?Sized>(value: &T) -> Digest {
-    let v = serde_json::to_value(value).expect("a digested value serializes to JSON");
-    sha256_bytes(canonical_json(&v).as_bytes())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn mea_01_digests_stable() {
@@ -150,56 +102,6 @@ mod tests {
             sha256_bytes(b"abc").to_string(),
             "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
-
-        let a = json!({"c": {"z": -2.5, "y": "é\n"}, "b": [true, null, "x"], "a": 1});
-        assert_eq!(
-            canonical_json(&a),
-            "{\"a\":1,\"b\":[true,null,\"x\"],\"c\":{\"y\":\"é\\n\",\"z\":-2.5}}"
-        );
-        let want = "sha256:fef91f37d67e4bb1c37368baf19dd640ab0703913f900546b4792ec580e3906d";
-        assert_eq!(digest_json(&a).to_string(), want);
-
-        let b: serde_json::Value = serde_json::from_str(
-            "{ \"a\" : 1,\n  \"c\": { \"y\": \"é\\n\", \"z\": -2.5 },\n  \"b\": [ true, null, \"x\" ] }",
-        )
-        .unwrap();
-        assert_eq!(digest_json(&b).to_string(), want);
-
-        #[derive(Serialize)]
-        struct S {
-            b: u32,
-            a: &'static str,
-        }
-        assert_eq!(
-            digest_json(&S { b: 2, a: "x" }),
-            digest_json(&json!({"a": "x", "b": 2}))
-        );
-    }
-
-    #[test]
-    fn canonical_json_text_per_kind() {
-        for (value, want) in [
-            (json!(null), "null"),
-            (json!(true), "true"),
-            (json!(false), "false"),
-            (json!(0), "0"),
-            (json!(-7), "-7"),
-            (json!(u64::MAX), "18446744073709551615"),
-            (json!(1.5), "1.5"),
-            (json!(1e21), "1e+21"),
-            (json!("a\"b\\c\u{1}"), "\"a\\\"b\\\\c\\u0001\""),
-            (json!([]), "[]"),
-            (json!({}), "{}"),
-            (json!([[], {}, [1]]), "[[],{},[1]]"),
-            (json!({"b": {}, "a": []}), "{\"a\":[],\"b\":{}}"),
-            (json!({"k\"": 1, "A": 2}), "{\"A\":2,\"k\\\"\":1}"),
-            (
-                json!([{"y": [false], "x": null}, 2]),
-                "[{\"x\":null,\"y\":[false]},2]",
-            ),
-        ] {
-            assert_eq!(canonical_json(&value), want, "{value}");
-        }
     }
 
     #[test]

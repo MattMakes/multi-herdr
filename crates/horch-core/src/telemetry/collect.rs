@@ -351,20 +351,6 @@ impl Collector {
         self.invocations.rows()
     }
 
-    pub fn invocations_complete_since(&self) -> Option<&str> {
-        self.invocations_complete_since.as_deref()
-    }
-
-    pub fn invocations_between(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> Vec<Invocation> {
-        match self.invocations.since() {
-            Some(since) if from >= since => (self.invocations.rows().iter())
-                .filter(|r| clock::parse(&r.ts).is_some_and(|t| from <= t && t <= to))
-                .cloned()
-                .collect(),
-            _ => invocations::read_between(&self.state_root, from, to),
-        }
-    }
-
     fn holds_lock(&self) -> bool {
         matches!(
             super::lock::holder(&self.state_root),
@@ -418,19 +404,6 @@ impl Collector {
             .into_iter()
             .flat_map(|p| p.records)
             .collect()
-    }
-
-    pub fn project_rollups(&self, project: &str, now: DateTime<Utc>) -> BTreeMap<String, Rollup> {
-        let index = &*self.store.table();
-        let records = self.merged();
-        let mut fold = RollupFold::new(index, &done_ids(&records), now);
-        if let Some(id) = index.names.get(project) {
-            let mine: Vec<bool> = index.rows.iter().map(|r| r.project() == id).collect();
-            for e in index.kept.iter().filter(|e| mine[e.row as usize]) {
-                fold.add(e);
-            }
-        }
-        fold.finish()
     }
 
     fn refresh_ledgers(&mut self) {
@@ -1604,86 +1577,6 @@ mod tests {
             let on_disk = store::read_all(tmp.path());
             assert_eq!(snapshot(&records, &reopened.table()), fresh(&on_disk));
         });
-    }
-
-    fn collector_on(state: &Path) -> Collector {
-        let home = state.join("home");
-        let loc = Locations {
-            home: home.clone(),
-            claude_projects: home.join(".claude/projects"),
-            codex_sessions: home.join(".codex/sessions"),
-            pi_sessions: home.join(".pi/agent/sessions"),
-            opencode_db: home.join(".local/share/opencode/opencode.db"),
-            sqlite3: PathBuf::from("sqlite3"),
-        };
-        let ledger = serde_json::to_vec(&records()).unwrap();
-        std::fs::write(state.join("-work.json"), ledger).unwrap();
-        let mut c = Collector::open_at(state, loc, Probing::Never, now()).unwrap();
-        c.refresh_ledgers();
-        c
-    }
-
-    fn rollups_from_files(state: &Path, project: &str) -> BTreeMap<String, Rollup> {
-        let events: Vec<Event> = store::read_all(&super::super::dir(state))
-            .into_iter()
-            .filter(|e| e.project.as_deref() == Some(project))
-            .collect();
-        let done = done_record_ids(&read_ledgers(state));
-        (WINDOWS.iter())
-            .map(|w| {
-                let since = window_start(w, now());
-                (
-                    w.to_string(),
-                    store::rollup(&events, since.as_deref(), &done),
-                )
-            })
-            .collect()
-    }
-
-    fn near(a: &serde_json::Value, b: &serde_json::Value) -> bool {
-        use serde_json::Value;
-        match (a, b) {
-            (Value::Number(x), Value::Number(y)) => {
-                (x.as_f64().unwrap() - y.as_f64().unwrap()).abs() <= 1e-9
-            }
-            (Value::Array(x), Value::Array(y)) => {
-                x.len() == y.len() && x.iter().zip(y).all(|(x, y)| near(x, y))
-            }
-            (Value::Object(x), Value::Object(y)) => {
-                x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| near(v, w)))
-            }
-            _ => a == b,
-        }
-    }
-
-    #[test]
-    fn project_rollups_match_the_rollups_from_the_event_files() {
-        property(0x5435_6300_0000_0001, 40, |rng| {
-            let tmp = tempfile::tempdir().unwrap();
-            let mut c = collector_on(tmp.path());
-            c.store.append(events(rng)).unwrap();
-            let reopened = collector_on(tmp.path());
-            for project in ["/a", "/b"] {
-                let want = rollups_from_files(tmp.path(), project);
-                assert_eq!(reopened.project_rollups(project, now()), want, "{project}");
-                let got = serde_json::to_value(c.project_rollups(project, now())).unwrap();
-                let want = serde_json::to_value(&want).unwrap();
-                assert!(near(&got, &want), "{project}: {got:#}\n{want:#}");
-            }
-        });
-    }
-
-    #[test]
-    fn project_rollups_of_a_project_with_no_events_are_empty() {
-        let tmp = tempfile::tempdir().unwrap();
-        let mut c = collector_on(tmp.path());
-        c.store.append(events(&mut SplitMix64::new(7))).unwrap();
-        assert!(!c.store.is_empty());
-        let got = c.project_rollups("/none", now());
-        let windows: BTreeSet<&str> = got.keys().map(String::as_str).collect();
-        assert_eq!(windows, BTreeSet::from(WINDOWS));
-        assert!(got.values().all(|r| *r == Rollup::default()), "{got:?}");
-        assert_eq!(got, rollups_from_files(tmp.path(), "/none"));
     }
 }
 

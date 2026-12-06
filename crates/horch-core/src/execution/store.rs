@@ -606,10 +606,6 @@ impl ExecutionStore {
             .collect()
     }
 
-    pub fn insert_execution(&self, e: &Execution) -> Result<()> {
-        self.insert(from_execution(e))
-    }
-
     pub fn mark_starting(&self, key: &str, pane: &str) -> Result<()> {
         let at = crate::clock::now_stamp();
         self.update_key(key, |r| {

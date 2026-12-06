@@ -362,8 +362,6 @@ string_id!(PaneId, validate_plain);
 string_id!(WorkspaceId, validate_plain);
 string_id!(ExperimentId, validate_plain);
 string_id!(RoundId, validate_plain);
-string_id!(EventId, validate_plain);
-string_id!(JudgmentId, validate_plain);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IdError {
@@ -380,13 +378,7 @@ impl std::error::Error for IdError {}
 pub(crate) fn mint_v7(at: chrono::DateTime<chrono::Utc>) -> uuid::Uuid;
 
 impl ExecutionId  { pub fn mint(at: chrono::DateTime<chrono::Utc>) -> Self; }
-impl EventId      { pub fn mint(at: chrono::DateTime<chrono::Utc>) -> Self; }
-impl ExperimentId { pub fn mint(at: chrono::DateTime<chrono::Utc>) -> Self; }
-impl RoundId      { pub fn mint(at: chrono::DateTime<chrono::Utc>) -> Self; }
-impl JudgmentId   { pub fn mint(at: chrono::DateTime<chrono::Utc>) -> Self; }
 impl WorkerId     { pub(crate) fn new_for(workspace: &WorkspaceId, role: &RoleName) -> Self; } // "<ws>:<role>"
-/// The last 8 ASCII letters and digits of the id: the `<exp8>` in `mh/exp/<exp8>/...`.
-impl ExperimentId { pub fn short(&self) -> String; }
 ```
 
 Validation rules:
@@ -728,10 +720,6 @@ pub struct Execution {
     pub updated_at: String,               // updated_at, the ledger's text
     pub finished_at: Option<String>,      // finished_at, the ledger's text
 }
-impl Execution {
-    /// `spawn:<round>:<label>` for a candidate; None for every other kind.
-    pub fn idempotency_key(&self) -> Option<String>;
-}
 ```
 
 Spec A §4 Execution has the 25 fields above
@@ -821,15 +809,9 @@ its key, because the store already finds an attempt again by that pair.
   only when none exists, so a repeated schedule reuses the record.
 - Each judge event carries its own per-attempt key:
   `judge.scheduled|started|failed|completed:<round>:<attempt>`.
-- `Execution::idempotency_key` stays `spawn:<round>:<label>` for a Candidate
-  and `None` for every other kind. The coordinator maps candidates by that
-  key, so a judge key there would mix judges into the candidate map.
-- Code: `execution/store.rs:kind_of`, `from_execution`, `JUDGE_LABEL`;
-  `execution/model.rs:Execution::idempotency_key`. Tests:
-  `crates/horch-core/tests/judging.rs:jdg_09_judge_execution_in_ledger`,
-  `jdg_04_resume_after_completed_writes_once`;
+- Code: `execution/store.rs:kind_of`, `from_execution`. Tests:
   `crates/horch-core/tests/execution_plan.rs:arc_17_execution_conversion_lossless`
-  (a Judge round-trips, and its `idempotency_key()` is `None`).
+  (a Candidate and a Judge round-trip).
 
 **The `status` / `state` compatibility rule.**
 
@@ -1104,7 +1086,6 @@ impl ExecutionStore {
     pub fn get(&self, key: &str) -> anyhow::Result<LedgerRecordV1>;
     pub fn live(&self) -> anyhow::Result<Vec<LedgerRecordV1>>;
     pub fn insert(&self, record: LedgerRecordV1) -> anyhow::Result<()>;
-    pub fn insert_execution(&self, e: &Execution) -> anyhow::Result<()>;
     pub fn update<T>(&self, f: impl FnOnce(&mut Vec<LedgerRecordV1>) -> anyhow::Result<T>) -> anyhow::Result<T>;
     pub fn set_state(&self, key: &str, state: ExecutionStatus) -> anyhow::Result<()>;
     pub fn set_skills(&self, key: &str, skills: Vec<ResolvedSkillRef>) -> anyhow::Result<()>;
@@ -1115,9 +1096,7 @@ impl ExecutionStore {
     pub fn recover_abandoned(&self, now: DateTime<Utc>) -> anyhow::Result<Vec<LedgerRecordV1>>;
     pub fn end_if_pane_closed(&self, key: &str, ws: &dyn WorkspaceClient) -> anyhow::Result<bool>;
 }
-// `key` is a record id or a session id. There is no idempotency lookup: the
-// coordinator (`competition/coordinator.rs`) maps the records by
-// `Execution::idempotency_key` itself.
+// `key` is a record id or a session id. There is no idempotency lookup.
 
 // execution/lifecycle.rs
 pub trait WorkerSteps {

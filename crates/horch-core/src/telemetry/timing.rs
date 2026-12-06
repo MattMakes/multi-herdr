@@ -79,10 +79,6 @@ impl TickTiming {
             .map_or(0, |i| self.bytes[i])
     }
 
-    pub fn written_total(&self) -> u64 {
-        self.bytes.iter().sum()
-    }
-
     pub fn line(&self) -> String {
         let ms = |d: Duration| format!("{:.1}ms", ms(d));
         let mut out = format!("telemetry tick {}", ms(self.total));
@@ -111,7 +107,7 @@ mod tests {
         t.wrote("snapshot", 5);
         assert_eq!(t.phase("read"), Duration::from_millis(5));
         assert_eq!(t.written("cursors"), 10);
-        assert_eq!(t.written_total(), 15);
+        assert_eq!(t.bytes.iter().sum::<u64>(), 15);
         assert!(t.line().contains(" read=5.0ms"), "{}", t.line());
         assert!(t.line().contains(" cursors=10B"), "{}", t.line());
     }

@@ -318,7 +318,10 @@ fn only_the_lock_holder_backfills_and_the_collector_shows_the_rows() {
         Collector::open_at(&state, locations(tmp.path()), Probing::Never, now).unwrap();
     viewer.tick(now).unwrap();
     assert!(viewer.invocations().is_empty());
-    assert_eq!(viewer.invocations_complete_since(), None);
+    assert_eq!(
+        viewer.shared().read().unwrap().invocations_complete_since,
+        None
+    );
 
     let held = lock::acquire(&state, &this_process()).unwrap().unwrap();
     let mut c = Collector::open_at(&state, locations(tmp.path()), Probing::Never, now).unwrap();
@@ -331,9 +334,9 @@ fn only_the_lock_holder_backfills_and_the_collector_shows_the_rows() {
         .collect();
     assert_eq!(got, ["backfill-r-1"]);
     assert_eq!(
-        c.invocations_complete_since(),
-        Some(clock::stamp(now).as_str())
+        c.shared().read().unwrap().invocations_complete_since,
+        Some(clock::stamp(now))
     );
-    let old = c.invocations_between(now - chrono::Duration::days(90), now);
+    let old = invocations::read_between(&state, now - chrono::Duration::days(90), now);
     assert_eq!(old.len(), 1);
 }

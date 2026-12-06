@@ -108,7 +108,6 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0068](0068-briefings-are-roster-files-rendered-by-single-pass-substitution.md) Briefings are roster files rendered by single-pass substitution
 - [0069](0069-compaction-runs-as-one-file-claimed-job-per-role.md) Compaction runs as 1 file-claimed job per role
 - [0070](0070-cross-process-locks-are-directories-published-with-their-owner.md) Cross-process locks are directories published with their owner
-- [0071](0071-digests-hash-canonical-json-with-sorted-keys.md) Digests hash canonical JSON with sorted keys
 - [0072](0072-durable-and-bounded-file-io-goes-through-fsx.md) Durable and bounded file I/O goes through fsx
 - [0073](0073-horch-reads-the-time-from-one-pinnable-clock.md) horch reads the time from 1 pinnable clock
 - [0074](0074-identifiers-are-typed-values-with-fixed-formats.md) Identifiers are typed values with fixed formats
