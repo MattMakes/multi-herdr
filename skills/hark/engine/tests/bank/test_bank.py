@@ -19,17 +19,15 @@ def _sine(f: float, dur: float, amp: float = 0.5) -> np.ndarray:
     return amp * np.sin(2 * np.pi * f * t)
 
 
-def test_at_1_ids_counts_and_version_shipped(shipped, open_ids):
+def test_at_1_ids_counts_and_version_shipped(shipped):
     b = shipped
     files = b._bank().files
     has_fit = any(f.endswith("/fit.json") for f in files.values())
-    want = {"forge_v2.json": 183 - len(open_ids["dropped"]), "forge04.json": 51 - len(open_ids["forge04"]),
-            "pluck.json": 3}
+    want = {"forge_v2.json": 183, "forge04.json": 51, "pluck.json": 3}
     tags = ["forge_v2h1", "forge04h1", "pluck1h"]
     if has_fit:
         want["fit.json"], tags = 15, ["forge_v2h1", "forge04h1", "fit1h", "pluck1h"]
     assert b.ids() == sorted(b.ids()) and len(b.ids()) == sum(want.values())
-    assert not (open_ids["forge04"] | open_ids["dropped"]) & set(b.ids())
     counts: dict[str, int] = {}
     for sound_id in b.ids():
         name = files[sound_id].rsplit("/", 1)[-1]
@@ -459,17 +457,9 @@ def test_derive_entry_takes_the_next_closest_passing_render(monkeypatch):
     assert lines == ["notify/m9: first render fails sfx check; next-closest passing render is notify/mid"]
 
 
-def test_at_34_dropped_ids_listed_shipped(shipped, open_ids):
+def test_at_34_no_derived_id_dropped_shipped(shipped):
     doc = json.loads((shipped.PKG_DIR / "data" / "forge_v2.json").read_text(encoding="utf-8"))
-    assert set(doc["dropped"]) == open_ids["dropped"] and all(doc["dropped"].values())
-    assert not set(doc["dropped"]) & set(shipped.ids())
-
-
-def test_known_warnings_hold_only_ids_that_fail_sfx_check(shipped):
-    from hark.forge.bank import _build
-
-    stale = sorted(i for i in _build.KNOWN_WARNINGS if shipped.render(i)[1]["checks"]["ok"])
-    assert stale == []
+    assert doc["dropped"] == {}
 
 
 def test_maintenance_cli_build_error(fixture_bank, tmp_path, monkeypatch, capsys):

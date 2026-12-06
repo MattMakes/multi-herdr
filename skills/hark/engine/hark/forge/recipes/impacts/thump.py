@@ -56,7 +56,7 @@ PRESETS: dict[str, dict[str, dict[str, float]]] = {
             "rise": 0.1401, "rise_k": 0.8922, "fall": 0.75, "fall_k": 1.761, "track": 0.9656, "f_peak": 150,
             "up_oct": 2.965, "down_oct": 1.4, "q_air": 1.343, "lp_ratio": 1.959, "flut_depth": 0.06493,
             "flut_f": 22.93, "low_db": -17.48, "low_f": 241.1, "sub_db": -20.64, "sub_f": 44.0,
-            "sub_glide": 0.8703, "sub_drive": 0.9437, "hiss_db": -15.95, "hiss_hp": 4168, "rt60": 0.8878,
+            "sub_glide": 0.5, "sub_drive": 0.9437, "hiss_db": -15.95, "hiss_hp": 4168, "rt60": 0.8878,
             "room_wet": 0.2214, "width": 0.2907, "drive_db": 5.561, "thump_db": -9.0, "thump_f0": 92.21,
             "thump_f1": 41.61, "thump_tau": 0.1913, "thump_lead": 0.00001,
         },

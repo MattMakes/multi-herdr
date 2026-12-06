@@ -50,10 +50,6 @@ FIT_USE = "a sound made by fitting a model to a public-domain recording"
 TOLERANCE_DUR = 0.10
 TOLERANCE_CENTROID = 1.26
 TOLERANCE_LUFS = 3.0
-KNOWN_WARNINGS = frozenset({
-    "pro_zip/up_hi", "logo_sting/zip_ping", "pro_logo_sting/sweep_hit", "pop/2", "pro_pop/bloop",
-    "pro_hover_tick/air", "hover_tick/detent", "logo_sting/reverse_bloom", "pro_shimmer/m3",
-})
 
 
 def _hark_version() -> str:
@@ -623,10 +619,10 @@ class Dropped(ValueError):
 
 
 def _derived(sound_id: str, recipe: str, fn: str, params: dict) -> dict | None:
-    """The entry for these params, or None when its default take fails sfx check (a known warning passes)."""
+    """The entry for these params, or None when its default take fails sfx check."""
     category, member = sound_id.split("/", 1)
     entry = _entry(category, member, recipe, fn, params, 0, mode="designed")
-    if sound_id not in KNOWN_WARNINGS and not B.render({**entry, "id": sound_id})[1]["checks"]["ok"]:
+    if not B.render({**entry, "id": sound_id})[1]["checks"]["ok"]:
         return None
     entry["meta"] = _meta(_render_entry(entry, sound_id), category, entry["params"])
     return entry
@@ -668,7 +664,7 @@ def _derive_entry(sound_id: str, cache: dict, used: set, log: Callable | None) -
 def build_derive(out: str, version: str | None = None, log: Callable | None = None) -> dict:
     """The forge file from the recipe family tables, seed 0 (ARCHITECTURE 12.2).
 
-    Every entry's default take passes sfx check, except the known warnings. An id with
+    Every entry's default take passes sfx check. An id with
     no passing render is left out and listed under ``dropped`` with its reason.
     """
     doc = _header("forge_v2", version, "derived from the recipe family tables (seed 0, designed); no critic run")
