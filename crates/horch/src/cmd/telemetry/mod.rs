@@ -13,6 +13,7 @@ use horch_core::telemetry::collect::{Collector, Probing};
 use horch_core::telemetry::lock::{self, Holder};
 use horch_core::telemetry::start;
 use horch_core::usage::Locations;
+use horch_core::workspace::arrange::TELEMETRY_WORKSPACE_LABEL as WORKSPACE_LABEL;
 use horch_core::workspace::PaneHost;
 
 use crate::output;
@@ -23,8 +24,6 @@ mod status;
 
 use collector::Running;
 use status::{Pane, Status};
-
-pub const WORKSPACE_LABEL: &str = "horch telemetry";
 
 const URL_WAIT: Duration = Duration::from_millis(2000);
 const URL_POLL: Duration = Duration::from_millis(50);

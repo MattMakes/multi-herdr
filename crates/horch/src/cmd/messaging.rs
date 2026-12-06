@@ -744,7 +744,8 @@ pub(crate) fn note_check(src: &Sources, record_id: &str) -> Result<Option<String
         ("handoff", handoff.as_str()),
     ]);
     let line = prompts::context_message(src.roster, key, &vars)?;
-    let _ = src.ledger.record_event(
+    context::warn_unrecorded(
+        src,
         record_id,
         policy::EVENT_WARNED,
         &format!("tokens {tokens} threshold {threshold}"),

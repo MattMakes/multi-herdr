@@ -546,7 +546,7 @@ fn split_pane(state: &mut Value, from: &str) -> Option<Value> {
     let wid = ws["workspace_id"].as_str().unwrap_or("w0").to_string();
     let n = ws["next_pane"]
         .as_u64()
-        .unwrap_or_else(|| highest_pane(ws, &wid) + 1);
+        .expect("fake-herdr state has next_pane");
     ws["next_pane"] = json!(n + 1);
     let panes = ws["panes"].as_array_mut().unwrap();
     let tab = panes
@@ -557,17 +557,6 @@ fn split_pane(state: &mut Value, from: &str) -> Option<Value> {
     let pane = json!({"pane_id": format!("{wid}:p{n}"), "workspace_id": wid, "tab_id": tab});
     panes.push(pane.clone());
     Some(pane)
-}
-
-fn highest_pane(ws: &Value, wid: &str) -> u64 {
-    let prefix = format!("{wid}:p");
-    ws["panes"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|p| p["pane_id"].as_str()?.strip_prefix(&prefix)?.parse().ok())
-        .max()
-        .unwrap_or(0)
 }
 
 fn remove_pane(state: &mut Value, pane: &str) -> bool {
@@ -771,18 +760,5 @@ mod tests {
         let before = state.clone();
         assert!(split_pane(&mut state, "w1:p9").is_none());
         assert_eq!(state, before);
-    }
-
-    #[test]
-    fn a_state_without_a_counter_starts_above_the_live_ids() {
-        let mut state = one_workspace();
-        let ws = &mut state["workspaces"][0];
-        ws.as_object_mut().unwrap().remove("next_pane");
-        ws["panes"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!({"pane_id": "w1:p5", "workspace_id": "w1", "tab_id": "w1:t1"}));
-        assert_eq!(id(&split_pane(&mut state, "w1:p1").unwrap()), "w1:p6");
-        assert_eq!(id(&split_pane(&mut state, "w1:p1").unwrap()), "w1:p7");
     }
 }

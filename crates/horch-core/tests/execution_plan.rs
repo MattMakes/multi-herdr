@@ -209,7 +209,6 @@ fn row(result: Result<ExecutionPlan, PlanError>) -> Row {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn ok(
     decision: &str,
     teammate: &str,
@@ -547,7 +546,7 @@ fn arc_15_plan_record_and_finish() {
     );
     let e = &p.execution;
     assert_eq!(e.status, ExecutionStatus::Planned);
-    assert_eq!(e.task.text, horch_core::execution::plan::IDLE_TASK);
+    assert_eq!(e.task.text, horch_core::execution::records::IDLE_TASK);
     assert_eq!(e.via.as_deref(), Some("codex-sol"));
     assert_eq!(e.created_at, NOW);
     let done = finish_plan(

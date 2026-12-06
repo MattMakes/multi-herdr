@@ -1,3 +1,4 @@
+use crate::workspace::layout::{self, Orchestrator};
 use crate::workspace::model::{Layout, LayoutPane};
 
 const TOLERANCE: i64 = 1;
@@ -43,24 +44,13 @@ fn worker_rows(layout: &Layout, orchestrator: Option<&str>) -> Option<Vec<Row>> 
     rows_match(&rows).then_some(rows)
 }
 
-fn grid_orchestrator(layout: &Layout, orchestrator: Option<&str>) -> Option<String> {
-    match orchestrator.filter(|s| !s.is_empty()) {
-        Some(id) => Some(id.to_string()),
-        None => layout
-            .panes
-            .iter()
-            .filter(|p| is_full(layout, p.rect.height))
-            .min_by_key(|p| p.rect.x)
-            .map(|p| p.pane_id.clone()),
-    }
-}
-
 fn is_full(layout: &Layout, height: i64) -> bool {
-    height >= layout.area.height - 1
+    layout::full_height(layout.area, height)
 }
 
 fn grid_workers<'l>(layout: &'l Layout, orchestrator: Option<&str>) -> Option<Vec<&'l LayoutPane>> {
-    let orch = grid_orchestrator(layout, orchestrator);
+    let who = orchestrator.map_or(Orchestrator::Infer, Orchestrator::Pane);
+    let orch = layout::pick_orchestrator(layout, who);
     let workers: Vec<&LayoutPane> = layout
         .panes
         .iter()
@@ -377,6 +367,28 @@ mod tests {
             "the orchestrator/worker boundary is not ours to move"
         );
         assert!(ops.iter().all(|o| o.from_x > 179 && o.to_x > 179));
+    }
+
+    #[test]
+    fn balance_excludes_the_pane_that_layout_names_orchestrator() {
+        let mut l = fresh_2x3();
+        l.panes.rotate_left(1);
+        for name in [None, Some(""), Some("orch")] {
+            let who = name.map_or(Orchestrator::Infer, Orchestrator::Pane);
+            let orch = layout::analyze_with(&l, who).orchestrator.unwrap();
+            let workers: Vec<&str> = grid_workers(&l, name)
+                .unwrap()
+                .iter()
+                .map(|p| p.pane_id.as_str())
+                .collect();
+            let others: Vec<&str> = l
+                .panes
+                .iter()
+                .map(|p| p.pane_id.as_str())
+                .filter(|id| *id != orch)
+                .collect();
+            assert_eq!(workers, others, "{name:?}");
+        }
     }
 
     #[test]

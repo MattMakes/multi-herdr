@@ -120,9 +120,9 @@ pub(crate) fn analyze_with(layout: &Layout, orchestrator: Orchestrator) -> Analy
         })
         .collect();
 
-    let is_full = |s: &Slot| s.h >= area.height - 1;
+    let is_full = |s: &Slot| full_height(area, s.h);
 
-    let orch_id = pick_orchestrator(&all, orchestrator, area.height);
+    let orch_id = pick_orchestrator(layout, orchestrator);
 
     let workers: Vec<&Slot> = all
         .iter()
@@ -172,14 +172,19 @@ pub(crate) fn analyze_with(layout: &Layout, orchestrator: Orchestrator) -> Analy
     }
 }
 
-fn pick_orchestrator(all: &[Slot], orchestrator: Orchestrator, height: i64) -> Option<String> {
+pub(crate) fn full_height(area: Rect, height: i64) -> bool {
+    height >= area.height - 1
+}
+
+pub(crate) fn pick_orchestrator(layout: &Layout, orchestrator: Orchestrator) -> Option<String> {
     match orchestrator {
         Orchestrator::Pane(id) if !id.is_empty() => Some(id.to_string()),
-        Orchestrator::Pane(_) | Orchestrator::Infer => all
+        Orchestrator::Pane(_) | Orchestrator::Infer => layout
+            .panes
             .iter()
-            .filter(|s| s.h >= height - 1)
-            .min_by_key(|s| s.x)
-            .map(|s| s.id.clone()),
+            .filter(|p| full_height(layout.area, p.rect.height))
+            .min_by_key(|p| p.rect.x)
+            .map(|p| p.pane_id.clone()),
         Orchestrator::Absent => None,
     }
 }

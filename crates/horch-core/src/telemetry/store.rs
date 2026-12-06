@@ -512,16 +512,10 @@ pub(crate) fn cursors_path(dir: &Path) -> PathBuf {
 }
 
 pub fn load_cursors(dir: &Path) -> Cursors {
-    let mut cursors: Cursors = std::fs::read_to_string(cursors_path(dir))
+    std::fs::read_to_string(cursors_path(dir))
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
-    for (key, c) in cursors.iter_mut() {
-        if c.agent.is_empty() || c.session_id.is_empty() || c.path.is_empty() {
-            c.fill_from_key(key);
-        }
-    }
-    cursors
+        .unwrap_or_default()
 }
 
 pub(crate) fn save_cursors(dir: &Path, cursors: &Cursors, sync: bool) -> Result<usize> {
@@ -964,42 +958,22 @@ mod tests {
     }
 
     #[test]
-    fn an_old_cursors_file_loads_with_its_owners() {
+    fn an_old_cursors_file_loads_without_splitting_its_keys() {
         let tmp = tempfile::tempdir().unwrap();
         let prime = "/s/has|pipe/prime/sessions/p.jsonl";
+        let key = format!("prime|{prime}|{prime}");
         let old = serde_json::json!({
-            "claude|c1|/h/.claude/projects/-w/c1.jsonl":
-                {"path": "/h/.claude/projects/-w/c1.jsonl", "offset": 5},
-            format!("prime|{prime}|{prime}"): {"path": prime, "offset": 7},
+            key.clone(): {"path": prime, "offset": 7},
             "opencode|ses_1|/h/opencode.db": {"since_ms": 9},
-            "no key parts": {"offset": 1},
         });
         std::fs::write(cursors_path(tmp.path()), old.to_string()).unwrap();
         let cursors = load_cursors(tmp.path());
-        let owner = |key: &str| {
-            let c = &cursors[key];
-            (c.agent.as_str(), c.session_id.as_str(), c.path.as_str())
-        };
-        assert_eq!(
-            owner("claude|c1|/h/.claude/projects/-w/c1.jsonl"),
-            ("claude", "c1", "/h/.claude/projects/-w/c1.jsonl")
-        );
-        assert_eq!(
-            owner(&format!("prime|{prime}|{prime}")),
-            ("prime", prime, prime)
-        );
-        assert_eq!(
-            owner("opencode|ses_1|/h/opencode.db"),
-            ("opencode", "ses_1", "/h/opencode.db")
-        );
-        assert_eq!(owner("no key parts"), ("", "", ""));
-        assert_eq!(cursors[&format!("prime|{prime}|{prime}")].offset, 7);
+        let c = &cursors[&key];
+        assert_eq!((c.agent.as_str(), c.session_id.as_str()), ("", ""));
+        assert_eq!((c.path.as_str(), c.offset), (prime, 7));
+        assert_eq!(cursors["opencode|ses_1|/h/opencode.db"].session_id, "");
 
         save_cursors(tmp.path(), &cursors, false).unwrap();
-        let saved: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(cursors_path(tmp.path())).unwrap())
-                .unwrap();
-        assert_eq!(saved[format!("prime|{prime}|{prime}")]["session_id"], prime);
         assert_eq!(load_cursors(tmp.path()), cursors);
     }
 
