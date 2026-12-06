@@ -254,6 +254,50 @@ impl Drop for IsolatedCoreGuard {
 }
 
 #[cfg(unix)]
+fn write_warm_herdr_app_stub(bin_dir: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let wrapper_app = bin_dir.join("herdr-app");
+    std::fs::write(
+        &wrapper_app,
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'herdr-app 0.1.16'; exit 0; fi\n\
+         echo 'herdr-app: no window in contract test' >&2\nexit 1\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper_app, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let warmed_app = horch_e2e::harness::warm(Command::new(&wrapper_app).arg("--version"))
+        .expect("warming the herdr-app stub");
+    assert!(warmed_app.status.success());
+    wrapper_app
+}
+
+#[cfg(unix)]
+fn seed_root_terminal(wrapper_hc: &Path, work_dir: &Path, ws_id: &str, tb_id: &str) -> String {
+    let seeded = Command::new(wrapper_hc)
+        .args([
+            "run",
+            "--bg",
+            "--json",
+            "--keep",
+            "--no-parent",
+            "--cwd",
+            &work_dir.to_string_lossy(),
+            "--label",
+            &format!("herdr.space={ws_id}"),
+            "--label",
+            &format!("herdr.tab={tb_id}"),
+        ])
+        .output()
+        .expect("seeding root terminal on isolated core");
+    assert!(
+        seeded.status.success(),
+        "{}",
+        String::from_utf8_lossy(&seeded.stderr)
+    );
+    let seeded_json: serde_json::Value = serde_json::from_slice(&seeded.stdout).unwrap();
+    seeded_json["address"].as_str().unwrap().to_string()
+}
+
+#[cfg(unix)]
 #[test]
 #[ignore = "opt-in real herdr-core check; run with HORCH_LIVE_HC=1"]
 fn hcb_14_contract_on_a_real_hc_core() {
@@ -297,17 +341,7 @@ fn hcb_14_contract_on_a_real_hc_core() {
     std::fs::write(&wrapper_hc, hc_script).unwrap();
     std::fs::set_permissions(&wrapper_hc, std::fs::Permissions::from_mode(0o755)).unwrap();
 
-    let wrapper_app = bin_dir.join("herdr-app");
-    std::fs::write(
-        &wrapper_app,
-        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'herdr-app 0.1.16'; exit 0; fi\n\
-         echo 'herdr-app: no window in contract test' >&2\nexit 1\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&wrapper_app, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let warmed_app = horch_e2e::harness::warm(Command::new(&wrapper_app).arg("--version"))
-        .expect("warming the herdr-app stub");
-    assert!(warmed_app.status.success());
+    let wrapper_app = write_warm_herdr_app_stub(&bin_dir);
 
     let _guard = IsolatedCoreGuard {
         wrapper_hc: wrapper_hc.clone(),
@@ -340,29 +374,7 @@ fn hcb_14_contract_on_a_real_hc_core() {
 
     let ws_id = "spcontract0000000000000000000001";
     let tb_id = "tbcontract0000000000000000000001";
-    let seeded = Command::new(&wrapper_hc)
-        .args([
-            "run",
-            "--bg",
-            "--json",
-            "--keep",
-            "--no-parent",
-            "--cwd",
-            &work_dir.to_string_lossy(),
-            "--label",
-            &format!("herdr.space={ws_id}"),
-            "--label",
-            &format!("herdr.tab={tb_id}"),
-        ])
-        .output()
-        .expect("seeding root terminal on isolated core");
-    assert!(
-        seeded.status.success(),
-        "{}",
-        String::from_utf8_lossy(&seeded.stderr)
-    );
-    let seeded_json: serde_json::Value = serde_json::from_slice(&seeded.stdout).unwrap();
-    let root_term = seeded_json["address"].as_str().unwrap().to_string();
+    let root_term = seed_root_terminal(&wrapper_hc, &work_dir, ws_id, tb_id);
 
     let env = MapEnv::new(&work_dir)
         .with("HOME", &scratch.to_string_lossy())
