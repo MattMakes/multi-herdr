@@ -8,7 +8,7 @@ use crate::execution::model::{
     Execution, ExecutionPlan, ExecutionStatus, LaunchPlan, SessionMode, SessionState, SpawnRequest,
     Task, WorkspacePlan,
 };
-pub use crate::execution::records::IDLE_TASK;
+use crate::execution::records::IDLE_TASK;
 use crate::execution::store::{to_execution, PANE_CLOSED};
 use crate::harness::HarnessKind;
 use crate::ids::{ExecutionId, IdError, RoleName, SessionId, WorkerId, WorkspaceId};
