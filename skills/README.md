@@ -148,6 +148,16 @@ These skills belong to no phase; each attaches by name to the specialist whose w
 | [product-requirements](product-requirements/SKILL.md) | own text |
 | [system-design](system-design/SKILL.md) | own text |
 
+## Mutation testing skills
+
+These skills are own text and belong to no phase. `mutation-test-engineer` names them. `mutation-testing` covers a test together with its proof: the claim and where its expected value comes from, the mutation, the kill by assertion, and the record; its references hold the mutations to write by hand for each kind of boundary, the triage of a surviving mutant, and the research behind the rules with sources. `test-oracle-audit` covers tests that exist: the 12 kinds of test that cannot fail, the delete-the-body check, and telling a crash from an assertion kill. `cargo-mutants` covers the Rust tool, checked against version 27.1: what it generates, what it cannot, scoping a run, reading the results, and the config file. `mutation-test-engineer` gets it only in a project with a `Cargo.toml`.
+
+| Skill | Kind |
+| --- | --- |
+| [cargo-mutants](cargo-mutants/SKILL.md) | own text |
+| [mutation-testing](mutation-testing/SKILL.md) | own text |
+| [test-oracle-audit](test-oracle-audit/SKILL.md) | own text |
+
 ## Rust skills
 
 These skills are own text. They belong to no phase; the Rust seats name them, as `docs/specs/godot-rust-support.md` sets out. `rust-unsafe-review` covers `// SAFETY:` contracts, pointer provenance and aliasing, FFI and GDExtension boundaries, and Miri. `rust-async` covers ownership across `.await`, cancellation in `select!`, `Send` bounds, blocking calls and bounded channels. `rust-cargo-workspace` covers `[workspace.dependencies]`, additive features, MSRV, the lockfile and the workspace clippy gate. `rust-error-handling` covers typed library errors, contextual application errors, the cause chain and no panics on untrusted input. `rust-perf` covers measuring first with `cargo bench` and Criterion baselines, allocation profiling, borrowing instead of cloning, iterator versus index trade-offs and no `unsafe` without a benchmark. `rust-fuzz` covers property tests with a fixed-seed PRNG or `proptest`, `cargo fuzz` harnesses, and shrinking each failure into a named regression test. `rust-testing` covers unit, integration and doc tests, hermetic temp-dir fixtures, `cargo test --workspace --no-fail-fast` and `cargo nextest`, and asserting error variants. Each tells the worker to follow the repository's own crates and to check library behaviour with a docs tool.
