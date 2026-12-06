@@ -1967,13 +1967,21 @@ def dash_gap_high(bk):
 
 
 def dash_spread(bk, tail):
-    A, nS = bk.A, bk.nS
-    gap_high = dash_gap_high(bk)
+    return dash_longest(bk, tail) + dash_ratios(bk)
+
+
+def dash_longest(bk, tail):
     return [
-        ("Longest gap between beats (min)", A["longest_gap_minutes"], f"=MAX(MAX({tl_range(bk.nT, 'gap')}),{tail})",
-         0, round(gap_high, 2), "0.0",
+        ("Longest gap between beats (min)", bk.A["longest_gap_minutes"],
+         f"=MAX(MAX({tl_range(bk.nT, 'gap')}),{tail})", 0, round(dash_gap_high(bk), 2), "0.0",
          "The worst wait, with the tail gap. The high band is the lull limit at the last beat (max gap in "
          "sessions, or late lull ratio x time played)."),
+    ]
+
+
+def dash_ratios(bk):
+    A, nS = bk.A, bk.nS
+    return [
         ("Median gap ratio", A["median_gap_ratio"], f"=IFERROR(MEDIAN({tl_range(bk.nT, 'ratio')}),0)",
          *band(bk, "gap_ratio", 0.05, 0.6), "0.00",
          "Gap / time played before it, each moment. A steady value means that waits grow in step with the game. "
