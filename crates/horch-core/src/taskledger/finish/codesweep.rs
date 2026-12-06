@@ -671,7 +671,7 @@ fn wait_for_reviews(store: &Store, cx: &Ctx<'_>, state: &State) -> Result<()> {
     super::super::workers::set_wait(
         store.conn(),
         &cx.worker.worker_id,
-        "reviewers",
+        super::super::workers::REVIEWS_WAIT,
         "waiting for reviewer tasks",
         &review_ids(state),
         7 * 24 * 3600,
@@ -944,7 +944,7 @@ fn keep_waiting(store: &Store, cx: &Ctx<'_>, state: &State, requeued: bool) -> R
     if requeued
         || !super::super::workers::waiting(store.conn(), &cx.worker.worker_id)?
             .iter()
-            .any(|w| w.kind == "reviewers")
+            .any(|w| w.kind == super::super::workers::REVIEWS_WAIT)
     {
         wait_for_reviews(store, cx, state)?;
     }
@@ -972,7 +972,11 @@ fn wait_for_round(
     let again = requeue_cancelled(store, cx, state)?;
     let pending = pending_reviews(store, state)?;
     if pending.is_empty() {
-        super::super::workers::clear_wait(store.conn(), &cx.worker.worker_id, "reviewers")?;
+        super::super::workers::clear_wait(
+            store.conn(),
+            &cx.worker.worker_id,
+            super::super::workers::REVIEWS_WAIT,
+        )?;
         return Ok(None);
     }
     keep_waiting(store, cx, state, !again.is_empty())?;
