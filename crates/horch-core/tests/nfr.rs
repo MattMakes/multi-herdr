@@ -292,12 +292,17 @@ fn python_without_packages(dir: &Path) -> std::path::PathBuf {
 
 fn hark_deps_step(python: &Path, ci: bool) -> (bool, String) {
     let mut cmd = std::process::Command::new(repo().join("scripts/script-tests.sh"));
-    cmd.arg("hark-deps").env("HARK_PYTHON", python).env_remove("CI");
+    cmd.arg("hark-deps")
+        .env("HARK_PYTHON", python)
+        .env_remove("CI");
     if ci {
         cmd.env("CI", "true");
     }
     let out = cmd.output().unwrap();
-    (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned())
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+    )
 }
 
 #[cfg(unix)]
@@ -310,7 +315,12 @@ fn script_tests_hark_step_names_a_missing_pytest_and_fails_outside_ci() {
     assert_eq!(out.lines().count(), 1, "{out}");
     assert!(out.starts_with("hark-deps-missing: "), "{out}");
     assert!(out.contains("pytest-xdist in "), "{out}");
-    assert!(out.contains(". Fix: ") && out.contains(" -m pip install ") && out.contains(" 'pytest>=8' "), "{out}");
+    assert!(
+        out.contains(". Fix: ")
+            && out.contains(" -m pip install ")
+            && out.contains(" 'pytest>=8' "),
+        "{out}"
+    );
 }
 
 #[cfg(unix)]
