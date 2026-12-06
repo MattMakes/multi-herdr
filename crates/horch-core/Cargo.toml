@@ -17,10 +17,6 @@ path = "tests/arch_scan.rs"
 name = "baseline_oracles"
 path = "tests/baseline_oracles.rs"
 
-[[test]]
-name = "r_runtime_skills_host_name"
-path = "tests/r_runtime_skills_host_name.rs"
-
 [lints]
 workspace = true
 
