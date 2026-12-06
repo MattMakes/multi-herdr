@@ -190,11 +190,6 @@ impl Harness {
         .expect("writing the codex trust fixture");
     }
 
-    pub fn untrust_project(&self) {
-        let _ = std::fs::remove_file(self.home.join(".claude.json"));
-        let _ = std::fs::remove_file(self.home.join(".codex").join("config.toml"));
-    }
-
     pub fn git_bin(&self) -> Option<&Path> {
         self.git.as_deref()
     }

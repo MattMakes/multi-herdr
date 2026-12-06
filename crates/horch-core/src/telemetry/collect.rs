@@ -51,7 +51,6 @@ pub const IDLE_TASK: &str = "(idle - awaiting assignment)";
 pub enum Probing {
     Never,
     Scheduled,
-    OnDemand,
     Forced,
 }
 
@@ -60,7 +59,6 @@ impl Probing {
         match self {
             Probing::Never => false,
             Probing::Scheduled => quota::probe_due(file, now, policy.probe_interval_min),
-            Probing::OnDemand => quota::probe_due(file, now, policy.probe_on_demand_age_min),
             Probing::Forced => true,
         }
     }

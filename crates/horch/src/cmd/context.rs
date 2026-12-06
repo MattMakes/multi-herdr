@@ -279,11 +279,6 @@ pub(crate) fn shown_records(records: &[Record]) -> Vec<Record> {
         .collect()
 }
 
-#[allow(dead_code)]
-pub fn context(ctx: &RuntimeContext, over: bool, windows: bool, json: bool) -> Result<ExitCode> {
-    context_filtered(ctx, over, windows, json, false, false, None)
-}
-
 pub fn context_filtered(
     ctx: &RuntimeContext,
     over: bool,

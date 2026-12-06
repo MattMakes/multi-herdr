@@ -98,11 +98,6 @@ pub(crate) fn caller_workspace(ctx: &RuntimeContext) -> Option<String> {
         .and_then(|p| p.workspace_id)
 }
 
-#[allow(dead_code)]
-pub fn sessions(ctx: &RuntimeContext, json: bool, all: bool) -> Result<()> {
-    sessions_filtered(ctx, json, all, false, false, None)
-}
-
 pub fn sessions_filtered(
     ctx: &RuntimeContext,
     json: bool,

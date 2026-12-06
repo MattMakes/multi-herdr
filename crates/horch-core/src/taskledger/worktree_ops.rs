@@ -4,7 +4,7 @@ use super::{
     model::WorktreeStatus,
     runs,
     sql_words::{self, word},
-    store::{optional, Store},
+    store::Store,
     tasks, util, workers,
 };
 use anyhow::{bail, Context, Result};
@@ -282,15 +282,6 @@ pub fn drop_worktree(
         Ok(())
     })?;
     finish::worktree(store.conn(), &wt.worktree_id)
-}
-
-pub fn is_scratch(store: &Store, id: &str) -> Result<bool> {
-    Ok(optional(store.conn().query_row(
-        "SELECT scratch FROM worktree_modes WHERE worktree_id=?1",
-        [id],
-        |r| r.get::<_, bool>(0),
-    ))?
-    .unwrap_or(false))
 }
 
 #[cfg(test)]
