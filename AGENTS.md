@@ -124,6 +124,7 @@ A file in one of these folders is read by the build or by a test. Put their rule
 
 - `teammates/` and `skills/` are product data that horch ships. They are not instruction files for agents that work in this repository. Adding a file there adds a teammate or a skill to the binary
 - Code carries no comments ([ADR 0004](docs/adr/0004-no-comments-in-code.md)). `scripts/comments/comment_lint.py check` fails on a new one. Never raise `scripts/comments/baseline.json` to pass
+- Code that nothing uses is deleted, not kept for later ([ADR 0198](docs/adr/0198-dead-code-the-compiler-cannot-see-fails-a-text-check.md)). `scripts/deadcode/dead_lint.py check` fails on it where the compiler does not look: a `pub` item only tests name, an `allow(dead_code)`, a script definition, a fixture, a test file no suite runs. Never add an entry to `scripts/deadcode/keep.json` to pass
 - A decision that the code cannot state goes in a new ADR in `docs/adr/`, with a line in `docs/adr/README.md`
 - Do not add a crate dependency. `scripts/check-deps.sh` holds the allowed direct dependencies of `horch-core`, `horch` and `horch-marketplace`. No async runtime. The only HTTP crates are `ureq` and `tiny_http`
 - Never run the gate or a test under `git rebase -x` or from a git hook. Rebase first, then run the gate as its own command
@@ -142,7 +143,7 @@ A file in one of these folders is read by the build or by a test. Put their rule
 ## Verification
 
 - The gate: `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate`. It runs `scripts/phase-gate.sh` and prints `GATE GREEN`. `docs/testing-and-gates.md` explains each step and each failure
-- CI (`.github/workflows/ci.yml`): `cargo test --workspace --locked` on Linux and macOS, the comment lint and its tests, `cargo doc` with `-D warnings`, `cargo clippy --release` with `-D warnings`, and a Windows build
+- CI (`.github/workflows/ci.yml`): `cargo test --workspace --locked` on Linux and macOS, the comment lint, the dead-code check and `scripts/script-tests.sh` (every test suite that is not Rust), `cargo doc` with `-D warnings`, `cargo clippy --release` with `-D warnings`, and a Windows build
 - Roster: `just teammates-check`
 - Mutation tests, outside the gate and CI: `just mutants`. It needs `cargo-mutants`, runs 1 pass per file of `.cargo/mutants.toml` and writes its reports to `target/mutants/`. `docs/specs/mutation-tests.md` section 4 has the limits of the tool
 

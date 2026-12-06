@@ -16,6 +16,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0002](0002-stop-workers-only-by-recorded-pid.md) Stop workers only by their recorded PID and start time
 - [0003](0003-two-pane-hosts-behind-one-handle.md) Two pane hosts behind one `PaneHost` handle
 - [0004](0004-no-comments-in-code.md) No comments in code; a ratchet removes the old ones
+- [0198](0198-dead-code-the-compiler-cannot-see-fails-a-text-check.md) Dead code the compiler cannot see fails a text check
 
 ## Across subsystems
 
