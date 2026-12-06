@@ -90,6 +90,10 @@ pub struct LedgerRecordV1 {
     pub backend: crate::runtime::Backend,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spawner_pid: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spawner_started: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,6 +157,8 @@ impl Default for LedgerRecordV1 {
             model_override: false,
             backend: crate::runtime::Backend::Herdr,
             run: None,
+            spawner_pid: None,
+            spawner_started: None,
         }
     }
 }

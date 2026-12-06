@@ -162,7 +162,11 @@ impl ExecutionService<'_> {
         }
         let mut plan = finish_plan(plan, RoleName::new(role)?, workspace);
         plan.execution.backend = self.ctx.herdr.backend;
-        upsert(records, from_execution(&plan.execution), plan.resumed)?;
+        let mut record = from_execution(&plan.execution);
+        let pid = std::process::id();
+        record.spawner_started = crate::procid::start_time(pid);
+        record.spawner_pid = record.spawner_started.map(|_| pid);
+        upsert(records, record, plan.resumed)?;
         Ok(Ok(plan))
     }
 
