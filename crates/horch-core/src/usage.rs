@@ -45,7 +45,7 @@ impl Usage {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Price {
     pub input: f64,
     pub output: f64,
@@ -54,6 +54,10 @@ pub struct Price {
     pub cache_write_5m: Option<f64>,
     #[serde(default)]
     pub cache_write_1h: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub then: Option<Box<Price>>,
 }
 
 impl Price {
@@ -64,6 +68,31 @@ impl Price {
             cache_read,
             cache_write_5m: None,
             cache_write_1h: None,
+            until: None,
+            then: None,
+        }
+    }
+
+    fn write_as_input(self) -> Self {
+        Price {
+            cache_write_5m: Some(self.input),
+            cache_write_1h: Some(self.input),
+            ..self
+        }
+    }
+
+    fn until(self, end: &str, then: Price) -> Self {
+        Price {
+            until: Some(end.to_string()),
+            then: Some(Box::new(then)),
+            ..self
+        }
+    }
+
+    pub fn at(&self, ts: &str) -> &Price {
+        match (self.until.as_deref(), self.then.as_deref()) {
+            (Some(end), Some(then)) if has_ended(end, ts) => then.at(ts),
+            _ => self,
         }
     }
 
@@ -76,6 +105,13 @@ impl Price {
             + t.cache_read as f64 * self.cache_read
             + t.output as f64 * self.output)
             / 1_000_000.0
+    }
+}
+
+fn has_ended(end: &str, ts: &str) -> bool {
+    match (crate::clock::parse(end), crate::clock::parse(ts)) {
+        (Some(end), Some(ts)) => ts >= end,
+        _ => false,
     }
 }
 
@@ -93,46 +129,39 @@ pub fn builtin_prices() -> BTreeMap<String, Price> {
     m.insert("gpt-6.2-sol".into(), Price::new(4.0, 20.0, 0.40));
     m.insert("gpt-6.1-terra".into(), Price::new(2.0, 12.0, 0.20));
     m.insert("gpt-6-luna".into(), Price::new(0.20, 1.20, 0.02));
-    m.insert("gpt-5.6-sol".into(), Price::new(4.0, 20.0, 0.40));
+    let sol = Price::new(4.0, 20.0, 0.40).until("2026-11-21", Price::new(5.0, 30.0, 0.50));
+    m.insert("gpt-5.6-sol".into(), sol);
     m.insert("gpt-5.6-terra".into(), Price::new(2.0, 12.0, 0.20));
     m.insert("gpt-5.6-luna".into(), Price::new(0.20, 1.20, 0.02));
-    let gemini_pro = Price {
-        cache_write_5m: Some(2.0),
-        cache_write_1h: Some(2.0),
-        ..Price::new(2.0, 12.0, 0.20)
-    };
+    let gemini_pro = Price::new(2.0, 12.0, 0.20).write_as_input();
     for id in [
         "gemini-3.1-pro-preview",
         "gemini-3.1-pro-high",
         "gemini-3.1-pro-low",
     ] {
-        m.insert(id.into(), gemini_pro);
+        m.insert(id.into(), gemini_pro.clone());
     }
-    let gemini_flash = Price {
-        cache_write_5m: Some(0.75),
-        cache_write_1h: Some(0.75),
-        ..Price::new(0.75, 3.75, 0.075)
-    };
+    let gemini_flash = Price::new(0.75, 3.75, 0.075)
+        .write_as_input()
+        .until("2027-01-01", Price::new(1.50, 7.50, 0.15).write_as_input());
     for id in [
         "gemini-3.8-flash",
         "gemini-3.8-flash-high",
         "gemini-3.8-flash-medium",
         "gemini-3.8-flash-low",
     ] {
-        m.insert(id.into(), gemini_flash);
+        m.insert(id.into(), gemini_flash.clone());
     }
-    let gemini_argon = Price {
-        cache_write_5m: Some(2.0),
-        cache_write_1h: Some(2.0),
-        ..Price::new(2.0, 10.0, 0.10)
-    };
+    let gemini_argon = Price::new(2.0, 10.0, 0.10)
+        .write_as_input()
+        .until("2026-11-30", Price::new(4.0, 20.0, 0.20).write_as_input());
     for id in [
         "gemini-4-argon",
         "gemini-4-argon-high",
         "gemini-4-argon-medium",
         "gemini-4-argon-low",
     ] {
-        m.insert(id.into(), gemini_argon);
+        m.insert(id.into(), gemini_argon.clone());
     }
     m
 }
@@ -194,11 +223,16 @@ pub fn price_for(prices: &BTreeMap<String, Price>, model: &str) -> Option<Price>
     prices
         .get(model)
         .or_else(|| prices.get(&canonical_model(model)))
-        .copied()
+        .cloned()
 }
 
-pub fn cost_of(prices: &BTreeMap<String, Price>, model: &str, tokens: &Tokens) -> Option<f64> {
-    price_for(prices, model).map(|p| p.cost(tokens))
+pub fn cost_of(
+    prices: &BTreeMap<String, Price>,
+    model: &str,
+    ts: &str,
+    tokens: &Tokens,
+) -> Option<f64> {
+    price_for(prices, model).map(|p| p.at(ts).cost(tokens))
 }
 
 pub(crate) fn find_claude_transcript(projects: &Path, session_id: &str) -> Option<PathBuf> {
@@ -455,6 +489,48 @@ impl Session {
             *usage.skills.entry(load.skill.clone()).or_default() += 1;
         }
         usage
+    }
+
+    pub fn cost(
+        &self,
+        span: &Span,
+        prices: &BTreeMap<String, Price>,
+        launched: &str,
+    ) -> (f64, Vec<String>) {
+        self.cost_where(span, prices, &|m| match m {
+            "" => launched,
+            m => m,
+        })
+    }
+
+    pub fn cost_as(
+        &self,
+        span: &Span,
+        prices: &BTreeMap<String, Price>,
+        model: &str,
+    ) -> Option<f64> {
+        let (cost, unpriced) = self.cost_where(span, prices, &|_| model);
+        unpriced.is_empty().then_some(cost)
+    }
+
+    fn cost_where<'a>(
+        &'a self,
+        span: &Span,
+        prices: &BTreeMap<String, Price>,
+        model_of: &dyn Fn(&'a str) -> &'a str,
+    ) -> (f64, Vec<String>) {
+        let mut cost = 0.0;
+        let mut unpriced = BTreeSet::new();
+        for e in self.events.iter().filter(|e| span.contains(&e.ts)) {
+            let model = model_of(&e.model);
+            match cost_of(prices, model, &e.ts, &e.tokens.priced()) {
+                Some(c) => cost += c,
+                None => {
+                    unpriced.insert(model.to_string());
+                }
+            }
+        }
+        (cost, unpriced.into_iter().collect())
     }
 }
 
@@ -989,5 +1065,102 @@ mod tests {
 
         let none = Span::new(Some("2026-10-08T00:00:00Z"), None);
         assert!(session.usage(&none).by_model.is_empty());
+    }
+
+    const MILLION_EACH: Tokens = Tokens {
+        input: 1_000_000,
+        cache_write_5m: 0,
+        cache_write_1h: 0,
+        cache_read: 1_000_000,
+        output: 1_000_000,
+    };
+
+    fn assert_close(got: f64, want: f64, what: &str) {
+        assert!((got - want).abs() < 1e-9, "{what}: {got} vs {want}");
+    }
+
+    #[test]
+    fn a_promotional_row_switches_to_its_list_price_at_its_end_date() {
+        let prices = builtin_prices();
+        for (model, ts, want) in [
+            ("gpt-5.6-sol", "2026-11-20T23:59:59Z", 4.0 + 20.0 + 0.40),
+            ("gpt-5.6-sol", "2026-11-21T00:00:00Z", 5.0 + 30.0 + 0.50),
+            (
+                "gemini-4-argon-high",
+                "2026-11-29T23:59:59Z",
+                2.0 + 10.0 + 0.10,
+            ),
+            ("gemini-4-argon", "2026-11-30T00:00:00Z", 4.0 + 20.0 + 0.20),
+            (
+                "gemini-3.8-flash",
+                "2026-12-31T23:59:59Z",
+                0.75 + 3.75 + 0.075,
+            ),
+            (
+                "gemini-3.8-flash-low",
+                "2027-01-01T00:00:00Z",
+                1.50 + 7.50 + 0.15,
+            ),
+        ] {
+            let got = cost_of(&prices, model, ts, &MILLION_EACH).unwrap();
+            assert_close(got, want, &format!("{model} at {ts}"));
+        }
+    }
+
+    #[test]
+    fn a_pricing_file_can_date_a_row_and_an_undated_call_takes_the_first_rate() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("p.json");
+        std::fs::write(
+            &path,
+            r#"{"m": {"input": 1, "output": 1, "cache_read": 0, "until": "2026-12-01",
+                "then": {"input": 2, "output": 2, "cache_read": 0}}}"#,
+        )
+        .unwrap();
+        let prices = load_prices(Some(&path)).unwrap();
+        let at = |ts: &str| cost_of(&prices, "m", ts, &MILLION_EACH).unwrap();
+        assert_close(at("2026-11-30T23:59:59Z"), 2.0, "before");
+        assert_close(at("2026-12-01T00:00:00Z"), 4.0, "after");
+        assert_close(at(""), 2.0, "no time");
+    }
+
+    fn sol_event(ts: &str, model: &str) -> crate::telemetry::RawUsage {
+        crate::telemetry::RawUsage {
+            ts: ts.into(),
+            event_id: ts.into(),
+            model: model.into(),
+            effort: None,
+            tokens: crate::telemetry::TokenClasses {
+                output: 1_000_000,
+                ..Default::default()
+            },
+            subagent: false,
+            delta: false,
+            tool_nested: false,
+            harness_cost: None,
+        }
+    }
+
+    #[test]
+    fn a_session_prices_each_call_at_its_own_time() {
+        let session = Session {
+            path: PathBuf::from("t.jsonl"),
+            events: vec![
+                sol_event("2026-11-20T12:00:00Z", "gpt-5.6-sol"),
+                sol_event("2026-11-22T12:00:00Z", ""),
+                sol_event("2026-11-23T12:00:00Z", "mystery-model-9"),
+            ],
+            skill_loads: Vec::new(),
+        };
+        let prices = builtin_prices();
+        let (cost, unpriced) = session.cost(&Span::default(), &prices, "gpt-5.6-sol");
+        assert_close(cost, 20.0 + 30.0, "per call");
+        assert_eq!(unpriced, ["mystery-model-9"]);
+        let early = Span::new(None, Some("2026-11-21T00:00:00Z"));
+        let as_sol = session.cost_as(&early, &prices, "gpt-5.6-sol").unwrap();
+        assert_close(as_sol, 20.0, "reprice in span");
+        assert!(session
+            .cost_as(&early, &prices, "mystery-model-9")
+            .is_none());
     }
 }

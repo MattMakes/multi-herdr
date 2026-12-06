@@ -1021,7 +1021,7 @@ pub(crate) fn event_for(r: &Record, u: super::RawUsage, prices: &BTreeMap<String
     } else {
         u.model.clone()
     };
-    let cost_usd = usage::cost_of(prices, &model, &u.tokens.priced());
+    let cost_usd = usage::cost_of(prices, &model, &u.ts, &u.tokens.priced());
     Event {
         ts: u.ts,
         project: r.project.clone(),
