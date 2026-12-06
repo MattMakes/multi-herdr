@@ -1509,12 +1509,18 @@ mod ledger_tests {
 
     const SHORT: Duration = Duration::from_secs(5);
 
-    fn wait_for(path: &Path) {
-        let until = Instant::now() + SOON;
-        while !path.exists() {
-            assert!(Instant::now() < until, "{} never came", path.display());
+    const SAFETY: Duration = Duration::from_secs(120);
+
+    fn came(path: &Path, ended: impl Fn() -> bool) -> bool {
+        let until = Instant::now() + SAFETY;
+        while !path.exists() && !ended() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(10));
         }
+        path.exists()
+    }
+
+    fn wait_for(path: &Path) {
+        assert!(came(path, || false), "{} never came", path.display());
     }
 
     fn pid_in(top: &Path) -> u32 {
@@ -1550,15 +1556,12 @@ mod ledger_tests {
             std::fs::write(self.at(name), "").unwrap();
         }
 
-        fn run_branch_gets(&self, commit: &str) -> bool {
-            let until = Instant::now() + SOON;
-            while Instant::now() < until {
-                if self.head_of(RUN_BRANCH) == commit {
-                    return true;
-                }
+        fn run_branch_gets(&self, commit: &str, ended: impl Fn() -> bool) -> bool {
+            let until = Instant::now() + SAFETY;
+            while self.head_of(RUN_BRANCH) != commit && !ended() && Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(20));
             }
-            false
+            self.head_of(RUN_BRANCH) == commit
         }
     }
 
@@ -1691,7 +1694,9 @@ while [ ! -e 'TOP/go' ]; do sleep 0.02; done";
             env: w.exec.env.clone(),
         };
         let asked = std::thread::spawn(move || handle(&advance_line(&tested), &me, &exec));
-        wait_for(&top.join("asked"));
+        let signal = top.join("asked");
+        let came = came(&signal, || asked.is_finished());
+        assert!(came, "{} never came: {:?}", signal.display(), asked.join());
         std::thread::sleep(Duration::from_millis(300));
         revoke(&mut w);
         drop(held);
@@ -1754,7 +1759,8 @@ while [ ! -e 'TOP/go' ]; do sleep 0.02; done";
         let (exec, me) = (&w.exec, &w.me);
         let reply = std::thread::scope(|s| {
             let asked = s.spawn(|| handle(&advance_line(&tested), me, exec));
-            wait_for(&w.at("blocked"));
+            let came = came(&w.at("blocked"), || asked.is_finished());
+            assert!(came, "blocked never came: {:?}", asked.join());
             let sql = "UPDATE tasks SET current_worker_id = NULL";
             w.store.conn().execute(sql, []).unwrap();
             w.touch("go");
@@ -1790,9 +1796,10 @@ while [ ! -e 'TOP/go' ]; do sleep 0.02; done";
         let (exec, me, other) = (&w.exec, &w.me, &other);
         let (a, moved, b) = std::thread::scope(|s| {
             let a = s.spawn(|| handle(&advance_line(&first), me, exec));
-            wait_for(&w.at("blocked"));
+            let came = came(&w.at("blocked"), || a.is_finished());
+            assert!(came, "blocked never came: {:?}", a.join());
             let b = s.spawn(|| handle(&advance_line(&second), other, exec));
-            let moved = w.run_branch_gets(&second);
+            let moved = w.run_branch_gets(&second, || b.is_finished());
             w.touch("go");
             (a.join().unwrap(), moved, b.join().unwrap())
         });
