@@ -147,13 +147,14 @@ fn queue_as<'a>(
         let from = sender.as_deref().expect("durable mail has a sender");
         let enqueued = enqueue_durable(
             ctx,
-            mailbox.workspace_id(),
-            role,
-            from,
-            &line,
-            text,
-            courier_now,
-            take_back,
+            &DurableLine {
+                workspace: mailbox.workspace_id(),
+                role,
+                from,
+                line: &line,
+                original: text,
+            },
+            Courier::pick(courier_now, take_back),
         )?;
         if enqueued.already_published {
             return Ok(None);
@@ -240,27 +241,42 @@ fn render_line(
     Ok(message::reference_line(&text, &path))
 }
 
-#[allow(clippy::too_many_arguments)]
-fn enqueue_durable(
-    ctx: &RuntimeContext,
-    workspace: &str,
-    role: &str,
-    from: &str,
-    line: &str,
-    original: &str,
-    courier_now: bool,
-    take_back: bool,
-) -> Result<Enqueued> {
-    let mail = Mail::for_role(&ctx.paths.state_root, workspace, role);
-    let queued = mail.enqueue_once(from, line, original)?;
-    if !courier_now || queued.already_published {
+struct DurableLine<'a> {
+    workspace: &'a str,
+    role: &'a str,
+    from: &'a str,
+    line: &'a str,
+    original: &'a str,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Courier {
+    Later,
+    NowKeepOnFailure,
+    NowTakeBackOnFailure,
+}
+
+impl Courier {
+    fn pick(now: bool, take_back: bool) -> Self {
+        match (now, take_back) {
+            (false, _) => Courier::Later,
+            (true, false) => Courier::NowKeepOnFailure,
+            (true, true) => Courier::NowTakeBackOnFailure,
+        }
+    }
+}
+
+fn enqueue_durable(ctx: &RuntimeContext, d: &DurableLine, courier: Courier) -> Result<Enqueued> {
+    let mail = Mail::for_role(&ctx.paths.state_root, d.workspace, d.role);
+    let queued = mail.enqueue_once(d.from, d.line, d.original)?;
+    if courier == Courier::Later || queued.already_published {
         return Ok(queued);
     }
     let id = queued.id.clone();
-    let Err(error) = super::mail::start_courier(ctx, workspace) else {
+    let Err(error) = super::mail::start_courier(ctx, d.workspace) else {
         return Ok(queued);
     };
-    if !take_back {
+    if courier == Courier::NowKeepOnFailure {
         eprintln!("horch tell: {error:#}; `horch inbox` still shows the mail");
         return Ok(queued);
     }
@@ -1518,18 +1534,27 @@ mod tests {
         .unwrap();
         let err = enqueue_durable(
             &ctx,
-            "w1",
-            "orchestrator",
-            "opus-1",
-            "[opus-1] DONE: x",
-            "DONE: x",
-            true,
-            true,
+            &DurableLine {
+                workspace: "w1",
+                role: "orchestrator",
+                from: "opus-1",
+                line: "[opus-1] DONE: x",
+                original: "DONE: x",
+            },
+            Courier::NowTakeBackOnFailure,
         )
         .unwrap_err();
         assert!(format!("{err:#}").contains("mail courier"), "{err:#}");
         let mail = Mail::under(&ctx.paths.state_root, "w1");
         assert!(mail.pending().unwrap().is_empty(), "no mail stays queued");
+    }
+
+    #[test]
+    fn courier_pick_names_each_flag_pair() {
+        assert_eq!(Courier::pick(false, false), Courier::Later);
+        assert_eq!(Courier::pick(false, true), Courier::Later);
+        assert_eq!(Courier::pick(true, false), Courier::NowKeepOnFailure);
+        assert_eq!(Courier::pick(true, true), Courier::NowTakeBackOnFailure);
     }
 
     #[test]
@@ -1543,13 +1568,14 @@ mod tests {
         .unwrap();
         enqueue_durable(
             &ctx,
-            "w1",
-            "orchestrator",
-            "horch",
-            "[horch] all tasks are done",
-            "all tasks are done",
-            true,
-            false,
+            &DurableLine {
+                workspace: "w1",
+                role: "orchestrator",
+                from: "horch",
+                line: "[horch] all tasks are done",
+                original: "all tasks are done",
+            },
+            Courier::NowKeepOnFailure,
         )
         .expect("the wake stays queued");
         let mail = Mail::under(&ctx.paths.state_root, "w1");
