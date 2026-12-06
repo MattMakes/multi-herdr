@@ -619,7 +619,6 @@ class Dropped(ValueError):
 
 
 def _derived(sound_id: str, recipe: str, fn: str, params: dict) -> dict | None:
-    """The entry for these params, or None when its default take fails sfx check."""
     category, member = sound_id.split("/", 1)
     entry = _entry(category, member, recipe, fn, params, 0, mode="designed")
     if not B.render({**entry, "id": sound_id})[1]["checks"]["ok"]:
