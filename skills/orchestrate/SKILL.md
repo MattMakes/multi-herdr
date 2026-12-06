@@ -126,5 +126,5 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
 
 1. A PR merge, a "go" and a decision with a clear recommendation are not stop points. Open the run PR. Record the recommendation and each open question in `decisions.md`. Continue with the next work that does not need the answer.
 2. Stop only for: a credential, a paid run, an action that deletes data, a product direction with no recommendation, an install.
-3. `BLOCKED: hark-deps-missing: ... Fix: <cmd>` is an install: ask the operator with that command. Yes: `horch tell <role> --answers <id> "The operator approved. Run: <cmd>"`. No: the worker drops the hark part.
+3. `BLOCKED: hark-deps-missing: ... Fix: <cmd>` is an install: ask the operator with that fix command. If yes: `horch tell <role> --answers <id> "The operator approved. Run: <cmd>"`. If no: the worker drops the hark part.
 4. End each turn with the counts: done, running, queued, not started.
