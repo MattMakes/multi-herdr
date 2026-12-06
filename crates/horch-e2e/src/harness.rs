@@ -246,6 +246,31 @@ impl Harness {
         self.horch(args).output().expect("running horch")
     }
 
+    pub fn seed_workspaces(&self, workspaces: &[(&str, &str, usize)]) {
+        let all: Vec<Value> = workspaces
+            .iter()
+            .map(|(id, label, panes)| {
+                let panes: Vec<Value> = (1..=*panes)
+                    .map(|n| {
+                        serde_json::json!({
+                            "pane_id": format!("{id}:p{n}"),
+                            "workspace_id": id,
+                            "tab_id": format!("{id}:t1"),
+                        })
+                    })
+                    .collect();
+                serde_json::json!({
+                    "workspace_id": id, "label": label, "active_tab_id": format!("{id}:t1"),
+                    "panes": panes, "next_pane": panes.len() + 1, "focused": false,
+                })
+            })
+            .collect();
+        let mut path = self.log.clone().into_os_string();
+        path.push(".state.json");
+        let state = serde_json::json!({"workspaces": all, "next": workspaces.len() + 1});
+        std::fs::write(PathBuf::from(path), state.to_string()).unwrap();
+    }
+
     pub fn seal(&self, cmd: &mut Command) {
         cmd.env_clear();
         cmd.current_dir(&self.project);
