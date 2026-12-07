@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate asset manifest (C/asset-manifest.json): asset slots, never asset bytes",
+  "type": "object",
+  "required": ["task_id", "assets"],
+  "additionalProperties": false,
+  "properties": {
+    "task_id": {"type": "string", "minLength": 1},
+    "assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["slot_id", "kind", "path", "bytes", "sha256", "constraints"],
+        "additionalProperties": false,
+        "properties": {
+          "slot_id": {"type": "string", "pattern": "^(image|font|audio|video|copy)/.+$"},
+          "kind": {"enum": ["image", "font", "audio", "video", "copy"]},
+          "path": {"type": "string", "minLength": 1},
+          "bytes": {"type": "integer", "minimum": 0},
+          "sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+          "constraints": {
+            "type": "object",
+            "required": ["format"],
+            "additionalProperties": false,
+            "properties": {
+              "format": {"type": "string", "minLength": 1},
+              "width": {"type": "integer", "minimum": 0},
+              "height": {"type": "integer", "minimum": 0}
+            }
+          }
+        }
+      }
+    }
+  }
+}

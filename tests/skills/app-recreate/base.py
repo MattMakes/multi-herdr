@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+REPO = Path(__file__).resolve().parents[3]
+SKILLS = REPO / "skills"
+APP_SKILL = SKILLS / "app-recreate"
+RECREATE = APP_SKILL / "scripts" / "recreate.py"
+INTAKE_SCRIPTS = SKILLS / "skill-intake" / "scripts"
+FLEET_ENV = ("HORCH_ROLE", "HORCH_RECORD_ID", "HERDR_PANE_ID", "HC_TERMINAL_ID", "HORCH_RUN_ID")
+GIT_ID = ("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false")
+
+if str(INTAKE_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(INTAKE_SCRIPTS))
+
+
+def write_files(root: Path, files: dict[str, str | bytes]) -> Path:
+    for rel, content in files.items():
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        data = content.encode("utf-8") if isinstance(content, str) else content
+        target.write_bytes(data)
+    return root
+
+
+def git(root: Path, *args: str) -> str:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    r = subprocess.run(["git", *GIT_ID, *args], cwd=root, env=env, capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        raise RuntimeError(f"git {args[0]} failed: {r.stderr}")
+    return r.stdout.strip()
+
+
+def git_repo(root: Path, files: dict[str, str | bytes]) -> str:
+    root.mkdir(parents=True)
+    write_files(root, files)
+    git(root, "init", "--quiet", "--initial-branch=main")
+    git(root, "add", "--all")
+    git(root, "commit", "--quiet", "--message", "fixture")
+    return git(root, "rev-parse", "HEAD")
+
+
+def load_schema(name: str) -> dict:
+    return json.loads((APP_SKILL / "schemas" / f"{name}.schema.json").read_text(encoding="utf-8"))
+
+
+class RecreateTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory(prefix="recreate-test-")
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name).resolve()
+        self.home = self.tmp / "home"
+        self.state = self.tmp / "state"
+        self.home.mkdir()
+        self.state.mkdir()
+        saved = dict(os.environ)
+        self.addCleanup(self._restore_env, saved)
+        for key in list(os.environ):
+            if key.startswith(("SKILL_INTAKE_", "APP_RECREATE_")) or key.endswith("_API_KEY") or key in FLEET_ENV:
+                del os.environ[key]
+        os.environ["HOME"] = str(self.home)
+        os.environ["XDG_STATE_HOME"] = str(self.state)
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        work = self.tmp / "work"
+        work.mkdir()
+        os.chdir(work)
+
+    @staticmethod
+    def _restore_env(saved: dict) -> None:
+        os.environ.clear()
+        os.environ.update(saved)
+
+    def run_recreate(self, *args: str, env: dict | None = None, script: Path = RECREATE) -> subprocess.CompletedProcess:
+        full_env = dict(os.environ)
+        full_env.update(env or {})
+        return subprocess.run(
+            [sys.executable, "-I", "-B", str(script), *args],
+            capture_output=True,
+            text=True,
+            env=full_env,
+            timeout=120,
+        )
+
+    def ok(self, *args: str, env: dict | None = None) -> dict:
+        r = self.run_recreate(*args, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def schema_errors(self, data, name: str) -> list[str]:
+        from intakelib import schema
+
+        return schema.validate(data, load_schema(name))

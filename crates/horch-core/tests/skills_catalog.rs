@@ -25,6 +25,7 @@ fn plan_for(t: &Teammate, base: &SkillCatalog) -> anyhow::Result<SkillActivation
 const REPO_ORIGINAL: &[&str] = &[
     "addictive-game-design-review",
     "api-contracts",
+    "app-recreate",
     "architecture-review",
     "audio-review",
     "blender-3d-print",
@@ -385,6 +386,7 @@ fn skills_bundled_size_budget() {
 }
 
 const EXEMPT_FROM_TEXT_ONLY: &[&str] = &[
+    "app-recreate",
     "blender-3d-print",
     "blender-addon-development",
     "blender-animation",

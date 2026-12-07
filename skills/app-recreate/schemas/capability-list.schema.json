@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate capability list (C/capabilities.json, and the capabilities.json of an internal app)",
+  "type": "object",
+  "required": ["schema_version", "target", "unknowns", "capabilities"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "target": {
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["repo", "web", "internal"]},
+        "name": {"type": "string"},
+        "source": {
+          "type": "object",
+          "required": ["kind"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {"type": "string", "minLength": 1},
+            "input": {"type": "string"},
+            "url": {"type": ["string", "null"]},
+            "ref": {"type": ["string", "null"]},
+            "commit": {"type": ["string", "null"]},
+            "archive_sha256": {"type": ["string", "null"]}
+          }
+        },
+        "tree_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+        "primary_language": {"type": ["string", "null"]},
+        "languages": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}}
+      }
+    },
+    "licence": {
+      "type": "object",
+      "required": ["class", "spdx", "flag", "files", "notices"],
+      "additionalProperties": false,
+      "properties": {
+        "class": {"enum": ["permissive", "none", "copyleft", "restrictive"]},
+        "spdx": {"type": ["string", "null"]},
+        "flag": {"enum": [null, "copyleft", "no-licence", "unknown-licence", "restrictive"]},
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "class", "spdx"],
+            "additionalProperties": false,
+            "properties": {
+              "path": {"type": "string"},
+              "class": {"enum": ["permissive", "none", "copyleft", "restrictive"]},
+              "spdx": {"type": ["string", "null"]}
+            }
+          }
+        },
+        "notices": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "asset_manifest": {"type": "string", "minLength": 1},
+    "unknowns": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "capabilities": {"type": "array", "items": {"$ref": "#/$defs/capability"}}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"},
+    "text": {"type": "string", "minLength": 1},
+    "capability": {
+      "type": "object",
+      "required": ["capability_id", "title", "summary", "behaviors", "acceptance_criteria", "depends_on",
+                   "evidence_files", "unknowns", "asset_slots", "decision"],
+      "additionalProperties": false,
+      "properties": {
+        "capability_id": {"$ref": "#/$defs/id"},
+        "title": {"$ref": "#/$defs/text"},
+        "summary": {"$ref": "#/$defs/text"},
+        "behaviors": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+        "acceptance_criteria": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+        "depends_on": {"type": "array", "items": {"$ref": "#/$defs/id"}},
+        "evidence_files": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+        "unknowns": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+        "asset_slots": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+        "wave": {"type": "integer", "minimum": 0},
+        "decision": {"enum": ["pending", "build", "later", "never"]}
+      }
+    }
+  }
+}

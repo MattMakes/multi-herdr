@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate inventory (C/inventory.json)",
+  "type": "object",
+  "required": ["task_id", "created", "source", "tree_sha256", "coverage", "totals", "languages", "roles",
+               "primary_language", "files", "manifests", "dependencies", "licence"],
+  "additionalProperties": false,
+  "properties": {
+    "task_id": {"type": "string", "minLength": 1},
+    "created": {"type": "string", "format": "date-time"},
+    "source": {"$ref": "#/$defs/source"},
+    "tree_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+    "coverage": {
+      "type": "object",
+      "required": ["complete", "unread", "skipped"],
+      "additionalProperties": false,
+      "properties": {
+        "complete": {"type": "boolean"},
+        "unread": {"type": "array", "items": {"type": "string"}},
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["rule", "path"],
+            "additionalProperties": false,
+            "properties": {
+              "rule": {"enum": ["ACQ-02", "ACQ-03"]},
+              "path": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
+    "totals": {
+      "type": "object",
+      "required": ["files", "bytes"],
+      "additionalProperties": false,
+      "properties": {
+        "files": {"type": "integer", "minimum": 0},
+        "bytes": {"type": "integer", "minimum": 0}
+      }
+    },
+    "languages": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}},
+    "roles": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}},
+    "primary_language": {"type": ["string", "null"]},
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "bytes", "sha256", "language", "role"],
+        "additionalProperties": false,
+        "properties": {
+          "path": {"type": "string", "minLength": 1},
+          "bytes": {"type": "integer", "minimum": 0},
+          "sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+          "language": {"type": "string", "minLength": 1},
+          "role": {"$ref": "#/$defs/role"}
+        }
+      }
+    },
+    "manifests": {"type": "array", "items": {"type": "string"}},
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["manifest", "ecosystem", "name", "spec"],
+        "additionalProperties": false,
+        "properties": {
+          "manifest": {"type": "string"},
+          "ecosystem": {"type": "string"},
+          "name": {"type": "string", "minLength": 1},
+          "spec": {"type": "string"}
+        }
+      }
+    },
+    "licence": {"$ref": "#/$defs/licence"}
+  },
+  "$defs": {
+    "role": {"enum": ["source", "config", "manifest", "test", "asset", "vendor", "generated", "unknown"]},
+    "source": {
+      "type": "object",
+      "required": ["kind", "input", "url", "ref", "commit", "archive_sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["local", "git", "archive"]},
+        "input": {"type": "string"},
+        "url": {"type": ["string", "null"]},
+        "ref": {"type": ["string", "null"]},
+        "commit": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40,64}$"},
+        "archive_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "licence": {
+      "type": "object",
+      "required": ["class", "spdx", "flag", "files", "notices"],
+      "additionalProperties": false,
+      "properties": {
+        "class": {"enum": ["permissive", "none", "copyleft", "restrictive"]},
+        "spdx": {"type": ["string", "null"]},
+        "flag": {"enum": [null, "copyleft", "no-licence", "unknown-licence", "restrictive"]},
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "class", "spdx"],
+            "additionalProperties": false,
+            "properties": {
+              "path": {"type": "string"},
+              "class": {"enum": ["permissive", "none", "copyleft", "restrictive"]},
+              "spdx": {"type": ["string", "null"]}
+            }
+          }
+        },
+        "notices": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}

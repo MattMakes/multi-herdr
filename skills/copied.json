@@ -32,6 +32,11 @@
       "verbatim": true
     },
     {
+      "name": "app-recreate",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "app-store-changelog",
       "copied_files": [
         "SKILL.md",
