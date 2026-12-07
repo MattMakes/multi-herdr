@@ -45,7 +45,7 @@ LICENCE_KEYS = ("class", "spdx", "flag", "files", "notices")
 FLOW, UNKNOWN, CONTAINED = "flow", "unknown", "contained"
 VERDICT_NOTES = {FLOW: "the environment reaches a network call", UNKNOWN: "the flow cannot be decided"}
 VALUE, ENV_ARG = "\x01", "\x02"
-ROUNDS, MAX_NAMES, SPAWN_WINDOW, MAX_LINE = 64, 200, 5, 10000
+ROUNDS, SPAWN_WINDOW, MAX_LINE = 64, 5, 10000
 ENV_KEYWORD = re.compile(r"(^|[(,{])\s*env\s*(?:=(?!=)|:)\s*")
 SPAWN = re.compile(
     r"\bsubprocess\.\w+\s*\(|\bos\.(?:exec|spawn|posix_spawn)\w*\s*\(|\bcreate_subprocess_(?:exec|shell)\s*\("
@@ -237,8 +237,6 @@ def environment_flow(lines: list[tuple[int, str]]) -> str:
         if found <= names:
             return _worst([v for v, _ in results])
         names |= found
-        if len(names) > MAX_NAMES:
-            return UNKNOWN
     return UNKNOWN
 
 
