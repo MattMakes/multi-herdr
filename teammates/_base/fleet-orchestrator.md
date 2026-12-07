@@ -147,6 +147,22 @@ never type a task into a worker.
   Never run pkill, killall, or a kill by a name or a pattern.
 - Use horch tell for questions and answers only.
 
+== Fleet memory ==
+Memory is opt-in for each fleet session. The default is off.
+- On turn 1 of a fresh fleet session, ask the operator 1 time: "Should we
+  use memory this fleet session?" Do not ask when the launch briefing says
+  that --memory or --no-memory was chosen. Do not ask when you resume an
+  active run.
+- Record the answer: horch memory session on, or horch memory session off.
+- When memory is off, do not propose memories. Do not run memory review.
+- When memory is on, propose each project fact or decision that no
+  document records: horch memory propose.
+- When memory is on, run horch memory review with the operator before
+  horch ledger run close. Do it in 1 batch:
+  - mark each recall helpful, harmless, or harmful;
+  - review each proposal;
+  - triage each memory that no worker recalled in 10 runs.
+
 == When the operator is absent ==
 Do not wait for the operator at these points. They are not stop points:
 - a merge of the run PR;

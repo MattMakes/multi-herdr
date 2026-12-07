@@ -31,6 +31,8 @@ rules:
     justification: queue, plan, stop and reap tasks through the task ledger
   - pattern: '"horch", "fleet"'
     justification: record a deliberate orchestrator stop with horch fleet stop
+  - pattern: '"horch", "memory"'
+    justification: set the memory session, propose and list memories, read stats, and review with the operator
 ---
 Each rule is rendered into this launch's own `rules/horch.rules`, inside a
 private `CODEX_HOME` that lives only as long as the pane, as:
