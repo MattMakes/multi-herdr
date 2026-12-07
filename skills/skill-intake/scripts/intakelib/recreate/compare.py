@@ -129,13 +129,17 @@ def _checked(report: dict) -> dict:
     return report
 
 
+def _only_inside(inside: dict[str, dict], in_both: list[dict]) -> list[dict]:
+    matched = {m["inside_id"] for m in in_both}
+    return [_single(inside[k]) for k in sorted(inside) if k not in matched]
+
+
 def _groups(outside: list[dict], inside: dict[str, dict], targets: list[str]) -> dict:
     pairs = [(o, inside.get(t)) for o, t in zip(outside, targets)]
     in_both = [_match(o, i) for o, i in pairs if i is not None]
-    matched = {m["inside_id"] for m in in_both}
     return {
         "only_outside": [_single(o) for o, i in pairs if i is None],
-        "only_inside": [_single(inside[k]) for k in sorted(inside) if k not in matched],
+        "only_inside": _only_inside(inside, in_both),
         "in_both": in_both,
     }
 
