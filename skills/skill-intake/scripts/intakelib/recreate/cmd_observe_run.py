@@ -5,7 +5,7 @@ import json
 import sys
 
 from ..task import TaskError
-from . import redact, runner
+from . import redact, runner, state
 
 HELP = "run the outside app once in an OS sandbox, in its own folder C/runs/<run-id>/"
 SECRETS_HELP = "a file of declared secrets (a JSON list, or 1 per line) to redact from the run.json tails"
@@ -49,7 +49,7 @@ def _summary(record: dict) -> str:
 
 
 def _observe(args) -> int:
-    t = runner.load_task(args.task)
+    t = state.load(args.task)
     request = _direct_request(args) if args.plan is None else _plan_request(args, t)
     code, record = runner.observe(t, request, redact.load_secrets_file(args.secrets_file))
     print(json.dumps(record, indent=2))

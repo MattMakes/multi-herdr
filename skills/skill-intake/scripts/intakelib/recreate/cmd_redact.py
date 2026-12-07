@@ -4,7 +4,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import redact, runner
+from . import redact, runner, state
 
 HELP = "redact credentials and declared secrets from a JSON or text observation artifact on C"
 INPUT_LIMIT = 64 << 20
@@ -43,7 +43,7 @@ def _summary(report: dict) -> str:
 
 
 def run(args) -> int:
-    t = runner.load_task(args.task)
+    t = state.load(args.task)
     source = runner.relative_to(t.c, args.input)
     target = runner.relative_to(t.c, args.output)
     report = _redact_file(t.c, source, target, args.format, redact.load_secrets_file(args.secrets_file))

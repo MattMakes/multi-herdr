@@ -5,31 +5,20 @@ import errno
 import json
 import os
 import random
-import secrets as pysecrets
 import socket
 import subprocess
 import sys
-import tempfile
 import time
 import unittest
 import urllib.parse
 from pathlib import Path
 
-sys.dont_write_bytecode = True
+from base import RECREATE, RecreateTestCase
+from intakelib.recreate import state
 
-REPO = Path(__file__).resolve().parents[3]
-RECREATE = REPO / "skills" / "app-recreate" / "scripts" / "recreate.py"
-INTAKE_SCRIPTS = REPO / "skills" / "skill-intake" / "scripts"
-RUN_SCHEMA = REPO / "skills" / "app-recreate" / "schemas" / "observation-run.schema.json"
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
-FLEET_ENV = ("HORCH_ROLE", "HORCH_RECORD_ID", "HERDR_PANE_ID", "HC_TERMINAL_ID", "HORCH_RUN_ID")
 REFUSED = 13
 PY = (sys.executable, "-I", "-B", "-c")
-
-if str(INTAKE_SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(INTAKE_SCRIPTS))
-
-from intakelib import schema  # noqa: E402
 
 
 def probe() -> dict:
@@ -94,42 +83,23 @@ def lower_percent(text: str) -> str:
     return parts[0] + "".join("%" + p[:2].lower() + p[2:] for p in parts[1:])
 
 
-class RecreateCase(unittest.TestCase):
+class RecreateCase(RecreateTestCase):
     def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory(prefix="recreate-runner-")
-        self.addCleanup(self._tmp.cleanup)
-        self.tmp = Path(os.path.realpath(self._tmp.name))
-        self.home = self.tmp / "home"
-        self.home.mkdir()
-        self.base = self.tmp / "state" / "app-recreate"
-        self.task_id = self.make_task()
-        self.c = self.base / "contaminated" / self.task_id
-        self.d = self.base / "drafts" / self.task_id
-        self.k = self.base / "clean" / self.task_id
-        self.env = {k: v for k, v in os.environ.items()
-                    if not k.startswith(("APP_RECREATE_", "SKILL_INTAKE_")) and not k.endswith("_API_KEY")
-                    and k not in FLEET_ENV}
-        self.env["HOME"] = str(self.home)
-        self.env["XDG_STATE_HOME"] = str(self.tmp / "state")
+        super().setUp()
+        self.base = self.state / "app-recreate"
+        t = state.create(self.base)
+        self.c, self.d, self.k = t.c, t.d, t.k
+        self.env = dict(os.environ)
 
-    def make_task(self) -> str:
-        task_id = "t-" + pysecrets.token_hex(6)
-        layout = {"contaminated": ("quarantine", "runs", "sweep", "status"), "drafts": ("drafts",),
-                  "clean": ("handoff", "out")}
-        for side, subs in layout.items():
-            root = self.base / side / task_id
-            for sub in subs:
-                (root / sub).mkdir(parents=True)
-        manifest = {"task_id": task_id, "skill": "app-recreate", "created": "2026-12-06T00:00:00Z",
-                    "phase": "observing"}
-        (self.base / "contaminated" / task_id / "task.json").write_text(json.dumps(manifest))
-        return task_id
+    def make_task(self) -> Path:
+        return state.create(self.base).c
 
-    def recreate(self, *args: str, env: dict | None = None, timeout: float = 120,
+    def recreate(self, *args: str, env: dict | None = None,
                  prefix: tuple[str, ...] = ()) -> subprocess.CompletedProcess:
+        if not prefix:
+            return self.run_recreate(*args, env=env)
         cmd = [*prefix, sys.executable, "-I", "-B", str(RECREATE), *args]
-        return subprocess.run(cmd, capture_output=True, text=True, env=env or self.env, timeout=timeout,
-                              cwd=self.tmp)
+        return subprocess.run(cmd, capture_output=True, text=True, env=env or self.env, timeout=120)
 
     def observe(self, code: str, *flags: str, env: dict | None = None) -> tuple[subprocess.CompletedProcess, dict]:
         r = self.recreate("observe-run", "--task", str(self.c), *flags, "--", *PY, code, env=env)
@@ -141,8 +111,7 @@ class RecreateCase(unittest.TestCase):
 
     def assert_valid_run(self, record: dict) -> None:
         on_disk = json.loads((self.run_dir(record) / "run.json").read_text())
-        errors = schema.validate(on_disk, json.loads(RUN_SCHEMA.read_text()))
-        self.assertEqual(errors, [])
+        self.assertEqual(self.schema_errors(on_disk, "observation-run"), [])
 
 
 class ProbeTests(RecreateCase):
@@ -273,7 +242,7 @@ class RunnerTests(RecreateCase):
     def test_reads_of_drafts_clean_siblings_and_credentials_and_outside_writes_are_denied(self) -> None:
         (self.d / "drafts" / "d.txt").write_text("draft")
         (self.k / "out" / "k.txt").write_text("clean")
-        sibling = self.base / "contaminated" / self.make_task()
+        sibling = self.make_task()
         (sibling / "quarantine" / "s.txt").write_text("sibling")
         (self.c / "sweep" / "audit.txt").write_text("audit")
         (self.c / "quarantine" / "app.txt").write_text("source")

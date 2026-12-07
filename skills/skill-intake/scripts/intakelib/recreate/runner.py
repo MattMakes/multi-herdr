@@ -16,11 +16,10 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .. import sandbox, schema, task
+from .. import sandbox, task
 from ..task import Task, TaskError
-from . import redact
+from . import redact, state
 
-SKILL = "app-recreate"
 REFUSED = 13
 RUN_ID_ENV = "APP_RECREATE_RUN_ID"
 NO_SANDBOX_VARS = ("APP_RECREATE_NO_SANDBOX", "SKILL_INTAKE_NO_SANDBOX")
@@ -47,7 +46,6 @@ LOOPBACK_RULES = (
     '(allow network-bind (local ip "localhost:*"))',
 )
 REFUSAL = "no OS sandbox is usable here; nothing ran and nothing falls back to an unsandboxed run"
-SCHEMA = Path(__file__).resolve().parents[4] / SKILL / "schemas" / "observation-run.schema.json"
 
 
 @dataclass(frozen=True)
@@ -103,13 +101,6 @@ class Outcome:
     cleanup: dict
     sinks: list[Sink]
     error: str | None = None
-
-
-def load_task(task_dir: str) -> Task:
-    t = task.load(task_dir)
-    if t.manifest.get("skill") != SKILL:
-        raise TaskError(f"not an {SKILL} task: {t.c}")
-    return t
 
 
 def _stamp() -> str:
@@ -624,19 +615,12 @@ def _outcome_fields(outcome: Outcome, declared: list[str]) -> dict:
     return fields
 
 
-def _write_record(run: str, record: dict) -> None:
-    errors = schema.validate(record, task.read_json(SCHEMA))
-    if errors:
-        raise TaskError(f"run.json fails observation-run.schema.json: {'; '.join(errors[:5])}")
-    task.write_json(Path(run) / "run.json", record)
-
-
 def _run(layout: Layout, kind: str, request: Request, declared: list[str]) -> tuple[int, dict]:
     record = {"run_id": layout.run_id, "task_id": layout.task_id, "workdir": layout.label, "sandbox": kind,
               "started": _stamp()}
     outcome = _execute(layout, kind, request)
     record.update(ended=_stamp(), **_request_fields(request), **_outcome_fields(outcome, declared))
-    _write_record(layout.run, record)
+    state.write_valid(Path(layout.run) / "run.json", record, "observation-run")
     return int(outcome.cleanup["status"] == "failed"), dict(record, run_dir=layout.run)
 
 
