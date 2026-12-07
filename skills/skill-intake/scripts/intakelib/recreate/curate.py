@@ -190,8 +190,7 @@ def _reset_graph(doc: dict) -> None:
 def _run_edits(caps: dict, edits: dict, at: str) -> list[dict]:
     records = []
     for n, edit in enumerate(edits["edits"], start=1):
-        detail = _apply_one(caps, n, edit)
-        records.append(_record(edit, edit.get("by") or edits["author"], at, detail))
+        records.append(_record(edit, edit.get("by") or edits["author"], at, _apply_one(caps, n, edit)))
     return records
 
 

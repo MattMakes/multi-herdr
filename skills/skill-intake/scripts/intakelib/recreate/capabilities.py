@@ -223,10 +223,14 @@ def _evidence(key: str, placed: dict[str, Placement], tests: list[str], texts: l
             "placements": [_placement_row(rel, placed[rel]) for rel in sorted(placed)]}
 
 
+def _texts(files: list[str], ctx: dict) -> list[str | None]:
+    return [acquire_app.read_text(ctx["root"] / rel, ctx["read_cap"]) for rel in files]
+
+
 def capability(key: str, kind: str, placed: dict[str, Placement], tests: list[str], ctx: dict) -> dict:
-    files = sorted(placed)
-    texts = [acquire_app.read_text(ctx["root"] / rel, ctx["read_cap"]) for rel in files]
-    return {**_identity(key, kind, files, ctx), **_analysis(files, texts, ctx), **_evidence(key, placed, tests, texts)}
+    texts = _texts(sorted(placed), ctx)
+    return {**_identity(key, kind, sorted(placed), ctx), **_analysis(sorted(placed), texts, ctx),
+            **_evidence(key, placed, tests, texts)}
 
 
 def _unknown_counts(inv: dict) -> dict:
