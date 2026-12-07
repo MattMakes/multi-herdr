@@ -63,6 +63,8 @@ class Request:
 @dataclass(frozen=True)
 class Layout:
     run_id: str
+    task_id: str
+    label: str
     base: str
     quarantine: str
     run: str
@@ -332,15 +334,14 @@ def _new_run(runs: str) -> str:
     raise TaskError("could not allocate a unique run folder")
 
 
-def _allocate(t: Task, start: str | None) -> Layout:
+def _allocate(t: Task, label: str, start: str | None) -> Layout:
     runs = _runs_folder(t)
-    run_id = _new_run(runs)
-    run = os.path.join(runs, run_id)
+    run = os.path.join(runs, _new_run(runs))
     for sub in ("cwd", "tmp"):
         os.mkdir(os.path.join(run, sub), 0o700)
     quarantine = os.path.join(os.path.dirname(runs), "quarantine")
-    return Layout(run_id, os.path.realpath(t.base), quarantine, run, start or os.path.join(run, "cwd"),
-                  os.path.join(run, "tmp"))
+    return Layout(os.path.basename(run), t.id, label, os.path.realpath(t.base), quarantine, run,
+                  start or os.path.join(run, "cwd"), os.path.join(run, "tmp"))
 
 
 def _hidden(layout: Layout) -> list[str]:
@@ -630,14 +631,18 @@ def _write_record(run: str, record: dict) -> None:
     task.write_json(Path(run) / "run.json", record)
 
 
+def _run(layout: Layout, kind: str, request: Request, declared: list[str]) -> tuple[int, dict]:
+    record = {"run_id": layout.run_id, "task_id": layout.task_id, "workdir": layout.label, "sandbox": kind,
+              "started": _stamp()}
+    outcome = _execute(layout, kind, request)
+    record.update(ended=_stamp(), **_request_fields(request), **_outcome_fields(outcome, declared))
+    _write_record(layout.run, record)
+    return int(outcome.cleanup["status"] == "failed"), dict(record, run_dir=layout.run)
+
+
 def observe(t: Task, request: Request, declared: list[str]) -> tuple[int, dict]:
     label, start = _workdir(t, request.workdir)
     kind = sandbox_kind()
     if kind is None:
         return REFUSED, {"status": "refused", "exit": REFUSED, "reason": REFUSAL}
-    layout = _allocate(t, start)
-    record = {"run_id": layout.run_id, "task_id": t.id, "workdir": label, "sandbox": kind, "started": _stamp()}
-    outcome = _execute(layout, kind, request)
-    record.update(ended=_stamp(), **_request_fields(request), **_outcome_fields(outcome, declared))
-    _write_record(layout.run, record)
-    return int(outcome.cleanup["status"] == "failed"), dict(record, run_dir=layout.run)
+    return _run(_allocate(t, label, start), kind, request, declared)
