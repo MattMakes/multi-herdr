@@ -1,40 +1,17 @@
 from __future__ import annotations
 
 import json
-import os
 import subprocess
-import sys
-import tempfile
 import unittest
 from pathlib import Path
 
-sys.dont_write_bytecode = True
+from base import RecreateTestCase, write_files
 
-REPO = Path(__file__).resolve().parents[3]
-INTAKE_SCRIPTS = REPO / "skills" / "skill-intake" / "scripts"
-SCHEMA = REPO / "skills" / "app-recreate" / "schemas" / "unit-fixes.schema.json"
-FLEET_ENV = ("HORCH_ROLE", "HORCH_RECORD_ID", "HERDR_PANE_ID", "HC_TERMINAL_ID", "HORCH_RUN_ID")
-TASK_ID = "20261206-120000-a1b2c3"
+from intakelib.recreate import state
+
 UNIT = "u1"
 OUT = f"units/{UNIT}/out/"
 KINDS = {"ngram-overlap", "normalized-similarity", "line-run", "data-run", "security-rule"}
-
-if str(INTAKE_SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(INTAKE_SCRIPTS))
-
-RUNNER = (
-    "import argparse, sys\n"
-    f"sys.path.insert(0, {str(INTAKE_SCRIPTS)!r})\n"
-    "from intakelib.task import TaskError\n"
-    "from intakelib.recreate import cmd_copied_check as m\n"
-    "p = argparse.ArgumentParser(prog='recreate copied-check')\n"
-    "m.add_arguments(p)\n"
-    "try:\n"
-    "    sys.exit(m.run(p.parse_args(sys.argv[1:])))\n"
-    "except TaskError as e:\n"
-    "    print(f'recreate: {e}', file=sys.stderr)\n"
-    "    sys.exit(2)\n"
-)
 
 SOURCE_INVENTORY = """from dataclasses import dataclass
 
@@ -404,42 +381,21 @@ CLEAN_FILES = {
 }
 
 
-def write_tree(root: Path, files: dict[str, str]) -> None:
-    for rel, text in files.items():
-        target = root / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
-
-
-class CopiedCheckTest(unittest.TestCase):
+class CopiedCheckTest(RecreateTestCase):
     def setUp(self) -> None:
-        tmp = tempfile.TemporaryDirectory(prefix="recreate-copied-")
-        self.addCleanup(tmp.cleanup)
-        self.tmp = Path(tmp.name).resolve()
-        self.base = self.tmp / "state" / "app-recreate"
-        self.c = self.base / "contaminated" / TASK_ID
-        self.k = self.base / "clean" / TASK_ID
-        for side in ("contaminated", "drafts", "clean"):
-            (self.base / side / TASK_ID).mkdir(parents=True, mode=0o700)
-        manifest = {"task_id": TASK_ID, "skill": "app-recreate", "created": "2026-12-06T12:00:00+00:00",
-                    "phase": "created"}
-        (self.c / "task.json").write_text(json.dumps(manifest), encoding="utf-8")
-        write_tree(self.c / "quarantine" / "src", SOURCES)
+        super().setUp()
+        t = state.create(self.state / "app-recreate")
+        self.c = t.c
+        self.k = t.k
+        write_files(self.c / "quarantine" / "src", SOURCES)
         self.out = self.k / "units" / UNIT / "out"
         self.out.mkdir(parents=True)
-        self.env = {k: v for k, v in os.environ.items()
-                    if not (k.endswith("_API_KEY") or k in FLEET_ENV or k.startswith(("SKILL_INTAKE_", "APP_RECREATE_")))}
-        self.env["HOME"] = str(self.tmp / "home")
-        self.env["XDG_STATE_HOME"] = str(self.tmp / "state")
 
     def check(self, *extra: str, unit: str = UNIT) -> subprocess.CompletedProcess:
-        return subprocess.run(
-            [sys.executable, "-I", "-B", "-c", RUNNER, "--task", str(self.c), "--unit", unit, *extra],
-            capture_output=True, text=True, env=self.env, timeout=120, cwd=self.tmp,
-        )
+        return self.run_recreate("copied-check", "--task", str(self.c), "--unit", unit, *extra)
 
     def clean(self, files: dict[str, str]) -> None:
-        write_tree(self.out, files)
+        write_files(self.out, files)
 
     def failed(self, *extra: str) -> tuple[dict, dict]:
         r = self.check(*extra)
@@ -467,10 +423,7 @@ class CopiedCheckTest(unittest.TestCase):
         return doc
 
     def assert_schema(self, fixes: dict) -> None:
-        from intakelib import schema
-
-        errors = schema.validate(fixes, json.loads(SCHEMA.read_text(encoding="utf-8")))
-        self.assertEqual(errors, [])
+        self.assertEqual(self.schema_errors(fixes, "unit-fixes"), [])
 
     def assert_source_blind(self, text: str) -> None:
         forbidden = {"quarantine", "contaminated", str(self.c)}

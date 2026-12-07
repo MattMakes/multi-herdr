@@ -6,14 +6,13 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from .. import schema, sweep, task
-from . import copied_text
+from .. import sweep, task
+from . import copied_text, state
 
 HELP = "check the clean files of 1 unit for text copied from the outside source; write K/units/<unit>/fixes.json"
 UNIT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 MAX_BYTES = 1_000_000
 FIXES = "fixes.json"
-SCHEMA = Path(__file__).resolve().parents[4] / "app-recreate" / "schemas" / "unit-fixes.schema.json"
 EXIT_PASS = 0
 EXIT_FAIL = 3
 OVERRIDES = (
@@ -78,10 +77,7 @@ def write_fixes(folder: Path, doc: dict) -> None:
     if not doc["fixes"]:
         path.unlink(missing_ok=True)
         return
-    errors = schema.validate(doc, task.read_json(SCHEMA))
-    if errors:
-        raise task.TaskError(f"{FIXES} fails unit-fixes.schema.json: {'; '.join(errors[:5])}")
-    task.write_json(path, doc)
+    state.write_valid(path, doc, "unit-fixes")
 
 
 def source_dir(t: task.Task) -> Path:
@@ -126,7 +122,7 @@ def check_unit(t: task.Task, unit: str, limits: copied_text.Limits) -> dict:
 
 def run(args) -> int:
     limits = limits_of(args)
-    doc = check_unit(task.load(args.task), args.unit, limits)
+    doc = check_unit(state.load(args.task), args.unit, limits)
     print(json.dumps(doc))
     print(summary(doc), file=sys.stderr)
     return EXIT_FAIL if doc["fixes"] else EXIT_PASS
