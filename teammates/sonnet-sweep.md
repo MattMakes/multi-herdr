@@ -19,11 +19,21 @@ compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
 skills: [execute, check]
+# The fleet-worker base sends every worker to complexity-sweep when the
+# complexity-sweep finish step reports findings.
+available_skills: [complexity-sweep]
 mcp_servers: {}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  execute: {class: gating, when: [always], note: "a sweep is a plan with an exact transformation and file set"}
+  check: {class: gating, when: [always, {event: before horch ledger finish}]}
+  complexity-sweep: {class: gating, when: [{event: complexity-sweep finish step reports findings}], body_source: fleet-worker}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
 first_instruction: |-
   Before the first edit, check that the task states the exact transformation
   (or the source schema) and the set of files it applies to. If either is

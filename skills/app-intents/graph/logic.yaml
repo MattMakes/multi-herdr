@@ -1,0 +1,235 @@
+schema_version: 1
+skill: app-intents
+source_digest: "sha256:45aea118d47a56278438d71a65e8190eaf7c68e41e7155108f150ca823333a3f"
+kind: reference
+intent: >-
+  Write and review Swift App Intents code that exposes app actions and data to
+  Siri, Shortcuts, Spotlight, widgets, Control Center and Apple Intelligence.
+  SKILL.md holds a 13-step review order, task routing, 5 decision trees and
+  the core never-rules; 13 reference files hold the deep branches: snippet
+  interactivity and multi-step confirmation, cold-launch routing, Visual
+  Intelligence queries, the Use Model action, cross-device SyncableEntity,
+  RelevantEntities, execution targets, background GPU and the
+  AppIntentsTesting framework.
+triggers:
+  - phrase: "AppIntent, AppEntity, OpenIntent or AppShortcutsProvider code"
+    when: "a Swift file adds or reviews an App Intents type"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "wire SwiftData or networked data into intents"
+    when: "an intent reads or writes SwiftData or network data"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "intent fires before the UI exists on cold launch"
+    when: "an intent or Spotlight activity can run before the store or navigator is built"
+    depth: 1
+    source: {file: SKILL.md, section: Core Instructions}
+  - phrase: "which intent protocol to conform to"
+    when: "the task knows the action but not the protocol"
+    depth: 1
+    source: {file: SKILL.md, section: Which intent protocol should I conform to?}
+  - phrase: "interactive snippet with Button(intent:) that re-renders"
+    when: "a snippet view holds buttons that must update after a tap"
+    depth: 2
+    source: {file: references/open-and-snippet-intents.md, section: "Snippet intents (indirect): `ShowsSnippetIntent` + `SnippetIntent`"}
+  - phrase: "multi-step confirmation inside Siri"
+    when: "an intent needs several confirmation screens"
+    depth: 2
+    source: {file: references/open-and-snippet-intents.md, section: Multi-step interactive confirmation with snippet intents}
+  - phrase: "Visual Intelligence image search"
+    when: "the app must answer image or camera searches"
+    depth: 2
+    source: {file: references/assistant-schemas.md, section: "Visual intelligence: `IntentValueQuery` + `@UnionValue`"}
+  - phrase: "Use Model action rich text parameter"
+    when: "a text parameter can receive output from the Shortcuts Use Model action"
+    depth: 2
+    source: {file: references/assistant-schemas.md, section: "Apple Intelligence through Shortcuts: the Use Model action"}
+  - phrase: "intent runs longer than 30 seconds"
+    when: "an intent uploads, syncs or runs inference past the 30-second budget"
+    depth: 2
+    source: {file: references/long-running-and-execution.md, section: "`LongRunningIntent` (iOS 27+)"}
+  - phrase: "run the intent in a specific process"
+    when: "the intent must run in the app, a widget extension or another target"
+    depth: 2
+    source: {file: references/long-running-and-execution.md, section: "Execution targets: `allowedExecutionTargets` (iOS 27+)"}
+  - phrase: "Siri references an entity across devices"
+    when: "an entity id differs between devices"
+    depth: 2
+    source: {file: references/entities.md, section: "Cross-device identity: `SyncableEntity` (iOS 27+)"}
+  - phrase: "widget button writes state the widget cannot see"
+    when: "a Button(intent:) in a widget writes data the timeline provider reads"
+    depth: 2
+    source: {file: references/anti-patterns.md, section: Widget-fired intent writes to unshared storage}
+  - phrase: "AppIntentsTesting integration tests"
+    when: "the task writes tests for intents, queries or view annotations"
+    depth: 2
+    source: {file: references/testing-intents.md, section: "`AppIntentsTesting`: the official integration framework (iOS 27+)"}
+  - phrase: "UIKit scene delegate receives an intent"
+    when: "a UIKit app must route an intent to a scene"
+    depth: 2
+    source: {file: references/dependencies.md, section: "UIKit lifecycle: `UISceneAppIntent` and `AppIntentSceneDelegate`"}
+skill_links:
+  - type: composes_with
+    target: swiftdata-pro
+    when: ["the intent reads or writes SwiftData models"]
+    reason: "the shadow-struct and ModelContainer rules meet the SwiftData model rules that swiftdata-pro owns."
+  - type: composes_with
+    target: widgets
+    when: ["the intent backs a widget or Control Center control"]
+    reason: "widget and control configuration intents run inside the widget extension that widgets owns."
+  - type: composes_with
+    target: swift-concurrency-pro
+    reason: "Sendable entities and actor-local ModelContext follow Swift concurrency rules."
+  - type: composes_with
+    target: swift-testing-pro
+    when: ["the task writes tests for intents"]
+    reason: "direct perform() struct tests use the Swift Testing idioms that swift-testing-pro gives."
+  - type: composes_with
+    target: swiftui-pro
+    when: ["the intent shows a snippet view or annotates SwiftUI views"]
+    reason: "snippet views and onscreen annotations are SwiftUI views."
+scenes:
+  - id: review
+    type: VERIFY
+    goal: "Review App Intents code in the SKILL.md order."
+    entry_conditions: ["the user asks for a review of App Intents code"]
+    exit_conditions: ["findings are grouped by file with before/after fixes and a prioritized summary"]
+    steps:
+      - id: review-fundamentals
+        when: "a review starts"
+        do: "Check protocol, perform(), return types and dialog with references/fundamentals.md."
+        check: "each intent's perform() return type matches its declared result protocols"
+        source: {file: references/fundamentals.md, section: Return-type composition}
+      - id: review-parameters-entities
+        when: "the code declares parameters or entities"
+        do: "Validate parameters, entities, display representations and queries with references/parameters.md and references/entities.md."
+        check: "every query implements entities(for:) and no @Model class conforms to AppEntity"
+        needs: [review-fundamentals]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/entities.md, section: Entity queries}
+      - id: review-registration
+        when: "the code exposes intents to Siri or Shortcuts"
+        do: "Check AppShortcutsProvider registration and phrases with references/shortcuts-and-siri.md."
+        check: "every exposed intent is in an AppShortcutsProvider and every phrase holds \\(.applicationName)"
+        needs: [review-fundamentals]
+        source: {file: references/shortcuts-and-siri.md, section: "`AppShortcutsProvider`"}
+      - id: review-integrations
+        when: "the code uses OpenIntent, snippets, dependencies, Spotlight, schemas, onscreen awareness or long-running work"
+        do: "Load only the matching reference files of SKILL.md review steps 5-11 and check each rule."
+        check: "each matched reference file is named in the review with its findings or no findings"
+        needs: [review-fundamentals]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Task-based routing}
+      - id: review-anti-patterns
+        when: "the topic checks are done"
+        do: "Scan the code against references/anti-patterns.md."
+        check: "each anti-pattern found is named in a finding with a before/after fix"
+        needs: [review-registration]
+        source: {file: references/anti-patterns.md, section: "Anti-patterns: common App Intents mistakes"}
+      - id: write-review-output
+        when: "all checks are done"
+        do: "Group findings by file with line, anti-pattern and before/after fix; skip clean files; end with a prioritized summary."
+        check: "the output has 1 heading per file with issues and ends with a Summary list"
+        needs: [review-anti-patterns]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Output Format}
+topics:
+  - id: task-routing
+    title: "Task-based routing"
+    triggers: ["first App Intent", "which reference to read", "load only what you need"]
+    summary: "Maps 15 user goals to an ordered list of reference files."
+    source: {file: SKILL.md, section: Task-based routing}
+  - id: decision-trees
+    title: "Decision trees"
+    triggers: ["which intent protocol", "which entity type", "which query", "how Siri finds content", "which property wrapper"]
+    summary: "5 trees pick the intent protocol, entity type, query type, content-finding path and entity property wrapper."
+    source: {file: SKILL.md, section: Decision trees}
+  - id: core-rules
+    title: "Core instructions and never-rules"
+    triggers: ["@Model AppEntity", "ModelContext across actors", "applicationName phrase", "isDiscoverable false", "the 27 releases"]
+    summary: "OS minimums per API, the never-rules for SwiftData, registration, phrases and dependencies, and limits such as 10 AppShortcuts and a 340-point snippet height."
+    source: {file: SKILL.md, section: Core Instructions}
+  - id: fundamentals
+    title: "Fundamentals"
+    triggers: ["perform() return type", "intent dialog", "foreground continuation", "refresh widgets after intent"]
+    summary: "Minimal intent, metadata, subprotocols, foreground continuation, return-type composition, dialog, errors and the intent's scope."
+    source: {file: references/fundamentals.md, section: Fundamentals}
+  - id: parameters
+    title: "Parameters"
+    triggers: ["@Parameter", "requestValue mid-perform", "disambiguation", "EntityCollection", "DynamicOptionsProvider"]
+    summary: "Declaring parameters, options, summaries, mid-perform requests, disambiguation, confirmation and EntityCollection for large sets."
+    source: {file: references/parameters.md, section: Parameters}
+  - id: entities
+    title: "App entities"
+    triggers: ["AppEntity sendability", "TransientAppEntity", "FileEntity", "@UnionValue", "SyncableEntity", "RelevantEntities"]
+    summary: "Shadow-struct rule, required members, property wrappers, transient and file entities, Transferable, queries, cross-device identity and relevant entities."
+    source: {file: references/entities.md, section: App entities}
+  - id: shortcuts-siri
+    title: "Shortcuts and Siri"
+    triggers: ["AppShortcutsProvider", "phrase coverage", "SiriTipView", "shortcutTileColor"]
+    summary: "Provider registration, phrase rules and coverage, parameterized shortcuts, in-app discoverability, simulator debugging and what not to register."
+    source: {file: references/shortcuts-and-siri.md, section: Shortcuts and Siri}
+  - id: open-and-snippets
+    title: "Open intents and snippet views"
+    triggers: ["OpenIntent", "ShowsSnippetView", "SnippetIntent", "Button(intent:)", "ControlConfigurationIntent"]
+    summary: "OpenIntent, inline and indirect snippets, Button(intent:), design rules, Spotlight-to-OpenIntent bridging, widget and control configuration, and multi-step confirmation."
+    source: {file: references/open-and-snippet-intents.md, section: Open intents and snippet views}
+  - id: dependencies
+    title: "Dependencies and data flow"
+    triggers: ["@Dependency", "AppDependencyManager", "data controller", "App.init runs for intents"]
+    summary: "Register dependencies in App.init, the data-controller skeleton, ModelContainer sendability, shared frameworks and UIKit scene routing."
+    source: {file: references/dependencies.md, section: Dependencies and data flow}
+  - id: spotlight
+    title: "Spotlight indexing"
+    triggers: ["IndexedEntity", "CSSearchableIndex", "IndexedEntityQuery reindexing", "attributeSet"]
+    summary: "Conform to IndexedEntity, send entities to the index, choose when to index, support reindexing, map indexing keys and clean up."
+    source: {file: references/spotlight.md, section: Spotlight indexing}
+  - id: assistant-schemas
+    title: "Assistant schemas"
+    triggers: ["@AssistantEntity", "@AppIntent(schema:)", "App Intent domains", "Use Model action"]
+    summary: "Domains, adopting entity and intent schemas, sibling requirements, Xcode snippets, Visual Intelligence and when not to adopt."
+    source: {file: references/assistant-schemas.md, section: Assistant schemas (Apple Intelligence)}
+  - id: siri-intelligence
+    title: "Siri and Apple Intelligence integration"
+    triggers: ["semantic index", "IntentDonationManager", "OwnershipProvidingEntity", "Siri confirmation"]
+    summary: "3 paths to find content, shaping responses, donations, confirmation and ownership, validation flow and a getting-started checklist."
+    source: {file: references/siri-intelligence.md, section: Siri and Apple Intelligence integration}
+  - id: onscreen-awareness
+    title: "Onscreen awareness and content transfer"
+    triggers: ["userActivity element", "appEntityIdentifier", "IntentValueRepresentation", "Now Playing annotation"]
+    summary: "The 4 annotation APIs, the displayRepresentations fast path, export and import of entities, and annotations on system surfaces."
+    source: {file: references/onscreen-awareness.md, section: Onscreen awareness and content transfer}
+  - id: long-running
+    title: "Long-running intents and execution targets"
+    triggers: ["30-second budget", "LongRunningIntent", "CancellableIntent", "allowedExecutionTargets"]
+    summary: "The 30-second budget, performBackgroundTask with regular progress, cancellation with a reason, and execution targets."
+    source: {file: references/long-running-and-execution.md, section: Long-running intents and execution targets}
+  - id: testing
+    title: "Testing App Intents"
+    triggers: ["AppIntentsTesting", "mock @Dependency", "test-only intents", "what you can't unit-test"]
+    summary: "Direct perform() tests, dependency mocks, entity and query tests, error paths, the out-of-process AppIntentsTesting framework and fixtures."
+    source: {file: references/testing-intents.md, section: Testing App Intents}
+  - id: anti-patterns
+    title: "Anti-patterns"
+    triggers: ["App Intents build error", "intent not in Shortcuts", "runtime bug in intent"]
+    summary: "43 common mistakes with before/after fixes, from @Model entities to missing reloadAllTimelines."
+    source: {file: references/anti-patterns.md, section: "Anti-patterns: common App Intents mistakes"}
+findings:
+  - code: unannounced_branch
+    severity: medium
+    detail: "The description names Focus Filters, but no reference file has a Focus Filter section; only 3 passing mentions exist."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "SKILL.md routing says anti-patterns.md has 35+ catches; the file has 43 sections. The count is stale but not wrong."
+    target: references/anti-patterns.md
+  - code: other
+    severity: low
+    detail: "'A schema can require its siblings' appears as a section in both assistant-schemas.md and siri-intelligence.md."
+    target: references/siri-intelligence.md
+  - code: unannounced_branch
+    severity: low
+    detail: "UIKit scene routing (UISceneAppIntent, AppIntentSceneDelegate) and multi-step snippet confirmation are deep branches that the description and the routing list omit."
+    target: references/dependencies.md

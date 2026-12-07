@@ -1,0 +1,156 @@
+schema_version: 1
+skill: audio-review
+source_digest: "sha256:d44577b8c52c5b40d3c4af9519b79ed960e5f2d03dbc01eaaa83b9172a58cd46"
+kind: workflow
+intent: >-
+  Write 1 blind review file for sound effects, a variation pool, a game SFX
+  pack or a film mix: listen first through agy, then take every number from
+  hark, score 7 axes from 1 to 5 with the rubric, and rank BLOCKER and POLISH
+  fix lines that end in 1 VERDICT line. Deep branches: a standalone agy
+  invocation when the session cannot attach audio, a non-WAV input that is a
+  BLOCKER scored from meters only, and an ML-less hark that scores an axis by
+  ear only.
+triggers:
+  - phrase: "blind review of a sound effect, SFX pack or film mix"
+    when: "a task asks for an audio review round of WAV files or a film mix"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "variation pool repetition fatigue review"
+    when: "the review covers a pool of takes or a loop"
+    depth: 1
+    source: {file: references/rubric.md, section: A5 Repetition fatigue}
+  - phrase: "timing of a sound to picture or a game event"
+    when: "the task names a cue file or an event list"
+    depth: 1
+    source: {file: references/rubric.md, section: A2 Timing to picture or game event}
+  - phrase: "agy session cannot attach the audio file"
+    when: "the file-reading tool does not return a native audio part"
+    depth: 2
+    source: {file: references/listening.md, section: Standalone invocation}
+  - phrase: "input is MP3 or another non-WAV format"
+    when: "ffprobe shows a format other than WAV"
+    depth: 1
+    source: {file: SKILL.md, section: Blind rules}
+  - phrase: "hark realness needs the ML extra"
+    when: "a hark command exits 3 because the ML extra is absent"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 3: measure"}
+skill_links:
+  - type: depends_on
+    target: hark
+    reason: "every number in the review comes from hark measure, hark sfx check, hark timeline, hark realness or hark critique."
+  - type: composes_with
+    target: sound-sourcing
+    reason: "sound-sourcing builds or picks the sounds that audio-review judges."
+  - type: composes_with
+    target: video-audio
+    when: ["the review covers a film mix"]
+    reason: "video-audio owns the mix and master that a film review scores."
+  - type: composes_with
+    target: godot-sound-design
+    when: ["the review covers a game SFX pack"]
+    reason: "godot-sound-design owns the game buses and players the pack plays through."
+  - type: similar_to
+    target: video-qa
+    reason: "video-qa also reviews a film, but judges the picture."
+scenes:
+  - id: preflight
+    type: PREPARE
+    goal: "Resolve hark and confirm the tools run."
+    entry_conditions: ["the task names the audio files and the brief"]
+    exit_conditions: ["hark doctor exits 0 and ffprobe runs"]
+    steps:
+      - id: resolve-hark
+        when: "the review starts"
+        do: "Set HARK from horch skills path hark --script scripts/hark; never use a skill-bundle path or store it in a file."
+        check: "the HARK path exists and is executable"
+        source: {file: SKILL.md, section: "Step 1: preflight"}
+      - id: hark-doctor
+        when: "HARK is set"
+        do: "Run \"$HARK\" doctor once; on exit 3 report BLOCKED with the output and install nothing."
+        check: "\"$HARK\" doctor exits 0, or a BLOCKED message holds its output"
+        needs: [resolve-hark]
+        source: {file: SKILL.md, section: "Step 1: preflight"}
+      - id: check-format
+        when: "hark doctor passes"
+        do: "Run ffprobe on each input to confirm it is WAV; record each non-WAV file as a BLOCKER for the owner."
+        check: "ffprobe reports the format of every input file"
+        needs: [hark-doctor]
+        source: {file: SKILL.md, section: Blind rules}
+  - id: listen
+    type: ACQUIRE
+    goal: "Write ear notes before any meter output."
+    entry_conditions: ["the inputs are WAV", "no hark output for the file was read yet"]
+    exit_conditions: ["each file has ear notes with no numbers"]
+    steps:
+      - id: listen-each-file
+        when: "a WAV file is ready and its hark output is unread"
+        do: "Open the WAV by absolute path with the file-reading tool and describe class, attack, body, tail, character and defects in words."
+        check: "the ear notes hold 1 entry per file and contain no time, pitch, count or level number"
+        needs: [check-format]
+        source: {file: SKILL.md, section: "Step 2: listen"}
+      - id: standalone-listen
+        when: "the session cannot attach the audio"
+        do: "Run the standalone agy invocation with --model gemini-4-argon-high and --print-timeout 240s; accept only status SUCCESS with no finished_reason."
+        check: "the agy JSON answer has status SUCCESS and no finished_reason field"
+        needs: [check-format]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/listening.md, section: Standalone invocation}
+  - id: measure
+    type: ACQUIRE
+    goal: "Take every number from hark."
+    entry_conditions: ["ear notes are written"]
+    exit_conditions: ["each needed hark command ran and its exit code is recorded"]
+    steps:
+      - id: run-meters
+        when: "the ear notes are written"
+        do: "Run hark measure, sfx check, timeline, realness or critique with --json as the review needs, with HARK_THREADS=2 on a shared machine."
+        check: "each command's JSON output exists and its exit code is listed for the review header"
+        needs: [listen-each-file]
+        source: {file: SKILL.md, section: "Step 3: measure"}
+  - id: score
+    type: REASON
+    goal: "Score 7 axes with the rubric."
+    entry_conditions: ["ear notes and meter readings exist"]
+    exit_conditions: ["each axis has a score 1-5 or n/a with a reason"]
+    steps:
+      - id: score-axes
+        when: "the meter readings exist"
+        do: "Score A1-A7 from 1 to 5 with references/rubric.md; give 1 ear sentence and the backing readings; cap an axis at 1 on a BLOCKER reading."
+        check: "the scores table has 7 rows, each with a score or n/a and readings"
+        needs: [run-meters]
+        source: {file: references/rubric.md, section: Audio review rubric}
+  - id: write
+    type: ACT
+    goal: "Write the 1 review file."
+    entry_conditions: ["all axes are scored"]
+    exit_conditions: ["the review file follows the template and ends with 1 VERDICT line"]
+    steps:
+      - id: write-review
+        when: "all axes are scored"
+        do: "Write the task's review file (or qa/audio-review-round-<N>.md) from the rubric template; rank BLOCKER lines before POLISH, each naming the file, reading and target."
+        check: "the file exists and its last line is VERDICT: PASS or VERDICT: FAIL"
+        needs: [score-axes]
+        source: {file: SKILL.md, section: "Step 5: write the review file"}
+  - id: verify
+    type: VERIFY
+    goal: "Read the review back."
+    entry_conditions: ["the review file is written"]
+    exit_conditions: ["the review is read back once"]
+    steps:
+      - id: read-back
+        when: "the review file is written"
+        do: "Read the review file back once and confirm the verdict matches the rule: PASS only with no BLOCKER and no axis under 3."
+        check: "the VERDICT line agrees with the BLOCKER lines and the scores"
+        needs: [write-review]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 5: write the review file"}
+findings:
+  - code: missing_finalize
+    severity: low
+    detail: "The skill ends at reading the file back; it names no report step (horch done or horch tell) for the review path and verdict."
+  - code: unannounced_branch
+    severity: low
+    detail: "The standalone agy invocation and the non-WAV BLOCKER branch are not in the description."
+    target: standalone-listen

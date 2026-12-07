@@ -1,0 +1,127 @@
+schema_version: 1
+skill: check
+source_digest: "sha256:c744d113290efafe20c666c692050a4d3622e49b8688bdf683bf06d6b25fcdf3"
+kind: procedure
+intent: >-
+  Establish with direct evidence whether delivered work meets its plan: map
+  every requirement to source and test evidence, run the prescribed commands
+  after the last change, and write a requirement/evidence/status report. In
+  review-only work it reports findings without edits; when fixes are
+  authorized it fixes defects in scope and reruns the affected checks.
+triggers:
+  - phrase: "before you write DONE or run horch ledger finish"
+    when: "the worker is about to report completion or run horch ledger finish"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "verify an implementation against its plan"
+    when: "a brief asks to verify an implementation against its plan"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "review-only verification without edits"
+    when: "the task is a review and edits are not authorized"
+    depth: 1
+    source: {file: SKILL.md, section: Check}
+  - phrase: "implementation check report"
+    when: "the task needs ai_docs/reports/YYYY-MM-DD-implementation-check.md"
+    depth: 1
+    source: {file: SKILL.md, section: Check}
+skill_links:
+  - type: composes_with
+    target: execute
+    reason: "execute runs the plan steps; check verifies each step before completion."
+  - type: composes_with
+    target: tdd
+    reason: "tdd produces the regression tests that check runs as evidence."
+  - type: similar_to
+    target: code-review
+    reason: "code-review also inspects a change, but judges quality instead of plan coverage."
+  - type: composes_with
+    target: debug
+    when: ["a prescribed check fails and the cause is unknown"]
+    reason: "debug finds the cause of a failing check before a fix."
+scenes:
+  - id: inventory
+    type: PREPARE
+    goal: "List every promise of the plan."
+    entry_conditions: ["the plan and original requirements are available"]
+    exit_conditions: ["an inventory of components, contracts, error cases, integrations and acceptance checks exists"]
+    steps:
+      - id: read-plan
+        when: "the worker starts verification"
+        do: "Read the complete plan and original requirements, including accepted changes, and list every promised item."
+        check: "a written list of requirements and acceptance checks exists"
+        source: {file: SKILL.md, section: Check}
+  - id: map
+    type: ACQUIRE
+    goal: "Map each requirement to source and evidence."
+    entry_conditions: ["the requirement inventory exists"]
+    exit_conditions: ["each requirement has a status: matching, deviation, missing, failed or unverified"]
+    steps:
+      - id: map-requirements
+        when: "the inventory exists"
+        do: "Read each implementation, caller and test; confirm real registration and runtime use; classify each requirement."
+        check: "every requirement row has a source path and 1 of the 5 statuses"
+        needs: [read-plan]
+        source: {file: SKILL.md, section: Check}
+  - id: evidence
+    type: VERIFY
+    goal: "Run the prescribed checks after the final change."
+    entry_conditions: ["the last relevant change is committed or saved"]
+    exit_conditions: ["commands, exit codes and pass/fail counts are captured"]
+    steps:
+      - id: run-checks
+        when: "the last relevant change is made"
+        do: "Run the prescribed test and build commands in the correct workspace, plus runtime smoke checks when acceptance needs real integration."
+        check: "each command and its exit code is recorded; a blocked check is marked unverified"
+        needs: [map-requirements]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Check}
+      - id: inspect-boundaries
+        when: "the checks ran"
+        do: "Inspect boundary inputs, failure and cancellation paths, backward compatibility, configuration preservation and resource cleanup; confirm tests show them."
+        check: "each relevant boundary has a test or an unverified note"
+        needs: [run-checks]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Check}
+      - id: compare-scope
+        when: "the boundaries are inspected"
+        do: "Compare the final diff with the scope; note unexpected changes and missing documentation or migration work."
+        check: "git diff against the base names no file outside the scope without a note"
+        needs: [inspect-boundaries]
+        source: {file: SKILL.md, section: Check}
+  - id: fix-or-route
+    type: RECOVER
+    goal: "Handle defects that verification finds."
+    entry_conditions: ["a requirement is missing or failed"]
+    exit_conditions: ["the defect is fixed and rechecked, or routed to the orchestrator"]
+    steps:
+      - id: fix-or-route-defects
+        when: "a requirement is missing or failed"
+        do: "If fixes are authorized, fix the defect within ownership and rerun the affected checks; else send the finding with horch tell orchestrator."
+        check: "the affected check exits 0 after the fix, or a horch tell message names the finding"
+        needs: [compare-scope]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Check}
+  - id: report
+    type: FINALIZE
+    goal: "Write the verification report."
+    entry_conditions: ["all checks ran after the final change"]
+    exit_conditions: ["the report concludes verified complete or lists outstanding requirements"]
+    steps:
+      - id: write-report
+        when: "the checks and scope comparison are done"
+        do: "Write the assigned report or ai_docs/reports/YYYY-MM-DD-implementation-check.md with the requirement/evidence/status table, deviations, missing items, results and risks."
+        check: "the report file exists and ends with verified complete or a list of outstanding requirements"
+        needs: [compare-scope]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Check}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "Step 6 always writes a report file under ai_docs/reports/, but fleet briefs that only need a horch done summary give no rule for when the file may be skipped."
+    target: write-report
+  - code: unannounced_branch
+    severity: low
+    detail: "The review-only branch (findings without edits) and the authorized-fix branch are not in the description."
+    target: fix-or-route-defects

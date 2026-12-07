@@ -1,0 +1,144 @@
+schema_version: 1
+skill: godot-limboai
+source_digest: "sha256:a0d8822d47cae9cd61e18db1991d47dc0a5264106468de7e5218477e534b9ceb"
+kind: reference
+intent: >-
+  Reference for the LimboAI addon (v1.8.0, Godot 4.6+): when to pick it over
+  a core FSM or Beehave, GDExtension versus module install (C# needs the
+  module build), BTPlayer behavior trees, custom BTAction and BTCondition
+  tasks, the Blackboard and BlackboardPlan, and LimboHSM state machines.
+  Deep branches in references/hsm.md cover any-state transitions, guard
+  callables, fluent single-file setup, BTState bridging and event dispatch.
+triggers:
+  - phrase: "LimboAI behavior tree or hierarchical state machine"
+    when: "the project uses or plans the LimboAI addon"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "BTTask subclass or blackboard variable"
+    when: "the task writes a custom BTAction or BTCondition or reads blackboard vars"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose between core FSM, Beehave and LimboAI"
+    when: "the AI approach for a Godot agent is not decided"
+    depth: 1
+    source: {file: SKILL.md, section: 1. When to use LimboAI}
+  - phrase: "LimboAI with C#"
+    when: "the Godot project uses C# and wants LimboAI"
+    depth: 1
+    source: {file: SKILL.md, section: Module version (C# or full editor integration)}
+  - phrase: "any-state transition such as stunned or died"
+    when: "a state machine needs a transition that fires from every state"
+    depth: 2
+    source: {file: references/hsm.md, section: Any-state transitions}
+  - phrase: "guard callable on an HSM transition"
+    when: "a LimboHSM transition must fire only under a condition"
+    depth: 2
+    source: {file: references/hsm.md, section: Guard callables}
+  - phrase: "run a behavior tree inside a state with BTState"
+    when: "an HSM state slot must run a BehaviorTree resource"
+    depth: 2
+    source: {file: references/hsm.md, section: BTState — bridging HSM and behavior trees}
+  - phrase: "states built in code without scene nodes"
+    when: "states are procedural or data-driven"
+    depth: 2
+    source: {file: references/hsm.md, section: Fluent (single-file) setup}
+skill_links:
+  - type: composes_with
+    target: godot-ai-navigation
+    reason: "the BT tasks drive movement that godot-ai-navigation owns."
+  - type: similar_to
+    target: godot-state-machine
+    reason: "godot-state-machine gives a core-engine FSM with no addon for agents with fewer than 5 states."
+  - type: similar_to
+    target: godot-beehave
+    reason: "Beehave is the lighter GDScript-only behavior tree addon that section 1 compares against."
+  - type: composes_with
+    target: godot-brainstorming
+    when: ["the AI approach is not chosen"]
+    reason: "godot-brainstorming helps choose an AI approach before LimboAI is set up."
+  - type: specializes
+    target: godot-addon-development
+    reason: "LimboAI is a GDExtension addon and follows the addon install rules."
+topics:
+  - id: when-to-use
+    title: "When to use LimboAI"
+    triggers: ["LimboAI vs Beehave", "BT and HSM together", "Godot 4.6+ only"]
+    summary: "Use LimboAI for a behavior tree with an HSM, the visual debugger or C++ speed; use the core FSM for under 5 states and Beehave for a GDScript-only tree."
+    source: {file: SKILL.md, section: 1. When to use LimboAI}
+  - id: install-gdextension
+    title: "GDExtension install"
+    triggers: ["install LimboAI", "AssetLib", ".gdextension manifest"]
+    summary: "Install from AssetLib or GitHub Releases into res://addons/limboai/, enable the plugin; the GDExtension lacks doc tooltips and the BBParam editor."
+    source: {file: SKILL.md, section: GDExtension (recommended — no custom engine)}
+  - id: install-module
+    title: "Module build for C#"
+    triggers: ["LimboAI C#", "NuGet package", "custom engine export"]
+    summary: "C# needs the module build (Godot 4.7 based) with its own export templates and a local NuGet source."
+    source: {file: SKILL.md, section: Module version (C# or full editor integration)}
+  - id: behavior-trees
+    title: "Behavior trees and BTPlayer"
+    triggers: ["BTPlayer", "BehaviorTree resource", "update mode"]
+    summary: "BTPlayer under the agent runs a BehaviorTree each physics frame by default; connect updated(status) to react, and use MANUAL mode to tick it yourself."
+    source: {file: SKILL.md, section: 3. Behavior trees}
+  - id: custom-tasks
+    title: "Custom BTAction and BTCondition tasks"
+    triggers: ["BTAction", "BTCondition", "_tick", "task lifecycle"]
+    summary: "Subclass with @tool or [Tool] under res://ai/tasks/; lifecycle is _setup, _enter, _tick returning SUCCESS, FAILURE or RUNNING, then _exit."
+    source: {file: SKILL.md, section: 4. Custom tasks}
+  - id: blackboard
+    title: "Blackboard and BlackboardPlan"
+    triggers: ["blackboard get_var", "BlackboardPlan", "StringName _var keys"]
+    summary: "Shared key/value store with StringName keys exported as _var properties; C# casts the returned Variant; BlackboardPlan defines the schema."
+    source: {file: SKILL.md, section: 5. Blackboard}
+  - id: limbo-hsm
+    title: "LimboHSM state machines"
+    triggers: ["LimboHSM", "LimboState", "add_transition", "dispatch EVENT_FINISHED"]
+    summary: "Wire every transition with add_transition before initialize(), then set_active(true); states dispatch events to move."
+    source: {file: SKILL.md, section: 6. Hierarchical state machine (LimboHSM)}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["LimboAI review", "LimboAI done"]
+    summary: "11 checks: BTPlayer assigned, @tool on tasks, _tick status, _var keys, C# casts and module build, updated signal, HSM wiring order and exhaustive transitions."
+    source: {file: SKILL.md, section: Implementation checklist}
+  - id: any-state
+    title: "Any-state transitions"
+    triggers: ["ANYSTATE", "stunned from any state"]
+    summary: "Pass hsm.ANYSTATE as the from state to fire a transition from every active state."
+    source: {file: references/hsm.md, section: Any-state transitions}
+  - id: guards
+    title: "Guard callables"
+    triggers: ["transition guard", "Callable.From guard"]
+    summary: "A 4th add_transition argument is a callable that must return true for the transition to fire."
+    source: {file: references/hsm.md, section: Guard callables}
+  - id: fluent-setup
+    title: "Fluent single-file setup"
+    triggers: ["LimboState.new().named", "procedural states"]
+    summary: "Build states in code with named, call_on_enter and call_on_update in GDScript; C# sets properties and connects signals."
+    source: {file: references/hsm.md, section: Fluent (single-file) setup}
+  - id: bt-state
+    title: "BTState bridge"
+    triggers: ["BTState", "behavior tree inside a state"]
+    summary: "BTState runs a BehaviorTree in an HSM slot and dispatches success_event or failure_event; call set_scene_root_hint before initialize()."
+    source: {file: references/hsm.md, section: BTState — bridging HSM and behavior trees}
+  - id: dispatching
+    title: "Dispatching events"
+    triggers: ["hsm.dispatch", "event cargo"]
+    summary: "Events go from the leaf state up to the root; dispatch returns true when a transition consumed it, and unhandled events are ignored."
+    source: {file: references/hsm.md, section: Dispatching events}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "The sample .gdextension manifest says compatibility_minimum = \"4.2\", but the text says LimboAI needs Godot 4.6+ and is not usable on 4.3-4.5."
+    target: install-gdextension
+  - code: other
+    severity: low
+    detail: "SKILL.md section 6 and the hsm.md header promise nested HSM patterns, but references/hsm.md has no nested HSM section."
+    target: references/hsm.md
+  - code: other
+    severity: low
+    detail: "Section 1 compares against Beehave by name but does not name the godot-beehave skill in its Related skills line."
+    target: godot-beehave
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep hsm.md branches: any-state transitions, guards, fluent setup and BTState."
+    target: references/hsm.md

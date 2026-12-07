@@ -1,0 +1,143 @@
+schema_version: 1
+skill: tdd
+source_digest: "sha256:e2c286b4d06ec8e7dc4893cf3e7cf35a9cdd71a65491f2fd08fa0c29712b4737"
+kind: procedure
+intent: >-
+  Prove a test detects 1 required behavior (red), then implement the smallest
+  change that turns it green and refactor without changing behavior. It also
+  covers work that already has an implementation: add a regression test, show
+  in an isolated copy that it catches the old behavior, and report the real
+  order of events.
+triggers:
+  - phrase: "adding or changing behavior that needs a regression test"
+    when: "the task adds or changes externally observable behavior"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "fix a bug with a regression test"
+    when: "the task is a bug fix that needs a minimal reproduction"
+    depth: 1
+    source: {file: SKILL.md, section: Tdd}
+  - phrase: "refactor that preserves the existing contract"
+    when: "the task is a refactor of code that already has a contract"
+    depth: 1
+    source: {file: SKILL.md, section: Tdd}
+  - phrase: "implementation already exists, add a regression test"
+    when: "the code change is already present before any test was written"
+    depth: 1
+    source: {file: SKILL.md, section: Tdd}
+  - phrase: "asynchronous behavior test without sleeps"
+    when: "the behavior under test is asynchronous or time-based"
+    depth: 1
+    source: {file: SKILL.md, section: Tdd}
+skill_links:
+  - type: composes_with
+    target: check
+    reason: "check verifies the finished change against the plan after the green and refactor steps."
+  - type: composes_with
+    target: debug
+    when: ["the red failure is a setup or import error that the fixture fix does not explain"]
+    reason: "debug finds the cause when a test fails for an unknown reason."
+  - type: specializes
+    target: rust-testing
+    when: ["the project is a Rust crate"]
+    reason: "rust-testing gives the Rust placement and fixture rules for the test that tdd writes."
+  - type: similar_to
+    target: test-oracle-audit
+    reason: "both judge whether a test really detects the behavior; test-oracle-audit audits existing tests."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Name 1 observable behavior or invariant to test."
+    entry_conditions: ["the requirement is known"]
+    exit_conditions: ["1 behavior, bug reproduction or preserved contract is written down"]
+    steps:
+      - id: pick-behavior
+        when: "the task adds, fixes or refactors behavior"
+        do: "Write down 1 externally observable behavior; for a bug the smallest reliable reproduction; for a refactor the contract to keep."
+        check: "1 behavior statement exists in the notes or test name"
+        source: {file: SKILL.md, section: Tdd}
+  - id: red
+    type: ACT
+    goal: "Write a focused test and see it fail for the right reason."
+    entry_conditions: ["a behavior is named"]
+    exit_conditions: ["the test fails and the failure shows the missing behavior"]
+    steps:
+      - id: write-test
+        when: "the behavior is named"
+        do: "Write a focused test with realistic inputs and a specific outcome that runs real code; stub only external or nondeterministic boundaries."
+        check: "the test file holds 1 new test that calls application code"
+        needs: [pick-behavior]
+        source: {file: SKILL.md, section: Tdd}
+      - id: see-red
+        when: "the test is written"
+        do: "Run the focused test and read the failure; fix setup until the failure shows the missing behavior, or explain why it already passes."
+        check: "the test command exits non-zero with an assertion failure, not a syntax, import or setup error"
+        needs: [write-test]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Tdd}
+  - id: green
+    type: ACT
+    goal: "Make the test pass with the smallest complete change."
+    entry_conditions: ["the test is red for the right reason"]
+    exit_conditions: ["the test passes with an unchanged assertion"]
+    steps:
+      - id: implement
+        when: "the test is red for the right reason"
+        do: "Implement the smallest complete behavior and rerun the test without weakening the assertion."
+        check: "the focused test command exits 0"
+        needs: [see-red]
+        source: {file: SKILL.md, section: Tdd}
+      - id: refactor
+        when: "the test is green and the code needs cleanup"
+        do: "Refactor without changing observable behavior."
+        check: "the focused test still exits 0 after the refactor"
+        needs: [implement]
+        optional: true
+        source: {file: SKILL.md, section: Tdd}
+  - id: existing-implementation
+    type: RECOVER
+    goal: "Add a meaningful regression test when the implementation already exists."
+    entry_conditions: ["the implementation was written before the test"]
+    exit_conditions: ["a regression test exists and the real order of events is reported"]
+    steps:
+      - id: regression-after-fact
+        when: "the implementation already exists"
+        do: "Keep other workers' changes, add a regression test, and where safe show in an isolated copy that it fails on the pre-fix code."
+        check: "the test fails on the pre-fix copy and passes on the current code, or the report says why this was not safe"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Tdd}
+  - id: verify
+    type: VERIFY
+    goal: "Run the related regression suite after substantive changes."
+    entry_conditions: ["the focused test is green"]
+    exit_conditions: ["the related suite and required checks pass"]
+    steps:
+      - id: run-regression-suite
+        when: "the focused test is green"
+        do: "Run the related regression suite and the checks the task requires."
+        check: "the suite command exits 0"
+        needs: [implement]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Tdd}
+  - id: report
+    type: FINALIZE
+    goal: "Report the test evidence."
+    entry_conditions: ["the regression suite ran"]
+    exit_conditions: ["the report names command, red failure, green result and coverage limits"]
+    steps:
+      - id: report-evidence
+        when: "the regression suite passes"
+        do: "Report the test command, the intended red failure, the green result and the coverage limits; escalate missing contract decisions with horch tell orchestrator."
+        check: "the worker result or horch done summary holds all 4 items"
+        needs: [run-regression-suite]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Tdd}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names only new or changed behavior; the branch for an implementation that already exists is not in the description."
+    target: regression-after-fact
+  - code: other
+    severity: low
+    detail: "Low-impact prose or configuration edits may use structural validation instead of a test; the body gives no check for that exemption."
