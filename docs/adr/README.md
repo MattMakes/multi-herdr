@@ -31,6 +31,15 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0013](0013-unix-socket-paths-stay-under-the-macos-104-byte-limit.md) Unix socket paths stay under the macOS 104-byte limit
 - [0014](0014-values-reach-a-herdr-pane-explicitly-not-through-inherited-environment.md) Values reach a herdr pane explicitly, never through the environment
 
+## Application recreation
+
+- [0199](0199-application-recreation-measures-similarity-by-capability.md) Application recreation measures similarity by capability, not exact output
+- [0200](0200-recreation-builds-its-import-graph-with-its-own-tokenizer.md) Application recreation builds its import graph with its own tokenizer
+- [0201](0201-google-chrome-is-the-only-permitted-third-party-program.md) Google Chrome is the only permitted third-party program
+- [0202](0202-application-recreation-is-a-second-bundled-skill.md) Application recreation is a second bundled skill on the intake library
+- [0203](0203-a-failed-gate-2-unit-stops-only-itself-and-its-dependents.md) A failed GATE 2 unit stops only itself and blocks its dependents
+- [0204](0204-the-copied-text-gate-combines-four-measures.md) The copied-text gate combines 4 measures
+
 ## Harness: Claude Code
 
 - [0015](0015-claude-command-line-is-built-in-a-fixed-flag-order.md) The claude command line is built in a fixed flag order
