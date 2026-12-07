@@ -5,13 +5,11 @@ import json
 import os
 import re
 from collections import Counter
-from functools import lru_cache
 from pathlib import Path
 
 from .. import evidence, opaque, schema, supply, sweep, task
+from . import state
 
-SKILL = "app-recreate"
-SCHEMAS = Path(__file__).resolve().parents[4] / SKILL / "schemas"
 AWAITING, ABORT = "awaiting-operator", "abort"
 PACKET = "gate1-packet.json"
 DETAIL = "sweep/app-triage.json"
@@ -67,13 +65,8 @@ class TriageError(task.TaskError):
     pass
 
 
-@lru_cache(maxsize=None)
-def _schema_text(name: str) -> str:
-    return (SCHEMAS / f"{name}.schema.json").read_text(encoding="utf-8")
-
-
 def schema_errors(data, name: str, part: str | None = None) -> list[str]:
-    root = json.loads(_schema_text(name))
+    root = state.load_schema(name)
     target = {"$ref": f"#/$defs/{part}", "$defs": root["$defs"]} if part else root
     return schema.validate(data, target)
 
@@ -83,13 +76,6 @@ def write_valid(path: Path, data: dict, name: str, part: str | None = None) -> N
     if errors:
         raise TriageError(f"internal error: {path.name} fails {name}.schema.json: {'; '.join(errors[:5])}")
     task.write_json(path, data)
-
-
-def load_task(task_dir: str) -> task.Task:
-    t = task.load(task_dir)
-    if t.manifest.get("skill") != SKILL:
-        raise TriageError(f"not an {SKILL} task: {t.c}")
-    return t
 
 
 def sha256_file(path: Path) -> str:

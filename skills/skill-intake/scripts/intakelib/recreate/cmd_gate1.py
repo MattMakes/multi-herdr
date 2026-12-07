@@ -4,7 +4,7 @@ import json
 import sys
 
 from .. import task
-from . import app_triage, gate1
+from . import gate1, state
 
 HELP = "record the operator's GATE 1 decision, or check that GATE 1 is approved"
 EXIT = {gate1.APPROVED: 0, gate1.STOPPED: 4}
@@ -24,7 +24,7 @@ def _summary(status: str, decision: dict) -> str:
 
 
 def _act(args) -> tuple[str, dict]:
-    t = app_triage.load_task(args.task)
+    t = state.load(args.task)
     if args.check:
         return gate1.APPROVED, gate1.require_gate1_approved(t)
     decision = gate1.decide(t, gate1.read_decision(args.decision))

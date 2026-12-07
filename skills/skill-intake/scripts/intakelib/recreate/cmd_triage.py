@@ -3,7 +3,7 @@ from __future__ import annotations
 import sys
 
 from .. import task
-from . import app_triage
+from . import app_triage, state
 
 HELP = "run the application security triage and write the GATE 1 packet for the operator"
 EXIT = {app_triage.AWAITING: 0, app_triage.ABORT: 4}
@@ -26,7 +26,7 @@ def _report(packet: dict) -> None:
 
 def run(args) -> int:
     try:
-        packet = app_triage.run(app_triage.load_task(args.task))
+        packet = app_triage.run(state.load(args.task))
     except task.TaskError as e:
         print(f"recreate triage: {e}", file=sys.stderr)
         return 2
