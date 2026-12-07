@@ -66,7 +66,7 @@ class Layout:
     base: str
     quarantine: str
     run: str
-    cwd: str
+    start: str
     tmp: str
 
 
@@ -209,9 +209,8 @@ def _check_options(allow_loopback, workdir) -> None:
 
 def make_request(argv, timeout, max_output, allow_loopback, workdir, plan: str | None = None) -> Request:
     _check_options(allow_loopback, workdir)
-    limit = _number(max_output, "max_output_bytes", OUTPUT_RANGE, True)
-    seconds = float(_number(timeout, "timeout", TIMEOUT_RANGE, False))
-    return Request(_check_argv(argv), seconds, limit, allow_loopback, workdir, plan)
+    return Request(_check_argv(argv), float(_number(timeout, "timeout", TIMEOUT_RANGE, False)),
+                   _number(max_output, "max_output_bytes", OUTPUT_RANGE, True), allow_loopback, workdir, plan)
 
 
 def _plan_path(t: Task, given: str) -> str:
@@ -333,14 +332,14 @@ def _new_run(runs: str) -> str:
     raise TaskError("could not allocate a unique run folder")
 
 
-def _allocate(t: Task) -> Layout:
+def _allocate(t: Task, start: str | None) -> Layout:
     runs = _runs_folder(t)
     run_id = _new_run(runs)
     run = os.path.join(runs, run_id)
     for sub in ("cwd", "tmp"):
         os.mkdir(os.path.join(run, sub), 0o700)
     quarantine = os.path.join(os.path.dirname(runs), "quarantine")
-    return Layout(run_id, os.path.realpath(t.base), quarantine, run, os.path.join(run, "cwd"),
+    return Layout(run_id, os.path.realpath(t.base), quarantine, run, start or os.path.join(run, "cwd"),
                   os.path.join(run, "tmp"))
 
 
@@ -371,20 +370,20 @@ def _bwrap_hide(path: str) -> list[str]:
     return ["--ro-bind", "/dev/null", path] if os.path.lexists(path) else []
 
 
-def bwrap_argv(layout: Layout, hidden: list[str], cwd: str) -> list[str]:
+def bwrap_argv(layout: Layout, hidden: list[str]) -> list[str]:
     cmd = [shutil.which("bwrap") or "bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
            "--unshare-all", "--die-with-parent", "--new-session"]
     cmd += [arg for path in hidden for arg in _bwrap_hide(path)]
     return cmd + ["--ro-bind", layout.quarantine, layout.quarantine, "--bind", layout.run, layout.run,
-                  "--chdir", cwd, "--"]
+                  "--chdir", layout.start, "--"]
 
 
-def _wrap(kind: str, layout: Layout, request: Request, cwd: str) -> list[str]:
+def _wrap(kind: str, layout: Layout, request: Request) -> list[str]:
     hidden = _hidden(layout)
     if kind == "sandbox-exec":
         profile = seatbelt_profile(layout, hidden, request.allow_loopback)
         return [sandbox.SANDBOX_EXEC, "-p", profile, *request.argv]
-    return [*bwrap_argv(layout, hidden, cwd), *request.argv]
+    return [*bwrap_argv(layout, hidden), *request.argv]
 
 
 def _env(layout: Layout) -> dict:
@@ -514,26 +513,34 @@ def _untagged(run_id: str) -> bool:
     return not _tagged(run_id)
 
 
-def _sweep(run_id: str) -> tuple[int, int, str | None]:
-    found = _tagged(run_id)
-    if found is None:
-        return 0, 0, "the survivor scan failed"
+def _left_after_kill(run_id: str, found: list[int]) -> int:
     if not found:
-        return 0, 0, None
+        return 0
     _kill_all(found)
     _until(lambda: _untagged(run_id), GRACE)
-    return len(found), len(_tagged(run_id) or []), None
+    return len(_tagged(run_id) or [])
+
+
+def _sweep(run_id: str) -> dict:
+    found = _tagged(run_id)
+    if found is None:
+        return {"swept": 0, "survivors": 0, "error": "the survivor scan failed"}
+    return {"swept": len(found), "survivors": _left_after_kill(run_id, found), "error": None}
+
+
+def _escalate(proc: subprocess.Popen, signals: list[str]) -> None:
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        if _group_gone(proc):
+            return
+        os.killpg(proc.pid, sig)
+        signals.append(sig.name)
+        _until(lambda: _group_gone(proc), GRACE)
 
 
 def _signal_group(proc: subprocess.Popen) -> tuple[list[str], str | None]:
     signals: list[str] = []
     try:
-        for sig in (signal.SIGTERM, signal.SIGKILL):
-            if _group_gone(proc):
-                break
-            os.killpg(proc.pid, sig)
-            signals.append(sig.name)
-            _until(lambda: _group_gone(proc), GRACE)
+        _escalate(proc, signals)
     except ProcessLookupError:
         pass
     except OSError as e:
@@ -541,19 +548,20 @@ def _signal_group(proc: subprocess.Popen) -> tuple[list[str], str | None]:
     return signals, None
 
 
-def _cleanup_status(signals: list[str], swept: int, survivors: int, error: str | None) -> str:
-    if survivors or error:
+def _cleanup_status(forced: bool, failed: bool) -> str:
+    if failed:
         return "failed"
-    return "forced" if "SIGKILL" in signals or swept else "clean"
+    return "forced" if forced else "clean"
 
 
 def teardown(proc: subprocess.Popen, run_id: str) -> dict:
     signals, error = _signal_group(proc)
-    swept, left, scan_error = _sweep(run_id)
-    survivors = left + int(_group_alive(proc))
-    error = error or scan_error
-    return {"status": _cleanup_status(signals, swept, survivors, error), "signals": signals, "swept": swept,
-            "survivors": survivors, "error": error}
+    sweep = _sweep(run_id)
+    sweep["survivors"] += int(_group_alive(proc))
+    sweep["error"] = error or sweep["error"]
+    forced = "SIGKILL" in signals or sweep["swept"] > 0
+    status = _cleanup_status(forced, bool(sweep["survivors"] or sweep["error"]))
+    return {"status": status, "signals": signals, **sweep}
 
 
 def _sinks(layout: Layout, request: Request, fds: tuple[int, int]) -> list[Sink]:
@@ -587,9 +595,9 @@ def _launch_error(layout: Layout, request: Request, error: OSError) -> Outcome:
     return Outcome("launch_error", None, clean, _sinks(layout, request, (-1, -1)), f"{type(error).__name__}: {error}")
 
 
-def _execute(layout: Layout, kind: str, request: Request, cwd: str) -> Outcome:
+def _execute(layout: Layout, kind: str, request: Request) -> Outcome:
     try:
-        proc = subprocess.Popen(_wrap(kind, layout, request, cwd), cwd=cwd, env=_env(layout),
+        proc = subprocess.Popen(_wrap(kind, layout, request), cwd=layout.start, env=_env(layout),
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 start_new_session=True, close_fds=True)
     except OSError as e:
@@ -623,14 +631,13 @@ def _write_record(run: str, record: dict) -> None:
 
 
 def observe(t: Task, request: Request, declared: list[str]) -> tuple[int, dict]:
-    label, workdir = _workdir(t, request.workdir)
+    label, start = _workdir(t, request.workdir)
     kind = sandbox_kind()
     if kind is None:
         return REFUSED, {"status": "refused", "exit": REFUSED, "reason": REFUSAL}
-    layout = _allocate(t)
-    started = _stamp()
-    outcome = _execute(layout, kind, request, workdir or layout.cwd)
-    record = {"run_id": layout.run_id, "task_id": t.id, "workdir": label, "sandbox": kind, "started": started,
-              "ended": _stamp(), **_request_fields(request), **_outcome_fields(outcome, declared)}
+    layout = _allocate(t, start)
+    record = {"run_id": layout.run_id, "task_id": t.id, "workdir": label, "sandbox": kind, "started": _stamp()}
+    outcome = _execute(layout, kind, request)
+    record.update(ended=_stamp(), **_request_fields(request), **_outcome_fields(outcome, declared))
     _write_record(layout.run, record)
-    return (1 if outcome.cleanup["status"] == "failed" else 0), dict(record, run_dir=layout.run)
+    return int(outcome.cleanup["status"] == "failed"), dict(record, run_dir=layout.run)

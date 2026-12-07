@@ -48,15 +48,19 @@ def _summary(record: dict) -> str:
             f"cleanup {record['cleanup']['status']}")
 
 
-def run(args) -> int:
-    if args.probe:
-        print(json.dumps(runner.probe_nested_sandbox(), indent=2))
-        return 0
-    if not args.task:
-        raise TaskError("give --task <task folder>, or --probe")
+def _observe(args) -> int:
     t = runner.load_task(args.task)
     request = _direct_request(args) if args.plan is None else _plan_request(args, t)
     code, record = runner.observe(t, request, redact.load_secrets_file(args.secrets_file))
     print(json.dumps(record, indent=2))
     print(_summary(record), file=sys.stderr)
     return code
+
+
+def run(args) -> int:
+    if args.probe:
+        print(json.dumps(runner.probe_nested_sandbox(), indent=2))
+        return 0
+    if not args.task:
+        raise TaskError("give --task <task folder>, or --probe")
+    return _observe(args)

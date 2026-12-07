@@ -48,6 +48,7 @@ class Result:
     data: object
     kinds: Counter = field(default_factory=Counter)
     suppressed: bool = False
+    format: str = "text"
 
 
 def marker(kind: str) -> str:
@@ -148,9 +149,9 @@ def _merge(spans: list[tuple[int, int, str]]) -> list[tuple[int, int, str]]:
 
 
 def _splice(data: bytes, spans: list[tuple[int, int, str]]) -> bytes:
-    starts = [0] + [end for _, end, _ in spans]
-    pieces = [data[at:start] + marker(kind).encode() for at, (start, _, kind) in zip(starts, spans)]
-    return b"".join(pieces) + data[starts[-1]:]
+    ends = [0] + [span[1] for span in spans]
+    pieces = [data[at:span[0]] + marker(span[2]).encode() for at, span in zip(ends, spans)]
+    return b"".join(pieces) + data[ends[-1]:]
 
 
 def _occurrences(data: bytes, form: bytes) -> list[tuple[int, int, str]]:
@@ -258,22 +259,20 @@ def serialize(value) -> bytes:
     return (json.dumps(value, indent=2, ensure_ascii=True) + "\n").encode("ascii")
 
 
-def _parsed(data: bytes, fmt: str) -> list:
-    if fmt == "text":
-        return []
+def _json_value(data: bytes, strict: bool) -> list:
     try:
         return [json.loads(data)]
     except ValueError as e:
-        if fmt == "json":
+        if strict:
             raise RedactError(f"the input is not JSON: {e}") from e
-        return []
+    return []
 
 
-def artifact(data: bytes, fmt: str, declared: list[str]) -> tuple[bytes, str, Result]:
+def artifact(data: bytes, fmt: str, declared: list[str]) -> Result:
     redactor = Redactor(declared)
-    parsed = _parsed(data, fmt)
-    if parsed:
-        result = redactor.json(parsed[0])
-        return serialize(result.data), "json", result
-    result = redactor.text(data)
-    return result.data, "text", result
+    parsed = [] if fmt == "text" else _json_value(data, fmt == "json")
+    if not parsed:
+        return redactor.text(data)
+    result = redactor.json(parsed[0])
+    result.data, result.format = serialize(result.data), "json"
+    return result

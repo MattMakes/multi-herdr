@@ -26,21 +26,27 @@ def _format(requested: str, source: str) -> str:
     return requested
 
 
-def _report(source: str, target: str, used: str, result: redact.Result) -> dict:
-    return {"input": source, "output": target, "format": used, "redactions": sum(result.kinds.values()),
+def _report(source: str, target: str, result: redact.Result) -> dict:
+    return {"input": source, "output": target, "format": result.format, "redactions": sum(result.kinds.values()),
             "kinds": dict(sorted(result.kinds.items())), "suppressed": result.suppressed}
+
+
+def _redact_file(c: Path, source: str, target: str, requested: str, declared: list[str]) -> dict:
+    result = redact.artifact(runner.read_under(c, source, INPUT_LIMIT), _format(requested, source), declared)
+    runner.write_under(c, target, result.data)
+    return _report(source, target, result)
+
+
+def _summary(report: dict) -> str:
+    note = "; output suppressed" if report["suppressed"] else ""
+    return f"redacted {report['redactions']} span(s) of {report['input']} into {report['output']}{note}"
 
 
 def run(args) -> int:
     t = runner.load_task(args.task)
     source = runner.relative_to(t.c, args.input)
     target = runner.relative_to(t.c, args.output)
-    declared = redact.load_secrets_file(args.secrets_file)
-    raw = runner.read_under(t.c, source, INPUT_LIMIT)
-    data, used, result = redact.artifact(raw, _format(args.format, source), declared)
-    runner.write_under(t.c, target, data)
-    report = _report(source, target, used, result)
+    report = _redact_file(t.c, source, target, args.format, redact.load_secrets_file(args.secrets_file))
     print(json.dumps(report, indent=2))
-    note = "; output suppressed" if result.suppressed else ""
-    print(f"redacted {report['redactions']} span(s) of {source} into {target}{note}", file=sys.stderr)
+    print(_summary(report), file=sys.stderr)
     return 0
