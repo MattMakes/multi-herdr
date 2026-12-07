@@ -120,9 +120,9 @@ const filterElement = (name, value) => ({ name, value, id: `memory-${name}` });
 
 const recordingApi = requests => ({ memory: async params => requests.push(params) && OVERVIEW });
 
-async function applyFilters(view, ctx, steps) {
-  for (const [name, value] of steps) await view.actions.filter(filterElement(name, value), ctx);
-}
+const applyFilter = (view, ctx) => ([name, value]) => view.actions.filter(filterElement(name, value), ctx);
+const chain = apply => (done, step) => done.then(() => apply(step));
+const applyFilters = (view, ctx, steps) => steps.reduce(chain(applyFilter(view, ctx)), Promise.resolve());
 
 async function filteredRequest(steps) {
   const view = createMemoryView();
