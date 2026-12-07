@@ -2303,9 +2303,5 @@ const SKILL_STEP_REPORT_RULE: &str = "  checks is stopped, and its task goes to 
 ";
 
 fn skill_step_report_worker_block(expected: String) -> String {
-    replace_sanctioned(
-        expected,
-        SKILL_STEP_REPORT_ANCHOR,
-        SKILL_STEP_REPORT_RULE,
-    )
+    replace_sanctioned(expected, SKILL_STEP_REPORT_ANCHOR, SKILL_STEP_REPORT_RULE)
 }

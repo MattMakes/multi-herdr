@@ -655,7 +655,11 @@ fn a_step_report_records_the_task_attempt_and_worker_and_counts_as_progress() {
     );
     assert_eq!(got.persona.as_deref(), Some("dev"));
     assert_eq!(
-        (got.skill_id.as_str(), got.step_id.as_str(), got.status.as_str()),
+        (
+            got.skill_id.as_str(),
+            got.step_id.as_str(),
+            got.status.as_str()
+        ),
         ("tdd", "red", "done")
     );
     assert!(!got.recorded_at.is_empty());
@@ -671,8 +675,22 @@ fn a_step_report_records_the_task_attempt_and_worker_and_counts_as_progress() {
 fn a_second_report_of_the_same_step_replaces_its_state() {
     let (_d, mut s, run) = ledger();
     let (w, t) = claimed_worker(&mut s, &run);
-    report(&mut s, &w, "red", SkillStepStatus::Blocked, Some("no fixture")).unwrap();
-    report(&mut s, &w, "green", SkillStepStatus::Skipped, Some("trivial")).unwrap();
+    report(
+        &mut s,
+        &w,
+        "red",
+        SkillStepStatus::Blocked,
+        Some("no fixture"),
+    )
+    .unwrap();
+    report(
+        &mut s,
+        &w,
+        "green",
+        SkillStepStatus::Skipped,
+        Some("trivial"),
+    )
+    .unwrap();
     report(&mut s, &w, "red", SkillStepStatus::Done, None).unwrap();
     let rows = status::list_skill_steps(s.conn(), &t.task_id).unwrap();
     let got: Vec<(&str, &str, Option<&str>)> = rows

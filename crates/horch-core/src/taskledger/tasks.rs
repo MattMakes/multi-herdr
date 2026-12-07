@@ -1289,8 +1289,17 @@ pub fn record_skill_step(
         )?;
     }
     let note = step.note.map(|n| format!(" ({n})")).unwrap_or_default();
-    let text = format!("Step {} {}: {}{note}.", step.skill_id, step.step_id, step.status);
-    workers::progress(tx, worker_id, ProgressSource::Agent, EventKind::Progress, &text)?;
+    let text = format!(
+        "Step {} {}: {}{note}.",
+        step.skill_id, step.step_id, step.status
+    );
+    workers::progress(
+        tx,
+        worker_id,
+        ProgressSource::Agent,
+        EventKind::Progress,
+        &text,
+    )?;
     let report = tx.query_row(
         &format!(
             "SELECT {} FROM skill_steps

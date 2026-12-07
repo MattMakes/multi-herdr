@@ -135,6 +135,15 @@ fn run_new_creates_the_branch_and_reports_it() {
 #[test]
 fn the_board_commands_print_their_pinned_text() {
     let w = World::new();
+    assert_fresh_run(&w);
+    assert_queued_board(&w);
+    assert_control_commands(&w);
+    assert_show_output(&w);
+    assert_board_events(&w);
+    assert_run_close(&w);
+}
+
+fn assert_fresh_run(w: &World) {
     assert_eq!(w.ok(&["ledger", "status"]), "No runs.\n");
     assert_eq!(
         json(&w.ok(&["ledger", "status", "--json"])),
@@ -151,6 +160,9 @@ fn the_board_commands_print_their_pinned_text() {
         w.ok(&["ledger", "plan-workers"]),
         "No task can start now. Spawn no worker.\n"
     );
+}
+
+fn assert_queued_board(w: &World) {
     assert_eq!(
         w.ok(&[
             "ledger",
@@ -198,6 +210,9 @@ fn the_board_commands_print_their_pinned_text() {
             "persona": "dev", "startable": 1, "on_the_way": 0, "spawn": 1, "replaces": []
         }])
     );
+}
+
+fn assert_control_commands(w: &World) {
     assert_eq!(
         w.ok(&["ledger", "fallback", "T-1", "because"]),
         "T-1 can now be claimed by dev2.\n"
@@ -229,6 +244,9 @@ fn the_board_commands_print_their_pinned_text() {
         refused.err,
         "horch: T-1 is queued; only a held or cancelled task is requeued\n"
     );
+}
+
+fn assert_show_output(w: &World) {
     assert_eq!(
         w.ok(&["ledger", "show", "T-2"])
             .lines()
@@ -250,7 +268,14 @@ fn the_board_commands_print_their_pinned_text() {
     keys.sort();
     assert_eq!(
         keys,
-        ["attempts", "blocked_by", "events", "own", "skill_steps", "task"]
+        [
+            "attempts",
+            "blocked_by",
+            "events",
+            "own",
+            "skill_steps",
+            "task"
+        ]
     );
     assert_eq!(shown["task"]["title"], "Ticket Two");
     let unknown = w.run(&["ledger", "show", "T-9"]);
@@ -259,6 +284,9 @@ fn the_board_commands_print_their_pinned_text() {
         unknown.err,
         "horch: 'T-9' is neither a task nor a worker of run r1: no worker 'T-9' in this run\n"
     );
+}
+
+fn assert_board_events(w: &World) {
     let events = untimed(&w.ok(&["ledger", "events"]));
     assert_eq!(
         events[0],
@@ -288,6 +316,9 @@ fn the_board_commands_print_their_pinned_text() {
         "orchestrator requeued      T-2 is queued again by the operator: again"
     );
     assert_eq!(events.len(), 8, "{events:?}");
+}
+
+fn assert_run_close(w: &World) {
     let close = w.run(&["ledger", "run", "close"]);
     assert_eq!(close.code, 1);
     assert!(

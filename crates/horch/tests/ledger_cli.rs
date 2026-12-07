@@ -220,7 +220,14 @@ impl World {
         args.extend_from_slice(steps);
         self.ok(&args);
         self.skilled_ticket("a.md");
-        self.ok(&["ledger", "add", "--file", "tickets/a.md", "--primary", "dev"]);
+        self.ok(&[
+            "ledger",
+            "add",
+            "--file",
+            "tickets/a.md",
+            "--primary",
+            "dev",
+        ]);
         let id = self
             .ok(&["ledger", "worker", "new", "--persona", "dev"])
             .trim()
@@ -263,7 +270,14 @@ fn step_records_a_done_report_that_show_prints() {
     let json: serde_json::Value = serde_json::from_str(&w.ok_as(
         &id,
         &[
-            "ledger", "step", "tdd", "green", "--status", "blocked", "--note", "no fixture",
+            "ledger",
+            "step",
+            "tdd",
+            "green",
+            "--status",
+            "blocked",
+            "--note",
+            "no fixture",
             "--json",
         ],
     ))
@@ -284,7 +298,10 @@ fn step_records_a_done_report_that_show_prints() {
             )
         })
         .collect();
-    assert_eq!(got, vec![("tdd", "red", "done"), ("tdd", "green", "blocked")]);
+    assert_eq!(
+        got,
+        vec![("tdd", "red", "done"), ("tdd", "green", "blocked")]
+    );
     let text = w.ok(&["ledger", "show", "T-1"]);
     assert!(text.contains("Step tdd red: done"), "{text}");
     assert!(
@@ -299,7 +316,10 @@ fn step_refuses_an_unknown_skill_and_a_bad_status() {
     let id = w.claimed_worker(&[]);
     let (ok, out) = w.run_as(&id, &["ledger", "step", "no-such-skill", "red"]);
     assert!(!ok, "{out}");
-    assert!(out.contains("'no-such-skill' is not in the skill catalog"), "{out}");
+    assert!(
+        out.contains("'no-such-skill' is not in the skill catalog"),
+        "{out}"
+    );
     let (ok, out) = w.run_as(&id, &["ledger", "step", "tdd", "red", "--status", "half"]);
     assert!(!ok, "{out}");
     assert!(out.contains("done, skipped, blocked"), "{out}");

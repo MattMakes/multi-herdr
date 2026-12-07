@@ -873,8 +873,14 @@ struct StepReport {
 
 #[derive(Debug)]
 enum StepRefusal {
-    UnknownSkill { skill: String },
-    UnknownStep { skill: String, step: String, valid: Vec<String> },
+    UnknownSkill {
+        skill: String,
+    },
+    UnknownStep {
+        skill: String,
+        step: String,
+        valid: Vec<String>,
+    },
 }
 
 impl std::fmt::Display for StepRefusal {
@@ -922,9 +928,7 @@ fn graph_ids(
     };
     let graph = horch_core::skill_graph::assemble(&inputs);
     let Some(logic) = graph.skills.get(skill).and_then(|n| n.logic.as_ref()) else {
-        bail!(
-            "the {LOGIC_FILE} of skill '{skill}' does not parse; run horch skills graph check"
-        );
+        bail!("the {LOGIC_FILE} of skill '{skill}' does not parse; run horch skills graph check");
     };
     let steps = logic.steps().map(|s| s.id.clone());
     let topics = logic.topics.iter().map(|t| t.id.clone());

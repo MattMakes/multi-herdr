@@ -2,8 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use horch_core::taskledger::model::{
-    FindingStatus, RunStatus, SkillStepStatus, StepStatus, TaskStatus, WorkerStatus,
-    WorktreeStatus,
+    FindingStatus, RunStatus, SkillStepStatus, StepStatus, TaskStatus, WorkerStatus, WorktreeStatus,
 };
 
 const DEFINING: &[&str] = &["model.rs", "schema.rs"];
