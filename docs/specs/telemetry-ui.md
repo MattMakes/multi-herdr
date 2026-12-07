@@ -925,7 +925,7 @@ Answers: *What is the fleet doing and what does it cost right now?*
 #### View 2: Pools
 Answers: *How close is each limit, when does it run out, and what overrides are active?*
 
-- **Closest limits** card (sortable table `pool-summary`, before the pool cards, filtered by global filters): 1 row per pool. Columns: `Pool` (a button that scrolls to the pool card and focuses it), `State` (badge), `Worst window` (the highest `Used` of the pool's windows), `Pace` and `Until reset` of that window. A pool without windows shows `—` in the last 3 columns.
+- **Closest limits** card (sortable table `pool-summary`, before the pool cards, filtered by global filters): 1 row per pool. Columns: `Pool` (a button that scrolls to the pool card and focuses it), `State` (badge), `Worst %` (the highest `Used` of the pool's windows), `Pace` and `Until reset` of that window. A pool without windows shows `—` in the last 3 columns. At `max-width: 540px` the table hides the `Until reset` column.
 - **1 card per pool** (filtered by global filters):
   - Header: `<pool name>` + effective state badge as a pill (`.pool-card h2 .state`) + action buttons: `Set usage`, `Clear override` (disabled when no override active), `Mark exhausted`.
   - Active manual override banner when overridden: `manual` badge + hold (`until next probe` / `pinned`) + `set_at` + operator `note` (or forced state note).
@@ -1053,7 +1053,7 @@ Backed by `/api/invocations` + `/api/breakdown` + `/api/sessions` filtered to `<
   - `Models`: sortable table of `Model`, `Sessions`, `Cost`, `Cache hit` (clicking a model closes drawer and cross-filters page by `model`).
 - **Last 20 invocations** card:
   - Sortable table of the 20 most recent invocations where `requested == <teammate>`:
-    Columns: `Time (UTC)`, `Ran as` (clickable button opens Session detail drawer with `← Back to <teammate>` when `record_id` exists, else `—`), `Outcome`, `Reason` (clipped to 28ch, full text in the tooltip), `Pool state`, `Pool`, `Mode`, `Invoked by`, `Project`, `Run`, `Task`, `Launch ms`.
+    Columns: `Time (UTC)`, `Ran as` (clickable button opens Session detail drawer with `← Back to <teammate>` when `record_id` exists, else `—`), `Outcome`, `Reason` (clipped by `.clip` at 12ch, full text in the tooltip), `Pool state`, `Model`.
 
 ---
 
