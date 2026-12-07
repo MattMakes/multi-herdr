@@ -1930,6 +1930,7 @@ fn new_run_cmd(
             timer_tolerance_s: a.timer_tolerance,
             max_attempts: a.max_attempts,
         },
+        memory_enabled: false,
     };
     let check = a.check.as_deref().filter(|c| !c.trim().is_empty());
     let r = insert_run(ctx, store, root, &new, check)?;
