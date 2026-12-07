@@ -1,0 +1,294 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "web-capture.schema.json",
+  "title": "One redacted web observation: C/runs/<capture-id>/capture.json",
+  "description": "Every string passed secret redaction before the write. Script bodies stay byte-exact in C/runs/<capture-id>/scripts/ and are marked body_redacted false.",
+  "type": "object",
+  "required": ["capture_id", "task_id", "created", "source", "origins", "redaction", "navigations", "dom",
+               "console", "storage", "http", "websocket", "screenshots", "scripts", "routes",
+               "coverage_unknowns", "excluded", "dropped"],
+  "additionalProperties": false,
+  "properties": {
+    "capture_id": {"type": "string", "pattern": "^w-[0-9a-f]{16}$"},
+    "task_id": {"type": "string", "minLength": 1},
+    "created": {"type": "string", "format": "date-time"},
+    "source": {"enum": ["live", "har", "bundle"]},
+    "origins": {"type": "array", "items": {"type": "string"}},
+    "redaction": {"$ref": "#/$defs/redaction"},
+    "navigations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["seq", "step", "kind", "url"],
+        "additionalProperties": false,
+        "properties": {
+          "seq": {"$ref": "#/$defs/seq"},
+          "step": {"$ref": "#/$defs/step"},
+          "kind": {"enum": ["navigated", "load", "document"]},
+          "url": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "dom": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["seq", "step", "url", "nodes", "truncated"],
+        "additionalProperties": false,
+        "properties": {
+          "seq": {"$ref": "#/$defs/seq"},
+          "step": {"$ref": "#/$defs/step"},
+          "url": {"type": "string"},
+          "nodes": {"type": "array", "items": {"$ref": "#/$defs/node"}},
+          "truncated": {"type": "boolean"}
+        }
+      }
+    },
+    "console": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["seq", "step", "level", "source", "text"],
+        "additionalProperties": false,
+        "properties": {
+          "seq": {"$ref": "#/$defs/seq"},
+          "step": {"$ref": "#/$defs/step"},
+          "level": {"type": "string", "maxLength": 32},
+          "source": {"enum": ["console", "exception"]},
+          "text": {"type": "string", "maxLength": 4000}
+        }
+      }
+    },
+    "storage": {
+      "type": "object",
+      "required": ["seeded", "snapshots"],
+      "additionalProperties": false,
+      "properties": {
+        "seeded": {
+          "type": ["object", "null"],
+          "required": ["local", "session"],
+          "additionalProperties": false,
+          "properties": {"local": {"$ref": "#/$defs/pairs"}, "session": {"$ref": "#/$defs/pairs"}}
+        },
+        "snapshots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["seq", "step", "local", "session", "cookie_names"],
+            "additionalProperties": false,
+            "properties": {
+              "seq": {"$ref": "#/$defs/seq"},
+              "step": {"$ref": "#/$defs/step"},
+              "local": {"$ref": "#/$defs/pairs"},
+              "session": {"$ref": "#/$defs/pairs"},
+              "cookie_names": {"type": "array", "items": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
+    "http": {"type": "array", "items": {"$ref": "#/$defs/transaction"}},
+    "websocket": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["seq", "step", "url", "direction", "opcode", "data", "bytes", "truncated", "redacted"],
+        "additionalProperties": false,
+        "properties": {
+          "seq": {"$ref": "#/$defs/seq"},
+          "step": {"$ref": "#/$defs/step"},
+          "url": {"type": "string"},
+          "direction": {"enum": ["sent", "received"]},
+          "opcode": {"type": "integer", "minimum": 0, "maximum": 15},
+          "data": {"type": ["string", "null"]},
+          "bytes": {"type": "integer", "minimum": 0},
+          "truncated": {"type": "boolean"},
+          "redacted": {"const": true}
+        }
+      }
+    },
+    "screenshots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["seq", "step", "path", "sha256", "width", "height", "error"],
+        "additionalProperties": false,
+        "properties": {
+          "seq": {"$ref": "#/$defs/seq"},
+          "step": {"$ref": "#/$defs/step"},
+          "path": {"type": ["string", "null"], "pattern": "^runs/w-[0-9a-f]{16}/shots/[0-9]+\\.png$"},
+          "sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+          "width": {"type": ["integer", "null"], "minimum": 1},
+          "height": {"type": ["integer", "null"], "minimum": 1, "maximum": 16384},
+          "error": {"enum": [null, "screenshot_invalid", "screenshot_too_tall"]}
+        }
+      }
+    },
+    "scripts": {"type": "array", "items": {"$ref": "#/$defs/script"}},
+    "routes": {
+      "type": "object",
+      "required": ["discovered", "reached"],
+      "additionalProperties": false,
+      "properties": {
+        "discovered": {"type": "array", "items": {"type": "string"}},
+        "reached": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "coverage_unknowns": {"type": "array", "items": {"$ref": "#/$defs/unknown"}},
+    "excluded": {"type": "integer", "minimum": 0},
+    "dropped": {"type": "integer", "minimum": 0}
+  },
+  "$defs": {
+    "seq": {"type": "integer", "minimum": 1},
+    "step": {"type": ["integer", "null"], "minimum": 0},
+    "redaction": {
+      "type": "object",
+      "required": ["redacted", "count", "kinds"],
+      "additionalProperties": false,
+      "properties": {
+        "redacted": {"const": true},
+        "count": {"type": "integer", "minimum": 0},
+        "kinds": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}}
+      }
+    },
+    "pairs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "value"],
+        "additionalProperties": false,
+        "properties": {"name": {"type": "string"}, "value": {"type": "string"}}
+      }
+    },
+    "node": {
+      "type": "object",
+      "required": ["depth", "name", "attrs", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "depth": {"type": "integer", "minimum": 0},
+        "name": {"type": "string"},
+        "attrs": {"type": "object", "additionalProperties": {"type": "string"}},
+        "text": {"type": ["string", "null"]}
+      }
+    },
+    "body": {
+      "type": ["object", "null"],
+      "required": ["text", "bytes", "truncated", "binary"],
+      "additionalProperties": false,
+      "properties": {
+        "text": {"type": ["string", "null"]},
+        "bytes": {"type": "integer", "minimum": 0},
+        "truncated": {"type": "boolean"},
+        "binary": {"type": "boolean"}
+      }
+    },
+    "transaction": {
+      "type": "object",
+      "required": ["seq", "step", "method", "url", "status", "mime", "redirects", "request_headers",
+                   "response_headers", "request_body", "response_body", "redacted"],
+      "additionalProperties": false,
+      "properties": {
+        "seq": {"$ref": "#/$defs/seq"},
+        "step": {"$ref": "#/$defs/step"},
+        "method": {"type": "string", "maxLength": 16},
+        "url": {"type": "string"},
+        "status": {"type": ["integer", "null"], "minimum": 1},
+        "mime": {"type": ["string", "null"]},
+        "redirects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["url", "status"],
+            "additionalProperties": false,
+            "properties": {"url": {"type": "string"}, "status": {"type": ["integer", "null"]}}
+          }
+        },
+        "request_headers": {"$ref": "#/$defs/pairs"},
+        "response_headers": {"$ref": "#/$defs/pairs"},
+        "request_body": {"$ref": "#/$defs/body"},
+        "response_body": {"$ref": "#/$defs/body"},
+        "redacted": {"const": true}
+      }
+    },
+    "script": {
+      "type": "object",
+      "required": ["seq", "step", "url", "path", "sha256", "bytes", "verified", "body_redacted", "cdp_hash",
+                   "source_map", "modules"],
+      "additionalProperties": false,
+      "properties": {
+        "seq": {"$ref": "#/$defs/seq"},
+        "step": {"$ref": "#/$defs/step"},
+        "url": {"type": "string"},
+        "path": {"type": "string", "pattern": "^runs/w-[0-9a-f]{16}/scripts/[0-9a-f]{64}\\.js$"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "bytes": {"type": "integer", "minimum": 0},
+        "verified": {"type": "boolean"},
+        "body_redacted": {"const": false},
+        "cdp_hash": {"type": ["string", "null"]},
+        "source_map": {
+          "type": "object",
+          "required": ["status", "url", "error", "summary"],
+          "additionalProperties": false,
+          "properties": {
+            "status": {"enum": ["none", "decoded", "error", "unavailable"]},
+            "url": {"type": ["string", "null"]},
+            "error": {"enum": [null, "vlq_invalid", "vlq_truncated", "vlq_overflow", "segment_fields",
+                               "negative_index", "index_out_of_range", "oversize", "map_invalid"]},
+            "summary": {
+              "type": ["object", "null"],
+              "required": ["sources", "names", "segments", "lines"],
+              "additionalProperties": false,
+              "properties": {
+                "sources": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["name", "clamped", "has_content", "segments", "generated_chars"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {"type": "string"},
+                      "clamped": {"type": "boolean"},
+                      "has_content": {"type": "boolean"},
+                      "segments": {"type": "integer", "minimum": 0},
+                      "generated_chars": {"type": ["integer", "null"], "minimum": 0}
+                    }
+                  }
+                },
+                "names": {"type": "integer", "minimum": 0},
+                "segments": {"type": "integer", "minimum": 0},
+                "lines": {"type": "integer", "minimum": 0}
+              }
+            }
+          }
+        },
+        "modules": {
+          "type": "object",
+          "required": ["modules", "entries"],
+          "additionalProperties": false,
+          "properties": {
+            "modules": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["id", "imports"],
+                "additionalProperties": false,
+                "properties": {"id": {"type": "string"}, "imports": {"type": "array", "items": {"type": "string"}}}
+              }
+            },
+            "entries": {"type": "array", "items": {"type": "string"}}
+          }
+        }
+      }
+    },
+    "unknown": {
+      "type": "object",
+      "required": ["kind", "value", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["route", "entry"]},
+        "value": {"type": "string", "minLength": 1},
+        "reason": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}
