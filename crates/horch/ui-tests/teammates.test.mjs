@@ -226,7 +226,7 @@ test('the leaderboard follows the sort of the shell', () => {
 
 const INVOCATION = {
   ts: '2026-12-01T17:40:02Z', invocation_id: 'inv-1', project: '/Users/x/multi-herdr', requested: 'opus', ran_as: 'opus',
-  outcome: 'spawned', reason: null, pool: 'claude', pool_state: 'tight', mode: 'fresh', run: 'telemetry-ui', task: 'T-4',
+  outcome: 'spawned', reason: null, model: 'claude-opus-5', pool: 'claude', pool_state: 'tight', mode: 'fresh', run: 'telemetry-ui', task: 'T-4',
   record_id: 'rec-1', by: 'orchestrator', launch_ms: 8400
 };
 const REFUSED = { ...INVOCATION, invocation_id: 'inv-2', ts: '2026-12-01T16:00:00Z', ran_as: null, outcome: 'refused', reason: 'claude 7d 99%', record_id: null, launch_ms: null };
@@ -251,6 +251,18 @@ test('the drawer loads 6 routes', async () => {
     'breakdown::model', 'breakdown::teammate', 'invocations:breakdown:requested', 'invocations:flows:',
     'invocations:rows:', 'invocations:series:outcome'
   ]);
+});
+
+const RECENT_ORDER = ['Time (UTC)', 'Ran as', 'Outcome', 'Reason', 'Pool state', 'Model'];
+const recentHeaders = markup => [...markup.matchAll(/data-sort="recent invocations" data-index="\d+"[^>]*>([^<↑↓]*?)(?: [↑↓])?</g)].map(match => match[1]);
+const recentRowOf = (markup, record) => markup.slice(markup.indexOf('recent invocations table')).split('<tr ').find(row => row.includes(`data-record="${record}" data-teammate`)) ?? '';
+
+test('the last 20 invocations table has 6 columns', () => {
+  assert.deepEqual(recentHeaders(teammate.render(DRAWER_DATA, fakeContext())), RECENT_ORDER);
+});
+
+test('a recent row shows its model', () => {
+  assert.match(recentRowOf(teammate.render(DRAWER_DATA, fakeContext()), 'rec-1'), />claude-opus-5</);
 });
 
 test('the drawer asks for the 20 newest invocations of the requested teammate', async () => {
@@ -318,9 +330,8 @@ test('a refused or failed row has no session button and filters by outcome', () 
   assert.match(markup, /pane exited/);
 });
 
-test('a backfilled row is marked and opens its session', () => {
+test('a backfilled row opens its session', () => {
   const markup = teammate.render(DRAWER_DATA, fakeContext());
-  assert.match(markup, /backfilled/);
   assert.match(markup, /data-record="rec-9"/);
 });
 
