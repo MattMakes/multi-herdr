@@ -156,13 +156,14 @@ def _unlisted(e: Export, listed: set[str]) -> None:
         raise IntegrityFailure(f"{extra[0]} is in K but in no GATE 2 record of a passed unit")
 
 
+def _collect_row(e: Export, unit: str, row) -> str:
+    rel, dest_rel, data = _entry(e.t.k, unit, row)
+    _place(e, rel, dest_rel, data)
+    return rel
+
+
 def _collect_record(e: Export, unit: str, record: dict) -> set[str]:
-    listed = set()
-    for row in record["files"]:
-        rel, dest_rel, data = _entry(e.t.k, unit, row)
-        _place(e, rel, dest_rel, data)
-        listed.add(rel)
-    return listed
+    return {_collect_row(e, unit, row) for row in record["files"]}
 
 
 def collect(e: Export, records: list[dict]) -> None:
