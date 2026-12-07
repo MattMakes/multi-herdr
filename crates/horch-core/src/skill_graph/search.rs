@@ -627,12 +627,16 @@ fn teammate_hit(
     let mut used: Vec<(f64, String)> = Vec::new();
     for (skill, link) in strongest_links(graph, name) {
         let Some(s) = scored.get(skill) else { continue };
-        let total = s.components.total();
+        let relevance = ScoreBreakdown {
+            persona: 0.0,
+            ..s.components
+        };
+        let total = relevance.total();
         if total <= 0.0 {
             continue;
         }
         let factor = link_weight(link.link_type) * when_factor(link, query, project);
-        components.add_scaled(&s.components, factor);
+        components.add_scaled(&relevance, factor);
         used.push((
             total * factor,
             format!("{skill} ({})", link_type_name(link.link_type)),

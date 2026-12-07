@@ -1045,6 +1045,20 @@ fn search_persona_seeds_its_linked_skills_by_link_type() {
 }
 
 #[test]
+fn search_persona_does_not_rank_the_teammates() {
+    let f = Fixture::corpus();
+    let mut request = SearchRequest::new("loudness normalization");
+    request.persona = Some("sec-dev".into());
+    let response = f.search(&request);
+    assert_eq!(response.teammates[0].name, "audio-dev");
+    assert!(response
+        .teammates
+        .iter()
+        .all(|t| t.components.persona == 0.0));
+    assert!(response.teammates.iter().all(|t| t.name != "sec-dev"));
+}
+
+#[test]
 fn search_refuses_an_unknown_persona() {
     let f = Fixture::corpus();
     let mut request = SearchRequest::new("review");

@@ -5,6 +5,7 @@ use anyhow::{anyhow, Context, Result};
 use clap::Subcommand;
 use horch_core::roster::Phase;
 use horch_core::runtime::RuntimeContext;
+use horch_core::skill_graph::search::{search, SearchRequest};
 use horch_core::skill_graph::{
     assemble, build_gap_report, check, Inputs, SkillsFrom, Targets, TeammatesFrom,
 };
@@ -67,6 +68,24 @@ pub enum SkillsCommand {
     /// project's `.fleet/skills.toml`. Exit 1 on a missing or changed
     /// version, or an unknown skill id.
     Doctor,
+    /// Rank the skills and teammates that match a task text, with the reason
+    /// for each match. Local and deterministic: no model, no network.
+    Search {
+        query: String,
+        /// Seed the ranking from this teammate's linked skills.
+        #[arg(long, value_name = "NAME")]
+        persona: Option<String>,
+        /// Match the file_glob conditions of skill links against this folder.
+        #[arg(long, value_name = "DIR")]
+        project: Option<PathBuf>,
+        /// The number of skills to print. Default: 10.
+        #[arg(long, value_name = "N")]
+        limit: Option<usize>,
+        #[command(flatten)]
+        from: GraphSources,
+        #[arg(long)]
+        json: bool,
+    },
     /// The skill graph: the logic graph of each skill and the skill_links
     /// of each teammate.
     Graph {
@@ -140,9 +159,59 @@ fn dispatch(ctx: &RuntimeContext, command: SkillsCommand) -> Result<()> {
         SkillsCommand::Path { id, script } => skill_path(ctx, unprefixed(&id), script.as_deref()),
         SkillsCommand::Install { source, path } => install(ctx, &source, path.as_deref()),
         SkillsCommand::Update { id } => update(ctx, id.as_deref()),
+        SkillsCommand::Search {
+            query,
+            persona,
+            project,
+            limit,
+            from,
+            json,
+        } => {
+            let mut request = SearchRequest::new(&query);
+            request.persona = persona;
+            request.project = project.as_deref().map(horch::project::project_facts);
+            if let Some(limit) = limit {
+                request.skill_limit = limit;
+            }
+            skill_search(&graph_inputs(ctx, &from)?, &request, json)
+        }
         SkillsCommand::Doctor | SkillsCommand::Graph { .. } => {
             unreachable!("run handles doctor and graph")
         }
+    }
+}
+
+fn skill_search(inputs: &Inputs, request: &SearchRequest, json: bool) -> Result<()> {
+    let response = search(inputs, request)?;
+    if json {
+        output::println(&serde_json::to_string_pretty(&response)?);
+        return Ok(());
+    }
+    let skills: Vec<_> = response
+        .skills
+        .iter()
+        .map(|h| (h.id.as_str(), h.score, h.reason.as_str()))
+        .collect();
+    print_hits("skills", &skills);
+    let teammates: Vec<_> = response
+        .teammates
+        .iter()
+        .map(|h| (h.name.as_str(), h.score, h.reason.as_str()))
+        .collect();
+    print_hits("teammates", &teammates);
+    Ok(())
+}
+
+fn print_hits(title: &str, hits: &[(&str, f64, &str)]) {
+    output::println(&format!("{title} ({}):", hits.len()));
+    for (at, (name, score, reason)) in hits.iter().enumerate() {
+        output::println(&format!(
+            "{:>3}. {:<28} {:>8.3}  {}",
+            at + 1,
+            name,
+            score,
+            printable(reason)
+        ));
     }
 }
 
