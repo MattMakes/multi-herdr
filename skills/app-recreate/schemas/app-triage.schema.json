@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate GATE 1 packet (C/gate1-packet.json); $defs/scan is C/sweep/app-triage.json",
+  "type": "object",
+  "required": ["schema_version", "task_id", "created", "status", "reasons", "target", "primary_language",
+               "capability_list", "capabilities", "licence", "dependencies", "assets", "security", "cycles"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "created": {"type": "string", "format": "date-time"},
+    "status": {"enum": ["awaiting-operator", "abort"]},
+    "reasons": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "target": {
+      "type": "object",
+      "required": ["source_kind", "commit", "tree_sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "source_kind": {"type": ["string", "null"]},
+        "commit": {"type": ["string", "null"]},
+        "tree_sha256": {"type": ["string", "null"]}
+      }
+    },
+    "primary_language": {"type": ["string", "null"]},
+    "capability_list": {
+      "type": "object",
+      "required": ["path", "sha256", "count"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"const": "capabilities.json"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "count": {"type": "integer", "minimum": 0}
+      }
+    },
+    "capabilities": {"type": "array", "items": {"$ref": "#/$defs/capability"}},
+    "licence": {
+      "type": "object",
+      "required": ["class", "spdx", "flag", "files", "notices", "operator_decision"],
+      "additionalProperties": false,
+      "properties": {
+        "class": {"enum": ["permissive", "none", "copyleft", "restrictive"]},
+        "spdx": {"type": ["string", "null"]},
+        "flag": {"enum": [null, "copyleft", "no-licence", "unknown-licence", "restrictive"]},
+        "files": {"type": "array", "items": {"type": "object"}},
+        "notices": {"type": "array", "items": {"type": "string"}},
+        "operator_decision": {"type": "boolean"}
+      }
+    },
+    "dependencies": {
+      "type": "object",
+      "required": ["count", "items"],
+      "additionalProperties": false,
+      "properties": {
+        "count": {"type": "integer", "minimum": 0},
+        "items": {"type": "array", "items": {"type": "object"}}
+      }
+    },
+    "assets": {
+      "type": "object",
+      "required": ["manifest", "count", "kinds"],
+      "additionalProperties": false,
+      "properties": {
+        "manifest": {"const": "asset-manifest.json"},
+        "count": {"type": "integer", "minimum": 0},
+        "kinds": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}}
+      }
+    },
+    "security": {
+      "type": "object",
+      "required": ["counts", "malicious", "acknowledge", "constructs", "findings", "facts", "unscanned",
+                   "integrity", "detail"],
+      "additionalProperties": false,
+      "properties": {
+        "counts": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+        "malicious": {"type": "integer", "minimum": 0},
+        "acknowledge": {"type": "array", "items": {"$ref": "#/$defs/finding_id"}},
+        "constructs": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["count", "permitted"],
+            "additionalProperties": false,
+            "properties": {
+              "count": {"type": "integer", "minimum": 1},
+              "permitted": {"type": "boolean"}
+            }
+          }
+        },
+        "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
+        "facts": {"type": "integer", "minimum": 0},
+        "unscanned": {"type": "array", "items": {"type": "string"}},
+        "integrity": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "detail": {"const": "sweep/app-triage.json"}
+      }
+    },
+    "cycles": {
+      "type": "object",
+      "required": ["graph", "items"],
+      "additionalProperties": false,
+      "properties": {
+        "graph": {"type": "boolean"},
+        "items": {"type": "array"}
+      }
+    }
+  },
+  "$defs": {
+    "finding_id": {"type": "string", "pattern": "^app-[0-9]{4,}$"},
+    "evidence": {
+      "type": "object",
+      "required": ["untrusted"],
+      "additionalProperties": false,
+      "properties": {"untrusted": {"type": "string"}}
+    },
+    "capability": {
+      "type": "object",
+      "required": ["capability_id", "title", "summary", "depends_on", "unknowns", "asset_slots", "decision"],
+      "additionalProperties": false,
+      "properties": {
+        "capability_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"},
+        "title": {"type": "string"},
+        "summary": {"type": "string"},
+        "depends_on": {"type": "array", "items": {"type": "string"}},
+        "unknowns": {"type": "array", "items": {"type": "string"}},
+        "asset_slots": {"type": "array", "items": {"type": "string"}},
+        "decision": {"enum": ["pending", "build", "later", "never"]}
+      }
+    },
+    "finding": {
+      "type": "object",
+      "required": ["id", "rule", "severity", "malicious", "class", "construct", "requires_ack", "file", "line",
+                   "evidence"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/finding_id"},
+        "rule": {"type": "string", "pattern": "^[A-Z]{3}-[0-9]{2}$"},
+        "severity": {"enum": ["critical", "high", "medium", "low", "info"]},
+        "malicious": {"type": "boolean"},
+        "class": {"enum": ["threat", "construct"]},
+        "construct": {"type": ["string", "null"]},
+        "requires_ack": {"type": "boolean"},
+        "file": {"type": "string"},
+        "line": {"type": "integer", "minimum": 0},
+        "evidence": {"$ref": "#/$defs/evidence"}
+      }
+    },
+    "fact": {
+      "type": "object",
+      "required": ["rule", "construct", "file", "line", "evidence"],
+      "additionalProperties": false,
+      "properties": {
+        "rule": {"type": "string", "pattern": "^[A-Z]{3}-[0-9]{2}$"},
+        "construct": {"type": "string", "minLength": 1},
+        "file": {"type": "string"},
+        "line": {"type": "integer", "minimum": 0},
+        "evidence": {"$ref": "#/$defs/evidence"}
+      }
+    },
+    "scan": {
+      "type": "object",
+      "required": ["files", "unscanned", "constructs", "facts", "findings"],
+      "additionalProperties": false,
+      "properties": {
+        "files": {"type": "integer", "minimum": 0},
+        "unscanned": {"type": "array", "items": {"type": "string"}},
+        "constructs": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}},
+        "facts": {"type": "array", "items": {"$ref": "#/$defs/fact"}},
+        "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}}
+      }
+    }
+  }
+}

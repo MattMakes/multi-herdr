@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate GATE 1 decision (the operator file, and C/gate1-decision.json)",
+  "type": "object",
+  "required": ["proceed"],
+  "additionalProperties": false,
+  "properties": {
+    "task_id": {"type": "string", "minLength": 1},
+    "decided": {"type": "string", "format": "date-time"},
+    "packet_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "proceed": {"type": "boolean"},
+    "target_language": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9+#._ -]{0,39}$"},
+    "target_language_source": {"enum": ["operator", "default"]},
+    "destination_path": {"type": "string", "minLength": 2, "maxLength": 4096, "pattern": "^/[^\\u0000]*$"},
+    "dependency_policy": {"enum": ["stdlib-only", "approved-list", "any-vetted"]},
+    "allowed_dependencies": {
+      "type": "array",
+      "items": {"type": "string", "pattern": "^[A-Za-z0-9@][A-Za-z0-9@/._+:-]{0,213}$"}
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": {"enum": ["build", "later", "never"]}
+    },
+    "acknowledged_findings": {
+      "type": "array",
+      "items": {"type": "string", "pattern": "^app-[0-9]{4,}$"}
+    }
+  }
+}
