@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate per-unit GATE 2 record (C/units/<unit>/verify.json)",
+  "description": "Contaminated side. recreate verify writes it. status passed means every check passed. The export takes only a passed unit, and it compares each file with its sha256 here. A path is relative to K: units/<unit>/out/<file> for a unit file, out/<file> for the shared clean scaffold.",
+  "type": "object",
+  "required": ["unit_id", "status", "files", "task_id", "verified", "fix_iterations", "max_fix_iterations",
+               "blocked_by", "reasons", "checks"],
+  "additionalProperties": false,
+  "properties": {
+    "unit_id": {"$ref": "#/$defs/id"},
+    "status": {"enum": ["passed", "failed", "blocked", "needs-fix", "unverified"]},
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "sha256"],
+        "additionalProperties": false,
+        "properties": {
+          "path": {"type": "string", "maxLength": 1024,
+                   "pattern": "^(units/[a-z0-9][a-z0-9-]{0,63}/)?out/(?!.*(^|/)\\.\\.?(/|$))[^/].*$"},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        }
+      }
+    },
+    "task_id": {"type": "string", "minLength": 1},
+    "verified": {"type": "string", "format": "date-time"},
+    "fix_iterations": {"type": "integer", "minimum": 0, "maximum": 3},
+    "max_fix_iterations": {"const": 3},
+    "blocked_by": {"type": "array", "items": {"$ref": "#/$defs/id"}},
+    "reasons": {"type": "array", "items": {"$ref": "#/$defs/line"}},
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["check", "status", "fixable", "notes"],
+        "additionalProperties": false,
+        "properties": {
+          "check": {"enum": ["handoff-integrity", "reviewer-coverage", "sandbox-execution", "security-resweep",
+                             "copied-text", "domain-snapshot"]},
+          "status": {"enum": ["pass", "fail", "unverified", "skipped"]},
+          "fixable": {"type": "boolean"},
+          "notes": {"type": "array", "items": {"$ref": "#/$defs/line"}},
+          "counts": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+          "runs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["argv", "status", "exit_code", "sandbox", "standin", "output_tail"],
+              "additionalProperties": false,
+              "properties": {
+                "argv": {"type": "array", "minItems": 1, "items": {"type": "string", "maxLength": 4096}},
+                "status": {"enum": ["pass", "fail", "timeout", "refused", "unverified"]},
+                "exit_code": {"type": ["integer", "null"]},
+                "sandbox": {"type": ["string", "null"]},
+                "standin": {"type": "boolean"},
+                "output_tail": {"type": "string", "maxLength": 4000}
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"},
+    "line": {"type": "string", "maxLength": 500, "pattern": "^[^\\n\\r]*$"}
+  }
+}

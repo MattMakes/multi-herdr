@@ -21,9 +21,10 @@ WRITE_SETS = {
 }
 CONTROLLER_FILES = ("task.json", "roles.jsonl", "roles.lock", "inventory.json", "fingerprints.json",
                     "asset-manifest.json", "asset-slots.json", "capabilities.json", "graph.json",
-                    "gate1-packet.json", "gate1-decision.json", "report.md")
+                    "gate1-packet.json", "gate1-decision.json", "report.md", "report.json")
 CONTROLLER = tuple(f"C/{name}" for name in CONTROLLER_FILES) + (
-    "C/sweep/acquire.jsonl", "C/sweep/app-triage.json", "C/runs/r-*/**", "D/quarantine-cr/*", "K/handoff/**",
+    "C/sweep/acquire.jsonl", "C/sweep/app-triage.json", "C/runs/r-*/**", "C/units/*/verify.json",
+    "D/quarantine-cr/*", "K/handoff/**",
     "K/context.json", "K/contract-record.json", "K/units/*/fixes.json")
 ADDED_ONLY = ("C/briefs/**", "D/briefs/**", "K/briefs/**", "C/units/*/briefs/*", "D/units/*/briefs/*",
               "K/units/*/briefs/*", "C/snapshots/*", "C/contaminated/incidents/*", "C/units/*/incidents/*")
