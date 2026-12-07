@@ -1,8 +1,9 @@
 ---
 name: intake-analyst
-brief_description: The skill-intake analyst. Not offered; started only by skill-importer.
-# skill-importer spawns it by name through `intake spawn`; the orchestrator
-# never picks it (spec section 6.4, H-2).
+brief_description: The intake analyst of skill-intake and app-recreate. Not offered; started only by a controller.
+# skill-importer spawns it through `intake spawn`, and app-recreator through
+# `recreate spawn`, both by name with --exact. The orchestrator never picks it
+# (spec section 6.4, H-2).
 offered: false
 base: report-worker
 agent: claude
@@ -21,7 +22,7 @@ compact_at: 300000
 permission_mode: auto
 inherit_plugins: false
 mcp_servers: {}
-skills: [skill-intake]
+skills: [app-recreate, skill-intake]
 # Side: contaminated: reads the source, writes behavior-spec drafts.
 tools: [Read, Grep, Glob, Write, Edit, Bash]
 # The 4 common denies, then this role's path rules (spec section 6.4).
@@ -33,6 +34,8 @@ disallowed_tools:
   - NotebookEdit
   - "Edit(~/.local/state/skill-intake/contaminated/**)"
   - "Edit(~/.local/state/skill-intake/clean/**)"
+  - "Edit(~/.local/state/app-recreate/contaminated/**)"
+  - "Edit(~/.local/state/app-recreate/clean/**)"
   - "Bash(python*)"
   - "Bash(node*)"
   - "Bash(sh *)"
@@ -48,16 +51,22 @@ disallowed_tools:
 # role, only 1 report socket for its pane (progress, tell, done).
 # See docs/security/sandboxed-pane-horch-access.md.
 horch_access: report
-# `B` = ~/.local/state/skill-intake, fixed in fleet mode (spec section 9.3).
+# 2 state bases, fixed in fleet mode: ~/.local/state/skill-intake and
+# ~/.local/state/app-recreate. These sides are open under both bases, and
+# clean is closed under both.
 sandbox:
   filesystem:
     allowRead:
       - "~/.local/state/skill-intake/contaminated"
       - "~/.local/state/skill-intake/drafts"
+      - "~/.local/state/app-recreate/contaminated"
+      - "~/.local/state/app-recreate/drafts"
     allowWrite:
       - "~/.local/state/skill-intake/drafts"
+      - "~/.local/state/app-recreate/drafts"
     denyRead:
       - "~/.local/state/skill-intake/clean"
+      - "~/.local/state/app-recreate/clean"
       - "~/.ssh"
       - "~/.aws"
       - "~/.config"

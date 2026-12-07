@@ -434,32 +434,54 @@ file, a line, 1 change and a test. It does not prove new numbers: a
 rebalance finding goes to `game-design-incremental-specialist`, and a
 feedback finding goes to `game-design-juicer`.
 
-## The skill intake team
+## The skill intake and app recreation team
 
-`skill-importer` imports a skill from a GitHub repo or a local folder with
-the `skill-intake` skill: a security sweep, a clean-room rewrite, a verify
-gate, and an install. It is the controller and is offered everywhere. It
-starts each clean-room role as a separate fleet worker with `intake spawn`
-(`horch spawn --exact`). The 5 role teammates are not offered: started only by
-`skill-importer`.
+2 controllers share the intake roles. Each controller is offered everywhere
+and starts each clean-room role as a separate fleet worker with
+`horch spawn --exact`. The 6 role teammates are not offered.
+
+- `skill-importer` imports a skill from a GitHub repo or a local folder with
+  the `skill-intake` skill: a security sweep, a clean-room rewrite, a verify
+  gate, and an install. It starts roles with `intake spawn`. Its
+  `spawn_only` names the 5 shared roles, so a skill harvest never starts
+  `intake-observer`.
+- `app-recreator` recreates an outside app with the `app-recreate` skill:
+  quarantine, a capability list, a clean-room rebuild per unit, and an
+  export. It starts roles with `recreate spawn`. Its `spawn_only` names the 5
+  shared roles and `intake-observer`.
 
 | teammate | agent, model, effort | side | reads | writes | offered |
 |---|---|---|---|---|---|
 | `skill-importer` | claude, opus, high | controller, never opens source | `intake` output, status files | through `intake` only | everywhere |
-| `intake-auditor` | claude, opus, high | contaminated | `contaminated/` | `contaminated/` | not offered: started only by `skill-importer` |
-| `intake-analyst` | claude, opus, medium | contaminated | `contaminated/`, `drafts/` | `drafts/` | not offered: started only by `skill-importer` |
-| `intake-sanitizer` | claude, opus, medium | source-blind | `drafts/` | `drafts/` | not offered: started only by `skill-importer` |
-| `intake-writer` | claude, opus, medium | clean | `clean/` | `clean/` | not offered: started only by `skill-importer` |
-| `intake-reviewer` | claude, opus, medium | clean, fresh | `clean/` | `clean/` | not offered: started only by `skill-importer` |
+| `app-recreator` | claude, opus, high | controller, never opens source | `recreate` output, status files | through `recreate` only | everywhere |
+| `intake-auditor` | claude, opus, high | contaminated | `contaminated/` | `contaminated/` | not offered: started only by a controller |
+| `intake-observer` | claude, opus, medium | contaminated, app base only | `contaminated/` | `contaminated/`, by its brief only `runs/` and `status/` of its task | not offered: started only by `app-recreator` |
+| `intake-analyst` | claude, opus, medium | contaminated | `contaminated/`, `drafts/` | `drafts/` | not offered: started only by a controller |
+| `intake-sanitizer` | claude, opus, medium | source-blind | `drafts/` | `drafts/` | not offered: started only by a controller |
+| `intake-writer` | claude, opus, medium | clean | `clean/` | `clean/` | not offered: started only by a controller |
+| `intake-reviewer` | claude, opus, medium | clean, fresh | `clean/` | `clean/` | not offered: started only by a controller |
 
-Paths are under `~/.local/state/skill-intake/`. Each role's trust wall is
-static frontmatter: `tools:`, `disallowed_tools` path rules, and an OS
-`sandbox:` whose read, write and deny lists name only its own side roots.
-The role sandboxes have no network. `skill-importer` reaches only
-`github.com`, `codeload.github.com` and `objects.githubusercontent.com`.
-Every intake teammate denies `Agent`, `WebFetch`, `WebSearch` and
-`NotebookEdit`, and has no fallback. `skill-importer` also denies Read on
-`contaminated/*/quarantine/**`.
+There are 2 state bases: `~/.local/state/skill-intake/` and
+`~/.local/state/app-recreate/`. The 5 shared roles carry both skills, and
+their rules name the same side roots under both bases. Each role's trust
+wall is static frontmatter: `tools:`, `disallowed_tools` path rules, and an
+OS `sandbox:` whose read, write and deny lists name only its own side roots.
+`intake-observer` opens only the contaminated side of the app base. It
+denies the whole skill-intake base and Edit on `quarantine/`.
+
+The role sandboxes have no network. Each controller reaches only
+`github.com`, `codeload.github.com` and `objects.githubusercontent.com`, and
+writes only under its own base. Every intake teammate denies `Agent`,
+`WebFetch`, `WebSearch` and `NotebookEdit`, and has no fallback. Each
+controller also denies Read on `contaminated/*/quarantine/**` of its base.
+
+macOS Seatbelt does not nest, and horch refuses `sandbox.excludedCommands`
+([ADR 0022](../docs/adr/0022-sandboxed-claude-panes-force-sandbox-keys-horch-sets.md)).
+So no pane runs the outside app. `intake-observer` writes an observation
+plan, and `app-recreator` sends the operator the
+`recreate observe-run --task <T> --plan <plan>` command that `recreate`
+prints. An export to a folder outside the app base is also a command for
+the operator: `recreate export --task <T> --dest <path>`.
 
 ## The mutation test engineer
 

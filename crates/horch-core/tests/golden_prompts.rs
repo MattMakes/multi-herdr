@@ -2050,6 +2050,19 @@ fn trf_46_orchestrator_blocks(expected: String, idle: bool) -> String {
     )
 }
 
+const SKILL_INTAKE_ONLY: &str = "Available task skills: skill-intake.";
+const INTAKE_ROLE_SKILLS: &str = "Available task skills: app-recreate, skill-intake.";
+
+fn intake_roles_also_serve_app_recreate(was: String) -> String {
+    assert_eq!(
+        was.matches(SKILL_INTAKE_ONLY).count(),
+        1,
+        "the 5 shared intake roles carry app-recreate as well, because app-recreator \
+         spawns them for app recreation tasks (docs/specs/recreate.md, decision 1)"
+    );
+    was.replace(SKILL_INTAKE_ONLY, INTAKE_ROLE_SKILLS)
+}
+
 #[test]
 fn the_report_worker_briefing_matches_its_golden() {
     let r = roster();
@@ -2064,7 +2077,10 @@ fn the_report_worker_briefing_matches_its_golden() {
         "test-host",
     )
     .unwrap();
-    assert_eq!(golden("worker-intake-writer-task"), got);
+    assert_eq!(
+        intake_roles_also_serve_app_recreate(golden("worker-intake-writer-task")),
+        got
+    );
 }
 
 const BROKER_BLOCK: &str = "\

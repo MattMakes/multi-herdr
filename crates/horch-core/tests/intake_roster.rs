@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use horch_core::execution::SessionMode;
@@ -8,9 +9,21 @@ use horch_core::roster::{HorchAccess, Roster, Teammate};
 use horch_core::runtime::{MapEnv, RuntimeContext};
 use serde_json::{json, Value};
 
-const B: &str = "~/.local/state/skill-intake";
+const SKILL_BASE: &str = "~/.local/state/skill-intake";
+const APP_BASE: &str = "~/.local/state/app-recreate";
+const BASES: [&str; 2] = [SKILL_BASE, APP_BASE];
+const BOTH_SKILLS: [&str; 2] = ["app-recreate", "skill-intake"];
+const IMPORTER: &str = "skill-importer";
+const RECREATOR: &str = "app-recreator";
+const OBSERVER: &str = "intake-observer";
+const CONTROLLERS: [(&str, &str); 2] = [(IMPORTER, SKILL_BASE), (RECREATOR, APP_BASE)];
 const CREDENTIALS: [&str; 4] = ["~/.ssh", "~/.aws", "~/.config", "~/Library/Keychains"];
 const COMMON_DENIES: [&str; 4] = ["Agent", "WebFetch", "WebSearch", "NotebookEdit"];
+const CLONE_HOSTS: [&str; 3] = [
+    "github.com",
+    "codeload.github.com",
+    "objects.githubusercontent.com",
+];
 const INTERPRETERS: [&str; 10] = [
     "Bash(python*)",
     "Bash(node*)",
@@ -112,8 +125,38 @@ const ROLES: [Role; 5] = [
     },
 ];
 
+fn shared_roles() -> impl Iterator<Item = &'static str> {
+    ROLES.iter().map(|r| r.name)
+}
+
+fn report_roles() -> impl Iterator<Item = &'static str> {
+    shared_roles().chain([OBSERVER])
+}
+
+fn every_intake_teammate() -> impl Iterator<Item = &'static str> {
+    report_roles().chain(CONTROLLERS.map(|(name, _)| name))
+}
+
 fn sides(roots: &[&str]) -> Vec<String> {
-    roots.iter().map(|r| format!("{B}/{r}")).collect()
+    BASES
+        .iter()
+        .flat_map(|base| roots.iter().map(move |r| format!("{base}/{r}")))
+        .collect()
+}
+
+fn path_rules(rules: &[(&str, &str)]) -> Vec<String> {
+    BASES
+        .iter()
+        .flat_map(|base| {
+            rules
+                .iter()
+                .map(move |(tool, side)| format!("{tool}({base}/{side}/**)"))
+        })
+        .collect()
+}
+
+fn quarantine_read_deny(base: &str) -> String {
+    format!("Read({base}/contaminated/*/quarantine/**)")
 }
 
 fn strings(v: &Value) -> Vec<String> {
@@ -132,12 +175,23 @@ fn sandbox(t: &Teammate) -> Value {
     )
 }
 
-fn assert_common(t: &Teammate, base: &str) {
+fn sonnet_tools_without_horch(r: &Roster) -> Vec<String> {
+    r.require("sonnet")
+        .unwrap()
+        .allowed_tools
+        .iter()
+        .filter(|p| !p.starts_with("Bash(horch "))
+        .cloned()
+        .collect()
+}
+
+fn assert_common(t: &Teammate, base: &str, skills: &[&str]) {
     let who = &t.name;
     assert_eq!(t.agent, HarnessKind::Claude, "{who}");
     assert_eq!(t.base.as_deref(), Some(base), "{who}");
-    assert_eq!(t.skills, ["skill-intake"], "{who}");
+    assert_eq!(t.skills, skills, "{who}");
     assert!(!t.allow_subagents, "{who}");
+    assert_eq!(t.mcp_servers, Some(BTreeMap::new()), "{who}");
     for tool in COMMON_DENIES {
         assert!(
             t.disallowed_tools.iter().any(|d| d == tool),
@@ -146,42 +200,47 @@ fn assert_common(t: &Teammate, base: &str) {
     }
 }
 
+fn assert_report_role(r: &Roster, t: &Teammate, model: &str, effort: &str, tools: &[&str]) {
+    let who = &t.name;
+    assert_common(t, "report-worker", &BOTH_SKILLS);
+    assert!(!t.offered, "{who}");
+    assert!(t.fallbacks.is_empty(), "{who}");
+    assert_eq!(t.horch_access, HorchAccess::Report, "{who}");
+    assert_eq!(t.allowed_tools, sonnet_tools_without_horch(r), "{who}");
+    assert_eq!(t.model.as_deref(), Some(model), "{who}");
+    assert_eq!(t.effort.as_deref(), Some(effort), "{who}");
+    assert_eq!(t.tools.as_deref().unwrap(), tools, "{who}");
+}
+
+fn denies(rules: Vec<String>, interpreters: bool, git: bool) -> Vec<String> {
+    let mut out: Vec<String> = COMMON_DENIES.iter().map(|s| s.to_string()).collect();
+    out.extend(rules);
+    if interpreters {
+        out.extend(INTERPRETERS.iter().map(|s| s.to_string()));
+    }
+    if git {
+        out.push("Bash(git *)".into());
+    }
+    out
+}
+
+fn with_credentials(mut deny_read: Vec<String>) -> Vec<String> {
+    deny_read.extend(CREDENTIALS.iter().map(|s| s.to_string()));
+    deny_read
+}
+
 #[test]
 fn t26_the_role_teammates_match_the_spec_table() {
     let r = Roster::builtin().unwrap();
-    let sonnet: Vec<String> = r
-        .require("sonnet")
-        .unwrap()
-        .allowed_tools
-        .iter()
-        .filter(|p| !p.starts_with("Bash(horch "))
-        .cloned()
-        .collect();
-    let sonnet = &sonnet;
     for role in &ROLES {
         let t = r.require(role.name).unwrap();
         let who = role.name;
-        assert_common(t, "report-worker");
-        assert!(!t.offered, "{who}");
-        assert!(t.fallbacks.is_empty(), "{who}");
-        assert_eq!(&t.allowed_tools, sonnet, "{who}");
-        assert_eq!(t.model.as_deref(), Some(role.model), "{who}");
-        assert_eq!(t.effort.as_deref(), Some(role.effort), "{who}");
-        assert_eq!(t.tools.as_deref().unwrap(), role.tools, "{who}");
-
-        let mut denies: Vec<String> = COMMON_DENIES.iter().map(|s| s.to_string()).collect();
-        denies.extend(
-            role.path_rules
-                .iter()
-                .map(|(tool, side)| format!("{tool}({B}/{side}/**)")),
+        assert_report_role(&r, t, role.model, role.effort, role.tools);
+        assert_eq!(
+            t.disallowed_tools,
+            denies(path_rules(role.path_rules), role.interpreters, role.git),
+            "{who}"
         );
-        if role.interpreters {
-            denies.extend(INTERPRETERS.iter().map(|s| s.to_string()));
-        }
-        if role.git {
-            denies.push("Bash(git *)".into());
-        }
-        assert_eq!(t.disallowed_tools, denies, "{who}");
 
         let block = sandbox(t);
         assert!(
@@ -191,48 +250,149 @@ fn t26_the_role_teammates_match_the_spec_table() {
         let fs = &block["filesystem"];
         assert_eq!(strings(&fs["allowRead"]), sides(role.allow_read), "{who}");
         assert_eq!(strings(&fs["allowWrite"]), sides(role.allow_write), "{who}");
-        let mut deny_read = sides(role.deny_read);
-        deny_read.extend(CREDENTIALS.iter().map(|s| s.to_string()));
-        assert_eq!(strings(&fs["denyRead"]), deny_read, "{who}");
+        assert_eq!(
+            strings(&fs["denyRead"]),
+            with_credentials(sides(role.deny_read)),
+            "{who}"
+        );
     }
+}
+
+#[test]
+fn every_shared_role_keeps_its_side_isolated_under_both_bases() {
+    let r = Roster::builtin().unwrap();
+    let all_sides = ["contaminated", "drafts", "clean"];
+    for role in &ROLES {
+        let t = r.require(role.name).unwrap();
+        let fs = &sandbox(t)["filesystem"];
+        let open: Vec<String> = strings(&fs["allowRead"])
+            .into_iter()
+            .chain(strings(&fs["allowWrite"]))
+            .collect();
+        let closed = strings(&fs["denyRead"]);
+        for base in BASES {
+            for side in all_sides {
+                let path = format!("{base}/{side}");
+                let reads = role.allow_read.contains(&side);
+                assert_eq!(open.contains(&path), reads, "{}: {path}", role.name);
+                assert_eq!(closed.contains(&path), !reads, "{}: {path}", role.name);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_intake_observer_is_a_hidden_contaminated_role_on_the_app_base_only() {
+    let r = Roster::builtin().unwrap();
+    let t = r.require(OBSERVER).unwrap();
+    assert_report_role(&r, t, "opus", "medium", &["Read", "Grep", "Glob", "Write", "Bash"]);
+    assert_eq!(t.system_prompt.as_deref(), Some("sr_eng_system_prompt"));
+    let rules = vec![
+        format!("Read({SKILL_BASE}/**)"),
+        format!("Edit({SKILL_BASE}/**)"),
+        format!("Edit({APP_BASE}/contaminated/*/quarantine/**)"),
+        format!("Edit({APP_BASE}/drafts/**)"),
+        format!("Edit({APP_BASE}/clean/**)"),
+    ];
+    assert_eq!(t.disallowed_tools, denies(rules, true, true));
+
+    let block = sandbox(t);
+    assert!(
+        block.pointer("/network/allowedDomains").is_none(),
+        "the observer has no network"
+    );
+    assert!(block.get("excludedCommands").is_none());
+    let fs = &block["filesystem"];
+    let contaminated = format!("{APP_BASE}/contaminated");
+    assert_eq!(strings(&fs["allowRead"]), [contaminated.clone()]);
+    assert_eq!(strings(&fs["allowWrite"]), [contaminated]);
+    assert_eq!(
+        strings(&fs["denyRead"]),
+        with_credentials(vec![
+            format!("{APP_BASE}/drafts"),
+            format!("{APP_BASE}/clean"),
+            SKILL_BASE.to_string(),
+        ])
+    );
+}
+
+fn assert_controller(r: &Roster, name: &str, base: &str, skills: &[&str]) {
+    let t = r.require(name).unwrap();
+    assert_common(t, "fleet-worker", skills);
+    assert!(t.offered, "{name}");
+    assert!(t.offer_when.is_empty(), "{name}: offered everywhere");
+    assert!(t.fallbacks.is_empty(), "{name}");
+    assert_eq!(t.horch_access, HorchAccess::Full, "{name}");
+    assert_eq!(t.model.as_deref(), Some("opus"), "{name}");
+    assert_eq!(t.effort.as_deref(), Some("high"), "{name}");
+    assert_eq!(
+        t.system_prompt.as_deref(),
+        Some("sr_eng_system_prompt"),
+        "{name}"
+    );
+    assert_eq!(
+        &t.allowed_tools,
+        &r.require("sonnet").unwrap().allowed_tools,
+        "{name}"
+    );
+    let block = sandbox(t);
+    assert!(block.get("excludedCommands").is_none(), "{name}");
+    assert_eq!(block["network"]["allowedDomains"], json!(CLONE_HOSTS), "{name}");
+    let fs = &block["filesystem"];
+    assert_eq!(strings(&fs["allowRead"]), [base], "{name}");
+    assert_eq!(strings(&fs["allowWrite"]), [base], "{name}");
+    for target in &t.spawn_only {
+        assert!(t.persona.contains(target.as_str()), "{name}: grant names {target}");
+    }
+    assert!(t.persona.contains("--exact"), "{name}");
 }
 
 #[test]
 fn t26_the_skill_importer_is_the_offered_controller() {
     let r = Roster::builtin().unwrap();
-    let t = r.require("skill-importer").unwrap();
-    assert_common(t, "fleet-worker");
-    assert!(t.offered);
-    assert!(t.offer_when.is_empty(), "offered everywhere");
-    assert_eq!(t.model.as_deref(), Some("opus"));
-    assert_eq!(t.effort.as_deref(), Some("high"));
-    assert_eq!(
-        &t.allowed_tools,
-        &r.require("sonnet").unwrap().allowed_tools
-    );
+    assert_controller(&r, IMPORTER, SKILL_BASE, &["skill-intake"]);
+    let t = r.require(IMPORTER).unwrap();
     assert!(t
         .disallowed_tools
         .iter()
-        .any(|d| d == &format!("Read({B}/contaminated/*/quarantine/**)")));
-    let block = sandbox(t);
-    assert_eq!(
-        block["network"]["allowedDomains"],
-        json!([
-            "github.com",
-            "codeload.github.com",
-            "objects.githubusercontent.com"
-        ])
-    );
-    let fs = &block["filesystem"];
-    assert_eq!(strings(&fs["allowRead"]), [B]);
-    assert_eq!(strings(&fs["allowWrite"]), [B]);
-    for spawn_target in ROLES.iter().map(|r| r.name) {
-        assert!(
-            t.persona.contains(spawn_target),
-            "spawn grant names {spawn_target}"
-        );
+        .any(|d| d == &quarantine_read_deny(SKILL_BASE)));
+}
+
+#[test]
+fn the_app_recreator_is_the_offered_controller_of_the_app_base() {
+    let r = Roster::builtin().unwrap();
+    assert_controller(&r, RECREATOR, APP_BASE, &BOTH_SKILLS);
+    let t = r.require(RECREATOR).unwrap();
+    let mut want: Vec<String> = COMMON_DENIES.iter().map(|s| s.to_string()).collect();
+    want.push(quarantine_read_deny(APP_BASE));
+    assert_eq!(t.disallowed_tools, want);
+    assert!(t.persona.contains("observe-run"), "the operator runs it");
+    assert!(t.persona.contains("recreate export"), "the operator runs it");
+}
+
+#[test]
+fn only_the_app_recreator_may_spawn_the_intake_observer() {
+    let r = Roster::builtin().unwrap();
+    let importer = r.require(IMPORTER).unwrap();
+    let recreator = r.require(RECREATOR).unwrap();
+    let shared: Vec<String> = shared_roles().map(String::from).collect();
+    let with_observer: Vec<String> = ["intake-auditor", OBSERVER]
+        .into_iter()
+        .chain(shared_roles().skip(1))
+        .map(String::from)
+        .collect();
+    assert_eq!(importer.spawn_only, shared);
+    assert_eq!(recreator.spawn_only, with_observer);
+    assert!(!importer.may_spawn(OBSERVER));
+    assert!(recreator.may_spawn(OBSERVER));
+    for name in shared_roles() {
+        assert!(importer.may_spawn(name), "{name}");
+        assert!(recreator.may_spawn(name), "{name}");
     }
-    assert!(t.persona.contains("--exact"));
+    for outsider in [IMPORTER, RECREATOR, "opus", "intake-", "intake-observer2"] {
+        assert!(!importer.may_spawn(outsider), "{outsider}");
+        assert!(!recreator.may_spawn(outsider), "{outsider}");
+    }
 }
 
 fn launch_env(home: &Path) -> LaunchEnv {
@@ -258,19 +418,22 @@ fn launch_env(home: &Path) -> LaunchEnv {
     LaunchEnv::from_context(&RuntimeContext::from_env(&env).unwrap())
 }
 
+fn launch_args(env: &LaunchEnv, t: &Teammate) -> Vec<String> {
+    launch::command_with_skills_in(env, t, Session::Unmanaged, "PROMPT", None, None)
+        .unwrap()
+        .get_args()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect()
+}
+
 #[test]
 fn t26_every_intake_teammate_launches_sandboxed() {
     let home = tempfile::tempdir().unwrap();
     let env = launch_env(home.path());
     let r = Roster::builtin().unwrap();
-    for name in ROLES.iter().map(|r| r.name).chain(["skill-importer"]) {
+    for name in every_intake_teammate() {
         let t = r.require(name).unwrap();
-        let cmd = launch::command_with_skills_in(&env, t, Session::Unmanaged, "PROMPT", None, None)
-            .unwrap();
-        let args: Vec<String> = cmd
-            .get_args()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
+        let args = launch_args(&env, t);
         let i = args
             .iter()
             .position(|a| a == "--settings")
@@ -278,6 +441,7 @@ fn t26_every_intake_teammate_launches_sandboxed() {
         let settings: Value = serde_json::from_str(&args[i + 1]).unwrap();
         let s = &settings["sandbox"];
         assert_eq!(s["enabled"], true, "{name}: no sandbox block at launch");
+        assert_eq!(s["allowUnsandboxedCommands"], false, "{name}");
         assert_eq!(s["network"]["strictAllowlist"], true, "{name}");
         let own = sandbox(t);
         for key in ["allowRead", "allowWrite"] {
@@ -290,12 +454,7 @@ fn t26_every_intake_teammate_launches_sandboxed() {
 }
 
 fn launched_settings(env: &LaunchEnv, t: &Teammate) -> Value {
-    let cmd =
-        launch::command_with_skills_in(env, t, Session::Unmanaged, "PROMPT", None, None).unwrap();
-    let args: Vec<String> = cmd
-        .get_args()
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect();
+    let args = launch_args(env, t);
     let i = args.iter().position(|a| a == "--settings").unwrap();
     serde_json::from_str(&args[i + 1]).unwrap()
 }
@@ -310,7 +469,7 @@ fn t20_the_roles_launch_with_only_the_report_socket() {
     let socket = state_root.join("report").join("r1.sock");
     env.report_socket = Some(socket.clone());
     let r = Roster::builtin().unwrap();
-    for name in ROLES.iter().map(|r| r.name) {
+    for name in report_roles() {
         let t = r.require(name).unwrap();
         assert_eq!(t.horch_access, HorchAccess::Report, "{name}");
         let s = &launched_settings(&env, t)["sandbox"];
@@ -329,14 +488,22 @@ fn t20_the_roles_launch_with_only_the_report_socket() {
         let text = s.to_string();
         assert!(!text.contains(&*herdr.to_string_lossy()), "{name}: {text}");
     }
-    let importer = r.require("skill-importer").unwrap();
-    assert_eq!(importer.horch_access, HorchAccess::Full);
-    let s = &launched_settings(&env, importer)["sandbox"];
-    let sockets = strings(&s["network"]["allowUnixSockets"]);
-    for path in [&state_root, &herdr] {
-        assert!(sockets.contains(&path.to_string_lossy().into_owned()));
+    for (name, _) in CONTROLLERS {
+        let controller = r.require(name).unwrap();
+        assert_eq!(controller.horch_access, HorchAccess::Full, "{name}");
+        let s = &launched_settings(&env, controller)["sandbox"];
+        let sockets = strings(&s["network"]["allowUnixSockets"]);
+        for path in [&state_root, &herdr] {
+            assert!(
+                sockets.contains(&path.to_string_lossy().into_owned()),
+                "{name}"
+            );
+        }
+        assert!(
+            !sockets.contains(&socket.to_string_lossy().into_owned()),
+            "{name}"
+        );
     }
-    assert!(!sockets.contains(&socket.to_string_lossy().into_owned()));
 }
 
 const REFUSED: [&str; 21] = [
@@ -370,7 +537,7 @@ fn t22_the_role_briefings_name_no_refused_horch_command() {
         ("task", "Read the brief", SessionMode::Fresh(None)),
         ("idle", "", SessionMode::Fresh(None)),
     ];
-    for name in ROLES.iter().map(|r| r.name) {
+    for name in report_roles() {
         let t = r.require(name).unwrap();
         for (label, task, session) in &sessions {
             let p = prompts::worker_prompt(&r, t, "w-1", task, session).unwrap();
@@ -399,7 +566,7 @@ fn t27_every_intake_teammate_reads_but_does_not_write_its_bundle() {
     let env = launch_env(home.path());
     let state_root = env.state_root.clone().unwrap();
     let r = Roster::builtin().unwrap();
-    for name in ROLES.iter().map(|r| r.name).chain(["skill-importer"]) {
+    for name in every_intake_teammate() {
         let t = r.require(name).unwrap();
         let bundle = horch_core::skills::Bundle::install(&state_root, t)
             .unwrap()
@@ -454,7 +621,7 @@ fn t28_a_full_sandboxed_teammate_writes_no_skills_bundle() {
         .to_string_lossy()
         .into_owned();
     let r = Roster::builtin().unwrap();
-    for name in ["skill-importer", "app-release-preparer"] {
+    for name in [IMPORTER, RECREATOR, "app-release-preparer"] {
         let t = r.require(name).unwrap();
         assert!(t.sandbox.is_some(), "{name}");
         assert_eq!(t.horch_access, HorchAccess::Full, "{name}");
@@ -481,7 +648,7 @@ fn t28_a_full_sandboxed_teammate_writes_no_skills_bundle() {
             }
         }
     }
-    for name in ROLES.iter().map(|r| r.name) {
+    for name in report_roles() {
         let text = launched_settings(&env, r.require(name).unwrap()).to_string();
         assert!(!text.contains(&bundles), "{name}: {text}");
     }
@@ -496,7 +663,7 @@ fn t31_an_intake_teammate_works_in_its_own_sandbox_paths() {
         None => p.to_string(),
     };
     let r = Roster::builtin().unwrap();
-    for name in ROLES.iter().map(|r| r.name).chain(["skill-importer"]) {
+    for name in every_intake_teammate() {
         let t = r.require(name).unwrap();
         let own = sandbox(t);
         let reads: Vec<String> = strings(&own["filesystem"]["allowRead"])
@@ -527,21 +694,18 @@ fn t31_an_intake_teammate_works_in_its_own_sandbox_paths() {
             );
         }
     }
-    let importer = r.require("skill-importer").unwrap();
-    let workspace = expand(B);
-    let dirs = strings(&launched_settings(&env, importer)["permissions"]["additionalDirectories"]);
-    assert!(dirs.contains(&workspace), "{dirs:?}");
-    let cmd =
-        launch::command_with_skills_in(&env, importer, Session::Unmanaged, "PROMPT", None, None)
-            .unwrap();
-    let args: Vec<String> = cmd
-        .get_args()
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect();
-    let i = args
-        .iter()
-        .position(|a| a == "--disallowedTools")
-        .expect("--disallowedTools");
-    let quarantine = format!("Read({B}/contaminated/*/quarantine/**)");
-    assert!(args[i + 1].contains(&quarantine), "{}", args[i + 1]);
+    for (name, base) in CONTROLLERS {
+        let controller = r.require(name).unwrap();
+        let workspace = expand(base);
+        let dirs =
+            strings(&launched_settings(&env, controller)["permissions"]["additionalDirectories"]);
+        assert!(dirs.contains(&workspace), "{name}: {dirs:?}");
+        let args = launch_args(&env, controller);
+        let i = args
+            .iter()
+            .position(|a| a == "--disallowedTools")
+            .expect("--disallowedTools");
+        let quarantine = quarantine_read_deny(base);
+        assert!(args[i + 1].contains(&quarantine), "{name}: {}", args[i + 1]);
+    }
 }
