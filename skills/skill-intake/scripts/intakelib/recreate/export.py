@@ -55,15 +55,23 @@ class Export:
     files: dict[str, tuple[str, bytes]] = field(default_factory=dict)
 
 
+def _load_record(path: Path, unit: str):
+    try:
+        return task.read_json(path)
+    except (ValueError, UnicodeDecodeError) as e:
+        raise IntegrityFailure(f"units/{unit}/verify.json is not valid JSON: {e}") from None
+
+
+def _well_formed(record, unit: str) -> bool:
+    return isinstance(record, dict) and record.get("unit_id") == unit and isinstance(record.get("files"), list)
+
+
 def _read_record(t: task.Task, unit: str) -> dict | None:
     path = t.c / "units" / unit / "verify.json"
     if not path.is_file():
         return None
-    try:
-        record = task.read_json(path)
-    except (ValueError, UnicodeDecodeError) as e:
-        raise IntegrityFailure(f"units/{unit}/verify.json is not valid JSON: {e}") from None
-    if not isinstance(record, dict) or record.get("unit_id") != unit or not isinstance(record.get("files"), list):
+    record = _load_record(path, unit)
+    if not _well_formed(record, unit):
         raise IntegrityFailure(f"units/{unit}/verify.json does not name unit {unit} with a files list")
     return record
 
@@ -75,13 +83,17 @@ def _context(t: task.Task) -> dict:
     return task.read_json(path)
 
 
+def _passed_record(t: task.Task, unit: dict, builds: set[str]) -> dict | None:
+    if unit["capability_id"] not in builds:
+        return None
+    record = _read_record(t, unit["unit_id"])
+    return record if record is not None and record.get("status") == PASSED else None
+
+
 def passed_units(t: task.Task, decision: dict) -> list[tuple[dict, dict]]:
-    builds = {cid for cid, d in decision["capabilities"].items() if d == "build"}
-    out = []
-    for unit in _context(t)["units"]:
-        record = _read_record(t, unit["unit_id"]) if unit["capability_id"] in builds else None
-        if record is not None and record.get("status") == PASSED:
-            out.append((unit, record))
+    builds = set(gate1.groups(decision)["build"])
+    pairs = [(unit, _passed_record(t, unit, builds)) for unit in _context(t)["units"]]
+    out = [(unit, record) for unit, record in pairs if record is not None]
     if not out:
         raise ExportRefused(f"task {t.id}: no unit passed GATE 2, so there is nothing to export")
     return sorted(out, key=lambda pair: pair[0]["unit_id"])
@@ -144,14 +156,18 @@ def _unlisted(e: Export, listed: set[str]) -> None:
         raise IntegrityFailure(f"{extra[0]} is in K but in no GATE 2 record of a passed unit")
 
 
-def collect(e: Export, records: list[dict]) -> None:
+def _collect_record(e: Export, unit: str, record: dict) -> set[str]:
     listed = set()
-    for unit, record in zip(e.units, records):
-        for row in record["files"]:
-            rel, dest_rel, data = _entry(e.t.k, unit["unit_id"], row)
-            listed.add(rel)
-            _place(e, rel, dest_rel, data)
-    _unlisted(e, listed)
+    for row in record["files"]:
+        rel, dest_rel, data = _entry(e.t.k, unit, row)
+        _place(e, rel, dest_rel, data)
+        listed.add(rel)
+    return listed
+
+
+def collect(e: Export, records: list[dict]) -> None:
+    listed = [_collect_record(e, unit["unit_id"], record) for unit, record in zip(e.units, records)]
+    _unlisted(e, set().union(*listed))
 
 
 def _licence_name(dest_rel: str) -> bool:
@@ -192,16 +208,22 @@ def _criteria(spec: dict) -> list[str]:
     return found or [f"Each behavior of {spec['title']} passes its test."]
 
 
+def _from_spec(spec: dict) -> dict:
+    return {"title": spec["title"], "summary": spec["summary"], "behaviors": [_behavior(b) for b in spec["behaviors"]],
+            "acceptance_criteria": _criteria(spec), "unknowns": list(spec.get("unknowns", [])),
+            "asset_slots": sorted({a["slot_id"] for a in spec["asset_refs"]})}
+
+
+def _unit_files(e: Export, unit: str) -> list[str]:
+    prefix = f"units/{unit}/out/"
+    return sorted(d for d, (rel, _) in e.files.items() if rel.startswith(prefix))
+
+
 def _capability(e: Export, unit: dict, caps: dict[str, str]) -> dict:
-    spec = _spec(e.t, unit)
-    prefix = f"units/{unit['unit_id']}/out/"
-    files = sorted(d for d, (rel, _) in e.files.items() if rel.startswith(prefix))
     return {
-        "capability_id": unit["capability_id"], "title": spec["title"], "summary": spec["summary"],
-        "behaviors": [_behavior(b) for b in spec["behaviors"]], "acceptance_criteria": _criteria(spec),
-        "depends_on": sorted({caps[u] for u in unit["depends_on"] if u in caps}), "evidence_files": files,
-        "unknowns": list(spec.get("unknowns", [])), "asset_slots": sorted({a["slot_id"] for a in spec["asset_refs"]}),
-        "wave": unit["wave"], "decision": "build",
+        "capability_id": unit["capability_id"], **_from_spec(_spec(e.t, unit)),
+        "depends_on": sorted({caps[u] for u in unit["depends_on"] if u in caps}),
+        "evidence_files": _unit_files(e, unit["unit_id"]), "wave": unit["wave"], "decision": "build",
     }
 
 
@@ -254,12 +276,15 @@ def _clear_stage(stage: Path) -> None:
         shutil.rmtree(stage)
 
 
-def manifest(e: Export, caps: list[str], delivery: dict) -> dict:
-    rows = [{"path": d, "sha256": hashlib.sha256(data).hexdigest(), "from": rel}
+def _rows(e: Export) -> list[dict]:
+    return [{"path": d, "sha256": hashlib.sha256(data).hexdigest(), "from": rel}
             for d, (rel, data) in sorted(e.files.items())]
+
+
+def manifest(e: Export, caps: list[str], delivery: dict) -> dict:
     return {"schema_version": 1, "task_id": e.t.id, "staged": str(e.t.k / STAGE / TREE),
             "destination": str(e.dest), "units": [u["unit_id"] for u in e.units], "capabilities": caps,
-            "files": rows, **delivery}
+            "files": _rows(e), **delivery}
 
 
 def stage(e: Export) -> Path:

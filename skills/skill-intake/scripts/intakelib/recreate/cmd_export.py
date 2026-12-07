@@ -33,12 +33,16 @@ def _report(doc: dict) -> None:
           f"{doc['branch']} at {doc['commit']}", file=sys.stderr)
 
 
+def _failure(e: task.TaskError) -> int:
+    code, label = next((code, label) for kind, code, label in FAILURES if isinstance(e, kind))
+    print(f"recreate export: {label}: {e}", file=sys.stderr)
+    return code
+
+
 def run(args) -> int:
     try:
         doc = export.run(state.load(args.task), args.dest)
     except task.TaskError as e:
-        code, label = next((c, lab) for kind, c, lab in FAILURES if isinstance(e, kind))
-        print(f"recreate export: {label}: {e}", file=sys.stderr)
-        return code
+        return _failure(e)
     _report(doc)
     return EXIT[doc["status"]]
