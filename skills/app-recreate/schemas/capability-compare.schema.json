@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate capability comparison (stdout of recreate compare)",
+  "description": "Groups are sorted by capability_id (in_both by outside_id). Exit code 0 on success, 2 on invalid input.",
+  "type": "object",
+  "required": ["schema_version", "outside", "inside", "counts", "only_outside", "only_inside", "in_both",
+               "unused_mappings"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "outside": {"$ref": "#/$defs/side"},
+    "inside": {"$ref": "#/$defs/side"},
+    "counts": {
+      "type": "object",
+      "required": ["only_outside", "only_inside", "in_both", "unchanged", "changed", "unknown_coverage"],
+      "additionalProperties": false,
+      "properties": {
+        "only_outside": {"type": "integer", "minimum": 0},
+        "only_inside": {"type": "integer", "minimum": 0},
+        "in_both": {"type": "integer", "minimum": 0},
+        "unchanged": {"type": "integer", "minimum": 0},
+        "changed": {"type": "integer", "minimum": 0},
+        "unknown_coverage": {"type": "integer", "minimum": 0}
+      }
+    },
+    "only_outside": {"type": "array", "items": {"$ref": "#/$defs/single"}},
+    "only_inside": {"type": "array", "items": {"$ref": "#/$defs/single"}},
+    "in_both": {"type": "array", "items": {"$ref": "#/$defs/match"}},
+    "unused_mappings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["outside_id", "inside_id"],
+        "additionalProperties": false,
+        "properties": {
+          "outside_id": {"$ref": "#/$defs/id"},
+          "inside_id": {"$ref": "#/$defs/id"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"},
+    "text": {"type": "string", "minLength": 1},
+    "side": {
+      "type": "object",
+      "required": ["kind", "name", "commit"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["repo", "web", "internal"]},
+        "name": {"type": ["string", "null"]},
+        "commit": {"type": ["string", "null"]}
+      }
+    },
+    "single": {
+      "type": "object",
+      "required": ["capability_id", "title"],
+      "additionalProperties": false,
+      "properties": {
+        "capability_id": {"$ref": "#/$defs/id"},
+        "title": {"$ref": "#/$defs/text"}
+      }
+    },
+    "match": {
+      "type": "object",
+      "required": ["outside_id", "inside_id", "title", "status", "behaviors_added", "behaviors_removed"],
+      "additionalProperties": false,
+      "properties": {
+        "outside_id": {"$ref": "#/$defs/id"},
+        "inside_id": {"$ref": "#/$defs/id"},
+        "title": {"$ref": "#/$defs/text"},
+        "status": {"enum": ["unchanged", "changed", "unknown_coverage"]},
+        "behaviors_added": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+        "behaviors_removed": {"type": "array", "items": {"$ref": "#/$defs/text"}}
+      }
+    }
+  }
+}
