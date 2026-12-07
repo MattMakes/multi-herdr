@@ -1,0 +1,393 @@
+from __future__ import annotations
+
+import errno
+import hashlib
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+
+from .. import schema, task
+from . import gate1, state
+
+STAGE = "export-stage"
+TREE = "tree"
+MANIFEST = "export-manifest.json"
+MANIFEST_KIND = "export-manifest"
+LIST_KIND = "capability-list"
+CAPABILITIES = "capabilities.json"
+ASSETS_NEEDED = "assets-needed.json"
+GENERATED = "generated"
+EXPORTED, STAGED = "exported", "staged-for-operator"
+PASSED = "passed"
+SCAFFOLD = "out"
+LICENCE_NAME = re.compile(r"^(LICEN[CS]E|COPYING|NOTICE)([.-].*)?$", re.IGNORECASE)
+EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
+NO_WRITE = (errno.EACCES, errno.EPERM, errno.EROFS)
+GIT_TIMEOUT = 120
+FALLBACK_ID = ("-c", "user.name=app-recreate", "-c", "user.email=app-recreate@localhost.invalid")
+BRANCH_PREFIX = "recreate/"
+INITIAL_BRANCH = "main"
+
+
+class ExportRefused(task.TaskError):
+    pass
+
+
+class IntegrityFailure(task.TaskError):
+    pass
+
+
+class GitFailed(task.TaskError):
+    pass
+
+
+@dataclass
+class Export:
+    t: task.Task
+    dest: Path
+    units: list[dict]
+    files: dict[str, tuple[str, bytes]] = field(default_factory=dict)
+
+
+def _read_record(t: task.Task, unit: str) -> dict | None:
+    path = t.c / "units" / unit / "verify.json"
+    if not path.is_file():
+        return None
+    try:
+        record = task.read_json(path)
+    except (ValueError, UnicodeDecodeError) as e:
+        raise IntegrityFailure(f"units/{unit}/verify.json is not valid JSON: {e}") from None
+    if not isinstance(record, dict) or record.get("unit_id") != unit or not isinstance(record.get("files"), list):
+        raise IntegrityFailure(f"units/{unit}/verify.json does not name unit {unit} with a files list")
+    return record
+
+
+def _context(t: task.Task) -> dict:
+    path = t.k / "context.json"
+    if not path.is_file():
+        raise ExportRefused(f"task {t.id}: K/context.json is missing: run recreate handoff first")
+    return task.read_json(path)
+
+
+def passed_units(t: task.Task, decision: dict) -> list[tuple[dict, dict]]:
+    builds = {cid for cid, d in decision["capabilities"].items() if d == "build"}
+    out = []
+    for unit in _context(t)["units"]:
+        record = _read_record(t, unit["unit_id"]) if unit["capability_id"] in builds else None
+        if record is not None and record.get("status") == PASSED:
+            out.append((unit, record))
+    if not out:
+        raise ExportRefused(f"task {t.id}: no unit passed GATE 2, so there is nothing to export")
+    return sorted(out, key=lambda pair: pair[0]["unit_id"])
+
+
+def _bad_path(rel: str) -> bool:
+    parts = rel.split("/")
+    return rel.startswith("/") or any(p in ("", ".", "..") for p in parts) or "\\" in rel
+
+
+def _owner_prefix(rel: str, unit: str) -> str:
+    for prefix in (f"units/{unit}/out/", f"{SCAFFOLD}/"):
+        if rel.startswith(prefix) and len(rel) > len(prefix):
+            return prefix
+    raise IntegrityFailure(f"the GATE 2 record of unit {unit} names {rel}, which is outside its clean files")
+
+
+def _verified_bytes(k: Path, rel: str, digest) -> bytes:
+    path = k / rel
+    if path.is_symlink() or not path.is_file() or path.resolve() != k.resolve() / rel:
+        raise IntegrityFailure(f"{rel} is not a regular file in K")
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise IntegrityFailure(f"{rel} does not match the SHA-256 of its GATE 2 record")
+    return data
+
+
+def _entry(k: Path, unit: str, row) -> tuple[str, str, bytes]:
+    rel = row.get("path") if isinstance(row, dict) else None
+    if not isinstance(rel, str) or _bad_path(rel):
+        raise IntegrityFailure(f"the GATE 2 record of unit {unit} has a bad path: {rel!r}")
+    prefix = _owner_prefix(rel, unit)
+    return rel, rel[len(prefix):], _verified_bytes(k, rel, row.get("sha256"))
+
+
+def _place(e: Export, rel: str, dest_rel: str, data: bytes) -> None:
+    known = e.files.get(dest_rel)
+    if known is not None and known[1] != data:
+        raise IntegrityFailure(f"{rel} and {known[0]} both export to {dest_rel} with different bytes")
+    if dest_rel in (CAPABILITIES, ASSETS_NEEDED):
+        raise IntegrityFailure(f"{rel} exports to {dest_rel}, a name that the export generates")
+    e.files[dest_rel] = (rel, data)
+
+
+def _walk(root: Path, k: Path) -> list[str]:
+    found = []
+    for folder, dirs, names in os.walk(root):
+        for name in dirs + names:
+            path = Path(folder) / name
+            if path.is_symlink() or not path.is_dir():
+                found.append(path.relative_to(k).as_posix())
+    return found
+
+
+def _unlisted(e: Export, listed: set[str]) -> None:
+    k = e.t.k
+    roots = [k / "units" / u["unit_id"] / "out" for u in e.units] + [k / SCAFFOLD]
+    extra = sorted(rel for root in roots if root.is_dir() for rel in _walk(root, k) if rel not in listed)
+    if extra:
+        raise IntegrityFailure(f"{extra[0]} is in K but in no GATE 2 record of a passed unit")
+
+
+def collect(e: Export, records: list[dict]) -> None:
+    listed = set()
+    for unit, record in zip(e.units, records):
+        for row in record["files"]:
+            rel, dest_rel, data = _entry(e.t.k, unit["unit_id"], row)
+            listed.add(rel)
+            _place(e, rel, dest_rel, data)
+    _unlisted(e, listed)
+
+
+def _licence_name(dest_rel: str) -> bool:
+    return LICENCE_NAME.match(PurePosixPath(dest_rel).name) is not None
+
+
+def _outside_digests(t: task.Task) -> set[str]:
+    assets = task.read_json(t.c / "asset-manifest.json").get("assets", [])
+    files = task.read_json(t.c / "inventory.json").get("files", [])
+    return {row.get("sha256") for row in assets + files} - {None, EMPTY_SHA256}
+
+
+def check_clean(e: Export) -> None:
+    licences = sorted(d for d in e.files if _licence_name(d))
+    if licences:
+        raise IntegrityFailure(f"{licences[0]} is a licence or notice file; the export carries no such file")
+    outside = _outside_digests(e.t)
+    copied = sorted(d for d, (_, data) in e.files.items() if hashlib.sha256(data).hexdigest() in outside)
+    if copied:
+        raise IntegrityFailure(f"{copied[0]} has the same bytes as a file of the outside app")
+
+
+def _spec(t: task.Task, unit: dict) -> dict:
+    package = {i["unit_id"]: i for i in task.read_json(t.k / "handoff" / "package.json")["items"]}
+    item = package.get(unit["unit_id"])
+    path = t.k / unit["spec"]
+    if item is None or not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != item["sha256"]:
+        raise IntegrityFailure(f"the handed-off spec of unit {unit['unit_id']} does not match K/handoff/package.json")
+    return task.read_json(path)
+
+
+def _behavior(b: dict) -> str:
+    return f"Given {b['given']}, when {b['when']}, then {b['then']}."
+
+
+def _criteria(spec: dict) -> list[str]:
+    found = [f"{s['title']}." for s in spec.get("scenarios", [])]
+    return found or [f"Each behavior of {spec['title']} passes its test."]
+
+
+def _capability(e: Export, unit: dict, caps: dict[str, str]) -> dict:
+    spec = _spec(e.t, unit)
+    prefix = f"units/{unit['unit_id']}/out/"
+    files = sorted(d for d, (rel, _) in e.files.items() if rel.startswith(prefix))
+    return {
+        "capability_id": unit["capability_id"], "title": spec["title"], "summary": spec["summary"],
+        "behaviors": [_behavior(b) for b in spec["behaviors"]], "acceptance_criteria": _criteria(spec),
+        "depends_on": sorted({caps[u] for u in unit["depends_on"] if u in caps}), "evidence_files": files,
+        "unknowns": list(spec.get("unknowns", [])), "asset_slots": sorted({a["slot_id"] for a in spec["asset_refs"]}),
+        "wave": unit["wave"], "decision": "build",
+    }
+
+
+def capability_list(e: Export) -> dict:
+    caps = {u["unit_id"]: u["capability_id"] for u in e.units}
+    return {"schema_version": 1, "task_id": e.t.id, "target": {"kind": "internal", "name": e.dest.name},
+            "asset_manifest": ASSETS_NEEDED, "unknowns": [],
+            "capabilities": sorted((_capability(e, u, caps) for u in e.units), key=lambda c: c["capability_id"])}
+
+
+def assets_needed(e: Export, caps: list[dict]) -> dict:
+    users: dict[str, list[str]] = {}
+    for cap in caps:
+        for slot in cap["asset_slots"]:
+            users.setdefault(slot, []).append(cap["capability_id"])
+    slots = _context(e.t).get("asset_slots", [])
+    return {"schema_version": 1, "assets": [{**s, "status": "needed", "used_by": users.get(s["slot_id"], [])}
+                                            for s in slots]}
+
+
+def _json_bytes(data: dict) -> bytes:
+    return (json.dumps(data, indent=2, sort_keys=True, ensure_ascii=True) + "\n").encode("ascii")
+
+
+def add_generated(e: Export) -> list[str]:
+    caps = capability_list(e)
+    errors = schema.validate(caps, state.load_schema(LIST_KIND))
+    if errors:
+        raise IntegrityFailure(f"the internal capability list fails {LIST_KIND}.schema.json: {errors[0]}")
+    e.files[CAPABILITIES] = (GENERATED, _json_bytes(caps))
+    e.files[ASSETS_NEEDED] = (GENERATED, _json_bytes(assets_needed(e, caps["capabilities"])))
+    return [c["capability_id"] for c in caps["capabilities"]]
+
+
+def command(t: task.Task, dest: Path) -> str:
+    return f"recreate export --task {shlex.quote(str(t.c))} --dest {shlex.quote(str(dest))}"
+
+
+def write_tree(root: Path, files: dict[str, tuple[str, bytes]]) -> None:
+    for dest_rel, (_, data) in sorted(files.items()):
+        target = root / dest_rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+
+
+def _clear_stage(stage: Path) -> None:
+    if stage.is_symlink():
+        raise IntegrityFailure(f"{stage} is a symlink")
+    if stage.exists():
+        shutil.rmtree(stage)
+
+
+def manifest(e: Export, caps: list[str], delivery: dict) -> dict:
+    rows = [{"path": d, "sha256": hashlib.sha256(data).hexdigest(), "from": rel}
+            for d, (rel, data) in sorted(e.files.items())]
+    return {"schema_version": 1, "task_id": e.t.id, "staged": str(e.t.k / STAGE / TREE),
+            "destination": str(e.dest), "units": [u["unit_id"] for u in e.units], "capabilities": caps,
+            "files": rows, **delivery}
+
+
+def stage(e: Export) -> Path:
+    root = e.t.k / STAGE
+    _clear_stage(root)
+    write_tree(root / TREE, e.files)
+    return root
+
+
+def writable(dest: Path) -> bool:
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+        fd, probe = tempfile.mkstemp(dir=dest, prefix=".recreate-probe-")
+    except OSError as err:
+        if err.errno in NO_WRITE:
+            return False
+        raise ExportRefused(f"cannot use the destination {dest}: {err.strerror}") from None
+    os.close(fd)
+    os.unlink(probe)
+    return True
+
+
+def _git_env() -> dict:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    return env
+
+
+def git(dest: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    try:
+        r = subprocess.run(["git", "-c", "commit.gpgsign=false", *args], cwd=dest, env=_git_env(),
+                           capture_output=True, text=True, timeout=GIT_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired) as err:
+        raise GitFailed(f"git {args[0]} in {dest} did not run: {err}") from None
+    if check and r.returncode != 0:
+        raise GitFailed(f"git {args[0]} in {dest} exited {r.returncode}: {r.stderr.strip()}")
+    return r
+
+
+def _has_head(dest: Path) -> bool:
+    return git(dest, "rev-parse", "--verify", "--quiet", "HEAD", check=False).returncode == 0
+
+
+def _is_repo(dest: Path) -> bool:
+    return (dest / ".git").exists()
+
+
+def _check_existing(dest: Path, branch: str) -> None:
+    if git(dest, "status", "--porcelain").stdout.strip():
+        raise ExportRefused(f"the destination repository {dest} has uncommitted changes; commit or stash them")
+    if git(dest, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", check=False).returncode == 0:
+        raise ExportRefused(f"the destination repository {dest} already has the branch {branch}")
+
+
+def check_target(dest: Path, branch: str) -> None:
+    if _is_repo(dest):
+        if _has_head(dest):
+            _check_existing(dest, branch)
+        return
+    leftovers = [p.name for p in dest.iterdir()]
+    if leftovers:
+        raise ExportRefused(f"the destination {dest} is not empty and is not a git repository")
+
+
+def _identity(dest: Path) -> tuple[str, ...]:
+    return () if git(dest, "config", "--get", "user.email", check=False).stdout.strip() else FALLBACK_ID
+
+
+def _commit(dest: Path, message: str) -> str:
+    git(dest, *_identity(dest), "commit", "--quiet", "--message", message)
+    return git(dest, "rev-parse", "HEAD").stdout.strip()
+
+
+def _current_branch(dest: Path) -> str:
+    return git(dest, "symbolic-ref", "--short", "HEAD").stdout.strip()
+
+
+def _deliver_update(e: Export, branch: str, message: str) -> dict:
+    git(e.dest, "rm", "-r", "-q", "-f", "--ignore-unmatch", "--", ".")
+    write_tree(e.dest, e.files)
+    git(e.dest, "add", "--all")
+    if git(e.dest, "diff", "--cached", "--quiet", "HEAD", check=False).returncode == 0:
+        return {"commit": git(e.dest, "rev-parse", "HEAD").stdout.strip(), "branch": _current_branch(e.dest),
+                "unchanged": True}
+    git(e.dest, "switch", "--quiet", "-c", branch)
+    return {"commit": _commit(e.dest, message), "branch": branch, "unchanged": False}
+
+
+def _deliver_new(e: Export, message: str) -> dict:
+    if not _is_repo(e.dest):
+        git(e.dest, "init", "--quiet", f"--initial-branch={INITIAL_BRANCH}")
+    write_tree(e.dest, e.files)
+    git(e.dest, "add", "--all")
+    return {"commit": _commit(e.dest, message), "branch": _current_branch(e.dest), "unchanged": False}
+
+
+def deliver(e: Export) -> dict:
+    branch = f"{BRANCH_PREFIX}{e.t.id}"
+    check_target(e.dest, branch)
+    message = f"Export {len(e.units)} unit(s) of recreate task {e.t.id}\n"
+    if _is_repo(e.dest) and _has_head(e.dest):
+        return _deliver_update(e, branch, message)
+    return _deliver_new(e, message)
+
+
+def prepare(t: task.Task, raw_dest: str | None) -> tuple[Export, list[str]]:
+    decision = gate1.require_gate1_approved(t)
+    dest = gate1.check_destination(raw_dest or decision["destination_path"], t)
+    pairs = passed_units(t, decision)
+    e = Export(t, dest, [unit for unit, _ in pairs])
+    collect(e, [record for _, record in pairs])
+    check_clean(e)
+    return e, add_generated(e)
+
+
+def _record(e: Export, caps: list[str], delivery: dict) -> dict:
+    doc = manifest(e, caps, delivery)
+    state.write_valid(e.t.k / STAGE / MANIFEST, doc, MANIFEST_KIND)
+    return doc
+
+
+def run(t: task.Task, raw_dest: str | None) -> dict:
+    e, caps = prepare(t, raw_dest)
+    stage(e)
+    staged = {"status": STAGED, "commit": None, "branch": None, "command": command(t, e.dest)}
+    if not writable(e.dest):
+        return {**_record(e, caps, staged), "unchanged": False}
+    _record(e, caps, staged)
+    result = deliver(e)
+    unchanged = result.pop("unchanged")
+    return {**_record(e, caps, {**result, "status": EXPORTED, "command": None}), "unchanged": unchanged}
