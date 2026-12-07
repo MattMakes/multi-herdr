@@ -80,10 +80,13 @@ const navButton = current => ([id, title]) => `<button data-view="${id}" aria-pr
 
 const centerOffset = (nav, button) => button.offsetLeft - nav.offsetLeft - (nav.clientWidth - button.offsetWidth) / 2;
 
-function revealActive(nav) {
-  const button = nav.querySelector?.('[aria-pressed="true"]');
-  if (button) nav.scrollLeft = centerOffset(nav, button);
+const activeButton = nav => nav.querySelector?.('[aria-pressed="true"]');
+
+function scrollToButton(nav, button) {
+  nav.scrollLeft = centerOffset(nav, button);
 }
+
+const revealActive = nav => activeButton(nav) && scrollToButton(nav, activeButton(nav));
 
 function renderNav(app) {
   const nav = $(app.doc, '#nav');

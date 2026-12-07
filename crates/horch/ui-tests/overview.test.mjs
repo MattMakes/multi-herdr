@@ -207,11 +207,14 @@ test('a pool forecast reports the run-out time from the pace', () => {
   assert.match(claude, />7d · 0\.58× · Within limit to reset<\/div>/);
 });
 
+const noteTip = match => match[1];
+const noteText = match => match[2];
+const noteLines = markup => [...markup.matchAll(/<div class="note pool-note" data-tip="([^"]*)">([^<]*)<\/div>/g)];
+
 test('a pool note puts the reset and the scoped window on a 2nd line with the full text in the tooltip', () => {
-  const claude = between(renderWith(NORMAL_DATA), 'data-value="claude"', 'class="gauge-row"');
-  const lines = [...claude.matchAll(/<div class="note pool-note" data-tip="([^"]*)">([^<]*)<\/div>/g)];
-  assert.deepEqual(lines.map(match => match[2]), ['7d · 0.58× · Within limit to reset', 'resets Dec 2 18:00Z · fable 7d 3%']);
-  assert.deepEqual(lines.map(match => match[1]), lines.map(match => match[2]));
+  const lines = noteLines(between(renderWith(NORMAL_DATA), 'data-value="claude"', 'class="gauge-row"'));
+  assert.deepEqual(lines.map(noteText), ['7d · 0.58× · Within limit to reset', 'resets Dec 2 18:00Z · fable 7d 3%']);
+  assert.deepEqual(lines.map(noteTip), lines.map(noteText));
 });
 
 test('the KPI strip comes directly after the heading and before the hero row', () => {

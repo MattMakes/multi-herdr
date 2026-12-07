@@ -56,6 +56,7 @@ const NUMBER_COLUMNS = [
   { label: 'Cost', value: row => row.cost, bar: true }
 ];
 const NUMBER_ROWS = [{ name: 'a', cost: 5 }, { name: '', cost: null }, { name: 'c', cost: 0 }];
+const accentBar = () => 'accent';
 const bodyRows = markup => markup.split('<tbody>')[1].split('</tr>').slice(0, 3);
 
 test('a numeric column right-aligns every cell, the dash included', () => {
@@ -69,7 +70,7 @@ test('an empty string cell prints a dash', () => {
 });
 
 test('a bar cell draws no track for a value of 0', () => {
-  const rows = bodyRows(table('t', NUMBER_COLUMNS, NUMBER_ROWS, { barColor: () => 'accent' }));
+  const rows = bodyRows(table('t', NUMBER_COLUMNS, NUMBER_ROWS, { barColor: accentBar }));
   assert.match(rows[0], /class="cell-track"/);
   assert.doesNotMatch(rows[2], /class="cell-track"/);
 });

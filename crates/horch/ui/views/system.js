@@ -110,8 +110,10 @@ const HEAD = { title: 'System', intro: 'Collector health, tick timing, data file
 const heading = pageHeading(HEAD.title, HEAD.intro);
 const waiting = () => `${heading}${emptyState('Waiting for the collector.')}`;
 const hasServer = snapshot => Boolean(snapshot?.server);
+const partMarkupFor = ctx => (part, i) => partMarkup(part, i, ctx);
+
 function body(ctx) {
-  const [stats, ticks, policy, files, unread] = PARTS.map((part, i) => partMarkup(part, i, ctx));
+  const [stats, ticks, policy, files, unread] = PARTS.map(partMarkupFor(ctx));
   return `${heading}<div class="stack">${stats}${ticks}<div class="two-up pair-wide">${policy}${files}</div>${unread}</div>`;
 }
 
