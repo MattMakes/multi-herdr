@@ -1,0 +1,242 @@
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use serde::Serialize;
+
+use super::loader::{Inputs, SkillSource, TeammateSource};
+use super::schema::{skill_node, teammate_node, LinkClass, LogicGraph};
+use super::validate::ValidationProblem;
+use crate::roster::teammate::{LinkWhenPredicate, SkillLinkSpec};
+use crate::roster::Teammate;
+use crate::skills::activation::plan_activation;
+use crate::skills::{InvocationPolicy, SkillCatalog};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkType {
+    Expects,
+    InPhase,
+    Conditional,
+    MayUse,
+    BodyRef,
+    Blocks,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Strength {
+    Strong,
+    Weak,
+    None,
+}
+
+impl LinkType {
+    pub fn strength(self) -> Strength {
+        match self {
+            LinkType::Expects | LinkType::InPhase | LinkType::Conditional => Strength::Strong,
+            LinkType::MayUse | LinkType::BodyRef => Strength::Weak,
+            LinkType::Blocks => Strength::None,
+        }
+    }
+
+    fn default_class(self) -> LinkClass {
+        match self.strength() {
+            Strength::Weak => LinkClass::Informational,
+            Strength::Strong | Strength::None => LinkClass::Gating,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TeammateLink {
+    pub teammate: String,
+    pub skill: String,
+    pub from: String,
+    pub to: String,
+    pub link_type: LinkType,
+    pub class: LinkClass,
+    pub when: Vec<LinkWhenPredicate>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GraphState {
+    Fresh,
+    Stale,
+    Missing,
+    Invalid,
+}
+
+#[derive(Debug, Clone)]
+pub struct SkillNode {
+    pub id: String,
+    pub logic_path: PathBuf,
+    pub state: GraphState,
+    pub logic: Option<LogicGraph>,
+}
+
+#[derive(Debug, Clone)]
+pub struct TeammateNode {
+    pub name: String,
+    pub path: PathBuf,
+    pub skill_links: BTreeMap<String, SkillLinkSpec>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SkillGraph {
+    pub skills: BTreeMap<String, SkillNode>,
+    pub teammates: BTreeMap<String, TeammateNode>,
+    pub links: Vec<TeammateLink>,
+}
+
+impl SkillGraph {
+    pub fn links_of<'a>(&'a self, teammate: &'a str) -> impl Iterator<Item = &'a TeammateLink> {
+        self.links.iter().filter(move |l| l.teammate == teammate)
+    }
+}
+
+pub fn assemble(inputs: &Inputs) -> SkillGraph {
+    assemble_checked(inputs).0
+}
+
+pub(crate) fn assemble_checked(inputs: &Inputs) -> (SkillGraph, Vec<ValidationProblem>) {
+    let mut problems = Vec::new();
+    let mut graph = SkillGraph::default();
+    for source in &inputs.skills {
+        let node = skill_node_of(source, &mut problems);
+        graph.skills.insert(source.id.clone(), node);
+    }
+    for source in &inputs.teammates {
+        let teammate = match parse_teammate(source) {
+            Ok(t) => t,
+            Err(problem) => {
+                problems.push(problem);
+                continue;
+            }
+        };
+        let links = teammate_links(&teammate, &inputs.catalog, source, &mut problems);
+        graph.links.extend(links);
+        graph.teammates.insert(
+            teammate.name.clone(),
+            TeammateNode {
+                name: teammate.name.clone(),
+                path: source.path.clone(),
+                skill_links: teammate.skill_links,
+            },
+        );
+    }
+    graph
+        .links
+        .sort_by(|a, b| (&a.teammate, &a.skill, a.link_type).cmp(&(&b.teammate, &b.skill, b.link_type)));
+    (graph, problems)
+}
+
+fn skill_node_of(source: &SkillSource, problems: &mut Vec<ValidationProblem>) -> SkillNode {
+    let (state, logic) = match &source.logic_text {
+        None => (GraphState::Missing, None),
+        Some(text) => match serde_yaml::from_str::<LogicGraph>(text) {
+            Ok(logic) => (freshness(&logic, source), Some(logic)),
+            Err(e) => {
+                let line = e.location().map_or(1, |l| l.line());
+                problems.push(ValidationProblem::new(&source.logic_path, line, e.to_string()));
+                (GraphState::Invalid, None)
+            }
+        },
+    };
+    SkillNode {
+        id: source.id.clone(),
+        logic_path: source.logic_path.clone(),
+        state,
+        logic,
+    }
+}
+
+fn freshness(logic: &LogicGraph, source: &SkillSource) -> GraphState {
+    let recorded = logic.source_digest.trim();
+    let recorded = recorded.strip_prefix("sha256:").unwrap_or(recorded);
+    if recorded == source.content_digest.hex() {
+        GraphState::Fresh
+    } else {
+        GraphState::Stale
+    }
+}
+
+fn parse_teammate(source: &TeammateSource) -> Result<Teammate, ValidationProblem> {
+    crate::roster::parser::parse_teammate(&source.name, &source.text).map_err(|e| {
+        let line = e
+            .chain()
+            .find_map(|cause| cause.downcast_ref::<serde_yaml::Error>())
+            .and_then(serde_yaml::Error::location)
+            .map_or(1, |l| l.line() + 1);
+        ValidationProblem::new(&source.path, line, format!("{e:#}"))
+    })
+}
+
+fn teammate_links(
+    teammate: &Teammate,
+    catalog: &SkillCatalog,
+    source: &TeammateSource,
+    problems: &mut Vec<ValidationProblem>,
+) -> Vec<TeammateLink> {
+    let mut links = Vec::new();
+    let mut add = |skill: &str, link_type: LinkType, when: Vec<LinkWhenPredicate>| {
+        links.push(new_link(teammate, skill, link_type, when));
+    };
+    match plan_activation(teammate, teammate.phase, catalog) {
+        Ok(plan) => {
+            for r in &plan.activated {
+                add(r.id.as_str(), policy_type(r.policy), Vec::new());
+            }
+        }
+        Err(e) => problems.push(ValidationProblem::new(&source.path, 1, format!("{e:#}"))),
+    }
+    for (glob, skills) in &teammate.skills_when {
+        for skill in skills {
+            add(skill, LinkType::Conditional, vec![LinkWhenPredicate::FileGlob(glob.clone())]);
+        }
+    }
+    for skill in teammate
+        .disabled_skills
+        .iter()
+        .filter_map(|entry| entry.strip_prefix("horch:"))
+    {
+        add(skill, LinkType::Blocks, Vec::new());
+    }
+    let activated: Vec<String> = links.iter().map(|l| l.skill.clone()).collect();
+    for (skill, spec) in &teammate.skill_links {
+        if spec.body_source.is_some() && !activated.contains(skill) {
+            links.push(new_link(teammate, skill, LinkType::BodyRef, Vec::new()));
+        }
+    }
+    links
+}
+
+fn policy_type(policy: InvocationPolicy) -> LinkType {
+    match policy {
+        InvocationPolicy::Explicit => LinkType::Expects,
+        InvocationPolicy::Deterministic => LinkType::InPhase,
+        InvocationPolicy::Offered | InvocationPolicy::Available => LinkType::MayUse,
+    }
+}
+
+fn new_link(
+    teammate: &Teammate,
+    skill: &str,
+    link_type: LinkType,
+    mut when: Vec<LinkWhenPredicate>,
+) -> TeammateLink {
+    let spec = teammate.skill_links.get(skill);
+    if let Some(spec) = spec {
+        when.extend(spec.when.iter().cloned());
+    }
+    TeammateLink {
+        teammate: teammate.name.clone(),
+        skill: skill.to_owned(),
+        from: teammate_node(&teammate.name),
+        to: skill_node(skill),
+        link_type,
+        class: spec
+            .and_then(|s| s.class)
+            .map_or(link_type.default_class(), LinkClass::from),
+        when,
+    }
+}

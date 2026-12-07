@@ -1,17 +1,20 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{anyhow, Context, Result};
 use clap::Subcommand;
 use horch_core::roster::Phase;
 use horch_core::runtime::RuntimeContext;
+use horch_core::skill_graph::{
+    assemble, build_gap_report, check, Inputs, SkillsFrom, Targets, TeammatesFrom,
+};
 use horch_core::skills::catalog::marketplace::{parse_source, InstallOptions, Lockfile, Store};
 use horch_core::skills::catalog::{self, CatalogEntry, Copied, StoreState};
 use horch_core::skills::overlay::Rules;
 use horch_core::skills::{reading, CatalogSource, SkillCatalog, SkillsOverlay};
 use serde_json::json;
 
-use crate::output;
+use crate::{exit, output};
 
 #[derive(Subcommand)]
 pub enum SkillsCommand {
@@ -64,6 +67,53 @@ pub enum SkillsCommand {
     /// project's `.fleet/skills.toml`. Exit 1 on a missing or changed
     /// version, or an unknown skill id.
     Doctor,
+    /// The skill graph: the logic graph of each skill and the skill_links
+    /// of each teammate.
+    Graph {
+        #[command(subcommand)]
+        command: GraphCommand,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum GraphCommand {
+    /// Validate every graph/logic.yaml and every teammate's skill_links.
+    /// Exit 1 on a problem. A stale content digest is a warning on stderr.
+    Check {
+        #[command(flatten)]
+        from: GraphSources,
+        /// Require this skill's logic graph, and check only it. Repeatable.
+        #[arg(long = "skill", value_name = "ID")]
+        skills: Vec<String>,
+        /// Require skill_links for each skill this teammate activates, and
+        /// check only it. Repeatable.
+        #[arg(long = "teammate", value_name = "NAME")]
+        teammates: Vec<String>,
+        /// Require a logic graph for every skill and skill_links for every
+        /// teammate.
+        #[arg(long)]
+        require_all: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print the ranked gap report: coverage gaps, stale or missing logic
+    /// graphs and the findings of each logic graph.
+    Gaps {
+        #[command(flatten)]
+        from: GraphSources,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(clap::Args)]
+pub struct GraphSources {
+    /// Read the skills from this directory instead of the catalog.
+    #[arg(long, value_name = "PATH")]
+    skills_dir: Option<PathBuf>,
+    /// Read the teammates from this directory instead of the roster.
+    #[arg(long, value_name = "PATH")]
+    teammates_dir: Option<PathBuf>,
 }
 
 pub fn run(
@@ -75,6 +125,7 @@ pub fn run(
     let command = command.unwrap_or(SkillsCommand::List { phase, json });
     match command {
         SkillsCommand::Doctor => doctor(ctx),
+        SkillsCommand::Graph { command } => graph(ctx, command),
         other => dispatch(ctx, other).map(|()| ExitCode::SUCCESS),
     }
 }
@@ -89,8 +140,105 @@ fn dispatch(ctx: &RuntimeContext, command: SkillsCommand) -> Result<()> {
         SkillsCommand::Path { id, script } => skill_path(ctx, unprefixed(&id), script.as_deref()),
         SkillsCommand::Install { source, path } => install(ctx, &source, path.as_deref()),
         SkillsCommand::Update { id } => update(ctx, id.as_deref()),
-        SkillsCommand::Doctor => unreachable!("run handles doctor"),
+        SkillsCommand::Doctor | SkillsCommand::Graph { .. } => {
+            unreachable!("run handles doctor and graph")
+        }
     }
+}
+
+fn graph(ctx: &RuntimeContext, command: GraphCommand) -> Result<ExitCode> {
+    match command {
+        GraphCommand::Check {
+            from,
+            skills,
+            teammates,
+            require_all,
+            json,
+        } => {
+            let targets = Targets {
+                skills: skills.iter().map(|s| unprefixed(s).to_owned()).collect(),
+                teammates,
+                require_all,
+            };
+            graph_check(&graph_inputs(ctx, &from)?, &targets, json)
+        }
+        GraphCommand::Gaps { from, json } => {
+            graph_gaps(&graph_inputs(ctx, &from)?, json).map(|()| ExitCode::SUCCESS)
+        }
+    }
+}
+
+fn graph_inputs(ctx: &RuntimeContext, from: &GraphSources) -> Result<Inputs> {
+    let catalog;
+    let skills = match &from.skills_dir {
+        Some(dir) => SkillsFrom::Dir(dir),
+        None => {
+            catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
+            SkillsFrom::Catalog(&catalog)
+        }
+    };
+    let roster;
+    let teammates = match &from.teammates_dir {
+        Some(dir) => TeammatesFrom::Dir(dir),
+        None => {
+            roster = super::load_roster_unwarned(ctx, None)?;
+            TeammatesFrom::Roster(&roster)
+        }
+    };
+    Inputs::load(skills, teammates)
+}
+
+fn graph_check(inputs: &Inputs, targets: &Targets, json: bool) -> Result<ExitCode> {
+    let report = check(inputs, targets);
+    for w in &report.warnings {
+        eprintln!(
+            "warning: {}: skill '{}' is stale: source_digest {} differs from the content digest {}",
+            w.file.display(),
+            w.skill,
+            w.recorded,
+            w.actual
+        );
+    }
+    let verdict = report.verdict();
+    if json {
+        let view = json!({
+            "ok": verdict.is_ok(),
+            "problems": report.problems,
+            "warnings": report.warnings,
+        });
+        output::println(&serde_json::to_string_pretty(&view)?);
+    } else {
+        for p in &report.problems {
+            output::println(&format!("{}:{}: {}", p.file.display(), p.line, p.message));
+        }
+    }
+    Ok(match verdict {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("horch: {e}");
+            ExitCode::from(exit::for_skill_graph(&e))
+        }
+    })
+}
+
+fn graph_gaps(inputs: &Inputs, json: bool) -> Result<()> {
+    let report = build_gap_report(&assemble(inputs), None);
+    if json {
+        output::println(&serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
+    for g in &report.entries {
+        output::println(&format!(
+            "{:<6} {:<20} {} impact={}: {}",
+            g.severity.as_str(),
+            g.kind.as_str(),
+            g.node,
+            g.impact,
+            g.detail
+        ));
+    }
+    output::println(&format!("{} gap(s)", report.entries.len()));
+    Ok(())
 }
 
 fn unprefixed(id: &str) -> &str {

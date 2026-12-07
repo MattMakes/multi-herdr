@@ -78,6 +78,8 @@ mod r_telemetry_core_context;
 mod r_workspace_arrange;
 #[path = "routing.rs"]
 mod routing;
+#[path = "skill_graph.rs"]
+mod skill_graph;
 #[path = "skills_catalog.rs"]
 mod skills_catalog;
 #[path = "status_parked_disk.rs"]
