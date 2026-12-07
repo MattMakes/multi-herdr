@@ -78,8 +78,20 @@ function contextOf(app) {
 
 const navButton = current => ([id, title]) => `<button data-view="${id}" aria-pressed="${id === current}">${title}</button>`;
 
+const centerOffset = (nav, button) => button.offsetLeft - nav.offsetLeft - (nav.clientWidth - button.offsetWidth) / 2;
+
+const activeButton = nav => nav.querySelector?.('[aria-pressed="true"]');
+
+function scrollToButton(nav, button) {
+  nav.scrollLeft = centerOffset(nav, button);
+}
+
+const revealActive = nav => activeButton(nav) && scrollToButton(nav, activeButton(nav));
+
 function renderNav(app) {
-  $(app.doc, '#nav').innerHTML = model.VIEWS.map(navButton(app.state.view)).join('');
+  const nav = $(app.doc, '#nav');
+  nav.innerHTML = model.VIEWS.map(navButton(app.state.view)).join('');
+  revealActive(nav);
 }
 
 const liveCount = body => body.snapshot?.live?.length ?? 0;
@@ -153,7 +165,7 @@ const renderFilters = app => rewriteChanged(app, filtersMarkup(app));
 
 const brushNow = () => model.brushDomain(Date.now());
 const brushView = app => ({ ...brushNow(), selection: app.brush.preview ?? model.timeWindow(app.state, Date.now()) });
-const brushDates = domain => [shortDate(domain.from), `${shortDate(domain.selection[0])} · ${shortDate(Math.max(domain.selection[0], domain.selection[1] - 1))}`, shortDate(domain.to)];
+const brushDates = domain => [shortDate(domain.from), `${shortDate(domain.selection[0])} – ${shortDate(Math.max(domain.selection[0], domain.selection[1] - 1))}`, shortDate(domain.to)];
 const dateSpan = text => `<span>${esc(text)}</span>`;
 const EMPTY_SERIES = { buckets: [], series: [] };
 
@@ -548,7 +560,8 @@ const byLeft = (a, b) => a.box.left - b.box.left;
 const labelEntry = node => ({ node, box: boxOf(node) });
 const rowKey = node => node.getAttribute('y');
 
-const minWidthOf = chart => inScroller(chart) ? `${minChartWidth(viewWidth(chart))}px` : '';
+const fitsBox = chart => Boolean(chart.parentElement?.classList.contains('fit'));
+const minWidthOf = chart => inScroller(chart) && !fitsBox(chart) ? `${minChartWidth(viewWidth(chart))}px` : '';
 
 function setMinWidth(chart) {
   chart.style.minWidth = minWidthOf(chart);
@@ -568,7 +581,8 @@ const labelRows = labels => [...labels.reduce(addToRow, new Map()).values()];
 
 const chartLabels = chart => [...chart.querySelectorAll('text')];
 const showLabels = chart => chartLabels(chart).forEach(showLabel);
-const thinLabels = chart => labelRows(chartLabels(chart)).forEach(thinRow);
+const isFlat = node => !node.hasAttribute('transform');
+const thinLabels = chart => labelRows(chartLabels(chart).filter(isFlat)).forEach(thinRow);
 
 const MIN_SHARE = 0.5;
 const insideShare = edge => node => Math.max(MIN_SHARE, Math.min(1, (boxOf(node).right - edge) / Math.max(1, boxOf(node).width)));

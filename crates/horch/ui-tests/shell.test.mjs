@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import * as state from '../ui/state.js';
 import { createApi, connectStream } from '../ui/api.js';
 import * as live from '../ui/live.js';
+import { SHORTCUTS, helpMarkup } from '../ui/dialogs.js';
 import { seed } from './seed.mjs';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -478,6 +479,20 @@ test('the live table marks each live cell with the record id and field', () => {
   assert.match(markup, /data-session="r-1"/);
   assert.match(markup, /claude:tight/);
   assert.doesNotMatch(markup, /\sstyle=|undefined|NaN/);
+});
+
+test('the live table clips the run and the project and keeps the full value in the tooltip', () => {
+  const markup = live.liveTable([LIVE_ROW], { projects: ['/Users/x/multi-herdr'], roster: ['opus'] });
+  assert.match(markup, /<span class="clip clip-wide" data-tip="Run telemetry-ui · plan p">telemetry-ui<\/span>/);
+  assert.match(markup, /<span class="clip clip-wide" data-tip="multi-herdr">multi-herdr<\/span>/);
+});
+
+test('the help dialog groups the shortcuts and draws 1 key cap for each key', () => {
+  const markup = helpMarkup();
+  assert.match(markup, /<h3>Views<\/h3>[\s\S]*<h3>Actions<\/h3>/);
+  assert.match(markup, /<dt><kbd>g<\/kbd> <kbd>y<\/kbd><\/dt><dd>System \(also g Shift\+S\)<\/dd>/);
+  assert.doesNotMatch(markup, /<kbd>[^<]* or [^<]*<\/kbd>/);
+  assert.equal(SHORTCUTS.filter(([keys]) => keys.startsWith('g ')).length, 6);
 });
 
 test('the live table escapes server text', () => {

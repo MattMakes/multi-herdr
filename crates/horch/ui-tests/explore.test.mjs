@@ -200,11 +200,31 @@ test('a token table has no cost share column', async () => {
   assert.doesNotMatch(html, /Cost share/);
 });
 
-test('the 2-key table fills a missing cell with 0 and sums the total', async () => {
+test('the 2-key table shows a dash for a missing cell and sums the total', async () => {
   const html = await renderWith('?view=explore&metric=cost&rows=teammate&cols=project', { breakdown: PAIR });
   assert.match(html, /\$3\.00/);
-  assert.match(html, /\$0\.00/);
+  assert.doesNotMatch(html, /\$0\.00/);
+  assert.match(html, /<td class="number">—<\/td>/);
   assert.match(html, /multi-herdr/);
+});
+
+const headLabels = html => [...html.matchAll(/data-sort="pivot" data-index="\d+"[^>]*>([^<]*)</g)].map(match => match[1]);
+
+test('the table puts Total and Cost share right after the row label', async () => {
+  const html = await renderWith('?view=explore&metric=cost&rows=teammate&cols=project', { breakdown: PAIR });
+  assert.deepEqual(headLabels(html), ['Teammate', 'Total', 'Cost share', 'multi-herdr', 'miner']);
+});
+
+test('the row label is clipped and keeps its full name in a tip', async () => {
+  const html = await renderWith('?view=explore&metric=cost&rows=teammate&cols=project', { breakdown: PAIR });
+  assert.match(html, /<span class="clip" data-tip="opus">opus<\/span>/);
+});
+
+test('the pivot controls, the plot toggle and the result share 1 card', async () => {
+  const html = await renderWith('?view=explore&metric=cost&rows=teammate&cols=project', { breakdown: PAIR });
+  assert.equal(html.split('<section class="card').length - 1, 1);
+  assert.doesNotMatch(html, /Pivot builder|>Results</);
+  assert.match(html, /<div class="pivot-toolbar"><div class="lineup pivot-controls">.*Export CSV<\/button><\/div><div class="segmented" role="group" aria-label="Plot mode">/s);
 });
 
 test('the token metrics read the token classes of a breakdown row', async () => {
@@ -236,8 +256,8 @@ test('each plot mode draws marks that cross-filter', async () => {
   const base = '?view=explore&metric=cost&rows=teammate&cols=project';
   const bars = await renderWith(`${base}&plot=bars`, { breakdown: PAIR });
   assert.match(bars, /<rect[^>]*data-filter="project"/);
-  const lines = await renderWith(`${base}&plot=lines`, { breakdown: PAIR });
-  assert.match(lines, /<circle[^>]*data-filter="project"/);
+  const lines = await renderWith('?view=explore&metric=cost&rows=model&cols=bucket&bucket=1d&plot=lines', { series: SERIES });
+  assert.match(lines, /<circle[^>]*data-filter="model"/);
   const heat = await renderWith(`${base}&plot=heat`, { breakdown: PAIR });
   assert.match(heat, /data-filter="teammate" data-value="opus"/);
   const timeBars = await renderWith('?view=explore&metric=cost&rows=model&cols=bucket&bucket=1d&plot=bars', { series: SERIES });
@@ -245,9 +265,20 @@ test('each plot mode draws marks that cross-filter', async () => {
 });
 
 test('the pressed plot button matches the plot setting', async () => {
-  const html = await renderWith('?view=explore&plot=lines', { breakdown: PAIR });
-  assert.match(html, /data-value="lines" aria-pressed="true"/);
+  const html = await renderWith('?view=explore&plot=heat', { breakdown: PAIR });
+  assert.match(html, /data-value="heat" aria-pressed="true"/);
   assert.match(html, /data-value="table" aria-pressed="false"/);
+});
+
+test('Lines is disabled and falls back to bars when the columns are not time', async () => {
+  assert.equal(pivotOf(stateOf('?view=explore&cols=project&plot=lines')).plot, 'bars');
+  const html = await renderWith('?view=explore&cols=project&plot=lines', { breakdown: PAIR });
+  assert.match(html, /data-value="lines" aria-pressed="false" disabled title="Lines need Columns = Time bucket"/);
+  assert.match(html, /data-value="bars" aria-pressed="true"/);
+});
+
+test('Lines stays enabled when the columns are time buckets', () => {
+  assert.equal(pivotOf(stateOf('?view=explore&cols=bucket&bucket=1d&plot=lines')).plot, 'lines');
 });
 
 const EMPTY_NOTE = /No records in this selection\./;
@@ -286,7 +317,7 @@ test('CSV records end with CRLF', () => {
 
 test('the CSV file has the header, the table rows in table order and the totals', async () => {
   const { ctx } = fakeContext('?view=explore&metric=cost&rows=teammate&cols=project');
-  ctx.state.sorts = { pivot: { index: 2, direction: -1 } };
+  ctx.state.sorts = { pivot: { index: 4, direction: -1 } };
   const file = csvFile({ pivot: pivotOf(ctx.state), response: PAIR }, ctx);
   assert.equal(file.name, 'horch-telemetry-cost-teammate-project.csv');
   assert.equal(file.rows, 2);

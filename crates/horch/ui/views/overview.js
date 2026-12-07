@@ -100,8 +100,9 @@ const pendingForecast = (item, now) => fillsFirst(item, now) ? `100% in ${durati
 const forecast = (item, now) => item.used >= 1 ? 'Exhausted now' : pendingForecast(item, now);
 const hasReset = (item, now) => Number.isFinite(minutesLeft(item, now));
 const resetText = item => `resets ${shortDate(item.resets_at)} ${clock(item.resets_at)}Z`;
-const paceParts = (item, now) => hasReset(item, now) ? [`${paceOf(item, now).toFixed(2)}×`, forecast(item, now), resetText(item)] : [];
-const scopedText = item => `${item.name} ${item.scope_model} ${Math.round(100 * num(item.used))}%`;
+const paceParts = (item, now) => hasReset(item, now) ? [`${paceOf(item, now).toFixed(2)}×`, forecast(item, now)] : [];
+const resetPart = (item, now) => item && hasReset(item, now) ? resetText(item) : '';
+const scopedText = item => `${item.scope_model} ${item.name} ${Math.round(100 * num(item.used))}%`;
 const coolingText = reading => reading.cooling_until ? `cooling until ${shortDate(reading.cooling_until)} ${clock(reading.cooling_until)}Z` : '';
 const signalNote = reading => reading.no_signal ? 'no signal · public work only' : reading.reason ?? 'no reading';
 const emptyNote = reading => reading.error ?? signalNote(reading);
@@ -112,18 +113,23 @@ const windowNote = (item, now) => [item.name, ...paceParts(item, now)];
 
 const noWindowNote = reading => scopedWindows(reading).length ? [] : [emptyNote(reading)];
 
-function poolNote(reading, now) {
+const joinParts = parts => parts.filter(Boolean).join(' · ');
+
+function poolNoteLines(reading, now) {
   const item = worstWindow(reading);
-  const parts = item ? windowNote(item, now) : noWindowNote(reading);
-  return [...parts, scopedPart(reading), coolingText(reading), reading.manual_state_note ?? ''].filter(Boolean).join(' · ');
+  const first = item ? windowNote(item, now) : noWindowNote(reading);
+  const second = [resetPart(item, now), scopedPart(reading), coolingText(reading), reading.manual_state_note ?? ''];
+  return [joinParts(first), joinParts(second)].filter(Boolean);
 }
+
+const noteLine = text => `<div class="note pool-note" data-tip="${esc(text)}">${esc(text)}</div>`;
 
 const manualPill = reading => isManual(reading) ? ' <span class="badge" data-tip="A manual override is active">manual</span>' : '';
 const poolGauge = (name, reading) => gauge(name, worstWindow(reading) ? { used: worstWindow(reading).used, state: stateOf(reading) } : null);
 
 function poolRow([name, reading], now) {
   const head = `<button class="text-button" ${filterAttrs('pool', name)}>${esc(name)}</button> ${badge(stateOf(reading))}${manualPill(reading)}`;
-  return `<div class="gauge-row">${poolGauge(name, reading)}<div>${head}<div class="note">${esc(poolNote(reading, now))}</div></div></div>`;
+  return `<div class="gauge-row">${poolGauge(name, reading)}<div>${head}${poolNoteLines(reading, now).map(noteLine).join('')}</div></div>`;
 }
 
 const chosenPools = filters => filters.filter(([key]) => key === 'pool').map(([, value]) => value);
@@ -243,7 +249,7 @@ function render(data, ctx) {
   const rows = liveRows(ctx);
   const hero = `<div class="hero-layout">${spendSection(data, ctx)}${poolsSection(ctx)}</div>`;
   const tail = [liveSection(rows, ctx), calendarSection(data), noticesSection(data.range?.unpriced ?? [], ctx)].join('');
-  return `${heading(ctx)}<div class="stack">${hero}${insights(data, rows)}${tail}</div>`;
+  return `${heading(ctx)}<div class="stack">${insights(data, rows)}${hero}${tail}</div>`;
 }
 
 const SECTION_HEAD = /^<section class="card" id="([^"]+)" data-sig="([^"]+)"/;

@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- The telemetry page gets a taste pass on layout, alignment, charts and
+  organization in all 6 views and both drawers.
+
 ## v0.7.2 - 2026-12-07
 
 - hark checks its Python packages only when it runs. A gap prints 1 line,

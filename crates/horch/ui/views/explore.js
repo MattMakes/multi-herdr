@@ -31,7 +31,8 @@ export function pivotOf(state) {
   const metric = pick(state.metric, METRIC_IDS, 'cost');
   const rows = pick(state.rows, dimensionsFor(metric), 'teammate');
   const columns = columnsFor(metric, rows);
-  return { metric, rows, cols: pick(state.cols, columns, defaultColumn(columns)), bucket: pick(state.bucket, BUCKET_IDS, ALL), plot: pick(state.plot, PLOT_IDS, 'table') };
+  const pivot = { metric, rows, cols: pick(state.cols, columns, defaultColumn(columns)), bucket: pick(state.bucket, BUCKET_IDS, ALL) };
+  return { ...pivot, plot: plotFor(pivot, pick(state.plot, PLOT_IDS, 'table')) };
 }
 
 export const settingPairs = (state, key, value) => Object.entries(pivotOf({ ...state, [key]: value })).filter(([name]) => SETTING_KEYS.includes(name));
@@ -39,6 +40,8 @@ export const settingPairs = (state, key, value) => Object.entries(pivotOf({ ...s
 const timeKind = pivot => pivot.bucket !== ALL ? 'series' : 'single';
 const kindOf = pivot => pivot.cols === TIME ? timeKind(pivot) : 'pair';
 const pairKey = pivot => `${pivot.rows},${pivot.cols}`;
+const linesAllowed = pivot => kindOf(pivot) === 'series';
+const plotFor = (pivot, plot) => plot === 'lines' && !linesAllowed(pivot) ? 'bars' : plot;
 
 const EVENT_ROUTES = {
   series: (pivot, base) => ['series', { ...base, metric: pivot.metric, bucket: pivot.bucket, by: pivot.rows }],
@@ -119,7 +122,9 @@ const labelsOf = (pivot, ctx) => ({ rows: labelFor(pivot.rows, ctx), cols: label
 const writerOf = metric => metric === 'cost' ? money : integer;
 
 const MAX_COLUMNS = 48;
-const valueColumn = write => ([column, i]) => ({ label: column.label, value: row => row.values[i], format: (value, row) => write(value, row.marks[i]) });
+const isQuietZero = (value, mark) => value === 0 && !mark;
+const cellText = (write, value, mark) => isQuietZero(value, mark) ? '—' : write(value, mark);
+const valueColumn = write => ([column, i]) => ({ label: column.label, value: row => row.values[i], format: (value, row) => cellText(write, value, row.marks[i]) });
 const indexed = (column, i) => [column, i];
 const shownColumns = grid => grid.columns.map(indexed).slice(-MAX_COLUMNS);
 const columnsNote = grid => grid.columns.length > MAX_COLUMNS
@@ -128,7 +133,7 @@ const columnsNote = grid => grid.columns.length > MAX_COLUMNS
 const rowLabel = label => row => label(row.key);
 const rowTotal = row => row.total;
 const totalFormat = write => (value, row) => write(value, row.unpriced);
-const headColumn = (pivot, labels) => ({ label: title(pivot.rows), value: rowLabel(labels.rows) });
+const headColumn = (pivot, labels) => ({ label: title(pivot.rows), value: rowLabel(labels.rows), clip: true });
 const totalColumn = write => ({ label: 'Total', value: rowTotal, format: totalFormat(write) });
 
 const SHARE_TIP = 'Row cost divided by the total cost in the selection';
@@ -137,7 +142,7 @@ const shareColumns = (pivot, grid) => pivot.metric === 'cost' ? [shareColumn(sum
 
 function tableColumns(pivot, grid, labels) {
   const write = writerOf(pivot.metric);
-  return [headColumn(pivot, labels), ...shownColumns(grid).map(valueColumn(write)), totalColumn(write), ...shareColumns(pivot, grid)];
+  return [headColumn(pivot, labels), totalColumn(write), ...shareColumns(pivot, grid), ...shownColumns(grid).map(valueColumn(write))];
 }
 
 const sortedRows = (grid, columns, ctx) => sortRows(grid.rows, columns, ctx.state.sorts?.pivot);
@@ -193,18 +198,22 @@ function controls(pivot) {
     selectTag('cols', 'Columns', columnsFor(pivot.metric, pivot.rows).map(dimensionChoice), pivot.cols),
     selectTag('bucket', 'Time bucket', BUCKETS, pivot.bucket, pivot.cols !== TIME)
   ];
-  return `<div class="lineup">${selects.join('')}<button data-action="export">Export CSV</button></div>`;
+  return `<div class="lineup pivot-controls">${selects.join('')}<button data-action="export">Export CSV</button></div>`;
 }
 
-const plotButton = current => ([id, label]) => `<button data-action="plot" data-value="${id}" aria-pressed="${id === current}">${esc(label)}</button>`;
-const plotButtons = pivot => `<div class="lineup" role="group" aria-label="Plot mode">${PLOTS.map(plotButton(pivot.plot)).join('')}</div>`;
+const LINES_TIP = 'Lines need Columns = Time bucket';
+const plotLock = (id, pivot) => id === 'lines' && !linesAllowed(pivot) ? ` disabled title="${LINES_TIP}"` : '';
+const plotButton = pivot => ([id, label]) =>
+  `<button data-action="plot" data-value="${id}" aria-pressed="${id === pivot.plot}"${plotLock(id, pivot)}>${esc(label)}</button>`;
+const plotButtons = pivot => `<div class="segmented" role="group" aria-label="Plot mode">${PLOTS.map(plotButton(pivot)).join('')}</div>`;
 
 const metricLabel = metric => METRICS.find(([id]) => id === metric)[1];
 const columnsText = pivot => pivot.cols === TIME ? `time bucket ${BUCKETS.find(([id]) => id === pivot.bucket)[1]}` : title(pivot.cols);
 const resultNote = pivot => `${metricLabel(pivot.metric)} by ${title(pivot.rows)} and ${columnsText(pivot)} · UTC`;
 
-const section = (name, content, extra = '', note = '') =>
-  `<section class="card"><div class="section-head"><div><h2>${esc(name)}</h2>${note ? `<p>${esc(note)}</p>` : ''}</div>${extra}</div>${content}</section>`;
+const toolbar = pivot => `<div class="pivot-toolbar">${controls(pivot)}${plotButtons(pivot)}</div>`;
+const pivotCard = view =>
+  `<section class="card pivot-card" aria-label="Pivot">${toolbar(view.pivot)}<p class="note pivot-note">${esc(resultNote(view.pivot))}</p>${plotOutput(view)}</section>`;
 
 const HEAD = { title: 'Explore', intro: 'Build a pivot across the selected telemetry. Click a row, bar or cell to filter by it.' };
 const heading = ctx => pageHeading(HEAD.title, HEAD.intro, rangeLabel(timeWindow(ctx.state, Date.now())));
@@ -215,9 +224,7 @@ const viewOf = (data, ctx) => {
 };
 
 function render(data, ctx) {
-  const view = viewOf(data, ctx);
-  const results = section('Results', plotOutput(view), plotButtons(view.pivot), resultNote(view.pivot));
-  return `${heading(ctx)}<div class="stack">${section('Pivot builder', controls(view.pivot))}${results}</div>`;
+  return `${heading(ctx)}<div class="stack">${pivotCard(viewOf(data, ctx))}</div>`;
 }
 
 const LINE_BREAK = /[",\r\n]/;

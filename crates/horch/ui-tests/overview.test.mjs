@@ -198,13 +198,29 @@ test('a pool gauge shows the worst unscoped window and names the scoped window',
   const claude = between(renderWith(NORMAL_DATA), 'data-value="claude"', 'class="gauge-row"');
   assert.match(renderWith(NORMAL_DATA), /claude · 50% used/);
   assert.match(claude, /7d · /);
-  assert.match(claude, /7d fable 3%/);
+  assert.match(claude, /fable 7d 3%/);
 });
 
 test('a pool forecast reports the run-out time from the pace', () => {
   const html = renderWith(NORMAL_DATA);
   const claude = between(html, 'data-value="claude"', 'class="gauge-row"');
-  assert.match(claude, /7d · 0\.58× · Within limit to reset · resets Dec 2 18:00Z/);
+  assert.match(claude, />7d · 0\.58× · Within limit to reset<\/div>/);
+});
+
+const noteTip = match => match[1];
+const noteText = match => match[2];
+const noteLines = markup => [...markup.matchAll(/<div class="note pool-note" data-tip="([^"]*)">([^<]*)<\/div>/g)];
+
+test('a pool note puts the reset and the scoped window on a 2nd line with the full text in the tooltip', () => {
+  const lines = noteLines(between(renderWith(NORMAL_DATA), 'data-value="claude"', 'class="gauge-row"'));
+  assert.deepEqual(lines.map(noteText), ['7d · 0.58× · Within limit to reset', 'resets Dec 2 18:00Z · fable 7d 3%']);
+  assert.deepEqual(lines.map(noteTip), lines.map(noteText));
+});
+
+test('the KPI strip comes directly after the heading and before the hero row', () => {
+  const stack = renderWith(NORMAL_DATA).split('<div class="stack">')[1];
+  assert.ok(stack.startsWith('<div class="card stats">'));
+  assert.ok(stack.indexOf('class="hero-layout"') > stack.indexOf('class="stat"'));
 });
 
 test('an overridden pool shows the manual state and a manual pill', () => {
@@ -269,7 +285,7 @@ test('a pool with only scoped windows shows an empty gauge and its worst scoped 
   const scopedOnly = { google: { state: 'ok', reason: 'scoped only', windows: [window('7d', 10080, 0.1, { scope_model: 'gemini' }), window('5h', 300, 0.4, { scope_model: 'argon' })] } };
   const html = renderWith(NORMAL_DATA, {}, snapshotBody({ pools: scopedOnly }));
   assert.match(html, /google · No quota signal/);
-  assert.match(html, /class="note">5h argon 40%</);
+  assert.match(html, />argon 5h 40%</);
 });
 
 test('a pool that fills before its reset reports the run-out time', () => {
@@ -489,7 +505,7 @@ const SCOPED_ONLY = {
 };
 const googleRow = () => between(renderWith(NORMAL_DATA, {}, snapshotBody({ pools: { google: SCOPED_ONLY } })), 'data-value="google"', '</div></div>');
 
-test('a pool with only scoped windows names its worst scoped window', () => assert.match(googleRow(), /7d gemini 10%/));
+test('a pool with only scoped windows names its worst scoped window', () => assert.match(googleRow(), /gemini 7d 10%/));
 
 test('a pool with only scoped windows never prints an epoch reset', () => assert.doesNotMatch(googleRow(), /1970/));
 
