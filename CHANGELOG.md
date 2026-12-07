@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v0.7.2 - 2026-12-07
+
 - hark checks its Python packages only when it runs. A gap prints 1 line,
   `hark-deps-missing: <what> in <python>. Fix: <command>`, and exits 3; hark
   installs nothing. The gate checks the hark test packages only when hark
