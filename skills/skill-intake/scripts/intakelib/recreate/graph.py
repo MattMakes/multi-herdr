@@ -520,10 +520,10 @@ def _component_reach(component: list[str], file_edges: dict[str, set[str]], owne
 
 
 def _owned_reach(file_edges: dict[str, set[str]], owners: dict[str, set[str]]) -> dict[str, set[str]]:
-    free = sorted(p for p in file_edges if not owners[p])
-    free_edges = {p: file_edges[p] & set(free) for p in free}
+    free = frozenset(p for p in file_edges if not owners[p])
+    free_edges = {p: file_edges[p] & free for p in free}
     reach: dict[str, set[str]] = {}
-    for component in reversed(_components(free, free_edges)):
+    for component in reversed(_components(sorted(free), free_edges)):
         found = _component_reach(component, file_edges, owners, reach)
         reach.update(dict.fromkeys(component, found))
     return reach
