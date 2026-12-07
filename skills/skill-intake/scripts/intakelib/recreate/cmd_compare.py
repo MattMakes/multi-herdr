@@ -29,16 +29,19 @@ def _write_selection(path: Path, packet: dict) -> None:
         raise TaskError(f"cannot write {path}: {e.strerror}") from None
 
 
+def _emit_selection(path: Path, outside: dict, report: dict) -> None:
+    packet = compare.selection(outside, report)
+    _write_selection(path, packet)
+    print(f"recreate compare: selection: {len(packet['capabilities'])} pending in {path}", file=sys.stderr)
+
+
 def run(args) -> int:
     outside = compare.load_list(Path(args.outside))
     inside = compare.load_list(Path(args.inside))
     mapping = compare.load_map(Path(args.map)) if args.map else {}
     report = compare.compare(outside, inside, mapping)
     if args.out_selection:
-        path = Path(args.out_selection)
-        packet = compare.selection(outside, report)
-        _write_selection(path, packet)
-        print(f"recreate compare: selection: {len(packet['capabilities'])} pending in {path}", file=sys.stderr)
+        _emit_selection(Path(args.out_selection), outside, report)
     print(json.dumps(report, indent=2, sort_keys=True))
     print(f"recreate compare: {compare.summary(report)}", file=sys.stderr)
     return 0

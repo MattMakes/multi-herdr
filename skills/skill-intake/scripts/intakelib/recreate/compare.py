@@ -25,17 +25,19 @@ def _read(path: Path):
         raise TaskError(f"{path} is not JSON: {e}") from None
 
 
+def _require_unique(path: Path, caps: list[dict]) -> None:
+    ids = [c["capability_id"] for c in caps]
+    twice = sorted({cid for cid in ids if ids.count(cid) > 1})
+    if twice:
+        raise TaskError(f"{path} lists capability_id {twice[0]!r} more than once")
+
+
 def load_list(path: Path) -> dict:
     doc = _read(path)
     errors = schema.validate(doc, state.load_schema(LIST_KIND))
     if errors:
         raise TaskError(f"{path} fails {LIST_KIND}.schema.json: {'; '.join(errors[:5])}")
-    seen: set[str] = set()
-    for cap in doc["capabilities"]:
-        cid = cap["capability_id"]
-        if cid in seen:
-            raise TaskError(f"{path} lists capability_id {cid!r} more than once")
-        seen.add(cid)
+    _require_unique(path, doc["capabilities"])
     return doc
 
 
@@ -60,32 +62,34 @@ def _rules(cap: dict) -> dict[str, str]:
     return out
 
 
-def _status(outside: dict, inside: dict, added: list[str], removed: list[str]) -> str:
-    if not outside["behaviors"] or not inside["behaviors"]:
+def _status(outside: dict, inside: dict, differs: bool) -> str:
+    if not (outside["behaviors"] and inside["behaviors"]):
         return UNKNOWN
-    if added or removed:
+    if differs:
         return CHANGED
-    if outside["unknowns"] or inside["unknowns"]:
-        return UNKNOWN
-    return UNCHANGED
+    return UNKNOWN if outside["unknowns"] or inside["unknowns"] else UNCHANGED
 
 
-def _match(outside: dict, inside: dict) -> dict:
+def _diff(outside: dict, inside: dict) -> tuple[list[str], list[str]]:
     ours, theirs = _rules(outside), _rules(inside)
     added = sorted(text for key, text in ours.items() if key not in theirs)
     removed = sorted(text for key, text in theirs.items() if key not in ours)
+    return added, removed
+
+
+def _match(outside: dict, inside: dict) -> dict:
+    added, removed = _diff(outside, inside)
     return {
         "outside_id": outside["capability_id"],
         "inside_id": inside["capability_id"],
         "title": outside["title"],
-        "status": _status(outside, inside, added, removed),
+        "status": _status(outside, inside, bool(added or removed)),
         "behaviors_added": added,
         "behaviors_removed": removed,
     }
 
 
-def _targets(outside: list[dict], mapping: dict[str, str]) -> dict[str, str]:
-    targets: dict[str, str] = {}
+def _targets(outside: list[dict], mapping: dict[str, str]) -> list[str]:
     owner: dict[str, str] = {}
     for cap in outside:
         cid = cap["capability_id"]
@@ -93,8 +97,7 @@ def _targets(outside: list[dict], mapping: dict[str, str]) -> dict[str, str]:
         if target in owner:
             raise TaskError(f"outside capabilities {owner[target]!r} and {cid!r} both match internal {target!r}")
         owner[target] = cid
-        targets[cid] = target
-    return targets
+    return list(owner)
 
 
 def _side(doc: dict) -> dict:
@@ -107,35 +110,42 @@ def _single(cap: dict) -> dict:
     return {"capability_id": cap["capability_id"], "title": cap["title"]}
 
 
-def compare(outside_doc: dict, inside_doc: dict, mapping: dict[str, str]) -> dict:
-    outside = sorted(outside_doc["capabilities"], key=lambda c: c["capability_id"])
-    inside = {c["capability_id"]: c for c in inside_doc["capabilities"]}
-    targets = _targets(outside, mapping)
-    in_both = [_match(c, inside[targets[c["capability_id"]]]) for c in outside if targets[c["capability_id"]] in inside]
-    matched = {m["inside_id"] for m in in_both}
+def _counts(report: dict) -> dict:
+    statuses = [m["status"] for m in report["in_both"]]
+    counts = {group: len(report[group]) for group in ("only_outside", "only_inside", "in_both")}
+    counts.update({status: statuses.count(status) for status in (UNCHANGED, CHANGED, UNKNOWN)})
+    return counts
+
+
+def _unused(mapping: dict[str, str], outside: list[dict]) -> list[dict]:
     outside_ids = {c["capability_id"] for c in outside}
-    report = {
-        "schema_version": 1,
-        "outside": _side(outside_doc),
-        "inside": _side(inside_doc),
-        "only_outside": [_single(c) for c in outside if targets[c["capability_id"]] not in inside],
-        "only_inside": [_single(inside[k]) for k in sorted(inside) if k not in matched],
-        "in_both": in_both,
-        "unused_mappings": [{"outside_id": k, "inside_id": mapping[k]} for k in sorted(mapping) if k not in outside_ids],
-    }
-    statuses = [m["status"] for m in in_both]
-    report["counts"] = {
-        "only_outside": len(report["only_outside"]),
-        "only_inside": len(report["only_inside"]),
-        "in_both": len(in_both),
-        "unchanged": statuses.count(UNCHANGED),
-        "changed": statuses.count(CHANGED),
-        "unknown_coverage": statuses.count(UNKNOWN),
-    }
+    return [{"outside_id": k, "inside_id": mapping[k]} for k in sorted(mapping) if k not in outside_ids]
+
+
+def _checked(report: dict) -> dict:
     errors = schema.validate(report, state.load_schema(REPORT_KIND))
     if errors:
         raise AssertionError(f"compare built a report that fails {REPORT_KIND}.schema.json: {'; '.join(errors[:5])}")
     return report
+
+
+def compare(outside_doc: dict, inside_doc: dict, mapping: dict[str, str]) -> dict:
+    outside = sorted(outside_doc["capabilities"], key=lambda c: c["capability_id"])
+    inside = {c["capability_id"]: c for c in inside_doc["capabilities"]}
+    pairs = [(c, inside.get(t)) for c, t in zip(outside, _targets(outside, mapping))]
+    in_both = [_match(o, i) for o, i in pairs if i is not None]
+    matched = {m["inside_id"] for m in in_both}
+    report = {
+        "schema_version": 1,
+        "outside": _side(outside_doc),
+        "inside": _side(inside_doc),
+        "only_outside": [_single(o) for o, i in pairs if i is None],
+        "only_inside": [_single(inside[k]) for k in sorted(inside) if k not in matched],
+        "in_both": in_both,
+        "unused_mappings": _unused(mapping, outside),
+    }
+    report["counts"] = _counts(report)
+    return _checked(report)
 
 
 def selection(outside_doc: dict, report: dict) -> dict:
