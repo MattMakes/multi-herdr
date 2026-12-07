@@ -58,11 +58,36 @@
     },
     "asset_manifest": {"type": "string", "minLength": 1},
     "unknowns": {"type": "array", "items": {"type": "string", "minLength": 1}},
-    "capabilities": {"type": "array", "items": {"$ref": "#/$defs/capability"}}
+    "capabilities": {"type": "array", "items": {"$ref": "#/$defs/capability"}},
+    "curation": {"type": "array", "items": {"$ref": "#/$defs/curation_entry"}}
   },
   "$defs": {
     "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"},
     "text": {"type": "string", "minLength": 1},
+    "kind": {"enum": ["feature", "entry", "support", "tooling", "docs"]},
+    "placement": {
+      "type": "object",
+      "required": ["path", "rule"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {"$ref": "#/$defs/text"},
+        "rule": {"enum": ["folder", "file", "layer", "entry", "curate"]},
+        "layer": {"$ref": "#/$defs/id"}
+      }
+    },
+    "curation_entry": {
+      "type": "object",
+      "required": ["op", "capability_id", "by", "at", "detail"],
+      "additionalProperties": false,
+      "properties": {
+        "op": {"enum": ["merge", "split", "rename", "drop", "set"]},
+        "capability_id": {"$ref": "#/$defs/id"},
+        "by": {"$ref": "#/$defs/text"},
+        "at": {"type": "string", "format": "date-time"},
+        "detail": {"$ref": "#/$defs/text"},
+        "reason": {"$ref": "#/$defs/text"}
+      }
+    },
     "capability": {
       "type": "object",
       "required": ["capability_id", "title", "summary", "behaviors", "acceptance_criteria", "depends_on",
@@ -79,7 +104,10 @@
         "unknowns": {"type": "array", "items": {"$ref": "#/$defs/text"}},
         "asset_slots": {"type": "array", "items": {"$ref": "#/$defs/text"}},
         "wave": {"type": "integer", "minimum": 0},
-        "decision": {"enum": ["pending", "build", "later", "never"]}
+        "decision": {"enum": ["pending", "build", "later", "never"]},
+        "decision_source": {"enum": ["default", "operator"]},
+        "kind": {"$ref": "#/$defs/kind"},
+        "placements": {"type": "array", "items": {"$ref": "#/$defs/placement"}}
       }
     }
   }

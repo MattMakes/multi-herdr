@@ -587,14 +587,22 @@ def _edge_row(pair: tuple[str, str], edge: dict) -> dict:
     return {"from": pair[0], "to": pair[1], "kinds": sorted(edge["kinds"]), "via": _pairs(sorted(edge["via"]))}
 
 
-def _units(capabilities: list[dict], file_edges: dict[str, set[str]]) -> dict:
+def _test_only(edge: dict, tests: frozenset) -> bool:
+    return edge["kinds"] == {"import"} and all(src in tests for src, _ in edge["via"])
+
+
+def _rows(edges: dict, test_only: bool, tests: frozenset) -> list[dict]:
+    return [_edge_row(pair, e) for pair, e in sorted(edges.items()) if _test_only(e, tests) == test_only]
+
+
+def _units(capabilities: list[dict], file_edges: dict[str, set[str]], tests: frozenset) -> dict:
     ids = sorted({c["capability_id"] for c in capabilities})
     owners = _owners(capabilities, sorted(file_edges))
     edges = _unit_edges(capabilities, owners, file_edges)
-    layer = layers(ids, _adjacency(edges))
+    layer = layers(ids, _adjacency({pair: e for pair, e in edges.items() if not _test_only(e, tests)}))
     files = _files_by_owner(owners)
-    return {"nodes": [_unit_node(c, layer, files) for c in ids],
-            "edges": [_edge_row(pair, e) for pair, e in sorted(edges.items())],
+    return {"nodes": [_unit_node(c, layer, files) for c in ids], "edges": _rows(edges, False, tests),
+            "test_only_edges": _rows(edges, True, tests),
             "cycles": layer["cycles"], "breaks": layer["breaks"], "waves": layer["waves"]}
 
 
@@ -636,7 +644,7 @@ def _file_graph(root: Path, files: list[dict]) -> FileGraph:
 
 def analyze(root: Path, files: list[dict], capabilities: list[dict]) -> dict:
     fg = _file_graph(root, files)
-    units = _units(capabilities, fg.edges)
+    units = _units(capabilities, fg.edges, frozenset(f["path"] for f in files if f["role"] == "test"))
     section = _file_section(fg)
     return {"schema_version": 1, "summary": _summary(fg, len(section["cycles"]), units), "files": section,
             "units": units}

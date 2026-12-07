@@ -712,3 +712,68 @@ def scan(language: str, text: str) -> Scan:
     toks = _tokens(language, text)
     refs_of, keyword, sep = SCANNERS[language]
     return Scan(_refs(toks, refs_of), _declared(toks, keyword, sep) if keyword else None)
+
+
+SCRIPT_LANGUAGES = frozenset(("javascript", "typescript"))
+EXPORT_KINDS = frozenset(("const", "let", "var", "function", "class"))
+EXPORT_SKIP = frozenset(("default", "async", "declare", "abstract"))
+COMMAND_CALLS = frozenset(("command", "add_parser", "subcommand"))
+SUBCOMMAND = re.compile(r"^[A-Za-z][\w:-]{0,63}$")
+
+
+def _clause_tails(clauses) -> list[str]:
+    tails: list[str] = []
+    last = None
+    for tok in clauses:
+        if tok[1] == ",":
+            tails += [last] if last else []
+            last = None
+        elif tok[0] == "w":
+            last = tok[1]
+    return tails + ([last] if last else [])
+
+
+def _export_name(toks: list[Token], i: int) -> list[str]:
+    j = i + 1
+    while _val(toks, j) in EXPORT_SKIP:
+        j += 1
+    if _val(toks, j) not in EXPORT_KINDS:
+        return []
+    j += 1 + (_val(toks, j + 1) == "*")
+    return [toks[j][1]] if _kind(toks, j) == "w" else []
+
+
+def _exported(toks: list[Token], i: int) -> list[str]:
+    if not (_word(toks, i, "export") and _free_word(toks, i)):
+        return []
+    if _val(toks, i + 1) == "{":
+        return _clause_tails(_until(toks, i + 2, ("}",)))
+    return _export_name(toks, i)
+
+
+def exports(language: str, text: str) -> list[str]:
+    if language not in SCRIPT_LANGUAGES:
+        return []
+    toks = _tokens(language, text)
+    return sorted({name for i in range(len(toks)) for name in _exported(toks, i)})
+
+
+def _command_word(toks: list[Token], i: int) -> str | None:
+    if toks[i][0] != "w":
+        return None
+    if toks[i][1] in COMMAND_CALLS and _val(toks, i + 1) == "(":
+        return _string_after(toks, i + 1)
+    return toks[i + 1][1] if toks[i][1] == "case" and _kind(toks, i + 1) == "s" else None
+
+
+def _command_name(raw: str | None) -> str | None:
+    head = raw.split()[0] if raw and raw.split() else ""
+    return head if SUBCOMMAND.match(head) else None
+
+
+def subcommands(language: str, text: str) -> list[str]:
+    if language not in LANGUAGES:
+        return []
+    toks = _tokens(language, text)
+    names = (_command_name(_command_word(toks, i)) for i in range(len(toks)))
+    return sorted({n for n in names if n})

@@ -15,6 +15,7 @@ OUTPUT = "capabilities.json"
 def add_arguments(p) -> None:
     p.add_argument("--task", required=True, help="the task_dir that recreate acquire printed")
     p.add_argument("--max-read-bytes", type=int, default=acquire_app.READ_CAP)
+    p.add_argument("--json", action="store_true", help="print the full capability list, not the summary")
 
 
 def _load(task_dir: str) -> task.Task:
@@ -36,10 +37,11 @@ def _summary(t: task.Task, result: dict) -> str:
             f"{len(result['unknowns'])} global unknowns, every decision pending; wrote {t.c / OUTPUT}")
 
 
-def _publish(t: task.Task, result: dict) -> int:
+def _publish(t: task.Task, result: dict, full: bool) -> int:
     task.set_phase(t, "capabilities")
     print(_summary(t, result), file=sys.stderr)
-    print(json.dumps(result, indent=2, sort_keys=True))
+    brief = capabilities.brief(capabilities.summary(t.c / OUTPUT, result))
+    print(json.dumps(result, indent=2, sort_keys=True) if full else brief)
     return 0
 
 
@@ -51,4 +53,4 @@ def run(args) -> int:
     except state.SchemaFailure as e:
         print(f"recreate capabilities: internal error: {e}", file=sys.stderr)
         return 1
-    return _publish(t, result)
+    return _publish(t, result, args.json)

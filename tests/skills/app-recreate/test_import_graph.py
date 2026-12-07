@@ -162,7 +162,7 @@ class ImportGraphTest(RecreateTestCase):
         return c
 
     def graph(self, c: Path) -> tuple[dict, str]:
-        r = self.run_recreate("graph", "--task", str(c))
+        r = self.run_recreate("graph", "--task", str(c), "--json")
         self.assertEqual(r.returncode, 0, r.stderr)
         doc = json.loads(r.stdout)
         self.assertEqual(self.schema_errors(doc, "import-graph"), [])

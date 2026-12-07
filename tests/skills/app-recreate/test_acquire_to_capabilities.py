@@ -122,7 +122,7 @@ class AcquireToCapabilitiesTest(RecreateTestCase):
         self.assertIn("check_password", prints["identifiers"])
         self.assertTrue(prints["shingles"])
 
-        r = self.run_recreate("capabilities", "--task", str(c))
+        r = self.run_recreate("capabilities", "--task", str(c), "--json")
         self.assertEqual(r.returncode, 0, r.stderr)
         caps = json.loads(r.stdout)
         self.assertEqual(json.loads((c / "capabilities.json").read_text()), caps)
@@ -152,7 +152,7 @@ class AcquireToCapabilitiesTest(RecreateTestCase):
         self.assertNotIn("vendor/", flat)
         self.assertNotIn("dist/", flat)
 
-        again = self.run_recreate("capabilities", "--task", str(c))
+        again = self.run_recreate("capabilities", "--task", str(c), "--json")
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertEqual(again.stdout, r.stdout)
 
