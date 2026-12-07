@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from base import RECREATE, RecreateTestCase
+from base import APP_SKILL, RECREATE, RecreateTestCase
 from intakelib import index
 from intakelib.recreate import state
 
@@ -23,6 +23,9 @@ CART, STOCK, RECEIPT = "cart-totals", "stock-alerts", "receipt-print"
 DEPENDS = {CART: [], STOCK: [], RECEIPT: [CART]}
 WAVE = {CART: 1, STOCK: 1, RECEIPT: 2}
 DECISIONS = {CART: "build", STOCK: "build", RECEIPT: "build", "export-csv": "later"}
+ROLE_FILES = APP_SKILL / "roles"
+SLOT = "image/assets/logo.png"
+SLOT_CLEAN = "image-" + hashlib.sha256(SLOT.encode()).hexdigest()[:10]
 FAKE_HORCH = """#!/bin/sh
 echo "$*" >> "$FAKE_HORCH_LOG"
 if [ -n "$FAKE_HORCH_DELAY" ]; then sleep "$FAKE_HORCH_DELAY"; fi
@@ -321,10 +324,29 @@ class BriefTest(ParallelRolesTest):
         self.ready_for_writers()
         start = self.spawn("writer", "--unit", RECEIPT)
         text = Path(start["brief"]).read_text(encoding="utf-8")
-        named = [w for w in text.split() if w.startswith("/")]
+        named = [w for w in text.split() if w.startswith("/") and w != str(ROLE_FILES / "writer.md")]
         self.assertTrue(named)
         self.assertTrue(all(w.startswith(str(self.k)) for w in named), named)
         self.assertIn(str(self.k / "units" / CART / "out"), text)
+
+    def test_each_brief_names_its_app_recreate_role_file(self) -> None:
+        self.ready_for_writers()
+        starts = [self.spawn("observer", "--run-id", "smoke"), self.spawn("writer", "--unit", CART),
+                  self.spawn("reviewer", "--unit", STOCK)]
+        for start in starts:
+            text = Path(start["brief"]).read_text(encoding="utf-8")
+            self.assertIn(f"- Role file: {ROLE_FILES / (start['role'] + '.md')}\n", text)
+
+    def test_analyst_brief_maps_each_asset_slot_to_its_clean_id(self) -> None:
+        assets = [{"slot_id": SLOT, "kind": "image", "path": "assets/logo.png", "bytes": 10, "sha256": None,
+                   "constraints": {"format": "png", "width": 64, "height": 64}}]
+        write(self.c / "asset-manifest.json", {"task_id": self.task.id, "assets": assets})
+        start = self.spawn("analyst", "--unit", CART)
+        text = Path(start["brief"]).read_text(encoding="utf-8")
+        self.assertIn(f'- "{SLOT}" -> {SLOT_CLEAN}\n', text)
+        self.assertIn(f"- {self.c / 'asset-slots.json'}\n", text)
+        slots = json.loads((self.c / "asset-slots.json").read_text(encoding="utf-8"))["slots"]
+        self.assertEqual(slots, {SLOT_CLEAN: SLOT})
 
     def test_leaking_clean_brief_exits_9_without_writing(self) -> None:
         self.approve({**DECISIONS, "widgetforge": "build", "ledger2024": "build"})

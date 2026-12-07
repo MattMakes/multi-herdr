@@ -68,8 +68,11 @@ def _allowed(change: str, path: str, sets: tuple[str, ...]) -> bool:
     return matches_any(path, sets) or matches_any(path, CONTROLLER) or added
 
 
-def outside(task: Task, worker: dict, siblings: list[dict], before: dict, after: dict) -> list[tuple[str, str]]:
-    sets = write_set(task, worker) + tuple(p for s in siblings for p in write_set(task, s))
+def scoped_sets(task: Task, worker: dict, siblings: list[dict]) -> tuple[str, ...]:
+    return write_set(task, worker) + tuple(p for s in siblings for p in write_set(task, s))
+
+
+def outside(sets: tuple[str, ...], before: dict, after: dict) -> list[tuple[str, str]]:
     return [(c, p) for c, p in domain.changes(before, after) if not _allowed(c, p, sets)]
 
 
@@ -100,13 +103,18 @@ def _record(folder: Path, worker: dict, found: list[tuple[str, str]], what: str)
     return incident
 
 
+def _buckets(task: Task, worker: dict, found: list[tuple[str, str]]) -> list[tuple[Path, list, str]]:
+    unit_found, task_found = split(worker, found)
+    unit = worker.get("unit") or ""
+    return [(task.c / "units" / unit / "incidents", unit_found, f"outside the write set of unit {unit}"),
+            (task.c / "contaminated" / "incidents", task_found, f"outside the write set of the {worker['role']}")]
+
+
 def check(task: Task, worker: dict, siblings: list[dict], before: dict, after: dict) -> list[dict]:
-    unit_found, task_found = split(worker, outside(task, worker, siblings, before, after))
-    incidents = []
-    if unit_found:
-        folder = task.c / "units" / worker["unit"] / "incidents"
-        incidents.append(_record(folder, worker, unit_found, f"outside the write set of unit {worker['unit']}"))
-    if task_found:
-        folder = task.c / "contaminated" / "incidents"
-        incidents.append(_record(folder, worker, task_found, f"outside the write set of the {worker['role']}"))
-    return incidents
+    found = outside(scoped_sets(task, worker, siblings), before, after)
+    return [_record(folder, worker, part, what) for folder, part, what in _buckets(task, worker, found) if part]
+
+
+def missing_snapshot(task: Task, worker: dict) -> dict:
+    found = [("missing", f"C/snapshots/{worker['id']}.json")]
+    return _record(task.c / "contaminated" / "incidents", worker, found, "of the controller snapshot")

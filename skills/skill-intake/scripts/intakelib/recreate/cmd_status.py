@@ -11,20 +11,20 @@ HELP = "print the unit states, the dependency waves, the active role workers and
 MAX_REVIEWS = 3
 STOP_STATES = ("failed", "blocked", "incident")
 GATE_STATES = {app_triage.AWAITING: "awaiting", gate1.STOPPED: "stopped"}
+NO_UNITS = {"contract": None, "waves": [], "units": []}
 
 
 def add_arguments(p) -> None:
     p.add_argument("--task", required=True, help="the task's contaminated side root (acquire prints it)")
 
 
-def action(t: Task, step: str, unit: str | None, wave: int | None, argv: list[str],
-           actor: str = "controller") -> dict:
+def action(step: str, unit: str | None, wave: int | None, argv: list[str], actor: str = "controller") -> dict:
     return {"actor": actor, "step": step, "unit": unit, "wave": wave, "argv": ["recreate", *argv]}
 
 
 def spawn_action(t: Task, role: str, unit: str | None, wave: int | None) -> dict:
     flags = ["--unit", unit] if unit else []
-    return action(t, f"spawn-{role}", unit, wave, ["spawn", role, "--task", str(t.c), *flags])
+    return action(f"spawn-{role}", unit, wave, ["spawn", role, "--task", str(t.c), *flags])
 
 
 @dataclass
@@ -55,38 +55,58 @@ def _draft(t: Task, unit: str) -> bytes | None:
         return None
 
 
+def _file_sha(path: Path, folder: Path) -> str | None:
+    try:
+        return app_roles.sha256(app_roles.read_plain(path, folder))
+    except app_scan.ArtifactError:
+        return None
+
+
 def _rejected(t: Task) -> set[str]:
     folder = t.d / "quarantine-cr"
-    found = set()
-    for path in sorted(folder.iterdir()) if folder.is_dir() and not folder.is_symlink() else []:
-        try:
-            found.add(app_roles.sha256(app_roles.read_plain(path, folder)))
-        except app_scan.ArtifactError:
-            continue
-    return found
+    paths = sorted(folder.iterdir()) if folder.is_dir() and not folder.is_symlink() else []
+    return {sha for sha in (_file_sha(p, folder) for p in paths) if sha}
+
+
+def _review_status(draft: bytes) -> str | None:
+    try:
+        spec = app_scan.parse_json(draft, "spec.json")
+    except app_scan.ArtifactError:
+        return None
+    review = spec.get("review") if isinstance(spec, dict) else None
+    return review.get("status") if isinstance(review, dict) else None
 
 
 def _approved(board: Board, draft: bytes | None) -> bool:
     if draft is None or app_roles.sha256(draft) in board.rejected:
         return False
-    try:
-        spec = app_scan.parse_json(draft, "spec.json")
-    except app_scan.ArtifactError:
-        return False
-    review = spec.get("review") if isinstance(spec, dict) else None
-    return isinstance(review, dict) and review.get("status") == "approved"
+    return _review_status(draft) == "approved"
+
+
+def _redraft(board: Board, unit: str) -> tuple[str, str | None]:
+    return "pending", "analyst"
+
+
+def _drafted(board: Board, unit: str) -> tuple[str, str | None]:
+    return ("drafted", "sanitizer") if _draft(board.t, unit) is not None else ("pending", "analyst")
+
+
+def _sanitize_again(board: Board, unit: str) -> tuple[str, str | None]:
+    return "drafted", "sanitizer"
+
+
+def _sanitized(board: Board, unit: str) -> tuple[str, str | None]:
+    return ("approved", "handoff") if _approved(board, _draft(board.t, unit)) else ("rejected", "analyst")
+
+
+DRAFT_STEPS = {("analyst", "done"): _drafted, ("analyst", "error"): _redraft,
+               ("sanitizer", "done"): _sanitized, ("sanitizer", "error"): _sanitize_again}
 
 
 def draft_stage(board: Board, unit: str) -> tuple[str, str | None]:
     last = board.last(unit, ("analyst", "sanitizer"))
-    if last is None or (last["role"] == "analyst" and last["state"] != "done"):
-        return "pending", "analyst"
-    draft = _draft(board.t, unit)
-    if last["role"] == "analyst":
-        return ("drafted", "sanitizer") if draft is not None else ("pending", "analyst")
-    if last["state"] != "done":
-        return "drafted", "sanitizer"
-    return ("approved", "handoff") if _approved(board, draft) else ("rejected", "analyst")
+    step = DRAFT_STEPS.get((last["role"], last["state"]), _redraft) if last else _redraft
+    return step(board, unit)
 
 
 def _deps_stage(board: Board, unit: str) -> tuple[str, str | None]:
@@ -96,6 +116,10 @@ def _deps_stage(board: Board, unit: str) -> tuple[str, str | None]:
     return ("handed-off", "writer") if all(s == "reviewed" for s in deps) else ("handed-off", None)
 
 
+def _written(board: Board, unit: str) -> tuple[str, str | None]:
+    return "written", "reviewer"
+
+
 def _review_stage(board: Board, unit: str) -> tuple[str, str | None]:
     review = app_roles.read_doc(board.t.k / "units" / unit / "review.json", board.t.k)
     if isinstance(review, dict) and review.get("verdict") == "pass":
@@ -103,15 +127,16 @@ def _review_stage(board: Board, unit: str) -> tuple[str, str | None]:
     return ("failed", None) if board.rounds(unit) >= MAX_REVIEWS else ("review-failed", "reviewer")
 
 
+CLEAN_STEPS = {("writer", "done"): _written, ("writer", "error"): _deps_stage,
+               ("reviewer", "done"): _review_stage, ("reviewer", "error"): _written}
+
+
 def clean_stage(board: Board, unit: str) -> tuple[str, str | None]:
     if board.contract != "recorded":
         return "handed-off", None
     last = board.last(unit, ("writer", "reviewer"))
-    if last is None or (last["role"] == "writer" and last["state"] != "done"):
-        return _deps_stage(board, unit)
-    if last["role"] == "writer" or last["state"] != "done":
-        return "written", "reviewer"
-    return _review_stage(board, unit)
+    step = CLEAN_STEPS.get((last["role"], last["state"]), _deps_stage) if last else _deps_stage
+    return step(board, unit)
 
 
 def _has_incident(t: Task, unit: str) -> bool:
@@ -132,8 +157,12 @@ def unit_action(board: Board, unit: str, step: str) -> dict:
     t, wave = board.t, board.plan["wave"][unit]
     if step == "handoff":
         draft = t.d / "drafts" / unit / "spec.json"
-        return action(t, "handoff", unit, wave, ["handoff", "--task", str(t.c), str(draft)])
+        return action("handoff", unit, wave, ["handoff", "--task", str(t.c), str(draft)])
     return spawn_action(t, step, unit, wave)
+
+
+def _row(board: Board, unit: str, state_: str) -> dict:
+    return {"unit": unit, "wave": board.plan["wave"][unit], "depends_on": board.plan["deps"][unit], "state": state_}
 
 
 def walk(board: Board) -> tuple[list[dict], list[dict]]:
@@ -141,22 +170,29 @@ def walk(board: Board) -> tuple[list[dict], list[dict]]:
     for unit in (u for wave in board.plan["waves"] for u in wave):
         state_, step = unit_stage(board, unit)
         board.states[unit] = state_
-        rows.append({"unit": unit, "wave": board.plan["wave"][unit], "depends_on": board.plan["deps"][unit],
-                     "state": state_})
+        rows.append(_row(board, unit, state_))
         steps += [unit_action(board, unit, step)] if step else []
     return rows, steps
 
 
-def contract_actions(board: Board) -> list[dict]:
-    t, units = board.t, board.plan["units"]
-    if board.contract == "recorded" or not units or not set(units) <= board.handed:
-        return []
-    if any(w["state"] == "running" for w in board.workers if w["role"] == "writer" and w.get("unit") is None):
-        return []
+def _contract_due(board: Board) -> bool:
+    units = board.plan["units"]
+    return board.contract != "recorded" and bool(units) and set(units) <= board.handed
+
+
+def _contract_busy(board: Board) -> bool:
+    return any(w["state"] == "running" for w in board.workers if w["role"] == "writer" and w.get("unit") is None)
+
+
+def _contract_step(board: Board) -> dict:
     last = board.last(None, ("writer",))
     if board.contract == "written" and (last is None or last["state"] == "done"):
-        return [action(t, "contract", None, None, ["contract", "--task", str(t.c)])]
-    return [spawn_action(t, "writer", None, None)]
+        return action("contract", None, None, ["contract", "--task", str(board.t.c)])
+    return spawn_action(board.t, "writer", None, None)
+
+
+def contract_actions(board: Board) -> list[dict]:
+    return [_contract_step(board)] if _contract_due(board) and not _contract_busy(board) else []
 
 
 def _consumed_plans(t: Task) -> set[str]:
@@ -165,14 +201,25 @@ def _consumed_plans(t: Task) -> set[str]:
     return {d["plan"] for d in docs if isinstance(d, dict) and isinstance(d.get("plan"), str)}
 
 
-def observer_actions(t: Task, workers: list[dict]) -> list[dict]:
+def _observed_runs(workers: list[dict]) -> list[str]:
     observers = [w for w in workers if w["role"] == "observer"]
     busy = {w["run_id"] for w in observers if w["state"] == "running"}
-    runs = sorted({w["run_id"] for w in observers if w["state"] == "done"} - busy)
+    return sorted({w["run_id"] for w in observers if w["state"] == "done"} - busy)
+
+
+def _plan_pending(t: Task, run: str, used: set[str]) -> bool:
+    plan = t.c / "runs" / f"{run}.json"
+    return plan.is_file() and not plan.is_symlink() and f"runs/{plan.name}" not in used
+
+
+def _observe_step(t: Task, run: str) -> dict:
+    plan = t.c / "runs" / f"{run}.json"
+    return action("observe-run", None, None, ["observe-run", "--task", str(t.c), "--plan", str(plan)], "operator")
+
+
+def observer_actions(t: Task, workers: list[dict]) -> list[dict]:
     used = _consumed_plans(t)
-    plans = [t.c / "runs" / f"{r}.json" for r in runs]
-    return [action(t, "observe-run", None, None, ["observe-run", "--task", str(t.c), "--plan", str(p)], "operator")
-            for p in plans if p.is_file() and not p.is_symlink() and f"runs/{p.name}" not in used]
+    return [_observe_step(t, run) for run in _observed_runs(workers) if _plan_pending(t, run, used)]
 
 
 def gate_state(t: Task) -> tuple[str, dict | None]:
@@ -185,7 +232,7 @@ def gate_state(t: Task) -> tuple[str, dict | None]:
 def gate_actions(t: Task, gate: str) -> list[dict]:
     if gate != "awaiting":
         return []
-    return [action(t, "gate1", None, None, ["gate1", "--task", str(t.c), "--decision", "<decision.json>"], "operator")]
+    return [action("gate1", None, None, ["gate1", "--task", str(t.c), "--decision", "<decision.json>"], "operator")]
 
 
 def _halting(path: Path, root: Path) -> bool:
@@ -205,7 +252,9 @@ def _active(w: dict) -> dict:
             "worker": w.get("worker")}
 
 
-def _unit_report(t: Task, decision: dict, workers: list[dict]) -> tuple[dict, list[dict]]:
+def _unit_report(t: Task, decision: dict | None, workers: list[dict]) -> tuple[dict, list[dict]]:
+    if decision is None:
+        return NO_UNITS, []
     plan = app_roles.plan(t, decision)
     contract = app_roles.contract_state(t, plan["units"])
     board = Board(t, plan, workers, app_roles.handed_off(t), contract, _rejected(t))
@@ -213,18 +262,18 @@ def _unit_report(t: Task, decision: dict, workers: list[dict]) -> tuple[dict, li
     return {"contract": contract, "waves": plan["waves"], "units": rows}, contract_actions(board) + steps
 
 
+def _assemble(t: Task, gate: str, workers: list[dict], units: dict, steps: list[dict]) -> dict:
+    stop = halted(t)
+    return {"task": str(t.c), "gate1": gate, "halted": stop, **units,
+            "active": [_active(w) for w in workers if w["state"] == "running"], "next": [] if stop else steps}
+
+
 def report(t: Task) -> dict:
     gate, decision = gate_state(t)
     workers = app_roles.workers(t)
-    out = {"task": str(t.c), "gate1": gate, "halted": halted(t), "contract": None, "waves": [], "units": [],
-           "active": [_active(w) for w in workers if w["state"] == "running"]}
-    steps = observer_actions(t, workers) + gate_actions(t, gate)
-    if decision is not None:
-        units, unit_steps = _unit_report(t, decision, workers)
-        out.update(units)
-        steps += unit_steps
-    out["next"] = [] if out["halted"] else steps
-    return out
+    units, steps = _unit_report(t, decision, workers)
+    steps = observer_actions(t, workers) + gate_actions(t, gate) + steps
+    return _assemble(t, gate, workers, units, steps)
 
 
 def run(args) -> int:

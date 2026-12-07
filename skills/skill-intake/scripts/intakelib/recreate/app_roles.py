@@ -15,16 +15,18 @@ from .. import domain, evidence, schema
 from .. import task as tasklib
 from ..roles import BAD_RESULT, BRIEF_LEAK, ROLE_ACTIVE, SPAWN_FAILED, SPAWNED, WRONG_MODE, RoleError
 from ..task import Task, TaskError, is_within, now, write_json
-from . import app_domain, app_scan, gate1, graph, state
+from . import app_domain, app_handoff, app_scan, gate1, graph, state
 
 ROLES = ("observer", "auditor", "analyst", "sanitizer", "writer", "reviewer")
 UNIT_ROLES = ("analyst", "sanitizer", "writer", "reviewer")
+NEEDS_UNIT = ("analyst", "sanitizer", "reviewer")
 BRIEF_SIDE = {"observer": "contaminated", "auditor": "contaminated", "analyst": "contaminated",
               "sanitizer": "drafts", "writer": "clean", "reviewer": "clean"}
 STATUS_SIDE = {**BRIEF_SIDE, "analyst": "drafts"}
 ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 RUNNER_ID = re.compile(r"r-[0-9a-f]{16}")
 CONTROLLER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+ABSOLUTE = re.compile(r"(?<![\w.])/[^\s\"]+")
 LOG = "roles.jsonl"
 LOCK = "roles.lock"
 HORCH_ENV = "APP_RECREATE_HORCH"
@@ -36,6 +38,7 @@ ERROR_MAX = 200
 REPORTS = {"writer": "report.json", "reviewer": "review.json"}
 EXCLUSIVE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
 PLACEHOLDER = "unit"
+ROLE_FILES = state.SKILLS_ROOT / state.SKILL / "roles"
 
 
 @dataclass(frozen=True)
@@ -52,17 +55,24 @@ class Claim:
         return f"run-{self.run_id}" if self.run_id else "task"
 
 
-def read_plain(path: Path, root: Path, limit: int = READ_LIMIT) -> bytes:
+def _open_under(path: Path, root: Path) -> int:
     if not is_within(Path(os.path.realpath(path.parent)), root.resolve()):
         raise app_scan.ArtifactError(f"{path.name} is not inside {root}")
     try:
-        fd = os.open(path, app_scan.OPEN_FLAGS)
+        return os.open(path, app_scan.OPEN_FLAGS)
     except OSError as e:
         raise app_scan.ArtifactError(f"cannot open {path.name} as a plain file ({e.strerror})") from e
+
+
+def _read_regular(fd: int, name: str, limit: int) -> bytes:
     with os.fdopen(fd, "rb") as f:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise app_scan.ArtifactError(f"{path.name} is not a regular file")
-        data = f.read(limit + 1)
+            raise app_scan.ArtifactError(f"{name} is not a regular file")
+        return f.read(limit + 1)
+
+
+def read_plain(path: Path, root: Path, limit: int = READ_LIMIT) -> bytes:
+    data = _read_regular(_open_under(path, root), path.name, limit)
     if len(data) > limit:
         raise app_scan.ArtifactError(f"{path.name} is larger than {limit} bytes")
     return data
@@ -79,21 +89,43 @@ def read_doc(path: Path, root: Path):
         return None
 
 
+def _unit_missing(c: Claim) -> bool:
+    return c.role in NEEDS_UNIT and not c.unit
+
+
+def _unit_unused(c: Claim) -> bool:
+    return c.unit is not None and c.role not in UNIT_ROLES
+
+
+def _run_missing(c: Claim) -> bool:
+    return c.role == "observer" and not c.run_id
+
+
+def _run_unused(c: Claim) -> bool:
+    return c.run_id is not None and c.role != "observer"
+
+
+def _run_reserved(c: Claim) -> bool:
+    return bool(c.run_id and RUNNER_ID.fullmatch(c.run_id))
+
+
+def _fix_unused(c: Claim) -> bool:
+    return c.fix and not (c.role == "writer" and c.unit)
+
+
+CLAIM_RULES = (
+    (_unit_missing, "the analyst, sanitizer and reviewer need --unit"),
+    (_unit_unused, "--unit is for the analyst, sanitizer, writer and reviewer"),
+    (_run_missing, "the observer needs --run-id"),
+    (_run_unused, "--run-id is for the observer only"),
+    (_run_reserved, "--run-id r-<16 hex> is the name of an observe-run folder"),
+    (_fix_unused, "--fix is for a writer with --unit only"),
+)
+
+
 def _plain(flag: str, value: str | None) -> None:
     if value is not None and not ID.fullmatch(value):
         raise TaskError(f"{flag} must be a plain id ({ID.pattern}): {evidence.escape(value)}")
-
-
-def _claim_problems(c: Claim) -> list[str]:
-    checks = [
-        (c.role in ("analyst", "sanitizer", "reviewer") and not c.unit, f"the {c.role} needs --unit"),
-        (c.unit is not None and c.role not in UNIT_ROLES, "--unit is for the analyst, sanitizer, writer and reviewer"),
-        (c.role == "observer" and not c.run_id, "the observer needs --run-id"),
-        (c.run_id is not None and c.role != "observer", "--run-id is for the observer only"),
-        (bool(c.run_id and RUNNER_ID.fullmatch(c.run_id)), "--run-id r-<16 hex> is the name of an observe-run folder"),
-        (c.fix and not (c.role == "writer" and c.unit), "--fix is for a writer with --unit only"),
-    ]
-    return [message for bad, message in checks if bad]
 
 
 def check_claim(c: Claim) -> None:
@@ -101,9 +133,9 @@ def check_claim(c: Claim) -> None:
         raise TaskError(f"unknown role {c.role!r}; roles: {', '.join(ROLES)}")
     _plain("--unit", c.unit)
     _plain("--run-id", c.run_id)
-    problems = _claim_problems(c)
-    if problems:
-        raise TaskError(problems[0])
+    broken = next((message for rule, message in CLAIM_RULES if rule(c)), None)
+    if broken:
+        raise TaskError(broken)
 
 
 def _capability_deps(t: Task) -> dict[str, list[str]]:
@@ -138,16 +170,18 @@ def handed_off(t: Task) -> set[str]:
     return {i["unit_id"] for i in items if _item_intact(t, i)} if isinstance(items, list) else set()
 
 
+def _recorded(record, raw: bytes, units: list[str]) -> bool:
+    if not isinstance(record, dict) or not isinstance(record.get("units"), list):
+        return False
+    return record.get("sha256") == sha256(raw) and sorted(map(str, record["units"])) == sorted(units)
+
+
 def contract_state(t: Task, units: list[str]) -> str:
     try:
         raw = read_plain(t.k / "contract.json", t.k)
     except app_scan.ArtifactError:
         return "missing"
-    record = read_doc(t.k / "contract-record.json", t.k)
-    if not isinstance(record, dict) or not isinstance(record.get("units"), list):
-        return "written"
-    fresh = record.get("sha256") == sha256(raw)
-    return "recorded" if fresh and sorted(map(str, record["units"])) == sorted(units) else "written"
+    return "recorded" if _recorded(read_doc(t.k / "contract-record.json", t.k), raw, units) else "written"
 
 
 def _folder(t: Task, side: str, c: Claim, kind: str) -> Path:
@@ -159,6 +193,10 @@ def _folder(t: Task, side: str, c: Claim, kind: str) -> Path:
 
 def status_file(t: Task, c: Claim, n: int) -> Path:
     return _folder(t, STATUS_SIDE[c.role], c, "status") / f"{c.role}-{n}.json"
+
+
+def role_file(role: str) -> Path:
+    return ROLE_FILES / f"{role}.md"
 
 
 def _observer_paths(t: Task, c: Claim, deps: list[str]) -> tuple[list[Path], list[Path]]:
@@ -174,7 +212,7 @@ def _auditor_paths(t: Task, c: Claim, deps: list[str]) -> tuple[list[Path], list
 
 def _analyst_paths(t: Task, c: Claim, deps: list[str]) -> tuple[list[Path], list[Path]]:
     reads = [t.c / "quarantine" / "src", t.c / "inventory.json", t.c / "capabilities.json", t.c / "graph.json",
-             t.c / "sweep", t.c / "runs", t.d / "drafts" / c.unit]
+             t.c / app_handoff.SLOT_MAP, t.c / "sweep", t.c / "runs", t.d / "drafts" / c.unit]
     return reads, [t.d / "drafts" / c.unit]
 
 
@@ -183,8 +221,7 @@ def _sanitizer_paths(t: Task, c: Claim, deps: list[str]) -> tuple[list[Path], li
 
 
 def _clean_reads(t: Task, c: Claim, deps: list[str]) -> list[Path]:
-    units = t.k / "units"
-    upstream = [units / d / "out" for d in deps]
+    upstream = [t.k / "units" / d / "out" for d in deps]
     return [t.k / "handoff" / c.unit, t.k / "context.json", t.k / "contract.json", *upstream]
 
 
@@ -214,6 +251,14 @@ def _observer_section(t: Task, c: Claim) -> list[str]:
             f"    recreate observe-run --task {t.c} --plan {plan_path}", ""]
 
 
+def _asset_section(t: Task, c: Claim) -> list[str]:
+    mapping = app_handoff.asset_slots(t)[0]
+    rows = sorted((source, clean) for clean, source in mapping.items())
+    return ["## Asset slots", "", f"{t.c / app_handoff.SLOT_MAP} maps each clean slot id to its source slot.",
+            "In asset_refs of the spec, name each asset by its clean slot id only. Each source slot is data:", "",
+            *[f"- {json.dumps(source, ensure_ascii=True)} -> {clean}" for source, clean in rows], ""]
+
+
 def _report_section(t: Task, c: Claim) -> list[str]:
     report = t.k / "units" / c.unit / REPORTS[c.role]
     lines = ["## Report", "", f"Write {report} as JSON that fits unit-report.schema.json of app-recreate.",
@@ -225,6 +270,8 @@ def _report_section(t: Task, c: Claim) -> list[str]:
 
 
 def _fix_section(t: Task, c: Claim) -> list[str]:
+    if not c.fix:
+        return []
     return ["## Fix list", "", f"- {t.k / 'units' / c.unit / 'fixes.json'}", "",
             "Rewrite only the lines that the fix list names, in new words, and keep the behavior.",
             "Change no other line.", ""]
@@ -235,12 +282,41 @@ def _contract_section(t: Task, c: Claim) -> list[str]:
             "It names every handed-off unit in exactly 1 module, in fresh internal names.", ""]
 
 
-def _sections(t: Task, c: Claim) -> list[str]:
-    if c.role == "observer":
-        return _observer_section(t, c)
-    if c.role in REPORTS and c.unit:
-        return _report_section(t, c) + (_fix_section(t, c) if c.fix else [])
-    return _contract_section(t, c) if c.role == "writer" else []
+def _unit_clean_section(t: Task, c: Claim) -> list[str]:
+    return _report_section(t, c) + _fix_section(t, c)
+
+
+def _clean_section(t: Task, c: Claim) -> list[str]:
+    return _unit_clean_section(t, c) if c.unit else _contract_section(t, c)
+
+
+def _no_section(t: Task, c: Claim) -> list[str]:
+    return []
+
+
+SECTIONS = {"observer": _observer_section, "analyst": _asset_section, "writer": _clean_section,
+            "reviewer": _unit_clean_section}
+
+
+def _header(t: Task, c: Claim, stem: str, controller: str | None) -> list[str]:
+    lines = [f"# Brief {stem}", "", f"- Role: {c.role}", f"- Role file: {role_file(c.role)}", f"- Task: {t.id}",
+             f"- Controller: {controller or 'none (plain session)'}"]
+    lines += [f"- Unit: {c.unit}"] if c.unit else []
+    lines += [f"- Run: {c.run_id}"] if c.run_id else []
+    return lines + ["", f"Follow the {c.role} role file of the app-recreate skill. Do only what this brief says."]
+
+
+def _path_lines(t: Task, c: Claim, deps: list[str], status: Path) -> list[str]:
+    reads, writes = PATHS[c.role](t, c, deps)
+    lines = ["", "## Read only these paths", ""] + [f"- {p}" for p in reads]
+    return lines + ["", "## Write only these paths", ""] + [f"- {p}" for p in writes] + [f"- {status}", ""]
+
+
+def _status_lines(role: str, status: Path) -> list[str]:
+    return ["## Status file", "", f"- {status}", "",
+            'Write it as JSON with exactly these keys: "role" ("' + role + '"), "status" ("ok" or "error"),'
+            ' "outputs" (a list of the absolute paths you wrote), "error" (null, or 1 line).',
+            "Put no source text in it.", "", "## When you finish", ""]
 
 
 def _finish(role: str, status: Path, controller: str | None) -> list[str]:
@@ -252,28 +328,23 @@ def _finish(role: str, status: Path, controller: str | None) -> list[str]:
 
 
 def render(t: Task, c: Claim, n: int, deps: list[str], controller: str | None) -> str:
-    reads, writes = PATHS[c.role](t, c, deps)
     status = status_file(t, c, n)
-    lines = [f"# Brief {c.role}-{n}", "", f"- Role: {c.role}", f"- Task: {t.id}",
-             f"- Controller: {controller or 'none (plain session)'}"]
-    lines += [f"- Unit: {c.unit}"] if c.unit else []
-    lines += [f"- Run: {c.run_id}"] if c.run_id else []
-    lines += ["", "## Read only these paths", ""] + [f"- {p}" for p in reads]
-    lines += ["", "## Write only these paths", ""] + [f"- {p}" for p in writes] + [f"- {status}", ""]
-    lines += _sections(t, c)
-    lines += ["## Status file", "", f"- {status}", "",
-              'Write it as JSON with exactly these keys: "role" ("' + c.role + '"), "status" ("ok" or "error"),'
-              ' "outputs" (a list of the absolute paths you wrote), "error" (null, or 1 line).',
-              "Put no source text in it.", "", "## When you finish", ""]
-    return "\n".join(lines + _finish(c.role, status, controller)) + "\n"
+    section = SECTIONS.get(c.role, _no_section)(t, c)
+    return "\n".join(_header(t, c, status.stem, controller) + _path_lines(t, c, deps, status) + section
+                     + _status_lines(c.role, status) + _finish(c.role, status, controller)) + "\n"
 
 
-def leaks(t: Task, text: str, template: str) -> list[str]:
-    problems = [f"names a path outside K: {evidence.escape(p)}"
-                for p in re.findall(r"(?<![\w.])/[^\s\"]+", text) if not is_within(Path(p), t.k)]
+def _outside_k(t: Task, text: str, role: str) -> list[str]:
+    own = str(role_file(role))
+    return [f"names a path outside K: {evidence.escape(p)}" for p in ABSOLUTE.findall(text)
+            if p != own and not is_within(Path(p), t.k)]
+
+
+def leaks(t: Task, text: str, template: str, role: str) -> list[str]:
     own = set(re.findall(r"[A-Za-z0-9_]+", template))
     found = app_scan.scan_clean_text(text, t, own)
-    return problems + [f"{f.check}: {evidence.escape(f.detail)}" for f in found if f.severity == "block"]
+    return _outside_k(t, text, role) + [f"{f.check}: {evidence.escape(f.detail)}" for f in found
+                                        if f.severity == "block"]
 
 
 def _controller() -> str | None:
@@ -296,29 +367,40 @@ def _approved_unit(t: Task, c: Claim) -> dict:
     return decision
 
 
-def _needs_gate(c: Claim) -> bool:
-    return c.role not in ("observer", "auditor")
+def _fixes_doc(t: Task, unit: str) -> dict | None:
+    doc = read_doc(t.k / "units" / unit / "fixes.json", t.k)
+    valid = isinstance(doc, dict) and not schema.validate(doc, state.load_schema("unit-fixes"))
+    return doc if valid and doc["unit"] == unit and doc["fixes"] else None
+
+
+def _bad_fix(entry: dict, unit: str) -> bool:
+    return not entry["file"].startswith(f"units/{unit}/out/") or entry["lines"][0] > entry["lines"][-1]
 
 
 def _unit_fixes(t: Task, c: Claim) -> None:
-    doc = read_doc(t.k / "units" / c.unit / "fixes.json", t.k)
-    errors = schema.validate(doc, state.load_schema("unit-fixes")) if isinstance(doc, dict) else ["not JSON"]
-    if errors or doc["unit"] != c.unit or not doc["fixes"]:
+    doc = _fixes_doc(t, c.unit)
+    if doc is None:
         raise TaskError(f"--fix needs a valid, non-empty K/units/{c.unit}/fixes.json for this unit")
-    if any(not f["file"].startswith(f"units/{c.unit}/out/") or f["lines"][0] > f["lines"][-1] for f in doc["fixes"]):
+    if any(_bad_fix(e, c.unit) for e in doc["fixes"]):
         raise TaskError(f"--fix: K/units/{c.unit}/fixes.json names a file outside the unit or a bad range")
 
 
-def _ready_clean(t: Task, c: Claim, decision: dict) -> None:
-    units = gate1.groups(decision)["build"]
-    if c.unit is None:
-        if not handed_off(t):
-            raise TaskError("the contract writer needs a handed-off unit; run recreate handoff first")
-        return
+def _ready_contract(t: Task, c: Claim, units: list[str]) -> None:
+    if not handed_off(t):
+        raise TaskError("the contract writer needs a handed-off unit; run recreate handoff first")
+
+
+def _ready_unit(t: Task, c: Claim, units: list[str]) -> None:
     if c.unit not in handed_off(t):
         raise TaskError(f"unit {c.unit} is not handed off; run recreate handoff first")
     if contract_state(t, units) != "recorded":
         raise TaskError("the shared contract is not recorded for every build unit; run recreate contract first")
+
+
+def _ready(t: Task, c: Claim, decision: dict | None) -> None:
+    if decision is not None and BRIEF_SIDE[c.role] == "clean":
+        check = _ready_unit if c.unit else _ready_contract
+        check(t, c, gate1.groups(decision)["build"])
 
 
 @dataclass(frozen=True)
@@ -333,27 +415,44 @@ class Brief:
         return f"{self.claim.role}-{self.number}@{self.claim.tag}"
 
 
-def compose(t: Task, c: Claim) -> Brief:
+def _admit(t: Task, c: Claim) -> dict | None:
     check_claim(c)
-    decision = _approved_unit(t, c) if _needs_gate(c) else None
+    decision = _approved_unit(t, c) if c.role not in ("observer", "auditor") else None
     if c.fix:
         _unit_fixes(t, c)
-    deps = plan(t, decision)["deps"].get(c.unit, []) if decision and c.unit else []
-    controller = _controller()
+    return decision
+
+
+def _deps(t: Task, c: Claim, decision: dict | None) -> list[str]:
+    return plan(t, decision)["deps"].get(c.unit, []) if decision and c.unit else []
+
+
+def _draft_brief(t: Task, c: Claim, deps: list[str], controller: str | None) -> Brief:
     folder = _folder(t, BRIEF_SIDE[c.role], c, "briefs")
     n = _next_number(folder, c.role)
-    text = render(t, c, n, deps, controller)
-    if BRIEF_SIDE[c.role] == "clean":
-        neutral = Claim(c.role, PLACEHOLDER if c.unit else None, None, c.fix)
-        problems = leaks(t, text, render(t, neutral, n, [], controller))
-        if problems:
-            raise RoleError(BRIEF_LEAK, "the clean brief failed the leakage checks: " + "; ".join(problems))
-    if decision and BRIEF_SIDE[c.role] == "clean":
-        _ready_clean(t, c, decision)
-    return Brief(c, folder / f"{c.role}-{n}.md", n, text)
+    return Brief(c, folder / f"{c.role}-{n}.md", n, render(t, c, n, deps, controller))
 
 
-def _safe_folder(t: Task, folder: Path, side: str) -> Path:
+def _guard_clean(t: Task, b: Brief, controller: str | None) -> None:
+    c = b.claim
+    if BRIEF_SIDE[c.role] != "clean":
+        return
+    neutral = Claim(c.role, PLACEHOLDER if c.unit else None, None, c.fix)
+    problems = leaks(t, b.text, render(t, neutral, b.number, [], controller), c.role)
+    if problems:
+        raise RoleError(BRIEF_LEAK, "the clean brief failed the leakage checks: " + "; ".join(problems))
+
+
+def compose(t: Task, c: Claim) -> Brief:
+    decision = _admit(t, c)
+    controller = _controller()
+    b = _draft_brief(t, c, _deps(t, c, decision), controller)
+    _guard_clean(t, b, controller)
+    _ready(t, c, decision)
+    return b
+
+
+def _safe_folder(t: Task, folder: Path, side: str) -> None:
     root = t.root(side)
     current = root
     for part in folder.relative_to(root).parts:
@@ -361,11 +460,12 @@ def _safe_folder(t: Task, folder: Path, side: str) -> Path:
         if current.is_symlink() or (current.exists() and not current.is_dir()):
             raise TaskError(f"refused: {current} is not a plain folder")
         current.mkdir(mode=0o700, exist_ok=True)
-    return folder
 
 
 def publish(t: Task, b: Brief) -> None:
     _safe_folder(t, b.path.parent, BRIEF_SIDE[b.claim.role])
+    if b.claim.role == "analyst":
+        app_handoff.write_slot_map(t)
     try:
         fd = os.open(b.path, EXCLUSIVE, 0o600)
     except OSError as e:
@@ -391,18 +491,27 @@ def brief(t: Task, c: Claim) -> dict:
     return {"brief": str(b.path), "status_file": str(status_file(t, c, b.number))}
 
 
+def _record_line(ln) -> bool:
+    if not isinstance(ln, dict) or not isinstance(ln.get("id"), str):
+        return False
+    return ln.get("kind") != "start" or (ln.get("role") in ROLES and isinstance(ln.get("status_file"), str))
+
+
+def _parse_log(text: str) -> list[dict]:
+    lines = [json.loads(ln) for ln in text.splitlines() if ln.strip()]
+    if not all(_record_line(ln) for ln in lines):
+        raise ValueError("a line is not a role record")
+    return lines
+
+
 def _log_lines(t: Task) -> list[dict]:
     path = t.c / LOG
     if not path.exists():
         return []
     try:
-        text = read_plain(path, t.c, LOG_LIMIT).decode("utf-8")
-        lines = [json.loads(ln) for ln in text.splitlines() if ln.strip()]
+        return _parse_log(read_plain(path, t.c, LOG_LIMIT).decode("utf-8"))
     except (app_scan.ArtifactError, ValueError, RecursionError) as e:
-        raise TaskError(f"refused: {LOG} is not a JSON lines file: {evidence.escape(str(e))}") from e
-    if not all(isinstance(ln, dict) and isinstance(ln.get("id"), str) for ln in lines):
-        raise TaskError(f"refused: {LOG} holds a line that is not a role record")
-    return lines
+        raise TaskError(f"refused: {LOG} is not a valid role log: {evidence.escape(str(e))}") from e
 
 
 def _append(t: Task, line: dict) -> None:
@@ -428,14 +537,14 @@ def _contract_clash(w: dict, c: Claim) -> bool:
     return contract and w["role"] in clean and c.role in clean
 
 
-def _conflicts(w: dict, c: Claim) -> bool:
-    if w["state"] != "running":
-        return False
-    if _contract_clash(w, c):
-        return True
+def _same_scope(w: dict, c: Claim) -> bool:
     if c.unit or w.get("unit"):
         return w.get("unit") == c.unit
     return w["role"] == c.role and w.get("run_id") == c.run_id
+
+
+def _conflicts(w: dict, c: Claim) -> bool:
+    return w["state"] == "running" and (_contract_clash(w, c) or _same_scope(w, c))
 
 
 def require_free(t: Task, c: Claim) -> None:
@@ -521,17 +630,35 @@ def _key_problems(doc: dict, w: dict) -> list[str]:
     return problems + ([f"role is not {w['role']}"] if doc.get("role") != w["role"] else [])
 
 
-def _error_problems(doc: dict) -> list[str]:
-    status, err = doc.get("status"), doc.get("error")
-    checks = [
-        (status not in ("ok", "error"), "status is not ok or error"),
-        (status == "ok" and err is not None, "error must be null when status is ok"),
-        (status == "error" and not (isinstance(err, str) and err.strip()), "error must be 1 line when status is error"),
-        (err is not None and not isinstance(err, str), "error is not null or a string"),
-        (isinstance(err, str) and (len(err) > ERROR_MAX or "\n" in err or "\r" in err),
-         f"error is more than 1 line or over {ERROR_MAX} characters"),
-    ]
-    return [message for bad, message in checks if bad]
+def _bad_status(doc: dict) -> bool:
+    return doc.get("status") not in ("ok", "error")
+
+
+def _error_with_ok(doc: dict) -> bool:
+    return doc.get("status") == "ok" and doc.get("error") is not None
+
+
+def _no_error_line(doc: dict) -> bool:
+    err = doc.get("error")
+    return doc.get("status") == "error" and not (isinstance(err, str) and err.strip())
+
+
+def _error_not_text(doc: dict) -> bool:
+    return doc.get("error") is not None and not isinstance(doc.get("error"), str)
+
+
+def _error_too_long(doc: dict) -> bool:
+    err = doc.get("error")
+    return isinstance(err, str) and (len(err) > ERROR_MAX or "\n" in err or "\r" in err)
+
+
+ERROR_RULES = (
+    (_bad_status, "status is not ok or error"),
+    (_error_with_ok, "error must be null when status is ok"),
+    (_no_error_line, "error must be 1 line when status is error"),
+    (_error_not_text, "error is not null or a string"),
+    (_error_too_long, f"error is more than 1 line or over {ERROR_MAX} characters"),
+)
 
 
 def _output_problems(t: Task, w: dict, outputs) -> list[str]:
@@ -546,7 +673,8 @@ def _output_problems(t: Task, w: dict, outputs) -> list[str]:
 def status_problems(t: Task, w: dict, doc) -> list[str]:
     if not isinstance(doc, dict):
         return ["the status file is not a JSON object"]
-    return _key_problems(doc, w) + _error_problems(doc) + _output_problems(t, w, doc.get("outputs"))
+    errors = [message for rule, message in ERROR_RULES if rule(doc)]
+    return _key_problems(doc, w) + errors + _output_problems(t, w, doc.get("outputs"))
 
 
 def _verdict_problems(report: dict, role: str) -> list[str]:
@@ -559,57 +687,79 @@ def _verdict_problems(report: dict, role: str) -> list[str]:
     return [message for bad, message in checks if bad]
 
 
-def report_problems(t: Task, w: dict) -> list[str]:
+def _read_report(t: Task, w: dict) -> tuple[dict | None, str]:
     name = REPORTS[w["role"]]
     report = read_doc(t.k / "units" / w["unit"] / name, t.k)
     if not isinstance(report, dict):
-        return [f"K/units/{w['unit']}/{name} is missing or not JSON"]
+        return None, f"K/units/{w['unit']}/{name} is missing or not JSON"
     errors = schema.validate(report, state.load_schema("unit-report"))
-    if errors:
-        return [f"{name}: {evidence.escape(errors[0])}"]
+    return (None, f"{name}: {evidence.escape(errors[0])}") if errors else (report, "")
+
+
+def _scope_problems(report: dict, w: dict) -> list[str]:
     prefix = f"units/{w['unit']}/out/"
+    stray = [f for f in report["changed_files"] if not f.startswith(prefix)]
     checks = [
-        (report["role"] != w["role"], f"{name} role is not {w['role']}"),
-        (report["unit"] != w["unit"], f"{name} unit is not {w['unit']}"),
-        (any(not f.startswith(prefix) for f in report["changed_files"]), f"{name} names a file outside {prefix}"),
+        (report["role"] != w["role"], f"the report role is not {w['role']}"),
+        (report["unit"] != w["unit"], f"the report unit is not {w['unit']}"),
+        (bool(stray), f"the report names a file outside {prefix}"),
     ]
-    return [message for bad, message in checks if bad] + _verdict_problems(report, w["role"])
+    return [message for bad, message in checks if bad]
+
+
+def report_problems(t: Task, w: dict) -> list[str]:
+    report, problem = _read_report(t, w)
+    if report is None:
+        return [problem]
+    return _scope_problems(report, w) + _verdict_problems(report, w["role"])
+
+
+def contract_problems(t: Task, w: dict) -> list[str]:
+    return [] if read_doc(t.k / "contract.json", t.k) is not None else ["the contract writer wrote no K/contract.json"]
+
+
+ARTIFACT_CHECKS = {"writer": report_problems, "reviewer": report_problems, "contract": contract_problems}
 
 
 def _result_problems(t: Task, w: dict, doc) -> list[str]:
     problems = status_problems(t, w, doc)
     if problems or doc.get("status") != "ok":
         return problems
-    if w["role"] in REPORTS and w.get("unit"):
-        return report_problems(t, w)
-    if w["role"] == "writer" and read_doc(t.k / "contract.json", t.k) is None:
-        return ["the contract writer wrote no K/contract.json"]
-    return []
+    check = ARTIFACT_CHECKS.get(app_domain.set_key(w["role"], w.get("unit")))
+    return check(t, w) if check else []
 
 
-def _read_status(t: Task, w: dict, path: Path):
+def _read_status(t: Task, w: dict, path: Path) -> tuple[object, list[str]]:
     try:
         return app_scan.parse_json(read_plain(path, t.root(STATUS_SIDE[w["role"]])), path.name), []
     except app_scan.ArtifactError as e:
         return None, [f"unreadable status file: {evidence.escape(str(e))}"]
 
 
-def _domain_problems(t: Task, w: dict) -> tuple[list[dict], list[str]]:
+def _checked_status(t: Task, w: dict, path: Path) -> tuple[object, list[str]]:
+    doc, problems = _read_status(t, w, path)
+    return doc, problems or _result_problems(t, w, doc)
+
+
+def _domain_check(t: Task, w: dict) -> list[dict]:
     before = read_doc(snapshot_path(t, w["id"]), t.c)
     if not isinstance(before, dict) or not isinstance(before.get("files"), dict):
-        return [], [f"the domain snapshot of {w['id']} is missing or not valid"]
-    incidents = app_domain.check(t, w, siblings(t, w), before, domain.take(t))
-    return incidents, [f"domain incident {i['incident_id']}: {i['notes']}" for i in incidents]
+        return [app_domain.missing_snapshot(t, w)]
+    return app_domain.check(t, w, siblings(t, w), before, domain.take(t))
+
+
+def _end_line(w: dict, doc, problems: list[str], incidents: list[dict]) -> dict:
+    ok = not problems and doc.get("status") == "ok"
+    return {"kind": "end", "id": w["id"], "state": "done" if ok else "error", "at": now(),
+            "incidents": [i["incident_id"] for i in incidents]}
 
 
 def _settle(t: Task, path: Path) -> tuple[dict, dict, list[str]]:
     w = _running(t, path)
-    incidents, domain_problems = _domain_problems(t, w)
-    doc, problems = _read_status(t, w, path)
-    problems = (problems or _result_problems(t, w, doc)) + domain_problems
-    state_ = "done" if not problems and doc.get("status") == "ok" else "error"
-    _append(t, {"kind": "end", "id": w["id"], "state": state_, "at": now(),
-                "incidents": [i["incident_id"] for i in incidents]})
+    incidents = _domain_check(t, w)
+    doc, problems = _checked_status(t, w, path)
+    problems += [f"domain incident {i['incident_id']}: {i['notes']}" for i in incidents]
+    _append(t, _end_line(w, doc, problems, incidents))
     return w, doc, problems
 
 
