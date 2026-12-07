@@ -111,15 +111,23 @@ def summary(doc: dict) -> str:
     return f"recreate copied-check: unit {doc['unit']} {doc['status']}: {len(doc['fixes'])} fix entries in {files} files"
 
 
-def run(args) -> int:
-    t = task.load(args.task)
-    folder = unit_dir(t, args.unit)
-    limits = limits_of(args)
+def findings(t: task.Task, folder: Path, limits: copied_text.Limits) -> tuple[list, tuple[int, int]]:
     references = read_tree(source_dir(t))
     outputs = read_tree(folder / "out")
-    fixes = fix_entries(args.unit, copied_text.Index(references, limits).check(outputs))
-    write_fixes(folder, {"unit": args.unit, "fixes": fixes})
-    doc = report(t, args.unit, limits, fixes, (len(outputs), len(references)))
+    return copied_text.Index(references, limits).check(outputs), (len(outputs), len(references))
+
+
+def check_unit(t: task.Task, unit: str, limits: copied_text.Limits) -> dict:
+    folder = unit_dir(t, unit)
+    found, sizes = findings(t, folder, limits)
+    fixes = fix_entries(unit, found)
+    write_fixes(folder, {"unit": unit, "fixes": fixes})
+    return report(t, unit, limits, fixes, sizes)
+
+
+def run(args) -> int:
+    limits = limits_of(args)
+    doc = check_unit(task.load(args.task), args.unit, limits)
     print(json.dumps(doc))
     print(summary(doc), file=sys.stderr)
-    return EXIT_FAIL if fixes else EXIT_PASS
+    return EXIT_FAIL if doc["fixes"] else EXIT_PASS
