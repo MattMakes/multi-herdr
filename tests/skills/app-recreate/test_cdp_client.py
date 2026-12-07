@@ -3,37 +3,21 @@ from __future__ import annotations
 import base64
 import hashlib
 import http.server
-import importlib
 import json
 import os
 import random
 import socket
 import subprocess
-import sys
-import tempfile
 import threading
 import time
 import unittest
-from pathlib import Path
 
-sys.dont_write_bytecode = True
-
-REPO = Path(__file__).resolve().parents[3]
-SCRIPTS = REPO / "skills" / "skill-intake" / "scripts"
-if str(SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS))
-
-cdp = importlib.import_module("intakelib.recreate.cdp")
+from base import RecreateTestCase
+from intakelib.recreate import cdp
 
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 ALLOWED = "http://allowed.test"
-FLEET_ENV = ("HORCH_ROLE", "HORCH_RECORD_ID", "HERDR_PANE_ID", "HC_TERMINAL_ID", "HORCH_RUN_ID")
-CLI_SHIM = (
-    "import argparse, sys; sys.path.insert(0, sys.argv[1]); "
-    "from intakelib.recreate import cmd_browser as m; "
-    "p = argparse.ArgumentParser(prog='recreate browser'); m.add_arguments(p); "
-    "sys.exit(m.run(p.parse_args(sys.argv[2:])))"
-)
+NO_HORCH_PATH = "/usr/bin:/bin"
 
 
 def accept_key(key: str) -> str:
@@ -255,19 +239,7 @@ class MockCdp:
                 self.handler(peer, msg)
 
 
-class CdpTestCase(unittest.TestCase):
-    def setUp(self) -> None:
-        tmp = tempfile.TemporaryDirectory(prefix="cdp-test-")
-        self.addCleanup(tmp.cleanup)
-        self.tmp = Path(tmp.name).resolve()
-        saved = dict(os.environ)
-        self.addCleanup(lambda: (os.environ.clear(), os.environ.update(saved)))
-        for key in list(os.environ):
-            if key.endswith("_API_KEY") or key in FLEET_ENV or key.startswith("APP_RECREATE_"):
-                del os.environ[key]
-        os.environ["HOME"] = str(self.tmp / "home")
-        os.environ["XDG_STATE_HOME"] = str(self.tmp / "state")
-
+class CdpTestCase(RecreateTestCase):
     def mock(self, handler=None, **kw) -> MockCdp:
         server = MockCdp(handler, **kw)
         self.addCleanup(server.close)
@@ -743,16 +715,7 @@ class EndpointTest(CdpTestCase):
 
 class CliTest(CdpTestCase):
     def run_browser(self, *args: str, env: dict | None = None) -> subprocess.CompletedProcess:
-        full = dict(os.environ)
-        full["PATH"] = "/usr/bin:/bin"
-        full.update(env or {})
-        return subprocess.run(
-            [sys.executable, "-I", "-B", "-c", CLI_SHIM, str(SCRIPTS), *args],
-            capture_output=True,
-            text=True,
-            env=full,
-            timeout=60,
-        )
+        return self.run_recreate("browser", *args, env={"PATH": NO_HORCH_PATH, **(env or {})})
 
     def test_probe_prints_the_endpoint_and_the_browser(self):
         server = self.mock()
@@ -858,7 +821,7 @@ class FixtureHandler(http.server.BaseHTTPRequestHandler):
 class RealChromeTest(CdpTestCase):
     def setUp(self) -> None:
         super().setUp()
-        self.chrome = cdp.find_chrome(dict(os.environ, PATH=os.environ.get("PATH", "/usr/bin:/bin")))
+        self.chrome = cdp.find_chrome(dict(os.environ, PATH=os.environ.get("PATH", NO_HORCH_PATH)))
         if self.chrome is None:
             if os.environ.get("APP_RECREATE_REQUIRE_CHROME") == "1":
                 self.fail("APP_RECREATE_REQUIRE_CHROME=1 is set and no Google Chrome binary exists")
