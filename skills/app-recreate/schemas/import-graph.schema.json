@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate coarse import graph (C/graph.json)",
+  "type": "object",
+  "required": ["schema_version", "task_id", "summary", "files", "units"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "summary": {
+      "type": "object",
+      "required": ["files", "edges", "unresolved", "unread", "file_cycles", "unit_cycles", "waves"],
+      "additionalProperties": false,
+      "properties": {
+        "files": {"$ref": "#/$defs/count"},
+        "edges": {"$ref": "#/$defs/count"},
+        "unresolved": {"$ref": "#/$defs/count"},
+        "unread": {"$ref": "#/$defs/count"},
+        "file_cycles": {"$ref": "#/$defs/count"},
+        "unit_cycles": {"$ref": "#/$defs/count"},
+        "waves": {"$ref": "#/$defs/count"}
+      }
+    },
+    "files": {
+      "type": "object",
+      "required": ["nodes", "unread", "cycles", "breaks", "waves"],
+      "additionalProperties": false,
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "language", "depends_on", "unresolved"],
+            "additionalProperties": false,
+            "properties": {
+              "path": {"$ref": "#/$defs/path"},
+              "language": {"type": "string", "minLength": 1},
+              "depends_on": {"type": "array", "items": {"$ref": "#/$defs/path"}},
+              "unresolved": {"$ref": "#/$defs/count"}
+            }
+          }
+        },
+        "unread": {"type": "array", "items": {"$ref": "#/$defs/path"}},
+        "cycles": {"$ref": "#/$defs/path_groups"},
+        "breaks": {"$ref": "#/$defs/path_pairs"},
+        "waves": {"$ref": "#/$defs/path_groups"}
+      }
+    },
+    "units": {
+      "type": "object",
+      "required": ["nodes", "edges", "cycles", "breaks", "waves"],
+      "additionalProperties": false,
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["capability_id", "depends_on", "wave", "files"],
+            "additionalProperties": false,
+            "properties": {
+              "capability_id": {"$ref": "#/$defs/id"},
+              "depends_on": {"type": "array", "items": {"$ref": "#/$defs/id"}},
+              "wave": {"type": "integer", "minimum": 1},
+              "files": {"type": "array", "items": {"$ref": "#/$defs/path"}}
+            }
+          }
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["from", "to", "kinds", "via"],
+            "additionalProperties": false,
+            "properties": {
+              "from": {"$ref": "#/$defs/id"},
+              "to": {"$ref": "#/$defs/id"},
+              "kinds": {"type": "array", "minItems": 1, "items": {"enum": ["declared", "import"]}},
+              "via": {"$ref": "#/$defs/path_pairs"}
+            }
+          }
+        },
+        "cycles": {"type": "array", "items": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/id"}}},
+        "breaks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["from", "to"],
+            "additionalProperties": false,
+            "properties": {"from": {"$ref": "#/$defs/id"}, "to": {"$ref": "#/$defs/id"}}
+          }
+        },
+        "waves": {"type": "array", "items": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/id"}}}
+      }
+    }
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"},
+    "path": {"type": "string", "minLength": 1},
+    "path_groups": {"type": "array", "items": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/path"}}},
+    "path_pairs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["from", "to"],
+        "additionalProperties": false,
+        "properties": {"from": {"$ref": "#/$defs/path"}, "to": {"$ref": "#/$defs/path"}}
+      }
+    }
+  }
+}
