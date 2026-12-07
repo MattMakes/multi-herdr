@@ -5,6 +5,7 @@ import posixpath
 import re
 import tomllib
 from collections import defaultdict
+from operator import itemgetter
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
@@ -84,14 +85,32 @@ def _merges(top: str, sub: str | None, names: set[str], layers_of: dict[str, set
     return sub is not None and sub != top and (sub in names or len(layers_of[sub]) > 1)
 
 
-def place(sources: list[str]) -> dict[str, Placement]:
+class _Shape(NamedTuple):
+    depth: dict[str, int]
+    tops: dict[str, str]
+    subs: dict[str, str | None]
+    names: set[str]
+    layers_of: dict[str, set[str]]
+
+
+def _shape(sources: list[str]) -> _Shape:
     skip = _common_dirs(sources)
     parts = {rel: _parts(rel, skip) for rel in sources}
     tops = {rel: _top(p) for rel, p in parts.items()}
     subs = {rel: _sub(p) for rel, p in parts.items()}
-    names, layers_of = set(tops.values()), _layers_of(tops, subs)
-    return {rel: Placement(subs[rel], "layer", tops[rel]) if _merges(tops[rel], subs[rel], names, layers_of)
-            else Placement(tops[rel], "folder" if len(parts[rel]) > 1 else "file", None) for rel in sources}
+    return _Shape({rel: len(p) for rel, p in parts.items()}, tops, subs, set(tops.values()), _layers_of(tops, subs))
+
+
+def _home(shape: _Shape, rel: str) -> Placement:
+    top, sub = shape.tops[rel], shape.subs[rel]
+    if _merges(top, sub, shape.names, shape.layers_of):
+        return Placement(sub, "layer", top)
+    return Placement(top, "folder" if shape.depth[rel] > 1 else "file", None)
+
+
+def place(sources: list[str]) -> dict[str, Placement]:
+    shape = _shape(sources)
+    return {rel: _home(shape, rel) for rel in sources}
 
 
 def tests_for(key: str, tests: list[str]) -> list[str]:
@@ -99,14 +118,27 @@ def tests_for(key: str, tests: list[str]) -> list[str]:
     return sorted(t for t in tests if needle in "_" + "_".join(TOKEN_SPLIT.split(t.lower())) + "_")
 
 
+def _is_entry(key: str, layers: set[str]) -> bool:
+    return key == ENTRY_ID
+
+
+def _is_docs(key: str, layers: set[str]) -> bool:
+    return key in DOCS_NAMES
+
+
+def _is_tooling(key: str, layers: set[str]) -> bool:
+    return key in TOOLING_NAMES or key.split("-")[0] in TEST_TOOLS or key.endswith(TOOLING_SUFFIXES)
+
+
+def _is_support(key: str, layers: set[str]) -> bool:
+    return key in layers or key in SUPPORT_NAMES
+
+
+KIND_RULES = (("entry", _is_entry), ("docs", _is_docs), ("tooling", _is_tooling), ("support", _is_support))
+
+
 def kind_of(key: str, layers: set[str]) -> str:
-    if key == ENTRY_ID:
-        return "entry"
-    if key in DOCS_NAMES:
-        return "docs"
-    if key in TOOLING_NAMES or key.split("-")[0] in TEST_TOOLS or key.endswith(TOOLING_SUFFIXES):
-        return "tooling"
-    return "support" if key in layers or key in SUPPORT_NAMES else "feature"
+    return next((kind for kind, matches in KIND_RULES if matches(key, layers)), "feature")
 
 
 def default_decision(kind: str) -> str:
@@ -180,16 +212,21 @@ def _placement_row(rel: str, p: Placement) -> dict:
     return {"path": rel, "rule": p.rule, **({"layer": p.layer} if p.layer else {})}
 
 
+def _identity(key: str, kind: str, files: list[str], ctx: dict) -> dict:
+    return {"capability_id": key, "kind": kind, **_description(key, files, ctx["languages"]),
+            "decision": default_decision(kind), "decision_source": "default"}
+
+
+def _evidence(key: str, placed: dict[str, Placement], tests: list[str], texts: list[str | None]) -> dict:
+    return {"acceptance_criteria": criteria(_title(key), tests), "depends_on": [],
+            "evidence_files": sorted([*placed, *tests]), "unknowns": _unknowns(tests, texts),
+            "placements": [_placement_row(rel, placed[rel]) for rel in sorted(placed)]}
+
+
 def capability(key: str, kind: str, placed: dict[str, Placement], tests: list[str], ctx: dict) -> dict:
     files = sorted(placed)
     texts = [acquire_app.read_text(ctx["root"] / rel, ctx["read_cap"]) for rel in files]
-    return {
-        "capability_id": key, "kind": kind, **_description(key, files, ctx["languages"]),
-        **_analysis(files, texts, ctx), "acceptance_criteria": criteria(_title(key), tests), "depends_on": [],
-        "evidence_files": sorted(files + tests), "unknowns": _unknowns(tests, texts),
-        "placements": [_placement_row(rel, placed[rel]) for rel in files],
-        "decision": default_decision(kind), "decision_source": "default",
-    }
+    return {**_identity(key, kind, files, ctx), **_analysis(files, texts, ctx), **_evidence(key, placed, tests, texts)}
 
 
 def _unknown_counts(inv: dict) -> dict:
@@ -219,13 +256,21 @@ def _npm_bins(manifest: str, data: dict) -> list[Entry]:
     return [Entry(manifest, "command", str(name), _norm(manifest, path)) for name, path in sorted(bins.items())]
 
 
+def _npm_main(manifest: str, data: dict) -> list[Entry]:
+    main = data.get("main")
+    return [Entry(manifest, "main", str(main), _norm(manifest, main))] if main else []
+
+
+def _npm_scripts(manifest: str, data: dict) -> list[Entry]:
+    scripts = data.get("scripts")
+    return [Entry(manifest, "script", str(n), None) for n in sorted(scripts)] if isinstance(scripts, dict) else []
+
+
 def _npm_entries(manifest: str, text: str) -> list[Entry]:
     data = json.loads(text)
     if not isinstance(data, dict):
         raise ValueError("not an object")
-    scripts = data.get("scripts") if isinstance(data.get("scripts"), dict) else {}
-    main = [Entry(manifest, "main", str(data["main"]), _norm(manifest, data["main"]))] if data.get("main") else []
-    return [*_npm_bins(manifest, data), *main, *(Entry(manifest, "script", str(n), None) for n in sorted(scripts))]
+    return [*_npm_bins(manifest, data), *_npm_main(manifest, data), *_npm_scripts(manifest, data)]
 
 
 def _module_path(manifest: str, spec: object) -> str | None:
@@ -315,15 +360,17 @@ def _by_key(placed: dict[str, Placement]) -> dict[str, dict[str, Placement]]:
     return out
 
 
+def _folder_capabilities(groups: dict[str, dict[str, Placement]], tests: list[str], ctx: dict) -> list[dict]:
+    layers = {p.layer for members in groups.values() for p in members.values() if p.layer}
+    return [capability(key, kind_of(key, layers), members, tests_for(key, tests), ctx)
+            for key, members in groups.items() if key != ENTRY_ID]
+
+
 def _capabilities(files: list[dict], found: list[Entry], ctx: dict) -> list[dict]:
     tests = _paths(files, "test")
     groups = _by_key(_placements(_paths(files, "source"), found))
-    layers = {p.layer for members in groups.values() for p in members.values() if p.layer}
-    out = [capability(key, kind_of(key, layers), members, tests_for(key, tests), ctx)
-           for key, members in groups.items() if key != ENTRY_ID]
-    if found:
-        out.append(_entry_capability(found, groups.get(ENTRY_ID, {}), tests_for(ENTRY_ID, tests), ctx))
-    return sorted(out, key=lambda c: c["capability_id"])
+    entry = [_entry_capability(found, groups.get(ENTRY_ID, {}), tests_for(ENTRY_ID, tests), ctx)] if found else []
+    return sorted(_folder_capabilities(groups, tests, ctx) + entry, key=itemgetter("capability_id"))
 
 
 def _broken_unknowns(broken: list[str]) -> list[str]:

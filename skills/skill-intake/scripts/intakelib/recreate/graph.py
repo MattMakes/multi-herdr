@@ -595,13 +595,21 @@ def _rows(edges: dict, test_only: bool, tests: frozenset) -> list[dict]:
     return [_edge_row(pair, e) for pair, e in sorted(edges.items()) if _test_only(e, tests) == test_only]
 
 
+def _runtime(edges: dict, tests: frozenset) -> dict[str, set[str]]:
+    return _adjacency({pair: e for pair, e in edges.items() if not _test_only(e, tests)})
+
+
+def _unit_nodes(ids: list[str], layer: dict, owners: dict[str, set[str]]) -> list[dict]:
+    files = _files_by_owner(owners)
+    return [_unit_node(c, layer, files) for c in ids]
+
+
 def _units(capabilities: list[dict], file_edges: dict[str, set[str]], tests: frozenset) -> dict:
-    ids = sorted({c["capability_id"] for c in capabilities})
     owners = _owners(capabilities, sorted(file_edges))
     edges = _unit_edges(capabilities, owners, file_edges)
-    layer = layers(ids, _adjacency({pair: e for pair, e in edges.items() if not _test_only(e, tests)}))
-    files = _files_by_owner(owners)
-    return {"nodes": [_unit_node(c, layer, files) for c in ids], "edges": _rows(edges, False, tests),
+    ids = sorted({c["capability_id"] for c in capabilities})
+    layer = layers(ids, _runtime(edges, tests))
+    return {"nodes": _unit_nodes(ids, layer, owners), "edges": _rows(edges, False, tests),
             "test_only_edges": _rows(edges, True, tests),
             "cycles": layer["cycles"], "breaks": layer["breaks"], "waves": layer["waves"]}
 

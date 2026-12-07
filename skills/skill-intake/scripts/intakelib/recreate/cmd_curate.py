@@ -36,16 +36,25 @@ def _brief(c: Path, doc: dict, applied: int) -> str:
     return capabilities.brief({**capabilities.summary(c / OUTPUT, doc), "applied_edits": applied, "next": _next(c)})
 
 
+def _written(args) -> tuple[Path, dict, int]:
+    c, doc, applied = _curated(args.task, args.edits)
+    state.write_valid(c / OUTPUT, doc, "capability-list")
+    return c, doc, applied
+
+
+def _publish(c: Path, doc: dict, applied: int, full: bool) -> int:
+    print(json.dumps(doc, indent=2, sort_keys=True) if full else _brief(c, doc, applied))
+    print(f"recreate curate: applied {applied} edit(s); run recreate graph again", file=sys.stderr)
+    return 0
+
+
 def run(args) -> int:
     try:
-        c, doc, applied = _curated(args.task, args.edits)
-        state.write_valid(c / OUTPUT, doc, "capability-list")
+        c, doc, applied = _written(args)
     except task.TaskError as e:
         print(f"recreate curate: refused: {e}", file=sys.stderr)
         return 2
     except state.SchemaFailure as e:
         print(f"recreate curate: internal error: {e}", file=sys.stderr)
         return 1
-    print(json.dumps(doc, indent=2, sort_keys=True) if args.json else _brief(c, doc, applied))
-    print(f"recreate curate: applied {applied} edit(s); run recreate graph again", file=sys.stderr)
-    return 0
+    return _publish(c, doc, applied, args.json)

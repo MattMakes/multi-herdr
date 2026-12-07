@@ -25,16 +25,23 @@ def check_open(manifest: dict) -> None:
         raise CurateRefused(f"GATE 1 is {manifest['gate1']}: the capability list is closed to edits")
 
 
-def read_edits(path: str) -> dict:
-    p = Path(path)
+def _edits_text(p: Path) -> str:
     if p.is_symlink() or not p.is_file():
         raise CurateRefused(f"the edits file is not a regular file: {p}")
     if p.stat().st_size > MAX_EDITS_BYTES:
         raise CurateRefused(f"the edits file is over {MAX_EDITS_BYTES} bytes")
+    return p.read_text(encoding="utf-8", errors="replace")
+
+
+def _parsed(text: str):
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-    except (ValueError, UnicodeDecodeError) as e:
+        return json.loads(text)
+    except ValueError as e:
         raise CurateRefused(f"the edits file is not valid JSON: {e}") from None
+
+
+def read_edits(path: str) -> dict:
+    data = _parsed(_edits_text(Path(path)))
     errors = schema.validate(data, state.load_schema(EDITS_SCHEMA))
     if errors:
         raise CurateRefused(f"the edits file fails {EDITS_SCHEMA}.schema.json: {'; '.join(errors[:5])}")
@@ -80,30 +87,34 @@ def _about(behavior: str, files: list[str]) -> bool:
     return any(behavior.startswith(f"`{f}`") for f in files)
 
 
-def _part(source: dict, part: dict) -> dict:
-    files = sorted(part["files"])
+def _part_head(source: dict, part: dict) -> dict:
     kind = part.get("kind") or source.get("kind", "feature")
     title = part.get("title") or part["capability_id"].replace("-", " ").capitalize()
-    return {
-        "capability_id": part["capability_id"], "kind": kind, "title": title,
-        "summary": part.get("summary") or f"Split from {source['capability_id']}: {len(files)} source file(s).",
-        "behaviors": [b for b in source["behaviors"] if _about(b, files)],
-        "acceptance_criteria": capabilities.criteria(title, []), "depends_on": [], "evidence_files": files,
-        "unknowns": [capabilities.NO_TESTS], "asset_slots": [],
-        "placements": [{"path": f, "rule": "curate"} for f in files],
-        "decision": capabilities.default_decision(kind), "decision_source": "default",
-    }
+    summary = part.get("summary") or f"Split from {source['capability_id']}: {len(part['files'])} source file(s)."
+    return {"capability_id": part["capability_id"], "kind": kind, "title": title, "summary": summary,
+            "decision": capabilities.default_decision(kind), "decision_source": "default"}
+
+
+def _part(source: dict, part: dict) -> dict:
+    head, files = _part_head(source, part), sorted(part["files"])
+    return {**head, "behaviors": [b for b in source["behaviors"] if _about(b, files)],
+            "acceptance_criteria": capabilities.criteria(head["title"], []), "depends_on": [],
+            "evidence_files": files, "unknowns": [capabilities.NO_TESTS], "asset_slots": [],
+            "placements": [{"path": f, "rule": "curate"} for f in files]}
+
+
+def _distinct(values: list[str]) -> None:
+    if len(set(values)) != len(values):
+        raise CurateRefused("split parts repeat a capability id or a file")
 
 
 def _split_files(caps: dict, source: dict, parts: list[dict]) -> set[str]:
-    owned = {p["path"] for p in source.get("placements", [])}
-    ids = [p["capability_id"] for p in parts]
-    files = [f for p in parts for f in p["files"]]
-    for cid in ids:
+    for cid in [p["capability_id"] for p in parts]:
         _free(caps, cid)
-    if len(set(ids)) != len(ids) or len(set(files)) != len(files):
-        raise CurateRefused("split parts repeat a capability id or a file")
-    stray = sorted(set(files) - owned)
+    _distinct([p["capability_id"] for p in parts])
+    files = [f for p in parts for f in p["files"]]
+    _distinct(files)
+    stray = sorted(set(files) - {p["path"] for p in source.get("placements", [])})
     if stray:
         raise CurateRefused(f"split names files that {source['capability_id']!r} does not hold: {', '.join(stray)}")
     return set(files)
@@ -176,13 +187,18 @@ def _reset_graph(doc: dict) -> None:
         doc["unknowns"].append(capabilities.EMPTY_DEPENDS)
 
 
-def apply(doc: dict, edits: dict, at: str) -> dict:
-    out = copy.deepcopy(doc)
-    caps = {c["capability_id"]: c for c in out["capabilities"]}
+def _run_edits(caps: dict, edits: dict, at: str) -> list[dict]:
     records = []
     for n, edit in enumerate(edits["edits"], start=1):
         detail = _apply_one(caps, n, edit)
         records.append(_record(edit, edit.get("by") or edits["author"], at, detail))
+    return records
+
+
+def apply(doc: dict, edits: dict, at: str) -> dict:
+    out = copy.deepcopy(doc)
+    caps = {c["capability_id"]: c for c in out["capabilities"]}
+    records = _run_edits(caps, edits, at)
     out["capabilities"] = [caps[cid] for cid in sorted(caps)]
     out["curation"] = [*out.get("curation", []), *records]
     _reset_graph(out)
