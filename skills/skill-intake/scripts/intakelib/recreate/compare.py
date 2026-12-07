@@ -129,21 +129,23 @@ def _checked(report: dict) -> dict:
     return report
 
 
-def compare(outside_doc: dict, inside_doc: dict, mapping: dict[str, str]) -> dict:
-    outside = sorted(outside_doc["capabilities"], key=lambda c: c["capability_id"])
-    inside = {c["capability_id"]: c for c in inside_doc["capabilities"]}
-    pairs = [(c, inside.get(t)) for c, t in zip(outside, _targets(outside, mapping))]
+def _groups(outside: list[dict], inside: dict[str, dict], targets: list[str]) -> dict:
+    pairs = [(o, inside.get(t)) for o, t in zip(outside, targets)]
     in_both = [_match(o, i) for o, i in pairs if i is not None]
     matched = {m["inside_id"] for m in in_both}
-    report = {
-        "schema_version": 1,
-        "outside": _side(outside_doc),
-        "inside": _side(inside_doc),
+    return {
         "only_outside": [_single(o) for o, i in pairs if i is None],
         "only_inside": [_single(inside[k]) for k in sorted(inside) if k not in matched],
         "in_both": in_both,
-        "unused_mappings": _unused(mapping, outside),
     }
+
+
+def compare(outside_doc: dict, inside_doc: dict, mapping: dict[str, str]) -> dict:
+    outside = sorted(outside_doc["capabilities"], key=lambda c: c["capability_id"])
+    inside = {c["capability_id"]: c for c in inside_doc["capabilities"]}
+    report = {"schema_version": 1, "outside": _side(outside_doc), "inside": _side(inside_doc)}
+    report.update(_groups(outside, inside, _targets(outside, mapping)))
+    report["unused_mappings"] = _unused(mapping, outside)
     report["counts"] = _counts(report)
     return _checked(report)
 
