@@ -1,0 +1,202 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "standin-bundle.schema.json",
+  "title": "One stand-in backend bundle: K/standin/bundle.json",
+  "description": "Built from redacted web captures by recreate standin build. It passed the redaction and leakage checks before the copy to K. Origins are opaque labels. A request selects an origin other than origin-1 with the X-Standin-Origin header. Paths ignore the query string, except for the exact target of a static entry.",
+  "type": "object",
+  "required": ["format", "created", "origins", "resources", "static", "coverage", "scenarios"],
+  "additionalProperties": false,
+  "properties": {
+    "format": {"const": "standin-bundle/1"},
+    "created": {"type": "string", "format": "date-time"},
+    "origins": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/origin"}},
+    "resources": {"type": "array", "items": {"$ref": "#/$defs/resource"}},
+    "static": {"type": "array", "items": {"$ref": "#/$defs/static"}},
+    "coverage": {
+      "type": "object",
+      "required": ["endpoints", "exclusions", "counts"],
+      "additionalProperties": false,
+      "properties": {
+        "endpoints": {"type": "array", "items": {"$ref": "#/$defs/endpoint"}},
+        "exclusions": {"type": "array", "items": {"$ref": "#/$defs/exclusion"}},
+        "counts": {
+          "type": "object",
+          "required": ["stateful", "static-replay", "unmodeled"],
+          "additionalProperties": false,
+          "properties": {
+            "stateful": {"type": "integer", "minimum": 0},
+            "static-replay": {"type": "integer", "minimum": 0},
+            "unmodeled": {"type": "integer", "minimum": 0}
+          }
+        }
+      }
+    },
+    "scenarios": {"type": "array", "items": {"$ref": "#/$defs/scenario"}}
+  },
+  "$defs": {
+    "origin": {"type": "string", "pattern": "^origin-[1-9][0-9]*$"},
+    "scenario_id": {"type": "string", "pattern": "^scenario-[1-9][0-9]*$"},
+    "endpoint_id": {"type": "string", "pattern": "^e[1-9][0-9]*$"},
+    "method": {"type": "string", "pattern": "^[A-Z]{1,16}$"},
+    "template": {"type": "string", "pattern": "^/"},
+    "status": {"type": "integer", "minimum": 100, "maximum": 599},
+    "mime": {"type": ["string", "null"], "maxLength": 256},
+    "response": {
+      "type": "object",
+      "required": ["status", "mime", "body"],
+      "additionalProperties": false,
+      "properties": {
+        "status": {"$ref": "#/$defs/status"},
+        "mime": {"$ref": "#/$defs/mime"},
+        "body": {"type": "string"}
+      }
+    },
+    "operation": {
+      "type": ["object", "null"],
+      "required": ["status", "mime", "respond", "body"],
+      "additionalProperties": false,
+      "properties": {
+        "status": {"$ref": "#/$defs/status"},
+        "mime": {"$ref": "#/$defs/mime"},
+        "respond": {"enum": ["record", "records", "body"]},
+        "body": {"type": "string"}
+      }
+    },
+    "resource": {
+      "type": "object",
+      "required": ["resource_id", "origin", "collection", "item", "id_key", "list_key", "envelope", "initial",
+                   "operations", "generated"],
+      "additionalProperties": false,
+      "properties": {
+        "resource_id": {"type": "string", "pattern": "^r[1-9][0-9]*$"},
+        "origin": {"$ref": "#/$defs/origin"},
+        "collection": {"$ref": "#/$defs/template"},
+        "item": {"$ref": "#/$defs/template"},
+        "id_key": {"type": "string", "minLength": 1},
+        "list_key": {"type": ["string", "null"]},
+        "envelope": {"type": ["object", "null"]},
+        "initial": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["scenario", "records"],
+            "additionalProperties": false,
+            "properties": {
+              "scenario": {"$ref": "#/$defs/scenario_id"},
+              "records": {"type": "array", "items": {"type": "object"}}
+            }
+          }
+        },
+        "operations": {
+          "type": "object",
+          "required": ["list", "read", "create", "update", "delete", "missing"],
+          "additionalProperties": false,
+          "properties": {
+            "list": {"$ref": "#/$defs/operation"},
+            "read": {"$ref": "#/$defs/operation"},
+            "create": {"$ref": "#/$defs/operation"},
+            "update": {"$ref": "#/$defs/operation"},
+            "delete": {"$ref": "#/$defs/operation"},
+            "missing": {"$ref": "#/$defs/operation"}
+          }
+        },
+        "generated": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["operation", "field", "kind", "observed", "shape"],
+            "additionalProperties": false,
+            "properties": {
+              "operation": {"enum": ["create", "update"]},
+              "field": {"type": "string", "minLength": 1},
+              "kind": {"enum": ["integer", "string", "value"]},
+              "observed": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["scenario", "values"],
+                  "additionalProperties": false,
+                  "properties": {"scenario": {"$ref": "#/$defs/scenario_id"}, "values": {"type": "array"}}
+                }
+              },
+              "shape": {"type": ["string", "null"]}
+            }
+          }
+        }
+      }
+    },
+    "static": {
+      "type": "object",
+      "required": ["endpoint", "origin", "method", "target", "responses"],
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {"$ref": "#/$defs/endpoint_id"},
+        "origin": {"$ref": "#/$defs/origin"},
+        "method": {"$ref": "#/$defs/method"},
+        "target": {"type": "string", "pattern": "^/"},
+        "responses": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/static_response"}}
+      }
+    },
+    "static_response": {
+      "type": "object",
+      "required": ["scenario", "status", "mime", "body"],
+      "additionalProperties": false,
+      "properties": {
+        "scenario": {"$ref": "#/$defs/scenario_id"},
+        "status": {"$ref": "#/$defs/status"},
+        "mime": {"$ref": "#/$defs/mime"},
+        "body": {"type": "string"}
+      }
+    },
+    "endpoint": {
+      "type": "object",
+      "required": ["endpoint_id", "origin", "method", "template", "mode", "transactions", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "endpoint_id": {"$ref": "#/$defs/endpoint_id"},
+        "origin": {"$ref": "#/$defs/origin"},
+        "method": {"$ref": "#/$defs/method"},
+        "template": {"$ref": "#/$defs/template"},
+        "mode": {"enum": ["stateful", "static-replay", "unmodeled"]},
+        "transactions": {"type": "integer", "minimum": 1},
+        "reason": {"type": ["string", "null"]}
+      }
+    },
+    "exclusion": {
+      "type": "object",
+      "required": ["scenario", "seq", "method", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "scenario": {"$ref": "#/$defs/scenario_id"},
+        "seq": {"type": "integer", "minimum": 1},
+        "method": {"type": "string", "maxLength": 16},
+        "reason": {"enum": ["malformed", "bad-url", "unsupported-method", "no-response", "binary-body",
+                            "truncated-body"]}
+      }
+    },
+    "scenario": {
+      "type": "object",
+      "required": ["scenario_id", "steps"],
+      "additionalProperties": false,
+      "properties": {
+        "scenario_id": {"$ref": "#/$defs/scenario_id"},
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["origin", "method", "target", "mime", "body", "expect"],
+            "additionalProperties": false,
+            "properties": {
+              "origin": {"$ref": "#/$defs/origin"},
+              "method": {"$ref": "#/$defs/method"},
+              "target": {"type": "string", "pattern": "^/"},
+              "mime": {"$ref": "#/$defs/mime"},
+              "body": {"type": ["string", "null"]},
+              "expect": {"$ref": "#/$defs/response"}
+            }
+          }
+        }
+      }
+    }
+  }
+}
