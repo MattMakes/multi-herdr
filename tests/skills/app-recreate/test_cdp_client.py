@@ -573,7 +573,7 @@ class IsolationTest(CdpTestCase):
             " http://allowed.test/",
             "http://allowed.test/\nx",
             "http://allowed.test/\tx",
-            "http://allöwed.test/",
+            "http://all" + chr(0xF6) + "wed.test/",
             "javascript:alert(1)",
             "file:///etc/passwd",
             "data:text/html,x",

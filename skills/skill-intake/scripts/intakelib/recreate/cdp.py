@@ -61,6 +61,11 @@ STOP_GRACE = 5.0
 LOCK_STALE_AFTER = 120.0
 LOCK_WAIT = START_ATTEMPTS * START_TIMEOUT + 30.0
 PID_MAX = 2**31 - 1
+EXTENDED_LENGTH = {126: 2, 127: 8}
+FRAGMENT_ERRORS = {
+    0x0: "a continuation frame has no first frame",
+    0x1: "a new message started inside a fragmented message",
+}
 CHILDREN: dict[int, subprocess.Popen] = {}
 
 
@@ -97,20 +102,26 @@ class Endpoint:
     source: str
 
 
-def strip_userinfo(url: str) -> str:
+def _refuse(failed: bool, code: str, message: str) -> None:
+    if failed:
+        raise CdpError(code, message)
+
+
+def _authority_start(url: str) -> int:
     mark = url.find("://")
     if mark > 0 and url[0].isalpha() and set(url[:mark]) <= SCHEME_CHARS:
-        start = mark + 3
-    elif url.startswith("//"):
-        start = 2
-    else:
-        return url
-    end = len(url)
-    for delimiter in "/?#\\":
-        found = url.find(delimiter, start)
-        if found != -1:
-            end = min(end, found)
-    at = url.rfind("@", start, end)
+        return mark + 3
+    return 2 if url.startswith("//") else -1
+
+
+def _authority_end(url: str, start: int) -> int:
+    ends = [found for found in (url.find(delimiter, start) for delimiter in "/?#\\") if found != -1]
+    return min(ends, default=len(url))
+
+
+def strip_userinfo(url: str) -> str:
+    start = _authority_start(url)
+    at = url.rfind("@", start, _authority_end(url, start)) if start != -1 else -1
     return url if at == -1 else url[:start] + url[at + 1 :]
 
 
@@ -179,19 +190,18 @@ def _loopback_host(host: str | None) -> str | None:
     return str(ip) if ip.is_loopback else None
 
 
+def _target(parts) -> str:
+    return (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+
+
 def loopback_address(url: object, schemes: tuple[str, ...]) -> Address:
     parts, port = _split(url, "endpoint_refused")
-    if parts.scheme not in schemes:
-        raise CdpError("endpoint_refused", f"the endpoint scheme must be {' or '.join(schemes)}")
-    if parts.username is not None:
-        raise CdpError("endpoint_refused", "the endpoint URL holds credentials")
     host = _loopback_host(parts.hostname)
-    if host is None:
-        raise CdpError("endpoint_refused", "the endpoint host must be a loopback address")
-    if not port:
-        raise CdpError("endpoint_refused", "the endpoint needs an explicit port")
-    target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
-    return Address(parts.scheme, host, port, target)
+    _refuse(parts.scheme not in schemes, "endpoint_refused", f"the endpoint scheme must be {' or '.join(schemes)}")
+    _refuse(parts.username is not None, "endpoint_refused", "the endpoint URL holds credentials")
+    _refuse(host is None, "endpoint_refused", "the endpoint host must be a loopback address")
+    _refuse(not port, "endpoint_refused", "the endpoint needs an explicit port")
+    return Address(parts.scheme, host, port, _target(parts))
 
 
 @contextmanager
@@ -276,29 +286,27 @@ def _json_object(data: str | bytes, code: str) -> dict:
 
 
 def _read_body(stream: _Stream, headers: dict[str, str]) -> bytes:
-    if "chunked" in headers.get("transfer-encoding", "").lower():
-        raise CdpError("http", "a chunked reply is not supported")
+    _refuse("chunked" in headers.get("transfer-encoding", "").lower(), "http", "a chunked reply is not supported")
     length = headers.get("content-length")
     if length is None:
         return stream.read_rest(MAX_HTTP_BODY)
-    if not length.isdigit() or int(length) > MAX_HTTP_BODY:
-        raise CdpError("http", "the reply has a bad or oversized Content-Length")
+    _refuse(not length.isdigit() or int(length) > MAX_HTTP_BODY, "http", "the reply has a bad or oversized Content-Length")
     return stream.read_exact(int(length))
+
+
+def _get(sock: socket.socket, addr: Address) -> bytes:
+    sock.sendall(f"GET {addr.target} HTTP/1.1\r\nHost: {addr.authority}\r\nConnection: close\r\n\r\n".encode())
+    stream = _Stream(sock)
+    status, headers = _parse_head(stream.read_head())
+    _refuse(_status(status) != "200", "http", f"GET {addr.target} answered {status[:80]!r}")
+    return _read_body(stream, headers)
 
 
 def http_get_json(url: str, timeout: float = DEFAULT_TIMEOUT) -> dict:
     addr = loopback_address(url, ("http",))
     sock = _dial(addr, timeout)
-    try:
-        with _wire():
-            sock.sendall(f"GET {addr.target} HTTP/1.1\r\nHost: {addr.authority}\r\nConnection: close\r\n\r\n".encode())
-            stream = _Stream(sock)
-            status, headers = _parse_head(stream.read_head())
-            if _status(status) != "200":
-                raise CdpError("http", f"GET {addr.target} answered {status[:80]!r}")
-            body = _read_body(stream, headers)
-    finally:
-        sock.close()
+    with sock, _wire():
+        body = _get(sock, addr)
     return _json_object(body, "http")
 
 
@@ -313,14 +321,12 @@ def accept_key(key: str) -> str:
 
 def _check_upgrade(status: str, headers: dict[str, str], key: str) -> None:
     tokens = {t.strip().lower() for t in headers.get("connection", "").split(",")}
-    if _status(status) != "101":
-        raise CdpError("protocol", f"the endpoint refused the WebSocket upgrade: {status[:80]!r}")
-    if headers.get("upgrade", "").lower() != "websocket" or "upgrade" not in tokens:
-        raise CdpError("protocol", "the upgrade reply lacks Upgrade: websocket or Connection: Upgrade")
-    if headers.get("sec-websocket-accept") != accept_key(key):
-        raise CdpError("protocol", "the upgrade reply has a wrong Sec-WebSocket-Accept")
-    if headers.get("sec-websocket-extensions") or headers.get("sec-websocket-protocol"):
-        raise CdpError("protocol", "the endpoint chose an extension or subprotocol that the client did not ask for")
+    upgraded = headers.get("upgrade", "").lower() == "websocket" and "upgrade" in tokens
+    extra = headers.get("sec-websocket-extensions") or headers.get("sec-websocket-protocol")
+    _refuse(_status(status) != "101", "protocol", f"the endpoint refused the WebSocket upgrade: {status[:80]!r}")
+    _refuse(not upgraded, "protocol", "the upgrade reply lacks Upgrade: websocket or Connection: Upgrade")
+    _refuse(headers.get("sec-websocket-accept") != accept_key(key), "protocol", "the upgrade reply has a wrong accept key")
+    _refuse(bool(extra), "protocol", "the endpoint chose an extension or subprotocol that the client did not ask for")
 
 
 def _mask(data: bytes, key: bytes) -> bytes:
@@ -352,18 +358,9 @@ class WebSocket:
     @classmethod
     def connect(cls, url: str, timeout: float) -> "WebSocket":
         addr = loopback_address(url, ("ws",))
-        key = base64.b64encode(os.urandom(16)).decode()
         sock = _dial(addr, timeout)
         try:
-            with _wire():
-                sock.sendall(
-                    (
-                        f"GET {addr.target} HTTP/1.1\r\nHost: {addr.authority}\r\nUpgrade: websocket\r\n"
-                        f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
-                    ).encode()
-                )
-                stream = _Stream(sock)
-                _check_upgrade(*_parse_head(stream.read_head()), key)
+            stream = _handshake(sock, addr)
         except BaseException:
             sock.close()
             raise
@@ -393,20 +390,14 @@ class WebSocket:
 
     def _frame(self, have: int) -> tuple[bool, int, bytes]:
         b0, b1 = self._stream.read_exact(2)
-        fin, opcode, n = bool(b0 & 0x80), b0 & 0x0F, b1 & 0x7F
-        if b0 & 0x70:
-            raise CdpError("protocol", "a frame has a reserved bit set")
-        if b1 & 0x80:
-            raise CdpError("protocol", "the endpoint sent a masked frame")
-        if opcode & 0x8 and (not fin or n > 125):
-            raise CdpError("protocol", "a control frame is fragmented or longer than 125 bytes")
-        if n == 126:
-            n = int.from_bytes(self._stream.read_exact(2), "big")
-        elif n == 127:
-            n = int.from_bytes(self._stream.read_exact(8), "big")
-        if have + n > MAX_MESSAGE:
-            raise CdpError("protocol", f"a message is larger than {MAX_MESSAGE} bytes")
-        return fin, opcode, self._stream.read_exact(n)
+        _check_header(b0, b1)
+        n = self._length(b1 & 0x7F)
+        _refuse(have + n > MAX_MESSAGE, "protocol", f"a message is larger than {MAX_MESSAGE} bytes")
+        return bool(b0 & 0x80), b0 & 0x0F, self._stream.read_exact(n)
+
+    def _length(self, short: int) -> int:
+        size = EXTENDED_LENGTH.get(short)
+        return short if size is None else int.from_bytes(self._stream.read_exact(size), "big")
 
     def _control(self, opcode: int, payload: bytes) -> None:
         if opcode == 0x9:
@@ -432,17 +423,37 @@ class WebSocket:
         self._sock.close()
 
 
+def _upgrade_request(addr: Address, key: str) -> bytes:
+    return (
+        f"GET {addr.target} HTTP/1.1\r\nHost: {addr.authority}\r\nUpgrade: websocket\r\n"
+        f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    ).encode()
+
+
+def _handshake(sock: socket.socket, addr: Address) -> _Stream:
+    key = base64.b64encode(os.urandom(16)).decode()
+    with _wire():
+        sock.sendall(_upgrade_request(addr, key))
+        stream = _Stream(sock)
+        _check_upgrade(*_parse_head(stream.read_head()), key)
+    return stream
+
+
+def _check_header(b0: int, b1: int) -> None:
+    control = bool(b0 & 0x08)
+    oversized = not (b0 & 0x80) or (b1 & 0x7F) > 125
+    _refuse(bool(b0 & 0x70), "protocol", "a frame has a reserved bit set")
+    _refuse(bool(b1 & 0x80), "protocol", "the endpoint sent a masked frame")
+    _refuse(control and oversized, "protocol", "a control frame is fragmented or longer than 125 bytes")
+
+
 def _join(parts: list[bytes] | None, opcode: int, payload: bytes) -> list[bytes]:
-    if opcode == 0x0:
-        if parts is None:
-            raise CdpError("protocol", "a continuation frame has no first frame")
-        parts.append(payload)
-        return parts
-    if opcode != 0x1:
-        raise CdpError("protocol", f"opcode {opcode} is not supported")
-    if parts is not None:
-        raise CdpError("protocol", "a new message started inside a fragmented message")
-    return [payload]
+    _refuse(opcode not in FRAGMENT_ERRORS, "protocol", f"opcode {opcode} is not supported")
+    _refuse((opcode == 0x0) == (parts is None), "protocol", FRAGMENT_ERRORS.get(opcode, ""))
+    if parts is None:
+        return [payload]
+    parts.append(payload)
+    return parts
 
 
 def _utf8(data: bytes) -> str:
@@ -528,22 +539,25 @@ class Connection:
         self.close()
 
     def send(self, method: str, params: dict | None = None, session_id: str | None = None, timeout: float | None = None) -> dict:
-        if method in REFUSED_METHODS:
-            raise CdpError("refused", f"{method} would end the shared Chrome for every worker")
-        message = {"method": method, "params": params or {}}
-        if session_id is not None:
-            message["sessionId"] = session_id
+        _refuse(method in REFUSED_METHODS, "refused", f"{method} would end the shared Chrome for every worker")
+        body = _command(method, params, session_id)
         waiter = _Waiter(method)
+        cid = self._register(waiter)
+        self._write(f'{{"id":{cid},{body[1:]}')
+        return self._await(cid, waiter, self._timeout if timeout is None else timeout)
+
+    def _register(self, waiter: _Waiter) -> int:
         with self._lock:
-            if self._error is not None:
-                raise CdpError("closed", f"the connection is closed ({self._error.code})")
+            _refuse(self._error is not None, "closed", "the connection is closed")
             cid = next(self._ids)
             self._pending[cid] = waiter
+        return cid
+
+    def _write(self, text: str) -> None:
         try:
-            self._ws.send_text(json.dumps({"id": cid, **message}, separators=(",", ":")))
+            self._ws.send_text(text)
         except OSError as e:
             self._fail(CdpError("closed", f"the WebSocket write failed: {e}"))
-        return self._await(cid, waiter, self._timeout if timeout is None else timeout)
 
     def _await(self, cid: int, waiter: _Waiter, timeout: float) -> dict:
         if not waiter.event.wait(timeout):
@@ -599,18 +613,31 @@ class Connection:
             waiter.settle(*_reply(waiter.method, message))
 
     def _fail(self, error: CdpError) -> None:
-        with self._lock:
-            if self._error is not None:
-                return
-            self._error = error
-            pending = list(self._pending.values())
-            self._pending.clear()
-            subs, self._subs = self._subs, []
-            for waiter in pending:
-                waiter.settle(error=error)
+        detached = self._detach(error)
+        if detached is None:
+            return
+        pending, subs = detached
+        for waiter in pending.values():
+            waiter.settle(error=error)
         for sub in subs:
             sub.fail(error)
         self._ws.close()
+
+    def _detach(self, error: CdpError) -> tuple[dict[int, _Waiter], list[Subscription]] | None:
+        with self._lock:
+            if self._error is not None:
+                return None
+            self._error = error
+            pending, self._pending = self._pending, {}
+            subs, self._subs = self._subs, []
+        return pending, subs
+
+
+def _command(method: str, params: dict | None, session_id: str | None) -> str:
+    message = {"method": method, "params": params or {}}
+    if session_id is not None:
+        message["sessionId"] = session_id
+    return json.dumps(message, separators=(",", ":"))
 
 
 def _reply(method: str, message: dict) -> tuple[dict | None, CdpError | None]:
@@ -744,17 +771,15 @@ def _debugger_url(url: str, timeout: float) -> str:
     if addr.scheme == "ws":
         return url
     ws = http_get_json(f"http://{addr.authority}/json/version", timeout).get("webSocketDebuggerUrl")
-    if not isinstance(ws, str):
-        raise CdpError("protocol", "/json/version has no webSocketDebuggerUrl")
+    _refuse(not isinstance(ws, str), "protocol", "/json/version has no webSocketDebuggerUrl")
     found = loopback_address(ws, ("ws",))
-    if (found.host, found.port) != (addr.host, addr.port):
-        raise CdpError("endpoint_refused", "/json/version names another host or port")
+    _refuse((found.host, found.port) != (addr.host, addr.port), "endpoint_refused", "/json/version names another host or port")
     return ws
 
 
-def _horch_endpoint(horch: str, timeout: float) -> str:
+def _run_horch(horch: str, timeout: float) -> subprocess.CompletedProcess:
     try:
-        done = subprocess.run(
+        return subprocess.run(
             [horch, "browser", "endpoint", "--json"],
             stdin=subprocess.DEVNULL,
             capture_output=True,
@@ -764,11 +789,13 @@ def _horch_endpoint(horch: str, timeout: float) -> str:
         )
     except (OSError, subprocess.TimeoutExpired) as e:
         raise CdpError("endpoint", f"horch browser endpoint did not run: {e}") from None
-    if done.returncode != 0:
-        raise CdpError("endpoint", f"horch browser endpoint exited {done.returncode}: {done.stderr.strip()[-300:]}")
+
+
+def _horch_endpoint(horch: str, timeout: float) -> str:
+    done = _run_horch(horch, timeout)
+    _refuse(done.returncode != 0, "endpoint", f"horch browser endpoint exited {done.returncode}: {done.stderr.strip()[-300:]}")
     ws = _json_object(done.stdout, "endpoint").get("ws_url")
-    if not isinstance(ws, str):
-        raise CdpError("endpoint", "horch browser endpoint printed no ws_url")
+    _refuse(not isinstance(ws, str), "endpoint", "horch browser endpoint printed no ws_url")
     loopback_address(ws, ("ws",))
     return ws
 
@@ -789,28 +816,25 @@ def default_chrome_dir(env) -> Path:
 
 def find_chrome(env) -> str | None:
     given = env.get(CHROME_ENV)
-    if given:
-        if not os.access(given, os.X_OK):
-            raise CdpError("usage", f"{CHROME_ENV} does not name an executable file")
-        return given
-    if os.access(MAC_CHROME, os.X_OK):
-        return MAC_CHROME
-    for name in LINUX_CHROMES:
-        found = shutil.which(name, path=env.get("PATH"))
-        if found:
-            return found
-    return None
+    _refuse(bool(given) and not os.access(given, os.X_OK), "usage", f"{CHROME_ENV} does not name an executable file")
+    found = [shutil.which(name, path=env.get("PATH")) for name in LINUX_CHROMES]
+    candidates = [given] if given else [MAC_CHROME, *found]
+    return next((c for c in candidates if c and os.access(c, os.X_OK)), None)
+
+
+def _valid_pid(pid: object) -> bool:
+    return type(pid) is int and 1 < pid <= PID_MAX
 
 
 def _pid_alive(pid: object) -> bool:
-    if type(pid) is not int or not 1 < pid <= PID_MAX:
+    if not _valid_pid(pid):
         return False
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
     except PermissionError:
-        return True
+        pass
     return True
 
 
@@ -838,8 +862,7 @@ class DirLock:
     def _publish(self) -> bool:
         stage = self.path.with_name(f"{self.path.name}.stage.{self.nonce}")
         stage.mkdir(mode=0o700)
-        owner = {"pid": os.getpid(), "host": socket.gethostname(), "nonce": self.nonce, "created": time.time()}
-        (stage / "owner").write_text(json.dumps(owner))
+        (stage / "owner").write_text(json.dumps(_owner_record(self.nonce)))
         try:
             os.rename(stage, self.path)
             return True
@@ -856,14 +879,17 @@ class DirLock:
     def _stale(self) -> bool:
         owner = self._owner()
         if owner is None:
-            try:
-                return time.time() - self.path.stat().st_mtime > self.stale_after
-            except OSError:
-                return False
-        created = owner.get("created")
-        expired = not isinstance(created, (int, float)) or time.time() - created > self.stale_after
-        dead = owner.get("host") == socket.gethostname() and not _pid_alive(owner.get("pid"))
-        return expired or dead
+            return self._old(self._mtime())
+        return self._old(owner.get("created")) or _owner_dead(owner)
+
+    def _old(self, created: object) -> bool:
+        return not isinstance(created, (int, float)) or time.time() - created > self.stale_after
+
+    def _mtime(self) -> float:
+        try:
+            return self.path.stat().st_mtime
+        except OSError:
+            return time.time()
 
     def _break_if_stale(self) -> None:
         import fcntl
@@ -885,19 +911,33 @@ class DirLock:
         shutil.rmtree(gone, ignore_errors=True)
 
 
-def _live_standalone(state_dir: Path, timeout: float) -> str | None:
+def _owner_record(nonce: str) -> dict:
+    return {"pid": os.getpid(), "host": socket.gethostname(), "nonce": nonce, "created": time.time()}
+
+
+def _owner_dead(owner: dict) -> bool:
+    return owner.get("host") == socket.gethostname() and not _pid_alive(owner.get("pid"))
+
+
+def _port_file_url(state_dir: Path) -> str | None:
     try:
         port, path = (state_dir / "profile" / "DevToolsActivePort").read_text().split("\n")[:2]
     except (OSError, ValueError):
         return None
-    if not port.isdigit() or not path.startswith("/devtools/browser/"):
-        return None
-    ws = f"ws://127.0.0.1:{int(port)}{path}"
+    usable = port.isdigit() and path.startswith("/devtools/browser/")
+    return f"ws://127.0.0.1:{int(port)}{path}" if usable else None
+
+
+def _answers(ws: str, timeout: float) -> bool:
     try:
-        found = browser_version(ws, timeout).get("webSocketDebuggerUrl")
+        return browser_version(ws, timeout).get("webSocketDebuggerUrl") == ws
     except CdpError:
-        return None
-    return ws if found == ws else None
+        return False
+
+
+def _live_standalone(state_dir: Path, timeout: float) -> str | None:
+    ws = _port_file_url(state_dir)
+    return ws if ws and _answers(ws, timeout) else None
 
 
 def _await_start(proc: subprocess.Popen, state_dir: Path) -> str | None:
@@ -913,15 +953,20 @@ def _await_start(proc: subprocess.Popen, state_dir: Path) -> str | None:
     return None
 
 
-def _start_chrome(state_dir: Path, chrome: str) -> str:
+def _spawn_chrome(chrome: str, state_dir: Path) -> subprocess.Popen:
     profile = state_dir / "profile"
-    profile.mkdir(mode=0o700, exist_ok=True)
+    (profile / "DevToolsActivePort").unlink(missing_ok=True)
     args = [chrome, "--headless", "--remote-debugging-port=0", f"--user-data-dir={profile}", *CHROME_FLAGS]
+    with open(state_dir / "chrome.log", "ab") as log:
+        proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+    CHILDREN[proc.pid] = proc
+    return proc
+
+
+def _start_chrome(state_dir: Path, chrome: str) -> str:
+    (state_dir / "profile").mkdir(mode=0o700, exist_ok=True)
     for _ in range(START_ATTEMPTS):
-        (profile / "DevToolsActivePort").unlink(missing_ok=True)
-        with open(state_dir / "chrome.log", "ab") as log:
-            proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
-        CHILDREN[proc.pid] = proc
+        proc = _spawn_chrome(chrome, state_dir)
         ws = _await_start(proc, state_dir)
         if ws:
             (state_dir / "chrome.pid").write_text(f"{proc.pid}\n")
@@ -936,21 +981,25 @@ def launch_standalone(state_dir: Path, chrome: str, timeout: float = DEFAULT_TIM
         return _live_standalone(state_dir, min(timeout, 2.0)) or _start_chrome(state_dir, chrome)
 
 
+def _child_exited(child: subprocess.Popen, timeout: float) -> bool:
+    try:
+        child.wait(timeout)
+    except subprocess.TimeoutExpired:
+        return False
+    CHILDREN.pop(child.pid, None)
+    return True
+
+
+def _foreign_exited(pid: int, timeout: float) -> bool:
+    deadline = time.monotonic() + timeout
+    while _pid_alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return not _pid_alive(pid)
+
+
 def _exited(pid: int, timeout: float) -> bool:
     child = CHILDREN.get(pid)
-    if child is not None:
-        try:
-            child.wait(timeout)
-        except subprocess.TimeoutExpired:
-            return False
-        CHILDREN.pop(pid, None)
-        return True
-    deadline = time.monotonic() + timeout
-    while _pid_alive(pid):
-        if time.monotonic() > deadline:
-            return False
-        time.sleep(0.05)
-    return True
+    return _foreign_exited(pid, timeout) if child is None else _child_exited(child, timeout)
 
 
 def _signal_group(pid: int, sig: int) -> None:
@@ -961,7 +1010,7 @@ def _signal_group(pid: int, sig: int) -> None:
 
 
 def _end_group(pid: int) -> None:
-    if type(pid) is not int or not 1 < pid <= PID_MAX:
+    if not _valid_pid(pid):
         return
     _signal_group(pid, signal.SIGTERM)
     if not _exited(pid, STOP_GRACE):
@@ -976,7 +1025,8 @@ def _read_pid(path: Path) -> int | None:
         text = path.read_text().strip()
     except OSError:
         return None
-    return int(text) if text.isdigit() and 1 < int(text) <= PID_MAX else None
+    pid = int(text) if text.isdigit() else None
+    return pid if _valid_pid(pid) else None
 
 
 def stop_standalone(state_dir: Path) -> bool:

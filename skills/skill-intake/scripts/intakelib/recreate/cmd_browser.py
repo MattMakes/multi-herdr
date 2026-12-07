@@ -17,17 +17,18 @@ ENDPOINT_HELP = (
 def add_arguments(p) -> None:
     sub = p.add_subparsers(dest="browser_action", metavar="<action>", required=True)
     probe = sub.add_parser("probe", help="resolve the debugger endpoint and print the Chrome version")
-    probe.add_argument("--endpoint", help=ENDPOINT_HELP)
-    probe.add_argument("--timeout", type=float, default=cdp.DEFAULT_TIMEOUT, help="seconds per step")
-    probe.set_defaults(_action=_probe)
+    _add_endpoint(probe, _probe)
     check = sub.add_parser("session-check", help="load 1 allowed URL in 1 isolated tab and print its recording")
-    check.add_argument("--endpoint", help=ENDPOINT_HELP)
+    _add_endpoint(check, _session_check)
     check.add_argument("--allow-origin", action="append", required=True, metavar="ORIGIN", help="scheme://host[:port]; repeat")
     check.add_argument("--url", required=True, help="the URL to load; its origin must be allowed")
-    check.add_argument("--timeout", type=float, default=cdp.DEFAULT_TIMEOUT, help="seconds per step")
-    check.set_defaults(_action=_session_check)
-    stop = sub.add_parser("stop", help="stop the standalone Chrome that this skill started")
-    stop.set_defaults(_action=_stop)
+    sub.add_parser("stop", help="stop the standalone Chrome that this skill started").set_defaults(_action=_stop)
+
+
+def _add_endpoint(p, action) -> None:
+    p.add_argument("--endpoint", help=ENDPOINT_HELP)
+    p.add_argument("--timeout", type=float, default=cdp.DEFAULT_TIMEOUT, help="seconds per step")
+    p.set_defaults(_action=action)
 
 
 def run(args) -> int:
@@ -68,23 +69,23 @@ def _probe(args) -> dict:
     }
 
 
+def _visit(ws_url: str, allow: cdp.Allowlist, url: str, timeout: float) -> tuple[cdp.Tab, object, dict]:
+    with cdp.open_tab(ws_url, allow, timeout) as tab:
+        tab.navigate(url)
+        landed = tab.evaluate("location.href")
+        recording = tab.recording()
+    allow.check(landed)
+    return tab, landed, recording
+
+
 def _session_check(args) -> dict:
     allow = cdp.Allowlist(args.allow_origin)
     allow.check(args.url)
     found = _endpoint(args.endpoint, args.timeout)
-    with cdp.open_tab(found.ws_url, allow, args.timeout) as tab:
-        tab.navigate(args.url)
-        landed = tab.evaluate("location.href")
-        recording = tab.recording()
-    allow.check(landed)
+    tab, landed, recording = _visit(found.ws_url, allow, args.url, args.timeout)
     print(f"recreate browser: {len(recording['requests'])} requests recorded, {recording['excluded']} excluded", file=sys.stderr)
-    return {
-        "source": found.source,
-        "context_id": tab.context_id,
-        "disposed": tab.disposed,
-        "url": cdp.strip_userinfo(landed),
-        **recording,
-    }
+    summary = {"source": found.source, "context_id": tab.context_id, "disposed": tab.disposed}
+    return {**summary, "url": cdp.strip_userinfo(landed), **recording}
 
 
 def _stop(args) -> dict:
