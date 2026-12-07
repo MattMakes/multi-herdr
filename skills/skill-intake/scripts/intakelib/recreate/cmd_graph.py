@@ -60,15 +60,19 @@ def _summary_line(s: dict) -> str:
             f"{s['unit_cycles']} unit cycles, {s['waves']} waves")
 
 
-def run(args) -> int:
-    t = state.load(args.task)
-    caps = _require(t.c / "capabilities.json", "run recreate capabilities first")
-    doc = _graph(t.c, t.id, caps["capabilities"])
-    _apply(caps["capabilities"], doc["units"]["nodes"])
-    failure = _write(t.c, doc, caps)
+def _publish(c: Path, doc: dict, caps: dict) -> int:
+    failure = _write(c, doc, caps)
     if failure:
         print(f"recreate graph: internal error: {failure}", file=sys.stderr)
         return 1
     print(json.dumps(doc, indent=2, sort_keys=True))
     print(_summary_line(doc["summary"]), file=sys.stderr)
     return 0
+
+
+def run(args) -> int:
+    t = state.load(args.task)
+    caps = _require(t.c / "capabilities.json", "run recreate capabilities first")
+    doc = _graph(t.c, t.id, caps["capabilities"])
+    _apply(caps["capabilities"], doc["units"]["nodes"])
+    return _publish(t.c, doc, caps)
