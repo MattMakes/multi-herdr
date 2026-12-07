@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 from .. import schema, sweep, task
@@ -83,30 +84,42 @@ def write_fixes(folder: Path, doc: dict) -> None:
     task.write_json(path, doc)
 
 
+def source_dir(t: task.Task) -> Path:
+    src = t.c / "quarantine" / "src"
+    if not src.is_dir():
+        raise task.TaskError("the task has no quarantined source; run acquire first")
+    return src
+
+
+def fix_entries(unit: str, found: list[copied_text.Finding]) -> list[dict]:
+    prefix = f"units/{unit}/out/"
+    return [{"file": prefix + f.file, "lines": [f.start, f.end], "check_kind": f.check_kind, "rule_id": f.rule_id}
+            for f in found]
+
+
+def report(t: task.Task, unit: str, limits: copied_text.Limits, fixes: list[dict], sizes: tuple[int, int]) -> dict:
+    return {
+        "task": t.id, "unit": unit, "status": "fail" if fixes else "pass", "limits": limits.as_dict(),
+        "files_checked": sizes[0], "references_indexed": sizes[1],
+        "counts": dict(Counter(f["check_kind"] for f in fixes)),
+        "fixes": fixes, "fixes_file": f"units/{unit}/{FIXES}" if fixes else None,
+    }
+
+
+def summary(doc: dict) -> str:
+    files = len({f["file"] for f in doc["fixes"]})
+    return f"recreate copied-check: unit {doc['unit']} {doc['status']}: {len(doc['fixes'])} fix entries in {files} files"
+
+
 def run(args) -> int:
     t = task.load(args.task)
     folder = unit_dir(t, args.unit)
     limits = limits_of(args)
-    src = t.c / "quarantine" / "src"
-    if not src.is_dir():
-        raise task.TaskError("the task has no quarantined source; run acquire first")
-    references = read_tree(src)
+    references = read_tree(source_dir(t))
     outputs = read_tree(folder / "out")
-    found = copied_text.Index(references, limits).check(outputs)
-    prefix = f"units/{args.unit}/out/"
-    fixes = [{"file": prefix + f.file, "lines": [f.start, f.end], "check_kind": f.check_kind, "rule_id": f.rule_id}
-             for f in found]
+    fixes = fix_entries(args.unit, copied_text.Index(references, limits).check(outputs))
     write_fixes(folder, {"unit": args.unit, "fixes": fixes})
-    counts: dict[str, int] = {}
-    for f in found:
-        counts[f.check_kind] = counts.get(f.check_kind, 0) + 1
-    status = "fail" if fixes else "pass"
-    print(json.dumps({
-        "task": t.id, "unit": args.unit, "status": status, "limits": limits.as_dict(),
-        "files_checked": len(outputs), "references_indexed": len(references), "counts": counts,
-        "fixes": fixes, "fixes_file": f"units/{args.unit}/{FIXES}" if fixes else None,
-    }))
-    files = len({f.file for f in found})
-    print(f"recreate copied-check: unit {args.unit} {status}: {len(fixes)} fix entries in {files} files",
-          file=sys.stderr)
+    doc = report(t, args.unit, limits, fixes, (len(outputs), len(references)))
+    print(json.dumps(doc))
+    print(summary(doc), file=sys.stderr)
     return EXIT_FAIL if fixes else EXIT_PASS
