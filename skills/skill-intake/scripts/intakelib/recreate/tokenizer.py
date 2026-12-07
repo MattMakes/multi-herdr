@@ -5,7 +5,7 @@ from typing import NamedTuple
 
 Token = tuple[str, str, int, int]
 
-WORD = re.compile(r"[A-Za-z_$\x80-￿][\w$\x80-￿]*|\d(?:[\w.]|'(?=\w))*")
+WORD = re.compile(r"(?:[^\W\d]|\$)[\w$]*|\d(?:[\w.]|'(?=\w))*")
 SHELL_WORD = re.compile(r"(?:[^\s;&|()<>'\"`\\]|\\.)+")
 JOINED_OPS = ("::", "&&", "||")
 JS_KEYWORDS = frozenset(("return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw",
