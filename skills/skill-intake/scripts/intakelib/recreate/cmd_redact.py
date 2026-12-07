@@ -20,18 +20,26 @@ def add_arguments(p) -> None:
     p.add_argument("--secrets-file", help="declared secrets: a JSON list of strings, or 1 per line")
 
 
+def _format(requested: str, source: str) -> str:
+    if requested == "auto" and Path(source).suffix.lower() not in JSON_SUFFIXES:
+        return "text"
+    return requested
+
+
+def _report(source: str, target: str, used: str, result: redact.Result) -> dict:
+    return {"input": source, "output": target, "format": used, "redactions": sum(result.kinds.values()),
+            "kinds": dict(sorted(result.kinds.items())), "suppressed": result.suppressed}
+
+
 def run(args) -> int:
     t = runner.load_task(args.task)
     source = runner.relative_to(t.c, args.input)
     target = runner.relative_to(t.c, args.output)
-    declared = redact.load_secrets(Path(args.secrets_file).read_bytes()) if args.secrets_file else []
-    fmt = args.format
-    if fmt == "auto" and Path(source).suffix.lower() not in JSON_SUFFIXES:
-        fmt = "text"
-    data, used, result = redact.artifact(runner.read_under(t.c, source, INPUT_LIMIT), fmt, declared)
+    declared = redact.load_secrets_file(args.secrets_file)
+    raw = runner.read_under(t.c, source, INPUT_LIMIT)
+    data, used, result = redact.artifact(raw, _format(args.format, source), declared)
     runner.write_under(t.c, target, data)
-    report = {"input": source, "output": target, "format": used, "redactions": sum(result.kinds.values()),
-              "kinds": dict(sorted(result.kinds.items())), "suppressed": result.suppressed}
+    report = _report(source, target, used, result)
     print(json.dumps(report, indent=2))
     note = "; output suppressed" if result.suppressed else ""
     print(f"redacted {report['redactions']} span(s) of {source} into {target}{note}", file=sys.stderr)

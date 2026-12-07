@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from pathlib import Path
 
 from ..task import TaskError
 from . import redact, runner
@@ -25,16 +24,28 @@ def add_arguments(p) -> None:
     p.add_argument("command", nargs=argparse.REMAINDER, help="-- <program> [args...] (direct runs)")
 
 
-def _request(args, t) -> runner.Request:
-    command = args.command[1:] if args.command[:1] == ["--"] else args.command
-    if args.plan is None:
-        return runner.make_request(command, runner.DEFAULT_TIMEOUT if args.timeout is None else args.timeout,
-                                   runner.DEFAULT_OUTPUT if args.max_output_bytes is None else args.max_output_bytes,
-                                   args.allow_loopback, args.workdir)
-    flags = (command, args.timeout, args.max_output_bytes, args.allow_loopback, args.workdir)
-    if any(flags):
+def _command(args) -> list[str]:
+    return args.command[1:] if args.command[:1] == ["--"] else args.command
+
+
+def _direct_request(args) -> runner.Request:
+    timeout = runner.DEFAULT_TIMEOUT if args.timeout is None else args.timeout
+    limit = runner.DEFAULT_OUTPUT if args.max_output_bytes is None else args.max_output_bytes
+    return runner.make_request(_command(args), timeout, limit, args.allow_loopback, args.workdir)
+
+
+def _plan_request(args, t) -> runner.Request:
+    flags = (_command(args), args.timeout, args.max_output_bytes, args.allow_loopback, args.workdir)
+    if any(flag not in (None, False, []) for flag in flags):
         raise TaskError("refused: a --plan run takes its command and limits from the plan only")
     return runner.plan_request(t, args.plan)
+
+
+def _summary(record: dict) -> str:
+    if record["status"] == "refused":
+        return f"recreate: refused: {record['reason']}"
+    return (f"run {record['run_id']}: {record['status']}, exit {record['exit_code']}, "
+            f"cleanup {record['cleanup']['status']}")
 
 
 def run(args) -> int:
@@ -44,13 +55,8 @@ def run(args) -> int:
     if not args.task:
         raise TaskError("give --task <task folder>, or --probe")
     t = runner.load_task(args.task)
-    request = _request(args, t)
-    declared = redact.load_secrets(Path(args.secrets_file).read_bytes()) if args.secrets_file else []
-    code, record = runner.observe(t, request, declared)
+    request = _direct_request(args) if args.plan is None else _plan_request(args, t)
+    code, record = runner.observe(t, request, redact.load_secrets_file(args.secrets_file))
     print(json.dumps(record, indent=2))
-    if record["status"] == "refused":
-        print(f"recreate: refused: {record['reason']}", file=sys.stderr)
-    else:
-        print(f"run {record['run_id']}: {record['status']}, exit {record['exit_code']}, "
-              f"cleanup {record['cleanup']['status']}", file=sys.stderr)
+    print(_summary(record), file=sys.stderr)
     return code

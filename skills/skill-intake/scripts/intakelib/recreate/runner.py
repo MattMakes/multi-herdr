@@ -38,11 +38,15 @@ PLAN_KEYS = frozenset(("argv", "timeout_seconds", "max_output_bytes", "allow_loo
 PLAN_NAME = re.compile(r"^[A-Za-z0-9._-]+\.json$")
 PROBE_TIMEOUT = 10
 PROBE_PROFILE = "(version 1)(allow default)"
+PS_ARGV = ("/bin/ps", "-axwwE", "-o", "pid=", "-o", "command=")
+DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+BAD_PARTS = ("", ".", "..")
 LOOPBACK_RULES = (
     '(allow network-outbound (remote ip "localhost:*"))',
     '(allow network-inbound (local ip "localhost:*"))',
     '(allow network-bind (local ip "localhost:*"))',
 )
+REFUSAL = "no OS sandbox is usable here; nothing ran and nothing falls back to an unsandboxed run"
 SCHEMA = Path(__file__).resolve().parents[4] / SKILL / "schemas" / "observation-run.schema.json"
 
 
@@ -90,6 +94,15 @@ class Sink:
                 "tail": tail.decode("utf-8", "replace")}
 
 
+@dataclass
+class Outcome:
+    status: str
+    exit_code: int | None
+    cleanup: dict
+    sinks: list[Sink]
+    error: str | None = None
+
+
 def load_task(task_dir: str) -> Task:
     t = task.load(task_dir)
     if t.manifest.get("skill") != SKILL:
@@ -106,41 +119,44 @@ def relative_to(root: Path, given: str) -> str:
     path = os.path.abspath(given)
     parent = os.path.realpath(os.path.dirname(path))
     name = os.path.basename(path)
-    if name in ("", ".", "..") or not task.is_within(Path(parent), Path(real_root)):
+    if name in BAD_PARTS or not task.is_within(Path(parent), Path(real_root)):
         raise TaskError(f"refused: {given} is not a file inside {real_root}")
     return os.path.relpath(os.path.join(parent, name), real_root)
 
 
+def _descend(fd: int, part: str) -> int:
+    try:
+        return os.open(part, DIR_FLAGS, dir_fd=fd)
+    finally:
+        os.close(fd)
+
+
 def _dir_under(root: Path, parts: tuple[str, ...]) -> int:
+    if any(part in BAD_PARTS for part in parts):
+        raise TaskError(f"refused path {'/'.join(parts)!r}")
     fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
     try:
         for part in parts:
-            if part in ("", ".", ".."):
-                raise TaskError(f"refused path part {part!r}")
-            nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
-            os.close(fd)
-            fd = nxt
+            fd = _descend(fd, part)
     except OSError as e:
-        os.close(fd)
         raise TaskError(f"refused: {'/'.join(parts)} is not a real folder ({e.strerror})") from e
-    except TaskError:
-        os.close(fd)
-        raise
     return fd
 
 
-def read_under(root: Path, rel: str, limit: int) -> bytes:
+def _open_file(root: Path, rel: str) -> int:
     parts = Path(rel).parts
     dfd = _dir_under(root, parts[:-1])
     try:
-        fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
+        return os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
     except OSError as e:
         raise TaskError(f"refused: {rel} is not a regular file ({e.strerror})") from e
     finally:
         os.close(dfd)
-    with os.fdopen(fd, "rb") as f:
-        info = os.fstat(f.fileno())
-        if not stat.S_ISREG(info.st_mode):
+
+
+def read_under(root: Path, rel: str, limit: int) -> bytes:
+    with os.fdopen(_open_file(root, rel), "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
             raise TaskError(f"refused: {rel} is not a regular file")
         data = f.read(limit + 1)
     if len(data) > limit:
@@ -148,15 +164,19 @@ def read_under(root: Path, rel: str, limit: int) -> bytes:
     return data
 
 
+def _replace_in(dfd: int, name: str, data: bytes) -> None:
+    temp = f".tmp-{secrets.token_hex(6)}"
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.replace(temp, name, src_dir_fd=dfd, dst_dir_fd=dfd)
+
+
 def write_under(root: Path, rel: str, data: bytes) -> None:
     parts = Path(rel).parts
     dfd = _dir_under(root, parts[:-1])
-    temp = f".tmp-{secrets.token_hex(6)}"
     try:
-        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-        os.replace(temp, parts[-1], src_dir_fd=dfd, dst_dir_fd=dfd)
+        _replace_in(dfd, parts[-1], data)
     except OSError as e:
         raise TaskError(f"could not write {rel}: {e.strerror}") from e
     finally:
@@ -172,24 +192,37 @@ def _number(value, name: str, bounds: tuple, integer: bool):
     return value
 
 
-def make_request(argv, timeout, max_output, allow_loopback, workdir, plan: str | None = None) -> Request:
+def _check_argv(argv) -> tuple[str, ...]:
     if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
         raise TaskError("the command must be a list of 1 or more strings")
     if any("\0" in a for a in argv):
         raise TaskError("the command contains a NUL character")
+    return tuple(argv)
+
+
+def _check_options(allow_loopback, workdir) -> None:
     if not isinstance(allow_loopback, bool):
         raise TaskError("allow_loopback must be true or false")
     if workdir is not None and not isinstance(workdir, str):
         raise TaskError("workdir must be a string")
-    return Request(tuple(argv), float(_number(timeout, "timeout", TIMEOUT_RANGE, False)),
-                   _number(max_output, "max_output_bytes", OUTPUT_RANGE, True), allow_loopback, workdir, plan)
 
 
-def plan_request(t: Task, given: str) -> Request:
+def make_request(argv, timeout, max_output, allow_loopback, workdir, plan: str | None = None) -> Request:
+    _check_options(allow_loopback, workdir)
+    limit = _number(max_output, "max_output_bytes", OUTPUT_RANGE, True)
+    seconds = float(_number(timeout, "timeout", TIMEOUT_RANGE, False))
+    return Request(_check_argv(argv), seconds, limit, allow_loopback, workdir, plan)
+
+
+def _plan_path(t: Task, given: str) -> str:
     rel = relative_to(t.c, given)
     parts = Path(rel).parts
     if len(parts) != 2 or parts[0] != "runs" or not PLAN_NAME.match(parts[1]):
         raise TaskError("refused: an observation plan is a .json file directly in C/runs/")
+    return rel
+
+
+def _read_plan(t: Task, rel: str) -> dict:
     try:
         plan = json.loads(read_under(t.c, rel, PLAN_LIMIT))
     except ValueError as e:
@@ -199,22 +232,32 @@ def plan_request(t: Task, given: str) -> Request:
     unknown = sorted(set(plan) - PLAN_KEYS)
     if unknown or "argv" not in plan:
         raise TaskError(f"refused: the plan needs argv and takes only {sorted(PLAN_KEYS)}; unknown: {unknown}")
+    return plan
+
+
+def plan_request(t: Task, given: str) -> Request:
+    rel = _plan_path(t, given)
+    plan = _read_plan(t, rel)
     return make_request(plan["argv"], plan.get("timeout_seconds", DEFAULT_TIMEOUT),
                         plan.get("max_output_bytes", DEFAULT_OUTPUT), plan.get("allow_loopback", False),
                         plan.get("workdir"), plan=rel)
+
+
+def _quarantine_target(quarantine: str, rel: str) -> str:
+    target = os.path.realpath(os.path.join(quarantine, rel))
+    inside = task.is_within(Path(target), Path(quarantine))
+    if "\0" in rel or os.path.isabs(rel) or not inside or not os.path.isdir(target):
+        raise TaskError(f"refused: workdir {rel!r} is not a folder inside C/quarantine/")
+    return target
 
 
 def _workdir(t: Task, rel: str | None) -> tuple[str, str | None]:
     if rel is None:
         return "cwd", None
     quarantine = os.path.realpath(t.c / "quarantine")
-    target = os.path.realpath(os.path.join(quarantine, rel))
-    if "\0" in rel or os.path.isabs(rel) or not task.is_within(Path(target), Path(quarantine)):
-        raise TaskError(f"refused: workdir {rel!r} is not inside C/quarantine/")
-    if not os.path.isdir(target):
-        raise TaskError(f"refused: workdir {rel!r} is not a folder")
-    inner = os.path.relpath(target, quarantine)
-    return ("quarantine" if inner == "." else f"quarantine/{Path(inner).as_posix()}"), target
+    target = _quarantine_target(quarantine, rel)
+    inner = Path(os.path.relpath(target, quarantine)).as_posix()
+    return ("quarantine" if inner == "." else f"quarantine/{inner}"), target
 
 
 def sandbox_kind() -> str | None:
@@ -233,6 +276,21 @@ def _probe_argv() -> tuple[str | None, list[str]]:
     return None, []
 
 
+def _run_probe(argv: list[str]) -> tuple[int, str]:
+    try:
+        proc = subprocess.run(argv, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                              errors="replace", timeout=PROBE_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return -1, str(e)[:200]
+    return proc.returncode, proc.stderr.strip()[:200]
+
+
+def _probe_outcome(tool: str, code: int, detail: str) -> dict:
+    if code == 0:
+        return {"nested": True, "mode": "direct", "detail": f"{tool} starts here"}
+    return {"nested": False, "mode": "brokered", "refusal_exit": code, "detail": detail or f"{tool} exits {code}"}
+
+
 def probe_nested_sandbox() -> dict:
     """Start the OS sandbox once around /usr/bin/true and report which observation mode works here.
 
@@ -243,48 +301,47 @@ def probe_nested_sandbox() -> dict:
     `recreate observe-run --plan`. A worker outside Seatbelt gets mode "direct".
     """
     tool, argv = _probe_argv()
+    disabled = next((v for v in NO_SANDBOX_VARS if os.environ.get(v) == "1"), None)
     result = {"platform": sys.platform, "sandbox": tool, "nested": None, "mode": "unavailable",
-              "refusal_exit": None, "detail": "no OS sandbox tool on this host",
-              "disabled_by": next((v for v in NO_SANDBOX_VARS if os.environ.get(v) == "1"), None)}
-    if tool is None:
-        return result
-    try:
-        proc = subprocess.run(argv, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
-                              errors="replace", timeout=PROBE_TIMEOUT)
-        code, detail = proc.returncode, proc.stderr.strip()[:200]
-    except (OSError, subprocess.TimeoutExpired) as e:
-        code, detail = -1, str(e)[:200]
-    if code == 0:
-        result.update(nested=True, mode="direct", detail=f"{tool} starts here")
-    else:
-        result.update(nested=False, mode="brokered", refusal_exit=code,
-                      detail=detail or f"{tool} exits {code} here")
-    if result["disabled_by"]:
+              "refusal_exit": None, "detail": "no OS sandbox tool on this host", "disabled_by": disabled}
+    if tool:
+        result.update(_probe_outcome(tool, *_run_probe(argv)))
+    if disabled:
         result["mode"] = "unavailable"
     return result
 
 
-def _allocate(t: Task) -> Layout:
-    c = os.path.realpath(t.c)
-    runs = os.path.join(c, "runs")
+def _runs_folder(t: Task) -> str:
+    runs = os.path.join(os.path.realpath(t.c), "runs")
     try:
         info = os.lstat(runs)
     except OSError as e:
-        raise TaskError(f"no C/runs/ folder in {c}") from e
+        raise TaskError(f"no C/runs/ folder in {t.c}") from e
     if not stat.S_ISDIR(info.st_mode):
         raise TaskError("refused: C/runs/ is not a real folder")
+    return runs
+
+
+def _new_run(runs: str) -> str:
     for _ in range(8):
         run_id = "r-" + secrets.token_hex(8)
-        run = os.path.join(runs, run_id)
         try:
-            os.mkdir(run, 0o700)
+            os.mkdir(os.path.join(runs, run_id), 0o700)
         except FileExistsError:
             continue
-        for sub in ("cwd", "tmp"):
-            os.mkdir(os.path.join(run, sub), 0o700)
-        return Layout(run_id, os.path.realpath(t.base), os.path.join(c, "quarantine"), run,
-                      os.path.join(run, "cwd"), os.path.join(run, "tmp"))
+        return run_id
     raise TaskError("could not allocate a unique run folder")
+
+
+def _allocate(t: Task) -> Layout:
+    runs = _runs_folder(t)
+    run_id = _new_run(runs)
+    run = os.path.join(runs, run_id)
+    for sub in ("cwd", "tmp"):
+        os.mkdir(os.path.join(run, sub), 0o700)
+    quarantine = os.path.join(os.path.dirname(runs), "quarantine")
+    return Layout(run_id, os.path.realpath(t.base), quarantine, run, os.path.join(run, "cwd"),
+                  os.path.join(run, "tmp"))
 
 
 def _hidden(layout: Layout) -> list[str]:
@@ -308,14 +365,16 @@ def seatbelt_profile(layout: Layout, hidden: list[str], allow_loopback: bool) ->
     return "\n".join(lines) + "\n"
 
 
+def _bwrap_hide(path: str) -> list[str]:
+    if os.path.isdir(path):
+        return ["--tmpfs", path]
+    return ["--ro-bind", "/dev/null", path] if os.path.lexists(path) else []
+
+
 def bwrap_argv(layout: Layout, hidden: list[str], cwd: str) -> list[str]:
     cmd = [shutil.which("bwrap") or "bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
            "--unshare-all", "--die-with-parent", "--new-session"]
-    for path in hidden:
-        if os.path.isdir(path):
-            cmd += ["--tmpfs", path]
-        elif os.path.lexists(path):
-            cmd += ["--ro-bind", "/dev/null", path]
+    cmd += [arg for path in hidden for arg in _bwrap_hide(path)]
     return cmd + ["--ro-bind", layout.quarantine, layout.quarantine, "--bind", layout.run, layout.run,
                   "--chdir", cwd, "--"]
 
@@ -323,8 +382,8 @@ def bwrap_argv(layout: Layout, hidden: list[str], cwd: str) -> list[str]:
 def _wrap(kind: str, layout: Layout, request: Request, cwd: str) -> list[str]:
     hidden = _hidden(layout)
     if kind == "sandbox-exec":
-        return [sandbox.SANDBOX_EXEC, "-p", seatbelt_profile(layout, hidden, request.allow_loopback),
-                *request.argv]
+        profile = seatbelt_profile(layout, hidden, request.allow_loopback)
+        return [sandbox.SANDBOX_EXEC, "-p", profile, *request.argv]
     return [*bwrap_argv(layout, hidden, cwd), *request.argv]
 
 
@@ -335,34 +394,45 @@ def _env(layout: Layout) -> dict:
     return env
 
 
-def _select(sel: selectors.BaseSelector, until: float) -> bool:
-    for key, _ in sel.select(max(0.0, min(until - time.monotonic(), 0.1))):
-        sink = key.data
-        try:
-            chunk = os.read(sink.fd, CHUNK)
-        except BlockingIOError:
-            continue
-        if not chunk:
-            sel.unregister(sink.fd)
-            continue
+def _read_one(sel: selectors.BaseSelector, sink: Sink) -> None:
+    try:
+        chunk = os.read(sink.fd, CHUNK)
+    except BlockingIOError:
+        return
+    if chunk:
         sink.write(chunk)
-        if sink.truncated:
-            return True
-    return False
+    else:
+        sel.unregister(sink.fd)
 
 
-def _pump(proc: subprocess.Popen, sel: selectors.BaseSelector, deadline: float) -> str:
+def _select(sel: selectors.BaseSelector, until: float) -> bool:
+    ready = sel.select(max(0.0, min(until - time.monotonic(), 0.1)))
+    for key, _ in ready:
+        _read_one(sel, key.data)
+    return any(key.data.truncated for key, _ in ready)
+
+
+def _stream_status(now: float, deadline: float, exited: float | None) -> str | None:
+    if now >= deadline:
+        return "timeout"
+    if exited is not None and now - exited >= DRAIN:
+        return "exited"
+    return None
+
+
+def _stream(proc: subprocess.Popen, sel: selectors.BaseSelector, deadline: float) -> str | None:
     exited = None
     while sel.get_map():
         now = time.monotonic()
-        if now >= deadline:
-            return "timeout"
         if exited is None and proc.poll() is not None:
             exited = now
-        if exited is not None and now - exited >= DRAIN:
-            return "exited"
-        if _select(sel, deadline):
-            return "output_limit"
+        status = _stream_status(now, deadline, exited) or ("output_limit" if _select(sel, deadline) else None)
+        if status:
+            return status
+    return None
+
+
+def _await_exit(proc: subprocess.Popen, deadline: float) -> str:
     try:
         proc.wait(timeout=max(0.0, deadline - time.monotonic()))
     except subprocess.TimeoutExpired:
@@ -388,6 +458,10 @@ def _group_alive(proc: subprocess.Popen) -> bool:
     return True
 
 
+def _group_gone(proc: subprocess.Popen) -> bool:
+    return not _group_alive(proc)
+
+
 def _until(done, seconds: float) -> bool:
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
@@ -397,78 +471,120 @@ def _until(done, seconds: float) -> bool:
     return done()
 
 
+def _row_has(row: list[str], token: str) -> bool:
+    return len(row) > 1 and row[0].isdigit() and token in row[1:]
+
+
+def _ps_pids(token: str) -> list[int] | None:
+    try:
+        out = subprocess.run(PS_ARGV, capture_output=True, text=True, errors="replace",
+                             timeout=PROBE_TIMEOUT).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return [int(row[0]) for row in map(str.split, out.splitlines()) if _row_has(row, token)]
+
+
+def _environ_has(entry: Path, needle: bytes) -> bool:
+    try:
+        return needle in (entry / "environ").read_bytes().split(b"\0")
+    except OSError:
+        return False
+
+
+def _proc_pids(token: str) -> list[int]:
+    needle = token.encode()
+    return [int(entry.name) for entry in Path("/proc").glob("[0-9]*") if _environ_has(entry, needle)]
+
+
 def _tagged(run_id: str) -> list[int] | None:
     token = f"{RUN_ID_ENV}={run_id}"
-    if sys.platform == "darwin":
+    pids = _ps_pids(token) if sys.platform == "darwin" else _proc_pids(token)
+    return None if pids is None else [pid for pid in pids if pid != os.getpid()]
+
+
+def _kill_all(pids: list[int]) -> None:
+    for pid in pids:
         try:
-            out = subprocess.run(["/bin/ps", "-axwwE", "-o", "pid=", "-o", "command="], capture_output=True,
-                                 text=True, errors="replace", timeout=PROBE_TIMEOUT).stdout
-        except (OSError, subprocess.TimeoutExpired):
-            return None
-        rows = (line.split() for line in out.splitlines())
-        pids = [int(row[0]) for row in rows if len(row) > 1 and row[0].isdigit() and token in row[1:]]
-    else:
-        pids = []
-        for entry in Path("/proc").glob("[0-9]*"):
-            try:
-                environ = (entry / "environ").read_bytes()
-            except OSError:
-                continue
-            if token.encode() in environ.split(b"\0"):
-                pids.append(int(entry.name))
-    return [pid for pid in pids if pid != os.getpid()]
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def _untagged(run_id: str) -> bool:
+    return not _tagged(run_id)
 
 
 def _sweep(run_id: str) -> tuple[int, int, str | None]:
     found = _tagged(run_id)
     if found is None:
         return 0, 0, "the survivor scan failed"
-    for pid in found:
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-    left: list[int] = []
-    if found:
-        _until(lambda: not (_tagged(run_id) or []), GRACE)
-        left = _tagged(run_id) or []
-    return len(found), len(left), None
+    if not found:
+        return 0, 0, None
+    _kill_all(found)
+    _until(lambda: _untagged(run_id), GRACE)
+    return len(found), len(_tagged(run_id) or []), None
 
 
-def teardown(proc: subprocess.Popen, run_id: str) -> dict:
+def _signal_group(proc: subprocess.Popen) -> tuple[list[str], str | None]:
     signals: list[str] = []
-    error = None
     try:
         for sig in (signal.SIGTERM, signal.SIGKILL):
-            if not _group_alive(proc):
+            if _group_gone(proc):
                 break
             os.killpg(proc.pid, sig)
             signals.append(sig.name)
-            _until(lambda: not _group_alive(proc), GRACE)
+            _until(lambda: _group_gone(proc), GRACE)
     except ProcessLookupError:
         pass
     except OSError as e:
-        error = f"{type(e).__name__}: {e}"
+        return signals, f"{type(e).__name__}: {e}"
+    return signals, None
+
+
+def _cleanup_status(signals: list[str], swept: int, survivors: int, error: str | None) -> str:
+    if survivors or error:
+        return "failed"
+    return "forced" if "SIGKILL" in signals or swept else "clean"
+
+
+def teardown(proc: subprocess.Popen, run_id: str) -> dict:
+    signals, error = _signal_group(proc)
     swept, left, scan_error = _sweep(run_id)
     survivors = left + int(_group_alive(proc))
     error = error or scan_error
-    forced = "SIGKILL" in signals or swept > 0
-    status = "failed" if survivors or error else "forced" if forced else "clean"
-    return {"status": status, "signals": signals, "swept": swept, "survivors": survivors, "error": error}
-
-
-@dataclass
-class Outcome:
-    status: str
-    exit_code: int | None
-    cleanup: dict
-    sinks: list[Sink]
-    error: str | None = None
+    return {"status": _cleanup_status(signals, swept, survivors, error), "signals": signals, "swept": swept,
+            "survivors": survivors, "error": error}
 
 
 def _sinks(layout: Layout, request: Request, fds: tuple[int, int]) -> list[Sink]:
     run = Path(layout.run)
     return [Sink(run / "stdout.log", fds[0], request.max_output), Sink(run / "stderr.log", fds[1], request.max_output)]
+
+
+def _supervise(proc: subprocess.Popen, sinks: list[Sink], timeout: float, run_id: str) -> tuple[str, dict]:
+    deadline = time.monotonic() + timeout
+    with selectors.DefaultSelector() as sel:
+        for sink in sinks:
+            os.set_blocking(sink.fd, False)
+            sel.register(sink.fd, selectors.EVENT_READ, sink)
+        status = _stream(proc, sel, deadline) or _await_exit(proc, deadline)
+        cleanup = teardown(proc, run_id)
+        _drain(sel)
+    return status, cleanup
+
+
+def _reap(proc: subprocess.Popen) -> int | None:
+    proc.stdout.close()
+    proc.stderr.close()
+    try:
+        return proc.wait(timeout=GRACE)
+    except subprocess.TimeoutExpired:
+        return None
+
+
+def _launch_error(layout: Layout, request: Request, error: OSError) -> Outcome:
+    clean = {"status": "clean", "signals": [], "swept": 0, "survivors": 0, "error": None}
+    return Outcome("launch_error", None, clean, _sinks(layout, request, (-1, -1)), f"{type(error).__name__}: {error}")
 
 
 def _execute(layout: Layout, kind: str, request: Request, cwd: str) -> Outcome:
@@ -477,48 +593,44 @@ def _execute(layout: Layout, kind: str, request: Request, cwd: str) -> Outcome:
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 start_new_session=True, close_fds=True)
     except OSError as e:
-        clean = {"status": "clean", "signals": [], "swept": 0, "survivors": 0, "error": None}
-        return Outcome("launch_error", None, clean, _sinks(layout, request, (-1, -1)), f"{type(e).__name__}: {e}")
+        return _launch_error(layout, request, e)
     sinks = _sinks(layout, request, (proc.stdout.fileno(), proc.stderr.fileno()))
-    with selectors.DefaultSelector() as sel:
-        for sink in sinks:
-            os.set_blocking(sink.fd, False)
-            sel.register(sink.fd, selectors.EVENT_READ, sink)
-        status = _pump(proc, sel, time.monotonic() + request.timeout)
-        cleanup = teardown(proc, layout.run_id)
-        _drain(sel)
-    proc.stdout.close()
-    proc.stderr.close()
-    try:
-        proc.wait(timeout=GRACE)
-    except subprocess.TimeoutExpired:
-        pass
-    return Outcome(status, proc.returncode, cleanup, sinks)
+    status, cleanup = _supervise(proc, sinks, request.timeout, layout.run_id)
+    return Outcome(status, _reap(proc), cleanup, sinks)
+
+
+def _request_fields(request: Request) -> dict:
+    return {"mode": "brokered" if request.plan else "direct", "plan": request.plan, "argv": list(request.argv),
+            "allow_loopback": request.allow_loopback, "timeout_seconds": request.timeout,
+            "max_output_bytes": request.max_output}
+
+
+def _outcome_fields(outcome: Outcome, declared: list[str]) -> dict:
+    redactor = redact.Redactor(declared)
+    stdout, stderr = (sink.summary(redactor) for sink in outcome.sinks)
+    fields = {"status": outcome.status, "exit_code": outcome.exit_code, "stdout": stdout, "stderr": stderr,
+              "cleanup": outcome.cleanup}
+    if outcome.error:
+        fields["error"] = outcome.error
+    return fields
+
+
+def _write_record(run: str, record: dict) -> None:
+    errors = schema.validate(record, task.read_json(SCHEMA))
+    if errors:
+        raise TaskError(f"run.json fails observation-run.schema.json: {'; '.join(errors[:5])}")
+    task.write_json(Path(run) / "run.json", record)
 
 
 def observe(t: Task, request: Request, declared: list[str]) -> tuple[int, dict]:
     label, workdir = _workdir(t, request.workdir)
     kind = sandbox_kind()
     if kind is None:
-        return REFUSED, {"status": "refused", "exit": REFUSED,
-                         "reason": "no OS sandbox is usable here; nothing ran and nothing falls back to an "
-                                   "unsandboxed run"}
+        return REFUSED, {"status": "refused", "exit": REFUSED, "reason": REFUSAL}
     layout = _allocate(t)
     started = _stamp()
     outcome = _execute(layout, kind, request, workdir or layout.cwd)
-    redactor = redact.Redactor(declared)
-    streams = [s.summary(redactor) for s in outcome.sinks]
-    record = {"run_id": layout.run_id, "task_id": t.id, "mode": "brokered" if request.plan else "direct",
-              "plan": request.plan, "argv": list(request.argv), "workdir": label, "sandbox": kind,
-              "allow_loopback": request.allow_loopback, "timeout_seconds": request.timeout,
-              "max_output_bytes": request.max_output, "started": started, "ended": _stamp(),
-              "status": outcome.status, "exit_code": outcome.exit_code, "stdout": streams[0], "stderr": streams[1],
-              "cleanup": outcome.cleanup}
-    if outcome.error:
-        record["error"] = outcome.error
-    cleanup = outcome.cleanup
-    errors = schema.validate(record, task.read_json(SCHEMA))
-    if errors:
-        raise TaskError(f"run.json fails observation-run.schema.json: {'; '.join(errors[:5])}")
-    task.write_json(Path(layout.run) / "run.json", record)
-    return (1 if cleanup["status"] == "failed" else 0), dict(record, run_dir=layout.run)
+    record = {"run_id": layout.run_id, "task_id": t.id, "workdir": label, "sandbox": kind, "started": started,
+              "ended": _stamp(), **_request_fields(request), **_outcome_fields(outcome, declared)}
+    _write_record(layout.run, record)
+    return (1 if outcome.cleanup["status"] == "failed" else 0), dict(record, run_dir=layout.run)
