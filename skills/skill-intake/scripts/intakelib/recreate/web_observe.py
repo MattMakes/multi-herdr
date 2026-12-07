@@ -32,6 +32,8 @@ MAX_SHOT_HEIGHT = 16384
 DEFAULT_VIEWPORT = (1024, 768)
 POLL_SECONDS = 0.1
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+IHDR_HEAD = b"\x00\x00\x00\x0dIHDR"
+EMPTY_SHOT = {"path": None, "sha256": None, "width": None, "height": None, "error": None}
 SCRIPT_SUFFIXES = (".js", ".mjs", ".cjs")
 CALLER_CODES = frozenset({"usage", "scenario_invalid", "input_invalid", "input_too_large", "origin_refused"})
 ACTIONS = frozenset({"navigate", "click", "input", "wait"})
@@ -105,11 +107,20 @@ def route(url: object) -> str | None:
     return f"{parts.scheme}://{parts.netloc}{parts.path or '/'}"
 
 
+def _header_items(headers) -> list[tuple]:
+    if isinstance(headers, dict):
+        return list(headers.items())
+    rows = headers if isinstance(headers, list) else []
+    return [(h.get("name"), h.get("value")) for h in rows if isinstance(h, dict)]
+
+
+def _pair_key(row: dict) -> tuple[str, str]:
+    return row["name"].lower(), row["value"]
+
+
 def pairs(headers) -> list[dict]:
-    items = headers.items() if isinstance(headers, dict) else ((h.get("name"), h.get("value")) for h in headers or ()
-                                                               if isinstance(h, dict))
-    rows = [{"name": str(k), "value": str(v)} for k, v in items if k is not None and v is not None]
-    return sorted(rows, key=lambda r: (r["name"].lower(), r["value"]))
+    rows = [{"name": str(k), "value": str(v)} for k, v in _header_items(headers) if k is not None and v is not None]
+    return sorted(rows, key=_pair_key)
 
 
 def _text(cut: bytes, truncated: bool) -> str | None:
@@ -129,15 +140,23 @@ def body(raw: bytes | None, limit: int = BODY_LIMIT) -> dict | None:
     return {"text": text, "bytes": len(raw), "truncated": truncated, "binary": text is None}
 
 
-def png_size(data: bytes) -> tuple[int, int]:
-    ok = data[:8] == PNG_SIGNATURE and data[8:16] == b"\x00\x00\x00\x0dIHDR" and len(data) >= 33
-    if not ok or zlib.crc32(data[12:29]) != int.from_bytes(data[29:33], "big"):
-        raise WebError("screenshot_invalid", "the screenshot is not a PNG with a valid IHDR chunk")
-    width, height = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+def _ihdr_ok(data: bytes) -> bool:
+    head = data[:8] == PNG_SIGNATURE and data[8:16] == IHDR_HEAD and len(data) >= 33
+    return head and zlib.crc32(data[12:29]) == int.from_bytes(data[29:33], "big")
+
+
+def _check_size(width: int, height: int) -> None:
     if not width or not height:
         raise WebError("screenshot_invalid", "the PNG has a zero width or height")
     if height > MAX_SHOT_HEIGHT:
         raise WebError("screenshot_too_tall", f"the PNG is {height} px tall; the cap is {MAX_SHOT_HEIGHT} px")
+
+
+def png_size(data: bytes) -> tuple[int, int]:
+    if not _ihdr_ok(data):
+        raise WebError("screenshot_invalid", "the screenshot is not a PNG with a valid IHDR chunk")
+    width, height = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    _check_size(width, height)
     return width, height
 
 
@@ -167,17 +186,21 @@ def _map_bytes(ref: str, script_url: str, fetch) -> tuple[str, bytes | None]:
     return resolved, fetch(resolved)
 
 
+def _decoded(shown: str, data: bytes, text: str) -> dict:
+    try:
+        decoded = sourcemap.parse(data)
+    except sourcemap.SourceMapError as e:
+        return {**_no_map(), "status": "error", "url": shown, "error": e.code}
+    return {**_no_map(), "status": "decoded", "url": shown, "summary": sourcemap.summary(decoded, text)}
+
+
 def map_record(ref: str | None, script_url: str, text: str, fetch) -> dict:
     if not ref:
         return _no_map()
     shown, data = _map_bytes(ref, script_url, fetch)
     if data is None:
         return {**_no_map(), "status": "unavailable", "url": shown}
-    try:
-        decoded = sourcemap.parse(data)
-    except sourcemap.SourceMapError as e:
-        return {**_no_map(), "status": "error", "url": shown, "error": e.code}
-    return {**_no_map(), "status": "decoded", "url": shown, "summary": sourcemap.summary(decoded, text)}
+    return _decoded(shown, data, text)
 
 
 class Recorder:
@@ -243,25 +266,32 @@ class Scripts:
             self.written[digest] = again == digest
         return self.written[digest]
 
+    def _provenance(self, raw: bytes, cdp_hash: object) -> dict:
+        digest = hashlib.sha256(raw).hexdigest()
+        return {"path": f"{self.folder}/{digest}.js", "sha256": digest, "bytes": len(raw),
+                "verified": self._store(raw, digest), "body_redacted": False,
+                "cdp_hash": cdp_hash if isinstance(cdp_hash, str) else None}
+
     def add(self, recorder: Recorder, url: str, raw: bytes, cdp_hash: object, ref: str | None, fetch) -> dict:
         if len(raw) > SCRIPT_LIMIT or len(recorder.data["scripts"]) >= MAX_RECORDS:
             recorder.data["dropped"] += 1
             return {}
-        digest = hashlib.sha256(raw).hexdigest()
-        text = raw.decode("utf-8", "replace")
         url = clean_url(url)
-        return recorder.add("scripts", {
-            "url": url, "path": f"{self.folder}/{digest}.js", "sha256": digest, "bytes": len(raw),
-            "verified": self._store(raw, digest), "body_redacted": False,
-            "cdp_hash": cdp_hash if isinstance(cdp_hash, str) else None,
-            "source_map": map_record(ref or map_reference(text), url, text, fetch),
-            "modules": sourcemap.module_table(text)})
+        found = _analysis(url, raw.decode("utf-8", "replace"), ref, fetch)
+        return recorder.add("scripts", {"url": url, **self._provenance(raw, cdp_hash), **found})
 
 
-def finish(recorder: Recorder, task_id: str, capture_id: str, declared: list[str]) -> dict:
-    data = {"capture_id": capture_id, "task_id": task_id, "created": task.now(), **recorder.data,
+def _analysis(url: str, text: str, ref: str | None, fetch) -> dict:
+    return {"source_map": map_record(ref or map_reference(text), url, text, fetch),
+            "modules": sourcemap.module_table(text)}
+
+
+def write_capture(c: Path, task_id: str, recorder: Recorder, declared: list[str]) -> dict:
+    data = {"capture_id": recorder.capture_id, "task_id": task_id, "created": task.now(), **recorder.data,
             **recorder.coverage()}
-    return redacted(data, declared)
+    capture = redacted(data, declared)
+    write_artifact(c, f"runs/{recorder.capture_id}/capture.json", capture, "web-capture")
+    return capture
 
 
 def redacted(data: dict, declared: list[str]) -> dict:
@@ -307,15 +337,19 @@ def read_json_input(path: str, limit: int, code: str):
         raise WebError(code, f"{path} is not JSON: {e}") from None
 
 
+def _base64_or_none(text: str) -> bytes | None:
+    try:
+        return base64.b64decode(text, validate=True)
+    except (binascii.Error, ValueError):
+        return None
+
+
 def _har_body(content: dict) -> bytes | None:
     text = content.get("text")
     if not isinstance(text, str):
         return None
     if content.get("encoding") == "base64":
-        try:
-            return base64.b64decode(text, validate=True)
-        except (binascii.Error, ValueError):
-            return None
+        return _base64_or_none(text)
     return text.encode("utf-8", "surrogatepass")
 
 
@@ -345,18 +379,34 @@ def _status(value) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
 
 
+def _dict_at(value: dict, key: str) -> dict:
+    found = value.get(key)
+    return found if isinstance(found, dict) else {}
+
+
+def _list_at(value: dict, key: str) -> list:
+    found = value.get(key)
+    return found if isinstance(found, list) else []
+
+
+def _har_request(request: dict) -> dict:
+    return {"url": request["url"], "method": str(request.get("method", "GET"))[:16],
+            "request_headers": pairs(request.get("headers")), "request_body": _har_body(_dict_at(request, "postData"))}
+
+
+def _har_response(response: dict) -> dict:
+    content = _dict_at(response, "content")
+    return {"status": _status(response.get("status")), "mime": str(content.get("mimeType") or ""),
+            "response_headers": pairs(response.get("headers")), "response_body": _har_body(content),
+            "redirect": response.get("redirectURL") or None}
+
+
 def _har_entry(entry: dict) -> HarEntry | None:
-    request, response = entry.get("request"), entry.get("response")
-    if not isinstance(request, dict) or not isinstance(response, dict) or not isinstance(request.get("url"), str):
+    request = _dict_at(entry, "request")
+    if not isinstance(request.get("url"), str) or not isinstance(entry.get("response"), dict):
         return None
-    url = request["url"]
-    content = response.get("content") if isinstance(response.get("content"), dict) else {}
-    post = request.get("postData") if isinstance(request.get("postData"), dict) else {}
-    frames = entry.get("_webSocketMessages")
-    return HarEntry(url, str(request.get("method", "GET"))[:16], _status(response.get("status")),
-                    str(content.get("mimeType") or ""), pairs(request.get("headers")), pairs(response.get("headers")),
-                    _har_body(post), _har_body(content), response.get("redirectURL") or None,
-                    frames if isinstance(frames, list) else [])
+    response = _har_response(entry["response"])
+    return HarEntry(**_har_request(request), **response, frames=_list_at(entry, "_webSocketMessages"))
 
 
 def _transaction(e: HarEntry) -> dict:
@@ -413,17 +463,20 @@ class HarImport:
         for href in HREF.findall(text):
             self.recorder.discover(e.url, href)
 
-    def entry(self, e: HarEntry) -> None:
-        if not self.recorder.allows(_ws_as_http(e.url)):
+    def _keep_body(self, e: HarEntry) -> None:
+        if e.response_body is not None and _is_map(e):
+            self.maps[e.url] = e.response_body
+        if e.response_body is not None and _is_script(e):
+            self.scripts.append(e)
+
+    def entry(self, e: HarEntry | None) -> None:
+        if e is None or not self.recorder.allows(_ws_as_http(e.url)):
             self.recorder.exclude()
             return
         self._record(e)
         self._frames(e)
         self._document(e)
-        if e.response_body is not None and _is_map(e):
-            self.maps[e.url] = e.response_body
-        if e.response_body is not None and _is_script(e):
-            self.scripts.append(e)
+        self._keep_body(e)
 
     def close(self, store: Scripts) -> None:
         for tx in self.pending.values():
@@ -432,43 +485,42 @@ class HarImport:
             store.add(self.recorder, e.url, e.response_body, None, None, self.maps.get)
 
 
+def _opcode(value: object) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 15 else 1
+
+
+def _frame_payload(opcode: int, data: str) -> dict:
+    text = data[:FRAME_LIMIT] if opcode == 1 else None
+    return {"opcode": opcode, "data": text, "bytes": len(data.encode("utf-8", "surrogatepass")),
+            "truncated": len(data) > FRAME_LIMIT}
+
+
 def frame(recorder: Recorder, url: str, direction: str, opcode: object, data: str) -> None:
-    raw = data.encode("utf-8", "surrogatepass")
-    text = data if opcode == 1 else None
-    recorder.add("websocket", {"url": clean_url(url), "direction": direction,
-                               "opcode": opcode if isinstance(opcode, int) else 1,
-                               "data": text[:FRAME_LIMIT] if text is not None else None,
-                               "bytes": len(raw), "truncated": len(data) > FRAME_LIMIT, "redacted": True})
+    payload = _frame_payload(_opcode(opcode), data)
+    recorder.add("websocket", {"url": clean_url(url), "direction": direction, **payload, "redacted": True})
 
 
 def import_har(c: Path, task_id: str, path: str, allow: cdp.Allowlist, origins: list[str],
                declared: list[str]) -> dict:
     entries = _har_entries(read_json_input(path, INPUT_LIMIT, "input_invalid"))
-    capture_id = new_capture_id()
-    recorder = Recorder("har", origins, allow.allows, capture_id)
+    recorder = Recorder("har", origins, allow.allows, new_capture_id())
     har = HarImport(recorder)
     for raw in entries:
-        e = _har_entry(raw)
-        if e is None:
-            recorder.exclude()
-        else:
-            har.entry(e)
-    har.close(Scripts(c, capture_id))
-    capture = finish(recorder, task_id, capture_id, declared)
-    write_artifact(c, f"runs/{capture_id}/capture.json", capture, "web-capture")
-    return capture
+        har.entry(_har_entry(raw))
+    har.close(Scripts(c, recorder.capture_id))
+    return write_capture(c, task_id, recorder, declared)
+
+
+def _walk(root: Path):
+    for folder, dirs, files in os.walk(root, followlinks=False):
+        dirs.sort()
+        yield from (Path(folder) / name for name in sorted(files))
 
 
 def _bundle_files(root: Path) -> list[tuple[str, Path]]:
     if root.is_symlink() or not root.is_dir():
         raise WebError("input_invalid", f"{root} is not a folder")
-    found = []
-    for folder, dirs, files in os.walk(root, followlinks=False):
-        dirs.sort()
-        for name in sorted(files):
-            path = Path(folder) / name
-            if not path.is_symlink() and path.is_file():
-                found.append((path.relative_to(root).as_posix(), path))
+    found = [(p.relative_to(root).as_posix(), p) for p in _walk(root) if not p.is_symlink() and p.is_file()]
     if len(found) > BUNDLE_FILES:
         raise WebError("input_too_large", f"the bundle holds more than {BUNDLE_FILES} files")
     return found
@@ -488,21 +540,32 @@ def _bundle_entries(record: dict, rel: str) -> list[str]:
     return [rel]
 
 
+class BundleMaps:
+    def __init__(self, files: list[tuple[str, Path]]):
+        self.maps = {rel: read_head(p, sourcemap.MAX_MAP_BYTES + 1) for rel, p in files if rel.endswith(".map")}
+
+    def fetch(self, url: str) -> bytes | None:
+        return self.maps.get(os.path.normpath(url))
+
+    def ref(self, rel: str, text: str) -> str | None:
+        return _bundle_ref(rel, text, self.maps)
+
+
+def _bundle_script(store: Scripts, recorder: Recorder, rel: str, path: Path, maps: BundleMaps) -> None:
+    raw = read_input(str(path), SCRIPT_LIMIT)
+    record = store.add(recorder, rel, raw, None, maps.ref(rel, raw.decode("utf-8", "replace")), maps.fetch)
+    recorder.entries += _bundle_entries(record, rel) if record else []
+
+
 def import_bundle(c: Path, task_id: str, folder: str, declared: list[str]) -> dict:
     files = _bundle_files(Path(folder))
-    maps = {rel: read_head(p, sourcemap.MAX_MAP_BYTES + 1) for rel, p in files if rel.endswith(".map")}
-    capture_id = new_capture_id()
-    recorder = Recorder("bundle", [], None, capture_id)
-    store = Scripts(c, capture_id)
+    maps = BundleMaps(files)
+    recorder = Recorder("bundle", [], None, new_capture_id())
+    store = Scripts(c, recorder.capture_id)
     for rel, path in files:
         if rel.endswith(SCRIPT_SUFFIXES):
-            raw = read_input(str(path), SCRIPT_LIMIT)
-            record = store.add(recorder, rel, raw, None, _bundle_ref(rel, raw.decode("utf-8", "replace"), maps),
-                               lambda url: maps.get(os.path.normpath(url)))
-            recorder.entries += _bundle_entries(record, rel) if record else []
-    capture = finish(recorder, task_id, capture_id, declared)
-    write_artifact(c, f"runs/{capture_id}/capture.json", capture, "web-capture")
-    return capture
+            _bundle_script(store, recorder, rel, path, maps)
+    return write_capture(c, task_id, recorder, declared)
 
 
 def _field_error(where: str, message: str) -> WebError:
@@ -513,14 +576,23 @@ def _typed(value, kind: type) -> bool:
     return isinstance(value, kind) and not (kind is int and isinstance(value, bool))
 
 
+def _check_length(where: str, value) -> None:
+    if isinstance(value, str) and not 0 < len(value) <= MAX_STRING:
+        raise _field_error(where, f"must hold 1 to {MAX_STRING} characters")
+
+
+def _check_bound(where: str, key: str, value) -> None:
+    low, high = BOUNDS.get(key, (value, value))
+    if not low <= value <= high:
+        raise _field_error(where, f"must be from {low} to {high}")
+
+
 def _check_field(where: str, key: str, value, kind: type) -> None:
     if not _typed(value, kind):
         raise _field_error(f"{where}.{key}", f"must be a {kind.__name__}")
-    if isinstance(value, str) and not 0 < len(value) <= MAX_STRING:
-        raise _field_error(f"{where}.{key}", f"must hold 1 to {MAX_STRING} characters")
-    low, high = BOUNDS.get(key, (None, None))
-    if low is not None and not low <= value <= high:
-        raise _field_error(f"{where}.{key}", f"must be from {low} to {high}")
+    _check_length(f"{where}.{key}", value)
+    if key in BOUNDS:
+        _check_bound(f"{where}.{key}", key, value)
 
 
 def _check_storage(where: str, value: dict) -> None:
@@ -531,16 +603,20 @@ def _check_storage(where: str, value: dict) -> None:
             _check_field(f"{where}.storage", key, value.get(key), str)
 
 
-def _check_step(index: int, step) -> dict:
-    where = f"steps[{index}]"
-    action = step.get("action") if isinstance(step, dict) else None
-    if action not in STEP_FIELDS:
-        raise _field_error(f"{where}.action", f"must be one of {', '.join(sorted(STEP_FIELDS))}")
+def _check_fields(where: str, action: str, step: dict) -> None:
     allowed = {**COMMON_FIELDS, **STEP_FIELDS[action]}
     for key, value in step.items():
         if key not in allowed:
             raise _field_error(f"{where}.{key}", f"is not a field of a {action} step")
         _check_field(where, key, value, allowed[key])
+
+
+def _check_step(index: int, step) -> dict:
+    where = f"steps[{index}]"
+    action = step.get("action") if isinstance(step, dict) else None
+    if action not in STEP_FIELDS:
+        raise _field_error(f"{where}.action", f"must be one of {', '.join(sorted(STEP_FIELDS))}")
+    _check_fields(where, action, step)
     _check_presence(where, action, step)
     if "storage" in step:
         _check_storage(where, step["storage"])
@@ -576,15 +652,22 @@ def _check_navigations(steps: list[dict], allow: cdp.Allowlist) -> None:
             raise WebError("origin_refused", f"steps[{index}].url is not in the origin allowlist")
 
 
-def check_scenario(doc, allow: cdp.Allowlist) -> tuple[str, list[dict], dict | None]:
+def _check_shape(doc) -> None:
     if not isinstance(doc, dict) or set(doc) - {"name", "storage_seed", "steps"}:
         raise _field_error("scenario", "must be an object with name, steps and an optional storage_seed")
     if not isinstance(doc.get("name"), str) or not NAME.match(doc["name"]):
         raise _field_error("name", "must be 1 to 100 letters, digits, '.', '_' or '-'")
-    steps = doc.get("steps")
+
+
+def _check_steps(steps) -> list[dict]:
     if not isinstance(steps, list) or not 0 < len(steps) <= MAX_STEPS:
         raise _field_error("steps", f"must be a list of 1 to {MAX_STEPS} steps")
-    checked = [_check_step(i, step) for i, step in enumerate(steps)]
+    return [_check_step(i, step) for i, step in enumerate(steps)]
+
+
+def check_scenario(doc, allow: cdp.Allowlist) -> tuple[str, list[dict], dict | None]:
+    _check_shape(doc)
+    checked = _check_steps(doc.get("steps"))
     _check_navigations(checked, allow)
     seed = check_seed(doc["storage_seed"]) if "storage_seed" in doc else None
     return doc["name"], checked, seed
@@ -606,6 +689,10 @@ def _ws_as_http(url: object) -> str | None:
     return WS_SCHEMES.get(scheme.lower(), scheme) + sep + rest
 
 
+def _children(node: dict, depth: int) -> list[tuple[dict, int]]:
+    return [(child, depth + 1) for child in reversed(_list_at(node, "children")) if isinstance(child, dict)]
+
+
 def _nodes(root: dict) -> tuple[list[dict], bool]:
     out: list[dict] = []
     stack = [(root, 0)]
@@ -614,43 +701,59 @@ def _nodes(root: dict) -> tuple[list[dict], bool]:
         row = _node_row(node, depth)
         if row:
             out.append(row)
-        children = node.get("children") if isinstance(node.get("children"), list) else []
-        stack.extend((child, depth + 1) for child in reversed(children) if isinstance(child, dict))
+        stack.extend(_children(node, depth))
     return out, bool(stack)
 
 
-def _node_row(node: dict, depth: int) -> dict | None:
-    kind = node.get("nodeType")
-    if kind == 1:
-        flat = node.get("attributes") if isinstance(node.get("attributes"), list) else []
-        attrs = {str(k): str(v) for k, v in zip(flat[::2], flat[1::2]) if k in KEPT_ATTRS}
-        name = str(node.get("localName") or node.get("nodeName") or "").lower()
-        return {"depth": depth, "name": name, "attrs": attrs, "text": None}
-    text = str(node.get("nodeValue") or "").strip() if kind == 3 else ""
+def _element_row(node: dict, depth: int) -> dict:
+    flat = _list_at(node, "attributes")
+    attrs = {str(k): str(v) for k, v in zip(flat[::2], flat[1::2]) if k in KEPT_ATTRS}
+    name = str(node.get("localName") or node.get("nodeName") or "").lower()
+    return {"depth": depth, "name": name, "attrs": attrs, "text": None}
+
+
+def _text_row(node: dict, depth: int) -> dict | None:
+    text = str(node.get("nodeValue") or "").strip()
     return {"depth": depth, "name": "#text", "attrs": {}, "text": text[:NODE_TEXT]} if text else None
 
 
+NODE_ROWS = {1: _element_row, 3: _text_row}
+
+
+def _node_row(node: dict, depth: int) -> dict | None:
+    row = NODE_ROWS.get(node.get("nodeType"))
+    return row(node, depth) if row else None
+
+
+def _new_transaction(request: dict) -> dict:
+    post = request.get("postData")
+    return {"method": str(request.get("method", ""))[:16], "url": clean_url(request["url"]), "status": None,
+            "mime": None, "redirects": [], "request_headers": pairs(request.get("headers")), "response_headers": [],
+            "request_body": body(post.encode("utf-8", "surrogatepass")) if isinstance(post, str) else None,
+            "response_body": None, "redacted": True}
+
+
 class Observer:
+    HANDLERS = {
+        "Network.requestWillBeSent": "_request", "Network.responseReceived": "_response",
+        "Network.loadingFinished": "_finished", "Network.webSocketCreated": "_socket",
+        "Network.webSocketFrameSent": "_sent", "Network.webSocketFrameReceived": "_received",
+        "Runtime.consoleAPICalled": "_console", "Runtime.exceptionThrown": "_exception",
+        "Page.frameNavigated": "_navigated", "Page.loadEventFired": "_load", "Debugger.scriptParsed": "_script",
+    }
+
     def __init__(self, recorder: Recorder):
         self.recorder = recorder
         self.tx: dict[str, dict] = {}
         self.finished: list[str] = []
         self.sockets: dict[str, str] = {}
         self.parsed: list[dict] = []
-        self.handlers = {
-            "Network.requestWillBeSent": self._request, "Network.responseReceived": self._response,
-            "Network.loadingFinished": self._finished, "Network.webSocketCreated": self._socket,
-            "Network.webSocketFrameSent": self._sent, "Network.webSocketFrameReceived": self._received,
-            "Runtime.consoleAPICalled": self._console, "Runtime.exceptionThrown": self._exception,
-            "Page.frameNavigated": self._navigated, "Page.loadEventFired": self._load,
-            "Debugger.scriptParsed": self._script,
-        }
 
     def event(self, event: dict) -> None:
-        handler = self.handlers.get(event.get("method"))
+        name = self.HANDLERS.get(event.get("method"))
         params = event.get("params")
-        if handler and isinstance(params, dict):
-            handler(params)
+        if name and isinstance(params, dict):
+            getattr(self, name)(params)
 
     def _redirect(self, record: dict, params: dict, request: dict) -> None:
         hop = params["redirectResponse"]
@@ -659,20 +762,14 @@ class Observer:
                       request_headers=pairs(request.get("headers")))
 
     def _request(self, params: dict) -> None:
-        request = params.get("request") if isinstance(params.get("request"), dict) else {}
+        request = _dict_at(params, "request")
         rid = params.get("requestId")
         if not self.recorder.allows(request.get("url")):
             self.recorder.exclude()
-            return
-        if rid in self.tx and isinstance(params.get("redirectResponse"), dict):
+        elif rid in self.tx and isinstance(params.get("redirectResponse"), dict):
             self._redirect(self.tx[rid], params, request)
-            return
-        post = request.get("postData")
-        self.tx[rid] = self.recorder.add("http", {
-            "method": str(request.get("method", ""))[:16], "url": clean_url(request["url"]), "status": None,
-            "mime": None, "redirects": [], "request_headers": pairs(request.get("headers")), "response_headers": [],
-            "request_body": body(post.encode("utf-8", "surrogatepass")) if isinstance(post, str) else None,
-            "response_body": None, "redacted": True})
+        else:
+            self.tx[rid] = self.recorder.add("http", _new_transaction(request))
 
     def _response(self, params: dict) -> None:
         record = self.tx.get(params.get("requestId"))
@@ -892,19 +989,22 @@ class Session:
         except (binascii.Error, ValueError):
             return b""
 
-    def screenshot(self) -> int:
-        empty = {"path": None, "sha256": None, "width": None, "height": None, "error": None}
-        png = self._shot_bytes()
-        try:
-            width, height = png_size(png)
-        except WebError as e:
-            return self.recorder.add("screenshots", {**empty, "error": e.code})["seq"]
+    def _store_shot(self, png: bytes) -> str:
         self.shots += 1
         rel = f"runs/{self.recorder.capture_id}/shots/{self.shots}.png"
         (self.plan.c / rel).parent.mkdir(parents=True, exist_ok=True)
         runner.write_under(self.plan.c, rel, png)
-        return self.recorder.add("screenshots", {**empty, "path": rel, "sha256": hashlib.sha256(png).hexdigest(),
-                                                 "width": width, "height": height})["seq"]
+        return rel
+
+    def screenshot(self) -> int:
+        png = self._shot_bytes()
+        try:
+            width, height = png_size(png)
+        except WebError as e:
+            return self.recorder.add("screenshots", {**EMPTY_SHOT, "error": e.code})["seq"]
+        shot = {"path": self._store_shot(png), "sha256": hashlib.sha256(png).hexdigest(), "width": width,
+                "height": height}
+        return self.recorder.add("screenshots", {**EMPTY_SHOT, **shot})["seq"]
 
 
 def _since(records: list[dict], mark: int) -> list[int]:
@@ -920,20 +1020,23 @@ def _empty_evidence() -> dict:
             "screenshot": None}
 
 
+def _snapshots(session: Session, step: dict, evidence: dict) -> None:
+    session.recorder.data["dropped"] = session.tab.pump()
+    evidence["dom"] = session.dom()
+    evidence["url"] = session.recorder.data["dom"][-1]["url"]
+    evidence["storage"] = session.storage()
+    if step.get("screenshot"):
+        evidence["screenshot"] = session.screenshot()
+
+
 def _evidence(session: Session, step: dict, marks: dict[str, int]) -> dict:
-    recorder = session.recorder
     evidence = _empty_evidence()
     try:
-        recorder.data["dropped"] = session.tab.pump()
-        evidence["dom"] = session.dom()
-        evidence["url"] = recorder.data["dom"][-1]["url"]
-        evidence["storage"] = session.storage()
-        if step.get("screenshot"):
-            evidence["screenshot"] = session.screenshot()
+        _snapshots(session, step, evidence)
     except (cdp.CdpError, StepFailure):
         pass
     for key, mark in marks.items():
-        evidence[key] = _since(recorder.data[key], mark)
+        evidence[key] = _since(session.recorder.data[key], mark)
     return evidence
 
 
@@ -982,13 +1085,17 @@ def _response_body(session: Session, rid: str) -> bytes | None:
     return text.encode("utf-8", "surrogatepass")
 
 
+def _body_or_none(session: Session, rid: str) -> bytes | None:
+    try:
+        return _response_body(session, rid)
+    except (cdp.CdpError, binascii.Error, ValueError):
+        return None
+
+
 def _collect_bodies(session: Session) -> dict[str, bytes]:
     raw: dict[str, bytes] = {}
     for rid in session.observer.finished[:MAX_RECORDS]:
-        try:
-            data = _response_body(session, rid)
-        except (cdp.CdpError, binascii.Error, ValueError):
-            continue
+        data = _body_or_none(session, rid)
         record = session.observer.tx[rid]
         record["response_body"] = body(data)
         if data is not None:
@@ -996,17 +1103,19 @@ def _collect_bodies(session: Session) -> dict[str, bytes]:
     return raw
 
 
+def _script_source(session: Session, params: dict) -> bytes | None:
+    try:
+        text = session.tab.send("Debugger.getScriptSource", {"scriptId": params.get("scriptId")}).get("scriptSource")
+    except cdp.CdpError:
+        return None
+    return text.encode("utf-8", "surrogatepass") if isinstance(text, str) else None
+
+
 def _collect_scripts(session: Session, store: Scripts, raw: dict[str, bytes]) -> None:
-    session.recorder.step = None
     for params in session.observer.parsed:
-        try:
-            source = session.tab.send("Debugger.getScriptSource", {"scriptId": params.get("scriptId")})
-        except cdp.CdpError:
-            continue
-        text = source.get("scriptSource")
-        if isinstance(text, str):
-            store.add(session.recorder, params["url"], text.encode("utf-8", "surrogatepass"), params.get("hash"),
-                      params.get("sourceMapURL") or None, raw.get)
+        source = _script_source(session, params)
+        if source is not None:
+            store.add(session.recorder, params["url"], source, params.get("hash"), params.get("sourceMapURL"), raw.get)
 
 
 def _final(session: Session, store: Scripts) -> None:
@@ -1041,8 +1150,7 @@ def observe_live(plan: LivePlan) -> LiveResult:
     tab = open_observed(plan.ws_url, plan.allow, plan.timeout, observer)
     with tab:
         steps = _live_session(tab, recorder, observer, plan)
-    capture = finish(recorder, plan.task_id, recorder.capture_id, plan.declared)
-    write_artifact(plan.c, f"runs/{recorder.capture_id}/capture.json", capture, "web-capture")
+    capture = write_capture(plan.c, plan.task_id, recorder, plan.declared)
     return LiveResult(capture, steps, tab.disposed)
 
 

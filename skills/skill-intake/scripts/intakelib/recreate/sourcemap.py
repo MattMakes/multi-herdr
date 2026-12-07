@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import bisect
 import json
+import posixpath
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -70,18 +71,20 @@ def _signed(raw: int, at: int) -> int:
     return -magnitude if raw & 1 else magnitude
 
 
-def _read_value(segment: str, pos: int, at: int) -> tuple[int, int]:
-    raw = shift = 0
-    while pos < len(segment):
-        digit = _digit(segment[pos], at + pos)
-        pos += 1
-        raw |= (digit & LOW_BITS) << shift
-        shift += 5
-        if not digit & CONTINUE:
-            return _signed(raw, at), pos
-        if shift >= 5 * MAX_DIGITS:
-            raise SourceMapError("vlq_overflow", f"the value at mappings offset {at} has more than {MAX_DIGITS} digits")
+def _value_end(segment: str, pos: int, at: int) -> int:
+    stop = min(len(segment), pos + MAX_DIGITS)
+    for i in range(pos, stop):
+        if not _digit(segment[i], at + i) & CONTINUE:
+            return i + 1
+    if stop - pos == MAX_DIGITS:
+        raise SourceMapError("vlq_overflow", f"the value at mappings offset {at} has more than {MAX_DIGITS} digits")
     raise SourceMapError("vlq_truncated", f"the value at mappings offset {at} ends inside a continuation")
+
+
+def _read_value(segment: str, pos: int, at: int) -> tuple[int, int]:
+    end = _value_end(segment, pos, at)
+    raw = sum((DIGITS[ch] & LOW_BITS) << (5 * i) for i, ch in enumerate(segment[pos:end]))
+    return _signed(raw, at), end
 
 
 def _segment_values(segment: str, at: int) -> list[int]:
@@ -94,14 +97,17 @@ def _segment_values(segment: str, at: int) -> list[int]:
     return values
 
 
-def _checked(value: int, limit: int | None, what: str, at: int) -> int:
+def _range_code(value: int, limit: int | None) -> str:
     if value < 0:
-        raise SourceMapError("negative_index", f"the {what} at mappings offset {at} is negative")
-    if value > MAX_VALUE:
-        raise SourceMapError("vlq_overflow", f"the {what} at mappings offset {at} is larger than {MAX_VALUE}")
-    if limit is not None and value >= limit:
-        raise SourceMapError("index_out_of_range", f"the {what} at mappings offset {at} is {value}; the list has {limit}")
-    return value
+        return "negative_index"
+    return "vlq_overflow" if limit is None else "index_out_of_range"
+
+
+def _checked(value: int, limit: int | None, what: str, at: int) -> int:
+    top = MAX_VALUE if limit is None else limit - 1
+    if 0 <= value <= top:
+        return value
+    raise SourceMapError(_range_code(value, limit), f"the {what} at mappings offset {at} is {value}, not 0 to {top}")
 
 
 class _Decoder:
@@ -140,19 +146,21 @@ def decode_mappings(mappings: str, sources: int, names: int) -> list[Segment]:
     return decoder.segments
 
 
-def resolve_source(root: str, source: str) -> tuple[str, bool]:
+def _joined(root: str, source: str) -> str:
     path = URL_PREFIX.sub("", source)
-    if path == source and root:
-        path = URL_PREFIX.sub("", root).rstrip("/") + "/" + source
-    kept: list[str] = []
-    clamped = False
-    for part in path.replace("\\", "/").split("/"):
-        if part == "..":
-            clamped = clamped or not kept
-            kept = kept[:-1]
-        elif part not in ("", "."):
-            kept.append(part)
-    return "/".join(kept) or "(unnamed)", clamped
+    if path != source or not root:
+        return path
+    return URL_PREFIX.sub("", root).rstrip("/") + "/" + source
+
+
+def _normalized(path: str) -> tuple[str, bool]:
+    relative = posixpath.normpath(path.replace("\\", "/").lstrip("/") or ".")
+    clamped = relative == ".." or relative.startswith("../")
+    return posixpath.normpath("/" + relative).lstrip("/") or "(unnamed)", clamped
+
+
+def resolve_source(root: str, source: str) -> tuple[str, bool]:
+    return _normalized(_joined(root, source))
 
 
 def _invalid(message: str) -> SourceMapError:
@@ -169,13 +177,17 @@ def _string_list(doc: dict, key: str, nullable: bool) -> list:
     return value
 
 
-def _document(data: bytes) -> dict:
+def _load(data: bytes):
     if len(data) > MAX_MAP_BYTES:
         raise SourceMapError("oversize", f"the source map is larger than {MAX_MAP_BYTES} bytes")
     try:
-        doc = json.loads(data)
+        return json.loads(data)
     except (ValueError, UnicodeDecodeError) as e:
         raise _invalid(f"the source map is not JSON: {e}") from None
+
+
+def _document(data: bytes) -> dict:
+    doc = _load(data)
     if not isinstance(doc, dict) or doc.get("version") != 3:
         raise _invalid("the source map is not a version 3 object")
     if "sections" in doc:
@@ -191,14 +203,15 @@ def _fields(doc: dict) -> tuple[str, str]:
     return root, mappings
 
 
+def _source(root: str, name: str | None, content: str | None) -> Source:
+    resolved, clamped = resolve_source(root, name or "")
+    return Source(resolved, clamped, content is not None)
+
+
 def _sources(doc: dict, root: str) -> list[Source]:
     names = _string_list(doc, "sources", True)
-    content = _string_list(doc, "sourcesContent", True)
-    out = []
-    for i, name in enumerate(names):
-        resolved, clamped = resolve_source(root, name or "")
-        out.append(Source(resolved, clamped, i < len(content) and content[i] is not None))
-    return out
+    content = _string_list(doc, "sourcesContent", True) + [None] * len(names)
+    return [_source(root, name, text) for name, text in zip(names, content)]
 
 
 def parse(data: bytes) -> SourceMap:
@@ -233,16 +246,31 @@ def _by_line(segments: list[Segment]) -> dict[int, list[Segment]]:
     return grouped
 
 
+def _line_at(lines: list[str], number: int) -> str:
+    return lines[number] if number < len(lines) else ""
+
+
+def _mapped_spans(segments: list[Segment], line: str) -> list[tuple[int, int]]:
+    return [(s.source, length) for s, length in _line_spans(segments, line) if s.source is not None]
+
+
+def _chars(spans: list[tuple[int, int]]) -> Counter:
+    chars: Counter = Counter()
+    for source, length in spans:
+        chars[source] += length
+    return chars
+
+
 def attribution(sm: SourceMap, generated: str) -> list[dict]:
     lines = LINE_BREAK.split(generated)
-    counts: Counter = Counter()
-    chars: Counter = Counter()
-    for number, segments in _by_line(sm.segments).items():
-        for s, length in _line_spans(segments, lines[number] if number < len(lines) else ""):
-            if s.source is not None:
-                counts[s.source] += 1
-                chars[s.source] += length
-    return [_source_row(sm.sources[i], counts[i], chars[i]) for i in range(len(sm.sources))]
+    grouped = _by_line(sm.segments).items()
+    spans = [span for number, segments in grouped for span in _mapped_spans(segments, _line_at(lines, number))]
+    chars = _chars(spans)
+    return [{**row, "generated_chars": chars[i]} for i, row in enumerate(_counted(sm))]
+
+
+def _segment_counts(sm: SourceMap) -> Counter:
+    return Counter(s.source for s in sm.segments if s.source is not None)
 
 
 def _source_row(source: Source, segments: int, chars: int | None) -> dict:
@@ -250,12 +278,13 @@ def _source_row(source: Source, segments: int, chars: int | None) -> dict:
             "segments": segments, "generated_chars": chars}
 
 
+def _counted(sm: SourceMap) -> list[dict]:
+    counts = _segment_counts(sm)
+    return [_source_row(source, counts[i], None) for i, source in enumerate(sm.sources)]
+
+
 def summary(sm: SourceMap, generated: str | None) -> dict:
-    if generated is None:
-        counts = Counter(s.source for s in sm.segments if s.source is not None)
-        rows = [_source_row(src, counts[i], None) for i, src in enumerate(sm.sources)]
-    else:
-        rows = attribution(sm, generated)
+    rows = _counted(sm) if generated is None else attribution(sm, generated)
     lines = sm.segments[-1].line + 1 if sm.segments else 0
     return {"sources": rows, "names": len(sm.names), "segments": len(sm.segments), "lines": lines}
 

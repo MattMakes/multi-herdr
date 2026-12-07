@@ -14,20 +14,37 @@ COUNTED = ("navigations", "dom", "console", "http", "websocket", "screenshots", 
 
 def add_arguments(p) -> None:
     sub = p.add_subparsers(dest="web_action", metavar="<action>", required=True)
+    for add in (_add_capture, _add_scenario, _add_har, _add_bundle, _add_sourcemap):
+        add(sub)
+
+
+def _add_capture(sub) -> None:
     capture = sub.add_parser("capture", help="load 1 allowed URL in 1 isolated tab and record what it does")
     _live(capture, _capture)
     capture.add_argument("--url", required=True, help="the URL to load; its origin must be allowed")
     capture.add_argument("--storage-seed", help="JSON {local:{}, session:{}} set before any page script runs")
+
+
+def _add_scenario(sub) -> None:
     scenario = sub.add_parser("scenario", help="run declarative steps in 1 isolated tab with evidence per step")
     _live(scenario, _scenario)
     scenario.add_argument("--scenario", required=True, help="the scenario JSON file: name, steps, storage_seed")
+
+
+def _add_har(sub) -> None:
     har = sub.add_parser("har", help="import a saved HAR file without Chrome")
     _task(har, _har)
     har.add_argument("--har", required=True, help="the HAR file to read")
     har.add_argument("--allow-origin", action="append", required=True, metavar="ORIGIN", help=ALLOW_HELP)
+
+
+def _add_bundle(sub) -> None:
     bundle = sub.add_parser("bundle", help="import a local folder of JavaScript bundles and source maps")
     _task(bundle, _bundle)
     bundle.add_argument("--bundle", required=True, help="the folder to read")
+
+
+def _add_sourcemap(sub) -> None:
     decode = sub.add_parser("sourcemap", help="decode 1 source map and print its sources")
     decode.add_argument("--map", required=True, help="the version 3 source map file")
     decode.add_argument("--generated", help="the generated file, to count the characters of each source")
@@ -50,20 +67,16 @@ def _live(p, action) -> None:
 def run(args) -> int:
     try:
         report, code = args._action(args)
-    except cdp.CdpError as e:
-        return _fail(e, e.caller_mistake)
-    except web_observe.WebError as e:
-        return _fail(e, e.caller_mistake)
-    except state.SchemaFailure as e:
-        return _fail(e, False)
+    except (cdp.CdpError, web_observe.WebError, state.SchemaFailure) as e:
+        return _fail(e)
     print(json.dumps(report, indent=2, sort_keys=True))
     print(_summary(report), file=sys.stderr)
     return code
 
 
-def _fail(error: Exception, caller: bool) -> int:
+def _fail(error: Exception) -> int:
     print(f"recreate web: {error}", file=sys.stderr)
-    return 2 if caller else 1
+    return 2 if getattr(error, "caller_mistake", False) else 1
 
 
 def _summary(report: dict) -> str:
