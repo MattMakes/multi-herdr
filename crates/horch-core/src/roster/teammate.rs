@@ -453,6 +453,25 @@ impl Default for HarnessDefault {
 pub(crate) mod testing {
     use super::*;
 
+    fn every_link_field(tag: &str, on: bool) -> SkillLinkSpec {
+        SkillLinkSpec {
+            class: Some(if on {
+                SkillLinkClass::Gating
+            } else {
+                SkillLinkClass::Informational
+            }),
+            when: vec![
+                LinkWhenPredicate::FileGlob(format!("{tag}-glob")),
+                LinkWhenPredicate::TicketKeyword(format!("{tag}-keyword")),
+                LinkWhenPredicate::Phase(Phase::Plan),
+                LinkWhenPredicate::Event(format!("{tag}-event")),
+                LinkWhenPredicate::Always,
+            ],
+            body_source: Some(format!("{tag}-body")),
+            note: Some(format!("{tag} note")),
+        }
+    }
+
     pub(crate) fn every_field(
         tag: &str,
         on: bool,
@@ -526,25 +545,7 @@ pub(crate) mod testing {
             fallbacks: one("fallback"),
             offer_when: one("offer"),
             skills_when: map("when"),
-            skill_links: BTreeMap::from([(
-                format!("{tag}-link"),
-                SkillLinkSpec {
-                    class: Some(if on {
-                        SkillLinkClass::Gating
-                    } else {
-                        SkillLinkClass::Informational
-                    }),
-                    when: vec![
-                        LinkWhenPredicate::FileGlob(format!("{tag}-glob")),
-                        LinkWhenPredicate::TicketKeyword(format!("{tag}-keyword")),
-                        LinkWhenPredicate::Phase(Phase::Plan),
-                        LinkWhenPredicate::Event(format!("{tag}-event")),
-                        LinkWhenPredicate::Always,
-                    ],
-                    body_source: Some(format!("{tag}-body")),
-                    note: Some(format!("{tag} note")),
-                },
-            )]),
+            skill_links: BTreeMap::from([(format!("{tag}-link"), every_link_field(tag, on))]),
             requires: vec![if on {
                 Requirement::Xcode
             } else {
@@ -572,124 +573,34 @@ mod tests {
     use super::testing::every_field;
     use super::*;
 
+    macro_rules! round_trip_rows {
+        ($sent:expr, $back:expr; $($field:ident),* $(,)?) => {{
+            let default = Teammate::default();
+            let Teammate { $($field,)* persona: _ } = $back;
+            [$((stringify!($field), *$field == $sent.$field, $sent.$field != default.$field)),*]
+        }};
+    }
+
     #[test]
     fn mut_14_a_json_round_trip_keeps_every_field_but_the_persona() {
         let sent = every_field("sent", true, HarnessKind::Codex, "gpt-6.2-sol", "high");
         let back: Teammate = serde_json::from_str(&serde_json::to_string(&sent).unwrap()).unwrap();
-        let Teammate {
-            name,
-            brief_description,
-            generic,
-            offered,
-            base,
-            agent,
-            model,
-            effort,
-            subagent_model,
-            inherit_plugins,
-            plugin_dirs,
-            skills,
-            available_skills,
-            operator_skills,
-            phase,
-            permission_mode,
-            tools,
-            allowed_tools,
-            disallowed_tools,
-            allow_subagents,
-            setting_sources,
-            disable_skills,
-            inherit_claudeai_skills,
-            disabled_skills,
-            plugin_skills,
-            remote_control,
-            worker_channel,
-            settings,
-            sandbox,
-            horch_access,
-            spawn_only,
-            mcp_servers,
-            mcp_config_files,
-            args,
-            env,
-            trains_on_input,
-            first_instruction,
-            system_prompt,
-            system_prompt_text,
-            fallbacks,
-            offer_when,
-            skills_when,
-            skill_links,
-            requires,
-            harness_defaults,
-            compact_window,
+        let rows = round_trip_rows!(sent, &back;
+            name, brief_description, generic, offered, base, agent, model, effort,
+            subagent_model, inherit_plugins, plugin_dirs, skills, available_skills,
+            operator_skills, phase, permission_mode, tools, allowed_tools, disallowed_tools,
+            allow_subagents, setting_sources, disable_skills, inherit_claudeai_skills,
+            disabled_skills, plugin_skills, remote_control, worker_channel, settings, sandbox,
+            horch_access, spawn_only, mcp_servers, mcp_config_files, args, env,
+            trains_on_input, first_instruction, system_prompt, system_prompt_text, fallbacks,
+            offer_when, skills_when, skill_links, requires, harness_defaults, compact_window,
             compact_at,
-            persona,
-        } = &back;
-        let default = Teammate::default();
-        macro_rules! row {
-            ($field:ident) => {
-                (
-                    stringify!($field),
-                    *$field == sent.$field,
-                    sent.$field != default.$field,
-                )
-            };
-        }
-        let rows = [
-            row!(name),
-            row!(brief_description),
-            row!(generic),
-            row!(offered),
-            row!(base),
-            row!(agent),
-            row!(model),
-            row!(effort),
-            row!(subagent_model),
-            row!(inherit_plugins),
-            row!(plugin_dirs),
-            row!(skills),
-            row!(available_skills),
-            row!(operator_skills),
-            row!(phase),
-            row!(permission_mode),
-            row!(tools),
-            row!(allowed_tools),
-            row!(disallowed_tools),
-            row!(allow_subagents),
-            row!(setting_sources),
-            row!(disable_skills),
-            row!(inherit_claudeai_skills),
-            row!(disabled_skills),
-            row!(plugin_skills),
-            row!(remote_control),
-            row!(worker_channel),
-            row!(settings),
-            row!(sandbox),
-            row!(horch_access),
-            row!(spawn_only),
-            row!(mcp_servers),
-            row!(mcp_config_files),
-            row!(args),
-            row!(env),
-            row!(trains_on_input),
-            row!(first_instruction),
-            row!(system_prompt),
-            row!(system_prompt_text),
-            row!(fallbacks),
-            row!(offer_when),
-            row!(skills_when),
-            row!(skill_links),
-            row!(requires),
-            row!(harness_defaults),
-            row!(compact_window),
-            row!(compact_at),
-        ];
+        );
         let defaulted: Vec<&str> = rows.iter().filter(|r| !r.2).map(|r| r.0).collect();
         assert!(defaulted.is_empty(), "set to the default: {defaulted:?}");
         let lost: Vec<&str> = rows.iter().filter(|r| !r.1).map(|r| r.0).collect();
         assert!(lost.is_empty(), "lost in the JSON round trip: {lost:?}");
         assert!(!sent.persona.is_empty());
-        assert_eq!(persona, "", "the persona does not cross JSON");
+        assert_eq!(back.persona, "", "the persona does not cross JSON");
     }
 }
