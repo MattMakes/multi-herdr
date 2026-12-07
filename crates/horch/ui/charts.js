@@ -109,12 +109,15 @@ const totalsOf = ({ labels, groups }) => project(labels, totalAt, groups);
 const wholeCeiling = max => Math.max(4, Math.ceil(max / 4) * 4);
 const NICE_STEPS = [1, 2, 2.5, 5, 10];
 
+const roundFloat = value => Number(value.toPrecision(12));
+const stepFrom = mantissa => NICE_STEPS.find(step => step >= mantissa);
+
 function niceStep(least) {
   const power = 10 ** Math.floor(Math.log10(least));
-  return Number((power * NICE_STEPS.find(step => step * power >= least)).toPrecision(12));
+  return roundFloat(power * stepFrom(roundFloat(least / power)));
 }
 
-const niceCeiling = max => max > 0 ? Number((4 * niceStep(max / 4)).toPrecision(12)) : 1;
+const niceCeiling = max => max > 0 ? roundFloat(4 * niceStep(max / 4)) : 1;
 const CEILINGS = new Map([[integer, wholeCeiling], [money, niceCeiling]]);
 const ceilingFor = (max, write) => (CEILINGS.get(write) ?? (top => top || 1))(max);
 const levelOf = (share, h, bottom = BOTTOM) => TOP + (h - TOP - bottom) * (1 - share);
@@ -185,10 +188,13 @@ const LEGEND_SHOWN = 10;
 const byTotal = (a, b) => b.total - a.total;
 const legendMore = (rest, options) => rest.length ? `<details><summary>+${rest.length} more</summary>${render(rest, legendItem, options)}</details>` : '';
 
+const largestItems = items => new Set(items.toSorted(byTotal).slice(0, LEGEND_SHOWN));
+const shownIs = (shown, kept) => item => shown.has(item) === kept;
+
 function foldedLegend(items, options) {
-  const shown = new Set(items.toSorted(byTotal).slice(0, LEGEND_SHOWN));
-  const rest = items.filter(item => !shown.has(item));
-  return legendBox(render(items.filter(item => shown.has(item)), legendItem, options) + legendMore(rest, options));
+  const shown = largestItems(items);
+  const rest = items.filter(shownIs(shown, false));
+  return legendBox(render(items.filter(shownIs(shown, true)), legendItem, options) + legendMore(rest, options));
 }
 
 const matrixLegend = ({ groups }, write, options) => foldedLegend(project(groups, totalItem, write), options);
@@ -259,11 +265,11 @@ const slopeShare = (total, i, groups) => i ? ratio(slopeAt(groups, i), total) : 
 const runningDrop = (offsets, share) => [...offsets, (offsets.at(-1) ?? 0) - share];
 const streamBaseline = (groups, totals) => project(totals, slopeShare, groups).reduce(runningDrop, []);
 
-function streamScale(totals, base, { w, h, bottom }) {
+function streamScale(totals, base, frame) {
   const floor = Math.min(...base);
   const height = Math.max(...addValues(totals, base)) - floor;
-  const slot = (w - 24) / totals.length;
-  return { slot, x: i => 12 + (i + .5) * slot, y: value => levelOf(ratio(value - floor, height), h, bottom) };
+  const slot = (frame.w - 24) / totals.length;
+  return { slot, x: i => 12 + (i + .5) * slot, y: value => levelOf(ratio(value - floor, height), frame.h, frame.bottom) };
 }
 
 const curve = (middle, from, to) => `C${px(middle)},${px(from[1])} ${px(middle)},${px(to[1])} ${px(to[0])},${px(to[1])}`;

@@ -588,22 +588,29 @@ test('the brush contour uses the accent', () => {
   assert.match(markup, /fill="var\(--accent\)" fill-opacity="0.22"/);
 });
 
+const alternating = (_, j) => j % 2;
+const alternatingLine = length => charts.lineChart(seriesOf(['a'], length, alternating), {});
+
 test('a line chart dots only values above 0, with a small dot above 20 points', () => {
-  const few = charts.lineChart(seriesOf(['a'], 4, (_, j) => j % 2), {});
-  assert.equal(count(few, /<circle [^>]*r="5"/g), 2);
-  const many = charts.lineChart(seriesOf(['a'], 21, (_, j) => j % 2), {});
-  assert.equal(count(many, /<circle [^>]*r="3"/g), 10);
+  assert.equal(count(alternatingLine(4), /<circle [^>]*r="5"/g), 2);
+  assert.equal(count(alternatingLine(21), /<circle [^>]*r="3"/g), 10);
 });
 
-const calendar = charts.spendCalendar(seriesOf(['a'], 36, (_, j) => j));
+const dayIndex = (_, j) => j;
+const calendar = charts.spendCalendar(seriesOf(['a'], 36, dayIndex));
 const MONDAY_FIRST = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const weekdayHeads = markup => [...markup.matchAll(/<text x="[\d.]+" y="13" text-anchor="middle">(\w+)</g)].map(firstGroup);
+const firstGroup = match => match[1];
+const cellPlace = (markup, day) => markup.match(new RegExp(`<rect x="([\\d.]+)" y="([\\d.]+)"[^>]*data-value="${day}"`)).slice(1).map(Number);
+const oneDollar = () => 1;
 
-test('the calendar weeks start on Monday and leave the days before the first day empty', () => {
-  assert.deepEqual([...calendar.matchAll(/<text x="[\d.]+" y="13" text-anchor="middle">(\w+)</g)].map(match => match[1]), MONDAY_FIRST);
-  const first = calendar.match(/<rect x="([\d.]+)" y="([\d.]+)"[^>]*data-filter="date" data-value="2026-11-02"/);
-  assert.deepEqual([Number(first[1]), Number(first[2])], [80, 25]);
-  const sunday = charts.spendCalendar(seriesOf(['a'], 35, () => 1)).match(/<rect x="([\d.]+)" y="([\d.]+)"[^>]*data-value="2026-11-01"/);
-  assert.deepEqual([Number(sunday[1]), Number(sunday[2])], [80 + 6 * 84, 25]);
+test('the calendar weeks start on Monday', () => {
+  assert.deepEqual(weekdayHeads(calendar), MONDAY_FIRST);
+  assert.deepEqual(cellPlace(calendar, '2026-11-02'), [80, 25]);
+});
+
+test('the calendar leaves the days before the first day empty', () => {
+  assert.deepEqual(cellPlace(charts.spendCalendar(seriesOf(['a'], 35, oneDollar)), '2026-11-01'), [80 + 6 * 84, 25]);
 });
 
 test('the calendar has a scale row from Less to More with the highest day', () => {
@@ -614,14 +621,16 @@ test('the calendar has a scale row from Less to More with the highest day', () =
   assert.match(calendar, /class="chart calendar"/);
 });
 
-const WIDE_STREAM = seriesOf(Array.from({ length: 13 }, (_, i) => `mate-${i}`), 2, i => i === 0 ? 0.5 : i);
+const mateName = (_, i) => `mate-${i}`;
+const growingTotal = i => i === 0 ? 0.5 : i;
+const WIDE_STREAM = seriesOf(Array.from({ length: 13 }, mateName), 2, growingTotal);
+const mateValues = part => [...part.matchAll(/data-value="(mate-\d+)"/g)].map(firstGroup);
+const LARGEST_TEN = Array.from({ length: 13 }, mateName).slice(3);
 
 test('the legend shows the 10 largest keys in stack order and folds the rest', () => {
-  const markup = charts.streamGraph(WIDE_STREAM, { key: 'teammate' });
-  const [shown, folded] = markup.split('<details');
-  const values = part => [...part.matchAll(/data-value="(mate-\d+)"/g)].map(match => match[1]);
-  assert.deepEqual(values(shown.split('class="legend"')[1]), Array.from({ length: 10 }, (_, i) => `mate-${i + 3}`));
-  assert.deepEqual(values(folded), ['mate-0', 'mate-1', 'mate-2']);
+  const [shown, folded] = charts.streamGraph(WIDE_STREAM, { key: 'teammate' }).split('<details');
+  assert.deepEqual(mateValues(shown.split('class="legend"')[1]), LARGEST_TEN);
+  assert.deepEqual(mateValues(folded), ['mate-0', 'mate-1', 'mate-2']);
   assert.match(folded, /<summary>\+3 more<\/summary>/);
 });
 
