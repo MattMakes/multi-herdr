@@ -5,6 +5,7 @@ import json
 import re
 from collections import Counter
 from dataclasses import dataclass, field
+from functools import cached_property, partial
 from urllib.parse import urlsplit
 
 from .. import index, schema, task
@@ -19,6 +20,7 @@ BUNDLE_REL = "standin/bundle.json"
 METHODS = frozenset(("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"))
 METHOD_RE = re.compile(r"^[A-Z]{1,16}$")
 SCHEMES = {"http": "http", "https": "https", "ws": "http", "wss": "https"}
+HTTP_SCHEMES = frozenset(("http", "https"))
 WS_SCHEMES = frozenset(("ws", "wss"))
 ID_SEGMENT = re.compile(r"^(?:[0-9]+|[0-9a-fA-F]{12,}|[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$")
 MARKER = re.compile(r"\[REDACTED(?::[^\]\s]{0,64})?\]")
@@ -33,13 +35,30 @@ STATIC_REASON = "no confirmed write models this endpoint; recorded responses rep
 NOT_FOUND = {"status": 404, "mime": "application/json", "respond": "body", "body": '{"error": "not_found"}'}
 
 
+def _json(text):
+    try:
+        return json.loads(text)
+    except (TypeError, ValueError, RecursionError):
+        return None
+
+
+@dataclass(frozen=True)
+class Url:
+    origin: str
+    path: str
+    query: str
+
+    @property
+    def target(self) -> str:
+        return self.path + (f"?{self.query}" if self.query else "")
+
+
 @dataclass
 class Exchange:
     scenario: str
     seq: int
     method: str
     origin: str
-    path: str
     target: str
     template: str
     status: int
@@ -48,12 +67,22 @@ class Exchange:
     request: str | None
     response: str
 
+    @property
+    def path(self) -> str:
+        return urlsplit(self.target).path
+
+    @property
+    def endpoint_key(self) -> tuple[str, str, str]:
+        return self.origin, self.method, self.template
+
     def item_id(self) -> str:
         return self.path.rsplit("/", 1)[-1]
 
+    @cached_property
     def request_json(self):
         return _json(self.request)
 
+    @cached_property
     def response_json(self):
         return _json(self.response)
 
@@ -65,12 +94,11 @@ class Endpoint:
     usable: int = 0
     reasons: Counter = field(default_factory=Counter)
 
-
-def _json(text):
-    try:
-        return json.loads(text)
-    except (TypeError, ValueError, RecursionError):
-        return None
+    def tally(self, reason: str | None) -> None:
+        if reason:
+            self.reasons[reason] += 1
+        else:
+            self.usable += 1
 
 
 def _list(data: dict, key: str) -> list:
@@ -78,8 +106,17 @@ def _list(data: dict, key: str) -> list:
     return value if isinstance(value, list) else []
 
 
-def _kinds_suppressed(redaction: dict) -> bool:
-    kinds = redaction.get("kinds")
+def _redaction(capture) -> dict | None:
+    value = capture.get("redaction") if isinstance(capture, dict) else None
+    return value if isinstance(value, dict) else None
+
+
+def _not_redacted(capture) -> bool:
+    return (_redaction(capture) or {}).get("redacted") is not True
+
+
+def _suppressed(capture) -> bool:
+    kinds = _redaction(capture).get("kinds")
     return not isinstance(kinds, dict) or redact.SUPPRESSED_KIND in kinds
 
 
@@ -87,15 +124,19 @@ def _row_unflagged(row) -> bool:
     return not isinstance(row, dict) or row.get("redacted") is not True
 
 
+def _rows_unflagged(capture) -> bool:
+    return any(map(_row_unflagged, _list(capture, "http") + _list(capture, "websocket")))
+
+
+FLAG_CHECKS = (
+    (_not_redacted, "the capture has no redaction record with redacted: true"),
+    (_suppressed, "the redaction record suppressed output or has no kinds map"),
+    (_rows_unflagged, "a transaction or a frame does not carry redacted: true"),
+)
+
+
 def unresolved_flag(capture) -> str | None:
-    redaction = capture.get("redaction") if isinstance(capture, dict) else None
-    if not isinstance(redaction, dict) or redaction.get("redacted") is not True:
-        return "the capture has no redaction record with redacted: true"
-    if _kinds_suppressed(redaction):
-        return "the redaction record suppressed output or has no kinds map"
-    if any(map(_row_unflagged, _list(capture, "http") + _list(capture, "websocket"))):
-        return "a transaction or a frame does not carry redacted: true"
-    return None
+    return next((message for check, message in FLAG_CHECKS if check(capture)), None)
 
 
 def _load_capture(t: Task, given: str) -> dict:
@@ -126,64 +167,73 @@ def _walk(value):
             stack.extend(node)
 
 
+def _id_pairs(node: dict) -> set[str]:
+    return {str(v) for k, v in node.items() if _is_id_key(k) and isinstance(v, (str, int))}
+
+
 def _id_values(node) -> set[str]:
-    found = set()
-    for value in (v for v in _walk(node) if isinstance(v, dict)):
-        found.update(str(v) for k, v in value.items() if _is_id_key(k) and isinstance(v, (str, int)))
-    return found
+    return set().union(*(_id_pairs(v) for v in _walk(node) if isinstance(v, dict)))
 
 
 def _body_text(body) -> str | None:
     return body.get("text") if isinstance(body, dict) and isinstance(body.get("text"), str) else None
 
 
+def _row_ids(row: dict) -> set[str]:
+    return _id_values(_json(_body_text(row.get("request_body")))) | _id_values(_json(_body_text(row.get("response_body"))))
+
+
 def _capture_ids(capture: dict) -> set[str]:
-    found = set()
-    for row in (r for r in _list(capture, "http") if isinstance(r, dict)):
-        for key in ("request_body", "response_body"):
-            found |= _id_values(_json(_body_text(row.get(key))))
-    return found
+    return set().union(*(_row_ids(r) for r in _list(capture, "http") if isinstance(r, dict)))
 
 
 def _param(n: int) -> str:
     return "{id}" if n == 1 else f"{{id{n}}}"
 
 
+def _is_param(seg: str, ids: frozenset[str]) -> bool:
+    return bool(seg) and (bool(ID_SEGMENT.match(seg)) or seg in ids)
+
+
 def template(path: str, ids: frozenset[str]) -> str:
     parts, n = [], 0
     for seg in path.split("/")[1:]:
-        if seg and (ID_SEGMENT.match(seg) or seg in ids):
-            n += 1
-            seg = _param(n)
-        parts.append(seg)
+        n += _is_param(seg, ids)
+        parts.append(_param(n) if _is_param(seg, ids) else seg)
     return "/" + "/".join(parts)
 
 
-def _split_url(url, schemes) -> tuple[str, str, str] | None:
+def _parse_url(url):
     try:
-        parts = urlsplit(url) if isinstance(url, str) else None
+        return urlsplit(url) if isinstance(url, str) else None
     except ValueError:
         return None
+
+
+def split_url(url, schemes: frozenset[str]) -> Url | None:
+    parts = _parse_url(url)
     if parts is None or parts.scheme.lower() not in schemes or not parts.hostname:
         return None
-    origin = f"{SCHEMES[parts.scheme.lower()]}://{parts.netloc.rsplit('@', 1)[-1].lower()}"
-    return origin, parts.path or "/", parts.query
+    host = parts.netloc.rsplit("@", 1)[-1].lower()
+    return Url(f"{SCHEMES[parts.scheme.lower()]}://{host}", parts.path or "/", parts.query)
 
 
 def _header(pairs, name: str) -> str | None:
     rows = pairs if isinstance(pairs, list) else []
     found = [p.get("value") for p in rows if isinstance(p, dict) and str(p.get("name", "")).lower() == name]
-    return found[0][:MIME_LIMIT] if found and isinstance(found[0], str) else None
+    return _mime(found[0]) if found else None
+
+
+def _is_binary(body: dict) -> bool:
+    return bool(body.get("binary")) or (body.get("text") is None and bool(body.get("bytes")))
 
 
 def _body_problem(body) -> str | None:
-    if body is None:
-        return None
-    if not isinstance(body, dict):
+    if not isinstance(body, (dict, type(None))):
         return "malformed"
-    if body.get("binary") or (body.get("text") is None and body.get("bytes")):
+    if body and _is_binary(body):
         return "binary-body"
-    return "truncated-body" if body.get("truncated") else None
+    return "truncated-body" if body and body.get("truncated") else None
 
 
 def _status_ok(status) -> bool:
@@ -217,6 +267,7 @@ def _mime(value) -> str | None:
 class Survey:
     def __init__(self, ids: frozenset[str]) -> None:
         self.ids = ids
+        self.scenario = ""
         self.origins: dict[str, str] = {}
         self.endpoints: dict[tuple[str, str, str], Endpoint] = {}
         self.exclusions: list[dict] = []
@@ -225,70 +276,67 @@ class Survey:
     def label(self, origin: str) -> str:
         return self.origins.setdefault(origin, f"origin-{len(self.origins) + 1}")
 
-    def endpoint(self, key: tuple[str, str, str]) -> Endpoint:
+    def endpoint(self, method: str, url: Url) -> Endpoint:
+        key = (self.label(url.origin), method, template(url.path, self.ids))
         found = self.endpoints.setdefault(key, Endpoint(f"e{len(self.endpoints) + 1}"))
         found.count += 1
         return found
 
-    def exclude(self, scenario: str, seq: int, method: str, reason: str) -> None:
-        self.exclusions.append({"scenario": scenario, "seq": seq, "method": method[:16], "reason": reason})
+    def exclude(self, seq: int, method: str, reason: str) -> None:
+        self.exclusions.append({"scenario": self.scenario, "seq": seq, "method": method[:16], "reason": reason})
 
-    def add_http(self, scenario: str, position: int, row: dict) -> None:
+    def add_http(self, position: int, row: dict) -> None:
         seq, method = _seq(row, position), _method(row)
-        target = _split_url(row.get("url"), ("http", "https"))
-        if method is None or target is None:
-            self.exclude(scenario, seq, method or "", "malformed" if method is None else "bad-url")
+        url = split_url(row.get("url"), HTTP_SCHEMES)
+        if method is None or url is None:
+            self.exclude(seq, method or "", "malformed" if method is None else "bad-url")
             return
-        origin, path, query = target
-        found = self.endpoint((self.label(origin), method, template(path, self.ids)))
+        self._add_request(seq, method, url, row)
+
+    def _add_request(self, seq: int, method: str, url: Url, row: dict) -> None:
         reason = _unusable(row, method)
+        self.endpoint(method, url).tally(reason)
         if reason:
-            found.reasons[reason] += 1
-            self.exclude(scenario, seq, method, reason)
-            return
-        found.usable += 1
-        self.exchanges.append(self._exchange(scenario, seq, method, target, row))
+            self.exclude(seq, method, reason)
+        else:
+            self.exchanges.append(self._exchange(seq, method, url, row))
 
-    def _exchange(self, scenario: str, seq: int, method: str, target: tuple[str, str, str], row: dict) -> Exchange:
-        origin, path, query = target
-        return Exchange(scenario, seq, method, self.origins[origin], path, path + (f"?{query}" if query else ""),
-                        template(path, self.ids), row["status"], _mime(row.get("mime")),
-                        _header(row.get("request_headers"), "content-type"), _body_text(row.get("request_body")),
-                        _body_text(row.get("response_body")) or "")
+    def _exchange(self, seq: int, method: str, url: Url, row: dict) -> Exchange:
+        return Exchange(self.scenario, seq, method, self.origins[url.origin], url.target, template(url.path, self.ids),
+                        row["status"], _mime(row.get("mime")), _header(row.get("request_headers"), "content-type"),
+                        _body_text(row.get("request_body")), _body_text(row.get("response_body")) or "")
 
-    def add_frame(self, scenario: str, position: int, row: dict) -> None:
-        target = _split_url(row.get("url"), WS_SCHEMES)
-        if target is None:
-            self.exclude(scenario, _seq(row, position), WEBSOCKET, "bad-url")
-            return
-        self.endpoint((self.label(target[0]), WEBSOCKET, template(target[1], self.ids))).reasons["websocket"] += 1
+    def add_frame(self, position: int, row: dict) -> None:
+        url = split_url(row.get("url"), WS_SCHEMES)
+        if url is None:
+            self.exclude(_seq(row, position), WEBSOCKET, "bad-url")
+        else:
+            self.endpoint(WEBSOCKET, url).reasons["websocket"] += 1
 
     def add_capture(self, scenario: str, capture: dict) -> None:
+        self.scenario = scenario
         for position, row in enumerate(_list(capture, "http"), 1):
-            self.add_http(scenario, position, row)
+            self.add_http(position, row)
         for position, row in enumerate(_list(capture, "websocket"), 1):
-            self.add_frame(scenario, position, row)
+            self.add_frame(position, row)
 
 
-def survey(captures: list[dict]) -> Survey:
-    ids = frozenset(set().union(*map(_capture_ids, captures)) - {""})
-    found = Survey(ids)
-    for n, capture in enumerate(captures, 1):
-        found.add_capture(f"scenario-{n}", capture)
+def survey(captures: list[dict], names: list[str]) -> Survey:
+    found = Survey(frozenset(set().union(*map(_capture_ids, captures)) - {""}))
+    for name, capture in zip(names, captures):
+        found.add_capture(name, capture)
     return found
 
 
-def _parent(tmpl: str) -> str | None:
-    head, _, last = tmpl.rpartition("/")
-    return head if head and last.startswith("{id") else None
+def _base(x: Exchange) -> str | None:
+    if x.method == "POST":
+        return x.template
+    head, _, last = x.template.rpartition("/")
+    return head if x.method in WRITE_METHODS and head and last.startswith("{id") else None
 
 
 def collections(exchanges: list[Exchange]) -> list[tuple[str, str]]:
-    found: dict[tuple[str, str], None] = {}
-    for x in exchanges:
-        base = x.template if x.method == "POST" else _parent(x.template) if x.method in WRITE_METHODS else None
-        if base:
-            found.setdefault((x.origin, base), None)
+    found = {(x.origin, _base(x)): None for x in exchanges if _base(x)}
     return list(found)
 
 
@@ -298,18 +346,24 @@ def _objects(value) -> list[dict]:
     return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
 
 
-def _envelope_key(value: dict) -> str | None:
-    keys = [k for k, v in value.items() if isinstance(v, list)]
+def _is_record_list(value) -> bool:
+    return isinstance(value, list) and all(isinstance(v, dict) for v in value)
+
+
+def _envelope_key(value) -> str | None:
+    keys = [k for k, v in value.items() if _is_record_list(v)] if isinstance(value, dict) else []
     return keys[0] if len(keys) == 1 else None
 
 
 def list_shape(value) -> tuple[str | None, dict | None] | None:
-    if isinstance(value, list) and all(isinstance(v, dict) for v in value):
+    if _is_record_list(value):
         return None, None
-    key = _envelope_key(value) if isinstance(value, dict) else None
-    if key is None or not all(isinstance(v, dict) for v in value[key]):
-        return None
-    return key, {**value, key: []}
+    key = _envelope_key(value)
+    return None if key is None else (key, {**value, key: []})
+
+
+def _id_score(objects: list[dict], paths: set[str], key: str) -> tuple[int, bool]:
+    return len(paths & {str(o.get(key)) for o in objects}), key == "id"
 
 
 class Resource:
@@ -328,56 +382,78 @@ class Resource:
 
     def _shape(self) -> tuple[str | None, dict | None] | None:
         reads = (x for x in self.mine if self.op(x) == "list" and x.status < 400)
-        shapes = (list_shape(x.response_json()) for x in reads)
+        shapes = (list_shape(x.response_json) for x in reads)
         return next((s for s in shapes if s is not None), None)
 
     def records(self, x: Exchange) -> list[dict] | None:
-        value = x.response_json()
+        value = x.response_json
         if self.shape is None or list_shape(value) is None:
             return None
-        key = self.shape[0]
-        return value if key is None else value.get(key) if isinstance(value, dict) else None
+        return value if self.shape[0] is None else value.get(self.shape[0])
+
+    def _objects_of(self, x: Exchange) -> list[dict]:
+        return self.records(x) or _objects(x.response_json)
 
     def _id_key(self) -> str | None:
-        objects = [o for x in self.mine for o in (self.records(x) or _objects(x.response_json()))]
-        keys = Counter(k for o in objects for k in o if _is_id_key(k))
+        objects = [o for x in self.mine for o in self._objects_of(x)]
         paths = {x.item_id() for x in self.mine if x.template == self.item}
-        scored = sorted(keys, key=lambda k: (-len(paths & {str(o.get(k)) for o in objects}), k != "id", k))
-        return scored[0] if scored else None
+        candidates = sorted({k for o in objects for k in o if _is_id_key(k)})
+        return max(candidates, key=partial(_id_score, objects, paths), default=None)
 
     def key_of(self, record) -> str | None:
         value = record.get(self.id_key) if isinstance(record, dict) else None
         return str(value) if isinstance(value, (str, int)) and not isinstance(value, bool) else None
 
 
-def _views(res: Resource, ident: str, later: list[Exchange]):
-    for x in later:
-        op = res.op(x)
-        if op == "list" and res.records(x) is not None:
-            match = [r for r in res.records(x) if res.key_of(r) == ident]
-            yield bool(match), match[0] if match else None
-        elif op == "read" and x.item_id() == ident:
-            yield x.status < 400, x.response_json()
+def _list_view(res: Resource, ident: str, x: Exchange) -> tuple[bool, object] | None:
+    records = res.records(x)
+    if records is None:
+        return None
+    match = [r for r in records if res.key_of(r) == ident]
+    return bool(match), (match[0] if match else None)
+
+
+def _view(res: Resource, ident: str, x: Exchange) -> tuple[bool, object] | None:
+    op = res.op(x)
+    if op == "list":
+        return _list_view(res, ident, x)
+    return (x.status < 400, x.response_json) if op == "read" and x.item_id() == ident else None
+
+
+def _views(res: Resource, ident: str, later: list[Exchange]) -> list[tuple[bool, object]]:
+    return [v for v in (_view(res, ident, x) for x in later) if v is not None]
 
 
 def _has_body(record, body) -> bool:
     return isinstance(record, dict) and isinstance(body, dict) and all(record.get(k) == v for k, v in body.items())
 
 
-def _write_ident(res: Resource, op: str, x: Exchange) -> str | None:
-    return res.key_of(x.response_json()) if op == "create" else x.item_id()
+def _created_seen(views: list, x: Exchange) -> bool:
+    return any(present for present, _ in views)
+
+
+def _updated_seen(views: list, x: Exchange) -> bool:
+    return any(present and _has_body(record, x.request_json) for present, record in views)
+
+
+def _deleted_seen(views: list, x: Exchange) -> bool:
+    return any(not present for present, _ in views)
+
+
+CONFIRMS = {"create": _created_seen, "update": _updated_seen, "delete": _deleted_seen}
 
 
 def confirmed(res: Resource, op: str, x: Exchange, later: list[Exchange]) -> bool:
-    ident = _write_ident(res, op, x)
+    ident = res.key_of(x.response_json) if op == "create" else x.item_id()
     if ident is None or x.status >= 400:
         return False
-    views = list(_views(res, ident, later))
-    if op == "create":
-        return any(present for present, _ in views)
-    if op == "update":
-        return any(present and _has_body(record, x.request_json()) for present, record in views)
-    return any(not present for present, _ in views)
+    return CONFIRMS[op](_views(res, ident, later), x)
+
+
+def _value_kind(value) -> str:
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        return "value"
+    return "integer" if isinstance(value, int) else "string"
 
 
 @dataclass
@@ -391,11 +467,22 @@ class Generated:
         self.kinds.add(_value_kind(value))
         self.last = value
 
+    def kind(self) -> str:
+        return next(iter(self.kinds)) if len(self.kinds) == 1 else "value"
 
-def _value_kind(value) -> str:
-    if isinstance(value, bool) or not isinstance(value, (int, str)):
-        return "value"
-    return "integer" if isinstance(value, int) else "string"
+    def entry(self, op: str, name: str) -> dict:
+        kind = self.kind()
+        return {"operation": op, "field": name, "kind": kind,
+                "observed": [{"scenario": s, "values": v} for s, v in self.observed.items()],
+                "shape": self.last if kind == "string" else None}
+
+
+def _new_fields(body: dict, record: dict) -> dict:
+    return {k: v for k, v in record.items() if k not in body}
+
+
+def _changed_fields(prev: dict, body: dict, record: dict) -> dict:
+    return {k: v for k, v in record.items() if k not in body and prev.get(k) != v}
 
 
 class Walk:
@@ -405,93 +492,108 @@ class Walk:
         self.generated: dict[tuple[str, str], Generated] = {}
         self.initial: list[dict] = []
 
-    def initial_records(self, steps: list[Exchange]) -> list[dict]:
-        ops = [self.res.op(x) for x in steps]
-        first_write = next((i for i, op in enumerate(ops) if op in WRITES), len(steps))
-        lists = [i for i, op in enumerate(ops) if op == "list" and self.res.records(steps[i]) is not None]
-        before = [i for i in lists if i < first_write]
-        if before or not lists:
-            return list(self.res.records(steps[before[0]])) if before else []
-        created = {self._created(x) for x in steps[: lists[0]] if self.res.op(x) == "create"}
-        return [r for r in self.res.records(steps[lists[0]]) if self.res.key_of(r) not in created]
+    def _list_reads(self, steps: list[Exchange]) -> list[int]:
+        return [i for i, x in enumerate(steps) if self.res.op(x) == "list" and self.res.records(x) is not None]
 
-    def _created(self, x: Exchange) -> str | None:
-        return self.res.key_of(x.response_json())
+    def _first_write(self, steps: list[Exchange]) -> int:
+        return next((i for i, x in enumerate(steps) if self.res.op(x) in WRITES), len(steps))
+
+    def _without_created(self, steps: list[Exchange], at: int) -> list[dict]:
+        created = {self.res.key_of(x.response_json) for x in steps[:at] if self.res.op(x) == "create"}
+        return [r for r in self.res.records(steps[at]) if self.res.key_of(r) not in created]
+
+    def initial_records(self, steps: list[Exchange]) -> list[dict]:
+        lists = self._list_reads(steps)
+        if not lists:
+            return []
+        if lists[0] < self._first_write(steps):
+            return list(self.res.records(steps[lists[0]]))
+        return self._without_created(steps, lists[0])
 
     def note(self, op: str, scenario: str, fields: dict) -> None:
         for name, value in fields.items():
             self.generated.setdefault((op, name), Generated()).add(scenario, value)
 
     def _create(self, store: dict, x: Exchange) -> None:
-        record, body = x.response_json(), x.request_json()
-        ident = self.res.key_of(record)
-        if ident is None:
-            return
-        store[ident] = record
-        if isinstance(body, dict):
-            self.note("create", x.scenario, {k: v for k, v in record.items() if k not in body})
+        ident = self.res.key_of(x.response_json)
+        if ident is not None:
+            store[ident] = x.response_json
+        if ident is not None and isinstance(x.request_json, dict):
+            self.note("create", x.scenario, _new_fields(x.request_json, x.response_json))
+
+    def _updated(self, prev: dict, body: dict, x: Exchange) -> dict:
+        if self.res.key_of(x.response_json) is None:
+            return {**prev, **body}
+        self.note("update", x.scenario, _changed_fields(prev, body, x.response_json))
+        return x.response_json
 
     def _update(self, store: dict, x: Exchange) -> None:
-        prev, body, record = store.get(x.item_id()), x.request_json(), x.response_json()
-        if prev is None or not isinstance(body, dict):
-            return
-        if self.res.key_of(record) is None:
-            store[x.item_id()] = {**prev, **body}
-            return
-        store[x.item_id()] = record
-        self.note("update", x.scenario, {k: v for k, v in record.items() if k not in body and prev.get(k) != v})
+        prev, body = store.get(x.item_id()), x.request_json
+        if prev is not None and isinstance(body, dict):
+            store[x.item_id()] = self._updated(prev, body, x)
 
-    def apply(self, store: dict, op: str, x: Exchange) -> None:
-        if x.status >= 400:
+    def _delete(self, store: dict, x: Exchange) -> None:
+        store.pop(x.item_id(), None)
+
+    def _step(self, store: dict, steps: list[Exchange], i: int) -> None:
+        x = steps[i]
+        op = self.res.op(x)
+        if op not in WRITES:
             return
-        if op == "create":
-            self._create(store, x)
-        elif op == "update":
-            self._update(store, x)
-        else:
-            store.pop(x.item_id(), None)
+        if confirmed(self.res, op, x, steps[i + 1:]):
+            self.confirmed.add((x.method, x.template))
+        if x.status < 400:
+            {"create": self._create, "update": self._update, "delete": self._delete}[op](store, x)
 
     def scenario(self, scenario: str, steps: list[Exchange]) -> None:
         records = self.initial_records(steps)
         self.initial.append({"scenario": scenario, "records": records})
         store = {self.res.key_of(r): r for r in records}
-        for i, x in enumerate(steps):
-            op = self.res.op(x)
-            if op not in WRITES:
-                continue
-            if confirmed(self.res, op, x, steps[i + 1:]):
-                self.confirmed.add((x.method, x.template))
-            self.apply(store, op, x)
+        for i in range(len(steps)):
+            self._step(store, steps, i)
 
 
-def _first(res: Resource, op: str, ok) -> Exchange | None:
-    return next((x for x in res.mine if res.op(x) == op and ok(x)), None)
+def _ok(res: Resource, x: Exchange) -> bool:
+    return x.status < 400
 
 
-def _op(x: Exchange | None, respond: str) -> dict | None:
+def _failed(res: Resource, x: Exchange) -> bool:
+    return x.status >= 400
+
+
+def _listed(res: Resource, x: Exchange) -> bool:
+    return x.status < 400 and res.records(x) is not None
+
+
+def _object_ok(res: Resource, x: Exchange) -> bool:
+    return x.status < 400 and isinstance(x.response_json, dict)
+
+
+def _record_ok(res: Resource, x: Exchange) -> bool:
+    return x.status < 400 and res.key_of(x.response_json) is not None
+
+
+OPERATION_RULES = (("list", "list", _listed, "records"), ("read", "read", _object_ok, "record"),
+                   ("create", "create", _record_ok, "record"), ("update", "update", _ok, None),
+                   ("delete", "delete", _ok, "body"), ("missing", "read", _failed, "body"))
+
+
+def _respond(res: Resource, x: Exchange, respond: str | None) -> str:
+    return respond or ("record" if res.key_of(x.response_json) is not None else "body")
+
+
+def _operation(res: Resource, op: str, ok, respond: str | None) -> dict | None:
+    x = next((x for x in res.mine if res.op(x) == op and ok(res, x)), None)
     if x is None:
         return None
-    return {"status": x.status, "mime": x.mime, "respond": respond, "body": "" if respond != "body" else x.response}
+    kind = _respond(res, x, respond)
+    return {"status": x.status, "mime": x.mime, "respond": kind, "body": x.response if kind == "body" else ""}
 
 
 def operations(res: Resource) -> dict:
-    is_record = res.key_of
-    update = _first(res, "update", lambda x: x.status < 400)
-    return {
-        "list": _op(_first(res, "list", lambda x: x.status < 400 and res.records(x) is not None), "records"),
-        "read": _op(_first(res, "read", lambda x: x.status < 400 and isinstance(x.response_json(), dict)), "record"),
-        "create": _op(_first(res, "create", lambda x: x.status < 400 and is_record(x.response_json())), "record"),
-        "update": _op(update, "record" if update and is_record(update.response_json()) else "body"),
-        "delete": _op(_first(res, "delete", lambda x: x.status < 400), "body"),
-        "missing": _op(_first(res, "read", lambda x: x.status >= 400), "body") or NOT_FOUND,
-    }
-
-
-def _generated_entry(op: str, name: str, found: Generated) -> dict:
-    kind = next(iter(found.kinds)) if len(found.kinds) == 1 else "value"
-    observed = [{"scenario": s, "values": v} for s, v in found.observed.items()]
-    return {"operation": op, "field": name, "kind": kind, "observed": observed,
-            "shape": found.last if kind == "string" else None}
+    ops = {name: _operation(res, op, ok, respond) for name, op, ok, respond in OPERATION_RULES}
+    ops["missing"] = ops["missing"] or dict(NOT_FOUND)
+    return ops
 
 
 @dataclass
@@ -508,31 +610,39 @@ def _scenarios(exchanges: list[Exchange]) -> dict[str, list[Exchange]]:
 
 
 def _stateful_keys(res: Resource, ops: dict, walk: Walk) -> set:
-    keys = {(m, t) for m, t in walk.confirmed}
+    keys = set(walk.confirmed)
     keys |= {("GET", res.collection)} if ops["list"] else set()
     keys |= {("GET", res.item)} if ops["read"] else set()
     return {(res.origin, m, t) for m, t in keys}
 
 
-def model(n: int, res: Resource, scenarios: dict[str, list[Exchange]], names: list[str]) -> Model | None:
-    if res.id_key is None:
-        return None
+def _walk_all(res: Resource, scenarios: dict[str, list[Exchange]], names: list[str]) -> Walk:
     walk = Walk(res)
     for name in names:
         walk.scenario(name, [x for x in scenarios.get(name, []) if res.owns(x)])
+    return walk
+
+
+def _resource_entry(res: Resource, walk: Walk, ops: dict) -> dict:
+    list_key, envelope = res.shape or (None, None)
+    return {"resource_id": "", "origin": res.origin, "collection": res.collection, "item": res.item,
+            "id_key": res.id_key, "list_key": list_key, "envelope": envelope, "initial": walk.initial,
+            "operations": ops, "generated": [g.entry(op, name) for (op, name), g in walk.generated.items()]}
+
+
+def model(res: Resource, scenarios: dict[str, list[Exchange]], names: list[str]) -> Model | None:
+    if res.id_key is None:
+        return None
+    walk = _walk_all(res, scenarios, names)
     if not walk.confirmed:
         return None
     ops = operations(res)
-    generated = [_generated_entry(op, name, g) for (op, name), g in walk.generated.items()]
-    return Model({"resource_id": f"r{n}", "origin": res.origin, "collection": res.collection, "item": res.item,
-                  "id_key": res.id_key, "list_key": res.shape[0] if res.shape else None,
-                  "envelope": res.shape[1] if res.shape else None, "initial": walk.initial, "operations": ops,
-                  "generated": generated}, _stateful_keys(res, ops, walk))
+    return Model(_resource_entry(res, walk, ops), _stateful_keys(res, ops, walk))
 
 
 def models(found: Survey, names: list[str]) -> list[Model]:
     scenarios = _scenarios(found.exchanges)
-    built = (model(0, Resource(o, c, found.exchanges), scenarios, names) for o, c in collections(found.exchanges))
+    built = (model(Resource(o, c, found.exchanges), scenarios, names) for o, c in collections(found.exchanges))
     kept = [m for m in built if m is not None]
     for n, m in enumerate(kept, 1):
         m.resource["resource_id"] = f"r{n}"
@@ -547,23 +657,32 @@ def _mode(found: Endpoint, key: tuple, stateful: set) -> tuple[str, str | None]:
     return "unmodeled", found.reasons.most_common(1)[0][0] if found.reasons else "malformed"
 
 
+def _endpoint_entry(key: tuple[str, str, str], found: Endpoint, stateful: set) -> dict:
+    mode, reason = _mode(found, key, stateful)
+    return {"endpoint_id": found.endpoint_id, "origin": key[0], "method": key[1], "template": key[2],
+            "mode": mode, "transactions": found.count, "reason": reason}
+
+
 def coverage(found: Survey, stateful: set) -> dict:
-    endpoints = []
-    for key, ep in found.endpoints.items():
-        mode, reason = _mode(ep, key, stateful)
-        endpoints.append({"endpoint_id": ep.endpoint_id, "origin": key[0], "method": key[1], "template": key[2],
-                          "mode": mode, "transactions": ep.count, "reason": reason})
+    endpoints = [_endpoint_entry(key, ep, stateful) for key, ep in found.endpoints.items()]
     counts = Counter(e["mode"] for e in endpoints)
     return {"endpoints": endpoints, "exclusions": found.exclusions, "counts": {m: counts[m] for m in MODES}}
 
 
+def _static_entry(entries: dict, found: Survey, x: Exchange) -> dict:
+    return entries.setdefault((x.origin, x.method, x.target), {
+        "endpoint": found.endpoints[x.endpoint_key].endpoint_id, "origin": x.origin, "method": x.method,
+        "target": x.target, "responses": []})
+
+
+def _static_response(x: Exchange) -> dict:
+    return {"scenario": x.scenario, "status": x.status, "mime": x.mime, "body": x.response}
+
+
 def static_entries(found: Survey, stateful: set) -> list[dict]:
     entries: dict[tuple[str, str, str], dict] = {}
-    for x in (x for x in found.exchanges if (x.origin, x.method, x.template) not in stateful):
-        ep = found.endpoints[(x.origin, x.method, x.template)]
-        entry = entries.setdefault((x.origin, x.method, x.target), {
-            "endpoint": ep.endpoint_id, "origin": x.origin, "method": x.method, "target": x.target, "responses": []})
-        entry["responses"].append({"scenario": x.scenario, "status": x.status, "mime": x.mime, "body": x.response})
+    for x in (x for x in found.exchanges if x.endpoint_key not in stateful):
+        _static_entry(entries, found, x)["responses"].append(_static_response(x))
     return list(entries.values())
 
 
@@ -572,16 +691,19 @@ def _step(x: Exchange) -> dict:
             "expect": {"status": x.status, "mime": x.mime, "body": x.response}}
 
 
+def _scenario_entries(found: Survey, names: list[str]) -> list[dict]:
+    grouped = _scenarios(found.exchanges)
+    return [{"scenario_id": n, "steps": [_step(x) for x in grouped.get(n, [])]} for n in names]
+
+
 def make_bundle(captures: list[dict], created: str) -> dict:
-    found = survey(captures)
     names = [f"scenario-{n}" for n in range(1, len(captures) + 1)]
+    found = survey(captures, names)
     kept = models(found, names)
     stateful = set().union(*(m.stateful for m in kept))
-    grouped = _scenarios(found.exchanges)
     return {"format": FORMAT, "created": created, "origins": list(found.origins.values()) or ["origin-1"],
             "resources": [m.resource for m in kept], "static": static_entries(found, stateful),
-            "coverage": coverage(found, stateful),
-            "scenarios": [{"scenario_id": n, "steps": [_step(x) for x in grouped.get(n, [])]} for n in names]}
+            "coverage": coverage(found, stateful), "scenarios": _scenario_entries(found, names)}
 
 
 def serialize(bundle: dict) -> bytes:
@@ -600,12 +722,19 @@ def _strip(value):
     return MARKER.sub("", value) if isinstance(value, str) else value
 
 
+def _lists_differ(before: list, after: list) -> bool:
+    return len(before) != len(after) or any(map(_differs, before, after))
+
+
+def _dicts_differ(before: dict, after: dict) -> bool:
+    return list(before) != list(after) or _lists_differ(list(before.values()), list(after.values()))
+
+
 def _differs(before, after) -> bool:
     if isinstance(before, dict) and isinstance(after, dict):
-        pairs = list(zip(before.items(), after.items()))
-        return len(before) != len(after) or any(a[0] != b[0] or _differs(a[1], b[1]) for a, b in pairs)
+        return _dicts_differ(before, after)
     if isinstance(before, list) and isinstance(after, list):
-        return len(before) != len(after) or any(_differs(a, b) for a, b in zip(before, after))
+        return _lists_differ(before, after)
     return before != "" and before != after
 
 
@@ -615,19 +744,19 @@ def redaction_leaks(bundle: dict, declared: list[str]) -> bool:
     return result.suppressed or _differs(plain, result.data)
 
 
-def _keys_of(value, found: set[str]) -> None:
-    for node in _walk(value):
-        if isinstance(node, dict):
-            found.update(node)
-        elif isinstance(node, str) and node[:1] in ("{", "["):
-            found.update(k for inner in _walk(_json(node)) if isinstance(inner, dict) for k in inner)
+def _embedded_keys(text: str) -> set[str]:
+    return {k for inner in _walk(_json(text)) if isinstance(inner, dict) for k in inner}
+
+
+def _node_names(node) -> set[str]:
+    if isinstance(node, dict):
+        return set(node)
+    return _embedded_keys(node) if isinstance(node, str) and node[:1] in ("{", "[") else set()
 
 
 def wire_names(bundle: dict) -> frozenset[str]:
-    found: set[str] = set()
-    _keys_of(bundle, found)
-    for entry in bundle["coverage"]["endpoints"]:
-        found.update(s for s in entry["template"].split("/") if s)
+    found = set().union(*map(_node_names, _walk(bundle)))
+    found |= {s for e in bundle["coverage"]["endpoints"] for s in e["template"].split("/") if s}
     words = {w for n in found for w in index.IDENT_RE.findall(n)}
     return frozenset(x.casefold() for x in found | words)
 
@@ -642,23 +771,28 @@ def leak_findings(t: Task, bundle: dict, declared: list[str]) -> list[Finding]:
 
 
 def _write(root, data: bytes) -> str:
-    folder = root / BUNDLE_REL.split("/")[0]
-    folder.mkdir(mode=0o700, exist_ok=True)
+    (root / BUNDLE_REL).parent.mkdir(mode=0o700, exist_ok=True)
     runner.write_under(root, BUNDLE_REL, data)
     return str(root / BUNDLE_REL)
 
 
-def build(t: Task, capture_paths: list[str], declared: list[str]) -> tuple[int, dict]:
-    bundle = make_bundle(load_captures(t, capture_paths), task.now())
+def _valid(bundle: dict) -> dict:
     errors = schema_errors(bundle)
     if errors:
         raise state.SchemaFailure(f"the stand-in bundle fails {SCHEMA}.schema.json: {'; '.join(errors[:5])}")
+    return bundle
+
+
+def _report(draft: str, data: bytes, bundle: dict, findings: list[Finding]) -> dict:
+    return {"draft": draft, "bundle": None, "sha256": hashlib.sha256(data).hexdigest(),
+            "coverage": bundle["coverage"], "findings": [{"check": f.check, "detail": f.detail} for f in findings]}
+
+
+def build(t: Task, capture_paths: list[str], declared: list[str]) -> tuple[int, dict]:
+    bundle = _valid(make_bundle(load_captures(t, capture_paths), task.now()))
     data = serialize(bundle)
-    report = {"draft": _write(t.c, data), "bundle": None, "sha256": hashlib.sha256(data).hexdigest(),
-              "coverage": bundle["coverage"], "findings": []}
-    findings = leak_findings(t, bundle, declared)
-    report["findings"] = [{"check": f.check, "detail": f.detail} for f in findings]
-    if findings:
+    report = _report(_write(t.c, data), data, bundle, leak_findings(t, bundle, declared))
+    if report["findings"]:
         return 1, report
     report["bundle"] = _write(t.k, data)
     return 0, report

@@ -71,12 +71,15 @@ def _ints(values) -> list[int]:
     return [v for v in values if isinstance(v, int) and not isinstance(v, bool)]
 
 
+def observed_values(entry: dict, scenario: str | None) -> list:
+    return [v for o in entry["observed"] if scenario in (None, o["scenario"]) for v in o["values"]]
+
+
 class Field:
     def __init__(self, entry: dict, scenario: str | None) -> None:
         self.entry = entry
-        every = [v for o in entry["observed"] for v in o["values"]]
-        chosen = [v for o in entry["observed"] if o["scenario"] == scenario for v in o["values"]]
-        self.queue = deque(chosen if scenario is not None else every)
+        every = observed_values(entry, None)
+        self.queue = deque(observed_values(entry, scenario))
         self.last = every[-1] if every else None
         self.high = max(_ints(every), default=0)
         self.issued = 0
@@ -109,6 +112,10 @@ def initial_records(resource: dict, scenario: str | None) -> list[dict]:
     for record in (r for records in lists for r in records):
         merged.setdefault(_key(resource, record) or str(len(merged)), record)
     return _copy(list(merged.values()))
+
+
+def _fields(resource: dict, op: str, scenario: str | None) -> dict[str, Field]:
+    return {g["field"]: Field(g, scenario) for g in resource["generated"] if g["operation"] == op}
 
 
 def _pattern(template: str) -> re.Pattern:
@@ -146,8 +153,7 @@ class Store:
     def reset(self, scenario: str | None) -> None:
         resources = self.bundle["resources"]
         self.records = {r["resource_id"]: initial_records(r, scenario) for r in resources}
-        self.fields = {(r["resource_id"], g["operation"], g["field"]): Field(g, scenario)
-                       for r in resources for g in r["generated"]}
+        self.fields = {(r["resource_id"], op): _fields(r, op, scenario) for r in resources for op in ("create", "update")}
         self.static = {(s["origin"], s["method"], s["target"]): self._responses(s, scenario)
                        for s in self.bundle["static"]}
 
@@ -180,13 +186,19 @@ class Store:
         path = urlsplit(target).path
         endpoint = self.routes.find(origin, method, path)
         if endpoint and endpoint["mode"] == "stateful":
-            resource, op = self.routes.stateful[(origin, method, endpoint["template"])]
-            return Operation(self, resource, path, body).run(op)
-        if (origin, method, target) in self.static:
-            return self._static((origin, method, target))
+            return self._stateful(endpoint, path, body)
+        return self._recorded((origin, method, target), endpoint)
+
+    def _stateful(self, endpoint: dict, path: str, body: bytes) -> Reply:
+        resource, op = self.routes.stateful[(endpoint["origin"], endpoint["method"], endpoint["template"])]
+        return Operation(self, resource, path, body).run(op)
+
+    def _recorded(self, key: tuple[str, str, str], endpoint: dict | None) -> Reply:
+        if key in self.static:
+            return self._static(key)
         if endpoint and endpoint["mode"] == "unmodeled":
             return _error(501, "unmodeled", f"{endpoint['endpoint_id']} is unmodeled: {endpoint['reason']}", "unmodeled")
-        return _error(404, "not_recorded", f"no recorded exchange for {method} {path} on {origin}", "not-recorded")
+        return _error(404, "not_recorded", f"no recorded exchange for {key[1]} {key[2]} on {key[0]}", "not-recorded")
 
     def _static(self, key: tuple[str, str, str]) -> Reply:
         queue = self.static[key]
@@ -224,10 +236,8 @@ class Operation:
         return value if isinstance(value, dict) else None
 
     def _generate(self, op: str, record: dict) -> None:
-        rid = self.resource["resource_id"]
-        for (owner, kind, name), source in self.store.fields.items():
-            if owner == rid and kind == op:
-                record[name] = source.next(self.records)
+        for name, source in self.store.fields[(self.resource["resource_id"], op)].items():
+            record[name] = source.next(self.records)
 
     def _list(self) -> Reply:
         return self._reply("list")
@@ -316,27 +326,42 @@ def make_server(bundle: dict, quiet: bool) -> ThreadingHTTPServer:
     return server
 
 
-def load_bundle(path: str) -> dict:
+def _read_capped(path: str) -> bytes:
     try:
         with open(path, "rb") as f:
-            raw = f.read(BUNDLE_LIMIT + 1)
+            return f.read(BUNDLE_LIMIT + 1)
     except OSError as e:
         raise TaskError(f"refused {path}: {e.strerror}") from e
+
+
+def _bundle_errors(data) -> list[str]:
+    return ["it is not JSON of at most 64 MiB"] if data is UNPARSED else standin.schema_errors(data)
+
+
+def load_bundle(path: str) -> dict:
+    raw = _read_capped(path)
     data = _parsed(raw.decode("utf-8", "replace")) if len(raw) <= BUNDLE_LIMIT else UNPARSED
-    errors = ["it is not JSON of at most 64 MiB"] if data is UNPARSED else standin.schema_errors(data)
+    errors = _bundle_errors(data)
     if errors:
         raise TaskError(f"refused {path}: it fails {standin.SCHEMA}.schema.json: {'; '.join(errors[:5])}")
     return data
 
 
-def call(port: int, step: dict) -> tuple[int, str]:
+def _headers(step: dict) -> dict:
     headers = {"Content-Type": step["mime"]} if step.get("mime") else {}
     if step.get("origin", DEFAULT_ORIGIN) != DEFAULT_ORIGIN:
         headers[ORIGIN_HEADER] = step["origin"]
-    body = step["body"].encode("utf-8") if step.get("body") is not None else None
+    return headers
+
+
+def _payload(step: dict) -> bytes | None:
+    return step["body"].encode("utf-8") if step.get("body") is not None else None
+
+
+def call(port: int, step: dict) -> tuple[int, str]:
     conn = http.client.HTTPConnection(HOST, port, timeout=CLIENT_TIMEOUT)
     try:
-        conn.request(step["method"], step["target"], body=body, headers=headers)
+        conn.request(step["method"], step["target"], body=_payload(step), headers=_headers(step))
         response = conn.getresponse()
         return response.status, response.read().decode("utf-8", "replace")
     finally:
@@ -374,37 +399,51 @@ def _chosen(bundle: dict, names: list[str] | None) -> list[dict]:
     return [known[n] for n in names] if names else list(known.values())
 
 
-def _replay(args) -> int:
-    bundle = load_bundle(args.bundle)
-    scenarios = _chosen(bundle, args.scenario)
+def replay_all(bundle: dict, scenarios: list[dict]) -> list[dict]:
     server = make_server(bundle, True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        results = [replay_scenario(server.server_address[1], s) for s in scenarios]
+        return [replay_scenario(server.server_address[1], s) for s in scenarios]
     finally:
         server.shutdown()
         server.server_close()
+
+
+def _print_replay(results: list[dict]) -> int:
     failed = [r["scenario_id"] for r in results if r["status"] == "failed"]
     print(json.dumps({"scenarios": results, "passed": len(results) - len(failed), "failed": len(failed)}, indent=2))
     print(f"replayed {len(results)} scenario(s); failed: {', '.join(failed) or 'none'}", file=sys.stderr)
     return 1 if failed else 0
 
 
+def _replay(args) -> int:
+    bundle = load_bundle(args.bundle)
+    return _print_replay(replay_all(bundle, _chosen(bundle, args.scenario)))
+
+
 def _interrupt(signum, frame) -> None:
     raise KeyboardInterrupt
 
 
-def _serve(args) -> int:
-    server = make_server(load_bundle(args.bundle), False)
+def _address(server: ThreadingHTTPServer) -> dict:
     port = server.server_address[1]
-    print(json.dumps({"host": HOST, "port": port, "url": f"http://{HOST}:{port}"}), flush=True)
-    signal.signal(signal.SIGTERM, _interrupt)
+    return {"host": HOST, "port": port, "url": f"http://{HOST}:{port}"}
+
+
+def _serve_until_stopped(server: ThreadingHTTPServer) -> None:
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("stand-in stopped", file=sys.stderr)
     finally:
         server.server_close()
+
+
+def _serve(args) -> int:
+    server = make_server(load_bundle(args.bundle), False)
+    print(json.dumps(_address(server)), flush=True)
+    signal.signal(signal.SIGTERM, _interrupt)
+    _serve_until_stopped(server)
     return 0
 
 
@@ -422,18 +461,33 @@ def _build(args) -> int:
 ACTIONS = {"build": _build, "serve": _serve, "replay": _replay}
 
 
+def _build_arguments(p) -> None:
+    p.add_argument("--task", required=True, help="the task folder (C) that recreate acquire printed")
+    p.add_argument("--capture", action="append", required=True,
+                   help="a redacted capture.json inside C; repeat it for each scenario")
+    p.add_argument("--secrets-file", help="declared secrets: a JSON list of strings, or 1 per line")
+
+
+def _bundle_argument(p) -> None:
+    p.add_argument("--bundle", required=True, help="the bundle, normally K/standin/bundle.json")
+
+
+def _replay_arguments(p) -> None:
+    _bundle_argument(p)
+    p.add_argument("--scenario", action="append", help="a scenario id to replay; repeat it; default all")
+
+
+SUBCOMMANDS = (
+    ("build", "infer a stand-in bundle from redacted captures and copy it to K/standin/", _build_arguments),
+    ("serve", "serve a stand-in bundle on 127.0.0.1 at a free port until stopped", _bundle_argument),
+    ("replay", "replay the recorded scenarios of a bundle against a loopback stand-in", _replay_arguments),
+)
+
+
 def add_arguments(p) -> None:
     sub = p.add_subparsers(dest="action", metavar="<action>", required=True)
-    build = sub.add_parser("build", help="infer a stand-in bundle from redacted captures and copy it to K/standin/")
-    build.add_argument("--task", required=True, help="the task folder (C) that recreate acquire printed")
-    build.add_argument("--capture", action="append", required=True,
-                       help="a redacted capture.json inside C; repeat it for each scenario")
-    build.add_argument("--secrets-file", help="declared secrets: a JSON list of strings, or 1 per line")
-    serve = sub.add_parser("serve", help="serve a stand-in bundle on 127.0.0.1 at a free port until stopped")
-    serve.add_argument("--bundle", required=True, help="the bundle, normally K/standin/bundle.json")
-    replay = sub.add_parser("replay", help="replay the recorded scenarios of a bundle against a loopback stand-in")
-    replay.add_argument("--bundle", required=True, help="the bundle, normally K/standin/bundle.json")
-    replay.add_argument("--scenario", action="append", help="a scenario id to replay; repeat it; default all")
+    for name, text, arguments in SUBCOMMANDS:
+        arguments(sub.add_parser(name, help=text))
 
 
 def run(args) -> int:
