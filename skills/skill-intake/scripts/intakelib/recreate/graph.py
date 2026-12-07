@@ -7,6 +7,7 @@ import stat
 from collections import defaultdict
 from functools import partial
 from pathlib import Path
+from typing import NamedTuple
 
 from . import tokenizer
 
@@ -453,13 +454,13 @@ def _node_text(root: Path, record: dict) -> str | None:
     return _read(root, record["path"])
 
 
-def _scan_nodes(root: Path, records: dict[str, dict], nodes: dict[str, str]) -> tuple[dict, list[str]]:
+def _scan_nodes(root: Path, records: dict[str, dict], nodes: dict[str, str]) -> dict:
     scans = {}
     for path in sorted(nodes):
         text = _node_text(root, records[path])
         if text is not None:
             scans[path] = tokenizer.scan(nodes[path], text)
-    return scans, [p for p in sorted(nodes) if p not in scans]
+    return scans
 
 
 def _go_modules(root: Path, files: list[dict]) -> dict[str, str]:
@@ -597,15 +598,21 @@ def _units(capabilities: list[dict], file_edges: dict[str, set[str]]) -> dict:
             "cycles": layer["cycles"], "breaks": layer["breaks"], "waves": layer["waves"]}
 
 
-def _file_nodes(nodes: dict[str, str], file_edges: dict[str, set[str]], misses: dict[str, int]) -> list[dict]:
-    return [{"path": p, "language": nodes[p], "depends_on": sorted(file_edges[p]), "unresolved": misses[p]}
-            for p in sorted(nodes)]
+class FileGraph(NamedTuple):
+    nodes: dict[str, str]
+    edges: dict[str, set[str]]
+    misses: dict[str, int]
+    unread: list[str]
 
 
-def _summary(file_edges: dict[str, set[str]], misses: dict[str, int], unread: list[str], cycles: int,
-             units: dict) -> dict:
-    return {"files": len(file_edges), "edges": sum(map(len, file_edges.values())),
-            "unresolved": sum(misses.values()), "unread": len(unread), "file_cycles": cycles,
+def _file_nodes(fg: FileGraph) -> list[dict]:
+    return [{"path": p, "language": fg.nodes[p], "depends_on": sorted(fg.edges[p]), "unresolved": fg.misses[p]}
+            for p in sorted(fg.nodes)]
+
+
+def _summary(fg: FileGraph, cycles: int, units: dict) -> dict:
+    return {"files": len(fg.edges), "edges": sum(map(len, fg.edges.values())),
+            "unresolved": sum(fg.misses.values()), "unread": len(fg.unread), "file_cycles": cycles,
             "unit_cycles": len(units["cycles"]), "waves": len(units["waves"])}
 
 
@@ -614,22 +621,22 @@ def _graph_nodes(files: list[dict]) -> dict[str, str]:
             if f["role"] in NODE_ROLES and f["language"] in tokenizer.LANGUAGES}
 
 
-def _file_section(nodes: dict[str, str], file_edges: dict[str, set[str]], misses: dict[str, int],
-                  unread: list[str]) -> dict:
-    layer = layers(sorted(nodes), file_edges)
-    return {"nodes": _file_nodes(nodes, file_edges, misses), "unread": unread, "cycles": layer["cycles"],
-            "breaks": layer["breaks"], "waves": layer["waves"]}
+def _file_section(fg: FileGraph) -> dict:
+    layer = layers(sorted(fg.nodes), fg.edges)
+    return {"nodes": _file_nodes(fg), "unread": fg.unread, "cycles": layer["cycles"], "breaks": layer["breaks"],
+            "waves": layer["waves"]}
 
 
-def _document(nodes: dict[str, str], file_edges: dict[str, set[str]], misses: dict[str, int], unread: list[str],
-              units: dict) -> dict:
-    section = _file_section(nodes, file_edges, misses, unread)
-    summary = _summary(file_edges, misses, unread, len(section["cycles"]), units)
-    return {"schema_version": 1, "summary": summary, "files": section, "units": units}
+def _file_graph(root: Path, files: list[dict]) -> FileGraph:
+    nodes = _graph_nodes(files)
+    scans = _scan_nodes(root, {f["path"]: f for f in files}, nodes)
+    edges, misses = _file_edges(_Index(nodes, scans, _go_modules(root, files)), scans)
+    return FileGraph(nodes, edges, misses, [p for p in sorted(nodes) if p not in scans])
 
 
 def analyze(root: Path, files: list[dict], capabilities: list[dict]) -> dict:
-    nodes = _graph_nodes(files)
-    scans, unread = _scan_nodes(root, {f["path"]: f for f in files}, nodes)
-    file_edges, misses = _file_edges(_Index(nodes, scans, _go_modules(root, files)), scans)
-    return _document(nodes, file_edges, misses, unread, _units(capabilities, file_edges))
+    fg = _file_graph(root, files)
+    units = _units(capabilities, fg.edges)
+    section = _file_section(fg)
+    return {"schema_version": 1, "summary": _summary(fg, len(section["cycles"]), units), "files": section,
+            "units": units}

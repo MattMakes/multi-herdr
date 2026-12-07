@@ -1,28 +1,10 @@
 from __future__ import annotations
 
-import hashlib
 import json
-import sys
-import tempfile
 import unittest
 from pathlib import Path
 
-sys.dont_write_bytecode = True
-
-REPO = Path(__file__).resolve().parents[3]
-INTAKE_SCRIPTS = REPO / "skills" / "skill-intake" / "scripts"
-SCHEMA = REPO / "skills" / "app-recreate" / "schemas" / "import-graph.schema.json"
-if str(INTAKE_SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(INTAKE_SCRIPTS))
-
-from intakelib import schema  # noqa: E402
-from intakelib.recreate import graph  # noqa: E402
-
-LANGS = {
-    ".py": "python", ".js": "javascript", ".ts": "typescript", ".rs": "rust", ".go": "go", ".java": "java",
-    ".kt": "kotlin", ".swift": "swift", ".c": "c", ".h": "c", ".cpp": "cpp", ".hpp": "cpp", ".cs": "csharp",
-    ".rb": "ruby", ".php": "php", ".lua": "lua", ".sh": "shell",
-}
+from base import RecreateTestCase, write_files
 
 CASES = {
     "python": (
@@ -165,27 +147,30 @@ def capability(cid: str, evidence: list[str], depends_on: list[str] | None = Non
     }
 
 
-def inventory(root: Path, files: dict[str, str]) -> list[dict]:
-    out = []
-    for rel in sorted(files):
-        data = (root / rel).read_bytes()
-        lang = LANGS.get(Path(rel).suffix, "other")
-        out.append({"path": rel, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(), "language": lang,
-                    "role": "manifest" if lang == "other" else "source"})
-    return out
+def without_task_id(doc: dict) -> str:
+    return json.dumps({k: v for k, v in doc.items() if k != "task_id"}, sort_keys=True)
 
 
-class ImportGraphTest(unittest.TestCase):
+class ImportGraphTest(RecreateTestCase):
+    def acquired(self, files: dict[str, str], capabilities: list[dict]) -> Path:
+        app = write_files(self.tmp / f"app-{len(list(self.tmp.glob('app-*')))}", files)
+        c = Path(self.ok("acquire", str(app))["task_dir"])
+        self.ok("capabilities", "--task", str(c))
+        listing = json.loads((c / "capabilities.json").read_text(encoding="utf-8"))
+        listing["capabilities"] = capabilities
+        (c / "capabilities.json").write_text(json.dumps(listing), encoding="utf-8")
+        return c
+
+    def graph(self, c: Path) -> tuple[dict, str]:
+        r = self.run_recreate("graph", "--task", str(c))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        doc = json.loads(r.stdout)
+        self.assertEqual(self.schema_errors(doc, "import-graph"), [])
+        self.assertEqual(json.loads((c / "graph.json").read_text(encoding="utf-8")), doc)
+        return doc, r.stderr
+
     def analyze(self, files: dict[str, str], capabilities: list[dict]) -> dict:
-        with tempfile.TemporaryDirectory(prefix="recreate-graph-") as tmp:
-            root = Path(tmp)
-            for rel, text in files.items():
-                (root / rel).parent.mkdir(parents=True, exist_ok=True)
-                (root / rel).write_text(text, encoding="utf-8")
-            doc = graph.analyze(root, inventory(root, files), capabilities)
-        doc["task_id"] = "t-fixture"
-        self.assertEqual(schema.validate(doc, json.loads(SCHEMA.read_text(encoding="utf-8"))), [])
-        return doc
+        return self.graph(self.acquired(files, capabilities))[0]
 
     def deps(self, doc: dict, path: str) -> list[str]:
         return next(n["depends_on"] for n in doc["files"]["nodes"] if n["path"] == path)
@@ -256,7 +241,28 @@ class ImportGraphTest(unittest.TestCase):
                                  "loop": ([], 1)})
         self.assertEqual(doc["units"]["waves"], [["c", "loop"], ["b"], ["a"], ["d"]])
         again = self.analyze(dict(reversed(list(CYCLE.items()))), list(reversed(caps)))
-        self.assertEqual(json.dumps(again, sort_keys=True), json.dumps(doc, sort_keys=True))
+        self.assertEqual(without_task_id(again), without_task_id(doc))
+
+    def test_graph_updates_the_capability_list_and_prints_a_summary(self):
+        c = self.acquired(DAG, [capability("core", ["core/models.py"]), capability("store", ["store/"]),
+                                capability("cli", ["cli/run.py", "api/"])])
+        doc, stderr = self.graph(c)
+        self.assertEqual(stderr.strip(), "recreate graph: 7 files, 4 edges, 0 file cycles, 0 unit cycles, 3 waves")
+        listing = json.loads((c / "capabilities.json").read_text(encoding="utf-8"))
+        self.assertEqual(self.schema_errors(listing, "capability-list"), [])
+        self.assertEqual({k["capability_id"]: (k["depends_on"], k["wave"]) for k in listing["capabilities"]},
+                         {"core": ([], 1), "store": (["core"], 2), "cli": (["store"], 3)})
+        self.assertEqual(doc["task_id"], c.name)
+        again, _ = self.graph(c)
+        self.assertEqual(again, doc)
+
+    def test_graph_refuses_a_task_without_a_capability_list(self):
+        app = write_files(self.tmp / "bare", {"main.py": "import os\n"})
+        c = Path(self.ok("acquire", str(app))["task_dir"])
+        r = self.run_recreate("graph", "--task", str(c))
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("run recreate capabilities first", r.stderr)
+        self.assertFalse((c / "graph.json").exists())
 
 
 if __name__ == "__main__":
