@@ -157,11 +157,12 @@ function cardParts(pool, reading, context) {
 
 const cardId = i => `pool-card-${i}`;
 
+const cardHead = (pool, reading, notes) => `<div class="section-head"><h2>${esc(pool)} ${badge(reading.state)}</h2>${controls(pool, notes.length > 0)}</div>`;
+
 function poolCard([pool, reading], i, context) {
   const notes = banners(reading);
-  const head = `<div class="section-head"><h2>${esc(pool)} ${badge(reading.state)}</h2>${controls(pool, notes.length > 0)}</div>`;
   const body = `<div class="stack">${bannerBlock(notes)}${cardParts(pool, reading, context).join('')}</div>`;
-  return `<section class="card pool-card" data-pool="${esc(pool)}" id="${cardId(i)}" tabindex="-1">${head}${body}</section>`;
+  return `<section class="card pool-card" data-pool="${esc(pool)}" id="${cardId(i)}" tabindex="-1">${cardHead(pool, reading, notes)}${body}</section>`;
 }
 
 const poolCards = (list, context) => list.length ? each(list, poolCard, context) : emptyState('No pool readings in this selection.');

@@ -219,11 +219,12 @@ test('each summary row jumps to its own card', () => {
   assert.match(cardOf(markup, 'codex'), new RegExp(`id="${target}" tabindex="-1"`));
 });
 
+const recordCard = calls => ({ scrollIntoView: options => calls.push(['scroll', options]), focus: options => calls.push(['focus', options]) });
+const docWith = (wanted, card) => ({ getElementById: id => id === wanted ? card : null });
+
 test('the jump action scrolls to the card and focuses it', () => {
   const calls = [];
-  const card = { scrollIntoView: options => calls.push(['scroll', options]), focus: options => calls.push(['focus', options]) };
-  const doc = { getElementById: id => id === 'pool-card-1' ? card : null };
-  pools.actions.jump({ ownerDocument: doc, dataset: { target: 'pool-card-1' } });
+  pools.actions.jump({ ownerDocument: docWith('pool-card-1', recordCard(calls)), dataset: { target: 'pool-card-1' } });
   assert.deepEqual(calls, [['scroll', { block: 'start' }], ['focus', { preventScroll: true }]]);
 });
 
