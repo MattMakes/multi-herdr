@@ -120,9 +120,9 @@ def findings(t: task.Task, folder: Path, limits: copied_text.Limits) -> tuple[li
 def check_unit(t: task.Task, unit: str, limits: copied_text.Limits) -> dict:
     folder = unit_dir(t, unit)
     found, sizes = findings(t, folder, limits)
-    fixes = fix_entries(unit, found)
-    write_fixes(folder, {"unit": unit, "fixes": fixes})
-    return report(t, unit, limits, fixes, sizes)
+    doc = {"unit": unit, "fixes": fix_entries(unit, found)}
+    write_fixes(folder, doc)
+    return report(t, unit, limits, doc["fixes"], sizes)
 
 
 def run(args) -> int:
