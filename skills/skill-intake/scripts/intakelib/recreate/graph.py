@@ -509,14 +509,17 @@ def _mark(edges: dict, pair: tuple[str, str], kind: str, via: tuple[str, str] | 
         edges[pair]["via"].add(via)
 
 
+def _reach_of(path: str, owners: dict[str, set[str]], reach: dict[str, set[str]]) -> set[str]:
+    return {path} if owners[path] else reach[path]
+
+
+def _leaving(component: list[str], file_edges: dict[str, set[str]]) -> set[str]:
+    return {d for m in component for d in file_edges[m]} - set(component)
+
+
 def _component_reach(component: list[str], file_edges: dict[str, set[str]], owners: dict[str, set[str]],
                      reach: dict[str, set[str]]) -> set[str]:
-    members = set(component)
-    found: set[str] = set()
-    for m in component:
-        for d in file_edges[m] - members:
-            found |= {d} if owners[d] else reach[d]
-    return found
+    return set().union(*(_reach_of(d, owners, reach) for d in _leaving(component, file_edges)))
 
 
 def _owned_reach(file_edges: dict[str, set[str]], owners: dict[str, set[str]]) -> dict[str, set[str]]:
@@ -531,7 +534,7 @@ def _owned_reach(file_edges: dict[str, set[str]], owners: dict[str, set[str]]) -
 
 def _owned_targets(src: str, file_edges: dict[str, set[str]], owners: dict[str, set[str]],
                    reach: dict[str, set[str]]) -> list[str]:
-    return sorted({t for d in file_edges[src] for t in ([d] if owners[d] else reach[d])})
+    return sorted(set().union(*(_reach_of(d, owners, reach) for d in file_edges[src])))
 
 
 def _file_pairs(file_edges: dict[str, set[str]], owners: dict[str, set[str]]) -> list[tuple[str, str]]:
@@ -611,13 +614,22 @@ def _graph_nodes(files: list[dict]) -> dict[str, str]:
             if f["role"] in NODE_ROLES and f["language"] in tokenizer.LANGUAGES}
 
 
+def _file_section(nodes: dict[str, str], file_edges: dict[str, set[str]], misses: dict[str, int],
+                  unread: list[str]) -> dict:
+    layer = layers(sorted(nodes), file_edges)
+    return {"nodes": _file_nodes(nodes, file_edges, misses), "unread": unread, "cycles": layer["cycles"],
+            "breaks": layer["breaks"], "waves": layer["waves"]}
+
+
+def _document(nodes: dict[str, str], file_edges: dict[str, set[str]], misses: dict[str, int], unread: list[str],
+              units: dict) -> dict:
+    section = _file_section(nodes, file_edges, misses, unread)
+    summary = _summary(file_edges, misses, unread, len(section["cycles"]), units)
+    return {"schema_version": 1, "summary": summary, "files": section, "units": units}
+
+
 def analyze(root: Path, files: list[dict], capabilities: list[dict]) -> dict:
     nodes = _graph_nodes(files)
     scans, unread = _scan_nodes(root, {f["path"]: f for f in files}, nodes)
     file_edges, misses = _file_edges(_Index(nodes, scans, _go_modules(root, files)), scans)
-    layer = layers(sorted(nodes), file_edges)
-    units = _units(capabilities, file_edges)
-    section = {"nodes": _file_nodes(nodes, file_edges, misses), "unread": unread, "cycles": layer["cycles"],
-               "breaks": layer["breaks"], "waves": layer["waves"]}
-    summary = _summary(file_edges, misses, unread, len(layer["cycles"]), units)
-    return {"schema_version": 1, "summary": summary, "files": section, "units": units}
+    return _document(nodes, file_edges, misses, unread, _units(capabilities, file_edges))
