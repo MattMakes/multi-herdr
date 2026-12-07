@@ -536,10 +536,13 @@ def _notice_licences(root: Path, files: list[dict], read_cap: int) -> dict:
     return {row["path"]: row for row in rows if row["class"] != "none"}
 
 
+def _licence_texts(root: Path, files: list[dict], read_cap: int) -> dict:
+    return {rel: _licence_row(rel, *_classify_licence_text(text))
+            for rel, text in _manifest_texts(root, files, is_licence, read_cap)}
+
+
 def _file_licences(root: Path, files: list[dict], read_cap: int) -> dict:
-    texts = _manifest_texts(root, files, is_licence, read_cap)
-    rows = {rel: _licence_row(rel, *_classify_licence_text(text)) for rel, text in texts}
-    return {**_notice_licences(root, files, read_cap), **rows}
+    return {**_notice_licences(root, files, read_cap), **_licence_texts(root, files, read_cap)}
 
 
 def _declared_licences(root: Path, files: list[dict], read_cap: int) -> dict:
