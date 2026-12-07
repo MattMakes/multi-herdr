@@ -105,6 +105,14 @@ enum LaunchCommand {
         /// complexity-sweep, no AI reviewers. `minimal` adds nothing.
         #[arg(long, value_name = "PROFILE", env = "HORCH_VERIFY")]
         verify: Option<horch_core::taskledger::model::VerifyProfile>,
+        /// Turn memory on for this fleet session, so the orchestrator does not
+        /// ask. `HORCH_MEMORY=1` does the same.
+        #[arg(long, conflicts_with = "no_memory")]
+        memory: bool,
+        /// Turn memory off for this fleet session, so the orchestrator does not
+        /// ask. `HORCH_MEMORY=0` does the same.
+        #[arg(long, conflicts_with = "memory")]
+        no_memory: bool,
     },
 
     /// Launch the fixed 5-pane orchestration workspace: 1 orchestrator (Fable) +
@@ -939,6 +947,8 @@ impl LaunchCommand {
                 no_update,
                 resume,
                 verify,
+                memory,
+                no_memory,
             } => done(cmd::recipes::fleet_with(
                 ctx,
                 cwd.as_deref(),
@@ -947,6 +957,13 @@ impl LaunchCommand {
                     no_update,
                     resume,
                     verify,
+                    memory: if memory {
+                        Some(true)
+                    } else if no_memory {
+                        Some(false)
+                    } else {
+                        ctx.settings.memory
+                    },
                     respawn: None,
                 },
             )),
