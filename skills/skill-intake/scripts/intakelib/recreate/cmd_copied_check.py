@@ -111,18 +111,17 @@ def summary(doc: dict) -> str:
     return f"recreate copied-check: unit {doc['unit']} {doc['status']}: {len(doc['fixes'])} fix entries in {files} files"
 
 
-def findings(t: task.Task, folder: Path, limits: copied_text.Limits) -> tuple[list, tuple[int, int]]:
+def unit_fixes(t: task.Task, unit: str, limits: copied_text.Limits) -> tuple[list[dict], tuple[int, int]]:
     references = read_tree(source_dir(t))
-    outputs = read_tree(folder / "out")
-    return copied_text.Index(references, limits).check(outputs), (len(outputs), len(references))
+    outputs = read_tree(unit_dir(t, unit) / "out")
+    found = copied_text.Index(references, limits).check(outputs)
+    return fix_entries(unit, found), (len(outputs), len(references))
 
 
 def check_unit(t: task.Task, unit: str, limits: copied_text.Limits) -> dict:
-    folder = unit_dir(t, unit)
-    found, sizes = findings(t, folder, limits)
-    doc = {"unit": unit, "fixes": fix_entries(unit, found)}
-    write_fixes(folder, doc)
-    return report(t, unit, limits, doc["fixes"], sizes)
+    fixes, sizes = unit_fixes(t, unit, limits)
+    write_fixes(unit_dir(t, unit), {"unit": unit, "fixes": fixes})
+    return report(t, unit, limits, fixes, sizes)
 
 
 def run(args) -> int:
