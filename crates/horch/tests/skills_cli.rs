@@ -539,7 +539,11 @@ impl GraphFixture {
             "---\nname: worker\nbrief_description: A test teammate.\nagent: claude\nmodel: opus\nskills: [alpha]\n---\nbody\n",
         )
         .unwrap();
-        let f = GraphFixture { world, skills, teammates };
+        let f = GraphFixture {
+            world,
+            skills,
+            teammates,
+        };
         f.write_logic(GRAPH_LOGIC);
         f
     }
@@ -578,7 +582,11 @@ fn skills_graph_check_passes_a_valid_fixture() {
     let f = GraphFixture::new();
     let out = f.run(&["check"]);
     assert!(out.status.success(), "{}", text(&out));
-    assert!(String::from_utf8_lossy(&out.stderr).is_empty(), "{}", text(&out));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).is_empty(),
+        "{}",
+        text(&out)
+    );
 }
 
 #[test]
@@ -612,7 +620,11 @@ fn skills_graph_check_warns_on_a_stale_digest_and_exits_0() {
     let out = f.run(&["check"]);
     assert!(out.status.success(), "{}", text(&out));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("stale") && stderr.contains("alpha"), "{}", text(&out));
+    assert!(
+        stderr.contains("stale") && stderr.contains("alpha"),
+        "{}",
+        text(&out)
+    );
 }
 
 #[test]
@@ -623,7 +635,11 @@ fn skills_graph_check_requires_named_and_all_graphs() {
     assert!(text(&named).contains("nope"), "{}", text(&named));
     let teammate = f.run(&["check", "--teammate", "worker"]);
     assert_eq!(teammate.status.code(), Some(1), "{}", text(&teammate));
-    assert!(text(&teammate).contains("skill_links"), "{}", text(&teammate));
+    assert!(
+        text(&teammate).contains("skill_links"),
+        "{}",
+        text(&teammate)
+    );
     let all = f.run(&["check", "--require-all"]);
     assert_eq!(all.status.code(), Some(1), "{}", text(&all));
 }
@@ -634,7 +650,10 @@ fn skills_graph_gaps_prints_text_and_json() {
     let out = f.run(&["gaps"]);
     assert!(out.status.success(), "{}", text(&out));
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
-    assert!(stdout.contains("single_teammate") && stdout.contains("skill:alpha"), "{stdout}");
+    assert!(
+        stdout.contains("single_teammate") && stdout.contains("skill:alpha"),
+        "{stdout}"
+    );
     assert_eq!(stdout, String::from_utf8_lossy(&f.run(&["gaps"]).stdout));
 
     let json = f.run(&["gaps", "--json"]);

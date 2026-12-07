@@ -85,12 +85,22 @@ pub fn build_gap_report(graph: &SkillGraph, telemetry: Option<&TelemetrySummary>
 }
 
 fn rank(g: &GapEntry) -> (Severity, Reverse<u64>, &'static str, &str, &str) {
-    (g.severity, Reverse(g.impact), g.kind.as_str(), &g.node, &g.detail)
+    (
+        g.severity,
+        Reverse(g.impact),
+        g.kind.as_str(),
+        &g.node,
+        &g.detail,
+    )
 }
 
 fn coverage(graph: &SkillGraph) -> BTreeMap<&str, Coverage> {
     let mut out: BTreeMap<&str, Coverage> = BTreeMap::new();
-    for link in graph.links.iter().filter(|l| l.link_type != LinkType::Blocks) {
+    for link in graph
+        .links
+        .iter()
+        .filter(|l| l.link_type != LinkType::Blocks)
+    {
         let c = out.entry(link.skill.as_str()).or_insert_with(|| Coverage {
             teammates: BTreeSet::new(),
             strong: false,
@@ -143,7 +153,10 @@ fn skill_gaps(node: &SkillNode, covered: Option<&Coverage>, impact: u64) -> Vec<
     }
     let state = match node.state {
         GraphState::Fresh => None,
-        GraphState::Stale => Some((GapKind::StaleGraph, "the skill changed after its logic graph")),
+        GraphState::Stale => Some((
+            GapKind::StaleGraph,
+            "the skill changed after its logic graph",
+        )),
         GraphState::Missing => Some((GapKind::MissingGraph, "the skill has no graph/logic.yaml")),
         GraphState::Invalid => Some((GapKind::MissingGraph, "graph/logic.yaml does not parse")),
     };
@@ -167,7 +180,13 @@ fn finding_gaps(logic: &LogicGraph, impact: u64) -> Vec<GapEntry> {
                 Some(part) if parts.contains(part) => part_node(&logic.skill, part),
                 _ => skill_node(&logic.skill),
             };
-            gap(f.severity, GapKind::Finding(f.code), node, impact, f.detail.clone())
+            gap(
+                f.severity,
+                GapKind::Finding(f.code),
+                node,
+                impact,
+                f.detail.clone(),
+            )
         })
         .collect()
 }

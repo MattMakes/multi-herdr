@@ -214,7 +214,10 @@ fn has_pair(line: &str, key: &str, value: &str) -> bool {
         let rest = rest.trim_start_matches(['"', '\'']);
         matches!(before, None | Some(' ' | '{' | ',' | '-'))
             && rest.strip_prefix(value).is_some_and(|tail| {
-                matches!(tail.chars().next(), None | Some(',' | '}' | ' ' | '"' | '\''))
+                matches!(
+                    tail.chars().next(),
+                    None | Some(',' | '}' | ' ' | '"' | '\'')
+                )
             })
     })
 }
@@ -227,8 +230,11 @@ struct LogicCheck<'a> {
 
 impl LogicCheck<'_> {
     fn push(&mut self, line: usize, message: String) {
-        self.problems
-            .push(ValidationProblem::new(&self.source.logic_path, line, message));
+        self.problems.push(ValidationProblem::new(
+            &self.source.logic_path,
+            line,
+            message,
+        ));
     }
 
     fn source_ref(&mut self, from: usize, source: &SourceRef) {
@@ -243,7 +249,10 @@ impl LogicCheck<'_> {
         } else if crate::skills::catalog::is_graph_path(file) {
             format!("source file '{file}' points into graph/; point to the skill text")
         } else if !self.source.files.iter().any(|f| f == file) {
-            format!("source file '{file}' does not exist in skill '{}'", self.source.id)
+            format!(
+                "source file '{file}' does not exist in skill '{}'",
+                self.source.id
+            )
         } else {
             return;
         };
@@ -298,7 +307,13 @@ fn header_problems(c: &mut LogicCheck, logic: &LogicGraph, known: &BTreeSet<&str
     for edge in &logic.skill_links {
         if !known.contains(edge.target.as_str()) {
             let line = c.lines.pair(1, "target", &edge.target);
-            c.push(line, format!("skill_links target '{}' is not a catalog skill", edge.target));
+            c.push(
+                line,
+                format!(
+                    "skill_links target '{}' is not a catalog skill",
+                    edge.target
+                ),
+            );
         }
     }
     kind_problems(c, logic);
@@ -339,12 +354,7 @@ fn part_problems(c: &mut LogicCheck, logic: &LogicGraph) -> BTreeMap<String, usi
     seen
 }
 
-fn part_id(
-    c: &mut LogicCheck,
-    seen: &mut BTreeMap<String, usize>,
-    from: usize,
-    id: &str,
-) -> usize {
+fn part_id(c: &mut LogicCheck, seen: &mut BTreeMap<String, usize>, from: usize, id: &str) -> usize {
     let line = c.lines.pair(from + 1, "id", id);
     if !is_kebab_id(id) {
         c.push(line, format!("id '{id}' is not lowercase kebab-case"));
@@ -364,7 +374,10 @@ fn needs_problems(c: &mut LogicCheck, logic: &LogicGraph, seen: &BTreeMap<String
             let line = c.lines.word(from, need);
             c.push(
                 line,
-                format!("step '{}' needs '{need}', which is not a step of this skill", step.id),
+                format!(
+                    "step '{}' needs '{need}', which is not a step of this skill",
+                    step.id
+                ),
             );
         }
     }
@@ -428,11 +441,16 @@ fn teammate_problems(
     let mut problems = Vec::new();
     for (skill, spec) in &node.skill_links {
         let line = lines
-            .find(section.unwrap_or(1), |l| l.trim_start().starts_with(&format!("{skill}:")))
+            .find(section.unwrap_or(1), |l| {
+                l.trim_start().starts_with(&format!("{skill}:"))
+            })
             .unwrap_or(1);
-        let mut push = |message: String| problems.push(ValidationProblem::new(&node.path, line, message));
+        let mut push =
+            |message: String| problems.push(ValidationProblem::new(&node.path, line, message));
         if !known.contains(skill.as_str()) {
-            push(format!("skill_links names '{skill}', which is not a catalog skill"));
+            push(format!(
+                "skill_links names '{skill}', which is not a catalog skill"
+            ));
             continue;
         }
         if spec.when.is_empty() {
@@ -447,7 +465,10 @@ fn teammate_problems(
     }
     if required || !node.skill_links.is_empty() {
         let line = section.unwrap_or_else(|| lines.key("name"));
-        for skill in activated.iter().filter(|s| !node.skill_links.contains_key(**s)) {
+        for skill in activated
+            .iter()
+            .filter(|s| !node.skill_links.contains_key(**s))
+        {
             problems.push(ValidationProblem::new(
                 &node.path,
                 line,

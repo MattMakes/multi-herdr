@@ -124,9 +124,9 @@ pub(crate) fn assemble_checked(inputs: &Inputs) -> (SkillGraph, Vec<ValidationPr
             },
         );
     }
-    graph
-        .links
-        .sort_by(|a, b| (&a.teammate, &a.skill, a.link_type).cmp(&(&b.teammate, &b.skill, b.link_type)));
+    graph.links.sort_by(|a, b| {
+        (&a.teammate, &a.skill, a.link_type).cmp(&(&b.teammate, &b.skill, b.link_type))
+    });
     (graph, problems)
 }
 
@@ -137,7 +137,11 @@ fn skill_node_of(source: &SkillSource, problems: &mut Vec<ValidationProblem>) ->
             Ok(logic) => (freshness(&logic, source), Some(logic)),
             Err(e) => {
                 let line = e.location().map_or(1, |l| l.line());
-                problems.push(ValidationProblem::new(&source.logic_path, line, e.to_string()));
+                problems.push(ValidationProblem::new(
+                    &source.logic_path,
+                    line,
+                    e.to_string(),
+                ));
                 (GraphState::Invalid, None)
             }
         },
@@ -191,7 +195,11 @@ fn teammate_links(
     }
     for (glob, skills) in &teammate.skills_when {
         for skill in skills {
-            add(skill, LinkType::Conditional, vec![LinkWhenPredicate::FileGlob(glob.clone())]);
+            add(
+                skill,
+                LinkType::Conditional,
+                vec![LinkWhenPredicate::FileGlob(glob.clone())],
+            );
         }
     }
     for skill in teammate

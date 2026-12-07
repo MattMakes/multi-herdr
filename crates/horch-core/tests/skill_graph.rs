@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use horch_core::skill_graph::{
-    assemble, build_gap_report, check, CheckReport, GapKind, Inputs, LinkClass, LinkType,
-    Severity, SkillsFrom, Strength, Targets, TeammatesFrom, TelemetrySummary,
+    assemble, build_gap_report, check, CheckReport, GapKind, Inputs, LinkClass, LinkType, Severity,
+    SkillsFrom, Strength, Targets, TeammatesFrom, TelemetrySummary,
 };
 use horch_core::skills::catalog::content_digest_dir;
 
@@ -180,8 +180,16 @@ fn a_valid_fixture_has_no_problem_and_no_warning() {
 
 #[test]
 fn an_unknown_key_is_refused_at_its_line() {
-    let (f, path) = broken_alpha("intent: Do the alpha work.\n", "intent: Do the alpha work.\ncolour: red\n");
-    assert_one_problem(&f.check(), &path, line_of(&path, "colour: red", 0), &["colour"]);
+    let (f, path) = broken_alpha(
+        "intent: Do the alpha work.\n",
+        "intent: Do the alpha work.\ncolour: red\n",
+    );
+    assert_one_problem(
+        &f.check(),
+        &path,
+        line_of(&path, "colour: red", 0),
+        &["colour"],
+    );
 }
 
 #[test]
@@ -205,7 +213,10 @@ fn a_missing_step_id_is_refused_at_the_step() {
     assert_eq!(p.file, path);
     assert!(p.message.contains("id"), "{p:#?}");
     let step = line_of(&path, "- when: the ticket is read", 0);
-    assert!((step..step + 6).contains(&p.line), "{p:#?} not near line {step}");
+    assert!(
+        (step..step + 6).contains(&p.line),
+        "{p:#?} not near line {step}"
+    );
 }
 
 #[test]
@@ -215,7 +226,10 @@ fn a_duplicate_step_id_is_refused_at_the_second_one() {
     assert!(!report.problems.is_empty());
     let p = &report.problems[0];
     assert_eq!(p.line, line_of(&path, "id: read-ticket", 1), "{p:#?}");
-    assert!(p.message.contains("read-ticket") && p.message.contains("twice"), "{p:#?}");
+    assert!(
+        p.message.contains("read-ticket") && p.message.contains("twice"),
+        "{p:#?}"
+    );
 }
 
 #[test]
@@ -224,19 +238,32 @@ fn a_step_id_that_is_not_kebab_case_is_refused() {
     let report = f.check();
     let p = &report.problems[0];
     assert_eq!(p.line, line_of(&path, "id: Write_Test", 0), "{p:#?}");
-    assert!(p.message.contains("Write_Test") && p.message.contains("kebab"), "{p:#?}");
+    assert!(
+        p.message.contains("Write_Test") && p.message.contains("kebab"),
+        "{p:#?}"
+    );
 }
 
 #[test]
 fn an_unknown_link_target_is_refused() {
     let (f, path) = broken_alpha("target: beta", "target: nope");
-    assert_one_problem(&f.check(), &path, line_of(&path, "target: nope", 0), &["nope"]);
+    assert_one_problem(
+        &f.check(),
+        &path,
+        line_of(&path, "target: nope", 0),
+        &["nope"],
+    );
 }
 
 #[test]
 fn needs_on_an_unknown_step_is_refused() {
     let (f, path) = broken_alpha("needs: [read-ticket]", "needs: [no-such-step]");
-    assert_one_problem(&f.check(), &path, line_of(&path, "no-such-step", 0), &["no-such-step"]);
+    assert_one_problem(
+        &f.check(),
+        &path,
+        line_of(&path, "no-such-step", 0),
+        &["no-such-step"],
+    );
 }
 
 #[test]
@@ -252,7 +279,8 @@ fn a_needs_cycle_is_refused_and_named() {
     assert_eq!(p.line, line_of(&path, "id: read-ticket", 0), "{p:#?}");
     assert!(p.message.contains("cycle"), "{p:#?}");
     assert!(
-        p.message.contains("read-ticket -> write-test -> read-ticket"),
+        p.message
+            .contains("read-ticket -> write-test -> read-ticket"),
         "{p:#?}"
     );
 }
@@ -260,7 +288,12 @@ fn a_needs_cycle_is_refused_and_named() {
 #[test]
 fn a_dead_source_file_is_refused() {
     let (f, path) = broken_alpha("file: references/guide.md", "file: references/gone.md");
-    assert_one_problem(&f.check(), &path, line_of(&path, "references/gone.md", 0), &["references/gone.md"]);
+    assert_one_problem(
+        &f.check(),
+        &path,
+        line_of(&path, "references/gone.md", 0),
+        &["references/gone.md"],
+    );
 }
 
 #[test]
@@ -276,10 +309,19 @@ fn a_procedure_without_scenes_is_refused() {
     let f = Fixture::standard();
     let start = ALPHA_LOGIC.find("scenes:").unwrap();
     let end = ALPHA_LOGIC.find("findings:").unwrap();
-    let logic = format!("{}scenes: []\n{}", &ALPHA_LOGIC[..start], &ALPHA_LOGIC[end..]);
+    let logic = format!(
+        "{}scenes: []\n{}",
+        &ALPHA_LOGIC[..start],
+        &ALPHA_LOGIC[end..]
+    );
     f.write_logic("alpha", &logic);
     let path = f.logic_path("alpha");
-    assert_one_problem(&f.check(), &path, line_of(&path, "kind: procedure", 0), &["scenes"]);
+    assert_one_problem(
+        &f.check(),
+        &path,
+        line_of(&path, "kind: procedure", 0),
+        &["scenes"],
+    );
 }
 
 #[test]
@@ -288,7 +330,12 @@ fn a_reference_without_scenes_or_topics_is_refused() {
     let start = BETA_LOGIC.find("topics:").unwrap();
     f.write_logic("beta", &BETA_LOGIC[..start]);
     let path = f.logic_path("beta");
-    assert_one_problem(&f.check(), &path, line_of(&path, "kind: reference", 0), &["topics"]);
+    assert_one_problem(
+        &f.check(),
+        &path,
+        line_of(&path, "kind: reference", 0),
+        &["topics"],
+    );
 }
 
 #[test]
@@ -304,7 +351,12 @@ fn a_teammate_link_with_an_empty_when_is_refused() {
     let f = Fixture::standard();
     f.teammate("worker", "skills: [alpha]\navailable_skills: [beta]\nskill_links:\n  alpha:\n    when: []\n  beta:\n    when: [always]\n");
     let path = f.teammate_path("worker");
-    assert_one_problem(&f.check(), &path, line_of(&path, "  alpha:", 0), &["alpha", "when"]);
+    assert_one_problem(
+        &f.check(),
+        &path,
+        line_of(&path, "  alpha:", 0),
+        &["alpha", "when"],
+    );
 }
 
 #[test]
@@ -312,15 +364,28 @@ fn a_phantom_teammate_link_without_body_source_is_refused() {
     let f = Fixture::standard();
     f.teammate("worker", "skills: [alpha]\nskill_links:\n  alpha:\n    when: [always]\n  beta:\n    when: [always]\n");
     let path = f.teammate_path("worker");
-    assert_one_problem(&f.check(), &path, line_of(&path, "  beta:", 0), &["beta", "body_source"]);
+    assert_one_problem(
+        &f.check(),
+        &path,
+        line_of(&path, "  beta:", 0),
+        &["beta", "body_source"],
+    );
 }
 
 #[test]
 fn an_activated_skill_without_a_link_entry_is_refused() {
     let f = Fixture::standard();
-    f.teammate("worker", "skills: [alpha]\navailable_skills: [beta]\nskill_links:\n  alpha:\n    when: [always]\n");
+    f.teammate(
+        "worker",
+        "skills: [alpha]\navailable_skills: [beta]\nskill_links:\n  alpha:\n    when: [always]\n",
+    );
     let path = f.teammate_path("worker");
-    assert_one_problem(&f.check(), &path, line_of(&path, "skill_links:", 0), &["beta"]);
+    assert_one_problem(
+        &f.check(),
+        &path,
+        line_of(&path, "skill_links:", 0),
+        &["beta"],
+    );
 }
 
 #[test]
@@ -334,7 +399,10 @@ fn a_named_or_required_teammate_must_link_every_activated_skill() {
     };
     let report = f.check_with(&named);
     assert_eq!(report.problems.len(), 2, "{:#?}", report.problems);
-    assert!(report.problems.iter().all(|p| p.file == path && p.line == 2));
+    assert!(report
+        .problems
+        .iter()
+        .all(|p| p.file == path && p.line == 2));
     let all = Targets {
         require_all: true,
         ..Targets::default()
@@ -361,13 +429,20 @@ fn a_named_skill_without_a_graph_or_unknown_is_refused() {
         ..Targets::default()
     };
     let report = f.check_with(&all);
-    assert!(report.problems.iter().any(|p| p.file == f.logic_path("gamma")));
+    assert!(report
+        .problems
+        .iter()
+        .any(|p| p.file == f.logic_path("gamma")));
 }
 
 #[test]
 fn a_stale_digest_warns_and_is_a_gap_but_no_problem() {
     let f = Fixture::standard();
-    std::fs::write(f.skills.join("alpha/references/guide.md"), "# Tests\nChanged\n").unwrap();
+    std::fs::write(
+        f.skills.join("alpha/references/guide.md"),
+        "# Tests\nChanged\n",
+    )
+    .unwrap();
     let report = f.check();
     assert!(report.problems.is_empty(), "{:#?}", report.problems);
     assert_eq!(report.warnings.len(), 1, "{:#?}", report.warnings);
@@ -387,7 +462,10 @@ fn editing_only_the_logic_graph_is_not_stale() {
     let edited = ALPHA_LOGIC.replace("detail: no verify scene", "detail: still no verify scene");
     std::fs::write(f.logic_path("alpha"), edited.replace("DIGEST", &digest)).unwrap();
     let report = f.check();
-    assert!(report.problems.is_empty() && report.warnings.is_empty(), "{report:#?}");
+    assert!(
+        report.problems.is_empty() && report.warnings.is_empty(),
+        "{report:#?}"
+    );
 }
 
 fn assembly_fixture() -> Fixture {
@@ -413,16 +491,60 @@ fn assembly_classifies_each_link_source() {
     let got: Vec<(&str, LinkType, LinkClass, Strength, &str, &str)> = graph
         .links
         .iter()
-        .map(|l| (l.skill.as_str(), l.link_type, l.class, l.link_type.strength(), l.from.as_str(), l.to.as_str()))
+        .map(|l| {
+            (
+                l.skill.as_str(),
+                l.link_type,
+                l.class,
+                l.link_type.strength(),
+                l.from.as_str(),
+                l.to.as_str(),
+            )
+        })
         .collect();
     assert_eq!(
         got,
         vec![
-            ("alpha", LinkType::Expects, LinkClass::Gating, Strength::Strong, "teammate:worker", "skill:alpha"),
-            ("beta", LinkType::MayUse, LinkClass::Informational, Strength::Weak, "teammate:worker", "skill:beta"),
-            ("delta", LinkType::Blocks, LinkClass::Gating, Strength::None, "teammate:worker", "skill:delta"),
-            ("epsilon", LinkType::BodyRef, LinkClass::Informational, Strength::Weak, "teammate:worker", "skill:epsilon"),
-            ("gamma", LinkType::Conditional, LinkClass::Gating, Strength::Strong, "teammate:worker", "skill:gamma"),
+            (
+                "alpha",
+                LinkType::Expects,
+                LinkClass::Gating,
+                Strength::Strong,
+                "teammate:worker",
+                "skill:alpha"
+            ),
+            (
+                "beta",
+                LinkType::MayUse,
+                LinkClass::Informational,
+                Strength::Weak,
+                "teammate:worker",
+                "skill:beta"
+            ),
+            (
+                "delta",
+                LinkType::Blocks,
+                LinkClass::Gating,
+                Strength::None,
+                "teammate:worker",
+                "skill:delta"
+            ),
+            (
+                "epsilon",
+                LinkType::BodyRef,
+                LinkClass::Informational,
+                Strength::Weak,
+                "teammate:worker",
+                "skill:epsilon"
+            ),
+            (
+                "gamma",
+                LinkType::Conditional,
+                LinkClass::Gating,
+                Strength::Strong,
+                "teammate:worker",
+                "skill:gamma"
+            ),
         ]
     );
 }
@@ -443,7 +565,11 @@ fn gaps_fixture() -> Fixture {
         f.skill(name, None);
     }
     f.teammate("busy", "skills: [c1, c2, c3, c4]\n");
-    std::fs::write(f.skills.join("alpha/SKILL.md"), "---\nname: alpha\ndescription: The alpha skill for graph tests.\n---\n# Alpha\nEdited\n").unwrap();
+    std::fs::write(
+        f.skills.join("alpha/SKILL.md"),
+        "---\nname: alpha\ndescription: The alpha skill for graph tests.\n---\n# Alpha\nEdited\n",
+    )
+    .unwrap();
     f
 }
 
@@ -454,19 +580,45 @@ fn the_gap_report_ranks_every_category_deterministically() {
     let report = build_gap_report(&graph, None);
     assert_eq!(report, build_gap_report(&assemble(&f.inputs()), None));
     let first = &report.entries[0];
-    assert_eq!((first.severity, first.kind, first.node.as_str()), (Severity::High, GapKind::UnlinkedSkill, "skill:orphan"));
-    let ranks: Vec<_> = report.entries.iter().map(|g| (g.severity, std::cmp::Reverse(g.impact), g.kind.as_str(), g.node.clone())).collect();
+    assert_eq!(
+        (first.severity, first.kind, first.node.as_str()),
+        (Severity::High, GapKind::UnlinkedSkill, "skill:orphan")
+    );
+    let ranks: Vec<_> = report
+        .entries
+        .iter()
+        .map(|g| {
+            (
+                g.severity,
+                std::cmp::Reverse(g.impact),
+                g.kind.as_str(),
+                g.node.clone(),
+            )
+        })
+        .collect();
     let mut sorted = ranks.clone();
     sorted.sort();
     assert_eq!(ranks, sorted);
-    let has = |kind: GapKind, node: &str| report.entries.iter().any(|g| g.kind == kind && g.node == node);
+    let has = |kind: GapKind, node: &str| {
+        report
+            .entries
+            .iter()
+            .any(|g| g.kind == kind && g.node == node)
+    };
     assert!(has(GapKind::StaleGraph, "skill:alpha"));
     assert!(has(GapKind::MissingGraph, "skill:c1"));
     assert!(has(GapKind::WeakOnlyCoverage, "skill:beta"));
     assert!(has(GapKind::SingleTeammate, "skill:alpha"));
     assert!(has(GapKind::OverloadedExpected, "teammate:busy"));
-    let finding = report.entries.iter().find(|g| g.node == "skill:alpha#write-test").expect("finding entry");
-    assert_eq!((finding.severity, finding.kind.as_str()), (Severity::Medium, "missing_verify"));
+    let finding = report
+        .entries
+        .iter()
+        .find(|g| g.node == "skill:alpha#write-test")
+        .expect("finding entry");
+    assert_eq!(
+        (finding.severity, finding.kind.as_str()),
+        (Severity::Medium, "missing_verify")
+    );
 }
 
 #[test]
@@ -477,7 +629,12 @@ fn telemetry_loads_raise_the_impact_weight() {
         skill_loads: [("c1".to_string(), 50)].into_iter().collect(),
     };
     let report = build_gap_report(&graph, Some(&telemetry));
-    let missing: Vec<&str> = report.entries.iter().filter(|g| g.kind == GapKind::MissingGraph).map(|g| g.node.as_str()).collect();
+    let missing: Vec<&str> = report
+        .entries
+        .iter()
+        .filter(|g| g.kind == GapKind::MissingGraph)
+        .map(|g| g.node.as_str())
+        .collect();
     assert_eq!(missing[0], "skill:c1", "{missing:?}");
 }
 
@@ -485,10 +642,21 @@ fn telemetry_loads_raise_the_impact_weight() {
 fn the_bundled_catalog_and_builtin_roster_load() {
     let catalog = horch_core::skills::SkillCatalog::bundled().unwrap();
     let roster = horch_core::roster::Roster::builtin().unwrap();
-    let inputs = Inputs::load(SkillsFrom::Catalog(&catalog), TeammatesFrom::Roster(&roster)).unwrap();
+    let inputs = Inputs::load(
+        SkillsFrom::Catalog(&catalog),
+        TeammatesFrom::Roster(&roster),
+    )
+    .unwrap();
     let graph = assemble(&inputs);
-    assert!(graph.links.iter().any(|l| l.from == "teammate:sound-engineer" && l.skill == "hark"));
+    assert!(graph
+        .links
+        .iter()
+        .any(|l| l.from == "teammate:sound-engineer" && l.skill == "hark"));
     let report = check(&inputs, &Targets::default());
-    let shown = report.problems.iter().map(|p| format!("{}:{}: {}", p.file.display(), p.line, p.message)).collect::<Vec<_>>();
+    let shown = report
+        .problems
+        .iter()
+        .map(|p| format!("{}:{}: {}", p.file.display(), p.line, p.message))
+        .collect::<Vec<_>>();
     assert!(report.problems.is_empty(), "{shown:#?}");
 }

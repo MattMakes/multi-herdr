@@ -70,7 +70,12 @@ fn dir_catalog(dir: &Path) -> Result<SkillCatalog> {
     for item in std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
         let path = item?.path();
         if path.join("SKILL.md").is_file() {
-            names.push(path.file_name().unwrap_or_default().to_string_lossy().into_owned());
+            names.push(
+                path.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+            );
         }
     }
     if names.is_empty() {
