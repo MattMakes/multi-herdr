@@ -48,6 +48,9 @@ mod i308_triage_facts;
 mod i308_triage_reply;
 #[path = "intake_roster.rs"]
 mod intake_roster;
+#[cfg(feature = "memory")]
+#[path = "memory_store.rs"]
+mod memory_store;
 #[path = "messaging.rs"]
 mod messaging;
 #[path = "nfr.rs"]
