@@ -271,6 +271,8 @@ test('the drawer share comes from all invocations of the page filters', async ()
 
 const DRAWER_SECTIONS = ['Invocations', 'Invocation share', 'Cost per DONE', 'Cache hit', 'Median minutes',
   'Invocation trend', 'Outcomes', 'Models', 'Requested as this teammate, ran as', 'Last 20 invocations', 'Filter the page to this teammate'];
+const byValue = (a, b) => a - b;
+const ascending = list => list.toSorted(byValue);
 const DRAWER_ORDER = ['drawer-head', 'drawer-stats', '<h2>Invocation trend</h2>', '<h2>Requested as this teammate, ran as</h2>', '<h2>Outcomes</h2>', '<h2>Last 20 invocations</h2>'];
 const missingFrom = markup => DRAWER_SECTIONS.filter(name => !markup.includes(name));
 
@@ -286,7 +288,7 @@ test('the drawer puts the filter action in the header and follows the answer-fir
   const head = markup.slice(0, markup.indexOf('drawer-stats'));
   assert.match(head, /class="primary" data-action="filterTeammate"[^>]*>Filter the page to this teammate<\/button><button data-close="drawer">/);
   const order = DRAWER_ORDER.map(text => markup.indexOf(text));
-  assert.deepEqual(order, order.toSorted((a, b) => a - b));
+  assert.deepEqual(order, ascending(order));
 });
 
 test('the last 20 invocations table has no Requested column and clips the reason', () => {

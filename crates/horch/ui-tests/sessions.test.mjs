@@ -335,13 +335,15 @@ test('the live table follows the global filters and updates in place', async () 
   assert.match(part(root, 'live'), /live-b/);
 });
 
+const byValue = (a, b) => a - b;
+const ascending = list => list.toSorted(byValue);
 const manyLive = count => ({ ...SNAPSHOT, snapshot: { live: Array.from({ length: count }, (_, i) => liveRow(`live-${i}`)) } });
 const liveCount = markup => new Set([...markup.matchAll(/data-session="(live-\d+)"/g)].map(match => match[1])).size;
 const cardOrder = markup => ['Session timeline', 'Session records', 'Live sessions'].map(name => markup.indexOf(`<h2>${name}</h2>`));
 
 test('the cards run timeline, records, then live sessions', async () => {
   const order = cardOrder(await mixedMarkup());
-  assert.deepEqual(order, order.toSorted((a, b) => a - b));
+  assert.deepEqual(order, ascending(order));
   assert.ok(order[0] >= 0);
 });
 
@@ -420,7 +422,7 @@ test('the drawer leads with the status, cost, duration and start tiles', () => {
 
 test('the drawer puts the charts before the invocation record', () => {
   const order = headingOrder(drawerMarkup());
-  assert.deepEqual(order, order.toSorted((a, b) => a - b));
+  assert.deepEqual(order, ascending(order));
 });
 
 test('the drawer shows the invocation record as a key-value list', () => {
