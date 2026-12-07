@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import teammates from '../ui/views/teammates.js';
+import teammates, { medianText } from '../ui/views/teammates.js';
 import teammate from '../ui/drawers/teammate.js';
 
 const HOSTILE = '<img src=x>';
@@ -174,7 +174,7 @@ test('refused and launch failed counts and the unpriced mark reach the leaderboa
   assert.match(row, /\$12\.00\*/);
   assert.match(row, /9,550/);
   const cells = [...row.matchAll(/<td class="number">([^<]*)</g)].map(match => match[1]);
-  assert.deepEqual(cells.slice(0, 4), ['5', '0', '1', '1']);
+  assert.deepEqual([cells[0], ...cells.slice(7, 10)], ['5', '0', '1', '1']);
 });
 
 test('the leaderboard share is the cost share of the breakdown route', () => {
@@ -192,13 +192,14 @@ test('the flow chart sends a null ran_as to its outcome node', () => {
   assert.match(markup, /data-filter="ran_as" data-value="codex-sol"/);
 });
 
-test('the view shows the invocations chart, trends, flow and rhythm', () => {
+test('the view shows the invocations chart, leaderboard, flow and rhythm, and no trends card', () => {
   const markup = teammates.render(VIEW_DATA, fakeContext());
-  for (const name of ['Invocations per day', 'Leaderboard', 'Teammate trends', 'Requested → ran as', 'Invocation rhythm']) {
+  for (const name of ['Invocations per day', 'Leaderboard', 'Requested → ran as', 'Invocation rhythm']) {
     assert.ok(markup.includes(name), name);
   }
+  assert.doesNotMatch(markup, /Teammate trends|trend-card/);
   assert.match(markup, /9 launch attempts in selected range/);
-  assert.match(markup, /class="trend-card" data-teammate-drawer="opus"/);
+  assert.match(markup, /viewBox="0 0 1000 220"/);
   assert.match(markup, /data-filter="hour" data-value="9" data-weekday="1"/);
   assert.match(markup, /data-teammate-drawer="idle-mate"/);
 });
@@ -268,8 +269,9 @@ test('the drawer share comes from all invocations of the page filters', async ()
   assert.deepEqual(routes.get('invocations:breakdown:requested').filter, ['teammate:sonnet', 'outcome:refused']);
 });
 
-const DRAWER_SECTIONS = ['Invocations', 'Share of all invocations', 'Cost per DONE', 'Cache hit', 'Median session minutes',
+const DRAWER_SECTIONS = ['Invocations', 'Invocation share', 'Cost per DONE', 'Cache hit', 'Median minutes',
   'Invocation trend', 'Outcomes', 'Models', 'Requested as this teammate, ran as', 'Last 20 invocations', 'Filter the page to this teammate'];
+const DRAWER_ORDER = ['drawer-head', 'drawer-stats', '<h2>Invocation trend</h2>', '<h2>Requested as this teammate, ran as</h2>', '<h2>Outcomes</h2>', '<h2>Last 20 invocations</h2>'];
 const missingFrom = markup => DRAWER_SECTIONS.filter(name => !markup.includes(name));
 
 test('the drawer shows 6 tiles and every section', () => {
@@ -277,6 +279,21 @@ test('the drawer shows 6 tiles and every section', () => {
   assertClean(markup);
   assert.equal((markup.match(/class="stat"/g) ?? []).length, 6);
   assert.deepEqual(missingFrom(markup), []);
+});
+
+test('the drawer puts the filter action in the header and follows the answer-first order', () => {
+  const markup = teammate.render(DRAWER_DATA, fakeContext());
+  const head = markup.slice(0, markup.indexOf('drawer-stats'));
+  assert.match(head, /class="primary" data-action="filterTeammate"[^>]*>Filter the page to this teammate<\/button><button data-close="drawer">/);
+  const order = DRAWER_ORDER.map(text => markup.indexOf(text));
+  assert.deepEqual(order, order.toSorted((a, b) => a - b));
+});
+
+test('the last 20 invocations table has no Requested column and clips the reason', () => {
+  const markup = teammate.render(DRAWER_DATA, fakeContext());
+  const recent = markup.slice(markup.indexOf('recent invocations table'));
+  assert.doesNotMatch(recent, />Requested</);
+  assert.match(recent, /<span class="clip" data-tip="pane exited/);
 });
 
 test('the drawer tiles show the unpriced cost and the share', () => {
@@ -329,7 +346,31 @@ test('a teammate with no invocations renders zero tiles and empty states', () =>
   assert.ok((markup.match(/No records in this selection/g) ?? []).length >= 4);
 });
 
-test('every numeric leaderboard column with a value above 0 draws an in-cell bar', () => {
+test('only Invocations and Cost draw an in-cell bar in the leaderboard', () => {
   const row = rowOf(teammates.render(VIEW_DATA, fakeContext()), 'opus');
-  assert.equal((row.match(/class="cell-track"/g) ?? []).length, 9);
+  assert.equal((row.match(/class="cell-track"/g) ?? []).length, 2);
+});
+
+const LEADER_ORDER = ['Teammate', 'Invocations', 'Cost', 'Cost share', 'Tokens', 'Cost / DONE', 'Cache hit', 'Median min', 'Substituted', 'Refused', 'Launch failed', 'Trend'];
+const leaderHeaders = markup => [...markup.matchAll(/data-sort="leaderboard" data-index="\d+"[^>]*>([^<↑↓]*?)(?: [↑↓])?</g)].map(match => match[1]);
+
+test('the leaderboard puts cost next to invocations and names have no link mark', () => {
+  const markup = teammates.render(VIEW_DATA, fakeContext());
+  assert.deepEqual(leaderHeaders(markup), LEADER_ORDER);
+  assert.doesNotMatch(markup, /↗/);
+});
+
+test('Cost / DONE and Median min align right when no row has a value', () => {
+  const blank = { ...VIEW_DATA, spend: { ...VIEW_DATA.spend, rows: VIEW_DATA.spend.rows.map(row => ({ ...row, cost_per_done: null, median_minutes: null })) } };
+  const markup = teammates.render(blank, fakeContext());
+  assert.match(markup, /<th scope="col" class="number"><button data-sort="leaderboard" data-index="5">Cost \/ DONE/);
+  assert.match(markup, /<th scope="col" class="number"><button data-sort="leaderboard" data-index="7">Median min/);
+  assertClean(markup);
+});
+
+test('a median of 60 minutes or more shows as a duration', () => {
+  assert.equal(medianText(24.5), '24.5');
+  assert.equal(medianText(1864.9), '1d 7h');
+  assert.equal(medianText(95), '1h 35m');
+  assert.equal(medianText(null), '—');
 });

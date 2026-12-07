@@ -166,6 +166,11 @@ th, td { text-align: left; padding: var(--s2); border-bottom: 1px solid var(--ru
 .table-scroll { background: linear-gradient(to left, var(--panel), var(--panel)) right / var(--s3) 100% no-repeat local, radial-gradient(farthest-side at 100% 50%, var(--rule), var(--clear)) right / var(--s3) 100% no-repeat scroll }
 th { color: var(--muted); font-weight: 600 }
 [aria-label="leaderboard table"] th { white-space: normal }
+[aria-label="leaderboard table"] td:first-child .text-button { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+:is([aria-label="live sessions table"], [aria-label="session records table"]) { max-height: min(70vh, 640px) }
+:is([aria-label="live sessions table"], [aria-label="session records table"]) thead th { position: sticky; top: 0; z-index: 2; background: var(--panel) }
+:is([aria-label="live sessions table"], [aria-label="session records table"]) thead th:first-child { z-index: 3 }
+[aria-label="recent invocations table"] .clip { max-width: 28ch }
 th button, .text-button { background: var(--clear); color: inherit; border-color: var(--clear); padding: 0 var(--s1); min-height: 32px; text-align: left }
 th button { padding-inline: 0 }
 th.number button { text-align: right }
@@ -230,16 +235,19 @@ dialog::backdrop { background: var(--overlay) }
 .drawer-head button { flex-shrink: 0 }
 .drawer-head .text-button { padding-inline: 0; min-height: var(--target) }
 .drawer-eyebrow { display: block; margin-bottom: var(--s1); font-family: var(--mono) }
-.drawer-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3) var(--s6); margin: 0; padding: var(--s4); border: 1px solid var(--rule); border-radius: var(--radius); background: var(--raised) }
+.drawer-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3) var(--s6); margin: 0; padding: var(--s4); border: 1px solid var(--rule); border-radius: var(--radius); background: var(--raised) }
 .drawer-facts dt { color: var(--muted); font-size: var(--xs) }
-.drawer-facts dd { margin: 0; overflow-wrap: anywhere }
+.drawer-facts dd { margin: 0; font-size: var(--sm); overflow-wrap: anywhere }
 .drawer-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); padding-block: var(--s2) }
+.drawer-stats .stat { display: grid; align-content: space-between }
 .drawer-stats .stat:nth-child(4) { border: 0 }
+.session-stats { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+.session-stats .stat:nth-child(4) { border-inline-start: 1px solid var(--rule) }
+.session-stats .stat strong { font-size: var(--lg); white-space: normal }
 .drawer-tables { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) }
 .drawer-tables th, .drawer-tables td { padding-inline: var(--s1) }
 .drawer-tables th button { white-space: normal }
 .drawer-chart svg { min-width: 540px }
-.drawer-filter { justify-self: start }
 #help section { display: grid; gap: var(--s2) }
 #help h3 { color: var(--muted); font-size: var(--sm) }
 .help-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s2) var(--s4); align-items: center; margin: 0 }
@@ -250,12 +258,6 @@ dialog::backdrop { background: var(--overlay) }
 .flow-list .cell-track { grid-column: 1 / -1 }
 .cell-track { display: block; width: 100%; height: var(--s1); border-radius: var(--pill); background: var(--rule); margin-top: var(--s1); overflow: hidden }
 .cell-track span { display: block; height: 100%; background: var(--bar-color); border-radius: inherit }
-.trend-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--s3) }
-.trend-card { display: grid; text-align: left; gap: var(--s2); padding: var(--s3); background: var(--panel); border-color: var(--rule) }
-.trend-card:hover:not(:disabled) { border-color: var(--input) }
-.trend-card svg { display: block; width: 100%; height: 36px }
-.trend-card svg path { vector-effect: non-scaling-stroke }
-.trend-total { color: var(--muted); font: var(--xs) var(--mono) }
 .stream-layer:focus-visible { outline: none; stroke: var(--ink); stroke-width: 1.5 }
 
 .window-fields { display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: var(--s3); align-items: end }
@@ -319,6 +321,10 @@ dialog::backdrop { background: var(--overlay) }
   #drawer { padding: var(--s4); border-radius: 0 }
   .drawer-stats { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .drawer-stats .stat:nth-child(4) { border-inline-start: 1px solid var(--rule) }
+  .drawer-facts { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .drawer-head:has(.lineup) { flex-wrap: wrap }
+  .drawer-head:has(.lineup) > div { flex-basis: 100% }
+  .table-scroll td:first-child .text-button { max-width: 40vw }
   .drawer-tables { grid-template-columns: minmax(0, 1fr) }
   .chips button { max-width: 100%; white-space: normal; overflow-wrap: anywhere }
   .help-list { grid-template-columns: minmax(0, 1fr) }

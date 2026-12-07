@@ -2,7 +2,7 @@ import { timeline } from '../charts.js';
 import { clock, colorClass, esc, integer, money, projectNames, shortDate, utcDate } from '../format.js';
 import { applyPlan, livePlan, liveTable, matchesFilters, sameRows } from '../live.js';
 import { eventQuery, iso, timeWindow } from '../state.js';
-import { rowSession, table } from '../tables.js';
+import { rowSession, shownRows, table } from '../tables.js';
 
 const DAY = 86400000;
 const PAGE_SIZE = 200;
@@ -10,21 +10,23 @@ const TIMELINE_LIMIT = 1000;
 const SEARCH_DELAY_MS = 250;
 const RECORDS = 'session records';
 const LIVE = 'live sessions';
+const LIVE_LIMIT = 10;
 const DASH = '—';
 const SORT_HOOK = `<button data-sort="${RECORDS}"`;
 const SORT_ACTION = `<button data-action="sortRecords" data-sort="${RECORDS}"`;
 const SEARCH_FIELDS = ['role', 'teammate', 'via', 'agent', 'model', 'phase', 'plan', 'run', 'task_head', 'project', 'record_id'];
 const STATE_WORDS = { done: 'DONE', failed: 'Failed', planned: 'Planned' };
 
-const freshQuery = () => ({ q: '', sort: { index: 2, direction: -1 }, offset: 0, day: null });
+const freshQuery = () => ({ q: '', sort: { index: 1, direction: -1 }, offset: 0, day: null });
 
 const viaBadge = via => via ? ` <span class="badge" data-tip="Ran as ${esc(via)}">&gt;${esc(via)}</span>` : '';
+const roleTip = row => [row.role, row.teammate].filter(Boolean).join(' · ');
 const swatch = (name, roster) => `<span class="swatch ${colorClass(name, roster)}"></span>`;
 const roleButton = (row, roster) =>
-  `<button class="text-button" data-session="${esc(row.record_id)}" aria-label="Open session ${esc(row.role)}">${swatch(row.teammate, roster)}<span class="clip" data-tip="${esc(row.role)}">${esc(row.role)}</span></button>`;
+  `<button class="text-button" data-session="${esc(row.record_id)}" aria-label="Open session ${esc(row.role)}">${swatch(row.teammate, roster)}<span class="clip" data-tip="${esc(roleTip(row))}">${esc(row.role)}</span></button>`;
 const roleHtml = roster => (_, row) => roleButton(row, roster) + viaBadge(row.via);
 const runOrPlan = row => row.run ?? row.plan ?? null;
-const runPlanHtml = (_, row) => `<span data-tip="${esc(`Run ${row.run ?? DASH} · plan ${row.plan ?? DASH}`)}">${esc(runOrPlan(row) ?? DASH)}</span>`;
+const runPlanHtml = (_, row) => `<span class="clip clip-wide" data-tip="${esc(`Run ${row.run ?? DASH} · plan ${row.plan ?? DASH}`)}">${esc(runOrPlan(row) ?? DASH)}</span>`;
 const liveWord = row => row.idle ? 'Idle' : 'Live';
 export const stateWord = row => row.live ? liveWord(row) : STATE_WORDS[row.status] ?? 'Closed';
 const startText = value => `${shortDate(value)} ${clock(value)}`;
@@ -34,15 +36,14 @@ const projectOf = names => row => names.get(row.project) ?? row.project ?? null;
 
 const recordColumns = (names, roster) => [
   { key: 'role', label: 'Role', value: row => row.role, html: roleHtml(roster) },
-  { key: 'teammate', label: 'Teammate', value: row => row.teammate, clip: true },
   { key: 'started_at', label: 'Start (UTC)', value: row => row.started_at, format: startText },
   { key: 'project', label: 'Project', value: projectOf(names), tip: 'Project base name' },
   { key: 'model', label: 'Model', value: row => row.model, clip: true },
   { key: 'phase', label: 'Phase', value: row => row.phase, clip: true },
   { key: 'run', label: 'Run / Plan', value: runOrPlan, html: runPlanHtml },
-  { key: 'fresh', label: 'Fresh', value: row => row.fresh, format: integer, bar: true },
-  { key: 'cache_read', label: 'Cache read', value: row => row.tokens.cache_read, format: integer, bar: true },
-  { key: 'output', label: 'Output', value: row => row.tokens.output, format: integer, bar: true },
+  { key: 'fresh', label: 'Fresh', value: row => row.fresh, format: integer },
+  { key: 'cache_read', label: 'Cache read', value: row => row.tokens.cache_read, format: integer },
+  { key: 'output', label: 'Output', value: row => row.tokens.output, format: integer },
   { key: 'cost', label: 'Cost', value: row => row.cost_usd, format: costText, bar: true },
   { key: 'minutes', label: 'Minutes', value: row => row.minutes, format: minutesText },
   { key: 'state', label: 'State', value: stateWord }
@@ -118,7 +119,8 @@ const dayInput = data =>
   `<label>Day (UTC)<input type="date" data-action="day" min="${firstDay(data.window)}" max="${lastDay(data.window)}" value="${esc(data.query.day)}"></label>`;
 
 const liveNote = rows => `${integer(rows.length)} live panes`;
-const liveBody = (rows, ctx) => liveTable(rows, { id: LIVE, projects: knownProjects(ctx), roster: rosterOf(ctx), sort: ctx.state.sorts?.[LIVE] });
+const liveOptions = ctx => ({ id: LIVE, projects: knownProjects(ctx), roster: rosterOf(ctx), sort: ctx.state.sorts?.[LIVE], ...shownRows(ctx.state, LIVE, LIVE_LIMIT) });
+const liveBody = (rows, ctx) => liveTable(rows, liveOptions(ctx));
 
 const searchInput = data =>
   `<label>Search sessions<input type="search" data-action="search" value="${esc(data.query.q)}" placeholder="Role, model or task" aria-describedby="session-records-count"></label>`;
@@ -148,7 +150,7 @@ function recordsTable(records, query, ctx) {
 
 const recordsPart = (data, ctx) => data.records.rows.length ? recordsTable(data.records, data.query, ctx) : '';
 const recordsBody = (data, ctx) => recordsPart(data, ctx) + pager(data.records, data.query.offset);
-const recordsNote = data => `${integer(data.records.total)} matching sessions · sorted and paged on the server`;
+const recordsNote = data => `${integer(data.records.total)} matching sessions`;
 
 const HEAD = { title: 'Sessions', intro: 'Follow each pane through the day and inspect its turns.' };
 
@@ -162,8 +164,8 @@ function render(data, ctx) {
   const rows = liveRows(ctx, data.query.q);
   return `${heading(data)}<div class="stack">${[
     section('Session timeline', timelineBody(data, ctx), { part: 'timeline', control: dayInput(data), note: timelineNote(data) }),
-    section('Live sessions', liveBody(rows, ctx), { part: 'live', note: liveNote(rows) }),
-    section('Session records', recordsBody(data, ctx), { part: 'records', control: searchInput(data), note: recordsNote(data) })
+    section('Session records', recordsBody(data, ctx), { part: 'records', control: searchInput(data), note: recordsNote(data) }),
+    section('Live sessions', liveBody(rows, ctx), { part: 'live', note: liveNote(rows) })
   ].join('')}</div>`;
 }
 
@@ -224,10 +226,17 @@ const page = (store, element, ctx) =>
 const day = (store, element, ctx) =>
   isDayText(element.value) && change(store, ctx, element, { query: { day: element.value }, fetch: ['timeline'], paints: ['timeline'] });
 
+const shownIds = box => new Set([...box.querySelectorAll('[data-live]')].map(node => node.dataset.live));
+const shownOf = (box, rows) => rows.filter(row => shownIds(box).has(row.record_id));
+const foldSize = (ctx, rows) => Math.min(rows.length, shownRows(ctx.state, LIVE, LIVE_LIMIT).limit ?? rows.length);
+const sameNote = (root, rows) => root.querySelector('[data-part="live-note"]')?.textContent === liveNote(rows);
+const sameFold = (box, rows, ctx) => shownOf(box, rows).length === foldSize(ctx, rows) && sameRows(box, shownOf(box, rows));
+const keepsLive = (root, box, rows, ctx) => Boolean(box) && sameNote(root, rows) && sameFold(box, rows, ctx);
+
 function live(store, ctx, root) {
   const rows = liveRows(ctx, store.query.q);
   const box = root.querySelector('[data-part="live"]');
-  if (box && sameRows(box, rows)) return applyPlan(box, livePlan(rows));
+  if (keepsLive(root, box, rows, ctx)) return applyPlan(box, livePlan(rows));
   liveParts(ctx, store.query.q).forEach(writePart(root));
 }
 

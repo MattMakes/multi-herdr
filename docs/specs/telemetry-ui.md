@@ -907,7 +907,7 @@ Answers: *What is the fleet doing and what does it cost right now?*
   6. `Invocations today` (all launch attempts since UTC midnight inside filters)
   - Plus `Top plan: <slug>` shown as a clickable filter chip in the strip/header when `insights.top_plan` is present (ensuring TUI parity).
 - **Hero row (`.hero-layout`, 3fr / 1fr)**: both cards stretch to the same height.
-  - **Spend over time** card: Hero figure (`$X.XX[*]` in `--ink` at `2rem`, followed by muted `in selected range`), `Stack by` selector (`teammate`, `phase`, `agent`, `project`, `plan`, `run`, `kind`, `model`, `pool`, `via`, `effort`), smooth SVG stream graph (`/api/series?metric=cost&by=<stack>`), interactive hover tooltips per bucket/layer, clickable legend pills to cross-filter.
+  - **Spend over time** card: Hero figure (`$X.XX[*]` in `--ink` at `2rem`, followed by muted `in selected range`), `Stack by` selector (`teammate`, `phase`, `agent`, `project`, `plan`, `run`, `kind`, `model`, `pool`, `via`, `effort`), smooth SVG stream graph (`/api/series?metric=cost&by=<stack>`), interactive hover tooltips per bucket/layer, clickable legend pills to cross-filter. The legend shows the 10 largest layers and folds the rest into a `+N more` disclosure.
   - **Usage pools** rail: Link `Pool details ↗` -> Pools view. One `.gauge-row` per active pool (filtered by global pool filter; `google` shown when a reading or override exists): 64×64 SVG circular arc gauge (colored by pool state, displaying worst unscoped window `%` or `—`), clickable pool name (cross-filters), state badge (`ok`, `tight`, `exhausted`, `cooling`, `broken`, `unknown`, plus `manual` pill when overridden), subtitle in up to 2 lines, each clipped to 1 line with the full text in the tooltip: line 1 `<window> · <pace>× · <run-out forecast>` or pool note/error such as `no signal · public work only`; line 2 `resets <date> <time>Z · <scope model> <window> <used>%`, plus the cooling time and the manual note. The pool name aligns with the top of the gauge. State badges are lowercase.
 - **Live panes** card:
   - Subtitle: `<N> of <M> panes in selection · <F> fleets · updates live`.
@@ -915,7 +915,7 @@ Answers: *What is the fleet doing and what does it cost right now?*
     Columns: `Role` (swatch + `role`, with `>via` badge when substituted; button opens Session drawer), `Project` (disambiguated base name clipped by `.clip-wide`), `Model`, `Phase`, `Run / Plan` (shows `run` or `plan` clipped by `.clip-wide`, tooltip shows both), `Fresh`, `Cache read`, `Output`, `Cost` (`$` with `*` if unpriced), `Tokens/min`, `Pool state` (badge, e.g. `claude:tight`), `State` (`Live` / `Idle`; idle rows dimmed).
   - Numeric columns (`Fresh`, `Cache read`, `Output`, `Cost`, `Tokens/min`) update in place on SSE events.
 - **35-day spend calendar** card:
-  - 5-week × 7-day SVG heat map of daily UTC spend inside current non-time filters. Clicking a cell sets `date:<YYYY-MM-DD>` filter.
+  - Monday-first week × 7-day SVG heat map (`.chart.calendar`, max-width 720 px) of daily UTC spend inside current non-time filters, with a `Less` / `More` scale row. Clicking a cell sets `date:<YYYY-MM-DD>` filter.
 - **Collector notices** card:
   - Sortable table merging:
     - Unpriced models (`Signal: "Unpriced model"`, `Record: "<model> *"`, `Reason: "<N> event(s), <T> tokens not in $"`, `Seen (UTC)`)
@@ -935,7 +935,7 @@ Answers: *How close is each limit, when does it run out, and what overrides are 
     - **Burn-down SVG chart** (backed by `/api/quota/history?pool=<p>&window=<w>`):
       - `Actual` solid accent line (plotted from real `quota-history` points across the current window `[window_start, now]`; falls back to single current reading point if history just started).
       - `Ideal` dashed muted linear reference line (`0%` at window start -> `100%` at reset).
-      - `Forecast` dashed tight-colored line extending from `Now` at current pace to `Reset` (clamped at 100%).
+      - `Forecast` dashed tight-colored line extending from `Now` at current pace to `Reset` (clamped at 100%). It shows only after 5% of the window has elapsed.
       - `Manual override` green step segment (`--ok`, stroke-width 3) whenever a `source: "manual"` entry exists in the window, with hover tooltip `Manual override · <before>% -> <after>%`.
       - Vertical cooling-colored reset guide at `Reset`.
       - The chart fits its box at every width (`.chart-scroll.fit`); it does not scroll sideways.
@@ -961,13 +961,12 @@ Answers: *Who is invoked, how often, what happens to their spawns, and what do t
 
 - Coverage note in heading/subtitle when `invocations_complete_since` is later than `from`: `"Refusals and launch failures complete since <YYYY-MM-DD> UTC"`.
 - **Invocations per day** card:
-  - Stacked bar chart (`/api/invocations?mode=series&by=teammate`), subtitle `<N> launch attempts in selected range`, clickable bars and legend pills to cross-filter.
+  - Stacked bar chart (`1000×220`, `/api/invocations?mode=series&by=teammate`), subtitle `<N> launch attempts in selected range`, clickable bars and legend pills to cross-filter.
 - **Leaderboard** card:
-  - Sortable table with proportional in-cell background bars (`.cell-track` colored by teammate), joining `/api/invocations?mode=breakdown&by=requested` and `/api/breakdown?by=teammate`:
-    Columns: `Teammate` (button `swatch + name ↗` opens Teammate detail drawer), `Invocations`, `Share`, `Substituted`, `Refused`, `Launch failed`, `Tokens`, `Cost` (`*` if unpriced), `Cost / DONE`, `Cache hit`, `Median min`, `Trend` (88×24 SVG sparkline of daily/hourly invocations).
+  - Sortable table joining `/api/invocations?mode=breakdown&by=requested` and `/api/breakdown?by=teammate`. Only `Invocations` and `Cost` have in-cell bars (`.cell-track` colored by teammate, none for 0):
+    Columns: `Teammate` (button `swatch + name`, clipped to 22ch, opens Teammate detail drawer), `Invocations`, `Cost` (`*` if unpriced), `Cost share`, `Tokens`, `Cost / DONE`, `Cache hit`, `Median min` (`N.N` below 60, else a duration such as `1d 7h`), `Substituted`, `Refused`, `Launch failed`, `Trend` (88×24 SVG sparkline of daily/hourly invocations). Numeric columns align right, also when every value is `—`.
   - Clicking a row (outside the drawer button) cross-filters by `teammate`.
-- **Teammate trends** card (small multiples `.trend-grid`):
-  - One compact `.trend-card` button per active teammate showing swatch + name, full-width 36 px SVG sparkline, and `<N> invocations`. Clicking opens the Teammate detail drawer.
+  - The view has no separate trends card: the `Trend` column is the per-teammate sparkline.
 - **Requested -> ran as** card:
   - SVG Sankey ribbon flow chart (`/api/invocations?mode=flows`), `REQUESTED` nodes on left, `RAN AS / OUTCOME` nodes on right (`ran_as` teammate or `refused` / `launch_failed`), ribbon thickness proportional to count. Clicking a node/ribbon cross-filters by `requested`, `ran_as`, or `outcome`.
 - **Invocation rhythm** card:
@@ -979,12 +978,12 @@ Answers: *What did each pane do across the day and across all records?*
 - **Session timeline** card:
   - Header control: `Day (UTC)` `<input type="date">` bounded to `[from, to]`.
   - Scrollable SVG bubble-and-span timeline (`.timeline`, max-height 480 px) of sessions overlapping the chosen UTC day: 1 lane per session (`role` label on left), 3-hour UTC vertical guides (`00:00`..`24:00`), horizontal duration bar + start bubble sized by `sqrt(cost)` and colored by teammate. Clicking any lane opens the Session detail drawer.
-- **Live sessions** card:
-  - Same live table columns and in-place SSE updates as Overview `Live panes`, filtered by global filters + session search box. Clicking a row opens the Session detail drawer.
-- **Session records** card:
-  - Header control: `Search sessions` input (`q` param: matches role, teammate, via, agent, model, phase, plan, run, task, project).
-  - Sortable, paginated table (default 200 rows, with `Load more` / page controls when `total > limit`) with in-cell bars colored by teammate, backed by `/api/sessions`:
-    Columns: `Role` (swatch + `role`, with `>via` badge if substituted; opens Session drawer), `Teammate`, `Start (UTC)`, `Project`, `Model`, `Phase`, `Run / Plan`, `Fresh`, `Cache read`, `Output`, `Cost` (`*` if unpriced), `Minutes`, `State` (`Live` / `Idle` / `DONE` / `Closed` / `Failed`).
+- **Session records** card (second, before Live sessions):
+  - Header control: `Search sessions` input (`q` param: matches role, teammate, via, agent, model, phase, plan, run, task, project). Subtitle `<N> matching sessions`.
+  - Sortable, paginated table (default 200 rows, with page controls under the scroll box when `total > limit`), backed by `/api/sessions`. The scroll box is at most `min(70vh, 640px)` tall with a sticky header row. Only `Cost` has an in-cell bar colored by teammate:
+    Columns: `Role` (swatch + `role`, tooltip `role · teammate`, with `>via` badge if substituted; opens Session drawer), `Start (UTC)`, `Project`, `Model`, `Phase`, `Run / Plan` (clipped by `.clip-wide`), `Fresh`, `Cache read`, `Output`, `Cost` (`*` if unpriced), `Minutes`, `State` (`Live` / `Idle` / `DONE` / `Closed` / `Failed`).
+- **Live sessions** card (last):
+  - Same live table columns and in-place SSE updates as Overview `Live panes`, filtered by global filters + session search box. It shows the first 10 rows with a `Show all <N>` control, in the same scroll box as Session records. Clicking a row opens the Session detail drawer.
 
 #### View 5: Explore
 Answers: *Ad-hoc questions the fixed views do not answer.*
@@ -1010,7 +1009,7 @@ Answers: *Is telemetry healthy, how fast are ticks, what files exist, and what s
   - `Collector PID`, `Version`, `Uptime`, `Tick count`, `Last tick`, `Started (UTC)`.
 - **Collector tick timing** card:
   - No `collector live` badge, because the masthead shows the stream status. A `collector error` badge and an alert show when `server.last_error` is set.
-  - SVG line chart of recent tick durations (`server.tick_samples`, in milliseconds) with hover tooltips showing total ms and per-phase breakdown (`ledgers`, `resolve`, `read`, `append`, `cursor_save`, `quota`, `build`, `serialize`, `write`).
+  - SVG line chart (accent line, round ms axis steps) of recent tick durations (`server.tick_samples`, in milliseconds). Dots mark only the newest and the highest sample. Hover tooltips showing total ms and per-phase breakdown (`ledgers`, `resolve`, `read`, `append`, `cursor_save`, `quota`, `build`, `serialize`, `write`).
 - **Effective policy** card:
   - All effective `policy.json` settings (`tick_ms`, `retention_days`, `probe_interval_min`, `probe_on_demand_age_min`, `stale_after_min`, `tight_used`, `exhausted_used`, `pace_factor`, `pace_min_used`, `headroom_ratio`, `opencode_cooldown_min`, `balance_mode`) in a read-only key-value list. Each key and value share 1 baseline, and the value is bold.
 - **Data files & coverage** card:
@@ -1026,34 +1025,35 @@ Right-edge modal sheet (`width: min(720px, 100%)`, `height: 100dvh`), opens over
 #### Fly-out A: Session detail drawer
 Backed by `GET /api/session/<record_id>`.
 - Optional `← Back to <teammate>` button when opened from the Teammate detail drawer.
+Both drawers use 1 order: header with the primary action, a stat strip, the main chart, then the detail and the tables.
 - Header: eyebrow `Session detail`, heading button with teammate swatch + `role` (clicking opens the Teammate detail drawer), `Close` button.
-- **Identity grid (`.drawer-facts`, 2-column `<dl>`)**:
-  `Teammate`, `Via` (if substituted, with `substitution_reason`), `Agent`, `Model`, `Effort`, `Phase`, `Project`, `Run`, `Plan`, `Task` (`task_id` + `title`), `Pool`, `Pool state at spawn`, `Status`, `Total cost` (`*` if unpriced), `Started UTC`, `Duration`.
-- **Invocation record** card:
-  - Single-row table showing the linked `Invocation` fields (`Time (UTC)`, `Requested`, `Outcome`, `Reason`, `Pool`, `Pool state`, `Mode`, `Invoked by`, `Project`, `Run`, `Task`, `Launch ms`), or `"No invocation row recorded (predates invocation logging)"` if `null`.
+- **Summary strip (`.card.stats.drawer-stats.session-stats`, 4 tiles, 2 columns at `<= 540px`)**: `Status`, `Total cost` (`*` if unpriced), `Duration`, `Started UTC`.
+- **Identity grid (`.drawer-facts`, 3-column `<dl>`, 2 columns at `<= 540px`)**:
+  `Teammate`, `Via` (if substituted, with `substitution_reason`), `Agent`, `Model`, `Effort`, `Phase`, `Project`, `Run`, `Plan`, `Task` (`task_id` + `title`), `Pool`, `Pool state at spawn`.
 - **Tokens per turn** card:
   - Stacked bar SVG chart (`640×220`) per turn (`Turn 1`..`Turn N`) by token class (`input`, `cache_write_5m`, `cache_write_1h`, `cache_read`, `output`, plus `reasoning` shown in hover tooltip without double-counting output), with class legend. Subagent turns tagged in tooltip.
 - **Cumulative cost** card:
   - Line SVG chart (`640×220`) with right-edge end label (`Total USD`) and header figure (`$X.XX[*]`).
 - **Context size** card:
   - Line SVG chart (`640×220`) plotting per-turn `context_tokens` against a dashed `--tight` horizontal line at `context.threshold` (`Compaction threshold`), with header note `<current> / <threshold> tokens` (or `Context unreadable` when unavailable), plus markers for any `compactions` timestamps.
+- **Invocation record** card (last):
+  - Key-value list (`.kv`) of the linked `Invocation` fields (`Time (UTC)`, `Requested`, `Outcome`, `Reason`, `Pool`, `Pool state`, `Mode`, `Invoked by`, `Project`, `Run`, `Task`, `Launch ms`), or `"No invocation row recorded (predates invocation logging)"` if `null`.
 
 #### Fly-out B: Teammate detail drawer
 Backed by `/api/invocations` + `/api/breakdown` + `/api/sessions` filtered to `<teammate>` within the current global time window and filters.
-- Header: eyebrow `Teammate`, heading with swatch + teammate name, `Close` button.
+- Header: eyebrow `Teammate`, heading with swatch + teammate name, then the primary button `Filter the page to this teammate` (closes drawer and sets global `teammate` filter) and the `Close` button.
 - **Summary strip (`.card.stats.drawer-stats`, 6 tiles in 3×2)**:
-  `Invocations`, `Share of all invocations`, `Cost` (`*` if unpriced), `Cost per DONE`, `Cache hit`, `Median session minutes`.
+  `Invocations`, `Invocation share`, `Cost` (`*` if unpriced), `Cost per DONE`, `Cache hit`, `Median minutes` (`N.N` below 60, else a duration). Values align when a label wraps.
 - **Invocation trend** card:
   - Stacked bar SVG chart (`640×220`) of invocations over time stacked by `outcome` (`spawned`, `substituted`, `refused`, `launch_failed`).
+- **Requested as this teammate, ran as** card:
+  - Ranked proportional bar list (`.flow-list`) showing each `ran_as` target (or outcome) and count.
 - **Two-up tables (`.two-up.drawer-tables`)**:
   - `Outcomes`: sortable table of `Outcome` and `Invocations` count.
   - `Models`: sortable table of `Model`, `Sessions`, `Cost`, `Cache hit` (clicking a model closes drawer and cross-filters page by `model`).
-- **Requested as this teammate, ran as** card:
-  - Ranked proportional bar list (`.flow-list`) showing each `ran_as` target (or outcome) and count.
 - **Last 20 invocations** card:
   - Sortable table of the 20 most recent invocations where `requested == <teammate>`:
-    Columns: `Time (UTC)`, `Requested`, `Ran as` (clickable button opens Session detail drawer with `← Back to <teammate>` when `record_id` exists, else `—`), `Outcome`, `Reason`, `Pool`, `Pool state`, `Mode`, `Invoked by`, `Project`, `Run`, `Task`, `Launch ms`.
-- Footer action: primary button `Filter the page to this teammate` (closes drawer and sets global `teammate` filter).
+    Columns: `Time (UTC)`, `Ran as` (clickable button opens Session detail drawer with `← Back to <teammate>` when `record_id` exists, else `—`), `Outcome`, `Reason` (clipped to 28ch, full text in the tooltip), `Pool state`, `Pool`, `Mode`, `Invoked by`, `Project`, `Run`, `Task`, `Launch ms`.
 
 ---
 

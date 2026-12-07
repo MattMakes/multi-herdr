@@ -158,7 +158,7 @@ test('the first of 412 rows has page controls with Previous disabled', async () 
 });
 
 test('the record headers sort on the server and show the start arrow', async () => {
-  assert.match(await firstPageMarkup(), /data-action="sortRecords" data-sort="session records" data-index="2">Start \(UTC\) ↓/);
+  assert.match(await firstPageMarkup(), /data-action="sortRecords" data-sort="session records" data-index="1">Start \(UTC\) ↓/);
 });
 
 test('the last page disables Next and counts to the total', async () => {
@@ -193,8 +193,8 @@ test('the page action patches only the records part and keeps the focus on its b
 test('a header click sorts on the server and restarts at offset 0', async () => {
   const { view, ctx } = await loaded({ records: page(pageRows(200, 0), 412) });
   const root = fakeRoot();
-  view.actions.sortRecords(fakeElement(root, '', { index: '10' }), ctx);
-  view.actions.sortRecords(fakeElement(root, '', { index: '10' }), ctx);
+  view.actions.sortRecords(fakeElement(root, '', { index: '9' }), ctx);
+  view.actions.sortRecords(fakeElement(root, '', { index: '9' }), ctx);
   const [first, second] = recordCalls(ctx.calls).slice(-2);
   assert.deepEqual([first.params.sort, first.params.dir, first.params.offset], ['cost', 'asc', 0]);
   assert.deepEqual([second.params.sort, second.params.dir], ['cost', 'desc']);
@@ -335,6 +335,39 @@ test('the live table follows the global filters and updates in place', async () 
   assert.match(part(root, 'live'), /live-b/);
 });
 
+const manyLive = count => ({ ...SNAPSHOT, snapshot: { live: Array.from({ length: count }, (_, i) => liveRow(`live-${i}`)) } });
+const liveCount = markup => new Set([...markup.matchAll(/data-session="(live-\d+)"/g)].map(match => match[1])).size;
+const cardOrder = markup => ['Session timeline', 'Session records', 'Live sessions'].map(name => markup.indexOf(`<h2>${name}</h2>`));
+
+test('the cards run timeline, records, then live sessions', async () => {
+  const order = cardOrder(await mixedMarkup());
+  assert.deepEqual(order, order.toSorted((a, b) => a - b));
+  assert.ok(order[0] >= 0);
+});
+
+test('the live table shows 10 of 14 rows until Show all is pressed', async () => {
+  const { view, ctx, data } = await loaded({ snapshot: manyLive(14) });
+  const folded = view.render(data, ctx);
+  assert.equal(liveCount(folded), 10);
+  assert.match(folded, /data-expand="live sessions">Show all 14/);
+  ctx.state.expanded = ['live sessions'];
+  assert.equal(liveCount(view.render(data, ctx)), 14);
+});
+
+test('the records note has no text about the server and the table has no Teammate column', async () => {
+  const markup = await mixedMarkup();
+  assert.match(markup, /5 matching sessions</);
+  assert.doesNotMatch(markup, /paged on the server/);
+  assert.doesNotMatch(markup, /data-sort="session records"[^>]*>Teammate/);
+});
+
+test('a record row draws 1 in-cell bar, on Cost, and clips Run / Plan wide', async () => {
+  const markup = await mixedMarkup();
+  const row = markup.slice(markup.indexOf('data-session="c"'), markup.indexOf('</tr>', markup.indexOf('data-session="c"')));
+  assert.equal((row.match(/class="cell-track"/g) ?? []).length, 1);
+  assert.match(row, /class="clip clip-wide" data-tip="Run telemetry-ui · plan golden-prompts"/);
+});
+
 test('the drawer loads its record through the session route', async () => {
   const ctx = fakeContext();
   assert.deepEqual(await session.load('rec-1', ctx, SIGNAL), { id: 'rec-1', signal: SIGNAL });
@@ -360,18 +393,40 @@ const DETAIL = {
   context: { current_tokens: 93000, threshold: 300000, window: 1000000, provisional: false, pending: false, compactions: [] }
 };
 
-const FACT_NAMES = ['Teammate', 'Via', 'Agent', 'Model', 'Effort', 'Phase', 'Project', 'Run', 'Plan', 'Task', 'Pool', 'Pool state at spawn', 'Status', 'Total cost', 'Started UTC', 'Duration'];
-const DRAWER_SECTIONS = ['Invocation record', 'Tokens per turn', 'Cumulative cost', 'Context size'];
+const FACT_NAMES = ['Teammate', 'Via', 'Agent', 'Model', 'Effort', 'Phase', 'Project', 'Run', 'Plan', 'Task', 'Pool', 'Pool state at spawn'];
+const TILE_NAMES = ['Status', 'Total cost', 'Duration', 'Started UTC'];
+const RECORD_NAMES = ['Time (UTC)', 'Requested', 'Outcome', 'Reason', 'Pool', 'Pool state', 'Mode', 'Invoked by', 'Project', 'Run', 'Task', 'Launch ms'];
+const DRAWER_SECTIONS = ['Tokens per turn', 'Cumulative cost', 'Context size', 'Invocation record'];
 
 const drawerMarkup = () => session.render(DETAIL, fakeContext());
 const factNames = markup => [...markup.matchAll(/<dt>([^<]*)<\/dt>/g)].map(match => match[1]);
+const between = (markup, start, end) => markup.slice(markup.indexOf(start), markup.indexOf(end, markup.indexOf(start)));
+const tileNames = markup => [...between(markup, 'session-stats', '<dl').matchAll(/<small>([^<]*)<\/small>/g)].map(match => match[1]);
+const headingOrder = markup => DRAWER_SECTIONS.map(name => markup.indexOf(`<h2>${name}</h2>`));
 const lacksHeading = markup => name => !markup.includes(`<h2>${name}</h2>`);
 const missingSections = markup => DRAWER_SECTIONS.filter(lacksHeading(markup));
 
 test('the drawer shows every identity fact in order', () => {
   const markup = drawerMarkup();
   assertClean(markup);
-  assert.deepEqual(factNames(markup), FACT_NAMES);
+  assert.deepEqual(factNames(between(markup, 'drawer-facts', '</dl>')), FACT_NAMES);
+});
+
+test('the drawer leads with the status, cost, duration and start tiles', () => {
+  const markup = drawerMarkup();
+  assert.deepEqual(tileNames(markup), TILE_NAMES);
+  assert.ok(markup.indexOf('session-stats') < markup.indexOf('drawer-facts'));
+});
+
+test('the drawer puts the charts before the invocation record', () => {
+  const order = headingOrder(drawerMarkup());
+  assert.deepEqual(order, order.toSorted((a, b) => a - b));
+});
+
+test('the drawer shows the invocation record as a key-value list', () => {
+  const markup = drawerMarkup();
+  assert.deepEqual(factNames(between(markup, 'invocation-record', '</dl>')), RECORD_NAMES);
+  assert.doesNotMatch(markup, /invocation record table/);
 });
 
 test('the drawer shows the invocation, the 3 charts and the context note', () => {

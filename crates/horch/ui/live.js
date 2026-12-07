@@ -69,6 +69,8 @@ export function liveTable(rows, options = {}) {
     sort: options.sort,
     rowId: row => row.record_id,
     rowAttrs,
+    limit: options.limit,
+    expandable: options.expandable,
     empty: options.empty ?? 'No live panes in this selection.'
   });
 }
