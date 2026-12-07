@@ -875,3 +875,106 @@ fn orchestrator_compact_instructions_preserve_run_and_decisions() {
     assert_eq!(actual, "Keep in the summary: your actual run slug, its decisions log path ai_docs/plans/<run-slug>/decisions.md, your plan file, every open question and its answer, every COMPACT-READY line you did not yet act on, and your decisions. Use the actual slug and path from your run, not placeholder text. In a ledger run, rebuild the roster and ownership from horch ledger status instead of retaining them. Outside a ledger run, keep the live roster and ownership map. The full state is in handoff.md.");
     assert!(!actual.contains('\n'));
 }
+
+const LINK_ALWAYS: &str = "skill_links: {tdd: {when: [always]}}\n";
+
+fn skills_when_teammates() -> Vec<Teammate> {
+    let roster = builtin();
+    roster
+        .names()
+        .into_iter()
+        .map(|name| roster.require(name).unwrap().clone())
+        .filter(|t| !t.skills_when.is_empty())
+        .collect()
+}
+
+fn with_links_cleared(roster: &Roster, name: &str) -> Teammate {
+    let mut t = roster.require(name).unwrap().clone();
+    assert!(!t.skill_links.is_empty(), "{name} lost its skill_links");
+    t.skill_links.clear();
+    t
+}
+
+#[test]
+fn skill_links_leave_every_skills_when_teammate_unchanged() {
+    let shipped = skills_when_teammates();
+    assert_eq!(shipped.len(), 21);
+    let files: Vec<(String, String)> = shipped
+        .iter()
+        .map(|t| {
+            let rel = format!("{}.md", t.name);
+            let text = shipped_with(&rel, LINK_ALWAYS);
+            (rel, text)
+        })
+        .collect();
+    let refs: Vec<(&str, String)> = files.iter().map(|(r, t)| (r.as_str(), t.clone())).collect();
+    let roster = load(roster_dir(&refs).path());
+    for t in &shipped {
+        assert_eq!(&with_links_cleared(&roster, &t.name), t);
+    }
+    assert_eq!(
+        problems_with(&roster, &["skill_links"]),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn skill_links_with_body_source_load_on_a_harness_without_skills() {
+    let dir = roster_dir(&[
+        (
+            "agy-links.md",
+            teammate_file(
+                "agy-links",
+                "antigravity",
+                "effort: high\nskill_links: {audio-review: {when: [always], body_source: persona_body}}\n",
+            ),
+        ),
+        (
+            "agy-skills.md",
+            teammate_file(
+                "agy-skills",
+                "antigravity",
+                "effort: high\nskills: [tdd]\nskill_links: {tdd: {when: [always], body_source: persona_body}}\n",
+            ),
+        ),
+    ]);
+    let roster = load(dir.path());
+    assert_eq!(problems_with(&roster, &["agy-links"]), Vec::<String>::new());
+    assert_eq!(
+        problems_with(&roster, &["agy-skills"]),
+        vec![
+            "teammate 'agy-skills': selected skills cannot load with disabled skills or no agent"
+                .to_string()
+        ]
+    );
+}
+
+#[test]
+fn skill_links_need_body_source_on_a_harness_without_skills_and_a_when() {
+    let dir = roster_dir(&[
+        (
+            "agy-bare.md",
+            teammate_file(
+                "agy-bare",
+                "antigravity",
+                "effort: high\nskill_links: {audio-review: {when: [always]}}\n",
+            ),
+        ),
+        (
+            "no-when.md",
+            teammate_file(
+                "no-when",
+                "claude",
+                "disallowed_tools: [Agent]\nskill_links: {tdd: {class: gating}}\n",
+            ),
+        ),
+    ]);
+    let roster = load(dir.path());
+    assert_eq!(
+        problems_with(&roster, &["skill_links"]),
+        vec![
+            "agy-bare: skill_links 'audio-review' needs body_source, because antigravity loads no skills".to_string(),
+            "no-when: skill_links 'tdd' has no when predicate".to_string(),
+        ]
+    );
+}

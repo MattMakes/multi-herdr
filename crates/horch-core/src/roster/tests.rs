@@ -397,3 +397,83 @@ fn check_refuses_an_unknown_or_non_claude_system_prompt() {
         "{problems:#?}"
     );
 }
+
+fn with_skill_links(links: &str) -> String {
+    format!(
+        "---\nname: x\nbrief_description: X\nagent: claude\nmodel: opus\n\
+         skill_links:\n{links}---\nbody"
+    )
+}
+
+#[test]
+fn skill_links_parse_every_entry_field_and_predicate() {
+    use super::teammate::{LinkWhenPredicate, SkillLinkClass, SkillLinkSpec};
+    use super::Phase;
+    let text = with_skill_links(
+        "  tdd:\n    class: gating\n    when:\n      - always\n      \
+         - file_glob: \"*.rs\"\n      - ticket_keyword: regression\n      \
+         - phase: implementation\n      - event: claim\n    \
+         body_source: persona_body\n    note: the persona reads it\n  \
+         debug:\n    class: informational\n    when: [always]\n",
+    );
+    let t = parse_teammate("x", &text).unwrap();
+    let tdd = SkillLinkSpec {
+        class: Some(SkillLinkClass::Gating),
+        when: vec![
+            LinkWhenPredicate::Always,
+            LinkWhenPredicate::FileGlob("*.rs".into()),
+            LinkWhenPredicate::TicketKeyword("regression".into()),
+            LinkWhenPredicate::Phase(Phase::Implementation),
+            LinkWhenPredicate::Event("claim".into()),
+        ],
+        body_source: Some("persona_body".into()),
+        note: Some("the persona reads it".into()),
+    };
+    let debug = SkillLinkSpec {
+        class: Some(SkillLinkClass::Informational),
+        when: vec![LinkWhenPredicate::Always],
+        body_source: None,
+        note: None,
+    };
+    assert_eq!(
+        t.skill_links,
+        [("debug".to_string(), debug), ("tdd".to_string(), tdd)].into()
+    );
+}
+
+#[test]
+fn a_teammate_without_skill_links_has_none() {
+    let text = "---\nname: x\nbrief_description: X\nagent: claude\nmodel: opus\n---\nbody";
+    assert!(parse_teammate("x", text).unwrap().skill_links.is_empty());
+}
+
+#[test]
+fn skill_links_refuse_an_unknown_entry_key() {
+    let text = with_skill_links("  tdd:\n    when: [always]\n    reason: typo\n");
+    let message = format!("{:#}", parse_teammate("x", &text).unwrap_err());
+    assert!(message.contains("unknown field `reason`"), "{message}");
+}
+
+#[test]
+fn skill_links_refuse_an_unknown_class() {
+    let text = with_skill_links("  tdd:\n    class: blocking\n    when: [always]\n");
+    let message = format!("{:#}", parse_teammate("x", &text).unwrap_err());
+    assert!(message.contains("unknown variant `blocking`"), "{message}");
+}
+
+#[test]
+fn skill_links_refuse_an_unknown_predicate() {
+    let text = with_skill_links("  tdd:\n    when:\n      - weekday: monday\n");
+    let message = format!("{:#}", parse_teammate("x", &text).unwrap_err());
+    assert!(message.contains("unknown predicate `weekday`"), "{message}");
+}
+
+#[test]
+fn skill_links_refuse_a_predicate_with_two_keys() {
+    let text = with_skill_links("  tdd:\n    when:\n      - {event: claim, phase: plan}\n");
+    let message = format!("{:#}", parse_teammate("x", &text).unwrap_err());
+    assert!(
+        message.contains("a predicate has exactly 1 key, not [event, phase]"),
+        "{message}"
+    );
+}

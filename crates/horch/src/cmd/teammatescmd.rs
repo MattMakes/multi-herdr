@@ -330,6 +330,7 @@ mod tests {
             compact_at: Some(1),
             offer_when: vec![String::new()],
             skills_when: [(String::new(), vec![])].into(),
+            skill_links: [(String::new(), Default::default())].into(),
             requires: vec![horch_core::roster::Requirement::Xcode],
             ..Teammate::default()
         })

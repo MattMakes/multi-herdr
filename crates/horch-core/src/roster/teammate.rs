@@ -124,6 +124,8 @@ pub struct Teammate {
     pub offer_when: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub skills_when: BTreeMap<String, Vec<String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub skill_links: BTreeMap<String, SkillLinkSpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<Requirement>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -181,6 +183,7 @@ impl Default for Teammate {
             fallbacks: Vec::new(),
             offer_when: Vec::new(),
             skills_when: BTreeMap::new(),
+            skill_links: BTreeMap::new(),
             requires: Vec::new(),
             harness_defaults: Vec::new(),
             compact_window: None,
@@ -205,6 +208,87 @@ impl Teammate {
 pub struct OperatorSkills {
     pub dir: String,
     pub names: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillLinkClass {
+    Gating,
+    Informational,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "PredicateRepr", into = "PredicateRepr")]
+pub enum LinkWhenPredicate {
+    FileGlob(String),
+    TicketKeyword(String),
+    Phase(Phase),
+    Event(String),
+    Always,
+}
+
+const ALWAYS: &str = "always";
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum PredicateRepr {
+    Word(String),
+    Keyed(BTreeMap<String, String>),
+}
+
+impl TryFrom<PredicateRepr> for LinkWhenPredicate {
+    type Error = String;
+
+    fn try_from(repr: PredicateRepr) -> Result<Self, Self::Error> {
+        let known = "file_glob, ticket_keyword, phase, event, always";
+        let (key, value) = match repr {
+            PredicateRepr::Word(word) if word == ALWAYS => return Ok(LinkWhenPredicate::Always),
+            PredicateRepr::Word(word) => {
+                return Err(format!("unknown predicate `{word}` ({known})"))
+            }
+            PredicateRepr::Keyed(map) if map.len() == 1 => map.into_iter().next().unwrap(),
+            PredicateRepr::Keyed(map) => {
+                let keys: Vec<String> = map.into_keys().collect();
+                return Err(format!(
+                    "a predicate has exactly 1 key, not [{}]",
+                    keys.join(", ")
+                ));
+            }
+        };
+        match key.as_str() {
+            "file_glob" => Ok(LinkWhenPredicate::FileGlob(value)),
+            "ticket_keyword" => Ok(LinkWhenPredicate::TicketKeyword(value)),
+            "phase" => value.parse().map(LinkWhenPredicate::Phase),
+            "event" => Ok(LinkWhenPredicate::Event(value)),
+            _ => Err(format!("unknown predicate `{key}` ({known})")),
+        }
+    }
+}
+
+impl From<LinkWhenPredicate> for PredicateRepr {
+    fn from(predicate: LinkWhenPredicate) -> Self {
+        let (key, value) = match predicate {
+            LinkWhenPredicate::Always => return PredicateRepr::Word(ALWAYS.to_string()),
+            LinkWhenPredicate::FileGlob(v) => ("file_glob", v),
+            LinkWhenPredicate::TicketKeyword(v) => ("ticket_keyword", v),
+            LinkWhenPredicate::Phase(p) => ("phase", p.as_str().to_string()),
+            LinkWhenPredicate::Event(v) => ("event", v),
+        };
+        PredicateRepr::Keyed(BTreeMap::from([(key.to_string(), value)]))
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SkillLinkSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class: Option<SkillLinkClass>,
+    #[serde(default)]
+    pub when: Vec<LinkWhenPredicate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -442,6 +526,25 @@ pub(crate) mod testing {
             fallbacks: one("fallback"),
             offer_when: one("offer"),
             skills_when: map("when"),
+            skill_links: BTreeMap::from([(
+                format!("{tag}-link"),
+                SkillLinkSpec {
+                    class: Some(if on {
+                        SkillLinkClass::Gating
+                    } else {
+                        SkillLinkClass::Informational
+                    }),
+                    when: vec![
+                        LinkWhenPredicate::FileGlob(format!("{tag}-glob")),
+                        LinkWhenPredicate::TicketKeyword(format!("{tag}-keyword")),
+                        LinkWhenPredicate::Phase(Phase::Plan),
+                        LinkWhenPredicate::Event(format!("{tag}-event")),
+                        LinkWhenPredicate::Always,
+                    ],
+                    body_source: Some(format!("{tag}-body")),
+                    note: Some(format!("{tag} note")),
+                },
+            )]),
             requires: vec![if on {
                 Requirement::Xcode
             } else {
@@ -516,6 +619,7 @@ mod tests {
             fallbacks,
             offer_when,
             skills_when,
+            skill_links,
             requires,
             harness_defaults,
             compact_window,
@@ -575,6 +679,7 @@ mod tests {
             row!(fallbacks),
             row!(offer_when),
             row!(skills_when),
+            row!(skill_links),
             row!(requires),
             row!(harness_defaults),
             row!(compact_window),

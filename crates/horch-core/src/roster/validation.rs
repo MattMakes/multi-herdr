@@ -170,6 +170,7 @@ impl Roster {
         problems.extend(self.skill_catalog_rules(t));
         problems.extend(self.description_rules(t));
         problems.extend(self.skills_when_problems(t));
+        problems.extend(skill_links_rules(t));
         problems.extend(self.seat_rules(t));
         problems.extend(self.model_effort_rules(t));
         problems.extend(self.plugin_skill_rules(t));
@@ -1173,6 +1174,26 @@ fn below_floor(native: u64) -> Option<(u64, u64)> {
     let t_watch = threshold(BASE_THRESHOLD, Some(native));
     let h = headroom(native, t_watch);
     (h < HEADROOM_FLOOR).then_some((t_watch, h))
+}
+
+fn skill_links_rules(t: &Teammate) -> Vec<String> {
+    let who = &t.name;
+    let no_skills = t.agent.capabilities().skill_exposure == crate::harness::SkillExposure::None;
+    let mut problems = Vec::new();
+    for (skill, link) in &t.skill_links {
+        if link.when.is_empty() {
+            problems.push(format!(
+                "{who}: skill_links '{skill}' has no when predicate"
+            ));
+        }
+        if no_skills && link.body_source.is_none() {
+            problems.push(format!(
+                "{who}: skill_links '{skill}' needs body_source, because {} loads no skills",
+                t.agent
+            ));
+        }
+    }
+    problems
 }
 
 fn skills_when_pattern_problems(
