@@ -535,14 +535,19 @@ const EXEMPT_FILES: &[&str] = &[
 
 #[test]
 fn skills_bundled_text_only() {
-    for (path, _) in BUNDLED_SKILL_FILES {
-        let Some((id, _)) = path.split_once('/') else {
+    for (path, bytes) in BUNDLED_SKILL_FILES {
+        let Some((id, rel)) = path.split_once('/') else {
             continue;
         };
         if EXEMPT_FROM_TEXT_ONLY.contains(&id) || EXEMPT_FILES.contains(path) {
             continue;
         }
-        assert!(path.ends_with(".md") || path.ends_with(".txt"), "{path}");
+        let graph_yaml = is_graph_path(rel) && path.ends_with(".yaml");
+        assert!(
+            path.ends_with(".md") || path.ends_with(".txt") || graph_yaml,
+            "{path}"
+        );
+        assert!(std::str::from_utf8(bytes).is_ok(), "{path} is not UTF-8");
     }
 }
 
