@@ -925,28 +925,29 @@ Answers: *What is the fleet doing and what does it cost right now?*
 #### View 2: Pools
 Answers: *How close is each limit, when does it run out, and what overrides are active?*
 
-- **State legend** (`.lineup.meta`): badges for `ok`, `tight`, `exhausted`, `cooling`, `broken`, `unknown`.
+- **Closest limits** card (sortable table `pool-summary`, before the pool cards, filtered by global filters): 1 row per pool. Columns: `Pool` (a button that scrolls to the pool card and focuses it), `State` (badge), `Worst window` (the highest `Used` of the pool's windows), `Pace` and `Until reset` of that window. A pool without windows shows `—` in the last 3 columns.
 - **1 card per pool** (filtered by global filters):
-  - Header: `<pool name>` + effective state badge + action buttons: `Set usage`, `Clear override` (disabled when no override active), `Mark exhausted`.
+  - Header: `<pool name>` + effective state badge as a pill (`.pool-card h2 .state`) + action buttons: `Set usage`, `Clear override` (disabled when no override active), `Mark exhausted`.
   - Active manual override banner when overridden: `manual` badge + hold (`until next probe` / `pinned`) + `set_at` + operator `note` (or forced state note).
-  - **Window grid (`.two-up`)**: 1 `.pool-window` card per window (all unscoped windows like `5h`, `7d` AND all model-scoped windows like `7d · fable`):
-    - Header: `<window label> window`, `Probe <probe_used>%` + `manual` badge when overridden (or `Manual window` when created on a keyless pool).
-    - 4-tile `.stats`: `Used` (`%`), `Pace` (`N.NN×`, tooltip: used share / elapsed share), `Headroom / hour` (`N.NN%`), `Until reset` (`Xd Yh` / `Xh Ym`).
+  - **Window grid (`.two-up`)**: 1 `.pool-window` card per active window (unscoped windows like `5h`, `7d` and model-scoped windows like `7d · fable`), sorted by `Used`, high to low. A window is idle when it has no reset time and no usage. The idle windows fold into 1 note under the grid: `No usage and no reset time: <window label>, ...`.
+    - Header: `<window label> window`, `Resets <Mon D HH:MMZ>`. A manual window shows `Probe <probe_used>% · Resets <...>` (or `Manual window · Resets <...>` when created on a keyless pool) + `manual` badge.
+    - 4-tile `.stats`: `Used` (`%`), `Pace` (`N.NN×`, tooltip: used share / elapsed share), `Headroom / hour` (`N.NN%`), `Until reset` (`Xd Yh` / `Xh Ym`). The first label aligns with the window heading.
     - **Burn-down SVG chart** (backed by `/api/quota/history?pool=<p>&window=<w>`):
       - `Actual` solid accent line (plotted from real `quota-history` points across the current window `[window_start, now]`; falls back to single current reading point if history just started).
       - `Ideal` dashed muted linear reference line (`0%` at window start -> `100%` at reset).
       - `Forecast` dashed tight-colored line extending from `Now` at current pace to `Reset` (clamped at 100%).
       - `Manual override` green step segment (`--ok`, stroke-width 3) whenever a `source: "manual"` entry exists in the window, with hover tooltip `Manual override · <before>% -> <after>%`.
       - Vertical cooling-colored reset guide at `Reset`.
-    - Legend row: `Actual`, `Ideal`, `Forecast`, `Resets <Day HH:MMZ>`.
-  - Windowless pools (`opencode-zen`, `local`): display `No quota signal · <note/error>` (e.g. `* public work only`, `cooling until <time>`, or `pi --version exited 1`), unless a manual window was added via `Set usage`.
-  - **Top teammates by spend**: Top 5 teammates consuming this pool in the selected range (`/api/breakdown?by=teammate&filter=pool:<p>`), each a clickable button opening the Teammate detail drawer.
+      - The chart fits its box at every width (`.chart-scroll.fit`); it does not scroll sideways.
+  - 1 legend row per pool card, after the window grid (`.burn-legend`): a 16×2 line sample and the name for `Actual` (solid accent), `Ideal` (dashed muted), `Forecast` (dashed tight) and `Reset` (dotted cooling).
+  - Windowless pools (`opencode-zen`, `local`): display `No quota signal · <note/error>` (e.g. `* public work only`, `cooling until <time>`, or `pi --version exited 1`), unless a manual window was added via `Set usage`. A note that starts with `no signal` is written once: `No quota signal (<reason>)`.
+  - **Top teammates by spend**: Top 5 teammates consuming this pool in the selected range (`/api/breakdown?by=teammate&filter=pool:<p>`), each a clickable button opening the Teammate detail drawer. It comes after the windows. In a card with no active window, it comes before the idle or no-signal note.
 - **Override and refusal history** card:
   - Combined reverse-chronological table (limit 30, sortable) of manual quota history entries (`source == "manual"` from `/api/quota/history`) and refused invocations (`outcome == "refused"` from `/api/invocations?mode=rows&filter=outcome:refused`):
     Columns: `Time (UTC)`, `Pool`, `Action` (`Set usage` / `Mark exhausted` / `Clear override` / `Refused`), `Note`. Clicking a row cross-filters by `pool`.
 - **Set usage modal (`<dialog id="override">`)**:
   - Opened by `Set usage` button on a pool card.
-  - For each existing window of the pool: synchronized range slider (`0..100`) and numeric input (`0..100`, step `0.5` or `1`) initialized to current effective `%`.
+  - For each existing window of the pool: synchronized range slider (`0..100`, label `<window label> window used (%)`) and numeric input (`0..100`, step `0.5` or `1`, no visible label, `aria-label` `<window label> window percent`) initialized to current effective `%`. The 2 inputs share 1 centre line.
   - For windowless pools (e.g. `opencode-zen`): includes an optional `Window` selector (`5h`, `7d`, `custom`) + slider/number input so the operator can create a manual window.
   - `Reset time (UTC)` (`datetime-local`, optional — blank keeps probe reset time).
   - `Duration` select: `until next probe` (`until_probe`, default) or `pinned` (`pinned`).
@@ -988,17 +989,16 @@ Answers: *What did each pane do across the day and across all records?*
 #### View 5: Explore
 Answers: *Ad-hoc questions the fixed views do not answer.*
 
-- **Pivot builder** card:
+- **1 pivot card** (`.pivot-card`). Its toolbar row (`.pivot-toolbar`) holds the selects and `Export CSV` on the left (`.pivot-controls`, aligned to the bottom of the selects) and the plot toggle on the right. A note `<Metric> by <Rows> and <Columns> · UTC` and the result follow directly under it.
   - Controls:
     - `Metric`: `Cost`, `Tokens`, `Fresh`, `Cache read`, `Output`, `Events`, `Invocations`.
     - `Rows`: event dimensions (`teammate`, `via`, `phase`, `agent`, `model`, `effort`, `project`, `plan`, `run`, `kind`, `pool`, `role`) or invocation dimensions (`requested`, `ran_as`, `outcome`, `by`, `mode`, `project`, `run`, `pool`, `pool_state`, `teammate`, `agent`, `model`, `phase`).
     - `Columns`: `Time bucket` plus all dimensions valid for the selected metric.
     - `Time bucket`: `All`, `5m`, `Hour` (`1h`), `Day` (`1d`), `Week` (`1w`).
     - `Export CSV` button: downloads a real RFC 4180 `.csv` file (`horch-telemetry-<metric>-<rows>-<cols>.csv`) via `Blob` + object URL and shows a confirmation toast with row count and byte size.
-- **Results** card:
-  - Plot mode toggle buttons: `Table`, `Stacked bars`, `Lines`, `Heat map`.
+  - Plot mode toggle (`.segmented`, 1 joined control; a 2×2 grid at `<= 540px`): `Table`, `Stacked bars`, `Lines`, `Heat map`. `Lines` is disabled (title `Lines need Columns = Time bucket`) unless `Columns == Time bucket` with a bucket other than `All`; a `plot=lines` URL then falls back to `Stacked bars`.
   - Backed by `/api/series` (when `Columns == Time bucket`) or `/api/breakdown` / `/api/invocations?mode=breakdown` (2-key pivot).
-  - Table includes a `Total` rightmost column, sortable headers, and `*` unpriced markers.
+  - Table column order: the row label (clipped to 12ch, full name in the tooltip), `Total`, `Cost share` (cost metric only), then the value columns. A value cell of 0 with no unpriced events shows `—`; the CSV keeps `0` and its own column order (row label, values, `Total`). Sortable headers and `*` unpriced markers.
   - Clicking rows/bars/cells/legend items cross-filters the global filter bar.
   - All pivot controls are persisted in the URL query string.
 
@@ -1074,8 +1074,8 @@ Every field and interaction implemented in `crates/horch/src/cmd/telemetry/view.
 | `mod.rs:pool_table` | `5h` unscoped window `%` | Pools view `5h window` card + Overview gauge (when primary/worst) |
 | `mod.rs:pool_table` | `7d` unscoped window `%` | Overview `Usage pools` gauge + Pools view `7d window` card |
 | `mod.rs:pool_table` | `scoped` (model-scoped window e.g. `fable 3%`) | Pools view dedicated window card (`7d · fable`) + Overview gauge tooltip/subtitle |
-| `mod.rs:pool_table` | `state` (`ok`, `ok*`, `TIGHT`, `EXHAUSTED`, `COOLING`, `BROKEN`, `UNKNOWN`) + semantic color | Overview `Usage pools` badge + Pools view pool header badge + state legend |
-| `mod.rs:pool_table` | `resets` (short UTC time / `cooling_until`) | Pools view window `Until reset` stat & `Resets <time>` legend + Overview gauge subtitle |
+| `mod.rs:pool_table` | `state` (`ok`, `ok*`, `TIGHT`, `EXHAUSTED`, `COOLING`, `BROKEN`, `UNKNOWN`) + semantic color | Overview `Usage pools` badge + Pools view pool header badge + `Closest limits` state column |
+| `mod.rs:pool_table` | `resets` (short UTC time / `cooling_until`) | Pools view window `Until reset` stat & `Resets <time>` window header + Overview gauge subtitle |
 | `mod.rs:pool_table` | `headroom/h` (min unscoped headroom/h `%`) | Pools view window `Headroom / hour` stat |
 | `mod.rs:zen_row` | `no signal` / `* public work only` note | Overview `Usage pools` card note + Pools view card note |
 | `mod.rs:no_window_row` | Windowless pool `error` / `reason` / `no reading` | Overview `Usage pools` card note + Pools view card note |

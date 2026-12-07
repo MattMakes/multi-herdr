@@ -560,7 +560,8 @@ const byLeft = (a, b) => a.box.left - b.box.left;
 const labelEntry = node => ({ node, box: boxOf(node) });
 const rowKey = node => node.getAttribute('y');
 
-const minWidthOf = chart => inScroller(chart) ? `${minChartWidth(viewWidth(chart))}px` : '';
+const fitsBox = chart => Boolean(chart.parentElement?.classList.contains('fit'));
+const minWidthOf = chart => inScroller(chart) && !fitsBox(chart) ? `${minChartWidth(viewWidth(chart))}px` : '';
 
 function setMinWidth(chart) {
   chart.style.minWidth = minWidthOf(chart);
@@ -580,7 +581,8 @@ const labelRows = labels => [...labels.reduce(addToRow, new Map()).values()];
 
 const chartLabels = chart => [...chart.querySelectorAll('text')];
 const showLabels = chart => chartLabels(chart).forEach(showLabel);
-const thinLabels = chart => labelRows(chartLabels(chart)).forEach(thinRow);
+const isFlat = node => !node.hasAttribute('transform');
+const thinLabels = chart => labelRows(chartLabels(chart).filter(isFlat)).forEach(thinRow);
 
 const MIN_SHARE = 0.5;
 const insideShare = edge => node => Math.max(MIN_SHARE, Math.min(1, (boxOf(node).right - edge) / Math.max(1, boxOf(node).width)));

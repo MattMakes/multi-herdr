@@ -198,8 +198,22 @@ tr.dim { color: var(--muted) }
 .kv dd { margin: 0; font-family: var(--mono); font-size: var(--sm); font-weight: 600; text-align: right; overflow-wrap: anywhere }
 
 .pool-window { min-width: 0; padding-top: var(--s4); border-top: 1px solid var(--rule) }
-.pool-window .stats { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+.pool-window .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); padding-block: var(--s2) }
+.pool-window .stat:first-child { padding-inline-start: 0 }
 .pool-window .stat strong { font-size: var(--lg) }
+.pool-card h2 { display: flex; align-items: center; gap: var(--s2) }
+.pool-card h2 .state { padding: 0 var(--s2); border: 1px solid currentColor; border-radius: var(--pill); line-height: 1.6 }
+.pool-card:focus-visible { outline-offset: 4px }
+.burn-legend .legend-line { display: inline-block; margin-right: var(--s1); vertical-align: middle; overflow: visible }
+.chart.calendar { max-width: 720px }
+.pivot-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: var(--s3) }
+.pivot-controls { align-items: end }
+.pivot-note { margin-block: var(--s4) }
+.segmented { display: inline-grid; grid-auto-flow: column; gap: 0 }
+.segmented button { border-radius: 0; white-space: nowrap }
+.segmented button + button { margin-inline-start: -1px }
+.segmented button:first-child { border-radius: var(--radius) 0 0 var(--radius) }
+.segmented button:last-child { border-radius: 0 var(--radius) var(--radius) 0 }
 .override-banner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-bottom: var(--s4); padding: var(--s3) var(--s4); border: 1px solid var(--ok); border-radius: var(--radius); background: var(--control); font-size: var(--sm) }
 .override-banner .badge { border-color: var(--ok); color: var(--ok) }
 .override-banner p { color: var(--muted); overflow-wrap: anywhere }
@@ -268,6 +282,7 @@ dialog::backdrop { background: var(--overlay) }
   .table-scroll:not(.drawer-tables *) tbody tr:hover td:first-child { background: var(--control) }
   .stats { grid-template-columns: repeat(3, minmax(0, 1fr)) }
   .stat:nth-child(4) { border: 0 }
+  .pool-window .stat:nth-child(4) { border-inline-start: 1px solid var(--rule) }
   .shell, main { padding-inline: var(--s4) }
 }
 
@@ -290,6 +305,15 @@ dialog::backdrop { background: var(--overlay) }
   .filters select, .filters #range { width: 100%; min-width: 0 }
   .chips { grid-column: 1 / -1 }
   .chart-scroll svg { min-width: 540px }
+  .chart-scroll.fit { overflow: visible }
+  .chart-scroll.fit svg { min-width: 0 }
+  .pool-window .stat:nth-child(odd) { padding-inline-start: 0 }
+  .segmented { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100% }
+  .segmented button, .segmented button:first-child, .segmented button:last-child { border-radius: 0; margin: 0 }
+  .segmented button:nth-child(1) { border-start-start-radius: var(--radius) }
+  .segmented button:nth-child(2) { border-start-end-radius: var(--radius) }
+  .segmented button:nth-child(3) { border-end-start-radius: var(--radius) }
+  .segmented button:nth-child(4) { border-end-end-radius: var(--radius) }
   .legend button, th button, .text-button, .top-plan, #toast button { min-height: var(--target) }
   table:has(td .text-button) td { height: calc(var(--target) + 2 * var(--s2)) }
   #drawer { padding: var(--s4); border-radius: 0 }

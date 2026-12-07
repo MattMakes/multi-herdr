@@ -5,7 +5,6 @@ import { badge, rowFilter, table } from '../tables.js';
 
 const MINUTE = 60000;
 const HOUR = 60 * MINUTE;
-const STATES = ['ok', 'tight', 'exhausted', 'cooling', 'broken', 'unknown'];
 const HOLDS = [['until_probe', 'until next probe'], ['pinned', 'pinned']];
 const HOLD_TEXT = Object.fromEntries(HOLDS);
 const KEYLESS_WINDOWS = [['5h', '5h'], ['7d', '7d'], ['custom', 'Custom']];
@@ -75,7 +74,8 @@ const minuteName = name => MINUTE_NAME.test(name) ? unitName(Number(name.match(M
 const nameOf = window => minuteName(String(window.name));
 const windowLabel = window => window.scope_model ? `${nameOf(window)} · ${window.scope_model}` : nameOf(window);
 const probeText = window => Number.isFinite(window.probe_used) ? `Probe ${percent(window.probe_used)}` : 'Manual window';
-const probeMeta = window => window.manual ? `${esc(probeText(window))} ${MANUAL_BADGE}` : esc(`Probe ${percent(window.used)}`);
+const resetMeta = window => `Resets ${resetText(window)}`;
+const probeMeta = window => window.manual ? `${esc(`${probeText(window)} · ${resetMeta(window)}`)} ${MANUAL_BADGE}` : esc(resetMeta(window));
 
 const stat = ([name, value, tip]) => `<div class="stat"${tip ? ` ${tipAttrs(tip)}` : ''}><small>${esc(name)}</small><strong>${esc(value)}</strong></div>`;
 
@@ -90,20 +90,37 @@ function windowStats(window, now) {
   return `<div class="stats">${stats.map(stat).join('')}</div>`;
 }
 
-const LEGEND = [['accent', 'Actual'], ['muted', 'Ideal'], ['tight', 'Forecast']];
-const legendItem = ([color, name]) => `<span><i class="swatch swatch-${color}"></i>${name}</span>`;
-const windowLegend = window => `<div class="lineup note">${LEGEND.map(legendItem).join('')}<span>Resets ${esc(resetText(window))}</span></div>`;
+const LEGEND = [
+  ['accent', 'Actual', ''], ['muted', 'Ideal', ' stroke-dasharray="4 3"'],
+  ['tight', 'Forecast', ' stroke-dasharray="4 3"'], ['cooling', 'Reset', ' stroke-dasharray="2 3"']
+];
+const lineSample = (color, dash) =>
+  `<svg class="legend-line swatch-${color}" width="16" height="2" viewBox="0 0 16 2" aria-hidden="true"><line x1="0" y1="1" x2="16" y2="1" stroke="currentColor" stroke-width="2"${dash}/></svg>`;
+const legendItem = ([color, name, dash]) => `<span>${lineSample(color, dash)}${name}</span>`;
+const poolLegend = () => `<div class="lineup note burn-legend">${LEGEND.map(legendItem).join('')}</div>`;
 const windowHead = window => `<div class="section-head"><h3>${esc(windowLabel(window))} window</h3><span class="meta">${probeMeta(window)}</span></div>`;
 const burnOf = (window, { pool, data }) => burnChart({ pool, window, label: nameOf(window), entries: data.history?.entries ?? [], now: data.now });
 
 const windowCard = (window, i, context) =>
-  `<article class="pool-window">${windowHead(window)}${windowStats(window, context.data.now)}${burnOf(window, context)}${windowLegend(window)}</article>`;
+  `<article class="pool-window">${windowHead(window)}${windowStats(window, context.data.now)}${burnOf(window, context)}</article>`;
 
 const coolingText = reading => reading.cooling_until ? `cooling until ${dateTime(reading.cooling_until)} UTC` : '';
 const signalNote = reading => reading.reason || reading.error || coolingText(reading) || 'no reading';
-const noSignal = reading => `<p class="note">No quota signal · ${esc(signalNote(reading))}</p>`;
-const windowGrid = (pool, reading, data) => `<div class="two-up">${each(windowsOf(reading), windowCard, { pool, data })}</div>`;
-const windowsBlock = (pool, reading, data) => windowsOf(reading).length ? windowGrid(pool, reading, data) : noSignal(reading);
+const NO_SIGNAL = /^no signal/i;
+const signalText = note => NO_SIGNAL.test(note) ? note.replace(NO_SIGNAL, 'No quota signal') : `No quota signal · ${note}`;
+const noSignal = reading => `<p class="note">${esc(signalText(signalNote(reading)))}</p>`;
+
+const isIdle = window => !Number.isFinite(resetTime(window)) && !(window.used > 0);
+const isActive = window => !isIdle(window);
+const byUsed = now => (a, b) => usedAt(b, now) - usedAt(a, now);
+const activeWindows = (reading, now) => windowsOf(reading).filter(isActive).toSorted(byUsed(now));
+const idleNote = reading => {
+  const idle = windowsOf(reading).filter(isIdle).map(windowLabel);
+  return idle.length ? `<p class="note">No usage and no reset time: ${esc(idle.join(', '))}</p>` : '';
+};
+const windowGrid = (active, pool, data) => `<div class="two-up">${each(active, windowCard, { pool, data })}</div>${poolLegend()}`;
+const activeBlock = (active, pool, data) => active.length ? windowGrid(active, pool, data) : '';
+const signalBlock = reading => windowsOf(reading).length ? idleNote(reading) : noSignal(reading);
 
 const holdText = hold => HOLD_TEXT[hold] ?? String(hold ?? '');
 const overrideText = (what, hold, at) => `${what} · ${holdText(hold)} · set ${dateTime(at)} UTC`;
@@ -130,11 +147,21 @@ const teammateButton = roster => cell =>
 const teammateList = (cells, roster) => cells.length ? `<div class="lineup">${cells.map(teammateButton(roster)).join('')}</div>` : emptyState('No spend in this selection.');
 const topTeammates = (pool, { data, roster }) => `<div><h3>Top teammates by spend</h3>${teammateList(topCells(data.spend, pool), roster)}</div>`;
 
+const bannerBlock = notes => notes.length ? `<div>${notes.join('')}</div>` : '';
+
+function cardParts(pool, reading, context) {
+  const active = activeWindows(reading, context.data.now);
+  const teammates = topTeammates(pool, context);
+  return active.length ? [activeBlock(active, pool, context.data), signalBlock(reading), teammates] : [teammates, signalBlock(reading)];
+}
+
+const cardId = i => `pool-card-${i}`;
+
 function poolCard([pool, reading], i, context) {
   const notes = banners(reading);
   const head = `<div class="section-head"><h2>${esc(pool)} ${badge(reading.state)}</h2>${controls(pool, notes.length > 0)}</div>`;
-  const body = `<div class="stack">${notes.length ? `<div>${notes.join('')}</div>` : ''}${windowsBlock(pool, reading, context.data)}${topTeammates(pool, context)}</div>`;
-  return `<section class="card pool-card" data-pool="${esc(pool)}">${head}${body}</section>`;
+  const body = `<div class="stack">${bannerBlock(notes)}${cardParts(pool, reading, context).join('')}</div>`;
+  return `<section class="card pool-card" data-pool="${esc(pool)}" id="${cardId(i)}" tabindex="-1">${head}${body}</section>`;
 }
 
 const poolCards = (list, context) => list.length ? each(list, poolCard, context) : emptyState('No pool readings in this selection.');
@@ -165,20 +192,43 @@ const historyOptions = ctx => ({ sort: ctx.state.sorts?.['quota-history'], limit
 const historyTable = (data, ctx) => table('quota-history', HISTORY_COLUMNS, historyRows(data, poolFilter(ctx.state)), historyOptions(ctx));
 
 const section = (name, content) => `<section class="card"><div class="section-head"><h2>${esc(name)}</h2></div>${content}</section>`;
-const stateLegend = () => `<div class="lineup meta" aria-label="Pool states">${STATES.map(badge).join('')}</div>`;
 const HEAD = { title: 'Usage pools', intro: 'Compare consumption with the reset schedule and adjust probe readings.' };
 const heading = (ctx, now) => pageHeading(HEAD.title, HEAD.intro, rangeLabel(timeWindow(ctx.state, now)));
 
+const worstWindow = (reading, now) => windowsOf(reading).toSorted(byUsed(now))[0] ?? null;
+const worstLeft = (worst, now) => worst ? hoursLeft(worst, now) : NaN;
+
+function summaryRow([pool, reading], i, now) {
+  const worst = worstWindow(reading, now);
+  const left = worstLeft(worst, now);
+  return { pool, state: reading.state, target: cardId(i), used: worst ? usedAt(worst, now) : null, pace: worst ? paceOf(worst, now, left) : null, left };
+}
+
+const leftValue = row => Number.isFinite(row.left) ? row.left : null;
+const jumpButton = (value, row) => `<button class="text-button" data-action="jump" data-target="${row.target}" aria-label="Go to pool ${esc(value)}">${esc(value)}</button>`;
+const SUMMARY_COLUMNS = [
+  { label: 'Pool', value: row => row.pool, html: jumpButton },
+  { label: 'State', value: row => row.state ?? 'unknown', html: value => badge(value) },
+  { label: 'Worst window', value: row => row.used, format: percent },
+  { label: 'Pace', value: row => row.pace, format: paceText },
+  { label: 'Until reset', value: leftValue, format: value => Number.isFinite(value) ? untilText(value) : '—' }
+];
+
+const summaryRows = (list, now) => list.map((entry, i) => summaryRow(entry, i, now));
+const summaryOptions = ctx => ({ sort: ctx.state.sorts?.['pool-summary'] });
+const summaryTable = (list, data, ctx) => list.length ? section('Closest limits', table('pool-summary', SUMMARY_COLUMNS, summaryRows(list, data.now), summaryOptions(ctx))) : '';
+
 function render(data, ctx) {
-  const cards = poolCards(selectedPools(ctx), { data, roster: rosterOf(ctx) });
-  return `${heading(ctx, data.now)}<div class="stack">${stateLegend()}${cards}${section('Override and refusal history', historyTable(data, ctx))}</div>`;
+  const list = selectedPools(ctx);
+  const cards = poolCards(list, { data, roster: rosterOf(ctx) });
+  return `${heading(ctx, data.now)}<div class="stack">${summaryTable(list, data, ctx)}${cards}${section('Override and refusal history', historyTable(data, ctx))}</div>`;
 }
 
 const percentValue = used => Number.isFinite(used) ? Math.round(used * 1000) / 10 : 0;
 const pairAttrs = (i, value) => `min="0" max="100" step="0.5" data-action="sync" data-pair="${i}" value="${value}"`;
 const sliderInput = (label, i, value) => `<label>${esc(label)} used (%)<input type="range" name="slider-${i}" ${pairAttrs(i, value)}></label>`;
 const numberInput = (label, i, value) =>
-  `<label>Percent<input type="number" name="used-${i}" required aria-label="${esc(label)} percent" ${pairAttrs(i, value)}></label>`;
+  `<label><input type="number" name="used-${i}" required aria-label="${esc(label)} percent" ${pairAttrs(i, value)}></label>`;
 const pairFields = (label, i, value) => `<div class="window-fields">${sliderInput(label, i, value)}${numberInput(label, i, value)}</div>`;
 const hiddenInput = (name, value) => `<input type="hidden" name="${name}" value="${esc(value ?? '')}">`;
 const windowFields = (window, i) =>
@@ -270,6 +320,12 @@ function reloadOnChange(ctx, key) {
 
 const live = ctx => poolsKey(ctx) !== seen.key && reloadOnChange(ctx, poolsKey(ctx));
 
-const actions = { setUsage, sync, save, markExhausted, clearOverride };
+function jump(element) {
+  const card = element.ownerDocument.getElementById(element.dataset.target);
+  card?.scrollIntoView({ block: 'start' });
+  card?.focus({ preventScroll: true });
+}
+
+const actions = { setUsage, sync, save, markExhausted, clearOverride, jump };
 
 export default { ...HEAD, load, render, actions, live };
