@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+from functools import partial
+from itertools import islice
 from typing import NamedTuple
 
 Token = tuple[str, str, int, int]
@@ -11,11 +13,63 @@ JOINED_OPS = ("::", "&&", "||")
 JS_KEYWORDS = frozenset(("return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw",
                          "instanceof", "yield", "await"))
 HEREDOC_END = "(?![\\w])"
+PHP_OPEN = re.compile(r"<\?(?:php\b|=)?")
+NO_TOKEN = ("o", "", 0, 0)
 
 
 class Scan(NamedTuple):
     imports: tuple[tuple[str, str], ...]
     package: str | None
+
+
+class Quote(NamedTuple):
+    close: str
+    escapes: bool = True
+    multiline: bool = False
+    doubled: bool = False
+
+
+def _next_line(t: str, k: int) -> int:
+    eol = t.find("\n", k)
+    return len(t) if eol < 0 else eol + 1
+
+
+def _heredoc_stop(t: str, j: int, end: re.Pattern) -> tuple[int, int]:
+    k = j
+    while k < len(t):
+        m = end.match(t, k)
+        if m:
+            return k, m.end()
+        k = _next_line(t, k)
+    return len(t), len(t)
+
+
+def _escaped(t: str, start: int, k: int) -> bool:
+    n = 0
+    while k - n - 1 >= start and t[k - n - 1] == "\\":
+        n += 1
+    return n % 2 == 1
+
+
+def _escaped_stop(t: str, j: int, close: str) -> int:
+    k = t.find(close, j)
+    while k >= 0 and _escaped(t, j, k):
+        k = t.find(close, k + 1)
+    return len(t) if k < 0 else k
+
+
+def _raw_stop(t: str, j: int, quote: Quote) -> int:
+    width = len(quote.close)
+    k = t.find(quote.close, j)
+    while quote.doubled and k >= 0 and t.startswith(quote.close, k + width):
+        k = t.find(quote.close, k + 2 * width)
+    return len(t) if k < 0 else k
+
+
+def _scan_until(t: str, j: int, stop: str, step) -> int:
+    while j < len(t) and t[j] != stop:
+        j = step(j)
+    return min(j, len(t))
 
 
 class _Lexer:
@@ -27,44 +81,43 @@ class _Lexer:
         self.pending: list[tuple[str, bool]] = []
 
     def run(self, i: int) -> list[Token]:
-        n = len(self.text)
-        while i < n:
+        while i < len(self.text):
             i = self.step(i)
         return self.out
 
     def step(self, i: int) -> int:
+        end = self.by_rule(i)
+        return self.plain(i) if end is None else end
+
+    def by_rule(self, i: int) -> int | None:
         for rx, handler in self.rules.get(self.text[i], ()):
             m = rx.match(self.text, i)
-            if m:
-                end = handler(self, m)
-                if end is not None:
-                    return end
-        return self.plain(i)
+            end = handler(self, m) if m else None
+            if end is not None:
+                return end
+        return None
 
     def plain(self, i: int) -> int:
-        t = self.text
-        c = t[i]
+        c = self.text[i]
         if c == "\n":
             return self.newline(i)
         if c.isspace():
             return i + 1
-        if c == "\\" and t.startswith("\n", i + 1):
-            return i + 2
-        m = self.word.match(t, i)
+        return i + 2 if self.text.startswith("\\\n", i) else self.token(i)
+
+    def token(self, i: int) -> int:
+        m = self.word.match(self.text, i)
         if m:
             return self.emit("w", m.group(), i, m.end())
-        if t[i:i + 2] in JOINED_OPS:
-            return self.emit("o", t[i:i + 2], i, i + 2)
-        return self.emit("o", c, i, i + 1)
+        size = 2 if self.text[i:i + 2] in JOINED_OPS else 1
+        return self.emit("o", self.text[i:i + size], i, i + size)
 
     def emit(self, kind: str, value: str, start: int, end: int) -> int:
         self.out.append((kind, value, start, end))
         return end
 
     def after_value(self) -> bool:
-        if not self.out:
-            return False
-        kind, value = self.out[-1][:2]
+        kind, value = (self.out[-1] if self.out else NO_TOKEN)[:2]
         if kind == "w":
             return value not in JS_KEYWORDS
         return kind == "s" or value in (")", "]")
@@ -78,66 +131,55 @@ class _Lexer:
         return j
 
     def heredoc_body(self, j: int, word: str, indented: bool) -> int:
-        end = re.compile(("[ \\t]*" if indented else "") + re.escape(word) + HEREDOC_END, re.M)
-        t = self.text
-        k = j
-        while k < len(t):
-            m = end.match(t, k)
-            if m:
-                self.emit("s", t[j:k], j, k)
-                return m.end()
-            eol = t.find("\n", k)
-            k = len(t) if eol < 0 else eol + 1
-        return self.emit("s", t[j:], j, len(t))
+        end = re.compile(("[ \\t]*" if indented else "") + re.escape(word) + HEREDOC_END)
+        stop, after = _heredoc_stop(self.text, j, end)
+        self.emit("s", self.text[j:stop], j, stop)
+        return after
 
-    def find_close(self, j: int, close: str, escapes: bool, multiline: bool, doubled: bool) -> tuple[int, int]:
+    def find_close(self, j: int, quote: Quote) -> tuple[int, int]:
         t = self.text
-        n = len(t)
-        while j < n:
-            c = t[j]
-            if c == "\\" and escapes:
-                j += 2
-            elif t.startswith(close, j):
-                if doubled and t.startswith(close, j + len(close)):
-                    j += 2 * len(close)
-                    continue
-                return j, j + len(close)
-            elif c == "\n" and not multiline:
-                return j, j
-            else:
-                j += 1
-        return n, n
+        stop = _escaped_stop(t, j, quote.close) if quote.escapes else _raw_stop(t, j, quote)
+        newline = -1 if quote.multiline else t.find("\n", j, stop)
+        if newline >= 0:
+            return newline, newline
+        return stop, min(stop + len(quote.close), len(t))
 
-    def quoted(self, start: int, j: int, close: str, escapes: bool, multiline: bool, doubled: bool = False) -> int:
-        stop, end = self.find_close(j, close, escapes, multiline, doubled)
+    def quoted(self, start: int, j: int, quote: Quote) -> int:
+        stop, end = self.find_close(j, quote)
         return self.emit("s", self.text[j:stop], start, end)
 
-    def block_end(self, j: int, opener: str, close: str, nests: bool) -> int:
-        t = self.text
+    def delimited(self, start: int, j: int, stop: int) -> int:
+        return self.emit("s", self.text[j:stop], start, min(stop + 1, len(self.text)))
+
+    def block_end(self, j: int, close: str) -> int:
+        k = self.text.find(close, j)
+        return len(self.text) if k < 0 else k + len(close)
+
+    def nest_step(self, j: int, opener: str, close: str) -> tuple[int, int]:
+        k = self.text.find(close, j)
+        if k < 0:
+            return len(self.text), 0
+        o = self.text.find(opener, j, k)
+        return (o + len(opener), 1) if o >= 0 else (k + len(close), -1)
+
+    def nested_end(self, j: int, opener: str, close: str) -> int:
         depth = 1
-        while depth:
-            k = t.find(close, j)
-            if k < 0:
-                return len(t)
-            o = t.find(opener, j) if nests else -1
-            if 0 <= o < k:
-                depth += 1
-                j = o + len(opener)
-            else:
-                depth -= 1
-                j = k + len(close)
+        while depth and j < len(self.text):
+            j, change = self.nest_step(j, opener, close)
+            depth += change
         return j
 
+    def brace_step(self, j: int) -> tuple[int, int]:
+        c = self.text[j]
+        if c in "'\"`":
+            return self.find_close(j + 1, Quote(c, True, c == "`"))[1], 0
+        return j + 1, (c == "{") - (c == "}")
+
     def skip_braces(self, j: int) -> int:
-        t = self.text
         depth = 1
-        while j < len(t) and depth:
-            c = t[j]
-            if c in "'\"`":
-                j = self.find_close(j + 1, c, True, c == "`", False)[1]
-                continue
-            depth += (c == "{") - (c == "}")
-            j += 1
+        while j < len(self.text) and depth:
+            j, change = self.brace_step(j)
+            depth += change
         return j
 
 
@@ -146,34 +188,38 @@ def _line_comment(lexer: _Lexer, m: re.Match) -> int:
     return len(lexer.text) if k < 0 else k
 
 
-def _block(close: str, nests: bool = False):
+def _block(close: str):
     def handler(lexer: _Lexer, m: re.Match) -> int:
-        return lexer.block_end(m.end(), m.group(), close, nests)
+        return lexer.block_end(m.end(), close)
     return handler
+
+
+def _nested_block(lexer: _Lexer, m: re.Match) -> int:
+    return lexer.nested_end(m.end(), "/*", "*/")
 
 
 def _long_bracket(lexer: _Lexer, m: re.Match) -> int:
     close = "]" + m.group(1) + "]"
     if m.group().startswith("-"):
-        return lexer.block_end(m.end(), close, close, False)
-    return lexer.quoted(m.start(), m.end(), close, False, True)
+        return lexer.block_end(m.end(), close)
+    return lexer.quoted(m.start(), m.end(), Quote(close, False, True))
 
 
-def _string(close: str, escapes: bool = True, multiline: bool = False, doubled: bool = False):
+def _string(quote: Quote):
     def handler(lexer: _Lexer, m: re.Match) -> int:
-        return lexer.quoted(m.start(), m.end(), close, escapes, multiline, doubled)
+        return lexer.quoted(m.start(), m.end(), quote)
     return handler
 
 
-def _prefixed_close(prefix: str, suffix: str):
+def _delimiter(prefix: str, suffix: str):
     def handler(lexer: _Lexer, m: re.Match) -> int:
-        return lexer.quoted(m.start(), m.end(), prefix + m.group(1) + suffix, False, True)
+        return lexer.quoted(m.start(), m.end(), Quote(prefix + m.group(1) + suffix, False, True))
     return handler
 
 
 def _python_string(lexer: _Lexer, m: re.Match) -> int:
     quote = m.group(2)
-    return lexer.quoted(m.start(), m.end(), quote, "r" not in m.group(1).lower(), len(quote) == 3)
+    return lexer.quoted(m.start(), m.end(), Quote(quote, "r" not in m.group(1).lower(), len(quote) == 3))
 
 
 def _literal(lexer: _Lexer, m: re.Match) -> int:
@@ -184,29 +230,24 @@ def _js_regex(lexer: _Lexer, m: re.Match) -> int | None:
     return None if lexer.after_value() else _literal(lexer, m)
 
 
-def _template(lexer: _Lexer, m: re.Match) -> int:
+def _template_step(lexer: _Lexer, j: int) -> int:
     t = lexer.text
-    j = m.end()
-    while j < len(t):
-        c = t[j]
-        if c == "\\":
-            j += 2
-        elif c == "`":
-            return lexer.emit("s", t[m.end():j], m.start(), j + 1)
-        elif t.startswith("${", j):
-            j = lexer.skip_braces(j + 2)
-        else:
-            j += 1
-    return lexer.emit("s", t[m.end():], m.start(), len(t))
+    if t[j] == "\\":
+        return j + 2
+    return lexer.skip_braces(j + 2) if t.startswith("${", j) else j + 1
+
+
+def _template(lexer: _Lexer, m: re.Match) -> int:
+    stop = _scan_until(lexer.text, m.end(), "`", partial(_template_step, lexer))
+    return lexer.delimited(m.start(), m.end(), stop)
 
 
 def _ruby_percent(lexer: _Lexer, m: re.Match) -> int | None:
     spaced = m.start() > 0 and lexer.text[m.start() - 1].isspace()
     if lexer.after_value() and not spaced:
         return None
-    opener = m.group(1)
-    close = {"(": ")", "[": "]", "{": "}", "<": ">"}.get(opener, opener)
-    return lexer.quoted(m.start(), m.end(), close, True, True)
+    close = {"(": ")", "[": "]", "{": "}", "<": ">"}.get(m.group(1), m.group(1))
+    return lexer.quoted(m.start(), m.end(), Quote(close, True, True))
 
 
 def _heredoc(lexer: _Lexer, m: re.Match) -> int:
@@ -220,38 +261,30 @@ def _indented_heredoc(lexer: _Lexer, m: re.Match) -> int:
 
 
 def _shell_comment(lexer: _Lexer, m: re.Match) -> int | None:
-    start = m.start()
-    if start and not lexer.text[start - 1].isspace() and lexer.text[start - 1] not in ";&|()":
-        return None
-    return _line_comment(lexer, m)
+    before = lexer.text[m.start() - 1] if m.start() else " "
+    if before.isspace() or before in ";&|()":
+        return _line_comment(lexer, m)
+    return None
 
 
 def _shell_subst(t: str, j: int) -> int:
     depth = 1
     while j < len(t) and depth:
-        c = t[j]
-        if c == "\\":
-            j += 2
-            continue
-        depth += (c == "(") - (c == ")")
-        j += 1
+        step = 2 if t[j] == "\\" else 1
+        depth += (t[j] == "(") - (t[j] == ")")
+        j += step
     return j
 
 
+def _shell_double_step(t: str, j: int) -> int:
+    if t[j] == "\\":
+        return j + 2
+    return _shell_subst(t, j + 2) if t.startswith("$(", j) else j + 1
+
+
 def _shell_double(lexer: _Lexer, m: re.Match) -> int:
-    t = lexer.text
-    j = m.end()
-    while j < len(t):
-        c = t[j]
-        if c == "\\":
-            j += 2
-        elif c == '"':
-            return lexer.emit("s", t[m.end():j], m.start(), j + 1)
-        elif t.startswith("$(", j):
-            j = _shell_subst(t, j + 2)
-        else:
-            j += 1
-    return lexer.emit("s", t[m.end():], m.start(), len(t))
+    stop = _scan_until(lexer.text, m.end(), '"', partial(_shell_double_step, lexer.text))
+    return lexer.delimited(m.start(), m.end(), stop)
 
 
 def _c_include(lexer: _Lexer, m: re.Match) -> int:
@@ -269,9 +302,6 @@ def _php_close(lexer: _Lexer, m: re.Match) -> int:
     return PHP_OPEN.match(lexer.text, k).end()
 
 
-PHP_OPEN = re.compile(r"<\?(?:php\b|=)?")
-
-
 def _rules(*entries) -> dict:
     table: dict[str, list] = {}
     for keys, pattern, handler in entries:
@@ -282,11 +312,14 @@ def _rules(*entries) -> dict:
 
 
 SLASH_COMMENTS = (("/", r"//", _line_comment), ("/", r"/\*", _block("*/")))
-NESTED_COMMENTS = (("/", r"//", _line_comment), ("/", r"/\*", _block("*/", True)))
-DOUBLE = ('"', '"', _string('"'))
-SINGLE = ("'", "'", _string("'"))
+NESTED_COMMENTS = (("/", r"//", _line_comment), ("/", r"/\*", _nested_block))
+DOUBLE = ('"', '"', _string(Quote('"')))
+SINGLE = ("'", "'", _string(Quote("'")))
 CHAR = ("'", r"'(?:\\.[^'\n]{0,9}|[^\\'\n])'", _literal)
-TRIPLE = ('"', '"""', _string('"""', True, True))
+TRIPLE = ('"', '"""', _string(Quote('"""', True, True)))
+MULTILINE_DOUBLE = ('"', '"', _string(Quote('"', True, True)))
+MULTILINE_SINGLE = ("'", "'", _string(Quote("'", True, True)))
+C_INCLUDE = ("#", r"#[ \t]*include[ \t]*(?:<([^>\n]*)>)?", _c_include)
 
 JS_RULES = _rules(
     *SLASH_COMMENTS,
@@ -299,27 +332,26 @@ LANG_RULES = {
     "typescript": JS_RULES,
     "rust": _rules(
         *NESTED_COMMENTS,
-        ("bcr", r"[bc]?r(#*)\"", _prefixed_close('"', "")),
-        ("bc", r"[bc]\"", _string('"', True, True)),
+        ("bcr", r"[bc]?r(#*)\"", _delimiter('"', "")),
+        ("bc", r"[bc]\"", _string(Quote('"', True, True))),
         ("'b", r"b?'(?:\\[^'\n]{1,10}|[^\\'\n])'", _literal),
-        ('"', '"', _string('"', True, True)),
+        MULTILINE_DOUBLE,
     ),
-    "go": _rules(*SLASH_COMMENTS, ("`", "`", _string("`", False, True)), DOUBLE, CHAR),
+    "go": _rules(*SLASH_COMMENTS, ("`", "`", _string(Quote("`", False, True))), DOUBLE, CHAR),
     "java": _rules(*SLASH_COMMENTS, TRIPLE, DOUBLE, CHAR),
-    "kotlin": _rules(*NESTED_COMMENTS, ('"', '"""', _string('"""', False, True)), DOUBLE, CHAR),
-    "swift": _rules(*NESTED_COMMENTS, ("#", r"\#(#*)\"", _prefixed_close('"#', "")), TRIPLE, DOUBLE),
-    "c": _rules(*SLASH_COMMENTS, ("#", r"#[ \t]*include[ \t]*(?:<([^>\n]*)>)?", _c_include), DOUBLE, CHAR),
+    "kotlin": _rules(*NESTED_COMMENTS, ('"', '"""', _string(Quote('"""', False, True))), DOUBLE, CHAR),
+    "swift": _rules(*NESTED_COMMENTS, ("#", r"#(#*)\"", _delimiter('"#', "")), TRIPLE, DOUBLE),
+    "c": _rules(*SLASH_COMMENTS, C_INCLUDE, DOUBLE, CHAR),
     "cpp": _rules(
-        *SLASH_COMMENTS,
-        ("#", r"#[ \t]*include[ \t]*(?:<([^>\n]*)>)?", _c_include),
-        ("uULR", r"(?:u8|[uUL])?R\"([^()\\\s]{0,16})\(", _prefixed_close(")", '"')),
+        *SLASH_COMMENTS, C_INCLUDE,
+        ("uULR", r"(?:u8|[uUL])?R\"([^()\\\s]{0,16})\(", _delimiter(")", '"')),
         DOUBLE, CHAR,
     ),
     "csharp": _rules(
         *SLASH_COMMENTS,
-        ("$@", r"\$*@\$*\"", _string('"', False, True, True)),
-        ('$"', r"\$*(\"{3,})", _prefixed_close("", "")),
-        ("$", r"\$+\"", _string('"')),
+        ("$@", r"\$*@\$*\"", _string(Quote('"', False, True, True))),
+        ('$"', r"\$*(\"{3,})", _delimiter("", "")),
+        ("$", r"\$+\"", _string(Quote('"'))),
         DOUBLE, CHAR,
     ),
     "ruby": _rules(
@@ -327,15 +359,14 @@ LANG_RULES = {
         ("=", r"^=begin\b", _block("\n=end")),
         ("<", r"<<(?P<indent>[~-]?)(['\"]?)(?P<word>[A-Z_][A-Z0-9_]*)\2", _heredoc),
         ("%", r"%[qQwWiIr]?([(\[{<|!/])", _ruby_percent),
-        ('"', '"', _string('"', True, True)), ("'", "'", _string("'", True, True)),
-        ("`", "`", _string("`", True, True)),
+        MULTILINE_DOUBLE, MULTILINE_SINGLE, ("`", "`", _string(Quote("`", True, True))),
     ),
     "php": _rules(
         *SLASH_COMMENTS,
         ("#", r"#(?!\[)", _line_comment),
         ("?", r"\?>", _php_close),
-        ("<", r"<<<[ \t]*(?P<indent>)(['\"]?)(?P<word>[A-Za-z_]\w*)\2", _indented_heredoc),
-        ('"', '"', _string('"', True, True)), ("'", "'", _string("'", True, True)),
+        ("<", r"<<<[ \t]*(['\"]?)(?P<word>[A-Za-z_]\w*)\1", _indented_heredoc),
+        MULTILINE_DOUBLE, MULTILINE_SINGLE,
     ),
     "lua": _rules(
         ("-", r"--\[(=*)\[", _long_bracket), ("-", r"--", _line_comment),
@@ -344,8 +375,8 @@ LANG_RULES = {
     "shell": _rules(
         ("#", "#", _shell_comment),
         ("<", r"<<(?P<indent>-?)[ \t]*(['\"]?)(?P<word>\w+)\2", _heredoc),
-        ("$", r"\$'", _string("'", True, True)),
-        ("'", "'", _string("'", False, True)),
+        ("$", r"\$'", _string(Quote("'", True, True))),
+        ("'", "'", _string(Quote("'", False, True))),
         ('"', '"', _shell_double),
     ),
 }
@@ -376,6 +407,21 @@ def _member(toks: list[Token], i: int) -> bool:
     return _val(toks, i - 1) in (".", "->", "::", ":")
 
 
+def _word(toks: list[Token], i: int, value: str) -> bool:
+    return toks[i][:2] == ("w", value)
+
+
+def _free_word(toks: list[Token], i: int) -> bool:
+    return toks[i][0] == "w" and not _member(toks, i)
+
+
+def _until(toks: list[Token], i: int, stops: tuple[str, ...]):
+    for tok in islice(toks, i, None):
+        if tok[1] in stops:
+            return
+        yield tok
+
+
 def _dotted(toks: list[Token], i: int, sep: str = ".") -> tuple[str, int]:
     parts = []
     while _kind(toks, i) == "w":
@@ -386,285 +432,237 @@ def _dotted(toks: list[Token], i: int, sep: str = ".") -> tuple[str, int]:
     return sep.join(parts), i
 
 
-def _python(toks: list[Token]):
-    refs: list[tuple[str, str]] = []
-    i = 0
-    while i < len(toks):
-        kind, val = toks[i][:2]
-        if kind == "w" and val in ("import", "from") and _starts(toks, i, (":",)):
-            i = (_py_import if val == "import" else _py_from)(toks, i + 1, refs)
-        else:
-            i += 1
-    return refs, None
+def _string_after(toks: list[Token], i: int) -> str | None:
+    j = i + (_val(toks, i) == "(")
+    return toks[j][1] if _kind(toks, j) == "s" else None
 
 
-def _py_import(toks: list[Token], i: int, refs: list) -> int:
-    while True:
-        name, i = _dotted(toks, i)
-        if not name:
-            return i
-        refs.append(("py", name + ":"))
-        if _val(toks, i) == "as":
-            i += 2
-        if _val(toks, i) != ",":
-            return i
-        i += 1
-
-
-def _py_from(toks: list[Token], i: int, refs: list) -> int:
-    level = 0
-    while _val(toks, i) == ".":
-        level += 1
-        i += 1
+def _py_import(toks: list[Token], i: int) -> list[tuple[str, str]]:
+    refs = []
     name, i = _dotted(toks, i)
-    if _val(toks, i) != "import" or not (level or name):
-        return i
-    names, i = _py_names(toks, i + 1)
-    refs.append(("py", "." * level + name + ":" + ",".join(names)))
-    return i
-
-
-def _py_names(toks: list[Token], i: int) -> tuple[list[str], int]:
-    names: list[str] = []
-    paren = _val(toks, i) == "("
-    i += paren
-    while i < len(toks):
-        kind, val = toks[i][:2]
-        if val in (",", "*") or (kind == "n" and paren):
-            i += 1
-        elif kind == "w":
-            names.append(val)
-            i += 3 if _val(toks, i + 1) == "as" else 1
-        else:
+    while name:
+        refs.append(("py", name + ":"))
+        i += 2 if _val(toks, i) == "as" else 0
+        if _val(toks, i) != ",":
             break
-    return names, i
+        name, i = _dotted(toks, i + 1)
+    return refs
+
+
+def _clause_heads(clauses) -> list[str]:
+    heads: list[str] = []
+    fresh = True
+    for tok in clauses:
+        if tok[0] == "w" and fresh:
+            heads.append(tok[1])
+        fresh = tok[1] == "," or (fresh and tok[0] != "w")
+    return heads
+
+
+def _py_names(toks: list[Token], i: int) -> list[str]:
+    paren = _val(toks, i) == "("
+    return _clause_heads(_until(toks, i + paren, (")",) if paren else ("\n", ";", ")")))
+
+
+def _py_from(toks: list[Token], i: int) -> list[tuple[str, str]]:
+    level = 0
+    while _val(toks, i + level) == ".":
+        level += 1
+    name, j = _dotted(toks, i + level)
+    if _val(toks, j) != "import" or not (level or name):
+        return []
+    return [("py", "." * level + name + ":" + ",".join(_py_names(toks, j + 1)))]
+
+
+PY_READERS = {"import": _py_import, "from": _py_from}
+
+
+def _python(toks: list[Token], i: int) -> list[tuple[str, str]]:
+    reader = PY_READERS.get(toks[i][1]) if toks[i][0] == "w" and _starts(toks, i, (":",)) else None
+    return reader(toks, i + 1) if reader else []
+
+
+JS_LOADS = frozenset(("from", "import", "require"))
 
 
 def _js_spec(toks: list[Token], i: int) -> str | None:
-    val = toks[i][1]
-    if val in ("from", "import") and _kind(toks, i + 1) == "s":
+    word = toks[i][1]
+    if word != "require" and _kind(toks, i + 1) == "s":
         return toks[i + 1][1]
-    if val in ("import", "require") and _val(toks, i + 1) == "(" and _kind(toks, i + 2) == "s":
-        return toks[i + 2][1]
-    return None
+    return _string_after(toks, i + 1) if word != "from" and _val(toks, i + 1) == "(" else None
 
 
-def _javascript(toks: list[Token]):
-    refs = []
-    for i, tok in enumerate(toks):
-        spec = _js_spec(toks, i) if tok[0] == "w" and not _member(toks, i) else None
-        if spec:
-            refs.append(("js", spec))
-    return refs, None
+def _javascript(toks: list[Token], i: int) -> list[tuple[str, str]]:
+    spec = _js_spec(toks, i) if _free_word(toks, i) and toks[i][1] in JS_LOADS else None
+    return [("js", spec)] if spec else []
+
+
+def _rust_path(toks: list[Token], i: int, prefix: list[str]) -> tuple[list[str], int]:
+    segs = list(prefix)
+    while _kind(toks, i) == "w":
+        segs.append(toks[i][1])
+        i += 3 if _val(toks, i + 1) == "as" else 1
+        if _val(toks, i) != "::":
+            break
+        i += 1
+    return segs, i
 
 
 def _rust_group(toks: list[Token], i: int, segs: list[str]) -> tuple[list[str], int]:
     paths: list[str] = []
     while i < len(toks) and _val(toks, i) != "}":
-        if _val(toks, i) in (",", "\n"):
-            i += 1
-            continue
-        sub, j = _rust_tree(toks, i, segs)
+        sub, j = _rust_tree(toks, i, segs) if _val(toks, i) not in (",", "\n") else ([], i + 1)
         paths += sub
-        i = j if j > i else i + 1
+        i = max(j, i + 1)
     return paths, i + 1
 
 
 def _rust_tree(toks: list[Token], i: int, prefix: list[str]) -> tuple[list[str], int]:
-    segs = list(prefix)
-    if _val(toks, i) == "::":
-        i += 1
-    while True:
-        val = _val(toks, i)
-        if val == "{":
-            return _rust_group(toks, i + 1, segs)
-        if _kind(toks, i) != "w":
-            return (["::".join(segs)] if segs else []), i + (val == "*")
-        segs.append(val)
-        i += 1
-        if _val(toks, i) == "as":
-            i += 2
-        if _val(toks, i) != "::":
-            return ["::".join(segs)], i
-        i += 1
+    segs, i = _rust_path(toks, i + (_val(toks, i) == "::"), prefix)
+    if _val(toks, i) == "{":
+        return _rust_group(toks, i + 1, segs)
+    return (["::".join(segs)] if segs else []), i + (_val(toks, i) == "*")
 
 
-def _rust(toks: list[Token]):
-    refs = []
-    for i, tok in enumerate(toks):
-        if tok[0] != "w" or _member(toks, i):
-            continue
-        if tok[1] == "mod" and _kind(toks, i + 1) == "w" and _val(toks, i + 2) == ";":
-            refs.append(("rs-mod", toks[i + 1][1]))
-        elif tok[1] == "use":
-            refs.extend(("rs-use", p) for p in _rust_tree(toks, i + 1, [])[0])
-    return refs, None
+def _rust_mod(toks: list[Token], i: int) -> list[tuple[str, str]]:
+    return [("rs-mod", toks[i][1])] if _kind(toks, i) == "w" and _val(toks, i + 1) == ";" else []
+
+
+def _rust_use(toks: list[Token], i: int) -> list[tuple[str, str]]:
+    return [("rs-use", p) for p in _rust_tree(toks, i, [])[0]]
+
+
+RUST_READERS = {"mod": _rust_mod, "use": _rust_use}
+
+
+def _rust(toks: list[Token], i: int) -> list[tuple[str, str]]:
+    reader = RUST_READERS.get(toks[i][1]) if _free_word(toks, i) else None
+    return reader(toks, i + 1) if reader else []
 
 
 def _go_specs(toks: list[Token], i: int) -> list[str]:
-    if _val(toks, i) != "(":
-        j = i + (_kind(toks, i) != "s")
-        return [toks[j][1]] if _kind(toks, j) == "s" else []
-    out = []
-    i += 1
-    while i < len(toks) and _val(toks, i) != ")":
-        if _kind(toks, i) == "s":
-            out.append(toks[i][1])
-        i += 1
-    return out
+    if _val(toks, i) == "(":
+        return [tok[1] for tok in _until(toks, i + 1, (")",)) if tok[0] == "s"]
+    j = i + (_kind(toks, i) != "s")
+    return [toks[j][1]] if _kind(toks, j) == "s" else []
 
 
-def _go(toks: list[Token]):
-    refs = []
-    for i, tok in enumerate(toks):
-        if tok[:2] == ("w", "import") and _starts(toks, i):
-            refs.extend(("go", s) for s in _go_specs(toks, i + 1))
-    return refs, None
+def _go(toks: list[Token], i: int) -> list[tuple[str, str]]:
+    if not (_word(toks, i, "import") and _starts(toks, i)):
+        return []
+    return [("go", s) for s in _go_specs(toks, i + 1)]
 
 
-def _jvm(toks: list[Token]):
-    refs, package = [], None
-    for i, tok in enumerate(toks):
-        if tok[0] != "w" or not _starts(toks, i):
-            continue
-        if tok[1] == "package" and package is None:
-            package = _dotted(toks, i + 1)[0] or None
-        elif tok[1] == "import":
-            name, j = _dotted(toks, i + 1 + (_val(toks, i + 1) == "static"))
-            if name:
-                refs.append(("jvm", name + (".*" if _val(toks, j) == "*" else "")))
-    return refs, package
+def _jvm(toks: list[Token], i: int) -> list[tuple[str, str]]:
+    if not (_word(toks, i, "import") and _starts(toks, i)):
+        return []
+    name, j = _dotted(toks, i + 1 + (_val(toks, i + 1) == "static"))
+    return [("jvm", name + (".*" if _val(toks, j) == "*" else ""))] if name else []
 
 
 SWIFT_KINDS = frozenset(("typealias", "struct", "class", "enum", "protocol", "let", "var", "func"))
 
 
-def _swift(toks: list[Token]):
-    refs = []
-    for i, tok in enumerate(toks):
-        if tok[:2] != ("w", "import") or not (_starts(toks, i) or _val(toks, i - 2) == "@"):
-            continue
-        j = i + 1 + (_val(toks, i + 1) in SWIFT_KINDS)
-        if _kind(toks, j) == "w":
-            refs.append(("swift", toks[j][1]))
-    return refs, None
+def _swift(toks: list[Token], i: int) -> list[tuple[str, str]]:
+    if not (_word(toks, i, "import") and (_starts(toks, i) or _val(toks, i - 2) == "@")):
+        return []
+    j = i + 1 + (_val(toks, i + 1) in SWIFT_KINDS)
+    return [("swift", toks[j][1])] if _kind(toks, j) == "w" else []
 
 
-def _c(toks: list[Token]):
-    refs = [("c", toks[i + 1][1]) for i, tok in enumerate(toks)
-            if tok[:2] == ("w", "#include") and _kind(toks, i + 1) == "s"]
-    return refs, None
+def _c(toks: list[Token], i: int) -> list[tuple[str, str]]:
+    return [("c", toks[i + 1][1])] if _word(toks, i, "#include") and _kind(toks, i + 1) == "s" else []
 
 
 def _cs_using(toks: list[Token], j: int) -> str | None:
     j += _val(toks, j) == "static"
-    if _kind(toks, j) == "w" and _val(toks, j + 1) == "=":
-        j += 2
+    j += 2 if _kind(toks, j) == "w" and _val(toks, j + 1) == "=" else 0
     name, k = _dotted(toks, j)
     return name if name and _val(toks, k) == ";" else None
 
 
-def _csharp(toks: list[Token]):
-    refs, namespace = [], None
-    for i, tok in enumerate(toks):
-        if tok[0] != "w" or not (_starts(toks, i, ("{", "}")) or _val(toks, i - 1) == "global"):
-            continue
-        if tok[1] == "namespace" and namespace is None:
-            namespace = _dotted(toks, i + 1)[0] or None
-        elif tok[1] == "using":
-            spec = _cs_using(toks, i + 1)
-            if spec:
-                refs.append(("cs", spec))
-    return refs, namespace
+def _csharp(toks: list[Token], i: int) -> list[tuple[str, str]]:
+    if not (_word(toks, i, "using") and (_starts(toks, i, ("{", "}")) or _val(toks, i - 1) == "global")):
+        return []
+    spec = _cs_using(toks, i + 1)
+    return [("cs", spec)] if spec else []
 
 
-def _ruby(toks: list[Token]):
-    refs = []
-    for i, tok in enumerate(toks):
-        if tok[0] != "w" or tok[1] not in ("require", "require_relative", "load") or _member(toks, i):
-            continue
-        j = i + 1 + (_val(toks, i + 1) == "(")
-        if _kind(toks, j) == "s":
-            refs.append(("rb-rel" if tok[1] == "require_relative" else "rb", toks[j][1]))
-    return refs, None
+RUBY_LOADS = {"require": "rb", "load": "rb", "require_relative": "rb-rel"}
+
+
+def _ruby(toks: list[Token], i: int) -> list[tuple[str, str]]:
+    kind = RUBY_LOADS.get(toks[i][1]) if _free_word(toks, i) else None
+    spec = _string_after(toks, i + 1) if kind else None
+    return [(kind, spec)] if spec else []
 
 
 PHP_FILE_WORDS = frozenset(("require", "require_once", "include", "include_once"))
 PHP_LOOKAHEAD = 16
+PHP_DIR_WORDS = ("__DIR__", "__FILE__")
 
 
-def _php_file(toks: list[Token], j: int) -> tuple[str, str] | None:
-    in_dir = False
-    for k in range(j, min(len(toks), j + PHP_LOOKAHEAD)):
-        kind, val = toks[k][:2]
-        if val in (";", "\n"):
-            return None
-        in_dir = in_dir or val in ("__DIR__", "__FILE__")
-        if kind == "s":
-            return ("php-dir" if in_dir else "php-file", val)
-    return None
+def _php_file(toks: list[Token], j: int) -> list[tuple[str, str]]:
+    window = list(islice(_until(toks, j, (";", "\n")), PHP_LOOKAHEAD))
+    first = next((k for k, tok in enumerate(window) if tok[0] == "s"), None)
+    if first is None:
+        return []
+    in_dir = any(tok[1] in PHP_DIR_WORDS for tok in window[:first])
+    return [("php-dir" if in_dir else "php-file", window[first][1])]
 
 
 def _php_name(toks: list[Token], i: int) -> tuple[str, int]:
-    i += _val(toks, i) == "\\"
-    return _dotted(toks, i, "\\")
-
-
-def _php_use(toks: list[Token], i: int) -> list[str]:
-    i += _val(toks, i) in ("function", "const")
-    out = []
-    while i < len(toks):
-        name, i = _php_name(toks, i)
-        if _val(toks, i) == "{":
-            inner, i = _php_group(toks, i + 1, name)
-            out += inner
-        elif name:
-            out.append(name)
-        i += 2 if _val(toks, i) == "as" else 0
-        if _val(toks, i) != ",":
-            return out
-        i += 1
-    return out
+    return _dotted(toks, i + (_val(toks, i) == "\\"), "\\")
 
 
 def _php_group(toks: list[Token], i: int, prefix: str) -> tuple[list[str], int]:
     out = []
     while i < len(toks) and _val(toks, i) != "}":
         name, j = _php_name(toks, i)
-        if name:
-            out.append(prefix + "\\" + name)
-        i = j if j > i else i + 1
+        out += [prefix + "\\" + name] if name else []
+        i = max(j, i + 1)
     return out, i + 1
 
 
-def _php(toks: list[Token]):
-    refs, namespace = [], None
-    for i, tok in enumerate(toks):
-        if tok[0] != "w" or _member(toks, i):
-            continue
-        low = tok[1].lower()
-        if low in PHP_FILE_WORDS:
-            ref = _php_file(toks, i + 1)
-            refs += [ref] if ref else []
-        elif low == "namespace" and namespace is None and _starts(toks, i, ("{", "}")):
-            namespace = _php_name(toks, i + 1)[0] or None
-        elif low == "use" and _starts(toks, i, ("{", "}")) and _val(toks, i + 1) != "(":
-            refs.extend(("php-use", n) for n in _php_use(toks, i + 1))
-    return refs, namespace
+def _php_clause(toks: list[Token], i: int) -> tuple[list[str], int]:
+    name, i = _php_name(toks, i)
+    if _val(toks, i) == "{":
+        return _php_group(toks, i + 1, name)
+    return ([name] if name else []), i
 
 
-def _lua(toks: list[Token]):
-    refs = []
-    for i, tok in enumerate(toks):
-        if tok[0] != "w" or _member(toks, i):
-            continue
-        paren = _val(toks, i + 1) == "("
-        j = i + 1 + paren
-        if tok[1] == "require" and _kind(toks, j) == "s":
-            refs.append(("lua", toks[j][1]))
-        elif tok[1] in ("dofile", "loadfile") and paren and _kind(toks, j) == "s":
-            refs.append(("lua-file", toks[j][1]))
-    return refs, None
+def _php_use(toks: list[Token], i: int) -> list[str]:
+    i += _val(toks, i) in ("function", "const")
+    names, i = _php_clause(toks, i)
+    i += 2 if _val(toks, i) == "as" else 0
+    while _val(toks, i) == ",":
+        more, i = _php_clause(toks, i + 1)
+        names += more
+        i += 2 if _val(toks, i) == "as" else 0
+    return names
+
+
+def _php_use_statement(toks: list[Token], i: int) -> bool:
+    return _starts(toks, i, ("{", "}")) and _val(toks, i + 1) != "("
+
+
+def _php(toks: list[Token], i: int) -> list[tuple[str, str]]:
+    word = toks[i][1].lower() if _free_word(toks, i) else ""
+    if word in PHP_FILE_WORDS:
+        return _php_file(toks, i + 1)
+    if word == "use" and _php_use_statement(toks, i):
+        return [("php-use", n) for n in _php_use(toks, i + 1)]
+    return []
+
+
+LUA_LOADS = {"require": "lua", "dofile": "lua-file", "loadfile": "lua-file"}
+
+
+def _lua(toks: list[Token], i: int) -> list[tuple[str, str]]:
+    kind = LUA_LOADS.get(toks[i][1]) if _free_word(toks, i) else None
+    needs_paren = kind == "lua-file"
+    spec = _string_after(toks, i + 1) if kind and (_val(toks, i + 1) == "(" or not needs_paren) else None
+    return [(kind, spec)] if spec else []
 
 
 SHELL_STARTS = frozenset((";", "&&", "||", "|", "(", "{", "&", "!", "then", "do", "else"))
@@ -682,24 +680,35 @@ def _glued(toks: list[Token], i: int) -> str:
     return "".join(parts)
 
 
-def _shell(toks: list[Token]):
-    refs = []
+def _shell(toks: list[Token], i: int) -> list[tuple[str, str]]:
+    if toks[i][0] != "w" or toks[i][1] not in ("source", ".") or not _shell_command_start(toks, i):
+        return []
+    spec = _glued(toks, i + 1)
+    return [("sh", spec)] if spec else []
+
+
+def _declared(toks: list[Token], keyword: str, sep: str) -> str | None:
     for i, tok in enumerate(toks):
-        if tok[0] == "w" and tok[1] in ("source", ".") and _shell_command_start(toks, i):
-            spec = _glued(toks, i + 1)
-            if spec:
-                refs.append(("sh", spec))
-    return refs, None
+        if tok[0] == "w" and tok[1].lower() == keyword and _starts(toks, i, ("{", "}")):
+            return _dotted(toks, i + 1 + (_val(toks, i + 1) == "\\"), sep)[0] or None
+    return None
 
 
 SCANNERS = {
-    "python": _python, "javascript": _javascript, "typescript": _javascript, "rust": _rust, "go": _go,
-    "java": _jvm, "kotlin": _jvm, "swift": _swift, "c": _c, "cpp": _c, "csharp": _csharp, "ruby": _ruby,
-    "php": _php, "lua": _lua, "shell": _shell,
+    "python": (_python, None, "."), "javascript": (_javascript, None, "."), "typescript": (_javascript, None, "."),
+    "rust": (_rust, None, "."), "go": (_go, None, "."), "java": (_jvm, "package", "."),
+    "kotlin": (_jvm, "package", "."), "swift": (_swift, None, "."), "c": (_c, None, "."), "cpp": (_c, None, "."),
+    "csharp": (_csharp, "namespace", "."), "ruby": (_ruby, None, "."), "php": (_php, "namespace", "\\"),
+    "lua": (_lua, None, "."), "shell": (_shell, None, "."),
 }
 LANGUAGES = frozenset(SCANNERS)
 
 
+def _refs(toks: list[Token], refs_of) -> tuple[tuple[str, str], ...]:
+    return tuple(sorted({ref for i in range(len(toks)) for ref in refs_of(toks, i)}))
+
+
 def scan(language: str, text: str) -> Scan:
-    refs, package = SCANNERS[language](_tokens(language, text))
-    return Scan(tuple(sorted(set(refs))), package)
+    toks = _tokens(language, text)
+    refs_of, keyword, sep = SCANNERS[language]
+    return Scan(_refs(toks, refs_of), _declared(toks, keyword, sep) if keyword else None)

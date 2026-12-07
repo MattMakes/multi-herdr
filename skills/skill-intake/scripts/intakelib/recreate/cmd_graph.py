@@ -21,23 +21,39 @@ def _require(path: Path, hint: str) -> dict:
     return task.read_json(path)
 
 
-def run(args) -> int:
-    t = state.load(args.task)
-    inventory = _require(t.c / "inventory.json", "run recreate acquire first")
-    caps = _require(t.c / "capabilities.json", "run recreate capabilities first")
-    doc = graph.analyze(t.c / "quarantine" / "src", inventory["files"], caps["capabilities"])
-    doc["task_id"] = t.id
-    units = {u["capability_id"]: u for u in doc["units"]["nodes"]}
-    for cap in caps["capabilities"]:
-        cap["depends_on"] = units[cap["capability_id"]]["depends_on"]
-        cap["wave"] = units[cap["capability_id"]]["wave"]
+def _graph(c: Path, task_id: str, capabilities: list[dict]) -> dict:
+    inventory = _require(c / "inventory.json", "run recreate acquire first")
+    doc = graph.analyze(c / "quarantine" / "src", inventory["files"], capabilities)
+    doc["task_id"] = task_id
+    return doc
+
+
+def _apply(capabilities: list[dict], units: list[dict]) -> None:
+    by_id = {u["capability_id"]: u for u in units}
+    for cap in capabilities:
+        cap["depends_on"] = by_id[cap["capability_id"]]["depends_on"]
+        cap["wave"] = by_id[cap["capability_id"]]["wave"]
+
+
+def _write(c: Path, doc: dict, caps: dict) -> None:
     try:
-        state.write_valid(t.c / "graph.json", doc, "import-graph")
-        state.write_valid(t.c / "capabilities.json", caps, "capability-list")
+        state.write_valid(c / "graph.json", doc, "import-graph")
+        state.write_valid(c / "capabilities.json", caps, "capability-list")
     except state.SchemaFailure as e:
         raise TaskError(str(e)) from e
+
+
+def _summary_line(s: dict) -> str:
+    return (f"recreate graph: {s['files']} files, {s['edges']} edges, {s['file_cycles']} file cycles, "
+            f"{s['unit_cycles']} unit cycles, {s['waves']} waves")
+
+
+def run(args) -> int:
+    t = state.load(args.task)
+    caps = _require(t.c / "capabilities.json", "run recreate capabilities first")
+    doc = _graph(t.c, t.id, caps["capabilities"])
+    _apply(caps["capabilities"], doc["units"]["nodes"])
+    _write(t.c, doc, caps)
     print(json.dumps(doc, indent=2, sort_keys=True))
-    s = doc["summary"]
-    print(f"recreate graph: {s['files']} files, {s['edges']} edges, {s['file_cycles']} file cycles, "
-          f"{s['unit_cycles']} unit cycles, {s['waves']} waves", file=sys.stderr)
+    print(_summary_line(doc["summary"]), file=sys.stderr)
     return 0

@@ -228,6 +228,19 @@ class ImportGraphTest(unittest.TestCase):
         self.assertEqual(doc["summary"], {"files": 7, "edges": 4, "unresolved": 1, "unread": 0,
                                           "file_cycles": 0, "unit_cycles": 0, "waves": 4})
 
+    def test_files_outside_every_capability_carry_the_dependency(self):
+        files = {
+            "core/models.py": "class Model:\n    pass\n",
+            "shared/util.py": "from shared import helpers\n",
+            "shared/helpers.py": "import core.models\nimport shared.util\n",
+            "api/routes.py": "import shared.util\n",
+        }
+        doc = self.analyze(files, [capability("core", ["core/"]), capability("api", ["api/"])])
+        units = {u["capability_id"]: (u["depends_on"], u["wave"]) for u in doc["units"]["nodes"]}
+        self.assertEqual(units, {"core": ([], 1), "api": (["core"], 2)})
+        self.assertEqual(doc["units"]["edges"], [{"from": "api", "to": "core", "kinds": ["import"],
+                                                  "via": [{"from": "api/routes.py", "to": "core/models.py"}]}])
+
     def test_cycles_are_reported_and_broken_deterministically(self):
         caps = [capability(c, [p]) for c, p in
                 [("a", "a/one.py"), ("b", "b/two.py"), ("c", "c/three.py"), ("d", "d/four.py"),
