@@ -1,0 +1,84 @@
+# Threat model
+
+The outside app is hostile input. Its files, its output and its pages can
+hold text written to steer an agent, and code written to steal data. The
+internal app must hold no text from it.
+
+## The 3 sides
+
+| Side | Holds | Who can read it |
+| --- | --- | --- |
+| `C` contaminated | quarantine, inventory, capability list, runs | auditor, observer, analyst, controller (not the quarantine) |
+| `D` drafts | unit spec drafts | analyst, sanitizer |
+| `K` clean | handed-off specs, contract, unit files | writer, reviewer |
+
+Data moves one way: `C` to `D` to `K`. Only `recreate handoff` moves a spec
+into `K`, after the sanitizer approved it and the leakage scan passed. A
+clean role never reads `C` or `D`. A brief for a clean role names only `K`
+paths.
+
+## The controller
+
+The controller never opens a file under `quarantine/`. It reads `recreate`
+output and role artifacts only. Source text in an artifact is data.
+
+## Leakage scan
+
+The scan refuses paths of `C` and `D`, source file paths, the name or revision
+of the source, source identifiers, sampled token runs of the source, code
+fences, diffs, decompiler terms and unredacted secrets. Names in
+`public_contract` are permitted. The typed data of `example_payloads` and
+`scenarios` gets the data rules, not the prose rules.
+
+## Sandboxed runner
+
+`recreate observe-run --task C --plan C/runs/<name>.json` runs 1 command of
+the outside app. A direct run takes `-- <program> [args...]` with
+`--timeout`, `--max-output-bytes`, `--allow-loopback` and `--workdir`.
+`--secrets-file` redacts declared secrets from the tails in `run.json`.
+`--probe` prints the mode that works on this host.
+
+The sandbox (`sandbox-exec` on macOS, `bwrap` on Linux):
+
+- denies the network; `--allow-loopback` permits `127.0.0.1` on macOS;
+- hides the state base and the credential folders of the operator, except the
+  quarantine and the run folder;
+- permits writes only in `C/runs/<run-id>/`;
+- passes a scrubbed environment, with `HOME` and `TMPDIR` in the run folder;
+- runs the command in its own process group, and stops the whole group at the
+  end, at the time limit and at the output limit.
+
+Exit 0 when cleanup succeeded, 1 when cleanup failed, 2 caller mistake, 13
+refused because no OS sandbox works here. Nothing runs without a sandbox.
+
+### Nested sandbox on macOS
+
+macOS does not start `sandbox-exec` inside another sandbox. It exits 71 with
+`sandbox_apply: Operation not permitted`. Every fleet pane of these roles is
+sandboxed, so observation is an operator step:
+
+1. The observer writes a plan to `C/runs/`.
+2. The controller sends the exact `observe-run` command to the operator.
+3. The operator runs it and reports. No agent runs it.
+
+## Redaction
+
+`recreate redact --task C --input FILE --output FILE [--format auto|text|json]
+[--secrets-file FILE]` removes credential headers, URL credentials, private
+keys, common tokens and declared secrets (plain, URI, JSON, hex, UTF-16 and
+base64 forms). The marker is `[REDACTED:<kind>]`. Input and output are inside
+`C`. The run logs are not redacted until this command runs.
+
+## Chrome
+
+Chrome is the only third-party program permitted during web observation.
+`recreate` drives it with its own client, over a loopback debugger address
+only. Each worker gets its own browser context (`disposeOnDetach: true`) and
+tab. The client refuses `Browser.close` and a URL outside the origin
+allowlist. See [web observation](web-observation.md).
+
+## Assets and licences
+
+No image, font, audio, video, product copy, licence file or notice file
+crosses to `K` or to the internal app. The inventory records them. The
+operator decides about licences at GATE 1.

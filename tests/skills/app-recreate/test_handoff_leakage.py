@@ -104,7 +104,7 @@ THEN = ("behaviors", 0, "then")
 DATA = ("example_payloads", 0, "data")
 PROSE_LEAKS = [
     ("identifiers", f"the tool calls {LEAKED_ID} once", "identifiers"),
-    ("zero-width", "the tool calls computeCart​Total_v2 once", "identifiers"),
+    ("zero-width", "the tool calls computeCart\u200bTotal_v2 once", "identifiers"),
     ("verbatim", VERBATIM_RUN, "verbatim"),
     ("code-fence", "the tool prints ```x``` to the screen", "code-fence"),
     ("code-line", "the result is shown\nimport groceries", "code-line"),

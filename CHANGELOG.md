@@ -4,6 +4,15 @@
 
 ## Unreleased
 
+- New skill `app-recreate`, with the teammates `app-recreator` and
+  `intake-observer`, for a clean-room rebuild of an outside app. Its
+  `recreate` tool quarantines a source repository, lists its capabilities,
+  dependencies, licences and assets, and stops for the operator to choose what
+  to build. It also has a sandboxed runner with secret redaction, its own
+  Chrome DevTools client, a leakage wall between the source and the writers,
+  a 4-layer copied-text check and `recreate compare`. The run is not complete
+  yet: it cannot spawn its roles, export the internal app or capture a web app.
+
 ## v0.7.3 - 2026-12-07
 
 - The telemetry page gets a taste pass on layout, alignment, charts and
