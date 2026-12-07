@@ -447,17 +447,25 @@ def _serve(args) -> int:
     return 0
 
 
-def _build(args) -> int:
-    t = state.load(args.task)
-    if not (args.capture or args.scenario):
-        raise TaskError("give at least 1 --capture or --scenario")
-    captures = standin.load_captures(t, args.capture or [], args.scenario or [])
-    code, report = standin.build(t, captures, redact.load_secrets_file(args.secrets_file))
-    print(json.dumps(report, indent=2, ensure_ascii=True))
+def _build_summary(report: dict) -> str:
     counts = report["coverage"]["counts"]
     where = report["bundle"] or f"nothing; {len(report['findings'])} leak finding(s) block the copy to K"
-    print(f"stand-in: {counts['stateful']} stateful, {counts['static-replay']} static-replay, "
-          f"{counts['unmodeled']} unmodeled endpoint(s); wrote {where}", file=sys.stderr)
+    return (f"stand-in: {counts['stateful']} stateful, {counts['static-replay']} static-replay, "
+            f"{counts['unmodeled']} unmodeled endpoint(s); wrote {where}")
+
+
+def _inputs(args) -> tuple[list[str], list[str]]:
+    if not (args.capture or args.scenario):
+        raise TaskError("give at least 1 --capture or --scenario")
+    return args.capture or [], args.scenario or []
+
+
+def _build(args) -> int:
+    t = state.load(args.task)
+    captures = standin.load_captures(t, *_inputs(args))
+    code, report = standin.build(t, captures, redact.load_secrets_file(args.secrets_file))
+    print(json.dumps(report, indent=2, ensure_ascii=True))
+    print(_build_summary(report), file=sys.stderr)
     return code
 
 
