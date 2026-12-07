@@ -78,8 +78,17 @@ function contextOf(app) {
 
 const navButton = current => ([id, title]) => `<button data-view="${id}" aria-pressed="${id === current}">${title}</button>`;
 
+const centerOffset = (nav, button) => button.offsetLeft - nav.offsetLeft - (nav.clientWidth - button.offsetWidth) / 2;
+
+function revealActive(nav) {
+  const button = nav.querySelector?.('[aria-pressed="true"]');
+  if (button) nav.scrollLeft = centerOffset(nav, button);
+}
+
 function renderNav(app) {
-  $(app.doc, '#nav').innerHTML = model.VIEWS.map(navButton(app.state.view)).join('');
+  const nav = $(app.doc, '#nav');
+  nav.innerHTML = model.VIEWS.map(navButton(app.state.view)).join('');
+  revealActive(nav);
 }
 
 const liveCount = body => body.snapshot?.live?.length ?? 0;
@@ -153,7 +162,7 @@ const renderFilters = app => rewriteChanged(app, filtersMarkup(app));
 
 const brushNow = () => model.brushDomain(Date.now());
 const brushView = app => ({ ...brushNow(), selection: app.brush.preview ?? model.timeWindow(app.state, Date.now()) });
-const brushDates = domain => [shortDate(domain.from), `${shortDate(domain.selection[0])} · ${shortDate(Math.max(domain.selection[0], domain.selection[1] - 1))}`, shortDate(domain.to)];
+const brushDates = domain => [shortDate(domain.from), `${shortDate(domain.selection[0])} – ${shortDate(Math.max(domain.selection[0], domain.selection[1] - 1))}`, shortDate(domain.to)];
 const dateSpan = text => `<span>${esc(text)}</span>`;
 const EMPTY_SERIES = { buckets: [], series: [] };
 

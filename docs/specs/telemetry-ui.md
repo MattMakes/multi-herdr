@@ -853,25 +853,28 @@ The visual reference is `ai_docs/designs/telemetry-ui/mock-d.html`. Every layout
 **Typography, spacing, layout**:
 - Fonts: `--body: system-ui, sans-serif`, `--mono: ui-monospace, monospace`, `--heading: ui-rounded, system-ui, sans-serif`.
 - `font-variant-numeric: tabular-nums` on `body`.
-- Type scale: `--xs: .8rem`, `--sm: .9rem`, `--base: 1rem`, `--lg: 1.25rem`, `--xl: 1.56rem`, `--display: 3.05rem` (`2.44rem` at `<= 540px`).
+- Type scale: `--xs: .75rem`, `--sm: .9rem`, `--base: 1rem`, `--lg: 1.25rem`, `--xl: 1.56rem`, `--display: 2.44rem` (`h1` is `2rem` at `<= 540px`). `h1` uses `letter-spacing: -.02em`.
+- Cards (`.card`) use a flat `--panel` background with no gradient.
+- Tables: a column with a number in any row is numeric. Its header and every cell, `—` included, align right. An empty string cell prints `—`. Header buttons have no inline padding, so a header lines up with its cells. An in-cell bar sits under the number at the cell bottom and does not move the text baseline; a value of `0` draws no bar. A focused row draws a 2px `--accent` ring on all 4 sides. `.clip` clips text at `12ch` and `.clip-wide` at `22ch`; the full value is in the tooltip.
 - Spacing: `--s1: 4px`, `--s2: 8px`, `--s3: 12px`, `--s4: 16px`, `--s6: 24px`, `--s8: 32px`, `--s12: 48px`; `--radius: 12px`; `--pill: 999px`; `--target: 44px` minimum interactive target height; max shell width `1600px`.
 - Breakpoints (verified in design critique at `390px`, `768px`, `1440px`):
-  - `<= 1100px`: nav wraps onto its own row (`order: 3; width: 100%`).
-  - `<= 860px`: `.hero-layout` and `.two-up` collapse to 1 column; `.stats` becomes 3 columns; horizontal padding reduces to `--s4`.
-  - `<= 540px`: stacked masthead/brush/heading; `.stats` and `.drawer-stats` become 2 columns; `.filters` becomes 2-column grid; `.drawer-tables` becomes 1 column; `#drawer` full-width `border-radius: 0`; charts horizontally scroll with `min-width: 540px`.
+  - `<= 1100px`: the masthead grid becomes 2 columns (brand, connection) and the nav takes its own row; the System `.two-up.pair-wide` collapses to 1 column.
+  - `<= 860px`: `.hero-layout` and `.two-up` collapse to 1 column; `.stats` becomes 3 columns; horizontal padding reduces to `--s4`; the first column of a `.table-scroll` table is sticky, except inside `.drawer-tables`. Wider screens have no sticky column.
+  - `<= 540px`: the masthead has 3 rows: brand, then status with the 3 buttons in 1 row, then the nav as 1 horizontally scrolling row with scroll snap and no scrollbar. The server URL is hidden. The active nav pill scrolls into view. Stacked brush/heading; `.stats` and `.drawer-stats` become 2 columns; `.filters` becomes 2-column grid with full-width selects; `.drawer-tables` becomes 1 column; `#drawer` full-width `border-radius: 0`; charts horizontally scroll with `min-width: 540px`. The page never scrolls sideways.
 - `@media (prefers-reduced-motion: reduce)`: disables all animations and transitions.
 
 ### 7.2 Global chrome, URL state, and interactions
 
-1. **Masthead (`<header>`)**:
+1. **Masthead (`<header>`)**: a 3-column grid (`1fr auto 1fr`) with `--s3` vertical padding, so the nav is centered on the page. The header holds the masthead, then the scope bar: the brush and, under it, the filter bar.
    - Left: Observatory SVG mark + `Observatory by horch` + live fleet/pane count summary (`N fleets · M live panes · HH:MMZ`).
    - Center: `<nav aria-label="Telemetry views">` pill buttons: `Overview`, `Pools`, `Teammates`, `Sessions`, `Explore`, `System`.
-   - Right (`.connection`): server URL (`http://127.0.0.1:<port>`), live SSE status pill (`collector live` green / `reconnecting…` amber / `disconnected` red), `Refresh` button (`POST /api/refresh`, shows `Refreshing…` while in flight), and `Light`/`Dark` theme button.
+   - Right (`.connection`): server URL (`http://127.0.0.1:<port>`), live SSE status pill (`collector live` green / `reconnecting…` amber / `disconnected` red), `Refresh` button (`POST /api/refresh`, shows `Refreshing…` while in flight), and `Light`/`Dark` theme button, and the `?` help button.
 2. **Global 35-day time brush (`.brush-wrap`)**:
    - Label `Time range` + `Drag to select · UTC`.
    - Interactive SVG (`1000×44`) plotting 35-day daily spend contour (`/api/series?metric=cost&bucket=1d&from=<now-35d>&to=<now>`).
-   - Pointer drag selects a custom `[from, to]` range (minimum 15 minutes); keyboard `ArrowLeft` / `ArrowRight` shifts the active window by 1 day; hover shows `Mon D · $X.XX` tooltip; footer row shows start date, selected range dates, and end date in UTC.
-3. **Global filter bar (`.filters`)**:
+   - Pointer drag selects a custom `[from, to]` range (minimum 15 minutes); keyboard `ArrowLeft` / `ArrowRight` shifts the active window by 1 day; hover shows `Mon D · $X.XX` tooltip; footer row shows start date, selected range dates joined by ` – `, and end date in UTC.
+3. **Global filter bar (`.filters`)**: in the header under the brush, as the 2nd row of the scope bar. At `> 1100px` the selects and the chips share 1 row.
+   - Each select is `14rem` wide and `Time` is `8rem` wide (`100%` at `<= 540px`).
    - Selectors: `Time` (`5h`, `Today`, `7d`, `30d`, plus `Brush selection` when custom), `Project` (`All projects` + disambiguated project names), `Pool` (`All pools` + pools), `Teammate` (`All teammates` + teammates).
    - Active filter chips (`.chips`): 1 removable chip (`<label> ×`) per active filter (including cross-filters like `date`, `hour`, `weekday`, `model`, `phase`, `run`, `plan`, `outcome`, `requested`, `ran_as`) and custom brush range.
    - **URL state sync**: View, time range (`range` or `from`/`to`), all active `filter` pairs, `stack`, and Explore pivot parameters (`metric`, `rows`, `cols`, `bucket`, `plot`) live in `window.location.search` (updated via `history.replaceState` / `pushState` on view change) so any view or pivot is bookmarkable and shareable across tabs.
@@ -881,7 +884,7 @@ The visual reference is `ai_docs/designs/telemetry-ui/mock-d.html`. Every layout
    - `/` focuses the global filter bar (`#range`), when no input/select/textarea or modal dialog is focused.
    - `g` followed by `o` (Overview), `p` (Pools), `t` (Teammates), `s` (Sessions), `e` (Explore), `Shift+S` or `y` (System) switches views.
    - `r` triggers `POST /api/refresh` (when no input/dialog is focused).
-   - `?` opens/closes a compact keyboard shortcuts help modal.
+   - `?` opens/closes a compact keyboard shortcuts help modal. It lists the shortcuts in 2 groups, `Views` and `Actions`, with 1 `<kbd>` for each key of a sequence.
    - `Esc` closes any open dialog/drawer; if none is open, clears the newest/all active cross-filters.
    - `Enter` on any focusable SVG mark (`tabindex="0"`) activates its click/filter/drawer action.
 6. **Tooltips, unpriced markers, and live SSE updates**:
@@ -894,10 +897,8 @@ The visual reference is `ai_docs/designs/telemetry-ui/mock-d.html`. Every layout
 #### View 1: Overview
 Answers: *What is the fleet doing and what does it cost right now?*
 
-- **Hero row (`.hero-layout`, 3fr / 1fr)**:
-  - **Spend over time** card: Hero figure (`$X.XX[*]` in selected range), `Stack by` selector (`teammate`, `phase`, `agent`, `project`, `plan`, `run`, `kind`, `model`, `pool`, `via`, `effort`), smooth SVG stream graph (`/api/series?metric=cost&by=<stack>`), interactive hover tooltips per bucket/layer, clickable legend pills to cross-filter.
-  - **Usage pools** rail: Link `Pool details ↗` -> Pools view. One `.gauge-row` per active pool (filtered by global pool filter; `google` shown when a reading or override exists): 64×64 SVG circular arc gauge (colored by pool state, displaying worst unscoped window `%` or `—`), clickable pool name (cross-filters), state badge (`ok`, `tight`, `exhausted`, `cooling`, `broken`, `unknown`, plus `manual` pill when overridden), subtitle (`<window> · <pace>× · <run-out forecast>` or pool note/error such as `no signal · public work only`).
-- **Insights strip (`.card.stats`, 6 tiles + top-plan subtitle/chip)**:
+- Order: heading, Insights strip, hero row, Live panes, 35-day spend calendar, Collector notices.
+- **Insights strip (`.card.stats`, 6 tiles + top-plan subtitle/chip)**: directly after the heading.
   1. `Spend today` (UTC midnight to now inside filters, updates live via SSE, `*` if unpriced)
   2. `Orchestrator share` (`orchestrator cost / total cost`)
   3. `Cache hit` (`cache_read / (cache_read + fresh)`)
@@ -905,10 +906,13 @@ Answers: *What is the fleet doing and what does it cost right now?*
   5. `Cost per DONE` (`cost of done sessions / done count`)
   6. `Invocations today` (all launch attempts since UTC midnight inside filters)
   - Plus `Top plan: <slug>` shown as a clickable filter chip in the strip/header when `insights.top_plan` is present (ensuring TUI parity).
+- **Hero row (`.hero-layout`, 3fr / 1fr)**: both cards stretch to the same height.
+  - **Spend over time** card: Hero figure (`$X.XX[*]` in `--ink` at `2rem`, followed by muted `in selected range`), `Stack by` selector (`teammate`, `phase`, `agent`, `project`, `plan`, `run`, `kind`, `model`, `pool`, `via`, `effort`), smooth SVG stream graph (`/api/series?metric=cost&by=<stack>`), interactive hover tooltips per bucket/layer, clickable legend pills to cross-filter.
+  - **Usage pools** rail: Link `Pool details ↗` -> Pools view. One `.gauge-row` per active pool (filtered by global pool filter; `google` shown when a reading or override exists): 64×64 SVG circular arc gauge (colored by pool state, displaying worst unscoped window `%` or `—`), clickable pool name (cross-filters), state badge (`ok`, `tight`, `exhausted`, `cooling`, `broken`, `unknown`, plus `manual` pill when overridden), subtitle in up to 2 lines, each clipped to 1 line with the full text in the tooltip: line 1 `<window> · <pace>× · <run-out forecast>` or pool note/error such as `no signal · public work only`; line 2 `resets <date> <time>Z · <scope model> <window> <used>%`, plus the cooling time and the manual note. The pool name aligns with the top of the gauge. State badges are lowercase.
 - **Live panes** card:
   - Subtitle: `<N> of <M> panes in selection · <F> fleets · updates live`.
   - Sortable table backed by `snapshot.live` (filtered by global filters):
-    Columns: `Role` (swatch + `role`, with `>via` badge when substituted; button opens Session drawer), `Project` (disambiguated base name), `Model`, `Phase`, `Run / Plan` (shows `run` or `plan`, tooltip shows both), `Fresh`, `Cache read`, `Output`, `Cost` (`$` with `*` if unpriced), `Tokens/min`, `Pool state` (badge, e.g. `claude:tight`), `State` (`Live` / `Idle`; idle rows dimmed).
+    Columns: `Role` (swatch + `role`, with `>via` badge when substituted; button opens Session drawer), `Project` (disambiguated base name clipped by `.clip-wide`), `Model`, `Phase`, `Run / Plan` (shows `run` or `plan` clipped by `.clip-wide`, tooltip shows both), `Fresh`, `Cache read`, `Output`, `Cost` (`$` with `*` if unpriced), `Tokens/min`, `Pool state` (badge, e.g. `claude:tight`), `State` (`Live` / `Idle`; idle rows dimmed).
   - Numeric columns (`Fresh`, `Cache read`, `Output`, `Cost`, `Tokens/min`) update in place on SSE events.
 - **35-day spend calendar** card:
   - 5-week × 7-day SVG heat map of daily UTC spend inside current non-time filters. Clicking a cell sets `date:<YYYY-MM-DD>` filter.
@@ -1001,16 +1005,19 @@ Answers: *Ad-hoc questions the fixed views do not answer.*
 #### View 6: System
 Answers: *Is telemetry healthy, how fast are ticks, what files exist, and what settings are active?*
 
+- Order: Collector stats strip, Collector tick timing, then Effective policy and Data files & coverage side by side (`.two-up.pair-wide`, 1 column at `<= 1100px`), then Unread sessions. The brush stays on this view, so the layout does not move between views.
+- **Collector stats** strip (`.card.stats`):
+  - `Collector PID`, `Version`, `Uptime`, `Tick count`, `Last tick`, `Started (UTC)`.
 - **Collector tick timing** card:
-  - Header badge: `collector live` (or status).
+  - No `collector live` badge, because the masthead shows the stream status. A `collector error` badge and an alert show when `server.last_error` is set.
   - SVG line chart of recent tick durations (`server.tick_samples`, in milliseconds) with hover tooltips showing total ms and per-phase breakdown (`ledgers`, `resolve`, `read`, `append`, `cursor_save`, `quota`, `build`, `serialize`, `write`).
-- **Collector & policy stats** strip (`.card.stats`):
-  - `Collector PID`, `Version`, `Uptime`, `Tick count`, `Last tick (ms)`, plus all effective `policy.json` settings (`tick_ms`, `retention_days`, `probe_interval_min`, `probe_on_demand_age_min`, `stale_after_min`, `tight_used`, `exhausted_used`, `pace_factor`, `pace_min_used`, `headroom_ratio`, `opencode_cooldown_min`, `balance_mode`) in a compact read-only key-value table below the top stat strip.
+- **Effective policy** card:
+  - All effective `policy.json` settings (`tick_ms`, `retention_days`, `probe_interval_min`, `probe_on_demand_age_min`, `stale_after_min`, `tight_used`, `exhausted_used`, `pace_factor`, `pace_min_used`, `headroom_ratio`, `opencode_cooldown_min`, `balance_mode`) in a read-only key-value list. Each key and value share 1 baseline, and the value is bold.
 - **Data files & coverage** card:
-  - Sortable table from `server.files` and `server.data_coverage`:
-    Columns: `File`, `Files` (count), `Size` (KiB/MiB), `Starts (UTC)` (earliest data timestamp), plus explicit callout of `Invocations complete since` (distinguishing backfilled rows from live-logged refusals).
+  - Sortable table from `server.files` and `server.data_coverage`, sized to its content (`width: auto; min-width: min(100%, 640px)`):
+    Columns: `File`, `Files` (count), `Size` (KiB/MiB), `Starts (UTC)` (earliest data timestamp), plus explicit callout of `Invocations complete since` (distinguishing backfilled rows from live-logged refusals) with `--s3` space under it.
 - **Unread sessions** card:
-  - Table of `snapshot.unread`: `Record ID`, `Role`, `Agent`, `Reason`.
+  - Table of `snapshot.unread`: `Role` (`—` when it equals the record id), `Agent`, `Reason`, `Last event (UTC)`, `Record ID` (first 8 characters in `--mono`, full id in the tooltip).
 
 ### 7.4 Fly-out drawers (`<dialog id="drawer">`)
 

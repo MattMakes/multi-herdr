@@ -44,23 +44,24 @@ function header(column, index, { id, sort, rows }) {
 }
 
 const maxOf = values => values.filter(Number.isFinite).reduce((max, value) => Math.max(max, value), 0);
-const withCeiling = rows => column => ({ ...column, ceiling: column.bar ? maxOf(rows.map(column.value)) : 0 });
+const withCeiling = rows => column => ({ ...column, numeric: isNumeric(column, rows), ceiling: column.bar ? maxOf(rows.map(column.value)) : 0 });
 
-const plainCell = value => isMissing(value) ? '—' : esc(value);
-const formatCell = (format, value, row) => format ? esc(format(value, row)) : plainCell(value);
+const isBlank = value => isMissing(value) || value === '';
+const plainCell = value => isBlank(value) ? '—' : esc(value);
+const formatCell = (format, value, row) => format ? plainCell(format(value, row)) : plainCell(value);
 const clipped = text => `<span class="clip" data-tip="${text}">${text}</span>`;
 const clipCell = (column, value, row) => isMissing(value) ? '—' : clipped(formatCell(column.format, value, row));
 const textCell = (column, value, row) => column.clip ? clipCell(column, value, row) : formatCell(column.format, value, row);
 const cellContent = (column, value, row) => column.html ? column.html(value, row) : textCell(column, value, row);
 const liveSpan = (id, field, content) => `<span data-live="${esc(id)}" data-field="${esc(field)}">${content}</span>`;
 const cellLive = (field, content, row, rowId) => field && rowId ? liveSpan(rowId(row), field, content) : content;
-const hasBar = (column, value) => column.bar && Number.isFinite(value);
+const hasBar = (column, value) => column.bar && Number.isFinite(value) && value !== 0;
 const cellBar = (column, value, row, barColor) => barColor && hasBar(column, value) ? cellTrack(value, column.ceiling, barColor(row)) : '';
 
 function cell(column, i, { row, options }) {
   const value = column.value(row);
   const content = cellLive(column.live, cellContent(column, value, row), row, options.rowId);
-  return `<td${isNumber(value) ? ' class="number"' : ''}>${content}${cellBar(column, value, row, options.barColor)}</td>`;
+  return `<td${column.numeric ? ' class="number"' : ''}>${content}${cellBar(column, value, row, options.barColor)}</td>`;
 }
 
 const openRow = attrs => attrs ? `<tr ${attrs}>` : '<tr>';

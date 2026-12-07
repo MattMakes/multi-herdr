@@ -234,6 +234,33 @@ test('the unread table shows the last event in UTC and a dash when it is unknown
   const unread = drawFiltered([]);
   assert.match(unread, /Last event \(UTC\)/);
   assert.match(unread, />2026-12-01 16:42</);
-  assert.match(unread, />rec-c<.*?<td[^>]*>—<\/td><\/tr>/s);
+  assert.match(unread, /<td[^>]*>—<\/td><td><span class="record-id" data-tip="rec-c">rec-c<\/span><\/td><\/tr>/);
   assertClean(unread);
 });
+
+const LONG_ID = '0123456789abcdef-0123-4567-89ab-cdef01234567';
+const headers = markup => [...markup.matchAll(/data-index="\d+">([^<]+)</g)].map(match => match[1]);
+
+test('the unread table puts Role, Agent and Reason first and the record id last', () => {
+  assert.deepEqual(headers(drawFiltered([])), ['Role', 'Agent', 'Reason', 'Last event (UTC)', 'Record ID']);
+});
+
+test('the unread table shows 8 characters of a record id with the full id in the tooltip', () => {
+  const unread = sectionOf(draw({}, [placed(LONG_ID, {})]), 'unread');
+  assert.match(unread, /<span class="record-id" data-tip="0123456789abcdef-0123-4567-89ab-cdef01234567">01234567<\/span>/);
+});
+
+test('the unread table shows a dash for a role that repeats the record id', () => {
+  const unread = sectionOf(draw({}, [placed(LONG_ID, { role: LONG_ID })]), 'unread');
+  assert.match(unread, /<tr><td>—<\/td><td>claude<\/td>/);
+});
+
+const partOrder = markup => [...markup.matchAll(/data-part="([^"]+)"/g)].map(match => match[1]);
+
+test('the view puts the stats first, the ticks 2nd and pairs the policy with the files', () => {
+  const markup = draw();
+  assert.deepEqual(partOrder(markup), ['stats', 'ticks', 'policy', 'files', 'unread']);
+  assert.match(markup, /<div class="two-up pair-wide"><section data-part="policy"[\s\S]*<section data-part="files"[\s\S]*<\/section><\/div><section data-part="unread"/);
+});
+
+test('the tick card has no collector live badge', () => assert.doesNotMatch(sectionOf(draw(), 'ticks'), /collector live/));

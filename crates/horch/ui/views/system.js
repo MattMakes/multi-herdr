@@ -32,7 +32,7 @@ const statRows = server => [
 const statsInner = server => join(statRows(server), stat);
 
 const errorAlert = error => error ? `<p class="note form-error" role="alert">Last tick failed: ${esc(error)}</p>` : '';
-const statusBadge = error => error ? '<span class="live meta disconnected">collector error</span>' : '<span class="live meta">collector live</span>';
+const statusBadge = error => error ? '<span class="live meta disconnected">collector error</span>' : '';
 const tickChart = samples => samples.length ? tickTiming(samples) : emptyState('No collector ticks yet.');
 
 const head = (name, note, extra = '') =>
@@ -63,7 +63,7 @@ const FILE_COLUMNS = [
 ];
 
 const completeText = since => since ? `Invocations complete since ${dateTime(since)} UTC` : 'Invocations complete since: not known';
-const completeNote = coverage => `<p class="note" ${tipAttrs(COMPLETE_TIP)}>${esc(completeText(coverage?.invocations_complete_since))}</p>`;
+const completeNote = coverage => `<p class="note coverage-note" ${tipAttrs(COMPLETE_TIP)}>${esc(completeText(coverage?.invocations_complete_since))}</p>`;
 const fileRows = server => (server.files ?? []).map(fileRow(server.data_coverage));
 const filesTable = (server, sorts) => table('files', FILE_COLUMNS, fileRows(server), { sort: sorts?.files, empty: 'The server listed no files.' });
 
@@ -71,12 +71,16 @@ const filesInner = (server, snapshot, ctx) =>
   head('Data files & coverage', 'Telemetry files on disk and the earliest data in each') +
   completeNote(server.data_coverage) + filesTable(server, ctx.state?.sorts);
 
+const ID_CHARS = 8;
+const recordId = id => `<span class="record-id" data-tip="${esc(id)}">${esc(String(id).slice(0, ID_CHARS))}</span>`;
+const roleText = row => row.role === row.record_id ? null : row.role;
+
 const UNREAD_COLUMNS = [
-  { label: 'Record ID', value: row => row.record_id },
-  { label: 'Role', value: row => row.role },
+  { label: 'Role', value: roleText },
   { label: 'Agent', value: row => row.agent },
   { label: 'Reason', value: row => row.reason },
-  { label: 'Last event (UTC)', value: row => row.last_event_at ?? null, format: plainTime }
+  { label: 'Last event (UTC)', value: row => row.last_event_at ?? null, format: plainTime },
+  { label: 'Record ID', value: row => row.record_id, html: recordId }
 ];
 
 const UNREAD_LIMIT = 20;
@@ -90,8 +94,8 @@ const unreadInner = (server, snapshot, ctx) =>
   head('Unread sessions', 'Sessions the collector could not read') + unreadTable(snapshot.snapshot?.unread, ctx.state);
 
 const PARTS = [
-  { name: 'ticks', tag: 'section', classes: 'card', inner: ticksInner },
   { name: 'stats', tag: 'div', classes: 'card stats', inner: statsInner },
+  { name: 'ticks', tag: 'section', classes: 'card', inner: ticksInner },
   { name: 'policy', tag: 'section', classes: 'card', inner: policyInner },
   { name: 'files', tag: 'section', classes: 'card', inner: filesInner },
   { name: 'unread', tag: 'section', classes: 'card', inner: unreadInner }
@@ -106,7 +110,10 @@ const HEAD = { title: 'System', intro: 'Collector health, tick timing, data file
 const heading = pageHeading(HEAD.title, HEAD.intro);
 const waiting = () => `${heading}${emptyState('Waiting for the collector.')}`;
 const hasServer = snapshot => Boolean(snapshot?.server);
-const body = ctx => `${heading}<div class="stack">${join(PARTS, partMarkup, ctx)}</div>`;
+function body(ctx) {
+  const [stats, ticks, policy, files, unread] = PARTS.map((part, i) => partMarkup(part, i, ctx));
+  return `${heading}<div class="stack">${stats}${ticks}<div class="two-up pair-wide">${policy}${files}</div>${unread}</div>`;
+}
 
 const render = (data, ctx) => hasServer(ctx.snapshot) ? body(ctx) : waiting();
 

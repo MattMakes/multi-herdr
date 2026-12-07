@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadFailed, loadingFrame, pageHeading, portLabel, rangeLabel } from '../ui/format.js';
+import { table } from '../ui/tables.js';
 import explore from '../ui/views/explore.js';
 import overview from '../ui/views/overview.js';
 import pools from '../ui/views/pools.js';
@@ -49,6 +50,29 @@ test('the server label is the port of the URL', () => assert.equal(portLabel('ht
 test('a server URL without a port keeps its host', () => assert.equal(portLabel('http://example.test/'), 'example.test'));
 
 test('a server label of a bad URL is the text itself', () => assert.equal(portLabel('not a url'), 'not a url'));
+
+const NUMBER_COLUMNS = [
+  { label: 'Name', value: row => row.name },
+  { label: 'Cost', value: row => row.cost, bar: true }
+];
+const NUMBER_ROWS = [{ name: 'a', cost: 5 }, { name: '', cost: null }, { name: 'c', cost: 0 }];
+const bodyRows = markup => markup.split('<tbody>')[1].split('</tr>').slice(0, 3);
+
+test('a numeric column right-aligns every cell, the dash included', () => {
+  const rows = bodyRows(table('t', NUMBER_COLUMNS, NUMBER_ROWS));
+  assert.match(rows[1], /<td class="number">—<\/td>/);
+  assert.match(table('t', NUMBER_COLUMNS, NUMBER_ROWS), /<th scope="col" class="number">/);
+});
+
+test('an empty string cell prints a dash', () => {
+  assert.match(bodyRows(table('t', NUMBER_COLUMNS, NUMBER_ROWS))[1], /^<tr><td>—<\/td>/);
+});
+
+test('a bar cell draws no track for a value of 0', () => {
+  const rows = bodyRows(table('t', NUMBER_COLUMNS, NUMBER_ROWS, { barColor: () => 'accent' }));
+  assert.match(rows[0], /class="cell-track"/);
+  assert.doesNotMatch(rows[2], /class="cell-track"/);
+});
 
 test('the range label names both dates in UTC', () => {
   assert.equal(rangeLabel([Date.parse('2026-11-02T00:00:00Z'), Date.parse('2026-12-01T18:00:00Z')]), '<span class="meta">Nov 2 – Dec 1 · UTC</span>');
