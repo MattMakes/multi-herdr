@@ -23,15 +23,17 @@ def _summary(status: str, decision: dict) -> str:
                        "destination_path": decision.get("destination_path")})
 
 
+def _act(args) -> tuple[str, dict]:
+    t = app_triage.load_task(args.task)
+    if args.check:
+        return gate1.APPROVED, gate1.require_gate1_approved(t)
+    decision = gate1.decide(t, gate1.read_decision(args.decision))
+    return t.manifest["gate1"], decision
+
+
 def run(args) -> int:
     try:
-        t = app_triage.load_task(args.task)
-        if args.check:
-            decision = gate1.require_gate1_approved(t)
-            status = gate1.APPROVED
-        else:
-            decision = gate1.decide(t, gate1.read_decision(args.decision))
-            status = t.manifest["gate1"]
+        status, decision = _act(args)
     except task.TaskError as e:
         print(f"recreate gate1: refused: {e}", file=sys.stderr)
         return 2

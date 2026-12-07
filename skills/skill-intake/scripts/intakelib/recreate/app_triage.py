@@ -5,6 +5,7 @@ import json
 import os
 import re
 from collections import Counter
+from functools import lru_cache
 from pathlib import Path
 
 from .. import evidence, opaque, schema, supply, sweep, task
@@ -14,6 +15,7 @@ SCHEMAS = Path(__file__).resolve().parents[4] / SKILL / "schemas"
 AWAITING, ABORT = "awaiting-operator", "abort"
 PACKET = "gate1-packet.json"
 DETAIL = "sweep/app-triage.json"
+ACQUIRE_HINT = "run recreate acquire first"
 SCAN_BYTES = 4 * 1024 * 1024
 DEPTH = 8
 
@@ -35,8 +37,13 @@ DECLARABLE = frozenset(CONSTRUCTS.values()) | {"config-env", "credential-use", "
 LOCAL_SECRETS = frozenset({"env", "wholeenv"})
 STORED_SECRETS = frozenset({"credfile", "keychain"})
 PERSIST_TOOLS = re.compile(r"\blaunchctl\b|\bcrontab\b|\bsystemctl\b")
+FACT_KEYS = ("rule", "construct", "file", "line", "evidence")
+FINDING_KEYS = ("rule", "severity", "malicious", "class", "construct", "requires_ack", "file", "line", "evidence")
+CAPABILITY_KEYS = ("capability_id", "title", "summary", "depends_on", "unknowns", "asset_slots", "decision")
+LICENCE_KEYS = ("class", "spdx", "flag", "files", "notices")
 
 FLOW, UNKNOWN, CONTAINED = "flow", "unknown", "contained"
+VERDICT_NOTES = {FLOW: "the environment reaches a network call", UNKNOWN: "the flow cannot be decided"}
 VALUE, ENV_ARG = "\x01", "\x02"
 ROUNDS, MAX_NAMES, SPAWN_WINDOW, MAX_LINE = 64, 200, 5, 10000
 ENV_KEYWORD = re.compile(r"(^|[(,{])\s*env\s*(?:=(?!=)|:)\s*")
@@ -60,12 +67,13 @@ class TriageError(task.TaskError):
     pass
 
 
-def load_schema(name: str) -> dict:
-    return task.read_json(SCHEMAS / f"{name}.schema.json")
+@lru_cache(maxsize=None)
+def _schema_text(name: str) -> str:
+    return (SCHEMAS / f"{name}.schema.json").read_text(encoding="utf-8")
 
 
 def schema_errors(data, name: str, part: str | None = None) -> list[str]:
-    root = load_schema(name)
+    root = json.loads(_schema_text(name))
     target = {"$ref": f"#/$defs/{part}", "$defs": root["$defs"]} if part else root
     return schema.validate(data, target)
 
@@ -92,22 +100,31 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def _escape_str(value: str, depth: int) -> str:
+    return evidence.escape(value)
+
+
+def _escape_list(value: list, depth: int) -> list:
+    return [escaped(v, depth + 1) for v in value]
+
+
+def _escape_dict(value: dict, depth: int) -> dict:
+    return {evidence.escape(str(k)): escaped(v, depth + 1) for k, v in value.items()}
+
+
+ESCAPERS = {str: _escape_str, list: _escape_list, dict: _escape_dict}
+
+
 def escaped(value, depth: int = 0):
     if depth > DEPTH:
         return evidence.escape("[nested too deep]")
-    if isinstance(value, str):
-        return evidence.escape(value)
-    if isinstance(value, list):
-        return [escaped(v, depth + 1) for v in value]
-    if isinstance(value, dict):
-        return {evidence.escape(str(k)): escaped(v, depth + 1) for k, v in value.items()}
-    return value
+    escaper = ESCAPERS.get(type(value))
+    return escaper(value, depth) if escaper else value
 
 
 def _lines(text: str) -> list[str]:
-    if text.startswith(sweep.BOM):
-        text = text[1:]
-    return [ln[:-1] if ln.endswith("\r") else ln for ln in text.split("\n")]
+    body = text[1:] if text.startswith(sweep.BOM) else text
+    return [ln[:-1] if ln.endswith("\r") else ln for ln in body.split("\n")]
 
 
 def _names_pattern(names: set[str]) -> re.Pattern | None:
@@ -129,6 +146,10 @@ def _sentinel(text: str, spawn: bool) -> str:
     return ENV_KEYWORD.sub(lambda m: m.group(1) + ENV_ARG, text) if spawn else text
 
 
+def _kwarg_like(rhs: str) -> bool:
+    return rhs.rstrip().endswith(",") or rhs.count(")") > rhs.count("(")
+
+
 def _targets(line: str) -> tuple[list[str], str]:
     targets, rhs = [], line
     m = sweep.ASSIGN.match(rhs)
@@ -136,8 +157,7 @@ def _targets(line: str) -> tuple[list[str], str]:
         targets.append(m.group(1))
         rhs = rhs[m.end():]
         m = sweep.ASSIGN.match(rhs)
-    stripped = rhs.rstrip()
-    if targets and (stripped.endswith(",") or rhs.count(")") > rhs.count("(")):
+    if targets and _kwarg_like(rhs):
         return [], line
     return targets, rhs
 
@@ -151,23 +171,38 @@ def _bound(rhs: str, names: re.Pattern | None, spawn: bool) -> tuple[str, bool]:
     return CONTAINED, True
 
 
-def _use(line: str, names: re.Pattern | None, spawn: bool) -> tuple[str, list[str]]:
-    if len(line) > MAX_LINE:
-        held = sweep.WHOLE_ENV.search(line) or (names and names.search(line))
-        return (UNKNOWN if held else CONTAINED), []
-    if VALUE not in _mark(line, names):
-        return CONTAINED, []
-    if sweep.NETWORK.search(line):
-        return FLOW, []
-    targets, rhs = _targets(line)
-    if targets:
-        verdict, binds = _bound(rhs, names, spawn)
-        return verdict, targets if binds else []
-    marked = _mark(_sentinel(line, spawn), names)
+def _assignment(targets: list[str], rhs: str, names: re.Pattern | None, spawn: bool) -> tuple[str, list[str]]:
+    verdict, binds = _bound(rhs, names, spawn)
+    return verdict, targets if binds else []
+
+
+def _statement(marked: str) -> tuple[str, list[str]]:
     loop = FOR_BIND.match(marked)
     if loop:
         return CONTAINED, [n.strip() for n in loop.group(1).split(",")]
     return (CONTAINED if VALUE not in SINKS.sub("", marked) else UNKNOWN), []
+
+
+def _local_use(line: str, names: re.Pattern | None, spawn: bool) -> tuple[str, list[str]]:
+    targets, rhs = _targets(line)
+    if targets:
+        return _assignment(targets, rhs, names, spawn)
+    return _statement(_mark(_sentinel(line, spawn), names))
+
+
+def _long_line(line: str, names: re.Pattern | None) -> str:
+    held = sweep.WHOLE_ENV.search(line) or (names and names.search(line))
+    return UNKNOWN if held else CONTAINED
+
+
+def _use(line: str, names: re.Pattern | None, spawn: bool) -> tuple[str, list[str]]:
+    if len(line) > MAX_LINE:
+        return _long_line(line, names), []
+    if VALUE not in _mark(line, names):
+        return CONTAINED, []
+    if sweep.NETWORK.search(line):
+        return FLOW, []
+    return _local_use(line, names, spawn)
 
 
 def _spawn_near(lines: list[tuple[int, str]]) -> list[bool]:
@@ -177,12 +212,8 @@ def _spawn_near(lines: list[tuple[int, str]]) -> list[bool]:
 
 def _pass(lines: list[tuple[int, str]], names: set[str], spawn: list[bool]) -> tuple[list[str], set[str]]:
     pattern = _names_pattern(names)
-    verdicts, found = [], set()
-    for (_, line), near in zip(lines, spawn):
-        verdict, binds = _use(line, pattern, near)
-        verdicts.append(verdict)
-        found.update(binds)
-    return verdicts, found
+    results = [_use(line, pattern, near) for (_, line), near in zip(lines, spawn)]
+    return [v for v, _ in results], {n for _, binds in results for n in binds}
 
 
 def _worst(verdicts: list[str]) -> str:
@@ -205,25 +236,27 @@ def environment_flow(lines: list[tuple[int, str]]) -> str:
     return UNKNOWN
 
 
+def _has_network(unit) -> bool:
+    return any(sweep.NETWORK.search(t) for _, t in unit.lines)
+
+
 def _unit_verdict(unit, others_network: bool) -> str | None:
     if not any(sweep.WHOLE_ENV.search(t) for _, t in unit.lines):
         return None
-    if any(sweep.NETWORK.search(t) for _, t in unit.lines):
+    if _has_network(unit):
         return environment_flow(unit.lines)
     return UNKNOWN if others_network and not unit.inline else None
 
 
+def _others(flags: list[bool], i: int) -> bool:
+    return any(flag for j, flag in enumerate(flags) if j != i)
+
+
 def exfil_verdict(rel: str, lines: list[str]) -> str:
-    src = sweep.Source(rel, rel.rsplit("/", 1)[-1], lines)
-    units, _ = sweep.code_units(src)
-    networked = [i for i, u in enumerate(units)
-                 if not u.inline and any(sweep.NETWORK.search(t) for _, t in u.lines)]
-    verdicts = []
-    for i, unit in enumerate(units):
-        verdict = _unit_verdict(unit, any(j != i for j in networked))
-        if verdict:
-            verdicts.append(verdict)
-    return _worst(verdicts) if verdicts else UNKNOWN
+    units, _ = sweep.code_units(sweep.Source(rel, rel.rsplit("/", 1)[-1], lines))
+    networked = [not u.inline and _has_network(u) for u in units]
+    verdicts = [_unit_verdict(u, _others(networked, i)) for i, u in enumerate(units)]
+    return _worst([v for v in verdicts if v]) if any(verdicts) else UNKNOWN
 
 
 class FileFacts:
@@ -246,18 +279,18 @@ def _label(h: dict, cls: str, construct: str | None, **extra) -> dict:
     return {**h, "class": cls, "construct": construct, "requires_ack": False, **extra}
 
 
-def _scr04(h: dict, facts: FileFacts) -> dict:
-    if not h["malicious"]:
-        if "ghtoken" in facts.classes:
-            return _label(h, "construct", "credential-store")
-        return _label(h, "construct", "credential-use")
+def _scr04_plain(h: dict, facts: FileFacts) -> dict:
+    return _label(h, "construct", "credential-store" if "ghtoken" in facts.classes else "credential-use")
+
+
+def _scr04_malicious(h: dict, facts: FileFacts) -> dict:
     if facts.classes & STORED_SECRETS:
         return _label(h, "threat", None)
     verdict = facts.exfil()
     if verdict == CONTAINED:
         return _label(h, "threat", None, malicious=False, severity="high", requires_ack=True)
-    note = "the environment reaches a network call" if verdict == FLOW else "the flow cannot be decided"
-    return _label(h, "threat", None, evidence=evidence.untrusted(f"{note}: {h['evidence']['untrusted']}"))
+    note = f"{VERDICT_NOTES[verdict]}: {h['evidence']['untrusted']}"
+    return _label(h, "threat", None, evidence=evidence.untrusted(note))
 
 
 def _construct(h: dict, facts: FileFacts) -> str:
@@ -269,75 +302,114 @@ def _construct(h: dict, facts: FileFacts) -> str:
     return CONSTRUCTS.get(rule, "unclassified")
 
 
+def _is_threat(h: dict) -> bool:
+    return h["malicious"] or h["rule"] in THREAT_RULES or (h["rule"] == "INJ-03" and h["severity"] == "high")
+
+
 def classify(h: dict, facts: FileFacts) -> dict:
     if h["rule"] == "SCR-04":
-        return _scr04(h, facts)
-    if h["malicious"] or h["rule"] in THREAT_RULES or (h["rule"] == "INJ-03" and h["severity"] == "high"):
+        return _scr04_malicious(h, facts) if h["malicious"] else _scr04_plain(h, facts)
+    if _is_threat(h):
         return _label(h, "threat", None)
     return _label(h, "construct", _construct(h, facts))
 
 
+def _opaque_hits(rel: str, data: bytes, text: str | None) -> list[dict]:
+    kind = opaque.classify(rel, data, text)
+    if not kind or kind[0] not in CONSTRUCTS:
+        return []
+    return [_label(supply.hit(kind[0], opaque.SEVERITY[kind[0]], rel, 0, kind[1]), "construct", "opaque-code")]
+
+
+def _text_hits(rel: str, text: str | None, tree: frozenset) -> list[dict]:
+    if text is None:
+        return []
+    facts = FileFacts(rel, _lines(text))
+    return [classify(h, facts) for h in sweep.scan_file(rel, text, tree)]
+
+
 def file_hits(rel: str, data: bytes, tree: frozenset) -> list[dict]:
     text = sweep.as_text(data)
-    kind = opaque.classify(rel, data, text)
-    out = []
-    if kind and kind[0] in CONSTRUCTS:
-        out.append(_label(supply.hit(kind[0], opaque.SEVERITY[kind[0]], rel, 0, kind[1]), "construct", "opaque-code"))
-    if text is None:
-        return out
-    facts = FileFacts(rel, _lines(text))
-    return out + [classify(h, facts) for h in sweep.scan_file(rel, text, tree)]
+    return _opaque_hits(rel, data, text) + _text_hits(rel, text, tree)
 
 
 def _allowed(declared) -> frozenset:
     if declared is None:
         return NORMAL
-    declared = frozenset(declared)
-    unknown = declared - DECLARABLE
+    unknown = frozenset(declared) - DECLARABLE
     if unknown:
         raise ValueError(f"unknown declared capabilities: {', '.join(sorted(unknown))}")
-    return declared
+    return frozenset(declared)
+
+
+def _order(h: dict) -> tuple:
+    return h["file"], h["line"], h["rule"]
+
+
+def _permitted(h: dict, allowed: frozenset) -> bool:
+    return h["class"] == "construct" and h["construct"] in allowed
+
+
+def _pick(h: dict, keys: tuple) -> dict:
+    return {k: h[k] for k in keys}
+
+
+def _numbered(findings: list[dict]) -> list[dict]:
+    return [{"id": f"app-{i:04d}", **_pick(f, FINDING_KEYS)} for i, f in enumerate(findings, 1)]
 
 
 def _split(hits: list[dict], allowed: frozenset) -> tuple[list[dict], list[dict]]:
-    facts, findings = [], []
-    for h in sorted(hits, key=lambda h: (h["file"], h["line"], h["rule"])):
-        if h["class"] == "construct" and h["construct"] in allowed:
-            facts.append({k: h[k] for k in ("rule", "construct", "file", "line", "evidence")})
+    ordered = sorted(hits, key=_order)
+    facts = [_pick(h, FACT_KEYS) for h in ordered if _permitted(h, allowed)]
+    return facts, _numbered([h for h in ordered if not _permitted(h, allowed)])
+
+
+def _scan_files(files: list[tuple[str, Path]], tree: frozenset) -> tuple[list[dict], list[str]]:
+    hits, unscanned = [], []
+    for rel, path in files:
+        if path.stat().st_size > SCAN_BYTES:
+            unscanned.append(evidence.escape(rel))
         else:
-            findings.append(h)
-    keys = ("rule", "severity", "malicious", "class", "construct", "requires_ack", "file", "line", "evidence")
-    return facts, [{"id": f"app-{i:04d}", **{k: f[k] for k in keys}} for i, f in enumerate(findings, 1)]
+            hits.extend(file_hits(rel, path.read_bytes(), tree))
+    return hits, unscanned
+
+
+def _construct_counts(hits: list[dict]) -> dict:
+    return dict(sorted(Counter(h["construct"] for h in hits if h["class"] == "construct").items()))
 
 
 def scan_app_tree(root: Path, declared_capabilities=None) -> dict:
     allowed = _allowed(declared_capabilities)
     files = sweep.walk(Path(root))
-    tree = frozenset(rel for rel, _ in files)
-    hits, unscanned = [], []
-    for rel, path in files:
-        if path.stat().st_size > SCAN_BYTES:
-            unscanned.append(evidence.escape(rel))
-            continue
-        hits.extend(file_hits(rel, path.read_bytes(), tree))
+    hits, unscanned = _scan_files(files, frozenset(rel for rel, _ in files))
     facts, findings = _split(hits, allowed)
-    constructs = Counter(h["construct"] for h in hits if h["class"] == "construct")
-    return {"files": len(files), "unscanned": unscanned, "constructs": dict(sorted(constructs.items())),
+    return {"files": len(files), "unscanned": unscanned, "constructs": _construct_counts(hits),
             "facts": facts, "findings": findings}
+
+
+def _entries(root: Path):
+    for d, dirs, names in os.walk(root, followlinks=False):
+        yield from ((Path(d) / n, False) for n in dirs)
+        yield from ((Path(d) / n, True) for n in names)
+
+
+def _entry_problem(path: Path, rel: str, listed_as_file: bool) -> str | None:
+    if path.is_symlink():
+        return f"symlink in quarantine: {evidence.escape(rel)}"
+    if listed_as_file and not path.is_file():
+        return f"special file in quarantine: {evidence.escape(rel)}"
+    return None
 
 
 def _tree_files(root: Path) -> tuple[dict[str, Path], list[str]]:
     found, problems = {}, []
-    for d, dirs, names in os.walk(root, followlinks=False):
-        for name in sorted(dirs + names):
-            p = Path(d) / name
-            rel = p.relative_to(root).as_posix()
-            if p.is_symlink():
-                problems.append(f"symlink in quarantine: {evidence.escape(rel)}")
-            elif name in names and not p.is_file():
-                problems.append(f"special file in quarantine: {evidence.escape(rel)}")
-            elif name in names:
-                found[rel] = p
+    for path, listed_as_file in _entries(root):
+        rel = path.relative_to(root).as_posix()
+        problem = _entry_problem(path, rel, listed_as_file)
+        if problem:
+            problems.append(problem)
+        elif listed_as_file:
+            found[rel] = path
     return found, problems
 
 
@@ -348,16 +420,21 @@ def _record_problem(rec: dict, path: Path) -> str | None:
     return None if sha256_file(path) == rec["sha256"] else f"file changed after acquire: {rel}"
 
 
-def verify_quarantine(root: Path, records: list[dict]) -> list[str]:
+def _listed(records: list) -> dict[str, dict]:
+    return {r["path"]: r for r in records if isinstance(r, dict) and isinstance(r.get("path"), str)}
+
+
+def _set_problems(listed: dict, found: dict) -> list[str]:
+    missing = [f"file missing after acquire: {evidence.escape(p)}" for p in sorted(set(listed) - set(found))]
+    added = [f"file added after acquire: {evidence.escape(p)}" for p in sorted(set(found) - set(listed))]
+    return missing + added
+
+
+def verify_quarantine(root: Path, records: list) -> list[str]:
     found, problems = _tree_files(root)
-    listed = {r["path"]: r for r in records if isinstance(r, dict) and isinstance(r.get("path"), str)}
-    problems += [f"file missing after acquire: {evidence.escape(p)}" for p in sorted(set(listed) - set(found))]
-    problems += [f"file added after acquire: {evidence.escape(p)}" for p in sorted(set(found) - set(listed))]
-    for rel in sorted(set(listed) & set(found)):
-        problem = _record_problem(listed[rel], found[rel])
-        if problem:
-            problems.append(problem)
-    return problems
+    listed = _listed(records)
+    changed = [_record_problem(listed[rel], found[rel]) for rel in sorted(set(listed) & set(found))]
+    return problems + _set_problems(listed, found) + [p for p in changed if p]
 
 
 def _read(c: Path, name: str, hint: str) -> dict:
@@ -373,15 +450,27 @@ def _read(c: Path, name: str, hint: str) -> dict:
     return data
 
 
+def _list_of(data: dict, key: str) -> list:
+    value = data.get(key)
+    return value if isinstance(value, list) else []
+
+
+def _capability(item) -> dict | None:
+    return {k: escaped(item.get(k)) for k in CAPABILITY_KEYS} if isinstance(item, dict) else None
+
+
+def _well_formed(capabilities: list) -> bool:
+    if any(c is None or schema_errors(c, "app-triage", "capability") for c in capabilities):
+        return False
+    ids = [c["capability_id"] for c in capabilities]
+    return len(set(ids)) == len(ids)
+
+
 def _capabilities(caps: dict) -> list[dict]:
-    items = caps.get("capabilities")
-    if not isinstance(items, list):
+    if not isinstance(caps.get("capabilities"), list):
         raise TriageError("capabilities.json has no capabilities list")
-    keys = ("capability_id", "title", "summary", "depends_on", "unknowns", "asset_slots", "decision")
-    out = [{k: escaped(c.get(k)) for k in keys} for c in items if isinstance(c, dict)]
-    bad = any(schema_errors(c, "app-triage", "capability") for c in out)
-    ids = [c["capability_id"] for c in out]
-    if len(out) != len(items) or bad or len(set(ids)) != len(ids):
+    out = [_capability(c) for c in caps["capabilities"]]
+    if not _well_formed(out):
         raise TriageError("capabilities.json holds a malformed or repeated capability")
     return out
 
@@ -399,18 +488,20 @@ def _licence(inventory: dict) -> dict:
     lic = inventory.get("licence")
     if not isinstance(lic, dict):
         raise TriageError("inventory.json has no licence report")
-    keys = ("class", "spdx", "flag", "files", "notices")
-    out = {k: escaped(lic.get(k)) for k in keys}
+    out = {k: escaped(lic.get(k)) for k in LICENCE_KEYS}
     out["operator_decision"] = out["class"] != "permissive" or out["flag"] is not None
     return out
 
 
+def _kind_of(asset) -> str | None:
+    return evidence.escape(asset["kind"]) if isinstance(asset, dict) and isinstance(asset.get("kind"), str) else None
+
+
 def _assets(manifest: dict) -> dict:
-    items = manifest.get("assets")
-    if not isinstance(items, list):
+    if not isinstance(manifest.get("assets"), list):
         raise TriageError("asset-manifest.json has no assets list")
-    kinds = Counter(evidence.escape(a["kind"]) for a in items if isinstance(a, dict) and isinstance(a.get("kind"), str))
-    return {"manifest": "asset-manifest.json", "count": len(items), "kinds": dict(sorted(kinds.items()))}
+    kinds = Counter(k for k in map(_kind_of, manifest["assets"]) if k)
+    return {"manifest": "asset-manifest.json", "count": len(manifest["assets"]), "kinds": dict(sorted(kinds.items()))}
 
 
 def _security(scan: dict, integrity: list[str], allowed: frozenset) -> dict:
@@ -441,6 +532,21 @@ def _target(inventory: dict) -> dict:
             "tree_sha256": escaped(inventory.get("tree_sha256"))}
 
 
+def _language(inventory: dict) -> str | None:
+    value = inventory.get("primary_language")
+    return escaped(value) if isinstance(value, str) else None
+
+
+def _dependencies(inventory: dict) -> dict:
+    deps = _list_of(inventory, "dependencies")
+    return {"count": len(deps), "items": escaped(deps)}
+
+
+def _capability_list(c: Path, caps: dict) -> dict:
+    return {"path": "capabilities.json", "sha256": sha256_file(c / "capabilities.json"),
+            "count": len(_list_of(caps, "capabilities"))}
+
+
 def _check_runnable(t: task.Task) -> None:
     if t.manifest.get("gate1") in ("approved", "stopped"):
         raise TriageError(f"task {t.id} has a GATE 1 decision ({t.manifest['gate1']}); triage does not run again")
@@ -448,33 +554,34 @@ def _check_runnable(t: task.Task) -> None:
         raise TriageError(f"task {t.id} is in phase {t.manifest.get('phase')!r}: acquisition did not complete")
 
 
-def build_packet(t: task.Task) -> dict:
-    c = t.c
-    _check_runnable(t)
+def _sweep(c: Path, inventory: dict) -> dict:
     q = c / "quarantine" / "src"
     if not q.is_dir():
-        raise TriageError(f"no quarantine/src in {c}: run recreate acquire first")
-    inventory = _read(c, "inventory.json", "run recreate acquire first")
-    caps = _read(c, "capabilities.json", "run recreate capabilities first")
-    assets = _assets(_read(c, "asset-manifest.json", "run recreate acquire first"))
-    records = inventory.get("files") if isinstance(inventory.get("files"), list) else []
-    integrity = verify_quarantine(q, records)
+        raise TriageError(f"no quarantine/src in {c}: {ACQUIRE_HINT}")
+    integrity = verify_quarantine(q, _list_of(inventory, "files"))
     scan = scan_app_tree(q)
     write_valid(c / DETAIL, scan, "app-triage", "scan")
-    security = _security(scan, integrity, NORMAL)
-    reasons = _reasons(security)
-    deps = inventory.get("dependencies") if isinstance(inventory.get("dependencies"), list) else []
-    language = inventory.get("primary_language")
+    return _security(scan, integrity, NORMAL)
+
+
+def _contents(c: Path, inventory: dict, caps: dict) -> dict:
     return {
-        "schema_version": 1, "task_id": t.id, "created": task.now(),
-        "status": ABORT if reasons else AWAITING, "reasons": reasons, "target": _target(inventory),
-        "primary_language": escaped(language) if isinstance(language, str) else None,
-        "capability_list": {"path": "capabilities.json", "sha256": sha256_file(c / "capabilities.json"),
-                            "count": len(caps.get("capabilities") or [])},
-        "capabilities": _capabilities(caps), "licence": _licence(inventory),
-        "dependencies": {"count": len(deps), "items": escaped(deps)}, "assets": assets,
-        "security": security, "cycles": _cycles(c),
+        "target": _target(inventory), "primary_language": _language(inventory),
+        "capability_list": _capability_list(c, caps), "capabilities": _capabilities(caps),
+        "licence": _licence(inventory), "dependencies": _dependencies(inventory),
+        "assets": _assets(_read(c, "asset-manifest.json", ACQUIRE_HINT)), "cycles": _cycles(c),
     }
+
+
+def build_packet(t: task.Task) -> dict:
+    _check_runnable(t)
+    inventory = _read(t.c, "inventory.json", ACQUIRE_HINT)
+    caps = _read(t.c, "capabilities.json", "run recreate capabilities first")
+    contents = _contents(t.c, inventory, caps)
+    security = _sweep(t.c, inventory)
+    reasons = _reasons(security)
+    return {"schema_version": 1, "task_id": t.id, "created": task.now(), "status": ABORT if reasons else AWAITING,
+            "reasons": reasons, "security": security, **contents}
 
 
 def run(t: task.Task) -> dict:
