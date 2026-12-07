@@ -121,16 +121,25 @@ def _fetch(t: task.Task, src: acquire.Source, caps: Caps):
         raise TaskError(str(e)) from None
 
 
-def _complete(t: task.Task, source: dict, skipped, read_cap: int) -> int:
+def _record(t: task.Task, source: dict, skipped, read_cap: int) -> dict:
     write_findings(t, [finding(i, r, f, d) for i, (r, f, d) in enumerate(skipped.items, 1)])
-    try:
-        inventory = _write_artifacts(t, source, skipped, read_cap)
-    except state.SchemaFailure as e:
-        task.set_phase(t, "failed")
-        print(f"recreate acquire: internal error: {e}", file=sys.stderr)
-        return 1
+    inventory = _write_artifacts(t, source, skipped, read_cap)
     acquire.make_read_only(_quarantine(t))
     task.set_phase(t, "acquired")
+    return inventory
+
+
+def _internal_error(t: task.Task, e: state.SchemaFailure) -> int:
+    task.set_phase(t, "failed")
+    print(f"recreate acquire: internal error: {e}", file=sys.stderr)
+    return 1
+
+
+def _complete(t: task.Task, source: dict, skipped, read_cap: int) -> int:
+    try:
+        inventory = _record(t, source, skipped, read_cap)
+    except state.SchemaFailure as e:
+        return _internal_error(t, e)
     print(_summary(inventory), file=sys.stderr)
     print(json.dumps({"task_dir": str(t.c)}))
     return 0

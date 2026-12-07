@@ -36,6 +36,13 @@ def _summary(t: task.Task, result: dict) -> str:
             f"{len(result['unknowns'])} global unknowns, every decision pending; wrote {t.c / OUTPUT}")
 
 
+def _publish(t: task.Task, result: dict) -> int:
+    task.set_phase(t, "capabilities")
+    print(_summary(t, result), file=sys.stderr)
+    print(json.dumps(result, indent=2, sort_keys=True))
+    return 0
+
+
 def run(args) -> int:
     t = _load(args.task)
     result = _build(t, args.max_read_bytes)
@@ -44,7 +51,4 @@ def run(args) -> int:
     except state.SchemaFailure as e:
         print(f"recreate capabilities: internal error: {e}", file=sys.stderr)
         return 1
-    task.set_phase(t, "capabilities")
-    print(_summary(t, result), file=sys.stderr)
-    print(json.dumps(result, indent=2, sort_keys=True))
-    return 0
+    return _publish(t, result)
