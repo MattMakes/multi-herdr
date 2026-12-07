@@ -257,7 +257,7 @@ test('the gauge draws the used fraction and a dash without a signal', () => {
 
 test('the calendar shows 35 days and filters by date', () => {
   const markup = charts.spendCalendar(seriesOf(['a', 'b'], 36, () => 2));
-  assert.equal(count(markup, /<rect/g), 35);
+  assert.equal(count(markup, /data-filter="date"/g), 35);
   assert.match(markup, /data-filter="date" data-value="2026-12-06"/);
   assert.match(markup, /2026-12-06 · \$4\.00/);
   assert.doesNotMatch(markup, /2026-11-01/);
@@ -450,7 +450,7 @@ const headAttrs = markup => [...markup.matchAll(/<th scope="col"([^>]*)>/g)].map
 
 test('the tick chart scales its axis to the usual ticks, not the startup tick', () => {
   const top = axisTexts(charts.tickTiming(STARTUP_TICKS))[0];
-  assert.ok(Number.parseFloat(top.text) < 20, top.text);
+  assert.ok(Number.parseFloat(top.text) <= 20, top.text);
 });
 
 test('a tick above the axis is marked at the top with its value', () => {
@@ -459,7 +459,7 @@ test('a tick above the axis is marked at the top with its value', () => {
 
 test('the axis gutter fits the widest axis label', () => {
   const labels = axisTexts(charts.tickTiming([tickSample(0, 5735.8), tickSample(1, 5000)]));
-  assert.ok(labelTexts(labels).includes('5735.8 ms'));
+  assert.ok(labelTexts(labels).includes('8000.0 ms'));
   assert.deepEqual(narrowLabels(labels, textWidth), []);
 });
 
@@ -549,6 +549,133 @@ test('a flow node label fits 14 characters and keeps the full name in its tip', 
   const markup = charts.flowChart({ links: [{ requested: 'frontend-developer-extra', target: 'opus', outcome: 'spawned', count: 2 }] });
   assert.match(markup, /data-tip="frontend-developer-extra · 2"/);
   assert.match(markup, />frontend-dev…</);
+});
+
+const moneyBars = max => charts.stackedBars(seriesOf(['a'], 2, (_, j) => j ? max : 0), {});
+
+for (const [max, ceiling] of [[559.72, '$800.00'], [301.7, '$400.00'], [100, '$100.00'], [9, '$10.00'], [0.07, '$0.08'], [36, '$40.00'], [0, '$1.00']]) {
+  test(`a money maximum of ${max} rounds up to an axis top of ${ceiling}`, () => assert.equal(axisTexts(moneyBars(max))[0].text, ceiling));
+}
+
+test('a money axis uses round steps', () => {
+  assert.deepEqual(labelTexts(axisTexts(moneyBars(559.72))).slice(0, 5), ['$800.00', '$600.00', '$400.00', '$200.00', '$0.00']);
+});
+
+test('the tick axis uses round steps', () => {
+  assert.deepEqual(labelTexts(axisTexts(charts.tickTiming(STARTUP_TICKS))).slice(0, 5), ['20.0 ms', '15.0 ms', '10.0 ms', '5.0 ms', '0.0 ms']);
+});
+
+test('the tick outlier label stays below the top edge', () => {
+  const y = Number(charts.tickTiming(STARTUP_TICKS).match(/y="([\d.]+)" text-anchor="(?:start|end)" class="over"/)[1]);
+  assert.ok(y > 14 + 8, `${y}`);
+});
+
+test('the tick chart keeps 8 units more between the lowest y label and the x labels', () => {
+  const markup = charts.tickTiming(STARTUP_TICKS);
+  const zero = Number(markup.match(/<text x="[\d.]+" y="([\d.]+)" text-anchor="end">0\.0 ms</)[1]);
+  assert.equal(260 - 8 - zero, 32 - 12 + 8);
+});
+
+test('the tick line uses the accent and dots only the newest and the highest sample', () => {
+  const markup = charts.tickTiming(STARTUP_TICKS);
+  assert.match(markup, /stroke="var\(--accent\)"/);
+  assert.equal(count(markup, /<circle /g), 2);
+});
+
+test('the brush contour uses the accent', () => {
+  const markup = charts.brushContour(NORMAL_SERIES, { from: NOW - 35 * DAY, to: NOW });
+  assert.doesNotMatch(markup, /--c0/);
+  assert.match(markup, /fill="var\(--accent\)" fill-opacity="0.22"/);
+});
+
+test('a line chart dots only values above 0, with a small dot above 20 points', () => {
+  const few = charts.lineChart(seriesOf(['a'], 4, (_, j) => j % 2), {});
+  assert.equal(count(few, /<circle [^>]*r="5"/g), 2);
+  const many = charts.lineChart(seriesOf(['a'], 21, (_, j) => j % 2), {});
+  assert.equal(count(many, /<circle [^>]*r="3"/g), 10);
+});
+
+const calendar = charts.spendCalendar(seriesOf(['a'], 36, (_, j) => j));
+const MONDAY_FIRST = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+test('the calendar weeks start on Monday and leave the days before the first day empty', () => {
+  assert.deepEqual([...calendar.matchAll(/<text x="[\d.]+" y="13" text-anchor="middle">(\w+)</g)].map(match => match[1]), MONDAY_FIRST);
+  const first = calendar.match(/<rect x="([\d.]+)" y="([\d.]+)"[^>]*data-filter="date" data-value="2026-11-02"/);
+  assert.deepEqual([Number(first[1]), Number(first[2])], [80, 25]);
+  const sunday = charts.spendCalendar(seriesOf(['a'], 35, () => 1)).match(/<rect x="([\d.]+)" y="([\d.]+)"[^>]*data-value="2026-11-01"/);
+  assert.deepEqual([Number(sunday[1]), Number(sunday[2])], [80 + 6 * 84, 25]);
+});
+
+test('the calendar has a scale row from Less to More with the highest day', () => {
+  assert.match(calendar, />Less</);
+  assert.match(calendar, />More</);
+  assert.match(calendar, />Highest day \$35\.00</);
+  assert.equal(count(calendar, /data-scale="\d"/g), 5);
+  assert.match(calendar, /class="chart calendar"/);
+});
+
+const WIDE_STREAM = seriesOf(Array.from({ length: 13 }, (_, i) => `mate-${i}`), 2, i => i === 0 ? 0.5 : i);
+
+test('the legend shows the 10 largest keys in stack order and folds the rest', () => {
+  const markup = charts.streamGraph(WIDE_STREAM, { key: 'teammate' });
+  const [shown, folded] = markup.split('<details');
+  const values = part => [...part.matchAll(/data-value="(mate-\d+)"/g)].map(match => match[1]);
+  assert.deepEqual(values(shown.split('class="legend"')[1]), Array.from({ length: 10 }, (_, i) => `mate-${i + 3}`));
+  assert.deepEqual(values(folded), ['mate-0', 'mate-1', 'mate-2']);
+  assert.match(folded, /<summary>\+3 more<\/summary>/);
+});
+
+test('a legend of 10 keys or less has no fold', () => assert.doesNotMatch(charts.streamGraph(NORMAL_SERIES, { key: 'teammate' }), /<details/));
+
+const EARLY = { ...WINDOW, minutes: 10000, used: 0.01, resets_at: iso(NOW + 9600 * 60000) };
+
+test('the burn-down draws no forecast before 5% of the window', () => {
+  assert.doesNotMatch(burn(EARLY, []), /data-line="forecast"/);
+  assert.match(burn({ ...EARLY, resets_at: iso(NOW + 9400 * 60000) }, []), /data-line="forecast"/);
+});
+
+const LONG_PIVOT = { ...PIVOT, row_keys: ['a-very-long-teammate-name-that-goes-on', 'b'] };
+
+test('category labels rotate, cut at 22 characters and keep every label', () => {
+  const markup = charts.stackedBars(LONG_PIVOT, {});
+  assert.match(markup, /text-anchor="end" transform="rotate\(-40 [\d.]+ [\d.]+\)">a-very-long-teammate…</);
+  assert.match(markup, /transform="rotate\(-40 [\d.]+ [\d.]+\)">b</);
+});
+
+test('time bucket labels do not rotate', () => assert.doesNotMatch(charts.stackedBars(NORMAL_SERIES, {}), /rotate/));
+
+test('category bars leave 110 units under the plot', () => {
+  const zero = Number(charts.stackedBars(LONG_PIVOT, {}).match(/<line class="gridline"[^>]*y1="([\d.]+)"[^>]*\/><text[^>]*>\$0\.00/)[1]);
+  assert.equal(zero, 345 - 110);
+});
+
+test('the burn-down draws a dashed Now guide and a Now label clear of the axis', () => {
+  const markup = burn(WINDOW);
+  assert.match(markup, /data-line="now"[^>]*stroke="var\(--muted\)"[^>]*stroke-dasharray="2 4"/);
+  const early = burn({ ...WINDOW, resets_at: iso(NOW + 6.99 * DAY) }, []);
+  assert.match(early, /<text x="96" y="10" text-anchor="start">Now</);
+});
+
+test('the burn-down axis shows whole percents and starts at Start', () => {
+  const markup = burn(WINDOW);
+  assert.match(markup, />100%</);
+  assert.doesNotMatch(markup, />100\.0%</);
+  assert.match(markup, />Start</);
+});
+
+test('the burn-down fits its box', () => assert.match(burn(WINDOW), /class="chart-scroll fit"/));
+
+test('the heat map rotates category column labels and keeps a wide row gutter', () => {
+  const markup = charts.heatMap({ ...PIVOT, row_keys: ['a-very-long-teammate-name-that-goes-on'] }, {});
+  assert.match(markup, />a-very-long-teammate-nam…</);
+  assert.match(markup, /text-anchor="end" transform="rotate\(-40/);
+  assert.match(markup, /<rect x="190"/);
+});
+
+test('a 0 heat cell has no fill and the scale is a square root', () => {
+  const markup = charts.heatMap({ ...PIVOT, row_keys: ['a', 'b', 'c'], cells: [{ row: 'a', col: '/x/a', cost_usd: 4 }, { row: 'b', col: '/x/a', cost_usd: 1 }] }, {});
+  assert.match(markup, /fill="none" stroke="var\(--rule\)"/);
+  assert.match(markup, /fill="var\(--accent\)" opacity="0.56"/);
 });
 
 test('the right flow heading ends at the right edge', () => {

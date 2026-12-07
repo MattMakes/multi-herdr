@@ -51,6 +51,7 @@ function assertClean(markup) {
 
 const firstGroup = match => match[1];
 const circles = markup => (markup.match(/<circle /g) ?? []).length;
+const linePoints = markup => (markup.match(/<path d="([^"]*)"/)?.[1].match(/[ML]/g) ?? []).length;
 const sectionOf = (markup, part) => markup.split(`data-part="${part}"`)[1]?.split('data-part=')[0] ?? '';
 const fileRow = (markup, name) => sectionOf(markup, 'files').split('<tr').find(row => row.includes(`>${name}<`)) ?? '';
 
@@ -72,7 +73,7 @@ test('1 tick draws 1 point', () => {
 test('180 ticks draw 180 points', () => {
   const markup = draw({ tick_samples: samples(180) });
   assertClean(markup);
-  assert.equal(circles(sectionOf(markup, 'ticks')), 180);
+  assert.equal(linePoints(sectionOf(markup, 'ticks')), 180);
 });
 
 const assertPhase = tip => name => assert.match(tip, new RegExp(`${name} \\d+\\.\\d ms`));
@@ -172,9 +173,9 @@ const liveOnEmptyRoot = () => system.live(context(body()), EMPTY_ROOT);
 test('live writes the new ticks into the tick part', () => {
   const root = fakeRoot();
   system.live(context(body({ tick_samples: samples(3) })), root);
-  assert.equal(circles(root.nodes.get('ticks').innerHTML), 3);
+  assert.equal(linePoints(root.nodes.get('ticks').innerHTML), 3);
   system.live(context(body({ tick_samples: samples(4) })), root);
-  assert.equal(circles(root.nodes.get('ticks').innerHTML), 4);
+  assert.equal(linePoints(root.nodes.get('ticks').innerHTML), 4);
 });
 
 test('live leaves a part alone when its signature matches the rendered one', () => {
