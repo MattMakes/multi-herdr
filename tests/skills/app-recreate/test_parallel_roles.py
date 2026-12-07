@@ -1,0 +1,494 @@
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from base import RECREATE, RecreateTestCase
+from intakelib import index
+from intakelib.recreate import state
+
+SOURCE_URL = "https://github.com/acmeworks/widgetforge"
+SOURCE_TEXT = (
+    "export function ledger2024(rows, table) {\n"
+    "  const subtotalInCents = rows.reduce((acc, row) => acc + row.unitPriceCents * row.quantity, 0);\n"
+    "  return applyRegionalSurcharge(subtotalInCents, table.regionCode, table.tierLevel);\n"
+    "}\n"
+)
+CART, STOCK, RECEIPT = "cart-totals", "stock-alerts", "receipt-print"
+DEPENDS = {CART: [], STOCK: [], RECEIPT: [CART]}
+WAVE = {CART: 1, STOCK: 1, RECEIPT: 2}
+DECISIONS = {CART: "build", STOCK: "build", RECEIPT: "build", "export-csv": "later"}
+FAKE_HORCH = """#!/bin/sh
+echo "$*" >> "$FAKE_HORCH_LOG"
+if [ -n "$FAKE_HORCH_DELAY" ]; then sleep "$FAKE_HORCH_DELAY"; fi
+if [ "$FAKE_HORCH_FAIL" = "1" ]; then echo "no pane" >&2; exit 3; fi
+n=$(wc -l < "$FAKE_HORCH_LOG" | tr -d ' ')
+echo "spawned worker-$n (pane p$n)" >&2
+"""
+SPEC = {
+    "spec_id": "",
+    "unit": {},
+    "title": "Order totals",
+    "summary": "The unit computes the total of an order from its lines.",
+    "behaviors": [{"behavior_id": "b1", "given": "an order with 2 lines", "when": "the operator asks for the total",
+                   "then": "the tool shows the sum of each price times its count"}],
+    "state_model": {"entities": [], "transitions": [], "invariants": ["The total is never below zero."]},
+    "ui_surface": {"screens": []},
+    "test_seams": [{"seam_id": "total-cli", "kind": "cli", "description": "A command prints the total as JSON."}],
+    "unknowns": [],
+    "asset_refs": [],
+    "public_contract": [],
+    "example_payloads": [],
+    "scenarios": [],
+    "review": {"reviewer": "sanitizer", "status": "pending"},
+}
+CONTRACT = {
+    "schema_version": 1,
+    "language": "python",
+    "modules": [],
+    "shared_types": [],
+    "interfaces": [],
+    "test_seams": [],
+    "asset_wiring": [],
+    "commands": {"build": [["python3", "-m", "compileall", "src"]],
+                 "test": [["python3", "-m", "unittest", "discover", "-s", "tests"]]},
+    "dependencies": [],
+}
+
+
+def write(path: Path, data) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return path
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def jsonl(path: Path) -> list[dict]:
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+class ParallelRolesTest(RecreateTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.task = state.create(self.state / "app-recreate")
+        self.c, self.d, self.k = self.task.c, self.task.d, self.task.k
+        self.horch_log = self.tmp / "horch.log"
+        self.horch = self.tmp / "bin" / "horch"
+        self.horch.parent.mkdir()
+        self.horch.write_text(FAKE_HORCH, encoding="utf-8")
+        os.chmod(self.horch, 0o755)
+        self.write_source_side()
+        self.approve(DECISIONS)
+
+    def write_source_side(self) -> None:
+        inventory = {"task_id": self.task.id, "files": [{"path": "src/cart/totals.js", "role": "source"}],
+                     "source": {"kind": "git", "input": SOURCE_URL + ".git", "url": SOURCE_URL, "ref": None,
+                                "commit": "4f0c2e9d1b7a3c5e8f6d2a1b9c0e7f3a5d8b6c4e", "archive_sha256": None}}
+        fingerprints = {"shingle_k": index.SHINGLE_K, "sample_mod": index.SAMPLE_MOD,
+                        "identifiers": sorted({n for n in index.IDENT_RE.findall(SOURCE_TEXT)
+                                               if index.is_distinctive(n)}),
+                        "shingles": sorted(index.shingles(SOURCE_TEXT))}
+        write(self.c / "inventory.json", inventory)
+        write(self.c / "fingerprints.json", fingerprints)
+        write(self.c / "asset-manifest.json", {"task_id": self.task.id, "assets": []})
+
+    def approve(self, decisions: dict[str, str]) -> None:
+        caps = [{"capability_id": cid, "depends_on": DEPENDS.get(cid, []), "wave": WAVE.get(cid, 1)}
+                for cid in sorted(decisions)]
+        write(self.c / "capabilities.json", {"schema_version": 1, "capabilities": caps})
+        packet = write(self.c / "gate1-packet.json", {"status": "awaiting-operator", "capabilities": caps})
+        write(self.c / "gate1-decision.json", {
+            "proceed": True, "task_id": self.task.id, "decided": "2026-12-07T10:00:00+00:00",
+            "packet_sha256": sha256(packet), "target_language": "python", "target_language_source": "operator",
+            "destination_path": str(self.tmp / "dest"), "dependency_policy": "stdlib-only",
+            "allowed_dependencies": [], "capabilities": decisions, "acknowledged_findings": []})
+        manifest = json.loads((self.c / "task.json").read_text(encoding="utf-8"))
+        manifest.update(gate1="approved", phase="gate1-approved")
+        write(self.c / "task.json", manifest)
+
+    def env(self, **extra: str) -> dict:
+        return {"SKILL_INTAKE_MODE": "fleet", "HORCH_ROLE": "app-recreator", "APP_RECREATE_HORCH": str(self.horch),
+                "FAKE_HORCH_LOG": str(self.horch_log), **extra}
+
+    def cli(self, *args: str, **extra: str) -> subprocess.CompletedProcess:
+        return self.run_recreate(*map(str, args), env=self.env(**extra))
+
+    def popen(self, *args: str, **extra: str) -> subprocess.Popen:
+        full = {**os.environ, **self.env(**extra)}
+        return subprocess.Popen([sys.executable, "-I", "-B", str(RECREATE), *map(str, args)], env=full,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    def spawn(self, role: str, *flags: str) -> dict:
+        r = self.cli("spawn", role, "--task", self.c, *flags)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def spawn_many(self, *flag_sets: tuple[str, ...]) -> list[tuple[int, str]]:
+        procs = [self.popen("spawn", *flags, "--task", self.c, FAKE_HORCH_DELAY="0.5") for flags in flag_sets]
+        results = []
+        for p in procs:
+            out, err = p.communicate(timeout=120)
+            results.append((p.returncode, out + err))
+        return results
+
+    def settle(self, start: dict, outputs: list[Path], status: str = "ok") -> subprocess.CompletedProcess:
+        doc = {"role": start["role"], "status": status, "outputs": [str(p) for p in outputs],
+               "error": None if status == "ok" else "the role stopped"}
+        write(Path(start["status_file"]), doc)
+        return self.cli("role-result", start["status_file"])
+
+    def settle_ok(self, start: dict, outputs: list[Path]) -> None:
+        r = self.settle(start, outputs)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def starts(self) -> list[dict]:
+        return [ln for ln in jsonl(self.c / "roles.jsonl") if ln["kind"] == "start"]
+
+    def spawn_calls(self) -> list[str]:
+        return self.horch_log.read_text(encoding="utf-8").splitlines() if self.horch_log.is_file() else []
+
+    def unit_incidents(self, unit: str) -> list[dict]:
+        folder = self.c / "units" / unit / "incidents"
+        return [json.loads(p.read_text()) for p in sorted(folder.glob("inc-*.json"))] if folder.is_dir() else []
+
+    def task_incidents(self) -> list[dict]:
+        folder = self.c / "contaminated" / "incidents"
+        found = [json.loads(p.read_text()) for p in sorted(folder.glob("inc-*.json"))] if folder.is_dir() else []
+        return [i for i in found if "domain-snapshot" in i["checks"]]
+
+    def draft_path(self, unit: str) -> Path:
+        return self.d / "drafts" / unit / "spec.json"
+
+    def write_draft(self, unit: str, review: str) -> Path:
+        spec = copy.deepcopy(SPEC)
+        spec["spec_id"] = f"spec-{unit}"
+        spec["unit"] = {"unit_id": unit, "capability_id": unit, "depends_on": DEPENDS[unit], "wave": WAVE[unit]}
+        spec["review"]["status"] = review
+        return write(self.draft_path(unit), spec)
+
+    def run_analyst_and_sanitizer(self, unit: str) -> None:
+        analyst = self.spawn("analyst", "--unit", unit)
+        self.settle_ok(analyst, [self.write_draft(unit, "pending")])
+        sanitizer = self.spawn("sanitizer", "--unit", unit)
+        self.settle_ok(sanitizer, [self.write_draft(unit, "approved")])
+
+    def hand_off(self, *units: str) -> None:
+        r = self.cli("handoff", "--task", self.c, *[self.draft_path(u) for u in units])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def write_contract(self, units: list[str]) -> Path:
+        contract = copy.deepcopy(CONTRACT)
+        contract["modules"] = [{"module_id": f"mod-{u}", "path": f"src/part_{i}", "units": [u],
+                                "purpose": "Holds the code of 1 unit."} for i, u in enumerate(units)]
+        contract["test_seams"] = [{"seam_id": "cli-json", "kind": "cli", "units": list(units),
+                                   "description": "Each unit has 1 command that prints JSON."}]
+        return write(self.k / "contract.json", contract)
+
+    def record_contract(self, units: list[str]) -> None:
+        start = self.spawn("writer")
+        self.settle_ok(start, [self.write_contract(units)])
+        r = self.cli("contract", "--task", self.c)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def ready_for_writers(self) -> None:
+        for unit in (CART, STOCK, RECEIPT):
+            self.run_analyst_and_sanitizer(unit)
+        self.hand_off(CART, STOCK, RECEIPT)
+        self.record_contract([CART, STOCK, RECEIPT])
+
+    def out(self, unit: str, name: str = "main.py") -> Path:
+        path = self.k / "units" / unit / "out" / "src" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"def run():\n    return '{unit}'\n", encoding="utf-8")
+        return path
+
+    def report(self, unit: str, role: str, verdict: str | None = None) -> Path:
+        doc = {"role": role, "unit": unit, "spec_id": f"spec-{unit}", "status": "complete",
+               "changed_files": [f"units/{unit}/out/src/main.py"],
+               "verification": [{"argv": ["python3", "-m", "unittest"], "exit_code": 0}]}
+        if verdict:
+            doc["verdict"] = verdict
+            doc["verdicts"] = [{"item": "b1", "result": verdict}]
+        name = "review.json" if role == "reviewer" else "report.json"
+        return write(self.k / "units" / unit / name, doc)
+
+    def write_unit(self, unit: str) -> None:
+        start = self.spawn("writer", "--unit", unit)
+        self.settle_ok(start, [self.out(unit), self.report(unit, "writer")])
+
+    def review_unit(self, unit: str, verdict: str) -> None:
+        start = self.spawn("reviewer", "--unit", unit)
+        self.settle_ok(start, [self.report(unit, "reviewer", verdict)])
+
+    def next_actions(self) -> list[dict]:
+        r = self.cli("next", "--task", self.c)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        again = self.cli("next", "--task", self.c)
+        self.assertEqual(again.stdout, r.stdout)
+        return json.loads(r.stdout)["next"]
+
+    def status(self) -> dict:
+        r = self.cli("status", "--task", self.c)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def unit_states(self) -> dict[str, str]:
+        return {u["unit"]: u["state"] for u in self.status()["units"]}
+
+    def action(self, step: str, unit: str | None, *argv: str, actor: str = "controller") -> dict:
+        return {"actor": actor, "step": step, "unit": unit, "wave": WAVE.get(unit) if unit else None,
+                "argv": ["recreate", *argv]}
+
+    def spawn_action(self, role: str, unit: str | None) -> dict:
+        flags = ["--unit", unit] if unit else []
+        return self.action(f"spawn-{role}", unit, "spawn", role, "--task", str(self.c), *flags)
+
+
+class ConcurrencyTest(ParallelRolesTest):
+    def test_two_analysts_on_distinct_units_spawn_at_once(self) -> None:
+        results = self.spawn_many(("analyst", "--unit", CART), ("analyst", "--unit", STOCK))
+        self.assertEqual([code for code, _ in results], [0, 0], results)
+        self.assertEqual(sorted(s["unit"] for s in self.starts()), [CART, STOCK])
+        self.assertEqual(len(self.spawn_calls()), 2)
+
+    def test_two_writers_on_distinct_units_settle_cleanly(self) -> None:
+        self.ready_for_writers()
+        cart = self.spawn("writer", "--unit", CART)
+        stock = self.spawn("writer", "--unit", STOCK)
+        cart_files = [self.out(CART), self.report(CART, "writer")]
+        stock_files = [self.out(STOCK), self.report(STOCK, "writer")]
+        self.settle_ok(stock, stock_files)
+        self.settle_ok(cart, cart_files)
+        self.assertEqual(self.unit_incidents(CART) + self.unit_incidents(STOCK) + self.task_incidents(), [])
+        ends = [ln for ln in jsonl(self.c / "roles.jsonl") if ln["kind"] == "end"]
+        self.assertEqual({e["id"]: e["state"] for e in ends if e["id"] in (cart["id"], stock["id"])},
+                         {cart["id"]: "done", stock["id"]: "done"})
+
+    def test_concurrent_duplicate_claim_is_refused(self) -> None:
+        results = self.spawn_many(("analyst", "--unit", CART), ("analyst", "--unit", CART))
+        self.assertEqual(sorted(code for code, _ in results), [0, 14], results)
+        self.assertEqual(len(self.spawn_calls()), 1)
+        self.assertEqual(len(self.starts()), 1)
+
+    def test_sequential_duplicate_claims_are_refused(self) -> None:
+        self.spawn("analyst", "--unit", CART)
+        for args in (("analyst", "--unit", CART), ("sanitizer", "--unit", CART)):
+            r = self.cli("spawn", *args, "--task", self.c)
+            self.assertEqual(r.returncode, 14, r.stderr)
+        self.assertEqual(len(self.spawn_calls()), 1)
+
+    def test_observer_runs_are_claimed_by_run_id(self) -> None:
+        self.spawn("observer", "--run-id", "smoke")
+        self.spawn("observer", "--run-id", "checkout")
+        r = self.cli("spawn", "observer", "--run-id", "smoke", "--task", self.c)
+        self.assertEqual(r.returncode, 14, r.stderr)
+
+    def test_spawn_failure_records_an_abort_and_frees_the_claim(self) -> None:
+        r = self.cli("spawn", "analyst", "--unit", CART, "--task", self.c, FAKE_HORCH_FAIL="1")
+        self.assertEqual(r.returncode, 11, r.stderr)
+        lines = jsonl(self.c / "roles.jsonl")
+        self.assertEqual([ln["kind"] for ln in lines], ["abort"])
+        self.spawn("analyst", "--unit", CART)
+
+
+class BriefTest(ParallelRolesTest):
+    def test_spawn_uses_the_exact_teammate_and_brief(self) -> None:
+        start = self.spawn("analyst", "--unit", CART)
+        brief = Path(start["brief"])
+        self.assertEqual(brief.parent, self.c / "units" / CART / "briefs")
+        self.assertEqual(self.spawn_calls(), [f"spawn intake-analyst --exact Read and follow {brief} exactly."])
+        self.assertEqual(start["worker"], "worker-1")
+
+    def test_observer_brief_is_brokered(self) -> None:
+        start = self.spawn("observer", "--run-id", "smoke")
+        text = Path(start["brief"]).read_text(encoding="utf-8")
+        plan = self.c / "runs" / "smoke.json"
+        self.assertIn(f"- {plan}", text)
+        self.assertIn(f"recreate observe-run --task {self.c} --plan {plan}", text)
+        self.assertIn("Mode: brokered", text)
+
+    def test_clean_briefs_name_only_clean_paths(self) -> None:
+        self.ready_for_writers()
+        start = self.spawn("writer", "--unit", RECEIPT)
+        text = Path(start["brief"]).read_text(encoding="utf-8")
+        named = [w for w in text.split() if w.startswith("/")]
+        self.assertTrue(named)
+        self.assertTrue(all(w.startswith(str(self.k)) for w in named), named)
+        self.assertIn(str(self.k / "units" / CART / "out"), text)
+
+    def test_leaking_clean_brief_exits_9_without_writing(self) -> None:
+        self.approve({**DECISIONS, "widgetforge": "build", "ledger2024": "build"})
+        for command, unit in (("brief", "widgetforge"), ("spawn", "ledger2024")):
+            for role in ("writer", "reviewer"):
+                r = self.cli(command, role, "--task", self.c, "--unit", unit)
+                self.assertEqual(r.returncode, 9, r.stdout + r.stderr)
+        self.assertEqual(list(self.k.rglob("*.md")), [])
+        self.assertEqual(self.spawn_calls(), [])
+        self.assertEqual(self.starts(), [])
+
+    def test_bad_names_and_units_are_refused(self) -> None:
+        cases = [("analyst", "--unit", "../x"), ("analyst", "--unit", "export-csv"), ("analyst", "--unit", "ghost"),
+                 ("observer", "--run-id", "r-0123456789abcdef"), ("observer", "--run-id", "a/b"), ("analyst",),
+                 ("writer", "--unit", CART)]
+        for args in cases:
+            r = self.cli("spawn", *args, "--task", self.c)
+            self.assertEqual(r.returncode, 2, (args, r.stderr))
+        self.assertEqual(self.spawn_calls(), [])
+
+    def test_spawn_needs_fleet_mode(self) -> None:
+        r = self.cli("spawn", "analyst", "--unit", CART, "--task", self.c, SKILL_INTAKE_MODE="plain")
+        self.assertEqual(r.returncode, 10, r.stderr)
+
+    def test_brief_prints_the_brief_and_status_file(self) -> None:
+        r = self.cli("brief", "sanitizer", "--task", self.c, "--unit", CART)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = json.loads(r.stdout)
+        self.assertEqual(Path(out["brief"]), self.d / "units" / CART / "briefs" / "sanitizer-1.md")
+        self.assertEqual(Path(out["status_file"]), self.d / "units" / CART / "status" / "sanitizer-1.json")
+
+
+class DomainTest(ParallelRolesTest):
+    def test_out_of_set_write_makes_a_unit_incident_only(self) -> None:
+        self.ready_for_writers()
+        cart = self.spawn("writer", "--unit", CART)
+        stray = self.report(STOCK, "writer")
+        r = self.settle(cart, [self.out(CART), self.report(CART, "writer")])
+        self.assertEqual(r.returncode, 12, r.stderr)
+        incidents = self.unit_incidents(CART)
+        self.assertEqual(len(incidents), 1)
+        self.assertIn(f"units/{STOCK}/report.json", incidents[0]["notes"])
+        self.assertEqual(self.task_incidents(), [])
+        stray.unlink()
+        self.write_unit(STOCK)
+        self.assertEqual(self.unit_incidents(STOCK), [])
+        states = self.unit_states()
+        self.assertEqual((states[CART], states[STOCK]), ("incident", "written"))
+        self.assertIn(self.spawn_action("reviewer", STOCK), self.next_actions())
+
+    def test_cross_side_write_makes_a_task_incident(self) -> None:
+        self.ready_for_writers()
+        cart = self.spawn("writer", "--unit", CART)
+        self.draft_path(STOCK).write_text("{}", encoding="utf-8")
+        r = self.settle(cart, [self.out(CART), self.report(CART, "writer")])
+        self.assertEqual(r.returncode, 12, r.stderr)
+        self.assertEqual(len(self.task_incidents()), 1)
+        self.assertEqual(self.unit_incidents(CART), [])
+        status = self.status()
+        self.assertTrue(status["halted"])
+        self.assertEqual(status["next"], [])
+
+    def test_concurrent_sibling_writes_are_allowed(self) -> None:
+        self.ready_for_writers()
+        cart = self.spawn("writer", "--unit", CART)
+        stock = self.spawn("writer", "--unit", STOCK)
+        stock_files = [self.out(STOCK), self.report(STOCK, "writer")]
+        self.settle_ok(cart, [self.out(CART), self.report(CART, "writer")])
+        self.settle_ok(stock, stock_files)
+
+    def test_rewritten_brief_is_an_incident(self) -> None:
+        self.ready_for_writers()
+        stock = self.spawn("writer", "--unit", STOCK)
+        cart = self.spawn("writer", "--unit", CART)
+        Path(stock["brief"]).write_text("# Brief\n\n- Read /etc\n", encoding="utf-8")
+        r = self.settle(cart, [self.out(CART), self.report(CART, "writer")])
+        self.assertEqual(r.returncode, 12, r.stderr)
+
+    def test_bad_reports_are_refused(self) -> None:
+        self.ready_for_writers()
+        cart = self.spawn("writer", "--unit", CART)
+        report = self.report(CART, "writer", "pass")
+        r = self.settle(cart, [self.out(CART), report])
+        self.assertEqual(r.returncode, 12, r.stderr)
+        self.assertEqual(self.unit_states()[CART], "handed-off")
+
+    def test_output_outside_the_write_set_is_refused(self) -> None:
+        self.ready_for_writers()
+        cart = self.spawn("writer", "--unit", CART)
+        r = self.settle(cart, [self.out(CART), self.report(CART, "writer"), self.k / "units" / STOCK / "x"])
+        self.assertEqual(r.returncode, 12, r.stderr)
+
+    def test_unknown_status_file_is_refused(self) -> None:
+        stray = write(self.k / "units" / CART / "status" / "writer-1.json", {"role": "writer"})
+        r = self.cli("role-result", stray)
+        self.assertEqual(r.returncode, 12, r.stderr)
+
+
+class StatusTest(ParallelRolesTest):
+    def test_next_follows_the_waves_across_restarts(self) -> None:
+        analysts = [self.spawn_action("analyst", u) for u in (CART, STOCK, RECEIPT)]
+        self.assertEqual(self.next_actions(), analysts)
+        for unit in (CART, STOCK, RECEIPT):
+            self.run_analyst_and_sanitizer(unit)
+        handoffs = [self.action("handoff", u, "handoff", "--task", str(self.c), str(self.draft_path(u)))
+                    for u in (CART, STOCK, RECEIPT)]
+        self.assertEqual(self.next_actions(), handoffs)
+        self.hand_off(CART, STOCK)
+        self.assertEqual(self.next_actions(), handoffs[2:])
+        self.hand_off(RECEIPT)
+        self.assertEqual(self.next_actions(), [self.spawn_action("writer", None)])
+        start = self.spawn("writer")
+        self.settle_ok(start, [self.write_contract([CART, STOCK, RECEIPT])])
+        self.assertEqual(self.next_actions(), [self.action("contract", None, "contract", "--task", str(self.c))])
+        self.assertEqual(self.cli("contract", "--task", self.c).returncode, 0)
+        self.assertEqual(self.next_actions(), [self.spawn_action("writer", CART), self.spawn_action("writer", STOCK)])
+        self.write_unit(CART)
+        self.write_unit(STOCK)
+        self.assertEqual(self.next_actions(),
+                         [self.spawn_action("reviewer", CART), self.spawn_action("reviewer", STOCK)])
+        self.review_unit(STOCK, "pass")
+        self.assertEqual(self.next_actions(), [self.spawn_action("reviewer", CART)])
+        self.review_unit(CART, "pass")
+        self.assertEqual(self.next_actions(), [self.spawn_action("writer", RECEIPT)])
+        self.assertEqual(self.unit_states(), {CART: "reviewed", STOCK: "reviewed", RECEIPT: "handed-off"})
+
+    def test_status_reports_waves_and_active_workers(self) -> None:
+        start = self.spawn("analyst", "--unit", RECEIPT)
+        status = self.status()
+        self.assertEqual(status["waves"], [[CART, STOCK], [RECEIPT]])
+        self.assertEqual(status["gate1"], "approved")
+        self.assertEqual([w["id"] for w in status["active"]], [start["id"]])
+        self.assertEqual(self.unit_states()[RECEIPT], "analyst-running")
+        self.assertEqual(self.next_actions(), [self.spawn_action("analyst", u) for u in (CART, STOCK)])
+
+    def test_failed_unit_blocks_only_its_dependents(self) -> None:
+        self.ready_for_writers()
+        self.write_unit(CART)
+        self.write_unit(STOCK)
+        self.review_unit(STOCK, "pass")
+        for _ in range(3):
+            self.review_unit(CART, "fail")
+        self.assertEqual(self.unit_states(), {CART: "failed", STOCK: "reviewed", RECEIPT: "blocked"})
+        self.assertEqual(self.next_actions(), [])
+
+    def test_rejected_draft_goes_back_to_an_analyst(self) -> None:
+        analyst = self.spawn("analyst", "--unit", CART)
+        self.settle_ok(analyst, [self.write_draft(CART, "pending")])
+        sanitizer = self.spawn("sanitizer", "--unit", CART)
+        self.settle_ok(sanitizer, [self.write_draft(CART, "rejected")])
+        self.assertEqual(self.next_actions()[0], self.spawn_action("analyst", CART))
+
+    def test_observer_plan_becomes_an_operator_step(self) -> None:
+        start = self.spawn("observer", "--run-id", "smoke")
+        plan = write(self.c / "runs" / "smoke.json", {"argv": ["./app", "--help"]})
+        self.settle_ok(start, [plan])
+        step = self.action("observe-run", None, "observe-run", "--task", str(self.c), "--plan", str(plan),
+                           actor="operator")
+        self.assertEqual(self.next_actions()[0], step)
+        write(self.c / "runs" / "r-0123456789abcdef" / "run.json", {"plan": "runs/smoke.json"})
+        self.assertNotIn(step, self.next_actions())
+
+    def test_gate1_not_approved_has_no_unit_steps(self) -> None:
+        (self.c / "gate1-decision.json").unlink()
+        status = self.status()
+        self.assertEqual(status["gate1"], "not-approved")
+        self.assertEqual(status["next"], [])

@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "app-recreate unit report (K/units/<unit>/report.json from the writer, K/units/<unit>/review.json from the reviewer)",
+  "description": "Clean side. The writer report has no verdict. The reviewer report has a verdict, and a pass verdict needs a pass result for every item. Each changed file is relative to K and inside units/<unit>/out/ of its own unit.",
+  "type": "object",
+  "required": ["role", "unit", "spec_id", "status", "changed_files", "verification"],
+  "additionalProperties": false,
+  "properties": {
+    "role": {"enum": ["writer", "reviewer"]},
+    "unit": {"$ref": "#/$defs/id"},
+    "spec_id": {"type": "string", "pattern": "^spec-[a-z0-9][a-z0-9-]{0,63}$"},
+    "status": {"enum": ["complete", "partial", "blocked"]},
+    "changed_files": {
+      "type": "array",
+      "items": {"type": "string", "maxLength": 1024,
+                "pattern": "^units/[a-z0-9][a-z0-9-]{0,63}/out/(?!.*(^|/)\\.\\.?(/|$))[^/].*$"}
+    },
+    "verification": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["argv", "exit_code"],
+        "additionalProperties": false,
+        "properties": {
+          "argv": {"type": "array", "minItems": 1, "items": {"type": "string", "maxLength": 4096}},
+          "exit_code": {"type": "integer"},
+          "summary": {"$ref": "#/$defs/line"}
+        }
+      }
+    },
+    "scenarios": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "result"],
+        "additionalProperties": false,
+        "properties": {"id": {"$ref": "#/$defs/id"}, "result": {"enum": ["pass", "fail", "not-run"]}}
+      }
+    },
+    "questions": {"type": "array", "items": {"$ref": "#/$defs/line"}},
+    "verdict": {"enum": ["pass", "fail"]},
+    "verdicts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["item", "result"],
+        "additionalProperties": false,
+        "properties": {"item": {"$ref": "#/$defs/id"}, "result": {"enum": ["pass", "fail"]}}
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"},
+    "line": {"type": "string", "maxLength": 500, "pattern": "^[^\\n\\r]*$"}
+  }
+}
