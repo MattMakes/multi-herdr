@@ -107,11 +107,14 @@ def _ws_url(given: str | None, timeout: float) -> str:
     return found.ws_url
 
 
-def _plan(args, steps: list[dict], seed: dict | None) -> web_observe.LivePlan:
+def _output(args) -> web_observe.Output:
     t = state.load(args.task)
+    return web_observe.Output(t.c, t.id, redact.load_secrets_file(args.secrets_file))
+
+
+def _plan(args, steps: list[dict], seed: dict | None) -> web_observe.LivePlan:
     allow = cdp.Allowlist(args.allow_origin)
-    declared = redact.load_secrets_file(args.secrets_file)
-    return web_observe.LivePlan(t.c, t.id, "", allow, list(args.allow_origin), steps, seed, args.timeout, declared)
+    return web_observe.LivePlan(_output(args), "", allow, list(args.allow_origin), steps, seed, args.timeout)
 
 
 def _seed_file(path: str | None) -> dict | None:
@@ -144,16 +147,12 @@ def _scenario(args) -> tuple[dict, int]:
 
 def _har(args) -> tuple[dict, int]:
     allow = cdp.Allowlist(args.allow_origin)
-    t = state.load(args.task)
-    declared = redact.load_secrets_file(args.secrets_file)
-    capture = web_observe.import_har(t.c, t.id, args.har, allow, list(args.allow_origin), declared)
+    capture = web_observe.import_har(_output(args), args.har, allow, list(args.allow_origin))
     return _report(capture, "imported", None), 0
 
 
 def _bundle(args) -> tuple[dict, int]:
-    t = state.load(args.task)
-    declared = redact.load_secrets_file(args.secrets_file)
-    capture = web_observe.import_bundle(t.c, t.id, args.bundle, declared)
+    capture = web_observe.import_bundle(_output(args), args.bundle)
     return _report(capture, "imported", None), 0
 
 

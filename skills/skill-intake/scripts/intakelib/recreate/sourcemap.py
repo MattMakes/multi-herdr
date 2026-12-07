@@ -81,10 +81,13 @@ def _value_end(segment: str, pos: int, at: int) -> int:
     raise SourceMapError("vlq_truncated", f"the value at mappings offset {at} ends inside a continuation")
 
 
+def _raw(digits: str) -> int:
+    return sum((DIGITS[ch] & LOW_BITS) << (5 * i) for i, ch in enumerate(digits))
+
+
 def _read_value(segment: str, pos: int, at: int) -> tuple[int, int]:
     end = _value_end(segment, pos, at)
-    raw = sum((DIGITS[ch] & LOW_BITS) << (5 * i) for i, ch in enumerate(segment[pos:end]))
-    return _signed(raw, at), end
+    return _signed(_raw(segment[pos:end]), at), end
 
 
 def _segment_values(segment: str, at: int) -> list[int]:
@@ -261,11 +264,13 @@ def _chars(spans: list[tuple[int, int]]) -> Counter:
     return chars
 
 
-def attribution(sm: SourceMap, generated: str) -> list[dict]:
-    lines = LINE_BREAK.split(generated)
+def _all_spans(sm: SourceMap, lines: list[str]) -> list[tuple[int, int]]:
     grouped = _by_line(sm.segments).items()
-    spans = [span for number, segments in grouped for span in _mapped_spans(segments, _line_at(lines, number))]
-    chars = _chars(spans)
+    return [span for number, segments in grouped for span in _mapped_spans(segments, _line_at(lines, number))]
+
+
+def attribution(sm: SourceMap, generated: str) -> list[dict]:
+    chars = _chars(_all_spans(sm, LINE_BREAK.split(generated)))
     return [{**row, "generated_chars": chars[i]} for i, row in enumerate(_counted(sm))]
 
 

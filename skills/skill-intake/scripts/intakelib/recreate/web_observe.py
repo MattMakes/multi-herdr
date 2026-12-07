@@ -84,6 +84,21 @@ class WebError(TaskError):
         return self.code in CALLER_CODES
 
 
+@dataclass(frozen=True)
+class Output:
+    c: Path
+    task_id: str
+    declared: list[str]
+
+
+@dataclass(frozen=True)
+class LoadedScript:
+    url: str
+    raw: bytes
+    cdp_hash: object = None
+    ref: str | None = None
+
+
 class StepFailure(Exception):
     def __init__(self, code: str, message: str):
         super().__init__(message)
@@ -272,13 +287,13 @@ class Scripts:
                 "verified": self._store(raw, digest), "body_redacted": False,
                 "cdp_hash": cdp_hash if isinstance(cdp_hash, str) else None}
 
-    def add(self, recorder: Recorder, url: str, raw: bytes, cdp_hash: object, ref: str | None, fetch) -> dict:
-        if len(raw) > SCRIPT_LIMIT or len(recorder.data["scripts"]) >= MAX_RECORDS:
+    def add(self, recorder: Recorder, script: LoadedScript, fetch) -> dict:
+        if len(script.raw) > SCRIPT_LIMIT or len(recorder.data["scripts"]) >= MAX_RECORDS:
             recorder.data["dropped"] += 1
             return {}
-        url = clean_url(url)
-        found = _analysis(url, raw.decode("utf-8", "replace"), ref, fetch)
-        return recorder.add("scripts", {"url": url, **self._provenance(raw, cdp_hash), **found})
+        url = clean_url(script.url)
+        found = _analysis(url, script.raw.decode("utf-8", "replace"), script.ref, fetch)
+        return recorder.add("scripts", {"url": url, **self._provenance(script.raw, script.cdp_hash), **found})
 
 
 def _analysis(url: str, text: str, ref: str | None, fetch) -> dict:
@@ -286,11 +301,11 @@ def _analysis(url: str, text: str, ref: str | None, fetch) -> dict:
             "modules": sourcemap.module_table(text)}
 
 
-def write_capture(c: Path, task_id: str, recorder: Recorder, declared: list[str]) -> dict:
-    data = {"capture_id": recorder.capture_id, "task_id": task_id, "created": task.now(), **recorder.data,
+def write_capture(out: Output, recorder: Recorder) -> dict:
+    data = {"capture_id": recorder.capture_id, "task_id": out.task_id, "created": task.now(), **recorder.data,
             **recorder.coverage()}
-    capture = redacted(data, declared)
-    write_artifact(c, f"runs/{recorder.capture_id}/capture.json", capture, "web-capture")
+    capture = redacted(data, out.declared)
+    write_artifact(out.c, f"runs/{recorder.capture_id}/capture.json", capture, "web-capture")
     return capture
 
 
@@ -482,7 +497,7 @@ class HarImport:
         for tx in self.pending.values():
             self.recorder.add("http", tx)
         for e in self.scripts:
-            store.add(self.recorder, e.url, e.response_body, None, None, self.maps.get)
+            store.add(self.recorder, LoadedScript(e.url, e.response_body), self.maps.get)
 
 
 def _opcode(value: object) -> int:
@@ -500,15 +515,14 @@ def frame(recorder: Recorder, url: str, direction: str, opcode: object, data: st
     recorder.add("websocket", {"url": clean_url(url), "direction": direction, **payload, "redacted": True})
 
 
-def import_har(c: Path, task_id: str, path: str, allow: cdp.Allowlist, origins: list[str],
-               declared: list[str]) -> dict:
+def import_har(out: Output, path: str, allow: cdp.Allowlist, origins: list[str]) -> dict:
     entries = _har_entries(read_json_input(path, INPUT_LIMIT, "input_invalid"))
     recorder = Recorder("har", origins, allow.allows, new_capture_id())
     har = HarImport(recorder)
     for raw in entries:
         har.entry(_har_entry(raw))
-    har.close(Scripts(c, recorder.capture_id))
-    return write_capture(c, task_id, recorder, declared)
+    har.close(Scripts(out.c, recorder.capture_id))
+    return write_capture(out, recorder)
 
 
 def _walk(root: Path):
@@ -553,19 +567,22 @@ class BundleMaps:
 
 def _bundle_script(store: Scripts, recorder: Recorder, rel: str, path: Path, maps: BundleMaps) -> None:
     raw = read_input(str(path), SCRIPT_LIMIT)
-    record = store.add(recorder, rel, raw, None, maps.ref(rel, raw.decode("utf-8", "replace")), maps.fetch)
+    record = store.add(recorder, LoadedScript(rel, raw, None, maps.ref(rel, raw.decode("utf-8", "replace"))), maps.fetch)
     recorder.entries += _bundle_entries(record, rel) if record else []
 
 
-def import_bundle(c: Path, task_id: str, folder: str, declared: list[str]) -> dict:
-    files = _bundle_files(Path(folder))
+def _bundle_scripts(store: Scripts, recorder: Recorder, files: list[tuple[str, Path]]) -> None:
     maps = BundleMaps(files)
-    recorder = Recorder("bundle", [], None, new_capture_id())
-    store = Scripts(c, recorder.capture_id)
     for rel, path in files:
         if rel.endswith(SCRIPT_SUFFIXES):
             _bundle_script(store, recorder, rel, path, maps)
-    return write_capture(c, task_id, recorder, declared)
+
+
+def import_bundle(out: Output, folder: str) -> dict:
+    files = _bundle_files(Path(folder))
+    recorder = Recorder("bundle", [], None, new_capture_id())
+    _bundle_scripts(Scripts(out.c, recorder.capture_id), recorder, files)
+    return write_capture(out, recorder)
 
 
 def _field_error(where: str, message: str) -> WebError:
@@ -872,15 +889,13 @@ def origin_of(origin: str) -> str:
 
 @dataclass
 class LivePlan:
-    c: Path
-    task_id: str
+    out: Output
     ws_url: str
     allow: cdp.Allowlist
     origins: list[str]
     steps: list[dict]
     seed: dict | None
     timeout: float
-    declared: list[str]
 
 
 def _storage_pairs(entries) -> list[dict]:
@@ -992,8 +1007,8 @@ class Session:
     def _store_shot(self, png: bytes) -> str:
         self.shots += 1
         rel = f"runs/{self.recorder.capture_id}/shots/{self.shots}.png"
-        (self.plan.c / rel).parent.mkdir(parents=True, exist_ok=True)
-        runner.write_under(self.plan.c, rel, png)
+        (self.plan.out.c / rel).parent.mkdir(parents=True, exist_ok=True)
+        runner.write_under(self.plan.out.c, rel, png)
         return rel
 
     def screenshot(self) -> int:
@@ -1115,7 +1130,8 @@ def _collect_scripts(session: Session, store: Scripts, raw: dict[str, bytes]) ->
     for params in session.observer.parsed:
         source = _script_source(session, params)
         if source is not None:
-            store.add(session.recorder, params["url"], source, params.get("hash"), params.get("sourceMapURL"), raw.get)
+            script = LoadedScript(params["url"], source, params.get("hash"), params.get("sourceMapURL"))
+            store.add(session.recorder, script, raw.get)
 
 
 def _final(session: Session, store: Scripts) -> None:
@@ -1133,7 +1149,7 @@ def _live_session(tab: ObservedTab, recorder: Recorder, observer: Observer, plan
     if plan.seed:
         session.seed(plan.seed)
     results = run_steps(session, plan.steps)
-    _final(session, Scripts(plan.c, recorder.capture_id))
+    _final(session, Scripts(plan.out.c, recorder.capture_id))
     return results
 
 
@@ -1150,17 +1166,17 @@ def observe_live(plan: LivePlan) -> LiveResult:
     tab = open_observed(plan.ws_url, plan.allow, plan.timeout, observer)
     with tab:
         steps = _live_session(tab, recorder, observer, plan)
-    capture = write_capture(plan.c, plan.task_id, recorder, plan.declared)
+    capture = write_capture(plan.out, recorder)
     return LiveResult(capture, steps, tab.disposed)
 
 
 def scenario_record(plan: LivePlan, name: str, result: LiveResult) -> dict:
     capture = result.capture
     passed = all(step["status"] == "passed" for step in result.steps)
-    data = {"scenario_id": capture["capture_id"], "task_id": plan.task_id, "name": name,
+    data = {"scenario_id": capture["capture_id"], "task_id": plan.out.task_id, "name": name,
             "capture": f"runs/{capture['capture_id']}/capture.json", "created": task.now(),
             "status": "passed" if passed else "failed", "steps": result.steps,
             "teardown": {"disposed": result.disposed}, "coverage_unknowns": capture["coverage_unknowns"]}
-    record = redacted(data, plan.declared)
-    write_artifact(plan.c, f"runs/{capture['capture_id']}/scenario.json", record, "scenario")
+    record = redacted(data, plan.out.declared)
+    write_artifact(plan.out.c, f"runs/{capture['capture_id']}/scenario.json", record, "scenario")
     return record
