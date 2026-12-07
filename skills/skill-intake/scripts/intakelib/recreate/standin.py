@@ -15,6 +15,8 @@ from . import app_scan, redact, runner, state
 
 FORMAT = "standin-bundle/1"
 SCHEMA = "standin-bundle"
+CAPTURE_SCHEMA = "web-capture"
+SCENARIO_SCHEMA = "scenario"
 CAPTURE_LIMIT = 64 << 20
 BUNDLE_REL = "standin/bundle.json"
 METHODS = frozenset(("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"))
@@ -139,17 +141,32 @@ def unresolved_flag(capture) -> str | None:
     return next((message for check, message in FLAG_CHECKS if check(capture)), None)
 
 
-def _load_capture(t: Task, given: str) -> dict:
-    rel = runner.relative_to(t.c, given)
+def _read_valid(t: Task, rel: str, kind: str, flag) -> dict:
     data = _json(runner.read_under(t.c, rel, CAPTURE_LIMIT))
-    problem = unresolved_flag(data)
+    problem = flag(data)
     if problem:
-        raise TaskError(f"refused {rel}: it is not a redacted capture ({problem}); run recreate redact on it first")
+        raise TaskError(f"refused {rel}: it is not redacted ({problem}); run recreate redact on it first")
+    errors = schema.validate(data, state.load_schema(kind))
+    if errors:
+        raise TaskError(f"refused {rel}: it fails {kind}.schema.json: {'; '.join(errors[:5])}")
     return data
 
 
-def load_captures(t: Task, paths: list[str]) -> list[dict]:
-    return [_load_capture(t, given) for given in paths]
+def _load_capture(t: Task, given: str) -> dict:
+    return _read_valid(t, runner.relative_to(t.c, given), CAPTURE_SCHEMA, unresolved_flag)
+
+
+def _scenario_flag(scenario) -> str | None:
+    return None if not _not_redacted(scenario) else "the scenario has no redaction record with redacted: true"
+
+
+def _scenario_capture(t: Task, given: str) -> dict:
+    scenario = _read_valid(t, runner.relative_to(t.c, given), SCENARIO_SCHEMA, _scenario_flag)
+    return _read_valid(t, scenario["capture"], CAPTURE_SCHEMA, unresolved_flag)
+
+
+def load_captures(t: Task, captures: list[str], scenarios: list[str]) -> list[dict]:
+    return [_load_capture(t, p) for p in captures] + [_scenario_capture(t, p) for p in scenarios]
 
 
 def _is_id_key(key: str) -> bool:
@@ -788,8 +805,8 @@ def _report(draft: str, data: bytes, bundle: dict, findings: list[Finding]) -> d
             "coverage": bundle["coverage"], "findings": [{"check": f.check, "detail": f.detail} for f in findings]}
 
 
-def build(t: Task, capture_paths: list[str], declared: list[str]) -> tuple[int, dict]:
-    bundle = _valid(make_bundle(load_captures(t, capture_paths), task.now()))
+def build(t: Task, captures: list[dict], declared: list[str]) -> tuple[int, dict]:
+    bundle = _valid(make_bundle(captures, task.now()))
     data = serialize(bundle)
     report = _report(_write(t.c, data), data, bundle, leak_findings(t, bundle, declared))
     if report["findings"]:

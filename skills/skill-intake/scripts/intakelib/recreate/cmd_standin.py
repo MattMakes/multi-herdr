@@ -449,7 +449,10 @@ def _serve(args) -> int:
 
 def _build(args) -> int:
     t = state.load(args.task)
-    code, report = standin.build(t, args.capture, redact.load_secrets_file(args.secrets_file))
+    if not (args.capture or args.scenario):
+        raise TaskError("give at least 1 --capture or --scenario")
+    captures = standin.load_captures(t, args.capture or [], args.scenario or [])
+    code, report = standin.build(t, captures, redact.load_secrets_file(args.secrets_file))
     print(json.dumps(report, indent=2, ensure_ascii=True))
     counts = report["coverage"]["counts"]
     where = report["bundle"] or f"nothing; {len(report['findings'])} leak finding(s) block the copy to K"
@@ -463,8 +466,9 @@ ACTIONS = {"build": _build, "serve": _serve, "replay": _replay}
 
 def _build_arguments(p) -> None:
     p.add_argument("--task", required=True, help="the task folder (C) that recreate acquire printed")
-    p.add_argument("--capture", action="append", required=True,
-                   help="a redacted capture.json inside C; repeat it for each scenario")
+    p.add_argument("--capture", action="append", help="a redacted capture.json inside C; repeat it")
+    p.add_argument("--scenario", action="append",
+                   help="a scenario.json of recreate web scenario inside C; its capture is read; repeat it")
     p.add_argument("--secrets-file", help="declared secrets: a JSON list of strings, or 1 per line")
 
 

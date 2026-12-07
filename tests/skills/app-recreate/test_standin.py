@@ -106,6 +106,34 @@ def capture(transactions: list[dict] | None = None) -> dict:
     }
 
 
+def scenario_record(capture_rel: str = CAPTURE_REL) -> dict:
+    return {"scenario_id": "w-1111111111111111", "task_id": TASK_ID, "name": "crud", "capture": capture_rel,
+            "created": "2026-12-07T10:00:00Z", "status": "passed",
+            "steps": [{"index": 0, "action": "navigate", "target": "/", "status": "passed", "error": None,
+                       "evidence": None}],
+            "teardown": {"disposed": True}, "coverage_unknowns": [],
+            "redaction": {"redacted": True, "count": 0, "kinds": {}}}
+
+
+def har_side(body_value, mime: str | None) -> dict:
+    if body_value is None:
+        return {"mimeType": mime or ""}
+    return {"mimeType": mime or "", "text": body_value["text"]}
+
+
+def har_entry(t: dict) -> dict:
+    request = {"method": t["method"], "url": t["url"], "headers": [{"name": "Content-Type",
+                                                                    "value": "application/json"}]}
+    if t["request_body"]:
+        request["postData"] = har_side(t["request_body"], "application/json")
+    return {"request": request, "response": {"status": t["status"], "headers": [],
+                                             "content": har_side(t["response_body"], t["mime"])}}
+
+
+def har(transactions: list[dict]) -> dict:
+    return {"log": {"version": "1.2", "entries": [har_entry(t) for t in transactions]}}
+
+
 def write(path: Path, data) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -194,6 +222,24 @@ class RefusalTest(StandinTestCase):
                 self.assertIn("redact", r.stderr)
                 self.assertFalse(self.bundle_path.exists())
 
+    def test_build_refuses_a_capture_that_fails_the_capture_schema(self) -> None:
+        data = capture()
+        data["extra"] = 1
+        r = self.build(data)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("web-capture.schema.json", r.stderr)
+        self.assertFalse(self.bundle_path.exists())
+
+    def test_build_refuses_a_scenario_that_is_not_redacted(self) -> None:
+        write(self.c / CAPTURE_REL, capture())
+        record = scenario_record()
+        record["redaction"]["redacted"] = False
+        path = write(self.c / "runs" / "w-1111111111111111" / "scenario.json", record)
+        r = self.run_recreate("standin", "build", "--task", str(self.c), "--scenario", str(path))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("redact", r.stderr)
+        self.assertFalse(self.bundle_path.exists())
+
     def test_build_refuses_a_capture_outside_the_contaminated_side(self) -> None:
         outside = write(self.tmp / "capture.json", capture())
         r = self.run_recreate("standin", "build", "--task", str(self.c), "--capture", str(outside))
@@ -265,6 +311,14 @@ class CoverageTest(StandinTestCase):
         self.assertEqual(fields["id"]["kind"], "integer")
         self.assertEqual(fields["createdAt"]["observed"][0]["values"], [CREATED_AT])
 
+    def test_build_reads_the_capture_that_a_scenario_names(self) -> None:
+        write(self.c / CAPTURE_REL, capture())
+        path = write(self.c / "runs" / "w-1111111111111111" / "scenario.json", scenario_record())
+        r = self.run_recreate("standin", "build", "--task", str(self.c), "--scenario", str(path))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        modes = {(e["method"], e["template"]): e["mode"] for e in json.loads(r.stdout)["coverage"]["endpoints"]}
+        self.assertEqual(modes, EXPECTED_MODES)
+
     def test_a_write_without_a_later_read_is_static(self) -> None:
         unconfirmed = [t for t in crud_transactions() if t["seq"] in (1, 2)]
         report = json.loads(self.build(capture(unconfirmed)).stdout)
@@ -326,6 +380,22 @@ class ReplayTest(StandinTestCase):
         self.assertEqual([s["status"] for s in report["scenarios"]], ["passed"])
         self.assertEqual(len(report["scenarios"][0]["steps"]), 10)
         self.assertEqual(runs[0].stdout, runs[1].stdout)
+
+    def test_a_har_import_of_recreate_web_replays_offline(self) -> None:
+        script = tx(9, "GET", "/app.js", 200, response="console.log(1);", mime="application/javascript")
+        crud = [t for t in crud_transactions() if t["seq"] <= 8] + [script]
+        har_path = write(self.c / "imports" / "crud.har", har(crud))
+        imported = self.run_recreate("web", "har", "--task", str(self.c), "--har", str(har_path),
+                                     "--allow-origin", ORIGIN)
+        self.assertEqual(imported.returncode, 0, imported.stderr)
+        capture_path = self.c / json.loads(imported.stdout)["capture"]
+        r = self.run_recreate("standin", "build", "--task", str(self.c), "--capture", str(capture_path))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        modes = {(e["method"], e["template"]): e["mode"] for e in json.loads(r.stdout)["coverage"]["endpoints"]}
+        self.assertEqual(modes, {**{k: v for k, v in EXPECTED_MODES.items() if k[1].startswith("/api/todos")
+                                    and k[0] != "OPTIONS"}, ("GET", "/app.js"): "static-replay"})
+        replay = self.run_recreate("standin", "replay", "--bundle", str(self.bundle_path))
+        self.assertEqual(replay.returncode, 0, replay.stdout)
 
     def test_two_captures_each_replay_from_their_own_state(self) -> None:
         second = copy.deepcopy(capture())
