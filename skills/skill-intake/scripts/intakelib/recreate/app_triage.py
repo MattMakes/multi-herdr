@@ -195,14 +195,17 @@ def _long_line(line: str, names: re.Pattern | None) -> str:
     return UNKNOWN if held else CONTAINED
 
 
+def _direct(line: str, names: re.Pattern | None) -> str | None:
+    if VALUE not in _mark(line, names):
+        return CONTAINED
+    return FLOW if sweep.NETWORK.search(line) else None
+
+
 def _use(line: str, names: re.Pattern | None, spawn: bool) -> tuple[str, list[str]]:
     if len(line) > MAX_LINE:
         return _long_line(line, names), []
-    if VALUE not in _mark(line, names):
-        return CONTAINED, []
-    if sweep.NETWORK.search(line):
-        return FLOW, []
-    return _local_use(line, names, spawn)
+    verdict = _direct(line, names)
+    return (verdict, []) if verdict else _local_use(line, names, spawn)
 
 
 def _spawn_near(lines: list[tuple[int, str]]) -> list[bool]:
@@ -210,10 +213,12 @@ def _spawn_near(lines: list[tuple[int, str]]) -> list[bool]:
     return [any(hits[max(0, i - SPAWN_WINDOW):i + 1]) for i in range(len(lines))]
 
 
-def _pass(lines: list[tuple[int, str]], names: set[str], spawn: list[bool]) -> tuple[list[str], set[str]]:
-    pattern = _names_pattern(names)
-    results = [_use(line, pattern, near) for (_, line), near in zip(lines, spawn)]
-    return [v for v, _ in results], {n for _, binds in results for n in binds}
+def _pass(lines: list[tuple[int, str]], pattern: re.Pattern | None, spawn: list[bool]) -> list[tuple[str, list[str]]]:
+    return [_use(line, pattern, near) for (_, line), near in zip(lines, spawn)]
+
+
+def _bound_names(results: list[tuple[str, list[str]]]) -> set[str]:
+    return {n for _, binds in results for n in binds}
 
 
 def _worst(verdicts: list[str]) -> str:
@@ -227,9 +232,10 @@ def environment_flow(lines: list[tuple[int, str]]) -> str:
     names: set[str] = set()
     spawn = _spawn_near(lines)
     for _ in range(ROUNDS):
-        verdicts, found = _pass(lines, names, spawn)
+        results = _pass(lines, _names_pattern(names), spawn)
+        found = _bound_names(results)
         if found <= names:
-            return _worst(verdicts)
+            return _worst([v for v, _ in results])
         names |= found
         if len(names) > MAX_NAMES:
             return UNKNOWN

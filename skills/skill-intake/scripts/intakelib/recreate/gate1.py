@@ -115,10 +115,14 @@ def _forbidden(t: task.Task) -> list[tuple[Path, str]]:
     return roots + [(t.base.resolve(), f"the state base {t.base} that holds C, D and K")]
 
 
-def check_destination(raw: str, t: task.Task) -> Path:
+def _absolute(raw: str) -> Path:
     if not os.path.isabs(raw):
         raise Gate1Refused(f"destination_path must be an absolute path: {raw!r}")
-    dest = Path(raw).resolve()
+    return Path(raw).resolve()
+
+
+def check_destination(raw: str, t: task.Task) -> Path:
+    dest = _absolute(raw)
     clash = next((label for root, label in _forbidden(t) if task.overlaps(dest, root)), None)
     if clash:
         raise Gate1Refused(f"destination_path {dest} overlaps {clash}")
