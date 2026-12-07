@@ -9,6 +9,10 @@ use super::model::{
 pub const VERSION: i64 = 1;
 
 fn v1() -> String {
+    format!("{}\n{}", memory_tables(), usage_tables())
+}
+
+fn memory_tables() -> String {
     format!(
         "CREATE TABLE memories (
             memory_id INTEGER PRIMARY KEY,
@@ -69,8 +73,21 @@ fn v1() -> String {
             changed_at TEXT NOT NULL,
             note TEXT,
             UNIQUE (memory_id, revision_no)
-        );
-        CREATE TABLE memory_runs (
+        );",
+        kind = MemoryKind::check("kind"),
+        status = MemoryStatus::check("status"),
+        origin = PrincipleOrigin::check("origin"),
+        recheck = RecheckReason::check("recheck_reason"),
+        citation = CitationKind::check("kind"),
+        link = LinkKind::check("kind"),
+        principle = MemoryKind::Principle.as_str(),
+        file = CitationKind::File.as_str(),
+    )
+}
+
+fn usage_tables() -> String {
+    format!(
+        "CREATE TABLE memory_runs (
             run_id TEXT PRIMARY KEY,
             project_key TEXT NOT NULL,
             memory_enabled INTEGER NOT NULL CHECK (memory_enabled IN (0, 1)),
@@ -108,15 +125,7 @@ fn v1() -> String {
             memory_enabled INTEGER NOT NULL CHECK (memory_enabled IN (0, 1)),
             updated_at TEXT NOT NULL
         );",
-        kind = MemoryKind::check("kind"),
-        status = MemoryStatus::check("status"),
-        origin = PrincipleOrigin::check("origin"),
-        recheck = RecheckReason::check("recheck_reason"),
-        citation = CitationKind::check("kind"),
-        link = LinkKind::check("kind"),
         verdict = RecallVerdict::check("verdict"),
-        principle = MemoryKind::Principle.as_str(),
-        file = CitationKind::File.as_str(),
     )
 }
 
