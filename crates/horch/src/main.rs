@@ -1743,6 +1743,7 @@ mod tests {
             ("tile", false),
             ("balance", false),
             ("ledger", false),
+            ("memory", false),
             ("skills", false),
             ("marketplace", false),
             ("doctor", false),
