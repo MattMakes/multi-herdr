@@ -17,7 +17,7 @@ The operator wants a clean-room recreation capability built inside this reposito
 
 ## Solution
 
-Add a second bundled skill — proposed name **`app-recreate`** — built on the shared intake library (`intakelib`), directed by a new offered controller persona (**`app-recreator`**), and adding one new contaminated-side role persona (**`intake-observer`**) alongside the five existing intake role personas (`intake-auditor`, `intake-analyst`, `intake-sanitizer`, `intake-writer`, `intake-reviewer`). The existing `skill-intake` skill and `skill-importer` persona remain unchanged for safe skill harvests.
+Add a second bundled skill (**`app-recreate`**) built on the shared intake library (`intakelib`), directed by a new offered controller persona (**`app-recreator`**), and adding one new contaminated-side role persona (**`intake-observer`**) alongside the five existing intake role personas (`intake-auditor`, `intake-analyst`, `intake-sanitizer`, `intake-writer`, `intake-reviewer`). The existing `skill-intake` skill and `skill-importer` persona remain unchanged for safe skill harvests.
 
 From the operator's perspective, the workflow has six stages:
 
@@ -41,7 +41,7 @@ From the operator's perspective, the workflow has six stages:
    - GATE 2 evaluates each unit independently: handoff integrity, reviewer coverage, sandboxed capability test results, application-adapted security re-sweep, domain snapshot isolation, and a multi-language **copied-text check** (combining n-gram overlap, identifier-normalized token similarity, consecutive identical line runs, and data-value runs).
    - A failing unit enters a bounded clean-side fix loop (at most 3 iterations) driven by a source-blind fix list naming only clean-side files, line ranges, and check kinds. If a unit still fails GATE 2, only that unit stops and its downstream dependents are marked `blocked`; all independent units continue.
 6. **Export and evolve over time**:
-   - All GATE-2-passed units are exported to the operator's destination folder as a standalone git repository with its own internal capability list and an asset checklist for the operator to supply, with zero copied third-party assets or third-party licence files.
+   - All GATE-2-passed units are exported to the operator's destination folder as a standalone git repository with its own internal capability list and an asset checklist for the operator to supply, with zero copied third-party assets or third-party licence files. When the destination lies inside the pane's writable roots, the tool writes directly; when it lies outside the sandbox's static write list, the tool verifies the staged export in `K` and prints the exact one-line `recreate export` command for the operator to run.
    - Whenever the outside project gains new commits, the operator runs the **capability comparison** command on the outside app's new capability list and the internal app's capability list. The command reports three groups — `only-outside`, `only-inside`, and `in-both` — so the operator can selectively grow the internal app without ever coupling it to the outside project.
 
 ## User Stories
@@ -133,7 +133,7 @@ From the operator's perspective, the workflow has six stages:
 
 ## Test Seams
 
-Every behavior is verified at 3 high-level seams — 2 existing seams reused directly, and 1 narrow new seam strictly for the Chrome DevTools Protocol transport:
+Every behavior is verified at exactly 3 high-level seams — 2 existing seams reused directly, and 1 narrow new seam strictly for the Chrome DevTools Protocol transport — with no separate direct Python unit-test seams for internal submodules:
 
 1. **Seam 1 (Existing — Primary): Isolated Python CLI seam (`python3 -I -B`) with temporary `HOME` and `XDG_STATE_HOME`**
    - Reuses the exact subprocess CLI harness of the existing `skill-intake` Python test suite (isolated temp `HOME`, `XDG_STATE_HOME`, scrubbed `*_API_KEY` and fleet environment variables, zero bytecode written into skill directories).
@@ -151,8 +151,8 @@ Every behavior is verified at 3 high-level seams — 2 existing seams reused dir
 
 ### 1. Skill, persona, and state-base architecture
 
-- **Second skill on the shared library**: Create a new own-text bundled skill **`app-recreate`** with its own CLI entrypoint (`recreate`), role prompts for application recreation, and JSON schemas. Keep `skill-intake` and its `intake` CLI completely unchanged for skill harvests. Share the core `intakelib` package between both skills without duplicating library code: `app-recreator` and the role personas list both skills in their bundle so the `recreate` launcher resolves `intakelib` beside the sibling skill while setting `sys.dont_write_bytecode = True` (ADR 0169).
-- **Proposed persona names** (following the `<domain>-<role>` and `intake-*` roster conventions):
+- **Second skill on the shared library**: Create a new own-text bundled skill **`app-recreate`** with its own CLI entrypoint (`recreate`), role prompts for application recreation, and JSON schemas. Keep `skill-intake` and its `intake` CLI completely unchanged for skill harvests. Keep `intakelib` as one canonical package inside `skill-intake` (no duplication into `app-recreate` and no changes to `horch`'s Rust skill bundler): `app-recreator` and the role personas carry both skills (`[app-recreate, skill-intake]`), matching the repository's existing sibling-skill script pattern (`video-audio` + `video-storyboard`), so the `recreate` launcher resolves `intakelib` beside the sibling skill while setting `sys.dont_write_bytecode = True` (ADR 0169).
+- **Persona names** (following the `<domain>-<role>` and `intake-*` roster conventions):
   - **`app-recreator`** (offered everywhere; Claude Opus, high effort; `horch_access: full`; no fallback harness; no subagents; Read denied on quarantine paths; `spawn_only` limited to `intake-auditor`, `intake-observer`, `intake-analyst`, `intake-sanitizer`, `intake-writer`, `intake-reviewer`).
   - **`intake-observer`** (`offered: false`; Claude Opus, medium effort; `horch_access: report`; no fallback harness; no subagents; no web-fetch/web-search/MCP tools; sandbox allows reading `C` and writing only `C/runs/` and `C/status/` under the `app-recreate` state base, denying `D`, `K`, and credential directories).
   - **`skill-importer`** keeps its existing role and explicitly lists only the 5 non-observer `intake-*` personas in `spawn_only` so a skill harvest can never spawn `intake-observer`.
@@ -208,6 +208,9 @@ Every behavior is verified at 3 high-level seams — 2 existing seams reused dir
   - Deny reads of `D`, `K`, other tasks, and host credential directories; deny writes outside the worker's own run directory and `/dev/null`; scrub the launch environment (passing only minimal runtime variables plus a run ID); block external network access by default, permitting loopback (`127.0.0.1`) only when observing a local app server or talking to the local Chrome debugging socket.
   - Launch processes with no shell in a detached process group/session (ADR 0065), enforce wall-clock timeout and output-byte budgets, and guarantee process-group termination (`SIGTERM`, bounded grace wait, then `SIGKILL`) on exit, timeout, or abort. Record exit status, bounded output, and cleanup status separately so primary evidence survives cleanup errors.
   - Refuse execution with a typed exit code whenever no OS sandbox is available on the host.
+- **Execution ownership and nested macOS sandbox fallback**:
+  - `intake-observer` invokes the sandboxed runner directly by default.
+  - The first implementation ticket verifies whether macOS Seatbelt (`sandbox-exec`) allows nested sandboxing inside a Claude-sandboxed pane. If macOS refuses nesting, execution falls back to controller-brokered mode: `app-recreator` runs the sandboxed outside-app command from the observer's declarative observation plan while retaining its Read-deny on `quarantine/`.
 - **Secret redaction engine**:
   - Apply deterministic redaction to every observation artifact (terminal output, HTTP requests/responses, URLs, DOM snapshots, storage snapshots, scenario files) before writing scenario artifacts.
   - Match credential headers (`Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`) case-insensitively, strip URL userinfo credentials, redact common token patterns, and replace any declared secret values across plain, URI-encoded, JSON-escaped, hex, UTF-16, and base64 spellings, merging overlapping spans and suppressing output if a concatenation would reconstruct a declared secret.
@@ -256,8 +259,9 @@ Every behavior is verified at 3 high-level seams — 2 existing seams reused dir
   - Extend the overlap engine to check every file produced for a unit against quarantined outside source files and handed-off specs using four complementary measures:
     1. **Multi-language n-gram overlap**: expand code extensions to all indexed languages (JavaScript, TypeScript, Python, Rust, Go, Java, Kotlin, Swift, C, C++, C#, Ruby, PHP, Scala, Lua, Shell, HTML, CSS), keeping 6-word prose windows (ADR 0191), 8-word code windows, and 12-token code windows.
     2. **Identifier-normalized token similarity**: replace non-keyword identifiers with canonical placeholders while keeping language keywords, punctuation, operators, and literal kinds; compute shingle Jaccard similarity per file pair (above a minimum token floor so tiny boilerplate files do not false-positive) and fail above threshold (default 30% code, 20% prose).
-    3. **Consecutive identical line runs**: normalize leading/trailing whitespace, ignore blank/brace-only/import lines, and fail on runs of 5 or more consecutive identical non-trivial lines matching an outside source file.
+    3. **Consecutive identical line runs**: normalize leading/trailing whitespace, ignore blank/brace-only/import lines, and fail on runs of consecutive identical non-trivial lines reaching the configured limit (default 5) matching an outside source file.
     4. **Data-value runs**: detect copied structured literal runs (arrays, tables, maps of domain constants) in JSON/YAML/TOML and code data literals.
+  - **Configurable thresholds**: Default thresholds are 30% identifier-normalized token Jaccard for code files (above a minimum token floor), 20% for prose files, and 5 consecutive normalized identical non-trivial lines, alongside the 6-word prose / 8-word code / 12-token code n-gram overlap checks. All copied-text thresholds remain configurable so legitimate boilerplate can be adjusted without changing code.
   - Emit failures to `K/units/<unit>/fixes.json` with only clean-side file path, line range, and check kind/rule ID — never source text, source paths, or similarity excerpts.
 - **Per-unit GATE 2 and failure isolation**:
   - Evaluate each unit independently on: handoff integrity, reviewer coverage (every capability behavior rule and acceptance test marked `pass`), sandboxed offline verification (running reviewer-recorded test commands and scenario replays — with the stand-in backend for web units — proving capability behavior rather than exact output equality), application security re-sweep, copied-text check, and domain snapshot integrity.
@@ -270,6 +274,7 @@ Every behavior is verified at 3 high-level seams — 2 existing seams reused dir
   - Refuse export if no unit passed GATE 2 or if the destination path resolves inside `multi-herdr`.
   - Re-verify the SHA-256 of every file belonging to passed units (and shared clean scaffold) against GATE 2 records before writing.
   - Write the verified clean tree to the destination path, initialize a git repository if one does not exist (or commit onto a clean branch if updating an existing internal app), write the internal app's generated capability list (containing all passed capabilities) and the unfulfilled asset manifest, and verify that zero copied third-party assets or third-party licence/notice files exist in the exported tree.
+  - **Static sandbox handling for destination writes**: Keep `app-recreator`'s static Claude sandbox write rules narrow rather than permitting arbitrary filesystem paths. When the operator's destination path lies inside the pane's writable filesystem roots, write directly to the destination and commit. When the destination path lies outside the sandbox's static write list, verify the staged export in `K` and print the exact one-line `recreate export --task <T> --dest <path>` command for the operator to run.
   - Never push or open a remote pull request automatically.
 - **Capability comparison command**:
   - Provide `recreate compare <outside-list> <internal-list>` returning deterministic JSON on stdout and a summary on stderr with three groups:
@@ -281,13 +286,14 @@ Every behavior is verified at 3 high-level seams — 2 existing seams reused dir
 
 ## Testing Decisions
 
-- **External behavior only**: All tests assert CLI stdout JSON, stderr summaries, exit codes, persisted artifact schemas, filesystem and git repository state, trust-wall/redaction invariants, loopback CDP messages, loopback HTTP replay responses, and Rust roster launch configs — never private helpers or internal implementation details.
+- **External behavior only at the 3 defined seams**: All tests run through the 3 defined seams (isolated `python3 -I -B` CLI harness, Rust `intake_roster`/`skills_catalog` tests, and loopback CDP debugger endpoint) and assert CLI stdout JSON, stderr summaries, exit codes, persisted artifact schemas, filesystem and git repository state, trust-wall/redaction invariants, loopback CDP messages, loopback HTTP replay responses, and Rust roster launch configs — never private helpers, internal submodules, or implementation details.
+- **Test directory layout**: Place all new `app-recreate` Python tests and their hand-written fixtures under `tests/skills/app-recreate/` and register the suite in `scripts/script-tests.sh`. Keep `skill-intake`'s existing Python tests untouched in `scripts/skill-intake/tests/` as an independent regression seam.
 - **Hand-written fixtures only**: Every test fixture (multi-file git repositories, JavaScript bundles with module tables and source maps, HAR/network recordings, capability lists, and copied vs clean-rewritten code files) is written by hand and committed as fixture data. No bundler or external build tool runs during tests or fixture generation.
 - **Zero third-party programs except Chrome in Chrome-client tests**: No external parser, decompiler, browser wrapper, or package registry runs in any test. Only the dedicated Chrome-client integration tests may attach to or launch Google Chrome (1 shared instance).
 - **Repository quality rules**: Zero code comments in test code (ADR 0004), `sys.dont_write_bytecode = True` / `-B` so no bytecode is written into skill folders (ADR 0169), scrubbed environment variables so no API key or fleet variable leaks into test processes (ADR 0186), and every Python test suite registered in `scripts/script-tests.sh`.
 - **Modules and scenarios to test**:
   1. **Existing `skill-intake` regression suite**: Run the entire existing `skill-intake` Python test suite (`scripts/skill-intake/tests/`) unchanged to prove zero behavioral regression on skill harvests.
-  2. **End-to-end fixture repository pipeline**: Run a hand-written multi-capability fixture git repository through acquire, inventory, coarse import graph, capability list, GATE 1 selection (`build`, `later`, `never`, target language, destination path), per-unit observer/analyst/sanitizer/handoff, shared contract, writer/reviewer/verify, GATE 2, and export to a temp destination git repository. Verify zero source text or `C`/`D` paths exist anywhere in clean-side worker inputs (`K/briefs/`, `K/handoff/`, `K/context.json`, `K/units/*/fixes.json`), only `build` units are exported, and the destination is a valid standalone git repository with its internal capability list and asset manifest.
+  2. **End-to-end fixture repository pipeline**: Run a hand-written multi-capability fixture git repository through acquire, inventory, coarse import graph, capability list, GATE 1 selection (`build`, `later`, `never`, target language, destination path), per-unit observer/analyst/sanitizer/handoff, shared contract, writer/reviewer/verify, GATE 2, and export to a temp destination git repository. Verify zero source text or `C`/`D` paths exist anywhere in clean-side worker inputs (`K/briefs/`, `K/handoff/`, `K/context.json`, `K/units/*/fixes.json`), only `build` units are exported, the destination is a valid standalone git repository with its internal capability list and asset manifest, and a non-writable destination path verifies the staged export in `K` and prints the exact `recreate export --task <T> --dest <path>` command.
   3. **Per-unit GATE 2 failure isolation**: Run a multi-unit fixture with an independent unit, a failing unit, and a unit depending on the failing unit; verify the failing unit stops, its dependent is marked `blocked`, the independent unit passes and exports, and the final report names all three outcomes accurately.
   4. **Copied-text check**: Feed hand-written fixtures covering verbatim copies, identifier-renamed copies, 5+ identical line runs, copied JSON/code data tables, and genuine clean-room rewrites across Python, JavaScript, Rust, and Go; verify copied units fail GATE 2 with source-blind fix entries and clean rewrites pass.
   5. **Coarse tokenizer and import graph**: Test hand-written multi-language fixtures including fake imports inside comments/strings, relative paths, and cyclic imports; verify correct dependency edges, wave ordering, and deterministic cycle handling.
@@ -316,50 +322,7 @@ Every behavior is verified at 3 high-level seams — 2 existing seams reused dir
 
 ## Open Questions
 
-1. **Test seams**: Do these seams match your expectations?
-   - **Options**:
-     - (A) 2 existing seams (the isolated `python3 -I -B` CLI harness + the Rust `intake_roster`/`skills_catalog` tests) plus 1 narrow new loopback CDP endpoint seam for the Chrome client.
-     - (B) Add separate direct Python unit-test seams for every internal submodule (tokenizer, graph, redactor, stand-in backend, overlap engine) in addition to the CLI seam.
-   - **Recommendation**: Option (A). Three seams (only one new) keep tests anchored to external CLI, roster, and protocol behavior so internal refactors never break tests, while still letting Chrome-client unit tests run fast and hermetically without launching Chrome.
-
-2. **Proposed names for the new skill, controller persona, and observer persona**:
-   - **Options**:
-     - (A) Skill `app-recreate`, controller persona `app-recreator`, observer persona `intake-observer`.
-     - (B) Skill `recreate`, controller persona `recreator`, observer persona `recreate-observer`.
-     - (C) Skill `app-intake`, controller persona `app-importer`, observer persona `intake-observer`.
-   - **Recommendation**: Option (A). `app-recreate` / `app-recreator` mirrors `skill-intake` / `skill-importer` under the `<domain>-<role>` roster naming rules while keeping the operator's word "recreate", and `intake-observer` fits the existing `intake-*` hidden role family while `skill-importer` explicitly omits it from `spawn_only`.
-
-3. **How `app-recreate` shares `intakelib` with `skill-intake`**:
-   - **Options**:
-     - (A) Keep `intakelib` as one canonical package inside `skill-intake` and have `app-recreator` and the role personas carry `[app-recreate, skill-intake]`, matching the existing sibling-skill script pattern (`video-audio` + `video-storyboard`).
-     - (B) Introduce a new shared Python library directory outside `skills/` and update `horch`'s Rust skill bundler to bundle it alongside skills.
-     - (C) Copy `intakelib` into `app-recreate`.
-   - **Recommendation**: Option (A). It avoids code duplication and avoids changes to the Rust skill-bundling build while following an already-established repository convention.
-
-4. **Default thresholds for the copied-text check in GATE 2**:
-   - **Options**:
-     - (A) 30% identifier-normalized token Jaccard for code files (above a minimum token floor), 20% for prose files, and 5 consecutive normalized identical non-trivial lines, alongside the existing 6-word prose / 8-word code / 12-token code n-gram overlap checks.
-     - (B) Stricter defaults (20% code, 15% prose, 4 consecutive lines).
-     - (C) Warning-only in version 1 until calibrated on a live recreation run.
-   - **Recommendation**: Option (A). These thresholds match the repository's prior application-rebuild similarity gate, catch identifier-renamed copies reliably, and remain overridable when legitimate boilerplate requires adjustment.
-
-5. **Nested OS sandboxing when `intake-observer` executes an outside app on macOS**:
-   - **Options**:
-     - (A) Let `intake-observer` invoke the sandboxed runner directly, verifying nested macOS `sandbox-exec` behavior in the first implementation ticket, and fall back to controller-brokered execution (`app-recreator` runs the sandboxed outside-app command from the observer's declarative observation plan while keeping its Read-deny on `quarantine/`) if macOS Seatbelt refuses nesting inside a Claude sandboxed pane.
-     - (B) Always route outside-app execution through `app-recreator` so `intake-observer` never runs arbitrary outside binaries directly inside its own pane.
-   - **Recommendation**: Option (A). Direct execution in `intake-observer` is simplest when nested Seatbelt narrowing succeeds, and defining the controller-brokered fallback upfront avoids a design surprise if macOS blocks nested `sandbox-exec`.
-
-6. **Destination git repository writes under `app-recreator`'s static Claude sandbox**:
-   - **Options**:
-     - (A) Write directly to the operator-named destination path when it is inside the pane's writable filesystem roots; when the destination lies outside the sandbox's static write list, verify the staged export in `K` and print the exact one-line `recreate export --task <T> --dest <path>` command for the operator to run.
-     - (B) Broaden `app-recreator`'s static sandbox `allowWrite` list to permit arbitrary filesystem paths.
-   - **Recommendation**: Option (A). It preserves strict static sandbox confinement (matching how `skill-importer` handles standalone installs outside the sandbox) while allowing one-step export whenever the operator picks a writable destination.
-
-7. **Directory for new `app-recreate` Python tests**:
-   - **Options**:
-     - (A) Place new `app-recreate` Python tests under `tests/skills/app-recreate/` (registered in `scripts/script-tests.sh`), keeping `skill-intake`'s existing tests untouched in `scripts/skill-intake/tests/`.
-     - (B) Place all new tests inside `scripts/skill-intake/tests/`.
-   - **Recommendation**: Option (A). It aligns with root `AGENTS.md` (which designates `tests/skills/` for bundled skill script tests), keeps `skill-intake`'s existing suite cleanly separated as an independent regression seam, and runs both suites in CI and the gate.
+None.
 
 ## Further Notes
 
