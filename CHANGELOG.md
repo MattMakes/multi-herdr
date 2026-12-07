@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v0.7.3 - 2026-12-07
+
 - The telemetry page gets a taste pass on layout, alignment, charts and
   organization in all 6 views and both drawers.
 
