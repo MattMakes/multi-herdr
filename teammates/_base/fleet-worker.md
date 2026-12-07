@@ -118,6 +118,10 @@ work. These commands are on your PATH:
 - horch ledger progress "<milestone>" - record each milestone. horch checks
   every working worker every 10 minutes. A worker without progress for 3
   checks is stopped, and its task goes to another worker.
+- horch ledger step <skill> <step-id> [--status done|skipped|blocked]
+  [--note "<why>"] - report 1 step of a loaded skill. The graph/logic.yaml
+  file of the skill names the step ids. Give a note for skipped or blocked.
+  The report counts as progress. finish does not require it.
 - horch ledger status, horch ledger show <task> and horch ledger steps -
   read the run board, 1 task, and the finish steps of your task.
 - Run each horch ledger command alone. Do not add a pipe, ";", "&&" or a

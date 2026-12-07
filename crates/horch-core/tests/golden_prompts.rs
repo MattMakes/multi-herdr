@@ -257,7 +257,7 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
                 "worker-{name}-{label} should end its horch note bullet exactly once"
             );
             assert_eq!(
-                skill_graph_search_worker_block(friction_worker_block(telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
+                skill_step_report_worker_block(skill_graph_search_worker_block(friction_worker_block(telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
                     .replace(note_end, &format!("{note_end}{skills_read}"))
                     .replace(
                         lifecycle_end,
@@ -267,7 +267,7 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
                     )
                     .replace(old_wait_words, new_wait_words)
                     .replace(OLD_WAIT_REPLY, NEW_WAIT_REPLY)
-                    .replace(old_scope_wait, new_scope_wait)), label == "idle"))))),
+                    .replace(old_scope_wait, new_scope_wait)), label == "idle")))))),
                 got,
                 "worker-{name}-{label} drifted outside the named sanctioned blocks"
             );
@@ -615,6 +615,7 @@ fn execpolicy_blocks_are_unchanged() {
         ("claim", "allow"),
         ("worktree", "allow"),
         ("progress", "allow"),
+        ("step", "allow"),
         ("status", "allow"),
         ("show", "allow"),
         ("steps", "allow"),
@@ -2288,4 +2289,23 @@ fn skill_graph_search_worker_block(expected: String) -> String {
 fn friction_worker_block(expected: String) -> String {
     let with_rule = format!("{FRICTION_SCOPE}{FRICTION_RULE}");
     replace_sanctioned(expected, FRICTION_SCOPE, &with_rule)
+}
+
+const SKILL_STEP_REPORT_ANCHOR: &str = "  checks is stopped, and its task goes to another worker.
+- horch ledger status, horch ledger show <task> and horch ledger steps -
+";
+const SKILL_STEP_REPORT_RULE: &str = "  checks is stopped, and its task goes to another worker.
+- horch ledger step <skill> <step-id> [--status done|skipped|blocked]
+  [--note \"<why>\"] - report 1 step of a loaded skill. The graph/logic.yaml
+  file of the skill names the step ids. Give a note for skipped or blocked.
+  The report counts as progress. finish does not require it.
+- horch ledger status, horch ledger show <task> and horch ledger steps -
+";
+
+fn skill_step_report_worker_block(expected: String) -> String {
+    replace_sanctioned(
+        expected,
+        SKILL_STEP_REPORT_ANCHOR,
+        SKILL_STEP_REPORT_RULE,
+    )
 }

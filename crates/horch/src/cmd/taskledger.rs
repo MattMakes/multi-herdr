@@ -13,8 +13,8 @@ use horch_core::taskledger::git::Git;
 use horch_core::taskledger::import;
 use horch_core::taskledger::map;
 use horch_core::taskledger::model::{
-    Actor, EventKind, ProgressSource, StepName, TaskKind, WorkerKind, WorkerStatus, WorktreeMode,
-    WorktreeStatus,
+    Actor, EventKind, ProgressSource, SkillStepReport, SkillStepStatus, StepName, TaskKind,
+    WorkerKind, WorkerStatus, WorktreeMode, WorktreeStatus,
 };
 use horch_core::taskledger::model::{FindingStatus, StopRequester, VerifyProfile, VERIFY_ENV};
 use horch_core::taskledger::runs::{self, NewRun, Run};
@@ -208,6 +208,20 @@ pub enum LedgerCommand {
     Progress { text: String },
     /// (worker) Record a note; it counts as progress.
     Note { text: String },
+    /// (worker) Report 1 step of a skill: done, skipped or blocked. It counts
+    /// as progress. A later report of the same step replaces the earlier one.
+    Step {
+        /// The skill id; a `horch:` prefix is allowed.
+        skill: String,
+        /// A step or topic id from the skill's logic graph.
+        step_id: String,
+        #[arg(long, default_value = "done")]
+        status: String,
+        #[arg(long)]
+        note: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Stop 1 worker by the PIDs and pane its row records. Takes only a
     /// worker id or role: never a PID, a name or a pattern.
     Stop {
@@ -645,6 +659,7 @@ fn group_of(command: &LedgerCommand) -> Group {
             | C::Handoff { .. }
             | C::Progress { .. }
             | C::Note { .. }
+            | C::Step { .. }
     ) {
         Group::Worker
     } else {
@@ -830,7 +845,137 @@ fn worker_side_cmd(
     if let LedgerCommand::Note { text } = command {
         return progress(ctx, EventKind::Note, &text);
     }
+    if let LedgerCommand::Step {
+        skill,
+        step_id,
+        status,
+        note,
+        json: as_json,
+    } = command
+    {
+        let report = StepReport {
+            skill,
+            step_id,
+            status,
+            note,
+        };
+        return step_cmd(ctx, &mut store, &report, as_json);
+    }
     unreachable!("not a worker command")
+}
+
+struct StepReport {
+    skill: String,
+    step_id: String,
+    status: String,
+    note: Option<String>,
+}
+
+#[derive(Debug)]
+enum StepRefusal {
+    UnknownSkill { skill: String },
+    UnknownStep { skill: String, step: String, valid: Vec<String> },
+}
+
+impl std::fmt::Display for StepRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StepRefusal::UnknownSkill { skill } => write!(
+                f,
+                "'{skill}' is not in the skill catalog; list skills with horch skills"
+            ),
+            StepRefusal::UnknownStep { skill, step, valid } => write!(
+                f,
+                "'{step}' is not a step or topic of skill '{skill}'; valid ids: {}",
+                valid.join(", ")
+            ),
+        }
+    }
+}
+
+impl std::error::Error for StepRefusal {}
+
+fn graph_ids(
+    catalog: &SkillCatalog,
+    entry: &horch_core::skills::catalog::CatalogEntry,
+) -> Result<Option<Vec<String>>> {
+    use horch_core::skill_graph::loader::{Inputs, SkillSource};
+    use horch_core::skill_graph::schema::LOGIC_FILE;
+    use horch_core::skills::reading;
+    let skill = entry.id.as_str();
+    let files = reading::files(catalog, skill)?;
+    if !files.iter().any(|f| f == LOGIC_FILE) {
+        return Ok(None);
+    }
+    let text = String::from_utf8_lossy(&reading::read(catalog, skill, LOGIC_FILE)?).into_owned();
+    let source = SkillSource {
+        id: skill.to_string(),
+        logic_path: PathBuf::from(LOGIC_FILE),
+        logic_text: Some(text),
+        files,
+        content_digest: entry.content_digest,
+    };
+    let inputs = Inputs {
+        catalog: SkillCatalog::default(),
+        skills: vec![source],
+        teammates: Vec::new(),
+    };
+    let graph = horch_core::skill_graph::assemble(&inputs);
+    let Some(logic) = graph.skills.get(skill).and_then(|n| n.logic.as_ref()) else {
+        bail!(
+            "the {LOGIC_FILE} of skill '{skill}' does not parse; run horch skills graph check"
+        );
+    };
+    let steps = logic.steps().map(|s| s.id.clone());
+    let topics = logic.topics.iter().map(|t| t.id.clone());
+    Ok(Some(steps.chain(topics).collect()))
+}
+
+fn checked_skill(catalog: &SkillCatalog, skill: &str, step: &str) -> Result<String> {
+    let skill = skill.strip_prefix("horch:").unwrap_or(skill);
+    let Some(entry) = catalog.lookup(skill) else {
+        return Err(StepRefusal::UnknownSkill {
+            skill: skill.to_string(),
+        }
+        .into());
+    };
+    match graph_ids(catalog, entry)? {
+        Some(valid) if !valid.iter().any(|id| id == step) => Err(StepRefusal::UnknownStep {
+            skill: skill.to_string(),
+            step: step.to_string(),
+            valid,
+        }
+        .into()),
+        _ => Ok(skill.to_string()),
+    }
+}
+
+fn step_cmd(
+    ctx: &RuntimeContext,
+    store: &mut Store,
+    report: &StepReport,
+    as_json: bool,
+) -> Result<ExitCode> {
+    let wid = worker_id(ctx)?;
+    let status = SkillStepStatus::parse(&report.status)?;
+    let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
+    let skill_id = checked_skill(&catalog, &report.skill, &report.step_id)?;
+    let step = tasks::NewSkillStep {
+        skill_id: &skill_id,
+        step_id: &report.step_id,
+        status,
+        note: report.note.as_deref(),
+    };
+    let saved = store.immediate(|tx| tasks::record_skill_step(tx, &wid, &step))?;
+    if as_json {
+        json(&saved)?;
+    } else {
+        output::println(&format!(
+            "Recorded step {} {}: {} (attempt {}).",
+            saved.skill_id, saved.step_id, saved.status, saved.attempt
+        ));
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn done_exit(ctx: &RuntimeContext, summary: &str, unlanded: Option<&str>) -> Result<ExitCode> {
@@ -1590,6 +1735,7 @@ fn show_task(store: &Store, t: &tasks::Task, as_json: bool) -> Result<ExitCode> 
     let events = status::events(conn, "task_id", &t.task_id)?;
     let attempts = workers::attempts_at(conn, &t.task_id)?;
     let blockers = tasks::blockers(conn, &t.task_id)?;
+    let skill_steps = status::list_skill_steps(conn, &t.task_id)?;
     if as_json {
         let own = tasks::files(
             conn,
@@ -1599,12 +1745,27 @@ fn show_task(store: &Store, t: &tasks::Task, as_json: bool) -> Result<ExitCode> 
         json(&serde_json::json!({
             "task": t, "events": events, "attempts": attempts,
             "blocked_by": blockers.iter().map(|b| b.short()).collect::<Vec<_>>(),
-            "own": own,
+            "own": own, "skill_steps": skill_steps,
         }))?;
     } else {
         print_task(t, &blockers, &attempts, &events);
+        print_skill_steps(&skill_steps);
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn print_skill_steps(steps: &[SkillStepReport]) {
+    for s in steps {
+        let note = s
+            .note
+            .as_deref()
+            .map(|n| format!(" ({n})"))
+            .unwrap_or_default();
+        output::println(&format!(
+            "Step {} {}: {}{note}. Attempt {}, {}.",
+            s.skill_id, s.step_id, s.status, s.attempt, s.recorded_at
+        ));
+    }
 }
 
 fn print_task(

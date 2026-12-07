@@ -39,6 +39,11 @@ prefix_rule(
     justification = "herdr-fleet: record a milestone of the worker's task",
 )
 prefix_rule(
+    pattern = ["horch", "ledger", "step"],
+    decision = "allow",
+    justification = "herdr-fleet: report 1 step of a skill the worker's task loaded",
+)
+prefix_rule(
     pattern = ["horch", "ledger", "status"],
     decision = "allow",
     justification = "herdr-fleet: read the board of the run",

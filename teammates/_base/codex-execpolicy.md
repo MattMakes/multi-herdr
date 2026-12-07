@@ -32,6 +32,8 @@ rules:
     justification: make, scratch or drop the worker's own worktree
   - pattern: '"horch", "ledger", "progress"'
     justification: record a milestone of the worker's task
+  - pattern: '"horch", "ledger", "step"'
+    justification: report 1 step of a skill the worker's task loaded
   - pattern: '"horch", "ledger", "status"'
     justification: read the board of the run
   - pattern: '"horch", "ledger", "show"'

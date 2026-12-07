@@ -2,7 +2,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use horch_core::taskledger::model::{
-    FindingStatus, RunStatus, StepStatus, TaskStatus, WorkerStatus, WorktreeStatus,
+    FindingStatus, RunStatus, SkillStepStatus, StepStatus, TaskStatus, WorkerStatus,
+    WorktreeStatus,
 };
 
 const DEFINING: &[&str] = &["model.rs", "schema.rs"];
@@ -15,6 +16,7 @@ fn status_words() -> BTreeSet<&'static str> {
     words.extend(WorktreeStatus::ALL.iter().map(|s| s.as_str()));
     words.extend(StepStatus::ALL.iter().map(|s| s.as_str()));
     words.extend(FindingStatus::ALL.iter().map(|s| s.as_str()));
+    words.extend(SkillStepStatus::ALL.iter().map(|s| s.as_str()));
     words
 }
 

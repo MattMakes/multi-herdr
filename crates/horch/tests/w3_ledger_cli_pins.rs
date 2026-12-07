@@ -248,7 +248,10 @@ fn the_board_commands_print_their_pinned_text() {
         .map(String::as_str)
         .collect();
     keys.sort();
-    assert_eq!(keys, ["attempts", "blocked_by", "events", "own", "task"]);
+    assert_eq!(
+        keys,
+        ["attempts", "blocked_by", "events", "own", "skill_steps", "task"]
+    );
     assert_eq!(shown["task"]["title"], "Ticket Two");
     let unknown = w.run(&["ledger", "show", "T-9"]);
     assert_eq!(unknown.code, 1);

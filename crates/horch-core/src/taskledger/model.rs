@@ -316,6 +316,23 @@ ledger_enum!(
     FindingStatus { Open = "open", Requeued = "requeued", Dismissed = "dismissed" }
 );
 
+ledger_enum!(
+    SkillStepStatus { Done = "done", Skipped = "skipped", Blocked = "blocked" }
+);
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct SkillStepReport {
+    pub task_id: String,
+    pub attempt: i64,
+    pub worker_id: Option<String>,
+    pub persona: Option<String>,
+    pub skill_id: String,
+    pub step_id: String,
+    pub status: String,
+    pub note: Option<String>,
+    pub recorded_at: String,
+}
+
 pub fn default_finish_steps() -> Vec<StepName> {
     StepName::ALL.to_vec()
 }
@@ -383,6 +400,9 @@ mod tests {
         }
         for s in StepName::ALL {
             assert_eq!(StepName::parse(s.as_str()).unwrap(), *s);
+        }
+        for s in SkillStepStatus::ALL {
+            assert_eq!(SkillStepStatus::parse(s.as_str()).unwrap(), *s);
         }
         assert!(WorkerStatus::parse("dead").is_err());
     }

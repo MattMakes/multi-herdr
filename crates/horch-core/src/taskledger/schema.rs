@@ -5,7 +5,7 @@ use rusqlite::Connection;
 
 use super::model::*;
 
-pub const VERSION: i64 = 11;
+pub const VERSION: i64 = 12;
 
 fn native(expr: &str) -> String {
     format!("CHECK (origin = 'import' OR ({expr}))")
@@ -463,6 +463,26 @@ const V10: &str = "ALTER TABLE tasks ADD COLUMN skills TEXT NOT NULL DEFAULT '[]
 
 const V11: &str = "ALTER TABLE runs ADD COLUMN title TEXT;";
 
+fn v12() -> String {
+    format!(
+        "CREATE TABLE skill_steps (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id TEXT NOT NULL REFERENCES tasks(task_id),
+    attempt INTEGER NOT NULL,
+    worker_id TEXT,
+    persona TEXT,
+    skill_id TEXT NOT NULL,
+    step_id TEXT NOT NULL,
+    status TEXT NOT NULL {status},
+    note TEXT,
+    recorded_at TEXT NOT NULL
+);
+CREATE INDEX skill_steps_by_task ON skill_steps(task_id, skill_id, step_id);
+CREATE INDEX skill_steps_by_step ON skill_steps(skill_id, step_id);",
+        status = SkillStepStatus::check("status"),
+    )
+}
+
 pub fn migrate(conn: &mut Connection) -> Result<()> {
     migrate_guarded(conn, &|_| Ok(()))
 }
@@ -610,6 +630,10 @@ fn migrate_unchecked(conn: &mut Connection, guard: &dyn Fn(i64) -> Result<()>) -
     if current < 11 {
         tx.execute_batch(V11).context("adding the title of a run")?;
     }
+    if current < 12 {
+        tx.execute_batch(&v12())
+            .context("adding the skill step reports")?;
+    }
     tx.pragma_update(None, "user_version", VERSION)?;
     tx.commit()?;
     Ok(())
@@ -646,7 +670,7 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(tables, 18);
+        assert_eq!(tables, 19);
     }
 
     fn version_3_ledger() -> Connection {
@@ -1084,6 +1108,7 @@ mod v7_tests {
             V9.into(),
             V10.into(),
             V11.into(),
+            v12(),
         ];
         assert_eq!(steps.len() as i64, VERSION, "add the new step here");
         for sql in &steps[..version as usize] {

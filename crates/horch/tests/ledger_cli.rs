@@ -51,6 +51,16 @@ impl World {
     }
 
     fn run(&self, args: &[&str]) -> (bool, String) {
+        self.run_as("", args)
+    }
+
+    fn ok_as(&self, worker: &str, args: &[&str]) -> String {
+        let (ok, out) = self.run_as(worker, args);
+        assert!(ok, "{args:?}: {out}");
+        out
+    }
+
+    fn run_as(&self, worker: &str, args: &[&str]) -> (bool, String) {
         let root = self.tmp.path();
         let o = Command::new(env!("CARGO_BIN_EXE_horch"))
             .args(args)
@@ -62,6 +72,9 @@ impl World {
             .env("HORCH_STATE_DIR", root.join("state"))
             .env("HORCH_PROJECT_DIR", self.proj())
             .env("HORCH_NO_WATCHDOG", "1")
+            .env("HORCH_NO_WAKE", "1")
+            .env("HORCH_WORKER_ID", worker)
+            .stdin(std::process::Stdio::null())
             .output()
             .unwrap();
         let out = String::from_utf8(o.stdout).unwrap();
@@ -165,4 +178,152 @@ fn check_none_in_ticket_on_add_without_flag_stores_no_check() {
     assert_eq!(tasks[0]["land_check"], serde_json::Value::Null);
     assert_eq!(tasks[1]["check_none"], false, "{}", tasks[1]);
     assert_eq!(tasks[1]["land_check"], "cargo test");
+}
+
+const STEP_LOGIC: &str = "schema_version: 1
+skill: alpha
+source_digest: DIGEST
+kind: procedure
+intent: Do the alpha work.
+triggers:
+  - phrase: alpha work
+    when: a ticket names alpha
+    depth: 0
+    source: {file: SKILL.md, section: Alpha}
+scenes:
+  - id: act
+    type: ACT
+    goal: Do it.
+    steps:
+      - id: do-it
+        when: the task starts
+        do: do the work
+        check: the work exists
+        source: {file: SKILL.md, section: Alpha}
+      - id: check-it
+        when: the work exists
+        do: check the work
+        check: the check passes
+        source: {file: SKILL.md, section: Alpha}
+";
+
+impl World {
+    fn skilled_ticket(&self, name: &str) {
+        let text = format!(
+            "# 01: {name}\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `dev`\n**Kind:** quality\n**Check:** none\n**Skills:** `tdd`\n**Own:** `src/a.rs`\n\n## Goal\n\nDo {name}.\n"
+        );
+        std::fs::write(self.proj().join("tickets").join(name), text).unwrap();
+    }
+
+    fn claimed_worker(&self, steps: &[&str]) -> String {
+        let mut args = vec!["ledger", "run", "new", "r1"];
+        args.extend_from_slice(steps);
+        self.ok(&args);
+        self.skilled_ticket("a.md");
+        self.ok(&["ledger", "add", "--file", "tickets/a.md", "--primary", "dev"]);
+        let id = self
+            .ok(&["ledger", "worker", "new", "--persona", "dev"])
+            .trim()
+            .to_string();
+        self.ok_as(&id, &["ledger", "claim"]);
+        id
+    }
+
+    fn show_json(&self) -> serde_json::Value {
+        serde_json::from_str(&self.ok(&["ledger", "show", "T-1", "--json"])).unwrap()
+    }
+
+    fn install_alpha(&self) {
+        let dir = self.tmp.path().join("src/alpha");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("SKILL.md"),
+            "---\nname: alpha\ndescription: The alpha skill for step tests.\n---\n# Alpha\n",
+        )
+        .unwrap();
+        let digest = horch_core::skills::catalog::content_digest_dir(&dir)
+            .unwrap()
+            .hex();
+        std::fs::create_dir_all(dir.join("graph")).unwrap();
+        std::fs::write(
+            dir.join("graph/logic.yaml"),
+            STEP_LOGIC.replace("DIGEST", &digest),
+        )
+        .unwrap();
+        self.ok(&["skills", "install", dir.to_str().unwrap()]);
+    }
+}
+
+#[test]
+fn step_records_a_done_report_that_show_prints() {
+    let w = World::new();
+    let id = w.claimed_worker(&[]);
+    let out = w.ok_as(&id, &["ledger", "step", "horch:tdd", "red"]);
+    assert!(out.contains("tdd red: done"), "{out}");
+    let json: serde_json::Value = serde_json::from_str(&w.ok_as(
+        &id,
+        &[
+            "ledger", "step", "tdd", "green", "--status", "blocked", "--note", "no fixture",
+            "--json",
+        ],
+    ))
+    .unwrap();
+    assert_eq!(json["status"], "blocked", "{json}");
+    assert_eq!(json["note"], "no fixture", "{json}");
+    assert_eq!(json["attempt"], 1, "{json}");
+
+    let show = w.show_json();
+    let steps = show["skill_steps"].as_array().expect("skill_steps");
+    let got: Vec<(&str, &str, &str)> = steps
+        .iter()
+        .map(|s| {
+            (
+                s["skill_id"].as_str().unwrap(),
+                s["step_id"].as_str().unwrap(),
+                s["status"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(got, vec![("tdd", "red", "done"), ("tdd", "green", "blocked")]);
+    let text = w.ok(&["ledger", "show", "T-1"]);
+    assert!(text.contains("Step tdd red: done"), "{text}");
+    assert!(
+        text.contains("Step tdd green: blocked (no fixture)"),
+        "{text}"
+    );
+}
+
+#[test]
+fn step_refuses_an_unknown_skill_and_a_bad_status() {
+    let w = World::new();
+    let id = w.claimed_worker(&[]);
+    let (ok, out) = w.run_as(&id, &["ledger", "step", "no-such-skill", "red"]);
+    assert!(!ok, "{out}");
+    assert!(out.contains("'no-such-skill' is not in the skill catalog"), "{out}");
+    let (ok, out) = w.run_as(&id, &["ledger", "step", "tdd", "red", "--status", "half"]);
+    assert!(!ok, "{out}");
+    assert!(out.contains("done, skipped, blocked"), "{out}");
+    assert_eq!(w.show_json()["skill_steps"], serde_json::json!([]));
+}
+
+#[test]
+fn step_checks_the_step_id_against_the_logic_graph_of_the_skill() {
+    let w = World::new();
+    w.install_alpha();
+    let id = w.claimed_worker(&[]);
+    let (ok, out) = w.run_as(&id, &["ledger", "step", "alpha", "nope"]);
+    assert!(!ok, "{out}");
+    assert!(out.contains("'nope' is not a step"), "{out}");
+    assert!(out.contains("do-it, check-it"), "{out}");
+    w.ok_as(&id, &["ledger", "step", "alpha", "check-it"]);
+    assert_eq!(w.show_json()["skill_steps"][0]["step_id"], "check-it");
+}
+
+#[test]
+fn finish_passes_with_steps_of_a_loaded_skill_unreported() {
+    let w = World::new();
+    let id = w.claimed_worker(&["--steps", "check,cleanup"]);
+    w.ok_as(&id, &["ledger", "worktree", "new", "feat"]);
+    w.ok_as(&id, &["ledger", "finish"]);
+    assert_eq!(w.show_json()["skill_steps"], serde_json::json!([]));
 }
