@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Unit fix list",
+  "description": "Clean side (K/units/<unit>/fixes.json). Each entry names 1 range of clean-side lines that the writer must change, the check kind and the rule id. It holds no source text, no source path, no matched excerpt, no score and no C or D path.",
+  "type": "object",
+  "required": [
+    "unit",
+    "fixes"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "unit": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+    },
+    "fixes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "file",
+          "lines",
+          "check_kind",
+          "rule_id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "description": "A path relative to K: units/<unit>/out/<file>.",
+            "type": "string",
+            "pattern": "^units/[A-Za-z0-9][A-Za-z0-9_-]*/out/(?!.*(^|/)\\.\\.?(/|$))[^/].*$"
+          },
+          "lines": {
+            "description": "[start, end], 1-based and inclusive.",
+            "type": "array",
+            "minItems": 2,
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "check_kind": {
+            "enum": [
+              "ngram-overlap",
+              "normalized-similarity",
+              "line-run",
+              "data-run",
+              "security-rule"
+            ]
+          },
+          "rule_id": {
+            "description": "CT-* for a copied-text check; the scanner rule id for a security rule.",
+            "type": "string",
+            "pattern": "^(CT-[A-Z0-9-]+|[A-Z]{3}-[0-9]{2})$"
+          }
+        }
+      }
+    }
+  }
+}
