@@ -1,15 +1,29 @@
+mod glob;
 pub mod model;
+pub mod recall;
 pub mod schema;
+pub mod staleness;
 pub mod store;
 mod validate;
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::{Context, Result};
+use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
 pub fn default_path(state_root: &Path) -> PathBuf {
     state_root.join("memory").join("memory.sqlite3")
+}
+
+fn open_writer(store: &store::MemoryStore) -> Result<Connection> {
+    let path = store.path();
+    let conn = Connection::open(path)
+        .with_context(|| format!("opening the memory store {}", path.display()))?;
+    conn.busy_timeout(Duration::from_secs(30))?;
+    conn.pragma_update(None, "foreign_keys", "ON")?;
+    Ok(conn)
 }
 
 pub fn project_key(project: &Path) -> Result<String> {
