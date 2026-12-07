@@ -429,6 +429,11 @@ system_prompt:
 # Leave false for anything paid, local, or self-hosted.
 trains_on_input: false
 
+# Is this a creative teammate? A creative teammate gets only principles,
+# tried-failed and not-tried memories at claim, so recalled fixes do not
+# narrow its ideas. Leave false for a teammate that builds, fixes or reviews.
+creative: false
+
 first_instruction:
 ---
 
