@@ -1,5 +1,7 @@
 mod glob;
+pub mod lifecycle;
 pub mod model;
+pub mod query;
 pub mod recall;
 pub mod schema;
 pub mod staleness;

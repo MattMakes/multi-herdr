@@ -49,6 +49,9 @@ mod i308_triage_reply;
 #[path = "intake_roster.rs"]
 mod intake_roster;
 #[cfg(feature = "memory")]
+#[path = "memory_lifecycle.rs"]
+mod memory_lifecycle;
+#[cfg(feature = "memory")]
 #[path = "memory_recall.rs"]
 mod memory_recall;
 #[cfg(feature = "memory")]
