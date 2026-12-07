@@ -15,9 +15,8 @@ from urllib.parse import unquote
 
 from .. import index
 from ..scan import STRUCTURAL, Finding, strings_of
-from ..task import Task, TaskError, is_within, load, read_json
+from ..task import Task, TaskError, is_within, read_json
 
-SKILL = "app-recreate"
 MAX_ARTIFACT_BYTES = 1_000_000
 MAX_DEPTH = 64
 MAX_PATH_PARTS = 32
@@ -71,13 +70,6 @@ class Wall:
     rel_depth: int
     identifiers: frozenset[str] | None
     shingles: frozenset[str] | None
-
-
-def load_task(task_dir: str) -> Task:
-    t = load(task_dir)
-    if t.manifest.get("skill") != SKILL:
-        raise TaskError(f"not an {SKILL} task: {t.c}")
-    return t
 
 
 def _json_or_empty(path: Path) -> dict:

@@ -6,7 +6,7 @@ import sys
 from .. import evidence
 from ..scan import Finding, passed
 from ..task import Task, TaskError, is_within, resolve
-from . import app_scan
+from . import app_scan, state
 
 HELP = "leakage-scan unit drafts in D or clean artifacts in K before they reach a clean role"
 
@@ -38,7 +38,7 @@ def scan_one(t: Task, raw: str) -> dict:
 
 
 def run(args) -> int:
-    t = app_scan.load_task(args.task)
+    t = state.load(args.task)
     results = [scan_one(t, raw) for raw in args.paths]
     for r in results:
         print(f"{evidence.escape(r['path'])}: {'clean' if r['passed'] else 'LEAK'}", file=sys.stderr)

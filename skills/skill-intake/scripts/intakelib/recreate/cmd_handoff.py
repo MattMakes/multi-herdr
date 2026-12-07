@@ -5,7 +5,7 @@ import sys
 
 from .. import evidence
 from ..task import Task
-from . import app_handoff, app_scan
+from . import app_handoff, state
 
 HELP = "move sanitizer-approved unit specs of build capabilities from D/drafts/<unit>/ to K/handoff/<unit>/"
 
@@ -22,7 +22,7 @@ def summary(t: Task, done: list[str], failures: list[str]) -> dict:
 
 
 def run(args) -> int:
-    t = app_scan.load_task(args.task)
+    t = state.load(args.task)
     done, failures = app_handoff.handoff(t, args.drafts)
     failures = [evidence.escape(f) for f in failures]
     print(json.dumps(summary(t, done, failures), indent=2, ensure_ascii=True))

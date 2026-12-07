@@ -12,23 +12,18 @@ from pathlib import Path
 from .. import schema
 from ..scan import Finding, passed, strings_of
 from ..task import Task, TaskError, is_within, now, read_json, write_json
-from . import app_scan
+from . import app_scan, state
 
 STRIPPED = ("provenance", "review")
 DECISION = "gate1-decision.json"
 SLOT_MAP = "asset-slots.json"
 SLOT_LIMITS = ("format", "width", "height")
-SCHEMA_DIR = Path(__file__).resolve().parents[4] / "app-recreate" / "schemas"
 SPEC_FILE = "spec.json"
 EXCLUSIVE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
 
 
 class Rejected(Exception):
     pass
-
-
-def load_schema(kind: str) -> dict:
-    return read_json(SCHEMA_DIR / f"{kind}.schema.json")
 
 
 def _proceeds(decision: dict) -> bool:
@@ -170,7 +165,7 @@ def _load_draft(task: Task, path: Path) -> tuple[bytes, dict]:
         spec = app_scan.parse_json(raw, path.name)
     except (app_scan.ArtifactError, TaskError) as e:
         raise Rejected(f"{path.name}: {e}") from e
-    errors = schema.validate(spec, load_schema("app-unit-spec"))
+    errors = schema.validate(spec, state.load_schema("app-unit-spec"))
     if errors:
         raise Rejected(f"{path.name}: schema: " + "; ".join(errors[:5]))
     return raw, spec
@@ -260,15 +255,21 @@ class HandoffRun:
                       "sha256": hashlib.sha256(body).hexdigest(), "bytes": len(body)})
         self.package["items"] = sorted(items, key=lambda i: i["unit_id"])
 
+    def cleaned(self, spec: dict, artifact: str, raw: bytes) -> dict:
+        clean = {k: v for k, v in spec.items() if k not in STRIPPED}
+        self.check_leaks(clean, artifact, raw)
+        return clean
+
+    def publish(self, unit: str, clean: dict) -> None:
+        body = (json.dumps(clean, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+        _write_bytes(safe_dir(self.task.k / "handoff" / unit, self.task.k) / SPEC_FILE, body)
+        self.record(unit, clean, body)
+
     def cross(self, raw_path: str) -> str:
         path, unit = _locate(self.task, raw_path)
         raw, spec = _load_draft(self.task, path)
         self.check_selection(spec, unit)
-        clean = {k: v for k, v in spec.items() if k not in STRIPPED}
-        self.check_leaks(clean, f"{unit}/{path.name}", raw)
-        body = (json.dumps(clean, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-        _write_bytes(safe_dir(self.task.k / "handoff" / unit, self.task.k) / SPEC_FILE, body)
-        self.record(unit, clean, body)
+        self.publish(unit, self.cleaned(spec, f"{unit}/{path.name}", raw))
         return unit
 
     def attempt(self, raw_path: str) -> None:

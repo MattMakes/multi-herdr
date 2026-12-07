@@ -8,7 +8,7 @@ from collections import Counter
 from .. import evidence, schema
 from ..scan import strings_of
 from ..task import Task, TaskError, now, read_json, write_json
-from . import app_handoff, app_scan
+from . import app_handoff, app_scan, state
 
 HELP = "validate and record the clean-side shared contract K/contract.json before unit writers start"
 RECORD = "contract-record.json"
@@ -72,7 +72,7 @@ def _leaks(t: Task, contract: dict, package: dict) -> list[str]:
 
 
 def _problems(t: Task, contract: dict, package: dict) -> list[str]:
-    errors = schema.validate(contract, app_handoff.load_schema("app-contract"))
+    errors = schema.validate(contract, state.load_schema("app-contract"))
     if errors:
         return ["schema: " + e for e in errors[:8]]
     units = {i["unit_id"] for i in package["items"]}
@@ -128,7 +128,7 @@ def _record(t: Task, raw: bytes, units: list[str]) -> int:
 
 
 def run(args) -> int:
-    t = app_scan.load_task(args.task)
+    t = state.load(args.task)
     app_handoff.require_gate1_approved(t)
     try:
         raw, units = check(t)
