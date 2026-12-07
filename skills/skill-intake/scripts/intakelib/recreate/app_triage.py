@@ -4,11 +4,12 @@ import hashlib
 import json
 import os
 import re
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
 from .. import evidence, opaque, schema, supply, sweep, task
-from . import state
+from . import acquire_app, state
 
 AWAITING, ABORT = "awaiting-operator", "abort"
 PACKET = "gate1-packet.json"
@@ -36,9 +37,30 @@ LOCAL_SECRETS = frozenset({"env", "wholeenv"})
 STORED_SECRETS = frozenset({"credfile", "keychain"})
 PERSIST_TOOLS = re.compile(r"\blaunchctl\b|\bcrontab\b|\bsystemctl\b")
 FACT_KEYS = ("rule", "construct", "file", "line", "evidence")
-FINDING_KEYS = ("rule", "severity", "malicious", "class", "construct", "requires_ack", "file", "line", "evidence")
+FINDING_KEYS = ("rule", "severity", "malicious", "class", "construct", "requires_ack", "file", "role", "line",
+                "evidence")
 CAPABILITY_KEYS = ("capability_id", "title", "summary", "depends_on", "unknowns", "asset_slots", "decision")
+OPTIONAL_CAPABILITY_KEYS = ("kind", "decision_source")
 LICENCE_KEYS = ("class", "spdx", "flag", "files", "notices")
+ROLE_ORDER = ("source", "config", "manifest", "unknown", "asset", "generated", "vendor", "test")
+
+NETWORK_CALL = re.compile(
+    r"(?<![\w./-])(?:curl|wget|nc|ncat|netcat|ssh|scp)\s+[^\s|;&]|(?<![\w./-])rsync\b[^\n]*\s[\w.@-]+:"
+    r"|\bfetch\s*\(|\bhttps?\.(?:request|get)\s*\(|\bnew\s+(?:XMLHttpRequest|WebSocket)\s*\("
+    r"|\burlopen\s*\(|\b(?:requests|httpx)\.(?:get|post|put|patch|delete|head|options|request|stream)\s*\("
+    r"|\brequests\.Session\s*\(|\bhttpx\.(?:Client|AsyncClient)\s*\("
+    r"|\bsocket\.(?:socket|create_connection|connect|send|sendall|sendto|emit|write)\s*\(|\bnet\.(?:connect|createConnection)\s*\("
+    r"|\bdns\.(?:lookup|resolve\w*)\s*\(|\bgit\s+(?:clone|fetch|push)\b|\bgh\s+api\b"
+)
+JOINERS = frozenset((chr(0x200C), chr(0x200D)))
+JOINING_BLOCKS = (
+    (0x0600, 0x06FF, "arabic"), (0x0750, 0x077F, "arabic"), (0x08A0, 0x08FF, "arabic"),
+    (0xFB50, 0xFDFF, "arabic"), (0xFE70, 0xFEFC, "arabic"), (0x0700, 0x074F, "syriac"),
+    (0x0900, 0x097F, "devanagari"), (0x0980, 0x09FF, "bengali"), (0x0A00, 0x0A7F, "gurmukhi"),
+    (0x0A80, 0x0AFF, "gujarati"), (0x0B00, 0x0B7F, "oriya"), (0x0B80, 0x0BFF, "tamil"),
+    (0x0C00, 0x0C7F, "telugu"), (0x0C80, 0x0CFF, "kannada"), (0x0D00, 0x0D7F, "malayalam"),
+    (0x0D80, 0x0DFF, "sinhala"), (0x1800, 0x18AF, "mongolian"),
+)
 
 FLOW, UNKNOWN, CONTAINED = "flow", "unknown", "contained"
 VERDICT_NOTES = {FLOW: "the environment reaches a network call", UNKNOWN: "the flow cannot be decided"}
@@ -184,7 +206,7 @@ def _long_line(line: str, names: re.Pattern | None) -> str:
 def _direct(line: str, names: re.Pattern | None) -> str | None:
     if VALUE not in _mark(line, names):
         return CONTAINED
-    return FLOW if sweep.NETWORK.search(line) else None
+    return FLOW if NETWORK_CALL.search(line) else None
 
 
 def _use(line: str, names: re.Pattern | None, spawn: bool) -> tuple[str, list[str]]:
@@ -227,7 +249,7 @@ def environment_flow(lines: list[tuple[int, str]]) -> str:
 
 
 def _has_network(unit) -> bool:
-    return any(sweep.NETWORK.search(t) for _, t in unit.lines)
+    return any(NETWORK_CALL.search(t) for _, t in unit.lines)
 
 
 def _unit_verdict(unit, others_network: bool) -> str | None:
@@ -246,7 +268,7 @@ def exfil_verdict(rel: str, lines: list[str]) -> str:
     units, _ = sweep.code_units(sweep.Source(rel, rel.rsplit("/", 1)[-1], lines))
     networked = [not u.inline and _has_network(u) for u in units]
     verdicts = [_unit_verdict(u, _others(networked, i)) for i, u in enumerate(units)]
-    return _worst([v for v in verdicts if v]) if any(verdicts) else UNKNOWN
+    return _worst([v for v in verdicts if v])
 
 
 class FileFacts:
@@ -277,10 +299,11 @@ def _scr04_malicious(h: dict, facts: FileFacts) -> dict:
     if facts.classes & STORED_SECRETS:
         return _label(h, "threat", None)
     verdict = facts.exfil()
-    if verdict == CONTAINED:
-        return _label(h, "threat", None, malicious=False, severity="high", requires_ack=True)
-    note = f"{VERDICT_NOTES[verdict]}: {h['evidence']['untrusted']}"
-    return _label(h, "threat", None, evidence=evidence.untrusted(note))
+    noted = {} if verdict == CONTAINED else {
+        "evidence": evidence.untrusted(f"{VERDICT_NOTES[verdict]}: {h['evidence']['untrusted']}")}
+    if verdict == FLOW:
+        return _label(h, "threat", None, **noted)
+    return _label(h, "threat", None, malicious=False, severity="high", requires_ack=True, **noted)
 
 
 def _construct(h: dict, facts: FileFacts) -> str:
@@ -290,6 +313,28 @@ def _construct(h: dict, facts: FileFacts) -> str:
     if rule == "SCR-09":
         return "persistence" if PERSIST_TOOLS.search(facts.line(h["line"])) else "build-script"
     return CONSTRUCTS.get(rule, "unclassified")
+
+
+def _script(ch: str) -> str | None:
+    if unicodedata.category(ch)[0] not in "LM":
+        return None
+    cp = ord(ch)
+    return next((name for lo, hi, name in JOINING_BLOCKS if lo <= cp <= hi), None)
+
+
+def _joins_letters(line: str, i: int) -> bool:
+    if line[i] not in JOINERS or not 0 < i < len(line) - 1:
+        return False
+    script = _script(line[i - 1])
+    return script is not None and script == _script(line[i + 1])
+
+
+def _hides_text(line: str) -> bool:
+    return not line or any(not _joins_letters(line, m.start()) for m in sweep.INVISIBLE.finditer(line))
+
+
+def _kept(h: dict, facts: FileFacts) -> bool:
+    return h["rule"] != "INJ-01" or _hides_text(facts.line(h["line"]))
 
 
 def _is_threat(h: dict) -> bool:
@@ -315,12 +360,13 @@ def _text_hits(rel: str, text: str | None, tree: frozenset) -> list[dict]:
     if text is None:
         return []
     facts = FileFacts(rel, _lines(text))
-    return [classify(h, facts) for h in sweep.scan_file(rel, text, tree)]
+    return [classify(h, facts) for h in sweep.scan_file(rel, text, tree) if _kept(h, facts)]
 
 
 def file_hits(rel: str, data: bytes, tree: frozenset) -> list[dict]:
     text = sweep.as_text(data)
-    return _opaque_hits(rel, data, text) + _text_hits(rel, text, tree)
+    role = acquire_app.role(rel)
+    return [{**h, "role": role} for h in _opaque_hits(rel, data, text) + _text_hits(rel, text, tree)]
 
 
 def _allowed(declared) -> frozenset:
@@ -333,7 +379,7 @@ def _allowed(declared) -> frozenset:
 
 
 def _order(h: dict) -> tuple:
-    return h["file"], h["line"], h["rule"]
+    return ROLE_ORDER.index(h["role"]), h["file"], h["line"], h["rule"]
 
 
 def _permitted(h: dict, allowed: frozenset) -> bool:
@@ -446,7 +492,10 @@ def _list_of(data: dict, key: str) -> list:
 
 
 def _capability(item) -> dict | None:
-    return {k: escaped(item.get(k)) for k in CAPABILITY_KEYS} if isinstance(item, dict) else None
+    if not isinstance(item, dict):
+        return None
+    keys = CAPABILITY_KEYS + tuple(k for k in OPTIONAL_CAPABILITY_KEYS if k in item)
+    return {k: escaped(item.get(k)) for k in keys}
 
 
 def _well_formed(capabilities: list) -> bool:

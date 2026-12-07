@@ -39,7 +39,10 @@ MANIFEST_NAMES = frozenset(("package.json", "Cargo.toml", "pyproject.toml", "go.
                             "build.gradle.kts", "composer.json", "Package.swift"))
 MANIFEST_SUFFIXES = (".gemspec", ".csproj")
 LICENCE_PREFIXES = ("license", "licence", "copying")
-NOTICE_PREFIX = "notice"
+LICENCE_DIRS = frozenset(("licenses", "licences"))
+NOTICE_PREFIXES = ("notice", "third_party_notice", "third-party-notice", "disclaimer")
+LIBRARY_GPL = "gnu library general public license"
+GITMODULE_PATH = re.compile(r"^[ \t]*path[ \t]*=([^\n]*)$", re.M)
 CODE_LANGS = {**index.LANGS, ".html": "html", ".css": "css", ".scss": "scss", ".vue": "vue",
               ".svelte": "svelte", ".kts": "kotlin", ".cxx": "cpp", ".hh": "cpp", ".mm": "objc"}
 DATA_LANGS = {".json": "json", ".yaml": "yaml", ".yml": "yaml", ".toml": "toml", ".xml": "xml", ".ini": "ini",
@@ -228,12 +231,16 @@ def _lower_name(rel: str) -> str:
     return PurePosixPath(rel).name.lower()
 
 
+def _in_licence_dir(path: PurePosixPath) -> bool:
+    return path.suffix.lower() not in CODE_LANGS and any(p.lower() in LICENCE_DIRS for p in path.parts[:-1])
+
+
 def is_licence(rel: str) -> bool:
-    return _lower_name(rel).startswith(LICENCE_PREFIXES)
+    return _lower_name(rel).startswith(LICENCE_PREFIXES) or _in_licence_dir(PurePosixPath(rel))
 
 
 def is_notice(rel: str) -> bool:
-    return _lower_name(rel).startswith(NOTICE_PREFIX)
+    return _lower_name(rel).startswith(NOTICE_PREFIXES)
 
 
 def is_manifest(rel: str) -> bool:
@@ -379,9 +386,28 @@ class TreeScan:
                 + [_skipped_entry(*s) for s in skipped.items])
 
 
-def coverage(unread: list[str], skipped: Skipped) -> dict:
-    return {"complete": not unread, "unread": unread,
+def coverage(unread: list[str], skipped: Skipped, submodules: list[str]) -> dict:
+    return {"complete": not unread and not submodules, "unread": unread, "submodules": submodules,
             "skipped": [{"rule": r, "path": evidence.escape(p)} for r, p, _ in skipped.items]}
+
+
+def _module_path(raw: str) -> str | None:
+    path = PurePosixPath(raw.strip().strip("\"'"))
+    parts = [p for p in path.parts if p != "."]
+    if not parts or path.is_absolute() or ".." in parts:
+        return None
+    return "/".join(parts)
+
+
+def _holds_file(folder: str, paths: list[str]) -> bool:
+    return any(p == folder or p.startswith(folder + "/") for p in paths)
+
+
+def _empty_submodules(root: Path, files: list[dict], read_cap: int) -> list[str]:
+    paths = [f["path"] for f in files]
+    text = read_text(root / ".gitmodules", read_cap) if ".gitmodules" in paths else None
+    named = {_module_path(m) for m in GITMODULE_PATH.findall(text or "")}
+    return sorted(evidence.escape(m) for m in named if m and not _holds_file(m, paths))
 
 
 def scan_tree(root: Path, skipped: Skipped, read_cap: int) -> dict:
@@ -392,7 +418,7 @@ def scan_tree(root: Path, skipped: Skipped, read_cap: int) -> dict:
     return {
         "files": sorted(scan.files, key=itemgetter("path")), "fingerprints": scan.prints.as_json(),
         "tree_sha256": None if unread else tree_digest(scan.digest_entries(skipped)),
-        "coverage": coverage(unread, skipped),
+        "coverage": coverage(unread, skipped, _empty_submodules(root, scan.files, read_cap)),
     }
 
 
@@ -493,9 +519,27 @@ def _licence_row(rel: str, cls: str, spdx: str | None) -> dict:
     return {"path": rel, "class": cls, "spdx": spdx}
 
 
+def _classify_licence_text(text: str) -> tuple[str, str | None]:
+    cls, spdx = licensing.classify_text(text)
+    if cls == "copyleft" and LIBRARY_GPL in " ".join(text.lower().split()):
+        return cls, "LGPL-2.0"
+    return cls, spdx
+
+
+def _notice_only(rel: str) -> bool:
+    return is_notice(rel) and not is_licence(rel)
+
+
+def _notice_licences(root: Path, files: list[dict], read_cap: int) -> dict:
+    rows = (_licence_row(rel, *_classify_licence_text(text))
+            for rel, text in _manifest_texts(root, files, _notice_only, read_cap))
+    return {row["path"]: row for row in rows if row["class"] != "none"}
+
+
 def _file_licences(root: Path, files: list[dict], read_cap: int) -> dict:
     texts = _manifest_texts(root, files, is_licence, read_cap)
-    return {rel: _licence_row(rel, *licensing.classify_text(text)) for rel, text in texts}
+    rows = {rel: _licence_row(rel, *_classify_licence_text(text)) for rel, text in texts}
+    return {**_notice_licences(root, files, read_cap), **rows}
 
 
 def _declared_licences(root: Path, files: list[dict], read_cap: int) -> dict:

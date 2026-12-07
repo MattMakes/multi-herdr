@@ -122,7 +122,9 @@
         "depends_on": {"type": "array", "items": {"type": "string"}},
         "unknowns": {"type": "array", "items": {"type": "string"}},
         "asset_slots": {"type": "array", "items": {"type": "string"}},
-        "decision": {"enum": ["pending", "build", "later", "never"]}
+        "decision": {"enum": ["pending", "build", "later", "never"]},
+        "kind": {"enum": ["feature", "entry", "support", "tooling", "docs"]},
+        "decision_source": {"enum": ["default", "operator"]}
       }
     },
     "finding": {
@@ -139,6 +141,7 @@
         "construct": {"type": ["string", "null"]},
         "requires_ack": {"type": "boolean"},
         "file": {"type": "string"},
+        "role": {"enum": ["source", "config", "manifest", "unknown", "asset", "generated", "vendor", "test"]},
         "line": {"type": "integer", "minimum": 0},
         "evidence": {"$ref": "#/$defs/evidence"}
       }

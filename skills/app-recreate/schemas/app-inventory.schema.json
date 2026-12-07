@@ -17,6 +17,7 @@
       "properties": {
         "complete": {"type": "boolean"},
         "unread": {"type": "array", "items": {"type": "string"}},
+        "submodules": {"type": "array", "items": {"type": "string"}},
         "skipped": {
           "type": "array",
           "items": {
