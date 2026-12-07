@@ -178,7 +178,9 @@ pub const TICKET_VERSION: &str = "1";
 
 pub fn default_review(kind: WorkKind) -> ReviewMode {
     match kind {
-        WorkKind::Feature | WorkKind::Docs | WorkKind::Report => ReviewMode::NoReview,
+        WorkKind::Feature | WorkKind::Docs | WorkKind::Report | WorkKind::Creative => {
+            ReviewMode::NoReview
+        }
         WorkKind::Quality | WorkKind::Refactor | WorkKind::Security => ReviewMode::Full,
     }
 }
@@ -1326,6 +1328,15 @@ mod tests {
             assert_eq!(f.review_mode(), Some(review), "{kind}");
         }
         assert_eq!(ticket_facts("# x\n").review_mode(), None);
+    }
+
+    #[test]
+    fn a_creative_ticket_parses_with_no_review_and_has_no_problems() {
+        let text = c1(&GOOD.replace("**Kind:** feature", "**Kind:** creative"));
+        let f = ticket_facts(&text);
+        assert_eq!(f.kind, Some(WorkKind::Creative));
+        assert_eq!(f.review_mode(), Some(ReviewMode::NoReview));
+        assert_eq!(ticket_problems(&text), Vec::<(usize, String)>::new());
     }
 
     #[test]
