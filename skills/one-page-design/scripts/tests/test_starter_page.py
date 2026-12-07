@@ -103,8 +103,10 @@ class Starter(unittest.TestCase):
                          r'class="dateline">\w+ · \d{4}-\d{2}-\d{2}<')
 
     def test_shared_names_are_defined(self):
+        skill_md = (SKILL / "SKILL.md").read_text(encoding="utf-8")
         for name in (check_page.SIZE_W, check_page.SIZE_H):
             self.assertIn(name + ":", rule_body(self.css, ":root"))
+            self.assertIn(f"`{name}`", skill_md)
         self.assertIn(f'<{check_page.SURFACE_TAG} class="'
                       f'{check_page.SURFACE_CLASS}">', self.code)
         parts = (SKILL / "references" / "drawing-parts.md").read_text(

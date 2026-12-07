@@ -26,8 +26,10 @@ fixes paths and contracts. The unit specs fix behaviour.
 ## Install
 
 - Base: `python3 -m venv ~/.local/state/hark/venv`, then install numpy, scipy, soundfile, soxr, librosa, pillow,
-  matplotlib (versions in `pyproject.toml`). The launcher offers this when the venv is absent. ffmpeg and ffprobe
-  must be on PATH.
+  matplotlib (versions in `pyproject.toml`). Before each run the launcher checks the venv and these packages with
+  `scripts/check_deps.py`. On a gap it prints 1 line `hark-deps-missing: <what> in <python>. Fix: <command>` and exits
+  3. It installs nothing. ffmpeg and ffprobe must be on PATH.
+- Tests: the `dev` extra (`pytest`, `pytest-xdist`). The gate checks it the same way when hark files change.
 - ML extras (describe, match, rank, find, compare, ab, realness, timeline, sheet, critique, profile):
   `<py> -m pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.6" && <py> -m pip install "transformers>=4.40"`.
   Then `hark doctor --fetch` downloads the pinned models to `<HARK_HOME>/hf/` (CLAP about 776 MB, AST about 346 MB).

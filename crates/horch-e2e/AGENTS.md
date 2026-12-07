@@ -33,9 +33,9 @@ Fake harness binaries and the hermetic end-to-end tests. The tests run the built
 
 ## Verification
 
-- `cargo build --workspace --bins && cargo test -p horch-e2e --test <file>`
+- `cargo build --workspace --bins && cargo test -p horch-e2e --test all <file>::`
 - `scripts/verify-telemetry-e2e.sh` for the hermetic telemetry story (`tests/scenario.rs`)
-- Against a real isolated `herdr-core`: `HORCH_LIVE_HC=1 cargo test -p horch-e2e --test pane_host_contract -- --ignored`
+- Against a real isolated `herdr-core`: `HORCH_LIVE_HC=1 cargo test -p horch-e2e --test all pane_host_contract:: -- --ignored`
 
 ## Child KEYS Index
 

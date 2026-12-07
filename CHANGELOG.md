@@ -4,6 +4,31 @@
 
 ## Unreleased
 
+- hark checks its Python packages only when it runs. A gap prints 1 line,
+  `hark-deps-missing: <what> in <python>. Fix: <command>`, and exits 3; hark
+  installs nothing. The gate checks the hark test packages only when hark
+  files change, and fails with the same line instead of a pytest crash. A
+  fleet worker sends the line to the orchestrator, which asks the operator
+  before anyone runs the fix.
+- Opening the task ledger no longer fails with `database is locked` while
+  other workers write to it. A horch command now takes the ledger's write lock
+  only to migrate an old schema, so `horch worker` checkins and other commands
+  no longer wait behind a long write.
+- `horch cost` and telemetry price each call at the rate of its own time. A
+  promotional rate ends on its date: `gpt-5.6-sol` costs $5 / $30 from
+  2026-11-21, `gemini-4-argon` $4 / $20 from 2026-11-30 and
+  `gemini-3.8-flash` $1.50 / $7.50 from 2027-01-01. A row of a `--pricing`
+  file can set `until` and `then` to date its rate.
+- Fix: the complexity sweep of `horch ledger finish` charges a changed line
+  only to the function that contains it. Before, a change to a `const`, a
+  `struct` or other module code after a function counted as a change to that
+  function, and a Python function with a multi-line string ended inside the
+  string. The sweep now flags no unchanged function for these changes.
+- Fix: every hark bank sound passes its sfx check. 9 takes that failed are
+  retuned, and 8 sounds that were missing are in the bank:
+  `mallet/pluck`, `whoosh_big/thump_deep` and the 6 `pro_typing_run` sounds.
+  The `launch` kit uses `mallet/pluck` again for its text role.
+
 ## v0.7.1 - 2026-12-06
 
 - `database-dojo` is a new plan seat that designs data models. It carries 3

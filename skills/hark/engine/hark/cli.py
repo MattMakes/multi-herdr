@@ -238,8 +238,7 @@ def _prompt_install(command: str, exc: Any) -> int | None:
 
 
 def _install_line(command: str, exc: Any) -> str:
-    return (f"hark {command}: error: MLMissing: {exc.feature} needs the {exc.extra} extras. "
-            f"Install them with: {exc.command}")
+    return f"hark-deps-missing: {', '.join(exc.missing)} in {sys.executable}. Fix: {exc.command}"
 
 
 def _missing_extra(command: str, exc: Any) -> int | None:

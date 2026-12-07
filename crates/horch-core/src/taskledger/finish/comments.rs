@@ -17,7 +17,7 @@ const EXCLUDE_DELETED_FILES: &str = "--diff-filter=d";
 
 const AHEAD_OF_WORK: i64 = -500;
 
-const WAIT: &str = "reviewers";
+const WAIT: &str = workers::REVIEWS_WAIT;
 
 const NOT_CODE: &[&str] = &[
     ".md",

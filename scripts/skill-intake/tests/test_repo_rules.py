@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import re
 import unittest
 from pathlib import Path
 
-from base import SKILL, TESTS, IntakeTestCase
+from base import REPO, SKILL, TESTS, IntakeTestCase
+from intakelib import targets
 
 import fixtures
 
@@ -35,6 +37,26 @@ class RepoRulesTest(IntakeTestCase):
 
     def test_skill_holds_no_bytecode(self):
         self.assertEqual([p for p in SKILL.rglob("*") if p.suffix == ".pyc" or p.name == "__pycache__"], [])
+
+
+CATALOG = REPO / "crates" / "horch-core" / "tests" / "skills_catalog.rs"
+
+
+def catalog_limit(name: str) -> int:
+    m = re.search(rf"const {name}: usize = (\d+) \* 1024;", CATALOG.read_text())
+    assert m, name
+    return int(m.group(1)) * 1024
+
+
+class CatalogLimitsTest(IntakeTestCase):
+    def test_size_limits_match_the_catalog_test(self):
+        self.assertEqual(targets.SKILL_MD_MAX, catalog_limit("MAX_SKILL_MD_BYTES"))
+        self.assertEqual(targets.FOLDER_MAX, catalog_limit("MAX_SKILL_DIR_BYTES"))
+
+    def test_licence_prefixes_match_the_catalog_test(self):
+        m = re.search(r"!\[((?:\"[A-Z]+\",? ?)+)\]\s*\.iter\(\)", CATALOG.read_text())
+        self.assertTrue(m)
+        self.assertEqual(tuple(re.findall(r'"([A-Z]+)"', m.group(1))), targets.LICENCE_PREFIXES)
 
 
 class FixtureBuilderTest(IntakeTestCase):

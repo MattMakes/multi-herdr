@@ -4,7 +4,7 @@ use crate::execution::model::ExecutionStatus;
 use crate::roster::Phase;
 use crate::skills::activation::ResolvedSkillRef;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HistoryEntry {
     pub at: String,
     pub event: String,
@@ -90,6 +90,10 @@ pub struct LedgerRecordV1 {
     pub backend: crate::runtime::Backend,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spawner_pid: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spawner_started: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,6 +157,8 @@ impl Default for LedgerRecordV1 {
             model_override: false,
             backend: crate::runtime::Backend::Herdr,
             run: None,
+            spawner_pid: None,
+            spawner_started: None,
         }
     }
 }
@@ -188,6 +194,37 @@ impl LedgerRecordV1 {
     pub(crate) fn sync_legacy_status(&mut self) {
         if let Some(state) = &self.state {
             self.status = state.legacy_status().to_string();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::HistoryEntry;
+
+    fn is_eq<T: Eq>() {}
+
+    fn entry() -> HistoryEntry {
+        HistoryEntry {
+            at: "2026-01-01T00:00:00Z".into(),
+            event: "spawned".into(),
+            text: "started".into(),
+        }
+    }
+
+    #[test]
+    fn history_entry_equality_is_derived_over_every_field() {
+        is_eq::<HistoryEntry>();
+        assert_eq!(entry(), entry());
+        let changes: [fn(&mut HistoryEntry); 3] = [
+            |e| e.at.push('x'),
+            |e| e.event.push('x'),
+            |e| e.text.push('x'),
+        ];
+        for change in changes {
+            let mut other = entry();
+            change(&mut other);
+            assert_ne!(entry(), other);
         }
     }
 }

@@ -96,8 +96,7 @@ Install fills the new teammate's frontmatter. The persona body is
    `--mapping` it writes only the answer-independent set: the skills,
    `skills/copied.json`, the skills README section, `docs/cleanroom/<name>/`
    and `REPO_ORIGINAL` in `skills_catalog.rs`. With `--mapping` it also writes
-   the option's files: the new teammate, `SKIP_NEW_TEAMMATES` entries, edits
-   of existing teammates, `teammates/README.md`, `docs/skills-and-teams.md`
+   the option's files: the new teammate, edits of existing teammates, `teammates/README.md`, `docs/skills-and-teams.md`
    and `CHANGELOG.md`. A run with a different mapping removes the files that
    an earlier run of the same task created.
 2. Options 2 and 3 change the frozen oracles of each existing teammate that

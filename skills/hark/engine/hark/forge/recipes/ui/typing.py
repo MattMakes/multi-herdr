@@ -66,7 +66,7 @@ RUN_SPACE = {**SPACE, **kit.space_table("""
 """)}
 RUN_DEFAULTS = {**DEFAULTS, **kit.value_table("""
     rate 11.5  jit 0.22  lvl_jit 2.5  accent 0.15  gap 0.08  var 0.04  dur 1.5
-    swell_db -42.0  swell_len 0.3
+    swell_db -48.0  swell_len 0.3
 """)}
 
 _SILENT_DB = -39.5

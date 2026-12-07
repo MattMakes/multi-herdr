@@ -789,7 +789,7 @@ ROUND6 = {
         c_puff_ms 0.6  hp 90  c_room 0.06
     """),
     "bloop": kit.value_table("""
-        n_f0 260  n_f1 540  n_ptau 0.022  n_att 0.004  n_tau 0.016  n_h2 0.15  n_breath -24  c_bq 3.0
+        n_f0 260  n_f1 420  n_ptau 0.012  n_att 0.004  n_tau 0.016  n_h2 0.15  n_breath -24  c_bq 3.0
         c_room 0.1  hp 100
     """),
     "double": kit.value_table("""
@@ -816,7 +816,7 @@ BUBBLES = {
         room 0.1  length 0.15
     """),
     "pop_03": kit.value_table("""
-        f0 330  rise 1.3  rise_tau 0.03  q_tau 0.03  att 0.005  tick_db 0  tick_ms 7  tick_hz 1700
+        f0 330  rise 0.4  rise_tau 0.03  q_tau 0.03  att 0.005  tick_db 0  tick_ms 7  tick_hz 1700
         daughter 0  room 0.08  length 0.25
     """),
     "pop_04": kit.value_table("""

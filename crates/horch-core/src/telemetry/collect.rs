@@ -17,6 +17,7 @@ use super::{Event, Observation, QuotaSignal, TokenClasses, Unread};
 use crate::clock;
 use crate::execution::legacy::{Record, KIND_ORCHESTRATOR};
 use crate::execution::model::ExecutionStatus;
+use crate::execution::records::IDLE_TASK;
 use crate::execution::store as execution_store;
 use crate::routing::policy::Policy;
 use crate::routing::quota::{self, Assessment, QuotaFile, QuotaView};
@@ -44,8 +45,6 @@ fn done_ids<'r>(records: impl IntoIterator<Item = &'r Record>) -> BTreeSet<Strin
         .map(|r| r.record_id.clone())
         .collect()
 }
-
-pub const IDLE_TASK: &str = "(idle - awaiting assignment)";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Probing {
@@ -1021,7 +1020,7 @@ pub(crate) fn event_for(r: &Record, u: super::RawUsage, prices: &BTreeMap<String
     } else {
         u.model.clone()
     };
-    let cost_usd = usage::cost_of(prices, &model, &u.tokens.priced());
+    let cost_usd = usage::cost_of(prices, &model, &u.ts, &u.tokens.priced());
     Event {
         ts: u.ts,
         project: r.project.clone(),

@@ -196,8 +196,7 @@ class RepoInstallTest(RepoCase):
                                "brief_description": "PDF edits: pages, forms, text."})
         self.assertEqual(out["teammate"], "pdf-specialist")
         self.assertEqual(self.changed(), ANSWER_INDEPENDENT | {
-            "teammates/pdf-specialist.md", "crates/horch-core/tests/baseline_oracles.rs",
-            "teammates/README.md", "docs/skills-and-teams.md", "CHANGELOG.md"})
+            "teammates/pdf-specialist.md", "teammates/README.md", "docs/skills-and-teams.md", "CHANGELOG.md"})
         mate = self.read("teammates/pdf-specialist.md")
         fm = roster.read(self.repo / "teammates" / "pdf-specialist.md")
         for key, value in {"base": "fleet-worker", "agent": "claude", "model": "sonnet", "effort": "medium",
@@ -210,9 +209,7 @@ class RepoInstallTest(RepoCase):
         self.assertEqual(fm["allowed_tools"], sibling["allowed_tools"])
         self.assertTrue(mate.endswith("---\n" + PERSONA))
         for rs in ("skills_catalog.rs", "baseline_oracles.rs"):
-            listed = rust_list(self.read(f"crates/horch-core/tests/{rs}"), "SKIP_NEW_TEAMMATES")
-            self.assertEqual(listed.count("pdf-specialist"), 1)
-            self.assertEqual(listed, sorted(listed))
+            self.assertNotIn("pdf-specialist", self.read(f"crates/horch-core/tests/{rs}"))
         self.assertIn("| `pdf-specialist` | implementation | claude, sonnet, medium |", self.read("teammates/README.md"))
         self.assertIn(f"### Clean-room intake: {SKILL}", self.read("docs/skills-and-teams.md"))
         log = self.read("CHANGELOG.md").split("## Unreleased\n", 1)[1].split("\n## ", 1)[0]
@@ -231,8 +228,7 @@ class RepoInstallTest(RepoCase):
         self.install(t, {"option": 2, "teammate": "pdf-specialist", "brief_description": "PDF edits.",
                          "existing": ["web-dev", "godot-gameplay"]})
         self.assertEqual(self.changed(), ANSWER_INDEPENDENT | {
-            "teammates/pdf-specialist.md", "crates/horch-core/tests/baseline_oracles.rs",
-            "teammates/README.md", "docs/skills-and-teams.md", "CHANGELOG.md",
+            "teammates/pdf-specialist.md", "teammates/README.md", "docs/skills-and-teams.md", "CHANGELOG.md",
             "teammates/web-dev.md", "teammates/godot-gameplay.md"})
         self.assertIn(f"available_skills: [godot-save, {SKILL}]\n", self.read("teammates/godot-gameplay.md"))
         self.assertIn(f"skills:\n  - web-forms\navailable_skills: [{SKILL}]\n", self.read("teammates/web-dev.md"))
@@ -360,10 +356,9 @@ class BranchAndRerunTest(RepoCase):
         self.assertFalse((self.repo / "teammates" / "pdf-specialist.md").exists())
         self.assertIn("teammates/pdf-specialist.md", out["removed"])
         self.assertIn(f"skills: [{SKILL}]\n", self.read("teammates/godot-ui.md"))
-        for rs in ("skills_catalog.rs", "baseline_oracles.rs"):
-            p = f"crates/horch-core/tests/{rs}"
-            self.assertEqual(rust_list(self.read(p), "SKIP_NEW_TEAMMATES"),
-                             rust_list(before[p], "SKIP_NEW_TEAMMATES"))
+        self.assertEqual(self.read("crates/horch-core/tests/baseline_oracles.rs"),
+                         before["crates/horch-core/tests/baseline_oracles.rs"])
+        self.assertNotIn("pdf-specialist", self.read("crates/horch-core/tests/skills_catalog.rs"))
         self.assertEqual(self.read("teammates/README.md"), before["teammates/README.md"])
         self.assertNotIn("pdf-specialist", self.read("docs/skills-and-teams.md"))
         self.install(t, {"option": 3, "existing": ["web-dev"]})

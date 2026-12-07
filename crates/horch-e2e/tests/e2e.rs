@@ -848,31 +848,6 @@ fn spc_03_ensure_warns_and_succeeds_for_a_collector_it_cannot_stop() {
     assert!(h.calls_of("herdr").is_empty(), "no herdr call at all");
 }
 
-fn seed_workspaces(h: &Harness, workspaces: &[(&str, &str, usize)]) {
-    let all: Vec<Value> = workspaces
-        .iter()
-        .map(|(id, label, panes)| {
-            let panes: Vec<Value> = (1..=*panes)
-                .map(|n| {
-                    serde_json::json!({
-                        "pane_id": format!("{id}:p{n}"),
-                        "workspace_id": id,
-                        "tab_id": format!("{id}:t1"),
-                    })
-                })
-                .collect();
-            serde_json::json!({
-                "workspace_id": id, "label": label, "active_tab_id": format!("{id}:t1"),
-                "panes": panes, "next_pane": panes.len() + 1, "focused": false,
-            })
-        })
-        .collect();
-    let mut path = h.log.clone().into_os_string();
-    path.push(".state.json");
-    let state = serde_json::json!({"workspaces": all, "next": workspaces.len() + 1});
-    std::fs::write(PathBuf::from(path), state.to_string()).unwrap();
-}
-
 fn workspaces_of(h: &Harness) -> Vec<(String, String)> {
     let mut path = h.log.clone().into_os_string();
     path.push(".state.json");
@@ -917,14 +892,11 @@ fn herdr_violations(h: &Harness) -> Vec<String> {
 fn spc_03_restart_after_a_dead_collector_leaves_1_telemetry_workspace() {
     let mut h = corpus("spc03d");
     h.set("HORCH_FAKE_SCENARIO", "exec");
-    seed_workspaces(
-        &h,
-        &[
-            ("w1", "multi-herdr", 1),
-            ("w2", "horch telemetry", 1),
-            ("w3", "horch telemetry", 1),
-        ],
-    );
+    h.seed_workspaces(&[
+        ("w1", "multi-herdr", 1),
+        ("w2", "horch telemetry", 1),
+        ("w3", "horch telemetry", 1),
+    ]);
     hold_dead_lock(&h, "w2:p1");
     let _guard = CollectorGuard(h.state.clone());
     let out = h.run(&["telemetry", "ensure"]);
@@ -953,7 +925,7 @@ fn spc_03_restart_after_a_dead_collector_leaves_1_telemetry_workspace() {
 fn spc_03_restart_closes_an_old_workspace_it_cannot_reuse() {
     let mut h = corpus("spc03e");
     h.set("HORCH_FAKE_SCENARIO", "exec");
-    seed_workspaces(&h, &[("w1", "horch telemetry", 2), ("w2", "telemetry", 1)]);
+    h.seed_workspaces(&[("w1", "horch telemetry", 2), ("w2", "telemetry", 1)]);
     let _guard = CollectorGuard(h.state.clone());
     let out = h.run(&["telemetry", "ensure"]);
     assert!(out.status.success(), "{}\n{}", stdout(&out), stderr(&out));
@@ -974,10 +946,7 @@ fn spc_03_restart_closes_an_old_workspace_it_cannot_reuse() {
 #[test]
 fn spc_03_a_live_collector_keeps_every_workspace() {
     let h = corpus("spc03f");
-    seed_workspaces(
-        &h,
-        &[("w1", "horch telemetry", 1), ("w2", "horch telemetry", 1)],
-    );
+    h.seed_workspaces(&[("w1", "horch telemetry", 1), ("w2", "horch telemetry", 1)]);
     hold_lock(&h);
     let out = h.run(&["telemetry", "ensure"]);
     assert!(out.status.success(), "{}\n{}", stdout(&out), stderr(&out));
@@ -1108,6 +1077,7 @@ fn gated(name: &str, fixture: &str) -> Harness {
     h.set("HORCH_QUOTA_FILE", quota_fixture(fixture));
     h.set("HORCH_PROJECT_DIR", "/work/alpha");
     h.set("HORCH_WORKSPACE_ID", "w1");
+    h.seed_workspaces(&[("w1", "alpha", 1)]);
     h
 }
 

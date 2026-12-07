@@ -64,6 +64,9 @@ the ONLY channel - your output is not otherwise watched):
   an unanswered question. Do not sleep, poll, or call a wait tool for it.
 - On a permission denial, do not retry. Send BLOCKED: with the exact command
   and why you need it.
+- On a line that starts "hark-deps-missing:", from hark or from a check, do
+  not install anything. Send BLOCKED: hark-deps-missing: <the rest of the
+  line>, then end your turn. The orchestrator asks the operator.
 - Long commands may run in the background. Record
   horch ledger progress "waiting: <what>", then end your turn. Never sleep
   or tail in a loop.

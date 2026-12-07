@@ -88,7 +88,6 @@ impl Observer for Live<'_> {
 fn agent_alive(w: &Worker) -> bool {
     match (w.agent_pid, w.agent_started) {
         (Some(p), Some(s)) => horch_core::procid::is_same(p as u32, s as u64),
-        (Some(p), None) => horch_core::procid::alive(p as u32, None),
         _ => false,
     }
 }
@@ -642,7 +641,10 @@ mod tests {
         w.agent_started = Some(start + 1);
         assert!(!alive(&w), "the pid runs, but it started at another time");
         w.agent_started = None;
-        assert!(alive(&w), "the pid runs");
+        assert!(
+            !alive(&w),
+            "the pid runs, but a pid alone can name a reused pid"
+        );
         w.agent_pid = Some(2_000_000_000);
         assert!(!alive(&w), "no process has this pid");
         (w.agent_pid, w.agent_started) = (None, Some(start));

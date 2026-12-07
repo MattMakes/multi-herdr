@@ -18,7 +18,7 @@ The integration tests of `horch-core`: behavior tests per module, the scans that
 - Do not set `HORCH_BLESS=1` to make a test pass. Bless only when the plan says this output changes. Bless 1 test name at a time, then check that `git diff --stat` shows only the files the plan names
 - `HORCH_BLESS=1` overwrites the oracle in `baseline_oracles.rs` and in `crates/horch/tests/baseline_cli.rs`. In `harness.rs` it writes a fixture only when the file is absent
 - The briefing goldens (`worker-*.txt`, `fleet-orchestrator.txt`, `execpolicy-*.txt`) have no bless. When a line in `teammates/_base/` changes, add a named block with the reason to the matching test in `golden_prompts.rs`. Do not overwrite the golden ([ADR 0123](../../../docs/adr/0123-briefing-changes-carry-the-incident-that-caused-them.md))
-- A new teammate gets no oracle file. Add its name to `SKIP_NEW_TEAMMATES` in `baseline_oracles.rs` and in `skills_catalog.rs`, in alphabetical order. `arc_01_baseline_oracles_present` counts the oracle files, so a new launch oracle makes it fail
+- A new teammate gets no oracle file. The oracle loops cover the 33 A0 teammates, the names with a `skills/<name>-research.txt` oracle. `every_a0_teammate_is_in_the_roster_with_every_oracle` fails when an A0 teammate leaves the roster or loses an oracle. `arc_01_baseline_oracles_present` counts the oracle files, so a new launch oracle makes it fail
 - An architecture rule is enforced by a test, not by review. A new rule gets a scan ([ADR 0122](../../../docs/adr/0122-architecture-rules-are-enforced-by-tests.md))
 - Tests use no network, no real agent CLI and no herdr server
 - A test for a requirement ID starts with the lowercase ID: `tel_05_...` for `TEL-05`
@@ -36,7 +36,7 @@ The integration tests of `horch-core`: behavior tests per module, the scans that
 
 ## Verification
 
-- `cargo test -p horch-core --test <file>` for the file you changed
+- `cargo test -p horch-core --test all <file>::` for the file you changed
 - `HORCH_BLESS=1 cargo test -p horch-core --test baseline_oracles <one test name>` when the plan names an oracle change
 
 ## Child KEYS Index

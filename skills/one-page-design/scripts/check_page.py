@@ -23,9 +23,16 @@ from pathlib import Path
 
 SURFACE_TAG = "main"
 SURFACE_CLASS = "sheet"
+NO_SURFACE = (f'No sheet element: the page needs <{SURFACE_TAG} class="'
+              f'{SURFACE_CLASS}"> as its one printable surface.')
 NOTE_CLASS = "note"
 SIZE_W = "--sheet-w"
 SIZE_H = "--sheet-h"
+UNDECLARED_SIZE = (f"The sheet size is not declared: set {SIZE_W} and "
+                   f"{SIZE_H} in inches on :root.")
+INLINE_ONLY_SIZE = (f"The sheet size is set only inline on the sheet "
+                    f"element; move {SIZE_W} and {SIZE_H} to :root, because "
+                    f"the print page size reads them from there.")
 
 CALLOUT_CAP = 8
 LAYER_UNITS = 100.0
@@ -42,6 +49,7 @@ REMOTE_TAGS = frozenset(("img", "iframe", "link", "script"))
 RELATIVE_UNITS = frozenset(("em", "rem", "%"))
 
 _N = r"(\d*\.?\d+)"
+_SIGNED = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?", re.I)
 _LENGTH = re.compile(r"^\s*" + _N + r"\s*(in|cm|mm)\s*$", re.I)
 _FONT_SIZE = re.compile(r"(?<![\w-])[\w-]*font-size\s*:\s*([^;}\"]+)", re.I)
 _SHORTHAND_FONT = re.compile(
@@ -120,20 +128,27 @@ def mark_drawings(top):
                                                       else None)
 
 
+def find_surface(elements):
+    return next((el for el in elements
+                 if el.tag == SURFACE_TAG and el.has_class(SURFACE_CLASS)),
+                None)
+
+
+def parse_page(text):
+    builder = TreeBuilder()
+    builder.feed(text)
+    builder.close()
+    mark_drawings(builder.top)
+    return list(walk(builder.top)), _COMMENT.sub("", "\n".join(builder.css_parts))
+
+
 class Page:
     def __init__(self, text, min_pt, longest_side):
-        builder = TreeBuilder()
-        builder.feed(text)
-        builder.close()
-        mark_drawings(builder.top)
-        self.elements = list(walk(builder.top))
-        self.css = _COMMENT.sub("", "\n".join(builder.css_parts))
+        self.elements, self.css = parse_page(text)
         self.min_pt = min_pt
         self.longest_side = longest_side
-        self.surface = next((el for el in self.elements
-                             if el.tag == SURFACE_TAG
-                             and el.has_class(SURFACE_CLASS)), None)
-        self.size = None
+        self.surface = find_surface(self.elements)
+        self.size = root_size(self.css)
         self.scales = {}
 
 
@@ -219,49 +234,47 @@ def css_font_values(css):
     return sizes
 
 
-def layer_view_box(el):
-    """(width, height) of the view box when el can be a drawing layer."""
-    if el.tag != "svg" or el.drawing is not el:
+def parse_view_box(raw):
+    words = re.split(r"[\s,]+", raw.strip())
+    if len(words) != 4 or not all(_SIGNED.fullmatch(w) for w in words):
         return None
-    parts = re.split(r"[\s,]+", el.attr("viewbox").strip())
-    if len(parts) != 4:
-        return None
-    try:
-        box = [float(p) for p in parts]
-    except ValueError:
-        return None
+    return [float(w) for w in words]
+
+
+def is_fluid_width(el):
     width = el.attrs.get("width")
     if width is not None and width.strip() != "100%":
+        return False
+    return not _FIXED_WIDTH.search(el.attr("style"))
+
+
+def layer_view_box(el):
+    """(width, height) of the view box when el can be a drawing layer."""
+    box = parse_view_box(el.attr("viewbox"))
+    if el.tag != "svg" or el.drawing is not el or box is None:
         return None
-    if _FIXED_WIDTH.search(el.attr("style")):
-        return None
-    return box[2], box[3]
+    return (box[2], box[3]) if is_fluid_width(el) else None
+
+
+def sizes_conflict(at_root, on_surface):
+    return on_surface is not None and any(
+        abs(a - b) > 1e-6 for a, b in zip(at_root, on_surface))
+
+
+def size_findings(at_root, on_surface):
+    if at_root is None:
+        return [UNDECLARED_SIZE if on_surface is None else INLINE_ONLY_SIZE]
+    if not sizes_conflict(at_root, on_surface):
+        return []
+    return [f"Conflicting sheet sizes: :root says "
+            f"{inches_text(at_root)} but the sheet element says "
+            f"{inches_text(on_surface)}. Keep the :root one only."]
 
 
 def rule_surface_and_size(page):
-    out = []
-    at_root = root_size(page.css)
-    if page.surface is None:
-        out.append(f'No sheet element: the page needs <{SURFACE_TAG} class="'
-                   f'{SURFACE_CLASS}"> as its one printable surface.')
-        on_surface = None
-    else:
-        on_surface = declared_size(page.surface.attr("style"))
-    if at_root is not None:
-        page.size = at_root
-        if on_surface is not None and any(
-                abs(a - b) > 1e-6 for a, b in zip(at_root, on_surface)):
-            out.append(f"Conflicting sheet sizes: :root says "
-                       f"{inches_text(at_root)} but the sheet element says "
-                       f"{inches_text(on_surface)}. Keep the :root one only.")
-    elif on_surface is not None:
-        out.append(f"The sheet size is set only inline on the sheet element; "
-                   f"move {SIZE_W} and {SIZE_H} to :root, because the print "
-                   f"page size reads them from there.")
-    else:
-        out.append(f"The sheet size is not declared: set {SIZE_W} and "
-                   f"{SIZE_H} in inches on :root.")
-    return out
+    missing = [] if page.surface else [NO_SURFACE]
+    style = page.surface.attr("style") if page.surface else ""
+    return missing + size_findings(page.size, declared_size(style))
 
 
 def rule_one_surface(page):

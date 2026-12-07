@@ -52,7 +52,17 @@ const FIXED_ENV: [(&str, &str); 3] = [
     ("GIT_CONFIG_NOSYSTEM", "1"),
 ];
 
-const FIXED_CONFIG: [&str; 1] = ["core.hooksPath=/dev/null"];
+pub const FIXED_CONFIG: [&str; 1] = ["core.hooksPath=/dev/null"];
+
+pub fn harden(cmd: &mut Command) {
+    for (k, v) in FIXED_ENV {
+        cmd.env(k, v);
+    }
+    for k in FORBIDDEN_ENV {
+        cmd.env_remove(k);
+    }
+    scrub_repo_env(cmd);
+}
 
 pub fn repo_state(git_dir: &Path) -> String {
     let mut out = String::new();
@@ -167,13 +177,7 @@ impl GitRunner {
         for (k, v) in &self.env {
             cmd.env(k, v);
         }
-        for (k, v) in FIXED_ENV {
-            cmd.env(k, v);
-        }
-        for k in FORBIDDEN_ENV {
-            cmd.env_remove(k);
-        }
-        scrub_repo_env(&mut cmd);
+        harden(&mut cmd);
         let at = std::path::absolute(dir).map_err(|source| GitError::Spawn {
             bin: self.bin.clone(),
             source,

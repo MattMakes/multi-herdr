@@ -1644,6 +1644,91 @@ mod tests {
         assert!(problems.is_empty(), "{problems:?}");
     }
 
+    #[cfg(unix)]
+    fn csharp_detection_fixtures() -> Vec<tempfile::TempDir> {
+        let mut projects: Vec<tempfile::TempDir> = csharp_projects().into();
+        let cases: [(&str, Option<&str>); 3] = [
+            (
+                "config/features=PackedStringArray(\"4.7\", \"Forward Plus\")\n",
+                None,
+            ),
+            ("config/name=\"C#\"\n", None),
+            ("config_version=5\n", Some("sub/Game.csproj")),
+        ];
+        for (godot, extra) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(dir.path().join("project.godot"), godot).unwrap();
+            if let Some(rel) = extra {
+                let file = dir.path().join(rel);
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(file, "<Project />\n").unwrap();
+            }
+            projects.push(dir);
+        }
+        projects
+    }
+
+    #[cfg(unix)]
+    fn build_verify_file(rel: &str) -> String {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../skills/godot-build-verify")
+            .join(rel);
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    }
+
+    #[cfg(unix)]
+    fn shell_is_csharp(script: &str) -> String {
+        let start = script
+            .find("is_csharp() {\n")
+            .expect("no is_csharp function");
+        let len = script[start..].find("\n}\n").expect("no end of is_csharp") + 3;
+        format!("{}is_csharp", &script[start..start + len])
+    }
+
+    #[cfg(unix)]
+    fn assert_shell_agrees(name: &str, program: &str) {
+        for project in csharp_detection_fixtures() {
+            let status = Command::new("bash")
+                .args(["-c", program])
+                .current_dir(project.path())
+                .status()
+                .unwrap();
+            assert_eq!(
+                status.success(),
+                csharp_project(project.path()),
+                "{name} and csharp_project disagree on {}",
+                std::fs::read_to_string(project.path().join("project.godot")).unwrap()
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn godot_run_detects_csharp_like_doctor() {
+        let program = shell_is_csharp(&build_verify_file("scripts/godot-run.sh"));
+        assert_shell_agrees("godot-run.sh", &program);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn godot_check_detects_csharp_like_doctor() {
+        let program = shell_is_csharp(&build_verify_file("scripts/godot-check.sh"));
+        assert_shell_agrees("godot-check.sh", &program);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn commands_reference_detects_csharp_like_doctor() {
+        let doc = build_verify_file("references/commands.md");
+        let condition = doc
+            .lines()
+            .find_map(|l| l.strip_prefix("if grep -q '^config/features="))
+            .and_then(|rest| rest.strip_suffix("; then"))
+            .expect("no C# test line in commands.md");
+        let program = format!("grep -q '^config/features={condition}");
+        assert_shell_agrees("commands.md", &program);
+    }
+
     #[test]
     fn godot_version_reads_the_dotted_line() {
         assert_eq!(

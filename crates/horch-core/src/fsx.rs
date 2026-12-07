@@ -256,7 +256,15 @@ fn compare_existing(path: &Path, bytes: &[u8]) -> Result<Created> {
 }
 
 pub fn ensure_private_dir(path: &Path) -> Result<()> {
+    let mut missing: Vec<&Path> = path
+        .ancestors()
+        .take_while(|dir| !dir.as_os_str().is_empty() && !dir.exists())
+        .collect();
     io(path, std::fs::create_dir_all(path))?;
+    missing.reverse();
+    missing
+        .into_iter()
+        .try_for_each(|dir| set_mode(dir, PRIVATE_DIR))?;
     set_mode(path, PRIVATE_DIR)
 }
 
@@ -710,6 +718,27 @@ mod tests {
         )
         .unwrap();
         assert_eq!(mode(&lock.path().join("owner")), 0o600);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ensure_private_dir_makes_each_new_parent_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let tmp = tempfile::tempdir().unwrap();
+        let existing = tmp.path().join("existing");
+        std::fs::create_dir(&existing).unwrap();
+        std::fs::set_permissions(&existing, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let leaf = existing.join("one").join("two").join("leaf");
+        ensure_private_dir(&leaf).unwrap();
+        for dir in [
+            &leaf,
+            &existing.join("one").join("two"),
+            &existing.join("one"),
+        ] {
+            assert_eq!(mode(dir), 0o700, "{}", dir.display());
+        }
+        assert_eq!(mode(&existing), 0o755, "an existing parent keeps its mode");
     }
 
     #[test]

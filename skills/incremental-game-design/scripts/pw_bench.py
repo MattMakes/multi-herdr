@@ -2009,11 +2009,6 @@ WHOLE = (
 )
 PHASE = (("cost", "prices", ["cost_base"], MUL), ("effect", "purchase punch", ["effect", "effect_factor"], ROLE_OP),
          ("wall", "walls and unlock points", ["wall", "unlock_at"], MUL))
-LEGACY_ROLES = ("cost_base", "cost_growth", "effect", "effect_growth", "base_income", "active_power", "active_time",
-                "wall", "wall_growth", "unlock_at", "reset_need", "reset_gain", "reset_bonus", "cap", "timer", "rate",
-                "auto_at", "offline", "reward")
-LEGACY_PHASE = (("cost", "prices", ["cost_base"], MUL), ("effect", "purchase punch", ["effect"], MUL),
-                ("wall", "walls and unlock points", ["wall", "unlock_at"], MUL))
 VARIANTS = (("exp", "_exp", ": exponent (k is added)", ADD_OP),
             ("div", "_div", ": divisor (a larger k gives less)", None))
 PARTS = ("main", "exp", "div")
@@ -2066,12 +2061,10 @@ def marked(control):
     return dict(control, by=stamp(control))
 
 
-def untouched(control, legacy):
-    """True for a generated control that nobody edited: its mark is the hash of its content, or, with no mark,
-    it equals a control that init wrote before it marked them."""
-    if "by" in control:
-        return control["by"] == stamp(control)
-    return legacy.get(control.get("id")) == control
+def untouched(control):
+    """True for a generated control that nobody edited: its mark is the hash of its content. A control with no
+    mark is a person's control."""
+    return "by" in control and control["by"] == stamp(control)
 
 
 def key_name(number):
@@ -2142,12 +2135,6 @@ def default_controls(numbers, phases):
     used = [part for control, whole in game for part in split_control(control, numbers, whole)]
     ordered = [{key: c[key] for key in CONTROL_KEYS} for c in used]
     return [marked(control) for control in ordered + player_controls()]
-
-
-def legacy_controls(phases):
-    """The controls that init wrote before it marked them, by id."""
-    game = [control for control, _ in game_controls(phases, LEGACY_ROLES, LEGACY_PHASE)]
-    return {control["id"]: control for control in game + player_controls()}
 
 
 def stale_controls(data):
@@ -2264,14 +2251,27 @@ def refresh_notes(old, now, by_id):
             + ["controls: %d %s%s" % (len(ids), what, ids_text(ids)) for what, ids in groups])
 
 
-def refresh_controls(old, fresh, legacy):
+def person_items(old):
+    """The items of the controls list that a person owns: each item but a generated control that nobody edited."""
+    return [c for c in old if not (is_control(c) and untouched(c))]
+
+
+def outside_items(mine, now):
+    """The items of a person that no default control replaces: they stay after the default controls."""
+    return [c for c in mine if not is_control(c) or c.get("id") not in now]
+
+
+def replaced(fresh, by_id):
+    return [by_id.get(c["id"], c) for c in fresh]
+
+
+def refresh_controls(old, fresh):
     """Write the generated controls again from the present ledger. A control that a person edited or added
     stays as it is; with the id of a default control it stays in the place of that control."""
-    mine = [c for c in old if not (is_control(c) and untouched(c, legacy))]
+    mine = person_items(old)
     by_id = {c.get("id"): c for c in filter(is_control, mine)}
     now = [c["id"] for c in fresh]
-    tail = [c for c in mine if not is_control(c) or c.get("id") not in now]
-    return [by_id.get(c["id"], c) for c in fresh] + tail, refresh_notes(old, now, by_id)
+    return replaced(fresh, by_id) + outside_items(mine, now), refresh_notes(old, now, by_id)
 
 
 def mixed_line(control, numbers):
@@ -2308,9 +2308,8 @@ def init_controls(data, a):
     """Write the controls: each default control whose id is absent, or with --refresh-controls each generated
     control again. Return the notes."""
     old = data.get("controls") if isinstance(data.get("controls"), list) else []
-    phases = phase_list(data)
-    fresh = default_controls(data.get("numbers", []), phases)
-    write = refresh_controls(old, fresh, legacy_controls(phases)) if a.refresh_controls else add_controls(old, fresh)
+    fresh = default_controls(data.get("numbers", []), phase_list(data))
+    write = refresh_controls(old, fresh) if a.refresh_controls else add_controls(old, fresh)
     data["controls"] = write[0]
     return write[1] + control_lines(data, a.project)
 
