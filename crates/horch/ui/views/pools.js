@@ -210,7 +210,7 @@ const jumpButton = (value, row) => `<button class="text-button" data-action="jum
 const SUMMARY_COLUMNS = [
   { label: 'Pool', value: row => row.pool, html: jumpButton },
   { label: 'State', value: row => row.state ?? 'unknown', html: value => badge(value) },
-  { label: 'Worst window', value: row => row.used, format: percent },
+  { label: 'Worst %', value: row => row.used, format: percent },
   { label: 'Pace', value: row => row.pace, format: paceText },
   { label: 'Until reset', value: leftValue, format: value => Number.isFinite(value) ? untilText(value) : '—' }
 ];

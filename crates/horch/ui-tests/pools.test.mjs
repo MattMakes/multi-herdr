@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import pools from '../ui/views/pools.js';
 
@@ -211,6 +212,15 @@ test('a summary row shows the state, the worst window, its pace and its time to 
 
 test('a summary row of a pool without windows shows dashes', () => {
   assert.deepEqual(summaryCells(summaryOf(renderPools()), 'opencode-zen').slice(1), ['—', '—', '—']);
+});
+
+const summaryHeads = summary => [...summary.matchAll(/data-sort="pool-summary"[^>]*>([^<]*)</g)].map(match => match[1]);
+const NARROW_CSS = readFileSync(new URL('../ui/styles.css', import.meta.url), 'utf8').split('@media (max-width: 540px)')[1] ?? '';
+
+test('the summary table uses short labels and hides Until reset at 540px or less', () => {
+  const heads = summaryHeads(summaryOf(renderPools()));
+  assert.deepEqual(heads, ['Pool', 'State', 'Worst %', 'Pace', 'Until reset']);
+  assert.match(NARROW_CSS, /\[aria-label="pool-summary table"\] :is\(th, td\):nth-child\(5\) \{ display: none \}/);
 });
 
 test('each summary row jumps to its own card', () => {

@@ -672,7 +672,16 @@ test('the burn-down axis shows whole percents and starts at Start', () => {
   assert.match(markup, />Start</);
 });
 
-test('the burn-down fits its box', () => assert.match(burn(WINDOW), /class="chart-scroll fit"/));
+test('the burn-down Start baseline is at least 44 units below the 0% baseline, inside the view box', () => {
+  const markup = burn(WINDOW);
+  const zero = Number(markup.match(/<text x="[\d.]+" y="([\d.]+)" text-anchor="end">0%</)[1]);
+  const start = Number(markup.match(/<text x="[\d.]+" y="([\d.]+)" text-anchor="middle">Start</)[1]);
+  const height = Number(markup.match(/viewBox="0 0 640 ([\d.]+)"/)[1]);
+  assert.ok(start - zero >= 44);
+  assert.ok(start + 8 <= height);
+});
+
+test('the burn-down fits its box',() => assert.match(burn(WINDOW), /class="chart-scroll fit"/));
 
 test('the heat map rotates category column labels and keeps a wide row gutter', () => {
   const markup = charts.heatMap({ ...PIVOT, row_keys: ['a-very-long-teammate-name-that-goes-on'] }, {});

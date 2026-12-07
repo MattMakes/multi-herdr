@@ -325,6 +325,7 @@ dialog::backdrop { background: var(--overlay) }
   .drawer-head:has(.lineup) { flex-wrap: wrap }
   .drawer-head:has(.lineup) > div { flex-basis: 100% }
   .table-scroll td:first-child .text-button { max-width: 40vw }
+  [aria-label="pool-summary table"] :is(th, td):nth-child(5) { display: none }
   .drawer-tables { grid-template-columns: minmax(0, 1fr) }
   .chips button { max-width: 100%; white-space: normal; overflow-wrap: anywhere }
   .help-list { grid-template-columns: minmax(0, 1fr) }

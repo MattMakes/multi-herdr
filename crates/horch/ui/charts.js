@@ -846,7 +846,9 @@ const burnDot = (point, i, frame) =>
 const RESET_LINE = { y1: TOP, y2: 164, stroke: 'var(--cooling)', 'stroke-dasharray': '3 5' };
 const resetLine = frame => frame.hasReset ? el('line', { 'data-line': 'reset', x1: BURN_LEFT + BURN_WIDTH, x2: BURN_LEFT + BURN_WIDTH, ...RESET_LINE }) : '';
 const elapsedText = (part, { start, end }) => part ? duration((end - start) * part / 60000) : 'Start';
-const elapsedLabel = (part, i, frame) => label(BURN_LEFT + BURN_WIDTH * part, 188, 'middle', elapsedText(part, frame));
+const BURN_HEIGHT = 220;
+const BURN_AXIS_Y = 212;
+const elapsedLabel = (part, i, frame) => label(BURN_LEFT + BURN_WIDTH * part, BURN_AXIS_Y, 'middle', elapsedText(part, frame));
 const NOW_LINE = { y1: TOP, y2: 164, stroke: 'var(--muted)', 'stroke-width': 1, 'stroke-dasharray': '2 4' };
 const NOW_LEFT = BURN_LEFT + 16;
 
@@ -858,7 +860,7 @@ function nowGuide(frame) {
 }
 
 const burnAxis = frame =>
-  render([0, .25, .5, .75], elapsedLabel, frame) + label(640, 188, 'end', frame.hasReset ? 'Reset' : 'Now') +
+  render([0, .25, .5, .75], elapsedLabel, frame) + label(640, BURN_AXIS_Y, 'end', frame.hasReset ? 'Reset' : 'Now') +
   (frame.upcoming ? nowGuide(frame) : '');
 const wholePercent = value => `${Math.round(100 * value)}%`;
 const burnGrid = frame => gridLines({ right: 628, h: 196, max: 1, axis: wholePercent, left: BURN_LEFT }) + resetLine(frame) + burnAxis(frame);
@@ -879,7 +881,7 @@ function burnMarks(burn, frame) {
 function drawBurn(burn) {
   const frame = burnFrame(burn.window, burn.now);
   const drawing = burnGrid(frame) + idealLine(frame) + burnMarks(burn, frame);
-  return scroll(svg(`${burn.pool} ${burn.label ?? burn.window.name} quota burn-down`, 640, 196, drawing), ' fit');
+  return scroll(svg(`${burn.pool} ${burn.label ?? burn.window.name} quota burn-down`, 640, BURN_HEIGHT, drawing), ' fit');
 }
 
 export const burnChart = burn => burn.window.minutes > 0 ? drawBurn(burn) : emptyChart();
