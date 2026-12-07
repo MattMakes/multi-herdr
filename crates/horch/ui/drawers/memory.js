@@ -29,20 +29,30 @@ function head(data) {
 
 const verdictText = verdicts => `${integer(verdicts.helpful)} / ${integer(verdicts.harmless)} / ${integer(verdicts.harmful)}`;
 
-const overviewFacts = data => facts([
-  ['Status', esc(title(data.memory.status))],
-  ['Confidence', markerBadge(data.memory.marker)],
-  ['Age', esc(`${integer(data.memory.age_days)} days`)],
-  ['Recalls', esc(integer(data.memory.verdicts.recall_count))],
-  ['Helpful / harmless / harmful', esc(verdictText(data.memory.verdicts))],
-  ['Re-check', esc(data.memory.recheck_reason ? `${title(data.memory.recheck_reason)} · ${dateTime(data.memory.recheck_at)}` : DASH)],
-  ['Created (UTC)', esc(dateTime(data.created_at))],
-  ['Updated (UTC)', esc(dateTime(data.updated_at))],
-  ['Proposed by', esc(plain(data.proposed_by))],
-  ['Proposed in', esc([data.proposed_run_id, data.proposed_task_id].filter(Boolean).join(' · ') || DASH)],
-  ['Ended (UTC)', esc(data.memory.ended_at ? dateTime(data.memory.ended_at) : DASH)],
-  ['End reason', esc(plain(data.memory.end_reason))]
-]);
+const recheckText = item => item.recheck_reason ? `${title(item.recheck_reason)} · ${dateTime(item.recheck_at)}` : DASH;
+const endedText = item => item.ended_at ? dateTime(item.ended_at) : DASH;
+const proposedIn = data => [data.proposed_run_id, data.proposed_task_id].filter(Boolean).join(' · ') || DASH;
+const escaped = ([label, text]) => [label, esc(text)];
+
+const itemFacts = item => [
+  ['Status', title(item.status)],
+  ['Age', `${integer(item.age_days)} days`],
+  ['Recalls', integer(item.verdicts.recall_count)],
+  ['Helpful / harmless / harmful', verdictText(item.verdicts)],
+  ['Re-check', recheckText(item)],
+  ['Ended (UTC)', endedText(item)],
+  ['End reason', plain(item.end_reason)]
+];
+
+const originFacts = data => [
+  ['Created (UTC)', dateTime(data.created_at)],
+  ['Updated (UTC)', dateTime(data.updated_at)],
+  ['Proposed by', plain(data.proposed_by)],
+  ['Proposed in', proposedIn(data)]
+];
+
+const overviewFacts = data =>
+  facts([['Confidence', markerBadge(data.memory.marker)], ...[...itemFacts(data.memory), ...originFacts(data)].map(escaped)]);
 
 const ENUM_FIELDS = new Set(['polarity', 'origin']);
 const fieldValue = (key, value) => ENUM_FIELDS.has(key) ? title(value) : value;

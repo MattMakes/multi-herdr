@@ -16,11 +16,11 @@ const CITATION = { kind: 'file', reference: 'crates/a.rs', cited_at: '2026-11-20
 const TASK_CITATION = { kind: 'task', reference: 'T-4', cited_at: '2026-11-21T10:00:00Z', file_digest: null };
 const NO_VERDICTS = { recall_count: 0, helpful: 0, harmless: 0, harmful: 0 };
 
-const item = (memory_id, extra = {}) => ({
-  memory_id, kind: 'lesson', status: 'active', summary: `Memory ${memory_id}`, applies_when: SCOPE,
-  citations: [CITATION], age_days: 12, marker: 'confirmed in 3 runs', confirmed_runs: 3, verdicts: NO_VERDICTS,
-  recheck_reason: null, recheck_at: null, ended_at: null, end_reason: null, ...extra
-});
+const BASE_ITEM = {
+  kind: 'lesson', status: 'active', applies_when: SCOPE, citations: [CITATION], age_days: 12, marker: 'confirmed in 3 runs',
+  confirmed_runs: 3, verdicts: NO_VERDICTS, recheck_reason: null, recheck_at: null, ended_at: null, end_reason: null
+};
+const item = (memory_id, extra = {}) => ({ ...BASE_ITEM, memory_id, summary: `Memory ${memory_id}`, ...extra });
 
 const OVERVIEW = {
   stats: STATS,
@@ -118,13 +118,18 @@ test('an empty store says that memory is opt-in for each fleet session', async (
 
 const filterElement = (name, value) => ({ name, value, id: `memory-${name}` });
 
+const recordingApi = requests => ({ memory: async params => requests.push(params) && OVERVIEW });
+
+async function applyFilters(view, ctx, steps) {
+  for (const [name, value] of steps) await view.actions.filter(filterElement(name, value), ctx);
+}
+
 async function filteredRequest(steps) {
   const view = createMemoryView();
   const requests = [];
-  const api = { memory: async params => requests.push(params) && OVERVIEW };
-  const ctx = ctxOf({ api, refresh: async () => view.load({ api }, undefined) });
-  for (const [name, value] of steps) await view.actions.filter(filterElement(name, value), ctx);
-  return { view, request: requests.at(-1), data: await view.load({ api }, undefined) };
+  const api = recordingApi(requests);
+  await applyFilters(view, ctxOf({ api, refresh: () => view.load({ api }) }), steps);
+  return { view, request: requests.at(-1), data: await view.load({ api }) };
 }
 
 test('the project, kind and status filters reach the API', async () => {

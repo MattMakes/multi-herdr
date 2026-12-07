@@ -209,9 +209,10 @@ test('g then a letter switches the view', () => {
   assert.deepEqual(state.shortcut(key('x'), { ...IDLE, pending: true }), { action: null, pending: false });
 });
 
+const viewId = ([id]) => id;
+
 test('the nav lists Memory between Explore and System', () => {
-  const ids = state.VIEWS.map(([id]) => id);
-  assert.deepEqual(ids.slice(-3), ['explore', 'memory', 'system']);
+  assert.deepEqual(state.VIEWS.map(viewId).slice(-3), ['explore', 'memory', 'system']);
   assert.equal(state.decode('?view=memory').view, 'memory');
 });
 
