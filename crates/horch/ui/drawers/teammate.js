@@ -1,5 +1,5 @@
 import { flowList, stackedBars } from '../charts.js';
-import { colorClass, dateTime, esc, integer, money, percent, projectNames, tipAttrs, title } from '../format.js';
+import { colorClass, dateTime, esc, integer, money, percent, tipAttrs, title } from '../format.js';
 import { eventQuery, invocationQuery, setFilter } from '../state.js';
 import { badge, rowFilter, table } from '../tables.js';
 import { medianText } from '../views/teammates.js';
@@ -74,29 +74,20 @@ const modelOptions = ctx => ({ sort: ctx.state.sorts?.models, rowAttrs: row => r
 const sessionButton = (row, name) =>
   `<button class="text-button" data-action="session" data-record="${esc(row.record_id)}" data-teammate="${esc(name)}" aria-label="Open session ${esc(row.record_id)}">${esc(row.ran_as ?? DASH)}</button>`;
 const ranAsCell = name => (value, row) => row.record_id ? sessionButton(row, name) : esc(value ?? DASH);
-const modeText = (value, row) => row.backfilled ? `${value} · backfilled` : value;
-const projectText = names => value => names.get(value) ?? value ?? DASH;
 
-const recentColumns = (name, names) => [
+const recentColumns = name => [
   { label: 'Time (UTC)', value: row => row.ts, format: dateTime },
   { label: 'Ran as', value: row => row.ran_as, html: ranAsCell(name) },
   { label: 'Outcome', value: row => row.outcome, format: title },
   { label: 'Reason', value: row => row.reason, clip: true },
   { label: 'Pool state', value: row => row.pool_state, html: badge },
-  { label: 'Pool', value: row => row.pool },
-  { label: 'Mode', value: row => row.mode, format: modeText },
-  { label: 'Invoked by', value: row => row.by },
-  { label: 'Project', value: row => row.project, format: projectText(names) },
-  { label: 'Run', value: row => row.run },
-  { label: 'Task', value: row => row.task },
-  { label: 'Launch ms', value: row => row.launch_ms, format: integer }
+  { label: 'Model', value: row => row.model }
 ];
 
 const sessionRow = (row, name) =>
   `data-row="session" data-action="session" data-record="${esc(row.record_id)}" data-teammate="${esc(name)}" tabindex="0" aria-label="Open session ${esc(row.record_id)}"`;
 const recentRow = name => row => row.record_id ? sessionRow(row, name) : rowFilter('outcome', row.outcome);
 const recentOptions = (ctx, name) => ({ sort: ctx.state.sorts?.['recent invocations'], rowAttrs: recentRow(name) });
-const recentProjects = rows => projectNames(rows.map(row => row.project).filter(Boolean));
 
 const filterButton = name =>
   `<button class="primary" data-action="filterTeammate" data-teammate="${esc(name)}">Filter the page to this teammate</button>`;
@@ -115,7 +106,7 @@ function twoTables(data, ctx) {
 
 function recentTable(data, ctx) {
   const recent = data.recent.rows ?? [];
-  return table('recent invocations', recentColumns(data.name, recentProjects(recent)), recent, recentOptions(ctx, data.name));
+  return table('recent invocations', recentColumns(data.name), recent, recentOptions(ctx, data.name));
 }
 
 function parts(data, ctx, roster) {

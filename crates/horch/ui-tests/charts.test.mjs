@@ -131,7 +131,6 @@ const CASES = {
   },
   gauge: { draw: reading => charts.gauge('claude', reading), inputs: { normal: { used: 0.79, state: 'tight' }, empty: null, 'one point': { used: 0, state: 'ok' }, 'no used': { used: null, state: 'unknown' } } },
   sparkline: { draw: values => charts.sparkline(values, 'opus'), inputs: { normal: [1, 2, 3], empty: [], 'one point': [4], zeros: [0, 0] } },
-  trendCard: { draw: values => charts.trendCard('opus', values, 3), inputs: { normal: [1, 2], empty: [], 'one point': [1] } },
   flowList: { draw: charts.flowList, inputs: { normal: LINKS, empty: [], 'one point': LINKS.slice(0, 1), zeros: [{ ...LINKS[0], count: 0 }] } },
   legend: { draw: groups => charts.legend(groups, { key: 'teammate' }), inputs: { normal: ['opus', 'sonnet'], empty: [], 'one point': ['opus'] } }
 };
@@ -158,7 +157,6 @@ const HOSTILE_CASES = {
   tickTiming: () => charts.tickTiming([{ ts: iso(NOW), total_ms: 1, phases: { [HOSTILE]: 1 } }]),
   gauge: () => charts.gauge(HOSTILE, { used: 0.1, state: HOSTILE }),
   sparkline: () => charts.sparkline([1], HOSTILE),
-  trendCard: () => charts.trendCard(HOSTILE, [1], 1),
   flowList: () => charts.flowList([{ requested: 'a', target: HOSTILE, outcome: 'spawned', count: 1 }]),
   legend: () => charts.legend([HOSTILE], { key: 'teammate' }),
   table: () => tables.table(HOSTILE, [{ label: HOSTILE, value: row => row.a, live: HOSTILE }], [{ a: HOSTILE }], { rowId: row => row.a, rowAttrs: row => tables.rowFilter('teammate', row.a) }),

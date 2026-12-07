@@ -170,7 +170,8 @@ th { color: var(--muted); font-weight: 600 }
 :is([aria-label="live sessions table"], [aria-label="session records table"]) { max-height: min(70vh, 640px) }
 :is([aria-label="live sessions table"], [aria-label="session records table"]) thead th { position: sticky; top: 0; z-index: 2; background: var(--panel) }
 :is([aria-label="live sessions table"], [aria-label="session records table"]) thead th:first-child { z-index: 3 }
-[aria-label="recent invocations table"] .clip { max-width: 28ch }
+[aria-label="recent invocations table"] :is(th, td) { padding-inline: var(--s1) }
+[aria-label="recent invocations table"] td:is(:nth-child(2), :nth-child(6)) { white-space: normal }
 th button, .text-button { background: var(--clear); color: inherit; border-color: var(--clear); padding: 0 var(--s1); min-height: 32px; text-align: left }
 th button { padding-inline: 0 }
 th.number button { text-align: right }
