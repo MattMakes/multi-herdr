@@ -84,6 +84,8 @@ mod telemetry_start_handshake;
 mod telemetry_ui_api;
 #[path = "telemetry_ui_invocations.rs"]
 mod telemetry_ui_invocations;
+#[path = "telemetry_ui_memory.rs"]
+mod telemetry_ui_memory;
 #[path = "telemetry_ui_overrides.rs"]
 mod telemetry_ui_overrides;
 #[path = "telemetry_ui_security.rs"]

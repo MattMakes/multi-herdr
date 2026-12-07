@@ -7,6 +7,9 @@ use horch_core::clock;
 use horch_core::compaction::window::{self, WindowDecision, BASE_THRESHOLD};
 use horch_core::execution::legacy::Record;
 use horch_core::harness::HarnessKind;
+use horch_core::memory::model::{MemoryError, MemoryKind, MemoryStatus};
+use horch_core::memory::query::{self as memory_query, MemoryOverview, MemoryOverviewQuery};
+use horch_core::memory::store::MemoryStore;
 use horch_core::routing::quota::{QuotaFile, QuotaView};
 use horch_core::routing::quota_override::{merge_overrides, QuotaHistoryEntry};
 use horch_core::routing::snapshot::read_quota_history;
@@ -151,6 +154,8 @@ pub fn get(ctx: &Arc<Ctx>, route: &str, query: &str) -> Reply {
         "invocations" => invocation_query(ctx, &params, now),
         "sessions" => sessions(ctx, &params, now),
         "quota/history" => quota_history(ctx, &params, now),
+        "memory" => memory_overview(ctx, &params),
+        "memory/detail" => memory_detail(ctx, &params),
         _ => return detail_route(ctx, route, now),
     };
     match answer {
@@ -170,6 +175,67 @@ fn detail_route(ctx: &Ctx, route: &str, now: DateTime<Utc>) -> Reply {
         Some(Ok(value)) => Reply::json(200, &value),
         Some(Err(reply)) => reply,
         None => Reply::error(404, &format!("no session `{id}`")),
+    }
+}
+
+fn memory_params(p: &Params) -> Result<MemoryOverviewQuery> {
+    Ok(MemoryOverviewQuery {
+        project_key: p.text("project"),
+        kind: p
+            .one("kind")
+            .map(MemoryKind::parse)
+            .transpose()
+            .context("invalid kind")?,
+        status: p
+            .one("status")
+            .map(MemoryStatus::parse)
+            .transpose()
+            .context("invalid status")?,
+    })
+}
+
+fn memory_store(ctx: &Ctx) -> std::result::Result<Option<MemoryStore>, Reply> {
+    let path = horch_core::memory::default_path(&ctx.state_root);
+    if !path.exists() {
+        return Ok(None);
+    }
+    MemoryStore::open(&path).map(Some).map_err(broken)
+}
+
+fn empty_overview() -> MemoryOverview {
+    MemoryOverview {
+        stats: memory_query::MemoryStats::default(),
+        projects: Vec::new(),
+        active: Vec::new(),
+        needs_recheck: Vec::new(),
+        never_recalled: Vec::new(),
+        pending_proposals: Vec::new(),
+        seed_pending: Vec::new(),
+        retired: Vec::new(),
+    }
+}
+
+fn memory_overview(ctx: &Ctx, p: &Params) -> Answer {
+    let query = memory_params(p)?;
+    let Some(store) = memory_store(ctx)? else {
+        return json(empty_overview());
+    };
+    json(memory_query::overview(&store, &query).map_err(broken)?)
+}
+
+fn memory_detail(ctx: &Ctx, p: &Params) -> Answer {
+    let raw = p.text("id").context("missing id: give a memory id")?;
+    let id: i64 = raw
+        .parse()
+        .map_err(|_| anyhow!("invalid id `{raw}`: give a whole number"))?;
+    let missing = || Reply::error(404, &format!("no memory `{id}`"));
+    let Some(store) = memory_store(ctx)? else {
+        return Err(missing());
+    };
+    match memory_query::detail(&store, id) {
+        Ok(view) => json(view),
+        Err(e) if matches!(e.downcast_ref(), Some(MemoryError::NotFound(_))) => Err(missing()),
+        Err(e) => Err(broken(e)),
     }
 }
 
