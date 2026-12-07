@@ -121,8 +121,12 @@ def _fetch(t: task.Task, src: acquire.Source, caps: Caps):
         raise TaskError(str(e)) from None
 
 
-def _record(t: task.Task, source: dict, skipped, read_cap: int) -> dict:
+def _write_skipped(t: task.Task, skipped) -> None:
     write_findings(t, [finding(i, r, f, d) for i, (r, f, d) in enumerate(skipped.items, 1)])
+
+
+def _record(t: task.Task, source: dict, skipped, read_cap: int) -> dict:
+    _write_skipped(t, skipped)
     inventory = _write_artifacts(t, source, skipped, read_cap)
     acquire.make_read_only(_quarantine(t))
     task.set_phase(t, "acquired")
