@@ -55,7 +55,8 @@ const sessionRoute = get => (id, signal) => get(`session/${encodeURIComponent(id
 const postRoute = (post, path) => body => post(path, body);
 
 const routes = (get, post) => ({
-  ...listRoutes(get), snapshot: snapshotRoute(get), session: sessionRoute(get), override: postRoute(post, 'quota/override'), refresh: postRoute(post, 'refresh')
+  ...listRoutes(get), snapshot: snapshotRoute(get), session: sessionRoute(get),
+  memory: (params, signal) => get('memory', params, signal), memoryDetail: (id, signal) => get('memory/detail', { id }, signal), override: postRoute(post, 'quota/override'), refresh: postRoute(post, 'refresh')
 });
 
 export const createApi = ({ fetch, token }) => routes(getter(fetch), poster(fetch, token));
