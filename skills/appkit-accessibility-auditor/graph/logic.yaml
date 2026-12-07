@@ -1,0 +1,207 @@
+schema_version: 1
+skill: appkit-accessibility-auditor
+source_digest: "sha256:811a17e16161eedebb84b28008d4c5eef50c5099013db571e3d30ad9faaad676"
+kind: procedure
+intent: >-
+  Audit macOS AppKit code for accessibility and return P0/P1/P2 findings with
+  patch-ready diffs and a manual test checklist. SKILL.md holds 11 audit areas
+  (A-K) and the output contract; checklist.md holds the manual verification
+  list. Deep branches omitted from the description: table and outline views,
+  custom controls that need an accessibility press action, reading and
+  paginated text, content-change announcements, Voice Control and Switch
+  Control, color-only cues and WWDC26 SDK readiness (Liquid Glass, subtitles,
+  menu images, generated actions).
+triggers:
+  - phrase: "review or fix AppKit accessibility"
+    when: "the user asks to audit AppKit code for VoiceOver, keyboard or focus issues"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "NSViewController, NSView or NSWindowController accessibility review"
+    when: "the input is an AppKit view or controller and accessibility is the concern"
+    depth: 0
+    source: {file: SKILL.md, section: Inputs you can receive}
+  - phrase: "icon-only toolbar item or image button has no label"
+    when: "an actionable element exposes no accessibility label"
+    depth: 1
+    source: {file: SKILL.md, section: "A) Roles, labels, help (VoiceOver)"}
+  - phrase: "Tab and Shift-Tab skip a control or focus gets trapped"
+    when: "the key view loop or first-responder behavior is wrong"
+    depth: 1
+    source: {file: SKILL.md, section: "B) Keyboard-first navigation and focus"}
+  - phrase: "NSTableView or NSOutlineView rows read badly"
+    when: "VoiceOver cannot tell a row, its selection state or its column header"
+    depth: 2
+    source: {file: SKILL.md, section: "D) Tables and outline views"}
+  - phrase: "custom NSView acts as a button, checkbox or toggle"
+    when: "a custom view needs a role, state, keyboard path and accessibility press action"
+    depth: 2
+    source: {file: SKILL.md, section: "E) Custom controls"}
+  - phrase: "custom-rendered or paginated reading surface"
+    when: "text is drawn in a canvas or scanned pages and VoiceOver needs text structure and read-all flow"
+    depth: 2
+    source: {file: SKILL.md, section: "F) Reading and text experiences"}
+  - phrase: "content updates without a focus change"
+    when: "loading results, filtering or validation changes content and nothing announces it"
+    depth: 2
+    source: {file: SKILL.md, section: "H) Announcements for content changes"}
+  - phrase: "Voice Control names are duplicated or Switch Control scan has too many stops"
+    when: "labels repeat or gesture-only actions are not exposed as accessibility actions"
+    depth: 2
+    source: {file: SKILL.md, section: "I) Voice Control and Switch Control"}
+  - phrase: "state shown by color alone"
+    when: "error, success or selection state has no icon, text or VoiceOver cue"
+    depth: 2
+    source: {file: SKILL.md, section: "J) Color, contrast, and non-color cues"}
+  - phrase: "Liquid Glass or 2027 SDK accessibility readiness"
+    when: "the app adopts new window chrome, translucent materials, subtitles or generated actions"
+    depth: 2
+    source: {file: SKILL.md, section: "K) WWDC26 / 2027 SDK readiness"}
+skill_links:
+  - type: similar_to
+    target: swiftui-accessibility-auditor
+    reason: "same P0/P1/P2 audit for SwiftUI; this skill covers AppKit."
+  - type: similar_to
+    target: uikit-accessibility-auditor
+    reason: "same P0/P1/P2 audit for UIKit; this skill covers AppKit."
+  - type: composes_with
+    target: swift-focusengine-pro
+    when: ["the focus problem is about tvOS or Focus Engine behavior"]
+    reason: "focus rules outside the macOS key view loop belong to swift-focusengine-pro."
+  - type: composes_with
+    target: app-intents
+    when: ["the audit covers Siri or App Intents entry points"]
+    reason: "section K asks that App Intents entry points expose purpose and feedback; app-intents owns their code."
+scenes:
+  - id: scope
+    type: PREPARE
+    goal: "Identify the AppKit screen, the constraints and the deployment target."
+    entry_conditions: ["the user gives AppKit code or a screen description"]
+    exit_conditions: ["scope, constraints and assumptions are known"]
+    steps:
+      - id: read-input
+        when: "an audit starts"
+        do: "Read the NSViewController, NSView, table code or screen description and note constraints such as no layout changes or no copy changes."
+        check: "the constraints and the deployment target are listed, or an assumption is stated for each missing one"
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Inputs you can receive}
+  - id: audit
+    type: REASON
+    goal: "Find accessibility issues in each applicable area."
+    entry_conditions: ["scope is known"]
+    exit_conditions: ["each applicable area A-K is checked and each issue has a priority"]
+    steps:
+      - id: audit-labels-and-focus
+        when: "the screen has actionable elements"
+        do: "Check labels, roles and help (A), key view loop and focus (B), and grouping and reading order (C)."
+        check: "each actionable element has a meaningful label and role and is reachable by Tab"
+        needs: [read-input]
+        source: {file: SKILL.md, section: "A) Roles, labels, help (VoiceOver)"}
+      - id: audit-tables
+        when: "the screen has NSTableView or NSOutlineView"
+        do: "Check row content, selection state and column headers; check custom cell views for label and value."
+        check: "each row reads with its meaning and its selection state"
+        needs: [read-input]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "D) Tables and outline views"}
+      - id: audit-custom-controls
+        when: "the screen has a custom NSView that behaves like a control"
+        do: "Check role, state, keyboard handling for Space and Enter, accessibility press action and feedback."
+        check: "gesture, context menu and drag paths each have a keyboard or accessibility action path"
+        needs: [read-input]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "E) Custom controls"}
+      - id: audit-reading-and-text
+        when: "the screen shows long-form, paginated or custom-rendered text"
+        do: "Check granular navigation, selection, text structure and read-all flow across pages."
+        check: "custom-rendered text exposes text structure and not one image or group"
+        needs: [read-input]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "F) Reading and text experiences"}
+      - id: audit-dynamic-content
+        when: "content changes without a focus change"
+        do: "Check for NSAccessibility.post notifications or a focus move to the updated region."
+        check: "each silent update has 1 announcement and no announcement repeats"
+        needs: [read-input]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "H) Announcements for content changes"}
+      - id: audit-input-modes-and-visuals
+        when: "the screen has fonts, color cues or gesture-only actions"
+        do: "Check font scaling and clipping (G), Voice Control and Switch Control names and actions (I), and color-only cues (J)."
+        check: "no state depends on color alone and no gesture-only action lacks an accessibility action"
+        needs: [read-input]
+        source: {file: SKILL.md, section: "I) Voice Control and Switch Control"}
+      - id: audit-sdk-readiness
+        when: "the app uses new window chrome, translucent materials, media playback or generated actions"
+        do: "Check Reduce Transparency and Increase Contrast, menu items without images, subtitle selection and action labels."
+        check: "each applicable bullet of section K has a result"
+        needs: [read-input]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "K) WWDC26 / 2027 SDK readiness"}
+  - id: fix
+    type: ACT
+    goal: "Write minimal patch-ready fixes for each finding."
+    entry_conditions: ["the audit lists findings"]
+    exit_conditions: ["each finding has an exact fix and a placement"]
+    steps:
+      - id: write-patches
+        when: "the audit lists a finding"
+        do: "Write a minimal before/after or diff patch with the method or file where it belongs, and note API availability."
+        check: "each patch quotes only the changed lines and uses a real AppKit API"
+        needs: [audit-labels-and-focus]
+        source: {file: SKILL.md, section: When the user provides code}
+  - id: verify
+    type: VERIFY
+    goal: "Give manual verification steps for the fixes."
+    entry_conditions: ["patches are written"]
+    exit_conditions: ["the manual test checklist, expected outcomes and regression note are in the answer"]
+    steps:
+      - id: write-manual-checklist
+        when: "patches are written"
+        do: "List VoiceOver, keyboard, table, announcement and Voice Control or Switch Control test steps, using checklist.md."
+        check: "each step has an expected accessibility outcome"
+        needs: [write-patches]
+        source: {file: checklist.md, section: Final validation}
+      - id: note-regression-risk
+        when: "the manual checklist is written"
+        do: "Add a brief regression-risk note that says behavior stays the same except accessibility semantics."
+        check: "the note names the riskiest change"
+        needs: [write-manual-checklist]
+        source: {file: SKILL.md, section: Verification protocol}
+  - id: report
+    type: FINALIZE
+    goal: "Return the answer in the output contract shape."
+    entry_conditions: ["the checklist and the risk note exist"]
+    exit_conditions: ["the answer has Findings by priority, patches and the manual test checklist"]
+    steps:
+      - id: write-output
+        when: "all other steps are done"
+        do: "Group findings under P0, P1 and P2; give for each what is wrong, why it matters and the exact fix; add patches and the checklist."
+        check: "the answer has the 3 priority groups, the patches and the manual test checklist"
+        needs: [note-regression-risk]
+        source: {file: SKILL.md, section: Output contract}
+findings:
+  - code: other
+    severity: medium
+    detail: "SKILL.md names checklist.md as the required artifact but never says whether the answer includes it, links it or copies it; the output contract only asks for a short manual test checklist."
+    target: SKILL.md
+  - code: near_duplicate
+    severity: low
+    detail: "Sections A-K of SKILL.md and the groups of checklist.md repeat each other nearly line by line, and the skill shares its structure with swiftui-accessibility-auditor and uikit-accessibility-auditor."
+    target: checklist.md
+  - code: untriggered_step
+    severity: low
+    detail: "Section G (Dynamic Type and font scaling) has no tools list and no output rule; the fix step has no trigger for it beyond general advice."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The Version section repeats the front matter version 1.4.0; the 2 values can drift apart."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits tables and outline views, reading and text surfaces, announcements and WWDC26 SDK readiness, which are deep branches of the body."
+    target: SKILL.md
