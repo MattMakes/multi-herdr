@@ -2,6 +2,7 @@ pub mod gaps;
 pub mod graph;
 pub mod loader;
 pub mod schema;
+pub mod search;
 pub mod validate;
 
 pub use gaps::{build_gap_report, GapEntry, GapKind, GapReport, TelemetrySummary};

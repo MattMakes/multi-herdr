@@ -1,5 +1,9 @@
 use std::path::{Path, PathBuf};
 
+use horch_core::roster::ProjectFacts;
+use horch_core::skill_graph::search::{
+    search, tokenize, SearchError, SearchRequest, SearchResponse, SkillHit,
+};
 use horch_core::skill_graph::{
     assemble, build_gap_report, check, CheckReport, GapKind, Inputs, LinkClass, LinkType, Severity,
     SkillsFrom, Strength, Targets, TeammatesFrom, TelemetrySummary,
@@ -659,4 +663,471 @@ fn the_bundled_catalog_and_builtin_roster_load() {
         .map(|p| format!("{}:{}: {}", p.file.display(), p.line, p.message))
         .collect::<Vec<_>>();
     assert!(report.problems.is_empty(), "{shown:#?}");
+}
+
+struct Logic<'a> {
+    id: &'a str,
+    intent: &'a str,
+    triggers: &'a [(&'a str, &'a str, u32)],
+    links: &'a [(&'a str, &'a str)],
+    step_when: Option<&'a str>,
+    topic: Option<&'a str>,
+}
+
+impl Logic<'_> {
+    fn yaml(&self) -> String {
+        let kind = if self.topic.is_some() {
+            "reference"
+        } else {
+            "procedure"
+        };
+        let mut out = format!(
+            "schema_version: 1\nskill: {}\nsource_digest: DIGEST\nkind: {kind}\nintent: {}\ntriggers:\n",
+            self.id, self.intent
+        );
+        for (phrase, when, depth) in self.triggers {
+            out.push_str(&format!(
+                "  - phrase: {phrase}\n    when: {when}\n    depth: {depth}\n    source: {{file: SKILL.md}}\n"
+            ));
+        }
+        if !self.links.is_empty() {
+            out.push_str("skill_links:\n");
+            for (kind, target) in self.links {
+                out.push_str(&format!(
+                    "  - type: {kind}\n    target: {target}\n    reason: fixture link\n"
+                ));
+            }
+        }
+        if let Some(when) = self.step_when {
+            out.push_str(&format!(
+                "scenes:\n  - id: act\n    type: ACT\n    goal: Act.\n    steps:\n      - id: act-step\n        when: {when}\n        do: act\n        check: done\n        source: {{file: SKILL.md}}\n"
+            ));
+        }
+        if let Some(topic) = self.topic {
+            out.push_str(&format!(
+                "topics:\n  - id: main\n    title: Main\n    triggers: [{topic}]\n    summary: The main topic.\n    source: {{file: SKILL.md}}\n"
+            ));
+        }
+        out
+    }
+}
+
+fn logic<'a>(id: &'a str, intent: &'a str) -> Logic<'a> {
+    Logic {
+        id,
+        intent,
+        triggers: &[],
+        links: &[],
+        step_when: None,
+        topic: None,
+    }
+}
+
+impl Fixture {
+    fn described(&self, name: &str, description: &str, logic: Option<&Logic>) {
+        let dir = self.skills.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("SKILL.md"),
+            format!("---\nname: {name}\ndescription: {description}\n---\n# {name}\n"),
+        )
+        .unwrap();
+        if let Some(logic) = logic {
+            self.write_logic(name, &logic.yaml());
+        }
+    }
+
+    fn corpus() -> Fixture {
+        let f = Fixture::new();
+        f.described(
+            "code-review",
+            "Review code changes for bugs and style.",
+            Some(&Logic {
+                triggers: &[("review a pull request", "a pull request is ready", 0)],
+                ..logic("code-review", "Find defects in a diff.")
+            }),
+        );
+        f.described(
+            "security-review",
+            "Review code for security problems.",
+            Some(&Logic {
+                triggers: &[
+                    ("security audit", "code handles secrets", 0),
+                    ("token leak in logs", "a log line prints a credential", 2),
+                ],
+                ..logic("security-review", "Find security defects.")
+            }),
+        );
+        f.described(
+            "audio-review",
+            "Review game audio.",
+            Some(&Logic {
+                triggers: &[
+                    ("sound pass", "a sound change lands", 0),
+                    (
+                        "loudness normalization",
+                        "the mix is too quiet or too loud",
+                        2,
+                    ),
+                ],
+                step_when: Some("a clip peaks above zero dbfs"),
+                ..logic("audio-review", "Check the sound of a game.")
+            }),
+        );
+        f.described(
+            "complexity-sweep",
+            "Reduce function complexity.",
+            Some(&Logic {
+                triggers: &[("cyclomatic score", "the analyzer flags a function", 0)],
+                links: &[("depends_on", "code-analysis")],
+                ..logic("complexity-sweep", "Split long functions.")
+            }),
+        );
+        f.described(
+            "code-analysis",
+            "Run the static analyzer and collect metrics.",
+            Some(&logic("code-analysis", "Measure the code.")),
+        );
+        f.described(
+            "godot-build",
+            "Build and export an engine project.",
+            Some(&Logic {
+                topic: Some("export preset"),
+                ..logic("godot-build", "Facts about builds.")
+            }),
+        );
+        f.described("hotfix-a", "Ship a hotfix.", None);
+        f.described(
+            "hotfix-b",
+            "Ship a hotfix.",
+            Some(&Logic {
+                links: &[("conflicts_with", "audio-review")],
+                ..logic("hotfix-b", "Ship it.")
+            }),
+        );
+        f.teammate("audio-dev", "skills: [audio-review]\n");
+        f.teammate(
+            "sec-dev",
+            "skills: [security-review]\navailable_skills: [code-review]\n",
+        );
+        f.teammate(
+            "godot-dev",
+            "skills: [code-review]\nskills_when:\n  \"*.godot\": [godot-build]\n",
+        );
+        f.teammate(
+            "unity-dev",
+            "skills: [code-review]\nskills_when:\n  \"*.unity\": [godot-build]\n",
+        );
+        f.teammate(
+            "sweeper",
+            "skills: [complexity-sweep, code-analysis, hotfix-a, hotfix-b]\n",
+        );
+        f
+    }
+
+    fn search(&self, request: &SearchRequest) -> SearchResponse {
+        search(&self.inputs(), request).unwrap()
+    }
+
+    fn query(&self, text: &str) -> SearchResponse {
+        self.search(&SearchRequest::new(text))
+    }
+}
+
+fn ids(response: &SearchResponse) -> Vec<&str> {
+    response.skills.iter().map(|h| h.id.as_str()).collect()
+}
+
+fn hit<'a>(response: &'a SearchResponse, id: &str) -> &'a SkillHit {
+    response
+        .skills
+        .iter()
+        .find(|h| h.id == id)
+        .unwrap_or_else(|| panic!("no hit {id} in {:?}", ids(response)))
+}
+
+fn in_top_3(response: &SearchResponse, id: &str) -> usize {
+    let at = ids(response).iter().position(|h| *h == id);
+    match at {
+        Some(at) if at < 3 => at,
+        _ => panic!("{id} not in the top 3 of {:?}", ids(response)),
+    }
+}
+
+#[test]
+fn search_tokenize_lowercases_keeps_hyphenated_ids_and_drops_stop_words() {
+    assert_eq!(
+        tokenize("Fix the Audio-Review, then TEST! -x- complexity-sweep"),
+        ["fix", "audio-review", "test", "x", "complexity-sweep"]
+    );
+    assert_eq!(tokenize("audio_review: a/b"), ["audio", "review", "b"]);
+    assert!(tokenize("the and of to a").is_empty());
+}
+
+#[test]
+fn search_weights_a_cue_by_the_inverse_count_of_skills_that_hold_it() {
+    let f = Fixture::corpus();
+    let response = f.query("review");
+    for id in ["code-review", "security-review", "audio-review"] {
+        let c = &hit(&response, id).components;
+        let weighted = c.lexical + c.specificity;
+        assert!(
+            (weighted - c.lexical / 3.0).abs() < 1e-9,
+            "{id}: {c:?}: 3 skills hold \"review\""
+        );
+    }
+}
+
+#[test]
+fn search_ranks_a_narrow_term_above_a_broad_one() {
+    let f = Fixture::corpus();
+    let response = f.query("review the loudness");
+    assert_eq!(ids(&response)[0], "audio-review", "{:?}", ids(&response));
+    let broad = hit(&response, "code-review");
+    assert!(broad.components.specificity < 0.0, "{broad:?}");
+    assert!(hit(&response, "audio-review").score > 2.0 * broad.score);
+}
+
+#[test]
+fn search_finds_a_deep_branch_trigger_and_names_it() {
+    let f = Fixture::corpus();
+    for query in ["loudness normalization", "the mix is too quiet"] {
+        let response = f.query(query);
+        let at = in_top_3(&response, "audio-review");
+        let reason = &response.skills[at].reason;
+        assert!(
+            reason.contains("loudness normalization") && reason.contains("depth 2"),
+            "{query}: {reason}"
+        );
+    }
+    let response = f.query("a token leak");
+    let at = in_top_3(&response, "security-review");
+    assert!(
+        response.skills[at].reason.contains("token leak in logs"),
+        "{}",
+        response.skills[at].reason
+    );
+}
+
+#[test]
+fn search_matches_step_when_topic_trigger_intent_and_id() {
+    let f = Fixture::corpus();
+    in_top_3(&f.query("peaks above zero dbfs"), "audio-review");
+    let topic = f.query("export preset");
+    let at = in_top_3(&topic, "godot-build");
+    assert!(
+        topic.skills[at].reason.contains("export preset"),
+        "{}",
+        topic.skills[at].reason
+    );
+    in_top_3(&f.query("split long functions"), "complexity-sweep");
+    in_top_3(&f.query("complexity sweep"), "complexity-sweep");
+}
+
+#[test]
+fn search_surfaces_a_prerequisite_through_depends_on() {
+    let f = Fixture::corpus();
+    let response = f.query("cyclomatic score");
+    assert_eq!(ids(&response)[0], "complexity-sweep");
+    let at = in_top_3(&response, "code-analysis");
+    let prereq = &response.skills[at];
+    assert!(prereq.components.graph > 0.0, "{prereq:?}");
+    assert!(
+        prereq.reason.contains("depends_on") && prereq.reason.contains("complexity-sweep"),
+        "{}",
+        prereq.reason
+    );
+}
+
+#[test]
+fn search_penalizes_a_conflicts_with_neighbour() {
+    let f = Fixture::corpus();
+    let response = f.query("hotfix loudness");
+    let a = hit(&response, "hotfix-a");
+    let b = hit(&response, "hotfix-b");
+    assert!(b.components.graph < 0.0, "{b:?}");
+    assert!(a.score > b.score, "{a:?} {b:?}");
+}
+
+fn chain() -> Fixture {
+    let f = Fixture::new();
+    f.described(
+        "hub",
+        "The zebra skill.",
+        Some(&Logic {
+            links: &[
+                ("specializes", "spec"),
+                ("composes_with", "comp"),
+                ("similar_to", "sim"),
+                ("depends_on", "prereq"),
+            ],
+            ..logic("hub", "Hub.")
+        }),
+    );
+    f.described(
+        "sim",
+        "Sim.",
+        Some(&Logic {
+            links: &[("similar_to", "far")],
+            ..logic("sim", "Sim.")
+        }),
+    );
+    f.described(
+        "far",
+        "Far.",
+        Some(&Logic {
+            links: &[("similar_to", "beyond")],
+            ..logic("far", "Far.")
+        }),
+    );
+    f.described(
+        "child",
+        "Child.",
+        Some(&Logic {
+            links: &[("depends_on", "hub")],
+            ..logic("child", "Child.")
+        }),
+    );
+    for id in ["spec", "comp", "prereq", "beyond", "lone"] {
+        f.described(id, &format!("The {id} skill."), None);
+    }
+    f.teammate(
+        "all",
+        "skills: [hub, sim, far, child, spec, comp, prereq, beyond, lone]\n",
+    );
+    f
+}
+
+#[test]
+fn search_propagates_2_hops_through_each_link_type() {
+    let f = chain();
+    let response = f.query("zebra");
+    assert_eq!(ids(&response)[0], "hub");
+    for id in ["spec", "comp", "sim", "prereq", "child", "far"] {
+        assert!(hit(&response, id).components.graph > 0.0, "{id}");
+    }
+    for (id, kind) in [
+        ("spec", "specializes"),
+        ("comp", "composes_with"),
+        ("sim", "similar_to"),
+    ] {
+        assert!(hit(&response, id).reason.contains(kind), "{id}");
+    }
+    let prereq = hit(&response, "prereq").score;
+    let child = hit(&response, "child").score;
+    assert!(prereq > child, "prerequisite {prereq} dependent {child}");
+    assert!(hit(&response, "sim").score > hit(&response, "far").score);
+    let missing: Vec<&str> = ids(&response)
+        .into_iter()
+        .filter(|id| ["beyond", "lone"].contains(id))
+        .collect();
+    assert!(missing.is_empty(), "3 hops or no link: {missing:?}");
+}
+
+#[test]
+fn search_persona_seeds_its_linked_skills_by_link_type() {
+    let f = Fixture::corpus();
+    let plain = f.query("review");
+    assert!(plain.skills.iter().all(|h| h.components.persona == 0.0));
+    let mut request = SearchRequest::new("review");
+    request.persona = Some("sec-dev".into());
+    let response = f.search(&request);
+    assert_eq!(ids(&response)[0], "security-review", "{:?}", ids(&response));
+    let expects = hit(&response, "security-review");
+    let may_use = hit(&response, "code-review");
+    assert!(
+        expects.components.persona > may_use.components.persona,
+        "{expects:?} {may_use:?}"
+    );
+    assert!(may_use.components.persona > 0.0);
+    assert!(expects.reason.contains("sec-dev"), "{}", expects.reason);
+    assert_eq!(hit(&response, "audio-review").components.persona, 0.0);
+}
+
+#[test]
+fn search_refuses_an_unknown_persona() {
+    let f = Fixture::corpus();
+    let mut request = SearchRequest::new("review");
+    request.persona = Some("nobody".into());
+    let err = search(&f.inputs(), &request).unwrap_err();
+    assert!(
+        matches!(&err, SearchError::UnknownPersona(name) if name == "nobody"),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn search_project_matches_file_glob_links() {
+    let f = Fixture::corpus();
+    let plain = f.query("build the project");
+    assert_eq!(hit(&plain, "godot-build").components.project, 0.0);
+    let mut request = SearchRequest::new("build the project");
+    request.project = Some(ProjectFacts::from_names(["main.godot", "src"]));
+    let response = f.search(&request);
+    let godot = hit(&response, "godot-build");
+    assert!(godot.components.project > 0.0, "{godot:?}");
+    assert!(godot.reason.contains("*.godot"), "{}", godot.reason);
+    assert!(godot.score > hit(&plain, "godot-build").score);
+    let teammates: Vec<&str> = response.teammates.iter().map(|t| t.name.as_str()).collect();
+    let at = |name: &str| teammates.iter().position(|t| *t == name).unwrap();
+    assert!(at("godot-dev") < at("unity-dev"), "{teammates:?}");
+}
+
+#[test]
+fn search_ranks_teammates_by_their_linked_skills() {
+    let f = Fixture::corpus();
+    let response = f.query("loudness normalization");
+    let top = &response.teammates[0];
+    assert_eq!(top.name, "audio-dev", "{:?}", response.teammates);
+    assert_eq!(top.node, "teammate:audio-dev");
+    assert!(top.reason.contains("audio-review"), "{}", top.reason);
+    let response = f.query("security audit");
+    let sec = response
+        .teammates
+        .iter()
+        .position(|t| t.name == "sec-dev")
+        .unwrap();
+    assert_eq!(sec, 0, "{:?}", response.teammates);
+}
+
+#[test]
+fn search_honours_the_limits_and_returns_nothing_for_no_match() {
+    let f = Fixture::corpus();
+    let mut request = SearchRequest::new("review");
+    assert_eq!((request.skill_limit, request.teammate_limit), (10, 5));
+    request.skill_limit = 2;
+    request.teammate_limit = 1;
+    let response = f.search(&request);
+    assert_eq!(response.skills.len(), 2);
+    assert_eq!(response.teammates.len(), 1);
+    let none = f.query("xylophone quasar");
+    assert!(none.skills.is_empty() && none.teammates.is_empty());
+}
+
+#[test]
+fn search_hits_carry_node_ids_reasons_and_components_that_sum_to_the_score() {
+    let f = Fixture::corpus();
+    let response = f.query("complexity sweep of a function");
+    assert!(response.skills.len() >= 2, "{:?}", ids(&response));
+    for h in &response.skills {
+        assert_eq!(h.node, format!("skill:{}", h.id));
+        assert!(!h.reason.is_empty(), "{h:?}");
+        let c = &h.components;
+        let sum = c.lexical + c.specificity + c.graph + c.persona + c.project;
+        assert!((sum - h.score).abs() < 1e-3, "{h:?}");
+    }
+}
+
+#[test]
+fn search_is_deterministic() {
+    let mut request = SearchRequest::new("review the loudness of a hotfix build");
+    request.persona = Some("godot-dev".into());
+    request.project = Some(ProjectFacts::from_names(["main.godot"]));
+    let response = Fixture::corpus().search(&request);
+    assert!(response.skills.len() >= 3 && !response.teammates.is_empty());
+    let first = serde_json::to_string(&response).unwrap();
+    for _ in 0..3 {
+        let again = serde_json::to_string(&Fixture::corpus().search(&request)).unwrap();
+        assert_eq!(first, again);
+    }
 }
