@@ -1,0 +1,210 @@
+schema_version: 1
+skill: addictive-game-design-review
+source_digest: "sha256:32831674d3ac773e0bfddedc2e981f471651287be370b5b8a12e1600c72c9b15"
+kind: procedure
+intent: >-
+  Review a built incremental, idle or upgrade-driven game without changing
+  it, and write 1 ranked report of findings. Each finding has a file and a
+  line, a change, a test and a cost. The worker maps the loop, builds the
+  timeline, runs checks R-1 to R-18, scores findings by impact x confidence
+  / cost, and lists what to keep. Deep branches cover the journey targets,
+  the 3 test variants, pattern selection, the evidence grades and the
+  coercion rule that ranks first.
+triggers:
+  - phrase: "review the gameplay of an incremental or idle game"
+    when: "a built game directory with upgrades is given and the task asks what to change"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "make players want one more upgrade"
+    when: "the task asks for a rebalance, redo, add, remove, automate or reveal"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "the game feels solved or stale"
+    when: "the player buys the obvious next thing and repeats"
+    depth: 1
+    source: {file: SKILL.md, section: Addictive game design review}
+  - phrase: "first minutes of the game and the journey targets"
+    when: "the task asks if the first action, purchase or automation comes in time"
+    depth: 2
+    source: {file: references/review-checks.md, section: 2. The journey targets}
+  - phrase: "grep the source for costs, caps, unlocks and randomness"
+    when: "the worker must find formulas, tables and unlock code in an unknown engine"
+    depth: 2
+    source: {file: references/review-checks.md, section: 1. What to read in the source}
+  - phrase: "pick a pattern such as slots, draft, bottleneck or automation"
+    when: "a fault is found and a fix pattern must be chosen"
+    depth: 2
+    source: {file: references/patterns.md, section: 5. Select a pattern for the game you review}
+  - phrase: "compare an ADD idea with a numbers-only control"
+    when: "a finding is an ADD or a large REDO"
+    depth: 2
+    source: {file: references/review-checks.md, section: 4. The 3 test variants}
+  - phrase: "evidence grade E or T for a claim"
+    when: "a finding cites research and needs a grade"
+    depth: 2
+    source: {file: references/evidence.md, section: 1. Evidence grades}
+  - phrase: "streaks, daily timers, punitive loss or false scarcity"
+    when: "the game holds the player by pressure, loss or deceit"
+    depth: 2
+    source: {file: references/evidence.md, section: "5. Risk, reward and coercion"}
+  - phrase: "report layout for a gameplay review"
+    when: "the worker writes the final report"
+    depth: 2
+    source: {file: references/report-template.md, section: Rules of the report}
+skill_links:
+  - type: composes_with
+    target: incremental-game-design
+    reason: "SKILL.md hands new numbers and proofs to incremental-game-design and uses its scan_godot.py for formulas."
+  - type: composes_with
+    target: game-juice
+    when: ["check R-16 finds feedback out of proportion"]
+    reason: "SKILL.md hands feedback and feel findings to the game-juice skill."
+  - type: similar_to
+    target: game-overhaul-brief
+    reason: "both turn a built game into a list of changes; game-overhaul-brief writes a brief, this skill ranks findings."
+  - type: similar_to
+    target: godot-gameplay-loops
+    reason: "both reason about a game loop; godot-gameplay-loops builds loops in Godot, this skill reviews a built one."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the game, the scope and the promise of the game."
+    entry_conditions: ["a game directory or src folders are named"]
+    exit_conditions: ["the engine, data files, play data and a 2 to 4 line pitch are known"]
+    steps:
+      - id: scope-input
+        when: "the task names a game directory, src folders, play data or a pitch"
+        do: "Find the engine, the entry scene, the data files and the code that reads them; read play data, a save or a simulator first; write the pitch in 2 to 4 lines and mark a guessed pitch as an assumption."
+        check: "the notes name the engine, the data files and the pitch"
+        source: {file: SKILL.md, section: 1. Find out what you were given}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Read the build and map the game."
+    entry_conditions: ["the scope is known"]
+    exit_conditions: ["the loop map, inventory, upgrade classes, production chain, decision list and timeline exist with file and line"]
+    steps:
+      - id: find-source-values
+        when: "the cost, cap, unlock, randomness or reset code is not yet located"
+        do: "Search with the words of references/review-checks.md section 1 and follow each value to its source; count things instead of writing 'most'."
+        check: "each formula has a file and a line"
+        needs: [scope-input]
+        source: {file: references/review-checks.md, section: 1. What to read in the source}
+      - id: use-scan-tools
+        when: "the incremental-game-design skill is in the skill list and the game is a Godot project"
+        do: "Run scripts/scan_godot.py of incremental-game-design and its timing scripts for the numbers of the map and the timeline."
+        check: "the scan output exists, or the notes mark each time as estimated"
+        needs: [scope-input]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 1. Find out what you were given}
+      - id: map-game
+        when: "the source values are found"
+        do: "Write the loop map, the inventory, the upgrade classes (number, behaviour, interaction, constraint, reveal), the production chain and the decision list."
+        check: "each loop stage has a row, and an empty stage is marked as a finding"
+        needs: [find-source-values]
+        source: {file: SKILL.md, section: 2. Map the game}
+      - id: build-timeline
+        when: "the map exists"
+        do: "Write when each event occurs for a new player and mark each time measured, simulated or estimated; compare with the journey targets and find the dead time."
+        check: "the timeline has a basis label for each time and lists each span of dead time"
+        needs: [map-game]
+        source: {file: SKILL.md, section: 3. Build the timeline}
+  - id: reason
+    type: REASON
+    goal: "Run the checks and decide the findings."
+    entry_conditions: ["the map and the timeline exist"]
+    exit_conditions: ["18 checks have a status and each finding has evidence and a test"]
+    steps:
+      - id: run-checks
+        when: "the map and the timeline exist"
+        do: "Run checks R-1 to R-18 of references/review-checks.md and give each 1 status: ok with evidence, finding, or not audited with the missing input."
+        check: "18 checks have a status, and no ok lacks evidence"
+        needs: [build-timeline]
+        source: {file: SKILL.md, section: 4. Run the checks}
+      - id: judge-coercion
+        when: "the game has a timer, streak, loss, near-miss or hidden scarcity"
+        do: "Test the system against the coercion table and write a REMOVE finding for each coercive loop."
+        check: "R-17 has a status, and each coercion finding is marked to rank first"
+        needs: [run-checks]
+        optional: true
+        source: {file: references/evidence.md, section: "5. Risk, reward and coercion"}
+      - id: write-findings
+        when: "a check has status finding"
+        do: "Write each finding with kind, evidence, fault, change, pattern and grade, test, cost, risk and owner; prefer the smallest change, add a REMOVE look, and delete a finding with no evidence or no test."
+        check: "each finding has all 8 fields and a kind from the 8 kinds"
+        needs: [run-checks]
+        source: {file: SKILL.md, section: 5. Write the findings}
+      - id: select-pattern
+        when: "a finding is an ADD or needs a fix pattern"
+        do: "Select 1 pattern by the fault and by the promise of the game; name the second pattern and why it waits."
+        check: "each ADD finding names 1 pattern and its smallest version"
+        needs: [write-findings]
+        optional: true
+        source: {file: references/patterns.md, section: 5. Select a pattern for the game you review}
+      - id: write-variants
+        when: "a finding is an ADD or a large REDO"
+        do: "State which of the 3 test variants the change is and describe variant A in 1 sentence; withdraw the finding if variant A gives the same result."
+        check: "each ADD and large REDO finding has a variant A sentence"
+        needs: [write-findings]
+        optional: true
+        source: {file: references/review-checks.md, section: 4. The 3 test variants}
+  - id: act
+    type: ACT
+    goal: "Rank the findings and write the report."
+    entry_conditions: ["the findings are written"]
+    exit_conditions: ["the report file exists"]
+    steps:
+      - id: rank
+        when: "the findings are written"
+        do: "Score each finding as impact (1 to 3) x confidence (1 to 3) / cost (S 1, M 2, L 3); rank a coercion REMOVE first; write do first, next, later, dependencies, and the 1 change to make if only 1 is possible."
+        check: "the plan lists the 3 highest scores under do first"
+        needs: [write-findings]
+        source: {file: SKILL.md, section: 6. Rank}
+      - id: write-report
+        when: "the findings are ranked"
+        do: "Write the report with references/report-template.md to the file the task names, or ai_docs/game-review/<game>/review.md, outside the engine asset tree; include the keep list."
+        check: "the report file exists with the 7 sections and a keep list"
+        needs: [rank]
+        source: {file: SKILL.md, section: 7. Write the report}
+  - id: verify
+    type: VERIFY
+    goal: "Check the report rules before the reply."
+    entry_conditions: ["the report file exists"]
+    exit_conditions: ["each claim has a file and a line or sits in section 7, and no game file changed"]
+    steps:
+      - id: check-report-rules
+        when: "the report file exists"
+        do: "Check each claim for a file and a line, each time for its basis label and each REBALANCE for a direction and a size class; confirm that no game file changed."
+        check: "git status shows no change outside the report file, and no claim lacks a file and a line or an assumption note"
+        needs: [write-report]
+        report_skip_reason: true
+        source: {file: references/report-template.md, section: Rules of the report}
+  - id: finalize
+    type: FINALIZE
+    goal: "Reply with the result."
+    entry_conditions: ["the report is checked"]
+    exit_conditions: ["the reply holds the path, verdict, do first list, not audited checks and assumptions"]
+    steps:
+      - id: reply
+        when: "the report is checked"
+        do: "Reply with the path, the verdict in 1 line, the do first list, each not audited check and the assumptions; hand new numbers to incremental-game-design and feedback findings to game-juice."
+        check: "the reply holds the 5 items"
+        needs: [check-report-rules]
+        source: {file: SKILL.md, section: 7. Write the report}
+findings:
+  - code: missing_verify
+    severity: low
+    detail: "SKILL.md has no verify step; the report rules in references/report-template.md (file and line for each claim, no game file changed) are not named in the workflow."
+    target: check-report-rules
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches: journey targets, test variants, pattern selection, evidence grades and the coercion rule that ranks first."
+    target: references/review-checks.md
+  - code: untriggered_step
+    severity: low
+    detail: "SKILL.md says to run scan_godot.py only when incremental-game-design is in the skill list; it gives no step for a non-Godot engine except to compute by hand."
+    target: use-scan-tools
+  - code: other
+    severity: low
+    detail: "SKILL.md names the seats game-design-incremental-specialist and game-design-juicer in Hand-offs, but the build seats of the engine are not named."
+    target: SKILL.md
