@@ -132,6 +132,8 @@ pub struct Teammate {
     pub compact_window: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compact_at: Option<u64>,
+    #[serde(default)]
+    pub creative: bool,
     #[serde(skip)]
     pub persona: String,
 }
@@ -185,6 +187,7 @@ impl Default for Teammate {
             harness_defaults: Vec::new(),
             compact_window: None,
             compact_at: None,
+            creative: false,
             persona: String::new(),
         }
     }
@@ -459,6 +462,7 @@ pub(crate) mod testing {
             }],
             compact_window: Some(if on { 100_000 } else { 200_000 }),
             compact_at: Some(if on { 80_000 } else { 160_000 }),
+            creative: on,
             persona: format!("{tag} persona"),
         }
     }
@@ -520,6 +524,7 @@ mod tests {
             harness_defaults,
             compact_window,
             compact_at,
+            creative,
             persona,
         } = &back;
         let default = Teammate::default();
@@ -579,6 +584,7 @@ mod tests {
             row!(harness_defaults),
             row!(compact_window),
             row!(compact_at),
+            row!(creative),
         ];
         let defaulted: Vec<&str> = rows.iter().filter(|r| !r.2).map(|r| r.0).collect();
         assert!(defaulted.is_empty(), "set to the default: {defaulted:?}");
@@ -586,5 +592,28 @@ mod tests {
         assert!(lost.is_empty(), "lost in the JSON round trip: {lost:?}");
         assert!(!sent.persona.is_empty());
         assert_eq!(persona, "", "the persona does not cross JSON");
+    }
+
+    const CREATIVE: [&str; 9] = [
+        "astra-creative",
+        "fable-creative",
+        "opus-creative",
+        "design-critic",
+        "design-director",
+        "designer",
+        "one-page-design",
+        "visual-prototyper",
+        "sonnet-sketch",
+    ];
+
+    #[test]
+    fn the_creative_teammates_are_flagged_and_the_others_are_not() {
+        let roster = crate::roster::Roster::builtin().unwrap();
+        for name in CREATIVE {
+            assert!(roster.get(name).unwrap().creative, "{name} is not creative");
+        }
+        for name in ["rust-developer", "backend-developer", "sonnet"] {
+            assert!(!roster.get(name).unwrap().creative, "{name} is creative");
+        }
     }
 }

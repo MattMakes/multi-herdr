@@ -3,6 +3,7 @@ name: astra-creative
 brief_description: "Creative council. fleet_write: project/.git writes + network; other paths sandboxed. plan: read-only."
 base: fleet-worker
 agent: codex
+creative: true
 phase: plan
 # A top-tier seat (TOP_TIER_SEATS): spawned by name only, never routed.
 model: astra

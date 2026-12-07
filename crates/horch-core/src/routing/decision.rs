@@ -78,6 +78,7 @@ pub fn merge(original: &Teammate, fallback: &Teammate) -> Teammate {
     m.operator_skills = original.operator_skills.clone();
     m.generic = original.generic;
     m.offered = original.offered;
+    m.creative = original.creative;
     m.first_instruction = original.first_instruction.clone();
     if fallback.agent == HarnessKind::Claude {
         m.system_prompt = original.system_prompt.clone();
@@ -708,6 +709,7 @@ mod bal_tables {
             harness_defaults,
             compact_window,
             compact_at,
+            creative,
             persona,
         } = &m;
         macro_rules! row {
@@ -768,6 +770,7 @@ mod bal_tables {
             row!(harness_defaults, Fallback),
             row!(compact_window, Fallback),
             row!(compact_at, Fallback),
+            row!(creative, Requested),
             row!(persona, Requested),
         ];
         let same: Vec<&str> = rows.iter().filter(|r| r.4).map(|r| r.0).collect();

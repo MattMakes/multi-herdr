@@ -3,6 +3,7 @@ name: visual-prototyper
 brief_description: "Visual prototypes. fleet_write: project/.git writes + network; other paths sandboxed. plan: read-only."
 base: fleet-worker
 agent: codex
+creative: true
 phase: implementation
 model: gpt-6.2-sol
 # When this model's usage pool cannot serve a spawn (horch route visual-prototyper).
