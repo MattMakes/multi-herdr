@@ -125,16 +125,19 @@ def _real_folder(k: Path, rel: str) -> bool:
     return path.is_dir() and not path.is_symlink() and os.path.realpath(path) == expected
 
 
-def read_tree(k: Path, rel: str) -> Tree:
-    tree = Tree(k / rel, rel + "/")
-    if not os.path.lexists(tree.root):
-        return tree
+def _fill(tree: Tree, k: Path, rel: str) -> None:
     if not _real_folder(k, rel):
         tree.problems[rel] = "the folder is a symlink or is not a real folder"
-        return tree
+        return
     tree.real = True
     for folder, dirs, names in os.walk(tree.root, followlinks=False):
         _walk_into(tree, folder, dirs, names)
+
+
+def read_tree(k: Path, rel: str) -> Tree:
+    tree = Tree(k / rel, rel + "/")
+    if os.path.lexists(tree.root):
+        _fill(tree, k, rel)
     return tree
 
 
@@ -236,27 +239,52 @@ def read_spec(t: Task, item: dict):
         return None
 
 
+def _handoff_problem(unit_id: str, item: dict, body: bytes | None) -> str | None:
+    if body is None:
+        return f"unit {unit_id} has no readable handed-off spec in K/handoff/"
+    if hashlib.sha256(body).hexdigest() != item.get("sha256"):
+        return f"the handed-off spec of unit {unit_id} changed after handoff"
+    return None
+
+
 def check_handoff(t: Task, unit: Unit, items: dict[str, dict]) -> Check:
     check = Check(HANDOFF)
-    item = items.get(unit.unit_id)
-    body = _spec_bytes(t, item) if item else None
-    if body is None:
-        check.fail(f"unit {unit.unit_id} has no readable handed-off spec in K/handoff/", fixable=False)
-    elif hashlib.sha256(body).hexdigest() != item.get("sha256"):
-        check.fail(f"the handed-off spec of unit {unit.unit_id} changed after handoff", fixable=False)
+    item = items.get(unit.unit_id) or {}
+    body = _spec_bytes(t, item)
+    problem = _handoff_problem(unit.unit_id, item, body)
+    if problem:
+        check.fail(problem, fixable=False)
     else:
         unit.spec = json.loads(body)
     return check
 
 
+def _bad_shape(unit: Unit, review) -> bool:
+    return not isinstance(review, dict) or bool(schema.validate(review, state.load_schema("unit-report")))
+
+
+def _other_unit(unit: Unit, review: dict) -> bool:
+    return review["role"] != "reviewer" or review["unit"] != unit.unit_id
+
+
+def _other_spec(unit: Unit, review: dict) -> bool:
+    return unit.spec is not None and review["spec_id"] != unit.spec.get("spec_id")
+
+
+def _not_passed(unit: Unit, review: dict) -> bool:
+    return review.get("verdict") != "pass"
+
+
+REVIEW_RULES = (
+    (_bad_shape, "K/units/<unit>/review.json is missing or fails unit-report.schema.json"),
+    (_other_unit, "review.json is not the reviewer report of this unit"),
+    (_other_spec, "review.json names another spec"),
+    (_not_passed, "the reviewer verdict is not pass"),
+)
+
+
 def _review_problem(unit: Unit, review) -> str | None:
-    if not isinstance(review, dict) or schema.validate(review, state.load_schema("unit-report")):
-        return "K/units/<unit>/review.json is missing or fails unit-report.schema.json"
-    if review["role"] != "reviewer" or review["unit"] != unit.unit_id:
-        return "review.json is not the reviewer report of this unit"
-    if unit.spec is not None and review["spec_id"] != unit.spec.get("spec_id"):
-        return "review.json names another spec"
-    return None if review.get("verdict") == "pass" else "the reviewer verdict is not pass"
+    return next((message for rule, message in REVIEW_RULES if rule(unit, review)), None)
 
 
 def required_items(spec: dict) -> list[str]:
@@ -280,10 +308,15 @@ def check_coverage(t: Task, unit: Unit) -> Check:
         check.fail(problem)
         return check
     unit.review = review
-    missing = [i for i in required_items(unit.spec or {}) if i not in _passed_items(review)]
-    for item in missing:
-        check.fail(f"no reviewer pass verdict for {item}")
+    _missing_verdicts(check, unit.spec or {}, review)
     return check
+
+
+def _missing_verdicts(check: Check, spec: dict, review: dict) -> None:
+    passed = _passed_items(review)
+    for item in required_items(spec):
+        if item not in passed:
+            check.fail(f"no reviewer pass verdict for {item}")
 
 
 def hidden_paths(t: Task) -> list[str]:
@@ -387,9 +420,8 @@ def _launch(ex: Exec, argv: list[str], tmp: str, log: Path) -> tuple[str, int | 
 
 
 def run_record(argv: list[str], outcome: tuple[str, int | None, str], kind: str | None, standin_on: bool) -> dict:
-    status, code, tail = outcome
-    return {"argv": [str(a)[:4096] for a in argv], "status": status, "exit_code": code,
-            "sandbox": kind, "standin": standin_on, "output_tail": tail[-TAIL:]}
+    return {"argv": [str(a)[:4096] for a in argv], "status": outcome[0], "exit_code": outcome[1],
+            "sandbox": kind, "standin": standin_on, "output_tail": outcome[2][-TAIL:]}
 
 
 def refused_runs(t: Task, unit: Unit, kind: str | None) -> list[dict]:
@@ -439,14 +471,32 @@ def _argvs(review: dict | None) -> list[list[str]]:
     return [v["argv"] for v in (review or {}).get("verification") or []]
 
 
-def _execution_blocker(unit: Unit, web: bool, bundle: dict | None) -> str | None:
-    if unit.review is None:
-        return "no valid reviewer report names a test command"
-    if not _argvs(unit.review):
-        return "the reviewer report records no test command"
-    if not unit.tree.real:
-        return "K/units/<unit>/out/ is missing or is not a real folder"
-    return "the web unit needs a valid K/standin/bundle.json" if web and bundle is None else None
+def _no_review(unit: Unit, need: tuple[bool, dict | None]) -> bool:
+    return unit.review is None
+
+
+def _no_command(unit: Unit, need: tuple[bool, dict | None]) -> bool:
+    return not _argvs(unit.review)
+
+
+def _no_folder(unit: Unit, need: tuple[bool, dict | None]) -> bool:
+    return not unit.tree.real
+
+
+def _no_standin(unit: Unit, need: tuple[bool, dict | None]) -> bool:
+    return need[0] and need[1] is None
+
+
+BLOCKERS = (
+    (_no_review, "no valid reviewer report names a test command"),
+    (_no_command, "the reviewer report records no test command"),
+    (_no_folder, "K/units/<unit>/out/ is missing or is not a real folder"),
+    (_no_standin, "the web unit needs a valid K/standin/bundle.json"),
+)
+
+
+def _execution_blocker(unit: Unit, need: tuple[bool, dict | None]) -> str | None:
+    return next((message for rule, message in BLOCKERS if rule(unit, need)), None)
 
 
 def _unverified(check: Check, note: str) -> Check:
@@ -471,13 +521,13 @@ def _no_sandbox(kind: str | None, web: bool, check: Check) -> Check | None:
     return None
 
 
-def _stop_early(t: Task, unit: Unit, kind: str | None, bundle: tuple[bool, dict | None]) -> Check | None:
+def _stop_early(t: Task, unit: Unit, kind: str | None, need: tuple[bool, dict | None]) -> Check | None:
     check = Check(EXECUTION, runs=[])
-    blocker = _execution_blocker(unit, *bundle)
+    blocker = _execution_blocker(unit, need)
     if blocker:
         check.fail(blocker)
         return check
-    return _refused(t, unit, kind, check) or _no_sandbox(kind, bundle[0], check)
+    return _refused(t, unit, kind, check) or _no_sandbox(kind, need[0], check)
 
 
 def _run_all(ex: Exec, unit: Unit) -> Check:
@@ -488,30 +538,45 @@ def _run_all(ex: Exec, unit: Unit) -> Check:
     return check
 
 
-def check_execution(t: Task, unit: Unit, kind: str | None, timeout: float) -> Check:
+def standin_need(t: Task, unit: Unit) -> tuple[bool, dict | None]:
     web = is_web(unit.spec)
-    bundle = load_standin(t) if web else None
-    stop = _stop_early(t, unit, kind, (web, bundle))
+    return web, load_standin(t) if web else None
+
+
+def check_execution(run: Run, unit: Unit) -> Check:
+    need = standin_need(run.t, unit)
+    stop = _stop_early(run.t, unit, run.sandbox_kind(), need)
     if stop:
         return stop
-    with standin_server(bundle) as port:
-        return _run_all(Exec(t, kind, unit.tree.root, timeout, port), unit)
+    with standin_server(need[1]) as port:
+        return _run_all(Exec(run.t, run.sandbox_kind(), unit.tree.root, run.timeout, port), unit)
 
 
 def _blocking(finding: dict) -> bool:
     return finding["class"] == "threat" or finding["malicious"] or finding["severity"] in BLOCKING_SEVERITIES
 
 
+def bump(counts: dict[str, int], key: str) -> None:
+    counts[key] = counts.get(key, 0) + 1
+
+
+def _security_entry(prefix: str, finding: dict) -> dict:
+    return fix_entry(prefix + finding["file"], (finding["line"], finding["line"]), "security-rule", finding["rule"])
+
+
+def _security_finding(check: Check, unit: Unit, prefix: str, finding: dict) -> None:
+    bump(check.counts, finding["severity"])
+    if _blocking(finding):
+        what = f"security rule {finding['rule']} ({finding['severity']})"
+        _place(check, unit, _security_entry(prefix, finding), what)
+
+
 def _scan(check: Check, unit: Unit, tree: Tree) -> None:
-    if not tree.root.is_dir() or tree.root.is_symlink():
+    if not tree.real:
         return
     result = app_triage.scan_app_tree(tree.root)
     for finding in result["findings"]:
-        check.counts[finding["severity"]] = check.counts.get(finding["severity"], 0) + 1
-        if _blocking(finding):
-            rel = tree.prefix + finding["file"]
-            entry = fix_entry(rel, (finding["line"], finding["line"]), "security-rule", finding["rule"])
-            _place(check, unit, entry, f"security rule {finding['rule']} ({finding['severity']})")
+        _security_finding(check, unit, tree.prefix, finding)
     for rel in result["unscanned"]:
         check.fail(f"{tree.prefix}{rel} is too large to scan")
 
@@ -524,7 +589,7 @@ def check_security(unit: Unit) -> Check:
 
 
 def _unchecked(check: Check, unit: Unit, rel: str, why: str) -> None:
-    check.counts[UNCHECKED[0]] = check.counts.get(UNCHECKED[0], 0) + 1
+    bump(check.counts, UNCHECKED[0])
     _place(check, unit, fix_entry(rel, (1, 1), *UNCHECKED), f"a file the check cannot read ({why})")
 
 
@@ -534,7 +599,7 @@ def _copied_tree(check: Check, unit: Unit, tree: Tree, index: copied_text.Index)
     for rel in tree.binary():
         _unchecked(check, unit, rel, "binary data")
     for f in index.check(tree.texts()):
-        check.counts[f.check_kind] = check.counts.get(f.check_kind, 0) + 1
+        bump(check.counts, f.check_kind)
         _place(check, unit, fix_entry(f.file, (f.start, f.end), f.check_kind, f.rule_id), f.check_kind)
 
 
@@ -603,16 +668,35 @@ def read_record(t: Task, unit: str) -> dict | None:
     return doc if doc["unit_id"] == unit else None
 
 
-def decide(checks: list[Check], done: int) -> tuple[str, int, list[str]]:
+Verdict = tuple[str, int, list[str]]
+
+
+def _terminal(checks: list[Check], done: int) -> Verdict | None:
     if any(c.status == FAIL and not c.fixable for c in checks):
         return FAILED, done, ["a check failed that no fix round can repair"]
-    if any(c.status == FAIL for c in checks):
-        if done >= MAX_FIX_ITERATIONS:
-            return FAILED, done, [f"the unit still fails after {MAX_FIX_ITERATIONS} fix iterations"]
-        return NEEDS_FIX, done + 1, [f"fix iteration {done + 1} of {MAX_FIX_ITERATIONS}"]
+    return None
+
+
+def _retry(checks: list[Check], done: int) -> Verdict | None:
+    if not any(c.status == FAIL for c in checks):
+        return None
+    if done >= MAX_FIX_ITERATIONS:
+        return FAILED, done, [f"the unit still fails after {MAX_FIX_ITERATIONS} fix iterations"]
+    return NEEDS_FIX, done + 1, [f"fix iteration {done + 1} of {MAX_FIX_ITERATIONS}"]
+
+
+def _not_run(checks: list[Check], done: int) -> Verdict | None:
     if any(c.status == NOT_RUN for c in checks):
         return UNVERIFIED, done, ["no OS sandbox ran the test commands"]
-    return PASSED, done, []
+    return None
+
+
+VERDICT_RULES = (_terminal, _retry, _not_run)
+
+
+def decide(checks: list[Check], done: int) -> Verdict:
+    found = (rule(checks, done) for rule in VERDICT_RULES)
+    return next((v for v in found if v), (PASSED, done, []))
 
 
 def reasons_of(checks: list[Check], extra: list[str]) -> list[str]:
@@ -620,20 +704,27 @@ def reasons_of(checks: list[Check], extra: list[str]) -> list[str]:
     return [line(r) for r in extra + found][:NOTES_SHOWN]
 
 
-def record(t: Task, unit: Unit, status: str, done: int, checks: list[Check], extra: list[str],
-           blocked_by: list[str] | None = None) -> dict:
+def file_rows(unit: Unit) -> list[dict]:
     digests = {**unit.tree.digests(), **unit.scaffold.digests()}
-    return {"unit_id": unit.unit_id, "status": status, "task_id": t.id, "verified": now(),
-            "files": [{"path": p, "sha256": d} for p, d in sorted(digests.items())],
-            "fix_iterations": done, "max_fix_iterations": MAX_FIX_ITERATIONS, "blocked_by": blocked_by or [],
-            "reasons": reasons_of(checks, extra), "checks": [c.doc() for c in checks]}
+    return [{"path": p, "sha256": d} for p, d in sorted(digests.items())]
+
+
+def record(t: Task, unit: Unit, verdict: Verdict, checks: list[Check], blocked_by: list[str] | None = None) -> dict:
+    return {"unit_id": unit.unit_id, "status": verdict[0], "task_id": t.id, "verified": now(),
+            "files": file_rows(unit), "fix_iterations": verdict[1], "max_fix_iterations": MAX_FIX_ITERATIONS,
+            "blocked_by": blocked_by or [], "reasons": reasons_of(checks, verdict[2]),
+            "checks": [c.doc() for c in checks]}
+
+
+def fix_list(checks: list[Check]) -> list[dict]:
+    entries = {json.dumps(e, sort_keys=True): e for c in checks for e in c.fixes}
+    return [entries[k] for k in sorted(entries)]
 
 
 def write_fixes(t: Task, unit: str, status: str, checks: list[Check]) -> None:
     path = t.k / "units" / unit / FIXES
-    entries = {json.dumps(e, sort_keys=True): e for c in checks for e in c.fixes}
-    if status == NEEDS_FIX and entries:
-        fixes = [entries[k] for k in sorted(entries)]
+    fixes = fix_list(checks) if status == NEEDS_FIX else []
+    if fixes:
         state.write_valid(path, {"unit": unit, "fixes": fixes}, "unit-fixes")
     elif path.is_file() and not path.is_symlink():
         path.unlink()
@@ -679,14 +770,17 @@ def evaluate(run: Run, unit: Unit, items: dict[str, dict]) -> list[Check]:
     checks.append(check_coverage(run.t, unit))
     checks.append(check_security(unit))
     checks.append(check_copied(unit, run.refs))
-    checks.append(check_execution(run.t, unit, run.sandbox_kind(), run.timeout))
+    checks.append(check_execution(run, unit))
     return checks
 
 
+def done_of(prior: dict | None) -> int:
+    return prior["fix_iterations"] if prior else 0
+
+
 def _blocked(run: Run, unit: Unit, upstream: list[str], prior: dict | None) -> dict:
-    done = prior["fix_iterations"] if prior else 0
     note = [f"blocked: upstream unit {', '.join(upstream)} failed GATE 2"]
-    return record(run.t, unit, BLOCKED, done, [], note, upstream)
+    return record(run.t, unit, (BLOCKED, done_of(prior), note), [], upstream)
 
 
 def _shape(unit: Unit) -> tuple:
@@ -705,13 +799,15 @@ def verify_unit(run: Run, unit_id: str, items: dict[str, dict]) -> dict:
         return prior
     unit = load_unit(run.t, unit_id)
     upstream = run.failed_upstream(unit_id)
-    if upstream:
-        return _blocked(run, unit, upstream, prior)
+    return _blocked(run, unit, upstream, prior) if upstream else _checked(run, unit, items, prior)
+
+
+def _checked(run: Run, unit: Unit, items: dict[str, dict], prior: dict | None) -> dict:
     checks = evaluate(run, unit, items)
     check_stable(run.t, unit, checks)
-    status, done, extra = decide(checks, prior["fix_iterations"] if prior else 0)
-    write_fixes(run.t, unit_id, status, checks)
-    return record(run.t, unit, status, done, checks, extra)
+    verdict = decide(checks, done_of(prior))
+    write_fixes(run.t, unit.unit_id, verdict[0], checks)
+    return record(run.t, unit, verdict, checks)
 
 
 def propagate(run: Run) -> None:
@@ -746,13 +842,17 @@ def choose(build: list[str], items: dict[str, dict], asked: list[str] | None) ->
 def verify(t: Task, asked: list[str] | None, limits: copied_text.Limits, timeout: float) -> dict[str, dict]:
     build = gate1.groups(gate1.require_gate1_approved(t))["build"]
     with task_lock(t):
-        items = package_items(t)
         run = Run(t, build, read_graph(t), References(t, limits), timeout)
-        for unit_id in choose(build, items, asked):
-            run.results[unit_id] = verify_unit(run, unit_id, items)
-            save(t, run.results[unit_id])
+        verify_chosen(run, asked)
         propagate(run)
     return run.results
+
+
+def verify_chosen(run: Run, asked: list[str] | None) -> None:
+    items = package_items(run.t)
+    for unit_id in choose(run.build, items, asked):
+        run.results[unit_id] = verify_unit(run, unit_id, items)
+        save(run.t, run.results[unit_id])
 
 
 def summary_counts(results: dict[str, dict]) -> dict[str, int]:

@@ -15,11 +15,15 @@ def _strings(value) -> list[str]:
     return [evidence.escape(v) for v in value if isinstance(v, str) and v] if isinstance(value, list) else []
 
 
+def _named(caps) -> list[dict]:
+    rows = [c for c in caps if isinstance(c, dict)] if isinstance(caps, list) else []
+    return [c for c in rows if isinstance(c.get("capability_id"), str)]
+
+
 def capability_unknowns(t: Task) -> tuple[dict[str, list[str]], list[str]]:
     doc = app_roles.read_doc(t.c / "capabilities.json", t.c)
     doc = doc if isinstance(doc, dict) else {}
-    caps = [c for c in doc.get("capabilities") or [] if isinstance(c, dict)]
-    per = {c["capability_id"]: _strings(c.get("unknowns")) for c in caps if isinstance(c.get("capability_id"), str)}
+    per = {c["capability_id"]: _strings(c.get("unknowns")) for c in _named(doc.get("capabilities"))}
     return per, _strings(doc.get("unknowns"))
 
 
