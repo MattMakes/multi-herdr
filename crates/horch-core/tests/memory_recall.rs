@@ -465,7 +465,11 @@ fn an_edited_or_deleted_cited_file_hides_the_memory_at_once() {
     assert_eq!(result.swept_stale.len(), 2);
     assert_rechecked(&fx, changed, RecheckReason::CitedFileChanged);
     assert_rechecked(&fx, missing, RecheckReason::CitedFileMissing);
-    assert_eq!(fx.store.list(&MemoryFilter::default()).unwrap().len(), 3);
+    let lessons = MemoryFilter {
+        kind: Some(MemoryKind::Lesson),
+        ..MemoryFilter::default()
+    };
+    assert_eq!(fx.store.list(&lessons).unwrap().len(), 3);
     assert!(fx.recall("git push retry").swept_stale.is_empty());
 }
 

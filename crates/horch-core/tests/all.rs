@@ -55,6 +55,9 @@ mod memory_lifecycle;
 #[path = "memory_recall.rs"]
 mod memory_recall;
 #[cfg(feature = "memory")]
+#[path = "memory_seed.rs"]
+mod memory_seed;
+#[cfg(feature = "memory")]
 #[path = "memory_store.rs"]
 mod memory_store;
 #[path = "messaging.rs"]

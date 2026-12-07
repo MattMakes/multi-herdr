@@ -9,7 +9,7 @@ use super::model::{
     MemoryLink, MemoryRecallRecord, MemoryRecord, MemoryRevision, MemoryStatus, PrincipleOrigin,
     ProposalInput, RecheckReason, BOOK_SEED_MARKER,
 };
-use super::{default_path, schema, validate};
+use super::{default_path, schema, seed, validate};
 use crate::clock::now_stamp;
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(30);
@@ -42,10 +42,14 @@ impl MemoryStore {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         schema::migrate(&mut conn).context("migrating the memory store schema")?;
-        Ok(MemoryStore {
+        let mut store = MemoryStore {
             conn,
             path: path.to_path_buf(),
-        })
+        };
+        store
+            .immediate(|tx| seed::sync_seeds(tx, &now_stamp()))
+            .context("loading the bundled seed principles")?;
+        Ok(store)
     }
 
     pub fn path(&self) -> &Path {
@@ -132,7 +136,7 @@ impl MemoryStore {
         validate::proposal(input)?;
         let citations = with_digests(&input.citations, repo_root)?;
         self.immediate(|tx| {
-            let id = insert_memory(tx, input)?;
+            let id = insert_memory(tx, input, MemoryStatus::Proposed)?;
             for citation in &citations {
                 insert_citation(tx, id, citation)?;
             }
@@ -345,7 +349,11 @@ fn origin(content: &MemoryContent) -> Option<PrincipleOrigin> {
     }
 }
 
-fn insert_memory(tx: &Transaction, input: &ProposalInput) -> Result<i64> {
+pub(super) fn insert_memory(
+    tx: &Transaction,
+    input: &ProposalInput,
+    status: MemoryStatus,
+) -> Result<i64> {
     let scope = &input.applies_when;
     let origin = origin(&input.content);
     let label = (origin == Some(PrincipleOrigin::BookSeed)).then_some(BOOK_SEED_MARKER);
@@ -358,7 +366,7 @@ fn insert_memory(tx: &Transaction, input: &ProposalInput) -> Result<i64> {
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?16)",
         params![
             input.content.kind().as_str(),
-            MemoryStatus::Proposed.as_str(),
+            status.as_str(),
             scope.project_key,
             serde_json::to_string(&scope.languages)?,
             serde_json::to_string(&scope.path_globs)?,
@@ -378,7 +386,7 @@ fn insert_memory(tx: &Transaction, input: &ProposalInput) -> Result<i64> {
     Ok(tx.last_insert_rowid())
 }
 
-fn insert_citation(tx: &Transaction, memory_id: i64, citation: &Citation) -> Result<()> {
+pub(super) fn insert_citation(tx: &Transaction, memory_id: i64, citation: &Citation) -> Result<()> {
     tx.execute(
         "INSERT INTO memory_citations (memory_id, kind, reference, cited_at, file_digest)
          VALUES (?1, ?2, ?3, ?4, ?5)",

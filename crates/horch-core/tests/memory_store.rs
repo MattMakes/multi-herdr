@@ -178,7 +178,11 @@ fn store_lives_under_the_state_root_and_schema_v1_is_idempotent() {
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
     assert_eq!(version, 1);
-    assert_eq!(store.list(&MemoryFilter::default()).unwrap().len(), 1);
+    let proposed = MemoryFilter {
+        status: Some(MemoryStatus::Proposed),
+        ..MemoryFilter::default()
+    };
+    assert_eq!(store.list(&proposed).unwrap().len(), 1);
 }
 
 #[test]
@@ -294,7 +298,11 @@ fn proposals_without_cause_or_with_bare_stubs_are_refused() {
     };
     assert!(validation(store.propose(&no_reason, dir.path())).contains("reason"));
 
-    assert!(store.list(&MemoryFilter::default()).unwrap().is_empty());
+    let proposed = MemoryFilter {
+        status: Some(MemoryStatus::Proposed),
+        ..MemoryFilter::default()
+    };
+    assert!(store.list(&proposed).unwrap().is_empty());
 }
 
 #[test]
@@ -439,7 +447,11 @@ fn record_recall_stores_run_task_worker_memory_and_pinned_time() {
     assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"));
 
     let store = MemoryStore::open(&db).unwrap();
-    let id = store.list(&MemoryFilter::default()).unwrap()[0].memory_id;
+    let proposed = MemoryFilter {
+        status: Some(MemoryStatus::Proposed),
+        ..MemoryFilter::default()
+    };
+    let id = store.list(&proposed).unwrap()[0].memory_id;
     let conn = rusqlite::Connection::open(&db).unwrap();
     let row: (String, String, String, i64, String, Option<String>) = conn
         .query_row(

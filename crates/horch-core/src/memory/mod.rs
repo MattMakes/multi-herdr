@@ -4,6 +4,7 @@ pub mod model;
 pub mod query;
 pub mod recall;
 pub mod schema;
+pub mod seed;
 pub mod staleness;
 pub mod store;
 mod validate;
