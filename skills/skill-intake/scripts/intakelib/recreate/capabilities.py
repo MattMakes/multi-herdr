@@ -63,15 +63,26 @@ def _behavior(rel: str, text: str | None, lang: str) -> str:
     return f"`{rel}` defines {shown}{more}."
 
 
-def _asset_slots(texts: list[str], assets: list[dict]) -> list[str]:
-    return sorted(a["slot_id"] for a in assets
-                  if any(PurePosixPath(a["path"]).name in t for t in texts))
+NO_TESTS = "No test file covers this capability, so its expected results are not confirmed."
+FIXED_UNKNOWNS = ("Static analysis only: no run of the outside app was observed.",
+                  "depends_on is empty: no import graph has run for this task.")
+COUNTED_UNKNOWNS = (
+    ("unread", "{} file(s) exceed the read cap, so the tree digest is omitted."),
+    ("skipped", "{} symlink(s) or special file(s) were skipped at acquisition."),
+    ("unknown_roles", "{} file(s) have no known role."),
+)
+NO_SOURCE = "No source file was found, so no capability is listed."
+ASSET_MANIFEST = "asset-manifest.json"
 
 
-def _unknowns(tests: list[str], unread: int) -> list[str]:
-    out = []
-    if not tests:
-        out.append("No test file covers this capability, so its expected results are not confirmed.")
+def _asset_slots(texts: list[str | None], assets: list[dict]) -> list[str]:
+    found = [t for t in texts if t]
+    return sorted(a["slot_id"] for a in assets if any(PurePosixPath(a["path"]).name in t for t in found))
+
+
+def _unknowns(tests: list[str], texts: list[str | None]) -> list[str]:
+    unread = texts.count(None)
+    out = [] if tests else [NO_TESTS]
     if unread:
         out.append(f"{unread} evidence file(s) exceed the read cap and are not analysed.")
     return out
@@ -85,54 +96,57 @@ def _criteria(title: str, tests: list[str]) -> list[str]:
     return out
 
 
+def _description(key: str, files: list[str], languages: dict) -> dict:
+    langs = ", ".join(sorted({languages[rel] for rel in files}))
+    return {"title": _title(key), "summary": f"The {key} module: {len(files)} source file(s) in {langs}."}
+
+
+def _analysis(files: list[str], texts: list[str | None], ctx: dict) -> dict:
+    behaviors = [_behavior(rel, text, ctx["languages"][rel]) for rel, text in zip(files, texts)]
+    return {"behaviors": behaviors, "asset_slots": _asset_slots(texts, ctx["assets"])}
+
+
 def capability(key: str, files: list[str], tests: list[str], ctx: dict) -> dict:
-    texts = {rel: acquire_app.read_text(ctx["root"] / rel, ctx["read_cap"]) for rel in files}
-    langs = sorted({ctx["languages"][rel] for rel in files})
-    title = _title(key)
+    texts = [acquire_app.read_text(ctx["root"] / rel, ctx["read_cap"]) for rel in files]
     return {
-        "capability_id": key,
-        "title": title,
-        "summary": f"The {key} module: {len(files)} source file(s) in {', '.join(langs)}.",
-        "behaviors": [_behavior(rel, texts[rel], ctx["languages"][rel]) for rel in files],
-        "acceptance_criteria": _criteria(title, tests),
-        "depends_on": [],
-        "evidence_files": sorted(files + tests),
-        "unknowns": _unknowns(tests, sum(1 for t in texts.values() if t is None)),
-        "asset_slots": _asset_slots([t for t in texts.values() if t], ctx["assets"]),
-        "decision": "pending",
+        "capability_id": key, **_description(key, files, ctx["languages"]), **_analysis(files, texts, ctx),
+        "acceptance_criteria": _criteria(_title(key), tests), "depends_on": [],
+        "evidence_files": sorted(files + tests), "unknowns": _unknowns(tests, texts), "decision": "pending",
     }
 
 
-def global_unknowns(inv: dict, sources: list[str]) -> list[str]:
-    out = ["Static analysis only: no run of the outside app was observed.",
-           "depends_on is empty: no import graph has run for this task."]
+def _unknown_counts(inv: dict) -> dict:
     cov = inv["coverage"]
-    if not cov["complete"]:
-        out.append(f"{len(cov['unread'])} file(s) exceed the read cap, so the tree digest is omitted.")
-    if cov["skipped"]:
-        out.append(f"{len(cov['skipped'])} symlink(s) or special file(s) were skipped at acquisition.")
-    unknown_roles = inv["roles"].get("unknown", 0)
-    if unknown_roles:
-        out.append(f"{unknown_roles} file(s) have no known role.")
-    if not sources:
-        out.append("No source file was found, so no capability is listed.")
-    return out
+    return {"unread": len(cov["unread"]), "skipped": len(cov["skipped"]),
+            "unknown_roles": inv["roles"].get("unknown", 0)}
+
+
+def global_unknowns(inv: dict, sources: list[str]) -> list[str]:
+    counts = _unknown_counts(inv)
+    out = [*FIXED_UNKNOWNS, *(text.format(counts[key]) for key, text in COUNTED_UNKNOWNS if counts[key])]
+    return out if sources else [*out, NO_SOURCE]
+
+
+def _paths(files: list[dict], wanted: str) -> list[str]:
+    return [f["path"] for f in files if f["role"] == wanted]
+
+
+def _target(inv: dict) -> dict:
+    return {"kind": "repo", "source": inv["source"], "tree_sha256": inv["tree_sha256"],
+            "primary_language": inv["primary_language"], "languages": inv["languages"]}
+
+
+def _capabilities(files: list[dict], ctx: dict) -> list[dict]:
+    tests = _paths(files, "test")
+    return [capability(key, members, tests_for(key, tests), ctx) for key, members in groups(_paths(files, "source")).items()]
 
 
 def build(task_id: str, root: Path, inv: dict, assets: dict, read_cap: int) -> dict:
-    files = inv["files"]
-    sources = [f["path"] for f in files if f["role"] == "source"]
-    tests = [f["path"] for f in files if f["role"] == "test"]
     ctx = {"root": root, "read_cap": read_cap, "assets": assets["assets"],
-           "languages": {f["path"]: f["language"] for f in files}}
-    caps = [capability(key, members, tests_for(key, tests), ctx) for key, members in groups(sources).items()]
+           "languages": {f["path"]: f["language"] for f in inv["files"]}}
     return {
-        "schema_version": SCHEMA_VERSION,
-        "task_id": task_id,
-        "target": {"kind": "repo", "source": inv["source"], "tree_sha256": inv["tree_sha256"],
-                   "primary_language": inv["primary_language"], "languages": inv["languages"]},
-        "licence": inv["licence"],
-        "asset_manifest": "asset-manifest.json",
-        "unknowns": global_unknowns(inv, sources),
-        "capabilities": caps,
+        "schema_version": SCHEMA_VERSION, "task_id": task_id, "target": _target(inv),
+        "licence": inv["licence"], "asset_manifest": ASSET_MANIFEST,
+        "unknowns": global_unknowns(inv, _paths(inv["files"], "source")),
+        "capabilities": _capabilities(inv["files"], ctx),
     }

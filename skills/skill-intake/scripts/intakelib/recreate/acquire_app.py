@@ -6,6 +6,7 @@ import re
 import shutil
 import tarfile
 from collections import Counter
+from operator import itemgetter
 from pathlib import Path, PurePosixPath
 
 from .. import acquire, evidence, index, licensing, supply
@@ -62,72 +63,113 @@ def scrub(text: str) -> str:
     return _URL_CREDENTIALS.sub(lambda m: m.group("scheme"), text)
 
 
-def parse(text: str, ref: str | None) -> acquire.Source:
+def _check_text(text: str) -> None:
     if not text or text != text.strip():
         raise BadSource("empty source or surrounding spaces")
+
+
+def parse(text: str, ref: str | None) -> acquire.Source:
+    _check_text(text)
     local = Path(os.path.expanduser(text))
     if local.exists():
-        if ref:
-            raise BadSource("--ref applies to a git URL only")
-        return _local(text, local)
-    if _URL_FORM.match(text) or _SCP_FORM.match(text):
-        return acquire.Source("git", scrub(text), url=text, ref=acquire._check_ref(ref) if ref else None)
-    raise BadSource(f"unknown source {evidence.escape(scrub(text))!r}")
+        return _local(text, local, ref)
+    return _git_source(text, ref)
 
 
-def _local(text: str, local: Path) -> acquire.Source:
+def _local_kind(local: Path) -> str:
     if local.is_dir():
-        return acquire.Source("local", text, path=local.resolve())
+        return "local"
     if local.is_file() and local.name.lower().endswith(ARCHIVE_SUFFIXES):
-        return acquire.Source("archive", text, path=local.resolve())
-    raise BadSource(f"{evidence.escape(text)!r} exists but is not a folder or a supported archive")
+        return "archive"
+    raise BadSource(f"{evidence.escape(str(local))!r} exists but is not a folder or a supported archive")
+
+
+def _local(text: str, local: Path, ref: str | None) -> acquire.Source:
+    if ref:
+        raise BadSource("--ref applies to a git URL only")
+    return acquire.Source(_local_kind(local), text, path=local.resolve())
+
+
+def _git_source(text: str, ref: str | None) -> acquire.Source:
+    if not (_URL_FORM.match(text) or _SCP_FORM.match(text)):
+        raise BadSource(f"unknown source {evidence.escape(scrub(text))!r}")
+    return acquire.Source("git", scrub(text), url=text, ref=acquire._check_ref(ref) if ref else None)
+
+
+CLONE_ARGS = ("clone", "--depth", "1", "--no-recurse-submodules", "--single-branch", "--quiet")
+
+
+def _commit_ref(ref: str | None) -> str | None:
+    return ref if ref and _SHA.match(ref) else None
+
+
+def _branch_args(ref: str | None) -> list[str]:
+    return ["--branch", ref] if ref and not _commit_ref(ref) else []
+
+
+def _pin(sha: str | None, cfg: list[str], dest: Path) -> None:
+    if sha is None:
+        return
+    acquire._git(["fetch", "--depth", "1", "--quiet", "origin", sha], cfg, cwd=dest)
+    acquire._git(["checkout", "--quiet", "--detach", sha], cfg, cwd=dest)
 
 
 def clone(src: acquire.Source, dest: Path) -> str:
     cfg = acquire._git_config(src.url.startswith("file://"))
-    sha = src.ref if src.ref and _SHA.match(src.ref) else None
-    args = ["clone", "--depth", "1", "--no-recurse-submodules", "--single-branch", "--quiet"]
-    if src.ref and not sha:
-        args += ["--branch", src.ref]
     try:
-        acquire._git([*args, "--", src.url, str(dest)], cfg)
-        if sha:
-            acquire._git(["fetch", "--depth", "1", "--quiet", "origin", sha], cfg, cwd=dest)
-            acquire._git(["checkout", "--quiet", "--detach", sha], cfg, cwd=dest)
+        acquire._git([*CLONE_ARGS, *_branch_args(src.ref), "--", src.url, str(dest)], cfg)
+        _pin(_commit_ref(src.ref), cfg, dest)
         return acquire._git(["rev-parse", "HEAD"], cfg, cwd=dest)
     except BadSource as e:
         raise BadSource(scrub(str(e))) from None
 
 
+def _fetch_git(src: acquire.Source, q: Path, staging: Path, caps: Caps) -> tuple[Skipped, str | None]:
+    commit = clone(src, staging)
+    q.mkdir()
+    return acquire.copy_tree(staging, q, caps, skip_git=True), commit
+
+
+def _fetch_local(src: acquire.Source, q: Path, staging: Path, caps: Caps) -> tuple[Skipped, str | None]:
+    q.mkdir()
+    return acquire.copy_tree(src.path, q, caps, skip_git=True), None
+
+
+def _fetch_archive(src: acquire.Source, q: Path, staging: Path, caps: Caps) -> tuple[Skipped, str | None]:
+    staging.mkdir()
+    extract_archive(src.path, staging, caps)
+    os.replace(staging, q)
+    return Skipped(), None
+
+
+FETCHERS = {"git": _fetch_git, "local": _fetch_local, "archive": _fetch_archive}
+
+
+def _remove_staging(staging: Path) -> None:
+    if staging.exists():
+        acquire.make_writable(staging)
+        shutil.rmtree(staging, ignore_errors=True)
+
+
 def fetch(src: acquire.Source, quarantine: Path, caps: Caps) -> tuple[Skipped, str | None]:
-    q = quarantine / "src"
     staging = quarantine / ".staging"
     try:
-        if src.kind == "git":
-            commit = clone(src, staging)
-            q.mkdir()
-            return acquire.copy_tree(staging, q, caps, skip_git=True), commit
-        if src.kind == "local":
-            q.mkdir()
-            return acquire.copy_tree(src.path, q, caps, skip_git=True), None
-        staging.mkdir()
-        extract_archive(src.path, staging, caps)
-        os.replace(staging, q)
-        return Skipped(), None
+        return FETCHERS[src.kind](src, quarantine / "src", staging, caps)
     finally:
-        if staging.exists():
-            acquire.make_writable(staging)
-            shutil.rmtree(staging, ignore_errors=True)
+        _remove_staging(staging)
 
 
 def extract_archive(archive: Path, dest: Path, caps: Caps) -> None:
     if archive.name.lower().endswith(".zip"):
         acquire.extract(archive, dest, caps)
-        return
+    else:
+        _extract_tar(archive, dest, caps)
+
+
+def _extract_tar(archive: Path, dest: Path, caps: Caps) -> None:
     try:
         with tarfile.open(archive, "r:*") as tf:
-            members = check_tar(tf, caps, archive.stat().st_size)
-            for member in members:
+            for member in check_tar(tf, caps, archive.stat().st_size):
                 _extract_member(tf, member, dest, caps)
     except (tarfile.TarError, EOFError, OSError) as e:
         raise Refused("ACQ-01", f"not a readable tar archive ({type(e).__name__})") from None
@@ -143,24 +185,31 @@ def _tar_name(member: tarfile.TarInfo) -> str:
     return "/".join(parts)
 
 
-def check_tar(tf: tarfile.TarFile, caps: Caps, archive_bytes: int) -> list[tarfile.TarInfo]:
-    budget = acquire._Budget(caps)
-    files, total = [], 0
-    for member in tf:
-        name = _tar_name(member)
-        if not (member.isreg() or member.isdir()):
-            raise Refused("ACQ-01", "a link or special-file entry", member.name)
-        if not name or member.isdir():
-            if name:
-                budget.path(name)
-            continue
-        total += member.size
-        if total > caps.total_bytes:
-            raise Refused("ACQ-01", f"uncompressed size over {caps.total_bytes} bytes")
-        budget.file(name, member.size)
-        files.append(member)
+def _admit_dir(name: str, budget) -> bool:
+    if name:
+        budget.path(name)
+    return False
+
+
+def _admit(member: tarfile.TarInfo, budget) -> bool:
+    name = _tar_name(member)
+    if not (member.isreg() or member.isdir()):
+        raise Refused("ACQ-01", "a link or special-file entry", member.name)
+    if member.isdir():
+        return _admit_dir(name, budget)
+    budget.file(name, member.size)
+    return True
+
+
+def _check_ratio(total: int, archive_bytes: int) -> None:
     if total > acquire.RATIO_MIN_SIZE and total > acquire.RATIO_LIMIT * max(archive_bytes, 1):
         raise Refused("ACQ-01", f"compression ratio over {acquire.RATIO_LIMIT}:1")
+
+
+def check_tar(tf: tarfile.TarFile, caps: Caps, archive_bytes: int) -> list[tarfile.TarInfo]:
+    budget = acquire._Budget(caps)
+    files = [member for member in tf if _admit(member, budget)]
+    _check_ratio(budget.bytes, archive_bytes)
     return files
 
 
@@ -295,31 +344,55 @@ def read_text(path: Path, limit: int) -> str | None:
     return data.decode("utf-8", errors="replace")
 
 
-def scan_tree(root: Path, skipped: Skipped, read_cap: int) -> dict:
-    files, unread, entries, prints = [], [], [], Fingerprints()
-    for kind, rel, path in walk(root):
+def file_entry(rel: str, path: Path, read_cap: int) -> dict:
+    size = path.stat().st_size
+    sha = acquire.sha256_file(path) if size <= read_cap else None
+    return {"path": rel, "bytes": size, "sha256": sha, "language": language(rel), "role": role(rel)}
+
+
+class TreeScan:
+    def __init__(self, read_cap: int) -> None:
+        self.read_cap = read_cap
+        self.dirs: list[str] = []
+        self.files: list[dict] = []
+        self.prints = Fingerprints()
+
+    def visit(self, kind: str, rel: str, path: Path) -> None:
         if kind == "d":
-            entries.append(("d", rel, ""))
-            continue
-        size = path.stat().st_size
-        sha = acquire.sha256_file(path) if size <= read_cap else None
-        if sha is None:
-            unread.append(rel)
-        else:
-            entries.append(("f", rel, sha))
-        item = {"path": rel, "bytes": size, "sha256": sha, "language": language(rel), "role": role(rel)}
-        files.append(item)
-        if sha is not None and item["role"] in FINGERPRINT_ROLES:
-            text = read_text(path, read_cap)
-            if text is not None:
-                prints.add(text)
-    entries += [_skipped_entry(*s) for s in skipped.items]
-    complete = not unread
+            self.dirs.append(rel)
+            return
+        item = file_entry(rel, path, self.read_cap)
+        self.files.append(item)
+        if item["sha256"] is not None and item["role"] in FINGERPRINT_ROLES:
+            self.fingerprint(path)
+
+    def fingerprint(self, path: Path) -> None:
+        text = read_text(path, self.read_cap)
+        if text is not None:
+            self.prints.add(text)
+
+    def unread(self) -> list[str]:
+        return sorted(f["path"] for f in self.files if f["sha256"] is None)
+
+    def digest_entries(self, skipped: Skipped) -> list[tuple[str, str, str]]:
+        return ([("d", rel, "") for rel in self.dirs] + [("f", f["path"], f["sha256"]) for f in self.files]
+                + [_skipped_entry(*s) for s in skipped.items])
+
+
+def coverage(unread: list[str], skipped: Skipped) -> dict:
+    return {"complete": not unread, "unread": unread,
+            "skipped": [{"rule": r, "path": evidence.escape(p)} for r, p, _ in skipped.items]}
+
+
+def scan_tree(root: Path, skipped: Skipped, read_cap: int) -> dict:
+    scan = TreeScan(read_cap)
+    for entry in walk(root):
+        scan.visit(*entry)
+    unread = scan.unread()
     return {
-        "files": sorted(files, key=lambda f: f["path"]), "fingerprints": prints.as_json(),
-        "tree_sha256": tree_digest(entries) if complete else None,
-        "coverage": {"complete": complete, "unread": unread,
-                     "skipped": [{"rule": r, "path": evidence.escape(p)} for r, p, _ in skipped.items]},
+        "files": sorted(scan.files, key=itemgetter("path")), "fingerprints": scan.prints.as_json(),
+        "tree_sha256": None if unread else tree_digest(scan.digest_entries(skipped)),
+        "coverage": coverage(unread, skipped),
     }
 
 
@@ -385,26 +458,28 @@ def dependencies(root: Path, files: list[dict], read_cap: int) -> list[dict]:
     return [{"manifest": m, "ecosystem": e, "name": n, "spec": s} for m, e, n, s in sorted(rows)]
 
 
-_COMPOSER_GEM_LICENCE = re.compile(r"""\.licen[cs]es?\s*=\s*\[?\s*['"]([^'"]{1,64})['"]""")
-_CSPROJ_LICENCE = re.compile(r"<PackageLicenseExpression>([^<]{1,64})</PackageLicenseExpression>")
-_POM_LICENCE = re.compile(r"<licenses>\s*<license>\s*<name>([^<]{1,200})</name>", re.S)
+LICENSING_MANIFESTS = ("package.json", "pyproject.toml", "Cargo.toml")
+DECLARED_LICENCE = (
+    (re.compile(r"^composer\.json$"), re.compile(r"\"license\"\s*:\s*\[?\s*\"([^\"]{1,64})\"")),
+    (re.compile(r"\.gemspec$"), re.compile(r"""\.licen[cs]es?\s*=\s*\[?\s*['"]([^'"]{1,64})['"]""")),
+    (re.compile(r"\.csproj$"), re.compile(r"<PackageLicenseExpression>([^<]{1,64})</PackageLicenseExpression>")),
+    (re.compile(r"^pom\.xml$"), re.compile(r"<licenses>\s*<license>\s*<name>([^<]{1,200})</name>", re.S)),
+)
+LICENCE_FLAGS = {"permissive": None, "copyleft": "copyleft", "none": "unknown-licence", "restrictive": "restrictive"}
+
+
+def _declared_value(name: str, text: str) -> str | None:
+    for file_name, pattern in DECLARED_LICENCE:
+        m = pattern.search(text) if file_name.search(name) else None
+        if m:
+            return m.group(1).strip()
+    return None
 
 
 def _manifest_licence(path: Path, text: str) -> str | None:
-    name = path.name
-    if name in ("package.json", "pyproject.toml", "Cargo.toml"):
+    if path.name in LICENSING_MANIFESTS:
         return licensing._manifest_licence(path)
-    if name == "composer.json":
-        m = re.search(r"\"license\"\s*:\s*\[?\s*\"([^\"]{1,64})\"", text)
-    elif name.endswith(".gemspec"):
-        m = _COMPOSER_GEM_LICENCE.search(text)
-    elif name.endswith(".csproj"):
-        m = _CSPROJ_LICENCE.search(text)
-    elif name == "pom.xml":
-        m = _POM_LICENCE.search(text)
-    else:
-        m = None
-    return m.group(1).strip() if m else None
+    return _declared_value(path.name, text)
 
 
 def _classify_declared(value: str) -> tuple[str, str]:
@@ -414,28 +489,45 @@ def _classify_declared(value: str) -> tuple[str, str]:
     return cls, evidence.escape(value)
 
 
-def _licence_rows(root: Path, files: list[dict], read_cap: int) -> list[dict]:
+def _licence_row(rel: str, cls: str, spdx: str | None) -> dict:
+    return {"path": rel, "class": cls, "spdx": spdx}
+
+
+def _file_licences(root: Path, files: list[dict], read_cap: int) -> dict:
+    texts = _manifest_texts(root, files, is_licence, read_cap)
+    return {rel: _licence_row(rel, *licensing.classify_text(text)) for rel, text in texts}
+
+
+def _declared_licences(root: Path, files: list[dict], read_cap: int) -> dict:
     rows = {}
-    for rel, text in _manifest_texts(root, files, is_licence, read_cap):
-        cls, spdx = licensing.classify_text(text)
-        rows[rel] = {"path": rel, "class": cls, "spdx": spdx}
     for rel, text in _manifest_texts(root, files, is_manifest, read_cap):
         value = _manifest_licence(root / rel, text)
         if value:
-            cls, spdx = _classify_declared(value)
-            rows[rel] = {"path": rel, "class": cls, "spdx": spdx}
+            rows[rel] = _licence_row(rel, *_classify_declared(value))
+    return rows
+
+
+def _licence_rows(root: Path, files: list[dict], read_cap: int) -> list[dict]:
+    rows = {**_file_licences(root, files, read_cap), **_declared_licences(root, files, read_cap)}
     return [rows[k] for k in sorted(rows)]
+
+
+def _notices(files: list[dict]) -> list[str]:
+    return sorted(f["path"] for f in files if f["role"] == "manifest" and is_notice(f["path"]))
+
+
+def _worst(rows: list[dict]) -> tuple[str, str | None]:
+    cls = max((r["class"] for r in rows), key=licensing.RANK.__getitem__)
+    return cls, next((r["spdx"] for r in rows if r["class"] == cls and r["spdx"]), None)
 
 
 def licence_report(root: Path, files: list[dict], read_cap: int) -> dict:
     rows = _licence_rows(root, files, read_cap)
-    notices = sorted(f["path"] for f in files if f["role"] == "manifest" and is_notice(f["path"]))
+    notices = _notices(files)
     if not rows:
         return {"class": "none", "spdx": None, "flag": "no-licence", "files": [], "notices": notices}
-    cls = max((r["class"] for r in rows), key=lambda c: licensing.RANK[c])
-    spdx = next((r["spdx"] for r in rows if r["class"] == cls and r["spdx"]), None)
-    flag = {"permissive": None, "copyleft": "copyleft", "none": "unknown-licence", "restrictive": "restrictive"}[cls]
-    return {"class": cls, "spdx": spdx, "flag": flag, "files": rows, "notices": notices}
+    cls, spdx = _worst(rows)
+    return {"class": cls, "spdx": spdx, "flag": LICENCE_FLAGS[cls], "files": rows, "notices": notices}
 
 
 def _image_size(path: Path, fmt: str) -> dict:
@@ -448,16 +540,17 @@ def _image_size(path: Path, fmt: str) -> dict:
     return {}
 
 
+def _constraints(root: Path, item: dict, kind: str) -> dict:
+    fmt = PurePosixPath(item["path"]).suffix.lower().lstrip(".")
+    readable = kind == "image" and item["sha256"] is not None
+    return {"format": fmt, **(_image_size(root / item["path"], fmt) if readable else {})}
+
+
+def _asset_entry(root: Path, item: dict) -> dict:
+    kind = asset_kind(item["path"])
+    return {"slot_id": f"{kind}/{item['path']}", "kind": kind, "path": item["path"], "bytes": item["bytes"],
+            "sha256": item["sha256"], "constraints": _constraints(root, item, kind)}
+
+
 def asset_manifest(root: Path, files: list[dict]) -> list[dict]:
-    out = []
-    for f in files:
-        kind = asset_kind(f["path"]) if f["role"] == "asset" else None
-        if kind is None:
-            continue
-        fmt = PurePosixPath(f["path"]).suffix.lower().lstrip(".")
-        constraints = {"format": fmt}
-        if kind == "image" and f["sha256"] is not None:
-            constraints.update(_image_size(root / f["path"], fmt))
-        out.append({"slot_id": f"{kind}/{f['path']}", "kind": kind, "path": f["path"], "bytes": f["bytes"],
-                    "sha256": f["sha256"], "constraints": constraints})
-    return out
+    return [_asset_entry(root, f) for f in files if f["role"] == "asset"]

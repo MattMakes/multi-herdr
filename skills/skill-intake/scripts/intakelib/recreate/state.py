@@ -36,18 +36,20 @@ def base_for(given: str | None) -> Path:
     return task.resolve(given)
 
 
+def _make_side(root: Path, subdirs: tuple[str, ...]) -> None:
+    root.parent.mkdir(parents=True, exist_ok=True)
+    root.mkdir(mode=0o700)
+    os.chmod(root, 0o700)
+    for sub in subdirs:
+        (root / sub).mkdir()
+
+
 def create(base: Path) -> Task:
     task.check_base(base)
-    manifest = {"task_id": task.new_id(), "skill": SKILL, "created": task.now(), "phase": "created"}
-    t = Task(base, manifest)
+    t = Task(base, {"task_id": task.new_id(), "skill": SKILL, "created": task.now(), "phase": "created"})
     for side, subdirs in SUBDIRS.items():
-        root = t.root(side)
-        root.parent.mkdir(parents=True, exist_ok=True)
-        root.mkdir(mode=0o700)
-        os.chmod(root, 0o700)
-        for sub in subdirs:
-            (root / sub).mkdir()
-    task.write_json(t.c / task.MANIFEST, manifest)
+        _make_side(t.root(side), subdirs)
+    task.write_json(t.c / task.MANIFEST, t.manifest)
     return t
 
 

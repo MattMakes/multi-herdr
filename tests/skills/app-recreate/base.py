@@ -49,6 +49,10 @@ def git_repo(root: Path, files: dict[str, str | bytes]) -> str:
     return git(root, "rev-parse", "HEAD")
 
 
+def scrubbed(key: str) -> bool:
+    return key.startswith(("SKILL_INTAKE_", "APP_RECREATE_")) or key.endswith("_API_KEY") or key in FLEET_ENV
+
+
 def load_schema(name: str) -> dict:
     return json.loads((APP_SKILL / "schemas" / f"{name}.schema.json").read_text(encoding="utf-8"))
 
@@ -62,15 +66,18 @@ class RecreateTestCase(unittest.TestCase):
         self.state = self.tmp / "state"
         self.home.mkdir()
         self.state.mkdir()
-        saved = dict(os.environ)
-        self.addCleanup(self._restore_env, saved)
-        for key in list(os.environ):
-            if key.startswith(("SKILL_INTAKE_", "APP_RECREATE_")) or key.endswith("_API_KEY") or key in FLEET_ENV:
-                del os.environ[key]
+        self._isolate_env()
+        self._enter_work_dir()
+
+    def _isolate_env(self) -> None:
+        self.addCleanup(self._restore_env, dict(os.environ))
+        for key in [k for k in os.environ if scrubbed(k)]:
+            del os.environ[key]
         os.environ["HOME"] = str(self.home)
         os.environ["XDG_STATE_HOME"] = str(self.state)
-        cwd = os.getcwd()
-        self.addCleanup(os.chdir, cwd)
+
+    def _enter_work_dir(self) -> None:
+        self.addCleanup(os.chdir, os.getcwd())
         work = self.tmp / "work"
         work.mkdir()
         os.chdir(work)

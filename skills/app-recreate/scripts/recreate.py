@@ -39,18 +39,22 @@ def parser() -> argparse.ArgumentParser:
     return p
 
 
-def main(argv: list[str] | None = None) -> int:
-    p = parser()
-    args = p.parse_args(argv)
-    if not getattr(args, "_run", None):
-        p.print_usage(sys.stderr)
-        print("recreate: error: give a command", file=sys.stderr)
-        return 2
+def dispatch(args: argparse.Namespace) -> int:
     try:
         return args._run(args)
     except TaskError as e:
         print(f"recreate: {e}", file=sys.stderr)
         return 2
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = parser()
+    args = p.parse_args(argv)
+    if getattr(args, "_run", None):
+        return dispatch(args)
+    p.print_usage(sys.stderr)
+    print("recreate: error: give a command", file=sys.stderr)
+    return 2
 
 
 if __name__ == "__main__":
