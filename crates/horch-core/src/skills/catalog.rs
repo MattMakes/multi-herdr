@@ -11,7 +11,8 @@ use horch_marketplace::{
 use serde::{Deserialize, Serialize};
 
 use super::{
-    BUNDLED_COPIED, BUNDLED_SKILL_DIGESTS, BUNDLED_SKILL_EXECUTABLES, BUNDLED_SKILL_FILES,
+    BUNDLED_COPIED, BUNDLED_SKILL_CONTENT_DIGESTS, BUNDLED_SKILL_DIGESTS,
+    BUNDLED_SKILL_EXECUTABLES, BUNDLED_SKILL_FILES,
 };
 use crate::digest::Digest;
 use crate::ids::SkillId;
@@ -52,6 +53,7 @@ pub struct CatalogEntry {
     pub version: SkillVersion,
     pub source: CatalogSource,
     pub digest: Digest,
+    pub content_digest: Digest,
     pub description: String,
     pub copied: Option<Copied>,
     pub skill_file_bytes: usize,
@@ -217,6 +219,9 @@ impl SkillCatalog {
                     .map(|m| m.len() as usize)
                     .unwrap_or(0);
             }
+            if let Ok(content) = content_digest_dir(&dir) {
+                entry.content_digest = content;
+            }
         }
         Ok(catalog)
     }
@@ -279,6 +284,7 @@ impl SkillCatalog {
                         resolved_commit: entry.resolved_commit.clone(),
                     },
                     digest,
+                    content_digest: digest,
                     description: String::new(),
                     copied: None,
                     skill_file_bytes: 0,
@@ -321,6 +327,8 @@ impl SkillCatalog {
                 .digest
                 .parse()
                 .with_context(|| format!("{who}: plugin skill '{name}' digest"))?;
+            let content_digest = content_digest_dir(&named.dir)
+                .with_context(|| format!("{who}: plugin skill '{name}' content digest"))?;
             let version = format!(
                 "{}+{}",
                 named.version.as_deref().unwrap_or("plugin"),
@@ -336,6 +344,7 @@ impl SkillCatalog {
                         dir: named.dir,
                     },
                     digest,
+                    content_digest,
                     description: named.description,
                     copied: None,
                     skill_file_bytes: named.skill_file_bytes,
@@ -487,6 +496,8 @@ fn load_operator_skill(
     let (bytes, meta) = read_operator_skill_md(who, operator, name, &skill_dir)?;
     bail_if_subagent(who, name, &bytes)?;
     let digest = operator_skill_digest(who, name, &skill_dir)?;
+    let content_digest = content_digest_dir(&skill_dir)
+        .with_context(|| format!("{who}: operator skill '{name}' content digest"))?;
     Ok(Some(CatalogEntry {
         id,
         version: SkillVersion(format!("operator+{}", digest.short12())),
@@ -494,6 +505,7 @@ fn load_operator_skill(
             dir: dir.to_path_buf(),
         },
         digest,
+        content_digest,
         description: meta.description,
         copied: None,
         skill_file_bytes: bytes.len(),
@@ -569,6 +581,10 @@ fn bundled_entry(
         .iter()
         .find_map(|&(n, d)| (n == name).then_some(Digest(d)))
         .with_context(|| format!("{path}: no build-time digest"))?;
+    let content_digest = BUNDLED_SKILL_CONTENT_DIGESTS
+        .iter()
+        .find_map(|&(n, d)| (n == name).then_some(Digest(d)))
+        .with_context(|| format!("{path}: no build-time content digest"))?;
     let id = SkillId::new(name).with_context(|| format!("{path}: skill id"))?;
     check_copied_present(name, copied.as_ref(), &files)?;
     Ok(CatalogEntry {
@@ -576,6 +592,7 @@ fn bundled_entry(
         version: SkillVersion(format!("bundled+{}", digest.short12())),
         source: CatalogSource::Bundled,
         digest,
+        content_digest,
         description: meta.description,
         copied,
         skill_file_bytes: bytes.len(),
@@ -662,7 +679,64 @@ fn valid_description(description: &str) -> bool {
     !description.trim().is_empty() && description.len() <= 1024
 }
 
-#[cfg(test)]
+pub fn is_graph_path(rel: &str) -> bool {
+    rel.starts_with("graph/")
+}
+
+pub fn content_digest_dir(dir: &Path) -> Result<Digest> {
+    let mut files = Vec::new();
+    collect_content(dir, "", &mut files)?;
+    let executable: Vec<&str> = files
+        .iter()
+        .filter(|(_, _, exec)| *exec)
+        .map(|(rel, _, _)| rel.as_str())
+        .collect();
+    let contents: Vec<(&str, &[u8])> = files
+        .iter()
+        .map(|(rel, bytes, _)| (rel.as_str(), bytes.as_slice()))
+        .collect();
+    Ok(tree_digest(&contents, &executable))
+}
+
+fn collect_content(dir: &Path, rel: &str, files: &mut Vec<(String, Vec<u8>, bool)>) -> Result<()> {
+    for item in std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
+        let item = item?;
+        let name = item.file_name().to_string_lossy().into_owned();
+        let child = format!("{rel}{name}");
+        let kind = item.file_type()?;
+        if name.starts_with('.') {
+            continue;
+        }
+        if kind.is_dir() {
+            let child = format!("{child}/");
+            if !is_graph_path(&child) {
+                collect_content(&item.path(), &child, files)?;
+            }
+        } else if kind.is_file() {
+            let path = item.path();
+            let bytes =
+                std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+            files.push((child, bytes, is_executable(&item.metadata()?)));
+        } else {
+            bail!("{} is not a regular file", item.path().display());
+        }
+    }
+    Ok(())
+}
+
+fn is_executable(meta: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        false
+    }
+}
+
 fn tree_digest(files: &[(&str, &[u8])], executable: &[&str]) -> Digest {
     use sha2::{Digest as _, Sha256};
     let mut lines: Vec<(&str, String, bool)> = files
@@ -707,6 +781,15 @@ mod tests {
             let executable = &catalog.entries[*name].executable;
             assert_eq!(tree_digest(&files, executable), Digest(*built), "{name}");
             assert_eq!(catalog.entries[*name].digest, Digest(*built), "{name}");
+            let content: Vec<(&str, &[u8])> = files
+                .into_iter()
+                .filter(|(rel, _)| !is_graph_path(rel))
+                .collect();
+            assert_eq!(
+                catalog.entries[*name].content_digest,
+                tree_digest(&content, executable),
+                "{name}"
+            );
         }
     }
 

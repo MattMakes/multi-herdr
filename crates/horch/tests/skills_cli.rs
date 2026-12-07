@@ -249,6 +249,7 @@ fn mkt_09_cli_list_show_json() {
     assert_eq!(
         keys(&show),
         [
+            "content_digest",
             "copied",
             "description",
             "digest",
@@ -258,6 +259,10 @@ fn mkt_09_cli_list_show_json() {
             "version"
         ]
     );
+    assert!(show["content_digest"]
+        .as_str()
+        .unwrap()
+        .starts_with("sha256:"));
     assert_eq!(show["id"], "tdd");
     assert_eq!(show["source"], "bundled");
     assert!(show["version"].as_str().unwrap().starts_with("bundled+"));

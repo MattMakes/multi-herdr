@@ -73,6 +73,20 @@ fn main() {
         writeln!(bundled, "    ({name:?}, {digest:?}),").unwrap();
     }
     bundled.push_str("];\n");
+    let content: Vec<(String, String)> = files
+        .iter()
+        .filter(|(relative, _)| {
+            relative
+                .split_once('/')
+                .is_none_or(|(_, rel)| !rel.starts_with("graph/"))
+        })
+        .cloned()
+        .collect();
+    bundled.push_str("pub(crate) static BUNDLED_SKILL_CONTENT_DIGESTS: &[(&str, [u8; 32])] = &[\n");
+    for (name, digest) in skill_digests(&content, &executable) {
+        writeln!(bundled, "    ({name:?}, {digest:?}),").unwrap();
+    }
+    bundled.push_str("];\n");
     let copied = skills.join("copied.json");
     println!("cargo:rerun-if-changed={}", copied.display());
     writeln!(

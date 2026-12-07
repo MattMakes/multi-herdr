@@ -108,6 +108,7 @@ fn show(ctx: &RuntimeContext, id: &str, json: bool) -> Result<()> {
         "version": entry.version.0,
         "source": entry.source_label(),
         "digest": entry.digest.to_string(),
+        "content_digest": entry.content_digest.to_string(),
         "description": entry.description,
         "copied": entry.copied,
         "install_path": path.as_deref().map(|p| p.display().to_string()),
@@ -125,6 +126,9 @@ fn print_text(entry: &CatalogEntry, path: Option<&Path>) {
     output::println(&format!("version:      {}", entry.version));
     output::println(&format!("source:       {}", entry.source_label()));
     output::println(&format!("digest:       {}", entry.digest));
+    if entry.content_digest != entry.digest {
+        output::println(&format!("content:      {}", entry.content_digest));
+    }
     output::println(&format!("description:  {}", printable(&entry.description)));
     if let Some(c) = &entry.copied {
         print_copied(c);
