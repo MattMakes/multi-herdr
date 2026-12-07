@@ -100,6 +100,7 @@ in `harness/capabilities.rs`.
 | `sessionscmd.rs` | `horch sessions`, `horch ledger legacy` (the old session-ledger plumbing) |
 | `mail.rs` | `horch mail courier` (hidden; delivers durable worker mail) |
 | `marketplacecmd.rs` | `horch marketplace` |
+| `memory/` | `horch memory session`, `propose`, `recall`, `list`, `review`, `recheck`, `retire`, `abstract`, `stats` (fleet memory over `horch_core::memory`) |
 | `messaging.rs` | `horch tell`, `inbox`, `peek`, `note`, `done` |
 | `mod.rs` | the module list and `load_roster` |
 | `mode.rs` | `horch mode` (switches a Codex pane between write and plan) |

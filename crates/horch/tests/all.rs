@@ -22,6 +22,8 @@ mod done_exit;
 mod fleet_compete_briefing;
 #[path = "ledger_cli.rs"]
 mod ledger_cli;
+#[path = "memory_cli.rs"]
+mod memory_cli;
 #[path = "quota_override_cli.rs"]
 mod quota_override_cli;
 #[path = "r_cli_cmds_ledger.rs"]

@@ -537,6 +537,13 @@ enum GridCommand {
         command: cmd::taskledger::LedgerCommand,
     },
 
+    /// Fleet memory: turn it on or off for the session, propose and recall
+    /// lessons, and review them at run close.
+    Memory {
+        #[command(subcommand)]
+        command: cmd::memory::MemoryCommand,
+    },
+
     /// Inspect the integrated skill catalog and estimated context cost.
     Skills {
         #[command(subcommand)]
@@ -746,6 +753,13 @@ fn main() -> std::process::ExitCode {
             ) =>
         {
             eprintln!("horch: {e}");
+            std::process::ExitCode::from(exit::REFUSED)
+        }
+        Err(e) if exit::memory_refusal(&e).is_some() => {
+            eprintln!("horch: {e:#}");
+            if let Some(hint) = exit::memory_refusal(&e).and_then(exit::memory_hint) {
+                eprintln!("horch: {hint}");
+            }
             std::process::ExitCode::from(exit::REFUSED)
         }
         Err(e) => {
@@ -1203,6 +1217,7 @@ impl GridCommand {
                 settle_ms,
             )),
             GridCommand::Ledger { command } => cmd::taskledger::run(ctx, command),
+            GridCommand::Memory { command } => done(cmd::memory::run(ctx, command)),
             GridCommand::Skills {
                 command,
                 phase,
