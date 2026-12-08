@@ -44,83 +44,123 @@ function balanceGateItems(gates) {
     asList((gates[key] || {})[sev]).map((msg) => [kind, "balance", String(msg), "", source, { anchor: "balance" }])));
 }
 
+function makeItem(kind, step, title, detail, source, extra = {}) {
+  return { kind, step, title: String(title || "").trim(), detail: String(detail || "").trim(), source, extra };
+}
+
+const artifactSource = (step, collection, id) => `${FOLDER[step]}/${step}.json  ${collection}[${id}]`;
+const optionLabel = (o) => `${o.id}: ${o.summary}`;
+const plural = (n) => (n === 1 ? "" : "s");
+
+function optionsDetail(options) {
+  const labels = options.map(optionLabel).filter(Boolean);
+  return labels.length ? `${options.length} option${plural(options.length)} on the table: ${labels.join(" / ")}` : "No options recorded.";
+}
+
+function decisionItem(row) {
+  const extra = { anchor: row.anchor, id: row.id, blocking: row.blocking, kind: row.kind, madeBy: row.madeBy };
+  return makeItem("decision", row.step, row.question || `Decision ${row.id}`, optionsDetail(row.options), artifactSource(row.step, "decisions", row.id), extra);
+}
+
+const isOpen = (row) => row.open;
+
+function decisionItems(workspace) {
+  return decisionRows(workspace).filter(isOpen).map(decisionItem);
+}
+
+const stepRecords = (steps, key) => (step) => (isDict(steps[step]) ? asList(steps[step][key]).map((record) => [step, record]) : []);
+
+function recordsOf(steps, key) {
+  return STEPS.flatMap(stepRecords(steps, key));
+}
+
+const isBlocking = ([, q]) => isDict(q) && q.blocking;
+
+const blockingItem = (index) => ([step, q]) => makeItem("blocking", step, q.text, "", artifactSource(step, "open_questions", q.id),
+  { owner: q.owner, anchor: artifactAnchor(index, step, "open_questions", q.id), id: q.id });
+
+function blockingItems(steps, index) {
+  return recordsOf(steps, "open_questions").filter(isBlocking).map(blockingItem(index));
+}
+
+function gateEntry(row) {
+  return Array.isArray(row) && row.length === 2 ? row : ["chain", String(row)];
+}
+
+function validateKind(kind, msg) {
+  return kind === "warning" && String(msg).startsWith("stale:") ? "stale" : kind;
+}
+
+function validateItem(kind, [step, msg]) {
+  const known = STEPS.includes(step);
+  return makeItem(validateKind(kind, msg), known ? step : null, String(msg), "", "ddd validate", { gateStep: step, anchor: known ? `step-${step}` : null });
+}
+
+const notBalanceRepeat = (seen) => ([step, msg]) => !(step === "balance" && seen.has(String(msg)));
+
+const validateItemsOf = (validate, seen) => ([sev, kind]) =>
+  asList(validate[sev]).map(gateEntry).filter(notBalanceRepeat(seen)).map(validateItem.bind(null, kind));
+
+function validateItems(gates) {
+  return GATE_SEVERITIES.flatMap(validateItemsOf(gates.validate || {}, balanceMessages(gates)));
+}
+
+const contractItem = (kind) => (msg) => makeItem(kind, "contracts", String(msg), "", "ddd contracts check", { anchor: "contracts" });
+const contractItemsOf = (contracts) => ([sev, kind]) => asList(contracts[sev]).map(contractItem(kind));
+
+function contractItems(gates) {
+  return GATE_SEVERITIES.flatMap(contractItemsOf(gates.contracts || {}));
+}
+
+const spreadItem = (args) => makeItem(...args);
+
+const isLowGuess = ([, a]) => isDict(a) && a.confidence === "low";
+
+const UNCHECKED_GUESS = "Overturn it here if it is wrong; every later step assumed it.";
+const guessDetail = (hit) => (hit ? `This one touches ${hit[0].toLowerCase()}, which is the expensive kind to get wrong.` : UNCHECKED_GUESS);
+
+function guessFields(index, step, a, hit) {
+  return makeItem("guess", step, a.text, guessDetail(hit), artifactSource(step, "assumptions", a.id),
+    { costly: !!hit, anchor: artifactAnchor(index, step, "assumptions", a.id), id: a.id });
+}
+
+const guessItem = (index) => ([step, a]) => guessFields(index, step, a, COSTLY.exec(String(a.text || "")));
+
+function guessItems(steps, index) {
+  return recordsOf(steps, "assumptions").filter(isLowGuess).map(guessItem(index));
+}
+
+const isNote = ([, n]) => isDict(n);
+const noteTargets = ([step, n]) => asList(n.for).map((target) => [step, n, target]);
+const isUntraced = (steps) => ([step, n, target]) => steps[target] && !noteTrace(step, String(n.id || ""), steps[target]);
+
+const noteItem = (index) => ([step, n, target]) => makeItem("note", target,
+  `Step ${STEP_NO[step]} (${step}) left a note for step ${STEP_NO[target]} (${target}), which never names it.`,
+  n.text, artifactSource(step, "notes_for_downstream", n.id),
+  { from: step, to: target, anchor: artifactAnchor(index, step, "notes_for_downstream", n.id), id: n.id });
+
+function noteItems(steps, index) {
+  return recordsOf(steps, "notes_for_downstream").filter(isNote).flatMap(noteTargets).filter(isUntraced(steps)).map(noteItem(index));
+}
+
+const severityRank = (item) => SEVERITY[item.kind] ?? 9;
+const costRank = (item) => (item.extra.costly ? 0 : 1);
+const stepRank = (item) => STEP_NO[item.step] || 0;
+
+function compareItems(x, y) {
+  return severityRank(x) - severityRank(y) || costRank(x) - costRank(y) || stepRank(x) - stepRank(y);
+}
+
 export function buildWorklist(workspace, gates) {
   const { steps, index } = workspace;
-  const items = [];
-  const add = (kind, step, title, detail, source, extra = {}) => {
-    items.push({ kind, step, title: String(title || "").trim(), detail: String(detail || "").trim(), source, extra });
-  };
-
-  for (const row of decisionRows(workspace)) {
-    if (!row.open) continue;
-    const opts = row.options.map((o) => `${o.id}: ${o.summary}`).filter(Boolean);
-    add("decision", row.step, row.question || `Decision ${row.id}`,
-      opts.length ? `${row.options.length} option${row.options.length === 1 ? "" : "s"} on the table: ${opts.join(" / ")}` : "No options recorded.",
-      `${FOLDER[row.step]}/${row.step}.json  decisions[${row.id}]`,
-      { anchor: row.anchor, id: row.id, blocking: row.blocking, kind: row.kind, madeBy: row.madeBy });
-  }
-
-  for (const s of STEPS) {
-    const d = steps[s];
-    if (!isDict(d)) continue;
-    for (const q of asList(d.open_questions)) {
-      if (isDict(q) && q.blocking) {
-        add("blocking", s, q.text, "", `${FOLDER[s]}/${s}.json  open_questions[${q.id}]`,
-          { owner: q.owner, anchor: artifactAnchor(index, s, "open_questions", q.id), id: q.id });
-      }
-    }
-  }
-
-  const v = gates.validate || {};
-  const balanceSeen = balanceMessages(gates);
-  for (const [sev, kind] of [["errors", "error"], ["warnings", "warning"]]) {
-    for (const row of asList(v[sev])) {
-      const [step, msg] = Array.isArray(row) && row.length === 2 ? row : ["chain", String(row)];
-      if (step === "balance" && balanceSeen.has(String(msg))) continue;
-      const k = kind === "warning" && String(msg).startsWith("stale:") ? "stale" : kind;
-      add(k, STEPS.includes(step) ? step : null, String(msg), "", "ddd validate", { gateStep: step, anchor: STEPS.includes(step) ? `step-${step}` : null });
-    }
-  }
-  const c = gates.contracts || {};
-  for (const [sev, kind] of [["errors", "error"], ["warnings", "warning"]]) {
-    for (const msg of asList(c[sev])) add(kind, "contracts", String(msg), "", "ddd contracts check", { anchor: "contracts" });
-  }
-  for (const item of balanceGateItems(gates)) add(...item);
-
-  for (const s of STEPS) {
-    const d = steps[s];
-    if (!isDict(d)) continue;
-    for (const a of asList(d.assumptions)) {
-      if (!isDict(a) || a.confidence !== "low") continue;
-      const hit = COSTLY.exec(String(a.text || ""));
-      add("guess", s, a.text,
-        hit ? `This one touches ${hit[0].toLowerCase()}, which is the expensive kind to get wrong.` : "Overturn it here if it is wrong; every later step assumed it.",
-        `${FOLDER[s]}/${s}.json  assumptions[${a.id}]`,
-        { costly: !!hit, anchor: artifactAnchor(index, s, "assumptions", a.id), id: a.id });
-    }
-  }
-
-  for (const s of STEPS) {
-    const d = steps[s];
-    if (!isDict(d)) continue;
-    for (const n of asList(d.notes_for_downstream)) {
-      if (!isDict(n)) continue;
-      for (const tgt of asList(n.for)) {
-        if (steps[tgt] && !noteTrace(s, String(n.id || ""), steps[tgt])) {
-          add("note", tgt,
-            `Step ${STEP_NO[s]} (${s}) left a note for step ${STEP_NO[tgt]} (${tgt}), which never names it.`,
-            n.text, `${FOLDER[s]}/${s}.json  notes_for_downstream[${n.id}]`,
-            { from: s, to: tgt, anchor: artifactAnchor(index, s, "notes_for_downstream", n.id), id: n.id });
-        }
-      }
-    }
-  }
-
-  items.forEach((it, i) => { it._i = i; });
-  items.sort((x, y) => (SEVERITY[x.kind] ?? 9) - (SEVERITY[y.kind] ?? 9)
-    || (x.extra.costly ? 0 : 1) - (y.extra.costly ? 0 : 1)
-    || (STEP_NO[x.step] || 0) - (STEP_NO[y.step] || 0)
-    || x._i - y._i);
-  items.forEach((it) => { delete it._i; });
-  return items;
+  const items = [
+    ...decisionItems(workspace),
+    ...blockingItems(steps, index),
+    ...validateItems(gates),
+    ...contractItems(gates),
+    ...balanceGateItems(gates).map(spreadItem),
+    ...guessItems(steps, index),
+    ...noteItems(steps, index),
+  ];
+  return items.sort(compareItems);
 }
