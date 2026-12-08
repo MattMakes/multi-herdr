@@ -38,6 +38,12 @@ CHROME_ENV = "APP_RECREATE_CHROME"
 REFUSED_METHODS = frozenset({"Browser.close", "Browser.crash", "Browser.crashGpuProcess"})
 TAB_REFUSED_PREFIXES = ("Target.", "Browser.", "Fetch.", "Input.")
 DOCUMENT_REQUESTS = {"urlPattern": "*", "requestStage": "Request", "resourceType": "Document"}
+TAB_DOMAINS = (
+    ("Fetch.enable", {"patterns": [DOCUMENT_REQUESTS]}),
+    ("Page.enable", None),
+    ("Page.setLifecycleEventsEnabled", {"enabled": True}),
+    ("Network.enable", None),
+)
 CALLER_CODES = frozenset({"endpoint_refused", "origin_refused", "refused", "usage"})
 HOST_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789.-")
 SCHEME_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-.")
@@ -45,6 +51,8 @@ DEFAULT_PORTS = {"http": 80, "https": 443}
 MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 LINUX_CHROMES = ("google-chrome", "google-chrome-stable")
 SYSTEM_PATH = "/bin:/usr/bin"
+PS_FIELDS = ("-ww", "-o", "lstart=", "-o", "command=", "-p")
+PS_ENV = {"LC_ALL": "C", "PATH": SYSTEM_PATH}
 CHROME_FLAGS = (
     "--window-size=1024,768",
     "--no-first-run",
@@ -430,17 +438,20 @@ def _client_frame(opcode: int, payload: bytes) -> bytes:
     return head + key + _mask(payload, key)
 
 
+def _is_utf8(data: bytes) -> bool:
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
 def _valid_close(payload: bytes) -> bool:
     if not payload:
         return True
     code = int.from_bytes(payload[:2], "big")
-    if len(payload) < 2 or not (code in CLOSE_CODES or 3000 <= code <= 4999):
-        return False
-    try:
-        payload[2:].decode("utf-8")
-    except UnicodeDecodeError:
-        return False
-    return True
+    known = len(payload) >= 2 and (code in CLOSE_CODES or 3000 <= code <= 4999)
+    return known and _is_utf8(payload[2:])
 
 
 class _Message:
@@ -590,8 +601,10 @@ def _utf8(data: bytes) -> str:
 
 
 class _Waiter:
-    def __init__(self, method: str):
+    def __init__(self, method: str, wait: float):
         self.method = method
+        self.wait = wait
+        self.deadline = time.monotonic() + wait
         self.event = threading.Event()
         self.result: dict | None = None
         self.error: CdpError | None = None
@@ -635,16 +648,18 @@ class Subscription:
     def get(self, timeout: float) -> dict:
         deadline = time.monotonic() + timeout
         with self._cond:
-            while not self._events:
-                if self._error is not None:
-                    raise self._error.copy()
-                left = deadline - time.monotonic()
-                if left <= 0:
-                    raise CdpError("timeout", "no event arrived in time")
-                self._cond.wait(left)
+            self._wait_for_event(deadline)
             event, size = self._events.popleft()
             self.size -= size
             return event
+
+    def _wait_for_event(self, deadline: float) -> None:
+        while not self._events:
+            if self._error is not None:
+                raise self._error.copy()
+            left = deadline - time.monotonic()
+            _refuse(left <= 0, "timeout", "no event arrived in time")
+            self._cond.wait(left)
 
     def drain(self) -> list[dict]:
         with self._cond:
@@ -674,12 +689,10 @@ class Connection:
 
     def send(self, method: str, params: dict | None = None, session_id: str | None = None, timeout: float | None = None) -> dict:
         _refuse(method in REFUSED_METHODS, "refused", f"{method} would end the shared Chrome for every worker")
-        wait = self._timeout if timeout is None else check_timeout(timeout)
-        deadline = time.monotonic() + wait
-        waiter = _Waiter(method)
+        waiter = _Waiter(method, self._timeout if timeout is None else check_timeout(timeout))
         cid = self._register(waiter)
-        self._write(_command(cid, method, params, session_id), deadline)
-        return self._await(cid, waiter, deadline, wait)
+        self._write(_command(cid, method, params, session_id), waiter.deadline)
+        return self._await(cid, waiter)
 
     def post(self, method: str, params: dict, session_id: str | None = None) -> None:
         cid = self._register(None)
@@ -701,12 +714,12 @@ class Connection:
         except OSError as e:
             self._fail(CdpError("closed", f"the WebSocket write failed: {e}"))
 
-    def _await(self, cid: int, waiter: _Waiter, deadline: float, wait: float) -> dict:
-        if not waiter.event.wait(max(0.0, deadline - time.monotonic())):
+    def _await(self, cid: int, waiter: _Waiter) -> dict:
+        if not waiter.event.wait(max(0.0, waiter.deadline - time.monotonic())):
             with self._lock:
                 mine = self._pending.pop(cid, None) is waiter
             if mine:
-                raise CdpError("timeout", f"{waiter.method} got no reply in {wait:g} s")
+                raise CdpError("timeout", f"{waiter.method} got no reply in {waiter.wait:g} s")
             waiter.event.wait()
         if waiter.error is not None:
             raise waiter.error.copy()
@@ -796,9 +809,13 @@ def _reply(method: str, message: dict) -> tuple[dict | None, CdpError | None]:
         return None, CdpError("protocol", f"{method}: the reply needs exactly 1 result or error")
     if "error" in message:
         return None, _remote_error(method, message["error"])
-    if not isinstance(message["result"], dict):
-        return None, CdpError("protocol", f"{method}: the result is not an object")
-    return message["result"], None
+    return _result(method, message["result"])
+
+
+def _result(method: str, result: object) -> tuple[dict | None, CdpError | None]:
+    if isinstance(result, dict):
+        return result, None
+    return None, CdpError("protocol", f"{method}: the result is not an object")
 
 
 def connect(ws_url: str, timeout: float = DEFAULT_TIMEOUT) -> Connection:
@@ -836,6 +853,38 @@ class _LoadChain:
             self.loader = frame.get("loaderId")
 
 
+def _sent_request(event: dict) -> dict | None:
+    if event.get("method") != "Network.requestWillBeSent":
+        return None
+    return _dict(_dict(event.get("params")).get("request"))
+
+
+def _request_row(request: dict, url: str) -> dict:
+    return {"method": str(request.get("method", ""))[:16], "url": strip_userinfo(url)}
+
+
+class _Recording:
+    def __init__(self):
+        self.requests: list[dict] = []
+        self.excluded = 0
+        self.overflow = 0
+        self.blocked = 0
+        self.closed_pages: set[str] = set()
+
+    def add(self, allowlist: Allowlist, request: dict) -> None:
+        url = request.get("url")
+        if not allowlist.allows(url):
+            self.excluded += 1
+        elif len(self.requests) >= MAX_REQUESTS:
+            self.overflow += 1
+        else:
+            self.requests.append(_request_row(request, url))
+
+    def report(self, queue_dropped: int) -> dict:
+        return {"requests": list(self.requests), "excluded": self.excluded, "dropped": queue_dropped + self.overflow,
+                "closed_pages": len(self.closed_pages)}
+
+
 class Tab:
     def __init__(self, conn: Connection, allowlist: Allowlist, timeout: float):
         self._conn = conn
@@ -846,11 +895,7 @@ class Tab:
         self.session_id: str | None = None
         self.disposed = False
         self._events: Subscription | None = None
-        self._requests: list[dict] = []
-        self._excluded = 0
-        self._overflow = 0
-        self._blocked = 0
-        self._closed_pages: set[str] = set()
+        self._record = _Recording()
         self._closed = False
 
     def __enter__(self) -> "Tab":
@@ -860,26 +905,30 @@ class Tab:
         self.close()
 
     def _open(self) -> None:
+        self._create_target()
+        self._conn.subscribe(None, handler=self._watch_pages)
+        self._conn.send("Target.setDiscoverTargets", {"discover": True})
+        self._attach()
+        for method, params in TAB_DOMAINS:
+            self._session(method, params)
+
+    def _create_target(self) -> None:
         reply = self._conn.send("Target.createBrowserContext", {"disposeOnDetach": True})
         self.context_id = _field(reply, "browserContextId")
         reply = self._conn.send("Target.createTarget", {"url": "about:blank", "browserContextId": self.context_id})
         self.target_id = _field(reply, "targetId")
-        self._conn.subscribe(None, handler=self._watch_pages)
-        self._conn.send("Target.setDiscoverTargets", {"discover": True})
+
+    def _attach(self) -> None:
         reply = self._conn.send("Target.attachToTarget", {"targetId": self.target_id, "flatten": True})
         self.session_id = _field(reply, "sessionId")
         self._events = self._conn.subscribe(self.session_id, handler=self._hold)
-        self._session("Fetch.enable", {"patterns": [DOCUMENT_REQUESTS]})
-        self._session("Page.enable")
-        self._session("Page.setLifecycleEventsEnabled", {"enabled": True})
-        self._session("Network.enable")
 
     def _watch_pages(self, event: dict) -> bool:
         info = _dict(_dict(event.get("params")).get("targetInfo"))
         target = info.get("targetId")
         mine = info.get("browserContextId") == self.context_id and info.get("type") == "page"
-        if mine and isinstance(target, str) and target != self.target_id and target not in self._closed_pages:
-            self._closed_pages.add(target)
+        if mine and isinstance(target, str) and target != self.target_id and target not in self._record.closed_pages:
+            self._record.closed_pages.add(target)
             self._conn.post("Target.closeTarget", {"targetId": target})
         return True
 
@@ -887,13 +936,15 @@ class Tab:
         if event.get("method") != "Fetch.requestPaused":
             return False
         params = _dict(event.get("params"))
-        rid = params.get("requestId")
-        if self.allowlist.allows(_dict(params.get("request")).get("url")):
-            self._conn.post("Fetch.continueRequest", {"requestId": rid}, self.session_id)
-        else:
-            self._blocked += 1
-            self._conn.post("Fetch.failRequest", {"requestId": rid, "errorReason": "BlockedByClient"}, self.session_id)
+        self._answer(params.get("requestId"), self.allowlist.allows(_dict(params.get("request")).get("url")))
         return True
+
+    def _answer(self, request_id: object, allowed: bool) -> None:
+        if allowed:
+            self._conn.post("Fetch.continueRequest", {"requestId": request_id}, self.session_id)
+            return
+        self._record.blocked += 1
+        self._conn.post("Fetch.failRequest", {"requestId": request_id, "errorReason": "BlockedByClient"}, self.session_id)
 
     def send(self, method: str, params: dict | None = None, timeout: float | None = None) -> dict:
         gesture = bool(_dict(params).get("userGesture"))
@@ -907,10 +958,10 @@ class Tab:
     def navigate(self, url: str) -> None:
         self.allowlist.check(url)
         deadline = time.monotonic() + self._timeout
-        blocked = self._blocked
+        blocked = self._record.blocked
         reply = self._session("Page.navigate", {"url": url})
         if reply.get("errorText"):
-            _refuse(self._blocked > blocked, "origin_refused", f"the navigation to {_shown(url)} left the origin allowlist")
+            _refuse(self._record.blocked > blocked, "origin_refused", f"the navigation to {_shown(url)} left the origin allowlist")
             raise CdpError("navigation", f"{strip_userinfo(url)!r} failed: {str(reply['errorText'])[:200]}")
         if "loaderId" in reply:
             self._await_load(_LoadChain(reply.get("frameId"), reply["loaderId"]), deadline)
@@ -924,16 +975,9 @@ class Tab:
                 return
 
     def _observe(self, event: dict) -> None:
-        if event.get("method") != "Network.requestWillBeSent":
-            return
-        request = _dict(_dict(event.get("params")).get("request"))
-        url = request.get("url")
-        if not self.allowlist.allows(url):
-            self._excluded += 1
-        elif len(self._requests) >= MAX_REQUESTS:
-            self._overflow += 1
-        else:
-            self._requests.append({"method": str(request.get("method", ""))[:16], "url": strip_userinfo(url)})
+        request = _sent_request(event)
+        if request is not None:
+            self._record.add(self.allowlist, request)
 
     def evaluate(self, expression: str):
         reply = self._session("Runtime.evaluate", {"expression": expression, "returnByValue": True, "awaitPromise": True})
@@ -947,9 +991,7 @@ class Tab:
     def recording(self) -> dict:
         for event in self._events.drain() if self._events else []:
             self._observe(event)
-        dropped = (self._events.dropped if self._events else 0) + self._overflow
-        return {"requests": list(self._requests), "excluded": self._excluded, "dropped": dropped,
-                "closed_pages": len(self._closed_pages)}
+        return self._record.report(self._events.dropped if self._events else 0)
 
     def close(self) -> None:
         if self._closed:
@@ -1066,20 +1108,19 @@ def _state_lock(state_dir: Path):
         os.close(fd)
 
 
+def _ps_line(ps: str, pid: int) -> str:
+    try:
+        done = subprocess.run([ps, *PS_FIELDS, str(pid)], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              errors="replace", env=PS_ENV, timeout=STOP_GRACE)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
 def _identity(pid: object) -> tuple[str, str] | None:
     ps = shutil.which("ps", path=SYSTEM_PATH)
-    if not _valid_pid(pid) or ps is None:
-        return None
-    try:
-        done = subprocess.run(
-            [ps, "-ww", "-o", "lstart=", "-o", "command=", "-p", str(pid)],
-            stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
-            env={"LC_ALL": "C", "PATH": SYSTEM_PATH}, timeout=STOP_GRACE,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    line = done.stdout.strip()
-    return (line[:24], line[24:].strip()) if done.returncode == 0 and len(line) > 24 else None
+    line = _ps_line(ps, pid) if _valid_pid(pid) and ps else ""
+    return (line[:24], line[24:].strip()) if len(line) > 24 else None
 
 
 def _reap(pid: int) -> None:
