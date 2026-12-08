@@ -4,37 +4,62 @@ import {
   idLink, usedIn, home, entryFor, isDict, asList,
 } from "./html.mjs";
 
+function remember(map, key, value) {
+  map.set(key, value);
+  return value;
+}
+
+const addContext = (byId, id) => byId.get(id) || remember(byId, id, { id, name: id });
+const hasKey = (key) => (x) => isDict(x) && x[key];
+const recordsWith = (list, key) => asList(list).filter(hasKey(key));
+const decomposeContext = (byId) => (bc) => Object.assign(addContext(byId, String(bc.id)), { name: bc.name || bc.id, decompose: bc });
+const codeContext = (byId) => (c) => { addContext(byId, String(c.context)).code = c; };
+
+function defineContext(byId, c) {
+  const e = addContext(byId, String(c.context));
+  e.define = c;
+  e.name = c.name || e.name;
+}
+
+const defineContextIn = (byId) => (c) => defineContext(byId, c);
+
+function collectContexts(steps) {
+  const byId = new Map();
+  recordsWith((steps.decompose || {}).bounded_contexts, "id").forEach(decomposeContext(byId));
+  recordsWith((steps.define || {}).canvases, "context").forEach(defineContextIn(byId));
+  recordsWith((steps.code || {}).contexts, "context").forEach(codeContext(byId));
+  return [...byId.values()];
+}
+
+const ownsContext = (id) => (t) => isDict(t) && asList(t.owns_contexts).includes(id);
+const shipsContext = (id) => (d) => isDict(d) && asList(d.contexts).includes(id);
+const strategicOf = (ctx) => (ctx.define && isDict(ctx.define.strategic_classification) ? ctx.define.strategic_classification : null);
+const classOf = (classBySub) => (s) => classBySub.get(String(s));
+const subdomainOf = (ctx, classBySub) => (ctx.decompose ? asList(ctx.decompose.subdomains).map(classOf(classBySub)).find(Boolean) : null);
+const typeOf = (sub) => (sub ? sub.type : null);
+const classificationOf = (sc, sub) => (sc ? sc.domain : typeOf(sub));
+const patternOf = (ctx, sub) => (ctx.code && ctx.code.implementation_pattern) || (sub && sub.implementation_pattern) || null;
+const entryOf = (index, id) => entryFor(index, "decompose", "bounded_contexts", id) || entryFor(index, "define", "canvases", id) || entryFor(index, "code", "contexts", id);
+
+function enrichContext(ctx, env) {
+  const sub = subdomainOf(ctx, env.classBySub);
+  ctx.team = asList(env.org.teams).find(ownsContext(ctx.id)) || null;
+  ctx.deployables = asList(env.org.deployables).filter(shipsContext(ctx.id));
+  ctx.classification = classificationOf(strategicOf(ctx), sub);
+  ctx.pattern = patternOf(ctx, sub);
+  ctx.color = contextColor(ctx.id);
+  ctx.entry = entryOf(env.index, ctx.id);
+}
+
+const subdomainEntry = (c) => [String(c.subdomain), c];
+const enrichWith = (env) => (ctx) => enrichContext(ctx, env);
+
 export function contexts(workspace) {
   const { steps, index } = workspace;
-  const dec = steps.decompose || {};
-  const def = steps.define || {};
-  const org = steps.organise || {};
-  const str = steps.strategize || {};
-  const code = steps.code || {};
-  const order = [];
-  const byId = new Map();
-  const add = (id) => {
-    if (!byId.has(id)) { byId.set(id, { id, name: id }); order.push(id); }
-    return byId.get(id);
-  };
-  for (const bc of asList(dec.bounded_contexts)) if (isDict(bc) && bc.id) Object.assign(add(String(bc.id)), { name: bc.name || bc.id, decompose: bc });
-  for (const c of asList(def.canvases)) if (isDict(c) && c.context) { const e = add(String(c.context)); e.define = c; if (c.name) e.name = c.name; }
-  for (const c of asList(code.contexts)) if (isDict(c) && c.context) add(String(c.context)).code = c;
-
-  const classBySub = new Map(asList(str.classifications).filter(isDict).map((c) => [String(c.subdomain), c]));
-  for (const ctx of byId.values()) {
-    ctx.team = asList(org.teams).find((t) => isDict(t) && asList(t.owns_contexts).includes(ctx.id)) || null;
-    ctx.deployables = asList(org.deployables).filter((d) => isDict(d) && asList(d.contexts).includes(ctx.id));
-    const sc = ctx.define && isDict(ctx.define.strategic_classification) ? ctx.define.strategic_classification : null;
-    const sub = ctx.decompose ? asList(ctx.decompose.subdomains).map((s) => classBySub.get(String(s))).find(Boolean) : null;
-    ctx.classification = sc ? sc.domain : sub ? sub.type : null;
-    ctx.pattern = (ctx.code && ctx.code.implementation_pattern) || (sub && sub.implementation_pattern) || null;
-    ctx.color = contextColor(ctx.id);
-    ctx.entry = entryFor(index, "decompose", "bounded_contexts", ctx.id)
-      || entryFor(index, "define", "canvases", ctx.id)
-      || entryFor(index, "code", "contexts", ctx.id);
-  }
-  return order.map((id) => byId.get(id));
+  const classBySub = new Map(asList((steps.strategize || {}).classifications).filter(isDict).map(subdomainEntry));
+  const list = collectContexts(steps);
+  list.forEach(enrichWith({ org: steps.organise || {}, index, classBySub }));
+  return list;
 }
 
 export function section_(workspace, gates, opts = {}) {
