@@ -1,0 +1,216 @@
+schema_version: 1
+skill: godot-gdextension
+source_digest: "sha256:13bd0519efb65402a6048917e5096b249ae9b0045e7ef09583d6607d884cd02f"
+kind: reference
+intent: >-
+  Reference for native Godot extensions: when GDExtension is worth it over
+  GDScript, C#, or a C++ module, the godot-cpp project and SCons build, binding
+  a class with GDCLASS, ClassDB and ADD_PROPERTY, the entry point and
+  .gdextension file, version compatibility, and use from GDScript and C#. Deep
+  branches in references/rust-gdext.md cover gdext crates, per-target builds,
+  lipo universal macOS libraries and headless smoke verification. Deep branches
+  in references/debugging-native.md cover hot reload, debug versus release
+  libraries, attaching GDB or LLDB, and sanitizer builds.
+triggers:
+  - phrase: "native extension with godot-cpp or gdext"
+    when: "the task builds a native C++ or Rust library for Godot"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "bind a native class to GDScript or C#"
+    when: "the task exposes a native class, method, property or signal to scripts"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "decide between GDExtension, C# and a C++ module"
+    when: "the task asks whether native code is needed or how it ships"
+    depth: 1
+    source: {file: SKILL.md, section: 1. When to reach for GDExtension}
+  - phrase: "godot-cpp submodule and scons build"
+    when: "the task sets up the godot-cpp project or builds it for a platform"
+    depth: 1
+    source: {file: SKILL.md, section: 2. Project & build setup}
+  - phrase: "extension fails to load or entry_symbol mismatch"
+    when: "the .gdextension file or the exported entry symbol is wrong"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Entry point & the .gdextension file}
+  - phrase: "extension built for one Godot version will not load in another"
+    when: "the engine version differs from the compatibility_minimum or the godot-cpp branch"
+    depth: 1
+    source: {file: SKILL.md, section: 5. Compatibility rules}
+  - phrase: "Godot 4.7 interface deprecations"
+    when: "native code calls object_cast_to, classdb_get_class_tag or is_class directly"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Binding a class (C++)}
+  - phrase: "Rust gdext crate with #[gdextension]"
+    when: "the extension is written in Rust with the godot crate"
+    depth: 2
+    source: {file: references/rust-gdext.md, section: Entry point}
+  - phrase: "cargo build --target path in .gdextension"
+    when: "a Rust build uses --target and the library path must follow it"
+    depth: 2
+    source: {file: references/rust-gdext.md, section: Per-target paths}
+  - phrase: "macOS universal dylib with lipo"
+    when: "a Rust extension must ship one macOS library for both Apple architectures"
+    depth: 2
+    source: {file: references/rust-gdext.md, section: Builds per target}
+  - phrase: "headless smoke test that native classes registered"
+    when: "a compiled extension must be proven to load in Godot"
+    depth: 3
+    source: {file: references/rust-gdext.md, section: Headless verification}
+  - phrase: "debug a native extension with GDB or LLDB"
+    when: "native code crashes or misbehaves and needs a native debugger"
+    depth: 2
+    source: {file: references/debugging-native.md, section: Attaching a native debugger}
+  - phrase: "address or undefined behavior sanitizer on an extension"
+    when: "a memory bug such as use-after-free hides from a normal debugger"
+    depth: 2
+    source: {file: references/debugging-native.md, section: Sanitizer builds}
+skill_links:
+  - type: composes_with
+    target: godot-optimization
+    when: ["the reason for native code is speed"]
+    reason: "godot-optimization profiles first so that native code is used only for a proven hot spot."
+  - type: composes_with
+    target: godot-gdscript-advanced
+    when: ["the hot loop may be fixed in GDScript"]
+    reason: "godot-gdscript-advanced gives the GDScript performance idioms to try before going native."
+  - type: similar_to
+    target: godot-csharp-godot
+    when: ["C# may be fast enough"]
+    reason: "godot-csharp-godot covers C# as the lighter alternative to a native extension."
+  - type: composes_with
+    target: godot-addon-development
+    when: ["the extension is distributed to other projects"]
+    reason: "godot-addon-development packages and distributes the built extension as an addon."
+  - type: composes_with
+    target: godot-export-pipeline
+    when: ["the game ships with the native binaries"]
+    reason: "godot-export-pipeline ships the template_release binaries in the exported game."
+  - type: composes_with
+    target: godot-build-verify
+    when: ["a Rust extension needs a headless load check"]
+    reason: "rust-gdext.md names godot-check.sh and godot-run.sh from godot-build-verify for the load check."
+topics:
+  - id: when-to-use
+    title: "When to reach for GDExtension"
+    triggers: ["native speed", "wrap a C++ library", "language binding", "C++ module versus GDExtension"]
+    summary: "Use GDExtension only for a hot loop, a C or C++ library or a language binding; it runs on a stock engine, while a C++ module needs a custom engine."
+    source: {file: SKILL.md, section: 1. When to reach for GDExtension}
+  - id: textserver-removed
+    title: "Custom TextServer not supported in 4.7"
+    triggers: ["custom TextServer", "TextServer GDExtension"]
+    summary: "Godot 4.7 removed TextServer GDExtension build support, so a custom TextServer must be a C++ module in the engine."
+    source: {file: SKILL.md, section: 1. When to reach for GDExtension}
+  - id: project-setup
+    title: "Project and build setup"
+    triggers: ["godot-cpp submodule", "scons platform", "CMake", "godot-headers"]
+    summary: "Add godot-cpp as a submodule on the branch that matches the target engine version and build with scons platform=<platform>; the default build is debug."
+    source: {file: SKILL.md, section: 2. Project & build setup}
+  - id: bind-class
+    title: "Binding a class in C++"
+    triggers: ["GDCLASS", "ClassDB::bind_method", "ADD_PROPERTY", "ADD_SIGNAL", "PROPERTY_HINT_RANGE"]
+    summary: "GDCLASS starts each class, _bind_methods binds getters and setters before ADD_PROPERTY refers to them, and ADD_SIGNAL declares typed signals."
+    source: {file: SKILL.md, section: 3. Binding a class (C++)}
+  - id: cast-deprecation
+    title: "object_cast_to and classdb_get_class_tag deprecated in 4.7"
+    triggers: ["object_cast_to", "classdb_get_class_tag", "is_class cast"]
+    summary: "Binding libraries handle the deprecation; native code that calls these interface functions directly must move to is_class-based casts."
+    source: {file: SKILL.md, section: 3. Binding a class (C++)}
+  - id: entry-point
+    title: "Entry point and .gdextension file"
+    triggers: ["entry_symbol", "register_types", "GDREGISTER_CLASS", "[libraries] keys", "MODULE_INITIALIZATION_LEVEL_SCENE"]
+    summary: "The exported extern C symbol must equal entry_symbol; register classes at the SCENE level; [libraries] keys are platform.feature.arch tags for template_debug and template_release."
+    source: {file: SKILL.md, section: 4. Entry point & the .gdextension file}
+  - id: interface-entry-points
+    title: "New 4.7 interface entry points"
+    triggers: ["classdb_construct_object3", "classdb_register_extension_class6"]
+    summary: "Godot 4.7 adds refcount-aware construct and register functions that bindings built on 4.7 headers use on their own."
+    source: {file: SKILL.md, section: 4. Entry point & the .gdextension file}
+  - id: compatibility
+    title: "Compatibility rules"
+    triggers: ["compatibility_minimum", "reloadable", "forward but not backward", "is_class StringName"]
+    summary: "An extension loads in the same or a newer engine, not an older one; the godot-cpp branch must match the engine, and 4.0 extensions do not work in 4.1+."
+    source: {file: SKILL.md, section: 5. Compatibility rules}
+  - id: script-interop
+    title: "Use from GDScript and C#"
+    triggers: ["GDExample.new", "node.Set", "node.Connect", "C# glue class"]
+    summary: "A built extension appears as a normal node type; C# can use it through the dynamic Set, Connect and Call API without a wrapper."
+    source: {file: SKILL.md, section: 6. Using it from GDScript and C#}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["GDExtension review", "GDExtension done"]
+    summary: "7 checks: native is needed, godot-cpp branch matches, every binding is bound, entry_symbol matches, compatibility_minimum is set, library paths are right, template_release is exported."
+    source: {file: SKILL.md, section: Implementation Checklist}
+  - id: rust-layout
+    title: "Rust gdext crate layout and entry point"
+    triggers: ["gdext", "cdylib", "#[gdextension]", "gdext_rust_init", "godot crate version"]
+    summary: "A cdylib crate that depends on the godot crate; mark an ExtensionLibrary impl with #[gdextension]; the entry symbol is gdext_rust_init."
+    source: {file: references/rust-gdext.md, section: Entry point}
+  - id: rust-class
+    title: "Rust classes with GodotClass"
+    triggers: ["#[derive(GodotClass)]", "#[godot_api]", "#[func]", "#[signal]", "ISprite2D"]
+    summary: "derive GodotClass with class(init, base = X); the I<Base> trait holds engine virtuals, #[func] exposes a method and #[signal] declares a signal."
+    source: {file: references/rust-gdext.md, section: A class}
+  - id: rust-gdextension-file
+    title: "Rust .gdextension paths and per-target folders"
+    triggers: ["res://../rust/target", "--target triple", "universal-apple-darwin"]
+    summary: "Library paths come from the crate name; a build with --target writes to target/<triple>/debug, so the keys must point at that folder."
+    source: {file: references/rust-gdext.md, section: Per-target paths}
+  - id: rust-target-builds
+    title: "Rust builds per target and macOS lipo"
+    triggers: ["cargo build --target", "cargo clippy", "lipo -create", "cross linker"]
+    summary: "Build and lint 1 target at a time; join the 2 Apple builds with lipo; report a target that this machine cannot build as a gap and commit no library you did not build."
+    source: {file: references/rust-gdext.md, section: Builds per target}
+  - id: rust-headless-verify
+    title: "Headless verification of a Rust extension"
+    triggers: ["godot-check.sh", "godot-run.sh", "gdext_smoke.gd", "ClassDB.class_exists"]
+    summary: "Build the host debug library, run godot-check.sh, then a smoke script that asserts each class exists and instantiates; read the log because a load error can still exit 0."
+    source: {file: references/rust-gdext.md, section: Headless verification}
+  - id: hot-reload
+    title: "Hot reload"
+    triggers: ["reloadable = true", "reload after recompile"]
+    summary: "reloadable reloads the library in the editor without a restart, in debug builds only; do not rely on it for exported games."
+    source: {file: references/debugging-native.md, section: Hot reload}
+  - id: debug-vs-release
+    title: "Debug versus release libraries"
+    triggers: ["template_debug", "template_release", "native node type missing at runtime"]
+    summary: "Debug binaries carry symbols and assertions for the editor; the release export needs the optimized template_release binaries or the node type does not exist."
+    source: {file: references/debugging-native.md, section: Debug vs release libraries}
+  - id: native-debugger
+    title: "Attaching a native debugger"
+    triggers: ["attach GDB", "attach LLDB", "WinDbg", "Visual Studio .pdb"]
+    summary: "Build with debug symbols, then attach GDB, LLDB or the Visual Studio debugger to the running godot process and set breakpoints in the extension source."
+    source: {file: references/debugging-native.md, section: Attaching a native debugger}
+  - id: sanitizers
+    title: "Sanitizer builds"
+    triggers: ["-fsanitize=address", "-fsanitize=undefined", "use-after-free"]
+    summary: "Build the extension, and ideally Godot, with address or undefined sanitizers and run the game under it to catch memory and UB bugs."
+    source: {file: references/debugging-native.md, section: Sanitizer builds}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "SKILL.md sets compatibility_minimum = \"4.3\" and says an extension that targets an older engine fails to load, while references/rust-gdext.md sets compatibility_minimum = 4.2 unquoted and the .gdextension samples quote it differently."
+    target: compatibility
+  - code: other
+    severity: medium
+    detail: "SKILL.md gives no build or verify step for C++; only rust-gdext.md has a headless load check, so a C++ extension has no way to prove the entry_symbol and library paths work."
+    target: references/rust-gdext.md
+  - code: missing_verify
+    severity: medium
+    detail: "The Implementation Checklist has no check that the extension loads in Godot and that its classes register; the load check exists only in references/rust-gdext.md."
+    target: implementation-checklist
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names godot-cpp and gdext but omits the deep branches: per-target Rust builds, lipo universal macOS libraries, headless smoke tests, native debugger attach and sanitizer builds."
+    target: references/rust-gdext.md
+  - code: dead_command_ref
+    severity: low
+    detail: "SKILL.md section 2 says the SConstruct is a download from the C++ tutorial and gives no URL or command, so the scons build cannot run from the skill alone."
+    target: project-setup
+  - code: other
+    severity: low
+    detail: "references/rust-gdext.md names godot-build-verify for godot-check.sh but SKILL.md Related skills does not list godot-build-verify."
+    target: godot-build-verify
+  - code: other
+    severity: low
+    detail: "references/debugging-native.md says the Godot tutorial has no GDB or LLDB walkthrough and calls the attach path implied, so the steps are unverified."
+    target: native-debugger
