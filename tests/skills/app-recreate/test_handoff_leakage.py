@@ -1132,6 +1132,23 @@ class HandoffGenerationTest(HandoffCase):
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertIn("asset-manifest.json", r.stderr)
 
+    def halt(self) -> None:
+        write(self.c / "contaminated" / "incidents" / "inc-0000dead.json",
+              {"incident_id": "inc-0000dead", "detected": "2026-12-06T10:30:00+00:00", "artifact": "K/context.json",
+               "action": "halted", "checks": ["domain-snapshot"], "notes": "a role wrote a trusted file"})
+
+    def test_a_halted_task_publishes_nothing(self) -> None:
+        self.ready_for_contract([CART])
+        before = self.published()
+        self.halt()
+        handoff = self.cli("handoff", self.draft(self.round_spec(CART, 1)))
+        contract = self.cli("contract")
+        for r in (handoff, contract):
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+            self.assertIn("domain incident", r.stderr)
+        self.assertEqual(self.published(), before)
+        self.assertFalse((self.k / "contract-record.json").exists())
+
     def test_handoff_checks_the_graph_of_the_current_list(self) -> None:
         self.bind_graph("0" * 64)
         with self.assertRaisesRegex(app_handoff.Rejected, "C/graph.json was not built from the current"):

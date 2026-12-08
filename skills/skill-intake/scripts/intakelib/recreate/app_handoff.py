@@ -15,7 +15,7 @@ from .. import schema
 from .. import task as tasklib
 from ..scan import Finding, passed, strings_of
 from ..task import Task, TaskError, is_within, now
-from . import app_roles, app_scan, authority, gate1, graph, state
+from . import app_domain, app_roles, app_scan, authority, gate1, graph, state
 
 STRIPPED = ("provenance", "review")
 SLOT_MAP = "asset-slots.json"
@@ -48,7 +48,14 @@ def require_gate1_approved(task: Task) -> dict:
         raise TaskError(f"GATE 1 is not approved: {e}") from None
 
 
+def not_halted(task: Task) -> None:
+    if app_domain.halted(task):
+        raise TaskError(f"refused: task {task.id} has an unresolved task-level domain incident in "
+                        "C/contaminated/incidents/; recreate status shows the halt")
+
+
 def approval(task: Task) -> authority.Trusted:
+    not_halted(task)
     decision = require_gate1_approved(task)
     approved = authority.trusted(task, gate1.decision_path(task))
     if approved.doc != decision:
