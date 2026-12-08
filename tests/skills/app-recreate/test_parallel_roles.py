@@ -20,6 +20,8 @@ SOURCE_TEXT = (
     "}\n"
 )
 CART, STOCK, RECEIPT = "cart-totals", "stock-alerts", "receipt-print"
+SCAFFOLD = "scaffold"
+SCAFFOLD_FILES = {"pyproject.toml": "[project]\nname = \"internal-app\"\n", "src/app.py": "def main():\n    return 0\n"}
 DEPENDS = {CART: [], STOCK: [], RECEIPT: [CART]}
 WAVE = {CART: 1, STOCK: 1, RECEIPT: 2}
 DECISIONS = {CART: "build", STOCK: "build", RECEIPT: "build", "export-csv": "later"}
@@ -232,6 +234,35 @@ class ParallelRolesTest(RecreateTestCase):
     def review_unit(self, unit: str, verdict: str) -> None:
         start = self.spawn("reviewer", "--unit", unit)
         self.settle_ok(start, [self.report(unit, "reviewer", verdict)])
+
+    def scaffold_files(self) -> list[Path]:
+        paths = [self.k / "out" / rel for rel in SCAFFOLD_FILES]
+        for path, text in zip(paths, SCAFFOLD_FILES.values()):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        return paths
+
+    def scaffold_report(self, role: str, verdict: str | None = None, files: list[str] | None = None) -> Path:
+        doc = {"role": role, "unit": SCAFFOLD, "spec_id": f"spec-{SCAFFOLD}", "status": "complete",
+               "changed_files": files if files is not None else sorted(f"out/{rel}" for rel in SCAFFOLD_FILES),
+               "verification": [{"argv": ["python3", "-m", "compileall", "src"], "exit_code": 0}]}
+        if verdict:
+            doc["verdict"] = verdict
+            doc["verdicts"] = [{"item": SCAFFOLD, "result": verdict}]
+        return write(self.k / "units" / SCAFFOLD / ("review.json" if role == "reviewer" else "report.json"), doc)
+
+    def write_scaffold(self) -> dict:
+        start = self.spawn("writer", "--unit", SCAFFOLD)
+        self.settle_ok(start, [*self.scaffold_files(), self.scaffold_report("writer")])
+        return start
+
+    def review_scaffold(self, verdict: str) -> None:
+        start = self.spawn("reviewer", "--unit", SCAFFOLD)
+        self.settle_ok(start, [self.scaffold_report("reviewer", verdict, [])])
+
+    def scaffold_action(self, role: str) -> dict:
+        return {"actor": "controller", "step": f"spawn-{role}", "unit": SCAFFOLD, "wave": 0,
+                "argv": ["recreate", "spawn", role, "--task", str(self.c), "--unit", SCAFFOLD]}
 
     def next_actions(self) -> list[dict]:
         r = self.cli("next", "--task", self.c)
@@ -462,6 +493,10 @@ class StatusTest(ParallelRolesTest):
         self.settle_ok(start, [self.write_contract([CART, STOCK, RECEIPT])])
         self.assertEqual(self.next_actions(), [self.action("contract", None, "contract", "--task", str(self.c))])
         self.assertEqual(self.cli("contract", "--task", self.c).returncode, 0)
+        self.assertEqual(self.next_actions(), [self.scaffold_action("writer")])
+        self.write_scaffold()
+        self.assertEqual(self.next_actions(), [self.scaffold_action("reviewer")])
+        self.review_scaffold("pass")
         self.assertEqual(self.next_actions(), [self.spawn_action("writer", CART), self.spawn_action("writer", STOCK)])
         self.write_unit(CART)
         self.write_unit(STOCK)
@@ -471,12 +506,13 @@ class StatusTest(ParallelRolesTest):
         self.assertEqual(self.next_actions(), [self.spawn_action("reviewer", CART)])
         self.review_unit(CART, "pass")
         self.assertEqual(self.next_actions(), [self.spawn_action("writer", RECEIPT)])
-        self.assertEqual(self.unit_states(), {CART: "reviewed", STOCK: "reviewed", RECEIPT: "handed-off"})
+        self.assertEqual(self.unit_states(), {SCAFFOLD: "reviewed", CART: "reviewed", STOCK: "reviewed",
+                                              RECEIPT: "handed-off"})
 
     def test_status_reports_waves_and_active_workers(self) -> None:
         start = self.spawn("analyst", "--unit", RECEIPT)
         status = self.status()
-        self.assertEqual(status["waves"], [[CART, STOCK], [RECEIPT]])
+        self.assertEqual(status["waves"], [[SCAFFOLD], [CART, STOCK], [RECEIPT]])
         self.assertEqual(status["gate1"], "approved")
         self.assertEqual([w["id"] for w in status["active"]], [start["id"]])
         self.assertEqual(self.unit_states()[RECEIPT], "analyst-running")
@@ -484,12 +520,15 @@ class StatusTest(ParallelRolesTest):
 
     def test_failed_unit_blocks_only_its_dependents(self) -> None:
         self.ready_for_writers()
+        self.write_scaffold()
+        self.review_scaffold("pass")
         self.write_unit(CART)
         self.write_unit(STOCK)
         self.review_unit(STOCK, "pass")
         for _ in range(3):
             self.review_unit(CART, "fail")
-        self.assertEqual(self.unit_states(), {CART: "failed", STOCK: "reviewed", RECEIPT: "blocked"})
+        self.assertEqual(self.unit_states(), {SCAFFOLD: "reviewed", CART: "failed", STOCK: "reviewed",
+                                              RECEIPT: "blocked"})
         self.assertEqual(self.next_actions(), [])
 
     def test_rejected_draft_goes_back_to_an_analyst(self) -> None:

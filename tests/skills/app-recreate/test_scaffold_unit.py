@@ -4,40 +4,13 @@ import json
 from pathlib import Path
 
 from test_gate2_isolation import BLOCKED, BUILD, EXIT_NOT_PASSED, FAILED, NEEDS_FIX, NO_SANDBOX, RATES_JS, Gate2Case
-from test_parallel_roles import CART, DECISIONS, RECEIPT, STOCK, WAVE, ParallelRolesTest, write
+from test_parallel_roles import (CART, DECISIONS, RECEIPT, SCAFFOLD, SCAFFOLD_FILES, STOCK, WAVE, ParallelRolesTest,
+                                 write)
 
-SCAFFOLD = "scaffold"
-MANIFEST = "[project]\nname = \"internal-app\"\n"
-ENTRY = "def main():\n    return 0\n"
+MANIFEST = SCAFFOLD_FILES["pyproject.toml"]
 
 
 class ScaffoldRolesTest(ParallelRolesTest):
-    def scaffold_files(self) -> list[Path]:
-        return [write_text(self.k / "out" / "pyproject.toml", MANIFEST),
-                write_text(self.k / "out" / "src" / "app.py", ENTRY)]
-
-    def scaffold_report(self, role: str, verdict: str | None = None, files: list[str] | None = None) -> Path:
-        doc = {"role": role, "unit": SCAFFOLD, "spec_id": f"spec-{SCAFFOLD}", "status": "complete",
-               "changed_files": files if files is not None else ["out/pyproject.toml", "out/src/app.py"],
-               "verification": [{"argv": ["python3", "-m", "compileall", "src"], "exit_code": 0}]}
-        if verdict:
-            doc["verdict"] = verdict
-            doc["verdicts"] = [{"item": "scaffold", "result": verdict}]
-        return write(self.k / "units" / SCAFFOLD / ("review.json" if role == "reviewer" else "report.json"), doc)
-
-    def write_scaffold(self) -> dict:
-        start = self.spawn("writer", "--unit", SCAFFOLD)
-        self.settle_ok(start, [*self.scaffold_files(), self.scaffold_report("writer")])
-        return start
-
-    def review_scaffold(self, verdict: str) -> None:
-        start = self.spawn("reviewer", "--unit", SCAFFOLD)
-        self.settle_ok(start, [self.scaffold_report("reviewer", verdict, [])])
-
-    def scaffold_action(self, role: str) -> dict:
-        return {"actor": "controller", "step": f"spawn-{role}", "unit": SCAFFOLD, "wave": 0,
-                "argv": ["recreate", "spawn", role, "--task", str(self.c), "--unit", SCAFFOLD]}
-
     def brief_sections(self, start: dict) -> tuple[list[str], list[str]]:
         text = Path(start["brief"]).read_text(encoding="utf-8")
         reads = text.split("## Read only these paths\n\n")[1].split("\n\n")[0]
@@ -114,6 +87,17 @@ class ScaffoldWriterTest(ScaffoldRolesTest):
         r = self.settle(start, [*self.scaffold_files(), self.scaffold_report("writer"), self.out(CART)])
         self.assertEqual(r.returncode, 12, r.stderr)
         self.assertEqual(len(self.unit_incidents(SCAFFOLD)), 1)
+
+    def test_scaffold_reviewer_cannot_write_k_out(self) -> None:
+        self.ready_for_writers()
+        self.write_scaffold()
+        start = self.spawn("reviewer", "--unit", SCAFFOLD)
+        _, writes = self.brief_sections(start)
+        self.assertNotIn(f"- {self.k / 'out'}", writes)
+        write_text(self.k / "out" / "src" / "app.py", "def main():\n    return 2\n")
+        r = self.settle(start, [self.scaffold_report("reviewer", "pass", [])])
+        self.assertEqual(r.returncode, 12, r.stderr)
+        self.assertIn("K/out/src/app.py", self.unit_incidents(SCAFFOLD)[0]["notes"])
 
     def test_scaffold_and_capability_clean_roles_do_not_overlap(self) -> None:
         self.ready_for_writers()

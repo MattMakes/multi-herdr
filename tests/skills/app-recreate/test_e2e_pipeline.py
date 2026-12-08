@@ -385,6 +385,8 @@ n=$(wc -l < "$FAKE_HORCH_LOG" | tr -d ' ')
 echo "spawned worker-$n (pane p$n)" >&2
 """
 UNIT_TESTS = ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."]
+SCAFFOLD_UNIT = "scaffold"
+SCAFFOLD_CHECK = ["python3", "-m", "compileall", "-q", "."]
 ROLE_CODE = {
     "cart": {"basket/__init__.py": "", "tests/__init__.py": "",
              "basket/money.py": CLEAN_CODE["cart"]["src/basket/money.py"],
@@ -465,7 +467,28 @@ class TestRolePipeline(PipelineCase):
         self.must("handoff", *drafts)
         self.role("writer", self.contract_files)
         self.must("contract")
-        write_files(self.k / "out", SCAFFOLD)
+
+    def scaffold_report(self, role: str) -> dict:
+        doc = {"role": role, "unit": SCAFFOLD_UNIT, "spec_id": f"spec-{SCAFFOLD_UNIT}", "status": "complete",
+               "changed_files": [f"out/{rel}" for rel in sorted(SCAFFOLD)] if role == "writer" else [],
+               "verification": [{"argv": SCAFFOLD_CHECK, "exit_code": 0}]}
+        if role == "reviewer":
+            doc.update(verdict="pass", verdicts=[{"item": SCAFFOLD_UNIT, "result": "pass"}])
+        return doc
+
+    def scaffold_files(self) -> list[Path]:
+        root = write_files(self.k / "out", SCAFFOLD)
+        report = write(self.k / "units" / SCAFFOLD_UNIT / "report.json", self.scaffold_report("writer"))
+        return [*(root / rel for rel in SCAFFOLD), report]
+
+    def write_scaffold(self) -> None:
+        steps = [(a["step"], a["unit"]) for a in self.status()["next"]]
+        self.assertEqual(steps, [("spawn-writer", SCAFFOLD_UNIT)])
+        self.role("writer", self.scaffold_files, "--unit", SCAFFOLD_UNIT)
+        self.role("reviewer", self.scaffold_review, "--unit", SCAFFOLD_UNIT)
+
+    def scaffold_review(self) -> list[Path]:
+        return [write(self.k / "units" / SCAFFOLD_UNIT / "review.json", self.scaffold_report("reviewer"))]
 
     def write_units(self) -> None:
         for unit in BUILD:
@@ -482,13 +505,16 @@ class TestRolePipeline(PipelineCase):
     def test_acquire_to_compare_through_every_stage(self) -> None:
         self.select()
         self.draft_units()
-        self.assertEqual(self.status()["units"][0]["state"], "handed-off")
+        self.assertEqual([u["unit"] for u in self.status()["units"]], [SCAFFOLD_UNIT, *BUILD])
+        self.assertEqual({u["state"] for u in self.status()["units"]}, {"handed-off"})
+        self.write_scaffold()
         self.write_units()
         board = self.status()
-        self.assertEqual({u["unit"]: u["state"] for u in board["units"]}, {u: "reviewed" for u in BUILD})
+        every = (SCAFFOLD_UNIT, *BUILD)
+        self.assertEqual({u["unit"]: u["state"] for u in board["units"]}, {u: "reviewed" for u in every})
         self.assertEqual((board["active"], board["next"]), ([], []))
         verified = self.must("verify")
-        self.assertEqual({u["unit_id"]: u["status"] for u in verified["units"]}, {u: "passed" for u in BUILD})
+        self.assertEqual({u["unit_id"]: u["status"] for u in verified["units"]}, {u: "passed" for u in every})
         report = self.must("report")
         outcomes = {row["capability_id"]: row["outcome"] for row in read(Path(report["report"]))["capabilities"]}
         self.assertEqual(outcomes, {"cart": "passed", "receipts": "passed", "reports": "later", "admin": "never"})

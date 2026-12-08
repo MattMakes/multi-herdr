@@ -246,8 +246,6 @@ def _handoff_problem(unit_id: str, item: dict, body: bytes | None) -> str | None
 
 def check_handoff(t: Task, unit: Unit, items: dict[str, dict]) -> Check:
     check = Check(HANDOFF)
-    if unit.unit_id == SCAFFOLD:
-        return check
     item = items.get(unit.unit_id) or {}
     body = _spec_bytes(t, item)
     problem = _handoff_problem(unit.unit_id, item, body)
@@ -256,6 +254,10 @@ def check_handoff(t: Task, unit: Unit, items: dict[str, dict]) -> Check:
     else:
         unit.spec = json.loads(body)
     return check
+
+
+def unit_handoff(t: Task, unit: Unit, items: dict[str, dict]) -> Check:
+    return Check(HANDOFF) if unit.unit_id == SCAFFOLD else check_handoff(t, unit, items)
 
 
 def _bad_shape(unit: Unit, review) -> bool:
@@ -767,7 +769,7 @@ def load_unit(t: Task, unit: str) -> Unit:
 
 
 def evaluate(run: Run, unit: Unit, items: dict[str, dict]) -> list[Check]:
-    checks = [check_handoff(run.t, unit, items), check_domain(run.t, unit.unit_id)]
+    checks = [unit_handoff(run.t, unit, items), check_domain(run.t, unit.unit_id)]
     checks.append(check_coverage(run.t, unit))
     checks.append(check_security(unit))
     checks.append(check_copied(unit, run.refs))
