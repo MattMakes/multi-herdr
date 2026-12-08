@@ -1,0 +1,439 @@
+schema_version: 1
+skill: blender-workflow-recipes
+source_digest: "sha256:2b9119df2aaa4d94fa4d01b474246baba749bd4c58fae3194006bac6e7221a66"
+kind: workflow
+intent: >-
+  Run a complete multi-stage Blender 5.2 asset job as 1 of 9 recipes that chain
+  the blender-* skills, with a gate after each stage: mid-poly game prop,
+  high-to-low baked prop, rigged and animated game character, Roblox prop,
+  accessory, layered clothing or avatar, cleanup of AI-generated or downloaded
+  assets, procedural environment, web or AR asset, product turntable, and
+  mood or weather shot. Deep branches cover clothes and hair for a character,
+  Roblox cage rules, USDZ export for iOS AR, and rain, snow and lightning.
+triggers:
+  - phrase: "make a game-ready asset from start to finish"
+    when: "the request needs more than 1 Blender stage, such as model, UV, material, QA and export"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "game prop with LODs"
+    when: "the task is a mid-poly prop with no bake"
+    depth: 1
+    source: {file: SKILL.md, section: "1. Game prop, mid-poly (fast, no bake)"}
+  - phrase: "high-poly to low-poly normal bake"
+    when: "the task is a hero prop that needs baked normal, AO and curvature maps"
+    depth: 1
+    source: {file: SKILL.md, section: "2. Game prop, high → low baked (hero quality)"}
+  - phrase: "rigged and animated character for Unity or Unreal"
+    when: "a sculpt, AI mesh or scan must become a rigged, animated export"
+    depth: 1
+    source: {file: SKILL.md, section: "3. Game character (sculpt or AI mesh → animated export)"}
+  - phrase: "clothes and hair on a game character"
+    when: "the character needs a garment fitted to the body or hair cards"
+    depth: 2
+    source: {file: SKILL.md, section: "3. Game character (sculpt or AI mesh → animated export)"}
+  - phrase: "retarget mocap onto the rig"
+    when: "the character animation comes from motion capture"
+    depth: 2
+    source: {file: SKILL.md, section: "3. Game character (sculpt or AI mesh → animated export)"}
+  - phrase: "Roblox MeshPart, accessory, layered clothing or avatar"
+    when: "the target platform is Roblox"
+    depth: 1
+    source: {file: SKILL.md, section: "4. Roblox"}
+  - phrase: "InnerCage and OuterCage for layered clothing"
+    when: "the Roblox asset is layered clothing built from an official cage template"
+    depth: 2
+    source: {file: SKILL.md, section: "4. Roblox"}
+  - phrase: "clean up an AI-generated or downloaded mesh"
+    when: "the source mesh comes from generate_3d, a download or a scan and has unknown quality"
+    depth: 1
+    source: {file: SKILL.md, section: "5. Cleaning AI-generated / downloaded assets"}
+  - phrase: "procedural terrain with scattered trees and rocks"
+    when: "the task is a landscape or modular-building environment"
+    depth: 1
+    source: {file: SKILL.md, section: "6. Procedural environment"}
+  - phrase: "web or AR asset under 5 MB, USDZ for iOS"
+    when: "the target is a browser viewer or iOS AR"
+    depth: 1
+    source: {file: SKILL.md, section: "7. Web / AR asset"}
+  - phrase: "product turntable video"
+    when: "the task is a product shot or a 360 degree render"
+    depth: 1
+    source: {file: SKILL.md, section: "8. Product shot / turntable"}
+  - phrase: "rainy night, snowy morning or foggy dawn shot"
+    when: "the task is a mood or weather render"
+    depth: 1
+    source: {file: SKILL.md, section: "9. Mood / weather shot (rainy night, snowy morning, foggy dawn)"}
+  - phrase: "puddles, ripples and lightning flashes"
+    when: "a weather shot needs wet surfaces and storm effects"
+    depth: 2
+    source: {file: SKILL.md, section: "9. Mood / weather shot (rainy night, snowy morning, foggy dawn)"}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    reason: "every script runs through blender-core's run_in_blender.py or the MCP run() helper."
+  - type: composes_with
+    target: blender-hardsurface-modeling
+    reason: "recipes 1 and 2 build the blockout and the high-poly model with it."
+  - type: composes_with
+    target: blender-retopology-uv
+    when: ["the recipe needs auto_retopo.py or uv_pack.py"]
+    reason: "recipes 1, 2, 3 and 5 retopologize and UV through its scripts."
+  - type: composes_with
+    target: blender-baking
+    when: ["the recipe bakes maps with bake_maps.py"]
+    reason: "recipes 2, 3 and 5 bake normal, AO, curvature and basecolor maps."
+  - type: composes_with
+    target: blender-asset-qa
+    reason: "every recipe gates on qa_check.py, scene_audit.py and the look tool."
+  - type: composes_with
+    target: blender-export-pipelines
+    reason: "every recipe ends with export_asset.py; its references/roblox.md is read first for an avatar."
+  - type: composes_with
+    target: blender-rigging
+    when: ["the recipe is a game character"]
+    reason: "recipe 3 builds the rig, binds the mesh and checks stress poses with it."
+  - type: composes_with
+    target: blender-animation
+    when: ["the character needs animation or mocap retargeting"]
+    reason: "recipe 3 step 7 animates and bakes actions with it."
+  - type: composes_with
+    target: blender-clothing
+    when: ["the character wears a garment"]
+    reason: "recipe 3 step 6b fits garments with garment.py."
+  - type: composes_with
+    target: blender-hair-grooming
+    when: ["the character has hair"]
+    reason: "recipe 3 step 6b builds hair and hair cards with groom.py."
+  - type: composes_with
+    target: blender-texturing
+    reason: "recipe 2 step 6 builds the PBR material and wear maps with it."
+  - type: composes_with
+    target: blender-environment-kits
+    when: ["the recipe is a procedural environment"]
+    reason: "recipe 6 builds terrain, scatter layers and modular kits with it."
+  - type: composes_with
+    target: blender-geometry-nodes
+    when: ["scatter needs custom logic"]
+    reason: "recipe 6 points to its references/recipes.md and gn_builder.py."
+  - type: composes_with
+    target: blender-weather-fx
+    when: ["the recipe is a weather shot"]
+    reason: "recipe 9 uses precipitation.py, surface_weather.py and lightning.py, which a weather skill owns."
+  - type: composes_with
+    target: blender-time-of-day
+    when: ["the recipe is a night or dawn shot"]
+    reason: "recipe 9 uses scene_mood.py for time of day and fog."
+  - type: similar_to
+    target: blender-pipeline-automation
+    reason: "both chain Blender stages; this skill gives fixed human-run recipes and blender-pipeline-automation gives batch automation."
+scenes:
+  - id: setup
+    type: PREPARE
+    goal: "Pick the recipe and set the run conventions."
+    entry_conditions: ["the request is a complete multi-stage asset job"]
+    exit_conditions: ["1 recipe is chosen and the script runner works"]
+    steps:
+      - id: pick-recipe
+        when: "the request is received"
+        do: "Match the request to recipe 1 to 9 and read the target platform and budget."
+        check: "the notes name 1 recipe number and 1 target platform"
+        source: {file: SKILL.md}
+      - id: set-runner
+        when: "the recipe is chosen"
+        do: "Run each .py headless with python S/blender-core/scripts/run_in_blender.py --blend F.blend S/<skill>/scripts/<x>.py -- ..., or live through MCP import and run(); save after every stage with --save."
+        check: "the first script exits 0 and the .blend file is saved"
+        needs: [pick-recipe]
+        source: {file: SKILL.md, section: "Workflow Recipes"}
+  - id: model-prop
+    type: ACT
+    goal: "Build the prop mesh, UV it and apply the modifier stack."
+    entry_conditions: ["recipe 1, 2 or 7 is chosen"]
+    exit_conditions: ["the prop has real-scale dimensions, UVs and a low-poly mesh"]
+    steps:
+      - id: blockout
+        when: "the prop is mid-poly (recipe 1)"
+        do: "Block out at real scale with blender-hardsurface-modeling."
+        check: "ob.dimensions matches the reference"
+        needs: [set-runner]
+        source: {file: SKILL.md, section: "1. Game prop, mid-poly (fast, no bake)"}
+      - id: uv-before-bevel
+        when: "the blockout exists"
+        do: "Run uv_pack.py --objects SM_X --method seams --seams-from-sharp 60, then texel_density.py --res 2048 --set 512, before beveling."
+        check: "the UVs exist on SM_X and texel density is set"
+        needs: [blockout]
+        source: {file: SKILL.md, section: "1. Game prop, mid-poly (fast, no bake)"}
+      - id: apply-modifier-stack
+        when: "the UVs exist"
+        do: "Run apply_stack.py --objects SM_X --preset midpoly and keep the stack live; use --apply --triangulate only on the export copy."
+        check: "the stack is live on SM_X and the export copy is the only triangulated object"
+        needs: [uv-before-bevel]
+        source: {file: SKILL.md, section: "1. Game prop, mid-poly (fast, no bake)"}
+      - id: high-poly
+        when: "the prop is hero quality (recipe 2)"
+        do: "Model the high poly with hardsurface --preset subd or sculpt_ops.py and name it X_high."
+        check: "an object named X_high exists"
+        needs: [set-runner]
+        optional: true
+        source: {file: SKILL.md, section: "2. Game prop, high → low baked (hero quality)"}
+      - id: low-poly
+        when: "X_high exists"
+        do: "Run auto_retopo.py --objects X_high --tris N --method planar|decimate|quadriflow, or retopologize by hand, and rename the result SM_X; then run uv_pack.py with --margin-px 16."
+        check: "SM_X exists, is under the tri budget N and has UVs"
+        needs: [high-poly]
+        optional: true
+        source: {file: SKILL.md, section: "2. Game prop, high → low baked (hero quality)"}
+  - id: model-character
+    type: ACT
+    goal: "Turn a source mesh into a rigged, skinned game character."
+    entry_conditions: ["recipe 3 is chosen and a source mesh exists"]
+    exit_conditions: ["a skinned GAME_RIG exists that passes rig_check.py"]
+    steps:
+      - id: prep-source-mesh
+        when: "the character source mesh is imported"
+        do: "Set real height, face -Y and put the feet on Z=0, then run qa_check.py --profile render."
+        check: "qa_check.py exits 0 on the source mesh"
+        needs: [set-runner]
+        optional: true
+        source: {file: SKILL.md, section: "3. Game character (sculpt or AI mesh → animated export)"}
+      - id: retopo-and-uv
+        when: "the source mesh passes QA"
+        do: "Run auto_retopo.py --method quadriflow --tris 20000 (or retopologize by hand for heroes), then uv_pack.py --method min_stretch."
+        check: "the low mesh is near 20000 tris and has UVs"
+        needs: [prep-source-mesh]
+        optional: true
+        source: {file: SKILL.md, section: "3. Game character (sculpt or AI mesh → animated export)"}
+      - id: bake-character
+        when: "the low mesh and the source mesh exist"
+        do: "Run bake_maps.py --low Body --high Body_src --maps normal ao basecolor; bake basecolor with the emission override when the source has colors or materials."
+        check: "the normal, AO and basecolor maps exist on disk"
+        needs: [retopo-and-uv]
+        optional: true
+        source: {file: SKILL.md, section: "3. Game character (sculpt or AI mesh → animated export)"}
+      - id: build-rig
+        when: "the baked body is ready"
+        do: "Run rigify_build.py --add basic_human --fit Body, place the joints (look xray), then --metarig META_Body --generate."
+        check: "RIG_Body exists"
+        needs: [bake-character]
+        optional: true
+        source: {file: SKILL.md, section: "3. Game character (sculpt or AI mesh → animated export)"}
+      - id: bind-and-stress
+        when: "RIG_Body exists"
+        do: "Run bind_mesh.py --armature RIG_Body --meshes Body, then stress_poses.py --armature RIG_Body, then look(mode=\"frames\"); fix weights where the mesh collapses."
+        check: "no collapse at the elbows, knees or shoulders in the stress frames"
+        needs: [build-rig]
+        optional: true
+        source: {file: SKILL.md, section: "3. Game character (sculpt or AI mesh → animated export)"}
+      - id: game-skeleton
+        when: "the stress poses pass"
+        do: "Run rigify_build.py --rig RIG_Body --game-skeleton, then rig_check.py --armature GAME_RIG_Body --profile unity|unreal."
+        check: "rig_check.py exits 0"
+        needs: [bind-and-stress]
+        optional: true
+        source: {file: SKILL.md, section: "3. Game character (sculpt or AI mesh → animated export)"}
+      - id: clothes-and-hair
+        when: "the character wears clothes or has hair"
+        do: "Run garment.py --body Body --group Torso --name Shirt --hide-body --morphs, and groom.py --surface Head --mask Scalp, then --cards Hair for engines."
+        check: "garment.py --check passes in every stress pose"
+        needs: [bind-and-stress]
+        optional: true
+        source: {file: SKILL.md, section: "3. Game character (sculpt or AI mesh → animated export)"}
+      - id: animate-character
+        when: "the character needs clips"
+        do: "Animate on RIG_Body or run retarget.py --source Mocap --target RIG_Body --show-map, then bake_action.py --source RIG_Body --target GAME_RIG_Body, and loop_check.py --fix on cycles."
+        check: "the baked clips exist on GAME_RIG_Body and the cycles loop"
+        needs: [game-skeleton]
+        optional: true
+        source: {file: SKILL.md, section: "3. Game character (sculpt or AI mesh → animated export)"}
+  - id: model-roblox
+    type: ACT
+    goal: "Build a Roblox asset to its tri, cage and attachment rules."
+    entry_conditions: ["recipe 4 is chosen"]
+    exit_conditions: ["the asset meets the Roblox limits for its type"]
+    steps:
+      - id: roblox-prop-or-accessory
+        when: "the asset is a MeshPart prop or a rigid accessory"
+        do: "Follow recipe 1 with qa_check.py --profile roblox (20k tris or fewer, watertight, no n-gons, 1 UV in 0-1); give an accessory 4k tris or fewer and an attachment empty with an R15 _Att name."
+        check: "qa_check.py --profile roblox exits 0"
+        needs: [set-runner]
+        optional: true
+        source: {file: SKILL.md, section: "4. Roblox"}
+      - id: roblox-layered-clothing
+        when: "the asset is layered clothing"
+        do: "Start from the official cage template, build <Name>_InnerCage and _OuterCage without changing cage vertex count, order or UVs, skin to R15 bones with 4 influences or fewer and no weights on Root."
+        check: "the cage vertex counts match the template and the Accessory Fitting Tool accepts the asset"
+        needs: [set-runner]
+        optional: true
+        source: {file: SKILL.md, section: "4. Roblox"}
+      - id: roblox-avatar
+        when: "the asset is an avatar body"
+        do: "Read blender-export-pipelines/references/roblox.md first, then build 15 _Geo parts, the R15 skeleton, attachments and outer cages within 10,742 tris."
+        check: "the avatar has 15 _Geo parts and is within 10,742 tris"
+        needs: [set-runner]
+        optional: true
+        source: {file: SKILL.md, section: "4. Roblox"}
+  - id: clean-import
+    type: RECOVER
+    goal: "Repair a generated or downloaded mesh to a shippable state."
+    entry_conditions: ["recipe 5 is chosen and the mesh is imported"]
+    exit_conditions: ["the mesh passes QA and a visual review"]
+    steps:
+      - id: normalize-import
+        when: "the mesh is imported"
+        do: "Scale to real size with world_bounding_box, set the origin to the bottom, ground at z=0 and run transform_apply."
+        check: "the mesh sits at z=0 with real dimensions and applied transforms"
+        needs: [set-runner]
+        optional: true
+        source: {file: SKILL.md, section: "5. Cleaning AI-generated / downloaded assets"}
+      - id: audit-and-fix
+        when: "the import is normalized"
+        do: "Run scene_audit.py --fix purge scale and qa_check.py --profile game, then fix with make_lods.py --cleanup, recalc normals, delete floating debris, and auto_retopo.py --method decimate to budget."
+        check: "qa_check.py --profile game exits 0"
+        needs: [normalize-import]
+        optional: true
+        source: {file: SKILL.md, section: "5. Cleaning AI-generated / downloaded assets"}
+      - id: reuv-and-rebake
+        when: "the UVs are fragmented"
+        do: "Run uv_pack.py and bake_maps.py --high original."
+        check: "the new UVs are unfragmented and the maps come from the original"
+        needs: [audit-and-fix]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "5. Cleaning AI-generated / downloaded assets"}
+  - id: build-environment
+    type: ACT
+    goal: "Build terrain and scatter props for a procedural environment."
+    entry_conditions: ["recipe 6 is chosen"]
+    exit_conditions: ["terrain, scatter layers and kit pieces are in place"]
+    steps:
+      - id: terrain-and-scatter
+        when: "the recipe is a procedural environment"
+        do: "Run terrain.py --size 400 --res 513 --type ridged --erosion 30 --material, then 1 scatter.py layer per biome element; use gn_builder.py for custom scatter and kit_check.py --grid 0.5 --fix on every kit piece."
+        check: "the terrain and every scatter layer exist in the scene"
+        needs: [set-runner]
+        optional: true
+        source: {file: SKILL.md, section: "6. Procedural environment"}
+      - id: keep-instances
+        when: "the engine supports instancing"
+        do: "Scatter optimized props with LODs from recipe 1 and keep the instances unrealized (export_gpu_instances)."
+        check: "the scatter objects stay as instances"
+        needs: [terrain-and-scatter]
+        optional: true
+        source: {file: SKILL.md, section: "6. Procedural environment"}
+  - id: light-and-weather
+    type: ACT
+    goal: "Set mood, practical lights and weather for a shot."
+    entry_conditions: ["recipe 8 or 9 is chosen"]
+    exit_conditions: ["the shot has materials, lights and weather"]
+    steps:
+      - id: product-materials-and-turntable
+        when: "the shot is a product turntable (recipe 8)"
+        do: "Build measured materials with build_pbr_material.py --preset, set the render resolution, then run turntable.py --objects Product --rig studio --backdrop --frames 120 --lens 85."
+        check: "the turntable camera rig and the backdrop exist"
+        needs: [set-runner]
+        optional: true
+        source: {file: SKILL.md, section: "8. Product shot / turntable"}
+      - id: scene-mood
+        when: "the shot is a mood or weather shot (recipe 9)"
+        do: "Make a real-scale scene with a camera, QA the hero assets, run scene_mood.py --time night --fog-visibility 250 (or --mood), and add practical lights at real color temperatures."
+        check: "the scene has a mood setting and practical lights"
+        needs: [set-runner]
+        optional: true
+        source: {file: SKILL.md, section: "9. Mood / weather shot (rainy night, snowy morning, foggy dawn)"}
+      - id: weather-layers
+        when: "the shot needs rain, snow or lightning"
+        do: "Run precipitation.py --type rain --intensity heavy --ground <ground/roofs>, then surface_weather.py --objects <surfaces> --wetness 0.7 --puddles 0.4 --ripples 1 --streaks 0.5, then lightning.py --flashes 2; for snow use --type snow with --snow 0.8 --snow-depth 0.06."
+        check: "the weather objects and wet-surface materials exist"
+        needs: [scene-mood]
+        optional: true
+        source: {file: SKILL.md, section: "9. Mood / weather shot (rainy night, snowy morning, foggy dawn)"}
+  - id: gates
+    type: VERIFY
+    goal: "Pass the gate of the chosen recipe before the next stage."
+    entry_conditions: ["a recipe stage is built"]
+    exit_conditions: ["every gate of the chosen recipe passes"]
+    steps:
+      - id: prop-qa-gate
+        when: "recipe 1, 2 or 7 has a finished mesh and material"
+        do: "Run qa_check.py --objects SM_X --profile game (and X_high with the render profile for recipe 2), then look at angles with material and wireframe."
+        check: "qa_check.py exits 0 and look shows no seams or waviness"
+        needs: [apply-modifier-stack]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "1. Game prop, mid-poly (fast, no bake)"}
+      - id: bake-gate
+        when: "recipe 2 has baked maps"
+        do: "Run bake_maps.py --low SM_X --high X_high --maps normal ao curvature id --pack-orm (add --directx for Unreal), build the material with build_pbr_material.py, and look in material shading."
+        check: "look shows no seams or waviness"
+        needs: [low-poly]
+        optional: true
+        source: {file: SKILL.md, section: "2. Game prop, high → low baked (hero quality)"}
+      - id: rig-gate
+        when: "recipe 3 has a skinned character"
+        do: "Check the stress-pose frames and run rig_check.py and garment.py --check."
+        check: "the stress frames show no collapse and the checks exit 0"
+        needs: [game-skeleton]
+        optional: true
+        source: {file: SKILL.md, section: "3. Game character (sculpt or AI mesh → animated export)"}
+      - id: scene-gate
+        when: "recipe 6, 8 or 9 has a rendered or evaluated result"
+        do: "For recipe 6 run mesh_stats.py on the evaluated result and look from the gameplay camera height; for recipes 8 and 9 render a preview frame and judge it."
+        check: "the preview shows no fireflies or clipped highlights, rain reads backlit, puddles reflect a light and the product sits on the backdrop with a contact shadow"
+        needs: [terrain-and-scatter]
+        optional: true
+        source: {file: SKILL.md, section: "9. Mood / weather shot (rainy night, snowy morning, foggy dawn)"}
+  - id: deliver
+    type: FINALIZE
+    goal: "Export or render the result and check it."
+    entry_conditions: ["the gates pass"]
+    exit_conditions: ["the exported or rendered file is reviewed"]
+    steps:
+      - id: budget-and-lods
+        when: "the asset is a game prop"
+        do: "Run mesh_stats.py --budget <platform>, then make_lods.py --objects SM_X --rename."
+        check: "mesh_stats.py is within the platform budget and the LOD objects exist"
+        needs: [prop-qa-gate]
+        optional: true
+        source: {file: SKILL.md, section: "1. Game prop, mid-poly (fast, no bake)"}
+      - id: export-asset
+        when: "the asset is ready to ship"
+        do: "Run export_asset.py --preset <engine> (unity_skeletal, unreal_skeletal, roblox, roblox_gltf, web or usd) with the object list; for web run gltf-transform optimize --texture-compress ktx2 if wanted; for iOS AR use --preset usd --out x.usdz."
+        check: "the re-imported dimensions or the GLB/FBX summary shows all skins and clips, and a web GLB is under 5 MB"
+        needs: [budget-and-lods]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "7. Web / AR asset"}
+      - id: render-final
+        when: "the shot is a turntable or weather render"
+        do: "Run render_batch.py --preset preview --frames 1 and review, then --preset product --frames 1-120 --format PNG (or --format MP4); for a weather shot render the full precipitation loop."
+        check: "the final frames or video exist for the whole frame range"
+        needs: [scene-gate]
+        optional: true
+        source: {file: SKILL.md, section: "8. Product shot / turntable"}
+findings:
+  - code: missing_finalize
+    severity: low
+    detail: "Recipe 6 (procedural environment) ends at a mesh_stats and look gate and has no export or render step."
+    target: build-environment
+  - code: missing_verify
+    severity: low
+    detail: "Recipe 4 (Roblox) names no gate for the MeshPart prop or the rigid accessory beyond the QA profile, and no export-check step."
+    target: roblox-prop-or-accessory
+  - code: dead_skill_ref
+    severity: medium
+    detail: "Recipe 2 step 6 cites blender-texturing for the self-bake while the catalog also has blender-baking and blender-texture-baking."
+    target: blender-texturing
+  - code: near_duplicate
+    severity: low
+    detail: "blender-baking and blender-texture-baking both exist; the recipes name neither and use bake_maps.py without saying which skill owns it."
+    target: blender-baking
+  - code: untriggered_step
+    severity: low
+    detail: "Recipe 9 uses scene_mood.py, precipitation.py, surface_weather.py and lightning.py but names no skill for them, so the weather and time-of-day skills are not linked from the recipe."
+    target: weather-layers
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the clothes and hair branch, the Roblox layered-clothing cages and the USDZ branch, which are 2 to 3 links deep."
+    target: clothes-and-hair
+  - code: other
+    severity: low
+    detail: "Recipe 2 step 7 says to run steps 6-7 of recipe 1 after its own gate, and recipe 3 numbers a step 6b; the step numbering is not uniform."
+    target: SKILL.md
