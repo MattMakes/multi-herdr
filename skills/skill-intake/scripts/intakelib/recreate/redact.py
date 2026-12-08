@@ -1,28 +1,44 @@
 from __future__ import annotations
 
 import base64
+import bisect
 import json
 import re
-import urllib.parse
+from array import array
 from collections import Counter
 from dataclasses import dataclass, field
 
 from ..task import TaskError
 
 MIN_SECRET = 4
+MAX_SECRETS = 64
 SECRETS_LIMIT = 1 << 20
+STEP_LIMIT = 1 << 20
+WORK_LIMIT = 8 << 30
+CALL_COST = 64
+JSON_DEPTH = 128
 KIND_ORDER = ("secret", "private-key", "header", "userinfo", "token")
 SUPPRESSED_KIND = "suppressed"
-SUPPRESSED_TEXT = b"[REDACTED:suppressed] redaction would reconstruct a declared secret\n"
-SUPPRESSED_JSON = {"suppressed": "[REDACTED:suppressed] redaction would reconstruct a declared secret"}
 HEADER_NAMES = ("proxy-authorization", "authorization", "set-cookie", "cookie")
 CREDENTIAL_KEYS = frozenset((*HEADER_NAMES, "cookies"))
 KEY_WORDS = r"(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|session[_-]?id|auth|credentials?)"
 SECRET_KEY = re.compile(KEY_WORDS + r"$", re.I)
 URLSAFE = bytes.maketrans(b"+/", b"-_")
+NAMES = rb"(?:proxy-authorization|authorization|set-cookie|cookie)"
+SEP = rb"[ \t]*[:=][ \t]*"
 
-HEADER = re.compile(
-    rb"\b(?:proxy-authorization|authorization|set-cookie|cookie)[\"']?[ \t]*[:=][ \t]*[\"']?([^\r\n\"']+)", re.I)
+
+def _quoted_headers(q: bytes) -> tuple[re.Pattern, ...]:
+    body = rb"((?:[^" + q + rb"\\\r\n]|\\.)*)"
+    return (
+        re.compile(q + NAMES + q + SEP + q + body, re.I),
+        re.compile(q + NAMES + q + SEP + rb"([^\s\"',;}\]]+)", re.I),
+        re.compile(q + NAMES + SEP + body, re.I),
+    )
+
+
+HEADERS = (re.compile(rb"(?<![\"'])\b" + NAMES + SEP + rb"([^\r\n]+)", re.I),
+           *_quoted_headers(b'"'), *_quoted_headers(b"'"))
 USERINFO = re.compile(rb"://([^\s/?#\"'<>]*)@")
 PRIVATE_KEY = re.compile(rb"-----BEGIN[A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END[A-Z ]*PRIVATE KEY-----|\Z)")
 TOKENS = (
@@ -36,7 +52,11 @@ TOKENS = (
     re.compile(rb"\b[rsp]k_(?:live|test)_[0-9A-Za-z]{16,}"),
     re.compile(KEY_WORDS.encode() + rb"[\"']?[ \t]*[:=][ \t]*[\"']?([^\s\"'&,;}<>]+)", re.I),
 )
-PATTERNS = (("header", (HEADER,)), ("userinfo", (USERINFO,)), ("private-key", (PRIVATE_KEY,)), ("token", TOKENS))
+PATTERNS = (("header", HEADERS), ("userinfo", (USERINFO,)), ("private-key", (PRIVATE_KEY,)), ("token", TOKENS))
+PATTERN_COUNT = sum(len(group) for _, group in PATTERNS)
+PERCENT = re.compile(rb"%[0-9A-Fa-f]{2}")
+JSON_ESCAPE = re.compile(rb"\\u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4}"
+                         rb"|\\[\"\\/bfnrt]")
 
 
 class RedactError(TaskError):
@@ -51,6 +71,84 @@ class Result:
     format: str = "text"
 
 
+class Budget:
+    def __init__(self) -> None:
+        self.steps = 0
+        self.work = 0
+
+    def step(self) -> None:
+        self.steps += 1
+        if self.steps > STEP_LIMIT:
+            raise RedactError(f"redaction needs more than {STEP_LIMIT} matches and escapes; nothing was written")
+
+    def scan(self, size: int, needles: int) -> None:
+        self.work += (size + CALL_COST) * needles
+        if self.work > WORK_LIMIT:
+            raise RedactError(f"redaction needs more than {WORK_LIMIT} bytes of scan work; nothing was written")
+
+
+@dataclass
+class Pass:
+    kinds: Counter
+    budget: Budget
+
+
+class View:
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+        self.out_at = array("q")
+        self.out_len = array("q")
+        self.src_at = array("q")
+        self.src_len = array("q")
+
+    def add(self, out: int, piece: int, src: int, length: int) -> None:
+        self.out_at.append(out)
+        self.out_len.append(piece)
+        self.src_at.append(src)
+        self.src_len.append(length)
+
+    def _source(self, i: int, inside_end: bool) -> int:
+        k = bisect.bisect_right(self.out_at, i) - 1
+        if k < 0:
+            return i + int(inside_end)
+        after = self.src_at[k] + self.src_len[k]
+        if i < self.out_at[k] + self.out_len[k]:
+            return after if inside_end else self.src_at[k]
+        return after + i - self.out_at[k] - self.out_len[k] + int(inside_end)
+
+    def span(self, start: int, end: int, kind: str) -> tuple[int, int, str]:
+        return self._source(start, False), self._source(end - 1, True), kind
+
+
+def _percent_byte(escape: bytes) -> bytes:
+    return bytes((int(escape[1:], 16),))
+
+
+def _json_char(escape: bytes) -> bytes:
+    return json.loads(b'"' + escape + b'"').encode("utf-8", "surrogatepass")
+
+
+def _decoded(data: bytes, pattern: re.Pattern, decode, budget: Budget) -> View | None:
+    pieces, view, at, out = [], View(b""), 0, 0
+    for m in pattern.finditer(data):
+        budget.step()
+        piece = decode(m.group())
+        pieces += [data[at:m.start()], piece]
+        out += m.start() - at
+        view.add(out, len(piece), m.start(), m.end() - m.start())
+        out += len(piece)
+        at = m.end()
+    if not pieces:
+        return None
+    view.data = b"".join(pieces) + data[at:]
+    return view
+
+
+def _views(data: bytes, budget: Budget) -> list[View]:
+    decoded = (_decoded(data, PERCENT, _percent_byte, budget), _decoded(data, JSON_ESCAPE, _json_char, budget))
+    return [View(data), *(view for view in decoded if view is not None)]
+
+
 def marker(kind: str) -> str:
     return f"[REDACTED:{kind}]"
 
@@ -59,30 +157,15 @@ def _longest_first(form: bytes) -> tuple[int, bytes]:
     return -len(form), form
 
 
-def _lower_escapes(text: str) -> str:
-    head, *rest = text.split("%")
-    return head + "".join("%" + part[:2].lower() + part[2:] for part in rest)
-
-
 def _b64_core(raw: bytes, offset: int) -> bytes:
     encoded = base64.b64encode(b"\0" * offset + raw)
     return encoded[-(-offset * 8 // 6):(offset + len(raw)) * 8 // 6]
 
 
 def _byte_forms(secret: str, raw: bytes) -> set[bytes]:
-    return {raw, raw.hex().encode(), raw.hex().upper().encode(), secret.encode("utf-16-le"),
-            secret.encode("utf-16-be")}
-
-
-def _escaped_forms(secret: str) -> set[bytes]:
-    escaped = json.dumps(secret)[1:-1]
-    return {escaped.encode(), escaped.replace("/", "\\/").encode(),
-            json.dumps(secret, ensure_ascii=False)[1:-1].encode("utf-8")}
-
-
-def _quoted_forms(secret: str) -> set[bytes]:
-    quoted = (urllib.parse.quote(secret, safe=""), urllib.parse.quote(secret), urllib.parse.quote_plus(secret))
-    return {q.encode() for q in quoted} | {_lower_escapes(q).encode() for q in quoted}
+    forms = {raw, raw.hex().encode(), raw.hex().upper().encode(), secret.encode("utf-16-le"),
+             secret.encode("utf-16-be")}
+    return forms | {secret.replace(" ", "+").encode("utf-8")}
 
 
 def _b64_forms(raw: bytes) -> set[bytes]:
@@ -93,8 +176,25 @@ def _b64_forms(raw: bytes) -> set[bytes]:
 
 def spellings(secret: str) -> list[bytes]:
     raw = secret.encode("utf-8")
-    forms = _byte_forms(secret, raw) | _escaped_forms(secret) | _quoted_forms(secret) | _b64_forms(raw)
-    return sorted(forms, key=_longest_first)
+    return sorted(_byte_forms(secret, raw) | _b64_forms(raw), key=_longest_first)
+
+
+def _encodable(value: str) -> bool:
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def check_secrets(values: list[str]) -> None:
+    short = [v for v in values if len(v) < MIN_SECRET]
+    if short:
+        raise RedactError(f"{len(short)} declared secret(s) are shorter than {MIN_SECRET} characters")
+    if len(set(values)) > MAX_SECRETS:
+        raise RedactError(f"more than {MAX_SECRETS} declared secrets; split the run or the artifact")
+    if not all(_encodable(v) for v in values):
+        raise RedactError("a declared secret is not valid Unicode text")
 
 
 def _parse_secrets(text: str) -> list:
@@ -111,11 +211,9 @@ def load_secrets(data: bytes) -> list[str]:
         raise RedactError(f"the secrets file is larger than {SECRETS_LIMIT} bytes")
     try:
         values = _parse_secrets(data.decode("utf-8"))
-    except ValueError as e:
+    except (ValueError, RecursionError) as e:
         raise RedactError(f"the secrets file is not UTF-8 lines or a JSON list: {e}") from e
-    short = [v for v in values if len(v) < MIN_SECRET]
-    if short:
-        raise RedactError(f"{len(short)} declared secret(s) are shorter than {MIN_SECRET} characters")
+    check_secrets(values)
     return sorted(set(values))
 
 
@@ -154,23 +252,31 @@ def _splice(data: bytes, spans: list[tuple[int, int, str]]) -> bytes:
     return b"".join(pieces) + data[ends[-1]:]
 
 
-def _occurrences(data: bytes, form: bytes) -> list[tuple[int, int, str]]:
-    spans = []
+def _occurrences(data: bytes, form: bytes, budget: Budget) -> list[tuple[int, int, str]]:
+    spans: list[tuple[int, int, str]] = []
     at = data.find(form)
     while at >= 0:
-        spans.append((at, at + len(form), "secret"))
+        budget.step()
+        if spans and at <= spans[-1][1]:
+            spans[-1] = (spans[-1][0], at + len(form), "secret")
+        else:
+            spans.append((at, at + len(form), "secret"))
         at = data.find(form, at + 1)
     return spans
 
 
-def _matches(data: bytes, kind: str, pattern: re.Pattern) -> list[tuple[int, int, str]]:
+def _matches(data: bytes, kind: str, pattern: re.Pattern, budget: Budget) -> list[tuple[int, int, str]]:
     group = 1 if pattern.groups else 0
-    found = ((m.start(group), m.end(group)) for m in pattern.finditer(data))
-    return [(start, end, kind) for start, end in found if end > start]
+    spans = []
+    for m in pattern.finditer(data):
+        budget.step()
+        if m.end(group) > m.start(group):
+            spans.append((m.start(group), m.end(group), kind))
+    return spans
 
 
-def _patterns(data: bytes) -> list[tuple[int, int, str]]:
-    return [span for kind, group in PATTERNS for pattern in group for span in _matches(data, kind, pattern)]
+def _patterns(data: bytes, budget: Budget) -> list[tuple[int, int, str]]:
+    return [span for kind, group in PATTERNS for pattern in group for span in _matches(data, kind, pattern, budget)]
 
 
 def _maskable(value) -> bool:
@@ -192,80 +298,130 @@ def _key_kind(key: str) -> str | None:
     return "token" if SECRET_KEY.search(key) else None
 
 
+def _free_key(out: dict, key: str) -> str:
+    n = 2
+    free = key
+    while free in out:
+        free = f"{key}#{n}"
+        n += 1
+    return free
+
+
+def _children(value) -> list:
+    if isinstance(value, dict):
+        return list(value.values())
+    return value if isinstance(value, list) else []
+
+
+def check_depth(value) -> None:
+    stack = [(value, 1)]
+    while stack:
+        item, depth = stack.pop()
+        if depth > JSON_DEPTH:
+            raise RedactError(f"the JSON is nested deeper than {JSON_DEPTH} levels")
+        stack.extend((child, depth + 1) for child in _children(item) if isinstance(child, (dict, list)))
+
+
+def _suppress(result: Result, empty) -> Result:
+    result.data, result.suppressed = empty, True
+    result.kinds[SUPPRESSED_KIND] += 1
+    return result
+
+
 class Redactor:
     def __init__(self, declared: list[str]) -> None:
+        check_secrets(declared)
         self.forms = sorted({f for secret in declared for f in spellings(secret)}, key=_longest_first)
 
-    def _declared(self, data: bytes) -> list[tuple[int, int, str]]:
-        return [span for form in self.forms for span in _occurrences(data, form)]
+    def _found(self, data: bytes, budget: Budget) -> list[tuple[int, int, str]]:
+        declared = [span for form in self.forms for span in _occurrences(data, form, budget)]
+        return declared + _patterns(data, budget)
 
-    def reconstructs(self, data: bytes) -> bool:
-        return any(form in data for form in self.forms)
+    def _spans(self, data: bytes, budget: Budget) -> list[tuple[int, int, str]]:
+        views = _views(data, budget)
+        budget.scan(sum(len(view.data) for view in views), len(self.forms) + PATTERN_COUNT)
+        return [view.span(*span) for view in views for span in self._found(view.data, budget)]
 
-    def apply(self, data: bytes, kinds: Counter) -> bytes:
-        spans = _merge(self._declared(data) + _patterns(data))
-        kinds.update(kind for _, _, kind in spans)
+    def reconstructs(self, data: bytes, budget: Budget) -> bool:
+        views = _views(data, budget)
+        budget.scan(sum(len(view.data) for view in views), len(self.forms))
+        return any(form in view.data for view in views for form in self.forms)
+
+    def apply(self, data: bytes, run: Pass) -> bytes:
+        spans = _merge(self._spans(data, run.budget))
+        run.kinds.update(kind for _, _, kind in spans)
         return _splice(data, spans)
 
     def text(self, data: bytes) -> Result:
-        result = Result(None)
-        result.data = self.apply(data, result.kinds)
-        if self.reconstructs(result.data):
-            result.data, result.suppressed = SUPPRESSED_TEXT, True
-            result.kinds[SUPPRESSED_KIND] += 1
-        return result
+        result, budget = Result(None), Budget()
+        result.data = self.apply(data, Pass(result.kinds, budget))
+        return _suppress(result, b"") if self.reconstructs(result.data, budget) else result
 
-    def _string(self, value: str, kinds: Counter) -> str:
-        return self.apply(value.encode("utf-8", "surrogatepass"), kinds).decode("utf-8", "replace")
+    def _string(self, value: str, run: Pass) -> str:
+        return self.apply(value.encode("utf-8", "surrogatepass"), run).decode("utf-8", "replace")
 
-    def _mask_leaf(self, value, kind: str, kinds: Counter):
+    def _mask_leaf(self, value, kind: str, run: Pass):
         if not _maskable(value):
             return value
-        kinds[kind] += 1
+        run.kinds[kind] += 1
         return marker(kind)
 
-    def _mask(self, value, kind: str, kinds: Counter):
+    def _mask(self, value, kind: str, run: Pass):
         if isinstance(value, dict):
-            return {self._string(k, kinds): self._mask(v, kind, kinds) for k, v in value.items()}
+            return self._rekeyed(((k, self._mask(v, kind, run)) for k, v in value.items()), run)
         if isinstance(value, list):
-            return [self._mask(v, kind, kinds) for v in value]
-        return self._mask_leaf(value, kind, kinds)
+            return [self._mask(v, kind, run) for v in value]
+        return self._mask_leaf(value, kind, run)
 
-    def _member(self, key: str, value, pair: str | None, kinds: Counter):
+    def _rekeyed(self, pairs, run: Pass) -> dict:
+        out: dict = {}
+        for key, value in pairs:
+            out[_free_key(out, self._string(key, run))] = value
+        return out
+
+    def _member(self, key: str, value, pair: str | None, run: Pass):
         kind = pair if pair and key == "value" else _key_kind(key)
-        return self._mask(value, kind, kinds) if kind else self._walk(value, kinds)
+        return self._mask(value, kind, run) if kind else self._walk(value, run)
 
-    def _walk_dict(self, value: dict, kinds: Counter) -> dict:
+    def _walk_dict(self, value: dict, run: Pass) -> dict:
         pair = _pair_kind(value)
-        return {self._string(k, kinds): self._member(k, v, pair, kinds) for k, v in value.items()}
+        return self._rekeyed(((k, self._member(k, v, pair, run)) for k, v in value.items()), run)
 
-    def _walk(self, value, kinds: Counter):
+    def _walk(self, value, run: Pass):
         if isinstance(value, dict):
-            return self._walk_dict(value, kinds)
+            return self._walk_dict(value, run)
         if isinstance(value, list):
-            return [self._walk(v, kinds) for v in value]
-        return self._string(value, kinds) if isinstance(value, str) else value
+            return [self._walk(v, run) for v in value]
+        return self._string(value, run) if isinstance(value, str) else value
 
     def json(self, value) -> Result:
-        result = Result(None)
-        result.data = self._walk(value, result.kinds)
-        if self.reconstructs(serialize(result.data)):
-            result.data, result.suppressed = SUPPRESSED_JSON, True
-            result.kinds[SUPPRESSED_KIND] += 1
-        return result
+        check_depth(value)
+        result, budget = Result(None), Budget()
+        result.data = self._walk(value, Pass(result.kinds, budget))
+        return _suppress(result, None) if self.reconstructs(serialize(result.data), budget) else result
 
 
 def serialize(value) -> bytes:
-    return (json.dumps(value, indent=2, ensure_ascii=True) + "\n").encode("ascii")
+    try:
+        text = json.dumps(value, indent=2, ensure_ascii=True, allow_nan=False)
+    except ValueError as e:
+        raise RedactError(f"the value has a number that standard JSON cannot hold: {e}") from e
+    return (text + "\n").encode("ascii")
+
+
+def _no_constant(name: str):
+    raise ValueError(f"{name} is not standard JSON")
 
 
 def _json_value(data: bytes, strict: bool) -> list:
     try:
-        return [json.loads(data)]
-    except ValueError as e:
+        value = json.loads(data, parse_constant=_no_constant)
+        check_depth(value)
+    except (ValueError, RecursionError, RedactError) as e:
         if strict:
-            raise RedactError(f"the input is not JSON: {e}") from e
-    return []
+            raise RedactError(f"the input is not standard JSON: {e}") from e
+        return []
+    return [value]
 
 
 def artifact(data: bytes, fmt: str, declared: list[str]) -> Result:
@@ -274,5 +430,5 @@ def artifact(data: bytes, fmt: str, declared: list[str]) -> Result:
     if not parsed:
         return redactor.text(data)
     result = redactor.json(parsed[0])
-    result.data, result.format = serialize(result.data), "json"
+    result.data, result.format = (b"" if result.suppressed else serialize(result.data)), "json"
     return result

@@ -18,7 +18,8 @@ def add_arguments(p) -> None:
     p.add_argument("--plan", help="a controller run: an observation plan file directly in C/runs/")
     p.add_argument("--timeout", type=float, help=f"wall-clock seconds (default {runner.DEFAULT_TIMEOUT:g})")
     p.add_argument("--max-output-bytes", type=int, help=f"bytes kept per stream (default {runner.DEFAULT_OUTPUT})")
-    p.add_argument("--allow-loopback", action="store_true", help="permit 127.0.0.1 traffic (macOS)")
+    p.add_argument("--loopback-port", type=int, action="append",
+                   help="permit 127.0.0.1 traffic to this port only (macOS; repeat it for each port)")
     p.add_argument("--workdir", help="the start folder, relative to C/quarantine/ (default: the run's cwd/)")
     p.add_argument("--secrets-file", help=SECRETS_HELP)
     p.add_argument("command", nargs=argparse.REMAINDER, help="-- <program> [args...] (direct runs)")
@@ -31,12 +32,12 @@ def _command(args) -> list[str]:
 def _direct_request(args) -> runner.Request:
     timeout = runner.DEFAULT_TIMEOUT if args.timeout is None else args.timeout
     limit = runner.DEFAULT_OUTPUT if args.max_output_bytes is None else args.max_output_bytes
-    return runner.make_request(_command(args), timeout, limit, args.allow_loopback, args.workdir)
+    return runner.make_request(_command(args), timeout, limit, args.loopback_port or [], args.workdir)
 
 
 def _plan_request(args, t) -> runner.Request:
-    flags = (_command(args), args.timeout, args.max_output_bytes, args.allow_loopback, args.workdir)
-    if any(flag not in (None, False, []) for flag in flags):
+    flags = (args.timeout, args.max_output_bytes, args.loopback_port, args.workdir)
+    if _command(args) or any(flag is not None for flag in flags):
         raise TaskError("refused: a --plan run takes its command and limits from the plan only")
     return runner.plan_request(t, args.plan)
 

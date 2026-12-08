@@ -5,20 +5,24 @@ import errno
 import json
 import os
 import random
+import signal
 import socket
 import subprocess
 import sys
 import time
 import unittest
-import urllib.parse
 from pathlib import Path
+from unittest import mock
 
 from base import RECREATE, RecreateTestCase
-from intakelib.recreate import state
+from intakelib.recreate import redact, runner, state
+from intakelib.task import TaskError
 
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 REFUSED = 13
 PY = (sys.executable, "-I", "-B", "-c")
+RUNNER_TAG = "APP_RECREATE_RUN_ID"
+RUN_FILES = ["cwd", "mark-allow", "mark-deny", "run.json", "stderr.log", "stdout.log", "tmp"]
 
 
 def probe() -> dict:
@@ -28,10 +32,18 @@ def probe() -> dict:
     return json.loads(r.stdout) if r.returncode == 0 else {"mode": "unavailable"}
 
 
+def seatbelt_exit() -> int | None:
+    if sys.platform != "darwin" or not Path(SANDBOX_EXEC).exists():
+        return None
+    return subprocess.run([SANDBOX_EXEC, "-p", "(version 1)(allow default)", "/usr/bin/true"],
+                          capture_output=True, timeout=30).returncode
+
+
 PROBE = probe()
 DIRECT = PROBE.get("mode") == "direct"
 SEATBELT = DIRECT and PROBE.get("sandbox") == "sandbox-exec"
 NEEDS_SANDBOX = "the host has no usable OS sandbox for direct runs"
+NEEDS_SEATBELT = "the host has no usable Seatbelt for direct runs"
 
 
 def alive(pid: int) -> bool:
@@ -53,34 +65,52 @@ def gone_within(pid: int, seconds: float) -> bool:
     return not alive(pid)
 
 
-def b64_core(secret: bytes, offset: int, alphabet: str = "std") -> str:
-    encoded = base64.b64encode(b"\0" * offset + secret).decode("ascii")
-    core = encoded[-(-offset * 8 // 6):(offset + len(secret)) * 8 // 6]
-    if alphabet == "url":
-        core = core.translate(str.maketrans("+/", "-_"))
-    return core
+def wait_for(path: Path, seconds: float) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if path.exists() and path.read_text():
+            return True
+        time.sleep(0.05)
+    return False
 
 
-def spellings(secret: str) -> list[bytes]:
-    raw = secret.encode("utf-8")
-    quoted = [urllib.parse.quote(secret, safe=""), urllib.parse.quote(secret), urllib.parse.quote_plus(secret)]
-    out = [raw, raw.hex().encode(), raw.hex().upper().encode(), secret.encode("utf-16-le"), secret.encode("utf-16-be"),
-           json.dumps(secret)[1:-1].encode(), json.dumps(secret)[1:-1].replace("/", "\\/").encode(),
-           base64.b64encode(raw), base64.urlsafe_b64encode(raw)]
-    for q in quoted:
-        out.append(q.encode())
-        out.append(lower_percent(q).encode())
-    for offset in (0, 1, 2):
-        for alphabet in ("std", "url"):
-            core = b64_core(raw, offset, alphabet)
-            if len(core) >= 4:
-                out.append(core.encode())
-    return sorted(set(out), key=lambda s: (-len(s), s))
+def percent_all(text: str, rng: random.Random, upper: bool) -> str:
+    out = []
+    for byte in text.encode("utf-8"):
+        if rng.random() < 0.5 or chr(byte) in "/@+:%=&?# ":
+            out.append(("%%%02X" if upper else "%%%02x") % byte)
+        else:
+            out.append(chr(byte))
+    return "".join(out)
 
 
-def lower_percent(text: str) -> str:
-    parts = text.split("%")
-    return parts[0] + "".join("%" + p[:2].lower() + p[2:] for p in parts[1:])
+def json_escape(text: str, rng: random.Random) -> str:
+    out = []
+    for ch in text:
+        if ch in '"\\':
+            out.append("\\" + ch)
+        elif ch == "/" and rng.random() < 0.5:
+            out.append("\\/")
+        elif rng.random() < 0.4:
+            out.append("\\u%04x" % ord(ch) if rng.random() < 0.5 else "\\u%04X" % ord(ch))
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def b64_inside(raw: bytes, rng: random.Random) -> str:
+    pad = bytes(rng.randrange(256) for _ in range(rng.randint(0, 2)))
+    return base64.b64encode(pad + raw + b"!").decode("ascii")
+
+
+ENCODERS = {
+    "raw": lambda s, rng: s,
+    "percent_upper": lambda s, rng: percent_all(s, rng, True),
+    "percent_lower": lambda s, rng: percent_all(s, rng, False),
+    "json": json_escape,
+    "hex": lambda s, rng: s.encode("utf-8").hex(),
+    "b64": lambda s, rng: b64_inside(s.encode("utf-8"), rng),
+}
 
 
 class RecreateCase(RecreateTestCase):
@@ -106,30 +136,51 @@ class RecreateCase(RecreateTestCase):
         self.assertIn(r.returncode, (0, 1), r.stderr)
         return r, json.loads(r.stdout)
 
+    def in_process(self, argv, timeout: float = 20, ports: list | None = None,
+                   declared: list | None = None) -> tuple[int, dict]:
+        request = runner.make_request(list(argv), timeout, 1 << 20, ports or [], None)
+        return runner.observe(state.load(str(self.c)), request, declared or [])
+
     def run_dir(self, record: dict) -> Path:
         return self.c / "runs" / record["run_id"]
 
     def assert_valid_run(self, record: dict) -> None:
         on_disk = json.loads((self.run_dir(record) / "run.json").read_text())
         self.assertEqual(self.schema_errors(on_disk, "observation-run"), [])
+        printed = {k: v for k, v in record.items() if k != "run_dir"}
+        self.assertEqual(printed, on_disk)
+        self.assertEqual(on_disk["mode"] == "brokered", on_disk["plan"] is not None)
+        for stream in ("stdout", "stderr"):
+            self.assertLessEqual(on_disk[stream]["bytes"], on_disk["max_output_bytes"])
+            size = (self.run_dir(record) / on_disk[stream]["path"]).stat().st_size
+            self.assertEqual(size, on_disk[stream]["bytes"])
+
+    def kill_later(self, pid_file: Path) -> None:
+        def stop() -> None:
+            if pid_file.exists() and pid_file.read_text().strip().isdigit():
+                pid = int(pid_file.read_text())
+                if alive(pid):
+                    os.kill(pid, signal.SIGKILL)
+        self.addCleanup(stop)
 
 
 class ProbeTests(RecreateCase):
-    @unittest.skipUnless(sys.platform == "darwin", "Seatbelt exists on macOS only")
-    def test_probe_outside_seatbelt_reports_direct(self) -> None:
-        if not DIRECT:
-            self.skipTest("this test process already runs inside an OS sandbox")
+    @unittest.skipUnless(sys.platform == "darwin" and Path(SANDBOX_EXEC).exists(), "Seatbelt exists on macOS only")
+    def test_probe_agrees_with_a_direct_seatbelt_start(self) -> None:
         r = self.recreate("observe-run", "--probe")
         self.assertEqual(r.returncode, 0, r.stderr)
         result = json.loads(r.stdout)
-        self.assertEqual(result["mode"], "direct")
-        self.assertTrue(result["nested"])
+        expected = seatbelt_exit()
         self.assertEqual(result["sandbox"], "sandbox-exec")
+        self.assertEqual(result["mode"], "direct" if expected == 0 else "brokered")
+        self.assertEqual(result["nested"], expected == 0)
+        if expected != 0:
+            self.assertEqual(result["refusal_exit"], expected)
 
     @unittest.skipUnless(sys.platform == "darwin" and Path(SANDBOX_EXEC).exists(), "Seatbelt exists on macOS only")
     def test_probe_inside_outer_seatbelt_reports_brokered_and_runner_refuses(self) -> None:
         if not DIRECT:
-            self.skipTest("this test process already runs inside an OS sandbox")
+            self.skipTest("an outer Seatbelt needs a host where Seatbelt starts directly")
         outer = ("(version 1)\n(allow default)\n(deny network*)\n"
                  f"(deny file-write* (require-not (require-any (subpath \"{self.tmp}\") (subpath \"/dev\"))))\n")
         prefix = (SANDBOX_EXEC, "-p", outer)
@@ -146,28 +197,115 @@ class ProbeTests(RecreateCase):
 
 class RefusalTests(RecreateCase):
     def test_disabled_sandbox_refuses_with_13_and_runs_nothing(self) -> None:
-        marker = self.tmp / "ran.txt"
-        code = f"open({str(marker)!r}, 'w').write('x')"
+        code = "open('ran.txt', 'w').write('x')"
         for var in ("APP_RECREATE_NO_SANDBOX", "SKILL_INTAKE_NO_SANDBOX"):
             env = dict(self.env, **{var: "1"})
             r = self.recreate("observe-run", "--task", str(self.c), "--", *PY, code, env=env)
             self.assertEqual(r.returncode, REFUSED, r.stderr)
             self.assertEqual(json.loads(r.stdout)["status"], "refused")
             self.assertIn("no OS sandbox", r.stderr)
-        self.assertFalse(marker.exists())
+        self.assertEqual(list(self.c.rglob("ran.txt")), [])
         self.assertEqual(list((self.c / "runs").iterdir()), [])
 
     def test_bad_arguments_exit_2(self) -> None:
         cases = [
             ("observe-run", "--task", str(self.c)),
             ("observe-run", "--task", str(self.c), "--timeout", "0", "--", "/usr/bin/true"),
+            ("observe-run", "--task", str(self.c), "--timeout", "1e400", "--", "/usr/bin/true"),
             ("observe-run", "--task", str(self.c), "--max-output-bytes", "0", "--", "/usr/bin/true"),
+            ("observe-run", "--task", str(self.c), "--max-output-bytes", "9" * 401, "--", "/usr/bin/true"),
+            ("observe-run", "--task", str(self.c), "--loopback-port", "0", "--", "/usr/bin/true"),
+            ("observe-run", "--task", str(self.c), "--loopback-port", "70000", "--", "/usr/bin/true"),
             ("observe-run", "--task", str(self.c), "--workdir", "../../drafts", "--", "/usr/bin/true"),
             ("observe-run", "--task", str(self.d), "--", "/usr/bin/true"),
         ]
         for args in cases:
             with self.subTest(args=args):
-                self.assertEqual(self.recreate(*args).returncode, 2)
+                r = self.recreate(*args)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+        self.assertEqual(list((self.c / "runs").iterdir()), [])
+
+
+class PlanTests(RecreateCase):
+    def write_plan(self, name: str, plan) -> Path:
+        path = self.c / "runs" / name
+        path.write_text(plan if isinstance(plan, str) else json.dumps(plan))
+        return path
+
+    def plan_run(self, path: Path, *flags: str) -> subprocess.CompletedProcess:
+        return self.recreate("observe-run", "--task", str(self.c), "--plan", str(path), *flags)
+
+    def test_bad_plans_are_refused(self) -> None:
+        good = {"argv": ["/usr/bin/true"]}
+        outside = self.d / "drafts" / "plan.json"
+        outside.write_text(json.dumps(good))
+        link = self.c / "runs" / "link.json"
+        link.symlink_to(outside)
+        nested = self.c / "runs" / "sub"
+        nested.mkdir()
+        (nested / "plan.json").write_text(json.dumps(good))
+        cases = {
+            "outside": outside,
+            "symlink": link,
+            "nested": nested / "plan.json",
+            "unknown_key": self.write_plan("unknown.json", {"argv": ["/usr/bin/true"], "shell": True}),
+            "old_loopback_key": self.write_plan("old.json", {"argv": ["/usr/bin/true"], "allow_loopback": True}),
+            "empty_argv": self.write_plan("empty.json", {"argv": []}),
+            "argv_type": self.write_plan("type.json", {"argv": "/usr/bin/true"}),
+            "nul": self.write_plan("nul.json", {"argv": ["/usr/bin/true", "a\u0000b"]}),
+            "not_json": self.write_plan("bad.json", "{not json"),
+            "big": self.write_plan("big.json", {"argv": ["/usr/bin/true", "x" * 70000]}),
+            "timeout": self.write_plan("timeout.json", {"argv": ["/usr/bin/true"], "timeout_seconds": 99999}),
+            "huge_int": self.write_plan("huge.json", '{"argv": ["/usr/bin/true"], "timeout_seconds": ' + "9" * 401 + "}"),
+            "nan": self.write_plan("nan.json", '{"argv": ["/usr/bin/true"], "timeout_seconds": NaN}'),
+            "nul_workdir": self.write_plan("nulwd.json", {"argv": ["/usr/bin/true"], "workdir": "a\u0000b"}),
+            "deep": self.write_plan("deep.json", '{"argv": ["/usr/bin/true"], "workdir": ' + "[" * 5000 + "]" * 5000 + "}"),
+            "port_type": self.write_plan("ports.json", {"argv": ["/usr/bin/true"], "loopback_ports": [True]}),
+            "port_range": self.write_plan("range.json", {"argv": ["/usr/bin/true"], "loopback_ports": [65536]}),
+            "port_count": self.write_plan("count.json", {"argv": ["/usr/bin/true"], "loopback_ports": list(range(1, 40))}),
+        }
+        for name, path in cases.items():
+            with self.subTest(name=name):
+                r = self.plan_run(path)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+        self.assertEqual(sorted(p.name for p in (self.c / "runs").iterdir() if p.is_dir()), ["sub"])
+
+    def test_a_plan_run_refuses_every_run_flag_even_when_its_value_is_zero(self) -> None:
+        path = self.write_plan("ok.json", {"argv": ["/usr/bin/true"]})
+        for flags in (("--timeout", "0"), ("--max-output-bytes", "0"), ("--timeout", "5"),
+                      ("--loopback-port", "8080"), ("--workdir", "."), ("--", "/usr/bin/true")):
+            with self.subTest(flags=flags):
+                r = self.plan_run(path, *flags)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("from the plan only", r.stderr)
+        self.assertEqual([p for p in (self.c / "runs").iterdir() if p.is_dir()], [])
+
+    def test_a_bwrap_host_refuses_a_loopback_port(self) -> None:
+        request = runner.make_request(["/usr/bin/true"], 5, 1024, [8080], None)
+        with mock.patch.object(runner, "sandbox_kind", return_value="bwrap"):
+            with self.assertRaises(TaskError) as caught:
+                runner.observe(state.load(str(self.c)), request, [])
+        self.assertIn("macOS", str(caught.exception))
+        self.assertEqual(list((self.c / "runs").iterdir()), [])
+
+    def test_bwrap_argv_binds_an_allowlist_and_no_host_root(self) -> None:
+        layout = runner.Layout("r-0123456789abcdef", "t", "cwd", str(self.base), str(self.c / "quarantine"),
+                               str(self.c / "runs" / "r"), str(self.c / "runs" / "r" / "cwd"),
+                               str(self.c / "runs" / "r" / "cwd"), str(self.c / "runs" / "r" / "tmp"),
+                               ("a", "b"))
+        argv = runner.bwrap_argv(layout, [sys.executable])
+        pairs = list(zip(argv, argv[1:]))
+        self.assertNotIn(("/", "/"), pairs)
+        self.assertNotIn(str(self.home), argv)
+        self.assertNotIn(str(self.base), argv)
+        self.assertIn("--unshare-all", argv)
+        self.assertIn("--die-with-parent", argv)
+        self.assertIn(("--bind", layout.cwd), pairs)
+        self.assertIn(("--bind", layout.tmp), pairs)
+        self.assertNotIn(("--bind", layout.run), pairs)
+        self.assertIn(("--ro-bind", layout.quarantine), pairs)
 
 
 @unittest.skipUnless(DIRECT, NEEDS_SANDBOX)
@@ -188,8 +326,7 @@ class RunnerTests(RecreateCase):
         self.assertEqual(len(set(ids)), 2)
         for record in records:
             run = self.run_dir(record)
-            self.assertEqual(sorted(p.name for p in run.iterdir()),
-                             ["cwd", "run.json", "stderr.log", "stdout.log", "tmp"])
+            self.assertEqual(sorted(p.name for p in run.iterdir()), RUN_FILES)
             self.assertEqual((run / "cwd" / "mine.txt").read_text(), record["run_id"])
             self.assertEqual(sorted(p.name for p in (run / "cwd").iterdir()), ["mine.txt"])
             self.assertIn(record["run_id"], (run / "stdout.log").read_text())
@@ -227,8 +364,88 @@ class RunnerTests(RecreateCase):
         self.assertEqual(record["status"], "exited")
         pid = int((self.run_dir(record) / "cwd" / "escaper.pid").read_text())
         self.assertTrue(gone_within(pid, 5), f"escaper {pid} survived")
-        self.assertIn(record["cleanup"]["status"], ("forced", "clean"))
+        self.assertEqual(record["cleanup"]["status"], "forced")
+        self.assertGreaterEqual(record["cleanup"]["swept"], 1)
         self.assert_valid_run(record)
+
+    def test_a_daemon_with_a_scrubbed_environment_is_swept(self) -> None:
+        code = ("import os, sys, time\n"
+                "if os.fork() == 0:\n"
+                "    os.setsid()\n"
+                "    if os.fork() == 0:\n"
+                "        null = os.open('/dev/null', os.O_RDWR)\n"
+                "        for fd in (0, 1, 2):\n"
+                "            os.dup2(null, fd)\n"
+                "        open('daemon.pid', 'w').write(str(os.getpid()))\n"
+                "        os.execve('/bin/sleep', ['sleep', '120'], {})\n"
+                "    os._exit(0)\n"
+                "while not os.path.exists('daemon.pid') or not open('daemon.pid').read():\n"
+                "    time.sleep(0.05)\n")
+        r, record = self.observe(code, "--timeout", "20")
+        pid_file = self.run_dir(record) / "cwd" / "daemon.pid"
+        self.kill_later(pid_file)
+        self.assertEqual(record["status"], "exited")
+        pid = int(pid_file.read_text())
+        self.assertTrue(gone_within(pid, 5), f"daemon {pid} survived")
+        self.assertEqual(record["cleanup"]["status"], "forced")
+        self.assert_valid_run(record)
+
+    def test_cleanup_signals_no_process_outside_the_sandbox_that_carries_the_run_tag(self) -> None:
+        run_id = "r-00000000000000aa"
+        decoy = subprocess.Popen([*PY, "import time\ntime.sleep(60)"], env={RUNNER_TAG: run_id})
+        self.addCleanup(decoy.wait)
+        self.addCleanup(decoy.kill)
+
+        def fixed(runs: str) -> str:
+            os.mkdir(os.path.join(runs, run_id), 0o700)
+            return run_id
+        with mock.patch.object(runner, "_new_run", fixed):
+            code, record = self.in_process([*PY, "print('done')"])
+        self.assertEqual(record["run_id"], run_id)
+        self.assertEqual(code, 0)
+        self.assertIsNone(decoy.poll(), "cleanup killed a process outside the sandbox")
+
+    def test_a_failed_survivor_scan_fails_cleanup(self) -> None:
+        with mock.patch.object(runner, "_all_pids", return_value=None):
+            code, record = self.in_process([*PY, "print('done')"])
+        if record["sandbox"] != "sandbox-exec":
+            self.skipTest("the survivor scan runs on macOS only")
+        self.assertEqual(code, 1)
+        self.assertEqual(record["cleanup"]["status"], "failed")
+        self.assertIn("scan", record["cleanup"]["error"])
+
+    def test_a_capture_failure_still_tears_down_and_reaps_the_child(self) -> None:
+        code = ("import os, time\nopen('child.pid', 'w').write(str(os.getpid()))\n"
+                "print('x' * 100, flush=True)\ntime.sleep(60)\n")
+        holder = {}
+
+        def full(sink, chunk) -> None:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        with mock.patch.object(runner.Sink, "write", full):
+            started = time.monotonic()
+            exit_code, record = self.in_process([*PY, code], timeout=30)
+        holder["pid"] = self.run_dir(record) / "cwd" / "child.pid"
+        self.kill_later(holder["pid"])
+        self.assertLess(time.monotonic() - started, 20)
+        self.assertEqual(record["status"], "capture_error")
+        self.assertIn("No space left", record["error"])
+        self.assertTrue(gone_within(int(holder["pid"].read_text()), 5))
+        self.assert_valid_run(record)
+
+    def test_an_interrupt_during_capture_tears_down_the_child_and_propagates(self) -> None:
+        code = ("import os, time\nopen('child.pid', 'w').write(str(os.getpid()))\n"
+                "print('x', flush=True)\ntime.sleep(60)\n")
+
+        def interrupt(sink, chunk) -> None:
+            raise KeyboardInterrupt
+        runs = self.c / "runs"
+        with mock.patch.object(runner.Sink, "write", interrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.in_process([*PY, code], timeout=30)
+        pid_files = list(runs.glob("r-*/cwd/child.pid"))
+        self.assertEqual(len(pid_files), 1)
+        self.kill_later(pid_files[0])
+        self.assertTrue(gone_within(int(pid_files[0].read_text()), 5))
 
     def test_output_budget_stops_the_run_and_bounds_the_log(self) -> None:
         code = "import sys\nwhile True:\n    sys.stdout.write('x' * 4096)\n"
@@ -239,7 +456,51 @@ class RunnerTests(RecreateCase):
         self.assertEqual((self.run_dir(record) / "stdout.log").stat().st_size, 10000)
         self.assert_valid_run(record)
 
-    def test_reads_of_drafts_clean_siblings_and_credentials_and_outside_writes_are_denied(self) -> None:
+    def test_a_stderr_flood_alone_stops_the_run(self) -> None:
+        code = "import sys\nprint('ok', flush=True)\nwhile True:\n    sys.stderr.write('e' * 4096)\n"
+        r, record = self.observe(code, "--max-output-bytes", "5000", "--timeout", "30")
+        self.assertEqual(record["status"], "output_limit")
+        self.assertTrue(record["stderr"]["truncated"])
+        self.assertFalse(record["stdout"]["truncated"])
+        self.assertEqual(record["stderr"]["bytes"], 5000)
+        self.assertEqual(record["stdout"]["bytes"], 3)
+        self.assert_valid_run(record)
+
+    def test_output_of_exactly_the_limit_is_not_truncated(self) -> None:
+        code = "import sys\nsys.stdout.write('y' * 5000)\nsys.stdout.flush()\n"
+        r, record = self.observe(code, "--max-output-bytes", "5000", "--timeout", "30")
+        self.assertEqual(record["status"], "exited")
+        self.assertEqual(record["stdout"]["bytes"], 5000)
+        self.assertFalse(record["stdout"]["truncated"])
+        self.assertEqual(record["stdout"]["tail"], "y" * 4000)
+        self.assert_valid_run(record)
+
+    def test_the_app_cannot_replace_the_logs_that_the_supervisor_reads(self) -> None:
+        target = self.d / "drafts" / "operator-only.txt"
+        target.write_text("TOPSECRET-operator-file\n")
+        code = ("import json, os\nprint('visible', flush=True)\nout = {}\n"
+                "for name in ('stdout.log', 'stderr.log', 'run.json'):\n"
+                "    p = os.path.join('..', name)\n"
+                "    try:\n"
+                "        if os.path.lexists(p):\n"
+                "            os.remove(p)\n"
+                f"        os.symlink({str(target)!r}, p)\n"
+                "        out[name] = 'replaced'\n"
+                "    except OSError:\n"
+                "        out[name] = 'denied'\n"
+                "print(json.dumps(out), flush=True)\n")
+        r, record = self.observe(code)
+        self.assertNotIn("TOPSECRET", r.stdout)
+        self.assertNotIn("TOPSECRET", json.dumps(record))
+        log = self.run_dir(record) / "stdout.log"
+        self.assertFalse(log.is_symlink())
+        lines = log.read_text().splitlines()
+        self.assertEqual(lines[0], "visible")
+        self.assertEqual(json.loads(lines[1]), {"stdout.log": "denied", "stderr.log": "denied", "run.json": "denied"})
+        self.assertEqual(record["stdout"]["tail"], log.read_text())
+        self.assert_valid_run(record)
+
+    def test_reads_outside_the_allowlist_and_outside_writes_are_denied(self) -> None:
         (self.d / "drafts" / "d.txt").write_text("draft")
         (self.k / "out" / "k.txt").write_text("clean")
         sibling = self.make_task()
@@ -250,16 +511,28 @@ class RunnerTests(RecreateCase):
         ssh.mkdir()
         (ssh / "id_ed25519").write_text("key")
         (self.home / ".netrc").write_text("machine x")
+        (self.home / ".git-credentials").write_text("https://u:p@example.com")
+        config = self.home / ".config" / "tool"
+        config.mkdir(parents=True)
+        (config / "token").write_text("t")
+        other_base = state.create(self.tmp / "other-base").c
+        (other_base / "quarantine" / "o.txt").write_text("other base")
+        intake = self.state / "skill-intake" / "t1"
+        intake.mkdir(parents=True)
+        (intake / "i.txt").write_text("intake base")
+        (self.tmp / "loose.txt").write_text("loose")
         old = self.c / "runs" / "r-0000000000000000"
         old.mkdir()
         (old / "run.json").write_text("{}")
         reads = {"draft": self.d / "drafts" / "d.txt", "clean": self.k / "out" / "k.txt",
                  "sibling": sibling / "quarantine" / "s.txt", "sweep": self.c / "sweep" / "audit.txt",
                  "ssh": ssh / "id_ed25519", "netrc": self.home / ".netrc", "other_run": old / "run.json",
-                 "quarantine": self.c / "quarantine" / "app.txt"}
+                 "git_credentials": self.home / ".git-credentials", "config": config / "token",
+                 "other_base": other_base / "quarantine" / "o.txt", "intake_base": intake / "i.txt",
+                 "loose": self.tmp / "loose.txt", "quarantine": self.c / "quarantine" / "app.txt"}
         writes = {"quarantine_w": self.c / "quarantine" / "w.txt", "runs_w": self.c / "runs" / "w.txt",
                   "drafts_w": self.d / "w.txt", "home_w": self.home / "w.txt", "tmp_w": self.tmp / "w.txt",
-                  "own_w": Path("own.txt")}
+                  "run_w": Path("../w.txt"), "own_w": Path("own.txt")}
         code = ("import json\nreads = " + json.dumps({k: str(v) for k, v in reads.items()}) + "\n"
                 "writes = " + json.dumps({k: str(v) for k, v in writes.items()}) + "\nout = {}\n"
                 "for k, p in reads.items():\n    try:\n        open(p).read()\n        out[k] = 'ok'\n"
@@ -274,29 +547,34 @@ class RunnerTests(RecreateCase):
         self.assertEqual(result, expected)
         for key in ("quarantine_w", "runs_w", "drafts_w", "home_w", "tmp_w"):
             self.assertFalse(writes[key].exists(), key)
+        self.assertFalse((self.run_dir(record) / "w.txt").exists())
 
     def test_environment_is_scrubbed(self) -> None:
         env = dict(self.env, ACME_API_KEY="k-123", HORCH_ROLE="opus", HERDR_PANE_ID="p1", HORCH_RECORD_ID="r1",
-                   SECRET_TOKEN="zzz")
+                   SECRET_TOKEN="zzz", GITHUB_TOKEN="g", AWS_SECRET_ACCESS_KEY="a", SSH_AUTH_SOCK="/s")
         code = "import json, os\nprint(json.dumps(dict(os.environ)))\n"
         r, record = self.observe(code, env=env)
         child = json.loads((self.run_dir(record) / "stdout.log").read_text())
-        for key in ("ACME_API_KEY", "HORCH_ROLE", "HERDR_PANE_ID", "HORCH_RECORD_ID", "SECRET_TOKEN"):
-            self.assertNotIn(key, child)
-        self.assertFalse([k for k in child if k.endswith("_API_KEY")])
+        self.assertLessEqual(set(child) - {"__CF_USER_TEXT_ENCODING"},
+                             {"PATH", "LANG", "LC_ALL", "TERM", "HOME", "TMPDIR", "PYTHONDONTWRITEBYTECODE",
+                              "APP_RECREATE_RUN_ID"})
         self.assertEqual(child["APP_RECREATE_RUN_ID"], record["run_id"])
-        run = os.path.realpath(self.run_dir(record))
-        self.assertTrue(child["HOME"].startswith(run))
-        self.assertTrue(child["TMPDIR"].startswith(run))
+        tmp = os.path.realpath(self.run_dir(record) / "tmp")
+        self.assertEqual(child["HOME"], tmp)
+        self.assertEqual(child["TMPDIR"], tmp)
 
-    def test_network_is_denied_and_loopback_is_opt_in(self) -> None:
-        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.addCleanup(server.close)
-        server.bind(("127.0.0.1", 0))
-        server.listen(8)
-        port = server.getsockname()[1]
+    def test_network_is_denied_and_loopback_opens_only_the_declared_port(self) -> None:
+        servers = []
+        for _ in range(2):
+            server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self.addCleanup(server.close)
+            server.bind(("127.0.0.1", 0))
+            server.listen(8)
+            servers.append(server.getsockname()[1])
+        declared, other = servers
         code = ("import json, socket\nout = {}\n"
-                f"for name, addr in (('loopback', ('127.0.0.1', {port})), ('external', ('192.0.2.1', 9))):\n"
+                f"for name, addr in (('declared', ('127.0.0.1', {declared})), ('other', ('127.0.0.1', {other})),"
+                " ('external', ('192.0.2.1', 9))):\n"
                 "    s = socket.socket()\n    s.settimeout(3)\n    try:\n        s.connect(addr)\n"
                 "        out[name] = 'ok'\n    except OSError as e:\n        out[name] = e.errno\n"
                 "    finally:\n        s.close()\n"
@@ -305,17 +583,20 @@ class RunnerTests(RecreateCase):
         denied = (errno.EPERM, errno.EACCES, errno.ENETUNREACH)
         r, record = self.observe(code)
         closed = json.loads((self.run_dir(record) / "stdout.log").read_text())
-        self.assertIn(closed["loopback"], denied)
+        self.assertIn(closed["declared"], denied)
+        self.assertIn(closed["other"], denied)
         self.assertIn(closed["external"], denied)
         self.assertEqual(closed["dns"], "failed")
-        self.assertFalse(record["allow_loopback"])
-        r, record = self.observe(code, "--allow-loopback")
+        self.assertEqual(record["loopback_ports"], [])
+        if not SEATBELT:
+            return
+        r, record = self.observe(code, "--loopback-port", str(declared))
         opened = json.loads((self.run_dir(record) / "stdout.log").read_text())
+        self.assertEqual(opened["declared"], "ok")
+        self.assertIn(opened["other"], denied)
         self.assertIn(opened["external"], denied)
         self.assertEqual(opened["dns"], "failed")
-        self.assertTrue(record["allow_loopback"])
-        if SEATBELT:
-            self.assertEqual(opened["loopback"], "ok")
+        self.assertEqual(record["loopback_ports"], [declared])
 
     def test_workdir_runs_inside_quarantine_read_only(self) -> None:
         app = self.c / "quarantine" / "app"
@@ -336,7 +617,32 @@ class RunnerTests(RecreateCase):
         self.assertNotIn("a" * 36, tail)
         self.assertIn("[REDACTED:header]", tail)
         self.assertIn("[REDACTED:token]", tail)
+        self.assertEqual(record["stdout"]["redaction"], "done")
         self.assertIn("abcdefgh12345678", (self.run_dir(record) / "stdout.log").read_text())
+
+    def test_a_declared_secret_in_argv_is_redacted_in_the_record_and_the_response(self) -> None:
+        secret = "hunter2-argv-value"
+        secrets_path = self.tmp / "secrets.json"
+        secrets_path.write_text(json.dumps([secret]))
+        r = self.recreate("observe-run", "--task", str(self.c), "--secrets-file", str(secrets_path), "--",
+                          *PY, "print('ran')", f"--token={secret}")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        record = json.loads(r.stdout)
+        self.assertNotIn(secret, r.stdout + r.stderr)
+        self.assertNotIn(secret, (self.run_dir(record) / "run.json").read_text())
+        self.assertEqual(record["argv"][-1], "--token=[REDACTED:secret]")
+        self.assert_valid_run(record)
+
+    @unittest.skipUnless(SEATBELT, NEEDS_SEATBELT)
+    def test_a_profile_that_the_sandbox_rejects_is_a_refusal_and_runs_nothing(self) -> None:
+        code = "open('ran.txt', 'w').write('x')"
+        with mock.patch.object(runner, "seatbelt_profile", return_value="(version 1)\n(no-such-rule)\n"):
+            exit_code, record = self.in_process([*PY, code])
+        self.assertEqual(exit_code, REFUSED)
+        self.assertEqual(record["status"], "refused")
+        self.assertIn("refused the run policy", record["reason"])
+        self.assertEqual(list(self.c.rglob("ran.txt")), [])
+        self.assertEqual(list((self.c / "runs").iterdir()), [])
 
 
 @unittest.skipUnless(DIRECT, NEEDS_SANDBOX)
@@ -348,7 +654,7 @@ class BrokeredTests(RecreateCase):
 
     def test_controller_runs_a_declarative_plan(self) -> None:
         plan = {"argv": [*PY, "import os\nprint('planned', os.environ['APP_RECREATE_RUN_ID'])"],
-                "timeout_seconds": 20, "max_output_bytes": 4096, "allow_loopback": False}
+                "timeout_seconds": 20, "max_output_bytes": 4096, "loopback_ports": []}
         path = self.write_plan("plan-a.json", plan)
         r = self.recreate("observe-run", "--task", str(self.c), "--plan", str(path))
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -360,36 +666,23 @@ class BrokeredTests(RecreateCase):
         self.assertEqual((self.run_dir(record) / "stdout.log").read_text(), f"planned {record['run_id']}\n")
         self.assert_valid_run(record)
 
-    def test_bad_plans_are_refused(self) -> None:
-        good = {"argv": ["/usr/bin/true"]}
-        outside = self.d / "drafts" / "plan.json"
-        outside.write_text(json.dumps(good))
-        link = self.c / "runs" / "link.json"
-        link.symlink_to(outside)
-        nested = self.c / "runs" / "sub"
-        nested.mkdir()
-        (nested / "plan.json").write_text(json.dumps(good))
-        cases = {
-            "outside": outside,
-            "symlink": link,
-            "nested": nested / "plan.json",
-            "unknown_key": self.write_plan("unknown.json", {"argv": ["/usr/bin/true"], "shell": True}),
-            "empty_argv": self.write_plan("empty.json", {"argv": []}),
-            "argv_type": self.write_plan("type.json", {"argv": "/usr/bin/true"}),
-            "nul": self.write_plan("nul.json", {"argv": ["/usr/bin/true", "a\u0000b"]}),
-            "not_json": self.write_plan("bad.json", {}),
-            "big": self.write_plan("big.json", {"argv": ["/usr/bin/true", "x" * 70000]}),
-            "timeout": self.write_plan("timeout.json", {"argv": ["/usr/bin/true"], "timeout_seconds": 99999}),
-        }
-        (self.c / "runs" / "bad.json").write_text("{not json")
-        for name, path in cases.items():
-            with self.subTest(name=name):
-                r = self.recreate("observe-run", "--task", str(self.c), "--plan", str(path))
-                self.assertEqual(r.returncode, 2, r.stderr)
-        both = self.recreate("observe-run", "--task", str(self.c), "--plan",
-                             str(self.write_plan("ok.json", good)), "--", "/usr/bin/true")
-        self.assertEqual(both.returncode, 2)
-        self.assertEqual(sorted(p.name for p in (self.c / "runs").iterdir() if p.is_dir()), ["sub"])
+    def test_two_workers_running_the_same_plan_get_separate_runs(self) -> None:
+        plan = {"argv": [*PY, "import os, time\nopen('id', 'w').write(os.environ['APP_RECREATE_RUN_ID'])\n"
+                         "time.sleep(1)\nprint(os.environ['APP_RECREATE_RUN_ID'])"]}
+        path = self.write_plan("shared.json", plan)
+        cmd = [sys.executable, "-I", "-B", str(RECREATE), "observe-run", "--task", str(self.c), "--plan", str(path)]
+        procs = [subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env)
+                 for _ in range(2)]
+        records = []
+        for p in procs:
+            out, err = p.communicate(timeout=120)
+            self.assertEqual(p.returncode, 0, err)
+            records.append(json.loads(out))
+        self.assertEqual(len({r["run_id"] for r in records}), 2)
+        for record in records:
+            self.assertEqual(record["plan"], "runs/shared.json")
+            self.assertEqual((self.run_dir(record) / "cwd" / "id").read_text(), record["run_id"])
+            self.assert_valid_run(record)
 
 
 class RedactTests(RecreateCase):
@@ -411,17 +704,41 @@ class RedactTests(RecreateCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout), out.read_bytes()
 
-    def test_declared_secret_in_every_spelling(self) -> None:
-        forms = spellings(self.SECRET)
-        raw = self.SECRET.encode()
-        blobs = [base64.b64encode(p + raw + b"tail") for p in (b"", b"x", b"xy")]
-        body = b"\n".join([b"<" + f + b">" for f in forms] + [b"blob=" + b for b in blobs])
-        src = self.artifact("mixed.log", body)
+    def refused(self, *args: str) -> subprocess.CompletedProcess:
+        r = self.recreate("redact", "--task", str(self.c), *args)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        return r
+
+    def test_declared_secret_in_independent_spellings(self) -> None:
+        forms = [
+            "S3cr3t/V@lue+42",
+            "S3cr3t%2FV%40lue%2B42",
+            "S3cr3t%2fV%40lue%2b42",
+            "S3cr3t/V%40lue%2B42",
+            "%53%33cr3t%2FV%40lue%2B42",
+            "%53%33%63%72%33%74%2f%56%40%6c%75%65%2b%34%32",
+            "S3cr3t%2FV%40lue+42",
+            "S3cr3t\\/V@lue+42",
+            "\\u0053\\u0033cr3t/V@lue\\u002b42",
+            "S3cr3t\\u002FV\\u0040lue+42",
+            "\\u0053\\u0033\\u0063\\u0072\\u0033\\u0074\\/\\u0056\\u0040\\u006c\\u0075\\u0065\\u002B\\u0034\\u0032",
+            "5333637233742f56406c75652b3432",
+            "5333637233742F56406C75652B3432",
+            "UzNjcjN0L1ZAbHVlKzQy",
+            "S\x003\x00c\x00r\x003\x00t\x00/\x00V\x00@\x00l\x00u\x00e\x00+\x004\x002\x00",
+        ]
+        blobs = ["UzNjcjN0L1ZAbHVlKzQydGFpbA==", "eFMzY3IzdC9WQGx1ZSs0MnRhaWw=", "eHlTM2NyM3QvVkBsdWUrNDJ0YWls"]
+        body = "\n".join([f"<{f}>" for f in forms] + [f"blob={b}" for b in blobs])
+        src = self.artifact("mixed.log", body.encode("latin-1"))
         report, out = self.redact(src, "--secrets-file", str(self.secrets_file(self.SECRET)))
-        for form in forms:
-            self.assertNotIn(form, out, form)
-        self.assertIn(b"[REDACTED:secret]", out)
-        self.assertGreaterEqual(report["kinds"]["secret"], len(forms))
+        lines = out.decode("latin-1").split("\n")
+        self.assertEqual(len(lines), len(forms) + len(blobs))
+        for form, line in zip(forms, lines):
+            self.assertEqual(line, "<[REDACTED:secret]>", form)
+        for blob, line in zip(blobs, lines[len(forms):]):
+            self.assertIn("[REDACTED:secret]", line, blob)
+            self.assertNotIn(blob[6:20], line, blob)
         self.assertFalse(report["suppressed"])
         again, out2 = self.redact(src, "--secrets-file", str(self.secrets_file(self.SECRET)),
                                   out=src.with_name("second.log"))
@@ -462,6 +779,24 @@ class RedactTests(RecreateCase):
         self.assertIn("user=amy&password=[REDACTED:token]&next=/home", text)
         self.assertGreaterEqual(report["kinds"]["header"], 5)
 
+    def test_a_quote_inside_a_header_value_does_not_end_the_mask(self) -> None:
+        lines = [
+            'Cookie: sid="quoted s3ss10n"; theme=dark',
+            "Authorization: Bearer ab'cd'efghijklmn",
+            'log {"authorization": "Bearer in\\"side-json-value", "next": 1}',
+            'log {\\"authorization\\": \\"Bearer escaped-json-value\\", \\"next\\": 1}',
+            "url ?authorization%3DBearer%20percent-header-value&x=1",
+            "curl -H \"Cookie: a=quoted-shell-value\" https://example.com/",
+        ]
+        src = self.artifact("quoted.log", "\n".join(lines) + "\n")
+        report, out = self.redact(src)
+        text = out.decode()
+        for leaked in ("s3ss10n", "theme=dark", "efghijklmn", "side-json-value", "escaped-json-value",
+                       "percent-header-value", "quoted-shell-value"):
+            self.assertNotIn(leaked, text, leaked)
+        self.assertIn('"next": 1}', text)
+        self.assertIn("https://example.com/", text)
+
     def test_overlapping_spans_merge_into_one_marker(self) -> None:
         src = self.artifact("overlap.log", "id=abcdef1234zyxw.")
         report, out = self.redact(src, "--secrets-file", str(self.secrets_file("abcdef1234", "1234zyxw")))
@@ -473,9 +808,21 @@ class RedactTests(RecreateCase):
         src = self.artifact("recon.log", f"value <{token}> end")
         report, out = self.redact(src, "--secrets-file", str(self.secrets_file("<[REDACTED:token]>")))
         self.assertTrue(report["suppressed"])
-        self.assertNotIn(b"<[REDACTED:token]>", out)
-        self.assertNotIn(token.encode(), out)
-        self.assertIn(b"REDACTED", out)
+        self.assertEqual(out, b"")
+        self.assertEqual(report["kinds"].get("suppressed"), 1)
+
+    def test_suppression_publishes_no_payload_that_holds_a_declared_value(self) -> None:
+        token = "ghp_" + "Q" * 36
+        declared = ["<[REDACTED:token]>", "reconstruct a declared", "suppressed"]
+        for name, data in (("recon2.log", f"value <{token}> end"),
+                           ("recon2.json", json.dumps({"v": f"<{token}>"}))):
+            with self.subTest(name=name):
+                src = self.artifact(name, data)
+                report, out = self.redact(src, "--secrets-file", str(self.secrets_file(*declared)))
+                self.assertTrue(report["suppressed"])
+                self.assertEqual(out, b"")
+                for value in declared:
+                    self.assertNotIn(value.encode(), out)
 
     def test_json_artifact_keeps_shape_and_redacts_values(self) -> None:
         har = {"log": {"entries": [{
@@ -503,47 +850,127 @@ class RedactTests(RecreateCase):
             self.assertNotIn(leaked, out)
         self.assertEqual(report["format"], "json")
 
+    def test_two_keys_that_redact_to_one_marker_keep_both_entries(self) -> None:
+        storage = {"S3cr3t/V@lue+42": 1, "0ther-Secret!": 2, "plain": 3}
+        src = self.artifact("storage.json", json.dumps(storage))
+        report, out = self.redact(src, "--secrets-file", str(self.secrets_file(self.SECRET, "0ther-Secret!")))
+        data = json.loads(out)
+        self.assertEqual(len(data), 3)
+        self.assertEqual(sorted(data.values()), [1, 2, 3])
+        self.assertEqual(data["plain"], 3)
+        self.assertNotIn(b"S3cr3t", out)
+        self.assertNotIn(b"0ther", out)
+
+    def test_strict_json_refuses_a_nonfinite_number_and_auto_reads_it_as_text(self) -> None:
+        src = self.artifact("nan.json", '{"latency": NaN, "big": Infinity}')
+        self.refused("--input", str(src), "--output", str(src.with_name("nan.out")), "--format", "json")
+        report, out = self.redact(src)
+        self.assertEqual(report["format"], "text")
+        self.assertEqual(out, src.read_bytes())
+        with self.assertRaises(redact.RedactError):
+            redact.Redactor([]).json({"latency": float("nan")})
+
+    def test_bad_secrets_and_deep_json_fail_with_a_typed_error(self) -> None:
+        src = self.artifact("a.log", "hello")
+        out = str(self.c / "runs" / "a.out")
+        surrogate = self.tmp / "surrogate.json"
+        surrogate.write_text('["abcd\\ud800efgh"]')
+        deep_secrets = self.tmp / "deep.json"
+        deep_secrets.write_text("[" * 5000 + "]" * 5000)
+        many = self.secrets_file(*[f"secret-{i:04d}" for i in range(redact.MAX_SECRETS + 1)])
+        for path in (surrogate, deep_secrets, many):
+            with self.subTest(path=path.name):
+                self.refused("--input", str(src), "--output", out, "--secrets-file", str(path))
+        deep = self.artifact("deep.json", "[" * 5000 + "]" * 5000)
+        self.refused("--input", str(deep), "--output", out, "--format", "json")
+        report, data = self.redact(deep)
+        self.assertEqual(report["format"], "text")
+        nested = self.artifact("nested.json", "[" * 900 + "]" * 900)
+        self.refused("--input", str(nested), "--output", out, "--format", "json")
+
+    def test_redaction_work_is_bounded(self) -> None:
+        started = time.monotonic()
+        with self.assertRaises(redact.RedactError):
+            redact.Redactor(["aaaa"]).text(b"a" * (4 << 20))
+        with self.assertRaises(redact.RedactError):
+            redact.Redactor([f"secret-{i:04d}" for i in range(redact.MAX_SECRETS + 1)])
+        self.assertLess(time.monotonic() - started, 10)
+        result = redact.Redactor(["aaaa"]).text(b"x" * 1000 + b"aaaaaaaa" + b"x" * 1000)
+        self.assertEqual(result.data, b"x" * 1000 + b"[REDACTED:secret]" + b"x" * 1000)
+
     def test_randomized_spellings_never_survive(self) -> None:
+        for first in range(0, 200, 50):
+            with self.subTest(seeds=f"{first}..{first + 49}"):
+                self.check_random_batch(range(first, first + 50))
+
+    def check_random_batch(self, seeds: range) -> None:
         alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/+@:%=_-."
         items, cases = [], []
-        for seed in range(60):
+        for seed in seeds:
             rng = random.Random(seed)
             secret = "".join(rng.choice(alphabet) for _ in range(rng.randint(6, 24)))
-            form = rng.choice(spellings(secret))
+            encoder = rng.choice(sorted(ENCODERS))
+            form = ENCODERS[encoder](secret, rng)
             filler = "".join(rng.choice(alphabet[:52]) for _ in range(rng.randint(0, 40)))
             cut = rng.randint(0, len(filler))
-            text = filler[:cut] + form.decode("latin-1") + filler[cut:]
-            items.append(text)
-            cases.append((seed, secret))
-        secrets_path = self.secrets_file(*[s for _, s in cases])
-        src = self.artifact("fuzz.json", json.dumps(items))
-        report, out = self.redact(src, "--secrets-file", str(secrets_path))
-        redacted = json.loads(out)
+            items.append(filler[:cut] + " " + form + " " + filler[cut:])
+            cases.append((seed, encoder, secret, form))
+        secrets_path = self.secrets_file(*[s for _, _, s, _ in cases])
         text_src = self.artifact("fuzz.log", "\n".join(items).encode("latin-1"))
         _, text_out = self.redact(text_src, "--secrets-file", str(secrets_path))
         text_lines = text_out.decode("latin-1").split("\n")
-        for (seed, secret), item, line in zip(cases, redacted, text_lines):
-            for form in spellings(secret):
-                self.assertNotIn(form, item.encode("latin-1"), f"seed {seed}: {form!r} in JSON item")
-                self.assertNotIn(form, line.encode("latin-1"), f"seed {seed}: {form!r} in text line")
+        self.assertEqual(len(text_lines), len(cases))
+        for (seed, encoder, secret, form), line in zip(cases, text_lines):
+            self.assertNotIn(form, line, f"seed {seed}: {encoder} form {form!r} survived")
+            self.assertNotIn(secret, line, f"seed {seed}: secret {secret!r} survived")
+        json_src = self.artifact("fuzz.json", json.dumps([form for _, _, _, form in cases]))
+        _, json_out = self.redact(json_src, "--secrets-file", str(secrets_path))
+        redacted = json.loads(json_out)
+        self.assertEqual(len(redacted), len(cases))
+        for (seed, encoder, secret, form), item in zip(cases, redacted):
+            self.assertNotIn(secret, item, f"seed {seed}: {encoder} secret survived in JSON")
 
     def test_paths_outside_contaminated_and_short_secrets_are_refused(self) -> None:
         src = self.artifact("a.log", "hello")
         outside = self.k / "out" / "a.log"
         outside.write_text("hello")
+        parent_link = self.c / "runs" / "to-drafts"
+        parent_link.symlink_to(self.d)
+        final_link = self.c / "runs" / "final.log"
+        final_link.symlink_to(outside)
         cases = [
             ("--input", str(outside), "--output", str(self.c / "runs" / "x.log")),
             ("--input", str(src), "--output", str(self.k / "out" / "x.log")),
             ("--input", str(src), "--output", str(self.d / "x.log")),
+            ("--input", str(src), "--output", str(parent_link / "x.log")),
+            ("--input", str(parent_link / "drafts" / "missing.log"), "--output", str(self.c / "runs" / "x.log")),
+            ("--input", str(final_link), "--output", str(self.c / "runs" / "x.log")),
             ("--input", str(src), "--output", str(self.c / "runs" / "y.log"),
              "--secrets-file", str(self.secrets_file("abc"))),
         ]
         for args in cases:
             with self.subTest(args=args):
-                r = self.recreate("redact", "--task", str(self.c), *args)
-                self.assertEqual(r.returncode, 2, r.stderr)
+                self.refused(*args)
         self.assertFalse((self.k / "out" / "x.log").exists())
         self.assertFalse((self.d / "x.log").exists())
+        self.assertFalse((self.c / "runs" / "x.log").exists())
+
+    def test_output_onto_a_final_symlink_replaces_the_link_and_not_its_target(self) -> None:
+        outside = self.k / "out" / "target.log"
+        outside.write_text("clean side")
+        link = self.c / "runs" / "out.log"
+        link.symlink_to(outside)
+        src = self.artifact("in.log", "Authorization: Bearer abcdefgh12345678\n")
+        self.redact(src, out=link)
+        self.assertEqual(outside.read_text(), "clean side")
+        self.assertFalse(link.is_symlink())
+        self.assertEqual(link.read_text(), "Authorization: [REDACTED:header]\n")
+
+    def test_in_place_redaction_replaces_the_input(self) -> None:
+        src = self.artifact("same.log", "Authorization: Bearer abcdefgh12345678\n")
+        report, out = self.redact(src, out=src)
+        self.assertEqual(out, b"Authorization: [REDACTED:header]\n")
+        self.assertEqual(report["input"], report["output"])
 
 
 if __name__ == "__main__":
