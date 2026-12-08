@@ -9,20 +9,20 @@ const CONFIG = path.join(SCRIPTS, '.static-analysisrc.json');
 const UPSTREAM_LINK = path.join(path.dirname(fileURLToPath(import.meta.url)), 'upstream', '.static-analysisrc.json');
 
 const COMMITTED = {
-  abcScore: 548.2,
-  cyclomaticComplexity: 156,
-  essentialComplexity: 16,
+  abcScore: 347.48,
+  cyclomaticComplexity: 99,
+  essentialComplexity: 15,
   globalDataComplexity: 8,
-  halsteadDifficulty: 98.52,
-  halsteadEffort: 1949873.81,
-  halsteadVolume: 27460.3,
-  maintainabilityIndex: -1,
-  moduleDesignComplexity: 104,
-  peakLiveVariables: 67,
+  halsteadDifficulty: 56.86,
+  halsteadEffort: 685314.96,
+  halsteadVolume: 16566.04,
+  maintainabilityIndex: 10.89,
+  moduleDesignComplexity: 73,
+  peakLiveVariables: 34,
   scopeDepthRatio: 4.09,
-  scopeDepthWeightedLoc: 1231,
-  specifiedDataComplexity: 8,
-  variableSpan: 431,
+  scopeDepthWeightedLoc: 379,
+  specifiedDataComplexity: 6,
+  variableSpan: 251,
 };
 
 const thresholds = () => JSON.parse(fs.readFileSync(CONFIG, 'utf8')).thresholds;

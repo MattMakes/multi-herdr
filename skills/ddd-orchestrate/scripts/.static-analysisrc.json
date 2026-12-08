@@ -1,64 +1,64 @@
 {
   "$comment": {
-    "why": "Ratchet limit for the files copied from MattMakes/skill-marketplace at 17be4c648d4d (skills/copied.json, ddd-orchestrate) and their upstream tests in tests/skills/ddd/upstream, which use this file through a symlink. Each threshold is 1 step past the worst value of those files in tests/skills/ddd/complexity-baseline.json, because the analyser fails a value equal to the threshold: +1 for a count, the next 0.01 for a ratio or a Halstead value, -1 for maintainabilityIndex, whose worst value is 0. A threshold may only go down: tests/skills/ddd/complexity_ratchet.test.mjs fails when one rises."
+    "why": "Ratchet limit for the files copied from MattMakes/skill-marketplace at 17be4c648d4d (skills/copied.json, ddd-orchestrate) and their upstream tests in tests/skills/ddd/upstream, which use this file through a symlink. Each threshold is 1 step past the worst value of those files, measured with the strict default config ({}), because the analyser fails a value equal to the threshold: +1 for a count, the next 0.01 for a ratio or a Halstead value, the worst value rounded down to 0.01 minus 1 for maintainabilityIndex. tests/skills/ddd/complexity-baseline.json holds the strict findings of those files. A threshold may only go down: tests/skills/ddd/complexity_ratchet.test.mjs fails when one rises. The 4 own modules in this folder (lib/balance.mjs, lib/context_fanout.mjs, lib/plan.mjs, lib/render/page/balance.mjs) must meet the strict default and are measured with an empty config ({}), because the analyser has no per-path override."
   },
   "thresholds": {
     "abcScore": {
-      "warn": 548.2,
-      "error": 548.2
+      "warn": 347.48,
+      "error": 347.48
     },
     "cyclomaticComplexity": {
-      "warn": 156,
-      "error": 156
+      "warn": 99,
+      "error": 99
     },
     "essentialComplexity": {
-      "warn": 16,
-      "error": 16
+      "warn": 15,
+      "error": 15
     },
     "globalDataComplexity": {
       "warn": 8,
       "error": 8
     },
     "halsteadDifficulty": {
-      "warn": 98.52,
-      "error": 98.52
+      "warn": 56.86,
+      "error": 56.86
     },
     "halsteadEffort": {
-      "warn": 1949873.81,
-      "error": 1949873.81
+      "warn": 685314.96,
+      "error": 685314.96
     },
     "halsteadVolume": {
-      "warn": 27460.3,
-      "error": 27460.3
+      "warn": 16566.04,
+      "error": 16566.04
     },
     "maintainabilityIndex": {
-      "warn": -1,
-      "error": -1,
+      "warn": 10.89,
+      "error": 10.89,
       "lowerIsBad": true
     },
     "moduleDesignComplexity": {
-      "warn": 104,
-      "error": 104
+      "warn": 73,
+      "error": 73
     },
     "peakLiveVariables": {
-      "warn": 67,
-      "error": 67
+      "warn": 34,
+      "error": 34
     },
     "scopeDepthRatio": {
       "warn": 4.09,
       "error": 4.09
     },
     "scopeDepthWeightedLoc": {
-      "warn": 1231,
-      "error": 1231
+      "warn": 379,
+      "error": 379
     },
     "specifiedDataComplexity": {
-      "warn": 8,
-      "error": 8
+      "warn": 6,
+      "error": 6
     },
     "variableSpan": {
-      "warn": 431,
-      "error": 431
+      "warn": 251,
+      "error": 251
     }
   }
 }
