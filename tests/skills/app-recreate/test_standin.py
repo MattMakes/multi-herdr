@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 from base import INTAKE_SCRIPTS, RECREATE, RecreateTestCase, bind, operator_decision
-from intakelib import index
+from intakelib import index, sandbox
 from intakelib.recreate import app_roles, authority, cmd_standin, standin, state
 
 TASK_ID = "20261207-090000-c4d5e6"
@@ -754,18 +754,35 @@ class ReplayTest(StandinTestCase):
         self.assertEqual(listener.server_address[0], "127.0.0.1")
         self.assertGreater(listener.server_address[1], 0)
 
-    def test_the_test_command_gets_a_scrubbed_environment_and_no_contaminated_side(self) -> None:
+    def probe_test(self, *options: str, no_sandbox: bool = False) -> subprocess.CompletedProcess:
         self.built()
         probe = (f"import os, sys\n"
                  f"if 'STANDIN_PROBE_SECRET' in os.environ or 'RECREATE_STANDIN_URL' not in os.environ: sys.exit(3)\n"
                  f"try:\n    open({str(self.c / 'task.json')!r}).read()\nexcept OSError:\n    sys.exit(0)\n"
                  f"sys.exit(4)\n")
-        env = {**os.environ, "STANDIN_PROBE_SECRET": "1"}
-        r = self.run_recreate("standin", "test", "--bundle", str(self.bundle_path), "--", sys.executable, "-I",
-                              "-c", probe, env=env)
-        kind = json.loads(r.stdout)["sandbox"]
-        self.assertEqual(r.returncode, 0 if kind == "sandbox-exec" else 4, r.stderr)
-        self.assertEqual("WARNING" in r.stderr, kind is None)
+        env = {"STANDIN_PROBE_SECRET": "1", **({"SKILL_INTAKE_NO_SANDBOX": "1"} if no_sandbox else {})}
+        return self.run_recreate("standin", "test", "--bundle", str(self.bundle_path), *options, "--",
+                                 sys.executable, "-I", "-c", probe, env=env)
+
+    @unittest.skipUnless(sandbox.kind() == "sandbox-exec", "the host cannot start sandbox-exec")
+    def test_the_test_command_runs_in_seatbelt_with_a_scrubbed_environment(self) -> None:
+        r = self.probe_test()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout)["sandbox"], "sandbox-exec")
+        self.assertNotIn("WARNING", r.stderr)
+
+    def test_the_test_command_is_refused_without_a_sandbox(self) -> None:
+        r = self.probe_test(no_sandbox=True)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("no OS sandbox", r.stderr)
+        self.assertIn("--no-sandbox", r.stderr)
+        self.assertEqual(r.stdout, "")
+
+    def test_no_sandbox_runs_with_a_scrubbed_environment_and_a_warning(self) -> None:
+        r = self.probe_test("--no-sandbox", no_sandbox=True)
+        self.assertEqual(r.returncode, 4, r.stderr)
+        self.assertIsNone(json.loads(r.stdout)["sandbox"])
+        self.assertIn("WARNING", r.stderr)
 
     def test_create_read_update_delete_read_is_stateful(self) -> None:
         server = self.serve()

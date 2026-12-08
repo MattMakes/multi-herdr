@@ -39,6 +39,7 @@ STANDIN_ENV = "RECREATE_STANDIN_URL"
 TEST_TIMEOUT = 300.0
 TEST_TIMEOUT_EXIT = 124
 NESTED_EXIT = 71
+NO_SANDBOX_ENV = "SKILL_INTAKE_NO_SANDBOX"
 HIDDEN_SIDES = ("contaminated", "drafts", state.AUTHORITY, state.OPERATOR)
 
 
@@ -478,9 +479,19 @@ def _inside_seatbelt() -> bool:
 
 
 def _isolation() -> str | None:
+    if os.environ.get(NO_SANDBOX_ENV) == "1":
+        return None
     if sandbox.kind() == "sandbox-exec":
         return "sandbox-exec"
     return "caller-seatbelt" if sys.platform == "darwin" and _inside_seatbelt() else None
+
+
+def _allowed_isolation(no_sandbox: bool) -> str | None:
+    kind = _isolation()
+    if kind is None and not no_sandbox:
+        raise TaskError("refused: no OS sandbox can isolate the test command on this host; pass --no-sandbox to "
+                        "run it with only a scrubbed environment")
+    return kind
 
 
 def _hidden_paths() -> list[str]:
@@ -529,7 +540,7 @@ def _serve_for(bundle: dict, argv: list[str], kind: str | None, timeout: float) 
 
 def _test(args) -> int:
     argv = _test_argv(args)
-    bundle, kind = load_bundle(args.bundle), _isolation()
+    bundle, kind = load_bundle(args.bundle), _allowed_isolation(args.no_sandbox)
     url, code = _serve_for(bundle, argv, kind, args.timeout)
     print(json.dumps({"url": url, "argv": argv, "exit_code": code, "sandbox": kind}))
     if kind is None:
@@ -627,6 +638,8 @@ def _replay_arguments(p) -> None:
 def _test_arguments(p) -> None:
     _bundle_argument(p)
     p.add_argument("--timeout", type=float, default=TEST_TIMEOUT, help="seconds for the test command")
+    p.add_argument("--no-sandbox", action="store_true",
+                   help="run the test command with only a scrubbed environment when no OS sandbox is usable")
     p.add_argument("argv", nargs=argparse.REMAINDER, help="-- then the test command; it gets RECREATE_STANDIN_URL")
 
 
