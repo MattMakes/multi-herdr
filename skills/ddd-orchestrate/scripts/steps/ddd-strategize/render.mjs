@@ -167,120 +167,206 @@ function plainWordsBlock(doc) {
   return [...block, "---", ""];
 }
 
-export function render(st, dc, un, mf, dsc, styled) {
-  const title = or(get(mf || {}, "title"), or(get(or(get(un || {}, "system", {}), {}), "name"), or(get(mf || {}, "project"), "project")));
-  const names = new Map();
-  const ctxOf = new Map();
-  for (const s of list(get(dc || {}, "subdomains", []))) names.set(get(s, "id"), or(get(s, "name"), get(s, "id")));
-  for (const b of list(get(dc || {}, "bounded_contexts", []))) {
-    for (const s of list(get(b, "subdomains", []))) {
-      if (!ctxOf.has(s)) ctxOf.set(s, []);
-      ctxOf.get(s).push(get(b, "id"));
-    }
-  }
-  const cls = [...list(get(st, "classifications", []))].sort((a, b) =>
-    cmp(get(TYPE_ORDER, get(a, "type"), 9), get(TYPE_ORDER, get(b, "type"), 9)) ||
-    cmp(-(Number(or(get(a, "business_differentiation"), 0)) || 0), -(Number(or(get(b, "business_differentiation"), 0)) || 0)) ||
-    cmp(get(a, "subdomain", ""), get(b, "subdomain", "")));
-  const byType = Object.fromEntries(Object.keys(TYPE_ORDER).map((t) => [t, cls.filter((c) => get(c, "type") === t).map((c) => c.subdomain)]));
-  const [mermaid, nudged] = buildMermaid(st, names, title, styled);
-  const ids = (xs) => (list(xs).length ? list(xs).map((x) => `\`${pyStr(x)}\``).join(", ") : "—");
+const typeRank = (c) => get(TYPE_ORDER, get(c, "type"), 9);
+const diffKey = (c) => -(Number(or(get(c, "business_differentiation"), 0)) || 0);
+const byTypeThenDiff = (a, b) => cmp(typeRank(a), typeRank(b)) || cmp(diffKey(a), diffKey(b)) || cmp(get(a, "subdomain", ""), get(b, "subdomain", ""));
+const idList = (xs) => (list(xs).length ? list(xs).map((x) => `\`${pyStr(x)}\``).join(", ") : "—");
 
-  const doc = [`# Core domain chart — ${pyStr(title)}`, "",
+function titleOf(mf, un) {
+  const system = or(get(un || {}, "system", {}), {});
+  return or(get(mf || {}, "title"), or(get(system, "name"), or(get(mf || {}, "project"), "project")));
+}
+
+function appendTo(m, [k, v]) {
+  m.set(k, [...(m.get(k) ?? []), v]);
+  return m;
+}
+
+const hostPairs = (b) => list(get(b, "subdomains", [])).map((s) => [s, get(b, "id")]);
+const contextsBySubdomain = (dc) => list(get(dc || {}, "bounded_contexts", [])).flatMap(hostPairs).reduce(appendTo, new Map());
+const namesOf = (dc) => new Map(list(get(dc || {}, "subdomains", [])).map((s) => [get(s, "id"), or(get(s, "name"), get(s, "id"))]));
+const subdomainsOfType = (cls, key, value) => cls.filter((c) => get(c, key) === value).map((c) => c.subdomain);
+const groupBy = (cls, key, values) => Object.fromEntries(values.map((v) => [v, subdomainsOfType(cls, key, v)]));
+const classifiedPairs = (cls) => cls.filter((c) => truthy(get(c, "subdomain"))).map((c) => [c.subdomain, c]);
+
+function classified(st, dc) {
+  const cls = [...list(get(st, "classifications", []))].sort(byTypeThenDiff);
+  return {
+    cls,
+    names: namesOf(dc),
+    ctxOf: contextsBySubdomain(dc),
+    byType: groupBy(cls, "type", Object.keys(TYPE_ORDER)),
+    clsBySub: new Map(classifiedPairs(cls)),
+  };
+}
+
+const renderContext = (st, dc, un, mf, dsc) => ({ st, dc, un, dsc, title: titleOf(mf, un), ...classified(st, dc) });
+
+function introLines({ st, byType }) {
+  return [
     `_Step 4 of 9 (\`ddd-strategize\`) · mode \`${pyStr(get(st, "mode", "?"))}\` · depth \`${pyStr(get(st, "depth", "?"))}\` · produced \`${pyStr(get(st, "produced_at", "?"))}\`_`, "",
-    `**Where to invest:** core → ${ids(byType.core)}; supporting → ${ids(byType.supporting)}; generic (buy/adopt) → ${ids(byType.generic)}.`, ""];
-  if (truthy(get(st, "summary"))) doc.push(pyStr(st.summary).trim(), "");
-  doc.push("## Chart", "", "```mermaid", mermaid, "```", "",
-    "Axes: x = model complexity (score/10), y = business differentiation (score/10). Top-right is the core; "
-    + "bottom-left is generic; a supporting subdomain far to the right is \"suspect\" (accidental complexity or a core in disguise)."
-    + (nudged.length ? ` Points nudged by ≤ 0.01 for legibility (${ids(nudged)}); the table below holds the true scores.` : ""), "",
+    `**Where to invest:** core → ${idList(byType.core)}; supporting → ${idList(byType.supporting)}; generic (buy/adopt) → ${idList(byType.generic)}.`, "",
+  ];
+}
+
+const textBlock = (st, key) => (truthy(get(st, key)) ? [pyStr(get(st, key)).trim(), ""] : []);
+
+const AXES = "Axes: x = model complexity (score/10), y = business differentiation (score/10). Top-right is the core; "
+  + "bottom-left is generic; a supporting subdomain far to the right is \"suspect\" (accidental complexity or a core in disguise).";
+const nudgeNote = (nudged) => (nudged.length ? ` Points nudged by ≤ 0.01 for legibility (${idList(nudged)}); the table below holds the true scores.` : "");
+const chartLines = (mermaid, nudged) => ["## Chart", "", "```mermaid", mermaid, "```", "", AXES + nudgeNote(nudged), ""];
+
+const typeCell = (t) => (t === "core" ? `**${t}**` : pyStr(t));
+const nameCell = (rc, sid) => cell(rc.names.has(sid) ? rc.names.get(sid) : sid);
+
+function decisionCells(c) {
+  return `${cell(get(c, "business_differentiation"))} | ${cell(get(c, "model_complexity"))} | ${cell(or(get(c, "evolution"), "—"))} | `
+    + `${cell(get(c, "sourcing"))} | ${cell(get(c, "implementation_pattern"))} | ${cell(get(c, "investment"))}`;
+}
+
+function classificationRow(rc, c) {
+  const sid = get(c, "subdomain", "");
+  return `| ${nameCell(rc, sid)} (\`${pyStr(sid)}\`) | ${typeCell(get(c, "type", ""))} | ${decisionCells(c)} | ${idList(rc.ctxOf.get(sid) ?? [])} |`;
+}
+
+function classificationLines(rc) {
+  return [
     "## Classifications", "",
-    "| Subdomain | Type | Diff | Cplx | Evolution | Sourcing | Pattern | Investment | Context(s) |", "|---|---|---|---|---|---|---|---|---|");
-  for (const c of cls) {
-    const sid = get(c, "subdomain", "");
-    const t = get(c, "type", "");
-    doc.push(`| ${cell(names.has(sid) ? names.get(sid) : sid)} (\`${pyStr(sid)}\`) | ${t === "core" ? `**${t}**` : pyStr(t)} | ${cell(get(c, "business_differentiation"))} | `
-      + `${cell(get(c, "model_complexity"))} | ${cell(or(get(c, "evolution"), "—"))} | ${cell(get(c, "sourcing"))} | `
-      + `${cell(get(c, "implementation_pattern"))} | ${cell(get(c, "investment"))} | ${ids(ctxOf.get(sid) ?? [])} |`);
-  }
+    "| Subdomain | Type | Diff | Cplx | Evolution | Sourcing | Pattern | Investment | Context(s) |", "|---|---|---|---|---|---|---|---|---|",
+    ...rc.cls.map((c) => classificationRow(rc, c)),
+  ];
+}
+
+const goalNames = (goals) => (goals.length ? goals.map(pyStr).join(", ") : "none apply");
+const goalsNote = (c) => (Array.isArray(get(c, "goal_ids")) ? ` · _Goals:_ ${goalNames(get(c, "goal_ids"))}` : "");
+const evolutionNote = (c) => (truthy(get(c, "evolution_rationale")) ? ` · _Evolution:_ ${cell(get(c, "evolution_rationale"))}` : "");
+const patternCell = (hasPattern, c) => (hasPattern ? ` ${cell(or(get(c, "chart_pattern"), "—"))} |` : "");
+
+function rationaleRow(hasPattern, c) {
+  const rat = cell(get(c, "rationale")) + goalsNote(c) + evolutionNote(c);
+  return `| \`${pyStr(get(c, "subdomain"))}\` | ${rat} | ${cell(or(get(c, "future_direction"), "—"))} |` + patternCell(hasPattern, c);
+}
+
+function rationaleLines({ cls }) {
   const hasPattern = cls.some((c) => truthy(get(c, "chart_pattern")));
-  doc.push("", "## Rationale and future direction", "",
+  return [
+    "", "## Rationale and future direction", "",
     "| Subdomain | Rationale | Future direction |" + (hasPattern ? " Chart pattern |" : ""),
-    "|---|---|---|" + (hasPattern ? "---|" : ""));
-  for (const c of cls) {
-    let rat = cell(get(c, "rationale"));
-    if (Array.isArray(get(c, "goal_ids"))) rat += ` · _Goals:_ ${c.goal_ids.length ? c.goal_ids.map(pyStr).join(", ") : "none apply"}`;
-    if (truthy(get(c, "evolution_rationale"))) rat += ` · _Evolution:_ ${cell(c.evolution_rationale)}`;
-    let row = `| \`${pyStr(get(c, "subdomain"))}\` | ${rat} | ${cell(or(get(c, "future_direction"), "—"))} |`;
-    if (hasPattern) row += ` ${cell(or(get(c, "chart_pattern"), "—"))} |`;
-    doc.push(row);
-  }
-  doc.push("", "## Investment", "");
-  if (truthy(get(st, "investment_summary"))) {
-    doc.push(pyStr(st.investment_summary).trim(), "");
-  } else {
-    const inv = Object.fromEntries(["high", "medium", "low"].map((k) => [k, cls.filter((c) => get(c, "investment") === k).map((c) => c.subdomain)]));
-    doc.push(`High: ${ids(inv.high)}. Medium: ${ids(inv.medium)}. Low: ${ids(inv.low)}.`, "",
-      "Rule: the best people and the modelling time go to the core; supporting subdomains stay simple; generic subdomains get integration effort only.", "");
-  }
-  doc.push("## Bets", "");
+    "|---|---|---|" + (hasPattern ? "---|" : ""),
+    ...cls.map((c) => rationaleRow(hasPattern, c)),
+  ];
+}
+
+const INVESTMENT_RULE = "Rule: the best people and the modelling time go to the core; supporting subdomains stay simple; generic subdomains get integration effort only.";
+
+function derivedInvestment(cls) {
+  const inv = groupBy(cls, "investment", ["high", "medium", "low"]);
+  return [`High: ${idList(inv.high)}. Medium: ${idList(inv.medium)}. Low: ${idList(inv.low)}.`, "", INVESTMENT_RULE, ""];
+}
+
+function investmentLines({ st, cls }) {
+  const summary = textBlock(st, "investment_summary");
+  return ["", "## Investment", "", ...(summary.length ? summary : derivedInvestment(cls))];
+}
+
+const BET_NOTES = [["risk", " · _Risk:_ ", cell], ["validate_by", " · _Validate by:_ ", cell], ["subdomains", " · _Subdomains:_ ", idList]];
+const betNotes = (b) => BET_NOTES.filter(([key]) => truthy(get(b, key))).map(([key, prefix, show]) => prefix + show(get(b, key))).join("");
+const betLine = (b) => `- **${pyStr(get(b, "id"))}** — ${cell(get(b, "text"))}` + betNotes(b);
+
+function betLines({ st }) {
   const bets = get(st, "bets", []);
-  if (!truthy(bets)) doc.push("_None recorded._");
-  for (const b of list(bets)) {
-    let line = `- **${pyStr(get(b, "id"))}** — ${cell(get(b, "text"))}`;
-    if (truthy(get(b, "risk"))) line += ` · _Risk:_ ${cell(b.risk)}`;
-    if (truthy(get(b, "validate_by"))) line += ` · _Validate by:_ ${cell(b.validate_by)}`;
-    if (truthy(get(b, "subdomains"))) line += ` · _Subdomains:_ ${ids(b.subdomains)}`;
-    doc.push(line);
-  }
-  if (cls.some((c) => truthy(get(c, "purpose_alignment")))) {
-    doc.push("", "## Purpose alignment", "", "| Subdomain | Quadrant | Type |", "|---|---|---|");
-    for (const c of cls) doc.push(`| \`${pyStr(get(c, "subdomain"))}\` | ${cell(or(get(c, "purpose_alignment"), "—"))} | ${pyStr(get(c, "type"))} |`);
-  }
-  if (truthy(get(st, "wardley_narrative"))) doc.push("", "## Wardley narrative", "", pyStr(st.wardley_narrative).trim());
-  if (truthy(get(st, "deprecated"))) {
-    doc.push("", "## Deprecated", "");
-    for (const d of list(st.deprecated)) doc.push(`- \`${pyStr(or(get(d, "id"), get(d, "subdomain")))}\` — ${cell(get(d, "reason"))}`);
-  }
-  doc.push("", "## Assumptions", "");
-  const assumptions = list(get(st, "assumptions", [])).map((a) => `- **${pyStr(get(a, "id"))}** (${pyStr(get(a, "confidence"))}) — ${cell(get(a, "text"))}`);
-  doc.push(...(assumptions.length ? assumptions : ["_None._"]));
-  doc.push("", "## Open questions", "");
-  const questions = list(get(st, "open_questions", [])).map((q) =>
-    `- **${pyStr(get(q, "id"))}** — ${cell(get(q, "text"))} _(blocking: ${truthy(get(q, "blocking")) ? "yes" : "no"}; owner: ${pyStr(or(get(q, "owner"), "unassigned"))})_`);
-  doc.push(...(questions.length ? questions : ["_None._"]));
-  if (truthy(get(st, "notes_for_downstream"))) {
-    doc.push("", "## Notes for downstream", "");
-    for (const n of list(st.notes_for_downstream)) {
-      doc.push(`- **${pyStr(get(n, "id"))}** → ${list(or(get(n, "for"), [])).map(pyStr).join(", ")} (${pyStr(or(get(n, "kind"), "other"))}): ${cell(get(n, "text"))}`);
-    }
-  }
-  const clsBySub = new Map();
-  for (const c of cls) if (truthy(get(c, "subdomain"))) clsBySub.set(c.subdomain, c);
-  const profs = contextProfiles(dc, clsBySub);
+  return ["## Bets", "", ...(truthy(bets) ? [] : ["_None recorded._"]), ...list(bets).map(betLine)];
+}
+
+const purposeRow = (c) => `| \`${pyStr(get(c, "subdomain"))}\` | ${cell(or(get(c, "purpose_alignment"), "—"))} | ${pyStr(get(c, "type"))} |`;
+
+function purposeLines({ cls }) {
+  const shown = cls.some((c) => truthy(get(c, "purpose_alignment")));
+  return shown ? ["", "## Purpose alignment", "", "| Subdomain | Quadrant | Type |", "|---|---|---|", ...cls.map(purposeRow)] : [];
+}
+
+const wardleyLines = ({ st }) => (truthy(get(st, "wardley_narrative")) ? ["", "## Wardley narrative", "", pyStr(get(st, "wardley_narrative")).trim()] : []);
+const deprecatedRow = (d) => `- \`${pyStr(or(get(d, "id"), get(d, "subdomain")))}\` — ${cell(get(d, "reason"))}`;
+const deprecatedLines = ({ st }) => (truthy(get(st, "deprecated")) ? ["", "## Deprecated", "", ...list(get(st, "deprecated")).map(deprecatedRow)] : []);
+const orNone = (rows) => (rows.length ? rows : ["_None._"]);
+const assumptionRow = (a) => `- **${pyStr(get(a, "id"))}** (${pyStr(get(a, "confidence"))}) — ${cell(get(a, "text"))}`;
+const blockingText = (q) => (truthy(get(q, "blocking")) ? "yes" : "no");
+const questionRow = (q) => `- **${pyStr(get(q, "id"))}** — ${cell(get(q, "text"))} _(blocking: ${blockingText(q)}; owner: ${pyStr(or(get(q, "owner"), "unassigned"))})_`;
+
+function recordLines({ st }) {
+  return [
+    "", "## Assumptions", "", ...orNone(list(get(st, "assumptions", [])).map(assumptionRow)),
+    "", "## Open questions", "", ...orNone(list(get(st, "open_questions", [])).map(questionRow)),
+  ];
+}
+
+const downstreamRow = (n) => `- **${pyStr(get(n, "id"))}** → ${list(or(get(n, "for"), [])).map(pyStr).join(", ")} (${pyStr(or(get(n, "kind"), "other"))}): ${cell(get(n, "text"))}`;
+const downstreamLines = ({ st }) => (truthy(get(st, "notes_for_downstream")) ? ["", "## Notes for downstream", "", ...list(get(st, "notes_for_downstream")).map(downstreamRow)] : []);
+
+const adapterText = (rc, p) => p.adapters.map((s) => `\`${pyStr(s)}\` ${pyStr(get(rc.clsBySub.get(s), "implementation_pattern"))}`).join(", ");
+
+function patternText(rc, p) {
+  const adapters = adapterText(rc, p);
+  return `\`${pyStr(p.id)}\` (${pyStr(or(p.pattern, "—"))}` + (adapters ? `; adapters: ${adapters}` : "") + ")";
+}
+
+const typeText = (p) => `\`${pyStr(p.id)}\` = ${pyStr(or(p.type, "—"))}` + (p.adapters.length ? ` (hosts ${idList(p.adapters)} as an adapter)` : "");
+const aclLines = (rc, p) => p.adapters.map((s) => `ACL inside \`${pyStr(p.id)}\` around ${vendorOf(s, p, rc.dc, rc.un, rc.dsc, rc.names)} (\`${pyStr(s)}\`)`);
+const isBoughtUpstream = (profById, r) => truthy(get(profById.get(get(r, "upstream")) ?? {}, "bought"));
+const isBuiltDownstream = (profById, r) => profById.has(get(r, "downstream")) && !profById.get(get(r, "downstream")).bought;
+const relationText = (r) => `\`${pyStr(get(r, "upstream"))}\` → \`${pyStr(get(r, "downstream"))}\` (${pyStr(get(r, "id"))})`;
+
+function genericUpstreams(rc, profs) {
   const profById = new Map(profs.map((p) => [p.id, p]));
-  const richCtx = [];
-  const simpleCtx = [];
-  const ctxTypes = [];
-  const adapterLines = [];
-  for (const p of profs) {
-    const adapters = p.adapters.map((s) => `\`${pyStr(s)}\` ${pyStr(get(clsBySub.get(s), "implementation_pattern"))}`).join(", ");
-    (RICH.has(p.pattern) ? richCtx : simpleCtx).push(`\`${pyStr(p.id)}\` (${pyStr(or(p.pattern, "—"))}` + (adapters ? `; adapters: ${adapters}` : "") + ")");
-    ctxTypes.push(`\`${pyStr(p.id)}\` = ${pyStr(or(p.type, "—"))}` + (p.adapters.length ? ` (hosts ${ids(p.adapters)} as an adapter)` : ""));
-    for (const s of p.adapters) adapterLines.push(`ACL inside \`${pyStr(p.id)}\` around ${vendorOf(s, p, dc, un, dsc, names)} (\`${pyStr(s)}\`)`);
-  }
-  const genericUp = list(get(dc || {}, "relationships", []))
-    .filter((r) => truthy(get(profById.get(get(r, "upstream")) ?? {}, "bought")) && profById.has(get(r, "downstream")) && !profById.get(get(r, "downstream")).bought)
-    .map((r) => `\`${pyStr(get(r, "upstream"))}\` → \`${pyStr(get(r, "downstream"))}\` (${pyStr(get(r, "id"))})`);
-  doc.push("", "## Hand-off", "",
-    "- `ddd-connect`: integration effort follows investment — protect the core with an anticorruption layer where a bought/generic context is upstream of a built one"
+  return list(get(rc.dc || {}, "relationships", []))
+    .filter((r) => isBoughtUpstream(profById, r) && isBuiltDownstream(profById, r))
+    .map(relationText);
+}
+
+const joinedOr = (xs, sep, empty) => (xs.length ? xs.join(sep) : empty);
+
+function connectLine(rc, profs) {
+  const genericUp = genericUpstreams(rc, profs);
+  const adapters = profs.flatMap((p) => aclLines(rc, p));
+  return "- `ddd-connect`: integration effort follows investment — protect the core with an anticorruption layer where a bought/generic context is upstream of a built one"
     + (genericUp.length ? `: ${genericUp.join("; ")}` : " (none in this context map)") + ". Adapters inside built contexts (an ACL around the vendor, not a context relationship): "
-    + (adapterLines.length ? adapterLines.join("; ") : "none") + ".",
-    `- \`ddd-organise\`: the core (${ids(byType.core)}) gets the strongest, most stable team; generic contexts need integrators only.`,
-    "- `ddd-define`: strategic classification per context (a context takes its most demanding subdomain): " + (ctxTypes.length ? ctxTypes.join("; ") : "—") + ".",
-    "- `ddd-code`: aggregates only for contexts on a domain model: " + (richCtx.length ? richCtx.join(", ") : "none") + ". Application services and a `design.md` only: " + (simpleCtx.length ? simpleCtx.join(", ") : "none") + ".", "");
-  doc.splice(2, 0, ...plainWordsBlock(st));
-  return [doc.join("\n"), mermaid];
+    + joinedOr(adapters, "; ", "none") + ".";
+}
+
+function codeLine(rc, profs) {
+  const rich = profs.filter((p) => RICH.has(p.pattern)).map((p) => patternText(rc, p));
+  const simple = profs.filter((p) => !RICH.has(p.pattern)).map((p) => patternText(rc, p));
+  return "- `ddd-code`: aggregates only for contexts on a domain model: " + joinedOr(rich, ", ", "none") + ". Application services and a `design.md` only: " + joinedOr(simple, ", ", "none") + ".";
+}
+
+function handoffLines(rc) {
+  const profs = contextProfiles(rc.dc, rc.clsBySub);
+  return [
+    "", "## Hand-off", "",
+    connectLine(rc, profs),
+    `- \`ddd-organise\`: the core (${idList(rc.byType.core)}) gets the strongest, most stable team; generic contexts need integrators only.`,
+    "- `ddd-define`: strategic classification per context (a context takes its most demanding subdomain): " + joinedOr(profs.map(typeText), "; ", "—") + ".",
+    codeLine(rc, profs), "",
+  ];
+}
+
+const tableLines = (rc) => [...classificationLines(rc), ...rationaleLines(rc), ...investmentLines(rc), ...betLines(rc)];
+const appendixLines = (rc) => [...purposeLines(rc), ...wardleyLines(rc), ...deprecatedLines(rc), ...recordLines(rc), ...downstreamLines(rc), ...handoffLines(rc)];
+
+function documentLines(rc, [mermaid, nudged]) {
+  return [
+    `# Core domain chart — ${pyStr(rc.title)}`, "", ...plainWordsBlock(rc.st),
+    ...introLines(rc), ...textBlock(rc.st, "summary"), ...chartLines(mermaid, nudged), ...tableLines(rc), ...appendixLines(rc),
+  ];
+}
+
+function renderDocument(rc, styled) {
+  const chart = buildMermaid(rc.st, rc.names, rc.title, styled);
+  return [documentLines(rc, chart).join("\n"), chart[0]];
+}
+
+export function render(st, dc, un, mf, dsc, styled) {
+  return renderDocument(renderContext(st, dc, un, mf, dsc), styled);
 }
 
 export function main(argv) {
