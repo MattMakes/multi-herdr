@@ -27,7 +27,7 @@
 All architectural and product decisions below are final:
 
 - **UI design**: Mockup D (`ai_docs/designs/telemetry-ui/mock-d.html`) is the visual and interaction reference: 6 views (`Overview`, `Pools`, `Teammates`, `Sessions`, `Explore`, `System`), 2 right-edge fly-out drawers (`Session detail`, `Teammate detail`), 1 modal dialog (`Set usage`), global 35-day time brush, global filter bar with removable chips, dark default theme with light theme toggle.
-- **Server host & concurrency**: The HTTP server runs inside the singleton telemetry collector process. Crate: `tiny_http` (synchronous, fixed thread pool, SSE for live updates). No async runtime (`tokio`, `async-std`, `smol`, `futures` remain forbidden by `crates/horch-core/tests/nfr.rs` `nfr_09_no_async_runtime_deps`).
+- **Server host & concurrency**: The HTTP server runs inside the singleton telemetry collector process. An own HTTP/1.1 server on `std::net::TcpListener` (1 thread per connection, SSE for live updates, [ADR 0201](../adr/0201-the-telemetry-server-serves-each-connection-on-its-own-thread.md)). No HTTP server crate. No async runtime (`tokio`, `async-std`, `smol`, `futures` remain forbidden by `crates/horch-core/tests/nfr.rs` `nfr_09_no_async_runtime_deps`).
 - **Front-end stack**: Plain ES modules and CSS under `crates/horch/ui/`, embedded into the `horch` binary via `include_bytes!`. No Node/npm/Vite build step. All charts are rendered with own SVG (zero vendored JS libraries), matching `mock-d.html` directly so the binary ships zero third-party JS and all charts inherit CSS custom property themes.
 - **Teammate invocations**: `horch spawn` and `horch fleet` append 1 JSON line per launch attempt to `<state_root>/telemetry/invocations-YYYY-MM.jsonl`. Outcomes: `spawned`, `substituted`, `refused`, `launch_failed`. Retention: 400 days.
 - **Quota history**: Append-only `<state_root>/telemetry/quota-history-YYYY-MM.jsonl`. Retention: 400 days.
@@ -35,7 +35,7 @@ All architectural and product decisions below are final:
 - **Network & write security**: Listener binds `127.0.0.1` only. Port preference: previous port in `telemetry/server.json`, then `4690..=4699`, then port `0`. Address and token live in `telemetry/server.json` (mode `0600`). Every request validates `Host`; every `POST` validates `X-Horch-Token` and `Origin`.
 - **Discovery & CLI**: `horch fleet` prints `telemetry: http://127.0.0.1:<port>/`. New subcommands: `horch telemetry url`, `horch telemetry open`. Existing commands `horch usage`, `horch quota`, `horch cost`, and `horch route` remain supported.
 - **TUI removal**: `ratatui`, `crossterm`, `crates/horch/src/cmd/telemetry/view.rs`, `screen.rs`, and `horch telemetry render` are removed in the final implementation ticket, after the web UI passes end-to-end tests and covers every field in Section 8.
-- **Project invariants**: Never read, set, or depend on `ANTHROPIC_API_KEY`. Never persist prompt text, message content, account IDs, emails, or credentials (`TEL-11`). Maintain collector memory budget `<= 320 B/event` (`nfr_02_the_store_keeps_little_per_event`). Update `crates/horch-core/tests/nfr.rs` and `scripts/check-deps.sh` whenever runtime crates are added (`tiny_http`) or removed (`ratatui`, `crossterm`).
+- **Project invariants**: Never read, set, or depend on `ANTHROPIC_API_KEY`. Never persist prompt text, message content, account IDs, emails, or credentials (`TEL-11`). Maintain collector memory budget `<= 320 B/event` (`nfr_02_the_store_keeps_little_per_event`). Update `crates/horch-core/tests/nfr.rs` and `scripts/check-deps.sh` whenever runtime crates are added or removed (`ratatui`, `crossterm`).
 
 ### 1.3 Out of scope
 
@@ -62,7 +62,7 @@ All architectural and product decisions below are final:
   │   ├─ Build Snapshot (with merged pools) -> write snapshot.json if changed
   │   ├─ Record TickSample into ring buffer (last 180 ticks)
   │   └─ Swap/update Arc<RwLock<SharedState>> & notify SSE broadcast hub
-  └─ HTTP server (`tiny_http` on 127.0.0.1:<port>, writes telemetry/server.json)
+  └─ HTTP server (`server/http.rs` on 127.0.0.1:<port>, writes telemetry/server.json)
       ├─ GET  /                      index.html (injects CSRF token meta + server URL)
       ├─ GET  /assets/*              embedded ES modules & CSS (include_bytes!)
       ├─ GET  /api/snapshot          snapshot + overrides + server/system metadata
@@ -96,12 +96,12 @@ All architectural and product decisions below are final:
 | `crates/horch/src/cmd/recipes.rs` | Modified | Append 1 `Invocation` row for orchestrator launch and respawn; print `telemetry: http://127.0.0.1:<port>/` on fleet start; set `HORCH_INVOKED_BY=horch` for worktree steward |
 | `crates/horch/src/cmd/taskledger_spawn.rs` | Modified | Pass `HORCH_INVOKED_BY=horch` in `CliSpawn::spawn` for reviewer and comment-remover spawns |
 | `crates/horch/src/cmd/quotacmd.rs` | Modified | Implement `horch quota set` and `horch quota clear`; print `(manual)` in `horch quota` |
-| `crates/horch/src/cmd/telemetry/server.rs` | New | `tiny_http` server, port selection, `server.json` read/write/cleanup, `Host`/`Origin`/`X-Horch-Token` validation, all `/api/*` handlers, SSE hub, embedded static asset router |
+| `crates/horch/src/cmd/telemetry/server.rs` | New | HTTP server (`server/http.rs`), port selection, `server.json` read/write/cleanup, `Host`/`Origin`/`X-Horch-Token` validation, all `/api/*` handlers, SSE hub, embedded static asset router |
 | `crates/horch/src/cmd/telemetry/mod.rs` | Modified | Wire HTTP server into collector loop, headless collector status pane, `ensure` handshake printing `telemetry: http://127.0.0.1:<port>/`, `telemetry url`, `telemetry open`, `(manual)` in `pool_table` |
 | `crates/horch/src/main.rs` | Modified | Add `Quota` subcommands (`set`, `clear`) and `TelemetrySub` variants (`Url`, `Open`); remove `Render` in final TUI removal unit |
 | `crates/horch/ui/**` | New | Embedded web application: `index.html`, `styles.css`, `app.js`, `api.js`, `state.js`, `charts.js`, `format.js`, `views/*.js`, `drawers/*.js` |
-| `crates/horch/Cargo.toml` | Modified | Add `tiny_http`; remove `ratatui` and `crossterm` in final TUI removal unit |
-| `crates/horch-core/tests/nfr.rs` & `scripts/check-deps.sh` | Modified | Add `tiny_http` to `horch` allowlist; remove `ratatui` and `crossterm` in final TUI removal unit |
+| `crates/horch/Cargo.toml` | Modified | Remove `ratatui` and `crossterm` in final TUI removal unit |
+| `crates/horch-core/tests/nfr.rs` & `scripts/check-deps.sh` | Modified | Remove `ratatui` and `crossterm` in final TUI removal unit |
 | `teammates/_base/fleet-orchestrator.md` & `crates/horch/tests/golden_prompts.rs` | Modified | Add telemetry URL note & sanctioned golden block; note in worker base that workers do not run `horch quota set` |
 | `crates/horch/src/cmd/telemetry/view.rs`, `screen.rs` | Removed (final ticket) | Removed after parity & e2e checks pass |
 | `crates/horch-e2e/tests/telemetry_ui*.rs` | New | Hermetic API, SSE, security, override, invocation, and start-wiring tests |
@@ -524,19 +524,20 @@ Every query entry point in `horch_core::telemetry::query` is a pure function tak
 
 ## 6. HTTP server and API contract (`crates/horch/src/cmd/telemetry/server.rs`)
 
-### 6.1 Server architecture (`tiny_http`)
+### 6.1 Server architecture (`server/http.rs`)
 
-- Dependency: `tiny_http = "0.12"` (or latest 0.12.x with default features, no TLS/async) in `crates/horch/Cargo.toml` ONLY. Update `crates/horch-core/tests/nfr.rs` (`nfr_05_no_new_runtime_crates`) and `scripts/check-deps.sh`.
+- No HTTP server crate: `server/http.rs` parses HTTP/1.1 on a `std::net::TcpListener` ([ADR 0201](../adr/0201-the-telemetry-server-serves-each-connection-on-its-own-thread.md)).
 - Bind address: `127.0.0.1:<port>` ONLY.
 - Threading:
-  - 1 acceptor thread looping on `server.recv_timeout(Duration::from_millis(250))` checking `SHUTDOWN`.
-  - 4 worker threads serving standard `GET` / `POST` requests via a bounded channel (queue capacity 32; returns `503 Service Unavailable` if saturated).
+  - 1 acceptor thread. It gives each connection its own thread, at most 64 open connections; the 65th gets `503 Service Unavailable` without a wait on the acceptor thread.
+  - Each request head and body must arrive within 30 s of the previous reply, or of the connect. Else the connection closes.
+  - The parser refuses with `400`: a head over 16 KiB, more than 100 headers, a line without CRLF, a control byte other than tab, a header name that is not a token, `Transfer-Encoding`, 2 different `Content-Length` values, a `Content-Length` that is not only digits.
   - SSE connections (`GET /api/stream`) are handed off to dedicated lightweight stream threads (max 16 concurrent subscribers; returns `503` if limit reached) so long-lived streams never occupy request workers.
 
 ### 6.2 Security and headers
 
 **Host check (every request — GET and POST)**:
-- Require `Host` header to equal `127.0.0.1:<port>` or `localhost:<port>` (case-insensitive hostname, exact port match).
+- Require exactly 1 `Host` header, equal to `127.0.0.1:<port>` or `localhost:<port>` (case-insensitive hostname, exact port match). `Origin` and `X-Horch-Token` must also appear at most 1 time.
 - Otherwise return `403 Forbidden` with `{"error":"invalid Host header"}`.
 
 **Write protection (every POST request)**:
@@ -1183,7 +1184,7 @@ The brief proposes 16 units (minus unit 1, this spec). The ticket writer makes t
 | 1 | Invocation log & spawn/fleet call sites | `horch-core/src/telemetry/invocations.rs`, `horch-core/src/execution/legacy.rs`, `execution/store.rs`, `horch/src/cmd/spawn.rs`, `recipes.rs`, `taskledger_spawn.rs` | Spec |
 | 1 | Quota overrides, quota history & CLI | `horch-core/src/routing/quota_override.rs`, `quota.rs`, `snapshot.rs`, `decision.rs`, `horch/src/cmd/quotacmd.rs`, `horch/src/main.rs` (quota subcommands) | Spec |
 | 2 | Query engine & `Store::table` dimensions | `horch-core/src/telemetry/query.rs`, `store.rs`, `collect.rs`, `telemetry/mod.rs` | Wave 1 (both) |
-| 3 | HTTP server, SSE hub & security (`tiny_http`) | `horch/src/cmd/telemetry/server.rs`, `horch/Cargo.toml`, `horch-core/tests/nfr.rs`, `scripts/check-deps.sh` | Wave 2 |
+| 3 | HTTP server, SSE hub & security | `horch/src/cmd/telemetry/server.rs`, `horch/src/cmd/telemetry/server/http.rs` | Wave 2 |
 | 4 | Start wiring, `url`/`open`, briefing & headless pane | `horch/src/cmd/telemetry/mod.rs`, `recipes.rs` (fleet URL print), `horch/src/main.rs` (telemetry subcommands), `teammates/_base/fleet-orchestrator.md`, `golden_prompts.rs` | Wave 3 |
 | 4 | UI shell (tokens, layout, brush, filter bar, URL state, API/SSE client, SVG chart primitives, drawers scaffold) | `crates/horch/ui/index.html`, `styles.css`, `app.js`, `api.js`, `state.js`, `charts.js`, `format.js`, `drawers/*` | Wave 3 |
 | 5 | View: Overview | `crates/horch/ui/views/overview.js` | UI shell |

@@ -15,6 +15,8 @@ use serde_json::Value;
 use super::*;
 use crate::cmd::telemetry::collector::{Live, SkillUsage};
 
+mod hostile;
+
 pub fn info(port: u16) -> ServerInfo {
     ServerInfo {
         schema: 1,
@@ -48,6 +50,10 @@ fn locations(home: PathBuf) -> Locations {
 }
 
 fn serve() -> Fixture {
+    serve_with(IDLE)
+}
+
+fn serve_with(idle: Duration) -> Fixture {
     let tmp = tempfile::tempdir().unwrap();
     let state = tmp.path().join("state");
     let env = MapEnv::new("/")
@@ -61,7 +67,7 @@ fn serve() -> Fixture {
         shared: collector.shared(),
         wake: Arc::default(),
     };
-    let server = start(&ctx, live.clone()).expect("the server starts");
+    let server = start_with(&ctx, live.clone(), idle).expect("the server starts");
     let text = std::fs::read_to_string(server_file(&state)).unwrap();
     Fixture {
         info: serde_json::from_str(&text).unwrap(),

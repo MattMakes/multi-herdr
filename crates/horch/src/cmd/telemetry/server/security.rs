@@ -1,4 +1,4 @@
-use super::http::{header, BodyError, Headers, Request};
+use super::http::{BodyError, Headers, Request};
 use super::{Reply, ServerInfo};
 
 pub const BODY_LIMIT: usize = 64 * 1024;
@@ -14,12 +14,20 @@ fn local_authority(authority: &str, port: u16) -> bool {
         && (host.eq_ignore_ascii_case("127.0.0.1") || host.eq_ignore_ascii_case("localhost"))
 }
 
+fn only<'a>(headers: &'a Headers, name: &str) -> Option<&'a str> {
+    let mut found = headers
+        .iter()
+        .filter(|(field, _)| field.eq_ignore_ascii_case(name));
+    let (_, value) = found.next()?;
+    found.next().is_none().then_some(value.as_str())
+}
+
 pub fn host_ok(headers: &Headers, port: u16) -> bool {
-    header(headers, "Host").is_some_and(|host| local_authority(host, port))
+    only(headers, "Host").is_some_and(|host| local_authority(host, port))
 }
 
 pub fn origin_ok(headers: &Headers, port: u16) -> bool {
-    header(headers, "Origin")
+    only(headers, "Origin")
         .and_then(|origin| origin.strip_prefix("http://"))
         .is_some_and(|authority| local_authority(authority, port))
 }
@@ -29,7 +37,7 @@ pub fn same_bytes(a: &[u8], b: &[u8]) -> bool {
 }
 
 pub fn token_ok(headers: &Headers, token: &str) -> bool {
-    header(headers, "X-Horch-Token")
+    only(headers, "X-Horch-Token")
         .is_some_and(|given| same_bytes(given.as_bytes(), token.as_bytes()))
 }
 

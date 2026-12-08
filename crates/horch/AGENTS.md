@@ -8,7 +8,7 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 
 - `src/main.rs`, `src/bootstrap.rs` (the one read of the process environment), `src/exit.rs` (exit codes), `src/output.rs` (stdout without a panic on a closed pipe)
 - `src/cmd/`: 1 file or folder per command group. `docs/architecture.md` has the table
-- `src/cmd/telemetry/`: `horch telemetry`, the collector loop and the HTTP/1.1 server on `127.0.0.1` (`server/http.rs`: 1 thread per connection, at most 64 connections, a 30 s idle timeout)
+- `src/cmd/telemetry/`: `horch telemetry`, the collector loop and the HTTP/1.1 server on `127.0.0.1` (`server/http.rs`: 1 thread per connection, at most 64 connections, 30 s for each request head and body, a strict parser; the rules are in ADR 0201)
 - `ui/`: the telemetry web page, in plain ES modules and CSS with no build step
 - `ui-tests/`: the `node --test` suites of the page's modules, 1 `<module>.test.mjs` per area
 - `tests/`: integration tests that run the real binary, and `tests/oracles/` for `horch skills` and `horch sessions` output

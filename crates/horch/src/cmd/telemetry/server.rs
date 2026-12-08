@@ -109,8 +109,12 @@ pub fn server_file(state_root: &Path) -> PathBuf {
 }
 
 pub fn start(ctx: &RuntimeContext, live: Live) -> Option<Server> {
+    start_with(ctx, live, IDLE)
+}
+
+fn start_with(ctx: &RuntimeContext, live: Live, idle: Duration) -> Option<Server> {
     let file = server_file(&ctx.paths.state_root);
-    match try_start(ctx, live, &file) {
+    match try_start(ctx, live, &file, idle) {
         Ok(server) => Some(server),
         Err(e) => {
             eprintln!("horch: warning: telemetry HTTP server did not start: {e:#}");
@@ -120,7 +124,7 @@ pub fn start(ctx: &RuntimeContext, live: Live) -> Option<Server> {
     }
 }
 
-fn try_start(ctx: &RuntimeContext, live: Live, file: &Path) -> Result<Server> {
+fn try_start(ctx: &RuntimeContext, live: Live, file: &Path, idle: Duration) -> Result<Server> {
     let ports = candidates(ctx.settings.telemetry_port, previous_port(file));
     let (listener, port) = bind(&ports)?;
     let me = lock::this_process(&clock::now_stamp(), ctx);
@@ -149,7 +153,7 @@ fn try_start(ctx: &RuntimeContext, live: Live, file: &Path) -> Result<Server> {
     let addr = listener.local_addr()?;
     let accept = {
         let stop = Arc::clone(&stop);
-        std::thread::spawn(move || accept(&listener, &ctx, &stop))
+        std::thread::spawn(move || accept(&listener, &ctx, &stop, idle))
     };
     Ok(Server {
         accept: Some(accept),
@@ -191,14 +195,14 @@ pub fn bind(ports: &[u16]) -> Result<(TcpListener, u16)> {
     Err(last)
 }
 
-fn accept(listener: &TcpListener, ctx: &Arc<Ctx>, stop: &Arc<AtomicBool>) {
+fn accept(listener: &TcpListener, ctx: &Arc<Ctx>, stop: &Arc<AtomicBool>, idle: Duration) {
     let open = Arc::new(AtomicUsize::new(0));
     for stream in listener.incoming() {
         if stop.load(Ordering::SeqCst) {
             return;
         }
         if let Ok(stream) = stream {
-            admit(stream, ctx, stop, &open);
+            admit(stream, ctx, stop, &open, idle);
         }
     }
 }
@@ -218,11 +222,18 @@ impl Drop for Slot {
     }
 }
 
-fn admit(stream: TcpStream, ctx: &Arc<Ctx>, stop: &Arc<AtomicBool>, open: &Arc<AtomicUsize>) {
-    let _ = stream.set_read_timeout(Some(IDLE));
-    let mut conn = Conn::new(stream);
+fn admit(
+    stream: TcpStream,
+    ctx: &Arc<Ctx>,
+    stop: &Arc<AtomicBool>,
+    open: &Arc<AtomicUsize>,
+    idle: Duration,
+) {
+    let mut conn = Conn::new(stream, idle);
     let Some(slot) = Slot::take(open) else {
-        return refuse(&mut conn, Reply::error(503, "the server is busy"));
+        let reply = Reply::error(503, "the server is busy");
+        let headers = security::headers(reply.content_type, reply.page);
+        return conn.turn_away(reply.status, &headers, &reply.body);
     };
     let (ctx, stop) = (Arc::clone(ctx), Arc::clone(stop));
     let _ = std::thread::Builder::new()

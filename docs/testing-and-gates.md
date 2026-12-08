@@ -120,7 +120,7 @@ commit, or the gate fails.
 
 `scripts/check-deps.sh` holds the allowed direct dependencies of
 `horch-core`, `horch` and `horch-marketplace`. Do not add a crate. The only
-HTTP crates are `ureq` (client) and `tiny_http` (the telemetry web server).
+HTTP crate is `ureq` (client). The telemetry web server has its own parser.
 No async runtime. If you think you need one, ask first.
 
 ## Oracles, goldens and fixtures
