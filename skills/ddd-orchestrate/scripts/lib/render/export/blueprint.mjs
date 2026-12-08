@@ -205,46 +205,84 @@ export function architectureGraph(workspace, warnings = []) {
 
 const MAX_COLS = 12;
 
-export async function placeNodes(graph, warnings = []) {
-  const { nodes, groups, connections } = graph;
-  const laid = await elkLayout({
-    nodes: nodes.map((n) => ({ id: n.id, label: n.label, sublabel: n.sublabel, kind: n.type })),
-    edges: connections.map((c) => ({ id: c.id, from: c.from, to: c.to, label: c.label })),
-    groups: groups.map((g) => ({ id: g.id, label: g.label, kind: 'deployable', members: g.members })),
-  }, { direction: 'RIGHT' });
-  const boxes = nodes.map((n) => {
-    const b = laid.nodes.get(n.id) || { x: 0, y: 0, w: 0, h: 0 };
-    return { id: n.id, x: b.x, y: b.y, w: b.w, h: b.h, cx: b.x + b.w / 2, cy: b.y + b.h / 2 };
-  });
-  const byX = [...boxes].sort((a, b) => a.x - b.x || a.y - b.y || cmp(a.id, b.id));
-  let col = -1;
-  let right = -Infinity;
-  for (const b of byX) {
-    if (b.x >= right - 0.5) { col += 1; right = b.x + b.w; } else right = Math.max(right, b.x + b.w);
-    b.col = col;
-  }
+const elkNode = (n) => ({ id: n.id, label: n.label, sublabel: n.sublabel, kind: n.type });
+const elkEdge = (c) => ({ id: c.id, from: c.from, to: c.to, label: c.label });
+const elkGroup = (g) => ({ id: g.id, label: g.label, kind: 'deployable', members: g.members });
+const elkInput = (graph) => ({ nodes: graph.nodes.map(elkNode), edges: graph.connections.map(elkEdge), groups: graph.groups.map(elkGroup) });
+
+const NO_BOX = { x: 0, y: 0, w: 0, h: 0 };
+const laidBox = (n, b) => ({ id: n.id, x: b.x, y: b.y, w: b.w, h: b.h, cx: b.x + b.w / 2, cy: b.y + b.h / 2 });
+const boxOfNode = (laid) => (n) => laidBox(n, laid.nodes.get(n.id) || NO_BOX);
+const byXThenY = (a, b) => a.x - b.x || a.y - b.y || cmp(a.id, b.id);
+
+const nextColumn = (state, b) => (b.x >= state.right - 0.5 ? { col: state.col + 1, right: b.x + b.w } : { col: state.col, right: Math.max(state.right, b.x + b.w) });
+
+function placeColumn(state, b) {
+  const next = nextColumn(state, b);
+  b.col = next.col;
+  return next;
+}
+
+const assignColumns = (byX) => byX.reduce(placeColumn, { col: -1, right: -Infinity }).col + 1;
+
+const centreYOf = (b) => b.cy;
+const rowOfBox = (b) => b.row;
+const numeric = (a, b) => a - b;
+const rankEntry = (value, i) => [value, i];
+const roughRow = (minCy, pitch) => (b) => { b.row = Math.round((b.cy - minCy) / pitch); };
+const denseRow = (rowIndex) => (b) => { b.row = rowIndex.get(b.row); };
+
+function assignRows(boxes) {
   const pitch = NODE_H + SPACING.comfortable.nodeNode;
-  const minCy = Math.min(...boxes.map((b) => b.cy));
-  for (const b of boxes) b.row = Math.round((b.cy - minCy) / pitch);
-  const rowsUsed = [...new Set(boxes.map((b) => b.row))].sort((a, b) => a - b);
-  const rowIndex = new Map(rowsUsed.map((r, i) => [r, i]));
-  for (const b of boxes) b.row = rowIndex.get(b.row);
-  const occ = new Set();
-  for (const b of [...boxes].sort((a, b) => a.col - b.col || a.row - b.row || cmp(a.id, b.id))) {
-    while (occ.has(`${b.row},${b.col}`)) b.row += 1;
-    occ.add(`${b.row},${b.col}`);
-  }
-  const cells = new Map(boxes.map((b) => [b.id, { row: b.row, col: b.col }]));
-  const groupOrder = [...groups].sort((a, b) => {
-    const ga = laid.groups.get(a.id) || { y: 0, x: 0 };
-    const gb = laid.groups.get(b.id) || { y: 0, x: 0 };
-    return ga.y - gb.y || ga.x - gb.x || cmp(a.id, b.id);
-  }).map((g) => g.id);
-  const xRank = new Map(byX.map((b, i) => [b.id, i]));
-  const invalid = boundaryProblem(cells, groups);
-  if (!invalid && col + 1 <= MAX_COLS) return { cells, engine: `${laid.engine} quantised`, note: null };
-  const why = invalid || `${col + 1} columns exceed blueprint's ${MAX_COLS}`;
+  boxes.forEach(roughRow(Math.min(...boxes.map(centreYOf)), pitch));
+  const rowIndex = new Map([...new Set(boxes.map(rowOfBox))].sort(numeric).map(rankEntry));
+  boxes.forEach(denseRow(rowIndex));
+}
+
+const byColThenRow = (a, b) => a.col - b.col || a.row - b.row || cmp(a.id, b.id);
+const freeRow = (occ, col, row) => (occ.has(`${row},${col}`) ? freeRow(occ, col, row + 1) : row);
+const settleBox = (occ) => (b) => { b.row = freeRow(occ, b.col, b.row); occ.add(`${b.row},${b.col}`); };
+
+function resolveCollisions(boxes) {
+  [...boxes].sort(byColThenRow).forEach(settleBox(new Set()));
+}
+
+const NO_GROUP = { y: 0, x: 0 };
+const groupPos = (laid, g) => laid.groups.get(g.id) || NO_GROUP;
+
+function compareGroups(laid, a, b) {
+  const ga = groupPos(laid, a);
+  const gb = groupPos(laid, b);
+  return ga.y - gb.y || ga.x - gb.x || cmp(a.id, b.id);
+}
+
+const byGroupPos = (laid) => (a, b) => compareGroups(laid, a, b);
+const idOf = (x) => x.id;
+const boxRank = (b, i) => [b.id, i];
+const cellEntry = (b) => [b.id, { row: b.row, col: b.col }];
+
+function bandFallback(graph, laid, byX, why) {
+  const groupOrder = [...graph.groups].sort(byGroupPos(laid)).map(idOf);
+  const xRank = new Map(byX.map(boxRank));
   return { ...placeInBands(graph, { groupOrder, xRank }), note: `grid from ${laid.engine} layout rejected (${why}); placed a row per deployable` };
+}
+
+const gridPlacement = (laid, cells) => ({ cells, engine: `${laid.engine} quantised`, note: null });
+
+function chooseGrid(graph, laid, placed) {
+  const invalid = boundaryProblem(placed.cells, graph.groups);
+  const why = invalid || `${placed.cols} columns exceed blueprint's ${MAX_COLS}`;
+  return !invalid && placed.cols <= MAX_COLS ? gridPlacement(laid, placed.cells) : bandFallback(graph, laid, placed.byX, why);
+}
+
+export async function placeNodes(graph, warnings = []) {
+  const laid = await elkLayout(elkInput(graph), { direction: 'RIGHT' });
+  const boxes = graph.nodes.map(boxOfNode(laid));
+  const byX = [...boxes].sort(byXThenY);
+  const cols = assignColumns(byX);
+  assignRows(boxes);
+  resolveCollisions(boxes);
+  return chooseGrid(graph, laid, { cells: new Map(boxes.map(cellEntry)), cols, byX });
 }
 
 function boundaryProblem(cells, groups) {
