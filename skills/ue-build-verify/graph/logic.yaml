@@ -1,0 +1,220 @@
+schema_version: 1
+skill: ue-build-verify
+source_digest: "sha256:7209adb439e5ef67e7cef6138abfe999bc6ec123aac24dace6cc081c1fe3ae8d"
+kind: procedure
+intent: >-
+  Build the 1 Unreal Engine target that a C++, Build.cs, Target.cs, .uproject
+  or .uplugin change touches, run the matching automation tests headless, read
+  the build log and the JSON test report, and report exact counts before DONE.
+  It also covers the deep branches that the description omits: engine lookup
+  from EngineAssociation, Git LFS pull and asset locks, a Live Coding or
+  conflicting UBT blocker, the narrow automation filter, and crash resume with
+  -ResumeRunTest.
+triggers:
+  - phrase: "built and tested the Unreal change before DONE"
+    when: "the task changed C++, Build.cs, Target.cs, .uproject or .uplugin files in an Unreal Engine project"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "prove a fix or feature works with automation tests"
+    when: "the orchestrator assigned the build and the DONE report needs build and test evidence"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "find the engine from EngineAssociation"
+    when: "the project context gives no engine path and the .uproject holds a version, a GUID or an empty value"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "GUID source build registered on this machine"
+    when: "EngineAssociation is a GUID and the engine path comes from the Windows registry or Install.ini"
+    depth: 2
+    source: {file: references/commands.md, section: Find the engine}
+  - phrase: "git lfs pull in a new worktree"
+    when: "the worktree is new and assets may be LFS pointers"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "read-only lockable asset or Git LFS lock held by someone else"
+    when: "a .uasset or .umap file is read-only or a build says permission denied"
+    depth: 2
+    source: {file: references/git-lfs.md, section: Locks}
+  - phrase: "Live Coding is active and UBT refuses to build"
+    when: "the log says Unable to build while Live Coding is active"
+    depth: 2
+    source: {file: references/log-reading.md, section: Build log}
+  - phrase: "conflicting UnrealBuildTool instance already running"
+    when: "the log says A conflicting instance of the mutex is already running"
+    depth: 2
+    source: {file: references/log-reading.md, section: Build log}
+  - phrase: "LNK2019 or UnrealHeaderTool error in the build log"
+    when: "the build fails with a linker, compiler, UHT or UBT error"
+    depth: 2
+    source: {file: references/log-reading.md, section: Build log}
+  - phrase: "automation test report missing after the run"
+    when: "the -ReportExportPath directory has no index.json after the test run"
+    depth: 2
+    source: {file: references/log-reading.md, section: Test output}
+  - phrase: "resume a crashed automation run"
+    when: "the editor crashed in the middle of the automation run"
+    depth: 2
+    source: {file: references/commands.md, section: Test}
+  - phrase: "recommended .gitattributes for Unreal LFS"
+    when: "a project has no LFS rules for assets and a new binary file would become a normal blob"
+    depth: 2
+    source: {file: references/git-lfs.md, section: Recommended .gitattributes}
+skill_links:
+  - type: depends_on
+    target: ue-project-context
+    reason: "ue-project-context gives .agents/ue-project-context.md with the engine path, target names and test prefix that step 2 reads."
+  - type: composes_with
+    target: ue-module-build-system
+    when: ["the build log holds a linker, compiler, UHT or UBT error"]
+    reason: "its references/common-build-errors.md maps each build error to its cause in step 6."
+  - type: composes_with
+    target: ue-testing-debugging
+    when: ["no automation test covers the change", "the task requires new tests"]
+    reason: "ue-testing-debugging gives the test patterns for step 7."
+  - type: composes_with
+    target: ue-editor-scripting
+    when: ["the change touches .uasset or .umap assets"]
+    reason: "asset changes go through ue-editor-scripting, not through this build loop."
+  - type: composes_with
+    target: tdd
+    when: ["the task requires new tests before the build"]
+    reason: "tdd writes the failing test first, then this skill builds and runs it."
+  - type: similar_to
+    target: godot-build-verify
+    reason: "godot-build-verify is the Godot build, test and report loop with the same DONE evidence rule."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Get the build slot, find the engine and clear blockers."
+    entry_conditions: ["the task changed Unreal C++, Build.cs, Target.cs, .uproject or .uplugin files"]
+    exit_conditions: ["the assignment names this worker as builder", "the engine path resolves", "no Live Coding session or lock blocks the build"]
+    steps:
+      - id: get-build-permission
+        when: "before any build starts"
+        do: "Build only when the orchestrator assigned the build; otherwise send QUESTION: and ask for the build slot."
+        check: "the assignment or the reply names this worker as the builder"
+        source: {file: SKILL.md, section: Workflow}
+      - id: find-engine
+        when: "the build slot is held"
+        do: "Read the engine path from .agents/ue-project-context.md, else from EngineAssociation in the .uproject; run git lfs pull in a new worktree."
+        check: "<Engine>/Engine/Build/BatchFiles exists and no asset is an LFS pointer"
+        needs: [get-build-permission]
+        source: {file: SKILL.md, section: Workflow}
+      - id: check-blockers
+        when: "the engine path resolves"
+        do: "Look for a running editor with Live Coding and for read-only lockable files; report BLOCKED: and never chmod, attrib -r or git lfs unlock --force."
+        check: "no running UnrealEditor process for this project, or BLOCKED: was reported"
+        needs: [find-engine]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: choose
+    type: REASON
+    goal: "Pick the narrowest target, configuration and test filter."
+    entry_conditions: ["no blocker remains"]
+    exit_conditions: ["target, platform and configuration fit in 1 line", "the filter matches at least 1 test or no test exists"]
+    steps:
+      - id: choose-target
+        when: "no blocker remains"
+        do: "Read target names from Source/*.Target.cs; default to <Project>Editor, host platform, Development; add the game target only for an editor/runtime split change."
+        check: "target, platform and configuration fit in 1 line"
+        needs: [check-blockers]
+        source: {file: SKILL.md, section: Workflow}
+      - id: choose-filter
+        when: "the build compiles or is about to run"
+        do: "Pick the narrowest Automation RunTest prefix that covers every changed module; run Automation List to see what exists."
+        check: "the filter matches at least 1 test, or the report says that no test exists"
+        needs: [choose-target]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: build
+    type: ACT
+    goal: "Build the target in the background with a log file."
+    entry_conditions: ["the target is chosen"]
+    exit_conditions: ["the build process exited with its full log"]
+    steps:
+      - id: run-build
+        when: "the target is chosen"
+        do: "Start Build.bat or Build.sh as a background job with all output in a log file under Saved/Logs/ and poll the log until the process exits."
+        check: "the process exited and the exit code and the full log exist"
+        needs: [choose-target]
+        source: {file: SKILL.md, section: Workflow}
+  - id: build-verify
+    type: VERIFY
+    goal: "Read the build log for errors and warnings."
+    entry_conditions: ["the build process exited"]
+    exit_conditions: ["exit code 0 and 0 errors in the log"]
+    steps:
+      - id: read-build-log
+        when: "the build exited"
+        do: "Search the log for error and warning lines from the compiler, linker, UHT and UBT; count warnings in changed files."
+        check: "exit code 0 and 0 errors in the log"
+        needs: [run-build]
+        source: {file: SKILL.md, section: Workflow}
+  - id: build-recover
+    type: RECOVER
+    goal: "Fix a build error or hand a blocker back."
+    entry_conditions: ["the log holds an error, a Live Coding refusal or a conflicting UBT instance"]
+    exit_conditions: ["the error is fixed and the build reran, or BLOCKED: was reported"]
+    steps:
+      - id: fix-and-rebuild
+        when: "the build log holds an error"
+        do: "Find the cause in the file and line the error names, fix it and build again; report BLOCKED: for Live Coding or a conflicting UBT instance."
+        check: "the next build exits 0 with 0 errors, or the report starts with BLOCKED:"
+        needs: [read-build-log]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: test
+    type: ACT
+    goal: "Run the automation tests headless in the background."
+    entry_conditions: ["the build passed", "the filter is chosen"]
+    exit_conditions: ["the test process exited and the report directory has a JSON report"]
+    steps:
+      - id: run-tests
+        when: "the build passed"
+        do: "Run UnrealEditor-Cmd with -ExecCmds=\"Automation RunTest <Filter>;Quit\", -unattended, -nullrhi and -ReportExportPath in the background; run once without -nullrhi when NonNullRHI tests are in the filter."
+        check: "the process exited and the report directory has a JSON report"
+        needs: [read-build-log, choose-filter]
+        source: {file: SKILL.md, section: Workflow}
+  - id: test-verify
+    type: VERIFY
+    goal: "Read the JSON report and count results."
+    entry_conditions: ["the test process exited"]
+    exit_conditions: ["exact counts of passed, failed and not-run tests", "each failure has its test name and first error message"]
+    steps:
+      - id: read-test-results
+        when: "the test run exited"
+        do: "Read the JSON report in the -ReportExportPath directory; count passed, failed and not run; copy each failure name and first error; do not trust the exit code alone."
+        check: "exact counts exist and every failure has its test name and message"
+        needs: [run-tests]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: finalize
+    type: FINALIZE
+    goal: "Send 1 report line with build, tests and log paths."
+    entry_conditions: ["the build and test results are known"]
+    exit_conditions: ["the DONE: or BLOCKED: line is sent"]
+    steps:
+      - id: report-result
+        when: "the build and test results are known"
+        do: "Send 1 DONE: line to the orchestrator with target, platform, configuration, build result, filter, test counts, log and report paths and held locks; start with BLOCKED: when the build or tests could not run."
+        check: "a reader can run the same build and tests from the message alone"
+        needs: [read-test-results]
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names build, test and report only; the Git LFS lock and Live Coding BLOCKED: branches in steps 2 and 3 are not in the description."
+    target: check-blockers
+  - code: other
+    severity: low
+    detail: "Step 2 sends QUESTION: and asks for ue-tech-lead to write .agents/ue-project-context.md, but the body does not name the ue-project-context skill that owns that file."
+    target: ue-project-context
+  - code: other
+    severity: low
+    detail: "Step 9 says to fix and repeat from step 5 on a test failure, but a test fix that changes C++ needs the step 1 build assignment to still hold; the body does not say so."
+    target: read-test-results
+  - code: other
+    severity: low
+    detail: "references/commands.md marks Linux/Build.sh, the Linux UnrealEditor-Cmd name and the Windows default install folder as unverified on 5.8; the workflow gives no fallback check for them."
+    target: references/commands.md
