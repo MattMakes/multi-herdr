@@ -24,6 +24,13 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [always, {event: before horch ledger finish}]}
+  security-review: {class: gating, when: [{ticket_keyword: pentest}, {ticket_keyword: security}, {ticket_keyword: exploit}], note: "security work is in scope only against the sandboxed targets the task names"}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a proof or test fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 first_instruction: |-
   Before any other work, check that the task states: the exact property or
   specification to establish, the artifact it applies to, and the check that
