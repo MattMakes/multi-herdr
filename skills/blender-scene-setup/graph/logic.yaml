@@ -1,0 +1,200 @@
+schema_version: 1
+skill: blender-scene-setup
+source_digest: "sha256:bafa0d94bcee427adedb86e4ee285f679e95b0adbf8cfb90901d648a437706ae"
+kind: procedure
+intent: >-
+  Set up and audit a Blender scene to studio standard: run scripts/scene_audit.py,
+  set metric units at scale 1.0, build a collection layout, apply SM_/SK_/M_/T_
+  naming, set origins, apply rotation and scale, then re-audit until the issues
+  list is empty. Deep branches in the body cover Collection Exporters (4.2+),
+  real-world scale references, link versus append and library overrides, asset
+  libraries with catalogs and remote libraries (5.2+), and the hygiene rules for
+  orphans, image paths, multi-user meshes and helper visibility.
+triggers:
+  - phrase: "start a Blender project or organize a .blend"
+    when: "the task begins a Blender project or cleans up the layout of a .blend file"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "prepare a Blender scene for handoff or export"
+    when: "the .blend must be delivered or exported and needs a hygiene pass first"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "audit scene hygiene"
+    when: "the task asks for units, scale, naming, origin, orphan or missing-image checks"
+    depth: 1
+    source: {file: scripts/scene_audit.py}
+  - phrase: "define the export once per collection"
+    when: "a collection needs a repeatable glTF export with Collection Exporters"
+    depth: 1
+    source: {file: SKILL.md, section: "Collection layout (one asset per .blend, or one collection per asset)"}
+  - phrase: "name assets SM_, SK_, M_, T_ or UCX_"
+    when: "objects, materials, textures, collision or actions need engine-ready names"
+    depth: 1
+    source: {file: SKILL.md, section: "Naming conventions (Unreal-style, accepted by all engines)"}
+  - phrase: "check real-world scale of a model"
+    when: "object dimensions look wrong against doors, humans or Roblox studs"
+    depth: 1
+    source: {file: SKILL.md, section: "Real-world scale reference (meters)"}
+  - phrase: "link a library and edit it with a library override"
+    when: "a linked collection must be changed without breaking the source link"
+    depth: 1
+    source: {file: SKILL.md, section: "Linking, appending, overrides"}
+  - phrase: "mark assets and write blender_assets.cats.txt"
+    when: "the task builds or registers an asset library or its catalogs"
+    depth: 1
+    source: {file: SKILL.md, section: Asset libraries}
+  - phrase: "remote asset library or active_asset_library index offset"
+    when: "the Blender version is 5.2 or later and the task registers or selects a library"
+    depth: 2
+    source: {file: SKILL.md, section: Asset libraries}
+  - phrase: "purge orphans and make image paths relative or packed"
+    when: "the file is shipped and may hold orphan blocks or absolute image paths"
+    depth: 1
+    source: {file: SKILL.md, section: Hygiene rules}
+  - phrase: "scene_audit --fix purge scale paths"
+    when: "the audit must apply safe fixes on a file the worker owns"
+    depth: 2
+    source: {file: scripts/scene_audit.py}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    reason: "the body states that the execution model and verification steps are in blender-core."
+  - type: composes_with
+    target: blender-export-pipelines
+    reason: "step 2 keeps unit scale 1.0 because the exporters handle the engine conversion."
+  - type: composes_with
+    target: blender-asset-qa
+    reason: "blender-asset-qa checks the finished asset after the scene setup is done."
+  - type: composes_with
+    target: blender-ue-pipeline
+    reason: "the UE naming and UCX collision rules in the naming table feed the Unreal import."
+  - type: similar_to
+    target: blender-pipeline-automation
+    reason: "both automate repeatable Blender file preparation and export through scripts."
+scenes:
+  - id: acquire
+    type: ACQUIRE
+    goal: "Learn the current state of the scene from the audit report."
+    entry_conditions: ["a .blend file is open and the worker may change it"]
+    exit_conditions: ["the audit JSON lists units, issues, images and orphans"]
+    steps:
+      - id: run-audit
+        when: "a project starts, a .blend is organized, or before handoff or export"
+        do: "Run scripts/scene_audit.py; add --fix purge scale paths only on files you own."
+        check: "the audit prints 1 JSON line with units, issues, images and orphans"
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Procedure}
+  - id: prepare
+    type: PREPARE
+    goal: "Set units and build the collection layout."
+    entry_conditions: ["the audit report was read"]
+    exit_conditions: ["units are Metric 1.0 meters and every object sits in a named collection"]
+    steps:
+      - id: set-units
+        when: "the audit reports non-default units"
+        do: "Set units to Metric, Unit Scale 1.0 and Length meters, even for Unreal or Roblox targets."
+        check: "the audit reports units system METRIC and scale_length 1.0 with no warn"
+        needs: [run-audit]
+        source: {file: SKILL.md, section: Procedure}
+      - id: build-collections
+        when: "objects sit in the scene root or have no named collection"
+        do: "Build the collection layout with high, low, bake, collision and ref collections and move every object into a named collection."
+        check: "the in_scene_root issue list is empty"
+        needs: [run-audit]
+        source: {file: SKILL.md, section: "Collection layout (one asset per .blend, or one collection per asset)"}
+      - id: define-exporters
+        when: "the collection is exported more than once"
+        do: "Add a Collection Exporter with exporter_add, set its filepath, and re-export with exporter_export or wm.collection_export_all."
+        check: "the collection lists 1 exporter with a filepath and the export file exists"
+        needs: [build-collections]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Collection layout (one asset per .blend, or one collection per asset)"}
+  - id: act
+    type: ACT
+    goal: "Name, place and apply transforms on every object."
+    entry_conditions: ["objects are in named collections"]
+    exit_conditions: ["names, origins, rotation and scale follow the rules"]
+    steps:
+      - id: apply-naming
+        when: "the audit lists default_names or duplicate_suffix objects"
+        do: "Rename objects, materials, textures, collision, bones and actions with the naming table; rename after every duplicate or join."
+        check: "the default_names and duplicate_suffix issue lists are empty"
+        needs: [build-collections]
+        source: {file: SKILL.md, section: "Naming conventions (Unreal-style, accepted by all engines)"}
+      - id: check-scale
+        when: "the model scale is in doubt"
+        do: "Compare ob.dimensions with the real-world scale reference before you apply scale."
+        check: "the dimensions of each object match the reference in meters"
+        needs: [set-units]
+        optional: true
+        source: {file: SKILL.md, section: "Real-world scale reference (meters)"}
+      - id: set-origins
+        when: "the audit lists origin_far objects or the pivots are not set"
+        do: "Set origins: props at bottom-center on Z=0, characters at the world origin between the feet, doors at the hinge pivot."
+        check: "the origin_far issue list is empty"
+        needs: [apply-naming]
+        source: {file: SKILL.md, section: Procedure}
+      - id: apply-transforms
+        when: "the audit lists unapplied_scale or rotated meshes"
+        do: "Apply rotation and scale with Ctrl+A, keep location, and bake scale on multi-user meshes before export."
+        check: "the unapplied_scale, negative_scale and rotated issue lists are empty"
+        needs: [set-origins]
+        source: {file: SKILL.md, section: Procedure}
+      - id: link-or-append
+        when: "the scene reuses an asset from another .blend"
+        do: "Append for a one-off copy; link for a pipeline and add a library override to edit it; keep library paths relative."
+        check: "bpy.data.libraries holds no broken or absolute path"
+        needs: [build-collections]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Linking, appending, overrides"}
+      - id: register-asset-library
+        when: "the assets must appear in the Asset Browser"
+        do: "Mark assets, generate previews, set asset_data and catalog_id, write blender_assets.cats.txt, and register the library path."
+        check: "the asset library lists each marked asset under its catalog"
+        needs: [apply-naming]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Asset libraries}
+  - id: cleanup
+    type: ACT
+    goal: "Remove orphans and fix paths before shipping."
+    entry_conditions: ["names and transforms are done"]
+    exit_conditions: ["no orphans, relative or packed images, helpers hidden from render and export"]
+    steps:
+      - id: purge-and-paths
+        when: "the file is about to ship"
+        do: "Purge orphans, make image paths relative or pack them, hide helpers with hide_render and exclude them from export collections, and keep 1 active scene."
+        check: "the audit reports orphans 0, images.missing empty and images.absolute_paths empty"
+        needs: [apply-transforms]
+        source: {file: SKILL.md, section: Hygiene rules}
+  - id: verify
+    type: VERIFY
+    goal: "Re-run the audit and confirm a clean result."
+    entry_conditions: ["cleanup is done"]
+    exit_conditions: ["issues is empty or every remaining issue is intentional and explained"]
+    steps:
+      - id: reaudit
+        when: "cleanup is done"
+        do: "Re-run scripts/scene_audit.py and explain each remaining issue as intentional."
+        check: "the audit issues object is empty or each remaining entry has a written reason"
+        needs: [purge-and-paths]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Procedure}
+findings:
+  - code: dead_command_ref
+    severity: low
+    detail: "scripts/_bpyx.py names run_in_blender.py, shared/_bpyx.py and tools/sync_shared.py; none ships in this skill, so the references dead-end."
+    target: run-audit
+  - code: missing_finalize
+    severity: low
+    detail: "The procedure ends at the re-audit; it gives no step to save the .blend or to report the final audit result to the caller."
+    target: reaudit
+  - code: untriggered_step
+    severity: low
+    detail: "Collection Exporters, link and override, and asset library setup sit in reference sections outside the numbered procedure, so no step tells the worker when to use them."
+    target: define-exporters
+  - code: other
+    severity: low
+    detail: "The body says the execution model and verification steps are in blender-core but gives no condition for loading it before the first step."
