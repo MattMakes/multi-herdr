@@ -1,0 +1,435 @@
+schema_version: 1
+skill: godot-feature-seams-and-saves
+source_digest: "sha256:65b0a4946f0c021e8ad4b4df768fc165f466e9cd5c8e9e2582e3b98c6627c042"
+kind: procedure
+intent: >-
+  Add content, variants and whole modes to a Godot game through tested data
+  seams and off-by-default flags, and keep saves and settings safe across
+  versions. Deep branches in the references cover optional row keys with
+  exact old-row defaults, a prototype branch plus a flagged mode rollout,
+  mode fields on content rows, atomic HMAC-signed saves with backups,
+  migration tested with a real old save, graphics presets with a first-launch
+  Auto pick, and setup tools that write the same project.godot on a second run.
+triggers:
+  - phrase: "add a character, enemy, boss, level type or game mode to a shared base"
+    when: "the task adds playable or encounter content on a shared base class"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "will old saves still load?"
+    when: "the task changes the save format or a settings key"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "add this without breaking the base game"
+    when: "new content must leave today's behaviour unchanged"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "new variant behind a seam"
+    when: "a vehicle, class or character is added as data plus script"
+    depth: 1
+    source: {file: SKILL.md, section: "Method: add a variant behind a seam"}
+  - phrase: "2 units plan the same edit in 1 shared script"
+    when: "several people or agents want the same local edit"
+    depth: 1
+    source: {file: references/row-keys-and-mode-rollout.md, section: Optional row keys}
+  - phrase: "new optional key in shared data rows"
+    when: "content needs a data field and old rows must stay exact"
+    depth: 1
+    source: {file: references/row-keys-and-mode-rollout.md, section: Optional row keys}
+  - phrase: "large mode needs a prototype before it touches the shipped game"
+    when: "a new mode or render path must stay off until ready"
+    depth: 1
+    source: {file: references/row-keys-and-mode-rollout.md, section: Flagged mode rollout}
+  - phrase: "content of one mode shows up in the other"
+    when: "2 modes share content rows"
+    depth: 2
+    source: {file: references/row-keys-and-mode-rollout.md, section: Flagged mode rollout}
+  - phrase: "harden saves against corruption or edits"
+    when: "a save must survive a crash, a bad file or an edit"
+    depth: 1
+    source: {file: references/save-integrity-and-migration.md, section: Save integrity}
+  - phrase: "bump the save version or rename a settings key"
+    when: "a feature changes the save format and old saves must load"
+    depth: 1
+    source: {file: references/save-integrity-and-migration.md, section: Save version migration}
+  - phrase: "settings key changes type, such as a boolean to a 3-state value"
+    when: "the new key must be the authority and the old key stays a synced alias"
+    depth: 2
+    source: {file: references/save-integrity-and-migration.md, section: Save version migration}
+  - phrase: "graphics presets with first-launch Auto"
+    when: "the game needs quality presets and a frame cap"
+    depth: 1
+    source: {file: references/presets-and-setup-tools.md, section: Graphics presets}
+  - phrase: "tool script writes input maps into project.godot"
+    when: "a setup tool must give the same file on a second run"
+    depth: 1
+    source: {file: references/presets-and-setup-tools.md, section: Idempotent project setup tools}
+  - phrase: "check that a setup tool is idempotent"
+    when: "a tool run must change project.godot once only"
+    depth: 2
+    source: {file: references/script-check_idempotent.md}
+  - phrase: "a symptom that is not in the short Pitfalls list"
+    when: "a failure matches none of the 8 rows in SKILL.md"
+    depth: 1
+    source: {file: references/pitfalls.md, section: Pitfalls}
+skill_links:
+  - type: composes_with
+    target: godot-safe-refactor
+    reason: "godot-safe-refactor gives the identity proof for the flag-off path and the search for every reader of a key."
+  - type: composes_with
+    target: godot-test-loop
+    reason: "godot-test-loop gives the test loop and the proof that a seam test can fail."
+  - type: composes_with
+    target: godot-headless-runs
+    when: ["an engine fact must be probed or a tool must stay off the real save"]
+    reason: "godot-headless-runs gives scratch projects for engine probes."
+  - type: composes_with
+    target: godot-perf-measure
+    reason: "godot-perf-measure gives the A/B frame-cost measure for a variant, a mode or a graphics option."
+  - type: composes_with
+    target: godot-bot-balance-loop
+    when: ["a variant must be compared with the base type"]
+    reason: "godot-bot-balance-loop runs the encounter checks at the same seeds."
+  - type: composes_with
+    target: godot-balance-model-data
+    when: ["a balance model exists"]
+    reason: "godot-balance-model-data owns the model term for a new row key and the per-mode profile."
+  - type: composes_with
+    target: godot-upgrade-tree-design
+    reason: "godot-upgrade-tree-design gives felt effects for each upgrade node of a new variant."
+  - type: composes_with
+    target: godot-pixel-art-pipeline
+    reason: "godot-pixel-art-pipeline builds the real model that replaces the placeholder."
+  - type: composes_with
+    target: godot-visual-verification
+    reason: "godot-visual-verification takes the captures of the variant and of proto options."
+  - type: composes_with
+    target: godot-release-and-store
+    reason: "godot-release-and-store owns save isolation per edition and input defaults for pads."
+  - type: composes_with
+    target: godot-fleet-game-dev
+    when: ["the work runs in a fleet with shared files"]
+    reason: "godot-fleet-game-dev covers how to ask for seams, land seam commits and handle sandbox write limits."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the baseline and the shape of the base before any edit."
+    entry_conditions: ["the task adds content, a mode or a save change"]
+    exit_conditions: ["the baseline counts are recorded and the hooks in use are listed"]
+    steps:
+      - id: run-baseline
+        when: "before any edit"
+        do: "Run the baseline suite and record the pass and fail counts."
+        check: "the counts are written down so a later failure shows as new"
+        source: {file: SKILL.md, section: "Method: add a variant behind a seam"}
+      - id: read-base
+        when: "the baseline is recorded"
+        do: "Read the design section, the base class, the test dummy and the base type's script, data row and notes; look at the art before you design parts."
+        check: "the notes name the base class and the base row"
+        needs: [run-baseline]
+        source: {file: SKILL.md, section: "Method: add a variant behind a seam"}
+      - id: list-subclass-members
+        when: "the base is read"
+        do: "Grep or script the base-class members that each existing subclass reads or overrides."
+        check: "a list shows which hooks exist and which hooks are missing"
+        needs: [read-base]
+        source: {file: SKILL.md, section: "Method: add a variant behind a seam"}
+      - id: write-threat-model
+        when: "the task hardens saves"
+        do: "Write the threat model first: a client check can detect an edit but cannot enforce values."
+        check: "the threat model names what the save check detects and what it cannot"
+        optional: true
+        source: {file: references/save-integrity-and-migration.md, section: Save integrity}
+      - id: grep-assumptions
+        when: "the task is a large mode or render path"
+        do: "Grep the code for each assumption the change breaks: sizes, clamps, bounds, fixed ids; write the assumption map before design."
+        check: "the assumption map file exists"
+        optional: true
+        source: {file: references/row-keys-and-mode-rollout.md, section: Flagged mode rollout}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Find every reader, every duplicate plan and every seam needed."
+    entry_conditions: ["the base is read"]
+    exit_conditions: ["every seam and reader is listed with its exact line and place"]
+    steps:
+      - id: find-row-readers
+        when: "content needs a new row field"
+        do: "Find every reader of the row, including second render paths and tool scripts."
+        check: "the reader list names each render path and each tool script"
+        optional: true
+        source: {file: references/row-keys-and-mode-rollout.md, section: Optional row keys}
+      - id: find-duplicate-plans
+        when: "2 or more units plan the same local edit"
+        do: "Propose 1 shared seam with its exact line and place instead of 2 local edits."
+        check: "1 proposal names the shared seam"
+        optional: true
+        source: {file: references/row-keys-and-mode-rollout.md, section: Optional row keys}
+      - id: map-seams-ask-once
+        when: "the variant needs hooks in a file you do not own"
+        do: "Send every needed seam to the file owner in 1 question with the exact line and place of each; continue other work while you wait."
+        check: "1 question holds all seams"
+        needs: [list-subclass-members]
+        source: {file: SKILL.md, section: "Method: add a variant behind a seam"}
+  - id: reason
+    type: REASON
+    goal: "Choose the seam default, the flag shape and the save plan."
+    entry_conditions: ["readers and seams are known"]
+    exit_conditions: ["every optional read has a default equal to today's behaviour"]
+    steps:
+      - id: define-key-defaults
+        when: "a new optional row key is added"
+        do: "Read the key as optional with a default equal to today's behaviour; use the same default in every reader; define the rule for short lists; make a lookup with no row return an empty dictionary."
+        check: "each reader uses the same default and an unknown id does not crash"
+        needs: [find-row-readers]
+        optional: true
+        source: {file: references/row-keys-and-mode-rollout.md, section: Optional row keys}
+      - id: make-calls-repeat-safe
+        when: "a seam emits a signal that units may also emit locally"
+        do: "Make a repeated call safe, for example one end signal per window, and tell the units to remove their local copies."
+        check: "a second emit in the same window does no harm"
+        needs: [define-key-defaults]
+        optional: true
+        source: {file: references/row-keys-and-mode-rollout.md, section: Optional row keys}
+      - id: add-mode-field
+        when: "2 modes share content rows"
+        do: "Give each content row a mode field such as single, world or both, and filter systems, hint lists, index pages and tests by that field."
+        check: "no pinned list of ids is left in a mode filter"
+        optional: true
+        source: {file: references/row-keys-and-mode-rollout.md, section: Flagged mode rollout}
+      - id: plan-presets
+        when: "the game needs quality presets"
+        do: "Add the settings keys, a preset table and 1 effective-value function that every consumer reads through."
+        check: "no consumer reads a setting directly"
+        optional: true
+        source: {file: references/presets-and-setup-tools.md, section: Graphics presets}
+  - id: act
+    type: ACT
+    goal: "Land the seam, then the content, behind a default that keeps old behaviour."
+    entry_conditions: ["seams and defaults are decided"]
+    exit_conditions: ["the seam, the variant, the flag, the save change or the setup tool is in place"]
+    steps:
+      - id: commit-seam-alone
+        when: "the seam and its tests pass"
+        do: "Commit the seam alone with its tests, apart from the row and content commits."
+        check: "the seam commit holds no content rows"
+        needs: [map-seams-ask-once]
+        source: {file: SKILL.md, section: "Method: add a variant behind a seam"}
+      - id: add-variant-data-script
+        when: "the seam is committed"
+        do: "Give the variant its own data row through the data generator, register its behaviour script in a table, and write each encounter as an inherited scene of the base scene."
+        check: "the variant row came from the generator and not from hand edits"
+        needs: [commit-seam-alone]
+        source: {file: SKILL.md, section: "Method: add a variant behind a seam"}
+      - id: keep-helpers-private
+        when: "the variant needs helper scripts"
+        do: "Put helper scripts in a folder you own with no class_name."
+        check: "a grep finds no class_name in the helper folder"
+        needs: [add-variant-data-script]
+        source: {file: SKILL.md, section: "Method: add a variant behind a seam"}
+      - id: ship-placeholder-model
+        when: "the real model is not ready"
+        do: "Ship a placeholder model with a frozen public API and tell the lead before any signature changes."
+        check: "the placeholder keeps the API the art worker builds to"
+        needs: [add-variant-data-script]
+        optional: true
+        source: {file: SKILL.md, section: "Method: add a variant behind a seam"}
+      - id: build-steps-with-rig
+        when: "the variant is registered"
+        do: "Build in steps with 1 rig test per step: motion, special verbs, effects, stat reads and run wiring; wait for the right state before each check."
+        check: "each rig test fails when you break its step"
+        needs: [add-variant-data-script]
+        source: {file: SKILL.md, section: "Method: add a variant behind a seam"}
+      - id: make-upgrades-felt
+        when: "the variant has upgrade nodes"
+        do: "Give each upgrade node an effect the player can see or feel."
+        check: "no node changes a number only"
+        needs: [build-steps-with-rig]
+        source: {file: SKILL.md, section: "Method: add a variant behind a seam"}
+      - id: swap-in-real-model
+        when: "the real model exists"
+        do: "Delete the placeholder and its warm-up entry when nothing reads them, then run the tests again."
+        check: "a grep for the placeholder name returns nothing"
+        needs: [ship-placeholder-model]
+        optional: true
+        source: {file: SKILL.md, section: "Method: add a variant behind a seam"}
+      - id: build-prototype
+        when: "a large mode needs a try-out"
+        do: "Make a proto branch that never lands and a build branch that does; build a quick prototype and a drive tool; put each debug cost behind an environment flag; rebuild proto edits with a generator script when upstream changes."
+        check: "mockups, A/B switches and debug hooks are only on the proto branch"
+        needs: [grep-assumptions]
+        optional: true
+        source: {file: references/row-keys-and-mode-rollout.md, section: Flagged mode rollout}
+      - id: write-design-doc
+        when: "the prototype runs"
+        do: "Write the design doc with the assumption map, measured cost, stages and real captures; send the options to the decision maker and wait for the pick."
+        check: "the captures exist before the report is sent"
+        needs: [build-prototype]
+        optional: true
+        source: {file: references/row-keys-and-mode-rollout.md, section: Flagged mode rollout}
+      - id: add-mode-flag
+        when: "the pick is made"
+        do: "Add 1 top-level data flag, off by default; every new code path checks the flag first; add the new data rows with the flag off and port only the chosen part from the proto branch."
+        check: "no proto file is in the build branch"
+        needs: [write-design-doc]
+        optional: true
+        source: {file: references/row-keys-and-mode-rollout.md, section: Flagged mode rollout}
+      - id: build-save-store
+        when: "the task hardens saves"
+        do: "Build the store in a scratch project with 1 test per failure case; write atomically with 2 or more rotated backups; sign with HMAC and compare in constant time; parse with a JSON instance; check typeof of every field; restore the newest good backup with a title-screen notice; save plain dictionaries only."
+        check: "each failure case test fails when its guard is removed"
+        needs: [write-threat-model]
+        optional: true
+        source: {file: references/save-integrity-and-migration.md, section: Save integrity}
+      - id: add-migration-step
+        when: "the save format or a settings key changes"
+        do: "Copy a real old save into a fixture folder, write a failing load test, bump the save version and write 1 chained migration step per version."
+        check: "the fixture test fails before the step and passes after it"
+        optional: true
+        source: {file: references/save-integrity-and-migration.md, section: Save version migration}
+      - id: migrate-settings-key
+        when: "a settings key changes type"
+        do: "Make the new key the authority, migrate the old value, keep the old key as a synced alias and keep old in-memory APIs that callers still use."
+        check: "old callers still read the alias and the old key is not written after migration"
+        needs: [add-migration-step]
+        optional: true
+        source: {file: references/save-integrity-and-migration.md, section: Save version migration}
+      - id: build-presets
+        when: "the preset table is planned"
+        do: "Add a settings migration, the Auto picker that saves in the no-file branch, rows that dim until Custom, and the scene wiring."
+        check: "a second launch does not run Auto again"
+        needs: [plan-presets]
+        optional: true
+        source: {file: references/presets-and-setup-tools.md, section: Graphics presets}
+      - id: build-setup-tool
+        when: "a tool writes into project.godot"
+        do: "Probe unknown engine facts in a scratch project, keep the defaults in 1 table and write plain arrays, not typed arrays."
+        check: "the tool output has no typed-array text form"
+        optional: true
+        source: {file: references/presets-and-setup-tools.md, section: Idempotent project setup tools}
+  - id: verify
+    type: VERIFY
+    goal: "Prove the old behaviour is unchanged and the new behaviour works."
+    entry_conditions: ["the seam, variant, flag, save change or tool is built"]
+    exit_conditions: ["every check that can fail has passed"]
+    steps:
+      - id: run-seam-tests
+        when: "a shared row key is added"
+        do: "Run the seam tests: a row with the key changes the result, at least 2 rows without it keep today's result, unknown keys get a safe default and the field is required only on new rows."
+        check: "the 4 seam test kinds exist and pass"
+        needs: [define-key-defaults]
+        optional: true
+        source: {file: references/row-keys-and-mode-rollout.md, section: Optional row keys}
+      - id: check-budgets-once
+        when: "the variant is built"
+        do: "Print the peak of each budget a single time, then remove the print; capture each scene at its key states."
+        check: "no budget print is left in the code"
+        needs: [build-steps-with-rig]
+        source: {file: SKILL.md, section: "Method: add a variant behind a seam"}
+      - id: prove-fairness
+        when: "the variant is built"
+        do: "Measure the per-frame cost against the base type with a limit such as 0.3 ms, run the encounter checks with both types at the same seeds and run the base type on the same build."
+        check: "first-try rates and frame cost are printed for both types"
+        needs: [build-steps-with-rig]
+        source: {file: SKILL.md, section: "Method: add a variant behind a seam"}
+      - id: run-flag-off-suite
+        when: "a mode flag is added"
+        do: "With the flag off, run the full suite and compare the shipped data export and any balance profile output byte for byte with the baseline."
+        check: "the suite counts match the baseline and the exports are byte-equal"
+        needs: [add-mode-flag, run-baseline]
+        optional: true
+        source: {file: references/row-keys-and-mode-rollout.md, section: Flagged mode rollout}
+      - id: run-flag-on-tests
+        when: "a mode flag is added"
+        do: "Write 1 test per mode that sets the flag in setup and resets it in teardown, prove the mode filter by disabling it, and measure the perf cost with the flag on."
+        check: "the mode test fails when the filter is disabled"
+        needs: [add-mode-flag]
+        optional: true
+        source: {file: references/row-keys-and-mode-rollout.md, section: Flagged mode rollout}
+      - id: run-save-tests
+        when: "a save or settings change is built"
+        do: "Check that every level, unlock and currency survives, new fields get defaults, the old key is not read or written, and each new persistent field has save, load and reset tests; run the save test folders, then the full suite."
+        check: "the fixture-based migration test and the full suite pass"
+        needs: [add-migration-step]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/save-integrity-and-migration.md, section: Save version migration}
+      - id: run-idempotent-check
+        when: "a setup tool is built"
+        do: "Copy project.godot, run the tool, diff against the copy, then run the tool again with references/script-check_idempotent.md."
+        check: "check_idempotent.py exits 0 and the first diff shows only the intended lines"
+        needs: [build-setup-tool]
+        optional: true
+        source: {file: references/script-check_idempotent.md}
+      - id: measure-preset-cost
+        when: "presets are built"
+        do: "Measure the cost of each option with an A/B frame-time run and loop over the row count in UI tests."
+        check: "each option has a frame-time result and no UI test presses down a fixed number of times"
+        needs: [build-presets]
+        optional: true
+        source: {file: references/presets-and-setup-tools.md, section: Graphics presets}
+  - id: recover
+    type: RECOVER
+    goal: "Handle failures that the seam or the save checks expose."
+    entry_conditions: ["a check fails or a save is bad"]
+    exit_conditions: ["the failure has a named cause and a fix"]
+    steps:
+      - id: look-up-pitfall
+        when: "a symptom is not in the 8-row list of SKILL.md"
+        do: "Read references/pitfalls.md and apply the fix of the matching row."
+        check: "the fix named in the matching row is applied"
+        optional: true
+        source: {file: references/pitfalls.md, section: Pitfalls}
+      - id: list-sandbox-failures
+        when: "some runs cannot write to user:// in a sandbox"
+        do: "List those failures by name, apart from real failures, and use a disposable fixture under the test folder."
+        check: "the report lists sandbox failures separately"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/save-integrity-and-migration.md, section: Save version migration}
+  - id: finalize
+    type: FINALIZE
+    goal: "Close the change with the artifacts a reviewer can check."
+    entry_conditions: ["the verify checks pass"]
+    exit_conditions: ["shared keys, open items and fixtures are recorded"]
+    steps:
+      - id: list-shared-keys
+        when: "optional row keys were added"
+        do: "List every shared key and its default in 1 place, such as a comment block at the top of the base script."
+        check: "every optional row key appears in the list with its default"
+        needs: [run-seam-tests]
+        optional: true
+        source: {file: references/row-keys-and-mode-rollout.md, section: Optional row keys}
+      - id: clear-open-items
+        when: "the mode flag may turn on"
+        do: "Keep an open-items file with 1 line per item and an owner; turn the flag on only when the file is empty, the flag-off suite matches the baseline and the flag-on tests pass."
+        check: "the open-items file is empty before the flag turns on"
+        needs: [run-flag-off-suite, run-flag-on-tests]
+        optional: true
+        source: {file: references/row-keys-and-mode-rollout.md, section: Flagged mode rollout}
+      - id: keep-test-saves-out
+        when: "save tests exist"
+        do: "Make tests write to a git-ignored test output folder, never to the player's save path."
+        check: "no test writes to the player's real save path"
+        needs: [run-save-tests]
+        optional: true
+        source: {file: references/save-integrity-and-migration.md, section: Save integrity}
+findings:
+  - code: missing_verify
+    severity: medium
+    detail: "Save integrity steps 2 and 3 name tests per failure case, but the section has no final check that the full suite passes after the store is wired into the game; only the migration section ends with a suite run."
+    target: references/save-integrity-and-migration.md
+  - code: untriggered_step
+    severity: low
+    detail: "Flagged mode rollout Stage 1 step 7 says to wait for the decision maker's pick but gives no rule for what to do if no pick arrives."
+    target: references/row-keys-and-mode-rollout.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branch for keeping stamped reset copies and testing the prune with same-second copies (save-integrity step 11)."
+    target: references/save-integrity-and-migration.md
+  - code: other
+    severity: low
+    detail: "SKILL.md says the Pitfalls section holds the 8 most important rows of 31; the SKILL.md table shows 8 rows that match the full table, but SKILL.md does not say how the 8 were chosen."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "When not to use says 'Use the balance skills (see Related skills)' but Related skills lists godot-bot-balance-loop and godot-balance-model-data without saying which owns a pure number tweak."
+    target: SKILL.md
