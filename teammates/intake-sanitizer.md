@@ -66,6 +66,8 @@ sandbox:
       - "~/Library/Keychains"
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  skill-intake: {class: gating, when: [always], note: "the persona body sends the worker to roles/sanitizer.md of this skill"}
 ---
 Follow `roles/sanitizer.md` of the `skill-intake` skill. Your task text names
 your brief file. Read it and do only what it says.
