@@ -6,11 +6,11 @@ import os
 import sys
 from pathlib import Path
 
-from base import bind
+from base import bind, write_files
 from intakelib.recreate import app_audit, app_roles, state
 from test_parallel_roles import CART, RECEIPT, SCAFFOLD, STOCK, WAVE, ParallelRolesTest, write
-from test_standin import StandinTestCase
-from test_triage_gate1 import ENV_COPY_APP, NORMAL_APP, TriageGate1Case
+from test_standin import ORIGIN, StandinTestCase, capture, clean_transactions, har, scenario_record
+from test_triage_gate1 import ENV_COPY_APP, NORMAL_APP, TriageGate1Case, capability
 
 T0, T1, T2, T3 = ("2026-12-07T10:00:00+00:00", "2026-12-07T11:00:00+00:00", "2026-12-07T12:00:00+00:00",
                   "2026-12-07T13:00:00+00:00")
@@ -21,6 +21,7 @@ FETCH = (
     "sys.exit(0 if [r['title'] for r in rows] == ['Buy milk', 'Walk dog'] else 7)\n"
 )
 HTTP_SEAM = {"seam_id": "todo-api", "kind": "http", "description": "The unit reads its rows over HTTP."}
+CAPTURE_FOLDER = "w-0123456789abcdef"
 
 
 def sha256(path: Path) -> str:
@@ -317,6 +318,24 @@ class EndStepTest(Gate2NextCase):
         write(self.c / "report.json", {"final": True})
         self.assertEqual(self.next_actions(), [self.export_action()])
         self.manifest("exported")
+        self.assertEqual(self.next_actions(), [self.compare_action()])
+
+    def compare_action(self) -> dict:
+        return {"actor": "controller", "step": "compare", "unit": None, "wave": None,
+                "argv": ["recreate", "compare", str(self.c / "capabilities.json"),
+                         str(self.tmp / "dest" / "capabilities.json")],
+                "again": "run it again at each new commit of the outside app"}
+
+    def test_compare_is_the_last_row_after_an_export_only(self) -> None:
+        self.all_final()
+        write(self.c / "report.json", {"final": True})
+        for status in ("staged-for-operator", "integration-failed"):
+            with self.subTest(status=status):
+                self.manifest(status)
+                self.assertNotIn("compare", [a["step"] for a in self.next_actions()])
+        self.manifest("exported")
+        self.assertEqual(self.next_actions(), [self.compare_action()])
+        write(self.k / "export-stage" / "export-manifest.json", {"status": "exported", "destination": 7})
         self.assertEqual(self.next_actions(), [])
 
     def test_a_staged_export_is_an_operator_step(self) -> None:
@@ -350,15 +369,19 @@ class EndStepTest(Gate2NextCase):
         self.assertEqual(self.next_actions(), [])
 
 
-class HttpBriefTest(Gate2NextCase):
+class HttpCase(Gate2NextCase):
+    seams = [HTTP_SEAM]
+
     def write_draft(self, unit: str, review: str) -> Path:
         path = super().write_draft(unit, review)
         if unit == CART:
             spec = json.loads(path.read_text(encoding="utf-8"))
-            spec["test_seams"] = [HTTP_SEAM]
+            spec["test_seams"] = self.seams
             write(path, spec)
         return path
 
+
+class HttpBriefTest(HttpCase):
     def brief(self, role: str, unit: str) -> str:
         return Path(self.spawn(role, "--unit", unit)["brief"]).read_text(encoding="utf-8")
 
@@ -374,6 +397,63 @@ class HttpBriefTest(Gate2NextCase):
     def test_a_unit_without_an_http_seam_gets_no_standin_section(self) -> None:
         self.ready_for_units()
         self.assertNotIn("standin", self.brief("writer", STOCK))
+
+
+class StandinNextTest(HttpCase):
+    def capture_file(self, folder: str = CAPTURE_FOLDER, transactions: list[dict] | None = None) -> Path:
+        return write(self.c / "runs" / folder / "capture.json", {**capture(transactions), "task_id": self.task.id})
+
+    def build(self, path: Path) -> None:
+        r = self.cli("standin", "build", "--task", self.c, "--capture", path)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def sanitize(self) -> None:
+        self.settle_ok(self.spawn("sanitizer", "--unit", "standin"), [])
+
+    def rows(self) -> list[dict]:
+        return [s for s in self.next_actions() if s["unit"] == "standin"]
+
+    def row(self, step: str, *argv: str) -> dict:
+        return {"actor": "controller", "step": step, "unit": "standin", "wave": None,
+                "argv": ["recreate", *argv]}
+
+    def build_row(self, *inputs: str) -> dict:
+        return self.row("standin-build", "standin", "build", "--task", str(self.c), *inputs)
+
+    def test_the_standin_rows_lead_from_the_captures_to_the_published_bundle(self) -> None:
+        path = self.capture_file()
+        self.assertEqual(self.rows(), [])
+        self.ready_for_writers()
+        self.assertEqual(self.rows(), [self.build_row("--capture", str(path))])
+        self.build(path)
+        self.assertEqual(self.rows(), [self.row("spawn-sanitizer", "spawn", "sanitizer", "--task", str(self.c),
+                                                "--unit", "standin")])
+        self.sanitize()
+        self.assertEqual(self.rows(), [self.row("standin-publish", "standin", "publish", "--task", str(self.c))])
+        r = self.cli("standin", "publish", "--task", self.c)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.rows(), [])
+        self.build(self.capture_file("w-fedcba9876543210", clean_transactions()))
+        self.assertEqual([r["step"] for r in self.rows()], ["spawn-sanitizer"])
+
+    def test_a_scenario_folder_gives_its_scenario_and_not_its_capture(self) -> None:
+        self.ready_for_writers()
+        self.capture_file()
+        scenario = write(self.c / "runs" / CAPTURE_FOLDER / "scenario.json", scenario_record())
+        other = self.capture_file("w-fedcba9876543210")
+        self.assertEqual(self.rows(), [self.build_row("--scenario", str(scenario), "--capture", str(other))])
+
+    def test_no_standin_row_for_a_seam_that_is_not_http(self) -> None:
+        self.seams = [{**HTTP_SEAM, "kind": "cli"}]
+        self.capture_file()
+        self.ready_for_writers()
+        self.assertEqual(self.rows(), [])
+
+    def test_no_standin_row_for_an_http_seam_without_replay(self) -> None:
+        self.seams = [{**HTTP_SEAM, "replay": "none"}]
+        self.capture_file()
+        self.ready_for_writers()
+        self.assertEqual(self.rows(), [])
 
 
 class StandinTestCommandTest(StandinTestCase):
@@ -515,6 +595,63 @@ class AuditLogTest(TriageGate1Case):
                                               self.step(c, "triage", "triage")])
         self.running_auditor(c)
         self.assertEqual(self.next_steps(c), [])
+
+    def observer_step(self, c: Path) -> dict:
+        return {"actor": "controller", "step": "spawn-observer", "unit": None, "wave": None,
+                "argv": ["recreate", "spawn", "observer", "--task", str(c), "--run-id", "obs-1"]}
+
+    def observer_started(self, c: Path) -> None:
+        t = state.load(str(c))
+        start = {"kind": "start", "id": "observer-1@run-obs-1", "role": "observer", "unit": None, "run_id": "obs-1",
+                 "fix": False, "worker": "worker-1", "brief": str(c / "briefs" / "observer-1.md"),
+                 "status_file": str(c / "status" / "observer-1.json"), "started": "2026-12-07T10:00:00+00:00"}
+        path = app_roles.log_path(t)
+        state.private_root(path.parent)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(start) + "\n")
+
+    def test_next_lists_the_observer_for_a_repository_with_an_entry_point(self) -> None:
+        files = {"package.json": json.dumps({"name": "demo", "version": "1.0.0", "main": "app/main.js"}),
+                 "app/main.js": "console.log('hi');\n"}
+        src = write_files(self.tmp / "src-entry", files)
+        c = Path(self.ok("acquire", str(src))["task_dir"])
+        self.ok("capabilities", "--task", str(c))
+        kinds = [cap["kind"] for cap in json.loads((c / "capabilities.json").read_text())["capabilities"]]
+        self.assertIn("entry", kinds)
+        self.assertEqual(self.next_steps(c), [self.observer_step(c), self.step(c, "graph", "graph")])
+        self.ok("graph", "--task", str(c))
+        self.assertEqual(self.next_steps(c), [self.observer_step(c), self.step(c, "spawn-auditor", "spawn", "auditor"),
+                                              self.step(c, "triage", "triage")])
+        self.observer_started(c)
+        self.assertEqual(self.next_steps(c), [self.step(c, "spawn-auditor", "spawn", "auditor"),
+                                              self.step(c, "triage", "triage")])
+
+    def test_the_observer_step_ends_at_the_gate1_approval(self) -> None:
+        c = self.make_task(NORMAL_APP)
+        caps = json.loads((c / "capabilities.json").read_text())
+        caps["capabilities"].append({**capability("entry-points"), "kind": "entry"})
+        for n, cap in enumerate(caps["capabilities"]):
+            cap["clean_id"] = f"u-{n:012x}"
+        bind(c, c / "capabilities.json", caps)
+        state.record_clean_ids(state.load(str(c)), caps)
+        self.ok("graph", "--task", str(c))
+        self.triage(c, 0)
+        self.assertIn(self.observer_step(c), self.next_steps(c))
+        decided = {"fetch-data": "build", "show-list": "later", "export-csv": "never", "entry-points": "later"}
+        r = self.decide(c, self.approval(capabilities=decided))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("spawn-observer", [s["step"] for s in self.next_steps(c)])
+
+    def test_next_lists_a_web_capture_before_the_graph_of_a_web_task(self) -> None:
+        c = Path(self.ok("acquire", ORIGIN, "--web", "--allow-origin", ORIGIN)["task_dir"])
+        self.assertEqual(self.next_steps(c), [self.step(c, "capabilities", "capabilities")])
+        self.ok("capabilities", "--task", str(c))
+        capture = {"actor": "controller", "step": "web-capture", "unit": None, "wave": None,
+                   "argv": ["recreate", "web", "capture", "--task", str(c), "--allow-origin", ORIGIN, "--url", ORIGIN]}
+        self.assertEqual(self.next_steps(c), [capture])
+        archive = write(self.tmp / "app.har", har(clean_transactions()))
+        self.ok("web", "har", "--task", str(c), "--har", str(archive), "--allow-origin", ORIGIN)
+        self.assertEqual(self.next_steps(c), [self.step(c, "graph", "graph")])
 
     def test_no_approval_step_while_an_auditor_runs(self) -> None:
         c, _ = self.ready()
