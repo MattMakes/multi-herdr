@@ -653,7 +653,7 @@ class FixSchemaTest(RecreateTestCase):
                                          "rule_id": "CT-LINE-RUN"}]}
 
     def test_fix_paths_refuse_dot_segments_at_every_depth(self) -> None:
-        for rel in (OUT + "../x.py", OUT + "./x.py", OUT + "a/../x.py", OUT + "a/.."):
+        for rel in (OUT + "../x.py", OUT + "./x.py", OUT + "a/../x.py", OUT + "a/..", "out/../x.py"):
             self.assertTrue(self.schema_errors(self.entry(rel), "unit-fixes"), rel)
         for rel in (OUT + ".config/x.py", OUT + "a/..b.py", "out/x.py"):
             self.assertEqual(self.schema_errors(self.entry(rel), "unit-fixes"), [], rel)

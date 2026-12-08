@@ -545,7 +545,7 @@ def bwrap_argv(argv: list[str], cwd: str, tmp: str, reads: list[str], hidden: li
 
 
 def standin_argv(tmp: str, argv: list[str]) -> list[str]:
-    return [sys.executable, "-I", "-c", STANDIN_LAUNCH, str(INTAKE_SCRIPTS), os.path.join(tmp, BUNDLE_FILE), *argv]
+    return [sys.executable, "-I", "-B", "-c", STANDIN_LAUNCH, str(INTAKE_SCRIPTS), os.path.join(tmp, BUNDLE_FILE), *argv]
 
 
 def serve_and_run(bundle_file: str, argv: list[str]) -> int:

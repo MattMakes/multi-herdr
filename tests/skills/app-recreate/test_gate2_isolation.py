@@ -554,9 +554,11 @@ class LinuxStandinTest(Gate2Case):
         inner = wrapped[wrapped.index("--") + 1:]
         self.assertEqual(inner[-len(argv):], argv)
         ex.prepare(tmp)
+        before = set(gate2.INTAKE_SCRIPTS.rglob("*.pyc"))
         r = subprocess.run(inner, cwd=self.out(ORDERS), env=ex.env(tmp), capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("Ran 1 test", r.stderr)
+        self.assertEqual(set(gate2.INTAKE_SCRIPTS.rglob("*.pyc")) - before, set())
 
     def test_http_seam_with_replay_none_needs_no_stand_in(self) -> None:
         from intakelib.recreate import gate2
