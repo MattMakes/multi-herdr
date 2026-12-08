@@ -6,7 +6,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 from functools import cached_property, partial
-from operator import itemgetter
+from operator import attrgetter, itemgetter
 from urllib.parse import urlsplit
 
 from .. import index, schema, task
@@ -918,11 +918,11 @@ def _scenario_entries(found: Survey, names: list[str], sources: list[Source]) ->
 
 def make_bundle(sources: list[Source], created: str) -> dict:
     names = [f"scenario-{n}" for n in range(1, len(sources) + 1)]
-    found = survey([s.capture for s in sources], names)
+    found = survey(list(map(attrgetter("capture"), sources)), names)
     kept = models(found, names)
-    stateful = set().union(*(m.stateful for m in kept))
+    stateful = set().union(*map(attrgetter("stateful"), kept))
     return {"format": FORMAT, "created": created, "origins": list(found.origins.values()) or ["origin-1"],
-            "resources": [m.resource for m in kept], "static": static_entries(found, stateful),
+            "resources": list(map(attrgetter("resource"), kept)), "static": static_entries(found, stateful),
             "coverage": coverage(found, stateful), "scenarios": _scenario_entries(found, names, sources)}
 
 
