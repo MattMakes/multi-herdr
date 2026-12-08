@@ -1,0 +1,274 @@
+schema_version: 1
+skill: godot-save-security
+source_digest: "sha256:bf7420bb30d2408347184d6a557dba8d0cfb1679a82bb4df8451e9fc41cfd8ca"
+kind: procedure
+intent: >-
+  Make Godot 4.7 saves, settings and shipped data tamper-evident, or review
+  them. The skill builds a threat model first, picks 1 technique per asset
+  (validation, HMAC envelope, RSA-signed manifest, server), then applies 12
+  rules and a review checklist. Deep branches in references: key parts and
+  rotation, install and account binding, rollback counters, quarantine and
+  recovery messages, the test matrix, signed update manifests (reduced TUF),
+  mod allow-lists, PCK encryption limits, Steam auth tickets, plausibility
+  and replay checks, and bans. The honest limit: a client check detects,
+  raises cost and recovers, and never enforces.
+triggers:
+  - phrase: "make saves tamper-evident or stop save editing"
+    when: "a Godot task asks to protect, sign or harden save files"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "review the security of a Godot game's saves and data"
+    when: "a Godot task asks to audit saves, settings or shipped data"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "is open_encrypted or PCK encryption enough"
+    when: "a task relies on encryption as the integrity check"
+    depth: 1
+    source: {file: SKILL.md, section: The rules}
+  - phrase: "player edits gold or items in the save"
+    when: "a single-player game worries about save editing"
+    depth: 1
+    source: {file: SKILL.md, section: Pick the technique per asset}
+  - phrase: "leaderboard or economy cheating"
+    when: "a value reaches other players and needs an owner"
+    depth: 1
+    source: {file: SKILL.md, section: Pick the technique per asset}
+  - phrase: "bad save must not be deleted"
+    when: "a load path meets a corrupt or edited save"
+    depth: 1
+    source: {file: SKILL.md, section: The rules}
+  - phrase: "split the key into parts and rotate key ids"
+    when: "the HMAC key table needs build-time parts or a new key id"
+    depth: 2
+    source: {file: references/signed-save.md, section: "5. Build tool: new key parts"}
+  - phrase: "copied save fails on another install"
+    when: "a save must bind to an install id or an account id"
+    depth: 2
+    source: {file: references/techniques.md, section: 4. Binding a save to an install or an account}
+  - phrase: "player restores an older valid save"
+    when: "the game must flag a rollback without refusing a cloud conflict"
+    depth: 2
+    source: {file: references/techniques.md, section: 5. Anti-rollback}
+  - phrase: "rename over an existing file fails on Windows"
+    when: "the atomic write meets a failed rename"
+    depth: 2
+    source: {file: references/signed-save.md, section: "4. The store: atomic write, backups, quarantine, recovery"}
+  - phrase: "save from a newer game version"
+    when: "an old game build loads a save with a higher version"
+    depth: 2
+    source: {file: references/validation-and-recovery.md, section: 2. What the player sees}
+  - phrase: "NaN or 1e999 in a save field"
+    when: "a field check must reject non-finite or out-of-range numbers"
+    depth: 2
+    source: {file: references/validation-and-recovery.md, section: 1. Field checks}
+  - phrase: "signed manifest for DLC, patches or downloaded tables"
+    when: "data from a download or pack must be verified before mount"
+    depth: 2
+    source: {file: references/shipped-data.md, section: 3. Verify in the game}
+  - phrase: "update manifest with min_version against replay"
+    when: "an old valid manifest must not be served again"
+    depth: 2
+    source: {file: references/shipped-data.md, section: 5. Update manifests (reduced TUF)}
+  - phrase: "mod allow-list and untrusted mods"
+    when: "the game loads mods and must decide which are trusted"
+    depth: 2
+    source: {file: references/shipped-data.md, section: 6. Mods}
+  - phrase: "encrypt the PCK and export key"
+    when: "the task asks for PCK encryption or export settings"
+    depth: 2
+    source: {file: references/shipped-data.md, section: 8. PCK encryption and the export settings}
+  - phrase: "Steam auth ticket and server-side check"
+    when: "a Steam game needs a trusted identity for an upload"
+    depth: 2
+    source: {file: references/online.md, section: 2. Steam}
+  - phrase: "replay validation of a leaderboard run"
+    when: "a server must check a score by replaying inputs"
+    depth: 2
+    source: {file: references/online.md, section: 4. Replay validation}
+  - phrase: "ban cheaters"
+    when: "a task asks for a ban or a punishment for a bad save"
+    depth: 2
+    source: {file: references/online.md, section: 5. Bans}
+  - phrase: "lessons from shipped games that got hacked"
+    when: "a task asks for known mistakes of released games"
+    depth: 2
+    source: {file: references/general-lessons.md, section: 2. Mistakes from shipped games}
+skill_links:
+  - type: depends_on
+    target: godot-save-load
+    reason: "godot-save-load owns the save system (formats, ConfigFile, JSON, architecture, migration) that this skill adds integrity to."
+  - type: composes_with
+    target: godot-export-pipeline
+    when: ["the task sets export presets, PCK files or encryption keys"]
+    reason: "godot-export-pipeline owns export presets and PCK files that shipped-data.md refers to."
+  - type: composes_with
+    target: godot-gdextension
+    when: ["the task needs libsodium or an OS keystore"]
+    reason: "native checks and the OS keystore need a GDExtension that godot-gdextension owns."
+  - type: composes_with
+    target: godot-dedicated-server
+    when: ["a value reaches other players"]
+    reason: "godot-dedicated-server owns server authority and validation of client input."
+  - type: composes_with
+    target: godot-multiplayer-sync
+    when: ["a value reaches other players"]
+    reason: "godot-multiplayer-sync owns authority and sync of multiplayer state."
+  - type: composes_with
+    target: godot-economy-system
+    when: ["currency or payouts need a server owner"]
+    reason: "godot-economy-system owns currency and payouts that a server must own."
+  - type: composes_with
+    target: godot-build-verify
+    when: ["the test matrix or the review runs headless"]
+    reason: "godot-build-verify owns the headless check sequence."
+  - type: composes_with
+    target: godot-testing
+    when: ["the test matrix needs test code"]
+    reason: "godot-testing owns the test framework for the matrix rows."
+scenes:
+  - id: threat-model
+    type: PREPARE
+    goal: "Write the threat-model table with 1 row per asset."
+    entry_conditions: ["a new game needs save protection or an audit starts"]
+    exit_conditions: ["each asset has a harmed party and a chosen technique"]
+    steps:
+      - id: write-threat-table
+        when: "the task starts, before any code"
+        do: "Read references/threat-model.md and write 1 row per asset: who is harmed by an edit, then the technique."
+        check: "every asset of user:// and shipped data has a row"
+        source: {file: references/threat-model.md, section: 4. Write the table for your game}
+      - id: decide-online-case
+        when: "the task does not say whether a value reaches other players"
+        do: "Treat the game as single-player. Send 1 QUESTION: to the orchestrator that names the online case. Continue without waiting."
+        check: "the question is sent and the work continues"
+        needs: [write-threat-table]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Report}
+  - id: choose-technique
+    type: REASON
+    goal: "Pick the technique per asset."
+    entry_conditions: ["the threat-model table exists"]
+    exit_conditions: ["each row names validation, HMAC envelope, signed manifest, server or keystore"]
+    steps:
+      - id: pick-technique
+        when: "the table is written"
+        do: "Match each asset to a row of the technique table in SKILL.md and load the matching reference."
+        check: "no asset claims tamper-proof, and a shared value has a server or platform owner"
+        needs: [write-threat-table]
+        source: {file: SKILL.md, section: Pick the technique per asset}
+  - id: build-protection
+    type: ACT
+    goal: "Apply the rules for the chosen techniques."
+    entry_conditions: ["a technique is chosen for each asset"]
+    exit_conditions: ["the code follows the 12 rules that apply"]
+    steps:
+      - id: new-game-minimum
+        when: "a new single-player prototype"
+        do: "Apply rules 1 to 4 and 11 only: validation, atomic write with backups, quarantine, no code from user://, read-only newer save."
+        check: "rules 1, 2, 3, 4 and 11 pass the review items"
+        needs: [pick-technique]
+        source: {file: SKILL.md, section: Workflow}
+      - id: add-validation
+        when: "the game reads any file from user://"
+        do: "Add SaveFields checks with the type check, the clamp, the is_finite test and the unknown-id drop."
+        check: "the inputs -50, 1e999, a level above the maximum and an unknown id are rejected or clamped"
+        needs: [pick-technique]
+        source: {file: references/validation-and-recovery.md, section: 1. Field checks}
+      - id: add-store
+        when: "the game writes saves"
+        do: "Write through a temp file and a rename, keep 2 verified backups, and copy a bad file to user://quarantine/ before any replace."
+        check: "a bad file never replaces a good backup and nothing is deleted before the copy"
+        needs: [pick-technique]
+        source: {file: references/signed-save.md, section: "4. The store: atomic write, backups, quarantine, recovery"}
+      - id: add-hmac-envelope
+        when: "a platform achievement or a modified marker needs integrity"
+        do: "Build the HMAC envelope, the key table with key ids and the counter. Mark the profile on a bad tag, do not refuse."
+        check: "the tag covers the exact bytes, version, key id, counter and flags, and the compare uses Crypto.constant_time_compare"
+        needs: [add-store]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/signed-save.md, section: 3. The envelope}
+      - id: add-signed-manifest
+        when: "patches, DLC, downloaded tables or mods are shipped"
+        do: "Sign the manifest at build time with an RSA private key and verify it in the game before any mount."
+        check: "the game ships the public key only and mounts a pack only if its hash is in a verified manifest"
+        needs: [pick-technique]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/shipped-data.md, section: 4. Sign at build time}
+      - id: move-value-to-server
+        when: "a value reaches other players"
+        do: "Give each public board, shared stat and valuable item a server or platform owner. Add plausibility and replay checks."
+        check: "no client check is the only guard of a shared value"
+        needs: [pick-technique]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/online.md, section: 1. Who owns which value}
+  - id: audit
+    type: VERIFY
+    goal: "Run the review checklist and report each item as a row."
+    entry_conditions: ["an existing game needs an audit, or the protection is built"]
+    exit_conditions: ["each checklist item has a value, a pass mark and a result or not run with a reason"]
+    steps:
+      - id: run-review-checklist
+        when: "an existing game is reviewed, or after the build steps"
+        do: "Run the 22 items of references/review-checklist.md with grep, file reads and headless runs."
+        check: "every item is a row with the value found, the pass mark and PASS, FAIL or not run"
+        needs: [write-threat-table]
+        source: {file: references/review-checklist.md, section: 1. Saves and `user://`}
+      - id: run-test-matrix
+        when: "the save code is built or changed"
+        do: "Run rows 1 to 12 of the test matrix headless."
+        check: "all 12 rows pass on Godot 4.7"
+        needs: [add-store]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/validation-and-recovery.md, section: 3. Test matrix}
+      - id: check-claims
+        when: "docs, comments or store text describe the protection"
+        do: "Search code comments, docs and store text for tamper-proof, secure and uncheatable."
+        check: "each claim says tamper-evident, or the claim is fixed"
+        source: {file: references/review-checklist.md, section: 4. Claims}
+  - id: fix-order
+    type: RECOVER
+    goal: "Fix the findings of an existing game in the safe order."
+    entry_conditions: ["the review has FAIL rows"]
+    exit_conditions: ["data-loss, code-execution and validation FAILs are fixed before integrity work"]
+    steps:
+      - id: fix-in-order
+        when: "the review has FAIL rows"
+        do: "Fix in this order: data loss (rules 2, 3, 11), code from user:// (rule 4), validation (rule 1), false claims, then integrity."
+        check: "each FAIL is fixed or has a written reason"
+        needs: [run-review-checklist]
+        source: {file: SKILL.md, section: Workflow}
+  - id: report
+    type: FINALIZE
+    goal: "Report each checklist item as a row."
+    entry_conditions: ["the review or the build is done"]
+    exit_conditions: ["the report holds every item with value and pass mark, and every skipped check has a reason"]
+    steps:
+      - id: write-report
+        when: "all checks are done"
+        do: "Report each item as a row with the value found and the pass mark. Write not run and the reason for each skipped check."
+        check: "no item is missing and no skipped check lacks a reason"
+        needs: [run-review-checklist]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Report}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits signed update manifests (reduced TUF), mod allow-lists, Steam auth tickets, replay validation and bans. These are deep branches in shipped-data.md and online.md."
+    target: references/online.md
+  - code: other
+    severity: low
+    detail: "SKILL.md says it targets Godot 4.7 and its proof line names 4.7.2, but Steam, a server and a Windows rename are 'proof: not run', so the Windows rename branch is untested."
+    target: SKILL.md
+  - code: untriggered_step
+    severity: low
+    detail: "The test matrix has 12 rows and the checklist item 16 runs rows 1 to 12, but SKILL.md does not name the matrix in its routing table. Only validation-and-recovery.md holds it."
+    target: references/validation-and-recovery.md
+  - code: near_duplicate
+    severity: low
+    detail: "SKILL.md and references/review-checklist.md both state the rules for atomic write, quarantine and no code from user://. The 2 texts can drift."
+    target: references/review-checklist.md
