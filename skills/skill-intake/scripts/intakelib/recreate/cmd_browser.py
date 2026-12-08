@@ -30,7 +30,7 @@ def _seconds(text: str) -> float:
     try:
         return cdp.check_timeout(float(text))
     except (ValueError, cdp.CdpError):
-        raise argparse.ArgumentTypeError("give a finite number of seconds above 0") from None
+        raise argparse.ArgumentTypeError(f"give a number of seconds above 0 and at most {cdp.MAX_TIMEOUT:g}") from None
 
 
 def _add_endpoint(p, action) -> None:
@@ -81,6 +81,8 @@ def _visit(ws_url: str, allow: cdp.Allowlist, url: str, timeout: float) -> tuple
         landed = tab.evaluate("location.href")
         recording = tab.recording()
     allow.check(landed)
+    if recording["blocked"]:
+        raise cdp.CdpError("origin_refused", f"the page tried {recording['blocked']} navigations outside the origin allowlist")
     return tab, landed, recording
 
 
