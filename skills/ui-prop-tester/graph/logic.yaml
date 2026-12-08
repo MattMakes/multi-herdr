@@ -1,0 +1,270 @@
+schema_version: 1
+skill: ui-prop-tester
+source_digest: "sha256:7b06f189dd484291d67aeab26d2b2e735a2784119cd015e9064e1829905362c5"
+kind: procedure
+intent: >-
+  Walk a web page or a terminal program with seeded random actions and check
+  temporal properties after every step, then replay and shrink each failure
+  into a short trace. It also covers a running Chromium or Electron app, fuzz
+  campaigns with many short runs, custom actions, resource-growth leak checks
+  and replay of a recorded failure after a fix.
+triggers:
+  - phrase: "find the click, key or navigation order that breaks a web page or terminal program"
+    when: "a page or a program needs more than a scripted path"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "check an invariant across thousands of random interactions"
+    when: "the task states a rule that must hold in every state of a UI"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "fuzz a form, REPL or full-screen TUI"
+    when: "the target takes free text or key input and the task asks for many short random walks"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "replay a recorded failure after a fix"
+    when: "a trace file of an earlier failing run exists and the fix is done"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "cut a long failing walk down to its shortest steps"
+    when: "a trace violates a property and the action list is long"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "walk a page in a running Chromium or Electron app"
+    when: "the app already runs with --remote-debugging-port and cannot be started by the tool"
+    depth: 1
+    source: {file: references/browser.md, section: A running browser or Electron app}
+  - phrase: "restrict or widen where the browser walk may go"
+    when: "the walk must reach a second origin, or a link leaves the starting scheme, host and port"
+    depth: 1
+    source: {file: references/browser.md, section: Boundary}
+  - phrase: "custom action for a step that random clicks rarely reach"
+    when: "a flow such as a login needs fixed input before the walk can go further"
+    depth: 1
+    source: {file: references/browser.md, section: Patterns}
+  - phrase: "memory or DOM node leak under random interaction"
+    when: "the task asks whether resources grow without bound during a walk"
+    depth: 1
+    source: {file: references/browser.md, section: Patterns}
+  - phrase: "pass cookies, headers or a viewport size to a browser walk"
+    when: "the page needs a session cookie, an extra request header or a set viewport"
+    depth: 1
+    source: {file: references/browser.md, section: Options}
+  - phrase: "write temporal properties with always, eventually and next"
+    when: "the rule has a deadline, a response to an event or a relation between 2 states"
+    depth: 1
+    source: {file: references/specifications.md, section: Formulas}
+  - phrase: "bias or guard the generated actions"
+    when: "the walk must offer an action only in a valid state, or favor some actions"
+    depth: 1
+    source: {file: references/specifications.md, section: Generators}
+  - phrase: "test a full-screen TUI that answers in bursts"
+    when: "terminal states catch the program mid-paint"
+    depth: 1
+    source: {file: references/terminal.md, section: Terminal runs}
+  - phrase: "send raw bytes, mouse clicks, paste or a resize to a terminal program"
+    when: "the task needs malformed UTF-8, an escape sequence, a mouse press or a screen resize"
+    depth: 1
+    source: {file: references/terminal.md, section: Builders and key sets (`ui-prop-tester/terminal`)}
+  - phrase: "triage a failing trace with jq and screenshots"
+    when: "a trace file holds a violation and the first failing state is not known"
+    depth: 1
+    source: {file: references/traces.md, section: Read}
+  - phrase: "a shrink stops with a calibration error"
+    when: "shrink exits 1 because the input trace does not fail every time"
+    depth: 1
+    source: {file: references/traces.md, section: Shrink}
+  - phrase: "a replay reports diverged"
+    when: "a replay exits 1 because a recorded action is no longer offered"
+    depth: 1
+    source: {file: references/traces.md, section: Replay}
+  - phrase: "run a swarm fuzz campaign in parallel"
+    when: "the task asks for many runs with varied action bias and a campaign time limit"
+    depth: 1
+    source: {file: references/traces.md, section: Fuzz campaigns}
+  - phrase: "launcher exits 3 with no binary"
+    when: "scripts/ui-prop-tester prints that no ui-prop-tester binary was found"
+    depth: 1
+    source: {file: scripts/ui-prop-tester}
+skill_links:
+  - type: composes_with
+    target: tdd
+    when: ["a failing trace becomes a regression check after the fix"]
+    reason: "tdd writes the fix with a test; the shrunk trace and its replay command are the regression check for a UI bug."
+  - type: composes_with
+    target: debug
+    when: ["a violation is found and the cause in the product is unknown"]
+    reason: "debug finds the root cause of the product defect that the shrunk trace reproduces."
+  - type: similar_to
+    target: rust-fuzz
+    reason: "both check a rule over many random inputs with a seed and shrink a counterexample; rust-fuzz targets Rust functions, ui-prop-tester targets a page or a terminal program."
+  - type: similar_to
+    target: mutation-testing
+    reason: "both judge how strong a check is; a clean ui-prop-tester run is only as strong as its properties and limits."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Pick the target, the command and the launcher before the first run."
+    entry_conditions: ["a page URL, a local HTML file or a terminal program is named"]
+    exit_conditions: ["the launcher runs and the command for the target is chosen"]
+    steps:
+      - id: check-launcher
+        when: "no run was started in this task"
+        do: "Run scripts/ui-prop-tester with the command for the target; if the launcher exits 3, show the cargo install command to the user."
+        check: "the launcher exit code is not 3, or the install command is in the report"
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Run it}
+      - id: choose-command
+        when: "the launcher runs"
+        do: "Pick the command from the Which command table: browser or terminal, test, test-external, fuzz, shrink, trace or inspect."
+        check: "the notes name 1 command and its target"
+        needs: [check-launcher]
+        source: {file: SKILL.md, section: Which command}
+      - id: attach-external-app
+        when: "the page runs in an existing Chromium or Electron app"
+        do: "Start the app with --remote-debugging-port=9222 and run browser test-external with --remote-debugger http://127.0.0.1:9222."
+        check: "the run summary shows states for the attached page"
+        needs: [choose-command]
+        optional: true
+        source: {file: references/browser.md, section: A running browser or Electron app}
+      - id: set-boundary
+        when: "the walk must reach more than the starting scheme, host and port"
+        do: "Pass --allow-url with a Chrome match pattern for each allowed place; this replaces the default boundary."
+        check: "the run command holds 1 --allow-url per allowed place"
+        needs: [choose-command]
+        optional: true
+        source: {file: references/browser.md, section: Boundary}
+  - id: default-run
+    type: ACT
+    goal: "Run a bounded walk with the default properties and read the result."
+    entry_conditions: ["the command and the target are chosen"]
+    exit_conditions: ["the summary shows the seed, the state count and each violation"]
+    steps:
+      - id: run-defaults
+        when: "the command is chosen"
+        do: "Run the walk with no specification, a limit (--time-limit or --actions-max) and --output-path for the trace."
+        check: "the command exits and a trace file exists at the --output-path"
+        needs: [choose-command]
+        source: {file: SKILL.md, section: The loop to follow}
+      - id: tune-terminal-quiescence
+        when: "terminal states catch the program mid-paint"
+        do: "Raise --quiescence-timeout-ms to between 50 and 200 and run again."
+        check: "the screens in the trace show whole frames"
+        needs: [run-defaults]
+        optional: true
+        source: {file: references/terminal.md, section: Terminal runs}
+  - id: reason
+    type: REASON
+    goal: "Decide what the exit code and the summary mean."
+    entry_conditions: ["a run ended"]
+    exit_conditions: ["the result is classified as clean, violation or operational error"]
+    steps:
+      - id: classify-exit
+        when: "a run ended"
+        do: "Read the exit code against the exit code table; treat exit 1 as a run problem and exit 2 as a violation."
+        check: "the notes name the exit code and its meaning"
+        needs: [run-defaults]
+        source: {file: SKILL.md, section: Exit codes}
+      - id: write-specification
+        when: "the defaults pass but the task names a product rule"
+        do: "Write a specification module with extract cells and exported properties; re-export the defaults you keep."
+        check: "each property is exported, each extractor reads only state, and each eventually has a .within"
+        needs: [classify-exit]
+        optional: true
+        source: {file: references/specifications.md, section: Checklist before you run}
+      - id: fix-no-action-state
+        when: "the run exits 1 with no actions are available"
+        do: "Check the generators for a dead-end page, a tight boundary or a guard that is always false; fix the run, not the product."
+        check: "a new run reaches the state count of the earlier run or higher with no such error"
+        needs: [classify-exit]
+        optional: true
+        source: {file: SKILL.md, section: Mistakes to avoid}
+  - id: widen
+    type: ACT
+    goal: "Look for more failures with many short seeded runs."
+    entry_conditions: ["the single run is clean or its violations are saved"]
+    exit_conditions: ["the campaign ended and its failing runs are listed"]
+    steps:
+      - id: run-fuzz-campaign
+        when: "a single clean run does not give enough confidence"
+        do: "Run fuzz with --parallelism, --time-limit-fuzz, --time-limit-run, --swarm and --output-path in an existing folder."
+        check: "out/run-N.trace files exist and the campaign exit code is 0 or 2"
+        needs: [classify-exit]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/traces.md, section: Fuzz campaigns}
+  - id: shrink-failure
+    type: RECOVER
+    goal: "Cut a failing trace to the shortest action list."
+    entry_conditions: ["a trace holds a violation"]
+    exit_conditions: ["a shrunk trace and its action list exist, or the flake is reported"]
+    steps:
+      - id: shrink-trace
+        when: "a run exits 2"
+        do: "Run shrink --trace with --output-path for the new file; add --property when the trace violates several properties."
+        check: "shrink exits 0 and min.trace exists"
+        needs: [classify-exit]
+        source: {file: references/traces.md, section: Shrink}
+      - id: stabilize-target
+        when: "shrink exits 1 with a calibration error"
+        do: "Make the target deterministic with fixed data and no live clock, record a new trace and shrink again."
+        check: "the calibration replays all fail"
+        needs: [shrink-trace]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/traces.md, section: Shrink}
+      - id: read-shrunk-trace
+        when: "the shrunk trace exists"
+        do: "Run the trace command with --json and jq to list the first failing state and the action list."
+        check: "the notes hold the property name, the state index, the cell values and the action list"
+        needs: [shrink-trace]
+        source: {file: references/traces.md, section: Read}
+  - id: verify
+    type: VERIFY
+    goal: "Show that the fix holds for the recorded failure."
+    entry_conditions: ["the product fix is done"]
+    exit_conditions: ["the replay exits 0 with the same target and specification"]
+    steps:
+      - id: replay-after-fix
+        when: "the product fix is done and a trace exists"
+        do: "Run test --reproduce with the shrunk trace, the same target and the same specification."
+        check: "the replay exits 0"
+        needs: [shrink-trace]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: The loop to follow}
+      - id: record-new-trace-on-divergence
+        when: "the replay exits 1 with diverged"
+        do: "Record a new trace on the changed UI and shrink it again."
+        check: "a new trace exists and its replay exits 0 or 2"
+        needs: [replay-after-fix]
+        optional: true
+        source: {file: references/traces.md, section: Replay}
+  - id: report
+    type: FINALIZE
+    goal: "Report the evidence of the runs."
+    entry_conditions: ["every run of the task ended"]
+    exit_conditions: ["the report holds the command, the seed, the exit code and the limits"]
+    steps:
+      - id: report-evidence
+        when: "the runs of the task ended"
+        do: "Report the exact command, the seed, the exit code, the violation text, the shrunk action list, the trace path and the limits; say so for each run not made."
+        check: "the report holds the command, seed, exit code and limits for each run, or states that no run was made"
+        needs: [classify-exit]
+        report_skip_reason: true
+        source: {file: references/traces.md, section: What to put in a report}
+findings:
+  - code: dead_command_ref
+    severity: low
+    detail: "SKILL.md says an export name is the name in reports and in --property, but only the shrink command documents --property; test and fuzz list no such flag."
+    target: "--property"
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the branches for a running Chromium or Electron app, custom actions with defineAction, resource-growth leak checks, or the browser inspect viewer; they are in references/browser.md only."
+    target: references/browser.md
+  - code: missing_verify
+    severity: low
+    detail: "No step checks that Chrome, Chromium or Edge exists before a browser run; the body states the need but gives no command to confirm it."
+    target: check-launcher
+  - code: other
+    severity: low
+    detail: "The launcher exits 3 both with no binary and with no cargo to build one; SKILL.md lists only the no-binary case in the exit code table."
+    target: scripts/ui-prop-tester
