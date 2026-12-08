@@ -1,0 +1,254 @@
+schema_version: 1
+skill: asc-submission-health
+source_digest: "sha256:8d9220197725948c8de42e4f598c8d09c277d05074c167948531f85ae9f3394e"
+kind: workflow
+intent: >-
+  Diagnose App Store submission blockers and monitor review health using
+  read-only asc commands, separating public-API repairs from manual or
+  web-session work and sending dry-run repair, cancel, or retry commands to
+  the orchestrator without mutating App Store Connect. Deep branches cover
+  IAP and subscription validation with first-attachment limits, App Privacy
+  and Game Center escalations, macOS submissions, review history triage, and
+  8 blocker-specific readiness playbooks in references/readiness-repairs.md
+  (encryption, content rights, age rating prerequisites, metadata, app info,
+  screenshots, initial availability bootstrap, and review details).
+triggers:
+  - phrase: "App Store submission validation fails or version is not in a valid state"
+    when: "asc validate fails or a release version cannot proceed to submission"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "App Store review status is unclear or appears stuck"
+    when: "an existing review submission needs status monitoring or stall triage"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "propose App Store submission cancel or retry dry-run"
+    when: "an active review submission may need withdrawal and resubmission"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "IAP or subscription blocker or first digital-goods attachment"
+    when: "validation flags an in-app purchase or subscription readiness gap"
+    depth: 1
+    source: {file: SKILL.md, section: Route repairs}
+  - phrase: "App Privacy publish state advisory"
+    when: "asc validate raises an App Privacy confirmation advisory"
+    depth: 1
+    source: {file: SKILL.md, section: Route repairs}
+  - phrase: "Game Center component or version submission blocker"
+    when: "asc validate reports a Game Center component or version readiness gap"
+    depth: 1
+    source: {file: SKILL.md, section: Route repairs}
+  - phrase: "multiple app infos found for app"
+    when: "diagnostics report multiple app-info records and need an exact app-info ID"
+    depth: 1
+    source: {file: SKILL.md, section: Common failure routing}
+  - phrase: "distinguish current review stall from past rejections"
+    when: "review looks stuck and submission history must be inspected before proposing cancel"
+    depth: 1
+    source: {file: SKILL.md, section: Monitor review}
+  - phrase: "macOS App Store submission health check"
+    when: "diagnosing submission blockers or review status for a macOS release"
+    depth: 1
+    source: {file: SKILL.md, section: Guardrails}
+  - phrase: "export compliance or encryption declaration missing or exempt plist"
+    when: "build processingState or encryption declaration blocks submission"
+    depth: 2
+    source: {file: references/readiness-repairs.md, section: Build processing and encryption}
+  - phrase: "content rights third-party declaration missing"
+    when: "validation flags a missing content rights declaration"
+    depth: 2
+    source: {file: references/readiness-repairs.md, section: Content rights}
+  - phrase: "age rating social-media prerequisites or age-rating-override-v2"
+    when: "age rating fields, social-media prerequisites, or overrides block submission"
+    depth: 2
+    source: {file: references/readiness-repairs.md, section: Age rating}
+  - phrase: "version metadata or localization repair dry-run"
+    when: "version metadata or localizations block readiness and need pull, validate, and dry-run push"
+    depth: 2
+    source: {file: references/readiness-repairs.md, section: Version metadata and localizations}
+  - phrase: "missing privacy policy URL or app-info localization"
+    when: "app info is missing a privacy policy URL or primary locale configuration"
+    depth: 2
+    source: {file: references/readiness-repairs.md, section: App info and privacy policy URL}
+  - phrase: "missing or invalid App Store screenshot dimensions"
+    when: "validation flags missing or mis-sized screenshots for a version localization"
+    depth: 2
+    source: {file: references/readiness-repairs.md, section: Screenshots}
+  - phrase: "first-release initial pricing and territory availability bootstrap"
+    when: "no availability record exists yet for an initial app release"
+    depth: 2
+    source: {file: references/readiness-repairs.md, section: Initial availability}
+  - phrase: "missing App Review contact details or demo account notes"
+    when: "review details or reviewer demo credentials are missing or need update"
+    depth: 2
+    source: {file: references/readiness-repairs.md, section: Review details}
+skill_links:
+  - type: depends_on
+    target: asc-cli-usage
+    class: gating
+    reason: "asc-submission-health relies on asc CLI canonical verbs, auth env vars, output flags, pagination, and the fleet read-only rule."
+  - type: depends_on
+    target: asc-id-resolver
+    class: gating
+    when: ["APP_ID, VERSION_ID, BUILD_ID, SUBMISSION_ID, or digital-goods IDs are not yet resolved"]
+    reason: "establishing the target requires mapping app, build, version, IAP, and subscription names to exact IDs."
+  - type: composes_with
+    target: asc-metadata-sync
+    class: informational
+    when: ["readiness diagnostics flag version metadata, app-info, or localization blockers"]
+    reason: "references/readiness-repairs.md routes metadata repairs through the canonical asc metadata pull, validate, and dry-run push workflow owned by asc-metadata-sync."
+  - type: composes_with
+    target: asc-xcode-build
+    class: informational
+    when: ["exempt encryption requires updating Info.plist and rebuilding, or no VALID build exists"]
+    reason: "rebuilding locally after a plist edit or archiving a new build for human upload belongs to asc-xcode-build."
+  - type: similar_to
+    target: appstore-review
+    class: informational
+    reason: "appstore-review audits local code, entitlements, and policy risks pre-submission; asc-submission-health diagnoses live App Store Connect readiness and review state via asc."
+  - type: composes_with
+    target: asc-crash-triage
+    class: informational
+    when: ["a build or submission issue involves TestFlight crashes, hangs, or launch diagnostics"]
+    reason: "asc-crash-triage inspects TestFlight crash reports and performance diagnostics on the same APP_ID and BUILD_ID."
+scenes:
+  - id: establish-target
+    type: PREPARE
+    goal: "Confirm read-only auth preconditions and resolve unambiguous target IDs."
+    entry_conditions: ["a release version fails validation, has an invalid state, or has unclear review status"]
+    exit_conditions: ["APP_ID, platform, and version or VERSION_ID (plus known BUILD_ID or SUBMISSION_ID) are resolved without ambiguity"]
+    steps:
+      - id: resolve-target-ids
+        when: "submission health diagnosis or review monitoring starts"
+        do: "Confirm auth via asc auth login or ASC_* env vars (use ASC_BYPASS_KEYCHAIN=1 only for isolated tests) and resolve APP_ID, version or VERSION_ID, BUILD_ID, platform (IOS or MAC_OS), and any known SUBMISSION_ID; stop when app, version, or product resolution is ambiguous, and disambiguate multiple app infos with asc apps info list."
+        check: "exact APP_ID, platform, and version or VERSION_ID (and APP_INFO_ID if multiple) are recorded without ambiguity"
+        source: {file: SKILL.md, section: Establish the target}
+  - id: collect-diagnostics
+    type: ACQUIRE
+    goal: "Gather direct read-only evidence from readiness validators, build/version views, digital-goods checks, and review status."
+    entry_conditions: ["target IDs and platform are resolved"]
+    exit_conditions: ["direct read-only asc outputs establish every blocker or current review state"]
+    steps:
+      - id: run-readiness-validation
+        when: "diagnosing why a version cannot be submitted or checking readiness"
+        do: "Run asc validate (using --version-id when known, adding --strict when warnings must fail automation) and asc review doctor to obtain the ordered remediation plan."
+        check: "stdout captures the asc validate report and asc review doctor ordered explanation"
+        needs: [resolve-target-ids]
+        source: {file: SKILL.md, section: Diagnose readiness}
+      - id: inspect-build-and-version
+        when: "validate or review doctor points at the build or version state"
+        do: "Run asc builds info --build-id and asc versions view --version-id --include-build --include-submission to collect direct build processingState and submission attachment evidence."
+        check: "command output shows build processingState and attached build/submission fields"
+        needs: [run-readiness-validation]
+        optional: true
+        source: {file: SKILL.md, section: Diagnose readiness}
+      - id: validate-digital-goods
+        when: "the app includes IAPs or subscriptions or diagnostics flag digital goods"
+        do: "Run only the relevant product validator (asc validate iap and/or asc validate subscriptions) and list PREPARE_FOR_SUBMISSION versions for any flagged IAP, subscription, or subscription group."
+        check: "product validator output and PREPARE_FOR_SUBMISSION version lists are recorded"
+        needs: [run-readiness-validation]
+        optional: true
+        source: {file: SKILL.md, section: Diagnose readiness}
+      - id: monitor-review-status
+        when: "an existing review submission status is unclear or appears stuck"
+        do: "Run asc review status (when SUBMISSION_ID is unknown) or asc submit status (by SUBMISSION_ID or VERSION_ID), asc status --include builds,appstore,submission,review for surrounding signals, and asc review history --paginate to separate a current stall from earlier rejections or completions."
+        check: "current submission status, dashboard signals, and historical review entries are captured"
+        needs: [resolve-target-ids]
+        optional: true
+        source: {file: SKILL.md, section: Monitor review}
+  - id: route-blockers
+    type: REASON
+    goal: "Inspect proven public-API blockers read-only and separate them from web-session or manual App Store Connect work."
+    entry_conditions: ["diagnostic outputs list one or more blockers or advisories"]
+    exit_conditions: ["every proven blocker is inspected and classified as a public-API dry-run repair or a manual/web-session escalation"]
+    steps:
+      - id: inspect-public-api-blockers
+        when: "validate or review doctor proves a public-API blocker (encryption, content rights, age rating, metadata/localizations, app info/privacy policy URL, screenshots, initial availability, or review details)"
+        do: "Read only the matching section of references/readiness-repairs.md and run its read-only inspection commands (info, list, view, sizes, validate, metadata pull/validate/--dry-run) to inspect current state and exact IDs."
+        check: "read-only inspection output confirms the current remote state and target IDs for each blocker"
+        needs: [run-readiness-validation]
+        optional: true
+        source: {file: references/readiness-repairs.md, section: Contents}
+      - id: classify-manual-and-web-gaps
+        when: "diagnostics surface first IAP or subscription attachment, App Privacy confirmation, Game Center component/version items, or a rejected initial availability bootstrap"
+        do: "Classify each gap as web-session or manual App Store Connect work (and route Game Center blockers to multi-item submission escalation) instead of general public-API repairs."
+        check: "each non-public-API gap names the exact manual App Store Connect fallback or orchestrator escalation"
+        needs: [run-readiness-validation]
+        optional: true
+        source: {file: SKILL.md, section: Route repairs}
+  - id: draft-dry-runs
+    type: ACT
+    goal: "Prepare exact human-runnable dry-run repair commands with resolved IDs for every proven public-API blocker."
+    entry_conditions: ["public-API blockers are inspected with exact IDs"]
+    exit_conditions: ["one concrete dry-run repair command or missing-asset report exists per proven public-API blocker"]
+    steps:
+      - id: draft-public-api-dry-runs
+        when: "public-API blocker inspections are complete"
+        do: "Draft one exact proposed repair command per blocker in asc validate order with resolved IDs: respect age-rating prerequisites (userGeneratedContent, ageAssurance) and --age-rating-override-v2, never run metadata push without --dry-run, do not assume availability territories, report missing screenshot sizes instead of uploading, and omit demo-account secrets from logs or handoff text."
+        check: "each public-API blocker has a single proposed command with resolved IDs and no live mutation or leaked secret"
+        needs: [inspect-public-api-blockers]
+        optional: true
+        source: {file: SKILL.md, section: Route repairs}
+  - id: cancel-or-retry
+    type: RECOVER
+    goal: "Prepare a dry-run withdrawal and 5-step retry proposal only when evidence proves the active submission must be canceled."
+    entry_conditions: ["monitor-review-status proves an active submission must be withdrawn"]
+    exit_conditions: ["a dry-run cancel command and ordered retry sequence are drafted without withdrawing the submission"]
+    steps:
+      - id: draft-cancel-and-retry-dry-run
+        when: "direct status and history evidence proves the active submission must be withdrawn (never solely because review is slow)"
+        do: "Prepare a dry-run with the asc submit status output, the human-run asc submit cancel --id (or --version-id --app) --confirm command, and the 5-step retry sequence (cancel only if required, repair proven blockers, re-run validators, confirm no active submission owns the version or items, resubmit reusing READY_FOR_REVIEW draft and preserved SUBMISSION_ID)."
+        check: "the dry-run includes asc submit status evidence, the exact cancel command with resolved IDs, and all 5 retry steps"
+        needs: [monitor-review-status]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Cancel or retry: dry-run only"}
+  - id: verify-health
+    type: VERIFY
+    goal: "Decide version health against all 6 readiness criteria and verify strict read-only and guardrail compliance."
+    entry_conditions: ["diagnostics, routing, and any recovery dry-runs are complete"]
+    exit_conditions: ["version health verdict is grounded in all 6 criteria and zero live App Store Connect mutations occurred"]
+    steps:
+      - id: check-version-health-criteria
+        when: "readiness validation and blocker routing are complete"
+        do: "Check all 6 health conditions: no asc validate blockers, attached build VALID, metadata/screenshots/app info/review details/content rights/encryption/age rating/pricing/availability resolved, digital-goods checks clear and prepared, Game Center items prepared, and App Privacy confirmed/published; never declare ready from one passing validator or while manual warnings remain."
+        check: "every one of the 6 criteria is explicitly marked clear, blocked, or pending manual confirmation"
+        needs: [run-readiness-validation]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Decide whether the version is healthy}
+      - id: verify-read-only-guardrails
+        when: "the health verdict and proposed dry-run commands are ready"
+        do: "Verify that only read-only asc verbs or --dry-run ran, no mutating repair/cancel/retry/submit command executed, no removed submit-preflight or submit-create shortcut was used, --output table was used for human diagnosis (JSON for automation), and no demo-account secrets appear in output."
+        check: "command history holds zero live App Store Connect writes, zero removed shortcuts, and zero leaked secrets"
+        needs: [check-version-health-criteria]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Fleet rule: diagnosis only"}
+  - id: report-to-orchestrator
+    type: FINALIZE
+    goal: "Deliver the ordered diagnosis, evidence, manual/web-session gaps, and dry-run commands to the orchestrator."
+    entry_conditions: ["version health verdict and read-only guardrails are verified"]
+    exit_conditions: ["orchestrator has received the 4-part diagnosis and dry-run commands for human execution"]
+    steps:
+      - id: send-diagnosis-and-dry-run
+        when: "health criteria and read-only guardrails are verified"
+        do: "Send the diagnosis to the orchestrator with horch tell orchestrator in the required answer order: (1) ready, blocked, or already under review; (2) each blocker with proving evidence, one blocker class at a time in asc validate order; (3) public-API repairs separated from web-session and manual work; (4) one exact proposed repair, cancel, or retry command per blocker with resolved IDs."
+        check: "horch tell orchestrator message contains all 4 answer-order parts with proving evidence and resolved IDs"
+        needs: [verify-read-only-guardrails]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Answer order}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "SKILL.md ('Fleet rule: diagnosis only') and references/readiness-repairs.md line 5 restrict execution to read-only verbs (validate, review doctor, info, view, list, status, history, sizes, --dry-run), but references/readiness-repairs.md still phrases mutating commands (create, assign-builds, edit, set, details-create, details-update) imperatively and omits metadata pull and local-only encryption declarations exempt-declare from the allowed-verbs list."
+    target: references/readiness-repairs.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The SKILL.md description omits deep branches in SKILL.md and references/readiness-repairs.md: IAP/subscription validation and first-attachment limits, App Privacy and Game Center escalations, macOS --platform MAC_OS support, and the 8 readiness-repair playbooks (encryption, content rights, age rating prerequisites, metadata, app info, screenshots, initial availability bootstrap, and review details)."
+    target: references/readiness-repairs.md
+  - code: other
+    severity: low
+    detail: "SKILL.md ('Establish the target') tells workers to resolve APP_ID, VERSION_ID, BUILD_ID, and SUBMISSION_ID and configure auth with asc auth login or ASC_* env vars, without naming sibling skills asc-id-resolver and asc-cli-usage or giving a non-interactive auth check for fleet panes."
+    target: resolve-target-ids
+  - code: other
+    severity: low
+    detail: "references/readiness-repairs.md routes metadata repairs to the canonical asc metadata workflow and exempt-encryption fixes to a local plist rebuild without naming sibling skills asc-metadata-sync or asc-xcode-build."
+    target: draft-public-api-dry-runs
