@@ -1,0 +1,153 @@
+schema_version: 1
+skill: rust-unsafe-review
+source_digest: "sha256:2b281a290f02c72a4c6563e53079f9e1b2ea399a09ac214551d3708194056e79"
+kind: procedure
+intent: >-
+  Review Rust unsafe code as a list of promises: list every unsafe site, require
+  a written contract at each, check each precondition against the code, shrink
+  the unsafe surface, run Miri when available, and test each invariant that can
+  fail. It also covers the pointer and memory checklist (validity, provenance,
+  aliasing, lifetimes, initialization, drop and panic safety, transmute, Send
+  and Sync) and the FFI and GDExtension boundary checklist (layout, ownership,
+  nulls, strings, panics, threads, gdext object validity and bind guards).
+triggers:
+  - phrase: "Rust diff adds or changes an unsafe block, unsafe fn, unsafe trait or unsafe impl"
+    when: "the task adds, changes or reviews Rust unsafe code"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "raw pointers, transmute, MaybeUninit, FFI or a gdext boundary"
+    when: "the Rust code uses raw pointers, transmute, MaybeUninit, extern C or a GDExtension boundary"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "diff calls from_raw_parts, get_unchecked, assume_init, set_len, Box::from_raw or ManuallyDrop::drop"
+    when: "the diff calls 1 of the listed unsafe-adjacent APIs"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "safe function changed and an unsafe block in the same module relies on it"
+    when: "a safe change can break the soundness of an unchanged unsafe block"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "unsafe impl Send or Sync needs a thread-safety reason"
+    when: "the task adds an unsafe impl of Send or Sync"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "run cargo +nightly miri test on the unsafe code"
+    when: "a nightly toolchain with the miri component exists"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "panic unwinding across an extern C function"
+    when: "an extern C function can panic"
+    depth: 1
+    source: {file: SKILL.md, section: Checklist - FFI and GDExtension boundaries}
+  - phrase: "Gd<T> may point to a freed engine object, or a bind guard is held across a re-entrant call"
+    when: "gdext code uses Gd<T>, bind() or bind_mut()"
+    depth: 1
+    source: {file: SKILL.md, section: Checklist - FFI and GDExtension boundaries}
+  - phrase: "adding unsafe for speed"
+    when: "the change adds unsafe code to gain performance"
+    depth: 1
+    source: {file: SKILL.md, section: Gotchas}
+skill_links:
+  - type: composes_with
+    target: rust-testing
+    reason: "rust-testing gives the placement and fixture rules for the invariant tests that step 6 adds."
+  - type: composes_with
+    target: godot-gdextension
+    when: ["the unsafe code is at a gdext boundary"]
+    reason: "godot-gdextension covers the gdext API rules that the engine-boundary checklist relies on."
+  - type: composes_with
+    target: rust-fuzz
+    when: ["the unsafe code parses untrusted input"]
+    reason: "rust-fuzz finds inputs that break an invariant that review alone does not."
+  - type: similar_to
+    target: security-review
+    reason: "both review code for exploitable defects; this skill is limited to Rust unsafe soundness."
+  - type: similar_to
+    target: code-review
+    reason: "both review a diff; this skill reviews only the unsafe promises."
+  - type: composes_with
+    target: rust-perf
+    when: ["the unsafe code was added for speed"]
+    reason: "rust-perf supplies the benchmark that the gotchas require before unsafe is added for speed."
+scenes:
+  - id: acquire
+    type: ACQUIRE
+    goal: "List every unsafe site in scope and its contract."
+    entry_conditions: ["a diff or crate with unsafe code is in scope"]
+    exit_conditions: ["a list of sites with file and line exists and each site has a contract with named preconditions"]
+    steps:
+      - id: list-unsafe-sites
+        when: "the review starts"
+        do: "Search the changed crate for unsafe, extern, transmute and from_raw; include unchanged sites in the same module."
+        check: "a list of sites with file and line exists"
+        source: {file: SKILL.md, section: Workflow}
+      - id: require-contracts
+        when: "the site list exists"
+        do: "Require a SAFETY comment on each unsafe block, a Safety doc section on each unsafe fn and trait, and a thread-safety reason on each unsafe impl Send or Sync."
+        check: "every site has a contract with named preconditions"
+        needs: [list-unsafe-sites]
+        source: {file: SKILL.md, section: Workflow}
+  - id: reason
+    type: REASON
+    goal: "Check each promise against the code and reduce the unsafe surface."
+    entry_conditions: ["every site has a contract"]
+    exit_conditions: ["each promise points to a line, a type invariant or a caller contract and no public safe function can break an invariant"]
+    steps:
+      - id: check-preconditions
+        when: "every site has a contract"
+        do: "For each promise find the line that makes it true; read all paths that reach the block, including error paths, using the pointers and memory checklist and the FFI checklist."
+        check: "each promise points to a line, a type invariant or a caller contract"
+        needs: [require-contracts]
+        source: {file: SKILL.md, section: Workflow}
+      - id: shrink-surface
+        when: "the preconditions are checked"
+        do: "Prefer a safe API, keep each unsafe block as small as its operation, wrap it in a safe function that checks inputs, and make invariant fields private."
+        check: "no public safe function lets a caller break an invariant"
+        needs: [check-preconditions]
+        source: {file: SKILL.md, section: Workflow}
+  - id: verify
+    type: VERIFY
+    goal: "Run Miri and the invariant tests."
+    entry_conditions: ["the unsafe surface is reviewed"]
+    exit_conditions: ["Miri output or a stated reason it did not run exists and the invariant tests pass"]
+    steps:
+      - id: run-miri
+        when: "rustup toolchain list shows a nightly with the miri component"
+        do: "Run cargo +nightly miri test on the crate or the tests that reach the unsafe code; move pointer logic behind a function that tests can call without the foreign side."
+        check: "Miri output exists, or the report states why Miri did not run"
+        needs: [shrink-surface]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: test-invariants
+        when: "an invariant can fail"
+        do: "Add a test at each boundary: empty input, maximum length, alignment, null from the foreign side, drop after a panic."
+        check: "the tests pass under cargo test and, when available, under Miri"
+        needs: [shrink-surface]
+        source: {file: SKILL.md, section: Workflow}
+  - id: report
+    type: FINALIZE
+    goal: "Report findings with a concrete breaking input."
+    entry_conditions: ["the verification ran"]
+    exit_conditions: ["each finding has file, line, broken promise and a breaking input, or is marked as a missing contract"]
+    steps:
+      - id: report-findings
+        when: "the verification ran"
+        do: "Give each finding with file, line, the broken promise and a concrete input or call sequence; mark it unsound only when that input is named, otherwise mark it as a missing contract."
+        check: "every finding is marked unsound with a breaking input, or as a missing contract"
+        needs: [test-invariants]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: missing_verify
+    severity: low
+    detail: "The Gotchas section says to run tests in --release as well as under Miri, but no workflow step runs the release build."
+    target: test-invariants
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the FFI panic, Send and Sync, transmute and provenance checklist branches in detail."
+    target: check-preconditions
+  - code: other
+    severity: low
+    detail: "The body says to check library behaviour with the docs tool but names no tool, so the step has no checkable command."
+    target: check-preconditions
