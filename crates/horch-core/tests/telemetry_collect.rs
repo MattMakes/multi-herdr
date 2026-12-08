@@ -806,7 +806,7 @@ fn load_ids(c: &Collector) -> Vec<(String, String)> {
 }
 
 fn shared_load_count(c: &Collector) -> usize {
-    c.shared().read().unwrap().skill_loads.len()
+    c.shared_skill_loads().read().unwrap().len()
 }
 
 #[test]

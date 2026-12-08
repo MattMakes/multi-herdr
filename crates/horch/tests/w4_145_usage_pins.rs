@@ -155,3 +155,82 @@ fn usage_keeps_the_events_since_the_start_and_in_the_project() {
     assert_eq!(events(&w.report(&[both[0], both[1], both[2], "/p"])), 2);
     assert_eq!(events(&w.report(&[both[0], both[1], both[2], "/other"])), 0);
 }
+
+impl World {
+    fn set(&self, field: &str, value: Value) {
+        let path = self.root.join("state/-p.json");
+        let mut ledger: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        ledger[0][field] = value;
+        std::fs::write(&path, ledger.to_string()).unwrap();
+    }
+
+    fn cli_load(&self, ts: &str, skill: &str, role: &str) {
+        let row = horch_core::telemetry::skill_loads::SkillLoadRecord {
+            ts: ts.into(),
+            skill: skill.into(),
+            file: "SKILL.md".into(),
+            source: "skills_read".into(),
+            role: Some(role.into()),
+            ..Default::default()
+        };
+        horch_core::telemetry::skill_loads::append(&self.root.join("state"), &row).unwrap();
+    }
+
+    fn cost_row(&self) -> Value {
+        let out = Command::new(env!("CARGO_BIN_EXE_horch"))
+            .args(["cost", "--since", "2026-09-28T00:00:00Z"])
+            .current_dir(&self.root)
+            .env_clear()
+            .env("HOME", self.root.join("home"))
+            .env("HORCH_STATE_DIR", self.root.join("state"))
+            .env("HORCH_PROJECT_DIR", "/p")
+            .env("HORCH_GIT_BIN", "/nonexistent")
+            .env("HORCH_NOW", NOW)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "cost: {}", text(&out));
+        let report: Value = serde_json::from_slice(&out.stdout)
+            .unwrap_or_else(|e| panic!("{e}: {}", text(&out)));
+        report["rows"][0].clone()
+    }
+}
+
+fn resolved(id: &str, policy: &str) -> Value {
+    serde_json::json!({
+        "id": id, "version": "local+b9691d7496c9",
+        "digest": "sha256:b9691d7496c98131e15b6c8c8ac80e3f97871d43fcda10d994f59915b2a831cc",
+        "source": "bundled", "policy": policy,
+    })
+}
+
+#[test]
+fn cost_expects_the_resolved_skills_and_counts_skills_read_loads() {
+    let w = World::new();
+    w.set("skills", serde_json::json!([
+        resolved("trace", "explicit"),
+        resolved("tdd", "deterministic"),
+        resolved("check", "offered"),
+    ]));
+    w.cli_load("2026-09-28T17:00:30Z", "horch:tdd", "sonnet-1");
+    w.cli_load("2026-09-28T17:00:40Z", "check", "other-1");
+    w.cli_load("2026-09-28T15:00:00Z", "check", "sonnet-1");
+    let row = w.cost_row();
+    assert_eq!(row["record_id"], "r1");
+    assert_eq!(row["skills_used"], serde_json::json!({"tdd": 1}), "{row}");
+    assert_eq!(row["expected_unused"], serde_json::json!(["trace"]), "{row}");
+}
+
+#[test]
+fn cost_falls_back_to_the_teammate_skills_for_a_record_without_resolved_skills() {
+    let w = World::new();
+    w.set("tier", "rust-developer".into());
+    w.cli_load("2026-09-28T17:00:30Z", "tdd", "sonnet-1");
+    let row = w.cost_row();
+    assert_eq!(row["skills_used"], serde_json::json!({"tdd": 1}), "{row}");
+    assert_eq!(
+        row["expected_unused"],
+        serde_json::json!(["rust-cargo-workspace", "rust-error-handling"]),
+        "{row}"
+    );
+}

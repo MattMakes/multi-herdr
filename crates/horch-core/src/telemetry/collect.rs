@@ -68,6 +68,8 @@ pub const TICK_SAMPLES: usize = 180;
 
 pub type SharedHandle = Arc<RwLock<SharedState>>;
 
+pub type SharedLoads = Arc<RwLock<Vec<MeasuredLoad>>>;
+
 #[derive(Debug)]
 pub struct SharedState {
     pub snapshot: Arc<Snapshot>,
@@ -76,7 +78,6 @@ pub struct SharedState {
     pub records: Vec<Record>,
     pub invocations: Vec<Invocation>,
     pub invocations_complete_since: Option<String>,
-    pub skill_loads: Vec<MeasuredLoad>,
     pub tick_count: u64,
     pub tick_samples: VecDeque<TickSample>,
     pub last_error: Option<String>,
@@ -92,7 +93,6 @@ impl SharedState {
             records: Vec::new(),
             invocations: Vec::new(),
             invocations_complete_since: None,
-            skill_loads: Vec::new(),
             tick_count: 0,
             tick_samples: VecDeque::with_capacity(TICK_SAMPLES),
             last_error: None,
@@ -232,6 +232,7 @@ pub struct Collector {
     skill_loads: SkillLoadTail,
     overrides: QuotaOverrides,
     shared: SharedHandle,
+    shared_loads: SharedLoads,
 }
 
 impl Collector {
@@ -345,11 +346,16 @@ impl Collector {
             skill_loads: SkillLoadTail::default(),
             overrides: QuotaOverrides::default(),
             shared: Arc::new(RwLock::new(shared)),
+            shared_loads: SharedLoads::default(),
         })
     }
 
     pub fn shared(&self) -> SharedHandle {
         Arc::clone(&self.shared)
+    }
+
+    pub fn shared_skill_loads(&self) -> SharedLoads {
+        Arc::clone(&self.shared_loads)
     }
 
     pub fn invocations(&self) -> &[Invocation] {
@@ -493,10 +499,14 @@ impl Collector {
             shared.invocations = rows;
         }
         shared.invocations_complete_since = since;
-        if let Some(loads) = loads {
-            shared.skill_loads = loads;
-        }
         shared.overrides = overrides;
+        drop(shared);
+        if let Some(loads) = loads {
+            *self
+                .shared_loads
+                .write()
+                .unwrap_or_else(PoisonError::into_inner) = loads;
+        }
         Ok(ticked.snapshot)
     }
 
