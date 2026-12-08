@@ -1,0 +1,33 @@
+{
+  "integration": {
+    "id": "R1",
+    "source_ref": "R1",
+    "upstream": "subscriptions",
+    "downstream": "billing",
+    "pattern": "customer-supplier",
+    "mechanism": "in-process-call",
+    "strength": "contract",
+    "strength_score": 1,
+    "strength_evidence": "connect meals-chosen carries subscriptionId, week and recipeIds only",
+    "strength_confirmed": true,
+    "distance": "other-module",
+    "distance_score": 2,
+    "distance_high": false,
+    "distance_evidence": "organise: subscriptions and billing both run in deployable app",
+    "volatility": "low",
+    "volatility_score": 2,
+    "volatility_evidence": "The meals-chosen shape has not changed since launch; the volatile cutoff rules stay inside subscriptions.",
+    "verdict": "low-cohesion",
+    "score": 4,
+    "note_id": "N1"
+  },
+  "notes_for_downstream": [
+    {
+      "id": "N1",
+      "text": "R1 is low cohesion with low volatility: a stable thin seam inside deployable app. No decision needed.",
+      "for": ["decompose"],
+      "kind": "risk"
+    }
+  ],
+  "decisions": []
+}
