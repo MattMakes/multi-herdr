@@ -6,6 +6,7 @@ import http.server
 import json
 import os
 import random
+import select
 import signal
 import socket
 import subprocess
@@ -506,6 +507,20 @@ class WebSocketTest(CdpTestCase):
         outcome = self.in_thread(lambda: conn.send("Big", {"pad": "x" * (32 * 1024 * 1024)}, timeout=0.5))
         self.assertEqual(outcome.get("code"), "timeout")
         self.assertLess(outcome["seconds"], 3.0)
+
+    def test_a_socket_wait_ends_when_another_thread_closes_the_socket(self):
+        for flag, deadline in ((select.POLLIN, None), (select.POLLOUT, time.monotonic() + 30.0)):
+            with self.subTest(flag=flag):
+                ours, peer = socket.socketpair()
+                self.addCleanup(peer.close)
+                self.addCleanup(ours.close)
+                ours.setblocking(False)
+                while flag == select.POLLOUT and select.select([], [ours], [], 0)[1]:
+                    ours.send(b"x" * 65536)
+                threading.Timer(0.2, ours.close).start()
+                outcome = self.in_thread(lambda: cdp._await_io(ours, flag, deadline), 5.0)
+                self.assertEqual(outcome.get("code"), "closed")
+                self.assertLess(outcome["seconds"], 2.0)
 
     def test_close_does_not_wait_for_a_blocked_writer(self):
         conn = self.connect(self.mock(stall=True), timeout=30.0)

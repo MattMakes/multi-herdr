@@ -30,6 +30,7 @@ MAX_HEADER = 16 * 1024
 MAX_HTTP_BODY = 1024 * 1024
 MAX_LENGTH_DIGITS = 8
 MAX_RECV = 1024 * 1024
+POLL_SLICE = 0.2
 MAX_EVENTS = 100_000
 MAX_REQUESTS = 10_000
 DEFAULT_TIMEOUT = 30.0
@@ -264,13 +265,14 @@ def _wire():
 
 
 def _await_io(sock: socket.socket, flag: int, deadline: float | None) -> None:
-    _refuse(sock.fileno() < 0, "closed", "the connection is closed")
-    poller = select.poll()
-    poller.register(sock, flag)
-    if deadline is None:
-        poller.poll()
-        return
-    _refuse(not poller.poll(math.ceil(_left(deadline) * 1000)), "timeout", "the endpoint did not answer in time")
+    while True:
+        fd = sock.fileno()
+        _refuse(fd < 0, "closed", "the connection is closed")
+        wait = POLL_SLICE if deadline is None else min(POLL_SLICE, _left(deadline))
+        poller = select.poll()
+        poller.register(fd, flag)
+        if poller.poll(math.ceil(wait * 1000)):
+            return
 
 
 def _send_all(sock: socket.socket, data: bytes, deadline: float) -> None:
