@@ -1,7 +1,7 @@
 # Seeded faults
 
 Each fault changes 1 condition, 1 constant or 1 text in a copy of `skills/ddd-orchestrate` and `tests/skills/ddd` in a scratch folder. The test file of that script then runs on the copy, and the runner writes the original file back. The project files do not change.
-Commit: `8a2806992`. Result: 78 of 78 faults make at least 1 test fail. `git status` shows no change under `skills/`.
+Commits: `8a2806992`, and again on `8eaef1222` with the same counts. Result: 78 of 78 faults make at least 1 test fail. `git status` shows no change under `skills/`.
 
 Equivalent mutant: `actor !== null && !inSet(knownWho, actor)` to `actor !== null && !externals.has(actor) && !inSet(knownWho, actor)` in the event actor check of `lint.mjs` cannot fail a test, because `knownWho` already holds every external system. F8 replaces it.
 
