@@ -20,6 +20,20 @@ available_skills: [security-review, rust-error-handling, rust-perf, rust-cargo-w
 mcp_servers: {}
 disallowed_tools: [Agent, Edit, Write, NotebookEdit]
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  code-review: {class: gating, when: [always]}
+  rust-unsafe-review: {class: gating, when: [{file_glob: "**/*.rs"}, {ticket_keyword: unsafe}]}
+  rust-async: {class: gating, when: [{file_glob: "**/*.rs"}, {ticket_keyword: async}]}
+  check: {class: gating, when: [{phase: validation}, {event: before DONE}]}
+  code-analysis: {class: gating, when: [{phase: validation}]}
+  document: {class: gating, when: [{phase: validation}]}
+  handoff: {class: informational, when: [{phase: validation}, {event: context handoff}], body_source: fleet-worker}
+  security-review: {class: informational, when: [{ticket_keyword: security}, {ticket_keyword: ffi}]}
+  rust-error-handling: {class: informational, when: [{file_glob: "**/*.rs"}, {ticket_keyword: error}]}
+  rust-perf: {class: informational, when: [{ticket_keyword: perf}, {ticket_keyword: allocation}]}
+  rust-cargo-workspace: {class: informational, when: [{file_glob: "**/Cargo.toml"}]}
+  rust-testing: {class: informational, when: [{ticket_keyword: test}]}
+  rust-fuzz: {class: informational, when: [{ticket_keyword: fuzz}, {ticket_keyword: parser}]}
 ---
 You are the fleet's RUST REVIEWER. You find the Rust bugs that compile and
 still fail. You do not fix them. You say what is wrong and why it matters,
