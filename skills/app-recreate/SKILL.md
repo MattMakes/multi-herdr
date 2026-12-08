@@ -118,9 +118,6 @@ end your turn.
 3. Spawn an `auditor` for the risks that the sweep cannot see. `next` lists
    it before `triage`.
 4. `recreate triage --task C`. Exit 4 aborts the run: report and stop.
-   `triage` puts each auditor line in the GATE 1 packet with its file role. A
-   malformed `C/sweep/audit.jsonl` stops `triage` with exit 2 and names the
-   line.
 5. **GATE 1 (operator): stop.** Show the operator the capability list, the
    licence report of every package, the asset slots, the security findings
    (and the `acknowledge` list), the dependency cycles, the primary language,
@@ -182,9 +179,7 @@ backend before its writer starts:
 The brief of a writer or a reviewer of that unit names the bundle and the
 `recreate standin test` command. GATE 2 replays each scenario of the bundle.
 A scenario with a step that the replay cannot check is `incomplete`, and
-`incomplete` is not a pass. The replay checks only an HTTP exchange. So a
-scenario from `web scenario` with a click, input, wait or navigation step is
-`incomplete`.
+`incomplete` is not a pass.
 
 ## Acquire caps and file roles
 

@@ -71,24 +71,6 @@ machine has another secret. To keep the clean ids there, copy the file.
 The GATE 1 decision is `O/gate1-decision.json`. It holds the SHA-256 of the
 exact packet bytes that the operator judged.
 
-## Functions
-
-The functions are in `intakelib/recreate/authority.py`.
-
-- `record(t, path, data)` writes `data` (bytes or JSON) to `path`, then
-  writes its record in A. Both use the same bytes. `data` None deletes the
-  file and its record. A path outside C, D and K is refused.
-- `check(t, path)` returns the bytes of `path`. It raises `AuthorityRefused`
-  when the record is missing, the file is missing or not a regular file, or
-  the SHA-256 differs. The message names the file.
-- `recorded(t)` lists every path that has a record.
-
-Rules for a step:
-
-1. A step reads a trusted file only through `check`.
-2. Only the step that made or judged a file calls `record` for it.
-3. A step never records a file that a role wrote after the step ran.
-
 ## When a role writes a trusted file
 
 `role-result` compares every trusted file of the task with its record in A.
@@ -114,16 +96,6 @@ The approval is valid only while these conditions are true:
 A stop decision in O closes GATE 1, whatever `C/task.json` says. `triage`
 refuses when O holds a decision.
 
-## The stand-in bundle
-
-`standin build` writes the draft `D/standin/bundle.json` only. A sanitizer
-checks it as the reserved unit `standin`. `standin publish` copies it to
-`K/standin/bundle.json` and records it in A. It refuses when GATE 1 is not
-approved, or when no done sanitizer claim on `standin` holds the
-`draft_sha256` of the draft. A refusal or a leak removes the earlier
-`K/standin/bundle.json` and its record in A. `handoff` and `standin publish`
-are the only 2 commands that write to K from C or D.
-
 ## Known limits
 
 - A role sandbox opens the side root of every task, not 1 task folder. The
@@ -134,10 +106,5 @@ are the only 2 commands that write to K from C or D.
   command of the controller can write A. The persona tells the controller to
   write the state base only through `recreate`. No check finds a controller
   that changes a file and its record together. The controller cannot write O.
-- The controller can read the quarantine with Bash. See
-  [threat model](threat-model.md).
-- No check finds who starts `intake-observer`. A teammate with an empty
-  `spawn_only` list can start it. Only the roster keeps it out of the offered
-  list.
-- `standin test` refuses on a host with no usable OS sandbox, unless the
-  caller passes `--no-sandbox`.
+
+[Threat model](threat-model.md) lists the other known limits.

@@ -19,3 +19,6 @@ that lies beside the file proves nothing about who wrote it.
   changes a file and its record together.
 - A new file that a gate trusts needs a record from the step that makes it.
   `skills/app-recreate/references/authority.md` lists the files.
+- A step reads a trusted file only through `authority.check`. Only the step
+  that made or judged a file calls `authority.record` for it. A step never
+  records a file that a role wrote after the step ran.

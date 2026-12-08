@@ -53,7 +53,8 @@ Known limits:
   option before the role name is not refused. `horch tell` has no
   leakage scan.
 - A role sandbox opens the side root of every task, not 1 task folder.
-- No check finds who starts `intake-observer`.
+- No check finds who starts `intake-observer`. A teammate with an empty
+  `spawn_only` list can start it.
 - `standin test` refuses on a host with no usable OS sandbox, unless the
   caller passes `--no-sandbox`. With it, only the environment is scrubbed.
 - The controller can read `A`, which holds the clean id secret. No intake
@@ -116,13 +117,6 @@ keys, common tokens and declared secrets (plain, URI, JSON, hex, UTF-16 and
 base64 forms). The marker is `[REDACTED:<kind>]`. Input and output are inside
 `C`. The run logs are not redacted until this command runs.
 
-## Role domains
-
-`recreate spawn` records the files of the task before a role starts.
-`recreate role-result` compares them after it ends. A change outside the write
-paths of the role is a domain incident. A unit with an open incident cannot
-pass GATE 2.
-
 ## GATE 2 sandbox
 
 `recreate verify` runs the test commands of the internal app, not of the
@@ -134,12 +128,12 @@ nothing runs, and the unit is `unverified`.
 ## Chrome
 
 Chrome is the only third-party program permitted during web observation.
-`recreate` drives it with its own client, over a loopback debugger address
-only. Each worker gets its own browser context (`disposeOnDetach: true`) and
-tab. The client refuses `Browser.close` and a URL outside the origin
-allowlist. It holds each page load (`Document` request) and blocks one outside
-the allowlist before Chrome sends it. Subresources of other origins load and
-are counted as excluded. See [web observation](web-observation.md).
+`recreate` drives it over a loopback debugger address only. Each worker gets
+its own browser context (`disposeOnDetach: true`). The client refuses
+`Browser.close` and a URL outside the origin allowlist. It blocks a page load
+(`Document` request) outside the allowlist before Chrome sends it.
+Subresources of other origins load. See
+[web observation](web-observation.md).
 
 Known limit: `APP_RECREATE_CHROME` names any executable file. `recreate` does
 not check that it is Google Chrome.
