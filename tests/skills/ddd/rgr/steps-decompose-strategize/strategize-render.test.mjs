@@ -17,8 +17,7 @@ function withFile(run, rel) {
 }
 
 function enterParent(t, dir) {
-  const before = process.cwd();
-  t.after(() => process.chdir(before));
+  t.after(process.chdir.bind(process, process.cwd()));
   process.chdir(path.dirname(dir));
 }
 

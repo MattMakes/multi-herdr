@@ -40,7 +40,7 @@ test('decompose worksheet returns 2 on invalid JSON in discover.json', t => {
 
 test('decompose worksheet throws on invalid JSON in manifest.json', t => {
   const dir = workspace(t, 'bad-manifest');
-  assert.throws(() => capture(t, main, [dir]), SyntaxError);
+  assert.throws(capture.bind(null, t, main, [dir]), SyntaxError);
 });
 
 test('decompose worksheet -h prints the help', t => {
