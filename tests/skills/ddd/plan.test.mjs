@@ -10,9 +10,11 @@ const STEPS = ['understand', 'discover', 'decompose', 'strategize', 'connect', '
 const CONTEXTS = ['billing', 'fulfilment', 'subscriptions'];
 const CLI = 'node "$(horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs)"';
 
+const removeDir = (dir) => () => fs.rmSync(dir, { recursive: true, force: true });
+
 function tempRoot(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ddd-plan-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(removeDir(root));
   return root;
 }
 
@@ -42,28 +44,29 @@ function planJson(dir, ...flags) {
 const validateCheck = (dir, step) => `${CLI} validate ${dir} --step ${step}`;
 const stepsOf = (result) => result.tasks.map((task) => task.step);
 
+const singleShape = (task) => ({ mode: task.mode, persona: task.persona, check: task.check, blocked_by: task.blocked_by });
+const expectedSingle = (dir, step, blockedBy) => ({ mode: 'single', persona: `ddd-${step}`, check: validateCheck(dir, step), blocked_by: blockedBy });
+const priorIds = (tasks) => tasks.map((task, i) => (i === 0 ? [] : [tasks[i - 1].id]));
+
+const expectedSingleAt = (dir, blockers) => (step, i) => expectedSingle(dir, step, blockers[i]);
+
 function assertSequential(result, dir, steps) {
   assert.deepEqual(stepsOf(result), steps);
-  result.tasks.forEach((task, i) => {
-    assert.equal(task.mode, 'single');
-    assert.equal(task.persona, `ddd-${task.step}`);
-    assert.equal(task.check, validateCheck(dir, task.step));
-    assert.deepEqual(task.blocked_by, i === 0 ? [] : [result.tasks[i - 1].id]);
-  });
+  assert.deepEqual(result.tasks.map(singleShape), steps.map(expectedSingleAt(dir, priorIds(result.tasks))));
 }
 
+const ofStep = (step, mode) => (task) => task.step === step && task.mode === mode;
+const contextShape = (task) => ({ context: task.context, persona: task.persona, blocked_by: task.blocked_by, check: task.check });
+const expectedContext = (dir, step, blocker) => (context) => ({
+  context, persona: `ddd-${step}`, blocked_by: blocker ? [blocker] : [], check: `${CLI} ${step} check-context ${dir} --context ${context}`,
+});
+
 function assertFanout(tasks, dir, step, blocker) {
-  const contextTasks = tasks.filter((task) => task.step === step && task.mode === 'context');
-  const merge = tasks.find((task) => task.step === step && task.mode === 'merge');
-  assert.deepEqual(contextTasks.map((task) => task.context), CONTEXTS);
-  for (const task of contextTasks) {
-    assert.equal(task.persona, `ddd-${step}`);
-    assert.deepEqual(task.blocked_by, blocker ? [blocker] : []);
-    assert.equal(task.check, `${CLI} ${step} check-context ${dir} --context ${task.context}`);
-  }
-  assert.equal(merge.persona, `ddd-${step}`);
-  assert.deepEqual(merge.blocked_by, contextTasks.map((task) => task.id));
-  assert.equal(merge.check, validateCheck(dir, step));
+  const contextTasks = tasks.filter(ofStep(step, 'context'));
+  assert.deepEqual(contextTasks.map(contextShape), CONTEXTS.map(expectedContext(dir, step, blocker)));
+  const merge = tasks.find(ofStep(step, 'merge'));
+  const expectedMerge = { persona: `ddd-${step}`, blocked_by: contextTasks.map((task) => task.id), check: validateCheck(dir, step) };
+  assert.deepEqual({ persona: merge.persona, blocked_by: merge.blocked_by, check: merge.check }, expectedMerge);
   return merge.id;
 }
 
@@ -97,34 +100,42 @@ test('a stale organise plans organise and balance and stops at gate 2', (t) => {
   assert.equal(result.stop_at, 'gate-2');
 });
 
-test('a workspace done through 07 fans out steps 08 to 10 per context and ends with the final balance pass', (t) => {
+test('a workspace done through 07 chains the 08, 09 and 10 fan-outs through their merge tasks', (t) => {
   const dir = workspace(t, doneThrough('balance'));
-  const result = planJson(dir);
-  const defineMerge = assertFanout(result.tasks, dir, 'define', null);
-  const codeMerge = assertFanout(result.tasks, dir, 'code', defineMerge);
-  const contractsMerge = assertFanout(result.tasks, dir, 'contracts', codeMerge);
-  const last = result.tasks.at(-1);
-  assert.equal(result.tasks.length, 13);
-  assert.deepEqual(
-    { step: last.step, mode: last.mode, persona: last.persona, blocked_by: last.blocked_by, check: last.check },
-    { step: 'balance', mode: 'final', persona: 'ddd-balance', blocked_by: [contractsMerge], check: `${CLI} balance final ${dir}` },
-  );
-  assert.equal(result.stop_at, 'handoff');
-  assert.equal(new Set(result.tasks.map((task) => task.id)).size, 13);
+  const { tasks } = planJson(dir);
+  const defineMerge = assertFanout(tasks, dir, 'define', null);
+  const codeMerge = assertFanout(tasks, dir, 'code', defineMerge);
+  assertFanout(tasks, dir, 'contracts', codeMerge);
+  assert.equal(new Set(tasks.map((task) => task.id)).size, 13);
 });
 
-test('a workspace with all 10 steps done plans only the final balance pass', (t) => {
-  const dir = workspace(t, () => 'done');
+const finalShape = (task) => ({ step: task.step, mode: task.mode, persona: task.persona, blocked_by: task.blocked_by, check: task.check });
+
+test('a workspace done through 07 ends with the final balance pass blocked by the contracts merge', (t) => {
+  const dir = workspace(t, doneThrough('balance'));
   const result = planJson(dir);
-  assert.deepEqual(result.tasks.map((task) => [task.step, task.mode]), [['balance', 'final']]);
+  const contractsMerge = result.tasks.find(ofStep('contracts', 'merge')).id;
+  const expected = { step: 'balance', mode: 'final', persona: 'ddd-balance', blocked_by: [contractsMerge], check: `${CLI} balance final ${dir}` };
+  assert.deepEqual(finalShape(result.tasks.at(-1)), expected);
   assert.equal(result.stop_at, 'handoff');
 });
+
+const allDone = () => 'done';
+const stepAndMode = (task) => [task.step, task.mode];
+
+test('a workspace with all 10 steps done plans only the final balance pass', (t) => {
+  const result = planJson(workspace(t, allDone));
+  assert.deepEqual(result.tasks.map(stepAndMode), [['balance', 'final']]);
+  assert.equal(result.stop_at, 'handoff');
+});
+
+const statusRow = (statusOf) => (step, i) => ({ step, status: statusOf(step, i) });
 
 test('status mode queues no task and reports the 10 step statuses', (t) => {
   const dir = workspace(t, doneThrough('strategize'));
   const result = planJson(dir, '--mode', 'status');
   assert.deepEqual(result.tasks, []);
-  assert.deepEqual(result.statuses.map((row) => [row.step, row.status]), STEPS.map((step, i) => [step, i <= 3 ? 'done' : 'pending']));
+  assert.deepEqual(result.statuses, STEPS.map(statusRow(doneThrough('strategize'))));
   assert.equal(result.next_step, 'connect');
   assert.equal(typeof result.open_decisions, 'number');
   assert.equal(typeof result.blocking_questions, 'number');
