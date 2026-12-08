@@ -221,6 +221,8 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
     let note_end = "  doing and has done.\n";
     let skills_read =
         "- horch skills read <id> [<file>] - print a skill that is not in your bundle.\n";
+    let skills_path =
+        "- horch skills path <id> [--script <rel>] - print a stable path to a skill or its script.\n";
     let old_wait_words = "then wait for your first assignment to arrive in your terminal.";
     let new_wait_words = "Then end your turn. Your first assignment arrives as your next message.";
     let old_scope_wait = "  orchestrator, then wait.\n";
@@ -258,7 +260,7 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
             );
             assert_eq!(
                 friction_worker_block(telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
-                    .replace(note_end, &format!("{note_end}{skills_read}"))
+                    .replace(note_end, &format!("{note_end}{skills_read}{skills_path}"))
                     .replace(
                         lifecycle_end,
                         &format!(
@@ -603,6 +605,7 @@ fn bal_07_usage_limits_block_sanctioned() {
 #[test]
 fn execpolicy_blocks_are_unchanged() {
     const SKILLS_READ: &str = "read a catalog skill that the bundle does not hold";
+    const SKILLS_PATH: &str = "print a stable path to a bundled skill or its script";
     let r = roster();
     let ledger: Vec<(String, &str)> = r
         .exec_rules()
@@ -641,6 +644,15 @@ fn execpolicy_blocks_are_unchanged() {
             );
             continue;
         }
+        if rule.justification == SKILLS_PATH {
+            assert_eq!(
+                prompts::codex_rule_block(rule),
+                "prefix_rule(\n    pattern = [\"horch\", \"skills\", \"path\"],\n    \
+                 decision = \"allow\",\n    justification = \"herdr-fleet: {SKILLS_PATH}\",\n)\n"
+                    .replace("{SKILLS_PATH}", SKILLS_PATH)
+            );
+            continue;
+        }
         let name = format!("execpolicy-{}", rule.justification.replace(' ', "-"));
         assert_eq!(
             prompts::codex_rule_block(rule),
@@ -648,7 +660,7 @@ fn execpolicy_blocks_are_unchanged() {
             "{name} drifted"
         );
     }
-    assert_eq!(r.exec_rules().len(), 4 + want.len());
+    assert_eq!(r.exec_rules().len(), 5 + want.len());
 }
 
 #[test]
