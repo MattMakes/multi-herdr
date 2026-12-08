@@ -891,7 +891,8 @@ test('the balance table gives an unknown verdict a plain chip', () => {
 });
 
 test('the balance table skips rows that are not objects', () => {
-  assert.deepEqual(rowIds(pageOf(pageDoc('junk', { id: 'R2', verdict: 'balanced', score: 3 }))), ['R2']);
+  const html = pageOf(pageDoc('junk', { id: 'R2', verdict: 'balanced', score: 3 }));
+  assert.deepEqual([rowIds(html), html.match(/data-count="(\d+)"/)[1]], [['R2'], '1']);
 });
 
 test('the balance table shows a failed Run 2 without a delta when it has no document', () => {
