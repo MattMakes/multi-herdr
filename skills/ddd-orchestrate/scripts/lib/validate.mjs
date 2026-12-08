@@ -3,7 +3,7 @@ import path from "node:path";
 import { STEPS, FOLDER, pathExists } from "./workspace.mjs";
 import { checkSchemaCore, loadSchema, pyDumps, pyStr, pyRepr, pyEq } from "./jsonschema.mjs";
 import { ExitError, now, writeManifest } from "./manifest.mjs";
-import { run1Problems } from "./balance.mjs";
+import { run1Problems } from "../own/balance.mjs";
 
 export { STEPS, FOLDER };
 

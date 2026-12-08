@@ -6,6 +6,7 @@ import { ExitError, STATUSES, STEPS, initWorkspace, markStep, stamp } from "../l
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LIB = path.resolve(HERE, "..", "lib");
+const OWN = path.resolve(HERE, "..", "own");
 const STEP_SCRIPTS = path.resolve(HERE, "..", "steps");
 
 const out = (s) => process.stdout.write(s);
@@ -38,11 +39,11 @@ export const COMMANDS = [
     usage: "[dir|file] [flags]",
     help: `ddd-${step} ${verb}`,
   }))),
-  { words: ["plan"], module: path.join(LIB, "plan.mjs"), usage: "<dir> [--mode full|next|strategic|from:<step>] [--json]", help: "plan the task queue of a DDD run" },
-  { words: ["balance"], module: path.join(LIB, "balance.mjs"), usage: "draft|check|final <dir> [flags]", help: "coupling balance step (draft, check, final)" },
+  { words: ["plan"], module: path.join(OWN, "plan.mjs"), usage: "<dir> [--mode full|next|strategic|from:<step>] [--json]", help: "plan the task queue of a DDD run" },
+  { words: ["balance"], module: path.join(OWN, "balance.mjs"), usage: "draft|check|final <dir> [flags]", help: "coupling balance step (draft, check, final)" },
   ...FANOUT_STEPS.flatMap((step) => FANOUT_VERBS.map((verb) => ({
     words: [step, verb],
-    module: path.join(LIB, "context_fanout.mjs"),
+    module: path.join(OWN, "context_fanout.mjs"),
     passWords: true,
     usage: verb === "check-context" ? "<dir> --context <ctx>" : "<dir>",
     help: `${step} ${verb} (per-context fan-out)`,

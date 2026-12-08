@@ -32,7 +32,7 @@ export function ddd(cwd, args, bin = BIN) {
 export function binWithoutModule(t, moduleFile) {
   const scripts = path.join(tempRoot(t), "scripts");
   fs.cpSync(SCRIPTS, scripts, { recursive: true });
-  fs.rmSync(path.join(scripts, "lib", moduleFile));
+  fs.rmSync(path.join(scripts, moduleFile));
   return path.join(scripts, "bin", "ddd.mjs");
 }
 

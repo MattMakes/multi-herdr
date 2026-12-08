@@ -283,7 +283,7 @@ test('contracts merge accepts a context with no entries', (t) => {
   assert.equal(ddd('contracts', 'merge', dir).status, 0);
 });
 
-const MODULE = path.join(path.dirname(BIN), '..', 'lib', 'context_fanout.mjs');
+const MODULE = path.join(path.dirname(BIN), '..', 'own', 'context_fanout.mjs');
 
 function editJson(file, change) {
   const doc = readJson(file);

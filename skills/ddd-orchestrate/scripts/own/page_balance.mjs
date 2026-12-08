@@ -1,6 +1,6 @@
-import { esc } from "../explorers/index.mjs";
-import { section, table, chip, ul } from "../explorers/html.mjs";
-import { balanceDelta } from "../../balance.mjs";
+import { esc } from "../lib/render/explorers/index.mjs";
+import { section, table, chip, ul } from "../lib/render/explorers/html.mjs";
+import { balanceDelta } from "./balance.mjs";
 
 const HEADERS = ["Integration", "Strength", "Distance", "Volatility", "Verdict", "Score", "Evidence", "Remedy/Owner"];
 const DELTA_HEADERS = ["Integration", "Change", "Run 1", "Run 2"];

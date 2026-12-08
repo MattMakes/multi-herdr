@@ -12,8 +12,8 @@ import { themeCss } from "./render/core/svg.mjs";
 import { findChrome, svgToPng, NO_CHROME_NOTE } from "./render/core/chrome.mjs";
 import { pageCss } from "./render/page/css.mjs";
 import { buildWorklist } from "./render/page/worklist.mjs";
-import { secBalance } from "./render/page/balance.mjs";
-import { checkWorkspace, verifyFinal } from "./balance.mjs";
+import { secBalance } from "../own/page_balance.mjs";
+import { checkWorkspace, verifyFinal } from "../own/balance.mjs";
 import {
   secVerdict, secWorklist, secShape, secDiagrams, secWords, secSteps, secCanvases, secFlows, plate, relLink,
 } from "./render/page/sections.mjs";

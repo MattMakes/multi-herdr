@@ -5,8 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { balanceDelta, checkWorkspace, draftBalance, draftFinal, integrationMath, run1Problems, verifyFinal } from '../../../skills/ddd-orchestrate/scripts/lib/balance.mjs';
-import { secBalance } from '../../../skills/ddd-orchestrate/scripts/lib/render/page/balance.mjs';
+import { balanceDelta, checkWorkspace, draftBalance, draftFinal, integrationMath, run1Problems, verifyFinal } from '../../../skills/ddd-orchestrate/scripts/own/balance.mjs';
+import { secBalance } from '../../../skills/ddd-orchestrate/scripts/own/page_balance.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..', '..');

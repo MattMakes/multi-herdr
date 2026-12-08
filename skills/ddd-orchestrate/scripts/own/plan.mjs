@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import { ExitError, STEPS } from "./manifest.mjs";
-import { FOLDER, loadWorkspace } from "./workspace.mjs";
-import { decisionRows } from "./render/explorers/decisions.mjs";
+import { ExitError, STEPS } from "../lib/manifest.mjs";
+import { FOLDER, loadWorkspace } from "../lib/workspace.mjs";
+import { decisionRows } from "../lib/render/explorers/decisions.mjs";
 
 const USAGE = "usage: ddd plan <dir> [--mode full|next|strategic|from:<step>|status] [--json]";
 const CLI = 'node "$(horch skills path ddd-orchestrate --script scripts/bin/ddd.mjs)"';

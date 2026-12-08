@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import { FOLDER, loadJson, resolvePath } from "./workspace.mjs";
-import { checkSchemaCore, loadSchema } from "./jsonschema.mjs";
-import { now } from "./manifest.mjs";
+import { FOLDER, loadJson, resolvePath } from "../lib/workspace.mjs";
+import { checkSchemaCore, loadSchema } from "../lib/jsonschema.mjs";
+import { now } from "../lib/manifest.mjs";
 
 const USAGE = "usage: ddd balance draft|check|final <dir> [--out FILE] [--draft]";
 

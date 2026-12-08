@@ -472,6 +472,9 @@ fallbacks are in "The DDD team" of
   `skills/ddd-orchestrate/scripts/.static-analysisrc.json`.
   `tests/skills/ddd/complexity_ratchet.test.mjs` fails when a threshold
   rises. Lower a threshold after a refactor; never raise one.
+- The own `.mjs` modules of `ddd-orchestrate` are in
+  `skills/ddd-orchestrate/scripts/own/`. Its `.static-analysisrc.json`
+  holds `{}`, so the complexity sweep holds them to the strict default.
 - Step 07 (`ddd-balance`) rates each cross-context integration with
   Khononov's balance rule
   ([ADR 0200](adr/0200-khononovs-balance-rule-decides-coupling-conflicts-and-step-thresholds-stay-smells.md)).

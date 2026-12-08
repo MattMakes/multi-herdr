@@ -38,7 +38,7 @@ test("ddd rejects a prefix of a command word", (t) => {
 });
 
 test("ddd reports a command whose module file is missing and exits 2", (t) => {
-  const run = ddd(tempRoot(t), ["plan", "x"], binWithoutModule(t, "plan.mjs"));
+  const run = ddd(tempRoot(t), ["plan", "x"], binWithoutModule(t, "own/plan.mjs"));
   assert.deepEqual(run, { code: 2, stdout: "", stderr: "ddd: plan is not implemented yet\n" });
 });
 

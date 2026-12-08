@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import { checkSchemaCore, loadSchema } from "./jsonschema.mjs";
-import { writeJson } from "./manifest.mjs";
-import { FOLDER, STEPS, loadJson } from "./workspace.mjs";
+import { checkSchemaCore, loadSchema } from "../lib/jsonschema.mjs";
+import { writeJson } from "../lib/manifest.mjs";
+import { FOLDER, STEPS, loadJson } from "../lib/workspace.mjs";
 
 const UPSTREAM = ["understand", "discover", "decompose", "strategize", "connect", "organise"];
 const DECOMPOSE_FILE = `${FOLDER.decompose}/decompose.json`;
