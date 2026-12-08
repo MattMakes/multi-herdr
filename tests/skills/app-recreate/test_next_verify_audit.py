@@ -35,21 +35,6 @@ class Gate2NextCase(ParallelRolesTest):
     def clock(self, when: str) -> None:
         os.environ["SKILL_INTAKE_NOW"] = when
 
-    def record(self, unit: str, status: str, verified: str, fix_iterations: int = 0) -> Path:
-        doc = {"unit_id": unit, "status": status, "files": self.file_rows(unit), "task_id": self.task.id,
-               "verified": verified, "fix_iterations": fix_iterations, "max_fix_iterations": 3,
-               "blocked_by": [], "reasons": [], "checks": []}
-        self.assertEqual(self.schema_errors(doc, "unit-verify"), [])
-        return bind(self.c, self.c / "units" / unit / "verify.json", doc)
-
-    def file_rows(self, unit: str) -> list[dict]:
-        roots = [(self.k / "out", "out/")]
-        if unit != SCAFFOLD:
-            roots.append((self.k / "units" / unit / "out", f"units/{unit}/out/"))
-        rows = [{"path": prefix + p.relative_to(root).as_posix(), "sha256": sha256(p)}
-                for root, prefix in roots for p in sorted(root.rglob("*")) if p.is_file()]
-        return sorted(rows, key=lambda r: r["path"])
-
     def fixes(self, unit: str) -> Path:
         entry = {"file": f"units/{unit}/out/src/main.py", "lines": [1, 2], "check_kind": "line-run",
                  "rule_id": "CT-LINE-RUN"}
@@ -81,6 +66,7 @@ class Gate2NextCase(ParallelRolesTest):
         for unit in (CART, STOCK):
             self.write_unit(unit)
             self.review_unit(unit, "pass")
+        self.record(CART, "passed", T2)
         self.write_unit(RECEIPT)
         self.review_unit(RECEIPT, "pass")
 
@@ -90,8 +76,7 @@ class VerifyStepTest(Gate2NextCase):
         self.ready_for_writers()
         self.write_scaffold()
         self.review_scaffold("pass")
-        self.assertEqual(self.next_actions(), [self.verify_step(SCAFFOLD), self.spawn_action("writer", CART),
-                                               self.spawn_action("writer", STOCK)])
+        self.assertEqual(self.next_actions(), [self.verify_step(SCAFFOLD)])
         self.assertEqual(self.unit_states()[SCAFFOLD], "reviewed")
 
     def test_status_and_next_list_the_same_steps(self) -> None:
@@ -131,6 +116,73 @@ class VerifyStepTest(Gate2NextCase):
         actions = self.next_actions()
         self.assertIn(self.scaffold_action("reviewer"), actions)
         self.assertNotIn(self.verify_step(SCAFFOLD), actions)
+
+
+class FreshnessTest(Gate2NextCase):
+    def passed_cart(self) -> None:
+        self.scaffold_passed()
+        self.write_unit(CART)
+        self.review_unit(CART, "pass")
+        self.clock(T3)
+        self.record(CART, "passed", T3)
+        self.assertEqual(self.unit_states()[CART], "passed")
+
+    def rebind(self, path: Path) -> None:
+        bind(self.c, path, path.read_bytes())
+
+    def test_a_new_handoff_of_the_spec_makes_the_record_stale(self) -> None:
+        self.passed_cart()
+        self.rebind(self.k / "handoff" / CART / "spec.json")
+        self.assertEqual(self.unit_states()[CART], "reviewed")
+        self.assertIn(self.verify_step(CART), self.next_actions())
+
+    def test_a_new_contract_record_makes_every_record_stale(self) -> None:
+        self.passed_cart()
+        self.rebind(self.k / "contract-record.json")
+        states = self.unit_states()
+        self.assertEqual((states[SCAFFOLD], states[CART]), ("reviewed", "reviewed"))
+
+    def test_a_review_in_the_same_second_as_verify_makes_the_record_stale(self) -> None:
+        self.passed_cart()
+        self.review_unit(CART, "pass")
+        self.assertEqual(self.unit_states()[CART], "reviewed")
+        self.assertIn(self.verify_step(CART), self.next_actions())
+
+
+class DependencyTest(Gate2NextCase):
+    def test_a_dependent_starts_only_after_its_upstream_passed_gate2(self) -> None:
+        self.scaffold_passed()
+        self.write_unit(CART)
+        self.review_unit(CART, "pass")
+        self.assertEqual(self.unit_states()[CART], "reviewed")
+        self.assertNotIn(self.spawn_action("writer", RECEIPT), self.next_actions())
+        r = self.cli("spawn", "writer", "--unit", RECEIPT, "--task", self.c)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn(f"upstream unit {CART} has not passed GATE 2", r.stderr)
+        self.clock(T3)
+        self.record(CART, "passed", T3)
+        self.assertIn(self.spawn_action("writer", RECEIPT), self.next_actions())
+        self.spawn("writer", "--unit", RECEIPT)
+
+    def test_an_upstream_change_stops_its_dependent(self) -> None:
+        self.scaffold_passed()
+        self.write_unit(CART)
+        self.review_unit(CART, "pass")
+        self.clock(T3)
+        self.record(CART, "passed", T3)
+        self.write_unit(RECEIPT)
+        self.review_unit(RECEIPT, "pass")
+        self.record(RECEIPT, "passed", T3)
+        self.assertEqual(self.unit_states()[RECEIPT], "passed")
+        self.record(CART, "needs-fix", T3, fix_iterations=1)
+        self.fixes(CART)
+        states = self.unit_states()
+        self.assertEqual((states[CART], states[RECEIPT]), ("needs-fix", "reviewed"))
+        actions = self.next_actions()
+        self.assertIn(self.fix_action(CART), actions)
+        self.assertEqual([a for a in actions if a["unit"] == RECEIPT], [])
+        r = self.cli("spawn", "reviewer", "--unit", RECEIPT, "--task", self.c)
+        self.assertEqual(r.returncode, 2, r.stderr)
 
 
 class FixLoopTest(Gate2NextCase):
@@ -308,7 +360,7 @@ class HttpBriefTest(Gate2NextCase):
         return Path(self.spawn(role, "--unit", unit)["brief"]).read_text(encoding="utf-8")
 
     def test_a_clean_role_of_an_http_unit_gets_the_standin_command(self) -> None:
-        self.ready_for_writers()
+        self.ready_for_units()
         bundle = str(self.k / "standin" / "bundle.json")
         text = self.brief("writer", CART)
         self.assertIn(f"- {bundle}", text.split("## Read only these paths")[1].split("##")[0])
@@ -317,7 +369,7 @@ class HttpBriefTest(Gate2NextCase):
         self.assertNotIn(str(self.d), text)
 
     def test_a_unit_without_an_http_seam_gets_no_standin_section(self) -> None:
-        self.ready_for_writers()
+        self.ready_for_units()
         self.assertNotIn("standin", self.brief("writer", STOCK))
 
 

@@ -26,6 +26,7 @@ DEPENDS = {CART: [], STOCK: [], RECEIPT: [CART]}
 WAVE = {CART: 1, STOCK: 1, RECEIPT: 2}
 DECISIONS = {CART: "build", STOCK: "build", RECEIPT: "build", "export-csv": "later"}
 ROLE_FILES = APP_SKILL / "roles"
+VERIFIED = "2026-12-07T10:30:00+00:00"
 SLOT = "image/assets/logo.png"
 SLOT_CLEAN = "image-" + hashlib.sha256(SLOT.encode()).hexdigest()[:10]
 FAKE_HORCH = """#!/bin/sh
@@ -102,15 +103,18 @@ class ParallelRolesTest(RecreateTestCase):
         fingerprints = {"shingle_k": index.SHINGLE_K, "sample_mod": index.SAMPLE_MOD,
                         "identifiers": sorted({n for n in index.IDENT_RE.findall(SOURCE_TEXT)
                                                if index.is_distinctive(n)}),
-                        "shingles": sorted(index.shingles(SOURCE_TEXT))}
+                        "shingles": sorted(index.shingles(SOURCE_TEXT)),
+                        "coverage": {"complete": True, "truncated": False, "fingerprinted": [], "omitted": []}}
         bind(self.c, self.c / "inventory.json", inventory)
         bind(self.c, self.c / "fingerprints.json", fingerprints)
         bind(self.c, self.c / "asset-manifest.json", {"task_id": self.task.id, "assets": []})
 
-    def approve(self, decisions: dict[str, str]) -> None:
-        caps = [{"capability_id": cid, "depends_on": DEPENDS.get(cid, []), "wave": WAVE.get(cid, 1)}
+    def approve(self, decisions: dict[str, str], depends: dict[str, list[str]] | None = None) -> None:
+        depends = DEPENDS if depends is None else depends
+        caps = [{"capability_id": cid, "depends_on": depends.get(cid, []), "wave": WAVE.get(cid, 1)}
                 for cid in sorted(decisions)]
         listing = bind(self.c, self.c / "capabilities.json", {"schema_version": 1, "capabilities": caps})
+        self.bind_graph(caps, sha256(listing))
         packet = bind(self.c, self.c / "gate1-packet.json", {"status": "awaiting-operator", "capabilities": caps,
                                                              "capability_list": {"sha256": sha256(listing)}})
         operator_decision(self.c, {
@@ -121,6 +125,13 @@ class ParallelRolesTest(RecreateTestCase):
         manifest = json.loads((self.c / "task.json").read_text(encoding="utf-8"))
         manifest.update(gate1="approved", phase="gate1-approved")
         write(self.c / "task.json", manifest)
+
+    def bind_graph(self, caps: list[dict], listing_sha: str | None) -> Path:
+        nodes = [{"capability_id": c["capability_id"], "depends_on": c["depends_on"]} for c in caps]
+        doc = {"schema_version": 1, "units": {"nodes": nodes}, "cycles": []}
+        if listing_sha is not None:
+            doc["capability_list_sha256"] = listing_sha
+        return bind(self.c, self.c / "graph.json", doc)
 
     def env(self, **extra: str) -> dict:
         return {"SKILL_INTAKE_MODE": "fleet", "HORCH_ROLE": "app-recreator", "APP_RECREATE_HORCH": str(self.horch),
@@ -211,6 +222,32 @@ class ParallelRolesTest(RecreateTestCase):
             self.run_analyst_and_sanitizer(unit)
         self.hand_off(CART, STOCK, RECEIPT)
         self.record_contract([CART, STOCK, RECEIPT])
+
+    def file_rows(self, unit: str) -> list[dict]:
+        roots = [(self.k / "out", "out/")]
+        if unit != SCAFFOLD:
+            roots.append((self.k / "units" / unit / "out", f"units/{unit}/out/"))
+        rows = [{"path": prefix + p.relative_to(root).as_posix(), "sha256": sha256(p)}
+                for root, prefix in roots for p in sorted(root.rglob("*")) if p.is_file()]
+        return sorted(rows, key=lambda r: r["path"])
+
+    def record(self, unit: str, status: str, verified: str, fix_iterations: int = 0) -> Path:
+        doc = {"unit_id": unit, "status": status, "files": self.file_rows(unit), "task_id": self.task.id,
+               "verified": verified, "fix_iterations": fix_iterations, "max_fix_iterations": 3,
+               "blocked_by": [], "reasons": [], "checks": []}
+        self.assertEqual(self.schema_errors(doc, "unit-verify"), [])
+        return bind(self.c, self.c / "units" / unit / "verify.json", doc)
+
+    def ready_for_units(self) -> None:
+        self.ready_for_writers()
+        self.write_scaffold()
+        self.review_scaffold("pass")
+        self.record(SCAFFOLD, "passed", VERIFIED)
+
+    def pass_unit(self, unit: str) -> None:
+        self.write_unit(unit)
+        self.review_unit(unit, "pass")
+        self.record(unit, "passed", VERIFIED)
 
     def out(self, unit: str, name: str = "main.py") -> Path:
         path = self.k / "units" / unit / "out" / "src" / name
@@ -304,7 +341,7 @@ class ConcurrencyTest(ParallelRolesTest):
         self.assertEqual(len(self.spawn_calls()), 2)
 
     def test_two_writers_on_distinct_units_settle_cleanly(self) -> None:
-        self.ready_for_writers()
+        self.ready_for_units()
         cart = self.spawn("writer", "--unit", CART)
         stock = self.spawn("writer", "--unit", STOCK)
         cart_files = [self.out(CART), self.report(CART, "writer")]
@@ -360,7 +397,8 @@ class BriefTest(ParallelRolesTest):
         self.assertIn("Mode: brokered", text)
 
     def test_clean_briefs_name_only_clean_paths(self) -> None:
-        self.ready_for_writers()
+        self.ready_for_units()
+        self.pass_unit(CART)
         start = self.spawn("writer", "--unit", RECEIPT)
         text = Path(start["brief"]).read_text(encoding="utf-8")
         named = [w for w in text.split() if w.startswith("/") and w != str(ROLE_FILES / "writer.md")]
@@ -369,7 +407,7 @@ class BriefTest(ParallelRolesTest):
         self.assertIn(str(self.k / "units" / CART / "out"), text)
 
     def test_each_brief_names_its_app_recreate_role_file(self) -> None:
-        self.ready_for_writers()
+        self.ready_for_units()
         starts = [self.spawn("observer", "--run-id", "smoke"), self.spawn("writer", "--unit", CART),
                   self.spawn("reviewer", "--unit", STOCK)]
         for start in starts:
@@ -420,7 +458,7 @@ class BriefTest(ParallelRolesTest):
 
 class DomainTest(ParallelRolesTest):
     def test_out_of_set_write_makes_a_unit_incident_only(self) -> None:
-        self.ready_for_writers()
+        self.ready_for_units()
         cart = self.spawn("writer", "--unit", CART)
         stray = self.report(STOCK, "writer")
         r = self.settle(cart, [self.out(CART), self.report(CART, "writer")])
@@ -437,7 +475,7 @@ class DomainTest(ParallelRolesTest):
         self.assertIn(self.spawn_action("reviewer", STOCK), self.next_actions())
 
     def test_cross_side_write_makes_a_task_incident(self) -> None:
-        self.ready_for_writers()
+        self.ready_for_units()
         cart = self.spawn("writer", "--unit", CART)
         self.draft_path(STOCK).write_text("{}", encoding="utf-8")
         r = self.settle(cart, [self.out(CART), self.report(CART, "writer")])
@@ -449,7 +487,7 @@ class DomainTest(ParallelRolesTest):
         self.assertEqual(status["next"], [])
 
     def test_a_halted_task_refuses_every_role_admission(self) -> None:
-        self.ready_for_writers()
+        self.ready_for_units()
         cart = self.spawn("writer", "--unit", CART)
         self.draft_path(STOCK).write_text("{}", encoding="utf-8")
         self.assertEqual(self.settle(cart, [self.out(CART), self.report(CART, "writer")]).returncode, 12)
@@ -458,10 +496,10 @@ class DomainTest(ParallelRolesTest):
             r = self.cli(command, *args, "--task", self.c)
             self.assertEqual(r.returncode, 2, (command, args, r.stderr))
             self.assertIn("task-level domain incident", r.stderr)
-        self.assertEqual(len(self.spawn_calls()), 8)
+        self.assertEqual(len(self.spawn_calls()), 10)
 
     def test_a_unit_incident_refuses_roles_of_that_unit_only(self) -> None:
-        self.ready_for_writers()
+        self.ready_for_units()
         cart = self.spawn("writer", "--unit", CART)
         stray = self.report(STOCK, "writer")
         self.assertEqual(self.settle(cart, [self.out(CART), self.report(CART, "writer")]).returncode, 12)
@@ -479,7 +517,7 @@ class DomainTest(ParallelRolesTest):
         self.assertEqual(self.spawn_calls(), [])
 
     def test_concurrent_sibling_writes_are_allowed(self) -> None:
-        self.ready_for_writers()
+        self.ready_for_units()
         cart = self.spawn("writer", "--unit", CART)
         stock = self.spawn("writer", "--unit", STOCK)
         stock_files = [self.out(STOCK), self.report(STOCK, "writer")]
@@ -487,7 +525,7 @@ class DomainTest(ParallelRolesTest):
         self.settle_ok(stock, stock_files)
 
     def test_rewritten_brief_is_an_incident(self) -> None:
-        self.ready_for_writers()
+        self.ready_for_units()
         stock = self.spawn("writer", "--unit", STOCK)
         cart = self.spawn("writer", "--unit", CART)
         Path(stock["brief"]).write_text("# Brief\n\n- Read /etc\n", encoding="utf-8")
@@ -495,7 +533,7 @@ class DomainTest(ParallelRolesTest):
         self.assertEqual(r.returncode, 12, r.stderr)
 
     def test_bad_reports_are_refused(self) -> None:
-        self.ready_for_writers()
+        self.ready_for_units()
         cart = self.spawn("writer", "--unit", CART)
         report = self.report(CART, "writer", "pass")
         r = self.settle(cart, [self.out(CART), report])
@@ -503,7 +541,7 @@ class DomainTest(ParallelRolesTest):
         self.assertEqual(self.unit_states()[CART], "handed-off")
 
     def test_output_outside_the_write_set_is_refused(self) -> None:
-        self.ready_for_writers()
+        self.ready_for_units()
         cart = self.spawn("writer", "--unit", CART)
         r = self.settle(cart, [self.out(CART), self.report(CART, "writer"), self.k / "units" / STOCK / "x"])
         self.assertEqual(r.returncode, 12, r.stderr)
@@ -544,7 +582,7 @@ class DomainTest(ParallelRolesTest):
         for path in bad:
             self.assertNotEqual(self.schema_errors(self.report_doc(CART, [path]), "unit-report"), [], path)
         self.assertEqual(self.schema_errors(self.report_doc(CART, [f"units/{CART}/out/src/..x.py"]), "unit-report"), [])
-        self.ready_for_writers()
+        self.ready_for_units()
         cart = self.spawn("writer", "--unit", CART)
         report = write(self.k / "units" / CART / "report.json", self.report_doc(CART, [bad[1]]))
         r = self.settle(cart, [self.out(CART), report])
@@ -577,20 +615,20 @@ class StatusTest(ParallelRolesTest):
         self.write_scaffold()
         self.assertEqual(self.next_actions(), [self.scaffold_action("reviewer")])
         self.review_scaffold("pass")
-        verify = self.verify_step(SCAFFOLD)
-        self.assertEqual(self.next_actions(),
-                         [verify, self.spawn_action("writer", CART), self.spawn_action("writer", STOCK)])
+        self.assertEqual(self.next_actions(), [self.verify_step(SCAFFOLD)])
+        self.record(SCAFFOLD, "passed", VERIFIED)
+        self.assertEqual(self.next_actions(), [self.spawn_action("writer", CART), self.spawn_action("writer", STOCK)])
         self.write_unit(CART)
         self.write_unit(STOCK)
-        self.assertEqual(self.next_actions(),
-                         [verify, self.spawn_action("reviewer", CART), self.spawn_action("reviewer", STOCK)])
+        self.assertEqual(self.next_actions(), [self.spawn_action("reviewer", CART), self.spawn_action("reviewer", STOCK)])
         self.review_unit(STOCK, "pass")
-        self.assertEqual(self.next_actions(), [verify, self.verify_step(STOCK), self.spawn_action("reviewer", CART)])
+        self.assertEqual(self.next_actions(), [self.verify_step(STOCK), self.spawn_action("reviewer", CART)])
         self.review_unit(CART, "pass")
-        self.assertEqual(self.next_actions(), [verify, self.verify_step(CART), self.verify_step(STOCK),
-                                               self.spawn_action("writer", RECEIPT)])
-        self.assertEqual(self.unit_states(), {SCAFFOLD: "reviewed", CART: "reviewed", STOCK: "reviewed",
+        self.assertEqual(self.next_actions(), [self.verify_step(CART), self.verify_step(STOCK)])
+        self.assertEqual(self.unit_states(), {SCAFFOLD: "passed", CART: "reviewed", STOCK: "reviewed",
                                               RECEIPT: "handed-off"})
+        self.record(CART, "passed", VERIFIED)
+        self.assertEqual(self.next_actions(), [self.verify_step(STOCK), self.spawn_action("writer", RECEIPT)])
 
     def test_status_reports_waves_and_active_workers(self) -> None:
         start = self.spawn("analyst", "--unit", RECEIPT)
@@ -602,17 +640,15 @@ class StatusTest(ParallelRolesTest):
         self.assertEqual(self.next_actions(), [self.spawn_action("analyst", u) for u in (CART, STOCK)])
 
     def test_failed_unit_blocks_only_its_dependents(self) -> None:
-        self.ready_for_writers()
-        self.write_scaffold()
-        self.review_scaffold("pass")
+        self.ready_for_units()
         self.write_unit(CART)
         self.write_unit(STOCK)
         self.review_unit(STOCK, "pass")
         for _ in range(3):
             self.review_unit(CART, "fail")
-        self.assertEqual(self.unit_states(), {SCAFFOLD: "reviewed", CART: "failed", STOCK: "reviewed",
+        self.assertEqual(self.unit_states(), {SCAFFOLD: "passed", CART: "failed", STOCK: "reviewed",
                                               RECEIPT: "blocked"})
-        self.assertEqual(self.next_actions(), [self.verify_step(SCAFFOLD), self.verify_step(STOCK)])
+        self.assertEqual(self.next_actions(), [self.verify_step(STOCK)])
 
     def test_rejected_draft_goes_back_to_an_analyst(self) -> None:
         analyst = self.spawn("analyst", "--unit", CART)
@@ -630,6 +666,26 @@ class StatusTest(ParallelRolesTest):
         self.assertEqual(self.next_actions()[0], step)
         write(self.c / "runs" / "r-0123456789abcdef" / "run.json", {"plan": "runs/smoke.json"})
         self.assertNotIn(step, self.next_actions())
+
+    def test_the_plan_follows_edges_through_a_later_capability(self) -> None:
+        self.approve({**DECISIONS, "export-csv": "later"}, {CART: [], STOCK: [], "export-csv": [CART],
+                                                            RECEIPT: ["export-csv"]})
+        rows = {u["unit"]: u for u in self.status()["units"]}
+        self.assertEqual(rows[RECEIPT]["depends_on"], [SCAFFOLD, CART])
+        self.assertEqual(self.status()["waves"], [[SCAFFOLD], [CART, STOCK], [RECEIPT]])
+
+    def test_a_graph_of_another_capability_list_is_refused(self) -> None:
+        caps = [{"capability_id": cid, "depends_on": DEPENDS.get(cid, [])} for cid in sorted(DECISIONS)]
+        for listing_sha in ("0" * 64, None):
+            self.bind_graph(caps, listing_sha)
+            for args in (("status", "--task", self.c), ("spawn", "analyst", "--unit", CART, "--task", self.c)):
+                r = self.cli(*args)
+                self.assertEqual(r.returncode, 2, (listing_sha, args, r.stdout))
+                self.assertIn("C/graph.json", r.stderr)
+        (self.c / "graph.json").write_text("{}", encoding="utf-8")
+        r = self.cli("status", "--task", self.c)
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertEqual(self.spawn_calls(), [])
 
     def test_gate1_not_approved_has_no_unit_steps(self) -> None:
         decision_file(self.c).unlink()

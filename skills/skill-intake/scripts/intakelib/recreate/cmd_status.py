@@ -12,7 +12,8 @@ HELP = "print the unit states, the dependency waves, the active role workers and
 MAX_REVIEWS = 3
 STOP_STATES = ("failed", "blocked", "incident")
 TERMINAL_RECORDS = ("failed", "blocked")
-READY_STATES = ("reviewed", "passed", "needs-fix", "unverified")
+READY_STATES = ("passed",)
+GATED_STEPS = ("writer", "fix", "reviewer", "verify")
 FINAL_STATES = ("passed", "failed", "blocked")
 VERIFIED_STAGES = {"passed": ("passed", None), "unverified": ("unverified", "verify")}
 REPORT = "report.json"
@@ -137,12 +138,14 @@ def _writer_step(board: Board, unit: str) -> str:
     return "fix" if fixing else "writer"
 
 
+def _deps_ready(board: Board, unit: str) -> bool:
+    return all(board.states.get(d) in READY_STATES for d in board.plan["deps"][unit])
+
+
 def _deps_stage(board: Board, unit: str) -> tuple[str, str | None]:
-    deps = [board.states.get(d) for d in board.plan["deps"][unit]]
-    if any(s in STOP_STATES for s in deps):
+    if any(board.states.get(d) in STOP_STATES for d in board.plan["deps"][unit]):
         return "blocked", None
-    ready = all(s in READY_STATES for s in deps)
-    return ("handed-off", _writer_step(board, unit)) if ready else ("handed-off", None)
+    return "handed-off", _writer_step(board, unit)
 
 
 def _written(board: Board, unit: str) -> tuple[str, str | None]:
@@ -150,8 +153,7 @@ def _written(board: Board, unit: str) -> tuple[str, str | None]:
 
 
 def _stale(board: Board, unit: str, record: dict) -> bool:
-    reviewed = max((w.get("started", "") for w in board.ended(unit, "reviewer")), default="")
-    if reviewed > record["verified"]:
+    if not app_roles.fresh_record(board.t, unit, board.plan["deps"][unit]):
         return True
     return gate2.file_rows(gate2.load_unit(board.t, unit)) != record["files"]
 
@@ -190,7 +192,9 @@ def clean_stage(board: Board, unit: str) -> tuple[str, str | None]:
         return "handed-off", None
     last = board.last(unit, ("writer", "reviewer"))
     step = CLEAN_STEPS.get((last["role"], last["state"]), _deps_stage) if last else _deps_stage
-    return step(board, unit)
+    state_, action_ = step(board, unit)
+    gated = action_ in GATED_STEPS and not _deps_ready(board, unit)
+    return state_, None if gated else action_
 
 
 def scaffold_stage(board: Board, unit: str) -> tuple[str, str | None]:

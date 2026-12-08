@@ -7,6 +7,7 @@ import os
 import re
 import stat
 import subprocess
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -45,7 +46,8 @@ CLEAN_ROLES = ("writer", "reviewer")
 HTTP_SEAMS = frozenset({"http"})
 STANDIN_BUNDLE = Path("standin") / "bundle.json"
 ROLE_FILES = state.SKILLS_ROOT / state.SKILL / "roles"
-END_KEPT = ("draft_sha256", "report_sha256", "tree_sha256")
+END_KEPT = ("draft_sha256", "report_sha256", "tree_sha256", "at_ns")
+VERIFY = "verify.json"
 HASH_BLOCK = 1 << 20
 
 
@@ -109,6 +111,51 @@ def _tree_entries(root: Path):
     for folder, dirs, names in os.walk(root):
         links = [d for d in dirs if os.path.islink(os.path.join(folder, d))]
         yield from (os.path.join(folder, name) for name in names + links)
+
+
+def _rows(t: Task, prefix: str) -> list[dict]:
+    root = t.k / prefix
+    return [{"path": prefix + Path(os.path.relpath(p, root)).as_posix(), "sha256": _entry_digest(p)}
+            for p in _tree_entries(root)]
+
+
+def clean_rows(t: Task, unit: str) -> list[dict]:
+    prefixes = ["out/"] if unit == SCAFFOLD else [f"units/{unit}/out/", "out/"]
+    return sorted((r for prefix in prefixes for r in _rows(t, prefix)), key=lambda r: r["path"])
+
+
+def entry_ns(t: Task, rel: str) -> int:
+    try:
+        return (state.authority_root(t) / authority.DIGESTS / f"{rel}{authority.SUFFIX}").stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
+def _verify_inputs(unit: str, deps: list[str]) -> list[str]:
+    spec = [] if unit == SCAFFOLD else [f"K/handoff/{unit}/spec.json"]
+    return spec + ["K/contract-record.json", f"K/{STANDIN_BUNDLE.as_posix()}"] + [f"C/units/{d}/{VERIFY}" for d in deps]
+
+
+def _reviewed_ns(t: Task, unit: str) -> int:
+    ends = [w.get("at_ns", 0) for w in workers(t) if w.get("unit") == unit and w["role"] == "reviewer"
+            and w["state"] == "done"]
+    return max(ends, default=0)
+
+
+def fresh_record(t: Task, unit: str, deps: list[str]) -> bool:
+    newest = max([entry_ns(t, rel) for rel in _verify_inputs(unit, deps)] + [_reviewed_ns(t, unit)])
+    return entry_ns(t, f"C/units/{unit}/{VERIFY}") > newest
+
+
+def plan_deps(t: Task, unit: str) -> list[str]:
+    return plan(t, gate1.require_gate1_approved(t))["deps"].get(unit, [])
+
+
+def upstream_passed(t: Task, unit: str, deps: list[str]) -> bool:
+    record = trusted_doc(t, t.c / "units" / unit / VERIFY)
+    if not isinstance(record, dict) or record.get("status") != "passed":
+        return False
+    return record.get("files") == clean_rows(t, unit) and fresh_record(t, unit, deps)
 
 
 def clean_tree(t: Task, unit: str) -> str:
@@ -183,11 +230,46 @@ def check_claim(c: Claim) -> None:
         raise TaskError(broken)
 
 
-def _capability_deps(t: Task) -> dict[str, list[str]]:
-    doc = read_doc(t.c / "capabilities.json", t.c)
-    caps = doc.get("capabilities") if isinstance(doc, dict) else None
-    rows = [c for c in caps if isinstance(c, dict)] if isinstance(caps, list) else []
-    return {str(c.get("capability_id")): [d for d in c.get("depends_on") or [] if isinstance(d, str)] for c in rows}
+def _graph_doc(t: Task) -> dict:
+    body = authority.check(t, t.c / "graph.json")
+    listing = authority.check(t, t.c / "capabilities.json")
+    try:
+        doc = json.loads(body)
+    except ValueError as e:
+        raise TaskError("refused: C/graph.json is not JSON; run recreate graph again") from e
+    if not isinstance(doc, dict) or doc.get("capability_list_sha256") != sha256(listing):
+        raise TaskError("refused: C/graph.json is not the graph of the current C/capabilities.json; "
+                        "run recreate graph again")
+    return doc
+
+
+def _node_pair(node) -> tuple[str, list[str]] | None:
+    if not isinstance(node, dict) or not isinstance(node.get("capability_id"), str):
+        return None
+    deps = node.get("depends_on")
+    return node["capability_id"], [d for d in deps if isinstance(d, str)] if isinstance(deps, list) else []
+
+
+def _graph_deps(t: Task) -> dict[str, list[str]]:
+    units = _graph_doc(t).get("units")
+    nodes = units.get("nodes") if isinstance(units, dict) else None
+    if not isinstance(nodes, list):
+        raise TaskError("refused: C/graph.json has no units.nodes list; run recreate graph again")
+    return dict(p for p in map(_node_pair, nodes) if p)
+
+
+def _reach(unit: str, known: dict[str, list[str]], build: set[str]) -> set[str]:
+    seen, work, found = {unit}, list(known.get(unit, [])), set()
+    while work:
+        node = work.pop()
+        if node in seen:
+            continue
+        seen.add(node)
+        if node in build:
+            found.add(node)
+        else:
+            work.extend(known.get(node, []))
+    return found
 
 
 def build_units(decision: dict) -> list[str]:
@@ -207,10 +289,10 @@ def _with_scaffold(build: list[str], layer: dict) -> dict:
 
 def plan(t: Task, decision: dict) -> dict:
     build = build_units(decision)
-    known = _capability_deps(t)
-    edges = {u: {d for d in known.get(u, []) if d in build and d != u} for u in build}
     if not build:
         return {"units": [], "deps": {}, "wave": {}, "waves": []}
+    known = _graph_deps(t)
+    edges = {u: _reach(u, known, set(build)) for u in build}
     return _with_scaffold(build, graph.layers(build, edges))
 
 
@@ -342,7 +424,7 @@ def _observer_section(t: Task, c: Claim) -> list[str]:
     plan_path = t.c / "runs" / f"{c.run_id}.json"
     return ["## Observation mode", "", "Mode: brokered. You run nothing: no program, no script, no observe-run.",
             f"Write 1 observation plan as JSON to {plan_path}.",
-            "Its keys: argv (required, a list of strings), timeout_seconds, max_output_bytes, allow_loopback, workdir.",
+            "Its keys: argv (required, a list of strings), timeout_seconds, max_output_bytes, loopback_ports, workdir.",
             "The operator runs the plan outside the fleet sandboxes with this command:", "",
             f"    recreate observe-run --task {t.c} --plan {plan_path}", ""]
 
@@ -520,12 +602,20 @@ def _unit_fixes(t: Task, c: Claim) -> None:
         raise TaskError(f"--fix: K/units/{c.unit}/fixes.json names a file outside the unit or a bad range")
 
 
-def _ready_contract(t: Task, c: Claim, units: list[str]) -> None:
+def _ready_contract(t: Task, c: Claim, units: list[str], deps: list[str]) -> None:
     if not handed_off(t):
         raise TaskError("the contract writer needs a handed-off unit; run recreate handoff first")
 
 
-def _ready_unit(t: Task, c: Claim, units: list[str]) -> None:
+def _upstream(t: Task, unit: str, deps: list[str]) -> None:
+    waiting = [d for d in deps if not upstream_passed(t, d, plan_deps(t, d))]
+    if waiting:
+        raise TaskError(f"refused: upstream unit {', '.join(waiting)} has not passed GATE 2, or its GATE 2 "
+                        f"record is older than its inputs; unit {unit} waits for it")
+
+
+def _ready_unit(t: Task, c: Claim, units: list[str], deps: list[str]) -> None:
+    _upstream(t, c.unit, deps)
     if c.unit != SCAFFOLD and c.unit not in handed_off(t):
         raise TaskError(f"unit {c.unit} is not handed off; run recreate handoff first")
     if contract_state(t, units) != "recorded":
@@ -533,10 +623,10 @@ def _ready_unit(t: Task, c: Claim, units: list[str]) -> None:
                         "recorded it; run recreate contract first")
 
 
-def _ready(t: Task, c: Claim, decision: dict | None) -> None:
+def _ready(t: Task, c: Claim, decision: dict | None, deps: list[str]) -> None:
     if decision is not None and BRIEF_SIDE[c.role] == "clean":
         check = _ready_unit if c.unit else _ready_contract
-        check(t, c, gate1.groups(decision)["build"])
+        check(t, c, gate1.groups(decision)["build"], deps)
 
 
 @dataclass(frozen=True)
@@ -591,9 +681,10 @@ def _guard_clean(t: Task, b: Brief, controller: str | None) -> None:
 def compose(t: Task, c: Claim) -> Brief:
     decision = _admit(t, c)
     controller = _controller()
-    b = _draft_brief(t, c, _deps(t, c, decision), controller)
+    deps = _deps(t, c, decision)
+    b = _draft_brief(t, c, deps, controller)
     _guard_clean(t, b, controller)
-    _ready(t, c, decision)
+    _ready(t, c, decision, deps)
     return b
 
 
@@ -984,7 +1075,7 @@ END_DIGESTS = {"sanitizer": _draft_digests, "standin-sanitizer": _draft_digests,
 def _end_line(t: Task, w: dict, doc, problems: list[str], incidents: list[dict], after: dict) -> dict:
     ok = not problems and doc.get("status") == "ok"
     digests = END_DIGESTS.get(app_domain.set_key(w["role"], w.get("unit")), _no_digests)(t, w, after) if ok else {}
-    return {"kind": "end", "id": w["id"], "state": "done" if ok else "error", "at": now(),
+    return {"kind": "end", "id": w["id"], "state": "done" if ok else "error", "at": now(), "at_ns": time.time_ns(),
             "incidents": [i["incident_id"] for i in incidents], **digests}
 
 

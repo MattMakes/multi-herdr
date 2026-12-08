@@ -65,9 +65,7 @@ class ScaffoldWriterTest(ScaffoldRolesTest):
         self.assertEqual(writes[:2], [f"- {self.k / 'out'}", f"- {self.k / 'units' / SCAFFOLD / 'report.json'}"])
 
     def test_capability_writer_reads_k_out_and_cannot_write_it(self) -> None:
-        self.ready_for_writers()
-        self.write_scaffold()
-        self.review_scaffold("pass")
+        self.ready_for_units()
         cart = self.spawn("writer", "--unit", CART)
         reads, writes = self.brief_sections(cart)
         self.assertIn(f"- {self.k / 'out'}", reads)
@@ -108,13 +106,13 @@ class ScaffoldWriterTest(ScaffoldRolesTest):
             self.assertEqual(r.returncode, 14, r.stderr)
 
     def test_capability_writer_blocks_the_scaffold_writer(self) -> None:
-        self.ready_for_writers()
+        self.ready_for_units()
         self.spawn("writer", "--unit", CART)
         r = self.cli("spawn", "writer", "--unit", SCAFFOLD, "--task", self.c)
         self.assertEqual(r.returncode, 14, r.stderr)
 
     def test_capability_report_with_an_out_path_is_refused(self) -> None:
-        self.ready_for_writers()
+        self.ready_for_units()
         cart = self.spawn("writer", "--unit", CART)
         report = self.report(CART, "writer")
         doc = json.loads(report.read_text(encoding="utf-8"))
@@ -158,8 +156,9 @@ class ScaffoldNextTest(ScaffoldRolesTest):
                                               RECEIPT: "handed-off"})
         self.write_scaffold()
         self.review_scaffold("pass")
-        self.assertEqual(self.next_actions(), [self.verify_step(SCAFFOLD), self.spawn_action("writer", CART),
-                                               self.spawn_action("writer", STOCK)])
+        self.assertEqual(self.next_actions(), [self.verify_step(SCAFFOLD)])
+        self.record(SCAFFOLD, "passed", "2026-12-07T10:30:00+00:00")
+        self.assertEqual(self.next_actions(), [self.spawn_action("writer", CART), self.spawn_action("writer", STOCK)])
 
     def test_capability_units_are_blocked_when_the_scaffold_failed(self) -> None:
         self.ready_for_writers()
