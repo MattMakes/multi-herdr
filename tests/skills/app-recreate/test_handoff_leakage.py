@@ -645,18 +645,24 @@ class HandoffLeakageTest(HandoffCase):
         self.assertNotIn("Traceback", r.stderr)
         self.assertEqual((r.returncode, blocked_checks(r.stdout)), (1, HOSTILE_BLOCKS), r.stdout)
 
-    def scan_seconds(self, copies: int) -> float:
+    def scan_seconds(self, prose: str, data: dict) -> float:
         spec = make_spec(CART)
-        set_at(spec, THEN, "1:\n" * copies + "x/" * copies + " a" * copies)
-        set_at(spec, DATA, {"a": "b/" * copies, "c": "Cookie:\n" * copies})
+        set_at(spec, THEN, prose)
+        set_at(spec, DATA, data)
         task = self.task()
         started = time.perf_counter()
         app_scan.scan_spec(spec, task)
         return time.perf_counter() - started
 
     def test_scan_time_grows_linearly_with_the_input(self) -> None:
-        small, large = self.scan_seconds(10_000), self.scan_seconds(80_000)
-        self.assertLess(large, 16 * small + 0.5, (small, large))
+        shapes = {"lines-and-slashes": lambda n: ("1:\n" * n + "x/" * n + " a" * n,
+                                                  {"a": "b/" * n, "c": "Cookie:\n" * n}),
+                  "encodings": lambda n: ("%2526%2523" * n + "&amp;" * n, {"a": "%41" * n}),
+                  "path-punctuation": lambda n: ("'a'/(b)/" * n + " x" * n, {"a": "'src/'" * n})}
+        for label, shape in shapes.items():
+            with self.subTest(label):
+                small, large = self.scan_seconds(*shape(10_000)), self.scan_seconds(*shape(80_000))
+                self.assertLess(large, 16 * small + 0.5, (small, large))
 
     def test_symlinked_handoff_folder_is_refused(self) -> None:
         elsewhere = self.tmp / "elsewhere"
