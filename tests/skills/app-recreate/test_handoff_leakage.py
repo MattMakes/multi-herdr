@@ -39,8 +39,9 @@ DECISIONS = {**{u: "build" for u in UNITS}, "export-csv": "later", "admin-panel"
 DECISION = {"proceed": True, "target_language": "python", "destination_path": "/tmp/recreate-dest",
             "dependency_policy": "stdlib-only", "allowed_dependencies": [], "capabilities": DECISIONS}
 WEB_PATH = "webpack/src/hiddenModule.ts"
+UNICODE_PATH = "src/K" + chr(0xE4) + "sse/z" + chr(0xE4) + "hlung.js"
 SOURCE_PATHS = ("src/cart/totals.js", "assets/brand/logo-mark.png", "rules.py", "ui/Cart View.py",
-                "src/Kässe/zählung.js")
+                UNICODE_PATH)
 INVENTORY = {
     "task_id": TASK_ID,
     "source": {"kind": "git", "input": SOURCE_URL + ".git", "url": SOURCE_URL, "ref": None, "commit": COMMIT,
@@ -52,7 +53,9 @@ FINGERPRINTS = {
     "identifiers": sorted({n for n in index.IDENT_RE.findall(SOURCE_TEXT) if index.is_distinctive(n)}),
     "shingles": sorted(index.shingles(SOURCE_TEXT)),
     "paths": [WEB_PATH],
+    "coverage": {"complete": True, "truncated": False, "fingerprinted": ["src/cart/totals.js"], "omitted": []},
 }
+GAP = {"path": "src/vendor/big.min.js", "reason": "too-large"}
 FLEET = {"SKILL_INTAKE_MODE": "fleet", "HORCH_ROLE": "app-recreator", "HORCH_RECORD_ID": "rec-1"}
 ASSETS = {"task_id": TASK_ID, "assets": [
     {"slot_id": SLOT, "kind": "image", "path": "assets/brand/logo-mark.png", "bytes": 10, "sha256": None,
@@ -124,7 +127,7 @@ PROSE_LEAKS = [
     ("commit", f"the build of {COMMIT} behaves this way", "source-name"),
     ("root-level-path", "the rules come from rules.py at the top", "source-path"),
     ("spaced-path", "the screen is drawn by ui/Cart View.py.", "source-path"),
-    ("unicode-path", "the count is in src/Kässe/zählung.js today", "source-path"),
+    ("unicode-path", f"the count is in {UNICODE_PATH} today", "source-path"),
     ("web-source-map-path", f"the bundle maps to {WEB_PATH} in the browser", "source-path"),
     ("html-entity-fence", "the tool prints &#96;&#96;&#96;x&#96;&#96;&#96; to the screen", "code-fence"),
 ]
@@ -272,9 +275,16 @@ class HandoffCase(RecreateTestCase):
             bind(self.c, self.c / name, data)
         self.decide(DECISION)
 
+    def bind_graph(self, listing_sha256: str) -> None:
+        nodes = [{"capability_id": cid, "depends_on": DEPENDS.get(cid, []), "wave": 1 + len(DEPENDS.get(cid, [])),
+                  "files": []} for cid in DECISIONS]
+        bind(self.c, self.c / "graph.json", {"schema_version": 1, "units": {"nodes": nodes}, "cycles": [],
+                                             "capability_list_sha256": listing_sha256})
+
     def decide(self, decision: dict) -> None:
-        caps = [{"capability_id": cid, "depends_on": DEPENDS.get(cid, [])} for cid in DECISIONS]
+        caps = [{"capability_id": cid} for cid in DECISIONS]
         listing = bind(self.c, self.c / "capabilities.json", {"schema_version": 1, "capabilities": caps})
+        self.bind_graph(hashlib.sha256(listing.read_bytes()).hexdigest())
         packet = bind(self.c, self.c / "gate1-packet.json", {
             "status": "awaiting-operator", "capabilities": caps,
             "capability_list": {"sha256": hashlib.sha256(listing.read_bytes()).hexdigest()}})
@@ -641,6 +651,23 @@ class HandoffLeakageTest(HandoffCase):
                 set_at(spec, THEN, text)
                 self.assert_scan_blocks(self.draft(spec), check)
 
+    def assert_coverage_refused(self, fingerprints: dict, words: str) -> None:
+        bind(self.c, self.c / "fingerprints.json", fingerprints)
+        draft = self.draft(make_spec("cart-totals"))
+        r = self.cli("handoff", draft)
+        self.assertEqual((r.returncode, json.loads(r.stdout)["handed_off"]), (1, []), r.stderr)
+        self.assertIn(words, r.stderr)
+        self.assertEqual((self.incidents(), self.quarantined()), ({}, []))
+        self.assertIn("fingerprints", blocked_checks(self.cli("scan", draft).stdout))
+
+    def test_incomplete_fingerprint_coverage_is_refused(self) -> None:
+        coverage = {"complete": False, "truncated": True, "fingerprinted": [], "omitted": [GAP]}
+        self.assert_coverage_refused({**FINGERPRINTS, "coverage": coverage}, "src/vendor/big.min.js (too-large)")
+
+    def test_fingerprints_without_coverage_are_refused(self) -> None:
+        fingerprints = {k: v for k, v in FINGERPRINTS.items() if k != "coverage"}
+        self.assert_coverage_refused(fingerprints, "no coverage")
+
     def test_missing_inventory_fails_closed(self) -> None:
         (self.c / "inventory.json").unlink()
         r = self.cli("handoff", self.draft(make_spec("cart-totals")))
@@ -724,6 +751,20 @@ class HandoffLeakageTest(HandoffCase):
             with self.subTest(label):
                 self.assert_rejected(path)
                 self.assertEqual(list((self.k / "handoff").glob("*/spec.json")), [])
+
+    def test_graph_of_another_capability_list_is_refused(self) -> None:
+        self.bind_graph("0" * 64)
+        r = self.cli("handoff", self.draft(make_spec("cart-totals")))
+        self.assertEqual((r.returncode, json.loads(r.stdout)["handed_off"]), (1, []), r.stderr)
+        self.assertIn("C/graph.json", r.stderr)
+        self.assertFalse(self.handed_off("cart-totals").exists())
+
+    def test_changed_graph_is_refused(self) -> None:
+        path = self.c / "graph.json"
+        path.write_text(path.read_text().replace('"depends_on": []', '"depends_on": ["price-rules"]', 1))
+        r = self.cli("handoff", self.draft(make_spec("cart-totals")))
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("C/graph.json changed after the recreate step", r.stderr)
 
     def test_published_wave_comes_from_the_plan(self) -> None:
         self.handoff_ok(make_spec("cart-totals", wave=7), make_spec("receipt-print", wave=0))

@@ -3,8 +3,10 @@ from __future__ import annotations
 import base64
 import binascii
 import fcntl
+import hashlib
 import html
 import json
+import math
 import os
 import re
 import stat
@@ -14,13 +16,15 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
 from .. import index
-from ..scan import STRUCTURAL, Finding, strings_of
-from ..task import Task, TaskError, is_within
-from . import authority
+from ..scan import STRUCTURAL, Finding, passed
+from ..task import Task, TaskError, is_within, now, write_json
+from . import authority, state
 
 MAX_ARTIFACT_BYTES = 1_000_000
 MAX_DEPTH = 64
 MAX_PATH_PARTS = 32
+MAX_PATH_WORDS = 8
+MAX_NAMED_GAPS = 20
 MIN_NAME = 4
 UNQUOTE_ROUNDS = 3
 READ_CHUNK = 65536
@@ -29,11 +33,15 @@ DATA_RULES = ("code-fence", "diff", "decompiler")
 DATA_PATHS = (("example_payloads", "data"), ("scenarios", "steps", "input"), ("scenarios", "expect", "value"))
 ARCHIVE_SUFFIXES = (".tar.gz", ".tgz", ".tar", ".zip", ".skill", ".git")
 SOURCE_IDS = ("commit", "archive_sha256")
+REDACTION_KINDS = ("secret", "private-key", "header", "userinfo", "token", "suppressed")
+SCANS = "scans"
 OPEN_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0)
 BASE64_RE = re.compile(r"[A-Za-z0-9+/_-]{24,}={0,2}")
 SLASHES_RE = re.compile(r"/(?:\.?/)+")
-PATHLIKE_RE = re.compile(r"(?<![A-Za-z0-9_.@+-])[A-Za-z0-9_.@+-]+(?:/[A-Za-z0-9_.@+-]+)+")
-MARKER_RE = re.compile(r"\[REDACTED(?::[^\]\s]{0,64})?\]", re.I)
+PATH_RUN_RE = re.compile(r"[\w.@+/-]+(?:[ \t]+[\w.@+/-]+)*")
+BLANKS_RE = re.compile(r"\s+")
+REDACTED_RE = re.compile(r"(?:(?:bearer|basic)[ \t]+)?\[REDACTED:(?:" + "|".join(REDACTION_KINDS) + r")\]", re.I)
+SURROGATE_RE = re.compile("[\ud800-\udfff]")
 NON_LETTER_RE = re.compile(r"[^a-z]")
 HEADER_RE = re.compile(
     r"(?im)^[ \t]*(authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token)[ \t]*:[ \t]*(\S.*)$")
@@ -64,13 +72,30 @@ class NotJson(ArtifactError):
 
 
 @dataclass(frozen=True)
+class SourcePaths:
+    nested: frozenset[str]
+    top: frozenset[str]
+    depth: int
+    words: int
+
+
+@dataclass(frozen=True)
 class Wall:
     paths: tuple[str, ...]
     names: tuple[str, ...]
-    rel_paths: frozenset[str]
-    rel_depth: int
+    source: SourcePaths
+    inventory: bool
+    coverage: str | None
     identifiers: frozenset[str] | None
     shingles: frozenset[str] | None
+
+    def problems(self) -> list[tuple[str, str]]:
+        found = [] if self.inventory else [("inventory", "no valid C/inventory.json; the source-path and "
+                                                          "source-name checks cannot run")]
+        if self.identifiers is None:
+            return found + [("fingerprints", "no valid C/fingerprints.json; the identifier and verbatim checks "
+                                             "cannot run")]
+        return found + ([("fingerprints", self.coverage)] if self.coverage else [])
 
 
 def _field(data: dict, key: str, kind: type):
@@ -118,28 +143,60 @@ def _trusted_or_empty(task: Task, name: str) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _fingerprints(task: Task) -> tuple[frozenset[str] | None, frozenset[str] | None]:
-    fp = _trusted_or_empty(task, "fingerprints.json")
+def _fingerprints(fp: dict) -> tuple[frozenset[str] | None, frozenset[str] | None]:
     idents, prints = fp.get("identifiers"), fp.get("shingles")
     if not isinstance(idents, list) or not isinstance(prints, list):
         return None, None
     return frozenset(str(i).casefold() for i in idents), frozenset(str(s) for s in prints)
 
 
-def _rel_paths(inventory: dict) -> frozenset[str]:
-    paths = (f.get("path") for f in _field(inventory, "files", list) if isinstance(f, dict))
-    return frozenset(p.strip("/").lower() for p in paths if isinstance(p, str) and "/" in p.strip("/"))
+def path_key(raw: str) -> str:
+    text = unicodedata.normalize("NFKC", raw).lower().replace("\\", "/")
+    return BLANKS_RE.sub(" ", SLASHES_RE.sub("/", text)).strip("/ ")
 
 
-def _depth(rel: frozenset[str]) -> int:
-    return max((p.count("/") + 1 for p in rel), default=0)
+def _listed_paths(inventory: dict, fp: dict) -> set[str]:
+    files = [f.get("path") for f in _field(inventory, "files", list) if isinstance(f, dict)]
+    keys = (path_key(p) for p in [*files, *_field(fp, "paths", list)] if isinstance(p, str))
+    return {k for k in keys if k}
+
+
+def source_paths(inventory: dict, fp: dict) -> SourcePaths:
+    keys = _listed_paths(inventory, fp)
+    nested = frozenset(k for k in keys if "/" in k)
+    depth = max((k.count("/") + 1 for k in nested), default=0)
+    words = min(MAX_PATH_WORDS, 1 + max((k.count(" ") for k in keys), default=0))
+    return SourcePaths(nested, frozenset(k for k in keys if "/" not in k and "." in k), depth, words)
+
+
+def _inventory_ok(inventory: dict) -> bool:
+    return isinstance(inventory.get("files"), list) and isinstance(inventory.get("source"), dict)
+
+
+def _gaps(coverage: dict) -> str:
+    omitted = [o for o in _field(coverage, "omitted", list) if isinstance(o, dict)]
+    named = ", ".join(f"{o.get('path')} ({o.get('reason')})" for o in omitted[:MAX_NAMED_GAPS])
+    more = f" and {len(omitted) - MAX_NAMED_GAPS} more" if len(omitted) > MAX_NAMED_GAPS else ""
+    parts = [f"it omits {named}{more}"] if omitted else []
+    parts += ["its identifier or shingle list is truncated"] if coverage.get("truncated") else []
+    return "; ".join(parts) or "coverage.complete is not true"
+
+
+def coverage_problem(fp: dict) -> str | None:
+    coverage = fp.get("coverage")
+    if not isinstance(coverage, dict):
+        return "C/fingerprints.json has no coverage record; run recreate acquire again"
+    if coverage.get("complete") is True:
+        return None
+    return f"C/fingerprints.json does not cover the whole source: {_gaps(coverage)}"
 
 
 def load_wall(task: Task) -> Wall:
     inventory = _trusted_or_empty(task, "inventory.json")
-    rel = _rel_paths(inventory)
+    fp = _trusted_or_empty(task, "fingerprints.json")
     names = tuple(sorted(_source_names(inventory)))
-    return Wall(_forbidden_paths(task, inventory), names, rel, _depth(rel), *_fingerprints(task))
+    return Wall(_forbidden_paths(task, inventory), names, source_paths(inventory, fp), _inventory_ok(inventory),
+                coverage_problem(fp), *_fingerprints(fp))
 
 
 def normal(text: str) -> str:
@@ -185,8 +242,7 @@ def decoded_forms(text: str) -> list[str]:
 
 
 def _allowed(names: set[str]) -> frozenset[str]:
-    words = {w for n in names for w in index.IDENT_RE.findall(n)}
-    return frozenset(x.casefold() for x in names | words)
+    return frozenset(x.casefold() for x in names)
 
 
 def _contract_name(item) -> str:
@@ -205,20 +261,41 @@ def _sub_paths(token: str, depth: int):
             yield "/".join(parts[start:end])
 
 
+def _windows(run: str, words: int):
+    parts = BLANKS_RE.split(run)
+    for start in range(len(parts)):
+        for end in range(start + 1, min(len(parts), start + words) + 1):
+            yield " ".join(parts[start:end]).rstrip(".")
+
+
+def _path_hit(window: str, source: SourcePaths) -> bool:
+    if "/" not in window:
+        return window in source.top
+    return any(s in source.nested for s in _sub_paths(window, source.depth))
+
+
 def _sensitive(key: str) -> bool:
     folded = NON_LETTER_RE.sub("", normal(key).lower())
     return folded.endswith(SENSITIVE_KEYS)
 
 
-def _unredacted(value) -> bool:
+def redacted(text: str) -> bool:
+    return REDACTED_RE.fullmatch(text.strip()) is not None
+
+
+def _plain_value(value) -> bool:
     if isinstance(value, str):
-        return bool(value.strip()) and not MARKER_RE.search(value)
+        return bool(value.strip()) and not redacted(value)
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _unredacted(value) -> bool:
+    return any(_plain_value(v) for v in _nodes(value))
 
 
 def _header_leak(text: str) -> str | None:
     for m in HEADER_RE.finditer(text):
-        if not MARKER_RE.search(m.group(2)):
+        if not redacted(m.group(2)):
             return m.group(1).lower()
     return None
 
@@ -244,8 +321,9 @@ class Scan:
         self.found.setdefault(check, Finding(check, detail, "block"))
 
     def _rel_path_hit(self, lowered: str) -> bool:
-        subs = (s for token in PATHLIKE_RE.findall(lowered) for s in _sub_paths(token, self.wall.rel_depth))
-        return any(s in self.wall.rel_paths and s not in self.allowed for s in subs)
+        source = self.wall.source
+        windows = (w for run in PATH_RUN_RE.findall(lowered) for w in _windows(run, source.words))
+        return any(_path_hit(w, source) for w in windows)
 
     def paths(self, text: str) -> None:
         lowered = SLASHES_RE.sub("/", text.lower().replace("\\", "/"))
@@ -256,8 +334,7 @@ class Scan:
 
     def names(self, text: str) -> None:
         lowered = text.lower()
-        names = (n for n in self.wall.names if n not in self.allowed)
-        if any(re.search(rf"(?<![A-Za-z0-9]){re.escape(n)}(?![A-Za-z0-9])", lowered) for n in names):
+        if any(re.search(rf"(?<![A-Za-z0-9]){re.escape(n)}(?![A-Za-z0-9])", lowered) for n in self.wall.names):
             self.add("source-name", "mentions a name or revision id of the source")
 
     def secrets(self, text: str, data: bool) -> None:
@@ -286,8 +363,8 @@ class Scan:
 
     def text(self, text: str, rules: tuple[str, ...], data: bool) -> None:
         text = normal(text)
-        self.rules(text, rules)
         for form in (text, *decoded_forms(text)):
+            self.rules(form, rules)
             self.paths(form)
             self.names(form)
             self.secrets(form, data)
@@ -313,8 +390,8 @@ class Scan:
         self.verbatim(normal(json.dumps(node, ensure_ascii=False)))
 
     def findings(self) -> list[Finding]:
-        if self.wall.identifiers is None:
-            self.add("fingerprints", "no valid C/fingerprints.json; the identifier and verbatim checks cannot run")
+        for check, detail in self.wall.problems():
+            self.add(check, detail)
         return list(self.found.values())
 
 
@@ -433,33 +510,106 @@ def _decode(raw: bytes, name: str) -> str:
         raise ArtifactError(f"{name} is not UTF-8") from e
 
 
-def _shallow(data, name: str):
+def _texts(data):
+    for value in _nodes(data):
+        if isinstance(value, str):
+            yield value
+        elif isinstance(value, dict):
+            yield from value
+
+
+def _checked(data, name: str):
     if not _depth_ok(data):
         raise ArtifactError(f"{name} nests deeper than {MAX_DEPTH} levels")
+    if any(SURROGATE_RE.search(s) for s in _texts(data)):
+        raise ArtifactError(f"{name} holds a string with a lone surrogate, which is not Unicode text")
     return data
+
+
+def _finite(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError(f"the number {text[:24]} is not finite")
+    return value
+
+
+def _no_constant(text: str):
+    raise ValueError(f"{text} is not a JSON number")
 
 
 def parse_json(raw: bytes, name: str):
     try:
-        data = json.loads(_decode(raw, name))
+        data = json.loads(_decode(raw, name), parse_float=_finite, parse_constant=_no_constant)
     except RecursionError as e:
         raise ArtifactError(f"{name} nests deeper than {MAX_DEPTH} levels") from e
     except json.JSONDecodeError as e:
         raise NotJson(f"{name} is not JSON ({e.msg})") from e
-    return _shallow(data, name)
+    except ValueError as e:
+        raise ArtifactError(f"{name} holds a number that is not supported ({e})") from e
+    return _checked(data, name)
 
 
 def _scan_json(data, task: Task) -> list[Finding]:
     if is_unit_spec(data):
         return scan_spec(data, task)
-    return scan_clean_text("\n".join(strings_of(data)), task)
+    scan = Scan(load_wall(task), frozenset())
+    scan.text("\n".join(scan.data_strings(data)), PROSE_RULES, False)
+    return scan.findings()
 
 
-def scan_unit_artifact(path: Path, task: Task) -> list[Finding]:
-    raw = read_artifact(path, task, (task.d, task.k))
+def _scan_raw(raw: bytes, path: Path, task: Task) -> list[Finding]:
     try:
         return _scan_json(parse_json(raw, path.name), task)
     except NotJson:
         return scan_clean_text(raw.decode("utf-8"), task)
     except ArtifactError as e:
         return [Finding("malformed", str(e), "block")]
+
+
+def _draft_rel(task: Task, path: Path) -> str | None:
+    return f"D/drafts/{path.parent.name}/{path.name}" if path.parent.parent == task.d / "drafts" else None
+
+
+def _scan_record_path(task: Task, rel: str) -> Path:
+    return state.authority_root(task) / SCANS / f"{rel}.json"
+
+
+def _record_scan(task: Task, path: Path, raw: bytes, findings: list[Finding]) -> None:
+    rel = _draft_rel(task, path)
+    if rel is None:
+        return
+    blocked = sorted({f.check for f in findings if f.severity == "block"})
+    write_json(_scan_record_path(task, rel), {"path": rel, "sha256": hashlib.sha256(raw).hexdigest(),
+                                              "passed": passed(findings), "checks": blocked, "scanned": now()})
+
+
+def scan_unit_artifact(path: Path, task: Task) -> list[Finding]:
+    raw = read_artifact(path, task, (task.d, task.k))
+    findings = _scan_raw(raw, path, task)
+    _record_scan(task, path, raw, findings)
+    return findings
+
+
+def _scan_doc(task: Task, rel: str) -> dict:
+    try:
+        doc = json.loads(_scan_record_path(task, rel).read_bytes())
+    except (OSError, ValueError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def _scan_current(task: Task, path: Path) -> bool:
+    try:
+        raw = read_artifact(path, task, (task.d / "drafts",))
+    except (ArtifactError, TaskError):
+        return False
+    doc = _scan_doc(task, f"D/drafts/{path.parent.name}/{path.name}")
+    return doc.get("passed") is True and doc.get("sha256") == hashlib.sha256(raw).hexdigest()
+
+
+def draft_scan_passed(task: Task, unit: str) -> bool:
+    folder = task.d / "drafts" / unit
+    if folder.is_symlink() or not folder.is_dir():
+        return False
+    entries = sorted(folder.iterdir())
+    return bool(entries) and all(_scan_current(task, p) for p in entries)

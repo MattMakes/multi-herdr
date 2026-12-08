@@ -71,20 +71,36 @@ def _leaks(t: Task, contract: dict, package: dict) -> list[str]:
     return [f"leakage {f.check}: {f.detail}" for f in findings if f.severity == "block"]
 
 
-def _problems(t: Task, contract: dict, package: dict) -> list[str]:
+def _language(contract: dict, decision: dict) -> list[str]:
+    given, approved = contract["language"], str(decision.get("target_language") or "")
+    same = given.strip().casefold() == approved.strip().casefold()
+    return [] if same else [f"the contract language {given} is not the GATE 1 target language {approved}"]
+
+
+def _dependencies(contract: dict, decision: dict) -> list[str]:
+    policy = decision.get("dependency_policy")
+    if policy == "any-vetted":
+        return []
+    allowed = set(decision.get("allowed_dependencies") or [])
+    return [f"dependency {d} is not allowed by the GATE 1 policy {policy}" for d in contract["dependencies"]
+            if d not in allowed]
+
+
+def _problems(t: Task, contract: dict, package: dict, decision: dict) -> list[str]:
     errors = schema.validate(contract, state.load_schema("app-contract"))
     if errors:
         return ["schema: " + e for e in errors[:8]]
     units = {i["unit_id"] for i in package["items"]}
     slots = {s["slot_id"] for s in app_handoff.asset_slots(t)[1]}
-    return cross_refs(contract, units, slots) + _leaks(t, contract, package)
+    policy = _language(contract, decision) + _dependencies(contract, decision)
+    return cross_refs(contract, units, slots) + policy + _leaks(t, contract, package)
 
 
 def _handed_off(t: Task) -> dict:
     package = app_handoff.read_package(t)
     if not package["items"]:
         raise TaskError("no handed-off unit yet; run recreate handoff first")
-    problems = app_handoff.verify_package(t)
+    problems = app_handoff.verify_items(t, package)
     if problems:
         raise Invalid(problems)
     return package
@@ -101,10 +117,10 @@ def _load_contract(t: Task) -> tuple[bytes, dict]:
         raise Invalid([str(e)]) from e
 
 
-def check(t: Task) -> tuple[bytes, list[str]]:
+def check(t: Task, decision: dict) -> tuple[bytes, list[str]]:
     package = _handed_off(t)
     raw, contract = _load_contract(t)
-    problems = _problems(t, contract, package)
+    problems = _problems(t, contract, package, decision)
     if problems:
         raise Invalid(problems)
     return raw, sorted(i["unit_id"] for i in package["items"])
@@ -121,17 +137,25 @@ def _refuse(t: Task, problems: list[str]) -> int:
 def _record(t: Task, raw: bytes, units: list[str]) -> int:
     record = t.k / RECORD
     authority.record(t, record, {"task_id": t.id, "recorded": now(), "sha256": hashlib.sha256(raw).hexdigest(),
-                                 "units": units})
+                                 "units": units, "generation": app_handoff.generation(t)})
     print(json.dumps({"contract": str(t.k / CONTRACT), "valid": True, "record": str(record)}, indent=2))
     print(f"recorded the shared contract for {len(units)} unit(s)", file=sys.stderr)
     return 0
 
 
-def run(args) -> int:
-    t = state.load(args.task)
-    app_handoff.require_gate1_approved(t)
+def _checked(t: Task) -> int:
+    decision = app_handoff.require_gate1_approved(t)
     try:
-        raw, units = check(t)
+        raw, units = check(t, decision)
     except Invalid as e:
         return _refuse(t, e.problems)
     return _record(t, raw, units)
+
+
+def run(args) -> int:
+    t = state.load(args.task)
+    try:
+        with app_handoff.package_lock(t):
+            return _checked(t)
+    except app_handoff.Rejected as e:
+        raise TaskError(f"refused: {e}") from None

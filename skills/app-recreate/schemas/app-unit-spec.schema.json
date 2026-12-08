@@ -124,7 +124,8 @@
         "properties": {
           "seam_id": {"$ref": "#/$defs/id"},
           "kind": {"$ref": "#/$defs/seam_kind"},
-          "description": {"$ref": "#/$defs/text"}
+          "description": {"$ref": "#/$defs/text"},
+          "replay": {"enum": ["standin", "none"]}
         }
       }
     },
@@ -221,8 +222,7 @@
       "additionalProperties": false,
       "properties": {
         "unit_id": {"$ref": "#/$defs/id"},
-        "runs": {"type": "array", "items": {"type": "string"}},
-        "notes": {"type": "string"}
+        "runs": {"type": "array", "items": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"}}
       }
     },
     "review": {
