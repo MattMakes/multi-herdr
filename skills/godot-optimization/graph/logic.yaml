@@ -1,0 +1,214 @@
+schema_version: 1
+skill: godot-optimization
+source_digest: "sha256:d72f2359c45ae2de4b6340d5ad684676451745a3333f48fdff7c4ce9bdfda12e"
+kind: reference
+intent: >-
+  Reference for Godot performance work: the CPU profiler and monitors, draw
+  call reduction, physics tuning, GDScript hot-path patterns, memory and
+  object pooling, and a bottleneck table. Deep branches in the references
+  cover release-build timing, V-Sync and frame caps, CPU versus GPU triage,
+  render statistics from Viewport.get_render_info, frame-time percentiles,
+  a repeatable command-line benchmark, MultiMesh, RenderingServer canvas
+  items, direct physics space queries, time-sliced job queues, staggered
+  agent updates and WorkerThreadPool group tasks.
+triggers:
+  - phrase: "Godot game is slow or drops frames"
+    when: "the task is to find or fix a performance problem in a Godot project"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "draw calls, physics cost or memory growth"
+    when: "the task names draw calls, physics tuning, leaks or object pooling"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "read the profiler Self and Total columns"
+    when: "profiler output must be interpreted against the frame budget"
+    depth: 1
+    source: {file: SKILL.md, section: 1. Using the Profiler}
+  - phrase: "texture atlas, instance uniform or LOD"
+    when: "draw calls are high and batching or materials need work"
+    depth: 1
+    source: {file: references/draw-calls.md, section: Reducing Unique Materials}
+  - phrase: "pause processing when off screen"
+    when: "nodes outside the view still cost frame time"
+    depth: 2
+    source: {file: references/draw-calls.md, section: Visibility Culling}
+  - phrase: "lower physics tick rate"
+    when: "a top-down or turn-based game does not need 60 Hz physics"
+    depth: 2
+    source: {file: references/physics-tuning.md, section: Physics Tick Rate Tuning}
+  - phrase: "object pool for bullets and effects"
+    when: "instantiate and queue_free of short-lived nodes shows in the profiler"
+    depth: 1
+    source: {file: references/memory-management.md, section: Object Pooling}
+  - phrase: "debug profile versus release timing"
+    when: "a speed-up must be proved or profiler numbers disagree with player reports"
+    depth: 1
+    source: {file: references/measuring-performance.md, section: "1. Find Hot Spots in Debug, Prove Gains in Release"}
+  - phrase: "remove V-Sync and the frame cap to measure"
+    when: "two builds show the same frame time at the monitor refresh rate"
+    depth: 2
+    source: {file: references/measuring-performance.md, section: 2. Remove the Frame Cap While Measuring}
+  - phrase: "CPU or GPU bound, Visual Profiler, --gpu-profile"
+    when: "the CPU profiler shows little but the frame is still slow"
+    depth: 2
+    source: {file: references/measuring-performance.md, section: 3. CPU or GPU?}
+  - phrase: "1% low FPS and frame-time percentiles"
+    when: "a report would use average FPS"
+    depth: 2
+    source: {file: references/measuring-performance.md, section: "5. Percentiles, Not Average FPS"}
+  - phrase: "repeatable benchmark launch with --bench"
+    when: "a benchmark scene must run the same way each time"
+    depth: 2
+    source: {file: references/measuring-performance.md, section: 6. A Repeatable Benchmark Run}
+  - phrase: "thousands of copies of one mesh"
+    when: "grass, rocks, crowds or bullets need one draw call"
+    depth: 2
+    source: {file: references/scaling-techniques.md, section: "1. Thousands of Copies of One Mesh: MultiMesh"}
+  - phrase: "draw sprites without nodes through RenderingServer"
+    when: "node count itself is the cost of many static sprites"
+    depth: 2
+    source: {file: references/scaling-techniques.md, section: "2. Drawing Without Nodes: RenderingServer"}
+  - phrase: "many rays without RayCast nodes"
+    when: "line-of-sight checks for many agents cost too much"
+    depth: 2
+    source: {file: references/scaling-techniques.md, section: "3. Many Rays: Query the Space Directly"}
+  - phrase: "spread work over frames or stagger agents"
+    when: "per-frame work scales with entity count and can tolerate delay"
+    depth: 2
+    source: {file: references/scaling-techniques.md, section: 4. Spread Work over Frames}
+  - phrase: "WorkerThreadPool batch job"
+    when: "a heavy loop must use all cores and apply its result on the main thread"
+    depth: 2
+    source: {file: references/scaling-techniques.md, section: 6. Batch Jobs on Worker Threads}
+skill_links:
+  - type: composes_with
+    target: godot-debugging
+    reason: "godot-debugging owns systematic debugging, custom monitors and the in-game overlay that measuring-performance.md points to."
+  - type: composes_with
+    target: godot-code-review
+    reason: "godot-code-review owns the performance review checklist."
+  - type: composes_with
+    target: godot-export-pipeline
+    reason: "release export settings decide the release build that gains must be proved on."
+  - type: composes_with
+    target: godot-physics-system
+    reason: "godot-physics-system owns collision shapes, layers and body types that physics-tuning.md tunes."
+  - type: composes_with
+    target: godot-2d-essentials
+    reason: "godot-2d-essentials covers 2D mesh optimization, particle cost and draw order."
+  - type: composes_with
+    target: godot-multithreading
+    reason: "scaling-techniques.md defers thread rules for WorkerThreadPool to godot-multithreading."
+    when: ["work must move off the main thread"]
+  - type: composes_with
+    target: godot-mobile-development
+    reason: "godot-mobile-development owns mobile performance budgets."
+    when: ["the target is a mobile device"]
+topics:
+  - id: profiler
+    title: "Profiler and frame budget"
+    triggers: ["frame budget 16.6 ms", "Self versus Total", "Performance.get_monitor"]
+    summary: "Open Debugger > Profiler for a demanding scene; high Self time marks a hotspot, high Calls marks a cheap function called too often, and Monitors give live engine counts."
+    source: {file: SKILL.md, section: 1. Using the Profiler}
+  - id: draw-calls
+    title: "Draw call reduction"
+    triggers: ["Total Draw Calls", "texture atlas", "unique materials"]
+    summary: "Keep compatible 2D sprites consecutive and sharing a texture, share one material and vary it by instance uniform, pack atlases and cull off-screen work."
+    source: {file: references/draw-calls.md, section: Automatic 2D Batching}
+  - id: visibility-lod
+    title: "Visibility culling and 3D LOD"
+    triggers: ["VisibleOnScreenNotifier", "visibility ranges", "mesh LOD"]
+    summary: "Pause processing for off-screen nodes with VisibleOnScreenNotifier2D or 3D and set LOD through import settings or visibility ranges, not script swaps."
+    source: {file: references/draw-calls.md, section: Visibility Culling}
+  - id: physics-tuning
+    title: "Physics tuning"
+    triggers: ["collision layers and masks", "ConcavePolygonShape3D", "physics_ticks_per_second", "Area2D versus raycast"]
+    summary: "Trim masks, use primitive shapes on moving bodies, lower the tick rate when the game allows it and pick Area for continuous tracking or a bounded query for sparse checks."
+    source: {file: references/physics-tuning.md, section: Collision Layers and Masks}
+  - id: cpu-hot-paths
+    title: "GDScript hot-path patterns"
+    triggers: ["allocation in _process", "StringName", "typed arrays", "preload versus load"]
+    summary: "Cache containers instead of allocating per frame, compare StringName, use typed arrays and PackedArrays, type hot-path signatures and preload at class scope."
+    source: {file: references/cpu-bottlenecks.md, section: Avoid Allocations in _process}
+  - id: memory
+    title: "Memory monitoring and freeing"
+    triggers: ["MEMORY_STATIC", "OBJECT_COUNT", "queue_free versus free", "duplicate resource"]
+    summary: "Watch memory and object count across scene reloads, duplicate resources that need per-instance changes and free nodes with queue_free."
+    source: {file: references/memory-management.md, section: Monitoring Memory at Runtime}
+  - id: object-pooling
+    title: "Object pooling"
+    triggers: ["bullet pool", "object_pool.gd", "C# pool"]
+    summary: "Pool bullets, hit effects and particles; size the pool to avoid growth in play and reset position, velocity and signals when reusing an instance."
+    source: {file: references/memory-management.md, section: Object Pooling}
+  - id: bottleneck-table
+    title: "Common bottlenecks table"
+    triggers: ["signal connection overhead", "TileMapLayer", "VRAM compressed textures", "active bodies"]
+    summary: "Maps eight symptoms to a diagnosis tool and a fix, including draw calls, _process script cost, signals, TileMap, textures, physics bodies, strings and instantiate."
+    source: {file: SKILL.md, section: 6. Common Bottlenecks}
+  - id: anti-patterns
+    title: "Top anti-patterns and checklist"
+    triggers: ["performance review", "ready to ship", "performance complaint"]
+    summary: "Five anti-patterns plus a checklist over profiler, draw calls, physics, GDScript, memory and pooling to run before shipping."
+    source: {file: SKILL.md, section: 8. Checklist}
+  - id: measure-correctly
+    title: "Measure in release without caps"
+    triggers: ["release export timing", "--disable-vsync", "--max-fps 0"]
+    summary: "Find hotspots in a debug run, prove gains with release-export frame times on the same scene, and turn off V-Sync and the frame cap while measuring."
+    source: {file: references/measuring-performance.md, section: "1. Find Hot Spots in Debug, Prove Gains in Release"}
+  - id: cpu-or-gpu
+    title: "CPU or GPU triage"
+    triggers: ["Visual Profiler", "--gpu-profile", "scaling_3d_scale 0.5"]
+    summary: "Halve the 3D render scale: a large frame-time drop means a per-pixel cost, otherwise look at draw calls, geometry or the CPU."
+    source: {file: references/measuring-performance.md, section: 3. CPU or GPU?}
+  - id: render-stats-percentiles
+    title: "Render statistics and percentiles"
+    triggers: ["Viewport.get_render_info", "p99 frame time", "1% low"]
+    summary: "Read draw calls, objects and primitives per frame, record frame times and report percentiles, skipping the first seconds after a scene loads."
+    source: {file: references/measuring-performance.md, section: "5. Percentiles, Not Average FPS"}
+  - id: benchmark-run
+    title: "Repeatable benchmark and micro-benchmarks"
+    triggers: ["OS.get_cmdline_user_args", "--fixed-fps", "get_ticks_usec"]
+    summary: "Run a benchmark scene from the command line the same way each time; use medians of many calls for micro-benchmarks and do not use --fixed-fps for speed."
+    source: {file: references/measuring-performance.md, section: 6. A Repeatable Benchmark Run}
+  - id: multimesh
+    title: "MultiMesh instancing"
+    triggers: ["MultiMeshInstance3D", "INSTANCE_CUSTOM"]
+    summary: "One MultiMesh draws all instances of a mesh in one draw call, with per-instance transform, color and custom data."
+    source: {file: references/scaling-techniques.md, section: "1. Thousands of Copies of One Mesh: MultiMesh"}
+  - id: rendering-server
+    title: "RenderingServer canvas items"
+    triggers: ["RenderingServer.canvas_item_create", "nodeless sprites"]
+    summary: "Draw many static sprites as server canvas items under one node to avoid the cost of one node per sprite."
+    source: {file: references/scaling-techniques.md, section: "2. Drawing Without Nodes: RenderingServer"}
+  - id: space-queries
+    title: "Direct physics space queries"
+    triggers: ["intersect_ray", "PhysicsRayQueryParameters", "line of sight"]
+    summary: "Query the physics space directly from _physics_process instead of keeping many RayCast nodes."
+    source: {file: references/scaling-techniques.md, section: "3. Many Rays: Query the Space Directly"}
+  - id: time-slicing
+    title: "Job queue and staggered updates"
+    triggers: ["budget_usec", "repath_frames", "agent id offset"]
+    summary: "Run queued Callables within a per-frame microsecond budget, and offset each agent's repath by its id so updates do not land on one frame."
+    source: {file: references/scaling-techniques.md, section: 4. Spread Work over Frames}
+  - id: worker-threads
+    title: "WorkerThreadPool batch jobs"
+    triggers: ["add_group_task", "height map on all cores"]
+    summary: "Fill data on all cores with a group task, then apply the result on the main thread; thread rules live in godot-multithreading."
+    source: {file: references/scaling-techniques.md, section: 6. Batch Jobs on Worker Threads}
+findings:
+  - code: conflict
+    severity: low
+    detail: "SKILL.md says it covers Godot 4.3+ and cites TileMapLayer as 4.3+, but the fleet references state that all code targets Godot 4.7 and the Section 2 text relies on 4.7 2D batching."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "SKILL.md Section 3 mentions a bounded direct query for sparse checks but does not link scaling-techniques.md section 3, where the direct query recipe lives."
+    target: references/scaling-techniques.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The SKILL.md Checklist has no step to prove a gain with a release export, V-Sync off and percentiles; that discipline sits only in measuring-performance.md, listed under Fleet additions."
+    target: references/measuring-performance.md
+  - code: missing_verify
+    severity: low
+    detail: "Sections 2 to 6 give fixes but no step that reruns the same profiler scenario after the fix to confirm the gain; only the closing checklist gives a before-ship pass."
+    target: SKILL.md
