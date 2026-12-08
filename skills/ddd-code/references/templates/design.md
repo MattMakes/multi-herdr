@@ -6,7 +6,7 @@
 | Deployable | `{{deployable-id}}` ({{kind}}) · team `{{team-id}}` · data store {{own / shared}} |
 | Module path | `{{module_path}}` |
 | Structure | {{hexagonal (domain / application / adapters) | vertical slices | records + use cases}} |
-| Purpose | {{from the bounded-context canvas}} — canvas: `{{ddd/07-define/<context>/bounded-context-canvas.md}}` |
+| Purpose | {{from the bounded-context canvas}} — canvas: `{{ddd/08-define/<context>/bounded-context-canvas.md}}` |
 | Domain roles | {{from define}} |
 
 ## 1. Module layout

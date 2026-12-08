@@ -520,6 +520,25 @@
       "verbatim": false
     },
     {
+      "name": "ddd-code",
+      "copied_files": [
+        "SKILL.md",
+        "references/aggregate-design.md",
+        "references/architecture-and-modules.md",
+        "references/event-sourcing.md",
+        "references/lang-csharp.md",
+        "references/lang-go.md",
+        "references/lang-java-kotlin.md",
+        "references/lang-python.md",
+        "references/lang-typescript.md",
+        "references/templates/aggregate-canvas.md",
+        "references/templates/design.md",
+        "references/templates/implementation-plan.md"
+      ],
+      "verbatim": false,
+      "budget_exempt": "adapted upstream skill from MattMakes/skill-marketplace (SKILL.md exceeds 12 KiB)"
+    },
+    {
       "name": "ddd-connect",
       "copied_files": [
         "SKILL.md",
@@ -532,6 +551,15 @@
       "budget_exempt": "adapted upstream skill from MattMakes/skill-marketplace (SKILL.md exceeds 12 KiB)"
     },
     {
+      "name": "ddd-contracts",
+      "copied_files": [
+        "SKILL.md",
+        "references/contract-entry-guide.md"
+      ],
+      "verbatim": false,
+      "budget_exempt": "adapted upstream skill from MattMakes/skill-marketplace (SKILL.md exceeds 12 KiB)"
+    },
+    {
       "name": "ddd-decompose",
       "copied_files": [
         "SKILL.md",
@@ -539,6 +567,19 @@
         "references/context-map-patterns.md",
         "references/independent-service-heuristics.md",
         "references/subdomains-template.md"
+      ],
+      "verbatim": false,
+      "budget_exempt": "adapted upstream skill from MattMakes/skill-marketplace (SKILL.md exceeds 12 KiB)"
+    },
+    {
+      "name": "ddd-define",
+      "copied_files": [
+        "SKILL.md",
+        "references/bounded-context-canvas.template.md",
+        "references/canvas-guide.md",
+        "references/domain-roles.md",
+        "references/quality-storming.md",
+        "references/system-context.template.md"
       ],
       "verbatim": false,
       "budget_exempt": "adapted upstream skill from MattMakes/skill-marketplace (SKILL.md exceeds 12 KiB)"

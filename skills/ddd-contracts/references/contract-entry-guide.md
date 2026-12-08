@@ -10,8 +10,8 @@ The worked example (from the mealkit fixture) that every section below refers to
   "entityStatus": "Draft", "version": "1.0",
   "domain": "billing", "owners": ["solo"], "consumers": ["fulfilment"], "reviewers": ["solo"],
   "pattern": "published-language", "delivery": "at-least-once", "via": "message-bus",
-  "schema": "ddd/09-contracts/schemas/week-charged.schema.json",
-  "example": "ddd/09-contracts/examples/week-charged.json",
+  "schema": "ddd/10-contracts/schemas/week-charged.schema.json",
+  "example": "ddd/10-contracts/examples/week-charged.json",
   "semantics": ["Emitted at most once per (subscriptionId, week); consumers must de-duplicate on that pair"],
   "termsOfUse": "Additive changes only within version 1.x; a removed or retyped field is 2.0.",
   "glossary": "ddd/glossary.md#billing-context",
@@ -38,7 +38,7 @@ act. `Deprecated` marks an entry whose message left connect (keep the schema fil
 
 **`pattern` / `delivery` / `via`** — copied facts (context-mapping pattern, delivery guarantee, transport), mapped on ingest (see "Pattern mapping"). They are in the entry because they change what a consumer must build: `published-language` + `at-least-once` + `message-bus` means "idempotent subscriber"; `customer-supplier` + `sync` + `http` means "caller that handles refusal and timeout". `via` is the **primary** transport (the flow steps'); when connect lists `messages[].channels[]` — one message that travels two ways, a per-item API call *and* a nightly SFTP manifest — the others go in the entry's `channels[]` as whole `{via, sync, delivery, note}` objects, never as bare names. A second transport is a second promise: the nightly manifest is not at-least-once because the API is, and the `note` is usually the only thing that says what the second channel actually is. So `contracts.md` renders "sync via http, also via file (at-most-once, async): the depot picks the manifest up overnight" — enough to build the second consumer from. A `sync` message never keeps `file` as its primary channel: `sync via file` is a contradiction, not a contract.
 
-**`schema` / `example`** — project-root-relative paths into `ddd/09-contracts/`. One example per schema; it must validate. Make the example production-plausible — a reviewer spots a wrong model faster in `"week": "2026-W36"` than in a type declaration, and it becomes the first test fixture.
+**`schema` / `example`** — project-root-relative paths into `ddd/10-contracts/`. One example per schema; it must validate. Make the example production-plausible — a reviewer spots a wrong model faster in `"week": "2026-W36"` than in a type declaration, and it becomes the first test fixture.
 
 **`semantics`** — see below. The single highest-value field.
 

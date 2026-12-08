@@ -1,6 +1,6 @@
 # Implementation plan — {{project title}}
 
-Produced by `ddd-code` on {{date}} from `ddd/07-define/define.json`, `ddd/04-strategize/strategize.json`, `ddd/05-connect/connect.json`, `ddd/06-organise/organise.json`, `ddd/02-discover/discover.json`. Language {{language}} · framework {{framework}} · architecture {{style}} · deployables {{ids}} · scaffold generated: {{no}}
+Produced by `ddd-code` on {{date}} from `ddd/08-define/define.json`, `ddd/04-strategize/strategize.json`, `ddd/05-connect/connect.json`, `ddd/06-organise/organise.json`, `ddd/02-discover/discover.json`. Language {{language}} · framework {{framework}} · architecture {{style}} · deployables {{ids}} · scaffold generated: {{no}}
 
 ## In plain words
 
@@ -23,13 +23,16 @@ per sentence, any jargon glossed the first time.>
 Each slice is a vertical slice (Event Modeling): one command or one view, specified Given/When/Then, tests first, done when the tests pass and the fitness test still passes.
 
 ## Slice 0 — Walking skeleton
-- Goal: every context's module folders exist (design.md §1), the architecture fitness test runs in CI, one composition root per deployable starts.
+- Goal: every context's module folders exist (design.md §1), the architecture fitness tests run in CI, one composition root per deployable starts.
 - Files/modules: {{module paths}}; `{{tests/architecture/…}}`; `{{apps/<deployable>/main}}`.
-- Tests (write first): {{fitness test: domain imports nothing outward}}.
+- Tests (write first): {{fitness test: domain imports nothing outward}}, plus one architecture fitness test per boundary, one line each, naming the relationship id from `decompose.json` `relationships[]` (or its upstream and downstream contexts):
+  - Fitness test for boundary `{{relationship-id}}` ({{upstream-context}} -> {{downstream-context}}): `{{downstream-context}}` uses only `{{upstream-context}}`'s published contract, never its domain types.
+  - {{one line per relationship}}
+- Baseline rule: each boundary test starts from a frozen baseline of the violations that exist today. It fails on new violations. The baseline is shrink-only: a fixed violation leaves the baseline, and no entry is ever added.
 - Done when: `{{test command}}` is green with zero business logic.
 
 ## Slice 1 — `{{core-context}}`: `{{command-id}}` → `{{pivotal-event-id}}`
-- Implements: `{{ddd/08-code/<ctx>/aggregate-canvas-<id>.md}}` (invariants {{I1, I2}}), flow `{{F1}}` steps {{1–2}}, policy `{{policy-id}}`.
+- Implements: `{{ddd/09-code/<ctx>/aggregate-canvas-<id>.md}}` (invariants {{I1, I2}}), flow `{{F1}}` steps {{1–2}}, policy `{{policy-id}}`.
 - Files/modules: `{{module_path}}/domain/{{aggregate}}`, `application/commands/{{UseCase}}`, `application/ports/driven/{{Repository}}`, `adapters/driven/persistence/InMemory{{…}}`.
 - Tests (write first): `{{rejects …}}`, `{{given … when … then …}}`, `contract: {{event-id}}`.
 - Done when: the use case emits `{{event-id}}` through the in-memory adapters; no HTTP yet.
@@ -46,6 +49,7 @@ Each slice is a vertical slice (Event Modeling): one command or one view, specif
 - {{things deliberately deferred, with the open-question id}}
 
 ## Hand-off
-1. Run `software:create-plan` on this file to expand each slice into tasks with exact paths, code and commands.
-2. Implement slice by slice with `software:tdd`: invariant tests first, watch them fail, then the minimum code.
+1. Expand each slice into tasks with exact paths, code and commands (the `create-plan` skill).
+2. Implement slice by slice with the `tdd` skill: invariant tests first, watch them fail, then the minimum code.
 3. If implementation changes an aggregate boundary or a message contract, update the canvas / `code.json` and re-run `ddd validate ddd --step code`; upstream changes → `ddd` marks steps stale.
+4. After step 10, `ddd balance final` (step 07 Run 2) checks Slice 0: 1 fitness test line per boundary and the frozen baseline, new violations and shrink-only rule.

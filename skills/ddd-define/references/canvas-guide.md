@@ -132,7 +132,7 @@ Write 2–4, at least one of each kind:
 
 ## 11. Open questions
 
-README: "If you have questions that no one in the room can answer while running a workshop you can enter them into this section." Carry `discover.hotspots` near this context, `connect.coupling_concerns` involving it, unanswered upstream `open_questions`, and everything you would have asked in interactive mode. Mark blocking ones (`blocking: true` in the envelope) — `ddd mark … draft` instead of `done` if any are blocking. A finding for step 8 that nobody has to answer (an integration style to pick per module, a relationship define chose because decompose had none) is a `notes_for_downstream` entry for `code`, not a question — the pre-fill already files its own that way.
+README: "If you have questions that no one in the room can answer while running a workshop you can enter them into this section." Carry `discover.hotspots` near this context, `connect.coupling_concerns` involving it, unanswered upstream `open_questions`, and everything you would have asked the operator. Mark blocking ones (`blocking: true` in the envelope) — `ddd mark … draft` instead of `done` if any are blocking. A finding for step 09 that nobody has to answer (an integration style to pick per module, a relationship define chose because decompose had none) is a `notes_for_downstream` entry for `code`, not a question — the pre-fill already files its own that way.
 
 ## 12. Header: owning team and deployable (not on the v5 canvas, required here)
 

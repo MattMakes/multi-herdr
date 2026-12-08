@@ -135,7 +135,7 @@ Coding agents optimise for making the immediate feature work, not for preserving
 
 1. **A dependency-free domain layer, enforced by a test that runs in CI**: ArchUnit (Java/Kotlin), Spring Modulith `verify()`, NetArchTest / ArchUnitNET (C#), dependency-cruiser or eslint-plugin-boundaries (TS), import-linter (Python), `internal/` packages + go-arch-lint (Go). Start with 3–5 rules on the critical boundaries: domain → nothing outward; application → domain only; adapters → anything; contexts → only each other's published API.
 2. **Rules the agent can read**: put the layout of §3, the forbidden imports and the port/adapter naming into `CLAUDE.md` / `AGENTS.md` / rules files. Say "one interface per use case", "never import the ORM/framework in `domain/`", "in-memory adapter for every driven port".
-3. **Invariants as failing tests before implementation** — the plan's slices name the tests; the agent must see them fail first (software:tdd).
+3. **Invariants as failing tests before implementation** — the plan's slices name the tests; the agent must see them fail first (the `tdd` skill).
 4. **Small units**: one aggregate per file/folder, one use case per file, so an edit fits one bounded concern in the context window.
 5. **Review for drift**, not just for correctness: a passing feature that added a repository call inside an aggregate is a regression.
 
