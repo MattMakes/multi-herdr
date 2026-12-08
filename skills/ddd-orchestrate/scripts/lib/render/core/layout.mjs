@@ -498,65 +498,133 @@ function nearestPlacement(neighbour, size, occupied, horizontal, sp) {
   return neighbour ? placementNear(neighbourStart(neighbour, size, horizontal, sp), horizontal, free) : null;
 }
 
-function layoutIncremental(norm, prev, direction, sp) {
-  const nodes = new Map();
+function retainIncrementalNode(state, previous, node) {
+  const prior = previous.get(node.id);
+  const size = nodeSize(node);
+  const valid = prior && Number.isFinite(prior.x) && Number.isFinite(prior.y);
+  valid && rememberNodePosition(state, node.id, prior, size);
+}
+
+function rememberNodePosition(state, id, prior, size) {
+  state.nodes.set(id, { x: prior.x, y: prior.y, w: size.w, h: size.h });
+  (prior.w !== size.w || prior.h !== size.h) && state.changed.add(id);
+  state.kept.push(id);
+}
+
+function placeIncrementalNode(state, norm, direction, sp, node) {
+  state.nodes.has(node.id) || addMissingNode(state, norm, direction, sp, node);
+}
+
+function addMissingNode(state, norm, direction, sp, node) {
+  const size = nodeSize(node);
+  recordAddedNode(state, node.id, size, placeNew(node.id, size, norm, state.nodes, direction, sp));
+}
+
+function recordAddedNode(state, id, size, at) {
+  state.nodes.set(id, { ...at, w: size.w, h: size.h });
+  state.changed.add(id);
+  state.added.push(id);
+}
+
+function incrementalNodes(norm, previous, direction, sp) {
+  const state = { nodes: new Map(), changed: new Set(), kept: [], added: [] };
+  norm.nodes.forEach(retainIncrementalNode.bind(undefined, state, previous));
+  norm.nodes.forEach(placeIncrementalNode.bind(undefined, state, norm, direction, sp));
+  return state;
+}
+
+function previousEdgeUsable(previous, edge, changed) {
+  return previous?.points?.length >= 2 && !changed.has(edge.from) && !changed.has(edge.to);
+}
+
+function incrementalLabelBox(label, at) {
+  const width = textWidth(String(label), EDGE_LABEL_FONT) + 8;
+  return { x: at.x - width / 2, y: at.y - EDGE_LABEL_FONT / 2, width, height: EDGE_LABEL_FONT + 5 };
+}
+
+function copyLayoutPoint(q) {
+  return { x: q.x, y: q.y };
+}
+
+function keepIncrementalEdge(routes, edge, previous) {
+  const labelAt = previous.labelAt ? copyLayoutPoint(previous.labelAt) : midpoint(previous.points);
+  routes.edges.set(edge.id, { points: previous.points.map(copyLayoutPoint), labelAt });
+  edge.label && labelAt && routes.labels.push(incrementalLabelBox(edge.label, labelAt));
+}
+
+function selectIncrementalEdge(routes, previousEdges, changed, edge) {
+  const previous = previousEdges.get(edge.id);
+  return previousEdgeUsable(previous, edge, changed)
+    ? keepIncrementalEdge(routes, edge, previous)
+    : routes.rerouted.push(edge);
+}
+
+function routeIncrementalEdge(boxes, edge) {
+  return connectionPath(boxes.get(edge.from), boxes.get(edge.to), { obstacles: boxes });
+}
+
+function routePoint([x, y]) {
+  return { x, y };
+}
+
+function keepReroutedEdge(placed, routes, edge, index) {
+  const route = placed[index];
+  const points = route.points.map(routePoint);
+  const labelAt = route.labelAt ? { x: route.labelAt[0], y: route.labelAt[1] + 4 } : midpoint(points);
+  routes.edges.set(edge.id, { points, labelAt });
+}
+
+function boxEntry([id, box]) {
+  return [id, toBox(id, box)];
+}
+
+function rerouteIncrementalEdges(nodes, routes) {
+  const boxes = new Map(Array.from(nodes, boxEntry));
+  const placed = routes.rerouted.map(routeIncrementalEdge.bind(undefined, boxes));
+  placeLabels(placed, routes.rerouted, boxes, { fontSize: EDGE_LABEL_FONT, labelObstacles: routes.labels });
+  routes.rerouted.forEach(keepReroutedEdge.bind(undefined, placed, routes));
+}
+
+function incrementalEdges(norm, previous, state) {
+  const routes = { edges: new Map(), rerouted: [], labels: [] };
+  norm.edges.forEach(selectIncrementalEdge.bind(undefined, routes, previous, state.changed));
+  rerouteIncrementalEdges(state.nodes, routes);
+  return routes;
+}
+
+function checkGroupMember(warnings, group, frame, box, id) {
+  const overlaps = !group.members.includes(id) && rectsOverlap(frame, occupiedPlacementBox(box));
+  overlaps && warnings.push(`group ${group.id} now encloses non-member ${id}; a fresh layout (no previous) will untangle it`);
+}
+
+function warnEnclosedNodes(groups, nodes, warnings, group) {
+  const frame = groups.get(group.id);
+  frame && nodes.forEach(checkGroupMember.bind(undefined, warnings, group, occupiedPlacementBox(frame)));
+}
+
+function incrementalSummary(state, routes) {
+  const added = state.added.length ? ` (${state.added.join(', ')})` : '';
+  return `incremental: placed ${state.added.length} new node(s)${added}, kept ${state.kept.length}, rerouted ${routes.rerouted.length} edge(s)`;
+}
+
+function incrementalWarnings(norm, state, routes, groups) {
   const warnings = [];
-  const changed = new Set();
-  const kept = [];
-  for (const n of norm.nodes) {
-    const p = prev.nodes.get(n.id);
-    const size = nodeSize(n);
-    if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
-      nodes.set(n.id, { x: p.x, y: p.y, w: size.w, h: size.h });
-      if (p.w !== size.w || p.h !== size.h) changed.add(n.id);
-      kept.push(n.id);
-    }
-  }
-  const added = [];
-  for (const n of norm.nodes) {
-    if (nodes.has(n.id)) continue;
-    const size = nodeSize(n);
-    const at = placeNew(n.id, size, norm, nodes, direction, sp);
-    nodes.set(n.id, { ...at, w: size.w, h: size.h });
-    changed.add(n.id);
-    added.push(n.id);
-  }
-  const boxes = new Map([...nodes].map(([id, b]) => [id, toBox(id, b)]));
-  const edges = new Map();
-  const rerouted = [];
-  const keptLabels = [];
-  for (const e of norm.edges) {
-    const p = prev.edges.get(e.id);
-    if (p && p.points && p.points.length >= 2 && !changed.has(e.from) && !changed.has(e.to)) {
-      const labelAt = p.labelAt ? { x: p.labelAt.x, y: p.labelAt.y } : midpoint(p.points);
-      edges.set(e.id, { points: p.points.map((q) => ({ x: q.x, y: q.y })), labelAt });
-      if (e.label && labelAt) {
-        const w = textWidth(String(e.label), EDGE_LABEL_FONT) + 8;
-        keptLabels.push({ x: labelAt.x - w / 2, y: labelAt.y - EDGE_LABEL_FONT / 2, width: w, height: EDGE_LABEL_FONT + 5 });
-      }
-      continue;
-    }
-    rerouted.push(e);
-  }
-  const routes = rerouted.map((e) => connectionPath(boxes.get(e.from), boxes.get(e.to), { obstacles: boxes }));
-  placeLabels(routes, rerouted, boxes, { fontSize: EDGE_LABEL_FONT, labelObstacles: keptLabels });
-  rerouted.forEach((e, i) => {
-    const rt = routes[i];
-    const points = rt.points.map(([x, y]) => ({ x, y }));
-    edges.set(e.id, { points, labelAt: rt.labelAt ? { x: rt.labelAt[0], y: rt.labelAt[1] + 4 } : midpoint(points) });
-  });
-  const groups = groupFrames(norm, nodes);
-  for (const g of norm.groups) {
-    const frame = groups.get(g.id);
-    if (!frame) continue;
-    for (const [id, b] of nodes) {
-      if (g.members.includes(id)) continue;
-      if (rectsOverlap({ x: frame.x, y: frame.y, width: frame.w, height: frame.h }, { x: b.x, y: b.y, width: b.w, height: b.h })) warnings.push(`group ${g.id} now encloses non-member ${id}; a fresh layout (no previous) will untangle it`);
-    }
-  }
-  const { width, height } = extent(norm, nodes, groups, edges, sp.margin);
-  if (added.length || rerouted.length) warnings.push(`incremental: placed ${added.length} new node(s)${added.length ? ` (${added.join(', ')})` : ''}, kept ${kept.length}, rerouted ${rerouted.length} edge(s)`);
-  return { engine: 'elk+incremental', nodes, edges, groups, width, height, warnings: warnings.concat(crossingWarnings(norm, nodes, edges)) };
+  norm.groups.forEach(warnEnclosedNodes.bind(undefined, groups, state.nodes, warnings));
+  (state.added.length || routes.rerouted.length) && warnings.push(incrementalSummary(state, routes));
+  return warnings.concat(crossingWarnings(norm, state.nodes, routes.edges));
+}
+
+function layoutIncremental(norm, prev, direction, sp) {
+  const state = incrementalNodes(norm, prev.nodes, direction, sp);
+  const routes = incrementalEdges(norm, prev.edges, state);
+  return finishIncrementalLayout(norm, state, routes, sp.margin);
+}
+
+function finishIncrementalLayout(norm, state, routes, margin) {
+  const groups = groupFrames(norm, state.nodes);
+  const size = extent(norm, state.nodes, groups, routes.edges, margin);
+  const warnings = incrementalWarnings(norm, state, routes, groups);
+  return { engine: 'elk+incremental', nodes: state.nodes, edges: routes.edges, groups, ...size, warnings };
 }
 
 function layoutSpacing(spacing = 'comfortable') {
