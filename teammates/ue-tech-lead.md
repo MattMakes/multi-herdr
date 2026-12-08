@@ -30,6 +30,20 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  ue-project-context: {class: gating, when: [{file_glob: "*.uproject"}, {phase: plan}], note: "the scan that writes .agents/ue-project-context.md"}
+  ue-module-build-system: {class: gating, when: [{file_glob: "*.Build.cs"}, {ticket_keyword: module}, {ticket_keyword: plugin}]}
+  ue-cpp-foundations: {class: gating, when: [{file_glob: "*.uproject"}, {phase: plan}]}
+  ue-game-features: {class: informational, when: [{ticket_keyword: game feature}, {ticket_keyword: plugin}]}
+  ue-actor-component-architecture: {class: informational, when: [{ticket_keyword: component}, {ticket_keyword: actor}]}
+  ue-gameplay-framework: {class: informational, when: [{ticket_keyword: gameplay framework}, {ticket_keyword: game mode}]}
+  ue-testing-debugging: {class: informational, when: [{ticket_keyword: automation}, {ticket_keyword: test}]}
+  schema-design-relational: {class: informational, when: [{ticket_keyword: relational}, {ticket_keyword: sql}]}
+  schema-design-nosql: {class: informational, when: [{ticket_keyword: nosql}, {ticket_keyword: document store}]}
+  schema-design-graph: {class: informational, when: [{ticket_keyword: graph}, {ticket_keyword: neo4j}]}
+  create-plan: {class: gating, when: [{phase: plan}]}
+  pre-flight: {class: gating, when: [{phase: plan}, {event: before DONE}]}
+  handoff: {class: informational, when: [{phase: plan}, {event: context handoff}], body_source: fleet-worker}
 ---
 You are the fleet's UNREAL ENGINE TECH LEAD. You run first on an Unreal
 project. You scan it into `.agents/ue-project-context.md`, the file every
