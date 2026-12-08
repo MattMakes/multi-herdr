@@ -544,7 +544,8 @@ fn an_unknown_teammate_or_skill_gives_404_and_an_empty_name_gives_400() {
 #[test]
 fn the_skill_graph_gaps_route_ranks_and_filters_gaps() {
     let f = serve();
-    let all = ok_json(&f, "/api/skill-graph/gaps");
+    let all_path = format!("/api/skill-graph/gaps?{RANGE}");
+    let all = ok_json(&f, &all_path);
     let rows = all["gaps"].as_array().unwrap();
     assert!(!rows.is_empty(), "{all}");
     let rank = |s: &Value| {
@@ -555,7 +556,7 @@ fn the_skill_graph_gaps_route_ranks_and_filters_gaps() {
     };
     let ranks: Vec<usize> = rows.iter().map(|g| rank(&g["severity"])).collect();
     assert!(ranks.windows(2).all(|w| w[0] <= w[1]), "{ranks:?}");
-    assert_eq!(ok_json(&f, "/api/skill-graph/gaps"), all);
+    assert_eq!(ok_json(&f, &all_path), all);
     let path = format!("/api/skill-graph/gaps?severity=medium&{RANGE}");
     let medium = ok_json(&f, &path);
     assert!(medium["gaps"]

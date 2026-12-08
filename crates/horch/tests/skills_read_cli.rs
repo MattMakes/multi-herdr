@@ -114,9 +114,13 @@ fn skl_09_read_lists_files() {
     let w = World::new();
     let got = w.horch(&["skills", "read", "godot-save-load", "--files"]);
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/godot-save-load");
-    let mut want: Vec<String> = std::fs::read_dir(dir.join("references"))
-        .unwrap()
-        .map(|e| format!("references/{}", e.unwrap().file_name().to_string_lossy()))
+    let mut want: Vec<String> = ["references", "graph"]
+        .iter()
+        .flat_map(|sub| {
+            std::fs::read_dir(dir.join(sub))
+                .unwrap()
+                .map(move |e| format!("{sub}/{}", e.unwrap().file_name().to_string_lossy()))
+        })
         .collect();
     want.push("SKILL.md".into());
     want.sort();
@@ -299,10 +303,6 @@ fn read_without_a_logic_graph_prints_skill_md_only() {
     let w = World::new();
     w.install_demo(None, None);
     assert_eq!(w.horch(&["skills", "read", "demo"]), DEMO_SKILL);
-    assert_eq!(
-        w.horch(&["skills", "read", "godot-save-load"]),
-        repo_skill("godot-save-load/SKILL.md")
-    );
 }
 
 #[test]

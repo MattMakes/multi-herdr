@@ -1825,6 +1825,11 @@ w3-probe: args ends with '--tools', a variadic flag that would swallow the promp
 w3-probe: plugin_dir '/no/such/plugin-dir' does not exist\n\
 w3-probe: mcp_config_files entry '/no/such/mcp.json' does not exist";
     const EXPECTED_W3_AGY: &str = "teammate 'w3-agy': selected skills cannot load with disabled skills or no agent\n\
+w3-agy: skill_links 'check' needs body_source, because antigravity loads no skills\n\
+w3-agy: skill_links 'codebase-design' needs body_source, because antigravity loads no skills\n\
+w3-agy: skill_links 'debug' needs body_source, because antigravity loads no skills\n\
+w3-agy: skill_links 'execute' needs body_source, because antigravity loads no skills\n\
+w3-agy: skill_links 'tdd' needs body_source, because antigravity loads no skills\n\
 w3-agy: 'allowed_tools' is not something antigravity can express; use args, or move this work to a claude teammate\n\
 w3-agy: 'disabled_skills' is not something antigravity can express; use args, or move this work to a claude teammate\n\
 w3-agy: 'disallowed_tools' is not something antigravity can express; use args, or move this work to a claude teammate\n\

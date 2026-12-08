@@ -876,8 +876,6 @@ fn orchestrator_compact_instructions_preserve_run_and_decisions() {
     assert!(!actual.contains('\n'));
 }
 
-const LINK_ALWAYS: &str = "skill_links: {tdd: {when: [always]}}\n";
-
 fn skills_when_teammates() -> Vec<Teammate> {
     let roster = builtin();
     roster
@@ -888,9 +886,9 @@ fn skills_when_teammates() -> Vec<Teammate> {
         .collect()
 }
 
-fn with_links_cleared(roster: &Roster, name: &str) -> Teammate {
-    let mut t = roster.require(name).unwrap().clone();
-    assert!(!t.skill_links.is_empty(), "{name} lost its skill_links");
+fn with_links_cleared(t: &Teammate) -> Teammate {
+    let mut t = t.clone();
+    assert!(!t.skill_links.is_empty(), "{} lost its skill_links", t.name);
     t.skill_links.clear();
     t
 }
@@ -903,14 +901,17 @@ fn skill_links_leave_every_skills_when_teammate_unchanged() {
         .iter()
         .map(|t| {
             let rel = format!("{}.md", t.name);
-            let text = shipped_with(&rel, LINK_ALWAYS);
+            let text = shipped_with(&rel, "");
             (rel, text)
         })
         .collect();
     let refs: Vec<(&str, String)> = files.iter().map(|(r, t)| (r.as_str(), t.clone())).collect();
     let roster = load(roster_dir(&refs).path());
     for t in &shipped {
-        assert_eq!(&with_links_cleared(&roster, &t.name), t);
+        assert_eq!(
+            with_links_cleared(roster.require(&t.name).unwrap()),
+            with_links_cleared(t)
+        );
     }
     assert_eq!(
         problems_with(&roster, &["skill_links"]),
