@@ -880,6 +880,13 @@ class _LoadChain:
             self.loader = frame.get("loaderId")
 
 
+def _navigation_loader(reply: dict) -> str | None:
+    loader = reply.get("loaderId")
+    _refuse(not _text(reply.get("frameId")), "protocol", "the navigation reply has no frameId")
+    _refuse("loaderId" in reply and not _text(loader), "protocol", "the navigation reply has a bad loaderId")
+    return loader
+
+
 def _sent_request(event: dict) -> dict | None:
     if event.get("method") != "Network.requestWillBeSent":
         return None
@@ -902,14 +909,16 @@ class _Recording:
         url = request.get("url")
         if not allowlist.allows(url):
             self.excluded += 1
-            return
-        row = _request_row(request, url)
+        elif not self._keep(_request_row(request, url)):
+            self.overflow += 1
+
+    def _keep(self, row: dict) -> bool:
         size = len(row["method"].encode()) + len(row["url"].encode())
         if len(self.requests) >= MAX_REQUESTS or self.size + size > MAX_REQUEST_BYTES:
-            self.overflow += 1
-            return
+            return False
         self.requests.append(row)
         self.size += size
+        return True
 
     def report(self, queue_dropped: int) -> dict:
         return {"requests": list(self.requests), "excluded": self.excluded, "dropped": queue_dropped + self.overflow,
@@ -977,14 +986,18 @@ class _Signals:
     def next(self, until: float) -> dict | None:
         with self._cond:
             while not self._items:
-                _refuse(self._lost, "navigation", f"navigation events were lost: the page sent more than {MAX_SIGNALS}")
-                if self._error is not None:
-                    raise self._error.copy()
-                left = until - time.monotonic()
-                if left <= 0:
+                if not self._wait(until):
                     return None
-                self._cond.wait(left)
             return self._items.popleft()
+
+    def _wait(self, until: float) -> bool:
+        _refuse(self._lost, "navigation", f"navigation events were lost: the page sent more than {MAX_SIGNALS}")
+        if self._error is not None:
+            raise self._error.copy()
+        left = until - time.monotonic()
+        if left > 0:
+            self._cond.wait(left)
+        return left > 0
 
 
 class Tab:
@@ -997,9 +1010,7 @@ class Tab:
         self.session_id: str | None = None
         self.disposed = False
         self._events: Subscription | None = None
-        self._record = _Recording()
-        self._pages = _Pages()
-        self._signals = _Signals()
+        self._record, self._pages, self._signals = _Recording(), _Pages(), _Signals()
         self._closed = False
 
     def __enter__(self) -> "Tab":
@@ -1063,21 +1074,23 @@ class Tab:
         return self._conn.send(method, params, self.session_id, self._timeout if timeout is None else timeout)
 
     def navigate(self, url: str) -> None:
-        self.allowlist.check(url)
         deadline = time.monotonic() + self._timeout
-        blocked = self._record.blocked
+        reply = self._request_navigation(url, deadline)
+        loader = _navigation_loader(reply)
+        if loader is not None:
+            self._await_load(_LoadChain(reply["frameId"], loader), deadline)
+        self._pages.refuse_extra(deadline)
+
+    def _request_navigation(self, url: str, deadline: float) -> dict:
+        self.allowlist.check(url)
         self._pages.refuse_extra(deadline)
         self._signals.reset()
+        blocked = self._record.blocked
         reply = self._session("Page.navigate", {"url": url})
         if reply.get("errorText"):
             _refuse(self._record.blocked > blocked, "origin_refused", f"the navigation to {_shown(url)} left the origin allowlist")
             raise CdpError("navigation", f"{strip_userinfo(url)!r} failed: {reply['errorText']}")
-        loader = reply.get("loaderId")
-        _refuse(not _text(reply.get("frameId")), "protocol", "the navigation reply has no frameId")
-        _refuse("loaderId" in reply and not _text(loader), "protocol", "the navigation reply has a bad loaderId")
-        if loader is not None:
-            self._await_load(_LoadChain(reply["frameId"], loader), deadline)
-        self._pages.refuse_extra(deadline)
+        return reply
 
     def _await_load(self, chain: _LoadChain, deadline: float) -> None:
         while True:
@@ -1182,12 +1195,17 @@ def _check_shared_chrome(found: dict, ws: str) -> None:
             f"the shared Chrome (pid {pid}) is not an installed Google Chrome with popup blocking on; {SHARED_HINT}")
 
 
+def _from_install(command: str) -> bool:
+    return any(command == path or command.startswith(path + " ") for path in TRUSTED_CHROMES)
+
+
+def _switches(command: str) -> set[str]:
+    return {word.lstrip("-").split("=", 1)[0] for word in command.split(" ") if word.startswith("-")}
+
+
 def _installed_command(command: str, profile: str) -> bool:
-    installed = any(command == path or command.startswith(path + " ") for path in TRUSTED_CHROMES)
-    switches = [word.lstrip("-") for word in command.split(" ") if word.startswith("-")]
-    popups = any(switch.split("=", 1)[0] == "disable-popup-blocking" for switch in switches)
     one_profile = command.count("-user-data-dir=") == 1 and f"-user-data-dir={profile} " in command + " "
-    return installed and one_profile and not popups
+    return _from_install(command) and one_profile and "disable-popup-blocking" not in _switches(command)
 
 
 def installed_chrome(env) -> str:
@@ -1274,13 +1292,17 @@ def _read_small(path: Path) -> str | None:
         return None
 
 
+def _open_lock(path: Path) -> int:
+    try:
+        return os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    except OSError as e:
+        raise CdpError("chrome_state", f"{path} cannot be opened: {e.strerror or e}") from None
+
+
 @contextmanager
 def _state_lock(state_dir: Path):
     path = state_dir / LOCK_FILE
-    try:
-        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-    except OSError as e:
-        raise CdpError("chrome_state", f"{path} cannot be opened: {e.strerror or e}") from None
+    fd = _open_lock(path)
     try:
         deadline = time.monotonic() + LOCK_WAIT
         while not _try_lock(fd):
@@ -1381,16 +1403,20 @@ def _await_start(proc: subprocess.Popen, state_dir: Path) -> str:
     raise CdpError("chrome_start", f"Chrome did not open its debugger in {START_TIMEOUT:g} s")
 
 
+def _popen_logged(args: list[str], log_path: Path) -> subprocess.Popen:
+    log = os.open(log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        return subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+    finally:
+        os.close(log)
+
+
 def _spawn_chrome(chrome: str, state_dir: Path) -> subprocess.Popen:
     profile = state_dir / "profile"
     args = [chrome, "--headless", "--remote-debugging-port=0", f"--user-data-dir={profile}", *CHROME_FLAGS]
     try:
         (profile / "DevToolsActivePort").unlink(missing_ok=True)
-        log = os.open(state_dir / "chrome.log", os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-        try:
-            proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
-        finally:
-            os.close(log)
+        proc = _popen_logged(args, state_dir / "chrome.log")
     except OSError as e:
         raise CdpError("chrome_start", f"Chrome cannot start: {e.strerror or e}") from None
     CHILDREN[proc.pid] = proc
