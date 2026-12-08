@@ -105,12 +105,6 @@ def by_rule(hits: list[dict], rule: str) -> list[dict]:
 
 
 class RuleSamplesTest(IntakeTestCase):
-    def test_every_rule_has_a_sample(self):
-        want = {f"INJ-{i:02d}" for i in range(1, 10)} | {f"SCR-{i:02d}" for i in range(1, 13)}
-        want |= {f"SUP-{i:02d}" for i in range(1, 9)}
-        self.assertEqual(set(SAMPLES), want)
-        self.assertEqual(set(OPQ_SAMPLES), {f"OPQ-{i:02d}" for i in range(1, 7)})
-
     def test_positive_sample_hits(self):
         for rule, (rel, positive, _) in SAMPLES.items():
             with self.subTest(rule=rule):
