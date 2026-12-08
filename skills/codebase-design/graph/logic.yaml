@@ -1,0 +1,138 @@
+schema_version: 1
+skill: codebase-design
+source_digest: "sha256:46bcf1bd0d8befd04de6385ab5eb8e6d34a008897037096169f44c253a6f45d7"
+kind: reference
+intent: >-
+  Design deep modules: a lot of behaviour behind a small interface, placed at a
+  clean seam and tested through that interface. SKILL.md holds the glossary
+  (module, interface, implementation, depth, seam, adapter, leverage,
+  locality), the deletion test, the testability rules and the rejected
+  framings. DEEPENING.md holds the 4 dependency categories, the seam rules and
+  the replace-don't-layer test strategy. DESIGN-IT-TWICE.md holds a procedure
+  that asks the orchestrator for 2 or more workers to design the interface in
+  radically different ways, then compares the designs.
+triggers:
+  - phrase: "add a module, trait or public interface"
+    when: "the task adds a new module, trait or public interface"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "split a file or move a seam"
+    when: "the task splits a file or moves a seam between modules"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "a test must mock internals"
+    when: "a test needs to mock the internals of a module to work"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "merge shallow modules into a deep one"
+    when: "a cluster of shallow modules is a candidate for deepening"
+    depth: 1
+    source: {file: DEEPENING.md}
+  - phrase: "which dependency category and how to test across the seam"
+    when: "a module depends on I/O, a local stand-in, an owned remote service or a third-party service"
+    depth: 1
+    source: {file: DEEPENING.md, section: Dependency categories}
+  - phrase: "introduce a port with 1 adapter"
+    when: "the task adds a port or trait that has only 1 implementation"
+    depth: 1
+    source: {file: DEEPENING.md, section: Seam discipline}
+  - phrase: "old unit tests on shallow modules after a merge"
+    when: "a deepening leaves unit tests that test the old shallow modules"
+    depth: 1
+    source: {file: DEEPENING.md, section: "Testing strategy: replace, don't layer"}
+  - phrase: "explore alternative interfaces for a chosen candidate"
+    when: "the task asks for several different interface designs for 1 module"
+    depth: 1
+    source: {file: DESIGN-IT-TWICE.md}
+  - phrase: "ask the orchestrator for parallel design workers"
+    when: "the design needs 2 or more workers that each design 1 radically different interface"
+    depth: 2
+    source: {file: DESIGN-IT-TWICE.md, section: 2. Ask for workers}
+  - phrase: "compare designs by depth, locality and seam placement"
+    when: "2 or more interface designs exist and need a recommendation"
+    depth: 2
+    source: {file: DESIGN-IT-TWICE.md, section: 3. Present and compare}
+skill_links:
+  - type: composes_with
+    target: improve-codebase-architecture
+    class: informational
+    when: ["the task looks for modules to deepen across a codebase"]
+    reason: "improve-codebase-architecture finds the candidates; codebase-design gives the vocabulary and the deepening rules."
+  - type: composes_with
+    target: architecture-review
+    class: informational
+    when: ["the task reviews the module structure of a change"]
+    reason: "architecture-review judges a design; codebase-design names depth, seam and leverage for that judgment."
+  - type: composes_with
+    target: tdd
+    class: informational
+    when: ["the deepened module needs new tests at its interface"]
+    reason: "tdd writes the test that codebase-design says belongs at the interface."
+  - type: similar_to
+    target: decision-options
+    class: informational
+    when: ["the design compares several interface options"]
+    reason: "both compare options; DESIGN-IT-TWICE.md compares designs for 1 module by depth, locality and seam placement."
+topics:
+  - id: glossary
+    title: "Glossary"
+    triggers: ["module vs component", "what is a seam", "interface vs API", "depth leverage locality"]
+    summary: "Defines module, interface, implementation, depth, seam, adapter, leverage and locality, and bans the words component, service, API and boundary."
+    source: {file: SKILL.md, section: Glossary}
+  - id: deep-vs-shallow
+    title: "Deep vs shallow"
+    triggers: ["deep module", "shallow module", "reduce the number of methods"]
+    summary: "A deep module has a small interface and a large implementation; 3 questions test whether the interface can shrink."
+    source: {file: SKILL.md, section: Deep vs shallow}
+  - id: principles
+    title: "Principles"
+    triggers: ["deletion test", "interface is the test surface", "hypothetical seam", "internal seam"]
+    summary: "4 rules: depth is a property of the interface, the deletion test, the interface is the test surface, and 1 adapter is a hypothetical seam while 2 is a real one."
+    source: {file: SKILL.md, section: Principles}
+  - id: designing-for-testability
+    title: "Designing for testability"
+    triggers: ["inject dependencies", "return results not side effects", "hard to test"]
+    summary: "3 rules: accept dependencies, return results and keep a small surface; 2 TypeScript examples show the contrast."
+    source: {file: SKILL.md, section: Designing for testability}
+  - id: relationships-and-rejected-framings
+    title: "Relationships and rejected framings"
+    triggers: ["depth as line ratio", "boundary vs seam", "interface keyword"]
+    summary: "Lists how module, interface, depth, seam and adapter relate, and 3 framings the skill rejects (line ratio, the interface keyword, boundary)."
+    source: {file: SKILL.md, section: Rejected framings}
+  - id: dependency-categories
+    title: "Dependency categories"
+    triggers: ["in-process", "local-substitutable", "remote but owned", "true external", "ports and adapters"]
+    summary: "4 categories (in-process, local-substitutable, remote but owned, true external) decide how a deepened module is tested across its seam."
+    source: {file: DEEPENING.md, section: Dependency categories}
+  - id: seam-discipline
+    title: "Seam discipline"
+    triggers: ["single adapter indirection", "test runs on 1 platform only", "expose internal seam"]
+    summary: "Add a port only with 2 adapters; a test that runs on 1 host needs a seam; keep internal seams out of the interface."
+    source: {file: DEEPENING.md, section: Seam discipline}
+  - id: replace-dont-layer
+    title: "Testing strategy: replace, don't layer"
+    triggers: ["delete old unit tests", "tests at the deepened interface", "test breaks on refactor"]
+    summary: "Delete old unit tests of the shallow modules once tests exist at the deepened interface; assert on observable outcomes only."
+    source: {file: DEEPENING.md, section: "Testing strategy: replace, don't layer"}
+  - id: design-it-twice-process
+    title: "Design it twice"
+    triggers: ["design the interface twice", "radically different interfaces", "ask workers for designs", "hybrid design"]
+    summary: "3 steps: frame the problem space, send 1 QUESTION to the orchestrator for 2 or more workers with different constraints, then compare designs and give 1 recommendation."
+    source: {file: DESIGN-IT-TWICE.md, section: Process}
+findings:
+  - code: unannounced_branch
+    severity: medium
+    detail: "The description names adding modules, splitting files, moving seams and mocking internals. It does not name the deepening procedure in DEEPENING.md or the parallel-worker design procedure in DESIGN-IT-TWICE.md."
+    target: SKILL.md
+  - code: dead_command_ref
+    severity: low
+    detail: "DESIGN-IT-TWICE.md tells the worker to include GLOSSARY.md vocabulary in each brief. The skill does not ship a GLOSSARY.md, so the file exists only in projects that own one."
+    target: DESIGN-IT-TWICE.md
+  - code: other
+    severity: low
+    detail: "DESIGN-IT-TWICE.md step 1 says to put the problem-space explanation in the QUESTION: of Step 2, and step 2 says the worker brief is independent of it. The order of the 2 texts in the message is not stated."
+    target: DESIGN-IT-TWICE.md
+  - code: other
+    severity: low
+    detail: "SKILL.md is a glossary and a set of principles with no verify step. DESIGN-IT-TWICE.md has no step that checks each worker returned all 5 output items."
+    target: DESIGN-IT-TWICE.md
