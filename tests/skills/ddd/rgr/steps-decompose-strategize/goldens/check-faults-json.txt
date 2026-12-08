@@ -1,0 +1,155 @@
+rc=1
+--- stdout
+{
+  "ok": false,
+  "errors": [
+    "duplicate bounded context ids",
+    "duplicate subdomain ids",
+    "context 'subs' references unknown subdomain 'nope'",
+    "context 'packing' has no independent_service_check.verdict",
+    "event 'made-up-event' is not in discover.json",
+    "command 'made-up-command' is not in discover.json",
+    "subdomain 'uncovered' is not covered by any bounded context",
+    "duplicate relationship id 'R1'",
+    "relationship 'Rel3': 'stripe' is not a bounded context id (an external system is never an endpoint — the context that wraps or adapts it is)",
+    "relationship 'R4' is a self-loop",
+    "relationship 'R6': 'warehouse' is not a bounded context id"
+  ],
+  "warnings": [
+    "id 'Subs' is not kebab-case",
+    "context 'subs' wraps 'mailchimp' — not a discover external system id or an understand existing system name",
+    "context 'billing' owns no events and no commands — is it a context or a note?",
+    "event 'week-charged' is not owned by any context",
+    "event 'subscription-started' owned by several contexts: ['subs', 'packing']",
+    "command 'charge-card' is not owned by any context",
+    "command 'ship-box' owned by several contexts: ['packing', 'packing']",
+    "aggregate candidate 'spare' is not owned by any context",
+    "aggregate 'subscription' owned by several contexts: ['subs', 'billing']",
+    "aggregate 'phantom-agg' is not in discover.json aggregate_candidates",
+    "subdomain 'Subs' lists event 'ghost-event' but none of its contexts owns it",
+    "subdomain 'Subs' lists command 'ghost-command' but none of its contexts owns it",
+    "subdomain 'Subs' has no heuristics_applied — which heuristic decided this boundary?",
+    "subdomain 'billing' lists command 'charge-card' but none of its contexts owns it",
+    "subdomain 'billing' heuristics_applied has unknown slug 'mystery' — use one of ['language-boundary', 'pivotal-event', 'actor', 'data-ownership', 'rate-of-change', 'regulatory', 'external-system', 'capability', 'coupling']",
+    "relationship 'R1' has no description — say what crosses and why this direction/pattern",
+    "relationship id 'Rel3' should look like R1, R2, …",
+    "relationship 'R5' duplicates an earlier one between subs and packing",
+    "relationship 'R7' duplicates an earlier one between subs and packing",
+    "context 'lonely' has no relationship — add one or an explicit separate-ways",
+    "note 'N1': 'for' entry 'ddd-code' is not a later step name ['strategize', 'connect', 'organise', 'balance', 'define', 'code'] (bare names, no 'ddd-' prefix)",
+    "note 'note2': id should look like N1, N2, …",
+    "note 'note2': 'for' is empty — name the later step(s) it is addressed to",
+    "note 'note2': kind 'weird' is not one of ['boundary', 'decision', 'language', 'other', 'process', 'risk']",
+    "note 'note2' has no text",
+    "deprecated 'X2': use the contract shape {id, collection, reason, since} — collection names the list it left (open_questions, assumptions, relationships, …)",
+    "capability 'cap-fulfilment' (understand) is not assigned to any subdomain",
+    "capability 'cap-subscription-management' (understand) is not assigned to any subdomain",
+    "5 contexts but the scale target needs at least 6 deployables — a deployable cannot be half a context",
+    "produced_at 2026-01-01T00:00:00Z is not later than discover's 2026-08-29T10:00:00Z — run with --stamp (ddd validate will mark decompose stale)"
+  ],
+  "notes": [
+    "context 'billing' verdict=merge and no terms of its own — consider merging it into its neighbour (fewer, coarser contexts)",
+    "aggregate candidate 'subscription' straddles contexts {'subs': ['start-subscription', 'subscription-started', 'meals-chosen'], 'lonely': ['choose-meals'], 'packing': ['subscription-started']} — deliberate split (language/data ownership win)? log an assumption and a kind:boundary note for code; otherwise move the boundary",
+    "aggregate candidate 'box' straddles contexts {'subs': ['pack-box'], 'packing': ['ship-box', 'ship-box', 'box-packed', 'box-shipped']} — deliberate split (language/data ownership win)? log an assumption and a kind:boundary note for code; otherwise move the boundary",
+    "aggregate 'ledger' is listed under ['billing'] but its commands/events are owned by ['lonely']",
+    "subdomain 'billing' lists only secondary lenses ['capability', 'coupling'] — they confirm a boundary; name the primary heuristic that decided it",
+    "subdomain 'fulfilment' spans 2 contexts ['packing', 'packing'] — deliberate? log an assumption",
+    "context 'subs' ISH verdict=unsure (a module, not a deployable) — no notes_for_downstream entry addressed to organise carries that decision"
+  ],
+  "matrix": [
+    {
+      "context": "subs",
+      "events": 3,
+      "commands": 3,
+      "aggregates": 2,
+      "subdomains": [
+        "Subs",
+        "nope"
+      ],
+      "verdict": "unsure",
+      "wraps": [
+        "Stripe",
+        "mailchimp"
+      ]
+    },
+    {
+      "context": "billing",
+      "events": 0,
+      "commands": 0,
+      "aggregates": 2,
+      "subdomains": [
+        "billing"
+      ],
+      "verdict": "merge",
+      "wraps": []
+    },
+    {
+      "context": "packing",
+      "events": 3,
+      "commands": 1,
+      "aggregates": 1,
+      "subdomains": [
+        "fulfilment"
+      ],
+      "verdict": null,
+      "wraps": []
+    },
+    {
+      "context": "packing",
+      "events": 0,
+      "commands": 1,
+      "aggregates": 0,
+      "subdomains": [
+        "fulfilment"
+      ],
+      "verdict": "candidate",
+      "wraps": []
+    },
+    {
+      "context": "lonely",
+      "events": 0,
+      "commands": 2,
+      "aggregates": 0,
+      "subdomains": [],
+      "verdict": "merge",
+      "wraps": []
+    }
+  ],
+  "orphans": {
+    "events": [
+      "week-charged"
+    ],
+    "commands": [
+      "charge-card"
+    ],
+    "aggregates": [
+      "spare"
+    ]
+  },
+  "duplicates": {
+    "events": {
+      "subscription-started": [
+        "subs",
+        "packing"
+      ]
+    },
+    "commands": {
+      "ship-box": [
+        "packing",
+        "packing"
+      ]
+    },
+    "aggregates": {
+      "subscription": [
+        "subs",
+        "billing"
+      ]
+    }
+  },
+  "straddling_aggregates": [
+    "subscription",
+    "box"
+  ],
+  "written": {}
+}
+--- stderr

@@ -1,0 +1,27 @@
+rc=0
+--- stdout
+usage: ddd decompose worksheet [-h] [--json] ddd_dir
+
+Boundary worksheet for ddd-decompose: every deterministic signal in discover.json (and
+understand.json / manifest.json when present) that helps cut the timeline into subdomains and
+bounded contexts. Signals only — no scoring, no verdicts; those are the modeller's job.
+
+Usage:
+  ddd decompose worksheet <ddd-dir> [--json]
+
+Prints: upstream notes_for_downstream addressed to decompose, scale band, timeline by phase (pivotal
+marked), swimlanes by actor, aggregate candidates, policies that cross phases/actors (relationship
+hints), policy-driven commands (actor null), external/existing systems with the evidence for or
+against a wrapper context (a `clock` actor is a time trigger, not a system), capabilities, regulatory
+constraints, glossary seeds + conflict hotspots, and a coverage checklist of every event/command/
+aggregate id that must be owned by one context.
+
+Zero dependencies. Exit 0 = ok, 2 = missing/invalid input.
+
+positional arguments:
+  ddd_dir
+
+options:
+  -h, --help  show this help message and exit
+  --json
+--- stderr

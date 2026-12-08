@@ -1,0 +1,5 @@
+rc=2
+--- stdout
+--- stderr
+usage: ddd strategize worksheet [-h] [--json] ddd_dir
+ddd strategize worksheet: error: argument --json: ignored explicit argument '1'

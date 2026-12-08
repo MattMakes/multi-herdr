@@ -1,0 +1,7 @@
+rc=2
+--- stdout
+--- stderr
+usage: ddd decompose check [-h] [--stamp] [--write-map] [--sync-glossary]
+                          [--json]
+                          ddd_dir
+ddd decompose check: error: argument --json: ignored explicit argument '1'

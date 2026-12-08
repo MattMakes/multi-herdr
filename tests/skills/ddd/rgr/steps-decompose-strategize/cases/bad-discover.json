@@ -1,0 +1,1 @@
+{ "base": "mealkit", "files": { "02-discover/discover.json": { "$text": "{bad" } } }

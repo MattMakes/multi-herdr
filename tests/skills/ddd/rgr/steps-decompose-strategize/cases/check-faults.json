@@ -1,0 +1,49 @@
+{
+  "base": "mealkit",
+  "files": {
+    "manifest.json": { "scale_target": { "deployables_min": 6, "deployables_max": 12 } },
+    "02-discover/discover.json": {
+      "aggregate_candidates": [
+        { "id": "subscription", "handles": ["start-subscription", "choose-meals"], "emits": ["subscription-started", "meals-chosen"] },
+        { "id": "box", "handles": ["pack-box", "ship-box"], "emits": ["box-packed", "box-shipped"] },
+        { "id": "ledger", "handles": ["charge-week"], "emits": ["week-charged"] },
+        { "id": "spare", "handles": [], "emits": [] }
+      ]
+    },
+    "03-decompose/decompose.json": {
+      "produced_at": "2026-01-01T00:00:00Z",
+      "subdomains": [
+        { "id": "Subs", "capabilities": ["cap-menu-planning"], "events": ["subscription-started", "ghost-event"], "commands": ["start-subscription", "ghost-command"], "heuristics_applied": [] },
+        { "id": "billing", "events": [], "commands": ["charge-card"], "heuristics_applied": ["capability", "coupling"] },
+        { "id": "billing", "heuristics_applied": ["mystery", "actor"] },
+        { "id": "uncovered", "heuristics_applied": ["actor"] },
+        { "id": "fulfilment", "events": ["box-packed"], "heuristics_applied": ["actor"] }
+      ],
+      "bounded_contexts": [
+        { "id": "subs", "name": "Subs", "subdomains": ["Subs", "nope"], "owns_events": ["subscription-started", "meals-chosen", "made-up-event"], "owns_commands": ["start-subscription", "pack-box", "made-up-command"], "owns_aggregates": ["subscription", "phantom-agg"], "terms": [], "independent_service_check": { "verdict": "unsure" }, "wraps": ["Stripe", "mailchimp"] },
+        { "id": "billing", "subdomains": ["billing"], "owns_events": [], "owns_commands": [], "owns_aggregates": ["subscription", "ledger"], "independent_service_check": { "verdict": "merge" } },
+        { "id": "packing", "subdomains": ["fulfilment"], "owns_events": ["box-packed", "box-shipped", "subscription-started"], "owns_commands": ["ship-box"], "owns_aggregates": ["box"] },
+        { "id": "packing", "subdomains": ["fulfilment"], "owns_events": [], "owns_commands": ["ship-box"], "independent_service_check": { "verdict": "candidate" } },
+        { "id": "lonely", "subdomains": [], "owns_events": [], "owns_commands": ["choose-meals", "charge-week"], "terms": [{ "term": "Menu" }], "independent_service_check": { "verdict": "merge" } }
+      ],
+      "relationships": [
+        { "id": "R1", "upstream": "subs", "downstream": "packing", "pattern": "customer-supplier", "description": "boxes" },
+        { "id": "R1", "upstream": "packing", "downstream": "subs", "pattern": "partnership" },
+        { "id": "Rel3", "upstream": "stripe", "downstream": "billing", "pattern": "conformist", "description": "card" },
+        { "id": "R4", "upstream": "billing", "downstream": "billing", "pattern": "separate-ways", "description": "self" },
+        { "id": "R5", "upstream": "subs", "downstream": "packing", "pattern": "customer-supplier", "description": "again" },
+        { "id": "R6", "upstream": "subs", "downstream": "warehouse", "pattern": "shared-kernel", "description": "stock" },
+        { "id": "R7", "upstream": "subs", "downstream": "packing", "pattern": "partnership", "description": "mutual" }
+      ],
+      "notes_for_downstream": [
+        { "id": "N1", "text": "t", "for": ["strategize", "ddd-code"], "kind": "language" },
+        { "id": "note2", "text": "", "for": [], "kind": "weird" },
+        { "id": "N3", "from": "balance", "text": "t", "for": ["anything"], "kind": "risk" }
+      ],
+      "deprecated": [
+        { "id": "X1", "collection": "assumptions", "reason": "r", "since": "v1" },
+        { "id": "X2", "kind": "old" }
+      ]
+    }
+  }
+}
