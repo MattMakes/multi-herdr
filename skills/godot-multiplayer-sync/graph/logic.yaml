@@ -1,0 +1,202 @@
+schema_version: 1
+skill: godot-multiplayer-sync
+source_digest: "sha256:3e209ec476400ad210be8d1c5c976bd4fad8a3470f2c2fb3d60eda9046b7eb61"
+kind: reference
+intent: >-
+  Reference for synchronizing multiplayer state in Godot 4.3+: the
+  MultiplayerSynchronizer node, property sync, interpolation, client-side
+  prediction, lag compensation, state versus input sync and bandwidth
+  optimization. Deep branches cover rollback netcode (input delay, predicted
+  remote inputs, rewind and re-simulate, determinism rules, desync checksums,
+  the netfox addon) and server-side interest management (spatial grid,
+  visibility that also controls spawning, hysteresis, update rates, measuring
+  bytes per peer).
+triggers:
+  - phrase: "MultiplayerSynchronizer replication or property sync"
+    when: "the task replicates node properties across peers"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "interpolation, prediction or lag compensation"
+    when: "remote players teleport, the local player feels laggy or hit-scan needs validation"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "rollback netcode"
+    when: "the game needs rewind and re-simulate with input delay"
+    depth: 0
+    source: {file: references/rollback-netcode.md}
+  - phrase: "interest management or area of interest"
+    when: "the server must send each peer only nearby objects"
+    depth: 0
+    source: {file: references/interest-management.md}
+  - phrase: "visibility filter by distance"
+    when: "a synchronizer must update only peers within a range"
+    depth: 1
+    source: {file: SKILL.md, section: Visibility Filters (GDScript)}
+  - phrase: "delta sync versus full sync intervals"
+    when: "replication_interval and delta_interval need tuning"
+    depth: 1
+    source: {file: SKILL.md, section: Delta vs Full Sync}
+  - phrase: "choose state sync or input sync"
+    when: "the sync model for the game is not decided"
+    depth: 1
+    source: {file: SKILL.md, section: 6. State vs Input Synchronization}
+  - phrase: "snapshot interpolation buffer in _process"
+    when: "remote players must move smoothly between sync ticks"
+    depth: 1
+    source: {file: references/interpolation.md, section: 3. Interpolation}
+  - phrase: "input ring buffer and server reconciliation"
+    when: "the local player predicts movement and the server corrects it"
+    depth: 2
+    source: {file: references/client-prediction.md, section: 4. Client-Side Prediction}
+  - phrase: "rewind the world to the client view-time for a hit"
+    when: "the server validates a hit-scan shot against historical positions"
+    depth: 2
+    source: {file: references/lag-compensation.md, section: Concept}
+  - phrase: "quantize floats or reduce sync rate by distance"
+    when: "bandwidth per peer is too high"
+    depth: 2
+    source: {file: references/bandwidth-optimization.md, section: Quantize Floats}
+  - phrase: "reliable or unreliable channel for an RPC"
+    when: "the transfer mode of position, health or spawn data is not chosen"
+    depth: 2
+    source: {file: references/bandwidth-optimization.md, section: Reliable vs Unreliable Channels}
+  - phrase: "desync checksum between peers"
+    when: "peers in a rollback game diverge and the cause is unknown"
+    depth: 2
+    source: {file: references/rollback-netcode.md, section: Detect desyncs early}
+  - phrase: "determinism rules for the simulation"
+    when: "a rollback step uses floats, random numbers, delta or Dictionary order"
+    depth: 2
+    source: {file: references/rollback-netcode.md, section: What the simulation must guarantee}
+  - phrase: "netfox addon"
+    when: "the project already uses netfox for rollback"
+    depth: 2
+    source: {file: references/rollback-netcode.md, section: Addons}
+  - phrase: "spawn and despawn by synchronizer visibility"
+    when: "an object must appear on a peer only while it is visible to that peer"
+    depth: 2
+    source: {file: references/interest-management.md, section: Visibility also controls spawning}
+  - phrase: "server-side spatial grid"
+    when: "many networked objects need a cheap neighbor lookup per peer"
+    depth: 2
+    source: {file: references/interest-management.md, section: A grid on the server}
+  - phrase: "measure bytes sent per peer"
+    when: "a bandwidth change needs before and after numbers"
+    depth: 2
+    source: {file: references/interest-management.md, section: Measure}
+skill_links:
+  - type: depends_on
+    target: godot-multiplayer-basics
+    reason: "ENet setup, RPCs and the authority model must exist before state sync works."
+  - type: composes_with
+    target: godot-dedicated-server
+    reason: "interest management and lag compensation run on a server that godot-dedicated-server exports and deploys."
+  - type: composes_with
+    target: godot-physics-system
+    reason: "physics interpolation and RigidBody synchronization are owned by godot-physics-system."
+  - type: similar_to
+    target: godot-physics-system
+    reason: "both cover interpolation of moving bodies, one for local physics frames and one for network snapshots."
+topics:
+  - id: multiplayer-synchronizer
+    title: "MultiplayerSynchronizer"
+    triggers: ["replication_interval", "delta_interval", "visibility_filters", "public_visibility"]
+    summary: "Add the node as a child of the replicated node and list properties in the replication config; the authority peer sends them at replication_interval and delta_interval."
+    source: {file: SKILL.md, section: 1. MultiplayerSynchronizer}
+  - id: property-sync
+    title: "Property synchronization"
+    triggers: ["synced_position", "sync minimal state", "authority writes"]
+    summary: "Sync only the state needed to rebuild the visual on remote peers; only the authority writes the synced properties."
+    source: {file: SKILL.md, section: 2. Property Synchronization}
+  - id: interpolation
+    title: "Interpolation"
+    triggers: ["remote player teleports", "interpolation buffer", "_process lerp"]
+    summary: "Store timestamped snapshots and lerp in _process toward them with an offset of about 100 ms."
+    source: {file: references/interpolation.md, section: 3. Interpolation}
+  - id: client-prediction
+    title: "Client-side prediction"
+    triggers: ["predict and reconcile", "input ring buffer", "server snapshot diff"]
+    summary: "The client predicts at once and sends input; on a server snapshot it snaps past a threshold or lerps the correction over 100 to 200 ms."
+    source: {file: references/client-prediction.md, section: 4. Client-Side Prediction}
+  - id: lag-compensation
+    title: "Lag compensation"
+    triggers: ["hit-scan validation", "view-time", "snapshot history"]
+    summary: "The server rewinds to now minus client_rtt/2 minus interp_delay and tests the hit against that historical state."
+    source: {file: references/lag-compensation.md, section: Concept}
+  - id: state-vs-input
+    title: "State versus input sync"
+    triggers: ["determinism required", "lockstep", "hybrid sync"]
+    summary: "State sync suits shooters and action games; input sync needs identical simulation on all peers; most real-time games sync inputs for the local character and state for the rest."
+    source: {file: SKILL.md, section: 6. State vs Input Synchronization}
+  - id: bandwidth-optimization
+    title: "Bandwidth optimization"
+    triggers: ["quantize floats", "distance-based sync rate", "reliable vs unreliable"]
+    summary: "Four levers: sync only changed properties, quantize floats, reduce rate by distance, and pick the channel by data type."
+    source: {file: references/bandwidth-optimization.md, section: Quantize Floats}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["multiplayer sync review", "multiplayer sync done"]
+    summary: "14 checks: synchronizer placement, authority writes, intervals, interpolation, bounded buffers, channel choice, quantization, server-validated hits."
+    source: {file: SKILL.md, section: 8. Implementation Checklist}
+  - id: rollback-vs-prediction
+    title: "Rollback versus client prediction"
+    triggers: ["rollback netcode", "input delay", "predicted remote inputs"]
+    summary: "Rollback runs the same deterministic simulation on every peer and re-simulates from the first wrong input; client prediction has one authoritative server."
+    source: {file: references/rollback-netcode.md, section: How it differs from client prediction}
+  - id: determinism-rules
+    title: "Determinism rules"
+    triggers: ["integer math", "seeded random", "no delta in step"]
+    summary: "The step must not use floats, unseeded random numbers, Dictionary order that differs between peers, delta or the wall clock."
+    source: {file: references/rollback-netcode.md, section: What the simulation must guarantee}
+  - id: rollback-core
+    title: "Rollback core"
+    triggers: ["save_state", "load_state", "step", "rollback_session"]
+    summary: "The game supplies save_state, load_state and step callables; the session records local input at tick plus input_delay and re-simulates when a remote input arrives."
+    source: {file: references/rollback-netcode.md, section: A rollback core}
+  - id: desync-checks
+    title: "Desync detection"
+    triggers: ["state_checksum", "peers diverge"]
+    summary: "Peers exchange a checksum of the simulation state per tick to find the first diverging tick early."
+    source: {file: references/rollback-netcode.md, section: Detect desyncs early}
+  - id: netfox
+    title: "netfox addon"
+    triggers: ["netfox", "foxssake"]
+    summary: "If the project uses netfox, follow its documentation and do not mix it with a hand-written rollback core."
+    source: {file: references/rollback-netcode.md, section: Addons}
+  - id: visibility-controls-spawning
+    title: "Visibility also controls spawning"
+    triggers: ["spawn by visibility", "synchronizer starts hidden"]
+    summary: "A synchronizer's visibility to a peer also spawns and despawns the object on that peer."
+    source: {file: references/interest-management.md, section: Visibility also controls spawning}
+  - id: interest-grid
+    title: "Server spatial grid"
+    triggers: ["InterestGrid autoload", "cell neighbors", "hysteresis"]
+    summary: "A server-only autoload keeps objects in grid cells and sets per-peer visibility from nearby cells, with hysteresis to avoid flicker at borders."
+    source: {file: references/interest-management.md, section: A grid on the server}
+  - id: interest-update-rates
+    title: "Combine with update rates"
+    triggers: ["rings", "near 20 to 30 Hz", "outer ring 5 Hz"]
+    summary: "Visibility decides what a peer sees; near objects sync at 20 to 30 Hz and outer rings at 5 Hz through separate synchronizers or a changed replication_interval."
+    source: {file: references/interest-management.md, section: Combine with update rates}
+  - id: measure-bandwidth
+    title: "Measure bandwidth"
+    triggers: ["pop_statistic", "HOST_TOTAL_SENT_DATA"]
+    summary: "Log bytes per second per peer on the server before and after a change with ENetConnection.pop_statistic."
+    source: {file: references/interest-management.md, section: Measure}
+findings:
+  - code: other
+    severity: low
+    detail: "references/bandwidth-optimization.md repeats the heading '## 7. Bandwidth Optimization' twice in a row."
+    target: references/bandwidth-optimization.md
+  - code: other
+    severity: low
+    detail: "The SKILL.md implementation checklist has no item for rollback determinism, desync checksums or interest management."
+    target: implementation-checklist
+  - code: unannounced_branch
+    severity: low
+    detail: "Section 6 recommends input sync with deterministic simulation but does not link references/rollback-netcode.md; only the Fleet additions list does."
+    target: references/rollback-netcode.md
+  - code: other
+    severity: low
+    detail: "The Related skills line omits the Fleet additions references and names no skill for rollback netcode addons such as netfox."
+    target: SKILL.md
