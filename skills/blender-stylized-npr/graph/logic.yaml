@@ -1,0 +1,237 @@
+schema_version: 1
+skill: blender-stylized-npr
+source_digest: "sha256:e9a7fcc15acaff8c598821894babd6973f92193ba2afb6b59ba51c4e5d3026bf"
+kind: procedure
+intent: >-
+  Give Blender 5.2 meshes a reversible stylized look with scripts/toon_setup.py:
+  banded toon shading with shadow tint, rim and hard specular, outlines
+  (inverted hull, smoothed outline normals for engines, Line Art, Freestyle),
+  anime face custom normals, Grease Pencil strokes and export to game engines.
+  Deep branches in the body cover the EEVEE-only scene lighting mode, the
+  outline limits at creases and hard edges, the SDF face shadow texture and the
+  unlit glTF export.
+triggers:
+  - phrase: "toon, cel or anime shading in Blender"
+    when: "the task asks for a cel-shaded, cartoon or anime look in Blender"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "outline around a character"
+    when: "the task asks for an inverted-hull, Line Art or Freestyle outline"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "outline normals for a game engine"
+    when: "an engine outline shader must not open gaps on hard edges"
+    depth: 1
+    source: {file: SKILL.md, section: Outlines (pros use several at once)}
+  - phrase: "toon shading that reacts to every light and cast shadow"
+    when: "the task wants scene lighting instead of a single key sun"
+    depth: 1
+    source: {file: SKILL.md, section: toon_setup.py}
+  - phrase: "anime face shadows look blotchy"
+    when: "face shading from real normals is noisy and needs custom normals"
+    depth: 1
+    source: {file: SKILL.md, section: Anime faces and hair}
+  - phrase: "SDF face shadow texture"
+    when: "a game uses a threshold map for nose and cheek shadow"
+    depth: 2
+    source: {file: SKILL.md, section: Anime faces and hair}
+  - phrase: "draw strokes with the Grease Pencil 5.x API"
+    when: "the task creates Grease Pencil drawings or strokes in code"
+    depth: 1
+    source: {file: SKILL.md, section: Grease Pencil (5.x API)}
+  - phrase: "unlit flat asset in glTF"
+    when: "an asset must export as KHR_materials_unlit"
+    depth: 2
+    source: {file: SKILL.md, section: To game engines}
+  - phrase: "restore the original materials after toon setup"
+    when: "the toon look must be removed exactly"
+    depth: 1
+    source: {file: scripts/toon_setup.py, section: _remove_mat}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    reason: "the body says the execution model is in blender-core."
+  - type: composes_with
+    target: blender-pbr-materials
+    reason: "the base colors still come from blender-pbr-materials and this skill replaces how they are lit."
+  - type: composes_with
+    target: blender-texturing
+    reason: "the base color textures come from blender-texturing."
+  - type: composes_with
+    target: blender-export-pipelines
+    when: ["the stylized asset ships to a game engine"]
+    reason: "node toon shading does not export, so the engine export rules of blender-export-pipelines apply."
+  - type: composes_with
+    target: blender-rendering
+    when: ["the look is rendered in Cycles or EEVEE"]
+    reason: "blender-rendering owns the render engine and sampling settings that the toon look runs under."
+  - type: similar_to
+    target: blender-lighting-lookdev
+    reason: "both set the lit look of a scene; this skill replaces physical shading with banded shading."
+  - type: similar_to
+    target: godot-shader-basics
+    when: ["the toon ramp is rebuilt in Godot"]
+    reason: "the body names a Godot ShaderMaterial as an engine target for the toon ramp."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Check that the scene has meshes with materials, a UV map and a camera where the options need them."
+    entry_conditions: ["a Blender scene with the target meshes is open"]
+    exit_conditions: ["the target object names, material state and option set are known"]
+    steps:
+      - id: scope-targets
+        when: "the task asks for a stylized look"
+        do: "Name the target mesh objects and choose the options: bands 2 or 3, rim, spec, outline width, lighting mode, smooth normals, line art."
+        check: "the object names exist in the scene and each has a material with a node tree"
+        source: {file: scripts/toon_setup.py, section: run}
+      - id: apply-scale
+        when: "an outline is requested with --outline"
+        do: "Apply object scale first because the Solidify thickness is in object space."
+        check: "the object scale is (1, 1, 1)"
+        optional: true
+        source: {file: SKILL.md, section: Gotchas}
+  - id: reason
+    type: REASON
+    goal: "Choose the lighting mode and the outline methods for the render or engine target."
+    entry_conditions: ["the options are listed"]
+    exit_conditions: ["the lighting mode and the outline methods are chosen"]
+    steps:
+      - id: pick-lighting
+        when: "the render engine and the target are known"
+        do: "Use --lighting key by default; use --lighting scene only for EEVEE when every light and cast shadow must shape the bands."
+        check: "scene lighting is chosen only when the render engine is EEVEE"
+        needs: [scope-targets]
+        source: {file: SKILL.md, section: toon_setup.py}
+      - id: pick-outline
+        when: "an outline is wanted"
+        do: "Choose inverted hull for Cycles, EEVEE and engines, --smooth-normals for engine shaders, Line Art or Freestyle for renders that need creases and intersections."
+        check: "the chosen method matches the target in the outline table"
+        needs: [scope-targets]
+        optional: true
+        source: {file: SKILL.md, section: Outlines (pros use several at once)}
+  - id: act
+    type: ACT
+    goal: "Run toon_setup.py and add the optional face, hair and Grease Pencil work."
+    entry_conditions: ["the lighting mode and outline methods are chosen"]
+    exit_conditions: ["the result JSON reports ok true and lists the changed materials"]
+    steps:
+      - id: run-toon-setup
+        when: "the options are chosen"
+        do: "Run scripts/toon_setup.py -- --objects <names> with the chosen bands, tint, rim, spec, lighting and outline flags."
+        check: "the printed @@JSON@@ line has ok true and the materials list names every target material"
+        needs: [pick-lighting]
+        source: {file: SKILL.md, section: One call each}
+      - id: smooth-outline-normals
+        when: "the asset goes to a game engine with an outline shader"
+        do: "Add --smooth-normals so the NPR_OutlineNormal corner color holds the welded tangent-space normal."
+        check: "the result lists outline_normals for each object and the mesh has a UV map"
+        needs: [run-toon-setup]
+        optional: true
+        report_skip_reason: true
+        source: {file: scripts/toon_setup.py, section: smooth_outline_normals}
+      - id: add-line-art
+        when: "the render needs contour, crease and intersection lines"
+        do: "Add --line-art with --line-radius and keep a scene camera."
+        check: "the result has line_art and no camera warning"
+        needs: [run-toon-setup]
+        optional: true
+        source: {file: SKILL.md, section: Outlines (pros use several at once)}
+      - id: transfer-face-normals
+        when: "the asset is an anime face with blotchy shadows"
+        do: "Add a Data Transfer modifier with custom normals from an ellipsoid proxy, masked by a face vertex group."
+        check: "the face shading is smooth in a test render"
+        needs: [run-toon-setup]
+        optional: true
+        source: {file: SKILL.md, section: Anime faces and hair}
+      - id: draw-grease-pencil
+        when: "the task needs hand-built Grease Pencil strokes"
+        do: "Create the grease pencil data, its material, a layer and a frame, then add strokes and set point positions and radius in meters."
+        check: "the drawing holds the expected stroke and point counts"
+        optional: true
+        source: {file: SKILL.md, section: Grease Pencil (5.x API)}
+  - id: verify
+    type: VERIFY
+    goal: "Check the result JSON and render a frame to see the flat look."
+    entry_conditions: ["toon_setup.py ran"]
+    exit_conditions: ["the result has no warning and a test render shows the bands and outline"]
+    steps:
+      - id: read-result
+        when: "toon_setup.py has printed its result"
+        do: "Read the result JSON for warning keys: scene lighting outside EEVEE, a missing material, a missing camera."
+        check: "the result has no warning key, or each warning is explained in the report"
+        needs: [run-toon-setup]
+        report_skip_reason: true
+        source: {file: scripts/toon_setup.py, section: run}
+      - id: test-render
+        when: "the look is applied"
+        do: "Render one frame with view transform Standard and check the bands, outline width and shadow tint."
+        check: "the render shows hard bands, a colored shadow tint and a closed outline"
+        needs: [read-result]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: toon_setup.py}
+  - id: recover
+    type: RECOVER
+    goal: "Fix a wrong look or restore the original materials."
+    entry_conditions: ["the test render or the result shows a defect"]
+    exit_conditions: ["the look is fixed or the original materials are restored"]
+    steps:
+      - id: tune-threshold
+        when: "scene lighting bands shift with light energy"
+        do: "Change --threshold and keep the light power."
+        check: "the bands sit where the art direction wants them"
+        needs: [test-render]
+        optional: true
+        source: {file: SKILL.md, section: Gotchas}
+      - id: remove-toon
+        when: "the toon look must be undone"
+        do: "Run scripts/toon_setup.py -- --objects <names> --remove, and add --line-art to delete the Line Art object."
+        check: "the result lists the removed materials and the original surface links and view transform are back"
+        optional: true
+        source: {file: SKILL.md, section: One call each}
+  - id: finalize
+    type: FINALIZE
+    goal: "Prepare the asset for the target engine and save the file."
+    entry_conditions: ["the test render is accepted"]
+    exit_conditions: ["the .blend is saved and the engine hand-off is described"]
+    steps:
+      - id: export-for-engine
+        when: "the asset ships to a game engine"
+        do: "Export the base color textures, apply the hull as a second material slot or ship NPR_OutlineNormal, and rebuild the toon ramp in the engine from the same sun direction."
+        check: "the export holds the base color textures and the outline data, and the engine ramp uses the sun direction"
+        needs: [test-render]
+        optional: true
+        source: {file: SKILL.md, section: To game engines}
+      - id: export-unlit
+        when: "a flat asset must be unlit in glTF"
+        do: "Use a Background shader, or Light Path Is Camera Ray mixing Transparent to Background, and not Emission."
+        check: "the glTF holds KHR_materials_unlit"
+        optional: true
+        source: {file: SKILL.md, section: To game engines}
+      - id: save-file
+        when: "the result is accepted"
+        do: "Pass --save <path> to write the .blend."
+        check: "the result JSON has a saved key"
+        needs: [test-render]
+        optional: true
+        source: {file: scripts/_bpyx.py, section: cli}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the SDF face shadow texture, the Grease Pencil 5.x API, the --remove restore and the KHR_materials_unlit export branches."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The body names blender-core, blender-pbr-materials and blender-texturing in prose but does not name blender-export-pipelines, which owns the engine export rules."
+    target: blender-export-pipelines
+  - code: untriggered_step
+    severity: low
+    detail: "The Freestyle method has a table row with 2 properties to set but no flag or script step to set them."
+    target: pick-outline
+  - code: missing_verify
+    severity: low
+    detail: "The body gives no verification step; only the Gotchas hint at what a correct render looks like."
+    target: test-render
+  - code: other
+    severity: low
+    detail: "The Gotchas say to use one key light and a dim world, but toon_setup.py does not check the world strength or add a rim light."
+    target: SKILL.md
