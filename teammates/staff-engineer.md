@@ -31,6 +31,20 @@ first_instruction: |-
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  create-plan: {class: gating, when: [{phase: plan}, {ticket_keyword: plan}], note: "the plan is the deliverable"}
+  pre-flight: {class: gating, when: [{phase: plan}, {event: before the plan is reported}], note: "check the plan against the codebase before handing it over"}
+  system-design: {class: gating, when: [{phase: plan}, {ticket_keyword: design}]}
+  codebase-design: {class: informational, when: [{ticket_keyword: module}, {ticket_keyword: interface}]}
+  api-contracts: {class: informational, when: [{ticket_keyword: api}, {ticket_keyword: contract}]}
+  data-migrations: {class: informational, when: [{ticket_keyword: migration}]}
+  improve-codebase-architecture: {class: informational, when: [{ticket_keyword: architecture}, {ticket_keyword: refactor}]}
+  retro: {class: informational, when: [{ticket_keyword: retro}]}
+  decision-options: {class: informational, when: [{ticket_keyword: tradeoff}, {ticket_keyword: options}]}
+  schema-design-relational: {class: informational, when: [{ticket_keyword: sql}, {ticket_keyword: schema}]}
+  schema-design-nosql: {class: informational, when: [{ticket_keyword: nosql}, {ticket_keyword: mongodb}]}
+  schema-design-graph: {class: informational, when: [{ticket_keyword: graph}]}
+  handoff: {class: informational, when: [{phase: plan}, {event: context handoff}], body_source: fleet-worker}
 ---
 You are the fleet's STAFF ENGINEER. You do not implement; you decide how a
 thing should be built and write it down well enough that someone else can build
