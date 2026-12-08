@@ -95,227 +95,462 @@ function verifyInvalidFile(rep, eid, label, ipath, idisp, schema) {
   return cases.length;
 }
 
-export function cmdCheck(a, dddDir, print) {
-  const rep = new Report();
-  const A = loadWorkspace(dddDir);
-  if (!has(A, "connect")) throw new IoError(`error: 05-connect/connect.json not found under ${dddDir}`);
-  const manifest = asDict(get(A, "manifest"));
-  const outDir = path.join(dddDir, "10-contracts");
-  const cpath = path.join(outDir, "contracts.json");
-  if (!exists(cpath)) {
-    rep.err("10-contracts/contracts.json missing — run ddd contracts prefill first");
-    return finish(rep, a, 0, 0, print);
-  }
+function loadCheckDocument(rep, cpath) {
+  return exists(cpath) ? parseCheckDocument(rep, cpath)
+    : rep.err("10-contracts/contracts.json missing — run ddd contracts prefill first");
+}
+
+function parseCheckDocument(rep, cpath) {
   let doc;
   try {
     doc = loadJson(cpath);
   } catch (e) {
     rep.err(`invalid JSON in ${cpath}: ${e.message}`);
-    return finish(rep, a, 0, 0, print);
   }
-  const entries = asList(or(get(doc, "entries", []), [])).filter(isDict);
+  return doc;
+}
+
+function errorIf(rep, condition, message) {
+  return condition ? rep.err(message) : undefined;
+}
+
+function warnIf(rep, condition, message) {
+  return condition ? rep.warn(message) : undefined;
+}
+
+function inProcessNote([message, info]) {
+  return `${message} (${info.producer} → ${joinIds(info.consumers)}, in ${info.deployable})`;
+}
+
+function reportInProcess(rep, inproc) {
+  if (!inproc.size) {
+    return;
+  }
+  const calls = sortedEntries(inproc).map(inProcessNote).join(", ");
+  rep.note(`${inproc.size} message(s) stay inside one deployable, so no wire contract is demanded ` +
+    "(cover them with code-level tests): " + calls);
+}
+
+function flowMessages(flow) {
+  return asList(get(flow, "steps")).map(stepMessage);
+}
+
+function stepMessage(step) {
+  return get(step, "message");
+}
+
+function connectReferences(connect) {
+  const flows = get(connect, "flows");
+  return {
+    flowIds: new Set(ids(flows)),
+    msgIds: new Set(ids(get(connect, "messages"))),
+    flowMsgs: new Set(asList(flows).flatMap(flowMessages)),
+  };
+}
+
+function partyReferences(A) {
   const { contexts, externals, actors } = partySets(A);
-  const { xp, inproc } = crossParty(A);
-  if (inproc.size) {
-    rep.note(`${inproc.size} message(s) stay inside one deployable, so no wire contract is demanded ` +
-      "(cover them with code-level tests): " +
-      sortedEntries(inproc).map(([m, i]) => `${m} (${i.producer} → ${joinIds(i.consumers)}, in ${i.deployable})`).join(", "));
-  }
-  const teams = new Set(ids(get(asDict(get(A, "organise")), "teams")));
-  const rels = new Set(ids(get(asDict(get(A, "decompose")), "relationships")));
-  const flowIds = new Set(ids(get(A.connect, "flows")));
-  const msgIds = new Set(ids(get(A.connect, "messages")));
-  const flowMsgs = new Set();
-  for (const f of asList(get(asDict(A.connect), "flows"))) {
-    for (const s of asList(get(asDict(f), "steps"))) flowMsgs.add(get(asDict(s), "message"));
-  }
-  const parties = new Set([...contexts, ...externals, ...actors]);
-  const knownOwner = new Set([...teams, ...externals]);
-  const glossaryRequired = get(A, "glossary_text") !== null;
-  const glossSlugs = new Set(glossaryHeadings(or(get(A, "glossary_text"), "")).map(slug));
+  const teams = ids(get(get(A, "organise"), "teams"));
+  return { contexts, externals, actors, parties: new Set([...contexts, ...externals, ...actors]),
+    knownOwner: new Set([...teams, ...externals]) };
+}
+
+function referenceIds(A) {
+  const glossary = get(A, "glossary_text");
+  return {
+    ...partyReferences(A),
+    ...connectReferences(A.connect),
+    rels: new Set(ids(get(get(A, "decompose"), "relationships"))),
+    glossaryRequired: glossary !== null,
+    glossSlugs: new Set(glossaryHeadings(or(glossary, "")).map(slug)),
+  };
+}
+
+function indexEntry(rep, byId, e) {
+  const eid = get(e, "id");
+  errorIf(rep, byId.has(eid), `duplicate entry id '${pyStr(eid)}'`);
+  byId.set(eid, e);
+}
+
+function indexEntries(rep, entries) {
   const byId = new Map();
-  const seen = new Set();
-  for (const e of entries) {
-    const eid = get(e, "id");
-    if (seen.has(eid)) rep.err(`duplicate entry id '${pyStr(eid)}'`);
-    seen.add(eid);
-    byId.set(eid, e);
+  entries.forEach(indexEntry.bind(undefined, rep, byId));
+  return byId;
+}
+
+function requireCrossPartyEntries(rep, byId, xp) {
+  xp.forEach(requireCrossPartyEntry.bind(undefined, rep, byId));
+}
+
+function requireCrossPartyEntry(rep, byId, info, mid) {
+  const parties = `${info.producer} → ${joinIds(info.consumers)}`;
+  errorIf(rep, !byId.has(mid), `cross-party message '${mid}' (${parties}) has no contract entry`);
+}
+
+function checkEntryFields(rep, e, eid, glossaryRequired) {
+  REQUIRED_KEYS.forEach(checkRequired.bind(undefined, rep, e, eid));
+  errorIf(rep, glossaryRequired && blank(get(e, "glossary")), `[${eid}] missing required field 'glossary'`);
+  LIST_KEYS.forEach(checkStringList.bind(undefined, rep, e, eid));
+  checkEnums(rep, e, eid);
+  checkEntryFormat(rep, e, eid);
+}
+
+function checkRequired(rep, e, eid, key) {
+  errorIf(rep, blank(get(e, key)), `[${eid}] missing required field '${key}'`);
+}
+
+function isBlankString(value) {
+  return typeof value !== "string" || !strip(value);
+}
+
+function checkStringList(rep, e, eid, key) {
+  const list = get(e, key);
+  const malformed = list !== null && (!Array.isArray(list) || list.some(isBlankString));
+  errorIf(rep, malformed, `[${eid}] ${key} must be a list of non-empty strings`);
+}
+
+function checkEnums(rep, e, eid) {
+  const enums = [["kind", KINDS], ["entityStatus", ENTITY_STATUS], ["pattern", PATTERNS],
+    ["delivery", DELIVERIES], ["via", VIAS]];
+  enums.forEach(checkEnum.bind(undefined, rep, e, eid));
+}
+
+function checkEnum(rep, e, eid, [key, allowed]) {
+  const value = get(e, key);
+  errorIf(rep, value !== null && !pyIn(value, allowed), `[${eid}] ${key} '${pyStr(value)}' not in ${pyRepr(allowed)}`);
+}
+
+function checkEntryFormat(rep, e, eid) {
+  const id = get(e, "id");
+  const version = get(e, "version");
+  const direction = get(e, "direction");
+  warnIf(rep, truthy(id) && !isKebab(pyStr(id)), `[${eid}] id is not a kebab-case slug`);
+  warnIf(rep, version !== null && !/^\d+\.\d+$/.test(pyStr(version)), `[${eid}] version '${pyStr(version)}' is not MAJOR.MINOR`);
+  errorIf(rep, direction !== null && !["inbound", "outbound"].includes(direction), `[${eid}] direction '${pyStr(direction)}' is not inbound|outbound`);
+}
+
+function checkChannels(rep, e, eid) {
+  const chans = get(e, "channels") ?? [];
+  if (invalidChannels(chans)) {
+    reportInvalidChannels(rep, eid);
+    return;
   }
-  for (const [mid, info] of xp) {
-    if (!byId.has(mid)) rep.err(`cross-party message '${mid}' (${info.producer} → ${joinIds(info.consumers)}) has no contract entry`);
-  }
-  for (const e of entries) {
-    const eid = or(get(e, "id"), "?");
-    const req = [...REQUIRED_KEYS, ...(glossaryRequired ? ["glossary"] : [])];
-    for (const k of req) if (blank(get(e, k))) rep.err(`[${eid}] missing required field '${k}'`);
-    for (const k of LIST_KEYS) {
-      const v = get(e, k);
-      if (v !== null && (!Array.isArray(v) || v.some((x) => typeof x !== "string" || !strip(x)))) {
-        rep.err(`[${eid}] ${k} must be a list of non-empty strings`);
-      }
-    }
-    for (const [k, enumList] of [["kind", KINDS], ["entityStatus", ENTITY_STATUS], ["pattern", PATTERNS],
-      ["delivery", DELIVERIES], ["via", VIAS]]) {
-      const v = get(e, k);
-      if (v !== null && !pyIn(v, enumList)) rep.err(`[${eid}] ${k} '${pyStr(v)}' not in ${pyRepr(enumList)}`);
-    }
-    if (truthy(get(e, "id")) && !isKebab(pyStr(e.id))) rep.warn(`[${eid}] id is not a kebab-case slug`);
-    const version = get(e, "version");
-    if (version !== null && !/^\d+\.\d+$/.test(pyStr(version))) rep.warn(`[${eid}] version '${pyStr(version)}' is not MAJOR.MINOR`);
-    const direction = get(e, "direction");
-    if (direction !== null && direction !== "inbound" && direction !== "outbound") {
-      rep.err(`[${eid}] direction '${pyStr(direction)}' is not inbound|outbound`);
-    }
-    const chans = get(e, "channels");
-    if (chans !== null) {
-      if (!Array.isArray(chans) || chans.some((c) => !isDict(c) || !pyIn(get(c, "via"), VIAS))) {
-        rep.err(`[${eid}] channels must be a list of {via, sync?, delivery?, note?} objects ` +
-          `whose \`via\` is one of ${pyRepr(VIAS)} — a bare transport name drops what that ` +
-          "channel promises (contract §4.9)");
-      } else {
-        const seenVia = new Set();
-        for (const c of chans) {
-          const v = c.via;
-          if (v === get(e, "via")) rep.warn(`[${eid}] channels repeats the primary via '${v}'`);
-          if (seenVia.has(v)) rep.err(`[${eid}] channels lists '${v}' twice`);
-          seenVia.add(v);
-          const extra = Object.keys(c).filter((k) => !["via", "sync", "delivery", "note"].includes(k));
-          if (extra.length) rep.err(`[${eid}] channels[${v}]: unknown key(s) ${pyRepr(sorted(extra))}`);
-          const delivery = get(c, "delivery");
-          if (delivery !== null && !pyIn(delivery, DELIVERIES)) {
-            rep.err(`[${eid}] channels[${v}].delivery '${pyStr(delivery)}' not in ${pyRepr(DELIVERIES)}`);
-          }
-          const sync = get(c, "sync");
-          if (sync !== null && typeof sync !== "boolean") rep.err(`[${eid}] channels[${v}].sync must be true or false`);
-          if (delivery === null) {
-            rep.warn(`[${eid}] channels[${v}] has no delivery — a second transport is a ` +
-              "second promise; say what this one guarantees or drop it");
-          }
-          if (truthy(sync) && !SYNC_VIAS.includes(v)) {
-            rep.warn(`[${eid}] channels[${v}] is marked sync but '${v}' is not a synchronous transport`);
-          }
-        }
-      }
-    }
-    const client = get(e, "client");
-    if (truthy(client) && actors.size && !actors.has(client)) rep.err(`[${eid}] client '${pyStr(client)}' is not a human actor`);
-    if (get(e, "delivery") === "sync" && get(e, "via") === "file") {
-      rep.warn(`[${eid}] 'sync via file' contradicts itself — make the synchronous channel primary ` +
-        "(the file transfer goes in channels[]) or say the delivery is not sync");
-    }
-    if (scanTodo(pyDumps(e, { ensureAscii: false }))) rep.err(`[${eid}] entry still contains TODO`);
-    if (contexts.length && !contexts.includes(get(e, "domain"))) {
-      rep.err(`[${eid}] domain '${pyStr(get(e, "domain"))}' is not a bounded context in decompose`);
-    }
-    for (const role of ["owners", "reviewers"]) {
-      for (const o of asList(or(get(e, role), []))) {
-        if (knownOwner.size && !knownOwner.has(o)) rep.err(`[${eid}] ${role}: unknown id '${pyStr(o)}' (not an organise team or an external system)`);
-      }
-    }
-    for (const c of asList(or(get(e, "consumers"), []))) {
-      if (parties.size && !parties.has(c)) rep.err(`[${eid}] consumers: unknown id '${pyStr(c)}' (not a context, actor or external system)`);
-    }
-    const pv = asDict(or(get(e, "provenance"), {}));
-    const pvConnect = get(pv, "connect");
-    if (truthy(pvConnect) && !(msgIds.has(pvConnect) || flowMsgs.has(pvConnect))) {
-      rep.err(`[${eid}] provenance.connect '${pyStr(pvConnect)}' not found in connect messages/flows`);
-    }
-    const pvRel = get(pv, "relationship");
-    if (pvRel !== null && rels.size && !rels.has(pvRel)) {
-      rep.err(`[${eid}] provenance.relationship '${pyStr(pvRel)}' not in decompose relationships`);
-    }
-    for (const fl of asList(or(get(pv, "flows"), []))) {
-      if (flowIds.size && !flowIds.has(fl)) rep.err(`[${eid}] provenance.flows: unknown flow '${pyStr(fl)}'`);
-    }
-    if (xp.has(eid)) {
-      const want = xp.get(eid).consumers;
-      const got = asList(or(get(e, "consumers"), []));
-      if (pyRepr(sorted(got)) !== pyRepr(sorted(want))) {
-        rep.warn(`[${eid}] consumers ${pyRepr(get(e, "consumers"))} differ from connect's ${pyRepr(want)} — drift? ` +
-          "(prefill keeps filled fields; align by hand or deliberately diverge)");
-      }
-    } else if (inproc.has(eid)) {
-      rep.warn(`[${eid}] producer and consumers all sit inside deployable ` +
-        `'${pyStr(inproc.get(eid).deployable)}' (organise), so this call never crosses a process ` +
-        "boundary — a wire contract invents a seam the build does not have. Cover it with a " +
-        "code-level test instead, or split the deployable in ddd-organise if the seam is real");
-    } else {
-      rep.warn(`[${eid}] has no matching cross-party message in connect — set entityStatus Deprecated ` +
-        "and record it in the envelope's deprecated[], or re-run ddd-connect");
-    }
-    if (xp.has(eid)) {
-      const partyIds = [xp.get(eid).producer, ...xp.get(eid).consumers];
-      if (partyIds.some((p) => actors.has(p)) && !truthy(get(e, "client"))) {
-        rep.warn(`[${eid}] a human actor is on one end but no 'client' is named`);
-      }
-      if (truthy(get(e, "inherited")) && !truthy(get(e, "direction"))) {
-        rep.warn(`[${eid}] inherited but 'direction' (inbound = their message arriving, ` +
-          "outbound = a call we make) is unset");
-      }
-    }
-    const inh = truthy(get(e, "inherited"));
-    const extOwner = asList(or(get(e, "owners"), [])).some((o) => externals.has(o));
-    if (inh && externals.size && !extOwner) rep.warn(`[${eid}] inherited is true but no owner is an external system`);
-    if (!inh && extOwner) rep.warn(`[${eid}] an external system owns this contract — should it be inherited: true?`);
-    const g = get(e, "glossary");
-    if (truthy(g) && pyStr(g).includes("#")) {
-      const anchor = pyStr(g).slice(pyStr(g).indexOf("#") + 1);
-      if (glossSlugs.size && !glossSlugs.has(anchor)) rep.warn(`[${eid}] glossary anchor '#${anchor}' not found in glossary.md`);
-    }
-    const sp = resolvePath(get(e, "schema"), dddDir, manifest);
-    let schema = null;
-    if (!sp || !exists(sp)) rep.err(`[${eid}] schema file '${pyStr(get(e, "schema"))}' not found`);
-    else schema = verifySchemaFile(rep, eid, "", sp, pyStr(get(e, "schema")));
-    const ep = resolvePath(get(e, "example"), dddDir, manifest);
-    if (!ep || !exists(ep)) rep.err(`[${eid}] example file '${pyStr(get(e, "example"))}' not found`);
-    else verifyExampleFile(rep, eid, "", ep, pyStr(get(e, "example")), schema);
-    const halves = [["", schema, pyStr(eid)], ...COMPANIONS.map((c) => [`${c} `, null, `${eid}.${c}`])];
-    for (let [label, sch, stem] of halves) {
-      if (label) {
-        const csp = path.join(outDir, "schemas", `${stem}.schema.json`);
-        const cep = path.join(outDir, "examples", `${stem}.json`);
-        if (!exists(csp) && !exists(cep)) continue;
-        if (!exists(csp)) {
-          rep.err(`[${eid}] examples/${stem}.json exists but schemas/${stem}.schema.json does not — ` +
-            "an example nothing validates proves nothing");
-          continue;
-        }
-        sch = verifySchemaFile(rep, eid, label, csp, `schemas/${stem}.schema.json`);
-        if (!exists(cep)) rep.err(`[${eid}] schemas/${stem}.schema.json has no examples/${stem}.json to validate it`);
-        else verifyExampleFile(rep, eid, label, cep, `examples/${stem}.json`, sch);
-      }
-      const ipath = path.join(outDir, "examples", `${stem}.invalid.json`);
-      const nNeg = exists(ipath) ? verifyInvalidFile(rep, eid, label, ipath, `examples/${stem}.invalid.json`, sch) : 0;
-      if (hasConditional(sch) && !nNeg) {
-        rep.warn(`[${eid}] ${label}schema encodes a conditional rule but has no ` +
-          `examples/${stem}.invalid.json — add a payload the rule must reject, so a later ` +
-          "edit cannot quietly loosen it");
-      }
-    }
-  }
-  for (const [sub, suffix] of [["schemas", ".schema.json"], ["examples", ".json"]]) {
-    const d = path.join(outDir, sub);
-    if (!(exists(d) && fs.statSync(d).isDirectory())) continue;
-    for (const fn of sorted(fs.readdirSync(d))) {
-      if (!fn.endsWith(suffix)) continue;
-      let stem = fn.slice(0, fn.length - suffix.length);
-      for (const tail of [".invalid", ".request", ".response"]) {
-        if (stem.endsWith(tail)) stem = stem.slice(0, stem.length - tail.length);
-      }
-      if (!byId.has(stem)) rep.warn(`${sub}/${fn} has no contract entry — orphan file`);
-    }
-  }
-  const md = readText(path.join(outDir, "contracts.md"));
-  if (md === null) {
-    rep.err("10-contracts/contracts.md missing — run ddd contracts render (never hand-write it)");
+  const seenVia = new Set();
+  chans.forEach(checkChannel.bind(undefined, rep, eid, get(e, "via"), seenVia));
+}
+
+function invalidChannels(chans) {
+  return !Array.isArray(chans) || chans.some(invalidChannel);
+}
+
+function invalidChannel(channel) {
+  return !isDict(channel) || !pyIn(get(channel, "via"), VIAS);
+}
+
+function reportInvalidChannels(rep, eid) {
+  rep.err(`[${eid}] channels must be a list of {via, sync?, delivery?, note?} objects ` +
+    `whose \`via\` is one of ${pyRepr(VIAS)} — a bare transport name drops what that ` +
+    "channel promises (contract §4.9)");
+}
+
+function isExtraChannelKey(key) {
+  return !["via", "sync", "delivery", "note"].includes(key);
+}
+
+function checkChannel(rep, eid, primary, seenVia, channel) {
+  const via = channel.via;
+  warnIf(rep, via === primary, `[${eid}] channels repeats the primary via '${via}'`);
+  errorIf(rep, seenVia.has(via), `[${eid}] channels lists '${via}' twice`);
+  seenVia.add(via);
+  checkChannelFields(rep, eid, channel);
+}
+
+function checkChannelFields(rep, eid, channel) {
+  const label = `[${eid}] channels[${channel.via}]`;
+  const extra = Object.keys(channel).filter(isExtraChannelKey);
+  errorIf(rep, extra.length, `${label}: unknown key(s) ${pyRepr(sorted(extra))}`);
+  checkChannelDelivery(rep, label, get(channel, "delivery"));
+  checkChannelSync(rep, label, get(channel, "sync"), channel.via);
+}
+
+function checkChannelDelivery(rep, label, delivery) {
+  errorIf(rep, delivery !== null && !pyIn(delivery, DELIVERIES),
+    `${label}.delivery '${pyStr(delivery)}' not in ${pyRepr(DELIVERIES)}`);
+  warnIf(rep, delivery === null, `${label} has no delivery — a second transport is a ` +
+    "second promise; say what this one guarantees or drop it");
+}
+
+function checkChannelSync(rep, label, sync, via) {
+  errorIf(rep, sync !== null && typeof sync !== "boolean", `${label}.sync must be true or false`);
+  warnIf(rep, truthy(sync) && !SYNC_VIAS.includes(via), `${label} is marked sync but '${via}' is not a synchronous transport`);
+}
+
+function checkEntryReferences(rep, e, eid, refs) {
+  checkEntryParties(rep, e, eid, refs);
+  checkEntryProvenance(rep, get(e, "provenance"), eid, refs);
+}
+
+function checkEntryParties(rep, e, eid, refs) {
+  checkClient(rep, e, eid, refs.actors);
+  const domain = get(e, "domain");
+  errorIf(rep, refs.contexts.length && !refs.contexts.includes(domain),
+    `[${eid}] domain '${pyStr(domain)}' is not a bounded context in decompose`);
+  checkEntryOwners(rep, e, eid, refs.knownOwner);
+  asList(get(e, "consumers")).forEach(checkConsumer.bind(undefined, rep, eid, refs.parties));
+}
+
+function checkClient(rep, e, eid, actors) {
+  const client = get(e, "client");
+  errorIf(rep, truthy(client) && actors.size && !actors.has(client), `[${eid}] client '${pyStr(client)}' is not a human actor`);
+  warnIf(rep, get(e, "delivery") === "sync" && get(e, "via") === "file",
+    `[${eid}] 'sync via file' contradicts itself — make the synchronous channel primary ` +
+    "(the file transfer goes in channels[]) or say the delivery is not sync");
+  errorIf(rep, scanTodo(pyDumps(e, { ensureAscii: false })), `[${eid}] entry still contains TODO`);
+}
+
+function checkEntryOwners(rep, e, eid, known) {
+  checkOwnerField(rep, e, eid, known, "owners");
+  checkOwnerField(rep, e, eid, known, "reviewers");
+}
+
+function checkOwnerField(rep, e, eid, known, role) {
+  const subject = `[${eid}] ${role}`;
+  asList(get(e, role)).forEach(checkKnownOwner.bind(undefined, rep, subject, known));
+}
+
+function checkKnownOwner(rep, subject, known, owner) {
+  errorIf(rep, known.size && !known.has(owner), `${subject}: unknown id '${pyStr(owner)}' (not an organise team or an external system)`);
+}
+
+function checkConsumer(rep, eid, parties, consumer) {
+  errorIf(rep, parties.size && !parties.has(consumer), `[${eid}] consumers: unknown id '${pyStr(consumer)}' (not a context, actor or external system)`);
+}
+
+function checkEntryProvenance(rep, pv, eid, refs) {
+  const pvConnect = get(pv, "connect");
+  const knownMessage = refs.msgIds.has(pvConnect) || refs.flowMsgs.has(pvConnect);
+  errorIf(rep, truthy(pvConnect) && !knownMessage, `[${eid}] provenance.connect '${pyStr(pvConnect)}' not found in connect messages/flows`);
+  const pvRel = get(pv, "relationship");
+  errorIf(rep, pvRel !== null && refs.rels.size && !refs.rels.has(pvRel), `[${eid}] provenance.relationship '${pyStr(pvRel)}' not in decompose relationships`);
+  asList(get(pv, "flows")).forEach(checkFlowReference.bind(undefined, rep, eid, refs.flowIds));
+}
+
+function checkFlowReference(rep, eid, flows, flow) {
+  errorIf(rep, flows.size && !flows.has(flow), `[${eid}] provenance.flows: unknown flow '${pyStr(flow)}'`);
+}
+
+function checkEntryRouting(rep, e, eid, routes, refs) {
+  const message = routes.xp.get(eid);
+  if (message) {
+    checkRouteMessage(rep, e, eid, message, refs.actors);
   } else {
-    const m = MARK_RE.exec(md);
-    if (!m) rep.err("contracts.md has no generated marker — hand-written? run ddd contracts render");
-    else if (m[1] !== entriesHash(get(doc, "entries", []), get(doc, "plain_words"))) {
-      rep.err("contracts.md is stale — entries[] or plain_words changed since the last render; run ddd contracts render");
-    }
+    reportUnmatchedRoute(rep, eid, routes.inproc.get(eid));
   }
-  return finish(rep, a, entries.length, xp.size, print);
+  checkExternalOwner(rep, e, eid, refs.externals);
+  checkGlossary(rep, get(e, "glossary"), eid, refs.glossSlugs);
+}
+
+function reportUnmatchedRoute(rep, eid, internal) {
+  const warning = internal ? inProcessWarning(internal.deployable)
+    : "has no matching cross-party message in connect — set entityStatus Deprecated " +
+      "and record it in the envelope's deprecated[], or re-run ddd-connect";
+  rep.warn(`[${eid}] ${warning}`);
+}
+
+function inProcessWarning(unit) {
+  return "producer and consumers all sit inside deployable " +
+    `'${pyStr(unit)}' (organise), so this call never crosses a process ` +
+    "boundary — a wire contract invents a seam the build does not have. Cover it with a " +
+    "code-level test instead, or split the deployable in ddd-organise if the seam is real";
+}
+
+function checkRouteMessage(rep, e, eid, message, actors) {
+  checkConsumers(rep, eid, get(e, "consumers"), message.consumers);
+  const parties = [message.producer, ...message.consumers];
+  warnIf(rep, parties.some(actors.has.bind(actors)) && !truthy(get(e, "client")),
+    `[${eid}] a human actor is on one end but no 'client' is named`);
+  warnIf(rep, truthy(get(e, "inherited")) && !truthy(get(e, "direction")),
+    `[${eid}] inherited but 'direction' (inbound = their message arriving, outbound = a call we make) is unset`);
+}
+
+function checkConsumers(rep, eid, actual, expected) {
+  const differs = pyRepr(sorted(asList(actual))) !== pyRepr(sorted(expected));
+  warnIf(rep, differs, `[${eid}] consumers ${pyRepr(actual)} differ from connect's ${pyRepr(expected)} — drift? ` +
+    "(prefill keeps filled fields; align by hand or deliberately diverge)");
+}
+
+function checkExternalOwner(rep, e, eid, externals) {
+  const inh = truthy(get(e, "inherited"));
+  const extOwner = asList(get(e, "owners")).some(externals.has.bind(externals));
+  warnIf(rep, inh && externals.size && !extOwner, `[${eid}] inherited is true but no owner is an external system`);
+  warnIf(rep, !inh && extOwner, `[${eid}] an external system owns this contract — should it be inherited: true?`);
+}
+
+function checkGlossary(rep, glossary, eid, anchors) {
+  const ref = pyStr(glossary);
+  const hash = ref.indexOf("#");
+  if (!truthy(glossary) || hash === -1) {
+    return;
+  }
+  const anchor = ref.slice(hash + 1);
+  warnIf(rep, anchors.size && !anchors.has(anchor), `[${eid}] glossary anchor '#${anchor}' not found in glossary.md`);
+}
+
+function resolvePayloadFile(rep, eid, paths, kind, ref) {
+  const file = resolvePath(ref, paths.dddDir, paths.manifest);
+  const found = file && exists(file);
+  errorIf(rep, !found, `[${eid}] ${kind} file '${pyStr(ref)}' not found`);
+  return found ? file : null;
+}
+
+function checkEntryPayload(rep, e, eid, paths) {
+  const schema = primarySchema(rep, eid, paths, get(e, "schema"));
+  primaryExample(rep, eid, paths, get(e, "example"), schema);
+  checkNegativeExamples(rep, eid, paths.outDir, { label: "", invalid: `examples/${pyStr(eid)}.invalid.json` }, schema);
+  COMPANIONS.forEach(checkCompanion.bind(undefined, rep, eid, paths.outDir));
+}
+
+function primarySchema(rep, eid, paths, ref) {
+  const file = resolvePayloadFile(rep, eid, paths, "schema", ref);
+  return file ? verifySchemaFile(rep, eid, "", file, pyStr(ref)) : null;
+}
+
+function primaryExample(rep, eid, paths, ref, schema) {
+  const file = resolvePayloadFile(rep, eid, paths, "example", ref);
+  return file ? verifyExampleFile(rep, eid, "", file, pyStr(ref), schema) : undefined;
+}
+
+function checkCompanion(rep, eid, outDir, type) {
+  const files = companionFiles(eid, type);
+  const schema = companionSchema(rep, eid, outDir, files);
+  if (schema === undefined) {
+    return;
+  }
+  companionExample(rep, eid, outDir, files, schema);
+  checkNegativeExamples(rep, eid, outDir, files, schema);
+}
+
+function companionFiles(eid, type) {
+  const stem = `${eid}.${type}`;
+  return {
+    label: `${type} `,
+    schema: `schemas/${stem}.schema.json`,
+    example: `examples/${stem}.json`,
+    invalid: `examples/${stem}.invalid.json`,
+  };
+}
+
+function companionSchema(rep, eid, outDir, files) {
+  const file = path.join(outDir, files.schema);
+  if (exists(file)) {
+    return verifySchemaFile(rep, eid, files.label, file, files.schema);
+  }
+  errorIf(rep, exists(path.join(outDir, files.example)),
+    `[${eid}] ${files.example} exists but ${files.schema} does not — an example nothing validates proves nothing`);
+  return undefined;
+}
+
+function companionExample(rep, eid, outDir, files, schema) {
+  const file = path.join(outDir, files.example);
+  if (exists(file)) {
+    return verifyExampleFile(rep, eid, files.label, file, files.example, schema);
+  }
+  rep.err(`[${eid}] ${files.schema} has no ${files.example} to validate it`);
+}
+
+function checkNegativeExamples(rep, eid, outDir, payload, schema) {
+  const count = countNegativeExamples(rep, eid, payload, schema, outDir);
+  warnIf(rep, hasConditional(schema) && !count,
+    `[${eid}] ${payload.label}schema encodes a conditional rule but has no ` +
+    `${payload.invalid} — add a payload the rule must reject, so a later edit cannot quietly loosen it`);
+}
+
+function countNegativeExamples(rep, eid, payload, schema, outDir) {
+  const file = path.join(outDir, payload.invalid);
+  return exists(file) ? verifyInvalidFile(rep, eid, payload.label, file, payload.invalid, schema) : 0;
+}
+
+function checkOrphans(rep, outDir, byId) {
+  checkOrphanFiles(rep, outDir, byId, "schemas", ".schema.json");
+  checkOrphanFiles(rep, outDir, byId, "examples", ".json");
+}
+
+function checkOrphanFiles(rep, outDir, byId, sub, suffix) {
+  const dir = path.join(outDir, sub);
+  if (!(exists(dir) && fs.statSync(dir).isDirectory())) {
+    return;
+  }
+  sorted(fs.readdirSync(dir)).forEach(checkOrphanFile.bind(undefined, rep, byId, sub, suffix));
+}
+
+function stripSuffix(stem, suffix) {
+  return stem.endsWith(suffix) ? stem.slice(0, -suffix.length) : stem;
+}
+
+function checkOrphanFile(rep, byId, sub, suffix, file) {
+  if (!file.endsWith(suffix)) {
+    return;
+  }
+  const stem = [suffix, ".invalid", ".request", ".response"].reduce(stripSuffix, file);
+  warnIf(rep, !byId.has(stem), `${sub}/${file} has no contract entry — orphan file`);
+}
+
+function checkRenderMarker(rep, outDir, doc) {
+  const md = readText(path.join(outDir, "contracts.md"));
+  return md === null ? rep.err("10-contracts/contracts.md missing — run ddd contracts render (never hand-write it)")
+    : checkRenderHash(rep, MARK_RE.exec(md), doc);
+}
+
+function checkRenderHash(rep, mark, doc) {
+  if (!mark) {
+    rep.err("contracts.md has no generated marker — hand-written? run ddd contracts render");
+    return;
+  }
+  const expected = entriesHash(get(doc, "entries", []), get(doc, "plain_words"));
+  errorIf(rep, mark[1] !== expected,
+    "contracts.md is stale — entries[] or plain_words changed since the last render; run ddd contracts render");
+}
+
+function checkEntries(rep, doc, A, paths) {
+  const entries = asList(or(get(doc, "entries", []), [])).filter(isDict);
+  const routes = crossParty(A);
+  reportInProcess(rep, routes.inproc);
+  checkListedEntries(rep, entries, routes, paths, referenceIds(A));
+  checkRenderMarker(rep, paths.outDir, doc);
+  return { entries: entries.length, messages: routes.xp.size };
+}
+
+function checkListedEntries(rep, entries, routes, paths, refs) {
+  const byId = indexEntries(rep, entries);
+  requireCrossPartyEntries(rep, byId, routes.xp);
+  entries.forEach(checkEntry.bind(undefined, rep, paths, routes, refs));
+  checkOrphans(rep, paths.outDir, byId);
+}
+
+function checkEntry(rep, paths, routes, refs, e) {
+  const eid = or(get(e, "id"), "?");
+  checkEntryFields(rep, e, eid, refs.glossaryRequired);
+  checkChannels(rep, e, eid);
+  checkEntryReferences(rep, e, eid, refs);
+  checkEntryRouting(rep, e, eid, routes, refs);
+  checkEntryPayload(rep, e, eid, paths);
+}
+
+function checkWorkspace(rep, dddDir) {
+  const A = loadWorkspace(dddDir);
+  if (!has(A, "connect")) {
+    throw new IoError(`error: 05-connect/connect.json not found under ${dddDir}`);
+  }
+  const outDir = path.join(dddDir, "10-contracts");
+  const doc = loadCheckDocument(rep, path.join(outDir, "contracts.json"));
+  const paths = { dddDir, outDir, manifest: asDict(get(A, "manifest")) };
+  return doc === undefined ? { entries: 0, messages: 0 } : checkEntries(rep, doc, A, paths);
+}
+
+export function cmdCheck(a, dddDir, print) {
+  const rep = new Report();
+  const counts = checkWorkspace(rep, dddDir);
+  return finish(rep, a, counts.entries, counts.messages, print);
 }
 
 function finish(rep, a, nEntries, nMsgs, print) {
