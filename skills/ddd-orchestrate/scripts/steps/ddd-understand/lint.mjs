@@ -535,52 +535,68 @@ function parseArgs(argv) {
   return a;
 }
 
-export async function main(argv) {
-  const out = (s) => process.stdout.write(s);
-  const err = (s) => process.stderr.write(s);
-  let a;
+const HELP = `${USAGE}\n\n  <ddd-dir>   workspace folder (default ./ddd); understand.json is read from\n              <ddd-dir>/01-understand/\n  --json      machine-readable report\n`;
+const JSON_CHECKS = [checkEnvelope, checkIds, checkRefs, checkSystem, checkNotes, checkAlternatives, checkVpLinks, checkMethod];
+const runCheck = (rep, u) => (fn) => fn(rep, u);
+const readJsonFile = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
+const tagged = (tag) => (m) => `  ${tag} ${m}`;
+const jsonReport = (ok, rep) => pyDumps({ ok, errors: rep.errors, warnings: rep.warnings, info: rep.info }, { indent: 2 }) + "\n";
+
+function attempt(action) {
+  const result = {};
   try {
-    a = parseArgs(argv);
+    result.value = action();
   } catch (e) {
-    err(`${USAGE}\nddd understand lint: error: ${e.message}\n`);
-    return 2;
+    result.error = e.message;
   }
-  if (a.help) {
-    out(`${USAGE}\n\n  <ddd-dir>   workspace folder (default ./ddd); understand.json is read from\n              <ddd-dir>/01-understand/\n  --json      machine-readable report\n`);
-    return 0;
-  }
-  const dddDir = path.resolve(a.dddDir);
-  const jp = path.join(dddDir, "01-understand", "understand.json");
-  const mp = path.join(dddDir, "01-understand", "understand.md");
+  return result;
+}
+
+function fail(message) {
+  process.stderr.write(message);
+  return 2;
+}
+
+function printText(text) {
+  process.stdout.write(text);
+  return 0;
+}
+
+function textReport(ok, jp, rep) {
+  const lines = [`lint: ${jp}`, ...rep.errors.map(tagged("[error]")), ...rep.warnings.map(tagged("[warn] ")), ...rep.info.map(tagged("(info) "))];
+  return [...lines, `${rep.errors.length} error(s), ${rep.warnings.length} warning(s)`, "RESULT: " + (ok ? "OK" : "FAIL")].join("\n") + "\n";
+}
+
+function printReport(asJson, jp, rep) {
+  const ok = rep.errors.length === 0;
+  process.stdout.write(asJson ? jsonReport(ok, rep) : textReport(ok, jp, rep));
+  return ok ? 0 : 1;
+}
+
+function runChecks(u, dddDir) {
   const rep = new Report();
-  if (!fs.existsSync(jp)) {
-    err(`error: ${jp} not found\n`);
-    return 2;
-  }
-  let u;
-  try {
-    u = JSON.parse(fs.readFileSync(jp, "utf8"));
-  } catch (e) {
-    err(`error: ${jp} invalid JSON: ${e.message}\n`);
-    return 2;
-  }
-  for (const fn of [checkEnvelope, checkIds, checkRefs, checkSystem, checkNotes, checkAlternatives, checkVpLinks, checkMethod]) fn(rep, u);
+  JSON_CHECKS.forEach(runCheck(rep, u));
   checkManifest(rep, u, dddDir);
   checkInputsExist(rep, u, dddDir);
-  checkMarkdown(rep, u, mp);
-  const ok = rep.errors.length === 0;
-  if (a.json) {
-    out(pyDumps({ ok, errors: rep.errors, warnings: rep.warnings, info: rep.info }, { indent: 2 }) + "\n");
-    return ok ? 0 : 1;
-  }
-  const lines = [`lint: ${jp}`];
-  for (const m of rep.errors) lines.push(`  [error] ${m}`);
-  for (const m of rep.warnings) lines.push(`  [warn]  ${m}`);
-  for (const m of rep.info) lines.push(`  (info)  ${m}`);
-  lines.push(`${rep.errors.length} error(s), ${rep.warnings.length} warning(s)`);
-  lines.push("RESULT: " + (ok ? "OK" : "FAIL"));
-  out(lines.join("\n") + "\n");
-  return ok ? 0 : 1;
+  checkMarkdown(rep, u, path.join(dddDir, "01-understand", "understand.md"));
+  return rep;
+}
+
+function lintJson(a, dddDir, jp) {
+  const read = attempt(readJsonFile.bind(null, jp));
+  return read.error === undefined ? printReport(a.json, jp, runChecks(read.value, dddDir)) : fail(`error: ${jp} invalid JSON: ${read.error}\n`);
+}
+
+function lintWorkspace(a) {
+  const dddDir = path.resolve(a.dddDir);
+  const jp = path.join(dddDir, "01-understand", "understand.json");
+  return fs.existsSync(jp) ? lintJson(a, dddDir, jp) : fail(`error: ${jp} not found\n`);
+}
+
+export async function main(argv) {
+  const parsed = attempt(parseArgs.bind(null, argv));
+  return parsed.error !== undefined ? fail(`${USAGE}\nddd understand lint: error: ${parsed.error}\n`)
+    : parsed.value.help ? printText(HELP) : lintWorkspace(parsed.value);
 }
 
 export default main;
