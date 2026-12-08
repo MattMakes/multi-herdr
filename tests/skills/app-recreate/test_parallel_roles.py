@@ -4,13 +4,15 @@ import copy
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from base import APP_SKILL, RECREATE, RecreateTestCase, bind, decision_file, operator_decision
 from intakelib import index
-from intakelib.recreate import app_roles, app_scan, state
+from intakelib.recreate import app_domain, app_roles, app_scan, state
 
 SOURCE_URL = "https://github.com/acmeworks/widgetforge"
 SOURCE_TEXT = (
@@ -856,3 +858,106 @@ class StatusTest(ParallelRolesTest):
         status = self.status()
         self.assertEqual(status["gate1"], "not-approved")
         self.assertEqual(status["next"], [])
+
+
+class IncidentAuthorityTest(ParallelRolesTest):
+    def cart_incident(self) -> None:
+        self.ready_for_units()
+        cart = self.spawn("writer", "--unit", CART)
+        stray = self.report(STOCK, "writer")
+        self.assertEqual(self.settle(cart, [self.out(CART), self.report(CART, "writer")]).returncode, 12)
+        stray.unlink()
+
+    def task_halt(self) -> None:
+        self.ready_for_units()
+        cart = self.spawn("writer", "--unit", CART)
+        self.draft_path(STOCK).write_text("{}", encoding="utf-8")
+        self.assertEqual(self.settle(cart, [self.out(CART), self.report(CART, "writer")]).returncode, 12)
+
+    def test_a_deleted_c_copy_of_a_task_incident_keeps_the_halt(self) -> None:
+        self.task_halt()
+        shutil.rmtree(self.c / "contaminated" / "incidents")
+        self.assertTrue(app_domain.halted(self.task))
+        self.assertTrue(self.status()["halted"])
+        r = self.cli("spawn", "writer", "--unit", STOCK, "--task", self.c)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("task-level domain incident", r.stderr)
+
+    def test_a_deleted_c_copy_of_a_unit_incident_keeps_the_unit_stopped(self) -> None:
+        self.cart_incident()
+        shutil.rmtree(self.c / "units" / CART / "incidents")
+        self.assertTrue(app_domain.unit_incident(self.task, CART))
+        self.assertFalse(app_domain.unit_incident(self.task, STOCK))
+        self.assertEqual(self.unit_states()[CART], "incident")
+        r = self.cli("spawn", "writer", "--unit", CART, "--task", self.c)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn(f"unit {CART} has a domain incident", r.stderr)
+
+    def test_a_c_incident_with_no_record_in_a_still_halts(self) -> None:
+        write(self.c / "contaminated" / "incidents" / "inc-00000000.json", {"checks": ["domain-snapshot"]})
+        write(self.c / "units" / STOCK / "incidents" / "inc-00000001.json", {"checks": ["domain-snapshot"]})
+        self.assertTrue(app_domain.halted(self.task))
+        self.assertTrue(app_domain.unit_incident(self.task, STOCK))
+
+    def test_status_shows_the_halt_when_a_downstream_record_is_broken(self) -> None:
+        self.task_halt()
+        (self.k / "handoff" / "package.json").write_text("{}", encoding="utf-8")
+        status = self.status()
+        self.assertTrue(status["halted"])
+        self.assertEqual(status["next"], [])
+        self.assertIn("package.json", status["error"])
+
+    def test_an_upstream_incident_blocks_a_reviewed_dependent_and_the_report_follows(self) -> None:
+        self.ready_for_units()
+        self.pass_unit(STOCK)
+        self.pass_unit(CART)
+        self.write_unit(RECEIPT)
+        self.review_unit(RECEIPT, "pass")
+        reviewer = self.spawn("reviewer", "--unit", CART)
+        stray = self.out(STOCK, "extra.py")
+        self.assertEqual(self.settle(reviewer, [self.report(CART, "reviewer", "pass")]).returncode, 12)
+        stray.unlink()
+        self.assertEqual(self.unit_states(), {SCAFFOLD: "passed", CART: "incident", STOCK: "passed",
+                                              RECEIPT: "blocked"})
+        self.assertEqual(self.next_actions(), [self.action("report", None, "report", "--task", str(self.c))])
+
+
+class TransitionLockTest(ParallelRolesTest):
+    def held(self, *args: str) -> subprocess.CompletedProcess:
+        with state.transition(self.task):
+            p = self.popen(*args)
+            time.sleep(2)
+            self.assertIsNone(p.poll(), "the command did not wait for the transition lock")
+        out, err = p.communicate(timeout=120)
+        return subprocess.CompletedProcess(args, p.returncode, out, err)
+
+    def test_spawn_waits_for_the_transition_lock(self) -> None:
+        r = self.held("spawn", "analyst", "--unit", CART, "--task", self.c)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_role_result_waits_for_the_transition_lock(self) -> None:
+        start = self.spawn("analyst", "--unit", CART)
+        draft = self.write_draft(CART, "pending")
+        write(Path(start["status_file"]), {"role": "analyst", "status": "ok", "outputs": [str(draft)], "error": None})
+        r = self.held("role-result", start["status_file"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_an_auditor_start_after_the_gate1_decision_is_refused(self) -> None:
+        for command in ("spawn", "brief"):
+            r = self.cli(command, "auditor", "--task", self.c)
+            self.assertEqual(r.returncode, 2, r.stderr)
+            self.assertIn("GATE 1 decision", r.stderr)
+        self.assertEqual(self.spawn_calls(), [])
+
+
+class StatusPathTest(ParallelRolesTest):
+    def test_a_symlinked_status_file_ends_the_claim_with_an_error(self) -> None:
+        start = self.spawn("analyst", "--unit", CART)
+        other = write(self.tmp / "elsewhere.json", {"role": "analyst", "status": "ok", "outputs": [], "error": None})
+        status = Path(start["status_file"])
+        status.parent.mkdir(parents=True, exist_ok=True)
+        status.symlink_to(other)
+        r = self.cli("role-result", status)
+        self.assertEqual(r.returncode, 12, r.stderr)
+        self.assertIn("unreadable status file", r.stderr)
+        self.assertEqual(self.status()["active"], [])

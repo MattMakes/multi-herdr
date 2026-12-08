@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .. import domain, evidence, schema
 from ..task import Task, TaskError, is_within, now, write_json
-from . import authority
+from . import authority, state
 
 CHECK = "domain-snapshot"
 SHOWN = 50
@@ -164,14 +164,22 @@ def _notes(found: list[tuple[str, str]], what: str) -> str:
     return f"{len(found)} write(s) {what}: " + "; ".join(shown) + more
 
 
-def _record(folder: Path, worker: dict, found: list[tuple[str, str]], what: str) -> dict:
+def incident_folders(task: Task, unit: str | None) -> tuple[Path, Path]:
+    authority_root = state.authority_root(task) / "incidents"
+    if unit:
+        return authority_root / "units" / unit, task.c / "units" / unit / "incidents"
+    return authority_root / "task", _incidents(task)
+
+
+def _record(task: Task, unit: str | None, worker: dict, found: list[tuple[str, str]], what: str) -> dict:
     incident = {"incident_id": "inc-" + secrets.token_hex(4), "detected": now(),
                 "artifact": f"role {worker['role']} ({worker['id']})", "checks": [CHECK],
                 "action": "escalated-to-user", "notes": _notes(found, what)}
     errors = schema.validate(incident, schema.load_schema("incident"))
     if errors:
         raise TaskError("the incident record is invalid: " + "; ".join(errors[:3]))
-    write_json(folder / f"{incident['incident_id']}.json", incident)
+    for folder in incident_folders(task, unit):
+        write_json(folder / f"{incident['incident_id']}.json", incident)
     return incident
 
 
@@ -179,25 +187,25 @@ def _incidents(task: Task) -> Path:
     return task.c / "contaminated" / "incidents"
 
 
-def _role_buckets(task: Task, worker: dict, found: list[tuple[str, str]]) -> list[tuple[Path, list, str]]:
+def _role_buckets(worker: dict, found: list[tuple[str, str]]) -> list[tuple[str | None, list, str]]:
     unit_found, task_found = split(worker, found)
     unit = worker.get("unit") or ""
-    return [(task.c / "units" / unit / "incidents", unit_found, f"outside the write set of unit {unit}, or not listed by its role while a sibling ran"),
-            (_incidents(task), task_found, f"outside the write set of the {worker['role']}")]
+    return [(unit, unit_found, f"outside the write set of unit {unit}, or not listed by its role while a sibling ran"),
+            (None, task_found, f"outside the write set of the {worker['role']}")]
 
 
-def _buckets(task: Task, worker: dict, found: list[tuple[str, str]], after: dict) -> list[tuple[Path, list, str]]:
-    gate = (_incidents(task), gate_writes(task, after), "that differ from the authority record of a gate")
-    return _role_buckets(task, worker, found) + [gate]
+def _buckets(task: Task, worker: dict, found: list[tuple[str, str]], after: dict) -> list[tuple[str | None, list, str]]:
+    gate = (None, gate_writes(task, after), "that differ from the authority record of a gate")
+    return _role_buckets(worker, found) + [gate]
 
 
-def _write(worker: dict, buckets: list[tuple[Path, list, str]]) -> list[dict]:
-    return [_record(folder, worker, part, what) for folder, part, what in buckets if part]
+def _write(task: Task, worker: dict, buckets: list[tuple[str | None, list, str]]) -> list[dict]:
+    return [_record(task, unit, worker, part, what) for unit, part, what in buckets if part]
 
 
 def check(task: Task, worker: dict, siblings: list[dict], before: dict, after: dict,
           claims: frozenset = frozenset()) -> list[dict]:
-    return _write(worker, _buckets(task, worker, outside(Scope(task, worker, siblings, claims, after), before), after))
+    return _write(task, worker, _buckets(task, worker, outside(Scope(task, worker, siblings, claims, after), before), after))
 
 
 def _incident_doc(path: Path):
@@ -215,20 +223,27 @@ def _halting(path: Path) -> bool:
     return not isinstance(checks, list) or CHECK in checks
 
 
+def _odd(folder: Path) -> bool:
+    return folder.is_symlink() or (folder.exists() and not folder.is_dir())
+
+
+def _entries(folder: Path) -> list[Path]:
+    return sorted(folder.iterdir()) if folder.is_dir() and not folder.is_symlink() else []
+
+
+def _copy_halts(folder: Path) -> bool:
+    return any(_halting(p) for p in _entries(folder) if p.suffix == ".json")
+
+
 def halted(task: Task) -> bool:
-    folder = _incidents(task)
-    if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
-        return True
-    return any(_halting(p) for p in sorted(folder.glob("*.json"))) if folder.is_dir() else False
+    recorded, copy = incident_folders(task, None)
+    return _odd(recorded) or bool(_entries(recorded)) or _odd(copy) or _copy_halts(copy)
 
 
 def unit_incident(task: Task, unit: str) -> bool:
-    folder = task.c / "units" / unit / "incidents"
-    if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
-        return True
-    return folder.is_dir() and any(folder.iterdir())
+    return any(_odd(folder) or bool(_entries(folder)) for folder in incident_folders(task, unit))
 
 
 def missing_snapshot(task: Task, worker: dict) -> dict:
     found = [("missing", f"A/snapshots/{worker['id']}.json")]
-    return _record(_incidents(task), worker, found, "of the controller snapshot")
+    return _record(task, None, worker, found, "of the controller snapshot")

@@ -738,9 +738,15 @@ def _not_halted(t: Task, c: Claim) -> None:
         raise TaskError(f"refused: unit {c.unit} has a domain incident in C/units/{c.unit}/incidents/")
 
 
+def _not_decided(t: Task, c: Claim) -> None:
+    if c.role == "auditor" and os.path.lexists(gate1.decision_path(t)):
+        raise TaskError("refused: the operator root holds a GATE 1 decision; an auditor starts only before it")
+
+
 def _admit(t: Task, c: Claim) -> dict | None:
     check_claim(c)
     _not_halted(t, c)
+    _not_decided(t, c)
     decision = _approved_unit(t, c) if c.role not in ("observer", "auditor") else None
     if c.fix:
         _unit_fixes(t, c)
@@ -810,7 +816,7 @@ def locked(t: Task):
 
 
 def brief(t: Task, c: Claim) -> dict:
-    with locked(t):
+    with state.transition(t), locked(t):
         b = compose(t, c)
         publish(t, b)
     return {"brief": str(b.path), "status_file": str(status_file(t, c, b.number))}
@@ -972,7 +978,7 @@ def _launch(t: Task, b: Brief) -> dict:
 def spawn(t: Task, c: Claim) -> dict:
     if not tasklib.fleet_mode():
         raise RoleError(WRONG_MODE, "refused: recreate spawn runs in fleet mode only")
-    with locked(t):
+    with state.transition(t), locked(t):
         check_claim(c)
         require_free(t, c)
         b = compose(t, c)
@@ -987,10 +993,11 @@ def task_of(status: Path) -> Task:
     raise RoleError(BAD_RESULT, f"not a status file of an app-recreate task: {status}")
 
 
-def _running(t: Task, status: Path) -> dict:
-    match = [w for w in workers(t) if w["status_file"] == str(status) and w["state"] == "running"]
+def _running(t: Task, paths: tuple[Path, ...]) -> dict:
+    names = {str(p) for p in paths}
+    match = [w for w in workers(t) if w["status_file"] in names and w["state"] == "running"]
     if not match:
-        raise RoleError(BAD_RESULT, f"no running role in task {t.id} has the status file {status}")
+        raise RoleError(BAD_RESULT, f"no running role in task {t.id} has the status file {paths[-1]}")
     return match[-1]
 
 
@@ -1246,18 +1253,23 @@ def _close(t: Task, w: dict, window: Window, doc: dict, problems: list[str]) -> 
     return problems
 
 
-def _settle(t: Task, path: Path) -> tuple[dict, dict, list[str]]:
-    w = _running(t, path)
+def _settle(t: Task, paths: tuple[Path, ...]) -> tuple[dict, dict, list[str]]:
+    w = _running(t, paths)
     window = _window(t, w)
-    doc, problems = _checked_status(t, w, path, window)
+    doc, problems = _checked_status(t, w, Path(w["status_file"]), window)
     return w, doc, _close(t, w, window, doc, problems)
 
 
+def status_paths(raw: str) -> tuple[Path, Path]:
+    path = Path(os.path.abspath(os.path.expanduser(raw)))
+    return tasklib.resolve(path.parent) / path.name, path
+
+
 def role_result(raw: str) -> dict:
-    path = tasklib.resolve(raw)
-    t = task_of(path)
-    with locked(t):
-        w, doc, problems = _settle(t, path)
+    paths = status_paths(raw)
+    t = task_of(paths[0])
+    with state.transition(t), locked(t):
+        w, doc, problems = _settle(t, paths)
     if problems:
         raise RoleError(BAD_RESULT, "bad role result: " + "; ".join(problems))
     return {"id": w["id"], "role": w["role"], "unit": w.get("unit"), "run_id": w.get("run_id"),

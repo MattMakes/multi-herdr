@@ -149,9 +149,11 @@ def _deps_ready(board: Board, unit: str) -> bool:
     return all(board.states.get(d) in READY_STATES for d in board.plan["deps"][unit])
 
 
+def _deps_stopped(board: Board, unit: str) -> bool:
+    return any(board.states.get(d) in STOP_STATES for d in board.plan["deps"][unit])
+
+
 def _deps_stage(board: Board, unit: str) -> tuple[str, str | None]:
-    if any(board.states.get(d) in STOP_STATES for d in board.plan["deps"][unit]):
-        return "blocked", None
     return "handed-off", _writer_step(board, unit)
 
 
@@ -219,14 +221,19 @@ def _terminal_record(board: Board, unit: str) -> str | None:
     return record["status"] if record is not None and record["status"] in TERMINAL_RECORDS else None
 
 
-def unit_stage(board: Board, unit: str) -> tuple[str, str | None]:
+def _stop_state(board: Board, unit: str) -> str | None:
     if app_domain.unit_incident(board.t, unit):
-        return "incident", None
+        return "incident"
     running = board.running(unit)
     if running:
-        return f"{running[-1]['role']}-running", None
+        return f"{running[-1]['role']}-running"
     terminal = _terminal_record(board, unit)
-    return (terminal, None) if terminal else _stage_of(board, unit)(board, unit)
+    return terminal or ("blocked" if _deps_stopped(board, unit) else None)
+
+
+def unit_stage(board: Board, unit: str) -> tuple[str, str | None]:
+    stopped = _stop_state(board, unit)
+    return (stopped, None) if stopped else _stage_of(board, unit)(board, unit)
 
 
 def _handoff_action(t: Task, unit: str, wave: int) -> dict:
@@ -559,10 +566,19 @@ def _operator_first(steps: list[dict]) -> list[dict]:
     return [s for s in steps if s["actor"] == "operator"] + [s for s in steps if s["actor"] != "operator"]
 
 
+def _halted_units(t: Task, decision: dict | None, workers: list[dict]) -> tuple[dict, list[dict]]:
+    try:
+        return _unit_report(t, decision, workers)
+    except TaskError as e:
+        if not halted(t):
+            raise
+        return {**NO_UNITS, "error": str(e)}, []
+
+
 def report(t: Task) -> dict:
     gate, decision = gate_state(t)
     workers = app_roles.workers(t)
-    units, steps = _unit_report(t, decision, workers)
+    units, steps = _halted_units(t, decision, workers)
     steps = _operator_first(observer_actions(t, workers) + gate_actions(t, gate, workers) + steps)
     return _assemble(t, gate, workers, units, steps)
 
