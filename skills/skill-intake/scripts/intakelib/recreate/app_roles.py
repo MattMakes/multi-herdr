@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import stat
 import subprocess
 import time
@@ -15,7 +16,7 @@ from pathlib import Path
 from .. import domain, evidence, schema
 from .. import task as tasklib
 from ..roles import BAD_RESULT, BRIEF_LEAK, ROLE_ACTIVE, SPAWN_FAILED, SPAWNED, WRONG_MODE, RoleError
-from ..task import Task, TaskError, is_within, now
+from ..task import Task, TaskError, now
 from . import app_audit, app_domain, app_handoff, app_scan, app_triage, authority, gate1, graph, state
 
 ROLES = ("observer", "auditor", "analyst", "sanitizer", "writer", "reviewer")
@@ -446,7 +447,7 @@ def _observer_section(t: Task, c: Claim) -> list[str]:
             f"Write 1 observation plan as JSON to {plan_path}.",
             "Its keys: argv (required, a list of strings), timeout_seconds, max_output_bytes, loopback_ports, workdir.",
             "The operator runs the plan outside the fleet sandboxes with this command:", "",
-            f"    recreate observe-run --task {t.c} --plan {plan_path}", ""]
+            f"    recreate observe-run --task {shlex.quote(str(t.c))} --plan {shlex.quote(str(plan_path))}", ""]
 
 
 def _asset_section(t: Task, c: Claim) -> list[str]:
@@ -494,7 +495,7 @@ def _standin_section(t: Task, c: Claim) -> list[str]:
     if c.unit == SCAFFOLD or not _http_unit(t, c.unit):
         return []
     return ["## Stand-in backend", "", "Your unit has an http test seam. Run each test command of the unit like this:",
-            "", f"    recreate standin test --bundle {t.k / STANDIN_BUNDLE} -- <test command>", "",
+            "", f"    recreate standin test --bundle {shlex.quote(str(t.k / STANDIN_BUNDLE))} -- <test command>", "",
             "It serves the bundle on 127.0.0.1 and gives the test command RECREATE_STANDIN_URL.",
             "It stops the server when the test command ends, and exits with the exit code of the test command.", ""]
 
@@ -552,9 +553,9 @@ def render(t: Task, c: Claim, n: int, deps: list[str], controller: str | None) -
 
 
 def _outside_k(t: Task, text: str, role: str) -> list[str]:
-    own = str(role_file(role))
-    return [f"names a path outside K: {evidence.escape(p)}" for p in ABSOLUTE.findall(text)
-            if p != own and not is_within(Path(p), t.k)]
+    rest = text.replace(str(role_file(role)), "ROLE")
+    rest = re.sub(re.escape(str(t.k)) + r"(?=[/\s\"']|$)", "K", rest)
+    return [f"names a path outside K: {evidence.escape(p)}" for p in ABSOLUTE.findall(rest)]
 
 
 def leaks(t: Task, text: str, template: str, role: str) -> list[str]:

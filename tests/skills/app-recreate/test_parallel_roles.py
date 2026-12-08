@@ -85,9 +85,11 @@ def jsonl(path: Path) -> list[dict]:
 
 
 class ParallelRolesTest(RecreateTestCase):
+    STATE_DIR = "app-recreate"
+
     def setUp(self) -> None:
         super().setUp()
-        self.task = state.create(self.state / "app-recreate")
+        self.task = state.create(self.state / self.STATE_DIR)
         self.c, self.d, self.k = self.task.c, self.task.d, self.task.k
         self.horch_log = self.tmp / "horch.log"
         self.horch = self.tmp / "bin" / "horch"
@@ -685,6 +687,19 @@ class DomainTest(ParallelRolesTest):
         stray = write(self.k / "units" / CART / "status" / "writer-1.json", {"role": "writer"})
         r = self.cli("role-result", stray)
         self.assertEqual(r.returncode, 12, r.stderr)
+
+
+class SpacedPathTest(ParallelRolesTest):
+    STATE_DIR = "app recreate"
+
+    def test_a_state_path_with_a_space_gets_clean_briefs_and_quoted_commands(self) -> None:
+        self.ready_for_units()
+        text = Path(self.spawn("writer", "--unit", CART)["brief"]).read_text(encoding="utf-8")
+        self.assertIn(f"- {self.k / 'units' / CART / 'out'}\n", text)
+        start = self.spawn("observer", "--run-id", "smoke")
+        text = Path(start["brief"]).read_text(encoding="utf-8")
+        plan = self.c / "runs" / "smoke.json"
+        self.assertIn(f"recreate observe-run --task '{self.c}' --plan '{plan}'", text)
 
 
 class StatusTest(ParallelRolesTest):
