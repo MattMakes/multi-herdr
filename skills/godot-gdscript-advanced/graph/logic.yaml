@@ -1,0 +1,211 @@
+schema_version: 1
+skill: godot-gdscript-advanced
+source_digest: "sha256:418b695b609ea3e936bba14b53c06905ec2c6d0b23ba5fe7c0386e133e9ce053"
+kind: reference
+intent: >-
+  Reference for production-grade GDScript on Godot 4.x: performance idioms
+  (static vars, integer vectors, packed arrays, typed dictionaries),
+  metaprogramming with Callable and a method-name allowlist, @tool lifecycle,
+  the three await traps, signal versus Callable, profiler hot spots and
+  common pitfalls such as lambda capture by value and the Godot 4.7
+  packed-array setter change. Deep branches in references/ cover typed
+  loops, error-level warnings, as and is casts, the no-argument _init rule,
+  @static_unload, member order, functional array methods, returned lambdas,
+  safe erasing, pre-sized packed arrays, modding-safe dispatch, @tool
+  preview and baking recipes, and before and after profiler recipes.
+triggers:
+  - phrase: "production-grade GDScript performance or pitfalls"
+    when: "the task writes or reviews GDScript for a shipping game and needs depth beyond fundamentals"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "await coroutine never resumes or node ready too early"
+    when: "a coroutine hangs, or _ready awaits before setup finishes"
+    depth: 0
+    source: {file: SKILL.md, section: 5. Async pitfalls}
+  - phrase: "@tool script runs in the editor"
+    when: "an editor tool script needs Engine.is_editor_hint guards"
+    depth: 0
+    source: {file: SKILL.md, section: 4. @tool lifecycle}
+  - phrase: "profiler hot spot in GDScript"
+    when: "the Debugger profiler shows string allocation, get_node, signal or allocator cost"
+    depth: 1
+    source: {file: SKILL.md, section: 7. Profiler-driven idioms}
+  - phrase: "call a method by name from mod or save data"
+    when: "dynamic dispatch uses a name that comes from outside the code"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Metaprogramming}
+  - phrase: "packed array property element write no longer calls the setter"
+    when: "the project targets Godot 4.7 and writes elements of a packed-array property"
+    depth: 1
+    source: {file: SKILL.md, section: 8. Common pitfalls}
+  - phrase: "script fails to load with Warning treated as error"
+    when: "load() prints a parse error about a warning treated as error"
+    depth: 2
+    source: {file: references/typing-and-warnings.md, section: Warnings that are errors by default}
+  - phrase: "typed loop variable or typed math helper"
+    when: "a hot loop must run typed, using clampf, absi or a typed for variable"
+    depth: 2
+    source: {file: references/typing-and-warnings.md, section: Why types make code faster}
+  - phrase: "scene script _init needs an argument"
+    when: "an instantiated scene or duplicated resource fails with Method expected 1 argument(s)"
+    depth: 2
+    source: {file: references/typing-and-warnings.md, section: Scene scripts get no constructor arguments}
+  - phrase: "static var survives scene change or @static_unload"
+    when: "a static variable must reset or a script must unload"
+    depth: 2
+    source: {file: references/typing-and-warnings.md, section: static var and @static_unload}
+  - phrase: "filter map reduce on a typed array"
+    when: "the task filters, maps or reduces an array with a Callable"
+    depth: 2
+    source: {file: references/collections-and-callables.md, section: Functional array methods}
+  - phrase: "erase dictionary keys while iterating"
+    when: "a loop removes entries from the collection it walks"
+    depth: 2
+    source: {file: references/collections-and-callables.md, section: Erasing while you iterate}
+  - phrase: "function that returns a lambda"
+    when: "behavior is built and returned as a Callable that keeps captured values"
+    depth: 2
+    source: {file: references/collections-and-callables.md, section: Functions that return behavior}
+  - phrase: "mod event dispatch allowlist or bind partial application"
+    when: "a Callable strategy, bind or allowlisted mod dispatch is needed"
+    depth: 2
+    source: {file: references/metaprogramming-recipes.md, section: 3. Modding-safe RPC dispatch}
+  - phrase: "editor save bake or procedural mesh preview"
+    when: "a @tool node previews geometry or bakes data at editor save"
+    depth: 2
+    source: {file: references/tool-script-recipes.md, section: 2. Baking a value at editor save time}
+skill_links:
+  - type: depends_on
+    target: godot-gdscript-patterns
+    reason: "SKILL.md assumes typed parameters, @onready, await, match and lambdas from godot-gdscript-patterns."
+  - type: composes_with
+    target: godot-optimization
+    reason: "godot-optimization covers engine-side performance work that follows the GDScript idioms here."
+  - type: composes_with
+    target: godot-debugging
+    reason: "godot-debugging covers runtime diagnosis for the async and freed-object failures here."
+  - type: composes_with
+    target: godot-project-setup
+    reason: "typing-and-warnings.md sends the reader to godot-project-setup for the warning keys that make untyped code visible."
+  - type: composes_with
+    target: godot-multithreading
+    reason: "call_deferred thread safety in metaprogramming-recipes.md continues in godot-multithreading."
+  - type: conflicts_with
+    target: godot-csharp-godot
+    reason: "SKILL.md is GDScript-only by design, and C# users read godot-csharp-godot instead."
+topics:
+  - id: when-to-use
+    title: "When to reach for advanced GDScript"
+    triggers: ["past godot-gdscript-patterns", "profiler bottleneck", "coroutines that never resume"]
+    summary: "Use after the fundamentals for profiler bottlenecks, @tool tools, coroutine and Callable lifetime bugs, metaprogramming and shipping patterns."
+    source: {file: SKILL.md, section: 1. When to reach for advanced GDScript}
+  - id: performance-idioms
+    title: "Performance idioms"
+    triggers: ["static var", "Vector2i", "PackedArray", "typed Dictionary", "is_instance_valid"]
+    summary: "Prefer static methods to autoloads, integer vectors on grid paths, packed arrays for buffers, typed dictionaries, and a null compare over is_instance_valid except for freed nodes."
+    source: {file: SKILL.md, section: 2. Performance idioms}
+  - id: metaprogramming
+    title: "Metaprogramming with Callable"
+    triggers: ["Callable.bind", "call_deferred", "has_method", "method allowlist"]
+    summary: "Use bind and call_deferred for dynamic dispatch, and match any outside method name against a const allowlist before obj.call."
+    source: {file: SKILL.md, section: 3. Metaprogramming}
+  - id: tool-lifecycle
+    title: "@tool lifecycle"
+    triggers: ["Engine.is_editor_hint", "NOTIFICATION_EDITOR_PRE_SAVE", "@tool create_timer"]
+    summary: "Guard editor and runtime branches with Engine.is_editor_hint, use _notification for editor events, and guard timers that need a main loop."
+    source: {file: SKILL.md, section: 4. @tool lifecycle}
+  - id: async-pitfalls
+    title: "Async pitfalls"
+    triggers: ["await in _ready", "signal never fires", "freed during await", "race a timeout"]
+    summary: "Finish ready-time setup before the first await, check the precondition or race the signal against a timeout through an owned signal, and re-validate references after each await."
+    source: {file: SKILL.md, section: 5. Async pitfalls}
+  - id: signal-vs-callable
+    title: "Signal versus Callable"
+    triggers: ["signal or Callable", "lambda connected to signal", "_exit_tree disconnect"]
+    summary: "Use signals for many-to-many events and Callables for strategy injection and deferred work; disconnect lambdas in _exit_tree."
+    source: {file: SKILL.md, section: 6. Signal vs Callable design choices}
+  - id: profiler-idioms
+    title: "Profiler-driven idioms"
+    triggers: ["profiler hot spot", "String allocation in _process", "signal storm"]
+    summary: "A 5-row table maps hot spots to fixes: pre-format strings, cache get_node in @onready, throttle signals, scale bodies by distance, pool arrays."
+    source: {file: SKILL.md, section: 7. Profiler-driven idioms}
+  - id: common-pitfalls
+    title: "Common pitfalls"
+    triggers: ["lambda capture by value", "@onready ordering", "static var scene reload", "Resource sharing", "packed-array setter 4.7"]
+    summary: "Lambdas capture locals by value so keep shared state in a reference type; static vars outlive scenes; shared Resources need duplicate(); Godot 4.7 skips the setter on packed element writes."
+    source: {file: SKILL.md, section: 8. Common pitfalls}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["GDScript advanced review", "GDScript advanced done"]
+    summary: "7 checks: pick the idiom, allowlist dynamic names, guard @tool, audit await, choose signal or Callable, profile first, audit the listed pitfalls."
+    source: {file: SKILL.md, section: Implementation Checklist}
+  - id: typed-code
+    title: "Typed code and warnings"
+    triggers: ["safe line", "typed for loop", "onready_with_export", "Warning treated as error"]
+    summary: "Type hot paths and loop variables, use typed math helpers, and fix the 4 default error-level warnings that stop a script from loading."
+    source: {file: references/typing-and-warnings.md, section: Warnings that are errors by default}
+  - id: casts-and-constructors
+    title: "Casts and constructors"
+    triggers: ["as returns null", "is narrowing", "is_instance_of", "_init default arguments"]
+    summary: "as returns null for a wrong object type so check it; every _init parameter needs a default and setup data goes through @export or a setup method."
+    source: {file: references/typing-and-warnings.md, section: Scene scripts get no constructor arguments}
+  - id: statics-and-member-order
+    title: "Static unload and member order"
+    triggers: ["@static_unload", "script member order"]
+    summary: "A script with static vars stays loaded until @static_unload lets it go, and members follow the 13-step style guide order."
+    source: {file: references/typing-and-warnings.md, section: Member order in a script}
+  - id: functional-arrays
+    title: "Functional array methods"
+    triggers: ["filter", "map", "reduce accum", "any", "all", "assign typed array"]
+    summary: "filter and map return an untyped Array so use assign; give reduce an accum for empty arrays; there is no Array.join."
+    source: {file: references/collections-and-callables.md, section: Functional array methods}
+  - id: returned-lambdas
+    title: "Returned lambdas"
+    triggers: ["damage_scaler", "Callable factory"]
+    summary: "A function can return a lambda that keeps its captured values, the safe use of capture by value."
+    source: {file: references/collections-and-callables.md, section: Functions that return behavior}
+  - id: erase-and-lookup
+    title: "Safe erasing, defaults and packed arrays"
+    triggers: ["erase while iterating", "dict.get default", "resize packed array"]
+    summary: "Iterate over keys() or walk an array backwards when erasing; use get with a default; resize a packed array once and write by index."
+    source: {file: references/collections-and-callables.md, section: Erasing while you iterate}
+  - id: callable-recipes
+    title: "Callable strategy and mod dispatch recipes"
+    triggers: ["sort_custom key Callable", "bind partial application", "MOD_RPC_ALLOWLIST", "callv"]
+    summary: "Pass a key Callable to a sorter, bind arguments for partial application, dispatch mod events only from an allowlist, and clear stored Callables in _exit_tree."
+    source: {file: references/metaprogramming-recipes.md, section: 3. Modding-safe RPC dispatch}
+  - id: profiler-recipes
+    title: "Profiler before and after recipes"
+    triggers: ["Hot and Cool example", "10 Hz emit", "pooled array buffer"]
+    summary: "Four annotated before and after examples: change-only label updates, cached nodes, 10 Hz signals and a pooled array buffer."
+    source: {file: references/profiler-recipes.md, section: 4. Allocator churn}
+  - id: tool-recipes
+    title: "@tool preview, bake and bugs"
+    triggers: ["CircleVisualizer", "bake_button", "editor freeze on reload", "DebugDraw"]
+    summary: "Rebuild a procedural mesh in setters under is_editor_hint, bake at pre-save, and avoid self-triggering setters, early get_tree calls and @onready tool state."
+    source: {file: references/tool-script-recipes.md, section: 4. Common @tool bugs}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "SKILL.md section 8 says static vars persist for the engine lifetime and never reset on scene reload, but typing-and-warnings.md says @static_unload lets Godot unload the script and reset its statics."
+    target: common-pitfalls
+  - code: other
+    severity: low
+    detail: "Section 2 gives '30-40% faster' for integer vectors and '~1µs per call' for is_instance_valid with no measurement or Godot version, unlike the references that mark 4.7.2 measurements."
+    target: performance-idioms
+  - code: other
+    severity: low
+    detail: "metaprogramming-recipes.md section 4 says other.queue_free() is not safe inside a collision callback and the fix is queue_free.call_deferred(); the example frees self instead of other, so the fix does not match the unsafe line."
+    target: references/metaprogramming-recipes.md
+  - code: other
+    severity: low
+    detail: "tool-script-recipes.md says @onready does not fire reliably in the editor, which SKILL.md never states; the claim has no source or version."
+    target: references/tool-script-recipes.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches in metaprogramming-recipes.md, profiler-recipes.md and tool-script-recipes.md, and the Godot 4.7 packed-array setter change."
+    target: references/
+  - code: untriggered_step
+    severity: low
+    detail: "SKILL.md has no cue that sends the reader from the 4.7 packed-array note to CONFUSABLE_TEMPORARY_MODIFICATION handling in godot-version-migration."
+    target: godot-version-migration
