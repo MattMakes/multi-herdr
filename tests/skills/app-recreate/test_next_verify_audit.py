@@ -497,6 +497,22 @@ class AuditLogTest(TriageGate1Case):
         state.private_root(path.parent)
         path.write_text(json.dumps(start) + "\n", encoding="utf-8")
 
+    def step(self, c: Path, name: str, *argv: str) -> dict:
+        return {"actor": "controller", "step": name, "unit": None, "wave": None,
+                "argv": ["recreate", *argv, "--task", str(c)]}
+
+    def test_next_lists_each_step_before_gate1(self) -> None:
+        src = write(self.tmp / "src-pre" / "app" / "main.py", "print('hi')\n").parent.parent
+        c = Path(self.ok("acquire", str(src))["task_dir"])
+        self.assertEqual(self.next_steps(c), [self.step(c, "capabilities", "capabilities")])
+        self.ok("capabilities", "--task", str(c))
+        self.assertEqual(self.next_steps(c), [self.step(c, "graph", "graph")])
+        self.ok("graph", "--task", str(c))
+        self.assertEqual(self.next_steps(c), [self.step(c, "spawn-auditor", "spawn", "auditor"),
+                                              self.step(c, "triage", "triage")])
+        self.running_auditor(c)
+        self.assertEqual(self.next_steps(c), [])
+
     def test_no_approval_step_while_an_auditor_runs(self) -> None:
         c, _ = self.ready()
         self.running_auditor(c)

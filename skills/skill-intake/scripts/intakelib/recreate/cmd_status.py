@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..task import Task, TaskError
-from . import app_domain, app_roles, app_scan, app_triage, export, gate1, gate2, state
+from . import app_domain, app_roles, app_scan, app_triage, authority, export, gate1, gate2, state
 
 HELP = "print the unit states, the dependency waves, the active role workers and the next runnable actions"
 MAX_REVIEWS = 3
@@ -19,6 +19,7 @@ VERIFIED_STAGES = {"passed": ("passed", None), "unverified": ("unverified", "ver
 REPORT = "report.json"
 GATE_STATES = {app_triage.AWAITING: "awaiting", gate1.STOPPED: "stopped"}
 NO_UNITS = {"contract": None, "waves": [], "units": []}
+PRE_GATE = (("C/capabilities.json", "capabilities"), ("C/graph.json", "graph"))
 
 
 def add_arguments(p) -> None:
@@ -372,7 +373,27 @@ def _auditing(workers: list[dict]) -> bool:
     return any(w["role"] == "auditor" and w["state"] == "running" for w in workers)
 
 
+def _audit_steps(t: Task, workers: list[dict]) -> list[dict]:
+    if _auditing(workers):
+        return []
+    audited = any(w["role"] == "auditor" for w in workers)
+    audit = [] if audited else [spawn_action(t, "auditor", None, None)]
+    return audit + [action("triage", None, None, ["triage", "--task", str(t.c)])]
+
+
+def pre_gate_actions(t: Task, workers: list[dict]) -> list[dict]:
+    recorded = set(authority.recorded(t))
+    if f"C/{app_triage.PACKET}" in recorded:
+        return []
+    missing = next((step for rel, step in PRE_GATE if rel not in recorded), None)
+    if missing:
+        return [action(missing, None, None, [missing, "--task", str(t.c)])]
+    return _audit_steps(t, workers)
+
+
 def gate_actions(t: Task, gate: str, workers: list[dict]) -> list[dict]:
+    if gate == "not-approved":
+        return pre_gate_actions(t, workers)
     if gate != "awaiting" or _auditing(workers):
         return []
     if app_roles.audit_digest(t) != app_roles.packet_audit(t):
