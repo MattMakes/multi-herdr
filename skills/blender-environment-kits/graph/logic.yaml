@@ -1,0 +1,122 @@
+schema_version: 1
+skill: blender-environment-kits
+source_digest: "sha256:f6431c0208620078a3c1dddd5b47ead893cc49276ae61a0f4ee4c6f08d85ef15"
+kind: reference
+intent: >-
+  Build game environments in Blender with terrain, biome scatter and modular
+  kit checks. Cover engine heightmap and splat exports, instance transforms,
+  object-space filters, mesh repair, diagnostic results and the shared CLI.
+triggers:
+  - phrase: "Blender terrain, landscapes, forests or modular buildings"
+    when: "a game environment needs terrain, biome scatter or modular kits"
+    depth: 0
+    source: {file: SKILL.md, section: Environment kits}
+  - phrase: "export heightmap and terrain splat weights"
+    when: "terrain must import into Unity or Unreal"
+    depth: 1
+    source: {file: SKILL.md, section: Terrain (terrain.py)}
+  - phrase: "scatter instances by slope, height or painted mask"
+    when: "vegetation or rocks must follow terrain filters"
+    depth: 1
+    source: {file: SKILL.md, section: Scatter (scatter.py)}
+  - phrase: "modular kit pivot, seams and texel density"
+    when: "modular pieces must snap and match"
+    depth: 1
+    source: {file: SKILL.md, section: Modular kits (kit_check.py)}
+  - phrase: "export scatter world transforms to JSON"
+    when: "an engine foliage or instancing system needs instance transforms"
+    depth: 2
+    source: {file: scripts/scatter.py, section: run}
+  - phrase: "terrain erosion, terraces or flattened play area"
+    when: "terrain shape needs erosion or a level region"
+    depth: 2
+    source: {file: scripts/terrain.py, section: run}
+  - phrase: "fix modular piece rotation, scale and origin"
+    when: "kit transforms or pivots need correction"
+    depth: 2
+    source: {file: scripts/kit_check.py, section: _fix}
+  - phrase: "marked JSON and save Blender output"
+    when: "a script runs in background Blender or through Python"
+    depth: 2
+    source: {file: scripts/_bpyx.py, section: cli}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    reason: "blender-core defines the execution model for the scripts."
+  - type: composes_with
+    target: blender-geometry-nodes
+    reason: "Custom geometry-node tools complement the scatter modifier."
+  - type: composes_with
+    target: blender-texturing
+    reason: "Trims, decals and vertex blends add variation to kit pieces."
+  - type: composes_with
+    target: blender-time-of-day
+    reason: "Time-of-day lighting sets environment mood."
+  - type: composes_with
+    target: blender-weather-fx
+    reason: "Weather effects add environment atmosphere."
+  - type: composes_with
+    target: blender-asset-qa
+    reason: "Asset QA checks mirrored normals, floating instances and z-fighting."
+  - type: composes_with
+    target: blender-game-optimization
+    reason: "Game optimization checks instances, LODs and draw calls."
+topics:
+  - id: execution
+    title: "Blender script execution"
+    triggers: ["run in Blender", "MCP", "@@JSON@@", "save blend"]
+    summary: "Each script exposes run(**kwargs); the CLI parses arguments after --, optionally saves the blend, and emits marked JSON or an error. Object selection defaults to selected meshes, then visible meshes."
+    source: {file: scripts/_bpyx.py, section: cli}
+  - id: terrain-shape
+    title: "Terrain generation and shaping"
+    triggers: ["noise terrain", "heightmap terrain", "thermal erosion", "terrace", "flatten"]
+    summary: "Create a grid from fbm, ridged or hills noise or a heightmap; normalize height, apply optional thermal erosion and terraces, and smoothly blend a flattened play area."
+    source: {file: scripts/terrain.py, section: run}
+  - id: terrain-material
+    title: "Terrain attributes and material"
+    triggers: ["ENV_Slope", "ENV_Height", "grass rock snow"]
+    summary: "Write slope and normalized-height point attributes, UVs and smooth shading; optionally build a noise-varied grass, rock and snow material."
+    source: {file: scripts/terrain.py, section: run}
+  - id: terrain-export
+    title: "Engine terrain exports"
+    triggers: ["16-bit heightmap", "splat map", "Unity raw", "Unreal PNG"]
+    summary: "Export normalized 16-bit little-endian RAW or grayscale PNG and height scale, plus RGBA grass, rock and snow weights; row zero is the south edge. Choose engine grid sizes and tile terrain above 1025."
+    source: {file: SKILL.md, section: Terrain (terrain.py)}
+  - id: scatter-filters
+    title: "Poisson scatter filters"
+    triggers: ["Poisson spacing", "scatter slope", "height bounds", "density mask"]
+    summary: "Scatter collection children with density and minimum spacing, filter by interpolated slope and object-space height, and optionally use a vertex group or float attribute as density."
+    source: {file: scripts/scatter.py, section: run}
+  - id: scatter-instances
+    title: "Scatter transforms and export"
+    triggers: ["random yaw", "align to slope", "realize instances", "export points"]
+    summary: "Randomize source, yaw and scale, align to normals, exclude the source collection, and keep instances unless real geometry is needed; export world transforms as Z-up meter JSON with wxyz quaternions."
+    source: {file: scripts/scatter.py, section: run}
+  - id: scatter-diagnostics
+    title: "Scatter diagnostics and performance"
+    triggers: ["no instances", "slope_max_deg", "scatter density", "slow Poisson"]
+    summary: "Report instance counts by source and sampled surface slope, height range and density; warn when filters yield no instances. Reduce viewport density or scatter by tile when counts are large."
+    source: {file: scripts/scatter.py, section: run}
+  - id: kit-metrics
+    title: "Modular kit metrics"
+    triggers: ["grid snap", "module dimensions", "kit pivot", "seams"]
+    summary: "Choose a grid and module dimensions, pivot convention and naming prefix. Check footprint, transforms, pivots, open edges, seam alignment and placement; thin dimensions can be off-grid."
+    source: {file: SKILL.md, section: Modular kits (kit_check.py)}
+  - id: kit-diagnostics
+    title: "Kit validation and repair"
+    triggers: ["kit check", "texel density", "fix pivot", "linked duplicates"]
+    summary: "Report per-piece errors, warnings, triangle counts and UV texel density, warning above 25 percent from the median. Fix applies rotation and scale and moves the origin without moving geometry; fix shared meshes once."
+    source: {file: scripts/kit_check.py, section: run}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "terrain.py recommends 2^n + 1 grids for both engines, while SKILL.md gives Unreal-specific recommended sizes such as 1009."
+    target: scripts/terrain.py
+  - code: other
+    severity: low
+    detail: "SKILL.md says scatter checks every instance, but scatter.py samples at most approximately 500 for slope and height diagnostics."
+    target: scripts/scatter.py
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits scatter point JSON export and the shared CLI save and marked-error behavior."
+    target: SKILL.md
