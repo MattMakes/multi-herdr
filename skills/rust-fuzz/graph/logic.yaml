@@ -1,0 +1,193 @@
+schema_version: 1
+skill: rust-fuzz
+source_digest: "sha256:99c7d61a0b20de4966c2bbb14b742d1e3da7d54cedfee1d48d445f5274a1fc3e"
+kind: procedure
+intent: >-
+  State 1 rule that must hold for every input of Rust code (no panic, round
+  trip, oracle, invariant, idempotence), pick a property test or cargo fuzz,
+  generate many inputs, and stop at the first failure. Shrink each failing
+  input, keep it as a named plain unit test, and report the properties, the
+  tool, the case count or run time and each failure. It also covers proptest
+  strategies, a fixed-seed PRNG without a crate, fuzz target design with
+  arbitrary, and what to do when nightly or cargo-fuzz is missing.
+triggers:
+  - phrase: "Rust code parses or decodes input that the code does not control"
+    when: "the code reads files, network data, save games, scripts or CLI arguments"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "a rule must hold for every input"
+    when: "a function has a rule such as round trip, ordering or no panic"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "a review asks for more than example tests"
+    when: "a reviewer wants property tests or fuzzing"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "unsafe code, index arithmetic or integer casts on input sizes"
+    when: "the code under test has unsafe blocks or arithmetic on sizes from input"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "output is sorted, length never grows, same result as the slow reference"
+    when: "the rule is easy to state but hard to test by example"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "property test without a test crate"
+    when: "the repository has no proptest or quickcheck and the task must not add a crate"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "cargo fuzz or nightly toolchain is not installed"
+    when: "the fuzzer cannot run because nightly or cargo-fuzz is missing"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "fuzzer reports a timeout or out-of-memory"
+    when: "cargo fuzz reports a timeout or out-of-memory on a small input"
+    depth: 1
+    source: {file: SKILL.md, section: Gotchas}
+  - phrase: "shrink a cargo fuzz crash file with tmin or fmt"
+    when: "a fuzz run wrote a crash artifact that must be minimized"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "proptest-regressions file"
+    when: "proptest wrote a regression file after a shrunk failure"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+skill_links:
+  - type: specializes
+    target: rust-testing
+    reason: "rust-testing gives the general Rust test rules; rust-fuzz adds property tests and fuzzing for input the code does not control."
+  - type: composes_with
+    target: tdd
+    when: ["a failing input is turned into a regression unit test"]
+    reason: "tdd gives the red, green order for the named unit test that holds the shrunk case."
+  - type: composes_with
+    target: rust-unsafe-review
+    when: ["the code under test has unsafe blocks"]
+    reason: "rust-unsafe-review audits the unsafe code that a fuzz target exercises."
+  - type: composes_with
+    target: security-review
+    when: ["the parsed input is untrusted and a panic or allocation is a security risk"]
+    reason: "security-review judges the impact of a crash that a fuzz run finds."
+  - type: similar_to
+    target: cargo-mutants
+    reason: "both find weak spots in Rust tests; fuzzing varies inputs and cargo-mutants varies source."
+  - type: similar_to
+    target: test-oracle-audit
+    reason: "both ask whether a test can really fail; a property that copies the code is an oracle problem."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "State the property and pick the tool."
+    entry_conditions: ["Rust code that takes uncontrolled input or has a rule for every input is in scope"]
+    exit_conditions: ["the property is 1 sentence and the tool is chosen with a reason"]
+    steps:
+      - id: write-property
+        when: "before any test code"
+        do: "State the rule in 1 sentence: no panic, round trip, oracle, invariant or idempotence."
+        check: "the property is 1 sentence and does not restate the implementation"
+        source: {file: SKILL.md, section: Workflow}
+      - id: pick-tool
+        when: "the property is written"
+        do: "Use a property test in cargo test first; use cargo fuzz for parsers and unsafe code where the property test found nothing and the input space is large. Use the test crate the repository already has, with docs for the version in Cargo.lock."
+        check: "the tool and the reason for it are known"
+        needs: [write-property]
+        source: {file: SKILL.md, section: Workflow}
+  - id: property-test
+    type: ACT
+    goal: "Write a property test that runs in cargo test."
+    entry_conditions: ["the property and the tool are chosen"]
+    exit_conditions: ["the property test passes on correct code and fails on broken code"]
+    steps:
+      - id: write-property-test
+        when: "the property is chosen"
+        do: "With proptest write a proptest! block with a strategy built from parts, not filtered random values. Without a crate write a fixed-seed PRNG loop of a few hundred to a few thousand cases that prints the seed and input on failure."
+        check: "the test passes on correct code and fails when the code is broken on purpose"
+        needs: [pick-tool]
+        source: {file: SKILL.md, section: Workflow}
+  - id: fuzz
+    type: ACT
+    goal: "Write and run a cargo fuzz target when a property test is not enough."
+    entry_conditions: ["a parser or unsafe code with a large input space needs coverage-guided fuzzing"]
+    exit_conditions: ["the target ran for the chosen time, or the report states why it did not run"]
+    steps:
+      - id: write-fuzz-target
+        when: "the tool choice is cargo fuzz"
+        do: "Run cargo fuzz init or add a target in fuzz/fuzz_targets/; use fuzz_target!, call the code with the bytes, never unwrap the result, use arbitrary::Arbitrary for structured input, assert the property, and keep each run fast and free of side effects."
+        check: "the target builds and calls the code under test without unwrap"
+        needs: [pick-tool]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: run-fuzzer
+        when: "the target builds"
+        do: "Run cargo +nightly fuzz run <target> -- -max_total_time=<seconds> with a few sample inputs in fuzz/corpus/<target>/. If nightly or cargo-fuzz is missing, do not install it without permission."
+        check: "the run lasted the chosen time, or the report names the reason it did not run"
+        needs: [write-fuzz-target]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: shrink
+    type: REASON
+    goal: "Reduce each failing input to the smallest case."
+    entry_conditions: ["a property test or fuzz run produced a failing input"]
+    exit_conditions: ["the failing input is as small as it can be made"]
+    steps:
+      - id: shrink-failure
+        when: "a failing input exists"
+        do: "Use the proptest shrink output and commit the proptest-regressions file; run cargo +nightly fuzz tmin then fmt on a crash file; shrink a hand-written PRNG failure by hand."
+        check: "the failing input is as small as you can make it"
+        needs: [write-property-test]
+        optional: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: verify
+    type: VERIFY
+    goal: "Pin each found bug with a named unit test."
+    entry_conditions: ["a shrunk failing input exists"]
+    exit_conditions: ["each bug has a named unit test that failed before the fix and passes after"]
+    steps:
+      - id: write-regression-test
+        when: "a shrunk failing input exists"
+        do: "Write a plain #[test] with the shrunk input as a literal, named after the bug; watch it fail, fix the code, watch it pass."
+        check: "each found bug has a named unit test that failed before the fix"
+        needs: [shrink-failure]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: recover
+    type: RECOVER
+    goal: "Avoid weak or unreproducible properties."
+    entry_conditions: ["the test never fails, fails without a way to repeat it, or the fuzzer is slow or times out"]
+    exit_conditions: ["the property uses a different method or a fixed seed, and the target is fast"]
+    steps:
+      - id: repair-weak-property
+        when: "the property copies the implementation, the strategy makes only valid input, the seed is random, the target is slow, or a timeout or out-of-memory report appears"
+        do: "Use a reference version, round trip or simple invariant; fuzz raw bytes as well as valid values; use a fixed seed or print it; remove logging and large allocations from the path; cap recursion and allocation sized from untrusted data and return an error."
+        check: "the property fails when the code is broken on purpose and the run repeats with the same seed"
+        needs: [write-property-test]
+        optional: true
+        source: {file: SKILL.md, section: Gotchas}
+  - id: report
+    type: FINALIZE
+    goal: "Report the evidence."
+    entry_conditions: ["the tests and the fuzz run are finished or skipped with a reason"]
+    exit_conditions: ["the report names each property, tool, count or time, failure and unit test"]
+    steps:
+      - id: report-run
+        when: "the work is finished"
+        do: "Give each property, the tool, the case count or run time, each failure with its shrunk input and the unit test that covers it; commit the unit test, not the full corpus or crash artifacts, unless the repository already does."
+        check: "the report holds every property, the tool, the count or time and each failure with its unit test"
+        needs: [write-property-test]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: untriggered_step
+    severity: low
+    detail: "The gotchas on weak properties, valid-only strategies, random seeds and slow targets are not tied to a workflow step; no step says to review the property against them before the report."
+    target: repair-weak-property
+  - code: missing_verify
+    severity: low
+    detail: "The workflow has no check that the property test ran in CI or that the proptest-regressions file was committed; step 5 says to commit it but gives no check."
+    target: shrink-failure
+  - code: other
+    severity: low
+    detail: "The skill says to check crate APIs with the docs tool but names no docs tool, and gives no fallback when none exists."
+    target: pick-tool
