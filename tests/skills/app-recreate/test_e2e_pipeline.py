@@ -383,6 +383,20 @@ class TestIntegrity(PipelineCase):
         (self.k / "out" / "README.md").write_text("# changed\n")
         self.assert_refused(self.export(), 5, "out/README.md")
 
+    def test_unit_over_a_scaffold_that_did_not_pass_refuses_before_any_write(self) -> None:
+        self.select()
+        self.hand_off()
+        self.build_units()
+        rows = [file_row(self.k, f"out/{rel}") for rel in SCAFFOLD]
+        self.bind(self.c / "units" / SCAFFOLD_UNIT / "verify.json",
+                  verify_record(self.c.name, SCAFFOLD_UNIT, "failed", rows))
+        for cap in CLEAN_CODE:
+            self.bind_record(cap, "passed", self.unit_paths(cap))
+        r = self.export()
+        self.assert_refused(r, 5, self.unit("cart"))
+        self.assertIn(self.unit("receipts"), r.stderr)
+        self.assertFalse(self.dest.exists())
+
     def test_file_not_in_the_gate2_record_refuses(self) -> None:
         self.ready()
         write_files(self.k / self.out("cart"), {"src/basket/extra.py": "y = 2\n"})
@@ -581,6 +595,37 @@ class TestIntegration(PipelineCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.loads(r.stdout)["integration"], "not-tested")
         self.assertIn("the exported tree is not tested", r.stderr)
+
+    def approve_toolchains(self, *roots: str) -> None:
+        folder = state.operator_root(state.load(str(self.c)))
+        state.private_root(folder)
+        write(folder / "toolchains.json", {"read_roots": list(roots)})
+
+    def toolchain_tool(self) -> Path:
+        root = Path(os.path.realpath(self.tmp)) / "toolchain"
+        tool = root / "bin" / "rtool-5c2e"
+        tool.parent.mkdir(parents=True)
+        tool.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        tool.chmod(0o755)
+        return tool
+
+    def test_bad_toolchain_grant_refuses_before_any_write(self) -> None:
+        self.ready()
+        self.approve_toolchains("/")
+        self.assert_refused(self.export(), 2, "O/toolchains.json")
+        self.assertFalse(self.dest.exists())
+
+    @unittest.skipUnless(SANDBOX, NEEDS_SANDBOX)
+    def test_export_check_reads_only_the_toolchain_folder_that_the_operator_approves(self) -> None:
+        tool = self.toolchain_tool()
+        self.ready_with({}, test=[[str(tool)]])
+        r = self.export()
+        self.assertEqual(r.returncode, 6, r.stderr + r.stdout)
+        self.assertEqual(self.stage_manifest()["integration"]["status"], "failed")
+        self.approve_toolchains(str(tool.parent.parent))
+        r = self.export()
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(json.loads(r.stdout)["integration"], "passed")
 
     def test_no_sandbox_reports_an_unverified_tree(self) -> None:
         self.ready()

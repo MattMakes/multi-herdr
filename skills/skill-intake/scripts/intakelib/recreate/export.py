@@ -1491,12 +1491,23 @@ def _start(t: task.Task, dest: Path, pairs: list[tuple[dict, dict]]) -> Export:
     return e
 
 
+def _check_current(t: task.Task, decision: dict, units: list[dict]) -> None:
+    layer = app_roles.plan(t, decision)["deps"]
+    stale = [u["unit_id"] for u in units if not app_roles.current_pass(t, u["unit_id"], layer)]
+    if stale:
+        raise IntegrityFailure(f"the GATE 2 pass of unit {', '.join(stale)} is not current: a GATE 2 record of the "
+                               "unit or of a unit it depends on did not pass or does not match K. Run recreate "
+                               "verify again")
+
+
 def select(t: task.Task, decision: dict, dest: Path) -> Export:
     if app_domain.halted(t):
         raise ExportRefused(f"task {t.id} has an unresolved task-level domain incident; recreate status shows the "
                             "halt")
     deps = graph_deps(t)
     e = _start(t, dest, passed_units(t, decision))
+    _check_current(t, decision, e.units)
+    gate2.toolchain_roots(t)
     e.deps = deps
     check_clean(e)
     return e
