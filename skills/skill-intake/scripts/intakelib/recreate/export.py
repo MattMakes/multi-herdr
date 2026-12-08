@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from .. import schema, task
-from . import gate1, state
+from . import authority, gate1, state
 
 STAGE = "export-stage"
 TREE = "tree"
@@ -70,9 +70,16 @@ class Export:
     removed: list[str] = field(default_factory=list)
 
 
-def _load_record(path: Path, unit: str):
+def _trusted(t: task.Task, path: Path):
     try:
-        return task.read_json(path)
+        return json.loads(authority.check(t, path))
+    except authority.AuthorityRefused as e:
+        raise IntegrityFailure(str(e)) from None
+
+
+def _load_record(t: task.Task, path: Path, unit: str):
+    try:
+        return _trusted(t, path)
     except (ValueError, UnicodeDecodeError) as e:
         raise IntegrityFailure(f"units/{unit}/verify.json is not valid JSON: {e}") from None
 
@@ -85,7 +92,7 @@ def _read_record(t: task.Task, unit: str) -> dict | None:
     path = t.c / "units" / unit / "verify.json"
     if not path.is_file():
         return None
-    record = _load_record(path, unit)
+    record = _load_record(t, path, unit)
     if not _well_formed(record, unit):
         raise IntegrityFailure(f"units/{unit}/verify.json does not name unit {unit} with a files list")
     return record
@@ -95,7 +102,7 @@ def _context(t: task.Task) -> dict:
     path = t.k / "context.json"
     if not path.is_file():
         raise ExportRefused(f"task {t.id}: K/context.json is missing: run recreate handoff first")
-    return task.read_json(path)
+    return _trusted(t, path)
 
 
 def _passed_record(t: task.Task, unit: dict, builds: set[str]) -> dict | None:
@@ -192,8 +199,8 @@ def _licence_name(dest_rel: str) -> bool:
 
 
 def _outside_digests(t: task.Task) -> set[str]:
-    assets = task.read_json(t.c / "asset-manifest.json").get("assets", [])
-    files = task.read_json(t.c / "inventory.json").get("files", [])
+    assets = _trusted(t, t.c / "asset-manifest.json").get("assets", [])
+    files = _trusted(t, t.c / "inventory.json").get("files", [])
     return {row.get("sha256") for row in assets + files} - {None, EMPTY_SHA256}
 
 
@@ -208,12 +215,12 @@ def check_clean(e: Export) -> None:
 
 
 def _spec(t: task.Task, unit: dict) -> dict:
-    package = {i["unit_id"]: i for i in task.read_json(t.k / "handoff" / "package.json")["items"]}
+    package = {i["unit_id"]: i for i in _trusted(t, t.k / "handoff" / "package.json")["items"]}
     item = package.get(unit["unit_id"])
-    path = t.k / unit["spec"]
-    if item is None or not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != item["sha256"]:
+    body = authority.check(t, t.k / unit["spec"]) if item is not None else b""
+    if item is None or hashlib.sha256(body).hexdigest() != item["sha256"]:
         raise IntegrityFailure(f"the handed-off spec of unit {unit['unit_id']} does not match K/handoff/package.json")
-    return task.read_json(path)
+    return json.loads(body)
 
 
 def _behavior(b: dict) -> str:

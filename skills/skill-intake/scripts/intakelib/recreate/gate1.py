@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
 
 from .. import task
-from . import app_triage
+from . import app_triage, authority, state
 
 APPROVED, STOPPED = "approved", "stopped"
 DECISION = "gate1-decision.json"
@@ -131,15 +132,26 @@ def check_destination(raw: str, t: task.Task) -> Path:
     return dest
 
 
-def load_packet(t: task.Task) -> dict:
+def _trusted(t: task.Task, path: Path) -> tuple[bytes, dict]:
+    body = authority.check(t, path)
+    try:
+        data = json.loads(body)
+    except ValueError as e:
+        raise Gate1Refused(f"{path.name} is not valid JSON: {e}") from None
+    if not isinstance(data, dict):
+        raise Gate1Refused(f"{path.name} is not a JSON object")
+    return body, data
+
+
+def load_packet(t: task.Task) -> tuple[bytes, dict]:
     path = t.c / app_triage.PACKET
     if not path.is_file() or t.manifest.get("gate1") not in (app_triage.AWAITING, APPROVED, STOPPED):
         raise Gate1Refused(f"task {t.id}: GATE 1 is {t.manifest.get('gate1') or 'not run'}: "
                            "run recreate triage first; GATE 1 needs a paused triage")
-    packet = task.read_json(path)
+    body, packet = _trusted(t, path)
     if packet.get("status") != app_triage.AWAITING:
         raise Gate1Refused(f"task {t.id}: the GATE 1 packet status is {packet.get('status')!r}")
-    return packet
+    return body, packet
 
 
 def _coverage(caps: dict, ids: list[str]) -> None:
@@ -211,31 +223,43 @@ def _check_schema(decision: dict) -> None:
         raise Gate1Refused(f"the decision fails {SCHEMA}.schema.json: {'; '.join(errors[:5])}")
 
 
-def _persist(t: task.Task, record: dict) -> None:
-    record.update(task_id=t.id, decided=task.now(), packet_sha256=app_triage.sha256_file(t.c / app_triage.PACKET))
-    app_triage.write_valid(t.c / DECISION, record, SCHEMA)
+def decision_path(t: task.Task) -> Path:
+    return state.operator_root(t) / DECISION
+
+
+def _persist(t: task.Task, record: dict, packet_body: bytes) -> None:
+    record.update(task_id=t.id, decided=task.now(), packet_sha256=hashlib.sha256(packet_body).hexdigest())
+    _check_schema(record)
+    state.private_root(state.operator_root(t))
+    task.write_json(decision_path(t), record)
     t.manifest["gate1"] = APPROVED if record["proceed"] else STOPPED
     task.set_phase(t, "gate1-approved" if record["proceed"] else "stopped-gate-1")
 
 
+def _capability_list(t: task.Task, packet: dict) -> list[str]:
+    body, caps = _trusted(t, t.c / "capabilities.json")
+    judged = (packet.get("capability_list") or {}).get("sha256")
+    if hashlib.sha256(body).hexdigest() != judged:
+        raise Gate1Refused(f"task {t.id}: C/capabilities.json differs from the list in the GATE 1 packet; "
+                           "run recreate triage again")
+    return [c.get("capability_id") for c in caps.get("capabilities") or [] if isinstance(c, dict)]
+
+
 def decide(t: task.Task, raw: dict) -> dict:
-    packet = load_packet(t)
+    body, packet = load_packet(t)
     _check_open(t)
     _check_schema(raw)
+    _capability_list(t, packet)
     record = _approve(t, raw, packet) if raw["proceed"] else dict(raw)
-    _persist(t, record)
+    _persist(t, record, body)
     return record
 
 
-def _current_ids(t: task.Task) -> list[str]:
-    caps = task.read_json(t.c / "capabilities.json").get("capabilities") or []
-    return [c.get("capability_id") for c in caps if isinstance(c, dict)]
-
-
 def _approval(t: task.Task) -> dict:
-    path = t.c / DECISION
-    if t.manifest.get("gate1") != APPROVED or not path.is_file():
-        raise Gate1Refused(f"task {t.id}: GATE 1 is {t.manifest.get('gate1') or 'not run'}, not approved")
+    path = decision_path(t)
+    if not path.is_file():
+        raise Gate1Refused(f"task {t.id}: GATE 1 is {t.manifest.get('gate1') or 'not run'}, not approved: "
+                           f"no {DECISION} in the operator root")
     decision = task.read_json(path)
     if app_triage.schema_errors(decision, SCHEMA) or decision.get("proceed") is not True:
         raise Gate1Refused(f"task {t.id}: {DECISION} is not an approval")
@@ -244,10 +268,11 @@ def _approval(t: task.Task) -> dict:
 
 def require_gate1_approved(t: task.Task) -> dict:
     decision = _approval(t)
-    if decision.get("packet_sha256") != app_triage.sha256_file(t.c / app_triage.PACKET):
-        raise Gate1Refused(f"task {t.id}: the GATE 1 packet changed after the decision")
+    body, packet = _trusted(t, t.c / app_triage.PACKET)
+    if decision.get("packet_sha256") != hashlib.sha256(body).hexdigest():
+        raise Gate1Refused(f"task {t.id}: C/{app_triage.PACKET} changed after the GATE 1 decision")
     check_destination(decision["destination_path"], t)
-    _dispositions(decision["capabilities"], _current_ids(t))
+    _dispositions(decision["capabilities"], _capability_list(t, packet))
     return decision
 
 

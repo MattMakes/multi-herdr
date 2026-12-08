@@ -15,7 +15,7 @@ from .. import domain, evidence, schema
 from .. import task as tasklib
 from ..roles import BAD_RESULT, BRIEF_LEAK, ROLE_ACTIVE, SPAWN_FAILED, SPAWNED, WRONG_MODE, RoleError
 from ..task import Task, TaskError, is_within, now, write_json
-from . import app_domain, app_handoff, app_scan, gate1, graph, state
+from . import app_domain, app_handoff, app_scan, authority, gate1, graph, state
 
 ROLES = ("observer", "auditor", "analyst", "sanitizer", "writer", "reviewer")
 UNIT_ROLES = ("analyst", "sanitizer", "writer", "reviewer")
@@ -177,18 +177,25 @@ def plan(t: Task, decision: dict) -> dict:
     return _with_scaffold(build, graph.layers(build, edges))
 
 
+def trusted_doc(t: Task, path: Path):
+    try:
+        return app_scan.parse_json(authority.check(t, path), path.name)
+    except (app_scan.ArtifactError, TaskError):
+        return None
+
+
 def _item_intact(t: Task, item) -> bool:
     if not isinstance(item, dict) or not all(isinstance(item.get(k), str) for k in ("unit_id", "file", "sha256")):
         return False
     try:
-        body = read_plain(t.k / "handoff" / item["file"], t.k / "handoff")
-    except app_scan.ArtifactError:
+        body = authority.check(t, t.k / "handoff" / item["file"])
+    except TaskError:
         return False
     return sha256(body) == item["sha256"]
 
 
 def handed_off(t: Task) -> set[str]:
-    package = read_doc(t.k / "handoff" / "package.json", t.k)
+    package = trusted_doc(t, t.k / "handoff" / "package.json")
     items = package.get("items") if isinstance(package, dict) else None
     return {i["unit_id"] for i in items if _item_intact(t, i)} if isinstance(items, list) else set()
 
@@ -204,7 +211,8 @@ def contract_state(t: Task, units: list[str]) -> str:
         raw = read_plain(t.k / "contract.json", t.k)
     except app_scan.ArtifactError:
         return "missing"
-    return "recorded" if _recorded(read_doc(t.k / "contract-record.json", t.k), raw, units) else "written"
+    record = trusted_doc(t, t.k / "contract-record.json")
+    return "recorded" if _recorded(record, raw, units) else "written"
 
 
 def _folder(t: Task, side: str, c: Claim, kind: str) -> Path:
@@ -437,8 +445,8 @@ def _approved_unit(t: Task, c: Claim) -> dict:
 
 
 def _fixes_doc(t: Task, unit: str) -> dict | None:
-    doc = read_doc(t.k / "units" / unit / "fixes.json", t.k)
-    valid = isinstance(doc, dict) and not schema.validate(doc, state.load_schema("unit-fixes"))
+    doc = trusted_doc(t, t.k / "units" / unit / "fixes.json")
+    valid =isinstance(doc, dict) and not schema.validate(doc, state.load_schema("unit-fixes"))
     return doc if valid and doc["unit"] == unit and doc["fixes"] else None
 
 
@@ -463,7 +471,8 @@ def _ready_unit(t: Task, c: Claim, units: list[str]) -> None:
     if c.unit != SCAFFOLD and c.unit not in handed_off(t):
         raise TaskError(f"unit {c.unit} is not handed off; run recreate handoff first")
     if contract_state(t, units) != "recorded":
-        raise TaskError("the shared contract is not recorded for every build unit; run recreate contract first")
+        raise TaskError("K/contract.json is not recorded for every build unit, or it changed after recreate contract "
+                        "recorded it; run recreate contract first")
 
 
 def _ready(t: Task, c: Claim, decision: dict | None) -> None:
@@ -545,7 +554,7 @@ def publish(t: Task, b: Brief) -> None:
 
 @contextmanager
 def locked(t: Task):
-    fd = os.open(t.c / LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    fd = os.open(state.private_root(state.authority_root(t)) / LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
         yield
@@ -573,18 +582,22 @@ def _parse_log(text: str) -> list[dict]:
     return lines
 
 
+def log_path(t: Task) -> Path:
+    return state.authority_root(t) / LOG
+
+
 def _log_lines(t: Task) -> list[dict]:
-    path = t.c / LOG
+    path = log_path(t)
     if not path.exists():
         return []
     try:
-        return _parse_log(read_plain(path, t.c, LOG_LIMIT).decode("utf-8"))
+        return _parse_log(read_plain(path, path.parent, LOG_LIMIT).decode("utf-8"))
     except (app_scan.ArtifactError, ValueError, RecursionError) as e:
         raise TaskError(f"refused: {LOG} is not a valid role log: {evidence.escape(str(e))}") from e
 
 
 def _append(t: Task, line: dict) -> None:
-    fd = os.open(t.c / LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    fd = os.open(log_path(t), os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "a", encoding="utf-8") as f:
         f.write(json.dumps(line, ensure_ascii=True) + "\n")
 
@@ -640,7 +653,7 @@ def require_free(t: Task, c: Claim) -> None:
 
 
 def snapshot_path(t: Task, worker_id: str) -> Path:
-    return t.c / "snapshots" / f"{worker_id}.json"
+    return state.authority_root(t) / "snapshots" / f"{worker_id}.json"
 
 
 def horch_argv(role: str, brief_path: Path) -> list[str]:
@@ -828,7 +841,7 @@ def _checked_status(t: Task, w: dict, path: Path) -> tuple[object, list[str]]:
 
 
 def _domain_check(t: Task, w: dict) -> list[dict]:
-    before = read_doc(snapshot_path(t, w["id"]), t.c)
+    before = read_doc(snapshot_path(t, w["id"]), state.authority_root(t))
     if not isinstance(before, dict) or not isinstance(before.get("files"), dict):
         return [app_domain.missing_snapshot(t, w)]
     return app_domain.check(t, w, siblings(t, w), before, domain.take(t))

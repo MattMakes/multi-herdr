@@ -5,7 +5,7 @@ import sys
 
 from .. import task
 from ..task import TaskError
-from . import acquire_app, capabilities, state
+from . import acquire_app, authority, capabilities, state
 
 HELP = "build the capability list C/capabilities.json from an acquired task (every decision is pending)"
 PHASES = ("acquired", "capabilities")
@@ -27,8 +27,8 @@ def _load(task_dir: str) -> task.Task:
 def _build(t: task.Task, read_cap: int) -> dict:
     if read_cap < 1:
         raise TaskError("--max-read-bytes must be 1 or more")
-    inv = task.read_json(t.c / "inventory.json")
-    assets = task.read_json(t.c / "asset-manifest.json")
+    inv = json.loads(authority.check(t, t.c / "inventory.json"))
+    assets = json.loads(authority.check(t, t.c / "asset-manifest.json"))
     return capabilities.build(t.id, t.c / "quarantine" / "src", inv, assets, read_cap)
 
 
@@ -49,7 +49,7 @@ def run(args) -> int:
     t = _load(args.task)
     result = _build(t, args.max_read_bytes)
     try:
-        state.write_valid(t.c / OUTPUT, result, "capability-list")
+        authority.record(t, t.c / OUTPUT, state.validate(t.c / OUTPUT, result, "capability-list"))
     except state.SchemaFailure as e:
         print(f"recreate capabilities: internal error: {e}", file=sys.stderr)
         return 1

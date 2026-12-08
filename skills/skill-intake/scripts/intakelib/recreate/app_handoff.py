@@ -5,17 +5,15 @@ import hashlib
 import json
 import os
 import secrets
-import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
 from .. import schema
 from ..scan import Finding, passed, strings_of
-from ..task import Task, TaskError, is_within, now, read_json, write_json
-from . import app_scan, state
+from ..task import Task, TaskError, is_within, now, write_json
+from . import app_scan, authority, gate1, state
 
 STRIPPED = ("provenance", "review")
-DECISION = "gate1-decision.json"
 SLOT_MAP = "asset-slots.json"
 SLOT_LIMITS = ("format", "width", "height")
 SPEC_FILE = "spec.json"
@@ -26,43 +24,8 @@ class Rejected(Exception):
     pass
 
 
-def _proceeds(decision: dict) -> bool:
-    return decision.get("proceed") is True
-
-
-def _builds(decision: dict) -> bool:
-    caps = decision.get("capabilities")
-    return isinstance(caps, dict) and "build" in caps.values()
-
-
-def _has_destination(decision: dict) -> bool:
-    dest = decision.get("destination_path")
-    return isinstance(dest, str) and os.path.isabs(dest)
-
-
-GATE_CHECKS = (
-    (_proceeds, "the operator decision is not proceed"),
-    (_builds, "no capability is marked build"),
-    (_has_destination, "the destination path is not absolute"),
-)
-
-
-def _read_decision(task: Task) -> dict:
-    try:
-        decision = read_json(task.c / DECISION)
-    except FileNotFoundError as e:
-        raise TaskError(f"GATE 1 is not approved: no {DECISION} for task {task.id}") from e
-    except (OSError, ValueError, RecursionError) as e:
-        raise TaskError(f"GATE 1 is not approved: {DECISION} is not readable JSON") from e
-    return decision if isinstance(decision, dict) else {}
-
-
 def require_gate1_approved(task: Task) -> dict:
-    decision = _read_decision(task)
-    failed = [message for check, message in GATE_CHECKS if not check(decision)]
-    if failed:
-        raise TaskError(f"GATE 1 is not approved: {failed[0]}")
-    return decision
+    return gate1.require_gate1_approved(task)
 
 
 def clean_slot_id(kind: str, slot_id: str) -> str:
@@ -76,7 +39,7 @@ def _slot(asset: dict) -> dict:
 
 def _assets(task: Task) -> list[dict]:
     path = task.c / "asset-manifest.json"
-    assets = read_json(path).get("assets", []) if path.is_file() else []
+    assets = json.loads(authority.check(task, path)).get("assets", []) if path.is_file() else []
     return sorted(assets, key=lambda a: a["slot_id"])
 
 
@@ -91,7 +54,7 @@ def asset_slots(task: Task) -> tuple[dict[str, str], list[dict]]:
 
 def write_slot_map(task: Task) -> list[dict]:
     mapping, slots = asset_slots(task)
-    write_json(task.c / SLOT_MAP, {"task_id": task.id, "slots": mapping})
+    authority.record(task, task.c / SLOT_MAP, {"task_id": task.id, "slots": mapping})
     return slots
 
 
@@ -106,7 +69,9 @@ def safe_dir(folder: Path, root: Path) -> Path:
 
 @contextmanager
 def package_lock(task: Task):
-    fd = os.open(safe_dir(task.k / "handoff", task.k) / ".lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    safe_dir(task.k / "handoff", task.k)
+    lock = state.private_root(state.authority_root(task)) / "handoff.lock"
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
         yield
@@ -114,17 +79,10 @@ def package_lock(task: Task):
         os.close(fd)
 
 
-def _write_bytes(path: Path, body: bytes) -> None:
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
-    with os.fdopen(fd, "wb") as f:
-        f.write(body)
-    os.replace(tmp, path)
-
-
 def read_package(task: Task) -> dict:
     path = task.k / "handoff" / "package.json"
-    if path.is_file():
-        return read_json(path)
+    if path.exists() or path.is_symlink() or "K/handoff/package.json" in authority.recorded(task):
+        return json.loads(authority.check(task, path))
     return {"task_id": task.id, "created": now(), "items": []}
 
 
@@ -262,7 +220,7 @@ class HandoffRun:
 
     def publish(self, unit: str, clean: dict) -> None:
         body = (json.dumps(clean, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-        _write_bytes(safe_dir(self.task.k / "handoff" / unit, self.task.k) / SPEC_FILE, body)
+        authority.record(self.task, safe_dir(self.task.k / "handoff" / unit, self.task.k) / SPEC_FILE, body)
         self.record(unit, clean, body)
 
     def cross(self, raw_path: str) -> str:
@@ -283,11 +241,11 @@ class HandoffRun:
         findings = app_scan.scan_clean_text("\n".join(strings_of(context)), self.task)
         if not passed(findings):
             raise Rejected("context would leak: " + ", ".join(f.check for f in findings if f.severity == "block"))
-        write_json(self.task.k / "context.json", context)
+        authority.record(self.task, self.task.k / "context.json", context)
 
     def save(self) -> None:
         self.package["created"] = now()
-        write_json(self.task.k / "handoff" / "package.json", self.package)
+        authority.record(self.task, self.task.k / "handoff" / "package.json", self.package)
         if self.package["items"]:
             self.write_context()
 
@@ -314,9 +272,9 @@ def handoff(task: Task, drafts: list[str]) -> tuple[list[str], list[str]]:
 
 def _item_problem(task: Task, folder: Path, item: dict) -> str | None:
     try:
-        body = app_scan.read_artifact(folder / item["file"], task, (folder,))
-    except (app_scan.ArtifactError, TaskError):
-        return f"{item['file']} is missing or not a plain file"
+        body = authority.check(task, folder / item["file"])
+    except TaskError as e:
+        return str(e)
     return None if hashlib.sha256(body).hexdigest() == item["sha256"] else f"{item['file']} changed after handoff"
 
 

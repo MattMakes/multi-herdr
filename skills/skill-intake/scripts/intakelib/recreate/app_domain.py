@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .. import domain, evidence, schema
 from ..task import Task, TaskError, is_within, now, write_json
+from . import authority
 
 CHECK = "domain-snapshot"
 SHOWN = 50
@@ -23,15 +24,15 @@ WRITE_SETS = {
     "reviewer": ("K/units/{unit}/out/**", "K/units/{unit}/review.json"),
 }
 SET_KEYS = {("writer", None): "contract", ("writer", SCAFFOLD): "scaffold", ("reviewer", SCAFFOLD): "scaffold-review"}
-CONTROLLER_FILES = ("task.json", "roles.jsonl", "roles.lock", "inventory.json", "fingerprints.json",
-                    "asset-manifest.json", "asset-slots.json", "capabilities.json", "graph.json",
-                    "gate1-packet.json", "gate1-decision.json", "report.md", "report.json")
-CONTROLLER = tuple(f"C/{name}" for name in CONTROLLER_FILES) + (
-    "C/sweep/acquire.jsonl", "C/sweep/app-triage.json", "C/runs/r-*/**", "C/units/*/verify.json",
-    "D/quarantine-cr/*", "K/handoff/**",
-    "K/context.json", "K/contract-record.json", "K/units/*/fixes.json")
+GATE_FILES = ("inventory.json", "fingerprints.json", "asset-manifest.json", "asset-slots.json", "capabilities.json",
+              "graph.json", "gate1-packet.json")
+GATE_RECORDS = tuple(f"C/{name}" for name in GATE_FILES) + (
+    "C/units/*/verify.json", "K/handoff/**", "K/context.json", "K/contract-record.json", "K/units/*/fixes.json")
+CONTROLLER = ("C/task.json", "C/report.md", "C/report.json", "C/sweep/acquire.jsonl", "C/sweep/app-triage.json",
+              "C/runs/r-*/**", "D/quarantine-cr/*")
 ADDED_ONLY = ("C/briefs/**", "D/briefs/**", "K/briefs/**", "C/units/*/briefs/*", "D/units/*/briefs/*",
-              "K/units/*/briefs/*", "C/snapshots/*", "C/contaminated/incidents/*", "C/units/*/incidents/*")
+              "K/units/*/briefs/*", "C/contaminated/incidents/*", "C/units/*/incidents/*")
+ROOTS = {letter: side for side, letter in LETTERS.items()}
 
 
 def _segments(parts: list[str], pats: list[str]) -> bool:
@@ -74,7 +75,27 @@ def write_set(task: Task, worker: dict) -> tuple[str, ...]:
 
 def _allowed(change: str, path: str, sets: tuple[str, ...]) -> bool:
     added = change == "added" and matches_any(path, ADDED_ONLY)
-    return matches_any(path, sets) or matches_any(path, CONTROLLER) or added
+    judged_by_authority = matches_any(path, GATE_RECORDS)
+    return matches_any(path, sets) or matches_any(path, CONTROLLER) or added or judged_by_authority
+
+
+def absolute(task: Task, rel: str) -> Path:
+    letter, _, rest = rel.partition("/")
+    return task.root(ROOTS[letter]) / rest
+
+
+def _intact(task: Task, rel: str) -> bool:
+    try:
+        authority.check(task, absolute(task, rel))
+    except TaskError:
+        return False
+    return True
+
+
+def gate_writes(task: Task, after: dict) -> list[tuple[str, str]]:
+    present = {p for p in after["files"] if matches_any(p, GATE_RECORDS)}
+    paths = sorted(present | set(authority.recorded(task)))
+    return [("untrusted", p) for p in paths if not _intact(task, p)]
 
 
 def scoped_sets(task: Task, worker: dict, siblings: list[dict]) -> tuple[str, ...]:
@@ -112,18 +133,20 @@ def _record(folder: Path, worker: dict, found: list[tuple[str, str]], what: str)
     return incident
 
 
-def _buckets(task: Task, worker: dict, found: list[tuple[str, str]]) -> list[tuple[Path, list, str]]:
+def _buckets(task: Task, worker: dict, found: list[tuple[str, str]], after: dict) -> list[tuple[Path, list, str]]:
     unit_found, task_found = split(worker, found)
     unit = worker.get("unit") or ""
+    task_folder = task.c / "contaminated" / "incidents"
     return [(task.c / "units" / unit / "incidents", unit_found, f"outside the write set of unit {unit}"),
-            (task.c / "contaminated" / "incidents", task_found, f"outside the write set of the {worker['role']}")]
+            (task_folder, task_found, f"outside the write set of the {worker['role']}"),
+            (task_folder, gate_writes(task, after), "that differ from the authority record of a gate")]
 
 
 def check(task: Task, worker: dict, siblings: list[dict], before: dict, after: dict) -> list[dict]:
     found = outside(scoped_sets(task, worker, siblings), before, after)
-    return [_record(folder, worker, part, what) for folder, part, what in _buckets(task, worker, found) if part]
+    return [_record(folder, worker, part, what) for folder, part, what in _buckets(task, worker, found, after) if part]
 
 
 def missing_snapshot(task: Task, worker: dict) -> dict:
-    found = [("missing", f"C/snapshots/{worker['id']}.json")]
+    found = [("missing", f"A/snapshots/{worker['id']}.json")]
     return _record(task.c / "contaminated" / "incidents", worker, found, "of the controller snapshot")

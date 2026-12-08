@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from .. import task
-from . import app_triage, capabilities, curate, state
+from . import app_triage, authority, capabilities, curate, state
 
 HELP = "apply an analyst's capability edits (merge, split, rename, drop, set) to C/capabilities.json before GATE 1"
 OUTPUT = "capabilities.json"
@@ -17,14 +17,14 @@ def add_arguments(p) -> None:
     p.add_argument("--json", action="store_true", help="print the full capability list, not the summary")
 
 
-def _curated(task_dir: str, edits_path: str) -> tuple[Path, dict, int]:
+def _curated(task_dir: str, edits_path: str) -> tuple[task.Task, dict, int]:
     t = state.load(task_dir)
     curate.check_open(t.manifest)
     path = t.c / OUTPUT
     if not path.is_file():
         raise curate.CurateRefused(f"no {OUTPUT} in {t.c}; run recreate capabilities first")
     edits = curate.read_edits(edits_path)
-    return t.c, curate.apply(task.read_json(path), edits, task.now()), len(edits["edits"])
+    return t, curate.apply(json.loads(authority.check(t, path)), edits, task.now()), len(edits["edits"])
 
 
 def _next(c: Path) -> list[str]:
@@ -37,9 +37,9 @@ def _brief(c: Path, doc: dict, applied: int) -> str:
 
 
 def _written(args) -> tuple[Path, dict, int]:
-    c, doc, applied = _curated(args.task, args.edits)
-    state.write_valid(c / OUTPUT, doc, "capability-list")
-    return c, doc, applied
+    t, doc, applied = _curated(args.task, args.edits)
+    authority.record(t, t.c / OUTPUT, state.validate(t.c / OUTPUT, doc, "capability-list"))
+    return t.c, doc, applied
 
 
 def _publish(c: Path, doc: dict, applied: int, full: bool) -> int:

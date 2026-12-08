@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import shlex
 import sys
 
 from .. import task
@@ -23,7 +25,21 @@ def _summary(status: str, decision: dict) -> str:
                        "destination_path": decision.get("destination_path")})
 
 
+def _operator_command(args) -> str:
+    return (f"recreate gate1 --task {shlex.quote(str(task.resolve(args.task)))} "
+            f"--decision {shlex.quote(str(task.resolve(args.decision)))}")
+
+
+def _refuse_in_fleet_pane(args) -> None:
+    if any(os.environ.get(name) for name in task.FLEET_VARS):
+        raise gate1.Gate1Refused("only the operator records the GATE 1 decision, and this command runs in a fleet "
+                                 "pane. The operator runs this command in a terminal outside the fleet: "
+                                 f"{_operator_command(args)}")
+
+
 def _act(args) -> tuple[str, dict]:
+    if not args.check:
+        _refuse_in_fleet_pane(args)
     t = state.load(args.task)
     if args.check:
         return gate1.APPROVED, gate1.require_gate1_approved(t)

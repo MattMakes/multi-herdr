@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .. import task
 from ..task import TaskError
-from . import capabilities, graph, state
+from . import authority, capabilities, graph, state
 
 HELP = "build the coarse import graph, its cycles and the dependency waves of the capabilities"
 
@@ -16,15 +16,15 @@ def add_arguments(p) -> None:
     p.add_argument("--json", action="store_true", help="print the full graph, not the summary")
 
 
-def _require(path: Path, hint: str) -> dict:
+def _require(t: task.Task, name: str, hint: str) -> dict:
+    path = t.c / name
     if not path.is_file():
         raise TaskError(f"no {path.name} in {path.parent}; {hint}")
-    return task.read_json(path)
+    return json.loads(authority.check(t, path))
 
 
-def _derived(c: Path) -> set[tuple[str, str]]:
-    path = c / "graph.json"
-    edges = task.read_json(path)["units"]["edges"] if path.is_file() else []
+def _derived(t: task.Task) -> set[tuple[str, str]]:
+    edges = _require(t, "graph.json", "")["units"]["edges"] if (t.c / "graph.json").is_file() else []
     return {(e["from"], e["to"]) for e in edges if e["kinds"] == ["import"]}
 
 
@@ -33,10 +33,10 @@ def _declared_only(capabilities: list[dict], derived: set[tuple[str, str]]) -> l
             for cap in capabilities]
 
 
-def _graph(c: Path, task_id: str, capabilities: list[dict]) -> dict:
-    inventory = _require(c / "inventory.json", "run recreate acquire first")
-    doc = graph.analyze(c / "quarantine" / "src", inventory["files"], _declared_only(capabilities, _derived(c)))
-    doc["task_id"] = task_id
+def _graph(t: task.Task, capabilities: list[dict]) -> dict:
+    inventory = _require(t, "inventory.json", "run recreate acquire first")
+    doc = graph.analyze(t.c / "quarantine" / "src", inventory["files"], _declared_only(capabilities, _derived(t)))
+    doc["task_id"] = t.id
     return doc
 
 
@@ -48,10 +48,11 @@ def _apply(caps: dict, units: list[dict]) -> None:
     caps["unknowns"] = [u for u in caps["unknowns"] if u != capabilities.EMPTY_DEPENDS]
 
 
-def _write(c: Path, doc: dict, caps: dict) -> str | None:
+def _write(t: task.Task, doc: dict, caps: dict) -> str | None:
     try:
-        state.write_valid(c / "graph.json", doc, "import-graph")
-        state.write_valid(c / "capabilities.json", caps, "capability-list")
+        graph_path, caps_path = t.c / "graph.json", t.c / "capabilities.json"
+        authority.record(t, graph_path, state.validate(graph_path, doc, "import-graph"))
+        authority.record(t, caps_path, state.validate(caps_path, caps, "capability-list"))
     except state.SchemaFailure as e:
         return str(e)
     return None
@@ -71,19 +72,19 @@ def _brief(c: Path, doc: dict) -> str:
     })
 
 
-def _publish(c: Path, doc: dict, caps: dict, full: bool) -> int:
-    failure = _write(c, doc, caps)
+def _publish(t: task.Task, doc: dict, caps: dict, full: bool) -> int:
+    failure = _write(t, doc, caps)
     if failure:
         print(f"recreate graph: internal error: {failure}", file=sys.stderr)
         return 1
-    print(json.dumps(doc, indent=2, sort_keys=True) if full else _brief(c, doc))
+    print(json.dumps(doc, indent=2, sort_keys=True) if full else _brief(t.c, doc))
     print(_summary_line(doc["summary"]), file=sys.stderr)
     return 0
 
 
 def run(args) -> int:
     t = state.load(args.task)
-    caps = _require(t.c / "capabilities.json", "run recreate capabilities first")
-    doc = _graph(t.c, t.id, caps["capabilities"])
+    caps = _require(t, "capabilities.json", "run recreate capabilities first")
+    doc = _graph(t, caps["capabilities"])
     _apply(caps, doc["units"]["nodes"])
-    return _publish(t.c, doc, caps, args.json)
+    return _publish(t, doc, caps, args.json)

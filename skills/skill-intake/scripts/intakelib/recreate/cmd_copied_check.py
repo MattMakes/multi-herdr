@@ -7,7 +7,7 @@ from collections import Counter
 from pathlib import Path
 
 from .. import sweep, task
-from . import copied_text, state
+from . import authority, copied_text, state
 
 HELP = "check the clean files of 1 unit for text copied from the outside source; write K/units/<unit>/fixes.json"
 UNIT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
@@ -72,12 +72,9 @@ def unit_dir(t: task.Task, unit: str) -> Path:
     return folder
 
 
-def write_fixes(folder: Path, doc: dict) -> None:
+def write_fixes(t: task.Task, folder: Path, doc: dict) -> None:
     path = folder / FIXES
-    if not doc["fixes"]:
-        path.unlink(missing_ok=True)
-        return
-    state.write_valid(path, doc, "unit-fixes")
+    authority.record(t, path, state.validate(path, doc, "unit-fixes") if doc["fixes"] else None)
 
 
 def source_dir(t: task.Task) -> Path:
@@ -116,7 +113,7 @@ def unit_fixes(t: task.Task, unit: str, limits: copied_text.Limits) -> tuple[lis
 
 def check_unit(t: task.Task, unit: str, limits: copied_text.Limits) -> dict:
     fixes, sizes = unit_fixes(t, unit, limits)
-    write_fixes(unit_dir(t, unit), {"unit": unit, "fixes": fixes})
+    write_fixes(t, unit_dir(t, unit), {"unit": unit, "fixes": fixes})
     return report(t, unit, limits, fixes, sizes)
 
 

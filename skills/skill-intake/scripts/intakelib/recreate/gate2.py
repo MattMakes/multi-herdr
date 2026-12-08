@@ -18,8 +18,8 @@ from pathlib import Path
 from .. import evidence, sandbox, schema, sweep
 from ..scan import strings_of
 from ..task import Task, TaskError, is_within, now
-from . import app_domain, app_roles, app_scan, app_triage, cmd_standin, cmd_status, copied_text, gate1
-from . import runner, standin, state
+from . import app_domain, app_handoff, app_roles, app_scan, app_triage, cmd_standin, cmd_status, copied_text, gate1
+from . import authority, runner, standin, state
 
 MAX_FIX_ITERATIONS = 3
 PASSED, FAILED, BLOCKED, NEEDS_FIX, UNVERIFIED = "passed", "failed", "blocked", "needs-fix", "unverified"
@@ -212,20 +212,24 @@ class References:
 
 
 def package_items(t: Task) -> dict[str, dict]:
-    package = app_roles.read_doc(t.k / "handoff" / "package.json", t.k)
+    package = app_handoff.read_package(t)
     items = package.get("items") if isinstance(package, dict) else None
     good = [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
     return {i["unit_id"]: i for i in good if isinstance(i.get("unit_id"), str)}
 
 
-def _spec_bytes(t: Task, item: dict) -> bytes | None:
+def _trusted_spec(t: Task, item: dict) -> tuple[bytes | None, str | None]:
     name = item.get("file")
     if not isinstance(name, str):
-        return None
+        return None, None
     try:
-        return app_roles.read_plain(t.k / "handoff" / name, t.k / "handoff")
-    except (app_scan.ArtifactError, TaskError):
-        return None
+        return authority.check(t, t.k / "handoff" / name), None
+    except TaskError as e:
+        return None, str(e)
+
+
+def _spec_bytes(t: Task, item: dict) -> bytes | None:
+    return _trusted_spec(t, item)[0]
 
 
 def read_spec(t: Task, item: dict):
@@ -236,9 +240,9 @@ def read_spec(t: Task, item: dict):
         return None
 
 
-def _handoff_problem(unit_id: str, item: dict, body: bytes | None) -> str | None:
+def _handoff_problem(unit_id: str, item: dict, body: bytes | None, refusal: str | None) -> str | None:
     if body is None:
-        return f"unit {unit_id} has no readable handed-off spec in K/handoff/"
+        return refusal or f"unit {unit_id} has no readable handed-off spec in K/handoff/"
     if hashlib.sha256(body).hexdigest() != item.get("sha256"):
         return f"the handed-off spec of unit {unit_id} changed after handoff"
     return None
@@ -247,8 +251,8 @@ def _handoff_problem(unit_id: str, item: dict, body: bytes | None) -> str | None
 def check_handoff(t: Task, unit: Unit, items: dict[str, dict]) -> Check:
     check = Check(HANDOFF)
     item = items.get(unit.unit_id) or {}
-    body = _spec_bytes(t, item)
-    problem = _handoff_problem(unit.unit_id, item, body)
+    body, refusal = _trusted_spec(t, item)
+    problem = _handoff_problem(unit.unit_id, item, body, refusal)
     if problem:
         check.fail(problem, fixable=False)
     else:
@@ -663,7 +667,7 @@ def read_graph(t: Task) -> Graph:
 
 
 def read_record(t: Task, unit: str) -> dict | None:
-    doc = app_roles.read_doc(t.c / "units" / unit / RECORD, t.c)
+    doc = app_roles.trusted_doc(t, t.c / "units" / unit / RECORD)
     if not isinstance(doc, dict) or schema.validate(doc, state.load_schema("unit-verify")):
         return None
     return doc if doc["unit_id"] == unit else None
@@ -725,14 +729,13 @@ def fix_list(checks: list[Check]) -> list[dict]:
 def write_fixes(t: Task, unit: str, status: str, checks: list[Check]) -> None:
     path = t.k / "units" / unit / FIXES
     fixes = fix_list(checks) if status == NEEDS_FIX else []
-    if fixes:
-        state.write_valid(path, {"unit": unit, "fixes": fixes}, "unit-fixes")
-    elif path.is_file() and not path.is_symlink():
-        path.unlink()
+    doc = state.validate(path, {"unit": unit, "fixes": fixes}, "unit-fixes") if fixes else None
+    authority.record(t, path, doc)
 
 
 def save(t: Task, doc: dict) -> None:
-    state.write_valid(t.c / "units" / doc["unit_id"] / RECORD, doc, "unit-verify")
+    path = t.c / "units" / doc["unit_id"] / RECORD
+    authority.record(t, path, state.validate(path, doc, "unit-verify"))
 
 
 @dataclass

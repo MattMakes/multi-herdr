@@ -7,7 +7,9 @@ import shlex
 import unittest
 from pathlib import Path
 
-from base import REPO, RecreateTestCase, git, git_repo, write_files
+from base import FLEET_ENV, REPO, RecreateTestCase, git, git_repo, write_files
+
+from intakelib.recreate import authority, state
 
 LOGO = b"\x89PNG\r\n\x1a\nthe outside logo bytes 7f3a"
 MIT = "MIT License\n\nPermission is hereby granted, free of charge, to any person.\n"
@@ -120,7 +122,15 @@ class PipelineCase(RecreateTestCase):
         decision = write(self.tmp / "decision.json", {
             "proceed": True, "target_language": "python", "destination_path": str(self.dest),
             "dependency_policy": "stdlib-only", "capabilities": DISPOSITIONS})
-        self.must("gate1", "--decision", str(decision))
+        fleet = {k: os.environ.pop(k) for k in FLEET_ENV if k in os.environ}
+        try:
+            self.must("gate1", "--decision", str(decision))
+        finally:
+            os.environ.update(fleet)
+
+    def bind(self, path: Path, data) -> Path:
+        authority.record(state.load(str(self.c)), path, data)
+        return path
 
     def hand_off(self) -> None:
         drafts = [write(self.d / "drafts" / "cart" / "spec.json", spec("cart", [], 0)),
@@ -140,7 +150,7 @@ class PipelineCase(RecreateTestCase):
         scaffold = [f"out/{rel}" for rel in SCAFFOLD]
         for unit, files in CLEAN_CODE.items():
             paths = [f"units/{unit}/out/{rel}" for rel in files] + scaffold
-            write(self.c / "units" / unit / "verify.json", {
+            self.bind(self.c / "units" / unit / "verify.json", {
                 "unit_id": unit, "status": status.get(unit, "passed"),
                 "files": [{"path": p, "sha256": sha(self.k / p)} for p in paths]})
 
@@ -296,7 +306,7 @@ class TestIntegrity(PipelineCase):
         record = self.c / "units" / "cart" / "verify.json"
         data = read(record)
         data["files"].append({"path": "units/receipts/out/src/slips/layout.py", "sha256": "0" * 64})
-        write(record, data)
+        self.bind(record, data)
         self.assert_refused(self.export(), 5, "units/receipts/out/src/slips/layout.py")
 
     def test_symlink_in_a_unit_refuses(self) -> None:
@@ -322,7 +332,7 @@ class TestIntegrity(PipelineCase):
         scaffold = [*SCAFFOLD, "static/brand.png"]
         for unit, files in CLEAN_CODE.items():
             paths = [f"units/{unit}/out/{rel}" for rel in files] + [f"out/{r}" for r in scaffold]
-            write(self.c / "units" / unit / "verify.json", {
+            self.bind(self.c / "units" / unit / "verify.json", {
                 "unit_id": unit, "status": "passed",
                 "files": [{"path": p, "sha256": sha(self.k / p)} for p in paths]})
         self.assert_refused(self.export(), 5, "static/brand.png")

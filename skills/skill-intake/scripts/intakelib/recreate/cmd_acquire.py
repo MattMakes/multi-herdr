@@ -7,7 +7,7 @@ from .. import acquire, evidence, task
 from ..acquire import BadSource, Caps, Refused
 from ..task import TaskError
 from ..cmd_acquire import finding, write_findings
-from . import acquire_app, state
+from . import acquire_app, authority, state
 
 HELP = "fetch an application source into a read-only quarantine and write its inventory and asset manifest"
 
@@ -73,15 +73,16 @@ def _inventory(t: task.Task, source: dict, scan: dict, read_cap: int) -> dict:
 
 def _write_assets(t: task.Task, files: list[dict]) -> None:
     assets = {"task_id": t.id, "assets": acquire_app.asset_manifest(_quarantine(t), files)}
-    state.write_valid(t.c / "asset-manifest.json", assets, "asset-manifest")
+    path = t.c / "asset-manifest.json"
+    authority.record(t, path, state.validate(path, assets, "asset-manifest"))
 
 
 def _write_artifacts(t: task.Task, source: dict, skipped, read_cap: int) -> dict:
     scan = acquire_app.scan_tree(_quarantine(t), skipped, read_cap)
     inventory = _inventory(t, source, scan, read_cap)
-    state.write_valid(t.c / "inventory.json", inventory, "app-inventory")
+    authority.record(t, t.c / "inventory.json", state.validate(t.c / "inventory.json", inventory, "app-inventory"))
     _write_assets(t, scan["files"])
-    task.write_json(t.c / "fingerprints.json", scan["fingerprints"])
+    authority.record(t, t.c / "fingerprints.json", scan["fingerprints"])
     return inventory
 
 

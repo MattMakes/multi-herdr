@@ -12,6 +12,9 @@ SUBDIRS = {
     "drafts": ("drafts", "units", "briefs", "status"),
     "clean": ("handoff", "units", "out", "briefs", "status"),
 }
+AUTHORITY = "authority"
+OPERATOR = "operator"
+AUTHORITY_SUBDIRS = ("digests", "snapshots")
 SKILLS_ROOT = Path(__file__).resolve().parents[4]
 SCHEMA_DIRS = (SKILLS_ROOT / SKILL / "schemas", SKILLS_ROOT / "skill-intake" / "schemas")
 
@@ -44,11 +47,29 @@ def _make_side(root: Path, subdirs: tuple[str, ...]) -> None:
         (root / sub).mkdir()
 
 
+def authority_root(t: Task) -> Path:
+    return t.base / AUTHORITY / t.id
+
+
+def operator_root(t: Task) -> Path:
+    return t.base / OPERATOR / t.id
+
+
+def private_root(root: Path) -> Path:
+    if root.is_symlink() or (root.exists() and not root.is_dir()):
+        raise TaskError(f"refused: {root} is not a plain folder")
+    root.parent.mkdir(parents=True, exist_ok=True)
+    root.mkdir(mode=0o700, exist_ok=True)
+    os.chmod(root, 0o700)
+    return root
+
+
 def create(base: Path) -> Task:
     task.check_base(base)
     t = Task(base, {"task_id": task.new_id(), "skill": SKILL, "created": task.now(), "phase": "created"})
     for side, subdirs in SUBDIRS.items():
         _make_side(t.root(side), subdirs)
+    _make_side(authority_root(t), AUTHORITY_SUBDIRS)
     task.write_json(t.c / task.MANIFEST, t.manifest)
     return t
 
@@ -73,8 +94,12 @@ def load_schema(kind: str) -> dict:
     raise SchemaFailure(f"no schema named {kind!r} in {', '.join(str(d) for d in SCHEMA_DIRS)}")
 
 
-def write_valid(path: Path, data: dict, kind: str) -> None:
+def validate(path: Path, data: dict, kind: str) -> dict:
     errors = schema.validate(data, load_schema(kind))
     if errors:
         raise SchemaFailure(f"{path.name} fails {kind}.schema.json: {'; '.join(errors[:5])}")
-    task.write_json(path, data)
+    return data
+
+
+def write_valid(path: Path, data: dict, kind: str) -> None:
+    task.write_json(path, validate(path, data, kind))

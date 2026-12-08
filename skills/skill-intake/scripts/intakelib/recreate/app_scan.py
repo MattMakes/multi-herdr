@@ -15,7 +15,8 @@ from urllib.parse import unquote
 
 from .. import index
 from ..scan import STRUCTURAL, Finding, strings_of
-from ..task import Task, TaskError, is_within, read_json
+from ..task import Task, TaskError, is_within
+from . import authority
 
 MAX_ARTIFACT_BYTES = 1_000_000
 MAX_DEPTH = 64
@@ -72,14 +73,6 @@ class Wall:
     shingles: frozenset[str] | None
 
 
-def _json_or_empty(path: Path) -> dict:
-    try:
-        data = read_json(path)
-    except (OSError, ValueError, RecursionError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
 def _field(data: dict, key: str, kind: type):
     value = data.get(key)
     return value if isinstance(value, kind) else kind()
@@ -114,8 +107,19 @@ def _forbidden_paths(task: Task, inventory: dict) -> tuple[str, ...]:
     return tuple(sorted({p.lower() for p in found}))
 
 
+def _trusted_or_empty(task: Task, name: str) -> dict:
+    path = task.c / name
+    if not path.exists() and not path.is_symlink():
+        return {}
+    try:
+        data = json.loads(authority.check(task, path))
+    except (ValueError, RecursionError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def _fingerprints(task: Task) -> tuple[frozenset[str] | None, frozenset[str] | None]:
-    fp = _json_or_empty(task.c / "fingerprints.json")
+    fp = _trusted_or_empty(task, "fingerprints.json")
     idents, prints = fp.get("identifiers"), fp.get("shingles")
     if not isinstance(idents, list) or not isinstance(prints, list):
         return None, None
@@ -132,7 +136,7 @@ def _depth(rel: frozenset[str]) -> int:
 
 
 def load_wall(task: Task) -> Wall:
-    inventory = _json_or_empty(task.c / "inventory.json")
+    inventory = _trusted_or_empty(task, "inventory.json")
     rel = _rel_paths(inventory)
     names = tuple(sorted(_source_names(inventory)))
     return Wall(_forbidden_paths(task, inventory), names, rel, _depth(rel), *_fingerprints(task))

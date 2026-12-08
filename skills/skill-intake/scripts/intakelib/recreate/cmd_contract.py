@@ -7,8 +7,8 @@ from collections import Counter
 
 from .. import evidence, schema
 from ..scan import strings_of
-from ..task import Task, TaskError, now, read_json, write_json
-from . import app_handoff, app_scan, state
+from ..task import Task, TaskError, now
+from . import app_handoff, app_scan, authority, state
 
 HELP = "validate and record the clean-side shared contract K/contract.json before unit writers start"
 RECORD = "contract-record.json"
@@ -62,7 +62,7 @@ def cross_refs(contract: dict, units: set[str], slots: set[str]) -> list[str]:
 
 
 def _public_names(t: Task, package: dict) -> set[str]:
-    specs = (read_json(t.k / "handoff" / item["file"]) for item in package["items"])
+    specs = (json.loads(authority.check(t, t.k / "handoff" / item["file"])) for item in package["items"])
     return {name for spec in specs for name in app_scan.public_names(spec)}
 
 
@@ -111,7 +111,7 @@ def check(t: Task) -> tuple[bytes, list[str]]:
 
 
 def _refuse(t: Task, problems: list[str]) -> int:
-    (t.k / RECORD).unlink(missing_ok=True)
+    authority.record(t, t.k / RECORD, None)
     escaped = [evidence.escape(p) for p in problems]
     print(json.dumps({"contract": str(t.k / CONTRACT), "valid": False, "problems": escaped}, indent=2))
     print("\n".join(f"CONTRACT {p}" for p in escaped), file=sys.stderr)
@@ -120,8 +120,8 @@ def _refuse(t: Task, problems: list[str]) -> int:
 
 def _record(t: Task, raw: bytes, units: list[str]) -> int:
     record = t.k / RECORD
-    write_json(record, {"task_id": t.id, "recorded": now(), "sha256": hashlib.sha256(raw).hexdigest(),
-                        "units": units})
+    authority.record(t, record, {"task_id": t.id, "recorded": now(), "sha256": hashlib.sha256(raw).hexdigest(),
+                                 "units": units})
     print(json.dumps({"contract": str(t.k / CONTRACT), "valid": True, "record": str(record)}, indent=2))
     print(f"recorded the shared contract for {len(units)} unit(s)", file=sys.stderr)
     return 0

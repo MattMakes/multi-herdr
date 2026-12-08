@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 from .. import evidence, opaque, schema, supply, sweep, task
-from . import acquire_app, app_audit, state
+from . import acquire_app, app_audit, authority, state
 
 AWAITING, ABORT = "awaiting-operator", "abort"
 PACKET = "gate1-packet.json"
@@ -93,11 +93,15 @@ def schema_errors(data, name: str, part: str | None = None) -> list[str]:
     return schema.validate(data, target)
 
 
-def write_valid(path: Path, data: dict, name: str, part: str | None = None) -> None:
+def valid(path: Path, data: dict, name: str, part: str | None = None) -> dict:
     errors = schema_errors(data, name, part)
     if errors:
         raise TriageError(f"internal error: {path.name} fails {name}.schema.json: {'; '.join(errors[:5])}")
-    task.write_json(path, data)
+    return data
+
+
+def write_valid(path: Path, data: dict, name: str, part: str | None = None) -> None:
+    task.write_json(path, valid(path, data, name, part))
 
 
 def sha256_file(path: Path) -> str:
@@ -473,17 +477,24 @@ def verify_quarantine(root: Path, records: list) -> list[str]:
     return problems + _set_problems(listed, found) + [p for p in changed if p]
 
 
-def _read(c: Path, name: str, hint: str) -> dict:
-    path = c / name
+def _load(t: task.Task, name: str, hint: str) -> tuple[bytes, dict]:
+    path = t.c / name
     if not path.is_file():
-        raise TriageError(f"no {name} in {c}: {hint}")
+        raise TriageError(f"no {name} in {t.c}: {hint}")
     try:
-        data = task.read_json(path)
+        body = authority.check(t, path)
+        data = json.loads(body)
+    except authority.AuthorityRefused as e:
+        raise TriageError(str(e)) from None
     except (ValueError, UnicodeDecodeError) as e:
         raise TriageError(f"{name} is not valid JSON: {e}") from None
     if not isinstance(data, dict):
         raise TriageError(f"{name} is not a JSON object")
-    return data
+    return body, data
+
+
+def _read(t: task.Task, name: str, hint: str) -> dict:
+    return _load(t, name, hint)[1]
 
 
 def _list_of(data: dict, key: str) -> list:
@@ -514,10 +525,10 @@ def _capabilities(caps: dict) -> list[dict]:
     return out
 
 
-def _cycles(c: Path) -> dict:
-    if not (c / "graph.json").is_file():
+def _cycles(t: task.Task) -> dict:
+    if not (t.c / "graph.json").is_file():
         return {"graph": False, "items": []}
-    cycles = _read(c, "graph.json", "").get("cycles", [])
+    cycles = _read(t, "graph.json", "").get("cycles", [])
     if not isinstance(cycles, list):
         raise TriageError("graph.json has a cycles value that is not a list")
     return {"graph": True, "items": escaped(cycles)}
@@ -581,8 +592,8 @@ def _dependencies(inventory: dict) -> dict:
     return {"count": len(deps), "items": escaped(deps)}
 
 
-def _capability_list(c: Path, caps: dict) -> dict:
-    return {"path": "capabilities.json", "sha256": sha256_file(c / "capabilities.json"),
+def _capability_list(body: bytes, caps: dict) -> dict:
+    return {"path": "capabilities.json", "sha256": hashlib.sha256(body).hexdigest(),
             "count": len(_list_of(caps, "capabilities"))}
 
 
@@ -603,20 +614,20 @@ def _sweep(c: Path, inventory: dict) -> dict:
     return _security(scan, integrity, NORMAL)
 
 
-def _contents(c: Path, inventory: dict, caps: dict) -> dict:
+def _contents(t: task.Task, inventory: dict, caps_body: bytes, caps: dict) -> dict:
     return {
         "target": _target(inventory), "primary_language": _language(inventory),
-        "capability_list": _capability_list(c, caps), "capabilities": _capabilities(caps),
+        "capability_list": _capability_list(caps_body, caps), "capabilities": _capabilities(caps),
         "licence": _licence(inventory), "dependencies": _dependencies(inventory),
-        "assets": _assets(_read(c, "asset-manifest.json", ACQUIRE_HINT)), "cycles": _cycles(c),
+        "assets": _assets(_read(t, "asset-manifest.json", ACQUIRE_HINT)), "cycles": _cycles(t),
     }
 
 
 def build_packet(t: task.Task) -> dict:
     _check_runnable(t)
-    inventory = _read(t.c, "inventory.json", ACQUIRE_HINT)
-    caps = _read(t.c, "capabilities.json", "run recreate capabilities first")
-    contents = _contents(t.c, inventory, caps)
+    inventory = _read(t, "inventory.json", ACQUIRE_HINT)
+    caps_body, caps = _load(t, "capabilities.json", "run recreate capabilities first")
+    contents = _contents(t, inventory, caps_body, caps)
     security = _sweep(t.c, inventory)
     audit = app_audit.read(t.c, security["findings"])
     reasons = _reasons(security) + app_audit.reasons(audit)
@@ -626,7 +637,7 @@ def build_packet(t: task.Task) -> dict:
 
 def run(t: task.Task) -> dict:
     packet = build_packet(t)
-    write_valid(t.c / PACKET, packet, "app-triage")
+    authority.record(t, t.c / PACKET, valid(t.c / PACKET, packet, "app-triage"))
     t.manifest["gate1"] = packet["status"]
     task.set_phase(t, AWAITING if packet["status"] == AWAITING else "aborted-gate-1")
     return packet
