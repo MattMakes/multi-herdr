@@ -675,7 +675,7 @@ class CorrelationTest(CdpTestCase):
         self.assertEqual(sub.dropped, 1)
 
     def test_the_event_queue_counts_wire_bytes_not_characters(self):
-        big = '{"method": "Big", "params": {"pad": "' + "é" * 600_000 + '"}}'
+        big = '{"method": "Big", "params": {"pad": "' + chr(0xE9) * 600_000 + '"}}'
 
         def handler(peer, msg):
             for _ in range(3):
