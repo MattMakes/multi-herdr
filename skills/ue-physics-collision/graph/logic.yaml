@@ -1,0 +1,220 @@
+schema_version: 1
+skill: ue-physics-collision
+source_digest: "sha256:766c39e4bac4b2bc0431e9841591827b68e41e9659b2652898a6cbea72372078"
+kind: reference
+intent: >-
+  Reference for Unreal Engine 5.8 C++ collision and physics: collision
+  channels and profiles (config-only custom channels), line, sweep and overlap
+  queries with FCollisionQueryParams and FHitResult, hit and overlap delegates,
+  rigid bodies and forces, constraints, radial force and ragdolls, physical
+  materials, Chaos solver settings and async physics tick, and network physics
+  replication modes. Deep branches in references/trace-patterns.md cover 8
+  query patterns (hitscan, melee arc, interaction, ground check, explosion,
+  line of sight, capsule sweep, async sensor) and Blueprint wrappers. Deep
+  branches in references/collision-channel-setup.md cover ini channel and
+  profile declaration, renaming, engine profile tables and a debugging order.
+triggers:
+  - phrase: "collision channel or collision profile in Unreal C++"
+    when: "the task creates or changes channels, profiles or responses"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "LineTraceSingleByChannel, SweepSingleByChannel or OverlapMultiByObjectType"
+    when: "the task runs a world query in Unreal C++"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "OnComponentHit or OnComponentBeginOverlap"
+    when: "the task wires a hit or overlap delegate"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "my overlap never fires"
+    when: "an overlap or hit event stays silent at runtime"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "SetSimulatePhysics, AddRadialImpulse or ragdoll"
+    when: "the task simulates rigid bodies or ragdolls"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "custom trace channel such as ECC_GameTraceChannel1 in DefaultEngine.ini"
+    when: "a project needs a new channel or profile declared in config"
+    depth: 1
+    source: {file: SKILL.md, section: Collision Channels and Profiles}
+  - phrase: "async line trace that reads results next frame"
+    when: "many actors trace every tick and the cost must drop"
+    depth: 1
+    source: {file: SKILL.md, section: Trace Sweep and Overlap Queries}
+  - phrase: "physics constraint, hinge or breakable joint"
+    when: "the task joins two components with UPhysicsConstraintComponent"
+    depth: 1
+    source: {file: SKILL.md, section: Constraints Radial Force and Ragdolls}
+  - phrase: "physical material, friction or surface type"
+    when: "the task sets friction, restitution or reads the surface of a hit"
+    depth: 1
+    source: {file: SKILL.md, section: Physical Materials}
+  - phrase: "substepping, async physics tick or Chaos solver iterations"
+    when: "fast bodies tunnel or gameplay must run in lockstep with the solver"
+    depth: 1
+    source: {file: SKILL.md, section: Chaos Solver and Async Physics}
+  - phrase: "replicated physics, resimulation or predictive interpolation"
+    when: "a simulated actor must look right on clients"
+    depth: 1
+    source: {file: SKILL.md, section: Network Physics}
+  - phrase: "hitscan weapon trace"
+    when: "the task fires a single line trace from a weapon or muzzle"
+    depth: 1
+    source: {file: references/trace-patterns.md, section: "Pattern 1: Hitscan weapon"}
+  - phrase: "melee arc with a multi sphere sweep"
+    when: "the task detects hits along a melee swing"
+    depth: 2
+    source: {file: references/trace-patterns.md, section: "Pattern 2: Melee arc — multi sphere sweep"}
+  - phrase: "interaction trace from the camera"
+    when: "the player looks at an object to interact with it"
+    depth: 2
+    source: {file: references/trace-patterns.md, section: "Pattern 3: Interaction trace from the camera"}
+  - phrase: "explosion damage with line-of-sight check"
+    when: "an area effect must skip targets behind cover"
+    depth: 2
+    source: {file: references/trace-patterns.md, section: "Pattern 5: Explosion — sphere overlap with line-of-sight"}
+  - phrase: "capsule sweep before moving an actor"
+    when: "the task tests a move for blocking geometry before it happens"
+    depth: 2
+    source: {file: references/trace-patterns.md, section: "Pattern 7: Capsule sweep before moving"}
+  - phrase: "Blueprint-layer trace wrappers such as UKismetSystemLibrary"
+    when: "the task uses the Blueprint trace nodes from C++"
+    depth: 2
+    source: {file: references/trace-patterns.md, section: Blueprint-layer wrappers}
+  - phrase: "rename a collision channel without breaking assets"
+    when: "an existing channel changes its name in config"
+    depth: 2
+    source: {file: references/collision-channel-setup.md, section: Renaming}
+  - phrase: "collision is not behaving, check in order"
+    when: "a trace, overlap or hit gives an unexpected result and the cause is unknown"
+    depth: 2
+    source: {file: references/collision-channel-setup.md, section: "When collision is not behaving, check in this order"}
+skill_links:
+  - type: depends_on
+    target: ue-actor-component-architecture
+    reason: "component creation, attachment and registration come before the collision setup on shape and mesh components."
+  - type: composes_with
+    target: ue-character-movement
+    reason: "ue-character-movement owns capsule floor checks and step-up logic that use the sweeps described here."
+  - type: composes_with
+    target: ue-networking-replication
+    when: ["a physics result must be sent to clients"]
+    reason: "ue-networking-replication owns replication conditions and RPCs; this skill picks only the physics replication mode."
+  - type: composes_with
+    target: ue-ai-navigation
+    when: ["an AI perception trace or navmesh query is needed"]
+    reason: "ue-ai-navigation owns perception traces and navmesh queries."
+  - type: composes_with
+    target: ue-procedural-generation
+    when: ["collision is set on runtime-generated meshes"]
+    reason: "ue-procedural-generation owns the mesh generation; this skill gives the collision setup."
+  - type: composes_with
+    target: ue-testing-debugging
+    when: ["a collision bug needs a debug draw or an automated test"]
+    reason: "ue-testing-debugging gives the debug and test tools for a query or event that misbehaves."
+  - type: similar_to
+    target: ue-mover
+    reason: "ue-mover does movement with its own collision queries; pick it for new character movement, this skill for the query and body APIs."
+  - type: composes_with
+    target: ue-module-build-system
+    when: ["PhysicsCore or Chaos must be added to Build.cs"]
+    reason: "ue-module-build-system owns Build.cs dependency edits."
+topics:
+  - id: channels-and-profiles
+    title: "Collision channels and profiles"
+    triggers: ["ECC_GameTraceChannel1", "SetCollisionProfileName", "bTraceType", "+Profiles="]
+    summary: "Each component has 1 object channel; trace channels pick a response; a profile overwrites manual responses so apply it first; custom channels and profiles are config-only."
+    source: {file: SKILL.md, section: Collision Channels and Profiles}
+  - id: queries
+    title: "Trace, sweep and overlap queries"
+    triggers: ["LineTraceSingleByChannel", "SweepSingleByChannel", "OverlapMultiByObjectType", "FCollisionQueryParams", "AsyncLineTraceByChannel"]
+    summary: "UWorld queries come as ByChannel, ByObjectType and ByProfile in Test, Single and Multi form; set ignored actors and bReturnPhysicalMaterial in the params; async traces read next frame."
+    source: {file: SKILL.md, section: Trace Sweep and Overlap Queries}
+  - id: hit-result
+    title: "FHitResult"
+    triggers: ["FHitResult", "ImpactPoint", "bStartPenetrating", "Hit.GetActor"]
+    summary: "Read the actor with GetActor, not a member; Location is the swept origin and ImpactPoint the surface contact; only the last hit of a Multi query can block."
+    source: {file: SKILL.md, section: FHitResult}
+  - id: collision-events
+    title: "Collision events"
+    triggers: ["OnComponentHit", "OnComponentBeginOverlap", "AddDynamic", "SetNotifyRigidBodyCollision"]
+    summary: "Handlers are UFUNCTION in the header with the exact delegate signature; overlaps need generate-overlap-events on both components; simulated hits need SetNotifyRigidBodyCollision."
+    source: {file: SKILL.md, section: Collision Events}
+  - id: bodies-and-forces
+    title: "Physics bodies and forces"
+    triggers: ["SetSimulatePhysics", "AddImpulse", "AddForce", "SetUseCCD", "ECollisionTraceFlag"]
+    summary: "Use AddForce and AddImpulse, not velocity setters; CCD stops fast bodies tunnelling; complex-as-simple bodies cannot simulate."
+    source: {file: SKILL.md, section: Physics Bodies and Forces}
+  - id: constraints-ragdolls
+    title: "Constraints, radial force and ragdolls"
+    triggers: ["UPhysicsConstraintComponent", "URadialForceComponent", "SetAllBodiesSimulatePhysics", "SetPhysicsBlendWeight"]
+    summary: "Joints are limit combinations on FConstraintInstance; URadialForceComponent gives a one-shot explosion; ragdolls run through the Physics Asset with the Ragdoll profile."
+    source: {file: SKILL.md, section: Constraints Radial Force and Ragdolls}
+  - id: physical-materials
+    title: "Physical materials"
+    triggers: ["UPhysicalMaterial", "Restitution", "SetPhysMaterialOverride", "EPhysicalSurface"]
+    summary: "Friction, restitution and density live on UPhysicalMaterial; read the surface from a hit with DetermineSurfaceType after setting bReturnPhysicalMaterial."
+    source: {file: SKILL.md, section: Physical Materials}
+  - id: chaos-async
+    title: "Chaos solver and async physics"
+    triggers: ["bSubstepping", "bTickPhysicsAsync", "AsyncPhysicsTickActor", "p.Chaos.DebugDraw.Enabled"]
+    summary: "Chaos is the only backend; tune substepping and solver iterations in UPhysicsSettings; code that must run in lockstep uses the async physics tick."
+    source: {file: SKILL.md, section: Chaos Solver and Async Physics}
+  - id: network-physics
+    title: "Network physics"
+    triggers: ["SetPhysicsReplicationMode", "PredictiveInterpolation", "Resimulation", "UNetworkPhysicsComponent"]
+    summary: "Physics runs on the server; pick Default, PredictiveInterpolation or Resimulation per actor; Resimulation needs Physics Prediction enabled in project settings."
+    source: {file: SKILL.md, section: Network Physics}
+  - id: module-dependencies
+    title: "Module dependencies"
+    triggers: ["PhysicsCore Build.cs", "Chaos module"]
+    summary: "Most code needs only Engine and PhysicsCore; add Chaos only for Chaos types and GeometryCollectionEngine for destruction."
+    source: {file: SKILL.md, section: Module Dependencies}
+  - id: deprecated-apis
+    title: "Deprecated APIs"
+    triggers: ["Hit.Actor", "bGenerateOverlapEvents", "GetIgnoredActors", "PhysX"]
+    summary: "Table of 12 forms not to emit in 5.8 with the replacement: Hit.Actor, the public overlap flag, ignored-actor getters, query filter types and PhysX types."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["UFUNCTION in cpp", "overlap on one side only", "profile after responses", "bTraceComplex"]
+    summary: "9 mistakes including UFUNCTION in the .cpp, one-sided overlap flags, profile order, mixed channel families and velocity setters as movement."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: channel-setup-ini
+    title: "Channel and profile ini setup"
+    triggers: ["DefaultEngine.ini channels", "EditProfiles", "channel rename", "engine profile table"]
+    summary: "Full channel table, ini declaration of channels and profiles, patching engine profiles, renaming, the ECollisionEnabled modes and physics settings."
+    source: {file: references/collision-channel-setup.md, section: DefaultEngine.ini}
+  - id: collision-debug-order
+    title: "Collision debugging order"
+    triggers: ["collision not behaving", "overlap never fires checklist"]
+    summary: "An ordered checklist of what to inspect when collision gives an unexpected result."
+    source: {file: references/collision-channel-setup.md, section: "When collision is not behaving, check in this order"}
+  - id: trace-patterns
+    title: "Query patterns"
+    triggers: ["hitscan", "melee sweep", "ground check", "explosion line of sight", "async sensor"]
+    summary: "8 worked patterns with header and source: hitscan, melee arc, camera interaction, ground check, explosion, line of sight, capsule sweep and async sensor."
+    source: {file: references/trace-patterns.md, section: "Pattern 1: Hitscan weapon"}
+  - id: query-choice-and-cost
+    title: "Choosing a query and its cost"
+    triggers: ["which query to use", "trace performance", "FCollisionShape quick reference"]
+    summary: "Quick references for query params and shapes, the Blueprint wrappers, a table to choose a query and performance guidance."
+    source: {file: references/trace-patterns.md, section: Choosing a query}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits constraints and joints, physical materials, Chaos solver settings, async physics tick and network physics replication modes, which SKILL.md covers in full sections."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the 8 query patterns in references/trace-patterns.md or the ini declaration and renaming steps in references/collision-channel-setup.md."
+    target: references/trace-patterns.md
+  - code: other
+    severity: low
+    detail: "The routing table in the Context section has no row for Module Dependencies, Deprecated, or Common Mistakes, so a reader scanning the table cannot find them."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The skill reads .agents/ue-project-context.md but does not link the ue-project-context skill that creates that file, and its Related Skills list omits ue-project-context and ue-module-build-system."
+    target: ue-project-context
