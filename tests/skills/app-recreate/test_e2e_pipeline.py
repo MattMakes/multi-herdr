@@ -201,7 +201,13 @@ class PipelineCase(RecreateTestCase):
         files = sorted(p.relative_to(self.k).as_posix() for p in root.rglob("*") if p.is_file())
         return files + [f"out/{rel}" for rel in SCAFFOLD]
 
+    def bind_scaffold(self, *extra: str) -> None:
+        rows = [file_row(self.k, f"out/{rel}") for rel in (*SCAFFOLD, *extra)]
+        self.bind(self.c / "units" / SCAFFOLD_UNIT / "verify.json",
+                  verify_record(self.c.name, SCAFFOLD_UNIT, "passed", rows))
+
     def record_gate2(self, status: dict[str, str] | None = None) -> None:
+        self.bind_scaffold()
         for cap in CLEAN_CODE:
             self.bind_record(cap, (status or {}).get(cap, "passed"), self.unit_paths(cap))
 
@@ -510,6 +516,12 @@ class TestIntegrity(PipelineCase):
         self.assert_refused(self.export(), 2, "C/graph.json changed after the GATE 1 decision")
         self.assertFalse(self.dest.exists())
 
+    def test_export_graph_check_refuses_a_graph_of_another_list(self) -> None:
+        self.ready()
+        self.change_graph(lambda g: g.update(capability_list_sha256="0" * 64))
+        with self.assertRaisesRegex(export.IntegrityFailure, "capability_list_sha256"):
+            export.graph_deps(state.load(str(self.c)))
+
     def test_dependencies_come_from_the_graph(self) -> None:
         self.select(lambda g: [n.update(depends_on=[]) for n in g["units"]["nodes"]])
         cart, receipts = self.unit("cart"), self.unit("receipts")
@@ -531,6 +543,7 @@ class TestIntegrity(PipelineCase):
         self.hand_off()
         self.build_units()
         write_files(self.k / "out", {"static/brand.png": LOGO})
+        self.bind_scaffold("static/brand.png")
         for unit in CLEAN_CODE:
             self.bind_record(unit, "passed", self.unit_paths(unit) + ["out/static/brand.png"])
         self.assert_refused(self.export(), 5, "static/brand.png")

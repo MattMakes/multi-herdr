@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from base import RecreateTestCase, bind, git, git_repo, write_files
-from test_e2e_pipeline import committed, file_row, verify_record
+from test_e2e_pipeline import ROW_FIELDS, SCAFFOLD_UNIT, committed, file_row, verify_record
 
 from intakelib.recreate import export, state
 
@@ -144,6 +144,8 @@ class IncrementalCase(RecreateTestCase):
         files = {**CODE, **(code or {})}
         scaffold = SCAFFOLD if scaffold is None else scaffold
         write_files(k / "out", scaffold)
+        bind(c, c / "units" / SCAFFOLD_UNIT / "verify.json",
+             verify_record(c.name, SCAFFOLD_UNIT, "passed", [file_row(k, f"out/{rel}") for rel in scaffold]))
         for cap in caps:
             unit = self.unit(cap)
             write_files(k / "units" / unit / "out", files[cap])
@@ -341,6 +343,15 @@ class TestDestinationPaths(IncrementalCase):
         self.assertEqual(committed(self.dest)[MONEY][0], "100644")
         self.assertTrue((self.dest / RUN).stat().st_mode & 0o100)
         self.assertEqual(read(self.dest / RECORD)["files"][RUN]["mode"], "100755")
+
+    @unittest.skipUnless("mode" in ROW_FIELDS, "the GATE 2 record has no mode field yet")
+    def test_mode_change_after_gate2_refuses(self) -> None:
+        c = self.build(FIRST, {"cart": {**CODE["cart"], RUN: "#!/bin/sh\necho run\n"}})
+        (c.parent.parent / "clean" / c.name / "units" / self.unit("cart") / "out" / RUN).chmod(0o755)
+        r = self.cli(c, "export")
+        self.assertEqual(r.returncode, 5, r.stderr + r.stdout)
+        self.assertIn("mode", r.stderr)
+        self.assertFalse(self.dest.exists())
 
     def test_write_replaces_a_hard_linked_file_and_keeps_the_other_name(self) -> None:
         self.first()
