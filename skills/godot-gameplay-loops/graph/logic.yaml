@@ -42,11 +42,11 @@ triggers:
   - phrase: "pickup counted twice or lost on queue_free"
     when: "a trigger fires again or an effect is lost when a node is freed"
     depth: 1
-    source: {file: SKILL.md, section: Rules every loop follow}
+    source: {file: SKILL.md, section: Rules every loop follows}
   - phrase: "which clock to use for race time or offline progress"
     when: "the loop needs monotonic time, wall-clock time or a frame-exact count"
     depth: 1
-    source: {file: SKILL.md, section: Rules every loop follow}
+    source: {file: SKILL.md, section: Rules every loop follows}
   - phrase: "compass or radar to the nearest remaining pickup"
     when: "a guide must point at the nearest item that is not yet found"
     depth: 2
