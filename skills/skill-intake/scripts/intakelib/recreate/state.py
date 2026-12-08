@@ -39,8 +39,25 @@ def base_for(given: str | None) -> Path:
     return task.resolve(given)
 
 
+def _plain_folder(folder: Path) -> None:
+    if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
+        raise TaskError(f"refused: {folder} is not a plain folder")
+
+
+def confined_parent(root: Path) -> Path:
+    parent = root.parent
+    base = parent.parent
+    _plain_folder(base)
+    base.mkdir(parents=True, exist_ok=True)
+    _plain_folder(parent)
+    parent.mkdir(mode=0o700, exist_ok=True)
+    if parent.resolve() != base.resolve() / parent.name:
+        raise TaskError(f"refused: {parent} resolves outside the state base {base}")
+    return parent
+
+
 def _make_side(root: Path, subdirs: tuple[str, ...]) -> None:
-    root.parent.mkdir(parents=True, exist_ok=True)
+    confined_parent(root)
     root.mkdir(mode=0o700)
     os.chmod(root, 0o700)
     for sub in subdirs:
@@ -56,9 +73,8 @@ def operator_root(t: Task) -> Path:
 
 
 def private_root(root: Path) -> Path:
-    if root.is_symlink() or (root.exists() and not root.is_dir()):
-        raise TaskError(f"refused: {root} is not a plain folder")
-    root.parent.mkdir(parents=True, exist_ok=True)
+    _plain_folder(root)
+    confined_parent(root)
     root.mkdir(mode=0o700, exist_ok=True)
     os.chmod(root, 0o700)
     return root

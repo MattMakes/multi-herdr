@@ -5,10 +5,12 @@ import json
 import os
 import shutil
 import stat
+import subprocess
 import tarfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 from base import APP_SKILL, SKILLS, RecreateTestCase, git_repo, write_files
 
@@ -303,6 +305,209 @@ class AcquireToCapabilitiesTest(RecreateTestCase):
                 info = tarfile.TarInfo(name)
                 info.size = len(data)
                 tf.addfile(info, io.BytesIO(data))
+
+
+def inventory(out: dict) -> dict:
+    return json.loads((Path(out["task_dir"]) / "inventory.json").read_text(encoding="utf-8"))
+
+
+def refusal(r) -> dict:
+    return json.loads(r.stdout)
+
+
+def quarantine_files(c: Path) -> list[Path]:
+    return [p for p in (c / "quarantine").rglob("*") if p.is_file()]
+
+
+class RecordedPopen:
+    def __init__(self) -> None:
+        self.real = subprocess.Popen
+        self.calls: list[list[str]] = []
+
+    def __call__(self, args, *rest, **kwargs):
+        self.calls.append([str(a) for a in args])
+        return self.real(args, *rest, **kwargs)
+
+    def git_actions(self) -> list[str]:
+        out = []
+        for call in self.calls:
+            words = [w for w in call[1:] if not w.startswith("-") and "=" not in w]
+            out.append(words[0] if words else "")
+        return out
+
+
+class GitAcquisitionTest(RecreateTestCase):
+    def test_git_checkout_runs_no_filter_of_the_operator_config(self):
+        marker = self.tmp / "filter-ran"
+        probe = self.tmp / "probe.sh"
+        probe.write_text(f"#!/bin/sh\ntouch '{marker}'\nexec cat\n", encoding="utf-8")
+        probe.chmod(0o755)
+        (self.home / ".gitconfig").write_text(
+            f"[filter \"probe\"]\n\tsmudge = {probe}\n\trequired = false\n", encoding="utf-8")
+        repo = self.tmp / "filtered"
+        git_repo(repo, {".gitattributes": "*.py filter=probe\n", "main.py": "print(1)\n"})
+        out = self.ok("acquire", repo.as_uri())
+        self.assertFalse(marker.exists())
+        q = Path(out["task_dir"]) / "quarantine" / "src"
+        self.assertEqual((q / "main.py").read_text(encoding="utf-8"), "print(1)\n")
+
+    def test_git_admits_tree_entries_before_any_blob_is_written(self):
+        from intakelib.acquire import Caps, Refused
+        from intakelib.recreate import acquire_app
+
+        repo = self.tmp / "big"
+        git_repo(repo, {"main.py": "print(1)\n", "big.bin": os.urandom(256 * 1024)})
+        src = acquire_app.parse(repo.as_uri(), None)
+        recorder = RecordedPopen()
+        q = self.tmp / "q"
+        q.mkdir()
+        with mock.patch("subprocess.Popen", recorder):
+            with self.assertRaises(Refused) as caught:
+                acquire_app.fetch(src, q, Caps(total_bytes=10 ** 7, files=100, file_bytes=64 * 1024, depth=8))
+        self.assertEqual(caught.exception.rule, "ACQ-04")
+        self.assertNotIn("checkout", recorder.git_actions())
+        clones = [c for c in recorder.calls if "clone" in c]
+        self.assertTrue(clones)
+        self.assertTrue(all("--no-checkout" in c for c in clones), clones)
+        self.assertNotIn("cat-file", recorder.git_actions())
+        self.assertFalse((q / "src").exists())
+
+    def test_git_transfer_over_the_total_cap_is_refused(self):
+        repo = self.tmp / "heavy"
+        git_repo(repo, {"main.py": "print(1)\n", "blob.bin": os.urandom(2 * 1024 * 1024)})
+        r = self.run_recreate("acquire", repo.as_uri(), "--max-total-bytes", str(512 * 1024))
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertEqual(refusal(r)["refused"], "ACQ-04")
+        self.assertIn("git transfer", r.stderr)
+        self.assertEqual(quarantine_files(Path(refusal(r)["task_dir"])), [])
+
+    def test_git_symlink_is_skipped_like_a_local_symlink(self):
+        repo = self.tmp / "linked"
+        git_repo(repo, {"main.py": "print(1)\n"})
+        os.symlink("main.py", repo / "alias.py")
+        from base import git
+        git(repo, "add", "alias.py")
+        git(repo, "commit", "--quiet", "--message", "alias")
+        via_git = inventory(self.ok("acquire", repo.as_uri()))
+        self.assertEqual([f["path"] for f in via_git["files"]], ["main.py"])
+        self.assertEqual(via_git["coverage"]["skipped"], [{"rule": "ACQ-02", "path": "alias.py"}])
+        via_folder = inventory(self.ok("acquire", str(repo)))
+        self.assertEqual(via_git["tree_sha256"], via_folder["tree_sha256"])
+
+
+class ArchiveBoundsTest(RecreateTestCase):
+    def test_tar_extended_metadata_counts_against_the_total_cap(self):
+        archive = self.tmp / "pax.tar"
+        with tarfile.open(archive, "w", format=tarfile.PAX_FORMAT) as tf:
+            info = tarfile.TarInfo("main.py")
+            data = b"print(1)\n"
+            info.size = len(data)
+            info.pax_headers = {"comment": "x" * (2 * 1024 * 1024)}
+            tf.addfile(info, io.BytesIO(data))
+        r = self.run_recreate("acquire", str(archive), "--max-total-bytes", str(1024 * 1024))
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertIn(refusal(r)["refused"], ("ACQ-01", "ACQ-04"))
+        self.assertEqual(quarantine_files(Path(refusal(r)["task_dir"])), [])
+
+    def test_tar_directory_entries_count_against_the_entry_cap(self):
+        archive = self.tmp / "dirs.tar"
+        with tarfile.open(archive, "w") as tf:
+            for i in range(20):
+                info = tarfile.TarInfo(f"d{i}")
+                info.type = tarfile.DIRTYPE
+                tf.addfile(info)
+        r = self.run_recreate("acquire", str(archive), "--max-files", "10")
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertEqual(refusal(r)["refused"], "ACQ-04")
+
+    def test_zip_directory_entries_count_against_the_entry_cap(self):
+        archive = self.tmp / "dirs.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            for i in range(20):
+                zf.writestr(f"d{i}/", "")
+        r = self.run_recreate("acquire", str(archive), "--max-files", "10")
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertEqual(refusal(r)["refused"], "ACQ-04")
+
+    def test_an_encrypted_zip_entry_is_refused(self):
+        archive = self.tmp / "locked.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr("main.py", "print(1)\n")
+        raw = bytearray(archive.read_bytes())
+        raw[6] |= 1
+        central = raw.rfind(b"PK\x01\x02")
+        raw[central + 8] |= 1
+        archive.write_bytes(bytes(raw))
+        r = self.run_recreate("acquire", str(archive))
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertEqual(refusal(r)["refused"], "ACQ-01")
+
+    def test_archives_keep_empty_folders_like_a_local_folder(self):
+        folder = write_files(self.tmp / "app", {"main.py": "print(1)\n"})
+        (folder / "data").mkdir()
+        tar_path, zip_path = self.tmp / "app.tar", self.tmp / "app.zip"
+        with tarfile.open(tar_path, "w") as tf:
+            tf.add(folder / "data", arcname="data")
+            tf.add(folder / "main.py", arcname="main.py")
+        with zipfile.ZipFile(zip_path, "w") as zf:
+            zf.writestr("data/", "")
+            zf.writestr("main.py", "print(1)\n")
+        digests = {inventory(self.ok("acquire", str(p)))["tree_sha256"] for p in (folder, tar_path, zip_path)}
+        self.assertEqual(len(digests), 1)
+
+
+class LocalAcquisitionTest(RecreateTestCase):
+    def test_growth_after_stat_cannot_pass_the_total_cap(self):
+        from intakelib.acquire import Caps, Refused
+        from intakelib.recreate import acquire_app
+
+        folder = write_files(self.tmp / "grow", {"a.py": "x" * 4000, "b.py": "y" * 4000})
+        real = os.lstat
+
+        def small(path, *rest, **kwargs):
+            st = real(path, *rest, **kwargs)
+            if str(path).endswith(".py"):
+                return os.stat_result((st.st_mode, st.st_ino, st.st_dev, st.st_nlink, st.st_uid, st.st_gid, 10,
+                                       st.st_atime, st.st_mtime, st.st_ctime))
+            return st
+
+        q = self.tmp / "q"
+        q.mkdir()
+        src = acquire_app.parse(str(folder), None)
+        with mock.patch("os.lstat", small):
+            with self.assertRaises(Refused) as caught:
+                acquire_app.fetch(src, q, Caps(total_bytes=5000, files=10, file_bytes=10_000, depth=8))
+        self.assertEqual(caught.exception.rule, "ACQ-04")
+
+    def test_a_bad_asset_name_leaves_no_artifact_and_no_source(self):
+        folder = write_files(self.tmp / "app", {"main.py": "print(1)\n", "img\nname.png": PNG})
+        r = self.run_recreate("acquire", str(folder))
+        self.assertEqual(r.returncode, 1, r.stderr)
+        c = self.state / "app-recreate" / "contaminated"
+        task_dir = next(c.iterdir())
+        self.assertFalse((task_dir / "inventory.json").exists())
+        self.assertFalse((task_dir / "asset-manifest.json").exists())
+        self.assertEqual(quarantine_files(task_dir), [])
+        self.assertEqual(json.loads((task_dir / "task.json").read_text())["phase"], "failed")
+
+    def test_a_truncated_image_header_records_no_dimensions(self):
+        folder = write_files(self.tmp / "app", {"main.py": "print(1)\n", "a.gif": b"GIF89a",
+                                                "b.png": PNG[:16] + bytes(8)})
+        c = Path(self.ok("acquire", str(folder))["task_dir"])
+        assets = {a["path"]: a for a in json.loads((c / "asset-manifest.json").read_text())["assets"]}
+        self.assertEqual(assets["a.gif"]["constraints"], {"format": "gif"})
+        self.assertEqual(assets["b.png"]["constraints"], {"format": "png"})
+
+    def test_a_linked_side_folder_of_the_base_is_refused(self):
+        base = self.tmp / "base"
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        base.mkdir()
+        os.symlink(outside, base / "clean")
+        folder = write_files(self.tmp / "app", {"main.py": "print(1)\n"})
+        r = self.run_recreate("acquire", str(folder), "--base", str(base))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertEqual(list(outside.iterdir()), [])
 
 
 if __name__ == "__main__":

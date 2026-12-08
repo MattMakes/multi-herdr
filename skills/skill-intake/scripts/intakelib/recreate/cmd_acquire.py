@@ -71,19 +71,30 @@ def _inventory(t: task.Task, source: dict, scan: dict, read_cap: int) -> dict:
     }
 
 
-def _write_assets(t: task.Task, files: list[dict]) -> None:
-    assets = {"task_id": t.id, "assets": acquire_app.asset_manifest(_quarantine(t), files)}
-    path = t.c / "asset-manifest.json"
-    authority.record(t, path, state.validate(path, assets, "asset-manifest"))
+ARTIFACTS = ("inventory.json", "asset-manifest.json", "fingerprints.json")
+STAGE_ERRORS = (state.SchemaFailure, UnicodeError, OSError, ValueError)
 
 
-def _write_artifacts(t: task.Task, source: dict, skipped, read_cap: int) -> dict:
+def _staged(t: task.Task, source: dict, skipped, read_cap: int) -> dict[str, bytes]:
     scan = acquire_app.scan_tree(_quarantine(t), skipped, read_cap)
     inventory = _inventory(t, source, scan, read_cap)
-    authority.record(t, t.c / "inventory.json", state.validate(t.c / "inventory.json", inventory, "app-inventory"))
-    _write_assets(t, scan["files"])
-    authority.record(t, t.c / "fingerprints.json", scan["fingerprints"])
-    return inventory
+    assets = {"task_id": t.id, "assets": acquire_app.asset_manifest(_quarantine(t), scan["files"])}
+    docs = {"inventory.json": state.validate(t.c / "inventory.json", inventory, "app-inventory"),
+            "asset-manifest.json": state.validate(t.c / "asset-manifest.json", assets, "asset-manifest"),
+            "fingerprints.json": scan["fingerprints"]}
+    return {name: (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8") for name, doc in docs.items()}
+
+
+def _publish(t: task.Task, staged: dict[str, bytes]) -> dict:
+    for name in ARTIFACTS:
+        authority.record(t, t.c / name, staged[name])
+    return json.loads(staged["inventory.json"])
+
+
+def _discard(t: task.Task) -> None:
+    acquire.clear(t.c / "quarantine")
+    for name in ARTIFACTS:
+        authority.record(t, t.c / name, None)
 
 
 def _summary(inv: dict) -> str:
@@ -127,23 +138,25 @@ def _write_skipped(t: task.Task, skipped) -> None:
 
 
 def _record(t: task.Task, source: dict, skipped, read_cap: int) -> dict:
-    _write_skipped(t, skipped)
-    inventory = _write_artifacts(t, source, skipped, read_cap)
+    staged = _staged(t, source, skipped, read_cap)
     acquire.make_read_only(_quarantine(t))
+    _write_skipped(t, skipped)
+    inventory = _publish(t, staged)
     task.set_phase(t, "acquired")
     return inventory
 
 
-def _internal_error(t: task.Task, e: state.SchemaFailure) -> int:
+def _internal_error(t: task.Task, e: Exception) -> int:
+    _discard(t)
     task.set_phase(t, "failed")
-    print(f"recreate acquire: internal error: {e}", file=sys.stderr)
+    print(f"recreate acquire: failed, no artifact written: {evidence.escape(str(e))}", file=sys.stderr)
     return 1
 
 
 def _complete(t: task.Task, source: dict, skipped, read_cap: int) -> int:
     try:
         inventory = _record(t, source, skipped, read_cap)
-    except state.SchemaFailure as e:
+    except STAGE_ERRORS as e:
         return _internal_error(t, e)
     print(_summary(inventory), file=sys.stderr)
     print(json.dumps({"task_dir": str(t.c)}))

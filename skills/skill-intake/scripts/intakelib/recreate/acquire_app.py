@@ -1,13 +1,25 @@
 from __future__ import annotations
 
+import bz2
+import gzip
 import hashlib
+import io
+import lzma
 import os
 import re
 import shutil
+import stat
+import subprocess
 import tarfile
+import tempfile
+import time
+import zipfile
+import zlib
 from collections import Counter
+from contextlib import contextmanager
 from operator import itemgetter
 from pathlib import Path, PurePosixPath
+from typing import NamedTuple
 
 from .. import acquire, evidence, index, licensing, supply
 from ..acquire import BadSource, Caps, Refused, Skipped
@@ -99,7 +111,63 @@ def _git_source(text: str, ref: str | None) -> acquire.Source:
     return acquire.Source("git", scrub(text), url=text, ref=acquire._check_ref(ref) if ref else None)
 
 
-CLONE_ARGS = ("clone", "--depth", "1", "--no-recurse-submodules", "--single-branch", "--quiet")
+CLONE_ARGS = ("clone", "--no-checkout", "--depth", "1", "--no-recurse-submodules", "--single-branch", "--quiet")
+GIT_TIMEOUT = 600
+POLL_SECONDS = 0.2
+GIT_ISOLATION = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_ATTR_NOSYSTEM": "1"}
+LINK_TEXT_MAX = 4096
+CHUNK = 65536
+MODE_LINK, MODE_GITLINK, FILE_MODES = "120000", "160000", ("100644", "100755")
+
+
+class _Git:
+    def __init__(self, src: acquire.Source, work: Path) -> None:
+        self.cfg = acquire._git_config(src.url.startswith("file://"))
+        self.repo = work / "repo"
+        home = work / "home"
+        home.mkdir(parents=True)
+        self.env = {**acquire._git_env(), **GIT_ISOLATION, "HOME": str(home), "XDG_CONFIG_HOME": str(home)}
+
+    def argv(self, args: list[str]) -> list[str]:
+        return ["git", *self.cfg, *args]
+
+    def run(self, args: list[str]) -> bytes:
+        r = subprocess.run(self.argv(args), cwd=self.repo, env=self.env, stdin=subprocess.DEVNULL,
+                           capture_output=True, timeout=GIT_TIMEOUT)
+        if r.returncode != 0:
+            raise BadSource(scrub(f"git {args[0]} failed: {evidence.escape(os.fsdecode(r.stderr).strip())}"))
+        return r.stdout
+
+
+def _used_bytes(root: Path) -> int:
+    return sum(p.lstat().st_size for p in root.rglob("*")) if root.exists() else 0
+
+
+def _over(watch: Path, cap: int, deadline: float) -> bool:
+    return _used_bytes(watch) > cap or time.monotonic() > deadline
+
+
+def _wait_capped(proc: subprocess.Popen, watch: Path, cap: int) -> None:
+    deadline = time.monotonic() + GIT_TIMEOUT
+    while proc.poll() is None and not _over(watch, cap, deadline):
+        time.sleep(POLL_SECONDS)
+    stopped = proc.poll() is None
+    if stopped:
+        proc.kill()
+        proc.wait()
+    if stopped or _used_bytes(watch) > cap:
+        raise Refused("ACQ-04", f"git transfer over {cap} bytes or {GIT_TIMEOUT} seconds")
+
+
+def _transfer(git: _Git, args: list[str], cwd: Path | None, cap: int) -> None:
+    with tempfile.TemporaryFile() as err:
+        proc = subprocess.Popen(git.argv(args), cwd=cwd, env=git.env, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=err)
+        _wait_capped(proc, git.repo, cap)
+        if proc.returncode != 0:
+            err.seek(0)
+            detail = evidence.escape(os.fsdecode(err.read(CHUNK)).strip())
+            raise BadSource(scrub(f"git {args[0]} failed: {detail}"))
 
 
 def _commit_ref(ref: str | None) -> str | None:
@@ -110,32 +178,181 @@ def _branch_args(ref: str | None) -> list[str]:
     return ["--branch", ref] if ref and not _commit_ref(ref) else []
 
 
-def _pin(sha: str | None, cfg: list[str], dest: Path) -> None:
-    if sha is None:
-        return
-    acquire._git(["fetch", "--depth", "1", "--quiet", "origin", sha], cfg, cwd=dest)
-    acquire._git(["checkout", "--quiet", "--detach", sha], cfg, cwd=dest)
+def clone(src: acquire.Source, git: _Git, cap: int) -> str:
+    _transfer(git, [*CLONE_ARGS, *_branch_args(src.ref), "--", src.url, str(git.repo)], None, cap)
+    sha = _commit_ref(src.ref)
+    if sha:
+        _transfer(git, ["fetch", "--depth", "1", "--quiet", "origin", sha], git.repo, cap)
+    return git.run(["rev-parse", "--verify", f"{sha or 'HEAD'}^{{commit}}"]).decode("ascii").strip()
 
 
-def clone(src: acquire.Source, dest: Path) -> str:
-    cfg = acquire._git_config(src.url.startswith("file://"))
+class TreeEntry(NamedTuple):
+    mode: str
+    sha: str
+    size: int
+    path: str
+
+
+def _tree_entry(raw: bytes) -> TreeEntry:
+    head, _, name = raw.partition(b"\t")
+    mode, _kind, sha, size = head.decode("ascii").split()
+    return TreeEntry(mode, sha, int(size) if size.isdigit() else 0, os.fsdecode(name))
+
+
+def tree_entries(git: _Git, commit: str) -> list[TreeEntry]:
+    out = git.run(["ls-tree", "-r", "-l", "-z", "--full-tree", commit])
+    return [_tree_entry(raw) for raw in out.split(b"\0") if raw]
+
+
+def _safe_rel(rel: str) -> str:
+    parts = PurePosixPath(rel).parts
+    if not parts or rel.startswith("/") or ".." in parts or ".git" in parts:
+        raise Refused("ACQ-01", "an unsafe path in the git tree", rel)
+    return rel
+
+
+def admit_tree(entries: list[TreeEntry], caps: Caps) -> list[TreeEntry]:
+    budget = acquire._Budget(caps)
+    for e in entries:
+        _safe_rel(e.path)
+        if e.mode in FILE_MODES:
+            budget.file(e.path, e.size)
+        elif e.mode in (MODE_LINK, MODE_GITLINK):
+            budget.path(e.path)
+        else:
+            raise Refused("ACQ-01", f"an unknown git mode {e.mode}", e.path)
+    return entries
+
+
+class _Blobs:
+    def __init__(self, git: _Git) -> None:
+        self.proc = subprocess.Popen(git.argv(["cat-file", "--batch"]), cwd=git.repo, env=git.env,
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+    def _open(self, e: TreeEntry, limit: int) -> int:
+        self.proc.stdin.write(f"{e.sha}\n".encode("ascii"))
+        self.proc.stdin.flush()
+        header = self.proc.stdout.readline().split()
+        if len(header) != 3 or header[1] != b"blob" or not header[2].isdigit():
+            raise Refused("ACQ-01", "a git object cannot be read", e.path)
+        size = int(header[2])
+        if size > limit:
+            raise Refused("ACQ-04", f"file over {limit} bytes", e.path)
+        return size
+
+    def copy(self, e: TreeEntry, limit: int, out) -> None:
+        left = self._open(e, limit)
+        while left:
+            chunk = self.proc.stdout.read(min(CHUNK, left))
+            if not chunk:
+                raise Refused("ACQ-01", "a git object ends early", e.path)
+            out.write(chunk)
+            left -= len(chunk)
+        self.proc.stdout.read(1)
+
+    def text(self, e: TreeEntry) -> str:
+        sink = io.BytesIO()
+        self.copy(e, LINK_TEXT_MAX, sink)
+        return os.fsdecode(sink.getvalue())
+
+    def close(self) -> None:
+        self.proc.stdin.close()
+        self.proc.kill()
+        self.proc.wait()
+
+
+def _write_blob(blobs: _Blobs, e: TreeEntry, q: Path, caps: Caps) -> None:
+    target = q / PurePosixPath(e.path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with open(target, "xb") as out:
+        blobs.copy(e, caps.file_bytes, out)
+    os.chmod(target, 0o644)
+
+
+def _place(blobs: _Blobs, e: TreeEntry, q: Path, caps: Caps, skipped: Skipped) -> None:
+    if e.mode == MODE_LINK:
+        skipped.items.append(("ACQ-02", e.path, blobs.text(e)))
+    elif e.mode == MODE_GITLINK:
+        (q / PurePosixPath(e.path)).mkdir(parents=True, exist_ok=True)
+    else:
+        _write_blob(blobs, e, q, caps)
+
+
+def materialize(git: _Git, entries: list[TreeEntry], q: Path, caps: Caps) -> Skipped:
+    skipped = Skipped()
+    blobs = _Blobs(git)
     try:
-        acquire._git([*CLONE_ARGS, *_branch_args(src.ref), "--", src.url, str(dest)], cfg)
-        _pin(_commit_ref(src.ref), cfg, dest)
-        return acquire._git(["rev-parse", "HEAD"], cfg, cwd=dest)
-    except BadSource as e:
-        raise BadSource(scrub(str(e))) from None
+        for e in entries:
+            _place(blobs, e, q, caps, skipped)
+    finally:
+        blobs.close()
+    return skipped
 
 
 def _fetch_git(src: acquire.Source, q: Path, staging: Path, caps: Caps) -> tuple[Skipped, str | None]:
-    commit = clone(src, staging)
+    git = _Git(src, staging)
+    commit = clone(src, git, caps.total_bytes)
+    entries = admit_tree(tree_entries(git, commit), caps)
     q.mkdir()
-    return acquire.copy_tree(staging, q, caps, skip_git=True), commit
+    return materialize(git, entries, q, caps), commit
+
+
+class _LocalCopy:
+    def __init__(self, dest: Path, caps: Caps) -> None:
+        self.dest, self.caps = dest, caps
+        self.budget = acquire._Budget(caps)
+        self.written = 0
+        self.skipped = Skipped()
+
+    def walk(self, d: Path, rel: PurePosixPath) -> None:
+        with os.scandir(d) as it:
+            names = sorted(e.name for e in it)
+        for name in names:
+            self.visit(d / name, rel / name)
+
+    def visit(self, path: Path, rel: PurePosixPath) -> None:
+        st = os.lstat(path)
+        if stat.S_ISLNK(st.st_mode):
+            self.skipped.items.append(("ACQ-02", rel.as_posix(), os.readlink(path)))
+        elif stat.S_ISDIR(st.st_mode):
+            self.folder(path, rel)
+        elif stat.S_ISREG(st.st_mode):
+            self.file(path, rel, st)
+        else:
+            self.skipped.items.append(("ACQ-03", rel.as_posix(), acquire._kind(st.st_mode)))
+
+    def folder(self, path: Path, rel: PurePosixPath) -> None:
+        if rel.name == ".git":
+            return
+        self.budget.path(rel.as_posix())
+        (self.dest / rel).mkdir()
+        self.walk(path, rel)
+
+    def file(self, path: Path, rel: PurePosixPath, st: os.stat_result) -> None:
+        self.budget.file(rel.as_posix(), st.st_size)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as fin:
+            _same_file(os.fstat(fin.fileno()), st, rel.as_posix())
+            limit = min(self.caps.file_bytes, self.caps.total_bytes - self.written)
+            with open(self.dest / rel, "xb") as fout:
+                self.written += acquire._stream(fin, fout, limit, rel.as_posix())
+        os.chmod(self.dest / rel, 0o644)
+
+
+def _same_file(opened: os.stat_result, seen: os.stat_result, rel: str) -> None:
+    if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (seen.st_dev, seen.st_ino):
+        raise Refused("ACQ-01", "a file changed during acquisition", rel)
+
+
+def copy_local(root: Path, dest: Path, caps: Caps) -> Skipped:
+    copier = _LocalCopy(dest, caps)
+    copier.walk(root, PurePosixPath())
+    return copier.skipped
 
 
 def _fetch_local(src: acquire.Source, q: Path, staging: Path, caps: Caps) -> tuple[Skipped, str | None]:
     q.mkdir()
-    return acquire.copy_tree(src.path, q, caps, skip_git=True), None
+    return copy_local(src.path, q, caps), None
 
 
 def _fetch_archive(src: acquire.Source, q: Path, staging: Path, caps: Caps) -> tuple[Skipped, str | None]:
@@ -162,19 +379,163 @@ def fetch(src: acquire.Source, quarantine: Path, caps: Caps) -> tuple[Skipped, s
         _remove_staging(staging)
 
 
+BLOCK = 512
+META_TYPES = frozenset((b"x", b"g", b"L", b"K"))
+DATA_TYPES = frozenset((b"0", b"\0", b"7", b"S"))
+META_MAX = 1024 * 1024
+ENTRY_OVERHEAD = 3 * BLOCK
+DECODERS = ((b"\x1f\x8b", gzip.GzipFile), (b"BZh", bz2.BZ2File), (b"\xfd7zXZ\x00", lzma.LZMAFile))
+ZIP_END, ZIP64_LOCATOR, ZIP64_END = b"PK\x05\x06", b"PK\x06\x07", b"PK\x06\x06"
+ZIP_TAIL = 65557
+
+
+def archive_allowance(caps: Caps) -> int:
+    return caps.total_bytes + caps.files * ENTRY_OVERHEAD + META_MAX
+
+
+def _check_input(archive: Path, caps: Caps) -> int:
+    size = archive.stat().st_size
+    if size > archive_allowance(caps):
+        raise Refused("ACQ-04", f"archive over {archive_allowance(caps)} bytes")
+    return size
+
+
 def extract_archive(archive: Path, dest: Path, caps: Caps) -> None:
+    _check_input(archive, caps)
     if archive.name.lower().endswith(".zip"):
-        acquire.extract(archive, dest, caps)
+        _extract_zip(archive, dest, caps)
     else:
         _extract_tar(archive, dest, caps)
 
 
+def _zip_tail(f) -> tuple[bytes, int]:
+    size = f.seek(0, os.SEEK_END)
+    start = max(0, size - ZIP_TAIL)
+    f.seek(start)
+    return f.read(), start
+
+
+def _zip64_entries(f, end_at: int) -> int:
+    f.seek(max(0, end_at - 20))
+    locator = f.read(20)
+    if not locator.startswith(ZIP64_LOCATOR):
+        raise Refused("ACQ-01", "not a readable zip archive (no zip64 locator)")
+    f.seek(int.from_bytes(locator[8:16], "little"))
+    record = f.read(56)
+    if not record.startswith(ZIP64_END):
+        raise Refused("ACQ-01", "not a readable zip archive (no zip64 end record)")
+    return int.from_bytes(record[32:40], "little")
+
+
+def zip_entry_count(archive: Path) -> int:
+    with open(archive, "rb") as f:
+        tail, start = _zip_tail(f)
+        at = tail.rfind(ZIP_END)
+        if at < 0 or len(tail) < at + 22:
+            raise Refused("ACQ-01", "not a readable zip archive (no end record)")
+        entries = int.from_bytes(tail[at + 10:at + 12], "little")
+        return _zip64_entries(f, start + at) if entries == 0xFFFF else entries
+
+
+def _check_zip_entries(zf: zipfile.ZipFile, caps: Caps) -> list[str]:
+    infos = zf.infolist()
+    if len(infos) > caps.files:
+        raise Refused("ACQ-04", f"more than {caps.files} entries")
+    locked = next((i.filename for i in infos if i.flag_bits & 1), None)
+    if locked is not None:
+        raise Refused("ACQ-01", "an encrypted entry", locked)
+    return [i.filename.replace("\\", "/").rstrip("/") for i in infos if i.is_dir()]
+
+
+def _extract_zip(archive: Path, dest: Path, caps: Caps) -> None:
+    if zip_entry_count(archive) > caps.files:
+        raise Refused("ACQ-04", f"more than {caps.files} entries")
+    try:
+        with zipfile.ZipFile(archive) as zf:
+            folders = _check_zip_entries(zf, caps)
+    except (zipfile.BadZipFile, OSError) as e:
+        raise Refused("ACQ-01", f"not a readable zip archive ({type(e).__name__})") from None
+    acquire.extract(archive, dest, caps)
+    for name in folders:
+        (dest / PurePosixPath(name)).mkdir(parents=True, exist_ok=True)
+
+
+class _Capped(io.RawIOBase):
+    def __init__(self, raw, limit: int) -> None:
+        self.raw, self.left, self.limit = raw, limit, limit
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer) -> int:
+        data = self.raw.read(len(buffer))
+        self.left -= len(data)
+        if self.left < 0:
+            raise Refused("ACQ-04", f"decoded archive over {self.limit} bytes")
+        buffer[:len(data)] = data
+        return len(data)
+
+
+@contextmanager
+def _decoded(archive: Path, caps: Caps):
+    with open(archive, "rb") as raw:
+        magic = raw.read(6)
+        raw.seek(0)
+        decoder = next((d for m, d in DECODERS if magic.startswith(m)), None)
+        stream = decoder(fileobj=raw) if decoder else raw
+        with stream:
+            yield io.BufferedReader(_Capped(stream, archive_allowance(caps)), CHUNK)
+
+
+def _header_size(field: bytes) -> int:
+    if field[0] & 0x80:
+        return int.from_bytes(field[1:], "big")
+    try:
+        return int(field.strip(b"\0 ") or b"0", 8)
+    except ValueError:
+        raise Refused("ACQ-01", "not a readable tar archive (bad size field)") from None
+
+
+def _skip(stream, count: int) -> None:
+    while count > 0:
+        chunk = stream.read(min(CHUNK, count))
+        if not chunk:
+            raise Refused("ACQ-01", "not a readable tar archive (it ends early)")
+        count -= len(chunk)
+
+
+class _HeaderCount:
+    def __init__(self, caps: Caps) -> None:
+        self.caps, self.entries = caps, 0
+
+    def charge(self, kind: bytes, size: int) -> int:
+        if kind in META_TYPES:
+            if size > META_MAX:
+                raise Refused("ACQ-04", f"a tar metadata entry over {META_MAX} bytes")
+            return size
+        self.entries += 1
+        if self.entries > self.caps.files:
+            raise Refused("ACQ-04", f"more than {self.caps.files} entries")
+        return size if kind in DATA_TYPES else 0
+
+
+def scan_tar_headers(stream, caps: Caps) -> None:
+    count = _HeaderCount(caps)
+    while True:
+        block = stream.read(BLOCK)
+        if len(block) < BLOCK or not block.strip(b"\0"):
+            return
+        data = count.charge(block[156:157], _header_size(block[124:136]))
+        _skip(stream, -(-data // BLOCK) * BLOCK)
+
+
 def _extract_tar(archive: Path, dest: Path, caps: Caps) -> None:
     try:
-        with tarfile.open(archive, "r:*") as tf:
-            for member in check_tar(tf, caps, archive.stat().st_size):
-                _extract_member(tf, member, dest, caps)
-    except (tarfile.TarError, EOFError, OSError) as e:
+        with _decoded(archive, caps) as stream:
+            scan_tar_headers(stream, caps)
+        with _decoded(archive, caps) as stream, tarfile.open(fileobj=stream, mode="r|") as tf:
+            _check_ratio(extract_tar(tf, dest, caps), archive.stat().st_size)
+    except (tarfile.TarError, EOFError, OSError, zlib.error, lzma.LZMAError) as e:
         raise Refused("ACQ-01", f"not a readable tar archive ({type(e).__name__})") from None
 
 
@@ -188,20 +549,13 @@ def _tar_name(member: tarfile.TarInfo) -> str:
     return "/".join(parts)
 
 
-def _admit_dir(name: str, budget) -> bool:
-    if name:
-        budget.path(name)
-    return False
-
-
-def _admit(member: tarfile.TarInfo, budget) -> bool:
+def _admit(member: tarfile.TarInfo, budget) -> str:
     name = _tar_name(member)
     if not (member.isreg() or member.isdir()):
         raise Refused("ACQ-01", "a link or special-file entry", member.name)
-    if member.isdir():
-        return _admit_dir(name, budget)
-    budget.file(name, member.size)
-    return True
+    if name:
+        budget.file(name, member.size if member.isreg() else 0)
+    return name
 
 
 def _check_ratio(total: int, archive_bytes: int) -> None:
@@ -209,15 +563,18 @@ def _check_ratio(total: int, archive_bytes: int) -> None:
         raise Refused("ACQ-01", f"compression ratio over {acquire.RATIO_LIMIT}:1")
 
 
-def check_tar(tf: tarfile.TarFile, caps: Caps, archive_bytes: int) -> list[tarfile.TarInfo]:
+def extract_tar(tf: tarfile.TarFile, dest: Path, caps: Caps) -> int:
     budget = acquire._Budget(caps)
-    files = [member for member in tf if _admit(member, budget)]
-    _check_ratio(budget.bytes, archive_bytes)
-    return files
+    for member in tf:
+        name = _admit(member, budget)
+        if member.isdir():
+            (dest / PurePosixPath(name)).mkdir(parents=True, exist_ok=True)
+        elif name:
+            _extract_member(tf, member, dest / PurePosixPath(name), caps)
+    return budget.bytes
 
 
-def _extract_member(tf: tarfile.TarFile, member: tarfile.TarInfo, dest: Path, caps: Caps) -> None:
-    target = dest / PurePosixPath(_tar_name(member))
+def _extract_member(tf: tarfile.TarFile, member: tarfile.TarInfo, target: Path, caps: Caps) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     fin = tf.extractfile(member)
     if fin is None:
@@ -577,14 +934,29 @@ def licence_report(root: Path, files: list[dict], read_cap: int) -> dict:
     return {"class": cls, "spdx": spdx, "flag": LICENCE_FLAGS[cls], "files": rows, "notices": notices}
 
 
+def _png_size(head: bytes) -> tuple[int, int] | None:
+    if len(head) < 24 or not head.startswith(b"\x89PNG\r\n\x1a\n") or head[12:16] != b"IHDR":
+        return None
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+
+
+def _gif_size(head: bytes) -> tuple[int, int] | None:
+    if len(head) < 10 or head[:6] not in (b"GIF87a", b"GIF89a"):
+        return None
+    return int.from_bytes(head[6:8], "little"), int.from_bytes(head[8:10], "little")
+
+
+IMAGE_READERS = {"png": _png_size, "gif": _gif_size}
+
+
 def _image_size(path: Path, fmt: str) -> dict:
     with open(path, "rb") as f:
         head = f.read(32)
-    if fmt == "png" and head.startswith(b"\x89PNG\r\n\x1a\n") and head[12:16] == b"IHDR":
-        return {"width": int.from_bytes(head[16:20], "big"), "height": int.from_bytes(head[20:24], "big")}
-    if fmt == "gif" and head[:6] in (b"GIF87a", b"GIF89a"):
-        return {"width": int.from_bytes(head[6:8], "little"), "height": int.from_bytes(head[8:10], "little")}
-    return {}
+    reader = IMAGE_READERS.get(fmt)
+    size = reader(head) if reader else None
+    if size is None or min(size) < 1:
+        return {}
+    return {"width": size[0], "height": size[1]}
 
 
 def _constraints(root: Path, item: dict, kind: str) -> dict:
