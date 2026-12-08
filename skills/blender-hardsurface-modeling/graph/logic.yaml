@@ -1,0 +1,245 @@
+schema_version: 1
+skill: blender-hardsurface-modeling
+source_digest: "sha256:ead5f6e64bb22a012fedb4abc7f44f739e4cd4b73155df2205b19290aa2ba36e"
+kind: procedure
+intent: >-
+  Model hard-surface props in Blender 5.2: pick the mid-poly, high-to-low or
+  subdivision workflow, block out at real scale, apply scale, add forms with
+  booleans and bevels, UV the base mesh, build a non-destructive modifier stack
+  with scripts/apply_stack.py, check shading and run blender-asset-qa. Deep
+  branches cover the boolean solver choice, bevel and Weighted Normal settings,
+  cylinder segment budgets, topology rules, edge attributes from Python and the
+  apply_stack presets (midpoly, subd, render) with its --triangulate and --apply flags.
+triggers:
+  - phrase: "hard-surface or prop modeling in Blender"
+    when: "the task models a weapon, vehicle, prop, architecture piece or mechanical part in Blender"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "non-destructive modifier stack with booleans and bevels"
+    when: "the task needs Mirror, Boolean, Bevel and Weighted Normal modifiers in a fixed order"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose mid-poly, high-to-low or subdivision workflow"
+    when: "the output target (game mesh, baked asset, render) decides the modeling workflow"
+    depth: 1
+    source: {file: SKILL.md, section: Pick the workflow first}
+  - phrase: "bevel looks blobby or flips"
+    when: "a bevel shows blobs or flipped faces, which points to unapplied scale or overlapping geometry"
+    depth: 1
+    source: {file: SKILL.md, section: Gotchas}
+  - phrase: "boolean returns nothing or garbage"
+    when: "a Boolean modifier output is empty or broken because the cutter is not closed or has inverted normals"
+    depth: 1
+    source: {file: SKILL.md, section: Gotchas}
+  - phrase: "Weighted Normal has no effect"
+    when: "shading gradients remain because faces are flat-shaded or an earlier modifier removed custom normals"
+    depth: 1
+    source: {file: SKILL.md, section: Gotchas}
+  - phrase: "Boolean solver choice: Exact, Manifold or Float"
+    when: "the task picks a Boolean solver or must handle many cutters or coplanar faces"
+    depth: 1
+    source: {file: SKILL.md, section: Stack rules}
+  - phrase: "cylinder segment count by on-screen size"
+    when: "the task sets segment counts for bolts, handles, barrels or hero close-ups"
+    depth: 1
+    source: {file: SKILL.md, section: Topology rules}
+  - phrase: "bevel weight, crease or sharp edge attribute from Python"
+    when: "a script must mark edges with bevel_weight_edge, crease_edge, sharp_edge or seams"
+    depth: 1
+    source: {file: SKILL.md, section: Edge/face attributes from Python (4.0+ names)}
+  - phrase: "Smooth by Angle replacing auto smooth"
+    when: "the task needs angle-based smoothing in Blender 4.1 or later"
+    depth: 1
+    source: {file: SKILL.md, section: Stack rules}
+  - phrase: "apply_stack preset subd or render"
+    when: "the stack must hold Subdivision with Smooth by Angle, or a 4-segment render bevel"
+    depth: 2
+    source: {file: scripts/apply_stack.py, section: Presets}
+  - phrase: "apply the stack on an export copy with --apply"
+    when: "the modifiers must be baked into the mesh and a failed modifier_apply must be detected"
+    depth: 2
+    source: {file: scripts/apply_stack.py, section: run}
+  - phrase: "triangulate keeping custom normals"
+    when: "the export or bake mesh needs a Triangulate modifier that keeps normals in sync"
+    depth: 2
+    source: {file: scripts/apply_stack.py, section: run}
+  - phrase: "run helper script from MCP or the blender CLI"
+    when: "a skill script must run through blender -b -P with arguments after --, or via import and run()"
+    depth: 2
+    source: {file: scripts/_bpyx.py, section: cli}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    reason: "SKILL.md says the execution model (how scripts run in Blender) is in blender-core."
+  - type: composes_with
+    target: blender-asset-qa
+    reason: "SKILL.md says to run blender-asset-qa after every modeling pass (step 6)."
+  - type: composes_with
+    target: blender-texture-baking
+    when: ["the workflow is high-to-low and the low mesh must be baked"]
+    reason: "the high-to-low workflow outputs _high and _low meshes that blender-texture-baking bakes."
+  - type: composes_with
+    target: blender-retopology-uv
+    when: ["the asset uses trim sheets"]
+    reason: "trim-sheet assets send UVs to trim strips, which blender-retopology-uv owns."
+  - type: composes_with
+    target: blender-pbr-materials
+    when: ["the asset uses tiling mid-poly materials"]
+    reason: "mid-poly materials tile, which blender-pbr-materials owns."
+  - type: composes_with
+    target: blender-geometry-nodes
+    when: ["the bevel must be procedural inside a node tree"]
+    reason: "the Mesh Bevel geometry node for procedural bevels is covered by blender-geometry-nodes."
+  - type: similar_to
+    target: blender-modeling
+    reason: "both model meshes in Blender; this skill is limited to hard-surface and prop work."
+scenes:
+  - id: choose-workflow
+    type: PREPARE
+    goal: "Pick the workflow that fits the output target."
+    entry_conditions: ["the asset type and target engine or render use are known"]
+    exit_conditions: ["1 workflow (mid-poly, high-to-low or subdivision) is chosen"]
+    steps:
+      - id: pick-workflow
+        when: "a hard-surface asset must be modeled"
+        do: "Choose mid-poly for game meshes seen up close, high-to-low for hero assets with tight tri budgets, or subdivision for renders and film."
+        check: "the notes name 1 workflow and its output"
+        source: {file: SKILL.md, section: Pick the workflow first}
+  - id: blockout
+    type: ACT
+    goal: "Build the base mesh at real scale with correct proportions."
+    entry_conditions: ["a workflow is chosen"]
+    exit_conditions: ["the silhouette matches the references and scale is applied"]
+    steps:
+      - id: block-out
+        when: "the workflow is chosen"
+        do: "Block out from primitives at real scale (ob.dimensions) and settle silhouette and proportions before detail; compare with references."
+        check: "ob.dimensions match the real size and the silhouette matches the references"
+        needs: [pick-workflow]
+        source: {file: SKILL.md, section: Procedure}
+      - id: apply-scale
+        when: "the blockout is done and before any bevel, boolean or solidify"
+        do: "Run transform_apply(scale=True) because modifier distances use object space."
+        check: "ob.scale is (1, 1, 1)"
+        needs: [block-out]
+        source: {file: SKILL.md, section: Procedure}
+      - id: add-forms
+        when: "scale is applied"
+        do: "Add primary, then secondary, then tertiary forms; use booleans for cuts and panels, then bevels; put small tertiary detail in normal maps, decals or high-poly floaters."
+        check: "cutters sit in a Cutters collection with display WIRE and hide_render=True, and no cutter face is coplanar with the surface"
+        needs: [apply-scale]
+        source: {file: SKILL.md, section: Stack rules}
+      - id: apply-topology-rules
+        when: "forms are added"
+        do: "Follow the topology rules: n-gons only on flat non-deforming faces, poles on flat areas, cylinder segments by on-screen size in multiples of 4 or 8, no long thin triangles on curved areas."
+        check: "no n-gon on a curved or deforming surface and no pole on a curvature peak"
+        needs: [add-forms]
+        source: {file: SKILL.md, section: Topology rules}
+  - id: uv-and-stack
+    type: ACT
+    goal: "UV the base mesh and build the non-destructive stack."
+    entry_conditions: ["the forms are complete"]
+    exit_conditions: ["the HS_ modifier stack exists in the order Mirror, Boolean, Bevel, Weighted Normal"]
+    steps:
+      - id: uv-base-mesh
+        when: "the workflow is mid-poly and forms are complete"
+        do: "UV the base mesh before bevels, because after bevels no edge is sharp enough to auto-seam."
+        check: "the base mesh has a UV map with seams placed"
+        needs: [apply-topology-rules]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Procedure}
+      - id: mark-edges
+        when: "bevel limit method WEIGHT or subdivision creases are used"
+        do: "Set bevel_weight_edge, crease_edge, sharp_edge attributes or seams on the chosen edges from Python."
+        check: "the attributes exist on the mesh with the chosen edges set"
+        needs: [apply-topology-rules]
+        optional: true
+        source: {file: SKILL.md, section: Edge/face attributes from Python (4.0+ names)}
+      - id: build-stack
+        when: "forms and UVs are done"
+        do: "Run scripts/apply_stack.py -- --objects Body --preset midpoly --cutters Cut1 Cut2 (preset subd or render for renders); keep the order Mirror, Booleans, Bevel, Weighted Normal."
+        check: "the script prints ok true and lists the HS_ modifiers in order"
+        needs: [uv-base-mesh]
+        source: {file: scripts/apply_stack.py, section: run}
+  - id: verify-shading
+    type: VERIFY
+    goal: "Confirm shading and run the asset QA."
+    entry_conditions: ["the stack exists"]
+    exit_conditions: ["shading is clean and blender-asset-qa passes"]
+    steps:
+      - id: check-shading
+        when: "the stack is built"
+        do: "Use smooth shading with Weighted Normal (keep sharp) and view with a matcap or look in solid shading."
+        check: "no gradients appear across flat faces"
+        needs: [build-stack]
+        source: {file: SKILL.md, section: Procedure}
+      - id: run-asset-qa
+        when: "shading is clean"
+        do: "Run blender-asset-qa after the modeling pass."
+        check: "blender-asset-qa reports no blocking issue"
+        needs: [check-shading]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Procedure}
+  - id: fix-stack-faults
+    type: RECOVER
+    goal: "Repair a faulty bevel, boolean or normal result."
+    entry_conditions: ["a bevel, boolean or shading check failed"]
+    exit_conditions: ["the symptom is gone and the check passes again"]
+    steps:
+      - id: fix-bevel
+        when: "a bevel looks blobby or flips"
+        do: "Apply or uniform the object scale, remove overlapping geometry and turn on use_clamp_overlap."
+        check: "the bevel shows no blobs or flips"
+        optional: true
+        source: {file: SKILL.md, section: Gotchas}
+      - id: fix-boolean
+        when: "a boolean returns nothing or garbage"
+        do: "Close the cutter, fix its inverted normals, or switch the solver (Exact copes with open cutters, Manifold does not)."
+        check: "the boolean output geometry is correct"
+        optional: true
+        source: {file: SKILL.md, section: Gotchas}
+      - id: fix-normals
+        when: "Weighted Normal has no effect"
+        do: "Shade smooth the mesh (remove the sharp_face attribute) and move the destructive modifier after the normal-keeping ones."
+        check: "Weighted Normal changes the shading across bevels"
+        optional: true
+        source: {file: SKILL.md, section: Gotchas}
+  - id: export-copy
+    type: FINALIZE
+    goal: "Apply the stack on an export copy and keep the editable source."
+    entry_conditions: ["blender-asset-qa passed"]
+    exit_conditions: ["an export copy with applied modifiers exists and the source keeps its modifiers"]
+    steps:
+      - id: apply-on-copy
+        when: "the mesh must be exported or baked"
+        do: "Run apply_stack.py with --apply (and --triangulate for export or bake) on a copy only, and keep the editable source."
+        check: "the report lists applied modifiers with no FAILED: entry"
+        needs: [run-asset-qa]
+        report_skip_reason: true
+        source: {file: scripts/apply_stack.py, section: run}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "SKILL.md orders the stack as Mirror, Booleans, Bevel, Weighted Normal, but scripts/apply_stack.py never adds a Mirror modifier; the script cannot build the first modifier of the documented order."
+    target: build-stack
+  - code: unannounced_branch
+    severity: low
+    detail: "The description and body never name the apply_stack presets subd and render; only the script docstring lists them."
+    target: scripts/apply_stack.py
+  - code: dead_command_ref
+    severity: low
+    detail: "Step 5 says to view with a matcap or `look` in solid shading, but no `look` command or skill exists in this skill."
+    target: check-shading
+  - code: untriggered_step
+    severity: low
+    detail: "Step 4 (UV the base mesh) names no UV skill; the UV link to blender-retopology-uv appears only in the Gotchas line about trim sheets."
+    target: uv-base-mesh
+  - code: missing_finalize
+    severity: low
+    detail: "The procedure ends with QA and an export copy but gives no export step or check that the exported file loads; export belongs to other skills and none is linked."
+    target: apply-on-copy
+  - code: other
+    severity: low
+    detail: "scripts/_bpyx.py states that copies in skills/*/scripts/ are synced by tools/sync_shared.py and must not be edited; that tool is not in this repository."
+    target: scripts/_bpyx.py
