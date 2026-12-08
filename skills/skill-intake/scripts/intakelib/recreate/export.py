@@ -238,14 +238,23 @@ def _package_units(t: task.Task) -> list[str]:
     return sorted(str(i.get("unit_id")) for i in _trusted(t, t.k / PACKAGE).get("items", []))
 
 
-def _check_contract_record(t: task.Task, record: dict, data: bytes) -> None:
+def _same_units(t: task.Task, units) -> bool:
+    return isinstance(units, list) and sorted(map(str, units)) == _package_units(t)
+
+
+def _contract_problem(t: task.Task, record: dict, data: bytes) -> str | None:
     if record.get("sha256") != _sha(data):
-        raise IntegrityFailure(f"K/{CONTRACT} does not match K/{CONTRACT_RECORD}")
+        return f"K/{CONTRACT} does not match K/{CONTRACT_RECORD}"
     if record.get("generation") != _generation(t):
-        raise IntegrityFailure(f"K/{CONTRACT_RECORD} is of another handoff generation: run recreate contract again")
-    units = record.get("units")
-    if not isinstance(units, list) or sorted(map(str, units)) != _package_units(t):
-        raise IntegrityFailure(f"K/{CONTRACT_RECORD} names other units than K/{PACKAGE}: run recreate contract again")
+        return f"K/{CONTRACT_RECORD} is of another handoff generation: run recreate contract again"
+    return None if _same_units(t, record.get("units")) else (
+        f"K/{CONTRACT_RECORD} names other units than K/{PACKAGE}: run recreate contract again")
+
+
+def _check_contract_record(t: task.Task, record: dict, data: bytes) -> None:
+    problem = _contract_problem(t, record, data)
+    if problem:
+        raise IntegrityFailure(problem)
 
 
 def _contract(t: task.Task) -> dict:
@@ -305,11 +314,15 @@ def _closure(chosen: dict, deps: dict[str, list[str]]) -> dict:
     return chosen
 
 
-def passed_units(t: task.Task, decision: dict) -> list[tuple[dict, dict]]:
-    deps = app_roles.plan(t, decision)["deps"]
+def _passing(t: task.Task, deps: dict[str, list[str]]) -> dict[str, tuple[dict, dict]]:
     units = [u for u in _context(t)["units"] if u["unit_id"] in deps and u["unit_id"] != app_roles.SCAFFOLD]
     pairs = {u["unit_id"]: (u, _passed_record(t, u["unit_id"], deps[u["unit_id"]])) for u in units}
-    chosen = _closure({uid: pair for uid, pair in pairs.items() if pair[1] is not None}, deps)
+    return {uid: pair for uid, pair in pairs.items() if pair[1] is not None}
+
+
+def passed_units(t: task.Task, decision: dict) -> list[tuple[dict, dict]]:
+    deps = app_roles.plan(t, decision)["deps"]
+    chosen = _closure(_passing(t, deps), deps)
     if not chosen:
         raise ExportRefused(f"task {t.id}: no unit passed GATE 2, so there is nothing to export")
     return [chosen[uid] for uid in sorted(chosen)]
@@ -659,17 +672,24 @@ def _read_at(root: int, rel: str) -> tuple[bytes, str] | None:
         return None
 
 
+def _fill(parent: int, tmp: str, data: bytes, mode: str) -> None:
+    with os.fdopen(os.open(tmp, NEW_FLAGS, 0o600, dir_fd=parent), "wb") as f:
+        f.write(data)
+        os.fchmod(f.fileno(), FILE_MODES[mode])
+
+
+def _discard(parent: int, tmp: str) -> None:
+    with suppress(OSError):
+        os.unlink(tmp, dir_fd=parent)
+
+
 def _write_leaf(parent: int, name: str, data: bytes, mode: str) -> None:
     tmp = f".recreate-{os.urandom(6).hex()}"
-    fd = os.open(tmp, NEW_FLAGS, 0o600, dir_fd=parent)
     try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-            os.fchmod(f.fileno(), FILE_MODES[mode])
+        _fill(parent, tmp, data, mode)
         os.rename(tmp, name, src_dir_fd=parent, dst_dir_fd=parent)
     except BaseException:
-        with suppress(OSError):
-            os.unlink(tmp, dir_fd=parent)
+        _discard(parent, tmp)
         raise
 
 
@@ -823,17 +843,20 @@ def _check_wall(t: task.Task, texts: list[str], where: str) -> None:
                             "in a commit, and run the export again")
 
 
-def _prior_caps(t: task.Task, data: bytes | None, files: dict, where: str) -> list[dict]:
-    if data is None:
-        return []
+def _listed_caps(data: bytes, where: str) -> list[dict]:
     doc = _parse_dest(data, where)
     errors = schema.validate(doc, state.load_schema(LIST_KIND))
     if errors:
         raise ExportRefused(f"{where} fails {LIST_KIND}.schema.json: {errors[0]}")
-    for cap in doc["capabilities"]:
-        _check_cap(cap, files, where)
-    _check_wall(t, [s for cap in doc["capabilities"] for s in _cap_texts(cap)], where)
     return doc["capabilities"]
+
+
+def _prior_caps(t: task.Task, data: bytes | None, files: dict, where: str) -> list[dict]:
+    caps = [] if data is None else _listed_caps(data, where)
+    for cap in caps:
+        _check_cap(cap, files, where)
+    _check_wall(t, [s for cap in caps for s in _cap_texts(cap)], where)
+    return caps
 
 
 def _slot_problem(row) -> str | None:
@@ -843,13 +866,16 @@ def _slot_problem(row) -> str | None:
     return f"the slot {row['slot_id']} with the field(s) {', '.join(extra)}, which no export writes" if extra else None
 
 
-def _prior_assets(t: task.Task, data: bytes | None, where: str) -> list[dict]:
-    if data is None:
-        return []
+def _asset_rows(data: bytes, where: str) -> list:
     doc = _parse_dest(data, where)
     rows = doc.get("assets") if isinstance(doc, dict) else None
     if not isinstance(rows, list):
         raise ExportRefused(f"{where} is not a valid asset checklist: it needs an assets list")
+    return rows
+
+
+def _prior_assets(t: task.Task, data: bytes | None, where: str) -> list[dict]:
+    rows = [] if data is None else _asset_rows(data, where)
     problem = next(filter(None, map(_slot_problem, rows)), None)
     if problem:
         raise ExportRefused(f"{where} has {problem}. Restore the file from the last export commit, and run the "
@@ -862,14 +888,16 @@ def _generated_in(root: int, dest: Path, files: dict, name: str) -> bytes | None
     return _read_in(root, dest, name) if name in files else None
 
 
-def read_prior(t: task.Task, root: int, dest: Path) -> Prior:
-    data = _read_in(root, dest, RECORD)
-    if data is None:
-        return Prior()
+def _prior_of(t: task.Task, root: int, dest: Path, data: bytes) -> Prior:
     files = _record_files(data, f"{dest / RECORD}")
     caps = _prior_caps(t, _generated_in(root, dest, files, CAPABILITIES), files, f"{dest / CAPABILITIES}")
     assets = _prior_assets(t, _generated_in(root, dest, files, ASSETS_NEEDED), f"{dest / ASSETS_NEEDED}")
     return Prior(files, caps, assets, _sha(data))
+
+
+def read_prior(t: task.Task, root: int, dest: Path) -> Prior:
+    data = _read_in(root, dest, RECORD)
+    return Prior() if data is None else _prior_of(t, root, dest, data)
 
 
 def _staged_prior(t: task.Task, dest: Path) -> Prior:
@@ -1163,9 +1191,7 @@ def _copy_entry(dest: Path, root: int, rel: str, entry: tuple[str, str]) -> None
             _copy_blob(dest, parent, name, entry)
 
 
-def _materialize(dest: Path, entries: dict[str, tuple[str, str]], root: Path) -> list[dict]:
-    copied = {p: row for p, row in entries.items() if row[0] in COPIED}
-    _check_sizes(dest, copied)
+def _copy_all(dest: Path, copied: dict[str, tuple[str, str]], root: Path) -> None:
     root.mkdir(parents=True)
     fd = os.open(root, DIR_FLAGS)
     try:
@@ -1173,6 +1199,12 @@ def _materialize(dest: Path, entries: dict[str, tuple[str, str]], root: Path) ->
             _copy_entry(dest, fd, rel, entry)
     finally:
         os.close(fd)
+
+
+def _materialize(dest: Path, entries: dict[str, tuple[str, str]], root: Path) -> list[dict]:
+    copied = {p: row for p, row in entries.items() if row[0] in COPIED}
+    _check_sizes(dest, copied)
+    _copy_all(dest, copied, root)
     return [{"path": p, "kind": ENTRY_KINDS.get(row[0], "other")} for p, row in sorted(entries.items())
             if p not in copied]
 
@@ -1294,12 +1326,16 @@ def _new_index(e: Export, commit: str) -> bytes:
         env = {"GIT_INDEX_FILE": str(Path(tmp) / INDEX)}
         git(e.dest, "read-tree", commit, env=env)
         git(e.dest, "update-index", "-q", "--refresh", env=env, check=False)
-        changed = git(e.dest, "diff-files", "--name-only", "-z", env=env).stdout.split(b"\0")[0]
-        if changed:
-            raise ExportRefused(f"git in {e.dest} reads {os.fsdecode(changed)} as other bytes than the verified "
-                                "file: a .gitattributes rule or a git setting converts it. The export commits only "
-                                "exact verified bytes. Change the rule, or move the file in the unit")
+        _require_exact(e, env)
         return (Path(tmp) / INDEX).read_bytes()
+
+
+def _require_exact(e: Export, env: dict) -> None:
+    changed = git(e.dest, "diff-files", "--name-only", "-z", env=env).stdout.split(b"\0")[0]
+    if changed:
+        raise ExportRefused(f"git in {e.dest} reads {os.fsdecode(changed)} as other bytes than the verified file: "
+                            "a .gitattributes rule or a git setting converts it. The export commits only exact "
+                            "verified bytes. Change the rule, or move the file in the unit")
 
 
 def _install(repo: Repo, data: bytes) -> None:
