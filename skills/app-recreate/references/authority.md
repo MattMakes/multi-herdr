@@ -51,6 +51,8 @@ These records are in A and have no copy in C, D or K:
 - `A/roles.jsonl` and `A/roles.lock`: the role ledger.
 - `A/snapshots/<id>.json`: the domain snapshot taken when a role starts.
 - `A/handoff.lock`: the lock of `handoff`.
+- `A/gate1.lock`: the lock of `triage` and `gate1 --decision`. Each one
+  refuses while the other holds it.
 
 The GATE 1 decision is `O/gate1-decision.json`. It holds the SHA-256 of the
 exact packet bytes that the operator judged.
@@ -91,6 +93,12 @@ The approval is valid only while these conditions are true:
 - `C/gate1-packet.json` has the SHA-256 that the decision holds.
 - `C/capabilities.json` has the SHA-256 that the packet holds in
   `capability_list.sha256`.
+- `C/sweep/audit.jsonl` has the SHA-256 that the packet holds in
+  `audit.sha256`. `gate1 --decision` refuses a changed log, and
+  `gate1 --check` refuses a log that changed after the decision.
+
+A stop decision in O closes GATE 1, whatever `C/task.json` says. `triage`
+refuses when O holds a decision.
 
 ## The stand-in bundle
 

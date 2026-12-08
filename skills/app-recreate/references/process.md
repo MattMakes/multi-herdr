@@ -64,8 +64,9 @@ graph. Run it before `triage`. Exit 0, 1 or 2.
 `recreate triage --task C` runs the application security sweep and writes
 `C/gate1-packet.json` and `C/sweep/app-triage.json`. Exit 0 means GATE 1
 waits for the operator. Exit 4 is an abort: a malicious finding, or a
-quarantine that changed after acquire. A task with a GATE 1 decision is not
-triaged again.
+quarantine that changed after acquire. `triage` refuses when
+`O/gate1-decision.json` holds a decision: a task is not triaged again. The
+packet has a coverage section.
 
 When `C/sweep/audit.jsonl` exists, `triage` reads it. Each auditor line goes
 to `audit.entries` of the packet with its file, line and file role. A raise
@@ -100,8 +101,19 @@ The decision file is a JSON object (schema `gate1-decision`):
 | `allowed_dependencies` | required for `approved-list`, not allowed for `stdlib-only` |
 | `acknowledged_findings` | every finding id in the packet's `acknowledge` list |
 
-With `proceed` false, only `proceed` is needed. GATE 1 stays closed after a
-stop.
+With `proceed` false, only `proceed` is needed. A stop decision in `O`
+closes GATE 1, whatever `C/task.json` says.
+
+`gate1 --decision` also refuses:
+
+- when `C/sweep/audit.jsonl` differs from `audit.sha256` of the packet. Run
+  `triage` again;
+- a `build` capability that depends on a `later` or `never` capability;
+- a capability with a reserved id, `scaffold` or `standin`.
+
+`gate1 --check` refuses when the audit log changed after the decision.
+`triage` and `gate1 --decision` take the lock `A/gate1.lock`. Each one
+refuses while the other holds it.
 
 ## Roles
 
