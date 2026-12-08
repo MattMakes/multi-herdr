@@ -1,0 +1,931 @@
+{
+  "command": "node ~/.claude/skills/improve-code-quality/static-code-analysis-javascript/packages/cli/dist/index.js --format json --threshold-action none --config <file that holds {}> skills/ddd-orchestrate/scripts/steps/ddd-connect/*.mjs skills/ddd-orchestrate/scripts/steps/ddd-organise/*.mjs",
+  "thresholds": "strict defaults: the config file holds {}",
+  "strict_count_start": 178,
+  "strict_count_start_commit": "91a0ce5d7",
+  "strict_count_tip": 114,
+  "baseline_area_count": 124,
+  "baseline_note": "tests/skills/ddd/complexity-baseline.json lists 124 findings in the area and none in inputs.mjs (bug B3); the strict run finds 44 in inputs.mjs",
+  "refactored": [
+    "render.mjs lint",
+    "check.mjs check",
+    "render.mjs main",
+    "render.mjs renderMermaid",
+    "render.mjs renderMd"
+  ],
+  "refactored_and_helpers_findings": 0,
+  "findings": [
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "truthy",
+      "line": 47,
+      "metric": "essentialComplexity",
+      "threshold": 4,
+      "value": 4
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "truthy",
+      "line": 47,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.75
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "load",
+      "line": 56,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.5
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "byId",
+      "line": 61,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 2.4
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "distanceHint",
+      "line": 75,
+      "metric": "essentialComplexity",
+      "threshold": 4,
+      "value": 4
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "distanceHint",
+      "line": 75,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.5
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "noteVerdict",
+      "line": 114,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 56.36
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "noteVerdict",
+      "line": 114,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 3.88
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "noteVerdict",
+      "line": 114,
+      "metric": "scopeDepthWeightedLoc",
+      "threshold": 45,
+      "value": 62
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "distanceFor",
+      "line": 133,
+      "metric": "abcScore",
+      "threshold": 20,
+      "value": 25.02
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "distanceFor",
+      "line": 133,
+      "metric": "cyclomaticComplexity",
+      "threshold": 10,
+      "value": 12
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "distanceFor",
+      "line": 133,
+      "metric": "halsteadEffort",
+      "threshold": 10000,
+      "value": 16056.28
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "distanceFor",
+      "line": 133,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 51.94
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "distanceFor",
+      "line": 133,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 2
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "build",
+      "line": 153,
+      "metric": "abcScore",
+      "threshold": 30,
+      "value": 323.48
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "build",
+      "line": 153,
+      "metric": "cyclomaticComplexity",
+      "threshold": 20,
+      "value": 66
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "build",
+      "line": 153,
+      "metric": "halsteadDifficulty",
+      "threshold": 20,
+      "value": 34.77
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "build",
+      "line": 153,
+      "metric": "halsteadEffort",
+      "threshold": 10000,
+      "value": 498109.75
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "build",
+      "line": 153,
+      "metric": "halsteadVolume",
+      "threshold": 4000,
+      "value": 14324.72
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "build",
+      "line": 153,
+      "metric": "maintainabilityIndex",
+      "threshold": 40,
+      "value": 12.16
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "build",
+      "line": 153,
+      "metric": "moduleDesignComplexity",
+      "threshold": 20,
+      "value": 54
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "build",
+      "line": 153,
+      "metric": "peakLiveVariables",
+      "threshold": 10,
+      "value": 42
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "build",
+      "line": 153,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 2.47
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "build",
+      "line": 153,
+      "metric": "scopeDepthWeightedLoc",
+      "threshold": 70,
+      "value": 542
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "build",
+      "line": 153,
+      "metric": "variableSpan",
+      "threshold": 35,
+      "value": 209
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "smoke",
+      "line": 426,
+      "metric": "abcScore",
+      "threshold": 30,
+      "value": 36.4
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "smoke",
+      "line": 426,
+      "metric": "halsteadEffort",
+      "threshold": 10000,
+      "value": 12600.51
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "smoke",
+      "line": 426,
+      "metric": "halsteadVolume",
+      "threshold": 1000,
+      "value": 1378.18
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "smoke",
+      "line": 426,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 43.82
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "smoke",
+      "line": 426,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 3.47
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "smoke",
+      "line": 426,
+      "metric": "scopeDepthWeightedLoc",
+      "threshold": 70,
+      "value": 132
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "smoke",
+      "line": 426,
+      "metric": "variableSpan",
+      "threshold": 20,
+      "value": 23
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "parse",
+      "line": 469,
+      "metric": "abcScore",
+      "threshold": 20,
+      "value": 22.69
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "parse",
+      "line": 469,
+      "metric": "cyclomaticComplexity",
+      "threshold": 10,
+      "value": 15
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "parse",
+      "line": 469,
+      "metric": "essentialComplexity",
+      "threshold": 4,
+      "value": 6
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "parse",
+      "line": 469,
+      "metric": "halsteadDifficulty",
+      "threshold": 20,
+      "value": 23.65
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "parse",
+      "line": 469,
+      "metric": "halsteadEffort",
+      "threshold": 10000,
+      "value": 14601.52
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "parse",
+      "line": 469,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 53.44
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "parse",
+      "line": 469,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 4
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "parse",
+      "line": 469,
+      "metric": "scopeDepthWeightedLoc",
+      "threshold": 45,
+      "value": 64
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "main",
+      "line": 488,
+      "metric": "essentialComplexity",
+      "threshold": 4,
+      "value": 5
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "main",
+      "line": 488,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 53.72
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "main",
+      "line": 488,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 2.95
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/inputs.mjs",
+      "functionName": "main",
+      "line": 488,
+      "metric": "scopeDepthWeightedLoc",
+      "threshold": 45,
+      "value": 56
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/render.mjs",
+      "functionName": "truthy",
+      "line": 45,
+      "metric": "essentialComplexity",
+      "threshold": 4,
+      "value": 4
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/render.mjs",
+      "functionName": "truthy",
+      "line": 45,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.75
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/render.mjs",
+      "functionName": "load",
+      "line": 62,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.5
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/render.mjs",
+      "functionName": "byId",
+      "line": 67,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 2.4
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/render.mjs",
+      "functionName": "constructor",
+      "line": 80,
+      "metric": "abcScore",
+      "threshold": 30,
+      "value": 57.32
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/render.mjs",
+      "functionName": "constructor",
+      "line": 80,
+      "metric": "halsteadEffort",
+      "threshold": 10000,
+      "value": 15347.74
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/render.mjs",
+      "functionName": "constructor",
+      "line": 80,
+      "metric": "halsteadVolume",
+      "threshold": 1000,
+      "value": 1771.45
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/render.mjs",
+      "functionName": "constructor",
+      "line": 80,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 46.07
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/render.mjs",
+      "functionName": "constructor",
+      "line": 80,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.73
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/render.mjs",
+      "functionName": "constructor",
+      "line": 80,
+      "metric": "scopeDepthWeightedLoc",
+      "threshold": 45,
+      "value": 45
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/render.mjs",
+      "functionName": "kindOf",
+      "line": 109,
+      "metric": "essentialComplexity",
+      "threshold": 4,
+      "value": 5
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/render.mjs",
+      "functionName": "kindOf",
+      "line": 109,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.8
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/render.mjs",
+      "functionName": "nameOf",
+      "line": 117,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 2.75
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/render.mjs",
+      "functionName": "aliasMap",
+      "line": 129,
+      "metric": "halsteadEffort",
+      "threshold": 5000,
+      "value": 7814.18
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/render.mjs",
+      "functionName": "aliasMap",
+      "line": 129,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 56.88
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/render.mjs",
+      "functionName": "aliasMap",
+      "line": 129,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 2.85
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/render.mjs",
+      "functionName": "arrowFor",
+      "line": 145,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.3,
+      "value": 1.4
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/render.mjs",
+      "functionName": "plainWordsBlock",
+      "line": 194,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 2
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-connect/render.mjs",
+      "functionName": "dependency",
+      "line": 393,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.5
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/brief.mjs",
+      "functionName": "brief",
+      "line": 9,
+      "metric": "abcScore",
+      "threshold": 30,
+      "value": 245.22
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/brief.mjs",
+      "functionName": "brief",
+      "line": 9,
+      "metric": "cyclomaticComplexity",
+      "threshold": 20,
+      "value": 44
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/brief.mjs",
+      "functionName": "brief",
+      "line": 9,
+      "metric": "halsteadDifficulty",
+      "threshold": 20,
+      "value": 30.9
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/brief.mjs",
+      "functionName": "brief",
+      "line": 9,
+      "metric": "halsteadEffort",
+      "threshold": 10000,
+      "value": 258775.29
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/brief.mjs",
+      "functionName": "brief",
+      "line": 9,
+      "metric": "halsteadVolume",
+      "threshold": 4000,
+      "value": 8375.67
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/brief.mjs",
+      "functionName": "brief",
+      "line": 9,
+      "metric": "maintainabilityIndex",
+      "threshold": 40,
+      "value": 23.37
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/brief.mjs",
+      "functionName": "brief",
+      "line": 9,
+      "metric": "moduleDesignComplexity",
+      "threshold": 20,
+      "value": 39
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/brief.mjs",
+      "functionName": "brief",
+      "line": 9,
+      "metric": "peakLiveVariables",
+      "threshold": 10,
+      "value": 12
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/brief.mjs",
+      "functionName": "brief",
+      "line": 9,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 2.06
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/brief.mjs",
+      "functionName": "brief",
+      "line": 9,
+      "metric": "scopeDepthWeightedLoc",
+      "threshold": 70,
+      "value": 216
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/brief.mjs",
+      "functionName": "brief",
+      "line": 9,
+      "metric": "variableSpan",
+      "threshold": 35,
+      "value": 105
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/brief.mjs",
+      "functionName": "main",
+      "line": 125,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.75
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/check.mjs",
+      "functionName": "direction",
+      "line": 9,
+      "metric": "essentialComplexity",
+      "threshold": 4,
+      "value": 4
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/check.mjs",
+      "functionName": "direction",
+      "line": 9,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.3,
+      "value": 1.43
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/check.mjs",
+      "functionName": "main",
+      "line": 288,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.75
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/mermaid.mjs",
+      "functionName": "mermaid",
+      "line": 9,
+      "metric": "abcScore",
+      "threshold": 30,
+      "value": 73.27
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/mermaid.mjs",
+      "functionName": "mermaid",
+      "line": 9,
+      "metric": "cyclomaticComplexity",
+      "threshold": 10,
+      "value": 16
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/mermaid.mjs",
+      "functionName": "mermaid",
+      "line": 9,
+      "metric": "halsteadEffort",
+      "threshold": 10000,
+      "value": 42739.41
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/mermaid.mjs",
+      "functionName": "mermaid",
+      "line": 9,
+      "metric": "halsteadVolume",
+      "threshold": 1000,
+      "value": 2244.31
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/mermaid.mjs",
+      "functionName": "mermaid",
+      "line": 9,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 41.26
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/mermaid.mjs",
+      "functionName": "mermaid",
+      "line": 9,
+      "metric": "moduleDesignComplexity",
+      "threshold": 10,
+      "value": 16
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/mermaid.mjs",
+      "functionName": "mermaid",
+      "line": 9,
+      "metric": "peakLiveVariables",
+      "threshold": 7,
+      "value": 8
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/mermaid.mjs",
+      "functionName": "mermaid",
+      "line": 9,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 2.11
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/mermaid.mjs",
+      "functionName": "mermaid",
+      "line": 9,
+      "metric": "scopeDepthWeightedLoc",
+      "threshold": 70,
+      "value": 80
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/mermaid.mjs",
+      "functionName": "mermaid",
+      "line": 9,
+      "metric": "variableSpan",
+      "threshold": 20,
+      "value": 33
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/mermaid.mjs",
+      "functionName": "main",
+      "line": 50,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.75
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "truthy",
+      "line": 40,
+      "metric": "essentialComplexity",
+      "threshold": 4,
+      "value": 4
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "truthy",
+      "line": 40,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.75
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "pyEq",
+      "line": 50,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.3,
+      "value": 1.33
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "load",
+      "line": 58,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 3
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "contextFacts",
+      "line": 72,
+      "metric": "abcScore",
+      "threshold": 30,
+      "value": 42.36
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "contextFacts",
+      "line": 72,
+      "metric": "halsteadEffort",
+      "threshold": 10000,
+      "value": 21555.34
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "contextFacts",
+      "line": 72,
+      "metric": "halsteadVolume",
+      "threshold": 1000,
+      "value": 1311.63
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "contextFacts",
+      "line": 72,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 46.99
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "contextFacts",
+      "line": 72,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 3.65
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "contextFacts",
+      "line": 72,
+      "metric": "scopeDepthWeightedLoc",
+      "threshold": 70,
+      "value": 95
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "contextFacts",
+      "line": 72,
+      "metric": "variableSpan",
+      "threshold": 20,
+      "value": 23
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "crossContextSteps",
+      "line": 101,
+      "metric": "abcScore",
+      "threshold": 20,
+      "value": 20.05
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "crossContextSteps",
+      "line": 101,
+      "metric": "halsteadEffort",
+      "threshold": 5000,
+      "value": 5404.84
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "crossContextSteps",
+      "line": 101,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 58.15
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "crossContextSteps",
+      "line": 101,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 4.08
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "crossContextSteps",
+      "line": 101,
+      "metric": "scopeDepthWeightedLoc",
+      "threshold": 45,
+      "value": 53
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "syncChains",
+      "line": 117,
+      "metric": "cyclomaticComplexity",
+      "threshold": 10,
+      "value": 10
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "syncChains",
+      "line": 117,
+      "metric": "halsteadDifficulty",
+      "threshold": 20,
+      "value": 26.93
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "syncChains",
+      "line": 117,
+      "metric": "halsteadEffort",
+      "threshold": 10000,
+      "value": 13188.36
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "syncChains",
+      "line": 117,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 53.55
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "syncChains",
+      "line": 117,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 4.33
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "syncChains",
+      "line": 117,
+      "metric": "scopeDepthWeightedLoc",
+      "threshold": 70,
+      "value": 78
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "repoDeployEvidence",
+      "line": 138,
+      "metric": "maintainabilityIndex",
+      "threshold": 60,
+      "value": 57.69
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "repoDeployEvidence",
+      "line": 138,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 3
+    },
+    {
+      "filePath": "skills/ddd-orchestrate/scripts/steps/ddd-organise/organise-lib.mjs",
+      "functionName": "resolveDir",
+      "line": 154,
+      "metric": "scopeDepthRatio",
+      "threshold": 1.5,
+      "value": 1.75
+    }
+  ]
+}
