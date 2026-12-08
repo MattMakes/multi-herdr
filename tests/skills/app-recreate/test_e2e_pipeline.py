@@ -497,16 +497,25 @@ class TestRolePipeline(PipelineCase):
         self.assertEqual(steps, [("spawn-writer", SCAFFOLD_UNIT)])
         self.role("writer", self.scaffold_files, "--unit", SCAFFOLD_UNIT)
         self.role("reviewer", self.scaffold_review, "--unit", SCAFFOLD_UNIT)
+        self.verify_next(SCAFFOLD_UNIT)
 
     def scaffold_review(self) -> list[Path]:
         return [write(self.k / "units" / SCAFFOLD_UNIT / "review.json", self.scaffold_report("reviewer"))]
 
+    def verify_next(self, unit: str) -> None:
+        board = self.status()
+        self.assertEqual((board["active"], [(a["actor"], a["step"], a["unit"]) for a in board["next"]]),
+                         ([], [("operator", "verify", unit)]))
+        verified = self.must("verify", "--unit", unit)
+        self.assertEqual({u["unit_id"]: u["status"] for u in verified["units"]}, {unit: "passed"})
+
     def write_units(self) -> None:
         for unit in BUILD:
             steps = [(a["step"], a["unit"]) for a in self.status()["next"]]
-            self.assertIn(("spawn-writer", unit), steps)
+            self.assertEqual(steps, [("spawn-writer", unit)])
             self.role("writer", lambda u=unit: self.unit_files(u), "--unit", unit)
             self.role("reviewer", lambda u=unit: self.review(u), "--unit", unit)
+            self.verify_next(unit)
 
     def clean_inputs(self) -> str:
         paths = [self.k / "context.json", *self.k.glob("briefs/**/*"), *self.k.glob("units/*/briefs/*"),
@@ -522,11 +531,9 @@ class TestRolePipeline(PipelineCase):
         self.write_units()
         board = self.status()
         every = (SCAFFOLD_UNIT, *BUILD)
-        self.assertEqual({u["unit"]: u["state"] for u in board["units"]}, {u: "reviewed" for u in every})
+        self.assertEqual({u["unit"]: u["state"] for u in board["units"]}, {u: "passed" for u in every})
         self.assertEqual((board["active"], [(a["actor"], a["step"], a["unit"]) for a in board["next"]]),
-                         ([], [("operator", "verify", u) for u in every]))
-        verified = self.must("verify")
-        self.assertEqual({u["unit_id"]: u["status"] for u in verified["units"]}, {u: "passed" for u in every})
+                         ([], [("controller", "report", None)]))
         report = self.must("report")
         outcomes = {row["capability_id"]: row["outcome"] for row in read(Path(report["report"]))["capabilities"]}
         self.assertEqual(outcomes, {"cart": "passed", "receipts": "passed", "reports": "later", "admin": "never"})
