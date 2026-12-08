@@ -1,0 +1,201 @@
+schema_version: 1
+skill: security-review
+source_digest: "sha256:d9e5e489f6a8d6bf3eb9e8a44dffb865530aec2c05c461449c4a7657d8c06072"
+kind: procedure
+intent: >-
+  Audit an assigned repository or diff for security flaws and validate each
+  finding before it is called a vulnerability. The audit maps trust
+  boundaries, inspects injection, authorization, path, outbound request,
+  cryptography, secret and dependency areas, and for agent integrations also
+  prompt injection, tool authority and untrusted skill content. Each finding
+  is deduplicated, traced from attacker input to a reachable operation, and
+  marked CONFIRMED, DISMISSED or UNVERIFIED. The audit never fixes, rotates
+  credentials, files external issues or probes production.
+triggers:
+  - phrase: "authorized security audit or focused review"
+    when: "the task assigns a security audit of a repository, a diff or one trust boundary"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "review credentials, parsing and dependencies"
+    when: "the task names secrets handling, unsafe parsing or dependency provenance as the review focus"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "agent integration security: prompt injection and tool authority"
+    when: "the code under review runs agents, tools or third-party skill content"
+    depth: 1
+    source: {file: SKILL.md, section: Security Review}
+  - phrase: "validate a suspected vulnerability before reporting"
+    when: "a scanner or a reviewer flagged an issue that nobody traced to a reachable sink"
+    depth: 1
+    source: {file: SKILL.md, section: Security Review}
+  - phrase: "scanner or network access is missing"
+    when: "no project-native scanner or advisory database is available for the audit"
+    depth: 1
+    source: {file: SKILL.md, section: Security Review}
+  - phrase: "demonstrate a finding with a local fixture"
+    when: "a finding needs proof and the proof can run harmlessly on local code"
+    depth: 1
+    source: {file: SKILL.md, section: Security Review}
+  - phrase: "ambiguity or missing prerequisite during an assigned audit"
+    when: "a worker meets a material question that blocks 1 dependent action"
+    depth: 1
+    source: {file: SKILL.md, section: Worker coordination}
+skill_links:
+  - type: similar_to
+    target: code-review
+    reason: "code-review judges general correctness of a change; security-review judges trust boundaries and exploitability."
+  - type: similar_to
+    target: swift-security-expert
+    when: ["the code under review is Swift or Apple platform code"]
+    reason: "swift-security-expert gives Keychain and CryptoKit rules that a Swift audit applies."
+  - type: similar_to
+    target: godot-save-security
+    when: ["the code under review is a Godot project with save files"]
+    reason: "godot-save-security covers save file tampering, a narrow case of the audit."
+  - type: composes_with
+    target: architecture-review
+    reason: "architecture-review shows module and boundary structure that feeds the trust-boundary map."
+  - type: composes_with
+    target: debug
+    when: ["a suspected finding cannot be reproduced and the cause is unclear"]
+    reason: "debug finds why a flagged path does not fail when the fixture runs."
+scenes:
+  - id: scope
+    type: PREPARE
+    goal: "Fix the scope and map the trust boundaries."
+    entry_conditions: ["an authorized audit is assigned"]
+    exit_conditions: ["scope, revision, entry points, assets and trust boundaries are written down"]
+    steps:
+      - id: define-scope
+        when: "the audit starts"
+        do: "Define scope, revision, languages, entry points, deployment assumptions and assets."
+        check: "the notes name the revision and the list of entry points"
+        source: {file: SKILL.md, section: Security Review}
+      - id: map-boundaries
+        when: "the scope is defined"
+        do: "Map external inputs, identities and roles, privileged operations, storage, network destinations and agent or tool execution."
+        check: "each boundary lists the data that crosses it"
+        needs: [define-scope]
+        source: {file: SKILL.md, section: Security Review}
+  - id: inspect
+    type: ACQUIRE
+    goal: "Collect candidate issues from the applicable areas and scanners."
+    entry_conditions: ["the trust boundaries are mapped"]
+    exit_conditions: ["candidate issues exist for each applicable area, with scanner commands recorded"]
+    steps:
+      - id: inspect-areas
+        when: "the trust boundaries are mapped"
+        do: "Inspect injection and parsing, authentication, session and object authorization, path traversal, file permissions, outbound requests, cryptography, sensitive logging, configuration, secrets and dependency provenance."
+        check: "each applicable area has a result or a note that it does not apply"
+        needs: [map-boundaries]
+        source: {file: SKILL.md, section: Security Review}
+      - id: inspect-agent-surface
+        when: "the code integrates agents, tools or skills"
+        do: "Examine prompt injection paths, tool authority, untrusted skill content and supply-chain execution."
+        check: "each agent path has a result or a note that it does not apply"
+        needs: [map-boundaries]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Security Review}
+      - id: run-scanners
+        when: "a project-native scanner or lockfile exists"
+        do: "Run the project-native scanners on the lockfiles and record the exact commands and the advisory database freshness; never install a scanner or upload repository content, and never write a secret value to a log."
+        check: "the report holds each command and the database date, and every secret appears as location and credential type only"
+        needs: [define-scope]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Security Review}
+  - id: validate
+    type: REASON
+    goal: "Turn candidate issues into validated findings."
+    entry_conditions: ["candidate issues exist"]
+    exit_conditions: ["each finding has a status, evidence, impact, likelihood and confidence"]
+    steps:
+      - id: dedupe-findings
+        when: "candidate issues exist"
+        do: "Deduplicate findings by vulnerable path and root cause."
+        check: "no 2 findings share a vulnerable path and root cause"
+        needs: [inspect-areas]
+        source: {file: SKILL.md, section: Security Review}
+      - id: trace-reachability
+        when: "findings are deduplicated"
+        do: "Trace attacker-controlled input to a reachable sensitive operation, inspect guards and deployment prerequisites, and test the false-positive explanation."
+        check: "each finding names the input, the sink, the guards and the prerequisites"
+        needs: [dedupe-findings]
+        source: {file: SKILL.md, section: Security Review}
+      - id: assign-status
+        when: "reachability is traced"
+        do: "Assign CONFIRMED, DISMISSED or UNVERIFIED with evidence, and state impact and likelihood separately from confidence."
+        check: "each finding has 1 status and 3 separate ratings"
+        needs: [trace-reachability]
+        source: {file: SKILL.md, section: Security Review}
+  - id: prove
+    type: VERIFY
+    goal: "Demonstrate a failure harmlessly when it is useful and authorized."
+    entry_conditions: ["a finding has a status"]
+    exit_conditions: ["the demonstration ran on local code only, or was skipped with a reason"]
+    steps:
+      - id: local-fixture-proof
+        when: "a demonstration is useful and authorized"
+        do: "Use a harmless local fixture to show the failure; do not probe production or external targets to validate a code finding."
+        check: "the fixture runs only on local code and the output is kept in the artifact"
+        needs: [assign-status]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Security Review}
+  - id: limits
+    type: RECOVER
+    goal: "Keep coverage honest when a tool or network is missing."
+    entry_conditions: ["a scanner, advisory database or network is unavailable"]
+    exit_conditions: ["source review continued and the limit is recorded as unverified"]
+    steps:
+      - id: continue-without-scanner
+        when: "a scanner or network access is missing"
+        do: "Continue the applicable source review and record the missing coverage as an unverified limitation; never equate an incomplete audit with a clean result."
+        check: "the report lists each missing tool and the area it leaves unchecked"
+        needs: [inspect-areas]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Security Review}
+      - id: escalate-blocker
+        when: "a material ambiguity or missing prerequisite blocks 1 action"
+        do: "Run horch tell orchestrator with a concise question, the evidence and the affected task, continue independent work, and block only the dependent action; if messaging fails, record the blocker in the worker result."
+        check: "the message names the task and the evidence, or the result names the blocker"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Worker coordination}
+  - id: write-report
+    type: FINALIZE
+    goal: "Write the audit artifact and report material findings."
+    entry_conditions: ["findings have statuses"]
+    exit_conditions: ["the artifact exists and the orchestrator has the material findings"]
+    steps:
+      - id: write-artifact
+        when: "findings have statuses"
+        do: "Write ai_docs/reviews/security-review.md or the assigned artifact with scope, trust-boundary summary, tool coverage, confirmed findings by severity, exact locations, prerequisites, evidence, remediation and unverified limitations."
+        check: "the file exists and holds all 9 parts"
+        needs: [assign-status]
+        source: {file: SKILL.md, section: Security Review}
+      - id: report-material
+        when: "the artifact is written"
+        do: "Report material findings to the orchestrator; do not remediate, rotate credentials, file external issues or exploit production."
+        check: "the worker result or horch done summary names each material finding and points to the artifact"
+        needs: [write-artifact]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Security Review}
+findings:
+  - code: missing_verify
+    severity: low
+    detail: "No step re-reads the artifact to check that it keeps the evidence and meaning of each finding; the body only says to preserve detailed evidence."
+    target: write-artifact
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not mention the agent integration branch (prompt injection, tool authority, untrusted skill content)."
+    target: inspect-agent-surface
+  - code: untriggered_step
+    severity: low
+    detail: "Worker coordination gives no trigger for when messaging is unavailable beyond a note in the worker result; the severity threshold for a material finding is not defined."
+    target: report-material
+  - code: other
+    severity: low
+    detail: "The body does not define the severity scale or the confidence scale that the report must use."
