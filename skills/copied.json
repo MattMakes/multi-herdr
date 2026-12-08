@@ -520,6 +520,11 @@
       "verbatim": false
     },
     {
+      "name": "ddd-balance",
+      "copied_files": [],
+      "verbatim": false
+    },
+    {
       "name": "ddd-code",
       "copied_files": [
         "SKILL.md",

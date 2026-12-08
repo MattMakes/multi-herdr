@@ -37,6 +37,7 @@ const REPO_ORIGINAL: &[&str] = &[
     "complexity-sweep",
     "creative-council",
     "data-migrations",
+    "ddd-balance",
     "decision-options",
     "game-highlight-reel",
     "game-juice",
