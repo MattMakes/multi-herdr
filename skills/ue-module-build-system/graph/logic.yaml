@@ -1,0 +1,222 @@
+schema_version: 1
+skill: ue-module-build-system
+source_digest: "sha256:dc5098251a1ae5e14d5d6c8f0d0c2ac5453f18b4d3b7118376c3201ea430f314"
+kind: reference
+intent: >-
+  Write and fix Unreal Engine 5.8 Build.cs, Target.cs, .uproject and .uplugin
+  files, create modules and plugins, and resolve linker, compiler, UHT, UBT
+  and runtime module-load errors. SKILL.md holds the anatomy of each file, the
+  module and loading-phase tables, a module-to-type table, an error triage
+  table and a deprecated-API table. 2 reference files hold the deep branches:
+  every ModuleRules and TargetRules field, platform conditionals, UBT modes,
+  the API macro rules, full error messages, Live Coding and Hot Reload limits,
+  and packaging and cooking failures.
+triggers:
+  - phrase: "Build.cs, Target.cs, .uproject or .uplugin file"
+    when: "the task writes or edits an Unreal build or descriptor file"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "create a module or plugin"
+    when: "the task adds a new Unreal module or plugin"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Unreal build error"
+    when: "a build prints LNK2019, C1083, UHT, UBT or module-load errors"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "which module provides this type"
+    when: "the task needs the module name that holds a type such as UAbilitySystemComponent"
+    depth: 1
+    source: {file: SKILL.md, section: Which Module Provides This Type}
+  - phrase: "deprecated Build.cs or Target.cs field"
+    when: "a rules field such as bEnforceIWYU, bUseAVX or bUsesSteam appears in generated code"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - phrase: "BuildSettingsVersion or IncludeOrderVersion pin"
+    when: "the task upgrades the engine version or picks default build settings"
+    depth: 1
+    source: {file: SKILL.md, section: Target.cs}
+  - phrase: "module loads too late or never loads"
+    when: "a module needs a different LoadingPhase or is missing from ExtraModuleNames"
+    depth: 1
+    source: {file: SKILL.md, section: Loading Phases (`ModuleLoadingPhase`)}
+  - phrase: "IMPLEMENT_MODULE name mismatch"
+    when: "the Module name mismatch warning appears or a monolithic build cannot find the module"
+    depth: 1
+    source: {file: SKILL.md, section: Creating a New Module}
+  - phrase: "Missing precompiled manifest on an installed engine"
+    when: "a Launcher engine build refuses to reference an engine module"
+    depth: 1
+    source: {file: SKILL.md, section: Creating a Plugin}
+  - phrase: "PublicDelayLoadDLLs, RuntimeDependencies or third-party library linking"
+    when: "the module links a bundled or external third-party library"
+    depth: 2
+    source: {file: references/build-cs-reference.md, section: Third-Party Libraries}
+  - phrase: "platform-conditional Build.cs code"
+    when: "a module needs different dependencies or definitions per platform or configuration"
+    depth: 2
+    source: {file: references/build-cs-reference.md, section: Platform-Conditional Patterns}
+  - phrase: "UnrealBuildTool -Mode"
+    when: "the task runs UBT in a mode such as IWYU, Clean or GenerateProjectFiles"
+    depth: 2
+    source: {file: references/build-cs-reference.md, section: UBT Command-Line Modes}
+  - phrase: "unresolved external symbol on a dllimport symbol"
+    when: "LNK2001 or LNK1104 or LNK4099 appears instead of LNK2019"
+    depth: 2
+    source: {file: references/common-build-errors.md, section: Linker Errors (LNK)}
+  - phrase: "circular dependency between modules"
+    when: "UBT reports Circular dependency for a Build.cs"
+    depth: 2
+    source: {file: references/common-build-errors.md, section: Circular dependency}
+  - phrase: "Live Coding or Hot Reload crash after a structural change"
+    when: "an editor crashes after a UPROPERTY, base class or UFUNCTION change"
+    depth: 2
+    source: {file: references/common-build-errors.md, section: Live Coding and Hot Reload}
+  - phrase: "cook or package fails on an editor-only module"
+    when: "a Game, Client or Server target fails because UnrealEd or an Editor module is on a runtime path"
+    depth: 2
+    source: {file: references/common-build-errors.md, section: Packaging and Cooking Failures}
+skill_links:
+  - type: composes_with
+    target: ue-cpp-foundations
+    when: ["the error is a UHT error about UCLASS, UPROPERTY or GENERATED_BODY"]
+    reason: "ue-cpp-foundations owns the reflection specifiers and the public-header rules that UHT checks."
+  - type: composes_with
+    target: ue-editor-tools
+    when: ["the task adds an editor-only module or depends on UnrealEd"]
+    reason: "ue-editor-tools owns editor-only modules and their dependencies; this skill gives the Build.cs and descriptor side."
+  - type: composes_with
+    target: ue-game-features
+    when: ["the plugin is a Game Feature plugin"]
+    reason: "ue-game-features owns Game Feature plugins and their actions; this skill gives the plain plugin layout."
+  - type: composes_with
+    target: ue-build-verify
+    reason: "ue-build-verify builds the project and runs its tests after a Build.cs, Target.cs or descriptor change."
+  - type: composes_with
+    target: ue-testing-debugging
+    when: ["the task sets log categories, bUseLoggingInShipping or automation test modules"]
+    reason: "ue-testing-debugging owns the UE_LOG and automation test side of the same target switches."
+  - type: depends_on
+    target: ue-project-context
+    reason: "ue-project-context records the module names, targets and enabled plugins that SKILL.md reads first."
+  - type: similar_to
+    target: ue-data-assets-tables
+    reason: "SKILL.md lists it as a related skill, but it covers data assets and async loading, not module builds."
+topics:
+  - id: task-routing
+    title: "Request routing"
+    triggers: ["which section to read", "Build.cs or Target.cs or .uproject", "build error lookup"]
+    summary: "Maps 7 request kinds to the section that answers them, after reading .agents/ue-project-context.md when it exists."
+    source: {file: SKILL.md, section: Context}
+  - id: buildcs-anatomy
+    title: "Build.cs anatomy"
+    triggers: ["PublicDependencyModuleNames", "PrivateDependencyModuleNames", "DynamicallyLoadedModuleNames", "MYGAME_API", "IWYUSupport", "bWarningsAsErrors"]
+    summary: "Class layout, public versus private dependencies, include paths and IWYU, the API export macro, and warning, RTTI, exception and C++ standard flags."
+    source: {file: SKILL.md, section: Build.cs Anatomy}
+  - id: target-cs
+    title: "Target.cs"
+    triggers: ["TargetRules", "BuildSettingsVersion.V7", "EngineIncludeOrderVersion.Unreal5_8", "TargetType", "ExtraModuleNames"]
+    summary: "Class naming rule, game and editor target examples, the defaults each BuildSettingsVersion turns on, target types and build configurations."
+    source: {file: SKILL.md, section: Target.cs}
+  - id: uproject-file
+    title: ".uproject file"
+    triggers: ["EngineAssociation", "AdditionalDependencies", "ModuleHostType", "LoadingPhase", "TargetAllowList"]
+    summary: "Descriptor layout, 15 module types and what loads each, and 10 loading phases from EarliestPossible to PostEngineInit."
+    source: {file: SKILL.md, section: .uproject File}
+  - id: creating-module
+    title: "Creating a module"
+    triggers: ["IModuleInterface", "IMPLEMENT_MODULE", "IMPLEMENT_GAME_MODULE", "IMPLEMENT_PRIMARY_GAME_MODULE", "StartupModule"]
+    summary: "Folder layout, module interface and implementation, the 3 macros, the module-name check, and the 3 places a module must be registered."
+    source: {file: SKILL.md, section: Creating a New Module}
+  - id: creating-plugin
+    title: "Creating a plugin"
+    triggers: [".uplugin", "runtime and editor module pair", "CanContainContent", "Missing precompiled manifest", "engine versus project plugin"]
+    summary: "Plugin folder layout, .uplugin fields, runtime and editor Build.cs examples, the plugin dependency warning and installed-engine limits."
+    source: {file: SKILL.md, section: Creating a Plugin}
+  - id: module-for-type
+    title: "Which module provides a type"
+    triggers: ["module for UMG", "module for GameplayAbilities", "module for EnhancedInput", "plugin to enable"]
+    summary: "A 26-row table from type names to module names and the plugin to enable, with maturity notes for Beta and Experimental plugins."
+    source: {file: SKILL.md, section: Which Module Provides This Type}
+  - id: build-error-triage
+    title: "Build error triage"
+    triggers: ["LNK2019", "C1083", "generated.h include order", "Could not find definition for module", "Circular dependency"]
+    summary: "A 9-row table from error text to the first thing to check."
+    source: {file: SKILL.md, section: Resolving Build Errors}
+  - id: deprecated-apis
+    title: "Deprecated APIs"
+    triggers: ["bEnforceIWYU", "bUseAVX", "CppCompileWarningSettings", "WhitelistPlatforms", "Type Developer"]
+    summary: "15 obsolete rules fields and descriptor keys with the 5.8 replacement and the source that marks each obsolete."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["everything public", "editor code in runtime module", "module registered in one place", "transitive includes"]
+    summary: "9 recurring mistakes with the rule that avoids each."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: buildcs-fields
+    title: "Build.cs and Target.cs field reference"
+    triggers: ["PCHUsage", "CppStandard", "RuntimeDependencies", "Target.Platform", "BuildSettingsVersion table", "ModuleRules helper methods"]
+    summary: "Every ModuleRules and TargetRules field grouped by dependencies, include paths, PCH, compiler flags, third-party libraries, definitions and platform conditionals."
+    source: {file: references/build-cs-reference.md, section: Build.cs and Target.cs Field Reference (UE 5.8)}
+  - id: engine-module-table
+    title: "Common engine module reference"
+    triggers: ["full module table", "editor module name", "networking module name"]
+    summary: "The full 5.8 engine module table with the plugin to enable, including editor and networking modules."
+    source: {file: references/build-cs-reference.md, section: Common Engine Module Reference}
+  - id: api-macro-rules
+    title: "API macro generation rules"
+    triggers: ["MYPLUGIN_RUNTIME_API", "DLLEXPORT", "DLLIMPORT", "UE_API"]
+    summary: "How UBT builds the export macro name, when it expands to export, import or nothing, and the engine-only UE_API convention."
+    source: {file: references/build-cs-reference.md, section: API Macro Generation Rules}
+  - id: linker-errors
+    title: "Linker errors"
+    triggers: ["LNK2019", "LNK2001", "LNK1104", "LNK4099", "Missing precompiled manifest"]
+    summary: "Causes and fixes for the 5 linker and precompiled-manifest errors."
+    source: {file: references/common-build-errors.md, section: Linker Errors (LNK)}
+  - id: compiler-errors
+    title: "Compiler errors and warnings"
+    triggers: ["C1083", "C2039", "C2027", "C2371", "C4996", "C4456", "C4244", "C4668"]
+    summary: "MSVC error and warning causes, with include and forward-declaration fixes and the matching warning-level setting."
+    source: {file: references/common-build-errors.md, section: Compiler Errors and Warnings (MSVC)}
+  - id: uht-errors
+    title: "UnrealHeaderTool errors"
+    triggers: ["generated.h must be last", "GENERATED_BODY missing", "missing pragma once", "missing API on a UCLASS"]
+    summary: "4 UHT failures with the header layout that fixes each."
+    source: {file: references/common-build-errors.md, section: UnrealHeaderTool Errors}
+  - id: ubt-errors
+    title: "UnrealBuildTool errors"
+    triggers: ["Could not find definition for module", "Unable to find module referenced by a plugin", "Target rules class name", "Unknown mode"]
+    summary: "UBT module, plugin, target-class and circular-dependency errors with the interface-module and dynamic-load fixes."
+    source: {file: references/common-build-errors.md, section: UnrealBuildTool Errors}
+  - id: runtime-load-failures
+    title: "Runtime module-load failures"
+    triggers: ["StaticallyLinkedModuleInitializers", "InitializeModule function was not found", "EModuleLoadResult", "does not appear to be compatible"]
+    summary: "Log lines, the 6 EModuleLoadResult values and a fix table for modules that build but do not load."
+    source: {file: references/common-build-errors.md, section: Runtime Module-Load Failures}
+  - id: live-coding-limits
+    title: "Live Coding and Hot Reload limits"
+    triggers: ["bWithLiveCoding", "WITH_HOT_RELOAD", "structural UObject change"]
+    summary: "Live Coding patches function bodies only; layout changes to live UObjects need an editor restart and rebuild."
+    source: {file: references/common-build-errors.md, section: Live Coding and Hot Reload}
+  - id: packaging-cooking
+    title: "Packaging and cooking failures"
+    triggers: ["Unable to instantiate UnrealEd for non-editor targets", "stripped module in Blueprint", "UncookedOnly K2Node module"]
+    summary: "Editor-only modules on runtime paths and Blueprint calls into stripped modules, with the WITH_EDITOR and module-type fixes."
+    source: {file: references/common-build-errors.md, section: Packaging and Cooking Failures}
+findings:
+  - code: missing_verify
+    severity: medium
+    detail: "No section tells the reader to build the target after a Build.cs, Target.cs or descriptor edit; the skill ends at the edit and the error table."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names error codes and fields, but not the deep branches: UBT modes, platform-conditional Build.cs code, third-party library linking, runtime module-load failures and packaging failures."
+    target: references/build-cs-reference.md
+  - code: other
+    severity: low
+    detail: "The module-for-type table in SKILL.md and the Common Engine Module Reference in the reference file overlap; a row change must be made in 2 places."
+    target: references/build-cs-reference.md
+  - code: other
+    severity: low
+    detail: "The Related Skills list names ue-data-assets-tables, but no step or section of this skill uses data assets or async loading."
+    target: SKILL.md
