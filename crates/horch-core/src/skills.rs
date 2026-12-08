@@ -338,6 +338,7 @@ mod tests {
             activated(roster.require("orchestrator").unwrap()).unwrap(),
             [
                 "create-plan",
+                "ddd-orchestrate",
                 "decision-options",
                 "game-overhaul-brief",
                 "grill",
@@ -353,6 +354,7 @@ mod tests {
             activated(roster.require("orchestrator-codex").unwrap()).unwrap(),
             [
                 "create-plan",
+                "ddd-orchestrate",
                 "decision-options",
                 "game-overhaul-brief",
                 "grill",

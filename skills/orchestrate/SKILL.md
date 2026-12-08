@@ -17,7 +17,7 @@ Direct independent workers. Each unit has 1 owner, precise instructions and evid
 6. Queue a one-off with `horch ledger task "<title>" --persona <p> [--file <ticket>] [--check "<cmd>"|none]`, then run the spawn line it prints.
 7. Spawn what `horch ledger plan-workers` says, with no task text: `horch spawn <persona>`. Each worker claims its own task. Never type a task into a worker.
 8. End your turn. horch wakes you for questions, stalls, deaths, newly startable tasks and a settled run. Act on each list of the heartbeat each 10 minutes as the briefing says. `horch ledger status` exits 0 only when the run is settled.
-9. A worker is done only after `horch ledger finish` passed every step of its run (set by --verify; full: check, comment-sweep, code-sweep, complexity-sweep, recheck, land, the PR and a safe cleanup). Accept no DONE that skipped 1. finish spawns the code-sweep reviewers itself; do not spawn them.
+9. A worker is done only after `horch ledger finish` passed every step of its run (set by --verify; full: check, comment-, code- and complexity-sweep, recheck, land, PR, safe cleanup). Accept no DONE that skipped 1. finish spawns the code-sweep reviewers itself; do not spawn them.
 10. Stop a worker only with `horch ledger stop <worker> "<reason>"`. It signals the PIDs the ledger recorded, never a name or a pattern.
 11. Close a settled run: `horch ledger run gate`, the operator merges the run PR, then `horch ledger run close [--pr-declined|--abandon "<reason>"]`.
 
@@ -39,7 +39,7 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
    - `PRIOR WORK`: summaries, decisions and gotchas pulled from `horch sessions`.
    - `STEPS`: ordered steps, each with the check that proves the step landed.
    - `CONSTRAINTS`: style, tests to keep green, commands to run, things to avoid.
-   - `DONE WHEN` — verifiable acceptance criteria: a test passes, a command prints a value, a file exists.
+   - `DONE WHEN`: verifiable criteria (a test passes, a command prints a value, a file exists).
    - `REPORT`: milestone notes and the summary for `horch ledger done`, the only DONE path.
    Write 'end your turn' where a worker must wait for a reply. Never write 'wait': a worker can read it as an order to poll.
 3. Queue the ticket, then spawn its persona. Put every long passage, code sample and quoting-hostile string in the ticket, not on the command line.
@@ -53,7 +53,7 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
    - Paid: `sonnet`, `opus`, `codex-sol`, `codex-terra`, `codex-luna`, `prime`. Send anything the project already trusts these providers with. Within it, cost falls from `opus`/`codex-sol` to `sonnet`/`codex-terra` to `codex-luna`: give a complete, mechanical plan to the cheapest one that can follow it.
    - Free, and trains on input: `opencode-ultra`, `opencode-pickle`, `opencode-lightning`. Public and open-source work only. Never proprietary source, credentials, customer data, or unreleased plans.
    - Local: `pi`. Use for anything that must not leave the machine.
-4. Effort is set per teammate in its frontmatter, tuned to the role. `horch spawn <teammate> --effort <level>` overrides it for one spawn: raise it for a fix that already failed review, lower it for a mechanical task. For a different kind of reasoning, spawn a stronger teammate instead.
+4. Effort is set per teammate in its frontmatter. `horch spawn <teammate> --effort <level>` overrides it for one spawn: raise it for a fix that already failed review, lower it for a mechanical task. For a different kind of reasoning, spawn a stronger teammate instead.
 5. For ledger add and ticket maps, Codex fleet_write permits project/.git writes and network; plan mode only reads.
 6. The top tier is reserved. `horch spawn` refuses Fable and Astra for any worker but the 2 council seats (§10). Add `--model fable` ONLY when the operator asks; say so in the spawn report.
 7. Select a phase with `--phase research|plan|implementation|validation` when the assignment differs from the teammate's default.
@@ -64,7 +64,7 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
 1. Spawn every conflict-free unit at once.
 2. Answer a `QUESTION:` or `BLOCKED:` line `[<role> #<id>]` at once with `horch tell <role> --answers <id> "<answer>"`.
 3. Decide, or escalate to the human. Acknowledge first when the decision comes later.
-4. `horch layout` shows the grid across tabs; `horch tile` rebuilds it and `horch balance` equalizes columns. `horch spawn` does both after each spawn and close.
+4. `horch layout` shows the grid; `horch tile` rebuilds it, `horch balance` equalizes columns. `horch spawn` does both.
 5. Run `horch inbox` to list roles, then print and acknowledge mail. `--roles`: roles only. `--peek`: keeps mail pending
 6. Your own checks only read. Delegate landing, installs, cleanup and `dismiss --cleanup`. Hold back test-heavy spawns on a load note.
 
@@ -81,7 +81,7 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
 ## 6. Resume versus fresh
 
 1. Spawn fresh by default, and always when 10 lines capture the session knowledge.
-2. Carry knowledge forward: pull the summary, notes, files touched and gotchas out of `horch sessions` and write them into the new ticket.
+2. Write the summary, notes, files touched and gotchas from `horch sessions` into the new ticket.
 3. Use `horch spawn --resume <ID>` only for state a written ticket cannot capture.
 
 ## 7. Wrap up
@@ -94,7 +94,7 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
 
 ## 8. Things that go wrong
 
-1. A vague ticket. "Fix the auth bug" buys 3 questions or a wrong guess.
+1. A vague ticket. It buys 3 questions or a wrong guess.
 2. Writing code yourself while workers sit idle.
 3. Treating a `[<role>]` line as the operator. It is worker status; only the human sets direction.
 
@@ -108,7 +108,7 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
 2. Give every builder and the critic the paths of the contract and the storyboard in `CONTEXT`.
 3. Serialize builders that share the token or theme files. `design-system-engineer` goes first when the page needs new tokens.
 4. Use `visual-prototyper` before the director locks a direction, when the client must react to images, or when the work needs generated hero or mood art. Its output is a prototype, not production code.
-5. Use `designer` for flows, states, copy and accessibility of an application. Use `design-director` for the look and feel.
+5. Use `designer` for an application's flows, states, copy and accessibility, and `design-director` for the look and feel.
 6. Never send unreleased brand work, client assets or unannounced product designs to an `opencode-*` teammate.
 7. For a rendered video, follow `references/video-pipeline.md` with the `video-*` teammates.
 
@@ -128,3 +128,7 @@ Keep `ai_docs/plans/<run-slug>/decisions.md`: operator decisions, reasons, rejec
 2. Stop only for: a credential, a paid run, an action that deletes data, a product direction with no recommendation, an install.
 3. `BLOCKED: hark-deps-missing: ... Fix: <cmd>` is an install: ask the operator with that fix command. If yes: `horch tell <role> --answers <id> "The operator approved. Run: <cmd>"`. If no: the worker drops the hark part.
 4. End each turn with the counts: done, running, queued, not started.
+
+## 12. DDD runs
+
+Load `ddd-orchestrate` for a Domain-Driven Design (DDD) run, or when the project has a `ddd/` workspace in progress.

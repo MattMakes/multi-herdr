@@ -2559,6 +2559,7 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
         let opus = r.teammates.get_mut("opus").unwrap();
         opus.skills.push("skill-creator".into());
         opus.skills.push("orchestrate".into());
+        opus.skills.push("ddd-orchestrate".into());
         opus.remote_control = true;
         opus.plugin_skills
             .insert("skill-creator".into(), vec!["skill-creator".into()]);
@@ -2566,6 +2567,7 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
         for expected in [
             "opus: skill 'skill-creator' belongs to the orchestrator only",
             "opus: skill 'orchestrate' belongs to the orchestrator only",
+            "opus: skill 'ddd-orchestrate' belongs to the orchestrator only",
             "opus: remote_control belongs to the orchestrator only",
             "opus: plugin 'skill-creator' belongs to the orchestrator only",
         ] {
