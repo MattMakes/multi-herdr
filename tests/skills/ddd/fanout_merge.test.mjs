@@ -60,11 +60,12 @@ const SLICES = {
 };
 
 const canonicalPath = (dir, step) => path.join(dir, FOLDERS[step], `${step}.json`);
-const partialPath = (dir, step, ctx) => path.join(dir, FOLDERS[step], 'contexts', `${ctx}.json`);
+const contextsDir = (dir, step) => path.join(dir, FOLDERS[step], 'contexts');
+const partialPath = (dir, step, ctx) => path.join(contextsDir(dir, step), `${ctx}.json`);
 
 function splitStep(dir, step) {
   const canonical = readJson(canonicalPath(dir, step));
-  fs.mkdirSync(path.join(dir, FOLDERS[step], 'contexts'), { recursive: true });
+  fs.mkdirSync(contextsDir(dir, step), { recursive: true });
   for (const ctx of CONTEXTS) writeJson(partialPath(dir, step, ctx), SLICES[step](canonical, ctx));
   fs.rmSync(canonicalPath(dir, step));
   return canonical;
@@ -83,27 +84,29 @@ const CONTEXT_ARRAYS = {
   contracts: (doc) => sortedById(doc.entries),
 };
 
-function assertRoundTrip(dir, step, original) {
-  for (const ctx of CONTEXTS) {
-    const check = ddd(step, 'check-context', dir, '--context', ctx);
-    assert.equal(check.status, 0, `${step} check-context ${ctx}: ${check.output}`);
-  }
-  const merge = ddd(step, 'merge', dir);
-  assert.equal(merge.status, 0, merge.output);
-  const merged = readJson(canonicalPath(dir, step));
+const failedChecks = (dir, step) => CONTEXTS.map((ctx) => ddd(step, 'check-context', dir, '--context', ctx)).filter((run) => run.status !== 0);
+
+const assertEveryContextChecks = (dir, step) => assert.deepEqual(failedChecks(dir, step), []);
+
+function assertMergedMatches(merged, original, step) {
   assert.deepEqual(CONTEXT_ARRAYS[step](merged), CONTEXT_ARRAYS[step](original));
   assert.deepEqual(sortedById(merged.assumptions), sortedById(original.assumptions));
   assert.deepEqual(sortedById(merged.open_questions), sortedById(original.open_questions));
-  assert.equal(merged.step, step);
-  assert.equal(merged.mode, original.mode);
-  assert.equal(merged.depth, original.depth);
-  const validate = ddd('validate', dir, '--step', step);
-  assert.equal(validate.status, 0, validate.output);
+  assert.deepEqual([merged.step, merged.mode, merged.depth], [step, original.mode, original.depth]);
+}
+
+function assertExitsZero(...args) {
+  const run = ddd(...args);
+  assert.equal(run.status, 0, run.output);
 }
 
 function roundTrip(t, step) {
   const dir = workspaceCopy(t);
-  assertRoundTrip(dir, step, splitStep(dir, step));
+  const original = splitStep(dir, step);
+  assertEveryContextChecks(dir, step);
+  assertExitsZero(step, 'merge', dir);
+  assertMergedMatches(readJson(canonicalPath(dir, step)), original, step);
+  assertExitsZero('validate', dir, '--step', step);
 }
 
 test('define: 3 partials pass check-context, merge, and the merged step passes validate', (t) => roundTrip(t, 'define'));
