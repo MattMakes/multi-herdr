@@ -418,10 +418,9 @@ def _reset_to(port: int, sid: str) -> None:
 
 
 def replay_scenario(port: int, scenario: dict, excluded: int) -> dict:
-    sid = scenario["scenario_id"]
-    _reset_to(port, sid)
+    _reset_to(port, scenario["scenario_id"])
     steps = [_check(port, i, step) for i, step in enumerate(scenario["steps"])]
-    return {"scenario_id": sid, "status": _verdict(steps, excluded), "excluded": excluded, "steps": steps}
+    return {"scenario_id": scenario["scenario_id"], "status": _verdict(steps, excluded), "excluded": excluded, "steps": steps}
 
 
 def _excluded(bundle: dict, sid: str) -> int:
