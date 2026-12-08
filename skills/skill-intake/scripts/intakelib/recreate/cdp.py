@@ -937,7 +937,7 @@ class Tab:
             return False
         params = _dict(event.get("params"))
         self._answer(params.get("requestId"), self.allowlist.allows(_dict(params.get("request")).get("url")))
-        return True
+        return False
 
     def _answer(self, request_id: object, allowed: bool) -> None:
         if allowed:
@@ -948,6 +948,8 @@ class Tab:
 
     def send(self, method: str, params: dict | None = None, timeout: float | None = None) -> dict:
         gesture = bool(_dict(params).get("userGesture"))
+        if (method, params) == TAB_DOMAINS[0]:
+            return {}
         if method == "Page.navigate" or method.startswith(TAB_REFUSED_PREFIXES) or gesture:
             raise CdpError("refused", f"{method} is not allowed on a worker tab; use navigate() and no user gesture")
         return self._session(method, params, timeout)

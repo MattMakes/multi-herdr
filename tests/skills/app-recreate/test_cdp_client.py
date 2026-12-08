@@ -884,6 +884,17 @@ class IsolationTest(CdpTestCase):
                 self.assertNotIn("hunter2", str(err))
 
 
+class SeenTab(cdp.Tab):
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.paused: list[str] = []
+
+    def _observe(self, event: dict) -> None:
+        super()._observe(event)
+        if event.get("method") == "Fetch.requestPaused":
+            self.paused.append(event["params"]["requestId"])
+
+
 def fetch_handler(peer: Peer, msg: dict) -> None:
     server = peer.server
     method = msg["method"]
@@ -929,6 +940,23 @@ class NavigationTest(CdpTestCase):
         self.assertEqual([c["params"] for c in server.find("Fetch.continueRequest")], [{"requestId": "I1"}])
         self.assertEqual(server.find("Fetch.failRequest"), [])
 
+    def test_the_tab_accepts_its_own_interception_pattern_without_a_second_command(self):
+        server = self.mock()
+        tab = self.tab(server)
+        before = len(server.commands)
+        self.assertEqual(tab.send("Fetch.enable", {"patterns": [dict(reversed(DOCUMENT_PATTERN.items()))]}), {})
+        self.assertEqual(len(server.commands), before)
+
+    def test_a_held_request_also_reaches_the_tab_events(self):
+        server = self.mock(fetch_handler)
+        server.paused_url = ALLOWED + "/next"
+        tab = SeenTab(cdp.connect(server.ws_url, 5.0), cdp.Allowlist([ALLOWED]), 5.0)
+        self.addCleanup(tab.close)
+        tab._open()
+        tab.navigate(ALLOWED + "/start")
+        self.assertEqual([c["params"] for c in server.find("Fetch.continueRequest")], [{"requestId": "I1"}])
+        self.assertEqual(tab.paused, ["I1"])
+
     def test_the_tab_refuses_methods_that_give_a_user_gesture_or_change_interception(self):
         server = self.mock()
         tab = self.tab(server)
@@ -937,6 +965,9 @@ class NavigationTest(CdpTestCase):
             ("Input.dispatchMouseEvent", {"type": "mousePressed", "x": 1, "y": 1}),
             ("Input.insertText", {"text": "x"}),
             ("Fetch.disable", {}),
+            ("Fetch.enable", {"patterns": []}),
+            ("Fetch.enable", {"patterns": [{**DOCUMENT_PATTERN, "urlPattern": "http://allowed.test/*"}]}),
+            ("Fetch.enable", {"patterns": [DOCUMENT_PATTERN], "handleAuthRequests": True}),
             ("Runtime.evaluate", {"expression": "1", "userGesture": True}),
             ("Runtime.callFunctionOn", {"functionDeclaration": "()=>1", "userGesture": True}),
         ):
