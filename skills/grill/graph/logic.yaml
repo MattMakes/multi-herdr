@@ -1,0 +1,234 @@
+schema_version: 1
+skill: grill
+source_digest: "sha256:8dc7bb9f38e691967e3dcd7464234b3c6f0a7a96910bff6bf8eb9561de6cd618"
+kind: procedure
+intent: >-
+  Reach a shared design with the operator before any spec is written: ask only
+  decisions, 1 at a time with a recommended answer, look up facts instead of
+  asking, sharpen the glossary terms, and keep ai_docs/plans/<slug>/brief.md
+  current after each answer. It also covers starting from an existing file,
+  queuing a prototype or research task for a question that words cannot
+  settle, the stop rule, and the fallback of writing the brief with (assumed)
+  decisions when the operator is absent.
+triggers:
+  - phrase: "operator brings an idea, a document, a PRD or a spec to build from"
+    when: "the operator gives an idea in chat or a file and no spec exists yet"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "interview me about this idea"
+    when: "the operator wants decisions settled one at a time before a spec"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "the work fits 1 ticket"
+    when: "the work is small enough for 1 ledger task, so the skill does not apply"
+    depth: 1
+    source: {file: SKILL.md, section: Grill}
+  - phrase: "input is a file, a PRD or a spec"
+    when: "the operator supplies a document that already answers some questions"
+    depth: 1
+    source: {file: SKILL.md, section: 2. Start from what exists}
+  - phrase: "decisions.md, glossary or ADRs already exist for the area"
+    when: "recorded decisions exist that count as settled"
+    depth: 1
+    source: {file: SKILL.md, section: 2. Start from what exists}
+  - phrase: "question needs a run to be seen"
+    when: "a state model, a screen or business logic cannot be settled in words"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Ask 1 question at a time}
+  - phrase: "an answer shows an earlier decision was wrong"
+    when: "a new answer contradicts a decision already in the brief"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Ask 1 question at a time}
+  - phrase: "operator uses a term the glossary does not"
+    when: "a word is vague, does 2 jobs, or differs from the glossary"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Sharpen the language}
+  - phrase: "ADR candidate"
+    when: "a decision is hard to reverse, needs its reason kept, and rejected real alternatives"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Sharpen the language}
+  - phrase: "operator is absent"
+    when: "the operator cannot answer and the work must not wait"
+    depth: 1
+    source: {file: SKILL.md, section: 7. When the operator is absent}
+skill_links:
+  - type: composes_with
+    target: orchestrate
+    when: ["the brief is confirmed"]
+    reason: "SKILL.md step 6.4 goes on to the Spec step of 'From a rough idea to tickets', which orchestrate holds."
+  - type: composes_with
+    target: research-codebase
+    when: ["a fact lookup is wide"]
+    reason: "SKILL.md sends a wide lookup to a research worker so that the grill context stays free."
+  - type: similar_to
+    target: godot-grill
+    reason: "godot-grill applies the same decision-only interview to Godot systems and sends 1 numbered QUESTION to the orchestrator."
+  - type: similar_to
+    target: product-requirements
+    reason: "both turn an idea into scoped requirements before design; grill settles operator decisions in brief.md."
+    class: informational
+  - type: similar_to
+    target: brainstorm
+    reason: "both explore an idea before building; grill asks decisions with recommended answers and writes brief.md."
+    class: informational
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Read the input and every recorded decision before the first question."
+    entry_conditions: ["the operator brought an idea, a document, a PRD or a spec"]
+    exit_conditions: ["the input is read in full and recorded decisions are known"]
+    steps:
+      - id: read-input
+        when: "the input is a file"
+        do: "Read the file in full; list its gaps, contradictions and unstated decisions."
+        check: "the question list holds no question that the file already answers"
+        optional: true
+        source: {file: SKILL.md, section: 2. Start from what exists}
+      - id: record-idea
+        when: "the input is an idea in chat"
+        do: "Write the operator's words to the Idea section before the first question."
+        check: "the Idea section of brief.md holds the operator's words"
+        optional: true
+        source: {file: SKILL.md, section: 2. Start from what exists}
+      - id: read-records
+        when: "decisions.md, the project glossary or ADRs of the area exist"
+        do: "Read decisions.md, the project glossary and the ADRs of the area; treat each recorded decision as settled."
+        check: "no question repeats a recorded decision"
+        optional: true
+        source: {file: SKILL.md, section: 2. Start from what exists}
+  - id: interview
+    type: REASON
+    goal: "Separate decisions from facts and settle each decision with the operator."
+    entry_conditions: ["the input and recorded decisions are read"]
+    exit_conditions: ["each open question is a decision the operator settled or marked open"]
+    steps:
+      - id: sort-decision-or-fact
+        when: "a question comes up"
+        do: "Ask only what the operator alone knows; look up a fact yourself and record it; send a wide lookup to a research worker."
+        check: "no question asks a fact about how the code works today"
+        needs: []
+        source: {file: SKILL.md, section: "1. Decisions, not facts"}
+      - id: ask-scope-first
+        when: "the first question"
+        do: "Start with scope; then walk each branch in the order of dependency."
+        check: "no question comes before a question whose answer it needs"
+        needs: [sort-decision-or-fact]
+        source: {file: SKILL.md, section: 3. Ask 1 question at a time}
+      - id: ask-one-question
+        when: "a decision is open"
+        do: "Ask 1 question with your recommended answer and 1 sentence of reason; word it so that yes accepts it; list at most 3 alternatives, each marked hard or easy to reverse; use the harness question tool or end your turn."
+        check: "the message holds 1 question, a recommendation and a reason"
+        needs: [ask-scope-first]
+        source: {file: SKILL.md, section: 3. Ask 1 question at a time}
+      - id: sharpen-terms
+        when: "the operator uses a term the glossary does not, or a word is vague"
+        do: "Say so at once, ask which meaning is right, propose 1 exact term per job, and test a rule with a concrete edge case."
+        check: "each resolved term is recorded under New terms"
+        needs: [ask-one-question]
+        optional: true
+        source: {file: SKILL.md, section: 4. Sharpen the language}
+      - id: check-code-claim
+        when: "the operator says how something works"
+        do: "Check the code; when the code disagrees, show both and ask which one is right."
+        check: "the answer matches the code or the operator ruled on the difference"
+        needs: [ask-one-question]
+        optional: true
+        source: {file: SKILL.md, section: 4. Sharpen the language}
+  - id: write-brief
+    type: ACT
+    goal: "Keep brief.md current after each answer."
+    entry_conditions: ["the first answer exists"]
+    exit_conditions: ["brief.md holds every settled decision in the fixed section order"]
+    steps:
+      - id: update-brief
+        when: "an answer arrives"
+        do: "Create ai_docs/plans/<slug>/brief.md after the first answer and update it after each answer, using module names and glossary words."
+        check: "brief.md holds all answers so far in the sections Idea, Decisions, Out of scope, Modules expected to change, Test expectations, New terms, ADR candidates"
+        needs: [ask-one-question]
+        source: {file: SKILL.md, section: 5. Write as you go}
+      - id: record-adr-candidate
+        when: "a decision is hard to reverse, needs its reason, and rejected real alternatives"
+        do: "Add it under ADR candidates."
+        check: "all 3 conditions hold for the entry"
+        needs: [update-brief]
+        optional: true
+        source: {file: SKILL.md, section: 4. Sharpen the language}
+  - id: recover
+    type: RECOVER
+    goal: "Handle a wrong earlier decision, a question that needs a run, and an absent operator."
+    entry_conditions: ["an answer contradicts a decision, a question cannot be settled in words, or the operator is absent"]
+    exit_conditions: ["the brief is corrected, the open decision is marked, or the assumed decisions are listed"]
+    steps:
+      - id: fix-earlier-decision
+        when: "an answer shows that an earlier decision was wrong"
+        do: "Change that decision in the file and say so."
+        check: "brief.md holds the new decision and the message names the change"
+        optional: true
+        source: {file: SKILL.md, section: 3. Ask 1 question at a time}
+      - id: defer-to-prototype
+        when: "the operator has to see it run"
+        do: "Queue a prototype task or a research task, mark the decision (open: prototype) in the file, and go on with branches that do not depend on it."
+        check: "the decision carries the (open: prototype) mark and a task is queued"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 3. Ask 1 question at a time}
+      - id: write-assumed
+        when: "the operator is absent"
+        do: "Write the brief with your recommendation for each decision you could not ask, marked (assumed); list them first in your next message."
+        check: "each unasked decision is marked (assumed) in brief.md"
+        optional: true
+        source: {file: SKILL.md, section: 7. When the operator is absent}
+  - id: verify
+    type: VERIFY
+    goal: "Read the brief back for contradictions."
+    entry_conditions: ["each open question is one the spec writer can settle from the code and brief.md"]
+    exit_conditions: ["no decision contradicts another"]
+    steps:
+      - id: read-back
+        when: "the stop rule is met"
+        do: "Read the file back once and fix a decision that contradicts another one."
+        check: "no 2 decisions in brief.md contradict"
+        needs: [update-brief]
+        source: {file: SKILL.md, section: 6. When to stop}
+  - id: finalize
+    type: FINALIZE
+    goal: "Close the brief and hand it to the spec step."
+    entry_conditions: ["the brief is read back"]
+    exit_conditions: ["the operator confirmed the brief, or the operator is absent"]
+    steps:
+      - id: end-line
+        when: "the brief is read back"
+        do: "End the file with the line: Write the spec to docs/specs/<slug>.md."
+        check: "the last line of brief.md is that line with the real slug"
+        needs: [read-back]
+        source: {file: SKILL.md, section: 6. When to stop}
+      - id: confirm-brief
+        when: "the end line is written"
+        do: "Tell the operator the path and the count of decisions, and ask the operator to confirm the brief; do not act on it before the answer, except when the operator is absent."
+        check: "the message holds the path, the decision count and the confirm question"
+        needs: [end-line]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 6. When to stop}
+      - id: go-to-spec
+        when: "the operator confirmed the brief"
+        do: "Go on to the Spec step of 'From a rough idea to tickets'."
+        check: "the spec step starts from brief.md"
+        needs: [confirm-brief]
+        source: {file: SKILL.md, section: 6. When to stop}
+findings:
+  - code: dead_skill_ref
+    severity: medium
+    detail: "Steps 6.4 and 6 name 'From a rough idea to tickets' with no skill name; the section lives in orchestrate, so a worker that loaded only grill cannot find it."
+    target: go-to-spec
+  - code: other
+    severity: low
+    detail: "Section 3 says to use the question tool of the harness but the text gives no fixed path for a worker with no operator channel, except section 7 for an absent operator."
+    target: ask-one-question
+  - code: other
+    severity: low
+    detail: "The stop rule says to stop when each open question is one the spec writer can settle, but gives no count or test; the check is a judgment."
+    target: read-back
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not mention the absent-operator branch (section 7) or the prototype deferral branch."
+    target: write-assumed
