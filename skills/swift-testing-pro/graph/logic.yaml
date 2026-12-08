@@ -1,0 +1,202 @@
+schema_version: 1
+skill: swift-testing-pro
+source_digest: "sha256:7aade91e5199a071e9b8a6256e06cdd8a3d3fc17ca31c2b1a7b7316eacebda31"
+kind: reference
+intent: >-
+  Write and review Swift Testing code (Swift 6.2+) with modern APIs. SKILL.md
+  holds a 5-step review order, the run commands and the review output format;
+  5 reference files hold the rules and the deep branches: zip for paired
+  parameterized arguments, isIntermittent known issues, .serialized only on
+  parameterized tests, .timeLimit in minutes only, test scoping traits with
+  TaskLocal, exit tests, attachments, ConditionTrait.evaluate(), the returned
+  error of #expect(throws:), hidden dependency injection and XCTest
+  migration with float tolerance.
+triggers:
+  - phrase: "Swift Testing code with @Test, #expect or #require"
+    when: "the task writes or reviews tests that import Testing"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "review Swift Testing tests"
+    when: "the user asks for a review of Swift Testing code"
+    depth: 0
+    source: {file: SKILL.md, section: Output Format}
+  - phrase: "migrate XCTest to Swift Testing"
+    when: "the user asks to convert XCTestCase tests"
+    depth: 1
+    source: {file: SKILL.md, section: Review process}
+  - phrase: "run Swift tests headless"
+    when: "the task must run a package or Xcode test filter"
+    depth: 1
+    source: {file: SKILL.md, section: Core Instructions}
+  - phrase: "UI tests in a Swift project"
+    when: "the task asks for UI tests with Swift Testing"
+    depth: 1
+    source: {file: SKILL.md, section: Core Instructions}
+  - phrase: "pair two argument collections in a parameterized test"
+    when: "a test passes two collections and expects pairwise cases"
+    depth: 2
+    source: {file: references/core-rules.md}
+  - phrase: "flaky test with a known bug"
+    when: "a test wraps code with a known failure or an intermittent failure"
+    depth: 2
+    source: {file: references/core-rules.md}
+  - phrase: "serialized trait on a test that is not parameterized"
+    when: "a test uses .serialized to avoid parallel runs"
+    depth: 2
+    source: {file: references/async-tests.md, section: Serializing tests}
+  - phrase: "confirmation with a completion closure or Task"
+    when: "code under test starts a Task or callback that confirmation cannot await"
+    depth: 2
+    source: {file: references/async-tests.md, section: Confirming async work}
+  - phrase: "timeLimit in seconds"
+    when: "a test needs a time limit shorter than 1 minute"
+    depth: 2
+    source: {file: references/async-tests.md, section: How to set a time limit for concurrent tests}
+  - phrase: "run a test on the main actor or default actor isolation"
+    when: "a test or a closure must run on a specific actor"
+    depth: 2
+    source: {file: references/async-tests.md, section: How to force concurrent tests to run on a specific actor}
+  - phrase: "test callback-based code with a continuation"
+    when: "production code uses completion handlers and must not be modernized"
+    depth: 2
+    source: {file: references/async-tests.md, section: Testing pre-concurrency code}
+  - phrase: "mock URLSession in tests"
+    when: "a test does live networking"
+    depth: 2
+    source: {file: references/async-tests.md, section: Mocking networking}
+  - phrase: "inject UserDefaults or URLSession as a hidden dependency"
+    when: "production code under test reads global state"
+    depth: 2
+    source: {file: references/writing-better-tests.md, section: Expose hidden dependencies}
+  - phrase: "test a SwiftUI view"
+    when: "the task asks to test a view directly"
+    depth: 2
+    source: {file: references/writing-better-tests.md, section: Testing SwiftUI views}
+  - phrase: "verification helper loses the failing line"
+    when: "a helper wraps several expectations"
+    depth: 2
+    source: {file: references/writing-better-tests.md, section: Writing good verification methods}
+  - phrase: "scope a TaskLocal value to a test"
+    when: "tests need concurrency-safe shared configuration"
+    depth: 2
+    source: {file: references/new-features.md, section: Test scoping traits}
+  - phrase: "test precondition or fatalError"
+    when: "code under test terminates the process on bad input"
+    depth: 2
+    source: {file: references/new-features.md, section: Exit tests}
+  - phrase: "attach a debug log to a failing test"
+    when: "a test needs to record data on failure"
+    depth: 2
+    source: {file: references/new-features.md, section: Attachments}
+  - phrase: "deprecated #expect with a throws closure"
+    when: "old code validates a thrown error in a second trailing closure"
+    depth: 2
+    source: {file: references/new-features.md, section: "Return errors from #expect(throws:)"}
+  - phrase: "floating-point tolerance in Swift Testing"
+    when: "an XCTAssertEqual accuracy check must convert"
+    depth: 2
+    source: {file: references/migrating-from-xctest.md}
+skill_links:
+  - type: composes_with
+    target: swift-concurrency-pro
+    when: ["the tests cover async, actor or Sendable code"]
+    reason: "async-tests.md sends concurrency questions to swift-concurrency-pro."
+  - type: composes_with
+    target: swiftui-pro
+    when: ["the tests cover SwiftUI view models"]
+    reason: "writing-better-tests.md sends SwiftUI questions to swiftui-pro."
+  - type: composes_with
+    target: swiftdata-testing
+    when: ["the tests cover SwiftData code"]
+    reason: "swiftdata-testing gives the in-memory ModelContainer setup that these test rules run on."
+  - type: composes_with
+    target: mutation-testing
+    when: ["the user checks whether the tests catch bugs"]
+    reason: "mutation-testing measures the strength of the tests that this skill writes."
+topics:
+  - id: review-process
+    title: "Review process"
+    triggers: ["review order", "load only the relevant reference files"]
+    summary: "5 ordered checks: core rules, test structure, async tests, new features and XCTest migration; load only the reference files that match."
+    source: {file: SKILL.md, section: Review process}
+  - id: core-instructions
+    title: "Core instructions"
+    triggers: ["Swift 6.2", "swift test --filter", "xcodebuild -only-testing", "no UI tests"]
+    summary: "Target Swift 6.2+, XCTest stays for UI tests, run tests headless with swift test or xcodebuild test, and exit tests run only on macOS, Linux, FreeBSD, OpenBSD and Windows."
+    source: {file: SKILL.md, section: Core Instructions}
+  - id: output-format
+    title: "Review output format"
+    triggers: ["review findings by file", "before/after fix", "prioritized summary"]
+    summary: "Group findings by file with line, rule and a before/after fix, skip clean files and end with a prioritized summary; write the changes directly when asked to write tests."
+    source: {file: SKILL.md, section: Output Format}
+  - id: core-rules
+    title: "Core rules"
+    triggers: ["struct over class", "@Suite not needed", "init instead of setUp", "no negation in #expect", "zip arguments", "withKnownIssue"]
+    summary: "Use structs, init() and deinit, no XCTest assertions, no test prefix, order-independent tests, zip for paired arguments, @available on tests only, isIntermittent for flaky known issues, == false instead of ! and @Tag extensions."
+    source: {file: references/core-rules.md}
+  - id: test-hygiene
+    title: "Test hygiene and generation"
+    triggers: ["FIRST", "happy path boundary invalid input", "one behavior per test"]
+    summary: "Tests are fast, isolated, repeatable, self-verifying and timely; generate happy path, boundary, invalid input and concurrency tests."
+    source: {file: references/writing-better-tests.md, section: Encourage unit test hygiene}
+  - id: structuring-tests
+    title: "Structuring tests and testing views"
+    triggers: ["mirror production folders", "fixtures folder", "tags", "test view models"]
+    summary: "New tests mirror the production layout, existing layouts stay unless the user agrees, tag network tests, and test @Observable view models instead of views."
+    source: {file: references/writing-better-tests.md, section: Structuring tests}
+  - id: hidden-dependencies
+    title: "Expose hidden dependencies"
+    triggers: ["URLSession protocol", "UserDefaults suite", "control time and randomness"]
+    summary: "Inject URLSession through a protocol and UserDefaults through a unique suite with a default value so the production call sites do not change."
+    source: {file: references/writing-better-tests.md, section: Expose hidden dependencies}
+  - id: expect-require-throws
+    title: "Expect, require and throw testing"
+    triggers: ["#require precondition", "Issue.record", "#expect(throws:) specific error", "Never.self"]
+    summary: "Use #require for preconditions and unwrapping, name the exact error in #expect(throws:), use Never.self for no-throw checks and Issue.record in do/catch."
+    source: {file: references/writing-better-tests.md, section: Expect vs require}
+  - id: test-output-and-helpers
+    title: "Readable output, bug traits and verification methods"
+    triggers: [".bug trait", "CustomTestStringConvertible", "#_sourceLocation"]
+    summary: "Record bug ids with .bug, add CustomTestStringConvertible in the test target only, and pass #_sourceLocation to #expect and #require inside helpers."
+    source: {file: references/writing-better-tests.md, section: Writing good verification methods}
+  - id: async-tests
+    title: "Async tests"
+    triggers: [".serialized", "confirmation expectedCount", ".timeLimit minutes", "MainActor test", "withCheckedContinuation"]
+    summary: ".serialized affects only parameterized tests, confirmation needs fully awaited work, .timeLimit takes minutes only, actors are set per test, suite or closure, and callback code uses a continuation."
+    source: {file: references/async-tests.md}
+  - id: mock-networking
+    title: "Mocking networking"
+    triggers: ["URLSessionProtocol", "URLSessionMock", "no live networking"]
+    summary: "Unit tests never use live networking; a protocol over URLSession plus a mock injects test data or an error."
+    source: {file: references/async-tests.md, section: Mocking networking}
+  - id: new-features
+    title: "New Swift Testing features"
+    triggers: ["raw identifiers", "range confirmation", "TestScoping", "processExitsWith", "Attachment.record", "ConditionTrait.evaluate"]
+    summary: "Raw identifiers and exit tests need Swift 6.2, range confirmations and scoping traits need 6.1; suggest raw identifiers but never adopt them by surprise."
+    source: {file: references/new-features.md}
+  - id: migrate-xctest
+    title: "Migrating from XCTest"
+    triggers: ["XCTAssertEqual mapping", "XCTUnwrap", "XCTFail", "Swift Numerics isApproximatelyEqual"]
+    summary: "Do not rewrite XCTest unless asked; keep structure, map assertions, add parameterized tests, #require and traits, and ask before adding Swift Numerics."
+    source: {file: references/migrating-from-xctest.md, section: Converting from XCTest to Swift Testing}
+findings:
+  - code: missing_verify
+    severity: medium
+    detail: "No step tells the agent to run the tests it wrote or changed; the run commands sit in Core Instructions and the review process ends with a report."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names reading, writing and reviewing; the XCTest migration branch and the Swift version gates (6.1 and 6.2 features) are not in it."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "URLSessionMock.data(from:) returns its tuple from an else branch with no return statement after a throw branch; the sample may not compile on Swift 6.2."
+    target: references/async-tests.md
+  - code: other
+    severity: low
+    detail: "SKILL.md says target Swift 6.2 or later, but new-features.md marks 3 features as 6.1 and gives no rule for a project on an older toolchain."
+    target: references/new-features.md
+  - code: near_duplicate
+    severity: low
+    detail: "The URLSession protocol and mock pattern appears in both writing-better-tests.md (Expose hidden dependencies) and async-tests.md (Mocking networking)."
+    target: references/async-tests.md
