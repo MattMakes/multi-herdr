@@ -7,7 +7,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from base import RECREATE, RecreateTestCase, operator_decision, write_files
+from base import RECREATE, RecreateTestCase, bind, operator_decision, write_files
 
 from intakelib.recreate import capabilities as capabilities_mod
 from intakelib.recreate import tokenizer
@@ -622,7 +622,7 @@ class WebTaskTest(CurateCase):
             r = self.run_recreate("acquire", self.ORIGIN, *args)
             self.assertEqual(r.returncode, 2, args)
 
-    def capture(self, c: Path, run: str, **over) -> Path:
+    def capture(self, c: Path, run: str, recorded: bool = True, **over) -> Path:
         doc = {"capture_id": run, "task_id": c.name, "created": "2026-01-01T00:00:00Z", "source": "live",
                "origins": [], "redaction": {"redacted": True, "count": 0, "kinds": {}}, "navigations": [],
                "dom": [], "console": [], "storage": {"seeded": None, "snapshots": []}, "http": [],
@@ -631,15 +631,20 @@ class WebTaskTest(CurateCase):
         path = c / "runs" / run / "capture.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(doc), encoding="utf-8")
-        return path
+        return bind(c, path, path.read_bytes()) if recorded else path
 
     def test_a_capture_that_is_not_a_valid_record_of_this_task_is_refused(self):
         c = self.web_task()
         self.listed(c)
         bad = {"w-1000000000000000": "{}", "w-2000000000000000": None, "w-3000000000000000": None,
-               "w-4000000000000000": '{"capture_id": 1, "capture_id": 2}'}
+               "w-4000000000000000": '{"capture_id": 1, "capture_id": 2}', "w-5000000000000000": None,
+               "w-6000000000000000": None}
         self.capture(c, "w-2000000000000000", task_id="20260101-000000-aaaaaa")
         self.capture(c, "w-3000000000000000", capture_id="w-ffffffffffffffff")
+        self.capture(c, "w-5000000000000000", recorded=False)
+        changed = self.capture(c, "w-6000000000000000")
+        changed.write_text(changed.read_text(encoding="utf-8").replace('"excluded": 0', '"excluded": 1'),
+                           encoding="utf-8")
         for cid, text in bad.items():
             path = c / "runs" / cid / "capture.json"
             path.parent.mkdir(parents=True, exist_ok=True)

@@ -184,6 +184,8 @@ def _internal_error(t: task.Task, e: Exception) -> int:
 def _complete(t: task.Task, source: dict, fetched: acquire_app.Fetched, read_cap: int) -> int:
     try:
         inventory = _record(t, source, fetched, read_cap)
+    except Refused as e:
+        return _refused(t, e)
     except STAGE_ERRORS as e:
         return _internal_error(t, e)
     print(_summary(inventory), file=sys.stderr)

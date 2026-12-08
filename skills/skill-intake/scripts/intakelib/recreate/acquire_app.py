@@ -80,6 +80,7 @@ POLICY_OMISSIONS = ("vendor",)
 MAX_IDENTIFIERS = 2_000_000
 MAX_SHINGLES = 4_000_000
 MAX_FINGERPRINT_BYTES = 1 << 26
+MAX_TOKEN_TEXT = 256 * MB
 
 
 def scrub(text: str) -> str:
@@ -847,6 +848,7 @@ class Fingerprints:
         self.omitted: list[dict] = []
         self.truncated = False
         self.size = 0
+        self.text = 0
 
     def _fill(self, target: set[str], items, limit: int) -> None:
         for item in items:
@@ -859,7 +861,13 @@ class Fingerprints:
             target.add(item)
             self.size += size
 
+    def _admit_text(self, rel: str, text: str) -> None:
+        self.text += len(text.encode())
+        if self.text > MAX_TOKEN_TEXT:
+            raise Refused("ACQ-04", f"the code to fingerprint is over {MAX_TOKEN_TEXT} bytes", rel)
+
     def add(self, rel: str, text: str) -> None:
+        self._admit_text(rel, text)
         self.fingerprinted.append(rel)
         names = (n for n in index.IDENT_RE.finditer(text) if index.is_distinctive(n.group()))
         self._fill(self.identifiers, (n.group() for n in names), MAX_IDENTIFIERS)

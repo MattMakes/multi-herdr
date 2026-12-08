@@ -15,7 +15,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from base import APP_SKILL, SKILLS, RecreateTestCase, git_repo, write_files
+from base import APP_SKILL, INTAKE_SCRIPTS, RECREATE, SKILLS, RecreateTestCase, git_repo, write_files
 
 PNG = (
     b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR" + (16).to_bytes(4, "big") + (8).to_bytes(4, "big")
@@ -771,6 +771,20 @@ class InventoryTest(RecreateTestCase):
         self.assertGreater(used, 0)
         self.assertLessEqual(used, 200)
         self.assertTrue(prints["coverage"]["truncated"])
+
+    def test_code_over_the_fingerprint_text_budget_is_refused_with_a_message(self):
+        folder = write_files(self.tmp / "many", {f"m{i}.py": LONG_ROUTINE.format(i=i) for i in range(30)})
+        shim = write_files(self.tmp / "shim", {"patched.py": (
+            "import runpy, sys\n"
+            f"sys.path.insert(0, {str(INTAKE_SCRIPTS)!r})\n"
+            "from intakelib.recreate import acquire_app\n"
+            "acquire_app.MAX_TOKEN_TEXT = 500\n"
+            f"runpy.run_path({str(RECREATE)!r}, run_name='__main__')\n")}) / "patched.py"
+        r = self.run_recreate("acquire", str(folder), script=shim)
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertIn("ACQ-04", r.stderr)
+        self.assertIn("500", r.stderr)
+        self.assertFalse((Path(json.loads(r.stdout)["task_dir"]) / "inventory.json").exists())
 
     def test_a_compound_declaration_takes_the_class_of_its_operators(self):
         cases = {"MIT AND GPL-3.0-only": ("copyleft", "copyleft"),
