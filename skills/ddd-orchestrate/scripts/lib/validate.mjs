@@ -655,194 +655,287 @@ function supersedesResolves(sup, A) {
   return new PySet(ids(get(A[step], "decisions"))).has(did);
 }
 
+function checkOrganiseStep(rep, A) {
+  checkOrganise(rep, A, A.__manifest__);
+}
+
 const CHECKS = {
   understand: checkUnderstand, discover: checkDiscover, decompose: checkDecompose,
-  strategize: checkStrategize, connect: checkConnect, balance: checkBalance, define: checkDefine, code: checkCode,
+  strategize: checkStrategize, connect: checkConnect, organise: checkOrganiseStep, balance: checkBalance, define: checkDefine, code: checkCode,
   contracts: checkContracts,
 };
 
-export function validate(dddDirIn, opts = {}) {
-  const { step = null, strict = false, notes = true, persist = true } = opts;
-  const dddDir = path.resolve(dddDirIn ?? "ddd");
-  const rep = new Report();
-  if (!fs.existsSync(dddDir) || !fs.statSync(dddDir).isDirectory()) {
-    throw new ExitError(`error: ${dddDir} does not exist (run ddd init or ddd-understand first)`, 2);
-  }
+const LIVE_STATUSES = ["done", "draft", "stale"];
+const RUN_STATUSES = ["pending", "stale", "draft"];
+const PLAIN_WORD_KEYS = ["what", "decided", "assumed", "riskiest"];
+const NO_PLAIN_WORDS = "no plain_words — the artifact has no 'In plain words' section, so the only " +
+  "reviewers who can catch its mistakes are the ones who can read it (modes.md §4)";
+const hasStep = (A, s) => s in A;
+const stepEntry = (manifest, s) => dict(dict(manifest, "steps"), s);
+const artifactPath = (dddDir, s) => path.join(dddDir, FOLDER[s], `${s}.json`);
+const artifactExists = (dddDir, s) => fs.existsSync(artifactPath(dddDir, s));
+const isFor = (s, finding) => finding[0] === s;
+const countFor = (findings, s) => findings.filter(isFor.bind(undefined, s)).length;
 
-  let manifest = null;
+function warnPair(rep, [step, msg]) {
+  rep.warn(step, msg);
+}
+
+function folderError(dddDir) {
+  const ok = fs.existsSync(dddDir) && fs.statSync(dddDir).isDirectory();
+  return ok ? null : new ExitError(`error: ${dddDir} does not exist (run ddd init or ddd-understand first)`, 2);
+}
+
+function optionsOf({ step = null, strict = false, notes = true, persist = true }) {
+  return { step, strict, notes, persist };
+}
+
+function schemaProblems(doc, name) {
+  const sch = loadSchema(name);
+  const probs = [];
+  if (sch) checkSchemaCore(doc, sch, name, probs);
+  return probs;
+}
+
+function invalidManifest(rep, e) {
+  rep.err("manifest", `invalid JSON: ${e.message}`);
+}
+
+function readManifest(rep, holder, mpath) {
+  holder.manifest = JSON.parse(fs.readFileSync(mpath, "utf8"));
+  schemaProblems(holder.manifest, "manifest").forEach(errStep.bind(undefined, rep, "manifest"));
+}
+
+function loadManifest(rep, mpath) {
+  const holder = { manifest: null };
+  const fail = invalidManifest.bind(undefined, rep);
+  try { readManifest(rep, holder, mpath); } catch (e) { fail(e); }
+  return holder.manifest;
+}
+
+function missingManifest(rep) {
+  rep.warn("manifest", "manifest.json missing — run ddd init");
+  return null;
+}
+
+function invalidArtifact(rep, s, p, e) {
+  rep.err(s, `invalid JSON in ${p}: ${e.message}`);
+}
+
+function loadArtifact(rep, dddDir, A, s) {
+  const p = artifactPath(dddDir, s);
+  const fail = invalidArtifact.bind(undefined, rep, s, p);
+  try { A[s] = JSON.parse(fs.readFileSync(p, "utf8")); } catch (e) { fail(e); }
+  return A;
+}
+
+function lostArtifact(manifest, A, s) {
+  return LIVE_STATUSES.includes(get(stepEntry(manifest, s), "status")) && !(s in A);
+}
+
+function errLostArtifact(rep, manifest, s) {
+  rep.err(s, `manifest says '${get(stepEntry(manifest, s), "status")}' but ${FOLDER[s]}/${s}.json is missing — re-run ddd-${s} or mark it pending`);
+}
+
+function loadArtifacts(rep, dddDir) {
   const mpath = path.join(dddDir, "manifest.json");
-  if (fs.existsSync(mpath)) {
-    try {
-      manifest = JSON.parse(fs.readFileSync(mpath, "utf8"));
-      const sch = loadSchema("manifest");
-      if (sch) {
-        const probs = [];
-        checkSchemaCore(manifest, sch, "manifest", probs);
-        for (const p of probs) rep.err("manifest", p);
-      }
-    } catch (e) {
-      rep.err("manifest", `invalid JSON: ${e.message}`);
-    }
-  } else {
-    rep.warn("manifest", "manifest.json missing — run ddd init");
-  }
-  const mSteps = () => dict(manifest, "steps");
+  const manifest = fs.existsSync(mpath) ? loadManifest(rep, mpath) : missingManifest(rep);
+  const A = STEPS.filter(artifactExists.bind(undefined, dddDir)).reduce(loadArtifact.bind(undefined, rep, dddDir), {});
+  STEPS.filter(lostArtifact.bind(undefined, manifest, A)).forEach(errLostArtifact.bind(undefined, rep, manifest));
+  return Object.assign(A, { __manifest__: manifest });
+}
 
-  const A = {};
-  const ts = {};
-  for (const s of STEPS) {
-    const p = path.join(dddDir, FOLDER[s], `${s}.json`);
-    if (!fs.existsSync(p)) continue;
-    try {
-      A[s] = JSON.parse(fs.readFileSync(p, "utf8"));
-      ts[s] = parseTs(get(A[s], "produced_at"));
-    } catch (e) {
-      rep.err(s, `invalid JSON in ${p}: ${e.message}`);
-    }
-  }
+function markdownMissing(dddDir, s, md) {
+  return !fs.existsSync(path.join(dddDir, FOLDER[s], md));
+}
 
-  for (const s of STEPS) {
-    const st = manifest ? get(dict(mSteps(), s), "status") : null;
-    if (["done", "draft", "stale"].includes(st) && !(s in A)) {
-      rep.err(s, `manifest says '${st}' but ${FOLDER[s]}/${s}.json is missing — re-run ddd-${s} or mark it pending`);
-    }
-  }
+function markdownWarning(s, md) {
+  return `human artifact ${FOLDER[s]}/${md} is missing (the JSON is the chain, but people review the Markdown)`;
+}
 
-  A.__manifest__ = manifest;
-  const targets = step ? [step] : STEPS.filter((s) => s in A);
-  for (const s of targets) {
-    if (!(s in A)) {
-      rep.err(s, `artifact ${FOLDER[s]}/${s}.json not found`);
-      continue;
-    }
-    const sch = loadSchema(s);
-    const probs = [];
-    if (sch) checkSchemaCore(A[s], sch, s, probs);
-    for (const p of probs) rep.err(s, p);
-    if (!pyEq(get(A[s], "step"), s)) rep.err(s, `envelope.step is '${pyStr(get(A[s], "step"))}', expected '${s}'`);
-    for (const md of MD_ARTIFACTS[s] || []) {
-      if (!fs.existsSync(path.join(dddDir, FOLDER[s], md))) {
-        rep.warn(s, `human artifact ${FOLDER[s]}/${md} is missing (the JSON is the chain, but people review the Markdown)`);
-      }
-    }
-    if (probs.length) continue;
-    const i = STEPS.indexOf(s);
-    if (i > 0 && !(STEPS[i - 1] in A)) rep.warn(s, `predecessor '${STEPS[i - 1]}' artifact missing — step was bootstrapped without it?`);
-    if (s === "organise") checkOrganise(rep, A, manifest);
-    else if (s in CHECKS) CHECKS[s](rep, A, dddDir);
-    if (has(A[s], "decisions")) checkDecisions(rep, s, A, dddDir);
-    const pw = get(A[s], "plain_words");
-    if (!isDict(pw)) {
-      rep.warn(s, "no plain_words — the artifact has no 'In plain words' section, so the only " +
-        "reviewers who can catch its mistakes are the ones who can read it (modes.md §4)");
-    } else {
-      const thin = ["what", "decided", "assumed", "riskiest"].filter((k) => {
-        const v = get(pw, k);
-        return !pyStr(truthy(v) ? v : "").trim() || pyStr(v).includes("TODO");
-      });
-      if (thin.length) rep.warn(s, `plain_words is unfinished: ${thin.join(", ")}`);
-    }
-    const stNow = get(dict(mSteps(), s), "status", "pending");
-    for (const q of list(A[s], "open_questions")) {
-      if (truthy(get(q, "blocking"))) {
-        if (stNow === "done") {
-          rep.err(s, `marked 'done' while blocking open question ${pyStr(get(q, "id"))} is unanswered ` +
-            `(${pyStr(get(q, "text"))}) — set the step to 'draft' (ddd mark) or clear the blocking flag`);
-        } else {
-          rep.warn(s, `blocking open question ${pyStr(get(q, "id"))}: ${pyStr(get(q, "text"))}`);
-        }
-      }
-    }
-  }
+function checkEnvelope(rep, A, dddDir, s) {
+  const probs = schemaProblems(A[s], s);
+  probs.forEach(errStep.bind(undefined, rep, s));
+  if (!pyEq(get(A[s], "step"), s)) rep.err(s, `envelope.step is '${pyStr(get(A[s], "step"))}', expected '${s}'`);
+  (MD_ARTIFACTS[s] || []).filter(markdownMissing.bind(undefined, dddDir, s)).map(markdownWarning.bind(undefined, s)).forEach(warnStep.bind(undefined, rep, s));
+  return probs.length;
+}
 
-  const stale = [];
-  let newestUp = null;
-  let newestName = null;
-  for (const s of STEPS) {
-    if (s in ts && ts[s]) {
-      if (newestUp && ts[s].epoch < newestUp.epoch) {
-        rep.warn(s, `stale: produced ${ts[s].iso} but '${newestName}' was re-produced ${newestUp.iso} — re-run ddd-${s} (hand edits: bump produced_at with ddd stamp)`);
-        stale.push(s);
-      }
-      if (newestUp === null || ts[s].epoch > newestUp.epoch) { newestUp = ts[s]; newestName = s; }
-    }
-  }
-  let staleWritten = false;
-  if (truthy(manifest) && stale.length) {
-    let changed = false;
-    for (const s of stale) {
-      const e = setdefault(setdefault(manifest, "steps", {}), s, {});
-      if (["done", "draft"].includes(get(e, "status"))) { e.status = "stale"; changed = true; }
-    }
-    if (changed) {
-      manifest.updated = now();
-      if (persist) { writeManifest(mpath, manifest); staleWritten = true; }
-    }
-  }
+function predecessorWarnings(A, s) {
+  const prev = STEPS[STEPS.indexOf(s) - 1];
+  return prev !== undefined && !(prev in A) ? [`predecessor '${prev}' artifact missing — step was bootstrapped without it?`] : [];
+}
 
+function isThin(pw, k) {
+  const v = get(pw, k);
+  return !pyStr(truthy(v) ? v : "").trim() || pyStr(v).includes("TODO");
+}
+
+function plainWordsWarnings(doc) {
+  const pw = get(doc, "plain_words");
+  const thin = PLAIN_WORD_KEYS.filter(isThin.bind(undefined, pw));
+  if (!isDict(pw)) return [NO_PLAIN_WORDS];
+  return thin.length ? [`plain_words is unfinished: ${thin.join(", ")}`] : [];
+}
+
+const isBlocking = (q) => truthy(get(q, "blocking"));
+
+function errBlockingDone(rep, s, q) {
+  rep.err(s, `marked 'done' while blocking open question ${pyStr(get(q, "id"))} is unanswered ` +
+    `(${pyStr(get(q, "text"))}) — set the step to 'draft' (ddd mark) or clear the blocking flag`);
+}
+
+function warnBlocking(rep, s, q) {
+  rep.warn(s, `blocking open question ${pyStr(get(q, "id"))}: ${pyStr(get(q, "text"))}`);
+}
+
+function checkBlockingQuestions(rep, A, s) {
+  const done = get(stepEntry(A.__manifest__, s), "status", "pending") === "done";
+  list(A[s], "open_questions").filter(isBlocking).forEach((done ? errBlockingDone : warnBlocking).bind(undefined, rep, s));
+}
+
+function checkContent(rep, A, dddDir, s) {
+  predecessorWarnings(A, s).forEach(warnStep.bind(undefined, rep, s));
+  if (s in CHECKS) CHECKS[s](rep, A, dddDir);
+  checkDecisions(rep, s, A, dddDir);
+  plainWordsWarnings(A[s]).forEach(warnStep.bind(undefined, rep, s));
+  checkBlockingQuestions(rep, A, s);
+}
+
+function checkTarget(rep, A, dddDir, s) {
+  const missing = s in A ? [] : [`artifact ${FOLDER[s]}/${s}.json not found`];
+  missing.forEach(errStep.bind(undefined, rep, s));
+  const clean = s in A && checkEnvelope(rep, A, dddDir, s) === 0;
+  if (clean) checkContent(rep, A, dddDir, s);
+}
+
+const stepTimestamp = (A, s) => [s, parseTs(get(A[s], "produced_at"))];
+const isDated = (ts, s) => Boolean(ts[s]);
+const newer = (ts, best, s) => (best === null || ts[s].epoch > ts[best].epoch ? s : best);
+
+function newestBefore(ts, dated, k) {
+  return dated.slice(0, k).reduce(newer.bind(undefined, ts), null);
+}
+
+function isStaleAt(ts, dated, s, k) {
+  const prev = newestBefore(ts, dated, k);
+  return prev !== null && ts[s].epoch < ts[prev].epoch;
+}
+
+function warnStale(rep, ts, dated, s) {
+  const prev = newestBefore(ts, dated, dated.indexOf(s));
+  rep.warn(s, `stale: produced ${ts[s].iso} but '${prev}' was re-produced ${ts[prev].iso} — re-run ddd-${s} (hand edits: bump produced_at with ddd stamp)`);
+}
+
+function staleSteps(rep, A) {
+  const ts = Object.fromEntries(STEPS.filter(hasStep.bind(undefined, A)).map(stepTimestamp.bind(undefined, A)));
+  const dated = STEPS.filter(isDated.bind(undefined, ts));
+  const stale = dated.filter(isStaleAt.bind(undefined, ts, dated));
+  stale.forEach(warnStale.bind(undefined, rep, ts, dated));
+  return stale;
+}
+
+function markStale(manifest, s) {
+  const e = setdefault(setdefault(manifest, "steps", {}), s, {});
+  const live = ["done", "draft"].includes(get(e, "status"));
+  if (live) e.status = "stale";
+  return live;
+}
+
+function writeStale(manifest, stale, mpath, persist) {
+  const changed = stale.map(markStale.bind(undefined, manifest)).some(Boolean);
+  const written = changed && persist;
+  Object.assign(manifest, changed ? { updated: now() } : {});
+  if (written) writeManifest(mpath, manifest);
+  return written;
+}
+
+function recordStale(manifest, stale, dddDir, persist) {
+  const live = truthy(manifest) && stale.length > 0;
+  return live && writeStale(manifest, stale, path.join(dddDir, "manifest.json"), persist);
+}
+
+const lacksCoinedTerms = (A, st) => st in A && !truthy(get(A[st], "coined_terms"));
+const coinedStep = (m) => m[1];
+const coinedWarning = (st) => [st, `glossary.md has a 'Coined by ddd-${st}' section but ${st}.json has no coined_terms[] — define cannot fold them in on re-run`];
+
+function glossaryWarnings(dddDir, A) {
   const gpath = path.join(dddDir, "glossary.md");
-  if (fs.existsSync(gpath)) {
-    const text = fs.readFileSync(gpath, "utf8");
-    for (const m of text.matchAll(/^## Coined by ddd-([a-z]+)/gm)) {
-      const st = m[1];
-      if (st in A && !truthy(get(A[st], "coined_terms"))) {
-        rep.warn(st, `glossary.md has a 'Coined by ddd-${st}' section but ${st}.json has no coined_terms[] — define cannot fold them in on re-run`);
-      }
-    }
-  }
+  const text = fs.existsSync(gpath) ? fs.readFileSync(gpath, "utf8") : "";
+  return [...text.matchAll(/^## Coined by ddd-([a-z]+)/gm)].map(coinedStep).filter(lacksCoinedTerms.bind(undefined, A)).map(coinedWarning);
+}
 
-  const rows = [];
-  for (const s of STEPS) {
-    const st = manifest ? dict(mSteps(), s) : {};
-    rows.push({
-      step: s,
-      status: get(st, "status", "pending"),
-      artifact: s in A,
-      updated: get(st, "updated", ""),
-      open_questions: s in A ? pyLen(get(A[s], "open_questions", [])) : get(st, "open_questions", 0),
-      errors: rep.errors.filter((x) => x[0] === s).length,
-      warnings: rep.warnings.filter((x) => x[0] === s).length,
-    });
-  }
+function openQuestions(A, st, s) {
+  return s in A ? pyLen(get(A[s], "open_questions", [])) : get(st, "open_questions", 0);
+}
 
-  const needsRun = (s) => {
-    const st = get(dict(mSteps(), s), "status", "pending");
-    return ["pending", "stale", "draft"].includes(st) || (st === "done" && !(s in A));
-  };
-  const next = manifest ? (STEPS.find(needsRun) ?? null) : null;
-  const noteBlocks = [];
-  if (next && notes) {
-    for (const tgt of STEPS.filter(needsRun)) {
-      const found = [];
-      for (const s of STEPS) {
-        if (!(s in A)) continue;
-        for (const n of list(A[s], "notes_for_downstream")) {
-          const forVal = get(n, "for");
-          if (pyIn(tgt, truthy(forVal) ? forVal : [])) found.push([s, n]);
-        }
-      }
-      if (found.length) noteBlocks.push({ step: tgt, notes: found });
-    }
-  }
+function stepRow(rep, A, s) {
+  const st = stepEntry(A.__manifest__, s);
+  const counts = { errors: countFor(rep.errors, s), warnings: countFor(rep.warnings, s) };
+  return { step: s, status: get(st, "status", "pending"), artifact: s in A, updated: get(st, "updated", ""), open_questions: openQuestions(A, st, s), ...counts };
+}
 
-  const ok = rep.errors.length === 0 && !(strict && rep.warnings.length > 0);
-  return {
-    ddd_dir: dddDir,
-    ok,
-    errors: rep.errors,
-    warnings: rep.warnings,
-    info: rep.info,
-    steps: rows,
-    step,
-    strict,
-    manifest,
-    artifacts: A,
-    next,
-    notes: noteBlocks,
-    stale,
-    staleWritten,
-    exitCode: ok ? 0 : 1,
-  };
+function needsRun(A, s) {
+  const st = get(stepEntry(A.__manifest__, s), "status", "pending");
+  return RUN_STATUSES.includes(st) || (st === "done" && !(s in A));
+}
+
+const isAddressed = (tgt, n) => pyIn(tgt, truthy(get(n, "for")) ? get(n, "for") : []);
+const tagNote = (s, n) => [s, n];
+
+function stepNotes(A, tgt, s) {
+  return list(A[s], "notes_for_downstream").filter(isAddressed.bind(undefined, tgt)).map(tagNote.bind(undefined, s));
+}
+
+function noteBlock(A, tgt) {
+  const found = STEPS.filter(hasStep.bind(undefined, A)).flatMap(stepNotes.bind(undefined, A, tgt));
+  return found.length ? [{ step: tgt, notes: found }] : [];
+}
+
+function nextStep(A) {
+  return A.__manifest__ ? (STEPS.find(needsRun.bind(undefined, A)) ?? null) : null;
+}
+
+function noteBlocks(A, next, notes) {
+  return next && notes ? STEPS.filter(needsRun.bind(undefined, A)).flatMap(noteBlock.bind(undefined, A)) : [];
+}
+
+function findingsOf(rep, A) {
+  return { errors: rep.errors, warnings: rep.warnings, info: rep.info, steps: STEPS.map(stepRow.bind(undefined, rep, A)) };
+}
+
+function runOf(A, options) {
+  const next = nextStep(A);
+  return { step: options.step, strict: options.strict, manifest: A.__manifest__, artifacts: A, next, notes: noteBlocks(A, next, options.notes) };
+}
+
+function reportOf(rep, A, dddDir, options, staleness) {
+  const ok = rep.errors.length === 0 && !(options.strict && rep.warnings.length > 0);
+  return { ddd_dir: dddDir, ok, ...findingsOf(rep, A), ...runOf(A, options), ...staleness, exitCode: ok ? 0 : 1 };
+}
+
+function checkStaleness(rep, A, dddDir, persist) {
+  const stale = staleSteps(rep, A);
+  return { stale, staleWritten: recordStale(A.__manifest__, stale, dddDir, persist) };
+}
+
+function checkWorkspace(rep, dddDir, step) {
+  const A = loadArtifacts(rep, dddDir);
+  const targets = step ? [step] : STEPS.filter(hasStep.bind(undefined, A));
+  targets.forEach(checkTarget.bind(undefined, rep, A, dddDir));
+  return A;
+}
+
+export function validate(dddDirIn, opts = {}) {
+  const options = optionsOf(opts);
+  const dddDir = path.resolve(dddDirIn ?? "ddd");
+  const missing = folderError(dddDir);
+  if (missing) throw missing;
+  const rep = new Report();
+  const A = checkWorkspace(rep, dddDir, options.step);
+  const staleness = checkStaleness(rep, A, dddDir, options.persist);
+  glossaryWarnings(dddDir, A).forEach(warnPair.bind(undefined, rep));
+  return reportOf(rep, A, dddDir, options, staleness);
 }
 
 export function renderJson(report) {
