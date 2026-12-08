@@ -1,0 +1,280 @@
+schema_version: 1
+skill: blender-game-optimization
+source_digest: "sha256:a95b23fbd1f7eb5daa4ba323b518911b04dfc359f5f13b80799bfadc82c8a312"
+kind: procedure
+intent: >-
+  Measure, clean, reduce, and validate Blender assets against real-time engine
+  budgets (mobile, Roblox, web, VR, console, PC, UE5 Nanite) using mesh_stats.py
+  and make_lods.py. Covers decimation modes and UV-tear recovery, GPU vertex-split
+  costs, material merging and ORM packing, instancing, engine-specific LOD rules
+  and collision proxies, rig/shape-key optimization, and join/Weld gotchas.
+triggers:
+  - phrase: "optimize Blender asset for game engine budget"
+    when: "an asset is too heavy, exceeds a platform budget, or is being prepared for export"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "generate Blender LOD chain or reduce draw calls"
+    when: "a game asset needs LOD1-LOD3 meshes, material merging, atlases, trim sheets, or instancing"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "platform triangle material texture and bone budgets for mobile Roblox web VR console PC"
+    when: "checking per-asset or whole-scene limits for mobile, Roblox, web, Quest VR, console, PC, or UE5 Nanite"
+    depth: 1
+    source: {file: SKILL.md, section: "Budgets (guidance per asset, 2026)"}
+  - phrase: "choose Decimate mode COLLAPSE UNSUBDIV or planar DISSOLVE"
+    when: "decimating organic scans, subdivided quads, or hard-surface CAD meshes without ruining silhouettes or UV seams"
+    depth: 1
+    source: {file: SKILL.md, section: Decimate modes}
+  - phrase: "UV seams and hard edges inflating GPU vertex count"
+    when: "engine vertex count is 1.5-3x higher than Blender because of vertex splits across seams, sharp edges, or extra UV sets"
+    depth: 1
+    source: {file: SKILL.md, section: "The hidden cost: vertex splits"}
+  - phrase: "Roblox RenderFidelity Automatic or Unreal Nanite or Godot auto mesh LOD"
+    when: "deciding whether to build a manual LOD chain, skeletal LODs, far-LOD impostors, or rely on engine auto-LOD"
+    depth: 1
+    source: {file: SKILL.md, section: LOD rules}
+  - phrase: "texture VRAM memory and ORM channel packing"
+    when: "estimating uncompressed RGBA8 mipmap VRAM or packing grayscale maps into ORM channels to cut texture memory 3x"
+    depth: 1
+    source: {file: SKILL.md, section: Draw calls and batching}
+  - phrase: "export linked duplicates with EXT_mesh_gpu_instancing or merge static meshes"
+    when: "batching repeated props via Alt+D instancing or joining static co-visible meshes without breaking frustum culling"
+    depth: 1
+    source: {file: SKILL.md, section: Draw calls and batching}
+  - phrase: "create separate collision proxy UCX -colonly -convcolonly or CollisionFidelity"
+    when: "building low-vertex box or convex-hull physics proxies for Unreal, Godot, Unity, or Roblox"
+    depth: 1
+    source: {file: SKILL.md, section: Collision}
+  - phrase: "limit skin weights to 4 influences remove non-deforming bones or drop unused shape keys"
+    when: "reducing rig and animation cost with vertex_group_limit_total, use_armature_deform_only, baked constraints, or glTF sparse accessors"
+    depth: 1
+    source: {file: SKILL.md, section: Rig and animation cost}
+  - phrase: "Ctrl+J join loses UVs or Weld modifier CONNECTED mode"
+    when: "joining meshes with mismatched UV map names or doing non-destructive merge by distance without welding separate parts"
+    depth: 1
+    source: {file: SKILL.md, section: Gotchas}
+  - phrase: "run mesh_stats.py budget check for character or prop"
+    when: "measuring evaluated tris, draw calls, unique materials, texture VRAM, and bone count against a platform budget in Blender"
+    depth: 2
+    source: {file: scripts/mesh_stats.py}
+  - phrase: "run make_lods.py with custom ratios symmetry cleanup rename or LOD collection"
+    when: "generating hidden _LOD1.._LODN meshes with evaluated modifiers, COLLAPSE triangulation, and optional cleanup or collection linking"
+    depth: 2
+    source: {file: scripts/make_lods.py}
+  - phrase: "call optimization script via MCP run() or headless CLI @@JSON@@ with --save"
+    when: "running mesh_stats.py or make_lods.py headless or via MCP and parsing @@JSON@@ output or saving the .blend"
+    depth: 2
+    source: {file: scripts/_bpyx.py}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    class: gating
+    reason: "blender-core defines the live MCP and headless CLI execution model and 5.2+ bpy rules for running optimization scripts."
+  - type: depends_on
+    target: blender-asset-qa
+    class: gating
+    when: ["mesh geometry is cleaned, decimated, or converted to LODs"]
+    reason: "SKILL.md requires qa_check for back_to_back faces during cleanup, look or review_shots for LOD silhouettes, and full asset QA after optimizing."
+  - type: composes_with
+    target: blender-texture-baking
+    class: informational
+    when: ["high-poly detail is baked to normal maps or grayscale maps are packed into ORM channels"]
+    reason: "Step 3 delegates baking reduced geometric detail into normal maps and ORM texture sets to blender-texture-baking."
+  - type: composes_with
+    target: blender-export-pipelines
+    class: informational
+    when: ["the optimized asset and LOD chain are ready to leave Blender for Roblox, Unity, Unreal, Godot, or web"]
+    reason: "Step 6 hands off the re-measured and QA-verified asset to blender-export-pipelines for engine-specific export presets."
+  - type: composes_with
+    target: blender-retopology-uv
+    class: informational
+    when: ["decimation tears UVs at LOD1, UV seams cause excess vertex splits, or manual retopology is needed"]
+    reason: "blender-retopology-uv handles re-unwrapping torn LOD UVs, aligning UV seams with sharp edges, and quad retopology."
+  - type: composes_with
+    target: blender-pbr-materials
+    class: informational
+    when: ["merging material slots or packing ORM texture channels"]
+    reason: "blender-pbr-materials covers engine-ready Principled BSDF wiring and ORM channel packing for draw-call and VRAM reduction."
+  - type: composes_with
+    target: blender-texturing
+    class: informational
+    when: ["consolidating props onto shared trim sheets or texture atlases"]
+    reason: "blender-texturing covers authoring trim sheets and shared tiling materials to keep assets at 1-2 material slots."
+  - type: composes_with
+    target: blender-character-rigging
+    class: informational
+    when: ["a skeletal asset exceeds bone or per-vertex weight influence budgets"]
+    reason: "blender-character-rigging handles deform-only game skeletons, 4-influence skin weight limits, and rig validation."
+  - type: composes_with
+    target: blender-ue-pipeline
+    class: informational
+    when: ["targeting Unreal Engine with UCX collision proxies, static LOD chains, or Nanite rules"]
+    reason: "blender-ue-pipeline carries Unreal-specific UCX collision, LOD naming, and FBX handoff rules."
+  - type: composes_with
+    target: blender-workflow-recipes
+    class: informational
+    when: ["game optimization is one stage inside a full prop, character, or Roblox asset pipeline"]
+    reason: "blender-workflow-recipes chains mesh_stats.py and make_lods.py between QA and export in end-to-end asset playbooks."
+  - type: similar_to
+    target: godot-optimization
+    class: informational
+    when: ["optimizing draw calls, LODs, or budgets inside Godot rather than in Blender"]
+    reason: "Both target real-time triangle, draw-call, and LOD budgets; blender-game-optimization optimizes source assets in Blender while godot-optimization profiles and tunes inside Godot."
+scenes:
+  - id: measure
+    type: ACQUIRE
+    goal: "Measure current triangle, material, draw-call, texture VRAM, and bone counts against the target platform budget."
+    entry_conditions: ["the Blender asset and target platform budget are known"]
+    exit_conditions: ["baseline metrics and over-budget items are recorded from mesh_stats.py"]
+    steps:
+      - id: measure-baseline
+        when: "starting optimization of a Blender asset for a target platform"
+        do: "Run scripts/mesh_stats.py with --objects and --budget mobile|roblox|web|vr|console|pc (triangulate first if the engine will triangulate)."
+        check: "the @@JSON@@ output reports ok true, total_tris, draw_calls_est, unique_materials, texture_vram_mb_uncompressed, bones, and budget.over"
+        source: {file: scripts/mesh_stats.py}
+  - id: clean
+    type: ACT
+    goal: "Remove duplicate vertices, degenerate geometry, loose parts, and hidden interior faces."
+    entry_conditions: ["baseline metrics exist"]
+    exit_conditions: ["mesh cleanup is applied and hidden faces are removed"]
+    steps:
+      - id: clean-mesh-geometry
+        when: "baseline measurement shows geometry to optimize or before decimation"
+        do: "Merge vertices by distance (0.1 mm, or non-destructive Weld modifier with mode=CONNECTED), dissolve degenerate edges and faces, and delete loose vertices (via make_lods.py cleanup() or --cleanup)."
+        check: "cleanup removes duplicate, degenerate, and loose vertices without welding separate parts"
+        needs: [measure-baseline]
+        source: {file: scripts/make_lods.py}
+      - id: remove-hidden-faces
+        when: "the asset has overlapping or internal parts"
+        do: "Run blender-asset-qa qa_check to locate back_to_back faces and inspect in X-ray mode; delete hidden interior and back-to-back faces."
+        check: "qa_check reports 0 back_to_back findings and X-ray view shows no wasted interior faces"
+        needs: [clean-mesh-geometry]
+        optional: true
+        source: {file: SKILL.md, section: Procedure}
+  - id: reduce
+    type: ACT
+    goal: "Reduce geometry, vertex splits, materials, draw calls, collision, and rig cost in order of cheapest visual loss."
+    entry_conditions: ["mesh geometry is cleaned"]
+    exit_conditions: ["geometry, materials, collision proxies, and rig weights fit the target budget"]
+    steps:
+      - id: reduce-geometry-and-splits
+        when: "triangle count or GPU vertex split count exceeds budget"
+        do: "Reduce in order: remove flat-area edge loops (Limited Dissolve 1-5 degrees), simplify over-segmented cylinders, decimate a copy (COLLAPSE with vertex-group protection, UNSUBDIV for subdivided quads, or planar DISSOLVE with SEAM/SHARP/MATERIAL/UV delimits), align hard edges with UV seams, drop unused UV sets or vertex colors, and bake fine detail to normals via blender-texture-baking."
+        check: "evaluated triangle count drops toward the budget while silhouette and UV seams remain intact"
+        needs: [clean-mesh-geometry]
+        source: {file: SKILL.md, section: Procedure}
+      - id: consolidate-materials-and-draws
+        when: "material slots, draw calls, or texture VRAM exceed budget"
+        do: "Merge material slots to 1-2 per asset using atlases, trim sheets, or shared tiling materials; rename UV maps identically before Ctrl+J joining static co-visible meshes; use linked duplicates (Alt+D) or collection instances for repeated objects; resize textures to platform limits and pack grayscale maps into ORM channels."
+        check: "mesh_stats.py shows unique_materials, draw_calls_est, and texture sizes within the platform budget and UV maps remain intact after any join"
+        needs: [reduce-geometry-and-splits]
+        optional: true
+        source: {file: SKILL.md, section: Draw calls and batching}
+      - id: build-collision-proxies
+        when: "the asset needs physics collision in an engine"
+        do: "Create separate box or convex-hull collision proxies (32-255 verts max) named for the target engine (UE UCX_<Mesh>_##, Godot -colonly/-convcolonly, Unity simplified MeshCollider, Roblox CollisionFidelity); never use the render mesh for moving objects."
+        check: "collision proxy objects exist with <= 255 verts and match target engine naming"
+        needs: [reduce-geometry-and-splits]
+        optional: true
+        source: {file: SKILL.md, section: Collision}
+      - id: optimize-rig-and-animation
+        when: "the asset has an armature, animation constraints, or shape keys"
+        do: "Limit skin weights to 4 influences per vertex (vertex_group_limit_total(limit=4) and normalize), restrict export to deforming bones (use_armature_deform_only), bake constraints and drivers to keyframes, and drop unused shape keys."
+        check: "bone count fits the platform budget, max influences per vertex <= 4, and unused shape keys are removed"
+        needs: [reduce-geometry-and-splits]
+        optional: true
+        source: {file: SKILL.md, section: Rig and animation cost}
+  - id: lods
+    type: ACT
+    goal: "Generate the LOD chain when the target platform uses manual LODs."
+    entry_conditions: ["LOD0 geometry and materials are finalized"]
+    exit_conditions: ["manual LOD1-LOD3 meshes exist with matching pivots and bounds, or engine auto-LOD is documented"]
+    steps:
+      - id: generate-lod-chain
+        when: "the target engine requires manual LODs (skip for Roblox RenderFidelity=Automatic, UE5 static opaque/masked Nanite, or Godot auto mesh LOD)"
+        do: "Run scripts/make_lods.py -- --objects <name> --rename [--ratios 0.5 0.25 0.125] [--symmetry] [--collection LODs] [--save out.blend] so LOD1-LOD3 halve tris per level with the same pivot, bounds, and same or fewer materials (use impostors/billboards for far foliage and drop finger/face bones at skeletal LOD2+)."
+        check: "make_lods.py emits ok true with LOD0..LOD3 triangle counts halving per level and matching object names"
+        needs: [reduce-geometry-and-splits]
+        optional: true
+        report_skip_reason: true
+        source: {file: scripts/make_lods.py}
+  - id: recover-uv-tear
+    type: RECOVER
+    goal: "Recover when LOD decimation tears UVs or damages the silhouette."
+    entry_conditions: ["LOD inspection shows torn UVs or broken silhouette at LOD1 or higher"]
+    exit_conditions: ["the affected LOD has clean UVs and acceptable silhouette"]
+    steps:
+      - id: fix-torn-lod-uvs
+        when: "UVs tear or silhouette breaks after decimation at LOD1 or higher"
+        do: "Back off the decimation ratio, protect UV seams and hero regions with a vertex group on a fresh copy, or re-unwrap via blender-retopology-uv or author a manual LOD mesh."
+        check: "visual inspection of the rebuilt LOD shows intact UVs and silhouette"
+        needs: [generate-lod-chain]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Decimate modes}
+  - id: verify
+    type: VERIFY
+    goal: "Verify LOD silhouettes, re-measure budgets, and pass asset QA."
+    entry_conditions: ["reduction and any LOD generation are complete"]
+    exit_conditions: ["silhouettes are visually verified, mesh_stats.py budget passes, and blender-asset-qa passes"]
+    steps:
+      - id: inspect-lod-silhouettes
+        when: "LOD meshes were generated"
+        do: "Unhide or target each generated LOD (make_lods.py hides LOD1..N by default) and inspect every LOD silhouette and UV seam with look or blender-asset-qa review_shots."
+        check: "every LOD level silhouette and UV seam is visually reviewed at expected screen-size ratios (0.5, 0.25, 0.125)"
+        needs: [generate-lod-chain]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Procedure}
+      - id: remeasure-budget
+        when: "all geometry, material, collision, rig, and LOD edits are done"
+        do: "Re-run scripts/mesh_stats.py with --objects and --budget <platform> on the optimized asset."
+        check: "the @@JSON@@ output reports ok true and budget.pass true (or documents any accepted overrun)"
+        needs: [reduce-geometry-and-splits]
+        report_skip_reason: true
+        source: {file: scripts/mesh_stats.py}
+      - id: run-asset-qa
+        when: "the asset passes re-measurement"
+        do: "Run blender-asset-qa (qa_check.py and visual review) on the optimized asset."
+        check: "blender-asset-qa passes with 0 unresolved errors"
+        needs: [remeasure-budget]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Procedure}
+  - id: finalize
+    type: FINALIZE
+    goal: "Save the optimized blend file, report final metrics, and hand off for export."
+    entry_conditions: ["re-measurement and blender-asset-qa passed"]
+    exit_conditions: ["optimized asset is saved and ready for blender-export-pipelines"]
+    steps:
+      - id: save-and-export-handoff
+        when: "re-measurement and asset QA pass"
+        do: "Save the updated .blend (via --save or save_as_mainfile), report before/after tris, draw calls, materials, VRAM, bones, and LOD counts, and hand off to blender-export-pipelines."
+        check: "the saved .blend exists on disk, final stats are reported, and export proceeds via blender-export-pipelines if requested"
+        needs: [run-asset-qa]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Procedure}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "SKILL.md Procedure step 2 instructs running make_lods.py --cleanup as a cleanup step before reduction, material merging, and step 5 LOD creation, but scripts/make_lods.py has no cleanup-only mode and always generates _LOD1.._LOD3 (even empty --ratios falls back to [0.5, 0.25, 0.125]). Its docstring also says 'Also cleans the mesh first' even though do_cleanup defaults to False."
+    target: scripts/make_lods.py
+  - code: conflict
+    severity: low
+    detail: "SKILL.md budgets Roblox at <=20k tris per MeshPart, <=10,742 per body, and <=4k per accessory/clothing, but scripts/mesh_stats.py checks summed total_tris across all passed objects and classifies character vs prop solely by whether an ARMATURE modifier exists, so unrigged characters or accessories are checked against prop_tris (20000)."
+    target: scripts/mesh_stats.py
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names bone budgets but omits the Rig and animation cost section (4-influence vertex_group_limit_total, use_armature_deform_only, baking constraints/drivers, and shape-key / glTF sparse accessor cost)."
+    target: optimize-rig-and-animation
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits UV-tear recovery on LOD decimation, engine-specific LOD bypasses (UE5 Nanite, Roblox RenderFidelity=Automatic, Godot auto mesh LOD), Ctrl+J UV-map name loss, and Weld modifier CONNECTED mode."
+    target: fix-torn-lod-uvs
+  - code: other
+    severity: low
+    detail: "scripts/make_lods.py hides generated LOD objects (hide_set(True), hide_render = True), hardcodes COLLAPSE decimation without UNSUBDIV, planar DISSOLVE, or vertex-group protection options described in SKILL.md, and hardcodes screen_size_hint for LOD1..LOD3 regardless of custom --ratios."
+    target: scripts/make_lods.py
+  - code: other
+    severity: low
+    detail: "SKILL.md Procedure omits --save on make_lods.py and does not explicitly state saving the .blend or reporting before/after metrics, relying on scripts/_bpyx.py and blender-core."
+    target: save-and-export-handoff
