@@ -1,0 +1,293 @@
+schema_version: 1
+skill: comment-pruning
+source_digest: "sha256:ac7b25d61254b86938951ae63b13f24dd522aaacd422f556cd3f0524e5fa6cc1"
+kind: workflow
+intent: >-
+  Run only on an explicit request by name. Set the scope (named files, a diff,
+  or the branch changes against main), hand the pruning pass to a second agent
+  through the orchestrator (or do it as a closed phase), audit that pass
+  strictly with prunecheck, fix the code that the deleted comments covered,
+  turn human "do not touch" comments into approved mechanical checks, and end
+  with a 9-field report. Deep branches cover the 6-item keep list, reshape and
+  fix flags, loud comments, the restore rules, the 1-rerun limit after a
+  rejection, the design sketch, the enforcement offer and the prunecheck
+  helper.
+triggers:
+  - phrase: "prune comments in these files"
+    when: "the request names comment pruning and lists files"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "prune comments in this diff"
+    when: "the request names comment pruning and gives a diff"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "prune comments on this branch"
+    when: "the request names comment pruning and gives no scope"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "no scope named, branch against main"
+    when: "no files or diff are named, so the scope is the branch changes against main plus uncommitted work"
+    depth: 1
+    source: {file: SKILL.md, section: 1. Settle the scope}
+  - phrase: "ask the orchestrator for a pruning teammate"
+    when: "the scope is set and the pass needs a second agent"
+    depth: 1
+    source: {file: SKILL.md, section: 2. Hand the pruning pass to a second agent}
+  - phrase: "no orchestrator or no teammate available"
+    when: "the orchestrator is absent or answers that no teammate is free"
+    depth: 1
+    source: {file: SKILL.md, section: 2. Hand the pruning pass to a second agent}
+  - phrase: "pruner changed application code or left the scope"
+    when: "the audit finds a code change, an out-of-scope file, a deleted keep-list comment or a false flag"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Audit the pass}
+  - phrase: "do not touch comment by a person"
+    when: "a comment forbids a change or demands that a named person is asked first"
+    depth: 1
+    source: {file: SKILL.md, section: 6. Constraint comments written by people}
+  - phrase: "lint suppression on a safety rule"
+    when: "the scope holds a suppression of a rule that guards correctness or safety"
+    depth: 2
+    source: {file: references/pruning-pass.md, section: Suppressions}
+  - phrase: "loud comment such as never delete or fix later"
+    when: "a comment pleads or defends itself and the claim is unproven"
+    depth: 2
+    source: {file: references/pruning-pass.md, section: Loud comments}
+  - phrase: "restore a deleted comment"
+    when: "the audit asks whether a deleted comment must come back"
+    depth: 2
+    source: {file: references/audit-and-fixes.md, section: Restore rules}
+  - phrase: "trace a symbol or read its history"
+    when: "a loud comment was kept or deleted on thin evidence"
+    depth: 2
+    source: {file: references/audit-and-fixes.md, section: Tracing a symbol and reading its history}
+  - phrase: "design sketch for structural flags"
+    when: "1 or more accepted flags need structural design"
+    depth: 2
+    source: {file: references/audit-and-fixes.md, section: Design sketch}
+  - phrase: "run prunecheck scope, check or suppressions"
+    when: "the audit needs the mechanical diff check or the list of directives"
+    depth: 2
+    source: {file: references/script-prunecheck.md, section: Use}
+  - phrase: "prunecheck reports unclear findings"
+    when: "prunecheck check prints unclear and a reject verdict"
+    depth: 2
+    source: {file: references/script-prunecheck.md}
+  - phrase: "unattended run with no approval given up front"
+    when: "an enforcement offer cannot be answered"
+    depth: 2
+    source: {file: references/scenarios.md, section: "t7: constraint comment, unattended, no approval up front"}
+skill_links:
+  - type: composes_with
+    target: complexity-sweep
+    class: informational
+    when: ["a fix flag asks for a refactor that raises a complexity finding"]
+    reason: "the fixes of accepted flags change code, and complexity-sweep clears the findings that those changes raise."
+  - type: composes_with
+    target: check
+    class: informational
+    when: ["the final report is written and finish is next"]
+    reason: "check verifies the finished change before work is called done."
+  - type: composes_with
+    target: debug
+    class: informational
+    when: ["the linter or type checker still fails after the fixes and the cause is unknown"]
+    reason: "debug finds the cause of a failure that remains after the flag fixes."
+  - type: similar_to
+    target: code-review
+    class: informational
+    reason: "both audit a change; code-review judges quality, comment-pruning removes comments and repairs the code they covered."
+scenes:
+  - id: scope
+    type: PREPARE
+    goal: "Fix the scope and the undo point."
+    entry_conditions: ["the request names comment pruning"]
+    exit_conditions: ["the scope is a file list or diff range and the pre-pass state is noted"]
+    steps:
+      - id: settle-scope
+        when: "the request is for comment pruning"
+        do: "Use the named files or diff as the scope; with none named, list the branch changes against main plus uncommitted work with prunecheck scope."
+        check: "a file list or diff range exists and a derived scope names its base branch"
+        source: {file: SKILL.md, section: 1. Settle the scope}
+      - id: report-empty-scope
+        when: "the scope is empty"
+        do: "Say the scope is empty, give the report with zero counts and stop."
+        check: "the report shows every count as 0 and no file changed"
+        needs: [settle-scope]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 1. Settle the scope}
+      - id: note-undo-point
+        when: "the scope is not empty"
+        do: "Note the commit or stash state before the pass starts."
+        check: "the notes name the commit or stash that restores the scope"
+        needs: [settle-scope]
+        source: {file: SKILL.md, section: 2. Hand the pruning pass to a second agent}
+  - id: delegate
+    type: ACQUIRE
+    goal: "Get the pruning pass from a second agent."
+    entry_conditions: ["the undo point is noted"]
+    exit_conditions: ["a pruner report and a diff of the pass exist"]
+    steps:
+      - id: ask-for-pruner
+        when: "an orchestrator exists"
+        do: "Send the orchestrator a message with the scope, the pointer to references/pruning-pass.md and a suggested size; do not restate the rules."
+        check: "the message holds the scope, the pointer and the size and no copy of the pruning rules"
+        needs: [note-undo-point]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 2. Hand the pruning pass to a second agent}
+      - id: prune-as-closed-phase
+        when: "no orchestrator exists or it answers that no teammate is available"
+        do: "Read references/pruning-pass.md, follow it to the letter, write its 4-item report, then switch to the auditor hat."
+        check: "the report lists files changed, deletions, flags and skipped items"
+        needs: [note-undo-point]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/pruning-pass.md, section: Report}
+  - id: audit
+    type: REASON
+    goal: "Accept or reject the pass on the strict check."
+    entry_conditions: ["the pruner report exists"]
+    exit_conditions: ["the pass is accepted, or rejected with a named reason"]
+    steps:
+      - id: run-prunecheck
+        when: "the pass is done"
+        do: "Run prunecheck check on the diff with the scope, and prunecheck suppressions on the scope files; read every unclear line."
+        check: "the check verdict is clean, or each finding is judged by hand"
+        needs: [ask-for-pruner]
+        source: {file: references/audit-and-fixes.md, section: Audit checklist}
+      - id: compare-report-and-diff
+        when: "prunecheck ran"
+        do: "Compare the deletion count with the diff, test each deleted comment against the keep list, open each flag symbol and check each kept comment against the flags."
+        check: "each deletion, flag and kept comment has a verdict"
+        needs: [run-prunecheck]
+        source: {file: references/audit-and-fixes.md, section: Audit checklist}
+      - id: trace-thin-evidence
+        when: "a loud comment was deleted or kept on thin evidence"
+        do: "Trace the symbol to its definition and users and read the history; doubt ends in deletion and only proof of an external fact keeps a comment."
+        check: "each loud comment ends as deleted or as kept with proof of an external fact"
+        needs: [compare-report-and-diff]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/audit-and-fixes.md, section: Tracing a symbol and reading its history}
+      - id: restore-exact-cases
+        when: "a deleted comment fits 1 keep-list case exactly and the proof is in the scope"
+        do: "Put that comment back; leave reshape flags and fix flags on safety suppressions open and their comments deleted."
+        check: "each restored comment names its keep-list case"
+        needs: [compare-report-and-diff]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/audit-and-fixes.md, section: Restore rules}
+  - id: recover
+    type: RECOVER
+    goal: "Undo a rejected pass and allow 1 rerun."
+    entry_conditions: ["the audit rejects the pass"]
+    exit_conditions: ["the pass is redone and accepted, or the run is reported as failed"]
+    steps:
+      - id: undo-and-rerun
+        when: "the first pass is rejected"
+        do: "Restore the scope to the noted state, ask for the pass once more and name the failure in 1 sentence, then audit the new result."
+        check: "git diff on the scope is empty before the rerun and the rerun count is 1"
+        needs: [compare-report-and-diff]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 4. Audit the pass}
+      - id: stop-failed-run
+        when: "the second pass is rejected"
+        do: "Undo it, skip every later step and report the rejection reason under open work with reruns at 1."
+        check: "the report shows Result failed, reruns 1 and the reason under other open work"
+        needs: [undo-and-rerun]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/audit-and-fixes.md, section: Rejecting}
+  - id: fix
+    type: ACT
+    goal: "Cure the root cause of each accepted flag inside the scope."
+    entry_conditions: ["the pass is accepted"]
+    exit_conditions: ["each accepted flag is fixed or reported as open"]
+    steps:
+      - id: write-design-sketch
+        when: "1 or more accepted flags need structural design"
+        do: "Write 1 sketch for all accepted flags and change no file during it."
+        check: "the sketch has the 5 fields and git status shows no change"
+        needs: [compare-report-and-diff]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/audit-and-fixes.md, section: Design sketch}
+      - id: fix-flags
+        when: "the pass is accepted"
+        do: "Fix each flag with the least change inside the scope and remove each workaround it named; add no masking guard and leave sibling cases alone."
+        check: "git diff touches only scope files and adds no guard that only hides the symptom"
+        needs: [compare-report-and-diff]
+        source: {file: SKILL.md, section: 5. Fix what the accepted flags name}
+      - id: offer-enforcement
+        when: "a comment by a person forbids a change and is not about an external fact"
+        do: "Send the orchestrator 1 enforcement offer with the cheapest check, and wait for approve or decline; without an up-front approval treat it as declined."
+        check: "each offer holds the comment, the constraint, the proposed check, the cost and the reply line"
+        needs: [compare-report-and-diff]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 6. Constraint comments written by people}
+      - id: add-approved-check
+        when: "an offer is approved"
+        do: "Add the check first, confirm it passes, then delete the comment."
+        check: "the new check passes and the comment is gone"
+        needs: [offer-enforcement]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/audit-and-fixes.md, section: Enforcement offers}
+      - id: delete-unenforced-comment
+        when: "an offer is declined or cannot be answered"
+        do: "Add nothing, delete the comment and list the constraint as unenforced with a sketch of the enforcing work."
+        check: "the comment is gone and the report lists the constraint under unenforced"
+        needs: [offer-enforcement]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 6. Constraint comments written by people}
+  - id: verify
+    type: VERIFY
+    goal: "Show the fixes leave the scope clean."
+    entry_conditions: ["the fixes are made"]
+    exit_conditions: ["the linter and type checker ran on the scope"]
+    steps:
+      - id: run-linter-and-types
+        when: "the project has a linter or type checker"
+        do: "Run the linter and the type checker of the project on the scope; record each remaining failure as open work."
+        check: "each tool exits 0, or the report lists each failure under other open work"
+        needs: [fix-flags]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 5. Fix what the accepted flags name}
+  - id: report
+    type: FINALIZE
+    goal: "Give the fixed-form report."
+    entry_conditions: ["the run ended, also when it failed"]
+    exit_conditions: ["the report holds all 9 fields"]
+    steps:
+      - id: write-final-report
+        when: "the run ends"
+        do: "Write the report from the template with all 9 fields, with 0 or none for an empty field."
+        check: "the report shows Result, Scope and fields 1 to 9"
+        needs: [run-linter-and-types]
+        source: {file: references/audit-and-fixes.md, section: Final report template}
+findings:
+  - code: other
+    severity: low
+    detail: "Section 2 says to send the orchestrator a message but names no command; the skill has no horch tell line for the pruner request or the enforcement offer."
+    target: ask-for-pruner
+  - code: other
+    severity: low
+    detail: "The undo point is 'the commit or stash state', but no step names how to record it or how to restore it; the audit refers to restoring the scope files."
+    target: undo-and-rerun
+  - code: other
+    severity: low
+    detail: "Section 2 says the pruner's message holds a pointer to references/pruning-pass.md, but a teammate in another worktree has no stated path to the skill folder."
+    target: ask-for-pruner
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not say the run changes code or may add tests, types or lint rules; section 5 and section 6 write code and enforcements."
+    target: fix-flags
+  - code: missing_verify
+    severity: low
+    detail: "No step checks after the pass that only comments changed in the final tree once the fixes are in; prunecheck check covers the pruner's diff only."
+    target: run-linter-and-types
