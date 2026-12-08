@@ -1,19 +1,28 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import os
+import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from base import RecreateTestCase  # noqa: E402
+from base import RECREATE, RecreateTestCase  # noqa: E402
+
+
+def clean(cid: str) -> str:
+    return "u-" + hashlib.sha256(cid.encode()).hexdigest()[:12]
 
 
 def capability(cid: str, behaviors: list[str], unknowns: list[str] | None = None, title: str | None = None) -> dict:
     return {
         "capability_id": cid,
+        "clean_id": clean(cid),
         "title": title or cid.replace("-", " ").title(),
         "summary": f"The {cid} capability.",
         "behaviors": behaviors,
@@ -243,6 +252,8 @@ class CompareTest(RecreateTestCase):
         doc = json.loads(self.compare().stdout)
         self.assertEqual(self.schema_errors(doc, "capability-compare"), [])
         self.assertNotEqual(self.schema_errors(dict(doc, schema_version=True), "capability-compare"), [])
+        newline = dict(doc, unused_mappings=[{"outside_id": "retired\n", "inside_id": "gone"}])
+        self.assertNotEqual(self.schema_errors(newline, "capability-compare"), [])
 
     def test_input_over_the_read_cap_is_refused(self) -> None:
         from intakelib.recreate import compare
@@ -252,6 +263,112 @@ class CompareTest(RecreateTestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("outside.json", r.stderr)
         self.assertIn(str(compare.MAX_INPUT_BYTES), r.stderr)
+        r = self.compare("--map", str(self.write("map.json", big)))
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("map.json", r.stderr)
+        self.assertIn(str(compare.MAX_INPUT_BYTES), r.stderr)
+
+    def test_an_outside_list_matches_its_export_by_clean_id(self) -> None:
+        cart = capability("cart", ["Adds 1 item."])
+        exported = dict(cart, capability_id=cart["clean_id"], title="Cart")
+        outside = capability_list("repo", "outside-app", [cart, capability("wishlist", ["Saves 1 item."])], "a" * 40)
+        r = self.compare(outside=outside, inside=capability_list("internal", "inside-app", [exported]))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        doc = json.loads(r.stdout)
+        self.assertEqual([(m["outside_id"], m["inside_id"], m["title"]) for m in doc["in_both"]],
+                         [("cart", cart["clean_id"], "Cart")])
+        self.assertEqual([c["capability_id"] for c in doc["only_outside"]], ["wishlist"])
+        self.assertEqual(doc["only_inside"], [])
+        self.assertIn("only outside: wishlist", r.stderr)
+
+    def test_the_same_capability_id_with_another_clean_id_does_not_match(self) -> None:
+        moved = dict(capability("cart", ["Adds 1 item."]), clean_id="u-0123456789ab")
+        r = self.compare(outside=capability_list("repo", "a", [capability("cart", ["Adds 1 item."])]),
+                         inside=capability_list("internal", "b", [moved]))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout)["counts"]["in_both"], 0)
+
+    def test_a_row_without_a_clean_id_is_refused(self) -> None:
+        bare = {k: v for k, v in capability("cart", ["Adds 1 item."]).items() if k != "clean_id"}
+        for side in ("outside", "inside"):
+            with self.subTest(side=side):
+                lists = {"outside": OUTSIDE, "inside": INSIDE, side: capability_list("repo", "app", [bare])}
+                r = self.compare(**lists)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn(f"{side}.json", r.stderr)
+                self.assertIn("'cart' has no clean_id", r.stderr)
+                self.assertEqual(r.stdout, "")
+
+    def test_two_rows_with_one_clean_id_are_refused(self) -> None:
+        twin = dict(capability("basket", ["Adds 1 item."]), clean_id=clean("cart"))
+        r = self.compare(outside=capability_list("repo", "a", [capability("cart", []), twin]))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn(clean("cart"), r.stderr)
+
+    def test_escaped_quotes_stay_inside_the_literal(self) -> None:
+        for old_text, new_text in (
+            ('Writes "say \\"YES\\" now".', 'Writes "say \\"yes\\" now".'),
+            ('Writes "say \\"a  b\\" now".', 'Writes "say \\"a b\\" now".'),
+            ("Prints `a \\` B`.", "Prints `a \\` b`."),
+        ):
+            with self.subTest(old=old_text, new=new_text):
+                old = capability_list("repo", "outside-app", [capability("reply", [old_text])], "b" * 40)
+                new = capability_list("repo", "outside-app", [capability("reply", [new_text])], "a" * 40)
+                r = self.compare(outside=new, inside=old)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(json.loads(r.stdout)["in_both"][0]["status"], "changed")
+
+    def test_many_escaped_quotes_split_in_linear_time(self) -> None:
+        from intakelib.recreate import compare
+
+        start = time.monotonic()
+        compare._rule('"' + '\\"' * 200000)
+        compare._rule("`" * 200000 + '"' * 200000)
+        self.assertLess(time.monotonic() - start, 5.0)
+
+    def test_a_large_list_with_unique_ids_loads_in_linear_time(self) -> None:
+        from intakelib.recreate import compare
+
+        caps = [capability(f"c-{n}", []) for n in range(40000)]
+        path = self.write("large.json", capability_list("repo", "outside-app", caps))
+        start = time.monotonic()
+        self.assertEqual(len(compare.load_list(path)["capabilities"]), 40000)
+        self.assertLess(time.monotonic() - start, 4.0)
+
+    def test_a_named_pipe_input_is_refused_without_a_wait(self) -> None:
+        fifo = self.tmp / "pipe.json"
+        os.mkfifo(fifo)
+        for args in ((str(fifo), str(self.write("inside.json", INSIDE))),
+                     (str(self.write("outside.json", OUTSIDE)), str(self.write("inside.json", INSIDE)),
+                      "--map", str(fifo))):
+            with self.subTest(args=args):
+                r = subprocess.run([sys.executable, "-I", "-B", str(RECREATE), "compare", *args],
+                                   capture_output=True, text=True, env=self.child_env(), timeout=30)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("not a regular file", r.stderr)
+
+    def test_an_id_with_a_final_newline_is_refused(self) -> None:
+        r = self.compare("--map", str(self.write("map.json", {"retired\n": "gone"})))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("map.json", r.stderr)
+        newline = capability_list("repo", "outside-app", [dict(capability("cart", []), capability_id="cart\n")])
+        r = self.compare(outside=newline)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("outside.json", r.stderr)
+
+    def test_map_input_errors_are_refused_by_the_decoder(self) -> None:
+        for name, text in {"duplicate-key": '{"a": "b", "a": "c"}', "lone-surrogate": '{"a": "\\ud800"}',
+                           "deep": '{"a": ' + "[" * 100000 + "]" * 100000 + "}"}.items():
+            with self.subTest(case=name):
+                r = self.compare("--map", str(self.write("map.json", text)))
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("is not valid JSON", r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+        (self.tmp / "bad.json").write_bytes(b'{"a": "\xff"}')
+        r = self.compare("--map", str(self.tmp / "bad.json"))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("is not valid JSON", r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

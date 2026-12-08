@@ -363,6 +363,10 @@ class ImportGraphTest(RecreateTestCase):
         doc = self.analyze({"main.py": "import os\n"}, [])
         self.assertEqual(self.schema_errors(doc, "import-graph"), [])
         self.assertNotEqual(self.schema_errors(dict(doc, schema_version=True), "import-graph"), [])
+        self.assertNotEqual(self.schema_errors(dict(doc, capability_list_sha256="0" * 64 + "\n"), "import-graph"), [])
+        node = {"capability_id": "core\n", "depends_on": [], "wave": 1, "files": []}
+        bad = dict(doc, units=dict(doc["units"], nodes=[node]))
+        self.assertNotEqual(self.schema_errors(bad, "import-graph"), [])
 
 
 def tree(root: Path, files: dict[str, str]) -> list[dict]:

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import stat
+from collections import Counter
 from pathlib import Path
 
 from .. import schema
@@ -10,9 +13,10 @@ from . import state
 
 LIST_KIND = "capability-list"
 REPORT_KIND = "capability-compare"
-ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+CLEAN_ID = re.compile(r"u-[0-9a-f]{12}")
 SPACE = re.compile(r"\s+")
-LITERAL = re.compile(r"(\"[^\"]*\"|`[^`]*`)")
+QUOTES = frozenset('"`')
 UNCHANGED, CHANGED, UNKNOWN = "unchanged", "changed", "unknown_coverage"
 EXPORTED = "internal"
 MAX_INPUT_BYTES = 16 * 1024 * 1024
@@ -31,10 +35,16 @@ def _unique_keys(pairs: list[tuple[str, object]]) -> dict:
     return out
 
 
+def _regular(fh, path: Path) -> bytes:
+    if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+        raise TaskError(f"{path} is not a regular file")
+    return fh.read(MAX_INPUT_BYTES + 1)
+
+
 def _bytes(path: Path) -> bytes:
     try:
-        with open(path, "rb") as fh:
-            data = fh.read(MAX_INPUT_BYTES + 1)
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK), "rb") as fh:
+            data = _regular(fh, path)
     except OSError as e:
         raise TaskError(f"cannot read {path}: {e.strerror}") from None
     if len(data) > MAX_INPUT_BYTES:
@@ -55,11 +65,21 @@ def _read(path: Path):
     return _decode(path, _bytes(path))
 
 
-def _require_unique(path: Path, caps: list[dict]) -> None:
-    ids = [c["capability_id"] for c in caps]
-    twice = sorted({cid for cid in ids if ids.count(cid) > 1})
+def _require_ids(path: Path, cap: dict) -> None:
+    cid = cap["capability_id"]
+    if not ID.fullmatch(cid):
+        raise TaskError(f"{path}: capability_id {cid!r} is not a capability id")
+    if "clean_id" not in cap:
+        raise TaskError(f"{path}: capability {cid!r} has no clean_id; compare matches capabilities by clean_id")
+    if not CLEAN_ID.fullmatch(cap["clean_id"]):
+        raise TaskError(f"{path}: capability {cid!r} has clean_id {cap['clean_id']!r}, which is not a clean id")
+
+
+def _require_unique(path: Path, caps: list[dict], key: str) -> None:
+    counts = Counter(c[key] for c in caps)
+    twice = sorted(value for value, n in counts.items() if n > 1)
     if twice:
-        raise TaskError(f"{path} lists capability_id {twice[0]!r} more than once")
+        raise TaskError(f"{path} lists {key} {twice[0]!r} more than once")
 
 
 def load_list(path: Path) -> dict:
@@ -69,7 +89,10 @@ def load_list(path: Path) -> dict:
         errors = ["$.schema_version: must be the integer 1"]
     if errors:
         raise TaskError(f"{path} fails {LIST_KIND}.schema.json: {'; '.join(errors[:5])}")
-    _require_unique(path, doc["capabilities"])
+    for cap in doc["capabilities"]:
+        _require_ids(path, cap)
+    _require_unique(path, doc["capabilities"], "capability_id")
+    _require_unique(path, doc["capabilities"], "clean_id")
     return doc
 
 
@@ -78,7 +101,7 @@ def load_map(path: Path) -> dict[str, str]:
     if not isinstance(doc, dict):
         raise TaskError(f"{path} must be a JSON object of outside_id to internal_id")
     for key, value in doc.items():
-        if not isinstance(value, str) or not ID.match(key) or not ID.match(value):
+        if not isinstance(value, str) or not ID.fullmatch(key) or not ID.fullmatch(value):
             raise TaskError(f"{path}: entry {key!r} must map a capability_id to a capability_id")
     return doc
 
@@ -87,8 +110,38 @@ def _prose(text: str) -> str:
     return SPACE.sub(" ", text).casefold()
 
 
+def _close(text: str, j: int, quote: str) -> int | None:
+    while j < len(text):
+        if text[j] == quote:
+            return j
+        j += 2 if text[j] == "\\" else 1
+    return None
+
+
+def _quote_end(text: str, i: int, unclosed: set[str]) -> int | None:
+    quote = text[i]
+    if quote not in QUOTES or quote in unclosed:
+        return None
+    close = _close(text, i + 1, quote)
+    if close is None:
+        unclosed.add(quote)
+    return close
+
+
+def _literals(text: str) -> list[str]:
+    parts, start, i, unclosed = [], 0, 0, set()
+    while i < len(text):
+        close = _quote_end(text, i, unclosed)
+        if close is None:
+            i += 1
+            continue
+        parts += [text[start:i], text[i:close + 1]]
+        start = i = close + 1
+    return parts + [text[start:]]
+
+
 def _rule(text: str) -> str:
-    parts = LITERAL.split(text.strip())
+    parts = _literals(text.strip())
     return "".join(part if n % 2 else _prose(part) for n, part in enumerate(parts))
 
 
@@ -132,23 +185,29 @@ def _match(outside: dict, inside: dict, comparable: bool) -> dict:
     }
 
 
-def _target(cid: str, mapping: dict[str, str], inside: dict[str, dict]) -> str:
-    target = mapping.get(cid, cid)
-    if cid in mapping and target not in inside:
+def _mapped(cid: str, mapping: dict[str, str], inside: dict[str, dict]) -> str:
+    target = mapping[cid]
+    if target not in inside:
         raise TaskError(f"the map sends outside capability {cid!r} to internal {target!r}, "
                         "which the internal list does not have")
     return target
 
 
-def _targets(outside: list[dict], mapping: dict[str, str], inside: dict[str, dict]) -> list[str]:
+def _target(cap: dict, mapping: dict[str, str], inside: dict[str, dict], by_clean: dict[str, str]) -> str | None:
+    cid = cap["capability_id"]
+    return _mapped(cid, mapping, inside) if cid in mapping else by_clean.get(cap["clean_id"])
+
+
+def _targets(outside: list[dict], mapping: dict[str, str], inside: dict[str, dict]) -> list[str | None]:
+    by_clean = {c["clean_id"]: k for k, c in inside.items()}
     owner: dict[str, str] = {}
-    for cap in outside:
-        cid = cap["capability_id"]
-        target = _target(cid, mapping, inside)
+    targets = [_target(cap, mapping, inside, by_clean) for cap in outside]
+    for cap, target in zip(outside, targets):
         if target in owner:
-            raise TaskError(f"outside capabilities {owner[target]!r} and {cid!r} both match internal {target!r}")
-        owner[target] = cid
-    return list(owner)
+            raise TaskError(f"outside capabilities {owner[target]!r} and {cap['capability_id']!r} "
+                            f"both match internal {target!r}")
+        owner.update({target: cap["capability_id"]} if target else {})
+    return targets
 
 
 def _side(doc: dict) -> dict:
@@ -191,7 +250,7 @@ def _comparable(outside_doc: dict, inside_doc: dict) -> bool:
 
 def _pairs(outside_doc: dict, inside: dict[str, dict], mapping: dict[str, str]) -> list[tuple[dict, dict | None]]:
     outside = sorted(outside_doc["capabilities"], key=lambda c: c["capability_id"])
-    return [(o, inside.get(t)) for o, t in zip(outside, _targets(outside, mapping, inside))]
+    return [(o, inside[t] if t else None) for o, t in zip(outside, _targets(outside, mapping, inside))]
 
 
 def _groups(pairs: list[tuple[dict, dict | None]], inside: dict[str, dict], comparable: bool) -> dict:
