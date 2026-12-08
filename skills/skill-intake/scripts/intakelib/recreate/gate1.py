@@ -199,11 +199,14 @@ def _coverage(caps: dict, ids: list[str]) -> None:
                            f"missing {', '.join(missing) or 'none'}; unknown {', '.join(extra) or 'none'}")
 
 
-def _dispositions(caps: dict, ids: list[str]) -> None:
+def _not_reserved(ids: list[str]) -> None:
     reserved = next((i for i in ids if i in RESERVED_IDS), None)
     if reserved:
         raise Gate1Refused(f"the capability id {reserved} is reserved for a unit that recreate makes; "
                            "rename the capability with recreate curate, then run recreate triage again")
+
+
+def _dispositions(caps: dict, ids: list[str]) -> None:
     _coverage(caps, ids)
     if "build" not in caps.values():
         raise Gate1Refused("at least 1 capability must be marked build")
@@ -269,7 +272,9 @@ def _approve(t: task.Task, decision: dict, packet: dict) -> dict:
     if "destination_path" not in decision:
         raise Gate1Refused("destination_path is required when proceed is true")
     dest = check_destination(decision["destination_path"], t)
-    _dispositions(decision.get("capabilities") or {}, [c["capability_id"] for c in packet["capabilities"]])
+    ids = [c["capability_id"] for c in packet["capabilities"]]
+    _not_reserved(ids)
+    _dispositions(decision.get("capabilities") or {}, ids)
     _build_needs(t, decision["capabilities"])
     _dependencies(decision)
     _acknowledged(decision, packet)
