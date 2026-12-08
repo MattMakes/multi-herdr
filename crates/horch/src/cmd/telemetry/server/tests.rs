@@ -1,7 +1,9 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use horch_core::runtime::{MapEnv, RuntimeContext};
 use horch_core::taskledger::model::SkillStepReport;
@@ -244,6 +246,67 @@ fn every_reply_has_the_safety_headers() {
         );
         assert_eq!(got.header("Cache-Control"), Some("no-store"), "{path}");
         assert_eq!(got.header("Access-Control-Allow-Origin"), None, "{path}");
+    }
+}
+
+fn read_kept_reply(stream: &mut TcpStream) -> std::io::Result<u16> {
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        stream.read_exact(&mut byte)?;
+        head.push(byte[0]);
+    }
+    let head = String::from_utf8_lossy(&head).into_owned();
+    let got = Got {
+        status: head.split(' ').nth(1).and_then(|s| s.parse().ok()).unwrap_or(0),
+        head,
+        body: String::new(),
+    };
+    let length = got.header("Content-Length").and_then(|n| n.parse().ok());
+    let mut body = vec![0u8; length.unwrap_or(0)];
+    stream.read_exact(&mut body)?;
+    Ok(got.status)
+}
+
+fn connect_under_load(port: u16, count: usize) -> Vec<TcpStream> {
+    let busy = Arc::new(AtomicBool::new(true));
+    let spinners: Vec<_> = (0..32)
+        .map(|_| {
+            let busy = Arc::clone(&busy);
+            std::thread::spawn(move || while busy.load(Ordering::Relaxed) {})
+        })
+        .collect();
+    let streams = (0..count)
+        .map(|_| TcpStream::connect(("127.0.0.1", port)).unwrap())
+        .collect();
+    std::thread::sleep(Duration::from_millis(200));
+    busy.store(false, Ordering::Relaxed);
+    for spinner in spinners {
+        spinner.join().unwrap();
+    }
+    streams
+}
+
+fn ask_each(streams: &mut [TcpStream], port: u16) {
+    let raw = format!("GET /assets/app.js HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n");
+    for stream in streams.iter_mut() {
+        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        stream.write_all(raw.as_bytes()).unwrap();
+    }
+    for (n, stream) in streams.iter_mut().enumerate() {
+        let status = read_kept_reply(stream).ok();
+        assert_eq!(status, Some(200), "connection {n} got no reply in 5 s");
+    }
+}
+
+#[test]
+fn every_connection_of_a_burst_is_served_while_the_others_stay_open() {
+    for _ in 0..5 {
+        let f = serve();
+        let port = f.info.port;
+        let mut streams = connect_under_load(port, 16);
+        ask_each(&mut streams, port);
+        ask_each(&mut streams, port);
     }
 }
 

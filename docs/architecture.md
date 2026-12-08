@@ -120,7 +120,7 @@ in `harness/capabilities.rs`.
 | `taskledger_wake.rs` | the wake lines the task ledger sends the orchestrator |
 | `taskledger_watch.rs` | `horch ledger watch` (the watchdog) and its restart when it goes quiet |
 | `teammatescmd.rs` | `horch teammates` |
-| `telemetry/` | `horch telemetry`, `ensure`, `url`, `open`, `collect`; `collector.rs` runs the ticks and the shared state, `server.rs` and `server/` the `tiny_http` server on `127.0.0.1` (routes, security checks, SSE, writes, embedded assets) |
+| `telemetry/` | `horch telemetry`, `ensure`, `url`, `open`, `collect`; `collector.rs` runs the ticks and the shared state, `server.rs` and `server/` the HTTP/1.1 server on `127.0.0.1` (`server/http.rs` the request parser and 1 thread per connection; routes, security checks, SSE, writes, embedded assets) |
 | `tilecmd.rs` | `horch tile` |
 | `update.rs` | `horch update`, and the update step of `fleet` and `orchestration` |
 | `usagecmd.rs` | `horch usage` |

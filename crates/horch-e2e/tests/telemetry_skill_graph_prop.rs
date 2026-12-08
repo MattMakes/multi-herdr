@@ -40,7 +40,7 @@ const CLEAN_SVG: &str = r#"<svg class="graph" viewBox="0 0 100 50" width="100" h
 const EMPTY_SVG: &str = r#"<svg class="graph" viewBox="0 0 0 0" width="0" height="0"></svg>"#;
 
 const SPEC: &str = r###"import { actions, always, eventually, extract, from, implies, integer } from "ui-prop-tester";
-import { click, custom, defineAction, page, reload, wait } from "ui-prop-tester/browser";
+import { click, custom, defineAction, page, wait } from "ui-prop-tester/browser";
 import { scrolling as defaultScrolling } from "ui-prop-tester/browser/defaults";
 export {
   noConsoleErrors,
@@ -259,7 +259,6 @@ export const bringTargetsIntoView = custom("bringIntoView", { selector: from(TAR
   .weight(40);
 export const reloadTheUrl = custom("reloadKeepingSignature", {}).when(() => ui.current.settled).weight(8);
 export const waitForTheView = wait(300).when(() => !ui.current.settled).weight(500);
-export const retryAnAppThatNeverBooted = reload().when(() => !ui.current.booted).weight(100);
 "###;
 
 struct Collector {

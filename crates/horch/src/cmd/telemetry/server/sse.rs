@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 use horch_core::routing::quota_override::QuotaOverrides;
 use horch_core::telemetry::collect::{SharedState, Snapshot};
-use tiny_http::Request;
 
+use super::http::Request;
 use super::{respond, snapshot, Ctx, Reply};
 use crate::cmd::telemetry::collector::{Subscription, Waited};
 use crate::cmd::telemetry::SHUTDOWN;
@@ -21,12 +21,15 @@ const HEAD: &str = "HTTP/1.1 200 OK\r\n\
 
 type Out = Box<dyn Write + Send>;
 
-pub fn stream(ctx: &Arc<Ctx>, request: Request) {
+pub fn stream(ctx: &Arc<Ctx>, request: Request<'_>) {
     let Some(sub) = ctx.live.wake.subscribe() else {
         return respond(request, Reply::error(503, "too many open streams"));
     };
     let ctx = Arc::clone(ctx);
-    let out = request.into_writer();
+    let Ok(stream) = request.into_stream() else {
+        return;
+    };
+    let out: Out = Box::new(stream);
     let _ = std::thread::Builder::new()
         .name("telemetry-sse".into())
         .spawn(move || serve(&ctx, sub, out));

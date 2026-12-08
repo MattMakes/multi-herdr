@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- The telemetry page no longer stays blank on its first load. The telemetry
+  web server now serves each connection on its own thread, so a page module
+  no longer waits until the browser closes another connection. The server no
+  longer uses `tiny_http`.
 - The skill graph: every skill has a logic graph in `graph/logic.yaml`, and a
   teammate can state its link conditions in a `skill_links` property. The
   graph is outside the `verbatim` rule, the size budgets and the content
