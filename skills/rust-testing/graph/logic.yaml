@@ -1,0 +1,195 @@
+schema_version: 1
+skill: rust-testing
+source_digest: "sha256:bf86bf144348453765ddca5679599958b370c6aa7f33ac6749a3d777dc919472"
+kind: procedure
+intent: >-
+  Write, fix or review Rust tests so each test fails for 1 reason, runs the
+  same on every machine and says what broke. It places unit, integration and
+  doc tests, makes file, environment, process, time and network fixtures
+  hermetic, asserts error variants and not only the happy path, and runs the
+  suite with cargo test and cargo nextest. It also covers the deep branches of
+  binary-crate testing, nextest without doc tests, and snapshot review.
+triggers:
+  - phrase: "write, fix or review Rust tests"
+    when: "the task adds or changes a Rust unit, integration or doc test"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "test passes alone and fails in the suite or on CI"
+    when: "a Rust test is flaky, fails only in parallel or fails only on CI"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "test touches files, environment variables, current directory or a process"
+    when: "a test writes files, reads env vars, changes the directory or starts a child process"
+    depth: 1
+    source: {file: SKILL.md, section: "Checklist: hermetic fixtures"}
+  - phrase: "tests call unwrap on every result"
+    when: "a review finds tests that check only the happy path"
+    depth: 1
+    source: {file: SKILL.md, section: "Checklist: assertions"}
+  - phrase: "test a binary crate from an integration test"
+    when: "the logic lives in main.rs and tests/ cannot call it"
+    depth: 1
+    source: {file: SKILL.md, section: Where each test goes}
+  - phrase: "cargo nextest does not run doc tests"
+    when: "the repository uses nextest and the doc tests must still run"
+    depth: 2
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "set_var is unsafe in the 2024 edition"
+    when: "a test must set an environment variable"
+    depth: 2
+    source: {file: SKILL.md, section: "Checklist: hermetic fixtures"}
+  - phrase: "snapshot test with insta"
+    when: "the output is large or structured and the repository has a snapshot crate"
+    depth: 2
+    source: {file: SKILL.md, section: "Checklist: assertions"}
+  - phrase: "ignored test without a reason"
+    when: "a test has #[ignore] or #[should_panic] without a reason or expected text"
+    depth: 2
+    source: {file: SKILL.md, section: Gotchas}
+  - phrase: "helper needed by integration tests lives under cfg(test)"
+    when: "an integration test cannot see a cfg(test) helper"
+    depth: 2
+    source: {file: SKILL.md, section: Gotchas}
+skill_links:
+  - type: specializes
+    target: tdd
+    when: ["the task fixes a bug or adds behavior in a Rust crate"]
+    reason: "tdd gives the red-green loop; rust-testing gives the Rust placement, fixture and assertion rules for the test."
+  - type: composes_with
+    target: rust-error-handling
+    when: ["the change adds a Result or an error variant"]
+    reason: "rust-error-handling shapes the error types whose variants rust-testing asserts."
+  - type: composes_with
+    target: rust-async
+    when: ["the code under test is async"]
+    reason: "async tests wait on the real event with a timeout, and rust-async owns the runtime rules."
+  - type: composes_with
+    target: mutation-testing
+    when: ["the task must prove that the new tests detect changed behavior"]
+    reason: "mutation-testing checks whether the tests rust-testing writes catch real mutants."
+  - type: composes_with
+    target: cargo-mutants
+    when: ["the repository runs cargo mutants"]
+    reason: "cargo-mutants runs the mutation pass over the unit and integration tests."
+  - type: composes_with
+    target: rust-cargo-workspace
+    when: ["the suite runs across a workspace with features"]
+    reason: "workspace and feature layout decide which --workspace and --all-features flags the suite needs."
+  - type: similar_to
+    target: test-oracle-audit
+    reason: "both judge whether a test really detects a defect; test-oracle-audit audits existing tests."
+  - type: composes_with
+    target: debug
+    when: ["a failing test has an unknown cause"]
+    reason: "debug finds the cause when a test fails for a reason the fixture checklist does not explain."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Learn the test style of the crate and place the new test."
+    entry_conditions: ["a function, module or bug fix needs a test, or a test run is flaky or slow"]
+    exit_conditions: ["the target file, helpers and test kind are known"]
+    steps:
+      - id: read-existing-tests
+        when: "a Rust test is written or reviewed"
+        do: "Read 2 or 3 tests near the code you change and note their helpers, fixtures and naming."
+        check: "you can name where the new test goes and which helpers it reuses"
+        source: {file: SKILL.md, section: Workflow}
+      - id: choose-test-kind
+        when: "the existing tests are read"
+        do: "Pick a unit test for private logic, an integration test for the public API, or a doc test for a usage example; move binary logic into lib.rs or test the process with CARGO_BIN_EXE."
+        check: "the test sits in the file the placement rules name for its kind"
+        needs: [read-existing-tests]
+        source: {file: SKILL.md, section: Where each test goes}
+  - id: reproduce
+    type: REASON
+    goal: "Show the test fails for the right reason before the fix."
+    entry_conditions: ["the task is a bug fix"]
+    exit_conditions: ["the new test fails and the message names the bug"]
+    steps:
+      - id: write-failing-test-first
+        when: "the task is a bug fix"
+        do: "Reproduce the bug in a test, run it and read the failure."
+        check: "the failure message names the bug"
+        needs: [choose-test-kind]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: harden
+    type: ACT
+    goal: "Make the test hermetic and assert failures as well as success."
+    entry_conditions: ["the test body exists"]
+    exit_conditions: ["the test does not depend on the machine and each error path has a test"]
+    steps:
+      - id: make-hermetic
+        when: "the test uses files, environment, directory, processes, time, network or shared state"
+        do: "Apply the hermetic fixtures checklist: tempdir guard, CARGO_MANIFEST_DIR fixtures, no set_current_dir, Command env, seeded time and random, 127.0.0.1:0, reset statics."
+        check: "the test passes alone, with the full suite and twice in a row"
+        needs: [choose-test-kind]
+        source: {file: SKILL.md, section: "Checklist: hermetic fixtures"}
+      - id: assert-results-and-errors
+        when: "the test checks a result"
+        do: "Use assert_eq! for values, matches! for error variants and 1 test per new Err path; give should_panic an expected text."
+        check: "each new error path has a test that triggers it"
+        needs: [make-hermetic]
+        source: {file: SKILL.md, section: "Checklist: assertions"}
+  - id: verify
+    type: VERIFY
+    goal: "Run the full suite with the runners the repository uses."
+    entry_conditions: ["the new tests pass alone"]
+    exit_conditions: ["the full suite is green and the output is kept"]
+    steps:
+      - id: run-cargo-test
+        when: "the new tests pass alone"
+        do: "Run cargo test --workspace --no-fail-fast with the CI feature sets."
+        check: "the command exits 0 and the output is saved"
+        needs: [assert-results-and-errors]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: run-nextest-and-doc
+        when: "the repository has .config/nextest.toml or a cargo nextest line in CI or the justfile"
+        do: "Run cargo nextest run --workspace --no-fail-fast and then cargo test --doc."
+        check: "both commands exit 0"
+        needs: [run-cargo-test]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: recover
+    type: RECOVER
+    goal: "Fix a test that passes alone and fails in the suite."
+    entry_conditions: ["a test fails only in the suite, in parallel or on CI"]
+    exit_conditions: ["the shared state is removed and the suite is green without --test-threads=1"]
+    steps:
+      - id: remove-shared-state
+        when: "a test passes alone and fails in the suite"
+        do: "Find the state shared with another test and reset it or give each test its own instance; do not add --test-threads=1."
+        check: "the suite passes without --test-threads=1"
+        needs: [run-cargo-test]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Gotchas}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the suite result."
+    entry_conditions: ["the suite is green"]
+    exit_conditions: ["the report holds the commands and their output"]
+    steps:
+      - id: report-suite-output
+        when: "the full suite is green"
+        do: "Report the commands you ran and the suite output."
+        check: "the report names each command and its result"
+        needs: [run-cargo-test]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: missing_finalize
+    severity: low
+    detail: "The workflow ends with the suite run and gives no step that reports the evidence or says what to do when a command cannot run."
+    target: report-suite-output
+  - code: untriggered_step
+    severity: low
+    detail: "The checklists name tempfile, insta, rstest and assert_cmd, but the description names none of them and no step says when to load a docs tool for their versions."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits doc tests with no_run and ignore, binary-crate testing with CARGO_BIN_EXE, and the nextest doc-test gap."
+    target: SKILL.md
