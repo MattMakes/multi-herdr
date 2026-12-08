@@ -298,12 +298,18 @@ def materialize(git: _Git, entries: list[TreeEntry], q: Path, caps: Caps) -> Ski
     return skipped
 
 
-def _fetch_git(src: acquire.Source, q: Path, staging: Path, caps: Caps) -> tuple[Skipped, str | None]:
+class Fetched(NamedTuple):
+    skipped: Skipped
+    commit: str | None = None
+    archive_sha256: str | None = None
+
+
+def _fetch_git(src: acquire.Source, q: Path, staging: Path, caps: Caps) -> Fetched:
     git = _Git(src, staging)
     commit = clone(src, git, caps.total_bytes)
     entries = admit_tree(tree_entries(git, commit), caps)
     q.mkdir()
-    return materialize(git, entries, q, caps), commit
+    return Fetched(materialize(git, entries, q, caps), commit)
 
 
 class _LocalCopy:
@@ -359,16 +365,41 @@ def copy_local(root: Path, dest: Path, caps: Caps) -> Skipped:
     return copier.skipped
 
 
-def _fetch_local(src: acquire.Source, q: Path, staging: Path, caps: Caps) -> tuple[Skipped, str | None]:
+def _fetch_local(src: acquire.Source, q: Path, staging: Path, caps: Caps) -> Fetched:
     q.mkdir()
-    return copy_local(src.path, q, caps), None
+    return Fetched(copy_local(src.path, q, caps))
 
 
-def _fetch_archive(src: acquire.Source, q: Path, staging: Path, caps: Caps) -> tuple[Skipped, str | None]:
-    staging.mkdir()
-    extract_archive(src.path, staging, caps)
+def _copy_hashed(fin, fout, limit: int) -> str:
+    digest, total = hashlib.sha256(), 0
+    while chunk := fin.read(CHUNK):
+        total += len(chunk)
+        if total > limit:
+            raise Refused("ACQ-04", f"archive over {limit} bytes")
+        digest.update(chunk)
+        fout.write(chunk)
+    return digest.hexdigest()
+
+
+def hold_archive(archive: Path, held: Path, caps: Caps) -> str:
+    fd = os.open(archive, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as fin, open(held, "xb") as fout:
+        if not stat.S_ISREG(os.fstat(fin.fileno()).st_mode):
+            raise Refused("ACQ-01", "the archive is not a regular file")
+        return _copy_hashed(fin, fout, archive_allowance(caps))
+
+
+def _fetch_archive(src: acquire.Source, q: Path, staging: Path, caps: Caps) -> Fetched:
+    held = q.parent / ".input"
+    held.mkdir()
+    try:
+        sha = hold_archive(src.path, held / src.path.name, caps)
+        staging.mkdir()
+        extract_archive(held / src.path.name, staging, caps)
+    finally:
+        shutil.rmtree(held, ignore_errors=True)
     os.replace(staging, q)
-    return Skipped(), None
+    return Fetched(Skipped(), None, sha)
 
 
 FETCHERS = {"git": _fetch_git, "local": _fetch_local, "archive": _fetch_archive}
@@ -380,7 +411,7 @@ def _remove_staging(staging: Path) -> None:
         shutil.rmtree(staging, ignore_errors=True)
 
 
-def fetch(src: acquire.Source, quarantine: Path, caps: Caps) -> tuple[Skipped, str | None]:
+def fetch(src: acquire.Source, quarantine: Path, caps: Caps) -> Fetched:
     staging = quarantine / ".staging"
     try:
         return FETCHERS[src.kind](src, quarantine / "src", staging, caps)

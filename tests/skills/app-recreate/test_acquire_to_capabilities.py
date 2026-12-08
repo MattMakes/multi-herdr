@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -460,6 +461,32 @@ class ArchiveBoundsTest(RecreateTestCase):
         digests = {inventory(self.ok("acquire", str(p)))["tree_sha256"] for p in (folder, tar_path, zip_path)}
         self.assertEqual(len(digests), 1)
         self.assertRegex(digests.pop() or "", r"^[0-9a-f]{64}$")
+
+    def test_the_archive_digest_names_the_bytes_that_were_extracted(self):
+        from intakelib.acquire import Caps
+        from intakelib.recreate import acquire_app
+
+        archive, other = self.tmp / "app.zip", self.tmp / "other.zip"
+        for path, text in ((archive, "print(1)\n"), (other, "print(2)\n")):
+            with zipfile.ZipFile(path, "w") as zf:
+                zf.writestr("main.py", text)
+        first = hashlib.sha256(archive.read_bytes()).hexdigest()
+        extract = acquire_app.extract_archive
+        for change in (lambda: shutil.copyfile(other, archive), archive.unlink):
+            with self.subTest(change=change):
+                def changed(*args, change=change):
+                    extract(*args)
+                    change()
+                q = self.tmp / f"q{len(list(self.tmp.glob('q*')))}"
+                q.mkdir()
+                src = acquire_app.parse(str(archive), None)
+                with mock.patch.object(acquire_app, "extract_archive", changed):
+                    fetched = acquire_app.fetch(src, q, Caps(total_bytes=10 ** 6, files=10, file_bytes=10 ** 5, depth=8))
+                self.assertEqual(fetched.archive_sha256, first)
+                self.assertEqual((q / "src" / "main.py").read_text(encoding="utf-8"), "print(1)\n")
+                self.assertEqual(sorted(p.name for p in q.iterdir()), ["src"])
+                with zipfile.ZipFile(archive, "w") as zf:
+                    zf.writestr("main.py", "print(1)\n")
 
     def test_an_unsupported_zip_compression_is_a_refusal(self):
         archive = self.tmp / "ppmd.zip"

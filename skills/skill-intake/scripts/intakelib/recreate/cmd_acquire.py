@@ -29,11 +29,10 @@ def add_arguments(p) -> None:
                    help="with --web: scheme://host[:port]; repeat for each origin a capture may load")
 
 
-def _source_record(src: acquire.Source, commit: str | None) -> dict:
-    archive_sha = acquire.sha256_file(src.path) if src.kind == "archive" else None
+def _source_record(src: acquire.Source, fetched: acquire_app.Fetched) -> dict:
     url = acquire_app.scrub(src.url) if src.url else None
     return {"kind": src.kind, "input": evidence.escape(src.input), "url": url, "ref": src.ref,
-            "commit": commit, "archive_sha256": archive_sha}
+            "commit": fetched.commit, "archive_sha256": fetched.archive_sha256}
 
 
 def record_task(t: task.Task) -> None:
@@ -230,7 +229,7 @@ def _acquire(args, caps: Caps) -> int:
     src = _parse(args)
     t = _new_task(src, args.base)
     try:
-        skipped, commit = _fetch(t, src, caps)
+        fetched = _fetch(t, src, caps)
     except Refused as e:
         return _refused(t, e)
-    return _complete(t, _source_record(src, commit), skipped, args.max_read_bytes)
+    return _complete(t, _source_record(src, fetched), fetched.skipped, args.max_read_bytes)
