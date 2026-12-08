@@ -1836,7 +1836,11 @@ mod tests {
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(problems[0].contains("ddd-"), "{}", problems[0]);
         assert!(problems[0].contains("node not found"), "{}", problems[0]);
-        assert!(problems[0].contains("https://nodejs.org"), "{}", problems[0]);
+        assert!(
+            problems[0].contains("https://nodejs.org"),
+            "{}",
+            problems[0]
+        );
     }
 
     #[test]
