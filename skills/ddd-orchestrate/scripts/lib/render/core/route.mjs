@@ -308,70 +308,172 @@ function overlapCount(points, avoid) {
   return n;
 }
 
-export function connectionPath(fromBox, toBox, {
-  fromSide: fs = 'auto', toSide: ts = 'auto', route = 'auto', obstacles = [], start, end,
-  offset = 0, gap = 4, radius = 8, avoid = [],
-} = {}) {
-  const fromSide = chosenSide(fs, defaultFromSide(fromBox, toBox));
-  const toSide = chosenSide(ts, defaultToSide(fromBox, toBox));
-  const s = start || anchor(fromBox, fromSide);
-  const e = end || anchor(toBox, toSide);
-  const others = (obstacles instanceof Map ? [...obstacles.values()] : obstacles)
-    .filter((b) => b && b.id !== fromBox.id && b.id !== toBox.id && Number.isFinite(b.x));
+function connectionObstacle(from, to, box) {
+  return box && box.id !== from && box.id !== to && Number.isFinite(box.x);
+}
 
-  const hFirst = (x) => [s, [x, s[1]], [x, e[1]], e];
-  const vFirst = (y) => [s, [s[0], y], [e[0], y], e];
-  const midX = (s[0] + e[0]) / 2 + offset;
-  const midY = (s[1] + e[1]) / 2 + offset;
+function connectionObstacles(from, to, obstacles) {
+  const list = obstacles instanceof Map ? [...obstacles.values()] : obstacles;
+  return list.filter(connectionObstacle.bind(undefined, from.id, to.id));
+}
 
-  let candidates;
-  if (route === 'orthogonal-h') candidates = [hFirst(midX)];
-  else if (route === 'orthogonal-v') candidates = [vFirst(midY)];
-  else {
-    candidates = [];
-    if (Math.abs(s[0] - e[0]) < 1 || Math.abs(s[1] - e[1]) < 1) candidates.push([s, e]);
-    const vertical = fromSide === 'top' || fromSide === 'bottom';
-    const primary = vertical ? vFirst : hFirst;
-    const secondary = vertical ? hFirst : vFirst;
-    const ys = corridors(others, 'y', Math.min(s[1], e[1]), Math.max(s[1], e[1]), gap);
-    const xs = corridors(others, 'x', Math.min(s[0], e[0]), Math.max(s[0], e[0]), gap);
-    const shifted = (list) => list.flatMap((v) => [v, v + 10, v - 10]);
-    candidates.push(primary(vertical ? midY : midX));
-    for (const v of shifted(vertical ? ys : xs)) candidates.push(primary(v + offset));
-    candidates.push(secondary(vertical ? midX : midY));
-    for (const v of shifted(vertical ? xs : ys)) candidates.push(secondary(v + offset));
-    const stub = 16;
-    const inX = e[0] + (toSide === 'left' ? -stub : toSide === 'right' ? stub : 0);
-    const inY = e[1] + (toSide === 'top' ? -stub : toSide === 'bottom' ? stub : 0);
-    for (const c1 of (vertical ? ys : xs).slice(0, 5)) {
-      for (const c2 of (vertical ? xs : ys).slice(0, 5)) {
-        candidates.push(vertical
-          ? [s, [s[0], c1 + offset], [c2 + offset, c1 + offset], [c2 + offset, inY], [e[0], inY], e]
-          : [s, [c1 + offset, s[1]], [c1 + offset, c2 + offset], [inX, c2 + offset], [inX, e[1]], e]);
-      }
-    }
-  }
+function connectionEndpoints(from, to, options) {
+  const { fromSide = 'auto', toSide = 'auto' } = options;
+  const source = chosenSide(fromSide, defaultFromSide(from, to));
+  const target = chosenSide(toSide, defaultToSide(from, to));
+  return { start: options.start || anchor(from, source), end: options.end || anchor(to, target), fromSide: source, toSide: target };
+}
 
-  let best = null;
-  for (const raw of candidates) {
-    const points = normalizePoints(raw);
-    if (!points.every((p) => isFinitePoint(...p))) continue;
-    const sideOk = honoursSide(points, fromSide, true) && honoursSide(points, toSide, false);
-    const crossings = crossingCount(points, others, gap);
-    const overlaps = avoid.length ? overlapCount(points, avoid) : 0;
-    const score = crossings * 10 + (sideOk ? 0 : 5) + overlaps * 3 + (points.length - 2);
-    if (!best || score < best.score) best = { points, crossings, score };
-    if (crossings === 0 && sideOk && overlaps === 0 && points.length <= 4) break;
-  }
-  const points = best ? best.points : normalizePoints([s, e]);
+function horizontalConnection({ start, end }, x) {
+  return [start, [x, start[1]], [x, end[1]], end];
+}
+
+function verticalConnection({ start, end }, y) {
+  return [start, [start[0], y], [end[0], y], end];
+}
+
+function connectionMiddle({ start, end }, axis, offset) {
+  return (start[axis] + end[axis]) / 2 + offset;
+}
+
+function connectionCorridors({ start, end }, obstacles, axis, i, gap) {
+  return corridors(obstacles, axis, Math.min(start[i], end[i]), Math.max(start[i], end[i]), gap);
+}
+
+function shiftedCorridor(value) {
+  return [value, value + 10, value - 10];
+}
+
+function corridorConnection(draw, offset, value) {
+  return draw(value + offset);
+}
+
+function singleBendConnections(draw, middle, lanes, offset) {
+  return [draw(middle), ...lanes.flatMap(shiftedCorridor).map(corridorConnection.bind(undefined, draw, offset))];
+}
+
+function horizontalDogleg({ start, end, toSide }, x, y) {
+  const inX = end[0] + (toSide === 'left' ? -16 : toSide === 'right' ? 16 : 0);
+  return [start, [x, start[1]], [x, y], [inX, y], [inX, end[1]], end];
+}
+
+function verticalDogleg({ start, end, toSide }, y, x) {
+  const inY = end[1] + (toSide === 'top' ? -16 : toSide === 'bottom' ? 16 : 0);
+  return [start, [start[0], y], [x, y], [x, inY], [end[0], inY], end];
+}
+
+function doglegBetween(draw, offset, first, second) {
+  return draw(first + offset, second + offset);
+}
+
+function doglegsFrom(draw, offset, later, first) {
+  return later.map(doglegBetween.bind(undefined, draw, offset, first));
+}
+
+function candidateDoglegs(draw, earlier, later, offset) {
+  return earlier.slice(0, 5).flatMap(doglegsFrom.bind(undefined, draw, offset, later.slice(0, 5)));
+}
+
+function maybeDirectConnection({ start, end }) {
+  const aligned = Math.abs(start[0] - end[0]) < 1 || Math.abs(start[1] - end[1]) < 1;
+  return aligned ? [[start, end]] : [];
+}
+
+const HORIZONTAL_BEND = { axis: 'x', index: 0, draw: horizontalConnection, dogleg: horizontalDogleg };
+const VERTICAL_BEND = { axis: 'y', index: 1, draw: verticalConnection, dogleg: verticalDogleg };
+const EXPLICIT_BEND = new Map([['orthogonal-h', HORIZONTAL_BEND], ['orthogonal-v', VERTICAL_BEND]]);
+
+function bendLanes(points, obstacles, bend, gap) {
+  return { ...bend, lanes: connectionCorridors(points, obstacles, bend.axis, bend.index, gap) };
+}
+
+function axisBend(points, bend, offset) {
+  return bend.draw(points, connectionMiddle(points, bend.index, offset));
+}
+
+function axisCandidates(points, bend, offset) {
+  const draw = bend.draw.bind(undefined, points);
+  return singleBendConnections(draw, connectionMiddle(points, bend.index, offset), bend.lanes, offset);
+}
+
+function orderedConnectionBends(points, primary, secondary, offset) {
+  const dogleg = primary.dogleg.bind(undefined, points);
+  return [
+    ...axisCandidates(points, primary, offset),
+    ...axisCandidates(points, secondary, offset),
+    ...candidateDoglegs(dogleg, primary.lanes, secondary.lanes, offset),
+  ];
+}
+
+function automaticConnections(points, obstacles, offset, gap) {
+  const y = bendLanes(points, obstacles, VERTICAL_BEND, gap);
+  const x = bendLanes(points, obstacles, HORIZONTAL_BEND, gap);
+  return maybeDirectConnection(points).concat(directionalBends(points, y, x, offset));
+}
+
+function directionalBends(points, y, x, offset) {
+  const vertical = points.fromSide === 'top' || points.fromSide === 'bottom';
+  return orderedConnectionBends(points, vertical ? y : x, vertical ? x : y, offset);
+}
+
+function candidateConnections(points, obstacles, { route = 'auto', offset = 0, gap = 4 }) {
+  const bend = EXPLICIT_BEND.get(route);
+  return bend ? [axisBend(points, bend, offset)] : automaticConnections(points, obstacles, offset, gap);
+}
+
+function finiteRoutePoint(point) {
+  return isFinitePoint(...point);
+}
+
+function routeSidesMatch(points, bounds) {
+  return honoursSide(points, bounds.fromSide, true) && honoursSide(points, bounds.toSide, false);
+}
+
+function connectionScore(points, sideOk, crossings, overlaps) {
+  const score = crossings * 10 + (sideOk ? 0 : 5) + overlaps * 3 + (points.length - 2);
+  const ideal = crossings === 0 && sideOk && overlaps === 0 && points.length <= 4;
+  return { points, crossings, score, ideal };
+}
+
+function rateFiniteConnection(bounds, obstacles, { gap = 4, avoid = [] }, points) {
+  return connectionScore(points, routeSidesMatch(points, bounds), crossingCount(points, obstacles, gap), avoid.length ? overlapCount(points, avoid) : 0);
+}
+
+function rateConnection(bounds, obstacles, options, raw) {
+  const points = normalizePoints(raw);
+  return points.every(finiteRoutePoint) ? rateFiniteConnection(bounds, obstacles, options, points) : null;
+}
+
+function considerConnection(search, route) {
+  search.best = route && (!search.best || route.score < search.best.score) ? route : search.best;
+  search.done = route?.ideal;
+}
+
+function bestConnection(candidates, rate) {
+  const search = { best: null, done: false };
+  const consider = considerConnection.bind(undefined, search);
+  for (let i = 0; i < candidates.length && !search.done; i += 1) consider(rate(candidates[i]));
+  return search.best;
+}
+
+function roundRoutePoint([x, y]) {
+  return [r(x), r(y)];
+}
+
+function connectionResult(bounds, best, { radius = 8 }) {
+  const points = best ? best.points : normalizePoints([bounds.start, bounds.end]);
   return {
-    points: points.map(([x, y]) => [r(x), r(y)]),
-    d: roundedPath(points, radius),
-    labelAt: labelPoint(points).map(r),
-    fromSide,
-    toSide,
-    crossings: best ? best.crossings : 0,
+    points: points.map(roundRoutePoint), d: roundedPath(points, radius), labelAt: labelPoint(points).map(r),
+    fromSide: bounds.fromSide, toSide: bounds.toSide, crossings: best ? best.crossings : 0,
   };
+}
+
+export function connectionPath(fromBox, toBox, options = {}) {
+  const points = connectionEndpoints(fromBox, toBox, options);
+  const obstacles = connectionObstacles(fromBox, toBox, options.obstacles === undefined ? [] : options.obstacles);
+  const candidates = candidateConnections(points, obstacles, options);
+  const rate = rateConnection.bind(undefined, points, obstacles, options);
+  return connectionResult(points, bestConnection(candidates, rate), options);
 }
 
 export function routeEdges(edges, boxes, { gap = 4, radius = 8, labelFontSize = 10, labelObstacles = [] } = {}) {
