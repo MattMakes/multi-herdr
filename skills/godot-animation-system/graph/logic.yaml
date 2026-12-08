@@ -1,0 +1,308 @@
+schema_version: 1
+skill: godot-animation-system
+source_digest: "sha256:a33f69077687546d70a809459648b0b9111f2df563b38740b0888ca4b6283c88"
+kind: reference
+intent: >-
+  Reference for Godot animation (4.3+, with 4.4 to 4.7 notes): AnimationPlayer
+  playback and signals, AnimationTree state machines and blend spaces,
+  AnimatedSprite2D, skeleton modifiers, retargeting and IK solvers. Deep
+  branches cover the AnimationMixer names, RESET, animation libraries,
+  building animations and audio tracks in code, update modes, physics and
+  manual stepping, seek, culling, one-shot overlays, bone filters, nested
+  state machines, root motion and 2D cutout rigs with sprite frame events.
+triggers:
+  - phrase: "AnimationPlayer or AnimationTree for a character"
+    when: "the task plays, blends or sequences animation clips in Godot"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "walk and run blend or travel() between states"
+    when: "the task needs a state machine or blend space on an AnimationTree"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Call Method track or animation_finished signal"
+    when: "gameplay logic must fire at a frame of a clip or after it ends"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Animation Signals}
+  - phrase: "AnimatedSprite2D loop mode or named blend points in 4.7"
+    when: "the project targets Godot 4.7 and changes sprite loop modes or blend spaces"
+    depth: 1
+    source: {file: SKILL.md, section: Named Blend Points (Godot 4.7+)}
+  - phrase: "head tracking, spring bones, aim or copy constraint"
+    when: "a 3D rig needs a procedural bone modifier"
+    depth: 1
+    source: {file: SKILL.md, section: "6. Skeleton Modifiers (3D, 4.4+)"}
+  - phrase: "TwoBoneIK3D, CCDIK3D, FABRIK3D or foot placement"
+    when: "a 3D limb or chain needs inverse kinematics"
+    depth: 1
+    source: {file: SKILL.md, section: 7. IKModifier3D — Solver Comparison (Godot 4.6+)}
+  - phrase: "animation snaps, tree does nothing or travel() fails"
+    when: "an animation misbehaves and the cause is not known"
+    depth: 1
+    source: {file: references/common-pitfalls.md}
+  - phrase: "playback_process_mode or ANIMATION_PROCESS_* constants"
+    when: "old tutorial code uses 4.0 or 4.1 AnimationPlayer property names"
+    depth: 2
+    source: {file: references/player-tracks-and-libraries.md, section: "Names since 4.2: AnimationMixer"}
+  - phrase: "property stays changed after an animation stops"
+    when: "an animated property keeps its last value or a saved scene holds the preview frame"
+    depth: 2
+    source: {file: references/player-tracks-and-libraries.md, section: The RESET animation}
+  - phrase: "create or edit an Animation resource in code"
+    when: "code builds clips, shares an AnimationLibrary or adds an audio track"
+    depth: 2
+    source: {file: references/player-tracks-and-libraries.md, section: Build an animation in code}
+  - phrase: "bool or enum toggles halfway between keys"
+    when: "a visible, int or texture track glitches under continuous update"
+    depth: 2
+    source: {file: references/player-tracks-and-libraries.md, section: Value-track update modes}
+  - phrase: "player on a moving platform jitters or needs deterministic stepping"
+    when: "animation drives a physics body or runs in replays and lockstep"
+    depth: 2
+    source: {file: references/player-tracks-and-libraries.md, section: Physics tick and manual stepping}
+  - phrase: "seek() reads the old value or animations drift apart"
+    when: "code reads a pose right after seek or syncs a clip to music or a server clock"
+    depth: 2
+    source: {file: references/player-tracks-and-libraries.md, section: "Exact positions with seek()"}
+  - phrase: "crowd of animated characters costs CPU off screen"
+    when: "visual-only animation should stop when no camera sees it"
+    depth: 2
+    source: {file: references/player-tracks-and-libraries.md, section: Off-screen culling}
+  - phrase: "play() on a player that an active AnimationTree drives"
+    when: "the pose jitters because code and tree both drive one AnimationPlayer"
+    depth: 2
+    source: {file: references/tree-layering-and-root-motion.md, section: "The rule: the tree owns the player"}
+  - phrase: "attack while running, hit reaction over any state"
+    when: "a one-shot overlay or upper-body bone-filtered blend is needed"
+    depth: 2
+    source: {file: references/tree-layering-and-root-motion.md, section: One-shot overlays}
+  - phrase: "nested state machine, advance_condition or advance_expression"
+    when: "a state machine transition needs a condition, expression or inner machine"
+    depth: 2
+    source: {file: references/tree-layering-and-root-motion.md, section: State machine rules}
+  - phrase: "root motion on CharacterBody3D, feet slide on walk cycle"
+    when: "a character moves by the root bone of its animation"
+    depth: 2
+    source: {file: references/tree-layering-and-root-motion.md, section: Root motion}
+  - phrase: "Skeleton2D cutout rig or weighted Polygon2D"
+    when: "a 2D character is built from parts and bones, not frames"
+    depth: 2
+    source: {file: references/2d-cutout-and-frame-events.md, section: A cutout rig}
+  - phrase: "gameplay event on a sprite frame such as a footstep"
+    when: "AnimatedSprite2D must trigger logic at one frame without method tracks"
+    depth: 2
+    source: {file: references/2d-cutout-and-frame-events.md, section: "Frame-exact events on AnimatedSprite2D"}
+  - phrase: "switch sprite animation at the same frame without a hitch"
+    when: "run and run_shoot must stay in step on frame and frame_progress"
+    depth: 2
+    source: {file: references/2d-cutout-and-frame-events.md, section: Swap animations without a hitch}
+skill_links:
+  - type: composes_with
+    target: godot-state-machine
+    reason: "godot-state-machine owns gameplay state; this skill owns the AnimationTree state machine that follows it."
+  - type: composes_with
+    target: godot-player-controller
+    reason: "the controller produces the movement that drives animation parameters and travel() calls."
+  - type: composes_with
+    target: godot-component-system
+    reason: "SKILL.md names it for reusable animation components."
+  - type: composes_with
+    target: godot-2d-essentials
+    reason: "SKILL.md names it for TileMaps, parallax, 2D lights and canvas layers around 2D animation."
+  - type: composes_with
+    target: godot-3d-essentials
+    reason: "SKILL.md names it for AnimationTree and 3D animation blending beside the skeleton modifiers here."
+  - type: composes_with
+    target: godot-shader-basics
+    reason: "shader hit flash and dissolve effects run beside keyframe animation."
+  - type: similar_to
+    target: godot-tween-animation
+    reason: "godot-tween-animation covers code-driven motion; this skill covers keyframe clips and trees."
+  - type: composes_with
+    target: godot-audio-system
+    when: ["an animation plays an audio track"]
+    reason: "audio tracks play streams on AudioStreamPlayer nodes that godot-audio-system configures."
+  - type: composes_with
+    target: godot-physics-system
+    when: ["an animation moves a physics body or applies root motion"]
+    reason: "physics-tick playback and move_and_slide root motion depend on the physics rules."
+topics:
+  - id: core-concepts
+    title: "AnimationPlayer versus AnimationTree"
+    triggers: ["AnimationPlayer or AnimationTree", "when to add a tree"]
+    summary: "Start with AnimationPlayer for simple playback; add AnimationTree when blending, state machines or layers are needed."
+    source: {file: SKILL.md, section: 1. Core Concepts}
+  - id: player-basics
+    title: "AnimationPlayer playback"
+    triggers: ["play", "queue", "speed_scale", "seek"]
+    summary: "play with the same name does not restart; queue, pause, stop and speed_scale control playback in GDScript and C#."
+    source: {file: SKILL.md, section: 2. AnimationPlayer Basics}
+  - id: signals-and-method-tracks
+    title: "Signals and Call Method tracks"
+    triggers: ["animation_finished", "Call Method track", "spawn projectile"]
+    summary: "Connect animation_finished for follow-up logic; Call Method tracks fire gameplay at exact frames."
+    source: {file: SKILL.md, section: 3. Animation Signals}
+  - id: sprite-frames
+    title: "Sprite frame animation and ping-pong"
+    triggers: ["AnimatedSprite2D", "SpriteFrames loop mode", "LOOP_PINGPONG"]
+    summary: "Use AnimatedSprite2D for frames only and AnimationPlayer when other properties sync; 4.7 adds a LoopMode enum with ping-pong."
+    source: {file: SKILL.md, section: 4. Sprite Frame Animation}
+  - id: sprite-example
+    title: "AnimatedSprite2D example"
+    triggers: ["flip_h", "Input.get_vector sprite"]
+    summary: "A CharacterBody2D walks with AnimatedSprite2D driven by Input.get_vector and flip_h."
+    source: {file: references/sprite-animation.md, section: AnimatedSprite2D vs AnimationPlayer + Sprite2D}
+  - id: state-machine
+    title: "AnimationTree state machine"
+    triggers: ["AnimationNodeStateMachinePlayback", "travel", "get_current_node"]
+    summary: "Cache the playback from parameters/playback and call travel for smooth moves or start for an immediate switch."
+    source: {file: SKILL.md, section: 5. AnimationTree — Canonical State Machine}
+  - id: state-machine-example
+    title: "State machine code example"
+    triggers: ["state_machine.travel walk idle", "C# Travel"]
+    summary: "A CharacterBody2D travels between idle, walk and attack with the cached playback."
+    source: {file: references/state-machine-examples.md}
+  - id: blend-spaces
+    title: "BlendSpace1D, BlendSpace2D and 4.7 sync_mode"
+    triggers: ["blend_position", "named blend points", "sync_mode"]
+    summary: "Set blend_position every frame; 4.7 replaces the sync bool with sync_mode and adds named blend points."
+    source: {file: SKILL.md, section: Blend Trees — BlendSpace1D / BlendSpace2D}
+  - id: look-at-and-spring
+    title: "LookAtModifier3D and SpringBoneSimulator3D"
+    triggers: ["head tracking", "hair or cape spring", "LookAtModifier3D relative"]
+    summary: "Modifiers replace manual bone code; in 4.7 LookAtModifier3D.relative defaults to false."
+    source: {file: SKILL.md, section: "6. Skeleton Modifiers (3D, 4.4+)"}
+  - id: skeleton-modifier-details
+    title: "Skeleton modifier details"
+    triggers: ["angle limits", "spring chain stiffness", "influence blending"]
+    summary: "Full LookAt example and a spring property table with starting values for hair, antennas and capes."
+    source: {file: references/skeleton-modifiers.md}
+  - id: bone-constraints
+    title: "BoneConstraint3D modifiers"
+    triggers: ["AimModifier3D", "CopyTransformModifier3D", "ConvertTransformModifier3D"]
+    summary: "Bone-relative aim, copy and convert modifiers for mirroring and bone-to-bone binding (4.5+)."
+    source: {file: references/bone-constraints.md, section: BoneConstraint3D Modifiers (Godot 4.5+)}
+  - id: markers
+    title: "Animation markers"
+    triggers: ["animation marker", "subregion loop", "hit_frame"]
+    summary: "Named points in a clip support section loops and audio-synced events without splitting clips (4.4+)."
+    source: {file: SKILL.md, section: Animation Markers (Godot 4.4+)}
+  - id: retargeting
+    title: "Animation retargeting"
+    triggers: ["SkeletonProfileHumanoid", "glb import retarget"]
+    summary: "Enable Retarget in the import dock with a SkeletonProfile so one animation library fits many skeletons."
+    source: {file: references/retargeting.md}
+  - id: ik-solvers
+    title: "IKModifier3D solver choice"
+    triggers: ["TwoBoneIK3D", "CCDIK3D", "FABRIK3D", "JacobianIK3D"]
+    summary: "Use TwoBoneIK3D for exactly 2 bones, CCDIK3D for short chains, FABRIK3D for long or variable chains, JacobianIK3D only when accuracy matters more than CPU."
+    source: {file: references/ik-solver-comparison.md}
+  - id: ik-recipes
+    title: "IK recipes"
+    triggers: ["arm reach influence", "foot placement raycast"]
+    summary: "Arm reach with influence blending, foot placement on uneven terrain with FABRIK3D and a raycast, and a basic FABRIK arm setup."
+    source: {file: references/ik-recipes.md}
+  - id: common-recipes
+    title: "Hit flash and attack combo"
+    triggers: ["hit flash tween", "attack combo buffer"]
+    summary: "A modulate tween for hit flash and a buffered combo that uses a Call Method track and a combo window."
+    source: {file: references/common-recipes.md}
+  - id: pitfalls
+    title: "Common pitfalls table"
+    triggers: ["animation snaps", "AnimationTree active false", "per-frame play reset"]
+    summary: "Symptom, cause and fix rows for blending, inactive trees, missing travel paths, bad node paths and per-frame play."
+    source: {file: references/common-pitfalls.md}
+  - id: checklist
+    title: "Implementation checklist"
+    triggers: ["animation review", "animation done"]
+    summary: "14 checks on node layout, paths, tree active, fade times, loop modes, method tracks, blend parameters and the 4.4 to 4.6 modifiers."
+    source: {file: SKILL.md, section: 10. Implementation Checklist}
+  - id: mixer-names
+    title: "AnimationMixer names since 4.2"
+    triggers: ["callback_mode_process", "callback_mode_method", "active", "root_node"]
+    summary: "4.2 moved the shared properties to AnimationMixer; the old ANIMATION_PROCESS_* constants are deprecated in 4.7."
+    source: {file: references/player-tracks-and-libraries.md, section: "Names since 4.2: AnimationMixer"}
+  - id: reset-animation
+    title: "RESET animation"
+    triggers: ["RESET track", "reset_on_save"]
+    summary: "A RESET animation holds rest values for every animated property; play it and call advance(0) to return to rest."
+    source: {file: references/player-tracks-and-libraries.md, section: The RESET animation}
+  - id: animations-in-code
+    title: "Animations and audio tracks in code"
+    triggers: ["AnimationLibrary", "TYPE_AUDIO", "add_animation"]
+    summary: "Build an Animation at run time, add it to a library and prefer an audio track over a method key that calls play(); do not edit a library while it plays."
+    source: {file: references/player-tracks-and-libraries.md, section: Build an animation in code}
+  - id: update-modes
+    title: "Value-track update modes"
+    triggers: ["UPDATE_DISCRETE", "UPDATE_CAPTURE", "UPDATE_CONTINUOUS"]
+    summary: "Use DISCRETE for bool, int and texture tracks, CONTINUOUS for floats and CAPTURE to blend from the current value."
+    source: {file: references/player-tracks-and-libraries.md, section: Value-track update modes}
+  - id: stepping-and-seek
+    title: "Physics tick, manual stepping and seek"
+    triggers: ["ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS", "advance(delta)", "seek update true"]
+    summary: "Use the physics tick for bodies, manual mode for deterministic runs, immediate method calls for hitboxes, and seek with update true to read a pose at once."
+    source: {file: references/player-tracks-and-libraries.md, section: Physics tick and manual stepping}
+  - id: loops-and-culling
+    title: "Loops, finished signal and culling"
+    triggers: ["looping animation never finishes", "off-screen culling"]
+    summary: "A looping clip never emits animation_finished; stop processing off-screen visual-only animation to save CPU."
+    source: {file: references/player-tracks-and-libraries.md, section: Loops and the finished signal}
+  - id: tree-owns-player
+    title: "Tree owns the player"
+    triggers: ["parameters/ path", "do not call play on tree player"]
+    summary: "An active AnimationTree drives its player; use tree parameters only, copied from the Inspector."
+    source: {file: references/tree-layering-and-root-motion.md, section: "The rule: the tree owns the player"}
+  - id: layered-blend-tree
+    title: "Layered blend tree"
+    triggers: ["Blend2", "Add2", "filter_enabled", "TimeScale"]
+    summary: "A layered tree blends locomotion with an upper-body layer through bone filters and a TimeScale node."
+    source: {file: references/tree-layering-and-root-motion.md, section: A layered blend tree}
+  - id: one-shot-and-transition
+    title: "One-shot overlays and Transition node"
+    triggers: ["ONE_SHOT_REQUEST_FIRE", "transition_request"]
+    summary: "Fire, fade out or abort a one-shot with requests; a Transition node switches cross-faded inputs such as weapon type."
+    source: {file: references/tree-layering-and-root-motion.md, section: One-shot overlays}
+  - id: nested-machines
+    title: "Nested machines and conditions"
+    triggers: ["advance_condition", "advance_expression", "ADVANCE_MODE_AUTO"]
+    summary: "Inner machines have their own playback path; conditions and expressions gate transitions; travel needs a transition path."
+    source: {file: references/tree-layering-and-root-motion.md, section: State machine rules}
+  - id: root-motion
+    title: "Root motion on CharacterBody3D"
+    triggers: ["root_motion_track", "get_root_motion_position"]
+    summary: "Set the root bone track, run on the physics tick and apply root rotation and position as velocity to the body."
+    source: {file: references/tree-layering-and-root-motion.md, section: Root motion}
+  - id: cutout-rigs
+    title: "2D cutout rigs"
+    triggers: ["Skeleton2D", "Bone2D", "Polygon2D weights"]
+    summary: "Choose frames, bone-driven sprites or a weighted Polygon2D mesh by art cost and bend quality."
+    source: {file: references/2d-cutout-and-frame-events.md, section: Choose the technique}
+  - id: sprite-frame-events
+    title: "Sprite frame events and swaps"
+    triggers: ["frame_changed", "set_frame_and_progress", "AnimatedTexture deprecated"]
+    summary: "Keep frame events in data and connect frame_changed; copy frame and frame_progress when swapping animations; AnimatedTexture is deprecated."
+    source: {file: references/2d-cutout-and-frame-events.md, section: "Frame-exact events on AnimatedSprite2D"}
+findings:
+  - code: unannounced_branch
+    severity: medium
+    detail: "Root motion, one-shot overlays, bone filters, nested machines, RESET, libraries, update modes and 2D cutout rigs appear only in the Fleet additions bullets, not in any numbered section or in the Implementation Checklist."
+    target: references/tree-layering-and-root-motion.md
+  - code: conflict
+    severity: medium
+    detail: "ik-recipes.md titles the two-bone arm recipe with CCDIK3D, but SKILL.md section 7 and ik-solver-comparison.md say to use TwoBoneIK3D for an exactly-two-bone limb."
+    target: references/ik-recipes.md
+  - code: other
+    severity: low
+    detail: "SKILL.md section 7 says IKModifier3D has eight subclasses, but ik-solver-comparison.md names 4 and lists the other 4 only as see the 4.6 release notes."
+    target: references/ik-solver-comparison.md
+  - code: missing_verify
+    severity: low
+    detail: "The Implementation Checklist has no check for RESET, update modes, physics-tick playback, root motion or a tree that also has play() called on its player."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "SKILL.md says all examples target Godot 4.3+ with no deprecated APIs, but sections 4 and 5 add 4.7-only APIs (LoopMode, named blend points, sync_mode) without a matching version guard in the examples."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The RESET section in player-tracks-and-libraries.md says to add a track for every animated property but does not say how to keep it current when a new animation adds a property."
+    target: references/player-tracks-and-libraries.md
