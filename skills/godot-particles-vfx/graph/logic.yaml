@@ -1,0 +1,294 @@
+schema_version: 1
+skill: godot-particles-vfx
+source_digest: "sha256:ef54089d824c1437dce37cd146c16158d2bd61b995541936f1fb8c0196069d29"
+kind: reference
+intent: >-
+  Reference for GPUParticles2D/3D and CPUParticles in Godot 4.3+: process
+  material properties, emission shapes, fire, explosion and dust recipes,
+  trails, subemitters, attractors, collision, turbulence, flipbook sheets and
+  performance pitfalls. Deep branches in the references cover the one-shot
+  lifecycle with restart() and finished, pooled bursts, local_coords for
+  trails and teleports, visibility AABB and rect capture, distance LOD,
+  amount versus amount_ratio, shader_type particles process shaders,
+  emit_subparticle on collision, attractor and collider cull masks, and
+  camera-following height-field collision for weather.
+triggers:
+  - phrase: "particle effect with GPUParticles2D or GPUParticles3D"
+    when: "the task creates or edits a particle effect"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "ParticleProcessMaterial emission, color ramp or scale curve"
+    when: "the task sets per-particle behavior on the process material"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "fire, explosion or footstep dust effect"
+    when: "the task needs a common VFX recipe"
+    depth: 1
+    source: {file: references/vfx-recipes.md, section: Common VFX Recipes}
+  - phrase: "particle trails with RibbonTrailMesh or TubeTrailMesh"
+    when: "particles must leave a ribbon or tube trail on Forward+ or Mobile"
+    depth: 1
+    source: {file: references/trails.md, section: Trails (Forward+ and Mobile only)}
+  - phrase: "subemitter at end or at collision"
+    when: "a particle must spawn child particles"
+    depth: 1
+    source: {file: references/subemitters.md, section: Subemitters}
+  - phrase: "sprite-sheet animated particles"
+    when: "2D particles must play a flipbook"
+    depth: 1
+    source: {file: references/flipbook-animation.md, section: Setup}
+  - phrase: "particles invisible, vanishing or not re-firing"
+    when: "an existing particle effect does not render as expected"
+    depth: 1
+    source: {file: references/performance-and-pitfalls.md, section: Common Pitfalls}
+  - phrase: "seek or scrub a paused particle timeline"
+    when: "a cutscene or replay needs to jump a particle system forward in Godot 4.7"
+    depth: 2
+    source: {file: references/performance-and-pitfalls.md, section: Seeking the Particle Timeline (Godot 4.7+)}
+  - phrase: "one-shot burst that must replay with restart()"
+    when: "an effect is fired repeatedly from code and must not replay from a finished handler"
+    depth: 2
+    source: {file: references/particle-lifecycle-and-pooling.md, section: 1. The One-Shot Lifecycle}
+  - phrase: "pool of reusable particle bursts"
+    when: "hit or impact effects are spawned often and instancing each one costs too much"
+    depth: 2
+    source: {file: references/particle-lifecycle-and-pooling.md, section: 2. Pool Bursts Instead of Instancing Them}
+  - phrase: "streak of particles after a teleport or respawn"
+    when: "a world-space emitter jumps position"
+    depth: 2
+    source: {file: references/particle-lifecycle-and-pooling.md, section: "3. Coordinate Space: local_coords"}
+  - phrase: "effect vanishes while particles are still on screen"
+    when: "visibility_aabb or visibility_rect culls the emitter too early"
+    depth: 2
+    source: {file: references/particle-lifecycle-and-pooling.md, section: 4. Culling Bounds}
+  - phrase: "distance LOD for ambient particles"
+    when: "torches, smoke or waterfalls cost too much far from the camera"
+    depth: 2
+    source: {file: references/particle-lifecycle-and-pooling.md, section: 5. Distance LOD in 3D}
+  - phrase: "amount_ratio does not save memory"
+    when: "a quality slider must lower GPU memory and not only particle count"
+    depth: 2
+    source: {file: references/particle-lifecycle-and-pooling.md, section: 6. amount_ratio versus amount}
+  - phrase: "thousands of fish, birds or debris pieces"
+    when: "the effect needs per-instance control that particles do not give"
+    depth: 2
+    source: {file: references/particle-lifecycle-and-pooling.md, section: 7. Huge Counts Are Not a Particle Job}
+  - phrase: "custom shader_type particles process shader"
+    when: "the motion cannot be set up in the process material"
+    depth: 2
+    source: {file: references/particle-shaders-and-scale.md, section: 1. When to Write a Particle Shader}
+  - phrase: "emit_subparticle on collision"
+    when: "a GPU particle must spawn an impact effect when it hits a collider"
+    depth: 2
+    source: {file: references/particle-shaders-and-scale.md, section: 3. Sub-Particles on Collision}
+  - phrase: "attractor pulls the wrong emitters"
+    when: "an attractor or collider affects rain, torches or dust it should not"
+    depth: 2
+    source: {file: references/particle-shaders-and-scale.md, section: 4. Keep Attractors and Colliders Local}
+  - phrase: "rain or snow that stops on roofs and terrain"
+    when: "weather over a large area needs collision with a camera-following height field"
+    depth: 2
+    source: {file: references/particle-shaders-and-scale.md, section: 5. Weather over a Large Area}
+skill_links:
+  - type: composes_with
+    target: godot-shader-basics
+    when: ["the effect needs a custom particle or draw shader"]
+    reason: "godot-shader-basics owns general shader work that the particle shader sections build on."
+  - type: composes_with
+    target: godot-3d-essentials
+    reason: "godot-3d-essentials covers lighting and environment that change how 3D particles look."
+  - type: composes_with
+    target: godot-2d-essentials
+    reason: "godot-2d-essentials covers the 2D rendering context for GPUParticles2D."
+  - type: composes_with
+    target: godot-tween-animation
+    reason: "godot-tween-animation times code-driven VFX around the particle nodes."
+  - type: composes_with
+    target: godot-optimization
+    when: ["the effect needs MultiMesh instead of particles or more tuning"]
+    reason: "godot-optimization owns performance tuning and the MultiMesh scaling techniques that the lifecycle reference points to."
+  - type: composes_with
+    target: godot-visual-verification
+    when: ["the effect must be checked on a real GPU renderer"]
+    reason: "the particle references state that headless Godot cannot run GPU particles, so a visual check needs godot-visual-verification."
+  - type: similar_to
+    target: godot-perf-measure
+    reason: "both reduce cost of runtime effects; godot-perf-measure measures it and this skill lists particle-specific levers."
+topics:
+  - id: core-concepts
+    title: "GPU versus CPU particles and minimal setup"
+    triggers: ["GPUParticles2D vs CPUParticles2D", "particle node architecture", "Draw Pass 1"]
+    summary: "Use GPU particles by default and CPU particles for low-end or web targets or when particle positions are needed; each effect needs a process material and a texture (2D) or draw-pass mesh (3D)."
+    source: {file: SKILL.md, section: 1. Core Concepts}
+  - id: node-properties
+    title: "Key node properties and one-shot versus continuous"
+    triggers: ["emitting", "one_shot", "explosiveness", "preprocess", "fixed_fps"]
+    summary: "Continuous emitters set one_shot false and emitting true; a burst sets one_shot true, keeps emitting false and fires with restart()."
+    source: {file: SKILL.md, section: 2. Key Node Properties}
+  - id: local-billboard-4-7
+    title: "Local billboard alignment (Godot 4.7+)"
+    triggers: ["TRANSFORM_ALIGN_LOCAL_BILLBOARD", "use_rotation_velocity_3d"]
+    summary: "GPUParticles3D can face the camera while keeping the X or Y axis fixed, and the process material adds per-axis rotation velocity."
+    source: {file: SKILL.md, section: Local Billboard Alignment (Godot 4.7+)}
+  - id: process-material
+    title: "ParticleProcessMaterial properties"
+    triggers: ["emission_shape", "color_ramp", "scale_curve", "damping", "radial_accel"]
+    summary: "The material sets emission shape, direction, spread, velocity, gravity, scale and color over lifetime, damping, acceleration and angular velocity."
+    source: {file: references/process-material-basics.md, section: 3. ParticleProcessMaterial — Essential Properties}
+  - id: per-axis-3d-4-7
+    title: "Per-axis 3D scale, rotation and emitter scale (Godot 4.7+)"
+    triggers: ["use_scale_3d", "use_rotation_3d", "particle_flag_inherit_emitter_scale"]
+    summary: "Godot 4.7 randomizes scale and rotation per axis, and particles can inherit the emitter scale when local_coords is false."
+    source: {file: SKILL.md, section: Per-Axis 3D Scale & Rotation (Godot 4.7+)}
+  - id: vfx-recipes
+    title: "Fire, explosion and dust recipes"
+    triggers: ["create_fire", "spawn_explosion", "spawn_dust"]
+    summary: "Fire loops with a hot-color ramp and scale-down, the explosion is a one-shot with explosiveness 1.0, and dust is a one-shot with scale-up and fast fade."
+    source: {file: references/vfx-recipes.md, section: Common VFX Recipes}
+  - id: trails
+    title: "Particle trails"
+    triggers: ["trail_enabled", "RibbonTrailMesh", "Use Particle Trails"]
+    summary: "Trails need Forward+ or Mobile, a trail mesh in Draw Pass 1 and Use Particle Trails on the draw material; RibbonTrailMesh suits swings and TubeTrailMesh suits lasers."
+    source: {file: references/trails.md, section: Trails (Forward+ and Mobile only)}
+  - id: subemitters
+    title: "Subemitters"
+    triggers: ["sub_emitter", "SUB_EMITTER_AT_END", "sub_emitter_keep_velocity"]
+    summary: "Assign the child node to the parent's sub_emitter path and set the mode and amount on the parent material; 4.7 reworked velocity inheritance."
+    source: {file: references/subemitters.md, section: 6. Subemitters}
+  - id: attractors
+    title: "Attractors (3D)"
+    triggers: ["GPUParticlesAttractorSphere3D", "attractor_interaction_enabled"]
+    summary: "Box, sphere and vector-field attractors pull or repel particles once attractor interaction is enabled on the material; they need Forward+ or Mobile."
+    source: {file: references/attractors-and-collision.md, section: Attractors}
+  - id: collision
+    title: "Collision nodes (3D)"
+    triggers: ["GPUParticlesCollisionBox3D", "collision_mode", "COLLISION_RIGID"]
+    summary: "Box, sphere, height-field and SDF collision nodes make particles bounce or stop, and the material's collision_mode sets the response."
+    source: {file: references/attractors-and-collision.md, section: Collision Nodes}
+  - id: turbulence
+    title: "Turbulence"
+    triggers: ["turbulence_enabled", "turbulence_noise_strength"]
+    summary: "Noise-based movement for smoke, fire and dust; 3D noise is GPU-intensive, so disable it on mobile and web."
+    source: {file: SKILL.md, section: 8. Turbulence}
+  - id: flipbook
+    title: "Flipbook animation (2D)"
+    triggers: ["anim_speed_min", "ParticlesAnimHFrames", "sprite sheet particles"]
+    summary: "Set the sheet layout on the CanvasItemMaterial and playback speed and offset on the process material; Add blend suits fire and sparks."
+    source: {file: references/flipbook-animation.md, section: Setup}
+  - id: performance
+    title: "Performance table and quality scaling"
+    triggers: ["fixed_fps = 30", "amount_ratio quality slider", "visibility_rect"]
+    summary: "Keep amount minimal, lock ambient systems to 30 fps, set visibility_rect on 2D particles and expose amount_ratio as a quality slider."
+    source: {file: references/performance-and-pitfalls.md, section: Performance Tips}
+  - id: timeline-seek
+    title: "Seeking the particle timeline (Godot 4.7+)"
+    triggers: ["request_particles_process", "process_time_residual"]
+    summary: "With speed_scale 0, request_particles_process simulates extra time with emitting on and then a residual time with emitting off."
+    source: {file: references/performance-and-pitfalls.md, section: Seeking the Particle Timeline (Godot 4.7+)}
+  - id: pitfalls
+    title: "Common pitfalls"
+    triggers: ["particles invisible", "color ramp has no effect", "subemitter not spawning"]
+    summary: "11 symptom, cause and fix rows cover missing texture or mesh, short lifetime, one-shot restart, inverted 2D Y, local_coords, preprocess and trail renderer limits."
+    source: {file: references/performance-and-pitfalls.md, section: Common Pitfalls}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["particle review", "particle effect done"]
+    summary: "12 checks: minimal amount, matching lifetime, one_shot for bursts, preprocess, emission shape, alpha fade, scale curve, local_coords, cleanup, visibility_rect, amount_ratio and disabled heavy features."
+    source: {file: SKILL.md, section: 11. Implementation Checklist}
+  - id: one-shot-lifecycle
+    title: "One-shot lifecycle with restart() and finished"
+    triggers: ["restart()", "finished signal", "emitting false in the scene"]
+    summary: "Keep emitting false, move the node, call restart(), and listen to finished; never replay with emitting = true or free with a guessed Timer."
+    source: {file: references/particle-lifecycle-and-pooling.md, section: 1. The One-Shot Lifecycle}
+  - id: burst-pool
+    title: "Burst pool"
+    triggers: ["BurstPool", "play_at", "idle emitters"]
+    summary: "Keep a pool of idle one-shot emitters, reuse them on finished, and drop the new burst when the pool is empty."
+    source: {file: references/particle-lifecycle-and-pooling.md, section: 2. Pool Bursts Instead of Instancing Them}
+  - id: coordinate-space
+    title: "local_coords and teleports"
+    triggers: ["local_coords", "teleport streak", "GPU collision sound"]
+    summary: "Use local_coords true for attached effects and false for trails; restart() after a teleport; GPU collisions give the CPU no signal for sounds."
+    source: {file: references/particle-lifecycle-and-pooling.md, section: "3. Coordinate Space: local_coords"}
+  - id: culling-bounds
+    title: "Culling bounds"
+    triggers: ["visibility_aabb", "capture_aabb", "capture_rect", "Generate Visibility AABB"]
+    summary: "Godot culls by emitter bounds, so capture the bounds of live particles at the effect's largest and store them."
+    source: {file: references/particle-lifecycle-and-pooling.md, section: 4. Culling Bounds}
+  - id: distance-lod
+    title: "Distance LOD in 3D"
+    triggers: ["visibility_range_end", "VISIBILITY_RANGE_FADE_SELF"]
+    summary: "Use visibility ranges to swap a detailed emitter for a cheap one by distance, and lower fixed_fps so the simulation also costs less."
+    source: {file: references/particle-lifecycle-and-pooling.md, section: 5. Distance LOD in 3D}
+  - id: amount-ratio
+    title: "amount versus amount_ratio"
+    triggers: ["amount_ratio", "particle buffer size"]
+    summary: "Changing amount rebuilds the buffer and restarts the effect; amount_ratio changes emission without a restart but does not shrink GPU memory."
+    source: {file: references/particle-lifecycle-and-pooling.md, section: 6. amount_ratio versus amount}
+  - id: multimesh-instead
+    title: "Huge counts use MultiMesh"
+    triggers: ["MultiMeshInstance3D", "thousands of instances"]
+    summary: "Use a MultiMeshInstance3D and write transforms from code when each instance needs its own behavior."
+    source: {file: references/particle-lifecycle-and-pooling.md, section: 7. Huge Counts Are Not a Particle Job}
+  - id: preprocess-cost
+    title: "Preprocess cost"
+    triggers: ["preprocess stall", "preprocess 60"]
+    summary: "Preprocess simulates in one go, so keep it near one lifetime to avoid a frame stall."
+    source: {file: references/particle-lifecycle-and-pooling.md, section: 8. Preprocess Has a Cost}
+  - id: process-shader
+    title: "Particle process shader"
+    triggers: ["shader_type particles", "Convert to ShaderMaterial", "start() and process()", "disable_velocity"]
+    summary: "Convert the process material to a shader, then edit start() and process() using TRANSFORM, VELOCITY, COLOR, CUSTOM and a hash for random values."
+    source: {file: references/particle-shaders-and-scale.md, section: 2. The Structure of a Process Shader}
+  - id: emit-subparticle
+    title: "emit_subparticle on collision"
+    triggers: ["emit_subparticle", "COLLIDED", "SUB_EMITTER_AT_COLLISION"]
+    summary: "Call emit_subparticle where the converted shader handles COLLIDED, point sub_emitter at the impact emitter, or use the material's at-collision mode without a shader."
+    source: {file: references/particle-shaders-and-scale.md, section: 3. Sub-Particles on Collision}
+  - id: cull-mask-isolation
+    title: "Attractor and collider cull masks"
+    triggers: ["cull_mask", "layers", "render layer for spell VFX"]
+    summary: "Assign one render layer to the reacting emitters and set the attractor or collider cull_mask to that layer; the game camera must include the layer."
+    source: {file: references/particle-shaders-and-scale.md, section: 4. Keep Attractors and Colliders Local}
+  - id: weather-collision
+    title: "Camera-following weather collision"
+    triggers: ["follow_camera_enabled", "UPDATE_MODE_WHEN_MOVED", "COLLISION_HIDE_ON_CONTACT"]
+    summary: "Put a small height-field collision under the camera rig with follow_camera_enabled and update-when-moved, and use COLLISION_HIDE_ON_CONTACT for rain."
+    source: {file: references/particle-shaders-and-scale.md, section: 5. Weather over a Large Area}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "SKILL.md checklist and vfx-recipes.md free one-shots with a Timer of lifetime plus a margin, but particle-lifecycle-and-pooling.md says never free a one-shot from a guessing Timer and to listen to finished."
+    target: references/vfx-recipes.md
+  - code: conflict
+    severity: medium
+    detail: "performance-and-pitfalls.md says to call restart() then set emitting = true, but particle-lifecycle-and-pooling.md says restart() already sets emitting to true and a replay must not set emitting = true."
+    target: references/performance-and-pitfalls.md
+  - code: conflict
+    severity: low
+    detail: "The dust recipe sets mat.color and also color_ramp, but the pitfalls table says a base color overrides color_ramp and must be cleared to white."
+    target: references/vfx-recipes.md
+  - code: conflict
+    severity: low
+    detail: "The pitfalls table says to set preprocess to 1 to 2 times lifetime, but the lifecycle reference says to keep preprocess near one lifetime to avoid a frame stall."
+    target: references/performance-and-pitfalls.md
+  - code: other
+    severity: low
+    detail: "SKILL.md section 6 lists birth, collision, death and manual subemitter events, but subemitters.md documents only Constant, At End and At Collision, and uses amount_at_end names that differ from the sub_emitter_amount_at_end property in its own code."
+    target: references/subemitters.md
+  - code: missing_verify
+    severity: medium
+    detail: "No step says how to confirm an effect renders correctly; the lifecycle and shader references state proof not run because headless Godot has no GPU renderer, and no reference points to a visual check."
+    target: godot-visual-verification
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the Godot 4.7 branches: local billboard alignment, per-axis 3D scale and rotation, inherit-emitter scale and request_particles_process timeline seeking."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The Turbulence section appears in both SKILL.md section 8 (summary only) and attractors-and-collision.md with the full code, and SKILL.md does not link that file for turbulence."
+    target: references/attractors-and-collision.md
+  - code: other
+    severity: low
+    detail: "The Related skills line names godot-shader-basics, godot-3d-essentials, godot-2d-essentials, godot-tween-animation and godot-optimization but not godot-visual-verification or godot-perf-measure."
+    target: SKILL.md
