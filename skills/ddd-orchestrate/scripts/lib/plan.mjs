@@ -14,37 +14,74 @@ const PHASES = [
 const FANOUT = new Set(["define", "code", "contracts"]);
 const INCOMPLETE = new Set(["pending", "stale", "draft"]);
 const MODES = new Set(["full", "next", "strategic", "status"]);
+const VALID_MODES = new Set([...MODES, ...STEPS.map((step) => `from:${step}`)]);
+const HEADER = ["id", "step", "mode", "persona", "blocked_by"];
 
 const phaseOf = (step) => PHASES.find((phase) => phase.steps.includes(step));
 const isDict = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const asList = (v) => (Array.isArray(v) ? v : []);
 const notSkipped = (statuses) => (step) => statuses[step] !== "skipped";
+const fromStep = (mode) => mode.slice("from:".length);
 
-function takeValue(argv, i, name) {
-  if (i + 1 >= argv.length) throw new ExitError(`${USAGE}\nddd plan: error: ${name} expects a value`, 2);
-  return argv[i + 1];
+const usageError = (message) => new ExitError(`${USAGE}\nddd plan: error: ${message}`, 2);
+
+function usageFail(message) {
+  throw usageError(message);
 }
+
+const valueAfter = (argv, i, name) => argv[i + 1] ?? usageFail(`${name} expects a value`);
+
+function setHelp(args) {
+  args.help = true;
+  return 0;
+}
+
+function setJson(args) {
+  args.json = true;
+  return 0;
+}
+
+function setMode(args, argv, i) {
+  args.mode = valueAfter(argv, i, argv[i]);
+  return 1;
+}
+
+function setInlineMode(args, argv, i) {
+  args.mode = argv[i].slice("--mode=".length);
+  return 0;
+}
+
+function setDir(args, argv, i) {
+  args.dir = argv[i];
+  return 0;
+}
+
+function rejectArg(args, argv, i) {
+  usageFail(`unrecognized argument: ${argv[i]}`);
+}
+
+const FLAGS = new Map([["-h", setHelp], ["--help", setHelp], ["--json", setJson], ["--mode", setMode]]);
+const isInlineMode = (arg) => arg.startsWith("--mode=");
+const isUnrecognized = (arg, args) => arg.startsWith("-") || args.dir !== null;
+const positionalHandler = (arg, args) => (isUnrecognized(arg, args) ? rejectArg : setDir);
+const nonFlagHandler = (arg, args) => (isInlineMode(arg) ? setInlineMode : positionalHandler(arg, args));
+const handlerOf = (arg, args) => FLAGS.get(arg) ?? nonFlagHandler(arg, args);
 
 function parseArgs(argv) {
   const args = { dir: null, mode: "full", json: false, help: false };
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === "-h" || a === "--help") args.help = true;
-    else if (a === "--json") args.json = true;
-    else if (a === "--mode") args.mode = takeValue(argv, i++, a);
-    else if (a.startsWith("--mode=")) args.mode = a.slice("--mode=".length);
-    else if (a.startsWith("-") || args.dir !== null) throw new ExitError(`${USAGE}\nddd plan: error: unrecognized argument: ${a}`, 2);
-    else args.dir = a;
-  }
+  for (let i = 0; i < argv.length; i++)
+    i += handlerOf(argv[i], args)(args, argv, i);
   return args;
 }
 
-function checkMode(mode) {
-  if (MODES.has(mode)) return;
-  if (!mode.startsWith("from:")) throw new ExitError(`${USAGE}\nddd plan: error: invalid mode '${mode}'`, 2);
-  const step = mode.slice("from:".length);
-  if (!STEPS.includes(step)) throw new ExitError(`ddd plan: error: invalid step '${step}' in --mode ${mode} (choose from ${STEPS.join(", ")})`, 2);
+const stepError = (mode) =>
+  new ExitError(`ddd plan: error: invalid step '${fromStep(mode)}' in --mode ${mode} (choose from ${STEPS.join(", ")})`, 2);
+
+function rejectMode(mode) {
+  throw mode.startsWith("from:") ? stepError(mode) : usageError(`invalid mode '${mode}'`);
 }
+
+const checkMode = (mode) => VALID_MODES.has(mode) || rejectMode(mode);
 
 function readWorkspace(dir) {
   const ws = loadWorkspace(dir);
@@ -54,10 +91,10 @@ function readWorkspace(dir) {
   return ws;
 }
 
-function stepStatuses(manifest) {
-  const steps = isDict(manifest) && isDict(manifest.steps) ? manifest.steps : {};
-  return Object.fromEntries(STEPS.map((s) => [s, isDict(steps[s]) && steps[s].status ? steps[s].status : "pending"]));
-}
+const manifestSteps = (manifest) => (isDict(manifest) && isDict(manifest.steps) ? manifest.steps : {});
+const statusOf = (entry) => (isDict(entry) && entry.status ? entry.status : "pending");
+const statusEntry = (steps) => (step) => [step, statusOf(steps[step])];
+const stepStatuses = (manifest) => Object.fromEntries(STEPS.map(statusEntry(manifestSteps(manifest))));
 
 const firstIncomplete = (statuses, steps) => steps.find((s) => INCOMPLETE.has(statuses[s])) ?? null;
 const runTwoDone = (dddDir) => fs.existsSync(path.join(dddDir, FOLDER.balance, "balance-final.json"));
@@ -76,8 +113,7 @@ function selectFull(state) {
 
 function selectNext(state) {
   const first = firstIncomplete(state.statuses, STEPS);
-  if (!first) return finalOnly(state);
-  return { steps: [first], final: false, stop_at: phaseOf(first).gate };
+  return first ? { steps: [first], final: false, stop_at: phaseOf(first).gate } : finalOnly(state);
 }
 
 function selectStrategic(state) {
@@ -99,13 +135,15 @@ function selectFrom(step) {
 const SELECTORS = { full: selectFull, next: selectNext, strategic: selectStrategic, status: selectStatus };
 
 function selectSteps(mode, state) {
-  if (mode.startsWith("from:")) return selectFrom(mode.slice("from:".length));
-  return SELECTORS[mode](state);
+  return mode.startsWith("from:") ? selectFrom(fromStep(mode)) : SELECTORS[mode](state);
 }
 
+const hasId = (context) => isDict(context) && context.id;
+const contextId = (context) => String(context.id);
+const contextIds = (decompose) => asList(isDict(decompose) ? decompose.bounded_contexts : []).filter(hasId).map(contextId);
+
 function boundedContexts(ws) {
-  const decompose = ws.steps.decompose;
-  const ids = asList(isDict(decompose) ? decompose.bounded_contexts : []).filter((c) => isDict(c) && c.id).map((c) => String(c.id));
+  const ids = contextIds(ws.steps.decompose);
   if (!ids.length) {
     throw new ExitError(`ddd plan: error: ${path.join(ws.dddDir, FOLDER.decompose, "decompose.json")} has no bounded_contexts[]; steps 08 to 10 fan out per bounded context`, 1);
   }
@@ -115,44 +153,57 @@ function boundedContexts(ws) {
 const blockers = (prev) => (prev ? [prev] : []);
 const validateCheck = (dir, step) => `${CLI} validate ${dir} --step ${step}`;
 const taskId = (step, suffix) => [FOLDER[step], suffix].filter(Boolean).join("-");
+const idOfTask = (task) => task.id;
 
 function singleTask(step, prev, dir) {
   return [{ id: taskId(step), step, mode: "single", persona: `ddd-${step}`, blocked_by: blockers(prev), check: validateCheck(dir, step) }];
 }
 
+const contextTask = (step, prev, dir) => (context) => ({
+  id: taskId(step, context), step, mode: "context", context, persona: `ddd-${step}`, blocked_by: blockers(prev),
+  check: `${CLI} ${step} check-context ${dir} --context ${context}`,
+});
+
+const mergeTask = (step, dir, perContext) => ({
+  id: taskId(step, "merge"), step, mode: "merge", persona: `ddd-${step}`,
+  blocked_by: perContext.map(idOfTask), check: validateCheck(dir, step),
+});
+
 function fanoutTasks(step, prev, dir, contexts) {
-  const perContext = contexts.map((context) => ({
-    id: taskId(step, context), step, mode: "context", context, persona: `ddd-${step}`, blocked_by: blockers(prev),
-    check: `${CLI} ${step} check-context ${dir} --context ${context}`,
-  }));
-  const merge = {
-    id: taskId(step, "merge"), step, mode: "merge", persona: `ddd-${step}`,
-    blocked_by: perContext.map((t) => t.id), check: validateCheck(dir, step),
-  };
-  return [...perContext, merge];
+  const perContext = contexts.map(contextTask(step, prev, dir));
+  return [...perContext, mergeTask(step, dir, perContext)];
 }
 
 function finalTask(prev, dir) {
   return { id: taskId("balance", "final"), step: "balance", mode: "final", persona: "ddd-balance", blocked_by: blockers(prev), check: `${CLI} balance final ${dir}` };
 }
 
+const lastId = (tasks) => tasks.at(-1)?.id;
+const stepTasks = (step, prev, dir, contextsOf) => (FANOUT.has(step) ? fanoutTasks(step, prev, dir, contextsOf()) : singleTask(step, prev, dir));
+const appendStep = (dir, contextsOf) => (tasks, step) => [...tasks, ...stepTasks(step, lastId(tasks), dir, contextsOf)];
+const withFinal = (tasks, final, dir) => (final ? [...tasks, finalTask(lastId(tasks), dir)] : tasks);
+
 function buildTasks(selection, dir, contextsOf) {
-  const tasks = [];
-  for (const step of selection.steps) {
-    const prev = tasks.at(-1)?.id;
-    tasks.push(...(FANOUT.has(step) ? fanoutTasks(step, prev, dir, contextsOf()) : singleTask(step, prev, dir)));
-  }
-  if (selection.final) tasks.push(finalTask(tasks.at(-1)?.id, dir));
-  return tasks;
+  const tasks = selection.steps.reduce(appendStep(dir, contextsOf), []);
+  return withFinal(tasks, selection.final, dir);
 }
 
-function blockingQuestionCount(ws) {
-  const questions = Object.values(ws.steps).flatMap((doc) => asList(isDict(doc) ? doc.open_questions : []));
-  return questions.filter((q) => isDict(q) && q.blocking).length;
-}
+const questionsOf = (doc) => asList(isDict(doc) ? doc.open_questions : []);
+const isBlocking = (question) => isDict(question) && question.blocking;
+const blockingQuestionCount = (ws) => Object.values(ws.steps).flatMap(questionsOf).filter(isBlocking).length;
+const isOpen = (row) => row.open;
+const statusRows = (statuses) => STEPS.map((step) => ({ step, status: statuses[step] }));
 
 function nextStep(state) {
   return firstIncomplete(state.statuses, STEPS) ?? (state.runTwoDone ? null : "balance");
+}
+
+function workspaceCounts(ws, state) {
+  return {
+    statuses: statusRows(state.statuses),
+    open_decisions: decisionRows(ws).filter(isOpen).length,
+    blocking_questions: blockingQuestionCount(ws),
+  };
 }
 
 function planRun(dir, mode) {
@@ -160,16 +211,8 @@ function planRun(dir, mode) {
   const ws = readWorkspace(dir);
   const state = { statuses: stepStatuses(ws.manifest), runTwoDone: runTwoDone(ws.dddDir) };
   const selection = selectSteps(mode, state);
-  return {
-    ddd_dir: dir,
-    mode,
-    stop_at: selection.stop_at,
-    next_step: nextStep(state),
-    tasks: buildTasks(selection, dir, () => boundedContexts(ws)),
-    statuses: STEPS.map((step) => ({ step, status: state.statuses[step] })),
-    open_decisions: decisionRows(ws).filter((row) => row.open).length,
-    blocking_questions: blockingQuestionCount(ws),
-  };
+  const tasks = buildTasks(selection, dir, boundedContexts.bind(undefined, ws));
+  return { ddd_dir: dir, mode, stop_at: selection.stop_at, next_step: nextStep(state), tasks, ...workspaceCounts(ws, state) };
 }
 
 function taskRow(task) {
@@ -177,22 +220,38 @@ function taskRow(task) {
   return [task.id, task.step, what, task.persona, task.blocked_by.join(",") || "-"];
 }
 
+const columnWidths = (rows) => HEADER.map((_, i) => Math.max(...rows.map((r) => r[i].length)));
+const padRow = (widths) => (row) => row.map((cell, i) => cell.padEnd(widths[i])).join("  ").trimEnd();
+
+function taskTable(tasks) {
+  const rows = [HEADER, ...tasks.map(taskRow)];
+  return rows.map(padRow(columnWidths(rows)));
+}
+
+const taskLines = (tasks) => (tasks.length ? taskTable(tasks) : ["no tasks to queue"]);
+
 function renderText(result) {
-  const header = ["id", "step", "mode", "persona", "blocked_by"];
-  const rows = [header, ...result.tasks.map(taskRow)];
-  const widths = header.map((_, i) => Math.max(...rows.map((r) => r[i].length)));
-  const lines = [`ddd plan ${result.ddd_dir} (mode ${result.mode})`, `next: ${result.next_step ?? "-"}`, ""];
-  if (result.tasks.length) lines.push(...rows.map((r) => r.map((cell, i) => cell.padEnd(widths[i])).join("  ").trimEnd()));
-  else lines.push("no tasks to queue");
-  lines.push("", `stop at: ${result.stop_at}`, `open decisions: ${result.open_decisions}, blocking questions: ${result.blocking_questions}`);
+  const lines = [
+    `ddd plan ${result.ddd_dir} (mode ${result.mode})`,
+    `next: ${result.next_step ?? "-"}`,
+    "",
+    ...taskLines(result.tasks),
+    "",
+    `stop at: ${result.stop_at}`,
+    `open decisions: ${result.open_decisions}, blocking questions: ${result.blocking_questions}`,
+  ];
   return lines.join("\n") + "\n";
+}
+
+const dirOf = (args) => args.dir ?? usageFail("the following arguments are required: dir");
+
+function planOutput(args) {
+  const result = planRun(dirOf(args), args.mode);
+  return args.json ? JSON.stringify(result, null, 2) + "\n" : renderText(result);
 }
 
 export function main(argv) {
   const args = parseArgs(argv);
-  if (args.help) { process.stdout.write(`${USAGE}\n`); return 0; }
-  if (args.dir === null) throw new ExitError(`${USAGE}\nddd plan: error: the following arguments are required: dir`, 2);
-  const result = planRun(args.dir, args.mode);
-  process.stdout.write(args.json ? JSON.stringify(result, null, 2) + "\n" : renderText(result));
+  process.stdout.write(args.help ? `${USAGE}\n` : planOutput(args));
   return 0;
 }
