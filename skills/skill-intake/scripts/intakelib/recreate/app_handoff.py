@@ -5,9 +5,11 @@ import hashlib
 import json
 import os
 import secrets
+import stat
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 from .. import schema
 from .. import task as tasklib
@@ -26,10 +28,17 @@ EXCLUSIVE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 DRAFT_ROLES = ("analyst", "sanitizer")
 VALUE_OPS = ("equals", "not-equals", "contains", "gte", "lte", "length", "type")
+JSON_TYPES = ("string", "number", "integer", "boolean", "object", "array", "null")
+ASSET_MANIFEST = "asset-manifest.json"
 
 
 class Rejected(Exception):
     pass
+
+
+class Generation(NamedTuple):
+    package: dict
+    digests: dict
 
 
 def require_gate1_approved(task: Task) -> dict:
@@ -37,6 +46,14 @@ def require_gate1_approved(task: Task) -> dict:
         return gate1.require_gate1_approved(task)
     except TaskError as e:
         raise TaskError(f"GATE 1 is not approved: {e}") from None
+
+
+def approval(task: Task) -> authority.Trusted:
+    decision = require_gate1_approved(task)
+    approved = authority.trusted(task, gate1.decision_path(task))
+    if approved.doc != decision:
+        raise TaskError("the GATE 1 decision changed while recreate read it; run the step again")
+    return approved
 
 
 def clean_slot_id(kind: str, slot_id: str) -> str:
@@ -48,9 +65,16 @@ def _slot(asset: dict) -> dict:
     return {"slot_id": clean_slot_id(asset["kind"], asset["slot_id"]), "kind": asset["kind"], **limits}
 
 
+def _valid_asset(asset) -> bool:
+    if not isinstance(asset, dict) or not isinstance(asset.get("constraints", {}), dict):
+        return False
+    return isinstance(asset.get("slot_id"), str) and isinstance(asset.get("kind"), str)
+
+
 def _assets(task: Task) -> list[dict]:
-    path = task.c / "asset-manifest.json"
-    assets = json.loads(authority.check(task, path)).get("assets", []) if path.is_file() else []
+    assets = authority.trusted(task, task.c / ASSET_MANIFEST).doc.get("assets")
+    if not isinstance(assets, list) or not all(map(_valid_asset, assets)):
+        raise TaskError(f"C/{ASSET_MANIFEST} has no valid assets list; run recreate acquire again")
     return sorted(assets, key=lambda a: a["slot_id"])
 
 
@@ -94,11 +118,17 @@ def _package_path(task: Task) -> Path:
     return task.k / "handoff" / PACKAGE
 
 
-def package_bytes(task: Task) -> bytes | None:
+def _k_rel(task: Task, path: Path) -> str:
+    return f"K/{path.relative_to(task.k).as_posix()}"
+
+
+def _has_package(task: Task) -> bool:
     path = _package_path(task)
-    if path.exists() or path.is_symlink() or "K/handoff/package.json" in authority.recorded(task):
-        return authority.check(task, path)
-    return None
+    return os.path.lexists(path) or _k_rel(task, path) in authority.recorded(task)
+
+
+def package_bytes(task: Task) -> bytes | None:
+    return authority.check(task, _package_path(task)) if _has_package(task) else None
 
 
 def read_package(task: Task) -> dict:
@@ -110,10 +140,31 @@ def _sha256(body: bytes | None) -> str | None:
     return None if body is None else hashlib.sha256(body).hexdigest()
 
 
+def _stale(package: dict, decision_sha256: str, context_sha256: str) -> str | None:
+    if package.get("decision_sha256") != decision_sha256:
+        return "K/handoff/package.json comes from another GATE 1 decision; run recreate handoff again"
+    if package.get("context_sha256") != context_sha256:
+        return "K/context.json is not the context of K/handoff/package.json; run recreate handoff again"
+    return None
+
+
+def current(task: Task, decision: authority.Trusted) -> Generation:
+    if not _has_package(task):
+        raise TaskError("no handed-off unit yet; run recreate handoff first")
+    package = authority.trusted(task, _package_path(task))
+    context = authority.trusted(task, task.k / CONTEXT)
+    problem = _stale(package.doc, decision.sha256, context.sha256)
+    if problem:
+        raise TaskError(problem)
+    return Generation(package.doc, {"package_sha256": package.sha256, "context_sha256": context.sha256,
+                                    "decision_sha256": decision.sha256})
+
+
 def generation(task: Task) -> dict:
-    decision = gate1.decision_path(task)
-    return {"package_sha256": _sha256(package_bytes(task)),
-            "decision_sha256": _sha256(decision.read_bytes() if decision.is_file() else None)}
+    try:
+        return current(task, authority.trusted(task, gate1.decision_path(task))).digests
+    except TaskError as e:
+        return {"refused": str(e)}
 
 
 def _open_dir(name: str, parent: int) -> int:
@@ -215,16 +266,6 @@ def build_context(task: Task, decision: dict, slots: list[dict], items: list[dic
     }
 
 
-def _graph_doc(task: Task) -> dict:
-    try:
-        doc = app_scan.parse_json(authority.check(task, task.c / "graph.json"), "graph.json")
-    except app_scan.ArtifactError as e:
-        raise Rejected(f"C/graph.json: {e}") from None
-    if not isinstance(doc, dict):
-        raise Rejected("C/graph.json is not a JSON object")
-    return doc
-
-
 def _node_deps(node) -> tuple[str, list[str]] | None:
     if not isinstance(node, dict) or not isinstance(node.get("capability_id"), str):
         return None
@@ -233,9 +274,9 @@ def _node_deps(node) -> tuple[str, list[str]] | None:
 
 
 def _current_graph(task: Task) -> dict:
-    listing = authority.check(task, task.c / "capabilities.json")
-    doc = _graph_doc(task)
-    if doc.get("capability_list_sha256") != _sha256(listing):
+    listing = authority.trusted(task, task.c / "capabilities.json")
+    doc = authority.trusted(task, task.c / "graph.json").doc
+    if doc.get("capability_list_sha256") != listing.sha256:
         raise Rejected("C/graph.json was not built from the current C/capabilities.json; run recreate graph again")
     return doc
 
@@ -338,8 +379,34 @@ def _open_expectations(run: HandoffRun, draft: Draft) -> str | None:
     return f"an expect with op {', '.join(open_ops)} has no value" if open_ops else None
 
 
+def _number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _count(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _type_name(value) -> bool:
+    return isinstance(value, str) and value in JSON_TYPES
+
+
+OPERANDS = {"length": _count, "gte": _number, "lte": _number, "type": _type_name}
+
+
+def _bad_operand(expect: dict) -> bool:
+    valid = OPERANDS.get(expect["op"])
+    return valid is not None and "value" in expect and not valid(expect["value"])
+
+
+def _wrong_operands(run: HandoffRun, draft: Draft) -> str | None:
+    bad = sorted({e["op"] for s in draft.spec["scenarios"] for e in s["expect"] if _bad_operand(e)})
+    return f"an expect with op {', '.join(bad)} has a value that the op cannot use" if bad else None
+
+
 SELECTION_CHECKS = (_wrong_folder, _other_capability, _not_build, _wrong_dependencies, _not_approved,
-                    _not_sanitized, _unknown_slots, _repeated_ids, _unknown_behaviors, _open_expectations)
+                    _not_sanitized, _unknown_slots, _repeated_ids, _unknown_behaviors, _open_expectations,
+                    _wrong_operands)
 
 
 def _encode(clean: dict) -> bytes:
@@ -358,15 +425,44 @@ def _bounded(unit: str, clean: dict) -> bytes:
     return body
 
 
+def _prior(task: Task, path: Path) -> bytes | None:
+    if os.path.lexists(path) and not stat.S_ISREG(os.lstat(path).st_mode):
+        raise Rejected(f"{_k_rel(task, path)} is not a plain file; nothing was published")
+    try:
+        return authority.check(task, path)
+    except TaskError:
+        return None
+
+
+def _restore(task: Task, previous: dict[Path, bytes | None]) -> None:
+    for path, body in previous.items():
+        authority.record(task, path, body)
+
+
 class HandoffRun:
-    def __init__(self, task: Task, decision: dict, slots: list[dict]) -> None:
-        self.task, self.decision, self.slots = task, decision, slots
-        self.plan = plan(task, decision)
+    def __init__(self, task: Task, approved: authority.Trusted, slots: list[dict]) -> None:
+        self.task, self.decision, self.slots = task, approved.doc, slots
+        self.decision_sha256 = approved.sha256
+        self.plan = plan(task, self.decision)
         self.fleet, self.workers = _role_runs(task)
         self.package = read_package(task)
+        self.dropped = self.carry()
         self.staged: dict[str, bytes] = {}
         self.done: list[str] = []
         self.failures: list[str] = []
+
+    def fits(self, item: dict) -> bool:
+        unit = item["unit_id"]
+        if unit not in self.plan["units"]:
+            return False
+        return item["depends_on"] == self.plan["deps"][unit] and item["wave"] == self.plan["wave"][unit]
+
+    def carry(self) -> list[str]:
+        if self.package.get("decision_sha256") == self.decision_sha256:
+            return []
+        items = self.package["items"]
+        self.package["items"] = [i for i in items if self.fits(i)]
+        return sorted(i["unit_id"] for i in items if not self.fits(i))
 
     def check_selection(self, draft: Draft) -> None:
         problem = next((p for p in (check(self, draft) for check in SELECTION_CHECKS) if p), None)
@@ -429,21 +525,40 @@ class HandoffRun:
         except Rejected as e:
             self.failures.append(str(e))
 
-    def same_decision(self) -> None:
-        if require_gate1_approved(self.task) != self.decision:
-            raise Rejected("the GATE 1 decision changed during the handoff; run recreate handoff again")
+    def spec_path(self, unit: str) -> Path:
+        return self.task.k / "handoff" / unit / SPEC_FILE
+
+    def targets(self) -> list[Path]:
+        units = sorted(set(self.staged) | set(self.dropped))
+        return [self.spec_path(u) for u in units] + [self.task.k / CONTEXT, _package_path(self.task)]
 
     def write_specs(self) -> None:
-        k = self.task.k
+        for unit in sorted(set(self.dropped) - set(self.staged)):
+            authority.record(self.task, self.spec_path(unit), None)
         for unit, body in sorted(self.staged.items()):
-            authority.record(self.task, safe_dir(k / "handoff" / unit, k) / SPEC_FILE, body)
+            safe_dir(self.spec_path(unit).parent, self.task.k)
+            authority.record(self.task, self.spec_path(unit), body)
+
+    def write_all(self, context: bytes) -> None:
+        self.write_specs()
+        context_sha256 = authority.record(self.task, self.task.k / CONTEXT, context)
+        self.package.update(created=now(), decision_sha256=self.decision_sha256, context_sha256=context_sha256)
+        authority.record(self.task, _package_path(self.task), self.package)
+
+    def rollback(self, previous: dict[Path, bytes | None], cause: Exception) -> None:
+        try:
+            _restore(self.task, previous)
+        except (OSError, TaskError) as e:
+            raise Rejected(f"the handoff could not publish ({cause}), and the restore failed ({e})") from None
+        raise Rejected(f"the handoff could not publish ({cause}); the previous handoff stays")
 
     def publish(self) -> None:
-        self.same_decision()
-        self.write_specs()
-        self.package["created"] = now()
-        authority.record(self.task, self.task.k / CONTEXT, self.context(self.package["items"]))
-        authority.record(self.task, _package_path(self.task), self.package)
+        context = _encode(self.context(self.package["items"]))
+        previous = {path: _prior(self.task, path) for path in self.targets()}
+        try:
+            self.write_all(context)
+        except (OSError, TaskError) as e:
+            self.rollback(previous, e)
 
     def save(self) -> None:
         if not self.staged:
@@ -462,9 +577,9 @@ def _check_wall(task: Task) -> None:
 
 
 def _run(task: Task, drafts: list[str]) -> tuple[list[str], list[str]]:
-    decision = require_gate1_approved(task)
+    approved = approval(task)
     _check_wall(task)
-    run = HandoffRun(task, decision, write_slot_map(task))
+    run = HandoffRun(task, approved, write_slot_map(task))
     for raw_path in drafts:
         run.attempt(raw_path)
     run.save()
@@ -473,7 +588,7 @@ def _run(task: Task, drafts: list[str]) -> tuple[list[str], list[str]]:
 
 def handoff(task: Task, drafts: list[str]) -> tuple[list[str], list[str]]:
     try:
-        with package_lock(task):
+        with state.transition(task), package_lock(task):
             return _run(task, drafts)
     except Rejected as e:
         return [], [str(e)]

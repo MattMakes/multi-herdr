@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import argparse
 import base64
+import contextlib
 import copy
+import fcntl
 import hashlib
+import io
 import json
 import os
 import subprocess
@@ -10,10 +14,11 @@ import sys
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from base import REPO, RECREATE, RecreateTestCase, bind, decision_file, load_schema, operator_decision
 from intakelib import index
-from intakelib.recreate import app_handoff, app_roles, app_scan, state
+from intakelib.recreate import app_handoff, app_roles, app_scan, authority, cmd_contract, state
 
 TASK_ID = "20261206-101500-a1b2c3"
 COMMIT = "4f0c2e9d1b7a3c5e8f6d2a1b9c0e7f3a5d8b6c4e"
@@ -280,23 +285,26 @@ class HandoffCase(RecreateTestCase):
             bind(self.c, self.c / name, data)
         self.decide(DECISION)
 
-    def bind_graph(self, listing_sha256: str) -> None:
+    def bind_graph(self, listing_sha256: str) -> str:
         nodes = [{"capability_id": OUTSIDE_NAMES[u], "depends_on": [OUTSIDE_NAMES[d] for d in DEPENDS.get(u, [])],
                   "wave": 1 + len(DEPENDS.get(u, [])), "files": []} for u in OUTSIDE_NAMES]
-        bind(self.c, self.c / "graph.json", {"schema_version": 1, "units": {"nodes": nodes}, "cycles": [],
-                                             "capability_list_sha256": listing_sha256})
+        path = bind(self.c, self.c / "graph.json", {"schema_version": 1, "units": {"nodes": nodes}, "cycles": [],
+                                                    "capability_list_sha256": listing_sha256})
+        return hashlib.sha256(path.read_bytes()).hexdigest()
 
-    def decide(self, decision: dict) -> None:
+    def decide(self, decision: dict) -> bytes:
         caps = [{"capability_id": cid, "clean_id": unit} for unit, cid in OUTSIDE_NAMES.items()]
         doc = {"schema_version": 1, "capabilities": caps}
         listing = bind(self.c, self.c / "capabilities.json", doc)
         state.record_clean_ids(self.task(), doc)
-        self.bind_graph(hashlib.sha256(listing.read_bytes()).hexdigest())
+        graph_sha256 = self.bind_graph(hashlib.sha256(listing.read_bytes()).hexdigest())
         packet = bind(self.c, self.c / "gate1-packet.json", {
             "status": "awaiting-operator", "capabilities": caps,
             "capability_list": {"sha256": hashlib.sha256(listing.read_bytes()).hexdigest()}})
-        operator_decision(self.c, {**decision, "task_id": TASK_ID, "decided": "2026-12-06T10:15:00+00:00",
-                                   "packet_sha256": hashlib.sha256(packet.read_bytes()).hexdigest()})
+        path = operator_decision(self.c, {**decision, "task_id": TASK_ID, "decided": "2026-12-06T10:15:00+00:00",
+                                          "packet_sha256": hashlib.sha256(packet.read_bytes()).hexdigest(),
+                                          "graph_sha256": graph_sha256})
+        return path.read_bytes()
 
     def variables(self) -> dict[str, str]:
         c = str(self.c)
@@ -357,6 +365,54 @@ class HandoffCase(RecreateTestCase):
         r = self.cli("handoff", path)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertNotIn("Traceback", r.stderr)
+
+    def round_spec(self, unit: str, n: int) -> dict:
+        spec = make_spec(unit)
+        spec["title"] = f"Order totals in round {n}"
+        return spec
+
+    def ready_for_contract(self, units: list[str]) -> None:
+        self.handoff_ok(*(make_spec(u) for u in units))
+        write(self.k / "contract.json", make_contract(units))
+
+    def published(self) -> dict[str, bytes]:
+        paths = [self.k / "context.json", self.k / "handoff" / "package.json", *self.k.glob("handoff/*/spec.json")]
+        return {str(p.relative_to(self.k)): p.read_bytes() for p in paths if p.is_file()}
+
+    def transition_held(self) -> bool:
+        fd = os.open(state.authority_root(self.task()) / state.TRANSITION_LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        finally:
+            os.close(fd)
+        return False
+
+    def contract_in_process(self, during) -> int:
+        original = cmd_contract._problems
+
+        def probe(*args):
+            during()
+            return original(*args)
+
+        quiet = io.StringIO()
+        with mock.patch.object(cmd_contract, "_problems", probe), contextlib.redirect_stdout(quiet), \
+                contextlib.redirect_stderr(quiet):
+            return cmd_contract.run(argparse.Namespace(task=str(self.c)))
+
+    def handoff_in_process(self, spec: dict, during) -> tuple[list[str], list[str]]:
+        original = app_scan.scan_spec
+
+        def probe(clean, task):
+            during()
+            return original(clean, task)
+
+        with mock.patch.object(app_scan, "scan_spec", probe):
+            return app_handoff.handoff(self.task(), [str(self.draft(spec))])
+
+    def package(self) -> dict:
+        return json.loads((self.k / "handoff" / "package.json").read_text())
 
 
 class HandoffLeakageTest(HandoffCase):
@@ -529,11 +585,6 @@ class HandoffLeakageTest(HandoffCase):
         argv = [sys.executable, "-I", "-B", str(RECREATE), "handoff", "--task", str(self.c), str(path)]
         return subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=dict(os.environ))
 
-    def round_spec(self, unit: str, n: int) -> dict:
-        spec = make_spec(unit)
-        spec["title"] = f"Order totals in round {n}"
-        return spec
-
     def handoff_in_parallel(self, n: int) -> None:
         procs = [self.spawn_handoff(self.draft(self.round_spec(u, n))) for u in UNITS]
         codes = [(p.communicate(timeout=120)[1], p.returncode) for p in procs]
@@ -549,10 +600,6 @@ class HandoffLeakageTest(HandoffCase):
             titles = {json.loads(self.handed_off(u).read_text())["title"] for u in UNITS}
             self.assertEqual(titles, {f"Order totals in round {n}"})
             self.assertEqual(app_handoff.verify_package(self.task()), [])
-
-    def ready_for_contract(self, units: list[str]) -> None:
-        self.handoff_ok(*(make_spec(u) for u in units))
-        write(self.k / "contract.json", make_contract(units))
 
     def test_contract_is_validated_and_recorded(self) -> None:
         self.ready_for_contract([CART, RECEIPT])
@@ -600,7 +647,10 @@ class HandoffLeakageTest(HandoffCase):
         self.ready_for_contract([CART])
         self.assertEqual(self.cli("contract").returncode, 0)
         record = json.loads((self.k / "contract-record.json").read_text())
-        self.assertEqual(record["generation"], app_handoff.generation(self.task()))
+        digests = {key: hashlib.sha256(path.read_bytes()).hexdigest() for key, path in (
+            ("package_sha256", self.k / "handoff" / "package.json"), ("context_sha256", self.k / "context.json"),
+            ("decision_sha256", decision_file(self.c)))}
+        self.assertEqual(record["generation"], digests)
         spec = make_spec(CART)
         spec["title"] = "Order totals with tax"
         self.handoff_ok(spec)
@@ -721,12 +771,13 @@ class HandoffLeakageTest(HandoffCase):
 
     def test_context_rejection_keeps_the_previous_set(self) -> None:
         self.handoff_ok(make_spec(CART))
-        before = {p: p.read_bytes() for p in (self.k / "context.json", self.k / "handoff" / "package.json")}
+        before = self.published()
         self.decide({**DECISION, "dependency_policy": "approved-list", "allowed_dependencies": ["widgetforge"]})
-        r = self.cli("handoff", self.draft(make_spec(RECEIPT)))
+        r = self.cli("handoff", self.draft(self.round_spec(CART, 1)), self.draft(make_spec(RECEIPT)))
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("context would leak", r.stderr)
         self.assertFalse(self.handed_off(RECEIPT).exists())
-        self.assertEqual({p: p.read_bytes() for p in before}, before)
+        self.assertEqual(self.published(), before)
 
     def test_spec_too_large_after_formatting_is_not_published(self) -> None:
         spec = make_spec(CART)
@@ -780,8 +831,8 @@ class HandoffLeakageTest(HandoffCase):
     def test_graph_of_another_capability_list_is_refused(self) -> None:
         self.bind_graph("0" * 64)
         r = self.cli("handoff", self.draft(make_spec(CART)))
-        self.assertEqual((r.returncode, json.loads(r.stdout)["handed_off"]), (1, []), r.stderr)
-        self.assertIn("C/graph.json", r.stderr)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("C/graph.json changed after the GATE 1 decision", r.stderr)
         self.assertFalse(self.handed_off(CART).exists())
 
     def test_changed_graph_is_refused(self) -> None:
@@ -846,6 +897,148 @@ class HandoffLeakageTest(HandoffCase):
         (draft.parent / "notes.txt").write_text("not scanned")
         self.assertFalse(app_scan.draft_scan_passed(self.task(), STOCK))
         self.assertFalse(app_scan.draft_scan_passed(self.task(), PRICE))
+
+
+class HandoffGenerationTest(HandoffCase):
+    def test_contract_holds_the_transition_lock_while_it_validates(self) -> None:
+        self.ready_for_contract([CART])
+        held: list[bool] = []
+        self.assertEqual(self.contract_in_process(lambda: held.append(self.transition_held())), 0)
+        self.assertEqual(held, [True])
+
+    def test_contract_record_names_the_decision_it_checked(self) -> None:
+        self.ready_for_contract([CART])
+        checked = hashlib.sha256(decision_file(self.c).read_bytes()).hexdigest()
+        stricter = {**DECISION, "dependency_policy": "approved-list", "allowed_dependencies": ["attrs"]}
+        self.assertEqual(self.contract_in_process(lambda: self.decide(stricter)), 0)
+        record = json.loads((self.k / "contract-record.json").read_text())
+        self.assertEqual(record["generation"]["decision_sha256"], checked)
+        self.assertEqual(app_roles.contract_state(self.task(), [CART]), "written")
+
+    def test_handoff_holds_the_transition_lock(self) -> None:
+        held: list[bool] = []
+        done, failures = self.handoff_in_process(make_spec(CART), lambda: held.append(self.transition_held()))
+        self.assertEqual((done, failures, held), ([CART], [], [True]))
+
+    def test_package_names_the_decision_that_handoff_checked(self) -> None:
+        checked = hashlib.sha256(decision_file(self.c).read_bytes()).hexdigest()
+        other = {**DECISION, "target_language": "rust"}
+        done, failures = self.handoff_in_process(make_spec(CART), lambda: self.decide(other))
+        self.assertEqual((done, failures), ([CART], []))
+        self.assertEqual(self.package()["decision_sha256"], checked)
+        self.assertIn("refused", app_handoff.generation(self.task()))
+
+    def test_reapproval_drops_a_unit_that_is_no_longer_built(self) -> None:
+        self.handoff_ok(make_spec(CART), make_spec(STOCK))
+        self.decide({**DECISION, "capabilities": {**DECISIONS, OUTSIDE_NAMES[STOCK]: "later"}})
+        self.handoff_ok(make_spec(CART))
+        self.assertEqual([i["unit_id"] for i in self.package()["items"]], [CART])
+        context = json.loads((self.k / "context.json").read_text())
+        self.assertEqual([u["unit_id"] for u in context["units"]], [CART])
+        self.assertFalse(self.handed_off(STOCK).exists())
+        write(self.k / "contract.json", make_contract([CART]))
+        r = self.cli("contract")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(app_roles.contract_state(self.task(), [CART]), "recorded")
+
+    def test_reapproval_keeps_a_unit_whose_plan_is_unchanged(self) -> None:
+        self.handoff_ok(make_spec(CART), make_spec(STOCK))
+        kept = self.handed_off(CART).read_bytes()
+        self.decide({**DECISION, "capabilities": {**DECISIONS, OUTSIDE_NAMES[PRICE]: "later"}})
+        self.handoff_ok(make_spec(STOCK))
+        self.assertEqual([i["unit_id"] for i in self.package()["items"]], sorted([CART, STOCK]))
+        self.assertEqual(self.handed_off(CART).read_bytes(), kept)
+
+    def test_new_language_needs_a_new_handoff(self) -> None:
+        self.ready_for_contract([CART])
+        self.decide({**DECISION, "target_language": "rust"})
+        contract = make_contract([CART])
+        contract["language"] = "rust"
+        write(self.k / "contract.json", contract)
+        r = self.cli("contract")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("run recreate handoff again", r.stderr)
+        self.assertFalse((self.k / "contract-record.json").exists())
+        self.handoff_ok(make_spec(CART))
+        self.assertEqual(json.loads((self.k / "context.json").read_text())["target_language"], "rust")
+        self.assertEqual(self.cli("contract").returncode, 0)
+
+    def test_changed_or_missing_context_stops_writer_admission(self) -> None:
+        changes = {"edited": lambda p: p.write_text(p.read_text().replace("python", "rust")),
+                   "missing": lambda p: p.unlink()}
+        for label, change in changes.items():
+            with self.subTest(label):
+                self.ready_for_contract([CART])
+                self.assertEqual(self.cli("contract").returncode, 0)
+                self.assertEqual(app_roles.contract_state(self.task(), [CART]), "recorded")
+                change(self.k / "context.json")
+                self.assertEqual(app_roles.contract_state(self.task(), [CART]), "written")
+
+    def test_generation_of_a_tampered_package_is_a_refusal_not_an_error(self) -> None:
+        self.ready_for_contract([CART])
+        self.assertEqual(self.cli("contract").returncode, 0)
+        package = self.k / "handoff" / "package.json"
+        package.write_text(package.read_text().replace(CART, RECEIPT))
+        self.assertIn("refused", app_handoff.generation(self.task()))
+        self.assertEqual(app_roles.contract_state(self.task(), [CART]), "written")
+
+    def test_a_folder_at_the_context_path_publishes_nothing(self) -> None:
+        self.handoff_ok(make_spec(CART))
+        context = self.k / "context.json"
+        context.unlink()
+        context.mkdir()
+        before = self.published()
+        r = self.cli("handoff", self.draft(self.round_spec(CART, 1)))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("context.json", r.stderr)
+        self.assertEqual(self.published(), before)
+
+    def test_a_write_failure_restores_the_previous_set(self) -> None:
+        self.handoff_ok(make_spec(CART))
+        before = self.published()
+        original = authority.record
+        failed: list[Path] = []
+
+        def failing(t, path, data):
+            if path.name == "package.json" and not failed:
+                failed.append(path)
+                raise OSError(28, "No space left on device")
+            return original(t, path, data)
+
+        with mock.patch.object(authority, "record", failing):
+            done, failures = app_handoff.handoff(self.task(), [str(self.draft(self.round_spec(CART, 1)))])
+        self.assertEqual(done, [])
+        self.assertIn("No space left on device", failures[0])
+        self.assertEqual(self.published(), before)
+        self.assertEqual(app_handoff.verify_package(self.task()), [])
+
+    def test_missing_asset_manifest_is_refused(self) -> None:
+        spec = make_spec(CART)
+        spec["asset_refs"] = []
+        (self.c / "asset-manifest.json").unlink()
+        r = self.cli("handoff", self.draft(spec))
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("asset-manifest.json", r.stderr)
+        self.assertFalse(self.handed_off(CART).exists())
+
+    def test_app_without_assets_crosses_with_no_slots(self) -> None:
+        bind(self.c, self.c / "asset-manifest.json", {"task_id": TASK_ID, "assets": []})
+        spec = make_spec(CART)
+        spec["asset_refs"] = []
+        self.handoff_ok(spec)
+        self.assertEqual(json.loads((self.k / "context.json").read_text())["asset_slots"], [])
+
+    def test_malformed_asset_manifest_is_refused(self) -> None:
+        bind(self.c, self.c / "asset-manifest.json", {"task_id": TASK_ID, "assets": [{"kind": "image"}]})
+        r = self.cli("handoff", self.draft(make_spec(CART)))
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("asset-manifest.json", r.stderr)
+
+    def test_handoff_checks_the_graph_of_the_current_list(self) -> None:
+        self.bind_graph("0" * 64)
+        with self.assertRaisesRegex(app_handoff.Rejected, "C/graph.json was not built from the current"):
+            app_handoff.graph_deps(self.task())
 
 
 class FleetHandoffTest(HandoffCase):

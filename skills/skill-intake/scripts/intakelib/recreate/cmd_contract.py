@@ -100,8 +100,7 @@ def _problems(t: Task, contract: dict, package: dict, decision: dict) -> list[st
     return _cross(t, contract, package) + policy + _leaks(t, contract, package)
 
 
-def _handed_off(t: Task) -> dict:
-    package = app_handoff.read_package(t)
+def _handed_off(t: Task, package: dict) -> dict:
     if not package["items"]:
         raise TaskError("no handed-off unit yet; run recreate handoff first")
     problems = app_handoff.verify_items(t, package)
@@ -121,8 +120,8 @@ def _load_contract(t: Task) -> tuple[bytes, dict]:
         raise Invalid([str(e)]) from e
 
 
-def check(t: Task, decision: dict) -> tuple[bytes, list[str]]:
-    package = _handed_off(t)
+def check(t: Task, decision: dict, package: dict) -> tuple[bytes, list[str]]:
+    package = _handed_off(t, package)
     raw, contract = _load_contract(t)
     problems = _problems(t, contract, package, decision)
     if problems:
@@ -138,28 +137,29 @@ def _refuse(t: Task, problems: list[str]) -> int:
     return 1
 
 
-def _record(t: Task, raw: bytes, units: list[str]) -> int:
+def _record(t: Task, raw: bytes, units: list[str], generation: dict) -> int:
     record = t.k / RECORD
     authority.record(t, record, {"task_id": t.id, "recorded": now(), "sha256": hashlib.sha256(raw).hexdigest(),
-                                 "units": units, "generation": app_handoff.generation(t)})
+                                 "units": units, "generation": generation})
     print(json.dumps({"contract": str(t.k / CONTRACT), "valid": True, "record": str(record)}, indent=2))
     print(f"recorded the shared contract for {len(units)} unit(s)", file=sys.stderr)
     return 0
 
 
 def _checked(t: Task) -> int:
-    decision = app_handoff.require_gate1_approved(t)
+    approved = app_handoff.approval(t)
+    current = app_handoff.current(t, approved)
     try:
-        raw, units = check(t, decision)
+        raw, units = check(t, approved.doc, current.package)
     except Invalid as e:
         return _refuse(t, e.problems)
-    return _record(t, raw, units)
+    return _record(t, raw, units, current.digests)
 
 
 def run(args) -> int:
     t = state.load(args.task)
     try:
-        with app_handoff.package_lock(t):
+        with state.transition(t), app_handoff.package_lock(t):
             return _checked(t)
     except app_handoff.Rejected as e:
         raise TaskError(f"refused: {e}") from None
