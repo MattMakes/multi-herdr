@@ -1,0 +1,289 @@
+schema_version: 1
+skill: game-overhaul-brief
+source_digest: "sha256:07120d2a5f615689ad34fdbefd5e362cf536c5e09cde87923627ffa064b104a9"
+kind: workflow
+intent: >-
+  Run 1 overhaul of an existing game as an orchestrator: read the game, settle
+  3 questions (what changes, what the player gets, the limits) with defaults,
+  write brief.md from the template, then run 6 stages (review, design, balance
+  proof, tickets, build, playtest proof) with 1 teammate and 1 output file
+  for each. Deep branches cover the run rules (1 run and 1 branch, no cut-back,
+  1 kind of fun, signals not words, learn do not copy), the Unreal or generic
+  seat for a non-Godot game, the balance gate that stops number tickets, the
+  test lever ticket, at most 2 fix rounds, and the 6-line rule for done.
+triggers:
+  - phrase: "overhaul, finish, remake or restyle a game that exists"
+    when: "the operator asks to overhaul or restyle an existing game with new graphics, VFX, sound, juice, features or balance"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "make a demo and a full version"
+    when: "the operator wants a demo of the game and a longer full game"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "much of this game is unfinished"
+    when: "the operator says the game has placeholders or unfinished systems"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "the 8 kinds of fun"
+    when: "the operator names the kinds of fun or asks which kind the game serves"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "look at the best Steam games like this"
+    when: "the operator asks to learn principles from similar well-rated games"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "the operator did not answer the 3 questions"
+    when: "no answer to Q1, Q2 or Q3 arrives and the run must go on"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 2: settle 3 questions"}
+  - phrase: "the game does not use Godot"
+    when: "the engine is Unreal or another engine and the stage table names Godot seats"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 4: run the stages"}
+  - phrase: "the game is an incremental, idle or upgrade game"
+    when: "the gameplay review or the balance proof needs the incremental specialist seat"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 4: run the stages"}
+  - phrase: "the balance verdict is not ready"
+    when: "the balance report stops each ticket that holds a number"
+    depth: 1
+    source: {file: SKILL.md, section: "Stage 3: balance proof"}
+  - phrase: "test levers for the demo and the full game"
+    when: "the map needs tickets that jump to a point of progression"
+    depth: 1
+    source: {file: SKILL.md, section: "Stage 4: tickets"}
+  - phrase: "a problem with no settled design direction"
+    when: "the spec stage meets a problem that no review settles"
+    depth: 1
+    source: {file: SKILL.md, section: "Stage 2: design"}
+  - phrase: "the playtest review has Critical or Important findings"
+    when: "stage 6 reports findings after the build"
+    depth: 1
+    source: {file: SKILL.md, section: "Stage 6: playtest proof"}
+  - phrase: "fill the brief template slots"
+    when: "the brief is copied to the plan folder and has unfilled slots"
+    depth: 1
+    source: {file: references/brief-template.md}
+skill_links:
+  - type: depends_on
+    target: orchestrate
+    reason: "the body says to use orchestrate for the ledger commands and for the creative council section."
+  - type: composes_with
+    target: creative-council
+    when: ["a design problem has no settled direction"]
+    reason: "the spec stage sends an unsettled problem to the creative council."
+  - type: composes_with
+    target: godot-bot-balance-loop
+    when: ["the game is not an incremental game"]
+    reason: "stage 3 gives godot-qa-engineer the godot-bot-balance-loop skill for the balance proof."
+  - type: composes_with
+    target: addictive-game-design-review
+    when: ["the game is an incremental, idle or upgrade game"]
+    reason: "the gameplay review seat addictive-game-design-reviewer applies this review method."
+  - type: composes_with
+    target: game-juice
+    reason: "the juice design of stage 2 and the juice builds of stage 5 use the juice patterns."
+  - type: composes_with
+    target: godot-fleet-game-dev
+    reason: "stage 5 builds with Godot seats that follow the fleet game development rules."
+  - type: similar_to
+    target: incremental-game-design
+    reason: "both guide design work on a game; this skill orders the whole overhaul and that skill covers the incremental genre."
+scenes:
+  - id: read-game
+    type: PREPARE
+    goal: "Know the branch, the open work and the build command of the game."
+    entry_conditions: ["the operator asked to overhaul an existing game"]
+    exit_conditions: ["the branch, the old items and the build command are known"]
+    steps:
+      - id: read-git-state
+        when: "the run starts"
+        do: "Run git status --short and git log --oneline -20 on the game."
+        check: "the branch is known and no uncommitted work is at risk"
+        source: {file: SKILL.md, section: "Step 1: read the game"}
+      - id: read-unfinished
+        when: "the git state is read"
+        do: "Run horch ledger unfinished and reopen, dismiss or list each old item in the brief."
+        check: "each old item is reopened, dismissed or in the brief"
+        needs: [read-git-state]
+        source: {file: SKILL.md, section: "Step 1: read the game"}
+      - id: find-start-command
+        when: "the git state is read"
+        do: "Find the command that builds and starts the game in justfile, README or scripts/."
+        check: "the file that defines the command exists, or the brief says not found"
+        needs: [read-git-state]
+        source: {file: SKILL.md, section: "Step 1: read the game"}
+  - id: settle-questions
+    type: REASON
+    goal: "Settle Q1, Q2 and Q3 without stopping the run."
+    entry_conditions: ["the game is read"]
+    exit_conditions: ["each question has an answer or a recorded default"]
+    steps:
+      - id: ask-3-questions
+        when: "the operator message does not answer Q1, Q2 or Q3"
+        do: "Take each answer the message gives and ask the rest in 1 message of at most 3 questions, each with its default."
+        check: "the message holds at most 3 questions and each has a default"
+        needs: [find-start-command, read-unfinished]
+        source: {file: SKILL.md, section: "Step 2: settle 3 questions"}
+      - id: record-assumed-defaults
+        when: "no answer comes"
+        do: "Use the default and record it in <plan>/decisions.md as assumed, not confirmed."
+        check: "decisions.md holds a line for each assumed answer"
+        needs: [ask-3-questions]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 2: settle 3 questions"}
+  - id: write-brief
+    type: ACT
+    goal: "Give each worker 1 filled brief."
+    entry_conditions: ["Q1, Q2 and Q3 have answers"]
+    exit_conditions: ["<plan>/brief.md has no unfilled slot"]
+    steps:
+      - id: copy-brief-template
+        when: "the questions are settled"
+        do: "Copy references/brief-template.md to <plan>/brief.md and fill each slot; write none in an empty slot and keep the operator request word for word."
+        check: "grep -nE '<[a-z\"][^>]*>' <plan>/brief.md prints no line outside Operator request"
+        needs: [ask-3-questions]
+        source: {file: references/brief-template.md}
+  - id: review-stage
+    type: REASON
+    goal: "Review the built game for gameplay, gaps and kind of fun."
+    entry_conditions: ["brief.md exists"]
+    exit_conditions: ["review/gameplay.md, review/gaps.md and review/fun.md exist and are not empty"]
+    steps:
+      - id: queue-3-reviews
+        when: "the brief is written"
+        do: "Queue the 3 reviews at once with addictive-game-design-reviewer or opus, godot-tech-lead and researcher; the reviews edit no game file."
+        check: "test -s passes for review/gameplay.md, review/gaps.md and review/fun.md"
+        needs: [copy-brief-template]
+        source: {file: SKILL.md, section: "Stage 1: review of the built game"}
+  - id: design-stage
+    type: ACT
+    goal: "Turn the reviews into 1 spec."
+    entry_conditions: ["the 3 reviews exist"]
+    exit_conditions: ["the design files and docs/specs/<slug>.md exist and are not empty"]
+    steps:
+      - id: queue-design-files
+        when: "the 3 reviews exist"
+        do: "Queue juice, look (when Q1 changes it) and sound (when the brief names it) at once with the 3 reviews as inputs."
+        check: "test -s passes for design/juice.md and each other design file the brief requires"
+        needs: [queue-3-reviews]
+        source: {file: SKILL.md, section: "Stage 2: design"}
+      - id: queue-spec
+        when: "the design files exist"
+        do: "Queue spec-writer so that each requirement names its source finding or idea and each feature the operator named is a requirement."
+        check: "test -s docs/specs/<slug>.md passes"
+        needs: [queue-design-files]
+        source: {file: SKILL.md, section: "Stage 2: design"}
+      - id: send-to-council
+        when: "a problem has no settled direction"
+        do: "Send the problem to the creative council (orchestrate section 10)."
+        check: "the council result is in the spec or in decisions.md"
+        needs: [queue-design-files]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Stage 2: design"}
+  - id: balance-stage
+    type: VERIFY
+    goal: "Prove the demo length, the full length, each wall and each upgrade price."
+    entry_conditions: ["the spec exists"]
+    exit_conditions: ["balance/report.md exists and its verdict is ready or ready (simulated)"]
+    steps:
+      - id: run-balance-proof
+        when: "the spec exists"
+        do: "Queue game-design-incremental-specialist for an incremental game, else godot-qa-engineer with the godot-bot-balance-loop skill."
+        check: "test -s balance/report.md passes"
+        needs: [queue-spec]
+        source: {file: SKILL.md, section: "Stage 3: balance proof"}
+      - id: fix-spec-and-rerun
+        when: "the verdict is not ready"
+        do: "Stop each ticket that holds a number, fix the spec and run the proof again."
+        check: "the new report says ready or ready (simulated)"
+        needs: [run-balance-proof]
+        optional: true
+        source: {file: SKILL.md, section: "Stage 3: balance proof"}
+  - id: ticket-stage
+    type: ACT
+    goal: "Split the spec into tickets that own 1 unit and its files."
+    entry_conditions: ["the spec exists"]
+    exit_conditions: ["docs/tickets/<slug>/MAP.md passes the dry run"]
+    steps:
+      - id: write-tickets
+        when: "the spec exists"
+        do: "Queue ticket-writer; 1 ticket owns 1 unit and its files, a shared file gets a Blocked by edge, and the map has a test lever ticket."
+        check: "horch ledger add-map --dry-run docs/tickets/<slug>/MAP.md exits 0"
+        needs: [queue-spec]
+        source: {file: SKILL.md, section: "Stage 4: tickets"}
+  - id: build-stage
+    type: ACT
+    goal: "Land each ticket of the map on the run branch."
+    entry_conditions: ["the map passes the dry run", "the balance gate lets number tickets go"]
+    exit_conditions: ["each task of the map landed or was cancelled with a reason"]
+    steps:
+      - id: spawn-build-workers
+        when: "the map is added"
+        do: "Run horch ledger plan-workers and spawn what it says, with the seat of each ticket from the stage 5 table."
+        check: "horch ledger status shows each task landed or cancelled with a reason"
+        needs: [write-tickets, run-balance-proof]
+        source: {file: SKILL.md, section: "Stage 5: build"}
+  - id: playtest-stage
+    type: VERIFY
+    goal: "Prove the new build with a playtest and a fresh review."
+    entry_conditions: ["the build tasks landed"]
+    exit_conditions: ["playtest/report.md and playtest/review.md exist; findings are fixed or listed for the operator"]
+    steps:
+      - id: run-playtest
+        when: "the build landed"
+        do: "Queue godot-qa-engineer for the bot or lever run, a capture of each screen at each target size, and the build and start result on each target."
+        check: "test -s playtest/report.md passes and each unrun target says not verified"
+        needs: [spawn-build-workers]
+        source: {file: SKILL.md, section: "Stage 6: playtest proof"}
+      - id: run-fresh-review
+        when: "the playtest report exists"
+        do: "Queue a fresh seat of the stage 1 gameplay review, by a worker that did not build the game, on the new build."
+        check: "test -s playtest/review.md passes"
+        needs: [run-playtest]
+        source: {file: SKILL.md, section: "Stage 6: playtest proof"}
+  - id: fix-rounds
+    type: RECOVER
+    goal: "Fix the Critical and Important findings of the playtest."
+    entry_conditions: ["the playtest review lists a Critical or Important finding"]
+    exit_conditions: ["the findings are fixed, or at most 2 fix rounds ran and the rest is a numbered list for the operator"]
+    steps:
+      - id: ticket-each-finding
+        when: "a Critical or Important finding exists"
+        do: "Turn each finding into a ticket at once and run at most 2 fix rounds; give the rest to the operator as a numbered list."
+        check: "no more than 2 fix rounds ran and each open finding is in the numbered list"
+        needs: [run-fresh-review]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Stage 6: playtest proof"}
+  - id: done-check
+    type: FINALIZE
+    goal: "Call the overhaul done only when the 6 lines are true with evidence."
+    entry_conditions: ["the playtest stage ended"]
+    exit_conditions: ["the run PR lists each stage output and each not verified item and horch ledger run gate passed"]
+    steps:
+      - id: check-done-rule
+        when: "the playtest and the fix rounds ended"
+        do: "Check the 6 lines of Done, including the balance report, the playtest report and the 1 command that builds and starts the game, and run horch ledger run gate."
+        check: "each of the 6 lines has evidence and horch ledger run gate passed"
+        needs: [run-fresh-review]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Done}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not say that the stage table switches to Unreal (ue-*) or generic seats when the game does not use Godot; the body names the branch but gives no seat names."
+    target: queue-3-reviews
+  - code: dead_skill_ref
+    severity: low
+    detail: "The body names the godot-bot-balance-loop skill, the orchestrate skill and orchestrate section 10 without a check that the section number exists in the current orchestrate skill."
+    target: send-to-council
+  - code: untriggered_step
+    severity: low
+    detail: "The look design file has the condition when Q1 changes it, and the sound file has the condition when the brief names it, but the brief template has no slot that records whether each condition is true."
+    target: queue-design-files
+  - code: other
+    severity: low
+    detail: "Rule 1 says stages have no operator gate between them, but Done line 5 and the last step give the operator a numbered list and the merge; the body does not say when to ask the operator during the run."
