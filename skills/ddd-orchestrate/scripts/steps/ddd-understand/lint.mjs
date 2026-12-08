@@ -233,74 +233,100 @@ function vpKey(s) {
   return strip(pyStr(s).replace(ASSUMED_SUFFIX, "")).toLowerCase();
 }
 
+const VP_LINKS_MISSING = "business_model.value_proposition_links missing — one line per value proposition:" +
+  " {value_proposition: <the string>, capabilities: [cap-…], beats: [alt-…]}";
+const noteEach = (rep, messages) => messages.forEach(rep.note, rep);
+const vpEntry = (v) => [vpKey(v), v];
+const isUnknownIn = (set) => (x) => !set.has(x);
+const unknownBeat = (label) => (b) => `${label}.beats: ${pyRepr(b)} is not an alternatives[] id`;
+const isUnlinked = (linked) => ([k]) => !linked.has(k);
+const unlinkedWarning = ([, v]) => `value proposition '${v}' has no value_proposition_links entry — which capability does it rest on?`;
+const isForStrategize = (n) => isDict(n) && listOr(get(n, "for")).includes("strategize");
+const noteText = (n) => pyStr(get(n, "text", ""));
+const strategizeText = (u) => listOr(get(u, "notes_for_downstream")).filter(isForStrategize).map(noteText).join(" ");
+const isUnanswered = (backed, told) => ([c]) => !backed.has(c) && !inText(pyStr(c), told);
+const contestedNote = ([c, who]) => `capability ${pyStr(c)} is contested by ${join(who, ", ")} and no value proposition rests on it` +
+  " — if the alternative wins, say so in a notes_for_downstream entry for strategize (\"…do not build\")";
+
+function markLinked(ctx, key) {
+  ctx.linked.add(key);
+  return `link '${ctx.known.get(key)}'`;
+}
+
+function unknownVp(rep, label, vp) {
+  rep.err(`${label}: ${pyRepr(vp)} is not one of business_model.value_propositions — copy the canvas string verbatim`);
+  return label;
+}
+
+function linkLabel(ctx, l, i) {
+  const vp = get(l, "value_proposition");
+  return ctx.known.has(vpKey(vp)) ? markLinked(ctx, vpKey(vp)) : unknownVp(ctx.rep, `value_proposition_links[${i}]`, vp);
+}
+
+function linkedCapabilities(ctx, label, cps) {
+  const listed = Array.isArray(cps) && cps.length > 0;
+  warnEach(ctx.rep, listed ? [] : [`${label}: links to no capability — strategize cannot see what this proposition rests on`]);
+  return listed ? cps : [];
+}
+
+function checkLinkedCap(ctx, label, c) {
+  return includes(ctx.caps, c) ? ctx.backed.add(c) : ctx.rep.err(`${label}.capabilities: unknown capability ${pyRepr(c)}`);
+}
+
+function checkBeats(ctx, label, beats) {
+  const list = Array.isArray(beats) ? beats : [];
+  const none = list.length ? [] : [`${label}: beats nothing — fine when no alternative competes here`];
+  noteEach(ctx.rep, [...none, ...list.filter(isUnknownIn(ctx.alts)).map(unknownBeat(label))]);
+}
+
+function checkLinkFields(ctx, l, label) {
+  linkedCapabilities(ctx, label, get(l, "capabilities")).forEach(checkLinkedCap.bind(null, ctx, label));
+  checkBeats(ctx, label, get(l, "beats"));
+}
+
+function checkLink(ctx, l, i) {
+  return isDict(l) ? checkLinkFields(ctx, l, linkLabel(ctx, l, i)) : ctx.rep.err(`value_proposition_links[${i}]: not an object`);
+}
+
+function addContest(contested, id, c) {
+  contested.set(c, [...(contested.get(c) ?? []), id]);
+}
+
+function addContests(contested, caps, a) {
+  listOr(get(a, "capabilities")).filter(caps.has.bind(caps)).forEach(addContest.bind(null, contested, get(a, "id")));
+}
+
+function contestedCaps(u, caps) {
+  const contested = new Map();
+  listOr(get(u, "alternatives")).filter(isDict).forEach(addContests.bind(null, contested, caps));
+  return contested;
+}
+
+function noteContested(rep, u, ctx) {
+  const told = strategizeText(u);
+  noteEach(rep, [...contestedCaps(u, ctx.caps)].filter(isUnanswered(ctx.backed, told)).map(contestedNote));
+}
+
+function linkContext(rep, u, vps) {
+  const caps = new Set(idsOf(get(u, "capabilities")));
+  const alts = new Set(idsOf(get(u, "alternatives")));
+  return { rep, caps, alts, known: new Map(vps.map(vpEntry)), linked: new Set(), backed: new Set() };
+}
+
+function checkLinkList(rep, u, vps, links) {
+  const ctx = linkContext(rep, u, vps);
+  links.forEach(checkLink.bind(null, ctx));
+  warnEach(rep, [...ctx.known].filter(isUnlinked(ctx.linked)).map(unlinkedWarning));
+  noteContested(rep, u, ctx);
+}
+
 function checkVpLinks(rep, u) {
   const bm = dictOr(get(u, "business_model"));
   const vps = listOr(get(bm, "value_propositions")).filter(isStr);
-  const caps = new Set(idsOf(get(u, "capabilities")));
-  const alts = new Set(idsOf(get(u, "alternatives")));
   const links = get(bm, "value_proposition_links");
-  if (links === null) {
-    if (vps.length) {
-      rep.warn("business_model.value_proposition_links missing — one line per value proposition:" +
-        " {value_proposition: <the string>, capabilities: [cap-…], beats: [alt-…]}");
-    }
-    return;
-  }
-  if (!Array.isArray(links)) {
-    rep.err("business_model.value_proposition_links must be a list of {value_proposition, capabilities, beats}");
-    return;
-  }
-  const known = new Map();
-  for (const v of vps) known.set(vpKey(v), v);
-  const linked = new Set();
-  const backed = new Set();
-  links.forEach((l, i) => {
-    if (!isDict(l)) { rep.err(`value_proposition_links[${i}]: not an object`); return; }
-    const vp = get(l, "value_proposition");
-    let label = `value_proposition_links[${i}]`;
-    if (known.has(vpKey(vp))) {
-      linked.add(vpKey(vp));
-      label = `link '${known.get(vpKey(vp))}'`;
-    } else {
-      rep.err(`${label}: ${pyRepr(vp)} is not one of business_model.value_propositions — copy the canvas string verbatim`);
-    }
-    let cps = get(l, "capabilities");
-    if (!Array.isArray(cps) || !cps.length) {
-      rep.warn(`${label}: links to no capability — strategize cannot see what this proposition rests on`);
-      cps = [];
-    }
-    for (const c of cps) {
-      if (includes(caps, c)) backed.add(c);
-      else rep.err(`${label}.capabilities: unknown capability ${pyRepr(c)}`);
-    }
-    const beats = get(l, "beats");
-    if (!Array.isArray(beats) || !beats.length) rep.note(`${label}: beats nothing — fine when no alternative competes here`);
-    for (const b of Array.isArray(beats) ? beats : []) {
-      if (!includes(alts, b)) rep.note(`${label}.beats: ${pyRepr(b)} is not an alternatives[] id`);
-    }
-  });
-  for (const [k, v] of known) {
-    if (!linked.has(k)) rep.warn(`value proposition '${v}' has no value_proposition_links entry — which capability does it rest on?`);
-  }
-  const contested = new Map();
-  for (const a of listOr(get(u, "alternatives"))) {
-    if (!isDict(a)) continue;
-    for (const c of listOr(get(a, "capabilities"))) {
-      if (includes(caps, c)) {
-        if (!contested.has(c)) contested.set(c, []);
-        contested.get(c).push(get(a, "id"));
-      }
-    }
-  }
-  const told = listOr(get(u, "notes_for_downstream"))
-    .filter((n) => isDict(n) && listOr(get(n, "for")).includes("strategize"))
-    .map((n) => pyStr(get(n, "text", ""))).join(" ");
-  for (const [c, who] of contested) {
-    if (!backed.has(c) && !inText(pyStr(c), told)) {
-      rep.note(`capability ${pyStr(c)} is contested by ${join(who, ", ")} and no value proposition rests on it` +
-        " — if the alternative wins, say so in a notes_for_downstream entry for strategize (\"…do not build\")");
-    }
-  }
+  return links === null ? warnEach(rep, vps.length ? [VP_LINKS_MISSING] : [])
+    : Array.isArray(links) ? checkLinkList(rep, u, vps, links)
+      : rep.err("business_model.value_proposition_links must be a list of {value_proposition, capabilities, beats}");
 }
 
 function checkMethod(rep, u) {
