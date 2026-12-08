@@ -7,6 +7,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from base import RecreateTestCase, bind, write_files
 
@@ -404,6 +405,67 @@ class TokenizerTest(unittest.TestCase):
         refs = self.refs("python", text)
         self.assertLess(time.monotonic() - start, 5.0)
         self.assertEqual(refs, [("py", "p:x")])
+
+    def test_regex_context_reads_significant_tokens(self):
+        self.assertEqual(self.refs("javascript", 'if\n(ready) /require(".")/.test(text);\n'), [])
+        self.assertEqual(self.refs("javascript", 'obj.if(a) / 2; require("./b"); x / 3;\n'), [("js", "./b")])
+        self.assertEqual(self.refs("javascript", 'n = a\n/ 2; require("./c"); x / 3;\n'), [("js", "./c")])
+        self.assertEqual(self.refs("javascript", 'n = o.return / 2; require("./d"); x / 3;\n'), [("js", "./d")])
+
+    def test_javascript_module_operands_must_be_fixed_text(self):
+        self.assertEqual(self.refs("javascript", "const t = require(`./theme-${mode}`);\n"), [])
+        self.assertEqual(self.refs("javascript", "const t = require(`./theme`);\n"), [("js", "./theme")])
+        self.assertEqual(self.refs("javascript", 'const t = require\n("./theme");\n'), [("js", "./theme")])
+
+    def test_javascript_from_needs_an_import_or_export_clause(self):
+        self.assertEqual(self.refs("javascript", 'let from\n"use strict";\n'), [])
+        self.assertEqual(self.refs("javascript", 'x = y; from "./a";\n'), [])
+        for text in ('import a from "./a";\n', 'import * as a from "./a";\n', 'import a, { b as c } from "./a";\n',
+                     'import from from "./a";\n', 'export * from "./a";\n', 'export { a, b } from\n"./a";\n',
+                     'export * as ns from "./a";\n', 'import type { A } from "./a";\n'):
+            with self.subTest(text=text):
+                self.assertEqual(self.refs("typescript", text), [("js", "./a")])
+        self.assertEqual(self.refs("javascript", 'export const from = 1;\nexport { from };\n"./a";\n'), [])
+
+    def test_continued_python_string_hides_its_body(self):
+        text = "s = r'a \\\nimport sibling'\nimport real\n"
+        self.assertEqual(self.refs("python", text), [("py", "real:")])
+        plain = "s = 'a \\\nimport sibling'; import real\n"
+        self.assertEqual(self.refs("python", plain), [("py", "real:")])
+
+    def test_shell_here_string_is_not_a_heredoc(self):
+        self.assertEqual(self.refs("shell", "cat <<<EOF\n. real.sh\n"), [("sh", "real.sh")])
+        self.assertEqual(self.refs("shell", 'grep x <<< "$v"\n. real.sh\n'), [("sh", "real.sh")])
+
+    def test_ruby_heredoc_accepts_a_lowercase_delimiter(self):
+        text = 't = <<~text\n  require_relative "inside"\ntext\nrequire_relative "real"\n'
+        self.assertEqual(self.refs("ruby", text), [("rb-rel", "real")])
+        dashed = 't = <<-sql\n  require_relative "inside"\n  sql\nrequire_relative "real"\n'
+        self.assertEqual(self.refs("ruby", dashed), [("rb-rel", "real")])
+
+    def test_unclosed_javascript_regex_starts_hit_the_work_limit(self):
+        from intakelib.recreate import tokenizer
+
+        start = time.monotonic()
+        with self.assertRaises(tokenizer.ScanLimit):
+            tokenizer.scan("javascript", "(/[" * 200000)
+        self.assertLess(time.monotonic() - start, 5.0)
+
+    def test_nested_comment_openers_scan_in_linear_time(self):
+        from intakelib.recreate import tokenizer
+
+        start = time.monotonic()
+        tokenizer.scan("rust", "/*" * 200000)
+        self.assertLess(time.monotonic() - start, 5.0)
+
+    def test_rust_use_trees_charge_the_parse_budget(self):
+        from intakelib.recreate import tokenizer
+
+        text = "use a::{" + "x::y::z, " * 40 + "e};\n"
+        self.assertEqual(len(tokenizer.scan("rust", text).imports), 2)
+        with mock.patch.object(tokenizer, "WORK_PER_TOKEN", 0), mock.patch.object(tokenizer, "WORK_FLOOR", 100):
+            with self.assertRaises(tokenizer.ScanLimit):
+                tokenizer.scan("rust", text)
 
     def test_unclosed_clauses_hit_the_work_limit(self):
         from intakelib.recreate import tokenizer

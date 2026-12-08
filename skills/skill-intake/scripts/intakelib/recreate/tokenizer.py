@@ -17,6 +17,8 @@ PHP_HEREDOC_END = "(?![\\w])"
 RUBY_PAIRS = {"(": ")", "[": "]", "{": "}", "<": ">"}
 PHP_OPEN = re.compile(r"<\?(?:php\b|=)?")
 NO_TOKEN = ("o", "", 0, 0)
+VALUE_KINDS = ("s", "r", "t")
+NESTED_MARK = re.compile(r"/\*|\*/")
 
 
 WORK_PER_TOKEN = 32
@@ -75,6 +77,17 @@ def _escaped(t: str, start: int, k: int) -> bool:
     return n % 2 == 1
 
 
+def _line_break(t: str, j: int, stop: int, escapes: bool) -> int:
+    k = t.find("\n", j, stop)
+    while escapes and k >= 0 and _continued(t, j, k):
+        k = t.find("\n", k + 1, stop)
+    return k
+
+
+def _continued(t: str, start: int, k: int) -> bool:
+    return _escaped(t, start, k - 1 if t[k - 1:k] == "\r" else k)
+
+
 def _escaped_stop(t: str, j: int, close: str) -> int:
     k = t.find(close, j)
     while k >= 0 and _escaped(t, j, k):
@@ -105,6 +118,9 @@ class _Lexer:
         self.pending: list[re.Pattern] = []
         self.parens: list[bool] = []
         self.control_ends: set[int] = set()
+        self.significant = (-1, -1)
+        self.line_end = -1
+        self.budget = WORK_PER_TOKEN * len(text) + WORK_FLOOR
 
     def run(self, i: int) -> list[Token]:
         while i < len(self.text):
@@ -115,9 +131,21 @@ class _Lexer:
         end = self.by_rule(i)
         return self.plain(i) if end is None else end
 
+    def spend(self, work: int) -> None:
+        self.budget -= work
+        if self.budget < 0:
+            raise ScanLimit("the file needs more lexing work than the limit allows")
+
+    def rest_of_line(self, i: int) -> int:
+        if self.line_end < i:
+            k = self.text.find("\n", i)
+            self.line_end = len(self.text) if k < 0 else k
+        return self.line_end - i + 1
+
     def by_rule(self, i: int) -> int | None:
         for rx, handler in self.rules.get(self.text[i], ()):
             m = rx.match(self.text, i)
+            self.spend(m.end() - i + 1 if m else self.rest_of_line(i))
             end = handler(self, m) if m else None
             if end is not None:
                 return end
@@ -139,24 +167,34 @@ class _Lexer:
         self.track_paren(self.text[i], i)
         return self.emit("o", self.text[i:i + size], i, i + size)
 
+    def at(self, k: int) -> Token:
+        return self.out[k] if k >= 0 else NO_TOKEN
+
+    def last(self) -> tuple[Token, bool]:
+        k, before = self.significant
+        return self.at(k), self.at(before)[1] == "."
+
     def track_paren(self, c: str, i: int) -> None:
         if c == "(":
-            last = self.out[-1] if self.out else NO_TOKEN
-            self.parens.append(last[0] == "w" and last[1] in CONTROL_WORDS)
+            last, member = self.last()
+            self.parens.append(last[0] == "w" and last[1] in CONTROL_WORDS and not member)
         elif c == ")" and self.parens and self.parens.pop():
             self.control_ends.add(i)
 
     def emit(self, kind: str, value: str, start: int, end: int) -> int:
+        if kind != "n":
+            self.significant = (len(self.out), self.significant[0])
         self.out.append((kind, value, start, end))
         return end
 
-    def after_value(self) -> bool:
-        kind, value, start = (self.out[-1] if self.out else NO_TOKEN)[:3]
+    def after_value(self, lines: bool = False) -> bool:
+        last, member = self.last() if lines else (self.at(len(self.out) - 1), False)
+        kind, value, start = last[:3]
         if kind == "w":
-            return value not in JS_KEYWORDS
+            return member or value not in JS_KEYWORDS
         if value == ")":
             return start not in self.control_ends
-        return kind in ("s", "r") or value == "]"
+        return kind in VALUE_KINDS or value == "]"
 
     def newline(self, i: int) -> int:
         self.emit("n", "\n", i, i + 1)
@@ -173,7 +211,7 @@ class _Lexer:
     def find_close(self, j: int, quote: Quote) -> tuple[int, int]:
         t = self.text
         stop = _escaped_stop(t, j, quote.close) if quote.escapes else _raw_stop(t, j, quote)
-        newline = -1 if quote.multiline else t.find("\n", j, stop)
+        newline = -1 if quote.multiline else _line_break(t, j, stop, quote.escapes)
         if newline >= 0:
             return newline, newline
         return stop, min(stop + len(quote.close), len(t))
@@ -189,19 +227,13 @@ class _Lexer:
         k = self.text.find(close, j)
         return len(self.text) if k < 0 else k + len(close)
 
-    def nest_step(self, j: int, opener: str, close: str) -> tuple[int, int]:
-        k = self.text.find(close, j)
-        if k < 0:
-            return len(self.text), 0
-        o = self.text.find(opener, j, k)
-        return (o + len(opener), 1) if o >= 0 else (k + len(close), -1)
-
-    def nested_end(self, j: int, opener: str, close: str) -> int:
+    def nested_end(self, j: int) -> int:
         depth = 1
-        while depth and j < len(self.text):
-            j, change = self.nest_step(j, opener, close)
-            depth += change
-        return j
+        for m in NESTED_MARK.finditer(self.text, j):
+            depth += 1 if m.group() == "/*" else -1
+            if not depth:
+                return m.end()
+        return len(self.text)
 
     def brace_step(self, j: int) -> tuple[int, int]:
         c = self.text[j]
@@ -235,7 +267,7 @@ def _block(close: str):
 
 
 def _nested_block(lexer: _Lexer, m: re.Match) -> int:
-    return lexer.nested_end(m.end(), "/*", "*/")
+    return lexer.nested_end(m.end())
 
 
 def _long_bracket(lexer: _Lexer, m: re.Match) -> int:
@@ -266,8 +298,12 @@ def _literal(lexer: _Lexer, m: re.Match) -> int:
     return lexer.emit("s", m.group(), m.start(), m.end())
 
 
+def _operator(lexer: _Lexer, m: re.Match) -> int:
+    return lexer.emit("o", m.group(), m.start(), m.end())
+
+
 def _js_regex(lexer: _Lexer, m: re.Match) -> int | None:
-    return None if lexer.after_value() else lexer.emit("r", m.group(), m.start(), m.end())
+    return None if lexer.after_value(lines=True) else lexer.emit("r", m.group(), m.start(), m.end())
 
 
 def _template_step(lexer: _Lexer, j: int) -> int:
@@ -278,8 +314,12 @@ def _template_step(lexer: _Lexer, j: int) -> int:
 
 
 def _template(lexer: _Lexer, m: re.Match) -> int:
-    stop = _scan_until(lexer.text, m.end(), "`", partial(_template_step, lexer))
-    return lexer.delimited(m.start(), m.end(), stop)
+    t, j, fixed = lexer.text, m.end(), True
+    while j < len(t) and t[j] != "`":
+        fixed = fixed and not t.startswith("${", j)
+        j = _template_step(lexer, j)
+    stop = min(j, len(t))
+    return lexer.emit("s" if fixed else "t", t[m.end():stop], m.start(), min(stop + 1, len(t)))
 
 
 def _ruby_percent(lexer: _Lexer, m: re.Match) -> int | None:
@@ -413,7 +453,8 @@ LANG_RULES = {
     "ruby": _rules(
         ("#", "#", _line_comment),
         ("=", r"^=begin\b", _block("\n=end")),
-        ("<", r"<<(?P<indent>[~-]?)(['\"]?)(?P<word>[A-Z_][A-Z0-9_]*)\2", _heredoc("[ \t]*", LINE_END)),
+        ("<", r"<<(?P<indent>[~-])(['\"]?)(?P<word>[A-Za-z_]\w*)\2", _heredoc("[ \t]*", LINE_END)),
+        ("<", r"<<(?P<indent>)(['\"]?)(?P<word>[A-Z_][A-Z0-9_]*)\2", _heredoc("[ \t]*", LINE_END)),
         ("%", r"%[qQwWiIr]?([(\[{<|!/])", _ruby_percent),
         MULTILINE_DOUBLE, MULTILINE_SINGLE, ("`", "`", _string(Quote("`", True, True))),
     ),
@@ -430,6 +471,7 @@ LANG_RULES = {
     ),
     "shell": _rules(
         ("#", "#", _shell_comment),
+        ("<", r"<<<", _operator),
         ("<", r"<<(?P<indent>-?)[ \t]*(['\"]?)(?P<word>\w+)\2", _heredoc("\t*", LINE_END)),
         ("$", r"\$'", _string(Quote("'", True, True))),
         ("'", "'", _string(Quote("'", False, True))),
@@ -486,6 +528,7 @@ def _until(toks: list[Token], i: int, stops: tuple[str, ...]):
 def _dotted(toks: list[Token], i: int, sep: str = ".") -> tuple[str, int]:
     parts = []
     while _kind(toks, i) == "w":
+        _spend(toks, 1)
         parts.append(toks[i][1])
         if _val(toks, i + 1) != sep:
             return sep.join(parts), i + 1
@@ -543,11 +586,13 @@ def _python(toks: list[Token], i: int) -> list[tuple[str, str]]:
     return reader(toks, i + 1) if reader else []
 
 
-JS_LOADS = frozenset(("from", "import", "require"))
+JS_CLAUSE_MARKS = frozenset((",", "*"))
+JS_BRACES = {"{": 1, "}": -1}
 
 
 def _skip_lines(toks: list[Token], i: int) -> int:
     while _kind(toks, i) == "n":
+        _spend(toks, 1)
         i += 1
     return i
 
@@ -559,21 +604,56 @@ def _js_call(toks: list[Token], i: int) -> str | None:
     return toks[j][1] if _val(toks, _skip_lines(toks, j + 1)) == ")" else None
 
 
-def _js_spec(toks: list[Token], i: int) -> str | None:
-    word, j = toks[i][1], _skip_lines(toks, i + 1)
-    if word != "require" and _kind(toks, j) == "s":
+def _js_source(toks: list[Token], k: int, seen: bool) -> str | None:
+    j = _skip_lines(toks, k + 1)
+    return toks[j][1] if seen and _word(toks, k, "from") and _kind(toks, j) == "s" else None
+
+
+def _js_clause_token(tok: Token, depth: int) -> bool:
+    return tok[0] in ("w", "n") or tok[1] in JS_CLAUSE_MARKS or tok[1] in JS_BRACES or (tok[0] == "s" and depth > 0)
+
+
+def _js_from(toks: list[Token], i: int) -> str | None:
+    seen, depth = False, 0
+    for k in range(i, len(toks)):
+        _spend(toks, 1)
+        source = _js_source(toks, k, seen)
+        if source is not None or not _js_clause_token(toks[k], depth):
+            return source
+        depth += JS_BRACES.get(toks[k][1], 0)
+        seen = seen or toks[k][0] != "n"
+    return None
+
+
+def _js_import(toks: list[Token], i: int) -> str | None:
+    j = _skip_lines(toks, i)
+    if _kind(toks, j) == "s":
         return toks[j][1]
-    return _js_call(toks, i + 1) if word != "from" else None
+    return _js_call(toks, j) if _val(toks, j) == "(" else _js_from(toks, j)
+
+
+def _js_export(toks: list[Token], i: int) -> str | None:
+    return _js_from(toks, _skip_lines(toks, i))
+
+
+def _js_require(toks: list[Token], i: int) -> str | None:
+    return _js_call(toks, _skip_lines(toks, i))
+
+
+JS_READERS = {"import": _js_import, "export": _js_export, "require": _js_require}
 
 
 def _javascript(toks: list[Token], i: int) -> list[tuple[str, str]]:
-    spec = _js_spec(toks, i) if _free_word(toks, i) and toks[i][1] in JS_LOADS else None
+    reader = JS_READERS.get(toks[i][1]) if _free_word(toks, i) else None
+    spec = reader(toks, i + 1) if reader else None
     return [("js", spec)] if spec else []
 
 
 def _rust_path(toks: list[Token], i: int, prefix: list[str]) -> tuple[list[str], int]:
     segs = list(prefix)
+    _spend(toks, len(segs))
     while _kind(toks, i) == "w":
+        _spend(toks, 1)
         segs.append(toks[i][1])
         i += 3 if _val(toks, i + 1) == "as" else 1
         if _val(toks, i) != "::":
@@ -836,8 +916,8 @@ def _exported(toks: list[Token], i: int) -> list[str]:
 def exports(language: str, text: str) -> list[str]:
     if language not in SCRIPT_LANGUAGES:
         return []
-    toks = _tokens(language, text)
     try:
+        toks = _tokens(language, text)
         return sorted({name for i in range(len(toks)) for name in _exported(toks, i)})
     except ScanLimit:
         return []
@@ -859,6 +939,9 @@ def _command_name(raw: str | None) -> str | None:
 def subcommands(language: str, text: str) -> list[str]:
     if language not in LANGUAGES:
         return []
-    toks = _tokens(language, text)
+    try:
+        toks = _tokens(language, text)
+    except ScanLimit:
+        return []
     names = (_command_name(_command_word(toks, i)) for i in range(len(toks)))
     return sorted({n for n in names if n})
