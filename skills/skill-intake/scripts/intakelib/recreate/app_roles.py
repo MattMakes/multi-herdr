@@ -51,7 +51,6 @@ CLEAN_ROLES = ("writer", "reviewer")
 HTTP_SEAMS = frozenset({"http"})
 NO_REPLAY = "none"
 STANDIN_BUNDLE = Path("standin") / "bundle.json"
-STANDIN_SCHEMA = "standin-bundle"
 ROLE_FILES = state.SKILLS_ROOT / state.SKILL / "roles"
 END_KEPT = ("draft_sha256", "report_sha256", "tree_sha256", "at_ns", "own_sha256", "plan_sha256")
 VERIFY = "verify.json"
@@ -156,10 +155,10 @@ def entry_ns(t: Task, rel: str) -> int:
         return 0
 
 
-def _verify_inputs(t: Task, unit: str, deps: list[str]) -> list[str]:
+def _clean_inputs(t: Task, unit: str) -> list[str]:
     spec = [] if unit == SCAFFOLD else [f"K/handoff/{unit}/spec.json"]
     standin = [f"K/{STANDIN_BUNDLE.as_posix()}"] if _http_unit(t, unit) else []
-    return spec + ["K/contract-record.json", *standin] + [f"C/units/{d}/{VERIFY}" for d in deps]
+    return spec + ["K/contract-record.json", *standin]
 
 
 def _reviewed_ns(t: Task, unit: str) -> int:
@@ -169,10 +168,11 @@ def _reviewed_ns(t: Task, unit: str) -> int:
 
 
 def fresh_record(t: Task, unit: str, deps: list[str]) -> bool:
-    stamps = [entry_ns(t, rel) for rel in _verify_inputs(t, unit, deps)]
+    stamps = [entry_ns(t, rel) for rel in _clean_inputs(t, unit)]
     if 0 in stamps:
         return False
-    return entry_ns(t, f"C/units/{unit}/{VERIFY}") > max(stamps + [_reviewed_ns(t, unit)])
+    upstream = [entry_ns(t, f"C/units/{d}/{VERIFY}") for d in deps]
+    return entry_ns(t, f"C/units/{unit}/{VERIFY}") > max(stamps + upstream + [_reviewed_ns(t, unit)])
 
 
 def plan_deps(t: Task, unit: str) -> list[str]:
@@ -476,11 +476,8 @@ def _http_unit(t: Task, unit: str) -> bool:
 
 
 def standin_published(t: Task) -> bool:
-    try:
-        doc = authority.trusted(t, t.k / STANDIN_BUNDLE).doc
-    except TaskError:
-        return False
-    return not schema.validate(doc, state.load_schema(STANDIN_SCHEMA))
+    from . import gate2
+    return gate2.load_standin(t) is not None
 
 
 def _clean_reads(t: Task, c: Claim, deps: list[str]) -> list[Path]:
@@ -651,7 +648,8 @@ def render(t: Task, c: Claim, n: int, deps: list[str], controller: str | None) -
 
 
 def _outside_k(t: Task, text: str, role: str) -> list[str]:
-    rest = text.replace(str(role_file(role)), "ROLE").replace(shlex.quote(str(t.k / STANDIN_BUNDLE)), "K")
+    quoted_root = "'" + str(t.k).replace("'", "'\"'\"'")
+    rest = text.replace(str(role_file(role)), "ROLE").replace(quoted_root, "'K")
     rest = re.sub(re.escape(str(t.k)) + r"(?=[/\s\"']|$)", "K", rest)
     return [f"names a path outside K: {evidence.escape(p)}" for p in ABSOLUTE.findall(rest)]
 

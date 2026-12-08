@@ -690,7 +690,9 @@ class AuditLogTest(TriageGate1Case):
         self.assertEqual(self.next_steps(c), [self.gate_step(c)])
 
     def test_a_changed_list_offers_the_graph_then_triage_again(self) -> None:
-        c, _ = self.ready()
+        c = self.make_task(NORMAL_APP)
+        self.ok("graph", "--task", str(c))
+        self.triage(c, 0)
         self.ended_auditor(c, "done")
         self.assertEqual(self.next_steps(c), [self.gate_step(c)])
         caps = json.loads((c / "capabilities.json").read_text(encoding="utf-8"))
@@ -852,6 +854,8 @@ class ReviewBindingTest(Gate2NextCase):
         self.assertFalse(app_roles.review_bound(self.task, CART, review))
         self.record_contract([CART, STOCK, RECEIPT])
         self.assertEqual(self.unit_states()[CART], "written")
+        self.assertEqual(self.next_actions(), [self.scaffold_action("reviewer")])
+        self.scaffold_passed()
         self.assertIn(self.spawn_action("reviewer", CART), self.next_actions())
 
     def test_a_later_reviewer_error_unbinds_the_earlier_review(self) -> None:
