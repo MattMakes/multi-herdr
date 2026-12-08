@@ -1,0 +1,245 @@
+schema_version: 1
+skill: blender-sculpting
+source_digest: "sha256:22e8414a3f04967b5649449127d9dd85c7f7fdb6f947bc8a336dcffd818a2f55"
+kind: workflow
+intent: >-
+  Sculpt organic models, characters, creatures and rocks in Blender 5.2 from
+  base mesh to detail, and hand the result to retopology and baking. An agent
+  must never enter Sculpt Mode headless; it runs scripts/sculpt_ops.py for
+  remesh, symmetrize, multires, inflate, noise detail and smooth instead.
+  Deep branches in references/forms-and-bake-sources.md cover human
+  proportions, hard-surface sculpting with trim gestures and mask extraction,
+  multires rebuild and reshape, and preparing a high-poly bake source.
+triggers:
+  - phrase: "sculpt an organic model, character, creature or rock"
+    when: "the task builds or refines an organic form in Blender"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "make a high-poly bake source"
+    when: "the task needs a sculpted high mesh for baking onto a low mesh"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "headless remesh, symmetrize, multires or noise detail"
+    when: "an agent works without a UI and needs object-level sculpt operations"
+    depth: 1
+    source: {file: SKILL.md, section: "Agents: what you can and can't do"}
+  - phrase: "choose a 5.x sculpt brush type"
+    when: "the task names a brush such as CLAY_STRIPS, GRAB or DRAW_SHARP, or a renamed brush property"
+    depth: 1
+    source: {file: SKILL.md, section: "Brushes (5.x: brushes are assets in the Essentials library)"}
+  - phrase: "voxel remesh or dynamic topology choice"
+    when: "the task must pick a way to get even density while the forms change"
+    depth: 1
+    source: {file: SKILL.md, section: Professional workflow}
+  - phrase: "sculpting on a shape key"
+    when: "the task sculpts facial or corrective detail on a shape key"
+    depth: 1
+    source: {file: SKILL.md, section: Gotchas}
+  - phrase: "human proportions in heads and meters"
+    when: "the task sculpts a human or humanoid figure and needs proportion landmarks"
+    depth: 2
+    source: {file: references/forms-and-bake-sources.md, section: "Human proportions (art canon, real scale in m)"}
+  - phrase: "armor plates from a mask or trim gesture"
+    when: "the task cuts, extrudes or extracts hard-surface parts from a sculpt"
+    depth: 2
+    source: {file: references/forms-and-bake-sources.md, section: "Hard-surface sculpting (concepts, kitbash, organic-mechanical)"}
+  - phrase: "recover multires levels from a dense mesh"
+    when: "an imported dense mesh came from a subdivided base, or detail must move to a retopo base"
+    depth: 2
+    source: {file: references/forms-and-bake-sources.md, section: Multires tricks}
+  - phrase: "high and low pair naming, cage distance and bake density"
+    when: "the task prepares a high-poly mesh for baking by name"
+    depth: 2
+    source: {file: references/forms-and-bake-sources.md, section: "Preparing a high-poly bake source (→ `blender-texture-baking`)"}
+  - phrase: "sculpt_ops.py op string such as remesh=0.02"
+    when: "the task runs or edits the sculpt operations script"
+    depth: 3
+    source: {file: scripts/sculpt_ops.py}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    reason: "blender-core holds the execution model that the headless ops and CLI contract follow."
+  - type: composes_with
+    target: blender-retopology-uv
+    reason: "the sculpt hands off to retopo to a _low mesh and UVs."
+  - type: composes_with
+    target: blender-texture-baking
+    reason: "the high-poly sculpt is baked to normal, AO and curvature maps; multires bakes back to the base level."
+  - type: composes_with
+    target: blender-geometry-nodes
+    when: ["the agent is headless and needs procedural organic forms"]
+    reason: "Geometry Nodes give SDF grid booleans, fillets and noise displacement in place of brush strokes."
+  - type: composes_with
+    target: blender-asset-qa
+    reason: "run blender-asset-qa on the high mesh before baking to catch inverted parts and self-intersections."
+  - type: composes_with
+    target: blender-facial-shapekeys
+    when: ["the sculpt targets a shape key"]
+    reason: "facial work is sculpted on the active shape key."
+  - type: composes_with
+    target: blender-export-pipelines
+    when: ["an external baker such as Marmoset or Substance is used"]
+    reason: "the high exports as .ply or .fbx with smooth normals through the export pipeline."
+  - type: similar_to
+    target: blender-hardsurface-modeling
+    reason: "production hard-surface props use polygon modeling; sculpt hard-surface only for concepts and organic blends."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Choose the execution path and block out the base mesh at real scale."
+    entry_conditions: ["an organic model or bake source is requested"]
+    exit_conditions: ["the path is chosen and a base mesh with correct proportions exists at real scale"]
+    steps:
+      - id: choose-path
+        when: "the task starts"
+        do: "Decide whether Sculpt Mode is available; if the session is headless (-b) or MCP, use scripts/sculpt_ops.py and never enter Sculpt Mode."
+        check: "the notes name headless procedural ops or a live UI session"
+        source: {file: SKILL.md, section: "Agents: what you can and can't do"}
+      - id: blockout-base
+        when: "no base mesh exists"
+        do: "Build the base from primitives, metaballs, a Skin modifier or a low-poly mesh at real scale, and compare proportions with references and a 1.75 m human."
+        check: "the base mesh has applied scale and matches the reference proportions in an orthographic view"
+        needs: [choose-path]
+        source: {file: SKILL.md, section: Professional workflow}
+      - id: load-forms-reference
+        when: "the work is a character, creature or bake source"
+        do: "Read references/forms-and-bake-sources.md for proportions, form order and bake-source rules."
+        check: "the proportion and bake-source notes are in the working context"
+        needs: [choose-path]
+        optional: true
+        source: {file: SKILL.md, section: References}
+  - id: reason
+    type: REASON
+    goal: "Pick the topology method and the brush or op for each form level."
+    entry_conditions: ["a base mesh exists"]
+    exit_conditions: ["the density method and the op or brush list are chosen"]
+    steps:
+      - id: pick-topology-method
+        when: "the base is blocked out"
+        do: "Use voxel remesh plus multires for production; use dynamic topology only for concept sculpting, since it destroys UVs and multires."
+        check: "the notes name the method and why dyntopo is excluded for final topology"
+        needs: [blockout-base]
+        source: {file: SKILL.md, section: Professional workflow}
+  - id: act
+    type: ACT
+    goal: "Build forms from primary to tertiary and apply procedural ops."
+    entry_conditions: ["the topology method is chosen"]
+    exit_conditions: ["primary, secondary and tertiary forms are in place"]
+    steps:
+      - id: unify-remesh
+        when: "parts must fuse or density is uneven"
+        do: "Run sculpt_ops.py with remesh=SIZE, for example remesh=0.02 for a 2 m character, and repeat while the big forms change."
+        check: "the result JSON lists the remesh op and base_faces rose or evened out"
+        needs: [pick-topology-method]
+        source: {file: SKILL.md, section: Professional workflow}
+      - id: symmetrize-form
+        when: "the character is symmetric until the final asymmetry pass"
+        do: "Center the origin on the symmetry plane, then run symmetrize=+X (or another axis); in a live UI use mesh.use_mirror_x."
+        check: "the object origin sits on the symmetry plane and the result JSON lists symmetrize"
+        needs: [unify-remesh]
+        optional: true
+        source: {file: SKILL.md, section: Gotchas}
+      - id: build-primary-secondary
+        when: "the base is unified"
+        do: "Build primary forms at low resolution, then secondary forms (muscle groups, folds) at medium resolution; in a live UI use the brushes from the 5.x table, headless use inflate, smooth or Geometry Nodes."
+        check: "the silhouette reads in flat matcap from several angles"
+        needs: [unify-remesh]
+        source: {file: SKILL.md, section: Professional workflow}
+      - id: add-tertiary-detail
+        when: "primary and secondary forms are approved"
+        do: "Add multires levels 4 to 6 with multires=N, or the noise detail op detail=STR,SCALE, or plan normal and displacement maps."
+        check: "the result JSON shows multires_levels or the Detail modifier in the stack"
+        needs: [build-primary-secondary]
+        source: {file: SKILL.md, section: Professional workflow}
+      - id: hard-surface-parts
+        when: "the sculpt needs plates, panels or crisp cuts"
+        do: "Use trim gestures, mask extract or slice, face sets with expand, and mesh_filter SHARPEN or RELAX_FACE_SETS; these need a UI session."
+        check: "the extracted shells exist as separate objects or the panels have crisp borders"
+        needs: [build-primary-secondary]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/forms-and-bake-sources.md, section: "Hard-surface sculpting (concepts, kitbash, organic-mechanical)"}
+  - id: verify
+    type: VERIFY
+    goal: "Check scale, silhouette, density and bake readiness."
+    entry_conditions: ["the detail pass is done"]
+    exit_conditions: ["the result is viewed and density is usable"]
+    steps:
+      - id: view-result
+        when: "an op or sculpt pass has finished"
+        do: "Show the user the model with look in flat matcap (shading solid) from several angles and compare against the 1.75 m reference."
+        check: "views from at least 2 angles were captured and the silhouette matches the reference"
+        needs: [add-tertiary-detail]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Rules of thumb}
+      - id: check-density
+        when: "remesh or multires levels were added"
+        do: "Read base_faces and evaluated_tris in the result JSON and keep viewport FPS usable; work up in levels."
+        check: "evaluated_tris is within the limit the viewport and bake can handle"
+        needs: [add-tertiary-detail]
+        source: {file: SKILL.md, section: Rules of thumb}
+      - id: qa-high-mesh
+        when: "the mesh is a bake source"
+        do: "Run blender-asset-qa on the high with the render profile before baking."
+        check: "no inverted parts and no large self-intersections in the bake range"
+        needs: [view-result]
+        optional: true
+        source: {file: references/forms-and-bake-sources.md, section: "Preparing a high-poly bake source (→ `blender-texture-baking`)"}
+  - id: recover
+    type: RECOVER
+    goal: "Fix lost data after remesh or topology changes."
+    entry_conditions: ["UVs, vertex groups or multires levels were lost, or Blender crashed in sculpt mode"]
+    exit_conditions: ["the lost data is rebuilt or the step is moved earlier in the order"]
+    steps:
+      - id: rebuild-after-remesh
+        when: "voxel remesh removed UVs, vertex groups or multires levels"
+        do: "Redo the remesh before UVs and rigging, rebuild multires with multires_rebuild_subdiv or multires_reshape, or apply the base before editing topology."
+        check: "multires levels or UVs exist again on the final base topology"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Gotchas}
+  - id: finalize
+    type: FINALIZE
+    goal: "Prepare the high mesh and hand off to retopo and baking."
+    entry_conditions: ["the sculpt is verified"]
+    exit_conditions: ["the high is named, scaled, exported or kept in-file, and the handoff is stated"]
+    steps:
+      - id: prepare-bake-source
+        when: "the high will be baked"
+        do: "Apply symmetry and scale, name pairs as Name_high and Name_low, explode overlapping parts, decimate the high by 0.2 to 0.4 if memory is high, and keep the high in its own collection excluded from export."
+        check: "each part has a _high and _low pair with applied scale and the low envelopes the high within the cage distance"
+        needs: [check-density]
+        optional: true
+        source: {file: references/forms-and-bake-sources.md, section: "Preparing a high-poly bake source (→ `blender-texture-baking`)"}
+      - id: handoff-retopo-bake
+        when: "the sculpt is complete"
+        do: "Export the high or keep it in-file, then pass it to blender-retopology-uv and blender-texture-baking."
+        check: "the report names the high file or collection and the next skill"
+        needs: [view-result]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Professional workflow}
+findings:
+  - code: missing_verify
+    severity: medium
+    detail: "The headless path has no stated check after sculpt_ops.py runs; the body names only the look tool and the result JSON fields, with no pass or fail rule."
+    target: view-result
+  - code: dead_command_ref
+    severity: low
+    detail: "SKILL.md names the look tool and scripts/_bpyx.py names run_in_blender.py, but neither is in the skill folder or its references."
+    target: scripts/_bpyx.py
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches in references/forms-and-bake-sources.md: human proportions, hard-surface sculpting, multires rebuild and reshape, and bake-source rules."
+    target: references/forms-and-bake-sources.md
+  - code: other
+    severity: low
+    detail: "scripts/sculpt_ops.py symmetrize raises a bare KeyError for an axis outside +X,-X,+Y,-Y,+Z,-Z, while the docstring promises ValueError only for an unknown op."
+    target: scripts/sculpt_ops.py
+  - code: other
+    severity: low
+    detail: "The trim, mask extract, mesh_filter and expand operators in the reference need a UI session, but the reference does not say they crash or fail headless like the other sculpt operators."
+    target: hard-surface-parts
+  - code: other
+    severity: low
+    detail: "SKILL.md names blender-asset-qa, blender-hardsurface-modeling and blender-export-pipelines in prose only, and the file has no Related skills line."
+    target: SKILL.md
