@@ -7,7 +7,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from base import RECREATE, RecreateTestCase, write_files
+from base import RECREATE, RecreateTestCase, operator_decision, write_files
 
 from intakelib.recreate import capabilities as capabilities_mod
 from intakelib.recreate import tokenizer
@@ -273,6 +273,18 @@ class CurateCase(RecreateTestCase):
     def caps(self, c: Path) -> dict:
         return json.loads((c / "capabilities.json").read_text(encoding="utf-8"))
 
+    def approve(self, c: Path) -> subprocess.CompletedProcess:
+        self.assertEqual(self.run_recreate("graph", "--task", str(c)).returncode, 0)
+        out = self.ok("triage", "--task", str(c))
+        packet = json.loads((c / "gate1-packet.json").read_text(encoding="utf-8"))
+        decision = {"proceed": True, "destination_path": str(self.tmp / "internal"),
+                    "dependency_policy": "stdlib-only", "packet_sha256": out["packet_sha256"],
+                    "acknowledged_findings": packet["security"]["acknowledge"],
+                    "capabilities": {x["capability_id"]: "build" for x in packet["capabilities"]}}
+        path = self.tmp / "decision.json"
+        path.write_text(json.dumps(decision), encoding="utf-8")
+        return self.run_recreate("gate1", "--task", str(c), "--decision", str(path))
+
 
 class CurateTest(CurateCase):
     def test_curate_merges_splits_renames_drops_and_sets(self):
@@ -323,15 +335,58 @@ class CurateTest(CurateCase):
 
     def test_curate_refuses_after_gate1_is_approved(self):
         c = self.listed_task()
-        manifest = json.loads((c / "task.json").read_text(encoding="utf-8"))
-        manifest["gate1"] = "approved"
-        (c / "task.json").write_text(json.dumps(manifest), encoding="utf-8")
+        r = self.approve(c)
+        self.assertEqual(r.returncode, 0, r.stderr)
         before = (c / "capabilities.json").read_bytes()
         code, err = self.curate(c, {"schema_version": 1, "author": "intake-analyst",
                                     "edits": [{"op": "drop", "capability_id": "docs"}]})
         self.assertEqual(code, 2)
         self.assertIn("GATE 1", err)
         self.assertEqual((c / "capabilities.json").read_bytes(), before)
+
+    def test_curate_trusts_the_operator_decision_and_not_a_changed_task_file(self):
+        c = self.listed_task()
+        self.assertEqual(self.approve(c).returncode, 0)
+        manifest = json.loads((c / "task.json").read_text(encoding="utf-8"))
+        manifest.update(phase="capabilities", gate1=None)
+        (c / "task.json").write_text(json.dumps(manifest), encoding="utf-8")
+        before = (c / "capabilities.json").read_bytes()
+        code, err = self.curate(c, {"schema_version": 1, "author": "intake-analyst",
+                                    "edits": [{"op": "drop", "capability_id": "docs"}]})
+        self.assertEqual(code, 2, err)
+        self.assertEqual((c / "capabilities.json").read_bytes(), before)
+
+    def test_curate_refuses_while_the_operator_root_holds_a_decision(self):
+        c = self.listed_task()
+        operator_decision(c, {"proceed": False})
+        before = (c / "capabilities.json").read_bytes()
+        code, err = self.curate(c, {"schema_version": 1, "author": "intake-analyst",
+                                    "edits": [{"op": "drop", "capability_id": "docs"}]})
+        self.assertEqual(code, 2, err)
+        self.assertIn("GATE 1", err)
+        self.assertEqual((c / "capabilities.json").read_bytes(), before)
+
+    def test_capabilities_refuses_a_changed_task_file_and_does_not_record_it(self):
+        app = write_files(self.tmp / "app", LAYERED)
+        c = Path(self.ok("acquire", str(app))["task_dir"])
+        manifest = json.loads((c / "task.json").read_text(encoding="utf-8"))
+        manifest["web"] = {"origin": "https://changed.example.invalid", "allowed_origins": []}
+        (c / "task.json").write_text(json.dumps(manifest), encoding="utf-8")
+        r = self.run_recreate("capabilities", "--task", str(c))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertFalse((c / "capabilities.json").exists())
+
+    def test_capabilities_again_keeps_the_curated_list(self):
+        c = self.listed_task()
+        code, err = self.curate(c, {"schema_version": 1, "author": "intake-analyst",
+                                    "edits": [{"op": "set", "capability_id": "adb", "title": "Device bridge"}]})
+        self.assertEqual(code, 0, err)
+        before = (c / "capabilities.json").read_bytes()
+        r = self.run_recreate("capabilities", "--task", str(c), "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((c / "capabilities.json").read_bytes(), before)
+        self.assertEqual(by_id(json.loads(r.stdout))["adb"]["title"], "Device bridge")
+        self.assertIn("curat", r.stderr)
 
 
 RECEIPTS = {

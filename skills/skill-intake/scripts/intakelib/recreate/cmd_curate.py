@@ -46,11 +46,10 @@ def _context(t: task.Task) -> curate.Context:
 
 
 def _curated(t: task.Task, edits: dict) -> dict:
-    curate.check_open(t.manifest)
     path = t.c / OUTPUT
     if not path.is_file():
         raise curate.CurateRefused(f"no {OUTPUT} in {t.c}; run recreate capabilities first")
-    return curate.apply(json.loads(authority.check(t, path)), edits, task.now(), _context(t))
+    return curate.apply(authority.trusted(t, path).doc, edits, task.now(), _context(t))
 
 
 def _next(c: Path) -> list[str]:
@@ -64,8 +63,8 @@ def _brief(c: Path, doc: dict, applied: int) -> str:
 
 def _written(args) -> tuple[Path, dict, int]:
     edits = curate.read_edits(args.edits)
-    with state.capability_lock(state.load(args.task)):
-        t = state.load(args.task)
+    with state.transition(state.load(args.task)):
+        t = curate.require_open(state.load(args.task))
         doc = _curated(t, edits)
         authority.record(t, t.c / OUTPUT, state.validate(t.c / OUTPUT, doc, "capability-list"))
         state.record_clean_ids(t, doc)

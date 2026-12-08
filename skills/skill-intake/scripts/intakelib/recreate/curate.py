@@ -2,14 +2,15 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Callable
 
 from .. import schema
-from ..task import TaskError
-from . import capabilities, gate1, state
+from ..task import Task, TaskError
+from . import app_triage, capabilities, gate1, state
 
 EDITS_SCHEMA = "capability-edits"
 MAX_EDITS_BYTES = 1 << 20
@@ -46,6 +47,14 @@ class Context:
 def check_open(manifest: dict) -> None:
     if manifest.get("gate1") in CLOSED:
         raise CurateRefused(f"GATE 1 is {manifest['gate1']}: the capability list is closed to edits")
+
+
+def require_open(t: Task) -> Task:
+    trusted = app_triage.trust_manifest(t)
+    check_open(trusted.manifest)
+    if os.path.lexists(gate1.decision_path(trusted)):
+        raise CurateRefused("GATE 1 has a decision in the operator root: the capability list is closed to edits")
+    return trusted
 
 
 def _edits_text(p: Path) -> str:
