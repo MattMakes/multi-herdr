@@ -475,6 +475,15 @@ class DomainTest(ParallelRolesTest):
         r = self.settle(cart, [self.out(CART), self.report(CART, "writer"), self.k / "units" / STOCK / "x"])
         self.assertEqual(r.returncode, 12, r.stderr)
 
+    def test_done_sanitizer_records_the_digest_of_each_draft_file(self) -> None:
+        self.run_analyst_and_sanitizer(CART)
+        draft = self.draft_path(CART)
+        expected = {f"D/drafts/{CART}/spec.json": sha256(draft)}
+        ends = [ln for ln in jsonl(app_roles.log_path(self.task)) if ln["kind"] == "end"]
+        self.assertEqual([e.get("draft_sha256") for e in ends], [None, expected])
+        sanitizers = [w for w in app_roles.workers(self.task) if w["role"] == "sanitizer"]
+        self.assertEqual([w.get("draft_sha256") for w in sanitizers], [expected])
+
     def test_unknown_status_file_is_refused(self) -> None:
         stray = write(self.k / "units" / CART / "status" / "writer-1.json", {"role": "writer"})
         r = self.cli("role-result", stray)

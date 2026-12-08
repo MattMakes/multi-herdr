@@ -43,6 +43,7 @@ CLEAN_ROLES = ("writer", "reviewer")
 HTTP_SEAMS = frozenset({"http"})
 STANDIN_BUNDLE = Path("standin") / "bundle.json"
 ROLE_FILES = state.SKILLS_ROOT / state.SKILL / "roles"
+END_KEPT = ("draft_sha256",)
 
 
 @dataclass(frozen=True)
@@ -609,7 +610,8 @@ def workers(t: Task) -> list[dict]:
     for i, ln in enumerate(lines):
         if ln.get("kind") == "start":
             end_at, end = ends.get(ln["id"], (None, {}))
-            found.append({**ln, "state": end.get("state", "running"), "started_at": i, "ended_at": end_at})
+            kept = {k: end[k] for k in END_KEPT if k in end}
+            found.append({**ln, "state": end.get("state", "running"), **kept, "started_at": i, "ended_at": end_at})
     return found
 
 
@@ -840,25 +842,40 @@ def _checked_status(t: Task, w: dict, path: Path) -> tuple[object, list[str]]:
     return doc, problems or _result_problems(t, w, doc)
 
 
-def _domain_check(t: Task, w: dict) -> list[dict]:
+def _domain_check(t: Task, w: dict, after: dict) -> list[dict]:
     before = read_doc(snapshot_path(t, w["id"]), state.authority_root(t))
     if not isinstance(before, dict) or not isinstance(before.get("files"), dict):
         return [app_domain.missing_snapshot(t, w)]
-    return app_domain.check(t, w, siblings(t, w), before, domain.take(t))
+    return app_domain.check(t, w, siblings(t, w), before, after)
 
 
-def _end_line(w: dict, doc, problems: list[str], incidents: list[dict]) -> dict:
+def _draft_digests(w: dict, after: dict) -> dict:
+    prefix = f"D/drafts/{w['unit']}/"
+    files = after["files"].items()
+    return {"draft_sha256": {p: d for p, d in sorted(files) if p.startswith(prefix) and not d.startswith("link:")}}
+
+
+def _no_digests(w: dict, after: dict) -> dict:
+    return {}
+
+
+END_DIGESTS = {"sanitizer": _draft_digests}
+
+
+def _end_line(w: dict, doc, problems: list[str], incidents: list[dict], after: dict) -> dict:
     ok = not problems and doc.get("status") == "ok"
+    digests = END_DIGESTS.get(w["role"], _no_digests)(w, after) if ok else {}
     return {"kind": "end", "id": w["id"], "state": "done" if ok else "error", "at": now(),
-            "incidents": [i["incident_id"] for i in incidents]}
+            "incidents": [i["incident_id"] for i in incidents], **digests}
 
 
 def _settle(t: Task, path: Path) -> tuple[dict, dict, list[str]]:
     w = _running(t, path)
-    incidents = _domain_check(t, w)
+    after = domain.take(t)
+    incidents = _domain_check(t, w, after)
     doc, problems = _checked_status(t, w, path)
     problems += [f"domain incident {i['incident_id']}: {i['notes']}" for i in incidents]
-    _append(t, _end_line(w, doc, problems, incidents))
+    _append(t, _end_line(w, doc, problems, incidents, after))
     return w, doc, problems
 
 
