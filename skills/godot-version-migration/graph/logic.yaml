@@ -1,0 +1,266 @@
+schema_version: 1
+skill: godot-version-migration
+source_digest: "sha256:55b9fb9a1049a83024dce3f906adefba3084efae1b2d1a8bcdd9762c0e42e99d"
+kind: procedure
+intent: >-
+  Move a Godot project to 4.7 only: detect the version from project.godot,
+  run the headless 3to4 converter for 3.x projects, then apply the 4.0 to 4.7
+  hops, scan deprecated APIs, resave every scene and report open human checks.
+  Deep branches cover the manual 3.x renames the converter skips, per-hop
+  breaking changes, the deprecated-API tables, the headless resave script and
+  the TileMap to TileMapLayer converter.
+triggers:
+  - phrase: "migrate a Godot project to 4.7"
+    when: "a Godot project must move to Godot 4.7"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Godot 3.x project with the 3to4 converter"
+    when: "project.godot has config_version=4"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "open a 4.0 to 4.6 project in 4.7"
+    when: "project.godot has config_version=5 and an older 4.N feature"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "detect the project version from project.godot"
+    when: "the engine version of the project is unknown"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 1: detect the version"}
+  - phrase: "project is older than Godot 3.0 or newer than the engine"
+    when: "config_version is below 4 or config/features names 4.8 or later"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 1: detect the version"}
+  - phrase: "mesh format upgrade or visual check a headless worker cannot do"
+    when: "the project comes from 4.0 or 4.1, or glow, fog, decals or shaders changed"
+    depth: 1
+    source: {file: SKILL.md, section: Things a headless worker cannot do}
+  - phrase: "converter leaves update() and File.new() unconverted"
+    when: "scripts still fail the parse check after --convert-3to4"
+    depth: 2
+    source: {file: references/port-3x-to-4.md, section: 2. Run the converter headless}
+  - phrase: "rename .shader files to .gdshader"
+    when: "a 3.x project holds .shader files before conversion"
+    depth: 2
+    source: {file: references/port-3x-to-4.md, section: 1. Before the converter}
+  - phrase: "manual 3.x renames and removed nodes"
+    when: "a 3.x port uses File, Directory, YSort, Navigation2D or margin_* names"
+    depth: 2
+    source: {file: references/port-3x-to-4.md, section: 3. Manual renames (the converter does not do these)}
+  - phrase: "per-hop 4.x breaking changes"
+    when: "the project moves from 4.N to 4.7 and each hop must be read"
+    depth: 2
+    source: {file: references/upgrade-4x-to-4.7.md, section: 4.0 → 4.1}
+  - phrase: "4.6 to 4.7 typed return, packed array setter and device ID changes"
+    when: "an override lacks a return, packed_prop[i] setters matter, or event.device == 0 is used"
+    depth: 2
+    source: {file: references/upgrade-4x-to-4.7.md, section: 4.6 → 4.7}
+  - phrase: "deprecated API scan for 4.7"
+    when: "old API still runs on 4.7 and needs its replacement"
+    depth: 2
+    source: {file: references/deprecated-in-4.7.md, section: Scan}
+  - phrase: "resave every scene headless"
+    when: "scenes and resources must be saved in the 4.7 format without the editor"
+    depth: 2
+    source: {file: references/headless-tools.md, section: Resave every scene and resource}
+  - phrase: "convert TileMap to TileMapLayer headless"
+    when: "scenes own TileMap nodes that must become TileMapLayer nodes"
+    depth: 3
+    source: {file: references/headless-tools.md, section: TileMap to TileMapLayer}
+skill_links:
+  - type: depends_on
+    target: godot-build-verify
+    reason: "SKILL.md says to read it first for finding the engine and the parse check."
+  - type: depends_on
+    target: godot-scene-files
+    reason: "SKILL.md says to read it first for text edits of .tscn and .tres files."
+  - type: composes_with
+    target: godot-project-context
+    reason: "the Related skills line lists it for project context."
+  - type: composes_with
+    target: godot-gdscript-patterns
+    reason: "the Related skills line lists it for the 4.7 GDScript style of rewritten code."
+  - type: composes_with
+    target: godot-csharp-godot
+    when: ["the project is a C# (.NET) project"]
+    reason: "the C# rule says to read it and run dotnet build after the upgrade."
+  - type: composes_with
+    target: godot-2d-essentials
+    when: ["the project uses TileMap"]
+    reason: "godot-2d-essentials owns TileMapLayer usage after the conversion."
+  - type: composes_with
+    target: godot-dimension-port
+    reason: "the Related skills line lists it for a port between 2D and 3D."
+  - type: composes_with
+    target: godot-physics-system
+    when: ["the project uses ragdolls or physical bones"]
+    reason: "deprecated-in-4.7.md sends ragdoll work to it."
+  - type: composes_with
+    target: godot-save-load
+    reason: "SKILL.md says an engine upgrade is not a save-format change and points to it."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the project version and confirm the tree is safe to change."
+    entry_conditions: ["a Godot project must move to 4.7"]
+    exit_conditions: ["the route is chosen and the tree is committed with no editor open"]
+    steps:
+      - id: detect-version
+        when: "the task starts"
+        do: "Read project.godot; route by config_version and config/features. Send BLOCKED when config_version is below 4, no project.godot exists, or config/features names 4.8 or later."
+        check: "the source version and the route (Step 2 then 3, or Step 3) are stated"
+        source: {file: SKILL.md, section: "Step 1: detect the version"}
+      - id: confirm-safe-tree
+        when: "the version is known"
+        do: "Confirm the tree is committed and the operator's editor is closed; use headless runs only and one Godot import at a time."
+        check: "git status is clean and no editor has the project open"
+        needs: [detect-version]
+        source: {file: SKILL.md, section: Before you change anything}
+      - id: rename-shaders
+        when: "the project is 3.x and holds .shader files"
+        do: "Rename each .shader file to .gdshader and fix the paths in .tscn and .tres files."
+        check: "no .shader file or .shader path remains"
+        needs: [confirm-safe-tree]
+        optional: true
+        source: {file: references/port-3x-to-4.md, section: 1. Before the converter}
+  - id: convert-3x
+    type: ACT
+    goal: "Run the 3to4 converter on a Godot 3.x project."
+    entry_conditions: ["config_version=4"]
+    exit_conditions: ["config_version=5 and the converter plan file is read"]
+    steps:
+      - id: validate-conversion
+        when: "the project is 3.x"
+        do: "Run --validate-conversion-3to4 and save the output to ai_docs/port-3to4-plan.txt; check it for skipped files."
+        check: "the plan file exists and lists the planned renames"
+        needs: [confirm-safe-tree]
+        optional: true
+        source: {file: references/port-3x-to-4.md, section: 2. Run the converter headless}
+      - id: run-converter
+        when: "the plan file is read"
+        do: "Run --convert-3to4 and read git diff --stat."
+        check: "project.godot says config_version=5"
+        needs: [validate-conversion]
+        optional: true
+        source: {file: SKILL.md, section: "Step 2: Godot 3.x to 4.x (converter)"}
+      - id: apply-manual-renames
+        when: "the converter ran"
+        do: "Fix the renames, behaviour changes and removed nodes the converter leaves, using the tables in port-3x-to-4.md; check node-name paths in strings and animation tracks."
+        check: "the parse check passes on every converted script"
+        needs: [run-converter]
+        optional: true
+        source: {file: references/port-3x-to-4.md, section: 3. Manual renames (the converter does not do these)}
+  - id: upgrade-4x
+    type: ACT
+    goal: "Import in 4.7 and apply every 4.x hop up to 4.7."
+    entry_conditions: ["the project is 4.x or was ported from 3.x"]
+    exit_conditions: ["every hop is read and the parse check passes"]
+    steps:
+      - id: import-project
+        when: "the project is 4.x"
+        do: "Run --import once; commit the new .uid files with the scripts."
+        check: ".godot/ exists and a .uid file sits next to each script and shader"
+        needs: [confirm-safe-tree]
+        source: {file: SKILL.md, section: "Step 3: open in 4.7 and apply the 4.x changes"}
+      - id: read-hops
+        when: "the project is imported"
+        do: "Read upgrade-4x-to-4.7.md from the hop after the project's version to 4.6 → 4.7; read every hop in between."
+        check: "each hop from the source version to 4.7 is read and its changes are applied"
+        needs: [import-project]
+        source: {file: references/upgrade-4x-to-4.7.md, section: 4.0 → 4.1}
+      - id: scan-old-names
+        when: "the hops are read"
+        do: "Run the rg scan for old names and read each hit; the scan lists hits and does not fix them."
+        check: "each hit is fixed or noted as not applicable"
+        needs: [read-hops]
+        source: {file: SKILL.md, section: "Step 3: open in 4.7 and apply the 4.x changes"}
+      - id: convert-tilemaps
+        when: "scenes own TileMap nodes"
+        do: "Run the headless TileMap to TileMapLayer converter on each scene; port TileMap scripts and get_node paths by hand."
+        check: "the script prints CONVERTED for each TileMap and exits 0; no scene skipped for a script"
+        needs: [scan-old-names]
+        optional: true
+        source: {file: references/headless-tools.md, section: TileMap to TileMapLayer}
+      - id: scan-deprecated
+        when: "the hop changes are applied"
+        do: "Run the deprecated-API scan and replace each old name with the 4.7 way."
+        check: "each hit is replaced or listed as accepted"
+        needs: [read-hops]
+        source: {file: references/deprecated-in-4.7.md, section: Scan}
+  - id: verify
+    type: VERIFY
+    goal: "Prove the project parses, resaves and runs on 4.7."
+    entry_conditions: ["the old names are fixed"]
+    exit_conditions: ["parse check, resave, settings save and tests pass"]
+    steps:
+      - id: parse-check
+        when: "the changes are applied"
+        do: "Run the parse check from godot-build-verify on every script and fix until it passes; never trust the exit code of --check-only."
+        check: "0 scripts fail the parse check"
+        needs: [scan-deprecated]
+        source: {file: SKILL.md, section: "Step 3: open in 4.7 and apply the 4.x changes"}
+      - id: resave-scenes
+        when: "the parse check passes"
+        do: "Run the headless resave script on every scene and resource; commit the resave alone."
+        check: "the script exits 0 and prints RESAVED for each file"
+        needs: [parse-check]
+        source: {file: references/headless-tools.md, section: Resave every scene and resource}
+      - id: save-project-settings
+        when: "the resave is committed"
+        do: "Call ProjectSettings.save() from a headless script so config/features says 4.7."
+        check: "project.godot config/features lists 4.7"
+        needs: [resave-scenes]
+        source: {file: SKILL.md, section: "Step 3: open in 4.7 and apply the 4.x changes"}
+      - id: run-tests
+        when: "the settings are saved"
+        do: "Run the tests and a smoke run of the main scene; run dotnet build for a C# project."
+        check: "the tests exit 0 and the main scene starts"
+        needs: [save-project-settings]
+        source: {file: SKILL.md, section: "Step 3: open in 4.7 and apply the 4.x changes"}
+  - id: escalate
+    type: RECOVER
+    goal: "Hand off what a headless worker cannot do."
+    entry_conditions: ["the project needs a mesh upgrade, a visual check or is older than 3.0"]
+    exit_conditions: ["each item is sent as 1 QUESTION: or BLOCKED: line"]
+    steps:
+      - id: send-human-steps
+        when: "the project comes from 4.0 or 4.1, or glow, fog, decals, shaders or 2D lines changed"
+        do: "Send 1 QUESTION: or BLOCKED: line for the mesh format upgrade; list the scenes that need a human look."
+        check: "each human step is named in a line to the orchestrator or in DONE:"
+        needs: [detect-version]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Things a headless worker cannot do}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the migration."
+    entry_conditions: ["the verify scene passed"]
+    exit_conditions: ["the DONE: line holds all 6 items"]
+    steps:
+      - id: report-migration
+        when: "the tests pass"
+        do: "Write DONE: with the source version, config/features now, the parse check result, the tests run, the scenes resaved and the human checks still open."
+        check: "the DONE: line names all 6 items"
+        needs: [run-tests]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: DONE}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names the resave and the TileMap converter but not the BLOCKED branches for a pre-3.0 project, a project saved by a newer engine, or an open editor."
+    target: detect-version
+  - code: untriggered_step
+    severity: low
+    detail: "The deprecated-API scan in deprecated-in-4.7.md is called 'always, as the last scan', but the SKILL.md Step 3 list does not name it as a numbered step."
+    target: scan-deprecated
+  - code: other
+    severity: low
+    detail: "The TileMap to TileMapLayer converter is in headless-tools.md only; SKILL.md Step 3 lists no step to run it and only the scan regex hints at TileMap."
+    target: convert-tilemaps
+  - code: other
+    severity: low
+    detail: "Step 3.6 gives no check command to prove config/features says 4.7 after ProjectSettings.save()."
+    target: save-project-settings
+  - code: other
+    severity: low
+    detail: "The Rules section says C# projects must run dotnet build, but no Step lists that run."
+    target: run-tests
