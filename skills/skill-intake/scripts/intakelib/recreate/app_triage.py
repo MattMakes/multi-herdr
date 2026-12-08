@@ -106,10 +106,6 @@ def valid(path: Path, data: dict, name: str, part: str | None = None) -> dict:
     return data
 
 
-def write_valid(path: Path, data: dict, name: str, part: str | None = None) -> None:
-    task.write_json(path, valid(path, data, name, part))
-
-
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -657,13 +653,13 @@ def _check_runnable(t: task.Task) -> None:
         raise TriageError(f"task {t.id} is in phase {t.manifest.get('phase')!r}: acquisition did not complete")
 
 
-def _sweep(c: Path, inventory: dict) -> dict:
-    q = c / "quarantine" / "src"
+def _sweep(t: task.Task, inventory: dict) -> dict:
+    q = t.c / "quarantine" / "src"
     if not q.is_dir():
-        raise TriageError(f"no quarantine/src in {c}: {ACQUIRE_HINT}")
+        raise TriageError(f"no quarantine/src in {t.c}: {ACQUIRE_HINT}")
     integrity = verify_quarantine(q, _list_of(inventory, "files"))
     scan = scan_app_tree(q)
-    write_valid(c / DETAIL, scan, "app-triage", "scan")
+    authority.record(t, t.c / DETAIL, valid(t.c / DETAIL, scan, "app-triage", "scan"))
     return _security(scan, integrity, NORMAL)
 
 
@@ -684,7 +680,7 @@ def _coverage(inventory: dict, caps: dict, unscanned: list[str]) -> dict:
 
 
 def _assessment(t: task.Task, inventory: dict, caps: dict) -> dict:
-    security = _sweep(t.c, inventory)
+    security = _sweep(t, inventory)
     audit = app_audit.read(t.c, security["findings"])
     reasons = _reasons(security) + app_audit.reasons(audit)
     return {"status": ABORT if reasons else AWAITING, "reasons": reasons, "security": security, "audit": audit,

@@ -258,6 +258,31 @@ class TestApplicationTriage(TriageGate1Case):
                 self.assertEqual(json.loads((c / "task.json").read_text())["gate1"], "abort")
                 self.assertNotEqual(self.decide(c, self.approval()).returncode, 0)
 
+    def test_the_scan_detail_is_a_trusted_file(self) -> None:
+        from intakelib.recreate import authority, state
+
+        c, _ = self.ready()
+        t = state.load(str(c))
+        detail = c / "sweep" / "app-triage.json"
+        self.assertEqual(json.loads(authority.check(t, detail)), read(detail))
+        detail.write_text(json.dumps({**read(detail), "findings": []}), encoding="utf-8")
+        with self.assertRaises(authority.AuthorityRefused):
+            authority.check(t, detail)
+
+    def test_a_changed_scan_detail_is_a_task_incident(self) -> None:
+        from intakelib import domain
+        from intakelib.recreate import app_domain, state
+
+        c, _ = self.ready()
+        t = state.load(str(c))
+        detail = c / "sweep" / "app-triage.json"
+        detail.write_text(json.dumps({**read(detail), "findings": []}), encoding="utf-8")
+        auditor = {"id": "auditor-1", "role": "auditor", "unit": None, "run_id": None,
+                   "status_file": str(c / "status" / "auditor-1.json")}
+        found = app_domain.check(t, auditor, [], domain.take(t), domain.take(t))
+        self.assertEqual(len(found), 1)
+        self.assertIn("C/sweep/app-triage.json", found[0]["notes"])
+
     def test_invisible_characters_are_flagged_without_abort(self) -> None:
         c = self.make_task({"docs/readme.md": f"Welcome{ZWSP} to the app.\n"})
         self.triage(c, 0)
