@@ -1,0 +1,212 @@
+schema_version: 1
+skill: godot-inventory-system
+source_digest: "sha256:d4d21b23f06cada0978ef6a945ab344635278a09ae9a3ddefca33a714af6ae9b"
+kind: reference
+intent: >-
+  Reference for inventory systems in Godot 4.3+: the three core decisions
+  (Resource items, RefCounted slots, leftover-int add_item), the slot array
+  with stacking and one inventory_changed per operation, equipment slots,
+  drag-and-drop UI binding and save/load by item id. Deep branches in
+  references/ cover shaped-item grid inventories (footprints, rotation,
+  first-fit), weight limits, seeded weighted loot tables, atomic crafting,
+  world pickups that keep the leftover, per-instance item state such as
+  durability, and consumable items.
+triggers:
+  - phrase: "inventory system with items, slots and stacking"
+    when: "the task builds or fixes an inventory for a Godot game"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Resource-based item data and UI binding"
+    when: "the task defines ItemData resources or binds an inventory to a UI"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose item identity, slot container and add_item return"
+    when: "the inventory design decisions are not made yet"
+    depth: 1
+    source: {file: SKILL.md, section: 2. The Decisions That Matter}
+  - phrase: "inventory_changed fires too often or the bag reports full too early"
+    when: "stacking or signal emission behaves wrongly"
+    depth: 1
+    source: {file: SKILL.md, section: Non-obvious specifics}
+  - phrase: "equipment slots and stat bonuses"
+    when: "the game needs head, chest or weapon slots with summed stats"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Equipment Extension}
+  - phrase: "drag and drop between inventory slots"
+    when: "the UI needs slot widgets with drag, drop or hover preview"
+    depth: 1
+    source: {file: SKILL.md, section: 4. UI Binding}
+  - phrase: "save and load an inventory"
+    when: "the inventory must persist across sessions"
+    depth: 1
+    source: {file: SKILL.md, section: 5. Serialization}
+  - phrase: "shaped items on a grid with rotation"
+    when: "items cover several cells like Diablo or Resident Evil"
+    depth: 2
+    source: {file: references/grid-inventory.md, section: Decisions}
+  - phrase: "first-fit auto placement on a grid"
+    when: "a grid inventory must find the first free spot and try every rotation"
+    depth: 2
+    source: {file: references/grid-inventory.md, section: The grid}
+  - phrase: "weight limit on a bag"
+    when: "carrying capacity must cap what add_item accepts"
+    depth: 2
+    source: {file: references/weight-loot-crafting.md, section: Weight limits}
+  - phrase: "seeded weighted loot table"
+    when: "drops must be weighted and reproducible from an rng seed"
+    depth: 2
+    source: {file: references/weight-loot-crafting.md, section: Loot tables}
+  - phrase: "crafting recipe that must not half-spend ingredients"
+    when: "a craft consumes ingredients and adds a result atomically"
+    depth: 2
+    source: {file: references/weight-loot-crafting.md, section: Crafting}
+  - phrase: "world pickup that keeps the leftover"
+    when: "a picked-up item does not fully fit and the rest must stay in the world"
+    depth: 2
+    source: {file: references/weight-loot-crafting.md, section: World pickups}
+  - phrase: "item durability or rolled stats per instance"
+    when: "two copies of one item need different state"
+    depth: 2
+    source: {file: references/weight-loot-crafting.md, section: "Per-instance item state (durability, rolled stats)"}
+  - phrase: "consumable or usable item such as a potion"
+    when: "using an item must apply an effect and consume one from the stack"
+    depth: 2
+    source: {file: references/weight-loot-crafting.md, section: Consumables}
+skill_links:
+  - type: composes_with
+    target: godot-resource-pattern
+    reason: "ItemData is a custom Resource data container that godot-resource-pattern owns."
+  - type: composes_with
+    target: godot-save-load
+    class: gating
+    when: ["the inventory must persist"]
+    reason: "godot-save-load owns the save file; this skill owns the id plus quantity payload."
+  - type: composes_with
+    target: godot-event-bus
+    reason: "inventory change notifications can travel over the event bus that godot-event-bus owns."
+  - type: composes_with
+    target: godot-hud-system
+    reason: "godot-hud-system owns HUD display of the inventory UI."
+  - type: similar_to
+    target: godot-popochiu
+    reason: "godot-popochiu gives the adventure-game inventory; this skill is the generic slot and grid inventory."
+  - type: composes_with
+    target: godot-save-security
+    when: ["the saved inventory comes from an untrusted file"]
+    reason: "loading item ids from a save file needs the validation rules that godot-save-security owns."
+topics:
+  - id: architecture
+    title: "Architecture overview"
+    triggers: ["inventory layers", "UI, Inventory and ItemData"]
+    summary: "Three layers: a UI of slot widgets, an Inventory node with slots and signals, and Resource data for ItemData and InventorySlot."
+    source: {file: SKILL.md, section: 1. Architecture Overview}
+  - id: core-decisions
+    title: "The decisions that matter"
+    triggers: ["Resource vs Dictionary items", "RefCounted slots", "leftover return"]
+    summary: "Use Resource .tres items, RefCounted slots and an add_item that returns the leftover int; state the choices, and say so first when the game needs a weight bag, grid or infinite list."
+    source: {file: SKILL.md, section: 2. The Decisions That Matter}
+  - id: non-obvious-specifics
+    title: "Stacking and signal specifics"
+    triggers: ["fill existing stacks first", "emit once per operation", "clear item at 0", "GlobalClass"]
+    summary: "Fill existing stacks before empty slots, emit inventory_changed once per operation, clear item to null at quantity 0, set max_stack_size to 1 for unstackable items, and mark C# ItemData GlobalClass."
+    source: {file: SKILL.md, section: Non-obvious specifics}
+  - id: inventory-api
+    title: "Inventory API contract"
+    triggers: ["add_item", "remove_item", "has_item", "get_item_count"]
+    summary: "add_item returns the leftover, remove_item is silent when short, and the three signals fire per mutating operation."
+    source: {file: SKILL.md, section: Inventory API contract}
+  - id: core-classes
+    title: "ItemData, Inventory and InventorySlot code"
+    triggers: ["ItemData resource", "InventorySlot add_to_stack", "Inventory two-pass add"]
+    summary: "GDScript and C# implementations of the item resource, the slot with capped add and clearing remove, and the two-pass Inventory."
+    source: {file: references/core-classes.md, section: Inventory Class}
+  - id: equipment
+    title: "Equipment extension"
+    triggers: ["EquipmentSlotType", "equip and unequip", "get_total_stat"]
+    summary: "Equipment maps a slot-type enum to the equipped ItemData, emits equipment_changed and sums ItemData.stats across equipped items."
+    source: {file: references/equipment.md, section: 5. Equipment Extension}
+  - id: ui-binding
+    title: "UI binding and drag and drop"
+    triggers: ["GridContainer of slot widgets", "_get_drag_data", "_drop_data", "tooltip"]
+    summary: "A GridContainer of slot widgets re-renders on inventory_changed; drag and drop swaps slot contents, then emits once."
+    source: {file: references/ui-binding.md, section: 6. UI Binding}
+  - id: serialization
+    title: "Serialization"
+    triggers: ["ItemRegistry autoload", "version field", "id and quantity"]
+    summary: "Store id plus quantity per slot with a version field; an ItemRegistry autoload resolves ids back to ItemData on load."
+    source: {file: references/serialization.md, section: 7. Serialization}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["inventory review", "inventory done"]
+    summary: "12 checks: stable ItemData id, leftover return, signal-driven UI, null on empty, enum-keyed equipment, id plus quantity saves, ItemRegistry, one emit per drag and unstackable max_stack_size."
+    source: {file: SKILL.md, section: Implementation Checklist}
+  - id: grid-decisions
+    title: "Grid inventory decisions"
+    triggers: ["shape as Vector2i offsets", "cell map dictionary", "rotation turns"]
+    summary: "Shapes are offset arrays, a cell dictionary maps cells to a shared GridEntry, rotation is stored as quarter turns and offsets are normalized to min 0."
+    source: {file: references/grid-inventory.md, section: Decisions}
+  - id: grid-placement
+    title: "Grid placement, move and first fit"
+    triggers: ["can_place", "move with ignore", "first-fit search"]
+    summary: "place returns the entry or null, move may overlap the item's own old cells, and first fit scans row by row over every allowed rotation."
+    source: {file: references/grid-inventory.md, section: The grid}
+  - id: grid-notes
+    title: "Grid inventory notes"
+    triggers: ["drag preview tint", "grid save format", "per-cell Button grid"]
+    summary: "Emit one changed per operation, save id, anchor and turns per entry, and draw the grid as one Control with a TextureRect per entry."
+    source: {file: references/grid-inventory.md, section: Notes}
+  - id: weight-limits
+    title: "Weight limits"
+    triggers: ["weighted bag", "capacity check before add"]
+    summary: "Check capacity before the add and add only what fits, returning the leftover count."
+    source: {file: references/weight-loot-crafting.md, section: Weight limits}
+  - id: loot-tables
+    title: "Seeded weighted loot tables"
+    triggers: ["LootTable roll", "rng seed", "empty chance"]
+    summary: "A table makes several independent weighted rolls with an empty chance and returns item id to count, identical for the same seed."
+    source: {file: references/weight-loot-crafting.md, section: Loot tables}
+  - id: crafting
+    title: "Atomic crafting"
+    triggers: ["CraftingRecipe", "Crafter", "check before consume"]
+    summary: "A crafter checks every ingredient and the result space first, so a failed craft leaves the bag unchanged."
+    source: {file: references/weight-loot-crafting.md, section: Crafting}
+  - id: world-pickups
+    title: "World pickups"
+    triggers: ["ItemPickup", "leftover stays in the world"]
+    summary: "A pickup adds what fits and keeps the leftover quantity, freeing itself only when nothing is left."
+    source: {file: references/weight-loot-crafting.md, section: World pickups}
+  - id: item-instances
+    title: "Per-instance item state"
+    triggers: ["ItemInstance", "durability", "rolled stats"]
+    summary: "Shared ItemData stays read-only, and an ItemInstance carries per-copy state such as durability; instance items use max_stack_size 1."
+    source: {file: references/weight-loot-crafting.md, section: "Per-instance item state (durability, rolled stats)"}
+  - id: consumables
+    title: "Consumable items"
+    triggers: ["UsableItem", "HealItem", "use consumes one"]
+    summary: "A usable item subclass overrides use, returning true on success; the inventory removes one only when use returns true and consumed_on_use is set."
+    source: {file: references/weight-loot-crafting.md, section: Consumables}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "SKILL.md section 5 says to key the saved dictionary by item resource path, but the checklist says serialization stores id plus quantity only and never resource paths."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "Section numbers disagree: SKILL.md uses 3, 4 and 5 for equipment, UI binding and serialization, but the reference headings are numbered 5, 6 and 7."
+    target: references/equipment.md
+  - code: other
+    severity: low
+    detail: "The checklist names ItemRegistry and equipment SlotType, but SKILL.md has no section on ItemRegistry; it appears only in references/serialization.md."
+    target: references/serialization.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The SKILL.md body sections 1-5 do not mention weight limits, loot, crafting, pickups, item instances or consumables; only the last Fleet additions list points to them."
+    target: references/weight-loot-crafting.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The grid inventory reference is listed only under Fleet additions, while section 2 says a grid skeleton is needed without linking to it."
+    target: references/grid-inventory.md
+  - code: missing_verify
+    severity: low
+    detail: "The skill has no step that runs or tests the inventory; only a static checklist exists, and the loot, crafting and grid references give no test to run."
+    target: SKILL.md
