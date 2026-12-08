@@ -91,259 +91,396 @@ function parseArgs(argv) {
 
 class UsageError extends Error {}
 
-export function main(argv) {
-  let a;
-  try {
-    a = parseArgs(argv);
-  } catch (e) {
-    if (!(e instanceof UsageError)) throw e;
-    err(`${USAGE}\nddd decompose worksheet: error: ${e.message}`);
-    return 2;
-  }
-  if (a.help) {
-    process.stdout.write(HELP);
-    return 0;
-  }
-  const ddd = path.resolve(a.dir);
+function attempt(run, onError) { try { return run(); } catch (e) { return onError(e); } }
 
-  const dpath = path.join(ddd, "02-discover", "discover.json");
-  if (!fs.existsSync(dpath)) {
-    err(`error: ${dpath} not found — run ddd-discover first (or bootstrap per modes.md §0)`);
-    return 2;
-  }
-  let d;
-  try {
-    d = load(dpath);
-  } catch (e) {
-    err(`error: invalid JSON in ${dpath}: ${e.message}`);
-    return 2;
-  }
-  const upath = path.join(ddd, "01-understand", "understand.json");
-  const u = fs.existsSync(upath) ? load(upath) : {};
-  const mpath = path.join(ddd, "manifest.json");
-  const m = fs.existsSync(mpath) ? load(mpath) : {};
+function fail(text) {
+  err(text);
+  return { rc: 2 };
+}
 
-  const events = byId(get(d, "events"));
-  const commands = byId(get(d, "commands"));
-  const phases = sorted(list(get(d, "phases", [])), (p) => get(p, "order", 0));
-  const pivotal = new Set(list(get(d, "pivotal_events", [])));
-  const actors = byId(get(d, "actors"));
-  const externals = byId(get(d, "external_systems"));
-  const scale = or(get(m, "scale_target"), or(get(u, "scale_target"), {}));
-  const [floor, aimLo, aimHi, label] = scaleBand(scale);
+const rethrow = (e) => { throw e; };
+const usageFailure = (e) => (e instanceof UsageError ? fail(`${USAGE}\nddd decompose worksheet: error: ${e.message}`) : rethrow(e));
+const parseCli = (argv) => attempt(() => ({ args: parseArgs(argv) }), usageFailure);
 
-  const eventActor = (e) => {
-    if (truthy(get(e, "actor"))) return e.actor;
-    const c = commands.get(get(e, "triggered_by"));
-    return get(c || {}, "actor");
+function readDiscover(dpath) {
+  return fs.existsSync(dpath)
+    ? attempt(() => ({ value: load(dpath) }), (e) => fail(`error: invalid JSON in ${dpath}: ${e.message}`))
+    : fail(`error: ${dpath} not found — run ddd-discover first (or bootstrap per modes.md §0)`);
+}
+
+const loadIfPresent = (file) => (fs.existsSync(file) ? load(file) : {});
+
+function stormOf(d) {
+  return {
+    events: byId(get(d, "events")),
+    commands: byId(get(d, "commands")),
+    actors: byId(get(d, "actors")),
+    externals: byId(get(d, "external_systems")),
   };
-  const eventPhase = (eid) => get(events.get(eid) || {}, "phase");
+}
 
-  const result = {
-    ddd_dir: ddd,
-    project: or(get(m, "project"), get(or(get(u, "system"), {}), "name")),
-    mode: get(m, "mode"),
-    depth: get(m, "depth"),
+function modelOf(ddd, d) {
+  const u = loadIfPresent(path.join(ddd, "01-understand", "understand.json"));
+  const m = loadIfPresent(path.join(ddd, "manifest.json"));
+  return { ddd, d, u, m, ...stormOf(d) };
+}
+
+const notNull = (x) => x !== null;
+const linesIf = (cond, lines) => (cond ? lines : []);
+const bySequence = (e) => get(e, "sequence", 0);
+const triggerOf = (w, e) => w.commands.get(get(e, "triggered_by")) || {};
+const eventActor = (w, e) => (truthy(get(e, "actor")) ? e.actor : get(triggerOf(w, e), "actor"));
+const eventPhase = (w, eid) => get(w.events.get(eid) || {}, "phase");
+const eventsOf = (w) => [...w.events.values()];
+
+function headOf(w) {
+  const scale = or(get(w.m, "scale_target"), or(get(w.u, "scale_target"), {}));
+  const [floor, aimLo, aimHi, label] = scaleBand(scale);
+  return {
+    ddd_dir: w.ddd,
+    project: or(get(w.m, "project"), get(or(get(w.u, "system"), {}), "name")),
+    mode: get(w.m, "mode"),
+    depth: get(w.m, "depth"),
     scale_target: scale,
     context_band: { floor, aim_min: aimLo, aim_max: aimHi, basis: label },
   };
+}
 
-  result.upstream_notes = [];
-  for (const [step, art] of [["understand", u], ["discover", d]]) {
-    for (const n of list(or(get(art, "notes_for_downstream", []), []))) {
-      if (list(or(get(n, "for"), [])).includes("decompose")) {
-        result.upstream_notes.push({ from: step, id: get(n, "id"), kind: get(n, "kind", "other"), text: get(n, "text") });
-      }
-    }
-  }
+const isForDecompose = (n) => list(or(get(n, "for"), [])).includes("decompose");
+const noteRow = (step) => (n) => ({ from: step, id: get(n, "id"), kind: get(n, "kind", "other"), text: get(n, "text") });
+const notesOf = (step, art) => list(or(get(art, "notes_for_downstream", []), [])).filter(isForDecompose).map(noteRow(step));
+const upstreamNotes = (w) => [...notesOf("understand", w.u), ...notesOf("discover", w.d)];
 
-  const timeline = [];
+function eventRow(w, pivotal, e) {
+  return { id: e.id, sequence: get(e, "sequence"), actor: eventActor(w, e), triggered_by: get(e, "triggered_by"), pivotal: pivotal.has(e.id) };
+}
+
+function phaseRow(w, pivotal, p) {
+  const evs = sorted(eventsOf(w).filter((e) => get(e, "phase") === get(p, "id")), bySequence);
+  return { phase: get(p, "id"), name: get(p, "name"), events: evs.map((e) => eventRow(w, pivotal, e)) };
+}
+
+function timelineOf(w) {
+  const phases = sorted(list(get(w.d, "phases", [])), (p) => get(p, "order", 0));
+  const pivotal = new Set(list(get(w.d, "pivotal_events", [])));
   const phaseIds = new Set(phases.map((p) => get(p, "id")));
-  for (const p of phases) {
-    const evs = sorted([...events.values()].filter((e) => get(e, "phase") === get(p, "id")), (e) => get(e, "sequence", 0));
-    timeline.push({
-      phase: get(p, "id"),
-      name: get(p, "name"),
-      events: evs.map((e) => ({ id: e.id, sequence: get(e, "sequence"), actor: eventActor(e), triggered_by: get(e, "triggered_by"), pivotal: pivotal.has(e.id) })),
-    });
-  }
-  const orphanPhase = [...events.values()].filter((e) => !phaseIds.has(get(e, "phase"))).map((e) => e.id);
-  result.timeline = timeline;
-  result.events_without_known_phase = orphanPhase;
-
-  const lanes = {};
-  const lane = (k) => (lanes[k] ??= { events: [], commands: [] });
-  for (const e of sorted([...events.values()], (e) => get(e, "sequence", 0))) lane(or(eventActor(e), "(none)")).events.push(e.id);
-  for (const c of commands.values()) lane(or(get(c, "actor"), "(none)")).commands.push(c.id);
-  result.swimlanes = lanes;
-
-  const aggs = list(get(d, "aggregate_candidates", []));
-  const coveredC = new Set(aggs.flatMap((ag) => list(get(ag, "handles", []))));
-  const coveredE = new Set(aggs.flatMap((ag) => list(get(ag, "emits", []))));
-  result.aggregate_candidates = aggs.map((ag) => ({ id: get(ag, "id"), handles: get(ag, "handles", []), emits: get(ag, "emits", []) }));
-  result.not_in_any_aggregate = {
-    events: [...events.keys()].filter((e) => !coveredE.has(e)),
-    commands: [...commands.keys()].filter((c) => !coveredC.has(c)),
+  return {
+    timeline: phases.map((p) => phaseRow(w, pivotal, p)),
+    events_without_known_phase: eventsOf(w).filter((e) => !phaseIds.has(get(e, "phase"))).map((e) => e.id),
   };
+}
 
-  const pols = [];
-  for (const p of list(get(d, "policies", []))) {
-    const w = get(p, "when");
-    const wPhase = eventPhase(w);
-    const wActor = events.has(w) ? eventActor(events.get(w)) : null;
-    const thens = [];
-    const crosses = [];
-    for (const cid of list(get(p, "then", []))) {
-      const c = or(commands.get(cid), {});
-      const produced = get(c, "produces", []);
-      const known = list(produced).filter((x) => events.has(x));
-      const tPhases = sorted(new Set(known.map(eventPhase).filter((x) => x !== null)));
-      const tActors = sorted(new Set(known.map((x) => eventActor(events.get(x))).filter((x) => x !== null)));
-      thens.push({ command: cid, produces: produced, phases: tPhases, actors: tActors });
-      if (tPhases.length && truthy(wPhase) && tPhases.some((tp) => tp !== wPhase)) crosses.push("phase");
-      if (tActors.length && truthy(wActor) && tActors.some((ta) => ta !== wActor)) crosses.push("actor");
-    }
-    pols.push({
-      id: get(p, "id"), kind: get(p, "kind"), when: w, when_phase: wPhase, when_actor: wActor,
-      then: thens, crosses: sorted(new Set(crosses)),
-      hint: crosses.length
-        ? "relationship candidate: owner of the 'when' event is UPSTREAM of the owner of the 'then' command"
-        : "no phase/actor change — check against your contexts (it can still cross a context boundary)",
-    });
-  }
-  result.policies = pols;
+const laneOf = (lanes, k) => (lanes[k] ??= { events: [], commands: [] });
 
-  result.commands_without_actor = [...commands.values()].filter((c) => !truthy(get(c, "actor"))).map((c) => ({
-    id: c.id, produces: get(c, "produces", []),
-    hint: "policy-driven (actor null): own it in the context that owns its produced event(s)",
-  }));
+function pushToLane(lanes, k, kind, id) {
+  laneOf(lanes, or(k, "(none)"))[kind].push(id);
+  return lanes;
+}
 
-  const namesOf = (x) => {
-    const s = new Set([pyStr(or(get(x, "id"), "")).toLowerCase(), pyStr(or(get(x, "name"), "")).toLowerCase()]);
-    s.delete("");
-    return s;
+const addEventLanes = (w, lanes) => sorted(eventsOf(w), bySequence).reduce((acc, e) => pushToLane(acc, eventActor(w, e), "events", e.id), lanes);
+const addCommandLanes = (w, lanes) => [...w.commands.values()].reduce((acc, c) => pushToLane(acc, get(c, "actor"), "commands", c.id), lanes);
+const swimlanesOf = (w) => addCommandLanes(w, addEventLanes(w, {}));
+
+const aggregatesIn = (w) => list(get(w.d, "aggregate_candidates", []));
+const coveredBy = (aggs, key) => new Set(aggs.flatMap((ag) => list(get(ag, key, []))));
+const uncovered = (ids, covered) => [...ids].filter((x) => !covered.has(x));
+const aggregateRow = (ag) => ({ id: get(ag, "id"), handles: get(ag, "handles", []), emits: get(ag, "emits", []) });
+
+function aggregatesOf(w) {
+  const aggs = aggregatesIn(w);
+  return {
+    aggregate_candidates: aggs.map(aggregateRow),
+    not_in_any_aggregate: {
+      events: uncovered(w.events.keys(), coveredBy(aggs, "emits")),
+      commands: uncovered(w.commands.keys(), coveredBy(aggs, "handles")),
+    },
   };
-  const termsNaming = (x) => {
-    const keys = [...namesOf(x)];
-    return list(get(d, "glossary", [])).filter((g) => {
-      if (get(g, "context") === get(x, "id")) return true;
-      const text = `${pyStr(get(g, "term", ""))} ${pyStr(get(g, "definition", ""))}`.toLowerCase();
-      return keys.some((k) => new RegExp(`\\b${escapeRe(k)}\\b`).test(text));
-    }).map((g) => get(g, "term"));
+}
+
+function thenRow(w, cid) {
+  const produced = get(or(w.commands.get(cid), {}), "produces", []);
+  const known = list(produced).filter((x) => w.events.has(x));
+  return {
+    command: cid,
+    produces: produced,
+    phases: sorted(new Set(known.map((x) => eventPhase(w, x)).filter(notNull))),
+    actors: sorted(new Set(known.map((x) => eventActor(w, w.events.get(x))).filter(notNull))),
   };
+}
 
-  const ext = [];
-  for (const x of externals.values()) {
-    const evs = [...events.values()].filter((e) => eventActor(e) === x.id).map((e) => e.id);
-    const cmds = [...commands.values()].filter((c) => get(c, "actor") === x.id).map((c) => c.id);
-    const terms = termsNaming(x);
-    let hint;
-    if (x.id === "clock") {
-      hint = "time trigger, not a system to wrap — own each command where its produced event lives (the scheduler is infrastructure)";
-    } else if (!evs.length && !cmds.length && !terms.length) {
-      hint = "no evidence on the storm — an adapter inside the context that calls it, not a context of its own (record it in that context's `wraps`)";
-    } else {
-      hint = `evidence: acts on ${evs.length} event(s) / ${cmds.length} command(s)` + (terms.length ? `, named by terms ${pyRepr(terms)}` : ", no distinct terms")
-        + " — a wrapper context only if these carry their own language or a distinct actor drives them; otherwise an adapter inside the context that owns them (record `wraps` there)";
-    }
-    ext.push({ id: x.id, name: get(x, "name"), events_acted: evs, commands_acted: cmds, terms, hint });
-  }
-  result.external_systems = ext;
+const differs = (values, anchor) => values.length > 0 && truthy(anchor) && values.some((v) => v !== anchor);
+const crossingsOf = (t, anchor) => [...linesIf(differs(t.phases, anchor.phase), ["phase"]), ...linesIf(differs(t.actors, anchor.actor), ["actor"])];
 
-  const existingHint = (s) => {
-    const will = get(s, "will");
-    const name = pyStr(or(get(s, "name"), "")).toLowerCase();
-    const match = ext.find((x) => truthy(name) && namesOf(x).has(name)) ?? null;
-    const acts = Boolean(match && (match.events_acted.length || match.commands_acted.length));
-    if (will === "ignore") return "not on the map";
-    if (will === "replace") {
-      return acts
-        ? `being replaced but acts on the storm as '${pyStr(match.id)}' — a big-ball-of-mud context only while other contexts must integrate with it live; imported once and retired → not on the map`
-        : "being replaced; no evidence it acts on the storm — import once and retire: not on the map (log an assumption)";
-    }
-    if (will === "integrate") {
-      return match ? `see external '${pyStr(match.id)}' above — same evidence rule` : "not on the storm — no evidence; an adapter inside the context that uses it unless it has its own language or actor";
-    }
-    return "";
+const CROSSING_HINT = "relationship candidate: owner of the 'when' event is UPSTREAM of the owner of the 'then' command";
+const LOCAL_HINT = "no phase/actor change — check against your contexts (it can still cross a context boundary)";
+
+function anchorOf(w, when) {
+  return { phase: eventPhase(w, when), actor: w.events.has(when) ? eventActor(w, w.events.get(when)) : null };
+}
+
+function policyRow(w, p) {
+  const when = get(p, "when");
+  const anchor = anchorOf(w, when);
+  const thens = list(get(p, "then", [])).map((cid) => thenRow(w, cid));
+  const crosses = thens.flatMap((t) => crossingsOf(t, anchor));
+  return {
+    id: get(p, "id"), kind: get(p, "kind"), when, when_phase: anchor.phase, when_actor: anchor.actor,
+    then: thens, crosses: sorted(new Set(crosses)),
+    hint: crosses.length ? CROSSING_HINT : LOCAL_HINT,
   };
-  result.existing_systems = list(get(u, "existing_systems", [])).map((s) => ({ name: get(s, "name"), role: get(s, "role"), will: get(s, "will"), hint: existingHint(s) }));
+}
 
-  result.capabilities = list(get(u, "capabilities", [])).map((c) => ({ id: get(c, "id"), name: get(c, "name"), evolution: get(c, "evolution"), description: get(c, "description") }));
-  result.regulatory_constraints = list(get(u, "constraints", [])).filter((c) => get(c, "kind") === "regulatory");
+const policiesOf = (w) => list(get(w.d, "policies", [])).map((p) => policyRow(w, p));
 
-  result.glossary_seeds = list(get(d, "glossary", [])).map((g) => ({ term: get(g, "term"), definition: get(g, "definition"), avoid: get(g, "avoid", []), context: get(g, "context") }));
-  result.hotspots = list(get(d, "hotspots", [])).map((h) => ({
-    id: get(h, "id"), kind: get(h, "kind"), near: get(h, "near"), near_phase: eventPhase(get(h, "near")), text: get(h, "text"),
-    hint: get(h, "kind") === "conflict" ? "possible language clash — a boundary?" : "",
-  }));
-  result.read_models = list(get(d, "read_models", [])).map((r) => ({ id: get(r, "id"), informs: get(r, "informs"), used_by: get(r, "used_by") }));
+const commandRow = (c) => ({
+  id: c.id, produces: get(c, "produces", []),
+  hint: "policy-driven (actor null): own it in the context that owns its produced event(s)",
+});
 
-  result.coverage_checklist = { events: sorted(events.keys()), commands: sorted(commands.keys()), aggregates: sorted(byId(aggs).keys()) };
+const commandsWithoutActor = (w) => [...w.commands.values()].filter((c) => !truthy(get(c, "actor"))).map(commandRow);
 
-  if (a.json) {
-    out(pyDumps(result, { indent: 2 }));
-    return 0;
-  }
+const lowerOf = (x, key) => pyStr(or(get(x, key), "")).toLowerCase();
+const namesOf = (x) => new Set([lowerOf(x, "id"), lowerOf(x, "name")].filter((s) => s !== ""));
+const termText = (g) => `${pyStr(get(g, "term", ""))} ${pyStr(get(g, "definition", ""))}`.toLowerCase();
+const mentions = (text, k) => new RegExp(`\\b${escapeRe(k)}\\b`).test(text);
+const namesTerm = (x, keys) => (g) => get(g, "context") === get(x, "id") || keys.some((k) => mentions(termText(g), k));
+const termsNaming = (w, x) => list(get(w.d, "glossary", [])).filter(namesTerm(x, [...namesOf(x)])).map((g) => get(g, "term"));
 
-  out(`BOUNDARY WORKSHEET — ${pyStr(result.project)}  (${ddd})`);
-  out(`mode=${pyStr(result.mode)} depth=${pyStr(result.depth)} ${label} → aim for ${aimLo}–${aimHi} contexts (never fewer than ${pyStr(floor)})`);
-  out("\n0. UPSTREAM NOTES ADDRESSED TO DECOMPOSE  (read before drafting; a 'language' note is a boundary candidate)");
-  for (const n of result.upstream_notes) out(`  [${n.from} ${pyStr(n.id)}] (${pyStr(n.kind)}) ${pyStr(n.text)}`);
-  if (!result.upstream_notes.length) out("  (none)");
-  out("\n1. TIMELINE BY PHASE  (* = pivotal)");
-  for (const t of timeline) {
-    out(`  [${pyStr(t.phase)}] ${pyStr(t.name)}`);
-    for (const e of t.events) {
-      out(`    ${e.pivotal ? "*" : " "} ${padL(e.sequence, 4)}  ${padR(e.id, 32)} actor=${padR(or(e.actor, "-"), 14)} via=${pyStr(or(e.triggered_by, "-"))}`);
-    }
-  }
-  if (orphanPhase.length) out(`  events with unknown phase: ${pyRepr(orphanPhase)}`);
-  out("\n2. SWIMLANES BY ACTOR");
-  for (const [k, v] of Object.entries(lanes)) {
-    const who = k === "clock" ? "time trigger" : externals.has(k) ? "external system" : (actors.has(k) ? "actor" : "");
-    out(`  ${padR(k, 16)} ${padR(who, 16)} events=${pyRepr(v.events)} commands=${pyRepr(v.commands)}`);
-  }
-  out("\n3. AGGREGATE CANDIDATES  (each lives in exactly one context)");
-  for (const ag of result.aggregate_candidates) out(`  ${padR(ag.id, 20)} handles=${pyRepr(ag.handles)} emits=${pyRepr(ag.emits)}`);
-  const nia = result.not_in_any_aggregate;
-  if (nia.events.length || nia.commands.length) out(`  not in any aggregate: events=${pyRepr(nia.events)} commands=${pyRepr(nia.commands)}`);
-  out("\n4. POLICIES  (a policy whose 'when' event and 'then' command land in different contexts is a RELATIONSHIP, not a reason to merge)");
-  for (const p of pols) {
-    const thens = p.then.map((t) => `${pyStr(t.command)}→${pyRepr(t.produces)} phases=${pyRepr(t.phases)} actors=${pyRepr(t.actors)}`).join(", ");
-    out(`  ${padR(p.id, 20)} ${padR(p.kind, 9)} when ${pyStr(p.when)} (phase=${pyStr(p.when_phase)}, actor=${pyStr(p.when_actor)}) then ${thens}`);
-    out(`      crosses=${p.crosses.length ? pyRepr(p.crosses) : "none"} — ${p.hint}`);
-  }
-  if (result.commands_without_actor.length) {
-    out("\n5. POLICY-DRIVEN COMMANDS (actor null)  (own them where their produced event lives)");
-    for (const c of result.commands_without_actor) out(`  ${padR(c.id, 24)} produces=${pyRepr(c.produces)}`);
-  }
-  out("\n6. EXTERNAL / EXISTING SYSTEMS  (a wrapper context needs evidence — its own language or its own actor; default is an adapter inside the context that uses it)");
-  for (const x of ext) {
-    out(`  external ${padR(x.id, 16)} events=${pyRepr(x.events_acted)} commands=${pyRepr(x.commands_acted)} terms=${pyRepr(x.terms)}`);
-    out(`      → ${x.hint}`);
-  }
-  for (const s of result.existing_systems) {
-    out(`  existing ${padR(s.name, 16)} role=${pyStr(s.role)} will=${pyStr(s.will)}`);
-    out(`      → ${s.hint}`);
-  }
-  out("\n7. CAPABILITIES (understand)  → each usually maps to one subdomain");
-  for (const c of result.capabilities) out(`  ${padR(c.id, 32)} ${padR(or(c.evolution, "-"), 10)} ${pyStr(c.name)}: ${pyStr(or(c.description, ""))}`);
-  if (result.regulatory_constraints.length) {
-    out("  regulatory constraints (isolate the data they name):");
-    for (const c of result.regulatory_constraints) out(`    ${pyStr(get(c, "id"))}: ${pyStr(get(c, "text"))}`);
-  }
-  out("\n8. LANGUAGE  (glossary seeds; 'avoid' lists and conflict hotspots are boundary hints)");
-  for (const g of result.glossary_seeds) out(`  ${padR(g.term, 20)} ${pyStr(g.definition)}  avoid=${pyRepr(g.avoid)}`);
-  for (const h of result.hotspots) {
-    out(`  hotspot ${pyStr(h.id)} [${pyStr(h.kind)}] near ${pyStr(h.near)} (${pyStr(h.near_phase)}): ${pyStr(h.text)} ${h.hint ? "— " + h.hint : ""}`);
-  }
-  for (const r of result.read_models) out(`  read model ${pyStr(r.id)} informs ${pyStr(r.informs)} used by ${pyStr(r.used_by)}`);
-  const cl = result.coverage_checklist;
-  out("\n9. COVERAGE CHECKLIST — assign every id to exactly one bounded context");
-  out(`  events (${cl.events.length}):     ${cl.events.map(pyStr).join(", ")}`);
-  out(`  commands (${cl.commands.length}):   ${cl.commands.map(pyStr).join(", ")}`);
-  out(`  aggregates (${cl.aggregates.length}): ${cl.aggregates.map(pyStr).join(", ")}`);
+const CLOCK_HINT = "time trigger, not a system to wrap — own each command where its produced event lives (the scheduler is infrastructure)";
+const NO_EVIDENCE_HINT = "no evidence on the storm — an adapter inside the context that calls it, not a context of its own (record it in that context's `wraps`)";
+const WRAPPER_RULE = " — a wrapper context only if these carry their own language or a distinct actor drives them; otherwise an adapter inside the context that owns them (record `wraps` there)";
+
+const hasEvidence = (row) => row.events_acted.length + row.commands_acted.length + row.terms.length > 0;
+
+function evidenceHint(row) {
+  const named = row.terms.length ? `, named by terms ${pyRepr(row.terms)}` : ", no distinct terms";
+  return `evidence: acts on ${row.events_acted.length} event(s) / ${row.commands_acted.length} command(s)${named}${WRAPPER_RULE}`;
+}
+
+const externalHint = (row) => (row.id === "clock" ? CLOCK_HINT : hasEvidence(row) ? evidenceHint(row) : NO_EVIDENCE_HINT);
+
+function externalRow(w, x) {
+  const row = {
+    id: x.id,
+    name: get(x, "name"),
+    events_acted: eventsOf(w).filter((e) => eventActor(w, e) === x.id).map((e) => e.id),
+    commands_acted: [...w.commands.values()].filter((c) => get(c, "actor") === x.id).map((c) => c.id),
+    terms: termsNaming(w, x),
+  };
+  return { ...row, hint: externalHint(row) };
+}
+
+function existingMatch(ext, s) {
+  const name = lowerOf(s, "name");
+  return ext.find((x) => truthy(name) && namesOf(x).has(name)) ?? null;
+}
+
+const actsOnStorm = (match) => Boolean(match && (match.events_acted.length || match.commands_acted.length));
+
+function replaceHint(match) {
+  return actsOnStorm(match)
+    ? `being replaced but acts on the storm as '${pyStr(match.id)}' — a big-ball-of-mud context only while other contexts must integrate with it live; imported once and retired → not on the map`
+    : "being replaced; no evidence it acts on the storm — import once and retire: not on the map (log an assumption)";
+}
+
+function integrateHint(match) {
+  return match
+    ? `see external '${pyStr(match.id)}' above — same evidence rule`
+    : "not on the storm — no evidence; an adapter inside the context that uses it unless it has its own language or actor";
+}
+
+const EXISTING_HINTS = new Map([["ignore", () => "not on the map"], ["replace", replaceHint], ["integrate", integrateHint]]);
+const noHint = () => "";
+const existingHint = (ext, s) => (EXISTING_HINTS.get(get(s, "will")) ?? noHint)(existingMatch(ext, s));
+const existingRow = (ext, s) => ({ name: get(s, "name"), role: get(s, "role"), will: get(s, "will"), hint: existingHint(ext, s) });
+
+function systemsOf(w) {
+  const ext = [...w.externals.values()].map((x) => externalRow(w, x));
+  return { external_systems: ext, existing_systems: list(get(w.u, "existing_systems", [])).map((s) => existingRow(ext, s)) };
+}
+
+const capabilityRow = (c) => ({ id: get(c, "id"), name: get(c, "name"), evolution: get(c, "evolution"), description: get(c, "description") });
+
+function understandOf(w) {
+  return {
+    capabilities: list(get(w.u, "capabilities", [])).map(capabilityRow),
+    regulatory_constraints: list(get(w.u, "constraints", [])).filter((c) => get(c, "kind") === "regulatory"),
+  };
+}
+
+const seedRow = (g) => ({ term: get(g, "term"), definition: get(g, "definition"), avoid: get(g, "avoid", []), context: get(g, "context") });
+const hotspotHint = (h) => (get(h, "kind") === "conflict" ? "possible language clash — a boundary?" : "");
+
+function hotspotRow(w, h) {
+  return { id: get(h, "id"), kind: get(h, "kind"), near: get(h, "near"), near_phase: eventPhase(w, get(h, "near")), text: get(h, "text"), hint: hotspotHint(h) };
+}
+
+const readModelRow = (r) => ({ id: get(r, "id"), informs: get(r, "informs"), used_by: get(r, "used_by") });
+
+function languageOf(w) {
+  return {
+    glossary_seeds: list(get(w.d, "glossary", [])).map(seedRow),
+    hotspots: list(get(w.d, "hotspots", [])).map((h) => hotspotRow(w, h)),
+    read_models: list(get(w.d, "read_models", [])).map(readModelRow),
+  };
+}
+
+function coverageOf(w) {
+  return { events: sorted(w.events.keys()), commands: sorted(w.commands.keys()), aggregates: sorted(byId(aggregatesIn(w)).keys()) };
+}
+
+function storyOf(w) {
+  return {
+    ...headOf(w),
+    upstream_notes: upstreamNotes(w),
+    ...timelineOf(w),
+    swimlanes: swimlanesOf(w),
+    ...aggregatesOf(w),
+    policies: policiesOf(w),
+  };
+}
+
+function resultOf(w) {
+  return {
+    ...storyOf(w),
+    commands_without_actor: commandsWithoutActor(w),
+    ...systemsOf(w),
+    ...understandOf(w),
+    ...languageOf(w),
+    coverage_checklist: coverageOf(w),
+  };
+}
+
+function introLines(r) {
+  const band = r.context_band;
+  return [
+    `BOUNDARY WORKSHEET — ${pyStr(r.project)}  (${r.ddd_dir})`,
+    `mode=${pyStr(r.mode)} depth=${pyStr(r.depth)} ${band.basis} → aim for ${band.aim_min}–${band.aim_max} contexts (never fewer than ${pyStr(band.floor)})`,
+  ];
+}
+
+const noteLine = (n) => `  [${n.from} ${pyStr(n.id)}] (${pyStr(n.kind)}) ${pyStr(n.text)}`;
+
+function notesLines(r) {
+  const rows = r.upstream_notes.map(noteLine);
+  return ["\n0. UPSTREAM NOTES ADDRESSED TO DECOMPOSE  (read before drafting; a 'language' note is a boundary candidate)", ...rows, ...linesIf(!rows.length, ["  (none)"])];
+}
+
+const eventLine = (e) => `    ${e.pivotal ? "*" : " "} ${padL(e.sequence, 4)}  ${padR(e.id, 32)} actor=${padR(or(e.actor, "-"), 14)} via=${pyStr(or(e.triggered_by, "-"))}`;
+const phaseLines = (t) => [`  [${pyStr(t.phase)}] ${pyStr(t.name)}`, ...t.events.map(eventLine)];
+
+function timelineLines(r) {
+  const orphans = r.events_without_known_phase;
+  return ["\n1. TIMELINE BY PHASE  (* = pivotal)", ...r.timeline.flatMap(phaseLines), ...linesIf(orphans.length, [`  events with unknown phase: ${pyRepr(orphans)}`])];
+}
+
+function laneRole(w, k) {
+  const roles = [[k === "clock", "time trigger"], [w.externals.has(k), "external system"], [w.actors.has(k), "actor"], [true, ""]];
+  return roles.find(([hit]) => hit)[1];
+}
+
+const laneLine = (w, [k, v]) => `  ${padR(k, 16)} ${padR(laneRole(w, k), 16)} events=${pyRepr(v.events)} commands=${pyRepr(v.commands)}`;
+const laneLines = (w, r) => ["\n2. SWIMLANES BY ACTOR", ...Object.entries(r.swimlanes).map((entry) => laneLine(w, entry))];
+const aggregateLine = (ag) => `  ${padR(ag.id, 20)} handles=${pyRepr(ag.handles)} emits=${pyRepr(ag.emits)}`;
+
+function aggregateLines(r) {
+  const nia = r.not_in_any_aggregate;
+  return [
+    "\n3. AGGREGATE CANDIDATES  (each lives in exactly one context)",
+    ...r.aggregate_candidates.map(aggregateLine),
+    ...linesIf(nia.events.length || nia.commands.length, [`  not in any aggregate: events=${pyRepr(nia.events)} commands=${pyRepr(nia.commands)}`]),
+  ];
+}
+
+const thenText = (t) => `${pyStr(t.command)}→${pyRepr(t.produces)} phases=${pyRepr(t.phases)} actors=${pyRepr(t.actors)}`;
+
+function policyLines(p) {
+  return [
+    `  ${padR(p.id, 20)} ${padR(p.kind, 9)} when ${pyStr(p.when)} (phase=${pyStr(p.when_phase)}, actor=${pyStr(p.when_actor)}) then ${p.then.map(thenText).join(", ")}`,
+    `      crosses=${p.crosses.length ? pyRepr(p.crosses) : "none"} — ${p.hint}`,
+  ];
+}
+
+const policySection = (r) => ["\n4. POLICIES  (a policy whose 'when' event and 'then' command land in different contexts is a RELATIONSHIP, not a reason to merge)", ...r.policies.flatMap(policyLines)];
+
+function commandLines(r) {
+  const rows = r.commands_without_actor;
+  return linesIf(rows.length, ["\n5. POLICY-DRIVEN COMMANDS (actor null)  (own them where their produced event lives)", ...rows.map((c) => `  ${padR(c.id, 24)} produces=${pyRepr(c.produces)}`)]);
+}
+
+const externalLines = (x) => [`  external ${padR(x.id, 16)} events=${pyRepr(x.events_acted)} commands=${pyRepr(x.commands_acted)} terms=${pyRepr(x.terms)}`, `      → ${x.hint}`];
+const existingLines = (s) => [`  existing ${padR(s.name, 16)} role=${pyStr(s.role)} will=${pyStr(s.will)}`, `      → ${s.hint}`];
+
+function systemLines(r) {
+  return [
+    "\n6. EXTERNAL / EXISTING SYSTEMS  (a wrapper context needs evidence — its own language or its own actor; default is an adapter inside the context that uses it)",
+    ...r.external_systems.flatMap(externalLines),
+    ...r.existing_systems.flatMap(existingLines),
+  ];
+}
+
+const capabilityLine = (c) => `  ${padR(c.id, 32)} ${padR(or(c.evolution, "-"), 10)} ${pyStr(c.name)}: ${pyStr(or(c.description, ""))}`;
+const regulatoryLine = (c) => `    ${pyStr(get(c, "id"))}: ${pyStr(get(c, "text"))}`;
+
+function capabilityLines(r) {
+  const regs = r.regulatory_constraints;
+  return [
+    "\n7. CAPABILITIES (understand)  → each usually maps to one subdomain",
+    ...r.capabilities.map(capabilityLine),
+    ...linesIf(regs.length, ["  regulatory constraints (isolate the data they name):", ...regs.map(regulatoryLine)]),
+  ];
+}
+
+const seedLine = (g) => `  ${padR(g.term, 20)} ${pyStr(g.definition)}  avoid=${pyRepr(g.avoid)}`;
+const hotspotLine = (h) => `  hotspot ${pyStr(h.id)} [${pyStr(h.kind)}] near ${pyStr(h.near)} (${pyStr(h.near_phase)}): ${pyStr(h.text)} ${h.hint ? "— " + h.hint : ""}`;
+const readModelLine = (r) => `  read model ${pyStr(r.id)} informs ${pyStr(r.informs)} used by ${pyStr(r.used_by)}`;
+
+function languageLines(r) {
+  return [
+    "\n8. LANGUAGE  (glossary seeds; 'avoid' lists and conflict hotspots are boundary hints)",
+    ...r.glossary_seeds.map(seedLine),
+    ...r.hotspots.map(hotspotLine),
+    ...r.read_models.map(readModelLine),
+  ];
+}
+
+function coverageLines({ coverage_checklist: cl }) {
+  return [
+    "\n9. COVERAGE CHECKLIST — assign every id to exactly one bounded context",
+    `  events (${cl.events.length}):     ${cl.events.map(pyStr).join(", ")}`,
+    `  commands (${cl.commands.length}):   ${cl.commands.map(pyStr).join(", ")}`,
+    `  aggregates (${cl.aggregates.length}): ${cl.aggregates.map(pyStr).join(", ")}`,
+  ];
+}
+
+function stormLines(w, r) {
+  return [...introLines(r), ...notesLines(r), ...timelineLines(r), ...laneLines(w, r), ...aggregateLines(r), ...policySection(r)];
+}
+
+function textLines(w, r) {
+  return [...stormLines(w, r), ...commandLines(r), ...systemLines(r), ...capabilityLines(r), ...languageLines(r), ...coverageLines(r)];
+}
+
+function printResult(w, json) {
+  const result = resultOf(w);
+  out(json ? pyDumps(result, { indent: 2 }) : textLines(w, result).join("\n"));
   return 0;
+}
+
+function worksheet(args) {
+  const ddd = path.resolve(args.dir);
+  const read = readDiscover(path.join(ddd, "02-discover", "discover.json"));
+  return read.rc ?? printResult(modelOf(ddd, read.value), args.json);
+}
+
+function printHelp() {
+  process.stdout.write(HELP);
+  return 0;
+}
+
+export function main(argv) {
+  const cli = parseCli(argv);
+  return cli.rc ?? (cli.args.help ? printHelp() : worksheet(cli.args));
 }
 
 export default main;
