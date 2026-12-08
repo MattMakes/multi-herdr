@@ -406,50 +406,67 @@ function checkInputsExist(rep, u, dddDir) {
   }
 }
 
+const ID_COLLECTIONS = ["goals", "impacts", "deliverables", "capabilities", "alternatives", "constraints", "assumptions", "open_questions", "notes_for_downstream"];
+const TABLE_CHECKS = [
+  [(u) => truthy(get(u, "alternatives")), ALT_TABLE_HEADING,
+    "understand.md: no '### 8a. Alternatives today' table — render alternatives[] from the JSON (see references/understand-template.md)"],
+  [(u) => truthy(get(dictOr(get(u, "business_model")), "value_proposition_links")), VP_TABLE_HEADING,
+    "understand.md: no '### 2b. Value proposition → capability → beats' table — render value_proposition_links[] from the JSON"],
+];
+const warnEach = (rep, messages) => messages.forEach(rep.warn, rep);
+const h2Title = (m) => strip(m[1].replace(/^\s*\d+[.)]?\s*/, "")).toLowerCase();
+const isMissingFrom = (h2) => (h) => !h2.includes(h.toLowerCase());
+const missingH2Warning = (h) => `understand.md: missing H2 '## ${h}' (see references/understand-template.md)`;
+const idPattern = (i) => new RegExp(`(?<![\\w-])${escapeRe(pyStr(i))}(?![\\w-])`);
+const isUnmentioned = (text) => (i) => truthy(i) && !idPattern(i).test(text);
+const collectionIds = (u) => (coll) => idsOf(get(u, coll));
+const tableWarning = (u, text) => ([needed, heading, message]) => (needed(u) && !heading.test(text) ? [message] : []);
+const isRealItem = (x) => !isPlaceholder(x);
+const notesSection = (text) => (m) => ({ title: strip(m[2]), count: sectionItems(text, m).length });
+const hasItems = (s) => s.count > 0;
+const sumCounts = (sum, s) => sum + s.count;
+const titleOf = (s) => s.title;
+
+function missingH2(text) {
+  const h2 = [...text.matchAll(/^##\s+(.+?)\s*$/gm)].map(h2Title);
+  return H2_REQUIRED.filter(isMissingFrom(h2)).map(missingH2Warning);
+}
+
+function missingIdsWarning(u, text) {
+  const missing = ID_COLLECTIONS.flatMap(collectionIds(u)).filter(isUnmentioned(text));
+  const shown = join(missing.slice(0, 12), ", ") + (missing.length > 12 ? " …" : "");
+  return missing.length ? [`understand.md does not mention ids: ${shown} — put ids in the tables so readers can move between md and json`] : [];
+}
+
+function sectionItems(text, m) {
+  const body = text.slice(m.index + m[0].length);
+  const nxt = new RegExp(`^#{1,${m[1].length}}\\s`, "m").exec(body);
+  return mdItems(nxt ? body.slice(0, nxt.index) : body).filter(isRealItem);
+}
+
+function listedNotes(text) {
+  const sections = [...text.matchAll(NOTES_HEADING)].map(notesSection(text)).filter(hasItems);
+  return { items: sections.reduce(sumCounts, 0), titles: sections.map(titleOf).join("; ") };
+}
+
+function notesWarning(listed, notes) {
+  const where = `understand.md '${listed.titles}' lists ${listed.items} item(s) but `;
+  return listed.items && !notes.length
+    ? [`${where}understand.json has no notes_for_downstream — prose does not reach ddd-discover; write each as {id: N<n>, text, for: [steps], kind} in the JSON and render the table from it`]
+    : listed.items > notes.length
+      ? [`${where}the JSON has ${notes.length} note(s) — the Markdown mirrors the JSON; add the missing ones to notes_for_downstream[]`]
+      : [];
+}
+
+function lintMarkdown(rep, u, text) {
+  warnEach(rep, missingH2(text));
+  warnEach(rep, missingIdsWarning(u, text));
+  warnEach(rep, TABLE_CHECKS.flatMap(tableWarning(u, text)));
+  warnEach(rep, notesWarning(listedNotes(text), listOr(get(u, "notes_for_downstream"))));
+}
+
 function checkMarkdown(rep, u, mdPath) {
-  if (!fs.existsSync(mdPath)) {
-    rep.err(`${mdPath} missing — the human artifact is required`);
-    return;
-  }
-  const text = fs.readFileSync(mdPath, "utf8");
-  const h2 = [...text.matchAll(/^##\s+(.+?)\s*$/gm)].map((m) => strip(m[1].replace(/^\s*\d+[.)]?\s*/, "")).toLowerCase());
-  for (const h of H2_REQUIRED) {
-    if (!h2.includes(h.toLowerCase())) rep.warn(`understand.md: missing H2 '## ${h}' (see references/understand-template.md)`);
-  }
-  const missing = [];
-  for (const coll of ["goals", "impacts", "deliverables", "capabilities", "alternatives", "constraints", "assumptions", "open_questions", "notes_for_downstream"]) {
-    for (const i of idsOf(get(u, coll))) {
-      if (truthy(i) && !new RegExp(`(?<![\\w-])${escapeRe(pyStr(i))}(?![\\w-])`).test(text)) missing.push(i);
-    }
-  }
-  if (missing.length) {
-    rep.warn("understand.md does not mention ids: " + join(missing.slice(0, 12), ", ") + (missing.length > 12 ? " …" : "") +
-      " — put ids in the tables so readers can move between md and json");
-  }
-  if (truthy(get(u, "alternatives")) && !ALT_TABLE_HEADING.test(text)) {
-    rep.warn("understand.md: no '### 8a. Alternatives today' table — render alternatives[] from the JSON (see references/understand-template.md)");
-  }
-  if (truthy(get(dictOr(get(u, "business_model")), "value_proposition_links")) && !VP_TABLE_HEADING.test(text)) {
-    rep.warn("understand.md: no '### 2b. Value proposition → capability → beats' table — render value_proposition_links[] from the JSON");
-  }
-  let items = 0;
-  const titles = [];
-  for (const m of text.matchAll(NOTES_HEADING)) {
-    const level = m[1].length;
-    const title = strip(m[2]);
-    const body = text.slice(m.index + m[0].length);
-    const nxt = new RegExp(`^#{1,${level}}\\s`, "m").exec(body);
-    const found = mdItems(nxt ? body.slice(0, nxt.index) : body).filter((x) => !isPlaceholder(x));
-    if (found.length) { items += found.length; titles.push(title); }
-  }
-  const notes = listOr(get(u, "notes_for_downstream"));
-  if (items && !notes.length) {
-    rep.warn(`understand.md '${titles.join("; ")}' lists ${items} item(s) but understand.json has no notes_for_downstream` +
-      " — prose does not reach ddd-discover; write each as {id: N<n>, text, for: [steps], kind} in the JSON and render the table from it");
-  } else if (items > notes.length) {
-    rep.warn(`understand.md '${titles.join("; ")}' lists ${items} item(s) but the JSON has ${notes.length} note(s)` +
-      " — the Markdown mirrors the JSON; add the missing ones to notes_for_downstream[]");
-  }
+  return fs.existsSync(mdPath) ? lintMarkdown(rep, u, fs.readFileSync(mdPath, "utf8")) : rep.err(`${mdPath} missing — the human artifact is required`);
 }
 
 function mdItems(body) {
