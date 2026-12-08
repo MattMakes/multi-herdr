@@ -1,0 +1,151 @@
+schema_version: 1
+skill: research-codebase
+source_digest: "sha256:c6e9c480121bb1c45ed13b9ed6f39b45a62310f18733fda8501a6422a223770f"
+kind: procedure
+intent: >-
+  Explain how an existing codebase works and where its components connect,
+  with current file:line evidence, and write the result to a research
+  document. It also covers follow-up questions that extend an earlier
+  document, research that needs external documentation, and the escalation of
+  a missing prerequisite to the orchestrator. The investigation is read-only.
+triggers:
+  - phrase: "answering how an existing codebase works or locating its components and relationships"
+    when: "the task asks how code behaves or where components live and connect"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "document the system as it exists"
+    when: "the brief asks for a description of current behavior with no change proposal"
+    depth: 1
+    source: {file: SKILL.md, section: Research Codebase}
+  - phrase: "follow-up question extends an earlier research document"
+    when: "a research document for the same question already exists"
+    depth: 1
+    source: {file: SKILL.md, section: Research Codebase}
+  - phrase: "research needs external documentation"
+    when: "an answer depends on a library or service that the repository does not define"
+    depth: 1
+    source: {file: SKILL.md, section: Research Codebase}
+  - phrase: "improvement proposals requested in the assignment"
+    when: "the brief asks for proposed improvements next to the research"
+    depth: 1
+    source: {file: SKILL.md, section: Research Codebase}
+  - phrase: "ambiguity or missing prerequisite in a worker research task"
+    when: "the worker cannot answer the research question without a missing fact"
+    depth: 1
+    source: {file: SKILL.md, section: Worker coordination}
+skill_links:
+  - type: similar_to
+    target: trace
+    reason: "both explain existing code; trace follows 1 entry point through connected code, research-codebase answers a wider question."
+  - type: similar_to
+    target: code-analysis
+    reason: "both read code without changing it; code-analysis targets code quality and research-codebase targets how the system works."
+  - type: composes_with
+    target: create-plan
+    when: ["a plan must follow the research"]
+    reason: "create-plan uses the research document as input to a plan."
+  - type: composes_with
+    target: architecture-review
+    when: ["the research feeds an architecture judgment"]
+    reason: "architecture-review judges the structure that research-codebase documents."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Fix the research question, scope and ground rules."
+    entry_conditions: ["a research brief exists"]
+    exit_conditions: ["the question, scope and referenced files are known"]
+    steps:
+      - id: restate-question
+        when: "a research brief arrives"
+        do: "Restate the research question and scope from the brief; read directly referenced files and repository instructions before broad searching."
+        check: "the question, scope and read files are written in the notes"
+        source: {file: SKILL.md, section: Research Codebase}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Find the owning components."
+    entry_conditions: ["the question and scope are known"]
+    exit_conditions: ["entry points, configuration, tests and similar implementations are located"]
+    steps:
+      - id: locate-components
+        when: "the scope is known"
+        do: "Locate entry points, configuration, tests and similar implementations with symbol navigation when available, else targeted file and text search; narrow searches as evidence names the owners."
+        check: "each named component has a located file"
+        needs: [restate-question]
+        source: {file: SKILL.md, section: Research Codebase}
+  - id: reason
+    type: REASON
+    goal: "Explain behavior from actual code and join the parts."
+    entry_conditions: ["the components are located"]
+    exit_conditions: ["behavior is traced through definitions, and cross-component connections are described"]
+    steps:
+      - id: follow-definitions
+        when: "components are located"
+        do: "Follow actual definitions and registrations; check callers, downstream dependencies, configuration precedence and error paths; do not infer from names or rely only on older research notes."
+        check: "each behavior claim traces to a definition, caller or registration that was read"
+        needs: [locate-components]
+        source: {file: SKILL.md, section: Research Codebase}
+      - id: capture-evidence
+        when: "a claim is substantial"
+        do: "Attach a current file:line reference to each substantial claim; mark observed runtime, code-derived and unanswered items; for external documentation use an authoritative source and keep its URL."
+        check: "each substantial claim has a file:line or URL, and unknowns are listed"
+        needs: [follow-definitions]
+        source: {file: SKILL.md, section: Research Codebase}
+      - id: synthesize
+        when: "evidence is captured"
+        do: "Describe connections across components, not a list of search hits: trigger, data flow, state changes and where responsibilities cross module boundaries."
+        check: "the draft names trigger, data flow, state changes and boundary crossings"
+        needs: [capture-evidence]
+        source: {file: SKILL.md, section: Research Codebase}
+  - id: act
+    type: ACT
+    goal: "Write the research document."
+    entry_conditions: ["the synthesis is ready"]
+    exit_conditions: ["the document exists at the assigned path"]
+    steps:
+      - id: write-document
+        when: "the synthesis is ready"
+        do: "Write to the assigned artifact path or ai_docs/research/YYYY-MM-DD-topic.md with scope, revision examined, concise answer, component map, detailed findings, evidence and unknowns; use commit permalinks only when the content exists at that commit."
+        check: "the file exists and holds all 7 sections"
+        needs: [synthesize]
+        source: {file: SKILL.md, section: Research Codebase}
+  - id: recover
+    type: RECOVER
+    goal: "Handle a missing prerequisite or an ambiguity."
+    entry_conditions: ["a material ambiguity or missing prerequisite blocks an action"]
+    exit_conditions: ["the question is sent or the blocker is recorded"]
+    steps:
+      - id: escalate-blocker
+        when: "an ambiguity or missing prerequisite blocks a dependent action"
+        do: "Run horch tell orchestrator with a concise question, evidence and the affected task; continue independent work and block only the dependent action; if messaging fails, record the blocker in the worker result."
+        check: "a horch tell was sent or the worker result names the blocker"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Worker coordination}
+  - id: finalize
+    type: FINALIZE
+    goal: "Return the answer and the document location."
+    entry_conditions: ["the document is written"]
+    exit_conditions: ["the direct answer and artifact path are reported"]
+    steps:
+      - id: report-answer
+        when: "the document is written"
+        do: "Return the direct answer and the artifact location; append follow-up findings to the same document when they extend the question."
+        check: "the report holds the answer and the document path"
+        needs: [write-document]
+        source: {file: SKILL.md, section: Research Codebase}
+findings:
+  - code: missing_verify
+    severity: medium
+    detail: "No step re-reads each file:line reference after the document is written, so a stale or wrong reference is not caught."
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not mention appending follow-up findings to an existing document or the worker escalation branch."
+    target: escalate-blocker
+  - code: untriggered_step
+    severity: low
+    detail: "The proposed-improvements branch has no step: the body says to keep proposals separate but gives no section name for them."
+    target: write-document
+  - code: other
+    severity: low
+    detail: "The body does not say how to mark observed runtime behavior against code-derived behavior in the document."
+    target: capture-evidence
