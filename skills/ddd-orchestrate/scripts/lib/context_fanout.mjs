@@ -22,12 +22,12 @@ const stepFolder = (step) => FOLDER[step];
 const partialRel = (step, ctx) => `${stepFolder(step)}/contexts/${ctx}.json`;
 const canonicalRel = (step) => `${stepFolder(step)}/${step}.json`;
 
+const stepFile = (dddDir, step) => path.join(dddDir, FOLDER[step], `${step}.json`);
+const upstreamEntry = (dddDir) => (step) => [step, loadJson(stepFile(dddDir, step))];
+const hasDocument = ([, doc]) => doc !== null;
+
 function loadUpstream(dddDir) {
-  const up = {};
-  for (const s of UPSTREAM) {
-    const doc = loadJson(path.join(dddDir, FOLDER[s], `${s}.json`));
-    if (doc !== null) up[s] = doc;
-  }
+  const up = Object.fromEntries(UPSTREAM.map(upstreamEntry(dddDir)).filter(hasDocument));
   up.manifest = loadJson(path.join(dddDir, "manifest.json"));
   return up;
 }
@@ -52,26 +52,39 @@ function knownMessages(up) {
   ]);
 }
 
+const isUnknown = (known) => (value) => !known.has(value);
+const unknownRefMessage = (field, source) => (value) => `${field}: '${value}' is not in ${source}`;
+
 function refErrors(field, values, known, source) {
-  if (!known.size) return [];
-  return values.filter((v) => !known.has(v)).map((v) => `${field}: '${v}' is not in ${source}`);
+  const unknown = known.size ? values.filter(isUnknown(known)) : [];
+  return unknown.map(unknownRefMessage(field, source));
 }
+
+const PARTY_SOURCE = `${DECOMPOSE_FILE} bounded_contexts[] or an upstream party, actor or external system`;
+const MESSAGE_SOURCE = `${FOLDER.connect}/connect.json messages[] or ${FOLDER.discover}/discover.json events[]/commands[]`;
+
+function collaborationErrors(at, collaboration, pts, msgs) {
+  const collaborator = refErrors(`${at}.collaborator`, [collaboration.collaborator], pts, PARTY_SOURCE);
+  const messages = refErrors(`${at}.messages`, idsOf(list(collaboration, "messages")), msgs, MESSAGE_SOURCE);
+  return [...collaborator, ...messages];
+}
+
+const collaborationErrorsOn = (side, pts, msgs) => (collaboration, i) => collaborationErrors(`canvas.${side}[${i}]`, collaboration, pts, msgs);
+const sideErrors = (canvas, pts, msgs) => (side) => list(canvas, side).flatMap(collaborationErrorsOn(side, pts, msgs));
 
 function collaboratorErrors(canvas, up) {
   const pts = parties(up);
   const msgs = knownMessages(up);
-  const sideErrors = (side) => list(canvas, side).flatMap((coll, i) => [
-    ...refErrors(`canvas.${side}[${i}].collaborator`, [coll.collaborator], pts, `${DECOMPOSE_FILE} bounded_contexts[] or an upstream party, actor or external system`),
-    ...refErrors(`canvas.${side}[${i}].messages`, idsOf(list(coll, "messages")), msgs, `${FOLDER.connect}/connect.json messages[] or ${FOLDER.discover}/discover.json events[]/commands[]`),
-  ]);
-  return [...sideErrors("inbound"), ...sideErrors("outbound")];
+  return ["inbound", "outbound"].flatMap(sideErrors(canvas, pts, msgs));
 }
 
+const contextWithIndex = (q, i) => [q.context, i];
+const isForeignQuality = (ctx) => ([c]) => c !== ctx && c !== "system";
+const foreignQualityMessage = (ctx) => ([c, i]) => `quality_attributes[${i}].context: '${c}' is not '${ctx}' or 'system'`;
+
 function qualityAttributeErrors(partial, ctx) {
-  return list(partial, "quality_attributes")
-    .map((q, i) => [q.context, i])
-    .filter(([c]) => c !== ctx && c !== "system")
-    .map(([c, i]) => `quality_attributes[${i}].context: '${c}' is not '${ctx}' or 'system'`);
+  const tagged = list(partial, "quality_attributes").map(contextWithIndex);
+  return tagged.filter(isForeignQuality(ctx)).map(foreignQualityMessage(ctx));
 }
 
 function defineErrors(partial, ctx, up) {
@@ -79,23 +92,35 @@ function defineErrors(partial, ctx, up) {
   return [...own, ...collaboratorErrors(partial.canvas, up), ...qualityAttributeErrors(partial, ctx)];
 }
 
+const ORGANISE_FILE = `${FOLDER.organise}/organise.json`;
+const hasId = (id) => (item) => item.id === id;
+
+function placementErrors(found, deployable, ctx) {
+  const missing = `context_spec.deployable: '${deployable}' is not in ${ORGANISE_FILE} deployables[]`;
+  const misplaced = `context_spec.deployable: '${deployable}' does not place '${ctx}' in ${ORGANISE_FILE}`;
+  return !found ? [missing] : list(found, "contexts").includes(ctx) ? [] : [misplaced];
+}
+
 function deployableErrors(spec, ctx, up) {
   const deployables = list(up.organise, "deployables");
-  if (!deployables.length) return [];
-  const found = deployables.find((d) => d.id === spec.deployable);
-  if (!found) return [`context_spec.deployable: '${spec.deployable}' is not in ${FOLDER.organise}/organise.json deployables[]`];
-  if (list(found, "contexts").includes(ctx)) return [];
-  return [`context_spec.deployable: '${spec.deployable}' does not place '${ctx}' in ${FOLDER.organise}/organise.json`];
+  const found = deployables.find(hasId(spec.deployable));
+  return deployables.length ? placementErrors(found, spec.deployable, ctx) : [];
 }
+
+const discoverSource = (kind) => `${FOLDER.discover}/discover.json ${kind}[]`;
+
+function aggregateRefErrors(at, aggregate, commands, events) {
+  const commandErrors = refErrors(`${at}.commands`, list(aggregate, "commands"), commands, discoverSource("commands"));
+  const eventErrors = refErrors(`${at}.events`, list(aggregate, "events"), events, discoverSource("events"));
+  return [...commandErrors, ...eventErrors];
+}
+
+const aggregateErrorsOf = (commands, events) => (aggregate, i) => aggregateRefErrors(`context_spec.aggregates[${i}]`, aggregate, commands, events);
 
 function aggregateErrors(spec, up) {
   const commands = new Set(idsOf(list(up.discover, "commands")));
   const events = new Set(idsOf(list(up.discover, "events")));
-  const source = (kind) => `${FOLDER.discover}/discover.json ${kind}[]`;
-  return list(spec, "aggregates").flatMap((a, i) => [
-    ...refErrors(`context_spec.aggregates[${i}].commands`, list(a, "commands"), commands, source("commands")),
-    ...refErrors(`context_spec.aggregates[${i}].events`, list(a, "events"), events, source("events")),
-  ]);
+  return list(spec, "aggregates").flatMap(aggregateErrorsOf(commands, events));
 }
 
 function codeErrors(partial, ctx, up) {
