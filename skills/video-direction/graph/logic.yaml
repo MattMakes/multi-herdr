@@ -1,0 +1,284 @@
+schema_version: 1
+skill: video-direction
+source_digest: "sha256:6c4f8440708da4548236df64b1cc259c74da007892b0f81b85890f08dcf9e00b"
+kind: workflow
+intent: >-
+  Fix the creative direction of a video project before storyboard, capture,
+  animation or audio work starts. Write BRIEF.md (audience, 1 takeaway,
+  Format short or long, loaded notes) and DIRECTION.md (3 directions with
+  rendered key frames and a chosen line, archetype and beats, palette with
+  WCAG AA ratios, typography, motion grammar, audio mood at -14 LUFS), reuse
+  MOTION.md or BRAND.md tokens, and hand off to video-storyboard. Deep
+  branches cover the long-form 180 s to 900 s format, the phone framing,
+  hook proof, hero placement and brand intro rules in
+  references/phone-framing.md, and the 5 archetypes with hook patterns,
+  terminal rules, diagram rules, social rules and chapter rules in
+  references/archetypes.md.
+triggers:
+  - phrase: "start a video project: launch film, product demo, CLI walkthrough, explainer or short social cut"
+    when: "a video project begins and no BRIEF.md and DIRECTION.md exist"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "fix the creative direction before storyboard, capture, animation or audio"
+    when: "a later phase needs palette, type, motion or audio decisions"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "reuse MOTION.md or BRAND.md tokens"
+    when: "the project has MOTION.md, BRAND.md, a design-token file or brand colors in product CSS"
+    depth: 1
+    source: {file: SKILL.md, section: Reuse existing tokens}
+  - phrase: "3 directions with rendered key frames"
+    when: "the operator must pick 1 look from 3 different directions"
+    depth: 1
+    source: {file: SKILL.md, section: Three directions}
+  - phrase: "long-form episode or YouTube devlog of 3 to 15 minutes"
+    when: "PRODUCTION.md says Format long, or the target duration is 180 s to 900 s"
+    depth: 1
+    source: {file: references/archetypes.md, section: 5. Long-form episode}
+  - phrase: "pick a narrative archetype"
+    when: "the beat list and hook pattern for the film are not chosen"
+    depth: 1
+    source: {file: references/archetypes.md, section: Pick an archetype}
+  - phrase: "film length from 91 s to 179 s"
+    when: "the requested duration fits neither short nor long"
+    depth: 1
+    source: {file: SKILL.md, section: BRIEF.md}
+  - phrase: "frame the film for a phone at 360 px high"
+    when: "the shots must be readable on a phone screen"
+    depth: 1
+    source: {file: references/phone-framing.md, section: Frame for a phone}
+  - phrase: "subject width, reframe push-in or UI label height"
+    when: "a wide plate needs a 1.5 to 1.6 push-in or a subject is under 100 px wide"
+    depth: 2
+    source: {file: references/phone-framing.md, section: Frame for a phone}
+  - phrase: "gauge_inset for a changing stat"
+    when: "a caption claims a number change that the viewer must see"
+    depth: 2
+    source: {file: references/phone-framing.md, section: Prove the hook and each claim}
+  - phrase: "hero moment placement and hold"
+    when: "the film needs 1 hero moment, a music lift and a hold before the CTA"
+    depth: 2
+    source: {file: references/phone-framing.md, section: Place the hero}
+  - phrase: "brand intro for a series"
+    when: "the operator wants a 5 s to 6 s intro shared by every long video"
+    depth: 2
+    source: {file: references/phone-framing.md, section: Use the brand intro}
+  - phrase: "terminal or CLI capture text size"
+    when: "the archetype is the CLI walkthrough and the terminal text must be legible"
+    depth: 2
+    source: {file: references/archetypes.md, section: 2. CLI or developer tool walkthrough}
+  - phrase: "9:16 safe zones and muted social cut"
+    when: "the cut is a 9:16 social hook and the sound is off"
+    depth: 2
+    source: {file: references/archetypes.md, section: 4. Short social hook cut}
+skill_links:
+  - type: depends_on
+    target: video-storyboard
+    reason: "video-storyboard reads BRIEF.md and DIRECTION.md, and its check_timeline.py gate reads the Directions section."
+  - type: composes_with
+    target: video-produce
+    reason: "video-produce runs the phases of a video project and calls direction first."
+  - type: composes_with
+    target: video-capture
+    reason: "capture reads the framing rules and the capture sidecar pixel_facts.subject_width_px."
+  - type: composes_with
+    target: video-audio
+    reason: "video-audio builds the audio mood tokens: bpm, key, LUFS target and voice settings."
+  - type: composes_with
+    target: video-qa
+    reason: "video-qa runs the critic that checks hook proof, hero order and intro duration."
+  - type: composes_with
+    target: video-motion
+    reason: "video-motion builds the motion grammar that direction sets: easing curves and transition lengths."
+  - type: composes_with
+    target: brand-identity
+    when: ["the project has no BRAND.md and the brand tokens are missing"]
+    reason: "brand-identity supplies brand colors and type that direction reuses."
+  - type: similar_to
+    target: art-direction
+    reason: "both fix a visual direction; art-direction covers game art and video-direction covers films."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Collect the context that the direction must obey."
+    entry_conditions: ["a video project starts"]
+    exit_conditions: ["notes, product facts, tokens and Format are known"]
+    steps:
+      - id: read-notes
+        when: "the project folder holds .video/NOTES.md"
+        do: "Read .video/NOTES.md and follow its taste notes unless the brief says otherwise."
+        check: "the notes are read, or the file is missing and Loaded notes will say none"
+        optional: true
+        source: {file: SKILL.md, section: Order of work}
+      - id: read-product
+        when: "the request is known"
+        do: "Read the request and the product; run the product or read its README."
+        check: "the notes name 1 product fact that came from running or reading the product"
+        source: {file: SKILL.md, section: Order of work}
+      - id: find-tokens
+        when: "the product is known"
+        do: "Look for MOTION.md, BRAND.md, a design-token file or brand colors in the product CSS."
+        check: "the notes list each token source found, or say that none exists"
+        needs: [read-product]
+        source: {file: SKILL.md, section: Order of work}
+      - id: read-format
+        when: "the request is known"
+        do: "Read Format (short or long) from PRODUCTION.md."
+        check: "Format is exactly short or long"
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Order of work}
+  - id: write-brief
+    type: ACT
+    goal: "Write BRIEF.md under 1 page."
+    entry_conditions: ["Format is known"]
+    exit_conditions: ["BRIEF.md has all 8 required sections"]
+    steps:
+      - id: write-brief-file
+        when: "the product, Format and notes are known"
+        do: "Write BRIEF.md with Audience, Core takeaway, Proof, Call to action, Format, Channel, Constraints and Loaded notes; take aspect, resolution, frame rate and duration from the format tables."
+        check: "BRIEF.md has the 8 sections, a Format line, a Loaded notes line and a takeaway of 15 words or fewer"
+        needs: [read-notes, read-product, read-format]
+        source: {file: SKILL.md, section: BRIEF.md}
+      - id: resolve-odd-length
+        when: "the target length is 91 s to 179 s"
+        do: "Ask the operator to choose 90 s (short) or 180 s or more (long)."
+        check: "the target duration is 15 s, 30 s, 60 s, 90 s or 180 s to 900 s"
+        needs: [read-format]
+        optional: true
+        source: {file: SKILL.md, section: BRIEF.md}
+  - id: pick-archetype
+    type: REASON
+    goal: "Choose 1 archetype that fits Format and duration."
+    entry_conditions: ["BRIEF.md exists"]
+    exit_conditions: ["1 archetype and 1 hook pattern are named"]
+    steps:
+      - id: choose-archetype
+        when: "BRIEF.md has Format and target duration"
+        do: "Pick 1 archetype from references/archetypes.md whose format label matches Format and whose duration range contains the target; when 2 short archetypes fit, pick the one whose hook shows the product fastest."
+        check: "the archetype label equals Format and its range contains the target duration"
+        needs: [write-brief-file]
+        source: {file: references/archetypes.md, section: Pick an archetype}
+  - id: directions
+    type: ACT
+    goal: "Show 3 directions as real frames and get 1 pick."
+    entry_conditions: ["an archetype is chosen"]
+    exit_conditions: ["a chosen: line names 1 direction"]
+    steps:
+      - id: write-directions
+        when: "the archetype is chosen"
+        do: "Write 3 or more directions headed ### D<n>: <name>, with Motion language, Material, Depth, Key frame and Palette lines; exactly 1 has Depth yes and no 2 share both motion language and material."
+        check: "3 directions exist, exactly 1 has Depth: yes, and each has a palette source"
+        needs: [choose-archetype, find-tokens]
+        source: {file: SKILL.md, section: Three directions}
+      - id: render-key-frames
+        when: "the directions are written"
+        do: "Write 1 static HTML page per direction at the film size and screenshot it with headless Chrome through horch browser run-exclusive into qa/directions/d<n>.png; open each PNG and look at it."
+        check: "each direction has a PNG under qa/directions/ that was opened and looked at"
+        needs: [write-directions]
+        source: {file: SKILL.md, section: Three directions}
+      - id: send-and-stop
+        when: "the key frames exist"
+        do: "Send the 3 directions to the orchestrator and stop; write the chosen: line only after the orchestrator or the operator picks."
+        check: "the message is sent and no chosen: line exists before the pick"
+        needs: [render-key-frames]
+        source: {file: SKILL.md, section: Order of work}
+  - id: chosen-direction
+    type: ACT
+    goal: "Write the token sheet for the chosen direction."
+    entry_conditions: ["the pick arrived"]
+    exit_conditions: ["DIRECTION.md holds archetype and beats, palette, typography, motion grammar and audio mood"]
+    steps:
+      - id: write-archetype-beats
+        when: "the pick arrived"
+        do: "Name the archetype, copy its beat list scaled to the target duration, and describe the first 3 s (short) or the cold open and first 30 s (long)."
+        check: "DIRECTION.md names the archetype and the opening in 1 sentence for each required span"
+        needs: [send-and-stop]
+        source: {file: SKILL.md, section: Archetype and beats}
+      - id: write-palette
+        when: "the pick arrived"
+        do: "Write 5 colors or fewer with roles, the WCAG contrast ratio of every text pair (4.5:1 or more), and the scrim color and opacity when captions sit on a busy plate."
+        check: "every text-on-background pair has a written ratio of 4.5:1 or more"
+        needs: [send-and-stop]
+        source: {file: SKILL.md, section: Palette}
+      - id: write-typography
+        when: "the pick arrived"
+        do: "Write 2 font families or fewer, local or system only, with size, weight, line height and letter spacing per level."
+        check: "headline is 64 px or more and body is 36 px or more at 1080p"
+        needs: [send-and-stop]
+        source: {file: SKILL.md, section: Typography}
+      - id: write-motion-grammar
+        when: "the pick arrived"
+        do: "Write 2 easing curves or fewer with cubic-bezier values, transitions of 250 ms to 450 ms, entrance and stagger times, hold times and what never moves."
+        check: "the grammar names at most 2 curves and every transition is 250 ms to 450 ms"
+        needs: [send-and-stop]
+        source: {file: SKILL.md, section: Motion grammar}
+      - id: write-audio-mood
+        when: "the pick arrived"
+        do: "Write bpm, key, voice_persona, voice_wpm, lufs_target -14, sfx and sound_off; for long write voice_persona none."
+        check: "all 7 audio tokens exist and short voice_wpm is 130 to 160"
+        needs: [send-and-stop]
+        source: {file: SKILL.md, section: Audio mood}
+      - id: reuse-tokens
+        when: "find-tokens found MOTION.md, BRAND.md or a token file"
+        do: "Copy each reused value with its source file and token name; keep the rules when a brand value breaks them, and mark new tokens new."
+        check: "every reused token names its source file"
+        needs: [find-tokens, send-and-stop]
+        optional: true
+        source: {file: SKILL.md, section: Reuse existing tokens}
+      - id: apply-phone-framing
+        when: "the direction is written and before hand-off"
+        do: "Apply the phone framing, proof, hero and brand intro rules of references/phone-framing.md."
+        check: "DIRECTION.md states the subject size, hook proof, hero hold of 2 s to 2.5 s and intro length that the shots will follow"
+        needs: [write-archetype-beats]
+        report_skip_reason: true
+        source: {file: references/phone-framing.md}
+  - id: verify
+    type: VERIFY
+    goal: "Check every number of the direction checklist."
+    entry_conditions: ["DIRECTION.md is complete"]
+    exit_conditions: ["Checks section of DIRECTION.md lists a passing result per line"]
+    steps:
+      - id: run-checklist
+        when: "DIRECTION.md is complete"
+        do: "Check each line of the Direction checklist, fix a failing value, and write the result in DIRECTION.md under Checks."
+        check: "all 14 checklist lines are checked and DIRECTION.md has a Checks section"
+        needs: [write-palette, write-typography, write-motion-grammar, write-audio-mood, apply-phone-framing]
+        source: {file: SKILL.md, section: Direction checklist}
+  - id: hand-off
+    type: FINALIZE
+    goal: "Give the storyboard phase what it needs."
+    entry_conditions: ["the checklist passes"]
+    exit_conditions: ["the hand-off message is sent and no timeline.json was written"]
+    steps:
+      - id: send-hand-off
+        when: "the checklist passes"
+        do: "Send the paths of BRIEF.md and DIRECTION.md, the archetype name and any open risk to the storyboard phase; do not write timeline.json."
+        check: "the message holds 2 paths, the archetype and the open risks, and no timeline.json exists"
+        needs: [run-checklist]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Hand-off}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not mention the long-form format (180 s to 900 s, no voice-over, chapters) or the phone framing, hero and brand intro rules in references/phone-framing.md."
+    target: apply-phone-framing
+  - code: missing_verify
+    severity: low
+    detail: "The phone framing rules say the critic and check_timeline.py check them, but this skill gives no step that shows subject width, label height or hero hold before hand-off."
+    target: apply-phone-framing
+  - code: untriggered_step
+    severity: low
+    detail: "Step 6 stops and waits for the pick, and step 7 resumes after it; the body does not say how the resume is triggered or what to do when no answer arrives."
+    target: send-and-stop
+  - code: other
+    severity: low
+    detail: "The body reads Format from PRODUCTION.md but does not say what to do when PRODUCTION.md is missing or has no Format line."
+    target: read-format
+  - code: other
+    severity: low
+    detail: "The brand intro rule says Iterate it with the operator before episode production, yet this skill has no step or output for the intro; the intro duration is only a critic check."
+    target: apply-phone-framing
+  - code: other
+    severity: low
+    detail: "The Hand-off says send to the storyboard phase, but the orchestrator holds the pick; the body does not say whether the message goes to video-storyboard or to the orchestrator."
+    target: send-hand-off
