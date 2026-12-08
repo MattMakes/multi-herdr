@@ -1,0 +1,172 @@
+schema_version: 1
+skill: code-analysis
+source_digest: "sha256:851f4723c3eb65c81fb724b1c126fdfd37c00191e9838519b9297d9e77367f74"
+kind: procedure
+intent: >-
+  Analyze the assigned files or diff with the analyzers that the target
+  repository already has, find the construct that drives each flagged
+  function, and report file:line, measurement, cause and a targeted
+  refactoring recommendation. It also covers a repository with no analyzer
+  (a labeled qualitative review), a comparison against a baseline, and an
+  authorized refactor that reruns the same analysis and tests.
+triggers:
+  - phrase: "complexity-sweep or horch ledger complexity names a function"
+    when: "a sweep or horch ledger complexity reports a function in the diff"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "an analyzer reports a threshold violation"
+    when: "a project analyzer exits non-zero or prints a threshold diagnostic"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "a brief asks you to assess complexity"
+    when: "the brief assigns a complexity review of files or a diff"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "no analyzer is available for the language"
+    when: "the repository has no analyzer for the language in scope"
+    depth: 1
+    source: {file: SKILL.md, section: Code Analysis}
+  - phrase: "compare new violations with the baseline"
+    when: "a baseline run exists and the task asks which violations are new"
+    depth: 1
+    source: {file: SKILL.md, section: Code Analysis}
+  - phrase: "refactoring is authorized, rerun the same analysis"
+    when: "the brief allows edits to reduce the flagged complexity"
+    depth: 1
+    source: {file: SKILL.md, section: Code Analysis}
+  - phrase: "low branch count but many live variables"
+    when: "a function has few branches and a long sequence of mutable state"
+    depth: 1
+    source: {file: SKILL.md, section: Code Analysis}
+skill_links:
+  - type: composes_with
+    target: complexity-sweep
+    reason: "complexity-sweep produces the findings that code-analysis interprets and the refactor that follows."
+  - type: composes_with
+    target: tdd
+    when: ["a refactor is authorized and the flagged function lacks a test"]
+    reason: "tdd adds the regression test that protects the contract during the refactor."
+  - type: composes_with
+    target: check
+    reason: "check verifies the finished report or refactor against the brief."
+  - type: similar_to
+    target: code-review
+    reason: "both read code and report findings; code-analysis limits itself to measured complexity."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Fix the scope and find the analyzers the repository has."
+    entry_conditions: ["a brief, sweep finding or analyzer report names the scope"]
+    exit_conditions: ["the file list and the analyzer command are known, or the lack of an analyzer is noted"]
+    steps:
+      - id: determine-scope
+        when: "the task starts"
+        do: "Determine the exact files or diff from the brief, inspect language manifests, analyzer configuration and CI scripts, and exclude generated or vendor files unless in scope."
+        check: "a scope list exists, or the report states that no applicable source remains"
+        source: {file: SKILL.md, section: Code Analysis}
+  - id: measure
+    type: ACQUIRE
+    goal: "Capture real measurements from the project analyzer."
+    entry_conditions: ["the scope and analyzer are known"]
+    exit_conditions: ["tool, version, command, scope, diagnostics and exit code are recorded"]
+    steps:
+      - id: run-analyzer
+        when: "the repository has an analyzer for the language"
+        do: "Run the existing project analysis command with its configured thresholds and record tool and version, command, scope, diagnostics and exit code."
+        check: "the record holds all 6 items and no measurement is invented"
+        needs: [determine-scope]
+        source: {file: SKILL.md, section: Code Analysis}
+      - id: qualitative-review
+        when: "no analyzer is available for the language"
+        do: "Review the code qualitatively, label the review as qualitative and report the measurement limitation."
+        check: "the report names the missing analyzer and gives no invented scores"
+        needs: [determine-scope]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Code Analysis}
+  - id: reason
+    type: REASON
+    goal: "Find the construct that drives each result."
+    entry_conditions: ["diagnostics or a qualitative scope exist"]
+    exit_conditions: ["each flagged function has a named cause and behavioral constraints"]
+    steps:
+      - id: group-and-read
+        when: "diagnostics exist"
+        do: "Group diagnostics by file and function, then read each flagged function and its callers to find the driving construct."
+        check: "each flagged function has 1 named cause from nested decisions, long-lived state, mutable globals, coupled calls, duplicated transformations or unclear responsibility"
+        needs: [run-analyzer]
+        source: {file: SKILL.md, section: Code Analysis}
+      - id: interpret-metrics
+        when: "a metric value drives the finding"
+        do: "Interpret each metric according to the tool that produced it and report only measurements the installed tool produces."
+        check: "every reported metric comes from the tool output"
+        needs: [run-analyzer]
+        source: {file: SKILL.md, section: Code Analysis}
+      - id: compare-baseline
+        when: "a baseline is available"
+        do: "Separate new violations from the baseline, and treat a threshold violation alone as no proof of a bug."
+        check: "the report marks each violation as new or baseline"
+        needs: [group-and-read]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Code Analysis}
+  - id: refactor
+    type: ACT
+    goal: "Reduce the flagged complexity when the brief authorizes it."
+    entry_conditions: ["refactoring is authorized and causes are named"]
+    exit_conditions: ["focused changes are made and the contract is preserved"]
+    steps:
+      - id: refactor-flagged
+        when: "refactoring is authorized"
+        do: "Make focused changes that preserve contracts and meaningful tests, without trading readable code for metric gaming."
+        check: "the diff touches only the flagged functions and their direct helpers"
+        needs: [group-and-read]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Code Analysis}
+  - id: verify
+    type: VERIFY
+    goal: "Prove the refactor with the same analysis and the relevant tests."
+    entry_conditions: ["a refactor was made"]
+    exit_conditions: ["before and after evidence is compared"]
+    steps:
+      - id: rerun-analysis
+        when: "a refactor was made"
+        do: "Rerun the same analysis command and the relevant tests, and compare before and after evidence."
+        check: "the analyzer shows no new violation and the tests exit 0"
+        needs: [refactor-flagged]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Code Analysis}
+  - id: report
+    type: FINALIZE
+    goal: "Write the report."
+    entry_conditions: ["the analysis is complete"]
+    exit_conditions: ["the report is saved at the assigned path"]
+    steps:
+      - id: write-report
+        when: "the analysis is complete"
+        do: "Report file:line, function, measured value and threshold, concrete cause, behavioral constraints and a targeted refactoring recommendation, and save the report at the assigned path or ai_docs/reviews/code-analysis.md."
+        check: "the report file exists and each finding has all 6 fields"
+        needs: [group-and-read]
+        source: {file: SKILL.md, section: Code Analysis}
+      - id: escalate-blocker
+        when: "a material ambiguity or missing prerequisite blocks work"
+        do: "Send horch tell orchestrator with a concise question, evidence and the affected task, continue independent work, and record the blocker in the worker result if messaging is unavailable."
+        check: "the message or the worker result names the blocker"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Worker coordination}
+findings:
+  - code: missing_verify
+    severity: low
+    detail: "A report-only run has no verify step; SKILL.md gives no check that the saved report is complete."
+    target: write-report
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names sweep findings and threshold violations; the qualitative-review branch for a repository with no analyzer is not in the description."
+    target: qualitative-review
+  - code: near_duplicate
+    severity: low
+    detail: "complexity-sweep also covers over-complex functions and refactoring; the boundary between the 2 skills is not stated in SKILL.md."
+    target: complexity-sweep
