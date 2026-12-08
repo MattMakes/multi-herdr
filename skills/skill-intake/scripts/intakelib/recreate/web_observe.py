@@ -3,7 +3,6 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
-import ipaddress
 import itertools
 import json
 import os
@@ -1347,20 +1346,11 @@ def open_observed(ws_url: str, allowlist: cdp.Allowlist, timeout: float, observe
     return tab
 
 
-def _origin_host(host: str) -> str:
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return host
-    return f"[{ip.compressed}]" if ip.version == 6 else host
-
-
 def origin_of(origin: str) -> str:
-    parts = urllib.parse.urlsplit(origin)
-    host = _origin_host(parts.hostname or "")
-    default = {"http": 80, "https": 443}.get(parts.scheme)
-    port = "" if parts.port in (None, default) else f":{parts.port}"
-    return f"{parts.scheme}://{host}{port}"
+    found = cdp.canonical_origin(origin)
+    if found is None:
+        raise WebError("origin_refused", "the URL has no http or https origin with a plain host")
+    return found
 
 
 @dataclass
