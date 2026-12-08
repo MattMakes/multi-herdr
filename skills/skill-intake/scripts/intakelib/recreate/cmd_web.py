@@ -7,7 +7,8 @@ import os
 import shutil
 import sys
 
-from . import cdp, redact, sourcemap, state, web_observe
+from .. import task
+from . import authority, cdp, redact, sourcemap, state, web_observe
 
 MAX_TIMEOUT = 600.0
 HELP = "observe a web app: live capture, scenario, HAR or bundle import, and source-map decoding"
@@ -125,9 +126,34 @@ def _output(args) -> web_observe.Output:
     return web_observe.Output(state.load(args.task), redact.load_secrets_file(args.secrets_file))
 
 
+def _task_origins(t) -> list[str] | None:
+    if f"C/{task.MANIFEST}" not in authority.recorded(t):
+        return None
+    try:
+        doc = json.loads(authority.check(t, t.c / task.MANIFEST))
+    except authority.AuthorityRefused as e:
+        raise web_observe.WebError("task_refused", str(e)) from None
+    web = doc.get("web") if isinstance(doc, dict) else None
+    origins = web.get("allowed_origins") if isinstance(web, dict) else None
+    return [o for o in origins if isinstance(o, str)] if isinstance(origins, list) else None
+
+
+def _check_task_origins(t, urls: list[str]) -> None:
+    origins = _task_origins(t)
+    if origins is None:
+        return
+    allowed = cdp.Allowlist(origins) if origins else None
+    for url in urls:
+        if allowed is None or not allowed.allows(url):
+            raise web_observe.WebError("origin_refused", f"{url!r} is not in web.allowed_origins of the task")
+
+
 def _plan(args, steps: list[dict], seed: dict | None) -> web_observe.LivePlan:
     allow = cdp.Allowlist(args.allow_origin)
-    return web_observe.LivePlan(_output(args), "", allow, list(args.allow_origin), steps, seed, args.timeout)
+    t = state.load(args.task)
+    _check_task_origins(t, list(args.allow_origin) + [s["url"] for s in steps if s["action"] == "navigate"])
+    out = web_observe.Output(t, redact.load_secrets_file(args.secrets_file))
+    return web_observe.LivePlan(out, "", allow, list(args.allow_origin), steps, seed, args.timeout)
 
 
 def _seed_file(path: str | None) -> dict | None:

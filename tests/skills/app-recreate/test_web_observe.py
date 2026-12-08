@@ -808,6 +808,18 @@ class LiveCaptureTest(WebCase):
         self.assertEqual(r.returncode, 1, r.stderr)
         self.assertEqual(self.capture_of(json.loads(r.stdout))["dom"], [])
 
+    def test_a_web_task_refuses_origins_outside_its_allowed_origins(self):
+        manifest = self.c / "task.json"
+        doc = json.loads(manifest.read_text())
+        authority.record(self.t, manifest, {**doc, "web": {"origin": ALLOWED, "allowed_origins": [ALLOWED]}})
+        mock = WebMock(self)
+        r = self.web("capture", "--task", str(self.c), "--endpoint", mock.server.ws_url, "--allow-origin", ALLOWED,
+                     "--allow-origin", "http://other.test", "--url", ALLOWED + "/")
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("origin_refused", r.stderr)
+        self.assertEqual(mock.server.upgrades, 0)
+        self.assertEqual(self.capture(mock).returncode, 0)
+
     def test_an_ipv6_origin_keeps_its_brackets(self):
         self.assertEqual(web_observe.origin_of("http://[::1]:8080"), "http://[::1]:8080")
         self.assertEqual(web_observe.origin_of("https://[2001:db8::1]"), "https://[2001:db8::1]")
