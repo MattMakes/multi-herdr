@@ -818,9 +818,18 @@ class StatusTest(ParallelRolesTest):
         self.run_record(plan)
         self.assertNotIn(step, self.next_actions())
 
+    def test_a_run_record_without_an_authority_record_does_not_consume_the_plan(self) -> None:
+        start = self.spawn("observer", "--run-id", "smoke")
+        plan = write(self.c / "runs" / "smoke.json", {"argv": ["./app", "--help"]})
+        self.settle_ok(start, [plan])
+        step = self.observe_step(plan)
+        write(self.c / "runs" / "r-0123456789abcdef" / "run.json",
+              {"plan": f"runs/{plan.name}", "plan_sha256": sha256(plan), "status": "ok"})
+        self.assertEqual(self.next_actions()[0], step)
+
     def run_record(self, plan: Path, status: str = "ok") -> Path:
-        return write(self.c / "runs" / "r-0123456789abcdef" / "run.json",
-                     {"plan": f"runs/{plan.name}", "plan_sha256": sha256(plan), "status": status})
+        return bind(self.c, self.c / "runs" / "r-0123456789abcdef" / "run.json",
+                    {"plan": f"runs/{plan.name}", "plan_sha256": sha256(plan), "status": status})
 
     def test_the_plan_follows_edges_through_a_later_capability(self) -> None:
         self.approve({**DECISIONS, "export-csv": "later"}, {CART: [], STOCK: [], "export-csv": [CART],
@@ -834,13 +843,14 @@ class StatusTest(ParallelRolesTest):
                 for k in sorted(DECISIONS)]
         for listing_sha in ("0" * 64, None):
             self.bind_graph(caps, listing_sha)
-            for args in (("status", "--task", self.c), ("spawn", "analyst", "--unit", CART, "--task", self.c)):
-                r = self.cli(*args)
-                self.assertEqual(r.returncode, 2, (listing_sha, args, r.stdout))
-                self.assertIn("C/graph.json", r.stderr)
+            r = self.cli("spawn", "analyst", "--unit", CART, "--task", self.c)
+            self.assertEqual(r.returncode, 2, (listing_sha, r.stdout))
+            self.assertIn("C/graph.json", r.stderr)
+            status = self.status()
+            self.assertEqual((status["gate1"], status["units"], status["next"]), ("not-approved", [], []))
         (self.c / "graph.json").write_text("{}", encoding="utf-8")
-        r = self.cli("status", "--task", self.c)
-        self.assertEqual(r.returncode, 2, r.stdout)
+        status = self.status()
+        self.assertEqual((status["gate1"], status["next"]), ("not-approved", []))
         self.assertEqual(self.spawn_calls(), [])
 
     def test_the_plan_refuses_a_graph_of_another_list_without_the_gate1_binding(self) -> None:
@@ -1011,9 +1021,9 @@ class ObserverPlanTest(ParallelRolesTest):
         start = self.spawn("observer", "--run-id", "smoke")
         plan = write(self.c / "runs" / "smoke.json", {"argv": ["./app", "--help"]})
         self.settle_ok(start, [plan])
-        write(self.c / "runs" / "r-0123456789abcdef" / "run.json", {"plan": "runs/smoke.json", "plan_sha256": "0" * 64})
+        bind(self.c, self.c / "runs" / "r-0123456789abcdef" / "run.json", {"plan": "runs/smoke.json", "plan_sha256": "0" * 64})
         self.assertIn("observe-run", [a["step"] for a in self.next_actions()])
-        write(self.c / "runs" / "r-0123456789abcdef" / "run.json", {"plan": "runs/smoke.json", "plan_sha256": sha256(plan)})
+        bind(self.c, self.c / "runs" / "r-0123456789abcdef" / "run.json", {"plan": "runs/smoke.json", "plan_sha256": sha256(plan)})
         self.assertNotIn("observe-run", [a["step"] for a in self.next_actions()])
 
 

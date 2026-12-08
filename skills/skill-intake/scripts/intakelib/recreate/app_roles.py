@@ -1418,6 +1418,10 @@ def role_result(raw: str) -> dict:
         w, doc, problems = _settle(t, paths)
     if problems:
         raise RoleError(BAD_RESULT, "bad role result: " + "; ".join(problems))
+    return _result(w, doc)
+
+
+def _result(w: dict, doc: dict) -> dict:
     return {"id": w["id"], "role": w["role"], "unit": w.get("unit"), "run_id": w.get("run_id"),
             "worker": w.get("worker"), "status": doc["status"], "outputs": doc["outputs"],
             "error": evidence.escape(doc["error"]) if doc["error"] else None}

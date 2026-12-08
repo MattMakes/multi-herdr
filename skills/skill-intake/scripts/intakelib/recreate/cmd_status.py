@@ -250,35 +250,30 @@ def _scan_action(t: Task, unit: str, wave: int) -> dict:
     return action("scan", unit, wave, ["scan", "--task", str(t.c), *drafts])
 
 
+def _dicts(value) -> list[dict]:
+    return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
+
+
 def _replay_rows(record) -> list[dict]:
-    checks = record.get("checks") if isinstance(record, dict) else None
-    found = [c for c in checks if isinstance(c, dict) and c.get("check") == gate2.REPLAY] if isinstance(checks, list) else []
-    rows = found[0].get("scenarios") if found else None
-    return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
-
-
-def _for_unit(row: dict, unit: str) -> bool:
-    units = row.get("units")
-    return not isinstance(units, list) or unit in units
+    checks = _dicts(record.get("checks")) if isinstance(record, dict) else []
+    found = [c for c in checks if c.get("check") == gate2.REPLAY]
+    return _dicts(found[0].get("scenarios")) if found else []
 
 
 def _missing_steps(row: dict) -> list[tuple]:
-    checks, missing, gaps = row.get("checks"), row.get("missing"), row.get("gaps")
-    if isinstance(checks, list):
-        steps = [(c.get("index"), c.get("reason")) for c in checks if isinstance(c, dict) and c.get("state") == "missing"]
-    else:
-        steps = [(i, None) for i in missing] if isinstance(missing, list) else []
+    missing, gaps = row.get("missing"), row.get("gaps")
+    steps = [(i, None) for i in missing] if isinstance(missing, list) else []
     return steps + ([(None, g) for g in gaps] if isinstance(gaps, list) else [])
 
 
-def replay_gaps(record, unit: str) -> list[dict]:
+def _replay_gaps(record) -> list[dict]:
     return [{"scenario_id": r.get("scenario_id"), "step": step, "reason": reason, "close": CLOSE_GAP}
-            for r in _replay_rows(record) if _for_unit(r, unit) for step, reason in _missing_steps(r)]
+            for r in _replay_rows(record) for step, reason in _missing_steps(r)]
 
 
 def _verify_action(t: Task, unit: str, wave: int) -> dict:
     step = action("verify", unit, wave, ["verify", "--task", str(t.c), "--unit", unit], "operator")
-    gaps = replay_gaps(gate2.read_record(t, unit), unit)
+    gaps = _replay_gaps(gate2.read_record(t, unit))
     return {**step, "missing": gaps} if gaps else step
 
 
@@ -453,7 +448,7 @@ def _consumes(doc, digest: str) -> bool:
 
 def _consumed(t: Task, digest: str) -> bool:
     runs = t.c / "runs"
-    return any(_consumes(app_roles.read_doc(p, runs), digest) for p in sorted(runs.glob("r-*/run.json")))
+    return any(_consumes(app_roles.trusted_doc(t, p), digest) for p in sorted(runs.glob("r-*/run.json")))
 
 
 def _latest_observers(workers: list[dict]) -> list[dict]:
@@ -553,18 +548,31 @@ def _graph_current(t: Task) -> bool:
     return app_triage.graph_matches(graph.doc, listing.sha256, ids)
 
 
+def _empty_list(t: Task) -> bool:
+    doc = app_roles.trusted_doc(t, t.c / CAPABILITIES)
+    return not (isinstance(doc, dict) and doc.get("capabilities"))
+
+
+def _list_steps(t: Task) -> list[dict]:
+    if _empty_list(t):
+        return [action("curate", None, None, ["curate", "--task", str(t.c), "--edits", "<edits.json>"])]
+    return [] if _graph_current(t) else [action("graph", None, None, ["graph", "--task", str(t.c)])]
+
+
 def _inventory_steps(t: Task, recorded: set[str]) -> list[dict]:
     if f"C/{CAPABILITIES}" not in recorded:
         return [action("capabilities", None, None, ["capabilities", "--task", str(t.c)])]
-    graph = [] if _graph_current(t) else [action("graph", None, None, ["graph", "--task", str(t.c)])]
-    return _capture_steps(t) or graph
+    return _capture_steps(t) or _list_steps(t)
+
+
+def _packet_part(packet, key: str) -> dict:
+    part = packet.get(key) if isinstance(packet, dict) else None
+    return part if isinstance(part, dict) else {}
 
 
 def _packet_current(t: Task, packet) -> bool:
-    if not isinstance(packet, dict):
-        return False
-    listing, cycles = packet.get("capability_list"), packet.get("cycles")
-    if not isinstance(listing, dict) or not isinstance(cycles, dict) or cycles.get("graph") is not True:
+    listing, cycles = _packet_part(packet, "capability_list"), _packet_part(packet, "cycles")
+    if cycles.get("graph") is not True:
         return False
     graph_sha = app_roles.trusted_sha(t, t.c / "graph.json")
     return listing.get("sha256") == app_roles.trusted_sha(t, t.c / CAPABILITIES) and cycles.get("sha256") == graph_sha
@@ -604,7 +612,9 @@ GATE_ACTIONS = {"not-approved": pre_gate_actions, "awaiting": pre_gate_actions}
 
 def gate_actions(t: Task, gate: str, workers: list[dict]) -> list[dict]:
     build = GATE_ACTIONS.get(gate)
-    return _observer_spawn(t, workers) + build(t, workers) if build else []
+    if build is None or t.manifest.get("gate1") == gate1.APPROVED:
+        return []
+    return _observer_spawn(t, workers) + build(t, workers)
 
 
 def halted(t: Task) -> bool:

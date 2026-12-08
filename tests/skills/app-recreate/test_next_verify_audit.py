@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from base import bind, write_files
-from intakelib.recreate import app_audit, app_roles, state
+from intakelib.recreate import app_audit, app_domain, app_roles, state
 from test_parallel_roles import CART, RECEIPT, SCAFFOLD, STOCK, WAVE, ParallelRolesTest, write
 from test_standin import ORIGIN, StandinTestCase, capture, clean_transactions, har, scenario_record
 from test_triage_gate1 import ENV_COPY_APP, NORMAL_APP, TriageGate1Case, capability
@@ -146,6 +146,16 @@ class FreshnessTest(Gate2NextCase):
         entry.unlink()
         self.assertFalse(app_roles.fresh_record(self.task, CART, [SCAFFOLD]))
         self.assertNotEqual(self.unit_states()[CART], "passed")
+
+    def test_a_pass_is_current_only_while_each_upstream_pass_is_current(self) -> None:
+        self.passed_cart()
+        layer = {CART: [SCAFFOLD], SCAFFOLD: []}
+        self.assertTrue(app_roles.current_pass(self.task, CART, layer))
+        folder = app_domain.incident_folders(self.task, SCAFFOLD)[0]
+        write(folder / "inc-0badf00d.json", {"incident_id": "inc-0badf00d"})
+        self.assertTrue(app_roles.upstream_passed(self.task, CART, [SCAFFOLD]))
+        self.assertFalse(app_roles.current_pass(self.task, CART, layer))
+        self.assertFalse(app_roles.upstream_passed(self.task, SCAFFOLD, []))
 
     def test_a_new_contract_record_makes_every_record_stale(self) -> None:
         self.passed_cart()
@@ -734,6 +744,11 @@ class AuditLogTest(TriageGate1Case):
         self.assertEqual(self.next_steps(c), [capture])
         archive = write(self.tmp / "app.har", har(clean_transactions()))
         self.ok("web", "har", "--task", str(c), "--har", str(archive), "--allow-origin", ORIGIN)
+        curate = {"actor": "controller", "step": "curate", "unit": None, "wave": None,
+                  "argv": ["recreate", "curate", "--task", str(c), "--edits", "<edits.json>"]}
+        self.assertEqual(self.next_steps(c), [curate])
+        caps = json.loads((c / "capabilities.json").read_text(encoding="utf-8"))
+        bind(c, c / "capabilities.json", {**caps, "capabilities": [capability("fetch-data")]})
         self.assertEqual(self.next_steps(c), [self.step(c, "graph", "graph")])
 
     def test_no_approval_step_while_an_auditor_runs(self) -> None:
