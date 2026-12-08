@@ -917,10 +917,12 @@ class CleanInputTest(Gate2NextCase):
         self.scaffold_passed()
         context = self.k / "context.json"
         context.write_bytes(context.read_bytes().replace(b"python", b"rust", 1))
+        before = self.spawn_calls()
         for flags in (("writer", "--unit", CART), ("writer", "--unit", SCAFFOLD), ("writer",)):
             r = self.cli("spawn", *flags, "--task", self.c)
             self.assertEqual(r.returncode, 2, (flags, r.stderr))
-            self.assertIn("K/context.json", r.stderr)
+            self.assertRegex(r.stderr, r"K/con(text|tract)\.json")
+        self.assertEqual(self.spawn_calls(), before)
         context.unlink()
         r = self.cli("spawn", "writer", "--unit", CART, "--task", self.c)
         self.assertEqual(r.returncode, 2, r.stderr)

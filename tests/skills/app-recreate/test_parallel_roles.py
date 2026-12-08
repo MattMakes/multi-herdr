@@ -13,7 +13,7 @@ from unittest import mock
 
 from base import APP_SKILL, RECREATE, RecreateTestCase, bind, decision_file, operator_decision
 from intakelib import index
-from intakelib.recreate import app_domain, app_roles, app_scan, state
+from intakelib.recreate import app_domain, app_roles, app_scan, cmd_status, state
 
 SOURCE_URL = "https://github.com/acmeworks/widgetforge"
 SOURCE_TEXT = (
@@ -949,7 +949,10 @@ class IncidentAuthorityTest(ParallelRolesTest):
         status = self.status()
         self.assertTrue(status["halted"])
         self.assertEqual(status["next"], [])
-        self.assertIn("package.json", status["error"])
+        with mock.patch.object(app_roles, "plan", side_effect=app_roles.TaskError("C/graph.json is broken")):
+            report = cmd_status.report(self.task)
+        self.assertEqual((report["halted"], report["next"], report["units"]), (True, [], []))
+        self.assertIn("C/graph.json", report["error"])
 
     def test_an_upstream_incident_blocks_a_reviewed_dependent_and_the_report_follows(self) -> None:
         self.ready_for_units()

@@ -739,8 +739,9 @@ def _context(t: Task) -> None:
 def _ready_contract(t: Task, c: Claim, units: list[str], deps: list[str]) -> None:
     if not handed_off(t):
         raise TaskError("the contract writer needs a handed-off unit; run recreate handoff first")
-    if app_handoff.generation(t).get("refused"):
-        raise TaskError("refused: the handoff generation is refused; run recreate handoff again")
+    refused = app_handoff.generation(t).get("refused")
+    if refused:
+        raise TaskError(f"refused: the handoff generation is refused ({refused}); run recreate handoff again")
     _context(t)
 
 
