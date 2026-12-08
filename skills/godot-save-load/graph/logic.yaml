@@ -1,0 +1,270 @@
+schema_version: 1
+skill: godot-save-load
+source_digest: "sha256:129c5e5a9b99f1d914e1414edd853056345dd991a0fa74127f2814e79585ec25"
+kind: reference
+intent: >-
+  Reference for Godot 4.3+ save and load systems: pick ConfigFile for
+  settings, JSON for game saves, and avoid Resource files for player data.
+  SKILL.md covers save locations, the version field and a 10-item checklist.
+  Deep branches in references hold the binary store_var and get_var path with
+  the allow_objects trust rule, the JSON number-type trap, compressed saves,
+  crash-safe writes with temp file and rename, rolling backups, checksum
+  fallback, encrypted saves and their limits, when to save (autosave, quit
+  request, Android pause), and stable ids for saveable nodes.
+triggers:
+  - phrase: "implement a save or load system"
+    when: "the task adds or reviews game saves in a Godot project"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "save settings with ConfigFile"
+    when: "the task stores audio, video or control settings"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "which format for saves: ConfigFile, JSON or Resource"
+    when: "the serialization strategy is not chosen"
+    depth: 1
+    source: {file: SKILL.md, section: 1. Strategy Comparison}
+  - phrase: "load a .tres or .res file from a player or mod"
+    when: "a Resource file comes from an untrusted source"
+    depth: 1
+    source: {file: SKILL.md, section: 1. Strategy Comparison}
+  - phrase: "persistent nodes that save their own state"
+    when: "a larger game needs per-node save and load hooks"
+    depth: 1
+    source: {file: references/save-architecture.md, section: SaveableComponent Pattern}
+  - phrase: "old saves must keep working after a schema change"
+    when: "the save format changes between releases"
+    depth: 1
+    source: {file: references/version-migration.md, section: 6. Version Migration}
+  - phrase: "integers load as floats from JSON"
+    when: "a loaded save has float values where int is needed, or a Dictionary key lookup fails"
+    depth: 2
+    source: {file: references/binary-saves.md, section: JSON loses types}
+  - phrase: "store_var and get_var with allow_objects"
+    when: "a save must keep exact Godot types or uses the binary Variant path"
+    depth: 2
+    source: {file: references/binary-saves.md, section: "`allow_objects` is a trust boundary"}
+  - phrase: "compress a large save file"
+    when: "world state is large, for example explored tiles or many placed objects"
+    depth: 2
+    source: {file: references/binary-saves.md, section: Compression}
+  - phrase: "a crash during a save destroys the file"
+    when: "the game can crash, lose power or be killed while it writes a save"
+    depth: 2
+    source: {file: references/safe-writes.md, section: "Write to a temp file, then rename"}
+  - phrase: "backup and checksum fallback for a damaged save"
+    when: "a save can be truncated or edited and the game must recover"
+    depth: 2
+    source: {file: references/safe-writes.md, section: Checksum and fallback}
+  - phrase: "encrypted save with a password"
+    when: "the task asks to encrypt saves or stop players editing them"
+    depth: 2
+    source: {file: references/safe-writes.md, section: Encrypted saves}
+  - phrase: "autosave or save on quit or Android pause"
+    when: "the task decides when the game saves"
+    depth: 2
+    source: {file: references/safe-writes.md, section: When to save}
+  - phrase: "saved object ids change between runs"
+    when: "a save uses get_instance_id or unstable ids for placed objects"
+    depth: 2
+    source: {file: references/safe-writes.md, section: Identity across sessions}
+skill_links:
+  - type: composes_with
+    target: godot-resource-pattern
+    when: ["the data is a custom Resource container"]
+    reason: "SKILL.md names it for custom Resource data containers that feed the save Dictionary."
+  - type: composes_with
+    target: godot-inventory-system
+    when: ["the save holds inventory"]
+    reason: "SKILL.md names it for inventory serialization patterns."
+  - type: composes_with
+    target: godot-project-setup
+    when: ["a SaveManager autoload is set up"]
+    reason: "SKILL.md names it for SaveManager autoload setup."
+  - type: composes_with
+    target: godot-popochiu
+    when: ["the project uses the Popochiu adventure framework"]
+    reason: "SKILL.md names it for adventure-framework saves."
+  - type: composes_with
+    target: godot-save-security
+    when: ["saves must be tamper-evident"]
+    reason: "godot-save-security owns HMAC and signed-manifest techniques that go beyond the checksum and encryption limits here."
+scenes:
+  - id: choose-and-write
+    type: ACT
+    goal: "Pick a save format, write it safely and keep old saves loadable."
+    entry_conditions: ["the task adds or changes save or load code"]
+    exit_conditions: ["the implementation checklist passes"]
+    steps:
+      - id: choose-format
+        when: "the serialization format is not chosen"
+        do: "Use ConfigFile for settings and JSON for game saves; never use .tres or .res for player data. Use the binary path when exact types or large state matter."
+        check: "no Resource file holds player-controlled save data"
+        source: {file: SKILL.md, section: 1. Strategy Comparison}
+      - id: set-save-path
+        when: "the code writes or reads save files"
+        do: "Save under user://, never res://, and call DirAccess.make_dir_recursive_absolute() before the first write."
+        check: "every save path starts with user:// and the directory exists before the write"
+        source: {file: SKILL.md, section: 5. Save File Locations}
+      - id: add-version-field
+        when: "the code builds a save Dictionary"
+        do: "Write an integer version field at the top and migrate older versions forward step by step on load."
+        check: "the save has a version integer and _migrate() handles every version from 0 to current"
+        source: {file: references/version-migration.md, section: 6. Version Migration}
+      - id: convert-json-types
+        when: "a JSON loader restores ints, vectors or colors"
+        do: "Cast with int() and float() and rebuild Vector2, Vector3 and Color from x, y, z components on load."
+        check: "no int property or Dictionary key holds a float after load"
+        needs: [choose-format]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/binary-saves.md, section: JSON loses types}
+      - id: keep-objects-off
+        when: "the code uses store_var or get_var on player-reachable data"
+        do: "Pass false for full_objects and allow_objects, and validate types and ranges of what you read."
+        check: "no get_var or store_var call on a player save passes true"
+        needs: [choose-format]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/binary-saves.md, section: "`allow_objects` is a trust boundary"}
+      - id: write-safely
+        when: "the code writes a save file"
+        do: "Write to a .tmp file in the same directory, check the store result, copy the old save to .bak, then rename over the target."
+        check: "a crash mid-write leaves either the old save or the new save"
+        needs: [set-save-path]
+        source: {file: references/safe-writes.md, section: "Write to a temp file, then rename"}
+      - id: add-checksum-fallback
+        when: "damaged or edited saves must be detected"
+        do: "Store a sha256 of the payload in the file, verify it on load, and try the .bak file when the check fails."
+        check: "a damaged save loads the backup and tells the player"
+        needs: [write-safely]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/safe-writes.md, section: Checksum and fallback}
+      - id: choose-save-moments
+        when: "the code decides when to save"
+        do: "Save on checkpoints, menus and quit, handle NOTIFICATION_WM_CLOSE_REQUEST, add NOTIFICATION_APPLICATION_PAUSED on Android, and guard with a _saving flag."
+        check: "no save runs each physics frame and no second save starts while one runs"
+        needs: [write-safely]
+        source: {file: references/safe-writes.md, section: When to save}
+      - id: use-stable-ids
+        when: "saveable nodes have ids"
+        do: "Give each saveable node an exported stable id and never save get_instance_id()."
+        check: "ids stay the same across sessions"
+        source: {file: references/safe-writes.md, section: Identity across sessions}
+  - id: finish-checklist
+    type: VERIFY
+    goal: "Check the implementation against the SKILL.md checklist."
+    entry_conditions: ["the save system code is written"]
+    exit_conditions: ["all 10 checklist items hold"]
+    steps:
+      - id: run-checklist
+        when: "the save code is done"
+        do: "Walk the 10 implementation checklist items and fix each failure."
+        check: "each of the 10 items is confirmed or a fix is made"
+        needs: [add-version-field, set-save-path]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 7. Implementation Checklist}
+topics:
+  - id: strategy-comparison
+    title: "Strategy comparison"
+    triggers: ["ConfigFile vs JSON vs Resource", "tres security warning"]
+    summary: "ConfigFile for settings, JSON for saves, Resource only for trusted editor data because .tres and .res can run embedded GDScript."
+    source: {file: SKILL.md, section: 1. Strategy Comparison}
+  - id: configfile
+    title: "ConfigFile settings"
+    triggers: ["set_value", "get_value", "settings menu"]
+    summary: "INI-style sections with set_value then save, and load then get_value with a default; GDScript and C# examples."
+    source: {file: references/configfile.md, section: 2. ConfigFile — Settings}
+  - id: json-saves
+    title: "JSON game saves"
+    triggers: ["JSON.stringify", "JSON.parse_string", "save slot"]
+    summary: "Serialize a gameplay Dictionary to user://save_<slot>.json through FileAccess; 4.7 prints empty dictionaries as {} even with an indent."
+    source: {file: references/json-saves.md, section: 3. JSON — Game Saves}
+  - id: save-architecture
+    title: "SaveableComponent architecture"
+    triggers: ["SaveableComponent", "save_callable", "load_callable"]
+    summary: "Each persistent node declares save and load callables; a save manager iterates them by id into a master Dictionary."
+    source: {file: references/save-architecture.md, section: SaveableComponent Pattern}
+  - id: save-locations
+    title: "Save file locations"
+    triggers: ["user:// path", "app_userdata"]
+    summary: "user:// maps to a per-platform writable folder; res:// is read-only in exports."
+    source: {file: SKILL.md, section: 5. Save File Locations}
+  - id: version-migration
+    title: "Version migration"
+    triggers: ["version field", "_migrate", "v1 to v2"]
+    summary: "Store an integer version and migrate older saves forward one step at a time."
+    source: {file: references/version-migration.md, section: 6. Version Migration}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["save system review", "save system done"]
+    summary: "10 checks: format choice, version field, user:// path, directory creation, vector components, return codes, migration, no Resource saves, slot helpers, stable ids."
+    source: {file: SKILL.md, section: 7. Implementation Checklist}
+  - id: json-number-trap
+    title: "JSON number and type loss"
+    triggers: ["float instead of int", "Vector3 from JSON"]
+    summary: "Every JSON number loads as float and vectors, colors and StringName must be rebuilt, so cast on load."
+    source: {file: references/binary-saves.md, section: JSON loses types}
+  - id: binary-saves
+    title: "Binary saves with store_var"
+    triggers: ["store_var", "get_var", "bytes_to_var"]
+    summary: "Keeps Godot types exactly; wrap the data in a version payload and pass false for objects."
+    source: {file: references/binary-saves.md, section: The binary path keeps types}
+  - id: allow-objects
+    title: "allow_objects trust boundary"
+    triggers: ["allow_objects", "full_objects", "bytes_to_var_with_objects"]
+    summary: "true lets a crafted save build Objects with scripts and run code; use false for any player-reachable data."
+    source: {file: references/binary-saves.md, section: "`allow_objects` is a trust boundary"}
+  - id: compression
+    title: "Compressed saves"
+    triggers: ["open_compressed", "COMPRESSION_ZSTD", "PackedByteArray.compress"]
+    summary: "Compression pays off for large world state; read with the same mode as write; decompress needs the stored size."
+    source: {file: references/binary-saves.md, section: Compression}
+  - id: json-or-binary
+    title: "Choosing JSON or binary"
+    triggers: ["JSON or binary", "debug dump"]
+    summary: "JSON for editable saves, binary for exact types and size, and both need version and migration."
+    source: {file: references/binary-saves.md, section: Choosing JSON or binary}
+  - id: crash-safe-writes
+    title: "Crash-safe writes"
+    triggers: ["tmp file rename", "rename_absolute", "truncated save"]
+    summary: "FileAccess WRITE truncates at once; write a .tmp in the same directory, check the store result, keep a .bak and rename over the save."
+    source: {file: references/safe-writes.md, section: "Write to a temp file, then rename"}
+  - id: checksum-fallback
+    title: "Checksum and fallback"
+    triggers: ["sha256_text", "get_sha256", "load backup"]
+    summary: "A hash inside the file detects damage, not cheating; on failure load the .bak and tell the player."
+    source: {file: references/safe-writes.md, section: Checksum and fallback}
+  - id: encrypted-saves
+    title: "Encrypted saves"
+    triggers: ["open_encrypted_with_pass", "AESContext ECB"]
+    summary: "The key ships in the .pck so encryption stops only casual edits; do not build ECB ciphers; a wrong password gives ERR_FILE_CORRUPT."
+    source: {file: references/safe-writes.md, section: Encrypted saves}
+  - id: when-to-save
+    title: "When to save"
+    triggers: ["autosave Timer", "auto_accept_quit", "NOTIFICATION_APPLICATION_PAUSED"]
+    summary: "Save on explicit events, skip autosave in combat, handle close request and Android pause, and guard with a _saving flag."
+    source: {file: references/safe-writes.md, section: When to save}
+  - id: stable-identity
+    title: "Identity across sessions"
+    triggers: ["get_instance_id", "stable id"]
+    summary: "Instance ids change each run; use an exported StringName or seed plus index."
+    source: {file: references/safe-writes.md, section: Identity across sessions}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "SKILL.md body does not link or name the deep references binary-saves.md and safe-writes.md outside the Fleet additions list at the end; the checklist omits crash-safe writes and allow_objects."
+    target: references/safe-writes.md
+  - code: missing_verify
+    severity: low
+    detail: "The SKILL.md checklist has no item for crash-safe writes, backup fallback, the allow_objects false rule or save timing."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "SKILL.md says 'ConfigFile, JSON, Resource serialization' but never says how to save Resources safely, and the checklist forbids Resource saves for player data."
+    target: SKILL.md
+  - code: near_duplicate
+    severity: low
+    detail: "Encryption, tamper limits and key handling overlap with godot-save-security, and SKILL.md does not point to that skill."
+    target: godot-save-security
