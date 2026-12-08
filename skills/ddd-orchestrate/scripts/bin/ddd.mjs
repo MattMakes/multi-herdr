@@ -68,77 +68,192 @@ function findCommand(argv) {
 
 class UsageError extends Error {}
 
-function parseArgs(spec, argv) {
-  const res = {};
-  const names = Object.keys(spec.options);
-  for (const n of names) {
-    const o = spec.options[n];
-    res[o.dest] = o.action === "append" ? [...(o.default ?? [])] : o.action === "store_true" ? false : (o.default ?? undefined);
+function usageFailure(message) {
+  throw new UsageError(message);
+}
+
+function requireUsage(ok, message) {
+  return ok || usageFailure(message);
+}
+
+class ArgCursor {
+  constructor(argv) {
+    this.argv = argv;
+    this.i = 0;
+    this.onlyPositional = false;
   }
-  const positional = [];
-  let i = 0;
-  let onlyPositional = false;
-  const isOpt = (a) => !onlyPositional && a.startsWith("-") && a.length > 1 && !/^-\d/.test(a);
-  while (i < argv.length) {
-    const a = argv[i];
-    if (!onlyPositional && a === "--") { onlyPositional = true; i++; continue; }
-    if (!isOpt(a)) { positional.push(a); i++; continue; }
-    let [name, inline] = a.includes("=") ? [a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)] : [a, undefined];
-    if (name === "-h" || name === "--help") return { help: true };
-    if (!spec.options[name]) {
-      const matches = names.filter((n) => n.startsWith(name));
-      if (matches.length === 1) name = matches[0];
-      else if (matches.length > 1) throw new UsageError(`ambiguous option: ${name} could match ${matches.join(", ")}`);
-      else throw new UsageError(`unrecognized arguments: ${a}`);
-    }
-    const o = spec.options[name];
-    i++;
-    if (o.action === "store_true") {
-      if (inline !== undefined) throw new UsageError(`argument ${name}: ignored explicit argument '${inline}'`);
-      res[o.dest] = true;
-      continue;
-    }
-    if (o.nargs === "*") {
-      const vals = inline !== undefined ? [inline] : [];
-      while (inline === undefined && i < argv.length && !isOpt(argv[i]) && argv[i] !== "--") vals.push(argv[i++]);
-      res[o.dest] = vals.map((v) => convert(o, name, v));
-      continue;
-    }
-    let value = inline;
-    if (value === undefined) {
-      if (i >= argv.length || (isOpt(argv[i]) && argv[i] !== "--")) throw new UsageError(`argument ${name}: expected one argument`);
-      value = argv[i++];
-    }
-    value = convert(o, name, value);
-    if (o.action === "append") res[o.dest].push(value);
-    else res[o.dest] = value;
+
+  done() {
+    return this.i >= this.argv.length;
   }
-  let p = 0;
-  for (const spec_ of spec.positionals ?? []) {
-    if (spec_.nargs === "*") { res[spec_.dest] = positional.slice(p); p = positional.length; continue; }
-    if (p >= positional.length) {
-      if (spec_.nargs === "?") { res[spec_.dest] = spec_.default; continue; }
-      throw new UsageError(`the following arguments are required: ${spec_.dest}`);
-    }
-    const v = positional[p++];
-    if (spec_.choices && !spec_.choices.includes(v)) {
-      throw new UsageError(`argument ${spec_.dest}: invalid choice: '${v}' (choose from ${spec_.choices.map((c) => `'${c}'`).join(", ")})`);
-    }
-    res[spec_.dest] = v;
+
+  peek() {
+    return this.argv[this.i];
   }
-  if (p < positional.length) throw new UsageError(`unrecognized arguments: ${positional.slice(p).join(" ")}`);
+
+  take() {
+    return this.argv[this.i++];
+  }
+
+  isOption(a) {
+    return !this.onlyPositional && a.startsWith("-") && a.length > 1 && !/^-\d/.test(a);
+  }
+
+  classify(a) {
+    return !this.onlyPositional && a === "--" ? "separator" : (this.isOption(a) ? "option" : "positional");
+  }
+
+  endsValues(a) {
+    return this.isOption(a) || a === "--";
+  }
+
+  takeValues() {
+    const rest = this.argv.slice(this.i);
+    const end = rest.findIndex(this.endsValues, this);
+    const count = end === -1 ? rest.length : end;
+    this.i += count;
+    return rest.slice(0, count);
+  }
+
+  takeValue(name) {
+    const next = this.peek();
+    requireUsage(!this.done() && !(this.isOption(next) && next !== "--"), `argument ${name}: expected one argument`);
+    return this.take();
+  }
+}
+
+function initialValue(o) {
+  return o.action === "append" ? [...(o.default ?? [])] : (o.action === "store_true" ? false : (o.default ?? undefined));
+}
+
+function initialEntry(o) {
+  return [o.dest, initialValue(o)];
+}
+
+function splitInline(a) {
+  const eq = a.indexOf("=");
+  return eq === -1 ? [a, undefined] : [a.slice(0, eq), a.slice(eq + 1)];
+}
+
+function startsWithText(prefix, name) {
+  return name.startsWith(prefix);
+}
+
+function prefixMatch(matches, given, raw) {
+  requireUsage(matches.length < 2, `ambiguous option: ${given} could match ${matches.join(", ")}`);
+  requireUsage(matches.length === 1, `unrecognized arguments: ${raw}`);
+  return matches[0];
+}
+
+function optionName(options, given, raw) {
+  return options[given] ? given : prefixMatch(Object.keys(options).filter(startsWithText.bind(undefined, given)), given, raw);
+}
+
+function storeFlag(o, name, inline, cursor, res) {
+  requireUsage(inline === undefined, `argument ${name}: ignored explicit argument '${inline}'`);
+  res[o.dest] = true;
+}
+
+function storeMany(o, name, inline, cursor, res) {
+  res[o.dest] = (inline === undefined ? cursor.takeValues() : [inline]).map(convert.bind(undefined, o, name));
+}
+
+function storeOne(o, name, inline, cursor, res) {
+  const value = convert(o, name, inline === undefined ? cursor.takeValue(name) : inline);
+  res[o.dest] = o.action === "append" ? [...res[o.dest], value] : value;
+}
+
+function optionKind(o) {
+  return o.action === "store_true" ? "flag" : (o.nargs === "*" ? "many" : "one");
+}
+
+const OPTION_STORES = { flag: storeFlag, many: storeMany, one: storeOne };
+
+function storeOption(options, name, inline, cursor, res) {
+  OPTION_STORES[optionKind(options[name])](options[name], name, inline, cursor, res);
+  return false;
+}
+
+function isHelpFlag(word) {
+  return word === "-h" || word === "--help";
+}
+
+function readOption(spec, cursor, a, positional, res) {
+  const [given, inline] = splitInline(a);
+  return isHelpFlag(given) || storeOption(spec.options, optionName(spec.options, given, a), inline, cursor, res);
+}
+
+function startPositionals(spec, cursor) {
+  cursor.onlyPositional = true;
+  return false;
+}
+
+function addPositional(spec, cursor, a, positional) {
+  positional.push(a);
+  return false;
+}
+
+const ARG_READERS = { separator: startPositionals, positional: addPositional, option: readOption };
+
+function readArg(spec, cursor, positional, res) {
+  const a = cursor.take();
+  return ARG_READERS[cursor.classify(a)](spec, cursor, a, positional, res);
+}
+
+function quoted(text) {
+  return `'${text}'`;
+}
+
+function checkedChoice(choices, label, v) {
+  requireUsage(!choices || choices.includes(v), `${label}: invalid choice: '${v}' (choose from ${(choices ?? []).map(quoted).join(", ")})`);
+  return v;
+}
+
+function assignRest(positional, res, p, spec) {
+  res[spec.dest] = positional.slice(p);
+  return positional.length;
+}
+
+function assignMissing(positional, res, p, spec) {
+  requireUsage(spec.nargs === "?", `the following arguments are required: ${spec.dest}`);
+  res[spec.dest] = spec.default;
+  return p;
+}
+
+function assignOne(positional, res, p, spec) {
+  res[spec.dest] = checkedChoice(spec.choices, `argument ${spec.dest}`, positional[p]);
+  return p + 1;
+}
+
+const POSITIONAL_ASSIGNERS = { rest: assignRest, missing: assignMissing, one: assignOne };
+
+function assignPositional(positional, res, p, spec) {
+  const kind = spec.nargs === "*" ? "rest" : (p < positional.length ? "one" : "missing");
+  return POSITIONAL_ASSIGNERS[kind](positional, res, p, spec);
+}
+
+function withPositionals(specs, positional, res) {
+  const used = specs.reduce(assignPositional.bind(undefined, positional, res), 0);
+  requireUsage(used >= positional.length, `unrecognized arguments: ${positional.slice(used).join(" ")}`);
   return res;
 }
 
+function parseArgs(spec, argv) {
+  const res = Object.fromEntries(Object.values(spec.options).map(initialEntry));
+  const positional = [];
+  const cursor = new ArgCursor(argv);
+  let help = false;
+  while (!help && !cursor.done()) help = readArg(spec, cursor, positional, res);
+  return help ? { help: true } : withPositionals(spec.positionals ?? [], positional, res);
+}
+
+function toInt(name, v) {
+  requireUsage(/^\s*[+-]?\d+\s*$/.test(v), `argument ${name}: invalid int value: '${v}'`);
+  return parseInt(v, 10);
+}
+
 function convert(o, name, v) {
-  if (o.type === "int") {
-    if (!/^\s*[+-]?\d+\s*$/.test(v)) throw new UsageError(`argument ${name}: invalid int value: '${v}'`);
-    return parseInt(v, 10);
-  }
-  if (o.choices && !o.choices.includes(v)) {
-    throw new UsageError(`argument ${name}: invalid choice: '${v}' (choose from ${o.choices.map((c) => `'${c}'`).join(", ")})`);
-  }
-  return v;
+  return o.type === "int" ? toInt(name, v) : checkedChoice(o.choices, `argument ${name}`, v);
 }
 
 const INIT_SPEC = {
