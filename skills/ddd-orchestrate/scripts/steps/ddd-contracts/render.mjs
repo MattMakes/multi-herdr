@@ -8,8 +8,12 @@ import {
 
 const USAGE = "[ddd_dir]";
 
-const GROUPS = [["publishes", "Publishes"], ["calls", "Calls out to external systems"],
-  ["clients", "Accepts from clients"], ["externals", "Receives from external systems"]];
+const GROUPS = [
+  { key: "publishes", heading: "Publishes" },
+  { key: "calls", heading: "Calls out to external systems" },
+  { key: "clients", heading: "Accepts from clients" },
+  { key: "externals", heading: "Receives from external systems" },
+];
 
 function typeStr(sub) {
   if (!isDict(sub)) return "any";
@@ -118,144 +122,307 @@ function entryBody(e, producer, dddDir, manifest) {
   return L;
 }
 
-export function cmdRender(a, dddDir, print) {
-  const A = loadWorkspace(dddDir);
-  const manifest = asDict(get(A, "manifest"));
-  const rel = relPrefix(A, dddDir);
-  const outDir = path.join(dddDir, "10-contracts");
-  const cpath = path.join(outDir, "contracts.json");
-  if (!exists(cpath)) throw new IoError(`error: ${cpath} not found — run ddd contracts prefill first`);
+function loadRenderDocument(cpath) {
+  if (!exists(cpath)) {
+    throw new IoError(`error: ${cpath} not found — run ddd contracts prefill first`);
+  }
+  return parseRenderDocument(cpath);
+}
+
+function parseRenderDocument(file) {
   let doc;
   try {
-    doc = loadJson(cpath);
+    doc = loadJson(file);
   } catch (e) {
-    throw new IoError(`error: invalid JSON in ${cpath}: ${e.message}`);
+    throw new IoError(`error: invalid JSON in ${file}: ${e.message}`);
   }
-  const rawEntries = get(doc, "entries", []);
-  const entries = asList(or(rawEntries, [])).filter(isDict);
-  const { xp, inproc } = crossParty(A);
-  const { contexts, names, externals, actors } = partySets(A);
-  const ctxSet = new Set(contexts);
-  const producerOf = new Map();
-  for (const e of entries) {
-    const mid = or(get(asDict(get(e, "provenance")), "connect"), get(e, "id"));
-    producerOf.set(get(e, "id"), or(get(asDict(xp.get(mid)), "producer"), get(e, "domain")));
-  }
-  const extra = new Set(entries.map((e) => get(e, "domain")));
-  for (const c of ctxSet) extra.delete(c);
+  return doc;
+}
+
+function contractProducers(entries, xp) {
+  return new Map(entries.map(contractProducer.bind(undefined, xp)));
+}
+
+function contractProducer(xp, entry) {
+  const id = get(entry, "id");
+  const source = or(get(get(entry, "provenance"), "connect"), id);
+  return [id, or(get(xp.get(source), "producer"), get(entry, "domain"))];
+}
+
+function entryDomain(entry) {
+  return get(entry, "domain");
+}
+
+function sectionOrder(entries, contexts) {
+  const extra = new Set(entries.map(entryDomain));
+  contexts.forEach(extra.delete.bind(extra));
   extra.delete(null);
-  const ordered = [...contexts, ...sorted(extra)];
-  const place = new Map();
-  for (const e of entries) {
-    const eid = get(e, "id");
-    const p = producerOf.get(eid) ?? null;
-    const dom = get(e, "domain");
-    const home = ctxSet.has(dom) ? dom : null;
-    if (ctxSet.has(p)) place.set(eid, [p, get(e, "direction") === "outbound" ? "calls" : "publishes"]);
-    else if (actors.has(p)) place.set(eid, [home, "clients"]);
-    else if (externals.has(p)) place.set(eid, [home, "externals"]);
-    else place.set(eid, [home, "publishes"]);
+  return [...contexts, ...sorted(extra)];
+}
+
+function contractPlacement(entries, producerOf, parties) {
+  const contexts = new Set(parties.contexts);
+  return new Map(entries.map(placeEntry.bind(undefined, producerOf, parties, contexts)));
+}
+
+function placeEntry(producerOf, parties, contexts, entry) {
+  const id = get(entry, "id");
+  const producer = producerOf.get(id) ?? null;
+  return [id, sectionPlacement(parties, contexts, entry, producer)];
+}
+
+function sectionPlacement(parties, contexts, entry, producer) {
+  const domain = get(entry, "domain");
+  const home = contexts.has(domain) ? domain : null;
+  if (contexts.has(producer)) {
+    return [producer, get(entry, "direction") === "outbound" ? "calls" : "publishes"];
   }
-  const byCtx = new Map(ordered.map((ctx) => [ctx, Object.fromEntries(GROUPS.map(([g]) => [g, []]))]));
-  for (const e of entries) {
-    const [ctx, grp] = place.get(get(e, "id")) ?? [null, "publishes"];
-    if (byCtx.has(ctx)) byCtx.get(ctx)[grp].push(e);
+  return [home, recipientGroup(parties, producer)];
+}
+
+function recipientGroup(parties, producer) {
+  if (parties.actors.has(producer)) {
+    return "clients";
   }
-  const homeOf = (e) => (place.get(get(e, "id")) ?? [null])[0];
-  const consumed = new Map(ordered.map((ctx) => [ctx,
-    entries.filter((e) => asList(get(e, "consumers")).includes(ctx) && homeOf(e) !== ctx)]));
-  const haveSection = new Set(ordered.filter((ctx) => Object.values(byCtx.get(ctx)).some((g) => g.length) || consumed.get(ctx).length));
+  return parties.externals.has(producer) ? "externals" : "publishes";
+}
+
+function sectionGroups(entries, ordered, place) {
+  const byCtx = new Map(ordered.map(emptySection));
+  entries.forEach(groupEntry.bind(undefined, byCtx, place));
+  return byCtx;
+}
+
+function emptyGroup({ key }) {
+  return [key, []];
+}
+
+function emptySection(ctx) {
+  return [ctx, Object.fromEntries(GROUPS.map(emptyGroup))];
+}
+
+function groupEntry(byCtx, place, entry) {
+  const [ctx, group] = place.get(get(entry, "id")) ?? [null, "publishes"];
+  const section = byCtx.get(ctx);
+  if (section) {
+    section[group].push(entry);
+  }
+}
+
+function contractHome(place, entry) {
+  return (place.get(get(entry, "id")) ?? [null])[0];
+}
+
+function consumesElsewhere(ctx, place, entry) {
+  return asList(get(entry, "consumers")).includes(ctx) && contractHome(place, entry) !== ctx;
+}
+
+function hasSection(byCtx, consumed, ctx) {
+  return Object.values(byCtx.get(ctx)).some(hasEntries) || consumed.get(ctx).length;
+}
+
+function hasEntries(entries) {
+  return entries.length > 0;
+}
+
+function layoutSections(entries, contexts, placement) {
+  const ordered = sectionOrder(entries, contexts);
+  const byCtx = sectionGroups(entries, ordered, placement.place);
+  const consumed = new Map(ordered.map((ctx) => [ctx, entries.filter(consumesElsewhere.bind(undefined, ctx, placement.place))]));
+  return { ...placement, ordered, byCtx, consumed,
+    haveSection: new Set(ordered.filter(hasSection.bind(undefined, byCtx, consumed))) };
+}
+
+function pageOpening(doc, manifest, rel) {
   const title = or(get(manifest, "title"), or(get(manifest, "project"), "system"));
-  const h = entriesHash(rawEntries, get(doc, "plain_words"));
-  const L = [`# Message contracts — ${pyStr(title)}`, "",
-    `<!-- generated by ddd contracts render from ${rel}/10-contracts/contracts.json ` +
-    `entries-sha256: ${h} — do not edit by hand; edit contracts.json and re-run render -->`, "",
+  return [`# Message contracts — ${pyStr(title)}`, "", ...plainWordsBlock(doc),
+    renderMarker(doc, rel), "",
     "Every message that crosses a party boundary, with its payload schema, a validated example, an " +
     "owner and the business rules that hold for it. Per context: what it publishes, what it calls " +
     "out to, what it accepts from clients, what it receives from external systems (all in full), " +
     "and what it consumes (linked to the section that holds the contract).", "",
     "| Contract | Kind | Producer → consumers | Delivery | Version | Status |",
     "|---|---|---|---|---|---|"];
-  L.splice(2, 0, ...plainWordsBlock(doc));
-  const nameOf = (ctx) => (names.has(ctx) ? pyStr(names.get(ctx)) : titlecase(ctx));
-  for (const e of entries) {
-    const p = or(producerOf.get(get(e, "id")) ?? null, "?");
-    const tags = truthy(get(e, "inherited")) ? ["inherited"] : [];
-    if (get(e, "direction") === "outbound") tags.push("outbound call");
-    if (truthy(get(e, "client"))) tags.push(`client: ${pyStr(e.client)}`);
-    const tag = tags.length ? ` (${tags.join("; ")})` : "";
-    const also = truthy(get(e, "channels")) ? ` (+ ${channelNames(e.channels)})` : "";
-    L.push(`| ${pyStr(get(e, "name"))} (\`${pyStr(get(e, "id"))}\`)${tag} | ${pyStr(get(e, "kind"))} | ${pyStr(p)} → ` +
-      `${joinIds(get(e, "consumers"))} | ${pyStr(get(e, "delivery"))} via ${pyStr(get(e, "via"))}${also} | ` +
-      `${pyStr(get(e, "version"))} | ${pyStr(get(e, "entityStatus"))} |`);
+}
+
+function renderMarker(doc, rel) {
+  const hash = entriesHash(get(doc, "entries", []), get(doc, "plain_words"));
+  return `<!-- generated by ddd contracts render from ${rel}/10-contracts/contracts.json ` +
+    `entries-sha256: ${hash} — do not edit by hand; edit contracts.json and re-run render -->`;
+}
+
+function summaryRow(producerOf, e) {
+  const producer = producerName(producerOf, e, "?");
+  const route = `${pyStr(producer)} → ${joinIds(get(e, "consumers"))}`;
+  return `| ${contractName(e)}${summaryTags(e)} | ${pyStr(get(e, "kind"))} | ${route} | ${summaryDelivery(e)} | ` +
+    `${pyStr(get(e, "version"))} | ${pyStr(get(e, "entityStatus"))} |`;
+}
+
+function producerName(producerOf, entry, fallback) {
+  return or(producerOf.get(get(entry, "id")) ?? null, fallback);
+}
+
+function contractName(e) {
+  return `${pyStr(get(e, "name"))} (\`${pyStr(get(e, "id"))}\`)`;
+}
+
+function summaryTags(e) {
+  const fields = [
+    truthy(get(e, "inherited")) ? "inherited" : "",
+    get(e, "direction") === "outbound" ? "outbound call" : "",
+    truthy(get(e, "client")) ? `client: ${pyStr(e.client)}` : "",
+  ];
+  const tags = fields.filter(Boolean).join("; ");
+  return tags ? ` (${tags})` : "";
+}
+
+function summaryDelivery(e) {
+  const also = truthy(get(e, "channels")) ? ` (+ ${channelNames(e.channels)})` : "";
+  return `${deliveryLabel(e)}${also}`;
+}
+
+function deliveryLabel(e) {
+  return `${pyStr(get(e, "delivery"))} via ${pyStr(get(e, "via"))}`;
+}
+
+function contextName(names, ctx) {
+  return names.has(ctx) ? pyStr(names.get(ctx)) : titlecase(ctx);
+}
+
+function contextSections(lines, layout, entries, paths) {
+  layout.ordered.filter(layout.haveSection.has.bind(layout.haveSection))
+    .forEach(appendContext.bind(undefined, lines, layout, paths));
+  appendUnplaced(lines, entries, layout, paths);
+}
+
+function appendContext(lines, layout, paths, ctx) {
+  lines.push(`## ${contextName(layout.names, ctx)} context`, "");
+  GROUPS.forEach(appendGroup.bind(undefined, lines, layout, paths, ctx));
+  appendConsumed(lines, layout, ctx);
+}
+
+function appendGroup(lines, layout, paths, ctx, group) {
+  const entries = layout.byCtx.get(ctx)[group.key];
+  if (!entries.length) {
+    return;
   }
-  L.push("");
-  const rendered = new Set();
-  for (const ctx of ordered) {
-    if (!haveSection.has(ctx)) continue;
-    L.push(`## ${nameOf(ctx)} context`);
-    L.push("");
-    for (const [grp, heading] of GROUPS) {
-      const group = byCtx.get(ctx)[grp];
-      if (!group.length) continue;
-      L.push(`### ${heading}`);
-      L.push("");
-      for (const e of group) {
-        L.push(...entryBody(e, or(producerOf.get(get(e, "id")) ?? null, ctx), dddDir, manifest));
-        rendered.add(get(e, "id"));
-      }
-    }
-    if (consumed.get(ctx).length) {
-      L.push("### Consumes");
-      L.push("");
-      for (const e of consumed.get(ctx)) {
-        const p = or(producerOf.get(get(e, "id")) ?? null, "?");
-        const home = homeOf(e);
-        let target;
-        if (haveSection.has(home)) {
-          const label = nameOf(home);
-          target = `[${label} context](#${slug(label + " context")})`;
-        } else {
-          target = "[Unplaced contracts](#unplaced-contracts)";
-        }
-        const also = truthy(get(e, "channels")) ? `, also via ${channelNames(e.channels)}` : "";
-        L.push(`- **${pyStr(get(e, "name"))}** (\`${pyStr(get(e, "id"))}\`) — ${pyStr(get(e, "kind"))} from ${pyStr(p)} ` +
-          `(${pyStr(get(e, "delivery"))} via ${pyStr(get(e, "via"))}${also}); full contract under ${target}.`);
-      }
-      L.push("");
-    }
+  lines.push(`### ${group.heading}`, "");
+  entries.forEach(appendContract.bind(undefined, lines, layout.producerOf, paths, ctx));
+}
+
+function appendContract(lines, producerOf, paths, fallback, entry) {
+  const producer = producerName(producerOf, entry, fallback);
+  lines.push(...entryBody(entry, producer, paths.dddDir, paths.manifest));
+}
+
+function appendConsumed(lines, layout, ctx) {
+  const entries = layout.consumed.get(ctx);
+  if (!entries.length) {
+    return;
   }
-  const missing = entries.filter((e) => !rendered.has(get(e, "id")));
-  if (missing.length) {
-    L.push("## Unplaced contracts");
-    L.push("");
-    const missingIds = new Set(missing.map((e) => get(e, "id")));
-    for (const e of entries) {
-      if (missingIds.has(get(e, "id"))) L.push(...entryBody(e, or(producerOf.get(get(e, "id")) ?? null, "?"), dddDir, manifest));
-    }
+  lines.push("### Consumes", "");
+  entries.forEach(appendConsumption.bind(undefined, lines, layout));
+  lines.push("");
+}
+
+function appendConsumption(lines, layout, entry) {
+  const producer = producerName(layout.producerOf, entry, "?");
+  const target = contractLink(layout, contractHome(layout.place, entry));
+  lines.push(`${consumptionLine(entry, producer)}; full contract under ${target}.`);
+}
+
+function contractLink(layout, home) {
+  const label = contextName(layout.names, home) + " context";
+  return layout.haveSection.has(home) ? `[${label}](#${slug(label)})` : "[Unplaced contracts](#unplaced-contracts)";
+}
+
+function consumptionLine(e, producer) {
+  const also = truthy(get(e, "channels")) ? `, also via ${channelNames(e.channels)}` : "";
+  return `- **${pyStr(get(e, "name"))}** (\`${pyStr(get(e, "id"))}\`) — ${pyStr(get(e, "kind"))} from ${pyStr(producer)} ` +
+    `(${deliveryLabel(e)}${also})`;
+}
+
+function unplacedEntry(layout, entry) {
+  return !layout.byCtx.has(contractHome(layout.place, entry));
+}
+
+function appendUnplaced(lines, entries, layout, paths) {
+  const missing = entries.filter(unplacedEntry.bind(undefined, layout));
+  if (!missing.length) {
+    return;
   }
-  if (inproc.size) {
-    L.push("## In-process calls (no wire contract)");
-    L.push("");
-    L.push("These messages cross a context boundary in the model but not a process boundary in the " +
-      "build: ddd-organise puts the producer and every consumer in one deployable, so the call " +
-      "is a function call the compiler checks. They are listed so the omission is a decision on " +
-      "the record, not a gap. Cover each with a code-level test against the producing module; if " +
-      "one of them really is a seam, split the deployable in ddd-organise and re-run this step.");
-    L.push("");
-    L.push("| Message | Producer → consumers | Deployable |");
-    L.push("|---|---|---|");
-    for (const [mid, i] of sortedEntries(inproc)) {
-      L.push(`| \`${pyStr(mid)}\` | ${pyStr(i.producer)} → ${joinIds(i.consumers)} | \`${pyStr(i.deployable)}\` |`);
-    }
-    L.push("");
+  lines.push("## Unplaced contracts", "");
+  missing.forEach(appendContract.bind(undefined, lines, layout.producerOf, paths, "?"));
+}
+
+function appendInProcess(lines, inproc) {
+  if (!inproc.size) {
+    return;
   }
+  lines.push("## In-process calls (no wire contract)", "", inProcessExplanation(), "",
+    "| Message | Producer → consumers | Deployable |", "|---|---|---|");
+  sortedEntries(inproc).forEach(appendInProcessRow.bind(undefined, lines));
+  lines.push("");
+}
+
+function inProcessExplanation() {
+  return "These messages cross a context boundary in the model but not a process boundary in the " +
+    "build: ddd-organise puts the producer and every consumer in one deployable, so the call " +
+    "is a function call the compiler checks. They are listed so the omission is a decision on " +
+    "the record, not a gap. Cover each with a code-level test against the producing module; if " +
+    "one of them really is a seam, split the deployable in ddd-organise and re-run this step.";
+}
+
+function appendInProcessRow(lines, [mid, info]) {
+  lines.push(`| \`${pyStr(mid)}\` | ${pyStr(info.producer)} → ${joinIds(info.consumers)} | \`${pyStr(info.deployable)}\` |`);
+}
+
+function appendSummary(lines, producerOf, entries) {
+  entries.forEach(appendSummaryRow.bind(undefined, lines, producerOf));
+  lines.push("");
+}
+
+function appendSummaryRow(lines, producerOf, entry) {
+  lines.push(summaryRow(producerOf, entry));
+}
+
+function renderSections(A, entries, xp) {
+  const parties = partySets(A);
+  const producerOf = contractProducers(entries, xp);
+  const place = contractPlacement(entries, producerOf, parties);
+  return layoutSections(entries, parties.contexts, { producerOf, place, names: parties.names });
+}
+
+function appendContractSections(lines, A, dddDir, entries, xp) {
+  const paths = { dddDir, manifest: asDict(get(A, "manifest")) };
+  const sections = renderSections(A, entries, xp);
+  appendSummary(lines, sections.producerOf, entries);
+  contextSections(lines, sections, entries, paths);
+  return sections.haveSection.size;
+}
+
+function renderPage(doc, A, dddDir) {
+  const entries = asList(or(get(doc, "entries", []), [])).filter(isDict);
+  const routes = crossParty(A);
+  const lines = pageOpening(doc, asDict(get(A, "manifest")), relPrefix(A, dddDir));
+  const contexts = appendContractSections(lines, A, dddDir, entries, routes.xp);
+  appendInProcess(lines, routes.inproc);
+  return { lines, count: entries.length, inProcess: routes.inproc.size, contexts };
+}
+
+function writeRender(outDir, page, print) {
   fs.mkdirSync(outDir, { recursive: true });
   const mdpath = path.join(outDir, "contracts.md");
-  fs.writeFileSync(mdpath, L.join("\n").trimEnd() + "\n");
-  const nCtx = haveSection.size;
-  print(`render: wrote ${mdpath} — ${entries.length} contract(s) across ${nCtx} context section(s)` +
-    (inproc.size ? `, ${inproc.size} in-process call(s) listed` : ""));
+  fs.writeFileSync(mdpath, page.lines.join("\n").trimEnd() + "\n");
+  print(`render: wrote ${mdpath} — ${page.count} contract(s) across ${page.contexts} context section(s)` +
+    (page.inProcess ? `, ${page.inProcess} in-process call(s) listed` : ""));
+}
+
+export function cmdRender(a, dddDir, print) {
+  const A = loadWorkspace(dddDir);
+  const outDir = path.join(dddDir, "10-contracts");
+  const doc = loadRenderDocument(path.join(outDir, "contracts.json"));
+  writeRender(outDir, renderPage(doc, A, dddDir), print);
   return 0;
 }
 
