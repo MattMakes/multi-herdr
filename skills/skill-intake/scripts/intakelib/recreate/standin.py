@@ -920,14 +920,17 @@ def model(res: Resource, scenarios: dict[str, list[Exchange]], names: list[str])
     return Model(_resource_entry(res, walk, ops), _stateful_keys(res, ops, walk))
 
 
-def models(found: Survey, names: list[str], dropped: set[tuple[str, str]]) -> list[Model]:
-    scenarios = _scenarios(found.exchanges)
-    places = (p for p in collections(found.exchanges) if p not in dropped)
-    built = (model(Resource(o, c, found.exchanges), scenarios, names) for o, c in places)
-    kept = [m for m in built if m is not None]
+def _numbered(kept: list[Model]) -> list[Model]:
     for n, m in enumerate(kept, 1):
         m.resource["resource_id"] = f"r{n}"
     return kept
+
+
+def models(found: Survey, names: list[str], dropped: set[tuple[str, str]]) -> list[Model]:
+    scenarios = _scenarios(found.exchanges)
+    places = [p for p in collections(found.exchanges) if p not in dropped]
+    built = (model(Resource(o, c, found.exchanges), scenarios, names) for o, c in places)
+    return _numbered([m for m in built if m is not None])
 
 
 def _mode(found: Endpoint, key: tuple, stateful: set) -> tuple[str, str | None]:
@@ -981,14 +984,23 @@ def _checked(step: dict, fate: Fate) -> dict:
     return _row(step, CHECKED, None, {"step": fate.position, "status": fate.status})
 
 
+def _lost(fate: Fate) -> bool:
+    return fate.reason is not None and fate.reason not in WALL_REASONS
+
+
+def _replayed(fate: Fate) -> bool:
+    return fate.reason is None
+
+
+def _unreplayed(step: dict, fates: list[Fate], empty: tuple[str, str]) -> dict:
+    return _row(step, *(empty if not fates else (EXCLUDED, fates[0].reason)))
+
+
 def _judged(step: dict, fates: list[Fate], empty: tuple[str, str]) -> dict:
-    blocked = next((f for f in fates if f.reason is not None and f.reason not in WALL_REASONS), None)
+    blocked, kept = next(filter(_lost, fates), None), next(filter(_replayed, fates), None)
     if blocked is not None:
         return _row(step, MISSING, blocked.reason)
-    kept = next((f for f in fates if f.reason is None), None)
-    if kept is not None:
-        return _checked(step, kept)
-    return _row(step, *(empty if not fates else (EXCLUDED, fates[0].reason)))
+    return _checked(step, kept) if kept is not None else _unreplayed(step, fates, empty)
 
 
 def _assert_fates(inputs: dict, fates: list[Fate]) -> list[Fate]:
@@ -1012,15 +1024,28 @@ def _evidence_lost(step: dict) -> bool:
     return bool((step.get("evidence") or {}).get("failures"))
 
 
-def classify(step: dict, fates: list[Fate]) -> dict:
-    if step["status"] != "passed":
-        return _row(step, MISSING, "step-not-passed")
-    if _evidence_lost(step):
-        return _row(step, MISSING, "evidence-lost")
+def _not_passed(step: dict) -> bool:
+    return step["status"] != "passed"
+
+
+STEP_PROBLEMS = ((_not_passed, "step-not-passed"), (_evidence_lost, "evidence-lost"))
+
+
+def _http_inputs(step: dict) -> dict | None:
     inputs = step.get("inputs") or {}
-    if step["action"] == "assert" and isinstance(inputs.get("request"), str):
+    return inputs if step["action"] == "assert" and isinstance(inputs.get("request"), str) else None
+
+
+def _classified(step: dict, fates: list[Fate]) -> dict:
+    inputs = _http_inputs(step)
+    if inputs is not None:
         return _http_row(step, inputs, fates)
     return _judged(step, _step_fates(step, fates), (EXCLUDED, BROWSER_ACTION))
+
+
+def classify(step: dict, fates: list[Fate]) -> dict:
+    problem = next((reason for check, reason in STEP_PROBLEMS if check(step)), None)
+    return _row(step, MISSING, problem) if problem else _classified(step, fates)
 
 
 def _losses(capture: dict) -> dict:
@@ -1040,23 +1065,35 @@ def _scenario_entries(found: Survey, names: list[str], sources: list[Source]) ->
     return [_scenario_entry(n, s, grouped.get(n, []), found.fates.get(n, [])) for n, s in zip(names, sources)]
 
 
-def _bundle(found: Survey, names: list[str], sources: list[Source], kept: list[Model], created: str) -> dict:
-    stateful = set().union(*map(attrgetter("stateful"), kept))
-    return {"format": FORMAT, "created": created, "origins": list(found.origins.values()) or ["origin-1"],
-            "resources": list(map(attrgetter("resource"), kept)), "static": static_entries(found, stateful),
-            "coverage": coverage(found, stateful), "scenarios": _scenario_entries(found, names, sources)}
+@dataclass(frozen=True)
+class Draft:
+    found: Survey
+    names: list[str]
+    sources: list[Source]
+    created: str
+
+    def bundle(self, dropped: set[tuple[str, str]]) -> dict:
+        kept, found = models(self.found, self.names, dropped), self.found
+        stateful = set().union(*map(attrgetter("stateful"), kept))
+        return {"format": FORMAT, "created": self.created, "origins": list(found.origins.values()) or ["origin-1"],
+                "resources": list(map(attrgetter("resource"), kept)), "static": static_entries(found, stateful),
+                "coverage": coverage(found, stateful),
+                "scenarios": _scenario_entries(found, self.names, self.sources)}
 
 
-def make_bundle(sources: list[Source], created: str, misses) -> dict:
-    names = [f"scenario-{n}" for n in range(1, len(sources) + 1)]
-    found = survey(list(map(attrgetter("capture"), sources)), names)
+def _fitted(draft: Draft, misses) -> dict:
     dropped: set[tuple[str, str]] = set()
     while True:
-        bundle = _bundle(found, names, sources, models(found, names, dropped), created)
+        bundle = draft.bundle(dropped)
         missed = misses(bundle) - dropped
         if not missed:
             return bundle
         dropped |= missed
+
+
+def make_bundle(sources: list[Source], created: str, misses) -> dict:
+    names = [f"scenario-{n}" for n in range(1, len(sources) + 1)]
+    return _fitted(Draft(survey(list(map(attrgetter("capture"), sources)), names), names, sources, created), misses)
 
 
 def serialize(bundle: dict) -> bytes:
@@ -1226,32 +1263,38 @@ def _template_re(template: str) -> re.Pattern:
     return re.compile("/".join(parts))
 
 
-def _resource_scope(scopes: Scopes, resource: dict) -> None:
-    routes = {(m, t) for m, t, _ in stateful_routes(resource)}
-    names = [resource["collection"], resource["item"], resource["id_key"], resource["list_key"]]
-    scopes.add(routes, names + [g["field"] for g in resource["generated"]] + _keys(resource))
+def _endpoint_scopes(scopes: Scopes, expanded: dict) -> None:
+    for e in expanded["coverage"]["endpoints"]:
+        scopes.add({(e["method"], e["template"])}, [e["template"]])
 
 
-def _static_scope(scopes: Scopes, endpoints: dict, entry: dict) -> None:
-    found = endpoints[entry["endpoint"]]
-    scopes.add({(found["method"], found["template"])}, [_path(entry["target"])] + _keys(entry["responses"]))
+def _resource_scopes(scopes: Scopes, expanded: dict) -> None:
+    for resource in expanded["resources"]:
+        routes = {(m, t) for m, t, _ in stateful_routes(resource)}
+        names = [resource["collection"], resource["item"], resource["id_key"], resource["list_key"]]
+        scopes.add(routes, names + [g["field"] for g in resource["generated"]] + _keys(resource))
 
 
-def _step_scope(scopes: Scopes, bundle: dict, step: dict) -> None:
-    scope = _endpoint_of(bundle, step["origin"], step["method"], _path(step["target"]))
-    scopes.add(scope, [_path(step["target"])] + _keys(step))
+def _static_scopes(scopes: Scopes, expanded: dict) -> None:
+    endpoints = {e["endpoint_id"]: e for e in expanded["coverage"]["endpoints"]}
+    for entry in expanded["static"]:
+        found = endpoints[entry["endpoint"]]
+        scopes.add({(found["method"], found["template"])}, [_path(entry["target"])] + _keys(entry["responses"]))
+
+
+def _step_scopes(scopes: Scopes, expanded: dict) -> None:
+    for step in (s for c in expanded["scenarios"] for s in c["steps"]):
+        scope = _endpoint_of(expanded, step["origin"], step["method"], _path(step["target"]))
+        scopes.add(scope, [_path(step["target"])] + _keys(step))
+
+
+SCOPE_BUILDERS = (_endpoint_scopes, _resource_scopes, _static_scopes, _step_scopes)
 
 
 def name_scopes(expanded: dict) -> Scopes:
-    scopes, endpoints = Scopes(), {e["endpoint_id"]: e for e in expanded["coverage"]["endpoints"]}
-    for e in expanded["coverage"]["endpoints"]:
-        scopes.add({(e["method"], e["template"])}, [e["template"]])
-    for resource in expanded["resources"]:
-        _resource_scope(scopes, resource)
-    for entry in expanded["static"]:
-        _static_scope(scopes, endpoints, entry)
-    for step in (s for c in expanded["scenarios"] for s in c["steps"]):
-        _step_scope(scopes, expanded, step)
+    scopes = Scopes()
+    for build_scopes in SCOPE_BUILDERS:
+        build_scopes(scopes, expanded)
     return scopes
 
 
@@ -1286,12 +1329,22 @@ class Approval:
         return any(route_hits(r, m, t) for r in self.routes for m, t in scope)
 
 
-def _approval(operator: frozenset[str], spec) -> Approval:
+def _contract_items(spec) -> list[dict]:
     contract = spec.get("public_contract") if isinstance(spec, dict) else None
-    items = [i for i in contract if isinstance(i, dict)] if isinstance(contract, list) else []
-    routes = [route_of(i["name"]) for i in items if i.get("kind") == "http-route" and isinstance(i.get("name"), str)]
-    names = frozenset(n.casefold() for n in app_scan.public_names(spec)) & operator
-    return Approval(tuple(r for r in routes if r), names)
+    return [i for i in contract if isinstance(i, dict)] if isinstance(contract, list) else []
+
+
+def _route_item(item: dict) -> bool:
+    return item.get("kind") == "http-route" and isinstance(item.get("name"), str)
+
+
+def _routes(spec) -> tuple:
+    found = (route_of(i["name"]) for i in _contract_items(spec) if _route_item(i))
+    return tuple(r for r in found if r)
+
+
+def _approval(operator: frozenset[str], spec) -> Approval:
+    return Approval(_routes(spec), frozenset(n.casefold() for n in app_scan.public_names(spec)) & operator)
 
 
 def operator_names(t: Task) -> frozenset[str]:
@@ -1431,19 +1484,22 @@ def _write(t: Task, root, rel: str, data: bytes) -> None:
     runner.write_under(root, rel, data)
 
 
+def _keep(t: Task, data: bytes, findings: list[Finding], declared: list[str]) -> None:
+    if findings:
+        _write(t, t.c, REJECTED_REL, data)
+    else:
+        _write(t, t.d, BUNDLE_REL, data)
+    _record_build(t, "rejected" if findings else "built", declared)
+
+
 def _build(t: Task, inputs: tuple[list[str], list[str]], secrets_file: str | None, misses) -> tuple[int, dict]:
     withdraw(t)
     declared = redact.load_secrets_file(secrets_file)
     bundle = _valid(make_bundle(load_captures(t, *inputs), task.now(), misses))
     data = _sized(serialize(bundle))
-    findings = leak_findings(t, bundle, declared)
-    if findings:
-        _write(t, t.c, REJECTED_REL, data)
-        _record_build(t, "rejected", declared)
-        return 1, _report(t, data, bundle, findings)
-    _write(t, t.d, BUNDLE_REL, data)
-    _record_build(t, "built", declared)
-    return 0, _report(t, data, bundle, findings)
+    report = _report(t, data, bundle, leak_findings(t, bundle, declared))
+    _keep(t, data, report["findings"], declared)
+    return (1 if report["findings"] else 0), report
 
 
 def build(t: Task, inputs: tuple[list[str], list[str]], secrets_file: str | None, misses) -> tuple[int, dict]:
@@ -1487,18 +1543,18 @@ def _declared(t: Task, secrets_file: str | None) -> list[str]:
     return declared
 
 
+def _commit(t: Task, data: bytes, report: dict) -> tuple[int, dict]:
+    leaked = bool(report["findings"])
+    authority.record(t, publish_path(t), None if leaked else data)
+    return (1, report) if leaked else (0, {**report, "bundle": str(publish_path(t))})
+
+
 def _publish(t: Task, secrets_file: str | None) -> tuple[int, dict]:
     declared = _declared(t, secrets_file)
     data = _checked_draft(t)
     bundle = _parsed(data)
-    findings = leak_findings(t, bundle, declared)
-    report = {**_report(t, data, bundle, findings), "draft": str(draft_path(t)), "rejected": None}
-    if findings:
-        authority.record(t, publish_path(t), None)
-        return 1, report
-    authority.record(t, publish_path(t), data)
-    report["bundle"] = str(publish_path(t))
-    return 0, report
+    report = _report(t, data, bundle, leak_findings(t, bundle, declared))
+    return _commit(t, data, {**report, "draft": str(draft_path(t)), "rejected": None})
 
 
 def publish(t: Task, secrets_file: str | None) -> tuple[int, dict]:

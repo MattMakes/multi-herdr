@@ -47,6 +47,7 @@ EVIDENCE = {"url": None, "http": [], "console": [], "navigations": [], "dom": No
 PRIVATE = "computeCartTotal_v2"
 RECREATE_DIR = INTAKE_SCRIPTS / "intakelib" / "recreate"
 STANDIN_NAMES = frozenset(("BUNDLE_REL", "STANDIN_BUNDLE"))
+CAPTURE_GAPS = ["no-scenario-record", "no-checked-step"]
 
 MILK = {"id": 1, "title": "Buy milk", "done": False}
 DOG = {"id": 2, "title": "Walk dog", "done": True}
@@ -329,6 +330,15 @@ class StandinTestCase(RecreateTestCase):
     def replay(self, path: Path | None = None) -> tuple[int, dict]:
         r = self.run_recreate("standin", "replay", "--bundle", str(path or self.bundle_path))
         return r.returncode, json.loads(r.stdout) if r.stdout else {"stderr": r.stderr}
+
+    def assert_replays(self, rows: list[dict]) -> dict:
+        report = self.built(capture(rows))
+        code, result = self.replay()
+        self.assertEqual(code, 1, result)
+        scenario = result["scenarios"][0]
+        self.assertEqual((scenario["status"], scenario["gaps"]), ("incomplete", CAPTURE_GAPS))
+        self.assertEqual([s["match"] for s in scenario["steps"]], [True] * len(rows))
+        return report
 
     def build_scenario(self, steps: list[dict], data: dict | None = None, name: str = CAPABILITY) -> dict:
         self.capabilities()
@@ -718,19 +728,7 @@ class CoverageTest(StandinTestCase):
         self.assertTrue({(16, "redirect"), (17, "redirect")} <= exclusions(report))
 
 
-CAPTURE_GAPS = ["no-scenario-record", "no-checked-step"]
-
-
 class InferenceTest(StandinTestCase):
-    def assert_replays(self, rows: list[dict]) -> dict:
-        report = self.built(capture(rows))
-        code, result = self.replay()
-        self.assertEqual(code, 1, result)
-        scenario = result["scenarios"][0]
-        self.assertEqual((scenario["status"], scenario["gaps"]), ("incomplete", CAPTURE_GAPS))
-        self.assertEqual([s["match"] for s in scenario["steps"]], [True] * len(rows))
-        return report
-
     def test_an_item_only_history_starts_from_the_first_read(self) -> None:
         rows = [tx(1, "GET", "/api/todos/1", 200, response=MILK),
                 tx(2, "PATCH", "/api/todos/1", 200, request={"done": True}, response={**MILK, "done": True}),
@@ -1114,6 +1112,248 @@ class ScenarioCheckTest(StandinTestCase):
         bundle = self.build_scenario([scenario_step(0, HTTP_ASSERT)])
         bundle["scenarios"][0]["checks"][0]["check"]["step"] = 99
         self.assertTrue(standin.schema_errors(bundle))
+
+
+def checks(report: dict) -> set:
+    return {f["check"] for f in report["findings"]}
+
+
+class WallTest(StandinTestCase):
+    def test_a_rejected_build_keeps_its_bytes_in_c_and_writes_no_draft(self) -> None:
+        data = capture([*clean_transactions(), tx(16, "GET", "/api/x", 200, response={"n": PRIVATE})])
+        report = self.report(data, 1)
+        self.assertFalse(self.draft_path.exists())
+        self.assertIsNone(report["draft"])
+        rejected = self.c / "standin" / "rejected-bundle.json"
+        self.assertEqual((report["rejected"], sha256(rejected.read_bytes())), (str(rejected), report["sha256"]))
+
+    def test_publish_needs_the_declared_secrets_of_the_build(self) -> None:
+        secrets = write(self.tmp / "secrets.json", ["q8Zr2mVxKp"])
+        self.assertEqual(self.build(None, "--secrets-file", str(secrets)).returncode, 0)
+        self.approve()
+        self.sanitize()
+        r = self.publish()
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("same declared secrets", r.stderr)
+        self.assertEqual(self.publish("--secrets-file", str(secrets)).returncode, 0)
+
+    def test_a_complete_endpoint_path_is_scanned_as_a_source_path(self) -> None:
+        data = capture([*clean_transactions(), tx(16, "GET", "/api/src/cart/totals.js", 200, response={})])
+        self.assertIn("source-path", checks(self.report(data, 1)))
+
+    def test_a_mime_parameter_is_scanned(self) -> None:
+        mime = f"application/json; profile={PRIVATE}"
+        data = capture([*clean_transactions(), tx(16, "GET", "/api/me", 200, response={}, mime=mime)])
+        self.assertIn("identifiers", checks(self.report(data, 1)))
+
+    def test_a_formatted_json_body_gets_the_structured_scan(self) -> None:
+        body_text = '\n  {"profile": {"session id": "q8Zr2mVxKp"}}'
+        data = capture([*clean_transactions(), tx(16, "GET", "/api/me", 200, response=body_text),
+                        tx(17, "POST", "/api/me", 200, request={"api key": "k2Zr2mVxKp"}, response={})])
+        report = self.report(data, 1)
+        self.assertIn("secret", checks(report))
+
+    def test_a_body_without_a_data_format_is_excluded(self) -> None:
+        rows = [*clean_transactions(),
+                tx(16, "GET", "/api/boot", 200, response="window.init=function(){return 1}", mime="text/plain"),
+                tx(17, "GET", "/api/meta", 200, response={"version": 3, "sources": ["a"], "mappings": "AAAA"}),
+                tx(18, "POST", "/api/form", 200, request="a=1&b=2", response={})]
+        rows[-1]["request_headers"] = [{"name": "Content-Type", "value": "application/x-www-form-urlencoded"}]
+        report = self.report(capture(rows))
+        self.assertTrue({(16, "unclassified-body"), (17, "source-body")} <= exclusions(report))
+        self.assertEqual(modes(report)[("POST", "/api/form")], "static-replay")
+        self.assertNotIn("window.init", self.draft_path.read_text(encoding="utf-8"))
+
+    def test_publish_refuses_a_body_without_a_data_format(self) -> None:
+        for name, change in (("text", {"mime": "text/plain", "body": "window.init=1"}),
+                             ("broken-json", {"body": '{"a": '})):
+            with self.subTest(name):
+                self.report()
+                draft = json.loads(self.draft_path.read_text(encoding="utf-8"))
+                draft["static"][0]["responses"][0].update(change)
+                self.draft_path.write_text(json.dumps(draft), encoding="utf-8")
+                self.approve()
+                self.sanitize()
+                r = self.publish()
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn("source-body", checks(json.loads(r.stdout)))
+
+    def test_a_response_with_no_recorded_body_is_excluded(self) -> None:
+        rows = [*clean_transactions(), tx(16, "GET", "/api/feed", 200, response=None)]
+        self.assertIn((16, "no-body"), exclusions(self.report(capture(rows))))
+
+
+class RebuildTest(StandinTestCase):
+    def assert_withdrawn(self) -> None:
+        self.assertFalse(self.bundle_path.exists())
+        self.assertNotIn("K/standin/bundle.json", authority.recorded(self.task()))
+
+    def test_a_rejected_rebuild_withdraws_the_earlier_publication(self) -> None:
+        self.built()
+        self.report(capture([*clean_transactions(), tx(16, "GET", "/api/x", 200, response={"n": PRIVATE})]), 1)
+        self.assert_withdrawn()
+        r = self.publish()
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("rejected", r.stderr)
+
+    def test_a_failed_rebuild_withdraws_the_earlier_publication(self) -> None:
+        self.built()
+        bad = capture()
+        bad["extra"] = 1
+        self.assertEqual(self.build(bad).returncode, 2)
+        self.assert_withdrawn()
+        self.assertEqual(self.publish().returncode, 2)
+
+    def test_a_missing_secrets_file_withdraws_the_publication(self) -> None:
+        self.built()
+        r = self.publish("--secrets-file", str(self.tmp / "none.json"))
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assert_withdrawn()
+
+
+class ModelTest(StandinTestCase):
+    def test_a_later_item_read_does_not_change_an_earlier_list(self) -> None:
+        rows = [tx(1, "GET", "/api/todos", 200, response=[MILK]),
+                tx(2, "GET", "/api/todos/2", 200, response=DOG),
+                tx(3, "DELETE", "/api/todos/1", 204, mime=None),
+                tx(4, "GET", "/api/todos", 200, response=[])]
+        report = self.assert_replays(rows)
+        self.assertEqual(modes(report)[("DELETE", "/api/todos/{id}")], "static-replay")
+
+    def test_a_static_write_falls_back_for_its_resource(self) -> None:
+        milk_done, dog2 = {**MILK, "done": True}, {**DOG, "title": "Walk cat"}
+        rows = [tx(1, "GET", "/api/todos", 200, response=[MILK, DOG]),
+                tx(2, "PATCH", "/api/todos/1", 200, request={"done": True}, response=milk_done),
+                tx(3, "GET", "/api/todos/1", 200, response=milk_done),
+                tx(4, "PUT", "/api/todos/2", 200, request={"title": "Walk cat", "done": True}, response=dog2),
+                tx(5, "PATCH", "/api/todos/2", 200, request={"done": False}, response={**dog2, "done": False}),
+                tx(6, "GET", "/api/todos/2", 200, response={**dog2, "done": False})]
+        self.assert_replays(rows)
+
+    def test_different_missing_outcomes_fall_back(self) -> None:
+        rows = [tx(1, "GET", "/api/todos", 200, response=[MILK, DOG]),
+                tx(2, "GET", "/api/todos/5", 404, response=NOT_FOUND),
+                tx(3, "DELETE", "/api/todos/1", 204, mime=None),
+                tx(4, "GET", "/api/todos/1", 410, response={"error": "gone"}),
+                tx(5, "GET", "/api/todos", 200, response=[DOG])]
+        self.assert_replays(rows)
+
+    def test_changing_envelope_metadata_falls_back(self) -> None:
+        rows = [tx(1, "GET", "/api/todos", 200, response={"items": [MILK], "total": 1}),
+                tx(2, "POST", "/api/todos", 201, request={"title": "Write report", "done": False}, response=REPORT),
+                tx(3, "GET", "/api/todos", 200, response={"items": [MILK, REPORT], "total": 2})]
+        report = self.assert_replays(rows)
+        self.assertEqual(modes(report)[("POST", "/api/todos")], "static-replay")
+
+    def test_an_update_that_changes_nothing_stays_static(self) -> None:
+        rows = [tx(1, "GET", "/api/todos/1", 200, response=MILK),
+                tx(2, "PATCH", "/api/todos/1", 200, request={"done": False}, response=MILK),
+                tx(3, "GET", "/api/todos/1", 200, response=MILK)]
+        report = self.assert_replays(rows)
+        self.assertEqual(modes(report)[("PATCH", "/api/todos/{id}")], "static-replay")
+
+    def test_a_failed_read_is_no_view_and_the_window_ends_at_the_next_write(self) -> None:
+        rows = [tx(1, "GET", "/api/todos", 200, response=[MILK]),
+                tx(2, "PATCH", "/api/todos/1", 200, request={"done": True}, response={**MILK, "done": True}),
+                tx(3, "PATCH", "/api/todos/1", 200, request={"title": "X"}, response={**MILK, "done": True,
+                                                                                      "title": "X"}),
+                tx(4, "GET", "/api/todos/1", 200, response={**MILK, "done": True, "title": "X"}),
+                tx(5, "GET", "/api/todos/1", 503, response={"error": "busy"})]
+        found = standin.survey([capture(rows)], ["scenario-1"])
+        res = standin.Resource("origin-1", "/api/todos", found.exchanges)
+        first, read = found.exchanges[1], found.exchanges[3]
+        self.assertFalse(standin.confirmed(res, "update", first, found.exchanges[2:]))
+        self.assertTrue(standin.confirmed(res, "update", first, [read]))
+        self.assertIsNone(standin._item_view(found.exchanges[4]))
+
+    def test_a_queried_variant_of_a_stateful_endpoint_counts_its_static_replays(self) -> None:
+        rows = [tx(1, "GET", "/api/todos", 200, response=[MILK]),
+                tx(2, "GET", "/api/todos?done=1", 200, response=[]),
+                tx(3, "POST", "/api/todos", 201, request={"title": "Write report", "done": False}, response=REPORT),
+                tx(4, "GET", "/api/todos", 200, response=[MILK, REPORT])]
+        report = self.assert_replays(rows)
+        found = {(e["method"], e["template"]): (e["mode"], e["static_replays"]) for e in report["coverage"]["endpoints"]}
+        self.assertEqual(found[("GET", "/api/todos")], ("stateful", 1))
+
+
+class ContractTest(StandinTestCase):
+    def test_a_resource_that_cannot_answer_its_routes_fails_the_schema(self) -> None:
+        self.built()
+        cases = {"no-envelope": {"list_key": "items", "envelope": None},
+                 "wrong-respond": {"operations": {**self.bundle()["resources"][0]["operations"],
+                                                  "list": {"status": 200, "mime": None, "respond": "body",
+                                                           "body": ""}}}}
+        for name, change in cases.items():
+            with self.subTest(name):
+                bundle = self.bundle()
+                bundle["resources"][0].update(change)
+                path = write(self.k / "standin" / f"{name}.json", bundle)
+                r = self.run_recreate("standin", "serve", "--bundle", str(path))
+                self.assertEqual(r.returncode, 2, r.stderr)
+
+    def test_a_static_entry_must_name_its_endpoint(self) -> None:
+        self.built()
+        bundle = self.bundle()
+        bundle["static"][0]["method"] = "DELETE"
+        self.assertTrue(standin.schema_errors(bundle))
+
+    def test_a_redirect_hop_keeps_its_own_method(self) -> None:
+        hops = [{"url": ORIGIN + "/submit", "status": 303, "method": "POST"}]
+        old = [{"url": ORIGIN + "/older", "status": 301}]
+        rows = [*clean_transactions(), tx(16, "GET", "/done", 200, response={}, redirects=hops),
+                tx(17, "GET", "/now", 200, response={}, redirects=old)]
+        report = self.report(capture(rows))
+        self.assertEqual(modes(report)[("POST", "/submit")], "unmodeled")
+        self.assertEqual(modes(report)[("UNKNOWN", "/older")], "unmodeled")
+        self.assertNotIn(("GET", "/submit"), modes(report))
+
+    def test_replay_refuses_a_bundle_with_no_scenario(self) -> None:
+        self.built()
+        bundle = self.bundle()
+        bundle["scenarios"] = []
+        code, result = self.replay(write(self.k / "standin" / "empty.json", bundle))
+        self.assertEqual(code, 2, result)
+        self.assertIn("no scenario", result["stderr"])
+
+    def test_text_compares_by_bytes_and_charset(self) -> None:
+        self.assertFalse(cmd_standin.same_body('{"a": 1}', '{"a":1}', "text/plain"))
+        self.assertTrue(cmd_standin.same_body('{"a": 1}', '{"a":1}', "application/json"))
+        self.assertFalse(cmd_standin.same_mime("text/plain; charset=utf-8", "text/plain; charset=latin-1"))
+        self.assertTrue(cmd_standin.same_mime("text/plain; charset=UTF-8", 'text/plain;charset="utf-8"'))
+
+    def test_a_reader_refuses_records_that_the_emitter_refuses(self) -> None:
+        self.assertIsNotNone(standin.record_problem({"steps": [{"status": "passed", "error": None,
+                                                                "evidence": None}]}))
+        self.assertIsNotNone(standin.record_problem({"screenshots": [{"path": None, "error": None}]}))
+
+
+class IsolationTest(StandinTestCase):
+    def test_hidden_paths_cover_the_state_base_of_the_bundle(self) -> None:
+        self.built()
+        hidden = cmd_standin.hidden_paths(str(self.bundle_path))
+        base = self.state / "app-recreate"
+        for side in ("contaminated", "drafts"):
+            self.assertIn(os.path.realpath(base / side), hidden)
+
+    def test_a_caller_sandbox_must_hide_the_roots_and_deny_egress(self) -> None:
+        readable = str(self.c)
+        self.assertIn("can read", cmd_standin.caller_problem([readable], lambda: True))
+        self.assertEqual(cmd_standin.caller_problem([], lambda: False), "allows network egress")
+        self.assertIsNone(cmd_standin.caller_problem([str(self.tmp / "absent")], lambda: True))
+
+    def test_a_timed_out_test_command_leaves_no_child(self) -> None:
+        self.built()
+        pid_file = self.tmp / "child.pid"
+        script = ("import subprocess, sys, time\n"
+                  "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                  f"open({str(pid_file)!r}, 'w').write(str(child.pid))\n"
+                  "time.sleep(60)\n")
+        r = self.run_recreate("standin", "test", "--bundle", str(self.bundle_path), "--timeout", "2", "--no-sandbox",
+                              "--", sys.executable, "-c", script, env={"SKILL_INTAKE_NO_SANDBOX": "1"})
+        self.assertEqual(r.returncode, 124, r.stderr)
+        pid = int(pid_file.read_text())
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)
 
 
 if __name__ == "__main__":

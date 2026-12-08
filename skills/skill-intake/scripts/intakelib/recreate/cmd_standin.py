@@ -663,15 +663,24 @@ def _serve_for(bundle: dict, run: TestRun) -> tuple[str, int]:
         server.server_close()
 
 
-def _test(args) -> int:
+def _test_run(args) -> TestRun:
     argv, hidden = _test_argv(args), hidden_paths(args.bundle)
-    bundle, kind = load_bundle(args.bundle), _allowed_isolation(args.no_sandbox, hidden)
-    url, code = _serve_for(bundle, TestRun(argv, kind, hidden, args.timeout))
-    print(json.dumps({"url": url, "argv": argv, "exit_code": code, "sandbox": kind}))
-    if kind is None:
+    return TestRun(argv, _allowed_isolation(args.no_sandbox, hidden), hidden, args.timeout)
+
+
+def _print_test(run: TestRun, url: str, code: int) -> None:
+    print(json.dumps({"url": url, "argv": run.argv, "exit_code": code, "sandbox": run.kind}))
+    if run.kind is None:
         print("stand-in test: WARNING no OS sandbox isolates the test command; only the environment is scrubbed",
               file=sys.stderr)
     print(f"stand-in test: the test command ends with exit code {code}", file=sys.stderr)
+
+
+def _test(args) -> int:
+    bundle = load_bundle(args.bundle)
+    run = _test_run(args)
+    url, code = _serve_for(bundle, run)
+    _print_test(run, url, code)
     return code
 
 
