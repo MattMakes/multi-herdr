@@ -50,6 +50,67 @@ export function policyText(p, d) {
 
 const bySeq = (a, b) => (a.sequence ?? 0) - (b.sequence ?? 0) || (a.id < b.id ? -1 : 1);
 
+function stormCommandEdge(from, to) {
+  return { id: `${from}->${to}`, from, to, kind: 'command' };
+}
+
+function addStormActor(state, actors, parent, actorId, at) {
+  const id = `${parent}@${actorId}`;
+  state.nodes.push(stormActorNode(id, actors, actorId, at));
+  state.edges.push(stormCommandEdge(id, parent));
+}
+
+function stormActorNode(id, actors, actor, at) {
+  const external = actors.externals.get(actor);
+  const name = stormActorName(external, actors.actors.get(actor), actor);
+  return { id, ...stickyText(name), kind: external ? 'external' : 'actor', sticky: true, lane: at.lane, slot: at.index, row: 'actor', actor };
+}
+
+function stormActorName(external, actor, id) {
+  return external ? external.name : actor ? actor.name : titleCase(id);
+}
+
+function stormEventNode(event, pivotal, { lane, index }) {
+  return {
+    id: event.id, ...stickyText(event.name || titleCase(event.id)), kind: 'event', sticky: true,
+    lane, slot: index, row: 'event', pivotal: pivotal.has(event.id),
+    searchText: [event.id, ...(event.data || [])].join(' '),
+  };
+}
+
+function stormCommandNode(command, { lane, index }) {
+  return { id: command.id, ...stickyText(command.name || titleCase(command.id)), kind: 'command', sticky: true, lane, slot: index, row: 'command' };
+}
+
+function addStormSlotEvent(state, event, at, pivotal) {
+  state.slotOf.set(event.id, at);
+  state.nodes.push(stormEventNode(event, pivotal, at));
+}
+
+function addStormSlotCommand(state, command, event, at) {
+  state.usedCommands.add(command.id);
+  state.nodes.push(stormCommandNode(command, at));
+  event && state.edges.push(stormCommandEdge(command.id, event.id));
+}
+
+function slotActor(state, sources, command, event, at) {
+  const actor = command ? command.actor ?? event?.actor ?? null : event?.actor;
+  actor && addStormActor(state, sources, (command || event).id, actor, at);
+}
+
+function nextStormSlot(state, lane) {
+  const index = state.laneCounts.get(lane);
+  state.laneCounts.set(lane, index + 1);
+  return { lane, index };
+}
+
+function pushSlot(state, sources, lane, event, command) {
+  const at = nextStormSlot(state, lane);
+  event && addStormSlotEvent(state, event, at, sources.pivotal);
+  command && addStormSlotCommand(state, command, event, at);
+  slotActor(state, sources, command, event, at);
+}
+
 export function spec(workspace) {
   const d = workspace.steps.discover;
   const dec = workspace.steps.decompose;
@@ -70,42 +131,11 @@ export function spec(workspace) {
   const usedCommands = new Set();
   const slotOf = new Map();
   const laneCounts = new Map(lanes.map((l) => [l.id, 0]));
-  const pushSlot = (laneId, event, command) => {
-    const index = laneCounts.get(laneId);
-    laneCounts.set(laneId, index + 1);
-    if (event) {
-      slotOf.set(event.id, { lane: laneId, index });
-      nodes.push({
-        id: event.id, ...stickyText(event.name || titleCase(event.id)), kind: 'event', sticky: true,
-        lane: laneId, slot: index, row: 'event', pivotal: pivotal.has(event.id),
-        searchText: [event.id, ...(event.data || [])].join(' '),
-      });
-    }
-    if (command) {
-      usedCommands.add(command.id);
-      nodes.push({ id: command.id, ...stickyText(command.name || titleCase(command.id)), kind: 'command', sticky: true, lane: laneId, slot: index, row: 'command' });
-      if (event) edges.push({ id: `${command.id}->${event.id}`, from: command.id, to: event.id, kind: 'command' });
-      const actorId = command.actor ?? event?.actor ?? null;
-      if (actorId) {
-        const ext = externals.get(actorId);
-        const act = actors.get(actorId);
-        const nid = `${command.id}@${actorId}`;
-        nodes.push({ id: nid, ...stickyText(ext ? ext.name : act ? act.name : titleCase(actorId)), kind: ext ? 'external' : 'actor', sticky: true, lane: laneId, slot: index, row: 'actor', actor: actorId });
-        edges.push({ id: `${nid}->${command.id}`, from: nid, to: command.id, kind: 'command' });
-      }
-    } else if (event && event.actor) {
-      const actorId = event.actor;
-      const ext = externals.get(actorId);
-      const act = actors.get(actorId);
-      const nid = `${event.id}@${actorId}`;
-      nodes.push({ id: nid, ...stickyText(ext ? ext.name : act ? act.name : titleCase(actorId)), kind: ext ? 'external' : 'actor', sticky: true, lane: laneId, slot: index, row: 'actor', actor: actorId });
-      edges.push({ id: `${nid}->${event.id}`, from: nid, to: event.id, kind: 'command' });
-    }
-  };
+  const addSlot = pushSlot.bind(undefined, { nodes, edges, usedCommands, slotOf, laneCounts }, { actors, externals, pivotal });
   for (const e of events) {
     const laneId = phaseIds.has(e.phase) ? e.phase : '_unphased';
     const cmd = e.triggered_by ? commands.get(e.triggered_by) : null;
-    pushSlot(laneId, e, cmd && !usedCommands.has(cmd.id) ? cmd : null);
+    addSlot(laneId, e, cmd && !usedCommands.has(cmd.id) ? cmd : null);
     if (cmd && usedCommands.has(cmd.id) && !nodes.some((n) => n.id === `${cmd.id}->${e.id}`)) {
       edges.push({ id: `${cmd.id}->${e.id}`, from: cmd.id, to: e.id, kind: 'command' });
     }
@@ -122,7 +152,7 @@ export function spec(workspace) {
       if (phases.length) ownerLane = phases[phases.length - 1];
     }
     const laneId = whenSlot ? whenSlot.lane : ownerLane || lanes[lanes.length - 1].id;
-    pushSlot(laneId, null, c);
+    addSlot(laneId, null, c);
   }
   for (const p of policies) {
     const at = slotOf.get(p.when);
