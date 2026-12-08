@@ -1,0 +1,158 @@
+schema_version: 1
+skill: trace
+source_digest: "sha256:62066c3dc94579344f0624cfe86eeb3d258836829c220b0cb3cfe918cca7d267"
+kind: workflow
+intent: >-
+  Trace 1 entry point (HTTP route, symbol, handler registration, CLI command or
+  scheduled job) through its upstream callers, downstream calls and error
+  paths, and write the business logic with source citations to
+  ai_docs/trace/topic.md or the assigned path. It also covers parity work:
+  trace an old and a new implementation independently, mark each aspect MATCH,
+  BREAK, MISSING or NEW, and report drift to the orchestrator without changing
+  either implementation. The worker coordination rules say how to ask
+  questions and how to continue without an interactive prompt.
+triggers:
+  - phrase: "trace an endpoint, function, event or job"
+    when: "the brief names an entry point to trace"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "compare behavior across old and new implementations"
+    when: "the brief asks for a parity check between 2 implementations"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "entry point is ambiguous"
+    when: "the brief names no single route, symbol or command"
+    depth: 1
+    source: {file: SKILL.md, section: Trace}
+  - phrase: "error, retry, timeout or cancellation path"
+    when: "the traced code has caught errors, retries, locks, transactions or cleanup"
+    depth: 1
+    source: {file: SKILL.md, section: Trace}
+  - phrase: "MATCH BREAK MISSING NEW drift report"
+    when: "2 implementations are traced and the aspects must be compared"
+    depth: 1
+    source: {file: SKILL.md, section: Trace}
+  - phrase: "material ambiguity or missing prerequisite in a worker brief"
+    when: "the worker cannot continue a dependent action"
+    depth: 1
+    source: {file: SKILL.md, section: Worker coordination}
+skill_links:
+  - type: similar_to
+    target: research-codebase
+    reason: "both document existing code; trace follows 1 entry point through its call chain, research-codebase surveys a topic."
+  - type: composes_with
+    target: debug
+    when: ["the trace is done to find the cause of a failure"]
+    reason: "debug finds the cause of a failure; the trace gives the execution flow it needs."
+  - type: composes_with
+    target: check
+    when: ["the trace is the last step before the worker reports done"]
+    reason: "check verifies that the trace document holds every step of the brief."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Find the entry point and the language and framework."
+    entry_conditions: ["the brief names an entry point or a behavior to trace"]
+    exit_conditions: ["the real route, symbol or registration is located"]
+    steps:
+      - id: resolve-entry-point
+        when: "the brief names an entry point"
+        do: "Start from the named HTTP method and path, file and symbol, handler registration, CLI command or scheduled job; if it is ambiguous, list plausible entry points and resolve only the ambiguity that blocks the trace."
+        check: "1 entry point is named in the notes"
+        source: {file: SKILL.md, section: Trace}
+      - id: detect-stack
+        when: "the entry point is known"
+        do: "Detect the language and framework from the project manifests; locate the actual route, symbol or registration with definition and reference navigation, or targeted text search if no plugin is installed."
+        check: "the notes name the language, the framework and the file and line of the entry point"
+        needs: [resolve-entry-point]
+        source: {file: SKILL.md, section: Trace}
+  - id: upstream
+    type: ACQUIRE
+    goal: "Record what triggers the execution and its guards."
+    entry_conditions: ["the entry point is located"]
+    exit_conditions: ["callers, dispatch and guards are recorded"]
+    steps:
+      - id: trace-upstream
+        when: "the entry point is located"
+        do: "Trace upstream callers, middleware, dispatch, scheduling and construction or injection; record what triggers execution and the authentication, authorization and validation guards."
+        check: "the notes list each trigger and each guard with a file and line"
+        needs: [detect-stack]
+        source: {file: SKILL.md, section: Trace}
+  - id: downstream
+    type: REASON
+    goal: "Follow the application calls and the error paths."
+    entry_conditions: ["the upstream chain is recorded"]
+    exit_conditions: ["success and error paths are recorded to the library boundary"]
+    steps:
+      - id: trace-downstream
+        when: "the upstream chain is recorded"
+        do: "Follow downstream application calls through services and data access and read each implementation; record branch conditions, transformations, exact defaults, state changes, database operations, external requests and emitted events; stop at a standard-library or third-party boundary after you note its inputs and relevant semantics."
+        check: "each downstream call in the notes cites the implementation that you read"
+        needs: [trace-upstream]
+        source: {file: SKILL.md, section: Trace}
+      - id: trace-error-paths
+        when: "the success path is recorded"
+        do: "Follow error and cancellation paths as carefully as success paths: caught and propagated errors, status and body shape, retries, timeouts, locking, transactions and cleanup; resolve similarly named symbols by imports and types."
+        check: "the notes hold an error path for each downstream call that can fail"
+        needs: [trace-downstream]
+        source: {file: SKILL.md, section: Trace}
+  - id: parity
+    type: VERIFY
+    goal: "Compare an old and a new implementation."
+    entry_conditions: ["the brief asks for a parity check and both implementations are traced independently"]
+    exit_conditions: ["each aspect has a result with evidence from both sides"]
+    steps:
+      - id: compare-implementations
+        when: "the brief asks for a parity check"
+        do: "Trace both implementations independently, then compare contracts, indicator values and types, hashing, credentials, serialization, concurrency, retries, caching and side effects; record each aspect as MATCH, BREAK, MISSING or NEW with evidence from both sides, and separate intended differences from the brief from unexplained drift."
+        check: "each compared aspect has 1 result and a citation from each implementation"
+        needs: [trace-error-paths]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Trace}
+  - id: finalize
+    type: FINALIZE
+    goal: "Write the trace document and report drift."
+    entry_conditions: ["the traced paths are recorded"]
+    exit_conditions: ["the trace file exists and drift is reported"]
+    steps:
+      - id: write-trace-doc
+        when: "the downstream and error paths are recorded"
+        do: "Write ai_docs/trace/topic.md or the assigned path with trigger, execution flow, business rules, side effects, outputs and errors, upstream callers and source citations; omit inapplicable sections and mark dynamic behavior that static reading cannot establish."
+        check: "the trace file exists and each claim has a source citation"
+        needs: [trace-error-paths]
+        source: {file: SKILL.md, section: Trace}
+      - id: report-drift
+        when: "the parity comparison found a BREAK, MISSING or unexplained difference"
+        do: "Report the drift to the orchestrator; do not change either implementation during the trace."
+        check: "the report names each drift item, or the worker result says there is none"
+        needs: [compare-implementations, write-trace-doc]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Trace}
+  - id: blockers
+    type: RECOVER
+    goal: "Continue independent work when a question blocks 1 action."
+    entry_conditions: ["a material ambiguity or a missing prerequisite blocks a dependent action"]
+    exit_conditions: ["the question is sent or the blocker is recorded and independent work continues"]
+    steps:
+      - id: ask-orchestrator
+        when: "a material ambiguity or a missing prerequisite blocks a dependent action"
+        do: "Send a concise question with the evidence and the affected task by horch tell orchestrator; continue independent work and block only the dependent action; if messaging is unavailable, record the blocker in the worker result; do not wait on an interactive human prompt."
+        check: "the question or the recorded blocker names the evidence and the affected task"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Worker coordination}
+findings:
+  - code: missing_verify
+    severity: medium
+    detail: "No step checks the finished trace document against the code; the body only asks for source citations and gives no re-read or spot-check step."
+    target: write-trace-doc
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names tracing and old-versus-new comparison; the worker coordination branch (horch tell orchestrator, no routine approval checkpoints) is not in the description."
+    target: ask-orchestrator
+  - code: other
+    severity: low
+    detail: "The body says to use available definition and reference navigation but names no plugin or tool, so the fallback to text search has no named trigger."
+    target: detect-stack
