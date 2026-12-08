@@ -300,7 +300,7 @@ topics:
   - id: ge-lifecycle-delegates
     title: "Effect lifecycle delegates"
     triggers: ["OnActiveGameplayEffectAddedDelegateToSelf", "effect removed delegate"]
-    summary: "ASC delegates that fire when an effect is applied, stacks or is removed."
+    summary: "Five ASC delegates fire when an effect is applied to self, applied to a target, added as an active effect, ticked as periodic or blocked by immunity."
     source: {file: references/gameplay-effect-reference.md, section: Effect lifecycle delegates}
 findings:
   - code: unannounced_branch
