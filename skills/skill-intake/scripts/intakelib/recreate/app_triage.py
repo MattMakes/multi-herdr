@@ -683,17 +683,21 @@ def _coverage(inventory: dict, caps: dict, unscanned: list[str]) -> dict:
             "unknowns": escaped(_list_of(caps, "unknowns"))}
 
 
+def _assessment(t: task.Task, inventory: dict, caps: dict) -> dict:
+    security = _sweep(t.c, inventory)
+    audit = app_audit.read(t.c, security["findings"])
+    reasons = _reasons(security) + app_audit.reasons(audit)
+    return {"status": ABORT if reasons else AWAITING, "reasons": reasons, "security": security, "audit": audit,
+            "coverage": _coverage(inventory, caps, security["unscanned"])}
+
+
 def build_packet(t: task.Task) -> dict:
     _check_runnable(t)
     inventory = _read(t, "inventory.json", ACQUIRE_HINT)
     caps_body, caps = _load(t, "capabilities.json", "run recreate capabilities first")
     contents = _contents(t, inventory, caps_body, caps)
-    security = _sweep(t.c, inventory)
-    audit = app_audit.read(t.c, security["findings"])
-    reasons = _reasons(security) + app_audit.reasons(audit)
-    return {"schema_version": 1, "task_id": t.id, "created": task.now(), "status": ABORT if reasons else AWAITING,
-            "reasons": reasons, "security": security, "audit": audit,
-            "coverage": _coverage(inventory, caps, security["unscanned"]), **contents}
+    return {"schema_version": 1, "task_id": t.id, "created": task.now(), **_assessment(t, inventory, caps),
+            **contents}
 
 
 def _take(fd: int, t: task.Task) -> None:

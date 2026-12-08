@@ -268,14 +268,18 @@ def _build_needs(t: task.Task, caps: dict) -> None:
                            f"{'; '.join(unbuilt)}; mark the dependency build, or the dependent later or never")
 
 
-def _approve(t: task.Task, decision: dict, packet: dict) -> dict:
-    if "destination_path" not in decision:
-        raise Gate1Refused("destination_path is required when proceed is true")
-    dest = check_destination(decision["destination_path"], t)
+def _check_capabilities(t: task.Task, decision: dict, packet: dict) -> None:
     ids = [c["capability_id"] for c in packet["capabilities"]]
     _not_reserved(ids)
     _dispositions(decision.get("capabilities") or {}, ids)
     _build_needs(t, decision["capabilities"])
+
+
+def _approve(t: task.Task, decision: dict, packet: dict) -> dict:
+    if "destination_path" not in decision:
+        raise Gate1Refused("destination_path is required when proceed is true")
+    dest = check_destination(decision["destination_path"], t)
+    _check_capabilities(t, decision, packet)
     _dependencies(decision)
     _acknowledged(decision, packet)
     language, source = _language(decision, packet)
