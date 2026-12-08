@@ -865,3 +865,11 @@ README.
 Copy `_template.md`, rename it, drop `generic:`, and write a
 `brief_description` that answers "when would I reach for this?" — the
 orchestrator is choosing from that line alone.
+
+## Skill links
+
+`skill_links` is an optional front matter map from a skill id to `class` (`gating` or `informational`), a non-empty `when` list, an optional `note`, and `body_source` (`persona_body` or a base name such as `fleet-worker`) for a skill that only the prose names. It changes no launch. `skills`, `phase`, `available_skills` and `skills_when` still pick the skills, and `skills_when` is unchanged. The skill graph reads `skill_links` to show when each link is used.
+
+- `horch teammates --check` fails on a key that is not a catalog skill, an empty `when`, and a skill that front matter does not activate and has no `body_source`.
+- It also fails when a bundled skill has no link from any built-in teammate. `audio-review` is offered by `sound-engineer`, and `complexity-sweep` by `sonnet-sweep`. A skill with only weak links (`available_skills` or `body_source`) passes and is listed in `horch skills graph gaps`.
+- `horch skills graph check --teammate <name>` checks 1 teammate. [docs/recipes/add-skill-graph.md](../docs/recipes/add-skill-graph.md) has the steps.

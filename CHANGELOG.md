@@ -4,6 +4,28 @@
 
 ## Unreleased
 
+- The skill graph: every skill has a logic graph in `graph/logic.yaml`, and a
+  teammate can state its link conditions in a `skill_links` property. The
+  graph is outside the `verbatim` rule, the size budgets and the content
+  digest, and still ships in each skill bundle.
+- New commands: `horch skills graph check` validates the graphs (a stale
+  digest is a warning), `horch skills graph gaps` prints the ranked gap
+  report, `horch skills search "<task>"` ranks skills and teammates with the
+  reason for each match, and `horch ledger step <skill> <step-id>` records a
+  step as `done`, `skipped` or `blocked`. `horch ledger show` lists the
+  reports. `horch ledger finish` does not wait for them.
+- `horch ledger claim` adds skills that match the ticket to `LOAD FIRST`
+  (3 at most) and prints a trigger list of at most 12 lines and 1,600 bytes
+  for the persona.
+- `horch skills read <id>` prints the step map after `SKILL.md`, and
+  `--raw` prints `SKILL.md` alone. Each read counts as 1 skill load in
+  telemetry.
+- `horch teammates --check` fails on a bundled skill that no built-in
+  teammate links. `sound-engineer` now offers `audio-review`, and
+  `sonnet-sweep` offers `complexity-sweep`.
+- The telemetry page has a Skill Graph view with a teammate view, a skill
+  view and the gap report, with measured load and step report rates.
+
 ## v0.7.3 - 2026-12-07
 
 - The telemetry page gets a taste pass on layout, alignment, charts and

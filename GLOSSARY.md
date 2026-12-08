@@ -166,3 +166,50 @@ The append-only log of each change of a pool window or state, from a probe
 or a manual action, in `<state root>/telemetry/quota-history-YYYY-MM.jsonl`.
 The Pools view draws its burn-down charts from it. Kept 400 days.
 _Avoid_: quota log, usage history
+
+## Skill graph
+
+The skill graph is built from teammate files and skill files, so a teammate is
+still the file in `teammates/` and a persona is the teammate a worker runs as.
+
+**Skill graph**:
+The graph of teammate-to-skill links, skill-to-skill links and the logic graph
+of each skill, built from the roster and the skill catalog that horch loads.
+Code: `horch_core::skill_graph`. Read it with `horch skills graph`,
+`horch skills search` and the Skill Graph view of the telemetry page.
+_Avoid_: skill map, dependency graph
+
+**Link**:
+1 directed edge of the skill graph, with an edge type, a class (`gating` or
+`informational`) and a `when` condition. A **strong link** is `expects`,
+`in_phase` or a matched `conditional` link. A **weak link** is `may_use` or
+`body_ref`. A `blocks` link does not count as coverage.
+_Avoid_: relation, dependency (alone)
+
+**Logic graph**:
+The triggers, scenes with steps (or topics), typed skill-to-skill links and
+findings of 1 skill, in `skills/<skill-name>/graph/logic.yaml`.
+_Avoid_: workflow file, skill manifest
+
+**Step map**:
+The compact form of 1 logic graph, with step ids and the reporting command,
+that `horch skills read <id>` prints after `SKILL.md`. `--raw` leaves it out.
+_Avoid_: checklist
+
+**Trigger list**:
+The lines "when this, load that" that `horch ledger claim` prints for the
+persona of the worker, at most 12 lines and 1,600 bytes, with 1 line that
+counts the omitted triggers.
+_Avoid_: skill list
+
+**Step report**:
+1 row of `skill_steps` in the task ledger: a worker did, skipped or was
+blocked on 1 step id of a skill. Written by `horch ledger step`. It does not
+block `horch ledger finish`.
+_Avoid_: step log
+
+**Gap report**:
+The ranked list of unlinked and weakly linked skills, stale or missing logic
+graphs, findings of logic graphs and low measured use. Read it with
+`horch skills graph gaps`.
+_Avoid_: audit report

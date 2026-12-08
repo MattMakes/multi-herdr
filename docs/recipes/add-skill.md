@@ -52,7 +52,27 @@ In the steps, `<id>` is the skill id, for example `ui-taste`.
      `phase_skills` in `crates/horch-core/src/skills/selection.rs`, and
      update the table in `docs/phase-skills.md`. Check:
      `./target/debug/horch skills --phase <phase> --json` lists it.
-6. Run the gate: `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate`.
+6. Write the logic graph `skills/<id>/graph/logic.yaml`, and link the skill
+   to at least 1 teammate (step 5). Follow
+   [add-skill-graph.md](add-skill-graph.md). Check:
+   `./target/debug/horch skills graph check --skill <id>` and
+   `./target/debug/horch teammates --check`. The second fails on a skill that
+   no built-in teammate links.
+7. Run the gate: `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate`.
+
+## The `graph/` folder
+
+`skills/<id>/graph/` is metadata of horch, not text of the skill:
+
+- It is outside the `verbatim: true` file check. A verbatim skill does not
+  list `graph/logic.yaml` in `copied_files`.
+- Its bytes do not count in the 12 KiB and 160 KiB size budget, and it may be
+  a `.yaml` file although the rest of the skill is `.md` and `.txt` only.
+- It is outside `content_digest`, the digest that decides if the logic graph
+  is stale. Edit the graph alone and it stays fresh; edit `SKILL.md`,
+  `references/` or `scripts/` and it is stale (a warning, never a failure).
+- It is inside `digest` and inside every materialized skill bundle, so a worker
+  reads the step map from its bundle.
 
 ## Files this recipe touches
 
@@ -60,6 +80,7 @@ In the steps, `<id>` is the skill id, for example `ui-taste`.
 |---|---|---|
 | `skills/<id>/SKILL.md` | the skill | required |
 | `skills/<id>/references/*.md` | deep material | optional |
+| `skills/<id>/graph/logic.yaml` | the logic graph | required |
 | `skills/copied.json` | 1 entry | required |
 | `skills/README.md` | 1 row | required |
 | `teammates/<name>.md` | `skills:` entry | when attached by name |
