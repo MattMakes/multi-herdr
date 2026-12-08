@@ -257,19 +257,22 @@ class TextRedaction:
         self.kinds: Counter = Counter()
         self.echo: Counter = Counter()
 
+    def _apply(self, data: bytes, kinds: Counter) -> bytes:
+        return self.redactor.apply(data, redact.Pass(kinds, redact.Budget()))
+
     def _kept(self, text: str | None) -> None:
         if text:
-            self.redactor.apply(text.encode("utf-8", "surrogatepass"), self.echo)
+            self._apply(text.encode("utf-8", "surrogatepass"), self.echo)
 
     def body(self, raw: bytes | None) -> dict | None:
         if raw is None:
             return None
-        shown = body(self.redactor.apply(raw, self.kinds), len(raw))
+        shown = body(self._apply(raw, self.kinds), len(raw))
         self._kept(shown["text"])
         return shown
 
     def clip(self, text: str, limit: int) -> str:
-        clean = self.redactor.apply(text.encode("utf-8", "surrogatepass"), self.kinds)
+        clean = self._apply(text.encode("utf-8", "surrogatepass"), self.kinds)
         kept = clean.decode("utf-8", "replace")[:limit]
         self._kept(kept)
         return kept
@@ -392,11 +395,11 @@ class Scripts:
         url = clean_url(script.url)
         text = script.raw.decode("utf-8", "replace")
         found = _analysis(url, text, script.ref, fetch)
-        self._remember(text, found["source_map"])
+        self._remember(url, text, found["source_map"])
         return {"url": url, **self._provenance(script.raw, script.cdp_hash), "anonymous": script.anonymous, **found}
 
-    def _remember(self, text: str, source_map: dict) -> None:
-        self.prints.add(text)
+    def _remember(self, url: str, text: str, source_map: dict) -> None:
+        self.prints.add(url, text)
         rows = (source_map.get("summary") or {}).get("sources", [])
         self.paths.update(row["name"] for row in rows)
 
