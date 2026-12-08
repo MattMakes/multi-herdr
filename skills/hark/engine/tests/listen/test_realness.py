@@ -176,13 +176,6 @@ def test_rea_14_code_beep(write):
     assert r["verdict"] == "likely code-synthesized" or r["p_real"] <= 0.3
 
 
-@pytest.mark.ml
-def test_rea_15_held_out_target():
-    if not os.environ.get("HARK_EVAL_ASSETS"):
-        pytest.skip("needs-data: a labelled real / synth corpus (HARK_EVAL_ASSETS)")
-    pytest.skip("needs-data: grouped leave-one-group-out run of a rebuilt model")
-
-
 def test_rea_16_real_never_fires_rule_on_noise():
     for seed in range(5):
         assert not rl.pure_tone(_noise_burst(2.0, seed))

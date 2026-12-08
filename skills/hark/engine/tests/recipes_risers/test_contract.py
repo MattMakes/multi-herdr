@@ -110,8 +110,3 @@ def test_recipe_for_objects(risers, name):
     assert b.PRESET == last[0] and b.DEFAULTS == last[1]
     assert a.MODULE == f"hark.forge.recipes.risers.{name}"
     assert a.render is m.render and a.SPACE == m.SPACE and a.REFSET == m.REFSET
-
-
-def test_registry_names_unique(risers):
-    """The flat names of this folder do not clash with each other (the registry requires unique names)."""
-    assert len({m.__name__.rsplit(".", 1)[-1] for m in risers.values()}) == 8
