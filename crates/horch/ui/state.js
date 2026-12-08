@@ -10,7 +10,8 @@ export const VIEWS = [
   ['teammates', 'Teammates'],
   ['sessions', 'Sessions'],
   ['explore', 'Explore'],
-  ['system', 'System']
+  ['system', 'System'],
+  ['skill-graph', 'Skill Graph']
 ];
 const VIEW_IDS = new Set(VIEWS.map(([id]) => id));
 
@@ -22,8 +23,10 @@ export const EVENT_KEYS = new Set(['teammate', 'via', 'phase', 'agent', 'model',
 export const INVOCATION_KEYS = new Set(['requested', 'ran_as', 'outcome', 'by', 'mode', 'project', 'run', 'task', 'pool', 'ran_pool', 'pool_state', 'teammate', 'agent', 'model', 'phase', 'role', 'record', ...TIME_KEYS]);
 export const FILTER_KEYS = new Set([...EVENT_KEYS, ...INVOCATION_KEYS]);
 
-const SETTINGS = { stack: 'teammate', metric: 'cost', rows: 'teammate', cols: 'project', bucket: 'all', plot: 'table' };
+const GRAPH_SETTINGS = { mode: 'teammate', teammate: '', skill: '', severity: '', gap: '', q: '' };
+const SETTINGS = { stack: 'teammate', metric: 'cost', rows: 'teammate', cols: 'project', bucket: 'all', plot: 'table', ...GRAPH_SETTINGS };
 const SETTING_KEYS = Object.keys(SETTINGS);
+const SETTING_CHOICES = { mode: new Set(['teammate', 'skill', 'gaps']), severity: new Set(['high', 'medium', 'low']) };
 
 export const DEFAULTS = Object.freeze({ view: 'overview', range: '30d', custom: null, filters: [], ...SETTINGS });
 
@@ -58,7 +61,9 @@ function readCustom(params) {
 }
 
 const pick = (value, allowed, fallback) => allowed.has(value) ? value : fallback;
-const readSetting = (params, key) => params.get(key) || SETTINGS[key];
+const isChoice = (key, value) => SETTING_CHOICES[key]?.has(value) ?? true;
+const validSetting = (key, value) => value && isChoice(key, value) ? value : SETTINGS[key];
+const readSetting = (params, key) => validSetting(key, params.get(key));
 const readSettings = params => Object.fromEntries(SETTING_KEYS.map(key => [key, readSetting(params, key)]));
 
 export function decode(search) {
@@ -101,7 +106,7 @@ export const clearNewest = value => value.filters.length ? dropNewest(value) : d
 export const setRange = (value, range) => RANGE_IDS.has(range) ? { ...value, range, custom: null } : value;
 export const setCustom = (value, custom) => custom ? { ...value, custom } : value;
 export const setView = (value, view) => VIEW_IDS.has(view) && view !== value.view ? { ...value, view } : value;
-export const setSetting = (value, key, text) => SETTING_KEYS.includes(key) ? { ...value, [key]: text || SETTINGS[key] } : value;
+export const setSetting = (value, key, text) => SETTING_KEYS.includes(key) ? { ...value, [key]: validSetting(key, text) } : value;
 
 const encodePair = ([key, value]) => `${key}:${encodeURIComponent(value)}`;
 export const apiFilter = (filters, keys) => filters.filter(([key]) => keys.has(key)).map(encodePair);

@@ -108,6 +108,28 @@ test('the decoder drops an unknown view, key, range and a reversed custom range'
   assert.equal(decoded.custom, null);
 });
 
+test('the navigation bar lists the Skill Graph view', () => {
+  assert.deepEqual(state.VIEWS.at(-1), ['skill-graph', 'Skill Graph']);
+  assert.equal(state.decode('?view=skill-graph').view, 'skill-graph');
+});
+
+test('the skill graph mode, teammate and skill survive the URL round trip', () => {
+  const value = { ...state.decode(''), view: 'skill-graph', mode: 'skill', teammate: 'rust-developer', skill: 'tdd' };
+  assert.equal(state.encode(value), '?view=skill-graph&mode=skill&teammate=rust-developer&skill=tdd');
+  assert.deepEqual(roundTrip(value), value);
+});
+
+test('the skill graph gap filters survive the URL round trip', () => {
+  const value = { ...state.decode('?view=skill-graph&mode=gaps'), severity: 'high', gap: 'stale_graph', q: 'tdd' };
+  assert.deepEqual(roundTrip(value), value);
+});
+
+test('the decoder drops an unknown skill graph mode and severity', () => {
+  const decoded = state.decode('?view=skill-graph&mode=nope&severity=urgent');
+  assert.equal(decoded.mode, 'teammate');
+  assert.equal(decoded.severity, '');
+});
+
 test('the decoder drops a repeated pair', () => {
   assert.deepEqual(state.decode('?filter=pool:claude&filter=pool:claude').filters, [['pool', 'claude']]);
 });
@@ -293,6 +315,23 @@ test('each GET route has its path', async () => {
     '/api/snapshot', '/api/series?metric=cost', '/api/breakdown?by=teammate', '/api/invocations?mode=rows',
     '/api/session/a%2Fb%20c', '/api/quota/history?pool=claude'
   ]);
+});
+
+test('each skill graph route has its path and forwards the time range', async () => {
+  const { calls, fetch } = fakeFetch(() => response(200, '{}'));
+  const api = createApi({ fetch, token: 't' });
+  const range = { from: '2026-11-30T00:00:00.000Z', to: '2026-12-01T00:00:00.000Z' };
+  const signal = new AbortController().signal;
+  await api.graphSummary(range, signal);
+  await api.graphTeammate('rust/dev x', range, signal);
+  await api.graphSkill('web-platform-guides', range, signal);
+  await api.graphGaps(range, signal);
+  const query = 'from=2026-11-30T00%3A00%3A00.000Z&to=2026-12-01T00%3A00%3A00.000Z';
+  assert.deepEqual(calls.map(call => call.url), [
+    `/api/skill-graph/summary?${query}`, `/api/skill-graph/teammate/rust%2Fdev%20x?${query}`,
+    `/api/skill-graph/skill/web-platform-guides?${query}`, `/api/skill-graph/gaps?${query}`
+  ]);
+  assert.deepEqual([...new Set(calls.map(call => call.init.signal))], [signal]);
 });
 
 const postApi = fake => createApi({ fetch: fake.fetch, token: 'abc' });
