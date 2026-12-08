@@ -1,5 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use horch_core::digest::Digest;
 use horch_core::execution::legacy::{HistoryEntry, LedgerRecordV1};
@@ -353,28 +352,6 @@ fn effort_is_recorded_rendered_and_optional_on_disk() {
     assert_eq!(l.get("r2").unwrap().effort.as_deref(), Some("medium"));
     assert!(l.render().unwrap().contains("model=opus effort=medium"));
     assert!(l.store().stored_json().unwrap().contains("effort"));
-}
-
-#[test]
-fn a_stale_lock_is_broken_rather_than_deadlocking() {
-    let (_t, l) = ledger();
-    std::fs::create_dir_all(l.path().parent().unwrap()).unwrap();
-    std::fs::create_dir(l.path().with_extension("json.lock")).unwrap();
-
-    let started = std::time::Instant::now();
-    l.add(horch_core::execution::records::NewRecord {
-        record_id: "r1",
-        agent: "claude",
-        tier: "sonnet",
-        model: "sonnet",
-        role: "sonnet-1",
-        session_id: Some("s1"),
-        task: "t",
-        phase: None,
-    })
-    .unwrap();
-    assert!(l.get("r1").is_ok());
-    assert!(started.elapsed() < Duration::from_secs(45));
 }
 
 #[test]

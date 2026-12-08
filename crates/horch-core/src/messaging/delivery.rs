@@ -286,6 +286,205 @@ mod tests {
         at
     }
 
+    fn one_pane() -> (FakeWorkspace, String) {
+        let ws = FakeWorkspace::new();
+        let pane = ws
+            .workspace_create("fleet", None, false)
+            .unwrap()
+            .root_pane_id;
+        (ws, pane)
+    }
+
+    fn trace(ws: &FakeWorkspace) -> Vec<String> {
+        ws.calls()
+            .into_iter()
+            .filter(|c| c.method != "workspace_create")
+            .map(|c| format!("{} {}", c.method, c.args.join(" ")))
+            .collect()
+    }
+
+    const FAST: Timing = Timing {
+        tail_timeout: Duration::from_millis(50),
+        poll_start: Duration::from_millis(1),
+        poll_max: Duration::from_millis(5),
+        settle_short: Duration::from_millis(1),
+        settle_long: Duration::from_millis(1),
+        second_enter: Duration::from_millis(1),
+    };
+
+    const READY_FAST: Readiness = Readiness {
+        timeout: Duration::from_millis(40),
+        poll: Duration::from_millis(1),
+    };
+
+    #[test]
+    fn arc_20_fallback_waits_tail() {
+        test_clock();
+        let message = "[sonnet-1] DONE: No file was unclassifiable.";
+
+        let (ws, pane) = one_pane();
+        ws.fail_next("agent_prompt", "no agent detected");
+        ws.set_screen(
+            &pane,
+            "\u{2502} > [sonnet-1] DONE: No file was uncl \u{2502}\n\u{2502}   assifiable.      \u{2502}\n",
+        );
+        send_line_with(&ws, &pane, message, &FAST).unwrap();
+        assert_eq!(
+            trace(&ws),
+            vec![
+                format!("agent_prompt {pane} {message}"),
+                format!("pane_send_text {pane} {message}"),
+                format!("pane_read {pane} visible"),
+                format!("pane_send_keys {pane} enter"),
+                format!("pane_send_keys {pane} enter"),
+            ]
+        );
+
+        let (ws, pane) = one_pane();
+        ws.fail_next("agent_prompt", "no agent detected");
+        ws.set_screen(&pane, "something else entirely");
+        send_line_with(&ws, &pane, message, &FAST).unwrap();
+        let calls = trace(&ws);
+        assert_eq!(calls[0], format!("agent_prompt {pane} {message}"));
+        assert_eq!(calls[1], format!("pane_send_text {pane} {message}"));
+        assert_eq!(
+            calls.last().unwrap(),
+            &format!("pane_send_keys {pane} enter")
+        );
+        let reads = &calls[2..calls.len() - 1];
+        assert!(reads.len() > 1, "it polled more than once: {calls:?}");
+        assert!(reads
+            .iter()
+            .all(|c| c == &format!("pane_read {pane} visible")));
+
+        let (ws, pane) = one_pane();
+        ws.fail_next("agent_prompt", "no agent detected");
+        ws.fail_next("pane_send_text", "herdr pane send-text failed");
+        let err = send_line_with(&ws, &pane, message, &FAST).unwrap_err();
+        assert_eq!(err.to_string(), "herdr pane send-text failed");
+        assert_eq!(trace(&ws).len(), 2);
+    }
+
+    #[test]
+    fn deliver_when_idle_waits_for_idle() {
+        test_clock();
+        let (ws, pane) = one_pane();
+        ws.set_agent_states(
+            &pane,
+            &[
+                (None, None),
+                (Some("opencode"), Some("unknown")),
+                (Some("opencode"), Some("idle")),
+            ],
+        );
+        deliver_when_idle(&ws, &pane, "task", &READY_FAST, &FAST).unwrap();
+        assert_eq!(
+            trace(&ws),
+            vec![
+                format!("pane_get {pane}"),
+                format!("pane_get {pane}"),
+                format!("pane_get {pane}"),
+                format!("agent_prompt {pane} task"),
+            ]
+        );
+    }
+
+    #[test]
+    fn deliver_when_idle_types_into_an_agent_that_reads_done() {
+        test_clock();
+        let (ws, pane) = one_pane();
+        ws.set_agent_states(
+            &pane,
+            &[
+                (Some("opencode"), Some("unknown")),
+                (Some("opencode"), Some("working")),
+                (Some("opencode"), Some("blocked")),
+                (Some("opencode"), Some("done")),
+            ],
+        );
+        deliver_when_idle(&ws, &pane, "task", &READY_FAST, &FAST).unwrap();
+        let calls = trace(&ws);
+        assert_eq!(calls.last().unwrap(), &format!("agent_prompt {pane} task"));
+        let gets = calls.iter().filter(|c| c.starts_with("pane_get ")).count();
+        assert_eq!(gets, 4, "typed only at `done`: {calls:?}");
+    }
+
+    #[test]
+    fn send_line_when_ready_waits_only_for_a_starting_agent() {
+        test_clock();
+        let (ws, pane) = one_pane();
+        ws.set_agent_states(
+            &pane,
+            &[
+                (Some("opencode"), Some("unknown")),
+                (Some("opencode"), Some("unknown")),
+                (Some("opencode"), Some("idle")),
+            ],
+        );
+        send_line_when_ready(&ws, &pane, "msg", Duration::ZERO, &READY_FAST, &FAST).unwrap();
+        assert_eq!(
+            trace(&ws),
+            vec![
+                format!("pane_get {pane}"),
+                format!("pane_get {pane}"),
+                format!("pane_get {pane}"),
+                format!("agent_prompt {pane} msg"),
+            ]
+        );
+
+        for (agent, status) in [(None, None), (Some("claude"), Some("working"))] {
+            let (ws, pane) = one_pane();
+            ws.set_agent_states(&pane, &[(agent, status)]);
+            send_line_when_ready(&ws, &pane, "msg", Duration::ZERO, &READY_FAST, &FAST).unwrap();
+            assert_eq!(
+                trace(&ws),
+                vec![
+                    format!("pane_get {pane}"),
+                    format!("agent_prompt {pane} msg")
+                ],
+                "{agent:?} {status:?}"
+            );
+        }
+
+        let (ws, pane) = one_pane();
+        ws.set_agent_states(&pane, &[(Some("opencode"), Some("unknown"))]);
+        let err = send_line_when_ready(&ws, &pane, "msg", Duration::ZERO, &READY_FAST, &FAST)
+            .unwrap_err();
+        assert!(err.to_string().contains("still starting"), "{err}");
+        assert!(trace(&ws).iter().all(|c| c.starts_with("pane_get ")));
+    }
+
+    #[test]
+    fn send_line_when_ready_gives_a_fresh_role_time_to_show_its_agent() {
+        test_clock();
+        let grace = Duration::from_millis(40);
+        let (ws, pane) = one_pane();
+        ws.set_agent_states(
+            &pane,
+            &[
+                (None, None),
+                (None, None),
+                (Some("opencode"), Some("unknown")),
+                (Some("opencode"), Some("idle")),
+            ],
+        );
+        send_line_when_ready(&ws, &pane, "msg", grace, &READY_FAST, &FAST).unwrap();
+        let calls = trace(&ws);
+        assert_eq!(calls.last().unwrap(), &format!("agent_prompt {pane} msg"));
+        let gets = calls.iter().filter(|c| c.starts_with("pane_get ")).count();
+        assert_eq!(gets, 4, "{calls:?}");
+        assert_eq!(calls.len(), 5, "only the gets, then the prompt: {calls:?}");
+
+        let (ws, pane) = one_pane();
+        ws.set_agent_states(&pane, &[(None, None)]);
+        let started = now();
+        send_line_when_ready(&ws, &pane, "msg", grace, &READY_FAST, &FAST).unwrap();
+        assert!(now() - started >= grace, "it waited out the grace");
+        let calls = trace(&ws);
+        assert!(calls.len() > 3, "it polled during the grace: {calls:?}");
+        assert_eq!(calls.last().unwrap(), &format!("agent_prompt {pane} msg"));
+    }
+
     #[test]
     fn poll_until_stops_at_the_first_true_and_sleeps_between_tests() {
         let mut calls = 0;
