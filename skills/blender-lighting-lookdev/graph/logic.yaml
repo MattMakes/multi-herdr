@@ -1,0 +1,237 @@
+schema_version: 1
+skill: blender-lighting-lookdev
+source_digest: "sha256:03bd39978de36fbedf01047ea243278271f8fab9a0513fc78c0765935dccc447"
+kind: procedure
+intent: >-
+  Set up Blender 5.2 studio, product, exterior, interior and portrait lighting,
+  cameras and non-destructive orbiting turntables via scripts/turntable.py
+  without modifying the target asset. Deep branches cover render-resolution
+  framing preconditions, 4-step material approval with calibration charts and
+  2-3 HDRIs, reflective product softboxes, Blender 5.x sky_type migration,
+  interior Cycles portals, light linking, EEVEE raytracing and light probes,
+  and turntable.py CLI/MCP options (--elevation, --save, frames <= 1).
+triggers:
+  - phrase: "studio 3-point lighting, HDRI or product look-dev scene"
+    when: "the task lights a Blender scene, presents an asset or judges materials under consistent light"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "looping turntable with cyclorama backdrop"
+    when: "the task builds a presentation turntable that orbits camera and lights around an asset"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "set render resolution before framing a turntable camera"
+    when: "the render aspect ratio or portrait orientation affects bounding-sphere camera framing"
+    depth: 1
+    source: {file: SKILL.md, section: "One call: presentation scene"}
+  - phrase: "reflective product lighting for metal, glass or car paint"
+    when: "a reflective asset needs large softboxes, strip lights and a black/white gradient environment"
+    depth: 1
+    source: {file: SKILL.md, section: Lighting recipes}
+  - phrase: "exterior day sun and 5.x sky texture"
+    when: "an exterior scene needs a Sun lamp matched with ShaderNodeTexSky MULTIPLE_SCATTERING"
+    depth: 1
+    source: {file: SKILL.md, section: Lighting recipes}
+  - phrase: "interior window portal area lights and bounces"
+    when: "an interior scene is lit through windows with HDRI or sky and needs light.cycles.is_portal"
+    depth: 1
+    source: {file: SKILL.md, section: Lighting recipes}
+  - phrase: "light linking receiver or blocker collection"
+    when: "a light such as a hero rim must affect or exclude specific collections"
+    depth: 1
+    source: {file: SKILL.md, section: Lighting recipes}
+  - phrase: "camera focal length, depth of field and portrait sensor fit"
+    when: "the task chooses a lens, sets cam.data.dof or frames a portrait aspect ratio"
+    depth: 1
+    source: {file: SKILL.md, section: Camera rules}
+  - phrase: "look-dev material approval with calibration chart and multiple HDRIs"
+    when: "materials must be vetted with an 18% grey sphere, chrome sphere, Macbeth chart and 2-3 HDRIs"
+    depth: 1
+    source: {file: SKILL.md, section: "Look-dev procedure (material approval)"}
+  - phrase: "EEVEE reflections, interior light probes or Cycles area-light fireflies"
+    when: "world light is invisible, EEVEE reflections look flat, or small bright area lights cause fireflies"
+    depth: 1
+    source: {file: SKILL.md, section: Gotchas}
+  - phrase: "turntable.py run() from MCP or Python with elevation and static frame"
+    when: "an agent invokes turntable.py as a Python module, sets --elevation or --save, or passes frames <= 1 for a still"
+    depth: 2
+    source: {file: scripts/turntable.py, section: run}
+  - phrase: "turntable slotted-action linear loop keyframes"
+    when: "a looping turntable needs frame N+1 equal to frame 1 with LINEAR interpolation on Blender 5.0+ slotted actions"
+    depth: 2
+    source: {file: scripts/turntable.py, section: _fcurves}
+  - phrase: "bpyx CLI @@JSON@@ output and --save contract"
+    when: "a Blender lighting script runs headless after -- and emits machine-readable JSON or exits 1 on failure"
+    depth: 2
+    source: {file: scripts/_bpyx.py, section: cli}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    class: gating
+    reason: "SKILL.md names blender-core as the owner of the execution model that runs scripts/turntable.py."
+  - type: composes_with
+    target: blender-rendering
+    class: informational
+    when: ["the look-dev scene or turntable needs to be rendered to stills or MP4"]
+    reason: "SKILL.md delegates render settings and turntable preview encoding (render_batch.py) to blender-rendering."
+  - type: similar_to
+    target: blender-time-of-day
+    class: informational
+    reason: "both set up Blender sun and sky lighting; blender-lighting-lookdev covers studio, product and look-dev rigs while blender-time-of-day owns full time-of-day, night, fog and mood environments."
+  - type: composes_with
+    target: blender-pbr-materials
+    class: informational
+    when: ["judging or fixing PBR materials during look-dev approval"]
+    reason: "step 4 of the look-dev procedure pairs multi-HDRI turntable checks with blender-pbr-materials sanity checks."
+  - type: composes_with
+    target: blender-asset-qa
+    class: informational
+    when: ["contact shadows are missing or an asset appears to float above the backdrop"]
+    reason: "SKILL.md cites blender-asset-qa ground_z to verify objects sit cleanly on the floor for contact shadows."
+  - type: composes_with
+    target: blender-scene-setup
+    class: informational
+    when: ["scene units, real-world scale or object origins break DOF or camera framing"]
+    reason: "camera DOF and physically based light falloff depend on real-world scene scale owned by blender-scene-setup."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Set render resolution, view transform and lighting recipe before building the rig."
+    entry_conditions: ["the target asset or scene exists in Blender"]
+    exit_conditions: ["render resolution, view transform and lighting/camera setup are decided"]
+    steps:
+      - id: set-resolution-and-view
+        when: "before running turntable.py or framing a look-dev camera"
+        do: "Set scene render resolution and aspect ratio first (framing depends on aspect ratio, and portrait renders need width framing), and pick Khronos PBR Neutral or AgX consistently."
+        check: "scene.render.resolution_x, scene.render.resolution_y and scene.view_settings.view_transform match the target presentation"
+        source: {file: SKILL.md, section: "One call: presentation scene"}
+      - id: choose-lighting-recipe
+        when: "the scene lighting approach is not yet decided"
+        do: "Match the subject to a recipe (studio 3-point, reflective product softboxes, exterior sun and sky, interior portals, character portrait, or stylized game) and choose physically plausible light units."
+        check: "the lighting recipe, HDRI or sun/sky parameters and focal length are chosen"
+        needs: [set-resolution-and-view]
+        source: {file: SKILL.md, section: Lighting recipes}
+  - id: build-rig
+    type: ACT
+    goal: "Build the camera, light rig, backdrop and optional orbiting turntable without modifying the asset."
+    entry_conditions: ["render resolution, view transform and lighting recipe are chosen"]
+    exit_conditions: ["LD_Lookdev holds the framed camera, lights, optional backdrop and pivot, or custom lighting and camera settings are applied"]
+    steps:
+      - id: run-turntable-script
+        when: "building a presentation or look-dev rig for target objects"
+        do: "Run scripts/turntable.py (CLI after -- or Python turntable.run()) with --objects, --rig (studio, hdri, or both), optional --hdri/--hdri-strength, --backdrop, --lens, --elevation, --frames and --save."
+        check: "the script prints @@JSON@@ with ok true, camera, distance, lights, frames, pivot and collection LD_Lookdev"
+        needs: [set-resolution-and-view, choose-lighting-recipe]
+        source: {file: SKILL.md, section: "One call: presentation scene"}
+      - id: configure-custom-lighting
+        when: "the scene needs custom environment lighting, light linking or interior portals beyond the default rig"
+        do: "Configure ShaderNodeTexEnvironment with Mapping Z rotation or ShaderNodeTexSky (MULTIPLE_SCATTERING/SINGLE_SCATTERING), set light_obj.light_linking receiver/blocker collections, or enable light.cycles.is_portal on window area lights with bounces >= 4."
+        check: "world nodes link Background to World Output, light linking collections are assigned, and overall brightness is controlled with exposure"
+        needs: [choose-lighting-recipe]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Lighting recipes}
+      - id: tune-camera-and-dof
+        when: "adjusting framing, focal length or depth of field"
+        do: "Set focal length for the subject (24-35 mm environments/interiors with level camera or shift, 50 mm natural, 85-135 mm products/portraits), tighten clip_start/clip_end, and enable cam.data.dof with focus_object and f/2.8-5.6 at real-world scale."
+        check: "camera lens, clip range, 3/4 silhouette framing at 10-25 deg elevation and DOF focus_object are set"
+        needs: [run-turntable-script]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Camera rules}
+      - id: add-calibration-chart
+        when: "performing formal material-approval look-dev"
+        do: "Place a calibration chart object (18% grey sphere, chrome sphere and Macbeth chart) next to the asset in the neutral setup."
+        check: "the calibration reference object is visible beside the asset in the camera frame"
+        needs: [run-turntable-script]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Look-dev procedure (material approval)"}
+  - id: verify
+    type: VERIFY
+    goal: "Render turntable previews and confirm contact shadows and materials hold up across environments."
+    entry_conditions: ["the camera and light rig are built"]
+    exit_conditions: ["preview renders exist, contact shadows are grounded and materials pass across 2-3 HDRIs"]
+    steps:
+      - id: render-turntable-preview
+        when: "the look-dev scene or turntable is ready to inspect"
+        do: "Render the 24-30 fps turntable (120-240 frames) using blender-rendering scripts/render_batch.py with --preset preview and --format MP4."
+        check: "the preview render completes and the output file exists"
+        needs: [run-turntable-script]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Look-dev procedure (material approval)"}
+      - id: check-contact-shadows
+        when: "inspecting the rendered presentation or backdrop contact"
+        do: "Confirm contact shadows appear where objects touch the backdrop or floor and verify nothing floats (blender-asset-qa ground_z)."
+        check: "no asset floats above the floor or cyclorama in the rendered view"
+        needs: [render-turntable-preview]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Lighting recipes}
+      - id: validate-materials-across-hdris
+        when: "approving PBR materials in look-dev"
+        do: "Test the asset under 2-3 different HDRIs and apply blender-pbr-materials sanity checks so albedo, roughness and reflections hold up under varied light."
+        check: "materials read consistently across 2-3 HDRIs without clipped albedo or broken roughness"
+        needs: [render-turntable-preview]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Look-dev procedure (material approval)"}
+  - id: recover
+    type: RECOVER
+    goal: "Fix invisible world light, flat EEVEE reflections or Cycles area-light fireflies."
+    entry_conditions: ["a render shows black world lighting, fireflies or flat reflections"]
+    exit_conditions: ["the lighting artifact is resolved and the asset remains untouched"]
+    steps:
+      - id: fix-world-and-eevee-reflections
+        when: "world lighting is invisible or EEVEE reflections and interior GI look flat"
+        do: "Ensure world.node_tree links Background to World Output, enable EEVEE use_raytracing for reflections, and add Volume, Sphere or Plane light probes for static interior GI."
+        check: "world light illuminates the scene and EEVEE reflections render cleanly"
+        needs: [render-turntable-preview]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Gotchas}
+      - id: fix-cycles-fireflies
+        when: "Cycles renders show fireflies from small bright area lights or HDRI sun hotspots"
+        do: "Increase area light size and decrease light power, or clamp sun hotspots in the HDRI."
+        check: "the re-render shows clean lighting without fireflies"
+        needs: [render-turntable-preview]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Gotchas}
+  - id: finalize
+    type: FINALIZE
+    goal: "Save the look-dev scene when requested and report rig parameters and approval evidence."
+    entry_conditions: ["preview renders and material checks are complete"]
+    exit_conditions: ["the .blend is saved when requested and the rig summary is reported"]
+    steps:
+      - id: save-and-report-lookdev
+        when: "look-dev verification is complete"
+        do: "Save the .blend via turntable.py --save (or bpy.ops.wm.save_as_mainfile) when persistence is required and report camera, lens, distance, light count, frames, HDRIs tested and render output paths."
+        check: "the saved .blend exists when requested and the summary lists rig metadata and verified renders"
+        needs: [check-contact-shadows]
+        optional: true
+        report_skip_reason: true
+        source: {file: scripts/_bpyx.py, section: cli}
+findings:
+  - code: missing_finalize
+    severity: low
+    detail: "SKILL.md's 4-step Look-dev procedure ends after checking materials under 2-3 HDRIs and omits a finalize step for saving the .blend (despite turntable.py supporting --save) and reporting rig parameters and approval results."
+    target: save-and-report-lookdev
+  - code: other
+    severity: medium
+    detail: "In scripts/turntable.py, passing --rig hdri without --hdri falls into the else branch, disconnects any existing world texture, sets a flat dark grey (0.05, 0.05, 0.05) background and returns ok true with lights 0 instead of raising an error."
+    target: scripts/turntable.py
+  - code: other
+    severity: low
+    detail: "SKILL.md step 3 writes 'render_batch.py --preset preview --format MP4' without naming blender-rendering/scripts/render_batch.py or the '--' separator required before script flags in Blender CLI."
+    target: render-turntable-preview
+  - code: other
+    severity: low
+    detail: "SKILL.md says everything lives in the LD_Lookdev collection and re-running replaces it, but scripts/turntable.py _clear() deletes every object whose name starts with LD_ regardless of collection and leaves orphan LD_Backdrop materials behind."
+    target: scripts/turntable.py
+  - code: other
+    severity: low
+    detail: "scripts/_bpyx.py states that run_in_blender.py parses its @@JSON@@ output line, but that runner lives in blender-core and SKILL.md does not name the command to invoke it."
+    target: scripts/_bpyx.py
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits deep branches in SKILL.md and scripts/turntable.py: calibration charts (18% grey sphere, chrome sphere, Macbeth chart), multi-HDRI material approval, interior window portals (light.cycles.is_portal), EEVEE raytracing and light probes, Blender 5.x sky_type migration, and turntable.py's --elevation, --save, static-shot (frames <= 1) and Python/MCP run() API."
+    target: SKILL.md
