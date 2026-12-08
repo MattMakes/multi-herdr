@@ -19,7 +19,8 @@ SOURCE_TEXT = (
     "  return applyRegionalSurcharge(subtotalInCents, table.regionCode, table.tierLevel);\n"
     "}\n"
 )
-CART, STOCK, RECEIPT = "cart-totals", "stock-alerts", "receipt-print"
+CART, STOCK, RECEIPT = "u-0ca100000001", "u-2c0c00000002", "u-1ec100000003"
+OUTSIDE_NAMES = {CART: "cart-totals", STOCK: "stock-alerts", RECEIPT: "receipt-print"}
 SCAFFOLD = "scaffold"
 SCAFFOLD_FILES = {"pyproject.toml": "[project]\nname = \"internal-app\"\n", "src/app.py": "def main():\n    return 0\n"}
 DEPENDS = {CART: [], STOCK: [], RECEIPT: [CART]}
@@ -68,6 +69,14 @@ CONTRACT = {
 }
 
 
+def capability_id(unit: str) -> str:
+    return OUTSIDE_NAMES.get(unit, unit)
+
+
+def clean_id(key: str) -> str:
+    return key if key in OUTSIDE_NAMES else "u-" + hashlib.sha256(key.encode()).hexdigest()[:12]
+
+
 def write(path: Path, data) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -114,9 +123,12 @@ class ParallelRolesTest(RecreateTestCase):
 
     def approve(self, decisions: dict[str, str], depends: dict[str, list[str]] | None = None) -> None:
         depends = DEPENDS if depends is None else depends
-        caps = [{"capability_id": cid, "depends_on": depends.get(cid, []), "wave": WAVE.get(cid, 1)}
-                for cid in sorted(decisions)]
-        listing = bind(self.c, self.c / "capabilities.json", {"schema_version": 1, "capabilities": caps})
+        caps = [{"capability_id": capability_id(k), "clean_id": clean_id(k), "title": f"Title {k}",
+                 "depends_on": [capability_id(d) for d in depends.get(k, [])], "wave": WAVE.get(k, 1)}
+                for k in sorted(decisions)]
+        doc = {"schema_version": 1, "capabilities": caps}
+        listing = bind(self.c, self.c / "capabilities.json", doc)
+        state.record_clean_ids(self.task, doc)
         self.bind_graph(caps, sha256(listing))
         packet = bind(self.c, self.c / "gate1-packet.json", {"status": "awaiting-operator", "capabilities": caps,
                                                              "capability_list": {"sha256": sha256(listing)}})
@@ -124,7 +136,8 @@ class ParallelRolesTest(RecreateTestCase):
             "proceed": True, "task_id": self.task.id, "decided": "2026-12-07T10:00:00+00:00",
             "packet_sha256": sha256(packet), "target_language": "python", "target_language_source": "operator",
             "destination_path": str(self.tmp / "dest"), "dependency_policy": "stdlib-only",
-            "allowed_dependencies": [], "capabilities": decisions, "acknowledged_findings": []})
+            "allowed_dependencies": [], "capabilities": {capability_id(k): v for k, v in decisions.items()},
+            "acknowledged_findings": []})
         manifest = json.loads((self.c / "task.json").read_text(encoding="utf-8"))
         manifest.update(gate1="approved", phase="gate1-approved")
         write(self.c / "task.json", manifest)
@@ -306,7 +319,7 @@ class ParallelRolesTest(RecreateTestCase):
 
     def scaffold_action(self, role: str) -> dict:
         return {"actor": "controller", "step": f"spawn-{role}", "unit": SCAFFOLD, "wave": 0,
-                "argv": ["recreate", "spawn", role, "--task", str(self.c), "--unit", SCAFFOLD]}
+                "argv": ["recreate", "spawn", role, "--task", str(self.c), "--unit", SCAFFOLD], "title": None}
 
     def next_actions(self) -> list[dict]:
         r = self.cli("next", "--task", self.c)
@@ -324,8 +337,9 @@ class ParallelRolesTest(RecreateTestCase):
         return {u["unit"]: u["state"] for u in self.status()["units"]}
 
     def action(self, step: str, unit: str | None, *argv: str, actor: str = "controller") -> dict:
-        return {"actor": actor, "step": step, "unit": unit, "wave": WAVE.get(unit) if unit else None,
-                "argv": ["recreate", *argv]}
+        doc = {"actor": actor, "step": step, "unit": unit, "wave": WAVE.get(unit) if unit else None,
+               "argv": ["recreate", *argv]}
+        return {**doc, "title": f"Title {unit}"} if unit else doc
 
     def spawn_action(self, role: str, unit: str | None) -> dict:
         flags = ["--unit", unit] if unit else []
@@ -333,7 +347,8 @@ class ParallelRolesTest(RecreateTestCase):
 
     def verify_step(self, unit: str) -> dict:
         return {"actor": "operator", "step": "verify", "unit": unit, "wave": WAVE.get(unit, 0),
-                "argv": ["recreate", "verify", "--task", str(self.c), "--unit", unit]}
+                "argv": ["recreate", "verify", "--task", str(self.c), "--unit", unit],
+                "title": None if unit == SCAFFOLD else f"Title {unit}"}
 
 
 class ConcurrencyTest(ParallelRolesTest):
@@ -444,12 +459,17 @@ class BriefTest(ParallelRolesTest):
         slots = json.loads((self.c / "asset-slots.json").read_text(encoding="utf-8"))["slots"]
         self.assertEqual(slots, {SLOT_CLEAN: SLOT})
 
-    def test_leaking_clean_brief_exits_9_without_writing(self) -> None:
+    def test_a_source_name_capability_reaches_no_clean_brief(self) -> None:
         self.approve({**DECISIONS, "widgetforge": "build", "ledger2024": "build"})
-        for command, unit in (("brief", "widgetforge"), ("spawn", "ledger2024")):
+        for command, cap in (("brief", "widgetforge"), ("spawn", "ledger2024")):
             for role in ("writer", "reviewer"):
-                r = self.cli(command, role, "--task", self.c, "--unit", unit)
-                self.assertEqual(r.returncode, 9, r.stdout + r.stderr)
+                r = self.cli(command, role, "--task", self.c, "--unit", cap)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("is not the clean id of a capability marked build", r.stderr)
+                r = self.cli(command, role, "--task", self.c, "--unit", clean_id(cap))
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn(f"unit {clean_id(cap)} waits for it", r.stderr)
+                self.assertNotIn(cap, r.stdout + r.stderr)
         self.assertEqual(list(self.k.rglob("*.md")), [])
         self.assertEqual(self.spawn_calls(), [])
         self.assertEqual(self.starts(), [])
@@ -794,7 +814,8 @@ class StatusTest(ParallelRolesTest):
         self.assertEqual(self.status()["waves"], [[SCAFFOLD], [CART, STOCK], [RECEIPT]])
 
     def test_a_graph_of_another_capability_list_is_refused(self) -> None:
-        caps = [{"capability_id": cid, "depends_on": DEPENDS.get(cid, [])} for cid in sorted(DECISIONS)]
+        caps = [{"capability_id": capability_id(k), "depends_on": [capability_id(d) for d in DEPENDS.get(k, [])]}
+                for k in sorted(DECISIONS)]
         for listing_sha in ("0" * 64, None):
             self.bind_graph(caps, listing_sha)
             for args in (("status", "--task", self.c), ("spawn", "analyst", "--unit", CART, "--task", self.c)):

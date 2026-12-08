@@ -956,12 +956,16 @@ def read_graph(t: Task) -> Graph:
     doc = _graph_doc(t)
     if _stale_graph(t, doc):
         raise TaskError("refused: C/graph.json was built from another C/capabilities.json; run recreate graph again")
+    known = app_roles.clean_deps(t, dict(p for p in map(_node_deps, _graph_nodes(doc)) if p))
+    return Graph({unit: [*deps, SCAFFOLD] for unit, deps in known.items() if unit != SCAFFOLD})
+
+
+def _graph_nodes(doc: dict) -> list:
     units = doc.get("units")
     nodes = units.get("nodes") if isinstance(units, dict) else None
     if not isinstance(nodes, list):
         raise TaskError("no readable C/graph.json with unit nodes; run recreate graph first")
-    pairs = [p for p in map(_node_deps, nodes) if p]
-    return Graph({cap: [*deps, SCAFFOLD] for cap, deps in pairs if cap != SCAFFOLD})
+    return nodes
 
 
 def stored_record(t: Task, unit: str) -> dict | None:
@@ -1234,7 +1238,7 @@ def choose(build: list[str], ready: set[str], asked: list[str] | None) -> list[s
 
 
 def verify(t: Task, asked: list[str] | None, limits: copied_text.Limits, timeout: float) -> dict[str, dict]:
-    build = [SCAFFOLD, *app_roles.build_units(gate1.require_gate1_approved(t))]
+    build = [SCAFFOLD, *app_roles.build_units(t, gate1.require_gate1_approved(t))]
     with task_lock(t):
         run = Run(t, build, read_graph(t), References(t, limits), timeout)
         run.refs.index()

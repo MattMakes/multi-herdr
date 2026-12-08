@@ -56,12 +56,12 @@ def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def spec(unit: str) -> dict:
-    title = TITLES[unit]
+def spec(cap: str, units: dict[str, str]) -> dict:
+    title, unit = TITLES[cap], units[cap]
     return {
         "spec_id": f"spec-{unit}",
-        "unit": {"unit_id": unit, "capability_id": unit, "depends_on": DEPENDS[unit],
-                 "wave": 1 if DEPENDS[unit] else 0},
+        "unit": {"unit_id": unit, "capability_id": unit, "depends_on": [units[d] for d in DEPENDS[cap]],
+                 "wave": 1 if DEPENDS[cap] else 0},
         "title": title,
         "summary": f"The unit gives {title.lower()} for the operator.",
         "behaviors": [{"behavior_id": "b1", "given": "a list of 2 numbers", "when": "the operator asks",
@@ -81,13 +81,13 @@ def spec(unit: str) -> dict:
     }
 
 
-def contract(units: list[str]) -> dict:
+def contract(caps: list[str], units: dict[str, str]) -> dict:
     return {
         "schema_version": 1, "language": "python",
-        "modules": [{"module_id": f"mod-{u}", "path": MODULES[u], "units": [u], "purpose": f"Holds the {u} code."}
-                    for u in units],
+        "modules": [{"module_id": f"mod-{units[c]}", "path": MODULES[c], "units": [units[c]],
+                     "purpose": "Holds the code of 1 unit."} for c in caps],
         "shared_types": [], "interfaces": [],
-        "test_seams": [{"seam_id": "cli-json", "kind": "cli", "units": units,
+        "test_seams": [{"seam_id": "cli-json", "kind": "cli", "units": sorted(units[c] for c in caps),
                         "description": "Each unit has 1 command that prints JSON."}],
         "asset_wiring": [],
         "commands": {"build": [], "test": [["python3", "-m", "compileall", "-q", "."]]},
@@ -125,23 +125,32 @@ class IncrementalCase(RecreateTestCase):
     def build(self, dispositions: dict[str, str], code: dict[str, dict[str, str]] | None = None,
               status: dict[str, str] | None = None) -> Path:
         c = self.task(dispositions)
-        units = sorted(u for u, d in dispositions.items() if d == "build")
+        self.units = {r["capability_id"]: r["clean_id"] for r in read(c / "capabilities.json")["capabilities"]}
+        caps = sorted(u for u, d in dispositions.items() if d == "build")
         base = c.parent.parent
-        drafts = [write(base / "drafts" / c.name / "drafts" / u / "spec.json", spec(u)) for u in units]
+        drafts = [write(base / "drafts" / c.name / "drafts" / self.unit(cap) / "spec.json", spec(cap, self.units))
+                  for cap in caps]
         self.must(c, "scan", *map(str, drafts))
         self.must(c, "handoff", *map(str, drafts))
         k = base / "clean" / c.name
-        write(k / "contract.json", contract(units))
+        write(k / "contract.json", contract(caps, self.units))
         self.must(c, "contract")
         files = {**CODE, **(code or {})}
         write_files(k / "out", SCAFFOLD)
-        for unit in units:
-            write_files(k / "units" / unit / "out", files[unit])
-            paths = [f"units/{unit}/out/{rel}" for rel in files[unit]] + [f"out/{rel}" for rel in SCAFFOLD]
+        for cap in caps:
+            unit = self.unit(cap)
+            write_files(k / "units" / unit / "out", files[cap])
+            paths = [f"units/{unit}/out/{rel}" for rel in files[cap]] + [f"out/{rel}" for rel in SCAFFOLD]
             rows = [{"path": p, "sha256": sha((k / p).read_bytes())} for p in paths]
             bind(c, c / "units" / unit / "verify.json",
-                 verify_record(c.name, unit, (status or {}).get(unit, "passed"), rows))
+                 verify_record(c.name, unit, (status or {}).get(cap, "passed"), rows))
         return c
+
+    def unit(self, cap: str) -> str:
+        return self.units[cap]
+
+    def ids(self, *caps: str) -> list[str]:
+        return sorted(self.unit(c) for c in caps)
 
     def export(self, c: Path) -> dict:
         return self.must(c, "export")
@@ -181,9 +190,9 @@ class TestSecondExportAdds(IncrementalCase):
         self.export(self.build(SECOND))
         caps = read(self.dest / "capabilities.json")
         self.assertEqual(self.schema_errors(caps, "capability-list"), [])
-        self.assertEqual(self.capability_ids(), ["cart", "receipts", "reports"])
-        receipts = next(c for c in caps["capabilities"] if c["capability_id"] == "receipts")
-        self.assertEqual(receipts["depends_on"], ["cart"])
+        self.assertEqual(self.capability_ids(), self.ids("cart", "receipts", "reports"))
+        receipts = next(c for c in caps["capabilities"] if c["capability_id"] == self.unit("receipts"))
+        self.assertEqual(receipts["depends_on"], [self.unit("cart")])
 
     def test_second_export_is_1_commit_on_a_new_branch_over_the_first(self) -> None:
         a = self.first()
@@ -204,8 +213,8 @@ class TestSecondExportAdds(IncrementalCase):
         tree = self.tree()
         self.assertEqual(set(files), set(tree) - {RECORD})
         self.assertEqual({p: row["sha256"] for p, row in files.items()}, {p: sha(tree[p]) for p in files})
-        self.assertEqual(files[MONEY]["owners"], ["cart"])
-        self.assertEqual(files["src/rollup/week.py"]["owners"], ["reports"])
+        self.assertEqual(files[MONEY]["owners"], [self.unit("cart")])
+        self.assertEqual(files["src/rollup/week.py"]["owners"], [self.unit("reports")])
         self.assertEqual(files["README.md"]["owners"], ["@scaffold"])
 
 
@@ -219,9 +228,9 @@ class TestReexportedUnit(IncrementalCase):
     def test_unverified_reexport_keeps_the_earlier_file_and_capability(self) -> None:
         self.first()
         out = self.export(self.build(AGAIN, {"cart": {**CODE["cart"], MONEY: NEW_MONEY}}, {"cart": "failed"}))
-        self.assertEqual(out["units"], ["reports"])
+        self.assertEqual(out["units"], [self.unit("reports")])
         self.assertEqual(self.tree()[MONEY], CODE["cart"][MONEY].encode())
-        self.assertEqual(self.capability_ids(), ["cart", "receipts", "reports"])
+        self.assertEqual(self.capability_ids(), self.ids("cart", "receipts", "reports"))
 
     def test_reexport_without_a_file_removes_only_that_file(self) -> None:
         self.first()
@@ -315,7 +324,7 @@ class TestDestinationPaths(IncrementalCase):
 
     def test_executable_file_keeps_its_mode(self) -> None:
         c = self.build(FIRST, {"cart": {**CODE["cart"], "bin/run.sh": "#!/bin/sh\necho run\n"}})
-        (c.parent.parent / "clean" / c.name / "units" / "cart" / "out" / "bin" / "run.sh").chmod(0o755)
+        (c.parent.parent / "clean" / c.name / "units" / self.unit("cart") / "out" / "bin" / "run.sh").chmod(0o755)
         self.export(c)
         self.assertEqual(committed(self.dest)["bin/run.sh"][0], "100755")
         self.assertEqual(committed(self.dest)[MONEY][0], "100644")
@@ -384,18 +393,18 @@ class TestOwnership(IncrementalCase):
 
     def test_shared_file_records_every_owner(self) -> None:
         self.export(self.build(FIRST, self.shared()))
-        self.assertEqual(read(self.dest / RECORD)["files"][SHARED]["owners"], ["cart", "receipts"])
+        self.assertEqual(read(self.dest / RECORD)["files"][SHARED]["owners"], self.ids("cart", "receipts"))
 
     def test_shared_file_stays_while_an_owner_remains(self) -> None:
         self.export(self.build(FIRST, self.shared()))
         self.export(self.build(CART_ONLY))
         self.assertIn(SHARED, self.tree())
-        self.assertEqual(read(self.dest / RECORD)["files"][SHARED]["owners"], ["receipts"])
+        self.assertEqual(read(self.dest / RECORD)["files"][SHARED]["owners"], [self.unit("receipts")])
 
     def test_replacing_a_file_of_another_owner_refuses(self) -> None:
         self.first()
         c = self.build(REPORTS_ONLY, {"reports": {**CODE["reports"], MONEY: NEW_MONEY}})
-        self.assert_refused(self.cli(c, "export"), "cart")
+        self.assert_refused(self.cli(c, "export"), self.unit("cart"))
         self.assertEqual(self.tree()[MONEY], CODE["cart"][MONEY].encode())
 
     def test_unit_with_only_scaffold_rows_retires_its_files(self) -> None:

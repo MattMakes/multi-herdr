@@ -42,7 +42,8 @@ class Gate2NextCase(ParallelRolesTest):
 
     def fix_action(self, unit: str) -> dict:
         return {"actor": "controller", "step": "spawn-writer-fix", "unit": unit, "wave": WAVE[unit],
-                "argv": ["recreate", "spawn", "writer", "--task", str(self.c), "--unit", unit, "--fix"]}
+                "argv": ["recreate", "spawn", "writer", "--task", str(self.c), "--unit", unit, "--fix"],
+                "title": f"Title {unit}"}
 
     def rewrite(self, unit: str) -> Path:
         path = self.out(unit)

@@ -32,7 +32,8 @@ class ScaffoldPlanTest(ScaffoldRolesTest):
         status = self.status()
         self.assertEqual(status["waves"], [[SCAFFOLD], [CART, STOCK], [RECEIPT]])
         rows = {row["unit"]: row for row in status["units"]}
-        self.assertEqual(rows[SCAFFOLD], {"unit": SCAFFOLD, "wave": 0, "depends_on": [], "state": "pending"})
+        self.assertEqual(rows[SCAFFOLD], {"unit": SCAFFOLD, "wave": 0, "depends_on": [], "state": "pending",
+                                         "title": None})
         for unit in (CART, STOCK, RECEIPT):
             self.assertIn(SCAFFOLD, rows[unit]["depends_on"])
             self.assertEqual(rows[unit]["wave"], WAVE[unit])

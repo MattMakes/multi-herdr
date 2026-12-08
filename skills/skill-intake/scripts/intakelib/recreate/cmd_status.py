@@ -431,9 +431,17 @@ def _unit_report(t: Task, decision: dict | None, workers: list[dict]) -> tuple[d
     plan = app_roles.plan(t, decision)
     contract = app_roles.contract_state(t, plan["units"])
     board = Board(t, plan, workers, app_roles.handed_off(t), contract, _rejected(t))
+    return _titled_report(board, app_roles.unit_titles(t))
+
+
+def _titled_report(board: Board, titles: dict[str, str]) -> tuple[dict, list[dict]]:
     rows, steps = walk(board)
-    units = {"contract": contract, "waves": plan["waves"], "units": rows}
-    return units, contract_actions(board) + steps + end_actions(board)
+    units = {"contract": board.contract, "waves": board.plan["waves"], "units": _titled(rows, titles)}
+    return units, contract_actions(board) + _titled(steps, titles) + end_actions(board)
+
+
+def _titled(items: list[dict], titles: dict[str, str]) -> list[dict]:
+    return [{**i, "title": titles.get(i["unit"])} for i in items]
 
 
 def _assemble(t: Task, gate: str, workers: list[dict], units: dict, steps: list[dict]) -> dict:

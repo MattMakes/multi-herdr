@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import fcntl
 import os
-import secrets
+import stat
+import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -20,6 +21,9 @@ OPERATOR = "operator"
 AUTHORITY_SUBDIRS = ("digests", "snapshots")
 CAPABILITY_IDS = "capability-ids.json"
 CAPABILITY_LOCK = "capabilities.lock"
+BASE_SECRET = "clean-id-secret"
+SECRET_BYTES = 32
+SECRET_MODE = 0o600
 SKILLS_ROOT = Path(__file__).resolve().parents[4]
 SCHEMA_DIRS = (SKILLS_ROOT / SKILL / "schemas", SKILLS_ROOT / "skill-intake" / "schemas")
 
@@ -100,11 +104,55 @@ def _id_map_path(t: Task) -> Path:
     return private_root(authority_root(t)) / CAPABILITY_IDS
 
 
+def _secret_problem(info: os.stat_result) -> str | None:
+    if not stat.S_ISREG(info.st_mode):
+        return "is not a regular file"
+    if stat.S_IMODE(info.st_mode) != SECRET_MODE:
+        return f"has mode {stat.S_IMODE(info.st_mode):o}, not {SECRET_MODE:o}"
+    return None if info.st_size == SECRET_BYTES else f"has {info.st_size} bytes, not {SECRET_BYTES}"
+
+
+def _open_secret(path: Path) -> int:
+    try:
+        return os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as e:
+        raise TaskError(f"refused: cannot open the clean id secret {path} ({e.strerror})") from None
+
+
+def _read_secret(path: Path) -> bytes:
+    with os.fdopen(_open_secret(path), "rb") as f:
+        problem = _secret_problem(os.fstat(f.fileno()))
+        secret = f.read(SECRET_BYTES + 1)
+    if problem or len(secret) != SECRET_BYTES:
+        raise TaskError(f"refused: the clean id secret {path} {problem or 'changed while it was read'}; "
+                        "restore it from a copy, or remove it only when no internal app holds its clean ids")
+    return secret
+
+
+def _publish_secret(path: Path) -> None:
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".secret-")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(os.urandom(SECRET_BYTES))
+        os.link(tmp, path)
+    except FileExistsError:
+        pass
+    finally:
+        os.unlink(tmp)
+
+
+def _base_secret(t: Task) -> bytes:
+    path = private_root(authority_root(t)).parent / BASE_SECRET
+    if not os.path.lexists(path):
+        _publish_secret(path)
+    return _read_secret(path)
+
+
 def id_secret(t: Task) -> bytes:
     path = _id_map_path(t)
     if path.is_file():
         return bytes.fromhex(task.read_json(path)["secret"])
-    secret = secrets.token_bytes(32)
+    secret = _base_secret(t)
     task.write_json(path, {"secret": secret.hex(), "ids": {}})
     return secret
 

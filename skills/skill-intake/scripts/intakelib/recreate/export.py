@@ -242,13 +242,13 @@ def graph_deps(t: task.Task) -> dict[str, list[str]]:
     if not isinstance(graph, dict):
         raise IntegrityFailure("C/graph.json is not a JSON object: run recreate graph again")
     _check_graph_digest(t, graph)
-    return dict(p for p in map(_node_deps, _unit_nodes(graph)) if p)
+    return app_roles.clean_deps(t, dict(p for p in map(_node_deps, _unit_nodes(graph)) if p))
 
 
 def _passed_record(t: task.Task, unit: dict, builds: set[str]) -> dict | None:
-    if unit["capability_id"] not in builds:
-        return None
     uid = unit["unit_id"]
+    if uid not in builds:
+        return None
     record = _read_record(t, uid)
     if record is None or record.get("status") != PASSED:
         return None
@@ -256,7 +256,7 @@ def _passed_record(t: task.Task, unit: dict, builds: set[str]) -> dict | None:
 
 
 def passed_units(t: task.Task, decision: dict) -> list[tuple[dict, dict]]:
-    builds = set(gate1.groups(decision)["build"])
+    builds = set(app_roles.build_units(t, decision))
     pairs = [(unit, _passed_record(t, unit, builds)) for unit in _context(t)["units"]]
     out = [(unit, record) for unit, record in pairs if record is not None]
     if not out:
@@ -467,17 +467,18 @@ def _unit_files(e: Export, unit: str) -> list[str]:
     return sorted(d for d, owners in e.owners.items() if unit in owners)
 
 
-def _capability(e: Export, unit: dict, caps: dict[str, str]) -> dict:
+def _capability(e: Export, unit: dict, units: set[str]) -> dict:
+    uid = unit["unit_id"]
     return {
-        "capability_id": unit["capability_id"], **_from_spec(_spec(e.t, unit)),
-        "depends_on": sorted(set(e.deps.get(unit["capability_id"], [])) & set(caps.values())),
+        "capability_id": uid, "clean_id": uid, **_from_spec(_spec(e.t, unit)),
+        "depends_on": sorted(set(e.deps.get(uid, [])) & units),
         "evidence_files": _unit_files(e, unit["unit_id"]), "wave": unit["wave"], "decision": "build",
     }
 
 
 def capability_list(e: Export) -> dict:
-    caps = {u["unit_id"]: u["capability_id"] for u in e.units}
-    new = [_capability(e, u, caps) for u in e.units]
+    units = {u["unit_id"] for u in e.units}
+    new = [_capability(e, u, units) for u in e.units]
     ids = {c["capability_id"] for c in new}
     kept = [c for c in e.prior.caps if c["capability_id"] not in ids]
     return {"schema_version": 1, "task_id": e.t.id, "target": {"kind": "internal", "name": e.dest.name},

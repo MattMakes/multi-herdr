@@ -13,10 +13,10 @@ from intakelib import domain
 from intakelib.recreate import app_domain, app_roles, authority, state
 
 PANE = {"HORCH_ROLE": "app-recreator", "HORCH_RECORD_ID": "rec-1", "HERDR_PANE_ID": "p1"}
+UNIT = "u-0ca100000001"
 GATE_RECORDS = ("C/inventory.json", "C/fingerprints.json", "C/asset-manifest.json", "C/capabilities.json",
-                "C/graph.json", "C/gate1-packet.json", "C/asset-slots.json", "K/handoff/cart/spec.json",
-                "K/handoff/receipts/spec.json", "K/handoff/package.json", "K/context.json",
-                "K/contract-record.json")
+                "C/graph.json", "C/gate1-packet.json", "C/asset-slots.json", "K/handoff/package.json",
+                "K/context.json", "K/contract-record.json")
 
 
 def mode(path: Path) -> int:
@@ -51,6 +51,9 @@ class AuthorityCase(PipelineCase):
         for stage in ("capabilities", "graph", "triage"):
             self.must(stage)
 
+    def gate_records(self) -> tuple[str, ...]:
+        return (*GATE_RECORDS, *(f"K/handoff/{self.unit(cap)}/spec.json" for cap in ("cart", "receipts")))
+
 
 class TestLayout(AuthorityCase):
     def test_acquire_makes_a_private_authority_root_and_no_operator_root(self) -> None:
@@ -65,20 +68,20 @@ class TestLayout(AuthorityCase):
         self.assertTrue((self.o / "gate1-decision.json").is_file())
         self.assertFalse((self.c / "gate1-decision.json").exists())
         self.assertEqual(mode(self.o), 0o700)
-        missing = [rel for rel in GATE_RECORDS if rel not in authority.recorded(self.task)]
+        missing = [rel for rel in self.gate_records() if rel not in authority.recorded(self.task)]
         self.assertEqual(missing, [])
 
     def test_role_ledger_and_snapshots_are_in_a(self) -> None:
         self.assertEqual(app_roles.log_path(self.task).parent, self.a)
-        self.assertEqual(app_roles.snapshot_path(self.task, "writer-1@cart").parent, self.a / "snapshots")
+        self.assertEqual(app_roles.snapshot_path(self.task, f"writer-1@{UNIT}").parent, self.a / "snapshots")
 
     def test_a_record_and_its_check_return_the_same_bytes(self) -> None:
-        path = self.c / "units" / "cart" / "verify.json"
-        authority.record(self.task, path, {"unit_id": "cart"})
-        self.assertEqual(json.loads(authority.check(self.task, path)), {"unit_id": "cart"})
+        path = self.c / "units" / UNIT / "verify.json"
+        authority.record(self.task, path, {"unit_id": UNIT})
+        self.assertEqual(json.loads(authority.check(self.task, path)), {"unit_id": UNIT})
         authority.record(self.task, path, None)
         self.assertFalse(path.exists())
-        self.assertNotIn("C/units/cart/verify.json", authority.recorded(self.task))
+        self.assertNotIn(f"C/units/{UNIT}/verify.json", authority.recorded(self.task))
 
     def test_a_path_outside_the_side_roots_is_refused(self) -> None:
         for path in (self.tmp / "x.json", self.c / "units" / ".." / ".." / "x.json"):
@@ -117,19 +120,21 @@ class TestGateRefusals(AuthorityCase):
 
     def test_a_changed_fingerprint_file_is_refused_by_scan(self) -> None:
         self.select()
-        draft = write(self.d / "drafts" / "cart" / "spec.json", spec("cart", [], 0))
+        cart = self.unit("cart")
+        draft = write(self.d / "drafts" / cart / "spec.json", spec("cart", cart, [], 0))
         write(self.c / "fingerprints.json", {"identifiers": [], "shingles": []})
         self.refused(self.cli("scan", str(draft)), "C/fingerprints.json")
 
     def test_a_changed_handed_off_spec_is_refused_by_contract(self) -> None:
         self.select()
         self.hand_off()
-        spec_path = self.k / "handoff" / "cart" / "spec.json"
+        cart = self.unit("cart")
+        spec_path = self.k / "handoff" / cart / "spec.json"
         self.tamper(spec_path, lambda s: s.update(behaviors=s["behaviors"][:0]))
         body = spec_path.read_bytes()
         digest = hashlib.sha256(body).hexdigest()
         self.tamper(self.k / "handoff" / "package.json",
-                    lambda p: [i.update(sha256=digest, bytes=len(body)) for i in p["items"] if i["unit_id"] == "cart"])
+                    lambda p: [i.update(sha256=digest, bytes=len(body)) for i in p["items"] if i["unit_id"] == cart])
         self.refused(self.cli("contract"), "K/handoff/")
 
     def test_a_changed_contract_is_refused_by_the_writer_brief(self) -> None:
@@ -140,29 +145,33 @@ class TestGateRefusals(AuthorityCase):
 
     def test_a_changed_verify_record_is_refused_by_export(self) -> None:
         self.ready({"cart": "failed"})
-        self.tamper(self.c / "units" / "cart" / "verify.json", lambda v: v.update(status="passed"))
-        self.refused(self.export(), "C/units/cart/verify.json")
+        cart = self.unit("cart")
+        self.tamper(self.c / "units" / cart / "verify.json", lambda v: v.update(status="passed"))
+        self.refused(self.export(), f"C/units/{cart}/verify.json")
         self.assertFalse(self.dest.exists())
 
     def test_a_changed_spec_is_an_integrity_failure_at_export(self) -> None:
         self.ready()
-        self.tamper(self.k / "handoff" / "cart" / "spec.json", lambda s: s.update(title="Changed"))
+        cart = self.unit("cart")
+        self.tamper(self.k / "handoff" / cart / "spec.json", lambda s: s.update(title="Changed"))
         r = self.export()
         self.assertEqual(r.returncode, 5, r.stdout + r.stderr)
-        self.refused(r, "K/handoff/cart/spec.json")
+        self.refused(r, f"K/handoff/{cart}/spec.json")
         self.assertFalse(self.dest.exists())
 
     def test_a_verify_record_with_no_authority_record_is_refused(self) -> None:
         self.ready()
-        authority_entry = self.a / "digests" / "C" / "units" / "receipts" / "verify.json.json"
+        receipts = self.unit("receipts")
+        authority_entry = self.a / "digests" / "C" / "units" / receipts / "verify.json.json"
         authority_entry.unlink()
-        self.refused(self.export(), "C/units/receipts/verify.json")
+        self.refused(self.export(), f"C/units/{receipts}/verify.json")
 
 
 class TestRoleWrites(AuthorityCase):
     def worker(self) -> dict:
-        return {"id": "writer-1@cart", "role": "writer", "unit": "cart", "run_id": None,
-                "status_file": str(self.k / "units" / "cart" / "status" / "writer-1.json")}
+        cart = self.unit("cart")
+        return {"id": f"writer-1@{cart}", "role": "writer", "unit": cart, "run_id": None,
+                "status_file": str(self.k / "units" / cart / "status" / "writer-1.json")}
 
     def incidents(self, before: dict) -> list[dict]:
         return app_domain.check(self.task, self.worker(), [], before, domain.take(self.task))
@@ -190,21 +199,24 @@ class TestRoleWrites(AuthorityCase):
     def test_a_new_file_at_a_gate_record_path_is_an_incident(self) -> None:
         self.handed_off()
         before = domain.take(self.task)
-        write(self.c / "units" / "cart" / "verify.json", {"unit_id": "cart", "status": "passed", "files": []})
+        cart = self.unit("cart")
+        write(self.c / "units" / cart / "verify.json", {"unit_id": cart, "status": "passed", "files": []})
         found = self.incidents(before)
         self.assertEqual(len(found), 1)
-        self.assertIn("C/units/cart/verify.json", found[0]["notes"])
+        self.assertIn(f"C/units/{cart}/verify.json", found[0]["notes"])
 
     def test_a_tool_write_during_a_role_is_not_an_incident(self) -> None:
         self.handed_off()
         before = domain.take(self.task)
-        authority.record(self.task, self.c / "units" / "cart" / "verify.json", {"unit_id": "cart"})
-        authority.record(self.task, self.k / "units" / "cart" / "fixes.json", {"unit": "cart", "fixes": []})
+        cart = self.unit("cart")
+        authority.record(self.task, self.c / "units" / cart / "verify.json", {"unit_id": cart})
+        authority.record(self.task, self.k / "units" / cart / "fixes.json", {"unit": cart, "fixes": []})
         self.assertEqual(self.incidents(before), [])
 
     def test_no_gate_record_is_a_controller_write(self) -> None:
-        trusted = [rel for rel in (*GATE_RECORDS, "C/gate1-decision.json", "C/units/cart/verify.json",
-                                   "K/units/cart/fixes.json", "C/roles.jsonl", "C/snapshots/w.json")
+        trusted = [rel for rel in (*GATE_RECORDS, f"K/handoff/{UNIT}/spec.json", "C/gate1-decision.json",
+                                   f"C/units/{UNIT}/verify.json", f"K/units/{UNIT}/fixes.json", "C/roles.jsonl",
+                                   "C/snapshots/w.json")
                    if app_domain.matches_any(rel, app_domain.CONTROLLER + app_domain.ADDED_ONLY)]
         self.assertEqual(trusted, [])
 

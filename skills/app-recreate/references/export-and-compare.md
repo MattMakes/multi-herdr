@@ -30,8 +30,10 @@ Before it writes, it checks:
 `K/units/<unit>/out/<path>` becomes `<path>` in the repository. A file that
 is executable in K is executable in the commit. The export adds 3 files:
 
-- `capabilities.json`: the internal capability list. It keeps the
-  capabilities of earlier exports and replaces those of this export;
+- `capabilities.json`: the internal capability list. Each capability has its
+  clean id as `capability_id`, and the title and summary of its handed-off
+  spec. It keeps the capabilities of earlier exports and replaces those of
+  this export;
 - `assets-needed.json`: the asset checklist. Each slot has the status
   `needed` and the capabilities that use it. The operator supplies the assets;
 - `.recreate/export-record.json`: each exported file with its SHA-256 and its

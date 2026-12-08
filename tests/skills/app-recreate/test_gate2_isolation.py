@@ -23,9 +23,11 @@ EXIT_NOT_PASSED, EXIT_UNVERIFIED = 5, 13
 MAX_FIXES = 3
 NO_SANDBOX = {"APP_RECREATE_NO_SANDBOX": "1"}
 
-LEDGER, PRICING, CHECKOUT = "ledger-balance", "price-rules", "checkout-flow"
-RECEIPTS, ORDERS = "receipt-mail", "order-feed"
-LATER, NEVER = "csv-export", "usage-beacon"
+LEDGER, PRICING, CHECKOUT = "u-2ed900000003", "u-4a1c00000005", "u-0c4e00000001"
+RECEIPTS, ORDERS = "u-5ec100000006", "u-3fee00000004"
+LATER, NEVER = "u-1c5e00000002", "u-6bea00000007"
+OUTSIDE_NAMES = {LEDGER: "ledger-balance", PRICING: "price-rules", CHECKOUT: "checkout-flow",
+                 RECEIPTS: "receipt-mail", ORDERS: "order-feed", LATER: "csv-export", NEVER: "usage-beacon"}
 DEPENDS = {LEDGER: [], PRICING: [], CHECKOUT: [PRICING], RECEIPTS: [CHECKOUT], ORDERS: [], LATER: [LEDGER],
            NEVER: []}
 WAVE = {LEDGER: 1, PRICING: 1, CHECKOUT: 2, RECEIPTS: 3, ORDERS: 1, LATER: 2, NEVER: 1}
@@ -247,18 +249,20 @@ class Gate2Case(RecreateTestCase):
         bind(self.c, self.c / "asset-manifest.json", {"task_id": self.task.id, "assets": []})
 
     def approve(self) -> None:
-        caps = [{"capability_id": cid, "depends_on": DEPENDS[cid], "wave": WAVE[cid],
-                 "unknowns": [UNKNOWN_NOTE] if cid == CHECKOUT else []} for cid in sorted(DECISIONS)]
-        listing = bind(self.c, self.c / "capabilities.json", {
-            "schema_version": 1, "target": {"kind": "repo"}, "unknowns": ["The admin pages need a login."],
-            "capabilities": caps})
+        caps = [{"capability_id": OUTSIDE_NAMES[u], "clean_id": u, "depends_on": [OUTSIDE_NAMES[d] for d in DEPENDS[u]],
+                 "wave": WAVE[u], "unknowns": [UNKNOWN_NOTE] if u == CHECKOUT else []} for u in sorted(DECISIONS)]
+        doc = {"schema_version": 1, "target": {"kind": "repo"}, "unknowns": ["The admin pages need a login."],
+               "capabilities": caps}
+        listing = bind(self.c, self.c / "capabilities.json", doc)
+        state.record_clean_ids(self.task, doc)
         packet = bind(self.c, self.c / "gate1-packet.json", {"status": "awaiting-operator", "capabilities": caps,
                                                              "capability_list": {"sha256": sha256(listing)}})
         operator_decision(self.c, {
             "proceed": True, "task_id": self.task.id, "decided": "2026-12-07T10:00:00+00:00",
             "packet_sha256": sha256(packet), "target_language": "python", "target_language_source": "operator",
             "destination_path": str(self.tmp / "dest"), "dependency_policy": "stdlib-only",
-            "allowed_dependencies": [], "capabilities": DECISIONS, "acknowledged_findings": []})
+            "allowed_dependencies": [], "capabilities": {OUTSIDE_NAMES[u]: d for u, d in DECISIONS.items()},
+            "acknowledged_findings": []})
         manifest = json.loads((self.c / "task.json").read_text(encoding="utf-8"))
         manifest.update(gate1="approved", phase="gate1-approved")
         write(self.c / "task.json", manifest)
@@ -266,9 +270,11 @@ class Gate2Case(RecreateTestCase):
 
     def write_graph(self) -> None:
         ids = sorted(DECISIONS)
-        nodes = [{"capability_id": c, "depends_on": DEPENDS[c], "wave": WAVE[c], "files": []} for c in ids]
-        edges = [{"from": c, "to": d, "kinds": ["declared"], "via": []} for c in ids for d in DEPENDS[c]]
-        waves = [sorted(c for c in ids if WAVE[c] == w) for w in sorted(set(WAVE.values()))]
+        name = OUTSIDE_NAMES.get
+        nodes = [{"capability_id": name(c), "depends_on": [name(d) for d in DEPENDS[c]], "wave": WAVE[c], "files": []}
+                 for c in ids]
+        edges = [{"from": name(c), "to": name(d), "kinds": ["declared"], "via": []} for c in ids for d in DEPENDS[c]]
+        waves = [sorted(name(c) for c in ids if WAVE[c] == w) for w in sorted(set(WAVE.values()))]
         bind(self.c, self.c / "graph.json", {
             "schema_version": 1, "task_id": self.task.id, "capability_list_sha256": sha256(self.c / "capabilities.json"),
             "summary": {"files": 0, "edges": 0, "unresolved": 0, "unread": 0, "file_cycles": 0, "unit_cycles": 0,
@@ -375,7 +381,9 @@ class Gate2Case(RecreateTestCase):
         return doc
 
     def outcomes(self, report: dict) -> dict[str, str]:
-        return {row["capability_id"]: row["outcome"] for row in report["capabilities"]}
+        rows = report["capabilities"]
+        self.assertEqual({r["clean_id"]: r["capability_id"] for r in rows}, OUTSIDE_NAMES)
+        return {row["clean_id"]: row["outcome"] for row in rows}
 
     def new_revision(self, n: int) -> None:
         write(self.out(PRICING) / "web" / "tariff.js", RATES_JS + "\n" * n)
@@ -863,7 +871,7 @@ class ReportTest(Gate2Case):
         self.assertEqual(self.outcomes(report), {LEDGER: UNVERIFIED, PRICING: FAILED, CHECKOUT: BLOCKED,
                                                  RECEIPTS: BLOCKED, ORDERS: UNVERIFIED, LATER: "later",
                                                  NEVER: "never"})
-        rows = {row["capability_id"]: row for row in report["capabilities"]}
+        rows = {row["clean_id"]: row for row in report["capabilities"]}
         self.assertEqual(rows[CHECKOUT]["blocked_by"], [PRICING])
         self.assertEqual(rows[CHECKOUT]["unknowns"], [UNKNOWN_NOTE, HANDOFF_NOTE])
         self.assertFalse(report["final"])
@@ -887,7 +895,7 @@ class ReportTest(Gate2Case):
                          ("scaffold", NEEDS_FIX, "units/scaffold/verify.json"))
         self.assertTrue(row["reasons"])
         self.assertFalse(report["final"])
-        self.assertIn("| scaffold | build | needs-fix |", (self.c / "report.md").read_text(encoding="utf-8"))
+        self.assertIn("| scaffold | - | - | build | needs-fix |", (self.c / "report.md").read_text(encoding="utf-8"))
         self.assert_source_blind((self.k / "units" / "scaffold" / "fixes.json").read_text(encoding="utf-8"))
 
     def test_report_shows_a_unit_incident_that_gate2_did_not_verify(self) -> None:

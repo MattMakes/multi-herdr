@@ -162,6 +162,8 @@
       "additionalProperties": false,
       "properties": {
         "capability_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"},
+        "clean_id": {"description": "The unit id of the capability on the drafts and clean sides.",
+                     "type": "string", "pattern": "^u-[0-9a-f]{12}$"},
         "title": {"type": "string"},
         "summary": {"type": "string"},
         "depends_on": {"type": "array", "items": {"type": "string"}},

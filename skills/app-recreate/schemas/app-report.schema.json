@@ -27,6 +27,9 @@
       "additionalProperties": false,
       "properties": {
         "capability_id": {"$ref": "#/$defs/id"},
+        "clean_id": {"description": "The unit id of the capability on the drafts and clean sides.",
+                     "type": "string", "pattern": "^u-[0-9a-f]{12}$"},
+        "title": {"type": "string"},
         "decision": {"enum": ["build", "later", "never"]},
         "outcome": {"description": "error means the GATE 2 record exists but cannot be read. incident means an incident stops the unit.",
                     "enum": ["passed", "failed", "blocked", "needs-fix", "unverified", "pending", "error", "incident",

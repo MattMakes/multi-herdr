@@ -17,9 +17,10 @@ Write `D/drafts/<unit>/spec.json` (schema `app-unit-spec`). All these keys are
 required, and no other key is allowed except `provenance` and `review`:
 
 - `spec_id`: `spec-` plus a neutral name for the behavior.
-- `unit`: `{"unit_id", "capability_id", "depends_on", "wave"}`. `unit_id` is
-  the folder name. `capability_id` is the unit of your brief. Take
-  `depends_on` and `wave` from `C/capabilities.json`.
+- `unit`: `{"unit_id", "capability_id", "depends_on", "wave"}`. `unit_id`
+  and `capability_id` are the unit of your brief, a clean id. Take
+  `depends_on` and `wave` from the Capability section of your brief. Write
+  the capability id that the brief names in no file and no folder name of D.
 - `title`, `summary`.
 - `behaviors`: `[{"behavior_id", "given", "when", "then"}]`, 1 or more.
 - `state_model`: `{"entities", "transitions", "invariants"}`.

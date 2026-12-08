@@ -26,6 +26,7 @@ BRIEF_SIDE = {"observer": "contaminated", "auditor": "contaminated", "analyst": 
               "sanitizer": "drafts", "writer": "clean", "reviewer": "clean"}
 STATUS_SIDE = {**BRIEF_SIDE, "analyst": "drafts"}
 ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+CLEAN_ID = re.compile(r"u-[0-9a-f]{12}")
 RUNNER_ID = re.compile(r"r-[0-9a-f]{16}")
 CONTROLLER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 ABSOLUTE = re.compile(r"(?<![\w.])/[^\s\"]+")
@@ -276,7 +277,45 @@ def _graph_deps(t: Task) -> dict[str, list[str]]:
     nodes = units.get("nodes") if isinstance(units, dict) else None
     if not isinstance(nodes, list):
         raise TaskError("refused: C/graph.json has no units.nodes list; run recreate graph again")
-    return dict(p for p in map(_node_pair, nodes) if p)
+    return clean_deps(t, dict(p for p in map(_node_pair, nodes) if p))
+
+
+def _capability_rows(t: Task) -> list[dict]:
+    try:
+        doc = json.loads(authority.check(t, t.c / "capabilities.json"))
+    except ValueError as e:
+        raise TaskError("refused: C/capabilities.json is not JSON; run recreate capabilities again") from e
+    rows = doc.get("capabilities") if isinstance(doc, dict) else None
+    if not isinstance(rows, list):
+        raise TaskError("refused: C/capabilities.json has no capabilities list; run recreate capabilities again")
+    return [r for r in rows if isinstance(r, dict) and isinstance(r.get("capability_id"), str)]
+
+
+def _clean_id(row: dict) -> str | None:
+    value = row.get("clean_id")
+    return value if isinstance(value, str) and CLEAN_ID.fullmatch(value) else None
+
+
+def unit_names(t: Task) -> dict[str, str | None]:
+    return {r["capability_id"]: _clean_id(r) for r in _capability_rows(t)}
+
+
+def unit_titles(t: Task) -> dict[str, str]:
+    rows = ((_clean_id(r), r.get("title")) for r in _capability_rows(t))
+    return {unit: evidence.escape(title) for unit, title in rows if unit and isinstance(title, str)}
+
+
+def clean_deps(t: Task, known: dict[str, list[str]]) -> dict[str, list[str]]:
+    names = unit_names(t)
+    return {names.get(cap) or cap: [names.get(d) or d for d in deps] for cap, deps in known.items()}
+
+
+def capability_of(t: Task, unit: str) -> str | None:
+    path = state.authority_root(t) / state.CAPABILITY_IDS
+    doc = read_doc(path, path.parent) if os.path.lexists(path) else None
+    ids = doc.get("ids") if isinstance(doc, dict) else None
+    cap = ids.get(unit) if isinstance(ids, dict) else None
+    return cap if isinstance(cap, str) else None
 
 
 def _reach(unit: str, known: dict[str, list[str]], build: set[str]) -> set[str]:
@@ -293,13 +332,24 @@ def _reach(unit: str, known: dict[str, list[str]], build: set[str]) -> set[str]:
     return found
 
 
-def build_units(decision: dict) -> list[str]:
+def _unit_ids(names: dict[str, str | None], build: list[str]) -> list[str]:
+    nameless = next((c for c in build if not names.get(c)), None)
+    if nameless:
+        raise TaskError(f"refused: the capability {nameless} marked build has no clean_id in C/capabilities.json; "
+                        "run recreate capabilities again, then run recreate triage and decide GATE 1 again")
+    units = sorted(names[c] for c in build)
+    if len(set(units)) != len(units):
+        raise TaskError("refused: 2 capabilities marked build have the same clean_id in C/capabilities.json")
+    return units
+
+
+def build_units(t: Task, decision: dict) -> list[str]:
     build = gate1.groups(decision)["build"]
     reserved = next((u for u in app_domain.RESERVED if u in build), None)
     if reserved:
         raise TaskError(f"the capability id {reserved} is reserved for a recreate unit; "
                         "rename the capability with recreate curate, then decide GATE 1 again")
-    return build
+    return _unit_ids(unit_names(t), build)
 
 
 def _with_scaffold(build: list[str], layer: dict) -> dict:
@@ -309,7 +359,7 @@ def _with_scaffold(build: list[str], layer: dict) -> dict:
 
 
 def plan(t: Task, decision: dict) -> dict:
-    build = build_units(decision)
+    build = build_units(t, decision)
     if not build:
         return {"units": [], "deps": {}, "wave": {}, "waves": []}
     known = _graph_deps(t)
@@ -459,6 +509,19 @@ def _asset_section(t: Task, c: Claim) -> list[str]:
             *[f"- {json.dumps(source, ensure_ascii=True)} -> {clean}" for source, clean in rows], ""]
 
 
+def _capability_section(t: Task, c: Claim) -> list[str]:
+    cap = capability_of(t, c.unit)
+    layer = app_handoff.plan(t, gate1.require_gate1_approved(t))
+    return ["## Capability", "", f"Unit {c.unit} is the clean id of the capability {json.dumps(cap, ensure_ascii=True)} "
+            "in C/capabilities.json.", f'Set "unit_id" and "capability_id" of the spec to "{c.unit}".',
+            f'Set "depends_on" to {json.dumps(layer["deps"][c.unit])} and "wave" to {layer["wave"][c.unit]}.',
+            "Write the capability id in no file and no folder name of D.", ""]
+
+
+def _analyst_section(t: Task, c: Claim) -> list[str]:
+    return _capability_section(t, c) + _asset_section(t, c)
+
+
 def _report_section(t: Task, c: Claim) -> list[str]:
     report = t.k / "units" / c.unit / REPORTS[c.role]
     lines = ["## Report", "", f"Write {report} as JSON that fits unit-report.schema.json of app-recreate.",
@@ -513,7 +576,7 @@ def _no_section(t: Task, c: Claim) -> list[str]:
     return []
 
 
-SECTIONS = {"observer": _observer_section, "analyst": _asset_section, "writer": _clean_section,
+SECTIONS = {"observer": _observer_section, "analyst": _analyst_section, "writer": _clean_section,
             "reviewer": _unit_clean_section}
 
 
@@ -597,10 +660,17 @@ def _approved_unit(t: Task, c: Claim) -> dict:
     if audit_digest(t) != packet_audit(t):
         raise TaskError(f"refused: C/{app_audit.LOG} changed after the GATE 1 packet; the approval does not "
                         "cover the new audit entries")
-    build_units(decision)
-    if c.unit not in (None, *app_domain.RESERVED) and decision["capabilities"].get(c.unit) != "build":
-        raise TaskError(f"unit {c.unit} is not a capability marked build at GATE 1")
+    build_units(t, decision)
+    if c.unit not in (None, *app_domain.RESERVED) and not _built_unit(t, decision, c.unit):
+        raise TaskError(f"unit {c.unit} is not the clean id of a capability marked build at GATE 1; "
+                        "recreate status names each unit by its clean id")
     return decision
+
+
+def _built_unit(t: Task, decision: dict, unit: str) -> bool:
+    cap = capability_of(t, unit)
+    built = cap is not None and decision["capabilities"].get(cap) == "build"
+    return built and unit_names(t).get(cap) == unit
 
 
 def _fixes_doc(t: Task, unit: str) -> dict | None:
@@ -645,7 +715,7 @@ def _ready_unit(t: Task, c: Claim, units: list[str], deps: list[str]) -> None:
 def _ready(t: Task, c: Claim, decision: dict | None, deps: list[str]) -> None:
     if decision is not None and BRIEF_SIDE[c.role] == "clean":
         check = _ready_unit if c.unit else _ready_contract
-        check(t, c, gate1.groups(decision)["build"], deps)
+        check(t, c, build_units(t, decision), deps)
 
 
 @dataclass(frozen=True)

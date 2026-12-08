@@ -42,7 +42,7 @@ FACT_KEYS = ("rule", "construct", "file", "line", "evidence")
 FINDING_KEYS = ("rule", "severity", "malicious", "class", "construct", "requires_ack", "file", "role", "line",
                 "evidence")
 CAPABILITY_KEYS = ("capability_id", "title", "summary", "depends_on", "unknowns", "asset_slots", "decision")
-OPTIONAL_CAPABILITY_KEYS = ("kind", "decision_source")
+OPTIONAL_CAPABILITY_KEYS = ("kind", "decision_source", "clean_id")
 LICENCE_KEYS = ("class", "spdx", "flag", "files", "notices")
 ROLE_ORDER = ("source", "config", "manifest", "unknown", "asset", "generated", "vendor", "test")
 COVERAGE_LISTS = ("unread", "submodules", "skipped")

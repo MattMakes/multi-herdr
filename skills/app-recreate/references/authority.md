@@ -53,6 +53,15 @@ These records are in A and have no copy in C, D or K:
 - `A/handoff.lock`: the lock of `handoff`.
 - `A/gate1.lock`: the lock of `triage` and `gate1 --decision`. Each one
   refuses while the other holds it.
+- `A/capability-ids.json`: the map from each clean id to its capability id.
+  `recreate` resolves `--unit` through it.
+
+The clean id of a capability is an HMAC of the capability id. Its key is
+`<base>/authority/clean-id-secret`: 32 random bytes, mode 0600, made 1 time
+for the state base. So every task of 1 state base gives a capability the same
+clean id, and an export keeps the owners of earlier exports. A secret with
+another mode or size is refused and is not replaced. A state base on another
+machine has another secret. To keep the clean ids there, copy the file.
 
 The GATE 1 decision is `O/gate1-decision.json`. It holds the SHA-256 of the
 exact packet bytes that the operator judged.

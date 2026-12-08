@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import tempfile
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 
 from .. import evidence
@@ -38,10 +39,10 @@ def handoff_unknowns(t: Task) -> dict[str, list[str]]:
     return {cid: _strings(spec.get("unknowns")) for cid, spec in specs.items() if isinstance(spec, dict)}
 
 
-def merged_unknowns(t: Task) -> tuple[dict[str, list[str]], list[str]]:
+def merged_unknowns(t: Task, caps: dict[str, str]) -> tuple[dict[str, list[str]], list[str]]:
     per, task_unknowns = capability_unknowns(t)
-    for cid, items in handoff_unknowns(t).items():
-        known = per.setdefault(cid, [])
+    for unit, items in handoff_unknowns(t).items():
+        known = per.setdefault(caps.get(unit, unit), [])
         known += [u for u in items if u not in known]
     return per, task_unknowns
 
@@ -93,10 +94,36 @@ def unit_states(t: Task) -> dict[str, str]:
     return {r["unit"]: r["state"] for r in cmd_status.report(t)["units"]}
 
 
-def _row(t: Task, cid: str, decision: str, unknowns: list[str], states: dict[str, str]) -> dict:
+def _row(t: Task, unit: str, decision: str, unknowns: list[str], states: dict[str, str]) -> dict:
     if decision == "build":
-        return _unit_row(t, cid, unknowns, states)
-    return _empty_row(cid, decision, decision, unknowns)
+        return _unit_row(t, unit, unknowns, states)
+    return _empty_row(unit, decision, decision, unknowns)
+
+
+@dataclass(frozen=True)
+class Rows:
+    t: Task
+    units: dict[str, str | None]
+    titles: dict[str, str]
+    per: dict[str, list[str]]
+    task_unknowns: list[str]
+    states: dict[str, str]
+
+    @classmethod
+    def of(cls, t: Task, states: dict[str, str]) -> Rows:
+        units = app_roles.unit_names(t)
+        caps = {unit: cid for cid, unit in units.items() if unit}
+        return cls(t, units, app_roles.unit_titles(t), *merged_unknowns(t, caps), states)
+
+    def named(self, row: dict, cid: str) -> dict:
+        unit = self.units.get(cid)
+        clean = {"clean_id": unit} if unit else {}
+        title = {"title": self.titles[unit]} if unit in self.titles else {}
+        return {**row, "capability_id": cid, **clean, **title}
+
+    def row(self, cid: str, decision: str) -> dict:
+        unit = self.units.get(cid) if decision == "build" else None
+        return self.named(_row(self.t, unit or cid, decision, self.per.get(cid, []), self.states), cid)
 
 
 def scaffold_rows(t: Task, states: dict[str, str]) -> list[dict]:
@@ -105,8 +132,8 @@ def scaffold_rows(t: Task, states: dict[str, str]) -> list[dict]:
 
 
 def capability_rows(t: Task, decisions: dict[str, str], states: dict[str, str]) -> tuple[list[dict], list[str]]:
-    per, task_unknowns = merged_unknowns(t)
-    return [_row(t, cid, decisions[cid], per.get(cid, []), states) for cid in sorted(decisions)], task_unknowns
+    rows = Rows.of(t, states)
+    return [rows.row(cid, decisions[cid]) for cid in sorted(decisions)], rows.task_unknowns
 
 
 def is_final(rows: list[dict]) -> bool:
@@ -132,10 +159,11 @@ def _cell(counts: dict[str, int]) -> str:
 
 
 def _table(rows: list[dict]) -> list[str]:
-    out = ["| Capability | Decision | Outcome | Fix iterations | Blocked by | Copied text | Security | Verify log |",
-           "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+    out = ["| Capability | Unit | Title | Decision | Outcome | Fix iterations | Blocked by | Copied text | Security "
+           "| Verify log |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for r in rows:
-        out.append(f"| {r['capability_id']} | {r['decision']} | {r['outcome']} | {r['fix_iterations']} | "
+        out.append(f"| {r['capability_id']} | {r.get('clean_id', '-')} | {r.get('title', '-')} | {r['decision']} | "
+                   f"{r['outcome']} | {r['fix_iterations']} | "
                    f"{', '.join(r['blocked_by']) or '-'} | {_cell(r['copied_text'])} | {_cell(r['security'])} | "
                    f"{r['verify_log'] or '-'} |")
     return out

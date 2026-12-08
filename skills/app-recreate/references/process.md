@@ -136,7 +136,9 @@ only writes the brief.
 | `writer` (unit) | `--unit U`, `--fix` for a fix run | U handed off, contract recorded |
 | `reviewer` | `--unit U` | U handed off, contract recorded |
 
-`ID` and `U` are lower case letters, digits and `-`. `--fix` needs a non-empty
+`ID` and `U` are lower case letters, digits and `-`. `U` is a unit id that
+`recreate status` lists with its title: the clean id of a capability, or
+`scaffold`. A capability id is refused. `--fix` needs a non-empty
 `K/units/<U>/fixes.json`.
 
 Exit 0, 2, 9 the clean brief would leak, 10 not in fleet mode (`spawn`), 11

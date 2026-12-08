@@ -15,8 +15,10 @@ Requires python3 3.11 or later.
 Terms: the **outside app** is the third-party app. The **internal app** is the
 rebuild that the **operator** owns. A **capability** is 1 thing an app does
 for its user. The **capability list** names them all. A **unit** is 1
-capability that the operator chose to build. The unit ids `scaffold` and
-`standin` are reserved. An **observer** plans runs of the
+capability that the operator chose to build. Its unit id is the clean id of
+the capability: `u-` and 12 hex digits. No file on D or K and no exported
+file holds the capability id. The unit ids `scaffold` and `standin` are
+reserved. An **observer** plans runs of the
 outside app. A **scenario** is a repeatable test of 1 capability. A
 **stand-in backend** is a local server made from recorded traffic. A
 **capability comparison** is the difference between 2 capability lists.

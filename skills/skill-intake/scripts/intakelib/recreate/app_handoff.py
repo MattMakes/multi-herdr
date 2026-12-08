@@ -250,11 +250,11 @@ def graph_deps(task: Task) -> dict[str, list[str]]:
     pairs = [_node_deps(n) for n in _unit_nodes(_current_graph(task))]
     if None in pairs:
         raise Rejected("C/graph.json has no valid units.nodes list")
-    return dict(pairs)
+    return app_roles.clean_deps(task, dict(pairs))
 
 
 def plan(task: Task, decision: dict) -> dict:
-    build = app_roles.build_units(decision)
+    build = app_roles.build_units(task, decision)
     known = graph_deps(task)
     edges = {u: {d for d in known.get(u, []) if d in build and d != u} for u in build}
     layer = graph.layers(build, edges)
@@ -277,8 +277,7 @@ def _other_capability(run: HandoffRun, draft: Draft) -> str | None:
 
 def _not_build(run: HandoffRun, draft: Draft) -> str | None:
     unit = draft.unit
-    planned = run.decision["capabilities"].get(unit) == "build" and unit in run.plan["units"]
-    return None if planned else f"capability {unit} is not marked build at GATE 1"
+    return None if unit in run.plan["units"] else f"unit {unit} is not the clean id of a build capability of GATE 1"
 
 
 def _wrong_dependencies(run: HandoffRun, draft: Draft) -> str | None:

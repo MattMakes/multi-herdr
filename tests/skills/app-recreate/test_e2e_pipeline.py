@@ -80,8 +80,8 @@ def committed(root: Path) -> dict[str, tuple[str, bytes]]:
     return found
 
 
-def spec(unit: str, depends_on: list[str], wave: int) -> dict:
-    title = {"cart": "Order totals", "receipts": "Receipt slips"}[unit]
+def spec(cap: str, unit: str, depends_on: list[str], wave: int) -> dict:
+    title = {"cart": "Order totals", "receipts": "Receipt slips"}[cap]
     return {
         "spec_id": f"spec-{unit}",
         "unit": {"unit_id": unit, "capability_id": unit, "depends_on": depends_on, "wave": wave},
@@ -104,16 +104,16 @@ def spec(unit: str, depends_on: list[str], wave: int) -> dict:
     }
 
 
-def contract(test: list[list[str]] | None = None) -> dict:
+def contract(units: dict[str, str], test: list[list[str]] | None = None) -> dict:
     tests = [["python3", "-m", "unittest", "discover", "-s", "tests"]] if test is None else test
     return {
         "schema_version": 1, "language": "python",
-        "modules": [{"module_id": "mod-basket", "path": "src/basket", "units": ["cart"],
+        "modules": [{"module_id": "mod-basket", "path": "src/basket", "units": [units["cart"]],
                      "purpose": "Holds the order total code."},
-                    {"module_id": "mod-slips", "path": "src/slips", "units": ["receipts"],
+                    {"module_id": "mod-slips", "path": "src/slips", "units": [units["receipts"]],
                      "purpose": "Holds the slip code."}],
         "shared_types": [], "interfaces": [],
-        "test_seams": [{"seam_id": "cli-json", "kind": "cli", "units": list(BUILD),
+        "test_seams": [{"seam_id": "cli-json", "kind": "cli", "units": sorted(units[c] for c in BUILD),
                         "description": "Each unit has 1 command that prints JSON."}],
         "asset_wiring": [],
         "commands": {"build": [["python3", "-m", "compileall", "-q", "src"]], "test": tests},
@@ -142,8 +142,9 @@ class PipelineCase(RecreateTestCase):
     def select(self) -> None:
         for stage in ("capabilities", "graph", "triage"):
             self.must(stage)
-        ids = {c["capability_id"] for c in read(self.c / "capabilities.json")["capabilities"]}
-        self.assertEqual(ids, set(DISPOSITIONS))
+        caps = read(self.c / "capabilities.json")["capabilities"]
+        self.assertEqual({c["capability_id"] for c in caps}, set(DISPOSITIONS))
+        self.units = {c["capability_id"]: c["clean_id"] for c in caps}
         decision = write(self.tmp / "decision.json", {
             "proceed": True, "target_language": "python", "destination_path": str(self.dest),
             "dependency_policy": "stdlib-only", "capabilities": DISPOSITIONS})
@@ -157,32 +158,45 @@ class PipelineCase(RecreateTestCase):
         authority.record(state.load(str(self.c)), path, data)
         return path
 
+    def unit(self, cap: str) -> str:
+        return self.units[cap]
+
+    def out(self, cap: str, rel: str = "") -> str:
+        return f"units/{self.unit(cap)}/out/{rel}".rstrip("/")
+
     def hand_off(self, test: list[list[str]] | None = None) -> None:
-        drafts = [write(self.d / "drafts" / "cart" / "spec.json", spec("cart", [], 0)),
-                  write(self.d / "drafts" / "receipts" / "spec.json", spec("receipts", ["cart"], 1))]
+        cart, receipts = self.unit("cart"), self.unit("receipts")
+        drafts = [write(self.d / "drafts" / cart / "spec.json", spec("cart", cart, [], 0)),
+                  write(self.d / "drafts" / receipts / "spec.json", spec("receipts", receipts, [cart], 1))]
         self.must("scan", *map(str, drafts))
         self.must("handoff", *map(str, drafts))
-        write(self.k / "contract.json", contract(test))
+        write(self.k / "contract.json", contract(self.units, test))
         self.must("contract")
 
     def build_units(self, extra: dict[str, dict[str, str | bytes]] | None = None) -> None:
-        for unit, files in CLEAN_CODE.items():
-            write_files(self.k / "units" / unit / "out", {**files, **(extra or {}).get(unit, {})})
+        for cap, files in CLEAN_CODE.items():
+            write_files(self.k / self.out(cap), {**files, **(extra or {}).get(cap, {})})
         write_files(self.k / "out", SCAFFOLD)
 
-    def bind_record(self, unit: str, status: str, paths: list[str], task_id: str | None = None) -> Path:
+    def bind_record(self, cap: str, status: str, paths: list[str], task_id: str | None = None) -> Path:
         rows = [{"path": p, "sha256": sha(self.k / p)} for p in paths]
-        return self.bind(self.c / "units" / unit / "verify.json",
-                         verify_record(task_id or self.c.name, unit, status, rows))
+        return self.bind(self.c / "units" / self.unit(cap) / "verify.json",
+                         verify_record(task_id or self.c.name, self.unit(cap), status, rows))
 
-    def unit_paths(self, unit: str) -> list[str]:
-        root = self.k / "units" / unit / "out"
+    def unit_paths(self, cap: str) -> list[str]:
+        root = self.k / self.out(cap)
         files = sorted(p.relative_to(self.k).as_posix() for p in root.rglob("*") if p.is_file())
         return files + [f"out/{rel}" for rel in SCAFFOLD]
 
     def record_gate2(self, status: dict[str, str] | None = None) -> None:
-        for unit in CLEAN_CODE:
-            self.bind_record(unit, (status or {}).get(unit, "passed"), self.unit_paths(unit))
+        for cap in CLEAN_CODE:
+            self.bind_record(cap, (status or {}).get(cap, "passed"), self.unit_paths(cap))
+
+    def built(self, *caps: str) -> list[str]:
+        return sorted(self.unit(c) for c in caps)
+
+    def id_map(self) -> Path:
+        return write(self.tmp / "ids.json", {c: self.unit(c) for c in BUILD})
 
     def ready_with(self, extra: dict[str, dict[str, str | bytes]], test: list[list[str]] | None = None) -> None:
         self.select()
@@ -213,7 +227,7 @@ class TestFullPipeline(PipelineCase):
     def test_build_units_export_to_a_standalone_repo_with_1_commit(self) -> None:
         self.ready()
         out = json.loads(self.export().stdout)
-        self.assertEqual((out["status"], out["units"]), ("exported", ["cart", "receipts"]))
+        self.assertEqual((out["status"], out["units"]), ("exported", self.built("cart", "receipts")))
         self.assertEqual(git(self.dest, "rev-list", "--count", "HEAD"), "1")
         self.assertEqual(git(self.dest, "status", "--porcelain"), "")
         self.assertEqual(out["commit"], git(self.dest, "rev-parse", "HEAD"))
@@ -231,10 +245,13 @@ class TestFullPipeline(PipelineCase):
         caps = read(self.dest / "capabilities.json")
         self.assertEqual(self.schema_errors(caps, "capability-list"), [])
         self.assertEqual(caps["target"]["kind"], "internal")
-        self.assertEqual([c["capability_id"] for c in caps["capabilities"]], ["cart", "receipts"])
+        self.assertEqual([c["capability_id"] for c in caps["capabilities"]], self.built("cart", "receipts"))
+        self.assertEqual([c["clean_id"] for c in caps["capabilities"]], self.built("cart", "receipts"))
         self.assertEqual({c["decision"] for c in caps["capabilities"]}, {"build"})
-        receipts = caps["capabilities"][1]
-        self.assertEqual(receipts["depends_on"], ["cart"])
+        receipts = next(c for c in caps["capabilities"] if c["capability_id"] == self.unit("receipts"))
+        self.assertEqual((receipts["title"], receipts["summary"]),
+                         ("Receipt slips", "The unit gives receipt slips for the operator."))
+        self.assertEqual(receipts["depends_on"], [self.unit("cart")])
         self.assertEqual(receipts["evidence_files"], ["src/slips/layout.py"])
 
     def test_asset_checklist_names_each_slot_and_holds_no_asset_bytes(self) -> None:
@@ -268,12 +285,13 @@ class TestFullPipeline(PipelineCase):
     def test_compare_reads_the_exported_list_against_the_outside_list(self) -> None:
         self.ready()
         self.export()
-        r = self.run_recreate("compare", str(self.c / "capabilities.json"), str(self.dest / "capabilities.json"))
+        r = self.run_recreate("compare", str(self.c / "capabilities.json"), str(self.dest / "capabilities.json"),
+                              "--map", str(self.id_map()))
         self.assertEqual(r.returncode, 0, r.stderr)
         report = json.loads(r.stdout)
         self.assertEqual(sorted(c["capability_id"] for c in report["only_outside"]), ["admin", "reports"])
         self.assertEqual([(c["outside_id"], c["inside_id"]) for c in report["in_both"]],
-                         [("cart", "cart"), ("receipts", "receipts")])
+                         [("cart", self.unit("cart")), ("receipts", self.unit("receipts"))])
         self.assertEqual(report["only_inside"], [])
 
     def test_stage_in_k_holds_the_tree_and_a_valid_manifest(self) -> None:
@@ -300,10 +318,10 @@ class TestOnlyPassedUnits(PipelineCase):
     def test_failed_unit_and_later_never_capabilities_stay_out(self) -> None:
         self.ready({"receipts": "failed"})
         out = json.loads(self.export().stdout)
-        self.assertEqual(out["units"], ["cart"])
+        self.assertEqual(out["units"], [self.unit("cart")])
         self.assertNotIn("src/slips/layout.py", self.tree(self.dest))
         ids = [c["capability_id"] for c in read(self.dest / "capabilities.json")["capabilities"]]
-        self.assertEqual(ids, ["cart"])
+        self.assertEqual(ids, [self.unit("cart")])
 
     def test_zero_passed_units_refuses_and_writes_nothing(self) -> None:
         self.ready({"cart": "blocked", "receipts": "needs-fix"})
@@ -312,15 +330,15 @@ class TestOnlyPassedUnits(PipelineCase):
 
     def test_unit_without_a_gate2_record_stays_out(self) -> None:
         self.ready()
-        (self.c / "units" / "receipts" / "verify.json").unlink()
+        (self.c / "units" / self.unit("receipts") / "verify.json").unlink()
         out = json.loads(self.export().stdout)
-        self.assertEqual(out["units"], ["cart"])
+        self.assertEqual(out["units"], [self.unit("cart")])
 
     def test_record_older_than_an_upstream_record_stays_out(self) -> None:
         self.ready()
         self.bind_record("cart", "passed", self.unit_paths("cart"))
         out = json.loads(self.export().stdout)
-        self.assertEqual(out["units"], ["cart"])
+        self.assertEqual(out["units"], [self.unit("cart")])
         self.assertNotIn("src/slips/layout.py", self.tree(self.dest))
 
     def test_halted_task_refuses_and_writes_nothing(self) -> None:
@@ -337,8 +355,8 @@ class TestOnlyPassedUnits(PipelineCase):
 class TestIntegrity(PipelineCase):
     def test_tampered_file_refuses_before_any_write(self) -> None:
         self.ready()
-        (self.k / "units" / "cart" / "out" / "src" / "basket" / "money.py").write_text("x = 1\n")
-        self.assert_refused(self.export(), 5, "units/cart/out/src/basket/money.py")
+        (self.k / self.out("cart", "src/basket/money.py")).write_text("x = 1\n")
+        self.assert_refused(self.export(), 5, self.out("cart", "src/basket/money.py"))
         self.assertFalse(self.dest.exists())
 
     def test_tampered_scaffold_refuses(self) -> None:
@@ -348,22 +366,22 @@ class TestIntegrity(PipelineCase):
 
     def test_file_not_in_the_gate2_record_refuses(self) -> None:
         self.ready()
-        write_files(self.k / "units" / "cart" / "out", {"src/basket/extra.py": "y = 2\n"})
-        self.assert_refused(self.export(), 5, "units/cart/out/src/basket/extra.py")
+        write_files(self.k / self.out("cart"), {"src/basket/extra.py": "y = 2\n"})
+        self.assert_refused(self.export(), 5, self.out("cart", "src/basket/extra.py"))
 
     def test_record_path_outside_the_unit_refuses(self) -> None:
         self.ready()
-        record = self.c / "units" / "cart" / "verify.json"
+        record = self.c / "units" / self.unit("cart") / "verify.json"
         data = read(record)
-        other = "units/receipts/out/src/slips/layout.py"
+        other = self.out("receipts", "src/slips/layout.py")
         data["files"].append({"path": other, "sha256": sha(self.k / other)})
         self.bind(record, data)
-        self.assert_refused(self.export(), 5, "units/receipts/out/src/slips/layout.py")
+        self.assert_refused(self.export(), 5, other)
 
     def test_symlink_in_a_unit_refuses(self) -> None:
         self.ready()
-        os.symlink("/etc/hosts", self.k / "units" / "cart" / "out" / "hosts")
-        self.assert_refused(self.export(), 5, "units/cart/out/hosts")
+        os.symlink("/etc/hosts", self.k / self.out("cart", "hosts"))
+        self.assert_refused(self.export(), 5, self.out("cart", "hosts"))
 
     def test_third_party_licence_file_refuses(self) -> None:
         names = ("COPYING", "Licence-extra.md", "NOTICE VENDOR", "NOTICE.txt", "NOTICE_VENDOR")
@@ -381,7 +399,7 @@ class TestIntegrity(PipelineCase):
 
     def test_record_that_fails_its_schema_refuses(self) -> None:
         self.ready()
-        record = self.c / "units" / "cart" / "verify.json"
+        record = self.c / "units" / self.unit("cart") / "verify.json"
         data = read(record)
         del data["checks"]
         self.bind(record, data)
@@ -390,8 +408,8 @@ class TestIntegrity(PipelineCase):
     def test_file_and_folder_on_1_path_refuse_before_any_write(self) -> None:
         self.ready_with({"cart": {"docs": "a file\n"}, "receipts": {"docs/index.txt": "a page\n"}})
         r = self.export()
-        self.assert_refused(r, 5, "units/cart/out/docs")
-        self.assertIn("units/receipts/out/docs/index.txt", r.stderr)
+        self.assert_refused(r, 5, self.out("cart", "docs"))
+        self.assertIn(self.out("receipts", "docs/index.txt"), r.stderr)
         self.assertFalse(self.dest.exists())
 
     def test_names_that_differ_only_in_case_refuse(self) -> None:
@@ -402,13 +420,13 @@ class TestIntegrity(PipelineCase):
 
     def test_oversized_file_refuses_without_a_full_read(self) -> None:
         self.ready()
-        with open(self.k / "units" / "cart" / "out" / "src" / "basket" / "money.py", "r+b") as f:
+        with open(self.k / self.out("cart", "src/basket/money.py"), "r+b") as f:
             f.truncate(gate2.FILE_LIMIT * 64)
         self.assert_refused(self.export(), 5, "larger than")
 
     def test_unreadable_folder_in_a_unit_refuses(self) -> None:
         self.ready()
-        hidden = write_files(self.k / "units" / "cart" / "out" / "secret", {"extra.py": "z = 3\n"})
+        hidden = write_files(self.k / self.out("cart", "secret"), {"extra.py": "z = 3\n"})
         hidden.chmod(0)
         self.addCleanup(hidden.chmod, 0o700)
         self.assert_refused(self.export(), 5, "secret")
@@ -440,7 +458,8 @@ class TestIntegrity(PipelineCase):
         self.change_graph(lambda g: [n.update(depends_on=[]) for n in g["units"]["nodes"]])
         self.export()
         caps = read(self.dest / "capabilities.json")["capabilities"]
-        self.assertEqual({c["capability_id"]: c["depends_on"] for c in caps}, {"cart": [], "receipts": []})
+        self.assertEqual({c["capability_id"]: c["depends_on"] for c in caps},
+                         {self.unit("cart"): [], self.unit("receipts"): []})
 
     def test_copied_outside_asset_refuses(self) -> None:
         self.select()
@@ -570,7 +589,7 @@ ROLE_CODE = {
 }
 
 
-class TestRolePipeline(PipelineCase):
+class RolePipelineCase(PipelineCase):
     def setUp(self) -> None:
         super().setUp()
         horch = write_files(self.tmp / "bin", {"horch": FAKE_HORCH}) / "horch"
@@ -591,31 +610,34 @@ class TestRolePipeline(PipelineCase):
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         return json.loads(r.stdout)
 
-    def draft(self, unit: str, review: str) -> Path:
-        doc = spec(unit, ["cart"] if unit == "receipts" else [], 1 if unit == "receipts" else 0)
+    def draft(self, cap: str, review: str) -> Path:
+        deps, wave = ([self.unit("cart")], 1) if cap == "receipts" else ([], 0)
+        doc = spec(cap, self.unit(cap), deps, wave)
         doc["review"]["status"] = review
-        return write(self.d / "drafts" / unit / "spec.json", doc)
+        return write(self.d / "drafts" / self.unit(cap) / "spec.json", doc)
 
-    def unit_files(self, unit: str) -> list[Path]:
-        root = write_files(self.k / "units" / unit / "out", ROLE_CODE[unit])
-        report = write(self.k / "units" / unit / "report.json", self.unit_report(unit, "writer"))
-        return [*(root / rel for rel in ROLE_CODE[unit]), report]
+    def unit_files(self, cap: str) -> list[Path]:
+        unit = self.unit(cap)
+        root = write_files(self.k / self.out(cap), ROLE_CODE[cap])
+        report = write(self.k / "units" / unit / "report.json", self.unit_report(cap, "writer"))
+        return [*(root / rel for rel in ROLE_CODE[cap]), report]
 
-    def unit_report(self, unit: str, role: str) -> dict:
+    def unit_report(self, cap: str, role: str) -> dict:
+        unit = self.unit(cap)
         return {"role": role, "unit": unit, "spec_id": f"spec-{unit}", "status": "complete",
-                "changed_files": [f"units/{unit}/out/{rel}" for rel in sorted(ROLE_CODE[unit])],
+                "changed_files": [self.out(cap, rel) for rel in sorted(ROLE_CODE[cap])],
                 "verification": [{"argv": UNIT_TESTS, "exit_code": 0}]}
 
-    def review(self, unit: str) -> list[Path]:
-        doc = {**self.unit_report(unit, "reviewer"), "scenarios": [{"id": "two-lines", "result": "pass"}],
+    def review(self, cap: str) -> list[Path]:
+        doc = {**self.unit_report(cap, "reviewer"), "scenarios": [{"id": "two-lines", "result": "pass"}],
                "verdict": "pass", "verdicts": [{"item": i, "result": "pass"} for i in ("b1", "two-lines")]}
-        return [write(self.k / "units" / unit / "review.json", doc)]
+        return [write(self.k / "units" / self.unit(cap) / "review.json", doc)]
 
     def contract_files(self) -> list[Path]:
-        doc = contract()
-        doc["modules"] = [{"module_id": "mod-basket", "path": "basket", "units": ["cart"],
+        doc = contract(self.units)
+        doc["modules"] = [{"module_id": "mod-basket", "path": "basket", "units": [self.unit("cart")],
                            "purpose": "Holds the order total code."},
-                          {"module_id": "mod-slips", "path": "slips", "units": ["receipts"],
+                          {"module_id": "mod-slips", "path": "slips", "units": [self.unit("receipts")],
                            "purpose": "Holds the slip code."}]
         doc["commands"] = {"build": [SCAFFOLD_CHECK], "test": [UNIT_TESTS]}
         return [write(self.k / "contract.json", doc)]
@@ -624,12 +646,13 @@ class TestRolePipeline(PipelineCase):
         return self.must("status")
 
     def draft_units(self) -> None:
-        for unit in BUILD:
+        for cap in BUILD:
+            unit = self.unit(cap)
             brief = self.must("brief", "analyst", "--unit", unit)
             self.assertTrue(Path(brief["brief"]).is_file())
-            self.role("analyst", [self.draft(unit, "pending")], "--unit", unit)
-            self.role("sanitizer", [self.draft(unit, "approved")], "--unit", unit)
-        drafts = [str(self.d / "drafts" / u / "spec.json") for u in BUILD]
+            self.role("analyst", [self.draft(cap, "pending")], "--unit", unit)
+            self.role("sanitizer", [self.draft(cap, "approved")], "--unit", unit)
+        drafts = [str(self.d / "drafts" / self.unit(c) / "spec.json") for c in BUILD]
         self.must("scan", *drafts)
         self.must("handoff", *drafts)
         self.role("writer", self.contract_files)
@@ -666,11 +689,12 @@ class TestRolePipeline(PipelineCase):
         self.assertEqual({u["unit_id"]: u["status"] for u in verified["units"]}, {unit: "passed"})
 
     def write_units(self) -> None:
-        for unit in BUILD:
+        for cap in BUILD:
+            unit = self.unit(cap)
             steps = [(a["step"], a["unit"]) for a in self.status()["next"]]
             self.assertEqual(steps, [("spawn-writer", unit)])
-            self.role("writer", lambda u=unit: self.unit_files(u), "--unit", unit)
-            self.role("reviewer", lambda u=unit: self.review(u), "--unit", unit)
+            self.role("writer", lambda c=cap: self.unit_files(c), "--unit", unit)
+            self.role("reviewer", lambda c=cap: self.review(c), "--unit", unit)
             self.verify_next(unit)
 
     def clean_inputs(self) -> str:
@@ -678,15 +702,18 @@ class TestRolePipeline(PipelineCase):
                  *self.k.glob("handoff/**/*"), *self.k.glob("units/*/fixes.json")]
         return "\n".join(p.read_text(encoding="utf-8") for p in paths if p.is_file() and p.name != ".lock")
 
+
+class TestRolePipeline(RolePipelineCase):
     def test_acquire_to_compare_through_every_stage(self) -> None:
         self.select()
         self.draft_units()
-        self.assertEqual([u["unit"] for u in self.status()["units"]], [SCAFFOLD_UNIT, *BUILD])
+        built = [self.unit(c) for c in BUILD]
+        self.assertEqual([u["unit"] for u in self.status()["units"]], [SCAFFOLD_UNIT, *built])
         self.assertEqual({u["state"] for u in self.status()["units"]}, {"handed-off"})
         self.write_scaffold()
         self.write_units()
         board = self.status()
-        every = (SCAFFOLD_UNIT, *BUILD)
+        every = (SCAFFOLD_UNIT, *built)
         self.assertEqual({u["unit"]: u["state"] for u in board["units"]}, {u: "passed" for u in every})
         self.assertEqual((board["active"], [(a["actor"], a["step"], a["unit"]) for a in board["next"]]),
                          ([], [("controller", "report", None)]))
@@ -694,7 +721,7 @@ class TestRolePipeline(PipelineCase):
         outcomes = {row["capability_id"]: row["outcome"] for row in read(Path(report["report"]))["capabilities"]}
         self.assertEqual(outcomes, {"cart": "passed", "receipts": "passed", "reports": "later", "admin": "never"})
         out = self.must("export")
-        self.assertEqual((out["status"], out["units"]), ("exported", list(BUILD)))
+        self.assertEqual((out["status"], out["units"]), ("exported", sorted(built)))
         self.assertEqual(git(self.dest, "rev-list", "--count", "HEAD"), "1")
         expected = {rel for files in ROLE_CODE.values() for rel in files} | set(SCAFFOLD)
         self.assertEqual(set(self.tree(self.dest)),
@@ -702,12 +729,13 @@ class TestRolePipeline(PipelineCase):
         blob = b"\n".join(self.tree(self.dest).values()).decode("utf-8")
         self.assertEqual([m for m in (*SOURCE_MARKERS, str(self.c), str(self.d), "Permission is hereby")
                           if m in blob], [])
-        compared = self.run_recreate("compare", str(self.c / "capabilities.json"), str(self.dest / "capabilities.json"))
+        compared = self.run_recreate("compare", str(self.c / "capabilities.json"), str(self.dest / "capabilities.json"),
+                                     "--map", str(self.id_map()))
         self.assertEqual(compared.returncode, 0, compared.stderr)
         self.assertEqual(sorted(c["capability_id"] for c in json.loads(compared.stdout)["only_outside"]),
                          ["admin", "reports"])
         inputs = self.clean_inputs()
-        self.assertIn("units/cart/out", inputs)
+        self.assertIn(self.out("cart"), inputs)
         self.assertEqual([m for m in (*SOURCE_MARKERS, str(self.c), str(self.d)) if m in inputs], [])
 
 
