@@ -1,7 +1,10 @@
 use std::path::{Path, PathBuf};
 
 use horch_core::roster::ProjectFacts;
-use horch_core::skill_graph::render::render_step_map;
+use horch_core::skill_graph::render::{
+    render_step_map, render_trigger_list, resolve_load_first_skills, LOAD_FIRST_MAX,
+    TRIGGER_MAX_BYTES, TRIGGER_MAX_LINES,
+};
 use horch_core::skill_graph::search::{
     search, tokenize, SearchError, SearchRequest, SearchResponse, SkillHit,
 };
@@ -1193,4 +1196,234 @@ fn render_step_map_keeps_each_field_on_one_line() {
     );
     let map = render_step_map(&logic_of(&text));
     assert!(map.contains("    do: read the ticket\n"), "{map}");
+}
+
+fn names(items: &[&str]) -> Vec<String> {
+    items.iter().map(|s| (*s).to_owned()).collect()
+}
+
+fn load_first(f: &Fixture, explicit: &[&str], title: &str, snapshot: &str) -> Vec<String> {
+    resolve_load_first_skills(&names(explicit), title, snapshot, None, None, &f.inputs())
+}
+
+#[test]
+fn load_first_keeps_the_explicit_skills_first_and_appends_a_confident_match() {
+    let f = Fixture::corpus();
+    let got = load_first(
+        &f,
+        &["tdd"],
+        "Fix loudness normalization of the game audio",
+        "The mix is too quiet or too loud.",
+    );
+    assert_eq!(got, names(&["tdd", "audio-review"]));
+}
+
+#[test]
+fn load_first_does_not_repeat_an_explicit_skill() {
+    let f = Fixture::corpus();
+    let got = load_first(
+        &f,
+        &["audio-review", "tdd"],
+        "Fix loudness normalization of the game audio",
+        "The mix is too quiet or too loud.",
+    );
+    assert_eq!(got, names(&["audio-review", "tdd"]));
+}
+
+#[test]
+fn load_first_adds_nothing_when_the_ticket_names_3_skills() {
+    let f = Fixture::corpus();
+    let got = load_first(
+        &f,
+        &["tdd", "check", "debug"],
+        "Fix loudness normalization of the game audio",
+        "The mix is too quiet or too loud.",
+    );
+    assert_eq!(got, names(&["tdd", "check", "debug"]));
+}
+
+#[test]
+fn load_first_never_exceeds_3_skills() {
+    let f = Fixture::corpus();
+    let got = load_first(
+        &f,
+        &["tdd"],
+        "review the security audit and the code review and loudness normalization",
+        "token leak in logs, cyclomatic score, sound pass, review a pull request",
+    );
+    assert_eq!(got.len(), LOAD_FIRST_MAX, "{got:?}");
+    assert_eq!(got[0], "tdd");
+}
+
+#[test]
+fn load_first_adds_nothing_when_no_match_clears_the_threshold() {
+    let f = Fixture::corpus();
+    let got = load_first(&f, &["tdd"], "Rename a variable", "A tiny edit.");
+    assert_eq!(got, names(&["tdd"]));
+    assert!(load_first(&f, &[], "xyzzy plugh", "").is_empty());
+}
+
+#[test]
+fn load_first_ignores_a_skill_the_persona_alone_ranks() {
+    let f = Fixture::corpus();
+    let got = resolve_load_first_skills(
+        &[],
+        "Rename a variable",
+        "A tiny edit.",
+        Some("sec-dev"),
+        None,
+        &f.inputs(),
+    );
+    assert!(got.is_empty(), "{got:?}");
+}
+
+#[test]
+fn load_first_is_deterministic() {
+    let f = Fixture::corpus();
+    let run = || {
+        load_first(
+            &f,
+            &[],
+            "Fix loudness normalization of the game audio",
+            "The mix is too quiet or too loud.",
+        )
+    };
+    assert_eq!(run(), run());
+}
+
+fn many_skills_fixture(skills: usize, when_len: usize) -> Fixture {
+    let f = Fixture::new();
+    let filler = "x".repeat(when_len);
+    let mut list = Vec::new();
+    for n in 0..skills {
+        let id = format!("skill-{n:02}");
+        let whens: Vec<String> = (0..3)
+            .map(|t| format!("case {n} {t} {filler}"))
+            .collect();
+        let phrases: Vec<String> = (0..3).map(|t| format!("phrase {n} {t}")).collect();
+        let triggers: Vec<(&str, &str, u32)> = (0..3)
+            .map(|t| (phrases[t].as_str(), whens[t].as_str(), t as u32))
+            .collect();
+        f.described(
+            &id,
+            "A skill.",
+            Some(&Logic {
+                triggers: &triggers,
+                ..logic(&id, "Do the work.")
+            }),
+        );
+        list.push(id);
+    }
+    f.teammate("many", &format!("skills: [{}]\n", list.join(", ")));
+    f
+}
+
+fn trigger_lines(text: &str) -> Vec<&str> {
+    text.lines().filter(|l| l.starts_with("when ")).collect()
+}
+
+#[test]
+fn the_trigger_list_caps_lines_and_names_the_omitted_count() {
+    let f = many_skills_fixture(20, 10);
+    let text = render_trigger_list(&assemble(&f.inputs()), "many");
+    let shown = trigger_lines(&text);
+    assert_eq!(shown.len(), TRIGGER_MAX_LINES, "{text}");
+    assert!(shown.iter().map(|l| l.len() + 1).sum::<usize>() <= TRIGGER_MAX_BYTES);
+    let omitted = 60 - shown.len();
+    let elision: Vec<&str> = text.lines().filter(|l| !l.starts_with("when ")).collect();
+    assert_eq!(elision.len(), 1, "{text}");
+    assert!(
+        elision[0].contains(&format!("{omitted} more")),
+        "{}",
+        elision[0]
+    );
+    assert!(
+        elision[0].contains("horch skills search \"<topic>\" --persona many"),
+        "{}",
+        elision[0]
+    );
+}
+
+#[test]
+fn the_trigger_list_caps_bytes_before_lines_for_long_conditions() {
+    let f = many_skills_fixture(20, 400);
+    let text = render_trigger_list(&assemble(&f.inputs()), "many");
+    let shown = trigger_lines(&text);
+    let bytes: usize = shown.iter().map(|l| l.len() + 1).sum();
+    assert!(bytes <= TRIGGER_MAX_BYTES, "{bytes} bytes:\n{text}");
+    assert!(shown.len() < TRIGGER_MAX_LINES, "{text}");
+    assert!(text.contains(&format!("{} more", 60 - shown.len())), "{text}");
+}
+
+#[test]
+fn the_trigger_list_has_no_elision_line_when_nothing_is_omitted() {
+    let f = Fixture::standard();
+    let text = render_trigger_list(&assemble(&f.inputs()), "worker");
+    assert_eq!(
+        text,
+        "when a ticket names alpha -> horch skills read alpha\nwhen a question names beta -> horch skills read beta\n"
+    );
+}
+
+#[test]
+fn the_trigger_list_orders_by_link_strength_then_depth_and_drops_blocked_skills() {
+    let f = Fixture::new();
+    f.described(
+        "aaa",
+        "Offered.",
+        Some(&Logic {
+            triggers: &[("aaa shallow", "aaa shallow case", 0)],
+            ..logic("aaa", "Offered.")
+        }),
+    );
+    f.described(
+        "zzz",
+        "Expected.",
+        Some(&Logic {
+            triggers: &[
+                ("zzz shallow", "zzz shallow case", 0),
+                ("zzz deep", "zzz deep case", 2),
+            ],
+            ..logic("zzz", "Expected.")
+        }),
+    );
+    f.described(
+        "ban",
+        "Blocked.",
+        Some(&Logic {
+            triggers: &[("ban case", "ban case", 0)],
+            ..logic("ban", "Blocked.")
+        }),
+    );
+    f.teammate(
+        "ord",
+        "skills: [zzz]\navailable_skills: [aaa]\ndisabled_skills: [\"horch:ban\"]\n",
+    );
+    let text = render_trigger_list(&assemble(&f.inputs()), "ord");
+    assert_eq!(
+        text,
+        "when zzz deep case -> horch skills read zzz\nwhen zzz shallow case -> horch skills read zzz\nwhen aaa shallow case -> horch skills read aaa\n"
+    );
+}
+
+#[test]
+fn the_trigger_list_lists_a_skill_trigger_once_when_a_persona_links_it_twice() {
+    let f = Fixture::new();
+    f.described(
+        "dup",
+        "Twice.",
+        Some(&Logic {
+            triggers: &[("dup case", "dup case", 0)],
+            ..logic("dup", "Twice.")
+        }),
+    );
+    f.teammate("twice", "skills: [dup]\nskills_when:\n  \"*.rs\": [dup]\n");
+    let text = render_trigger_list(&assemble(&f.inputs()), "twice");
+    assert_eq!(text, "when dup case -> horch skills read dup\n");
+}
+
+#[test]
+fn the_trigger_list_is_empty_for_an_unknown_persona() {
+    let f = Fixture::standard();
+    assert_eq!(render_trigger_list(&assemble(&f.inputs()), "nobody"), "");
 }

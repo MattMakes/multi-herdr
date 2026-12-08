@@ -28,6 +28,9 @@ use horch_core::taskledger::{self, Store};
 use super::sessionscmd::LegacyCommand;
 use super::taskledger_broker::{CommitArgs, ResolvedArgs};
 use crate::output;
+use horch::project::project_facts;
+use horch_core::skill_graph::render::{render_trigger_list, resolve_load_first_skills};
+use horch_core::skill_graph::{assemble, Inputs, SkillsFrom, TeammatesFrom};
 
 pub const EXIT_NOT_COMPLETE: u8 = 1;
 
@@ -2617,7 +2620,8 @@ fn claim(ctx: &RuntimeContext, store: &mut Store, as_json: bool) -> Result<ExitC
         json(&outcome)?;
         return Ok(ExitCode::SUCCESS);
     }
-    print_claim(ctx, outcome)
+    let persona = workers::get(store.conn(), &wid)?.persona;
+    print_claim(ctx, outcome, persona.as_deref())
 }
 
 fn claim_task(store: &mut Store, tools: &finish::Tools, wid: &str) -> Result<ClaimOutcome> {
@@ -2630,7 +2634,11 @@ fn claim_task(store: &mut Store, tools: &finish::Tools, wid: &str) -> Result<Cla
     })
 }
 
-fn print_claim(ctx: &RuntimeContext, outcome: ClaimOutcome) -> Result<ExitCode> {
+fn print_claim(
+    ctx: &RuntimeContext,
+    outcome: ClaimOutcome,
+    persona: Option<&str>,
+) -> Result<ExitCode> {
     match outcome {
         ClaimOutcome::NoTask { persona, .. } => {
             output::println(&format!(
@@ -2639,7 +2647,8 @@ fn print_claim(ctx: &RuntimeContext, outcome: ClaimOutcome) -> Result<ExitCode> 
             output::println(&format!("horch done \"No task for {persona}.\""));
         }
         ClaimOutcome::Claimed(c) => {
-            output::print(&render_claim(&c));
+            let (load_first, triggers) = claim_delivery(ctx, &c, persona);
+            output::print(&render_claim(&c, &load_first, &triggers));
             let facts =
                 horch_core::project_notes::display(&ctx.paths.state_root, &ctx.paths.project()?)?;
             if !facts.is_empty() {
@@ -3044,7 +3053,48 @@ pub(crate) fn add_ticket_skills(
     Ok(())
 }
 
-pub fn render_claim(c: &Claimed) -> String {
+fn claim_delivery(
+    ctx: &RuntimeContext,
+    c: &Claimed,
+    persona: Option<&str>,
+) -> (Vec<String>, String) {
+    match graph_delivery(ctx, c, persona) {
+        Ok(delivery) => delivery,
+        Err(e) => {
+            eprintln!("horch ledger claim: NOTE: the skill graph is not available: {e:#}");
+            (c.task.skills.clone(), String::new())
+        }
+    }
+}
+
+fn graph_delivery(
+    ctx: &RuntimeContext,
+    c: &Claimed,
+    persona: Option<&str>,
+) -> Result<(Vec<String>, String)> {
+    let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
+    let roster = super::load_roster_unwarned(ctx, None)?;
+    let inputs = Inputs::load(
+        SkillsFrom::Catalog(&catalog),
+        TeammatesFrom::Roster(&roster),
+    )?;
+    let facts = ctx.paths.project().ok().map(|dir| project_facts(&dir));
+    let snapshot = c.ticket_snapshot.as_deref().unwrap_or_default();
+    let load_first = resolve_load_first_skills(
+        &c.task.skills,
+        &c.task.title,
+        snapshot,
+        persona,
+        facts.as_ref(),
+        &inputs,
+    );
+    let triggers = persona
+        .map(|p| render_trigger_list(&assemble(&inputs), p))
+        .unwrap_or_default();
+    Ok((load_first, triggers))
+}
+
+pub fn render_claim(c: &Claimed, load_first: &[String], triggers: &str) -> String {
     let t = &c.task;
     let mut out = format!(
         "Claimed {} (attempt {}): {}\n",
@@ -3055,11 +3105,15 @@ pub fn render_claim(c: &Claimed) -> String {
     if let Some(path) = &c.handoff_path {
         out.push_str(&format!("PRIOR WORK: read {path} first\n"));
     }
-    if !t.skills.is_empty() {
+    if !load_first.is_empty() {
         out.push_str(&format!(
             "LOAD FIRST: run horch skills read <id> for each of: {}. Do this before your first edit.\n",
-            t.skills.join(", ")
+            load_first.join(", ")
         ));
+    }
+    if !triggers.is_empty() {
+        out.push_str("Load a skill when its condition holds:\n");
+        out.push_str(triggers);
     }
     render_ticket(c, &mut out);
     if let Some(p) = &t.phase {
@@ -3477,9 +3531,9 @@ mod tests {
         let (_ctx, _store, mut c) = claimed(dir.path(), &root, None, |t| {
             t.ticket_snapshot = Some("# t\n".into());
         });
-        assert!(!render_claim(&c).contains("PRIOR WORK"));
+        assert!(!render_claim(&c, &c.task.skills, "").contains("PRIOR WORK"));
         c.handoff_path = Some("/w/ai_docs/handoffs/opus-1-whats-next.md".into());
-        let out = render_claim(&c);
+        let out = render_claim(&c, &c.task.skills, "");
         let prior = out
             .find("PRIOR WORK: read /w/ai_docs/handoffs/opus-1-whats-next.md first\n")
             .expect("the PRIOR WORK line");
@@ -4311,7 +4365,7 @@ mod tests {
             t.task_file = super::ONE_OFF_TICKET.into();
             t.ticket_snapshot = Some("# fix a typo\n".into());
         });
-        let out = render_claim(&c);
+        let out = render_claim(&c, &c.task.skills, "");
         assert!(!out.contains("add-map"), "{out}");
         assert!(out.contains("# fix a typo"), "{out}");
     }

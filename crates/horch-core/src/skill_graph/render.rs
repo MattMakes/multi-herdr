@@ -1,6 +1,133 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
-use super::schema::{LogicGraph, Scene, SkillKind, SourceRef, Step, Topic};
+use super::graph::{LinkType, SkillGraph};
+use super::loader::Inputs;
+use super::schema::{LinkClass, LogicGraph, Scene, SkillKind, SourceRef, Step, Topic};
+use super::search::{search, SearchRequest};
+use crate::roster::ProjectFacts;
+
+pub const LOAD_FIRST_MAX: usize = 3;
+pub const LOAD_FIRST_MIN_SCORE: f64 = 3.0;
+pub const TRIGGER_MAX_LINES: usize = 12;
+pub const TRIGGER_MAX_BYTES: usize = 1600;
+const CONDITION_MAX_CHARS: usize = 120;
+
+pub fn resolve_load_first_skills(
+    explicit: &[String],
+    title: &str,
+    snapshot: &str,
+    persona: Option<&str>,
+    project: Option<&ProjectFacts>,
+    inputs: &Inputs,
+) -> Vec<String> {
+    let mut skills = explicit.to_vec();
+    if skills.len() >= LOAD_FIRST_MAX {
+        return skills;
+    }
+    for id in confident_matches(title, snapshot, persona, project, inputs) {
+        if skills.len() < LOAD_FIRST_MAX && !skills.contains(&id) {
+            skills.push(id);
+        }
+    }
+    skills
+}
+
+fn confident_matches(
+    title: &str,
+    snapshot: &str,
+    persona: Option<&str>,
+    project: Option<&ProjectFacts>,
+    inputs: &Inputs,
+) -> Vec<String> {
+    let ask = |query: &str, limit: usize| {
+        let mut request = SearchRequest::new(query);
+        request.persona = persona.map(str::to_owned);
+        request.project = project.cloned();
+        request.skill_limit = limit;
+        search(inputs, &request).map(|r| r.skills).unwrap_or_default()
+    };
+    let by_title = ask(title, LOAD_FIRST_MAX);
+    let by_both: BTreeSet<String> = ask(&format!("{title}\n{snapshot}"), 10)
+        .into_iter()
+        .map(|h| h.id)
+        .collect();
+    by_title
+        .into_iter()
+        .filter(|h| h.components.lexical >= LOAD_FIRST_MIN_SCORE && by_both.contains(&h.id))
+        .map(|h| h.id)
+        .collect()
+}
+
+struct TriggerCue<'a> {
+    class: LinkClass,
+    link: LinkType,
+    depth: u32,
+    skill: &'a str,
+    phrase: &'a str,
+    when: &'a str,
+}
+
+pub fn render_trigger_list(graph: &SkillGraph, persona: &str) -> String {
+    let cues = persona_cues(graph, persona);
+    let mut out = String::new();
+    let mut shown = 0;
+    for cue in &cues {
+        let line = trigger_line(cue);
+        if shown == TRIGGER_MAX_LINES || out.len() + line.len() > TRIGGER_MAX_BYTES {
+            break;
+        }
+        out.push_str(&line);
+        shown += 1;
+    }
+    if shown < cues.len() {
+        let _ = writeln!(
+            out,
+            "...and {} more triggers. Find them: horch skills search \"<topic>\" --persona {persona}",
+            cues.len() - shown
+        );
+    }
+    out
+}
+
+fn trigger_line(cue: &TriggerCue) -> String {
+    let words = cue.when.split_whitespace().collect::<Vec<_>>().join(" ");
+    let condition: String = words.chars().take(CONDITION_MAX_CHARS).collect();
+    format!("when {condition} -> horch skills read {}\n", cue.skill)
+}
+
+fn persona_cues<'a>(graph: &'a SkillGraph, persona: &'a str) -> Vec<TriggerCue<'a>> {
+    let mut best: BTreeMap<&str, (LinkClass, LinkType)> = BTreeMap::new();
+    for link in graph
+        .links_of(persona)
+        .filter(|l| l.link_type != LinkType::Blocks)
+    {
+        let key = (link.class, link.link_type);
+        let entry = best.entry(link.skill.as_str()).or_insert(key);
+        *entry = (*entry).min(key);
+    }
+    let mut seen = BTreeSet::new();
+    let mut cues = Vec::new();
+    for (skill, (class, link)) in best {
+        let Some(logic) = graph.skills.get(skill).and_then(|n| n.logic.as_ref()) else {
+            continue;
+        };
+        for t in &logic.triggers {
+            if seen.insert((skill, t.phrase.as_str())) {
+                cues.push(TriggerCue {
+                    class,
+                    link,
+                    depth: t.depth,
+                    skill,
+                    phrase: &t.phrase,
+                    when: &t.when,
+                });
+            }
+        }
+    }
+    cues.sort_by_key(|c| (c.class, c.link, std::cmp::Reverse(c.depth), c.skill, c.phrase));
+    cues
+}
 
 pub fn render_step_map(logic: &LogicGraph) -> String {
     match logic.kind {

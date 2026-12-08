@@ -350,3 +350,85 @@ fn finish_passes_with_steps_of_a_loaded_skill_unreported() {
     w.ok_as(&id, &["ledger", "finish"]);
     assert_eq!(w.show_json()["skill_steps"], serde_json::json!([]));
 }
+
+impl World {
+    fn claim_text_as(&self, persona: &str, skills: &str, title: &str) -> String {
+        self.ok(&["ledger", "run", "new", "r1"]);
+        let text = format!(
+            "# 01: {title}\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `{persona}`\n**Kind:** quality\n**Check:** none\n{skills}**Own:** `src/a.rs`\n\n## Goal\n\n{title}.\n"
+        );
+        std::fs::write(self.proj().join("tickets/a.md"), text).unwrap();
+        self.ok(&[
+            "ledger",
+            "add",
+            "--file",
+            "tickets/a.md",
+            "--primary",
+            persona,
+        ]);
+        let id = self
+            .ok(&["ledger", "worker", "new", "--persona", persona])
+            .trim()
+            .to_string();
+        self.ok_as(&id, &["ledger", "claim"])
+    }
+}
+
+fn trigger_block(claim: &str) -> Vec<&str> {
+    claim
+        .lines()
+        .filter(|l| l.starts_with("when ") || l.starts_with("...and "))
+        .collect()
+}
+
+#[test]
+fn claim_prints_a_capped_trigger_list_and_the_explicit_load_first_skills() {
+    let w = World::new();
+    let claim = w.claim_text_as(
+        "blender-builder",
+        "**Skills:** `tdd`\n",
+        "Rename a variable",
+    );
+    assert!(
+        claim.contains("LOAD FIRST: run horch skills read <id> for each of: tdd. Do this before your first edit.\n"),
+        "{claim}"
+    );
+    let block = trigger_block(&claim);
+    let (cues, elision) = block.split_at(block.len() - 1);
+    assert!(cues.len() <= 12 && !cues.is_empty(), "{claim}");
+    assert!(cues.iter().all(|l| l.contains(" -> horch skills read ")));
+    let bytes: usize = cues.iter().map(|l| l.len() + 1).sum();
+    assert!(bytes <= 1600, "{bytes} bytes:\n{claim}");
+    assert!(
+        elision[0].ends_with("horch skills search \"<topic>\" --persona blender-builder"),
+        "{claim}"
+    );
+}
+
+#[test]
+fn claim_appends_a_confident_skill_match_to_load_first() {
+    let w = World::new();
+    let claim = w.claim_text_as(
+        "blender-builder",
+        "**Skills:** `tdd`\n",
+        "Fix the glTF export of the blender mesh",
+    );
+    let line = claim
+        .lines()
+        .find(|l| l.starts_with("LOAD FIRST: "))
+        .unwrap_or_else(|| panic!("no LOAD FIRST:\n{claim}"));
+    let listed = line
+        .trim_start_matches("LOAD FIRST: run horch skills read <id> for each of: ")
+        .trim_end_matches(". Do this before your first edit.");
+    let skills: Vec<&str> = listed.split(", ").collect();
+    assert_eq!(skills[0], "tdd", "{line}");
+    assert!(skills.len() > 1 && skills.len() <= 3, "{line}");
+}
+
+#[test]
+fn claim_without_a_known_persona_prints_no_trigger_list() {
+    let w = World::new();
+    let claim = w.claim_text_as("dev", "", "Rename a variable");
+    assert!(trigger_block(&claim).is_empty(), "{claim}");
+    assert!(!claim.contains("LOAD FIRST"), "{claim}");
+}
