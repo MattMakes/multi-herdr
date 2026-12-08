@@ -33,7 +33,7 @@ def _timeout(value: float) -> float:
 def _row(doc: dict) -> dict:
     return {"unit_id": doc["unit_id"], "status": doc["status"], "fix_iterations": doc["fix_iterations"],
             "blocked_by": doc["blocked_by"], "reasons": doc["reasons"],
-            "verify_log": f"units/{doc['unit_id']}/{gate2.RECORD}"}
+            "verify_log": None if doc["status"] in gate2.UNSAVED else f"units/{doc['unit_id']}/{gate2.RECORD}"}
 
 
 def exit_code(results: dict[str, dict]) -> int:

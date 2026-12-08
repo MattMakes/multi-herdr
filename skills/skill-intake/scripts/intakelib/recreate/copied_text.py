@@ -360,8 +360,25 @@ def _is_break(pair: tuple) -> bool:
     return pair[0] is None
 
 
+SIGN_AFTER = frozenset({",", ";", ":", "=", "(", "[", "{", "=>"})
+
+
+def _unary(out: list[Token], tok: Token) -> bool:
+    return tok.kind == "num" and bool(out) and out[-1].text == "-" and (len(out) < 2 or out[-2].text in SIGN_AFTER)
+
+
+def signed(toks: list[Token]) -> list[Token]:
+    out: list[Token] = []
+    for tok in toks:
+        if _unary(out, tok):
+            out[-1] = Token("num", "-" + tok.text, out[-1].line)
+        else:
+            out.append(tok)
+    return out
+
+
 def token_runs(doc: Doc) -> list[list[tuple[str, int]]]:
-    toks = doc.tokens
+    toks = signed(doc.tokens)
     nexts = [tok.text for tok in toks[1:]] + [""]
     data_file = doc.kind == "data"
     pairs = [(VALUE_OF[tok.kind](tok, nxt, data_file), tok.line) for tok, nxt in zip(toks, nexts)]

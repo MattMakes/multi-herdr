@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import unittest
 from pathlib import Path
 
-from base import RecreateTestCase, write_files
+from base import RecreateTestCase, bind, load_schema, write_files
 
-from intakelib.recreate import state
+from intakelib.recreate import copied_text, state
 
 UNIT = "u1"
 OUT = f"units/{UNIT}/out/"
@@ -403,13 +404,9 @@ class CopiedCheckTest(RecreateTestCase):
         self.assert_source_blind(r.stdout + r.stderr)
         doc = json.loads(r.stdout)
         self.assertEqual(doc["status"], "fail")
-        path = self.k / "units" / UNIT / "fixes.json"
-        self.assertTrue(path.is_file())
-        raw = path.read_text(encoding="utf-8")
-        self.assert_source_blind(raw)
-        fixes = json.loads(raw)
+        self.assertFalse((self.k / "units" / UNIT / "fixes.json").exists())
+        fixes = {"unit": UNIT, "fixes": doc["fixes"]}
         self.assert_schema(fixes)
-        self.assertEqual(fixes["fixes"], doc["fixes"])
         return doc, fixes
 
     def passed(self, *extra: str) -> dict:
@@ -472,13 +469,13 @@ class CopiedCheckTest(RecreateTestCase):
                     "plan/tuples.py": COPIED_RATES_PY_TUPLES, "config/regions.yaml": COPIED_RATES_YAML,
                     "src/zones.rs": COPIED_RATES_RUST, "config/regions.toml": COPIED_RATES_TOML})
         _, fixes = self.failed()
-        runs = {f["file"]: f["lines"] for f in fixes["fixes"] if f["check_kind"] == "data-run"}
-        self.assertEqual(runs[OUT + "config/regions.toml"], [2, 11])
-        self.assertEqual(runs[OUT + "config/regions.json"], [3, 6])
-        self.assertEqual(runs[OUT + "plan/zones.py"], [12, 15])
-        self.assertEqual(runs[OUT + "plan/tuples.py"], [2, 5])
-        self.assertEqual(runs[OUT + "config/regions.yaml"], [2, 9])
-        self.assertEqual(runs[OUT + "src/zones.rs"], [2, 5])
+        runs: dict[str, list] = {}
+        for f in fixes["fixes"]:
+            if f["check_kind"] == "data-run":
+                runs.setdefault(f["file"], []).append(f["lines"])
+        self.assertEqual(runs, {OUT + "config/regions.toml": [[2, 11]], OUT + "config/regions.json": [[3, 6]],
+                                OUT + "plan/zones.py": [[12, 15]], OUT + "plan/tuples.py": [[2, 5]],
+                                OUT + "config/regions.yaml": [[2, 9]], OUT + "src/zones.rs": [[2, 5]]})
         self.assertEqual({f["rule_id"] for f in fixes["fixes"] if f["check_kind"] == "data-run"}, {"CT-DATA-RUN"})
 
     def test_a_verbatim_copy_fails_under_each_of_the_18_language_extensions(self) -> None:
@@ -499,7 +496,8 @@ class CopiedCheckTest(RecreateTestCase):
         self.clean(CLEAN_FILES)
         doc = self.passed()
         self.assertEqual(doc["files_checked"], len(CLEAN_FILES))
-        self.assertEqual(doc["references_indexed"], len(SOURCES))
+        self.assertEqual(doc["references"], {"text": len(SOURCES), "binary": 0, "not_compared": 0})
+        self.assertEqual(doc["unchecked"], [])
 
     def test_config_file_raises_a_limit_and_cli_overrides_the_config(self) -> None:
         self.clean({"ui/reduce.js": RENAMED_CART})
@@ -527,11 +525,17 @@ class CopiedCheckTest(RecreateTestCase):
         self.assertEqual(fixes["fixes"], [{"file": OUT + "walk/skip.go", "lines": [4, 5], "check_kind": "line-run",
                                            "rule_id": "CT-LINE-RUN"}])
 
-    def test_a_pass_removes_a_stale_fix_list(self) -> None:
+    def test_copied_check_never_changes_the_fix_list_of_gate2(self) -> None:
+        listing = {"unit": UNIT, "fixes": [{"file": OUT + "plan/needs.py", "lines": [3, 3],
+                                            "check_kind": "security-rule", "rule_id": "SCR-07"}]}
+        path = bind(self.c, self.k / "units" / UNIT / "fixes.json", listing)
+        before = path.read_bytes()
         self.clean({"a/stock.py": SOURCE_INVENTORY})
-        self.failed()
+        self.assertEqual(self.check().returncode, 3)
+        self.assertEqual(path.read_bytes(), before)
         (self.out / "a" / "stock.py").write_text(CLEAN_PY, encoding="utf-8")
-        self.passed()
+        self.assertEqual(self.check().returncode, 0)
+        self.assertEqual(path.read_bytes(), before)
 
     def test_fix_entries_hold_only_the_four_clean_side_fields(self) -> None:
         self.clean({"a/stock.py": SOURCE_INVENTORY, "ui/reduce.js": RENAMED_CART, "paths/tidy.go": LINE_RUN_GO,
@@ -545,7 +549,7 @@ class CopiedCheckTest(RecreateTestCase):
             self.assertIn(entry["check_kind"], KINDS)
             self.assertLessEqual(entry["lines"][0], entry["lines"][1])
         self.assertEqual(fixes["fixes"], sorted(fixes["fixes"], key=lambda f: (f["file"], f["lines"], f["check_kind"])))
-        self.assertEqual(doc["fixes_file"], f"units/{UNIT}/fixes.json")
+        self.assertNotIn("fixes_file", doc)
 
     def test_bad_input_exits_2(self) -> None:
         self.clean({"a/x.py": "x = 1\n"})
@@ -556,6 +560,109 @@ class CopiedCheckTest(RecreateTestCase):
         self.assertEqual(self.check("--line-run", "0").returncode, 2)
         self.assertEqual(self.check(unit="../u1").returncode, 2)
         self.assertEqual(self.check(unit="missing").returncode, 2)
+
+    def test_symlinked_out_folder_is_refused(self) -> None:
+        self.out.rmdir()
+        self.out.symlink_to(self.c / "quarantine" / "src")
+        r = self.check()
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("not a folder", r.stderr)
+
+    def test_binary_and_oversized_outputs_do_not_pass_as_checked(self) -> None:
+        (self.out / "blob.bin").write_bytes(b"\0" + SOURCE_INVENTORY.encode())
+        (self.out / "big.txt").write_bytes(b"a" * 1_000_001)
+        r = self.check()
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        doc = json.loads(r.stdout)
+        self.assertEqual((doc["status"], doc["files_checked"]), ("fail", 0))
+        self.assertEqual(doc["unchecked"], [OUT + "big.txt", OUT + "blob.bin"])
+
+    def test_scaffold_unit_checks_the_shared_clean_folder(self) -> None:
+        write_files(self.k / "out", {"lib/stock.py": SOURCE_INVENTORY})
+        r = self.check(unit="scaffold")
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        files = {f["file"] for f in json.loads(r.stdout)["fixes"]}
+        self.assertEqual(files, {"out/lib/stock.py"})
+
+    def test_captured_web_scripts_alone_are_a_reference(self) -> None:
+        for path in sorted((self.c / "quarantine").rglob("*"), reverse=True):
+            path.rmdir() if path.is_dir() else path.unlink()
+        write_files(self.c / "runs" / "cap-1" / "scripts", {"a1.js": SOURCE_CART})
+        self.clean({"ui/basket.js": SOURCE_CART})
+        doc, _ = self.failed()
+        self.assertEqual(doc["references"]["text"], 1)
+        self.assertIn("ngram-overlap", self.kinds_for({"fixes": doc["fixes"]}, "ui/basket.js"))
+
+    def test_no_outside_reference_is_refused(self) -> None:
+        for path in sorted((self.c / "quarantine").rglob("*"), reverse=True):
+            path.rmdir() if path.is_dir() else path.unlink()
+        self.clean({"plan/needs.py": CLEAN_PY})
+        self.assertEqual(self.check().returncode, 2)
+
+    def test_oversized_outside_file_makes_the_result_unverified(self) -> None:
+        (self.c / "quarantine" / "src" / "bundle.js").write_bytes(b"var a = 1;\n" * ((8 << 20) // 11 + 1))
+        self.clean(CLEAN_FILES)
+        r = self.check()
+        self.assertEqual(r.returncode, 13, r.stdout + r.stderr)
+        doc = json.loads(r.stdout)
+        self.assertEqual((doc["status"], doc["references"]["not_compared"]), ("unverified", 1))
+
+    def test_negative_values_do_not_match_their_positive_values(self) -> None:
+        write_files(self.c / "quarantine" / "src", {"data/offsets.json": POSITIVE_JSON})
+        self.clean({"config/shift.json": NEGATIVE_JSON})
+        doc = json.loads(self.check().stdout)
+        self.assertNotIn("data-run", self.kinds_for({"fixes": doc["fixes"]}, "config/shift.json"))
+
+    def test_negative_yaml_values_match_the_same_values_in_json(self) -> None:
+        write_files(self.c / "quarantine" / "src", {"data/offsets.yaml": NEGATIVE_YAML})
+        self.clean({"config/shift.json": NEGATIVE_JSON})
+        _, fixes = self.failed()
+        self.assertIn("data-run", self.kinds_for(fixes, "config/shift.json"))
+
+    def test_near_miss_values_do_not_match(self) -> None:
+        write_files(self.c / "quarantine" / "src", {"data/offsets.yaml": NEGATIVE_YAML})
+        self.clean({"config/shift.json": NEGATIVE_JSON.replace("-3301", "-3302")})
+        doc = json.loads(self.check().stdout)
+        self.assertNotIn("data-run", self.kinds_for({"fixes": doc["fixes"]}, "config/shift.json"))
+
+
+POSITIVE_JSON = '{"offsets": [1103, 2207, 3301, 4409, 5503, 6607]}\n'
+NEGATIVE_JSON = '{"shift": [-1103, -2207, -3301, -4409, -5503, -6607]}\n'
+NEGATIVE_YAML = "offsets:\n  - -1103\n  - -2207\n  - -3301\n  - -4409\n  - -5503\n  - -6607\n"
+COMMENT_FORMS = {"python": "# {}", "ruby": "# {}", "shell": "# {}", "lua": "-- {}", "html": "<!-- {} -->",
+                 "css": "/* {} */"}
+
+
+class TokenizerTest(unittest.TestCase):
+    def test_each_of_the_18_languages_drops_its_own_comments(self) -> None:
+        self.assertEqual(len(copied_text.EXTENSIONS), 18)
+        for lang in copied_text.EXTENSIONS:
+            comment = COMMENT_FORMS.get(lang, "// {}").format("zzmarker")
+            tokens = copied_text.lex(f"total = count\n{comment}\nreturn total\n", lang)
+            self.assertNotIn("zzmarker", " ".join(t.text for t in tokens), lang)
+            self.assertEqual([t.line for t in tokens if t.text == "return"], [3], lang)
+
+    def test_unary_minus_joins_the_number_and_binary_minus_does_not(self) -> None:
+        texts = [t.text for t in copied_text.signed(copied_text.lex("x = [-4, a - 5, (-6)]", "python"))]
+        self.assertEqual(texts, ["x", "=", "[", "-4", ",", "a", "-", "5", ",", "(", "-6", ")", "]"])
+
+
+class FixSchemaTest(RecreateTestCase):
+    def entry(self, rel: str) -> dict:
+        return {"unit": UNIT, "fixes": [{"file": rel, "lines": [1, 2], "check_kind": "line-run",
+                                         "rule_id": "CT-LINE-RUN"}]}
+
+    def test_fix_paths_refuse_dot_segments_at_every_depth(self) -> None:
+        for rel in (OUT + "../x.py", OUT + "./x.py", OUT + "a/../x.py", OUT + "a/.."):
+            self.assertTrue(self.schema_errors(self.entry(rel), "unit-fixes"), rel)
+        for rel in (OUT + ".config/x.py", OUT + "a/..b.py", "out/x.py"):
+            self.assertEqual(self.schema_errors(self.entry(rel), "unit-fixes"), [], rel)
+
+    def test_record_paths_refuse_dot_segments_at_every_depth(self) -> None:
+        schema = load_schema("unit-verify")
+        pattern = schema["properties"]["files"]["items"]["properties"]["path"]["pattern"]
+        self.assertIsNone(re.search(pattern, OUT + "../x.py"))
+        self.assertIsNotNone(re.search(pattern, OUT + "x.py"))
 
 
 if __name__ == "__main__":

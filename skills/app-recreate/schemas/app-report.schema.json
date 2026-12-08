@@ -1,43 +1,44 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "app-recreate final report (C/report.json; C/report.md is the same report for people)",
-  "description": "Contaminated side. recreate report writes it from the GATE 1 decision and each C/units/<unit>/verify.json. It holds no source text and no matched excerpt. Every string from the outside app is escaped.",
+  "description": "Contaminated side. recreate report writes it from the GATE 1 decision, the handed-off specs and each C/units/<unit>/verify.json. It holds no source text and no matched excerpt. Every string from the outside app is escaped.",
   "type": "object",
-  "required": ["schema_version", "task_id", "created", "final", "counts", "capabilities", "coverage_unknowns"],
+  "required": ["schema_version", "task_id", "created", "final", "counts", "capabilities", "scaffold",
+               "coverage_unknowns"],
   "additionalProperties": false,
   "properties": {
     "schema_version": {"const": 1},
     "task_id": {"type": "string", "minLength": 1},
     "created": {"type": "string", "format": "date-time"},
-    "final": {"description": "true when every build unit is passed, failed or blocked.", "type": "boolean"},
-    "counts": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
-    "capabilities": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["capability_id", "decision", "outcome", "reasons", "blocked_by", "fix_iterations",
-                     "verify_log", "copied_text", "security", "unknowns"],
-        "additionalProperties": false,
-        "properties": {
-          "capability_id": {"$ref": "#/$defs/id"},
-          "decision": {"enum": ["build", "later", "never"]},
-          "outcome": {"enum": ["passed", "failed", "blocked", "needs-fix", "unverified", "pending", "later",
-                               "never"]},
-          "reasons": {"type": "array", "items": {"$ref": "#/$defs/line"}},
-          "blocked_by": {"type": "array", "items": {"$ref": "#/$defs/id"}},
-          "fix_iterations": {"type": "integer", "minimum": 0, "maximum": 3},
-          "verify_log": {"type": ["string", "null"], "pattern": "^units/[a-z0-9][a-z0-9-]{0,63}/verify\\.json$"},
-          "copied_text": {"$ref": "#/$defs/counts"},
-          "security": {"$ref": "#/$defs/counts"},
-          "unknowns": {"type": "array", "items": {"$ref": "#/$defs/line"}}
-        }
-      }
-    },
+    "final": {"description": "true when every build unit and the written scaffold are passed, failed or blocked.", "type": "boolean"},
+    "counts": {"description": "Outcomes of the capabilities. The scaffold is not counted.", "type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+    "capabilities": {"type": "array", "items": {"$ref": "#/$defs/row"}},
+    "scaffold": {"description": "1 row for the shared clean scaffold K/out/ when it is written or verified, else empty.", "type": "array", "items": {"$ref": "#/$defs/row"}},
     "coverage_unknowns": {"type": "array", "items": {"$ref": "#/$defs/line"}}
   },
   "$defs": {
     "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"},
     "line": {"type": "string", "maxLength": 500, "pattern": "^[^\\n\\r]*$"},
-    "counts": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}}
+    "counts": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+    "row": {
+      "type": "object",
+      "required": ["capability_id", "decision", "outcome", "reasons", "blocked_by", "fix_iterations",
+                   "verify_log", "copied_text", "security", "unknowns"],
+      "additionalProperties": false,
+      "properties": {
+        "capability_id": {"$ref": "#/$defs/id"},
+        "decision": {"enum": ["build", "later", "never"]},
+        "outcome": {"description": "error means the GATE 2 record exists but cannot be read.",
+                    "enum": ["passed", "failed", "blocked", "needs-fix", "unverified", "pending", "error", "later",
+                             "never"]},
+        "reasons": {"type": "array", "items": {"$ref": "#/$defs/line"}},
+        "blocked_by": {"type": "array", "items": {"$ref": "#/$defs/id"}},
+        "fix_iterations": {"type": "integer", "minimum": 0, "maximum": 3},
+        "verify_log": {"type": ["string", "null"], "pattern": "^units/[a-z0-9][a-z0-9-]{0,63}/verify\\.json$"},
+        "copied_text": {"$ref": "#/$defs/counts"},
+        "security": {"$ref": "#/$defs/counts"},
+        "unknowns": {"type": "array", "items": {"$ref": "#/$defs/line"}}
+      }
+    }
   }
 }

@@ -3,18 +3,18 @@ from __future__ import annotations
 import json
 import re
 import sys
-from collections import Counter
 from pathlib import Path
 
-from .. import sweep, task
-from . import authority, copied_text, state
+from .. import task
+from . import copied_text, gate2, state
 
-HELP = "check the clean files of 1 unit for text copied from the outside source; write K/units/<unit>/fixes.json"
-UNIT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
-MAX_BYTES = 1_000_000
-FIXES = "fixes.json"
+HELP = ("check the clean files of 1 unit for text copied from the outside source, with the references of GATE 2; "
+        "print a diagnostic result and write no file")
+UNIT_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 EXIT_PASS = 0
 EXIT_FAIL = 3
+EXIT_UNVERIFIED = 13
+EXITS = {gate2.PASS: EXIT_PASS, gate2.FAIL: EXIT_FAIL, gate2.NOT_RUN: EXIT_UNVERIFIED}
 OVERRIDES = (
     ("--code-similarity", "code_similarity", float),
     ("--prose-similarity", "prose_similarity", float),
@@ -26,7 +26,8 @@ OVERRIDES = (
 
 def add_arguments(p) -> None:
     p.add_argument("--task", required=True, help="the task dir that acquire printed")
-    p.add_argument("--unit", required=True, help="the unit id; its clean files are in K/units/<unit>/out/")
+    p.add_argument("--unit", required=True,
+                   help=f"the unit id: K/units/<unit>/out/, or {gate2.SCAFFOLD} for the shared scaffold K/out/")
     p.add_argument("--config", help="a JSON file of limits; a flag below overrides the same limit")
     for flag, dest, kind in OVERRIDES:
         p.add_argument(flag, dest=dest, type=kind, default=None)
@@ -52,69 +53,33 @@ def limits_of(args) -> copied_text.Limits:
         raise task.TaskError(f"bad limits: {e}") from e
 
 
-def read_tree(root: Path) -> list[tuple[str, str]]:
-    out = []
-    for rel, p in sweep.walk(root):
-        if p.stat().st_size > MAX_BYTES:
-            continue
-        text = sweep.read_text(p)
-        if text is not None:
-            out.append((rel, text))
-    return out
+def load(t: task.Task, unit_id: str) -> gate2.Unit:
+    if not UNIT_NAME.match(unit_id):
+        raise task.TaskError(f"bad unit id {unit_id!r}: use lowercase letters, digits and '-'")
+    unit = gate2.load_unit(t, unit_id)
+    if not unit.tree.real:
+        raise task.TaskError(f"unit {unit_id} has no clean folder: K/{unit.tree.prefix} is missing, "
+                             "a symlink or not a folder")
+    return unit
 
 
-def unit_dir(t: task.Task, unit: str) -> Path:
-    if not UNIT_NAME.match(unit):
-        raise task.TaskError(f"bad unit id {unit!r}: use letters, digits, '-' and '_'")
-    folder = t.k / "units" / unit
-    if not (folder / "out").is_dir():
-        raise task.TaskError(f"unit {unit} has no clean files: K/units/{unit}/out/ is missing")
-    return folder
-
-
-def write_fixes(t: task.Task, folder: Path, doc: dict) -> None:
-    path = folder / FIXES
-    authority.record(t, path, state.validate(path, doc, "unit-fixes") if doc["fixes"] else None)
-
-
-def source_dir(t: task.Task) -> Path:
-    src = t.c / "quarantine" / "src"
-    if not src.is_dir():
-        raise task.TaskError("the task has no quarantined source; run acquire first")
-    return src
-
-
-def fix_entries(unit: str, found: list[copied_text.Finding]) -> list[dict]:
-    prefix = f"units/{unit}/out/"
-    return [{"file": prefix + f.file, "lines": [f.start, f.end], "check_kind": f.check_kind, "rule_id": f.rule_id}
-            for f in found]
-
-
-def report(t: task.Task, unit: str, limits: copied_text.Limits, fixes: list[dict], sizes: tuple[int, int]) -> dict:
-    return {
-        "task": t.id, "unit": unit, "status": "fail" if fixes else "pass", "limits": limits.as_dict(),
-        "files_checked": sizes[0], "references_indexed": sizes[1],
-        "counts": dict(Counter(f["check_kind"] for f in fixes)),
-        "fixes": fixes, "fixes_file": f"units/{unit}/{FIXES}" if fixes else None,
-    }
+def check_unit(t: task.Task, unit_id: str, limits: copied_text.Limits) -> dict:
+    unit = load(t, unit_id)
+    refs = gate2.References(t, limits)
+    check = gate2.check_copied(unit, refs)
+    unchecked = sorted([*unit.tree.problems, *unit.tree.binary()])
+    return {"task": t.id, "unit": unit_id, "status": check.status, "limits": limits.as_dict(),
+            "files_checked": len(unit.tree.texts()), "unchecked": unchecked,
+            "references": {"text": refs.kinds[gate2.TEXT], "binary": refs.kinds[gate2.BINARY],
+                           "not_compared": refs.gaps},
+            "counts": dict(sorted(check.counts.items())), "fixes": check.fixes,
+            "notes": [gate2.line(n) for n in check.notes[:gate2.NOTES_SHOWN]]}
 
 
 def summary(doc: dict) -> str:
     files = len({f["file"] for f in doc["fixes"]})
-    return f"recreate copied-check: unit {doc['unit']} {doc['status']}: {len(doc['fixes'])} fix entries in {files} files"
-
-
-def unit_fixes(t: task.Task, unit: str, limits: copied_text.Limits) -> tuple[list[dict], tuple[int, int]]:
-    references = read_tree(source_dir(t))
-    outputs = read_tree(unit_dir(t, unit) / "out")
-    found = copied_text.Index(references, limits).check(outputs)
-    return fix_entries(unit, found), (len(outputs), len(references))
-
-
-def check_unit(t: task.Task, unit: str, limits: copied_text.Limits) -> dict:
-    fixes, sizes = unit_fixes(t, unit, limits)
-    write_fixes(t, unit_dir(t, unit), {"unit": unit, "fixes": fixes})
-    return report(t, unit, limits, fixes, sizes)
+    return (f"recreate copied-check: unit {doc['unit']} {doc['status']}: {len(doc['fixes'])} fix entries in "
+            f"{files} files, {len(doc['unchecked'])} files not checked; no file written")
 
 
 def run(args) -> int:
@@ -122,4 +87,4 @@ def run(args) -> int:
     doc = check_unit(state.load(args.task), args.unit, limits)
     print(json.dumps(doc))
     print(summary(doc), file=sys.stderr)
-    return EXIT_FAIL if doc["fixes"] else EXIT_PASS
+    return EXITS[doc["status"]]
