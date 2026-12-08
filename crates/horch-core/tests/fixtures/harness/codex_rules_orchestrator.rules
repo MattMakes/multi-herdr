@@ -58,3 +58,8 @@ prefix_rule(
     decision = "allow",
     justification = "herdr-fleet: record a deliberate orchestrator stop with horch fleet stop",
 )
+prefix_rule(
+    pattern = ["horch", "memory"],
+    decision = "allow",
+    justification = "herdr-fleet: set the memory session, propose and list memories, read stats, and review with the operator",
+)

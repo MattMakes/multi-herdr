@@ -432,7 +432,7 @@ fn a_schema_2_ledger_migrates_forward_and_keeps_its_rows() {
     drop(store);
     assert_eq!(
         horch_core::taskledger::schema::VERSION,
-        11,
+        12,
         "undo the new version here (version 8 needs no undo: it builds task_steps again from its rows)"
     );
     let path = dir.path().join("ledger.sqlite3");
@@ -470,6 +470,7 @@ fn a_schema_2_ledger_migrates_forward_and_keeps_its_rows() {
          ALTER TABLE tasks DROP COLUMN attempt_floor;
          ALTER TABLE runs DROP COLUMN watchdog_version;
          ALTER TABLE runs DROP COLUMN watchdog_exe;
+         ALTER TABLE runs DROP COLUMN memory_enabled;
          PRAGMA user_version = 2;",
     )
     .unwrap();

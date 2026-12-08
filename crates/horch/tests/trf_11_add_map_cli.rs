@@ -109,7 +109,7 @@ fn trf_11_dry_run_names_each_problem_and_writes_nothing() {
     let o = w.run(&["ledger", "add-map", "--dry-run", "tickets/MAP.md"]);
     assert_eq!(o.code, 1, "{}{}", o.out, o.err);
     let lines: Vec<&str> = o.out.lines().collect();
-    let kind = "tickets/a.md:5: Kind 'chore' is not one of: feature, quality, refactor, security, docs, report";
+    let kind = "tickets/a.md:5: Kind 'chore' is not one of: feature, quality, refactor, security, docs, report, creative";
     assert_eq!(
         &lines[..3],
         &[

@@ -26,12 +26,13 @@ ALTER TABLE runs DROP COLUMN orchestrator_respawns;
 ALTER TABLE runs DROP COLUMN last_respawn_at;
 ALTER TABLE workers DROP COLUMN handoff_path;
 ALTER TABLE workers DROP COLUMN target_task_id;
+ALTER TABLE runs DROP COLUMN memory_enabled;
 PRAGMA user_version = 6;";
 
 fn version_6_file(path: &Path) {
     assert_eq!(
         schema::VERSION,
-        11,
+        12,
         "update DOWNGRADE_V7_TO_V6 for the new version (version 8 needs no undo: it builds task_steps again from its rows)"
     );
     drop(Store::open(path).unwrap());

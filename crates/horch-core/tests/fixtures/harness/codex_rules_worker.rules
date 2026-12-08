@@ -78,3 +78,63 @@ prefix_rule(
     decision = "forbidden",
     justification = "herdr-fleet: a worker never reopens a task, and its check command would run unsandboxed",
 )
+prefix_rule(
+    pattern = ["horch", "memory", "propose"],
+    decision = "allow",
+    justification = "herdr-fleet: propose a memory for the operator to review",
+)
+prefix_rule(
+    pattern = ["horch", "memory", "recall"],
+    decision = "allow",
+    justification = "herdr-fleet: read the full text of 1 active memory",
+)
+prefix_rule(
+    pattern = ["horch", "memory", "list"],
+    decision = "allow",
+    justification = "herdr-fleet: list the active memories",
+)
+prefix_rule(
+    pattern = ["horch", "memory", "review"],
+    decision = "forbidden",
+    justification = "herdr-fleet: only the operator reviews memories",
+)
+prefix_rule(
+    pattern = ["horch", "memory", "approve"],
+    decision = "forbidden",
+    justification = "herdr-fleet: only the operator approves memories",
+)
+prefix_rule(
+    pattern = ["horch", "memory", "reject"],
+    decision = "forbidden",
+    justification = "herdr-fleet: only the operator rejects memories",
+)
+prefix_rule(
+    pattern = ["horch", "memory", "retire"],
+    decision = "forbidden",
+    justification = "herdr-fleet: only the operator retires memories",
+)
+prefix_rule(
+    pattern = ["horch", "memory", "reconfirm"],
+    decision = "forbidden",
+    justification = "herdr-fleet: only the operator reconfirms memories",
+)
+prefix_rule(
+    pattern = ["horch", "memory", "recheck"],
+    decision = "forbidden",
+    justification = "herdr-fleet: only the operator rechecks memories",
+)
+prefix_rule(
+    pattern = ["horch", "memory", "seed"],
+    decision = "forbidden",
+    justification = "herdr-fleet: only the operator seeds memories",
+)
+prefix_rule(
+    pattern = ["horch", "memory", "session"],
+    decision = "forbidden",
+    justification = "herdr-fleet: only the operator turns memory on or off",
+)
+prefix_rule(
+    pattern = ["horch", "memory", "abstract"],
+    decision = "forbidden",
+    justification = "herdr-fleet: only the operator abstracts memories into principles",
+)
