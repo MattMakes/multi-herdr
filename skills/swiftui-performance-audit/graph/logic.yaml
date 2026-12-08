@@ -1,0 +1,234 @@
+schema_version: 1
+skill: swiftui-performance-audit
+source_digest: "sha256:3d3494fc6c996a676271027851e9898142c565064a3bc98fc4e45561168b89d2"
+kind: workflow
+intent: >-
+  Diagnose SwiftUI runtime performance problems (slow rendering, janky
+  scrolling, high CPU or memory, hangs, excessive view updates) with a
+  code-first review, then record and read an Instruments trace with xcrun
+  xctrace when code review cannot explain the symptom. It also covers the
+  smell catalog (formatters, derived work in body, unstable identity,
+  observation fan-out), the Instruments lanes and Cause and Effect graph, the
+  hang and run loop model, the WWDC23 dependency model, a before and after
+  verification capture, and the audit report template.
+triggers:
+  - phrase: "diagnose slow rendering, janky scrolling or high CPU or memory in a SwiftUI app"
+    when: "the task reports a SwiftUI runtime performance symptom"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "excessive view updates or layout thrash"
+    when: "views update more often or more widely than the data flow explains"
+    depth: 0
+    source: {file: SKILL.md, section: Code-First Review}
+  - phrase: "record and read an Instruments trace"
+    when: "code review is inconclusive and runtime evidence is required"
+    depth: 0
+    source: {file: SKILL.md, section: Record Runtime Evidence}
+  - phrase: "formatter or sort or filter inside body"
+    when: "the code builds a NumberFormatter or MeasurementFormatter, sorts or filters inside body or inline in ForEach"
+    depth: 1
+    source: {file: references/code-smells.md, section: High-priority smells}
+  - phrase: "ForEach with id: \\.self or unstable identity"
+    when: "a list reorders or the id is not a stable domain identifier"
+    depth: 1
+    source: {file: references/code-smells.md, section: High-priority smells}
+  - phrase: "broad @Observable or ObservableObject read fans out updates"
+    when: "many views read one shared model or collection and small changes invalidate wide subtrees"
+    depth: 1
+    source: {file: references/code-smells.md, section: Observation fan-out}
+  - phrase: "should @State cache this computation or should equatable() be applied"
+    when: "a fix proposal puts expensive work in @State or applies equatable() as a blanket fix"
+    depth: 1
+    source: {file: references/code-smells.md, section: Remediation notes}
+  - phrase: "long view body updates in the SwiftUI instrument"
+    when: "a trace shows orange (over 500us) or red (over 1000us) body updates"
+    depth: 1
+    source: {file: references/understanding-improving-swiftui-performance.md, section: Diagnose long view body updates}
+  - phrase: "frequent updates and Cause and Effect graph"
+    when: "update groups are long and active without long updates, and the cause of each update is unknown"
+    depth: 1
+    source: {file: references/optimizing-swiftui-performance-instruments.md, section: Key takeaways}
+  - phrase: "hang or unresponsive interaction on the main run loop"
+    when: "the symptom is a delay over 100 ms in a discrete interaction or a main run loop busy over 250 ms"
+    depth: 1
+    source: {file: references/understanding-hangs-in-your-app.md, section: Diagnosing hangs}
+  - phrase: "Self._printChanges and slow view initialization"
+    when: "the task needs to find extra dependencies in debug or heavy models created in a view body"
+    depth: 1
+    source: {file: references/demystify-swiftui-performance-wwdc23.md, section: Dependencies and updates}
+  - phrase: "AnyView, nested ForEach or Table row count in lists"
+    when: "list rows hide identity or the number of views per element is not constant"
+    depth: 1
+    source: {file: references/demystify-swiftui-performance-wwdc23.md, section: Lists and tables identity rules}
+skill_links:
+  - type: composes_with
+    target: swiftui-pro
+    when: ["the fix rewrites SwiftUI views, state or navigation code"]
+    reason: "swiftui-pro gives SwiftUI code rules for the remediation edits that this audit proposes."
+  - type: composes_with
+    target: swift-concurrency-pro
+    when: ["the remediation moves work off the main actor or into a background task"]
+    reason: "swift-concurrency-pro covers actor isolation for the background preprocessing that this audit recommends."
+  - type: composes_with
+    target: debug
+    when: ["the symptom is a crash or an unexplained failure and not a performance cost"]
+    reason: "debug finds the cause of a failure that is not a rendering or update cost."
+  - type: composes_with
+    target: check
+    reason: "check verifies the finished remediation against the plan after the before and after capture."
+  - type: similar_to
+    target: swiftui-accessibility-auditor
+    reason: "both audit SwiftUI code and report ordered findings; this skill audits runtime cost and the other audits accessibility."
+  - type: similar_to
+    target: swift-code-audit
+    reason: "both audit Swift code for defects; this skill is limited to SwiftUI performance."
+  - type: similar_to
+    target: godot-perf-measure
+    reason: "both measure a runtime cost before and after a change; this skill targets SwiftUI apps."
+scenes:
+  - id: intake
+    type: PREPARE
+    goal: "Classify the symptom and collect the facts needed to reproduce it."
+    entry_conditions: ["a SwiftUI performance complaint exists"]
+    exit_conditions: ["the symptom class, the interaction, the device and the build configuration are written down, or the missing slice is requested"]
+    steps:
+      - id: classify-symptom
+        when: "the task names a performance complaint"
+        do: "Classify the symptom as slow rendering, janky scrolling, high CPU, memory growth, hangs or excessive view updates."
+        check: "1 symptom class is written down"
+        source: {file: SKILL.md, section: Workflow}
+      - id: collect-intake
+        when: "the symptom is classified"
+        do: "Collect the target view or feature code, exact reproduction steps, data flow (@State, @Binding, environment, observable models), device or simulator, and Debug or Release."
+        check: "the notes name the target view, the interaction, the device, the OS and the build configuration, or list what is missing"
+        needs: [classify-symptom]
+        source: {file: references/profiling-intake.md, section: Establish first}
+      - id: request-missing-slice
+        when: "the code is not available"
+        do: "Message the orchestrator for the smallest useful slice: target view, data flow, reproduction steps and deployment target."
+        check: "the orchestrator message names the 4 items"
+        needs: [classify-symptom]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: code-review
+    type: ACQUIRE
+    goal: "Find code-level causes of the symptom before any trace."
+    entry_conditions: ["the target code is readable"]
+    exit_conditions: ["likely root causes have code references, or the review is marked inconclusive"]
+    steps:
+      - id: review-code-smells
+        when: "the code is available"
+        do: "Review for invalidation storms, unstable identity, heavy work in body, layout thrash, main-thread image decode and broad animation, with references/code-smells.md."
+        check: "each likely root cause cites a file and line"
+        needs: [collect-intake]
+        source: {file: SKILL.md, section: Code-First Review}
+      - id: check-observation-fanout
+        when: "views read a shared observable model or collection"
+        do: "Check for broad @Observable or ObservableObject reads and narrow them to derived inputs or per-item state."
+        check: "each broad read is listed with the narrower input that replaces it"
+        needs: [review-code-smells]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/code-smells.md, section: Observation fan-out}
+  - id: record-trace
+    type: ACQUIRE
+    goal: "Record runtime evidence when code review does not explain the symptom."
+    entry_conditions: ["the code review is inconclusive or runtime evidence is required"]
+    exit_conditions: ["a before.trace exists with device, OS and build configuration noted, or the missing capture is requested"]
+    steps:
+      - id: record-baseline
+        when: "the code review is inconclusive or runtime evidence is required"
+        do: "Build in Release, run xcrun xctrace record --template SwiftUI --device <name|UDID> --time-limit 15s --output <dir>/before.trace --launch -- <app> (or --attach <pid|name>), and drive only the problem interaction."
+        check: "the before.trace file exists and the notes name the device, the OS and the build configuration"
+        needs: [review-code-smells]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Record Runtime Evidence}
+      - id: read-trace
+        when: "a trace exists"
+        do: "Run xcrun xctrace export --input <trace> --toc, then export the SwiftUI and Time Profiler tables with --xpath."
+        check: "the notes hold the long view body updates, the update counts and the hot frames from the exports"
+        needs: [record-baseline]
+        optional: true
+        source: {file: references/profiling-intake.md, section: Default capture}
+      - id: request-capture
+        when: "no Xcode, simulator or device is available, or the interaction needs a person"
+        do: "Message the orchestrator with the exact capture needed and do not guess at runtime causes."
+        check: "the orchestrator message names the device, the interaction and the template"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Record Runtime Evidence}
+  - id: diagnose
+    type: REASON
+    goal: "Map the evidence to a cause category and rank the problems."
+    entry_conditions: ["code evidence or trace evidence exists"]
+    exit_conditions: ["each problem has a category, an impact rank and a code-backed or trace-backed label"]
+    steps:
+      - id: map-to-category
+        when: "evidence exists"
+        do: "Map the evidence to invalidation, identity churn, layout thrash, main-thread work, image cost or animation cost."
+        check: "each problem has 1 category"
+        needs: [review-code-smells]
+        source: {file: SKILL.md, section: Analyze and Diagnose}
+      - id: rank-by-impact
+        when: "the problems are categorized"
+        do: "Order problems by impact, label each as code-level suspicion or trace-backed evidence, and name the extra evidence that would reduce the remaining uncertainty."
+        check: "the ordered list labels each problem and names any missing evidence"
+        needs: [map-to-category]
+        source: {file: references/code-smells.md, section: Triage order}
+  - id: remediate
+    type: ACT
+    goal: "Apply targeted fixes for the ranked problems."
+    entry_conditions: ["the problems are ranked"]
+    exit_conditions: ["each fix maps to 1 ranked problem"]
+    steps:
+      - id: apply-fixes
+        when: "the problems are ranked and the task allows edits"
+        do: "Narrow state scope, stabilize ForEach identity, move heavy work out of body, downsample images and reduce layout complexity; use equatable() only when equality is cheaper than recomputation."
+        check: "each changed view maps to 1 ranked problem and no @State holds an arbitrary computation cache"
+        needs: [rank-by-impact]
+        source: {file: SKILL.md, section: Remediate}
+  - id: verify
+    type: VERIFY
+    goal: "Show that the fix changed the measured cost."
+    entry_conditions: ["a fix is applied and a baseline exists"]
+    exit_conditions: ["the delta in CPU, frame drops and memory peak is stated"]
+    steps:
+      - id: re-record-and-compare
+        when: "a fix is applied and a baseline trace exists"
+        do: "Re-record the same capture and compare it with the baseline trace for CPU, frame drops and memory peak."
+        check: "the notes state each delta, or say that the capture was not possible"
+        needs: [apply-fixes, record-baseline]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Verify}
+  - id: report
+    type: FINALIZE
+    goal: "Deliver the audit in the report template."
+    entry_conditions: ["the problems are ranked"]
+    exit_conditions: ["the report holds the summary, the ordered findings, the metrics and 1 next step"]
+    steps:
+      - id: write-report
+        when: "the diagnosis is complete"
+        do: "Write the summary, the findings in impact order with symptom, likely cause, evidence, fix and validation, the metrics table when data exists, and 1 next step."
+        check: "the report follows references/report-template.md and marks each hypothesis"
+        needs: [rank-by-impact]
+        report_skip_reason: true
+        source: {file: references/report-template.md, section: Template}
+findings:
+  - code: unannounced_branch
+    severity: medium
+    detail: "SKILL.md lists 4 Apple-session summaries (Instruments, understanding performance, hangs, WWDC23) only in References; no workflow step says when to read each one, so hang diagnosis and Cause and Effect graph use are unreachable from the workflow."
+    target: read-trace
+  - code: untriggered_step
+    severity: low
+    detail: "The Workflow list and the numbered sections 1 to 6 describe the same phases twice with different words, and the step for missing code (message the orchestrator) has no section of its own."
+    target: request-missing-slice
+  - code: missing_verify
+    severity: low
+    detail: "Verify names the delta to report but gives no pass threshold and no instruction when the app cannot be re-recorded after the fix."
+    target: re-record-and-compare
+  - code: other
+    severity: low
+    detail: "SKILL.md says message the orchestrator in 4 places but names no command such as horch tell orchestrator."
