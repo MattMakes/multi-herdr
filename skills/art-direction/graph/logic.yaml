@@ -1,0 +1,233 @@
+schema_version: 1
+skill: art-direction
+source_digest: "sha256:5fb6178a6e16bcc54288fae2eed50c5a96b446df21b2ea69deb07c89fa3ef446"
+kind: workflow
+intent: >-
+  Choose 1 visual direction from a 13-entry catalog, plan each page as a
+  storyboard of shots, fix the direction's tokens with measured contrast, and
+  write a short DESIGN-DIRECTION.md contract that every builder follows before
+  any UI code exists. Deep branches cover reference decomposition, the
+  entrance map and interaction budget, the perception floors for type, color
+  and motion, cinematic research of a film, and optional Pencil mockups on a
+  .pen canvas. It also reviews builds against the contract and restates a
+  direction when a build drifts into generic template output.
+triggers:
+  - phrase: "a site, page or screen needs a visual direction before UI code"
+    when: "a brief exists but no visual direction is chosen"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "builders need a direction contract to follow"
+    when: "several workers build pages of one site and need 1 shared direction"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "build drifted into generic template output"
+    when: "a build reads as a template with a new palette and the direction must be restated"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "new project must not reuse a previous client shell"
+    when: "a previous project for the same client exists"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "review a build against the direction contract"
+    when: "a build is ready and the contract and checklist must be applied"
+    depth: 1
+    source: {file: SKILL.md, section: Review checklist}
+  - phrase: "pick a direction from the catalog"
+    when: "2 or 3 direction candidates fit the brief"
+    depth: 1
+    source: {file: SKILL.md, section: Direction catalog}
+  - phrase: "decompose a visual reference into borrowable dimensions"
+    when: "the requester gave references such as a site, a feed or a brand page"
+    depth: 2
+    source: {file: references/storyboard.md, section: 7. Reference decomposition}
+  - phrase: "storyboard checks, entrance map and grid fallback test"
+    when: "page shots are written and must pass the storyboard checks"
+    depth: 2
+    source: {file: references/storyboard.md, section: 8. Storyboard checks}
+  - phrase: "contrast ratio, type scale, motion duration or touch target floors"
+    when: "tokens are defined and the measurable accessibility floors apply"
+    depth: 2
+    source: {file: references/perception.md, section: Color}
+  - phrase: "cinematic direction researched from a film"
+    when: "the chosen direction is a cinematic one and a web tool may be available"
+    depth: 2
+    source: {file: references/directions/cinematic-noir.md, section: Research (if a web tool is available)}
+  - phrase: "mockups on a Pencil .pen canvas"
+    when: "a Pencil design tool is available and the brief asks for mockups"
+    depth: 2
+    source: {file: references/pencil.md, section: Session start}
+  - phrase: "token drift on the Pencil canvas"
+    when: "a .pen file holds colors, fonts or gaps that may differ from the contract"
+    depth: 3
+    source: {file: references/pencil.md, section: Token drift on the canvas}
+skill_links:
+  - type: composes_with
+    target: ui-taste
+    when: ["a build needs anti-generic checks against the contract"]
+    reason: "SKILL.md names ui-taste as the optional anti-generic check on the build."
+  - type: composes_with
+    target: motion-gsap
+    when: ["the storyboard motion intent must be implemented"]
+    reason: "SKILL.md names motion-gsap as the way to implement the motion intent."
+  - type: composes_with
+    target: design-system
+    when: ["the contract must grow into a full design system"]
+    reason: "design-system extends the tokens of the contract into a system."
+  - type: composes_with
+    target: brand-identity
+    when: ["the brand tokens must be extended"]
+    reason: "SKILL.md names brand-identity as an optional extension of the tokens."
+  - type: composes_with
+    target: landing-page
+    when: ["the page needs a conversion structure"]
+    reason: "SKILL.md names landing-page for conversion structure."
+  - type: composes_with
+    target: design-imagery
+    when: ["the storyboard lists images to generate"]
+    reason: "design-imagery generates the images that this skill only specifies."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the brief and the habits a new design would repeat."
+    entry_conditions: ["a brief or request for a visual direction exists"]
+    exit_conditions: ["a brief summary exists", "a shell-ban list with at least 3 items exists"]
+    steps:
+      - id: read-brief
+        when: "a site, page or screen needs a direction"
+        do: "Write a brief summary of at most 10 lines: subject, audience, the 1 feeling, page roles, content you have and lack, hard constraints."
+        check: "the summary exists in the notes and each blocking gap is a QUESTION: to the orchestrator or a recorded assumption"
+        source: {file: SKILL.md, section: Workflow}
+      - id: audit-prior-work
+        when: "the brief summary exists"
+        do: "List the traits of existing or previous pages that a new design would repeat, turn them into a shell-ban list, and split each reference into borrowable dimensions."
+        check: "the shell-ban list has at least 3 items, also when no history exists"
+        needs: [read-brief]
+        source: {file: SKILL.md, section: Workflow}
+      - id: decompose-references
+        when: "the requester gave visual references"
+        do: "Classify each reference by risk, give each 1 role, and write what it contributes and what will not be copied."
+        check: "each reference has 1 role line and a will-not-be-copied line"
+        needs: [audit-prior-work]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/storyboard.md, section: 7. Reference decomposition}
+  - id: reason
+    type: REASON
+    goal: "Choose 1 direction and define its tokens."
+    entry_conditions: ["the shell-ban list exists"]
+    exit_conditions: ["1 direction is chosen and stated", "every token has a value and a contrast ratio"]
+    steps:
+      - id: choose-direction
+        when: "the shell-ban list exists"
+        do: "Shortlist 2 or 3 catalog entries, answer the 3 questions for each, pick 1, and load only its file from references/directions/; break a tie by a stable hash of the project name."
+        check: "the choice is stated in 1 sentence that names a concrete visual quality"
+        needs: [audit-prior-work]
+        source: {file: SKILL.md, section: Workflow}
+      - id: research-film
+        when: "the chosen direction is a cinematic one"
+        do: "Research the film with a web tool and record signature techniques with their web translation, or say in the contract that the research is inferred."
+        check: "the contract holds the research notes or the inferred-research statement"
+        needs: [choose-direction]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/directions/cinematic-noir.md, section: Research (if a web tool is available)}
+      - id: define-tokens
+        when: "the direction is chosen"
+        do: "Adapt the direction's token block to the brand: color roles, type, spacing, radius, borders, shadows, imagery, motion; apply the floors in references/perception.md."
+        check: "every token has a value and every used text and background pair has a computed contrast ratio of at least 4.5:1 for body text or 3:1 for large text"
+        needs: [choose-direction]
+        source: {file: references/perception.md, section: Color}
+  - id: act
+    type: ACT
+    goal: "Write the storyboard and the direction contract."
+    entry_conditions: ["the tokens are defined"]
+    exit_conditions: ["the storyboard passes its checks", "DESIGN-DIRECTION.md exists and is filled"]
+    steps:
+      - id: storyboard-pages
+        when: "the tokens are defined"
+        do: "Write the site grammar, then per page the big idea, restraint statement, beat arc and shots; lock each page's signature composition before any shared component."
+        check: "the storyboard passes the checks in references/storyboard.md: entrance map, grid fallback test, beat count and interaction budget"
+        needs: [define-tokens]
+        source: {file: references/storyboard.md, section: 8. Storyboard checks}
+      - id: write-contract
+        when: "the storyboard passes its checks"
+        do: "Copy references/direction-contract-template.md to DESIGN-DIRECTION.md in the project root, or the path the brief names, and fill it with real values."
+        check: "grep -nE '<[a-z-]+>|TODO|TBD' DESIGN-DIRECTION.md returns nothing and the token block parses as CSS custom properties"
+        needs: [storyboard-pages]
+        source: {file: SKILL.md, section: Workflow}
+      - id: build-pencil-mockups
+        when: "a Pencil tool is available and the brief asks for mockups"
+        do: "Open the .pen file, load the contract tokens as variables, and build screens at 1440 and 390 width with a screenshot after each major step."
+        check: "get_variables returns every contract token and a screenshot of each screen matches its storyboard shot"
+        needs: [write-contract]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/pencil.md, section: Building}
+  - id: verify
+    type: VERIFY
+    goal: "Prove that a build follows the contract."
+    entry_conditions: ["a build or storyboard is ready for review"]
+    exit_conditions: ["each finding names the contract rule it breaks with evidence"]
+    steps:
+      - id: review-against-contract
+        when: "a build is ready"
+        do: "Run the review checklist and the contract checks on the build; record each approved deviation in the change log and reject unrecorded ones."
+        check: "each finding names the broken contract rule with a screenshot, a measurement or a search result"
+        needs: [write-contract]
+        source: {file: SKILL.md, section: Review checklist}
+      - id: check-canvas-drift
+        when: "mockups exist on a Pencil canvas"
+        do: "List every unique bg, color, fontFamily, fontSize and gap on the canvas and compare it with the contract."
+        check: "each value outside the contract is replaced and a screenshot confirms the fix"
+        needs: [build-pencil-mockups]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/pencil.md, section: Token drift on the canvas}
+  - id: recover
+    type: RECOVER
+    goal: "Restate the direction when a build drifts."
+    entry_conditions: ["a build fails a review check or reads as generic"]
+    exit_conditions: ["the change log records the deviation or the direction revision"]
+    steps:
+      - id: restate-direction
+        when: "a build looks generic or drifts from the contract"
+        do: "Name the broken rule, restate the direction, and add a contract revision that lists the pages to update."
+        check: "the change log holds a new revision with the reason and the pages to update"
+        needs: [review-against-contract]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/direction-contract-template.md, section: Filling rules}
+  - id: finalize
+    type: FINALIZE
+    goal: "Hand the contract to the orchestrator."
+    entry_conditions: ["the contract is filled"]
+    exit_conditions: ["the orchestrator has the contract path"]
+    steps:
+      - id: report-contract
+        when: "the contract passes its checks"
+        do: "Report the contract path to the orchestrator."
+        check: "the report names the DESIGN-DIRECTION.md path"
+        needs: [write-contract]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names direction choice and drift only; the Pencil mockup branch and the cinematic film research branch are in references and not in the description."
+    target: build-pencil-mockups
+  - code: untriggered_step
+    severity: low
+    detail: "Step 7 says to review each ready build, but no step says who tells this skill that a build is ready."
+    target: review-against-contract
+  - code: other
+    severity: low
+    detail: "Step 3 says to pick by a stable hash of the project name and gives no hash function, so 2 workers can pick differently."
+    target: choose-direction
+  - code: other
+    severity: low
+    detail: "The Pencil canvas file has no check that a Pencil tool exists beyond a failing get_editor_state call; the body says only to continue without mockups."
+    target: build-pencil-mockups
+  - code: missing_verify
+    severity: low
+    detail: "The Workflow has no recover step for a failed storyboard check or contrast check; the body gives no loop back to the step that failed."
+    target: storyboard-pages
