@@ -940,3 +940,46 @@ fn mut_10_the_scan_reads_each_list() {
         ]
     );
 }
+
+#[test]
+fn mem_separation_skills_never_references_memory() {
+    let forbidden = [
+        "crate::memory",
+        "horch_core::memory",
+        "super::memory",
+        "memory::",
+    ];
+    let mut found = Vec::new();
+    for root in [
+        crate_src("horch-core").join("skills"),
+        crate_src("horch-marketplace"),
+    ] {
+        let mut files = Vec::new();
+        rust_files(&root, &mut files);
+        assert!(!files.is_empty(), "no files under {}", root.display());
+        found.extend(forbidden_lines(&root, &files, &forbidden));
+    }
+    assert!(
+        found.is_empty(),
+        "the skill graph names memory:\n{}",
+        found.join("\n")
+    );
+}
+
+#[test]
+fn mem_separation_memory_never_references_skills() {
+    let root = crate_src("horch-core").join("memory");
+    let mut files = Vec::new();
+    rust_files(&root, &mut files);
+    assert!(files.len() >= 4, "scanned only {files:?}");
+    let found = forbidden_lines(
+        &root,
+        &files,
+        &["crate::skills", "horch_core::skills", "SkillCatalog", "skills::"],
+    );
+    assert!(
+        found.is_empty(),
+        "memory names the skill graph:\n{}",
+        found.join("\n")
+    );
+}
