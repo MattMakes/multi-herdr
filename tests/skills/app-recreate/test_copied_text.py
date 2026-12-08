@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import subprocess
@@ -10,7 +11,7 @@ from base import RecreateTestCase, bind, load_schema, write_files
 
 from intakelib.recreate import copied_text, state
 
-UNIT = "u1"
+UNIT = "u-1a2b3c4d5e6f"
 OUT = f"units/{UNIT}/out/"
 KINDS = {"ngram-overlap", "normalized-similarity", "line-run", "data-run", "security-rule"}
 
@@ -385,12 +386,27 @@ CLEAN_FILES = {
 class CopiedCheckTest(RecreateTestCase):
     def setUp(self) -> None:
         super().setUp()
-        t = state.create(self.state / "app-recreate")
-        self.c = t.c
-        self.k = t.k
-        write_files(self.c / "quarantine" / "src", SOURCES)
+        self.task = state.create(self.state / "app-recreate")
+        self.c = self.task.c
+        self.k = self.task.k
+        self.add_sources(SOURCES)
         self.out = self.k / "units" / UNIT / "out"
         self.out.mkdir(parents=True)
+
+    def add_sources(self, files: dict[str, str | bytes]) -> None:
+        write_files(self.c / "quarantine" / "src", files)
+        self.bind_inventory()
+
+    def bind_inventory(self) -> None:
+        src = self.c / "quarantine" / "src"
+        rows = [{"path": p.relative_to(src).as_posix(), "sha256": hashlib.sha256(p.read_bytes()).hexdigest(),
+                 "role": "source"} for p in sorted(src.rglob("*")) if p.is_file()]
+        bind(self.c, self.c / "inventory.json", {"task_id": self.task.id, "files": rows, "source": None})
+
+    def clear_sources(self) -> None:
+        for path in sorted((self.c / "quarantine").rglob("*"), reverse=True):
+            path.rmdir() if path.is_dir() else path.unlink()
+        self.bind_inventory()
 
     def check(self, *extra: str, unit: str = UNIT) -> subprocess.CompletedProcess:
         return self.run_recreate("copied-check", "--task", str(self.c), "--unit", unit, *extra)
@@ -541,14 +557,16 @@ class CopiedCheckTest(RecreateTestCase):
         self.clean({"a/stock.py": SOURCE_INVENTORY, "ui/reduce.js": RENAMED_CART, "paths/tidy.go": LINE_RUN_GO,
                     "config/regions.json": COPIED_RATES_JSON})
         doc, fixes = self.failed()
-        self.assertEqual(set(fixes), {"unit", "fixes"})
-        self.assertEqual(fixes["unit"], UNIT)
-        for entry in fixes["fixes"]:
+        self.assertEqual(doc["unit"], UNIT)
+        self.assertEqual(len({f["file"] for f in doc["fixes"]}), 4)
+        for entry in doc["fixes"]:
             self.assertEqual(set(entry), {"file", "lines", "check_kind", "rule_id"})
             self.assertTrue(entry["file"].startswith(OUT))
             self.assertIn(entry["check_kind"], KINDS)
+            self.assertEqual(len(entry["lines"]), 2)
             self.assertLessEqual(entry["lines"][0], entry["lines"][1])
-        self.assertEqual(fixes["fixes"], sorted(fixes["fixes"], key=lambda f: (f["file"], f["lines"], f["check_kind"])))
+        keys = [json.dumps(f, sort_keys=True) for f in doc["fixes"]]
+        self.assertEqual(keys, sorted(set(keys)))
         self.assertNotIn("fixes_file", doc)
 
     def test_bad_input_exits_2(self) -> None:
@@ -558,8 +576,20 @@ class CopiedCheckTest(RecreateTestCase):
         self.assertEqual(self.check("--config", str(config)).returncode, 2)
         self.assertEqual(self.check("--code-similarity", "1.5").returncode, 2)
         self.assertEqual(self.check("--line-run", "0").returncode, 2)
-        self.assertEqual(self.check(unit="../u1").returncode, 2)
-        self.assertEqual(self.check(unit="missing").returncode, 2)
+        for unit in ("../" + UNIT, "u1", "missing", UNIT.upper(), UNIT + "0"):
+            r = self.check(unit=unit)
+            self.assertEqual(r.returncode, 2, unit)
+            self.assertIn("bad unit id", r.stderr, unit)
+        r = self.check(unit="u-000000000000")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("has no clean folder", r.stderr)
+
+    def test_empty_clean_folder_does_not_pass(self) -> None:
+        r = self.check()
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        doc = json.loads(r.stdout)
+        self.assertEqual((doc["status"], doc["files_checked"]), ("fail", 0))
+        self.assertIn(f"K/{OUT} holds no file to check", doc["notes"])
 
     def test_symlinked_out_folder_is_refused(self) -> None:
         self.out.rmdir()
@@ -585,22 +615,25 @@ class CopiedCheckTest(RecreateTestCase):
         self.assertEqual(files, {"out/lib/stock.py"})
 
     def test_captured_web_scripts_alone_are_a_reference(self) -> None:
-        for path in sorted((self.c / "quarantine").rglob("*"), reverse=True):
-            path.rmdir() if path.is_dir() else path.unlink()
-        write_files(self.c / "runs" / "cap-1" / "scripts", {"a1.js": SOURCE_CART})
+        self.clear_sources()
+        digest = hashlib.sha256(SOURCE_CART.encode()).hexdigest()
+        write_files(self.c / "runs" / "cap-1" / "scripts", {f"{digest}.js": SOURCE_CART})
+        bind(self.c, self.c / "runs" / "cap-1" / "capture.json", {
+            "capture_id": "cap-1", "scripts": [{"path": f"runs/cap-1/scripts/{digest}.js", "sha256": digest}]})
         self.clean({"ui/basket.js": SOURCE_CART})
         doc, _ = self.failed()
         self.assertEqual(doc["references"]["text"], 1)
         self.assertIn("ngram-overlap", self.kinds_for({"fixes": doc["fixes"]}, "ui/basket.js"))
 
     def test_no_outside_reference_is_refused(self) -> None:
-        for path in sorted((self.c / "quarantine").rglob("*"), reverse=True):
-            path.rmdir() if path.is_dir() else path.unlink()
+        self.clear_sources()
         self.clean({"plan/needs.py": CLEAN_PY})
-        self.assertEqual(self.check().returncode, 2)
+        r = self.check()
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("no outside source to compare", r.stderr)
 
     def test_oversized_outside_file_makes_the_result_unverified(self) -> None:
-        (self.c / "quarantine" / "src" / "bundle.js").write_bytes(b"var a = 1;\n" * ((8 << 20) // 11 + 1))
+        self.add_sources({"bundle.js": b"var a = 1;\n" * ((8 << 20) // 11 + 1)})
         self.clean(CLEAN_FILES)
         r = self.check()
         self.assertEqual(r.returncode, 13, r.stdout + r.stderr)
@@ -608,27 +641,37 @@ class CopiedCheckTest(RecreateTestCase):
         self.assertEqual((doc["status"], doc["references"]["not_compared"]), ("unverified", 1))
 
     def test_negative_values_do_not_match_their_positive_values(self) -> None:
-        write_files(self.c / "quarantine" / "src", {"data/offsets.json": POSITIVE_JSON})
+        self.add_sources({"data/offsets.json": POSITIVE_JSON})
         self.clean({"config/shift.json": NEGATIVE_JSON})
         doc = json.loads(self.check().stdout)
         self.assertNotIn("data-run", self.kinds_for({"fixes": doc["fixes"]}, "config/shift.json"))
+        self.assertEqual(values("config/shift.json", NEGATIVE_JSON), NEGATIVE_VALUES)
+        self.assertEqual(values("data/offsets.json", POSITIVE_JSON), [v.replace("-", "") for v in NEGATIVE_VALUES])
 
     def test_negative_yaml_values_match_the_same_values_in_json(self) -> None:
-        write_files(self.c / "quarantine" / "src", {"data/offsets.yaml": NEGATIVE_YAML})
+        self.add_sources({"data/offsets.yaml": NEGATIVE_YAML})
         self.clean({"config/shift.json": NEGATIVE_JSON})
         _, fixes = self.failed()
         self.assertIn("data-run", self.kinds_for(fixes, "config/shift.json"))
 
     def test_near_miss_values_do_not_match(self) -> None:
-        write_files(self.c / "quarantine" / "src", {"data/offsets.yaml": NEGATIVE_YAML})
-        self.clean({"config/shift.json": NEGATIVE_JSON.replace("-3301", "-3302")})
+        self.add_sources({"data/offsets.yaml": NEGATIVE_YAML})
+        near = NEGATIVE_JSON.replace("-3301", "-3302")
+        self.clean({"config/shift.json": near})
         doc = json.loads(self.check().stdout)
         self.assertNotIn("data-run", self.kinds_for({"fixes": doc["fixes"]}, "config/shift.json"))
+        self.assertEqual(values("config/shift.json", near), [v.replace("3301", "3302") for v in NEGATIVE_VALUES])
+        self.assertEqual(values("data/offsets.yaml", NEGATIVE_YAML), NEGATIVE_VALUES)
 
 
 POSITIVE_JSON = '{"offsets": [1103, 2207, 3301, 4409, 5503, 6607]}\n'
 NEGATIVE_JSON = '{"shift": [-1103, -2207, -3301, -4409, -5503, -6607]}\n'
 NEGATIVE_YAML = "offsets:\n  - -1103\n  - -2207\n  - -3301\n  - -4409\n  - -5503\n  - -6607\n"
+NEGATIVE_VALUES = ["n:-1103", "n:-2207", "n:-3301", "n:-4409", "n:-5503", "n:-6607"]
+
+
+def values(name: str, text: str) -> list[str]:
+    return [v for seq in copied_text.data_sequences(copied_text.Doc(name, text)) for v in seq.items]
 COMMENT_FORMS = {"python": "# {}", "ruby": "# {}", "shell": "# {}", "lua": "-- {}", "html": "<!-- {} -->",
                  "css": "/* {} */"}
 
@@ -646,6 +689,10 @@ class TokenizerTest(unittest.TestCase):
         texts = [t.text for t in copied_text.signed(copied_text.lex("x = [-4, a - 5, (-6)]", "python"))]
         self.assertEqual(texts, ["x", "=", "[", "-4", ",", "a", "-", "5", ",", "(", "-6", ")", "]"])
 
+    def test_minus_after_a_keyword_or_an_operator_keeps_the_sign_of_the_value(self) -> None:
+        code = "def f(a):\n    if a:\n        return -1103\n    b = a * -2207\n    return (a) - 3301\n"
+        self.assertEqual(values("plan/f.py", code), ["n:-1103", "n:-2207", "n:3301"])
+
 
 class FixSchemaTest(RecreateTestCase):
     def entry(self, rel: str) -> dict:
@@ -661,8 +708,11 @@ class FixSchemaTest(RecreateTestCase):
     def test_record_paths_refuse_dot_segments_at_every_depth(self) -> None:
         schema = load_schema("unit-verify")
         pattern = schema["properties"]["files"]["items"]["properties"]["path"]["pattern"]
-        self.assertIsNone(re.search(pattern, OUT + "../x.py"))
-        self.assertIsNotNone(re.search(pattern, OUT + "x.py"))
+        for rel in (OUT + "../x.py", OUT + "./x.py", OUT + "a/../x.py", OUT + "a/..", "out/../x.py",
+                    OUT + "a/b\nc.py"):
+            self.assertIsNone(re.search(pattern, rel), rel)
+        for rel in (OUT + "x.py", OUT + ".config/x.py", OUT + "a/..b.py", "out/x.py"):
+            self.assertIsNotNone(re.search(pattern, rel), rel)
 
 
 if __name__ == "__main__":

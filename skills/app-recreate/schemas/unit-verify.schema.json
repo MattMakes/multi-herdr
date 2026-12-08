@@ -13,12 +13,14 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["path", "sha256"],
+        "required": ["path", "sha256", "mode"],
         "additionalProperties": false,
         "properties": {
           "path": {"type": "string", "maxLength": 1024,
-                   "pattern": "^(units/[a-z0-9][a-z0-9-]{0,63}/)?out/(?!(.*/)?\\.\\.?(/|$))[^/].*$"},
-          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+                   "pattern": "^(units/[a-z0-9][a-z0-9-]{0,63}/)?out/(?!(.*/)?\\.\\.?(/|$))[^/\\n\\r].*$"},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "mode": {"description": "The git file mode of the K file that GATE 2 read: 100755 when the owner may run it, else 100644. The snapshot keeps the same bit.",
+                   "enum": ["100644", "100755"]}
         }
       }
     },
@@ -58,7 +60,7 @@
             }
           },
           "scenarios": {
-            "description": "Only on the standin-replay check of a unit with an http test seam: 1 row for each scenario of K/standin/bundle.json, the scenarios that did not pass first. The check passes only when every scenario is passed. incomplete means a scenario step has no replay check (missing lists the step indexes) or the bundle excludes recorded exchanges of the scenario. The record keeps at most 200 rows and at most 50 missing indexes in a row; counts holds the totals.",
+            "description": "Only on the standin-replay check of a unit with an http test seam: 1 row for each scenario of K/standin/bundle.json whose units name the unit, the scenarios that did not pass first. The check passes only when there is 1 or more such scenario and every one is passed. incomplete means a scenario step has no replay check (missing lists the step indexes) or the evidence has a gap. The record keeps at most 200 rows, at most 50 missing indexes and 50 gaps in a row; missing_count and counts hold the totals, and counts.listed is the number of rows kept.",
             "type": "array",
             "items": {"$ref": "#/$defs/replay"}
           }
@@ -70,13 +72,15 @@
     "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"},
     "replay": {
       "type": "object",
-      "required": ["scenario_id", "status", "missing", "excluded"],
+      "required": ["scenario_id", "status", "missing", "missing_count", "excluded", "gaps"],
       "additionalProperties": false,
       "properties": {
         "scenario_id": {"type": "string", "pattern": "^scenario-[1-9][0-9]*$"},
         "status": {"enum": ["passed", "failed", "incomplete"]},
         "missing": {"type": "array", "items": {"type": "integer", "minimum": 0}},
-        "excluded": {"type": "integer", "minimum": 0}
+        "missing_count": {"type": "integer", "minimum": 0},
+        "excluded": {"type": "integer", "minimum": 0},
+        "gaps": {"type": "array", "items": {"$ref": "#/$defs/line"}}
       }
     },
     "line": {"type": "string", "maxLength": 500, "pattern": "^[^\\n\\r]*$"}

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import http.client
 import json
@@ -8,22 +7,24 @@ import os
 import re
 import resource
 import secrets
+import select
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
 
-from .. import evidence, sandbox, schema, sweep
+from .. import evidence, index, sandbox, schema, sweep
 from ..scan import strings_of
 from ..task import Task, TaskError, is_within, now
-from . import app_domain, app_handoff, app_roles, app_scan, app_triage, cmd_standin, cmd_status, copied_text, gate1
+from . import app_domain, app_handoff, app_roles, app_scan, app_triage, cmd_standin, copied_text, gate1
 from . import authority, runner, standin, state
 
 MAX_FIX_ITERATIONS = 3
@@ -44,6 +45,14 @@ SCAFFOLD = app_domain.SCAFFOLD
 FIXES = "fixes.json"
 FILE_LIMIT = 1_000_000
 PATH_LIMIT = 1024
+TREE_LIMIT = 256 << 20
+TREE_FILES = 20_000
+RESULTS_ENV = "RECREATE_RESULTS"
+RESULTS_DIR = "results"
+RESULTS_FILE = "results.jsonl"
+RESULTS_LIMIT = 1 << 20
+RESULT_VALUES = ("pass", "fail")
+EXEC_MODE, PLAIN_MODE = "100755", "100644"
 REFERENCE_LIMIT = 8 << 20
 REFERENCE_BUDGET = 64 << 20
 OUTPUT_LIMIT = 64 << 20
@@ -52,13 +61,11 @@ TAIL = 4000
 NOTES_SHOWN = 50
 DEFAULT_TIMEOUT = 300.0
 STANDIN_ENV = "RECREATE_STANDIN_URL"
-WEB_SEAMS = frozenset({"http"})
-NO_REPLAY = "none"
 BLOCKING_SEVERITIES = frozenset({"critical", "high"})
 UNCHECKED = ("data-run", "CT-UNCHECKED")
 SPEC_SKIP = frozenset({"example_payloads", "scenarios", "unit", "spec_id"})
 PASS_ENV = ("PATH", "LANG", "LC_ALL", "TERM")
-HIDDEN_SIDES = ("contaminated", "drafts")
+HIDDEN_SIDES = ("contaminated", "drafts", state.AUTHORITY, state.OPERATOR)
 ZERO_TESTS = re.compile(r"\bRan 0 tests\b|\brunning 0 tests\b|\bno test files\b|\bcollected 0 items\b|^# tests 0$",
                         re.M)
 MAC_READS = ("/usr", "/bin", "/sbin", "/System", "/Library", "/Applications/Xcode.app", "/private/etc",
@@ -66,10 +73,17 @@ MAC_READS = ("/usr", "/bin", "/sbin", "/System", "/Library", "/Applications/Xcod
 LINUX_READS = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/etc", "/opt")
 BWRAP_FLAGS = ("--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "--die-with-parent",
                "--new-session")
+RUN_MARKS = ("mark-deny", "mark-allow")
+TOOLCHAINS = "toolchains.json"
+CREDENTIAL_PLACES = (*sandbox.CREDENTIAL_DIRS, ".cargo", ".gem", ".git-credentials", ".config", ".local/state")
+CREDENTIAL_NAMES = frozenset({".netrc", ".npmrc", ".pypirc", ".git-credentials", "credentials", "credentials.toml",
+                              "credentials.json", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"})
+REAP_GRACE = 5.0
 SURVIVOR_MARK = "[a process of the run survived the cleanup]"
 ZERO_MARK = "[the test command ran 0 tests]"
 OUTPUT_MARK = f"[the output reached the {OUTPUT_LIMIT >> 20} MiB limit]"
 WAIT_REASON = f"waits for unit {SCAFFOLD} to pass GATE 2 with the current files of K/out/"
+UPSTREAM_REASON = "waits for upstream unit {} to pass GATE 2 with its current files"
 INTAKE_SCRIPTS = Path(__file__).resolve().parents[2]
 BUNDLE_FILE = "standin-bundle.json"
 STANDIN_LAUNCH = ("import sys; sys.path.insert(0, sys.argv[1]); from intakelib.recreate import gate2; "
@@ -90,10 +104,12 @@ class Check:
     counts: dict | None = None
     runs: list[dict] | None = None
     scenarios: list[dict] | None = None
+    actionable: bool = False
 
-    def fail(self, note: str, fixable: bool = True) -> None:
+    def fail(self, note: str, fixable: bool = True, waits: bool = False) -> None:
         self.status = FAIL
         self.fixable = self.fixable and fixable
+        self.actionable = self.actionable or not waits
         self.notes.append(note)
 
     def doc(self) -> dict:
@@ -115,6 +131,28 @@ class Tree:
     files: dict[str, bytes] = field(default_factory=dict)
     problems: dict[str, str] = field(default_factory=dict)
     real: bool = False
+    executable: set[str] = field(default_factory=set)
+    size: int = 0
+
+    def rel(self, path: str) -> str:
+        return self.prefix + Path(path).relative_to(self.root).as_posix()
+
+    def full(self) -> str | None:
+        if len(self.files) + len(self.problems) >= TREE_FILES:
+            return f"over the limit of {TREE_FILES} files in 1 tree"
+        return None
+
+    def keep(self, rel: str, data: bytes, executable: bool) -> None:
+        if self.size + len(data) > TREE_LIMIT:
+            self.problems[rel] = f"over the limit of {TREE_LIMIT >> 20} MiB for 1 tree"
+            return
+        self.size += len(data)
+        self.files[rel] = data
+        if executable:
+            self.executable.add(rel)
+
+    def mode(self, rel: str) -> str:
+        return EXEC_MODE if rel in self.executable else PLAIN_MODE
 
     def texts(self) -> list[tuple[str, str]]:
         found = ((rel, sweep.as_text(data)) for rel, data in self.files.items())
@@ -127,33 +165,59 @@ class Tree:
         return {rel: hashlib.sha256(data).hexdigest() for rel, data in self.files.items()}
 
 
-def _read_entry(path: Path) -> bytes | str:
-    try:
-        fd = os.open(path, app_scan.OPEN_FLAGS)
-    except OSError:
-        return "a symlink or a file that cannot open"
+class Entry(NamedTuple):
+    data: bytes
+    executable: bool
+
+
+def _open_entry(fd: int) -> Entry | str:
     with os.fdopen(fd, "rb") as f:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
             return "not a regular file"
-        return "larger than the check limit" if info.st_size > FILE_LIMIT else f.read(FILE_LIMIT + 1)
+        if info.st_size > FILE_LIMIT:
+            return "larger than the check limit"
+        data = f.read(FILE_LIMIT + 1)
+    return "larger than the check limit" if len(data) > FILE_LIMIT else Entry(data, bool(info.st_mode & 0o100))
+
+
+def _read_entry(path: Path) -> Entry | str:
+    try:
+        fd = os.open(path, app_scan.OPEN_FLAGS)
+    except OSError:
+        return "a symlink or a file that cannot open"
+    return _open_entry(fd)
+
+
+def _entry_of(tree: Tree, rel: str, path: Path) -> Entry | str:
+    if len(rel) > PATH_LIMIT:
+        return f"a path longer than {PATH_LIMIT} characters"
+    return tree.full() or _read_entry(path)
 
 
 def _add_entry(tree: Tree, path: Path) -> None:
-    rel = tree.prefix + path.relative_to(tree.root).as_posix()
-    found = f"a path longer than {PATH_LIMIT} characters" if len(rel) > PATH_LIMIT else _read_entry(path)
-    if isinstance(found, str) or len(found) > FILE_LIMIT:
-        tree.problems[rel] = found if isinstance(found, str) else "larger than the check limit"
+    rel = tree.rel(str(path))
+    found = _entry_of(tree, rel, path)
+    if isinstance(found, str):
+        tree.problems[rel] = found
     else:
-        tree.files[rel] = found
+        tree.keep(rel, found.data, found.executable)
 
 
 def _walk_into(tree: Tree, folder: str, dirs: list[str], names: list[str]) -> None:
     for name in sorted(dirs):
         if os.path.islink(os.path.join(folder, name)):
-            tree.problems[tree.prefix + Path(folder, name).relative_to(tree.root).as_posix()] = "a symlink"
+            tree.problems[tree.rel(os.path.join(folder, name))] = "a symlink"
     for name in sorted(names):
         _add_entry(tree, Path(folder) / name)
+
+
+def _walk_error(tree: Tree):
+    def note(error: OSError) -> None:
+        inside = error.filename and os.path.normpath(error.filename) != os.path.normpath(tree.root)
+        where = tree.rel(error.filename) if inside else tree.prefix.rstrip("/")
+        tree.problems[where] = f"a folder that cannot be read ({error.strerror})"
+    return note
 
 
 def _real_folder(k: Path, rel: str) -> bool:
@@ -167,7 +231,7 @@ def _fill(tree: Tree, k: Path, rel: str) -> None:
         tree.problems[rel] = "the folder is a symlink or is not a real folder"
         return
     tree.real = True
-    for folder, dirs, names in os.walk(tree.root, followlinks=False):
+    for folder, dirs, names in os.walk(tree.root, onerror=_walk_error(tree), followlinks=False):
         _walk_into(tree, folder, dirs, names)
 
 
@@ -191,20 +255,28 @@ class Unit:
     spec: dict | None = None
     review: dict | None = None
     snap: Path | None = None
+    upstream: list[Tree] = field(default_factory=list)
+    contract: str | None = None
 
     def owns(self, rel: str) -> bool:
         return rel.startswith(app_domain.out_prefix(self.unit_id))
 
+    def trees(self) -> list[Tree]:
+        return [*self.upstream, self.scaffold, self.tree]
+
     def files(self) -> dict[str, bytes]:
-        return {**self.scaffold.files, **self.tree.files}
+        return {rel: data for tree in self.trees() for rel, data in tree.files.items()}
+
+    def executable(self) -> set[str]:
+        return {rel for tree in self.trees() for rel in tree.executable}
 
 
-def _write_snapshot(root: Path, files: dict[str, bytes]) -> None:
+def _write_snapshot(root: Path, files: dict[str, bytes], executable: set[str]) -> None:
     for rel, data in files.items():
         target = root / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
-        target.chmod(0o444)
+        target.chmod(0o555 if rel in executable else 0o444)
 
 
 def _seal(root: Path, mode: int) -> None:
@@ -216,7 +288,7 @@ def _seal(root: Path, mode: int) -> None:
 def snapshot(unit: Unit):
     root = Path(os.path.realpath(tempfile.mkdtemp(prefix="recreate-snapshot-")))
     try:
-        _write_snapshot(root, unit.files())
+        _write_snapshot(root, unit.files(), unit.executable())
         (root / unit.tree.prefix).mkdir(parents=True, exist_ok=True)
         _seal(root, 0o555)
         unit.snap = root
@@ -236,7 +308,7 @@ def _place(check: Check, unit: Unit, entry: dict, what: str) -> None:
     check.fail(f"{what} in {entry['file']} lines {entry['lines'][0]}-{entry['lines'][1]}")
 
 
-GAP, BINARY, OTHER, TEXT = "gap", "binary", "other", "text"
+GAP, BINARY, TEXT = "gap", "binary", "text"
 
 
 class Reference(NamedTuple):
@@ -245,27 +317,79 @@ class Reference(NamedTuple):
     size: int
 
 
-def _size(path: Path) -> int | None:
-    return None if path.is_symlink() or not path.is_file() else path.stat().st_size
+class Source(NamedTuple):
+    root: Path
+    rel: str
+    sha256: str | None
+    suffix: str
 
 
-def _kind(size: int | None, text: str | None, room: int) -> str:
-    if size is None:
-        return OTHER
-    if size > min(REFERENCE_LIMIT, room):
-        return GAP
-    return BINARY if text is None else TEXT
-
-
-def _reference(path: Path, room: int) -> Reference:
+def _read_source(src: Source, room: int) -> bytes | None:
+    if src.sha256 is None or room <= 0:
+        return None
     try:
-        size = _size(path)
-        fits = size is not None and size <= min(REFERENCE_LIMIT, room)
-        text = sweep.read_text(path) if fits else None
-    except OSError:
+        data = runner.read_under(src.root, src.rel, min(REFERENCE_LIMIT, room))
+    except (TaskError, OSError):
+        return None
+    return data if hashlib.sha256(data).hexdigest() == src.sha256 else None
+
+
+def _reference(src: Source, room: int) -> Reference:
+    data = _read_source(src, room)
+    if data is None:
         return Reference(GAP, None, 0)
-    kind = _kind(size, text, room)
-    return Reference(kind, text, size) if kind == TEXT else Reference(kind, None, 0)
+    text = sweep.as_text(data)
+    return Reference(BINARY, None, len(data)) if text is None else Reference(TEXT, text, len(data))
+
+
+def _clean_rel(rel) -> bool:
+    return isinstance(rel, str) and bool(rel) and not rel.startswith("/") and ".." not in rel.split("/")
+
+
+def _inventory_row(src: Path, row) -> Source | None:
+    if not isinstance(row, dict) or not _clean_rel(row.get("path")):
+        return None
+    digest = row.get("sha256")
+    return Source(src, row["path"], digest if isinstance(digest, str) else None, Path(row["path"]).suffix)
+
+
+CAPTURE_RECORD = re.compile(r"^C/runs/([^/]+)/capture\.json$")
+
+
+def _script_row(c: Path, capture_id: str, row) -> Source | None:
+    path = row.get("path") if isinstance(row, dict) else None
+    if not _clean_rel(path) or not path.startswith(f"runs/{capture_id}/scripts/"):
+        return None
+    digest = row.get("sha256")
+    return Source(c, path, digest if isinstance(digest, str) else None, Path(path).suffix)
+
+
+def _capture_rows(t: Task, rel: str) -> list:
+    try:
+        doc = _trusted_doc(t, rel)
+    except TaskError:
+        return [None]
+    rows = doc.get("scripts") if isinstance(doc, dict) else None
+    return rows if isinstance(rows, list) else [None]
+
+
+def captured_scripts(t: Task) -> list[Source | None]:
+    found: list[Source | None] = []
+    for rel in authority.recorded(t):
+        match = CAPTURE_RECORD.match(rel)
+        if match:
+            found += [_script_row(t.c, match.group(1), row) for row in _capture_rows(t, rel)]
+    return found
+
+
+def _recorded(t: Task, rel: str) -> bool:
+    return rel in authority.recorded(t)
+
+
+def _trusted_doc(t: Task, rel: str) -> dict | None:
+    if not _recorded(t, rel):
+        return None
+    return authority.trusted(t, t.c / rel.split("/", 1)[1]).doc
 
 
 class References:
@@ -274,31 +398,45 @@ class References:
         self.limits = limits
         self.kinds: Counter = Counter()
         self.used = 0
+        self.shingles: set[str] = set()
+        self.unmatched = 0
+        self.full = 0
         self._index: copied_text.Index | None = None
 
     @property
     def gaps(self) -> int:
-        return self.kinds[GAP]
+        return self.kinds[GAP] + self.full + (1 if self.unmatched else 0)
 
     def index(self) -> copied_text.Index:
         if self._index is None:
-            outside = self._read(self._source_paths()) + self._read(sorted(self.t.c.glob("runs/*/scripts/*.js")))
-            if not outside:
-                raise TaskError("no outside source to compare: C/quarantine/src/ and C/runs/*/scripts/ are empty")
-            self._index = copied_text.Index(outside + self._specs(), self.limits)
+            sources = self._sources()
+            prints = _trusted_doc(self.t, "C/fingerprints.json")
+            if not sources and prints is None:
+                raise TaskError("no outside source to compare: C/inventory.json and C/fingerprints.json have no "
+                                "record in the authority root")
+            self._index = copied_text.Index([], self.limits)
+            self._add(self._read(sources) + self._specs())
+            self._match(prints)
         return self._index
 
-    def _source_paths(self) -> list[Path]:
+    def _sources(self) -> list[Source]:
+        inventory = _trusted_doc(self.t, "C/inventory.json")
+        rows = inventory.get("files") if isinstance(inventory, dict) else None
         src = self.t.c / "quarantine" / "src"
-        return [p for _, p in sweep.walk(src)] if src.is_dir() and not src.is_symlink() else []
+        found = [_inventory_row(src, row) for row in rows] if isinstance(rows, list) else []
+        found += captured_scripts(self.t)
+        self.kinds[GAP] += found.count(None)
+        return [s for s in found if s]
 
-    def _read(self, paths: list[Path]) -> list[tuple[str, str]]:
+    def _read(self, sources: list[Source]) -> list[tuple[str, str]]:
         found = []
-        for path in paths:
-            ref = _reference(path, REFERENCE_BUDGET - self.used)
+        for src in sources:
+            ref = _reference(src, REFERENCE_BUDGET - self.used)
             self.kinds[ref.kind] += 1
             self.used += ref.size
-            found += [(f"outside-{len(found)}{path.suffix}", ref.text)] if ref.text is not None else []
+            if ref.text is not None:
+                found.append((f"outside-{len(found)}{src.suffix}", ref.text))
+                self.shingles |= index.shingles(ref.text)
         return found
 
     def _specs(self) -> list[tuple[str, str]]:
@@ -306,15 +444,37 @@ class References:
         for item in package_items(self.t).values():
             spec = read_spec(self.t, item)
             if isinstance(spec, dict):
-                prose = strings_of({k: v for k, v in spec.items() if k not in SPEC_SKIP})
-                found.append((f"spec-{len(found)}.txt", "\n".join(prose)))
+                prose = "\n".join(strings_of({k: v for k, v in spec.items() if k not in SPEC_SKIP}))
+                found += self._budget(f"spec-{len(found)}.txt", prose)
         return found
 
+    def _budget(self, name: str, text: str) -> list[tuple[str, str]]:
+        size = len(text.encode("utf-8"))
+        if self.used + size > REFERENCE_BUDGET:
+            self.kinds[GAP] += 1
+            return []
+        self.used += size
+        return [(name, text)]
+
+    def _add(self, refs: list[tuple[str, str]]) -> None:
+        for name, text in refs:
+            if not self._index.add(name, text):
+                self.full += 1
+
+    def _match(self, prints: dict | None) -> None:
+        trusted = prints.get("shingles") if isinstance(prints, dict) else None
+        wanted = {s for s in trusted if isinstance(s, str)} if isinstance(trusted, list) else set()
+        self.unmatched = len(wanted - self.shingles)
+
     def notes(self) -> list[str]:
-        out = [f"{self.gaps} outside file(s) over {REFERENCE_LIMIT >> 20} MiB, over the {REFERENCE_BUDGET >> 20} MiB "
-               "budget or unreadable were not compared"] if self.gaps else []
-        return out + ([f"{self.kinds[BINARY]} binary outside file(s) have no text to compare"]
-                      if self.kinds[BINARY] else [])
+        rules = [(self.kinds[GAP], f"{self.kinds[GAP]} outside file(s) were not compared: missing, changed after "
+                  f"their record, over {REFERENCE_LIMIT >> 20} MiB, over the {REFERENCE_BUDGET >> 20} MiB budget "
+                  "or unreadable"),
+                 (self.full, f"{self.full} outside file(s) were not compared: the comparison index is full"),
+                 (self.unmatched, f"{self.unmatched} fingerprint(s) of the trusted C/fingerprints.json are in no "
+                  "outside file that GATE 2 read; an outside file is missing"),
+                 (self.kinds[BINARY], f"{self.kinds[BINARY]} binary outside file(s) have no text to compare")]
+        return [note for count, note in rules if count]
 
 
 def _capability(item: dict) -> str:
@@ -345,8 +505,8 @@ def _spec_bytes(t: Task, item: dict) -> bytes | None:
 
 def _parsed(body: bytes | None):
     try:
-        return json.loads(body) if body is not None else None
-    except ValueError:
+        return app_scan.parse_json(body, "spec.json") if body is not None else None
+    except app_scan.ArtifactError:
         return None
 
 
@@ -392,7 +552,7 @@ def check_handoff(t: Task, unit: Unit, items: dict[str, dict]) -> Check:
     if problem:
         check.fail(problem, fixable=False)
     else:
-        unit.spec = json.loads(body)
+        unit.spec = _parsed(body)
     return check
 
 
@@ -418,7 +578,7 @@ def _not_passed(unit: Unit, review: dict) -> bool:
 
 REVIEW = "review.json"
 UNBOUND_REVIEW = ("review.json is not the report of the last done reviewer of this unit, "
-                  "or the clean files changed after that review")
+                  "or the clean files, the handed-off spec or the recorded contract changed after that review")
 REVIEW_RULES = (
     (_bad_shape, "K/units/<unit>/review.json is missing or fails unit-report.schema.json"),
     (_other_unit, "review.json is not the reviewer report of this unit"),
@@ -461,30 +621,32 @@ def parsed_review(data: bytes | None):
         return None
 
 
-def last_review(t: Task, unit_id: str) -> dict | None:
-    done = [w for w in app_roles.workers(t) if w.get("unit") == unit_id and w["role"] == "reviewer"]
-    return max((w for w in done if w["state"] == "done"), key=lambda w: w["ended_at"], default=None)
+def captured_tree(tree: Tree) -> str | None:
+    if tree.problems:
+        return None
+    rows = sorted([rel[len(tree.prefix):], hashlib.sha256(data).hexdigest()] for rel, data in tree.files.items())
+    return app_roles.sha256(json.dumps(rows).encode())
 
 
-def review_bound(t: Task, unit_id: str, data: bytes) -> bool:
-    last = last_review(t, unit_id)
-    if last is None or last.get("report_sha256") != app_roles.sha256(data):
+def review_bound(t: Task, unit: Unit, data: bytes | None) -> bool:
+    if unit.contract is None or not app_roles.review_bound(t, unit.unit_id, data):
         return False
-    return last.get("tree_sha256") == app_roles.clean_tree(t, unit_id)
+    last = app_roles.current_review(t, unit.unit_id)
+    return last is not None and last.get("tree_sha256") == captured_tree(unit.tree)
 
 
 def read_review(t: Task, unit: Unit) -> tuple[object, str | None]:
     data = review_bytes(t, unit.unit_id)
     review = parsed_review(data)
     problem = _review_problem(unit, review)
-    return review, problem or (None if review_bound(t, unit.unit_id, data) else UNBOUND_REVIEW)
+    return review, problem or (None if review_bound(t, unit, data) else UNBOUND_REVIEW)
 
 
 def check_coverage(t: Task, unit: Unit) -> Check:
     check = Check(COVERAGE)
     review, problem = read_review(t, unit)
     if problem:
-        check.fail(problem)
+        check.fail(problem, waits=True)
         return check
     unit.review = review
     for item in missing_items(unit.spec or {}, review):
@@ -492,10 +654,20 @@ def check_coverage(t: Task, unit: Unit) -> Check:
     return check
 
 
+def source_input(t: Task) -> list[Path]:
+    try:
+        doc = _trusted_doc(t, "C/inventory.json")
+    except TaskError:
+        return []
+    source = doc.get("source") if isinstance(doc, dict) else None
+    given = source.get("input") if isinstance(source, dict) else None
+    return [Path(given)] if isinstance(given, str) and os.path.isabs(given) else []
+
+
 def hidden_paths(t: Task) -> list[str]:
     home = Path.home()
     sides = [base / side for base in {t.base, state.default_base()} for side in HIDDEN_SIDES]
-    paths = sides + [home / d for d in sandbox.CREDENTIAL_DIRS]
+    paths = sides + [home / d for d in sandbox.CREDENTIAL_DIRS] + source_input(t)
     return sorted({os.path.realpath(p) for p in paths if p.exists()})
 
 
@@ -518,55 +690,136 @@ def refused_argv(t: Task, argv: list[str], cwd: Path) -> str | None:
     roots = [Path(os.path.realpath(t.base / side)) for side in HIDDEN_SIDES]
     for arg in argv:
         if "\0" in arg or any(_points_inside(p, cwd, roots) for p in _parts(arg)):
-            return "the argument points into the contaminated or drafts side"
+            return "the argument points into the contaminated, drafts, authority or operator root"
     return None
 
 
-def refused_program(argv: list[str], cwd: Path, clean: list[Path]) -> str | None:
-    if "/" not in argv[0]:
-        return None
-    path = Path(os.path.realpath(os.path.join(cwd, argv[0])))
-    allowed = [*clean, *(Path(p) for p in system_reads())]
-    if any(is_within(path, Path(os.path.realpath(r))) for r in allowed):
-        return None
-    return "the program path is outside the clean files and the system folders; name a program on PATH"
+def _not_plain(root: str, hidden: list[str]) -> bool:
+    return not os.path.isabs(root) or os.path.normpath(root) != root or os.path.realpath(root) != root
 
 
-def _narrow(prefix: str) -> bool:
+def _not_folder(root: str, hidden: list[str]) -> bool:
+    return not os.path.isdir(root)
+
+
+def _holds_home(root: str, hidden: list[str]) -> bool:
+    return is_within(Path(os.path.realpath(Path.home())), Path(root))
+
+
+def _near(root: str, paths) -> bool:
+    return any(is_within(Path(p), Path(root)) or is_within(Path(root), Path(p)) for p in paths)
+
+
+def _near_hidden(root: str, hidden: list[str]) -> bool:
+    return _near(root, hidden)
+
+
+def _near_credentials(root: str, hidden: list[str]) -> bool:
     home = Path(os.path.realpath(Path.home()))
-    return prefix not in ("", "/") and not is_within(home, Path(prefix))
+    return _near(root, [home / place for place in CREDENTIAL_PLACES])
 
 
-def _prefix_of(path: str) -> str:
-    prefix = os.path.dirname(os.path.dirname(path))
-    return os.path.realpath(prefix if _narrow(prefix) else path)
+def _empty_file(path: str) -> bool:
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISREG(info.st_mode) and info.st_size == 0
 
 
-def runtime_reads(program: str) -> list[str]:
-    found = shutil.which(program) if "/" not in program else None
-    if found is None:
+def _holds_credential_file(root: str, hidden: list[str]) -> bool:
+    errors: list[OSError] = []
+    for folder, dirs, names in os.walk(root, onerror=errors.append, followlinks=False):
+        found = CREDENTIAL_NAMES.intersection([*dirs, *names])
+        if not all(_empty_file(os.path.join(folder, name)) for name in found):
+            return True
+    return bool(errors)
+
+
+ROOT_RULES = (
+    (_not_plain, "is not an absolute real path without symlinks, . or .. parts"),
+    (_not_folder, "is not a folder"),
+    (_holds_home, "is the home folder or holds it"),
+    (_near_hidden, "holds a hidden folder or is inside one"),
+    (_near_credentials, f"holds or is inside a place that can hold credentials ({', '.join(CREDENTIAL_PLACES)})"),
+    (_holds_credential_file, "holds a credential file that is not an empty regular file, or a folder that cannot "
+                             "be read"),
+)
+
+
+def _root_problem(root: str, hidden: list[str]) -> str | None:
+    return next((why for rule, why in ROOT_RULES if rule(root, hidden)), None)
+
+
+def _toolchain_list(t: Task) -> list[str]:
+    path = state.operator_root(t) / TOOLCHAINS
+    if not os.path.lexists(path):
         return []
-    return sorted({_prefix_of(os.path.abspath(found)), _prefix_of(os.path.realpath(found))})
+    roots = authority.trusted(t, path).doc.get("read_roots")
+    if not isinstance(roots, list) or not all(isinstance(r, str) for r in roots):
+        raise TaskError(f"refused: O/{TOOLCHAINS} has no read_roots list of strings; the operator must fix it")
+    return roots
+
+
+def _refuse_root(root: str, hidden: list[str]) -> None:
+    problem = _root_problem(root, hidden)
+    if problem:
+        raise TaskError(f"refused: the toolchain folder {line(root)} of O/{TOOLCHAINS} {problem}; "
+                        "the operator must fix it")
+
+
+def toolchain_roots(t: Task) -> list[str]:
+    roots = _toolchain_list(t)
+    hidden = hidden_paths(t) if roots else []
+    for root in roots:
+        _refuse_root(root, hidden)
+    return sorted(set(roots))
+
+
+def run_path(granted: list[str]) -> str:
+    roots = [os.path.realpath(r) for r in [*system_reads(), *granted]]
+    dirs = (d for d in os.environ.get("PATH", "").split(os.pathsep) if os.path.isabs(d))
+    return os.pathsep.join(dict.fromkeys(d for d in dirs if _under_any(os.path.realpath(d), roots)))
+
+
+def _program(name: str, cwd: Path, granted: list[str]) -> str | None:
+    found = os.path.join(cwd, name) if "/" in name else shutil.which(name, path=run_path(granted))
+    return os.path.realpath(found) if found else None
+
+
+def refused_program(argv: list[str], cwd: Path, clean: list[Path], granted: list[str]) -> str | None:
+    path = _program(argv[0], cwd, granted)
+    allowed = [os.path.realpath(r) for r in [*clean, *system_reads(), *granted]]
+    if path and os.path.isfile(path) and _under_any(path, allowed):
+        return None
+    return (f"the program is outside the clean files and the system folders on PATH ({', '.join(system_reads())}); "
+            f"GATE 2 grants no other runtime unless the operator lists its folder in O/{TOOLCHAINS} read_roots")
 
 
 def _q(path: str) -> str:
     return '"' + path.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def verify_profile(reads: list[str], hidden: list[str], tmp: str, port: int | None) -> str:
+def mark_rules(marks: tuple[str, str]) -> list[str]:
+    return [f"(allow file-read-data (literal {_q(marks[1])}))", f"(deny file-read-data (literal {_q(marks[0])}))"]
+
+
+def _read_rules(reads: list[str], hidden: list[str], tmp: str, marks: tuple[str, str]) -> list[str]:
     allowed = " ".join(f"(subpath {_q(p)})" for p in [*system_reads(), *reads, tmp])
-    rules = ["(version 1)", "(allow default)", "(deny network*)",
-             f'(deny file-read* (require-not (require-any {allowed} (literal "/"))))',
-             "(allow file-read-metadata)",
-             *(f"(deny file-read* (subpath {_q(p)}))" for p in hidden),
-             f'(deny file-write* (require-not (require-any (subpath {_q(tmp)}) (subpath "/dev"))))']
-    if port is not None:
-        rules.append(f'(allow network-outbound (remote ip "localhost:{int(port)}"))')
-    return "\n".join(rules) + "\n"
+    return [f'(deny file-read* (require-not (require-any {allowed} (literal "/"))))', "(allow file-read-metadata)",
+            *(f"(deny file-read* (subpath {_q(p)}))" for p in hidden), *mark_rules(marks)]
 
 
-def seatbelt_argv(argv: list[str], tmp: str, reads: list[str], hidden: list[str], port: int | None) -> list[str]:
-    return [sandbox.SANDBOX_EXEC, "-p", verify_profile(reads, hidden, tmp, port), *argv]
+def verify_profile(reads: list[str], hidden: list[str], tmp: str, port: int | None, marks: tuple[str, str]) -> str:
+    writes = f'(deny file-write* (require-not (require-any (subpath {_q(tmp)}) (subpath "/dev"))))'
+    rules = ["(version 1)", "(allow default)", "(deny network*)", *_read_rules(reads, hidden, tmp, marks), writes]
+    loopback = [] if port is None else [f'(allow network-outbound (remote ip "localhost:{int(port)}"))']
+    return "\n".join(rules + loopback) + "\n"
+
+
+def seatbelt_argv(argv: list[str], tmp: str, reads: list[str], hidden: list[str], port: int | None,
+                  marks: tuple[str, str]) -> list[str]:
+    return [sandbox.SANDBOX_EXEC, "-p", verify_profile(reads, hidden, tmp, port, marks), *argv]
 
 
 def _under_any(path: str, roots: list[str]) -> bool:
@@ -609,12 +862,17 @@ class Exec:
     bundle: dict | None = None
     port: int | None = None
     token: str = field(default_factory=lambda: "v-" + secrets.token_hex(8))
+    granted: list[str] = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.granted = toolchain_roots(self.t)
 
     def env(self, tmp: str) -> dict:
         env = {k: os.environ[k] for k in PASS_ENV if k in os.environ}
-        env.update(HOME=tmp, TMPDIR=tmp, XDG_CACHE_HOME=f"{tmp}/cache", PIP_NO_INDEX="1",
+        env.update(PATH=run_path(self.granted), HOME=tmp, TMPDIR=tmp, XDG_CACHE_HOME=f"{tmp}/cache", PIP_NO_INDEX="1",
                    npm_config_offline="true", PYTHONDONTWRITEBYTECODE="1")
         env[runner.RUN_ID_ENV] = self.token
+        env[RESULTS_ENV] = os.path.join(tmp, RESULTS_DIR, RESULTS_FILE)
         if self.port is not None:
             env[STANDIN_ENV] = f"http://{cmd_standin.HOST}:{self.port}"
         return env
@@ -622,32 +880,86 @@ class Exec:
     def launched(self) -> bool:
         return self.kind != "sandbox-exec" and self.bundle is not None
 
-    def reads(self, argv: list[str]) -> list[str]:
-        reads = [str(self.root), *runtime_reads(argv[0])]
-        if self.launched():
-            reads += [os.path.realpath(INTAKE_SCRIPTS), *runtime_reads(sys.executable)]
-        return reads
+    def reads(self) -> list[str]:
+        launcher = [os.path.realpath(INTAKE_SCRIPTS)] if self.launched() else []
+        return [str(self.root), *launcher, *self.granted]
 
-    def wrap(self, argv: list[str], tmp: str) -> list[str]:
+    def wrap(self, argv: list[str], tmp: str, marks: tuple[str, str]) -> list[str]:
         hidden = hidden_paths(self.t)
         if self.kind == "sandbox-exec":
-            return seatbelt_argv(argv, tmp, self.reads(argv), hidden, self.port)
+            return seatbelt_argv(argv, tmp, self.reads(), hidden, self.port, marks)
         inner = standin_argv(tmp, argv) if self.launched() else argv
-        return bwrap_argv(inner, str(self.cwd), tmp, self.reads(argv), hidden)
+        return bwrap_argv(inner, str(self.cwd), tmp, self.reads(), hidden)
 
     def prepare(self, tmp: str) -> None:
+        folder = os.path.join(tmp, RESULTS_DIR)
+        _clear(folder)
+        os.mkdir(folder, 0o700)
+        os.close(os.open(os.path.join(folder, RESULTS_FILE), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
         if self.launched():
             Path(tmp, BUNDLE_FILE).write_text(json.dumps(self.bundle), encoding="utf-8")
 
 
-def _wait(proc: subprocess.Popen, ex: Exec) -> tuple[int | None, bool]:
+def _clear(path: str) -> None:
+    if os.path.islink(path) or os.path.isfile(path):
+        os.unlink(path)
+    elif os.path.isdir(path):
+        shutil.rmtree(path)
+
+
+def _kqueue_ended(pid: int, seconds: float) -> bool:
+    queue = select.kqueue()
+    event = select.kevent(pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD | select.KQ_EV_ONESHOT, select.KQ_NOTE_EXIT)
     try:
-        code = proc.wait(timeout=ex.timeout)
+        return bool(queue.control([event], 1, seconds))
+    except ProcessLookupError:
+        return True
+    finally:
+        queue.close()
+
+
+def _waitid_ended(pid: int) -> bool:
+    try:
+        return os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+    except ChildProcessError:
+        return True
+
+
+def _poll_ended(pid: int, seconds: float) -> bool:
+    deadline = time.monotonic() + seconds
+    while not _waitid_ended(pid):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.02)
+    return True
+
+
+def ended(proc: subprocess.Popen, seconds: float) -> bool:
+    if hasattr(select, "kqueue"):
+        return _kqueue_ended(proc.pid, seconds)
+    return _poll_ended(proc.pid, seconds)
+
+
+def _reap(proc: subprocess.Popen) -> int | None:
+    try:
+        return proc.wait(timeout=REAP_GRACE)
     except subprocess.TimeoutExpired:
-        code = None
-    cleanup = runner.teardown(proc, ex.token)
-    proc.wait()
-    return code, cleanup["status"] != "failed"
+        return None
+
+
+def _wait(proc: subprocess.Popen, ex: Exec, marks: tuple[str, str]) -> tuple[int | None, bool]:
+    done = ended(proc, ex.timeout)
+    cleanup = runner.teardown(proc, marks)
+    code = _reap(proc)
+    return (code if done else None), cleanup["status"] != "failed" and code is not None
+
+
+def run_marks(folder: Path) -> tuple[str, str]:
+    real = os.path.realpath(folder)
+    marks = (os.path.join(real, RUN_MARKS[0]), os.path.join(real, RUN_MARKS[1]))
+    for mark in marks:
+        os.close(os.open(mark, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
+    return marks
 
 
 def _tail(path: Path) -> str:
@@ -677,21 +989,29 @@ def _marks(log: Path, code: int | None, clean: bool, tail: str) -> str:
     return "\n".join([tail[-TAIL // 2:] if marks else tail, *marks])
 
 
-def _start(ex: Exec, argv: list[str], tmp: str, out) -> subprocess.Popen:
-    return subprocess.Popen(ex.wrap(argv, tmp), cwd=ex.cwd, env=ex.env(tmp), stdin=subprocess.DEVNULL, stdout=out,
+def _start(ex: Exec, argv: list[str], tmp: str, out, marks: tuple[str, str]) -> subprocess.Popen:
+    return subprocess.Popen(ex.wrap(argv, tmp, marks), cwd=ex.cwd, env=ex.env(tmp), stdin=subprocess.DEVNULL, stdout=out,
                             stderr=subprocess.STDOUT, start_new_session=True, close_fds=True, preexec_fn=_cap_output)
 
 
-def _launch(ex: Exec, argv: list[str], tmp: str, log: Path) -> tuple[str, int | None, str]:
-    ex.prepare(tmp)
+def _started(ex: Exec, argv: list[str], tmp: str, log: Path) -> tuple[int | None, bool] | str:
+    marks = run_marks(log.parent)
     with open(log, "wb") as out:
         try:
-            proc = _start(ex, argv, tmp, out)
+            proc = _start(ex, argv, tmp, out, marks)
         except OSError as e:
-            return FAIL, 127, f"{type(e).__name__}: {e}"
-        code, clean = _wait(proc, ex)
+            return f"{type(e).__name__}: {e}"
+        return _wait(proc, ex, marks)
+
+
+def _launch(ex: Exec, argv: list[str], tmp: str, log: Path) -> tuple[str, int | None, str]:
+    ex.granted = toolchain_roots(ex.t)
+    ex.prepare(tmp)
+    ended = _started(ex, argv, tmp, log)
+    if isinstance(ended, str):
+        return FAIL, 127, ended
     tail = _tail(log)
-    return _status(code, clean, tail), code, _marks(log, code, clean, tail)
+    return _status(*ended, tail), ended[0], _marks(log, *ended, tail)
 
 
 def run_record(argv: list[str], outcome: tuple[str, int | None, str], kind: str | None, standin_on: bool) -> dict:
@@ -701,7 +1021,7 @@ def run_record(argv: list[str], outcome: tuple[str, int | None, str], kind: str 
 
 def _refusal(t: Task, unit: Unit, argv: list[str]) -> str | None:
     clean = [unit.tree.root, unit.scaffold.root]
-    return refused_argv(t, argv, unit.tree.root) or refused_program(argv, unit.tree.root, clean)
+    return refused_argv(t, argv, unit.tree.root) or refused_program(argv, unit.tree.root, clean, toolchain_roots(t))
 
 
 def refused_runs(t: Task, unit: Unit, kind: str | None) -> list[dict]:
@@ -709,26 +1029,67 @@ def refused_runs(t: Task, unit: Unit, kind: str | None) -> list[dict]:
     return [run_record(argv, ("refused", None, why), kind, False) for argv, why in found if why]
 
 
-def run_sandboxed(ex: Exec, argv: list[str]) -> dict:
+class Reported(NamedTuple):
+    found: dict[str, str]
+    lines: int
+    problems: list[str]
+
+
+def _result_of(raw: str) -> tuple[str, str] | None:
+    try:
+        doc = json.loads(raw)
+    except (ValueError, RecursionError):
+        return None
+    shaped = isinstance(doc, dict) and set(doc) == {"id", "result"} and isinstance(doc["id"], str)
+    return (doc["id"], doc["result"]) if shaped and doc["result"] in RESULT_VALUES else None
+
+
+def _merge(found: dict[str, str], problems: list[str], item: str, result: str) -> None:
+    if found.setdefault(item, result) != result:
+        problems.append(f"the result lines give 2 results for {item[:64]}")
+
+
+def parse_results(body: bytes) -> Reported:
+    found: dict[str, str] = {}
+    problems: list[str] = []
+    rows = [r for r in body.decode("utf-8", "replace").splitlines() if r.strip()]
+    for n, raw in enumerate(rows, 1):
+        pair = _result_of(raw)
+        if pair is None:
+            problems.append(f"result line {n} is not a JSON object with only an id and a result pass or fail")
+        else:
+            _merge(found, problems, *pair)
+    return Reported(found, len(rows), problems)
+
+
+def read_results(tmp: str) -> Reported:
+    try:
+        body = runner.read_under(Path(tmp, RESULTS_DIR), RESULTS_FILE, RESULTS_LIMIT)
+    except (TaskError, OSError) as e:
+        return Reported({}, 0, [f"the result file of {RESULTS_ENV} cannot be read: {e}"])
+    return parse_results(body)
+
+
+def run_sandboxed(ex: Exec, argv: list[str]) -> tuple[dict, Reported]:
     tmp = os.path.realpath(tempfile.mkdtemp(prefix="recreate-verify-"))
     logs = Path(tempfile.mkdtemp(prefix="recreate-verify-log-"))
     try:
         outcome = _launch(ex, argv, tmp, logs / "output.log")
+        reported = read_results(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
         shutil.rmtree(logs, ignore_errors=True)
-    return run_record(argv, outcome, ex.kind, ex.bundle is not None)
+    return run_record(argv, outcome, ex.kind, ex.bundle is not None), reported
 
 
 def is_web(spec: dict | None) -> bool:
-    seams = (spec or {}).get("test_seams") or []
-    return any(isinstance(s, dict) and s.get("kind") in WEB_SEAMS and s.get("replay") != NO_REPLAY for s in seams)
+    return app_roles.replayed(spec)
 
 
 def load_standin(t: Task) -> dict | None:
     try:
-        data = json.loads(authority.check(t, t.k / standin.BUNDLE_REL))
-    except (TaskError, ValueError):
+        data = authority.trusted(t, t.k / standin.BUNDLE_REL).doc
+    except TaskError:
         return None
     return data if isinstance(data, dict) and not standin.schema_errors(data) else None
 
@@ -763,20 +1124,20 @@ def _no_folder(unit: Unit, need: tuple[bool, dict | None]) -> bool:
     return not unit.tree.real
 
 
-def _no_standin(unit: Unit, need: tuple[bool, dict | None]) -> bool:
+def _no_standin(need: tuple[bool, dict | None]) -> bool:
     return need[0] and need[1] is None
 
 
 BLOCKERS = (
-    (_no_review, "no valid reviewer report names a test command"),
-    (_no_command, "the reviewer report records no test command"),
-    (_no_folder, "K/units/<unit>/out/ is missing or is not a real folder"),
-    (_no_standin, "the web unit needs a valid K/standin/bundle.json"),
+    (_no_review, "no valid reviewer report names a test command", True),
+    (_no_command, "the reviewer report records no test command", True),
+    (_no_folder, "K/units/<unit>/out/ is missing or is not a real folder", False),
 )
+NO_BUNDLE = "the web unit needs a published K/standin/bundle.json; nothing ran"
 
 
-def _execution_blocker(unit: Unit, need: tuple[bool, dict | None]) -> str | None:
-    return next((message for rule, message in BLOCKERS if rule(unit, need)), None)
+def _execution_blocker(unit: Unit, need: tuple[bool, dict | None]) -> tuple[str, bool] | None:
+    return next(((message, waits) for rule, message, waits in BLOCKERS if rule(unit, need)), None)
 
 
 def _unverified(check: Check, note: str) -> Check:
@@ -797,20 +1158,65 @@ def _no_sandbox(kind: str | None, check: Check) -> Check | None:
     return _unverified(check, runner.REFUSAL) if kind is None else None
 
 
+def _no_bundle(need: tuple[bool, dict | None], check: Check) -> Check | None:
+    return _unverified(check, NO_BUNDLE) if _no_standin(need) else None
+
+
 def _stop_early(t: Task, unit: Unit, kind: str | None, need: tuple[bool, dict | None]) -> Check | None:
     check = Check(EXECUTION, runs=[])
     blocker = _execution_blocker(unit, need)
     if blocker:
-        check.fail(blocker)
+        check.fail(blocker[0], waits=blocker[1])
         return check
-    return _refused(t, unit, kind, check) or _no_sandbox(kind, check)
+    return _refused(t, unit, kind, check) or _no_bundle(need, check) or _no_sandbox(kind, check)
+
+
+def required_ids(unit: Unit) -> list[str]:
+    if unit.unit_id == SCAFFOLD:
+        return [SCAFFOLD]
+    spec = unit.spec or {}
+    return _ids(spec.get("behaviors"), "behavior_id") + _ids(spec.get("scenarios"), "scenario_id")
+
+
+def _result_gaps(found: dict[str, str], required: list[str], lines: int) -> list[str]:
+    if not lines:
+        return [f"the test commands wrote no result line to the file of {RESULTS_ENV}"]
+    unknown = sorted(set(found) - set(required))
+    out = [f"the result lines name {len(unknown)} unknown id(s): {', '.join(i[:64] for i in unknown[:10])}"
+           ] if unknown else []
+    out += [f"no result line for {i}" for i in required if i not in found]
+    return out + [f"the result line of {i} is fail" for i in required if found.get(i) == "fail"]
+
+
+def _merged(reports: list[Reported]) -> tuple[dict[str, str], list[str]]:
+    found: dict[str, str] = {}
+    problems = [p for r in reports for p in r.problems]
+    for report in reports:
+        for item, result in report.found.items():
+            _merge(found, problems, item, result)
+    return found, problems
+
+
+def _result_counts(found: dict[str, str], required: list[str], lines: int) -> dict[str, int]:
+    return {"result_lines": lines, "required": len(set(required)),
+            "passed": len({i for i in required if found.get(i) == "pass"})}
+
+
+def check_results(check: Check, required: list[str], reports: list[Reported]) -> None:
+    found, problems = _merged(reports)
+    lines = sum(r.lines for r in reports)
+    check.counts = _result_counts(found, required, lines)
+    for problem in problems + _result_gaps(found, required, lines):
+        check.fail(problem)
 
 
 def _run_all(ex: Exec, unit: Unit) -> Check:
-    check = Check(EXECUTION, runs=[run_sandboxed(ex, list(argv)) for argv in _argvs(unit.review)])
+    done = [run_sandboxed(ex, list(argv)) for argv in _argvs(unit.review)]
+    check = Check(EXECUTION, runs=[run for run, _ in done])
     for run in check.runs:
         if run["status"] != PASS:
             check.fail(f"the test command {' '.join(run['argv'])[:120]} ends {run['status']}")
+    check_results(check, required_ids(unit), [reported for _, reported in done])
     return check
 
 
@@ -844,8 +1250,10 @@ def execution_after(run: Run, unit: Unit, checks: list[Check], need: tuple[bool,
 
 
 def _replay_row(result: dict) -> dict:
+    gaps = result.get("gaps") or []
     return {"scenario_id": result["scenario_id"], "status": result["status"],
-            "missing": result["missing"][:MISSING_SHOWN], "excluded": result["excluded"]}
+            "missing": result["missing"][:MISSING_SHOWN], "missing_count": len(result["missing"]),
+            "excluded": result["excluded"], "gaps": [g for g in gaps if isinstance(g, str)][:MISSING_SHOWN]}
 
 
 def _passed_last(row: dict) -> bool:
@@ -853,8 +1261,11 @@ def _passed_last(row: dict) -> bool:
 
 
 def _gaps(row: dict) -> str:
-    parts = [f"the replay has no check for step {', '.join(map(str, row['missing']))}"] if row["missing"] else []
-    parts += [f"the bundle excludes {row['excluded']} recorded exchange(s)"] if row["excluded"] else []
+    missing = ", ".join(map(str, row["missing"]))
+    more = row["missing_count"] - len(row["missing"])
+    parts = [f"the replay has no check for step {missing}" + (f" and {more} more" if more else "")
+             ] if row["missing_count"] else []
+    parts += [f"the evidence has the gap {', '.join(row['gaps'])}"] if row["gaps"] else []
     return "; ".join(parts) or "the replay checks no step of the scenario"
 
 
@@ -864,33 +1275,48 @@ def _replay_note(row: dict) -> str:
     return f"{row['scenario_id']} is incomplete: {_gaps(row)}"
 
 
+def _replay_counts(rows: list[dict]) -> dict[str, int]:
+    counts = {state_: sum(1 for r in rows if r["status"] == state_) for state_ in REPLAY_STATES}
+    return {**counts, "listed": min(len(rows), SCENARIOS_SHOWN)}
+
+
+def _overflow(rows: list[dict]) -> list[str]:
+    if len(rows) <= SCENARIOS_SHOWN:
+        return []
+    return [f"the record lists {SCENARIOS_SHOWN} of {len(rows)} scenarios; counts holds the totals"]
+
+
 def replay_check(results: list[dict]) -> Check:
     rows = sorted((_replay_row(r) for r in results), key=_passed_last)
-    counts = {state_: sum(1 for r in rows if r["status"] == state_) for state_ in REPLAY_STATES}
-    check = Check(REPLAY, counts=counts, scenarios=rows[:SCENARIOS_SHOWN])
+    check = Check(REPLAY, counts=_replay_counts(rows), scenarios=rows[:SCENARIOS_SHOWN], notes=_overflow(rows))
     for row in (r for r in rows if r["status"] != "passed"):
         _unverified(check, _replay_note(row))
     return check
 
 
-def _replay_refusal(bundle: dict | None) -> str | None:
+def unit_scenarios(bundle: dict, unit_id: str) -> list[dict]:
+    return [s for s in bundle["scenarios"] if unit_id in (s.get("units") or [])]
+
+
+def _replay_refusal(bundle: dict | None, scenarios: list[dict], unit_id: str) -> str | None:
     if bundle is None:
         return "the web unit needs a valid K/standin/bundle.json"
-    return None if bundle["scenarios"] else "the stand-in bundle has no scenario to replay"
+    return None if scenarios else f"no scenario of the stand-in bundle names unit {unit_id}"
 
 
-def check_replay(bundle: dict | None) -> Check:
-    refusal = _replay_refusal(bundle)
+def check_replay(bundle: dict | None, unit_id: str) -> Check:
+    scenarios = unit_scenarios(bundle, unit_id) if bundle else []
+    refusal = _replay_refusal(bundle, scenarios, unit_id)
     if refusal:
         return _unverified(Check(REPLAY, scenarios=[]), refusal)
     try:
-        return replay_check(cmd_standin.replay_all(bundle, bundle["scenarios"]))
+        return replay_check(cmd_standin.replay_all(bundle, scenarios))
     except REPLAY_ERRORS as e:
         return _unverified(Check(REPLAY, scenarios=[]), f"the replay stopped: {type(e).__name__}: {e}")
 
 
-def replay_checks(need: tuple[bool, dict | None]) -> list[Check]:
-    return [check_replay(need[1])] if need[0] else []
+def replay_checks(unit: Unit, need: tuple[bool, dict | None]) -> list[Check]:
+    return [check_replay(need[1], unit.unit_id)] if need[0] else []
 
 
 def _blocking(finding: dict) -> bool:
@@ -949,26 +1375,25 @@ def _coverage(check: Check, refs: References) -> None:
     check.notes.extend(refs.notes())
 
 
+def _empty(check: Check, unit: Unit) -> None:
+    if not (unit.tree.files or unit.tree.problems):
+        check.fail(f"K/{unit.tree.prefix} holds no file to check")
+
+
 def check_copied(unit: Unit, refs: References) -> Check:
     check = Check(COPIED, counts={})
+    _empty(check, unit)
     _unreadable(check, unit)
     _copies(check, unit, refs)
     _coverage(check, refs)
     return check
 
 
-def _unit_incidents(t: Task, unit: str) -> bool:
-    folder = t.c / "units" / unit / "incidents"
-    if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
-        return True
-    return folder.is_dir() and any(folder.iterdir())
-
-
 def check_domain(t: Task, unit: str) -> Check:
     check = Check(DOMAIN)
-    if _unit_incidents(t, unit):
-        check.fail(f"unit {unit} has an unresolved domain incident in C/units/{unit}/incidents/", fixable=False)
-    if cmd_status.halted(t):
+    if app_domain.unit_incident(t, unit):
+        check.fail(f"unit {unit} has an unresolved domain incident", fixable=False)
+    if app_domain.halted(t):
         check.fail("the task has an unresolved task-level domain incident", fixable=False)
     return check
 
@@ -997,12 +1422,9 @@ def _node_deps(node) -> tuple[str, list[str]] | None:
 
 def _graph_doc(t: Task) -> dict:
     try:
-        doc = json.loads(authority.check(t, t.c / "graph.json"))
-    except (TaskError, ValueError) as e:
+        return authority.trusted(t, t.c / "graph.json").doc
+    except TaskError as e:
         raise TaskError(f"no trusted C/graph.json ({e}); run recreate graph first") from e
-    if not isinstance(doc, dict):
-        raise TaskError("C/graph.json is not a JSON object; run recreate graph first")
-    return doc
 
 
 def _stale_graph(t: Task, doc: dict) -> bool:
@@ -1058,9 +1480,17 @@ def _terminal(checks: list[Check], rounds: Rounds) -> Verdict | None:
 
 
 def _retry(checks: list[Check], rounds: Rounds) -> Verdict | None:
-    if not any(c.status == FAIL for c in checks):
+    failing = [c for c in checks if c.status == FAIL]
+    if not failing:
         return None
+    if not any(c.actionable for c in failing):
+        return _prerequisite(rounds)
     return _same_round(rounds) if rounds.same else _next_round(rounds)
+
+
+def _prerequisite(rounds: Rounds) -> Verdict:
+    return NEEDS_FIX, rounds.done, ["no fix iteration is spent: GATE 2 waits for a reviewer report of the current "
+                                    "inputs"]
 
 
 def _same_round(rounds: Rounds) -> Verdict:
@@ -1093,9 +1523,13 @@ def reasons_of(checks: list[Check], extra: list[str]) -> list[str]:
     return [line(r) for r in extra + found][:NOTES_SHOWN]
 
 
+def tree_rows(tree: Tree) -> list[dict]:
+    return [{"path": p, "sha256": d, "mode": tree.mode(p)} for p, d in sorted(tree.digests().items())]
+
+
 def file_rows(unit: Unit) -> list[dict]:
-    digests = {**unit.tree.digests(), **unit.scaffold.digests()}
-    return [{"path": p, "sha256": d} for p, d in sorted(digests.items())]
+    rows = {row["path"]: row for tree in (unit.scaffold, unit.tree) for row in tree_rows(tree)}
+    return [rows[p] for p in sorted(rows)]
 
 
 def record(t: Task, unit: Unit, verdict: Verdict, checks: list[Check], blocked_by: list[str] | None = None) -> dict:
@@ -1136,9 +1570,17 @@ class Run:
     graph: Graph
     refs: References
     timeout: float
+    contract: str | None = None
+    layer: dict[str, list[str]] = field(default_factory=dict)
     kind: str | None = None
     probed: bool = False
     results: dict[str, dict] = field(default_factory=dict)
+
+    def depth(self, unit: str) -> tuple[int, int]:
+        return len(self.graph.ancestors(unit)), self.build.index(unit)
+
+    def upstream_of(self, unit: str) -> list[str]:
+        return sorted(self.graph.ancestors(unit) - {SCAFFOLD})
 
     def sandbox_kind(self) -> str | None:
         if not self.probed:
@@ -1167,12 +1609,13 @@ def load_unit(t: Task, unit: str) -> Unit:
 
 def evaluate(run: Run, unit: Unit, items: dict[str, dict]) -> list[Check]:
     checks = [unit_handoff(run.t, unit, items), check_domain(run.t, unit.unit_id)]
+    unit.contract = run.contract
     checks.append(check_coverage(run.t, unit))
     checks.append(check_security(unit))
     checks.append(check_copied(unit, run.refs))
     need = standin_need(run.t, unit)
     checks.append(execution_after(run, unit, checks, need))
-    return checks + replay_checks(need)
+    return checks + replay_checks(unit, need)
 
 
 def done_of(prior: dict | None) -> int:
@@ -1206,12 +1649,28 @@ def scaffold_ready(run: Run, unit: Unit) -> bool:
     return _scaffold_digests(run.record_of(SCAFFOLD)) == unit.scaffold.digests()
 
 
-def _shape(unit: Unit) -> tuple:
-    return unit.tree.digests(), unit.scaffold.digests(), unit.tree.problems, unit.scaffold.problems
+def _pinned(run: Run, dep: str) -> Tree | None:
+    tree = read_tree(run.t.k, f"units/{dep}/out")
+    doc = run.record_of(dep)
+    if not doc or tree.problems or not tree.real or not app_roles.current_pass(run.t, dep, run.layer):
+        return None
+    kept = [row for row in doc["files"] if row["path"].startswith(tree.prefix)]
+    return tree if kept == tree_rows(tree) else None
+
+
+def pin_upstream(run: Run, unit: Unit) -> list[str]:
+    pinned = {dep: _pinned(run, dep) for dep in run.upstream_of(unit.unit_id)}
+    unit.upstream = [tree for tree in pinned.values() if tree]
+    return [dep for dep, tree in pinned.items() if tree is None]
+
+
+def _shape(trees: list[Tree]) -> dict:
+    return {tree.prefix: (tree.digests(), tree.problems, sorted(tree.executable)) for tree in trees}
 
 
 def check_stable(t: Task, unit: Unit, checks: list[Check]) -> None:
-    if _shape(load_unit(t, unit.unit_id)) != _shape(unit):
+    before = _shape(unit.trees())
+    if _shape([read_tree(t.k, prefix.rstrip("/")) for prefix in before]) != before:
         copied = next(c for c in checks if c.name == COPIED)
         copied.fail("the clean files changed while GATE 2 checked them")
 
@@ -1223,13 +1682,21 @@ def verify_unit(run: Run, unit_id: str, items: dict[str, dict]) -> dict:
     return _open_unit(run, load_unit(run.t, unit_id), items, prior)
 
 
-def _open_unit(run: Run, unit: Unit, items: dict[str, dict], prior: dict | None) -> dict:
+def _stopped_upstream(run: Run, unit: Unit, prior: dict | None) -> dict | None:
     upstream = run.failed_upstream(unit.unit_id)
-    if upstream:
-        return _blocked(run, unit, upstream, prior)
+    return _blocked(run, unit, upstream, prior) if upstream else None
+
+
+def _waits(run: Run, unit: Unit, prior: dict | None) -> dict | None:
     if not scaffold_ready(run, unit):
         return unsaved_row(unit.unit_id, WAITING, done_of(prior), WAIT_REASON)
-    return _checked(run, unit, items, prior)
+    waiting = pin_upstream(run, unit)
+    return unsaved_row(unit.unit_id, WAITING, done_of(prior), UPSTREAM_REASON.format(", ".join(waiting))) \
+        if waiting else None
+
+
+def _open_unit(run: Run, unit: Unit, items: dict[str, dict], prior: dict | None) -> dict:
+    return _stopped_upstream(run, unit, prior) or _waits(run, unit, prior) or _checked(run, unit, items, prior)
 
 
 def _checked(run: Run, unit: Unit, items: dict[str, dict], prior: dict | None) -> dict:
@@ -1256,24 +1723,29 @@ def _verified(run: Run, unit_id: str, items: dict[str, dict]) -> dict:
         return unsaved_row(unit_id, ERROR, 0, f"GATE 2 stopped on this unit and wrote no record: {e}")
 
 
+def _propagate_unit(run: Run, unit_id: str) -> None:
+    upstream = run.failed_upstream(unit_id)
+    if not upstream or run.status(unit_id) in (FAILED, BLOCKED):
+        return
+    doc = _blocked(run, load_unit(run.t, unit_id), upstream, read_record(run.t, unit_id))
+    save(run.t, doc)
+    write_fixes(run.t, unit_id, BLOCKED, [])
+    run.results[unit_id] = doc
+
+
 def propagate(run: Run) -> None:
     for unit_id in run.build:
-        upstream = run.failed_upstream(unit_id)
-        if upstream and run.status(unit_id) not in (FAILED, BLOCKED):
-            doc = _blocked(run, load_unit(run.t, unit_id), upstream, read_record(run.t, unit_id))
-            write_fixes(run.t, unit_id, BLOCKED, [])
-            run.results[unit_id] = doc
-            save(run.t, doc)
+        try:
+            _propagate_unit(run, unit_id)
+        except UNIT_ERRORS as e:
+            run.results[unit_id] = unsaved_row(unit_id, ERROR, 0, f"GATE 2 could not block this unit: {e}")
 
 
-@contextmanager
-def task_lock(t: Task):
-    fd = os.open(t.c, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
-    finally:
-        os.close(fd)
+def contract_digest(t: Task, units: list[str]) -> str | None:
+    if app_roles.contract_state(t, units) != "recorded":
+        return None
+    doc = app_roles.trusted_doc(t, t.k / "contract-record.json")
+    return doc.get("sha256") if isinstance(doc, dict) else None
 
 
 def scaffold_written(t: Task) -> bool:
@@ -1297,9 +1769,11 @@ def choose(build: list[str], ready: set[str], asked: list[str] | None) -> list[s
 
 
 def verify(t: Task, asked: list[str] | None, limits: copied_text.Limits, timeout: float) -> dict[str, dict]:
-    build = [SCAFFOLD, *app_roles.build_units(t, gate1.require_gate1_approved(t))]
-    with task_lock(t):
-        run = Run(t, build, read_graph(t), References(t, limits), timeout)
+    with state.transition(t):
+        decision = gate1.require_gate1_approved(t)
+        build = [SCAFFOLD, *app_roles.build_units(t, decision)]
+        run = Run(t, build, read_graph(t), References(t, limits), timeout, contract_digest(t, build[1:]),
+                  app_roles.plan(t, decision)["deps"])
         run.refs.index()
         verify_chosen(run, asked)
         propagate(run)
@@ -1308,7 +1782,7 @@ def verify(t: Task, asked: list[str] | None, limits: copied_text.Limits, timeout
 
 def verify_chosen(run: Run, asked: list[str] | None) -> None:
     items = package_items(run.t)
-    for unit_id in choose(run.build, ready_units(run.t, items), asked):
+    for unit_id in sorted(choose(run.build, ready_units(run.t, items), asked), key=run.depth):
         run.results[unit_id] = _verified(run, unit_id, items)
 
 

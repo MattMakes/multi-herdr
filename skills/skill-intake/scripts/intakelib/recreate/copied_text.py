@@ -16,6 +16,8 @@ DATA_RUN = "data-run"
 
 CODE_SHINGLE = 8
 PROSE_SHINGLE = 4
+KEY_BUDGET = 3_000_000
+KEYS_PER_BYTE = 0.5
 
 EXTENSIONS = {
     "javascript": ".js .mjs .cjs .jsx",
@@ -360,11 +362,23 @@ def _is_break(pair: tuple) -> bool:
     return pair[0] is None
 
 
-SIGN_AFTER = frozenset({",", ";", ":", "=", "(", "[", "{", "=>"})
+VALUE_ENDS = frozenset({")", "]", "}"})
+SIGN_WORDS = frozenset({"return", "yield", "case", "throw", "await", "in", "of", "else", "then", "do", "when",
+                        "and", "or", "not", "echo", "print"})
+
+
+def _sign_context(before: Token | None) -> bool:
+    if before is None:
+        return True
+    if before.kind == "op":
+        return before.text not in VALUE_ENDS
+    return before.kind == "id" and before.text in SIGN_WORDS
 
 
 def _unary(out: list[Token], tok: Token) -> bool:
-    return tok.kind == "num" and bool(out) and out[-1].text == "-" and (len(out) < 2 or out[-2].text in SIGN_AFTER)
+    if tok.kind != "num" or not out or out[-1].text != "-":
+        return False
+    return _sign_context(out[-2] if len(out) > 1 else None)
 
 
 def signed(toks: list[Token]) -> list[Token]:
@@ -500,7 +514,18 @@ class Index:
         self.lines = WindowIndex(limits.line_run)
         self.data = WindowIndex(limits.data_run)
         for name, text in references:
-            self._add(Doc(name, text))
+            self.add(name, text)
+
+    def keys(self) -> int:
+        tables = [*(g.postings for g in self.ngrams.values()), *(s.index.postings for s in self.similar.values()),
+                  self.lines.postings, self.data.postings]
+        return sum(len(table) for table in tables)
+
+    def add(self, name: str, text: str) -> bool:
+        if self.keys() + len(text) * KEYS_PER_BYTE > KEY_BUDGET:
+            return False
+        self._add(Doc(name, text))
+        return True
 
     def _add(self, doc: Doc) -> None:
         self.ngrams["prose"].add(doc)

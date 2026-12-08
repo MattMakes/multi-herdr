@@ -26,6 +26,7 @@ NO_SANDBOX = {"APP_RECREATE_NO_SANDBOX": "1"}
 LEDGER, PRICING, CHECKOUT = "u-2ed900000003", "u-4a1c00000005", "u-0c4e00000001"
 RECEIPTS, ORDERS = "u-5ec100000006", "u-3fee00000004"
 LATER, NEVER = "u-1c5e00000002", "u-6bea00000007"
+SCAFFOLD = "scaffold"
 OUTSIDE_NAMES = {LEDGER: "ledger-balance", PRICING: "price-rules", CHECKOUT: "checkout-flow",
                  RECEIPTS: "receipt-mail", ORDERS: "order-feed", LATER: "csv-export", NEVER: "usage-beacon"}
 DEPENDS = {LEDGER: [], PRICING: [], CHECKOUT: [PRICING], RECEIPTS: [CHECKOUT], ORDERS: [], LATER: [LEDGER],
@@ -37,7 +38,7 @@ BUILD = sorted(u for u, d in DECISIONS.items() if d == "build")
 UNKNOWN_NOTE = "The retry schedule of the payment step is not observed."
 HANDOFF_NOTE = "No run reached the refund screen."
 UNBOUND_REVIEW = ("review.json is not the report of the last done reviewer of this unit, "
-                  "or the clean files changed after that review")
+                  "or the clean files, the handed-off spec or the recorded contract changed after that review")
 
 RATES_JS = """export const quarterlyTariffMatrix = [
   [1101, 2203, 3307, 4409, 5501, 6607],
@@ -96,6 +97,19 @@ from {pkg}.core import balance
 class CoreTest(unittest.TestCase):
     def test_sums_by_owner(self):
         self.assertEqual(balance([("a", 2), ("b", 5), ("a", 3)]), {{"a": 5, "b": 5}})
+"""
+RESULTS_TEST = """import json
+import os
+import unittest
+
+
+class ResultsTest(unittest.TestCase):
+    def test_reports_each_item(self):
+        path = os.environ.get("RECREATE_RESULTS")
+        if path:
+            with open(path, "a", encoding="utf-8") as f:
+                for item in {items!r}:
+                    f.write(json.dumps({{"id": item, "result": "pass"}}) + "\\n")
 """
 FEED_MODULE = """import json
 import urllib.request
@@ -156,11 +170,37 @@ CLEAN_PRICING = """def price(lines, surcharge):
     total = sum(rate * count for rate, count in lines)
     return max(round(total * surcharge), 0)
 """
+UPSTREAM_TEST = """import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", {upstream!r}, "out"))
+
+from {pkg}.core import balance
+
+
+class UpstreamTest(unittest.TestCase):
+    def test_uses_the_upstream_unit(self):
+        self.assertEqual(balance([("a", 1)]), {{"a": 1}})
+"""
+RUN_SCRIPT = """#!/bin/sh
+for id in b1 b2 s1; do
+  printf '{"id": "%s", "result": "pass"}\\n' "$id" >> "$RECREATE_RESULTS"
+done
+echo "ran 3 checks"
+"""
+ESCAPE = ("import json, os, subprocess; p = subprocess.Popen(['sleep', '300'], start_new_session=True); "
+          "print('child', p.pid, flush=True); r = os.environ.get('RECREATE_RESULTS'); "
+          "r and open(r, 'a').write(''.join(json.dumps({'id': i, 'result': 'pass'}) + chr(10) "
+          "for i in ('b1', 'b2', 's1')))")
+INCIDENT = {"incident_id": "inc-0badf00d", "detected": "2026-12-07T10:00:00+00:00", "artifact": "role writer",
+            "checks": ["domain-snapshot"], "action": "escalated-to-user", "notes": "1 write outside the set"}
 FEED_BODY = "{\"rows\": [{\"id\": 1}, {\"id\": 2}]}"
 FEED_STEP = {"origin": "origin-1", "method": "GET", "target": "/api/feed", "mime": None, "body": None,
              "expect": {"status": 200, "mime": "application/json", "body": FEED_BODY}}
-FEED_CHECK = {"index": 1, "action": "assert", "check": {"step": 0, "status": 200}}
-NAVIGATE_GAP = {"index": 0, "action": "navigate", "check": None}
+FEED_CHECK = {"index": 1, "action": "assert", "state": "checked", "reason": None, "check": {"step": 0, "status": 200}}
+MISSING_STEP = {"index": 0, "action": "assert", "state": "missing", "reason": "not-recorded", "check": None}
+NO_LOSS = {"dropped": 0, "lost": 0, "failures": 0}
 BUNDLE = {
     "format": "standin-bundle/1",
     "created": "2026-12-07T10:00:00+00:00",
@@ -172,14 +212,11 @@ BUNDLE = {
     "coverage": {"endpoints": [{"endpoint_id": "e1", "origin": "origin-1", "method": "GET", "template": "/api/feed",
                                 "mode": "static-replay", "transactions": 2, "reason": None}],
                  "exclusions": [], "counts": {"stateful": 0, "static-replay": 1, "unmodeled": 0}},
-    "scenarios": [{"scenario_id": "scenario-1", "units": [ORDERS], "capture": {"dropped": 0, "lost": 0, "failures": 0},
-                   "steps": [FEED_STEP],
-                   "checks": [{**FEED_CHECK, "index": 0, "state": "checked", "reason": None}]}],
+    "scenarios": [{"scenario_id": "scenario-1", "units": [ORDERS], "capture": NO_LOSS, "steps": [FEED_STEP],
+                   "checks": [{**FEED_CHECK, "index": 0}]}],
 }
-GAP_SCENARIO = {"scenario_id": "scenario-2", "units": [ORDERS], "capture": {"dropped": 0, "lost": 0, "failures": 0},
-                "steps": [FEED_STEP],
-                "checks": [{**NAVIGATE_GAP, "state": "missing", "reason": "step-not-passed"},
-                           {**FEED_CHECK, "state": "checked", "reason": None}]}
+GAP_SCENARIO = {"scenario_id": "scenario-2", "units": [ORDERS], "capture": NO_LOSS, "steps": [FEED_STEP],
+                "checks": [MISSING_STEP, FEED_CHECK]}
 SPEC = {
     "spec_id": "",
     "unit": {},
@@ -235,6 +272,7 @@ class Gate2Case(RecreateTestCase):
             self.write_draft(unit)
         r = self.cli("handoff", "--task", self.c, *[self.d / "drafts" / u / "spec.json" for u in BUILD])
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.bind_contract()
         for unit in BUILD:
             self.write_clean_unit(unit)
             self.write_review(unit)
@@ -243,21 +281,30 @@ class Gate2Case(RecreateTestCase):
     def write_outside_side(self) -> None:
         for rel, text in SOURCE_FILES.items():
             write(self.c / "quarantine" / "src" / rel, text)
-        write(self.c / "runs" / "cap-1" / "scripts" / (hashlib.sha256(CAPTURED_JS.encode()).hexdigest() + ".js"),
-              CAPTURED_JS)
-        every = "\n".join(SOURCE_FILES.values()) + CAPTURED_JS
-        inventory = {"task_id": self.task.id,
-                     "files": [{"path": rel, "role": "source"} for rel in SOURCE_FILES],
-                     "source": {"kind": "git", "input": "https://example.invalid/shop.git", "url": None,
-                                "ref": None, "commit": "4f0c2e9d1b7a3c5e8f6d2a1b9c0e7f3a5d8b6c4e",
-                                "archive_sha256": None}}
+        digest = hashlib.sha256(CAPTURED_JS.encode()).hexdigest()
+        write(self.c / "runs" / "cap-1" / "scripts" / f"{digest}.js", CAPTURED_JS)
+        bind(self.c, self.c / "runs" / "cap-1" / "capture.json", {
+            "capture_id": "cap-1", "task_id": self.task.id,
+            "scripts": [{"path": f"runs/cap-1/scripts/{digest}.js", "sha256": digest, "bytes": len(CAPTURED_JS),
+                         "verified": True, "body_redacted": False, "url": "https://example.invalid/feed.js"}]})
+        texts = [*SOURCE_FILES.values(), CAPTURED_JS]
+        every = "\n".join(texts)
+        self.bind_inventory()
         fingerprints = {"shingle_k": index.SHINGLE_K, "sample_mod": index.SAMPLE_MOD,
                         "identifiers": sorted({n for n in index.IDENT_RE.findall(every) if index.is_distinctive(n)}),
-                        "shingles": sorted(index.shingles(every)),
+                        "shingles": sorted(set().union(*(index.shingles(text) for text in texts))),
                         "coverage": {"complete": True, "truncated": False, "fingerprinted": [], "omitted": []}}
-        bind(self.c, self.c / "inventory.json", inventory)
         bind(self.c, self.c / "fingerprints.json", fingerprints)
         bind(self.c, self.c / "asset-manifest.json", {"task_id": self.task.id, "assets": []})
+
+    def bind_inventory(self, source_input: str = "https://example.invalid/shop.git") -> None:
+        src = self.c / "quarantine" / "src"
+        rows = [{"path": p.relative_to(src).as_posix(), "sha256": sha256(p), "role": "source"}
+                for p in sorted(src.rglob("*")) if p.is_file()]
+        bind(self.c, self.c / "inventory.json", {
+            "task_id": self.task.id, "files": rows,
+            "source": {"kind": "git", "input": source_input, "url": None, "ref": None,
+                       "commit": "4f0c2e9d1b7a3c5e8f6d2a1b9c0e7f3a5d8b6c4e", "archive_sha256": None}})
 
     def approve(self) -> None:
         caps = [{"capability_id": OUTSIDE_NAMES[u], "clean_id": u, "depends_on": [OUTSIDE_NAMES[d] for d in DEPENDS[u]],
@@ -266,18 +313,30 @@ class Gate2Case(RecreateTestCase):
                "capabilities": caps}
         listing = bind(self.c, self.c / "capabilities.json", doc)
         state.record_clean_ids(self.task, doc)
-        packet = bind(self.c, self.c / "gate1-packet.json", {"status": "awaiting-operator", "capabilities": caps,
-                                                             "capability_list": {"sha256": sha256(listing)}})
-        operator_decision(self.c, {
-            "proceed": True, "task_id": self.task.id, "decided": "2026-12-07T10:00:00+00:00",
-            "packet_sha256": sha256(packet), "target_language": "python", "target_language_source": "operator",
-            "destination_path": str(self.tmp / "dest"), "dependency_policy": "stdlib-only",
-            "allowed_dependencies": [], "capabilities": {OUTSIDE_NAMES[u]: d for u, d in DECISIONS.items()},
-            "acknowledged_findings": []})
+        self.packet = bind(self.c, self.c / "gate1-packet.json", {"status": "awaiting-operator", "capabilities": caps,
+                                                                  "capability_list": {"sha256": sha256(listing)}})
+        self.write_graph()
+        self.decide()
         manifest = json.loads((self.c / "task.json").read_text(encoding="utf-8"))
         manifest.update(gate1="approved", phase="gate1-approved")
         write(self.c / "task.json", manifest)
-        self.write_graph()
+
+    def decide(self) -> None:
+        operator_decision(self.c, {
+            "proceed": True, "task_id": self.task.id, "decided": "2026-12-07T10:00:00+00:00",
+            "packet_sha256": sha256(self.packet), "graph_sha256": sha256(self.c / "graph.json"),
+            "target_language": "python", "target_language_source": "operator",
+            "destination_path": str(self.tmp / "dest"), "dependency_policy": "stdlib-only",
+            "allowed_dependencies": [], "capabilities": {OUTSIDE_NAMES[u]: d for u, d in DECISIONS.items()},
+            "acknowledged_findings": []})
+
+    def bind_contract(self) -> None:
+        from intakelib.recreate import app_handoff
+
+        contract = write(self.k / "contract.json", {"schema_version": 1, "language": "python"})
+        bind(self.c, self.k / "contract-record.json", {
+            "sha256": sha256(contract), "units": BUILD, "generation": app_handoff.generation(self.task),
+            "recorded": "2026-12-07T10:00:00+00:00"})
 
     def write_graph(self) -> None:
         ids = sorted(DECISIONS)
@@ -311,7 +370,12 @@ class Gate2Case(RecreateTestCase):
     def out(self, unit: str) -> Path:
         return self.k / "units" / unit / "out"
 
+    def write_results_test(self, unit: str, items: list[str] | None = None) -> None:
+        items = items if items is not None else (["b1", "b2", "s1"] if unit == LEDGER else ["b1", "s1"])
+        write(self.out(unit) / "tests" / "test_results.py", RESULTS_TEST.format(items=items))
+
     def write_clean_unit(self, unit: str) -> None:
+        self.write_results_test(unit)
         if unit == ORDERS:
             write(self.out(unit) / "feed" / "__init__.py", "")
             write(self.out(unit) / "feed" / "core.py", FEED_MODULE)
@@ -328,11 +392,17 @@ class Gate2Case(RecreateTestCase):
 
     def review_doc(self, unit: str, argv: list[str] | None = None, items: list[str] | None = None) -> dict:
         items = items if items is not None else (["b1", "b2", "s1"] if unit == LEDGER else ["b1", "s1"])
-        files = sorted(p.relative_to(self.k).as_posix() for p in self.out(unit).rglob("*") if p.is_file())
+        root = self.k / "out" if unit == SCAFFOLD else self.out(unit)
+        files = sorted(p.relative_to(self.k).as_posix() for p in root.rglob("*") if p.is_file())
         return {"role": "reviewer", "unit": unit, "spec_id": f"spec-{unit}", "status": "complete",
                 "changed_files": files, "verification": [{"argv": argv or TEST_ARGV, "exit_code": 0}],
                 "scenarios": [{"id": "s1", "result": "pass"}], "verdict": "pass",
                 "verdicts": [{"item": i, "result": "pass"} for i in items]}
+
+    def write_scaffold(self) -> None:
+        write(self.k / "out" / "tests" / "__init__.py", "")
+        write(self.k / "out" / "tests" / "test_results.py", RESULTS_TEST.format(items=[SCAFFOLD]))
+        self.write_review(SCAFFOLD)
 
     def write_review(self, unit: str, **kwargs) -> None:
         path = write(self.k / "units" / unit / "review.json", self.review_doc(unit, **kwargs))
@@ -343,7 +413,8 @@ class Gate2Case(RecreateTestCase):
         state.private_root(log.parent)
         wid = f"reviewer-{time.time_ns()}@{unit}"
         start = {"kind": "start", "id": wid, "role": "reviewer", "unit": unit,
-                 "status_file": str(self.c / "status" / f"{wid}.json")}
+                 "status_file": str(self.c / "status" / f"{wid}.json"),
+                 "inputs": app_roles.review_inputs(self.task, unit)}
         end = {"kind": "end", "id": wid, "state": "done", "report_sha256": report,
                "tree_sha256": app_roles.clean_tree(self.task, unit)}
         with log.open("a", encoding="utf-8") as f:
@@ -380,7 +451,8 @@ class Gate2Case(RecreateTestCase):
             self.assertNotIn(marker, text)
 
     def assert_files_recorded(self, unit: str) -> None:
-        on_disk = {p.relative_to(self.k).as_posix(): sha256(p) for p in self.out(unit).rglob("*") if p.is_file()}
+        roots = (self.out(unit), self.k / "out")
+        on_disk = {p.relative_to(self.k).as_posix(): sha256(p) for r in roots for p in r.rglob("*") if p.is_file()}
         recorded = {f["path"]: f["sha256"] for f in self.record(unit)["files"]}
         self.assertEqual(recorded, on_disk)
 
@@ -432,11 +504,16 @@ class Gate2Case(RecreateTestCase):
 @unittest.skipUnless(DIRECT, NEEDS_SANDBOX)
 class IsolationTest(Gate2Case):
     def test_failing_unit_stops_alone_and_blocks_its_dependents(self) -> None:
+        self.write_scaffold()
         code, out = self.verify()
+        self.assertEqual(self.record(SCAFFOLD)["status"], PASSED)
         self.assertEqual(code, EXIT_NOT_PASSED, out)
-        web = PASSED if SEATBELT else UNVERIFIED
-        self.assertEqual(self.statuses(), {LEDGER: PASSED, PRICING: NEEDS_FIX, CHECKOUT: PASSED, RECEIPTS: PASSED,
-                                           ORDERS: web})
+        web = PASSED if DIRECT else UNVERIFIED
+        self.assertEqual(self.statuses(), {LEDGER: PASSED, PRICING: NEEDS_FIX, ORDERS: web})
+        rows = {row["unit_id"]: row for row in out["units"]}
+        self.assertEqual(rows[CHECKOUT]["status"], "waiting")
+        self.assertIn(f"waits for upstream unit {PRICING}", rows[CHECKOUT]["reasons"][0])
+        self.assertIn(f"waits for upstream unit {CHECKOUT}, {PRICING}", rows[RECEIPTS]["reasons"][0])
         self.assertEqual(self.record(PRICING)["fix_iterations"], 1)
         self.fail_pricing_out(first=2)
         self.assertEqual(self.statuses(), {LEDGER: PASSED, PRICING: FAILED, CHECKOUT: BLOCKED, RECEIPTS: BLOCKED,
@@ -460,11 +537,14 @@ class IsolationTest(Gate2Case):
         self.assertIsNone(self.fixes(LEDGER))
 
     def test_failing_tests_send_the_unit_back(self) -> None:
-        write(self.out(LEDGER) / "tests" / "test_core.py", SUM_TEST.format(pkg="ledger_balance").replace("5}", "6}"))
+        pkg = LEDGER.replace("-", "_")
+        write(self.out(LEDGER) / "tests" / "test_core.py", SUM_TEST.format(pkg=pkg).replace("5}", "6}"))
         self.write_review(LEDGER)
         self.verify(LEDGER)
         self.assertEqual(self.record(LEDGER)["status"], NEEDS_FIX)
         self.assertEqual(self.check(LEDGER, "sandbox-execution")["status"], "fail")
+        self.assertIn("AssertionError", self.tail(LEDGER))
+        self.assertNotIn("ImportError", self.tail(LEDGER))
 
     def test_sandbox_denies_reads_of_the_outside_source(self) -> None:
         target = self.c / "quarantine" / "src" / "src" / "books" / "ledger.js"
@@ -586,8 +666,10 @@ class WebUnitTest(Gate2Case):
     def test_web_unit_without_a_stand_in_does_not_pass(self) -> None:
         (self.k / "standin" / "bundle.json").unlink()
         self.verify(ORDERS)
-        self.assertEqual(self.record(ORDERS)["status"], NEEDS_FIX)
-        self.assertEqual(self.check(ORDERS, "sandbox-execution")["status"], "fail")
+        self.assertEqual(self.record(ORDERS)["status"], UNVERIFIED)
+        self.assertEqual(self.record(ORDERS)["fix_iterations"], 0)
+        execution = self.check(ORDERS, "sandbox-execution")
+        self.assertEqual((execution["status"], execution["runs"]), ("unverified", []))
 
 
 class ReplayTest(Gate2Case):
@@ -597,7 +679,7 @@ class ReplayTest(Gate2Case):
         check = self.check(ORDERS, "standin-replay")
         self.assertEqual(check["status"], "unverified")
         self.assertEqual(self.replay_rows(ORDERS), [("scenario-2", "incomplete", [0]), ("scenario-1", "passed", [])])
-        self.assertEqual(check["counts"], {"failed": 0, "incomplete": 1, "passed": 1})
+        self.assertEqual(check["counts"], {"failed": 0, "incomplete": 1, "listed": 2, "passed": 1})
         self.assertIn("standin-replay: scenario-2 is incomplete: the replay has no check for step 0",
                       self.record(ORDERS)["reasons"])
 
@@ -606,8 +688,10 @@ class ReplayTest(Gate2Case):
         self.verify(ORDERS, env=NO_SANDBOX)
         row = next(r for r in self.report()["capabilities"] if r.get("clean_id") == ORDERS)
         self.assertEqual(row["replay"], [
-            {"scenario_id": "scenario-2", "status": "incomplete", "missing": [0], "excluded": 0},
-            {"scenario_id": "scenario-1", "status": "passed", "missing": [], "excluded": 0}])
+            {"scenario_id": "scenario-2", "status": "incomplete", "missing": [0], "missing_count": 1, "excluded": 0,
+             "gaps": []},
+            {"scenario_id": "scenario-1", "status": "passed", "missing": [], "missing_count": 0, "excluded": 0,
+             "gaps": []}])
         markdown = (self.c / "report.md").read_text(encoding="utf-8")
         self.assertIn("## Stand-in replay", markdown)
         self.assertIn("- order-feed scenario-2: incomplete, missing steps 0", markdown)
@@ -618,7 +702,56 @@ class ReplayTest(Gate2Case):
         self.verify(ORDERS, env=NO_SANDBOX)
         check = self.check(ORDERS, "standin-replay")
         self.assertEqual((check["status"], check["scenarios"]), ("unverified", []))
-        self.assertIn("the stand-in bundle has no scenario to replay", check["notes"])
+        self.assertIn(f"no scenario of the stand-in bundle names unit {ORDERS}", check["notes"])
+
+    def test_incomplete_scenario_of_another_unit_does_not_stop_this_unit(self) -> None:
+        self.bind_scenarios(BUNDLE["scenarios"][0], {**GAP_SCENARIO, "units": [LEDGER]})
+        self.verify(ORDERS, env=NO_SANDBOX)
+        check = self.check(ORDERS, "standin-replay")
+        self.assertEqual(check["status"], "pass")
+        self.assertEqual(self.replay_rows(ORDERS), [("scenario-1", "passed", [])])
+
+    def test_excluded_browser_and_wall_steps_do_not_stop_the_replay(self) -> None:
+        click = {"index": 0, "action": "click", "state": "excluded", "reason": "browser-action", "check": None}
+        wall = {"index": 2, "action": "assert", "state": "excluded", "reason": "source-body", "check": None}
+        self.bind_scenarios({**BUNDLE["scenarios"][0], "checks": [click, FEED_CHECK, wall]})
+        self.verify(ORDERS, env=NO_SANDBOX)
+        check = self.check(ORDERS, "standin-replay")
+        self.assertEqual(check["status"], "pass", check["notes"])
+        [row] = check["scenarios"]
+        self.assertEqual((row["status"], row["missing"], row["excluded"]), ("passed", [], 2))
+
+    def test_capture_loss_makes_the_scenario_incomplete(self) -> None:
+        self.bind_scenarios({**BUNDLE["scenarios"][0], "capture": {**NO_LOSS, "dropped": 1}})
+        self.verify(ORDERS, env=NO_SANDBOX)
+        check = self.check(ORDERS, "standin-replay")
+        self.assertEqual(check["status"], "unverified")
+        [row] = check["scenarios"]
+        self.assertEqual((row["status"], row["gaps"]), ("incomplete", ["capture-dropped"]))
+        self.assertIn("standin-replay: scenario-1 is incomplete: the evidence has the gap capture-dropped",
+                      self.record(ORDERS)["reasons"])
+
+    def test_record_keeps_200_scenarios_and_the_totals_of_201(self) -> None:
+        from intakelib.recreate import gate2
+
+        results = [{"scenario_id": f"scenario-{n}", "status": "incomplete", "missing": list(range(51)),
+                    "excluded": 0, "gaps": []} for n in range(1, 202)]
+        check = gate2.replay_check(results)
+        self.assertEqual(len(check.scenarios), 200)
+        self.assertEqual(check.counts, {"passed": 0, "failed": 0, "incomplete": 201, "listed": 200})
+        self.assertEqual((len(check.scenarios[0]["missing"]), check.scenarios[0]["missing_count"]), (50, 51))
+        self.assertIn("the record lists 200 of 201 scenarios; counts holds the totals", check.notes)
+        self.assertIn("scenario-201 is incomplete", " ".join(check.notes))
+        row = {"capability_id": "order-feed", "replay": check.scenarios, "replay_counts": check.counts}
+        markdown = "\n".join(self.report_lines(row))
+        self.assertIn("- order-feed: 1 more scenario(s) are not listed", markdown)
+        self.assertIn("missing steps 0, 1, 2", markdown)
+        self.assertIn("and 1 more", markdown)
+
+    def report_lines(self, row: dict) -> list[str]:
+        from intakelib.recreate import app_report
+
+        return app_report._replays([row])
 
     def test_scenario_that_the_stand_in_answers_differently_does_not_pass(self) -> None:
         wrong = {**FEED_STEP, "expect": {**FEED_STEP["expect"], "body": "{\"rows\": []}"}}
@@ -630,7 +763,6 @@ class ReplayTest(Gate2Case):
     def test_check_that_names_a_step_outside_the_scenario_does_not_pass(self) -> None:
         self.bind_scenarios({**BUNDLE["scenarios"][0], "checks": [{**FEED_CHECK, "check": {"step": 5, "status": 200}}]})
         self.verify(ORDERS, env=NO_SANDBOX)
-        self.assertNotEqual(self.record(ORDERS)["status"], PASSED)
         check = self.check(ORDERS, "standin-replay")
         self.assertEqual((check["status"], check["scenarios"]), ("unverified", []))
         self.assertIn("the web unit needs a valid K/standin/bundle.json", check["notes"])
@@ -641,7 +773,7 @@ class ReplayTest(Gate2Case):
 
         refused = TaskError("the stand-in refused the reset of scenario-1 with status 500")
         with mock.patch.object(cmd_standin, "replay_all", side_effect=refused):
-            check = gate2.check_replay(BUNDLE)
+            check = gate2.check_replay(BUNDLE, ORDERS)
         self.assertEqual((check.status, check.scenarios), ("unverified", []))
         self.assertEqual(check.notes, ["the replay stopped: TaskError: the stand-in refused the reset of scenario-1 "
                                        "with status 500"])
@@ -660,7 +792,7 @@ class LinuxStandinTest(Gate2Case):
         self.addCleanup(shutil.rmtree, tmp, True)
         ex = gate2.Exec(state.load(str(self.c)), "bwrap", self.out(ORDERS), 30.0, self.k, BUNDLE)
         argv = ["python3", "-m", "unittest", "tests.test_feed.FeedTest.test_reads_the_feed_from_the_stand_in"]
-        wrapped = ex.wrap(argv, tmp)
+        wrapped = ex.wrap(argv, tmp, gate2.run_marks(Path(tmp)))
         self.assertIn("--unshare-net", wrapped)
         binds = [tuple(wrapped[i + 1:i + 3]) for i, arg in enumerate(wrapped) if arg == "--ro-bind"]
         self.assertNotIn(("/", "/"), binds)
@@ -718,6 +850,7 @@ class FixLoopTest(Gate2Case):
 
     def test_oversized_outside_file_leaves_the_copied_text_check_unverified(self) -> None:
         write(self.c / "quarantine" / "src" / "bundle.js", "var a = 1;\n" * ((8 << 20) // 11 + 1))
+        self.bind_inventory()
         self.verify(LEDGER, env=NO_SANDBOX)
         copied = self.check(LEDGER, "copied-text")
         self.assertEqual(copied["status"], "unverified")
@@ -866,6 +999,9 @@ class RefusalTest(Gate2Case):
         coverage = self.check(LEDGER, "reviewer-coverage")
         self.assertEqual(coverage["status"], "fail")
         self.assertEqual(coverage["notes"], [UNBOUND_REVIEW])
+        doc = self.record(LEDGER)
+        self.assertEqual((doc["status"], doc["fix_iterations"]), (NEEDS_FIX, 0))
+        self.assertIn("no fix iteration is spent", " ".join(doc["reasons"]))
 
     def test_test_program_outside_the_clean_files_is_refused(self) -> None:
         program = write(self.tmp / "checkout" / "run_tests.py", "print('ok')\n")
@@ -875,12 +1011,15 @@ class RefusalTest(Gate2Case):
         self.assertEqual([r["status"] for r in execution["runs"]], ["refused"])
         self.assertIn("outside the clean files", execution["runs"][0]["output_tail"])
 
-    def rebind_package(self, change) -> None:
+    def rebind_package(self, change, unit: str = PRICING) -> None:
         path = self.k / "handoff" / "package.json"
         package = json.loads(path.read_text(encoding="utf-8"))
-        item = next(i for i in package["items"] if i["unit_id"] == PRICING)
+        item = next(i for i in package["items"] if i["unit_id"] == unit)
         change(item)
         bind(self.c, path, package)
+        self.bind_contract()
+        for other in BUILD:
+            self.write_review(other)
 
     def test_malformed_handoff_spec_fails_only_its_unit(self) -> None:
         body = b"{not json"
@@ -938,16 +1077,21 @@ class RefusalTest(Gate2Case):
         for change in ({"capability_list_sha256": "0" * 64}, {}):
             body = {k: v for k, v in graph.items() if k != "capability_list_sha256"} | change
             bind(self.c, self.c / "graph.json", body)
+            self.decide()
             r = self.cli("verify", "--task", self.c, env=NO_SANDBOX)
             self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
             self.assertIn("built from another C/capabilities.json", r.stderr)
 
     def test_graph_changed_after_its_record_is_refused(self) -> None:
+        from intakelib.recreate import gate2
+        from intakelib.task import TaskError
+
         path = self.c / "graph.json"
         path.write_bytes(path.read_bytes() + b" ")
         r = self.cli("verify", "--task", self.c, env=NO_SANDBOX)
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-        self.assertIn("no trusted C/graph.json", r.stderr)
+        with self.assertRaisesRegex(TaskError, "no trusted C/graph.json"):
+            gate2.read_graph(state.load(str(self.c)))
 
     def test_unknown_unit_is_refused(self) -> None:
         r = self.cli("verify", "--task", self.c, "--unit", LATER, env=NO_SANDBOX)
@@ -1006,18 +1150,82 @@ class ReportTest(Gate2Case):
         self.assertEqual(self.schema_errors(report, "app-report"), [])
         self.assertEqual((self.outcomes(report)[LEDGER], self.outcomes(report)[PRICING]), (FAILED, "pending"))
 
-    def test_report_waits_for_the_task_lock(self) -> None:
+    def lock_probe(self, real, seen: list[str]):
+        import fcntl
+
+        lock = state.private_root(state.authority_root(self.task)) / state.TRANSITION_LOCK
+
+        def probe(*args):
+            fd = os.open(lock, os.O_RDWR)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                seen.append("free")
+            except BlockingIOError:
+                seen.append("held")
+            finally:
+                os.close(fd)
+            return real(*args)
+        return probe
+
+    def test_report_builds_and_publishes_under_the_transition_lock(self) -> None:
+        from intakelib.recreate import app_report
+
+        seen: list[str] = []
+        with mock.patch.object(app_report, "build", self.lock_probe(app_report.build, seen)), \
+                mock.patch.object(app_report.authority, "record", self.lock_probe(app_report.authority.record, seen)):
+            app_report.write(self.task)
+        self.assertEqual(seen, ["held", "held", "held"])
+        self.assertEqual(sorted(p.name for p in self.c.glob(".report*")), [])
+
+    def test_verify_reads_and_writes_under_the_transition_lock(self) -> None:
         from intakelib.recreate import gate2
 
-        args = [sys.executable, "-I", "-B", str(RECREATE), "report", "--task", str(self.c)]
-        with gate2.task_lock(state.load(str(self.c))):
-            proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            time.sleep(2)
-            self.assertIsNone(proc.poll())
-            self.assertFalse((self.c / "report.json").exists())
-        out, err = proc.communicate(timeout=60)
-        self.assertEqual(proc.returncode, 0, out + err)
-        self.assertEqual(sorted(p.name for p in self.c.glob(".report*")), [])
+        seen: list[str] = []
+        with mock.patch.object(gate2, "package_items", self.lock_probe(gate2.package_items, seen)), \
+                mock.patch.object(gate2, "save", self.lock_probe(gate2.save, seen)):
+            self.in_process_verify(LEDGER)
+        self.assertGreaterEqual(len(seen), 2)
+        self.assertEqual(set(seen), {"held"})
+
+    def test_failed_json_publish_leaves_a_pair_that_a_reader_can_refuse(self) -> None:
+        from intakelib.recreate import app_report
+
+        first = self.report()
+        real = app_report.authority.record
+
+        def full_disk(t, path, data):
+            if path.name == "report.json":
+                raise OSError("disk full")
+            return real(t, path, data)
+
+        with mock.patch.object(app_report.authority, "record", full_disk):
+            with self.assertRaises(OSError):
+                app_report.write(self.task)
+        markdown = (self.c / "report.md").read_text(encoding="utf-8")
+        self.assertEqual(json.loads((self.c / "report.json").read_text(encoding="utf-8"))["generation"],
+                         first["generation"])
+        self.assertNotIn(f"Generation: {first['generation']}.", markdown)
+        self.assertRegex(markdown, r"Generation: [0-9a-f]{16}\.")
+
+    def test_report_files_are_recorded_in_the_authority_root(self) -> None:
+        from intakelib.recreate import authority
+        from intakelib.task import TaskError
+
+        doc = self.report()
+        self.assertEqual(authority.trusted(self.task, self.c / "report.json").doc, doc)
+        markdown = self.c / "report.md"
+        self.assertEqual(authority.check(self.task, markdown), markdown.read_bytes())
+        markdown.write_text(markdown.read_text(encoding="utf-8") + "| changed |\n", encoding="utf-8")
+        with self.assertRaises(TaskError):
+            authority.check(self.task, markdown)
+
+    def test_unit_that_the_board_blocks_shows_as_blocked(self) -> None:
+        from intakelib.recreate import app_report, cmd_status
+
+        units = [{"unit": CHECKOUT, "state": "blocked"}]
+        with mock.patch.object(cmd_status, "report", return_value={"units": units}):
+            report = app_report.build(self.task)
+        self.assertEqual(self.outcomes(report)[CHECKOUT], BLOCKED)
 
     def assert_source_blind_report(self, text: str) -> None:
         for line in SOURCE_LINES:
@@ -1053,6 +1261,555 @@ class DomainTest(Gate2Case):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         incidents = list(self.c.glob("contaminated/incidents/*.json")) + list(self.c.glob("units/*/incidents/*"))
         self.assertEqual(incidents, [])
+
+
+@unittest.skipUnless(DIRECT, NEEDS_SANDBOX)
+class SnapshotTest(Gate2Case):
+    def pass_pricing(self) -> None:
+        self.write_scaffold()
+        self.verify(SCAFFOLD)
+        self.assertEqual(self.record(SCAFFOLD)["status"], PASSED)
+        (self.out(PRICING) / "web" / "tariff.js").unlink()
+        self.write_review(PRICING)
+        self.verify(PRICING)
+        self.assertEqual(self.record(PRICING)["status"], PASSED)
+
+    def test_dependent_tests_import_the_pinned_upstream_unit(self) -> None:
+        self.pass_pricing()
+        upstream = UPSTREAM_TEST.format(upstream=PRICING, pkg=PRICING.replace("-", "_"))
+        write(self.out(CHECKOUT) / "tests" / "test_upstream.py", upstream)
+        self.write_review(CHECKOUT)
+        self.verify(CHECKOUT)
+        self.assertEqual(self.record(CHECKOUT)["status"], PASSED, self.tail(CHECKOUT))
+        self.assertIn("Ran 3 tests", self.tail(CHECKOUT))
+        recorded = {f["path"] for f in self.record(CHECKOUT)["files"]}
+        self.assertFalse([p for p in recorded if p.startswith(f"units/{PRICING}/")])
+
+    def test_dependent_of_a_changed_upstream_unit_waits(self) -> None:
+        self.pass_pricing()
+        write(self.out(PRICING) / "notes.txt", "a later edit\n")
+        code, out = self.verify(CHECKOUT)
+        [row] = out["units"]
+        self.assertEqual((row["unit_id"], row["status"]), (CHECKOUT, "waiting"))
+        self.assertIn(f"waits for upstream unit {PRICING} to pass GATE 2 with its current files", row["reasons"][0])
+        self.assertFalse((self.c / "units" / CHECKOUT / "verify.json").exists())
+
+    def test_executable_file_keeps_its_mode_in_the_snapshot_and_the_record(self) -> None:
+        script = write(self.out(LEDGER) / "run.sh", RUN_SCRIPT)
+        script.chmod(0o755)
+        self.write_review(LEDGER, argv=["./run.sh"])
+        self.verify(LEDGER)
+        self.assertEqual(self.record(LEDGER)["status"], PASSED, self.tail(LEDGER))
+        modes = {f["path"]: f["mode"] for f in self.record(LEDGER)["files"]}
+        self.assertEqual(modes.pop(f"units/{LEDGER}/out/run.sh"), "100755")
+        self.assertEqual(set(modes.values()), {"100644"})
+
+    def test_review_binds_to_the_files_that_gate2_captured(self) -> None:
+        from intakelib.recreate import gate2
+
+        path = self.out(LEDGER) / LEDGER.replace("-", "_") / "core.py"
+        good = path.read_text(encoding="utf-8")
+        bad = good + "\nEXTRA = 1\n"
+        write(path, bad)
+        real = gate2.check_coverage
+
+        def swap(t, unit):
+            write(path, good)
+            try:
+                return real(t, unit)
+            finally:
+                write(path, bad)
+
+        with mock.patch.object(gate2, "check_coverage", swap):
+            self.in_process_verify(LEDGER)
+        coverage = self.check(LEDGER, "reviewer-coverage")
+        self.assertEqual((coverage["status"], coverage["notes"]), ("fail", [UNBOUND_REVIEW]))
+        self.assertEqual(self.record(LEDGER)["status"], NEEDS_FIX)
+
+    def test_tests_that_write_no_result_line_do_not_pass(self) -> None:
+        (self.out(LEDGER) / "tests" / "test_results.py").unlink()
+        self.write_review(LEDGER)
+        self.verify(LEDGER)
+        execution = self.check(LEDGER, "sandbox-execution")
+        self.assertEqual([r["status"] for r in execution["runs"]], ["pass"])
+        self.assertEqual(execution["status"], "fail")
+        self.assertIn("the test commands wrote no result line to the file of RECREATE_RESULTS", execution["notes"])
+        self.assertEqual(execution["counts"], {"passed": 0, "required": 3, "result_lines": 0})
+        self.assertEqual(self.record(LEDGER)["status"], NEEDS_FIX)
+
+    def test_tests_that_skip_a_required_item_do_not_pass(self) -> None:
+        self.write_results_test(LEDGER, ["b1", "s1"])
+        self.write_review(LEDGER)
+        self.verify(LEDGER)
+        execution = self.check(LEDGER, "sandbox-execution")
+        self.assertEqual(execution["notes"], ["no result line for b2"])
+        self.assertEqual(self.record(LEDGER)["status"], NEEDS_FIX)
+
+    def test_stale_pass_shows_as_pending_in_the_report(self) -> None:
+        from intakelib.recreate import app_report, cmd_status
+
+        self.write_scaffold()
+        self.verify(SCAFFOLD, LEDGER)
+        self.assertEqual(self.record(LEDGER)["status"], PASSED)
+        self.assertEqual(self.outcomes(self.report())[LEDGER], PASSED)
+        units = [{"unit": LEDGER, "state": "written"}]
+        with mock.patch.object(cmd_status, "report", return_value={"units": units}):
+            report = app_report.build(self.task)
+        row = next(r for r in report["capabilities"] if r.get("clean_id") == LEDGER)
+        self.assertEqual(row["outcome"], "pending")
+        self.assertIn("the pass is not current", " ".join(row["reasons"]))
+
+
+class InputTest(Gate2Case):
+    def test_unit_incident_in_the_authority_root_fails_the_unit(self) -> None:
+        from intakelib.recreate import app_domain
+
+        recorded, copy = app_domain.incident_folders(self.task, LEDGER)
+        write(recorded / "inc-0badf00d.json", INCIDENT)
+        self.assertFalse(copy.exists())
+        self.verify(LEDGER, env=NO_SANDBOX)
+        self.assertEqual(self.record(LEDGER)["status"], FAILED)
+        self.assertEqual(self.check(LEDGER, "domain-snapshot")["status"], "fail")
+
+    def revise_spec(self, unit: str) -> None:
+        path = self.k / "handoff" / unit / "spec.json"
+        spec = json.loads(path.read_text(encoding="utf-8"))
+        spec["summary"] = "The unit gives 1 revised capability of the internal app."
+        bind(self.c, path, spec)
+        digest = sha256(path)
+        package = self.k / "handoff" / "package.json"
+        doc = json.loads(package.read_text(encoding="utf-8"))
+        next(i for i in doc["items"] if i["unit_id"] == unit)["sha256"] = digest
+        bind(self.c, package, doc)
+        self.bind_contract()
+
+    def test_review_of_an_older_spec_with_the_same_spec_id_sends_the_unit_back(self) -> None:
+        self.revise_spec(LEDGER)
+        self.verify(LEDGER, env=NO_SANDBOX)
+        self.assertEqual(self.check(LEDGER, "handoff-integrity")["status"], "pass")
+        coverage = self.check(LEDGER, "reviewer-coverage")
+        self.assertEqual((coverage["status"], coverage["notes"]), ("fail", [UNBOUND_REVIEW]))
+        self.assertEqual(self.record(LEDGER)["fix_iterations"], 0)
+        self.write_review(LEDGER)
+        self.verify(LEDGER, env=NO_SANDBOX)
+        self.assertEqual(self.check(LEDGER, "reviewer-coverage")["status"], "pass")
+
+    def test_review_of_an_older_contract_sends_the_unit_back(self) -> None:
+        write(self.k / "contract.json", {"schema_version": 1, "language": "python", "note": "revised"})
+        self.bind_contract_record()
+        self.verify(LEDGER, env=NO_SANDBOX)
+        coverage = self.check(LEDGER, "reviewer-coverage")
+        self.assertEqual((coverage["status"], coverage["notes"]), ("fail", [UNBOUND_REVIEW]))
+
+    def bind_contract_record(self) -> None:
+        from intakelib.recreate import app_handoff
+
+        bind(self.c, self.k / "contract-record.json", {
+            "sha256": sha256(self.k / "contract.json"), "units": BUILD, "generation": app_handoff.generation(self.task),
+            "recorded": "2026-12-07T10:00:00+00:00"})
+
+    def copied_notes(self) -> list[str]:
+        self.verify(LEDGER, env=NO_SANDBOX)
+        copied = self.check(LEDGER, "copied-text")
+        self.assertEqual(copied["status"], "unverified")
+        return copied["notes"]
+
+    def test_deleted_outside_file_leaves_the_copied_text_check_unverified(self) -> None:
+        (self.c / "quarantine" / "src" / "src" / "money" / "rates.js").unlink()
+        self.assertIn("1 outside file(s) were not compared", " ".join(self.copied_notes()))
+
+    def test_changed_outside_file_leaves_the_copied_text_check_unverified(self) -> None:
+        write(self.c / "quarantine" / "src" / "src" / "money" / "rates.js", "var other = 1;\n")
+        self.assertIn("1 outside file(s) were not compared", " ".join(self.copied_notes()))
+
+    def captured_script(self) -> Path:
+        [path] = (self.c / "runs" / "cap-1" / "scripts").glob("*.js")
+        return path
+
+    def test_deleted_captured_script_leaves_the_copied_text_check_unverified(self) -> None:
+        self.captured_script().unlink()
+        self.assertIn("fingerprint(s) of the trusted C/fingerprints.json are in no outside file",
+                      " ".join(self.copied_notes()))
+
+    def test_changed_captured_script_leaves_the_copied_text_check_unverified(self) -> None:
+        write(self.captured_script(), CAPTURED_JS.replace("feedRows", "feedItems"))
+        self.assertIn("1 outside file(s) were not compared", " ".join(self.copied_notes()))
+
+    def test_renamed_captured_script_leaves_the_copied_text_check_unverified(self) -> None:
+        path = self.captured_script()
+        path.rename(path.with_name("0" * 64 + ".js"))
+        self.assertIn("1 outside file(s) were not compared", " ".join(self.copied_notes()))
+
+    def test_unreadable_clean_folder_fails_the_copied_text_check(self) -> None:
+        locked = write(self.out(LEDGER) / "locked" / "hidden.py", "VALUE = 1\n").parent
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o755)
+        self.verify(LEDGER, env=NO_SANDBOX)
+        copied = self.check(LEDGER, "copied-text")
+        self.assertEqual(copied["status"], "fail")
+        self.assertIn(f"units/{LEDGER}/out/locked", " ".join(copied["notes"]))
+        self.assertIn("a folder that cannot be read", " ".join(copied["notes"]))
+
+    def test_sandbox_hides_the_authority_and_operator_roots_and_the_source_input(self) -> None:
+        from intakelib.recreate import gate2
+
+        checkout = self.tmp / "checkout"
+        write(checkout / "books" / "ledger.js", LEDGER_JS)
+        self.bind_inventory(str(checkout))
+        t = state.load(str(self.c))
+        hidden = gate2.hidden_paths(t)
+        for path in (state.authority_root(t), state.operator_root(t), checkout):
+            self.assertTrue(path.exists(), path)
+            self.assertTrue(any(Path(path).resolve().is_relative_to(h) for h in hidden), path)
+        decision = state.authority_root(t) / "snapshots" / "x.json"
+        self.assertIsNotNone(gate2.refused_argv(t, ["python3", str(decision)], self.out(LEDGER)))
+        operator = state.operator_root(t) / "decision.json"
+        self.assertIsNotNone(gate2.refused_argv(t, ["python3", f"--in={operator}"], self.out(LEDGER)))
+
+    def test_deeply_nested_spec_is_refused_without_an_error(self) -> None:
+        from intakelib.recreate import gate2
+
+        self.assertIsNone(gate2._parsed(b"[" * 200_000 + b"]" * 200_000))
+
+
+class ResultsTest(unittest.TestCase):
+    REQUIRED = ["b1", "s1"]
+
+    def problems(self, *bodies: bytes) -> list[str]:
+        from intakelib.recreate import gate2
+
+        check = gate2.Check("sandbox-execution")
+        gate2.check_results(check, self.REQUIRED, [gate2.parse_results(b) for b in bodies])
+        return check.notes
+
+    def lines(self, *pairs: tuple[str, str]) -> bytes:
+        return "".join(json.dumps({"id": i, "result": r}) + "\n" for i, r in pairs).encode()
+
+    def test_every_required_item_with_a_pass_line_passes(self) -> None:
+        self.assertEqual(self.problems(self.lines(("b1", "pass")), self.lines(("s1", "pass"))), [])
+
+    def test_no_result_line_fails(self) -> None:
+        self.assertEqual(self.problems(b"", b"\n"),
+                         ["the test commands wrote no result line to the file of RECREATE_RESULTS"])
+
+    def test_line_that_is_not_a_result_object_fails(self) -> None:
+        for bad in (b"pass\n", b'{"id": "b1"}\n', b'{"id": "b1", "result": "ok"}\n',
+                    b'{"id": "b1", "result": "pass", "why": "x"}\n', b'["b1", "pass"]\n'):
+            with self.subTest(bad=bad):
+                notes = self.problems(bad + self.lines(("b1", "pass"), ("s1", "pass")))
+                self.assertEqual(notes, ["result line 1 is not a JSON object with only an id and a result pass or "
+                                         "fail"])
+
+    def test_unknown_id_fails(self) -> None:
+        notes = self.problems(self.lines(("b1", "pass"), ("s1", "pass"), ("zz", "pass")))
+        self.assertEqual(notes, ["the result lines name 1 unknown id(s): zz"])
+
+    def test_2_different_results_for_1_id_fail(self) -> None:
+        notes = self.problems(self.lines(("b1", "pass"), ("s1", "pass")), self.lines(("b1", "fail")))
+        self.assertIn("the result lines give 2 results for b1", notes)
+
+    def test_fail_line_fails(self) -> None:
+        self.assertEqual(self.problems(self.lines(("b1", "fail"), ("s1", "pass"))), ["the result line of b1 is fail"])
+
+    def test_missing_id_fails(self) -> None:
+        self.assertEqual(self.problems(self.lines(("b1", "pass"))), ["no result line for s1"])
+
+    def result_file(self, tmp: str) -> Path:
+        folder = Path(tmp, "results")
+        folder.mkdir()
+        return folder / "results.jsonl"
+
+    def test_result_file_over_1_mib_or_a_symlink_is_not_read(self) -> None:
+        from intakelib.recreate import gate2
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.result_file(tmp)
+            path.write_bytes(self.lines(("b1", "pass")) * ((1 << 20) // 30 + 1))
+            self.assertGreater(path.stat().st_size, 1 << 20)
+            reported = gate2.read_results(tmp)
+            self.assertEqual((reported.found, reported.lines), ({}, 0))
+            self.assertIn("cannot be read", reported.problems[0])
+            path.unlink()
+            target = Path(tmp, "elsewhere.jsonl")
+            target.write_bytes(self.lines(("b1", "pass"), ("s1", "pass")))
+            path.symlink_to(target)
+            reported = gate2.read_results(tmp)
+            self.assertEqual(reported.found, {})
+            self.assertIn("cannot be read", reported.problems[0])
+
+    def test_scaffold_unit_needs_the_id_scaffold(self) -> None:
+        from intakelib.recreate import gate2
+
+        unit = gate2.Unit(gate2.SCAFFOLD, gate2.Tree(Path("out"), "out/"), gate2.Tree(Path("out"), "out/"))
+        self.assertEqual(gate2.required_ids(unit), ["scaffold"])
+
+
+class LimitTest(Gate2Case):
+    def copied(self) -> dict:
+        self.in_process_verify(LEDGER)
+        return self.check(LEDGER, "copied-text")
+
+    def test_clean_tree_over_the_file_count_limit_is_not_passed(self) -> None:
+        from intakelib.recreate import gate2
+
+        with mock.patch.object(gate2, "TREE_FILES", 3):
+            copied = self.copied()
+        self.assertEqual(copied["status"], "fail")
+        self.assertIn("over the limit of 3 files in 1 tree", " ".join(copied["notes"]))
+
+    def test_clean_tree_over_the_size_limit_is_not_passed(self) -> None:
+        from intakelib.recreate import gate2
+
+        with mock.patch.object(gate2, "TREE_LIMIT", 300):
+            copied = self.copied()
+        self.assertEqual(copied["status"], "fail")
+        self.assertIn("MiB for 1 tree", " ".join(copied["notes"]))
+
+    def test_full_comparison_index_leaves_the_copied_text_check_unverified(self) -> None:
+        from intakelib.recreate import copied_text
+
+        with mock.patch.object(copied_text, "KEY_BUDGET", 10):
+            copied = self.copied()
+        self.assertEqual(copied["status"], "unverified")
+        self.assertIn("the comparison index is full", " ".join(copied["notes"]))
+
+    def test_spec_text_over_the_reference_budget_leaves_the_copied_text_check_unverified(self) -> None:
+        from intakelib.recreate import gate2
+
+        outside = sum(len(t.encode()) for t in (*SOURCE_FILES.values(), CAPTURED_JS))
+        with mock.patch.object(gate2, "REFERENCE_BUDGET", outside + 10):
+            copied = self.copied()
+        self.assertEqual(copied["status"], "unverified")
+        self.assertIn("outside file(s) were not compared", " ".join(copied["notes"]))
+
+    def test_blocked_dependent_that_cannot_be_recorded_is_an_error_and_others_continue(self) -> None:
+        spec = self.k / "handoff" / PRICING / "spec.json"
+        spec.write_text(spec.read_text(encoding="utf-8").replace("Unit behavior", "Unit behaviour"), encoding="utf-8")
+        write(self.out(CHECKOUT) / "bad\nname.py", "VALUE = 1\n")
+        code, out = self.verify(env=NO_SANDBOX)
+        self.assertEqual(code, EXIT_NOT_PASSED, out)
+        rows = {row["unit_id"]: row for row in out["units"]}
+        self.assertEqual(rows[CHECKOUT]["status"], "error")
+        self.assertFalse((self.c / "units" / CHECKOUT / "verify.json").exists())
+        self.assertEqual(self.statuses(), {LEDGER: UNVERIFIED, PRICING: FAILED, RECEIPTS: BLOCKED,
+                                           ORDERS: UNVERIFIED})
+
+    def test_record_above_1_000_000_bytes_is_saved_and_read_back(self) -> None:
+        from intakelib.recreate import gate2
+
+        self.verify(LEDGER, env=NO_SANDBOX)
+        doc = self.record(LEDGER)
+        pad = [{"path": f"units/{LEDGER}/out/pad/{n:05}.py", "sha256": "0" * 64, "mode": "100644"}
+               for n in range(8000)]
+        doc["files"] = sorted(doc["files"] + pad, key=lambda r: r["path"])
+        t = state.load(str(self.c))
+        gate2.save(t, doc)
+        self.assertGreater((self.c / "units" / LEDGER / "verify.json").stat().st_size, 1_000_000)
+        self.assertEqual(gate2.stored_record(t, LEDGER), doc)
+
+
+class ReportTableTest(unittest.TestCase):
+    def test_title_with_a_pipe_keeps_10_columns(self) -> None:
+        import re
+
+        from intakelib.recreate import app_report
+
+        row = {"capability_id": "date-tools", "clean_id": LEDGER, "title": "Dates | time zones `x` \\",
+               "decision": "build", "outcome": PASSED, "fix_iterations": 0, "blocked_by": [], "copied_text": {},
+               "security": {}, "verify_log": None}
+        line = app_report._table([row])[2]
+        self.assertEqual(len(re.split(r"(?<!\\)\|", line.replace("\\\\", ""))), 12)
+        self.assertIn("Dates \\| time zones \\`x\\` \\\\", line)
+
+
+class TeardownTest(Gate2Case):
+    @unittest.skipUnless(SEATBELT, "the run marks need Seatbelt")
+    def test_teardown_ends_a_process_that_left_the_group_of_the_run(self) -> None:
+        self.write_review(LEDGER, argv=["python3", "-c", ESCAPE])
+        self.verify(LEDGER)
+        run = self.check(LEDGER, "sandbox-execution")["runs"][0]
+        pid = int(run["output_tail"].split("child ")[1].split()[0])
+        self.addCleanup(self.kill_quietly, pid)
+        self.assertEqual(run["status"], "pass", run["output_tail"])
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and self.alive(pid):
+            time.sleep(0.05)
+        self.assertFalse(self.alive(pid))
+
+    @staticmethod
+    def alive(pid: int) -> bool:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        return True
+
+    @staticmethod
+    def kill_quietly(pid: int) -> None:
+        try:
+            os.kill(pid, 9)
+        except ProcessLookupError:
+            pass
+
+    def test_teardown_gets_the_run_marks_and_the_unreaped_leader(self) -> None:
+        from intakelib.recreate import gate2, runner
+
+        seen: list = []
+
+        def probe(proc, marks):
+            seen.append((proc.returncode, self.alive(proc.pid), marks))
+            return {"status": "clean"}
+
+        folder = Path(os.path.realpath(tempfile.mkdtemp(prefix="recreate-marks-")))
+        self.addCleanup(shutil.rmtree, folder, True)
+        marks = gate2.run_marks(folder)
+        proc = subprocess.Popen(["/bin/sh", "-c", "exit 3"], start_new_session=True)
+        ex = gate2.Exec(state.load(str(self.c)), "sandbox-exec", self.out(LEDGER), 30.0, self.k)
+        with mock.patch.object(runner, "teardown", probe):
+            self.assertEqual(gate2._wait(proc, ex, marks), (3, True))
+        self.assertEqual(seen, [(None, True, (str(folder / "mark-deny"), str(folder / "mark-allow")))])
+        self.assertTrue(all(Path(m).is_file() for m in marks))
+        profile = gate2.verify_profile([], [], str(folder), None, marks)
+        self.assertIn(f'(deny file-read-data (literal "{marks[0]}"))', profile)
+        self.assertIn(f'(allow file-read-data (literal "{marks[1]}"))', profile)
+
+    def test_sandbox_reads_grant_no_runtime_install_tree(self) -> None:
+        from intakelib.recreate import gate2
+
+        home_bin = self.tmp / "home-runtime" / "bin"
+        tool = write(home_bin / "python3", "#!/bin/sh\nexit 0\n")
+        tool.chmod(0o755)
+        with mock.patch.dict(os.environ, {"PATH": f"{home_bin}{os.pathsep}{os.environ.get('PATH', '')}"}):
+            ex = gate2.Exec(state.load(str(self.c)), "sandbox-exec", self.out(LEDGER), 30.0, self.k)
+            self.assertEqual(ex.reads(), [str(self.k)])
+            env = ex.env(str(self.tmp))
+            self.assertNotIn(str(home_bin), env["PATH"].split(os.pathsep))
+            roots = [os.path.realpath(r) for r in gate2.system_reads()]
+            for folder in env["PATH"].split(os.pathsep):
+                self.assertTrue(any(Path(os.path.realpath(folder)).is_relative_to(r) for r in roots), folder)
+            self.assertNotEqual(gate2._program("python3", self.out(LEDGER), []), os.path.realpath(tool))
+
+    def test_program_found_only_outside_the_system_folders_is_refused(self) -> None:
+        home_bin = self.tmp / "home-runtime" / "bin"
+        tool = write(home_bin / "pytool-7f3a", "#!/bin/sh\nexit 0\n")
+        tool.chmod(0o755)
+        self.write_review(LEDGER, argv=["pytool-7f3a", "-m", "unittest"])
+        path = f"{home_bin}{os.pathsep}{os.environ.get('PATH', '')}"
+        self.verify(LEDGER, env={**NO_SANDBOX, "PATH": path})
+        execution = self.check(LEDGER, "sandbox-execution")
+        self.assertEqual([r["status"] for r in execution["runs"]], ["refused"])
+        self.assertIn("GATE 2 grants no other runtime", execution["runs"][0]["output_tail"])
+
+    def toolchain(self) -> Path:
+        root = Path(os.path.realpath(self.tmp)) / "toolchain"
+        tool = write(root / "bin" / "rtool-7f3a", RUN_SCRIPT)
+        tool.chmod(0o755)
+        return root
+
+    def approve_toolchains(self, *roots: str) -> None:
+        folder = state.operator_root(self.task)
+        state.private_root(folder)
+        write(folder / "toolchains.json", {"read_roots": list(roots)})
+
+    @unittest.skipUnless(SEATBELT, "the read grant needs Seatbelt")
+    def test_operator_approved_toolchain_folder_runs_and_no_other_does(self) -> None:
+        root = self.toolchain()
+        self.write_review(LEDGER, argv=["rtool-7f3a"])
+        env = {"PATH": f"{root / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"}
+        self.verify(LEDGER, env=env)
+        runs = self.check(LEDGER, "sandbox-execution")["runs"]
+        self.assertEqual([r["status"] for r in runs], ["refused"])
+        self.assertIn("O/toolchains.json read_roots", runs[0]["output_tail"])
+        self.approve_toolchains(str(root))
+        self.verify(LEDGER, env=env)
+        self.assertEqual(self.record(LEDGER)["status"], PASSED, self.tail(LEDGER))
+
+    def test_toolchain_folder_that_is_wide_or_near_a_hidden_folder_is_refused(self) -> None:
+        from intakelib.recreate import gate2
+        from intakelib.task import TaskError
+
+        root = self.toolchain()
+        link = Path(os.path.realpath(self.tmp)) / "toolchain-link"
+        link.symlink_to(root)
+        t = state.load(str(self.c))
+        self.assertEqual(gate2.toolchain_roots(t), [])
+        bad = ["/", os.path.realpath(Path.home()), "toolchain", str(root) + "/../toolchain", str(link),
+               str(root / "missing"), os.path.realpath(self.c), os.path.realpath(self.c.parent.parent)]
+        for given in bad:
+            with self.subTest(root=given):
+                self.approve_toolchains(str(root), given)
+                with self.assertRaisesRegex(TaskError, "O/toolchains.json"):
+                    gate2.toolchain_roots(t)
+        self.approve_toolchains(str(root), str(root))
+        self.assertEqual(gate2.toolchain_roots(t), [str(root)])
+        ex = gate2.Exec(t, "sandbox-exec", self.out(LEDGER), 30.0, self.k)
+        self.assertEqual(ex.reads(), [str(self.k), str(root)])
+
+    def test_rustup_and_nvm_folders_are_approvable_and_cargo_is_not(self) -> None:
+        from intakelib.recreate import gate2
+        from intakelib.task import TaskError
+
+        home = Path(os.path.realpath(self.tmp)) / "home"
+        rustup = home / ".rustup" / "toolchains" / "stable-aarch64-apple-darwin"
+        nvm = home / ".nvm" / "versions" / "node" / "v20.11.0"
+        write(rustup / "bin" / "cargo", "#!/bin/sh\n")
+        write(rustup / "lib" / "rustlib" / "settings.toml", "profile = 'default'\n")
+        write(nvm / "bin" / "node", "#!/bin/sh\n")
+        write(nvm / "lib" / "node_modules" / "npm" / ".npmrc", "")
+        write(home / ".cargo" / "bin" / "cargo", "#!/bin/sh\n")
+        t = state.load(str(self.c))
+        with mock.patch.object(Path, "home", return_value=home):
+            self.approve_toolchains(str(rustup), str(nvm))
+            self.assertEqual(gate2.toolchain_roots(t), sorted([str(rustup), str(nvm)]))
+            for wide in (home / ".cargo", home / ".cargo" / "bin", home / ".config" / "tool"):
+                write(wide / "keep.txt", "x\n")
+                with self.subTest(root=wide):
+                    self.approve_toolchains(str(wide))
+                    with self.assertRaisesRegex(TaskError, "can hold credentials"):
+                        gate2.toolchain_roots(t)
+            self.approve_toolchains(str(nvm))
+            shipped = nvm / "lib" / "node_modules" / "npm" / ".npmrc"
+            self.assertEqual(gate2.toolchain_roots(t), [str(nvm)])
+            write(shipped, "x")
+            with self.assertRaisesRegex(TaskError, "holds a credential file"):
+                gate2.toolchain_roots(t)
+            shipped.unlink()
+            shipped.symlink_to(home / "empty")
+            write(home / "empty", "")
+            with self.assertRaisesRegex(TaskError, "holds a credential file"):
+                gate2.toolchain_roots(t)
+
+    @unittest.skipUnless(SEATBELT, "the read grant needs Seatbelt")
+    def test_credential_file_that_gets_content_refuses_the_next_run(self) -> None:
+        root = self.toolchain()
+        empty = write(root / "etc" / ".npmrc", "")
+        self.approve_toolchains(str(root))
+        self.write_review(LEDGER, argv=["rtool-7f3a"])
+        env = {"PATH": f"{root / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"}
+        self.verify(LEDGER, env=env)
+        self.assertEqual(self.record(LEDGER)["status"], PASSED, self.tail(LEDGER))
+        write(empty, "//registry.example.invalid/:_authToken=x\n")
+        code, out = self.verify(LEDGER, env=env)
+        [row] = out["units"]
+        self.assertEqual(row["status"], "error")
+        self.assertIn("of O/toolchains.json", row["reasons"][0])
+
+    def test_prepare_gives_each_run_a_new_empty_result_file(self) -> None:
+        from intakelib.recreate import gate2
+
+        tmp = Path(tempfile.mkdtemp(prefix="recreate-verify-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        ex = gate2.Exec(state.load(str(self.c)), "sandbox-exec", self.out(LEDGER), 30.0, self.k)
+        ex.prepare(str(tmp))
+        result = tmp / "results" / "results.jsonl"
+        result.write_text('{"id": "b1", "result": "pass"}\n', encoding="utf-8")
+        ex.prepare(str(tmp))
+        self.assertEqual(result.read_bytes(), b"")
+        shutil.rmtree(tmp / "results")
+        (tmp / "results").symlink_to(self.k)
+        ex.prepare(str(tmp))
+        self.assertFalse((tmp / "results").is_symlink())
+        self.assertFalse((self.k / "results.jsonl").exists())
 
 
 if __name__ == "__main__":

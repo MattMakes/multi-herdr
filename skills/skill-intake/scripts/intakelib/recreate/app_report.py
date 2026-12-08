@@ -1,20 +1,22 @@
 from __future__ import annotations
 
 import os
-import tempfile
+import secrets
 from collections import Counter
 from dataclasses import dataclass
-from pathlib import Path
 
 from .. import evidence
 from ..task import Task, TaskError, now
-from . import app_roles, cmd_status, gate1, gate2, state
+from . import app_roles, authority, cmd_status, gate1, gate2, state
 
 PENDING, ERROR, INCIDENT = "pending", "error", "incident"
 FINAL = frozenset({gate2.PASSED, gate2.FAILED, gate2.BLOCKED, INCIDENT})
 JSON_NAME, MARKDOWN_NAME = "report.json", "report.md"
 NOT_VERIFIED = "GATE 2 did not verify this unit yet"
+STALE = ("the pass is not current: a file, the review or an input changed after GATE 2; "
+         "run recreate verify again")
 STOPPED = {gate2.FAILED: "the unit stopped before GATE 2: the reviewer did not pass it in 3 reviews",
+           gate2.BLOCKED: "an upstream unit failed: recreate status shows this unit as blocked",
            INCIDENT: "an incident stops this unit: recreate status shows its state as incident"}
 
 
@@ -28,8 +30,7 @@ def _named(caps) -> list[dict]:
 
 
 def capability_unknowns(t: Task) -> tuple[dict[str, list[str]], list[str]]:
-    doc = app_roles.read_doc(t.c / "capabilities.json", t.c)
-    doc = doc if isinstance(doc, dict) else {}
+    doc = authority.trusted(t, t.c / "capabilities.json").doc
     per = {c["capability_id"]: _strings(c.get("unknowns")) for c in _named(doc.get("capabilities"))}
     return per, _strings(doc.get("unknowns"))
 
@@ -65,7 +66,9 @@ def _reason_row(cid: str, outcome: str, unknowns: list[str], reason: str) -> dic
 
 def _replay(rec: dict) -> dict:
     check = next((c for c in rec["checks"] if c["check"] == gate2.REPLAY), None)
-    return {"replay": check.get("scenarios") or []} if check else {}
+    if check is None:
+        return {}
+    return {"replay": check.get("scenarios") or [], "replay_counts": dict(check.get("counts") or {})}
 
 
 def _record_row(cid: str, rec: dict, unknowns: list[str]) -> dict:
@@ -91,8 +94,15 @@ def _stopped(row: dict, state_: str | None) -> dict:
     return {**row, "outcome": state_, "reasons": kept + [reason]}
 
 
+def _current(row: dict, state_: str | None) -> dict:
+    if row["outcome"] != gate2.PASSED or state_ == gate2.PASSED:
+        return row
+    return {**row, "outcome": PENDING, "reasons": row["reasons"] + [STALE]}
+
+
 def _unit_row(t: Task, cid: str, unknowns: list[str], states: dict[str, str]) -> dict:
-    return _stopped(_gate2_row(t, cid, unknowns), states.get(cid))
+    state_ = states.get(cid)
+    return _current(_stopped(_gate2_row(t, cid, unknowns), state_), state_)
 
 
 def unit_states(t: Task) -> dict[str, str]:
@@ -154,20 +164,25 @@ def build(t: Task) -> dict:
     states = unit_states(t)
     rows, task_unknowns = capability_rows(t, decisions, states)
     scaffold = scaffold_rows(t, states)
-    return {"schema_version": 1, "task_id": t.id, "created": now(), "final": is_final(rows + scaffold),
-            "counts": outcome_counts(rows), "capabilities": rows, "scaffold": scaffold,
-            "coverage_unknowns": task_unknowns}
+    return {"schema_version": 1, "task_id": t.id, "generation": secrets.token_hex(8), "created": now(),
+            "final": is_final(rows + scaffold), "counts": outcome_counts(rows), "capabilities": rows,
+            "scaffold": scaffold, "coverage_unknowns": task_unknowns}
 
 
 def _cell(counts: dict[str, int]) -> str:
     return ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "none"
 
 
+def table_text(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("|", "\\|").replace("`", "\\`")
+
+
 def _table(rows: list[dict]) -> list[str]:
     out = ["| Capability | Unit | Title | Decision | Outcome | Fix iterations | Blocked by | Copied text | Security "
            "| Verify log |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for r in rows:
-        out.append(f"| {r['capability_id']} | {r.get('clean_id', '-')} | {r.get('title', '-')} | {r['decision']} | "
+        title = table_text(r.get("title", "-"))
+        out.append(f"| {r['capability_id']} | {r.get('clean_id', '-')} | {title} | {r['decision']} | "
                    f"{r['outcome']} | {r['fix_iterations']} | "
                    f"{', '.join(r['blocked_by']) or '-'} | {_cell(r['copied_text'])} | {_cell(r['security'])} | "
                    f"{r['verify_log'] or '-'} |")
@@ -183,14 +198,33 @@ def _reasons(rows: list[dict]) -> list[str]:
 
 def _replay_line(cid: str, scenario: dict) -> str:
     missing = ", ".join(map(str, scenario["missing"])) or "none"
-    excluded = f", excluded exchanges {scenario['excluded']}" if scenario["excluded"] else ""
-    return f"- {cid} {scenario['scenario_id']}: {scenario['status']}, missing steps {missing}{excluded}"
+    more = scenario["missing_count"] - len(scenario["missing"])
+    missing += f" and {more} more" if more else ""
+    excluded = f", excluded steps {scenario['excluded']}" if scenario["excluded"] else ""
+    gaps = f", gaps {', '.join(scenario['gaps'])}" if scenario["gaps"] else ""
+    return f"- {cid} {scenario['scenario_id']}: {scenario['status']}, missing steps {missing}{excluded}{gaps}"
+
+
+def _replay_totals(row: dict) -> list[str]:
+    counts = row.get("replay_counts") or {}
+    total = sum(counts.get(s, 0) for s in gate2.REPLAY_STATES)
+    shown = len(row.get("replay", []))
+    if total <= shown:
+        return []
+    return [f"- {row['capability_id']}: {total - shown} more scenario(s) are not listed; totals {_cell(counts)}"]
+
+
+def _replay_lines(rows: list[dict]) -> list[str]:
+    found = [_replay_line(r["capability_id"], s) for r in rows for s in r.get("replay", [])]
+    return found + [ln for r in rows for ln in _replay_totals(r)]
+
+
+def _unreplayed(rows: list[dict]) -> list[str]:
+    return [f"- {r['capability_id']}: no scenario was replayed" for r in rows if "replay" in r and not r["replay"]]
 
 
 def _replays(rows: list[dict]) -> list[str]:
-    found = [_replay_line(r["capability_id"], s) for r in rows for s in r.get("replay", [])]
-    replayed = [r["capability_id"] for r in rows if "replay" in r and not r["replay"]]
-    found += [f"- {cid}: no scenario was replayed" for cid in replayed]
+    found = _replay_lines(rows) + _unreplayed(rows)
     return ["## Stand-in replay", "", *found, ""] if found else []
 
 
@@ -203,7 +237,8 @@ def _unknowns(rows: list[dict], task_unknowns: list[str]) -> list[str]:
 
 def markdown(doc: dict) -> str:
     counts = ", ".join(f"{n} {k}" for k, n in doc["counts"].items())
-    head = [f"# app-recreate report: task {doc['task_id']}", "", f"Created: {doc['created']}.",
+    head = [f"# app-recreate report: task {doc['task_id']}", "", f"Generation: {doc['generation']}.",
+            f"Created: {doc['created']}.",
             f"Final: {'yes' if doc['final'] else 'no, a build unit is not passed, failed or blocked yet'}.",
             f"Outcomes: {counts}.", "", "## Capabilities", ""]
     rows = doc["scaffold"] + doc["capabilities"]
@@ -211,16 +246,9 @@ def markdown(doc: dict) -> str:
     return "\n".join(body + _unknowns(doc["capabilities"], doc["coverage_unknowns"])) + "\n"
 
 
-def publish(path: Path, text: str) -> None:
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(tmp, path)
-
-
 def write(t: Task) -> dict:
-    with gate2.task_lock(t):
-        doc = build(t)
-        state.write_valid(t.c / JSON_NAME, doc, "app-report")
-        publish(t.c / MARKDOWN_NAME, markdown(doc))
+    with state.transition(t):
+        doc = state.validate(t.c / JSON_NAME, build(t), "app-report")
+        authority.record(t, t.c / MARKDOWN_NAME, markdown(doc).encode("utf-8"))
+        authority.record(t, t.c / JSON_NAME, doc)
     return doc

@@ -1,16 +1,14 @@
 from __future__ import annotations
 
 import json
-import re
 import sys
 from pathlib import Path
 
 from .. import task
-from . import copied_text, gate2, state
+from . import app_roles, copied_text, gate2, state
 
 HELP = ("check the clean files of 1 unit for text copied from the outside source, with the references of GATE 2; "
         "print a diagnostic result and write no file")
-UNIT_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 EXIT_PASS = 0
 EXIT_FAIL = 3
 EXIT_UNVERIFIED = 13
@@ -54,8 +52,8 @@ def limits_of(args) -> copied_text.Limits:
 
 
 def load(t: task.Task, unit_id: str) -> gate2.Unit:
-    if not UNIT_NAME.match(unit_id):
-        raise task.TaskError(f"bad unit id {unit_id!r}: use lowercase letters, digits and '-'")
+    if unit_id != gate2.SCAFFOLD and not app_roles.CLEAN_ID.fullmatch(unit_id):
+        raise task.TaskError(f"bad unit id {unit_id!r}: use a clean id u-<12 hex digits> or {gate2.SCAFFOLD}")
     unit = gate2.load_unit(t, unit_id)
     if not unit.tree.real:
         raise task.TaskError(f"unit {unit_id} has no clean folder: K/{unit.tree.prefix} is missing, "
@@ -70,15 +68,17 @@ def sources(refs: gate2.References) -> dict:
 def result(unit: gate2.Unit, refs: gate2.References, check: gate2.Check) -> dict:
     return {"status": check.status, "files_checked": len(unit.tree.texts()),
             "unchecked": sorted([*unit.tree.problems, *unit.tree.binary()]), "references": sources(refs),
-            "counts": dict(sorted(check.counts.items())), "fixes": check.fixes,
+            "counts": dict(sorted(check.counts.items())), "fixes": gate2.fix_list([check]),
             "notes": [gate2.line(n) for n in check.notes[:gate2.NOTES_SHOWN]]}
 
 
 def check_unit(t: task.Task, unit_id: str, limits: copied_text.Limits) -> dict:
-    unit = load(t, unit_id)
     refs = gate2.References(t, limits)
-    found = result(unit, refs, gate2.check_copied(unit, refs))
-    return {"task": t.id, "unit": unit_id, "limits": limits.as_dict(), **found}
+    with state.transition(t):
+        unit = load(t, unit_id)
+        refs.index()
+        check = gate2.check_copied(unit, refs)
+    return {"task": t.id, "unit": unit_id, "limits": limits.as_dict(), **result(unit, refs, check)}
 
 
 def summary(doc: dict) -> str:
