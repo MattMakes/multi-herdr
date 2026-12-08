@@ -1,0 +1,141 @@
+schema_version: 1
+skill: decision-options
+source_digest: "sha256:d8a683c42bf01df0911abfd1dca98e96e464e7c55be1f6d85ac9fe6fdf944ead"
+kind: procedure
+intent: >-
+  Advise at a decision point without changing anything. Read the project for
+  evidence (code, data, issues, history), write numbered real options with 1
+  effort tag and 1 door tag each, give 1 pick, state the most correct solution
+  on its own line, and stop to ask which number to use. It also covers a single
+  workable path (list 1 entry, do not invent rivals), missing evidence kinds
+  (name them as unavailable), and advance permission to proceed (still stop).
+triggers:
+  - phrase: "what are my choices here and which would you pick"
+    when: "someone asks for choices and a pick before any work starts"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "compare a fix or build approach first"
+    when: "the requester wants approaches compared before work starts"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "decision-options by name"
+    when: "the requester calls the skill by name"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "just do whatever you think best"
+    when: "the requester gives advance permission to build the favourite option"
+    depth: 1
+    source: {file: references/scenarios.md, section: Case 3 - "go ahead with your favourite" (t3)}
+  - phrase: "release ships soon and the ideal answer is too large"
+    when: "the pick differs from the most correct solution because of a deadline"
+    depth: 1
+    source: {file: references/scenarios.md, section: Case 1 - the pick is not the ideal answer (t1)}
+  - phrase: "not a repository and no tracker in reach"
+    when: "the history or issues evidence kind cannot be read"
+    depth: 1
+    source: {file: references/evidence.md, section: Reporting gaps}
+  - phrase: "weigh dropping data against keeping it"
+    when: "an option would delete data or change a public contract"
+    depth: 1
+    source: {file: references/scenarios.md, section: Case 5 - an irreversible entry (t5)}
+  - phrase: "only one course would work"
+    when: "the evidence leaves a single workable path"
+    depth: 1
+    source: {file: references/scenarios.md, section: Case 6 - a single workable path}
+skill_links:
+  - type: similar_to
+    target: brainstorm
+    reason: "both explore approaches before building; brainstorm shapes a design with the requester, decision-options returns a tagged menu and changes nothing."
+  - type: composes_with
+    target: grill
+    reason: "grill stress-tests the plan after the requester picks an option."
+  - type: composes_with
+    target: create-plan
+    reason: "create-plan writes the implementation plan for the option that the requester names."
+  - type: similar_to
+    target: system-design
+    reason: "both weigh design choices; system-design produces a full design, decision-options a short menu with 1 pick."
+  - type: composes_with
+    target: execute
+    reason: "execute carries out the chosen option in a later turn."
+scenes:
+  - id: evidence
+    type: ACQUIRE
+    goal: "Read what the project shows before any option exists."
+    entry_conditions: ["a decision point with a question about approach"]
+    exit_conditions: ["each relevant source kind is read or named as unavailable"]
+    steps:
+      - id: collect-evidence
+        when: "the question is known and no option is written"
+        do: "Look at each relevant source kind: code, data, issues, history through read-only git queries. Leave out kinds that do not bear on the question."
+        check: "each finding names a file, record, ticket or commit that was read"
+        source: {file: SKILL.md, section: 1. Collect evidence}
+      - id: name-gaps
+        when: "a relevant source kind is absent or out of reach"
+        do: "Write 1 line per missing kind that names it as unavailable and gives the reason. Do not guess."
+        check: "every unreadable relevant kind has a 'not available' line"
+        needs: [collect-evidence]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/evidence.md, section: Reporting gaps}
+  - id: options
+    type: REASON
+    goal: "Write the numbered menu and the pick."
+    entry_conditions: ["evidence gathering is finished"]
+    exit_conditions: ["options, pick and most correct line are written"]
+    steps:
+      - id: number-options
+        when: "evidence gathering is finished"
+        do: "Write real options as 1., 2., 3. Give each 1 effort tag (Easy, Medium, Hard) and 1 door tag (one-way door, two-way door), tied to evidence. List 1 entry when only 1 path works."
+        check: "each entry has both tags and no padding entry exists"
+        needs: [collect-evidence]
+        source: {file: SKILL.md, section: 2. Number the options}
+      - id: give-pick
+        when: "the options are written"
+        do: "Recommend 1 numbered entry with a reason of 1 or 2 sentences grounded in the evidence and the constraints."
+        check: "exactly 1 Recommendation line names 1 entry"
+        needs: [number-options]
+        source: {file: SKILL.md, section: 3. Give one pick}
+      - id: state-most-correct
+        when: "the pick is chosen"
+        do: "Write a separate Most correct solution line for the answer with no deadline or budget pressure. If it differs from the pick, say why the pick is advised now."
+        check: "the Most correct solution line exists and gives a reason when it differs from the pick"
+        needs: [give-pick]
+        source: {file: SKILL.md, section: 4. State the most correct solution}
+  - id: verify
+    type: VERIFY
+    goal: "Check the draft reply before sending."
+    entry_conditions: ["the reply draft is complete"]
+    exit_conditions: ["every checklist item is yes"]
+    steps:
+      - id: run-checklist
+        when: "the reply draft is complete"
+        do: "Read the draft against references/checklist.md and fix each item that is no."
+        check: "all 15 checklist items are yes"
+        needs: [state-most-correct]
+        source: {file: references/checklist.md}
+  - id: stop
+    type: FINALIZE
+    goal: "Hand the choice back and wait."
+    entry_conditions: ["the checklist passes"]
+    exit_conditions: ["the reply ends with a question and no file changed"]
+    steps:
+      - id: ask-and-wait
+        when: "the checklist passes"
+        do: "End the reply with 'Which option do you want?' In a fleet, send the reply to the orchestrator and wait. Start no building, even after advance permission."
+        check: "the reply closes with the question and no file, branch, commit or issue was changed"
+        needs: [run-checklist]
+        source: {file: SKILL.md, section: 5. Stop}
+findings:
+  - code: missing_verify
+    severity: low
+    detail: "The body has no command-based verification; the only check is the manual checklist in references/checklist.md, which SKILL.md names but does not require."
+    target: run-checklist
+  - code: other
+    severity: low
+    detail: "SKILL.md says 'the orchestrator in a fleet' is the requester but gives no command; the body does not name horch tell."
+    target: ask-and-wait
+  - code: near_duplicate
+    severity: low
+    detail: "brainstorm and decision-options both compare approaches before building; the descriptions do not say when to choose each."
+    target: brainstorm
