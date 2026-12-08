@@ -22,7 +22,7 @@ class _Duplicate(ValueError):
     pass
 
 
-def _pairs(pairs: list[tuple[str, object]]) -> dict:
+def _unique_keys(pairs: list[tuple[str, object]]) -> dict:
     out: dict = {}
     for key, value in pairs:
         if key in out:
@@ -44,7 +44,7 @@ def _bytes(path: Path) -> bytes:
 
 def _decode(path: Path, data: bytes):
     try:
-        doc = json.loads(data.decode("utf-8"), object_pairs_hook=_pairs)
+        doc = json.loads(data.decode("utf-8"), object_pairs_hook=_unique_keys)
         json.dumps(doc, ensure_ascii=False).encode("utf-8")
     except (ValueError, RecursionError) as e:
         raise TaskError(f"{path} is not valid JSON: {str(e)[:200]}") from None
