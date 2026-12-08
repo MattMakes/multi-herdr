@@ -29,3 +29,4 @@ Each fault changes 1 condition or 1 constant in an area file. The suite `node --
 | F22 | prefill.mjs | main | `--print` only without `--context` | code prefill: context-print | failed |
 | F23 | prefill.mjs | main | require only `discover`, not `decompose` | code prefill: missing-discover | failed |
 | F24 | prefill.mjs | main | delete the `mkdirSync` of the `--out` folder | code prefill: out | failed |
+| F25 | prefill.mjs | buildSkeleton (`servesGrpcCommands`, after the refactor) | gRPC via `"grpc"` to `"grpc2"` | code prefill: skeleton-loose-design | failed (case added after the refactor, snapshot generated from the code at ed41b6de2) |
