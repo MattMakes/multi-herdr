@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+- The watchdog types 1 line into each worker pane that stays idle for 10
+  minutes: `talk to the orch, let him know where you are, and see what he
+  wants you to do next`. It sends 1 line per idle stretch, and none to the
+  orchestrator, a worker with an open question or a pane at a usage limit.
+
 ## v0.7.3 - 2026-12-07
 
 - The telemetry page gets a taste pass on layout, alignment, charts and
