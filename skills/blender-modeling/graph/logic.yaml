@@ -1,0 +1,231 @@
+schema_version: 1
+skill: blender-modeling
+source_digest: "sha256:3f48dd75df32c1a5951031824bec64268d7beb334ded8fb4681c19194a91bac9"
+kind: workflow
+intent: >-
+  Build game-mesh geometry in Blender by script before export: model to the
+  brief's size and triangle budget, clean topology, retopologize a dense mesh,
+  mark seams, unwrap and pack UVs, set texel density, add lightmap UVs, make
+  LODs and make convex collision hulls, then verify in a new process. It also
+  covers the helper functions in references/mesh-helpers.md and the Blender
+  version traps in the common mistakes list.
+triggers:
+  - phrase: "build or fix game-mesh geometry in Blender by script"
+    when: "the task creates or changes a mesh in Blender for a game"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "model to a size and triangle budget"
+    when: "the brief gives a size in centimetres or a triangle budget per LOD"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "mesh cleanup and validation"
+    when: "a mesh has non-manifold edges, loose geometry, zero-area faces or n-gons"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "retopology of a dense or scanned mesh"
+    when: "the mesh is a sculpt, scan or boolean result that is over the triangle budget"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "UV unwrapping and packing, texel density"
+    when: "UVs are missing, overlapping, stretched or at the wrong texel density"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "LOD meshes and convex collision hulls"
+    when: "LODs or collision hulls are missing or over budget"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "lightmap UVs"
+    when: "the project uses baked lighting"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "character mesh that deforms needs edge loops at joints"
+    when: "the retopology source is a character that will be rigged"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "concave object needs 1 convex hull per part"
+    when: "the collision shape is an arch, a table or a U shape"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "mirrored UV islands share space"
+    when: "the brief allows mirrored parts to overlap in UV space"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "seams_from_islands marks no seams in a background run"
+    when: "the Blender version is 3.5.1 and sharp edges need UV seams"
+    depth: 1
+    source: {file: SKILL.md, section: Common mistakes}
+  - phrase: "remove_doubles welds a lid to its box"
+    when: "separate parts touch at their corners before a merge"
+    depth: 1
+    source: {file: SKILL.md, section: Common mistakes}
+  - phrase: "unwrap_smart fails with no active object"
+    when: "the object came from bpy.data.objects.new and has no active state"
+    depth: 2
+    source: {file: references/mesh-helpers.md}
+  - phrase: "make_convex_collision fails on stacked chamfered boxes"
+    when: "the hull interior and unused lists share a vertex"
+    depth: 2
+    source: {file: references/mesh-helpers.md, section: Notes}
+  - phrase: "texel density differs by Blender version after the pack"
+    when: "the measured density after packing misses the target"
+    depth: 2
+    source: {file: references/mesh-helpers.md, section: Notes}
+skill_links:
+  - type: composes_with
+    target: blender-ue-pipeline
+    class: informational
+    reason: "blender-ue-pipeline owns names, scale, axes, smoothing, export and the hand-off file that this skill fills."
+  - type: composes_with
+    target: blender-baking
+    class: informational
+    when: ["the retopology step needs detail baked from the source mesh", "UV islands overlap by mirroring"]
+    reason: "blender-baking bakes the source detail onto the new low-poly and moves overlapping copies before the bake."
+  - type: composes_with
+    target: blender-rigging
+    class: informational
+    when: ["the mesh is a character that deforms"]
+    reason: "blender-rigging owns rigs and skin weights, which this skill excludes."
+  - type: similar_to
+    target: blender-retopology-uv
+    class: informational
+    reason: "both cover retopology and UV work; this skill adds LODs, collision and budgets."
+  - type: similar_to
+    target: blender-hardsurface-modeling
+    class: informational
+    reason: "both model hard-surface geometry by script."
+  - type: similar_to
+    target: blender-game-optimization
+    class: informational
+    reason: "both cut triangle counts for game assets."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know every budget and the current state of the file."
+    entry_conditions: ["a brief asks for a new mesh or a change to a mesh"]
+    exit_conditions: ["a number exists for every budget, or a question is recorded"]
+    steps:
+      - id: read-brief-and-file
+        when: "the task starts"
+        do: "Get size, triangle budget per LOD, texture size, texel density target and collision type; read objects with mesh_problems, evaluated_tris, dimensions, modifiers and UV layers. Load references/mesh-helpers.md."
+        check: "a number exists for every budget, or a question to the orchestrator is recorded"
+        source: {file: SKILL.md, section: Workflow}
+  - id: shape
+    type: ACT
+    goal: "Get the right shape with clean topology."
+    entry_conditions: ["budgets are known"]
+    exit_conditions: ["dimensions match, mesh_problems is clean, triangles meet the LOD0 budget"]
+    steps:
+      - id: build-shape
+        when: "the budgets are known"
+        do: "Build the shape from primitives and modifiers in a script in Scripts/Blender/<task>.py and apply modifiers that are not part of the export stack; keep silhouette edges."
+        check: "dimensions match the brief within 1 %"
+        needs: [read-brief-and-file]
+        source: {file: SKILL.md, section: Workflow}
+      - id: clean-topology
+        when: "the shape exists"
+        do: "Run mesh_problems; fix non-manifold edges, loose geometry, zero-area faces and n-gons; merge doubles at 0.1 mm; recalculate normals outward."
+        check: "mesh_problems reports 0 except intended boundary edges"
+        needs: [build-shape]
+        source: {file: SKILL.md, section: Workflow}
+      - id: retopologize
+        when: "the evaluated triangle count is over the LOD0 budget"
+        do: "Use Decimate DISSOLVE then COLLAPSE for hard-surface, quadriflow_remesh or Voxel remesh plus Decimate and a Shrinkwrap for organic, and an automatic pass plus an edge-loop check for characters; report a missing joint loop in DONE."
+        check: "the evaluated triangle count is at or under the LOD0 budget"
+        needs: [clean-topology]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: uvs
+    type: ACT
+    goal: "Give the mesh seams, UVs, density and an optional lightmap channel."
+    entry_conditions: ["topology is clean"]
+    exit_conditions: ["channel 0 is inside 0..1 and on the texel density target"]
+    steps:
+      - id: mark-seams
+        when: "edges are marked sharp for smoothing"
+        do: "Add a UV seam on every sharp edge, set edge.use_seam from the sharp flags in the data API, and place seams under, behind and inside corners."
+        check: "every sharp edge is also a seam"
+        needs: [clean-topology]
+        source: {file: SKILL.md, section: Workflow}
+      - id: unwrap-uv0
+        when: "seams are marked"
+        do: "Unwrap channel 0 with unwrap(method='ANGLE_BASED') or unwrap_smart, then pack with at least 8 px margin at 2048."
+        check: "uv_out_of_bounds returns 0 and islands do not overlap unless the brief allows it"
+        needs: [mark-seams]
+        source: {file: SKILL.md, section: Workflow}
+      - id: set-texel-density
+        when: "channel 0 is unwrapped"
+        do: "Measure with texel_density, scale with set_texel_density to the target within about 10 %, and write the measured value in the hand-off."
+        check: "the density is within the target range and uv_out_of_bounds is still 0"
+        needs: [unwrap-uv0]
+        source: {file: SKILL.md, section: Workflow}
+      - id: add-lightmap-uv
+        when: "the project uses baked lighting"
+        do: "Call add_lightmap_uv to make channel 1; otherwise state in the hand-off that Unreal generates it."
+        check: "channel 0 is still the active and render UV"
+        needs: [set-texel-density]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: lods-and-collision
+    type: ACT
+    goal: "Make the LODs and the collision hulls."
+    entry_conditions: ["LOD0 and its UVs are final"]
+    exit_conditions: ["every LOD is within budget and every hull is convex and closed"]
+    steps:
+      - id: make-lods
+        when: "the brief lists LODs"
+        do: "Call make_lod and fit_lod_ratio per LOD; use 50 %, 25 %, 12.5 % when the brief gives no budgets and say so; check the silhouette."
+        check: "each LOD is within 3 % of its budget with the same UV channels and material slot order as LOD0"
+        needs: [set-texel-density]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: make-collision
+        when: "the brief gives a collision type"
+        do: "Make a UBX_, USP_ or UCP_ primitive, or call make_convex_collision once per convex part, and run is_convex on each hull."
+        check: "every hull is convex, closed and named UCX_<RenderMeshName>_NN with no UVs or material"
+        needs: [clean-topology]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: verify
+    type: VERIFY
+    goal: "Prove the saved file meets the brief."
+    entry_conditions: ["all requested geometry exists"]
+    exit_conditions: ["a new process confirms every number"]
+    steps:
+      - id: verify-in-new-process
+        when: "the file is saved"
+        do: "Re-open the saved file in a new process and assert dimensions, scale and rotation, triangles per LOD, topology problems, UV channels and bounds, texel density, collision names and convexity."
+        check: "every assertion passes in the new process"
+        needs: [make-lods, make-collision, add-lightmap-uv]
+        source: {file: SKILL.md, section: Workflow}
+  - id: finalize
+    type: FINALIZE
+    goal: "Hand the numbers to the export workflow."
+    entry_conditions: ["the new-process check passed"]
+    exit_conditions: ["the hand-off file holds the measured numbers"]
+    steps:
+      - id: write-handoff-numbers
+        when: "the new-process check passed"
+        do: "Put the measured numbers in the hand-off file that blender-ue-pipeline step 8 writes, and keep the source mesh in the _source collection excluded from export."
+        check: "the hand-off file lists dimensions, triangles per LOD, texel density and hull names"
+        needs: [verify-in-new-process]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: near_duplicate
+    severity: low
+    detail: "blender-retopology-uv, blender-hardsurface-modeling and blender-game-optimization overlap with this skill on retopology, UVs and triangle budgets; the body names none of them."
+  - code: dead_command_ref
+    severity: low
+    detail: "The body names get_python_api_docs, search_api_docs and execute_blender_code_for_cli, which are not horch commands or catalog skills; the skill gives no fallback when they are absent."
+    target: read-brief-and-file
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the character edge-loop check or the Blender 3.5.1 seam trap; both sit deep in Workflow step 4 and Common mistakes."
+    target: retopologize
+  - code: other
+    severity: low
+    detail: "The skill refers to blender-ue-pipeline rule 7 and rule 9 and to blender-baking step 3 by number; a renumber in those skills breaks the references without notice."
