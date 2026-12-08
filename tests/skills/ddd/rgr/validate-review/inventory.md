@@ -23,4 +23,4 @@ Check: each export of V (`STEPS`, `FOLDER`, `MD_ARTIFACTS`, `ids`, `parseTs`, `v
 
 ## Bugs found
 
-None yet.
+None.
