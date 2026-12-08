@@ -1,0 +1,186 @@
+schema_version: 1
+skill: rust-perf
+source_digest: "sha256:c5629ea212558a12f176cc40ad0a148f36c05db35311f010436dac939490c377"
+kind: procedure
+intent: >-
+  Make Rust code faster or lighter by measurement: state a numeric goal, build
+  a repeatable benchmark with a saved baseline, profile CPU and allocations,
+  change one thing, and measure again. It also covers the allocation, loop and
+  iterator checklists, release build settings, and the rule that new unsafe for
+  speed needs a benchmark gain and a safe twin test. Build-setting changes and
+  the tail-latency report are deep branches that the description omits.
+triggers:
+  - phrase: "make Rust code faster or use less memory"
+    when: "the task asks to reduce time, memory or frame-time spikes in Rust"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "diff claims a speed-up without a measurement"
+    when: "a diff or review says it improves speed and shows no number"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "clone, collect or format in a loop or per-frame function"
+    when: "a review finds an allocation in a hot path"
+    depth: 1
+    source: {file: SKILL.md, section: Checklist - allocation and copies}
+  - phrase: "unsafe or get_unchecked added for speed"
+    when: "a diff adds unsafe code and says it is for speed"
+    depth: 1
+    source: {file: SKILL.md, section: Unsafe for speed}
+  - phrase: "benchmark result near 0 ns"
+    when: "a micro-benchmark reports a time that suggests the work was removed"
+    depth: 1
+    source: {file: SKILL.md, section: Gotchas}
+  - phrase: "change lto, codegen-units, opt-level or target-cpu"
+    when: "a task changes release profile settings to gain speed"
+    depth: 1
+    source: {file: SKILL.md, section: Checklist - build settings}
+  - phrase: "report p99 or worst-case timing"
+    when: "the task measures frame or request time and a mean may hide a worse tail"
+    depth: 2
+    source: {file: SKILL.md, section: Gotchas}
+skill_links:
+  - type: composes_with
+    target: rust-unsafe-review
+    when: ["a speed change adds unsafe"]
+    reason: "the Unsafe for speed section sends the SAFETY contract and Miri check to rust-unsafe-review."
+  - type: composes_with
+    target: rust-testing
+    when: ["the safe and unsafe versions must give the same output"]
+    reason: "rust-testing gives the placement rules for the equivalence test that rust-perf requires."
+  - type: similar_to
+    target: rust-async
+    reason: "both touch Rust hot paths; rust-async owns task and runtime cost, rust-perf owns allocation and loop cost."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Fix the goal and the repeatable measurement before any change."
+    entry_conditions: ["a task, diff or review concerns Rust speed or memory"]
+    exit_conditions: ["the goal has a unit and an input, and 2 baseline runs agree within a few percent"]
+    steps:
+      - id: state-goal
+        when: "the task asks for faster code or less memory"
+        do: "State the goal as a number with the operation, the input size and the target."
+        check: "the goal has a unit and an input"
+        source: {file: SKILL.md, section: Workflow}
+      - id: build-measurement
+        when: "the goal is stated"
+        do: "Add a benchmark beside the existing ones, wrap inputs and results in std::hint::black_box, use production-like input, and save a baseline with cargo bench --bench <name> -- --save-baseline before."
+        check: "2 baseline runs on the same code give numbers within a few percent of each other"
+        needs: [state-goal]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: check-profile
+        when: "numbers will be compared across runs"
+        do: "Check lto, codegen-units, opt-level and panic in [profile.release] and [profile.bench], and measure only release builds."
+        check: "the profile settings are noted and unchanged between baseline and after runs"
+        needs: [build-measurement]
+        optional: true
+        source: {file: SKILL.md, section: Checklist - build settings}
+  - id: find-cost
+    type: ACQUIRE
+    goal: "Locate where the time or memory goes."
+    entry_conditions: ["a baseline exists"]
+    exit_conditions: ["the 1 to 3 functions that hold most of the cost are named"]
+    steps:
+      - id: profile-cpu
+        when: "the goal is time"
+        do: "Run a sampling profiler on a release build with debug symbols (cargo flamegraph, perf, samply or Instruments)."
+        check: "the profile names the hottest functions"
+        needs: [build-measurement]
+        optional: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: profile-allocations
+        when: "the goal is memory or allocation count"
+        do: "Count allocations with the repository's profiler (dhat, heaptrack, Instruments Allocations) or a counting global allocator in a test."
+        check: "the allocation count per operation is recorded"
+        needs: [build-measurement]
+        optional: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: reason
+    type: REASON
+    goal: "Pick the one change that removes the measured cost."
+    entry_conditions: ["the costly functions are named"]
+    exit_conditions: ["1 change is chosen from the checklists"]
+    steps:
+      - id: pick-change
+        when: "the costly functions are named"
+        do: "Choose 1 change from the allocation, loop and iterator, or build-setting checklists that removes the cost."
+        check: "the change targets a function named by the profile"
+        needs: [profile-cpu, profile-allocations]
+        source: {file: SKILL.md, section: Workflow}
+  - id: change
+    type: ACT
+    goal: "Apply the smallest change."
+    entry_conditions: ["1 change is chosen"]
+    exit_conditions: ["tests pass with the change in place"]
+    steps:
+      - id: apply-change
+        when: "1 change is chosen"
+        do: "Make the smallest change that removes the cost, borrowing instead of cloning, reserving capacity or reusing buffers before anything else."
+        check: "the test suite exits 0"
+        needs: [pick-change]
+        source: {file: SKILL.md, section: Checklist - allocation and copies}
+      - id: justify-unsafe
+        when: "the safe version is profiled and a safe rewrite does not remove the cost"
+        do: "Add unsafe only with a benchmark gain above the noise, keep the safe version in a test that asserts the same output, and follow rust-unsafe-review."
+        check: "the benchmark shows a gain and the equivalence test passes"
+        needs: [apply-change]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Unsafe for speed}
+  - id: verify
+    type: VERIFY
+    goal: "Prove the gain with the same input."
+    entry_conditions: ["the change is applied"]
+    exit_conditions: ["a before number and an after number exist for the same input"]
+    steps:
+      - id: measure-again
+        when: "the change is applied"
+        do: "Run cargo bench --bench <name> -- --baseline before and keep the change only if the gain is above the noise."
+        check: "the output shows a before and an after number for the same input and the change is above the noise"
+        needs: [apply-change]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: recover
+    type: RECOVER
+    goal: "Undo a change that does not help."
+    entry_conditions: ["the after number is within the noise or worse"]
+    exit_conditions: ["the change is reverted or a different change is chosen"]
+    steps:
+      - id: revert-no-gain
+        when: "the after number is not above the noise"
+        do: "Revert the change even if it should help, and return to the profile for another candidate."
+        check: "git diff shows the unhelpful change removed"
+        needs: [measure-again]
+        optional: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the numbers and the limits."
+    entry_conditions: ["the gain is verified or the change is reverted"]
+    exit_conditions: ["the report names goal, before and after, input, machine, profile and what was not measured"]
+    steps:
+      - id: report
+        when: "the measurement is done"
+        do: "Report the goal, the before and after numbers, the input, the machine, the profile and what was not measured, with p99 or max for timing goals."
+        check: "the report holds all of these items"
+        needs: [measure-again]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the release build settings checklist and the p99 tail-latency report rule."
+    target: check-profile
+  - code: untriggered_step
+    severity: low
+    detail: "The When to use list has no entry for build-setting changes, but the build settings checklist gives rules for them."
+    target: check-profile
+  - code: other
+    severity: low
+    detail: "The skill names no check for the rough Instant timing-test fallback beyond saying so in the report; the number of runs is not stated."
+    target: build-measurement
+  - code: other
+    severity: low
+    detail: "The skill says to use the docs tool for crate APIs but does not name a skill or tool, so the step cannot be traced."
+    target: SKILL.md
