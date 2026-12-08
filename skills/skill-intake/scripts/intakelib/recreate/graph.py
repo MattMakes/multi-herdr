@@ -18,6 +18,7 @@ JS_EXTENSIONS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
 JS_SUFFIX = re.compile(r"\.(?:js|jsx|mjs|cjs)$")
 SHELL_VAR_PREFIX = re.compile(r"^\$(?:\{[^}]*\}|\w+|\((?:[^()]|\([^()]*\))*\))/(.+)$")
 RUST_ROOT_FILES = ("mod.rs", "lib.rs", "main.rs")
+PY_INIT = "__init__.py"
 
 
 def _dir(path: str) -> str:
@@ -56,10 +57,15 @@ def _open_dir(name, parent: int | None) -> int:
     return os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
 
 
-def _open_beneath(root: Path, parts: list[str]) -> int:
-    fd = _open_dir(root, None)
+class Tree(NamedTuple):
+    anchor: Path
+    prefix: tuple[str, ...]
+
+
+def _open_beneath(root: Tree, parts: list[str]) -> int:
+    fd = _open_dir(root.anchor, None)
     try:
-        for part in parts[:-1]:
+        for part in [*root.prefix, *parts[:-1]]:
             nxt = _open_dir(part, fd)
             os.close(fd)
             fd = nxt
@@ -75,7 +81,7 @@ def _read_fd(fd: int) -> bytes | None:
         return fh.read(MAX_FILE_BYTES + 1)
 
 
-def _read(root: Path, rel: str) -> str | None:
+def _read(root: Tree, rel: str) -> str | None:
     parts = _parts(rel)
     try:
         data = _read_fd(_open_beneath(root, parts)) if parts else None
@@ -195,15 +201,34 @@ def _py_names(ix: _Index, bases: list[str | None], path: str, names: str) -> lis
     return [_py_module(ix, bases, _plus(path, name)) for name in names.split(",") if name]
 
 
-def _py_from(ix: _Index, bases: list[str | None], path: str, names: str) -> list[str]:
-    named = _py_names(ix, bases, path, names)
-    package = [] if named and all(named) else _py_module(ix, bases, path)
-    return [p for hit in named for p in hit] + package
+def _py_init(ix: _Index, bases: list[str | None], path: str) -> list[str]:
+    for base in bases:
+        stem = _join(base, path) if base is not None else None
+        hit = ix.first([_plus(stem, PY_INIT)]) if stem is not None else []
+        if hit:
+            return hit
+    return []
+
+
+def _py_packages(ix: _Index, bases: list[str | None], path: str) -> list[str]:
+    segments = path.split("/") if path else []
+    return [p for k in range(1, len(segments)) for p in _py_init(ix, bases, "/".join(segments[:k]))]
+
+
+def _own_package(target: str, src: str) -> bool:
+    folder = _dir(target)
+    return posixpath.basename(target) == PY_INIT and (not folder or src.startswith(folder + "/"))
+
+
+def _py_from(ix: _Index, bases: list[str | None], path: str, names: str, src: str) -> list[str]:
+    named = [p for hit in _py_names(ix, bases, path, names) for p in hit]
+    found = [*named, *_py_module(ix, bases, path), *_py_packages(ix, bases, path)]
+    return [p for p in dict.fromkeys(found) if not _own_package(p, src)]
 
 
 def _r_py(ix: _Index, spec: str, src: str) -> list[str]:
     module, names = spec.split(":", 1)
-    return _py_from(ix, *_py_target(module, src), names)
+    return _py_from(ix, *_py_target(module, src), names, src)
 
 
 def _rs_self_dir(src: str) -> str:
@@ -485,7 +510,7 @@ def layers(nodes: list[str], edges: dict[str, set[str]]) -> dict:
     return {"cycles": cycles, "breaks": _pairs(breaks), "waves": _grouped(nodes, wave), "deps": deps, "wave": wave}
 
 
-def _node_text(root: Path, record: dict) -> str | None:
+def _node_text(root: Tree, record: dict) -> str | None:
     if record.get("sha256") is None or record.get("bytes", 0) > MAX_FILE_BYTES:
         return None
     return _read(root, record["path"])
@@ -500,12 +525,12 @@ def _scan_one(language: str, text: str | None) -> tokenizer.Scan | None:
         return None
 
 
-def _scan_nodes(root: Path, records: dict[str, dict], nodes: dict[str, str]) -> dict:
+def _scan_nodes(root: Tree, records: dict[str, dict], nodes: dict[str, str]) -> dict:
     scans = {p: _scan_one(nodes[p], _node_text(root, records[p])) for p in sorted(nodes)}
     return {p: s for p, s in scans.items() if s is not None}
 
 
-def _go_modules(root: Path, files: list[dict]) -> dict[str, str]:
+def _go_modules(root: Tree, files: list[dict]) -> dict[str, str]:
     out: dict[str, str] = {}
     for record in sorted((f for f in files if posixpath.basename(f["path"]) == "go.mod"), key=lambda f: f["path"]):
         m = GO_MODULE.search(_node_text(root, record) or "")
@@ -685,7 +710,7 @@ def _file_section(fg: FileGraph) -> dict:
             "waves": layer["waves"]}
 
 
-def _file_graph(root: Path, files: list[dict]) -> FileGraph:
+def _file_graph(root: Tree, files: list[dict]) -> FileGraph:
     nodes = _graph_nodes(files)
     scans = _scan_nodes(root, {f["path"]: f for f in files}, nodes)
     edges, misses = _file_edges(_Index(nodes, scans, _go_modules(root, files)), scans)
@@ -698,8 +723,9 @@ def _cycle_rows(level: str, section: dict) -> list[dict]:
             for members in section["cycles"]]
 
 
-def analyze(root: Path, files: list[dict], capabilities: list[dict]) -> dict:
-    fg = _file_graph(root, files)
+def analyze(root: Path, files: list[dict], capabilities: list[dict], anchor: Path | None = None) -> dict:
+    top = root if anchor is None else anchor
+    fg = _file_graph(Tree(top, root.relative_to(top).parts), files)
     units = _units(capabilities, fg.edges, frozenset(f["path"] for f in files if f["role"] == "test"))
     section = _file_section(fg)
     return {"schema_version": 1, "summary": _summary(fg, len(section["cycles"]), units), "files": section,

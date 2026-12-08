@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
 import tempfile
 import time
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock
 
@@ -304,6 +306,33 @@ class ImportGraphTest(RecreateTestCase):
         body = (c / "capabilities.json").read_bytes()
         self.assertEqual(doc["capability_list_sha256"], hashlib.sha256(body).hexdigest())
 
+    def test_graph_reads_the_gate1_state_under_the_transition_lock(self):
+        from intakelib.recreate import cmd_graph, curate, state
+
+        c = self.acquired(DAG, [capability("core", ["core/"])])
+        held = state.transition
+
+        @contextmanager
+        def approved_while_waiting(t):
+            with held(t):
+                manifest = json.loads((c / "task.json").read_text(encoding="utf-8"))
+                bind(c, c / "task.json", {**manifest, "gate1": "approved"})
+                yield
+
+        with mock.patch.object(state, "transition", approved_while_waiting):
+            with self.assertRaises(curate.CurateRefused):
+                cmd_graph.run(argparse.Namespace(task=str(c), json=False))
+        self.assertFalse((c / "graph.json").exists())
+
+    def test_a_linked_quarantine_folder_is_not_read(self):
+        c = self.acquired(DAG, [capability("core", ["core/"])])
+        moved = self.tmp / "moved-quarantine"
+        (c / "quarantine").rename(moved)
+        os.symlink(moved, c / "quarantine")
+        doc, _ = self.graph(c)
+        self.assertEqual(doc["summary"]["edges"], 0)
+        self.assertEqual(doc["files"]["unread"], sorted(n["path"] for n in doc["files"]["nodes"]))
+
     def test_graph_refuses_a_task_with_a_gate1_decision(self):
         c = self.acquired(DAG, [capability("core", ["core/"])])
         self.graph(c)
@@ -427,6 +456,9 @@ class TokenizerTest(unittest.TestCase):
                 self.assertEqual(self.refs("typescript", text), [("js", "./a")])
         self.assertEqual(self.refs("javascript", 'export const from = 1;\nexport { from };\n"./a";\n'), [])
 
+    def test_python_relative_import_of_the_own_package(self):
+        self.assertEqual(self.refs("python", "from . import d\nfrom .. import e as f\n"), [("py", "..:e"), ("py", ".:d")])
+
     def test_continued_python_string_hides_its_body(self):
         text = "s = r'a \\\nimport sibling'\nimport real\n"
         self.assertEqual(self.refs("python", text), [("py", "real:")])
@@ -492,7 +524,22 @@ class ResolveTest(unittest.TestCase):
         files = tree(self.root, {"pkg/__init__.py": "X = 1\n", "pkg/util.py": "", "main.py": "from pkg import util, X\n"})
         self.assertEqual(self.deps(self.analyze(files), "main.py"), ["pkg/__init__.py", "pkg/util.py"])
         only = tree(self.root, {"app.py": "from pkg import util\n"})
-        self.assertEqual(self.deps(self.analyze(files + only), "app.py"), ["pkg/util.py"])
+        self.assertEqual(self.deps(self.analyze(files + only), "app.py"), ["pkg/__init__.py", "pkg/util.py"])
+
+    def test_python_imports_depend_on_each_package_initializer_on_the_path(self):
+        files = tree(self.root, {"a/__init__.py": "", "a/b/__init__.py": "", "a/b/c.py": "", "a/b/d.py": "",
+                                 "main.py": "import a.b.c\n", "a/b/e.py": "from . import d\nfrom a.b import c\n"})
+        doc = self.analyze(files)
+        self.assertEqual(self.deps(doc, "main.py"), ["a/__init__.py", "a/b/__init__.py", "a/b/c.py"])
+        self.assertEqual(self.deps(doc, "a/b/e.py"), ["a/b/c.py", "a/b/d.py"])
+
+    def test_a_separately_owned_initializer_comes_in_an_earlier_wave(self):
+        files = tree(self.root, {"pkg/__init__.py": "REGISTRY = {}\n", "pkg/util.py": "", "app/main.py":
+                                 "from pkg import util\n"})
+        caps = [capability("init", ["pkg/__init__.py"]), capability("util", ["pkg/util.py"]),
+                capability("app", ["app/"])]
+        units = {u["capability_id"]: (u["depends_on"], u["wave"]) for u in self.analyze(files, caps)["units"]["nodes"]}
+        self.assertEqual(units["app"], (["init", "util"], 2))
 
     def test_require_of_the_parent_folder_resolves_the_root_index(self):
         files = tree(self.root, {"index.js": "", "src/a.js": 'require("..");\n'})
@@ -512,11 +559,24 @@ class ResolveTest(unittest.TestCase):
         write_files(outside, {"secret.py": "import pkg.util\n", "inner/b.py": "import pkg.util\n"})
         files = tree(self.root, {"pkg/util.py": "", "a.py": "import pkg.util\n"})
         os.symlink(outside / "inner", self.root / "link")
+        absolute = str(outside / "secret.py")
         rows = [*files, *({"path": p, "language": "python", "role": "source", "sha256": "0" * 64, "bytes": 16}
-                          for p in ("../outside/secret.py", "link/b.py", "/etc/hosts.py", "pkg/../a.py"))]
+                          for p in ("../outside/secret.py", "link/b.py", absolute, "pkg/../a.py"))]
         doc = self.analyze(rows)
         self.assertEqual(self.deps(doc, "a.py"), ["pkg/util.py"])
-        self.assertEqual(doc["files"]["unread"], ["../outside/secret.py", "/etc/hosts.py", "link/b.py", "pkg/../a.py"])
+        self.assertEqual(self.deps(doc, absolute), [])
+        self.assertEqual(doc["files"]["unread"], sorted(["../outside/secret.py", absolute, "link/b.py", "pkg/../a.py"]))
+
+    def test_a_linked_ancestor_below_the_anchor_is_not_read(self):
+        from intakelib.recreate import graph
+
+        real = self.root.parent / "real"
+        files = tree(real / "src", {"pkg/util.py": "", "a.py": "import pkg.util\n"})
+        os.symlink(real, self.root.parent / "quarantine")
+        linked = graph.analyze(self.root.parent / "quarantine" / "src", files, [], anchor=self.root.parent)
+        self.assertEqual(linked["files"]["unread"], ["a.py", "pkg/util.py"])
+        direct = graph.analyze(real / "src", files, [], anchor=self.root.parent)
+        self.assertEqual(self.deps(direct, "a.py"), ["pkg/util.py"])
 
     def test_a_file_over_the_parse_limit_is_unread_and_the_rest_still_resolve(self):
         files = tree(self.root, {"src/lib.rs": "mod net;\n", "src/net.rs": "",

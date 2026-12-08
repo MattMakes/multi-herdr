@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-import fcntl
 import json
-import os
 import sys
-from contextlib import contextmanager
 from pathlib import Path
 from typing import NamedTuple
 
@@ -13,7 +10,6 @@ from ..task import TaskError
 from . import authority, capabilities, curate, graph, state
 
 HELP = "build the coarse import graph, its cycles and the dependency waves of the capabilities"
-LOCK = "capabilities.lock"
 UNSET_DIGEST = "0" * 64
 
 
@@ -52,7 +48,8 @@ def _declared_only(capabilities: list[dict], earlier: _Earlier) -> list[dict]:
 
 def _graph(t: task.Task, capabilities: list[dict]) -> dict:
     inventory = _require(t, "inventory.json", "run recreate acquire first")
-    doc = graph.analyze(t.c / "quarantine" / "src", inventory["files"], _declared_only(capabilities, _earlier(t)))
+    doc = graph.analyze(t.c / "quarantine" / "src", inventory["files"], _declared_only(capabilities, _earlier(t)),
+                        anchor=t.c)
     doc["task_id"] = t.id
     return doc
 
@@ -101,20 +98,10 @@ def _publish(t: task.Task, doc: dict, caps: dict, full: bool) -> int:
     return 0
 
 
-@contextmanager
-def locked(t: task.Task):
-    fd = os.open(state.private_root(state.authority_root(t)) / LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
-    finally:
-        os.close(fd)
-
-
 def run(args) -> int:
-    t = state.load(args.task)
-    curate.check_open(t.manifest)
-    with locked(t):
+    with state.transition(state.load(args.task)):
+        t = state.load(args.task)
+        curate.check_open(t.manifest)
         caps = _require(t, "capabilities.json", "run recreate capabilities first")
         doc = _graph(t, caps["capabilities"])
         _apply(caps, doc["units"]["nodes"])

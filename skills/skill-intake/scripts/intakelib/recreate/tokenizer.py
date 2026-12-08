@@ -572,7 +572,8 @@ def _py_from(toks: list[Token], i: int) -> list[tuple[str, str]]:
     level = 0
     while _val(toks, i + level) == ".":
         level += 1
-    name, j = _dotted(toks, i + level)
+    bare = level and _word(toks, i + level, "import")
+    name, j = ("", i + level) if bare else _dotted(toks, i + level)
     if _val(toks, j) != "import" or not (level or name):
         return []
     return [("py", "." * level + name + ":" + ",".join(_py_names(toks, j + 1)))]
