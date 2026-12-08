@@ -185,52 +185,108 @@ function collectEdges(root, abs) {
   return out;
 }
 
-function snapAll(norm, abs, rawEdges) {
+function snapNodes(norm, abs) {
   const nodes = new Map();
   const delta = new Map();
-  for (const n of norm.nodes) {
-    const p = abs.get(n.id);
-    const x = snap(p.x); const y = snap(p.y);
-    delta.set(n.id, { dx: x - p.x, dy: y - p.y });
-    nodes.set(n.id, { x, y, w: p.w, h: p.h });
-  }
-  const edges = new Map();
-  for (const e of norm.edges) {
-    const raw = rawEdges.get(e.id);
-    if (!raw || raw.points.length < 2) { edges.set(e.id, { points: [], labelAt: null }); continue; }
-    const pts = raw.points.map((p) => ({ ...p }));
-    const moveEnd = (index, next, d) => {
-      const p = pts[index]; const q = pts[next];
-      const horizontal = Math.abs(p.y - q.y) < 0.01;
-      p.x += d.dx; p.y += d.dy;
-      if (q) { if (horizontal) q.y += d.dy; else q.x += d.dx; }
-    };
-    if (pts.length === 2) {
-      const a = delta.get(e.from); const b = delta.get(e.to);
-      const horizontal = Math.abs(pts[0].y - pts[1].y) < 0.01;
-      pts[0].x += a.dx; pts[0].y += a.dy; pts[1].x += b.dx; pts[1].y += b.dy;
-      if (horizontal) { const y = (pts[0].y + pts[1].y) / 2; pts[0].y = y; pts[1].y = y; } else { const x = (pts[0].x + pts[1].x) / 2; pts[0].x = x; pts[1].x = x; }
-    } else {
-      moveEnd(0, 1, delta.get(e.from));
-      moveEnd(pts.length - 1, pts.length - 2, delta.get(e.to));
-    }
-    const points = dedupe(pts.map((p) => ({ x: r1(p.x), y: r1(p.y) })));
-    const labelAt = raw.labelAt ? { x: r1(raw.labelAt.x), y: r1(raw.labelAt.y) } : midpoint(points);
-    edges.set(e.id, { points, labelAt });
-  }
-  const groups = new Map();
-  for (const g of norm.groups) {
-    const members = g.members.map((m) => nodes.get(m)).filter(Boolean);
-    const p = abs.get(g.id);
-    if (!members.length) { groups.set(g.id, { x: snap(p.x), y: snap(p.y), w: snapUp(p.w), h: snapUp(p.h) }); continue; }
-    const minX = Math.min(...members.map((m) => m.x)) - GROUP_PAD.left;
-    const minY = Math.min(...members.map((m) => m.y)) - GROUP_PAD.top;
-    const maxX = Math.max(...members.map((m) => m.x + m.w)) + GROUP_PAD.right;
-    const maxY = Math.max(...members.map((m) => m.y + m.h)) + GROUP_PAD.bottom;
-    const x = Math.min(snap(p.x), snap(minX));
-    const y = Math.min(snap(p.y), snap(minY));
-    groups.set(g.id, { x, y, w: Math.max(snapUp(p.x + p.w), snapUp(maxX)) - x, h: Math.max(snapUp(p.y + p.h), snapUp(maxY)) - y });
-  }
+  for (const n of norm.nodes) addSnappedNode(n.id, abs.get(n.id), nodes, delta);
+  return { nodes, delta };
+}
+
+function addSnappedNode(id, p, nodes, delta) {
+  const x = snap(p.x);
+  const y = snap(p.y);
+  delta.set(id, { dx: x - p.x, dy: y - p.y });
+  nodes.set(id, { x, y, w: p.w, h: p.h });
+}
+
+function movePoint(p, offset) {
+  p.x += offset.dx;
+  p.y += offset.dy;
+}
+
+function edgeAxis(p, q) {
+  return Math.abs(p.y - q.y) < 0.01 ? 'y' : 'x';
+}
+
+function moveEnd(p, q, offset) {
+  const axis = edgeAxis(p, q);
+  movePoint(p, offset);
+  q[axis] += axis === 'y' ? offset.dy : offset.dx;
+}
+
+function snapStraightEdge([a, b], fromDelta, toDelta) {
+  const axis = edgeAxis(a, b);
+  movePoint(a, fromDelta);
+  movePoint(b, toDelta);
+  a[axis] = b[axis] = (a[axis] + b[axis]) / 2;
+}
+
+function adjustEndpoints(points, fromDelta, toDelta) {
+  const last = points.length - 1;
+  if (last === 1) return snapStraightEdge(points, fromDelta, toDelta);
+  moveEnd(points[0], points[1], fromDelta);
+  moveEnd(points[last], points[last - 1], toDelta);
+}
+
+function roundPoint(p) {
+  return { x: r1(p.x), y: r1(p.y) };
+}
+
+function snapEdge(raw, fromDelta, toDelta) {
+  const pts = raw.points.map((p) => ({ ...p }));
+  adjustEndpoints(pts, fromDelta, toDelta);
+  const points = dedupe(pts.map(roundPoint));
+  return { points, labelAt: raw.labelAt ? roundPoint(raw.labelAt) : midpoint(points) };
+}
+
+function snapEdgeEntry(rawEdges, delta, edge) {
+  const raw = rawEdges.get(edge.id);
+  const result = raw && raw.points.length >= 2
+    ? snapEdge(raw, delta.get(edge.from), delta.get(edge.to))
+    : { points: [], labelAt: null };
+  return [edge.id, result];
+}
+
+function snapEmptyGroup(p) {
+  return { x: snap(p.x), y: snap(p.y), w: snapUp(p.w), h: snapUp(p.h) };
+}
+
+function boxStart(axis, box) {
+  return box[axis];
+}
+
+function boxEnd(axis, span, box) {
+  return box[axis] + box[span];
+}
+
+function snappedGroupStart(p, members, axis, pad) {
+  const start = Math.min(...members.map(boxStart.bind(undefined, axis)));
+  return Math.min(snap(p[axis]), snap(start - pad));
+}
+
+function snappedGroupEnd(p, members, axis, span, pad) {
+  const end = Math.max(...members.map(boxEnd.bind(undefined, axis, span)));
+  return Math.max(snapUp(boxEnd(axis, span, p)), snapUp(end + pad));
+}
+
+function snapGroupBounds(p, members) {
+  const x = snappedGroupStart(p, members, 'x', GROUP_PAD.left);
+  const y = snappedGroupStart(p, members, 'y', GROUP_PAD.top);
+  const right = snappedGroupEnd(p, members, 'x', 'w', GROUP_PAD.right);
+  const bottom = snappedGroupEnd(p, members, 'y', 'h', GROUP_PAD.bottom);
+  return { x, y, w: right - x, h: bottom - y };
+}
+
+function snapGroupEntry(abs, nodes, g) {
+  const members = g.members.map(nodes.get.bind(nodes)).filter(Boolean);
+  const p = abs.get(g.id);
+  return [g.id, members.length ? snapGroupBounds(p, members) : snapEmptyGroup(p)];
+}
+
+function snapAll(norm, abs, rawEdges) {
+  const { nodes, delta } = snapNodes(norm, abs);
+  const edges = new Map(norm.edges.map(snapEdgeEntry.bind(undefined, rawEdges, delta)));
+  const groups = new Map(norm.groups.map(snapGroupEntry.bind(undefined, abs, nodes)));
   return { nodes, edges, groups };
 }
 
