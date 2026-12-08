@@ -1,0 +1,215 @@
+schema_version: 1
+skill: ue-gameplay-tags-messaging
+source_digest: "sha256:b2d227264c846edbb77abc74d50fc616dd7fcb56842bd195ca4f24f5a3d83e05"
+kind: reference
+intent: >-
+  Reference for Unreal Engine 5.8 Gameplay Tags and decoupled gameplay
+  messaging in C++: native and ini tag definition, match semantics, tag
+  queries, tag-driven design, replication cost, editor filtering, and the
+  choice between a subsystem delegate, the AsyncMessageSystem plugin and GAS
+  events. Deep branches cover restricted tags, redirect chains, per-actor
+  message endpoints, the Lyra message router that is not in the engine, and
+  the replication settings.
+triggers:
+  - phrase: "FGameplayTag, FGameplayTagContainer or FGameplayTagQuery"
+    when: "the task defines, matches, queries or stores Gameplay Tags in C++"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "event bus or message bus between gameplay systems"
+    when: "systems must broadcast events without hard references"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "UE_DEFINE_GAMEPLAY_TAG native tag"
+    when: "the task declares a native tag in a module"
+    depth: 1
+    source: {file: SKILL.md, section: Native Tag Definitions}
+  - phrase: "DefaultGameplayTags.ini or tag data table"
+    when: "the task adds tags from ini or a UDataTable"
+    depth: 1
+    source: {file: SKILL.md, section: Ini and Data Table Tag Sources}
+  - phrase: "rename a tag without breaking assets"
+    when: "an existing tag name changes"
+    depth: 1
+    source: {file: SKILL.md, section: Ini and Data Table Tag Sources}
+  - phrase: "HasTag versus HasTagExact"
+    when: "the task needs parent-aware or exact tag matching"
+    depth: 1
+    source: {file: SKILL.md, section: Matching Semantics}
+  - phrase: "Categories meta tag picker filter"
+    when: "a property or pin must show only 1 tag subtree"
+    depth: 1
+    source: {file: SKILL.md, section: Editor UX and Filtering}
+  - phrase: "AsyncMessageSystem or gameplay message subsystem"
+    when: "the task needs tag-addressed or off-thread messaging"
+    depth: 1
+    source: {file: SKILL.md, section: Decoupled Messaging}
+  - phrase: "GameplayMessageSubsystem include does not resolve"
+    when: "code includes the Lyra message router header"
+    depth: 1
+    source: {file: SKILL.md, section: Decoupled Messaging}
+  - phrase: "restricted gameplay tags with owners"
+    when: "top-level tags may be edited only by named owners"
+    depth: 2
+    source: {file: references/gameplay-tag-reference.md, section: Ini and data table sources in detail}
+  - phrase: "redirect chain A to B to C"
+    when: "several redirects are listed for 1 tag"
+    depth: 2
+    source: {file: references/gameplay-tag-reference.md, section: Redirects}
+  - phrase: "FGameplayTagRedirectors link error"
+    when: "code from another module calls the redirectors class"
+    depth: 2
+    source: {file: references/gameplay-tag-reference.md, section: Redirects}
+  - phrase: "per-actor message endpoint stays null"
+    when: "UAsyncMessageBindingComponent gives no endpoint"
+    depth: 2
+    source: {file: references/gameplay-messaging.md, section: Behaviour worth knowing}
+  - phrase: "message listener has not run after QueueMessageForBroadcast"
+    when: "a listener is expected to run synchronously"
+    depth: 2
+    source: {file: references/gameplay-messaging.md, section: Behaviour worth knowing}
+  - phrase: "AsyncMessage callstack in Shipping"
+    when: "queue-time callstacks are needed in a Shipping build"
+    depth: 2
+    source: {file: references/gameplay-messaging.md, section: Behaviour worth knowing}
+  - phrase: "message does not reach the other machine"
+    when: "a broadcast must cross the network"
+    depth: 2
+    source: {file: references/gameplay-messaging.md, section: Messaging and the network}
+  - phrase: "CommonlyReplicatedTags and NetIndexFirstBitSegment"
+    when: "tuning tag replication bit cost"
+    depth: 2
+    source: {file: references/gameplay-tag-reference.md, section: Replication settings reference}
+  - phrase: "CategoryRemapping for engine Categories filters"
+    when: "an engine property must show project tags"
+    depth: 2
+    source: {file: references/gameplay-tag-reference.md, section: Editor filtering metadata}
+skill_links:
+  - type: composes_with
+    target: ue-gameplay-abilities
+    reason: "ue-gameplay-abilities owns ability gates, granted tags and gameplay events that consume these tags."
+  - type: composes_with
+    target: ue-networking-replication
+    reason: "ue-networking-replication owns the wire cost and RPCs for properties that carry tag containers."
+  - type: composes_with
+    target: ue-game-features
+    reason: "a Game Feature plugin registers its tag ini sources while it is active."
+  - type: composes_with
+    target: ue-state-trees
+    reason: "State Tree conditions and tasks evaluate tag containers and queries."
+  - type: composes_with
+    target: ue-data-assets-tables
+    reason: "a UDataTable of FGameplayTagTableRow is a tag source."
+  - type: depends_on
+    target: ue-cpp-foundations
+    reason: "UPROPERTY and UFUNCTION specifiers, delegates and subsystems host the tag and messaging code."
+  - type: composes_with
+    target: ue-ai-navigation
+    reason: "Smart Object and behaviour tag filtering use tags from this skill."
+topics:
+  - id: tag-sources
+    title: "Tag sources"
+    triggers: ["native tag", "DefaultGameplayTags.ini", "Config/Tags", "data table tags"]
+    summary: "4 sources feed 1 dictionary in UGameplayTagsManager: native macros, default ini, extra ini and data tables; a child tag registers its parents."
+    source: {file: SKILL.md, section: Tag Sources}
+  - id: native-tags
+    title: "Native tag definitions"
+    triggers: ["UE_DECLARE_GAMEPLAY_TAG_EXTERN", "UE_DEFINE_GAMEPLAY_TAG_COMMENT", "AddNativeGameplayTag"]
+    summary: "Declare in a header and define in exactly 1 .cpp; pass bare string literals; register late tags from CallOrRegister_OnAddNativeTagsDelegate."
+    source: {file: SKILL.md, section: Native Tag Definitions}
+  - id: ini-sources
+    title: "Ini and data table tag sources"
+    triggers: ["GameplayTagList", "GameplayTagTableList", "AddTagIniSearchPath", "GameplayTagRedirects"]
+    summary: "Project settings write DefaultGameplayTags.ini; a rename needs a redirect in the same commit or assets load an invalid tag."
+    source: {file: SKILL.md, section: Ini and Data Table Tag Sources}
+  - id: matching
+    title: "Matching semantics"
+    triggers: ["MatchesTag", "HasTagExact", "HasAny empty argument", "Filter"]
+    summary: "Plain calls match parents and Exact calls match names; HasAny is false and HasAll is true for an empty argument."
+    source: {file: SKILL.md, section: Matching Semantics}
+  - id: queries
+    title: "Tag queries"
+    triggers: ["FGameplayTagQuery", "BuildQuery", "MakeQuery_MatchAnyTags", "ReplaceTagsFast"]
+    summary: "Build a query once, store it, and call Matches in the hot path; expose it as a UPROPERTY for the designer query editor."
+    source: {file: SKILL.md, section: Tag Queries}
+  - id: tag-driven-design
+    title: "Tag-driven design"
+    triggers: ["IGameplayTagAssetInterface", "FGameplayTagCountContainer", "counted tags"]
+    summary: "Expose owned tags through the interface; use a count container when several sources grant the same tag; tags name states, not objects."
+    source: {file: SKILL.md, section: Tag-Driven Design}
+  - id: replication-performance
+    title: "Replication and performance"
+    triggers: ["FastReplication", "bDynamicReplication", "RequestGameplayTag per tick", "AddTagFast"]
+    summary: "Resolve tags once; FastReplication needs identical client and server dictionaries; late native registration breaks the net index table."
+    source: {file: SKILL.md, section: Replication and Performance}
+  - id: messaging-choice
+    title: "Choosing a messaging mechanism"
+    triggers: ["subsystem delegate", "AsyncMessageSystem", "SendGameplayEventToActor"]
+    summary: "Start with a dynamic multicast delegate on a subsystem; use AsyncMessageSystem for tag hierarchy or off-thread listeners; leave GAS events to ue-gameplay-abilities."
+    source: {file: SKILL.md, section: Decoupled Messaging}
+  - id: async-message-recipe
+    title: "AsyncMessageSystem queue recipe"
+    triggers: ["QueueMessageForBroadcast", "FAsyncMessageId", "FInstancedStruct payload", "GetSharedMessageSystem"]
+    summary: "Enable the Experimental plugin, add the module, then queue an FInstancedStruct payload under a native message tag from the world subsystem's shared system."
+    source: {file: references/gameplay-messaging.md, section: Full recipe}
+  - id: lyra-router
+    title: "Lyra message router is not engine code"
+    triggers: ["UGameplayMessageSubsystem", "GameplayMessageRouter", "Listen For Gameplay Messages"]
+    summary: "The router is Lyra sample code; copy it into your module or use AsyncMessageSystem."
+    source: {file: SKILL.md, section: Decoupled Messaging}
+  - id: editor-filtering
+    title: "Editor UX and filtering"
+    triggers: ["Categories meta", "GameplayTagFilter", "FGameplayTagCategoryRemap"]
+    summary: "Categories restricts a picker to 1 or more subtrees; GameplayTagFilter does the same for a function pin; CategoryRemapping redirects engine filters."
+    source: {file: SKILL.md, section: Editor UX and Filtering}
+  - id: deprecated-apis
+    title: "Deprecated and nonexistent APIs"
+    triggers: ["OnLastChanceToAddNativeTags", "DEFINE_GAMEPLAY_TAG without UE_", "Container.MatchesAll", "MakeQuery_MatchAnyTagsExact"]
+    summary: "A 14-row table maps each removed or invented call to its 5.8 replacement."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["tag request during static init", "duplicate native tag symbol", "BuildQuery per frame"]
+    summary: "8 mistakes: early request, duplicate definition, MatchesTag for exactness, hard-coded strings, missing dependency, no redirect, late native add, per-frame query."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: restricted-tags
+    title: "Restricted tags"
+    triggers: ["FRestrictedGameplayTagTableRow", "RestrictedConfigFiles", "bAllowNonRestrictedChildren"]
+    summary: "Restricted tag lists live under Config/Tags and name Owners who edit them; use them for the top 2 levels of a large hierarchy."
+    source: {file: references/gameplay-tag-reference.md, section: Ini and data table sources in detail}
+  - id: redirect-details
+    title: "Redirect details"
+    triggers: ["FGameplayTagRedirect", "RedirectSingleGameplayTag", "multi-hop redirect"]
+    summary: "Redirect chains flatten with a 10-iteration guard; a redirect to an unregistered name gives an invalid tag; FGameplayTagRedirectors is not exported."
+    source: {file: references/gameplay-tag-reference.md, section: Redirects}
+  - id: message-behaviour
+    title: "AsyncMessageSystem behaviour"
+    triggers: ["deferred delivery", "parent fan-out", "binding endpoint", "ENABLE_ASYNC_MESSAGES_DEBUG"]
+    summary: "Payloads are copied, delivery and binding are deferred, parents receive child messages, and the stock endpoint component needs a subclass that sets bWantsInitializeComponent."
+    source: {file: references/gameplay-messaging.md, section: Behaviour worth knowing}
+  - id: message-network
+    title: "Messaging and the network"
+    triggers: ["replicate a message", "OnRep broadcast"]
+    summary: "No mechanism replicates; replicate a property or call an RPC, then broadcast the message on each machine."
+    source: {file: references/gameplay-messaging.md, section: Messaging and the network}
+  - id: replication-settings
+    title: "Replication settings reference"
+    triggers: ["CommonlyReplicatedTags", "NetIndexFirstBitSegment", "NumBitsForContainerSize", "GetNetIndexTrueBitNum"]
+    summary: "Tags in CommonlyReplicatedTags take low net indices; size the first bit segment and the container bits from real data."
+    source: {file: references/gameplay-tag-reference.md, section: Replication settings reference}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches: restricted tags, redirect chain flattening, per-actor message endpoints and the replication settings table."
+    target: references/gameplay-tag-reference.md
+  - code: other
+    severity: low
+    detail: "SKILL.md Common Mistakes names 8 mistakes but the Deprecated table and the Lyra warning repeat the same Lyra fact in 3 places."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The stock UAsyncMessageBindingComponent never sets bWantsInitializeComponent, so its endpoint stays null; SKILL.md does not mention this and only the messaging reference does."
+    target: references/gameplay-messaging.md
+  - code: untriggered_step
+    severity: low
+    detail: "The description has no trigger for restricted tags, CategoryRemapping or CommonlyReplicatedTags, which only the reference files cover."
+    target: references/gameplay-tag-reference.md
