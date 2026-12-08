@@ -774,20 +774,14 @@ impl Roster {
             Ok(catalog) => catalog,
             Err(e) => return vec![format!("skill coverage: {e:#}")],
         };
-        let no_skills = SkillCatalog::default();
-        let teammates =
-            match Inputs::load(SkillsFrom::Catalog(&no_skills), TeammatesFrom::Roster(self)) {
-                Ok(inputs) => inputs.teammates,
-                Err(e) => return vec![format!("skill coverage: {e:#}")],
-            };
-        let graph = assemble(&Inputs {
-            catalog: catalog.clone(),
-            skills: Vec::new(),
-            teammates,
-        });
-        let mut problems = coverage_problems(&graph, &catalog);
+        let inputs = match Inputs::load(SkillsFrom::Catalog(&catalog), TeammatesFrom::Roster(self)) {
+            Ok(inputs) => inputs,
+            Err(e) => return vec![format!("skill coverage: {e:#}")],
+        };
+        let graph = assemble(&inputs);
+        let mut problems = coverage_problems(&graph, &inputs.catalog);
         for node in graph.teammates.values() {
-            problems.extend(teammate_link_problems(&graph, node, &catalog));
+            problems.extend(teammate_link_problems(&graph, node, &inputs.catalog));
         }
         problems
     }

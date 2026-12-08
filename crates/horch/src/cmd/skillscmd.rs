@@ -313,10 +313,11 @@ fn graph_gaps(inputs: &Inputs, json: bool) -> Result<()> {
     }
     for g in &report.entries {
         output::println(&format!(
-            "{:<6} {:<20} {} impact={}: {}",
+            "{:<6} {:<20} {} origin={} impact={}: {}",
             g.severity.as_str(),
             g.kind.as_str(),
             g.node,
+            g.origin.as_str(),
             g.impact,
             g.detail
         ));

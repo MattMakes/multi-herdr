@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use serde::Serialize;
@@ -47,7 +47,23 @@ impl LinkType {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    Builtin,
+    User,
+}
+
+impl Origin {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Origin::Builtin => "builtin",
+            Origin::User => "user",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TeammateLink {
     pub teammate: String,
     pub skill: String,
@@ -58,7 +74,8 @@ pub struct TeammateLink {
     pub when: Vec<LinkWhenPredicate>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum GraphState {
     Fresh,
     Stale,
@@ -66,26 +83,46 @@ pub enum GraphState {
     Invalid,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SkillNode {
     pub id: String,
+    pub origin: Origin,
     pub logic_path: PathBuf,
     pub state: GraphState,
+    pub triggers: Vec<String>,
     pub logic: Option<LogicGraph>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TeammateNode {
     pub name: String,
+    pub origin: Origin,
     pub path: PathBuf,
     pub skill_links: BTreeMap<String, SkillLinkSpec>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct UnknownSkill {
+    pub teammate: String,
+    pub skill: String,
+}
+
+impl std::fmt::Display for UnknownSkill {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "teammate '{}' names skill '{}', which is not in the catalog",
+            self.teammate, self.skill
+        )
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct SkillGraph {
     pub skills: BTreeMap<String, SkillNode>,
     pub teammates: BTreeMap<String, TeammateNode>,
     pub links: Vec<TeammateLink>,
+    pub unknown_skills: Vec<UnknownSkill>,
 }
 
 impl SkillGraph {
@@ -113,12 +150,18 @@ pub(crate) fn assemble_checked(inputs: &Inputs) -> (SkillGraph, Vec<ValidationPr
                 continue;
             }
         };
-        let links = teammate_links(&teammate, &inputs.catalog, source, &mut problems);
+        let (known, unknown) = split_unknown(&teammate, &inputs.catalog);
+        for u in &unknown {
+            problems.push(ValidationProblem::new(&source.path, 1, u.to_string()));
+        }
+        graph.unknown_skills.extend(unknown);
+        let links = teammate_links(&known, &inputs.catalog, source, &mut problems);
         graph.links.extend(links);
         graph.teammates.insert(
             teammate.name.clone(),
             TeammateNode {
                 name: teammate.name.clone(),
+                origin: source.origin,
                 path: source.path.clone(),
                 skill_links: teammate.skill_links,
             },
@@ -127,7 +170,43 @@ pub(crate) fn assemble_checked(inputs: &Inputs) -> (SkillGraph, Vec<ValidationPr
     graph.links.sort_by(|a, b| {
         (&a.teammate, &a.skill, a.link_type).cmp(&(&b.teammate, &b.skill, b.link_type))
     });
+    graph.unknown_skills.sort();
     (graph, problems)
+}
+
+fn split_unknown(teammate: &Teammate, catalog: &SkillCatalog) -> (Teammate, Vec<UnknownSkill>) {
+    let known = |name: &String| catalog.lookup(name).is_some();
+    let named = teammate
+        .skills
+        .iter()
+        .chain(&teammate.available_skills)
+        .chain(teammate.skills_when.values().flatten());
+    let unknown = named
+        .filter(|name| !known(name))
+        .map(|name| UnknownSkill {
+            teammate: teammate.name.clone(),
+            skill: name.clone(),
+        })
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    if unknown.is_empty() {
+        return (teammate.clone(), unknown);
+    }
+    let mut kept = teammate.clone();
+    kept.skills.retain(known);
+    kept.available_skills.retain(known);
+    for skills in kept.skills_when.values_mut() {
+        skills.retain(known);
+    }
+    (kept, unknown)
+}
+
+fn skill_triggers(source: &SkillSource, logic: Option<&LogicGraph>) -> Vec<String> {
+    match logic {
+        Some(logic) => logic.triggers.iter().map(|t| t.phrase.clone()).collect(),
+        None => vec![source.description.clone()],
+    }
 }
 
 fn skill_node_of(source: &SkillSource, problems: &mut Vec<ValidationProblem>) -> SkillNode {
@@ -148,8 +227,10 @@ fn skill_node_of(source: &SkillSource, problems: &mut Vec<ValidationProblem>) ->
     };
     SkillNode {
         id: source.id.clone(),
+        origin: source.origin,
         logic_path: source.logic_path.clone(),
         state,
+        triggers: skill_triggers(source, logic.as_ref()),
         logic,
     }
 }

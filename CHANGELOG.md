@@ -14,6 +14,10 @@
   reason for each match, and `horch ledger step <skill> <step-id>` records a
   step as `done`, `skipped` or `blocked`. `horch ledger show` lists the
   reports. `horch ledger finish` does not wait for them.
+- The skill graph covers your own teammates in `~/.config/horch` and your
+  operator skills. Each gap row shows its origin, `builtin` or `user`. A
+  teammate that names a skill that does not exist is an `unknown_skill` gap.
+  A skill without `graph/` is a `missing` node, not an error.
 - `horch ledger claim` adds skills that match the ticket to `LOAD FIRST`
   (3 at most) and prints a trigger list of at most 12 lines and 1,600 bytes
   for the persona.

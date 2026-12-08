@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Serialize, Serializer};
 
-use super::graph::{GraphState, LinkType, SkillGraph, SkillNode, Strength};
+use super::graph::{GraphState, LinkType, Origin, SkillGraph, SkillNode, Strength};
 use super::schema::{part_node, skill_node, teammate_node, FindingCode, LogicGraph, Severity};
 
 const OVERLOADED_EXPECTS: usize = 3;
@@ -16,6 +16,7 @@ pub enum GapKind {
     WeakOnlyCoverage,
     SingleTeammate,
     OverloadedExpected,
+    UnknownSkill,
     Finding(FindingCode),
 }
 
@@ -28,6 +29,7 @@ impl GapKind {
             GapKind::WeakOnlyCoverage => "weak_only_coverage",
             GapKind::SingleTeammate => "single_teammate",
             GapKind::OverloadedExpected => "overloaded_expected",
+            GapKind::UnknownSkill => "unknown_skill",
             GapKind::Finding(code) => code.as_str(),
         }
     }
@@ -44,6 +46,7 @@ pub struct GapEntry {
     pub severity: Severity,
     pub kind: GapKind,
     pub node: String,
+    pub origin: Origin,
     pub impact: u64,
     pub detail: String,
 }
@@ -76,10 +79,11 @@ pub fn build_gap_report(graph: &SkillGraph, telemetry: Option<&TelemetrySummary>
         let impact = linkers as u64 + loads;
         entries.extend(skill_gaps(node, covered, impact));
         if let Some(logic) = &node.logic {
-            entries.extend(finding_gaps(logic, impact));
+            entries.extend(finding_gaps(logic, node.origin, impact));
         }
     }
     entries.extend(overloaded(graph));
+    entries.extend(unknown_skills(graph));
     entries.sort_by(|a, b| rank(a).cmp(&rank(b)));
     GapReport { entries }
 }
@@ -111,19 +115,22 @@ fn coverage(graph: &SkillGraph) -> BTreeMap<&str, Coverage> {
     out
 }
 
-fn gap(severity: Severity, kind: GapKind, node: String, impact: u64, detail: String) -> GapEntry {
+fn gap(severity: Severity, kind: GapKind, at: At, impact: u64, detail: String) -> GapEntry {
     GapEntry {
         severity,
         kind,
-        node,
+        node: at.0,
+        origin: at.1,
         impact,
         detail,
     }
 }
 
+type At = (String, Origin);
+
 fn skill_gaps(node: &SkillNode, covered: Option<&Coverage>, impact: u64) -> Vec<GapEntry> {
     let id = node.id.as_str();
-    let at = || skill_node(id);
+    let at = || (skill_node(id), node.origin);
     let mut out = Vec::new();
     match covered {
         None => out.push(gap(
@@ -166,7 +173,7 @@ fn skill_gaps(node: &SkillNode, covered: Option<&Coverage>, impact: u64) -> Vec<
     out
 }
 
-fn finding_gaps(logic: &LogicGraph, impact: u64) -> Vec<GapEntry> {
+fn finding_gaps(logic: &LogicGraph, origin: Origin, impact: u64) -> Vec<GapEntry> {
     let parts: BTreeSet<&str> = logic
         .steps()
         .map(|s| s.id.as_str())
@@ -183,7 +190,7 @@ fn finding_gaps(logic: &LogicGraph, impact: u64) -> Vec<GapEntry> {
             gap(
                 f.severity,
                 GapKind::Finding(f.code),
-                node,
+                (node, origin),
                 impact,
                 f.detail.clone(),
             )
@@ -194,8 +201,9 @@ fn finding_gaps(logic: &LogicGraph, impact: u64) -> Vec<GapEntry> {
 fn overloaded(graph: &SkillGraph) -> Vec<GapEntry> {
     graph
         .teammates
-        .keys()
-        .filter_map(|name| {
+        .values()
+        .filter_map(|t| {
+            let name = &t.name;
             let expects = graph
                 .links_of(name)
                 .filter(|l| l.link_type == LinkType::Expects)
@@ -204,11 +212,31 @@ fn overloaded(graph: &SkillGraph) -> Vec<GapEntry> {
                 gap(
                     Severity::Low,
                     GapKind::OverloadedExpected,
-                    teammate_node(name),
+                    (teammate_node(name), t.origin),
                     expects as u64,
                     format!("teammate '{name}' expects {expects} skills; keep it to {OVERLOADED_EXPECTS} or fewer"),
                 )
             })
+        })
+        .collect()
+}
+
+fn unknown_skills(graph: &SkillGraph) -> Vec<GapEntry> {
+    graph
+        .unknown_skills
+        .iter()
+        .map(|u| {
+            let origin = graph
+                .teammates
+                .get(&u.teammate)
+                .map_or(Origin::User, |t| t.origin);
+            gap(
+                Severity::High,
+                GapKind::UnknownSkill,
+                (teammate_node(&u.teammate), origin),
+                1,
+                u.to_string(),
+            )
         })
         .collect()
 }

@@ -11,7 +11,7 @@ use super::TimeWindow;
 use crate::clock;
 use crate::execution::legacy::Record;
 use crate::roster::teammate::LinkWhenPredicate;
-use crate::skill_graph::graph::{GraphState, LinkType, SkillNode, Strength, TeammateLink};
+use crate::skill_graph::graph::{GraphState, LinkType, Origin, SkillNode, Strength, TeammateLink};
 use crate::skill_graph::schema::{
     skill_node, teammate_node, Finding, LinkClass, Scene, SceneType, Severity, SkillEdgeType,
     SkillKind, Step, Topic, Trigger,
@@ -395,6 +395,7 @@ pub struct GapRow {
     pub severity: Severity,
     pub kind: String,
     pub node: String,
+    pub origin: Origin,
     pub impact: u64,
     pub detail: String,
     pub teammate: Option<String>,
@@ -410,6 +411,7 @@ impl GapRow {
             severity: entry.severity,
             kind: entry.kind.as_str().to_owned(),
             node: entry.node,
+            origin: entry.origin,
             impact: entry.impact,
             detail: entry.detail,
             teammate,
@@ -809,6 +811,10 @@ fn low_usage(graph: &SkillGraph, tel: &SkillTelemetry, m: &Measured) -> Vec<GapR
                 severity: Severity::Low,
                 kind: LOW_USAGE.to_owned(),
                 node: skill_node(&l.skill),
+                origin: graph
+                    .skills
+                    .get(&l.skill)
+                    .map_or(Origin::User, |n| n.origin),
                 impact: r.eligible_sessions,
                 detail: format!(
                     "teammate '{}' loaded skill '{}' in {} of {} sessions",

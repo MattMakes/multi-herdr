@@ -651,7 +651,7 @@ fn skills_graph_gaps_prints_text_and_json() {
     assert!(out.status.success(), "{}", text(&out));
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
     assert!(
-        stdout.contains("single_teammate") && stdout.contains("skill:alpha"),
+        stdout.contains("single_teammate") && stdout.contains("skill:alpha origin=user"),
         "{stdout}"
     );
     assert_eq!(stdout, String::from_utf8_lossy(&f.run(&["gaps"]).stdout));
@@ -663,6 +663,7 @@ fn skills_graph_gaps_prints_text_and_json() {
     assert_eq!(entry["kind"], "single_teammate");
     assert_eq!(entry["severity"], "low");
     assert_eq!(entry["node"], "skill:alpha");
+    assert_eq!(entry["origin"], "user");
 }
 
 const SEARCH_SKILLS: [(&str, &str, &str); 4] = [

@@ -417,6 +417,19 @@ impl SkillCatalog {
         self.entries.get(name)
     }
 
+    pub(crate) fn with_roster_host_skills(mut self, roster: &crate::roster::Roster) -> SkillCatalog {
+        for teammate in roster.teammates.values() {
+            let Ok(host) = SkillCatalog::default().with_host_skills(teammate, roster.home.as_deref())
+            else {
+                continue;
+            };
+            for (name, entry) in host.entries {
+                self.entries.entry(name).or_insert(entry);
+            }
+        }
+        self
+    }
+
     pub fn entries(&self) -> impl Iterator<Item = &CatalogEntry> {
         self.entries.values()
     }

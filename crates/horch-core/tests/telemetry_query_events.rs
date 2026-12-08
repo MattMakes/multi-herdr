@@ -568,7 +568,9 @@ mod skill_graph_queries {
 
     use horch_core::clock;
     use horch_core::execution::legacy::Record;
-    use horch_core::skill_graph::graph::{GraphState, SkillNode, TeammateLink, TeammateNode};
+    use horch_core::skill_graph::graph::{
+        GraphState, Origin, SkillNode, TeammateLink, TeammateNode,
+    };
     use horch_core::skill_graph::{LinkClass, LinkType, Severity, SkillGraph};
     use horch_core::taskledger::model::SkillStepReport;
     use horch_core::telemetry::query::skill_graph::*;
@@ -612,8 +614,10 @@ topics:
     fn node(id: &str, state: GraphState, logic: Option<&str>) -> (String, SkillNode) {
         let node = SkillNode {
             id: id.into(),
+            origin: Origin::Builtin,
             logic_path: PathBuf::from(format!("{id}/graph/logic.yaml")),
             state,
+            triggers: Vec::new(),
             logic: logic.map(|y| serde_yaml::from_str(y).unwrap()),
         };
         (id.into(), node)
@@ -622,6 +626,7 @@ topics:
     fn mate(name: &str) -> (String, TeammateNode) {
         let node = TeammateNode {
             name: name.into(),
+            origin: Origin::Builtin,
             path: PathBuf::from(format!("{name}.md")),
             skill_links: BTreeMap::new(),
         };
@@ -655,6 +660,7 @@ topics:
                 link("opus", "tdd", LinkType::Expects),
                 link("opus", "trace", LinkType::BodyRef),
             ],
+            unknown_skills: Vec::new(),
         }
     }
 

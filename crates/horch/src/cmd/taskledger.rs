@@ -908,31 +908,13 @@ fn graph_ids(
     catalog: &SkillCatalog,
     entry: &horch_core::skills::catalog::CatalogEntry,
 ) -> Result<Option<Vec<String>>> {
-    use horch_core::skill_graph::loader::{Inputs, SkillSource};
-    use horch_core::skill_graph::schema::LOGIC_FILE;
-    use horch_core::skills::reading;
     let skill = entry.id.as_str();
-    let files = reading::files(catalog, skill)?;
-    if !files.iter().any(|f| f == LOGIC_FILE) {
+    let Some(found) = horch_core::skill_graph::logic_of(catalog, skill)
+        .with_context(|| format!("run horch skills graph check for skill '{skill}'"))?
+    else {
         return Ok(None);
-    }
-    let text = String::from_utf8_lossy(&reading::read(catalog, skill, LOGIC_FILE)?).into_owned();
-    let source = SkillSource {
-        id: skill.to_string(),
-        logic_path: PathBuf::from(LOGIC_FILE),
-        logic_text: Some(text),
-        files,
-        content_digest: entry.content_digest,
     };
-    let inputs = Inputs {
-        catalog: SkillCatalog::default(),
-        skills: vec![source],
-        teammates: Vec::new(),
-    };
-    let graph = horch_core::skill_graph::assemble(&inputs);
-    let Some(logic) = graph.skills.get(skill).and_then(|n| n.logic.as_ref()) else {
-        bail!("the {LOGIC_FILE} of skill '{skill}' does not parse; run horch skills graph check");
-    };
+    let logic = &found.logic;
     let steps = logic.steps().map(|s| s.id.clone());
     let topics = logic.topics.iter().map(|t| t.id.clone());
     Ok(Some(steps.chain(topics).collect()))

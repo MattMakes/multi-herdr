@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
+use super::graph::Origin;
 use super::schema::LOGIC_FILE;
 use crate::digest::Digest;
 use crate::roster::repository::BUILTIN_TEAMMATES;
@@ -23,6 +24,8 @@ pub enum TeammatesFrom<'a> {
 #[derive(Debug, Clone)]
 pub struct SkillSource {
     pub id: String,
+    pub origin: Origin,
+    pub description: String,
     pub logic_path: PathBuf,
     pub logic_text: Option<String>,
     pub files: Vec<String>,
@@ -32,6 +35,7 @@ pub struct SkillSource {
 #[derive(Debug, Clone)]
 pub struct TeammateSource {
     pub name: String,
+    pub origin: Origin,
     pub path: PathBuf,
     pub text: String,
 }
@@ -45,14 +49,19 @@ pub struct Inputs {
 
 impl Inputs {
     pub fn load(skills: SkillsFrom, teammates: TeammatesFrom) -> Result<Inputs> {
-        let catalog = match skills {
+        let mut catalog = match skills {
             SkillsFrom::Catalog(catalog) => catalog.clone(),
             SkillsFrom::Dir(dir) => dir_catalog(dir)?,
         };
+        if let TeammatesFrom::Roster(roster) = &teammates {
+            catalog = catalog.with_roster_host_skills(roster);
+        }
         let skills = catalog
             .entries()
-            .map(|entry| skill_source(&catalog, entry))
-            .collect::<Result<Vec<_>>>()?;
+            .map(|entry| {
+                skill_source(&catalog, entry).unwrap_or_else(|_| unreadable_source(entry))
+            })
+            .collect();
         let teammates = match teammates {
             TeammatesFrom::Roster(roster) => roster_teammates(roster)?,
             TeammatesFrom::Dir(dir) => dir_map(dir, BTreeMap::new())?.into_values().collect(),
@@ -107,6 +116,26 @@ fn skill_dir(catalog: &SkillCatalog, entry: &CatalogEntry) -> Result<PathBuf> {
     })
 }
 
+fn origin_of(entry: &CatalogEntry) -> Origin {
+    match entry.source {
+        CatalogSource::Bundled => Origin::Builtin,
+        _ => Origin::User,
+    }
+}
+
+fn unreadable_source(entry: &CatalogEntry) -> SkillSource {
+    let id = entry.id.as_str();
+    SkillSource {
+        id: id.to_owned(),
+        origin: origin_of(entry),
+        description: entry.description.clone(),
+        logic_path: Path::new("skills").join(id).join(LOGIC_FILE),
+        logic_text: None,
+        files: Vec::new(),
+        content_digest: entry.content_digest,
+    }
+}
+
 fn skill_source(catalog: &SkillCatalog, entry: &CatalogEntry) -> Result<SkillSource> {
     let id = entry.id.as_str();
     let files = reading::files(catalog, id)?;
@@ -118,6 +147,8 @@ fn skill_source(catalog: &SkillCatalog, entry: &CatalogEntry) -> Result<SkillSou
     };
     Ok(SkillSource {
         id: id.to_owned(),
+        origin: origin_of(entry),
+        description: entry.description.clone(),
         logic_path: skill_dir(catalog, entry)?.join(LOGIC_FILE),
         logic_text,
         files,
@@ -131,6 +162,7 @@ fn roster_teammates(roster: &Roster) -> Result<Vec<TeammateSource>> {
         .map(|(name, text)| {
             let source = TeammateSource {
                 name: (*name).to_owned(),
+                origin: Origin::Builtin,
                 path: Path::new("teammates").join(format!("{name}.md")),
                 text: (*text).to_owned(),
             };
@@ -153,7 +185,13 @@ fn dir_map(
         }
         let text = std::fs::read_to_string(&path)
             .with_context(|| format!("reading {}", path.display()))?;
-        found.insert(name.clone(), TeammateSource { name, path, text });
+        let source = TeammateSource {
+            name: name.clone(),
+            origin: Origin::User,
+            path,
+            text,
+        };
+        found.insert(name, source);
     }
     Ok(found)
 }

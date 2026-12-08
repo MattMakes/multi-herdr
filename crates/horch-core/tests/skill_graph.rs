@@ -8,9 +8,10 @@ use horch_core::skill_graph::render::{
 use horch_core::skill_graph::search::{
     search, tokenize, SearchError, SearchRequest, SearchResponse, SkillHit,
 };
+use horch_core::skill_graph::graph::GraphState;
 use horch_core::skill_graph::{
-    assemble, build_gap_report, check, CheckReport, GapKind, Inputs, LinkClass, LinkType, Severity,
-    SkillsFrom, Strength, Targets, TeammatesFrom, TelemetrySummary,
+    assemble, build_gap_report, check, CheckReport, GapKind, Inputs, LinkClass, LinkType, Origin,
+    Severity, SkillsFrom, Strength, Targets, TeammatesFrom, TelemetrySummary,
 };
 use horch_core::skills::catalog::content_digest_dir;
 
@@ -1470,4 +1471,95 @@ fn the_trigger_list_lists_a_skill_trigger_once_when_a_persona_links_it_twice() {
 fn the_trigger_list_is_empty_for_an_unknown_persona() {
     let f = Fixture::standard();
     assert_eq!(render_trigger_list(&assemble(&f.inputs()), "nobody"), "");
+}
+
+fn user_roster(f: &Fixture) -> horch_core::roster::Roster {
+    let dir = f.teammates.to_str().unwrap();
+    horch_core::roster::Roster::load_layered(None, None, Some(dir)).unwrap()
+}
+
+fn runtime_inputs(f: &Fixture) -> Inputs {
+    let catalog = horch_core::skills::SkillCatalog::bundled().unwrap();
+    let roster = user_roster(f);
+    Inputs::load(
+        SkillsFrom::Catalog(&catalog),
+        TeammatesFrom::Roster(&roster),
+    )
+    .unwrap()
+}
+
+fn unknown_skill_gaps(inputs: &Inputs, teammate: &str) -> Vec<String> {
+    let node = format!("teammate:{teammate}");
+    build_gap_report(&assemble(inputs), None)
+        .entries
+        .iter()
+        .filter(|g| g.kind == GapKind::UnknownSkill && g.node == node)
+        .map(|g| g.detail.clone())
+        .collect()
+}
+
+#[test]
+fn a_user_teammate_with_skills_and_no_skill_links_expects_its_skill() {
+    let f = Fixture::new();
+    f.teammate("scout", "skills: [tdd]\n");
+    let graph = assemble(&runtime_inputs(&f));
+    let links: Vec<LinkType> = graph.links_of("scout").map(|l| l.link_type).collect();
+    assert!(links.contains(&LinkType::Expects), "{links:?}");
+    assert!(graph
+        .links_of("scout")
+        .any(|l| l.skill == "tdd" && l.link_type == LinkType::Expects));
+}
+
+#[test]
+fn a_user_teammate_has_the_user_origin_and_a_builtin_teammate_the_builtin_origin() {
+    let f = Fixture::new();
+    f.teammate("scout", "skills: [tdd]\n");
+    let graph = assemble(&runtime_inputs(&f));
+    assert_eq!(graph.teammates["scout"].origin, Origin::User);
+    assert_eq!(graph.teammates["rust-developer"].origin, Origin::Builtin);
+    assert_eq!(graph.skills["tdd"].origin, Origin::Builtin);
+}
+
+#[test]
+fn a_skill_with_no_graph_folder_is_a_missing_node_with_description_triggers() {
+    let f = Fixture::new();
+    f.skill("plain", None);
+    f.teammate("worker", "skills: [plain]\n");
+    let inputs = f.inputs();
+    let graph = assemble(&inputs);
+    let node = &graph.skills["plain"];
+    assert_eq!(node.state, GraphState::Missing);
+    assert_eq!(node.triggers, vec!["The plain skill for graph tests.".to_owned()]);
+    assert!(check(&inputs, &Targets::default()).problems.is_empty());
+}
+
+#[test]
+fn a_user_teammate_that_names_an_unknown_skill_gives_1_finding() {
+    let f = Fixture::new();
+    f.teammate("scout", "skills: [tdd, no-such-skill]\n");
+    let inputs = runtime_inputs(&f);
+    assert_eq!(
+        unknown_skill_gaps(&inputs, "scout"),
+        vec!["teammate 'scout' names skill 'no-such-skill', which is not in the catalog".to_owned()]
+    );
+    assert!(assemble(&inputs)
+        .links_of("scout")
+        .any(|l| l.skill == "tdd" && l.link_type == LinkType::Expects));
+}
+
+#[test]
+fn the_same_files_read_2_times_give_equal_graphs_and_equal_bytes() {
+    let f = Fixture::new();
+    f.teammate("zeta", "skills: [tdd]\navailable_skills: [rust-error-handling]\n");
+    f.teammate("alpha", "skills: [no-such-skill]\n");
+    let first = assemble(&runtime_inputs(&f));
+    let second = assemble(&runtime_inputs(&f));
+    assert_eq!(first, second);
+    assert_eq!(
+        serde_json::to_vec(&first).unwrap(),
+        serde_json::to_vec(&second).unwrap()
+    );
+    let first_gaps = serde_json::to_vec(&build_gap_report(&first, None)).unwrap();
+    let second_gaps = serde_json::to_vec(&build_gap_report(&second, None)).unwrap();
+    assert_eq!(first_gaps, second_gaps);
 }
