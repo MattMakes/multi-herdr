@@ -601,7 +601,7 @@
         "scripts/steps/ddd-understand/lint.mjs",
         "scripts/vendor/elkjs/LICENSE",
         "scripts/vendor/elkjs/VERSION",
-        "scripts/vendor/elkjs/elk.bundled.js",
+        "scripts/vendor/elkjs/elk.bundled.js.gz",
         "scripts/vendor/elkjs/package.json"
       ],
       "verbatim": false,

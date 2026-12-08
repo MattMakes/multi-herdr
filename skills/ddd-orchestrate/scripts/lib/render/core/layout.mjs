@@ -48,7 +48,10 @@
 // (layered RIGHT already leaves east and enters west), so `ports` is accepted
 // and ignored; sequence-like rows get their own generator.
 
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 import { textWidth, widthFor } from './textfit.mjs';
 import { autoGrid } from './grid.mjs';
 import { routeEdges, crossesUnrelatedNode, connectionPath, placeLabels, rectsOverlap } from './route.mjs';
@@ -82,13 +85,22 @@ const r1 = (v) => Math.round(v * 10) / 10;
 let elkModule; // undefined: not tried; null: unavailable; otherwise the constructor
 let elkError = '';
 
+const ELK_BUNDLE = '../../../vendor/elkjs/elk.bundled.js.gz';
+
+function loadGzippedCommonJs(file, require) {
+  const source = gunzipSync(fs.readFileSync(file)).toString('utf8');
+  const mod = { exports: {} };
+  new Function('module', 'exports', 'require', source)(mod, mod.exports, require);
+  return mod.exports;
+}
+
 function loadElk() {
   if (elkModule !== undefined) return elkModule;
   try {
     const require = createRequire(import.meta.url);
-    const ELK = require('../../../vendor/elkjs/elk.bundled.js');
+    const ELK = loadGzippedCommonJs(fileURLToPath(new URL(ELK_BUNDLE, import.meta.url)), require);
     elkModule = typeof ELK === 'function' ? ELK : (ELK && typeof ELK.default === 'function' ? ELK.default : null);
-    if (!elkModule) elkError = 'vendor/elkjs/elk.bundled.js did not export a constructor';
+    if (!elkModule) elkError = 'vendor/elkjs/elk.bundled.js.gz did not export a constructor';
   } catch (error) {
     elkModule = null;
     elkError = error && error.message ? error.message : String(error);

@@ -168,6 +168,12 @@ operator at the file. Do not paste its contents.
 - Strategic steps (01–04) are cheap. Tactical effort goes only to contexts whose implementation
   pattern is a domain model. Contracts cover messages that cross a party boundary.
 
+## Vendored elkjs
+
+`scripts/vendor/elkjs/` holds elkjs 0.12.0 with its `LICENSE`. The bundle is stored as
+`elk.bundled.js.gz`, made with `gzip -n -9 elk.bundled.js`, because a bundled skill file must stay
+under 1 MiB. `scripts/lib/render/core/layout.mjs` decompresses it with `node:zlib` when it loads ELK.
+
 ## Rules
 
 - 1 workspace, 1 manifest, the same `<ddd-dir>` in every ticket.
