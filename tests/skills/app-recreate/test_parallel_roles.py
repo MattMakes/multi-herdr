@@ -541,6 +541,29 @@ class DomainTest(ParallelRolesTest):
         self.settle_ok(cart, [self.out(CART), self.report(CART, "writer")])
         self.settle_ok(stock, stock_files)
 
+    def test_an_unlisted_change_in_the_own_set_during_a_sibling_is_an_incident(self) -> None:
+        self.ready_for_units()
+        cart = self.spawn("writer", "--unit", CART)
+        stock = self.spawn("writer", "--unit", STOCK)
+        stray = self.out(STOCK, "extra.py")
+        r = self.settle(stock, [self.out(STOCK), self.report(STOCK, "writer")])
+        self.assertEqual(r.returncode, 12, r.stderr)
+        incidents = self.unit_incidents(STOCK)
+        self.assertEqual(len(incidents), 1)
+        self.assertIn(f"K/units/{STOCK}/out/src/extra.py", incidents[0]["notes"])
+        self.settle_ok(cart, [self.out(CART), self.report(CART, "writer")])
+        self.assertTrue(stray.is_file())
+
+    def test_a_write_into_an_ended_sibling_is_an_incident(self) -> None:
+        self.ready_for_units()
+        cart = self.spawn("writer", "--unit", CART)
+        stock = self.spawn("writer", "--unit", STOCK)
+        self.settle_ok(stock, [self.out(STOCK), self.report(STOCK, "writer")])
+        self.out(STOCK).write_text("def run():\n    return 'changed'\n", encoding="utf-8")
+        r = self.settle(cart, [self.out(CART), self.report(CART, "writer")])
+        self.assertEqual(r.returncode, 12, r.stderr)
+        self.assertIn(f"K/units/{STOCK}/out/src/main.py", self.unit_incidents(CART)[0]["notes"])
+
     def test_rewritten_brief_is_an_incident(self) -> None:
         self.ready_for_units()
         stock = self.spawn("writer", "--unit", STOCK)

@@ -4,6 +4,7 @@ import fnmatch
 import json
 import os
 import secrets
+from dataclasses import dataclass
 from pathlib import Path
 
 from .. import domain, evidence, schema
@@ -110,16 +111,45 @@ def gate_writes(task: Task, after: dict) -> list[tuple[str, str]]:
     return [("untrusted", p) for p in paths if not _intact(task, p)]
 
 
-def scoped_sets(task: Task, worker: dict, siblings: list[dict]) -> tuple[str, ...]:
-    return write_set(task, worker) + tuple(p for s in siblings for p in write_set(task, s))
-
-
-def outside(sets: tuple[str, ...], before: dict, after: dict) -> list[tuple[str, str]]:
-    return [(c, p) for c, p in domain.changes(before, after) if not _allowed(c, p, sets)]
-
-
 def _own_sides(worker: dict) -> set[str]:
     return {p[0] for p in WRITE_SETS[set_key(worker["role"], worker.get("unit"))]}
+
+
+def own_digests(task: Task, worker: dict, after: dict) -> dict[str, str]:
+    own = write_set(task, worker)
+    return {p: d for p, d in sorted(after["files"].items()) if matches_any(p, own)}
+
+
+def _sibling_wrote(task: Task, sibling: dict, path: str, after: dict) -> bool:
+    if not matches_any(path, write_set(task, sibling)):
+        return False
+    if sibling.get("ended_at") is None:
+        return True
+    ended = sibling.get("own_sha256")
+    return isinstance(ended, dict) and ended.get(path) == after["files"].get(path)
+
+
+@dataclass(frozen=True)
+class Scope:
+    task: Task
+    worker: dict
+    siblings: list[dict]
+    claims: frozenset
+    after: dict
+
+    def overlap(self) -> bool:
+        return any(_own_sides(s) & _own_sides(self.worker) for s in self.siblings)
+
+    def allows(self, change: str, path: str) -> bool:
+        if matches_any(path, write_set(self.task, self.worker)):
+            return path in self.claims or not self.overlap()
+        if any(_sibling_wrote(self.task, s, path, self.after) for s in self.siblings):
+            return True
+        return _allowed(change, path, ())
+
+
+def outside(scope: Scope, before: dict) -> list[tuple[str, str]]:
+    return [(c, p) for c, p in domain.changes(before, scope.after) if not scope.allows(c, p)]
 
 
 def split(worker: dict, found: list[tuple[str, str]]) -> tuple[list, list]:
@@ -152,7 +182,7 @@ def _incidents(task: Task) -> Path:
 def _role_buckets(task: Task, worker: dict, found: list[tuple[str, str]]) -> list[tuple[Path, list, str]]:
     unit_found, task_found = split(worker, found)
     unit = worker.get("unit") or ""
-    return [(task.c / "units" / unit / "incidents", unit_found, f"outside the write set of unit {unit}"),
+    return [(task.c / "units" / unit / "incidents", unit_found, f"outside the write set of unit {unit}, or not listed by its role while a sibling ran"),
             (_incidents(task), task_found, f"outside the write set of the {worker['role']}")]
 
 
@@ -165,8 +195,9 @@ def _write(worker: dict, buckets: list[tuple[Path, list, str]]) -> list[dict]:
     return [_record(folder, worker, part, what) for folder, part, what in buckets if part]
 
 
-def check(task: Task, worker: dict, siblings: list[dict], before: dict, after: dict) -> list[dict]:
-    found = outside(scoped_sets(task, worker, siblings), before, after)
+def check(task: Task, worker: dict, siblings: list[dict], before: dict, after: dict,
+          claims: frozenset = frozenset()) -> list[dict]:
+    found = outside(Scope(task, worker, siblings, claims, after), before)
     return _write(worker, _buckets(task, worker, found, after))
 
 

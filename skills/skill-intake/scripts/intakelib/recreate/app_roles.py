@@ -46,7 +46,7 @@ CLEAN_ROLES = ("writer", "reviewer")
 HTTP_SEAMS = frozenset({"http"})
 STANDIN_BUNDLE = Path("standin") / "bundle.json"
 ROLE_FILES = state.SKILLS_ROOT / state.SKILL / "roles"
-END_KEPT = ("draft_sha256", "report_sha256", "tree_sha256", "at_ns")
+END_KEPT = ("draft_sha256", "report_sha256", "tree_sha256", "at_ns", "own_sha256")
 VERIFY = "verify.json"
 HASH_BLOCK = 1 << 20
 
@@ -1045,10 +1045,28 @@ def _before(t: Task, w: dict) -> dict | None:
     return before if isinstance(before, dict) and isinstance(before.get("files"), dict) else None
 
 
-def _domain_check(t: Task, w: dict, window: Window) -> list[dict]:
+def _listed(t: Task, outputs) -> set[str]:
+    paths = [p for p in outputs if isinstance(p, str) and os.path.isabs(p)] if isinstance(outputs, list) else []
+    return {r for r in (app_domain.relative(t, Path(os.path.normpath(p))) for p in paths) if r}
+
+
+def _reported(t: Task, w: dict) -> set[str]:
+    report = read_doc(t.k / "units" / w["unit"] / REPORTS[w["role"]], t.k) if w.get("unit") else None
+    files = report.get("changed_files") if isinstance(report, dict) else None
+    return {f"K/{f}" for f in files if isinstance(f, str)} if isinstance(files, list) else set()
+
+
+def claims(t: Task, w: dict, doc) -> frozenset:
+    listed = _listed(t, doc.get("outputs") if isinstance(doc, dict) else None)
+    reported = _reported(t, w) | {report_path(w)} if w["role"] in REPORTS and w.get("unit") else set()
+    status = app_domain.relative(t, Path(w["status_file"]))
+    return frozenset(listed | reported | ({status} if status else set()))
+
+
+def _domain_check(t: Task, w: dict, window: Window, doc) -> list[dict]:
     if window.before is None:
         return [app_domain.missing_snapshot(t, w)]
-    return app_domain.check(t, w, siblings(t, w), window.before, window.after)
+    return app_domain.check(t, w, siblings(t, w), window.before, window.after, claims(t, w, doc))
 
 
 def _drafted(w: dict, path: str) -> bool:
@@ -1080,14 +1098,15 @@ def _end_line(t: Task, w: dict, doc, problems: list[str], incidents: list[dict],
     ok = not problems and doc.get("status") == "ok"
     digests = END_DIGESTS.get(app_domain.set_key(w["role"], w.get("unit")), _no_digests)(t, w, after) if ok else {}
     return {"kind": "end", "id": w["id"], "state": "done" if ok else "error", "at": now(), "at_ns": time.time_ns(),
-            "incidents": [i["incident_id"] for i in incidents], **digests}
+            "incidents": [i["incident_id"] for i in incidents], "own_sha256": app_domain.own_digests(t, w, after),
+            **digests}
 
 
 def _settle(t: Task, path: Path) -> tuple[dict, dict, list[str]]:
     w = _running(t, path)
     window = Window(t, _before(t, w), domain.take(t), _since(t, w))
-    incidents = _domain_check(t, w, window)
     doc, problems = _checked_status(t, w, path, window)
+    incidents = _domain_check(t, w, window, doc)
     problems += [f"domain incident {i['incident_id']}: {i['notes']}" for i in incidents]
     _append(t, _end_line(t, w, doc, problems, incidents, window.after))
     return w, doc, problems
