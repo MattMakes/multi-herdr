@@ -1,0 +1,266 @@
+schema_version: 1
+skill: blender-weather-fx
+source_digest: "sha256:4207536e81d5239fa297de48c7b37d5af59a9c72aceec1ac7e1aee472d76d6f0"
+kind: workflow
+intent: >-
+  Add weather to a Blender 5.2 scene with 3 one-call scripts: looping
+  Geometry Nodes precipitation (rain, snow, dust, ash, embers), surface
+  weather on materials (wet, puddles, ripples, wall streaks, snow cover
+  shader and real snow geometry) and storm lightning. Deep branches cover
+  the exact restore with --remove, the vertex mask export for game engines
+  (Unreal, Unity, Godot, Roblox), the physical values and look library, and
+  the gotchas about instances, viewport density and shared materials.
+triggers:
+  - phrase: "rain, storm, snow, wet street, puddle, dust or ember scene"
+    when: "the task adds weather to a Blender scene"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "looping rain or snow particles that render on any frame"
+    when: "the task needs precipitation that loops without a simulation"
+    depth: 1
+    source: {file: SKILL.md, section: "precipitation.py (rain, snow, dust, ash, embers)"}
+  - phrase: "wet asphalt, puddles with ripples or snow cover on materials"
+    when: "the task changes surface materials for wet or snowy looks"
+    depth: 1
+    source: {file: SKILL.md, section: "surface_weather.py (wet, puddles, ripples, streaks, snow)"}
+  - phrase: "restore materials after weather with --remove"
+    when: "the task must undo surface weather exactly"
+    depth: 1
+    source: {file: SKILL.md, section: One call each}
+  - phrase: "real snow thickness with --snow-depth"
+    when: "snow must have geometry on roofs, ledges or ground"
+    depth: 1
+    source: {file: SKILL.md, section: "surface_weather.py (wet, puddles, ripples, streaks, snow)"}
+  - phrase: "storm lightning with multi-stroke flashes and a bolt"
+    when: "the scene needs flashes or a lightning bolt"
+    depth: 1
+    source: {file: SKILL.md, section: lightning.py}
+  - phrase: "rain is invisible in the render"
+    when: "rain is front-lit or the viewport shows 10% of the count"
+    depth: 1
+    source: {file: SKILL.md, section: Rules}
+  - phrase: "export weather masks to Unreal, Unity, Godot or Roblox"
+    when: "the asset goes to a game engine that owns weather at runtime"
+    depth: 2
+    source: {file: references/realtime-engines.md, section: What to export from Blender}
+  - phrase: "glTF or FBX export of the ENV_Weather vertex color"
+    when: "the mask must survive an exporter without gamma shift"
+    depth: 2
+    source: {file: references/realtime-engines.md, section: What to export from Blender}
+  - phrase: "engine fog density that matches scene_mood visibility"
+    when: "the engine fog must match the Blender fog"
+    depth: 2
+    source: {file: references/realtime-engines.md, section: Budgets}
+  - phrase: "rain speed, drop size or rain rate class"
+    when: "the task needs physical rain values"
+    depth: 2
+    source: {file: references/weather-values.md, section: Rain}
+  - phrase: "wet roughness, porosity or puddle look"
+    when: "the task tunes how wet surfaces look"
+    depth: 2
+    source: {file: references/weather-values.md, section: 'Wet surfaces (after Lagarde, "Water drop" series)'}
+  - phrase: "snow albedo, flake size or fall speed"
+    when: "the task needs physical snow values"
+    depth: 2
+    source: {file: references/weather-values.md, section: Snow}
+  - phrase: "dust, ash or ember look"
+    when: "the task adds dust in light beams, ash fall or rising embers"
+    depth: 2
+    source: {file: references/weather-values.md, section: "Dust, ash, embers"}
+  - phrase: "lightning timing and color"
+    when: "the task tunes stroke spacing, flash count or bolt shape"
+    depth: 2
+    source: {file: references/weather-values.md, section: Lightning}
+  - phrase: "weather script arguments such as --max-count or --vertex-mask"
+    when: "the task needs the exact flag of a weather script"
+    depth: 3
+    source: {file: scripts/precipitation.py}
+  - phrase: "weather script called from Python with run()"
+    when: "the task calls a weather script from MCP or Python and not from the CLI"
+    depth: 3
+    source: {file: scripts/_bpyx.py}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    reason: "SKILL.md names blender-core as the owner of the execution model that runs the scripts."
+  - type: depends_on
+    target: blender-time-of-day
+    reason: "sky, sun, moon and fog come from scene_mood.py, which runs before the weather."
+  - type: composes_with
+    target: blender-rendering
+    reason: "rendering settings and the final-resolution check come from blender-rendering."
+  - type: composes_with
+    target: blender-scene-setup
+    reason: "speeds, densities and puddle sizes need the real scale that blender-scene-setup sets."
+  - type: composes_with
+    target: blender-asset-qa
+    when: ["the snow geometry will be exported"]
+    reason: "SKILL.md asks for blender-asset-qa on the snow geometry before export."
+  - type: composes_with
+    target: blender-texture-baking
+    when: ["the wet material must become engine textures"]
+    reason: "the real-time reference bakes the wet material with blender-texture-baking."
+  - type: composes_with
+    target: blender-game-optimization
+    when: ["the snow cover mesh goes to an engine"]
+    reason: "the real-time reference sends the snow cover mesh through blender-game-optimization."
+  - type: similar_to
+    target: blender-simulation
+    reason: "both add dynamic effects; this skill uses simulation-free Geometry Nodes loops."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Set the sky, fog and mood, and name the ground and surface objects."
+    entry_conditions: ["a Blender scene with ground objects exists"]
+    exit_conditions: ["scene_mood.py ran and the object names for ground and surfaces are known"]
+    steps:
+      - id: run-scene-mood
+        when: "the scene has no sky, fog or mood yet"
+        do: "Run scene_mood.py from blender-time-of-day first, for example --time night --fog-visibility 250 for a rainy night."
+        check: "the scene has a sky, a key light and fog before any weather script runs"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Weather FX}
+      - id: list-ground-and-surfaces
+        when: "the task names the places that catch weather"
+        do: "List the ground objects (streets, roofs, terrain) and the surface objects (street, car, walls) that the scripts take as names."
+        check: "each name exists as an object in the open scene"
+        source: {file: SKILL.md, section: One call each}
+  - id: precipitation
+    type: ACT
+    goal: "Add looping precipitation."
+    entry_conditions: ["the ground objects are named"]
+    exit_conditions: ["the ENV_Weather_<Type> object holds the Geometry Nodes modifier"]
+    steps:
+      - id: add-precipitation
+        when: "the scene needs rain, snow, dust, ash or embers"
+        do: "Run precipitation.py with --type, --intensity, --ground and --wind; use --density only to override, and watch the --max-count cap warning."
+        check: "the result names the ENV_Weather_<Type> object and warns when the count hits the cap"
+        needs: [list-ground-and-surfaces]
+        source: {file: scripts/precipitation.py}
+      - id: tune-modifier-inputs
+        when: "the look needs a change after the first run"
+        do: "Change the modifier inputs (Count, Speed, Wind, Lives, Particle Size, Streak Length, Sway, Ground, Splash) and do not run the script again."
+        check: "the new values show on the ENV_Weather_<Type> modifier"
+        needs: [add-precipitation]
+        optional: true
+        source: {file: SKILL.md, section: "precipitation.py (rain, snow, dust, ash, embers)"}
+  - id: surfaces
+    type: ACT
+    goal: "Make surfaces wet, puddled, streaked or snowy."
+    entry_conditions: ["the surface objects are named"]
+    exit_conditions: ["the surface materials hold the ENV_Weather group"]
+    steps:
+      - id: limit-shared-materials
+        when: "a surface material is shared with objects that must stay dry"
+        do: "Duplicate the shared materials first, because surface_weather changes the material and every user of it gets wet."
+        check: "no object that must stay dry uses a changed material"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Gotchas}
+      - id: add-surface-weather
+        when: "the scene needs wet, puddles, ripples, streaks or snow"
+        do: "Run surface_weather.py with --objects and the needed --wetness, --puddles, --ripples, --streaks, --snow and --porosity; use 0.6-0.9 porosity for asphalt, concrete, wood and fabric and 0.1-0.2 for metal, glass and plastic."
+        check: "each listed object has the ENV_Weather shader group in front of its Principled BSDF"
+        needs: [list-ground-and-surfaces]
+        source: {file: scripts/surface_weather.py}
+      - id: add-snow-depth
+        when: "snow needs real thickness on roofs, ledges or ground"
+        do: "Add --snow-depth so the ENV_SnowCover modifier and the ENV_M_Snow material add geometry."
+        check: "the object holds the ENV_SnowCover modifier"
+        needs: [add-surface-weather]
+        optional: true
+        source: {file: SKILL.md, section: "surface_weather.py (wet, puddles, ripples, streaks, snow)"}
+  - id: lightning
+    type: ACT
+    goal: "Add storm flashes and a bolt."
+    entry_conditions: ["the sky and the key light exist"]
+    exit_conditions: ["ENV_Storm_Flash keys exist and the bolt exists unless it was skipped"]
+    steps:
+      - id: add-lightning
+        when: "the scene is a storm"
+        do: "Run lightning.py with --flashes and --strokes (1 to 3 flashes per shot); add --no-bolt or --no-sky to skip a part."
+        check: "the ENV_Storm_Flash sun has keys and ENV_Storm_Bolt exists unless --no-bolt was set"
+        needs: [run-scene-mood]
+        optional: true
+        source: {file: scripts/lightning.py}
+  - id: verify
+    type: VERIFY
+    goal: "Check the look at the final resolution."
+    entry_conditions: ["the weather layers exist"]
+    exit_conditions: ["a render at the final resolution shows rain, wet reflections and fog"]
+    steps:
+      - id: check-light-direction
+        when: "rain is part of the shot"
+        do: "Put a practical light or a bright sky behind the rain, because front-lit rain disappears."
+        check: "the rain streaks show against a darker or lit background in the render"
+        needs: [add-precipitation]
+        optional: true
+        source: {file: SKILL.md, section: Rules}
+      - id: render-final-resolution
+        when: "all weather layers are added"
+        do: "Render at the final resolution, because the viewport shows 10% of the particle count and has no fog; use EEVEE raytracing for puddle reflections."
+        check: "the render shows fog, streaks, splashes or ripples and wet reflections together"
+        needs: [add-precipitation]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Rules}
+      - id: read-instances-through-depsgraph
+        when: "a script test must count particles"
+        do: "Read the result through the evaluated depsgraph (depsgraph.object_instances), and expect 10% of the count in background mode."
+        check: "the test counts instances and not object.data"
+        needs: [add-precipitation]
+        optional: true
+        source: {file: SKILL.md, section: Gotchas}
+  - id: recover
+    type: RECOVER
+    goal: "Undo surface weather exactly."
+    entry_conditions: ["surface_weather.py changed materials"]
+    exit_conditions: ["links and values of the original materials are back"]
+    steps:
+      - id: remove-surface-weather
+        when: "the surface weather must go away"
+        do: "Run surface_weather.py with --objects and --remove to restore the links and values."
+        check: "the original Principled BSDF links and values are back on each listed object"
+        needs: [add-surface-weather]
+        optional: true
+        source: {file: SKILL.md, section: One call each}
+  - id: finalize
+    type: FINALIZE
+    goal: "Export masks for engines and prepare snow meshes."
+    entry_conditions: ["the asset goes to a game engine or an export"]
+    exit_conditions: ["the vertex mask, the baked textures or the snow mesh are ready for export"]
+    steps:
+      - id: export-vertex-mask
+        when: "an engine shader reads the weather mask"
+        do: "Run surface_weather.py with --vertex-mask, make ENV_Weather the active color attribute, and export with glTF export_vertex_color or FBX colors_type LINEAR."
+        check: "the exported mesh holds the ENV_Weather color with R puddles, G snow and B walls"
+        needs: [add-surface-weather]
+        optional: true
+        source: {file: references/realtime-engines.md, section: What to export from Blender}
+      - id: qa-snow-geometry
+        when: "the snow geometry will be exported"
+        do: "Apply ENV_SnowCover or export it as a separate mesh, then run blender-asset-qa and blender-game-optimization."
+        check: "blender-asset-qa reports no blocking issue on the snow mesh"
+        needs: [add-snow-depth]
+        optional: true
+        source: {file: references/realtime-engines.md, section: What to export from Blender}
+findings:
+  - code: untriggered_step
+    severity: medium
+    detail: "SKILL.md gives no trigger for the engine export branch in the description; only references/realtime-engines.md explains the mask export, and the description says engine-ready weather masks without naming --vertex-mask."
+    target: export-vertex-mask
+  - code: missing_verify
+    severity: low
+    detail: "The body gives no command or check for the exact restore after --remove, and no check that the rain loop closes on frame 1."
+    target: remove-surface-weather
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names weather scenes only; the real-time engine branch (Unreal, Unity, Godot, Roblox) is in references/realtime-engines.md and is not in the description."
+    target: export-vertex-mask
+  - code: dead_command_ref
+    severity: low
+    detail: "SKILL.md calls scene_mood.py with no path; it lives in blender-time-of-day, not in this skill's scripts folder."
+    target: run-scene-mood
+  - code: other
+    severity: low
+    detail: "scripts/_bpyx.py states that copies in skills/*/scripts/ are synced by tools/sync_shared.py and never edited; this skill is verbatim, so the file is not changed here."
