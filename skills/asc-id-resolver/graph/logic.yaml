@@ -1,0 +1,138 @@
+schema_version: 1
+skill: asc-id-resolver
+source_digest: "sha256:92bf436e2219477413097bd8d78e04479a412db87a68bb6188aeb3e43346197b"
+kind: reference
+intent: >-
+  Reference for turning human-friendly names into the App Store Connect IDs
+  that other asc commands require: app IDs by bundle ID or name, build IDs,
+  version IDs, TestFlight group and tester IDs, pre-release version IDs and
+  review submission IDs. Deep branches in SKILL.md cover the digital-goods
+  version subtree (IAP, subscription and subscription-group version IDs and
+  their localization and image IDs), output format rules and pagination
+  guardrails.
+triggers:
+  - phrase: "find the App Store Connect ID for an app, build or version"
+    when: "an asc command needs an ID and the task has only a name, bundle ID or version string"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "asc command requires an ID"
+    when: "a command fails or asks for --app, --version-id or a similar ID flag"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "latest build for a version and platform"
+    when: "the task needs the newest build ID for a given version string"
+    depth: 1
+    source: {file: SKILL.md, section: Build ID}
+  - phrase: "TestFlight group or tester ID"
+    when: "the task manages TestFlight groups or testers and has only names or emails"
+    depth: 1
+    source: {file: SKILL.md, section: TestFlight IDs}
+  - phrase: "in-app purchase or subscription version ID"
+    when: "the task needs a version ID for an IAP, subscription or subscription group"
+    depth: 1
+    source: {file: SKILL.md, section: Digital-goods version IDs}
+  - phrase: "localization or image ID of an IAP or subscription version"
+    when: "the task edits a localization or image under a digital-goods version"
+    depth: 2
+    source: {file: SKILL.md, section: Digital-goods version IDs}
+  - phrase: "review submission ID"
+    when: "the task checks or changes an App Store review submission"
+    depth: 1
+    source: {file: SKILL.md, section: Review submission IDs}
+  - phrase: "asc output format for scripts"
+    when: "the ID lookup runs in automation and needs JSON or human-readable output"
+    depth: 1
+    source: {file: SKILL.md, section: Output tips}
+skill_links:
+  - type: depends_on
+    target: asc-cli-usage
+    reason: "the asc commands here need the asc CLI conventions that asc-cli-usage explains."
+  - type: composes_with
+    target: asc-submission-health
+    when: ["the submission check needs an app, build or version ID"]
+    reason: "asc-submission-health reads IDs that this skill resolves."
+  - type: composes_with
+    target: asc-metadata-sync
+    when: ["the sync needs an app or version ID"]
+    reason: "asc-metadata-sync targets a version ID that this skill resolves."
+  - type: composes_with
+    target: asc-crash-triage
+    when: ["the triage needs an app or build ID"]
+    reason: "asc-crash-triage queries by app and build ID that this skill resolves."
+  - type: composes_with
+    target: asc-xcode-build
+    when: ["the upload needs a build ID after processing"]
+    reason: "asc-xcode-build produces builds whose IDs this skill looks up."
+topics:
+  - id: app-id
+    title: "App ID"
+    triggers: ["asc apps list", "bundle ID", "ASC_APP_ID"]
+    summary: "List apps by --bundle-id or --name, use --paginate to fetch all, and set ASC_APP_ID as the default."
+    source: {file: SKILL.md, section: App ID}
+  - id: build-id
+    title: "Build ID"
+    triggers: ["asc builds info --latest", "recent builds"]
+    summary: "Use builds info with --latest, --version and --platform for the newest build, or builds list sorted by -uploadedDate with a limit."
+    source: {file: SKILL.md, section: Build ID}
+  - id: version-id
+    title: "Version ID"
+    triggers: ["asc versions list"]
+    summary: "List app versions with versions list --app APP_ID --paginate."
+    source: {file: SKILL.md, section: Version ID}
+  - id: digital-goods-owners
+    title: "Digital-goods owning resources"
+    triggers: ["asc iap list", "subscription groups list", "subscriptions list"]
+    summary: "Resolve IAP, subscription group and subscription IDs first because their version IDs are distinct from the product IDs."
+    source: {file: SKILL.md, section: Digital-goods version IDs}
+  - id: digital-goods-versions
+    title: "Digital-goods version IDs"
+    triggers: ["iap versions list", "subscriptions versions list", "groups versions list"]
+    summary: "List versions with --iap-id, --subscription-id or --group-id to get the version IDs for IAPs, subscriptions and subscription groups."
+    source: {file: SKILL.md, section: Digital-goods version IDs}
+  - id: digital-goods-children
+    title: "Localization and image IDs"
+    triggers: ["versions localizations list", "versions images", "--version-id"]
+    summary: "Resolve localization and image IDs from the matching version subtree with --version-id for IAPs, subscriptions and subscription groups."
+    source: {file: SKILL.md, section: Digital-goods version IDs}
+  - id: testflight-ids
+    title: "TestFlight IDs"
+    triggers: ["testflight groups list", "testflight testers list"]
+    summary: "List groups and testers per app with --app APP_ID --paginate."
+    source: {file: SKILL.md, section: TestFlight IDs}
+  - id: pre-release-ids
+    title: "Pre-release version IDs"
+    triggers: ["testflight pre-release list"]
+    summary: "List pre-release versions with --app, --platform and --paginate."
+    source: {file: SKILL.md, section: Pre-release version IDs}
+  - id: review-submission-ids
+    title: "Review submission IDs"
+    triggers: ["review submissions list"]
+    summary: "List review submissions with review submissions list --app APP_ID --paginate."
+    source: {file: SKILL.md, section: Review submission IDs}
+  - id: output-tips
+    title: "Output tips"
+    triggers: ["--output json", "--pretty", "TTY-aware output"]
+    summary: "Output is a table on a TTY and minified JSON in pipes; an explicit --output wins, so use --output json for automation and table or markdown for people."
+    source: {file: SKILL.md, section: Output tips}
+  - id: guardrails
+    title: "Guardrails"
+    triggers: ["--paginate", "--sort"]
+    summary: "Prefer --paginate on list commands to avoid missing IDs and --sort to make results deterministic."
+    source: {file: SKILL.md, section: Guardrails}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the digital-goods subtree: IAP and subscription version IDs and their localization and image IDs."
+    target: digital-goods-versions
+  - code: other
+    severity: low
+    detail: "The Digital-goods section says 'Resolve the owning resources first' after a sentence that ends with a colon, so the lead-in reads as a broken sentence."
+    target: digital-goods-owners
+  - code: other
+    severity: low
+    detail: "The TestFlight section shows no way to resolve a group or tester ID from a name or email filter; the commands only list everything."
+    target: testflight-ids
+  - code: other
+    severity: low
+    detail: "The skill never says which skill or command to run after the ID is found, so the hand-off to the consuming asc skill is implicit."
+    target: SKILL.md
