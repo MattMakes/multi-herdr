@@ -622,13 +622,14 @@ def _cap_output() -> None:
     resource.setrlimit(resource.RLIMIT_FSIZE, (OUTPUT_LIMIT, OUTPUT_LIMIT))
 
 
-def _mark_rules(log: Path, code: int | None, clean: bool, tail: str) -> list[tuple[str, bool]]:
-    return [(SURVIVOR_MARK, not clean), (ZERO_MARK, code == 0 and bool(ZERO_TESTS.search(tail))),
-            (OUTPUT_MARK, log.stat().st_size >= OUTPUT_LIMIT)]
+def _active_marks(log: Path, code: int | None, clean: bool, tail: str) -> list[str]:
+    rules = [(SURVIVOR_MARK, not clean), (ZERO_MARK, code == 0 and bool(ZERO_TESTS.search(tail))),
+             (OUTPUT_MARK, log.stat().st_size >= OUTPUT_LIMIT)]
+    return [mark for mark, on in rules if on]
 
 
 def _marks(log: Path, code: int | None, clean: bool, tail: str) -> str:
-    marks = [mark for mark, on in _mark_rules(log, code, clean, tail) if on]
+    marks = _active_marks(log, code, clean, tail)
     return "\n".join([tail[-TAIL // 2:] if marks else tail, *marks])
 
 
