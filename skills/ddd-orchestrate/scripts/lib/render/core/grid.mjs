@@ -101,80 +101,202 @@ export function canvasSize(boxes, boundaries = [], {
   return { width: Math.ceil(width), height: Math.ceil(height) };
 }
 
-export function autoGrid(nodes, edges = [], { maxCols } = {}) {
-  const ids = nodes.map((n) => n.id);
-  const index = new Map(ids.map((id, i) => [id, i]));
-  const out = new Map(ids.map((id) => [id, []]));
-  for (const e of edges) {
-    if (!e || !index.has(e.from) || !index.has(e.to) || e.from === e.to) continue;
-    if (!out.get(e.from).includes(e.to)) out.get(e.from).push(e.to);
-  }
-  for (const list of out.values()) list.sort((a, b) => index.get(a) - index.get(b));
+function nodeId(node) {
+  return node.id;
+}
 
-  const state = new Map();
-  const back = new Set();
-  for (const root of ids) {
-    if (state.get(root)) continue;
-    const stack = [[root, 0]];
-    state.set(root, 'open');
-    while (stack.length) {
-      const frame = stack[stack.length - 1];
-      const [node, i] = frame;
-      const next = out.get(node)[i];
-      if (next === undefined) { state.set(node, 'done'); stack.pop(); continue; }
-      frame[1] = i + 1;
-      if (state.get(next) === 'open') back.add(`${node} ${next}`);
-      else if (!state.get(next)) { state.set(next, 'open'); stack.push([next, 0]); }
-    }
-  }
+function emptyAdjacency(ids) {
+  return new Map(ids.map(emptyAdjacencyEntry));
+}
 
-  const indeg = new Map(ids.map((id) => [id, 0]));
-  const fwd = new Map(ids.map((id) => [id, []]));
-  for (const [from, targets] of out) {
-    for (const to of targets) {
-      if (back.has(`${from} ${to}`)) continue;
-      fwd.get(from).push(to);
-      indeg.set(to, indeg.get(to) + 1);
-    }
-  }
-  const layer = new Map(ids.map((id) => [id, 0]));
-  const queue = ids.filter((id) => indeg.get(id) === 0);
-  while (queue.length) {
-    const id = queue.shift();
-    for (const to of fwd.get(id)) {
-      layer.set(to, Math.max(layer.get(to), layer.get(id) + 1));
-      indeg.set(to, indeg.get(to) - 1);
-      if (indeg.get(to) === 0) queue.push(to);
-    }
-  }
+function emptyAdjacencyEntry(id) {
+  return [id, []];
+}
 
-  const fixed = new Map();
-  for (const n of nodes) if (hasCell(n)) fixed.set(n.id, { row: n.row, col: n.col });
-  const taken = new Set([...fixed.values()].map((c) => `${c.row},${c.col}`));
-  const layers = new Map();
-  for (const id of ids) {
-    if (fixed.has(id)) continue;
-    const l = layer.get(id);
-    if (!layers.has(l)) layers.set(l, []);
-    layers.get(l).push(id);
-  }
-  const cells = new Map(fixed);
+function idIndexEntry(id, i) {
+  return [id, i];
+}
+
+function compareGridOrder(index, a, b) {
+  return index.get(a) - index.get(b);
+}
+
+function addGridTarget(out, edge) {
+  const valid = edge && out.has(edge.from) && out.has(edge.to) && edge.from !== edge.to;
+  valid && addUniqueTarget(out.get(edge.from), edge.to);
+}
+
+function addUniqueTarget(targets, id) {
+  targets.includes(id) || targets.push(id);
+}
+
+function gridAdjacency(ids, edges) {
+  const index = new Map(ids.map(idIndexEntry));
+  const out = emptyAdjacency(ids);
+  edges.forEach(addGridTarget.bind(undefined, out));
+  const compare = compareGridOrder.bind(undefined, index);
+  for (const targets of out.values()) targets.sort(compare);
+  return out;
+}
+
+function enterGridNode(stack, state, id) {
+  state.set(id, 'open');
+  stack.push([id, 0]);
+}
+
+function finishGridNode(stack, state, id) {
+  state.set(id, 'done');
+  stack.pop();
+}
+
+function followGridTarget(traversal, stack, from, to) {
+  const next = traversal.state.get(to);
+  next === 'open' && traversal.back.add(`${from} ${to}`);
+  !next && enterGridNode(stack, traversal.state, to);
+}
+
+function walkGridFrame(out, traversal, stack) {
+  const frame = stack[stack.length - 1];
+  const node = frame[0];
+  const next = out.get(node)[frame[1]];
+  if (next === undefined) return finishGridNode(stack, traversal.state, node);
+  frame[1] += 1;
+  followGridTarget(traversal, stack, node, next);
+}
+
+function findGridBackEdges(out, traversal, root) {
+  traversal.state.get(root) || walkGridRoot(out, traversal, root);
+}
+
+function walkGridRoot(out, traversal, root) {
+  const stack = [];
+  const walk = walkGridFrame.bind(undefined, out, traversal, stack);
+  enterGridNode(stack, traversal.state, root);
+  while (stack.length) walk();
+}
+
+function gridBackEdges(ids, out) {
+  const traversal = { state: new Map(), back: new Set() };
+  ids.forEach(findGridBackEdges.bind(undefined, out, traversal));
+  return traversal.back;
+}
+
+function zeroEntry(id) {
+  return [id, 0];
+}
+
+function recordForwardTarget(graph, from, to) {
+  graph.out.get(from).push(to);
+  graph.inDegree.set(to, graph.inDegree.get(to) + 1);
+}
+
+function addForwardTarget(graph, back, from, to) {
+  back.has(`${from} ${to}`) || recordForwardTarget(graph, from, to);
+}
+
+function addForwardTargets(graph, back, targets, from) {
+  targets.forEach(addForwardTarget.bind(undefined, graph, back, from));
+}
+
+function gridForwardGraph(ids, out, back) {
+  const graph = { inDegree: new Map(ids.map(zeroEntry)), out: emptyAdjacency(ids) };
+  out.forEach(addForwardTargets.bind(undefined, graph, back));
+  return graph;
+}
+
+function isGridRoot(inDegree, id) {
+  return inDegree.get(id) === 0;
+}
+
+function visitGridTarget(inDegree, layer, queue, parentLayer, to) {
+  layer.set(to, Math.max(layer.get(to), parentLayer + 1));
+  const remaining = inDegree.get(to) - 1;
+  inDegree.set(to, remaining);
+  remaining === 0 && queue.push(to);
+}
+
+function visitGridLayer(graph, layer, queue, id) {
+  const visit = visitGridTarget.bind(undefined, graph.inDegree, layer, queue, layer.get(id));
+  graph.out.get(id).forEach(visit);
+}
+
+function gridLayers(ids, graph) {
+  const layer = new Map(ids.map(zeroEntry));
+  const queue = ids.filter(isGridRoot.bind(undefined, graph.inDegree));
+  while (queue.length) visitGridLayer(graph, layer, queue, queue.shift());
+  return layer;
+}
+
+function fixedGridCell(n) {
+  return [n.id, { row: n.row, col: n.col }];
+}
+
+function gridCellKey({ row, col }) {
+  return `${row},${col}`;
+}
+
+function addUnplacedNode(fixed, layer, byLayer, id) {
+  if (fixed.has(id)) return;
+  const l = layer.get(id);
+  const entries = byLayer.get(l) || [];
+  entries.push(id);
+  byLayer.set(l, entries);
+}
+
+function groupGridLayers(ids, fixed, layer) {
+  const byLayer = new Map();
+  ids.forEach(addUnplacedNode.bind(undefined, fixed, layer, byLayer));
+  return byLayer;
+}
+
+function firstFreeGridColumn(taken, row, start) {
+  const prefix = `${row},`;
+  let col = start;
+  while (taken.has(prefix + col)) col += 1;
+  return col;
+}
+
+function placeGridCell(grid, cursor, maxCols, id) {
+  cursor.col = firstFreeGridColumn(grid.taken, cursor.row, cursor.col);
+  if (maxCols && cursor.col >= maxCols) wrapGridRow(cursor, grid.taken);
+  const cell = { row: cursor.row, col: cursor.col };
+  grid.cells.set(id, cell);
+  grid.taken.add(gridCellKey(cell));
+  cursor.col += 1;
+}
+
+function wrapGridRow(cursor, taken) {
+  cursor.row += 1;
+  cursor.col = firstFreeGridColumn(taken, cursor.row, 0);
+}
+
+function numberOrder(a, b) {
+  return a - b;
+}
+
+function placeGridLayer(grid, ids, row, maxCols) {
+  const cursor = { row, col: 0 };
+  ids.forEach(placeGridCell.bind(undefined, grid, cursor, maxCols));
+  return cursor.row - row;
+}
+
+function placeGridLayers(fixed, byLayer, maxCols) {
+  const grid = { cells: new Map(fixed), taken: new Set(Array.from(fixed.values(), gridCellKey)) };
+  const ordered = [...byLayer.keys()].sort(numberOrder);
   let rowOffset = 0;
-  for (const l of [...layers.keys()].sort((a, b) => a - b)) {
-    let row = l + rowOffset;
-    let col = 0;
-    for (const id of layers.get(l)) {
-      while (taken.has(`${row},${col}`)) col += 1;
-      if (maxCols && col >= maxCols) {
-        row += 1;
-        rowOffset += 1;
-        col = 0;
-        while (taken.has(`${row},${col}`)) col += 1;
-      }
-      cells.set(id, { row, col });
-      taken.add(`${row},${col}`);
-      col += 1;
-    }
-  }
-  return new Map(ids.map((id) => [id, cells.get(id)]));
+  for (const l of ordered) rowOffset += placeGridLayer(grid, byLayer.get(l), l + rowOffset, maxCols);
+  return grid.cells;
+}
+
+function gridEntry(cells, id) {
+  return [id, cells.get(id)];
+}
+
+export function autoGrid(nodes, edges = [], { maxCols } = {}) {
+  const ids = nodes.map(nodeId);
+  const out = gridAdjacency(ids, edges);
+  const layers = gridLayers(ids, gridForwardGraph(ids, out, gridBackEdges(ids, out)));
+  const fixed = new Map(nodes.filter(hasCell).map(fixedGridCell));
+  const placed = placeGridLayers(fixed, groupGridLayers(ids, fixed, layers), maxCols);
+  return new Map(ids.map(gridEntry.bind(undefined, placed)));
 }
