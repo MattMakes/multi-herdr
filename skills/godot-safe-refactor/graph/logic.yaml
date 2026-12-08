@@ -1,0 +1,333 @@
+schema_version: 1
+skill: godot-safe-refactor
+source_digest: "sha256:ba82871d7e210ada8b502bb843067bdb4e2e3889dba61f81780b6f7fb18b6499"
+kind: workflow
+intent: >-
+  Prove that a change in a Godot 4.7 project keeps behavior unchanged: record a
+  deterministic reference, change 1 item at a time and compare the reference by
+  hash. Deep branches cover the search for every enforcement site of a rule, the
+  cause of a measure that differs from a landed table, a measured code health
+  scan, read-only review units with fix waves, isolation of render or feel bugs
+  with an unknown cause, and the full pitfalls table. The skill holds 1 script
+  to copy: first_diff.py.
+triggers:
+  - phrase: "refactor, move or rename code and keep game behavior unchanged"
+    when: "the task refactors gameplay, draw, mesh, model or save code and behavior must stay the same"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "did this change anything"
+    when: "someone asks whether a change altered game results"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "make hot code faster with the same results"
+    when: "a speed fix in hot code must give the same game results"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "new mode behind a flag, old path unchanged with the flag off"
+    when: "a planned mode goes in behind a flag and the old mode must stay identical"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "review this build"
+    when: "a lead wants a read-only expert review of a build with numbered findings"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "why does this draw nothing, feel wrong or judder"
+    when: "something draws wrong, draws nothing or feels wrong and the cause is unknown"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "is this dead code, what should we clean up"
+    when: "a ranked, measured list of safe fixes is needed before a cleanup"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "delete, move or rename a function, constant or rule"
+    when: "a name, rule or mechanic is used by several code paths and changes"
+    depth: 1
+    source: {file: references/enforcement-sites.md}
+  - phrase: "a rule is decided in the view and in the logic"
+    when: "a view, a demo copy and the logic each decide an open, locked or buyable state"
+    depth: 1
+    source: {file: references/enforcement-sites.md}
+  - phrase: "git grep with word boundary finds nothing"
+    when: "a search for a name returns no hit and the pattern uses a backslash b"
+    depth: 2
+    source: {file: references/enforcement-sites.md}
+  - phrase: "a measure today differs from a landed table"
+    when: "a tool gives a different number than a table that someone landed earlier"
+    depth: 1
+    source: {file: references/changed-measure.md}
+  - phrase: "bisect extracted commits to find what moved a result"
+    when: "the old tool also differs from the landed table on today's game"
+    depth: 2
+    source: {file: references/changed-measure.md}
+  - phrase: "scratch copy fails on a relative path"
+    when: "a check in an extracted game copy cannot find a folder by relative path"
+    depth: 2
+    source: {file: references/changed-measure.md}
+  - phrase: "scan the code base for warnings, dead code and unused signals"
+    when: "a cleanup needs warnings, large functions, signal audit and module coupling evidence"
+    depth: 1
+    source: {file: references/code-health-scan.md}
+  - phrase: "headless run prints no parser warnings"
+    when: "warnings must be collected and a headless run or override.cfg shows none"
+    depth: 2
+    source: {file: references/code-health-scan.md}
+  - phrase: "read-only review with fix units that close numbered findings"
+    when: "a reviewer writes a ranked report and small fix units close each finding id"
+    depth: 1
+    source: {file: references/review-and-fix-waves.md}
+  - phrase: "fix makes a test outside the worker scope stale"
+    when: "a fix breaks a test in another unit's file"
+    depth: 2
+    source: {file: references/review-and-fix-waves.md}
+  - phrase: "shader effect or trail draws nothing"
+    when: "a shader, material or overlay shows no effect and the cause is unknown"
+    depth: 1
+    source: {file: references/render-feel-isolation.md}
+  - phrase: "steering feels uneven or judders"
+    when: "a feel bug needs a table tool and a tool that drives the real scene with real input actions"
+    depth: 1
+    source: {file: references/render-feel-isolation.md}
+  - phrase: "leak line at exit after a refactor"
+    when: "the headless run prints a leak line at exit and the base commit has none"
+    depth: 2
+    source: {file: references/render-feel-isolation.md}
+  - phrase: "two outcomes differ and the first difference names the cause"
+    when: "2 trace or event logs differ and the first differing line is needed"
+    depth: 1
+    source: {file: references/script-first-diff.md}
+  - phrase: "symptom is not in the short pitfalls list"
+    when: "a proof run shows an odd symptom such as a noisy base, a wrong seed or a failing golden compare"
+    depth: 1
+    source: {file: references/pitfalls.md}
+skill_links:
+  - type: composes_with
+    target: godot-test-loop
+    class: informational
+    reason: "godot-test-loop gives the test loop and the proof that a regression test can fail; this skill uses its tests as one half of the proof."
+  - type: depends_on
+    target: godot-headless-runs
+    class: gating
+    when: ["a trace or probe run needs headless flags or tool-script rules"]
+    reason: "godot-headless-runs holds the flags and the tool-script rules that a trace or probe run needs."
+  - type: similar_to
+    target: godot-bot-balance-loop
+    class: informational
+    reason: "both rely on deterministic seeded runs; the determinism flags of godot-bot-balance-loop are the ones this skill uses for a trace."
+  - type: composes_with
+    target: godot-perf-measure
+    class: informational
+    when: ["a speed change needs a measured gain after identity is proven"]
+    reason: "this skill proves identity; godot-perf-measure measures the gain."
+  - type: composes_with
+    target: godot-visual-verification
+    class: informational
+    when: ["the reference is a window capture of a draw-code change"]
+    reason: "godot-visual-verification gives real window captures and the pixel-diff noise floor for draw-code proofs."
+  - type: composes_with
+    target: godot-balance-model-data
+    class: informational
+    when: ["the reference is a balance model output"]
+    reason: "godot-balance-model-data gives the parity between a balance model and the game."
+  - type: composes_with
+    target: godot-fleet-game-dev
+    class: informational
+    when: ["fix units run as fleet workers"]
+    reason: "godot-fleet-game-dev gives scope grants, blocked reports and the land protocol around fix units."
+  - type: similar_to
+    target: godot-code-review
+    class: informational
+    reason: "both review Godot code; this skill adds a read-only build review with numbered finding ids and fix waves."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Record the test baseline and pick a deterministic reference."
+    entry_conditions: ["a change must keep behavior unchanged"]
+    exit_conditions: ["the baseline counts are in a file and the reference covers 1 deterministic event"]
+    steps:
+      - id: record-test-baseline
+        when: "the change is planned and no edit is made"
+        do: "Run the full suite and the focused filters for the affected files; save each pass, fail and skip count."
+        check: "the counts are in a file, not only in the scroll-back"
+        source: {file: SKILL.md, section: Method}
+      - id: pick-reference
+        when: "the baseline is recorded"
+        do: "Pick the reference by code type: a per-tick trace, an event log, window captures, a mesh digest, a table dump or a fixture save."
+        check: "the reference covers at least 1 deterministic event of the system that changes; add 1 fixed source if it does not"
+        needs: [record-test-baseline]
+        source: {file: SKILL.md, section: Method}
+      - id: remove-drift
+        when: "the reference is chosen"
+        do: "Use the same seed, a fixed frame rate and no delta smoothing; pin timing settings such as hit-stop; make the baseline twice and diff the 2 runs."
+        check: "the 2 runs match byte for byte, or the normal spread is recorded in the report"
+        needs: [pick-reference]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Method}
+      - id: keep-base-copy
+        when: "the baseline is stable"
+        do: "Extract the base with git archive HEAD into a temp dir, or use a detached worktree; for a single script save the old file and strip its class_name line; run the Godot import once."
+        check: "the base copy gives the baseline reference"
+        needs: [remove-drift]
+        source: {file: SKILL.md, section: Method}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Find every caller and every copy of a rule before an edit."
+    entry_conditions: ["the base copy gives the baseline reference"]
+    exit_conditions: ["each enforcing path is in the notes with file and function"]
+    steps:
+      - id: find-callers
+        when: "the change moves, renames or deletes a name"
+        do: "Search the whole repository for each name with whole-word and string-call searches, including tools outside the game folder; keep private forwarders or aliases for callers that may not be edited."
+        check: "a pattern test on a known name returns a hit, and each caller is listed"
+        needs: [keep-base-copy]
+        source: {file: SKILL.md, section: Method}
+      - id: map-enforcement-sites
+        when: "the change deletes, moves or changes a rule or a mechanic"
+        do: "List each name, key and gate field; write each enforcing path with file and function and note how each copy differs; keep every name that a tool calls and keep an alias for a moved constant."
+        check: "the notes list each copy of the rule in logic, view, demo and tools"
+        needs: [find-callers]
+        optional: true
+        source: {file: references/enforcement-sites.md}
+      - id: map-measure-cause
+        when: "a measure today differs from a landed table"
+        do: "Run the old tool and the new tool on today's game with the same state and seeds; if the old tool also differs, extract the landed commit, import it and bisect the commits that touch the game."
+        check: "each cause is written with its commit and its effect"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/changed-measure.md}
+      - id: scan-code-health
+        when: "a cleanup needs a ranked list of safe fixes"
+        do: "Run the import and a parse check, enable every warning kind in a scratch project.godot, read warnings from the language server, run metrics and signal audit scripts, check each dead-code candidate for string calls and rank fixes by size and risk."
+        check: "each claim, API signature, warning cause and line number is verified before the report"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/code-health-scan.md}
+  - id: reason
+    type: REASON
+    goal: "Choose the change order and the parity design."
+    entry_conditions: ["callers and rule copies are known"]
+    exit_conditions: ["the change is split into single items and shared rules have 1 helper planned"]
+    steps:
+      - id: plan-single-items
+        when: "callers and copies are known"
+        do: "Split the change into items that each get 1 commit; for a rule with several copies plan 1 helper on the logic side that the view, demo and tools call."
+        check: "each item names the reference hash and tests to compare after it"
+        needs: [find-callers]
+        source: {file: SKILL.md, section: Method}
+  - id: act
+    type: ACT
+    goal: "Change 1 item at a time and compare after each item."
+    entry_conditions: ["the change is split into single items"]
+    exit_conditions: ["every item is committed with an equal reference and test counts that grow only by new tests"]
+    steps:
+      - id: change-one-item
+        when: "an item is planned"
+        do: "Make 1 change per commit and compare the reference by hash or cmp and the test counts after it."
+        check: "the hashes are equal and the counts are equal plus only the new tests"
+        needs: [plan-single-items]
+        source: {file: SKILL.md, section: Method}
+      - id: move-rule-to-helper
+        when: "a view and the logic both decide a rule"
+        do: "Move the rule to 1 helper on the logic side, make the view, demo copy and tools call it, and write a parity test over real save snapshots (fresh, mid-game, full)."
+        check: "the parity test fails on the old view and shuts only the rule under test in each fixture"
+        needs: [change-one-item]
+        optional: true
+        source: {file: references/enforcement-sites.md}
+      - id: speed-pairs
+        when: "the change is a speed fix"
+        do: "Run the base probe and the changed probe back to back with the same seed; compare hashes, then compare the median and the worst case of each pair."
+        check: "the hashes are equal in each pair; a change that alters any result, even at float precision, is rejected"
+        needs: [change-one-item]
+        optional: true
+        source: {file: SKILL.md, section: Method}
+      - id: replay-test
+        when: "the reference is a path recording"
+        do: "Record the fixture on the old commit, replay it in a test, change 1 constant and watch the test fail."
+        check: "the replay test fails after the constant change"
+        needs: [change-one-item]
+        optional: true
+        source: {file: SKILL.md, section: Method}
+      - id: flag-off-mode
+        when: "a new mode goes in behind a flag"
+        do: "Run the full suite with the flag off, add tests for the mode with the flag on and reset the flag at the end of each test that sets it."
+        check: "the suite with the flag off passes and no test leaks the flag"
+        needs: [change-one-item]
+        optional: true
+        source: {file: SKILL.md, section: Method}
+      - id: isolate-render-feel
+        when: "something draws wrong or feels wrong and the cause is unknown"
+        do: "Write a probe outside the repository, route a suspect value into a visible output, build variants that each drop 1 feature, hide nodes or zero a parameter 1 at a time and test the fix hint in the probe before sending it."
+        check: "the cause, the numbers and the tested hint are sent to the owner, and every debug edit is restored"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/render-feel-isolation.md}
+      - id: run-review-wave
+        when: "a lead wants a read-only review of a build"
+        do: "Name the rubric and a commit, run the import and the full suite, read systems, UI and tests, confirm each suspected bug with a probe, write the report with ranked finding ids, and let fix units close each id with 1 failing regression test."
+        check: "every line citation and the id count per severity are checked, and a notes file maps each id to change, test and result"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/review-and-fix-waves.md}
+  - id: verify
+    type: VERIFY
+    goal: "Show that the reference and the warnings are unchanged."
+    entry_conditions: ["the items are committed"]
+    exit_conditions: ["the reference matches the baseline and no new warnings exist"]
+    steps:
+      - id: compare-reference
+        when: "the last item is committed"
+        do: "Compare the final reference with the baseline by hash or cmp and compare the full suite counts."
+        check: "the hashes are equal and the counts match the baseline plus only the new tests"
+        needs: [change-one-item]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Method}
+      - id: check-warnings
+        when: "the final reference matches"
+        do: "Run the warning check on the base copy and on the branch."
+        check: "the changed files add 0 warnings"
+        needs: [compare-reference]
+        source: {file: SKILL.md, section: Method}
+  - id: recover
+    type: RECOVER
+    goal: "Find the first difference when an outcome differs."
+    entry_conditions: ["the reference differs from the baseline"]
+    exit_conditions: ["the first differing line names the cause"]
+    steps:
+      - id: find-first-difference
+        when: "the reference or an outcome differs from the baseline"
+        do: "Copy the first_diff.py block into a file and run python3 -I first_diff.py BASE.log NEW.log, with --tol for float references; fix the cause that the first differing line shows."
+        check: "the script prints the first differing line and a later run prints MATCH"
+        needs: [compare-reference]
+        optional: true
+        source: {file: references/script-first-diff.md}
+      - id: look-up-pitfall
+        when: "a symptom is not in the 8 short pitfall rows"
+        do: "Read the full pitfalls table and apply the fix of the matching row."
+        check: "the symptom row is found, or the new symptom is written in the report"
+        optional: true
+        source: {file: references/pitfalls.md}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the proof."
+    entry_conditions: ["the reference and the warnings are checked"]
+    exit_conditions: ["the report holds the baseline, the reference result and the limits"]
+    steps:
+      - id: report-proof
+        when: "the checks pass"
+        do: "Report the baseline counts, the reference hashes, the paired timings, any recorded spread and the coverage limits."
+        check: "the report names each reference hash and test count"
+        needs: [compare-reference]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Method}
+findings:
+  - code: missing_finalize
+    severity: low
+    detail: "The Method ends with the first-difference step and has no step that reports the proof; the report content is not stated."
+    target: report-proof
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the speed-pairs branch for hot code beyond 'makes hot code faster', and does not name the changed-measure bisect in terms of the commit extraction steps."
+    target: speed-pairs
+  - code: other
+    severity: low
+    detail: "The body says 'Check: ... if they cannot match, record the normal spread' but gives no limit for an acceptable spread."
+    target: remove-drift
