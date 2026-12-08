@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { BIN, MEALKIT_DDD } from './paths.mjs';
 
 const CONTEXTS = ['billing', 'fulfilment', 'subscriptions'];
@@ -280,4 +281,223 @@ test('contracts merge accepts a context with no entries', (t) => {
   splitStep(dir, 'contracts');
   assert.deepEqual(readJson(partialPath(dir, 'contracts', 'fulfilment')).entries, []);
   assert.equal(ddd('contracts', 'merge', dir).status, 0);
+});
+
+const MODULE = path.join(path.dirname(BIN), '..', 'lib', 'context_fanout.mjs');
+
+function editJson(file, change) {
+  const doc = readJson(file);
+  change(doc);
+  writeJson(file, doc);
+}
+
+const editUpstream = (dir, rel, change) => editJson(path.join(dir, rel), change);
+
+const childOf = (node, key) => node[key];
+
+function setAt(doc, keys, value) {
+  const parent = keys.slice(0, -1).reduce(childOf, doc);
+  parent[keys.at(-1)] = value;
+}
+
+const setting = (keys, value) => (doc) => setAt(doc, keys, value);
+
+function assertRefused(run, pattern) {
+  assert.equal(run.status, 1, run.output);
+  assert.match(run.output, pattern);
+}
+
+function assertUsageError(run, pattern) {
+  assert.equal(run.status, 2, run.output);
+  assert.match(run.output, pattern);
+}
+
+function splitWorkspace(t, step) {
+  const dir = workspaceCopy(t);
+  splitStep(dir, step);
+  return dir;
+}
+
+const checkContext = (dir, step, ctx) => ddd(step, 'check-context', dir, '--context', ctx);
+
+function forgetMessages(doc) {
+  doc.messages = [];
+  doc.events = [];
+  doc.commands = [];
+}
+
+test('define check-context accepts any message id when connect and discover list no messages', (t) => {
+  const dir = splitWorkspace(t, 'define');
+  editUpstream(dir, '05-connect/connect.json', forgetMessages);
+  editUpstream(dir, '02-discover/discover.json', forgetMessages);
+  editPartial(dir, 'define', 'billing', (p) => { p.canvas.outbound[0].messages[0].id = 'no-such-message'; });
+  assertExitsZero('define', 'check-context', dir, '--context', 'billing');
+});
+
+test('define check-context refuses a quality attribute that names another context', (t) => {
+  const dir = splitWorkspace(t, 'define');
+  const lead = readJson(partialPath(dir, 'define', LEAD));
+  editPartial(dir, 'define', 'billing', (p) => { p.quality_attributes = [{ ...lead.quality_attributes[0], context: 'fulfilment' }]; });
+  assertRefused(checkContext(dir, 'define', 'billing'), /quality_attributes\[0\]\.context: 'fulfilment' is not 'billing' or 'system'/);
+});
+
+test('define check-context accepts a quality attribute for the whole system', (t) => {
+  const dir = splitWorkspace(t, 'define');
+  const lead = readJson(partialPath(dir, 'define', LEAD));
+  editPartial(dir, 'define', 'billing', (p) => { p.quality_attributes = [{ ...lead.quality_attributes[0], context: 'system' }]; });
+  assertExitsZero('define', 'check-context', dir, '--context', 'billing');
+});
+
+test('define check-context refuses a canvas that names another context', (t) => {
+  const dir = splitWorkspace(t, 'define');
+  editPartial(dir, 'define', 'billing', setting(['canvas', 'context'], 'fulfilment'));
+  assertRefused(checkContext(dir, 'define', 'billing'), /canvas\.context: 'fulfilment' is not 'billing'/);
+});
+
+test('code check-context accepts any deployable when organise lists no deployables', (t) => {
+  const dir = splitWorkspace(t, 'code');
+  editUpstream(dir, '06-organise/organise.json', setting(['deployables'], []));
+  editPartial(dir, 'code', 'billing', setting(['context_spec', 'deployable'], 'mainframe'));
+  assertExitsZero('code', 'check-context', dir, '--context', 'billing');
+});
+
+test('code check-context refuses a deployable that does not place the context', (t) => {
+  const dir = splitWorkspace(t, 'code');
+  editPartial(dir, 'code', 'billing', setting(['context_spec', 'deployable'], 'warehouse'));
+  assertRefused(checkContext(dir, 'code', 'billing'), /context_spec\.deployable: 'warehouse' does not place 'billing' in 06-organise\/organise\.json/);
+});
+
+test('code check-context refuses a context spec that names another context', (t) => {
+  const dir = splitWorkspace(t, 'code');
+  editPartial(dir, 'code', 'billing', setting(['context_spec', 'context'], 'fulfilment'));
+  assertRefused(checkContext(dir, 'code', 'billing'), /context_spec\.context: 'fulfilment' is not 'billing'/);
+});
+
+test('check-context refuses a partial that is not valid JSON', (t) => {
+  const dir = splitWorkspace(t, 'define');
+  fs.writeFileSync(partialPath(dir, 'define', 'billing'), '{');
+  assertRefused(checkContext(dir, 'define', 'billing'), /error: 08-define\/contexts\/billing\.json: invalid JSON: /);
+});
+
+test('contracts merge refuses 2 contexts that claim the same entry id', (t) => {
+  const dir = splitWorkspace(t, 'contracts');
+  const billing = readJson(partialPath(dir, 'contracts', 'billing'));
+  editPartial(dir, 'contracts', LEAD, (p) => { p.entries.push({ ...billing.entries[0], domain: LEAD }); });
+  const pattern = new RegExp(`entries\\[\\]\\.id: '${billing.entries[0].id}' is claimed by both 'billing' and 'subscriptions'`);
+  assertRefused(ddd('contracts', 'merge', dir), pattern);
+});
+
+function dropSharedFields(p) {
+  delete p.language;
+  delete p.framework;
+  delete p.architecture_style;
+}
+
+test('code merge keeps the language of the existing canonical file when no partial states one', (t) => {
+  const dir = workspaceCopy(t);
+  const original = splitStep(dir, 'code');
+  for (const ctx of CONTEXTS) editPartial(dir, 'code', ctx, dropSharedFields);
+  writeJson(canonicalPath(dir, 'code'), { ...original, contexts: [] });
+  assertExitsZero('code', 'merge', dir);
+  assert.equal(readJson(canonicalPath(dir, 'code')).language, original.language);
+});
+
+test('merge names the inputs under ddd/ when the manifest gives no ddd_dir', (t) => {
+  const dir = splitWorkspace(t, 'define');
+  editUpstream(dir, 'manifest.json', (doc) => { doc.ddd_dir = undefined; });
+  assertExitsZero('define', 'merge', dir);
+  assert.equal(readJson(canonicalPath(dir, 'define')).inputs[0], 'ddd/01-understand/understand.json');
+});
+
+test('merge names the inputs under the ddd_dir of the manifest', (t) => {
+  const dir = splitWorkspace(t, 'define');
+  editUpstream(dir, 'manifest.json', (doc) => { doc.ddd_dir = 'design'; });
+  assertExitsZero('define', 'merge', dir);
+  assert.equal(readJson(canonicalPath(dir, 'define')).inputs[0], 'design/01-understand/understand.json');
+});
+
+test('code merge without an existing canonical file adds the scaffold and handoff', (t) => {
+  const dir = splitWorkspace(t, 'code');
+  assertExitsZero('code', 'merge', dir);
+  const merged = readJson(canonicalPath(dir, 'code'));
+  assert.deepEqual([merged.scaffold, merged.handoff], [{ generated: false }, { plan_path: 'ddd/09-code/implementation-plan.md' }]);
+});
+
+test('merge lists every context when the contexts folder is missing', (t) => {
+  const dir = workspaceCopy(t);
+  assertRefused(ddd('define', 'merge', dir), /missing context partials: billing, fulfilment, subscriptions \(expected under 08-define\/contexts\/\)/);
+});
+
+test('merge refuses a partial for a context that decompose does not list', (t) => {
+  const dir = splitWorkspace(t, 'define');
+  fs.copyFileSync(partialPath(dir, 'define', 'billing'), partialPath(dir, 'define', 'marketing'));
+  assertRefused(ddd('define', 'merge', dir), /08-define\/contexts\/: partials for contexts that 03-decompose\/decompose\.json does not list: marketing/);
+});
+
+test('check-context refuses a workspace with no decompose file', (t) => {
+  const dir = splitWorkspace(t, 'define');
+  fs.rmSync(path.join(dir, '03-decompose', 'decompose.json'));
+  assertRefused(checkContext(dir, 'define', 'billing'), /error: 03-decompose\/decompose\.json: not found or not valid JSON under /);
+});
+
+test('merge refuses a workspace with no decompose file', (t) => {
+  const dir = splitWorkspace(t, 'define');
+  fs.rmSync(path.join(dir, '03-decompose', 'decompose.json'));
+  assertRefused(ddd('define', 'merge', dir), /error: 03-decompose\/decompose\.json: not found or not valid JSON under /);
+});
+
+test('merge refuses a decompose file with no bounded contexts', (t) => {
+  const dir = splitWorkspace(t, 'define');
+  editUpstream(dir, '03-decompose/decompose.json', setting(['bounded_contexts'], []));
+  assertRefused(ddd('define', 'merge', dir), /03-decompose\/decompose\.json: no bounded_contexts\[\] to merge/);
+});
+
+test('merge reports the check errors of a broken partial and writes nothing', (t) => {
+  const dir = splitWorkspace(t, 'define');
+  editPartial(dir, 'define', 'billing', (p) => { p.context = 'fulfilment'; });
+  assertRefused(ddd('define', 'merge', dir), /error: 08-define\/contexts\/billing\.json: context: 'fulfilment' is not 'billing'/);
+  assert.equal(fs.existsSync(canonicalPath(dir, 'define')), false);
+});
+
+test('check-context prints ok for a partial that passes', (t) => {
+  const dir = splitWorkspace(t, 'define');
+  const run = checkContext(dir, 'define', 'billing');
+  assert.equal(run.status, 0, run.output);
+  assert.equal(run.output, 'ok: 08-define/contexts/billing.json\n');
+});
+
+test('merge prints the number of merged contexts', (t) => {
+  const dir = splitWorkspace(t, 'define');
+  assert.equal(ddd('define', 'merge', dir).output, 'merged 3 contexts into 08-define/define.json\n');
+});
+
+test('check-context accepts the --context=<ctx> form', (t) => {
+  const dir = splitWorkspace(t, 'define');
+  assertExitsZero('define', 'check-context', dir, '--context=billing');
+});
+
+test('merge --help prints the usage and exits 0', () => {
+  assert.deepEqual(ddd('define', 'merge', '--help'), { status: 0, output: 'usage: ddd <define|code|contracts> merge <ddd-dir>\n' });
+});
+
+test('merge refuses an unknown flag with exit 2', () => {
+  assertUsageError(ddd('define', 'merge', 'x', '--bogus'), /^usage: ddd <define\|code\|contracts> merge <ddd-dir>\nerror: unrecognized argument: --bogus\n$/);
+});
+
+test('merge refuses a missing directory argument with exit 2', () => {
+  assertUsageError(ddd('define', 'merge'), /error: expected exactly 1 <ddd-dir>\n$/);
+});
+
+test('check-context refuses a missing --context with exit 2', () => {
+  assertUsageError(ddd('define', 'check-context', 'x'), /^usage: ddd <define\|code\|contracts> check-context <ddd-dir> --context <ctx>\nerror: --context <ctx> is required\n$/);
+});
+
+function callMain(argv) {
+  const script = `import { main } from ${JSON.stringify(pathToFileURL(MODULE).href)}; process.exitCode = main(${JSON.stringify(argv)});`;
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' });
+  return { status: run.status, output: run.stdout + run.stderr };
+}
+
+test('the fan-out main refuses an unknown command with exit 2', () => {
+  assert.deepEqual(callMain(['define', 'render']), { status: 2, output: "error: unknown fan-out command 'define render'\n" });
 });
