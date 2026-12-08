@@ -1,0 +1,262 @@
+schema_version: 1
+skill: design-imagery
+source_digest: "sha256:7a712b1a8140cf97cfff7e34c1c4ed723f464cb22b45ea1536632c8dd562a3b6"
+kind: workflow
+intent: >-
+  Use images as the design source of truth: generate or receive 1 reference
+  image for each web section, mobile screen, brand board or logo direction,
+  turn each image into a measured spec, build code that matches it, and prove
+  the match with screenshots. Deep branches cover logo exploration with a
+  variation round, the brief-to-direction table for web hero scale, platform
+  mode and device frame for mobile, the 3 x 3 brand board panels, unit scaling
+  from image pixels to viewport pixels, and the 12-check screenshot comparison
+  loop. The skill runs only with an image generation tool or supplied images.
+triggers:
+  - phrase: "explore or lock a visual design as images before code"
+    when: "the visual quality is the main requirement and the design is not fixed"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "turn a reference image or screenshot into a design spec"
+    when: "the operator supplies a mockup, screenshot or competitor reference"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "build a page faithful to a mockup"
+    when: "the operator asks for a faithful build from a reference image"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "check a built page against its reference images"
+    when: "a built page exists and must be compared with reference images"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "brand board or logo exploration"
+    when: "the operator wants to see an identity concept before tokens or code"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "no image tool and no reference images"
+    when: "the harness has no image generation tool and the task supplies no images"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "mobile app flow concept with 3 or more screens"
+    when: "the task is a mobile flow such as onboarding, auth, home or checkout"
+    depth: 1
+    source: {file: references/mobile-prompts.md, section: 2. Count and order the screens}
+  - phrase: "choose iOS-native or Android-native mode"
+    when: "a mobile concept needs 1 platform mode for the whole set"
+    depth: 2
+    source: {file: references/mobile-prompts.md, section: 1. Choose the platform mode first}
+  - phrase: "hero scale giant, mid or mini from the brief"
+    when: "the web brief names a style such as minimalist, editorial, cinematic or SaaS"
+    depth: 2
+    source: {file: references/web-prompts.md, section: 2. Read the brief into a direction}
+  - phrase: "variety gate rejects the section set"
+    when: "the same anchor repeats in more than 2 sections in a row or no section is calm"
+    depth: 2
+    source: {file: references/web-prompts.md, section: 4. Per-section choices}
+  - phrase: "logo exploration with 4 to 6 directions"
+    when: "the task asks for marks to choose from"
+    depth: 2
+    source: {file: references/brand-board-prompts.md, section: 3. Logo exploration prompt}
+  - phrase: "variation of the chosen logo direction"
+    when: "the operator picked 1 logo direction and wants alternatives"
+    depth: 2
+    source: {file: references/brand-board-prompts.md, section: 3. Logo exploration prompt}
+  - phrase: "brand board 3 x 3 panels"
+    when: "the task wants 1 image that shows a whole identity system"
+    depth: 2
+    source: {file: references/brand-board-prompts.md, section: 4. Brand board layouts}
+  - phrase: "identity mockup of a business card or signage"
+    when: "the task wants a single deliverable mockup with the logo"
+    depth: 2
+    source: {file: references/brand-board-prompts.md, section: 6. Identity mockups (optional)}
+  - phrase: "measure an image in pixels and scale to the viewport"
+    when: "a spec needs measured or estimated values from an image"
+    depth: 2
+    source: {file: references/image-to-spec.md, section: 1. Set the scale}
+  - phrase: "text in the image is too small to read"
+    when: "a spec item is unreadable and needs a detail image"
+    depth: 2
+    source: {file: references/image-to-spec.md, section: 2. Inspect in this order}
+  - phrase: "shared tokens file for a set of images"
+    when: "2 or more images each have a spec"
+    depth: 2
+    source: {file: references/image-to-spec.md, section: 6. Multi-image sets}
+  - phrase: "screenshot comparison loop with a pass or fail table"
+    when: "a built section must be checked against its reference image"
+    depth: 2
+    source: {file: references/spec-to-code.md, section: 3. Screenshot comparison loop}
+  - phrase: "build drifts into a generic page"
+    when: "the code replaces a distinctive section with generic cards or compresses spacing"
+    depth: 2
+    source: {file: references/spec-to-code.md, section: 2. Anti-drift rules}
+skill_links:
+  - type: composes_with
+    target: ui-taste
+    when: ["a direction for the brief must be chosen"]
+    reason: "step 2 uses ui-taste to choose the direction when the skill is available."
+  - type: composes_with
+    target: art-direction
+    when: ["a direction for the brief must be chosen"]
+    reason: "step 2 uses art-direction to choose the direction when the skill is available."
+  - type: composes_with
+    target: brand-identity
+    when: ["the task needs brand strategy, voice or token files"]
+    reason: "brand-board-prompts.md leaves brand strategy, voice and token files to brand-identity."
+  - type: composes_with
+    target: design-system
+    when: ["the project already has design tokens"]
+    reason: "spec-to-code.md maps the spec onto the project's tokens through design-system."
+  - type: composes_with
+    target: motion-gsap
+    when: ["the page needs the motion cues named in the web direction"]
+    reason: "web-prompts.md says motion-gsap builds the scroll and reveal motion later."
+  - type: similar_to
+    target: ui-redesign
+    reason: "both change an existing interface toward a better visual result; design-imagery starts from images, ui-redesign starts from the existing UI."
+  - type: similar_to
+    target: landing-page
+    reason: "both produce marketing page design; design-imagery locks the visual design as images before code."
+  - type: similar_to
+    target: one-page-design
+    reason: "both produce single-page visual design; design-imagery needs an image tool or reference images."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Decide the mode, the image count and the direction brief."
+    entry_conditions: ["the harness has an image generation tool, or the task supplies reference images"]
+    exit_conditions: ["the count, the section or screen list and the direction brief exist as text"]
+    steps:
+      - id: confirm-image-source
+        when: "the task starts"
+        do: "Confirm the harness has an image generation tool or the task supplies images; with neither, run steps 5 to 8 on captured screenshots or send the BLOCKED line to the orchestrator."
+        check: "the notes name the image source or the BLOCKED line was sent"
+        report_skip_reason: true
+        source: {file: SKILL.md, section: When to use}
+      - id: classify-and-count
+        when: "an image source exists and no reference images skip generation"
+        do: "Pick the mode (web concept, mobile concept, brand board, logo exploration, reference-only) and count sections or screens with the defaults."
+        check: "the notes hold the count and the section or screen list"
+        needs: [confirm-image-source]
+        source: {file: SKILL.md, section: Workflow}
+      - id: lock-direction-brief
+        when: "the count is set"
+        do: "Write 1 direction brief with theme, hex palette, type character, radius, image treatment, texture and concept spine; add platform mode and device frame for mobile."
+        check: "the brief exists as text and names exact hex values"
+        needs: [classify-and-count]
+        source: {file: SKILL.md, section: Workflow}
+  - id: generate
+    type: ACQUIRE
+    goal: "Produce 1 reviewed image for each section, screen or direction."
+    entry_conditions: ["the direction brief exists"]
+    exit_conditions: ["every planned image exists and passes the review checklist"]
+    steps:
+      - id: write-prompts
+        when: "the direction brief exists and generation is not skipped"
+        do: "Load web-prompts.md, mobile-prompts.md or brand-board-prompts.md and write 1 prompt per section or screen that repeats the direction brief."
+        check: "the prompt count equals the planned count and no 2 adjacent sections share an anchor"
+        needs: [lock-direction-brief]
+        source: {file: SKILL.md, section: Workflow}
+      - id: generate-and-review
+        when: "the prompts are written"
+        do: "Generate 1 image per prompt, label it, save it, review it against the checklist and regenerate a failed image from an edited prompt without cropping an earlier image."
+        check: "every planned image exists and passes the review checklist"
+        needs: [write-prompts]
+        source: {file: SKILL.md, section: Workflow}
+      - id: ask-direction-choice
+        when: "the operator must choose a brand name or a direction between finished concepts"
+        do: "Send horch tell orchestrator with QUESTION, the options and a recommendation, and continue with work that does not depend on the answer."
+        check: "the QUESTION message was sent"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Rules}
+  - id: spec
+    type: REASON
+    goal: "Turn each image into a measured spec."
+    entry_conditions: ["reference images exist, generated or supplied"]
+    exit_conditions: ["each image has a spec and every unknowns item has a decision or a question"]
+    steps:
+      - id: analyze-images
+        when: "reference images exist"
+        do: "Load image-to-spec.md and record layout grid, type scale, colors, spacing, components, exact text, assets and unknowns for each image, marking each value measured or estimated."
+        check: "1 spec file exists for each image and each unknowns item has a decision or a question"
+        needs: [generate-and-review]
+        source: {file: references/image-to-spec.md, section: 3. Spec template}
+      - id: write-system-file
+        when: "the set has 2 or more images"
+        do: "Write design/specs/_system.md with the shared tokens and list each value that differs between images."
+        check: "the _system.md file exists and the section specs refer to its tokens by name"
+        needs: [analyze-images]
+        optional: true
+        source: {file: references/image-to-spec.md, section: 6. Multi-image sets}
+  - id: build
+    type: ACT
+    goal: "Build code that matches the specs."
+    entry_conditions: ["the specs exist"]
+    exit_conditions: ["every spec value appears as a token or a style and the page renders without errors"]
+    steps:
+      - id: implement-from-spec
+        when: "the specs exist and the task includes implementation"
+        do: "Load spec-to-code.md, create tokens first, then build the shared components and the sections in image order without improving the reference."
+        check: "every spec value appears as a token or a style and the page renders without errors"
+        needs: [analyze-images]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/spec-to-code.md, section: 1. Build order}
+  - id: compare
+    type: VERIFY
+    goal: "Prove the build matches the reference."
+    entry_conditions: ["the page is built"]
+    exit_conditions: ["a comparison table per section shows pass or fail for each check"]
+    steps:
+      - id: run-comparison-loop
+        when: "the page renders"
+        do: "Capture each section at the reference viewport width, compare it with the 12 checks, fix the largest deviation first and capture again, for at most 3 rounds."
+        check: "a comparison table per section lists pass or fail for each check, or the report says no capture method exists"
+        needs: [implement-from-spec]
+        report_skip_reason: true
+        source: {file: references/spec-to-code.md, section: 3. Screenshot comparison loop}
+  - id: report
+    type: FINALIZE
+    goal: "Report every artifact so a fresh reader can find it."
+    entry_conditions: ["the comparison loop ended"]
+    exit_conditions: ["the report lists images, specs, code, the comparison table and the remaining deviations"]
+    steps:
+      - id: report-artifacts
+        when: "the comparison loop ended or generation-only work is finished"
+        do: "Report the image list with paths, the spec paths, the code paths, the comparison table and every estimated value, placeholder asset or deviation that remains."
+        check: "a fresh reader can find each artifact from the report alone"
+        needs: [run-comparison-loop]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: logo-round
+    type: RECOVER
+    goal: "Handle a logo exploration, which has no spec or code steps."
+    entry_conditions: ["the mode is logo exploration"]
+    exit_conditions: ["each direction has a pass or fail for the 4 logo checks"]
+    steps:
+      - id: check-logo-directions
+        when: "the mode is logo exploration"
+        do: "Generate 4 to 6 symbol directions without text, record pass or fail for each of the 4 logo checks, and generate variations only after the operator picks 1 direction."
+        check: "each direction has a pass or fail for the 16 x 16 px, 1-color, small-size and strategy checks"
+        optional: true
+        source: {file: references/brand-board-prompts.md, section: 3. Logo exploration prompt}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the logo exploration branch with a variation round after the operator picks a direction; SKILL.md steps 5 to 8 do not say how a logo skips the spec and code steps."
+    target: check-logo-directions
+  - code: other
+    severity: low
+    detail: "SKILL.md allows reference-only work that starts at step 5, but step 5 has no rule for how many images or which mode applies when the operator supplies a set."
+    target: analyze-images
+  - code: other
+    severity: low
+    detail: "SKILL.md step 3 requires no 2 adjacent sections to share a composition anchor, while web-prompts.md allows the same anchor up to 2 in a row in its variety gate."
+    target: write-prompts
+  - code: other
+    severity: low
+    detail: "web-prompts.md set check 4 asks for at least 2 distinct image crops, while SKILL.md step 4 forbids cropping an earlier image to get a section or detail; the text does not say that crops here mean different generated framings."
+    target: references/web-prompts.md
+  - code: other
+    severity: low
+    detail: "The skill names no Related skills section for ui-taste, art-direction, brand-identity, design-system or motion-gsap; they appear only as conditional mentions inside steps and references."
+    target: SKILL.md
