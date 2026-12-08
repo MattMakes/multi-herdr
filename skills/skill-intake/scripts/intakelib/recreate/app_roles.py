@@ -1269,12 +1269,19 @@ def contract_problems(t: Task, w: dict, window: Window) -> list[str]:
     return _unwritten(window, "K/contract.json")
 
 
-def plan_problems(t: Task, w: dict, window: Window) -> list[str]:
+def _check_plan(t: Task, rel: str) -> None:
     from . import runner
 
+    plan = runner.parse_plan(rel, runner.read_under(t.c, rel, runner.PLAN_LIMIT))
+    runner.make_request(plan["argv"], plan.get("timeout_seconds", runner.DEFAULT_TIMEOUT),
+                        plan.get("max_output_bytes", runner.DEFAULT_OUTPUT), plan.get("loopback_ports", []),
+                        plan.get("workdir"), plan=rel)
+
+
+def plan_problems(t: Task, w: dict, window: Window) -> list[str]:
     try:
-        runner.plan_request(t, str(t.c / "runs" / f"{w['run_id']}.json"))
-    except (TaskError, ValueError, TypeError) as e:
+        _check_plan(t, f"runs/{w['run_id']}.json")
+    except (TaskError, OSError, ValueError, TypeError) as e:
         return [f"the observation plan is not valid: {evidence.escape(str(e))}"]
     return []
 
