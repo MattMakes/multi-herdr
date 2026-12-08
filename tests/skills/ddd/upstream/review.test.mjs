@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { BIN, MEALKIT_DDD } from "./paths.mjs";
+import { BIN, MEALKIT_DDD } from "../paths.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const STEPS = ["understand", "discover", "decompose", "strategize", "connect", "organise", "balance", "define", "code", "contracts"];

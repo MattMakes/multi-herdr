@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { MEALKIT_DDD } from "../paths.mjs";
+import { MEALKIT_DDD } from "../../paths.mjs";
 
 export const STEPS = ["understand", "discover", "decompose", "strategize", "connect",
   "organise", "balance", "define", "code", "contracts"];

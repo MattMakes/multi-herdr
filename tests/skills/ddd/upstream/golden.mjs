@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { FIXTURE_NAMES, materialise } from "./fixtures/build.mjs";
-import { BIN, SCRIPTS } from "./paths.mjs";
+import { BIN, SCRIPTS } from "../paths.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const PLUGIN_ROOT = SCRIPTS;

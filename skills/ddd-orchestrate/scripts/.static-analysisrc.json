@@ -1,0 +1,64 @@
+{
+  "$comment": {
+    "why": "Ratchet limit for the files copied from MattMakes/skill-marketplace at 17be4c648d4d (skills/copied.json, ddd-orchestrate) and their upstream tests in tests/skills/ddd/upstream, which use this file through a symlink. Each threshold is 1 step past the worst value of those files in tests/skills/ddd/complexity-baseline.json, because the analyser fails a value equal to the threshold: +1 for a count, the next 0.01 for a ratio or a Halstead value, -1 for maintainabilityIndex, whose worst value is 0. A threshold may only go down: tests/skills/ddd/complexity_ratchet.test.mjs fails when one rises."
+  },
+  "thresholds": {
+    "abcScore": {
+      "warn": 548.2,
+      "error": 548.2
+    },
+    "cyclomaticComplexity": {
+      "warn": 156,
+      "error": 156
+    },
+    "essentialComplexity": {
+      "warn": 16,
+      "error": 16
+    },
+    "globalDataComplexity": {
+      "warn": 8,
+      "error": 8
+    },
+    "halsteadDifficulty": {
+      "warn": 98.52,
+      "error": 98.52
+    },
+    "halsteadEffort": {
+      "warn": 1949873.81,
+      "error": 1949873.81
+    },
+    "halsteadVolume": {
+      "warn": 27460.3,
+      "error": 27460.3
+    },
+    "maintainabilityIndex": {
+      "warn": -1,
+      "error": -1,
+      "lowerIsBad": true
+    },
+    "moduleDesignComplexity": {
+      "warn": 104,
+      "error": 104
+    },
+    "peakLiveVariables": {
+      "warn": 67,
+      "error": 67
+    },
+    "scopeDepthRatio": {
+      "warn": 4.09,
+      "error": 4.09
+    },
+    "scopeDepthWeightedLoc": {
+      "warn": 1231,
+      "error": 1231
+    },
+    "specifiedDataComplexity": {
+      "warn": 8,
+      "error": 8
+    },
+    "variableSpan": {
+      "warn": 431,
+      "error": 431
+    }
+  }
+}

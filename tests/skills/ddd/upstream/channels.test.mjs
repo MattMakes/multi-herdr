@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { BIN, LIB, MEALKIT_DDD } from "./paths.mjs";
+import { BIN, LIB, MEALKIT_DDD } from "../paths.mjs";
 
 const TESTS = path.dirname(fileURLToPath(import.meta.url));
 
