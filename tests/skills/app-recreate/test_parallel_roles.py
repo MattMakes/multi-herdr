@@ -448,6 +448,36 @@ class DomainTest(ParallelRolesTest):
         self.assertTrue(status["halted"])
         self.assertEqual(status["next"], [])
 
+    def test_a_halted_task_refuses_every_role_admission(self) -> None:
+        self.ready_for_writers()
+        cart = self.spawn("writer", "--unit", CART)
+        self.draft_path(STOCK).write_text("{}", encoding="utf-8")
+        self.assertEqual(self.settle(cart, [self.out(CART), self.report(CART, "writer")]).returncode, 12)
+        for command, args in (("spawn", ("writer", "--unit", STOCK)), ("brief", ("writer", "--unit", STOCK)),
+                              ("spawn", ("observer", "--run-id", "smoke"))):
+            r = self.cli(command, *args, "--task", self.c)
+            self.assertEqual(r.returncode, 2, (command, args, r.stderr))
+            self.assertIn("task-level domain incident", r.stderr)
+        self.assertEqual(len(self.spawn_calls()), 8)
+
+    def test_a_unit_incident_refuses_roles_of_that_unit_only(self) -> None:
+        self.ready_for_writers()
+        cart = self.spawn("writer", "--unit", CART)
+        stray = self.report(STOCK, "writer")
+        self.assertEqual(self.settle(cart, [self.out(CART), self.report(CART, "writer")]).returncode, 12)
+        stray.unlink()
+        r = self.cli("spawn", "writer", "--unit", CART, "--task", self.c)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn(f"unit {CART} has a domain incident", r.stderr)
+        self.spawn("writer", "--unit", STOCK)
+
+    def test_an_audit_written_after_the_gate1_packet_refuses_admission(self) -> None:
+        write(self.c / "sweep" / "audit.jsonl", {"kind": "finding"})
+        r = self.cli("spawn", "analyst", "--unit", CART, "--task", self.c)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("audit.jsonl changed after the GATE 1 packet", r.stderr)
+        self.assertEqual(self.spawn_calls(), [])
+
     def test_concurrent_sibling_writes_are_allowed(self) -> None:
         self.ready_for_writers()
         cart = self.spawn("writer", "--unit", CART)

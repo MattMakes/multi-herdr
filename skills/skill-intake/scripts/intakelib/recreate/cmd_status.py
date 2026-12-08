@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..task import Task, TaskError
-from . import app_audit, app_domain, app_roles, app_scan, app_triage, export, gate1, gate2, state
+from . import app_domain, app_roles, app_scan, app_triage, export, gate1, gate2, state
 
 HELP = "print the unit states, the dependency waves, the active role workers and the next runnable actions"
 MAX_REVIEWS = 3
@@ -165,7 +165,16 @@ def _gate2_stage(board: Board, unit: str) -> tuple[str, str | None]:
     return VERIFIED_STAGES.get(record["status"], ("reviewed", "verify"))
 
 
+def _review_bound(board: Board, unit: str) -> bool:
+    last = board.last(unit, ("reviewer",))
+    review = _file_sha(board.t.k / "units" / unit / "review.json", board.t.k)
+    bound = last is not None and review is not None and last.get("report_sha256") == review
+    return bound and last.get("tree_sha256") == app_roles.clean_tree(board.t, unit)
+
+
 def _review_stage(board: Board, unit: str) -> tuple[str, str | None]:
+    if not _review_bound(board, unit):
+        return "written", "reviewer"
     review = app_roles.read_doc(board.t.k / "units" / unit / "review.json", board.t.k)
     if isinstance(review, dict) and review.get("verdict") == "pass":
         return _gate2_stage(board, unit)
@@ -184,11 +193,6 @@ def clean_stage(board: Board, unit: str) -> tuple[str, str | None]:
     return step(board, unit)
 
 
-def _has_incident(t: Task, unit: str) -> bool:
-    folder = t.c / "units" / unit / "incidents"
-    return folder.exists() and (folder.is_symlink() or any(folder.iterdir()))
-
-
 def scaffold_stage(board: Board, unit: str) -> tuple[str, str | None]:
     return clean_stage(board, unit) if board.contract == "recorded" else ("pending", None)
 
@@ -205,7 +209,7 @@ def _terminal_record(board: Board, unit: str) -> str | None:
 
 
 def unit_stage(board: Board, unit: str) -> tuple[str, str | None]:
-    if _has_incident(board.t, unit):
+    if app_domain.unit_incident(board.t, unit):
         return "incident", None
     running = board.running(unit)
     if running:
@@ -355,37 +359,20 @@ def gate_state(t: Task) -> tuple[str, dict | None]:
         return GATE_STATES.get(t.manifest.get("gate1"), "not-approved"), None
 
 
-def _audit_digest(t: Task) -> str | None:
-    path = t.c / app_audit.LOG
-    if not path.exists() and not path.is_symlink():
-        return None
-    return app_triage.sha256_file(path) if _mtime(path) is not None else "unreadable"
+def _auditing(workers: list[dict]) -> bool:
+    return any(w["role"] == "auditor" and w["state"] == "running" for w in workers)
 
 
-def _packet_audit(t: Task) -> str | None:
-    packet = app_roles.read_doc(t.c / app_triage.PACKET, t.c)
-    audit = packet.get("audit") if isinstance(packet, dict) else None
-    return audit.get("sha256") if isinstance(audit, dict) else None
-
-
-def gate_actions(t: Task, gate: str) -> list[dict]:
-    if gate != "awaiting":
+def gate_actions(t: Task, gate: str, workers: list[dict]) -> list[dict]:
+    if gate != "awaiting" or _auditing(workers):
         return []
-    if _audit_digest(t) != _packet_audit(t):
+    if app_roles.audit_digest(t) != app_roles.packet_audit(t):
         return [action("triage", None, None, ["triage", "--task", str(t.c)])]
     return [action("gate1", None, None, ["gate1", "--task", str(t.c), "--decision", "<decision.json>"], "operator")]
 
 
-def _halting(path: Path, root: Path) -> bool:
-    doc = app_roles.read_doc(path, root)
-    checks = doc.get("checks") if isinstance(doc, dict) else None
-    return not isinstance(checks, list) or app_domain.CHECK in checks
-
-
 def halted(t: Task) -> bool:
-    folder = t.c / "contaminated" / "incidents"
-    paths = sorted(folder.glob("*.json")) if folder.is_dir() else []
-    return any(_halting(p, folder) for p in paths)
+    return app_domain.halted(t)
 
 
 def _active(w: dict) -> dict:
@@ -418,7 +405,7 @@ def report(t: Task) -> dict:
     gate, decision = gate_state(t)
     workers = app_roles.workers(t)
     units, steps = _unit_report(t, decision, workers)
-    steps = _operator_first(observer_actions(t, workers) + gate_actions(t, gate) + steps)
+    steps = _operator_first(observer_actions(t, workers) + gate_actions(t, gate, workers) + steps)
     return _assemble(t, gate, workers, units, steps)
 
 

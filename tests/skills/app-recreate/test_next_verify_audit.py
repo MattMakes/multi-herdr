@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from base import bind
+from intakelib.recreate import app_audit, app_roles, state
 from test_parallel_roles import CART, RECEIPT, SCAFFOLD, STOCK, WAVE, ParallelRolesTest, write
 from test_standin import StandinTestCase
 from test_triage_gate1 import ENV_COPY_APP, NORMAL_APP, TriageGate1Case
@@ -117,10 +118,19 @@ class VerifyStepTest(Gate2NextCase):
         self.assertEqual(self.unit_states()[CART], "unverified")
         self.assertIn(self.verify_step(CART), self.next_actions())
 
-    def test_a_scaffold_change_makes_every_record_stale(self) -> None:
+    def test_a_scaffold_change_needs_a_new_review_and_makes_unit_records_stale(self) -> None:
         self.scaffold_passed()
+        self.write_unit(CART)
+        self.review_unit(CART, "pass")
+        self.clock(T3)
+        self.record(CART, "passed", T3)
+        self.assertEqual(self.unit_states()[CART], "passed")
         (self.k / "out" / "src" / "app.py").write_text("def main():\n    return 1\n", encoding="utf-8")
-        self.assertEqual(self.next_actions()[0], self.verify_step(SCAFFOLD))
+        states = self.unit_states()
+        self.assertEqual((states[SCAFFOLD], states[CART]), ("written", "reviewed"))
+        actions = self.next_actions()
+        self.assertIn(self.scaffold_action("reviewer"), actions)
+        self.assertNotIn(self.verify_step(SCAFFOLD), actions)
 
 
 class FixLoopTest(Gate2NextCase):
@@ -164,6 +174,35 @@ class FixLoopTest(Gate2NextCase):
         r = self.settle(start, [], status="error")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(self.fix_action(CART), self.next_actions())
+
+    def test_a_reviewer_that_writes_no_new_review_does_not_settle(self) -> None:
+        self.needs_fix()
+        self.fix_unit(CART)
+        reviewer = self.spawn("reviewer", "--unit", CART)
+        r = self.settle(reviewer, [])
+        self.assertEqual(r.returncode, 12, r.stderr)
+        self.assertIn(f"K/units/{CART}/review.json was not written by this role", r.stderr)
+        self.assertEqual(self.unit_states()[CART], "written")
+        self.assertIn(self.spawn_action("reviewer", CART), self.next_actions())
+
+    def test_a_review_changed_after_its_role_ended_is_not_used(self) -> None:
+        self.scaffold_passed()
+        self.write_unit(CART)
+        self.review_unit(CART, "fail")
+        self.report(CART, "reviewer", "pass")
+        self.assertEqual(self.unit_states()[CART], "written")
+        self.assertNotIn(self.verify_step(CART), self.next_actions())
+
+    def test_an_output_changed_after_the_review_needs_a_new_review(self) -> None:
+        self.scaffold_passed()
+        self.write_unit(CART)
+        self.review_unit(CART, "pass")
+        self.assertIn(self.verify_step(CART), self.next_actions())
+        self.rewrite(CART)
+        self.assertEqual(self.unit_states()[CART], "written")
+        actions = self.next_actions()
+        self.assertIn(self.spawn_action("reviewer", CART), actions)
+        self.assertNotIn(self.verify_step(CART), actions)
 
     def test_a_fix_list_with_a_parent_segment_is_refused(self) -> None:
         self.needs_fix()
@@ -397,6 +436,32 @@ class AuditLogTest(TriageGate1Case):
         self.assertEqual(r.returncode, 2)
         self.assertIn("sweep/audit.jsonl", r.stderr)
 
+    def running_auditor(self, c: Path) -> None:
+        t = state.load(str(c))
+        start = {"kind": "start", "id": "auditor-1@task", "role": "auditor", "unit": None, "run_id": None,
+                 "fix": False, "worker": "worker-1", "brief": str(c / "briefs" / "auditor-1.md"),
+                 "status_file": str(c / "status" / "auditor-1.json"), "started": "2026-12-07T10:00:00+00:00"}
+        path = app_roles.log_path(t)
+        state.private_root(path.parent)
+        path.write_text(json.dumps(start) + "\n", encoding="utf-8")
+
+    def test_no_approval_step_while_an_auditor_runs(self) -> None:
+        c, _ = self.ready()
+        self.running_auditor(c)
+        self.assertEqual([s["step"] for s in self.next_steps(c)], [])
+
+    def test_the_audit_digest_has_the_triage_budget(self) -> None:
+        c, _ = self.ready()
+        t = state.load(str(c))
+        path = c / "sweep" / "audit.jsonl"
+        path.write_bytes(b"x" * (app_audit.LOG_BYTES + 1))
+        self.assertEqual(app_roles.audit_digest(t), "unreadable")
+        path.unlink()
+        path.symlink_to(c / "inventory.json")
+        self.assertEqual(app_roles.audit_digest(t), "unreadable")
+        path.unlink()
+        self.assertIsNone(app_roles.audit_digest(t))
+
     def test_next_lists_triage_again_after_the_auditor_writes(self) -> None:
         c, _ = self.ready()
         gate = {"actor": "operator", "step": "gate1", "unit": None, "wave": None,
@@ -408,4 +473,3 @@ class AuditLogTest(TriageGate1Case):
         self.assertEqual(self.next_steps(c), [again])
         self.triage(c, 0)
         self.assertEqual(self.next_steps(c), [gate])
-

@@ -15,7 +15,7 @@ from .. import domain, evidence, schema
 from .. import task as tasklib
 from ..roles import BAD_RESULT, BRIEF_LEAK, ROLE_ACTIVE, SPAWN_FAILED, SPAWNED, WRONG_MODE, RoleError
 from ..task import Task, TaskError, is_within, now, write_json
-from . import app_domain, app_handoff, app_scan, authority, gate1, graph, state
+from . import app_audit, app_domain, app_handoff, app_scan, app_triage, authority, gate1, graph, state
 
 ROLES = ("observer", "auditor", "analyst", "sanitizer", "writer", "reviewer")
 UNIT_ROLES = ("analyst", "sanitizer", "writer", "reviewer")
@@ -45,7 +45,8 @@ CLEAN_ROLES = ("writer", "reviewer")
 HTTP_SEAMS = frozenset({"http"})
 STANDIN_BUNDLE = Path("standin") / "bundle.json"
 ROLE_FILES = state.SKILLS_ROOT / state.SKILL / "roles"
-END_KEPT = ("draft_sha256",)
+END_KEPT = ("draft_sha256", "report_sha256", "tree_sha256")
+HASH_BLOCK = 1 << 20
 
 
 @dataclass(frozen=True)
@@ -87,6 +88,33 @@ def read_plain(path: Path, root: Path, limit: int = READ_LIMIT) -> bytes:
 
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def _file_digest(path: str) -> str:
+    h = hashlib.sha256()
+    try:
+        with os.fdopen(os.open(path, app_scan.OPEN_FLAGS), "rb") as f:
+            for block in iter(lambda: f.read(HASH_BLOCK), b""):
+                h.update(block)
+    except OSError:
+        return "unreadable"
+    return h.hexdigest()
+
+
+def _entry_digest(path: str) -> str:
+    return "link:" + sha256(os.readlink(path).encode()) if os.path.islink(path) else _file_digest(path)
+
+
+def _tree_entries(root: Path):
+    for folder, dirs, names in os.walk(root):
+        links = [d for d in dirs if os.path.islink(os.path.join(folder, d))]
+        yield from (os.path.join(folder, name) for name in names + links)
+
+
+def clean_tree(t: Task, unit: str) -> str:
+    root = t.k / app_domain.out_prefix(unit)
+    rows = sorted([os.path.relpath(p, root), _entry_digest(p)] for p in _tree_entries(root))
+    return sha256(json.dumps(rows).encode())
 
 
 def read_doc(path: Path, root: Path):
@@ -447,8 +475,27 @@ def _next_number(folder: Path, role: str) -> int:
     return max(used, default=0) + 1
 
 
+def audit_digest(t: Task) -> str | None:
+    path = t.c / app_audit.LOG
+    if not path.exists() and not path.is_symlink():
+        return None
+    try:
+        return sha256(read_plain(path, t.c, app_audit.LOG_BYTES))
+    except app_scan.ArtifactError:
+        return "unreadable"
+
+
+def packet_audit(t: Task) -> str | None:
+    packet = trusted_doc(t, t.c / app_triage.PACKET)
+    audit = packet.get("audit") if isinstance(packet, dict) else None
+    return audit.get("sha256") if isinstance(audit, dict) else None
+
+
 def _approved_unit(t: Task, c: Claim) -> dict:
     decision = gate1.require_gate1_approved(t)
+    if audit_digest(t) != packet_audit(t):
+        raise TaskError(f"refused: C/{app_audit.LOG} changed after the GATE 1 packet; the approval does not "
+                        "cover the new audit entries")
     build_units(decision)
     if c.unit not in (None, *app_domain.RESERVED) and decision["capabilities"].get(c.unit) != "build":
         raise TaskError(f"unit {c.unit} is not a capability marked build at GATE 1")
@@ -504,8 +551,17 @@ class Brief:
         return f"{self.claim.role}-{self.number}@{self.claim.tag}"
 
 
+def _not_halted(t: Task, c: Claim) -> None:
+    if app_domain.halted(t):
+        raise TaskError(f"refused: task {t.id} has an unresolved task-level domain incident in "
+                        "C/contaminated/incidents/; recreate status shows the halt")
+    if c.unit and app_domain.unit_incident(t, c.unit):
+        raise TaskError(f"refused: unit {c.unit} has a domain incident in C/units/{c.unit}/incidents/")
+
+
 def _admit(t: Task, c: Claim) -> dict | None:
     check_claim(c)
+    _not_halted(t, c)
     decision = _approved_unit(t, c) if c.role not in ("observer", "auditor") else None
     if c.fix:
         _unit_fixes(t, c)
@@ -787,6 +843,23 @@ def status_problems(t: Task, w: dict, doc) -> list[str]:
     return _key_problems(doc, w) + errors + _output_problems(t, w, doc.get("outputs"))
 
 
+@dataclass(frozen=True)
+class Window:
+    t: Task
+    before: dict | None
+    after: dict
+    since: int | None
+
+    def written(self, rel: str) -> bool:
+        if self.before is None or self.since is None or rel not in self.after["files"]:
+            return False
+        try:
+            info = app_domain.absolute(self.t, rel).lstat()
+        except OSError:
+            return False
+        return stat.S_ISREG(info.st_mode) and info.st_mtime_ns > self.since
+
+
 def _verdict_problems(report: dict, role: str) -> list[str]:
     verdict, items = report.get("verdict"), [v["result"] for v in report.get("verdicts", [])]
     checks = [
@@ -817,27 +890,40 @@ def _scope_problems(report: dict, w: dict) -> list[str]:
     return [message for bad, message in checks if bad]
 
 
-def report_problems(t: Task, w: dict) -> list[str]:
+def report_path(w: dict) -> str:
+    return f"K/units/{w['unit']}/{REPORTS[w['role']]}"
+
+
+def _unwritten(window: Window, rel: str) -> list[str]:
+    return [] if window.written(rel) else [f"{rel} was not written by this role"]
+
+
+def report_problems(t: Task, w: dict, window: Window) -> list[str]:
+    stale = _unwritten(window, report_path(w))
+    if stale:
+        return stale
     report, problem = _read_report(t, w)
     if report is None:
         return [problem]
     return _scope_problems(report, w) + _verdict_problems(report, w["role"])
 
 
-def contract_problems(t: Task, w: dict) -> list[str]:
-    return [] if read_doc(t.k / "contract.json", t.k) is not None else ["the contract writer wrote no K/contract.json"]
+def contract_problems(t: Task, w: dict, window: Window) -> list[str]:
+    if read_doc(t.k / "contract.json", t.k) is None:
+        return ["the contract writer wrote no K/contract.json"]
+    return _unwritten(window, "K/contract.json")
 
 
 ARTIFACT_CHECKS = {"writer": report_problems, "reviewer": report_problems, "scaffold": report_problems,
                    "scaffold-review": report_problems, "contract": contract_problems}
 
 
-def _result_problems(t: Task, w: dict, doc) -> list[str]:
+def _result_problems(t: Task, w: dict, doc, window: Window) -> list[str]:
     problems = status_problems(t, w, doc)
     if problems or doc.get("status") != "ok":
         return problems
     check = ARTIFACT_CHECKS.get(app_domain.set_key(w["role"], w.get("unit")))
-    return check(t, w) if check else []
+    return check(t, w, window) if check else []
 
 
 def _read_status(t: Task, w: dict, path: Path) -> tuple[object, list[str]]:
@@ -847,48 +933,68 @@ def _read_status(t: Task, w: dict, path: Path) -> tuple[object, list[str]]:
         return None, [f"unreadable status file: {evidence.escape(str(e))}"]
 
 
-def _checked_status(t: Task, w: dict, path: Path) -> tuple[object, list[str]]:
+def _checked_status(t: Task, w: dict, path: Path, window: Window) -> tuple[object, list[str]]:
     doc, problems = _read_status(t, w, path)
-    return doc, problems or _result_problems(t, w, doc)
+    return doc, problems or _result_problems(t, w, doc, window)
 
 
-def _domain_check(t: Task, w: dict, after: dict) -> list[dict]:
+def _since(t: Task, w: dict) -> int | None:
+    try:
+        return snapshot_path(t, w["id"]).stat().st_mtime_ns
+    except OSError:
+        return None
+
+
+def _before(t: Task, w: dict) -> dict | None:
     before = read_doc(snapshot_path(t, w["id"]), state.authority_root(t))
-    if not isinstance(before, dict) or not isinstance(before.get("files"), dict):
+    return before if isinstance(before, dict) and isinstance(before.get("files"), dict) else None
+
+
+def _domain_check(t: Task, w: dict, window: Window) -> list[dict]:
+    if window.before is None:
         return [app_domain.missing_snapshot(t, w)]
-    return app_domain.check(t, w, siblings(t, w), before, after)
+    return app_domain.check(t, w, siblings(t, w), window.before, window.after)
 
 
 def _drafted(w: dict, path: str) -> bool:
     return path == STANDIN_DRAFT if w["unit"] == STANDIN else path.startswith(f"D/drafts/{w['unit']}/")
 
 
-def _draft_digests(w: dict, after: dict) -> dict:
+def _draft_digests(t: Task, w: dict, after: dict) -> dict:
     files = after["files"].items()
     return {"draft_sha256": {p: d for p, d in sorted(files) if _drafted(w, p) and not d.startswith("link:")}}
 
 
-def _no_digests(w: dict, after: dict) -> dict:
+def _report_digest(t: Task, w: dict, after: dict) -> dict:
+    return {"report_sha256": after["files"].get(report_path(w))}
+
+
+def _review_digests(t: Task, w: dict, after: dict) -> dict:
+    return {**_report_digest(t, w, after), "tree_sha256": clean_tree(t, w["unit"])}
+
+
+def _no_digests(t: Task, w: dict, after: dict) -> dict:
     return {}
 
 
-END_DIGESTS = {"sanitizer": _draft_digests}
+END_DIGESTS = {"sanitizer": _draft_digests, "standin-sanitizer": _draft_digests, "writer": _report_digest,
+               "scaffold": _report_digest, "reviewer": _review_digests, "scaffold-review": _review_digests}
 
 
-def _end_line(w: dict, doc, problems: list[str], incidents: list[dict], after: dict) -> dict:
+def _end_line(t: Task, w: dict, doc, problems: list[str], incidents: list[dict], after: dict) -> dict:
     ok = not problems and doc.get("status") == "ok"
-    digests = END_DIGESTS.get(w["role"], _no_digests)(w, after) if ok else {}
+    digests = END_DIGESTS.get(app_domain.set_key(w["role"], w.get("unit")), _no_digests)(t, w, after) if ok else {}
     return {"kind": "end", "id": w["id"], "state": "done" if ok else "error", "at": now(),
             "incidents": [i["incident_id"] for i in incidents], **digests}
 
 
 def _settle(t: Task, path: Path) -> tuple[dict, dict, list[str]]:
     w = _running(t, path)
-    after = domain.take(t)
-    incidents = _domain_check(t, w, after)
-    doc, problems = _checked_status(t, w, path)
+    window = Window(t, _before(t, w), domain.take(t), _since(t, w))
+    incidents = _domain_check(t, w, window)
+    doc, problems = _checked_status(t, w, path, window)
     problems += [f"domain incident {i['incident_id']}: {i['notes']}" for i in incidents]
-    _append(t, _end_line(w, doc, problems, incidents, after))
+    _append(t, _end_line(t, w, doc, problems, incidents, window.after))
     return w, doc, problems
 
 

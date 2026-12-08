@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import fnmatch
+import json
+import os
 import secrets
 from pathlib import Path
 
@@ -10,6 +12,7 @@ from . import authority
 
 CHECK = "domain-snapshot"
 SHOWN = 50
+INCIDENT_LIMIT = 1 << 20
 SCAFFOLD = "scaffold"
 STANDIN = "standin"
 RESERVED = (SCAFFOLD, STANDIN)
@@ -165,6 +168,35 @@ def _write(worker: dict, buckets: list[tuple[Path, list, str]]) -> list[dict]:
 def check(task: Task, worker: dict, siblings: list[dict], before: dict, after: dict) -> list[dict]:
     found = outside(scoped_sets(task, worker, siblings), before, after)
     return _write(worker, _buckets(task, worker, found, after))
+
+
+def _incident_doc(path: Path):
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+        body = f.read(INCIDENT_LIMIT + 1)
+    return json.loads(body) if len(body) <= INCIDENT_LIMIT else None
+
+
+def _halting(path: Path) -> bool:
+    try:
+        doc = _incident_doc(path)
+    except (OSError, ValueError, RecursionError):
+        return True
+    checks = doc.get("checks") if isinstance(doc, dict) else None
+    return not isinstance(checks, list) or CHECK in checks
+
+
+def halted(task: Task) -> bool:
+    folder = _incidents(task)
+    if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
+        return True
+    return any(_halting(p) for p in sorted(folder.glob("*.json"))) if folder.is_dir() else False
+
+
+def unit_incident(task: Task, unit: str) -> bool:
+    folder = task.c / "units" / unit / "incidents"
+    if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
+        return True
+    return folder.is_dir() and any(folder.iterdir())
 
 
 def missing_snapshot(task: Task, worker: dict) -> dict:
