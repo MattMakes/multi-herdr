@@ -15,8 +15,9 @@ check, that is a finding of severity high.
 
 ## Steps
 
-1. Read `C/sweep/app-triage.json`. It holds the scanner findings (ids
-   `app-NNNN`), the recorded facts and the files that were too large to scan.
+1. Read `C/sweep/app-triage.json`. `recreate triage` writes it before you
+   start. It holds the scanner findings (ids `app-NNNN`), the recorded facts
+   and the files that were too large to scan.
 2. Read the files behind the findings, then the entry points, the build and
    install scripts and the configuration.
 3. Report each risk the scanner misses: an environment or credential value

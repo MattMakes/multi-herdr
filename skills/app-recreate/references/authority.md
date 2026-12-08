@@ -68,6 +68,26 @@ clean id, and an export keeps the owners of earlier exports. A secret with
 another mode or size is refused and is not replaced. A state base on another
 machine has another secret. To keep the clean ids there, copy the file.
 
+## Functions
+
+The functions are in `intakelib/recreate/authority.py`.
+
+- `authority.record(t, path, data)` writes `data` (bytes or JSON) to `path`,
+  then writes its record in A. Both use the same bytes. `data` None deletes
+  the file and its record. A path outside C, D and K is refused.
+- `authority.check(t, path)` returns the bytes of `path`. It raises
+  `AuthorityRefused` when the record is missing, the file is missing or not a
+  regular file, or the SHA-256 differs. The message names the file.
+- `authority.trusted(t, path)` also refuses a file that is not 1 JSON object
+  with unique keys.
+- `authority.recorded(t)` lists every path that has a record.
+
+Rules for a step:
+
+1. A step reads a trusted file only through `check` or `trusted`.
+2. Only the step that made or judged a file calls `record` for it.
+3. A step never records a file that a role wrote after the step ran.
+
 ## When a role writes a trusted file
 
 `role-result` compares every trusted file of the task with its record in A.

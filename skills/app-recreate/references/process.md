@@ -74,6 +74,10 @@ waits for the operator. Exit 4 is an abort: a malicious finding, or a
 quarantine that changed after acquire. `triage` refuses when
 `O/gate1-decision.json` holds a decision: a task is not triaged again.
 
+Run `triage` before you spawn the auditor: the auditor starts from the scanner
+findings in `C/sweep/app-triage.json`. When the auditor is done, run `triage`
+again. It puts each auditor line in the GATE 1 packet.
+
 The packet has a `coverage` section: `complete`, `unread`, `submodules`,
 `skipped`, `unscanned` and the task-wide `unknowns`. When `complete` is
 false, `triage` prints "the assessment is incomplete". The `malicious` total
@@ -136,7 +140,7 @@ only writes the brief.
 | Role | Arguments | Needs |
 | --- | --- | --- |
 | `observer` | `--run-id ID` | an acquired task |
-| `auditor` | none | an acquired task; `next` lists it before `triage` |
+| `auditor` | none | an acquired task; run it after the first `triage` |
 | `analyst` | `--unit U` | GATE 1 approved, U marked `build` |
 | `sanitizer` | `--unit U` | the same; `U` can also be `standin` |
 | `writer` (contract) | none | a handed-off unit |
@@ -256,6 +260,11 @@ replays each scenario of the bundle. The record names each scenario with its
 status and its missing steps. A scenario with a step that the replay cannot
 check is `incomplete`. `incomplete` is not a pass, and the report shows the
 missing steps.
+
+On Linux, `verify` runs this server inside the `bwrap` sandbox of each test
+command. `recreate standin test` has no Linux sandbox: it exits 2 without
+`--no-sandbox`. A reviewer who cannot run a test command does not report it as
+passed.
 
 A unit other than `scaffold` waits until `scaffold` has a `passed` or
 `unverified` record of the current `K/out/`. Its row then says `waiting`, and

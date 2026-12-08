@@ -34,7 +34,8 @@
     {
       "name": "app-recreate",
       "copied_files": [],
-      "verbatim": false
+      "verbatim": false,
+      "budget_exempt": "ships the JSON schemas of each record of the pipeline and the reference text for 7 roles"
     },
     {
       "name": "app-store-changelog",
