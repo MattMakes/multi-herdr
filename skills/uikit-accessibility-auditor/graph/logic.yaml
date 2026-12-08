@@ -1,0 +1,191 @@
+schema_version: 1
+skill: uikit-accessibility-auditor
+source_digest: "sha256:31df768d7e4814f2dffb1bb53454d1cd379846fab37912436f41b4c3b56e17b9"
+kind: procedure
+intent: >-
+  Audit UIKit code on iOS and iPadOS for accessibility issues and return
+  P0/P1/P2 findings with patch-ready fixes and manual test steps. The audit
+  has 11 areas, A to K: labels and values, traits, reading order, custom
+  controls and hit testing, reading and text experiences, Dynamic Type, screen
+  change announcements, Voice Control, Switch Control and keyboard, color
+  cues, optional identifiers, and WWDC26 SDK readiness (resizable windows,
+  Liquid Glass contrast, subtitles, App Intents entry points). The skill keeps
+  changes minimal and does not refactor.
+triggers:
+  - phrase: "UIKit accessibility review of a UIViewController, UIView or cell"
+    when: "the task audits or fixes accessibility of UIKit code"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "VoiceOver, Voice Control or Switch Control issue in a UIKit screen"
+    when: "a UIKit control is not announced, named or reachable by assistive technology"
+    depth: 0
+    source: {file: SKILL.md, section: Audit checklist}
+  - phrase: "icon-only button without an accessibility label"
+    when: "a UIKit button or bar button shows only an image"
+    depth: 1
+    source: {file: SKILL.md, section: "A) Labels, hints, values (VoiceOver)"}
+  - phrase: "tappable custom view that VoiceOver cannot activate"
+    when: "a UIView uses a gesture recognizer as a button"
+    depth: 1
+    source: {file: SKILL.md, section: "D) Custom controls and hit testing"}
+  - phrase: "custom control with a gesture-only action"
+    when: "an action hides behind a swipe or a cell button"
+    depth: 2
+    source: {file: SKILL.md, section: "D) Custom controls and hit testing"}
+  - phrase: "paginated or custom-rendered reading surface"
+    when: "the screen shows long-form text, scanned pages or a canvas that VoiceOver reads as 1 image"
+    depth: 1
+    source: {file: SKILL.md, section: "E) Reading and text experiences"}
+  - phrase: "text clipped or not scaling at large content sizes"
+    when: "a label or custom font ignores the content size category"
+    depth: 1
+    source: {file: SKILL.md, section: "F) Dynamic Type"}
+  - phrase: "dynamic content update without an announcement"
+    when: "a screen or part of a screen changes and assistive technology is not told"
+    depth: 1
+    source: {file: SKILL.md, section: "G) Screen changes and announcements"}
+  - phrase: "state shown by color alone"
+    when: "error, success or selection uses only a color change"
+    depth: 1
+    source: {file: SKILL.md, section: "I) Color, contrast, and non-color cues"}
+  - phrase: "resizable iPhone app, iPad windowing or UIScreen.main dependency"
+    when: "the screen must work in a resizable window or iPhone Mirroring"
+    depth: 1
+    source: {file: SKILL.md, section: "K) WWDC26 / 2027 SDK readiness"}
+  - phrase: "Liquid Glass or translucent surface with Reduce Transparency"
+    when: "a translucent material or scroll edge effect may lose legibility"
+    depth: 2
+    source: {file: SKILL.md, section: "K) WWDC26 / 2027 SDK readiness"}
+  - phrase: "media screen with subtitle selection"
+    when: "a playback screen must expose subtitle options and system subtitle styles"
+    depth: 2
+    source: {file: SKILL.md, section: "K) WWDC26 / 2027 SDK readiness"}
+  - phrase: "drag and drop, context menu or App Intents entry point accessibility"
+    when: "a generated or gesture-based action must work without touch"
+    depth: 2
+    source: {file: SKILL.md, section: "K) WWDC26 / 2027 SDK readiness"}
+skill_links:
+  - type: similar_to
+    target: swiftui-accessibility-auditor
+    reason: "both audit accessibility with the same P0/P1/P2 output; swiftui-accessibility-auditor covers SwiftUI views and this skill covers UIKit."
+  - type: similar_to
+    target: appkit-accessibility-auditor
+    reason: "both audit accessibility with the same P0/P1/P2 output; appkit-accessibility-auditor covers macOS AppKit and this skill covers iOS UIKit."
+  - type: composes_with
+    target: swiftui-pro
+    when: ["a UIKit screen hosts SwiftUI views or the reverse"]
+    reason: "a mixed screen needs the SwiftUI rules of swiftui-pro for the hosted views."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Collect the UIKit code, constraints and deployment target."
+    entry_conditions: ["the user supplies UIKit code or a screen description"]
+    exit_conditions: ["the scope, the constraints and the assumptions are written down"]
+    steps:
+      - id: gather-input
+        when: "an audit starts"
+        do: "Identify the UIViewController, view, cell or control, and note constraints such as no layout change, no refactor and no copy change."
+        check: "the scope and the constraints are named before any finding"
+        source: {file: SKILL.md, section: Inputs you can receive}
+      - id: state-assumptions
+        when: "context such as the deployment target or the intent of a control is missing"
+        do: "Assume the simplest intent, choose safe alternatives and write each assumption down; call out availability of newer APIs."
+        check: "each assumption and each API availability note appears in the response"
+        needs: [gather-input]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Guardrails}
+  - id: reason
+    type: REASON
+    goal: "Find accessibility issues area by area."
+    entry_conditions: ["the scope is known"]
+    exit_conditions: ["each issue has a priority, a cause and a reason it matters"]
+    steps:
+      - id: audit-semantics
+        when: "the code has labels, values, traits, grouping or custom controls"
+        do: "Check areas A to D: labels and values, traits, reading order and grouping, custom controls and hit testing."
+        check: "each issue names the API involved and the element it affects"
+        needs: [gather-input]
+        source: {file: SKILL.md, section: Audit checklist}
+      - id: audit-text-and-announcements
+        when: "the screen has text, long-form reading or dynamic updates"
+        do: "Check areas E to G: reading and text experiences, Dynamic Type, screen change announcements."
+        check: "each text and announcement issue names the API or the missing call"
+        needs: [gather-input]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "E) Reading and text experiences"}
+      - id: audit-input-and-color
+        when: "the screen has interactive elements or state cues"
+        do: "Check areas H to J: Voice Control, Switch Control and keyboard, color and non-color cues, identifiers when they help tests."
+        check: "no state depends on color alone and each interactive element has a clear voice name"
+        needs: [gather-input]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "H) Voice Control, Switch Control, and keyboard"}
+      - id: audit-sdk-readiness
+        when: "the screen runs in resizable windows or uses Liquid Glass, media playback, drag and drop or App Intents entry points"
+        do: "Check area K: no UIScreen.main or fixed bounds, legible translucent surfaces, subtitle options, touch-free actions."
+        check: "each K finding names the setting or the API at risk"
+        needs: [gather-input]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "K) WWDC26 / 2027 SDK readiness"}
+  - id: act
+    type: ACT
+    goal: "Write prioritized findings and patch-ready fixes."
+    entry_conditions: ["the audit areas are checked"]
+    exit_conditions: ["findings and patches follow the output contract"]
+    steps:
+      - id: write-findings
+        when: "the audit areas are done"
+        do: "Group findings as P0, P1 and P2; for each give what is wrong, why it matters in 1 to 2 lines and the exact fix."
+        check: "every finding has a priority, a reason and a fix"
+        needs: [audit-semantics]
+        source: {file: SKILL.md, section: Output contract}
+      - id: write-patches
+        when: "a finding has a code fix"
+        do: "Give a minimal before and after snippet or a diff, and name where the code lives, such as awakeFromNib, init, viewDidLoad or configure(with:)."
+        check: "each patch is minimal, pasteable and states its location"
+        needs: [write-findings]
+        source: {file: SKILL.md, section: Output contract}
+  - id: verify
+    type: VERIFY
+    goal: "Give the user a way to confirm the fixes."
+    entry_conditions: ["patches are written"]
+    exit_conditions: ["manual steps, expected outcomes and a regression note are in the response"]
+    steps:
+      - id: write-manual-checklist
+        when: "findings and patches are done"
+        do: "List manual steps with checklist.md for VoiceOver, Dynamic Type at extreme sizes, hit targets, state discovery, and Voice Control, Switch Control and Full Keyboard Access when activation or grouping changes."
+        check: "the response has concrete steps and the expected accessibility outcome of each"
+        needs: [write-findings]
+        source: {file: checklist.md, section: Final validation}
+      - id: note-regression-risk
+        when: "the manual steps are written"
+        do: "Write a brief regression-risk note and state that only accessibility semantics and discoverability change."
+        check: "the note names at least 1 risk or states that none was found"
+        needs: [write-manual-checklist]
+        source: {file: SKILL.md, section: Verification protocol}
+topics: []
+findings:
+  - code: missing_finalize
+    severity: low
+    detail: "SKILL.md has no step that checks the answer against its own output contract; the contract lists 3 parts but nothing says to confirm all 3 exist before the reply."
+    target: SKILL.md
+  - code: other
+    severity: medium
+    detail: "The audit checklist has 11 areas A to K but the skill gives no rule for the order or for which areas to skip; the graph marks areas E to K optional by inference."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The checklist.md section list differs from SKILL.md areas: checklist.md has no identifiers section (J) and merges E to H with different headings, so the 2 files do not map 1 to 1."
+    target: checklist.md
+  - code: near_duplicate
+    severity: low
+    detail: "The skill shares most of its structure and wording with swiftui-accessibility-auditor and appkit-accessibility-auditor; common rules are copied, not shared."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "Area K cites WWDC26 sessions and 2027 SDK APIs by name; the skill cannot confirm those APIs exist, and the Guardrails say not to invent APIs."
+    target: SKILL.md
