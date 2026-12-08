@@ -172,9 +172,14 @@ BUNDLE = {
     "coverage": {"endpoints": [{"endpoint_id": "e1", "origin": "origin-1", "method": "GET", "template": "/api/feed",
                                 "mode": "static-replay", "transactions": 2, "reason": None}],
                  "exclusions": [], "counts": {"stateful": 0, "static-replay": 1, "unmodeled": 0}},
-    "scenarios": [{"scenario_id": "scenario-1", "steps": [FEED_STEP], "checks": [{**FEED_CHECK, "index": 0}]}],
+    "scenarios": [{"scenario_id": "scenario-1", "units": [ORDERS], "capture": {"dropped": 0, "lost": 0, "failures": 0},
+                   "steps": [FEED_STEP],
+                   "checks": [{**FEED_CHECK, "index": 0, "state": "checked", "reason": None}]}],
 }
-GAP_SCENARIO = {"scenario_id": "scenario-2", "steps": [FEED_STEP], "checks": [NAVIGATE_GAP, FEED_CHECK]}
+GAP_SCENARIO = {"scenario_id": "scenario-2", "units": [ORDERS], "capture": {"dropped": 0, "lost": 0, "failures": 0},
+                "steps": [FEED_STEP],
+                "checks": [{**NAVIGATE_GAP, "state": "missing", "reason": "step-not-passed"},
+                           {**FEED_CHECK, "state": "checked", "reason": None}]}
 SPEC = {
     "spec_id": "",
     "unit": {},

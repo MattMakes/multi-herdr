@@ -6,8 +6,10 @@ import hashlib
 import http.client
 import json
 import os
+import signal
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -1118,6 +1120,24 @@ def checks(report: dict) -> set:
     return {f["check"] for f in report["findings"]}
 
 
+def alive(pid: int, wait: float) -> bool:
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        time.sleep(0.1)
+    return True
+
+
+def stop(pid: int) -> None:
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        return
+
+
 class WallTest(StandinTestCase):
     def test_a_rejected_build_keeps_its_bytes_in_c_and_writes_no_draft(self) -> None:
         data = capture([*clean_transactions(), tx(16, "GET", "/api/x", 200, response={"n": PRIVATE})])
@@ -1148,10 +1168,12 @@ class WallTest(StandinTestCase):
 
     def test_a_formatted_json_body_gets_the_structured_scan(self) -> None:
         body_text = '\n  {"profile": {"session id": "q8Zr2mVxKp"}}'
-        data = capture([*clean_transactions(), tx(16, "GET", "/api/me", 200, response=body_text),
-                        tx(17, "POST", "/api/me", 200, request={"api key": "k2Zr2mVxKp"}, response={})])
-        report = self.report(data, 1)
-        self.assertIn("secret", checks(report))
+        rows = {"response": tx(16, "GET", "/api/me", 200, response=body_text),
+                "request": tx(16, "POST", "/api/me", 200, request=body_text, response={})}
+        for side, row in rows.items():
+            with self.subTest(side):
+                report = self.report(capture([*clean_transactions(), row]), 1)
+                self.assertIn("secret", checks(report))
 
     def test_a_body_without_a_data_format_is_excluded(self) -> None:
         rows = [*clean_transactions(),
@@ -1297,6 +1319,12 @@ class ContractTest(StandinTestCase):
         bundle["static"][0]["method"] = "DELETE"
         self.assertTrue(standin.schema_errors(bundle))
 
+    def test_an_endpoint_reason_is_a_known_code(self) -> None:
+        self.built()
+        bundle = self.bundle()
+        bundle["coverage"]["endpoints"][0]["reason"] = "orders-v2-private-slug"
+        self.assertTrue(standin.schema_errors(bundle))
+
     def test_a_redirect_hop_keeps_its_own_method(self) -> None:
         hops = [{"url": ORIGIN + "/submit", "status": 303, "method": "POST"}]
         old = [{"url": ORIGIN + "/older", "status": 301}]
@@ -1345,15 +1373,16 @@ class IsolationTest(StandinTestCase):
         self.built()
         pid_file = self.tmp / "child.pid"
         script = ("import subprocess, sys, time\n"
-                  "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                  "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],\n"
+                  "                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
                   f"open({str(pid_file)!r}, 'w').write(str(child.pid))\n"
                   "time.sleep(60)\n")
         r = self.run_recreate("standin", "test", "--bundle", str(self.bundle_path), "--timeout", "2", "--no-sandbox",
                               "--", sys.executable, "-c", script, env={"SKILL_INTAKE_NO_SANDBOX": "1"})
         self.assertEqual(r.returncode, 124, r.stderr)
         pid = int(pid_file.read_text())
-        with self.assertRaises(ProcessLookupError):
-            os.kill(pid, 0)
+        self.addCleanup(stop, pid)
+        self.assertFalse(alive(pid, 5.0))
 
 
 if __name__ == "__main__":
