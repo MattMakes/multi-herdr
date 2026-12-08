@@ -43,63 +43,99 @@ export function section_(workspace, gates, opts = {}) {
 }
 export { section_ as section };
 
+const STATUS_KIND = { done: "ok", stale: "hot" };
+const statusKind = (status) => STATUS_KIND[status] || "warn";
+const stepHead = (step, status) => `<span class="x-sn">${STEP_NO[step]}</span><b>${esc(step)}</b>${chip(status, statusKind(status))}<span class="x-sub">${esc(STEP_BLURB[step] || "")}</span>`;
+const stepFile = (step) => `${FOLDER[step]}/${step}.json`;
+const forStep = (step) => (p) => p.step === step;
+
+function missingWhy(workspace, step) {
+  const problem = workspace.problems.find(forStep(step));
+  return problem ? `${stepFile(step)} does not parse: ${problem.error}` : `${stepFile(step)} has not been written`;
+}
+
+function missingStep(s) {
+  const html = `${s.head}<p class="x-empty">${esc(missingWhy(s.workspace, s.step))}.</p>`;
+  return row({ id: s.id, kind: "step", dataId: s.step, cls: "x-step x-step-missing", search: `${s.step} ${s.status}`, html });
+}
+
+const mutedIf = (v) => (v ? ` <span class="x-muted">${esc(v)}</span>` : "");
+const modeChip = (doc) => (doc.mode ? ` ${chip(doc.mode)}` : "");
+const depthChip = (doc) => (doc.depth ? chip(doc.depth) : "");
+const versionChip = (doc) => (doc.schema_version !== undefined ? chip(`schema v${doc.schema_version}`, "mono") : "");
+const producedCell = (doc) => `${esc(doc.produced_by || "")}${mutedIf(doc.produced_at)}${modeChip(doc)}${depthChip(doc)}${versionChip(doc)}`;
+const inputLink = (workspace) => (p) => fileLink(p, workspace);
+const producedPart = (s) => [dl([["Produced", producedCell(s.doc)], ["Read", asList(s.doc.inputs).map(inputLink(s.workspace)).join(", ")]], "x-dl-inline")];
+
+const PW_KEYS = ["what", "decided", "assumed", "riskiest"];
+const pwCell = (k, html) => `<div class="x-pw"><span class="x-pwk">${esc(k)}</span><span class="x-pwv">${html}</span></div>`;
+const hasWord = (pw) => (k) => pw[k];
+const wordCell = (pw) => (k) => pwCell(k, esc(pw[k]));
+const isPwExtra = (k) => !PW_KEYS.includes(k);
+const pwExtra = (s, pw) => (k) => pwCell(k, renderValue(pw[k], s.step, `${s.step}.plain_words.${k}`, s.ctx, 1));
+
+function pwGrid(s, pw) {
+  const rows = PW_KEYS.filter(hasWord(pw)).map(wordCell(pw));
+  return `<div class="x-pwgrid">${rows.join("")}${Object.keys(pw).filter(isPwExtra).map(pwExtra(s, pw)).join("")}</div>`;
+}
+
+const plainWordsPart = (s) => (isDict(s.doc.plain_words) ? [pwGrid(s, s.doc.plain_words)] : []);
+
+const ENVELOPE = [
+  ["assumptions", "Assumptions"],
+  ["open_questions", "Open questions"],
+  ["notes_for_downstream", "Notes for later steps"],
+  ["deprecated", "Deprecated"],
+  ["coined_terms", "Coined terms"],
+];
+
+const isBlockingQuestion = (q) => isDict(q) && q.blocking;
+const envelopeBody = (s, key, list) => (list.length ? renderValue(s.doc[key], s.step, `${s.step}.${key}`, s.ctx, 0) : `<p class="x-muted">none</p>`);
+
+function envelopeFold(s, key, label) {
+  const list = asList(s.doc[key]);
+  const open = key === "open_questions" && list.some(isBlockingQuestion);
+  return fold({ title: esc(label), count: list.length, kind: `envelope-${key}`, open, body: envelopeBody(s, key, list) });
+}
+
+const isPresent = (doc) => ([key]) => doc[key] !== undefined;
+const envelopeFor = (s) => ([key, label]) => envelopeFold(s, key, label);
+const envelopePart = (s) => ENVELOPE.filter(isPresent(s.doc)).map(envelopeFor(s));
+
+const isOwnKey = (k) => !KNOWN_ENVELOPE.includes(k);
+const ownKeys = (doc) => Object.keys(doc).filter(isOwnKey);
+const dictSize = (v) => (isDict(v) ? Object.keys(v).length : undefined);
+const sizeOf = (v) => (Array.isArray(v) ? v.length : dictSize(v));
+const listOfRecords = (v) => Array.isArray(v) && v.length && isDict(v[0]);
+const collectionSub = (v) => (listOfRecords(v) ? "" : typeLabel(v));
+
+const ownKeyFold = (s) => (k) => fold({
+  title: `<code class="x-key">${esc(k)}</code>`, count: sizeOf(s.doc[k]), kind: "collection", dataId: k, open: false,
+  sub: collectionSub(s.doc[k]),
+  body: renderValue(s.doc[k], s.step, `${s.step}.${k}`, s.ctx, 0),
+});
+
+const ownKeysPart = (s) => ownKeys(s.doc).map(ownKeyFold(s));
+
+function stepCounts(doc) {
+  const counts = [`${asList(doc.assumptions).length} guesses`, `${asList(doc.open_questions).length} open questions`];
+  return [...counts, `${asList(doc.notes_for_downstream).length} notes forward`, `${ownKeys(doc).length} own keys`].join(" · ");
+}
+
+const countsLine = (step, doc) => `<p class="x-counts">${esc(stepCounts(doc))} · <a class="x-file" href="${esc(stepFile(step))}">${esc(stepFile(step))}</a></p>`;
+const STEP_PARTS = [producedPart, plainWordsPart, envelopePart, ownKeysPart];
+const partOf = (s) => (part) => part(s);
+
+function writtenStep(s) {
+  const body = STEP_PARTS.flatMap(partOf(s)).join("");
+  return fold({ id: s.id, kind: "step", dataId: s.step, open: true, cls: "x-step", title: s.head, search: `${s.step} ${s.status}`, body: `${countsLine(s.step, s.doc)}${body}` });
+}
+
 function stepNode(step, ctx) {
-  const { workspace, claim } = ctx;
-  const doc = workspace.steps[step];
+  const { workspace } = ctx;
   const status = stepStatus(workspace, step);
-  const id = claim(`art-${step}`);
-  const head = `<span class="x-sn">${STEP_NO[step]}</span><b>${esc(step)}</b>${chip(status, status === "done" ? "ok" : status === "stale" ? "hot" : "warn")}<span class="x-sub">${esc(STEP_BLURB[step] || "")}</span>`;
-  if (!doc) {
-    const problem = workspace.problems.find((p) => p.step === step);
-    const why = problem ? `${FOLDER[step]}/${step}.json does not parse: ${problem.error}` : `${FOLDER[step]}/${step}.json has not been written`;
-    return row({ id, kind: "step", dataId: step, cls: "x-step x-step-missing", search: `${step} ${status}`, html: `${head}<p class="x-empty">${esc(why)}.</p>` });
-  }
-  const parts = [];
-  parts.push(dl([
-    ["Produced", `${esc(doc.produced_by || "")}${doc.produced_at ? ` <span class="x-muted">${esc(doc.produced_at)}</span>` : ""}${doc.mode ? ` ${chip(doc.mode)}` : ""}${doc.depth ? chip(doc.depth) : ""}${doc.schema_version !== undefined ? chip(`schema v${doc.schema_version}`, "mono") : ""}`],
-    ["Read", asList(doc.inputs).map((p) => fileLink(p, workspace)).join(", ")],
-  ], "x-dl-inline"));
-
-  const pw = isDict(doc.plain_words) ? doc.plain_words : null;
-  if (pw) {
-    const rows = ["what", "decided", "assumed", "riskiest"].filter((k) => pw[k]).map((k) => `<div class="x-pw"><span class="x-pwk">${esc(k)}</span><span class="x-pwv">${esc(pw[k])}</span></div>`);
-    const extra = Object.keys(pw).filter((k) => !["what", "decided", "assumed", "riskiest"].includes(k)).map((k) => `<div class="x-pw"><span class="x-pwk">${esc(k)}</span><span class="x-pwv">${renderValue(pw[k], step, `${step}.plain_words.${k}`, ctx, 1)}</span></div>`);
-    parts.push(`<div class="x-pwgrid">${rows.join("")}${extra.join("")}</div>`);
-  }
-
-  const env = [
-    ["assumptions", "Assumptions", "guess"],
-    ["open_questions", "Open questions", "question"],
-    ["notes_for_downstream", "Notes for later steps", "note"],
-    ["deprecated", "Deprecated", "deprecated"],
-    ["coined_terms", "Coined terms", "term"],
-  ];
-  for (const [key, label] of env) {
-    if (doc[key] === undefined) continue;
-    const list = asList(doc[key]);
-    const open = key === "open_questions" && list.some((q) => isDict(q) && q.blocking);
-    parts.push(fold({
-      title: esc(label), count: list.length, kind: `envelope-${key}`, open,
-      body: list.length ? renderValue(doc[key], step, `${step}.${key}`, ctx, 0) : `<p class="x-muted">none</p>`,
-    }));
-  }
-
-  const rest = Object.keys(doc).filter((k) => !KNOWN_ENVELOPE.includes(k));
-  for (const k of rest) {
-    const v = doc[k];
-    const count = Array.isArray(v) ? v.length : isDict(v) ? Object.keys(v).length : undefined;
-    parts.push(fold({
-      title: `<code class="x-key">${esc(k)}</code>`, count, kind: "collection", dataId: k, open: false,
-      sub: Array.isArray(v) && v.length && isDict(v[0]) ? "" : typeLabel(v),
-      body: renderValue(v, step, `${step}.${k}`, ctx, 0),
-    }));
-  }
-  const counts = [`${asList(doc.assumptions).length} guesses`, `${asList(doc.open_questions).length} open questions`, `${asList(doc.notes_for_downstream).length} notes forward`, `${rest.length} own keys`].join(" · ");
-  return fold({
-    id, kind: "step", dataId: step, open: true, cls: "x-step",
-    title: head, search: `${step} ${status}`,
-    body: `<p class="x-counts">${esc(counts)} · <a class="x-file" href="${esc(`${FOLDER[step]}/${step}.json`)}">${esc(`${FOLDER[step]}/${step}.json`)}</a></p>${parts.join("")}`,
-  });
+  const s = { step, ctx, workspace, status, doc: workspace.steps[step], id: ctx.claim(`art-${step}`), head: stepHead(step, status) };
+  return s.doc ? writtenStep(s) : missingStep(s);
 }
 
 function typeLabel(v) {
