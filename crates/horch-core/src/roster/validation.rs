@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, Result};
 
@@ -24,6 +24,9 @@ use crate::routing::decision::merge;
 use crate::routing::eligible::trains_on_input;
 use crate::routing::quota;
 use crate::runtime::context::DEFAULT_ENV_YIELD;
+use crate::skill_graph::graph::TeammateNode;
+use crate::skill_graph::{assemble, Inputs, LinkType, SkillGraph, SkillsFrom, TeammatesFrom};
+use crate::skills::catalog::CatalogSource;
 use crate::skills::{harness_support, SkillCatalog, SkillResolution};
 
 const COMPACT_AT_RANGE: std::ops::RangeInclusive<u64> = 50_000..=1_000_000;
@@ -762,6 +765,30 @@ impl Roster {
             ));
         }
         problems.extend(self.codex_briefing_problems());
+        problems.extend(self.skill_graph_problems());
+        problems
+    }
+
+    fn skill_graph_problems(&self) -> Vec<String> {
+        let catalog = match self.skill_catalog() {
+            Ok(catalog) => catalog,
+            Err(e) => return vec![format!("skill coverage: {e:#}")],
+        };
+        let no_skills = SkillCatalog::default();
+        let teammates =
+            match Inputs::load(SkillsFrom::Catalog(&no_skills), TeammatesFrom::Roster(self)) {
+                Ok(inputs) => inputs.teammates,
+                Err(e) => return vec![format!("skill coverage: {e:#}")],
+            };
+        let graph = assemble(&Inputs {
+            catalog: catalog.clone(),
+            skills: Vec::new(),
+            teammates,
+        });
+        let mut problems = coverage_problems(&graph, &catalog);
+        for node in graph.teammates.values() {
+            problems.extend(teammate_link_problems(&graph, node, &catalog));
+        }
         problems
     }
 
@@ -1194,6 +1221,63 @@ fn skill_links_rules(t: &Teammate) -> Vec<String> {
         }
     }
     problems
+}
+
+fn coverage_problems(graph: &SkillGraph, catalog: &SkillCatalog) -> Vec<String> {
+    let linked: BTreeSet<&str> = graph
+        .links
+        .iter()
+        .filter(|l| l.link_type != LinkType::Blocks)
+        .map(|l| l.skill.as_str())
+        .collect();
+    catalog
+        .entries()
+        .filter(|e| {
+            matches!(
+                e.source,
+                CatalogSource::Bundled | CatalogSource::Operator { .. }
+            )
+        })
+        .map(|e| e.id.as_str())
+        .filter(|id| !linked.contains(id))
+        .map(|id| {
+            format!(
+                "skill '{id}' has no teammate link; name it in a teammate's skills, \
+                 available_skills or skills_when, or in skill_links with body_source \
+                 (disabled_skills does not count)"
+            )
+        })
+        .collect()
+}
+
+fn teammate_link_problems(
+    graph: &SkillGraph,
+    node: &TeammateNode,
+    catalog: &SkillCatalog,
+) -> Vec<String> {
+    let who = &node.name;
+    let activated: BTreeSet<&str> = graph
+        .links_of(who)
+        .filter(|l| !matches!(l.link_type, LinkType::BodyRef | LinkType::Blocks))
+        .map(|l| l.skill.as_str())
+        .collect();
+    node.skill_links
+        .iter()
+        .filter_map(|(skill, spec)| {
+            if catalog.lookup(skill).is_none() {
+                Some(format!(
+                    "{who}: skill_links names '{skill}', which is not a catalog skill"
+                ))
+            } else if spec.body_source.is_none() && !activated.contains(skill.as_str()) {
+                Some(format!(
+                    "{who}: skill_links '{skill}' is not activated by skills, available_skills, \
+                     phase or skills_when; add body_source"
+                ))
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 fn skills_when_pattern_problems(

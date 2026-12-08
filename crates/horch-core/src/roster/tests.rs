@@ -477,3 +477,147 @@ fn skill_links_refuse_a_predicate_with_two_keys() {
         "{message}"
     );
 }
+
+struct Coverage {
+    _tmp: tempfile::TempDir,
+    skills: PathBuf,
+    teammates: PathBuf,
+}
+
+impl Coverage {
+    fn new() -> Coverage {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let skills = root.join("skills");
+        let dir = skills.join("zeta");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("SKILL.md"),
+            "---\nname: zeta\ndescription: The zeta skill for coverage tests.\n---\n# Zeta\nBody\n",
+        )
+        .unwrap();
+        let teammates = root.join("teammates");
+        std::fs::create_dir_all(&teammates).unwrap();
+        Coverage {
+            _tmp: tmp,
+            skills,
+            teammates,
+        }
+    }
+
+    fn with_teammate(self, extra: &str) -> Coverage {
+        let text = format!(
+            "---\nname: zeta-user\nbrief_description: Uses zeta.\noffered: false\n\
+             base: fleet-worker\nagent: claude\nmodel: sonnet\n{extra}---\nbody\n"
+        );
+        std::fs::write(self.teammates.join("zeta-user.md"), text).unwrap();
+        self
+    }
+
+    fn catalog(&self) -> crate::skills::SkillCatalog {
+        let holder = super::Teammate {
+            name: "skills-dir".into(),
+            operator_skills: Some(super::OperatorSkills {
+                dir: self.skills.display().to_string(),
+                names: vec!["zeta".into()],
+            }),
+            ..super::Teammate::default()
+        };
+        crate::skills::SkillCatalog::bundled()
+            .unwrap()
+            .with_host_skills(&holder, None)
+            .unwrap()
+    }
+
+    fn roster(&self) -> Roster {
+        let dir = self.teammates.to_str().unwrap();
+        Roster::load_layered(None, None, Some(dir))
+            .unwrap()
+            .with_skill_catalog(self.catalog())
+    }
+
+    fn gaps(&self) -> crate::skill_graph::GapReport {
+        use crate::skill_graph::{assemble, build_gap_report, Inputs, SkillsFrom, TeammatesFrom};
+        let catalog = self.catalog();
+        let roster = self.roster();
+        let inputs = Inputs::load(
+            SkillsFrom::Catalog(&catalog),
+            TeammatesFrom::Roster(&roster),
+        )
+        .unwrap();
+        build_gap_report(&assemble(&inputs), None)
+    }
+}
+
+fn unlinked_zeta(problems: &[String]) -> bool {
+    problems
+        .iter()
+        .any(|p| p.contains("'zeta'") && p.contains("no teammate link"))
+}
+
+fn assert_weak_only(gaps: &crate::skill_graph::GapReport) {
+    let weak = gaps
+        .entries
+        .iter()
+        .any(|e| e.kind == crate::skill_graph::GapKind::WeakOnlyCoverage && e.node == "skill:zeta");
+    assert!(weak, "{gaps:#?}");
+}
+
+#[test]
+fn check_refuses_a_skill_that_no_teammate_links() {
+    let problems = Coverage::new().roster().check();
+    assert!(unlinked_zeta(&problems), "{problems:#?}");
+}
+
+#[test]
+fn check_does_not_count_a_disabled_skill_as_a_link() {
+    let coverage = Coverage::new().with_teammate("disabled_skills: [\"horch:zeta\"]\n");
+    let problems = coverage.roster().check();
+    assert!(unlinked_zeta(&problems), "{problems:#?}");
+}
+
+#[test]
+fn check_accepts_a_skill_offered_only_and_the_gap_report_names_it() {
+    let coverage = Coverage::new()
+        .with_teammate("available_skills: [zeta]\nskill_links:\n  zeta:\n    when: [always]\n");
+    let problems = coverage.roster().check();
+    assert!(problems.is_empty(), "{problems:#?}");
+    assert_weak_only(&coverage.gaps());
+}
+
+#[test]
+fn check_accepts_a_skill_named_only_in_the_body_and_the_gap_report_names_it() {
+    let coverage = Coverage::new().with_teammate(
+        "skill_links:\n  zeta:\n    when: [always]\n    body_source: persona_body\n",
+    );
+    let problems = coverage.roster().check();
+    assert!(problems.is_empty(), "{problems:#?}");
+    assert_weak_only(&coverage.gaps());
+}
+
+#[test]
+fn check_refuses_a_skill_link_to_an_unknown_skill() {
+    let coverage = Coverage::new().with_teammate(
+        "available_skills: [zeta]\nskill_links:\n  zeta:\n    when: [always]\n  \
+         nope:\n    when: [always]\n    body_source: persona_body\n",
+    );
+    let problems = coverage.roster().check();
+    let unknown = "zeta-user: skill_links names 'nope', which is not a catalog skill";
+    assert!(problems.iter().any(|p| p == unknown), "{problems:#?}");
+}
+
+#[test]
+fn check_refuses_a_skill_link_without_body_source_that_nothing_activates() {
+    let coverage = Coverage::new().with_teammate(
+        "available_skills: [zeta]\nskill_links:\n  zeta:\n    when: [always]\n  \
+         blender-sculpting:\n    when: [always]\n",
+    );
+    let problems = coverage.roster().check();
+    let phantom = "zeta-user: skill_links 'blender-sculpting'";
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.starts_with(phantom) && p.contains("body_source")),
+        "{problems:#?}"
+    );
+}

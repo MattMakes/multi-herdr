@@ -975,6 +975,55 @@ fn skill_links_need_body_source_on_a_harness_without_skills_and_a_when() {
         vec![
             "agy-bare: skill_links 'audio-review' needs body_source, because antigravity loads no skills".to_string(),
             "no-when: skill_links 'tdd' has no when predicate".to_string(),
+            "agy-bare: skill_links 'audio-review' is not activated by skills, available_skills, phase or skills_when; add body_source".to_string(),
+            "no-when: skill_links 'tdd' is not activated by skills, available_skills, phase or skills_when; add body_source".to_string(),
         ]
     );
+}
+
+fn skills_dir(name: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let skill = dir.path().join(name);
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(
+        skill.join("SKILL.md"),
+        format!(
+            "---\nname: {name}\ndescription: The {name} skill for coverage tests.\n---\n# Body\n"
+        ),
+    )
+    .unwrap();
+    dir
+}
+
+#[test]
+fn check_names_a_catalog_skill_that_no_teammate_links() {
+    use horch_core::skill_graph::{Inputs, SkillsFrom, TeammatesFrom};
+    let skills = skills_dir("orphan");
+    let roster = builtin();
+    let catalog = Inputs::load(
+        SkillsFrom::Dir(skills.path()),
+        TeammatesFrom::Roster(&roster),
+    )
+    .unwrap()
+    .catalog;
+    let roster = roster.with_skill_catalog(catalog);
+    let found = problems_with(&roster, &["'orphan'", "no teammate link"]);
+    assert_eq!(found.len(), 1, "{found:#?}");
+}
+
+#[test]
+fn check_names_a_skill_link_to_an_unknown_skill() {
+    let extra = "skill_links:\n  nope:\n    when: [always]\n    body_source: persona_body\n";
+    let dir = roster_dir(&[("linker.md", teammate_file("linker", "claude", extra))]);
+    let found = problems_with(
+        &load(dir.path()),
+        &["linker", "'nope'", "not a catalog skill"],
+    );
+    assert_eq!(found.len(), 1, "{found:#?}");
+}
+
+#[test]
+fn the_builtin_roster_links_every_bundled_skill_and_passes_check() {
+    let problems = builtin().check();
+    assert!(problems.is_empty(), "{problems:#?}");
 }
