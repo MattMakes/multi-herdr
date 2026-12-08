@@ -279,20 +279,26 @@ def _decoded_once(text: str) -> list[str]:
     return forms + _base64_forms(text)
 
 
-def _next_forms(frontier: list[str], seen: set[str], budget: int) -> tuple[list[str], int]:
-    found = []
-    for form in (new for text in frontier for new in _decoded_once(text)):
-        if form not in seen and len(form) <= budget:
-            seen.add(form)
-            found.append(form)
-            budget -= len(form)
-    return found, budget
+class Decoder:
+    def __init__(self, text: str) -> None:
+        self.seen = {text}
+        self.budget = DECODE_BUDGET
+
+    def keep(self, form: str) -> bool:
+        if form in self.seen or len(form) > self.budget:
+            return False
+        self.seen.add(form)
+        self.budget -= len(form)
+        return True
+
+    def next_round(self, frontier: list[str]) -> list[str]:
+        return [form for text in frontier for form in _decoded_once(text) if self.keep(form)]
 
 
 def decoded_forms(text: str) -> list[str]:
-    seen, frontier, budget, forms = {text}, [text], DECODE_BUDGET, []
+    decoder, frontier, forms = Decoder(text), [text], []
     for _ in range(DECODE_ROUNDS):
-        frontier, budget = _next_forms(frontier, seen, budget)
+        frontier = decoder.next_round(frontier)
         forms += frontier
     return forms
 
@@ -466,20 +472,32 @@ def _public_name(value) -> bool:
     return isinstance(value, str) and 1 <= len(value) <= MAX_PUBLIC_NAME
 
 
+def _too_many(names: list) -> str | None:
+    return f"it lists more than {MAX_PUBLIC_NAMES} names" if len(names) > MAX_PUBLIC_NAMES else None
+
+
+def _bad_length(names: list) -> str | None:
+    valid = all(map(_public_name, names))
+    return None if valid else f"each name must be a string of 1 to {MAX_PUBLIC_NAME} characters"
+
+
+def _repeated_name(names: list) -> str | None:
+    return "it lists a name 2 times" if len(set(names)) != len(names) else None
+
+
+NAME_RULES = (_too_many, _bad_length, _repeated_name)
+
+
 def _names_problem(doc: dict) -> str | None:
     names = doc.get("public_names")
     if set(doc) != {"public_names"} or not isinstance(names, list):
         return "it must be a JSON object with 1 key, public_names, that holds a list"
-    if len(names) > MAX_PUBLIC_NAMES:
-        return f"it lists more than {MAX_PUBLIC_NAMES} names"
-    if not all(map(_public_name, names)):
-        return f"each name must be a string of 1 to {MAX_PUBLIC_NAME} characters"
-    return "it lists a name 2 times" if len(set(names)) != len(names) else None
+    return next((p for p in (rule(names) for rule in NAME_RULES) if p), None)
 
 
-def _approval_doc(task: Task) -> dict | None:
+def _approval_doc(task: Task) -> dict:
     path = state.operator_root(task) / PUBLIC_NAMES
-    return authority.trusted(task, path).doc if os.path.lexists(path) else None
+    return authority.trusted(task, path).doc if os.path.lexists(path) else {"public_names": []}
 
 
 def approved_public_names(task: Task) -> tuple[frozenset[str], str | None]:
@@ -487,12 +505,9 @@ def approved_public_names(task: Task) -> tuple[frozenset[str], str | None]:
         doc = _approval_doc(task)
     except TaskError as e:
         return frozenset(), f"O/{PUBLIC_NAMES} is damaged ({e})"
-    if doc is None:
-        return frozenset(), None
     problem = _names_problem(doc)
-    if problem:
-        return frozenset(), f"O/{PUBLIC_NAMES} is damaged: {problem}"
-    return frozenset(doc["public_names"]), None
+    damaged = (frozenset(), f"O/{PUBLIC_NAMES} is damaged: {problem}")
+    return damaged if problem else (frozenset(doc["public_names"]), None)
 
 
 def _scan_for(task: Task, declared: set[str], allowed=frozenset()) -> Scan:
@@ -646,14 +661,10 @@ def _no_constant(text: str):
     raise ValueError(f"{text} is not a JSON number")
 
 
-class RepeatedKey(Exception):
-    pass
-
-
 def _unique_members(pairs: list[tuple[str, object]]) -> dict:
     members = dict(pairs)
     if len(members) != len(pairs):
-        raise RepeatedKey()
+        raise ArtifactError("a JSON object repeats the key of a member; a repeated key hides a value")
     return members
 
 
@@ -663,8 +674,6 @@ def parse_json(raw: bytes, name: str):
                           object_pairs_hook=_unique_members)
     except RecursionError as e:
         raise ArtifactError(f"{name} nests deeper than {MAX_DEPTH} levels") from e
-    except RepeatedKey as e:
-        raise ArtifactError(f"{name} repeats the key of an object member; a repeated key hides a value") from e
     except json.JSONDecodeError as e:
         raise NotJson(f"{name} is not JSON ({e.msg})") from e
     except ValueError as e:

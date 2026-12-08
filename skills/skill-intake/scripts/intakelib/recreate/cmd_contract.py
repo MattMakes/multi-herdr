@@ -59,13 +59,21 @@ def _repeated(label: str, names: list[str], where: str) -> list[str]:
     return [f"the {label} {name} repeats{where}" for name, n in sorted(Counter(names).items()) if n > 1]
 
 
+def _field_names(contract: dict) -> list[tuple[str, str, list[str]]]:
+    return [("field", t["name"], [f["name"] for f in t["fields"]]) for t in contract["shared_types"]]
+
+
+def _operation_names(contract: dict) -> list[tuple[str, str, list[str]]]:
+    return [("operation", i["name"], [o["name"] for o in i["operations"]]) for i in contract["interfaces"]]
+
+
+def _input_names(contract: dict) -> list[tuple[str, str, list[str]]]:
+    return [("input", f"{i['name']}.{o['name']}", [x["name"] for x in o["inputs"]])
+            for i in contract["interfaces"] for o in i["operations"]]
+
+
 def _members(contract: dict) -> list[tuple[str, str, list[str]]]:
-    interfaces = contract["interfaces"]
-    fields = [("field", t["name"], [f["name"] for f in t["fields"]]) for t in contract["shared_types"]]
-    operations = [("operation", i["name"], [o["name"] for o in i["operations"]]) for i in interfaces]
-    inputs = [("input", f"{i['name']}.{o['name']}", [x["name"] for x in o["inputs"]])
-              for i in interfaces for o in i["operations"]]
-    return fields + operations + inputs
+    return _field_names(contract) + _operation_names(contract) + _input_names(contract)
 
 
 def _namespaces(contract: dict) -> list[str]:
