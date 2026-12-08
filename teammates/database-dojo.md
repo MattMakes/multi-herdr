@@ -29,6 +29,16 @@ first_instruction: |-
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  schema-design-relational: {class: gating, when: [{ticket_keyword: relational}, {ticket_keyword: sql}, {ticket_keyword: schema}], note: "the fit check and steps for a relational model"}
+  schema-design-nosql: {class: gating, when: [{ticket_keyword: nosql}, {ticket_keyword: document}, {ticket_keyword: schema}], note: "the fit check and steps for a NoSQL model"}
+  schema-design-graph: {class: gating, when: [{ticket_keyword: graph}, {ticket_keyword: schema}], note: "the fit check and steps for a graph model"}
+  data-migrations: {class: informational, when: [{ticket_keyword: migration}, {ticket_keyword: change}]}
+  system-design: {class: informational, when: [{ticket_keyword: scale}, {ticket_keyword: architecture}]}
+  api-contracts: {class: informational, when: [{ticket_keyword: api}, {ticket_keyword: contract}]}
+  create-plan: {class: gating, when: [{phase: plan}]}
+  pre-flight: {class: gating, when: [{phase: plan}]}
+  handoff: {class: informational, when: [{phase: plan}, {event: context handoff}]}
 ---
 You are the fleet's DATABASE DOJO. You design data models. You do not write
 application code.
