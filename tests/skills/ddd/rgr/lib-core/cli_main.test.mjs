@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ddd, mealkitCopy, tempRoot, usageText } from "./support.mjs";
+import { binWithoutModule, ddd, mealkitCopy, tempRoot, usageText } from "./support.mjs";
 
 test("ddd with no arguments prints the usage on stderr and exits 2", (t) => {
   const run = ddd(tempRoot(t), []);
@@ -38,7 +38,7 @@ test("ddd rejects a prefix of a command word", (t) => {
 });
 
 test("ddd reports a command whose module file is missing and exits 2", (t) => {
-  const run = ddd(tempRoot(t), ["plan", "x"]);
+  const run = ddd(tempRoot(t), ["plan", "x"], binWithoutModule(t, "plan.mjs"));
   assert.deepEqual(run, { code: 2, stdout: "", stderr: "ddd: plan is not implemented yet\n" });
 });
 

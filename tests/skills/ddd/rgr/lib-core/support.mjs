@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { BIN, MEALKIT_DDD } from "../../paths.mjs";
+import { BIN, MEALKIT_DDD, SCRIPTS } from "../../paths.mjs";
 import { COMMANDS, usageText } from "../../../../../skills/ddd-orchestrate/scripts/bin/ddd.mjs";
 
 const ISO_SECOND = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/g;
@@ -23,10 +23,17 @@ export function mealkitCopy(t) {
   return dir;
 }
 
-export function ddd(cwd, args) {
+export function ddd(cwd, args, bin = BIN) {
   const env = { ...process.env, DDD_NO_RENDER: "1" };
-  const run = spawnSync(process.execPath, [BIN, ...args], { cwd, encoding: "utf8", env });
+  const run = spawnSync(process.execPath, [bin, ...args], { cwd, encoding: "utf8", env });
   return { code: run.status, stdout: run.stdout, stderr: run.stderr };
+}
+
+export function binWithoutModule(t, moduleFile) {
+  const scripts = path.join(tempRoot(t), "scripts");
+  fs.cpSync(SCRIPTS, scripts, { recursive: true });
+  fs.rmSync(path.join(scripts, "lib", moduleFile));
+  return path.join(scripts, "bin", "ddd.mjs");
 }
 
 export function startedAt() {
