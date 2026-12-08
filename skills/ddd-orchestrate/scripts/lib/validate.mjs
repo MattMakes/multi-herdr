@@ -3,6 +3,7 @@ import path from "node:path";
 import { STEPS, FOLDER, pathExists } from "./workspace.mjs";
 import { checkSchemaCore, loadSchema, pyDumps, pyStr, pyRepr, pyEq } from "./jsonschema.mjs";
 import { ExitError, now, writeManifest } from "./manifest.mjs";
+import { run1Problems } from "./balance.mjs";
 
 export { STEPS, FOLDER };
 
@@ -359,11 +360,11 @@ function checkDefine(rep, A, dddDir) {
   }
 }
 
-const BALANCE_UNRATED = "integrations[] missing — run ddd balance draft, then rate every integration";
-
-const balanceProblems = (balance) => (Array.isArray(get(balance, "integrations")) ? [] : [BALANCE_UNRATED]);
-
-const checkBalance = (rep, A) => balanceProblems(A.balance).forEach((problem) => rep.err("balance", problem));
+function checkBalance(rep, A) {
+  const found = run1Problems(A.balance, A);
+  for (const e of found.errors) rep.err("balance", e);
+  for (const w of found.warnings) rep.warn("balance", w);
+}
 
 function checkContracts(rep, A, dddDir) {
   const ct = A.contracts;

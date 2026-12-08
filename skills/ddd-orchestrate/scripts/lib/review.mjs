@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { loadWorkspace, STEPS } from "./workspace.mjs";
+import { loadWorkspace, STEPS, FOLDER } from "./workspace.mjs";
 import { validate } from "./validate.mjs";
 import { sections as explorerSections, explorersCss, IdRegistry, decisionRows, esc } from "./render/explorers/index.mjs";
 import { available, GENERATORS, renderAll } from "./render/diagrams/index.mjs";
@@ -12,6 +12,8 @@ import { themeCss } from "./render/core/svg.mjs";
 import { findChrome, svgToPng, NO_CHROME_NOTE } from "./render/core/chrome.mjs";
 import { pageCss } from "./render/page/css.mjs";
 import { buildWorklist } from "./render/page/worklist.mjs";
+import { secBalance } from "./render/page/balance.mjs";
+import { checkWorkspace, verifyFinal } from "./balance.mjs";
 import {
   secVerdict, secWorklist, secShape, secDiagrams, secWords, secSteps, secCanvases, secFlows, plate, relLink,
 } from "./render/page/sections.mjs";
@@ -23,11 +25,11 @@ const CONTRACTS_CHECK = path.resolve(HERE, "..", "steps", "ddd-contracts", "chec
 
 const USAGE = "usage: ddd review [<ddd-dir>] [-o FILE] [--title TITLE] [--no-diagrams] [--relayout]";
 
-export const SECTION_ORDER = ["verdict", "worklist", "decisions", "shape", "diagrams", "domain", "stores", "words", "steps", "canvases", "contracts", "flows", "artifacts", "everything"];
+export const SECTION_ORDER = ["verdict", "worklist", "decisions", "shape", "balance", "diagrams", "domain", "stores", "words", "steps", "canvases", "contracts", "flows", "artifacts", "everything"];
 
 const TABS = [
   ["First", [["verdict", "Verdict"], ["worklist", "Do first"], ["decisions", "Decisions"]]],
-  ["The design", [["shape", "Shape"], ["diagrams", "Drawings"], ["domain", "Domain"], ["stores", "Data"], ["words", "Words"]]],
+  ["The design", [["shape", "Shape"], ["balance", "Coupling"], ["diagrams", "Drawings"], ["domain", "Domain"], ["stores", "Data"], ["words", "Words"]]],
   ["The record", [["steps", "Steps"], ["canvases", "Parts"], ["contracts", "Messages"], ["flows", "Stories"], ["artifacts", "Artifacts"], ["everything", "Guesses"]]],
 ];
 
@@ -41,6 +43,17 @@ export function runGates(dddDir) {
     out.validate = { ok: r.ok, errors: r.errors, warnings: r.warnings, info: r.info, steps: r.steps, stale: r.stale };
   } catch (e) {
     out.errors.push(`validate gate could not be run: ${e && e.message ? e.message : e}`);
+  }
+  return balanceGates(dddDir, out);
+}
+
+function balanceGates(dddDir, out) {
+  const folder = path.join(dddDir, FOLDER.balance);
+  try {
+    out.balance = fs.existsSync(path.join(folder, "balance.json")) ? checkWorkspace(dddDir) : null;
+    out.balanceFinal = fs.existsSync(path.join(folder, "balance-final.json")) ? verifyFinal(dddDir) : null;
+  } catch (e) {
+    out.errors.push(`balance gate could not be run: ${e && e.message ? e.message : e}`);
   }
   return out;
 }
@@ -275,6 +288,7 @@ export async function buildPage(dddDirIn, { out, title, diagrams = true } = {}) 
   guard("verdict", () => secVerdict(ws, gates, items, status));
   guard("worklist", () => secWorklist(items));
   guard("shape", () => secShape(ws, plates));
+  guard("balance", () => secBalance(ws, gates));
   guard("diagrams", () => secDiagrams(plateList, missing, status, elsewhere));
   guard("words", () => secWords(ws));
   guard("steps", () => secSteps(ws, items));

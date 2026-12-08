@@ -15,6 +15,7 @@ export const STEP_BLURB = {
   strategize: "Which parts are worth our best effort, and which to buy.",
   connect: "How the parts talk to each other.",
   organise: "Who owns what, and how many things we ship.",
+  balance: "How tightly the parts are tied, and whether that is safe.",
   define: "What each part promises, one page each.",
   code: "How each part is built inside.",
   contracts: "The exact shape of every message that crosses a line.",

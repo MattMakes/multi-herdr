@@ -1,0 +1,682 @@
+import fs from "node:fs";
+import path from "node:path";
+import { FOLDER, loadJson, resolvePath } from "./workspace.mjs";
+import { checkSchemaCore, loadSchema } from "./jsonschema.mjs";
+import { now } from "./manifest.mjs";
+
+const USAGE = "usage: ddd balance draft|check|final <dir> [--out FILE] [--draft]";
+
+const STRENGTH_SCORE = { intrusive: 4, functional: 3, model: 2, contract: 1 };
+const DISTANCE_SCORE = { "same-module": 1, "other-module": 2, "other-deployable": 3, "other-team": 4 };
+const SUBDOMAIN_RANK = { core: 3, supporting: 2, generic: 1 };
+const VOLATILITY_OF_RANK = { 3: "high", 2: "low", 1: "low" };
+const VOLATILITY_SCORES = { high: [3], low: [2, 1] };
+const REMEDY_OWNER = { "lower-strength": "connect", "lower-distance": "organise", "merge-or-split": "decompose" };
+const DECISION_KIND = { "lower-strength": "integration", "lower-distance": "topology", "merge-or-split": "boundary" };
+const LOW_COHESION_OWNERS = ["decompose", "organise"];
+const PATTERN_STRENGTH = {
+  partnership: "functional",
+  conformist: "model",
+  "shared-kernel": "model",
+  "anticorruption-layer": "contract",
+  "open-host-service": "contract",
+  "published-language": "contract",
+  "customer-supplier": "contract",
+};
+const HIGH_DISTANCES = {
+  "other-deployable": ["other-deployable", "other-team"],
+  "other-module": ["other-module", "other-deployable", "other-team"],
+};
+const EVIDENCE_FIELDS = ["strength_evidence", "distance_evidence", "volatility_evidence"];
+const BASELINE_PHRASES = [["frozen baseline", /frozen[- ]baseline/i], ["new violations", /new violations/i], ["shrink-only", /shrink[- ]only/i]];
+const SCHEMA_LISTS = ["allOf", "anyOf", "oneOf", "prefixItems"];
+const OWN_INTERNAL_KINDS = new Set(["aggregate", "entity"]);
+const GATEWAY_TEXT = /\bACL\b|anticorruption|conformist/i;
+const DRAFT_INPUTS = ["decompose", "strategize", "connect", "organise"];
+const FINAL_INPUTS = ["balance", "define", "code", "contracts"];
+
+const isDict = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const asList = (v) => (Array.isArray(v) ? v : []);
+const blank = (v) => typeof v !== "string" || v.trim() === "";
+const pascal = (id) => String(id).split(/[^A-Za-z0-9]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join("");
+const stepFile = (dir, step) => path.join(dir, FOLDER[step], `${step}.json`);
+const readStep = (dir, step) => loadJson(stepFile(dir, step)) ?? {};
+const readSteps = (dir, steps) => Object.fromEntries(steps.map((s) => [s, readStep(dir, s)]));
+const contextIds = (decompose) => new Set(asList(decompose.bounded_contexts).map((b) => b.id));
+const label = (i) => `integrations[${i.id}]`;
+
+export const thresholdFor = (count) => (count >= 2 ? "other-deployable" : "other-module");
+export const isDistanceHigh = (threshold, distance) => asList(HIGH_DISTANCES[threshold]).includes(distance);
+export const isStrengthHigh = (strength) => strength !== "contract";
+export const scoreOf = (i) => i.strength_score * i.distance_score * i.volatility_score;
+
+export function verdictOf(i) {
+  const strong = isStrengthHigh(i.strength);
+  if (strong && i.distance_high && i.volatility === "high") return "unbalanced";
+  if (!strong && !i.distance_high) return "low-cohesion";
+  return "balanced";
+}
+
+const needsRemedy = (i) => i.verdict === "unbalanced" || (i.verdict === "low-cohesion" && i.volatility === "high");
+const needsWarningNote = (i) => i.verdict === "low-cohesion" && i.volatility === "low";
+
+function pushTo(map, key, value) {
+  if (!map.has(key)) map.set(key, []);
+  map.get(key).push(value);
+}
+
+function topology(organise) {
+  const deployableOf = new Map();
+  const teamOf = new Map();
+  for (const d of asList(organise.deployables)) for (const c of asList(d.contexts)) deployableOf.set(c, d.id);
+  for (const t of asList(organise.teams)) for (const c of asList(t.owns_contexts)) teamOf.set(c, t.id);
+  return { deployableOf, teamOf };
+}
+
+function distanceBetween(topo, a, b) {
+  if (!topo.deployableOf.has(a) || !topo.deployableOf.has(b)) return "other-team";
+  if (topo.teamOf.get(a) !== topo.teamOf.get(b)) return "other-team";
+  return topo.deployableOf.get(a) === topo.deployableOf.get(b) ? "other-module" : "other-deployable";
+}
+
+const DISTANCE_REASON = {
+  "other-team": (a, b) => `organise: ${a} and ${b} have different owners, or one is an external system`,
+  "other-module": (a, b, topo) => `organise: ${a} and ${b} both run in deployable ${topo.deployableOf.get(a)}`,
+  "other-deployable": (a, b, topo) => `organise: ${a} runs in ${topo.deployableOf.get(a)}, ${b} runs in ${topo.deployableOf.get(b)}`,
+};
+
+function rateDistance(base, draftCtx) {
+  const distance = distanceBetween(draftCtx.topo, base.upstream, base.downstream);
+  return {
+    distance,
+    distance_score: DISTANCE_SCORE[distance],
+    distance_high: isDistanceHigh(draftCtx.threshold, distance),
+    distance_evidence: DISTANCE_REASON[distance](base.upstream, base.downstream, draftCtx.topo),
+  };
+}
+
+function subdomainTypes(strategize) {
+  return new Map(asList(strategize.classifications).map((c) => [c.subdomain, c.type]));
+}
+
+function contextRank(ctx, draftCtx) {
+  const bc = asList(draftCtx.decompose.bounded_contexts).find((b) => b.id === ctx);
+  const ranks = asList(bc?.subdomains).map((s) => SUBDOMAIN_RANK[draftCtx.types.get(s)] ?? 0);
+  const best = Math.max(0, ...ranks);
+  const type = Object.keys(SUBDOMAIN_RANK).find((k) => SUBDOMAIN_RANK[k] === best);
+  return { best, type };
+}
+
+function rateVolatility(base, draftCtx) {
+  const ctx = draftCtx.contexts.has(base.upstream) ? base.upstream : base.downstream;
+  const { best, type } = contextRank(ctx, draftCtx);
+  if (!best) return { volatility: "high", volatility_score: 3, volatility_evidence: `strategize: ${ctx} has no classified subdomain, so it rates as volatile` };
+  return { volatility: VOLATILITY_OF_RANK[best], volatility_score: best, volatility_evidence: `strategize: ${ctx} is ${type}` };
+}
+
+function defaultStrength(base) {
+  if (base.mechanism === "shared-db" || base.viaDb) return ["intrusive", `${base.source_ref}: the parties share a database`];
+  if (base.smell === "distributed-transaction") return ["functional", `${base.source_ref}: concern smell distributed-transaction`];
+  const strength = PATTERN_STRENGTH[base.pattern] ?? "model";
+  return [strength, `${base.source_ref}: pattern ${base.pattern} drafts as ${strength}`];
+}
+
+function rateStrength(base) {
+  const [strength, evidence] = defaultStrength(base);
+  return { strength, strength_score: STRENGTH_SCORE[strength], strength_evidence: evidence, strength_confirmed: false };
+}
+
+function rate(base, draftCtx) {
+  const rated = {
+    id: base.id,
+    source_ref: base.source_ref,
+    upstream: base.upstream,
+    downstream: base.downstream,
+    pattern: base.pattern,
+    mechanism: base.mechanism,
+    ...rateStrength(base),
+    ...rateDistance(base, draftCtx),
+    ...rateVolatility(base, draftCtx),
+  };
+  return { ...rated, verdict: verdictOf(rated), score: scoreOf(rated) };
+}
+
+const stepsBetween = (connect, a, b) => asList(connect.flows).flatMap((f) => asList(f.steps))
+  .filter((s) => (s.from === a && s.to === b) || (s.from === b && s.to === a));
+
+function relationshipBase(r, connect) {
+  const decided = asList(connect.integration_patterns).find((p) => p.relationship === r.id);
+  return {
+    id: r.id,
+    source_ref: r.id,
+    upstream: r.upstream,
+    downstream: r.downstream,
+    pattern: r.pattern ?? "undecided",
+    mechanism: decided?.mechanism ?? "undecided",
+    viaDb: stepsBetween(connect, r.upstream, r.downstream).some((s) => s.via === "db"),
+  };
+}
+
+const isOpenConcern = (contexts) => (c) => c.status !== "resolved" && asList(c.contexts).filter((x) => contexts.has(x)).length >= 2;
+
+function concernBase(c) {
+  const [upstream, downstream] = c.contexts;
+  return { id: c.id, source_ref: c.id, upstream, downstream, pattern: "coupling-concern", mechanism: "undecided", smell: c.smell };
+}
+
+function externalIds(steps) {
+  const fromDiscover = asList(steps.discover?.external_systems).map((e) => e.id);
+  const fromConnect = asList(steps.connect.parties).filter((p) => p.kind === "external-system").map((p) => p.id);
+  return new Set([...fromDiscover, ...fromConnect]);
+}
+
+function messageVia(connect, messageId) {
+  return asList(connect.flows).flatMap((f) => asList(f.steps)).find((s) => s.message === messageId)?.via;
+}
+
+function externalPairs(m, contexts, externals) {
+  const ends = [m.producer, ...asList(m.consumers)];
+  const ctxs = ends.filter((e) => contexts.has(e));
+  const exts = ends.filter((e) => externals.has(e));
+  return ctxs.flatMap((ctx) => exts.map((ext) => ({ ctx, ext })));
+}
+
+function externalBases(steps, contexts) {
+  const externals = externalIds(steps);
+  const seen = new Map();
+  for (const m of asList(steps.connect.messages)) {
+    for (const { ctx, ext } of externalPairs(m, contexts, externals)) {
+      const id = `EXT-${ctx}-${ext}`;
+      if (seen.has(id)) continue;
+      seen.set(id, {
+        id, source_ref: m.id, upstream: ext, downstream: ctx,
+        pattern: m.contract ?? "undecided",
+        mechanism: messageVia(steps.connect, m.id) ?? m.delivery ?? "undecided",
+      });
+    }
+  }
+  return [...seen.values()];
+}
+
+function draftContext(steps) {
+  const count = Math.max(1, Number(steps.organise.deployable_count) || asList(steps.organise.deployables).length || 1);
+  return {
+    count,
+    threshold: thresholdFor(count),
+    topo: topology(steps.organise),
+    decompose: steps.decompose,
+    types: subdomainTypes(steps.strategize),
+    contexts: contextIds(steps.decompose),
+  };
+}
+
+function remedyFor(i, n) {
+  const action = i.verdict === "unbalanced" ? "lower-strength" : "merge-or-split";
+  const owner = REMEDY_OWNER[action];
+  const summary = `${i.id} is ${i.verdict} (score ${i.score}): ${action} through ${owner}.`;
+  return {
+    remedy: { action, owner_step: owner, note_id: `N${n}`, decision_id: `D${n}`, summary },
+    note: { id: `N${n}`, text: summary, for: [owner], kind: "boundary" },
+    decision: {
+      id: `D${n}`,
+      question: `How does ${owner} resolve the ${i.verdict} integration ${i.id} (${i.upstream} to ${i.downstream})?`,
+      kind: DECISION_KIND[action],
+      options: [
+        { id: "A", summary: `Apply ${action} in ${owner}.` },
+        { id: "B", summary: "Keep the integration as it is and record why the coupling is safe." },
+      ],
+    },
+  };
+}
+
+function warningNote(i, n) {
+  return { id: `N${n}`, text: `${i.id} is low-cohesion with low volatility (score ${i.score}). No decision is needed.`, for: ["decompose"], kind: "risk" };
+}
+
+function attachFollowUp(acc, i) {
+  const n = acc.notes.length + 1;
+  if (needsRemedy(i)) {
+    const r = remedyFor(i, n);
+    acc.notes.push(r.note);
+    acc.decisions.push(r.decision);
+    acc.integrations.push({ ...i, remedy: r.remedy });
+    return acc;
+  }
+  if (needsWarningNote(i)) {
+    acc.notes.push(warningNote(i, n));
+    acc.integrations.push({ ...i, note_id: `N${n}` });
+    return acc;
+  }
+  acc.integrations.push(i);
+  return acc;
+}
+
+function envelope(manifest, inputs) {
+  return {
+    schema_version: 1,
+    step: "balance",
+    produced_by: "ddd-balance",
+    produced_at: now(),
+    mode: manifest?.mode ?? "interactive",
+    depth: manifest?.depth ?? "standard",
+    inputs: inputs.map((s) => `ddd/${FOLDER[s]}/${s}.json`),
+    assumptions: [],
+    open_questions: [],
+  };
+}
+
+export function draftBalance(steps, manifest) {
+  const draftCtx = draftContext(steps);
+  const bases = [
+    ...asList(steps.decompose.relationships).map((r) => relationshipBase(r, steps.connect)),
+    ...asList(steps.connect.coupling_concerns).filter(isOpenConcern(draftCtx.contexts)).map(concernBase),
+    ...externalBases(steps, draftCtx.contexts),
+  ];
+  const rated = bases.map((b) => rate(b, draftCtx)).reduce(attachFollowUp, { integrations: [], notes: [], decisions: [] });
+  return {
+    ...envelope(manifest, DRAFT_INPUTS),
+    plain_words: { what: "TODO", decided: "TODO", assumed: "TODO", riskiest: "TODO" },
+    deployable_count: draftCtx.count,
+    distance_threshold: draftCtx.threshold,
+    integrations: rated.integrations,
+    notes_for_downstream: rated.notes,
+    decisions: rated.decisions,
+  };
+}
+
+function scoreProblems(i) {
+  const out = [];
+  if (STRENGTH_SCORE[i.strength] !== i.strength_score) out.push(`${label(i)}: strength_score ${i.strength_score} does not match strength ${i.strength} (${STRENGTH_SCORE[i.strength]})`);
+  if (DISTANCE_SCORE[i.distance] !== i.distance_score) out.push(`${label(i)}: distance_score ${i.distance_score} does not match distance ${i.distance} (${DISTANCE_SCORE[i.distance]})`);
+  if (!asList(VOLATILITY_SCORES[i.volatility]).includes(i.volatility_score)) out.push(`${label(i)}: volatility_score ${i.volatility_score} does not match volatility ${i.volatility}`);
+  return out;
+}
+
+function derivedProblems(i, threshold) {
+  const out = [];
+  const high = isDistanceHigh(threshold, i.distance);
+  if (i.distance_high !== high) out.push(`${label(i)}: distance_high must be ${high} for distance ${i.distance} with distance_threshold ${threshold}`);
+  const verdict = verdictOf({ ...i, distance_high: high });
+  if (i.verdict !== verdict) out.push(`${label(i)}: verdict is ${i.verdict} but the balance rule gives ${verdict}`);
+  if (i.score !== scoreOf(i)) out.push(`${label(i)}: score ${i.score} must equal strength_score x distance_score x volatility_score = ${scoreOf(i)}`);
+  return out;
+}
+
+function ratingProblems(i) {
+  const out = EVIDENCE_FIELDS.filter((f) => blank(i[f])).map((f) => `${label(i)}: ${f} is empty`);
+  if (i.strength_confirmed !== true) out.push(`${label(i)}: strength_confirmed is not true - review the drafted strength and confirm or override it with evidence`);
+  return out;
+}
+
+export function integrationMath(i, threshold) {
+  return [...scoreProblems(i), ...derivedProblems(i, threshold), ...ratingProblems(i)];
+}
+
+function countProblems(doc, organise) {
+  const out = [];
+  const expected = thresholdFor(doc.deployable_count);
+  if (doc.distance_threshold !== expected) out.push(`distance_threshold is ${doc.distance_threshold} but deployable_count ${doc.deployable_count} gives ${expected}`);
+  if (isDict(organise) && organise.deployable_count !== undefined && organise.deployable_count !== doc.deployable_count) {
+    out.push(`deployable_count is ${doc.deployable_count} but 06-organise/organise.json says ${organise.deployable_count}`);
+  }
+  return out;
+}
+
+function noteProblems(i, noteId, owners, notes) {
+  const note = notes.find((n) => n.id === noteId);
+  if (!note) return [`${label(i)}: note ${noteId} is missing from notes_for_downstream`];
+  if (!asList(note.for).some((s) => owners.includes(s))) return [`${label(i)}: note ${noteId} is not addressed to ${owners.join(" or ")}`];
+  return [];
+}
+
+function decisionProblems(i, decisionId, decisions) {
+  const decision = decisions.find((d) => d.id === decisionId);
+  if (!decision) return [`${label(i)}: decision ${decisionId} is missing from decisions`];
+  if (decision.chosen !== undefined) return [`${label(i)}: decision ${decisionId} must stay open for DDD Gate 2, but it has chosen ${decision.chosen}`];
+  return [];
+}
+
+function ownerProblems(i) {
+  const r = i.remedy;
+  const owner = REMEDY_OWNER[r.action];
+  const out = r.owner_step === owner ? [] : [`${label(i)}: remedy action ${r.action} belongs to owner_step ${owner}, not ${r.owner_step}`];
+  if (i.verdict === "low-cohesion" && !LOW_COHESION_OWNERS.includes(r.owner_step)) {
+    out.push(`${label(i)}: a low-cohesion remedy must target decompose or organise, not ${r.owner_step}`);
+  }
+  return out;
+}
+
+function remedyProblems(i, doc) {
+  if (!isDict(i.remedy)) return [`${label(i)}: verdict ${i.verdict} with ${i.volatility} volatility needs a remedy`];
+  return [
+    ...ownerProblems(i),
+    ...noteProblems(i, i.remedy.note_id, [i.remedy.owner_step], asList(doc.notes_for_downstream)),
+    ...decisionProblems(i, i.remedy.decision_id, asList(doc.decisions)),
+  ];
+}
+
+function warningNoteProblems(i, doc) {
+  if (blank(i.note_id)) return [`${label(i)}: low-cohesion with low volatility needs note_id naming a risk note for decompose or organise`];
+  const notes = asList(doc.notes_for_downstream);
+  const found = noteProblems(i, i.note_id, LOW_COHESION_OWNERS, notes);
+  if (found.length) return found;
+  return notes.find((n) => n.id === i.note_id).kind === "risk" ? [] : [`${label(i)}: note ${i.note_id} must have kind risk`];
+}
+
+function followUpProblems(i, doc) {
+  if (needsRemedy(i)) return remedyProblems(i, doc);
+  if (needsWarningNote(i)) return warningNoteProblems(i, doc);
+  return [];
+}
+
+function coverageProblems(doc, steps) {
+  const refs = new Set(asList(doc.integrations).map((i) => i.source_ref));
+  const contexts = contextIds(steps.decompose ?? {});
+  const wanted = [
+    ...asList(steps.decompose?.relationships).map((r) => ["relationship", r.id]),
+    ...asList(steps.connect?.coupling_concerns).filter(isOpenConcern(contexts)).map((c) => ["coupling concern", c.id]),
+  ];
+  return wanted.filter(([, id]) => !refs.has(id)).map(([kind, id]) => `${kind} ${id} has no integration (no integrations[].source_ref names it)`);
+}
+
+function duplicateProblems(doc) {
+  const seen = new Set();
+  const dups = asList(doc.integrations).map((i) => i.id).filter((id) => seen.has(id) || !seen.add(id));
+  return dups.map((id) => `integrations: duplicate id ${id}`);
+}
+
+const warningsOf = (doc) => asList(doc.integrations).filter(needsWarningNote)
+  .map((i) => `${label(i)}: low-cohesion with low volatility (score ${i.score}); warning note ${i.note_id ?? "missing"}`);
+
+export function run1Problems(doc, steps) {
+  if (!isDict(doc)) return { errors: ["07-balance/balance.json is missing - run ddd balance draft"], warnings: [] };
+  const integrations = asList(doc.integrations);
+  const errors = [
+    ...countProblems(doc, steps.organise),
+    ...duplicateProblems(doc),
+    ...coverageProblems(doc, steps),
+    ...integrations.flatMap((i) => integrationMath(i, doc.distance_threshold)),
+    ...integrations.flatMap((i) => followUpProblems(i, doc)),
+  ];
+  return { errors, warnings: warningsOf(doc) };
+}
+
+function schemaProblems(doc, name, where) {
+  const out = [];
+  const schema = loadSchema(name);
+  if (schema) checkSchemaCore(doc, schema, where, out);
+  return out;
+}
+
+export function checkWorkspace(dddDir) {
+  const doc = loadJson(stepFile(dddDir, "balance"));
+  const schema = isDict(doc) ? schemaProblems(doc, "balance", "balance") : [];
+  if (schema.length) return { errors: schema, warnings: [] };
+  return run1Problems(doc, readSteps(dddDir, ["decompose", "connect", "organise"]));
+}
+
+function addType(types, name, ctx, kind) {
+  if (typeof name === "string" && name) pushTo(types, name, { ctx, kind });
+}
+
+function aggregateTypes(types, ctx, a) {
+  addType(types, a.name, ctx, "aggregate");
+  addType(types, a.root_entity, ctx, "aggregate");
+  for (const e of asList(a.entities)) addType(types, e, ctx, "entity");
+  for (const v of asList(a.value_objects)) addType(types, v, ctx, "value-object");
+  for (const ev of asList(a.events)) addType(types, pascal(ev), ctx, "event");
+}
+
+export function domainTypes(code) {
+  const types = new Map();
+  for (const c of asList(code.contexts)) for (const a of asList(c.aggregates)) aggregateTypes(types, c.context, a);
+  return types;
+}
+
+function sharedKernels(decompose) {
+  const pairs = new Set();
+  for (const r of asList(decompose.relationships).filter((x) => x.pattern === "shared-kernel")) {
+    pairs.add(`${r.upstream}|${r.downstream}`);
+    pairs.add(`${r.downstream}|${r.upstream}`);
+  }
+  return pairs;
+}
+
+const refName = (ref) => String(ref).split("/").pop().replace(/(\.schema)?\.json$/, "");
+const namesAt = (node) => [node.$ref && refName(node.$ref), node.title, node["x-type"], node["x-domain-type"]].filter((n) => typeof n === "string" && n);
+const childField = (field, key) => (field ? `${field}.${key}` : key);
+
+function typeRefs(node, field, out) {
+  if (!isDict(node)) return out;
+  for (const name of namesAt(node)) out.push({ field: field || "(root)", name });
+  for (const [key, sub] of Object.entries(isDict(node.properties) ? node.properties : {})) typeRefs(sub, childField(field, key), out);
+  for (const sub of [node.items, node.additionalProperties]) typeRefs(sub, field, out);
+  for (const key of SCHEMA_LISTS) for (const sub of asList(node[key])) typeRefs(sub, field, out);
+  return out;
+}
+
+const SCHEMA_VARIANTS = [".schema.json", ".request.schema.json", ".response.schema.json"];
+
+function contractSchemas(entry, dddDir, manifest) {
+  const main = resolvePath(entry.schema, dddDir, manifest);
+  if (!main || !main.endsWith(".schema.json")) return main ? [main] : [];
+  const stem = main.slice(0, -".schema.json".length);
+  return SCHEMA_VARIANTS.map((v) => stem + v).filter((f) => fs.existsSync(f));
+}
+
+function leakMessage(entry, ref, owner) {
+  if (owner.ctx !== entry.domain) {
+    return `contract ${entry.id}: field ${ref.field} carries domain type ${ref.name} of bounded context ${owner.ctx}`;
+  }
+  if (OWN_INTERNAL_KINDS.has(owner.kind)) {
+    return `contract ${entry.id}: field ${ref.field} publishes the internal ${owner.kind} type ${ref.name} of ${owner.ctx} as a cross-context contract type`;
+  }
+  return null;
+}
+
+function entryLeaks(entry, files, scan) {
+  const refs = files.flatMap((f) => typeRefs(loadJson(f), "", []));
+  const allowed = (o) => !scan.kernels.has(`${entry.domain}|${o.ctx}`);
+  return refs.flatMap((ref) => asList(scan.types.get(ref.name)).filter(allowed).map((o) => leakMessage(entry, ref, o))).filter(Boolean);
+}
+
+export function foreignTypeProblems(dddDir, steps, manifest) {
+  const scan = { types: domainTypes(steps.code), kernels: sharedKernels(steps.decompose) };
+  return asList(steps.contracts.entries).flatMap((e) => entryLeaks(e, contractSchemas(e, dddDir, manifest), scan));
+}
+
+const HEADING = /^(#{1,6})\s+(.*)$/;
+
+function sliceZero(text) {
+  const lines = text.split("\n");
+  const start = lines.findIndex((l) => /^#{1,6}\s+Slice 0\b/i.test(l));
+  if (start < 0) return null;
+  const level = HEADING.exec(lines[start])[1].length;
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((l) => HEADING.test(l) && HEADING.exec(l)[1].length <= level);
+  return end < 0 ? rest : rest.slice(0, end);
+}
+
+const wordIn = (line, word) => new RegExp(`(^|[^\\w-])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^\\w-]|$)`).test(line);
+const coversBoundary = (r) => (line) => /test/i.test(line) && (wordIn(line, r.id) || (wordIn(line, r.upstream) && wordIn(line, r.downstream)));
+
+function sliceZeroProblems(dddDir, decompose) {
+  const where = `${FOLDER.code}/implementation-plan.md`;
+  const file = path.join(dddDir, FOLDER.code, "implementation-plan.md");
+  if (!fs.existsSync(file)) return [`Slice 0: ${where} is missing`];
+  const slice = sliceZero(fs.readFileSync(file, "utf8"));
+  if (!slice) return [`Slice 0: ${where} has no Slice 0 section`];
+  const missing = asList(decompose.relationships).filter((r) => !slice.some(coversBoundary(r)))
+    .map((r) => `Slice 0 of ${where} has no architecture fitness test for boundary ${r.id} (${r.upstream} -> ${r.downstream})`);
+  const text = slice.join("\n");
+  const absent = BASELINE_PHRASES.filter(([, re]) => !re.test(text)).map(([name]) => name);
+  if (absent.length) missing.push(`Slice 0 of ${where} does not state the frozen baseline shrink-only rule (missing: ${absent.join(", ")})`);
+  return missing;
+}
+
+function readFinal(dddDir) {
+  const file = path.join(dddDir, FOLDER.balance, "balance-final.json");
+  if (!fs.existsSync(file)) return { doc: null, errors: [`${FOLDER.balance}/balance-final.json is missing - run ddd balance final --draft`] };
+  const doc = loadJson(file);
+  if (!isDict(doc)) return { doc: null, errors: [`${FOLDER.balance}/balance-final.json is not valid JSON`] };
+  return { doc, errors: schemaProblems(doc, "balance-final", "balance-final") };
+}
+
+function finalDocProblems(doc, organise) {
+  const integrations = asList(doc.integrations);
+  return [
+    ...countProblems(doc, organise),
+    ...duplicateProblems(doc),
+    ...integrations.flatMap((i) => integrationMath(i, doc.distance_threshold)),
+    ...integrations.filter((i) => i.verdict === "unbalanced").map((i) => `${label(i)}: Run 2 found an unbalanced integration (score ${i.score})`),
+  ];
+}
+
+export function verifyFinal(dddDir) {
+  const steps = readSteps(dddDir, ["decompose", "organise", "code", "contracts"]);
+  const manifest = loadJson(path.join(dddDir, "manifest.json"));
+  const { doc, errors } = readFinal(dddDir);
+  if (!fs.existsSync(path.join(dddDir, FOLDER.balance, "balance-final.md"))) errors.push(`${FOLDER.balance}/balance-final.md is missing`);
+  if (doc && !errors.length) errors.push(...finalDocProblems(doc, steps.organise));
+  errors.push(...foreignTypeProblems(dddDir, steps, manifest), ...sliceZeroProblems(dddDir, steps.decompose));
+  return { errors, warnings: doc ? warningsOf(doc) : [], doc };
+}
+
+const pairKey = (a, b) => [a, b].sort().join("|");
+
+function defineBases(define, integrations, contexts) {
+  const known = new Set(integrations.map((i) => pairKey(i.upstream, i.downstream)));
+  const out = [];
+  for (const c of asList(define.canvases)) {
+    for (const o of asList(c.outbound).filter((x) => contexts.has(x.collaborator))) {
+      const key = pairKey(c.context, o.collaborator);
+      if (known.has(key)) continue;
+      known.add(key);
+      out.push({ id: `DEF-${c.context}-${o.collaborator}`, source_ref: `define:${c.context}`, upstream: c.context, downstream: o.collaborator, pattern: o.relationship ?? "undecided", mechanism: "undecided" });
+    }
+  }
+  return out;
+}
+
+const isGateway = (p) => p.kind === "driven" && (/Gateway$/.test(p.name ?? "") || GATEWAY_TEXT.test(p.description ?? ""));
+
+function gatewaySources(code) {
+  return asList(code.contexts).flatMap((c) => asList(c.ports).filter(isGateway)
+    .map((p) => ({ kind: "gateway", ref: `code:${c.context}:${p.name}`, context: c.context, text: p.description ?? "" })));
+}
+
+function sharedSources(decompose, organise) {
+  const kernels = asList(decompose.relationships).filter((r) => r.pattern === "shared-kernel")
+    .map((r) => ({ kind: "shared-package", ref: `decompose:${r.id}`, context: r.upstream, text: `shared kernel between ${r.upstream} and ${r.downstream}` }));
+  const hosted = asList(organise.deployables).filter((d) => asList(d.hosts_runtime_of).length)
+    .map((d) => ({ kind: "shared-package", ref: `organise:${d.id}`, context: d.hosts_runtime_of[0], text: `${d.id} hosts the runtime of ${d.hosts_runtime_of.join(", ")}` }));
+  return [...kernels, ...hosted];
+}
+
+function responseSources(contracts, dddDir, manifest) {
+  return asList(contracts.entries).filter((e) => contractSchemas(e, dddDir, manifest).some((f) => f.endsWith(".response.schema.json")))
+    .map((e) => ({ kind: "response-shape", ref: `contracts:${e.id}`, context: e.domain, text: `${e.id} has a response schema` }));
+}
+
+const unconfirmed = (i) => ({ ...i, strength_confirmed: false });
+
+export function draftFinal(dddDir) {
+  const steps = readSteps(dddDir, ["decompose", "strategize", "organise", ...FINAL_INPUTS]);
+  const manifest = loadJson(path.join(dddDir, "manifest.json"));
+  const draftCtx = draftContext(steps);
+  const run1 = asList(steps.balance.integrations).map(unconfirmed);
+  const added = defineBases(steps.define, run1, draftCtx.contexts).map((b) => rate(b, draftCtx));
+  return {
+    ...envelope(manifest, FINAL_INPUTS),
+    run: 2,
+    run_1_produced_at: steps.balance.produced_at ?? "",
+    notes_for_downstream: [],
+    deployable_count: draftCtx.count,
+    distance_threshold: draftCtx.threshold,
+    integrations: [...run1, ...added],
+    sources: [...gatewaySources(steps.code), ...sharedSources(steps.decompose, steps.organise), ...responseSources(steps.contracts, dddDir, manifest)],
+  };
+}
+
+const CHANGE = (before, after) => {
+  if (!before) return "added";
+  if (!after) return "removed";
+  return before.verdict === after.verdict && before.score === after.score ? "unchanged" : "changed";
+};
+
+export function balanceDelta(run1, final) {
+  const before = new Map(asList(run1?.integrations).map((i) => [i.id, i]));
+  const after = new Map(asList(final?.integrations).map((i) => [i.id, i]));
+  const ids = [...new Set([...before.keys(), ...after.keys()])];
+  return ids.map((id) => ({ id, before: before.get(id) ?? null, after: after.get(id) ?? null, change: CHANGE(before.get(id), after.get(id)) }));
+}
+
+function report(name, result) {
+  const lines = [...result.errors.map((e) => `error: ${e}`), ...result.warnings.map((w) => `warning: ${w}`)];
+  lines.push(`balance ${name}: ${result.errors.length} error(s), ${result.warnings.length} warning(s)`);
+  process.stdout.write(lines.join("\n") + "\n");
+  return result.errors.length ? 1 : 0;
+}
+
+function emit(doc, out) {
+  const text = JSON.stringify(doc, null, 2) + "\n";
+  if (out) fs.writeFileSync(out, text);
+  else process.stdout.write(text);
+  return 0;
+}
+
+function requireDir(dir) {
+  if (fs.existsSync(dir) && fs.statSync(dir).isDirectory()) return null;
+  process.stderr.write(`error: ${dir} does not exist\n`);
+  return 2;
+}
+
+function runDraft(a) {
+  const steps = readSteps(a.dir, DRAFT_INPUTS);
+  steps.discover = readStep(a.dir, "discover");
+  return emit(draftBalance(steps, loadJson(path.join(a.dir, "manifest.json"))), a.out);
+}
+
+const runCheck = (a) => report("check", checkWorkspace(a.dir));
+
+function runFinal(a) {
+  if (!a.draft) return report("final", verifyFinal(a.dir));
+  if (!fs.existsSync(stepFile(a.dir, "balance"))) {
+    process.stderr.write(`error: ${FOLDER.balance}/balance.json is missing - Run 1 comes first\n`);
+    return 1;
+  }
+  return emit(draftFinal(a.dir), a.out);
+}
+
+const VERBS = { draft: runDraft, check: runCheck, final: runFinal };
+const FLAGS = { "--draft": (a) => { a.draft = true; }, "--out": (a, next) => { a.out = next(); } };
+
+function parseArgs(argv) {
+  const a = { verb: argv[0], dir: "ddd", out: null, draft: false, positional: [] };
+  let i = 1;
+  const next = () => argv[++i];
+  for (; i < argv.length; i += 1) {
+    const flag = FLAGS[argv[i]];
+    if (flag) flag(a, next);
+    else a.positional.push(argv[i]);
+  }
+  a.dir = path.resolve(a.positional[0] ?? a.dir);
+  return a;
+}
+
+function usageError(message) {
+  process.stderr.write(`${USAGE}\nddd balance: error: ${message}\n`);
+  return 2;
+}
+
+export async function main(argv) {
+  if (argv.includes("-h") || argv.includes("--help")) { process.stdout.write(`${USAGE}\n`); return 0; }
+  const a = parseArgs(argv);
+  const run = VERBS[a.verb];
+  if (!run) return usageError(`unknown verb '${a.verb ?? ""}' (choose from draft, check, final)`);
+  if (a.positional.length > 1) return usageError(`unrecognized arguments: ${a.positional.slice(1).join(" ")}`);
+  if (a.out === undefined) return usageError("argument --out: expected one argument");
+  return requireDir(a.dir) ?? run(a);
+}
+
+export default main;

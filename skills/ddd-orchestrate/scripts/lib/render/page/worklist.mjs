@@ -32,6 +32,18 @@ function artifactAnchor(index, step, collection, id) {
   return entry ? slug(entry.key) : null;
 }
 
+const BALANCE_GATES = [["balance", "ddd balance check"], ["balanceFinal", "ddd balance final"]];
+const GATE_SEVERITIES = [["errors", "error"], ["warnings", "warning"]];
+
+function balanceMessages(gates) {
+  return new Set(BALANCE_GATES.flatMap(([key]) => GATE_SEVERITIES.flatMap(([sev]) => asList((gates[key] || {})[sev]).map(String))));
+}
+
+function balanceGateItems(gates) {
+  return BALANCE_GATES.flatMap(([key, source]) => GATE_SEVERITIES.flatMap(([sev, kind]) =>
+    asList((gates[key] || {})[sev]).map((msg) => [kind, "balance", String(msg), "", source, { anchor: "balance" }])));
+}
+
 export function buildWorklist(workspace, gates) {
   const { steps, index } = workspace;
   const items = [];
@@ -60,9 +72,11 @@ export function buildWorklist(workspace, gates) {
   }
 
   const v = gates.validate || {};
+  const balanceSeen = balanceMessages(gates);
   for (const [sev, kind] of [["errors", "error"], ["warnings", "warning"]]) {
     for (const row of asList(v[sev])) {
       const [step, msg] = Array.isArray(row) && row.length === 2 ? row : ["chain", String(row)];
+      if (step === "balance" && balanceSeen.has(String(msg))) continue;
       const k = kind === "warning" && String(msg).startsWith("stale:") ? "stale" : kind;
       add(k, STEPS.includes(step) ? step : null, String(msg), "", "ddd validate", { gateStep: step, anchor: STEPS.includes(step) ? `step-${step}` : null });
     }
@@ -71,6 +85,7 @@ export function buildWorklist(workspace, gates) {
   for (const [sev, kind] of [["errors", "error"], ["warnings", "warning"]]) {
     for (const msg of asList(c[sev])) add(kind, "contracts", String(msg), "", "ddd contracts check", { anchor: "contracts" });
   }
+  for (const item of balanceGateItems(gates)) add(...item);
 
   for (const s of STEPS) {
     const d = steps[s];

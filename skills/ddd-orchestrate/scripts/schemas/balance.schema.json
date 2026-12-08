@@ -33,7 +33,7 @@
     "integrations": { "type": "array", "items": { "$ref": "#/$defs/integration" } }
   },
   "$defs": {
-    "evidence": { "type": "string", "minLength": 1, "pattern": "\\S" },
+    "evidence": { "type": "string", "minLength": 1 },
     "integration": {
       "type": "object",
       "required": [
