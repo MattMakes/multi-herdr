@@ -8,6 +8,8 @@ import shutil
 import stat
 import subprocess
 import tarfile
+import time
+import types
 import unittest
 import zipfile
 from pathlib import Path
@@ -372,9 +374,8 @@ class GitAcquisitionTest(RecreateTestCase):
                 acquire_app.fetch(src, q, Caps(total_bytes=10 ** 7, files=100, file_bytes=64 * 1024, depth=8))
         self.assertEqual(caught.exception.rule, "ACQ-04")
         self.assertNotIn("checkout", recorder.git_actions())
-        clones = [c for c in recorder.calls if "clone" in c]
-        self.assertTrue(clones)
-        self.assertTrue(all("--no-checkout" in c for c in clones), clones)
+        self.assertNotIn("clone", recorder.git_actions())
+        self.assertIn("fetch", recorder.git_actions())
         self.assertNotIn("cat-file", recorder.git_actions())
         self.assertFalse((q / "src").exists())
 
@@ -386,6 +387,76 @@ class GitAcquisitionTest(RecreateTestCase):
         self.assertEqual(refusal(r)["refused"], "ACQ-04")
         self.assertIn("git transfer", r.stderr)
         self.assertEqual(quarantine_files(Path(refusal(r)["task_dir"])), [])
+
+    def test_a_ref_selects_a_branch_a_tag_or_a_commit(self):
+        from base import git
+        repo = self.tmp / "refs"
+        first = git_repo(repo, {"main.py": "print(1)\n"})
+        git(repo, "tag", "v1")
+        git(repo, "checkout", "--quiet", "-b", "next")
+        (repo / "main.py").write_text("print(2)\n", encoding="utf-8")
+        git(repo, "commit", "--quiet", "--all", "--message", "next")
+        second = git(repo, "rev-parse", "HEAD")
+        for ref, commit, text in (("main", first, "print(1)\n"), ("v1", first, "print(1)\n"),
+                                  ("next", second, "print(2)\n"), (first, first, "print(1)\n")):
+            with self.subTest(ref=ref):
+                out = self.ok("acquire", repo.as_uri(), "--ref", ref)
+                self.assertEqual(inventory(out)["source"]["commit"], commit)
+                q = Path(out["task_dir"]) / "quarantine" / "src"
+                self.assertEqual((q / "main.py").read_text(encoding="utf-8"), text)
+
+    def fake_git(self, body: str) -> types.SimpleNamespace:
+        repo = self.tmp / "fake-repo"
+        repo.mkdir()
+        script = self.tmp / "fake-git.sh"
+        script.write_text("#!/bin/sh\n" + body, encoding="utf-8")
+        script.chmod(0o755)
+        return types.SimpleNamespace(repo=repo, env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
+                                     argv=lambda args: [str(script), str(repo), str(self.tmp)])
+
+    def test_a_git_transfer_cannot_write_a_file_over_the_cap(self):
+        from intakelib.acquire import Refused
+        from intakelib.recreate import acquire_app
+
+        git = self.fake_git('head -c 1048576 /dev/zero > "$1/pack"\nsleep 30\n')
+        with self.assertRaises(Refused) as caught:
+            acquire_app._transfer(git, ["clone"], None, 256 * 1024)
+        self.assertEqual(caught.exception.rule, "ACQ-04")
+        self.assertLessEqual((git.repo / "pack").stat().st_size, 256 * 1024 + 1)
+
+    def test_a_stopped_git_transfer_stops_its_child_processes(self):
+        from intakelib.acquire import Refused
+        from intakelib.recreate import acquire_app
+
+        git = self.fake_git('sleep 60 &\necho $! > "$2/child"\n'
+                            'for i in 1 2 3 4 5 6 7 8; do head -c 65536 /dev/zero > "$1/part$i"; done\nsleep 60\n')
+        with self.assertRaises(Refused) as caught:
+            acquire_app._transfer(git, ["clone"], None, 256 * 1024)
+        self.assertEqual(caught.exception.rule, "ACQ-04")
+        child = int((self.tmp / "child").read_text(encoding="utf-8"))
+        deadline = time.monotonic() + 10
+        while self.alive(child) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertFalse(self.alive(child))
+
+    @staticmethod
+    def alive(pid: int) -> bool:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        return True
+
+    def test_git_tree_records_are_admitted_while_they_stream(self):
+        from intakelib.acquire import Caps, Refused
+        from intakelib.recreate import acquire_app
+
+        git = self.fake_git('i=0\nwhile [ $i -lt 20000 ]; do printf "100644 blob %040d       9\\tf$i.py\\000" 0; '
+                            'i=$((i+1)); done\ntouch "$2/done"\n')
+        with self.assertRaises(Refused) as caught:
+            acquire_app.tree_entries(git, "HEAD", Caps(total_bytes=10 ** 9, files=50, file_bytes=10 ** 6, depth=8))
+        self.assertEqual(caught.exception.rule, "ACQ-04")
+        self.assertFalse((self.tmp / "done").exists())
 
     def test_git_symlink_is_skipped_like_a_local_symlink(self):
         repo = self.tmp / "linked"

@@ -8,7 +8,9 @@ import json
 import lzma
 import os
 import re
+import resource
 import shutil
+import signal
 import stat
 import subprocess
 import tarfile
@@ -38,7 +40,6 @@ ACCEPTED_FORMS = """accepted source forms:
 
 _URL_FORM = re.compile(r"^(?P<scheme>https|ssh|file)://\S+$")
 _SCP_FORM = re.compile(r"^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9._/~-]+$")
-_SHA = re.compile(r"^[0-9a-f]{40}$")
 _URL_CREDENTIALS = re.compile(r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*://)[^/@\s]+@")
 
 VENDOR_DIRS = frozenset(("node_modules", "vendor", "third_party", "third-party", "bower_components",
@@ -117,11 +118,12 @@ def _git_source(text: str, ref: str | None) -> acquire.Source:
     return acquire.Source("git", scrub(text), url=text, ref=acquire._check_ref(ref) if ref else None)
 
 
-CLONE_ARGS = ("clone", "--no-checkout", "--depth", "1", "--no-recurse-submodules", "--single-branch", "--quiet")
+FETCH_ARGS = ("fetch", "--depth", "1", "--no-tags", "--no-recurse-submodules", "--quiet")
 GIT_TIMEOUT = 600
 POLL_SECONDS = 0.2
 GIT_ISOLATION = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_ATTR_NOSYSTEM": "1"}
 LINK_TEXT_MAX = 4096
+TREE_RECORD_MAX = 64 * 1024
 CHUNK = 65536
 MODE_LINK, MODE_GITLINK, FILE_MODES = "120000", "160000", ("100644", "100755")
 
@@ -131,7 +133,9 @@ class _Git:
         self.cfg = acquire._git_config(src.url.startswith("file://"))
         self.repo = work / "repo"
         home = work / "home"
+        self.template = work / "template"
         home.mkdir(parents=True)
+        self.template.mkdir()
         self.env = {**acquire._git_env(), **GIT_ISOLATION, "HOME": str(home), "XDG_CONFIG_HOME": str(home)}
 
     def argv(self, args: list[str]) -> list[str]:
@@ -153,22 +157,34 @@ def _over(watch: Path, cap: int, deadline: float) -> bool:
     return _used_bytes(watch) > cap or time.monotonic() > deadline
 
 
+def _stop_group(proc: subprocess.Popen) -> None:
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    proc.wait()
+
+
 def _wait_capped(proc: subprocess.Popen, watch: Path, cap: int) -> None:
     deadline = time.monotonic() + GIT_TIMEOUT
     while proc.poll() is None and not _over(watch, cap, deadline):
         time.sleep(POLL_SECONDS)
     stopped = proc.poll() is None
-    if stopped:
-        proc.kill()
-        proc.wait()
-    if stopped or _used_bytes(watch) > cap:
+    _stop_group(proc)
+    if stopped or proc.returncode == -signal.SIGXFSZ or _used_bytes(watch) > cap:
         raise Refused("ACQ-04", f"git transfer over {cap} bytes or {GIT_TIMEOUT} seconds")
+
+
+def _file_limit(cap: int):
+    def limit() -> None:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (cap + 1, cap + 1))
+    return limit
 
 
 def _transfer(git: _Git, args: list[str], cwd: Path | None, cap: int) -> None:
     with tempfile.TemporaryFile() as err:
         proc = subprocess.Popen(git.argv(args), cwd=cwd, env=git.env, stdin=subprocess.DEVNULL,
-                                stdout=subprocess.DEVNULL, stderr=err)
+                                stdout=subprocess.DEVNULL, stderr=err, process_group=0, preexec_fn=_file_limit(cap))
         _wait_capped(proc, git.repo, cap)
         if proc.returncode != 0:
             err.seek(0)
@@ -176,20 +192,11 @@ def _transfer(git: _Git, args: list[str], cwd: Path | None, cap: int) -> None:
             raise BadSource(scrub(f"git {args[0]} failed: {detail}"))
 
 
-def _commit_ref(ref: str | None) -> str | None:
-    return ref if ref and _SHA.match(ref) else None
-
-
-def _branch_args(ref: str | None) -> list[str]:
-    return ["--branch", ref] if ref and not _commit_ref(ref) else []
-
-
 def clone(src: acquire.Source, git: _Git, cap: int) -> str:
-    _transfer(git, [*CLONE_ARGS, *_branch_args(src.ref), "--", src.url, str(git.repo)], None, cap)
-    sha = _commit_ref(src.ref)
-    if sha:
-        _transfer(git, ["fetch", "--depth", "1", "--quiet", "origin", sha], git.repo, cap)
-    return git.run(["rev-parse", "--verify", f"{sha or 'HEAD'}^{{commit}}"]).decode("ascii").strip()
+    git.repo.mkdir()
+    git.run(["init", "--quiet", f"--template={git.template}"])
+    _transfer(git, [*FETCH_ARGS, "--", src.url, src.ref or "HEAD"], git.repo, cap)
+    return git.run(["rev-parse", "--verify", "FETCH_HEAD^{commit}"]).decode("ascii").strip()
 
 
 class TreeEntry(NamedTuple):
@@ -205,9 +212,31 @@ def _tree_entry(raw: bytes) -> TreeEntry:
     return TreeEntry(mode, sha, int(size) if size.isdigit() else 0, os.fsdecode(name))
 
 
-def tree_entries(git: _Git, commit: str) -> list[TreeEntry]:
-    out = git.run(["ls-tree", "-r", "-l", "-z", "--full-tree", commit])
-    return [_tree_entry(raw) for raw in out.split(b"\0") if raw]
+def _records(stream):
+    pending = b""
+    while chunk := stream.read(CHUNK):
+        *done, pending = (pending + chunk).split(b"\0")
+        if len(pending) > TREE_RECORD_MAX:
+            raise Refused("ACQ-01", "a git tree record is too long")
+        yield from (raw for raw in done if raw)
+    if pending:
+        yield pending
+
+
+def tree_entries(git: _Git, commit: str, caps: Caps) -> list[TreeEntry]:
+    proc = subprocess.Popen(git.argv(["ls-tree", "-r", "-l", "-z", "--full-tree", commit]), cwd=git.repo,
+                            env=git.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    try:
+        admitted = admit_tree((_tree_entry(raw) for raw in _records(proc.stdout)), caps)
+        proc.wait(timeout=GIT_TIMEOUT)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        proc.stdout.close()
+    if proc.returncode != 0:
+        raise BadSource(f"git ls-tree failed with exit code {proc.returncode}")
+    return admitted
 
 
 def _safe_rel(rel: str) -> str:
@@ -217,17 +246,20 @@ def _safe_rel(rel: str) -> str:
     return rel
 
 
-def admit_tree(entries: list[TreeEntry], caps: Caps) -> list[TreeEntry]:
+def _admit_entry(e: TreeEntry, budget) -> TreeEntry:
+    _safe_rel(e.path)
+    if e.mode in FILE_MODES:
+        budget.file(e.path, e.size)
+    elif e.mode in (MODE_LINK, MODE_GITLINK):
+        budget.path(e.path)
+    else:
+        raise Refused("ACQ-01", f"an unknown git mode {e.mode}", e.path)
+    return e
+
+
+def admit_tree(entries, caps: Caps) -> list[TreeEntry]:
     budget = acquire._Budget(caps)
-    for e in entries:
-        _safe_rel(e.path)
-        if e.mode in FILE_MODES:
-            budget.file(e.path, e.size)
-        elif e.mode in (MODE_LINK, MODE_GITLINK):
-            budget.path(e.path)
-        else:
-            raise Refused("ACQ-01", f"an unknown git mode {e.mode}", e.path)
-    return entries
+    return [_admit_entry(e, budget) for e in entries]
 
 
 def _blob_size(header: list[bytes], rel: str) -> int:
@@ -309,7 +341,7 @@ def materialize(git: _Git, entries: list[TreeEntry], q: Path, caps: Caps, commit
 def _fetch_git(src: acquire.Source, q: Path, staging: Path, caps: Caps) -> Fetched:
     git = _Git(src, staging)
     commit = clone(src, git, caps.total_bytes)
-    entries = admit_tree(tree_entries(git, commit), caps)
+    entries = tree_entries(git, commit, caps)
     q.mkdir()
     return materialize(git, entries, q, caps, commit)
 
