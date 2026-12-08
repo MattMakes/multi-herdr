@@ -317,21 +317,31 @@ test('each GET route has its path', async () => {
   ]);
 });
 
+const GRAPH_RANGE = { from: '2026-11-30T00:00:00.000Z', to: '2026-12-01T00:00:00.000Z' };
+const GRAPH_QUERY = 'from=2026-11-30T00%3A00%3A00.000Z&to=2026-12-01T00%3A00%3A00.000Z';
+const GRAPH_SIGNAL = new AbortController().signal;
+const callUrl = call => call.url;
+const callSignal = call => call.init.signal;
+
+async function graphCalls() {
+  const fake = fakeFetch(() => response(200, '{}'));
+  const api = createApi({ fetch: fake.fetch, token: 't' });
+  await api.graphSummary(GRAPH_RANGE, GRAPH_SIGNAL);
+  await api.graphTeammate('rust/dev x', GRAPH_RANGE, GRAPH_SIGNAL);
+  await api.graphSkill('web-platform-guides', GRAPH_RANGE, GRAPH_SIGNAL);
+  await api.graphGaps(GRAPH_RANGE, GRAPH_SIGNAL);
+  return fake.calls;
+}
+
 test('each skill graph route has its path and forwards the time range', async () => {
-  const { calls, fetch } = fakeFetch(() => response(200, '{}'));
-  const api = createApi({ fetch, token: 't' });
-  const range = { from: '2026-11-30T00:00:00.000Z', to: '2026-12-01T00:00:00.000Z' };
-  const signal = new AbortController().signal;
-  await api.graphSummary(range, signal);
-  await api.graphTeammate('rust/dev x', range, signal);
-  await api.graphSkill('web-platform-guides', range, signal);
-  await api.graphGaps(range, signal);
-  const query = 'from=2026-11-30T00%3A00%3A00.000Z&to=2026-12-01T00%3A00%3A00.000Z';
-  assert.deepEqual(calls.map(call => call.url), [
-    `/api/skill-graph/summary?${query}`, `/api/skill-graph/teammate/rust%2Fdev%20x?${query}`,
-    `/api/skill-graph/skill/web-platform-guides?${query}`, `/api/skill-graph/gaps?${query}`
+  assert.deepEqual((await graphCalls()).map(callUrl), [
+    `/api/skill-graph/summary?${GRAPH_QUERY}`, `/api/skill-graph/teammate/rust%2Fdev%20x?${GRAPH_QUERY}`,
+    `/api/skill-graph/skill/web-platform-guides?${GRAPH_QUERY}`, `/api/skill-graph/gaps?${GRAPH_QUERY}`
   ]);
-  assert.deepEqual([...new Set(calls.map(call => call.init.signal))], [signal]);
+});
+
+test('each skill graph route passes the abort signal', async () => {
+  assert.deepEqual([...new Set((await graphCalls()).map(callSignal))], [GRAPH_SIGNAL]);
 });
 
 const postApi = fake => createApi({ fetch: fake.fetch, token: 'abc' });

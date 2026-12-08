@@ -17,17 +17,19 @@ const SUMMARY = {
   teammate_names: ['frontend-developer', 'rust-developer'], skill_ids: ['check', 'tdd', 'web-platform-guides'], from: FROM, to: TO
 };
 
-const link = (teammate, skill, link_type, strength, linkClass, rate = NO_RATE, when = []) =>
-  ({ teammate, skill, link_type, strength, class: linkClass, when, ...rate });
+const EXPECTS = { link_type: 'expects', strength: 'strong', class: 'gating' };
+const IN_PHASE = { link_type: 'in_phase', strength: 'strong', class: 'gating' };
+const MAY_USE = { link_type: 'may_use', strength: 'weak', class: 'informational' };
+const link = (teammate, skill, type, extra = {}) => ({ teammate, skill, when: [], ...NO_RATE, ...type, ...extra });
 
 const MEASURED = { load_count: 3, eligible_sessions: 4, load_rate: 0.75 };
 
 const TEAMMATE = {
   name: 'rust-developer', sessions: 4, load_sources: ['skills_read'], from: FROM, to: TO,
   links: [
-    link('rust-developer', 'tdd', 'expects', 'strong', 'gating', MEASURED, [{ file_glob: '*.rs' }, 'always']),
-    link('rust-developer', 'check', 'in_phase', 'strong', 'gating', MEASURED, [{ phase: 'implementation' }]),
-    link('rust-developer', HOSTILE, 'may_use', 'weak', 'informational')
+    link('rust-developer', 'tdd', EXPECTS, { ...MEASURED, when: [{ file_glob: '*.rs' }, 'always'] }),
+    link('rust-developer', 'check', IN_PHASE, { ...MEASURED, when: [{ phase: 'implementation' }] }),
+    link('rust-developer', HOSTILE, MAY_USE)
   ],
   skills: [
     { id: 'tdd', kind: 'procedure', intent: 'Prove a test detects 1 behavior.', digest: 'fresh' },
@@ -50,7 +52,7 @@ const SKILL = {
     { phrase: 'regression test', when: 'behavior changes', depth: 0, source: { file: 'SKILL.md' } },
     { phrase: 'fix a bug', when: 'bug fix', depth: 1, source: { file: 'SKILL.md', section: 'Tdd' } }
   ],
-  teammates: [link('rust-developer', 'tdd', 'expects', 'strong', 'gating', MEASURED), link('frontend-developer', 'tdd', 'may_use', 'weak', 'informational')],
+  teammates: [link('rust-developer', 'tdd', EXPECTS, MEASURED), link('frontend-developer', 'tdd', MAY_USE)],
   outgoing: [{ from: 'tdd', to: 'check', type: 'composes_with', class: 'informational', when: [], reason: 'check verifies the change' }],
   incoming: [{ from: 'debug', to: 'tdd', type: 'depends_on', class: 'gating', when: ['a test fails'], reason: 'debug needs a red test' }],
   scenes: [
@@ -77,23 +79,37 @@ const GAPS = {
   ]
 };
 
-const ROUTES = { graphSummary: () => SUMMARY, graphTeammate: () => TEAMMATE, graphSkill: () => SKILL, graphGaps: () => GAPS };
-
-function fakeApi(calls, replies = ROUTES) {
-  const route = name => (...args) => {
-    calls.push([name, ...args]);
-    return Promise.resolve().then(() => replies[name](...args));
-  };
-  return Object.fromEntries(Object.keys(ROUTES).map(name => [name, route(name)]));
+function same(value) {
+  return value;
 }
+
+function reject(message, status) {
+  throw new ApiError(message, status);
+}
+
+const ROUTES = { graphSummary: same.bind(null, SUMMARY), graphTeammate: same.bind(null, TEAMMATE), graphSkill: same.bind(null, SKILL), graphGaps: same.bind(null, GAPS) };
+const replying = (name, reply) => ({ ...ROUTES, [name]: reply });
+const replyingWith = (name, body) => replying(name, same.bind(null, body));
+
+async function recordReply(calls, replies, name, ...args) {
+  calls.push([name, ...args]);
+  return replies[name](...args);
+}
+
+const replier = (calls, replies, name) => recordReply.bind(null, calls, replies, name);
+const fakeApi = (calls, replies = ROUTES) => ({
+  graphSummary: replier(calls, replies, 'graphSummary'), graphTeammate: replier(calls, replies, 'graphTeammate'),
+  graphSkill: replier(calls, replies, 'graphSkill'), graphGaps: replier(calls, replies, 'graphGaps')
+});
 
 const stateFor = search => ({ ...decode(`?view=skill-graph&from=${FROM}&to=${TO}&${search}`), sorts: {}, expanded: [] });
 const RANGE = { from: FROM, to: TO };
+const pusher = list => list.push.bind(list);
 
 function contextFor(search, replies) {
   const calls = [];
   const moves = [];
-  return { calls, moves, api: fakeApi(calls, replies), state: stateFor(search), navigate: pairs => moves.push(pairs) };
+  return { calls, moves, api: fakeApi(calls, replies), state: stateFor(search), navigate: pusher(moves) };
 }
 
 async function shown(search, replies) {
@@ -111,6 +127,34 @@ function assertClean(markup) {
 const pivots = (markup, mode) => [...markup.matchAll(new RegExp(`data-action="pivot" data-mode="${mode}" data-target="([^"]*)"`, 'g'))].map(match => match[1]);
 const svgOf = (markup, label) => markup.split(`aria-label="${label}`)[1]?.split('</svg>')[0] ?? '';
 const fakeButton = dataset => ({ dataset });
+const mateLink = (_, i) => link(`mate-${String(i).padStart(2, '0')}`, 'tdd', EXPECTS);
+const manyMates = count => Array.from({ length: count }, mateLink);
+const statPattern = label => new RegExp(`<small>${label}</small>`);
+const hasStat = markup => label => assert.match(markup, statPattern(label));
+const contains = markup => text => assert.ok(markup.includes(text), text);
+const idleLink = row => ({ ...row, ...NO_RATE });
+const IDLE = replyingWith('graphTeammate', { ...TEAMMATE, sessions: 0, links: TEAMMATE.links.map(idleLink) });
+const STAT_LABELS = ['Links', 'Strong', 'Weak', 'Sessions', 'Skills loaded', 'Findings'];
+const STEP_TEXTS = ['when write-test', 'do write-test', 'check write-test', 'pick-behavior', 'SKILL.md#Steps', 'done 75.0% · skipped 25.0% of 4', 'no reports'];
+
+class FakeRow {
+  constructor() {
+    this.log = [];
+  }
+  scrollIntoView() {
+    this.log.push('scroll');
+  }
+  focus() {
+    this.log.push('focus');
+  }
+}
+
+function recordLookup(lookups, row, id) {
+  lookups.push(id);
+  return row;
+}
+
+const stepButton = (lookups, row) => ({ dataset: { step: 'write-test' }, ownerDocument: { getElementById: recordLookup.bind(null, lookups, row) } });
 
 test('teammate mode loads the summary and the named teammate with the time range and the signal', async () => {
   const { ctx } = await shown('teammate=rust-developer');
@@ -133,7 +177,7 @@ test('gaps mode loads the gap report', async () => {
 });
 
 test('an unknown teammate renders a not-found message and the picker', async () => {
-  const replies = { ...ROUTES, graphTeammate: name => { throw new ApiError(`no teammate \`${name}\``, 404); } };
+  const replies = replying('graphTeammate', reject.bind(null, 'no teammate `nobody`', 404));
   const { markup } = await shown('teammate=nobody', replies);
   assert.match(markup, /No teammate named nobody/);
   assert.match(markup, /<datalist id="skill-graph-teammates">/);
@@ -141,7 +185,7 @@ test('an unknown teammate renders a not-found message and the picker', async () 
 });
 
 test('a server error other than 404 fails the load', async () => {
-  const replies = { ...ROUTES, graphSkill: () => { throw new ApiError('boom', 500); } };
+  const replies = replying('graphSkill', reject.bind(null, 'boom', 500));
   await assert.rejects(skillGraph.load(contextFor('mode=skill&skill=tdd', replies), SIGNAL), { status: 500 });
 });
 
@@ -161,7 +205,7 @@ test('teammate mode renders a searchable picker of every teammate', async () => 
 
 test('teammate mode renders the summary metrics', async () => {
   const { markup } = await shown('teammate=rust-developer');
-  for (const label of ['Links', 'Strong', 'Weak', 'Sessions', 'Skills loaded', 'Findings']) assert.match(markup, new RegExp(`<small>${label}</small>`));
+  STAT_LABELS.forEach(hasStat(markup));
 });
 
 test('the teammate graph centers the teammate and draws 1 pivot node for each linked skill', async () => {
@@ -207,7 +251,7 @@ test('the teammate findings list each gap', async () => {
 });
 
 test('a teammate with no links says so', async () => {
-  const replies = { ...ROUTES, graphTeammate: () => ({ ...TEAMMATE, links: [], skills: [], findings: [] }) };
+  const replies = replyingWith('graphTeammate', { ...TEAMMATE, links: [], skills: [], findings: [] });
   const { markup } = await shown('teammate=rust-developer', replies);
   assert.match(markup, /rust-developer links no skills\./);
   assertClean(markup);
@@ -235,8 +279,7 @@ test('the skill neighbor graph puts teammates left and typed skill neighbors rig
 });
 
 test('the skill neighbor graph caps a long teammate list and counts the rest', async () => {
-  const many = Array.from({ length: 30 }, (_, i) => link(`mate-${String(i).padStart(2, '0')}`, 'tdd', 'expects', 'strong', 'gating'));
-  const replies = { ...ROUTES, graphSkill: () => ({ ...SKILL, teammates: many }) };
+  const replies = replyingWith('graphSkill', { ...SKILL, teammates: manyMates(30) });
   const svg = svgOf((await shown('mode=skill&skill=tdd', replies)).markup, 'Teammates and skills around tdd');
   assert.equal(pivots(svg, 'teammate').length, 12);
   assert.match(svg, /\+18 more teammates/);
@@ -252,15 +295,15 @@ test('the flowchart draws 1 node for each step and 1 edge for each needs entry',
 test('the step table shows when, do, check, needs, source and the report rates', async () => {
   const { markup } = await shown('mode=skill&skill=tdd');
   const table = markup.split('aria-label="skill-graph-steps table"')[1];
-  for (const text of ['when write-test', 'do write-test', 'check write-test', 'pick-behavior', 'SKILL.md#Steps', 'done 75.0% · skipped 25.0% of 4', 'no reports']) assert.ok(table.includes(text), text);
+  STEP_TEXTS.forEach(contains(table));
 });
 
 test('the step action focuses the row of that step', () => {
-  const focused = [];
-  const row = { focus: () => focused.push('focus'), scrollIntoView: () => focused.push('scroll') };
-  const button = { dataset: { step: 'write-test' }, ownerDocument: { getElementById: id => id === 'skill-graph-step-write-test' ? row : null } };
-  skillGraph.actions.step(button);
-  assert.deepEqual(focused, ['scroll', 'focus']);
+  const row = new FakeRow();
+  const lookups = [];
+  skillGraph.actions.step(stepButton(lookups, row));
+  assert.deepEqual(lookups, ['skill-graph-step-write-test']);
+  assert.deepEqual(row.log, ['scroll', 'focus']);
 });
 
 test('the skill findings list each finding with its target', async () => {
@@ -270,7 +313,7 @@ test('the skill findings list each finding with its target', async () => {
 });
 
 test('a reference skill lists its topics', async () => {
-  const replies = { ...ROUTES, graphSkill: () => REFERENCE };
+  const replies = replyingWith('graphSkill', REFERENCE);
   const { markup } = await shown('mode=skill&skill=web-platform-guides', replies);
   assert.match(markup, /<span class="digest digest-missing">missing<\/span>/);
   assert.match(markup, /Guide format[\s\S]*Each guide has 6 parts\.[\s\S]*Use when · Fallback[\s\S]*SKILL\.md#Precedence/);
@@ -339,18 +382,20 @@ test('the gap search form navigates to the search text', () => {
   assert.deepEqual(ctx.moves, [[['q', 'tdd']]]);
 });
 
-test('every mode renders 0 sessions and 0 step reports without NaN, undefined or null text', async () => {
-  const idle = { ...ROUTES, graphTeammate: () => ({ ...TEAMMATE, sessions: 0, links: TEAMMATE.links.map(row => ({ ...row, ...NO_RATE })) }) };
-  for (const search of ['teammate=rust-developer', 'mode=skill&skill=tdd', 'mode=gaps']) {
-    const { markup } = await shown(search, idle);
-    assertClean(markup);
-  }
-  assert.match((await shown('teammate=rust-developer', idle)).markup, /no data/);
-  assert.match((await shown('mode=skill&skill=tdd', idle)).markup, /no reports/);
+for (const search of ['teammate=rust-developer', 'mode=skill&skill=tdd', 'mode=gaps']) {
+  test(`${search} renders 0 sessions and 0 step reports without NaN, undefined or null text`, async () => assertClean((await shown(search, IDLE)).markup));
+}
+
+test('a link with 0 eligible sessions shows no data for its load rate', async () => {
+  assert.match((await shown('teammate=rust-developer', IDLE)).markup, /no data/);
+});
+
+test('a step with 0 reports shows no reports', async () => {
+  assert.match((await shown('mode=skill&skill=tdd', IDLE)).markup, /no reports/);
 });
 
 test('an empty graph with no teammates and no skills renders the picker and an empty note', async () => {
-  const empty = { ...ROUTES, graphSummary: () => ({ ...SUMMARY, teammate_names: [], skill_ids: [] }) };
+  const empty = replyingWith('graphSummary', { ...SUMMARY, teammate_names: [], skill_ids: [] });
   const { ctx, markup } = await shown('', empty);
   assert.equal(ctx.calls.length, 1);
   assert.match(markup, /The roster has no teammates\./);

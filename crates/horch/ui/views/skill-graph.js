@@ -70,16 +70,10 @@ const digestBadge = digest => `<span class="digest digest-${esc(digest)}">${esc(
 const severityBadge = severity => `<span class="severity severity-${esc(severity)}">${esc(severity)}</span>`;
 
 const option = name => `<option value="${esc(name)}"></option>`;
-const PICKERS = {
-  teammate: { label: 'Teammate', list: 'skill-graph-teammates', names: 'teammate_names', hint: 'Teammate name' },
-  skill: { label: 'Skill', list: 'skill-graph-skills', names: 'skill_ids', hint: 'Skill id' }
-};
-
-function picker(mode, summary, value) {
-  const spec = PICKERS[mode];
+function picker(spec, summary, value) {
   const input = `<input type="search" name="target" list="${spec.list}" value="${esc(value)}" autocomplete="off" placeholder="${spec.hint}">`;
   const list = `<datalist id="${spec.list}">${summary[spec.names].map(option).join('')}</datalist>`;
-  return `<form data-action="pick" data-mode="${mode}" class="graph-picker" role="search"><label>${spec.label}${input}</label><button type="submit">Open</button>${list}</form>`;
+  return `<form data-action="pick" data-mode="${spec.mode}" class="graph-picker" role="search"><label>${spec.label}${input}</label><button type="submit">Open</button>${list}</form>`;
 }
 
 const modeButton = current => ([id, label]) => `<button data-action="mode" data-mode="${id}" aria-pressed="${id === current}">${label}</button>`;
@@ -165,20 +159,20 @@ const teammateBody = (view, ctx) => [
   section('Findings', findingList(view.findings, gapFinding))
 ];
 
-const NOT_FOUND_TEXT = { teammate: name => `No teammate named ${name}. Pick a teammate from the list.`, skill: name => `No skill named ${name}. Pick a skill from the list.` };
-const EMPTY_TEXT = { teammate: 'The roster has no teammates.', skill: 'The catalog has no skills.' };
-const BODY_OF = { teammate: teammateBody, skill: skillBody };
+const PICKERS = {
+  teammate: { mode: 'teammate', noun: 'teammate', label: 'Teammate', list: 'skill-graph-teammates', names: 'teammate_names', hint: 'Teammate name', empty: 'The roster has no teammates.', body: teammateBody },
+  skill: { mode: 'skill', noun: 'skill', label: 'Skill', list: 'skill-graph-skills', names: 'skill_ids', hint: 'Skill id', empty: 'The catalog has no skills.', body: skillBody }
+};
 
-function namedBody(data, ctx) {
-  const mode = data.mode;
-  const detail = data.detail;
-  if (!detail) return section(PICKERS[mode].label, emptyState(EMPTY_TEXT[mode]));
-  if (detail.missing) return section(PICKERS[mode].label, emptyState(NOT_FOUND_TEXT[mode](detail.missing)));
-  return BODY_OF[mode](detail, ctx).join('');
-}
+const emptyBody = spec => section(spec.label, emptyState(spec.empty));
+const missingBody = (spec, detail) => section(spec.label, emptyState(`No ${spec.noun} named ${detail.missing}. Pick a ${spec.noun} from the list.`));
+const foundBody = (spec, detail, ctx) => spec.body(detail, ctx).join('');
+const bodyFor = detail => detail.missing ? missingBody : foundBody;
+const namedBody = (spec, detail, ctx) => detail ? bodyFor(detail)(spec, detail, ctx) : emptyBody(spec);
 
 const pickerValue = data => data.detail?.missing ?? data.detail?.name ?? data.detail?.id ?? '';
-const namedMode = (data, ctx) => `<div class="graph-toolbar">${picker(data.mode, data.summary, pickerValue(data))}</div>${namedBody(data, ctx)}`;
+const namedMode = (data, ctx) =>
+  `<div class="graph-toolbar">${picker(PICKERS[data.mode], data.summary, pickerValue(data))}</div>${namedBody(PICKERS[data.mode], data.detail, ctx)}`;
 
 const triggerItem = trigger =>
   `<li class="trigger${trigger.depth >= 1 ? ' deep' : ''}"><strong>${esc(trigger.phrase)}</strong> <span>${esc(trigger.when)}</span> <span class="meta">depth ${integer(trigger.depth)} · ${esc(sourceText(trigger.source))}</span></li>`;
@@ -205,15 +199,18 @@ function skillNeighbor(item, i, centerY) {
   return edgePath(`skill-edge edge-${item.edge.class}`, d) + edgeLabel(item.text, NEIGHBOR_X.right + NEIGHBOR_X.width + 10, y + 18, 'start') + node;
 }
 
+const drawColumn = (items, draw, centerY) => items.slice(0, NODE_CAP).map((item, i) => draw(item, i, centerY)).join('');
+const column = (items, draw, centerY, [noun, x]) => drawColumn(items, draw, centerY) + moreText(items.length - NODE_CAP, noun, x, NODE_CAP);
+const rowCount = (left, right) => Math.min(NODE_CAP, Math.max(left.length, right.length)) + 1;
+const centerSkill = (id, centerY) => `<g class="graph-node graph-center">${box(NEIGHBOR_X.center, centerY, NEIGHBOR_X.width, id)}</g>`;
+
 function neighborGraph(view) {
   const mates = view.teammates.toSorted(byStrength);
   const skills = neighborList(view);
-  const rows = Math.max(1, Math.min(NODE_CAP, Math.max(mates.length, skills.length)) + 1);
-  const centerY = Math.round(rowY(rows) / 2 - NODE_H / 2);
-  const left = mates.slice(0, NODE_CAP).map((row, i) => teammateNeighbor(row, i, centerY)).join('') + moreText(mates.length - NODE_CAP, 'teammates', NEIGHBOR_X.left, NODE_CAP);
-  const right = skills.slice(0, NODE_CAP).map((item, i) => skillNeighbor(item, i, centerY)).join('') + moreText(skills.length - NODE_CAP, 'skills', NEIGHBOR_X.right, NODE_CAP);
-  const center = `<g class="graph-node graph-center">${box(NEIGHBOR_X.center, centerY, NEIGHBOR_X.width, view.id)}</g>`;
-  return svg(`Teammates and skills around ${view.id}`, NEIGHBOR_X.right + NEIGHBOR_X.width + LABEL_ROOM, rowY(rows) + 8, left + right + center);
+  const height = rowY(rowCount(mates, skills));
+  const centerY = Math.round(height / 2 - NODE_H / 2);
+  const body = column(mates, teammateNeighbor, centerY, ['teammates', NEIGHBOR_X.left]) + column(skills, skillNeighbor, centerY, ['skills', NEIGHBOR_X.right]) + centerSkill(view.id, centerY);
+  return svg(`Teammates and skills around ${view.id}`, NEIGHBOR_X.right + NEIGHBOR_X.width + LABEL_ROOM, height + 8, body);
 }
 
 const FLOW = { column: 240, width: 200, top: 60, row: 64, height: 44 };
