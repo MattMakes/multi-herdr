@@ -665,7 +665,7 @@ class RolePipelineCase(PipelineCase):
             self.assertTrue(Path(brief["brief"]).is_file())
             self.role("analyst", [self.draft(cap, "pending")], "--unit", unit)
             self.must("scan", str(self.d / "drafts" / unit / "spec.json"))
-            self.role("sanitizer", [self.draft(cap, "approved")], "--unit", unit)
+            self.role("sanitizer", lambda: [self.draft(cap, "approved")], "--unit", unit)
         drafts = [str(self.d / "drafts" / self.unit(c) / "spec.json") for c in BUILD]
         self.must("scan", *drafts)
         self.must("handoff", *drafts)
