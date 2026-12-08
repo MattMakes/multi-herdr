@@ -1,0 +1,263 @@
+schema_version: 1
+skill: ue-animation-system
+source_digest: "sha256:a10bcc20801122f01513249ce6e564dd64aa2e59c9d682fa403866feba4834a5"
+kind: reference
+intent: >-
+  Reference for Unreal Engine 5.8 animation C++: UAnimInstance and
+  FAnimInstanceProxy thread-safe update, montage playback and end or
+  blend-out delegates, anim notifies and notify states, animation curves,
+  blend spaces, native anim state machine bindings, linked anim layers, root
+  motion modes and the 5.8 animation plugins, with a deprecated-API table.
+  Deep branches in references/anim-notify-reference.md cover 4 notify
+  patterns (surface trace, collision window, branching-point redirect,
+  named montage notifies) and linked-instance notify propagation. Deep
+  branches in references/locomotion-setup.md cover the locomotion
+  AnimInstance, 1D and 2D blend spaces, aim offsets, upper and lower body
+  split, modular layers and a pitfalls list.
+triggers:
+  - phrase: "UAnimInstance subclass or NativeUpdateAnimation"
+    when: "the task writes or debugs a C++ AnimInstance or its update functions"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Montage_Play and montage end delegates"
+    when: "the task plays a montage or reacts to OnMontageEnded or blend-out"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "UAnimNotify, UAnimNotifyState or branching point"
+    when: "the task writes a custom notify or controls notify timing"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "GetCurveValue, blend space or AnimGraph state machine"
+    when: "the task reads curves or drives blend spaces and state machines from C++"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "LinkAnimClassLayers or linked anim layers"
+    when: "the task swaps locomotion layers per mode"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "motion matching, motion warping or root motion"
+    when: "the task uses PoseSearch, MotionWarping or root motion extraction"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "animation worker thread reads the owning actor"
+    when: "an animation update crashes or races because it reads gameplay state off the game thread"
+    depth: 1
+    source: {file: SKILL.md, section: AnimInstance and Proxy}
+  - phrase: "montage delegate never fires"
+    when: "an end or blend-out delegate bound before Montage_Play does not fire"
+    depth: 1
+    source: {file: SKILL.md, section: Common Mistakes}
+  - phrase: "montage replication without GAS"
+    when: "a montage must play the same on server and clients without abilities"
+    depth: 1
+    source: {file: SKILL.md, section: Montages}
+  - phrase: "deprecated FSmartName or SetAnimClass"
+    when: "code uses an animation API that 5.8 deprecates"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - phrase: "section jump from a notify lands a frame late"
+    when: "Montage_JumpToSection runs from a queued notify"
+    depth: 2
+    source: {file: references/anim-notify-reference.md, section: "Timing: queued vs branching point"}
+  - phrase: "combo window that redirects a montage section"
+    when: "a notify must choose the next montage section at an exact time"
+    depth: 2
+    source: {file: references/anim-notify-reference.md, section: Pattern 3 — branching point notify that redirects a montage}
+  - phrase: "weapon hit window from a notify state"
+    when: "collision must be on only between NotifyBegin and NotifyEnd"
+    depth: 2
+    source: {file: references/anim-notify-reference.md, section: Pattern 2 — notify state as a collision window}
+  - phrase: "footstep notify with a surface trace"
+    when: "a point notify must trace the floor and play a sound by physical material"
+    depth: 2
+    source: {file: references/anim-notify-reference.md, section: Pattern 1 — point-in-time notify with a surface trace}
+  - phrase: "named montage notify handled by a component"
+    when: "a gameplay component reacts to a named notify without an AnimInstance subclass"
+    depth: 2
+    source: {file: references/anim-notify-reference.md, section: Pattern 4 — named montage notifies from outside the AnimInstance}
+  - phrase: "notifies missing from a linked anim layer"
+    when: "notifies fired in a linked instance do not reach the main instance or the reverse"
+    depth: 2
+    source: {file: references/anim-notify-reference.md, section: Notifies across linked instances}
+  - phrase: "aim offset over a base pose"
+    when: "the character must aim up and down or left and right over locomotion"
+    depth: 2
+    source: {file: references/locomotion-setup.md, section: Aim offset}
+  - phrase: "upper body and lower body animation split"
+    when: "a montage or aim pose must play on the upper body only"
+    depth: 2
+    source: {file: references/locomotion-setup.md, section: 4. AnimGraph layout and upper/lower body split}
+  - phrase: "per-mode locomotion layers with a blended swap"
+    when: "the character swaps climb, swim or weapon layer sets at runtime"
+    depth: 2
+    source: {file: references/locomotion-setup.md, section: 5. Modular locomotion with linked anim layers}
+  - phrase: "root motion setup checklist"
+    when: "the task enables root motion on a locomotion or montage character"
+    depth: 2
+    source: {file: references/locomotion-setup.md, section: 6. Root motion}
+  - phrase: "locomotion animation pitfalls"
+    when: "locomotion looks wrong, jitters or pops after a setup change"
+    depth: 2
+    source: {file: references/locomotion-setup.md, section: 7. Pitfalls}
+skill_links:
+  - type: depends_on
+    target: ue-cpp-foundations
+    reason: "delegate binding, UPROPERTY and UFUNCTION specifiers and TObjectPtr rules apply to every AnimInstance, notify and montage delegate here."
+  - type: composes_with
+    target: ue-character-movement
+    when: ["the task needs movement modes, RootMotionSource or networked root motion"]
+    reason: "this skill owns montage and pose root motion; ue-character-movement owns RootMotionSource, prediction and correction."
+  - type: composes_with
+    target: ue-gameplay-abilities
+    when: ["a montage is driven by a gameplay ability"]
+    reason: "ue-gameplay-abilities owns UAbilityTask_PlayMontageAndWait and GAS montage replication."
+  - type: composes_with
+    target: ue-actor-component-architecture
+    when: ["the task sets up USkeletalMeshComponent, attachment or tick order"]
+    reason: "component setup and tick ordering sit under the skeletal mesh that runs the AnimInstance."
+  - type: composes_with
+    target: ue-sequencer-cinematics
+    when: ["animation plays from a Level Sequence track"]
+    reason: "cinematic playback on skeletal meshes belongs to ue-sequencer-cinematics."
+  - type: composes_with
+    target: ue-niagara-effects
+    when: ["a notify spawns a Niagara system"]
+    reason: "the Niagara notifies and skeletal mesh data interfaces belong to ue-niagara-effects."
+  - type: composes_with
+    target: ue-networking-replication
+    when: ["a montage or notify result must replicate"]
+    reason: "the non-GAS montage rule says to replicate the montage choice, and replication rules sit in ue-networking-replication."
+  - type: similar_to
+    target: ue-mover
+    reason: "ue-mover is the alternative movement plugin whose modes and layered moves also feed animation."
+  - type: similar_to
+    target: ue-mass-entity
+    reason: "ue-mass-entity gives crowd animation through Mass representation instead of per-actor AnimInstances."
+topics:
+  - id: scope-and-context
+    title: "Scope, target engine and project context"
+    triggers: ["UE 5.8 animation", "ue-project-context.md", "Build.cs modules Engine AnimGraphRuntime"]
+    summary: "Targets UE 5.8; read .agents/ue-project-context.md if it exists, add Engine and AnimGraphRuntime to Build.cs, and ask only when two readings give different code."
+    source: {file: SKILL.md, section: Context}
+  - id: anim-instance-proxy
+    title: "AnimInstance and FAnimInstanceProxy"
+    triggers: ["NativeUpdateAnimation", "NativeThreadSafeUpdateAnimation", "FAnimInstanceProxy", "PreUpdate"]
+    summary: "Game thread runs NativeUpdateAnimation and may read gameplay state; the worker thread runs NativeThreadSafeUpdateAnimation and reads only cached or proxy values; proxy overrides are protected."
+    source: {file: SKILL.md, section: AnimInstance and Proxy}
+  - id: montages
+    title: "Montage playback and delegates"
+    triggers: ["Montage_Play", "Montage_SetEndDelegate", "OnMontageBlendingOut", "PlayAnimation vs SetAnimInstanceClass"]
+    summary: "Call Montage_Play first and check the return is above 0, then bind end and blend-out delegates; blend-out start makes Montage_IsPlaying false; do not mix single-node and Animation Blueprint modes."
+    source: {file: SKILL.md, section: Montages}
+  - id: anim-notifies
+    title: "Anim notifies and notify states"
+    triggers: ["UAnimNotify::Notify", "NotifyBegin NotifyTick NotifyEnd", "bIsNativeBranchingPoint", "OnPlayMontageNotifyBegin"]
+    summary: "Override Notify or NotifyBegin, NotifyTick and NotifyEnd, never Received_ events in C++; queued notifies fire after evaluation, so use a native branching point for section control."
+    source: {file: SKILL.md, section: Anim Notifies}
+  - id: animation-curves
+    title: "Animation curves and curve metadata"
+    triggers: ["GetCurveValue", "SetMorphTarget", "CurveMetaData"]
+    summary: "Curves are addressed by FName in 5.8; per-curve material and morph flags live in CurveMetaData on the skeleton."
+    source: {file: SKILL.md, section: Animation Curves}
+  - id: blend-spaces-state-machines
+    title: "Blend spaces and state machines"
+    triggers: ["UBlendSpace", "UAimOffsetBlendSpace", "AddNativeTransitionBinding", "FInterpolationParameter"]
+    summary: "Drive blend spaces from UPROPERTY members the AnimGraph reads; bind native transition rules and state entry callbacks from NativeInitializeAnimation by machine and state name."
+    source: {file: SKILL.md, section: Blend Spaces and State Machines}
+  - id: linked-anim-layers
+    title: "Linked anim graphs and layers"
+    triggers: ["LinkAnimClassLayers", "LinkAnimGraphByTag", "RequestSlotGroupInertialization", "PendingBlendInDuration"]
+    summary: "LinkAnimClassLayers(nullptr) restores default layers; notify flow across linked instances is a setting; blend the swap on the linked node or request slot inertialization."
+    source: {file: SKILL.md, section: Linked Anim Graphs and Layers}
+  - id: root-motion
+    title: "Root motion modes"
+    triggers: ["ERootMotionMode", "RootMotionFromMontagesOnly", "PushDisableRootMotion"]
+    summary: "Use RootMotionFromMontagesOnly for networked play; montage root motion and RootMotionSource are separate systems, and prediction belongs to ue-character-movement."
+    source: {file: SKILL.md, section: Root Motion}
+  - id: animation-plugins
+    title: "5.8 animation plugins"
+    triggers: ["PoseSearch motion matching", "MotionWarping", "IKRig", "ControlRig", "UAF"]
+    summary: "Table of 8 plugins with maturity (MotionWarping and OptimusCore Beta, UAF Experimental) and key types; add the plugin module to Build.cs when you use its types."
+    source: {file: SKILL.md, section: 5.8 Animation Plugins}
+  - id: deprecated-apis
+    title: "Deprecated APIs"
+    triggers: ["FSmartName", "SetAnimClass", "bNeedsUpdate", "FTrajectorySample"]
+    summary: "15 rows map each deprecated animation API to its 5.8 replacement, such as FName curve names, NeedsUpdate and FTransformTrajectorySample."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["animation review", "thread-safety review", "Super call missing"]
+    summary: "7 mistakes: owning-actor access on the worker thread, delegates bound before Montage_Play, C++ override of Received_Notify, section jumps from queued notifies, smart-name lookups, public proxy overrides and skipped base calls."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: notify-class-hierarchy
+    title: "Notify class hierarchy and virtuals"
+    triggers: ["UAnimNotify virtuals", "UAnimNotifyState virtuals", "FAnimNotifyEventReference"]
+    summary: "Lists the notify class hierarchy, the virtuals of UAnimNotify and UAnimNotifyState and the FAnimNotifyEvent fields."
+    source: {file: references/anim-notify-reference.md, section: Class Hierarchy}
+  - id: notify-timing
+    title: "Queued versus branching-point timing"
+    triggers: ["MontageTickType", "EMontageNotifyTickType", "queued notify"]
+    summary: "Queued notifies fire at the end of evaluation and cannot change sections; branching-point notifies fire as encountered and can."
+    source: {file: references/anim-notify-reference.md, section: "Timing: queued vs branching point"}
+  - id: builtin-notifies
+    title: "Built-in notifies"
+    triggers: ["built-in notify catalog", "Niagara notifies"]
+    summary: "Table of 7 engine notifies with key properties, including DisableRootMotion; the 2 Niagara notifies live in the NiagaraAnimNotifies module, see ue-niagara-effects."
+    source: {file: references/anim-notify-reference.md, section: Built-in notifies}
+  - id: notify-patterns
+    title: "4 custom notify patterns"
+    triggers: ["footstep notify", "weapon window notify state", "combo branching notify", "named montage notify"]
+    summary: "Complete code for a surface-trace point notify, a collision-window notify state, a branching-point section redirect and an external component bound to named montage notifies."
+    source: {file: references/anim-notify-reference.md, section: Pattern 1 — point-in-time notify with a surface trace}
+  - id: linked-instance-notifies
+    title: "Notifies across linked instances"
+    triggers: ["bReceiveNotifiesFromLinkedInstances", "bPropagateNotifiesToLinkedInstances"]
+    summary: "Explains the receive and propagate flags that move notifies between a main instance and linked layer instances."
+    source: {file: references/anim-notify-reference.md, section: Notifies across linked instances}
+  - id: locomotion-animinstance
+    title: "Locomotion AnimInstance"
+    triggers: ["locomotion AnimInstance", "Speed and Direction variables"]
+    summary: "Full header and source for a locomotion AnimInstance that computes speed, direction and air state."
+    source: {file: references/locomotion-setup.md, section: 1. The locomotion AnimInstance}
+  - id: locomotion-blend-spaces
+    title: "Blend spaces and aim offset setup"
+    triggers: ["1D ground locomotion", "2D directional locomotion", "aim offset"]
+    summary: "Setup steps for a 1D speed blend space, a 2D direction by speed blend space and an aim offset."
+    source: {file: references/locomotion-setup.md, section: 2. Blend spaces}
+  - id: locomotion-state-machine
+    title: "Locomotion state machine"
+    triggers: ["LocomotionSM", "Idle Move Crouch states", "native transition binding names"]
+    summary: "Layout of the LocomotionSM graph with Idle, Move and Crouch states and transitions; names passed to AddNativeTransitionBinding must match the graph exactly."
+    source: {file: references/locomotion-setup.md, section: 3. State machine}
+  - id: locomotion-split-and-layers
+    title: "Upper and lower body split and modular layers"
+    triggers: ["Layered blend per bone", "linked layer interface", "blended layer swap"]
+    summary: "AnimGraph layout with a layered blend per bone, and a modular locomotion setup with linked anim layers and a blended swap."
+    source: {file: references/locomotion-setup.md, section: 4. AnimGraph layout and upper/lower body split}
+  - id: locomotion-root-motion
+    title: "Locomotion root motion"
+    triggers: ["root motion locomotion", "RootMotionSource boundary"]
+    summary: "Root motion setup for locomotion; RootMotionSource and networked correction belong to ue-character-movement."
+    source: {file: references/locomotion-setup.md, section: 6. Root motion}
+  - id: locomotion-pitfalls
+    title: "Locomotion pitfalls"
+    triggers: ["locomotion bug", "animation pop"]
+    summary: "6 pitfalls with fixes: direction noise near zero speed, blend space snapping, aim offset fighting the state machine, crouch pops, ignored upper body slot and a native transition binding that never fires."
+    source: {file: references/locomotion-setup.md, section: 7. Pitfalls}
+findings:
+  - code: unannounced_branch
+    severity: medium
+    detail: "The description omits the deep branches: 4 notify patterns, linked-instance notify propagation, aim offsets, the upper and lower body split and modular layer swaps in the 2 reference files."
+    target: references/anim-notify-reference.md
+  - code: other
+    severity: low
+    detail: "The Related Skills list names ue-audio-system with a description that has no animation reason and no end punctuation. Nothing in the body text links to it or to ue-mover."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "SKILL.md says non-GAS montage replication is the caller's job, but it points to no skill. ue-networking-replication is not in Related Skills."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "SKILL.md and locomotion-setup.md both cover root motion and linked layers. SKILL.md holds the API, and the reference holds the setup, but neither names the other as the owner of the overlap."
+    target: references/locomotion-setup.md
