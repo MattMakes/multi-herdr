@@ -5,7 +5,7 @@ import json
 import posixpath
 import re
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import NamedTuple
 
 from ..task import TaskError
@@ -48,6 +48,7 @@ class Source:
     name: str
     clamped: bool
     has_content: bool
+    content: str | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -224,7 +225,7 @@ def _fields(doc: dict) -> tuple[str, str]:
 
 def _source(root: str, name: str | None, content: str | None) -> Source:
     resolved, clamped = resolve_source(root, name or "")
-    return Source(resolved, clamped, content is not None)
+    return Source(resolved, clamped, content is not None, content)
 
 
 def _check_names(root: str, names: list) -> None:

@@ -4,14 +4,16 @@ import base64
 import hashlib
 import json
 import os
+import threading
 import time
 import tracemalloc
+import urllib.parse
 import zlib
 from pathlib import Path
 from unittest.mock import patch
 
 from base import RecreateTestCase, write_files
-from intakelib.recreate import authority, cdp, sourcemap, state, web_observe
+from intakelib.recreate import acquire_app, app_scan, authority, cdp, sourcemap, state, web_observe
 from test_cdp_client import ALLOWED, MockCdp, wait_for
 
 EMOJI = "\U0001F600"
@@ -85,15 +87,24 @@ class WebMock:
         self.map_request = True
         self.bodies = {"R1": HOME_HTML, "R3": VENDOR_JS + "//# sourceMappingURL=app.js.map\n", "R4": APP_MAP}
         self.script = VENDOR_JS + "//# sourceMappingURL=app.js.map\n"
+        self.events_on: dict[str, list[tuple[str, dict]]] = {}
+        self.error_text: dict[str, str] = {}
+        self.times: list[tuple[str, float]] = []
+        self.local = {"theme": "dark", "auth_token": "tok-value-123456"}
+        self.seed: tuple[dict, list] | None = None
 
     def commands(self, method: str) -> list[dict]:
         return self.server.find(method)
 
     def handle(self, peer, msg: dict) -> None:
         method = msg["method"]
+        self.times.append((method, time.monotonic()))
+        for event, params in self.events_on.pop(method, []):
+            peer.event(event, params, msg.get("sessionId"))
         handler = getattr(self, "on_" + method.replace(".", "_"), None)
         if method in self.failing:
-            peer.text({"id": msg["id"], "error": {"code": -32000, "message": f"{method} failed"}})
+            text = self.error_text.get(method, f"{method} failed")
+            peer.text({"id": msg["id"], "error": {"code": -32000, "message": text}})
         elif handler is None:
             peer.reply(msg, self.target(msg) or {})
         else:
@@ -144,7 +155,7 @@ class WebMock:
         if expression == "location.href":
             return self.location
         if "Object.entries(localStorage)" in expression:
-            return {"local": [["theme", "dark"], ["auth_token", "tok-value-123456"]], "session": []}
+            return {"local": [list(item) for item in self.local.items()], "session": []}
         if expression.endswith("!==null"):
             return json.loads(expression[len("document.querySelector("):-len(")!==null")]) in self.texts
         args = json.loads("[" + expression[expression.rindex(")(") + 2:-1] + "]") if ")(" in expression else [None]
@@ -162,7 +173,22 @@ class WebMock:
             return self.texts.get(selector)
         return None
 
+    def on_Page_addScriptToEvaluateOnNewDocument(self, peer, msg: dict) -> None:
+        source = msg["params"]["source"]
+        self.seed = tuple(json.loads("[" + source[source.rindex("})(") + 3:-1] + "]"))
+        peer.reply(msg, {"identifier": "1"})
+
+    def origin(self) -> str:
+        parts = urllib.parse.urlsplit(self.location)
+        return f"{parts.scheme}://{parts.netloc}"
+
+    def apply_seed(self) -> None:
+        if self.seed and self.origin() in self.seed[1]:
+            for key, value in self.seed[0].get("local", {}).items():
+                self.local.setdefault(key, value)
+
     def on_Page_navigate(self, peer, msg: dict) -> None:
+        self.apply_seed()
         s = msg.get("sessionId")
         for method, params in self.navigation_events(msg["params"]["url"]):
             peer.event(method, params, s)
@@ -424,19 +450,56 @@ class BundleImportTest(WebCase):
             "a.js": "var a;\n//# sourceMappingURL=a.js.map\n", "a.js.map": APP_MAP,
             "b.js": "var b;\n//# sourceMappingURL=b.js.map\n", "b.js.map": APP_MAP,
         })
+        reads = self.count_reads()
         with patch.object(web_observe, "MAP_BUDGET", len(APP_MAP) + 1):
             capture = web_observe.import_bundle(self.out(), str(root))
         states = {s["url"]: s["source_map"]["status"] for s in capture["scripts"]}
         self.assertEqual(states, {"a.js": "decoded", "b.js": "unavailable"})
         self.assertEqual(capture["omitted"], {"map_budget": 1})
         self.assertEqual(capture["dropped"], 1)
+        self.assertEqual([read for read in reads if read[0].endswith(".map")], [("a.js.map", len(APP_MAP)), ("b.js.map", 2)])
+
+    def count_reads(self) -> list[tuple[str, int]]:
+        reads: list[tuple[str, int]] = []
+        original = web_observe.Bundle.read
+
+        def read(bundle, rel, limit):
+            data = original(bundle, rel, limit)
+            reads.append((rel, len(data or b"")))
+            return data
+
+        patcher = patch.object(web_observe.Bundle, "read", read)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return reads
+
+    def test_the_map_budget_is_checked_before_each_read(self):
+        files = {"a.js": "var a;\n"}
+        for name in ("m1", "m2", "m3"):
+            files[f"{name}.js"] = f"var {name};\n//# sourceMappingURL={name}.js.map\n"
+            files[f"{name}.js.map"] = "abcd"
+        root = write_files(self.tmp / "tiny-maps", files)
+        reads = self.count_reads()
+        with patch.object(web_observe, "MAP_BUDGET", 4):
+            capture = web_observe.import_bundle(self.out(), str(root))
+        map_reads = [(rel, size) for rel, size in reads if rel.endswith(".map")]
+        self.assertEqual(map_reads, [("m1.js.map", 4)])
+        self.assertEqual(capture["omitted"], {"map_budget": 2})
 
     def test_the_file_walk_stops_at_the_count_limit(self):
         root = write_files(self.tmp / "many", {f"f{i}.js": "" for i in range(10)})
-        with patch.object(web_observe, "BUNDLE_FILES", 3):
+        checked: list[str] = []
+        original = web_observe._regular
+
+        def regular(name, dir_fd):
+            checked.append(name)
+            return original(name, dir_fd)
+
+        with patch.object(web_observe, "BUNDLE_FILES", 3), patch.object(web_observe, "_regular", regular):
             with self.assertRaises(web_observe.WebError) as caught:
                 web_observe.import_bundle(self.out(), str(root))
         self.assertEqual(caught.exception.code, "input_too_large")
+        self.assertEqual(len(checked), 4)
 
     def test_a_path_replaced_after_the_walk_is_not_followed(self):
         outside = write_files(self.tmp / "outside", {"x.js": "var leaked = 1;\n", "d/y.js": "var leaked2;\n"})
@@ -475,12 +538,102 @@ class BundleImportTest(WebCase):
         self.assertIn("zebraQuokkaHandler", prints["identifiers"])
         self.assertIn("s0", prints["shingles"])
         self.assertGreater(len(prints["shingles"]), 1)
-        self.assertEqual(prints["paths"], ["src/main.js", "src/util.js"])
+        self.assertEqual(prints["paths"], ["dist/app.js", "src/main.js", "src/util.js"])
 
     def test_a_task_without_fingerprints_gets_a_recorded_file(self):
         root = write_files(self.tmp / "fresh", {"a.js": "var zebraQuokkaHandler = 1;\n"})
         web_observe.import_bundle(self.out(), str(root))
         self.assertIn("zebraQuokkaHandler", self.prints()["identifiers"])
+
+    def record_prints(self, **coverage) -> None:
+        doc = acquire_app.Fingerprints().as_json()
+        doc["coverage"].update(coverage)
+        authority.record(self.t, self.c / "fingerprints.json", doc)
+
+    def test_parallel_captures_keep_every_fingerprint(self):
+        self.record_prints()
+        roots = [write_files(self.tmp / f"par{i}", {"a.js": f"var {name} = 1;\n"})
+                 for i, name in enumerate(("zebraQuokkaHandler", "walrusPelicanFactory"))]
+        barrier = threading.Barrier(2, timeout=1.0)
+        original = web_observe._trusted_prints
+        errors: list[BaseException] = []
+
+        def slow(t, path):
+            doc = original(t, path)
+            try:
+                barrier.wait()
+            except threading.BrokenBarrierError:
+                pass
+            return doc
+
+        def run(root):
+            try:
+                web_observe.import_bundle(self.out(), str(root))
+            except BaseException as e:
+                errors.append(e)
+
+        with patch.object(web_observe, "_trusted_prints", slow):
+            threads = [threading.Thread(target=run, args=(root,)) for root in roots]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(10)
+        self.assertEqual(errors, [])
+        identifiers = self.prints()["identifiers"]
+        self.assertIn("zebraQuokkaHandler", identifiers)
+        self.assertIn("walrusPelicanFactory", identifiers)
+
+    def test_a_capture_with_a_skipped_script_leaves_the_coverage_incomplete(self):
+        self.record_prints()
+        root = write_files(self.tmp / "skip", {"a.js": "var a;\n", "b.js": "var bigger = 2;\n"})
+        with patch.object(web_observe, "SCRIPT_LIMIT", 8):
+            web_observe.import_bundle(self.out(), str(root))
+        prints = self.prints()
+        self.assertFalse(prints["coverage"]["complete"])
+        self.assertEqual(prints["coverage"]["omitted"], [{"path": "b.js", "reason": "script_too_large"}])
+        self.assertIsNotNone(app_scan.coverage_problem(prints))
+
+    def test_a_complete_capture_keeps_complete_coverage(self):
+        self.record_prints()
+        web_observe.import_bundle(self.out(), str(write_files(self.tmp / "ok", {"a.js": "var a;\n"})))
+        prints = self.prints()
+        self.assertTrue(prints["coverage"]["complete"])
+        self.assertIsNone(app_scan.coverage_problem(prints))
+
+    def test_truncated_fingerprints_and_a_broken_map_leave_the_coverage_incomplete(self):
+        cases = {"truncated": ({"a.js": "var zebraOne = 1; var zebraTwo = 2;\n"}, "MAX_IDENTIFIERS", 1),
+                 "broken map": ({"broken.js": BROKEN_JS}, None, None)}
+        for label, (files, limit, value) in cases.items():
+            with self.subTest(label):
+                self.record_prints()
+                root = write_files(self.tmp / label.replace(" ", "-"), files)
+                if limit:
+                    with patch.object(acquire_app, limit, value):
+                        web_observe.import_bundle(self.out(), str(root))
+                else:
+                    web_observe.import_bundle(self.out(), str(root))
+                self.assertFalse(self.prints()["coverage"]["complete"])
+
+    def test_map_source_content_and_bundle_paths_are_fingerprinted(self):
+        self.record_prints()
+        source_map = json.dumps({"version": 3, "sources": ["src/main.js"], "names": [], "mappings": "AAAA",
+                                 "sourcesContent": ["var walrusOnlyInSourceContent = 1;\n"]})
+        root = write_files(self.tmp / "content", {"dist/app.js": "var a;\n//# sourceMappingURL=app.js.map\n",
+                                                  "dist/app.js.map": source_map})
+        web_observe.import_bundle(self.out(), str(root))
+        prints = self.prints()
+        self.assertIn("walrusOnlyInSourceContent", prints["identifiers"])
+        self.assertIn("dist/app.js", prints["paths"])
+        self.assertIn("src/main.js", prints["paths"])
+        self.assertTrue(prints["coverage"]["complete"])
+
+    def test_a_capture_is_published_only_after_the_fingerprint_commit(self):
+        authority.record(self.t, self.c / "fingerprints.json", {"identifiers": [], "shingles": []})
+        (self.c / "fingerprints.json").write_text('{"identifiers": [], "shingles": [], "x": 1}')
+        root = write_files(self.tmp / "order", {"a.js": "var a;\n"})
+        with self.assertRaises(web_observe.WebError):
+            web_observe.import_bundle(self.out(), str(root))
+        self.assertEqual(list((self.c / "runs").glob("*/capture.json")), [])
 
     def test_a_changed_fingerprint_file_is_refused(self):
         authority.record(self.t, self.c / "fingerprints.json", {"identifiers": [], "shingles": []})
@@ -582,6 +735,62 @@ class HarImportTest(WebCase):
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn("input_invalid", r.stderr)
         self.assertNotIn("Traceback", r.stderr)
+
+    def import_entries(self, entries: list[dict]) -> dict:
+        path = self.tmp / "entries.har"
+        path.write_text(json.dumps({"log": {"entries": entries}}))
+        r = self.web("har", "--task", str(self.c), "--har", str(path), "--allow-origin", ALLOWED)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return self.capture_of(json.loads(r.stdout))
+
+    @staticmethod
+    def exchange(url: str, method: str = "GET", status: int = 200, redirect: str = "", content: dict | None = None):
+        return {"request": {"method": method, "url": url, "headers": []},
+                "response": {"status": status, "headers": [], "redirectURL": redirect,
+                             "content": content if content is not None else {"mimeType": "text/plain", "text": "ok"}}}
+
+    def test_a_redirect_joins_only_a_request_with_the_method_it_implies(self):
+        capture = self.import_entries([
+            self.exchange(ALLOWED + "/form", "POST", 303, "/result"),
+            self.exchange(ALLOWED + "/result", "DELETE"),
+            self.exchange(ALLOWED + "/result", "GET"),
+        ])
+        rows = {tx["method"]: tx for tx in capture["http"]}
+        self.assertEqual(sorted(rows), ["DELETE", "GET"])
+        self.assertEqual(rows["DELETE"]["redirects"], [])
+        self.assertEqual(rows["GET"]["redirects"], [{"url": ALLOWED + "/form", "status": 303, "method": "POST"}])
+
+    def test_a_redirect_without_a_follower_is_kept_and_reported(self):
+        capture = self.import_entries([self.exchange(ALLOWED + "/a", "GET", 302, "/b")])
+        [tx] = capture["http"]
+        self.assertEqual((tx["url"], tx["status"]), (ALLOWED + "/a", 302))
+        self.assertIn({"kind": "redirect", "value": ALLOWED + "/b", "reason": web_observe.REDIRECT_REASON},
+                      capture["coverage_unknowns"])
+
+    def test_a_body_the_export_left_out_is_not_an_empty_success(self):
+        capture = self.import_entries([
+            self.exchange(ALLOWED + "/data", content={"mimeType": "application/json", "size": 50}),
+            self.exchange(ALLOWED + "/empty", status=204, content={"mimeType": "", "size": 0}),
+            self.exchange(ALLOWED + "/bad", content={"mimeType": "text/plain", "size": 3, "text": "%%%",
+                                                     "encoding": "base64"}),
+        ])
+        rows = {tx["url"]: tx["failure"] for tx in capture["http"]}
+        self.assertEqual(rows, {ALLOWED + "/data": {"stage": "body", "code": "body_missing"},
+                                ALLOWED + "/empty": None,
+                                ALLOWED + "/bad": {"stage": "body", "code": "body_invalid"}})
+
+    def test_malformed_link_redirect_and_map_urls_keep_the_rest_of_the_import(self):
+        page = '<a href="http://[bad/x">bad</a><a href="/settings">ok</a>'
+        script = "var a;\n//# sourceMappingURL=http://[bad/a.js.map\n"
+        capture = self.import_entries([
+            self.exchange(ALLOWED + "/home", content={"mimeType": "text/html", "text": page}),
+            self.exchange(ALLOWED + "/go", "GET", 302, "http://[bad/next"),
+            self.exchange(ALLOWED + "/a.js", content={"mimeType": "application/javascript", "text": script}),
+        ])
+        self.assertIn(ALLOWED + "/settings", capture["routes"]["discovered"])
+        self.assertIn((ALLOWED + "/go", 302), [(tx["url"], tx["status"]) for tx in capture["http"]])
+        [record] = capture["scripts"]
+        self.assertEqual((record["source_map"]["status"], record["source_map"]["error"]), ("error", "url_invalid"))
 
     def test_a_file_without_entries_is_refused(self):
         bad = self.tmp / "bad.har"
@@ -698,6 +907,11 @@ class LiveCaptureTest(WebCase):
             result = web_observe.observe_live(plan)
         self.assertEqual(result.capture["omitted"], {"anonymous_script": 1, "script_too_large": 1})
         self.assertEqual((result.capture["dropped"], result.capture["lost"]), (2, 0))
+        coverage = json.loads(authority.check(self.t, self.c / "fingerprints.json"))["coverage"]
+        self.assertFalse(coverage["complete"])
+        self.assertEqual(sorted((o["path"], o["reason"]) for o in coverage["omitted"]), [
+            (ALLOWED + "/static/app.js", "script_too_large"),
+            (f"runs/{result.capture['capture_id']}/capture.json", "anonymous_script")])
 
     def test_a_declared_secret_across_a_text_cut_is_redacted(self):
         mock = WebMock(self)
@@ -723,7 +937,7 @@ class LiveCaptureTest(WebCase):
         self.assertGreater(capture["omitted"]["capture_budget"], 0)
         self.assertLess(len(capture["console"]), 40)
         [command] = mock.commands("DOM.getDocument")
-        self.assertEqual(command["params"]["depth"], web_observe.DOM_DEPTH)
+        self.assertTrue(0 < command["params"]["depth"] <= 64)
 
     def test_a_dom_node_with_unread_children_marks_the_snapshot_truncated(self):
         mock = WebMock(self)
@@ -856,16 +1070,132 @@ class LiveCaptureTest(WebCase):
         self.assertEqual(stored, mock.shot)
         self.assertEqual(hashlib.sha256(stored).hexdigest(), shot["sha256"])
 
-    def test_a_tall_or_invalid_png_is_not_stored(self):
+    def test_a_tall_or_invalid_png_is_not_stored_and_fails_the_run(self):
         for data, code in ((png(1024, 20000), "screenshot_too_tall"), (b"\xff\xd8\xff\xe0 jpeg", "screenshot_invalid")):
             with self.subTest(code=code):
                 mock = WebMock(self)
                 mock.shot = data
                 r = self.capture(mock)
-                self.assertEqual(r.returncode, 0, r.stderr)
-                [shot] = self.capture_of(json.loads(r.stdout))["screenshots"]
+                self.assertEqual(r.returncode, 1, r.stderr)
+                capture = self.capture_of(json.loads(r.stdout))
+                [shot] = capture["screenshots"]
                 self.assertEqual((shot["path"], shot["error"]), (None, code))
+                self.assertEqual(capture["failures"], [{"what": "final_screenshot", "code": code}])
+                self.assertEqual(len(capture["scripts"]), 1)
         self.assertEqual([p for p in self.c.rglob("*.png")], [])
+
+    def test_an_exchange_still_open_at_cutoff_is_marked_unfinished(self):
+        mock = WebMock(self)
+        mock.extra = [
+            ("Network.requestWillBeSent", {"requestId": "R10", "request": {"url": ALLOWED + "/api/slow"}}),
+            ("Network.responseReceived", {"requestId": "R10", "response": {"status": 200, "mimeType": "text/plain"}}),
+            ("Network.requestWillBeSent", {"requestId": "R11", "request": {"url": ALLOWED + "/api/hang"}}),
+        ]
+        capture = self.live_capture(mock)
+        rows = {tx["url"]: tx["failure"] for tx in capture["http"]}
+        self.assertEqual(rows[ALLOWED + "/api/slow"], {"stage": "loading", "code": "unfinished"})
+        self.assertEqual(rows[ALLOWED + "/api/hang"], {"stage": "loading", "code": "unfinished"})
+        self.assertIsNone(rows[ALLOWED + "/home"])
+
+    def test_a_page_load_refused_during_the_final_collection_fails_the_run(self):
+        mock = WebMock(self)
+        mock.shot_events = [("Fetch.requestPaused", {"requestId": "P2", "request": {"url": "http://evil.test/late"},
+                                                     "resourceType": "Document", "frameId": "F1"})]
+        r = self.capture(mock)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        capture = self.capture_of(json.loads(r.stdout))
+        self.assertIn({"what": "origin", "code": "origin_refused"}, capture["failures"])
+        self.assertTrue(wait_for(lambda: mock.commands("Fetch.failRequest")))
+        self.assertEqual([c["params"]["requestId"] for c in mock.commands("Fetch.failRequest")], ["P2"])
+
+    def test_a_reload_of_the_same_url_during_the_snapshot_fails_the_step(self):
+        mock = WebMock(self)
+        mock.events_on["Network.getCookies"] = [
+            ("Page.frameNavigated", {"frame": {"id": "F1", "url": ALLOWED + "/home", "loaderId": "L2"}})]
+        r = self.capture(mock)
+        self.assertEqual(r.returncode, 1, r.stderr)
+
+    def test_a_malformed_link_in_the_dom_keeps_the_snapshot(self):
+        mock = WebMock(self)
+        mock.page = {"nodeType": 9, "nodeName": "#document", "children": [
+            element("a", {"href": "http://[bad/x"}), element("a", {"href": "/settings"})]}
+        capture = self.live_capture(mock)
+        self.assertEqual(len(capture["dom"]), 1)
+        self.assertIn(ALLOWED + "/settings", capture["routes"]["discovered"])
+
+    def test_response_headers_count_against_the_capture_budget(self):
+        mock = WebMock(self)
+        for i in range(30):
+            rid = f"H{i}"
+            mock.extra += [
+                ("Network.requestWillBeSent", {"requestId": rid, "request": {"url": ALLOWED + f"/h{i}"}}),
+                ("Network.responseReceived", {"requestId": rid, "response": {
+                    "status": 200, "mimeType": "text/plain", "headers": {"X-Pad": "p" * 2000}}}),
+                ("Network.loadingFinished", {"requestId": rid}),
+            ]
+        plan = web_observe.LivePlan(web_observe.Output(self.t, []), mock.server.ws_url, cdp.Allowlist([ALLOWED]),
+                                    [ALLOWED], [{"action": "navigate", "url": ALLOWED + "/"}], None, 5.0)
+        with patch.object(web_observe, "CAPTURE_BUDGET", 30000):
+            capture = web_observe.observe_live(plan).capture
+        self.assertLess(len(json.dumps(capture["http"])), 30000)
+        self.assertGreater(capture["omitted"]["capture_budget"], 0)
+        padded = [tx for tx in capture["http"] if tx["url"].startswith(ALLOWED + "/h")]
+        for tx in padded:
+            if not tx["response_headers"]:
+                self.assertEqual(tx["failure"], {"stage": "body", "code": "capture_budget"})
+
+    def test_a_capture_over_the_artifact_limit_is_not_written(self):
+        mock = WebMock(self)
+        plan = web_observe.LivePlan(web_observe.Output(self.t, []), mock.server.ws_url, cdp.Allowlist([ALLOWED]),
+                                    [ALLOWED], [{"action": "navigate", "url": ALLOWED + "/"}], None, 5.0)
+        with patch.object(web_observe, "ARTIFACT_LIMIT", 1000):
+            with self.assertRaises(web_observe.WebError) as caught:
+                web_observe.observe_live(plan)
+        self.assertEqual(caught.exception.code, "capture_too_large")
+        self.assertEqual(list((self.c / "runs").glob("*/capture.json")), [])
+
+    def test_a_loading_error_is_redacted_before_it_is_cut(self):
+        mock = WebMock(self)
+        mock.extra = [
+            ("Network.requestWillBeSent", {"requestId": "R12", "request": {"url": ALLOWED + "/api/x"}}),
+            ("Network.loadingFailed", {"requestId": "R12", "errorText": "e" * 190 + SECRET}),
+        ]
+        capture = self.live_capture(mock)
+        text = (self.c / "runs" / capture["capture_id"] / "capture.json").read_text()
+        self.assertNotIn(SECRET[:5], text)
+
+    def test_the_observed_tab_keeps_no_second_request_history(self):
+        mock = WebMock(self)
+        tabs = []
+        original = web_observe.open_observed
+
+        def opened(*args):
+            tab = original(*args)
+            tabs.append(tab)
+            return tab
+
+        plan = web_observe.LivePlan(web_observe.Output(self.t, []), mock.server.ws_url, cdp.Allowlist([ALLOWED]),
+                                    [ALLOWED], [{"action": "navigate", "url": ALLOWED + "/"}], None, 5.0)
+        with patch.object(web_observe, "open_observed", opened):
+            capture = web_observe.observe_live(plan).capture
+        self.assertTrue(capture["http"])
+        self.assertEqual(tabs[0]._record.requests, [])
+
+    def test_an_expanded_ipv6_origin_seeds_the_page(self):
+        origin = "http://[::1]:8080"
+        authority.record(self.t, self.c / "task.json", {**self.manifest, "web": {"origin": origin,
+                                                                                 "allowed_origins": [origin]}})
+        mock = WebMock(self)
+        mock.location = origin + "/home"
+        seed = self.tmp / "seed6.json"
+        seed.write_text(json.dumps({"local": {"lang": "fr"}}))
+        expanded = "http://[0:0:0:0:0:0:0:1]:8080"
+        r = self.web("capture", "--task", str(self.c), "--endpoint", mock.server.ws_url, "--allow-origin", expanded,
+                     "--url", expanded + "/", "--storage-seed", str(seed))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        snapshot = self.capture_of(json.loads(r.stdout))["storage"]["snapshots"][0]
+        self.assertIn({"name": "lang", "value": "fr"}, snapshot["local"])
+        self.assertEqual(web_observe.origin_of(expanded), origin)
 
     def test_a_url_outside_the_allowlist_is_refused_before_chrome(self):
         mock = WebMock(self)
@@ -933,7 +1263,8 @@ class ScenarioTest(WebCase):
 
     def test_a_scenario_that_passes_exits_0(self):
         mock = WebMock(self)
-        r = self.run_scenario(mock, {"name": "ok", "storage_seed": {"session": {"k": "v"}}, "steps": [
+        r = self.run_scenario(mock, {"name": "ok", "storage_seed": {"local": {"lang": "fr"}, "session": {"k": "v"}},
+                                     "steps": [
             {"action": "navigate", "url": ALLOWED + "/"},
             {"action": "wait", "selector": "#greeting", "timeout_ms": 1000},
             {"action": "wait", "ms": 1},
@@ -943,6 +1274,49 @@ class ScenarioTest(WebCase):
         record, capture = self.result(r)
         self.assertEqual(record["status"], "passed")
         self.assertEqual(capture["storage"]["seeded"]["session"], [{"name": "k", "value": "v"}])
+        self.assertIn({"name": "lang", "value": "fr"}, capture["storage"]["snapshots"][0]["local"])
+
+    def test_an_invalid_step_screenshot_fails_the_step_and_keeps_the_other_evidence(self):
+        mock = WebMock(self)
+        mock.shot = b"not a png"
+        r = self.run_scenario(mock, {"name": "shot", "steps": [
+            {"action": "navigate", "url": ALLOWED + "/", "screenshot": True},
+            {"action": "click", "selector": "#ok"},
+        ]})
+        self.assertEqual(r.returncode, 1, r.stderr)
+        record, capture = self.result(r)
+        step = record["steps"][0]
+        self.assertEqual((step["status"], step["error"]["code"]), ("failed", "evidence_missing"))
+        self.assertEqual(step["evidence"]["failures"], [{"what": "screenshot", "code": "screenshot_invalid"}])
+        self.assertIsNotNone(step["evidence"]["dom"])
+        self.assertIsNotNone(step["evidence"]["storage"])
+        shot = next(s for s in capture["screenshots"] if s["seq"] == step["evidence"]["screenshot"])
+        self.assertEqual(shot["error"], "screenshot_invalid")
+        self.assertEqual(record["steps"][1]["status"], "passed")
+
+    def test_a_page_load_refused_during_the_last_step_evidence_fails_the_scenario(self):
+        mock = WebMock(self)
+        mock.events_on["Network.getCookies"] = [("Fetch.requestPaused", {
+            "requestId": "P3", "request": {"url": "http://evil.test/late"}, "resourceType": "Document",
+            "frameId": "F1"})]
+        r = self.run_scenario(mock, {"name": "late", "steps": [{"action": "navigate", "url": ALLOWED + "/"}]})
+        self.assertEqual(r.returncode, 1, r.stderr)
+        record, capture = self.result(r)
+        self.assertEqual(record["status"], "failed")
+        self.assertIn({"what": "origin", "code": "origin_refused"}, capture["failures"])
+
+    def test_a_browser_error_text_is_not_kept_in_the_step_message(self):
+        mock = WebMock(self)
+        mock.failing = {"Runtime.evaluate"}
+        mock.error_text = {"Runtime.evaluate": "z" * 180 + SECRET}
+        path = self.tmp / "scenario.json"
+        path.write_text(json.dumps({"name": "err", "steps": [{"action": "navigate", "url": ALLOWED + "/"}]}))
+        r = self.web("scenario", "--task", str(self.c), "--endpoint", mock.server.ws_url, "--allow-origin", ALLOWED,
+                     "--scenario", str(path), "--secrets-file", self.secrets_file())
+        self.assertEqual(r.returncode, 1, r.stderr)
+        record, _ = self.result(r)
+        self.assertEqual(record["steps"][0]["error"]["code"], "remote")
+        self.assertNotIn(SECRET[:5], (self.c / json.loads(r.stdout)["scenario"]).read_text())
 
     def test_invalid_scenarios_are_refused_before_chrome(self):
         cases = {
@@ -1041,10 +1415,12 @@ class ScenarioTest(WebCase):
 
     def test_a_fixed_wait_takes_its_time(self):
         mock = WebMock(self)
-        started = time.monotonic()
         r = self.run_scenario(mock, {"name": "pause", "steps": [{"action": "wait", "ms": 400}]})
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertGreaterEqual(time.monotonic() - started, 0.4)
+        methods = [method for method, _ in mock.times]
+        after = methods.index("Runtime.evaluate")
+        self.assertEqual(methods[after - 1], "Debugger.enable")
+        self.assertGreaterEqual(mock.times[after][1] - mock.times[after - 1][1], 0.4)
 
     def test_contradictory_records_are_refused_at_the_write(self):
         step = {"index": 0, "action": "click", "target": "#a", "status": "passed",
@@ -1055,12 +1431,12 @@ class ScenarioTest(WebCase):
                   "redaction": {"redacted": True, "count": 0, "kinds": {}}}
         with self.assertRaises(state.SchemaFailure):
             web_observe.write_artifact(self.c, "bad.json", record, "scenario")
-        for status, error, evidence in (("cancelled", None, {}), ("failed", None, None)):
+        for status, evidence in (("cancelled", web_observe._empty_evidence()), ("failed", None)):
             with self.subTest(status=status):
+                bad = {**record, "steps": [{**step, "status": status, "error": None, "evidence": evidence}]}
+                self.assertEqual(self.schema_errors(bad, "scenario"), [])
                 with self.assertRaises(state.SchemaFailure):
-                    web_observe.write_artifact(self.c, "bad.json", {**record, "steps": [
-                        {**step, "status": status, "error": error, "evidence": evidence and web_observe._empty_evidence()}]},
-                        "scenario")
+                    web_observe.write_artifact(self.c, "bad.json", bad, "scenario")
         shot = {"seq": 1, "step": None, "path": None, "sha256": None, "width": None, "height": None, "error": None}
         with self.assertRaises(state.SchemaFailure):
             web_observe.write_artifact(self.c, "bad.json", {**self.minimal_capture(), "screenshots": [shot]},

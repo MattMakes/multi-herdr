@@ -28,7 +28,7 @@
         "required": ["kind", "value", "reason"],
         "additionalProperties": false,
         "properties": {
-          "kind": {"enum": ["route", "entry", "source_map"]},
+          "kind": {"enum": ["route", "entry", "source_map", "redirect"]},
           "value": {"type": "string", "minLength": 1},
           "reason": {"type": "string", "minLength": 1}
         }
