@@ -22,6 +22,8 @@ permission_mode: auto
 inherit_plugins: false
 mcp_servers: {}
 skills: [skill-intake]
+skill_links:
+  skill-intake: {class: gating, when: [always], note: "the persona body sends the reviewer to roles/reviewer.md of this skill"}
 # Side: clean, fresh: reads the handoff and the new skill only, writes the review.
 tools: [Read, Grep, Glob, Write, Edit, Bash]
 # The 4 common denies, then this role's path rules (spec section 6.4).
