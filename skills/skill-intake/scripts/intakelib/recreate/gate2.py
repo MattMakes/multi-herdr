@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -32,6 +33,11 @@ UNSAVED = frozenset({WAITING, ERROR})
 PASS, FAIL, NOT_RUN, SKIPPED = "pass", "fail", "unverified", "skipped"
 HANDOFF, COVERAGE, EXECUTION = "handoff-integrity", "reviewer-coverage", "sandbox-execution"
 SECURITY, COPIED, DOMAIN = "security-resweep", "copied-text", "domain-snapshot"
+REPLAY = "standin-replay"
+REPLAY_STATES = ("passed", "failed", "incomplete")
+REPLAY_ERRORS = (TaskError, OSError, http.client.HTTPException)
+SCENARIOS_SHOWN = 200
+MISSING_SHOWN = 50
 PREREQUISITES = (HANDOFF, DOMAIN, SECURITY)
 RECORD = "verify.json"
 SCAFFOLD = app_domain.SCAFFOLD
@@ -83,6 +89,7 @@ class Check:
     fixes: list[dict] = field(default_factory=list)
     counts: dict | None = None
     runs: list[dict] | None = None
+    scenarios: list[dict] | None = None
 
     def fail(self, note: str, fixable: bool = True) -> None:
         self.status = FAIL
@@ -96,6 +103,8 @@ class Check:
             out["counts"] = dict(sorted(self.counts.items()))
         if self.runs is not None:
             out["runs"] = self.runs
+        if self.scenarios is not None:
+            out["scenarios"] = self.scenarios
         return out
 
 
@@ -816,8 +825,7 @@ def _snapshot_kept(check: Check, unit: Unit) -> Check:
     return check
 
 
-def check_execution(run: Run, unit: Unit) -> Check:
-    need = standin_need(run.t, unit)
+def check_execution(run: Run, unit: Unit, need: tuple[bool, dict | None]) -> Check:
     kind = run.sandbox_kind()
     stop = _stop_early(run.t, unit, kind, need)
     if stop:
@@ -828,11 +836,61 @@ def check_execution(run: Run, unit: Unit) -> Check:
     return _snapshot_kept(check, unit)
 
 
-def execution_after(run: Run, unit: Unit, checks: list[Check]) -> Check:
+def execution_after(run: Run, unit: Unit, checks: list[Check], need: tuple[bool, dict | None]) -> Check:
     failed = [c.name for c in checks if c.name in PREREQUISITES and c.status == FAIL]
     if not failed:
-        return check_execution(run, unit)
+        return check_execution(run, unit, need)
     return Check(EXECUTION, status=SKIPPED, runs=[], notes=[f"nothing ran: {', '.join(failed)} failed first"])
+
+
+def _replay_row(result: dict) -> dict:
+    return {"scenario_id": result["scenario_id"], "status": result["status"],
+            "missing": result["missing"][:MISSING_SHOWN], "excluded": result["excluded"]}
+
+
+def _passed_last(row: dict) -> bool:
+    return row["status"] == "passed"
+
+
+def _gaps(row: dict) -> str:
+    parts = [f"the replay has no check for step {', '.join(map(str, row['missing']))}"] if row["missing"] else []
+    parts += [f"the bundle excludes {row['excluded']} recorded exchange(s)"] if row["excluded"] else []
+    return "; ".join(parts) or "the replay checks no step of the scenario"
+
+
+def _replay_note(row: dict) -> str:
+    if row["status"] == "failed":
+        return f"{row['scenario_id']} failed: the stand-in answers a step with another status, type or body"
+    return f"{row['scenario_id']} is incomplete: {_gaps(row)}"
+
+
+def replay_check(results: list[dict]) -> Check:
+    rows = sorted((_replay_row(r) for r in results), key=_passed_last)
+    counts = {state_: sum(1 for r in rows if r["status"] == state_) for state_ in REPLAY_STATES}
+    check = Check(REPLAY, counts=counts, scenarios=rows[:SCENARIOS_SHOWN])
+    for row in (r for r in rows if r["status"] != "passed"):
+        _unverified(check, _replay_note(row))
+    return check
+
+
+def _replay_refusal(bundle: dict | None) -> str | None:
+    if bundle is None:
+        return "the web unit needs a valid K/standin/bundle.json"
+    return None if bundle["scenarios"] else "the stand-in bundle has no scenario to replay"
+
+
+def check_replay(bundle: dict | None) -> Check:
+    refusal = _replay_refusal(bundle)
+    if refusal:
+        return _unverified(Check(REPLAY, scenarios=[]), refusal)
+    try:
+        return replay_check(cmd_standin.replay_all(bundle, bundle["scenarios"]))
+    except REPLAY_ERRORS as e:
+        return _unverified(Check(REPLAY, scenarios=[]), f"the replay stopped: {type(e).__name__}: {e}")
+
+
+def replay_checks(need: tuple[bool, dict | None]) -> list[Check]:
+    return [check_replay(need[1])] if need[0] else []
 
 
 def _blocking(finding: dict) -> bool:
@@ -1112,8 +1170,9 @@ def evaluate(run: Run, unit: Unit, items: dict[str, dict]) -> list[Check]:
     checks.append(check_coverage(run.t, unit))
     checks.append(check_security(unit))
     checks.append(check_copied(unit, run.refs))
-    checks.append(execution_after(run, unit, checks))
-    return checks
+    need = standin_need(run.t, unit)
+    checks.append(execution_after(run, unit, checks, need))
+    return checks + replay_checks(need)
 
 
 def done_of(prior: dict | None) -> int:

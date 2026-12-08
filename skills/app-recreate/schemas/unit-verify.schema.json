@@ -36,7 +36,7 @@
         "additionalProperties": false,
         "properties": {
           "check": {"enum": ["handoff-integrity", "reviewer-coverage", "sandbox-execution", "security-resweep",
-                             "copied-text", "domain-snapshot"]},
+                             "copied-text", "domain-snapshot", "standin-replay"]},
           "status": {"enum": ["pass", "fail", "unverified", "skipped"]},
           "fixable": {"type": "boolean"},
           "notes": {"type": "array", "items": {"$ref": "#/$defs/line"}},
@@ -56,6 +56,11 @@
                 "output_tail": {"type": "string", "maxLength": 4000}
               }
             }
+          },
+          "scenarios": {
+            "description": "Only on the standin-replay check of a unit with an http test seam: 1 row for each scenario of K/standin/bundle.json, the scenarios that did not pass first. The check passes only when every scenario is passed. incomplete means a scenario step has no replay check (missing lists the step indexes) or the bundle excludes recorded exchanges of the scenario. The record keeps at most 200 rows and at most 50 missing indexes in a row; counts holds the totals.",
+            "type": "array",
+            "items": {"$ref": "#/$defs/replay"}
           }
         }
       }
@@ -63,6 +68,17 @@
   },
   "$defs": {
     "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"},
+    "replay": {
+      "type": "object",
+      "required": ["scenario_id", "status", "missing", "excluded"],
+      "additionalProperties": false,
+      "properties": {
+        "scenario_id": {"type": "string", "pattern": "^scenario-[1-9][0-9]*$"},
+        "status": {"enum": ["passed", "failed", "incomplete"]},
+        "missing": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+        "excluded": {"type": "integer", "minimum": 0}
+      }
+    },
     "line": {"type": "string", "maxLength": 500, "pattern": "^[^\\n\\r]*$"}
   }
 }

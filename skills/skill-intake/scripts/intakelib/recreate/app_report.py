@@ -63,11 +63,16 @@ def _reason_row(cid: str, outcome: str, unknowns: list[str], reason: str) -> dic
     return row
 
 
+def _replay(rec: dict) -> dict:
+    check = next((c for c in rec["checks"] if c["check"] == gate2.REPLAY), None)
+    return {"replay": check.get("scenarios") or []} if check else {}
+
+
 def _record_row(cid: str, rec: dict, unknowns: list[str]) -> dict:
     return {"capability_id": cid, "decision": "build", "outcome": rec["status"], "reasons": rec["reasons"],
             "blocked_by": rec["blocked_by"], "fix_iterations": rec["fix_iterations"],
             "verify_log": f"units/{cid}/{gate2.RECORD}", "copied_text": _counts(rec, gate2.COPIED),
-            "security": _counts(rec, gate2.SECURITY), "unknowns": unknowns}
+            "security": _counts(rec, gate2.SECURITY), "unknowns": unknowns, **_replay(rec)}
 
 
 def _gate2_row(t: Task, cid: str, unknowns: list[str]) -> dict:
@@ -176,6 +181,19 @@ def _reasons(rows: list[dict]) -> list[str]:
     return out
 
 
+def _replay_line(cid: str, scenario: dict) -> str:
+    missing = ", ".join(map(str, scenario["missing"])) or "none"
+    excluded = f", excluded exchanges {scenario['excluded']}" if scenario["excluded"] else ""
+    return f"- {cid} {scenario['scenario_id']}: {scenario['status']}, missing steps {missing}{excluded}"
+
+
+def _replays(rows: list[dict]) -> list[str]:
+    found = [_replay_line(r["capability_id"], s) for r in rows for s in r.get("replay", [])]
+    replayed = [r["capability_id"] for r in rows if "replay" in r and not r["replay"]]
+    found += [f"- {cid}: no scenario was replayed" for cid in replayed]
+    return ["## Stand-in replay", "", *found, ""] if found else []
+
+
 def _unknowns(rows: list[dict], task_unknowns: list[str]) -> list[str]:
     out = ["## Coverage unknowns", ""]
     for cid, items in [("task", task_unknowns)] + [(r["capability_id"], r["unknowns"]) for r in rows]:
@@ -189,7 +207,7 @@ def markdown(doc: dict) -> str:
             f"Final: {'yes' if doc['final'] else 'no, a build unit is not passed, failed or blocked yet'}.",
             f"Outcomes: {counts}.", "", "## Capabilities", ""]
     rows = doc["scaffold"] + doc["capabilities"]
-    body = head + _table(rows) + [""] + _reasons(rows)
+    body = head + _table(rows) + [""] + _replays(rows) + _reasons(rows)
     return "\n".join(body + _unknowns(doc["capabilities"], doc["coverage_unknowns"])) + "\n"
 
 

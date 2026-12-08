@@ -156,19 +156,25 @@ CLEAN_PRICING = """def price(lines, surcharge):
     total = sum(rate * count for rate, count in lines)
     return max(round(total * surcharge), 0)
 """
+FEED_BODY = "{\"rows\": [{\"id\": 1}, {\"id\": 2}]}"
+FEED_STEP = {"origin": "origin-1", "method": "GET", "target": "/api/feed", "mime": None, "body": None,
+             "expect": {"status": 200, "mime": "application/json", "body": FEED_BODY}}
+FEED_CHECK = {"index": 1, "action": "assert", "check": {"step": 0, "status": 200}}
+NAVIGATE_GAP = {"index": 0, "action": "navigate", "check": None}
 BUNDLE = {
     "format": "standin-bundle/1",
     "created": "2026-12-07T10:00:00+00:00",
     "origins": ["origin-1"],
     "resources": [],
     "static": [{"endpoint": "e1", "origin": "origin-1", "method": "GET", "target": "/api/feed",
-                "responses": [{"scenario": "scenario-1", "status": 200, "mime": "application/json",
-                               "body": "{\"rows\": [{\"id\": 1}, {\"id\": 2}]}"}]}],
+                "responses": [{"scenario": f"scenario-{n}", "status": 200, "mime": "application/json",
+                               "body": FEED_BODY} for n in (1, 2)]}],
     "coverage": {"endpoints": [{"endpoint_id": "e1", "origin": "origin-1", "method": "GET", "template": "/api/feed",
-                                "mode": "static-replay", "transactions": 1, "reason": None}],
+                                "mode": "static-replay", "transactions": 2, "reason": None}],
                  "exclusions": [], "counts": {"stateful": 0, "static-replay": 1, "unmodeled": 0}},
-    "scenarios": [],
+    "scenarios": [{"scenario_id": "scenario-1", "steps": [FEED_STEP], "checks": [{**FEED_CHECK, "index": 0}]}],
 }
+GAP_SCENARIO = {"scenario_id": "scenario-2", "steps": [FEED_STEP], "checks": [NAVIGATE_GAP, FEED_CHECK]}
 SPEC = {
     "spec_id": "",
     "unit": {},
@@ -410,6 +416,13 @@ class Gate2Case(RecreateTestCase):
         self.assertTrue(runs)
         return "\n".join(r["output_tail"] for r in runs)
 
+    def bind_scenarios(self, *scenarios: dict) -> None:
+        bind(self.c, self.k / "standin" / "bundle.json", {**BUNDLE, "scenarios": list(scenarios)})
+
+    def replay_rows(self, unit: str) -> list[tuple[str, str, list[int]]]:
+        rows = self.check(unit, "standin-replay")["scenarios"]
+        return [(r["scenario_id"], r["status"], r["missing"]) for r in rows]
+
 
 @unittest.skipUnless(DIRECT, NEEDS_SANDBOX)
 class IsolationTest(Gate2Case):
@@ -541,6 +554,17 @@ class WebUnitTest(Gate2Case):
         self.assertEqual(self.record(ORDERS)["status"], PASSED)
         runs = self.check(ORDERS, "sandbox-execution")["runs"]
         self.assertEqual([(r["status"], r["standin"]) for r in runs], [("pass", True)])
+        self.assertEqual(self.check(ORDERS, "standin-replay")["status"], "pass")
+        self.assertEqual(self.replay_rows(ORDERS), [("scenario-1", "passed", [])])
+
+    def test_web_unit_with_a_scenario_that_the_replay_does_not_check_in_full_does_not_pass(self) -> None:
+        self.bind_scenarios(BUNDLE["scenarios"][0], GAP_SCENARIO)
+        code, _ = self.verify(ORDERS)
+        self.assertEqual(code, EXIT_UNVERIFIED)
+        self.assertEqual(self.record(ORDERS)["status"], UNVERIFIED)
+        self.assertEqual(self.check(ORDERS, "sandbox-execution")["status"], "pass")
+        self.assertEqual(self.check(ORDERS, "standin-replay")["status"], "unverified")
+        self.assertEqual(self.record(ORDERS)["fix_iterations"], 0)
 
     def test_web_unit_reaches_only_the_stand_in_port(self) -> None:
         with socket.socket() as other:
@@ -559,6 +583,68 @@ class WebUnitTest(Gate2Case):
         self.verify(ORDERS)
         self.assertEqual(self.record(ORDERS)["status"], NEEDS_FIX)
         self.assertEqual(self.check(ORDERS, "sandbox-execution")["status"], "fail")
+
+
+class ReplayTest(Gate2Case):
+    def test_record_names_each_scenario_with_its_status_and_missing_checks(self) -> None:
+        self.bind_scenarios(BUNDLE["scenarios"][0], GAP_SCENARIO)
+        self.verify(ORDERS, env=NO_SANDBOX)
+        check = self.check(ORDERS, "standin-replay")
+        self.assertEqual(check["status"], "unverified")
+        self.assertEqual(self.replay_rows(ORDERS), [("scenario-2", "incomplete", [0]), ("scenario-1", "passed", [])])
+        self.assertEqual(check["counts"], {"failed": 0, "incomplete": 1, "passed": 1})
+        self.assertIn("standin-replay: scenario-2 is incomplete: the replay has no check for step 0",
+                      self.record(ORDERS)["reasons"])
+
+    def test_report_shows_the_missing_checks_of_each_scenario(self) -> None:
+        self.bind_scenarios(BUNDLE["scenarios"][0], GAP_SCENARIO)
+        self.verify(ORDERS, env=NO_SANDBOX)
+        row = next(r for r in self.report()["capabilities"] if r.get("clean_id") == ORDERS)
+        self.assertEqual(row["replay"], [
+            {"scenario_id": "scenario-2", "status": "incomplete", "missing": [0], "excluded": 0},
+            {"scenario_id": "scenario-1", "status": "passed", "missing": [], "excluded": 0}])
+        markdown = (self.c / "report.md").read_text(encoding="utf-8")
+        self.assertIn("## Stand-in replay", markdown)
+        self.assertIn("- order-feed scenario-2: incomplete, missing steps 0", markdown)
+        self.assertIn("- order-feed scenario-1: passed, missing steps none", markdown)
+
+    def test_bundle_without_scenarios_does_not_pass_the_replay(self) -> None:
+        self.bind_scenarios()
+        self.verify(ORDERS, env=NO_SANDBOX)
+        check = self.check(ORDERS, "standin-replay")
+        self.assertEqual((check["status"], check["scenarios"]), ("unverified", []))
+        self.assertIn("the stand-in bundle has no scenario to replay", check["notes"])
+
+    def test_scenario_that_the_stand_in_answers_differently_does_not_pass(self) -> None:
+        wrong = {**FEED_STEP, "expect": {**FEED_STEP["expect"], "body": "{\"rows\": []}"}}
+        self.bind_scenarios({**BUNDLE["scenarios"][0], "steps": [wrong]})
+        self.verify(ORDERS, env=NO_SANDBOX)
+        self.assertEqual(self.check(ORDERS, "standin-replay")["status"], "unverified")
+        self.assertEqual(self.replay_rows(ORDERS), [("scenario-1", "failed", [])])
+
+    def test_check_that_names_a_step_outside_the_scenario_does_not_pass(self) -> None:
+        self.bind_scenarios({**BUNDLE["scenarios"][0], "checks": [{**FEED_CHECK, "check": {"step": 5, "status": 200}}]})
+        self.verify(ORDERS, env=NO_SANDBOX)
+        self.assertNotEqual(self.record(ORDERS)["status"], PASSED)
+        check = self.check(ORDERS, "standin-replay")
+        self.assertEqual((check["status"], check["scenarios"]), ("unverified", []))
+        self.assertIn("the web unit needs a valid K/standin/bundle.json", check["notes"])
+
+    def test_replay_that_stops_on_an_error_does_not_pass(self) -> None:
+        from intakelib.recreate import cmd_standin, gate2
+        from intakelib.task import TaskError
+
+        refused = TaskError("the stand-in refused the reset of scenario-1 with status 500")
+        with mock.patch.object(cmd_standin, "replay_all", side_effect=refused):
+            check = gate2.check_replay(BUNDLE)
+        self.assertEqual((check.status, check.scenarios), ("unverified", []))
+        self.assertEqual(check.notes, ["the replay stopped: TaskError: the stand-in refused the reset of scenario-1 "
+                                       "with status 500"])
+
+    def test_unit_without_an_http_seam_has_no_replay_check(self) -> None:
+        self.verify(LEDGER, env=NO_SANDBOX)
+        names = [c["check"] for c in self.record(LEDGER)["checks"]]
+        self.assertNotIn("standin-replay", names)
 
 
 class LinuxStandinTest(Gate2Case):
