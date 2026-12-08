@@ -264,37 +264,83 @@ export async function renderDecision(workspace, Did, { outDir, png = true } = {}
   return { svg: svgPath, png: pngPath, warnings, decision: found.decision, step: found.step };
 }
 
-export async function main(argv, ctx = {}) {
-  void ctx;
-  const args = [];
-  let out = null;
-  let png = true;
-  for (let i = 0; i < argv.length; i += 1) {
-    const a = argv[i];
-    if (a === '-h' || a === '--help') { process.stdout.write(`${USAGE}\n`); return 0; }
-    if (a === '--no-png') { png = false; continue; }
-    if (a === '--out') { out = argv[i + 1]; i += 1; continue; }
-    if (a.startsWith('--out=')) { out = a.slice(6); continue; }
-    if (a.startsWith('-')) { process.stderr.write(`${USAGE}\nddd decision render: error: unrecognized arguments: ${a}\n`); return 2; }
-    args.push(a);
+function plainDecisionArgument(arg, parsed) {
+  if (arg.startsWith('--out=')) return { ...parsed, out: arg.slice(6) };
+  const unknown = arg.startsWith('-');
+  unknown ? (parsed.error = `unrecognized arguments: ${arg}`) : parsed.args.push(arg);
+  return parsed;
+}
+
+const DECISION_FLAGS = new Map([
+  ['-h', (parsed) => ({ ...parsed, help: true })],
+  ['--help', (parsed) => ({ ...parsed, help: true })],
+  ['--no-png', (parsed) => ({ ...parsed, png: false })],
+  ['--out', (parsed, next) => ({ ...parsed, out: next })],
+]);
+
+function readDecisionArgument(arg, next, parsed) {
+  const flag = DECISION_FLAGS.get(arg);
+  return flag ? flag(parsed, next) : plainDecisionArgument(arg, parsed);
+}
+
+function parseDecisionArguments(argv) {
+  let parsed = { out: null, png: true, args: [] };
+  for (let index = 0; index < argv.length && !parsed.help && !parsed.error; index += argv[index] === '--out' ? 2 : 1) {
+    parsed = readDecisionArgument(argv[index], argv[index + 1], parsed);
   }
-  if (args.length !== 2) { process.stderr.write(`${USAGE}\nddd decision render: error: expected <dir> and <Did>\n`); return 2; }
-  const [dir, Did] = args;
-  let workspace;
+  return parsed;
+}
+
+function commandWorkspace(dir) {
+  let workspace = null;
   try {
     workspace = loadWorkspace(dir);
   } catch (error) {
     process.stderr.write(`ddd decision render: cannot load workspace ${dir}: ${error.message}\n`);
-    return 2;
   }
+  return workspace;
+}
+
+function decisionOutputPath(result, out) {
+  const resolved = out ? path.resolve(out) : result.svg;
+  resolved !== result.svg && fs.renameSync(result.svg, resolved);
+  return resolved;
+}
+
+function printDecisionResult(result) {
+  process.stdout.write(`${result.svg}\n`);
+  result.png && process.stdout.write(`${result.png}\n`);
+  result.warnings.forEach(printDecisionWarning);
+}
+
+function printDecisionWarning(warning) {
+  process.stderr.write(`note: ${warning}\n`);
+}
+
+async function runDecisionCommand(workspace, Did, { out, png }) {
   if (!findDecision(workspace, Did)) {
     process.stderr.write(`ddd decision render: decision ${Did} not found in ${workspace.dddDir}\n`);
     return 1;
   }
-  const result = await renderDecision(workspace, Did, { outDir: out ? path.dirname(path.resolve(out)) : undefined, png });
-  if (out && path.resolve(out) !== result.svg) { fs.renameSync(result.svg, path.resolve(out)); result.svg = path.resolve(out); }
-  process.stdout.write(`${result.svg}\n`);
-  if (result.png) process.stdout.write(`${result.png}\n`);
-  for (const w of result.warnings) process.stderr.write(`note: ${w}\n`);
+  const outDir = out ? path.dirname(path.resolve(out)) : undefined;
+  const result = await renderDecision(workspace, Did, { outDir, png });
+  printDecisionResult({ ...result, svg: decisionOutputPath(result, out) });
   return 0;
+}
+
+function decisionUsage(error) {
+  const message = error ? `${USAGE}\nddd decision render: error: ${error}\n` : `${USAGE}\n`;
+  const stream = error ? process.stderr : process.stdout;
+  stream.write(message);
+  return error ? 2 : 0;
+}
+
+export async function main(argv, ctx = {}) {
+  void ctx;
+  const parsed = parseDecisionArguments(argv);
+  const error = parsed.error || (parsed.args.length === 2 ? '' : 'expected <dir> and <Did>');
+  if (parsed.help || error) return decisionUsage(parsed.help ? '' : error);
+  const [dir, Did] = parsed.args;
+  const workspace = commandWorkspace(dir);
+  return workspace ? runDecisionCommand(workspace, Did, parsed) : 2;
 }
