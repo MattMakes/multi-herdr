@@ -204,132 +204,183 @@ function plainWordsBlock(doc) {
   return [...block, "---", ""];
 }
 
-export function renderMd(world) {
-  const cn = world.cn;
+const linesIf = (cond, make) => (cond ? make() : []);
+const suffix = (cond, make) => (cond ? make() : "");
+const keyedTexts = (table, item) => table.filter((n) => truthy(get(item, n.key))).map((n) => n.text(item));
+
+function titleLines(world) {
   const m = world.manifest;
-  const title = or(get(m, "title"), or(get(m, "project"), "project"));
-  const L = [`# Message flows — ${pyStr(title)}`, "",
-    `_Step 5 of the DDD chain (connect) · produced ${pyStr(get(cn, "produced_at"))} · mode ${pyStr(get(cn, "mode"))} · depth ${pyStr(get(cn, "depth"))} · ` +
-    `inputs: ${j(get(cn, "inputs"))}_`, "",
-    "Rendered from `connect.json` by `ddd connect render`. The JSON is the chain " +
-    "(contract §7): edit it and re-render rather than editing tables here.", ""];
-  const scale = or(get(m, "scale_target"), {});
-  if (truthy(scale)) {
-    L.push(`**Scale target:** ${pyStr(get(scale, "deployables_min"))}–${pyStr(get(scale, "deployables_max"))} deployables, ` +
-      `${pyStr(get(scale, "teams"))} team(s)${truthy(get(scale, "notes")) ? " — " + pyStr(scale.notes) : ""}. ` +
-      "Mechanisms below assume the distances recorded per relationship; `ddd-organise` confirms or flips them.", "");
-  }
-  L.push("## How to read the diagrams", "",
-    "| Arrow | Meaning |", "|---|---|",
-    "| `->>` solid, filled head | synchronous command or query — the sender waits for the answer |",
-    "| `-)` solid, open head | asynchronous message — an event published (or a command queued); sender continues |",
-    "| `-->>` dotted | response to a query or command |",
-    "| `opt …` | steps that only happen under that condition |", "",
-    "Labels read `message-id (kind via mechanism)`. `via in-process` means both parties live in the same deployable " +
-    "(in-memory event or direct call); `message-bus` means an outbox-published event; `http`/`grpc` a network call.", "");
-  if (truthy(get(cn, "parties"))) {
-    L.push("## Parties declared in this step (discover never named them — ddd-discover should adopt them)", "");
-    for (const p of list(cn.parties)) {
-      L.push(`- \`${pyStr(get(p, "id"))}\` ${pyStr(get(p, "name"))} (${pyStr(get(p, "kind"))})` + (truthy(get(p, "description")) ? ` — ${pyStr(p.description)}` : ""));
-    }
-    L.push("");
-  }
-  L.push("## Flows", "");
-  for (const f of list(get(cn, "flows", []))) {
-    const sc = get(f, "scenario");
-    const scTxt = truthy(sc) ? ` (scenario ${pyStr(sc)}: ${pyStr(get(dictOr(world.scenarios.get(sc)), "name", ""))})` : " (no discover scenario — derived flow)";
-    L.push(`### ${pyStr(get(f, "id"))} — ${pyStr(get(f, "name"))}${scTxt}`);
-    L.push("");
-    if (truthy(get(f, "summary"))) L.push(pyStr(f.summary), "");
-    if (truthy(get(f, "policies"))) L.push(`Policies realised: ${j(f.policies)}`, "");
-    const mer = or(get(f, "mermaid"), null) ?? renderMermaid(f, world);
-    L.push("```mermaid", pyStr(mer), "```", "");
-    L.push("| # | From | To | Message | Kind | Sync | Via |", "|---|---|---|---|---|---|---|");
-    for (const s of bySeq(get(f, "steps", []))) {
-      L.push(`| ${pyStr(get(s, "seq"))} | ${pyStr(get(s, "from"))} | ${pyStr(get(s, "to"))} | \`${pyStr(get(s, "message"))}\` | ${pyStr(get(s, "kind"))} | ` +
-        `${truthy(get(s, "sync")) ? "yes" : "no"} | ${pyStr(get(s, "via"))} |`);
-    }
-    L.push("");
-    if (truthy(get(f, "failure_paths"))) {
-      L.push("Failure paths:");
-      for (const fp of list(f.failure_paths)) L.push(`- ${pyStr(fp)}`);
-      L.push("");
-    }
-    if (truthy(get(f, "notes"))) L.push(pyStr(f.notes), "");
-  }
-  L.push("## Message catalogue", "",
-    "| Message | Kind | Producer | Consumers | Payload | Delivery | Contract type | Notes |",
-    "|---|---|---|---|---|---|---|---|");
-  for (const msg of list(get(cn, "messages", []))) {
-    const notes = [];
-    if (truthy(get(msg, "version"))) notes.push(`v${pyStr(msg.version)}`);
-    if (truthy(get(msg, "idempotency"))) notes.push(`idempotency: ${pyStr(msg.idempotency)}`);
-    if (truthy(get(msg, "response_payload"))) notes.push(`response: ${j(msg.response_payload)}`);
-    for (const ch of list(or(get(msg, "channels"), []))) {
-      notes.push(`also via ${pyStr(get(ch, "via"))} (${truthy(get(ch, "sync")) ? "sync" : "async"}, ${pyStr(get(ch, "delivery", "?"))})` +
-        (truthy(get(ch, "note")) ? `: ${pyStr(ch.note)}` : ""));
-    }
-    if (truthy(get(msg, "description"))) notes.push(pyStr(msg.description));
-    L.push(`| \`${pyStr(get(msg, "id"))}\` | ${pyStr(get(msg, "kind"))} | ${pyStr(get(msg, "producer"))} | ${j(get(msg, "consumers"))} | ` +
-      `${j(get(msg, "payload"))} | ${pyStr(get(msg, "delivery", "-"))} | ${pyStr(get(msg, "contract", "-"))} | ${notes.join("; ") || "-"} |`);
-  }
-  L.push("");
-  L.push("## Integration decisions (one per context-map relationship)", "",
-    "| Relationship | Upstream → downstream | Pattern | Mechanism | Assumed distance | Rationale |",
-    "|---|---|---|---|---|---|");
-  for (const ip of list(get(cn, "integration_patterns", []))) {
-    const r = dictOr(world.rels.get(get(ip, "relationship")));
-    L.push(`| ${pyStr(get(ip, "relationship"))} | ${pyStr(get(r, "upstream", "?"))} → ${pyStr(get(r, "downstream", "?"))} | ${pyStr(get(r, "pattern", "?"))} | ` +
-      `${pyStr(get(ip, "mechanism"))} | ${pyStr(get(ip, "assumed_distance", "-"))} | ${pyStr(get(ip, "rationale", ""))} |`);
-  }
-  L.push("");
-  if (truthy(get(cn, "sagas"))) {
-    L.push("## Long-running processes (sagas / process managers)", "");
-    for (const sg of list(cn.sagas)) {
-      L.push(`### ${pyStr(get(sg, "id"))} — ${pyStr(get(sg, "name"))} (${pyStr(get(sg, "style", "?"))}, owner: ${pyStr(get(sg, "owner", "?"))})`);
-      if (truthy(get(sg, "trigger"))) L.push(`Trigger: \`${pyStr(sg.trigger)}\``);
-      for (const stp of list(get(sg, "steps", []))) L.push(`- ${pyStr(stp)}`);
-      if (truthy(get(sg, "compensations"))) {
-        L.push("Compensations:");
-        for (const c of list(sg.compensations)) L.push(`- ${pyStr(c)}`);
-      }
-      if (truthy(get(sg, "timeouts"))) L.push(`Timeouts: ${pyStr(sg.timeouts)}`);
-      L.push("");
-    }
-  }
-  L.push("## Coupling concerns", "");
-  if (!truthy(get(cn, "coupling_concerns"))) L.push("None recorded.");
-  for (const c of list(get(cn, "coupling_concerns", []))) {
-    const extra = [];
-    if (truthy(get(c, "smell"))) extra.push(`smell: ${pyStr(c.smell)}`);
-    if (truthy(get(c, "flows"))) extra.push(`flows: ${j(c.flows)}`);
-    if (truthy(get(c, "mitigation"))) extra.push(`mitigation: ${pyStr(c.mitigation)}`);
-    if (truthy(get(c, "saga_candidate"))) extra.push("saga / process-manager candidate — design it at deep depth");
-    L.push(`- **${pyStr(get(c, "id"))}** (${pyStr(get(c, "severity"))}) — ${pyStr(get(c, "text"))} — contexts: ${j(get(c, "contexts"))}` +
-      (extra.length ? ` — ${extra.join("; ")}` : ""));
-  }
-  L.push("");
-  if (truthy(get(cn, "deprecated"))) {
-    L.push("## Deprecated (removed on a re-run; ids are never reused)", "");
-    for (const dp of list(cn.deprecated)) {
-      L.push(`- \`${pyStr(get(dp, "id"))}\` (${pyStr(get(dp, "collection", "?"))}) — ${pyStr(get(dp, "reason", ""))}` + (truthy(get(dp, "since")) ? ` — since ${pyStr(dp.since)}` : ""));
-    }
-    L.push("");
-  }
-  L.push("## Assumptions", "");
-  for (const a of list(get(cn, "assumptions", []))) {
-    L.push(`- **${pyStr(get(a, "id"))}** (${pyStr(get(a, "confidence"))}) ${pyStr(get(a, "text"))}`);
-  }
-  if (!truthy(get(cn, "assumptions"))) L.push("None.");
-  L.push("", "## Open questions", "");
-  for (const q of list(get(cn, "open_questions", []))) {
-    L.push(`- **${pyStr(get(q, "id"))}**${truthy(get(q, "blocking")) ? " (blocking)" : ""} ${pyStr(get(q, "text"))}` +
-      (truthy(get(q, "owner")) ? ` — owner: ${pyStr(q.owner)}` : ""));
-  }
-  if (!truthy(get(cn, "open_questions"))) L.push("None.");
-  L.push("", "---", "Next step: `/ddd-organise` groups contexts into teams and deployables using the coupling concerns and sync chains above.", "");
-  L.splice(2, 0, ...plainWordsBlock(cn));
-  return L.join("\n");
+  return [`# Message flows — ${pyStr(or(get(m, "title"), or(get(m, "project"), "project")))}`, ""];
+}
+
+const introLines = ({ cn }) => [
+  `_Step 5 of the DDD chain (connect) · produced ${pyStr(get(cn, "produced_at"))} · mode ${pyStr(get(cn, "mode"))} · depth ${pyStr(get(cn, "depth"))} · ` +
+  `inputs: ${j(get(cn, "inputs"))}_`, "",
+  "Rendered from `connect.json` by `ddd connect render`. The JSON is the chain " +
+  "(contract §7): edit it and re-render rather than editing tables here.", "",
+];
+
+const scaleLine = (scale) => `**Scale target:** ${pyStr(get(scale, "deployables_min"))}–${pyStr(get(scale, "deployables_max"))} deployables, ` +
+  `${pyStr(get(scale, "teams"))} team(s)${suffix(truthy(get(scale, "notes")), () => " — " + pyStr(scale.notes))}. ` +
+  "Mechanisms below assume the distances recorded per relationship; `ddd-organise` confirms or flips them.";
+
+function scaleLines(world) {
+  const scale = or(get(world.manifest, "scale_target"), {});
+  return linesIf(truthy(scale), () => [scaleLine(scale), ""]);
+}
+
+const READ_GUIDE = ["## How to read the diagrams", "",
+  "| Arrow | Meaning |", "|---|---|",
+  "| `->>` solid, filled head | synchronous command or query — the sender waits for the answer |",
+  "| `-)` solid, open head | asynchronous message — an event published (or a command queued); sender continues |",
+  "| `-->>` dotted | response to a query or command |",
+  "| `opt …` | steps that only happen under that condition |", "",
+  "Labels read `message-id (kind via mechanism)`. `via in-process` means both parties live in the same deployable " +
+  "(in-memory event or direct call); `message-bus` means an outbox-published event; `http`/`grpc` a network call.", ""];
+
+const partyLine = (p) => `- \`${pyStr(get(p, "id"))}\` ${pyStr(get(p, "name"))} (${pyStr(get(p, "kind"))})` +
+  suffix(truthy(get(p, "description")), () => ` — ${pyStr(p.description)}`);
+
+const partyBlock = (cn) => [
+  "## Parties declared in this step (discover never named them — ddd-discover should adopt them)", "",
+  ...list(cn.parties).map(partyLine), "",
+];
+
+const partyLines = ({ cn }) => linesIf(truthy(get(cn, "parties")), () => partyBlock(cn));
+
+function scenarioText(world, f) {
+  const sc = get(f, "scenario");
+  return truthy(sc) ? ` (scenario ${pyStr(sc)}: ${pyStr(get(dictOr(world.scenarios.get(sc)), "name", ""))})` : " (no discover scenario — derived flow)";
+}
+
+const flowHeader = (world, f) => [
+  `### ${pyStr(get(f, "id"))} — ${pyStr(get(f, "name"))}${scenarioText(world, f)}`, "",
+  ...linesIf(truthy(get(f, "summary")), () => [pyStr(f.summary), ""]),
+  ...linesIf(truthy(get(f, "policies")), () => [`Policies realised: ${j(f.policies)}`, ""]),
+];
+
+const flowDiagram = (world, f) => ["```mermaid", pyStr(or(get(f, "mermaid"), null) ?? renderMermaid(f, world)), "```", ""];
+
+const stepRow = (s) => `| ${pyStr(get(s, "seq"))} | ${pyStr(get(s, "from"))} | ${pyStr(get(s, "to"))} | \`${pyStr(get(s, "message"))}\` | ` +
+  `${pyStr(get(s, "kind"))} | ${truthy(get(s, "sync")) ? "yes" : "no"} | ${pyStr(get(s, "via"))} |`;
+
+const flowTable = (f) => [
+  "| # | From | To | Message | Kind | Sync | Via |", "|---|---|---|---|---|---|---|",
+  ...bySeq(get(f, "steps", [])).map(stepRow), "",
+];
+
+const flowFooter = (f) => [
+  ...linesIf(truthy(get(f, "failure_paths")), () => ["Failure paths:", ...list(f.failure_paths).map((fp) => `- ${pyStr(fp)}`), ""]),
+  ...linesIf(truthy(get(f, "notes")), () => [pyStr(f.notes), ""]),
+];
+
+const flowLines = (world) => (f) => [...flowHeader(world, f), ...flowDiagram(world, f), ...flowTable(f), ...flowFooter(f)];
+const flowSection = (world) => ["## Flows", "", ...list(get(world.cn, "flows", [])).flatMap(flowLines(world))];
+
+const MESSAGE_NOTES = [
+  { key: "version", text: (msg) => `v${pyStr(msg.version)}` },
+  { key: "idempotency", text: (msg) => `idempotency: ${pyStr(msg.idempotency)}` },
+  { key: "response_payload", text: (msg) => `response: ${j(msg.response_payload)}` },
+];
+
+const channelNote = (ch) => `also via ${pyStr(get(ch, "via"))} (${truthy(get(ch, "sync")) ? "sync" : "async"}, ${pyStr(get(ch, "delivery", "?"))})` +
+  suffix(truthy(get(ch, "note")), () => `: ${pyStr(ch.note)}`);
+
+const messageNotes = (msg) => [
+  ...keyedTexts(MESSAGE_NOTES, msg),
+  ...list(or(get(msg, "channels"), [])).map(channelNote),
+  ...linesIf(truthy(get(msg, "description")), () => [pyStr(msg.description)]),
+];
+
+const messageRow = (msg) => `| \`${pyStr(get(msg, "id"))}\` | ${pyStr(get(msg, "kind"))} | ${pyStr(get(msg, "producer"))} | ${j(get(msg, "consumers"))} | ` +
+  `${j(get(msg, "payload"))} | ${pyStr(get(msg, "delivery", "-"))} | ${pyStr(get(msg, "contract", "-"))} | ${messageNotes(msg).join("; ") || "-"} |`;
+
+const catalogueLines = ({ cn }) => [
+  "## Message catalogue", "",
+  "| Message | Kind | Producer | Consumers | Payload | Delivery | Contract type | Notes |",
+  "|---|---|---|---|---|---|---|---|",
+  ...list(get(cn, "messages", [])).map(messageRow), "",
+];
+
+function integrationRow(world, ip) {
+  const r = dictOr(world.rels.get(get(ip, "relationship")));
+  return `| ${pyStr(get(ip, "relationship"))} | ${pyStr(get(r, "upstream", "?"))} → ${pyStr(get(r, "downstream", "?"))} | ${pyStr(get(r, "pattern", "?"))} | ` +
+    `${pyStr(get(ip, "mechanism"))} | ${pyStr(get(ip, "assumed_distance", "-"))} | ${pyStr(get(ip, "rationale", ""))} |`;
+}
+
+const integrationLines = (world) => [
+  "## Integration decisions (one per context-map relationship)", "",
+  "| Relationship | Upstream → downstream | Pattern | Mechanism | Assumed distance | Rationale |",
+  "|---|---|---|---|---|---|",
+  ...list(get(world.cn, "integration_patterns", [])).map((ip) => integrationRow(world, ip)), "",
+];
+
+const bullet = (x) => `- ${pyStr(x)}`;
+
+const sagaHeading = (sg) => `### ${pyStr(get(sg, "id"))} — ${pyStr(get(sg, "name"))} (${pyStr(get(sg, "style", "?"))}, owner: ${pyStr(get(sg, "owner", "?"))})`;
+
+const sagaLines = (sg) => [
+  sagaHeading(sg),
+  ...linesIf(truthy(get(sg, "trigger")), () => [`Trigger: \`${pyStr(sg.trigger)}\``]),
+  ...list(get(sg, "steps", [])).map(bullet),
+  ...linesIf(truthy(get(sg, "compensations")), () => ["Compensations:", ...list(sg.compensations).map(bullet)]),
+  ...linesIf(truthy(get(sg, "timeouts")), () => [`Timeouts: ${pyStr(sg.timeouts)}`]),
+  "",
+];
+
+const sagaBlock = (cn) => ["## Long-running processes (sagas / process managers)", "", ...list(cn.sagas).flatMap(sagaLines)];
+const sagaSection = ({ cn }) => linesIf(truthy(get(cn, "sagas")), () => sagaBlock(cn));
+
+const CONCERN_EXTRAS = [
+  { key: "smell", text: (c) => `smell: ${pyStr(c.smell)}` },
+  { key: "flows", text: (c) => `flows: ${j(c.flows)}` },
+  { key: "mitigation", text: (c) => `mitigation: ${pyStr(c.mitigation)}` },
+  { key: "saga_candidate", text: () => "saga / process-manager candidate — design it at deep depth" },
+];
+
+function concernLine(c) {
+  const extra = keyedTexts(CONCERN_EXTRAS, c);
+  return `- **${pyStr(get(c, "id"))}** (${pyStr(get(c, "severity"))}) — ${pyStr(get(c, "text"))} — contexts: ${j(get(c, "contexts"))}` +
+    suffix(extra.length > 0, () => ` — ${extra.join("; ")}`);
+}
+
+const concernSection = ({ cn }) => [
+  "## Coupling concerns", "",
+  ...linesIf(!truthy(get(cn, "coupling_concerns")), () => ["None recorded."]),
+  ...list(get(cn, "coupling_concerns", [])).map(concernLine), "",
+];
+
+const deprecatedLine = (dp) => `- \`${pyStr(get(dp, "id"))}\` (${pyStr(get(dp, "collection", "?"))}) — ${pyStr(get(dp, "reason", ""))}` +
+  suffix(truthy(get(dp, "since")), () => ` — since ${pyStr(dp.since)}`);
+
+const deprecatedBlock = (cn) => ["## Deprecated (removed on a re-run; ids are never reused)", "", ...list(cn.deprecated).map(deprecatedLine), ""];
+const deprecatedSection = ({ cn }) => linesIf(truthy(get(cn, "deprecated")), () => deprecatedBlock(cn));
+
+const assumptionLine = (a) => `- **${pyStr(get(a, "id"))}** (${pyStr(get(a, "confidence"))}) ${pyStr(get(a, "text"))}`;
+
+const assumptionSection = ({ cn }) => [
+  "## Assumptions", "",
+  ...list(get(cn, "assumptions", [])).map(assumptionLine),
+  ...linesIf(!truthy(get(cn, "assumptions")), () => ["None."]),
+];
+
+const questionLine = (q) => `- **${pyStr(get(q, "id"))}**${truthy(get(q, "blocking")) ? " (blocking)" : ""} ${pyStr(get(q, "text"))}` +
+  suffix(truthy(get(q, "owner")), () => ` — owner: ${pyStr(q.owner)}`);
+
+const questionSection = ({ cn }) => [
+  "", "## Open questions", "",
+  ...list(get(cn, "open_questions", [])).map(questionLine),
+  ...linesIf(!truthy(get(cn, "open_questions")), () => ["None."]),
+  "", "---", "Next step: `/ddd-organise` groups contexts into teams and deployables using the coupling concerns and sync chains above.", "",
+];
+
+const MD_SECTIONS = [
+  introLines, scaleLines, () => READ_GUIDE, partyLines, flowSection, catalogueLines, integrationLines,
+  sagaSection, concernSection, deprecatedSection, assumptionSection, questionSection,
+];
+
+export function renderMd(world) {
+  return [...titleLines(world), ...plainWordsBlock(world.cn), ...MD_SECTIONS.flatMap((section) => section(world))].join("\n");
 }
 
 class Lint {
