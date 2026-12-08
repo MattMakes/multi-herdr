@@ -1,0 +1,252 @@
+schema_version: 1
+skill: video-motion-styles
+source_digest: "sha256:c3730d8b090fd0ea73f2b620d3dcfa66703944e44113529ac001a1ffc7e2e6ad"
+kind: workflow
+intent: >-
+  Pick a named motion-graphics style for each direction of a video and turn it
+  into testable tokens, or lay out a launch film. The director names 1 of 15
+  styles from references/styles.md and writes a style block (frame rate,
+  palette, type, 4 to 6 testable features, renderer). The animator builds to
+  those features and checks each on rendered frames. The launch-film form in
+  references/launch-film.md gives the spine sentence, acts, type and product
+  beats, the bar grid, the carried element with 9 handover kinds, cut devices,
+  motion numbers and the end card; the description omits the handover table,
+  the cut devices and the end-card rules.
+triggers:
+  - phrase: "pick a motion-graphics style for a video"
+    when: "the operator names a style or asks for something with character"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "launch film, teaser or update film structure"
+    when: "the film is a launch, teaser, feature update or logo sting"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "3 directions that differ in kind"
+    when: "DIRECTION.md needs a style that differs from the other 2 directions"
+    depth: 1
+    source: {file: SKILL.md, section: How the director uses it}
+  - phrase: "style block for MOTION.md"
+    when: "the chosen style must become tokens and checks in MOTION.md"
+    depth: 1
+    source: {file: SKILL.md, section: How the animator uses it}
+  - phrase: "which renderer builds this style"
+    when: "the orchestrator must pick the seat for html, webgl, blender or manim scenes"
+    depth: 1
+    source: {file: SKILL.md, section: How the director uses it}
+  - phrase: "score a style before hand-off"
+    when: "the animator self-checks style fidelity, finish and genericness"
+    depth: 1
+    source: {file: SKILL.md, section: Scoring a style}
+  - phrase: "spine sentence and acts for a launch film"
+    when: "the film must say 1 thing in 15 to 45 s with acts on a bar grid"
+    depth: 1
+    source: {file: references/launch-film.md, section: The spine}
+  - phrase: "carried element changes form between scenes"
+    when: "scene changes need a handover such as grow, shrink, zoom, fly or word"
+    depth: 2
+    source: {file: references/launch-film.md, section: "Handovers: how the carried element changes form"}
+  - phrase: "hard cut needs a device"
+    when: "a cut must read as designed through a stable ground, blur dip, anchor or carried motion"
+    depth: 2
+    source: {file: references/launch-film.md, section: A cut needs a device}
+  - phrase: "line boil on 2s with smear frames"
+    when: "the look is hand-drawn frame-by-frame animation"
+    depth: 2
+    source: {file: references/styles.md, section: 1. Frame-by-frame with line boil}
+  - phrase: "isometric 2 to 1 edge slope"
+    when: "the look is true isometric with a sliding camera"
+    depth: 2
+    source: {file: references/styles.md, section: 2. Isometric}
+  - phrase: "pixel art whole-pixel positions"
+    when: "the look is a 320 by 180 canvas scaled by a whole number"
+    depth: 2
+    source: {file: references/styles.md, section: 13. Pixel art}
+  - phrase: "vertical Variety captions in platform safe zones"
+    when: "the film is 1080 by 1920 with heavy pop-in caption type"
+    depth: 2
+    source: {file: references/styles.md, section: 15. Variety captions}
+  - phrase: "choose a style by feel"
+    when: "the brief gives a mood such as warm, precise, premium, loud or nostalgic"
+    depth: 2
+    source: {file: references/styles.md, section: Choosing between them}
+  - phrase: "end card, address and sound decay to silence"
+    when: "the launch film end is built from the carried element"
+    depth: 2
+    source: {file: references/launch-film.md, section: The end}
+skill_links:
+  - type: depends_on
+    target: video-motion
+    reason: "scenes still follow the seek contract of video-motion; the style numbers go into MOTION.md tokens."
+  - type: composes_with
+    target: video-storyboard
+    when: ["the film is a launch film with plan gates"]
+    reason: "the storyboard rules and plan gates of video-storyboard still apply; a plan gate wins over a number in the launch-film form."
+  - type: composes_with
+    target: video-qa
+    reason: "the critic's rubric in video-qa owns the verdict; this skill adds 3 self-check questions before hand-off."
+  - type: composes_with
+    target: video-direction
+    when: ["DIRECTION.md names 3 directions"]
+    reason: "each of the 3 directions names 1 style from the catalogue."
+  - type: composes_with
+    target: pixel-vfx
+    when: ["the chosen style is pixel art"]
+    reason: "pixel-vfx covers effects in the pixel-art look."
+  - type: composes_with
+    target: video-art-motion
+    when: ["the feel is warm, human or hand-made"]
+    reason: "the choice table points to the painterly styles of video-art-motion."
+  - type: similar_to
+    target: video-motion-craft
+    reason: "both give motion rules for video; this skill names whole styles and the launch-film form."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the brand and the number of directions before a style is named."
+    entry_conditions: ["a video needs a motion style or a launch-film structure"]
+    exit_conditions: ["the brand shapes, colours and type are read"]
+    steps:
+      - id: read-brand
+        when: "the director starts a style choice"
+        do: "Read the brand first; a brand colour replaces a catalogue colour of the same role."
+        check: "the notes list the brand colours, shapes and type that the style must not fight"
+        source: {file: SKILL.md, section: How the director uses it}
+  - id: reason
+    type: REASON
+    goal: "Choose 1 style for each direction."
+    entry_conditions: ["the brand is read"]
+    exit_conditions: ["each of the 3 directions names 1 style or house and the 3 differ in kind"]
+    steps:
+      - id: pick-styles
+        when: "DIRECTION.md holds 3 directions"
+        do: "Name 1 style from references/styles.md for each direction, or house; use the choice table when the brief gives only a mood."
+        check: "the 3 directions do not use 3 flat-vector films in 3 palettes"
+        needs: [read-brand]
+        source: {file: references/styles.md, section: Choosing between them}
+      - id: outline-launch-film
+        when: "the film is a launch, teaser, update or logo sting"
+        do: "Write the spine sentence, the acts, the beat lengths, the bar grid and the carried element with its handovers from references/launch-film.md."
+        check: "the spine has no 'and', and at least 2 of 3 scene changes carry the element"
+        needs: [read-brand]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/launch-film.md, section: The spine}
+  - id: act
+    type: ACT
+    goal: "Write the style block and build to its features."
+    entry_conditions: ["styles are picked"]
+    exit_conditions: ["the style block is in MOTION.md and the scenes are built to its features"]
+    steps:
+      - id: write-style-block
+        when: "a style is picked for a direction"
+        do: "Write Style, Frame rate, Palette, Type, Signature features and Renderer in the 6-line form."
+        check: "the block has 4 to 6 testable features and a Renderer line"
+        needs: [pick-styles]
+        source: {file: SKILL.md, section: How the director uses it}
+      - id: render-direction-still
+        when: "the style block is written"
+        do: "Give each style 1 key frame in qa/directions/ and judge the style on the still before anyone animates it."
+        check: "1 key frame per style exists in qa/directions/"
+        needs: [write-style-block]
+        source: {file: SKILL.md, section: How the director uses it}
+      - id: copy-block-to-motion
+        when: "a direction is picked"
+        do: "Copy the chosen block into the top of MOTION.md, or ask the animator that owns MOTION.md to do so."
+        check: "MOTION.md starts with the chosen style block"
+        needs: [render-direction-still]
+        source: {file: SKILL.md, section: How the director uses it}
+      - id: render-key-stills
+        when: "the animator reads the style block in MOTION.md"
+        do: "Turn each signature feature into a check, and render poster-worthy stills at 6 to 10 key times with about 5 % safe margin before animating."
+        check: "the checks list names each signature feature and 6 to 10 stills exist"
+        needs: [copy-block-to-motion]
+        source: {file: SKILL.md, section: How the animator uses it}
+      - id: build-to-features
+        when: "the key stills are rendered"
+        do: "Build to the features and do not mix 2 styles in 1 film unless the story is the change of style."
+        check: "the film uses 1 style"
+        needs: [render-key-stills]
+        source: {file: SKILL.md, section: How the animator uses it}
+  - id: verify
+    type: VERIFY
+    goal: "Prove each feature and the shared rules on rendered frames."
+    entry_conditions: ["the scenes are built"]
+    exit_conditions: ["each feature is marked holds or broken, and the self-check is answered"]
+    steps:
+      - id: check-features
+        when: "the scenes are built"
+        do: "Check each signature feature on rendered frames and write 'holds' or 'broken at <time>' next to it."
+        check: "every feature in the checks list has a verdict"
+        needs: [build-to-features]
+        source: {file: SKILL.md, section: How the animator uses it}
+      - id: check-shared-rules
+        when: "the features are checked"
+        do: "Check the hook within 0.5 s, 1 hero moment at 60 to 75 %, the end hold and the final-frame checks."
+        check: "no fallback font, no clipped edge, no shimmer, no banding and no black frame"
+        needs: [check-features]
+        source: {file: SKILL.md, section: Rules that hold for every style}
+      - id: review-launch-film
+        when: "the film is a launch film"
+        do: "Watch the draft once with the words covered and answer the 5 review questions; fix the first failed question first."
+        check: "the 5 questions have answers and the first failed one is fixed"
+        needs: [check-shared-rules]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/launch-film.md, section: Review before the critic}
+      - id: score-style
+        when: "the film is ready for hand-off"
+        do: "Answer the 3 questions of style fidelity, finish and genericness, score on the 5 to 9 scale and write each fix as timecode, what is seen, why it hurts and how to change it."
+        check: "the self-notes hold a score and a fix line for each fault"
+        needs: [check-shared-rules]
+        source: {file: SKILL.md, section: Scoring a style}
+  - id: recover
+    type: RECOVER
+    goal: "Fix a style that fails its own test."
+    entry_conditions: ["a feature is broken or a part is generic"]
+    exit_conditions: ["the broken feature holds on a new render"]
+    steps:
+      - id: fix-broken-feature
+        when: "a feature is marked broken or a part could sit in any film"
+        do: "Name the fault, replace the part and render the frames again."
+        check: "the feature is marked holds after the new render"
+        needs: [check-features]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Scoring a style}
+  - id: finalize
+    type: FINALIZE
+    goal: "Hand off the film with credits and the end frame held."
+    entry_conditions: ["the scores reach about 8"]
+    exit_conditions: ["the end frame holds and the assets have recorded terms"]
+    steps:
+      - id: confirm-end-and-assets
+        when: "the film is ready for hand-off"
+        do: "Confirm the end frame holds 0.8 to 1.2 s with a small living motion, and that every asset is the brand's own or has its terms recorded."
+        check: "the end frame hold and the asset terms are in the hand-off note"
+        needs: [score-style]
+        source: {file: SKILL.md, section: Rules that hold for every style}
+findings:
+  - code: untriggered_step
+    severity: low
+    detail: "SKILL.md says assets are free to use with terms recorded but names no file where the terms go; the launch-film page says only that credits go in a credits file."
+    target: confirm-end-and-assets
+  - code: other
+    severity: medium
+    detail: "SKILL.md rule 'end frame holds 0.8 to 1.2 s' differs from launch-film.md 'end card holds 2 to 3 s'; the text says the plan gate wins but names no gate for the end hold."
+    target: references/launch-film.md
+  - code: missing_verify
+    severity: low
+    detail: "The skill gives a score scale of 5 to 9 with target 8 but no pass or fail rule for a score below 8, so the RECOVER branch has no stated exit."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the handover table, cut devices, motion numbers and end-card rules of references/launch-film.md."
+    target: references/launch-film.md
+  - code: dead_skill_ref
+    severity: low
+    detail: "The skill points to the seat video-3d-animator, blender-cinematographer, video-math-animator, video-illustrator and video-animator; these are teammates, not skills, and no reference file lists where they live."
+    target: SKILL.md
+  - code: near_duplicate
+    severity: low
+    detail: "The 'Rules that hold for every style' hook, hero and end-hold numbers repeat limits of the launch-film form and video-storyboard plan gates, so 3 places state timing rules."
+    target: SKILL.md
