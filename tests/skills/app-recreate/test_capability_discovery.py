@@ -503,6 +503,7 @@ class CurateRulesTest(CurateCase):
         self.assertEqual(billing["behaviors"], [GWT])
         self.assertEqual(billing["acceptance_criteria"], ["The total of an empty cart is 0."])
         self.assertNotIn(RULES_UNKNOWN, billing["unknowns"])
+        self.assertEqual(billing["unknowns"], [])
         bad = {**edit, "behaviors": ["The total is the sum."]}
         code, err = self.curate(c, self.edits(bad))
         self.assertEqual(code, 2)

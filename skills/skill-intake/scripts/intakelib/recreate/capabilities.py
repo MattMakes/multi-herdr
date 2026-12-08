@@ -201,6 +201,7 @@ def _behavior(rel: str, text: str | None, lang: str) -> str:
 
 NO_TESTS = "No test file covers this capability, so its expected results are not confirmed."
 RULES_UNKNOWN = "The behavior rules are not authored: the behaviors list static evidence only."
+TESTS_BY_NAME = " test file(s) match this capability by name only; no test assertion is tied to a behavior yet."
 EMPTY_DEPENDS = "depends_on is empty: no import graph has run for this task."
 FIXED_UNKNOWNS = ("Static analysis only: no run of the outside app was observed.", EMPTY_DEPENDS)
 COUNTED_UNKNOWNS = (
@@ -223,8 +224,7 @@ def _asset_slots(texts: list[str | None], assets: list[dict]) -> list[str]:
 def test_unknown(tests: list[str]) -> str:
     if not tests:
         return NO_TESTS
-    return (f"{len(tests)} test file(s) match this capability by name only; "
-            "no test assertion is tied to a behavior yet.")
+    return f"{len(tests)}{TESTS_BY_NAME}"
 
 
 def _unknowns(tests: list[str], texts: list[str | None]) -> list[str]:

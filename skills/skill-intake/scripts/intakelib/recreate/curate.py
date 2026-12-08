@@ -281,11 +281,15 @@ def _checked_rules(edit: dict) -> tuple[list[str], list[str]]:
     return rules, tests
 
 
+def _authored(unknown: str) -> bool:
+    return unknown in (capabilities.RULES_UNKNOWN, capabilities.NO_TESTS) or unknown.endswith(capabilities.TESTS_BY_NAME)
+
+
 def _rules(caps: dict, edit: dict, ctx: Context) -> str:
     cap = _need(caps, edit["capability_id"])
     rules, tests = _checked_rules(edit)
     cap.update(behaviors=list(rules), acceptance_criteria=list(tests),
-               unknowns=[u for u in cap["unknowns"] if u != capabilities.RULES_UNKNOWN])
+               unknowns=[u for u in cap["unknowns"] if not _authored(u)])
     return f"wrote {len(rules)} behavior rule(s) for {edit['capability_id']}"
 
 
