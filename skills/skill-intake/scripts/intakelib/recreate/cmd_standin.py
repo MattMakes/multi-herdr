@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -20,8 +21,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .. import sandbox
-from ..task import TaskError
-from . import redact, standin, state
+from ..task import SIDES, TaskError
+from . import runner, standin, state
 
 HELP = "build a stand-in backend draft, publish it to K, serve it on loopback, or replay its scenarios"
 HOST = "127.0.0.1"
@@ -41,6 +42,8 @@ TEST_TIMEOUT_EXIT = 124
 NESTED_EXIT = 71
 NO_SANDBOX_ENV = "SKILL_INTAKE_NO_SANDBOX"
 HIDDEN_SIDES = ("contaminated", "drafts", state.AUTHORITY, state.OPERATOR)
+EGRESS_PROBE = ("192.0.2.1", 9)
+EGRESS_TIMEOUT = 1.0
 
 
 @dataclass
@@ -381,23 +384,55 @@ def _canonical(value) -> str:
     return json.dumps(value, sort_keys=True)
 
 
-def same_body(expected: str, got: str) -> bool:
+def same_body(expected: str, got: str, mime: str | None = JSON_MIME) -> bool:
     if expected == got:
         return True
+    if "json" not in standin.media(mime):
+        return False
     a, b = _parsed(expected), _parsed(got)
     return a is not UNPARSED and b is not UNPARSED and _canonical(a) == _canonical(b)
 
 
-def _media(mime: str | None) -> str:
-    return (mime or "").split(";", 1)[0].strip().lower()
+def _charset(mime: str | None) -> str | None:
+    params = (p.partition("=") for p in (mime or "").split(";")[1:])
+    found = [v.strip().strip('"').lower() for k, _, v in params if k.strip().lower() == "charset"]
+    return found[0] if found else None
 
 
 def same_mime(expected: str | None, got: str | None) -> bool:
-    return expected is None or _media(expected) == _media(got)
+    if expected is None:
+        return True
+    return standin.media(expected) == standin.media(got) and _charset(expected) == _charset(got)
 
 
 def _matches(expect: dict, got: tuple[int, str | None, str]) -> bool:
-    return got[0] == expect["status"] and same_mime(expect["mime"], got[1]) and same_body(expect["body"], got[2])
+    return (got[0] == expect["status"] and same_mime(expect["mime"], got[1])
+            and same_body(expect["body"], got[2], expect["mime"]))
+
+
+def _step_reply(store: Store, step: dict) -> Reply:
+    return store.request(step["method"], step["origin"], step["target"], _payload(step) or b"")
+
+
+def _resource_of(store: Store, step: dict) -> tuple[str, str]:
+    endpoint = store.routes.find(step["origin"], step["method"], urlsplit(step["target"]).path)
+    resource, _ = store.routes.stateful[(endpoint["origin"], endpoint["method"], endpoint["template"])]
+    return resource["origin"], resource["collection"]
+
+
+def _step_miss(store: Store, step: dict) -> set[tuple[str, str]]:
+    reply = _step_reply(store, step)
+    got = (reply.status, reply.mime, reply.body.decode("utf-8", "replace"))
+    return set() if reply.mode != "stateful" or _matches(step["expect"], got) else {_resource_of(store, step)}
+
+
+def model_misses(bundle: dict) -> set[tuple[str, str]]:
+    store, missed = Store(bundle), set()
+    for scenario in bundle["scenarios"]:
+        store.reset(scenario["scenario_id"])
+        for step in scenario["steps"]:
+            missed |= _step_miss(store, step)
+    return missed
 
 
 def _check(port: int, index: int, step: dict) -> dict:
@@ -412,21 +447,26 @@ def _scenario_check(entry: dict, steps: list[dict]) -> dict:
 
 
 def _scenario_checks(scenario: dict, steps: list[dict]) -> list[dict]:
-    return [_scenario_check(c, steps) for c in scenario.get("checks", []) if c["check"]]
+    return [_scenario_check(c, steps) for c in scenario["checks"] if c["state"] == standin.CHECKED]
 
 
-def _missing(scenario: dict) -> list[int]:
-    return [c["index"] for c in scenario.get("checks", []) if c["check"] is None]
+def _rows(scenario: dict, state_: str) -> list[int]:
+    return [c["index"] for c in scenario["checks"] if c["state"] == state_]
 
 
-def _proven(scenario: dict, result: dict) -> bool:
-    return bool(result["checks"]) if "checks" in scenario else bool(result["steps"])
+LOSSES = (("capture-dropped", "dropped"), ("capture-lost", "lost"), ("capture-failures", "failures"))
 
 
-def _verdict(result: dict, proven: bool) -> str:
+def gaps(scenario: dict) -> list[str]:
+    found = [] if scenario["checks"] else ["no-scenario-record"]
+    found += [name for name, key in LOSSES if scenario["capture"][key]]
+    return found + ([] if _rows(scenario, standin.CHECKED) else ["no-checked-step"])
+
+
+def _verdict(result: dict) -> str:
     if not all(s["match"] for s in result["steps"] + result["checks"]):
         return "failed"
-    return "passed" if proven and not result["missing"] and not result["excluded"] else "incomplete"
+    return "passed" if not result["missing"] and not result["gaps"] else "incomplete"
 
 
 def _reset_to(port: int, sid: str) -> None:
@@ -435,17 +475,15 @@ def _reset_to(port: int, sid: str) -> None:
         raise TaskError(f"the stand-in refused the reset of {sid} with status {status}")
 
 
-def replay_scenario(port: int, scenario: dict, excluded: int) -> dict:
+def replay_scenario(port: int, scenario: dict) -> dict:
     _reset_to(port, scenario["scenario_id"])
     steps = [_check(port, i, step) for i, step in enumerate(scenario["steps"])]
-    result = {"scenario_id": scenario["scenario_id"], "status": "", "excluded": excluded, "steps": steps,
-              "checks": _scenario_checks(scenario, steps), "missing": _missing(scenario)}
-    result["status"] = _verdict(result, _proven(scenario, result))
+    result = {"scenario_id": scenario["scenario_id"], "units": scenario["units"], "status": "",
+              "excluded": len(_rows(scenario, standin.EXCLUDED)), "steps": steps,
+              "checks": _scenario_checks(scenario, steps), "missing": _rows(scenario, standin.MISSING),
+              "gaps": gaps(scenario)}
+    result["status"] = _verdict(result)
     return result
-
-
-def _excluded(bundle: dict, sid: str) -> int:
-    return sum(1 for x in bundle["coverage"]["exclusions"] if x["scenario"] == sid)
 
 
 def _chosen(bundle: dict, names: list[str] | None) -> list[dict]:
@@ -461,7 +499,7 @@ def replay_all(bundle: dict, scenarios: list[dict]) -> list[dict]:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         port = server.server_address[1]
-        return [replay_scenario(port, s, _excluded(bundle, s["scenario_id"])) for s in scenarios]
+        return [replay_scenario(port, s) for s in scenarios]
     finally:
         server.shutdown()
         server.server_close()
@@ -477,6 +515,8 @@ def _print_replay(results: list[dict]) -> int:
 
 def _replay(args) -> int:
     bundle = load_bundle(args.bundle)
+    if not bundle["scenarios"]:
+        raise TaskError(f"refused {args.bundle}: the bundle has no scenario to replay, so nothing is proven")
     return _print_replay(replay_all(bundle, _chosen(bundle, args.scenario)))
 
 
@@ -506,24 +546,66 @@ def _isolation() -> str | None:
     return "caller-seatbelt" if sys.platform == "darwin" and _inside_seatbelt() else None
 
 
-def _allowed_isolation(no_sandbox: bool) -> str | None:
+def _readable(path: str) -> bool:
+    try:
+        if os.path.isdir(path):
+            os.listdir(path)
+        else:
+            with open(path, "rb"):
+                pass
+    except OSError:
+        return False
+    return True
+
+
+def _egress_denied() -> bool:
+    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    probe.settimeout(EGRESS_TIMEOUT)
+    try:
+        probe.connect(EGRESS_PROBE)
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    finally:
+        probe.close()
+    return False
+
+
+def caller_problem(hidden: list[str], egress_denied) -> str | None:
+    readable = [p for p in hidden if _readable(p)]
+    if readable:
+        return f"can read {readable[0]}"
+    return None if egress_denied() else "allows network egress"
+
+
+def _allowed_isolation(no_sandbox: bool, hidden: list[str]) -> str | None:
     kind = _isolation()
     if kind is None and not no_sandbox:
         raise TaskError("refused: no OS sandbox can isolate the test command on this host; pass --no-sandbox to "
                         "run it with only a scrubbed environment")
+    problem = caller_problem(hidden, _egress_denied) if kind == "caller-seatbelt" else None
+    if problem:
+        raise TaskError(f"refused: the caller sandbox {problem}, so it does not isolate the test command; run "
+                        "standin test outside it, or pass --no-sandbox with SKILL_INTAKE_NO_SANDBOX=1")
     return kind
 
 
-def _hidden_paths() -> list[str]:
-    base, home = state.default_base(), Path.home()
-    paths = [base / side for side in HIDDEN_SIDES] + [home / d for d in sandbox.CREDENTIAL_DIRS]
+def state_base(bundle: str) -> Path | None:
+    real = Path(os.path.realpath(bundle))
+    return next((p.parent for p in real.parents if p.name in SIDES and p.parent.name), None)
+
+
+def hidden_paths(bundle: str) -> list[str]:
+    bases = {state.default_base(), state_base(bundle)} - {None}
+    paths = [b / side for b in bases for side in HIDDEN_SIDES] + [Path.home() / d for d in sandbox.CREDENTIAL_DIRS]
     return sorted({os.path.realpath(p) for p in paths if p.exists()})
 
 
-def _wrapped(argv: list[str], kind: str | None, tmp: str, port: int) -> list[str]:
+def _wrapped(argv: list[str], kind: str | None, tmp: str, port: int, hidden: list[str]) -> list[str]:
     if kind != "sandbox-exec":
         return argv
-    profile = sandbox.profile(_hidden_paths(), [tmp])
+    profile = sandbox.profile(hidden, [tmp])
     profile += f'(allow network-outbound (remote ip "localhost:{int(port)}"))\n'
     return [sandbox.SANDBOX_EXEC, "-p", profile, *argv]
 
@@ -535,33 +617,56 @@ def _test_env(url: str, tmp: str) -> dict:
     return env
 
 
-def _run_test(argv: list[str], kind: str | None, port: int, timeout: float) -> int:
+@dataclass
+class TestRun:
+    argv: list[str]
+    kind: str | None
+    hidden: list[str]
+    timeout: float
+
+
+def _start(run: TestRun, tmp: str, port: int) -> subprocess.Popen:
+    try:
+        return subprocess.Popen(_wrapped(run.argv, run.kind, tmp, port, run.hidden),
+                                env=_test_env(f"http://{HOST}:{port}", tmp), stdin=subprocess.DEVNULL,
+                                start_new_session=True)
+    except FileNotFoundError as e:
+        raise TaskError(f"the test command {run.argv[0]} does not exist") from e
+
+
+def _wait(proc: subprocess.Popen, timeout: float) -> int:
+    try:
+        return proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return TEST_TIMEOUT_EXIT
+
+
+def _run_test(run: TestRun, port: int) -> int:
     with tempfile.TemporaryDirectory(prefix="standin-test-") as tmp:
         tmp = os.path.realpath(tmp)
+        proc = _start(run, tmp, port)
         try:
-            return subprocess.run(_wrapped(argv, kind, tmp, port), env=_test_env(f"http://{HOST}:{port}", tmp),
-                                  stdin=subprocess.DEVNULL, timeout=timeout).returncode
-        except FileNotFoundError as e:
-            raise TaskError(f"the test command {argv[0]} does not exist") from e
-        except subprocess.TimeoutExpired:
-            return TEST_TIMEOUT_EXIT
+            return _wait(proc, run.timeout)
+        finally:
+            runner.teardown(proc, (run.hidden[0] if run.hidden else os.path.join(tmp, "none"), tmp))
+            proc.wait()
 
 
-def _serve_for(bundle: dict, argv: list[str], kind: str | None, timeout: float) -> tuple[str, int]:
+def _serve_for(bundle: dict, run: TestRun) -> tuple[str, int]:
     server = make_server(bundle, True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     address = _address(server)
     try:
-        return address["url"], _run_test(argv, kind, address["port"], timeout)
+        return address["url"], _run_test(run, address["port"])
     finally:
         server.shutdown()
         server.server_close()
 
 
 def _test(args) -> int:
-    argv = _test_argv(args)
-    bundle, kind = load_bundle(args.bundle), _allowed_isolation(args.no_sandbox)
-    url, code = _serve_for(bundle, argv, kind, args.timeout)
+    argv, hidden = _test_argv(args), hidden_paths(args.bundle)
+    bundle, kind = load_bundle(args.bundle), _allowed_isolation(args.no_sandbox, hidden)
+    url, code = _serve_for(bundle, TestRun(argv, kind, hidden, args.timeout))
     print(json.dumps({"url": url, "argv": argv, "exit_code": code, "sandbox": kind}))
     if kind is None:
         print("stand-in test: WARNING no OS sandbox isolates the test command; only the environment is scrubbed",
@@ -598,7 +703,8 @@ def _serve(args) -> int:
 
 def _build_summary(report: dict) -> str:
     counts = report["coverage"]["counts"]
-    where = report["bundle"] or f"the draft {report['draft']}"
+    where = report["bundle"] or (f"the draft {report['draft']}" if report["draft"] else
+                                 f"no draft; the rejected bundle stays in {report['rejected']}")
     leaks = f"; {len(report['findings'])} leak finding(s) block the publication" if report["findings"] else ""
     return (f"stand-in: {counts['stateful']} stateful, {counts['static-replay']} static-replay, "
             f"{counts['unmodeled']} unmodeled endpoint(s); wrote {where}{leaks}")
@@ -617,16 +723,14 @@ def _inputs(args) -> tuple[list[str], list[str]]:
 
 def _build(args) -> int:
     t = state.load(args.task)
-    standin.forget_draft(t)
-    captures = standin.load_captures(t, *_inputs(args))
-    code, report = standin.build(t, captures, redact.load_secrets_file(args.secrets_file))
+    code, report = standin.build(t, _inputs(args), args.secrets_file, model_misses)
     _print_report(report)
     return code
 
 
 def _publish(args) -> int:
     t = state.load(args.task)
-    code, report = standin.publish(t, redact.load_secrets_file(args.secrets_file))
+    code, report = standin.publish(t, args.secrets_file)
     _print_report(report)
     return code
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -9,7 +10,7 @@ from functools import cached_property, partial
 from operator import attrgetter, itemgetter
 from urllib.parse import urlsplit
 
-from .. import index, schema, task
+from .. import schema, task
 from ..scan import Finding
 from ..task import Task, TaskError
 from . import app_handoff, app_roles, app_scan, authority, redact, runner, state
@@ -21,6 +22,9 @@ SCENARIO_SCHEMA = "scenario"
 CAPTURE_LIMIT = 64 << 20
 BUNDLE_LIMIT = app_scan.MAX_ARTIFACT_BYTES
 BUNDLE_REL = "standin/bundle.json"
+REJECTED_REL = "standin/rejected-bundle.json"
+BUILD_RECORD = "standin-build.json"
+PUBLIC_NAMES = "public-names.json"
 DRAFT_KEY = f"D/{BUNDLE_REL}"
 SANITIZER_UNIT = "standin"
 CONTROL = "/__standin/"
@@ -48,21 +52,44 @@ SOURCE_SUFFIXES = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".map", ".html"
 MARKUP = ("<!doctype", "<html", "<script")
 STATIC_REASON = "no confirmed write models this endpoint; recorded responses replay in order"
 NOT_FOUND = {"status": 404, "mime": "application/json", "respond": "body", "body": '{"error": "not_found"}'}
+UNPARSED = object()
+FORM_MIME = "application/x-www-form-urlencoded"
+EMPTY_STATUSES = (204, 205)
+SOURCE_MAP_KEYS = ("mappings", "sourcesContent")
+UNKNOWN_METHOD = "UNKNOWN"
+BROWSER_ACTION = "browser-action"
+WALL_REASONS = ("source-body", "unclassified-body")
+CHECKED, EXCLUDED, MISSING = "checked", "excluded", "missing"
 
 
-def _json(text):
+def parsed(text):
     try:
         return json.loads(text)
     except (TypeError, ValueError, RecursionError):
-        return None
+        return UNPARSED
 
 
-def _parses(text: str) -> bool:
-    try:
-        json.loads(text)
-    except (ValueError, RecursionError):
-        return False
-    return True
+def _json(text):
+    value = parsed(text)
+    return None if value is UNPARSED else value
+
+
+def media(mime) -> str:
+    return mime.split(";", 1)[0].strip().lower() if isinstance(mime, str) else ""
+
+
+def source_map(value) -> bool:
+    keys = set(value) if isinstance(value, dict) else set()
+    return bool(keys & set(SOURCE_MAP_KEYS)) or {"version", "sources"} <= keys
+
+
+def data_body(text, mime) -> bool:
+    if text is None or text == "":
+        return True
+    value = parsed(text)
+    if value is UNPARSED:
+        return media(mime) == FORM_MIME
+    return not source_map(value)
 
 
 @dataclass(frozen=True)
@@ -170,12 +197,12 @@ def unresolved_flag(capture) -> str | None:
 def _bad_step(step) -> bool:
     status = step.get("status") if isinstance(step, dict) else None
     if status == "passed":
-        return step.get("error") is not None
+        return step.get("error") is not None or step.get("evidence") is None
     return status == "cancelled" and step.get("evidence") is not None
 
 
 def _bad_shot(shot) -> bool:
-    return isinstance(shot, dict) and shot.get("path") is not None and shot.get("error") is not None
+    return isinstance(shot, dict) and (shot.get("path") is None) == (shot.get("error") is None)
 
 
 def record_problem(data: dict) -> str | None:
@@ -210,6 +237,7 @@ def _own(t: Task, rel: str, data: dict) -> dict:
 class Source:
     capture: dict
     steps: list | None = None
+    units: tuple[str, ...] = ()
 
 
 def _load_capture(t: Task, given: str) -> Source:
@@ -220,13 +248,20 @@ def _scenario_flag(scenario) -> str | None:
     return None if not _not_redacted(scenario) else "the scenario has no redaction record with redacted: true"
 
 
-def _scenario_capture(t: Task, given: str) -> Source:
+def _scenario_capture(t: Task, units: dict, given: str) -> Source:
     scenario = _read_valid(t, runner.relative_to(t.c, given), SCENARIO_SCHEMA, _scenario_flag)
-    return Source(_read_valid(t, scenario["capture"], CAPTURE_SCHEMA, unresolved_flag), scenario["steps"])
+    capture = _read_valid(t, scenario["capture"], CAPTURE_SCHEMA, unresolved_flag)
+    unit = units.get(scenario["name"])
+    return Source(capture, scenario["steps"], (unit,) if unit else ())
+
+
+def unit_names(t: Task) -> dict:
+    return app_roles.unit_names(t) if os.path.lexists(t.c / "capabilities.json") else {}
 
 
 def load_captures(t: Task, captures: list[str], scenarios: list[str]) -> list[Source]:
-    return [_load_capture(t, p) for p in captures] + [_scenario_capture(t, p) for p in scenarios]
+    units = unit_names(t) if scenarios else {}
+    return [_load_capture(t, p) for p in captures] + [_scenario_capture(t, units, p) for p in scenarios]
 
 
 def _is_id_key(key: str) -> bool:
@@ -343,18 +378,40 @@ def _redirected(row: dict, method: str, url: Url) -> bool:
     return 300 <= row["status"] < 400
 
 
+def _bodiless(row: dict, method: str, url: Url) -> bool:
+    status = row["status"]
+    expects = 200 <= status < 300 and status not in EMPTY_STATUSES and method != "HEAD"
+    return expects and row.get("response_body") is None
+
+
+def _request_mime(row: dict) -> str | None:
+    return _header(row.get("request_headers"), "content-type")
+
+
 def _source(row: dict, method: str, url: Url) -> bool:
-    return source_body(row.get("mime"), url.path, _body_text(row.get("response_body")))
+    response = source_body(row.get("mime"), url.path, _body_text(row.get("response_body")))
+    return response or source_body(_request_mime(row), "", _body_text(row.get("request_body")))
+
+
+def _source_shaped(row: dict, method: str, url: Url) -> bool:
+    texts = (_body_text(row.get("response_body")), _body_text(row.get("request_body")))
+    return any(source_map(parsed(text)) for text in texts if text)
 
 
 def _unparsed(row: dict, method: str, url: Url) -> bool:
     text = _body_text(row.get("response_body"))
-    return "json" in str(row.get("mime") or "").lower() and bool(text) and not _parses(text)
+    return "json" in media(row.get("mime")) and bool(text) and parsed(text) is UNPARSED
+
+
+def _unclassified(row: dict, method: str, url: Url) -> bool:
+    return not (data_body(_body_text(row.get("response_body")), row.get("mime"))
+                and data_body(_body_text(row.get("request_body")), _request_mime(row)))
 
 
 HEAD_CHECKS = ((_unsupported, "unsupported-method"), (_reserved, "reserved-path"), (_no_response, "no-response"),
-               (_incomplete, "failure"), (_redirected, "redirect"))
-BODY_CHECKS = ((_source, "source-body"), (_unparsed, "malformed"))
+               (_incomplete, "failure"), (_redirected, "redirect"), (_bodiless, "no-body"))
+BODY_CHECKS = ((_source, "source-body"), (_source_shaped, "source-body"), (_unparsed, "malformed"),
+               (_unclassified, "unclassified-body"))
 
 
 def _first(checks: tuple, row: dict, method: str, url: Url) -> str | None:
@@ -386,6 +443,16 @@ def _hop_url(hop) -> Url | None:
     return split_url(hop.get("url"), HTTP_SCHEMES) if isinstance(hop, dict) else None
 
 
+@dataclass(frozen=True)
+class Fate:
+    seq: int
+    step: object
+    url: str
+    status: object
+    reason: str | None
+    position: int | None
+
+
 class Survey:
     def __init__(self, ids: frozenset[str]) -> None:
         self.ids = ids
@@ -394,6 +461,13 @@ class Survey:
         self.endpoints: dict[tuple[str, str, str], Endpoint] = {}
         self.exclusions: list[dict] = []
         self.exchanges: list[Exchange] = []
+        self.fates: dict[str, list[Fate]] = {}
+
+    def fate(self, seq: int, row: dict, reason: str | None) -> None:
+        kept = self.fates.setdefault(self.scenario, [])
+        position = sum(1 for f in kept if f.reason is None) if reason is None else None
+        url = row.get("url") if isinstance(row.get("url"), str) else ""
+        kept.append(Fate(seq, row.get("step"), url, row.get("status"), reason, position))
 
     def label(self, origin: str) -> str:
         return self.origins.setdefault(origin, f"origin-{len(self.origins) + 1}")
@@ -411,19 +485,25 @@ class Survey:
         seq, method = _seq(row, position), _method(row)
         url = split_url(row.get("url"), HTTP_SCHEMES)
         if method is None or url is None:
-            self.exclude(seq, method or "", "malformed" if method is None else "bad-url")
+            reason = "malformed" if method is None else "bad-url"
+            self.exclude(seq, method or "", reason)
+            self.fate(seq, row, reason)
             return
-        self._add_hops(seq, method, row)
+        self._add_hops(seq, row)
         self._add_request(seq, method, url, row)
 
-    def _add_hops(self, seq: int, method: str, row: dict) -> None:
-        for url in filter(None, map(_hop_url, _list(row, "redirects"))):
-            self.endpoint(method, url).tally("redirect")
-            self.exclude(seq, method, "redirect")
+    def _add_hops(self, seq: int, row: dict) -> None:
+        for hop in _list(row, "redirects"):
+            url = _hop_url(hop)
+            if url is not None:
+                method = _method(hop) or UNKNOWN_METHOD
+                self.endpoint(method, url).tally("redirect")
+                self.exclude(seq, method, "redirect")
 
     def _add_request(self, seq: int, method: str, url: Url, row: dict) -> None:
         reason = _unusable(row, method, url)
         self.endpoint(method, url).tally(reason)
+        self.fate(seq, row, reason)
         if reason:
             self.exclude(seq, method, reason)
         else:
@@ -716,12 +796,18 @@ class Walk:
             self.problem = self.problem or PROBLEMS[op](self.res, store, x)
         return op in WRITES and x.status < 400 and not self.problem
 
+    def _changes(self, store: dict, op: str, x: Exchange) -> bool:
+        if op != "update":
+            return True
+        prior, body = store.get(x.item_id()), x.request_json
+        return isinstance(prior, dict) and isinstance(body, dict) and any(prior.get(k) != v for k, v in body.items())
+
     def _step(self, store: dict, steps: list[Exchange], i: int) -> None:
         x = steps[i]
         op = self.res.op(x)
         if not self._judge(store, op, x):
             return
-        if confirmed(self.res, op, x, steps[i + 1:]):
+        if self._changes(store, op, x) and confirmed(self.res, op, x, steps[i + 1:]):
             self.confirmed.add((x.method, x.template))
         getattr(self, f"_{op}")(store, x)
 
@@ -834,9 +920,10 @@ def model(res: Resource, scenarios: dict[str, list[Exchange]], names: list[str])
     return Model(_resource_entry(res, walk, ops), _stateful_keys(res, ops, walk))
 
 
-def models(found: Survey, names: list[str]) -> list[Model]:
+def models(found: Survey, names: list[str], dropped: set[tuple[str, str]]) -> list[Model]:
     scenarios = _scenarios(found.exchanges)
-    built = (model(Resource(o, c, found.exchanges), scenarios, names) for o, c in collections(found.exchanges))
+    places = (p for p in collections(found.exchanges) if p not in dropped)
+    built = (model(Resource(o, c, found.exchanges), scenarios, names) for o, c in places)
     kept = [m for m in built if m is not None]
     for n, m in enumerate(kept, 1):
         m.resource["resource_id"] = f"r{n}"
@@ -851,14 +938,15 @@ def _mode(found: Endpoint, key: tuple, stateful: set) -> tuple[str, str | None]:
     return "unmodeled", found.reasons.most_common(1)[0][0] if found.reasons else "malformed"
 
 
-def _endpoint_entry(key: tuple[str, str, str], found: Endpoint, stateful: set) -> dict:
+def _endpoint_entry(key: tuple[str, str, str], found: Endpoint, stateful: set, replays: Counter) -> dict:
     mode, reason = _mode(found, key, stateful)
     return {"endpoint_id": found.endpoint_id, "origin": key[0], "method": key[1], "template": key[2],
-            "mode": mode, "transactions": found.count, "reason": reason}
+            "mode": mode, "transactions": found.count, "static_replays": replays[key], "reason": reason}
 
 
 def coverage(found: Survey, stateful: set) -> dict:
-    endpoints = [_endpoint_entry(key, ep, stateful) for key, ep in found.endpoints.items()]
+    replays = Counter(x.endpoint_key for x in found.exchanges if x.endpoint_key not in stateful or x.queried)
+    endpoints = [_endpoint_entry(key, ep, stateful, replays) for key, ep in found.endpoints.items()]
     counts = Counter(e["mode"] for e in endpoints)
     return {"endpoints": endpoints, "exclusions": found.exclusions, "counts": {m: counts[m] for m in MODES}}
 
@@ -885,45 +973,90 @@ def _step(x: Exchange) -> dict:
             "expect": {"status": x.status, "mime": x.mime, "body": x.response}}
 
 
-def _http_assert(step: dict) -> dict | None:
+def _row(step: dict, state: str, reason: str | None = None, check: dict | None = None) -> dict:
+    return {"index": step["index"], "action": step["action"], "state": state, "reason": reason, "check": check}
+
+
+def _checked(step: dict, fate: Fate) -> dict:
+    return _row(step, CHECKED, None, {"step": fate.position, "status": fate.status})
+
+
+def _judged(step: dict, fates: list[Fate], empty: tuple[str, str]) -> dict:
+    blocked = next((f for f in fates if f.reason is not None and f.reason not in WALL_REASONS), None)
+    if blocked is not None:
+        return _row(step, MISSING, blocked.reason)
+    kept = next((f for f in fates if f.reason is None), None)
+    if kept is not None:
+        return _checked(step, kept)
+    return _row(step, *(empty if not fates else (EXCLUDED, fates[0].reason)))
+
+
+def _assert_fates(inputs: dict, fates: list[Fate]) -> list[Fate]:
+    found = [f for f in fates if inputs["request"] in f.url and f.status == inputs["status"]]
+    kept = [f for f in found if f.reason is None]
+    return kept[:1] or found
+
+
+def _http_row(step: dict, inputs: dict, fates: list[Fate]) -> dict:
+    if "status" not in inputs:
+        return _row(step, MISSING, "not-recorded")
+    return _judged(step, _assert_fates(inputs, fates), (MISSING, "not-recorded"))
+
+
+def _step_fates(step: dict, fates: list[Fate]) -> list[Fate]:
+    seqs = set(((step.get("evidence") or {}).get("http") or []))
+    return [f for f in fates if f.seq in seqs or f.step == step["index"]]
+
+
+def _evidence_lost(step: dict) -> bool:
+    return bool((step.get("evidence") or {}).get("failures"))
+
+
+def classify(step: dict, fates: list[Fate]) -> dict:
+    if step["status"] != "passed":
+        return _row(step, MISSING, "step-not-passed")
+    if _evidence_lost(step):
+        return _row(step, MISSING, "evidence-lost")
     inputs = step.get("inputs") or {}
-    usable = step["action"] == "assert" and step["status"] == "passed"
-    return inputs if usable and isinstance(inputs.get("request"), str) and "status" in inputs else None
+    if step["action"] == "assert" and isinstance(inputs.get("request"), str):
+        return _http_row(step, inputs, fates)
+    return _judged(step, _step_fates(step, fates), (EXCLUDED, BROWSER_ACTION))
 
 
-def _replay_check(step: dict, exchanges: list[Exchange]) -> dict | None:
-    inputs = _http_assert(step)
-    if inputs is None:
-        return None
-    found = (i for i, x in enumerate(exchanges) if inputs["request"] in x.url and x.status == inputs["status"])
-    position = next(found, None)
-    return None if position is None else {"step": position, "status": inputs["status"]}
+def _losses(capture: dict) -> dict:
+    counts = {k: capture.get(k) for k in ("dropped", "lost")}
+    found = {k: v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 0 for k, v in counts.items()}
+    return {**found, "failures": len(_list(capture, "failures"))}
 
 
-def _checks(steps: list, exchanges: list[Exchange]) -> list[dict]:
-    return [{"index": s["index"], "action": s["action"], "check": _replay_check(s, exchanges)} for s in steps]
-
-
-def _scenario_entry(name: str, source: Source, exchanges: list[Exchange]) -> dict:
-    entry = {"scenario_id": name, "steps": [_step(x) for x in exchanges]}
-    if source.steps is not None:
-        entry["checks"] = _checks(source.steps, exchanges)
-    return entry
+def _scenario_entry(name: str, source: Source, exchanges: list[Exchange], fates: list[Fate]) -> dict:
+    checks = [classify(s, fates) for s in source.steps or []]
+    return {"scenario_id": name, "units": sorted(set(source.units)), "capture": _losses(source.capture),
+            "steps": [_step(x) for x in exchanges], "checks": checks}
 
 
 def _scenario_entries(found: Survey, names: list[str], sources: list[Source]) -> list[dict]:
     grouped = _scenarios(found.exchanges)
-    return [_scenario_entry(n, s, grouped.get(n, [])) for n, s in zip(names, sources)]
+    return [_scenario_entry(n, s, grouped.get(n, []), found.fates.get(n, [])) for n, s in zip(names, sources)]
 
 
-def make_bundle(sources: list[Source], created: str) -> dict:
-    names = [f"scenario-{n}" for n in range(1, len(sources) + 1)]
-    found = survey(list(map(attrgetter("capture"), sources)), names)
-    kept = models(found, names)
+def _bundle(found: Survey, names: list[str], sources: list[Source], kept: list[Model], created: str) -> dict:
     stateful = set().union(*map(attrgetter("stateful"), kept))
     return {"format": FORMAT, "created": created, "origins": list(found.origins.values()) or ["origin-1"],
             "resources": list(map(attrgetter("resource"), kept)), "static": static_entries(found, stateful),
             "coverage": coverage(found, stateful), "scenarios": _scenario_entries(found, names, sources)}
+
+
+def make_bundle(sources: list[Source], created: str, misses) -> dict:
+    names = [f"scenario-{n}" for n in range(1, len(sources) + 1)]
+    found = survey(list(map(attrgetter("capture"), sources)), names)
+    dropped: set[tuple[str, str]] = set()
+    while True:
+        bundle = _bundle(found, names, sources, models(found, names, dropped), created)
+        missed = misses(bundle) - dropped
+        if not missed:
+            return bundle
+        dropped |= missed
 
 
 def serialize(bundle: dict) -> bytes:
@@ -951,14 +1084,56 @@ def _route_error(routes: dict, endpoint: dict) -> str | None:
 
 
 def _check_errors(scenario: dict) -> list[str]:
-    targets = [c["check"]["step"] for c in scenario.get("checks", []) if c["check"]]
+    targets = [c["check"]["step"] for c in scenario["checks"] if c["check"]]
     return [f"scenario {scenario['scenario_id']} has a check of step {n}, which it does not replay"
             for n in targets if n >= len(scenario["steps"])]
 
 
+def _row_error(scenario: dict, row: dict) -> str | None:
+    checked = row["state"] == CHECKED
+    if checked == (row["check"] is not None) and checked == (row["reason"] is None):
+        return None
+    return f"scenario {scenario['scenario_id']} step {row['index']} is {row['state']} with the wrong check or reason"
+
+
+def _row_errors(scenario: dict) -> list[str]:
+    return [e for e in (_row_error(scenario, r) for r in scenario["checks"]) if e]
+
+
+RESPONDS = {"list": ("records",), "read": ("record",), "create": ("record",), "update": ("record", "body"),
+            "delete": ("body",), "missing": ("body",)}
+
+
+def _operation_specs(resource: dict) -> list[tuple[str, dict]]:
+    ops = resource["operations"]
+    named = [(name, ops[name]) for name in RESPONDS if ops[name] is not None]
+    return named + [("update", spec) for spec in (ops.get("methods") or {}).values() if spec is not None]
+
+
+def _resource_errors(resource: dict) -> list[str]:
+    rid = resource["resource_id"]
+    errors = [f"resource {rid} has a list_key and no envelope, or an envelope and no list_key"
+              ] if (resource["list_key"] is None) != (resource["envelope"] is None) else []
+    return errors + [f"resource {rid} answers {name} with {spec['respond']}" for name, spec in _operation_specs(resource)
+                     if spec["respond"] not in RESPONDS[name]]
+
+
+def _static_error(endpoints: dict, entry: dict) -> str | None:
+    found = endpoints.get(entry["endpoint"])
+    if found is not None and (found["origin"], found["method"]) == (entry["origin"], entry["method"]):
+        return None
+    return f"the static entry of {entry['method']} {entry['target']} names no endpoint of its origin and method"
+
+
+def _static_errors(bundle: dict) -> list[str]:
+    endpoints = {e["endpoint_id"]: e for e in bundle["coverage"]["endpoints"]}
+    return [e for e in (_static_error(endpoints, s) for s in bundle["static"]) if e]
+
+
 def reference_errors(bundle: dict) -> list[str]:
-    errors = map(partial(_route_error, route_map(bundle)), bundle["coverage"]["endpoints"])
-    return [e for e in errors if e] + [e for s in bundle["scenarios"] for e in _check_errors(s)]
+    errors = [e for e in map(partial(_route_error, route_map(bundle)), bundle["coverage"]["endpoints"]) if e]
+    errors += [e for r in bundle["resources"] for e in _resource_errors(r)] + _static_errors(bundle)
+    return errors + [e for s in bundle["scenarios"] for e in _check_errors(s) + _row_errors(s)]
 
 
 def schema_errors(bundle) -> list[str]:
@@ -996,8 +1171,8 @@ def redaction_leaks(expanded: dict, declared: list[str]) -> bool:
 
 
 def _decoded(text):
-    value = _json(text) if isinstance(text, str) and text[:1] in ("{", "[") else None
-    return value if isinstance(value, (dict, list)) else text
+    value = parsed(text) if isinstance(text, str) and text.strip() else UNPARSED
+    return text if value is UNPARSED else value
 
 
 def expand(value):
@@ -1008,80 +1183,166 @@ def expand(value):
     return value
 
 
-def _bodies(expanded: dict) -> list:
-    return [n["body"] for n in _walk(expanded) if isinstance(n, dict) and "body" in n]
+def _keys(node) -> list[str]:
+    return [k for n in _walk(node) if isinstance(n, dict) for k in n]
 
 
-def _resource_data(resource: dict) -> list:
-    observed = [o["values"] for g in resource["generated"] for o in g["observed"]]
-    shapes = [g["shape"] for g in resource["generated"]]
-    return [i["records"] for i in resource["initial"]] + [resource["envelope"]] + observed + shapes
+def _leaves(node) -> list:
+    return [v for v in _walk(node) if not isinstance(v, (dict, list)) and v is not None]
 
 
-def wire_nodes(expanded: dict) -> list:
-    return _bodies(expanded) + [d for r in expanded["resources"] for d in _resource_data(r)]
+def _query_only(entry: dict) -> dict:
+    return {**entry, "target": urlsplit(entry["target"]).query}
 
 
-def _targets(bundle: dict) -> list[str]:
-    return [s["target"] for s in bundle["static"]] + [s["target"] for c in bundle["scenarios"] for s in c["steps"]]
+def value_view(expanded: dict) -> dict:
+    endpoints = [{**e, "template": ""} for e in expanded["coverage"]["endpoints"]]
+    return {**expanded, "coverage": {**expanded["coverage"], "endpoints": endpoints},
+            "resources": [{**r, "collection": "", "item": ""} for r in expanded["resources"]],
+            "static": list(map(_query_only, expanded["static"])),
+            "scenarios": [{**c, "steps": list(map(_query_only, c["steps"]))} for c in expanded["scenarios"]]}
 
 
-def _segments(path: str) -> set[str]:
-    return {s for s in path.split("/") if s}
+def _path(value: str) -> str:
+    return urlsplit(value).path
 
 
-def _field_names(resource: dict) -> set[str]:
-    return {f for f in (resource["id_key"], resource["list_key"]) if f} | {g["field"] for g in resource["generated"]}
+@dataclass
+class Scopes:
+    groups: dict = field(default_factory=dict)
+
+    def add(self, scope, texts) -> None:
+        self.groups.setdefault(frozenset(scope), []).extend(t for t in texts if isinstance(t, str))
 
 
-def _path_names(bundle: dict) -> set[str]:
-    paths = [e["template"] for e in bundle["coverage"]["endpoints"]] + [urlsplit(t).path for t in _targets(bundle)]
-    return set().union(*map(_segments, paths))
+def _endpoint_of(bundle: dict, origin: str, method: str, path: str) -> set:
+    found = (e for e in bundle["coverage"]["endpoints"] if (e["origin"], e["method"]) == (origin, method)
+             and _template_re(e["template"]).fullmatch(path))
+    return {(method, e["template"]) for e in found}
 
 
-def wire_names(bundle: dict, nodes: list) -> set[str]:
-    keys = {k for n in _walk(nodes) if isinstance(n, dict) for k in n}
-    return keys | set().union(*map(_field_names, bundle["resources"])) | _path_names(bundle)
+def _template_re(template: str) -> re.Pattern:
+    parts = ("[^/]+" if seg.startswith("{id") and seg.endswith("}") else re.escape(seg) for seg in template.split("/"))
+    return re.compile("/".join(parts))
 
 
-def _values(node):
-    if isinstance(node, dict):
-        return [_values(v) for v in node.values()]
-    if isinstance(node, list):
-        return [_values(v) for v in node]
-    return node
+def _resource_scope(scopes: Scopes, resource: dict) -> None:
+    routes = {(m, t) for m, t, _ in stateful_routes(resource)}
+    names = [resource["collection"], resource["item"], resource["id_key"], resource["list_key"]]
+    scopes.add(routes, names + [g["field"] for g in resource["generated"]] + _keys(resource))
 
 
-def approved_names(t: Task) -> frozenset[str]:
+def _static_scope(scopes: Scopes, endpoints: dict, entry: dict) -> None:
+    found = endpoints[entry["endpoint"]]
+    scopes.add({(found["method"], found["template"])}, [_path(entry["target"])] + _keys(entry["responses"]))
+
+
+def _step_scope(scopes: Scopes, bundle: dict, step: dict) -> None:
+    scope = _endpoint_of(bundle, step["origin"], step["method"], _path(step["target"]))
+    scopes.add(scope, [_path(step["target"])] + _keys(step))
+
+
+def name_scopes(expanded: dict) -> Scopes:
+    scopes, endpoints = Scopes(), {e["endpoint_id"]: e for e in expanded["coverage"]["endpoints"]}
+    for e in expanded["coverage"]["endpoints"]:
+        scopes.add({(e["method"], e["template"])}, [e["template"]])
+    for resource in expanded["resources"]:
+        _resource_scope(scopes, resource)
+    for entry in expanded["static"]:
+        _static_scope(scopes, endpoints, entry)
+    for step in (s for c in expanded["scenarios"] for s in c["steps"]):
+        _step_scope(scopes, expanded, step)
+    return scopes
+
+
+ROUTE_RE = re.compile(r"^(?:([A-Z]{1,16})\s+)?(/[^\s?#]*)")
+
+
+def route_of(name: str) -> tuple[str | None, list[str]] | None:
+    found = ROUTE_RE.match(name.strip())
+    return (found.group(1), found.group(2).split("/")) if found else None
+
+
+def _param_segment(seg: str) -> bool:
+    return seg.startswith(("{", ":", "<")) or seg == "*"
+
+
+def _segment_hits(declared: str, template: str) -> bool:
+    return declared.casefold() == template.casefold() or (_param_segment(declared) and template.startswith("{id"))
+
+
+def route_hits(route: tuple[str | None, list[str]], method: str, template: str) -> bool:
+    parts = template.split("/")
+    same = route[0] in (None, method) and len(route[1]) == len(parts)
+    return same and all(map(_segment_hits, route[1], parts))
+
+
+@dataclass(frozen=True)
+class Approval:
+    routes: tuple
+    names: frozenset[str]
+
+    def covers(self, scope: frozenset) -> bool:
+        return any(route_hits(r, m, t) for r in self.routes for m, t in scope)
+
+
+def _approval(operator: frozenset[str], spec) -> Approval:
+    contract = spec.get("public_contract") if isinstance(spec, dict) else None
+    items = [i for i in contract if isinstance(i, dict)] if isinstance(contract, list) else []
+    routes = [route_of(i["name"]) for i in items if i.get("kind") == "http-route" and isinstance(i.get("name"), str)]
+    names = frozenset(n.casefold() for n in app_scan.public_names(spec)) & operator
+    return Approval(tuple(r for r in routes if r), names)
+
+
+def operator_names(t: Task) -> frozenset[str]:
+    path = state.operator_root(t) / PUBLIC_NAMES
+    if not os.path.lexists(path):
+        return frozenset()
+    names = authority.trusted(t, path).doc.get("public_names")
+    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+        raise TaskError(f"refused: O/{PUBLIC_NAMES} has no public_names list of strings; the operator must fix it")
+    return frozenset(n.casefold() for n in names)
+
+
+def approvals(t: Task) -> list[Approval]:
+    operator = operator_names(t)
     items = app_handoff.read_package(t).get("items") or []
-    specs = (json.loads(authority.check(t, t.k / "handoff" / item["file"])) for item in items)
-    names = set().union(*map(app_scan.public_names, specs))
-    words = {w for n in names for w in index.IDENT_RE.findall(n)}
-    return frozenset(x.casefold() for x in names | words)
+    return [_approval(operator, authority.trusted(t, t.k / "handoff" / item["file"]).doc) for item in items]
 
 
-def _name_findings(t: Task, wall, bundle: dict, nodes: list) -> list[Finding]:
-    scan = app_scan.Scan(wall, approved_names(t))
-    scan.text("\n".join(sorted(wire_names(bundle, nodes))), app_scan.DATA_RULES, True)
-    return scan.findings()
+def approved_for(found: list[Approval], scope: frozenset) -> frozenset[str]:
+    return frozenset().union(*(a.names for a in found if a.covers(scope)))
 
 
-def _value_findings(wall, bundle: dict, nodes: list) -> list[Finding]:
+def _name_findings(t: Task, wall, expanded: dict) -> list[Finding]:
+    found, out = approvals(t), []
+    for scope, texts in name_scopes(expanded).groups.items():
+        scan = app_scan.Scan(wall, approved_for(found, scope))
+        scan.text("\n".join(sorted(set(texts))), app_scan.DATA_RULES, True)
+        out += scan.findings()
+    return out
+
+
+def _value_findings(wall, expanded: dict) -> list[Finding]:
     scan = app_scan.Scan(wall, frozenset())
-    scan.data([_values(n) for n in nodes] + [urlsplit(t).query for t in _targets(bundle)])
-    for mapping in (n for n in _walk(nodes) if isinstance(n, dict)):
+    scan.data(_leaves(value_view(expanded)))
+    for mapping in (n for n in _walk(expanded) if isinstance(n, dict)):
         scan.fields(mapping)
     return scan.findings()
 
 
 def _carries_source(node) -> bool:
-    return isinstance(node, dict) and "mime" in node and source_body(node["mime"], "", node.get("body"))
+    if not (isinstance(node, dict) and "mime" in node and isinstance(node.get("body"), str)):
+        return False
+    return source_body(node["mime"], "", node["body"]) or not data_body(node["body"], node["mime"])
 
 
 def _source_findings(bundle: dict) -> list[Finding]:
-    paths = (urlsplit(s["target"]).path for s in bundle["static"])
+    paths = [_path(s["target"]) for s in bundle["static"]] + [_path(s["target"]) for c in bundle["scenarios"]
+                                                               for s in c["steps"]]
     if any(map(_carries_source, _walk(bundle))) or any(p.lower().endswith(SOURCE_SUFFIXES) for p in paths):
-        return [Finding("source-body", "a response body of a script, style or HTML type is in the bundle", "block")]
+        return [Finding("source-body", "a body of a script, style, HTML, source map or other non-JSON type is in the "
+                        "bundle", "block")]
     return []
 
 
@@ -1089,9 +1350,9 @@ def _unique(findings: list[Finding]) -> list[Finding]:
     return list({f.check: f for f in reversed(findings)}.values())[::-1]
 
 
-def _scan_findings(t: Task, bundle: dict, nodes: list) -> list[Finding]:
+def _scan_findings(t: Task, expanded: dict) -> list[Finding]:
     wall = app_scan.load_wall(t)
-    return _name_findings(t, wall, bundle, nodes) + _value_findings(wall, bundle, nodes)
+    return _name_findings(t, wall, expanded) + _value_findings(wall, expanded)
 
 
 def _redaction_findings(expanded: dict, declared: list[str]) -> list[Finding]:
@@ -1102,7 +1363,7 @@ def _redaction_findings(expanded: dict, declared: list[str]) -> list[Finding]:
 
 def leak_findings(t: Task, bundle: dict, declared: list[str]) -> list[Finding]:
     expanded = expand(bundle)
-    found = _scan_findings(t, bundle, wire_nodes(expanded)) + _source_findings(bundle)
+    found = _scan_findings(t, expanded) + _source_findings(bundle)
     return _unique(found + _redaction_findings(expanded, declared))
 
 
@@ -1128,22 +1389,66 @@ def publish_path(t: Task):
     return t.k / BUNDLE_REL
 
 
+def rejected_path(t: Task):
+    return t.c / REJECTED_REL
+
+
 def _report(t: Task, data: bytes, bundle: dict, findings: list[Finding]) -> dict:
-    return {"draft": str(draft_path(t)), "bundle": None, "sha256": hashlib.sha256(data).hexdigest(),
-            "coverage": bundle["coverage"], "findings": [{"check": f.check, "detail": f.detail} for f in findings]}
+    where = {"draft": None, "rejected": str(rejected_path(t))} if findings else {"draft": str(draft_path(t)),
+                                                                                  "rejected": None}
+    return {**where, "bundle": None, "sha256": hashlib.sha256(data).hexdigest(), "coverage": bundle["coverage"],
+            "findings": [{"check": f.check, "detail": f.detail} for f in findings]}
 
 
-def forget_draft(t: Task) -> None:
+def _build_record_path(t: Task):
+    return state.private_root(state.authority_root(t)) / BUILD_RECORD
+
+
+def declared_sha256(declared: list[str]) -> str:
+    return hashlib.sha256(json.dumps(sorted(set(declared))).encode("utf-8")).hexdigest()
+
+
+def _record_build(t: Task, status: str, declared: list[str] | None) -> None:
+    task.write_json(_build_record_path(t), {"state": status, "recorded": task.now(),
+                                            "declared_sha256": None if declared is None else declared_sha256(declared)})
+
+
+def build_record(t: Task) -> dict:
+    path = _build_record_path(t)
+    doc = task.read_json(path) if path.is_file() and not path.is_symlink() else None
+    return doc if isinstance(doc, dict) else {}
+
+
+def withdraw(t: Task) -> None:
+    _record_build(t, "pending", None)
     draft_path(t).unlink(missing_ok=True)
+    rejected_path(t).unlink(missing_ok=True)
+    authority.record(t, publish_path(t), None)
 
 
-def build(t: Task, sources: list[Source], declared: list[str]) -> tuple[int, dict]:
-    bundle = _valid(make_bundle(sources, task.now()))
+def _write(t: Task, root, rel: str, data: bytes) -> None:
+    (root / rel).parent.mkdir(mode=0o700, exist_ok=True)
+    runner.write_under(root, rel, data)
+
+
+def _build(t: Task, inputs: tuple[list[str], list[str]], secrets_file: str | None, misses) -> tuple[int, dict]:
+    withdraw(t)
+    declared = redact.load_secrets_file(secrets_file)
+    bundle = _valid(make_bundle(load_captures(t, *inputs), task.now(), misses))
     data = _sized(serialize(bundle))
     findings = leak_findings(t, bundle, declared)
-    draft_path(t).parent.mkdir(mode=0o700, exist_ok=True)
-    runner.write_under(t.d, BUNDLE_REL, data)
-    return (1 if findings else 0), _report(t, data, bundle, findings)
+    if findings:
+        _write(t, t.c, REJECTED_REL, data)
+        _record_build(t, "rejected", declared)
+        return 1, _report(t, data, bundle, findings)
+    _write(t, t.d, BUNDLE_REL, data)
+    _record_build(t, "built", declared)
+    return 0, _report(t, data, bundle, findings)
+
+
+def build(t: Task, inputs: tuple[list[str], list[str]], secrets_file: str | None, misses) -> tuple[int, dict]:
+    with state.transition(t), app_handoff.package_lock(t):
+        return _build(t, inputs, secrets_file, misses)
 
 
 def sanitized_digest(t: Task) -> str | None:
@@ -1170,11 +1475,24 @@ def _checked_draft(t: Task) -> bytes:
     return data
 
 
-def _publish(t: Task, declared: list[str]) -> tuple[int, dict]:
+def _declared(t: Task, secrets_file: str | None) -> list[str]:
+    record = build_record(t)
+    if record.get("state") != "built":
+        raise TaskError(f"refused {DRAFT_KEY}: the last standin build is {record.get('state') or 'not run'}, not "
+                        "built; run recreate standin build again")
+    declared = redact.load_secrets_file(secrets_file)
+    if record.get("declared_sha256") != declared_sha256(declared):
+        raise TaskError("refused: publish needs the same declared secrets as the last standin build; give the same "
+                        "--secrets-file to both")
+    return declared
+
+
+def _publish(t: Task, secrets_file: str | None) -> tuple[int, dict]:
+    declared = _declared(t, secrets_file)
     data = _checked_draft(t)
     bundle = _parsed(data)
     findings = leak_findings(t, bundle, declared)
-    report = _report(t, data, bundle, findings)
+    report = {**_report(t, data, bundle, findings), "draft": str(draft_path(t)), "rejected": None}
     if findings:
         authority.record(t, publish_path(t), None)
         return 1, report
@@ -1183,10 +1501,10 @@ def _publish(t: Task, declared: list[str]) -> tuple[int, dict]:
     return 0, report
 
 
-def publish(t: Task, declared: list[str]) -> tuple[int, dict]:
-    with app_handoff.package_lock(t):
+def publish(t: Task, secrets_file: str | None) -> tuple[int, dict]:
+    with state.transition(t), app_handoff.package_lock(t):
         try:
-            return _publish(t, declared)
+            return _publish(t, secrets_file)
         except (TaskError, state.SchemaFailure):
             authority.record(t, publish_path(t), None)
             raise
