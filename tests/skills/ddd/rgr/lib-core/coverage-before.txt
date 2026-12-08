@@ -1,0 +1,15 @@
+Command: find tests/skills/ddd -name '*.test.mjs' -print0 | xargs -0 node --test --experimental-test-coverage
+Result: 40 tests, 40 pass, 0 fail
+Note: coverage includes the CLI runs in child processes, because node passes its coverage settings to them.
+
+file                                                 line%  branch%   funcs%
+skills/ddd-orchestrate/scripts/bin/ddd.mjs           46.93    50.00    47.37
+skills/ddd-orchestrate/scripts/lib/manifest.mjs      17.84   100.00     7.14
+skills/ddd-orchestrate/scripts/lib/workspace.mjs     89.37    84.87    93.33
+skills/ddd-orchestrate/scripts/lib/jsonschema.mjs    72.30    62.75    70.59
+
+Uncovered lines:
+ddd.mjs: 55-60 66 71-131 133-142 175-181 183-190 192-210 212-225 232-234 242-244 248-250 255-264 274-275
+manifest.mjs: 13-14 17-18 21-22 26-28 32-102 104-107 110-145 148-149 151-165 168-172 174-176 178-181 183-185
+workspace.mjs: 14-15 23 51-52 205-207 215-216 220-226 229-238
+jsonschema.mjs: 31-37 41-47 49-59 86 139-142 174-176 180-182 207-226 230-234 241-243 249-251 253-254 262-263 266-268 270-271 273-275 282-283 285-286 298-301 303-304 310-311 319-320 324 334-340 342-347 385-387 389-390 407 412-414 424-425
