@@ -1,0 +1,288 @@
+schema_version: 1
+skill: godot-audio-system
+source_digest: "sha256:8544fdc9c9cceb3c0f07c600c873953df1e5837dfd3f74f279fd095e1cd2bd45"
+kind: reference
+intent: >-
+  Reference for audio in Godot 4.3+ (fleet additions target 4.7): player node
+  types, bus layout and dB volume math, spatial players, a music manager
+  autoload, an SFX pool, settings sliders, adaptive music streams and import
+  rules. Deep branches in references/ cover sidechain ducking, a priority
+  voice pool with stealing, per-sound caps, randomizer and polyphonic
+  streams, occlusion, Area3D reverb and bus-override zones with the 4.7
+  area_mask default, Doppler, surface footsteps, distance culling, the heard
+  audio clock for beats and subtitles, beat-aligned music switches,
+  AudioStreamGenerator tones and spectrum-analyzer visuals.
+triggers:
+  - phrase: "audio buses, AudioStreamPlayer or spatial audio in Godot"
+    when: "the task adds or fixes sound playback, volume or routing in a Godot project"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "music manager, SFX pooling or dynamic mixing"
+    when: "the task needs persistent music, many one-shot sounds or runtime mix control"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "volume slider or mute for a bus"
+    when: "the task converts a slider value to bus volume or mutes a bus"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Audio Bus Management}
+  - phrase: "music restarts on scene change"
+    when: "background music stops or restarts when the scene changes"
+    depth: 1
+    source: {file: SKILL.md, section: 11. Common Pitfalls}
+  - phrase: "underwater bus override stopped working after Godot 4.7"
+    when: "an Area2D or Area3D audio_bus_override no longer affects a player"
+    depth: 1
+    source: {file: SKILL.md, section: AudioListener}
+  - phrase: "crossfade between music tracks"
+    when: "the task switches background tracks smoothly"
+    depth: 1
+    source: {file: references/music-manager.md, section: 5. Music Manager (Autoload)}
+  - phrase: "settings menu volume sliders with persistence"
+    when: "the task wires HSlider controls to bus volumes and saves them"
+    depth: 1
+    source: {file: references/audio-settings.md, section: 8. Audio Settings Integration}
+  - phrase: "adaptive music with layers or clip transitions"
+    when: "music must change with combat or exploration state"
+    depth: 1
+    source: {file: references/interactive-music.md, section: 10. Interactive & Adaptive Music (Godot 4.3+)}
+  - phrase: "resume exploration music where it left off"
+    when: "a clip transition must return to the previous playback position on Godot 4.7+"
+    depth: 2
+    source: {file: references/interactive-music.md, section: Resume-Position Transitions (Godot 4.7+)}
+  - phrase: "load a WAV file at runtime"
+    when: "audio is loaded from disk outside the import system on Godot 4.4+"
+    depth: 2
+    source: {file: references/interactive-music.md, section: Runtime WAV Loading (Godot 4.4+)}
+  - phrase: "duck music under dialogue"
+    when: "music must get quieter while a voice line plays"
+    depth: 2
+    source: {file: references/mixing-voices-and-ducking.md, section: 2. Duck Music Under Dialogue with a Sidechain}
+  - phrase: "too many sounds at once or voice stealing"
+    when: "many sounds compete and an important one must not be cut"
+    depth: 2
+    source: {file: references/mixing-voices-and-ducking.md, section: 3. A Voice Pool with Priorities}
+  - phrase: "cap identical sounds such as 50 explosions in 1 frame"
+    when: "copies of 1 sound sum into clipping"
+    depth: 2
+    source: {file: references/mixing-voices-and-ducking.md, section: 4. Cap Identical Sounds}
+  - phrase: "footsteps sound mechanical or repeat"
+    when: "repeated sounds need pitch and sample variation without code"
+    depth: 2
+    source: {file: references/mixing-voices-and-ducking.md, section: "5. Variation Without Code: AudioStreamRandomizer"}
+  - phrase: "sound behind a wall should be muffled"
+    when: "3D sound must react to level geometry by occlusion"
+    depth: 2
+    source: {file: references/spatial-acoustics.md, section: 2. Occlusion Behind Walls}
+  - phrase: "cave reverb zone or underwater bus on an Area3D"
+    when: "an Area3D must change how sound inside it is heard"
+    depth: 2
+    source: {file: references/spatial-acoustics.md, section: 3. Reverb and Bus Override Zones}
+  - phrase: "Doppler effect on cars or projectiles"
+    when: "fast moving sources need a pitch shift"
+    depth: 2
+    source: {file: references/spatial-acoustics.md, section: 4. Doppler}
+  - phrase: "footsteps depend on the ground surface"
+    when: "the step sound changes with the collider material"
+    depth: 2
+    source: {file: references/spatial-acoustics.md, section: 5. Footsteps by Surface}
+  - phrase: "stop looping sounds that are too far to hear"
+    when: "many looping 3D sources cost mixing time"
+    depth: 2
+    source: {file: references/spatial-acoustics.md, section: 6. Stop What Cannot Be Heard}
+  - phrase: "beat sync or subtitle timing drifts from the audio"
+    when: "gameplay or text must follow the heard audio position"
+    depth: 2
+    source: {file: references/audio-clock-and-analysis.md, section: 1. The Audio Clock Is Not the Frame Clock}
+  - phrase: "switch music on the next beat"
+    when: "2 plain players must crossfade on a beat boundary"
+    depth: 2
+    source: {file: references/audio-clock-and-analysis.md, section: 3. Change Music on a Beat}
+  - phrase: "generate a tone or engine hum in code"
+    when: "sound is synthesized with AudioStreamGenerator"
+    depth: 2
+    source: {file: references/audio-clock-and-analysis.md, section: "4. Sound Made in Code: AudioStreamGenerator"}
+  - phrase: "visuals driven by bass or the music spectrum"
+    when: "VFX or UI must react to bus level by frequency"
+    depth: 2
+    source: {file: references/audio-clock-and-analysis.md, section: "5. Visuals from the Mix: Spectrum Analyzer"}
+skill_links:
+  - type: composes_with
+    target: godot-event-bus
+    reason: "SKILL.md names godot-event-bus for decoupled audio triggers."
+  - type: composes_with
+    target: godot-save-load
+    when: ["audio settings must persist between launches"]
+    reason: "audio-settings.md hands the save and load of slider values to godot-save-load."
+  - type: composes_with
+    target: godot-resource-pattern
+    reason: "SKILL.md names godot-resource-pattern for audio data containers."
+  - type: similar_to
+    target: godot-sound-design
+    reason: "godot-sound-design covers sound effect design, ducking and loudness targets, which overlaps the mixing references."
+  - type: similar_to
+    target: godot-game-audio
+    reason: "godot-game-audio is another Godot audio skill that can cover the same playback tasks."
+  - type: composes_with
+    target: audio-review
+    when: ["finished sound effects need a review by ear"]
+    reason: "audio-review judges the sounds that this skill plays and mixes."
+topics:
+  - id: core-concepts
+    title: "Node types and bus layout"
+    triggers: ["AudioStreamPlayer2D", "AudioStreamPlayer3D", "Master Music SFX UI buses"]
+    summary: "Use AudioStreamPlayer for global sound and the 2D or 3D variants for positional sound; route every player to a named bus under Master."
+    source: {file: SKILL.md, section: 1. Core Concepts}
+  - id: playback-and-looping
+    title: "Playback and looping"
+    triggers: ["play()", "loop mode", "OGG vs WAV"]
+    summary: "Looping is set on the AudioStream resource at import, not on the player; use OGG for music and WAV for short SFX, and avoid MP3 for timing-critical sound."
+    source: {file: SKILL.md, section: 2. Basic Audio Playback}
+  - id: bus-volume
+    title: "Bus volume and effects"
+    triggers: ["set_bus_volume_db", "linear_to_db", "set_bus_effect_enabled"]
+    summary: "Bus volume is in dB; convert slider values with linear_to_db and db_to_linear, mute with set_bus_mute, and toggle bus effects such as a low-pass filter at runtime."
+    source: {file: SKILL.md, section: 3. Audio Bus Management}
+  - id: spatial-players
+    title: "Spatial players and listeners"
+    triggers: ["max_distance", "unit_size", "AudioListener3D", "area_mask 4.7"]
+    summary: "2D and 3D players attenuate by distance to the current camera or an explicit listener; since Godot 4.7 area_mask defaults to 0, so set layer 1 to keep Area bus overrides working."
+    source: {file: SKILL.md, section: 4. Spatial Audio (2D & 3D)}
+  - id: music-manager
+    title: "Music manager autoload"
+    triggers: ["MusicManager", "crossfade", "music survives scene change"]
+    summary: "A singleton autoload with 2 AudioStreamPlayer nodes tweens volume_db to crossfade; call play_music and stop_music from any script."
+    source: {file: references/music-manager.md, section: 5. Music Manager (Autoload)}
+  - id: sfx-pool
+    title: "SFX pool"
+    triggers: ["SFXPool", "round-robin players", "SFXPool2D"]
+    summary: "A fixed pool of players plays the next free one in round-robin order and interrupts the oldest when all are busy; a 2D variant plays at a position."
+    source: {file: references/sfx-pooling.md, section: 6. SFX Pool}
+  - id: audio-settings
+    title: "Audio settings sliders"
+    triggers: ["HSlider bus volume", "ConfigFile audio", "mute at 0.01"]
+    summary: "Slider values map to bus volume with linear_to_db, a value at or below 0.01 mutes the bus, and the values persist through a settings system."
+    source: {file: references/audio-settings.md, section: 8. Audio Settings Integration}
+  - id: adaptive-music
+    title: "Interactive and adaptive music"
+    triggers: ["AudioStreamPlaylist", "AudioStreamSynchronized", "AudioStreamInteractive"]
+    summary: "Playlist sequences tracks, Synchronized layers stems with volume blending, Interactive switches clips by designed transitions; 4.7 adds resume-position transitions and 4.4 adds runtime WAV loading."
+    source: {file: references/interactive-music.md, section: 10. Interactive & Adaptive Music (Godot 4.3+)}
+  - id: import-practice
+    title: "Audio import settings"
+    triggers: ["Force Mono", "BPM beat count", "16-bit 44.1kHz WAV"]
+    summary: "Enable loop for music, set BPM for rhythm games, force mono for 3D sources, and keep SFX as 16-bit 44.1kHz WAV."
+    source: {file: SKILL.md, section: 9. Audio Import Best Practices}
+  - id: common-pitfalls
+    title: "Common pitfalls"
+    triggers: ["sound does not play", "clicks or pops", "3D audio sounds flat"]
+    summary: "A table of 9 symptoms with cause and fix, such as a player outside the tree, a wrong bus name, a stereo source in 3D and MP3 start padding."
+    source: {file: SKILL.md, section: 11. Common Pitfalls}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["audio review", "audio done"]
+    summary: "12 checks: buses, bus property, formats, autoload music, crossfade, SFX pool, linear conversion, no -inf, mono 3D sources, saved settings, import looping and adaptive streams."
+    source: {file: SKILL.md, section: 12. Implementation Checklist}
+  - id: bus-roles-and-ducking
+    title: "Bus roles and sidechain ducking"
+    triggers: ["Voice bus", "AudioEffectCompressor sidechain", "Master limiter only"]
+    summary: "Route every player to a category bus and keep Master for the limiter; a compressor on Music with sidechain set to Voice lowers music while dialogue plays."
+    source: {file: references/mixing-voices-and-ducking.md, section: 2. Duck Music Under Dialogue with a Sidechain}
+  - id: voice-pool-priorities
+    title: "Priority voice pool"
+    triggers: ["voice stealing", "priority pool", "Sfx autoload"]
+    summary: "Each sound carries a priority; a full pool steals the oldest lowest-priority voice and never one with higher priority than the new sound."
+    source: {file: references/mixing-voices-and-ducking.md, section: 3. A Voice Pool with Priorities}
+  - id: identical-sound-caps
+    title: "Caps on identical sounds"
+    triggers: ["max_polyphony cap", "per-stream concurrency"]
+    summary: "Set max_polyphony on a single player, or count active voices per stream before play() in a shared pool."
+    source: {file: references/mixing-voices-and-ducking.md, section: 4. Cap Identical Sounds}
+  - id: randomizer-polyphonic
+    title: "AudioStreamRandomizer and AudioStreamPolyphonic"
+    triggers: ["AudioStreamRandomizer", "AudioStreamPolyphonic", "many one-shots from 1 node"]
+    summary: "A randomizer varies takes and pitch without code; a polyphonic stream plays many one-shots from 1 node."
+    source: {file: references/mixing-voices-and-ducking.md, section: "6. Many One-Shots from One Node: AudioStreamPolyphonic"}
+  - id: spatial-defaults
+    title: "3D player defaults"
+    triggers: ["attenuation_filter_cutoff_hz", "max_distance 0", "unit_size 10"]
+    summary: "A table of AudioStreamPlayer3D defaults from the 4.7.2 class reference, including max_distance 0 for no cut-off and area_mask 0."
+    source: {file: references/spatial-acoustics.md, section: 1. Defaults Worth Knowing}
+  - id: occlusion
+    title: "Occlusion behind walls"
+    triggers: ["raycast occlusion", "distance filter tween"]
+    summary: "Cast a ray from the source to the listener each physics tick; when geometry blocks it, tween the distance filter and the volume down."
+    source: {file: references/spatial-acoustics.md, section: 2. Occlusion Behind Walls}
+  - id: reverb-zones
+    title: "Reverb and bus override zones"
+    triggers: ["reverb_bus_enabled", "audio_bus_override", "area_mask"]
+    summary: "An Area3D sends sound to a reverb bus or overrides the player bus; the player finds the area only when its area_mask overlaps the area collision layer."
+    source: {file: references/spatial-acoustics.md, section: 3. Reverb and Bus Override Zones}
+  - id: doppler
+    title: "Doppler on source and camera"
+    triggers: ["doppler_tracking", "DOPPLER_TRACKING_PHYSICS_STEP"]
+    summary: "Enable doppler_tracking on the source and on the Camera3D with a matching mode; use it for fast sources only."
+    source: {file: references/spatial-acoustics.md, section: 4. Doppler}
+  - id: surface-footsteps
+    title: "Footsteps by surface"
+    triggers: ["surface meta", "ground collider material"]
+    summary: "Ground colliders carry a surface meta value and the footstep player picks a matching sound."
+    source: {file: references/spatial-acoustics.md, section: 5. Footsteps by Surface}
+  - id: distance-culling
+    title: "Distance culling"
+    triggers: ["stop far looping sources", "max_distance on loops"]
+    summary: "Playing 3D sources are mixed even when silent from distance; set max_distance and stop looping sources by listener distance with slack against flicker."
+    source: {file: references/spatial-acoustics.md, section: 6. Stop What Cannot Be Heard}
+  - id: heard-clock
+    title: "Heard audio clock"
+    triggers: ["get_time_since_last_mix", "get_output_latency", "beat signal"]
+    summary: "Heard position is playback position plus time since last mix minus output latency; a beat clock built on it emits 1 signal per beat."
+    source: {file: references/audio-clock-and-analysis.md, section: 1. The Audio Clock Is Not the Frame Clock}
+  - id: subtitle-cues
+    title: "Subtitles on the audio clock"
+    triggers: ["subtitle cue times", "lip sync drift"]
+    summary: "Store cue start times in seconds and show the cue whose time has passed on the heard clock, so frame rate drops do not drift the text."
+    source: {file: references/audio-clock-and-analysis.md, section: 2. Subtitles on the Audio Clock}
+  - id: beat-switch
+    title: "Beat-aligned music switch"
+    triggers: ["switch_on_beat", "AudioStreamInteractive first choice"]
+    summary: "Prefer AudioStreamInteractive; for 2 plain players wait for the next beat on the heard clock, then crossfade and swap the players."
+    source: {file: references/audio-clock-and-analysis.md, section: 3. Change Music on a Beat}
+  - id: generator-tones
+    title: "AudioStreamGenerator tones"
+    triggers: ["AudioStreamGenerator", "push_frame", "engine hum pitch"]
+    summary: "A script pushes sample frames into the generator buffer; fill only as many frames as the buffer has room for."
+    source: {file: references/audio-clock-and-analysis.md, section: "4. Sound Made in Code: AudioStreamGenerator"}
+  - id: spectrum-analyzer
+    title: "Spectrum analyzer visuals"
+    triggers: ["AudioEffectSpectrumAnalyzer", "bass value for VFX"]
+    summary: "Add the analyzer effect to a bus and read the magnitude of a frequency range to drive a 0..1 value for VFX or UI."
+    source: {file: references/audio-clock-and-analysis.md, section: "5. Visuals from the Mix: Spectrum Analyzer"}
+findings:
+  - code: other
+    severity: medium
+    detail: "SKILL.md section 5 promises a push/pop stack and a current-track query in the music manager autoload, but references/music-manager.md has no push, pop or current-track code."
+    target: references/music-manager.md
+  - code: other
+    severity: low
+    detail: "Section numbers disagree: SKILL.md numbers settings as 7, adaptive music as 8, the music manager as 5 and the SFX pool as 6, but audio-settings.md says 8, interactive-music.md says 10, and sfx-pooling.md adds a section 7. SKILL.md also skips section 10 (9 then 11)."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The Fleet additions list mixing, spatial and clock references in the 'Fleet additions' section, but the checklist (section 12) has no check for ducking, voice caps, occlusion, area_mask, Doppler or the heard clock."
+    target: implementation-checklist
+  - code: unannounced_branch
+    severity: low
+    detail: "The Related skills line omits godot-sound-design, godot-game-audio and audio-review, which cover sound design, other Godot audio work and review by ear."
+    target: SKILL.md
+  - code: near_duplicate
+    severity: low
+    detail: "sfx-pooling.md and mixing-voices-and-ducking.md both give a pooled player autoload; the 2 pools (round-robin versus priority with stealing) are not compared in SKILL.md."
+    target: references/sfx-pooling.md
+  - code: conflict
+    severity: low
+    detail: "SKILL.md says all examples target Godot 4.3+ with no deprecated APIs, while the fleet references say all code targets Godot 4.7 and rely on the 4.7 area_mask default."
+    target: references/spatial-acoustics.md
+  - code: missing_verify
+    severity: low
+    detail: "The fleet references (mixing, spatial, clock) have no GDScript-versus-C# parity and no verification step, such as checking the Music bus compressor sidechain or listening to the ducking."
+    target: references/mixing-voices-and-ducking.md
