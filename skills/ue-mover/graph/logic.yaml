@@ -1,0 +1,317 @@
+schema_version: 1
+skill: ue-mover
+source_digest: "sha256:6af956f802f234c208bacff2258ed1976d19857a853969817cc3ff673a7e9c98"
+kind: reference
+intent: >-
+  Reference for the Unreal Engine 5.8 Mover plugin (Experimental): choosing
+  Mover over UCharacterMovementComponent, plugin and Network Prediction setup,
+  movement modes, layered moves, modifiers, instant effects, transitions,
+  input production, sync state, backends and rollback rules, state reading and
+  events, and a list of deprecated APIs. Deep branches in
+  references/mover-recipes.md give 9 full C++ templates (pawn, climbing mode,
+  sync-state struct, grapple layered move, slow modifier, force-mode effect,
+  ledge-grab transition, event listener, state reading). Deep branches in
+  references/mover-reference.md cover the default movement set, shared
+  settings, the data model, shipped moves, backend liaisons, utility
+  libraries, blackboards, gravity and smoothing, debugging and known 5.8
+  limitations.
+triggers:
+  - phrase: "Mover plugin movement mode, layered move or modifier"
+    when: "the task writes or debugs movement built on UMoverComponent"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "FMoverSyncState, ProduceInput or QueueNextMode"
+    when: "the task names a Mover type, function or backend"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose between CMC and Mover"
+    when: "the project has not decided between UCharacterMovementComponent and Mover"
+    depth: 1
+    source: {file: SKILL.md, section: CMC vs Mover}
+  - phrase: "enable Mover plugin and Network Prediction settings"
+    when: "the task sets up Build.cs modules or the Network Prediction project settings"
+    depth: 1
+    source: {file: SKILL.md, section: Setup}
+  - phrase: "where does a simulation tick or substep run"
+    when: "the task needs the order of ProduceInput, SimulateMovement and ApplyState"
+    depth: 1
+    source: {file: SKILL.md, section: Tick Flow}
+  - phrase: "dash, launch, knockback or root motion"
+    when: "the task adds temporary additive or overriding motion"
+    depth: 1
+    source: {file: SKILL.md, section: Layered Moves}
+  - phrase: "crouch or stance as a movement modifier"
+    when: "the task changes simulation behavior without proposing motion"
+    depth: 1
+    source: {file: SKILL.md, section: Movement Modifiers}
+  - phrase: "teleport or one-shot impulse"
+    when: "the task applies a one-time effect at a substep boundary"
+    depth: 1
+    source: {file: SKILL.md, section: Instant Movement Effects}
+  - phrase: "Enhanced Input to a Mover input cmd"
+    when: "the task translates player input into FCharacterDefaultInputs"
+    depth: 1
+    source: {file: SKILL.md, section: Input Production}
+  - phrase: "rollback, resimulation or what must replicate"
+    when: "the task has desync, rubber-banding or a backend choice"
+    depth: 1
+    source: {file: SKILL.md, section: Backends and Networking}
+  - phrase: "UE_DEPRECATED Mover call such as OnActivate or GetFutureTrajectory"
+    when: "code uses an API that 5.8 deprecated"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - phrase: "full C++ pawn with Character Mover Component"
+    when: "the task needs a complete pawn that produces input"
+    depth: 2
+    source: {file: references/mover-recipes.md, section: 1. A pawn with a Character Mover Component that produces input}
+  - phrase: "custom climbing mode class"
+    when: "the task needs a full UBaseMovementMode subclass with header and source"
+    depth: 2
+    source: {file: references/mover-recipes.md, section: 2. A custom movement mode}
+  - phrase: "custom sync-state data struct"
+    when: "the task adds per-frame data that must roll back"
+    depth: 2
+    source: {file: references/mover-recipes.md, section: 3. A custom sync-state data struct}
+  - phrase: "custom layered move with NetSerialize"
+    when: "the task adds a grapple or similar layered move"
+    depth: 2
+    source: {file: references/mover-recipes.md, section: 4. A custom layered move with NetSerialize}
+  - phrase: "custom transition such as ledge grab"
+    when: "the task adds an automatic mode switch rule"
+    depth: 2
+    source: {file: references/mover-recipes.md, section: 7. A custom transition}
+  - phrase: "bind to Mover delegates or read trajectory from gameplay code"
+    when: "the task listens to Mover events or reads state outside the simulation"
+    depth: 2
+    source: {file: references/mover-recipes.md, section: 8. Subscribing to Mover events}
+  - phrase: "default movement set or shared settings catalogue"
+    when: "the task picks a shipped mode or tunes UCommonLegacyMovementSettings"
+    depth: 2
+    source: {file: references/mover-reference.md, section: Default movement set}
+  - phrase: "Mover console command or debug draw"
+    when: "the task debugs Mover with Mover. console commands or ChaosVD"
+    depth: 2
+    source: {file: references/mover-reference.md, section: Debugging}
+  - phrase: "Mover limitation in 5.8"
+    when: "a Mover feature behaves unexpectedly and may be an engine limit"
+    depth: 2
+    source: {file: references/mover-reference.md, section: Known limitations in 5.8}
+skill_links:
+  - type: depends_on
+    target: ue-project-context
+    when: ["the file .agents/ue-project-context.md is missing and module names are unknown"]
+    reason: "SKILL.md Context reads .agents/ue-project-context.md for module names, plugins and networking setup."
+  - type: similar_to
+    target: ue-character-movement
+    reason: "ue-character-movement owns UCharacterMovementComponent, the system Mover is meant to succeed, and carries the same CMC-versus-Mover table."
+  - type: conflicts_with
+    target: ue-character-movement
+    when: ["one pawn would host both UCharacterMovementComponent and UMoverComponent"]
+    reason: "SKILL.md forbids both components on 1 pawn because they fight over the root."
+  - type: composes_with
+    target: ue-networking-replication
+    reason: "net roles, RPCs and DOREPLIFETIME sit under the Mover backends."
+  - type: composes_with
+    target: ue-animation-system
+    reason: "montages, anim graph, root motion and motion matching consume Mover trajectories."
+  - type: composes_with
+    target: ue-ai-navigation
+    reason: "navmesh and pathfollowing feed UNavMoverComponent and UNavWalkingMode."
+  - type: composes_with
+    target: ue-physics-collision
+    reason: "collision channels, sweeps and Chaos bodies serve Mover sweeps and the ChaosMover backend."
+  - type: composes_with
+    target: ue-gameplay-framework
+    reason: "pawn, controller and possession wiring surround a Mover actor."
+  - type: composes_with
+    target: ue-input-system
+    reason: "Enhanced Input actions and mappings feed ProduceInput."
+  - type: composes_with
+    target: ue-mass-entity
+    reason: "Mass entities and processors drive Mover pawns through the MoverIntegrations traits."
+  - type: composes_with
+    target: ue-gameplay-tags-messaging
+    reason: "Mover declares native gameplay tags and reads them with HasGameplayTag."
+topics:
+  - id: cmc-vs-mover
+    title: "CMC versus Mover"
+    triggers: ["UCharacterMovementComponent or Mover", "Mover not drop-in", "both components on one pawn"]
+    summary: "Use CMC for shipping and stable networked ACharacter games; use Mover for non-capsule movers, data-driven modes, Chaos physics or prototypes; never put both on 1 pawn."
+    source: {file: SKILL.md, section: CMC vs Mover}
+  - id: setup
+    title: "Plugins, Build.cs and Network Prediction settings"
+    triggers: ["enable Mover plugin", "Build.cs Mover module", "PreferredTickingPolicy", "UMoverStandaloneLiaisonComponent"]
+    summary: "Enable Mover, add the Mover module (ChaosMover or MoverMassIntegration only when needed), set Fixed ticking, Interpolated proxies and fixed-tick smoothing, or use the standalone liaison for single-player."
+    source: {file: SKILL.md, section: Setup}
+  - id: architecture
+    title: "Component, mode map and shared settings"
+    triggers: ["UMoverComponent layout", "UCharacterMoverComponent", "modes never own gameplay state"]
+    summary: "UMoverComponent holds BackendClass, MovementModes, Transitions, input producers and the mixer; modes are shared instanced objects, so per-frame data goes in FMoverSyncState."
+    source: {file: SKILL.md, section: Architecture}
+  - id: tick-flow
+    title: "Tick flow"
+    triggers: ["ProduceInput SimulateMovement ApplyState", "substep loop", "FMovementModeTickEndState RemainingMs"]
+    summary: "ProduceInput runs only on the controlling instance, SimulateMovement applies effects, layered moves, mode move, mixer and transitions per substep, and ApplyState finalizes the frame."
+    source: {file: SKILL.md, section: Tick Flow}
+  - id: movement-modes
+    title: "Movement modes"
+    triggers: ["UBaseMovementMode overrides", "AddMovementModeFromClass", "QueueNextMode", "bSupportsAsync"]
+    summary: "Override OnRegistered, Activate, Deactivate, GenerateMove and SimulationTick and call Super; GenerateMove is const and decides, SimulationTick acts; register and switch with AddMovementModeFromClass and QueueNextMode."
+    source: {file: SKILL.md, section: Movement Modes}
+  - id: layered-moves
+    title: "Layered moves"
+    triggers: ["FLayeredMoveBase", "QueueLayeredMove", "FLayeredMove_LinearVelocity", "ULayeredMoveLogic"]
+    summary: "A layered move only proposes motion with a MixMode, Priority and DurationMs; call Super::NetSerialize first, fill the TSharedPtr before queueing, and prefer FLayeredMoveBase over the instanced form."
+    source: {file: SKILL.md, section: Layered Moves}
+  - id: movement-modifiers
+    title: "Movement modifiers"
+    triggers: ["FMovementModifierBase", "QueueMovementModifier", "FStanceModifier", "Matches override"]
+    summary: "A modifier changes simulation behavior such as stance without proposing motion; only 1 modifier per type exists unless Matches compares fields that NetSerialize writes."
+    source: {file: SKILL.md, section: Movement Modifiers}
+  - id: instant-effects
+    title: "Instant movement effects"
+    triggers: ["FInstantMovementEffect", "FTeleportEffect", "QueueInstantMovementEffect", "ScheduleInstantMovementEffect"]
+    summary: "An effect applies once at a substep boundary through ApplyMovementEffect; use the Queue forms and the Schedule forms only for ChaosMover networked physics."
+    source: {file: SKILL.md, section: Instant Movement Effects}
+  - id: transitions
+    title: "Transitions"
+    triggers: ["UBaseMovementModeTransition", "Evaluate_Implementation", "bAllowModeReentry"]
+    summary: "Override Evaluate and Trigger and place the transition in a mode or on the component; transitions are optional because QueueNextMode, PreferredMode and NextModeName also change modes."
+    source: {file: SKILL.md, section: Transitions}
+  - id: input-production
+    title: "Input production"
+    triggers: ["IMoverInputProducerInterface", "FCharacterDefaultInputs", "ProduceInput_Implementation"]
+    summary: "Mover does not read Enhanced Input; cache input on the game thread and accumulate it into FCharacterDefaultInputs inside ProduceInput because fixed ticking decouples render frames from input cmds."
+    source: {file: SKILL.md, section: Input Production}
+  - id: sync-state
+    title: "Input and sync state"
+    triggers: ["FMoverDataCollection", "FMoverDefaultSyncState", "PersistentSyncStateDataTypes", "UMoverBlackboard"]
+    summary: "Custom data goes in FMoverDataStructBase structs inside the sync-state collection with 6 required overrides; the blackboard is not networked and any lookup may miss."
+    source: {file: SKILL.md, section: Input and Sync State}
+  - id: backends-networking
+    title: "Backends and networking"
+    triggers: ["IMoverBackendLiaisonInterface", "rollback and resimulation", "bIsResimulating", "ENetworkLOD"]
+    summary: "Pick the Network Prediction, Standalone or Chaos liaison; everything the next frame reads must be in sync state and NetSerialize, and simulation code must stay deterministic because it re-runs on resim."
+    source: {file: SKILL.md, section: Backends and Networking}
+  - id: reading-state-events
+    title: "Reading state and events"
+    triggers: ["GetSyncState", "OnMovementModeChanged", "Mover_IsOnGround", "HasGameplayTag"]
+    summary: "Read mode, velocity, intent and floor through UMoverComponent getters, bind its multicast delegates, and query the native Mover_ gameplay tags."
+    source: {file: SKILL.md, section: Reading State and Events}
+  - id: integration-points
+    title: "Animation, AI, Mass and physics integration"
+    triggers: ["GetPredictedTrajectory", "UNavMoverComponent", "UMoverMassAgentTrait", "TrySafeMoveUpdatedComponent"]
+    summary: "Trajectory feeds motion matching, UNavMoverComponent feeds AI input, MoverIntegrations bridges Mass, and kinematic modes sweep through UMovementUtils."
+    source: {file: SKILL.md, section: Integration Points}
+  - id: deprecated-apis
+    title: "Deprecated APIs"
+    triggers: ["OnActivate OnGenerateMove", "GetFutureTrajectory", "NextFrameOnly", "loose float floor overloads"]
+    summary: "17 deprecated calls from 5.5 to 5.8 each have a named replacement, such as Activate, GetPredictedTrajectory and the FFloorCheckSettings overloads."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["state on mode object", "no BackendClass", "assume CMC API", "mutate queued move"]
+    summary: "9 pitfalls: per-frame state on a mode, a missing backend, CMC APIs, partial NetSerialize, mutating a queued move, expecting an immediate mode change, effects in simulation, duplicate modifier types and an untrusted blackboard."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: recipe-pawn
+    title: "Recipe: pawn with Character Mover Component"
+    triggers: ["AMyMoverPawn", "UCharacterMoverComponent pawn", "EnhancedInputComponent Mover"]
+    summary: "Full header and source for a pawn that caches Enhanced Input and produces FCharacterDefaultInputs."
+    source: {file: references/mover-recipes.md, section: 1. A pawn with a Character Mover Component that produces input}
+  - id: recipe-mode
+    title: "Recipe: custom movement mode"
+    triggers: ["UMyClimbingMode", "GenerateMove SimulationTick template"]
+    summary: "Full UBaseMovementMode subclass that reads shared settings and writes the ending sync state."
+    source: {file: references/mover-recipes.md, section: 2. A custom movement mode}
+  - id: recipe-sync-state
+    title: "Recipe: custom sync-state struct"
+    triggers: ["FMyClimbState", "ShouldReconcile Interpolate"]
+    summary: "Struct with Clone, NetSerialize, GetScriptStruct, ToString, ShouldReconcile and Interpolate."
+    source: {file: references/mover-recipes.md, section: 3. A custom sync-state data struct}
+  - id: recipe-layered-move
+    title: "Recipe: custom layered move"
+    triggers: ["FMyGrappleMove", "layered move NetSerialize"]
+    summary: "Grapple layered move with a complete NetSerialize."
+    source: {file: references/mover-recipes.md, section: 4. A custom layered move with NetSerialize}
+  - id: recipe-modifier
+    title: "Recipe: custom movement modifier"
+    triggers: ["FMySlowModifier", "modifier OnStart OnEnd"]
+    summary: "Slow modifier that swaps settings between OnStart and OnEnd."
+    source: {file: references/mover-recipes.md, section: 5. A custom movement modifier}
+  - id: recipe-instant-effect
+    title: "Recipe: custom instant effect"
+    triggers: ["FMyForceModeEffect", "ApplyMovementEffect template"]
+    summary: "Effect that forces a mode change through ApplyMovementEffect."
+    source: {file: references/mover-recipes.md, section: 6. A custom instant movement effect}
+  - id: recipe-transition
+    title: "Recipe: custom transition"
+    triggers: ["UMyLedgeGrabTransition", "Evaluate Trigger template"]
+    summary: "Ledge-grab transition that moves from a falling mode into the climbing mode."
+    source: {file: references/mover-recipes.md, section: 7. A custom transition}
+  - id: recipe-events-state
+    title: "Recipes: event listener and state reading"
+    triggers: ["UMyMoverListenerComponent", "FTrajectorySampleInfo", "MovementUtils.h include"]
+    summary: "A component that binds Mover delegates, and gameplay code that reads state and predicted trajectory; MovementUtils.h defines FTrajectorySampleInfo."
+    source: {file: references/mover-recipes.md, section: 8. Subscribing to Mover events}
+  - id: reference-plugin-layout
+    title: "Plugin and module layout"
+    triggers: ["Mover module names", "MoverExamples", "ChaosMover plugin"]
+    summary: "Plugin, module and companion layout of Mover and its optional plugins."
+    source: {file: references/mover-reference.md, section: Plugin and module layout}
+  - id: reference-movement-set
+    title: "Default movement set and shared settings"
+    triggers: ["UWalkingMode UFlyingMode", "UCommonLegacyMovementSettings", "USimpleWalkingMode"]
+    summary: "Catalogue of shipped modes, async and simple variants, and the shared settings classes they read."
+    source: {file: references/mover-reference.md, section: Default movement set}
+  - id: reference-data-model
+    title: "Data model"
+    triggers: ["FMoverTickEndData", "FProposedMove fields", "FMoverTimeStep"]
+    summary: "Fields of the sync, aux, input, tick-start and tick-end structs."
+    source: {file: references/mover-reference.md, section: Data model}
+  - id: reference-shipped-extensions
+    title: "Shipped layered moves, modifiers and effects"
+    triggers: ["FLayeredMove_Launch", "FApplyVelocityEffect", "FLayeredMove_MoveTo"]
+    summary: "Catalogue of the layered moves, modifiers and instant effects the plugin ships."
+    source: {file: references/mover-reference.md, section: "Layered moves, modifiers and effects shipped with the plugin"}
+  - id: reference-backends
+    title: "Backend liaisons"
+    triggers: ["UMoverNetworkPredictionLiaisonComponent", "UChaosMoverBackendComponent", "liaison interface"]
+    summary: "Detail of each backend liaison and what each one requires."
+    source: {file: references/mover-reference.md, section: Backend liaisons}
+  - id: reference-utilities
+    title: "Movement utility libraries and blackboards"
+    triggers: ["UMovementUtils", "UGroundMovementUtils", "rollback blackboard"]
+    summary: "Movement, floor, ground and air utility libraries, and the sim and rollback blackboards."
+    source: {file: references/mover-reference.md, section: Movement utility libraries}
+  - id: reference-tags-gravity
+    title: "Gameplay tags, gravity, constraints and smoothing"
+    triggers: ["simulation events", "gravity override", "EMoverSmoothingMode"]
+    summary: "Native tags and simulation events, and gravity, plane constraints and smoothing settings."
+    source: {file: references/mover-reference.md, section: "Gravity, constraints and smoothing"}
+  - id: reference-debugging
+    title: "Debugging"
+    triggers: ["Mover. console commands", "LogMover", "ChaosVD Mover"]
+    summary: "Console commands, log category and visual debugger use for Mover."
+    source: {file: references/mover-reference.md, section: Debugging}
+  - id: reference-limitations
+    title: "Known limitations in 5.8"
+    triggers: ["Mover Experimental limits", "Mover not supported"]
+    summary: "List of features that 5.8 Mover does not support or leaves unfinished."
+    source: {file: references/mover-reference.md, section: Known limitations in 5.8}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches: 9 C++ recipes in references/mover-recipes.md and the catalogue, debugging and known-limitations sections in references/mover-reference.md."
+    target: references/mover-reference.md
+  - code: other
+    severity: low
+    detail: "The Related Skills list omits ue-project-context and ue-gameplay-tags-messaging, although the Context section reads .agents/ue-project-context.md and Reading State and Events relies on gameplay tags."
+    target: ue-project-context
+  - code: other
+    severity: low
+    detail: "The skill says the plugin is Experimental and its APIs may change, but it gives no step that checks an API against the installed 5.8 headers before use."
+    target: Setup
+  - code: missing_verify
+    severity: low
+    detail: "The skill gives no build or runtime check for a finished Mover change, such as ue-build-verify or a resimulation test, and does not name ue-build-verify or ue-testing-debugging."
+    target: ue-build-verify
