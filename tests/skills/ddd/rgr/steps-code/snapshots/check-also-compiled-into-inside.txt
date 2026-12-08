@@ -1,0 +1,14 @@
+exit 1
+--- stdout
+ddd-code deliverable check: <ROOT>/ddd
+contexts designed: 3/3  aggregates: 1  scaffold.generated=False
+
+1 error(s):
+  E [subscriptions] also_compiled_into 'nope' is not an organise deployable
+
+2 warning(s):
+  W [subscriptions] also_compiled_into 'warehouse' but organise does not list 'subscriptions' in that deployable's hosts_runtime_of — fix one side
+  W [subscriptions] module_path 'apps/app/src/subscriptions' sits inside deployable 'app' although ['web', 'nope', 'warehouse'] also compile it — use a shared domain package (e.g. packages/subscriptions/src)
+
+RESULT: FAIL
+--- stderr

@@ -1,0 +1,5 @@
+exit 2
+--- stdout
+--- stderr
+usage: ddd code check [ddd_dir] [--strict] [--json] [--keep-prefill]
+ddd code check: error: unrecognized arguments: --bogus

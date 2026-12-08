@@ -1,0 +1,18 @@
+exit 1
+--- stdout
+ddd-code deliverable check: <ROOT>/ddd
+contexts designed: 3/3  aggregates: 1  scaffold.generated=False
+
+4 error(s):
+  E [subscriptions] is a domain-model context but has no aggregates
+  E [billing] is a transaction-script context but lists aggregates — transaction-script/active-record contexts get use cases + persistence, not aggregates (or change the pattern upstream in strategize)
+  E [billing] aggregate 'x' canvas_path must be 'ddd/09-code/billing/aggregate-canvas-x.md' (got 'ddd/09-code/subscriptions/aggregate-canvas-x.md')
+  E [billing] aggregate 'x' handles 'start-subscription', which decompose gave to 'subscriptions' — fix the boundary upstream, not here
+
+3 warning(s):
+  W [billing] aggregate 'x' was not a discover candidate nor in decompose.owns_aggregates — fine if justified in the canvas
+  W [billing] invariant 'inv' of 'x' has no test with the same wording in tests[]
+  W [billing] aggregate 'x' but no driven *Repository port
+
+RESULT: FAIL
+--- stderr

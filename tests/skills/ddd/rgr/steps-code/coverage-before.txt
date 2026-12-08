@@ -1,0 +1,12 @@
+Command: find tests/skills/ddd -name '*.test.mjs' -print0 | xargs -0 node --test --experimental-test-coverage
+Result: 40 tests, 40 pass, 0 fail.
+
+file | line % | branch % | funcs %
+skills/ddd-orchestrate/scripts/steps/ddd-code/_py.mjs | 0.00 | 0.00 | 0.00
+skills/ddd-orchestrate/scripts/steps/ddd-code/check.mjs | 0.00 | 0.00 | 0.00
+skills/ddd-orchestrate/scripts/steps/ddd-code/prefill.mjs | 0.00 | 0.00 | 0.00
+
+No test imports an area file. The coverage report does not list the 3 files, so in-process coverage is 0.
+The upstream goldens run the area files only in child processes, which the report does not measure:
+- code-check: 7 variants (default, json, keep-prefill, seeded-prefill, seeded-prefill-json, seeded-prefill-keep, strict)
+- code-prefill: 6 variants (auto, context-print, default, detect, format-json, out)

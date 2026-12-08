@@ -1,0 +1,4 @@
+exit 2
+--- stdout
+--- stderr
+error: cannot pre-fill without discover, decompose.json — run those steps first (modes.md §0)
