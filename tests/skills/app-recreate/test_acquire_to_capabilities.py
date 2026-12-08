@@ -510,5 +510,99 @@ class LocalAcquisitionTest(RecreateTestCase):
         self.assertEqual(list(outside.iterdir()), [])
 
 
+GPL = ("GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n\nThis program is free software: you can redistribute "
+       "it under the terms of the GNU General Public License.\n")
+
+
+class InventoryTest(RecreateTestCase):
+    def acquired(self, files: dict) -> dict:
+        folder = write_files(self.tmp / "app", files)
+        return inventory(self.ok("acquire", str(folder)))
+
+    def prints(self, files: dict, *args: str) -> dict:
+        folder = write_files(self.tmp / "app", files)
+        c = Path(self.ok("acquire", str(folder), *args)["task_dir"])
+        return json.loads((c / "fingerprints.json").read_text(encoding="utf-8"))
+
+    def test_generated_code_is_fingerprinted_and_omissions_are_recorded(self):
+        prints = self.prints({"dist/app.min.js": "function computeHiddenLedgerTotal(a){return a}\n",
+                              "vendor/lib/pad.js": "function padLeftVendorString(s){return s}\n",
+                              "src/big.py": "def oversizedPrivateRoutine():\n    return 1\n" + "#" * 400 + "\n",
+                              "src/ok.py": "def smallVisibleRoutine():\n    return 2\n"},
+                             "--max-read-bytes", "200")
+        self.assertIn("computeHiddenLedgerTotal", prints["identifiers"])
+        self.assertNotIn("padLeftVendorString", prints["identifiers"])
+        cov = prints["coverage"]
+        self.assertIn("dist/app.min.js", cov["fingerprinted"])
+        self.assertEqual(cov["omitted"], [{"path": "src/big.py", "reason": "unread"},
+                                          {"path": "vendor/lib/pad.js", "reason": "vendor"}])
+        self.assertFalse(cov["complete"])
+        self.assertFalse(cov["truncated"])
+
+    def test_fingerprint_memory_is_bounded_and_the_bound_is_reported(self):
+        from intakelib.acquire import Skipped
+        from intakelib.recreate import acquire_app
+
+        folder = write_files(self.tmp / "many", {f"m{i}.py": f"def distinctName{i}Routine():\n    return {i}\n"
+                                                 for i in range(30)})
+        with mock.patch.object(acquire_app, "MAX_IDENTIFIERS", 5), mock.patch.object(acquire_app, "MAX_SHINGLES", 5):
+            prints = acquire_app.scan_tree(folder, Skipped(), 1 << 20)["fingerprints"]
+        self.assertLessEqual(len(prints["identifiers"]), 5)
+        self.assertLessEqual(len(prints["shingles"]), 5)
+        self.assertTrue(prints["coverage"]["truncated"])
+        self.assertFalse(prints["coverage"]["complete"])
+
+    def test_a_compound_declaration_takes_the_class_of_its_operators(self):
+        cases = {"MIT AND GPL-3.0-only": ("copyleft", "copyleft"),
+                 "(MIT OR GPL-3.0-only)": ("permissive", None),
+                 "MIT AND LicenseRef-Acme": ("none", "unknown-licence"),
+                 "Apache-2.0 WITH LLVM-exception": ("permissive", None),
+                 "MIT AND (": ("none", "unknown-licence")}
+        for value, (cls, flag) in cases.items():
+            with self.subTest(value=value):
+                lic = self.acquired({"main.py": "print(1)\n",
+                                     "package.json": json.dumps({"name": "x", "license": value})})["licence"]
+                self.assertEqual((lic["class"], lic["flag"]), (cls, flag))
+                self.assertEqual(lic["files"][0]["spdx"], value)
+            shutil.rmtree(self.tmp / "app")
+
+    def test_vendored_licences_and_manifests_are_scanned(self):
+        inv = self.acquired({"main.py": "print(1)\n", "LICENSE": MIT, "vendor/lib/LICENSE": GPL,
+                             "vendor/lib/package.json": json.dumps({"name": "lib", "dependencies": {"leftpad": "1"}}),
+                             "vendor/lib/NOTICE": "Includes software by Fixture.\n"})
+        self.assertEqual(inv["licence"]["class"], "copyleft")
+        self.assertIn("vendor/lib/LICENSE", [f["path"] for f in inv["licence"]["files"]])
+        self.assertIn("vendor/lib/NOTICE", inv["licence"]["notices"])
+        self.assertIn(("vendor/lib/package.json", "leftpad"), {(d["manifest"], d["name"]) for d in inv["dependencies"]})
+        self.assertEqual(next(f for f in inv["files"] if f["path"] == "vendor/lib/LICENSE")["role"], "vendor")
+
+    def test_a_broken_manifest_makes_coverage_partial(self):
+        inv = self.acquired({"main.py": "print(1)\n", "package.json": "{not json", "Cargo.toml": "[package\n"})
+        self.assertFalse(inv["coverage"]["complete"])
+        self.assertEqual([e["path"] for e in inv["coverage"]["manifest_errors"]], ["Cargo.toml", "package.json"])
+        self.assertEqual(self.schema_errors(inv, "app-inventory"), [])
+
+    def test_a_large_manifest_keeps_its_licence(self):
+        body = json.dumps({"name": "x", "description": "d" * (300 * 1024), "license": "GPL-3.0-only"})
+        inv = self.acquired({"main.py": "print(1)\n", "package.json": body})
+        self.assertEqual(inv["licence"]["class"], "copyleft")
+
+
+class HarnessEnvironmentTest(unittest.TestCase):
+    PROBE = "RECREATE_PROBE_API_KEY"
+
+    def test_the_harness_never_reads_an_api_key_value(self):
+        os.environ[self.PROBE] = "probe-value"
+        self.addCleanup(os.environ.pop, self.PROBE, None)
+        case = RecreateTestCase()
+        case.setUp()
+        try:
+            self.assertNotIn(self.PROBE, case._saved_env)
+            self.assertNotIn(self.PROBE, case.child_env())
+        finally:
+            case.doCleanups()
+        self.assertEqual(os.environ.get(self.PROBE), "probe-value")
+
+
 if __name__ == "__main__":
     unittest.main()

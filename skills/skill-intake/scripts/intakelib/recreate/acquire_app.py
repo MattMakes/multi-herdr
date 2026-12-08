@@ -4,6 +4,7 @@ import bz2
 import gzip
 import hashlib
 import io
+import json
 import lzma
 import os
 import re
@@ -13,6 +14,7 @@ import subprocess
 import tarfile
 import tempfile
 import time
+import tomllib
 import zipfile
 import zlib
 from collections import Counter
@@ -72,6 +74,9 @@ ASSET_KINDS = {
     "copy": (".md", ".rst", ".txt"),
 }
 FINGERPRINT_ROLES = ("source", "test")
+POLICY_OMISSIONS = ("vendor",)
+MAX_IDENTIFIERS = 2_000_000
+MAX_SHINGLES = 4_000_000
 
 
 def scrub(text: str) -> str:
@@ -690,14 +695,36 @@ class Fingerprints:
     def __init__(self) -> None:
         self.identifiers: set[str] = set()
         self.shingles: set[str] = set()
+        self.fingerprinted: list[str] = []
+        self.omitted: list[dict] = []
+        self.truncated = False
 
-    def add(self, text: str) -> None:
-        self.identifiers.update(n for n in index.IDENT_RE.findall(text) if index.is_distinctive(n))
-        self.shingles |= index.shingles(text)
+    def _fill(self, target: set[str], items, limit: int) -> None:
+        for item in items:
+            if item not in target and len(target) >= limit:
+                self.truncated = True
+                return
+            target.add(item)
+
+    def add(self, rel: str, text: str) -> None:
+        self.fingerprinted.append(rel)
+        names = (n for n in index.IDENT_RE.finditer(text) if index.is_distinctive(n.group()))
+        self._fill(self.identifiers, (n.group() for n in names), MAX_IDENTIFIERS)
+        self._fill(self.shingles, index.shingles(text), MAX_SHINGLES)
+
+    def omit(self, rel: str, reason: str) -> None:
+        self.omitted.append({"path": evidence.escape(rel), "reason": reason})
+
+    def coverage(self) -> dict:
+        gaps = [o for o in self.omitted if o["reason"] not in POLICY_OMISSIONS]
+        return {"complete": not gaps and not self.truncated, "truncated": self.truncated,
+                "fingerprinted": sorted(evidence.escape(p) for p in self.fingerprinted),
+                "omitted": sorted(self.omitted, key=itemgetter("path"))}
 
     def as_json(self) -> dict:
         return {"shingle_k": index.SHINGLE_K, "sample_mod": index.SAMPLE_MOD,
-                "identifiers": sorted(self.identifiers), "shingles": sorted(self.shingles)}
+                "identifiers": sorted(self.identifiers), "shingles": sorted(self.shingles),
+                "coverage": self.coverage()}
 
 
 def read_text(path: Path, limit: int) -> str | None:
@@ -714,6 +741,13 @@ def file_entry(rel: str, path: Path, read_cap: int) -> dict:
     return {"path": rel, "bytes": size, "sha256": sha, "language": language(rel), "role": role(rel)}
 
 
+def _print_policy(item: dict) -> str | None:
+    code = _is_code(PurePosixPath(item["path"]))
+    if item["role"] in FINGERPRINT_ROLES or (item["role"] == "generated" and code):
+        return None
+    return item["role"] if code and item["role"] in POLICY_OMISSIONS else ""
+
+
 class TreeScan:
     def __init__(self, read_cap: int) -> None:
         self.read_cap = read_cap
@@ -727,13 +761,18 @@ class TreeScan:
             return
         item = file_entry(rel, path, self.read_cap)
         self.files.append(item)
-        if item["sha256"] is not None and item["role"] in FINGERPRINT_ROLES:
-            self.fingerprint(path)
+        reason = _print_policy(item)
+        if reason is None:
+            self.fingerprint(rel, path, item)
+        elif reason:
+            self.prints.omit(rel, reason)
 
-    def fingerprint(self, path: Path) -> None:
-        text = read_text(path, self.read_cap)
-        if text is not None:
-            self.prints.add(text)
+    def fingerprint(self, rel: str, path: Path, item: dict) -> None:
+        text = read_text(path, self.read_cap) if item["sha256"] is not None else None
+        if text is None:
+            self.prints.omit(rel, "unread")
+        else:
+            self.prints.add(rel, text)
 
     def unread(self) -> list[str]:
         return sorted(f["path"] for f in self.files if f["sha256"] is None)
@@ -743,9 +782,31 @@ class TreeScan:
                 + [_skipped_entry(*s) for s in skipped.items])
 
 
-def coverage(unread: list[str], skipped: Skipped, submodules: list[str]) -> dict:
-    return {"complete": not unread and not submodules, "unread": unread, "submodules": submodules,
-            "skipped": [{"rule": r, "path": evidence.escape(p)} for r, p, _ in skipped.items]}
+def coverage(unread: list[str], skipped: Skipped, submodules: list[str], errors: list[dict]) -> dict:
+    return {"complete": not unread and not submodules and not errors, "unread": unread, "submodules": submodules,
+            "skipped": [{"rule": r, "path": evidence.escape(p)} for r, p, _ in skipped.items],
+            "manifest_errors": errors}
+
+
+STRUCTURED_MANIFESTS = {"package.json": json.loads, "composer.json": json.loads,
+                        "pyproject.toml": tomllib.loads, "Cargo.toml": tomllib.loads}
+
+
+def _manifest_error(root: Path, item: dict, read_cap: int) -> str | None:
+    parse = STRUCTURED_MANIFESTS.get(PurePosixPath(item["path"]).name)
+    text = read_text(root / item["path"], read_cap) if item["sha256"] is not None else None
+    if text is None:
+        return "the manifest is not read: it is over the read cap or binary"
+    try:
+        data = parse(text) if parse else {}
+    except ValueError:
+        return "the manifest does not parse"
+    return None if isinstance(data, dict) else "the manifest is not an object"
+
+
+def manifest_errors(root: Path, files: list[dict], read_cap: int) -> list[dict]:
+    rows = ((f["path"], _manifest_error(root, f, read_cap)) for f in files if is_manifest(f["path"]))
+    return [{"path": evidence.escape(rel), "reason": reason} for rel, reason in sorted(rows) if reason]
 
 
 def _module_path(raw: str) -> str | None:
@@ -775,7 +836,8 @@ def scan_tree(root: Path, skipped: Skipped, read_cap: int) -> dict:
     return {
         "files": sorted(scan.files, key=itemgetter("path")), "fingerprints": scan.prints.as_json(),
         "tree_sha256": None if unread else tree_digest(scan.digest_entries(skipped)),
-        "coverage": coverage(unread, skipped, _empty_submodules(root, scan.files, read_cap)),
+        "coverage": coverage(unread, skipped, _empty_submodules(root, scan.files, read_cap),
+                             manifest_errors(root, scan.files, read_cap)),
     }
 
 
@@ -826,7 +888,7 @@ def manifest_deps(name: str, text: str) -> list[tuple[str, str, str]]:
 
 def _manifest_texts(root: Path, files: list[dict], wanted, read_cap: int):
     for f in files:
-        if f["sha256"] is None or f["role"] != "manifest" or not wanted(f["path"]):
+        if f["sha256"] is None or not wanted(f["path"]):
             continue
         text = read_text(root / f["path"], read_cap)
         if text is not None:
@@ -859,17 +921,126 @@ def _declared_value(name: str, text: str) -> str | None:
     return None
 
 
+def _text_value(value) -> str | None:
+    if isinstance(value, dict):
+        value = value.get("type") or value.get("text")
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _json_licence(text: str) -> str | None:
+    data = json.loads(text)
+    return _text_value(data.get("license")) if isinstance(data, dict) else None
+
+
+def _toml_licence(section: str):
+    def read(text: str) -> str | None:
+        table = tomllib.loads(text).get(section)
+        return _text_value(table.get("license")) if isinstance(table, dict) else None
+    return read
+
+
+MANIFEST_LICENCE_READERS = {"package.json": _json_licence, "pyproject.toml": _toml_licence("project"),
+                            "Cargo.toml": _toml_licence("package")}
+
+
 def _manifest_licence(path: Path, text: str) -> str | None:
-    if path.name in LICENSING_MANIFESTS:
-        return licensing._manifest_licence(path)
-    return _declared_value(path.name, text)
+    reader = MANIFEST_LICENCE_READERS.get(path.name)
+    if reader is None:
+        return _declared_value(path.name, text)
+    try:
+        return reader(text)
+    except (ValueError, AttributeError):
+        return None
+
+
+SPDX_TOKEN = re.compile(r"\s*(\(|\)|[A-Za-z0-9.+:-]+)")
+SPDX_OPERATORS = {"AND": max, "OR": min}
+
+
+class _BadExpression(Exception):
+    pass
+
+
+class SpdxExpression:
+    def __init__(self, text: str) -> None:
+        self.tokens = self._split(text)
+        self.at = 0
+
+    @staticmethod
+    def _split(text: str) -> list[str]:
+        tokens, pos = [], 0
+        while text[pos:].strip():
+            m = SPDX_TOKEN.match(text, pos)
+            if not m:
+                raise _BadExpression(text)
+            tokens.append(m.group(1))
+            pos = m.end()
+        return tokens
+
+    def _next(self) -> str:
+        if self.at >= len(self.tokens):
+            raise _BadExpression("the expression ends early")
+        self.at += 1
+        return self.tokens[self.at - 1]
+
+    def _peek(self) -> str | None:
+        return self.tokens[self.at] if self.at < len(self.tokens) else None
+
+    def _atom(self) -> int:
+        token = self._next()
+        if token == "(":
+            rank = self._operation("OR")
+            if self._next() != ")":
+                raise _BadExpression("a parenthesis is not closed")
+            return rank
+        if token in (*SPDX_OPERATORS, "WITH", ")"):
+            raise _BadExpression(token)
+        return licensing.RANK[_licence_id_class(token)]
+
+    def _with(self) -> int:
+        rank = self._atom()
+        if self._peek() == "WITH":
+            self._next()
+            self._next()
+        return rank
+
+    def _operation(self, op: str) -> int:
+        inner = self._with if op == "AND" else lambda: self._operation("AND")
+        ranks = [inner()]
+        while self._peek() == op:
+            self._next()
+            ranks.append(inner())
+        return SPDX_OPERATORS[op](ranks)
+
+    def rank(self) -> int:
+        rank = self._operation("OR")
+        if self._peek() is not None:
+            raise _BadExpression("text after the expression")
+        return rank
+
+
+def _licence_id_class(token: str) -> str:
+    if token.upper().startswith(("LICENSEREF-", "DOCUMENTREF-")):
+        return "none"
+    return licensing.classify_spdx(token)
+
+
+def spdx_class(value: str) -> str | None:
+    try:
+        rank = SpdxExpression(value).rank()
+    except _BadExpression:
+        return None
+    return next(cls for cls, r in licensing.RANK.items() if r == rank)
 
 
 def _classify_declared(value: str) -> tuple[str, str]:
-    cls = licensing.classify_spdx(value)
-    if cls == "none":
-        cls = licensing.classify_text(value)[0]
+    cls = spdx_class(value)
+    if cls is None:
+        cls = "none" if SPDX_OPERATOR_WORD.search(value) else licensing.classify_text(value)[0]
     return cls, evidence.escape(value)
+
+
+SPDX_OPERATOR_WORD = re.compile(r"\b(AND|OR|WITH)\b|[()]")
 
 
 def _licence_row(rel: str, cls: str, spdx: str | None) -> dict:
@@ -917,7 +1088,7 @@ def _licence_rows(root: Path, files: list[dict], read_cap: int) -> list[dict]:
 
 
 def _notices(files: list[dict]) -> list[str]:
-    return sorted(f["path"] for f in files if f["role"] == "manifest" and is_notice(f["path"]))
+    return sorted(f["path"] for f in files if is_notice(f["path"]))
 
 
 def _worst(rows: list[dict]) -> tuple[str, str | None]:

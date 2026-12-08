@@ -49,8 +49,16 @@ def git_repo(root: Path, files: dict[str, str | bytes]) -> str:
     return git(root, "rev-parse", "HEAD")
 
 
+def secret_name(key: str) -> bool:
+    return key.endswith("_API_KEY")
+
+
 def scrubbed(key: str) -> bool:
-    return key.startswith(("SKILL_INTAKE_", "APP_RECREATE_")) or key.endswith("_API_KEY") or key in FLEET_ENV
+    return key.startswith(("SKILL_INTAKE_", "APP_RECREATE_")) or secret_name(key) or key in FLEET_ENV
+
+
+def allowed_values() -> dict[str, str]:
+    return {k: os.environ[k] for k in [k for k in os.environ if not secret_name(k)]}
 
 
 def bind(c: Path, path: Path, data) -> Path:
@@ -92,11 +100,16 @@ class RecreateTestCase(unittest.TestCase):
         self._enter_work_dir()
 
     def _isolate_env(self) -> None:
-        self.addCleanup(self._restore_env, dict(os.environ))
-        for key in [k for k in os.environ if scrubbed(k)]:
+        self._saved_env = allowed_values()
+        self.addCleanup(self._restore_env, self._saved_env)
+        for key in [k for k in os.environ if scrubbed(k) and not secret_name(k)]:
             del os.environ[key]
         os.environ["HOME"] = str(self.home)
         os.environ["XDG_STATE_HOME"] = str(self.state)
+
+    @staticmethod
+    def child_env() -> dict[str, str]:
+        return {k: os.environ[k] for k in [k for k in os.environ if not scrubbed(k)]}
 
     def _enter_work_dir(self) -> None:
         self.addCleanup(os.chdir, os.getcwd())
@@ -106,11 +119,12 @@ class RecreateTestCase(unittest.TestCase):
 
     @staticmethod
     def _restore_env(saved: dict) -> None:
-        os.environ.clear()
+        for key in [k for k in os.environ if not secret_name(k) and k not in saved]:
+            del os.environ[key]
         os.environ.update(saved)
 
     def run_recreate(self, *args: str, env: dict | None = None, script: Path = RECREATE) -> subprocess.CompletedProcess:
-        full_env = dict(os.environ)
+        full_env = self.child_env()
         full_env.update(env or {})
         return subprocess.run(
             [sys.executable, "-I", "-B", str(script), *args],
