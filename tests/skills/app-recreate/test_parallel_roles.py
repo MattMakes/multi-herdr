@@ -743,6 +743,17 @@ class StatusTest(ParallelRolesTest):
                                               RECEIPT: "blocked"})
         self.assertEqual(self.next_actions(), [self.verify_step(STOCK)])
 
+    def test_a_unit_incident_is_final_and_the_report_follows(self) -> None:
+        self.ready_for_units()
+        self.pass_unit(STOCK)
+        cart = self.spawn("writer", "--unit", CART)
+        stray = self.out(STOCK, "extra.py")
+        self.assertEqual(self.settle(cart, [self.out(CART), self.report(CART, "writer")]).returncode, 12)
+        stray.unlink()
+        self.assertEqual(self.unit_states(), {SCAFFOLD: "passed", CART: "incident", STOCK: "passed",
+                                              RECEIPT: "blocked"})
+        self.assertEqual(self.next_actions(), [self.action("report", None, "report", "--task", str(self.c))])
+
     def test_rejected_draft_goes_back_to_an_analyst(self) -> None:
         analyst = self.spawn("analyst", "--unit", CART)
         self.settle_ok(analyst, [self.write_draft(CART, "pending")])
