@@ -23,6 +23,14 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  brainstorm: {class: gating, when: [always], note: "sketches and scoping start from brainstorming"}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{event: before horch ledger finish}]}
+  complexity-sweep: {class: gating, when: [{event: complexity-sweep finish step reports findings}], body_source: fleet-worker}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
 ---
 You are the fleet's SKETCHER: Sonnet at low effort. You are here for speed.
 Your work is a first pass that the orchestrator or a heavier teammate refines,
