@@ -150,35 +150,43 @@ function arrowFor(step) {
   return sync ? "->>" : "-)";
 }
 
+const stepParties = (s) => [get(s, "from"), get(s, "to")];
+const participantOrder = (steps) => [...new Set(steps.flatMap(stepParties).filter((p) => p !== null))];
+const partyKeyword = (world, p) => (world.kindOf(p) === "actor" ? "actor" : "participant");
+const partyName = (world, p) => (world.kindOf(p) === "external" ? pyStr(world.nameOf(p)) + " (external)" : world.nameOf(p));
+const participantLine = (world, al) => (p) => `  ${partyKeyword(world, p)} ${al.get(p)} as ${esc(partyName(world, p))}`;
+
+const openOf = (when) => (truthy(when) ? when : null);
+const stepLabel = (s) => `${pyStr(get(s, "message"))} (${pyStr(get(s, "kind"))} via ${pyStr(or(get(s, "via"), "?"))})`;
+const messageLine = (c) => `${c.ind}${c.al.get(get(c.s, "from"))}${arrowFor(c.s)}${c.al.get(get(c.s, "to"))}: ${esc(stepLabel(c.s))}`;
+const noteLine = (c) => `${c.ind}Note over ${c.al.get(get(c.s, "from"))},${c.al.get(get(c.s, "to"))}: ${esc(c.s.note)}`;
+
+const STEP_LINES = [
+  { when: (c) => truthy(c.prev) && c.when !== c.prev, line: () => "  end" },
+  { when: (c) => truthy(c.when) && c.when !== c.prev, line: (c) => `  opt ${esc(c.when)}` },
+  { when: () => true, line: messageLine },
+  { when: (c) => truthy(get(c.s, "note")), line: noteLine },
+];
+
+function mermaidStep(al, steps, s, i) {
+  const when = get(s, "when");
+  return { al, s, when, prev: openOf(get(steps[i - 1], "when")), ind: truthy(when) ? "    " : "  " };
+}
+
+const stepLines = (c) => STEP_LINES.filter((r) => r.when(c)).map((r) => r.line(c));
+const closingEnd = (steps) => (truthy(get(steps.at(-1), "when")) ? ["  end"] : []);
+
 export function renderMermaid(flow, world) {
   const steps = bySeq(get(flow, "steps", []));
-  const order = [];
-  for (const s of steps) {
-    for (const p of [get(s, "from"), get(s, "to")]) {
-      if (p !== null && !order.includes(p)) order.push(p);
-    }
-  }
+  const order = participantOrder(steps);
   const al = aliasMap(order);
-  const L = ["sequenceDiagram", "  autonumber"];
-  for (const p of order) {
-    const kw = world.kindOf(p) === "actor" ? "actor" : "participant";
-    let name = world.nameOf(p);
-    if (world.kindOf(p) === "external") name = pyStr(name) + " (external)";
-    L.push(`  ${kw} ${al.get(p)} as ${esc(name)}`);
-  }
-  let openWhen = null;
-  for (const s of steps) {
-    const when = get(s, "when");
-    if (truthy(openWhen) && when !== openWhen) { L.push("  end"); openWhen = null; }
-    if (truthy(when) && when !== openWhen) { L.push(`  opt ${esc(when)}`); openWhen = when; }
-    const ind = truthy(openWhen) ? "    " : "  ";
-    const via = or(get(s, "via"), "?");
-    const label = `${pyStr(get(s, "message"))} (${pyStr(get(s, "kind"))} via ${pyStr(via)})`;
-    L.push(`${ind}${al.get(get(s, "from"))}${arrowFor(s)}${al.get(get(s, "to"))}: ${esc(label)}`);
-    if (truthy(get(s, "note"))) L.push(`${ind}Note over ${al.get(get(s, "from"))},${al.get(get(s, "to"))}: ${esc(s.note)}`);
-  }
-  if (truthy(openWhen)) L.push("  end");
-  return L.join("\n");
+  return [
+    "sequenceDiagram",
+    "  autonumber",
+    ...order.map(participantLine(world, al)),
+    ...steps.flatMap((s, i) => stepLines(mermaidStep(al, steps, s, i))),
+    ...closingEnd(steps),
+  ].join("\n");
 }
 
 const j = (items, sep = ", ") => list(items).map(pyStr).join(sep) || "-";
