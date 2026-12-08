@@ -794,41 +794,73 @@ function htmlFor(file) {
   return file.replace(/\.(architecture|sequence)\.json$/, '.html');
 }
 
-export function deliver(written, { blueprint, quality = 'standard', log = (s) => process.stdout.write(s), degraded = new Map() } = {}) {
-  const receipts = [];
-  let failed = 0;
-  for (const file of written) {
-    const type = specType(file);
-    const html = htmlFor(file);
-    const args = [blueprint.bin, 'deliver', type, file, html, '--quality', quality, '--json'];
-    const r = spawnSync(process.execPath, args, { encoding: 'utf8', cwd: blueprint.home });
-    let receipt = null;
-    try { receipt = JSON.parse(r.stdout); } catch { receipt = null; }
-    const errors = receipt?.validation?.errors ?? receipt?.composition?.summary?.errors ?? null;
-    const drops = degraded.get(file) || [];
-    const dropNote = drops.length ? `  labels dropped ${drops.length} (${drops.map((d) => `${d.id}: "${d.label}"`).join('; ')})` : '';
-    if (r.status === 0 && receipt && receipt.ok !== false) {
-      log(`${receipt.output || html}  sha256 ${receipt.artifact?.sha256 || '-'}  errors ${errors ?? 0}${dropNote}\n`);
-      receipts.push({ file, html, receipt, ok: true });
-      continue;
-    }
-    failed += 1;
-    log(`blueprint deliver ${type} ${file} failed (exit ${r.status}); previous ${html} left untouched\n`);
-    const lines = [];
-    if (receipt) {
-      for (const d of receipt.diagnostics || []) lines.push(`[${d.code || 'error'}] ${(d.message || JSON.stringify(d)).split('\n')[0]}`);
-      for (const issue of receipt.composition?.issues || []) lines.push(`${issue.severity || 'error'}: ${issue.subject || ''} ${issue.message || JSON.stringify(issue)}`);
-      for (const c of receipt.checks || []) if (c.ok === false) lines.push(`check ${c.name}: ${(c.details || []).join('; ')}`);
-      if (!lines.length && receipt.error) lines.push(...String(typeof receipt.error === 'string' ? receipt.error : JSON.stringify(receipt.error)).split('\n').filter(Boolean));
-      if (!lines.length) lines.push(JSON.stringify(receipt));
-    } else {
-      if (r.stdout) lines.push(...r.stdout.trim().split('\n'));
-      if (r.stderr) lines.push(...r.stderr.trim().split('\n'));
-    }
-    for (const l of lines) log(`  ${l}\n`);
-    receipts.push({ file, html, receipt, ok: false });
-  }
-  return { receipts, failed };
+function parseReceipt(text) { try { return JSON.parse(text); } catch { return null; } }
+
+function runDeliver(blueprint, file, quality) {
+  const type = specType(file);
+  const html = htmlFor(file);
+  const args = [blueprint.bin, 'deliver', type, file, html, '--quality', quality, '--json'];
+  const r = spawnSync(process.execPath, args, { encoding: 'utf8', cwd: blueprint.home });
+  return { file, type, html, r, receipt: parseReceipt(r.stdout) };
+}
+
+const receiptErrors = (receipt) => receipt?.validation?.errors ?? receipt?.composition?.summary?.errors ?? null;
+const dropLabel = (d) => `${d.id}: "${d.label}"`;
+const dropNote = (drops) => (drops.length ? `  labels dropped ${drops.length} (${drops.map(dropLabel).join('; ')})` : '');
+const delivered = (run) => run.r.status === 0 && Boolean(run.receipt) && run.receipt.ok !== false;
+
+function deliveredLine(run, drops) {
+  const { receipt } = run;
+  return `${receipt.output || run.html}  sha256 ${receipt.artifact?.sha256 || '-'}  errors ${receiptErrors(receipt) ?? 0}${dropNote(drops)}\n`;
+}
+
+const each = (v) => [...(v || [])];
+const diagnosticLine = (d) => `[${d.code || 'error'}] ${(d.message || JSON.stringify(d)).split('\n')[0]}`;
+const issueLine = (issue) => `${issue.severity || 'error'}: ${issue.subject || ''} ${issue.message || JSON.stringify(issue)}`;
+const isFailedCheck = (c) => c.ok === false;
+const checkLine = (c) => `check ${c.name}: ${(c.details || []).join('; ')}`;
+const errorText = (e) => String(typeof e === 'string' ? e : JSON.stringify(e));
+const errorLines = (receipt) => (receipt.error ? errorText(receipt.error).split('\n').filter(Boolean) : []);
+
+function fallbackLines(receipt) {
+  const errs = errorLines(receipt);
+  return errs.length ? errs : [JSON.stringify(receipt)];
+}
+
+function receiptLines(receipt) {
+  const lines = [
+    ...each(receipt.diagnostics).map(diagnosticLine),
+    ...each(receipt.composition?.issues).map(issueLine),
+    ...each(receipt.checks).filter(isFailedCheck).map(checkLine),
+  ];
+  return lines.length ? lines : fallbackLines(receipt);
+}
+
+const outputLines = (text) => (text ? text.trim().split('\n') : []);
+const failureLines = (run) => (run.receipt ? receiptLines(run.receipt) : [...outputLines(run.r.stdout), ...outputLines(run.r.stderr)]);
+const indentLine = (l) => `  ${l}\n`;
+const receiptOf = (run, ok) => ({ file: run.file, html: run.html, receipt: run.receipt, ok });
+
+function reportFailure(run, log) {
+  log(`blueprint deliver ${run.type} ${run.file} failed (exit ${run.r.status}); previous ${run.html} left untouched\n`);
+  failureLines(run).map(indentLine).forEach((l) => log(l));
+  return receiptOf(run, false);
+}
+
+function reportDelivered(run, opts) {
+  opts.log(deliveredLine(run, opts.degraded.get(run.file) || []));
+  return receiptOf(run, true);
+}
+
+const reportRun = (run, opts) => (delivered(run) ? reportDelivered(run, opts) : reportFailure(run, opts.log));
+const deliverOne = (opts) => (file) => reportRun(runDeliver(opts.blueprint, file, opts.quality), opts);
+
+const writeOut = (s) => process.stdout.write(s);
+const isFailedReceipt = (r) => !r.ok;
+
+export function deliver(written, { blueprint, quality = 'standard', log = writeOut, degraded = new Map() } = {}) {
+  const receipts = written.map(deliverOne({ blueprint, quality, log, degraded }));
+  return { receipts, failed: receipts.filter(isFailedReceipt).length };
 }
 
 const USAGE = 'usage: ddd export blueprint <ddd-dir> [--out DIR] [--deliver] [--quality standard|showcase]\n';
