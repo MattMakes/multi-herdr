@@ -694,82 +694,133 @@ function norm(s) {
   return pystrip(or(s, "")).toLowerCase().replace(/\s+/g, " ").replace(/[\s.]+$/, "");
 }
 
+const SPLIT = "_(meaning differs by context - see below)_";
+const SPLIT_RE = /_\(meaning differs by context\s*[-–—]\s*see below\)_/;
+const BOLD_TERM = /^\*\*(.+?)\*\*/;
+
+function isUnmarked(line) {
+  return !hasMark(line);
+}
+
+function openSection(doc, heading) {
+  doc.cur = heading;
+  doc.sections.set(heading, []);
+}
+
+function placeLine(doc, line) {
+  return line.startsWith("## ") ? openSection(doc, pystrip(line.slice(3))) : (truthy(doc.cur) ? doc.sections.get(doc.cur) : doc.head).push(line);
+}
+
+function glossarySections(text) {
+  const doc = { cur: null, head: [], sections: new Map() };
+  splitlines(text).filter(isUnmarked).forEach(placeLine.bind(undefined, doc));
+  return doc;
+}
+
+function definitionPair(e) {
+  return [e.term, e.definition];
+}
+
+function canvasName(facts, c) {
+  const f = facts.get(c.context);
+  return or(get(c, "name"), truthy(f) ? f.name : c.context);
+}
+
+function canvasHeadings(facts, c) {
+  return [`${pystr(canvasName(facts, c))} context`.toLowerCase(), `${c.context} context`.toLowerCase()];
+}
+
+function isHandWritten(headings, [h]) {
+  return !headings.has(h.toLowerCase()) && !h.toLowerCase().endsWith(" context (deprecated)");
+}
+
+function handWritten(sections, canvases, facts) {
+  return [...sections].filter(isHandWritten.bind(undefined, new Set(canvases.flatMap(canvasHeadings.bind(undefined, facts)))));
+}
+
+function canvasTerms(c) {
+  return get(c, "ubiquitous_language", []);
+}
+
+function addDefinition(ctxDefs, t) {
+  ctxDefs.set(get(t, "term"), (ctxDefs.get(get(t, "term")) ?? new Set()).add(norm(get(t, "definition"))));
+}
+
+function contextDefinitions(canvases) {
+  const ctxDefs = new Map();
+  canvases.flatMap(canvasTerms).forEach(addDefinition.bind(undefined, ctxDefs));
+  return ctxDefs;
+}
+
+function isFilled(line) {
+  return pystrip(line) !== "";
+}
+
+function trimEnd(lines) {
+  return lines.slice(0, lines.findLastIndex(isFilled) + 1);
+}
+
+function differsFrom(shared, d) {
+  return d !== shared;
+}
+
+function meaningDiffers(ctxDefs, sharedDefs, term) {
+  const all = ctxDefs.get(term) ?? new Set();
+  return [...all].some(differsFrom.bind(undefined, norm(sharedDefs.get(term) ?? null))) && all.size >= 2;
+}
+
+function splitMarked(ctxDefs, sharedDefs, line) {
+  const m = line.match(BOLD_TERM);
+  return m && !SPLIT_RE.test(line) && meaningDiffers(ctxDefs, sharedDefs, pystrip(m[1])) ? pyrstrip(line) + " " + SPLIT : line;
+}
+
+function keptBlock(ctxDefs, sharedDefs, [h, lines]) {
+  const body = trimEnd(lines);
+  return [`## ${h}`, ...(h === "Shared" ? body.map(splitMarked.bind(undefined, ctxDefs, sharedDefs)) : body), ""];
+}
+
+function sharedPart(text, canvases, facts, sharedDefs) {
+  const doc = glossarySections(text);
+  return [...trimEnd(doc.head), "",
+    ...handWritten(doc.sections, canvases, facts).flatMap(keptBlock.bind(undefined, contextDefinitions(canvases), sharedDefs))];
+}
+
+function usesShared(sharedDefs, t) {
+  const sd = sharedDefs.has(get(t, "term")) ? sharedDefs.get(get(t, "term")) : null;
+  return sd !== null && norm(sd) === norm(get(t, "definition"));
+}
+
+function isSpecific(sharedDefs, t) {
+  return !usesShared(sharedDefs, t);
+}
+
+function termLine(sharedDefs, t) {
+  return `**${pystr(get(t, "term"))}** — ${pyrstrip(pystr(get(t, "definition", "")), ".")}.` +
+    (truthy(get(t, "avoid")) ? ` _Avoid_: ${t.avoid.join(", ")}` : "") +
+    (sharedDefs.has(get(t, "term")) ? " _(differs from the shared meaning — a boundary)_" : "");
+}
+
+function sharedName(t) {
+  return "**" + pystr(t.term) + "**";
+}
+
+function contextBlock(facts, sharedDefs, c) {
+  const terms = [...get(c, "ubiquitous_language", [])], same = terms.filter(usesShared.bind(undefined, sharedDefs));
+  return [`## ${pystr(canvasName(facts, c))} context`, ...terms.filter(isSpecific.bind(undefined, sharedDefs)).map(termLine.bind(undefined, sharedDefs)),
+    ...(same.length ? [`_Uses the shared meaning of_: ${same.map(sharedName).join(", ")}`] : []),
+    ...(terms.length ? [] : ["_No context-specific terms recorded yet._"]), ""];
+}
+
+function glossaryLines(ws, canvases, facts, text) {
+  const sharedDefs = new Map((parseGlossary(text).get("Shared") || []).map(definitionPair));
+  return [...sharedPart(text, canvases, facts, sharedDefs),
+    `<!-- per-context sections below are ${MARK} from ${ws.rel}/08-define/define.json; edit define.json (canvases[].ubiquitous_language) and re-render -->`, "",
+    ...canvases.flatMap(contextBlock.bind(undefined, facts, sharedDefs))];
+}
+
 function renderGlossary(ws, define, facts, system) {
   const text = or(ws.glossary_md, `# Ubiquitous language: ${pystr(system.title)}\n\n## Shared\n`);
-  const head = [], sections = new Map();
-  let cur = null;
-  for (const line of splitlines(text)) {
-    if (hasMark(line)) continue;
-    if (line.startsWith("## ")) {
-      cur = pystrip(line.slice(3));
-      sections.set(cur, []);
-      continue;
-    }
-    (truthy(cur) ? sections.get(cur) : head).push(line);
-  }
-  const sharedDefs = new Map();
-  for (const e of parseGlossary(text).get("Shared") || []) sharedDefs.set(e.term, e.definition);
-  const ctxHeadings = new Set();
-  for (const c of get(define, "canvases", [])) {
-    const f = facts.get(c.context);
-    const nm = or(get(c, "name"), truthy(f) ? f.name : c.context);
-    ctxHeadings.add(`${pystr(nm)} context`.toLowerCase());
-    ctxHeadings.add(`${c.context} context`.toLowerCase());
-  }
-  const kept = new Map([...sections].filter(([h]) => !ctxHeadings.has(h.toLowerCase()) && !h.toLowerCase().endsWith(" context (deprecated)")));
-  const ctxDefs = new Map();
-  for (const c of get(define, "canvases", [])) {
-    for (const t of get(c, "ubiquitous_language", [])) {
-      if (!ctxDefs.has(get(t, "term"))) ctxDefs.set(get(t, "term"), new Set());
-      ctxDefs.get(get(t, "term")).add(norm(get(t, "definition")));
-    }
-  }
-  const SPLIT = "_(meaning differs by context - see below)_";
-  const SPLIT_RE = /_\(meaning differs by context\s*[-\u2013\u2014]\s*see below\)_/;
-  const out = [...head];
-  while (out.length && !pystrip(out[out.length - 1])) out.pop();
-  out.push("");
-  for (const [h, body0] of kept) {
-    out.push(`## ${h}`);
-    const body = [...body0];
-    while (body.length && !pystrip(body[body.length - 1])) body.pop();
-    if (h === "Shared") {
-      for (let i = 0; i < body.length; i++) {
-        const line = body[i];
-        const m = line.match(/^\*\*(.+?)\*\*/);
-        if (m && !SPLIT_RE.test(line)) {
-          const term = pystrip(m[1]);
-          const all = ctxDefs.get(term) ?? new Set();
-          const defs = new Set([...all].filter((d) => d !== norm(sharedDefs.get(term) ?? null)));
-          if (defs.size >= 1 && all.size >= 2) body[i] = pyrstrip(line) + " " + SPLIT;
-        }
-      }
-    }
-    out.push(...body);
-    out.push("");
-  }
-  out.push(`<!-- per-context sections below are ${MARK} from ${ws.rel}/08-define/define.json; edit define.json (canvases[].ubiquitous_language) and re-render -->`);
-  out.push("");
-  for (const c of get(define, "canvases", [])) {
-    const f = facts.get(c.context);
-    const nm = or(get(c, "name"), truthy(f) ? f.name : c.context);
-    out.push(`## ${pystr(nm)} context`);
-    const specific = [], sameAsShared = [];
-    for (const t of get(c, "ubiquitous_language", [])) {
-      const sd = sharedDefs.has(get(t, "term")) ? sharedDefs.get(get(t, "term")) : null;
-      (sd !== null && norm(sd) === norm(get(t, "definition")) ? sameAsShared : specific).push(t);
-    }
-    for (const t of specific) {
-      let line = `**${pystr(get(t, "term"))}** — ${pyrstrip(pystr(get(t, "definition", "")), ".")}.`;
-      if (truthy(get(t, "avoid"))) line += ` _Avoid_: ${t.avoid.join(", ")}`;
-      if (sharedDefs.has(get(t, "term"))) line += " _(differs from the shared meaning — a boundary)_";
-      out.push(line);
-    }
-    if (sameAsShared.length) out.push(`_Uses the shared meaning of_: ${sameAsShared.map((t) => "**" + pystr(t.term) + "**").join(", ")}`);
-    if (!specific.length && !sameAsShared.length) out.push("_No context-specific terms recorded yet._");
-    out.push("");
-  }
-  return pyrstrip(out.join("\n"), "\n") + "\n";
+  return pyrstrip(glossaryLines(ws, get(define, "canvases", []), facts, text).join("\n"), "\n") + "\n";
 }
 
 function write(file, content, force, skipped) {
