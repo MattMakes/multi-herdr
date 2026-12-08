@@ -154,49 +154,93 @@ function checkDiscover(rep, A) {
   if (ev.length < 3) rep.warn("discover", `only ${ev.length} events — is the big-picture storm complete?`);
 }
 
+function checkSubdomainSteps(rep, ev, cmd, s) {
+  const label = `subdomains[${pyStr(get(s, "id"))}]`;
+  checkRefs(rep, "decompose", `${label}.events`, list(s, "events"), ev);
+  checkRefs(rep, "decompose", `${label}.commands`, list(s, "commands"), cmd);
+}
+
+function checkContextOwnership(rep, d, b) {
+  const label = `bounded_contexts[${pyStr(get(b, "id"))}]`;
+  checkRefs(rep, "decompose", `${label}.owns_events`, list(b, "owns_events"), ids(get(d, "events")));
+  checkRefs(rep, "decompose", `${label}.owns_commands`, list(b, "owns_commands"), ids(get(d, "commands")));
+  checkRefs(rep, "decompose", `${label}.owns_aggregates`, list(b, "owns_aggregates"), ids(get(d, "aggregate_candidates")), "warn");
+}
+
+function addOwner(owners, owner, name) {
+  pushTo(owners, name, owner);
+}
+
+function addOwners(owners, key, b) {
+  list(b, key).forEach(addOwner.bind(undefined, owners, get(b, "id")));
+}
+
+function ownersOf(contexts, key) {
+  const owners = new Map();
+  contexts.forEach(addOwners.bind(undefined, owners, key));
+  return owners;
+}
+
+function ownershipWarning(kind, owners, name) {
+  const found = owners.get(name) || [];
+  const several = found.length > 1 ? `${kind} '${pyStr(name)}' owned by several contexts: ${pyRepr(found)}` : null;
+  return found.length === 0 ? `${kind} '${pyStr(name)}' is not owned by any bounded context` : several;
+}
+
+function warnStep(rep, step, msg) {
+  rep.warn(step, msg);
+}
+
+function warnOwnership(rep, kind, names, owners) {
+  names.map(ownershipWarning.bind(undefined, kind, owners)).filter(Boolean).forEach(warnStep.bind(undefined, rep, "decompose"));
+}
+
+function checkDecomposeAgainstDiscover(rep, dc, d) {
+  const ev = ids(get(d, "events"));
+  const cmd = ids(get(d, "commands"));
+  const contexts = list(dc, "bounded_contexts");
+  list(dc, "subdomains").forEach(checkSubdomainSteps.bind(undefined, rep, ev, cmd));
+  contexts.forEach(checkContextOwnership.bind(undefined, rep, d));
+  warnOwnership(rep, "event", ev, ownersOf(contexts, "owns_events"));
+  warnOwnership(rep, "command", cmd, ownersOf(contexts, "owns_commands"));
+}
+
+function checkSubdomainCapabilities(rep, caps, s) {
+  checkRefs(rep, "decompose", `subdomains[${pyStr(get(s, "id"))}].capabilities`, list(s, "capabilities"), caps, "warn");
+}
+
+function checkCapabilities(rep, dc, A) {
+  const subdomains = "understand" in A ? list(dc, "subdomains") : [];
+  subdomains.forEach(checkSubdomainCapabilities.bind(undefined, rep, ids(get(A.understand, "capabilities"))));
+}
+
+function checkContextSubdomains(rep, sd, b) {
+  checkRefs(rep, "decompose", `bounded_contexts[${pyStr(get(b, "id"))}].subdomains`, list(b, "subdomains"), sd);
+}
+
+function checkRelationshipEnds(rep, bc, r) {
+  checkRefs(rep, "decompose", `relationships[${pyStr(get(r, "id"))}]`, [get(r, "upstream"), get(r, "downstream")], bc);
+}
+
+function checkDecomposeDupes(rep, dc) {
+  checkDupes(rep, "decompose", "subdomains", ids(get(dc, "subdomains")));
+  checkDupes(rep, "decompose", "bounded_contexts", ids(get(dc, "bounded_contexts")));
+  checkDupes(rep, "decompose", "relationships", ids(get(dc, "relationships")));
+}
+
+function checkDecomposeShape(rep, dc) {
+  const bc = ids(get(dc, "bounded_contexts"));
+  list(dc, "bounded_contexts").forEach(checkContextSubdomains.bind(undefined, rep, ids(get(dc, "subdomains"))));
+  list(dc, "relationships").forEach(checkRelationshipEnds.bind(undefined, rep, bc));
+  if (bc.length === 1) rep.note("decompose", "single bounded context — fine for a small system; connect/organise will be light");
+}
+
 function checkDecompose(rep, A) {
   const dc = A.decompose;
-  const sd = ids(get(dc, "subdomains"));
-  const bc = ids(get(dc, "bounded_contexts"));
-  checkDupes(rep, "decompose", "subdomains", sd);
-  checkDupes(rep, "decompose", "bounded_contexts", bc);
-  checkDupes(rep, "decompose", "relationships", ids(get(dc, "relationships")));
-  if ("discover" in A) {
-    const d = A.discover;
-    const ev = ids(get(d, "events"));
-    const cmd = ids(get(d, "commands"));
-    const agg = ids(get(d, "aggregate_candidates"));
-    for (const s of list(dc, "subdomains")) {
-      checkRefs(rep, "decompose", `subdomains[${pyStr(get(s, "id"))}].events`, list(s, "events"), ev);
-      checkRefs(rep, "decompose", `subdomains[${pyStr(get(s, "id"))}].commands`, list(s, "commands"), cmd);
-    }
-    const ownersE = new Map();
-    const ownersC = new Map();
-    for (const b of list(dc, "bounded_contexts")) {
-      checkRefs(rep, "decompose", `bounded_contexts[${pyStr(get(b, "id"))}].owns_events`, list(b, "owns_events"), ev);
-      checkRefs(rep, "decompose", `bounded_contexts[${pyStr(get(b, "id"))}].owns_commands`, list(b, "owns_commands"), cmd);
-      checkRefs(rep, "decompose", `bounded_contexts[${pyStr(get(b, "id"))}].owns_aggregates`, list(b, "owns_aggregates"), agg, "warn");
-      for (const e of list(b, "owns_events")) pushTo(ownersE, e, get(b, "id"));
-      for (const c of list(b, "owns_commands")) pushTo(ownersC, c, get(b, "id"));
-    }
-    for (const e of ev) {
-      const n = (ownersE.get(e) || []).length;
-      if (n === 0) rep.warn("decompose", `event '${pyStr(e)}' is not owned by any bounded context`);
-      else if (n > 1) rep.warn("decompose", `event '${pyStr(e)}' owned by several contexts: ${pyRepr(ownersE.get(e))}`);
-    }
-    for (const c of cmd) {
-      const n = (ownersC.get(c) || []).length;
-      if (n === 0) rep.warn("decompose", `command '${pyStr(c)}' is not owned by any bounded context`);
-      else if (n > 1) rep.warn("decompose", `command '${pyStr(c)}' owned by several contexts: ${pyRepr(ownersC.get(c))}`);
-    }
-  }
-  if ("understand" in A) {
-    const caps = ids(get(A.understand, "capabilities"));
-    for (const s of list(dc, "subdomains")) checkRefs(rep, "decompose", `subdomains[${pyStr(get(s, "id"))}].capabilities`, list(s, "capabilities"), caps, "warn");
-  }
-  for (const b of list(dc, "bounded_contexts")) checkRefs(rep, "decompose", `bounded_contexts[${pyStr(get(b, "id"))}].subdomains`, list(b, "subdomains"), sd);
-  for (const r of list(dc, "relationships")) checkRefs(rep, "decompose", `relationships[${pyStr(get(r, "id"))}]`, [get(r, "upstream"), get(r, "downstream")], bc);
-  if (bc.length === 1) rep.note("decompose", "single bounded context — fine for a small system; connect/organise will be light");
+  checkDecomposeDupes(rep, dc);
+  if ("discover" in A) checkDecomposeAgainstDiscover(rep, dc, A.discover);
+  checkCapabilities(rep, dc, A);
+  checkDecomposeShape(rep, dc);
 }
 
 function checkStrategize(rep, A) {
