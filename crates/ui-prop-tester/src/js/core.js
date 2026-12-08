@@ -1001,7 +1001,8 @@ function adaptState(state) {
 
 function cellsFor(names) {
   const out = {};
-  for (const [id, name] of names) {
+  for (let cursor = 0; cursor < names.length; cursor += 1) {
+    const [id, name] = names[cursor];
     const cell = registry.cells[id];
     if (cell && cell.ready) {
       out[name] = cell.value;
@@ -1050,6 +1051,7 @@ const engine = {
   install(spec, ...others) {
     registry.loading = false;
     const exported = new Map();
+    const exportedList = [];
     for (let cursor = 0, entries = [spec, ...others]; cursor < entries.length; cursor += 1) {
       const namespace = entries[cursor];
       for (let cursor = 0, entries = Object.keys(namespace); cursor < entries.length; cursor += 1) {
@@ -1059,11 +1061,12 @@ const engine = {
           registry.cellNames.set(value.id, key);
           if (namespace === spec) {
             exported.set(value.id, key);
+            exportedList.push([value.id, key]);
           }
         }
       }
     }
-    registry.exportedCells = exported;
+    registry.exportedCells = exportedList;
     for (let cursor = 0, entries = Object.keys(spec); cursor < entries.length; cursor += 1) {
       const key = entries[cursor];
       const value = spec[key];

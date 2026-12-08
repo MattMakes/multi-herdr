@@ -14,8 +14,6 @@ const NOW: &str = "2026-09-28T18:00:00Z";
 const RANGE: &str = "from=2026-09-01T00:00:00Z&to=2026-09-29T00:00:00Z";
 const ACTIONS: &str = "150";
 const BROWSER_MISSING: &str = "no Chromium found";
-const ENGINE_CRASH: &str = "Object already borrowed";
-const ENGINE_ATTEMPTS: usize = 3;
 
 const STEPS_SQL: &str = "PRAGMA foreign_keys = OFF;
 INSERT INTO skill_steps (task_id, attempt, skill_id, step_id, status, recorded_at) VALUES
@@ -472,28 +470,13 @@ fn tester(walk: &Walk) -> Command {
     cmd
 }
 
-fn crashed_in_engine(out: &Output) -> bool {
-    out.status.code().is_none() && String::from_utf8_lossy(&out.stderr).contains(ENGINE_CRASH)
-}
-
 fn run_walk(walk: &Walk) -> Option<Output> {
-    for attempt in 1..=ENGINE_ATTEMPTS {
-        let out = tester(walk).output().expect("running ui-prop-tester");
-        if String::from_utf8_lossy(&out.stderr).contains(BROWSER_MISSING) {
-            eprintln!("skipping the browser test: {BROWSER_MISSING}");
-            return None;
-        }
-        if !crashed_in_engine(&out) {
-            return Some(out);
-        }
-        eprintln!(
-            "attempt {attempt}: the tool's JavaScript engine crashed before the first action"
-        );
+    let out = tester(walk).output().expect("running ui-prop-tester");
+    if String::from_utf8_lossy(&out.stderr).contains(BROWSER_MISSING) {
+        eprintln!("skipping the browser test: {BROWSER_MISSING}");
+        return None;
     }
-    panic!(
-        "the tool's JavaScript engine crashed in {ENGINE_ATTEMPTS} attempts of seed {}",
-        walk.seed
-    );
+    Some(out)
 }
 
 fn report(out: &Output) -> String {
