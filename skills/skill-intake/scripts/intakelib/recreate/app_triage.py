@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import os
 import re
 import unicodedata
 from collections import Counter
-from contextlib import contextmanager
 from pathlib import Path
 
 from .. import evidence, opaque, schema, supply, sweep, task
@@ -45,9 +43,10 @@ CAPABILITY_KEYS = ("capability_id", "title", "summary", "depends_on", "unknowns"
 OPTIONAL_CAPABILITY_KEYS = ("kind", "decision_source", "clean_id")
 LICENCE_KEYS = ("class", "spdx", "flag", "files", "notices")
 ROLE_ORDER = ("source", "config", "manifest", "unknown", "asset", "generated", "vendor", "test")
-COVERAGE_LISTS = ("unread", "submodules", "skipped")
+COVERAGE_LISTS = ("unread", "submodules", "skipped", "manifest_errors")
 DECISION = "gate1-decision.json"
-LOCK = "gate1.lock"
+GRAPH = "graph.json"
+GRAPH_HINT = "run recreate graph, then recreate triage again"
 
 NETWORK_CALL = re.compile(
     r"(?<![\w./-])(?:curl|wget|nc|ncat|netcat|ssh|scp)\s+[^\s|;&]|(?<![\w./-])rsync\b[^\n]*\s[\w.@-]+:"
@@ -72,6 +71,7 @@ VERDICT_NOTES = {FLOW: "the environment reaches a network call", UNKNOWN: "the f
 VALUE, ENV_ARG = "\x01", "\x02"
 ROUNDS, SPAWN_WINDOW, MAX_LINE = 64, 5, 10000
 QUOTES = frozenset("\"'`")
+PARENS = {"(": 1, ")": -1}
 ENV_KEYWORD = re.compile(r"(^|[(,{])\s*env\s*(?:=(?!=)|:)\s*")
 SPAWN = re.compile(
     r"\bsubprocess\.\w+\s*\(|\bos\.(?:exec|spawn|posix_spawn)\w*\s*\(|\bcreate_subprocess_(?:exec|shell)\s*\("
@@ -209,10 +209,22 @@ def _long_line(line: str, names: re.Pattern | None) -> str:
     return UNKNOWN if held else CONTAINED
 
 
+def _call_args(text: str, m: re.Match) -> str:
+    if not m.group().endswith("("):
+        return text[m.start():]
+    depth = 1
+    for i in range(m.end(), len(text)):
+        depth += PARENS.get(text[i], 0)
+        if depth == 0:
+            return text[m.end():i]
+    return text[m.end():]
+
+
 def _direct(line: str, names: re.Pattern | None) -> str | None:
-    if VALUE not in _mark(line, names):
+    marked = _mark(line, names)
+    if VALUE not in marked:
         return CONTAINED
-    return FLOW if NETWORK_CALL.search(line) else None
+    return FLOW if any(VALUE in _call_args(marked, m) for m in NETWORK_CALL.finditer(marked)) else None
 
 
 def _use(line: str, names: re.Pattern | None, spawn: bool) -> tuple[str, list[str]]:
@@ -517,29 +529,15 @@ def verify_quarantine(root: Path, records: list) -> list[str]:
     return problems + _set_problems(listed, found) + [p for p in changed if p]
 
 
-def _load(t: task.Task, name: str, hint: str) -> tuple[bytes, dict]:
+def _load(t: task.Task, name: str, hint: str) -> authority.Trusted:
     path = t.c / name
-    if not path.is_file():
+    if not os.path.lexists(path):
         raise TriageError(f"no {name} in {t.c}: {hint}")
-    try:
-        body = authority.check(t, path)
-    except authority.AuthorityRefused as e:
-        raise TriageError(str(e)) from None
-    return body, _object(name, body)
-
-
-def _object(name: str, body: bytes) -> dict:
-    try:
-        data = json.loads(body)
-    except (ValueError, UnicodeDecodeError) as e:
-        raise TriageError(f"{name} is not valid JSON: {e}") from None
-    if not isinstance(data, dict):
-        raise TriageError(f"{name} is not a JSON object")
-    return data
+    return authority.trusted(t, path)
 
 
 def _read(t: task.Task, name: str, hint: str) -> dict:
-    return _load(t, name, hint)[1]
+    return _load(t, name, hint).doc
 
 
 def _list_of(data: dict, key: str) -> list:
@@ -570,13 +568,33 @@ def _capabilities(caps: dict) -> list[dict]:
     return out
 
 
-def _cycles(t: task.Task) -> dict:
-    if not (t.c / "graph.json").is_file():
-        return {"graph": False, "items": []}
-    cycles = _read(t, "graph.json", "").get("cycles", [])
+def graph_units(doc: dict) -> list[dict]:
+    units = doc.get("units")
+    nodes = units.get("nodes") if isinstance(units, dict) else None
+    return [n for n in nodes if isinstance(n, dict)] if isinstance(nodes, list) else []
+
+
+def graph_matches(doc: dict, list_sha256: str, ids: list[str]) -> bool:
+    nodes = sorted(str(n.get("capability_id")) for n in graph_units(doc))
+    return doc.get("capability_list_sha256") == list_sha256 and nodes == sorted(ids)
+
+
+def _current_graph(t: task.Task, caps_body: bytes, caps: dict) -> authority.Trusted | None:
+    if not os.path.lexists(t.c / GRAPH):
+        return None
+    graph = _load(t, GRAPH, "")
+    ids = [c.get("capability_id") for c in _list_of(caps, "capabilities") if isinstance(c, dict)]
+    return graph if graph_matches(graph.doc, hashlib.sha256(caps_body).hexdigest(), ids) else None
+
+
+def _cycles(t: task.Task, caps_body: bytes, caps: dict) -> dict:
+    graph = _current_graph(t, caps_body, caps)
+    if graph is None:
+        return {"graph": False, "sha256": None, "items": []}
+    cycles = graph.doc.get("cycles", [])
     if not isinstance(cycles, list):
         raise TriageError("graph.json has a cycles value that is not a list")
-    return {"graph": True, "items": escaped(cycles)}
+    return {"graph": True, "sha256": graph.sha256, "items": escaped(cycles)}
 
 
 def _licence(inventory: dict) -> dict:
@@ -653,14 +671,13 @@ def _check_runnable(t: task.Task) -> None:
         raise TriageError(f"task {t.id} is in phase {t.manifest.get('phase')!r}: acquisition did not complete")
 
 
-def _sweep(t: task.Task, inventory: dict) -> dict:
+def _sweep(t: task.Task, inventory: dict) -> tuple[dict, dict]:
     q = t.c / "quarantine" / "src"
     if not q.is_dir():
         raise TriageError(f"no quarantine/src in {t.c}: {ACQUIRE_HINT}")
     integrity = verify_quarantine(q, _list_of(inventory, "files"))
-    scan = scan_app_tree(q)
-    authority.record(t, t.c / DETAIL, valid(t.c / DETAIL, scan, "app-triage", "scan"))
-    return _security(scan, integrity, NORMAL)
+    scan = valid(t.c / DETAIL, scan_app_tree(q), "app-triage", "scan")
+    return scan, _security(scan, integrity, NORMAL)
 
 
 def _contents(t: task.Task, inventory: dict, caps_body: bytes, caps: dict) -> dict:
@@ -668,7 +685,7 @@ def _contents(t: task.Task, inventory: dict, caps_body: bytes, caps: dict) -> di
         "target": _target(inventory), "primary_language": _language(inventory),
         "capability_list": _capability_list(caps_body, caps), "capabilities": _capabilities(caps),
         "licence": _licence(inventory), "dependencies": _dependencies(inventory),
-        "assets": _assets(_read(t, "asset-manifest.json", ACQUIRE_HINT)), "cycles": _cycles(t),
+        "assets": _assets(_read(t, "asset-manifest.json", ACQUIRE_HINT)), "cycles": _cycles(t, caps_body, caps),
     }
 
 
@@ -679,52 +696,40 @@ def _coverage(inventory: dict, caps: dict, unscanned: list[str]) -> dict:
             "unknowns": escaped(_list_of(caps, "unknowns"))}
 
 
-def _assessment(t: task.Task, inventory: dict, caps: dict) -> dict:
-    security = _sweep(t, inventory)
+def _assessment(t: task.Task, inventory: dict, caps: dict) -> tuple[dict, dict]:
+    scan, security = _sweep(t, inventory)
     audit = app_audit.read(t.c, security["findings"])
     reasons = _reasons(security) + app_audit.reasons(audit)
-    return {"status": ABORT if reasons else AWAITING, "reasons": reasons, "security": security, "audit": audit,
-            "coverage": _coverage(inventory, caps, security["unscanned"])}
+    return scan, {"status": ABORT if reasons else AWAITING, "reasons": reasons, "security": security,
+                  "audit": audit, "coverage": _coverage(inventory, caps, security["unscanned"])}
 
 
-def build_packet(t: task.Task) -> dict:
+def build_packet(t: task.Task) -> tuple[dict, dict]:
     _check_runnable(t)
     inventory = _read(t, "inventory.json", ACQUIRE_HINT)
-    caps_body, caps = _load(t, "capabilities.json", "run recreate capabilities first")
-    contents = _contents(t, inventory, caps_body, caps)
-    return {"schema_version": 1, "task_id": t.id, "created": task.now(), **_assessment(t, inventory, caps),
-            **contents}
+    caps = _load(t, "capabilities.json", "run recreate capabilities first")
+    contents = _contents(t, inventory, caps.body, caps.doc)
+    scan, assessment = _assessment(t, inventory, caps.doc)
+    packet = {"schema_version": 1, "task_id": t.id, "created": task.now(), **assessment, **contents}
+    return scan, valid(t.c / PACKET, packet, "app-triage")
 
 
-def _take(fd: int, t: task.Task) -> None:
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        raise TriageError(f"task {t.id}: another triage or GATE 1 step runs on this task; "
-                          "run the command again when it ends") from None
+def trust_manifest(t: task.Task) -> task.Task:
+    t.manifest = authority.trusted(t, t.c / task.MANIFEST).doc
+    return t
 
 
-@contextmanager
-def transition(t: task.Task):
-    lock = state.private_root(state.authority_root(t)) / LOCK
-    fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-    try:
-        _take(fd, t)
-        yield
-    finally:
-        os.close(fd)
-
-
-def _run(t: task.Task) -> dict:
-    packet = build_packet(t)
-    authority.record(t, t.c / PACKET, valid(t.c / PACKET, packet, "app-triage"))
+def _run(t: task.Task) -> tuple[dict, str]:
+    scan, packet = build_packet(trust_manifest(t))
+    authority.record(t, t.c / DETAIL, scan)
+    digest = authority.record(t, t.c / PACKET, packet)
     t.manifest["gate1"] = packet["status"]
     cmd_acquire.set_phase(t, AWAITING if packet["status"] == AWAITING else "aborted-gate-1")
-    return packet
+    return packet, digest
 
 
-def run(t: task.Task) -> dict:
-    with transition(t):
+def run(t: task.Task) -> tuple[dict, str]:
+    with state.transition(t):
         return _run(state.load(str(t.c)))
 
 
@@ -732,9 +737,10 @@ def malicious_total(packet: dict) -> int:
     return packet["security"]["malicious"] + app_audit.malicious(packet["audit"])
 
 
-def packet_json(packet: dict) -> str:
+def packet_json(packet: dict, digest: str) -> str:
     sec = packet["security"]
     return json.dumps({"status": packet["status"], "reasons": packet["reasons"], "packet": PACKET,
+                       "packet_sha256": digest, "graph": packet["cycles"]["graph"],
                        "findings": len(sec["findings"]), "malicious": malicious_total(packet),
                        "acknowledge": sec["acknowledge"],
                        "licence": {"class": packet["licence"]["class"], "flag": packet["licence"]["flag"]}})

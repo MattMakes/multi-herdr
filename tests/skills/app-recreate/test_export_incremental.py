@@ -118,7 +118,8 @@ class IncrementalCase(RecreateTestCase):
         self.seq += 1
         decision = write(self.tmp / f"decision-{self.seq}.json", {
             "proceed": True, "target_language": "python", "destination_path": str(self.dest),
-            "dependency_policy": "stdlib-only", "capabilities": dispositions})
+            "dependency_policy": "stdlib-only", "capabilities": dispositions,
+            "packet_sha256": sha((c / "gate1-packet.json").read_bytes())})
         self.must(c, "gate1", "--decision", str(decision))
         return c
 

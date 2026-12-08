@@ -4,6 +4,8 @@ import fcntl
 import os
 import stat
 import tempfile
+import threading
+from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -20,7 +22,7 @@ AUTHORITY = "authority"
 OPERATOR = "operator"
 AUTHORITY_SUBDIRS = ("digests", "snapshots")
 CAPABILITY_IDS = "capability-ids.json"
-CAPABILITY_LOCK = "capabilities.lock"
+TRANSITION_LOCK = "capabilities.lock"
 BASE_SECRET = "clean-id-secret"
 SECRET_BYTES = 32
 SECRET_MODE = 0o600
@@ -89,15 +91,43 @@ def private_root(root: Path) -> Path:
     return root
 
 
+_HELD = threading.local()
+
+
+def _held() -> set:
+    return _HELD.__dict__.setdefault("locks", set())
+
+
+def _lock_identity(fd: int) -> tuple[int, int]:
+    info = os.fstat(fd)
+    return info.st_dev, info.st_ino
+
+
 @contextmanager
-def capability_lock(t: Task):
-    lock = private_root(authority_root(t)) / CAPABILITY_LOCK
-    fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+def _exclusive(fd: int):
+    ident = _lock_identity(fd)
+    if ident in _held():
+        yield
+        return
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    _held().add(ident)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
         yield
     finally:
+        _held().discard(ident)
+
+
+@contextmanager
+def transition(t: Task):
+    fd = os.open(private_root(authority_root(t)) / TRANSITION_LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        with _exclusive(fd):
+            yield
+    finally:
         os.close(fd)
+
+
+capability_lock = transition
 
 
 def _id_map_path(t: Task) -> Path:
@@ -157,7 +187,16 @@ def id_secret(t: Task) -> bytes:
     return secret
 
 
+def shared_clean_ids(capabilities: list) -> list[str]:
+    seen = Counter(c.get("clean_id") for c in capabilities if isinstance(c, dict) and c.get("clean_id"))
+    return sorted(str(i) for i, n in seen.items() if n > 1)
+
+
 def record_clean_ids(t: Task, doc: dict) -> None:
+    shared = shared_clean_ids(doc["capabilities"])
+    if shared:
+        raise TaskError(f"refused: 2 capabilities share the clean id {', '.join(shared)}; "
+                        "give each capability its own id with recreate curate")
     ids = {c["clean_id"]: c["capability_id"] for c in doc["capabilities"] if c.get("clean_id")}
     task.write_json(_id_map_path(t), {"secret": id_secret(t).hex(), "ids": dict(sorted(ids.items()))})
 

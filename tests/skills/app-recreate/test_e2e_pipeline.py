@@ -139,15 +139,19 @@ class PipelineCase(RecreateTestCase):
         self.assertEqual(r.returncode, 0, f"{command}: {r.stderr}{r.stdout}")
         return json.loads(r.stdout)
 
-    def select(self) -> None:
-        for stage in ("capabilities", "graph", "triage"):
+    def select(self, graph_change=None) -> None:
+        for stage in ("capabilities", "graph"):
             self.must(stage)
+        if graph_change:
+            self.change_graph(graph_change)
+        self.must("triage")
         caps = read(self.c / "capabilities.json")["capabilities"]
         self.assertEqual({c["capability_id"] for c in caps}, set(DISPOSITIONS))
         self.units = {c["capability_id"]: c["clean_id"] for c in caps}
         decision = write(self.tmp / "decision.json", {
             "proceed": True, "target_language": "python", "destination_path": str(self.dest),
-            "dependency_policy": "stdlib-only", "capabilities": DISPOSITIONS})
+            "dependency_policy": "stdlib-only", "capabilities": DISPOSITIONS,
+            "packet_sha256": sha(self.c / "gate1-packet.json")})
         fleet = {k: os.environ.pop(k) for k in FLEET_ENV if k in os.environ}
         try:
             self.must("gate1", "--decision", str(decision))
@@ -445,18 +449,27 @@ class TestIntegrity(PipelineCase):
     def test_graph_of_another_capability_list_refuses(self) -> None:
         self.ready()
         self.change_graph(lambda g: g.update(capability_list_sha256="0" * 64))
-        self.assert_refused(self.export(), 5, "C/graph.json")
+        self.assert_refused(self.export(), 2, "C/graph.json changed after the GATE 1 decision")
         self.assertFalse(self.dest.exists())
 
     def test_graph_with_no_capability_list_digest_refuses(self) -> None:
         self.ready()
         self.change_graph(lambda g: g.pop("capability_list_sha256", None))
-        self.assert_refused(self.export(), 5, "capability_list_sha256")
+        self.assert_refused(self.export(), 2, "C/graph.json changed after the GATE 1 decision")
+        self.assertFalse(self.dest.exists())
 
     def test_dependencies_come_from_the_graph(self) -> None:
-        self.ready()
-        self.change_graph(lambda g: [n.update(depends_on=[]) for n in g["units"]["nodes"]])
-        self.export()
+        self.select(lambda g: [n.update(depends_on=[]) for n in g["units"]["nodes"]])
+        cart, receipts = self.unit("cart"), self.unit("receipts")
+        drafts = [write(self.d / "drafts" / cart / "spec.json", spec("cart", cart, [], 0)),
+                  write(self.d / "drafts" / receipts / "spec.json", spec("receipts", receipts, [], 1))]
+        self.must("scan", *map(str, drafts))
+        self.must("handoff", *map(str, drafts))
+        write(self.k / "contract.json", contract(self.units, None))
+        self.must("contract")
+        self.build_units()
+        self.record_gate2()
+        self.assertEqual(self.export().returncode, 0)
         caps = read(self.dest / "capabilities.json")["capabilities"]
         self.assertEqual({c["capability_id"]: c["depends_on"] for c in caps},
                          {self.unit("cart"): [], self.unit("receipts"): []})

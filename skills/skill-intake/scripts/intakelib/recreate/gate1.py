@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import stat
@@ -11,7 +10,7 @@ from . import app_audit, app_roles, app_triage, authority, capabilities, cmd_acq
 
 APPROVED, STOPPED = "approved", "stopped"
 NOT_BUILT = ("later", "never")
-GRAPH = "graph.json"
+GRAPH = app_triage.GRAPH
 DECISION = app_triage.DECISION
 SCHEMA = "gate1-decision"
 MAX_DECISION_BYTES = 1 << 20
@@ -21,6 +20,9 @@ AFTER_DECISION = "after the GATE 1 packet; the approval does not cover the new a
 MARKERS = ("skills/copied.json", "teammates/_template.md", "crates/horch-core/tests/skills_catalog.rs")
 DISPOSITIONS = ("build", "later", "never")
 OPEN_PHASES = (app_triage.AWAITING, "gate1-approved")
+GATE_ROLES = ("auditor", "observer")
+STORED = ("task_id", "decided", "packet_sha256", "destination_path", "capabilities", "dependency_policy",
+          "target_language")
 
 
 class Gate1Refused(task.TaskError):
@@ -70,11 +72,18 @@ def _open_decision(p: Path) -> int:
         raise Gate1Refused(f"the decision file is not a regular file or cannot be read: {p} ({e.strerror})") from None
 
 
-def _decision_bytes(p: Path) -> bytes:
-    with os.fdopen(_open_decision(p), "rb") as f:
+def _read_open(f, p: Path) -> bytes:
+    try:
         if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
             raise Gate1Refused(f"the decision file is not a regular file: {p}")
-        body = f.read(MAX_DECISION_BYTES + 1)
+        return f.read(MAX_DECISION_BYTES + 1)
+    except OSError as e:
+        raise Gate1Refused(f"the decision file cannot be read: {p} ({e.strerror})") from None
+
+
+def _decision_bytes(p: Path) -> bytes:
+    with os.fdopen(_open_decision(p), "rb") as f:
+        body = _read_open(f, p)
     if len(body) > MAX_DECISION_BYTES:
         raise Gate1Refused(f"the decision file is over {MAX_DECISION_BYTES} bytes")
     return body
@@ -91,7 +100,7 @@ def read_decision(path: str) -> dict:
 
 
 def _markers(d: Path) -> bool:
-    return all((d / m).is_file() for m in MARKERS)
+    return any((d / m).is_file() for m in MARKERS)
 
 
 def _gitdir(d: Path) -> Path | None:
@@ -168,26 +177,15 @@ def check_destination(raw: str, t: task.Task) -> Path:
     return dest
 
 
-def _trusted(t: task.Task, path: Path) -> tuple[bytes, dict]:
-    body = authority.check(t, path)
-    try:
-        data = json.loads(body)
-    except ValueError as e:
-        raise Gate1Refused(f"{path.name} is not valid JSON: {e}") from None
-    if not isinstance(data, dict):
-        raise Gate1Refused(f"{path.name} is not a JSON object")
-    return body, data
-
-
-def load_packet(t: task.Task) -> tuple[bytes, dict]:
+def load_packet(t: task.Task) -> authority.Trusted:
     path = t.c / app_triage.PACKET
-    if not path.is_file() or t.manifest.get("gate1") not in (app_triage.AWAITING, APPROVED, STOPPED):
+    if not os.path.lexists(path) or t.manifest.get("gate1") not in (app_triage.AWAITING, APPROVED):
         raise Gate1Refused(f"task {t.id}: GATE 1 is {t.manifest.get('gate1') or 'not run'}: "
                            "run recreate triage first; GATE 1 needs a paused triage")
-    body, packet = _trusted(t, path)
-    if packet.get("status") != app_triage.AWAITING:
-        raise Gate1Refused(f"task {t.id}: the GATE 1 packet status is {packet.get('status')!r}")
-    return body, packet
+    packet = authority.trusted(t, path)
+    if packet.doc.get("status") != app_triage.AWAITING:
+        raise Gate1Refused(f"task {t.id}: the GATE 1 packet status is {packet.doc.get('status')!r}")
+    return packet
 
 
 def _coverage(caps: dict, ids: list[str]) -> None:
@@ -203,6 +201,13 @@ def _not_reserved(ids: list[str]) -> None:
     if reserved:
         raise Gate1Refused(f"the capability id {reserved} is reserved for a unit that recreate makes; "
                            "rename the capability with recreate curate, then run recreate triage again")
+
+
+def _own_clean_ids(packet: dict) -> None:
+    shared = state.shared_clean_ids(packet["capabilities"])
+    if shared:
+        raise Gate1Refused(f"2 capabilities of the GATE 1 packet share the clean id {', '.join(shared)}; "
+                           "give each capability its own id with recreate curate, then run recreate triage again")
 
 
 def _dispositions(caps: dict, ids: list[str]) -> None:
@@ -242,17 +247,9 @@ def _language(decision: dict, packet: dict) -> tuple[str, str]:
     return packet["primary_language"], "default"
 
 
-def _node_deps(node) -> tuple[str, list[str]]:
+def _node_deps(node: dict) -> tuple[str, list[str]]:
     deps = node.get("depends_on") if isinstance(node.get("depends_on"), list) else []
     return str(node.get("capability_id")), [d for d in deps if isinstance(d, str)]
-
-
-def _unit_deps(t: task.Task) -> dict[str, list[str]]:
-    if not os.path.lexists(t.c / GRAPH):
-        return {}
-    units = _trusted(t, t.c / GRAPH)[1].get("units")
-    nodes = units.get("nodes") if isinstance(units, dict) else None
-    return dict(_node_deps(n) for n in nodes or [] if isinstance(n, dict))
 
 
 def _unbuilt_needs(caps: dict, deps: dict[str, list[str]]) -> list[str]:
@@ -260,38 +257,43 @@ def _unbuilt_needs(caps: dict, deps: dict[str, list[str]]) -> list[str]:
     return [f"{c} depends on {d} ({caps[d]})" for c in built for d in deps.get(c, []) if caps.get(d) in NOT_BUILT]
 
 
-def _build_needs(t: task.Task, caps: dict) -> None:
-    unbuilt = _unbuilt_needs(caps, _unit_deps(t))
+def _build_needs(graph: dict, caps: dict) -> None:
+    unbuilt = _unbuilt_needs(caps, dict(_node_deps(n) for n in app_triage.graph_units(graph)))
     if unbuilt:
         raise Gate1Refused("a capability marked build depends on a capability that is not built: "
                            f"{'; '.join(unbuilt)}; mark the dependency build, or the dependent later or never")
 
 
-def _check_capabilities(t: task.Task, decision: dict, packet: dict) -> None:
+def _check_capabilities(decision: dict, packet: dict, graph: dict) -> None:
     ids = [c["capability_id"] for c in packet["capabilities"]]
     _not_reserved(ids)
+    _own_clean_ids(packet)
     _dispositions(decision.get("capabilities") or {}, ids)
-    _build_needs(t, decision["capabilities"])
+    _build_needs(graph, decision["capabilities"])
 
 
-def _no_running_auditor(t: task.Task) -> None:
-    running = [w["id"] for w in app_roles.workers(t) if w.get("role") == "auditor" and w.get("state") == "running"]
+def _roles_running(t: task.Task) -> None:
+    workers = app_roles.workers(t)
+    running = [w["id"] for w in workers if w.get("role") == "auditor" and w.get("state") == "running"]
     if running:
         raise Gate1Refused(f"task {t.id}: the auditor {', '.join(running)} still runs; wait for its role-result, "
                            "run recreate triage again, then decide")
+    built = [w["id"] for w in workers if w.get("role") not in GATE_ROLES]
+    if built:
+        raise Gate1Refused(f"task {t.id}: the build started with {built[0]}; GATE 1 now records only a stop")
 
 
-def _approve(t: task.Task, decision: dict, packet: dict) -> dict:
+def _approve(t: task.Task, decision: dict, packet: dict, graph: authority.Trusted) -> dict:
     if "destination_path" not in decision:
         raise Gate1Refused("destination_path is required when proceed is true")
-    _no_running_auditor(t)
+    _roles_running(t)
     dest = check_destination(decision["destination_path"], t)
-    _check_capabilities(t, decision, packet)
+    _check_capabilities(decision, packet, graph.doc)
     _dependencies(decision)
     _acknowledged(decision, packet)
     language, source = _language(decision, packet)
     return {**decision, "destination_path": str(dest), "target_language": language,
-            "target_language_source": source}
+            "target_language_source": source, "graph_sha256": graph.sha256}
 
 
 def _recorded_stop(t: task.Task) -> bool:
@@ -299,14 +301,17 @@ def _recorded_stop(t: task.Task) -> bool:
     if not os.path.lexists(path):
         return False
     try:
-        return task.read_json(path).get("proceed") is not True
-    except (OSError, ValueError, AttributeError):
+        return authority.trusted(t, path).doc.get("proceed") is not True
+    except task.TaskError:
         return True
 
 
-def _check_open(t: task.Task) -> None:
+def _not_stopped(t: task.Task) -> None:
     if _recorded_stop(t):
         raise Gate1Refused(f"task {t.id}: GATE 1 is {STOPPED}: {DECISION} in the operator root is not an approval")
+
+
+def _check_open(t: task.Task) -> None:
     if t.manifest.get("gate1") == STOPPED or t.manifest.get("phase") not in OPEN_PHASES:
         raise Gate1Refused(f"task {t.id}: GATE 1 is closed (gate1 {t.manifest.get('gate1')!r}, "
                            f"phase {t.manifest.get('phase')!r})")
@@ -318,26 +323,34 @@ def _check_schema(decision: dict) -> None:
         raise Gate1Refused(f"the decision fails {SCHEMA}.schema.json: {'; '.join(errors[:5])}")
 
 
+def _same_task(t: task.Task, decision: dict) -> None:
+    if decision.get("task_id", t.id) != t.id:
+        raise Gate1Refused(f"the decision names the task {decision['task_id']!r}, not {t.id}")
+
+
 def decision_path(t: task.Task) -> Path:
     return state.operator_root(t) / DECISION
 
 
-def _persist(t: task.Task, record: dict, packet_body: bytes) -> None:
-    record.update(task_id=t.id, decided=task.now(), packet_sha256=hashlib.sha256(packet_body).hexdigest())
+def _write(t: task.Task, record: dict) -> dict:
+    record.update(task_id=t.id, decided=task.now())
     _check_schema(record)
     state.private_root(state.operator_root(t))
     task.write_json(decision_path(t), record)
-    t.manifest["gate1"] = APPROVED if record["proceed"] else STOPPED
-    cmd_acquire.set_phase(t, "gate1-approved" if record["proceed"] else "stopped-gate-1")
+    return record
+
+
+def _set_phase(t: task.Task, proceed: bool) -> None:
+    t.manifest["gate1"] = APPROVED if proceed else STOPPED
+    cmd_acquire.set_phase(t, "gate1-approved" if proceed else "stopped-gate-1")
 
 
 def _capability_list(t: task.Task, packet: dict) -> list[str]:
-    body, caps = _trusted(t, t.c / "capabilities.json")
-    judged = (packet.get("capability_list") or {}).get("sha256")
-    if hashlib.sha256(body).hexdigest() != judged:
+    listing = authority.trusted(t, t.c / "capabilities.json")
+    if listing.sha256 != (packet.get("capability_list") or {}).get("sha256"):
         raise Gate1Refused(f"task {t.id}: C/capabilities.json differs from the list in the GATE 1 packet; "
                            "run recreate triage again")
-    return [c.get("capability_id") for c in caps.get("capabilities") or [] if isinstance(c, dict)]
+    return [c.get("capability_id") for c in listing.doc.get("capabilities") or [] if isinstance(c, dict)]
 
 
 def _audit_current(t: task.Task, packet: dict, after: str) -> None:
@@ -352,47 +365,98 @@ def _current(t: task.Task, packet: dict, after: str) -> list[str]:
     return ids
 
 
-def _decide(t: task.Task, raw: dict) -> dict:
-    body, packet = load_packet(t)
+def _graph(t: task.Task, packet: dict, ids: list[str]) -> authority.Trusted:
+    judged = packet.get("cycles") or {}
+    if judged.get("graph") is not True or not os.path.lexists(t.c / GRAPH):
+        raise Gate1Refused(f"task {t.id}: the GATE 1 packet has no graph of the current capability list; "
+                           f"{app_triage.GRAPH_HINT}")
+    graph = authority.trusted(t, t.c / GRAPH)
+    listed = (packet.get("capability_list") or {}).get("sha256")
+    if graph.sha256 != judged.get("sha256") or not app_triage.graph_matches(graph.doc, listed, ids):
+        raise Gate1Refused(f"task {t.id}: C/{GRAPH} differs from the graph in the GATE 1 packet; "
+                           f"{app_triage.GRAPH_HINT}")
+    return graph
+
+
+def _reviewed(t: task.Task, decision: dict, packet: authority.Trusted) -> None:
+    given = decision.get("packet_sha256")
+    if given != packet.sha256:
+        raise Gate1Refused(f"task {t.id}: the decision names the packet {given or 'none'}, and the current GATE 1 "
+                           f"packet is {packet.sha256}; review the current packet, then copy its packet_sha256 "
+                           "from the output of recreate triage")
+
+
+def _approval_record(t: task.Task, raw: dict) -> dict:
+    app_triage.trust_manifest(t)
     _check_open(t)
+    packet = load_packet(t)
+    graph = _graph(t, packet.doc, _current(t, packet.doc, AFTER_TRIAGE))
+    _reviewed(t, raw, packet)
+    return {**_approve(t, raw, packet.doc, graph), "packet_sha256": packet.sha256}
+
+
+def _stop(t: task.Task, raw: dict) -> dict:
+    record = _write(t, dict(raw))
+    try:
+        app_triage.trust_manifest(t)
+    except authority.AuthorityRefused:
+        return record
+    _set_phase(t, False)
+    return record
+
+
+def _decide(t: task.Task, raw: dict) -> dict:
     _check_schema(raw)
-    _current(t, packet, AFTER_TRIAGE)
-    record = _approve(t, raw, packet) if raw["proceed"] else dict(raw)
-    _persist(t, record, body)
+    _same_task(t, raw)
+    _not_stopped(t)
+    if not raw["proceed"]:
+        return _stop(t, raw)
+    record = _write(t, _approval_record(t, raw))
+    _set_phase(t, True)
     return record
 
 
 def decide(t: task.Task, raw: dict) -> dict:
-    with app_triage.transition(t):
+    with state.transition(t), app_roles.locked(t):
         return _decide(state.load(str(t.c)), raw)
+
+
+def _refusal(t: task.Task, decision: dict) -> str | None:
+    if decision.get("proceed") is False:
+        return f"task {t.id}: GATE 1 is {STOPPED}, not approved"
+    missing = [k for k in STORED if k not in decision]
+    invalid = app_triage.schema_errors(decision, SCHEMA) or decision.get("proceed") is not True
+    if invalid or missing or decision.get("task_id") != t.id:
+        return f"task {t.id}: {DECISION} is not an approval of this task (missing {', '.join(missing) or 'none'})"
+    return None
 
 
 def _approval(t: task.Task) -> dict:
     path = decision_path(t)
-    if not path.is_file():
+    if not os.path.lexists(path):
         raise Gate1Refused(f"task {t.id}: GATE 1 is {t.manifest.get('gate1') or 'not run'}, not approved: "
                            f"no {DECISION} in the operator root")
-    decision = task.read_json(path)
+    decision = authority.trusted(t, path).doc
     refusal = _refusal(t, decision)
     if refusal:
         raise Gate1Refused(refusal)
     return decision
 
 
-def _refusal(t: task.Task, decision: dict) -> str | None:
-    if decision.get("proceed") is False:
-        return f"task {t.id}: GATE 1 is {STOPPED}, not approved"
-    invalid = app_triage.schema_errors(decision, SCHEMA) or decision.get("proceed") is not True
-    return f"task {t.id}: {DECISION} is not an approval" if invalid else None
+def _graph_bound(t: task.Task, decision: dict) -> None:
+    bound = decision.get("graph_sha256")
+    if bound is not None and authority.trusted(t, t.c / GRAPH).sha256 != bound:
+        raise Gate1Refused(f"task {t.id}: C/{GRAPH} changed after the GATE 1 decision")
 
 
 def require_gate1_approved(t: task.Task) -> dict:
     decision = _approval(t)
-    body, packet = _trusted(t, t.c / app_triage.PACKET)
-    if decision.get("packet_sha256") != hashlib.sha256(body).hexdigest():
+    packet = authority.trusted(t, t.c / app_triage.PACKET)
+    if decision["packet_sha256"] != packet.sha256:
         raise Gate1Refused(f"task {t.id}: C/{app_triage.PACKET} changed after the GATE 1 decision")
     check_destination(decision["destination_path"], t)
-    _dispositions(decision["capabilities"], _current(t, packet, AFTER_DECISION))
+    _dispositions(decision["capabilities"], _current(t, packet.doc, AFTER_DECISION))
+    _graph_bound(t, decision)
     return decision
 
 

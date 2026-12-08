@@ -29,18 +29,13 @@ bytes that `recreate` wrote, and the time.
 | File | Step that records it |
 | --- | --- |
 | `C/task.json` | `acquire`, `capabilities`, `triage`, `gate1` |
-| `C/sweep/acquire.jsonl` | `acquire` |
-| `C/inventory.json` | `acquire` |
+| `C/sweep/acquire.jsonl`, `C/inventory.json`, `C/asset-manifest.json` | `acquire` |
 | `C/fingerprints.json` | `acquire`, `web` (adds the scripts and map paths of a capture) |
-| `C/asset-manifest.json` | `acquire` |
 | `C/capabilities.json` | `capabilities`, `curate`, `graph` |
 | `C/graph.json` | `graph` |
-| `C/sweep/app-triage.json` | `triage` |
-| `C/gate1-packet.json` | `triage` |
+| `C/sweep/app-triage.json`, `C/gate1-packet.json` | `triage` |
 | `C/asset-slots.json` | `brief` or `spawn` of an analyst |
-| `K/handoff/<unit>/spec.json` | `handoff` |
-| `K/handoff/package.json` | `handoff` |
-| `K/context.json` | `handoff` |
+| `K/handoff/<unit>/spec.json`, `K/handoff/package.json`, `K/context.json` | `handoff` |
 | `K/standin/bundle.json` | `standin publish` |
 | `K/contract-record.json` | `contract` |
 | `K/units/<unit>/fixes.json` | `verify` only |
@@ -54,12 +49,17 @@ These records are in A and have no copy in C, D or K:
 - `A/roles.jsonl` and `A/roles.lock`: the role ledger.
 - `A/snapshots/<id>.json`: the domain snapshot taken when a role starts.
 - `A/handoff.lock`: the lock of `handoff`.
-- `A/gate1.lock`: the lock of `triage` and `gate1 --decision`. Each one
-  refuses while the other holds it.
 - `A/capability-ids.json`: the map from each clean id to its capability id.
   `recreate` resolves `--unit` through it.
-- `A/capabilities.lock`: the lock of `capabilities`, `curate` and `graph`.
+- `A/capabilities.lock`: the transition lock.
 - `A/scans/D/drafts/<unit>/<file>.json`: the passed scan of a draft.
+
+## Transitions
+
+- `state.transition(t)` waits for this lock. A step holds it from its first
+  read to its last write, and takes it before a unit lock such as `roles.lock`.
+- `authority.trusted(t, path)` returns `body`, `doc` and `sha256` of the bytes
+  that it checked with A. A file in O needs no record. Never read the path again.
 
 The clean id of a capability is an HMAC of the capability id. Its key is
 `<base>/authority/clean-id-secret`: 32 random bytes, mode 0600, made 1 time
@@ -67,9 +67,6 @@ for the state base. So every task of 1 state base gives a capability the same
 clean id, and an export keeps the owners of earlier exports. A secret with
 another mode or size is refused and is not replaced. A state base on another
 machine has another secret. To keep the clean ids there, copy the file.
-
-The GATE 1 decision is `O/gate1-decision.json`. It holds the SHA-256 of the
-exact packet bytes that the operator judged.
 
 ## When a role writes a trusted file
 
@@ -84,16 +81,15 @@ is set. It prints the exact command for the operator:
 `recreate gate1 --task <C> --decision <file>`. `recreate gate1 --check` runs
 in any pane.
 
-The approval is valid only while these conditions are true:
+An approval in `O/gate1-decision.json` is valid while these files keep the
+SHA-256 that it binds:
 
-- `C/gate1-packet.json` has the SHA-256 that the decision holds.
-- `C/capabilities.json` has the SHA-256 that the packet holds in
-  `capability_list.sha256`.
-- `C/sweep/audit.jsonl` has the SHA-256 that the packet holds in
-  `audit.sha256`. `gate1 --decision` refuses a changed log, and
-  `gate1 --check` refuses a log that changed after the decision.
+- `C/gate1-packet.json`: `packet_sha256`, copied from the output of `triage`.
+- `C/graph.json`: `graph_sha256`. The graph must match the list.
+- `C/capabilities.json`, `C/sweep/audit.jsonl`: the digests in the packet.
 
-A stop decision in O closes GATE 1, whatever `C/task.json` says. `triage`
+A stop in O closes GATE 1, whatever `C/task.json` says. A stop needs no fresh
+packet. After a build role starts, `gate1` records only a stop. `triage`
 refuses when O holds a decision.
 
 ## Known limits

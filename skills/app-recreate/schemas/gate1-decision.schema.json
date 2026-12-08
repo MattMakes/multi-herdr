@@ -8,6 +8,7 @@
     "task_id": {"type": "string", "minLength": 1},
     "decided": {"type": "string", "format": "date-time"},
     "packet_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
+    "graph_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
     "proceed": {"type": "boolean"},
     "target_language": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9+#._ -]{0,39}$(?!\\n)"},
     "target_language_source": {"enum": ["operator", "default"]},

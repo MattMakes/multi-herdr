@@ -45,6 +45,7 @@ class AuthorityCase(PipelineCase):
         return write(self.tmp / "decision.json", {
             "proceed": True, "target_language": "python", "destination_path": str(self.dest),
             "dependency_policy": "stdlib-only",
+            "packet_sha256": hashlib.sha256((self.c / "gate1-packet.json").read_bytes()).hexdigest(),
             "capabilities": {"cart": "build", "receipts": "build", "reports": "later", "admin": "never"}})
 
     def triaged(self) -> None:
@@ -87,6 +88,48 @@ class TestLayout(AuthorityCase):
         for path in (self.tmp / "x.json", self.c / "units" / ".." / ".." / "x.json"):
             with self.assertRaises(authority.AuthorityRefused):
                 authority.record(self.task, path, {})
+
+    def test_a_redirected_parent_folder_is_refused_before_any_read_write_or_removal(self) -> None:
+        folder = self.c / "units" / UNIT
+        path = folder / "verify.json"
+        authority.record(self.task, path, {"unit_id": UNIT})
+        body = path.read_bytes()
+        outside = self.tmp / "redirected"
+        folder.rename(outside)
+        folder.symlink_to(outside)
+        self.assertEqual((outside / "verify.json").read_bytes(), body)
+        with self.assertRaises(authority.AuthorityRefused):
+            authority.check(self.task, path)
+        with self.assertRaises(authority.AuthorityRefused):
+            authority.record(self.task, path, {"unit_id": "changed"})
+        with self.assertRaises(authority.AuthorityRefused):
+            authority.record(self.task, path, None)
+        with self.assertRaises(authority.AuthorityRefused):
+            authority.record(self.task, folder / "new" / "x.json", {})
+        self.assertEqual(sorted(p.name for p in outside.iterdir()), ["verify.json"])
+        self.assertEqual((outside / "verify.json").read_bytes(), body)
+
+    def test_trusted_returns_the_bytes_it_checked_and_their_object(self) -> None:
+        path = self.c / "units" / UNIT / "verify.json"
+        authority.record(self.task, path, {"unit_id": UNIT})
+        got = authority.trusted(self.task, path)
+        self.assertEqual(got.body, path.read_bytes())
+        self.assertEqual(got.doc, {"unit_id": UNIT})
+        self.assertEqual(got.sha256, hashlib.sha256(got.body).hexdigest())
+        for body in (b"[1]", b'{"a": 1, "a": 2}', b"{", b"[" * 100_000):
+            with self.subTest(body=body[:12]):
+                authority.record(self.task, path, body)
+                with self.assertRaises(authority.AuthorityRefused):
+                    authority.trusted(self.task, path)
+
+    def test_trusted_reads_the_operator_root_without_a_record_and_without_a_symlink(self) -> None:
+        state.private_root(self.o)
+        path = write(self.o / "gate1-decision.json", {"proceed": False})
+        self.assertEqual(authority.trusted(self.task, path).doc, {"proceed": False})
+        path.unlink()
+        path.symlink_to(write(self.tmp / "elsewhere.json", {"proceed": True}))
+        with self.assertRaises(authority.AuthorityRefused):
+            authority.trusted(self.task, path)
 
 
 class TestGateRefusals(AuthorityCase):

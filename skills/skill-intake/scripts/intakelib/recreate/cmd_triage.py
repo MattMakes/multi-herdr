@@ -17,7 +17,19 @@ def _gaps(packet: dict) -> None:
     cov = packet["coverage"]
     if not cov["complete"]:
         print(f"recreate triage: the assessment is incomplete: {len(cov['submodules'])} submodule(s) not "
-              f"acquired, {len(cov['unread'])} file(s) unread, {len(cov['unscanned'])} file(s) not scanned",
+              f"acquired, {len(cov['unread'])} file(s) unread, {len(cov['unscanned'])} file(s) not scanned, "
+              f"{len(cov['manifest_errors'])} manifest(s) not parsed", file=sys.stderr)
+
+
+def _graph(packet: dict) -> None:
+    if not packet["cycles"]["graph"]:
+        print("recreate triage: no graph of the current capability list; GATE 1 refuses an approval: "
+              f"{app_triage.GRAPH_HINT}", file=sys.stderr)
+
+
+def _digest(packet: dict, digest: str) -> None:
+    if packet["status"] == app_triage.AWAITING:
+        print(f"recreate triage: copy this line into the GATE 1 decision file: \"packet_sha256\": \"{digest}\"",
               file=sys.stderr)
 
 
@@ -31,14 +43,16 @@ def _report(packet: dict) -> None:
         print(f"recreate triage: the GATE 1 decision must acknowledge {', '.join(sec['acknowledge'])}",
               file=sys.stderr)
     _gaps(packet)
+    _graph(packet)
 
 
 def run(args) -> int:
     try:
-        packet = app_triage.run(state.load(args.task))
+        packet, digest = app_triage.run(state.load(args.task))
     except task.TaskError as e:
         print(f"recreate triage: {e}", file=sys.stderr)
         return 2
-    print(app_triage.packet_json(packet))
+    print(app_triage.packet_json(packet, digest))
     _report(packet)
+    _digest(packet, digest)
     return EXIT[packet["status"]]
