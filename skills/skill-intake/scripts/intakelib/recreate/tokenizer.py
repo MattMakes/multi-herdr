@@ -12,14 +12,38 @@ SHELL_WORD = re.compile(r"(?:[^\s;&|()<>'\"`\\]|\\.)+")
 JOINED_OPS = ("::", "&&", "||")
 JS_KEYWORDS = frozenset(("return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw",
                          "instanceof", "yield", "await"))
-HEREDOC_END = "(?![\\w])"
+LINE_END = "\r?(?=\n|\\Z)"
+PHP_HEREDOC_END = "(?![\\w])"
+RUBY_PAIRS = {"(": ")", "[": "]", "{": "}", "<": ">"}
 PHP_OPEN = re.compile(r"<\?(?:php\b|=)?")
 NO_TOKEN = ("o", "", 0, 0)
+
+
+WORK_PER_TOKEN = 32
+WORK_FLOOR = 65536
+MAX_NESTING = 64
+CONTROL_WORDS = frozenset(("if", "while", "for", "with"))
+
+
+class ScanLimit(ValueError):
+    pass
 
 
 class Scan(NamedTuple):
     imports: tuple[tuple[str, str], ...]
     package: str | None
+
+
+class _Tokens(list):
+    def __init__(self, tokens: list[Token]) -> None:
+        super().__init__(tokens)
+        self.budget = WORK_PER_TOKEN * len(tokens) + WORK_FLOOR
+
+
+def _spend(toks: _Tokens, work: int) -> None:
+    toks.budget -= work
+    if toks.budget < 0:
+        raise ScanLimit("the file needs more parse work than the limit allows")
 
 
 class Quote(NamedTuple):
@@ -78,7 +102,9 @@ class _Lexer:
         self.rules = rules
         self.word = word
         self.out: list[Token] = []
-        self.pending: list[tuple[str, bool]] = []
+        self.pending: list[re.Pattern] = []
+        self.parens: list[bool] = []
+        self.control_ends: set[int] = set()
 
     def run(self, i: int) -> list[Token]:
         while i < len(self.text):
@@ -110,28 +136,36 @@ class _Lexer:
         if m:
             return self.emit("w", m.group(), i, m.end())
         size = 2 if self.text[i:i + 2] in JOINED_OPS else 1
+        self.track_paren(self.text[i], i)
         return self.emit("o", self.text[i:i + size], i, i + size)
+
+    def track_paren(self, c: str, i: int) -> None:
+        if c == "(":
+            last = self.out[-1] if self.out else NO_TOKEN
+            self.parens.append(last[0] == "w" and last[1] in CONTROL_WORDS)
+        elif c == ")" and self.parens and self.parens.pop():
+            self.control_ends.add(i)
 
     def emit(self, kind: str, value: str, start: int, end: int) -> int:
         self.out.append((kind, value, start, end))
         return end
 
     def after_value(self) -> bool:
-        kind, value = (self.out[-1] if self.out else NO_TOKEN)[:2]
+        kind, value, start = (self.out[-1] if self.out else NO_TOKEN)[:3]
         if kind == "w":
             return value not in JS_KEYWORDS
-        return kind == "s" or value in (")", "]")
+        if value == ")":
+            return start not in self.control_ends
+        return kind in ("s", "r") or value == "]"
 
     def newline(self, i: int) -> int:
         self.emit("n", "\n", i, i + 1)
         j = i + 1
         while self.pending:
-            word, indented = self.pending.pop(0)
-            j = self.heredoc_body(j, word, indented)
+            j = self.heredoc_body(j, self.pending.pop(0))
         return j
 
-    def heredoc_body(self, j: int, word: str, indented: bool) -> int:
-        end = re.compile(("[ \\t]*" if indented else "") + re.escape(word) + HEREDOC_END)
+    def heredoc_body(self, j: int, end: re.Pattern) -> int:
         stop, after = _heredoc_stop(self.text, j, end)
         self.emit("s", self.text[j:stop], j, stop)
         return after
@@ -188,6 +222,12 @@ def _line_comment(lexer: _Lexer, m: re.Match) -> int:
     return len(lexer.text) if k < 0 else k
 
 
+def _php_comment(lexer: _Lexer, m: re.Match) -> int:
+    end = _line_comment(lexer, m)
+    k = lexer.text.find("?>", m.end(), end)
+    return end if k < 0 else k
+
+
 def _block(close: str):
     def handler(lexer: _Lexer, m: re.Match) -> int:
         return lexer.block_end(m.end(), close)
@@ -219,7 +259,7 @@ def _delimiter(prefix: str, suffix: str):
 
 def _python_string(lexer: _Lexer, m: re.Match) -> int:
     quote = m.group(2)
-    return lexer.quoted(m.start(), m.end(), Quote(quote, "r" not in m.group(1).lower(), len(quote) == 3))
+    return lexer.quoted(m.start(), m.end(), Quote(quote, True, len(quote) == 3))
 
 
 def _literal(lexer: _Lexer, m: re.Match) -> int:
@@ -227,7 +267,7 @@ def _literal(lexer: _Lexer, m: re.Match) -> int:
 
 
 def _js_regex(lexer: _Lexer, m: re.Match) -> int | None:
-    return None if lexer.after_value() else _literal(lexer, m)
+    return None if lexer.after_value() else lexer.emit("r", m.group(), m.start(), m.end())
 
 
 def _template_step(lexer: _Lexer, j: int) -> int:
@@ -246,18 +286,30 @@ def _ruby_percent(lexer: _Lexer, m: re.Match) -> int | None:
     spaced = m.start() > 0 and lexer.text[m.start() - 1].isspace()
     if lexer.after_value() and not spaced:
         return None
-    close = {"(": ")", "[": "]", "{": "}", "<": ">"}.get(m.group(1), m.group(1))
-    return lexer.quoted(m.start(), m.end(), Quote(close, True, True))
+    opener = m.group(1)
+    close = RUBY_PAIRS.get(opener)
+    if close is None:
+        return lexer.quoted(m.start(), m.end(), Quote(opener, True, True))
+    return lexer.delimited(m.start(), m.end(), _paired_stop(lexer.text, m.end(), opener, close))
 
 
-def _heredoc(lexer: _Lexer, m: re.Match) -> int:
-    lexer.pending.append((m.group("word"), bool(m.group("indent"))))
-    return lexer.emit("s", "", m.start(), m.end())
+def _paired_stop(t: str, j: int, opener: str, close: str) -> int:
+    depth = 1
+    while j < len(t):
+        c = t[j]
+        depth += (c == opener) - (c == close)
+        if depth == 0:
+            return j
+        j += 2 if c == "\\" else 1
+    return len(t)
 
 
-def _indented_heredoc(lexer: _Lexer, m: re.Match) -> int:
-    lexer.pending.append((m.group("word"), True))
-    return lexer.emit("s", "", m.start(), m.end())
+def _heredoc(indent: str, tail: str, plain: str = ""):
+    def handler(lexer: _Lexer, m: re.Match) -> int:
+        lead = indent if m.group("indent") else plain
+        lexer.pending.append(re.compile(lead + re.escape(m.group("word")) + tail))
+        return lexer.emit("s", "", m.start(), m.end())
+    return handler
 
 
 def _shell_comment(lexer: _Lexer, m: re.Match) -> int | None:
@@ -319,7 +371,7 @@ CHAR = ("'", r"'(?:\\.[^'\n]{0,9}|[^\\'\n])'", _literal)
 TRIPLE = ('"', '"""', _string(Quote('"""', True, True)))
 MULTILINE_DOUBLE = ('"', '"', _string(Quote('"', True, True)))
 MULTILINE_SINGLE = ("'", "'", _string(Quote("'", True, True)))
-C_INCLUDE = ("#", r"#[ \t]*include[ \t]*(?:<([^>\n]*)>)?", _c_include)
+C_INCLUDE = ("#", r"#[ \t]*include(?:[ \t]|/\*.*?\*/)*(?:<([^>\n]*)>)?", _c_include)
 
 JS_RULES = _rules(
     *SLASH_COMMENTS,
@@ -357,15 +409,15 @@ LANG_RULES = {
     "ruby": _rules(
         ("#", "#", _line_comment),
         ("=", r"^=begin\b", _block("\n=end")),
-        ("<", r"<<(?P<indent>[~-]?)(['\"]?)(?P<word>[A-Z_][A-Z0-9_]*)\2", _heredoc),
+        ("<", r"<<(?P<indent>[~-]?)(['\"]?)(?P<word>[A-Z_][A-Z0-9_]*)\2", _heredoc("[ \t]*", LINE_END)),
         ("%", r"%[qQwWiIr]?([(\[{<|!/])", _ruby_percent),
         MULTILINE_DOUBLE, MULTILINE_SINGLE, ("`", "`", _string(Quote("`", True, True))),
     ),
     "php": _rules(
-        *SLASH_COMMENTS,
-        ("#", r"#(?!\[)", _line_comment),
+        ("/", r"//", _php_comment), ("/", r"/\*", _block("*/")),
+        ("#", r"#(?!\[)", _php_comment),
         ("?", r"\?>", _php_close),
-        ("<", r"<<<[ \t]*(['\"]?)(?P<word>[A-Za-z_]\w*)\1", _indented_heredoc),
+        ("<", r"<<<[ \t]*(['\"]?)(?P<word>[A-Za-z_]\w*)\1(?P<indent>)", _heredoc("", PHP_HEREDOC_END, "[ \t]*")),
         MULTILINE_DOUBLE, MULTILINE_SINGLE,
     ),
     "lua": _rules(
@@ -374,7 +426,7 @@ LANG_RULES = {
     ),
     "shell": _rules(
         ("#", "#", _shell_comment),
-        ("<", r"<<(?P<indent>-?)[ \t]*(['\"]?)(?P<word>\w+)\2", _heredoc),
+        ("<", r"<<(?P<indent>-?)[ \t]*(['\"]?)(?P<word>\w+)\2", _heredoc("\t*", LINE_END)),
         ("$", r"\$'", _string(Quote("'", True, True))),
         ("'", "'", _string(Quote("'", False, True))),
         ('"', '"', _shell_double),
@@ -382,13 +434,17 @@ LANG_RULES = {
 }
 
 
-def _tokens(language: str, text: str) -> list[Token]:
+def _lexed(language: str, text: str) -> list[Token]:
     word = SHELL_WORD if language == "shell" else WORD
     lexer = _Lexer(text, LANG_RULES[language], word)
     if language != "php":
         return lexer.run(0)
     m = PHP_OPEN.search(text)
     return lexer.run(m.end()) if m else []
+
+
+def _tokens(language: str, text: str) -> _Tokens:
+    return _Tokens(_lexed(language, text))
 
 
 def _val(toks: list[Token], i: int) -> str:
@@ -416,10 +472,11 @@ def _free_word(toks: list[Token], i: int) -> bool:
 
 
 def _until(toks: list[Token], i: int, stops: tuple[str, ...]):
-    for tok in islice(toks, i, None):
-        if tok[1] in stops:
+    for k in range(max(i, 0), len(toks)):
+        _spend(toks, 1)
+        if toks[k][1] in stops:
             return
-        yield tok
+        yield toks[k]
 
 
 def _dotted(toks: list[Token], i: int, sep: str = ".") -> tuple[str, int]:
@@ -485,11 +542,24 @@ def _python(toks: list[Token], i: int) -> list[tuple[str, str]]:
 JS_LOADS = frozenset(("from", "import", "require"))
 
 
+def _skip_lines(toks: list[Token], i: int) -> int:
+    while _kind(toks, i) == "n":
+        i += 1
+    return i
+
+
+def _js_call(toks: list[Token], i: int) -> str | None:
+    j = _skip_lines(toks, i + 1)
+    if _val(toks, i) != "(" or _kind(toks, j) != "s":
+        return None
+    return toks[j][1] if _val(toks, _skip_lines(toks, j + 1)) == ")" else None
+
+
 def _js_spec(toks: list[Token], i: int) -> str | None:
-    word = toks[i][1]
-    if word != "require" and _kind(toks, i + 1) == "s":
-        return toks[i + 1][1]
-    return _string_after(toks, i + 1) if word != "from" and _val(toks, i + 1) == "(" else None
+    word, j = toks[i][1], _skip_lines(toks, i + 1)
+    if word != "require" and _kind(toks, j) == "s":
+        return toks[j][1]
+    return _js_call(toks, i + 1) if word != "from" else None
 
 
 def _javascript(toks: list[Token], i: int) -> list[tuple[str, str]]:
@@ -508,19 +578,21 @@ def _rust_path(toks: list[Token], i: int, prefix: list[str]) -> tuple[list[str],
     return segs, i
 
 
-def _rust_group(toks: list[Token], i: int, segs: list[str]) -> tuple[list[str], int]:
+def _rust_group(toks: list[Token], i: int, segs: list[str], depth: int) -> tuple[list[str], int]:
+    if depth > MAX_NESTING:
+        raise ScanLimit(f"a Rust use tree nests more than {MAX_NESTING} groups")
     paths: list[str] = []
     while i < len(toks) and _val(toks, i) != "}":
-        sub, j = _rust_tree(toks, i, segs) if _val(toks, i) not in (",", "\n") else ([], i + 1)
+        sub, j = _rust_tree(toks, i, segs, depth) if _val(toks, i) not in (",", "\n") else ([], i + 1)
         paths += sub
         i = max(j, i + 1)
     return paths, i + 1
 
 
-def _rust_tree(toks: list[Token], i: int, prefix: list[str]) -> tuple[list[str], int]:
+def _rust_tree(toks: list[Token], i: int, prefix: list[str], depth: int) -> tuple[list[str], int]:
     segs, i = _rust_path(toks, i + (_val(toks, i) == "::"), prefix)
     if _val(toks, i) == "{":
-        return _rust_group(toks, i + 1, segs)
+        return _rust_group(toks, i + 1, segs, depth + 1)
     return (["::".join(segs)] if segs else []), i + (_val(toks, i) == "*")
 
 
@@ -529,7 +601,7 @@ def _rust_mod(toks: list[Token], i: int) -> list[tuple[str, str]]:
 
 
 def _rust_use(toks: list[Token], i: int) -> list[tuple[str, str]]:
-    return [("rs-use", p) for p in _rust_tree(toks, i, [])[0]]
+    return [("rs-use", p) for p in _rust_tree(toks, i, [], 0)[0]]
 
 
 RUST_READERS = {"mod": _rust_mod, "use": _rust_use}
@@ -755,7 +827,10 @@ def exports(language: str, text: str) -> list[str]:
     if language not in SCRIPT_LANGUAGES:
         return []
     toks = _tokens(language, text)
-    return sorted({name for i in range(len(toks)) for name in _exported(toks, i)})
+    try:
+        return sorted({name for i in range(len(toks)) for name in _exported(toks, i)})
+    except ScanLimit:
+        return []
 
 
 def _command_word(toks: list[Token], i: int) -> str | None:

@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import os
+import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -148,7 +152,7 @@ def capability(cid: str, evidence: list[str], depends_on: list[str] | None = Non
 
 
 def without_task_id(doc: dict) -> str:
-    return json.dumps({k: v for k, v in doc.items() if k != "task_id"}, sort_keys=True)
+    return json.dumps({k: v for k, v in doc.items() if k not in ("task_id", "capability_list_sha256")}, sort_keys=True)
 
 
 class ImportGraphTest(RecreateTestCase):
@@ -263,6 +267,201 @@ class ImportGraphTest(RecreateTestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("run recreate capabilities first", r.stderr)
         self.assertFalse((c / "graph.json").exists())
+
+    def test_gate1_packet_shows_the_cycles_of_the_graph(self):
+        caps = [capability(c, [p]) for c, p in
+                [("a", "a/one.py"), ("b", "b/two.py"), ("c", "c/three.py"), ("d", "d/four.py"),
+                 ("loop", "loop/self_ref.py")]]
+        c = self.acquired(CYCLE, caps)
+        doc, _ = self.graph(c)
+        self.assertEqual(doc["cycles"], [
+            {"level": "files", "members": ["a/one.py", "b/two.py", "c/three.py"],
+             "breaks": [{"from": "c/three.py", "to": "a/one.py"}]},
+            {"level": "files", "members": ["loop/self_ref.py"],
+             "breaks": [{"from": "loop/self_ref.py", "to": "loop/self_ref.py"}]},
+            {"level": "units", "members": ["a", "b", "c"], "breaks": [{"from": "c", "to": "a"}]},
+        ])
+        r = self.run_recreate("triage", "--task", str(c))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        packet = json.loads((c / "gate1-packet.json").read_text(encoding="utf-8"))
+        self.assertTrue(packet["cycles"]["graph"])
+        self.assertEqual(packet["cycles"]["items"], doc["cycles"])
+
+    def test_a_second_graph_run_keeps_a_declared_cycle_and_its_break(self):
+        c = self.acquired({"a/one.py": "X = 1\n", "b/two.py": "Y = 2\n"},
+                          [capability("a", ["a/"], ["b"]), capability("b", ["b/"], ["a"])])
+        first, _ = self.graph(c)
+        second, _ = self.graph(c)
+        self.assertEqual(first["units"]["cycles"], [["a", "b"]])
+        self.assertEqual(second["units"]["cycles"], [["a", "b"]])
+        self.assertEqual(second["units"]["breaks"], first["units"]["breaks"])
+        self.assertEqual(second["units"]["edges"], first["units"]["edges"])
+
+    def test_graph_records_the_digest_of_the_capability_list_it_wrote(self):
+        c = self.acquired(DAG, [capability("core", ["core/"]), capability("store", ["store/"])])
+        doc, _ = self.graph(c)
+        body = (c / "capabilities.json").read_bytes()
+        self.assertEqual(doc["capability_list_sha256"], hashlib.sha256(body).hexdigest())
+
+    def test_graph_refuses_a_task_with_a_gate1_decision(self):
+        c = self.acquired(DAG, [capability("core", ["core/"])])
+        self.graph(c)
+        before = (c / "graph.json").read_bytes(), (c / "capabilities.json").read_bytes()
+        manifest = json.loads((c / "task.json").read_text(encoding="utf-8"))
+        manifest["gate1"] = "approved"
+        (c / "task.json").write_text(json.dumps(manifest), encoding="utf-8")
+        r = self.run_recreate("graph", "--task", str(c))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("GATE 1", r.stderr)
+        self.assertEqual(((c / "graph.json").read_bytes(), (c / "capabilities.json").read_bytes()), before)
+
+    def test_a_capability_list_that_fails_its_schema_publishes_no_graph(self):
+        from intakelib.recreate import cmd_graph, state
+
+        c = self.acquired(DAG, [capability("core", ["core/"])])
+        self.graph(c)
+        before = (c / "graph.json").read_bytes()
+        t = state.load(str(c))
+        caps = json.loads((c / "capabilities.json").read_text(encoding="utf-8"))
+        doc = json.loads(before)
+        doc["summary"]["files"] = 99
+        caps["capabilities"][0]["capability_id"] = "Not An Id"
+        self.assertIsNotNone(cmd_graph._write(t, doc, caps))
+        self.assertEqual((c / "graph.json").read_bytes(), before)
+
+    def test_graph_schema_wants_an_integer_version(self):
+        doc = self.analyze({"main.py": "import os\n"}, [])
+        self.assertEqual(self.schema_errors(doc, "import-graph"), [])
+        self.assertNotEqual(self.schema_errors(dict(doc, schema_version=True), "import-graph"), [])
+
+
+def tree(root: Path, files: dict[str, str]) -> list[dict]:
+    write_files(root, files)
+    return [{"path": p, "language": LANGUAGE.get(Path(p).suffix, "text"), "role": "source",
+             "sha256": hashlib.sha256(t.encode()).hexdigest(), "bytes": len(t.encode())} for p, t in files.items()]
+
+
+LANGUAGE = {".py": "python", ".js": "javascript", ".rs": "rust", ".go": "go"}
+
+
+class TokenizerTest(unittest.TestCase):
+    def refs(self, language: str, text: str) -> list:
+        from intakelib.recreate import tokenizer
+
+        return list(tokenizer.scan(language, text).imports)
+
+    def test_regex_after_a_control_condition_is_not_an_import(self):
+        self.assertEqual(self.refs("javascript", 'if (ready) /require(".")/.test(text);\n'), [])
+        self.assertEqual(self.refs("javascript", 'const n = (a) / 2; require("./x");\n'), [("js", "./x")])
+
+    def test_javascript_imports_accept_line_breaks_and_need_a_literal(self):
+        self.assertEqual(self.refs("javascript", 'import { x } from\n  "./helper.js";\n'), [("js", "./helper.js")])
+        self.assertEqual(self.refs("javascript", 'const t = require("./theme" + name);\n'), [])
+        self.assertEqual(self.refs("javascript", 'const t = require(\n  "./theme"\n);\n'), [("js", "./theme")])
+        self.assertEqual(self.refs("javascript", 'import "./side.js";\nconst m = import("./lazy.js");\n'),
+                         [("js", "./lazy.js"), ("js", "./side.js")])
+
+    def test_python_raw_string_keeps_an_escaped_delimiter(self):
+        text = 'r"""a \\""" b\nimport sibling\n"""\nimport real\n'
+        self.assertEqual(self.refs("python", text), [("py", "real:")])
+
+    def test_shell_heredoc_ends_only_at_its_exact_line(self):
+        text = "cat <<EOF\nEOF; still inside body\n. helper.sh\nEOF\n. real.sh\n"
+        self.assertEqual(self.refs("shell", text), [("sh", "real.sh")])
+        tabbed = "cat <<-EOF\n\t. inside.sh\n\tEOF\n. real.sh\n"
+        self.assertEqual(self.refs("shell", tabbed), [("sh", "real.sh")])
+
+    def test_ruby_heredoc_ends_only_at_its_exact_line(self):
+        text = 't = <<~EOS\n  EOS.more\n  require_relative "inside"\n  EOS\nrequire_relative "real"\n'
+        self.assertEqual(self.refs("ruby", text), [("rb-rel", "real")])
+
+    def test_php_close_tag_ends_a_line_comment(self):
+        text = "<?php\n$x = 1; // end ?>\nrequire 'helper.php';\n<?php require 'real.php';\n"
+        self.assertEqual(self.refs("php", text), [("php-file", "real.php")])
+        hashed = "<?php\n# end ?>require 'helper.php';\n"
+        self.assertEqual(self.refs("php", hashed), [])
+
+    def test_ruby_percent_string_balances_nested_pairs(self):
+        text = 's = %q((nested)\nrequire_relative "helper"\n)\nrequire_relative "real"\n'
+        self.assertEqual(self.refs("ruby", text), [("rb-rel", "real")])
+        escaped = 's = %q(a \\) b\nrequire_relative "helper"\n)\n'
+        self.assertEqual(self.refs("ruby", escaped), [])
+
+    def test_c_include_after_a_comment(self):
+        self.assertEqual(self.refs("c", "#include /* a header */ <shop.h>\n"), [("c", "shop.h")])
+        self.assertEqual(self.refs("c", '#include /* a header */ "shop.h"\n'), [("c", "shop.h")])
+
+    def test_deep_rust_use_tree_is_a_scan_limit(self):
+        from intakelib.recreate import tokenizer
+
+        text = "use a::" + "{b::" * 650 + "c" + "}" * 650 + ";\n"
+        with self.assertRaises(tokenizer.ScanLimit):
+            tokenizer.scan("rust", text)
+
+    def test_many_import_rows_scan_in_linear_time(self):
+        text = "from p import x\n" * 40000
+        start = time.monotonic()
+        refs = self.refs("python", text)
+        self.assertLess(time.monotonic() - start, 5.0)
+        self.assertEqual(refs, [("py", "p:x")])
+
+    def test_unclosed_clauses_hit_the_work_limit(self):
+        from intakelib.recreate import tokenizer
+
+        with self.assertRaises(tokenizer.ScanLimit):
+            tokenizer.scan("python", "from p import (\n" * 40000)
+
+
+class ResolveTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory(prefix="graph-test-")
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name).resolve() / "src"
+
+    def analyze(self, files: list[dict], caps: list[dict] | None = None) -> dict:
+        from intakelib.recreate import graph
+
+        return graph.analyze(self.root, files, caps or [])
+
+    def deps(self, doc: dict, path: str) -> list[str]:
+        return next(n["depends_on"] for n in doc["files"]["nodes"] if n["path"] == path)
+
+    def test_from_import_keeps_the_package_module_for_a_name_it_defines(self):
+        files = tree(self.root, {"pkg/__init__.py": "X = 1\n", "pkg/util.py": "", "main.py": "from pkg import util, X\n"})
+        self.assertEqual(self.deps(self.analyze(files), "main.py"), ["pkg/__init__.py", "pkg/util.py"])
+        only = tree(self.root, {"app.py": "from pkg import util\n"})
+        self.assertEqual(self.deps(self.analyze(files + only), "app.py"), ["pkg/util.py"])
+
+    def test_require_of_the_parent_folder_resolves_the_root_index(self):
+        files = tree(self.root, {"index.js": "", "src/a.js": 'require("..");\n'})
+        self.assertEqual(self.deps(self.analyze(files), "src/a.js"), ["index.js"])
+        outside = tree(self.root, {"b.js": 'require("..");\n'})
+        self.assertEqual(self.deps(self.analyze(files + outside), "b.js"), [])
+
+    def test_an_unread_go_mod_gives_no_module_mapping(self):
+        files = tree(self.root, {"go.mod": "module example.invalid/shop\n", "store/store.go": "package store\n",
+                                 "cmd/main.go": 'package main\nimport "example.invalid/shop/store"\n'})
+        self.assertEqual(self.deps(self.analyze(files), "cmd/main.go"), ["store/store.go"])
+        unread = [dict(f, sha256=None) if f["path"] == "go.mod" else f for f in files]
+        self.assertEqual(self.deps(self.analyze(unread), "cmd/main.go"), [])
+
+    def test_inventory_paths_outside_the_quarantine_are_not_read(self):
+        outside = self.root.parent / "outside"
+        write_files(outside, {"secret.py": "import pkg.util\n", "inner/b.py": "import pkg.util\n"})
+        files = tree(self.root, {"pkg/util.py": "", "a.py": "import pkg.util\n"})
+        os.symlink(outside / "inner", self.root / "link")
+        rows = [*files, *({"path": p, "language": "python", "role": "source", "sha256": "0" * 64, "bytes": 16}
+                          for p in ("../outside/secret.py", "link/b.py", "/etc/hosts.py", "pkg/../a.py"))]
+        doc = self.analyze(rows)
+        self.assertEqual(self.deps(doc, "a.py"), ["pkg/util.py"])
+        self.assertEqual(doc["files"]["unread"], ["../outside/secret.py", "/etc/hosts.py", "link/b.py", "pkg/../a.py"])
+
+    def test_a_file_over_the_parse_limit_is_unread_and_the_rest_still_resolve(self):
+        files = tree(self.root, {"src/lib.rs": "mod net;\n", "src/net.rs": "",
+                                 "src/deep.rs": "use a::" + "{b::" * 650 + "c" + "}" * 650 + ";\n"})
+        doc = self.analyze(files)
+        self.assertEqual(self.deps(doc, "src/lib.rs"), ["src/net.rs"])
+        self.assertEqual(doc["files"]["unread"], ["src/deep.rs"])
 
 
 if __name__ == "__main__":

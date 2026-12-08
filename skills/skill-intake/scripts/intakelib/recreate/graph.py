@@ -30,7 +30,9 @@ def _plus(base: str, rel: str) -> str:
 
 def _join(base: str, rel: str) -> str | None:
     p = posixpath.normpath(posixpath.join(base, rel)) if (base or rel) else "."
-    return None if p in (".", "..") or p.startswith(("../", "/")) else p
+    if p == ".":
+        return ""
+    return None if p == ".." or p.startswith(("../", "/")) else p
 
 
 def _up(path: str | None, levels: int) -> str | None:
@@ -43,16 +45,45 @@ def _stem(path: str) -> str:
     return posixpath.splitext(posixpath.basename(path))[0]
 
 
-def _read(root: Path, rel: str) -> str | None:
-    path = root / rel
+def _parts(rel: str) -> list[str] | None:
+    parts = rel.split("/")
+    if rel.startswith("/") or any(p in ("", ".", "..") for p in parts) or "\0" in rel:
+        return None
+    return parts
+
+
+def _open_dir(name, parent: int | None) -> int:
+    return os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+
+
+def _open_beneath(root: Path, parts: list[str]) -> int:
+    fd = _open_dir(root, None)
     try:
-        if not stat.S_ISREG(os.lstat(path).st_mode):
+        for part in parts[:-1]:
+            nxt = _open_dir(part, fd)
+            os.close(fd)
+            fd = nxt
+        return os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+    finally:
+        os.close(fd)
+
+
+def _read_fd(fd: int) -> bytes | None:
+    with os.fdopen(fd, "rb") as fh:
+        if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
             return None
-        with open(path, "rb") as fh:
-            data = fh.read(MAX_FILE_BYTES + 1)
+        return fh.read(MAX_FILE_BYTES + 1)
+
+
+def _read(root: Path, rel: str) -> str | None:
+    parts = _parts(rel)
+    try:
+        data = _read_fd(_open_beneath(root, parts)) if parts else None
     except OSError:
         return None
-    return None if len(data) > MAX_FILE_BYTES else data.decode("utf-8", errors="replace")
+    if data is None or len(data) > MAX_FILE_BYTES:
+        return None
+    return data.decode("utf-8", errors="replace")
 
 
 def _family(language: str) -> str:
@@ -137,7 +168,8 @@ def _r_js(ix: _Index, spec: str, src: str) -> list[str]:
     if base is None:
         return []
     stem = JS_SUFFIX.sub("", base)
-    return ix.first([base, *(stem + e for e in JS_EXTENSIONS), *(base + "/index" + e for e in JS_EXTENSIONS)])
+    files = [base, *(stem + e for e in JS_EXTENSIONS)] if base else []
+    return ix.first([*files, *(_plus(base, "index" + e) for e in JS_EXTENSIONS)])
 
 
 def _py_candidates(base: str, path: str) -> list[str | None]:
@@ -159,14 +191,14 @@ def _py_target(module: str, src: str) -> tuple[list[str | None], str]:
     return bases, module[level:].replace(".", "/")
 
 
-def _py_named(ix: _Index, bases: list[str | None], path: str, names: str) -> list[str]:
-    return [p for name in names.split(",") if name for p in _py_module(ix, bases, _plus(path, name))]
-
-
 def _r_py(ix: _Index, spec: str, src: str) -> list[str]:
     module, _, names = spec.partition(":")
     bases, path = _py_target(module, src)
-    return _py_named(ix, bases, path, names) or _py_module(ix, bases, path)
+    named = [_py_module(ix, bases, _plus(path, name)) for name in names.split(",") if name]
+    found = [p for hit in named for p in hit]
+    if named and all(named):
+        return found
+    return found + _py_module(ix, bases, path)
 
 
 def _rs_self_dir(src: str) -> str:
@@ -454,21 +486,26 @@ def _node_text(root: Path, record: dict) -> str | None:
     return _read(root, record["path"])
 
 
+def _scan_one(language: str, text: str | None) -> tokenizer.Scan | None:
+    if text is None:
+        return None
+    try:
+        return tokenizer.scan(language, text)
+    except tokenizer.ScanLimit:
+        return None
+
+
 def _scan_nodes(root: Path, records: dict[str, dict], nodes: dict[str, str]) -> dict:
-    scans = {}
-    for path in sorted(nodes):
-        text = _node_text(root, records[path])
-        if text is not None:
-            scans[path] = tokenizer.scan(nodes[path], text)
-    return scans
+    scans = {p: _scan_one(nodes[p], _node_text(root, records[p])) for p in sorted(nodes)}
+    return {p: s for p, s in scans.items() if s is not None}
 
 
 def _go_modules(root: Path, files: list[dict]) -> dict[str, str]:
     out: dict[str, str] = {}
-    for path in sorted(f["path"] for f in files if posixpath.basename(f["path"]) == "go.mod"):
-        m = GO_MODULE.search(_read(root, path) or "")
+    for record in sorted((f for f in files if posixpath.basename(f["path"]) == "go.mod"), key=lambda f: f["path"]):
+        m = GO_MODULE.search(_node_text(root, record) or "")
         if m:
-            out.setdefault(m.group(1), _dir(path))
+            out.setdefault(m.group(1), _dir(record["path"]))
     return out
 
 
@@ -650,9 +687,15 @@ def _file_graph(root: Path, files: list[dict]) -> FileGraph:
     return FileGraph(nodes, edges, misses, [p for p in sorted(nodes) if p not in scans])
 
 
+def _cycle_rows(level: str, section: dict) -> list[dict]:
+    return [{"level": level, "members": members,
+             "breaks": [b for b in section["breaks"] if b["from"] in members and b["to"] in members]}
+            for members in section["cycles"]]
+
+
 def analyze(root: Path, files: list[dict], capabilities: list[dict]) -> dict:
     fg = _file_graph(root, files)
     units = _units(capabilities, fg.edges, frozenset(f["path"] for f in files if f["role"] == "test"))
     section = _file_section(fg)
     return {"schema_version": 1, "summary": _summary(fg, len(section["cycles"]), units), "files": section,
-            "units": units}
+            "units": units, "cycles": _cycle_rows("files", section) + _cycle_rows("units", units)}

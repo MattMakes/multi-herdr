@@ -1,14 +1,20 @@
 from __future__ import annotations
 
+import fcntl
 import json
+import os
 import sys
+from contextlib import contextmanager
 from pathlib import Path
+from typing import NamedTuple
 
 from .. import task
 from ..task import TaskError
-from . import authority, capabilities, graph, state
+from . import authority, capabilities, curate, graph, state
 
 HELP = "build the coarse import graph, its cycles and the dependency waves of the capabilities"
+LOCK = "capabilities.lock"
+UNSET_DIGEST = "0" * 64
 
 
 def add_arguments(p) -> None:
@@ -23,19 +29,30 @@ def _require(t: task.Task, name: str, hint: str) -> dict:
     return json.loads(authority.check(t, path))
 
 
-def _derived(t: task.Task) -> set[tuple[str, str]]:
+class _Earlier(NamedTuple):
+    imported: set[tuple[str, str]]
+    declared: set[tuple[str, str]]
+
+
+def _earlier(t: task.Task) -> _Earlier:
     edges = _require(t, "graph.json", "")["units"]["edges"] if (t.c / "graph.json").is_file() else []
-    return {(e["from"], e["to"]) for e in edges if e["kinds"] == ["import"]}
+    pairs = [((e["from"], e["to"]), e["kinds"]) for e in edges]
+    return _Earlier({p for p, kinds in pairs if kinds == ["import"]}, {p for p, kinds in pairs if "declared" in kinds})
 
 
-def _declared_only(capabilities: list[dict], derived: set[tuple[str, str]]) -> list[dict]:
-    return [{**cap, "depends_on": [d for d in cap["depends_on"] if (cap["capability_id"], d) not in derived]}
-            for cap in capabilities]
+def _declarations(cap: dict, earlier: _Earlier) -> list[str]:
+    cid = cap["capability_id"]
+    kept = {d for d in cap["depends_on"] if (cid, d) not in earlier.imported}
+    return sorted(kept | {d for a, d in earlier.declared if a == cid})
+
+
+def _declared_only(capabilities: list[dict], earlier: _Earlier) -> list[dict]:
+    return [{**cap, "depends_on": _declarations(cap, earlier)} for cap in capabilities]
 
 
 def _graph(t: task.Task, capabilities: list[dict]) -> dict:
     inventory = _require(t, "inventory.json", "run recreate acquire first")
-    doc = graph.analyze(t.c / "quarantine" / "src", inventory["files"], _declared_only(capabilities, _derived(t)))
+    doc = graph.analyze(t.c / "quarantine" / "src", inventory["files"], _declared_only(capabilities, _earlier(t)))
     doc["task_id"] = t.id
     return doc
 
@@ -49,12 +66,14 @@ def _apply(caps: dict, units: list[dict]) -> None:
 
 
 def _write(t: task.Task, doc: dict, caps: dict) -> str | None:
+    graph_path, caps_path = t.c / "graph.json", t.c / "capabilities.json"
     try:
-        graph_path, caps_path = t.c / "graph.json", t.c / "capabilities.json"
-        authority.record(t, graph_path, state.validate(graph_path, doc, "import-graph"))
-        authority.record(t, caps_path, state.validate(caps_path, caps, "capability-list"))
+        state.validate(graph_path, {**doc, "capability_list_sha256": UNSET_DIGEST}, "import-graph")
+        state.validate(caps_path, caps, "capability-list")
     except state.SchemaFailure as e:
         return str(e)
+    doc["capability_list_sha256"] = authority.record(t, caps_path, caps)
+    authority.record(t, graph_path, doc)
     return None
 
 
@@ -82,9 +101,21 @@ def _publish(t: task.Task, doc: dict, caps: dict, full: bool) -> int:
     return 0
 
 
+@contextmanager
+def locked(t: task.Task):
+    fd = os.open(state.private_root(state.authority_root(t)) / LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def run(args) -> int:
     t = state.load(args.task)
-    caps = _require(t, "capabilities.json", "run recreate capabilities first")
-    doc = _graph(t, caps["capabilities"])
-    _apply(caps, doc["units"]["nodes"])
-    return _publish(t, doc, caps, args.json)
+    curate.check_open(t.manifest)
+    with locked(t):
+        caps = _require(t, "capabilities.json", "run recreate capabilities first")
+        doc = _graph(t, caps["capabilities"])
+        _apply(caps, doc["units"]["nodes"])
+        return _publish(t, doc, caps, args.json)
