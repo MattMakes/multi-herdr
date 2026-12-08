@@ -90,6 +90,21 @@ function setTransactionScript(service) {
   service.handled_by = "transaction-script";
 }
 
+const looseDesign = [
+  editJson("03-decompose/decompose.json", (dec) => {
+    bcOf(dec, "subscriptions").subdomains.push("billing");
+  }),
+  editJson("04-strategize/strategize.json", (st) => {
+    delete st.classifications[2].implementation_pattern;
+  }),
+  editJson("06-organise/organise.json", (org) => {
+    org.deployables[1].contexts = [];
+  }),
+  editJson("05-connect/connect.json", (conn) => {
+    conn.flows[0].steps[0].via = "grpc";
+  }),
+];
+
 const allTransactionScripts = editJson(CODE, (code) => {
   contextOf(code, "subscriptions").application_services.forEach(setTransactionScript);
   code.deprecated = [{ collection: "aggregate_candidates", id: "subscription", reason: "veto" }];
@@ -205,6 +220,7 @@ export const PREFILL_CASES = [
   { name: "edge-sources-json", edits: edgeSources, flags: ["--format", "json"] },
   { name: "emits-only-candidate", edits: [emitsOnlyCandidate], flags: ["--context", "billing", "--print"] },
   { name: "skeleton-taken-question-id", edits: [takenQuestionId], flags: ["--skeleton"] },
+  { name: "skeleton-loose-design", edits: looseDesign, flags: ["--skeleton"] },
   { name: "no-contexts", edits: [noContexts] },
   { name: "out", edits: [], flags: ["--skeleton", "--out", "OUT"], out: true },
 ];
