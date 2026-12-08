@@ -79,6 +79,7 @@ FINGERPRINT_ROLES = ("source", "test")
 POLICY_OMISSIONS = ("vendor",)
 MAX_IDENTIFIERS = 2_000_000
 MAX_SHINGLES = 4_000_000
+MAX_FINGERPRINT_BYTES = 1 << 26
 
 
 def scrub(text: str) -> str:
@@ -820,13 +821,18 @@ class Fingerprints:
         self.fingerprinted: list[str] = []
         self.omitted: list[dict] = []
         self.truncated = False
+        self.size = 0
 
     def _fill(self, target: set[str], items, limit: int) -> None:
         for item in items:
-            if item not in target and len(target) >= limit:
+            if item in target:
+                continue
+            size = len(item.encode())
+            if len(target) >= limit or self.size + size > MAX_FINGERPRINT_BYTES:
                 self.truncated = True
                 return
             target.add(item)
+            self.size += size
 
     def add(self, rel: str, text: str) -> None:
         self.fingerprinted.append(rel)

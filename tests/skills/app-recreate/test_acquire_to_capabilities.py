@@ -65,6 +65,9 @@ APP = {
 }
 
 
+LONG_ROUTINE = ("def distinctName{i}Routine(a, b):\n    x = a + b * {i}\n    y = x - a / {i}\n"
+                "    z = y * x + b - {i}\n    return x + y + z + {i}\n")
+
 class AcquireToCapabilitiesTest(RecreateTestCase):
     def acquire_fixture(self) -> tuple[Path, str]:
         repo = self.tmp / "fixture-app"
@@ -745,6 +748,29 @@ class InventoryTest(RecreateTestCase):
         self.assertLessEqual(len(prints["shingles"]), 5)
         self.assertTrue(prints["coverage"]["truncated"])
         self.assertFalse(prints["coverage"]["complete"])
+
+    def test_a_shingle_cap_alone_truncates_at_exactly_the_cap(self):
+        from intakelib.acquire import Skipped
+        from intakelib.recreate import acquire_app
+
+        folder = write_files(self.tmp / "many", {f"m{i}.py": LONG_ROUTINE.format(i=i) for i in range(30)})
+        with mock.patch.object(acquire_app, "MAX_SHINGLES", 3):
+            prints = acquire_app.scan_tree(folder, Skipped(), 1 << 20)["fingerprints"]
+        self.assertEqual(len(prints["shingles"]), 3)
+        self.assertIn("distinctName29Routine", prints["identifiers"])
+        self.assertTrue(prints["coverage"]["truncated"])
+
+    def test_fingerprint_bytes_have_one_budget(self):
+        from intakelib.acquire import Skipped
+        from intakelib.recreate import acquire_app
+
+        folder = write_files(self.tmp / "many", {f"m{i}.py": LONG_ROUTINE.format(i=i) for i in range(30)})
+        with mock.patch.object(acquire_app, "MAX_FINGERPRINT_BYTES", 200):
+            prints = acquire_app.scan_tree(folder, Skipped(), 1 << 20)["fingerprints"]
+        used = sum(len(s.encode()) for s in prints["identifiers"] + prints["shingles"])
+        self.assertGreater(used, 0)
+        self.assertLessEqual(used, 200)
+        self.assertTrue(prints["coverage"]["truncated"])
 
     def test_a_compound_declaration_takes_the_class_of_its_operators(self):
         cases = {"MIT AND GPL-3.0-only": ("copyleft", "copyleft"),
