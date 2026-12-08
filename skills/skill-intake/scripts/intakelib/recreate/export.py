@@ -1018,7 +1018,7 @@ def _sandbox_runs(e: Export, tree: str, kind: str, argvs: list[list[str]]) -> li
     with tempfile.TemporaryDirectory(prefix="recreate-export-check-") as tmp:
         root = Path(os.path.realpath(tmp)) / "app"
         _materialize(e.dest, _entries(e.dest, tree), root)
-        return _run_all(gate2.Exec(e.t, kind, root, gate2.DEFAULT_TIMEOUT), argvs, str(root.parent))
+        return _run_all(gate2.Exec(e.t, kind, root, gate2.DEFAULT_TIMEOUT, root), argvs, str(root.parent))
 
 
 def integration(e: Export, tree: str) -> dict:
