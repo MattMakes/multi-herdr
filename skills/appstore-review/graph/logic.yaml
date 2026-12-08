@@ -1,0 +1,121 @@
+schema_version: 1
+skill: appstore-review
+source_digest: "sha256:d11706ee23572ef308482960cabd0d96f0e05b35606ca5b095591035e31d7415"
+kind: workflow
+intent: >-
+  Perform an explicitly requested, read-only iOS App Store review audit across
+  code and submission metadata, including face data, permission priming,
+  purchase review screenshots and first-IAP submission topology. Separate
+  runtime evidence gaps from passing checks and report prioritized results.
+triggers:
+  - phrase: "App Store review readiness audit"
+    when: "the user explicitly requests an audit before submission"
+    depth: 0
+    source: {file: SKILL.md, section: Purpose}
+  - phrase: "face detection or biometric data"
+    when: "the audited app uses face detection or recognition"
+    depth: 1
+    source: {file: SKILL.md, section: 1.4b Face & Biometric Data (Guideline 2.1 / 5.1)}
+  - phrase: "pre-permission button wording"
+    when: "onboarding precedes a system permission prompt"
+    depth: 2
+    source: {file: references/appstore-review-ref.md, section: Pre-permission priming copy — Guideline 5.1.1(iv)}
+  - phrase: "IAP review screenshot dimensions"
+    when: "an in-app purchase has a review screenshot"
+    depth: 2
+    source: {file: references/appstore-review-ref.md, section: IAP and subscription configuration in App Store Connect}
+  - phrase: "first IAP and version review submission"
+    when: "the binary references in-app purchases"
+    depth: 2
+    source: {file: references/appstore-review-ref.md, section: Review submission assembly (Guideline 2.1(b))}
+  - phrase: "new Apple enforcement deadline"
+    when: "the requested audit mentions a specific deadline or requirement"
+    depth: 1
+    source: {file: SKILL.md, section: When Requirements Change}
+skill_links:
+  - type: composes_with
+    target: app-store-changelog
+    when: ["the submission needs release notes"]
+    reason: "The audit checks What's New metadata and app-store-changelog helps write release notes."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Set up the read-only audit and evidence rules."
+    entry_conditions: ["the user explicitly requests the audit"]
+    exit_conditions: ["the project and evidence sources are identified"]
+    steps:
+      - id: establish-evidence
+        when: "the audit starts"
+        do: "Inspect the project and identify runtime and read-only App Store Connect evidence; run every section in order without changing or submitting anything."
+        check: "runtime checks without evidence are marked UNVERIFIED and style issues are WARN at most"
+        source: {file: SKILL.md, section: How to Run the Audit}
+  - id: code-audit
+    type: ACT
+    goal: "Audit code, privacy, purchases and configuration."
+    entry_conditions: ["the evidence rules are established"]
+    exit_conditions: ["all Track 1 checks have results"]
+    steps:
+      - id: audit-completeness-privacy
+        when: "Track 1 begins"
+        do: "Check app completeness, runtime flows, privacy manifests, all five required-reason API categories, SDK manifests and the Organizer privacy report."
+        check: "each check has a status and missing runtime evidence is UNVERIFIED"
+        needs: [establish-evidence]
+        source: {file: SKILL.md, section: Track 1 — Code & Entitlements Audit}
+      - id: audit-purchases
+        when: "subscription and IAP checks are reached"
+        do: "Check paywall disclosures, restoration, StoreKit verification and sandbox behavior, plus read-only product status, review screenshots, notes, groups and pricing."
+        check: "each purchase check has a status supported by available evidence"
+        needs: [audit-completeness-privacy]
+        source: {file: SKILL.md, section: 1.3 Subscription & IAP Compliance (Guideline 3.1.1 / 3.1.2)}
+      - id: audit-data-and-configuration
+        when: "privacy and configuration checks are reached"
+        do: "Check data handling, consent, account deletion, permission priming, face-data disclosures and call sites, ATS, export compliance, entitlements, destinations and code quality."
+        check: "each applicable check has a status and style flags do not fail the audit"
+        needs: [audit-purchases]
+        source: {file: SKILL.md, section: 1.4 Privacy & Data Handling (Guideline 5.1)}
+  - id: metadata-audit
+    type: ACT
+    goal: "Audit submission metadata and review assembly."
+    entry_conditions: ["Track 1 is complete"]
+    exit_conditions: ["all Track 2 checks have results"]
+    steps:
+      - id: audit-submission
+        when: "Track 2 begins"
+        do: "Check app information gates, metadata, subscription links, screenshots, icon, build, age rating and review notes."
+        check: "each metadata check has a status and unsupported runtime claims are UNVERIFIED"
+        needs: [audit-data-and-configuration]
+        source: {file: SKILL.md, section: Track 2 — Submission Metadata Checklist}
+      - id: audit-review-assembly
+        when: "review submission assembly is checked"
+        do: "Check that referenced IAPs, especially the first IAP, share the version submission; identify sealed submissions and hold release until products are approved."
+        check: "submission topology and any missing read-only evidence are reported"
+        needs: [audit-submission]
+        source: {file: SKILL.md, section: 2.7 Review Submission Assembly (Guideline 2.1(b))}
+      - id: check-deadline
+        when: "the task mentions a specific deadline or new requirement"
+        do: "Cross-reference the tracked changes in the reference and Apple's upcoming requirements."
+        check: "the relevant deadline or evidence gap is reported"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: When Requirements Change}
+  - id: report
+    type: FINALIZE
+    goal: "Report all audit results and evidence gaps."
+    entry_conditions: ["both audit tracks are complete"]
+    exit_conditions: ["the audit summary is delivered"]
+    steps:
+      - id: report-results
+        when: "all checks are complete"
+        do: "Produce the dated results table, critical issues, warnings, unverified checks with verification steps, and recommendations; use the specified readiness wording."
+        check: "no UNVERIFIED item is counted as passing and the readiness statement matches FAIL and UNVERIFIED counts"
+        needs: [audit-review-assembly]
+        source: {file: SKILL.md, section: Output Format}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not mention face-data questionnaires, permission priming, or first-IAP review submission topology."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The example results table omits UNVERIFIED from its status cell even though the audit requires that status."
+    target: SKILL.md
