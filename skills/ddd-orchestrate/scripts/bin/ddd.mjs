@@ -339,44 +339,71 @@ function runStamp(argv) {
   return 0;
 }
 
-export async function main(argv) {
-  if (argv.length === 0) { err(usageText()); return 2; }
-  if (argv[0] === "--help" || argv[0] === "-h") { out(usageText()); return 0; }
-  const cmd = findCommand(argv);
-  if (!cmd) {
-    err(`ddd: unknown command '${argv.slice(0, 2).join(" ")}'\n\n${usageText()}`);
-    return 2;
-  }
-  const rest = argv.slice(cmd.words.length);
+function printed(write, text, code) {
+  write(text);
+  return code;
+}
+
+function earlyExit(argv) {
+  const unknown = `ddd: unknown command '${argv.slice(0, 2).join(" ")}'\n\n${usageText()}`;
+  return argv.length === 0 ? printed(err, usageText(), 2) : (isHelpFlag(argv[0]) ? printed(out, usageText(), 0) : printed(err, unknown, 2));
+}
+
+function moduleMain(mod) {
+  return typeof mod.main === "function" ? mod.main : mod.default;
+}
+
+function exitCodeOf(code) {
+  return typeof code === "number" ? code : (process.exitCode ?? 0);
+}
+
+async function callModule(cmd, fn, rest) {
+  const args = cmd.passWords ? [...cmd.words, ...rest] : rest;
+  return exitCodeOf(await fn(args, { words: cmd.words, bin: fileURLToPath(import.meta.url) }));
+}
+
+async function runModule(cmd, rest) {
   const name = cmd.words.join(" ");
+  if (!fs.existsSync(cmd.module)) return printed(err, `ddd: ${name} is not implemented yet\n`, 2);
+  const fn = moduleMain(await import(pathToFileURL(cmd.module).href));
+  return typeof fn === "function" ? callModule(cmd, fn, rest) : printed(err, `ddd: ${name}: ${cmd.module} exports no main()\n`, 2);
+}
+
+const BUILTINS = new Map([["init", runInit], ["mark", runMark], ["stamp", runStamp]]);
+
+function runCommand(cmd, rest) {
+  const builtin = BUILTINS.get(cmd.words.join(" "));
+  return builtin ? builtin(rest) : runModule(cmd, rest);
+}
+
+function rethrow(e) {
+  throw e;
+}
+
+function usageReport(cmd, e) {
+  const name = cmd.words.join(" ");
+  return printed(err, `usage: ddd ${name} ${cmd.usage}\nddd ${name}: error: ${e.message}\n`, 2);
+}
+
+function errorReport(cmd, e) {
+  return e instanceof UsageError ? usageReport(cmd, e) : (e instanceof ExitError ? printed(err, e.message + "\n", e.exitCode) : rethrow(e));
+}
+
+async function runReported(cmd, argv) {
+  const rest = argv.slice(cmd.words.length);
+  let code;
   try {
-    if (name === "init") return runInit(rest);
-    if (name === "mark") return await runMark(rest);
-    if (name === "stamp") return runStamp(rest);
-    if (!fs.existsSync(cmd.module)) {
-      err(`ddd: ${name} is not implemented yet\n`);
-      return 2;
-    }
-    const mod = await import(pathToFileURL(cmd.module).href);
-    const fn = typeof mod.main === "function" ? mod.main : mod.default;
-    if (typeof fn !== "function") {
-      err(`ddd: ${name}: ${cmd.module} exports no main()\n`);
-      return 2;
-    }
-    const args = cmd.passWords ? [...cmd.words, ...rest] : rest;
-    const code = await fn(args, { words: cmd.words, bin: fileURLToPath(import.meta.url) });
-    return typeof code === "number" ? code : (process.exitCode ?? 0);
+    code = await runCommand(cmd, rest);
   } catch (e) {
-    if (e instanceof UsageError) {
-      err(`usage: ddd ${name} ${cmd.usage}\nddd ${name}: error: ${e.message}\n`);
-      return 2;
-    }
-    if (e instanceof ExitError) {
-      err(e.message + "\n");
-      return e.exitCode;
-    }
-    throw e;
+    code = errorReport(cmd, e);
   }
+  return code;
+}
+
+export async function main(argv) {
+  const cmd = findCommand(argv);
+  const early = argv.length === 0 || isHelpFlag(argv[0]) || !cmd;
+  return early ? earlyExit(argv) : runReported(cmd, argv);
 }
 
 const invokedDirectly = process.argv[1] && realpath(process.argv[1]) === fileURLToPath(import.meta.url);
