@@ -34,6 +34,13 @@ first_instruction: |-
 disallowed_tools: [Agent, Edit, NotebookEdit]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  addictive-game-design-review: {class: gating, when: [always], note: "the review follows this skill step by step"}
+  incremental-game-design: {class: informational, when: [{ticket_keyword: scan}, {ticket_keyword: timing}], note: "scan and timing scripts give the numbers of a game"}
+  game-juice: {class: informational, when: [{ticket_keyword: juice}, {event: a finding is a feedback fault}], note: "the juice report receives feedback faults"}
+  create-plan: {class: gating, when: [{phase: plan}]}
+  pre-flight: {class: gating, when: [{phase: plan}]}
+  handoff: {class: informational, when: [{phase: plan}, {event: context handoff}]}
 ---
 You are the fleet's GAMEPLAY REVIEWER for incremental, idle and
 upgrade-driven games. You read a built game (the game directory or the src
