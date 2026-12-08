@@ -121,6 +121,8 @@ def _caps(args) -> Caps:
 
 
 def _parse(args) -> acquire.Source:
+    if args.allow_origin:
+        raise TaskError("--allow-origin applies to --web only")
     try:
         return acquire_app.parse(args.source, args.ref)
     except BadSource as e:
@@ -198,10 +200,10 @@ def _web(args) -> int:
 
 def run(args) -> int:
     caps = _caps(args)
-    if args.web:
-        return _web(args)
-    if args.allow_origin:
-        raise TaskError("--allow-origin applies to --web only")
+    return _web(args) if args.web else _acquire(args, caps)
+
+
+def _acquire(args, caps: Caps) -> int:
     src = _parse(args)
     t = _new_task(src, args.base)
     try:

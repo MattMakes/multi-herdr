@@ -127,9 +127,12 @@ def _shape(sources: list[str], scope: frozenset[str]) -> _Shape:
     parts = {rel: _parts(rel, scope) for rel in sources}
     tops = {rel: _top(p) for rel, p in parts.items()}
     subs = {rel: _sub(p) for rel, p in parts.items()}
-    ids = id_map(set(tops.values()) | {s for s in subs.values() if s})
     return _Shape({rel: len(p) for rel, p in parts.items()}, tops, subs, set(tops.values()), _layers_of(tops, subs),
-                  ids)
+                  _ids(tops, subs))
+
+
+def _ids(tops: dict[str, str], subs: dict[str, str | None]) -> dict[str, str]:
+    return id_map(set(tops.values()) | {s for s in subs.values() if s})
 
 
 def _home(shape: _Shape, rel: str) -> Placement:
@@ -462,21 +465,32 @@ def _package_name(rel: str, text: str) -> object:
     return (data.get("project") or data.get("package") or {}).get("name")
 
 
+def _declared_name(rel: str, ctx: dict) -> object:
+    text = acquire_app.read_text(ctx["root"] / rel, ctx["read_cap"])
+    try:
+        return _package_name(rel, text or "")
+    except (ValueError, AttributeError):
+        return None
+
+
 def package_scope(files: list[dict], ctx: dict) -> frozenset[str]:
-    names = set()
-    for rel in [f["path"] for f in files if f["path"] in ENTRY_MANIFESTS and f["sha256"] is not None]:
-        text = acquire_app.read_text(ctx["root"] / rel, ctx["read_cap"])
-        try:
-            names.add(_package_name(rel, text or ""))
-        except (ValueError, AttributeError):
-            continue
+    rels = [f["path"] for f in files if f["path"] in ENTRY_MANIFESTS and f["sha256"] is not None]
+    names = [_declared_name(rel, ctx) for rel in rels]
     return frozenset(slug(n) for n in names if isinstance(n, str) and n.strip())
 
 
-def build(task_id: str, root: Path, inv: dict, assets: dict, read_cap: int, clean: Callable[[str], str]) -> dict:
+def _context(root: Path, inv: dict, assets: dict, read_cap: int, clean: Callable[[str], str]) -> dict:
     ctx = {"root": root, "read_cap": read_cap, "assets": assets["assets"], "clean": clean,
            "languages": {f["path"]: f["language"] for f in inv["files"]}}
     ctx["scope"] = package_scope(inv["files"], ctx)
+    return ctx
+
+
+def build(task_id: str, root: Path, inv: dict, assets: dict, read_cap: int, clean: Callable[[str], str]) -> dict:
+    return _document(task_id, inv, _context(root, inv, assets, read_cap, clean))
+
+
+def _document(task_id: str, inv: dict, ctx: dict) -> dict:
     found, broken = entries(inv["files"], ctx)
     return {
         "schema_version": SCHEMA_VERSION, "task_id": task_id, "target": _target(inv),

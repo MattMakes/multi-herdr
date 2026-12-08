@@ -229,6 +229,12 @@ def admit_tree(entries: list[TreeEntry], caps: Caps) -> list[TreeEntry]:
     return entries
 
 
+def _blob_size(header: list[bytes], rel: str) -> int:
+    if len(header) != 3 or header[1] != b"blob" or not header[2].isdigit():
+        raise Refused("ACQ-01", "a git object cannot be read", rel)
+    return int(header[2])
+
+
 class _Blobs:
     def __init__(self, git: _Git) -> None:
         self.proc = subprocess.Popen(git.argv(["cat-file", "--batch"]), cwd=git.repo, env=git.env,
@@ -237,10 +243,7 @@ class _Blobs:
     def _open(self, e: TreeEntry, limit: int) -> int:
         self.proc.stdin.write(f"{e.sha}\n".encode("ascii"))
         self.proc.stdin.flush()
-        header = self.proc.stdout.readline().split()
-        if len(header) != 3 or header[1] != b"blob" or not header[2].isdigit():
-            raise Refused("ACQ-01", "a git object cannot be read", e.path)
-        size = int(header[2])
+        size = _blob_size(self.proc.stdout.readline().split(), e.path)
         if size > limit:
             raise Refused("ACQ-04", f"file over {limit} bytes", e.path)
         return size
@@ -444,17 +447,20 @@ def zip_entry_count(archive: Path) -> int:
 
 def _check_zip_entries(zf: zipfile.ZipFile, caps: Caps) -> list[str]:
     infos = zf.infolist()
-    if len(infos) > caps.files:
-        raise Refused("ACQ-04", f"more than {caps.files} entries")
+    _check_entry_count(len(infos), caps)
     locked = next((i.filename for i in infos if i.flag_bits & 1), None)
     if locked is not None:
         raise Refused("ACQ-01", "an encrypted entry", locked)
     return [i.filename.replace("\\", "/").rstrip("/") for i in infos if i.is_dir()]
 
 
-def _extract_zip(archive: Path, dest: Path, caps: Caps) -> None:
-    if zip_entry_count(archive) > caps.files:
+def _check_entry_count(count: int, caps: Caps) -> None:
+    if count > caps.files:
         raise Refused("ACQ-04", f"more than {caps.files} entries")
+
+
+def _extract_zip(archive: Path, dest: Path, caps: Caps) -> None:
+    _check_entry_count(zip_entry_count(archive), caps)
     try:
         with zipfile.ZipFile(archive) as zf:
             folders = _check_zip_entries(zf, caps)
@@ -509,18 +515,21 @@ def _skip(stream, count: int) -> None:
         count -= len(chunk)
 
 
+def _metadata_size(size: int) -> int:
+    if size > META_MAX:
+        raise Refused("ACQ-04", f"a tar metadata entry over {META_MAX} bytes")
+    return size
+
+
 class _HeaderCount:
     def __init__(self, caps: Caps) -> None:
         self.caps, self.entries = caps, 0
 
     def charge(self, kind: bytes, size: int) -> int:
         if kind in META_TYPES:
-            if size > META_MAX:
-                raise Refused("ACQ-04", f"a tar metadata entry over {META_MAX} bytes")
-            return size
+            return _metadata_size(size)
         self.entries += 1
-        if self.entries > self.caps.files:
-            raise Refused("ACQ-04", f"more than {self.caps.files} entries")
+        _check_entry_count(self.entries, self.caps)
         return size if kind in DATA_TYPES else 0
 
 
@@ -955,6 +964,7 @@ def _manifest_licence(path: Path, text: str) -> str | None:
 
 SPDX_TOKEN = re.compile(r"\s*(\(|\)|[A-Za-z0-9.+:-]+)")
 SPDX_OPERATORS = {"AND": max, "OR": min}
+SPDX_KEYWORDS = frozenset((*SPDX_OPERATORS, "WITH", ")"))
 
 
 class _BadExpression(Exception):
@@ -988,14 +998,13 @@ class SpdxExpression:
 
     def _atom(self) -> int:
         token = self._next()
-        if token == "(":
-            rank = self._operation("OR")
-            if self._next() != ")":
-                raise _BadExpression("a parenthesis is not closed")
-            return rank
-        if token in (*SPDX_OPERATORS, "WITH", ")"):
-            raise _BadExpression(token)
-        return licensing.RANK[_licence_id_class(token)]
+        return self._group() if token == "(" else _leaf_rank(token)
+
+    def _group(self) -> int:
+        rank = self._operation("OR")
+        if self._next() != ")":
+            raise _BadExpression("a parenthesis is not closed")
+        return rank
 
     def _with(self) -> int:
         rank = self._atom()
@@ -1017,6 +1026,12 @@ class SpdxExpression:
         if self._peek() is not None:
             raise _BadExpression("text after the expression")
         return rank
+
+
+def _leaf_rank(token: str) -> int:
+    if token in SPDX_KEYWORDS:
+        raise _BadExpression(token)
+    return licensing.RANK[_licence_id_class(token)]
 
 
 def _licence_id_class(token: str) -> str:
