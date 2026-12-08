@@ -579,12 +579,9 @@ def _next_number(folder: Path, role: str) -> int:
 
 
 def audit_digest(t: Task) -> str | None:
-    path = t.c / app_audit.LOG
-    if not path.exists() and not path.is_symlink():
-        return None
     try:
-        return sha256(read_plain(path, t.c, app_audit.LOG_BYTES))
-    except app_scan.ArtifactError:
+        return app_audit.digest(t.c)
+    except app_audit.AuditError:
         return "unreadable"
 
 

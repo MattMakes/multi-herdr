@@ -7,7 +7,7 @@ import stat
 from pathlib import Path
 
 from .. import task
-from . import app_audit, app_triage, authority, capabilities, cmd_acquire, state
+from . import app_audit, app_roles, app_triage, authority, capabilities, cmd_acquire, state
 
 APPROVED, STOPPED = "approved", "stopped"
 NOT_BUILT = ("later", "never")
@@ -274,9 +274,17 @@ def _check_capabilities(t: task.Task, decision: dict, packet: dict) -> None:
     _build_needs(t, decision["capabilities"])
 
 
+def _no_running_auditor(t: task.Task) -> None:
+    running = [w["id"] for w in app_roles.workers(t) if w.get("role") == "auditor" and w.get("state") == "running"]
+    if running:
+        raise Gate1Refused(f"task {t.id}: the auditor {', '.join(running)} still runs; wait for its role-result, "
+                           "run recreate triage again, then decide")
+
+
 def _approve(t: task.Task, decision: dict, packet: dict) -> dict:
     if "destination_path" not in decision:
         raise Gate1Refused("destination_path is required when proceed is true")
+    _no_running_auditor(t)
     dest = check_destination(decision["destination_path"], t)
     _check_capabilities(t, decision, packet)
     _dependencies(decision)
@@ -334,7 +342,7 @@ def _capability_list(t: task.Task, packet: dict) -> list[str]:
 
 def _audit_current(t: task.Task, packet: dict, after: str) -> None:
     judged = (packet.get("audit") or {}).get("sha256")
-    if app_audit.digest(t.c) != judged:
+    if app_roles.audit_digest(t) != judged:
         raise Gate1Refused(f"task {t.id}: {app_audit.LOG} changed {after}")
 
 

@@ -782,6 +782,44 @@ class TestAuditFreshness(TriageGate1Case):
                 self.assertIn("sweep/audit.jsonl", r.stderr)
                 self.assertFalse(decision_file(c).exists())
 
+    def test_a_sweep_folder_redirected_to_an_empty_folder_is_unreadable(self) -> None:
+        from intakelib.recreate import app_roles, state
+
+        c, packet = self.ready()
+        self.assertIsNone(packet["audit"]["sha256"])
+        empty = self.tmp / "empty-sweep"
+        empty.mkdir()
+        shutil.rmtree(c / "sweep")
+        (c / "sweep").symlink_to(empty)
+        self.assertEqual(app_roles.audit_digest(state.load(str(c))), "unreadable")
+        r = self.decide(c, self.approval())
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertFalse(decision_file(c).exists())
+
+    def role_log(self, c: Path, *lines: dict) -> None:
+        from intakelib.recreate import app_roles, state
+
+        path = app_roles.log_path(state.load(str(c)))
+        state.private_root(path.parent)
+        path.write_text("".join(json.dumps(ln) + "\n" for ln in lines), encoding="utf-8")
+
+    def test_an_approval_while_an_auditor_runs_is_refused(self) -> None:
+        start = {"kind": "start", "id": "auditor-1@task", "role": "auditor", "unit": None, "run_id": None,
+                 "fix": False, "worker": "worker-1", "brief": "briefs/auditor-1.md",
+                 "status_file": "status/auditor-1.json", "started": "2026-12-07T10:00:00+00:00"}
+        c, _ = self.ready()
+        self.role_log(c, start)
+        r = self.decide(c, self.approval())
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("auditor-1@task", r.stderr)
+        self.assertFalse(decision_file(c).exists())
+        self.assertEqual(self.decide(c, {"proceed": False}).returncode, 4)
+        c, _ = self.ready()
+        self.role_log(c, start, {"kind": "end", "id": start["id"], "state": "done", "at": start["started"],
+                                 "at_ns": 1, "incidents": []})
+        r = self.decide(c, self.approval())
+        self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_check_refuses_an_audit_log_changed_after_the_decision(self) -> None:
         c, _ = self.ready()
         self.assertEqual(self.decide(c, self.approval()).returncode, 0)
