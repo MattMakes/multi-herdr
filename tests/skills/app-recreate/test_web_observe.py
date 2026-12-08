@@ -705,6 +705,8 @@ class HarImportTest(WebCase):
                          [{"kind": "route", "value": ALLOWED + "/settings",
                            "reason": "discovered in the observed pages; no navigation reached it"}])
         self.assertEqual(capture["scripts"][0]["source_map"]["status"], "decoded")
+        paths = json.loads(authority.check(self.t, self.c / "fingerprints.json"))["paths"]
+        self.assertEqual(paths, ["src/main.js", "src/util.js"])
         self.assertEqual(capture["redaction"]["kinds"], {"header": 1, "secret": 1, "token": 1})
         self.assert_no_chrome()
         self.assert_scripts_stay_in_c(capture, r.stdout, r.stderr)

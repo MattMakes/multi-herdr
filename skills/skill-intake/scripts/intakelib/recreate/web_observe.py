@@ -467,7 +467,7 @@ class Scripts:
 
 
 def _script_path(url: str) -> str:
-    return url_path(url).lstrip("/") if "://" in url else url
+    return "" if "://" in url else url
 
 
 def _merged_coverage(prior: dict, mine: dict) -> dict:
