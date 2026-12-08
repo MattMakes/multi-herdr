@@ -24,7 +24,12 @@ controller checks these rules:
 - each handed-off unit is in exactly 1 module;
 - module ids and module paths are unique;
 - each unit and asset slot that the contract names exists;
+- `language` is the target language of `K/context.json`;
+- `dependencies` follows the dependency policy;
 - no text that the leakage scan refuses.
+
+`commands.build` and `commands.test` run on the full tree at export. Give at
+least 1 test command.
 
 ## Job 2: 1 unit
 
@@ -47,7 +52,8 @@ The export puts `out/<path>` at `<path>` in the internal app. So:
 - Leave only text source files in `out/`: no cache, build output or binary.
 
 GATE 2 runs the tests from `K/units/<unit>/out/` in a sandbox with no network
-and a temporary `HOME`. A test writes only under `$TMPDIR`. A test of an
+and a temporary `HOME`. A test writes only under `$TMPDIR`. A command that
+runs 0 tests fails. A test of an
 `http` seam takes the server address from `RECREATE_STANDIN_URL`. For such a
 unit, your brief names `K/standin/bundle.json`. `recreate standin publish`
 wrote it after a sanitizer checked it. Do not change it. Run each test

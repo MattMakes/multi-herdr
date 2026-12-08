@@ -27,7 +27,9 @@ required, and no other key is allowed except `provenance` and `review`:
 - `ui_surface`: `{"screens"}`. Use an empty list for no UI.
 - `test_seams`: `[{"seam_id", "kind", "description"}]`. `kind` is `cli`,
   `http`, `library`, `ui`, `file`, `event` or `storage`. An `http` seam means
-  that GATE 2 needs the stand-in backend.
+  that GATE 2 needs the stand-in backend. A seam can set `replay` to
+  `standin` (the default) or `none`. Use `none` for an `http` seam that needs
+  no recorded traffic.
 - `unknowns`: what you did not observe or could not decide.
 - `asset_refs`: `[{"slot_id", "use"}]`. Your brief lists the clean slot id of
   each source asset. Use only those clean ids.
@@ -36,8 +38,8 @@ required, and no other key is allowed except `provenance` and `review`:
   "direction", "data"}]`, with your own data.
 - `scenarios`: `[{"scenario_id", "title", "behavior_ids", "steps",
   "expect"}]`. Each is a machine-checkable test of the capability.
-- `provenance`: `{"unit_id", "runs", "notes"}`. The handoff strips it. Do not
-  add a `review` key.
+- `provenance`: `{"unit_id", "runs"}`, with no free text. The handoff strips
+  it. Do not add a `review` key.
 
 Each `behavior_id` and `scenario_id` is lower case letters, digits and `-`.
 The reviewer gives 1 verdict for each.

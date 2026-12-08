@@ -40,6 +40,10 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0203](0203-a-failed-gate-2-unit-stops-only-itself-and-its-dependents.md) A failed GATE 2 unit stops only itself and blocks its dependents
 - [0204](0204-the-copied-text-gate-combines-four-measures.md) The copied-text gate combines 4 measures
 - [0205](0205-application-recreation-crosses-the-wall-to-k-with-2-commands.md) Application recreation crosses the wall to K with exactly 2 commands
+- [0206](0206-recreation-gates-trust-only-records-outside-the-judged-roles.md) Recreation gates trust only records that the judged roles cannot write
+- [0207](0207-a-recreation-unit-id-is-a-clean-id-from-a-state-base-secret.md) A recreation unit id is a clean id made from a secret of the state base
+- [0208](0208-a-web-app-with-no-source-is-acquired-by-its-origin.md) A web app with no source is acquired by its origin
+- [0209](0209-capability-comparison-writes-no-gate-1-selection.md) Capability comparison writes no GATE 1 selection
 
 ## Harness: Claude Code
 

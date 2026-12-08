@@ -1,0 +1,21 @@
+# Recreation gates trust only records that the judged roles cannot write
+
+Each task of application recreation has 5 roots: the sides `C`, `D` and `K`,
+the authority root `A` and the operator root `O`. A step that writes a file
+which a later gate trusts also writes its SHA-256 to `A`. The gate reads the
+file only through that record. The GATE 1 decision is in `O`, and only
+`recreate gate1 --decision`, run by the operator, writes it. No role sandbox
+opens `A` or `O`.
+
+The reason: the roles that a gate judges can write their own side. A digest
+that lies beside the file proves nothing about who wrote it.
+
+## Consequences
+
+- A role that changes a trusted file causes a task incident.
+- The operator runs the GATE 1 decision in an own terminal. A fleet pane is
+  refused.
+- The controller sandbox can write `A`. No check finds a controller that
+  changes a file and its record together.
+- A new file that a gate trusts needs a record from the step that makes it.
+  `skills/app-recreate/references/authority.md` lists the files.

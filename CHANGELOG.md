@@ -6,7 +6,8 @@
 
 - New skill `app-recreate`, with the teammates `app-recreator` and
   `intake-observer`, for a clean-room rebuild of an outside app. Its
-  `recreate` tool quarantines a source repository, lists its capabilities,
+  `recreate` tool quarantines a source repository or takes a web origin with
+  no source, lists its capabilities,
   dependencies, licences and assets, and stops for the operator to choose what
   to build. Role workers then rebuild each chosen capability from behavior
   specs, behind a leakage wall between the source and the writers. It has

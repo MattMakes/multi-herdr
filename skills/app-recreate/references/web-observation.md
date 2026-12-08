@@ -2,9 +2,14 @@
 
 `recreate` drives 1 shared headless Chrome with its own client. Each worker
 opens its own isolated browser context with 1 tab, and disposes only that
-context. The controller or the operator runs these commands. Each command
-needs a task, so run `acquire` on a source first. `acquire` does not accept a
-live web origin.
+context. The controller or the operator runs these commands. Each `web`
+command needs a task.
+
+`web capture` and `web scenario` work only on a web task, which
+`recreate acquire <origin> --web --allow-origin ORIGIN` makes. Each
+`--allow-origin` and each `navigate` URL must be in `web.allowed_origins` of
+that task. A task from source has no such list, so both commands refuse it.
+`web har` and `web bundle` work on both task kinds.
 
 ## browser
 
@@ -46,7 +51,10 @@ per line).
 
 A capture goes to `C/runs/<capture-id>/capture.json` (schema `web-capture`),
 redacted. It stays on the contaminated side. The output counts the
-`coverage_unknowns`: routes and entry points that no step reached.
+`coverage_unknowns`: routes and entry points that no step reached. The capture
+has a size budget. Each omission is counted. A page load outside the
+allowlist is blocked, and the step fails with `origin_refused`. A map that the
+page did not load is a `source_map` unknown.
 
 Exit 0 done, 1 a failed step or a browser failure, 2 caller mistake.
 
@@ -76,7 +84,9 @@ network.
 - `recreate standin build --task C [--capture FILE]... [--scenario FILE]...
   [--secrets-file FILE]` infers an API and its create, read, update and delete
   state from redacted captures inside `C`. It writes `D/standin/bundle.json`
-  (schema `standin-bundle`) only. Exit 0, 1 when a leak blocks the copy, 2.
+  (schema `standin-bundle`) only. A script, style, HTML or source map body, a
+  redirect, a failed exchange and a path under `/__standin/` are excluded.
+  Exit 0, 1 when a leak blocks the copy, 2.
 - A sanitizer checks the draft bundle as the reserved unit `standin`.
 - `recreate standin publish --task C [--secrets-file FILE]` copies the draft
   bundle to `K/standin/bundle.json`. `--secrets-file` has the same meaning as
@@ -87,18 +97,29 @@ network.
 - `recreate standin serve --bundle FILE` serves on `127.0.0.1` at a free port
   until stopped. It prints the URL.
 - `recreate standin replay --bundle FILE [--scenario ID]...` replays the
-  recorded scenarios. Exit 0, 1 when a scenario fails, 2.
-- `recreate standin test --bundle FILE [--timeout S] -- COMMAND...` serves on
-  `127.0.0.1` at a free port, runs 1 test command with
+  recorded scenarios. Each is `passed`, `failed` or `incomplete`. Exit 0 only
+  when each one passed, 1 else, 2.
+- `recreate standin test --bundle FILE [--timeout S] [--no-sandbox] --
+  COMMAND...` serves on `127.0.0.1` at a free port, runs 1 test command with
   `RECREATE_STANDIN_URL` set, then stops the server. It reads only the bundle,
   so a writer or a reviewer runs it with `K/standin/bundle.json`. It exits
   with the exit code of the test command, 124 after `--timeout` (default 300
-  seconds), and 2 for a bad bundle or a command that does not exist. A role
-  pane runs it under its Claude Code sandbox, and that sandbox can refuse the
-  bind on `127.0.0.1`.
+  seconds), and 2 for a bad bundle, a command that does not exist or a host
+  with no usable sandbox. The command gets a scrubbed environment. On macOS,
+  `recreate` wraps it in Seatbelt. Inside a sandboxed pane, where Seatbelt
+  does not nest, the sandbox of the pane holds it, and that sandbox can refuse
+  the bind on `127.0.0.1`. `--no-sandbox` runs it with only the scrubbed
+  environment on a host with no usable sandbox.
+
+A scenario from `--scenario` (a `scenario.json`) carries a check for each
+step. Only a passed `assert` step with `request` and `status` has an HTTP
+check. A step with no check is missing coverage, and the scenario is
+`incomplete`. So a scenario with a `navigate`, `click`, `input` or `wait` step
+is always `incomplete`. A scenario from `--capture` has no step checks. A
+scenario with excluded exchanges or with no step is `incomplete`.
 
 Each endpoint is `stateful`, `static-replay` or `unmodeled`. An unmodeled
 endpoint answers 501. `POST /__standin/reset?scenario=ID` resets the state and
 `GET /__standin/coverage` lists the endpoints. `verify` starts the server by
-itself for a unit with an `http` test seam. On Linux, `bwrap` cannot reach
-it, so such a unit stays `unverified`.
+itself for a unit with an `http` test seam and replays the scenarios. See
+[process](process.md).

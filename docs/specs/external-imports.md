@@ -47,8 +47,10 @@ Data moves only from `C` to `D` to `K`.
    `later` or `never`.
 4. Per-unit clean-room rebuild: each `build` capability gets a behavior-only
    spec with no source code, source paths or private identifiers. A leakage
-   scan checks the spec before it moves to `K`. A clean worker never reads
-   the outside source.
+   scan checks the spec before it moves to `K`. The unit has a clean id, so
+   no source folder name moves with it. Only the handoff of a spec and the
+   publication of a sanitized stand-in bundle write to `K`. A clean worker
+   never reads the outside source.
 5. Copied-text gate: GATE 2 checks each unit for copied text
    ([ADR 0204](../adr/0204-the-copied-text-gate-combines-four-measures.md)).
 6. Assets: the tool never copies an image, font, sound, video or product copy

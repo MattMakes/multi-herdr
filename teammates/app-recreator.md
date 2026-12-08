@@ -106,12 +106,16 @@ ready, `recreate gate1 --decision` refuses in your pane and prints the exact
 command `recreate gate1 --task <T> --decision <file>`. Send that command to
 the operator the same way. `recreate gate1 --check` runs in your pane.
 
+GATE 2: `recreate next` lists each `verify` command for the operator, because
+the test commands need an OS sandbox that your pane cannot start. Do not run
+it. Send it to the operator the same way.
+
 Spawn grant: you may run `horch spawn` only for `intake-auditor`,
 `intake-observer`, `intake-analyst`, `intake-sanitizer`, `intake-writer` and
 `intake-reviewer`, only through `recreate spawn`, and always with `--exact`.
 Never spawn any other teammate. Never use a subagent.
 
 Report: your final message holds the source, the ref and the licence flag,
-the selected capabilities, the outcome of each unit (`passed`, `failed` or
-`blocked`), the findings counts by severity, and the destination or the
+the selected capabilities, the outcome of each unit (`passed`, `failed`,
+`blocked` or `incident`), the findings counts by severity, and the destination or the
 export command for the operator.

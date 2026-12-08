@@ -118,8 +118,8 @@ The clean-room rebuild in its own git repository that the operator owns and
 that never depends on the outside app.
 
 **Observer**:
-The contaminated-side clean-room role (`intake-observer`) that runs the
-outside app in a sandbox or Chrome tab and drafts repeatable scenarios.
+The contaminated-side clean-room role (`intake-observer`) that plans
+sandboxed runs of the outside app. The operator runs each plan.
 
 **Scenario**:
 A recorded, redacted series of inputs and observable results for 1
@@ -131,7 +131,24 @@ scenarios replay without the outside server.
 
 **Unit**:
 1 selected capability as a piece of recreation work with its own per-unit
-record across `C`, `D`, and `K`.
+record across `C`, `D`, and `K`. Its id is the clean id of the capability.
+The ids `scaffold` and `standin` are reserved.
+
+**Clean id**:
+The id of a capability on `D`, on `K` and in the internal app: `u-` and 12
+hex digits. It holds no name of the outside source.
+
+**Scaffold**:
+The reserved unit that holds the shared clean base of the internal app in
+`K/out/`. Each other unit depends on it.
+
+**Authority root**:
+The folder `A` of a recreation task. It holds the record of each file that a
+gate trusts. No role can write it.
+
+**Operator root**:
+The folder `O` of a recreation task. It holds the GATE 1 decision, which only
+the operator writes.
 
 ## Liveness
 

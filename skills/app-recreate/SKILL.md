@@ -1,6 +1,6 @@
 ---
 name: app-recreate
-description: Recreate an outside application clean-room. Acquire its source repository (a local folder, a git URL or an archive) into a read-only quarantine, build a capability list, stop for the operator to choose, rebuild the chosen capabilities from behavior specs only, and export them to a git repository that the operator owns. Use when asked to recreate, rebuild or clone the behaviour of an outside app without copying its code.
+description: Recreate an outside application clean-room. Acquire its source repository (a local folder, a git URL or an archive) into a read-only quarantine, or take a web origin with no source, build a capability list, stop for the operator to choose, rebuild the chosen capabilities from behavior specs only, and export them to a git repository that the operator owns. Use when asked to recreate, rebuild or clone the behaviour of an outside app without copying its code.
 ---
 
 # app-recreate
@@ -46,12 +46,18 @@ Role playbooks: `roles/<role>.md` for `observer`, `auditor`, `analyst`,
 
 ## State
 
-Each task has 3 side roots, each mode 0700, under 1 state base:
+Each task has 5 roots, each mode 0700, under 1 state base:
 
 - `C` = `<base>/contaminated/<task>`: the quarantine and every artifact.
   `recreate acquire` prints it as `task_dir`.
 - `D` = `<base>/drafts/<task>`: unit spec drafts.
 - `K` = `<base>/clean/<task>`: the clean side.
+- `A` = `<base>/authority/<task>`: the records that the gates trust. Only
+  `recreate` writes it.
+- `O` = `<base>/operator/<task>`: the GATE 1 decision. Only the operator
+  writes it.
+
+See [gate authority](references/authority.md).
 
 In fleet mode the base is always `~/.local/state/app-recreate/`, and
 `--base` is refused. Otherwise the base is
@@ -82,54 +88,65 @@ so do not use plain mode for a run with role workers.
 | `scan` | leakage scan of files in `D` or `K` | 0, 1 leak, 2 |
 | `handoff` | move approved specs to `K` | 0, 1 rejected, 2 |
 | `contract` | check `K/contract.json` | 0, 1 invalid, 2 |
-| `copied-check` | copied-text check of 1 unit | 0 pass, 2, 3 fail |
-| `verify` | GATE 2 per unit | 0 passed, 2, 5 not passed, 13 unverified |
+| `copied-check` | copied-text check of 1 unit; writes no file | 0 pass, 2, 3 fail, 13 unverified |
+| `verify` | GATE 2 per unit (operator) | 0 passed, 2, 5 not passed, 13 unverified |
 | `report` | final report | 0, 2 |
-| `export` | passed units to a git repository | 0, 1 git failed, 2, 3 staged, 5 integrity |
+| `export` | passed units to a git repository | 0, 1 git failed, 2, 3 staged, 5 integrity, 6 integration |
 | `compare` | compare 2 capability lists | 0, 2 |
 | `observe-run` | 1 sandboxed run of the outside app (operator) | 0, 1 cleanup failed, 2, 13 no sandbox |
 | `redact` | remove secrets from an artifact on `C` | 0, 2 |
 | `browser` | `probe`, `session-check`, `stop` | 0, 1 browser failure, 2 |
 | `web` | `capture`, `scenario`, `har`, `bundle`, `sourcemap` | 0, 1 failure, 2 |
-| `standin` | `build`, `publish`, `serve`, `replay`, `test` a stand-in backend | 0, 1 leak or failed scenario, 2 refused or caller mistake; `test` gives the exit code of its command |
+| `standin` | `build`, `publish`, `serve`, `replay`, `test` a stand-in backend | 0, 1 leak or a scenario that did not pass, 2 refused or caller mistake; `test` gives the exit code of its command, 124 after its time limit |
 
 Flags and artifacts are in [process](references/process.md).
 
 ## Pipeline
 
+A step marked **(operator)** runs in the operator's own terminal. Send the
+command to the operator in the full `python3 -I .../recreate.py` form. Then
+end your turn.
+
 1. `recreate acquire <source> [--ref R]`. The source is a local folder, a
    `.zip`, `.tar`, `.tar.gz` or `.tgz` archive, or a git URL (`https://`,
    `ssh://`, `git@host:path` or `file://`). A git source is cloned shallow
-   with hooks, symlinks, submodules and LFS smudge off.
+   with hooks, symlinks, submodules and LFS smudge off. For a web app with no
+   source, run `acquire <origin> --web --allow-origin <origin>`.
 2. `recreate capabilities --task C`, then `recreate graph --task C`. To
-   correct the list, use `curate`, then `graph` again.
-3. `recreate triage --task C`. Exit 4 aborts the run: report and stop. You can
-   spawn an `auditor` now for the risks that the sweep cannot see. After the
-   auditor, `next` lists `triage` again: it puts each auditor line in the
-   GATE 1 packet with its file role. A malformed `C/sweep/audit.jsonl` stops
-   `triage` with exit 2 and names the line.
-4. **GATE 1: stop.** Show the operator the capability list, the licence
-   report of every package, the asset slots, the security findings (and the
-   `acknowledge` list), the dependency cycles, the primary language and the
-   coverage unknowns and the auditor entries (`audit.entries`). Ask for the decision: proceed or stop, `build`, `later`
-   or `never` per capability, the target language, the destination folder and
-   the dependency policy. Never choose for the operator. Write the answers to
-   a file. The operator runs `recreate gate1 --task C --decision FILE` outside
-   the fleet. Exit 4 means the operator stopped.
-5. Run the role loop (below) until `next` is empty. For each unit it goes:
-   analyst, sanitizer, `handoff`; then 1 writer for the shared contract and
-   `contract`; then writer and reviewer.
-6. **GATE 2:** after a reviewer passes, `next` lists
-   `verify --task C --unit U` for the operator. A `needs-fix` unit gets the
-   writer command that `next` lists: `spawn writer --unit U --fix` when
-   `K/units/U/fixes.json` lists a fix, else `spawn writer --unit U`. Then a
-   fresh reviewer, then `verify` again, at most 3 times. A unit that still fails is `failed`. Its dependents are
-   `blocked`. The other units continue.
-7. When each unit is `passed`, `failed` or `blocked`, `next` lists
-   `recreate report --task C`.
-8. Then `next` lists `recreate export --task C`. On exit 3, `next` lists the
-   `export --dest` command for the operator. See
-   [export and compare](references/export-and-compare.md).
+   correct the list, use `curate`, then `graph` again. A web task starts with
+   an empty list: capture the pages, then `curate` adds each capability.
+3. Spawn an `auditor` for the risks that the sweep cannot see. `next` lists
+   it before `triage`.
+4. `recreate triage --task C`. Exit 4 aborts the run: report and stop.
+   `triage` puts each auditor line in the GATE 1 packet with its file role. A
+   malformed `C/sweep/audit.jsonl` stops `triage` with exit 2 and names the
+   line.
+5. **GATE 1 (operator): stop.** Show the operator the capability list, the
+   licence report of every package, the asset slots, the security findings
+   (and the `acknowledge` list), the dependency cycles, the primary language,
+   the coverage section and the auditor entries (`audit.entries`). Ask for the
+   decision: proceed or stop, `build`, `later` or `never` per capability, the
+   target language, the destination folder and the dependency policy. Never
+   choose for the operator. Write the answers to a file. The operator runs
+   `recreate gate1 --task C --decision FILE`. Exit 4 means the operator
+   stopped.
+6. Run the role loop (below). For each unit it goes: analyst, `scan`,
+   sanitizer, `handoff`.
+7. When each unit is handed off: 1 writer for the shared contract, then
+   `contract`.
+8. Unit `scaffold`, the shared clean base: writer, reviewer, then `verify`
+   **(operator)**. Each other unit waits for it to pass.
+9. Each unit in dependency order: writer, reviewer, then `verify`
+   **(operator)**. A `needs-fix` unit gets the writer command that `next`
+   lists: `spawn writer --unit U --fix` when `K/units/U/fixes.json` lists a
+   fix, else `spawn writer --unit U`. Then a fresh reviewer, then `verify`
+   again, at most 3 fix rounds. A unit that still fails is `failed`. Its
+   dependents are `blocked`. The other units continue.
+10. When each unit is final, `next` lists `recreate report --task C`.
+11. Then `next` lists `recreate export --task C`. On exit 3, your sandbox
+    cannot write the destination. `next` then lists the `export --dest`
+    command **(operator)**. See
+    [export and compare](references/export-and-compare.md).
 
 ## The role loop
 
@@ -145,22 +162,29 @@ Exit 12 or a domain incident: run `recreate status --task C`. It shows what
 stopped. Do not edit a role's files to make a result pass. Report an incident
 to the operator.
 
-Before the sanitizer of a draft starts, `next` lists
-`recreate scan --task C <draft>`, a mechanical leakage scan of that draft.
+`next` does not list `acquire`, an observer, a `web` command, a `standin`
+command or `compare`. Start those yourself.
 
 ## Observation
 
 You do not run the outside app. An observer
 (`spawn observer --run-id ID`) writes 1 plan to `C/runs/<ID>.json`. `next`
-then lists the `observe-run` command for the operator. Send it in the full
-`python3 -I .../recreate.py` form, then end your turn.
+then lists the `observe-run` command **(operator)**.
 
 For a web app, see [web observation](references/web-observation.md). When a
-unit has an `http` test seam, make the stand-in backend before the writers
-start. `recreate standin build` writes a draft to `D`. A sanitizer checks
-it as the reserved unit `standin`. Then `recreate standin publish` copies it
-to `K/standin/bundle.json`. The brief of a writer or a reviewer of that unit
-names `K/standin/bundle.json` and the `recreate standin test` command.
+unit has an `http` test seam without `"replay": "none"`, make the stand-in
+backend before its writer starts:
+
+1. `recreate standin build` writes a draft to `D`.
+2. `recreate spawn sanitizer --unit standin` checks the draft.
+3. `recreate standin publish` copies it to `K/standin/bundle.json`.
+
+The brief of a writer or a reviewer of that unit names the bundle and the
+`recreate standin test` command. GATE 2 replays each scenario of the bundle.
+A scenario with a step that the replay cannot check is `incomplete`, and
+`incomplete` is not a pass. The replay checks only an HTTP exchange. So a
+scenario from `web scenario` with a click, input, wait or navigation step is
+`incomplete`.
 
 ## Acquire caps and file roles
 
@@ -175,6 +199,6 @@ coverage is partial and `tree_sha256` is null. Each file has 1 role:
 ## Report
 
 Give the source and ref, the licence class and flag, the coverage, the
-capability ids with their decision, the outcome of each unit, the finding
-counts by severity, the assets that the operator must supply and the
-destination folder with its branch.
+capability ids with their decision, the outcome of each unit (and of the
+scaffold), the finding counts by severity, the assets that the operator must
+supply and the destination folder with its branch.

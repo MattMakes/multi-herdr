@@ -28,11 +28,14 @@ bytes that `recreate` wrote, and the time.
 
 | File | Step that records it |
 | --- | --- |
+| `C/task.json` | `acquire`, `capabilities`, `triage`, `gate1` |
+| `C/sweep/acquire.jsonl` | `acquire` |
 | `C/inventory.json` | `acquire` |
-| `C/fingerprints.json` | `acquire` |
+| `C/fingerprints.json` | `acquire`, `web` (adds the scripts and map paths of a capture) |
 | `C/asset-manifest.json` | `acquire` |
 | `C/capabilities.json` | `capabilities`, `curate`, `graph` |
 | `C/graph.json` | `graph` |
+| `C/sweep/app-triage.json` | `triage` |
 | `C/gate1-packet.json` | `triage` |
 | `C/asset-slots.json` | `brief` or `spawn` of an analyst |
 | `K/handoff/<unit>/spec.json` | `handoff` |
@@ -40,7 +43,7 @@ bytes that `recreate` wrote, and the time.
 | `K/context.json` | `handoff` |
 | `K/standin/bundle.json` | `standin publish` |
 | `K/contract-record.json` | `contract` |
-| `K/units/<unit>/fixes.json` | `verify`, `copied-check` |
+| `K/units/<unit>/fixes.json` | `verify` only |
 | `C/units/<unit>/verify.json` | `verify` |
 
 `K/contract.json` is a writer file. `K/contract-record.json` holds its
@@ -55,6 +58,8 @@ These records are in A and have no copy in C, D or K:
   refuses while the other holds it.
 - `A/capability-ids.json`: the map from each clean id to its capability id.
   `recreate` resolves `--unit` through it.
+- `A/capabilities.lock`: the lock of `capabilities`, `curate` and `graph`.
+- `A/scans/D/drafts/<unit>/<file>.json`: the passed scan of a draft.
 
 The clean id of a capability is an HMAC of the capability id. Its key is
 `<base>/authority/clean-id-secret`: 32 random bytes, mode 0600, made 1 time
@@ -129,3 +134,10 @@ are the only 2 commands that write to K from C or D.
   command of the controller can write A. The persona tells the controller to
   write the state base only through `recreate`. No check finds a controller
   that changes a file and its record together. The controller cannot write O.
+- The controller can read the quarantine with Bash. See
+  [threat model](threat-model.md).
+- No check finds who starts `intake-observer`. A teammate with an empty
+  `spawn_only` list can start it. Only the roster keeps it out of the offered
+  list.
+- `standin test` refuses on a host with no usable OS sandbox, unless the
+  caller passes `--no-sandbox`.

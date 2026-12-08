@@ -23,13 +23,14 @@ plan, `C/runs/<run-id>.json`, and the operator runs it with
 | `argv` | required: the program and its arguments, as a list of strings. No shell reads it. | none |
 | `timeout_seconds` | 0.1 to 3600 | 60 |
 | `max_output_bytes` | 1 to 67108864, per stream | 1048576 |
-| `allow_loopback` | `true` permits `127.0.0.1` traffic (macOS only) | `false` |
+| `loopback_ports` | at most 16 port numbers, 1 to 65535; the run can reach `127.0.0.1` on those ports only (macOS only) | `[]` |
 | `workdir` | the start folder, relative to `C/quarantine/`, for example `src` | an empty run folder |
 
 The plan file is at most 64 KiB. The run has no external network. It gets a
-scrubbed environment. It can write only to its own run folder
-`C/runs/r-<16 hex>/`. Do not plan an install step, a download or a build that
-needs the network.
+scrubbed environment. It reads only the system folders, the install folder of
+its program, `C/quarantine/` and its own run folders. It writes only to
+`cwd/` and `tmp/` of its run folder `C/runs/r-<16 hex>/`. Do not plan an
+install step, a download or a build that needs the network.
 
 Plan the smallest run that shows 1 behavior. Prefer a run that reads its
 input from a file or an argument.
