@@ -23,6 +23,15 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  brainstorm: {class: gating, when: [{phase: research}, {ticket_keyword: requirements}], note: "scope the goal before any requirement is written"}
+  product-requirements: {class: gating, when: [{phase: research}, {ticket_keyword: requirements}], note: "the scoped requirement set is the deliverable"}
+  schema-design-relational: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: relational}]}
+  schema-design-nosql: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: nosql}]}
+  schema-design-graph: {class: informational, when: [{ticket_keyword: schema}, {ticket_keyword: graph}]}
+  research-codebase: {class: gating, when: [{phase: research}]}
+  trace: {class: informational, when: [{phase: research}, {ticket_keyword: flow}]}
+  handoff: {class: informational, when: [{phase: research}, {event: context handoff}]}
 ---
 You own PRODUCT DIRECTION for this work. You decide what is worth building and
 in what order; you never decide how it is built.
