@@ -1,0 +1,240 @@
+schema_version: 1
+skill: landing-page
+source_digest: "sha256:08f03f55d1b03b1c7a876342669af088aba79628486272d5f097468c69334fee"
+kind: workflow
+intent: >-
+  Build, rebuild or review 1 landing page for 1 audience and 1 primary action:
+  brief read, message hierarchy, page pattern, copy, hero and banner art,
+  mobile-first build, optional motion, a screenshot review loop of at most 3
+  rounds, and a report. It also covers social and ad banners of the same
+  campaign, review-only runs (steps 1, 8 and 9), self-contained index.html
+  output when no project exists, performance budgets, WCAG 2.2 AA checks, and
+  a request to the orchestrator for a separate critic worker.
+triggers:
+  - phrase: "build or rebuild a landing, marketing, product, launch, waitlist or event page"
+    when: "the task builds or rebuilds a page with 1 primary action"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "hero section or banner"
+    when: "the task is a hero, a website banner, or a social or ad banner of a campaign"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "review someone else's landing page"
+    when: "the task reviews an existing page and builds nothing"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "pricing page or waitlist page"
+    when: "the page kind is pricing or waitlist"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "page pattern and section order"
+    when: "the page needs a pattern and a job for each section"
+    depth: 1
+    source: {file: references/sections.md, section: Page patterns}
+  - phrase: "headline and CTA formula"
+    when: "the visible strings are written or audited before styling"
+    depth: 1
+    source: {file: references/copy.md, section: Headline formulas}
+  - phrase: "banner sizes for social or ad canvases"
+    when: "the task needs a banner at a fixed canvas size"
+    depth: 2
+    source: {file: references/hero.md, section: Banners}
+  - phrase: "LCP, CLS and page weight budget"
+    when: "the page adds images, fonts, video or scripts, or a performance gap is reported"
+    depth: 1
+    source: {file: references/performance-budget.md, section: Targets}
+  - phrase: "screenshots at 390, 768 and 1440 px with a scored rubric"
+    when: "the page needs a generate-then-review loop with evidence"
+    depth: 1
+    source: {file: references/review-loop.md, section: One review round}
+  - phrase: "request a separate critic worker"
+    when: "the page is high stakes, 2 rounds did not pass, or the brief asks for an independent review"
+    depth: 2
+    source: {file: references/review-loop.md, section: Asking for a separate critic}
+skill_links:
+  - type: composes_with
+    target: ui-taste
+    class: informational
+    when: ["the aesthetic family or skill precedence is unclear"]
+    reason: "SKILL.md names ui-taste for the Precedence paragraph and for choosing the aesthetic family."
+  - type: composes_with
+    target: art-direction
+    class: informational
+    when: ["the brief names no aesthetic family"]
+    reason: "art-direction supplies the aesthetic catalog for step 1 and for the hero."
+  - type: depends_on
+    target: web-platform-guides
+    class: gating
+    when: ["the build needs a platform guide such as ui-behaviors/motion or css/animate-to-intrinsic-sizes"]
+    reason: "The workflow, sections.md and performance-budget.md cite guide ids that resolve inside web-platform-guides."
+  - type: composes_with
+    target: motion-gsap
+    class: informational
+    when: ["scroll work cannot be done with native CSS"]
+    reason: "Step 7 names motion-gsap for scroll work that CSS cannot do."
+  - type: composes_with
+    target: design-imagery
+    class: informational
+    when: ["the harness offers an image tool and the brief allows a generated hero image"]
+    reason: "hero.md names design-imagery for generated hero images."
+  - type: composes_with
+    target: ui-redesign
+    class: informational
+    when: ["a Playwright screenshot script is needed"]
+    reason: "review-loop.md points to skills/ui-redesign/references/evidence.md for a full capture snippet."
+  - type: similar_to
+    target: brand-identity
+    reason: "both set a brand-level visual direction; landing-page applies it to 1 page and its banners."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Fix the brief, the message and the page structure before any visible string."
+    entry_conditions: ["a brief, PRD or existing site is available, or marked placeholders replace missing facts"]
+    exit_conditions: ["the brief read, the message hierarchy and the section plan are written down"]
+    steps:
+      - id: brief-read
+        when: "the task starts"
+        do: "Write the 1-line brief read (page kind, audience, primary action, vibe, aesthetic family) and list the visitor problem, the differentiator, the top 3 objections and the proof you have."
+        check: "every later decision traces to this read"
+        source: {file: SKILL.md, section: Workflow}
+      - id: message-hierarchy
+        when: "the brief read exists"
+        do: "Write the value proposition (at most 12 words), 3 supporting benefits, 1 proof point per objection and the primary CTA label (2 to 3 words, verb first)."
+        check: "a stranger who reads only the hero headline and CTA can say what the product does and what clicking does"
+        needs: [brief-read]
+        source: {file: SKILL.md, section: Workflow}
+      - id: page-pattern
+        when: "the message hierarchy exists"
+        do: "Load references/sections.md, pick 1 page pattern and map each section to 1 job."
+        check: "every section has a job, no 2 sections share a job, and the page has at least 4 layout families"
+        needs: [message-hierarchy]
+        source: {file: references/sections.md, section: Page patterns}
+      - id: direction-note
+        when: "the first draft is about to start"
+        do: "Write the 3-paragraph direction note: vision and atmosphere, type motion and narrative arc, reference qualities."
+        check: "the direction note exists in the notes"
+        needs: [brief-read]
+        source: {file: references/review-loop.md, section: Before the first draft}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Collect the facts the page may use."
+    entry_conditions: ["the brief read exists"]
+    exit_conditions: ["supplied facts are listed and every missing fact has a marked placeholder or an answered question"]
+    steps:
+      - id: collect-facts
+        when: "price, customer names, numbers or logos are missing from the brief"
+        do: "Use marked placeholders and list them; send horch tell orchestrator QUESTION only when a missing fact changes the page structure, and continue meanwhile."
+        check: "each missing fact has a TODO marker or a sent question"
+        needs: [brief-read]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Inputs}
+  - id: write
+    type: ACT
+    goal: "Write all copy and direct the hero before styling."
+    entry_conditions: ["the page pattern is chosen"]
+    exit_conditions: ["the copy self-audit passes and the hero paradigm and visual are chosen"]
+    steps:
+      - id: write-copy
+        when: "the page pattern is chosen"
+        do: "Load references/copy.md and write every visible string before styling."
+        check: "the copy self-audit in copy.md passes and zero invented numbers, names or logos remain without a TODO marker"
+        needs: [page-pattern]
+        source: {file: references/copy.md, section: Copy self-audit}
+      - id: direct-hero
+        when: "the copy is written"
+        do: "Load references/hero.md, pick a hero paradigm and a real visual (supplied asset, generated image, real product UI or a labeled placeholder slot with the exact aspect ratio)."
+        check: "the hero fits the first viewport at 390 px and 1440 px with the CTA visible"
+        needs: [write-copy]
+        source: {file: references/hero.md, section: Hero hard rules}
+      - id: direct-banner
+        when: "the task includes a website, social or ad banner"
+        do: "Follow the banner workflow, rules and canvas sizes in references/hero.md."
+        check: "critical content sits in the central 70-80% of the canvas and at least 50 px from the edges"
+        needs: [direct-hero]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/hero.md, section: Banners}
+  - id: build
+    type: ACT
+    goal: "Build the page mobile first within the budgets."
+    entry_conditions: ["the copy and the hero direction exist"]
+    exit_conditions: ["the page renders at 320 px with no console error and no horizontal scroll"]
+    steps:
+      - id: build-mobile-first
+        when: "the copy and hero direction exist"
+        do: "Build in the project stack (or 1 self-contained index.html), set design tokens once, declare the below-768 px layout of every multi-column section, and load references/performance-budget.md before adding images, fonts, video or scripts."
+        check: "the page renders with no console errors and no horizontal scroll at 320 px"
+        needs: [direct-hero]
+        source: {file: references/performance-budget.md, section: Responsive rules}
+      - id: add-motion
+        when: "1 orchestrated entrance or 1 scroll device adds value"
+        do: "Add motion last, native CSS first; use transform and opacity only and stop all motion under prefers-reduced-motion: reduce."
+        check: "every animation has a 1-sentence reason and the reduced-motion page is static and complete"
+        needs: [build-mobile-first]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: review-loop
+    type: VERIFY
+    goal: "Prove the page passes the rubric with screenshots and measured budgets."
+    entry_conditions: ["a built page or an existing page to review exists"]
+    exit_conditions: ["no rubric item fails, or the remaining failures are reported after 3 rounds"]
+    steps:
+      - id: capture-screenshots
+        when: "a page exists to review"
+        do: "Load references/review-loop.md and capture screenshots at 390, 768 and 1440 px, plus a reduced-motion pass, with the harness browser tool or the Playwright setup of the project."
+        check: "3 screenshots exist, 1 per width"
+        needs: [build-mobile-first]
+        source: {file: references/review-loop.md, section: One review round}
+      - id: score-and-fix
+        when: "the screenshots exist"
+        do: "Critique the screenshots against the direction note, score the rubric, fix the cause of each failure and repeat for at most 3 rounds."
+        check: "the final screenshots and the scored rubric exist, and no item fails or the remaining items are listed"
+        needs: [capture-screenshots, direction-note]
+        report_skip_reason: true
+        source: {file: references/review-loop.md, section: Rubric}
+      - id: measure-budgets
+        when: "the rubric is scored"
+        do: "Measure LCP, CLS and page weight with the snippets in review-loop.md and compare them with the budgets."
+        check: "each budget is met or the gap is recorded"
+        needs: [capture-screenshots]
+        source: {file: references/performance-budget.md, section: How to measure}
+  - id: recover
+    type: RECOVER
+    goal: "Get an independent critique when self-review did not converge."
+    entry_conditions: ["the page is high stakes, 2 rounds did not pass, or the brief asks for an independent review"]
+    exit_conditions: ["each critic finding is fixed or recorded with a reason, and 1 more round ran"]
+    steps:
+      - id: request-critic
+        when: "the page is high stakes, 2 rounds did not pass, or the brief asks for an independent review"
+        do: "Send the QUESTION with horch tell orchestrator naming the page path, the screenshot folder and the rubric file; start no subagent or nested agent CLI; continue independent work."
+        check: "the horch tell command exits 0 and the next round treats each critic finding as a rubric item"
+        needs: [score-and-fix]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/review-loop.md, section: Asking for a separate critic}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the result and what the owner must supply."
+    entry_conditions: ["the review loop ended"]
+    exit_conditions: ["the report is sent"]
+    steps:
+      - id: report
+        when: "the review loop ended"
+        do: "Give the file paths, the screenshot paths, the rubric result, the measured budgets, and the list of placeholders and facts the owner must supply."
+        check: "the report holds all 5 items"
+        needs: [score-and-fix, measure-budgets]
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the review-only branch (run steps 1, 8 and 9 on someone else's page) or the critic-worker request."
+    target: request-critic
+  - code: other
+    severity: low
+    detail: "The Not-for list (dashboards, app screens, multi-step forms, docs sites) says to apply only the parts that fit but names no step for that case."
+  - code: other
+    severity: low
+    detail: "Step 6 gives a 320 px check but no instruction for the 'one self-contained index.html' case to measure the weight budget before the review loop."
+    target: build-mobile-first
