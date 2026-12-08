@@ -1,0 +1,254 @@
+schema_version: 1
+skill: blender-baking
+source_digest: "sha256:ff8a312e4bff0f1f640a4171aec2fc9e7ca7d2878e76c291ff23e997a3079791"
+kind: workflow
+intent: >-
+  Bake texture maps in Blender with Cycles for a game asset and save them so
+  that Unreal reads them correctly: a 16-bit OpenGL tangent normal map from a
+  high-poly mesh, AO, roughness, base color and a packed ORM. It also covers
+  exploding close parts, shifting mirrored UV islands by +1 U, cage and ray
+  distance tuning, metallic through an Emission copy, saving without the view
+  transform, and a pixel-statistics check of the reloaded files. It lists
+  artifact causes and fixes.
+triggers:
+  - phrase: "bake a normal map from a high-poly mesh in Blender"
+    when: "a low-poly game mesh needs a tangent normal map from a high-poly or sculpt"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "bake AO, base color or roughness in Blender"
+    when: "an asset needs AO, base color or roughness baked from materials or geometry"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "pack ORM textures"
+    when: "the project wants occlusion, roughness and metallic packed into 1 image"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "bake artifacts: seams, waviness, black patches, projection errors"
+    when: "a bake shows seams, wavy lines, missing detail or black areas"
+    depth: 0
+    source: {file: SKILL.md, section: Fixing artifacts}
+  - phrase: "parts close together pick up rays from a neighbour"
+    when: "separate parts such as a lid on a box sit near each other during the bake"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "mirrored or repeated UV islands overlap on purpose"
+    when: "duplicate islands share UV space and the bake would write texels twice"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "metallic bake in Cycles"
+    when: "metallic must be baked, and Cycles has no metallic bake type"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "base color bake contains lighting"
+    when: "a DIFFUSE bake must hold color only"
+    depth: 1
+    source: {file: references/bake-helpers.md, section: Notes}
+  - phrase: "saved PNG values differ from the baked image"
+    when: "a float sRGB image saved with the AgX view transform changes values"
+    depth: 2
+    source: {file: references/bake-helpers.md, section: Notes}
+  - phrase: "data map reads 0.21 instead of 0.5 after reload"
+    when: "a reloaded normal map was loaded as sRGB and the check looks like a bad bake"
+    depth: 2
+    source: {file: references/bake-helpers.md, section: Notes}
+  - phrase: "AO near 0 in bands where coplanar high parts meet"
+    when: "overlapping high meshes share a coplanar face"
+    depth: 2
+    source: {file: SKILL.md, section: Fixing artifacts}
+  - phrase: "normal map lit from below in Unreal"
+    when: "the green channel convention is wrong on import"
+    depth: 2
+    source: {file: SKILL.md, section: Fixing artifacts}
+skill_links:
+  - type: depends_on
+    target: blender-ue-pipeline
+    class: gating
+    reason: "blender-ue-pipeline owns the T_ names, OpenGL normals, power-of-two sizes and color-space rules that the bake files must follow."
+  - type: depends_on
+    target: blender-modeling
+    class: informational
+    when: ["the low mesh has no final UVs, seams or sharp edges"]
+    reason: "blender-modeling step 5 produces the final low mesh, seams and UVs that a bake needs."
+  - type: composes_with
+    target: blender-retopology-uv
+    class: informational
+    when: ["the low mesh or its UV layout still changes"]
+    reason: "blender-retopology-uv produces the low mesh and UV layout that the bake targets."
+  - type: composes_with
+    target: blender-asset-qa
+    class: informational
+    reason: "blender-asset-qa checks the finished asset and textures after the bake."
+  - type: similar_to
+    target: blender-texture-baking
+    class: informational
+    reason: "both bake texture maps in Blender; the 2 skills overlap in scope."
+  - type: composes_with
+    target: blender-pbr-materials
+    class: informational
+    when: ["roughness, metallic or base color come from material graphs"]
+    reason: "blender-pbr-materials builds the material graphs that the roughness, base color and metallic bakes read."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Make the low mesh final and set up the high and low pairs."
+    entry_conditions: ["a low-poly mesh and a source mesh or materials exist"]
+    exit_conditions: ["the low mesh is final and each high and low pair overlaps in space"]
+    steps:
+      - id: confirm-low-final
+        when: "before any bake"
+        do: "Confirm the low mesh is triangulated as exported, smooth shaded with seams on sharp edges, has final UV channel 0 inside 0..1, and has applied scale."
+        check: "all 4 conditions hold; if any changes later, bake again"
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Before you bake}
+      - id: set-names-collections
+        when: "the low mesh is final"
+        do: "Name the low mesh SM_<Name>, name each high mesh <Name>_high in the _source collection excluded from export, and overlap each pair."
+        check: "use_selected_to_active selects only the intended high objects"
+        needs: [confirm-low-final]
+        source: {file: SKILL.md, section: Workflow}
+      - id: explode-close-parts
+        when: "separate parts sit near each other"
+        do: "Move each low and high pair apart by the same offset in a copy of the scene, or bake part by part, then discard the moved copy."
+        check: "no part's rays reach another part's high mesh within the ray distance"
+        needs: [set-names-collections]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: shift-overlapping-uvs
+        when: "mirrored or repeated parts share UV space on purpose"
+        do: "Move the duplicate islands by exactly +1 in U before the bake, and move them back after the bake."
+        check: "no 2 islands overlap inside 0..1 at bake time"
+        needs: [set-names-collections]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Create targets with the right color space and bit depth."
+    entry_conditions: ["the low mesh is final and the map sizes are known"]
+    exit_conditions: ["each target image has the color space and depth of its use"]
+    steps:
+      - id: create-targets
+        when: "the pairs are ready"
+        do: "Load references/bake-helpers.md and call new_bake_image(name, size, non_color, high_bit): normal map Non-Color 16-bit, AO, roughness, metallic and ORM Non-Color 8-bit, base color sRGB 8-bit, sizes power of two from the brief."
+        check: "the color space of each target matches its use"
+        needs: [set-names-collections]
+        source: {file: references/bake-helpers.md, section: Bake helpers}
+  - id: reason
+    type: REASON
+    goal: "Choose the projection distances."
+    entry_conditions: ["targets exist"]
+    exit_conditions: ["extrusion, ray distance and cage choice are set"]
+    steps:
+      - id: set-projection-distance
+        when: "the targets exist"
+        do: "Set cage_extrusion just large enough to enclose the high mesh (start at 1 to 2 % of asset size), set max_ray_distance a little larger, and use an explicit cage_ob for hard-surface assets with large flat faces and hard edges."
+        check: "a test bake at a small size shows no missing detail and no projected neighbours"
+        needs: [create-targets]
+        source: {file: SKILL.md, section: Workflow}
+  - id: act
+    type: ACT
+    goal: "Bake each map."
+    entry_conditions: ["projection distances are tested"]
+    exit_conditions: ["each requested map is baked into its target"]
+    steps:
+      - id: bake-normal
+        when: "the asset needs a normal map"
+        do: "Call bake(low, [high], 'NORMAL', img, size_px, extrusion, max_ray) with tangent space, the OpenGL swizzle and a margin of about size/128 px with the Extend type."
+        check: "normal_map_stats(img) is about (0.5, 0.5, 1.0) with a blue channel well above 0.5"
+        needs: [set-projection-distance]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: bake-ao
+        when: "the asset needs AO"
+        do: "Call bake(low, [high], 'AO', ...) or bake(low, [], 'AO', ...) with enough samples (start at 64 for a final bake) and no floor plane."
+        check: "the AO image shows no noise and no ground-contact shadow"
+        needs: [set-projection-distance]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: bake-material-maps
+        when: "roughness, metallic or base color come from materials"
+        do: "Bake 'ROUGHNESS', bake 'DIFFUSE' with color only, and for metallic route the value into an Emission shader on a material copy and bake 'EMIT'."
+        check: "base color contains no lighting or shadow"
+        needs: [set-projection-distance]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: pack-orm
+        when: "the project wants a packed ORM texture"
+        do: "Call pack_orm(ao, rough, metal, name, size) with R occlusion, G roughness, B metallic; pass None for metal on a dielectric asset."
+        check: "the ORM image is Non-Color"
+        needs: [bake-ao, bake-material-maps]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: verify
+    type: VERIFY
+    goal: "Check the saved files by pixels."
+    entry_conditions: ["the maps are baked"]
+    exit_conditions: ["every saved file has the right size, name and values"]
+    steps:
+      - id: save-and-reload
+        when: "the maps are baked"
+        do: "Call save_png(img, path, bits) with 16-bit for the normal map and 8-bit for the others, then reload each file with load_for_check(path, non_color) and read its pixels."
+        check: "the reloaded normal map mean is about (0.5, 0.5, 1.0), every file is the brief's size, and every name follows T_<Name>_<Descriptor>"
+        needs: [bake-normal, pack-orm, bake-material-maps]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: run-review-checklist
+        when: "the files pass the pixel check"
+        do: "Go through the review checklist: final low mesh, high meshes in _source, no overlapping islands, tested distances, 16-bit OpenGL normal map, unlit base color, ORM channel order, reloaded files."
+        check: "all 8 checklist items are ticked or a skip reason is reported"
+        needs: [save-and-reload]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Review checklist}
+  - id: recover
+    type: RECOVER
+    goal: "Fix a bad bake from its symptom."
+    entry_conditions: ["a bake or its check shows an artifact"]
+    exit_conditions: ["the artifact is gone after a repeat bake"]
+    steps:
+      - id: fix-artifact
+        when: "a bake shows wavy lines, black patches, AO bands, neighbour detail, seam lines, stepping, inverted lighting or inverted Unreal lighting"
+        do: "Look up the symptom in the artifacts table, apply its fix (sharp edge and seam or cage, longer extrusion, inset coplanar faces, shorter ray distance or exploded bake, larger margin, 16-bit target, +1 U shift, Flip Green Channel) and bake again."
+        check: "the repeat bake at a small size no longer shows the symptom"
+        needs: [set-projection-distance]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Fixing artifacts}
+  - id: finalize
+    type: FINALIZE
+    goal: "Hand over the textures with their conventions."
+    entry_conditions: ["the files pass the pixel check"]
+    exit_conditions: ["the hand-off file lists every texture and the mesh version"]
+    steps:
+      - id: hand-over
+        when: "the checklist is done"
+        do: "In the hand-off file list each texture with size, bit depth and color space, the ORM channel order, the normal map convention (OpenGL, Flip Green Channel in Unreal), and the low-poly mesh version."
+        check: "the hand-off file holds every item"
+        needs: [run-review-checklist]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: near_duplicate
+    severity: medium
+    detail: "blender-texture-baking is in the same catalog with the same purpose; the body does not say which skill to pick."
+    target: blender-texture-baking
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the metallic route (Emission copy and EMIT bake), the explicit cage object or the explode-the-asset branch."
+    target: bake-material-maps
+  - code: dead_command_ref
+    severity: low
+    detail: "SKILL.md tells the reader to confirm calls with get_python_api_docs; the skill does not say which tool or server provides it."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "SKILL.md points to docs/live-checks/blender.md, a repository path that is not inside the skill folder and may not exist in an installed copy."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The body gives no step to remove the BakeTarget node from the exported material; only references/bake-helpers.md Notes mention it."
+    target: hand-over
