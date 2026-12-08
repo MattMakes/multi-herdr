@@ -1,0 +1,237 @@
+schema_version: 1
+skill: blender-texturing
+source_digest: "sha256:6e42101c1ced2d2b0e5e4eb07d4fe1b0d77c23a5a680596f49285eb2e1e8e081"
+kind: procedure
+intent: >-
+  Author the surface story of a Blender 5.2 asset on top of a clean PBR base:
+  reversible smart-material layers (edge wear, rust, grime, dust, roughness
+  breakup) from live or baked curvature and AO masks, z-fight-safe mesh decals,
+  and a bake of the result to a game texture set. Deep branches in
+  references/trims-tiling-painting.md cover trim sheets, tiling materials with
+  vertex-color height blends, texture painting setup, and headless pixel writes.
+  Deep branches in the scripts cover the low-poly curvature-map fallback, the
+  exact --remove restore, and the decal subdivision auto-doubling.
+triggers:
+  - phrase: "material needs wear, dirt, rust or dust"
+    when: "a Blender material is wired but looks too clean and needs edge wear, grime, dust or rust"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "decal or sticker on a surface"
+    when: "a logo, hazard stripe or label must sit on a mesh without z-fighting"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "trim sheets, tiling or hand painting"
+    when: "the task needs a trim sheet kit, a tiling blend or texture painting"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "bake the worn look to a game texture set"
+    when: "the Blender node result must reach a game engine"
+    depth: 1
+    source: {file: SKILL.md, section: To game engines}
+  - phrase: "low-poly mesh gives smeared wear"
+    when: "the script reports a note that the median edge is more than 4 times the edge width"
+    depth: 1
+    source: {file: scripts/smart_material.py, section: run}
+  - phrase: "remove smart material and restore the original"
+    when: "the layers must be undone exactly"
+    depth: 1
+    source: {file: scripts/smart_material.py, section: _remove_mat}
+  - phrase: "decal floats or dips on a sharp crease"
+    when: "the decal result warns about lift-off or near-surface gaps"
+    depth: 1
+    source: {file: scripts/decal.py, section: run}
+  - phrase: "snap UV islands to a trim strip"
+    when: "pieces of a kit must map into one horizontal strip of a shared sheet"
+    depth: 2
+    source: {file: references/trims-tiling-painting.md, section: Trim sheets (environment and hard-surface kits)}
+  - phrase: "height-blend a second layer with vertex colors"
+    when: "a large surface needs moss, dirt or wet over a tiling texture"
+    depth: 2
+    source: {file: references/trims-tiling-painting.md, section: Tiling materials + vertex-color blends (large surfaces)}
+  - phrase: "texture painting canvas and brush setup"
+    when: "a human will hand paint a texture and the agent prepares the canvas"
+    depth: 2
+    source: {file: references/trims-tiling-painting.md, section: Texture painting (live session with UI)}
+  - phrase: "write mask or ID pixels without painting"
+    when: "a mask, ID map or procedural stencil must be written directly into an image"
+    depth: 2
+    source: {file: references/trims-tiling-painting.md, section: "Headless pixel writes (masks, IDs, procedural stencils)"}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    reason: "blender-core owns the execution model that the scripts here follow."
+  - type: depends_on
+    target: blender-pbr-materials
+    reason: "the clean base albedo and roughness come from blender-pbr-materials before any layer is added."
+  - type: composes_with
+    target: blender-texture-baking
+    reason: "bake_maps.py bakes curvature and AO masks for low-poly meshes and bakes the final look to a texture set."
+  - type: composes_with
+    target: blender-asset-qa
+    when: ["a decal or a baked set is ready to check"]
+    reason: "blender-asset-qa measures decal gaps the same way and checks the exported result."
+  - type: composes_with
+    target: blender-retopology-uv
+    when: ["a trim sheet kit needs fixed texel density"]
+    reason: "texel_density.py keeps the kit texel density fixed across trim pieces."
+  - type: composes_with
+    target: blender-weather-fx
+    when: ["a vertex-color mask is computed instead of painted"]
+    reason: "blender-weather-fx writes the vertex mask used for the tiling blend."
+  - type: composes_with
+    target: blender-environment-kits
+    when: ["a slope or height mask is needed"]
+    reason: "blender-environment-kits gives slope and height masks for the tiling blend."
+  - type: similar_to
+    target: blender-baking
+    reason: "blender-baking also bakes maps; blender-texture-baking is the one this skill names."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Start from a clean, correct base material and a mesh with applied scale."
+    entry_conditions: ["a mesh object with a Principled material exists"]
+    exit_conditions: ["the base albedo and roughness are correct and scale is applied"]
+    steps:
+      - id: confirm-clean-base
+        when: "any wear, grime or decal work starts"
+        do: "Check that the base albedo and roughness are correct (blender-pbr-materials) and apply object scale before computing curvature or setting --scale."
+        check: "the object scale is 1 and the Principled BSDF holds the intended base values"
+        source: {file: SKILL.md, section: How pros layer a material}
+      - id: pick-layers
+        when: "the base is clean"
+        do: "Choose the layers in order base, edge wear, rust, grime, dust; keep wear near 0.2 to 0.4 for a used look."
+        check: "a list of layer amounts exists, each with a physical cause"
+        needs: [confirm-clean-base]
+        source: {file: SKILL.md, section: How pros layer a material}
+  - id: acquire-masks
+    type: ACQUIRE
+    goal: "Get a curvature source that matches the mesh density."
+    entry_conditions: ["the layers are chosen"]
+    exit_conditions: ["either the live TX_Curvature attribute fits or baked curvature and AO maps exist"]
+    steps:
+      - id: bake-curvature-maps
+        when: "the mesh is low-poly game geometry with a high-poly source available"
+        do: "Run bake_maps.py with --high ... --maps normal ao curvature, then keep the curvature and AO PNG paths."
+        check: "T_<name>_CURV and T_<name>_AO image files exist"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: smart_material.py}
+  - id: apply-layers
+    type: ACT
+    goal: "Apply smart-material layers."
+    entry_conditions: ["a curvature source is chosen"]
+    exit_conditions: ["the TX_Layers group sits in front of each Principled BSDF"]
+    steps:
+      - id: run-smart-material
+        when: "the layers and the curvature source are chosen"
+        do: "Run scripts/smart_material.py with --objects and the layer flags; add --curvature-map and --ao-map for low-poly meshes and --under-color for non-steel under-material."
+        check: "the JSON result has ok true and lists the objects and materials"
+        needs: [pick-layers]
+        source: {file: SKILL.md, section: One call each}
+      - id: set-edge-width
+        when: "the live curvature path is used"
+        do: "Set --edge-width near the bevel width: 1 to 3 cm on props, 5 to 10 cm on buildings."
+        check: "the result has no note about low vertex density"
+        needs: [run-smart-material]
+        optional: true
+        source: {file: scripts/smart_material.py, section: curvature_attribute}
+      - id: place-decal
+        when: "a decal or sticker is needed"
+        do: "Run scripts/decal.py with --target, --at, --image or --color and --size; keep the default 2 mm --offset."
+        check: "the JSON result has ok true and gap_min_m above 0.6 times the offset"
+        needs: [confirm-clean-base]
+        optional: true
+        source: {file: SKILL.md, section: Decals (decal.py)}
+      - id: author-trim-tiling-paint
+        when: "the task needs trim sheets, tiling blends or hand painting"
+        do: "Follow references/trims-tiling-painting.md: snap UV islands to strips, blend a second layer by vertex color, or set up the paint canvas and let the human paint."
+        check: "UVs sit in one strip each, or the blend uses a color attribute, or the canvas image is the active node"
+        needs: [confirm-clean-base]
+        optional: true
+        source: {file: references/trims-tiling-painting.md}
+  - id: verify-look
+    type: VERIFY
+    goal: "Confirm the layers read correctly and masks are set up safely."
+    entry_conditions: ["the layers or the decal are applied"]
+    exit_conditions: ["no warning or note remains unaddressed"]
+    steps:
+      - id: read-result
+        when: "a script printed its JSON result"
+        do: "Read the result for note, warning, gap_min_m and gap_max_m, and check that mask textures use Non-Color."
+        check: "every note and warning is fixed or reported"
+        needs: [run-smart-material]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Gotchas}
+  - id: recover
+    type: RECOVER
+    goal: "Fix smeared wear, decal artifacts or stale masks."
+    entry_conditions: ["a note or warning appeared, or topology changed"]
+    exit_conditions: ["the layers are re-applied or removed cleanly"]
+    steps:
+      - id: rerun-after-topology-change
+        when: "modifiers were applied or the mesh was remeshed after curvature"
+        do: "Re-run smart_material.py, because TX_Curvature is mesh data and the change invalidates it."
+        check: "the result lists fresh curvature percentages"
+        needs: [run-smart-material]
+        optional: true
+        source: {file: SKILL.md, section: Gotchas}
+      - id: remove-layers
+        when: "the layers must be undone"
+        do: "Run smart_material.py --objects <names> --remove to restore the original links and values."
+        check: "the result lists removed materials and no TX_ nodes remain"
+        needs: [run-smart-material]
+        optional: true
+        source: {file: scripts/smart_material.py, section: _remove_mat}
+      - id: fix-decal-gap
+        when: "the decal result warns about lift-off or dips"
+        do: "Use a smaller --size or split the decal for lift-off; raise --offset or move it off the edge for dips."
+        check: "the re-run result has no warning"
+        needs: [place-decal]
+        optional: true
+        source: {file: scripts/decal.py, section: run}
+  - id: finalize
+    type: FINALIZE
+    goal: "Deliver the look to a game engine."
+    entry_conditions: ["the look is accepted"]
+    exit_conditions: ["a baked texture set exists and is checked"]
+    steps:
+      - id: bake-to-textures
+        when: "the asset goes to a game engine"
+        do: "Run bake_maps.py with --low <object> --maps basecolor roughness metallic normal --pack-orm, then build_pbr_material.py --textures and export."
+        check: "the texture set files exist and the material uses them"
+        needs: [read-result]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: To game engines}
+      - id: qa-the-result
+        when: "the baked set is built"
+        do: "Check the result with blender-asset-qa and a lit look."
+        check: "blender-asset-qa reports no error for the asset"
+        needs: [bake-to-textures]
+        optional: true
+        source: {file: SKILL.md, section: To game engines}
+findings:
+  - code: missing_verify
+    severity: medium
+    detail: "The trim sheet, tiling blend and painting branches in references/trims-tiling-painting.md give no check that the result is correct; only the smart-material and decal scripts report results."
+    target: references/trims-tiling-painting.md
+  - code: conflict
+    severity: low
+    detail: "smart_material.py takes colors as sRGB 0-1, but decal.py --color is documented as linear RGB; the same word color has 2 spaces."
+    target: scripts/decal.py
+  - code: dead_command_ref
+    severity: low
+    detail: "SKILL.md says check with a lit `look`, but no look command or script is defined in this skill or named with an owner."
+    target: SKILL.md
+  - code: untriggered_step
+    severity: low
+    detail: "Merging decals that share an atlas, engine projectors and baking decals into the base texture appear as a games bullet with no trigger or script."
+    target: place-decal
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches for headless pixel writes with the imbuf module and projection painting from a photo."
+    target: references/trims-tiling-painting.md
+  - code: near_duplicate
+    severity: low
+    detail: "blender-baking and blender-texture-baking both cover baking; SKILL.md names only blender-texture-baking."
+    target: blender-baking
