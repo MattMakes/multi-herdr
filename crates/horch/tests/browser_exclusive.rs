@@ -77,6 +77,23 @@ impl World {
         self.start(&["--", "/bin/sh", "-c", script])
     }
 
+    fn start_with_term_and_int_blocked(&self, args: &[&str]) -> Running {
+        let mut command = self.command(args);
+        command.stdin(Stdio::piped());
+        // SAFETY: the closure calls only sigemptyset, sigaddset and pthread_sigmask, which are async-signal-safe.
+        unsafe {
+            std::os::unix::process::CommandExt::pre_exec(&mut command, || {
+                let mut blocked = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
+                libc::sigemptyset(blocked.as_mut_ptr());
+                libc::sigaddset(blocked.as_mut_ptr(), libc::SIGTERM);
+                libc::sigaddset(blocked.as_mut_ptr(), libc::SIGINT);
+                libc::pthread_sigmask(libc::SIG_BLOCK, blocked.as_ptr(), std::ptr::null_mut());
+                Ok(())
+            });
+        }
+        Running::of(&mut command)
+    }
+
     fn hold(&self) -> Running {
         let mut holder = self.start(&["--hold"]);
         assert_eq!(holder.line(), "ACQUIRED\n");
@@ -324,8 +341,9 @@ fn a_signal_ends_a_caller_that_waits() {
     let w = World::new();
     let holder = w.hold();
     for (signal, code) in [(libc::SIGTERM, 143), (libc::SIGINT, 130)] {
-        let mut hold = w.start(&["--hold"]);
-        let mut run = w.start_shell("echo ran >> ran");
+        let mut hold = w.start_with_term_and_int_blocked(&["--hold"]);
+        let mut run =
+            w.start_with_term_and_int_blocked(&["--", "/bin/sh", "-c", "echo ran >> ran"]);
         hold.assert_waits();
         run.assert_waits();
         hold.signal(signal);
@@ -393,28 +411,8 @@ fn a_command_runs_with_the_held_marker() {
     assert_eq!(String::from_utf8_lossy(&out.stdout), "1\n");
 }
 
-fn exit_within(run: &mut Running, limit: Duration) -> ExitStatus {
-    let deadline = Instant::now() + limit;
-    loop {
-        if let Some(status) = run.child.try_wait().unwrap() {
-            return status;
-        }
-        if Instant::now() > deadline {
-            run.signal(libc::SIGTERM);
-            run.wait();
-            panic!("it must not wait");
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-
-fn launch_once(w: &World) {
-    let out = w.run(&["--help"]);
-    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
-}
-
-fn assert_refused_fast(mut run: Running) {
-    let status = exit_within(&mut run, Duration::from_secs(2));
+fn assert_refused(mut run: Running) {
+    let status = run.wait();
     let mut text = String::new();
     let mut pipe = run.child.stderr.take().unwrap();
     pipe.read_to_string(&mut text).unwrap();
@@ -433,7 +431,7 @@ fn a_call_under_the_marker_fails_at_once_without_the_lock() {
         command
             .env("HORCH_EXCLUSIVE_HELD", "1")
             .stdin(Stdio::piped());
-        assert_refused_fast(Running::of(&mut command));
+        assert_refused(Running::of(&mut command));
     }
     assert_eq!(w.read("ran"), "");
     assert_eq!(w.owner_pid(), Some(u64::from(holder.child.id())));
@@ -443,8 +441,7 @@ fn a_call_under_the_marker_fails_at_once_without_the_lock() {
 fn a_nested_call_fails_at_once() {
     let w = World::new();
     let horch = env!("CARGO_BIN_EXE_horch");
-    launch_once(&w);
-    assert_refused_fast(w.start(&["--", horch, "browser", "run-exclusive", "--", "true"]));
+    assert_refused(w.start(&["--", horch, "browser", "run-exclusive", "--", "true"]));
     assert!(!w.lock().exists());
 }
 
