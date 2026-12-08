@@ -36,6 +36,7 @@ RECORD = ".recreate/export-record.json"
 GENERATED_NAMES = (CAPABILITIES, ASSETS_NEEDED, RECORD)
 SCAFFOLD_OWNER = "@scaffold"
 GENERATED_OWNER = "@generated"
+NOT_A_FILE = "not-a-regular-file"
 INITIAL_BRANCH = "main"
 
 
@@ -354,18 +355,22 @@ def read_prior(dest: Path) -> Prior:
     return Prior(files, _prior_caps(dest, files), _prior_assets(dest, files))
 
 
+def _dest_digest(path: Path) -> str | None:
+    if path.is_symlink() or path.is_dir():
+        return NOT_A_FILE
+    return _sha(path.read_bytes()) if path.is_file() else None
+
+
+def _accepted(e: Export, rel: str) -> set[str]:
+    digests = {_sha(e.files[rel][1])} if rel in e.files else set()
+    if rel in e.prior.files:
+        digests.add(e.prior.files[rel]["sha256"])
+    return digests
+
+
 def _person_changed(e: Export, rel: str) -> bool:
-    path = e.dest / rel
-    if not path.exists() and not path.is_symlink():
-        return False
-    if path.is_symlink() or not path.is_file():
-        return True
-    current = _sha(path.read_bytes())
-    new = e.files.get(rel)
-    if new is not None and _sha(new[1]) == current:
-        return False
-    known = e.prior.files.get(rel)
-    return known is None or known["sha256"] != current
+    current = _dest_digest(e.dest / rel)
+    return current is not None and current not in _accepted(e, rel)
 
 
 def check_changed(e: Export) -> None:
