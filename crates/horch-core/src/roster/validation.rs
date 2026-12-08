@@ -1980,7 +1980,8 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
             let expected = match t.name.as_str() {
                 "smoke" | "judge" | "antigravity" | "spec-writer" | "ticket-writer"
                 | "skill-importer" | "intake-auditor" | "intake-analyst" | "intake-sanitizer"
-                | "intake-writer" | "intake-reviewer" | "audio-reviewer" => None,
+                | "intake-writer" | "intake-reviewer" | "intake-observer" | "app-recreator"
+                | "audio-reviewer" => None,
                 "researcher" | "product-lead" | "designer" | "design-director"
                 | "one-page-design" => Some(Phase::Research),
                 "staff-engineer"
@@ -2639,8 +2640,8 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
             .collect();
         assert_eq!(
             covered.len(),
-            93,
-            "the rule should cover 93 claude teammates"
+            94,
+            "the rule should cover 94 claude teammates"
         );
         assert!(covered.contains(&"sound-engineer"), "{covered:?}");
         assert!(!covered.contains(&"audio-reviewer"), "{covered:?}");
