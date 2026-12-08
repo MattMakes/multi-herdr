@@ -5,7 +5,8 @@ from pathlib import Path
 
 from base import bind
 from intakelib.recreate import app_roles, state
-from test_gate2_isolation import BLOCKED, BUILD, EXIT_NOT_PASSED, FAILED, NEEDS_FIX, NO_SANDBOX, RATES_JS, Gate2Case
+from test_gate2_isolation import (BLOCKED, BUILD, EXIT_NOT_PASSED, FAILED, NEEDS_FIX, NO_SANDBOX, RATES_JS, Gate2Case,
+                                  sha256)
 from test_parallel_roles import (CART, DECISIONS, RECEIPT, SCAFFOLD, SCAFFOLD_FILES, STOCK, WAVE, ParallelRolesTest,
                                  write)
 
@@ -176,11 +177,12 @@ class ScaffoldGate2Test(Gate2Case):
         for rel, text in files.items():
             write(self.k / "out" / rel, text)
         changed = sorted(f"out/{rel}" for rel in files)
-        write(self.k / "units" / SCAFFOLD / "review.json", {
+        review = write(self.k / "units" / SCAFFOLD / "review.json", {
             "role": "reviewer", "unit": SCAFFOLD, "spec_id": f"spec-{SCAFFOLD}", "status": "complete",
             "changed_files": changed, "verification": [{"argv": ["python3", "-m", "compileall", "."],
                                                         "exit_code": 0}],
             "verdict": "pass", "verdicts": [{"item": "scaffold", "result": "pass"}]})
+        self.log_reviewer(SCAFFOLD, sha256(review))
 
     def scaffold_record(self) -> dict:
         return self.record(SCAFFOLD)

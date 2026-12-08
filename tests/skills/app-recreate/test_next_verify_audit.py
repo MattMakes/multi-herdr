@@ -265,7 +265,7 @@ class FixLoopTest(Gate2NextCase):
         bind(self.c, self.k / "units" / CART / "fixes.json", {"unit": CART, "fixes": [entry]})
         r = self.cli("spawn", "writer", "--unit", CART, "--fix", "--task", self.c)
         self.assertEqual(r.returncode, 2, r.stderr)
-        self.assertIn("outside the unit", r.stderr)
+        self.assertIn(f"K/units/{CART}/fixes.json", r.stderr)
 
     def test_needs_fix_without_a_fix_list_lists_a_plain_writer(self) -> None:
         self.needs_fix()
