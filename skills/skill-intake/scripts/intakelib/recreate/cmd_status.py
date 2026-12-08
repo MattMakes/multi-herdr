@@ -313,12 +313,19 @@ def _standin_review(t: Task, draft: str, workers: list[dict]) -> list[dict]:
     return [spawn_action(t, "sanitizer", app_roles.STANDIN, None)]
 
 
+def _standin_needed(board: Board) -> bool:
+    return any(_replayed(board.t, unit) for unit in sorted(board.handed & set(board.plan["units"])))
+
+
+def _published(t: Task) -> str | None:
+    return _file_sha(standin.publish_path(t), t.k) if gate2.load_standin(t) is not None else None
+
+
 def standin_actions(board: Board) -> list[dict]:
-    t = board.t
-    if not any(_replayed(t, unit) for unit in sorted(board.handed & set(board.plan["units"]))):
+    if not _standin_needed(board):
         return []
-    draft = _file_sha(standin.draft_path(t), t.d)
-    published = _file_sha(standin.publish_path(t), t.k) if gate2.load_standin(t) is not None else None
+    t = board.t
+    draft, published = _file_sha(standin.draft_path(t), t.d), _published(t)
     if draft is None:
         return [] if published else _standin_build(t)
     return [] if draft == published else _standin_review(t, draft, board.workers)
