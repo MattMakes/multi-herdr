@@ -11,8 +11,9 @@ import time
 import unittest
 from pathlib import Path
 
-from base import RECREATE, RecreateTestCase, bind, decision_file, operator_decision
+from base import REPO, RECREATE, RecreateTestCase, bind, decision_file, load_schema, operator_decision
 from intakelib import index
+from intakelib.recreate import app_handoff, app_scan, state
 
 TASK_ID = "20261206-101500-a1b2c3"
 COMMIT = "4f0c2e9d1b7a3c5e8f6d2a1b9c0e7f3a5d8b6c4e"
@@ -33,23 +34,26 @@ SLOT = "image/assets/brand/logo-mark.png"
 SLOT_CLEAN = "image-" + hashlib.sha256(SLOT.encode()).hexdigest()[:10]
 BATCH = [f"batch-{n}" for n in range(8)]
 UNITS = ["cart-totals", "receipt-print", "stock-alerts", "price-rules", *BATCH]
+DEPENDS = {"receipt-print": ["cart-totals"]}
 DECISIONS = {**{u: "build" for u in UNITS}, "export-csv": "later", "admin-panel": "never"}
 DECISION = {"proceed": True, "target_language": "python", "destination_path": "/tmp/recreate-dest",
             "dependency_policy": "stdlib-only", "allowed_dependencies": [], "capabilities": DECISIONS}
+WEB_PATH = "webpack/src/hiddenModule.ts"
+SOURCE_PATHS = ("src/cart/totals.js", "assets/brand/logo-mark.png", "rules.py", "ui/Cart View.py",
+                "src/Kässe/zählung.js")
 INVENTORY = {
     "task_id": TASK_ID,
     "source": {"kind": "git", "input": SOURCE_URL + ".git", "url": SOURCE_URL, "ref": None, "commit": COMMIT,
                "archive_sha256": None},
-    "files": [{"path": "src/cart/totals.js", "bytes": 10, "sha256": None, "language": "javascript",
-               "role": "source"},
-              {"path": "assets/brand/logo-mark.png", "bytes": 10, "sha256": None, "language": "other",
-               "role": "asset"}],
+    "files": [{"path": p, "bytes": 10, "sha256": None, "language": "other", "role": "source"} for p in SOURCE_PATHS],
 }
 FINGERPRINTS = {
     "shingle_k": index.SHINGLE_K, "sample_mod": index.SAMPLE_MOD,
     "identifiers": sorted({n for n in index.IDENT_RE.findall(SOURCE_TEXT) if index.is_distinctive(n)}),
     "shingles": sorted(index.shingles(SOURCE_TEXT)),
+    "paths": [WEB_PATH],
 }
+FLEET = {"SKILL_INTAKE_MODE": "fleet", "HORCH_ROLE": "app-recreator", "HORCH_RECORD_ID": "rec-1"}
 ASSETS = {"task_id": TASK_ID, "assets": [
     {"slot_id": SLOT, "kind": "image", "path": "assets/brand/logo-mark.png", "bytes": 10, "sha256": None,
      "constraints": {"format": "png", "width": 64, "height": 64}}]}
@@ -86,7 +90,7 @@ SPEC_TEMPLATE = {
          "data": {"lines": [{"sku": "A-100", "qty": 2, "price_cents": 1250},
                             {"sku": "B-7", "qty": 1, "price_cents": 99}],
                   "currency": "EUR", "note": "import groceries", "memo": "let alice = team lead",
-                  "headers": {"Authorization": "Bearer [REDACTED:token]"}, "password": "[REDACTED:password]"}},
+                  "headers": {"Authorization": "Bearer [REDACTED:token]"}, "password": "[REDACTED:secret]"}},
         {"payload_id": "shopping-list", "description": "A plain text list from the operator.", "format": "text",
          "direction": "input", "data": "1: milk\n2: eggs\n3: bread\n4: coffee"},
     ],
@@ -118,6 +122,11 @@ PROSE_LEAKS = [
     ("relative-source-path", "the logic matches src/cart/totals.js exactly", "source-path"),
     ("secret", "the key ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 opens it", "secret"),
     ("commit", f"the build of {COMMIT} behaves this way", "source-name"),
+    ("root-level-path", "the rules come from rules.py at the top", "source-path"),
+    ("spaced-path", "the screen is drawn by ui/Cart View.py.", "source-path"),
+    ("unicode-path", "the count is in src/Kässe/zählung.js today", "source-path"),
+    ("web-source-map-path", f"the bundle maps to {WEB_PATH} in the browser", "source-path"),
+    ("html-entity-fence", "the tool prints &#96;&#96;&#96;x&#96;&#96;&#96; to the screen", "code-fence"),
 ]
 PAYLOAD_LEAKS = [
     ("identifier-key", DATA, {LEAKED_ID: 1}, "identifiers"),
@@ -139,6 +148,24 @@ PAYLOAD_LEAKS = [
     ("scenario-input", ("scenarios", 0, "steps", 0, "input"), {"fn": LEAKED_ID}, "identifiers"),
     ("scenario-expect", ("scenarios", 0, "expect", 1, "value"), {"token": "sk-live0123456789abcdefghij"},
      "secret"),
+    ("password-beside-marker", DATA, {"password": "hunter2hunter2 [REDACTED:secret]"}, "secret"),
+    ("password-list", DATA, {"password": ["hunter2hunter2"]}, "secret"),
+    ("password-unknown-marker", DATA, {"password": "[REDACTED:mine]"}, "secret"),
+    ("nested-credentials", DATA, {"credentials": {"user": "[REDACTED:secret]", "pin": 4321}}, "secret"),
+    ("cookie-beside-marker", DATA, "Cookie: sid=plainvalue [REDACTED:token]", "secret"),
+    ("header-dict-beside-marker", DATA, {"headers": {"Cookie": "sid=plainvalue [REDACTED:token]"}}, "secret"),
+    ("html-entity-fence", DATA, {"text": "&#126;&#126;&#126;\nhidden\n&#126;&#126;&#126;"}, "code-fence"),
+]
+PUBLIC_NAME_ABUSE = [
+    ("route-holds-identifier", f"/api/{LEAKED_ID}/run", f"the tool calls {LEAKED_ID} once", "identifiers"),
+    ("source-name", "widgetforge", "the tool acts like widgetforge does", "source-name"),
+    ("source-path", "src/cart/totals.js", "the logic matches src/cart/totals.js exactly", "source-path"),
+]
+BAD_JSON = [
+    ("huge-integer", '{"n": ' + "7" * 5000 + "}"),
+    ("lone-surrogate", '{"s": "\\ud800"}'),
+    ("nan", '{"n": NaN}'),
+    ("infinite-float", '{"n": 1e999}'),
 ]
 CONTRACT_TEMPLATE = {
     "schema_version": 1,
@@ -158,26 +185,35 @@ CONTRACT_TEMPLATE = {
     "dependencies": [],
 }
 CONTRACT_BREAKS = [
-    ("c-path", ("commands", "test"), [["cat", "@C@/inventory.json"]]),
-    ("d-path", ("modules", 0, "purpose"), "Mirrors @D@/drafts"),
-    ("source-identifier", ("shared_types", 0, "name"), LEAKED_ID),
-    ("source-name", ("shared_types", 0, "description"), "Like widgetforge money."),
-    ("missing-unit", ("modules", 1, "units"), ["ghost-unit"]),
-    ("unknown-slot", ("asset_wiring", 0, "slot_id"), "image-ffffffffff"),
-    ("escape-path", ("modules", 0, "path"), "../outside"),
-    ("absolute-path", ("asset_wiring", 0, "target_path"), "/etc/brand.png"),
-    ("shell-string", ("commands", "test"), "make test"),
+    ("c-path", ("commands", "test"), [["cat", "@C@/inventory.json"]], "leakage source-path"),
+    ("d-path", ("modules", 0, "purpose"), "Mirrors @D@/drafts", "leakage source-path"),
+    ("source-identifier", ("shared_types", 0, "name"), LEAKED_ID, "leakage identifiers"),
+    ("source-name", ("shared_types", 0, "description"), "Like widgetforge money.", "leakage source-name"),
+    ("missing-unit", ("modules", 1, "units"), ["ghost-unit"], "module unit ghost-unit was not handed off"),
+    ("unknown-slot", ("asset_wiring", 0, "slot_id"), "image-ffffffffff", "unknown asset slot"),
+    ("escape-path", ("modules", 0, "path"), "../outside", "schema"),
+    ("absolute-path", ("asset_wiring", 0, "target_path"), "/etc/brand.png", "schema"),
+    ("shell-string", ("commands", "test"), "make test", "schema"),
+    ("repeated-module-id", ("modules", 1, "module_id"), "mod-cart-totals", "a module id repeats"),
+    ("repeated-module-path", ("modules", 1, "path"), "src/ledger_0", "a module path repeats"),
+    ("unit-in-2-modules", ("modules", 1, "units"), ["cart-totals", "receipt-print"], "unit cart-totals is in 2"),
+    ("unknown-interface-owner", ("interfaces", 0, "owner_unit"), "ghost-owner", "unknown unit ghost-owner"),
+    ("unknown-seam-unit", ("test_seams", 0, "units"), ["ghost-seam"], "unknown unit ghost-seam"),
+    ("other-language", ("language",), "javascript", "language"),
+    ("dependency-under-stdlib-only", ("dependencies",), ["requests"], "dependency requests"),
 ]
 HOSTILE_PROSE = "\n" * 150_000 + " \t\r\n" * 20_000 + "1:\n" * 20_000
 HOSTILE_DATA = {"a": "a" * 60_000 + "://", "b": "bearer " + "b" * 60_000, "c": "c" * 60_000,
                 "d": "cookie:\n" * 10_000, "e": "x/" * 30_000}
+HOSTILE_BLOCKS = {"numbered-listing"}
 
 
-def make_spec(unit: str, wave: int = 0, depends_on: tuple[str, ...] = ()) -> dict:
+def make_spec(unit: str, wave: int = 0, depends_on: tuple[str, ...] | None = None) -> dict:
     spec = copy.deepcopy(SPEC_TEMPLATE)
     spec["spec_id"] = f"spec-{unit}"
-    spec["unit"] = {"unit_id": unit, "capability_id": unit, "depends_on": list(depends_on), "wave": wave}
-    spec["provenance"] = {"unit_id": unit, "notes": "observed in run r1"}
+    deps = list(DEPENDS.get(unit, [])) if depends_on is None else list(depends_on)
+    spec["unit"] = {"unit_id": unit, "capability_id": unit, "depends_on": deps, "wave": wave}
+    spec["provenance"] = {"unit_id": unit, "runs": ["r1"]}
     return spec
 
 
@@ -215,7 +251,7 @@ def blocked_checks(stdout: str) -> set[str]:
     return {f["check"] for r in results for f in r["findings"] if f["severity"] == "block"}
 
 
-class HandoffLeakageTest(RecreateTestCase):
+class HandoffCase(RecreateTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.base = self.state / "app-recreate"
@@ -237,7 +273,7 @@ class HandoffLeakageTest(RecreateTestCase):
         self.decide(DECISION)
 
     def decide(self, decision: dict) -> None:
-        caps = [{"capability_id": cid} for cid in DECISIONS]
+        caps = [{"capability_id": cid, "depends_on": DEPENDS.get(cid, [])} for cid in DECISIONS]
         listing = bind(self.c, self.c / "capabilities.json", {"schema_version": 1, "capabilities": caps})
         packet = bind(self.c, self.c / "gate1-packet.json", {
             "status": "awaiting-operator", "capabilities": caps,
@@ -254,8 +290,11 @@ class HandoffLeakageTest(RecreateTestCase):
     def draft(self, spec: dict, unit: str | None = None) -> Path:
         return write(self.d / "drafts" / (unit or spec["unit"]["unit_id"]) / "spec.json", spec)
 
-    def cli(self, command: str, *args) -> subprocess.CompletedProcess:
-        return self.run_recreate(command, "--task", str(self.c), *map(str, args))
+    def cli(self, command: str, *args, env: dict | None = None) -> subprocess.CompletedProcess:
+        return self.run_recreate(command, "--task", str(self.c), *map(str, args), env=env)
+
+    def task(self):
+        return state.load(str(self.c))
 
     def handed_off(self, unit: str) -> Path:
         return self.k / "handoff" / unit / "spec.json"
@@ -278,10 +317,12 @@ class HandoffLeakageTest(RecreateTestCase):
         r = self.cli("handoff", path)
         self.assertEqual((r.returncode, json.loads(r.stdout)["handed_off"]), (1, []), r.stderr)
         self.assertFalse(self.handed_off(unit).exists())
-        new = [i for key, i in self.incidents().items() if key not in before]
+        new = {key: i for key, i in self.incidents().items() if key not in before}
         self.assertEqual(len(new), 1)
-        self.assertIn(check, new[0]["checks"])
-        self.assertTrue(any(n.endswith("spec.json") for n in self.quarantined()))
+        inc_id, incident = next(iter(new.items()))
+        self.assertIn(check, incident["checks"])
+        kept = self.d / "quarantine-cr" / f"{inc_id}-{unit}-spec.json"
+        self.assertEqual(kept.read_bytes(), path.read_bytes())
 
     def assert_leak(self, path: tuple, value, check: str) -> None:
         spec = make_spec("cart-totals")
@@ -300,6 +341,8 @@ class HandoffLeakageTest(RecreateTestCase):
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertNotIn("Traceback", r.stderr)
 
+
+class HandoffLeakageTest(HandoffCase):
     def test_valid_spec_with_typed_payloads_scans_clean(self) -> None:
         r = self.cli("scan", self.draft(make_spec("cart-totals")))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -437,7 +480,20 @@ class HandoffLeakageTest(RecreateTestCase):
         r = self.cli("scan", self.draft(spec))
         self.assertLess(time.monotonic() - started, 30)
         self.assertNotIn("Traceback", r.stderr)
-        self.assertIn(r.returncode, (0, 1))
+        self.assertEqual((r.returncode, blocked_checks(r.stdout)), (1, HOSTILE_BLOCKS), r.stdout)
+
+    def scan_seconds(self, copies: int) -> float:
+        spec = make_spec("cart-totals")
+        set_at(spec, THEN, "1:\n" * copies + "x/" * copies + " a" * copies)
+        set_at(spec, DATA, {"a": "b/" * copies, "c": "Cookie:\n" * copies})
+        task = self.task()
+        started = time.perf_counter()
+        app_scan.scan_spec(spec, task)
+        return time.perf_counter() - started
+
+    def test_scan_time_grows_linearly_with_the_input(self) -> None:
+        small, large = self.scan_seconds(10_000), self.scan_seconds(80_000)
+        self.assertLess(large, 16 * small + 0.5, (small, large))
 
     def test_symlinked_handoff_folder_is_refused(self) -> None:
         elsewhere = self.tmp / "elsewhere"
@@ -456,18 +512,26 @@ class HandoffLeakageTest(RecreateTestCase):
         argv = [sys.executable, "-I", "-B", str(RECREATE), "handoff", "--task", str(self.c), str(path)]
         return subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=dict(os.environ))
 
-    def handoff_in_parallel(self) -> None:
-        procs = [self.spawn_handoff(self.draft(make_spec(u))) for u in UNITS]
+    def round_spec(self, unit: str, n: int) -> dict:
+        spec = make_spec(unit)
+        spec["title"] = f"Order totals in round {n}"
+        return spec
+
+    def handoff_in_parallel(self, n: int) -> None:
+        procs = [self.spawn_handoff(self.draft(self.round_spec(u, n))) for u in UNITS]
         codes = [(p.communicate(timeout=120)[1], p.returncode) for p in procs]
         self.assertEqual([c for _, c in codes], [0] * len(UNITS), codes)
 
     def test_parallel_handoffs_keep_every_package_item(self) -> None:
-        for _ in range(3):
-            self.handoff_in_parallel()
+        for n in range(3):
+            self.handoff_in_parallel(n)
             package = json.loads((self.k / "handoff" / "package.json").read_text())
             context = json.loads((self.k / "context.json").read_text())
             self.assertEqual(sorted(i["unit_id"] for i in package["items"]), sorted(UNITS))
             self.assertEqual(sorted(u["unit_id"] for u in context["units"]), sorted(UNITS))
+            titles = {json.loads(self.handed_off(u).read_text())["title"] for u in UNITS}
+            self.assertEqual(titles, {f"Order totals in round {n}"})
+            self.assertEqual(app_handoff.verify_package(self.task()), [])
 
     def ready_for_contract(self, units: list[str]) -> None:
         self.handoff_ok(*(make_spec(u) for u in units))
@@ -485,17 +549,58 @@ class HandoffLeakageTest(RecreateTestCase):
         r = self.cli("contract")
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
 
+    def assert_contract_refused(self, units: list[str], contract: dict, problem: str) -> None:
+        write(self.k / "contract.json", make_contract(units))
+        self.assertEqual(self.cli("contract").returncode, 0)
+        self.assertTrue((self.k / "contract-record.json").exists())
+        write(self.k / "contract.json", contract)
+        r = self.cli("contract")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn(problem, r.stderr)
+        self.assertFalse((self.k / "contract-record.json").exists())
+
     def test_contract_refusals(self) -> None:
         units = ["cart-totals", "receipt-print"]
         self.ready_for_contract(units)
-        for label, path, value in CONTRACT_BREAKS:
+        for label, path, value, problem in CONTRACT_BREAKS:
             with self.subTest(label):
                 contract = make_contract(units)
                 set_at(contract, path, fill(value, self.variables()))
-                write(self.k / "contract.json", contract)
-                r = self.cli("contract")
-                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-                self.assertFalse((self.k / "contract-record.json").exists())
+                self.assert_contract_refused(units, contract, problem)
+
+    def test_contract_follows_the_gate1_language_and_dependency_list(self) -> None:
+        self.decide({**DECISION, "target_language": "Python", "dependency_policy": "approved-list",
+                     "allowed_dependencies": ["attrs"]})
+        self.ready_for_contract(["cart-totals"])
+        contract = make_contract(["cart-totals"])
+        contract["dependencies"] = ["attrs"]
+        write(self.k / "contract.json", contract)
+        self.assertEqual(self.cli("contract").returncode, 0)
+        contract["dependencies"] = ["attrs", "requests"]
+        self.assert_contract_refused(["cart-totals"], contract, "dependency requests")
+
+    def test_contract_record_names_the_handoff_generation(self) -> None:
+        self.ready_for_contract(["cart-totals"])
+        self.assertEqual(self.cli("contract").returncode, 0)
+        record = json.loads((self.k / "contract-record.json").read_text())
+        self.assertEqual(record["generation"], app_handoff.generation(self.task()))
+        spec = make_spec("cart-totals")
+        spec["title"] = "Order totals with tax"
+        self.handoff_ok(spec)
+        self.assertNotEqual(record["generation"], app_handoff.generation(self.task()))
+
+    def test_contract_refuses_a_spec_and_package_changed_together(self) -> None:
+        self.ready_for_contract(["cart-totals"])
+        spec = self.handed_off("cart-totals")
+        spec.write_text(spec.read_text().replace("zero", "one"))
+        package_path = self.k / "handoff" / "package.json"
+        package = json.loads(package_path.read_text())
+        package["items"][0]["sha256"] = hashlib.sha256(spec.read_bytes()).hexdigest()
+        write(package_path, package)
+        r = self.cli("contract")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("K/handoff/package.json changed after the recreate step that recorded it", r.stderr)
+        self.assertFalse((self.k / "contract-record.json").exists())
 
     def test_contract_refuses_a_tampered_handoff(self) -> None:
         self.ready_for_contract(["cart-totals"])
@@ -504,6 +609,230 @@ class HandoffLeakageTest(RecreateTestCase):
         r = self.cli("contract")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("K/handoff/cart-totals/spec.json changed after the recreate step that recorded it", r.stderr)
+
+    def leaky_draft(self) -> Path:
+        spec = make_spec("cart-totals")
+        set_at(spec, THEN, f"the tool calls {LEAKED_ID} once")
+        return self.draft(spec)
+
+    def test_quarantine_folder_link_into_k_is_not_followed(self) -> None:
+        target = self.k / "units" / "cart-totals"
+        target.mkdir(parents=True)
+        (self.d / "quarantine-cr").symlink_to(target)
+        r = self.cli("handoff", self.leaky_draft())
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertEqual(list(target.iterdir()), [])
+
+    def test_incident_folder_link_into_k_is_not_followed(self) -> None:
+        target = self.k / "units" / "incidents"
+        target.mkdir(parents=True)
+        (self.c / "contaminated").symlink_to(target)
+        r = self.cli("handoff", self.leaky_draft())
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertEqual(list(target.iterdir()), [])
+
+    def test_public_contract_names_do_not_exempt_parts_or_provenance(self) -> None:
+        for label, name, text, check in PUBLIC_NAME_ABUSE:
+            with self.subTest(label):
+                spec = make_spec("cart-totals")
+                spec["public_contract"].append({"kind": "other", "name": name, "description": "A public name."})
+                set_at(spec, THEN, text)
+                self.assert_scan_blocks(self.draft(spec), check)
+
+    def test_missing_inventory_fails_closed(self) -> None:
+        (self.c / "inventory.json").unlink()
+        r = self.cli("handoff", self.draft(make_spec("cart-totals")))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("inventory", r.stderr)
+
+    def test_malformed_inventory_fails_closed(self) -> None:
+        bind(self.c, self.c / "inventory.json", {"task_id": TASK_ID, "files": "src/cart/totals.js"})
+        r = self.cli("handoff", self.draft(make_spec("cart-totals")))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("inventory", r.stderr)
+
+    def test_generic_json_keys_are_scanned(self) -> None:
+        for label, doc, check in (("identifier", {LEAKED_ID: 1}, "identifiers"),
+                                  ("path", {"src/cart/totals.js": 2}, "source-path")):
+            with self.subTest(label):
+                self.assert_scan_blocks(write(self.k / "notes" / f"{label}.json", doc), check)
+
+    def test_stale_packet_approval_is_refused(self) -> None:
+        packet = json.loads((self.c / "gate1-packet.json").read_text())
+        bind(self.c, self.c / "gate1-packet.json", {**packet, "note": "triage ran again"})
+        self.assert_gate_refused()
+
+    def test_destination_in_the_checkout_is_refused(self) -> None:
+        self.decide({**DECISION, "destination_path": str(REPO / "rebuilt")})
+        self.assert_gate_refused()
+
+    def test_context_rejection_publishes_nothing(self) -> None:
+        self.decide({**DECISION, "dependency_policy": "approved-list", "allowed_dependencies": ["widgetforge"]})
+        r = self.cli("handoff", self.draft(make_spec("cart-totals")))
+        self.assertEqual((r.returncode, json.loads(r.stdout)["handed_off"]), (1, []), r.stderr)
+        self.assertIn("context would leak", r.stderr)
+        self.assertFalse(self.handed_off("cart-totals").exists())
+        self.assertFalse((self.k / "handoff" / "package.json").exists())
+
+    def test_context_rejection_keeps_the_previous_set(self) -> None:
+        self.handoff_ok(make_spec("cart-totals"))
+        before = {p: p.read_bytes() for p in (self.k / "context.json", self.k / "handoff" / "package.json")}
+        self.decide({**DECISION, "dependency_policy": "approved-list", "allowed_dependencies": ["widgetforge"]})
+        r = self.cli("handoff", self.draft(make_spec("receipt-print")))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertFalse(self.handed_off("receipt-print").exists())
+        self.assertEqual({p: p.read_bytes() for p in before}, before)
+
+    def test_spec_too_large_after_formatting_is_not_published(self) -> None:
+        spec = make_spec("cart-totals")
+        set_at(spec, DATA, [0] * 125_000)
+        path = self.d / "drafts" / "cart-totals" / "spec.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(spec, separators=(",", ":")), encoding="utf-8")
+        r = self.cli("handoff", path)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("larger than", r.stderr)
+        self.assertFalse(self.handed_off("cart-totals").exists())
+
+    def test_unsupported_json_is_rejected_in_a_mixed_batch(self) -> None:
+        for label, text in BAD_JSON:
+            with self.subTest(label):
+                bad = self.d / "drafts" / "stock-alerts" / "spec.json"
+                bad.parent.mkdir(parents=True, exist_ok=True)
+                bad.write_text(text, encoding="utf-8")
+                r = self.cli("handoff", bad, self.draft(make_spec("cart-totals")))
+                self.assertNotIn("Traceback", r.stderr)
+                self.assertEqual((r.returncode, json.loads(r.stdout)["handed_off"]), (1, ["cart-totals"]))
+
+    def test_unsupported_json_is_malformed_for_scan(self) -> None:
+        for label, text in BAD_JSON:
+            with self.subTest(label):
+                path = self.k / "notes" / f"{label}.json"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="utf-8")
+                self.assert_scan_blocks(path, "malformed")
+
+    def test_unit_metadata_must_match_the_plan(self) -> None:
+        moved = make_spec("cart-totals")
+        moved["unit"]["unit_id"] = "custom-unit"
+        drafts = {"other-folder": self.draft(moved, unit="custom-unit"),
+                  "ghost-dependency": self.draft(make_spec("cart-totals", depends_on=("ghost",))),
+                  "missing-dependency": self.draft(make_spec("receipt-print", depends_on=()))}
+        for label, path in drafts.items():
+            with self.subTest(label):
+                self.assert_rejected(path)
+                self.assertEqual(list((self.k / "handoff").glob("*/spec.json")), [])
+
+    def test_published_wave_comes_from_the_plan(self) -> None:
+        self.handoff_ok(make_spec("cart-totals", wave=7), make_spec("receipt-print", wave=0))
+        waves = {u: json.loads(self.handed_off(u).read_text())["unit"]["wave"] for u in ("cart-totals", "receipt-print")}
+        self.assertEqual(waves, {"cart-totals": 1, "receipt-print": 2})
+        context = json.loads((self.k / "context.json").read_text())
+        self.assertEqual(context["waves"], [["cart-totals"], ["receipt-print"]])
+
+    def test_coverage_ids_must_be_unique_and_resolved(self) -> None:
+        breaks = {"repeated-behavior": lambda s: s["behaviors"][1].update(behavior_id="b1"),
+                  "scenario-named-like-a-behavior": lambda s: s["scenarios"][0].update(scenario_id="b2"),
+                  "unknown-behavior": lambda s: s["scenarios"][0].update(behavior_ids=["b9"]),
+                  "expect-without-value": lambda s: s["scenarios"][0]["expect"][0].pop("value")}
+        for label, change in breaks.items():
+            with self.subTest(label):
+                spec = make_spec("cart-totals")
+                change(spec)
+                self.assert_rejected(self.draft(spec))
+                self.assertFalse(self.handed_off("cart-totals").exists())
+
+    def test_provenance_holds_no_free_text(self) -> None:
+        spec = make_spec("cart-totals")
+        spec["provenance"]["notes"] = "copied from src/cart/totals.js"
+        self.assert_rejected(self.draft(spec))
+        bad_run = make_spec("cart-totals")
+        bad_run["provenance"]["runs"] = ["/tmp/outside/src/cart"]
+        self.assertNotEqual(self.schema_errors(bad_run, "app-unit-spec"), [])
+
+    def test_http_seam_declares_its_replay(self) -> None:
+        spec = make_spec("cart-totals")
+        for value, valid in (("standin", True), ("none", True), ("live", False)):
+            spec["test_seams"] = [{"seam_id": "api", "kind": "http", "description": "The JSON API.", "replay": value}]
+            self.assertEqual(self.schema_errors(spec, "app-unit-spec") == [], valid, value)
+
+    def scan_record(self, unit: str) -> dict:
+        path = state.authority_root(self.task()) / "scans" / "D" / "drafts" / unit / "spec.json.json"
+        return json.loads(path.read_text())
+
+    def test_scan_records_the_draft_digest_in_the_authority_root(self) -> None:
+        draft = self.draft(make_spec("cart-totals"))
+        self.assertEqual(self.cli("scan", draft).returncode, 0)
+        record = self.scan_record("cart-totals")
+        self.assertEqual((record["passed"], record["sha256"]), (True, hashlib.sha256(draft.read_bytes()).hexdigest()))
+        self.assertTrue(app_scan.draft_scan_passed(self.task(), "cart-totals"))
+        draft.write_text(draft.read_text().replace("zero", "nothing"))
+        self.assertFalse(app_scan.draft_scan_passed(self.task(), "cart-totals"))
+
+    def test_a_failed_or_partial_scan_does_not_pass(self) -> None:
+        self.assertEqual(self.cli("scan", self.leaky_draft()).returncode, 1)
+        self.assertEqual(self.scan_record("cart-totals")["passed"], False)
+        self.assertFalse(app_scan.draft_scan_passed(self.task(), "cart-totals"))
+        draft = self.draft(make_spec("stock-alerts"))
+        self.assertEqual(self.cli("scan", draft).returncode, 0)
+        (draft.parent / "notes.txt").write_text("not scanned")
+        self.assertFalse(app_scan.draft_scan_passed(self.task(), "stock-alerts"))
+        self.assertFalse(app_scan.draft_scan_passed(self.task(), "price-rules"))
+
+
+class FleetHandoffTest(HandoffCase):
+    def roles_log(self, *lines: dict) -> None:
+        path = state.authority_root(self.task()) / "roles.jsonl"
+        path.write_text("".join(json.dumps(ln) + "\n" for ln in lines), encoding="utf-8")
+
+    def role_lines(self, role: str, unit: str, end: dict | None) -> list[dict]:
+        wid = f"{role}-1@{unit}"
+        status = str(self.d / "units" / unit / "status" / f"{role}-1.json")
+        start = {"kind": "start", "id": wid, "role": role, "unit": unit, "status_file": status}
+        return [start] if end is None else [start, {"kind": "end", "id": wid, "at": "2026-12-06T10:20:00+00:00",
+                                                     "incidents": [], **end}]
+
+    def sanitized(self, unit: str, draft: Path) -> list[dict]:
+        digest = hashlib.sha256(draft.read_bytes()).hexdigest()
+        return self.role_lines("sanitizer", unit, {"state": "done",
+                                                   "draft_sha256": {f"D/drafts/{unit}/spec.json": digest}})
+
+    def fleet_handoff(self, draft: Path) -> subprocess.CompletedProcess:
+        return self.cli("handoff", draft, env=FLEET)
+
+    def assert_fleet_rejected(self, draft: Path, words: str) -> None:
+        r = self.fleet_handoff(draft)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn(words, r.stderr)
+        self.assertFalse(self.handed_off("cart-totals").exists())
+
+    def test_draft_with_no_sanitizer_result_is_rejected(self) -> None:
+        self.assert_fleet_rejected(self.draft(make_spec("cart-totals")), "no sanitizer result")
+
+    def test_draft_the_sanitizer_approved_crosses(self) -> None:
+        draft = self.draft(make_spec("cart-totals"))
+        self.roles_log(*self.role_lines("analyst", "cart-totals", {"state": "done"}),
+                       *self.sanitized("cart-totals", draft))
+        r = self.fleet_handoff(draft)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_draft_changed_after_the_sanitizer_is_rejected(self) -> None:
+        draft = self.draft(make_spec("cart-totals"))
+        self.roles_log(*self.sanitized("cart-totals", draft))
+        draft.write_text(draft.read_text().replace("zero", "nothing"))
+        self.assert_fleet_rejected(draft, "changed after the sanitizer")
+
+    def test_analyst_after_the_sanitizer_is_rejected(self) -> None:
+        draft = self.draft(make_spec("cart-totals"))
+        self.roles_log(*self.sanitized("cart-totals", draft), *self.role_lines("analyst", "cart-totals", None))
+        self.assert_fleet_rejected(draft, "still runs")
+
+    def test_failed_sanitizer_is_rejected(self) -> None:
+        draft = self.draft(make_spec("cart-totals"))
+        self.roles_log(*self.role_lines("sanitizer", "cart-totals", {"state": "error"}))
+        self.assert_fleet_rejected(draft, "no sanitizer result")
 
 
 if __name__ == "__main__":
