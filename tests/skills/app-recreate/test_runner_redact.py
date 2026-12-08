@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 from base import RECREATE, RecreateTestCase
-from intakelib.recreate import app_roles, redact, runner, state
+from intakelib.recreate import app_roles, authority, redact, runner, state
 from intakelib.task import TaskError
 
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
@@ -406,6 +406,19 @@ class LaunchTests(RecreateCase):
         self.assertEqual(record["status"], "launch_error")
         self.assertIn("sandbox-exec", record["error"])
         self.assert_valid_run(record)
+
+    def test_run_json_has_an_authority_record_and_a_change_is_refused(self) -> None:
+        with no_sandbox() as mocks:
+            configured(mocks)
+            code, record = self.in_process([*PY, "print('ok')"])
+        t = state.load(str(self.c))
+        path = self.run_dir(record) / "run.json"
+        body = authority.check(t, path)
+        self.assertEqual(json.loads(body), {k: v for k, v in record.items() if k != "run_dir"})
+        self.assertIn(f"C/runs/{record['run_id']}/run.json", authority.recorded(t))
+        path.write_text(json.dumps(dict(record, status="exited", exit_code=0)))
+        with self.assertRaises(authority.AuthorityRefused):
+            authority.check(t, path)
 
     def test_a_missing_program_is_refused_before_a_run_folder_exists(self) -> None:
         for program in (str(self.tmp / "missing" / "app"), "./app", "no-such-program-on-path"):

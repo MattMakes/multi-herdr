@@ -22,7 +22,7 @@ from pathlib import Path
 
 from .. import sandbox, task
 from ..task import Task, TaskError
-from . import app_roles, redact, state
+from . import app_roles, authority, redact, state
 
 REFUSED = 13
 RUN_ID_ENV = "APP_RECREATE_RUN_ID"
@@ -88,6 +88,7 @@ class Layout:
     target: str | None
     runs_fd: int = -1
     fd: int = -1
+    t: Task | None = None
 
     @property
     def run_id(self) -> str:
@@ -439,7 +440,7 @@ def _allocate(t: Task, label: str, target: str | None) -> Layout:
     c = os.path.join(os.path.realpath(t.base), "contaminated", t.id)
     run_id, *fds = _pinned_run(_dir_under(Path(c), ("runs",)))
     return Layout(t.id, label, os.path.dirname(os.path.dirname(c)), os.path.join(c, "quarantine"),
-                  os.path.join(c, "runs", run_id), target, *fds)
+                  os.path.join(c, "runs", run_id), target, *fds, t)
 
 
 def _release(layout: Layout) -> None:
@@ -969,9 +970,11 @@ def _record(layout: Layout, kind: str, request: Request, redactor: redact.Redact
 def _write_record(layout: Layout, record: dict) -> None:
     if _moved(layout):
         raise TaskError(f"refused: the run folder {layout.run} changed during the run; run.json is not written")
-    doc = state.validate(Path(layout.run) / "run.json", record, "observation-run")
+    path = Path(layout.run) / "run.json"
+    doc = state.validate(path, record, "observation-run")
     try:
-        _replace_in(layout.fd, "run.json", (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+        with state.transition(layout.t):
+            authority.record(layout.t, path, doc)
     except OSError as e:
         raise TaskError(f"could not write {layout.run}/run.json: {e.strerror}") from e
 
