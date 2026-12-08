@@ -1,0 +1,164 @@
+schema_version: 1
+skill: godot-state-machine
+source_digest: "sha256:72392ab623285e3fd20dd2e526cba2ae6b2780de810f6d8a32d826bcf24b8631"
+kind: reference
+intent: >-
+  Reference for state machines in Godot 4.3+: enum, node-based and
+  resource-based FSM patterns with a decision flowchart, plus hierarchical and
+  parallel machines. Deep branches in references cover pushdown stacks that
+  resume the state below, enter payloads, timed states, transition guards,
+  transitions requested inside enter(), state_changed observers for
+  AnimationTree and sound, transition history, an on-screen state label and
+  utility scoring.
+triggers:
+  - phrase: "state machine or FSM in Godot"
+    when: "the task implements or reviews a state machine for a Godot character, enemy or UI flow"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose between enum, node and resource FSM"
+    when: "the FSM approach for a Godot agent is not decided"
+    depth: 1
+    source: {file: SKILL.md, section: 1. Approach Comparison}
+  - phrase: "flat FSM grows beyond 8 states"
+    when: "states span movement, combat and animation concerns or nest inside other states"
+    depth: 1
+    source: {file: SKILL.md, section: 5. Hierarchical and Parallel State Machines}
+  - phrase: "hierarchical or parallel state machine"
+    when: "a state owns sub-states, or independent machines run side by side"
+    depth: 2
+    source: {file: references/hierarchical-and-parallel.md, section: "Approach A: Hierarchical (Nested State Machines)"}
+  - phrase: "stun or pause that resumes the previous state"
+    when: "a state must interrupt another and later give control back"
+    depth: 2
+    source: {file: references/pushdown-and-transitions.md, section: "Pushdown: interrupt, then resume"}
+  - phrase: "pass data into enter()"
+    when: "a state needs a payload such as damage or a target when it starts"
+    depth: 2
+    source: {file: references/pushdown-and-transitions.md, section: Pass data into enter()}
+  - phrase: "block illegal transitions with a guard"
+    when: "a transition must be refused under some condition"
+    depth: 2
+    source: {file: references/pushdown-and-transitions.md, section: "Guards: block illegal transitions"}
+  - phrase: "transition requested inside enter() or exit()"
+    when: "a re-entrant transition causes a bug or a stack overflow"
+    depth: 2
+    source: {file: references/pushdown-and-transitions.md, section: Transitions requested inside enter() or exit()}
+  - phrase: "drive AnimationTree or sound from state changes"
+    when: "states call animation or audio code directly"
+    depth: 2
+    source: {file: references/observers-debug-and-utility.md, section: "Observers: keep presentation out of the states"}
+  - phrase: "debug a hard-to-reproduce transition"
+    when: "a transition bug needs a history or an on-screen state label"
+    depth: 2
+    source: {file: references/observers-debug-and-utility.md, section: Transition history}
+  - phrase: "utility scoring to pick the best state"
+    when: "an AI must choose between many actions and a transition table is too large"
+    depth: 2
+    source: {file: references/observers-debug-and-utility.md, section: Utility selection}
+skill_links:
+  - type: composes_with
+    target: godot-player-controller
+    reason: "the FSM integrates with movement states that godot-player-controller owns."
+  - type: composes_with
+    target: godot-ai-navigation
+    reason: "AI state patterns pair the FSM with the navigation that godot-ai-navigation owns."
+  - type: composes_with
+    target: godot-resource-pattern
+    reason: "resource-based states take their configuration from the resource pattern."
+  - type: composes_with
+    target: godot-animation-system
+    reason: "the FSM drives AnimationTree states that godot-animation-system owns."
+  - type: composes_with
+    target: godot-dialogue-system
+    reason: "dialogue flow can run as a state machine."
+  - type: composes_with
+    target: godot-ability-system
+    reason: "casting and stunned states gate the abilities that godot-ability-system owns."
+  - type: similar_to
+    target: godot-limboai
+    when: ["the agent needs a behavior tree alongside the FSM"]
+    reason: "godot-limboai gives a C++ behavior tree and HSM addon for Godot 4.6+."
+  - type: similar_to
+    target: godot-beehave
+    when: ["the agent needs a GDScript-only behavior tree"]
+    reason: "godot-beehave is the pure GDScript behavior tree alternative."
+topics:
+  - id: approach-comparison
+    title: "Approach comparison"
+    triggers: ["enum vs node vs resource FSM", "how complex is the state machine"]
+    summary: "Enum-based fits fewer than 5 states, node-based fits characters with complex behavior, and resource-based fits data-driven or editor-configured AI."
+    source: {file: SKILL.md, section: 1. Approach Comparison}
+  - id: enum-fsm
+    title: "Enum-based FSM"
+    triggers: ["enum State", "match current_state"]
+    summary: "A match block in _physics_process calls one function per state; upgrade when enter/exit logic repeats, animation needs hooks or the match passes about 100 lines."
+    source: {file: SKILL.md, section: "2. Approach 1: Enum-Based (Simplest)"}
+  - id: node-fsm
+    title: "Node-based FSM"
+    triggers: ["State base class", "StateMachine node", "transition_to"]
+    summary: "Each state is a node with enter, exit, update, physics_update and handle_input; update methods return a state name to transition or an empty string to stay."
+    source: {file: SKILL.md, section: "3. Approach 2: Node-Based (Recommended for Characters)"}
+  - id: resource-fsm
+    title: "Resource-based FSM"
+    triggers: ["StateData resource", "Inspector-configured states", "can_transition_to"]
+    summary: "An Array of StateData resources holds state name, animation, speed and allowed transitions that designers edit in the Inspector."
+    source: {file: SKILL.md, section: "4. Approach 3: Resource-Based (Data-Driven)"}
+  - id: hierarchical-parallel
+    title: "Hierarchical and parallel machines"
+    triggers: ["state explosion", "HierarchicalState", "parallel machines"]
+    summary: "Nest sub-machines inside states or run independent machines for movement, combat and animation so state counts add instead of multiply."
+    source: {file: references/hierarchical-and-parallel.md, section: "The Problem: State Explosion"}
+  - id: decision-flowchart
+    title: "Decision flowchart"
+    triggers: ["which FSM pattern", "fewer than 5 states"]
+    summary: "Fewer than 5 states gives enum; independent concerns give parallel; nesting gives hierarchical; Inspector configuration gives resource; otherwise node-based."
+    source: {file: SKILL.md, section: 6. Decision Flowchart}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["FSM review", "state machine done"]
+    summary: "7 checks: matched approach, explicit enter and exit, named transitions, animation start and cleanup, no same-frame loops, flat FSM split past 8 states, one concern per parallel machine."
+    source: {file: SKILL.md, section: 7. Implementation Checklist}
+  - id: pushdown
+    title: "Pushdown stack with resume"
+    triggers: ["push_state", "pop_state", "stun over movement", "pause menu over gameplay"]
+    summary: "push_state pauses the current state and starts one on top, pop_state resumes the one below; resume is not a fresh start."
+    source: {file: references/pushdown-and-transitions.md, section: "Pushdown: interrupt, then resume"}
+  - id: enter-payload
+    title: "Enter payload and timed states"
+    triggers: ["enter(msg: Dictionary)", "timed state"]
+    summary: "Pass a Dictionary into enter() to hand a state its data, and end a state on a timer."
+    source: {file: references/pushdown-and-transitions.md, section: Pass data into enter()}
+  - id: guards
+    title: "Transition guards"
+    triggers: ["illegal transition", "can_transition_to guard"]
+    summary: "Keep allowed transitions in one table of StringName states; request() refuses and emits transition_refused for an illegal one, and a state can veto its exit with can_exit()."
+    source: {file: references/pushdown-and-transitions.md, section: "Guards: block illegal transitions"}
+  - id: deferred-transitions
+    title: "Transitions inside enter() or exit()"
+    triggers: ["re-entrant transition", "queued transition"]
+    summary: "Queue a transition requested from enter() or exit() and run it after the current change finishes."
+    source: {file: references/pushdown-and-transitions.md, section: Transitions requested inside enter() or exit()}
+  - id: observers
+    title: "State observers"
+    triggers: ["state_changed signal", "AnimationTree travel", "sound observer"]
+    summary: "A state_changed(previous, current) signal drives AnimationTree travel and sound from outside the states."
+    source: {file: references/observers-debug-and-utility.md, section: "Observers: keep presentation out of the states"}
+  - id: history-and-label
+    title: "Transition history and state label"
+    triggers: ["transition history", "on-screen state label"]
+    summary: "Record recent transitions and show the current state on screen to reproduce transition bugs."
+    source: {file: references/observers-debug-and-utility.md, section: Transition history}
+  - id: utility-selection
+    title: "Utility selection"
+    triggers: ["utility score", "switch margin"]
+    summary: "Each state scores itself each tick and the machine moves to the highest score, with a margin so close scores do not swap."
+    source: {file: references/observers-debug-and-utility.md, section: Utility selection}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names the fleet additions, but SKILL.md section 5 is the only in-body link to hierarchical-and-parallel.md, and the 3 fleet references appear only in a closing section after the checklist."
+    target: references/pushdown-and-transitions.md
+  - code: other
+    severity: low
+    detail: "SKILL.md says it targets Godot 4.3+, while the 2 fleet reference files say all code targets Godot 4.7."
+    target: SKILL.md
