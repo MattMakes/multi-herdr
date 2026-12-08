@@ -70,5 +70,6 @@ step python3 -m unittest discover -s skills/one-page-design/scripts/tests -t ski
 step python3 -m unittest discover -s skills/incremental-game-design/scripts/tests
 step python3 -I -B skills/web-platform-guides/scripts/test_check_index.py
 step node --test crates/horch/ui-tests/*.test.mjs
+step node --test tests/skills/ddd/*.test.mjs
 step hark_engine
 echo "SCRIPT TESTS GREEN"
