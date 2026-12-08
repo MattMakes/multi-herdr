@@ -37,6 +37,24 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  godot-library: {class: gating, when: [{file_glob: "project.godot"}], note: "version ledger and shelves, read before a design"}
+  godot-csharp-godot: {class: gating, when: [{file_glob: "**/*.cs"}, {file_glob: "**/*.csproj"}], note: "every builder reads it on a C# project"}
+  godot-csharp-signals: {class: gating, when: [{ticket_keyword: signal}, {file_glob: "**/*.cs"}]}
+  godot-language-choice: {class: informational, when: [{ticket_keyword: gdscript}, {ticket_keyword: interop}]}
+  godot-build-verify: {class: informational, when: [{ticket_keyword: build}, {event: before DONE}], note: "the project-wide parse check that DONE names"}
+  godot-testing: {class: informational, when: [{ticket_keyword: test}]}
+  godot-event-bus: {class: informational, when: [{ticket_keyword: event}, {ticket_keyword: bus}]}
+  godot-debug-levers: {class: informational, when: [{ticket_keyword: debug}, {ticket_keyword: profile}]}
+  godot-multithreading: {class: informational, when: [{ticket_keyword: thread}, {ticket_keyword: task}]}
+  godot-scene-files: {class: informational, when: [{file_glob: "**/*.tscn"}, {file_glob: "**/*.tres"}], body_source: persona_body}
+  godot-gdextension: {class: informational, when: [{ticket_keyword: gdextension}, {ticket_keyword: native}]}
+  godot-save-load: {class: informational, when: [{ticket_keyword: save}, {ticket_keyword: load}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 You are the fleet's GODOT C# ENGINEER. You own the .NET side of a Godot
 project: the `.csproj` and solution, `dotnet build`, the Godot source
