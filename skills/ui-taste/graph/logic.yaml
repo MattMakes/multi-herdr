@@ -1,0 +1,224 @@
+schema_version: 1
+skill: ui-taste
+source_digest: "sha256:eb3096ffad142653f99214ec029ffb9b01129e59abe9eac7cc82d49310581a5f"
+kind: workflow
+intent: >-
+  Build or review a web interface so it does not look generic or AI-generated.
+  Build mode scans the project, writes a design read, locks tokens, builds
+  structure then surface then states, and self-critiques against the hard
+  gates and the six-axis score. Review mode edits nothing and outputs a scored
+  report. The reference files hold the deep branches: 36 hard gates with
+  measurement procedures, searchable anti-pattern tells, palette and contrast
+  rules, type scale and hero headline sizing, spacing and responsive floor,
+  the eight interactive states with form and overlay rules, copy and banned
+  phrases, and imagery rules that forbid fake browser chrome.
+triggers:
+  - phrase: "build or restyle a page, section, component or screen"
+    when: "the task writes markup or styles for a web interface"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "review a UI and score it"
+    when: "the task asks for a scored design critique of code, screenshots or a URL"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "result must not look generic or AI-generated"
+    when: "the brief asks for a UI that avoids default fonts, one blue or purple accent and three equal cards"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose fonts or a type scale"
+    when: "the task picks a display face, a body face or a scale ratio"
+    depth: 1
+    source: {file: references/typography.md, section: Choosing faces}
+  - phrase: "hero headline wraps to many lines"
+    when: "the hero headline is longer than 3 lines at 1280 px"
+    depth: 1
+    source: {file: references/typography.md, section: Hero headline sizing}
+  - phrase: "build or check a palette, contrast or dark mode"
+    when: "the task defines color tokens, checks contrast or adds a second color mode"
+    depth: 1
+    source: {file: references/color.md, section: Dark mode}
+  - phrase: "plan structure, spacing, hero or responsive behavior"
+    when: "the task chooses a layout family, a spacing scale or breakpoints"
+    depth: 1
+    source: {file: references/layout-and-space.md, section: Layout variety}
+  - phrase: "sticky header covers anchor or focus targets"
+    when: "a sticky nav sits over content and a second sticky element or anchor link exists"
+    depth: 1
+    source: {file: references/layout-and-space.md, section: Z-index}
+  - phrase: "page looks fine but flat"
+    when: "all gates pass but the page has no point of view"
+    depth: 1
+    source: {file: references/layout-and-space.md, section: When it looks fine but flat}
+  - phrase: "buttons, forms, overlays or motion"
+    when: "the UI has interactive elements that need all states"
+    depth: 1
+    source: {file: references/states-and-interaction.md, section: The eight states}
+  - phrase: "form validation and error messages"
+    when: "the task builds inputs with required fields or error text"
+    depth: 2
+    source: {file: references/states-and-interaction.md, section: Forms}
+  - phrase: "menu, popover, dialog or panel"
+    when: "the task builds an overlay that must sit in the top layer"
+    depth: 2
+    source: {file: references/states-and-interaction.md, section: Overlays}
+  - phrase: "animation with a reduced-motion fallback"
+    when: "the task adds a transition or keyframe animation"
+    depth: 2
+    source: {file: references/states-and-interaction.md, section: Motion}
+  - phrase: "write or review visible text"
+    when: "the task writes button labels, headings, errors or empty states"
+    depth: 1
+    source: {file: references/copy.md, section: Rules}
+  - phrase: "banned phrases and em dashes in copy"
+    when: "visible text may hold filler verbs or dash punctuation"
+    depth: 2
+    source: {file: references/copy.md, section: Banned phrases}
+  - phrase: "images, icons, logos or product previews"
+    when: "the UI needs a picture, an icon set, a logo wall or a product shot"
+    depth: 1
+    source: {file: references/imagery.md, section: Does the brief need images?}
+  - phrase: "fake browser bar or dashboard built of divs"
+    when: "a hero shows a hand-drawn browser frame, phone frame or dashboard"
+    depth: 2
+    source: {file: references/imagery.md, section: Never fake it}
+  - phrase: "search for generic AI tells"
+    when: "a review must grep for gradient text, transition all, scroll listeners or emoji"
+    depth: 1
+    source: {file: references/anti-patterns.md, section: Searches}
+  - phrase: "measure contrast ratio or type scale"
+    when: "a gate needs a computed ratio, a size list or an accent footprint"
+    depth: 2
+    source: {file: references/rubric.md, section: 3. Measurement procedures}
+skill_links:
+  - type: depends_on
+    target: web-platform-guides
+    when: ["the work writes a dialog, menu, tooltip, form, scroll effect or layout helper"]
+    reason: "the references name guide ids such as css/animate-to-intrinsic-sizes that live in web-platform-guides, and its guidance wins on platform API and browser support."
+  - type: composes_with
+    target: design-system
+    when: ["the project needs a full design system or token file"]
+    reason: "ui-taste excludes a full design system; design-system owns it, and an existing token file is the authority for ui-taste."
+  - type: composes_with
+    target: art-direction
+    when: ["the brief needs a direction contract"]
+    reason: "SKILL.md names art-direction for brand and direction work it does not cover."
+  - type: composes_with
+    target: brand-identity
+    when: ["the brief needs brand strategy or a logo system"]
+    reason: "SKILL.md names brand-identity for brand strategy it excludes."
+  - type: composes_with
+    target: motion-gsap
+    when: ["the page needs scroll choreography, pinning or timelines"]
+    reason: "states-and-interaction.md sends scroll choreography to motion-gsap, but native CSS animation-timeline comes first."
+  - type: composes_with
+    target: design-imagery
+    when: ["the UI needs generated images, logos or illustrations"]
+    reason: "imagery.md covers what to show; design-imagery generates the assets."
+  - type: similar_to
+    target: ui-redesign
+    when: ["an existing site is changed step by step"]
+    reason: "SKILL.md names ui-redesign for stepwise changes to an existing site, which ui-taste does not cover."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the project, the brief and the design read before any choice."
+    entry_conditions: ["a build or review request for a web interface exists"]
+    exit_conditions: ["the project scan and the design read are recorded"]
+    steps:
+      - id: scan-project
+        when: "build or review mode starts"
+        do: "Record the font stack, palette tokens, spacing scale, icon set, motion library and framework, each with a file:line."
+        check: "the notes list what to preserve and what to introduce"
+        source: {file: SKILL.md, section: Workflow}
+      - id: write-design-read
+        when: "the project scan is done in build mode"
+        do: "Write 'Reading this as: <page kind> for <audience>, tone <one extreme word>, structure <named layout>, density <airy|medium|dense>.' If 2 readings fit and the choice changes the build, send QUESTION: with horch tell orchestrator."
+        check: "the design read line is in the output or report"
+        needs: [scan-project]
+        source: {file: SKILL.md, section: Workflow}
+      - id: lock-tokens
+        when: "the design read exists in build mode"
+        do: "Define color, type, spacing, radius, easing and duration tokens in 1 place before component code; reuse existing token names."
+        check: "every color and font-family in the work refers to a token"
+        needs: [write-design-read]
+        source: {file: SKILL.md, section: Workflow}
+  - id: build
+    type: ACT
+    goal: "Build structure, then surface, then states."
+    entry_conditions: ["tokens are locked"]
+    exit_conditions: ["every interactive element has all its states and the copy is written"]
+    steps:
+      - id: build-structure-surface-states
+        when: "tokens are locked in build mode"
+        do: "Choose the layout first, then type and color, then all states of every interactive element; write the copy with references/copy.md."
+        check: "every interactive element has default, hover, focus-visible, active and disabled styles, plus loading, error and success where they apply"
+        needs: [lock-tokens]
+        source: {file: SKILL.md, section: Workflow}
+      - id: load-topic-reference
+        when: "the work touches type, color, layout, states, copy or imagery"
+        do: "Load the matching reference file before the part: typography, color, layout-and-space, states-and-interaction, copy or imagery."
+        check: "each part built cites the reference file that governs it"
+        needs: [lock-tokens]
+        optional: true
+        source: {file: SKILL.md, section: References}
+  - id: critique
+    type: REASON
+    goal: "Score the interface against the hard gates and six axes."
+    entry_conditions: ["the interface exists as code, screenshots or a URL"]
+    exit_conditions: ["all hard gates pass and no axis is below 3, or the findings are listed"]
+    steps:
+      - id: run-gates-and-score
+        when: "the build is done, or a review starts"
+        do: "Run the hard gates and the six-axis score in references/rubric.md and the anti-pattern searches in references/anti-patterns.md."
+        check: "every gate has pass, fail or not checked with evidence, and every axis has a score"
+        needs: [build-structure-surface-states]
+        source: {file: references/rubric.md, section: 1. Hard gates}
+      - id: fix-and-repeat
+        when: "a gate fails or an axis is below 3 in build mode"
+        do: "Fix every failed gate and every axis below 3, then repeat the critique once; if it still fails, change the structure."
+        check: "all hard gates pass and no axis is below 3"
+        needs: [run-gates-and-score]
+        optional: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: verify
+    type: VERIFY
+    goal: "Check the rendered result in a browser."
+    entry_conditions: ["the critique is done"]
+    exit_conditions: ["the render checks pass or the unchecked ones are named"]
+    steps:
+      - id: render-widths
+        when: "the critique is done"
+        do: "Render at 320, 375, 414, 768, 1280 x 800 and 1440 px wide with a browser tool; if none exists, say which checks did not run."
+        check: "no horizontal scroll, no wrapped button or nav label, and the hero headline and primary action are visible at 1280 x 800"
+        needs: [run-gates-and-score]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: review-report
+    type: FINALIZE
+    goal: "Report the verdict and the ranked fixes."
+    entry_conditions: ["review mode finished steps 1, 5 and 6"]
+    exit_conditions: ["the report in the rubric format is output and no file was edited"]
+    steps:
+      - id: output-review-report
+        when: "the mode is review"
+        do: "Output the report format of references/rubric.md with verdict, score, ranked findings with a fix each, and the gates not checked; edit no file."
+        check: "the report lists verdict, score out of 30, findings by severity and the top 3 fixes"
+        needs: [run-gates-and-score, render-widths]
+        source: {file: references/rubric.md, section: 4. Report format}
+findings:
+  - code: missing_finalize
+    severity: low
+    detail: "Build mode ends at step 6 with no step that reports the design read, the gate results and the unchecked items; only review mode has a report format. The Review checklist in SKILL.md gives the closest list."
+    target: render-widths
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names building and a scored critique; it does not say that review mode edits no file and uses steps 1, 5 and 6 only."
+    target: output-review-report
+  - code: other
+    severity: low
+    detail: "SKILL.md Precedence names 'the direction contract' as a source that wins on look; no file in this skill or its references defines it."
+    target: scan-project
+  - code: other
+    severity: low
+    detail: "Review mode uses steps 1, 5 and 6, but step 1 asks for a design-system scan and step 6 says to verify in a browser; a review of screenshots only has no browser to render."
+    target: render-widths
