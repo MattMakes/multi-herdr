@@ -1,0 +1,183 @@
+schema_version: 1
+skill: godot-multithreading
+source_digest: "sha256:4a31d9c77eaf0598ec98fff93c16e1c37ddf5b553da7973798bf4936c9543fc5"
+kind: reference
+intent: >-
+  Reference for running work off the main thread in Godot 4.x: the scene-tree
+  thread-safety rules, WorkerThreadPool tasks and group tasks, Thread, Mutex
+  and Semaphore with clean shutdown, call_deferred and set_deferred hand-back,
+  threaded resource loading with staged instantiation, and C# Task versus
+  Godot thread choices. Deep branches in references/pitfalls.md cover the
+  ERR_BUSY nested-wait deadlock, data races, awaiting signals from a thread,
+  when threading hurts and the separate rendering thread bugs.
+triggers:
+  - phrase: "run work off the main thread"
+    when: "the task moves expensive work to a worker thread or a thread pool"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "WorkerThreadPool, Thread, Mutex or Semaphore"
+    when: "the code uses or plans these Godot threading classes"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "call_deferred from a worker thread"
+    when: "a worker must hand results to the scene tree"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "threaded resource loading"
+    when: "a scene or resource loads with ResourceLoader.load_threaded_request"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "which Godot servers and classes are thread-safe"
+    when: "code shares RenderingServer, PhysicsServer, NavigationServer, AStar, Array or Dictionary across threads"
+    depth: 1
+    source: {file: SKILL.md, section: 1. Threading model & safety rules}
+  - phrase: "parallel loop over many elements"
+    when: "per-enemy or per-element work should run as a group task"
+    depth: 1
+    source: {file: SKILL.md, section: 2. WorkerThreadPool (preferred)}
+  - phrase: "producer and consumer thread with clean shutdown"
+    when: "a long-lived worker waits on a semaphore and must join on exit"
+    depth: 1
+    source: {file: SKILL.md, section: 3. Thread / Mutex / Semaphore}
+  - phrase: "CallDeferred fails in C# with AddChild"
+    when: "C# code defers a Godot method by name"
+    depth: 1
+    source: {file: SKILL.md, section: "4. Handing results back: call_deferred / set_deferred"}
+  - phrase: "hitch after a threaded load finishes"
+    when: "instantiate and add_child still stall the main thread after load_threaded_get"
+    depth: 1
+    source: {file: SKILL.md, section: 5. Threaded resource loading}
+  - phrase: "C# Task.Run versus WorkerThreadPool"
+    when: "a C# project chooses between .NET tasks and Godot threads"
+    depth: 1
+    source: {file: SKILL.md, section: "6. C# concurrency: Tasks vs Godot threads"}
+  - phrase: "wait_for_task_completion returns ERR_BUSY"
+    when: "a pool task waits on another pool task, or the game hangs on a nested wait"
+    depth: 2
+    source: {file: references/pitfalls.md, section: "1. Deadlocks: the ERR_BUSY nested-wait case"}
+  - phrase: "two threads each hold one mutex"
+    when: "code locks several mutexes and may deadlock"
+    depth: 2
+    source: {file: references/pitfalls.md, section: "1. Deadlocks: the ERR_BUSY nested-wait case"}
+  - phrase: "data race on a shared counter, array or resource"
+    when: "threads read and write shared scalars, resize containers or mutate one Resource"
+    depth: 2
+    source: {file: references/pitfalls.md, section: 2. Data races}
+  - phrase: "await ToSignal from a background thread"
+    when: "a thread body awaits a Godot signal or touches Godot objects"
+    depth: 2
+    source: {file: references/pitfalls.md, section: 3. Don't await Godot signals from a thread}
+  - phrase: "threading made the game slower"
+    when: "tiny tasks, per-frame thread creation, over-locking or GPU calls slow the work"
+    depth: 2
+    source: {file: references/pitfalls.md, section: 4. When threading hurts}
+  - phrase: "separate rendering thread model bugs"
+    when: "the project sets Thread Model to Separate or Run on Separate Thread"
+    depth: 2
+    source: {file: references/pitfalls.md, section: 5. Separate rendering thread model — known bugs}
+skill_links:
+  - type: depends_on
+    target: godot-optimization
+    when: ["the work is not yet profiled"]
+    reason: "the skill requires profiling before threading, and godot-optimization owns profiling."
+  - type: composes_with
+    target: godot-perf-measure
+    when: ["a threading change needs a measured before and after"]
+    reason: "godot-perf-measure measures whether the threaded version is faster."
+  - type: composes_with
+    target: godot-assets-pipeline
+    reason: "threaded loading handles the runtime load, and godot-assets-pipeline owns asset import."
+  - type: composes_with
+    target: godot-csharp-godot
+    when: ["the project uses C#"]
+    reason: "godot-csharp-godot owns C# specifics such as MethodName constants and the Godot SynchronizationContext."
+  - type: composes_with
+    target: godot-gdscript-advanced
+    when: ["the code mixes threads and await"]
+    reason: "godot-gdscript-advanced owns async and await pitfalls that the pitfalls reference cites."
+  - type: composes_with
+    target: godot-ai-navigation
+    when: ["many agents query paths in parallel"]
+    reason: "the skill says NavigationServer is thread-friendly, and godot-ai-navigation owns the navigation setup."
+  - type: composes_with
+    target: godot-procedural-generation
+    when: ["chunks or levels are built off-tree in a thread"]
+    reason: "generation work is the usual heavy job that the skill moves to a worker."
+topics:
+  - id: threading-model
+    title: "Threading model and safety rules"
+    triggers: ["scene tree not thread-safe", "server thread model", "AStar thread safety"]
+    summary: "The main thread owns the scene tree; servers are thread-safe only after a project setting, NavigationServer is thread-friendly, AStar needs one thread per object, and container resizes need a Mutex."
+    source: {file: SKILL.md, section: 1. Threading model & safety rules}
+  - id: worker-thread-pool
+    title: "WorkerThreadPool tasks and group tasks"
+    triggers: ["add_task", "add_group_task", "wait_for_group_task_completion"]
+    summary: "Use add_group_task to spread per-element work, wait on every task or its resources leak, and keep the element count constant during the run."
+    source: {file: SKILL.md, section: 2. WorkerThreadPool (preferred)}
+  - id: thread-mutex-semaphore
+    title: "Thread, Mutex and Semaphore"
+    triggers: ["Thread.start", "semaphore.post", "wait_to_finish"]
+    summary: "A long-lived worker blocks on a semaphore, checks an exit flag under a mutex, and the owner posts then joins in _exit_tree; C# uses System.Threading."
+    source: {file: SKILL.md, section: 3. Thread / Mutex / Semaphore}
+  - id: deferred-handback
+    title: "call_deferred and set_deferred hand-back"
+    triggers: ["add_child.call_deferred", "Node.MethodName.AddChild"]
+    summary: "A worker never mutates the scene tree; it defers the call to the main thread, and C# uses MethodName constants because string names are snake_case."
+    source: {file: SKILL.md, section: "4. Handing results back: call_deferred / set_deferred"}
+  - id: threaded-loading
+    title: "Threaded resource loading"
+    triggers: ["load_threaded_request", "load_threaded_get_status", "THREAD_LOAD_LOADED"]
+    summary: "Request, poll the status each frame, then get; load_threaded_get blocks if the load is unfinished, and instantiation still costs main-thread time so batch it."
+    source: {file: SKILL.md, section: 5. Threaded resource loading}
+  - id: csharp-tasks
+    title: "C# Tasks versus Godot threads"
+    triggers: ["Task.Run", "CallDeferred MethodName"]
+    summary: "Use Task.Run for .NET-style CPU work with no Godot objects and marshal back with CallDeferred; use WorkerThreadPool for engine integration."
+    source: {file: SKILL.md, section: "6. C# concurrency: Tasks vs Godot threads"}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["multithreading review", "threading done"]
+    summary: "7 checks: profiled first, tree changes on the main thread, every pool task waited, shared state locked, threads joined, no GPU or AStar sharing, status polled before get."
+    source: {file: SKILL.md, section: Implementation Checklist}
+  - id: nested-wait-deadlock
+    title: "ERR_BUSY nested-wait deadlock"
+    triggers: ["ERR_BUSY", "wait inside a pool task", "is_task_completed"]
+    summary: "Never wait on a pool task from inside another pool task; issue and wait from the main thread, or poll with is_task_completed, and lock multiple mutexes in one global order."
+    source: {file: references/pitfalls.md, section: "1. Deadlocks: the ERR_BUSY nested-wait case"}
+  - id: data-races
+    title: "Data races"
+    triggers: ["shared int +=", "volatile flag", "Interlocked"]
+    summary: "Snapshot scene data before the thread starts, lock container resizes and scalar updates, mark C# flags volatile, and never mutate one Resource from two threads."
+    source: {file: references/pitfalls.md, section: 2. Data races}
+  - id: no-await-in-thread
+    title: "No await of Godot signals from a thread"
+    triggers: ["await ToSignal", "GetNode in Task.Run"]
+    summary: "Do pure CPU work on the thread and defer back to the main thread before any Godot object access or signal await, in C# and in GDScript."
+    source: {file: references/pitfalls.md, section: 3. Don't await Godot signals from a thread}
+  - id: when-threading-hurts
+    title: "When threading hurts"
+    triggers: ["cheap tasks", "thread creation cost", "over-locking", "GPU stall"]
+    summary: "Thread only expensive work, pre-create workers, keep critical sections short, and keep GPU calls on the main thread."
+    source: {file: references/pitfalls.md, section: 4. When threading hurts}
+  - id: separate-render-thread
+    title: "Separate rendering thread model"
+    triggers: ["Thread Model Separate", "Run on Separate Thread"]
+    summary: "The Separate render thread model lets render nodes instance off-thread but has known bugs; treat it as experimental and enable physics threading explicitly."
+    source: {file: references/pitfalls.md, section: 5. Separate rendering thread model — known bugs}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep references/pitfalls.md branches: the ERR_BUSY nested-wait deadlock, data races, awaiting signals from a thread and the separate rendering thread bugs."
+    target: references/pitfalls.md
+  - code: near_duplicate
+    severity: low
+    detail: "SKILL.md section 1 and pitfalls.md section 5 both cover the separate rendering thread model, and section 1 adds the Jolt 4.7 and physics-restriction notes that pitfalls.md section 5 lacks."
+    target: references/pitfalls.md
+  - code: missing_verify
+    severity: low
+    detail: "The skill has a checklist but no command or measurement that proves the threaded version is faster or free of races; it only says to profile first."
+    target: implementation-checklist
+  - code: other
+    severity: low
+    detail: "The Related skills line does not name godot-perf-measure or godot-procedural-generation, which fit the profile-first rule and the off-tree chunk build."
+    target: SKILL.md
