@@ -218,10 +218,14 @@ def _split_files(caps: dict, source: dict, edit: dict, ctx: Context) -> set[str]
     return set(files)
 
 
-def _remove(source: dict, moved: set[str], ctx: Context) -> None:
+def _drop_moved(source: dict, moved: set[str]) -> None:
     source["behaviors"] = [b for b in source["behaviors"] if not _about(b, sorted(moved))]
     source["evidence_files"] = [f for f in source["evidence_files"] if f not in moved]
     source["placements"] = [p for p in source.get("placements", []) if p["path"] not in moved]
+
+
+def _remove(source: dict, moved: set[str], ctx: Context) -> None:
+    _drop_moved(source, moved)
     kept = [p["path"] for p in source["placements"]]
     source["asset_slots"] = _slots_used(kept, source.get("asset_slots", []), ctx)
     source["unknowns"] = _union([capabilities.RULES_UNKNOWN], source.get("unknowns", []))
@@ -233,15 +237,22 @@ def _resummarize(source: dict, held: int, parts: list[str]) -> None:
     source["summary"] = f"{head}{SPLIT_NOTE}it keeps {kept} of its {held} source file(s); {', '.join(parts)} hold the rest."
 
 
+def _part_ids(edit: dict) -> list[str]:
+    return [p["capability_id"] for p in edit["parts"]]
+
+
+def _add_parts(caps: dict, source: dict, edit: dict, ctx: Context) -> None:
+    caps.update({part["capability_id"]: _part(source, part, ctx) for part in edit["parts"]})
+
+
 def _split(caps: dict, edit: dict, ctx: Context) -> str:
     source = _need(caps, edit["capability_id"])
     held = len(source.get("placements", []))
     moved = _split_files(caps, source, edit, ctx)
-    caps.update({part["capability_id"]: _part(source, part, ctx) for part in edit["parts"]})
+    _add_parts(caps, source, edit, ctx)
     _remove(source, moved, ctx)
-    parts = [p["capability_id"] for p in edit["parts"]]
-    _resummarize(source, held, parts)
-    return f"split {', '.join(parts)} out of {edit['capability_id']}"
+    _resummarize(source, held, _part_ids(edit))
+    return f"split {', '.join(_part_ids(edit))} out of {edit['capability_id']}"
 
 
 def _rename(caps: dict, edit: dict, ctx: Context) -> str:
@@ -365,14 +376,18 @@ def _run_edits(caps: dict, edits: dict, at: str, ctx: Context) -> list[dict]:
             for n, edit in enumerate(edits["edits"], start=1)]
 
 
+def _refuse_shared(caps: list[dict]) -> None:
+    shared = state.shared_clean_ids(caps)
+    if shared:
+        raise CurateRefused(f"2 capabilities share the clean id {', '.join(shared)}")
+
+
 def apply(doc: dict, edits: dict, at: str, ctx: Context) -> dict:
     out = copy.deepcopy(doc)
     caps = {c["capability_id"]: c for c in out["capabilities"]}
     records = _run_edits(caps, edits, at, ctx)
     out["capabilities"] = [caps[cid] for cid in sorted(caps)]
-    shared = state.shared_clean_ids(out["capabilities"])
-    if shared:
-        raise CurateRefused(f"2 capabilities share the clean id {', '.join(shared)}")
+    _refuse_shared(out["capabilities"])
     out["curation"] = [*out.get("curation", []), *records]
     _reset_graph(out)
     return out

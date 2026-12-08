@@ -224,17 +224,25 @@ def _records(stream):
         yield pending
 
 
-def tree_entries(git: _Git, commit: str, caps: Caps) -> list[TreeEntry]:
-    proc = subprocess.Popen(git.argv(["ls-tree", "-r", "-l", "-z", "--full-tree", commit]), cwd=git.repo,
+def _ls_tree(git: _Git, commit: str) -> subprocess.Popen:
+    return subprocess.Popen(git.argv(["ls-tree", "-r", "-l", "-z", "--full-tree", commit]), cwd=git.repo,
                             env=git.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+
+def _reap(proc: subprocess.Popen) -> None:
+    if proc.poll() is None:
+        proc.kill()
+        proc.wait()
+    proc.stdout.close()
+
+
+def tree_entries(git: _Git, commit: str, caps: Caps) -> list[TreeEntry]:
+    proc = _ls_tree(git, commit)
     try:
-        admitted = admit_tree((_tree_entry(raw) for raw in _records(proc.stdout)), caps)
+        admitted = admit_tree(map(_tree_entry, _records(proc.stdout)), caps)
         proc.wait(timeout=GIT_TIMEOUT)
     finally:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait()
-        proc.stdout.close()
+        _reap(proc)
     if proc.returncode != 0:
         raise BadSource(f"git ls-tree failed with exit code {proc.returncode}")
     return admitted
@@ -329,14 +337,17 @@ def _place(blobs: _Blobs, e: TreeEntry, q: Path, caps: Caps, skipped: Skipped) -
     return None
 
 
-def materialize(git: _Git, entries: list[TreeEntry], q: Path, caps: Caps, commit: str | None = None) -> Fetched:
-    skipped = Skipped()
+def _place_all(git: _Git, entries: list[TreeEntry], q: Path, caps: Caps, skipped: Skipped) -> tuple:
     blobs = _Blobs(git)
     try:
-        links = [_place(blobs, e, q, caps, skipped) for e in entries]
+        return tuple(sorted(filter(None, (_place(blobs, e, q, caps, skipped) for e in entries))))
     finally:
         blobs.close()
-    return Fetched(skipped, commit, None, tuple(sorted(link for link in links if link)))
+
+
+def materialize(git: _Git, entries: list[TreeEntry], q: Path, caps: Caps, commit: str | None = None) -> Fetched:
+    skipped = Skipped()
+    return Fetched(skipped, commit, None, _place_all(git, entries, q, caps, skipped))
 
 
 def _fetch_git(src: acquire.Source, q: Path, staging: Path, caps: Caps) -> Fetched:
@@ -514,29 +525,40 @@ def _zip64_directory(f, end_at: int) -> ZipDirectory:
     return ZipDirectory(_number(record, 32, 40), _number(record, 40, 48), _number(record, 48, 56))
 
 
+def _end_record(tail: bytes, at: int) -> ZipDirectory:
+    if at < 0 or len(tail) < at + 22:
+        raise Refused("ACQ-01", "not a readable zip archive (no end record)")
+    return ZipDirectory(_number(tail, at + 10, at + 12), _number(tail, at + 12, at + 16),
+                        _number(tail, at + 16, at + 20))
+
+
+def _is_zip64(found: ZipDirectory) -> bool:
+    return found.entries == 0xFFFF or 0xFFFFFFFF in (found.size, found.offset)
+
+
 def _zip_directory(f) -> ZipDirectory:
     tail, start = _zip_tail(f)
     at = tail.rfind(ZIP_END)
-    if at < 0 or len(tail) < at + 22:
-        raise Refused("ACQ-01", "not a readable zip archive (no end record)")
-    found = ZipDirectory(_number(tail, at + 10, at + 12), _number(tail, at + 12, at + 16),
-                         _number(tail, at + 16, at + 20))
-    zip64 = found.entries == 0xFFFF or 0xFFFFFFFF in (found.size, found.offset)
-    return _zip64_directory(f, start + at) if zip64 else found
+    found = _end_record(tail, at)
+    return _zip64_directory(f, start + at) if _is_zip64(found) else found
+
+
+def _skip_central_record(f) -> int:
+    head = f.read(ZIP_RECORD)
+    if len(head) < ZIP_RECORD or not head.startswith(ZIP_CENTRAL):
+        raise Refused("ACQ-01", "not a readable zip archive (a broken central directory)")
+    skip = sum(_number(head, i, i + 2) for i in ZIP_LENGTHS)
+    f.seek(skip, os.SEEK_CUR)
+    return ZIP_RECORD + skip
 
 
 def _count_central_records(f, found: ZipDirectory, caps: Caps) -> None:
     f.seek(found.offset)
     left, count = found.size, 0
     while left > 0:
-        head = f.read(ZIP_RECORD)
-        if len(head) < ZIP_RECORD or not head.startswith(ZIP_CENTRAL):
-            raise Refused("ACQ-01", "not a readable zip archive (a broken central directory)")
         count += 1
         _check_entry_count(count, caps)
-        skip = sum(_number(head, i, i + 2) for i in ZIP_LENGTHS)
-        f.seek(skip, os.SEEK_CUR)
-        left -= ZIP_RECORD + skip
+        left -= _skip_central_record(f)
 
 
 def check_zip_directory(archive: Path, caps: Caps) -> None:
@@ -549,13 +571,16 @@ def check_zip_directory(archive: Path, caps: Caps) -> None:
 def _check_zip_entries(zf: zipfile.ZipFile, caps: Caps) -> list[str]:
     infos = zf.infolist()
     _check_entry_count(len(infos), caps)
-    locked = next((i.filename for i in infos if i.flag_bits & 1), None)
-    if locked is not None:
-        raise Refused("ACQ-01", "an encrypted entry", locked)
-    odd = next((i for i in infos if i.compress_type not in ZIP_METHODS), None)
-    if odd is not None:
-        raise Refused("ACQ-01", f"an unsupported compression method {odd.compress_type}", odd.filename)
+    for info in infos:
+        _check_zip_info(info)
     return [i.filename.replace("\\", "/").rstrip("/") for i in infos if i.is_dir()]
+
+
+def _check_zip_info(info: zipfile.ZipInfo) -> None:
+    if info.flag_bits & 1:
+        raise Refused("ACQ-01", "an encrypted entry", info.filename)
+    if info.compress_type not in ZIP_METHODS:
+        raise Refused("ACQ-01", f"an unsupported compression method {info.compress_type}", info.filename)
 
 
 def _check_entry_count(count: int, caps: Caps) -> None:
@@ -977,18 +1002,23 @@ def _empty_submodules(root: Path, files: list[dict], read_cap: int, linked: set[
     return sorted(evidence.escape(m) for m in named if m and not _holds_file(m, paths))
 
 
+def _tree_sha(scan: TreeScan, skipped: Skipped, gitlinks: tuple[tuple[str, str], ...]) -> str | None:
+    if scan.unread():
+        return None
+    return tree_digest(scan.digest_entries(skipped) + [("g", rel, sha) for rel, sha in gitlinks])
+
+
+def _tree_coverage(root: Path, scan: TreeScan, skipped: Skipped, gitlinks: tuple[tuple[str, str], ...]) -> dict:
+    empty = _empty_submodules(root, scan.files, scan.read_cap, {rel for rel, _ in gitlinks})
+    return coverage(scan.unread(), skipped, empty, manifest_errors(root, scan.files, scan.read_cap))
+
+
 def scan_tree(root: Path, skipped: Skipped, read_cap: int, gitlinks: tuple[tuple[str, str], ...] = ()) -> dict:
     scan = TreeScan(read_cap)
     for entry in walk(root):
         scan.visit(*entry)
-    unread = scan.unread()
-    links = [("g", rel, sha) for rel, sha in gitlinks]
-    return {
-        "files": sorted(scan.files, key=itemgetter("path")), "fingerprints": scan.prints.as_json(),
-        "tree_sha256": None if unread else tree_digest(scan.digest_entries(skipped) + links),
-        "coverage": coverage(unread, skipped, _empty_submodules(root, scan.files, read_cap, {r for r, _ in gitlinks}),
-                             manifest_errors(root, scan.files, read_cap)),
-    }
+    return {"files": sorted(scan.files, key=itemgetter("path")), "fingerprints": scan.prints.as_json(),
+            "tree_sha256": _tree_sha(scan, skipped, gitlinks), "coverage": _tree_coverage(root, scan, skipped, gitlinks)}
 
 
 def primary_language(files: list[dict]) -> str | None:
@@ -1026,17 +1056,19 @@ def _match_dep(m: re.Match) -> tuple[str, str]:
     return name, parts["spec"] or ""
 
 
+def _own_deps(name: str, text: str) -> list[tuple[str, str, str]]:
+    for file_name, eco, pattern in OWN_PARSERS:
+        if file_name.search(name):
+            return [(eco, *_match_dep(m)) for m in pattern.finditer(text)]
+    return []
+
+
 def manifest_deps(name: str, text: str) -> list[tuple[str, str, str]]:
     try:
         found = supply.manifest_deps(name, text, text.splitlines())
     except RecursionError:
         return []
-    if found is not None:
-        return [(d.eco, d.name, d.spec) for d in found]
-    for file_name, eco, pattern in OWN_PARSERS:
-        if file_name.search(name):
-            return [(eco, *_match_dep(m)) for m in pattern.finditer(text)]
-    return []
+    return _own_deps(name, text) if found is None else [(d.eco, d.name, d.spec) for d in found]
 
 
 def _manifest_texts(root: Path, files: list[dict], wanted, read_cap: int):
