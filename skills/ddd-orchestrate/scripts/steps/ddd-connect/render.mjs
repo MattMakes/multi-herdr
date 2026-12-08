@@ -340,252 +340,466 @@ function dependency(step) {
 
 const reprList = (arr) => pyRepr(arr);
 
+const isContext = (world, p) => world.kindOf(p) === "context";
+const bothContexts = (world, a, b) => isContext(world, a) && isContext(world, b);
+const isCommandOrQuery = (kind) => kind === "command" || kind === "query";
+const isRequestStep = ([, s]) => get(s, "kind") !== "response";
+const ownerOf = (map, key) => (map.has(key) ? map.get(key) : null);
+const hasDuplicates = (ids) => ids.length !== new Set(ids.map(pyRepr)).size;
+const samePair = (r, a, b) => pairKey(get(r, "upstream"), get(r, "downstream")) === pairKey(a, b);
+const hasRelationship = (world, a, b) => [...world.rels.values()].some((r) => samePair(r, a, b));
+const edgeKey = (a, b) => `${pyRepr(a)} ${pyRepr(b)}`;
+
+const rule = (level, when, text) => ({ level, texts: (facts) => (when(facts) ? [text(facts)] : []) });
+const toRule = ({ level, when, text }) => rule(level, when, text);
+
+function applyRules(L, rules, facts) {
+  rules.forEach((r) => r.texts(facts).forEach((text) => L[r.level](text)));
+}
+
+function pushTo(map, key, value) {
+  const bucket = map.get(key) ?? [];
+  map.set(key, bucket);
+  bucket.push(value);
+}
+
+function addTo(map, key, value) {
+  const bucket = map.get(key) ?? new Set();
+  map.set(key, bucket);
+  bucket.add(value);
+}
+
+const badFlowId = (fid) => !/^F\d+$/.test(pyStr(fid));
+const badConcernId = (cid) => !/^CC\d+$/.test(pyStr(cid));
+
+const ID_RULES = [
+  rule("err", (c) => hasDuplicates(c.flowIds), () => "flows: duplicate ids"),
+  { level: "warn", texts: (c) => c.flowIds.filter(badFlowId).map((fid) => `flows[${pyStr(fid)}]: id should look like F1, F2 …`) },
+  rule("err", (c) => hasDuplicates(c.messageIds), () => "messages: duplicate ids"),
+  { level: "warn", texts: (c) => c.concernIds.filter(badConcernId).map((cid) => `coupling_concerns[${pyStr(cid)}]: id should look like CC1, CC2 …`) },
+];
+
+function idFacts(cn, flows, msgs) {
+  return {
+    flowIds: flows.map((f) => get(f, "id")), messageIds: msgs.map((m) => get(m, "id")),
+    concernIds: list(get(cn, "coupling_concerns", [])).map((c) => get(c, "id")),
+  };
+}
+
+function stepFacts(world, fid, s, seen) {
+  return {
+    world, seen, fr: get(s, "from"), to: get(s, "to"), kind: get(s, "kind"), via: get(s, "via"),
+    sync: truthy(get(s, "sync")), message: get(s, "message"), tag: `flows[${pyStr(fid)}].steps[${pyStr(get(s, "seq"))}]`,
+  };
+}
+
+const unknownParty = (c, p) => c.world.hasUpstream() && !c.world.knownParty(p);
+const unknownPartyText = (c, p) => `${c.tag}: '${pyStr(p)}' is not a bounded context, actor or external-system id`;
+const hiddenIntegration = (c) => c.kind !== "response" && bothContexts(c.world, c.fr, c.to) && c.fr !== c.to &&
+  c.world.rels.size > 0 && !hasRelationship(c.world, c.fr, c.to);
+
+const STEP_RULES = [
+  { level: "err", when: (c) => unknownParty(c, c.fr), text: (c) => unknownPartyText(c, c.fr) },
+  { level: "err", when: (c) => unknownParty(c, c.to), text: (c) => unknownPartyText(c, c.to) },
+  { level: "warn", when: (c) => c.fr === c.to, text: (c) => `${c.tag}: from == to ('${pyStr(c.fr)}') — internal step; flows show messages between parties` },
+  {
+    level: "warn", when: (c) => !c.world.messages.has(c.message),
+    text: (c) => `${c.tag}: message '${pyStr(c.message)}' has no catalogue entry in messages[] (define/code build ports from the catalogue)`,
+  },
+  {
+    level: "err", when: (c) => c.sync && c.via === "message-bus",
+    text: (c) => `${c.tag}: sync=true via message-bus — a bus is not synchronous; use http/grpc/in-process or sync=false`,
+  },
+  {
+    level: "warn", when: (c) => c.kind === "event" && c.sync,
+    text: (c) => `${c.tag}: an event marked sync — events are one-way notifications; make it async or model a command/query`,
+  },
+  {
+    level: "note", when: (c) => c.kind === "query" && !c.sync,
+    text: (c) => `${c.tag}: async query — fine only if the answer is a replicated read model; otherwise make it sync`,
+  },
+  {
+    level: "note", when: (c) => c.kind === "command" && !c.sync && c.via === "in-process",
+    text: (c) => `${c.tag}: async in-process command = background job; make sure something persists it`,
+  },
+  {
+    level: "err", when: (c) => c.via === "db" && bothContexts(c.world, c.fr, c.to),
+    text: (c) => `${c.tag}: via db between two bounded contexts — never share a database between contexts (use events or an API)`,
+  },
+  {
+    level: "warn", when: (c) => c.kind === "response" && !c.seen.has(c.message),
+    text: (c) => `${c.tag}: response '${pyStr(c.message)}' has no preceding query/command with that id in this flow`,
+  },
+  {
+    level: "warn", when: hiddenIntegration,
+    text: (c) => `${c.tag}: message between '${pyStr(c.fr)}' and '${pyStr(c.to)}' but the context map has no relationship for that pair — hidden integration; add it in decompose or record a concern`,
+  },
+].map(toRule);
+
+const requestsBefore = (steps, i) => new Set(steps.slice(0, i).filter((s) => get(s, "kind") !== "response").map((s) => get(s, "message")));
+
+function lintSteps(L, world, fid, steps) {
+  steps.forEach((s, i) => applyRules(L, STEP_RULES, stepFacts(world, fid, s, requestsBefore(steps, i))));
+}
+
+const isSyncRequest = (s) => isCommandOrQuery(get(s, "kind")) && truthy(get(s, "sync"));
+const extendsChain = (chain, s) => chain.length > 0 && get(chain[chain.length - 1], "to") === get(s, "from");
+const syncChainAfter = (chain, s) => (extendsChain(chain, s) ? [...chain, s] : [s]);
+const otherChainAfter = (chain, s) => (get(s, "kind") === "response" ? chain : []);
+const nextChain = (chain, s) => (isSyncRequest(s) ? syncChainAfter(chain, s) : otherChainAfter(chain, s));
+
+function chainStep(acc, s) {
+  const chain = nextChain(acc.chain, s);
+  return { chain, best: chain.length > acc.best.length ? chain : acc.best };
+}
+
+const longestSyncChain = (steps) => steps.reduce(chainStep, { chain: [], best: [] }).best;
+
+const contextsTouched = (world, steps) => new Set(steps.flatMap((s) => [get(s, "from"), get(s, "to")]).filter((p) => isContext(world, p)));
+const isContiguous = (seqs) => seqs.every((v, i) => typeof v === "number" && v === i + 1);
+const chainPath = (best) => [get(best[0], "from"), ...best.map((s) => get(s, "to"))].map(pyStr).join(" → ");
+
+function flowFacts(world, f) {
+  const steps = bySeq(get(f, "steps", []));
+  return {
+    world, f, steps, tag: `flows[${pyStr(get(f, "id"))}]`, seqs: steps.map((s) => get(s, "seq")),
+    messages: steps.filter((s) => get(s, "kind") !== "response").length, contexts: contextsTouched(world, steps),
+    best: longestSyncChain(steps),
+  };
+}
+
+const unknownScenario = (c) => truthy(get(c.f, "scenario")) && c.world.scenarios.size > 0 && !c.world.scenarios.has(c.f.scenario);
+
+const FLOW_RULES = [
+  {
+    level: "err", when: (c) => !isContiguous(c.seqs),
+    text: (c) => `${c.tag}: seq must be contiguous 1..${c.steps.length} (got ${reprList(c.seqs)}) — autonumber relies on it`,
+  },
+  {
+    level: "warn", when: unknownScenario,
+    text: (c) => `${c.tag}.scenario '${pyStr(c.f.scenario)}' is not a discover scenario id (use null for derived flows)`,
+  },
+  {
+    level: "warn", when: (c) => c.messages > 9,
+    text: (c) => `${c.tag}: ${c.messages} messages — ddd-crew advises 5–9 per diagram; split the scenario or collapse chatty round trips`,
+  },
+  {
+    level: "warn", when: (c) => c.contexts.size > 5,
+    text: (c) => `${c.tag}: touches ${c.contexts.size} contexts — chatty; is a boundary wrong or is this two scenarios?`,
+  },
+].map(toRule);
+
+const CHAIN_RULES = [
+  rule("warn", (c) => c.best.length >= 3,
+    (c) => `${c.tag}: synchronous chain of ${c.best.length} hops (${chainPath(c.best)}) — the first caller waits on every hop; break it with an event or a read model`),
+];
+
+function lintFlowSteps(L, world, facts) {
+  applyRules(L, FLOW_RULES, facts);
+  lintSteps(L, world, get(facts.f, "id"), facts.steps);
+  applyRules(L, CHAIN_RULES, facts);
+}
+
+const reportEmptyFlow = (L, world, facts) => L.err(`${facts.tag}: no steps`);
+
+function lintFlow(L, world, f) {
+  const facts = flowFacts(world, f);
+  const check = facts.steps.length ? lintFlowSteps : reportEmptyFlow;
+  check(L, world, facts);
+}
+
+const flowSteps = (flows) => flows.flatMap((f) => bySeq(get(f, "steps", [])).map((s) => [get(f, "id"), s]));
+
+function syncUses(allSteps) {
+  const uses = new Map();
+  allSteps.forEach(([, s]) => addTo(uses, get(s, "message"), truthy(get(s, "sync"))));
+  return uses;
+}
+
+const contextStep = (world) => ([, s]) => bothContexts(world, get(s, "from"), get(s, "to"));
+
+function pairSteps(world, allSteps) {
+  const pairs = new Map();
+  allSteps.filter(isRequestStep).filter(contextStep(world)).forEach(([, s]) => pushTo(pairs, pairKey(get(s, "from"), get(s, "to")), s));
+  return pairs;
+}
+
+function contextDependency(world, s) {
+  const d = dependency(s);
+  return d && bothContexts(world, d[0], d[1]) && d[0] !== d[1] ? d : null;
+}
+
+function edgesOf(world, [fid, s]) {
+  const d = contextDependency(world, s);
+  return d ? [{ a: d[0], b: d[1], fid, kind: get(s, "kind") }] : [];
+}
+
+function addEdge(edges, dep) {
+  const k = edgeKey(dep.a, dep.b);
+  const edge = edges.get(k) ?? { a: dep.a, b: dep.b, flows: new Set(), kinds: new Set() };
+  edges.set(k, edge);
+  edge.flows.add(dep.fid);
+  edge.kinds.add(dep.kind);
+}
+
+function dependencyEdges(world, allSteps) {
+  const edges = new Map();
+  allSteps.filter(isRequestStep).flatMap((step) => edgesOf(world, step)).forEach((dep) => addEdge(edges, dep));
+  return edges;
+}
+
+function messageFacts(world, m, discIds, uses) {
+  const mid = get(m, "id");
+  const channels = list(or(get(m, "channels"), []));
+  return {
+    world, m, mid, discIds, kind: get(m, "kind"), tag: `messages[${pyStr(mid)}]`, delivery: get(m, "delivery"), channels,
+    deliveries: new Set([get(m, "delivery"), ...channels.map((ch) => get(ch, "delivery"))]), used: uses.get(mid),
+  };
+}
+
+const PRODUCER_RULES = [
+  {
+    level: "err", when: (c) => c.world.hasUpstream() && !c.world.knownParty(get(c.m, "producer")),
+    text: (c) => `${c.tag}.producer '${pyStr(get(c.m, "producer"))}' unknown`,
+  },
+].map(toRule);
+
+const unknownConsumers = (c) => (c.world.hasUpstream() ? list(get(c.m, "consumers", [])).filter((x) => !c.world.knownParty(x)) : []);
+const CONSUMER_RULE = { level: "err", texts: (c) => unknownConsumers(c).map((x) => `${c.tag}.consumers '${pyStr(x)}' unknown`) };
+
+const CATALOGUE_RULES = [
+  { level: "warn", when: (c) => !truthy(get(c.m, "consumers")), text: (c) => `${c.tag}: no consumers — who reacts to it? (drop it or name the consumer)` },
+  {
+    level: "warn", when: (c) => (c.kind === "command" || c.kind === "event") && c.discIds.size > 0 && !c.discIds.has(c.mid),
+    text: (c) => `${c.tag}: ${pyStr(c.kind)} not in discover — reuse the discover id, or add it upstream and record an assumption`,
+  },
+  {
+    level: "err", when: (c) => (c.kind === "query" || c.kind === "response") && c.discIds.has(c.mid),
+    text: (c) => `${c.tag}: query id collides with a discover command/event id — queries get new kebab-case ids`,
+  },
+  { level: "warn", when: (c) => !truthy(c.delivery), text: (c) => `${c.tag}: delivery not set (sync | at-most-once | at-least-once | exactly-once)` },
+  { level: "warn", when: (c) => c.kind === "event" && c.delivery === "sync", text: (c) => `${c.tag}: event with delivery=sync — events are asynchronous notifications` },
+  {
+    level: "note", when: (c) => c.delivery === "exactly-once",
+    text: (c) => `${c.tag}: exactly-once is a platform+idempotency claim; at-least-once + idempotent consumer is the honest default`,
+  },
+  {
+    level: "note", when: (c) => c.delivery === "at-least-once" && !truthy(get(c.m, "idempotency")),
+    text: (c) => `${c.tag}: at-least-once without an \`idempotency\` note — say how consumers de-duplicate`,
+  },
+].map(toRule);
+
+const CHANNEL_WARNINGS = [
+  {
+    level: "warn", when: (c) => !VIAS.has(get(c.ch, "via")),
+    text: (c) => `${c.tag}.channels[${c.i}]: via '${pyStr(get(c.ch, "via"))}' is not one of ${reprList(sortedStr(VIAS))}`,
+  },
+  {
+    level: "warn", when: (c) => !DELIVERIES.has(get(c.ch, "delivery")),
+    text: (c) => `${c.tag}.channels[${c.i}]: delivery '${pyStr(get(c.ch, "delivery"))}' is not one of ${reprList(sortedStr(DELIVERIES))}`,
+  },
+].map(toRule);
+
+const CHANNEL_ERRORS = [
+  rule("err", (c) => truthy(get(c.ch, "sync")) && get(c.ch, "via") === "message-bus", (c) => `${c.tag}.channels[${c.i}]: sync=true via message-bus`),
+];
+
+const channelTexts = (rules, c) => c.channels.flatMap((ch, i) => rules.flatMap((r) => r.texts({ tag: c.tag, ch, i })));
+const CHANNEL_RULES = [
+  { level: "err", texts: (c) => channelTexts(CHANNEL_ERRORS, c) },
+  { level: "warn", texts: (c) => channelTexts(CHANNEL_WARNINGS, c) },
+];
+
+const usedWithDelivery = (c) => Boolean(c.used && c.used.size && truthy(c.delivery));
+const usedSyncWithoutSync = (c) => usedWithDelivery(c) && c.used.has(true) && !c.deliveries.has("sync") && isCommandOrQuery(c.kind);
+const usedAsyncOnlySync = (c) => usedWithDelivery(c) && setEq(c.used, [false]) && setEq(c.deliveries, ["sync"]);
+const foreignEvent = (c) => c.kind === "event" && c.world.contexts.has(get(c.m, "producer")) && truthy(c.world.ownerE.get(c.mid)) &&
+  c.world.ownerE.get(c.mid) !== get(c.m, "producer");
+
+const USAGE_RULES = [
+  {
+    level: "warn", when: usedSyncWithoutSync,
+    text: (c) => `${c.tag}: used synchronously in a flow but delivery is '${pyStr(c.m.delivery)}' (a second channel goes in channels[])`,
+  },
+  { level: "warn", when: usedAsyncOnlySync, text: (c) => `${c.tag}: only used asynchronously but delivery is 'sync'` },
+  {
+    level: "note", when: (c) => pyLen(or(get(c.m, "payload"), [])) > 8,
+    text: (c) => `${c.tag}: payload has ${pyLen(c.m.payload)} fields — data-hungry? publish what consumers need, not the whole aggregate`,
+  },
+  {
+    level: "warn", when: foreignEvent,
+    text: (c) => `${c.tag}: producer '${pyStr(get(c.m, "producer"))}' but decompose says '${pyStr(c.world.ownerE.get(c.mid))}' owns this event`,
+  },
+].map(toRule);
+
+const MESSAGE_RULES = [...PRODUCER_RULES, CONSUMER_RULE, ...CATALOGUE_RULES, ...CHANNEL_RULES, ...USAGE_RULES];
+
+function lintMessages(L, world, msgs, uses) {
+  const discIds = new Set([...world.events.keys(), ...world.commands.keys()]);
+  msgs.forEach((m) => applyRules(L, MESSAGE_RULES, messageFacts(world, m, discIds, uses)));
+}
+
+const eventsOnly = (edge) => setSub(edge.kinds, ["event"]);
+const pairPatterns = (world, a, b) => new Set([...world.rels.values()].filter((r) => samePair(r, a, b)).map((r) => get(r, "pattern")));
+
+const backKey = (edge) => edgeKey(edge.b, edge.a);
+const opensCycle = (edges, keys, k) => edges.has(backKey(edges.get(k))) && keys.indexOf(k) < keys.indexOf(backKey(edges.get(k)));
+
+function cycleFacts(world, edges, edge) {
+  const back = edges.get(backKey(edge));
+  const fids = reprList(sortedStr(new Set([...edge.flows, ...back.flows])));
+  return {
+    pat: pairPatterns(world, edge.a, edge.b), events: eventsOnly(edge) && eventsOnly(back),
+    pair: `'${pyStr(edge.a)}' and '${pyStr(edge.b)}' (flows ${fids})`,
+  };
+}
+
+const saidPatterns = (pat) => (pat.size ? reprList(sortedStr(pat)) : "no relationship");
+const unpartnered = (c) => !c.pat.has("partnership");
+
+const CYCLE_RULES = [
+  rule("note", (c) => unpartnered(c) && c.events,
+    (c) => `mutual event subscription between ${c.pair} — fine as an async request/reply of outcomes; check neither side needs the other's model`),
+  rule("warn", (c) => unpartnered(c) && !c.events,
+    (c) => `bidirectional dependency between ${c.pair} — commands/queries both ways; the context map says ${saidPatterns(c.pat)}; break the cycle (events one way) or declare a partnership`),
+];
+
+function lintCycles(L, world, edges) {
+  const keys = [...edges.keys()];
+  const opening = keys.filter((k) => opensCycle(edges, keys, k));
+  opening.forEach((k) => applyRules(L, CYCLE_RULES, cycleFacts(world, edges, edges.get(k))));
+}
+
+const relationshipSteps = (r, pairs) => (r ? pairs.get(pairKey(get(r, "upstream"), get(r, "downstream"))) || [] : []);
+
+function patternFacts(world, ip, pairs) {
+  const rid = get(ip, "relationship");
+  const r = ownerOf(world.rels, rid);
+  const steps = relationshipSteps(r, pairs);
+  return {
+    rid, r, known: !(world.rels.size && !r), steps, tag: `integration_patterns[${pyStr(rid)}]`, mech: get(ip, "mechanism"),
+    ad: get(ip, "assumed_distance"), vias: new Set(steps.map((s) => get(s, "via"))), syncs: new Set(steps.map((s) => truthy(get(s, "sync")))),
+  };
+}
+
+const related = (c) => c.r !== null;
+const notSeparateWays = (c) => get(c.r, "pattern") !== "separate-ways";
+const hasSteps = (c) => c.steps.length > 0;
+const VALID_DISTANCES = new Set([null, "same-deployable", "separate-deployable"]);
+const inProcessApi = (c) => (c.mech === "async-events" || c.mech === "sync-api") && c.ad === "same-deployable" && c.vias.size > 0 && setSub(c.vias, ["in-process"]);
+
+const PATTERN_RULES = [
+  { level: "err", when: (c) => !c.known, text: (c) => `${c.tag}: unknown decompose relationship` },
+  { level: "err", when: (c) => c.known && c.mech === "shared-db", text: (c) => `${c.tag}: shared-db — never share a database between bounded contexts` },
+  {
+    level: "note", when: (c) => related(c) && !hasSteps(c) && notSeparateWays(c),
+    text: (c) => `${c.tag}: no message between ${pyStr(get(c.r, "upstream"))} and ${pyStr(get(c.r, "downstream"))} in any flow — add a flow or say why in rationale`,
+  },
+  {
+    level: "warn", when: (c) => hasSteps(c) && c.mech === "in-process-call" && setAnd(c.vias, ["http", "grpc", "message-bus"]),
+    text: (c) => `${c.tag}: mechanism in-process-call but flow steps use ${reprList(sortedStr(c.vias))}`,
+  },
+  {
+    level: "warn", when: (c) => hasSteps(c) && c.mech === "async-events" && setEq(c.syncs, [true]),
+    text: (c) => `${c.tag}: mechanism async-events but every step between these contexts is synchronous`,
+  },
+  {
+    level: "warn", when: (c) => hasSteps(c) && c.mech === "sync-api" && !c.syncs.has(true),
+    text: (c) => `${c.tag}: mechanism sync-api but no synchronous step between these contexts`,
+  },
+  { level: "note", when: (c) => hasSteps(c) && c.mech === "batch" && notSeparateWays(c), text: (c) => `${c.tag}: batch with runtime messages in flows — intended?` },
+  { level: "warn", when: (c) => related(c) && !VALID_DISTANCES.has(c.ad), text: (c) => `${c.tag}: assumed_distance should be same-deployable | separate-deployable` },
+  {
+    level: "err", when: (c) => related(c) && c.mech === "in-process-call" && c.ad === "separate-deployable",
+    text: (c) => `${c.tag}: in-process-call across separate deployables is impossible`,
+  },
+  {
+    level: "note", when: (c) => related(c) && inProcessApi(c),
+    text: (c) => `${c.tag}: ${pyStr(c.mech)} inside one deployable — fine if it is an in-memory bus / internal API; say so`,
+  },
+].map(toRule);
+
+function lintIntegration(L, world, ips, pairs) {
+  const facts = ips.map((ip) => patternFacts(world, ip, pairs));
+  facts.forEach((c) => applyRules(L, PATTERN_RULES, c));
+  const covered = new Set(facts.filter((c) => c.known).map((c) => c.rid));
+  [...world.rels.keys()].filter((rid) => !covered.has(rid)).forEach((rid) => L.warn(`relationship '${pyStr(rid)}' has no integration pattern decided`));
+}
+
+const carriesPolicy = (s, p, t) => get(s, "message") === get(p, "when") || get(s, "message") === t;
+const realises = (s, c) => carriesPolicy(s, c.p, c.t) && get(s, "from") === c.wo && get(s, "to") === c.to && get(s, "kind") !== "response";
+const crossesContexts = (c) => truthy(c.wo) && truthy(c.to) && c.wo !== c.to;
+const policyTargets = (world, p) => list(get(p, "then", [])).map((t) => ({ p, t, wo: ownerOf(world.ownerE, get(p, "when")), to: ownerOf(world.ownerC, t) }));
+const policyText = (c) => `policy '${pyStr(get(c.p, "id"))}' (whenever ${pyStr(get(c.p, "when"))} @${pyStr(c.wo)} → ${pyStr(c.t)} @${pyStr(c.to)}) is not realised in any flow — it is an integration point by definition`;
+
+function lintPolicies(L, world, allSteps) {
+  const targets = list(get(world.dis, "policies", [])).flatMap((p) => policyTargets(world, p));
+  const unrealised = targets.filter((c) => crossesContexts(c) && !allSteps.some(([, s]) => realises(s, c)));
+  unrealised.forEach((c) => L.warn(policyText(c)));
+}
+
+const isUpstreamId = (world, pid) => world.contexts.has(pid) || world.actors.has(pid) || world.externals.has(pid);
+const validPartyKind = (p) => get(p, "kind") === "actor" || get(p, "kind") === "external-system";
+
+const PARTY_RULES = [
+  rule("err", (c) => !validPartyKind(c.p), (c) => `parties[${pyStr(get(c.p, "id"))}]: kind must be actor | external-system`),
+  rule("warn", (c) => isUpstreamId(c.world, get(c.p, "id")),
+    (c) => `parties[${pyStr(get(c.p, "id"))}]: already an upstream id — drop the parties[] entry and use the upstream one`),
+  rule("note", (c) => !isUpstreamId(c.world, get(c.p, "id")),
+    (c) => `parties[${pyStr(get(c.p, "id"))}] (${pyStr(get(c.p, "kind"))}) declared here — ddd validate warns until ddd-discover adopts it (expected)`),
+];
+
+const unknownConcernContexts = (c) => list(get(c.concern, "contexts", [])).filter((x) => c.world.contexts.size && !c.world.contexts.has(x));
+const concernTag = (c) => `coupling_concerns[${pyStr(get(c.concern, "id"))}]`;
+
+const CONCERN_RULES = [
+  {
+    level: "err",
+    texts: (c) => unknownConcernContexts(c).map((x) => `${concernTag(c)}.contexts '${pyStr(x)}' is not a bounded context id (name actors/external systems in the text instead)`),
+  },
+  rule("note", (c) => truthy(get(c.concern, "saga_candidate")) && c.depth === "deep",
+    (c) => `${concernTag(c)}: saga_candidate at deep depth — design it in sagas[] and draw its failure path`),
+];
+
+const FLOW_RANGES = { light: [2, 3], standard: [4, 7], deep: [5, 9] };
+const flowRange = (depth) => (has(FLOW_RANGES, depth) ? FLOW_RANGES[depth] : [4, 7]);
+
+const COUNT_RULES = [
+  rule("note", (c) => c.count < c.range[0],
+    (c) => `${c.count} flow(s) for depth ${pyStr(c.depth)} — expected ${c.range[0]}–${c.range[1]}; fine only if the system has fewer boundary-crossing scenarios`),
+  rule("note", (c) => c.count > c.range[1],
+    (c) => `${c.count} flows for depth ${pyStr(c.depth)} — expected ${c.range[0]}–${c.range[1]}; keep the ones that cross boundaries`),
+];
+
+function lintBlocking(L, cn) {
+  const blocking = list(get(cn, "open_questions", [])).filter((x) => truthy(get(x, "blocking")));
+  blocking.forEach((q) => L.note(`blocking open question ${pyStr(get(q, "id"))} — mark the step 'draft', not 'done'`));
+}
+
+function lintFlows(L, world, flows) {
+  flows.forEach((f) => lintFlow(L, world, f));
+  const allSteps = flowSteps(flows);
+  lintMessages(L, world, list(get(world.cn, "messages", [])), syncUses(allSteps));
+  lintCycles(L, world, dependencyEdges(world, allSteps));
+  lintIntegration(L, world, list(get(world.cn, "integration_patterns", [])), pairSteps(world, allSteps));
+  lintPolicies(L, world, allSteps);
+}
+
+function lintDeclarations(L, world, depth) {
+  const cn = world.cn;
+  list(get(cn, "parties", [])).forEach((p) => applyRules(L, PARTY_RULES, { world, p }));
+  list(get(cn, "coupling_concerns", [])).forEach((concern) => applyRules(L, CONCERN_RULES, { world, concern, depth }));
+  applyRules(L, COUNT_RULES, { count: list(get(cn, "flows", [])).length, depth, range: flowRange(depth) });
+  lintBlocking(L, cn);
+}
+
 export function lint(world) {
   const L = new Lint();
   const cn = world.cn;
   const flows = list(get(cn, "flows", []));
-  const msgs = list(get(cn, "messages", []));
-  const ids = flows.map((f) => get(f, "id"));
-  if (ids.length !== new Set(ids.map(pyRepr)).size) L.err("flows: duplicate ids");
-  for (const fid of ids) {
-    if (!/^F\d+$/.test(pyStr(fid))) L.warn(`flows[${pyStr(fid)}]: id should look like F1, F2 …`);
-  }
-  const mids = msgs.map((m) => get(m, "id"));
-  if (mids.length !== new Set(mids.map(pyRepr)).size) L.err("messages: duplicate ids");
-  for (const cid of list(get(cn, "coupling_concerns", [])).map((c) => get(c, "id"))) {
-    if (!/^CC\d+$/.test(pyStr(cid))) L.warn(`coupling_concerns[${pyStr(cid)}]: id should look like CC1, CC2 …`);
-  }
-  const discIds = new Set([...world.events.keys(), ...world.commands.keys()]);
-  const allSteps = [];
-  const pairSteps = new Map();
-  const depEdges = new Map();
-  const edgeKey = (a, b) => `${pyRepr(a)} ${pyRepr(b)}`;
-  const stepMsgSync = new Map();
-  for (const f of flows) {
-    const fid = get(f, "id");
-    const steps = bySeq(get(f, "steps", []));
-    if (!steps.length) { L.err(`flows[${pyStr(fid)}]: no steps`); continue; }
-    const seqs = steps.map((s) => get(s, "seq"));
-    const contiguous = seqs.every((v, i) => typeof v === "number" && v === i + 1);
-    if (!contiguous) L.err(`flows[${pyStr(fid)}]: seq must be contiguous 1..${steps.length} (got ${reprList(seqs)}) — autonumber relies on it`);
-    if (truthy(get(f, "scenario")) && world.scenarios.size && !world.scenarios.has(f.scenario)) {
-      L.warn(`flows[${pyStr(fid)}].scenario '${pyStr(f.scenario)}' is not a discover scenario id (use null for derived flows)`);
-    }
-    const nMsgs = steps.filter((s) => get(s, "kind") !== "response").length;
-    if (nMsgs > 9) L.warn(`flows[${pyStr(fid)}]: ${nMsgs} messages — ddd-crew advises 5–9 per diagram; split the scenario or collapse chatty round trips`);
-    const ctxs = new Set();
-    for (const s of steps) for (const p of [get(s, "from"), get(s, "to")]) if (world.kindOf(p) === "context") ctxs.add(p);
-    if (ctxs.size > 5) L.warn(`flows[${pyStr(fid)}]: touches ${ctxs.size} contexts — chatty; is a boundary wrong or is this two scenarios?`);
-    let chain = [];
-    let best = [];
-    const seenRequests = new Set();
-    for (const s of steps) {
-      const fr = get(s, "from");
-      const to = get(s, "to");
-      const kind = get(s, "kind");
-      const via = get(s, "via");
-      const sync = truthy(get(s, "sync"));
-      const tag = `flows[${pyStr(fid)}].steps[${pyStr(get(s, "seq"))}]`;
-      allSteps.push([fid, s]);
-      if (world.hasUpstream()) {
-        for (const p of [fr, to]) {
-          if (!world.knownParty(p)) L.err(`${tag}: '${pyStr(p)}' is not a bounded context, actor or external-system id`);
-        }
-      }
-      if (fr === to) L.warn(`${tag}: from == to ('${pyStr(fr)}') — internal step; flows show messages between parties`);
-      if (!world.messages.has(get(s, "message"))) {
-        L.warn(`${tag}: message '${pyStr(get(s, "message"))}' has no catalogue entry in messages[] (define/code build ports from the catalogue)`);
-      }
-      if (sync && via === "message-bus") L.err(`${tag}: sync=true via message-bus — a bus is not synchronous; use http/grpc/in-process or sync=false`);
-      if (kind === "event" && sync) L.warn(`${tag}: an event marked sync — events are one-way notifications; make it async or model a command/query`);
-      if (kind === "query" && !sync) L.note(`${tag}: async query — fine only if the answer is a replicated read model; otherwise make it sync`);
-      if (kind === "command" && !sync && via === "in-process") L.note(`${tag}: async in-process command = background job; make sure something persists it`);
-      if (via === "db" && world.kindOf(fr) === "context" && world.kindOf(to) === "context") {
-        L.err(`${tag}: via db between two bounded contexts — never share a database between contexts (use events or an API)`);
-      }
-      if (kind === "response") {
-        if (!seenRequests.has(get(s, "message"))) {
-          L.warn(`${tag}: response '${pyStr(get(s, "message"))}' has no preceding query/command with that id in this flow`);
-        }
-      } else {
-        seenRequests.add(get(s, "message"));
-      }
-      if ((kind === "command" || kind === "query") && sync) {
-        if (chain.length && get(chain[chain.length - 1], "to") === fr) chain.push(s);
-        else chain = [s];
-        if (chain.length > best.length) best = [...chain];
-      } else if (kind !== "response") {
-        chain = [];
-      }
-      if (kind !== "response") {
-        if (world.kindOf(fr) === "context" && world.kindOf(to) === "context") {
-          const k = pairKey(fr, to);
-          if (!pairSteps.has(k)) pairSteps.set(k, []);
-          pairSteps.get(k).push(s);
-        }
-        const d = dependency(s);
-        if (d && world.kindOf(d[0]) === "context" && world.kindOf(d[1]) === "context" && d[0] !== d[1]) {
-          const k = edgeKey(d[0], d[1]);
-          if (!depEdges.has(k)) depEdges.set(k, { a: d[0], b: d[1], flows: new Set(), kinds: new Set() });
-          depEdges.get(k).flows.add(fid);
-          depEdges.get(k).kinds.add(kind);
-        }
-        if (world.kindOf(fr) === "context" && world.kindOf(to) === "context" && fr !== to && world.rels.size &&
-          ![...world.rels.values()].some((r) => pairKey(get(r, "upstream"), get(r, "downstream")) === pairKey(fr, to))) {
-          L.warn(`${tag}: message between '${pyStr(fr)}' and '${pyStr(to)}' but the context map has no relationship for that pair — hidden integration; add it in decompose or record a concern`);
-        }
-      }
-      const mk = get(s, "message");
-      if (!stepMsgSync.has(mk)) stepMsgSync.set(mk, new Set());
-      stepMsgSync.get(mk).add(sync);
-    }
-    if (best.length >= 3) {
-      const p = [get(best[0], "from"), ...best.map((s) => get(s, "to"))].map(pyStr).join(" → ");
-      L.warn(`flows[${pyStr(fid)}]: synchronous chain of ${best.length} hops (${p}) — the first caller waits on every hop; break it with an event or a read model`);
-    }
-  }
-  for (const m of msgs) {
-    const mid = get(m, "id");
-    const kind = get(m, "kind");
-    const tag = `messages[${pyStr(mid)}]`;
-    if (world.hasUpstream()) {
-      if (!world.knownParty(get(m, "producer"))) L.err(`${tag}.producer '${pyStr(get(m, "producer"))}' unknown`);
-      for (const c of list(get(m, "consumers", []))) {
-        if (!world.knownParty(c)) L.err(`${tag}.consumers '${pyStr(c)}' unknown`);
-      }
-    }
-    if (!truthy(get(m, "consumers"))) L.warn(`${tag}: no consumers — who reacts to it? (drop it or name the consumer)`);
-    if ((kind === "command" || kind === "event") && discIds.size && !discIds.has(mid)) {
-      L.warn(`${tag}: ${pyStr(kind)} not in discover — reuse the discover id, or add it upstream and record an assumption`);
-    }
-    if ((kind === "query" || kind === "response") && discIds.has(mid)) {
-      L.err(`${tag}: query id collides with a discover command/event id — queries get new kebab-case ids`);
-    }
-    if (!truthy(get(m, "delivery"))) L.warn(`${tag}: delivery not set (sync | at-most-once | at-least-once | exactly-once)`);
-    if (kind === "event" && get(m, "delivery") === "sync") L.warn(`${tag}: event with delivery=sync — events are asynchronous notifications`);
-    if (get(m, "delivery") === "exactly-once") L.note(`${tag}: exactly-once is a platform+idempotency claim; at-least-once + idempotent consumer is the honest default`);
-    if (get(m, "delivery") === "at-least-once" && !truthy(get(m, "idempotency"))) {
-      L.note(`${tag}: at-least-once without an \`idempotency\` note — say how consumers de-duplicate`);
-    }
-    const channels = list(or(get(m, "channels"), []));
-    channels.forEach((ch, i) => {
-      if (!VIAS.has(get(ch, "via"))) L.warn(`${tag}.channels[${i}]: via '${pyStr(get(ch, "via"))}' is not one of ${reprList(sortedStr(VIAS))}`);
-      if (!DELIVERIES.has(get(ch, "delivery"))) L.warn(`${tag}.channels[${i}]: delivery '${pyStr(get(ch, "delivery"))}' is not one of ${reprList(sortedStr(DELIVERIES))}`);
-      if (truthy(get(ch, "sync")) && get(ch, "via") === "message-bus") L.err(`${tag}.channels[${i}]: sync=true via message-bus`);
-    });
-    const deliveries = new Set([get(m, "delivery"), ...channels.map((ch) => get(ch, "delivery"))]);
-    const used = stepMsgSync.get(mid);
-    if (used && used.size && truthy(get(m, "delivery"))) {
-      if (used.has(true) && !deliveries.has("sync") && (kind === "command" || kind === "query")) {
-        L.warn(`${tag}: used synchronously in a flow but delivery is '${pyStr(m.delivery)}' (a second channel goes in channels[])`);
-      }
-      if (setEq(used, [false]) && setEq(deliveries, ["sync"])) L.warn(`${tag}: only used asynchronously but delivery is 'sync'`);
-    }
-    if (pyLen(or(get(m, "payload"), [])) > 8) L.note(`${tag}: payload has ${pyLen(m.payload)} fields — data-hungry? publish what consumers need, not the whole aggregate`);
-    if (kind === "event" && world.contexts.has(get(m, "producer")) && truthy(world.ownerE.get(mid)) && world.ownerE.get(mid) !== get(m, "producer")) {
-      L.warn(`${tag}: producer '${pyStr(get(m, "producer"))}' but decompose says '${pyStr(world.ownerE.get(mid))}' owns this event`);
-    }
-  }
-  const seenPairs = new Set();
-  for (const info of depEdges.values()) {
-    const { a, b } = info;
-    const backKey = edgeKey(b, a);
-    if (depEdges.has(backKey) && !seenPairs.has(pairKey(a, b))) {
-      seenPairs.add(pairKey(a, b));
-      const back = depEdges.get(backKey);
-      const fids = sortedStr(new Set([...info.flows, ...back.flows]));
-      const pat = new Set([...world.rels.values()].filter((r) => pairKey(get(r, "upstream"), get(r, "downstream")) === pairKey(a, b)).map((r) => get(r, "pattern")));
-      if (pat.has("partnership")) continue;
-      if (setSub(info.kinds, ["event"]) && setSub(back.kinds, ["event"])) {
-        L.note(`mutual event subscription between '${pyStr(a)}' and '${pyStr(b)}' (flows ${reprList(fids)}) — fine as an async request/reply of outcomes; check neither side needs the other's model`);
-      } else {
-        L.warn(`bidirectional dependency between '${pyStr(a)}' and '${pyStr(b)}' (flows ${reprList(fids)}) — commands/queries both ways; the context map says ${pat.size ? reprList(sortedStr(pat)) : "no relationship"}; break the cycle (events one way) or declare a partnership`);
-      }
-    }
-  }
-  const ips = list(get(cn, "integration_patterns", []));
-  const covered = new Set();
-  for (const ip of ips) {
-    const rid = get(ip, "relationship");
-    const mech = get(ip, "mechanism");
-    const r = world.rels.has(rid) ? world.rels.get(rid) : null;
-    if (world.rels.size && !r) { L.err(`integration_patterns[${pyStr(rid)}]: unknown decompose relationship`); continue; }
-    covered.add(rid);
-    if (mech === "shared-db") L.err(`integration_patterns[${pyStr(rid)}]: shared-db — never share a database between bounded contexts`);
-    if (!r) continue;
-    const steps = pairSteps.get(pairKey(get(r, "upstream"), get(r, "downstream"))) || [];
-    const vias = new Set(steps.map((s) => get(s, "via")));
-    const syncs = new Set(steps.map((s) => truthy(get(s, "sync"))));
-    if (!steps.length) {
-      if (get(r, "pattern") !== "separate-ways") {
-        L.note(`integration_patterns[${pyStr(rid)}]: no message between ${pyStr(get(r, "upstream"))} and ${pyStr(get(r, "downstream"))} in any flow — add a flow or say why in rationale`);
-      }
-    } else {
-      if (mech === "in-process-call" && setAnd(vias, ["http", "grpc", "message-bus"])) {
-        L.warn(`integration_patterns[${pyStr(rid)}]: mechanism in-process-call but flow steps use ${reprList(sortedStr(vias))}`);
-      }
-      if (mech === "async-events" && setEq(syncs, [true])) {
-        L.warn(`integration_patterns[${pyStr(rid)}]: mechanism async-events but every step between these contexts is synchronous`);
-      }
-      if (mech === "sync-api" && !syncs.has(true)) {
-        L.warn(`integration_patterns[${pyStr(rid)}]: mechanism sync-api but no synchronous step between these contexts`);
-      }
-      if (mech === "batch" && get(r, "pattern") !== "separate-ways") {
-        L.note(`integration_patterns[${pyStr(rid)}]: batch with runtime messages in flows — intended?`);
-      }
-    }
-    const ad = get(ip, "assumed_distance");
-    if (!(ad === null || ad === "same-deployable" || ad === "separate-deployable")) {
-      L.warn(`integration_patterns[${pyStr(rid)}]: assumed_distance should be same-deployable | separate-deployable`);
-    }
-    if (mech === "in-process-call" && ad === "separate-deployable") {
-      L.err(`integration_patterns[${pyStr(rid)}]: in-process-call across separate deployables is impossible`);
-    }
-    if ((mech === "async-events" || mech === "sync-api") && ad === "same-deployable" && vias.size && setSub(vias, ["in-process"])) {
-      L.note(`integration_patterns[${pyStr(rid)}]: ${pyStr(mech)} inside one deployable — fine if it is an in-memory bus / internal API; say so`);
-    }
-  }
-  for (const rid of world.rels.keys()) {
-    if (!covered.has(rid)) L.warn(`relationship '${pyStr(rid)}' has no integration pattern decided`);
-  }
-  for (const p of list(get(world.dis, "policies", []))) {
-    const wo = world.ownerE.has(get(p, "when")) ? world.ownerE.get(get(p, "when")) : null;
-    for (const t of list(get(p, "then", []))) {
-      const to = world.ownerC.has(t) ? world.ownerC.get(t) : null;
-      if (!truthy(wo) || !truthy(to) || wo === to) continue;
-      const ok = allSteps.some(([, s]) => (get(s, "message") === get(p, "when") || get(s, "message") === t) && get(s, "from") === wo && get(s, "to") === to && get(s, "kind") !== "response");
-      if (!ok) {
-        L.warn(`policy '${pyStr(get(p, "id"))}' (whenever ${pyStr(get(p, "when"))} @${pyStr(wo)} → ${pyStr(t)} @${pyStr(to)}) is not realised in any flow — it is an integration point by definition`);
-      }
-    }
-  }
-  for (const p of list(get(cn, "parties", []))) {
-    const pid = get(p, "id");
-    if (!(get(p, "kind") === "actor" || get(p, "kind") === "external-system")) L.err(`parties[${pyStr(pid)}]: kind must be actor | external-system`);
-    if (world.contexts.has(pid) || world.actors.has(pid) || world.externals.has(pid)) {
-      L.warn(`parties[${pyStr(pid)}]: already an upstream id — drop the parties[] entry and use the upstream one`);
-    } else {
-      L.note(`parties[${pyStr(pid)}] (${pyStr(get(p, "kind"))}) declared here — ddd validate warns until ddd-discover adopts it (expected)`);
-    }
-  }
-  const depth = or(get(cn, "depth"), get(world.manifest, "depth"));
-  for (const c of list(get(cn, "coupling_concerns", []))) {
-    for (const x of list(get(c, "contexts", []))) {
-      if (world.contexts.size && !world.contexts.has(x)) {
-        L.err(`coupling_concerns[${pyStr(get(c, "id"))}].contexts '${pyStr(x)}' is not a bounded context id (name actors/external systems in the text instead)`);
-      }
-    }
-    if (truthy(get(c, "saga_candidate")) && depth === "deep") {
-      L.note(`coupling_concerns[${pyStr(get(c, "id"))}]: saga_candidate at deep depth — design it in sagas[] and draw its failure path`);
-    }
-  }
-  const ranges = { light: [2, 3], standard: [4, 7], deep: [5, 9] };
-  const [lo, hi] = has(ranges, depth) ? ranges[depth] : [4, 7];
-  if (flows.length < lo) L.note(`${flows.length} flow(s) for depth ${pyStr(depth)} — expected ${lo}–${hi}; fine only if the system has fewer boundary-crossing scenarios`);
-  if (flows.length > hi) L.note(`${flows.length} flows for depth ${pyStr(depth)} — expected ${lo}–${hi}; keep the ones that cross boundaries`);
-  for (const q of list(get(cn, "open_questions", []))) {
-    if (truthy(get(q, "blocking"))) L.note(`blocking open question ${pyStr(get(q, "id"))} — mark the step 'draft', not 'done'`);
-  }
+  applyRules(L, ID_RULES, idFacts(cn, flows, list(get(cn, "messages", []))));
+  lintFlows(L, world, flows);
+  lintDeclarations(L, world, or(get(cn, "depth"), get(world.manifest, "depth")));
   return L;
 }
 
