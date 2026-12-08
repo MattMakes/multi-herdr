@@ -15,6 +15,7 @@ const rendered = async (doc, ...args) => (await renderFile(writeDiscover(doc), "
 const changed = (...changes) => rendered(mealkit(...changes));
 const lines = (text) => text.split("\n");
 const diagramCount = (text) => lines(text).filter((line) => line === "```mermaid").length;
+const reverseEvents = (doc) => { doc.events.reverse(); };
 const missing = (text, expected) => expected.filter((line) => !lines(text).includes(line));
 
 function section(text, heading) {
@@ -72,8 +73,7 @@ test("discover render exits 2 when the output cannot be written", async () => {
 });
 
 test("discover render orders events by phase and sequence, not by array order", async () => {
-  const reversed = (doc) => { doc.events.reverse(); };
-  assert.equal(await changed(reversed), FIXTURE_STORM);
+  assert.equal(await changed(reverseEvents), FIXTURE_STORM);
 });
 
 test("discover render draws 1 diagram per phase with split always", async () => {

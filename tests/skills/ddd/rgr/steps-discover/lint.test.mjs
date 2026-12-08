@@ -34,7 +34,8 @@ async function delta(doc, ...args) {
 const changed = (...changes) => delta(mealkit(...changes));
 const conflictHotspot = setIn("hotspots", "H1", { kind: "conflict" });
 const downstreamNote = (fields) => setKey("notes_for_downstream", [{ id: "N1", text: "x", for: ["decompose"], kind: "risk", ...fields }]);
-const coverNote = (text) => [conflictHotspot, downstreamNote({ text })];
+const sequenceAt = (sequence, index) => setAt("events", index, { sequence });
+const coverNote = (text) =>[conflictHotspot, downstreamNote({ text })];
 
 test("discover lint prints the notes of the mealkit board and a summary, and exits 0", async () => {
   const result = await lintFile(writeDiscover(mealkit()));
@@ -170,8 +171,7 @@ test("discover lint notes a phase with no events", async () => {
 });
 
 test("discover lint notes consecutive sequences", async () => {
-  const seqs = [1, 2, 3, 4, 5].map((sequence, i) => setAt("events", i, { sequence }));
-  assert.deepEqual(await changed(...seqs), added("note: events: sequences are consecutive - use gaps (10, 20, 30) so inserts are cheap"));
+  assert.deepEqual(await changed(...[1, 2, 3, 4, 5].map(sequenceAt)), added("note: events: sequences are consecutive - use gaps (10, 20, 30) so inserts are cheap"));
 });
 
 test("discover lint notes a command name that is not imperative", async () => {

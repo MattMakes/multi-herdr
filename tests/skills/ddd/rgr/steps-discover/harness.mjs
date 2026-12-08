@@ -14,10 +14,13 @@ function removeRoot() {
 
 after(removeRoot);
 
-export function mealkit(...changes) {
-  const doc = JSON.parse(fs.readFileSync(FIXTURE_JSON, "utf8"));
-  for (const change of changes) change(doc);
+const applyChange = (doc, change) => {
+  change(doc);
   return doc;
+};
+
+export function mealkit(...changes) {
+  return changes.reduce(applyChange, JSON.parse(fs.readFileSync(FIXTURE_JSON, "utf8")));
 }
 
 export function writeDiscover(doc) {
@@ -42,10 +45,19 @@ function extraEvent(pivotal, sequence) {
   };
 }
 
+const eventId = (event) => event.id;
+const isPivotal = (event) => event.pivotal;
+
+const offsetBy = (first) => (_, i) => first + i;
+
+function newEvents(count, first, pivotal) {
+  return Array.from({ length: count }, offsetBy(first)).map(extraEvent.bind(null, pivotal));
+}
+
 export const extraEvents = (count, first, pivotal) => (doc) => {
-  const added = Array.from({ length: count }, (_, i) => extraEvent(pivotal, first + i));
+  const added = newEvents(count, first, pivotal);
   doc.events.push(...added);
-  if (pivotal) doc.pivotal_events.push(...added.map((e) => e.id));
+  doc.pivotal_events.push(...added.filter(isPivotal).map(eventId));
 };
 
 function collector(chunks) {
