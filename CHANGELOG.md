@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- 4 bundled skills for safe refactoring: `change-impact-map`,
+  `characterization-tests`, `seams-and-dependency-breaking` and `safe-swap`.
+  The new teammate `refactor-guru` uses all 4.
+
 ## v0.7.3 - 2026-12-07
 
 - The telemetry page gets a taste pass on layout, alignment, charts and

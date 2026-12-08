@@ -42,6 +42,8 @@ A file outside `copied_files` is own text, and the gate checks it for parts that
 | Skill | Kind |
 | --- | --- |
 | [brainstorm](brainstorm/SKILL.md) | adapted |
+| [change-impact-map](change-impact-map/SKILL.md) | own text |
+| [characterization-tests](characterization-tests/SKILL.md) | own text |
 | [check](check/SKILL.md) | adapted |
 | [code-analysis](code-analysis/SKILL.md) | adapted |
 | [code-review](code-review/SKILL.md) | adapted |
@@ -57,6 +59,8 @@ A file outside `copied_files` is own text, and the gate checks it for parts that
 | [pre-flight](pre-flight/SKILL.md) | adapted |
 | [research-codebase](research-codebase/SKILL.md) | adapted |
 | [retro](retro/SKILL.md) | own text |
+| [safe-swap](safe-swap/SKILL.md) | own text |
+| [seams-and-dependency-breaking](seams-and-dependency-breaking/SKILL.md) | own text |
 | [security-review](security-review/SKILL.md) | adapted |
 | [ship-run](ship-run/SKILL.md) | own text |
 | [skill-creator](skill-creator/SKILL.md) | verbatim |
