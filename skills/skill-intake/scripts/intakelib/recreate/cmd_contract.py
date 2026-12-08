@@ -87,7 +87,7 @@ def _public_names(t: Task, package: dict) -> set[str]:
 
 
 def _leaks(t: Task, contract: dict, package: dict) -> list[str]:
-    findings = app_scan.scan_clean_text("\n".join(strings_of(contract)), t, _public_names(t, package))
+    findings = app_scan.scan_clean_text("\n".join(strings_of(contract)), t, public=_public_names(t, package))
     return [f"leakage {f.check}: {f.detail}" for f in findings if f.severity == "block"]
 
 

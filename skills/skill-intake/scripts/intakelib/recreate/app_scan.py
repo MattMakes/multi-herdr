@@ -22,11 +22,16 @@ from . import authority, state
 
 MAX_ARTIFACT_BYTES = 1_000_000
 MAX_DEPTH = 64
-MAX_PATH_PARTS = 32
 MAX_PATH_WORDS = 8
+DECODE_ROUNDS = 3
+DECODE_BUDGET = 4 * MAX_ARTIFACT_BYTES
+PUBLIC_NAMES = "public-names.json"
+MAX_PUBLIC_NAMES = 500
+MAX_PUBLIC_NAME = 200
+PATH_PUNCTUATION = ".@+/-"
+EDGE_CHARS = "'\"()[]{}<>,;:!?."
 MAX_NAMED_GAPS = 20
 MIN_NAME = 4
-UNQUOTE_ROUNDS = 3
 READ_CHUNK = 65536
 PROSE_RULES = tuple(STRUCTURAL)
 DATA_RULES = ("code-fence", "diff", "decompiler")
@@ -38,7 +43,6 @@ SCANS = "scans"
 OPEN_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0)
 BASE64_RE = re.compile(r"[A-Za-z0-9+/_-]{24,}={0,2}")
 SLASHES_RE = re.compile(r"/(?:\.?/)+")
-PATH_RUN_RE = re.compile(r"[\w.@+/-]+(?:[ \t]+[\w.@+/-]+)*")
 BLANKS_RE = re.compile(r"\s+")
 REDACTED_RE = re.compile(r"(?:(?:bearer|basic)[ \t]+)?\[REDACTED:(?:" + "|".join(REDACTION_KINDS) + r")\]", re.I)
 SURROGATE_RE = re.compile("[\ud800-\udfff]")
@@ -77,12 +81,13 @@ class SourcePaths:
     top: frozenset[str]
     depth: int
     words: int
+    runs: re.Pattern
 
 
 @dataclass(frozen=True)
 class Wall:
     paths: tuple[str, ...]
-    names: tuple[str, ...]
+    names: re.Pattern | None
     source: SourcePaths
     inventory: bool
     coverage: str | None
@@ -121,6 +126,36 @@ def _source_names(inventory: dict) -> set[str]:
     return {n.lower() for n in names if len(n) >= MIN_NAME}
 
 
+def code_shaped(name: str) -> bool:
+    return index.is_distinctive(name) or "-" in name.strip("-")
+
+
+def _inventory_paths(inventory: dict) -> list[str]:
+    files = (f.get("path") for f in _field(inventory, "files", list) if isinstance(f, dict))
+    return [p for p in files if isinstance(p, str)]
+
+
+def _folder_names(inventory: dict) -> set[str]:
+    folders = (part for p in _inventory_paths(inventory) for part in PurePosixPath(p).parts[:-1])
+    return {part for part in folders if code_shaped(part)}
+
+
+def _capability_id(item) -> str:
+    cid = item.get("capability_id") if isinstance(item, dict) else None
+    return cid if isinstance(cid, str) and code_shaped(cid) else ""
+
+
+def _capability_names(listing: dict) -> set[str]:
+    return set(map(_capability_id, _field(listing, "capabilities", list))) - {""}
+
+
+def _names_pattern(names: set[str]) -> re.Pattern | None:
+    found = sorted({n.lower() for n in names if len(n) >= MIN_NAME}, key=lambda n: (-len(n), n))
+    if not found:
+        return None
+    return re.compile(r"(?<![a-z0-9])(?:" + "|".join(map(re.escape, found)) + r")(?![a-z0-9])")
+
+
 def _local_input(inventory: dict) -> list[str]:
     raw = _field(_field(inventory, "source", dict), "input", str).rstrip("/")
     return [raw] if raw.startswith("/") else []
@@ -156,9 +191,22 @@ def path_key(raw: str) -> str:
 
 
 def _listed_paths(inventory: dict, fp: dict) -> set[str]:
-    files = [f.get("path") for f in _field(inventory, "files", list) if isinstance(f, dict)]
-    keys = (path_key(p) for p in [*files, *_field(fp, "paths", list)] if isinstance(p, str))
+    keys = (path_key(p) for p in [*_inventory_paths(inventory), *_field(fp, "paths", list)] if isinstance(p, str))
     return {k for k in keys if k}
+
+
+def _extra_char(ch: str) -> bool:
+    return not (ch.isalnum() or ch == "_" or ch.isspace() or ch in PATH_PUNCTUATION)
+
+
+def _run_pattern(keys: set[str]) -> re.Pattern:
+    extra = "".join(sorted({ch for key in keys for ch in key if _extra_char(ch)}))
+    word = r"[\w" + re.escape(PATH_PUNCTUATION + extra) + "]"
+    return re.compile(rf"{word}+(?:[ \t]+{word}+)*")
+
+
+def _top_name(key: str) -> bool:
+    return "/" not in key and ("." in key or code_shaped(key))
 
 
 def source_paths(inventory: dict, fp: dict) -> SourcePaths:
@@ -166,7 +214,7 @@ def source_paths(inventory: dict, fp: dict) -> SourcePaths:
     nested = frozenset(k for k in keys if "/" in k)
     depth = max((k.count("/") + 1 for k in nested), default=0)
     words = min(MAX_PATH_WORDS, 1 + max((k.count(" ") for k in keys), default=0))
-    return SourcePaths(nested, frozenset(k for k in keys if "/" not in k and "." in k), depth, words)
+    return SourcePaths(nested, frozenset(filter(_top_name, keys)), depth, words, _run_pattern(keys))
 
 
 def _inventory_ok(inventory: dict) -> bool:
@@ -194,7 +242,8 @@ def coverage_problem(fp: dict) -> str | None:
 def load_wall(task: Task) -> Wall:
     inventory = _trusted_or_empty(task, "inventory.json")
     fp = _trusted_or_empty(task, "fingerprints.json")
-    names = tuple(sorted(_source_names(inventory)))
+    listing = _trusted_or_empty(task, "capabilities.json")
+    names = _names_pattern(_source_names(inventory) | _folder_names(inventory) | _capability_names(listing))
     return Wall(_forbidden_paths(task, inventory), names, source_paths(inventory, fp), _inventory_ok(inventory),
                 coverage_problem(fp), *_fingerprints(fp))
 
@@ -214,16 +263,6 @@ def _base64_text(blob: str) -> str | None:
     return text if text and all(ch.isprintable() or ch.isspace() for ch in text) else None
 
 
-def _unquoted_forms(text: str) -> list[str]:
-    forms = [text]
-    for _ in range(UNQUOTE_ROUNDS):
-        plain = unquote(forms[-1])
-        if plain == forms[-1]:
-            break
-        forms.append(plain)
-    return forms[1:]
-
-
 def _base64_forms(text: str) -> list[str]:
     blobs, budget = [], MAX_ARTIFACT_BYTES
     for m in BASE64_RE.finditer(text):
@@ -234,11 +273,28 @@ def _base64_forms(text: str) -> list[str]:
     return [normal(t) for t in map(_base64_text, blobs) if t is not None]
 
 
-def decoded_forms(text: str) -> list[str]:
-    forms = _unquoted_forms(text) if "%" in text else []
-    if "&" in text:
-        forms.append(html.unescape(text))
+def _decoded_once(text: str) -> list[str]:
+    forms = [unquote(text)] if "%" in text else []
+    forms += [html.unescape(text)] if "&" in text else []
     return forms + _base64_forms(text)
+
+
+def _next_forms(frontier: list[str], seen: set[str], budget: int) -> tuple[list[str], int]:
+    found = []
+    for form in (new for text in frontier for new in _decoded_once(text)):
+        if form not in seen and len(form) <= budget:
+            seen.add(form)
+            found.append(form)
+            budget -= len(form)
+    return found, budget
+
+
+def decoded_forms(text: str) -> list[str]:
+    seen, frontier, budget, forms = {text}, [text], DECODE_BUDGET, []
+    for _ in range(DECODE_ROUNDS):
+        frontier, budget = _next_forms(frontier, seen, budget)
+        forms += frontier
+    return forms
 
 
 def _allowed(names: set[str]) -> frozenset[str]:
@@ -255,7 +311,7 @@ def public_names(spec) -> set[str]:
 
 
 def _sub_paths(token: str, depth: int):
-    parts = token.strip("/").split("/")[:MAX_PATH_PARTS]
+    parts = token.strip("/").split("/")
     for start in range(len(parts)):
         for end in range(start + 2, min(len(parts), start + depth) + 1):
             yield "/".join(parts[start:end])
@@ -265,7 +321,9 @@ def _windows(run: str, words: int):
     parts = BLANKS_RE.split(run)
     for start in range(len(parts)):
         for end in range(start + 1, min(len(parts), start + words) + 1):
-            yield " ".join(parts[start:end]).rstrip(".")
+            window = " ".join(parts[start:end])
+            yield window.rstrip(".")
+            yield window.strip(EDGE_CHARS)
 
 
 def _path_hit(window: str, source: SourcePaths) -> bool:
@@ -312,9 +370,12 @@ def _nodes(node):
 
 
 class Scan:
-    def __init__(self, wall: Wall, allowed: frozenset[str]) -> None:
+    def __init__(self, wall: Wall, allowed: frozenset[str], public: frozenset[str] = frozenset(),
+                 waiting: frozenset[str] = frozenset()) -> None:
         self.wall = wall
         self.allowed = allowed
+        self.public = public
+        self.waiting = waiting
         self.found: dict[str, Finding] = {}
 
     def add(self, check: str, detail: str) -> None:
@@ -322,7 +383,7 @@ class Scan:
 
     def _rel_path_hit(self, lowered: str) -> bool:
         source = self.wall.source
-        windows = (w for run in PATH_RUN_RE.findall(lowered) for w in _windows(run, source.words))
+        windows = (w for run in source.runs.findall(lowered) for w in _windows(run, source.words))
         return any(_path_hit(w, source) for w in windows)
 
     def paths(self, text: str) -> None:
@@ -333,9 +394,8 @@ class Scan:
             self.add("source-path", "contains a relative path of a source file")
 
     def names(self, text: str) -> None:
-        lowered = text.lower()
-        if any(re.search(rf"(?<![A-Za-z0-9]){re.escape(n)}(?![A-Za-z0-9])", lowered) for n in self.wall.names):
-            self.add("source-name", "mentions a name or revision id of the source")
+        if self.wall.names is not None and self.wall.names.search(text.lower()):
+            self.add("source-name", "mentions a name, revision id, capability id or folder name of the source")
 
     def secrets(self, text: str, data: bool) -> None:
         if any(rx.search(text) for rx in SECRET_RES):
@@ -347,9 +407,16 @@ class Scan:
     def identifiers(self, text: str) -> None:
         known = self.wall.identifiers or frozenset()
         words = {w for w in index.IDENT_RE.findall(text) if w.casefold() in known}
-        leaked = sorted(w for w in words if w.casefold() not in self.allowed)
+        leaked = sorted(w for w in words if w.casefold() not in self.allowed and w not in self.public)
         if leaked:
-            self.add("identifiers", f"{len(leaked)} source identifier(s): {', '.join(leaked[:8])}")
+            self.add("identifiers", f"{len(leaked)} source identifier(s): {', '.join(leaked[:8])}{self.hint(leaked)}")
+
+    def hint(self, leaked: list[str]) -> str:
+        waiting = [w for w in leaked if w in self.waiting]
+        if not waiting:
+            return ""
+        return (f"; O/{PUBLIC_NAMES} does not list the public_contract name(s) {', '.join(waiting[:8])}; "
+                "the operator adds each exact name to its public_names list")
 
     def verbatim(self, text: str) -> None:
         shared = index.shingles(text) & (self.wall.shingles or frozenset())
@@ -395,8 +462,50 @@ class Scan:
         return list(self.found.values())
 
 
-def scan_clean_text(text: str, task: Task, allowed=frozenset()) -> list[Finding]:
-    scan = Scan(load_wall(task), _allowed(set(allowed)))
+def _public_name(value) -> bool:
+    return isinstance(value, str) and 1 <= len(value) <= MAX_PUBLIC_NAME
+
+
+def _names_problem(doc: dict) -> str | None:
+    names = doc.get("public_names")
+    if set(doc) != {"public_names"} or not isinstance(names, list):
+        return "it must be a JSON object with 1 key, public_names, that holds a list"
+    if len(names) > MAX_PUBLIC_NAMES:
+        return f"it lists more than {MAX_PUBLIC_NAMES} names"
+    if not all(map(_public_name, names)):
+        return f"each name must be a string of 1 to {MAX_PUBLIC_NAME} characters"
+    return "it lists a name 2 times" if len(set(names)) != len(names) else None
+
+
+def _approval_doc(task: Task) -> dict | None:
+    path = state.operator_root(task) / PUBLIC_NAMES
+    return authority.trusted(task, path).doc if os.path.lexists(path) else None
+
+
+def approved_public_names(task: Task) -> tuple[frozenset[str], str | None]:
+    try:
+        doc = _approval_doc(task)
+    except TaskError as e:
+        return frozenset(), f"O/{PUBLIC_NAMES} is damaged ({e})"
+    if doc is None:
+        return frozenset(), None
+    problem = _names_problem(doc)
+    if problem:
+        return frozenset(), f"O/{PUBLIC_NAMES} is damaged: {problem}"
+    return frozenset(doc["public_names"]), None
+
+
+def _scan_for(task: Task, declared: set[str], allowed=frozenset()) -> Scan:
+    approved, problem = approved_public_names(task)
+    scan = Scan(load_wall(task), _allowed(set(allowed)), frozenset(declared & approved),
+                frozenset(declared - approved))
+    if problem:
+        scan.add("public-names", problem)
+    return scan
+
+
+def scan_clean_text(text: str, task: Task, allowed=frozenset(), public=frozenset()) -> list[Finding]:
+    scan = _scan_for(task, set(public), allowed)
     scan.text(text, PROSE_RULES, False)
     return scan.findings()
 
@@ -428,7 +537,7 @@ def split_spec(spec: dict) -> tuple[list[str], list[object]]:
 
 
 def scan_spec(spec: dict, task: Task) -> list[Finding]:
-    scan = Scan(load_wall(task), _allowed(public_names(spec)))
+    scan = _scan_for(task, public_names(spec))
     prose, data = split_spec(spec)
     scan.text("\n".join(prose), PROSE_RULES, False)
     for node in data:

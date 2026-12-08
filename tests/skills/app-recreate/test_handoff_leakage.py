@@ -51,7 +51,11 @@ DECISION = {"proceed": True, "target_language": "python", "destination_path": "/
 WEB_PATH = "webpack/src/hiddenModule.ts"
 UNICODE_PATH = "src/K" + chr(0xE4) + "sse/z" + chr(0xE4) + "hlung.js"
 SOURCE_PATHS = ("src/cart/totals.js", "assets/brand/logo-mark.png", "rules.py", "ui/Cart View.py",
-                UNICODE_PATH)
+                UNICODE_PATH, "src/O'Brien.js", "deploy_widgets", "Makefile", "widget_core/sum.py")
+DEEP_PREFIX = "a/" * 40
+PERCENT_ENTITY = "%26%2396%3B" * 3
+PERCENT_IDENTIFIER = "".join(f"%{b:02X}" for b in LEAKED_ID.encode())
+ENCODED_PERCENT_LEAK = base64.b64encode(f"the helper is {PERCENT_IDENTIFIER} in the code".encode()).decode()
 INVENTORY = {
     "task_id": TASK_ID,
     "source": {"kind": "git", "input": SOURCE_URL + ".git", "url": SOURCE_URL, "ref": None, "commit": COMMIT,
@@ -93,7 +97,7 @@ SPEC_TEMPLATE = {
                                 "controls": [{"control_id": "refresh", "kind": "button", "label": "Refresh",
                                               "behavior": "The total is computed again."}]}]},
     "test_seams": [{"seam_id": "total-cli", "kind": "cli", "description": "A command prints the total as JSON."}],
-    "unknowns": ["The rounding of half cents was not observed."],
+    "unknowns": ["The rounding of half cents was not observed.", "The Makefile of the tool was not observed."],
     "asset_refs": [{"slot_id": SLOT_CLEAN, "use": "The logo at the top of the total view."}],
     "public_contract": [{"kind": "http-route", "name": "/api/orders/total",
                          "description": "The route returns the total of 1 order."}],
@@ -140,6 +144,15 @@ PROSE_LEAKS = [
     ("unicode-path", f"the count is in {UNICODE_PATH} today", "source-path"),
     ("web-source-map-path", f"the bundle maps to {WEB_PATH} in the browser", "source-path"),
     ("html-entity-fence", "the tool prints &#96;&#96;&#96;x&#96;&#96;&#96; to the screen", "code-fence"),
+    ("apostrophe-path", "the parser is in src/O'Brien.js today", "source-path"),
+    ("quoted-apostrophe-path", "the parser is in 'src/O'Brien.js' today", "source-path"),
+    ("quoted-path", "the logic is in 'src/cart/totals.js', as before", "source-path"),
+    ("extensionless-top-name", "run deploy_widgets first", "source-path"),
+    ("deep-path", f"the file is {DEEP_PREFIX}src/cart/totals.js", "source-path"),
+    ("percent-encoded-entity-fence", f"the tool prints {PERCENT_ENTITY}x{PERCENT_ENTITY} to the screen", "code-fence"),
+    ("base64-of-percent-identifier", f"the blob {ENCODED_PERCENT_LEAK} is sent", "identifiers"),
+    ("capability-id", "the cart-totals part sums the lines", "source-name"),
+    ("source-folder-name", "the widget_core part sums the lines", "source-name"),
 ]
 PAYLOAD_LEAKS = [
     ("identifier-key", DATA, {LEAKED_ID: 1}, "identifiers"),
@@ -243,7 +256,7 @@ GOOD_OPERANDS = [("length-zero", "length", 0), ("gte-float", "gte", -2.5), ("lte
 HOSTILE_PROSE = "\n" * 150_000 + " \t\r\n" * 20_000 + "1:\n" * 20_000
 HOSTILE_DATA = {"a": "a" * 60_000 + "://", "b": "bearer " + "b" * 60_000, "c": "c" * 60_000,
                 "d": "cookie:\n" * 10_000, "e": "x/" * 30_000}
-HOSTILE_BLOCKS = {"numbered-listing"}
+HOSTILE_BLOCKS = {"numbered-listing", "schema"}
 
 
 def make_spec(unit: str, wave: int = 0, depends_on: tuple[str, ...] | None = None) -> dict:
@@ -439,6 +452,11 @@ class HandoffCase(RecreateTestCase):
     def package(self) -> dict:
         return json.loads((self.k / "handoff" / "package.json").read_text())
 
+    def approve_names(self, doc) -> None:
+        path = state.operator_root(self.task()) / "public-names.json"
+        state.private_root(path.parent)
+        path.write_bytes(doc if isinstance(doc, bytes) else json.dumps(doc).encode())
+
 
 class HandoffLeakageTest(HandoffCase):
     def test_valid_spec_with_typed_payloads_scans_clean(self) -> None:
@@ -494,13 +512,60 @@ class HandoffLeakageTest(HandoffCase):
             with self.subTest(label):
                 self.assert_leak(path, value, check)
 
-    def test_public_contract_name_may_appear_in_payload_and_prose(self) -> None:
+    def public_name_spec(self) -> dict:
         spec = make_spec(CART)
         spec["public_contract"].append({"kind": "library-api", "name": LEAKED_ID,
                                         "description": "The name must match for callers."})
         spec["example_payloads"][0]["data"]["call"] = LEAKED_ID
         set_at(spec, THEN, f"the {LEAKED_ID} entry point returns the sum")
-        self.handoff_ok(spec)
+        return spec
+
+    def test_an_operator_approved_public_name_may_appear_in_payload_and_prose(self) -> None:
+        self.approve_names({"public_names": [LEAKED_ID]})
+        self.handoff_ok(self.public_name_spec())
+
+    def test_a_declared_public_name_without_approval_is_blocked(self) -> None:
+        r = self.cli("scan", self.draft(self.public_name_spec()))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        details = [f["detail"] for res in json.loads(r.stdout)["results"] for f in res["findings"]]
+        self.assertTrue(any("O/public-names.json" in d and LEAKED_ID in d for d in details), details)
+
+    def test_approval_is_for_the_exact_whole_name(self) -> None:
+        for label, approved in (("other-case", LEAKED_ID.upper()), ("longer-name", f"{LEAKED_ID}(order)")):
+            with self.subTest(label):
+                self.approve_names({"public_names": [approved]})
+                self.assert_scan_blocks(self.draft(self.public_name_spec()), "identifiers")
+
+    def test_a_damaged_public_names_file_is_a_refusal(self) -> None:
+        damaged = {"not-json": b"{", "repeated-name": {"public_names": ["a", "a"]},
+                   "too-many": {"public_names": [f"n{i}" for i in range(501)]},
+                   "too-long": {"public_names": ["n" * 201]}, "empty-name": {"public_names": [""]},
+                   "not-a-list": {"public_names": "a"}, "other-key": {"public_names": [], "names": []},
+                   "not-an-object": [LEAKED_ID]}
+        for label, doc in damaged.items():
+            with self.subTest(label):
+                self.approve_names(doc)
+                r = self.cli("scan", self.draft(make_spec(CART)))
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn("public-names", blocked_checks(r.stdout))
+
+    def test_a_linked_public_names_file_is_a_refusal(self) -> None:
+        real = write(self.tmp / "names.json", {"public_names": [LEAKED_ID]})
+        path = state.operator_root(self.task()) / "public-names.json"
+        path.symlink_to(real)
+        self.assert_scan_blocks(self.draft(self.public_name_spec()), "public-names")
+
+    def test_contract_exempts_only_an_approved_public_name(self) -> None:
+        self.approve_names({"public_names": [LEAKED_ID]})
+        self.handoff_ok(self.public_name_spec())
+        contract = make_contract([CART])
+        contract["shared_types"][0]["description"] = f"The value that {LEAKED_ID} returns."
+        write(self.k / "contract.json", contract)
+        self.assertEqual(self.cli("contract").returncode, 0)
+        self.approve_names({"public_names": []})
+        r = self.cli("contract")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("leakage identifiers", r.stderr)
 
     def assert_gate_refused(self) -> None:
         r = self.cli("handoff", self.draft(make_spec(CART)))
@@ -737,6 +802,7 @@ class HandoffLeakageTest(HandoffCase):
     def test_public_contract_names_do_not_exempt_parts_or_provenance(self) -> None:
         for label, name, text, check in PUBLIC_NAME_ABUSE:
             with self.subTest(label):
+                self.approve_names({"public_names": [name]})
                 spec = make_spec(CART)
                 spec["public_contract"].append({"kind": "other", "name": name, "description": "A public name."})
                 set_at(spec, THEN, text)
