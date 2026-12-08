@@ -1,0 +1,227 @@
+schema_version: 1
+skill: godot-component-system
+source_digest: "sha256:3e9c2d9a3976f0370631b544ca9f880dcf9cff9916cade7ededc6504b809712f"
+kind: reference
+intent: >-
+  Reference for building reusable Godot 4.3+ node components: design rules,
+  hitbox, hurtbox and health components, signal communication, wiring by
+  export, onready or get_node, and runtime lookup. Deep branches in
+  references/orchestrator-components.md cover the root that only wires,
+  input, move and facing components, status effects as child nodes, a
+  component registry, slot validation in release builds and a headless
+  isolation test. Deep branches in references/ui-tool-composition.md cover
+  the same split for Control screens, tool windows and editor docks.
+triggers:
+  - phrase: "reusable node components with composition"
+    when: "the task builds a behavior as a small node that attaches to any entity"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "component communication and interface design"
+    when: "components must talk to each other without direct sibling access"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "hitbox, hurtbox and health components"
+    when: "the task builds damage detection and health tracking as components"
+    depth: 1
+    source: {file: SKILL.md, section: 4. HitboxComponent}
+  - phrase: "empty export slot or null component reference at runtime"
+    when: "an exported component reference is null because a scene was built in code or by hand"
+    depth: 1
+    source: {file: SKILL.md, section: 7. Wiring Components}
+  - phrase: "find a component on an entity by type"
+    when: "code needs the first component of a type without hardcoded node names"
+    depth: 1
+    source: {file: SKILL.md, section: 8. Finding Components at Runtime}
+  - phrase: "orchestrator root script that only wires"
+    when: "an entity root script holds game rules that another entity should reuse"
+    depth: 2
+    source: {file: references/orchestrator-components.md, section: The root script only wires}
+  - phrase: "input, movement and facing components"
+    when: "the task splits player or enemy control into device, velocity and sprite parts"
+    depth: 2
+    source: {file: references/orchestrator-components.md, section: "Input, movement and visuals as components"}
+  - phrase: "burn, slow or shield as a status effect node"
+    when: "a timed effect must own its timer and remove itself"
+    depth: 2
+    source: {file: references/orchestrator-components.md, section: Status effects as child nodes}
+  - phrase: "component registry in the root"
+    when: "a root with many components needs one lookup by type name"
+    depth: 2
+    source: {file: references/orchestrator-components.md, section: A component registry in the root}
+  - phrase: "assert skipped in release build for component slots"
+    when: "an empty typed export slot must not crash a shipped game"
+    depth: 2
+    source: {file: references/orchestrator-components.md, section: Validate the wiring in every build}
+  - phrase: "headless isolation test for a component"
+    when: "a component must be proven to work on a bare node outside its entity"
+    depth: 2
+    source: {file: references/orchestrator-components.md, section: Isolation test}
+  - phrase: "settings screen, form or dashboard as components"
+    when: "a Control screen mixes validation, feedback and focus in one script"
+    depth: 2
+    source: {file: references/ui-tool-composition.md, section: "Logic emits, the view reacts"}
+  - phrase: "who owns focus in a UI screen"
+    when: "components fight over grab_focus or gamepad navigation"
+    depth: 2
+    source: {file: references/ui-tool-composition.md, section: Focus belongs to the root}
+  - phrase: "saveable group for component state"
+    when: "components hold state that a save system must collect without file I/O in the component"
+    depth: 2
+    source: {file: references/ui-tool-composition.md, section: Saveable state through a group}
+  - phrase: "EditorPlugin dock logic that runs headless"
+    when: "an editor dock needs logic free of EditorInterface calls"
+    depth: 2
+    source: {file: references/ui-tool-composition.md, section: Editor plugin docks}
+skill_links:
+  - type: composes_with
+    target: godot-scene-organization
+    reason: "scene tree composition decides where the components sit as child scenes."
+  - type: composes_with
+    target: godot-event-bus
+    reason: "the event bus decouples components that must signal across entities."
+  - type: composes_with
+    target: godot-resource-pattern
+    reason: "Resource files give data-driven configuration for components."
+  - type: composes_with
+    target: godot-physics-system
+    when: ["the hitbox or hurtbox needs Area2D or Area3D overlap and collision shapes"]
+    reason: "godot-physics-system owns overlap detection and collision shapes."
+  - type: composes_with
+    target: godot-ability-system
+    reason: "godot-ability-system builds an AbilityComponent on this pattern."
+  - type: composes_with
+    target: godot-combat-system
+    when: ["hits need damage types, resistances, critical hits or turn-based combat"]
+    reason: "godot-combat-system covers typed hits on this hurtbox."
+  - type: composes_with
+    target: godot-save-load
+    when: ["a saveable group component needs a file format and a write"]
+    reason: "godot-save-load covers the file format and the write."
+  - type: composes_with
+    target: godot-ui
+    when: ["the components belong to a Control screen or editor dock"]
+    reason: "godot-ui covers the Control nodes that the UI composition rules wrap."
+  - type: similar_to
+    target: godot-state-machine
+    reason: "StateMachineComponent in section 3 is a component form of the state machine skill."
+topics:
+  - id: why-components
+    title: "Why components"
+    triggers: ["inheritance vs composition", "reuse across entities", "mix and match behaviors"]
+    summary: "Small single-job scenes attach to any entity, so a HealthComponent works on a player, enemy or crate without a base class chain."
+    source: {file: SKILL.md, section: 1. Why Components}
+  - id: design-rules
+    title: "Component design rules"
+    triggers: ["one responsibility per component", "signals not sibling access", "export configuration"]
+    summary: "One job per component, signals instead of get_parent sibling calls, stateless where possible and all tuning values as @export."
+    source: {file: SKILL.md, section: 2. Component Design Rules}
+  - id: common-components
+    title: "Common components"
+    triggers: ["HealthComponent", "InteractableComponent", "StateMachineComponent"]
+    summary: "Table of 5 components with purpose and key signals: health, hitbox, hurtbox, interactable and state machine."
+    source: {file: SKILL.md, section: 3. Common Components}
+  - id: hitbox
+    title: "HitboxComponent"
+    triggers: ["area_entered hit", "damage cooldown", "HitboxComponent C#"]
+    summary: "Area2D that emits hit and calls receive_hit on a HurtboxComponent, with an optional cooldown timer; GDScript and C# versions."
+    source: {file: SKILL.md, section: 4. HitboxComponent}
+  - id: hurtbox
+    title: "HurtboxComponent"
+    triggers: ["receive_hit", "invincibility frames", "health_component export"]
+    summary: "Area2D that emits hurt, calls take_damage on its exported HealthComponent and ignores hits during invincibility frames."
+    source: {file: SKILL.md, section: 5. HurtboxComponent}
+  - id: communication
+    title: "Component communication"
+    triggers: ["signal flow diagram", "hit to hurt to health_changed"]
+    summary: "A 4-step flow: hitbox detects, hurtbox receives and emits hurt, health updates and emits health_changed or died; UI listens to those signals."
+    source: {file: SKILL.md, section: 6. Component Communication}
+  - id: wiring
+    title: "Wiring components"
+    triggers: ["@export node reference null", "@onready child", "get_node_or_null", "GetNodeOrNull"]
+    summary: "Prefer @export for nodes elsewhere in the tree, @onready for fixed children and get_node_or_null for optional ones; wire in _ready() when scenes are built in code."
+    source: {file: SKILL.md, section: 7. Wiring Components}
+  - id: runtime-lookup
+    title: "Finding components at runtime"
+    triggers: ["ComponentUtils.get_component", "GetComponent<T>"]
+    summary: "A static utility returns the first child of a given type or null, so code needs no hardcoded node names."
+    source: {file: SKILL.md, section: 8. Finding Components at Runtime}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["component review", "component done"]
+    summary: "5 checks: own scene per component, signals only, no sibling access, @export tuning values and an isolated test scene."
+    source: {file: SKILL.md, section: 9. Implementation Checklist}
+  - id: orchestrator-root
+    title: "Orchestrator root"
+    triggers: ["root only wires", "root to component method call", "component to root signal"]
+    summary: "The entity root holds typed component references and connects signals, with no game rules; components never call each other directly."
+    source: {file: references/orchestrator-components.md, section: The root script only wires}
+  - id: input-move-facing
+    title: "Input, movement and facing components"
+    triggers: ["InputComponent poll", "MoveComponent step", "FacingComponent flip_h"]
+    summary: "Three single-job nodes the root calls once per physics frame; an enemy swaps InputComponent for an AI component."
+    source: {file: references/orchestrator-components.md, section: "Input, movement and visuals as components"}
+  - id: status-effects
+    title: "Status effects as child nodes"
+    triggers: ["StatusEffect", "StatusHolder", "timed effect queue_free"]
+    summary: "Each effect node owns its timer, ticks, emits ended and frees itself; StatusHolder replaces an effect of the same type."
+    source: {file: references/orchestrator-components.md, section: Status effects as child nodes}
+  - id: registry
+    title: "Component registry"
+    triggers: ["_by_type dictionary", "get_global_name"]
+    summary: "The root indexes children by script global name once in _ready(); the registry is private to the root."
+    source: {file: references/orchestrator-components.md, section: A component registry in the root}
+  - id: validate-slots
+    title: "Validate wiring in every build"
+    triggers: ["empty typed export slot", "push_error set_physics_process false"]
+    summary: "assert() runs only in debug builds, so check slots in _ready(), call push_error and disable processing when a slot is empty."
+    source: {file: references/orchestrator-components.md, section: Validate the wiring in every build}
+  - id: isolation-test
+    title: "Isolation test"
+    triggers: ["extends SceneTree _initialize", "await process_frame physics_frame"]
+    summary: "A headless SceneTree script adds the component to a bare body, awaits a process frame and a physics frame, then calls its public method."
+    source: {file: references/orchestrator-components.md, section: Isolation test}
+  - id: ui-split
+    title: "UI logic and view split"
+    triggers: ["NameValidator", "ShakeFeedback", "logic emits view reacts"]
+    summary: "The Control root wires; logic components validate and emit signals without touching a Control; view components play feedback."
+    source: {file: references/ui-tool-composition.md, section: "Logic emits, the view reacts"}
+  - id: ui-focus
+    title: "Focus owned by the root"
+    triggers: ["grab_focus", "release_focus", "gamepad navigation"]
+    summary: "Only the root moves focus because it knows the layout; a component that moves focus fights keyboard and gamepad navigation."
+    source: {file: references/ui-tool-composition.md, section: Focus belongs to the root}
+  - id: saveable-group
+    title: "Saveable state through a group"
+    triggers: ["SaveableSettings", "get_save_data", "load_save_data", "SaveCollector"]
+    summary: "A component joins the saveable group and offers get_save_data and load_save_data; a collector reads the group and no component does file I/O."
+    source: {file: references/ui-tool-composition.md, section: Saveable state through a group}
+  - id: editor-docks
+    title: "Editor plugin docks"
+    triggers: ["EditorPlugin dock", "EditorInterface", "plugin reload"]
+    summary: "Keep logic components free of EditorInterface calls so they run headless, and re-fetch editor nodes in the plugin _enter_tree()."
+    source: {file: references/ui-tool-composition.md, section: Editor plugin docks}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "Section 2 rule 2 forbids direct sibling access, but HurtboxComponent calls health_component.take_damage() on a wired sibling, and orchestrator-components.md says components never call each other directly. The root-only wiring rule in the reference does not match the SKILL.md example."
+    target: hurtbox
+  - code: other
+    severity: low
+    detail: "The heading '@export NodePath' in section 7 shows a typed node @export, not a NodePath export."
+    target: wiring
+  - code: other
+    severity: low
+    detail: "The implementation checklist has no item for the fleet additions: orchestrator root, slot validation or a headless isolation test."
+    target: implementation-checklist
+  - code: other
+    severity: low
+    detail: "SKILL.md targets Godot 4.3+, while the references were checked on Godot 4.7.2 and use typed Dictionary[StringName, Node], which needs 4.4 or later."
+    target: registry
+  - code: other
+    severity: low
+    detail: "The references give GDScript only; the SKILL.md sections 4, 5, 7 and 8 give C# parity but orchestrator-components.md and ui-tool-composition.md do not."
+    target: references/orchestrator-components.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names the fleet additions but not the editor plugin dock rules or the saveable group retention of state; section 3 lists InteractableComponent without a code example."
+    target: references/ui-tool-composition.md
