@@ -520,6 +520,29 @@
       "verbatim": false
     },
     {
+      "name": "ddd-decompose",
+      "copied_files": [
+        "SKILL.md",
+        "references/boundary-heuristics.md",
+        "references/context-map-patterns.md",
+        "references/independent-service-heuristics.md",
+        "references/subdomains-template.md"
+      ],
+      "verbatim": false,
+      "budget_exempt": "adapted upstream skill from MattMakes/skill-marketplace (SKILL.md exceeds 12 KiB)"
+    },
+    {
+      "name": "ddd-discover",
+      "copied_files": [
+        "SKILL.md",
+        "references/event-storm-template.md",
+        "references/glossary-guide.md",
+        "references/method-guide.md"
+      ],
+      "verbatim": false,
+      "budget_exempt": "adapted upstream skill from MattMakes/skill-marketplace (SKILL.md exceeds 12 KiB)"
+    },
+    {
       "name": "ddd-orchestrate",
       "copied_files": [
         "references/artifact-contract.md",
@@ -606,6 +629,27 @@
       ],
       "verbatim": false,
       "budget_exempt": "bundles adapted upstream ddd CLI runtime, schemas and vendored elkjs"
+    },
+    {
+      "name": "ddd-strategize",
+      "copied_files": [
+        "SKILL.md",
+        "references/classification-guide.md",
+        "references/core-domain-chart-template.md",
+        "references/implementation-patterns.md"
+      ],
+      "verbatim": false,
+      "budget_exempt": "adapted upstream skill from MattMakes/skill-marketplace (SKILL.md exceeds 12 KiB)"
+    },
+    {
+      "name": "ddd-understand",
+      "copied_files": [
+        "SKILL.md",
+        "references/method-guide.md",
+        "references/understand-template.md"
+      ],
+      "verbatim": false,
+      "budget_exempt": "adapted upstream skill from MattMakes/skill-marketplace (SKILL.md exceeds 12 KiB)"
     },
     {
       "name": "debug",
