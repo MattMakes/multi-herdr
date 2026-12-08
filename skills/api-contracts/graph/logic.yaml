@@ -1,0 +1,167 @@
+schema_version: 1
+skill: api-contracts
+source_digest: "sha256:3b7d89fffe79b24ac12f09433588cdb695dc2bf21b19b1e20b1d0464864a0f09"
+kind: workflow
+intent: >-
+  Define and test service boundary contracts using existing repository conventions.
+  Cover duplicate message delivery, crash recovery, read-after-write visibility,
+  bounded retries, and migration of published contracts.
+triggers:
+  - phrase: "build or change a service boundary"
+    when: "an endpoint, RPC, queue consumer, webhook, CLI or library boundary is added or changed"
+    depth: 0
+    source: {file: SKILL.md, section: API contracts}
+  - phrase: "duplicate charge or silent drop"
+    when: "a bug exposes a missing boundary contract"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "same idempotency key with a different body"
+    when: "a retried side effect uses an idempotency key"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "at-least-once message delivery"
+    when: "a message consumer may receive duplicates"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "read after write through a replica or cache"
+    when: "a write may not immediately appear in reads"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "process crashes between multiple stores"
+    when: "an operation touches multiple stores or services"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "poison message or dead-letter path"
+    when: "a queue consumer cannot process a message"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "migrate callers of a breaking API change"
+    when: "a published contract must change incompatibly"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+skill_links:
+  - type: composes_with
+    target: tdd
+    class: gating
+    when: ["contract tests are written"]
+    reason: "The workflow explicitly uses tdd for the red and green loop."
+  - type: composes_with
+    target: test-oracle-audit
+    class: informational
+    when: ["contract tests need an oracle review"]
+    reason: "The audit checks whether tests detect the boundary behavior they claim to cover."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Find the existing boundary conventions."
+    entry_conditions: ["a boundary is added or changed"]
+    exit_conditions: ["a neighboring implementation is identified"]
+    steps:
+      - id: inspect-conventions
+        when: "boundary design starts"
+        do: "Read two or three neighboring handlers and note errors, validation, auth, pagination, formats, idempotency and tests; look up library behavior in available documentation."
+        check: "name the file the new code should resemble"
+        source: {file: SKILL.md, section: Workflow}
+  - id: design
+    type: REASON
+    goal: "Write the contract and choose failure and consistency behavior."
+    entry_conditions: ["repository conventions are known"]
+    exit_conditions: ["the contract specifies inputs, outcomes and guarantees"]
+    steps:
+      - id: write-contract
+        when: "the conventions are known"
+        do: "Document operation and authorization, input types and bounds, persisted success result, errors, idempotency, ordering, concurrency and limits in the repository's chosen format."
+        check: "a client author can write a correct client from the contract"
+        needs: [inspect-conventions]
+        source: {file: SKILL.md, section: Workflow}
+      - id: design-errors
+        when: "failure cases are identified"
+        do: "Classify failures as caller mistakes, retryable failures or bugs; retain the error envelope, stable codes and field names, map dependency errors, and log diagnostic context without secrets."
+        check: "each documented error has a test asserting its code and status"
+        needs: [write-contract]
+        source: {file: SKILL.md, section: Workflow}
+      - id: design-idempotency
+        when: "a side effect can be retried or a message can be redelivered"
+        do: "Use an idempotent effect or a unique key recorded transactionally with the effect; return the first result for repeats and reject key reuse with a different body."
+        check: "repeat and, where supported, concurrent repeat tests assert one effect"
+        needs: [write-contract]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: state-consistency
+        when: "updates, events or reads have concurrency or ordering concerns"
+        do: "State the update conflict policy, message ordering guarantees and read-after-write visibility; handle out-of-order messages and gaps when needed."
+        check: "the contract states the applicable concurrency, ordering and read-after-write guarantees"
+        needs: [write-contract]
+        source: {file: SKILL.md, section: Workflow}
+      - id: plan-recovery
+        when: "an operation touches more than one store or service"
+        do: "Describe state after each crash point and choose a transaction, outbox, saga with compensation or reconciliation job."
+        check: "a design record describes recovery and a test covers the most likely partial failure"
+        needs: [write-contract]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: implement
+    type: ACT
+    goal: "Implement bounded, validated and compatible boundary behavior."
+    entry_conditions: ["the boundary contract is written"]
+    exit_conditions: ["the implementation follows the contract"]
+    steps:
+      - id: validate-edge
+        when: "untrusted input enters the boundary"
+        do: "Parse input once into typed values and reject malformed or unknown input with field-specific caller errors; do not pass raw requests into domain code."
+        check: "each rejection rule has a test asserting its field name"
+        needs: [write-contract]
+        source: {file: SKILL.md, section: Workflow}
+      - id: bound-operations
+        when: "the boundary handles requests, outbound calls, retries or queue messages"
+        do: "Set request and page size limits, outbound timeouts shorter than the caller's, retry caps with jitter, and a dead-letter or poison-message rule for consumers."
+        check: "applicable limits and failure paths are defined"
+        needs: [write-contract]
+        source: {file: SKILL.md, section: Workflow}
+      - id: paginate-lists
+        when: "the boundary returns a list"
+        do: "Use repository pagination conventions; otherwise prefer an opaque cursor over a stable unique sort key for changing data, returning the next cursor."
+        check: "the list is bounded and the page boundary is tested"
+        needs: [bound-operations]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: evolve-contract
+        when: "a published contract changes"
+        do: "Keep changes additive or version them; for breaking changes add the new shape, migrate callers, measure old traffic, then remove the old shape."
+        check: "old contract tests pass or the PR identifies migrated callers and the migration order"
+        needs: [write-contract]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: verify
+    type: VERIFY
+    goal: "Test boundary behavior and review the contract."
+    entry_conditions: ["the boundary implementation is ready for verification"]
+    exit_conditions: ["applicable contract tests and review checks pass"]
+    steps:
+      - id: test-contract
+        when: "boundary behavior is implemented"
+        do: "Use tdd to test validation, error kinds, duplicate requests, concurrency conflicts, page boundaries and dependency timeouts with a stalling fake."
+        check: "applicable boundary tests pass and assert contract behavior"
+        needs: [validate-edge, design-errors, bound-operations]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: review-checklist
+        when: "contract tests are ready"
+        do: "Review the written contract, edge validation, errors, deduplication, consistency, recovery, limits and compatibility against the checklist."
+        check: "each applicable review checklist item is satisfied"
+        needs: [test-contract]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Review checklist}
+findings:
+  - code: missing_finalize
+    severity: low
+    detail: "The skill has a review checklist but does not specify a final report of contract changes and verification evidence."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits poison-message handling, read-after-write visibility and the staged removal of a breaking contract."
+    target: SKILL.md
