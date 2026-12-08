@@ -1,0 +1,224 @@
+schema_version: 1
+skill: game-highlight-reel
+source_digest: "sha256:95b8eda997b7dd999c4565b87a368a9eb2acbd8e691c8e6be08ce9bf7ba5f0db"
+kind: workflow
+intent: >-
+  Make 1 highlight reel of a Godot game in 3 cuts (external, steam,
+  steam-optimized) that share 1 title clip and 1 gameplay edit. Record takes
+  with Godot Movie Maker through capture.sh (window lock, private HOME save
+  guard, frame time limit, PID file), edit the gameplay, assemble with
+  assemble_reel.py at -14 LUFS, check contact sheets, length and loudness, and
+  commit the videos. Deep branches cover the window size override, the frame
+  size under stretch mode viewport, the shared window lock, the missing intro
+  or title screen, LFS tracking, and the fault table.
+triggers:
+  - phrase: "make a highlight reel, trailer or sizzle reel of a Godot game"
+    when: "a ticket or the operator asks for a reel, trailer, gameplay video, Steam store video or social clip"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "capture the game with --write-movie"
+    when: "the task records gameplay with Godot Movie Maker"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "the take has the wrong window size"
+    when: "a recorded take is not the size that was requested"
+    depth: 1
+    source: {file: SKILL.md, section: Capture rules}
+  - phrase: "the capture is frozen or black"
+    when: "a take shows black, frozen or covered frames"
+    depth: 1
+    source: {file: SKILL.md, section: Capture rules}
+  - phrase: "the recording changed the save"
+    when: "a take may have written to the player's save"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "the videos are not committed"
+    when: "the reel exists but the mp4 files are not in git"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "capture.sh exit 3 or override.cfg exists"
+    when: "capture.sh stops on a busy lock or an existing override.cfg"
+    depth: 2
+    source: {file: SKILL.md, section: Faults}
+  - phrase: "assemble_reel.py exit 2, a part is missing or too short"
+    when: "the assembly reports a missing or short part in src/"
+    depth: 2
+    source: {file: scripts/assemble_reel.py}
+  - phrase: "studio has no intro or the game has no title screen"
+    when: "a required part of src/ cannot be made without guessing brand art"
+    depth: 2
+    source: {file: SKILL.md, section: Parts}
+skill_links:
+  - type: depends_on
+    target: godot-visual-verification
+    reason: "its references/fixed-seed-capture.md gives the staging rules for a take that repeats, and it shares the window lock."
+  - type: depends_on
+    target: video-capture
+    reason: "its references/app-engine-capture.md gives the staging rules for engine capture."
+  - type: depends_on
+    target: godot-build-verify
+    when: ["the project has no .godot folder yet"]
+    reason: "step 5 imports the project through step 4 of godot-build-verify."
+  - type: composes_with
+    target: video-qa
+    when: ["the film has a timeline.json"]
+    reason: "video-qa checks a film that has a timeline.json after the contact sheet review."
+  - type: composes_with
+    target: godot-release-and-store
+    reason: "it covers store assets and trailers beyond this reel."
+  - type: similar_to
+    target: make-videos
+    reason: "both make videos; make-videos makes devblog episodes from git history."
+  - type: similar_to
+    target: video-produce
+    reason: "both make videos; video-produce makes films."
+scenes:
+  - id: plan
+    type: PREPARE
+    goal: "Name the type of fun and the shot list."
+    entry_conditions: ["the task asks for a reel of a Godot game"]
+    exit_conditions: ["BRIEF.md names 1 type of fun and holds the shot list"]
+    steps:
+      - id: choose-fun
+        when: "the reel starts"
+        do: "Read the design docs and pick 1 of Sensation, Fantasy, Narrative, Challenge, Fellowship, Discovery, Expression, Submission."
+        check: "highlight-reel/BRIEF.md names the type and says why"
+        source: {file: SKILL.md, section: Workflow}
+      - id: write-shot-list
+        when: "the type of fun is chosen"
+        do: "Write a hook of 2 to 3 s, 4 to 7 beats of 3 to 6 s that grow in scale, then a peak. Exclude menus, debug text, endings, late bosses and full upgrade trees."
+        check: "each shot sells that 1 type of fun and shows the player act and the game answer"
+        needs: [choose-fun]
+        source: {file: SKILL.md, section: Workflow}
+      - id: check-parts
+        when: "the shot list is written"
+        do: "List the parts needed in highlight-reel/src/ and send QUESTION: if the studio has no intro or the game has no title screen."
+        check: "each part is present or a QUESTION: is sent; no brand art is guessed"
+        needs: [write-shot-list]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Parts}
+      - id: prepare-state
+        when: "the shot list is written"
+        do: "Drive the play with a scripted driver and a fixed seed, using the staging rules of godot-visual-verification and video-capture."
+        check: "2 runs with 1 seed show the same play"
+        needs: [write-shot-list]
+        source: {file: SKILL.md, section: Workflow}
+      - id: guard-save
+        when: "the game writes a save"
+        do: "Run through capture.sh with its private HOME; to start from a seeded save, run 1 short take, copy the save into user:// under that home and pass the same --home. Pass a game save argument after --. Send QUESTION: if the game writes an absolute path."
+        check: "the checksum of the player's save is the same before and after"
+        needs: [prepare-state]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: import-project
+        when: "the project is not imported"
+        do: "Import the project as in step 4 of godot-build-verify."
+        check: ".godot/ exists and override.cfg does not"
+        needs: [prepare-state]
+        source: {file: SKILL.md, section: Workflow}
+  - id: capture
+    type: ACQUIRE
+    goal: "Record 1 good take and look at it."
+    entry_conditions: ["the project is imported and the save is guarded"]
+    exit_conditions: ["a take exists and the contact sheet shows no black, frozen or covered frames"]
+    steps:
+      - id: dry-run-capture
+        when: "the project is imported"
+        do: "Run capture.sh with --dry-run and read the printed command."
+        check: "exit 0 and the printed command is the one you want"
+        needs: [import-project, guard-save]
+        source: {file: SKILL.md, section: Workflow}
+      - id: record-take
+        when: "the dry run passed"
+        do: "Run the same capture.sh command without --dry-run; use a background shell for a long take; hold 1 window at a time."
+        check: "exit 0 and the size and frames lines are as requested"
+        needs: [dry-run-capture]
+        source: {file: SKILL.md, section: Workflow}
+      - id: look-at-take
+        when: "the take exists"
+        do: "Make a contact sheet with ffmpeg and look at it."
+        check: "no black, frozen or covered frames, and the audio is the game's audio"
+        needs: [record-take]
+        source: {file: SKILL.md, section: Workflow}
+  - id: fix-capture
+    type: RECOVER
+    goal: "Clear a capture fault and record again."
+    entry_conditions: ["capture.sh failed or the take is wrong"]
+    exit_conditions: ["a new take passes the dry run and the take check"]
+    steps:
+      - id: read-fault-table
+        when: "capture.sh exits non-zero or the take has the wrong size, too few frames or covered frames"
+        do: "Match the symptom to the Faults table: find the owner of override.cfg, read the lock pid, set --size to the base viewport, or read <take>.avi.log and fix the driver. Stop a take only with the PID of capture.sh or the PID in <take>.pid."
+        check: "the cause is named and the next take runs without the same symptom"
+        needs: [dry-run-capture]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Faults}
+  - id: edit-assemble
+    type: ACT
+    goal: "Edit the gameplay and assemble the 3 cuts."
+    entry_conditions: ["a good take exists"]
+    exit_conditions: ["3 cuts exist and every cut has an empty fails list"]
+    steps:
+      - id: edit-gameplay
+        when: "the take passed the contact sheet"
+        do: "Cut on action and on the music beat; make it read with the sound off; add no captions; scale pixel art with flags=neighbor; write the edit as a script."
+        check: "ffprobe gives 28 to 34 s"
+        needs: [look-at-take]
+        source: {file: SKILL.md, section: Workflow}
+      - id: plan-assembly
+        when: "gameplay.mp4 and the other parts are in src/"
+        do: "Run assemble_reel.py with --dry-run."
+        check: "exit 0 and the expected lengths"
+        needs: [edit-gameplay]
+        source: {file: SKILL.md, section: Workflow}
+      - id: assemble-cuts
+        when: "the assembly plan passed"
+        do: "Run assemble_reel.py without --dry-run, with --pixel-art for pixel art; it takes 1 to 4 minutes."
+        check: "exit 0 and fails is empty for each cut: size, -14 LUFS within 1 LU, true peak at most -1.0 dBTP, audio and video lengths within 0.1 s"
+        needs: [plan-assembly]
+        source: {file: SKILL.md, section: Workflow}
+  - id: review
+    type: VERIFY
+    goal: "Look at the finished cuts."
+    entry_conditions: ["the 3 cuts are assembled"]
+    exit_conditions: ["the contact sheets and 1 full-size frame per beat meet the shot list"]
+    steps:
+      - id: review-cuts
+        when: "the cuts are assembled"
+        do: "Look at each <slug>-reel-<cut>-contact.png and at 1 full-size frame from each beat; for a film with a timeline.json also use video-qa."
+        check: "the shot list checks of step 2 hold for each cut"
+        needs: [assemble-cuts]
+        source: {file: SKILL.md, section: Workflow}
+  - id: ship
+    type: FINALIZE
+    goal: "Commit the videos and delete the raw takes."
+    entry_conditions: ["the cuts passed the review"]
+    exit_conditions: ["the videos are committed and the scratch folder is gone"]
+    steps:
+      - id: commit-videos
+        when: "the cuts passed the review"
+        do: "Track mp4 files in LFS first when the project uses LFS and commit .gitattributes; send QUESTION: if there is no LFS and a file is over the host size limit; commit the 3 cuts, contact sheets, src/, the edit script and BRIEF.md."
+        check: "git status --short highlight-reel prints nothing, and git lfs ls-files lists the videos when the project uses LFS"
+        needs: [review-cuts]
+        source: {file: SKILL.md, section: Workflow}
+      - id: delete-takes
+        when: "the reel is approved"
+        do: "Delete the raw takes and write in BRIEF.md how to capture each clip again."
+        check: "the scratch folder is gone and BRIEF.md says how to capture each clip again"
+        needs: [commit-videos]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: untriggered_step
+    severity: low
+    detail: "The Capture rules section (window lock, window size, frame size, time limit, AVI limit) is not tied to a numbered workflow step; the fix-capture scene exists only through the Faults table."
+    target: read-fault-table
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the branches for a missing intro or title screen, an LFS rule, or the --only steam-optimized cut."
+    target: check-parts
+  - code: other
+    severity: low
+    detail: "The Linux save path was not run, and the body gives no step for a Linux capture."
+    target: guard-save
