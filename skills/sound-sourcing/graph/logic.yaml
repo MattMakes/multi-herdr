@@ -1,0 +1,246 @@
+schema_version: 1
+skill: sound-sourcing
+source_digest: "sha256:2254cada465d815ac66ae0dbe79c80bcc1aa154e69582094663a35f5e76bb364"
+kind: workflow
+intent: >-
+  Build a soundtrack for a code-rendered film from real recordings only: write
+  a cue list and brief, source and measure recordings per category, audit
+  usage rights, edit licensed music at bar lines, design and mix fragments,
+  run QA, take 5 critic lenses, fix once, then master to -14 LUFS, credit and
+  mux. Deep branches: Openverse search with page re-reading, per-site rights
+  rules (Freesound previews, Mixkit, Pixabay by hand), Content ID claims on CC
+  BY music, a master gate failure, a true peak above -1 dBTP after AAC, and
+  a mux that is shorter than the picture.
+triggers:
+  - phrase: "soundtrack of real recordings for a code-rendered film"
+    when: "a launch film, demo, explainer or trailer needs licensed music, foley, effects and ambiences"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "replace a synthetic soundtrack with recordings"
+    when: "the existing soundtrack is synthetic or haphazard"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "search many sound libraries at once"
+    when: "the sourcing agent needs candidates across Freesound, Jamendo, Wikimedia Commons and ccMixter"
+    depth: 1
+    source: {file: references/openverse.md, section: Search}
+  - phrase: "Pixabay refuses scripted downloads"
+    when: "a Pixabay item gives a 403 or a challenge page"
+    depth: 2
+    source: {file: references/rights.md, section: Verify per site}
+  - phrase: "automatic Content ID claim on CC BY music"
+    when: "a lawful use gets a claim after publishing"
+    depth: 2
+    source: {file: references/rights.md, section: Attribution and Content ID}
+  - phrase: "downbeat confidence LOW in arrange.py"
+    when: "arrange.py prints 2 grids"
+    depth: 2
+    source: {file: references/process.md, section: Commands per step}
+  - phrase: "master gate FAILED"
+    when: "mix.py fails the +-0.5 LU or -1.5 dBTP gate"
+    depth: 2
+    source: {file: references/troubleshooting.md, section: Mixer and master}
+  - phrase: "true peak above -1 dBTP after AAC"
+    when: "the measured MP4 exceeds the true peak limit"
+    depth: 2
+    source: {file: references/troubleshooting.md, section: Delivery}
+  - phrase: "audio stops before the picture ends"
+    when: "mux.py prints a duration difference"
+    depth: 2
+    source: {file: references/troubleshooting.md, section: Delivery}
+skill_links:
+  - type: depends_on
+    target: hark
+    class: gating
+    reason: "every sound decision uses hark readings (realness, rank, match, find, timeline, critique, measure) and the hark venv Python."
+  - type: similar_to
+    target: video-audio
+    reason: "video-audio owns voice-over, procedural ffmpeg effects and the beat grid; this skill owns recorded sound."
+  - type: conflicts_with
+    target: hark
+    when: ["the brief wants sounds built in code (forge, the bank, a kit)"]
+    class: informational
+    reason: "sounds built in code belong to hark; this skill never creates a tone, noise or reverb tail."
+  - type: composes_with
+    target: audio-review
+    class: informational
+    reason: "audio-review judges the mix and the sound effects that this skill builds from recordings."
+  - type: composes_with
+    target: godot-sound-design
+    class: informational
+    when: ["the film is a captured game"]
+    reason: "godot-sound-design covers in-game sound; this skill covers the soundtrack of the film."
+  - type: composes_with
+    target: make-videos
+    class: informational
+    reason: "make-videos renders the picture; its frame times feed the cue list."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Fix the cue list and the brief before any sourcing."
+    entry_conditions: ["the film picture code exists"]
+    exit_conditions: ["out/cues.json and audio/SOUND_BRIEF.md exist and every cue names a need or nothing"]
+    steps:
+      - id: write-cues
+        when: "the film has picture code"
+        do: "Tie each sound to a frame the picture code computes and write out/cues.json with stable ids act:thing:n."
+        check: "out/cues.json exists and each frame comes from the picture code"
+        source: {file: SKILL.md, section: The process}
+      - id: write-brief
+        when: "the cue list exists"
+        do: "Copy templates/SOUND_BRIEF.md to audio/SOUND_BRIEF.md, fill concept, picture map, ambience zones, rights, quality bar and files, and pick the brand personality row."
+        check: "the brief has no unfilled placeholder and each cue names a need or nothing"
+        needs: [write-cues]
+        source: {file: SKILL.md, section: The process}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Source, measure and rights-audit real recordings, then edit the music."
+    entry_conditions: ["the brief exists"]
+    exit_conditions: ["every used file is measured and confirmed, and the music grid is verified"]
+    steps:
+      - id: source-recordings
+        when: "the brief is filled in"
+        do: "Run 1 sourcing agent per category in parallel; collect 15-40 candidates per category, download 1 file at a time, and measure each with analyze.py and hark realness."
+        check: "every file has a manifest entry and realness reads real or pro-produced on the trim in use"
+        needs: [write-brief]
+        source: {file: references/role-sourcing.md, section: Steps}
+      - id: search-openverse
+        when: "candidates are needed across many libraries"
+        do: "Search the Openverse audio API with license=cc0,by,pdm, open each foreign_landing_url and read the licence there, and save each response under out/audio-review/."
+        check: "each kept item has a page reading that matches the index licence"
+        needs: [write-brief]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/openverse.md, section: Read a result}
+      - id: audit-rights
+        when: "recordings are in the manifests"
+        do: "Run rights_audit.py and read each item page; set rights_seen and rights_confirmed; drop any recording with forbidden, unknown or disputed terms."
+        check: "rights_audit.py exits 0 for every recording the film uses"
+        needs: [source-recordings]
+        report_skip_reason: true
+        source: {file: references/role-rights-audit.md, section: Steps}
+      - id: ask-user-pixabay
+        when: "a Pixabay item is the best candidate"
+        do: "Give the user the page link and ask them to save the file into the assets folder, then audit it like any other file."
+        check: "the file exists in the assets folder and has a rights entry"
+        needs: [audit-rights]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/rights.md, section: Verify per site}
+      - id: edit-music
+        when: "the music track is chosen"
+        do: "Write audio/arc.json, run arrange.py, confirm the grid by measurement, and edit at bar lines with the drop on the reveal and the last chord on the logo."
+        check: "the solo music timeline shows the entry, the drop and the last chord on their cues"
+        needs: [audit-rights]
+        source: {file: references/role-music.md, section: Steps}
+  - id: reason
+    type: REASON
+    goal: "Design each category fragment."
+    entry_conditions: ["recordings are audited and the music is edited"]
+    exit_conditions: ["each fragment renders and passes solo QA"]
+    steps:
+      - id: design-fragments
+        when: "recordings are confirmed"
+        do: "Run designers in parallel from templates/design_fragment.json and verify each fragment alone with mix.py --only, qa.py --only and hark timeline."
+        check: "the solo render and solo QA for each fragment have no fail"
+        needs: [edit-music]
+        source: {file: references/role-designer.md}
+  - id: act
+    type: ACT
+    goal: "Integrate the fragments into 1 soundtrack."
+    entry_conditions: ["every fragment passes solo QA"]
+    exit_conditions: ["the soundtrack, stems, report and trace exist and the master gate passes"]
+    steps:
+      - id: integrate
+        when: "the fragments pass solo QA"
+        do: "Run mix.py with the design, the cues and --trace; the lead owns audio/sounddesign.json (includes, bus rides with reasons, master)."
+        check: "no recording is missing and the master gate passes at +-0.5 LU and <= -1.5 dBTP"
+        needs: [design-fragments]
+        source: {file: SKILL.md, section: The process}
+  - id: verify
+    type: VERIFY
+    goal: "Measure the mix, take 5 critic lenses and fix."
+    entry_conditions: ["the integrated soundtrack exists"]
+    exit_conditions: ["QA has no fail, each warn has a qa_ok reason and the director reports no P0"]
+    steps:
+      - id: run-qa
+        when: "the soundtrack is integrated"
+        do: "Run qa.py --layers, then qa.py --listen --realness --video, hark critique and hark sheet."
+        check: "out/qa/qa.json exists and lists no fail, or lists leads for the critics"
+        needs: [integrate]
+        source: {file: references/process.md, section: Commands per step}
+      - id: critique-round
+        when: "QA is written"
+        do: "Run 5 read-only critics (sync, edges, masking, tonal, director), each testing its fixes as a variant.py copy in its own folder."
+        check: "each critic report lists ranked issues with tested operations"
+        needs: [run-qa]
+        source: {file: references/process.md, section: Critic lenses}
+      - id: fix-round
+        when: "critics reported issues"
+        do: "Have 1 fixer merge the operations, test them as 1 variant, then run variant.py --apply --backup and rerun mix.py and qa.py; mark a deliberate exception with qa_ok."
+        check: "nothing that passed before fails now and each targeted issue improves"
+        needs: [critique-round]
+        source: {file: references/role-fixer.md, section: Steps}
+      - id: second-round
+        when: "the fix changed levels or the music edit"
+        do: "Run a 2nd critique and fix round."
+        check: "QA has no fail and the director reports no P0"
+        needs: [fix-round]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: The process}
+  - id: recover
+    type: RECOVER
+    goal: "Clear a failed gate or a delivery problem."
+    entry_conditions: ["a master gate, a true-peak or a mux check failed"]
+    exit_conditions: ["the failed check passes"]
+    steps:
+      - id: fix-master-gate
+        when: "master gate FAILED or true peak is above -1 dBTP after AAC"
+        do: "Read out/qa/master.json; lower master.lufs by 1 for a dynamic track, or lower master.ceiling from 0.77 to 0.72; render again and measure the MP4 with hark measure."
+        check: "the master gate passes and the MP4 true peak is at or below -1 dBTP"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/troubleshooting.md, section: Delivery}
+  - id: finalize
+    type: FINALIZE
+    goal: "Master, credit and mux the film."
+    entry_conditions: ["QA has no fail"]
+    exit_conditions: ["the muxed film has lag 0 and the credits text exists"]
+    steps:
+      - id: audit-used-files
+        when: "the design is final"
+        do: "Run rights_audit.py --report out/qa/mix_report.json."
+        check: "rights_audit.py exits 0"
+        needs: [fix-round]
+        source: {file: SKILL.md, section: The process}
+      - id: write-credits
+        when: "the rights audit exits 0"
+        do: "Run credits.py with --design and --rights to write CREDITS.md and out/CREDITS_description.txt."
+        check: "credits.py exits 0 and lists no PROBLEMS"
+        needs: [audit-used-files]
+        source: {file: SKILL.md, section: The process}
+      - id: mux-film
+        when: "the credits exist"
+        do: "Run mux.py with the video and the soundtrack, then hark timeline on the MP4 and cross-correlate its audio with the WAV."
+        check: "the lag is 0 samples"
+        needs: [write-credits]
+        source: {file: SKILL.md, section: The process}
+      - id: report-credits
+        when: "the film is muxed"
+        do: "Tell the user to paste out/CREDITS_description.txt into the video description and warn about a possible Content ID claim on CC BY music."
+        check: "the final report names the description text, every command that ran and the Content ID risk"
+        needs: [mux-film]
+        report_skip_reason: true
+        source: {file: references/rights.md, section: Attribution and Content ID}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The Openverse search, the Pixabay hand download and the Content ID warning are not in the description."
+    target: search-openverse
+  - code: dead_skill_ref
+    severity: low
+    detail: "The body names the hark skill launcher as skills/hark/scripts/hark, a path relative to the repository, which does not hold inside an installed skill folder."
+  - code: other
+    severity: low
+    detail: "The 11 steps run for a lead that spawns sub-agents; a worker without spawn rights has no instruction to run the roles in turn."
