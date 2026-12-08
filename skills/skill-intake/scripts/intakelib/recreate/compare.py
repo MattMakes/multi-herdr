@@ -100,11 +100,11 @@ def _rules(cap: dict) -> dict[str, str]:
 
 
 def _status(outside: dict, inside: dict, differs: bool, comparable: bool) -> str:
-    if not (outside["behaviors"] and inside["behaviors"]):
+    if not (outside["behaviors"] and inside["behaviors"]) or outside["unknowns"] or inside["unknowns"]:
         return UNKNOWN
     if differs:
         return CHANGED if comparable else UNKNOWN
-    return UNKNOWN if outside["unknowns"] or inside["unknowns"] else UNCHANGED
+    return UNCHANGED
 
 
 def _diff(outside: dict, inside: dict) -> tuple[list[str], list[str]]:

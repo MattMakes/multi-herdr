@@ -169,6 +169,23 @@ class CompareTest(RecreateTestCase):
         self.assertEqual(search["status"], "changed")
         self.assertEqual(search["behaviors_added"], ["Matches titles case-insensitively."])
 
+    def test_unauthored_rules_on_either_side_are_unknown_coverage(self) -> None:
+        unauthored = ["The behavior rules are not authored."]
+        for old_unknowns, new_unknowns, new_text in (
+            (unauthored, [], "Matches titles case-insensitively."),
+            ([], unauthored, "Matches titles case-insensitively."),
+            (unauthored, unauthored, "Matches titles exactly."),
+        ):
+            with self.subTest(old=old_unknowns, new=new_unknowns, text=new_text):
+                old = capability_list("repo", "outside-app", [
+                    capability("search", ["Matches titles exactly."], unknowns=old_unknowns)], "b" * 40)
+                new = capability_list("repo", "outside-app", [
+                    capability("search", [new_text], unknowns=new_unknowns)], "a" * 40)
+                r = self.compare(outside=new, inside=old)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(json.loads(r.stdout)["in_both"][0]["status"], "unknown_coverage")
+                self.assertIn("0 unchanged, 0 changed, 1 unknown coverage", r.stderr)
+
     def test_outside_and_exported_behaviors_that_differ_are_unknown_coverage(self) -> None:
         outside = capability_list("repo", "outside-app", [
             capability("cart", ["`src/cart.py` defines Cart, add_item."])], "a" * 40)

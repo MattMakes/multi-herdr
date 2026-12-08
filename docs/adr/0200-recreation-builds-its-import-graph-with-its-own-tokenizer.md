@@ -14,5 +14,14 @@ a tool that reads untrusted source.
 - Import-like text in a string or a comment does not make an edge.
 - The tool reports dependency cycles before GATE 1, the stop where the
   operator selects capabilities. It resolves each cycle in a deterministic
-  way, so that the wave order always succeeds.
+  way, so that the wave order always succeeds. `C/graph.json` lists each
+  cycle and its removed edges under the root key `cycles`, which the GATE 1
+  packet reads.
+- A dependency that the capability list declares stays declared when
+  `graph` runs again. The schedule in `depends_on` never replaces it.
+- The parse work of 1 file has a limit in proportion to its token count, and
+  a Rust use tree has a nesting limit. A file over a limit goes to
+  `files.unread`. The other files are still analyzed.
+- The tool reads a file only through a path beneath the quarantine, and it
+  follows no symbolic link.
 - A new language needs its own tokenizer rules and fixtures.
