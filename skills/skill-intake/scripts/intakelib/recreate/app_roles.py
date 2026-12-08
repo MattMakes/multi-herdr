@@ -1167,15 +1167,22 @@ def _window(t: Task, w: dict) -> Window:
         raise
 
 
+def _incident_line(incident: dict) -> str:
+    return f"domain incident {incident['incident_id']}: {incident['notes']}"
+
+
+def _close(t: Task, w: dict, window: Window, doc: dict, problems: list[str]) -> list[str]:
+    incidents = _domain_check(t, w, window, doc)
+    problems += map(_incident_line, incidents)
+    _append(t, _end_line(t, w, not problems and doc.get("status") == "ok", incidents, window.after))
+    return problems
+
+
 def _settle(t: Task, path: Path) -> tuple[dict, dict, list[str]]:
     w = _running(t, path)
     window = _window(t, w)
     doc, problems = _checked_status(t, w, path, window)
-    incidents = _domain_check(t, w, window, doc)
-    problems += [f"domain incident {i['incident_id']}: {i['notes']}" for i in incidents]
-    ok = not problems and doc.get("status") == "ok"
-    _append(t, _end_line(t, w, ok, incidents, window.after))
-    return w, doc, problems
+    return w, doc, _close(t, w, window, doc, problems)
 
 
 def role_result(raw: str) -> dict:
