@@ -97,18 +97,20 @@ class View:
     def __init__(self, data: bytes) -> None:
         self.data = data
         self.size = 0
+        self.read = 0
         self.out_at = array("q")
         self.out_end = array("q")
         self.src_at = array("q")
         self.src_end = array("q")
 
-    def add(self, plain: int, piece: int, src: int, src_end: int) -> None:
-        self.size += plain
+    def add(self, start: int, end: int, piece: bytes) -> None:
+        self.size += start - self.read
         self.out_at.append(self.size)
-        self.size += piece
+        self.size += len(piece)
         self.out_end.append(self.size)
-        self.src_at.append(src)
-        self.src_end.append(src_end)
+        self.src_at.append(start)
+        self.src_end.append(end)
+        self.read = end
 
     def _escape(self, i: int) -> int:
         return bisect.bisect_right(self.out_at, i) - 1
@@ -149,13 +151,15 @@ def _escape(m: re.Match, decode) -> tuple[int, int, bytes]:
     return m.start(), m.end(), decode(m.group())
 
 
+def _joined(data: bytes, escapes: list[tuple[int, int, bytes]]) -> bytes:
+    ends = [0] + [end for _, end, _ in escapes]
+    return b"".join(data[at:start] + piece for at, (start, _, piece) in zip(ends, escapes)) + data[ends[-1]:]
+
+
 def _rebuilt(data: bytes, escapes: list[tuple[int, int, bytes]]) -> View:
-    view, pieces, at = View(b""), [], 0
-    for start, end, piece in escapes:
-        view.add(start - at, len(piece), start, end)
-        pieces += [data[at:start], piece]
-        at = end
-    view.data = b"".join(pieces) + data[at:]
+    view = View(_joined(data, escapes))
+    for escape in escapes:
+        view.add(*escape)
     return view
 
 
