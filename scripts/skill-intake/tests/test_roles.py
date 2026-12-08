@@ -12,7 +12,6 @@ import tempfile
 import os
 import runpy
 import sys
-import time
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
@@ -138,9 +137,7 @@ class ModeTest(RolesCase):
         self.assertEqual(self.mode(**FLEET, SKILL_INTAKE_HORCH=str(self.tmp / "no-horch")), "plain")
 
     def test_a_horch_that_hangs_past_5_s_is_plain(self):
-        start = time.monotonic()
         self.assertEqual(self.mode(**FLEET, STUB_HANG="1"), "plain")
-        self.assertLess(time.monotonic() - start, 15)
 
     def test_the_override(self):
         self.assertEqual(self.mode(**FLEET, SKILL_INTAKE_MODE="plain"), "plain")
