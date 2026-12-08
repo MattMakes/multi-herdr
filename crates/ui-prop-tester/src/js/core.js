@@ -1014,16 +1014,18 @@ function cellsFor(names) {
   return out;
 }
 
+function nameCell(exported, key, value) {
+  if (!isCell(value) || registry.cellNames.has(value.id)) {
+    return;
+  }
+  registry.cellNames.set(value.id, key);
+  exported?.push([value.id, key]);
+}
+
 function nameNamespaceCells(namespace, exported) {
-  for (let cursor = 0, keys = Object.keys(namespace); cursor < keys.length; cursor += 1) {
-    const key = keys[cursor];
-    const value = namespace[key];
-    if (isCell(value) && !registry.cellNames.has(value.id)) {
-      registry.cellNames.set(value.id, key);
-      if (exported) {
-        exported.push([value.id, key]);
-      }
-    }
+  const keys = Object.keys(namespace);
+  for (let cursor = 0; cursor < keys.length; cursor += 1) {
+    nameCell(exported, keys[cursor], namespace[keys[cursor]]);
   }
 }
 
@@ -1036,23 +1038,31 @@ function nameCells(spec, others) {
   return exported;
 }
 
+const propertyEntry = (name, formula) => ({ name, formula, residual: null, started: false, done: false });
+
+function registerExport(key, value) {
+  if (isFormula(value)) {
+    return registry.properties.push(propertyEntry(key, value));
+  }
+  return isGenerator(value) && registry.categories.push({ name: key, generator: value });
+}
+
 function registerExports(spec) {
-  for (let cursor = 0, keys = Object.keys(spec); cursor < keys.length; cursor += 1) {
-    const key = keys[cursor];
-    const value = spec[key];
-    if (isFormula(value)) {
-      registry.properties.push({ name: key, formula: value, residual: null, started: false, done: false });
-    } else if (isGenerator(value)) {
-      registry.categories.push({ name: key, generator: value });
-    }
+  const keys = Object.keys(spec);
+  for (let cursor = 0; cursor < keys.length; cursor += 1) {
+    registerExport(keys[cursor], spec[keys[cursor]]);
   }
 }
 
+const entryName = (entry) => entry.name;
+
+const describeCell = (cell) => ({ id: cell.id, name: cellName(cell), source: cell.fn.toString() });
+
 function describeExports() {
   return JSON.stringify({
-    properties: registry.properties.map((p) => p.name),
-    categories: registry.categories.map((c) => c.name),
-    extractors: registry.cells.map((cell) => ({ id: cell.id, name: cellName(cell), source: cell.fn.toString() })),
+    properties: registry.properties.map(entryName),
+    categories: registry.categories.map(entryName),
+    extractors: registry.cells.map(describeCell),
     customActions: registry.customActions,
   });
 }
