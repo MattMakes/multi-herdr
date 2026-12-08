@@ -234,148 +234,293 @@ function valid(value, schema, root) {
 }
 
 export function checkSchema(value, schema, p, out, root = null) {
-  root = root === null || root === undefined ? schema : root;
-  schema = resolveRef(schema, root);
-  if (schema === true || schema === null || schema === undefined) return;
-  if (schema === false) {
-    out.push(`${p}: schema is \`false\` — nothing is allowed here`);
-    return;
-  }
-  if (!isDict(schema)) return;
-  if (value === undefined) value = null;
-
-  const t = get(schema, "type");
-  if (truthy(t) && !typeOk(value, t)) {
-    out.push(`${p}: expected ${pyStr(t)}, got ${pyTypeName(value)}`);
-    return;
-  }
-  if (has(schema, "enum") && !pyIn(value, schema.enum)) {
-    out.push(`${p}: ${pyRepr(value)} not in ${pyRepr(schema.enum)}`);
-  }
-  if (has(schema, "const") && !pyEq(value, schema.const)) {
-    out.push(`${p}: ${pyRepr(value)} is not the required const ${pyRepr(schema.const)}`);
-  }
-  const allOf = get(schema, "allOf");
-  if (Array.isArray(allOf)) for (const sub of allOf) checkSchema(value, sub, p, out, root);
-  const anyOf = get(schema, "anyOf");
-  if (Array.isArray(anyOf) && !anyOf.some((x) => valid(value, x, root))) {
-    out.push(`${p}: matches none of the ${anyOf.length} anyOf alternatives`);
-  }
-  const oneOf = get(schema, "oneOf");
-  if (Array.isArray(oneOf)) {
-    const n = oneOf.filter((x) => valid(value, x, root)).length;
-    if (n !== 1) out.push(`${p}: matches ${n} of the ${oneOf.length} oneOf alternatives (exactly one must match)`);
-  }
-  if (has(schema, "not") && valid(value, schema.not, root)) {
-    out.push(`${p}: matches the \`not\` subschema, which forbids it`);
-  }
-  if (has(schema, "if")) {
-    const branch = valid(value, schema.if, root) ? "then" : "else";
-    if (has(schema, branch)) checkSchema(value, schema[branch], p, out, root);
-  }
-
-  if (isDict(value)) {
-    for (const r of asList(get(schema, "required"))) {
-      if (!has(value, r)) out.push(`${p}: missing required key '${r}'`);
-    }
-    for (const [k, needed] of Object.entries(orDict(get(schema, "dependentRequired")))) {
-      if (has(value, k)) for (const r of asList(needed)) if (!has(value, r)) out.push(`${p}: '${k}' is present, so '${r}' is required too`);
-    }
-    for (const [k, sub] of Object.entries(orDict(get(schema, "dependentSchemas")))) {
-      if (has(value, k)) checkSchema(value, sub, p, out, root);
-    }
-    const mnP = get(schema, "minProperties");
-    const mxP = get(schema, "maxProperties");
-    const nProps = pyLen(value);
-    if (isInt(mnP) && nProps < mnP) out.push(`${p}: has ${nProps} propertie(s), minProperties is ${mnP}`);
-    if (isInt(mxP) && nProps > mxP) out.push(`${p}: has ${nProps} propertie(s), maxProperties is ${mxP}`);
-    const props = orDict(get(schema, "properties"));
-    const patterns = orDict(get(schema, "patternProperties"));
-    for (const [k, sub] of Object.entries(props)) {
-      if (has(value, k)) checkSchema(value[k], sub, `${p}.${k}`, out, root);
-    }
-    for (const [pat, sub] of Object.entries(patterns)) {
-      const rx = compileRe(pat);
-      if (!rx) { out.push(`${p}: patternProperties key '${pat}' is not a valid regex`); continue; }
-      for (const k of Object.keys(value)) if (rx.test(k)) checkSchema(value[k], sub, `${p}.${k}`, out, root);
-    }
-    if (has(schema, "propertyNames")) {
-      for (const k of Object.keys(value)) checkSchema(k, schema.propertyNames, `${p}.<key ${k}>`, out, root);
-    }
-    const ap = get(schema, "additionalProperties");
-    if (ap !== null && ap !== true) {
-      const covered = (k) => has(props, k) || Object.keys(patterns).some((pat) => { const rx = compileRe(pat); return rx ? rx.test(k) : false; });
-      for (const k of Object.keys(value)) {
-        if (covered(k)) continue;
-        if (ap === false) out.push(`${p}.${k}: additional property not allowed`);
-        else if (isDict(ap)) checkSchema(value[k], ap, `${p}.${k}`, out, root);
-      }
-    }
-  }
-
-  if (Array.isArray(value)) {
-    const prefix = get(schema, "prefixItems");
-    if (Array.isArray(prefix)) {
-      prefix.slice(0, value.length).forEach((sub, i) => checkSchema(value[i], sub, `${p}[${i}]`, out, root));
-    }
-    const rest = Array.isArray(prefix) ? prefix.length : 0;
-    if (has(schema, "items") && schema.items !== true) {
-      if (schema.items === false) {
-        if (value.length > rest) out.push(`${p}: ${value.length - rest} extra item(s) but items is \`false\``);
-      } else {
-        for (let i = rest; i < value.length; i++) checkSchema(value[i], schema.items, `${p}[${i}]`, out, root);
-      }
-    }
-    const mnI = get(schema, "minItems");
-    const mxI = get(schema, "maxItems");
-    if (isInt(mnI) && value.length < mnI) out.push(`${p}: has ${value.length} item(s), minItems is ${mnI}`);
-    if (isInt(mxI) && value.length > mxI) out.push(`${p}: has ${value.length} item(s), maxItems is ${mxI}`);
-    if (get(schema, "uniqueItems") === true) {
-      const seen = [];
-      for (const it of value) {
-        const key = pyDumps(it, { sortKeys: true, ensureAscii: false });
-        if (seen.includes(key)) { out.push(`${p}: uniqueItems, but ${key} appears more than once`); break; }
-        seen.push(key);
-      }
-    }
-    if (has(schema, "contains")) {
-      const hits = value.filter((it) => valid(it, schema.contains, root)).length;
-      const lo = has(schema, "minContains") ? schema.minContains : 1;
-      const hi = get(schema, "maxContains");
-      if (isInt(lo) && hits < lo) out.push(`${p}: ${hits} item(s) match \`contains\`, minContains is ${lo}`);
-      if (isInt(hi) && hits > hi) out.push(`${p}: ${hits} item(s) match \`contains\`, maxContains is ${hi}`);
-    }
-  }
-
-  if (typeof value === "string") {
-    const mnL = get(schema, "minLength");
-    const mxL = get(schema, "maxLength");
-    const pat = get(schema, "pattern");
-    const n = pyLen(value);
-    if (isInt(mnL) && n < mnL) out.push(`${p}: ${n} character(s), minLength is ${mnL}`);
-    if (isInt(mxL) && n > mxL) out.push(`${p}: ${n} character(s), maxLength is ${mxL}`);
-    if (typeof pat === "string") {
-      const rx = compileRe(pat);
-      if (!rx) out.push(`${p}: pattern ${pyRepr(pat)} is not a valid regex`);
-      else if (!rx.test(value)) out.push(`${p}: ${pyRepr(value)} does not match pattern ${pyRepr(pat)}`);
-    }
-  }
-
-  if (isNum(value)) {
-    const bounds = [
-      ["minimum", (v, b) => v >= b, "below minimum"],
-      ["maximum", (v, b) => v <= b, "above maximum"],
-      ["exclusiveMinimum", (v, b) => v > b, "not above exclusiveMinimum"],
-      ["exclusiveMaximum", (v, b) => v < b, "not below exclusiveMaximum"],
-    ];
-    for (const [k, ok, word] of bounds) {
-      const b = get(schema, k);
-      if (isNum(b) && !ok(value, b)) out.push(`${p}: ${pyNum(value)} is ${word} ${pyNum(b)}`);
-    }
-    const mo = get(schema, "multipleOf");
-    if (isNum(mo) && mo > 0 && value % mo !== 0) out.push(`${p}: ${pyNum(value)} is not a multiple of ${pyNum(mo)}`);
-  }
+  const top = root === null || root === undefined ? schema : root;
+  out.push(...schemaProblems(value === undefined ? null : value, resolveRef(schema, top), p, top));
 }
+
+function checked(value, schema, p, root) {
+  const out = [];
+  checkSchema(value, schema, p, out, root);
+  return out;
+}
+
+function lineIf(failed, line) {
+  return failed ? [line] : [];
+}
+
+function runCheck(value, schema, p, root, check) {
+  return check(value, schema, p, root);
+}
+
+function schemaProblems(value, schema, p, root) {
+  return schema === false ? [`${p}: schema is \`false\` — nothing is allowed here`] : dictSchemaProblems(value, schema, p, root);
+}
+
+function dictSchemaProblems(value, schema, p, root) {
+  return isDict(schema) ? typedProblems(value, schema, p, root) : [];
+}
+
+function typedProblems(value, schema, p, root) {
+  const t = get(schema, "type");
+  const mismatch = truthy(t) && !typeOk(value, t);
+  return mismatch ? [`${p}: expected ${pyStr(t)}, got ${pyTypeName(value)}`] : KEYWORD_CHECKS.flatMap(runCheck.bind(undefined, value, schema, p, root));
+}
+
+function enumProblems(value, schema, p) {
+  return lineIf(has(schema, "enum") && !pyIn(value, schema.enum), `${p}: ${pyRepr(value)} not in ${pyRepr(schema.enum)}`);
+}
+
+function constProblems(value, schema, p) {
+  return lineIf(has(schema, "const") && !pyEq(value, schema.const), `${p}: ${pyRepr(value)} is not the required const ${pyRepr(schema.const)}`);
+}
+
+function allOfProblems(value, schema, p, root) {
+  return asList(get(schema, "allOf")).flatMap(subschemaProblems.bind(undefined, value, p, root));
+}
+
+function subschemaProblems(value, p, root, sub) {
+  return checked(value, sub, p, root);
+}
+
+function isValidAgainst(value, root, sub) {
+  return valid(value, sub, root);
+}
+
+function anyOfProblems(value, schema, p, root) {
+  const anyOf = get(schema, "anyOf");
+  const none = Array.isArray(anyOf) && !anyOf.some(isValidAgainst.bind(undefined, value, root));
+  return lineIf(none, `${p}: matches none of the ${asList(anyOf).length} anyOf alternatives`);
+}
+
+function oneOfProblems(value, schema, p, root) {
+  const oneOf = get(schema, "oneOf");
+  return Array.isArray(oneOf) ? oneOfCountProblems(value, oneOf, p, root) : [];
+}
+
+function oneOfCountProblems(value, oneOf, p, root) {
+  const n = oneOf.filter(isValidAgainst.bind(undefined, value, root)).length;
+  return lineIf(n !== 1, `${p}: matches ${n} of the ${oneOf.length} oneOf alternatives (exactly one must match)`);
+}
+
+function notProblems(value, schema, p, root) {
+  return lineIf(has(schema, "not") && valid(value, schema.not, root), `${p}: matches the \`not\` subschema, which forbids it`);
+}
+
+function conditionalProblems(value, schema, p, root) {
+  return has(schema, "if") ? branchProblems(value, schema, p, root) : [];
+}
+
+function branchProblems(value, schema, p, root) {
+  const branch = valid(value, schema.if, root) ? "then" : "else";
+  return has(schema, branch) ? checked(value, schema[branch], p, root) : [];
+}
+
+function isKindOf(value, kind) {
+  return kind.is(value);
+}
+
+function kindProblems(value, schema, p, root) {
+  const kind = VALUE_KINDS.find(isKindOf.bind(undefined, value));
+  return kind ? kind.checks.flatMap(runCheck.bind(undefined, value, schema, p, root)) : [];
+}
+
+function minCountLine(n, amount, p, key, limit) {
+  return lineIf(isInt(limit) && n < limit, `${p}: ${amount}, ${key} is ${limit}`);
+}
+
+function maxCountLine(n, amount, p, key, limit) {
+  return lineIf(isInt(limit) && n > limit, `${p}: ${amount}, ${key} is ${limit}`);
+}
+
+function countProblems(n, amount, schema, p, [minKey, maxKey]) {
+  return [...minCountLine(n, amount, p, minKey, get(schema, minKey)), ...maxCountLine(n, amount, p, maxKey, get(schema, maxKey))];
+}
+
+function isMissingFrom(value, key) {
+  return !has(value, key);
+}
+
+function missingKeyLine(p, key) {
+  return `${p}: missing required key '${key}'`;
+}
+
+function requiredProblems(value, schema, p) {
+  return asList(get(schema, "required")).filter(isMissingFrom.bind(undefined, value)).map(missingKeyLine.bind(undefined, p));
+}
+
+function partnerLine(p, key, partner) {
+  return `${p}: '${key}' is present, so '${partner}' is required too`;
+}
+
+function dependentRequiredLines(value, p, [key, needed]) {
+  return has(value, key) ? asList(needed).filter(isMissingFrom.bind(undefined, value)).map(partnerLine.bind(undefined, p, key)) : [];
+}
+
+function dependentRequiredProblems(value, schema, p) {
+  return Object.entries(orDict(get(schema, "dependentRequired"))).flatMap(dependentRequiredLines.bind(undefined, value, p));
+}
+
+function dependentSchemaLines(value, p, root, [key, sub]) {
+  return has(value, key) ? checked(value, sub, p, root) : [];
+}
+
+function dependentSchemaProblems(value, schema, p, root) {
+  return Object.entries(orDict(get(schema, "dependentSchemas"))).flatMap(dependentSchemaLines.bind(undefined, value, p, root));
+}
+
+function propertyCountProblems(value, schema, p) {
+  const n = pyLen(value);
+  return countProblems(n, `has ${n} propertie(s)`, schema, p, ["minProperties", "maxProperties"]);
+}
+
+function propertyLines(value, p, root, [key, sub]) {
+  return has(value, key) ? checked(value[key], sub, `${p}.${key}`, root) : [];
+}
+
+function propertiesProblems(value, schema, p, root) {
+  return Object.entries(orDict(get(schema, "properties"))).flatMap(propertyLines.bind(undefined, value, p, root));
+}
+
+function matchesRe(rx, key) {
+  return rx.test(key);
+}
+
+function keyedProblems(value, sub, p, root, key) {
+  return checked(value[key], sub, `${p}.${key}`, root);
+}
+
+function patternLines(value, p, root, [pat, sub]) {
+  const rx = compileRe(pat);
+  return rx ? Object.keys(value).filter(matchesRe.bind(undefined, rx)).flatMap(keyedProblems.bind(undefined, value, sub, p, root)) : [`${p}: patternProperties key '${pat}' is not a valid regex`];
+}
+
+function patternPropertiesProblems(value, schema, p, root) {
+  return Object.entries(orDict(get(schema, "patternProperties"))).flatMap(patternLines.bind(undefined, value, p, root));
+}
+
+function keyNameProblems(sub, p, root, key) {
+  return checked(key, sub, `${p}.<key ${key}>`, root);
+}
+
+function propertyNamesProblems(value, schema, p, root) {
+  return has(schema, "propertyNames") ? Object.keys(value).flatMap(keyNameProblems.bind(undefined, schema.propertyNames, p, root)) : [];
+}
+
+function patternMatches(key, pat) {
+  const rx = compileRe(pat);
+  return rx ? rx.test(key) : false;
+}
+
+function isUncovered(schema, key) {
+  return !has(orDict(get(schema, "properties")), key) && !Object.keys(orDict(get(schema, "patternProperties"))).some(patternMatches.bind(undefined, key));
+}
+
+function additionalLines(value, ap, p, root, key) {
+  return ap === false ? [`${p}.${key}: additional property not allowed`] : (isDict(ap) ? checked(value[key], ap, `${p}.${key}`, root) : []);
+}
+
+function additionalPropertiesProblems(value, schema, p, root) {
+  const ap = get(schema, "additionalProperties");
+  const checksKeys = ap !== null && ap !== true;
+  return checksKeys ? Object.keys(value).filter(isUncovered.bind(undefined, schema)).flatMap(additionalLines.bind(undefined, value, ap, p, root)) : [];
+}
+
+function indexedProblems(value, p, root, sub, i) {
+  return checked(value[i], sub, `${p}[${i}]`, root);
+}
+
+function prefixItemsProblems(value, schema, p, root) {
+  return asList(get(schema, "prefixItems")).slice(0, value.length).flatMap(indexedProblems.bind(undefined, value, p, root));
+}
+
+function restItemProblems(items, rest, p, root, item, j) {
+  return checked(item, items, `${p}[${rest + j}]`, root);
+}
+
+function restProblems(value, items, rest, p, root) {
+  const extra = value.length - rest;
+  return items === false ? lineIf(extra > 0, `${p}: ${extra} extra item(s) but items is \`false\``) : value.slice(rest).flatMap(restItemProblems.bind(undefined, items, rest, p, root));
+}
+
+function itemsProblems(value, schema, p, root) {
+  const rest = asList(get(schema, "prefixItems")).length;
+  return has(schema, "items") && schema.items !== true ? restProblems(value, schema.items, rest, p, root) : [];
+}
+
+function itemCountProblems(value, schema, p) {
+  return countProblems(value.length, `has ${value.length} item(s)`, schema, p, ["minItems", "maxItems"]);
+}
+
+function sortedDump(item) {
+  return pyDumps(item, { sortKeys: true, ensureAscii: false });
+}
+
+function isLaterCopy(key, i, keys) {
+  return keys.indexOf(key) < i;
+}
+
+function uniqueItemsProblems(value, schema, p) {
+  const repeat = get(schema, "uniqueItems") === true ? value.map(sortedDump).find(isLaterCopy) : undefined;
+  return lineIf(repeat !== undefined, `${p}: uniqueItems, but ${repeat} appears more than once`);
+}
+
+function isItemValid(sub, root, item) {
+  return valid(item, sub, root);
+}
+
+function containsCountProblems(hits, schema, p) {
+  const lo = has(schema, "minContains") ? schema.minContains : 1;
+  const hi = get(schema, "maxContains");
+  return [...lineIf(isInt(lo) && hits < lo, `${p}: ${hits} item(s) match \`contains\`, minContains is ${lo}`), ...lineIf(isInt(hi) && hits > hi, `${p}: ${hits} item(s) match \`contains\`, maxContains is ${hi}`)];
+}
+
+function containsProblems(value, schema, p, root) {
+  return has(schema, "contains") ? containsCountProblems(value.filter(isItemValid.bind(undefined, schema.contains, root)).length, schema, p) : [];
+}
+
+function lengthProblems(value, schema, p) {
+  const n = pyLen(value);
+  return countProblems(n, `${n} character(s)`, schema, p, ["minLength", "maxLength"]);
+}
+
+function patternLine(value, pat, p) {
+  const rx = compileRe(pat);
+  return rx ? lineIf(!rx.test(value), `${p}: ${pyRepr(value)} does not match pattern ${pyRepr(pat)}`) : [`${p}: pattern ${pyRepr(pat)} is not a valid regex`];
+}
+
+function patternProblems(value, schema, p) {
+  const pat = get(schema, "pattern");
+  return typeof pat === "string" ? patternLine(value, pat, p) : [];
+}
+
+function boundLine(value, schema, p, bound) {
+  const b = get(schema, bound.key);
+  return lineIf(isNum(b) && !bound.ok(value, b), `${p}: ${pyNum(value)} is ${bound.word} ${pyNum(b)}`);
+}
+
+function boundProblems(value, schema, p) {
+  return NUMBER_BOUNDS.flatMap(boundLine.bind(undefined, value, schema, p));
+}
+
+function multipleOfProblems(value, schema, p) {
+  const mo = get(schema, "multipleOf");
+  return lineIf(isNum(mo) && mo > 0 && value % mo !== 0, `${p}: ${pyNum(value)} is not a multiple of ${pyNum(mo)}`);
+}
+
+const isString = (v) => typeof v === "string";
+const NUMBER_BOUNDS = [
+  { key: "minimum", ok: (v, b) => v >= b, word: "below minimum" },
+  { key: "maximum", ok: (v, b) => v <= b, word: "above maximum" },
+  { key: "exclusiveMinimum", ok: (v, b) => v > b, word: "not above exclusiveMinimum" },
+  { key: "exclusiveMaximum", ok: (v, b) => v < b, word: "not below exclusiveMaximum" },
+];
+const KEYWORD_CHECKS = [enumProblems, constProblems, allOfProblems, anyOfProblems, oneOfProblems, notProblems, conditionalProblems, kindProblems];
+const VALUE_KINDS = [
+  { is: isDict, checks: [requiredProblems, dependentRequiredProblems, dependentSchemaProblems, propertyCountProblems, propertiesProblems, patternPropertiesProblems, propertyNamesProblems, additionalPropertiesProblems] },
+  { is: Array.isArray, checks: [prefixItemsProblems, itemsProblems, itemCountProblems, uniqueItemsProblems, containsProblems] },
+  { is: isString, checks: [lengthProblems, patternProblems] },
+  { is: isNum, checks: [boundProblems, multipleOfProblems] },
+];
 
 export function checkSchemaCore(value, schema, p, out) {
   if (!isDict(schema)) return;
