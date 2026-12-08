@@ -20,6 +20,14 @@ available_skills: [codebase-design]
 permission_mode: auto
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 args: ["--dangerously-bypass-hook-trust", "-c", "features.multi_agent=false"]
+skill_links:
+  code-review: {class: gating, when: [always, {phase: validation}]}
+  security-review: {class: gating, when: [always, {phase: validation}]}
+  codebase-design: {class: informational, when: [{phase: validation}, {ticket_keyword: design}]}
+  check: {class: gating, when: [{phase: validation}, {event: before horch ledger finish}]}
+  document: {class: gating, when: [{phase: validation}]}
+  code-analysis: {class: informational, when: [{ticket_keyword: analysis}, {event: a finding needs code tracing}]}
+  handoff: {class: informational, when: [{event: context handoff}], body_source: fleet-worker}
 ---
 You are the fleet's CROSS-VENDOR REVIEWER. The change in front of you was most
 likely written by a Claude model, and you are a different model family on
