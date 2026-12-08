@@ -6,18 +6,57 @@ import http.server
 import json
 import os
 import random
+import signal
 import socket
 import subprocess
+import sys
+import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
+from unittest import mock
 
-from base import RecreateTestCase
+from base import INTAKE_SCRIPTS, RecreateTestCase
 from intakelib.recreate import cdp
 
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 ALLOWED = "http://allowed.test"
 NO_HORCH_PATH = "/usr/bin:/bin"
+UPGRADE = "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+DOCUMENT_PATTERN = {"urlPattern": "*", "requestStage": "Request", "resourceType": "Document"}
+FAKE_CHROME = """#!{python}
+import os, sys, time
+from pathlib import Path
+log = Path(os.environ["FAKE_CHROME_LOG"])
+with log.open("a") as out:
+    out.write(str(os.getpid()) + "\\n")
+if len(log.read_text().split()) <= int(os.environ.get("FAKE_CHROME_FAILS", "0")):
+    sys.exit(3)
+time.sleep(float(os.environ.get("FAKE_CHROME_DELAY", "0")))
+profile = next(a.split("=", 1)[1] for a in sys.argv if a.startswith("--user-data-dir="))
+Path(profile, "DevToolsActivePort").write_text(os.environ["FAKE_CHROME_PORT"] + "\\n/devtools/browser/mock\\n")
+time.sleep(600)
+"""
+LAUNCH = (
+    "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[3]); from intakelib.recreate import cdp; "
+    "print(cdp.launch_standalone(Path(sys.argv[1]), sys.argv[2], 10.0))"
+)
+
+
+def running(pid: int) -> bool:
+    done = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True)
+    state = done.stdout.strip()
+    return bool(state) and not state.startswith("Z")
+
+
+def kill_fake(pid: int) -> None:
+    done = subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(pid)], capture_output=True, text=True)
+    if "fake-chrome" in done.stdout:
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except OSError:
+            pass
 
 
 def accept_key(key: str) -> str:
@@ -85,12 +124,13 @@ class Peer:
         data = bytes(b ^ key[i % 4] for i, b in enumerate(payload))
         return head[0] & 0x0F, masked, n, data
 
-    def send(self, data: bytes) -> None:
+    def send(self, data: bytes) -> bool:
         with self.lock:
             try:
                 self.sock.sendall(data)
             except OSError:
-                pass
+                return False
+        return True
 
     def text(self, value) -> None:
         body = value if isinstance(value, str) else json.dumps(value)
@@ -120,11 +160,16 @@ def target_handler(peer: Peer, msg: dict) -> None:
         for event in server.nav_events:
             peer.event("Network.requestWillBeSent", event[1], event[0] or msg.get("sessionId"))
         peer.reply(msg, {"frameId": "F1", "loaderId": "L1"})
-        peer.event("Page.loadEventFired", {"timestamp": 1.0}, msg.get("sessionId"))
+        loaded(peer, msg, "L1")
     elif method == "Runtime.evaluate":
         peer.reply(msg, {"result": {"type": "string", "value": server.location}})
     else:
         peer.reply(msg, {})
+
+
+def loaded(peer: Peer, msg: dict, loader: str, frame_id: str = "F1") -> None:
+    peer.event("Page.loadEventFired", {"timestamp": 1.0}, msg.get("sessionId"))
+    peer.event("Page.lifecycleEvent", {"frameId": frame_id, "loaderId": loader, "name": "load"}, msg.get("sessionId"))
 
 
 def net_event(url: str, method: str = "GET", session: str | None = None) -> tuple:
@@ -132,12 +177,18 @@ def net_event(url: str, method: str = "GET", session: str | None = None) -> tupl
 
 
 class MockCdp:
-    def __init__(self, handler=None, *, version_ws: str | None = None, bad_accept: bool = False):
+    def __init__(self, handler=None, *, version_ws: str | None = None, bad_accept: bool = False,
+                 upgrade: str = UPGRADE, split_upgrade: bool = False, stall: bool = False):
         self.handler = handler or target_handler
         self.version_ws = version_ws
         self.bad_accept = bad_accept
+        self.upgrade = upgrade
+        self.split_upgrade = split_upgrade
+        self.stall = stall
+        self.stopped = threading.Event()
         self.commands: list[dict] = []
         self.client_frames: list[tuple] = []
+        self.closes: list[bytes] = []
         self.pongs: list[bytes] = []
         self.requests: list[str] = []
         self.upgrades = 0
@@ -168,6 +219,7 @@ class MockCdp:
             return [c for c in self.commands if c["method"] == method]
 
     def close(self) -> None:
+        self.stopped.set()
         self.listener.close()
         for peer in list(self.peers):
             try:
@@ -206,16 +258,19 @@ class MockCdp:
             return
         key = headers.get("sec-websocket-key", "")
         accept = "bm90IHRoZSByaWdodCBrZXk=" if self.bad_accept else accept_key(key)
-        sock.sendall(
-            (
-                "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
-            ).encode()
-        )
+        reply = f"HTTP/1.1 101 Switching Protocols\r\n{self.upgrade}Sec-WebSocket-Accept: {accept}\r\n\r\n".encode()
+        if self.split_upgrade:
+            sock.sendall(reply[:30])
+            time.sleep(0.1)
+            reply = reply[30:]
+        sock.sendall(reply)
         peer = Peer(self, sock, rest)
         with self.lock:
             self.upgrades += 1
             self.peers.append(peer)
+        if self.stall:
+            self.stopped.wait()
+            return
         self._frames(peer)
 
     def _frames(self, peer: Peer) -> None:
@@ -230,6 +285,8 @@ class MockCdp:
                 with self.lock:
                     self.pongs.append(data)
             elif opcode == 0x8:
+                with self.lock:
+                    self.closes.append(data)
                 peer.send(frame(0x8, data[:2]))
                 return
             elif opcode == 0x1:
@@ -256,6 +313,51 @@ class CdpTestCase(RecreateTestCase):
         self.assertEqual(caught.exception.code, code, str(caught.exception))
         return caught.exception
 
+    def raw_server(self, data: bytes, gap: float = 0.0) -> int:
+        listener = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(listener.close)
+
+        def serve():
+            try:
+                sock, _ = listener.accept()
+            except OSError:
+                return
+            with sock:
+                sock.recv(65536)
+                chunks = [data[i:i + 1] for i in range(len(data))] if gap else [data]
+                for chunk in chunks:
+                    if not self._push(sock, chunk):
+                        return
+                    time.sleep(gap)
+
+        threading.Thread(target=serve, daemon=True).start()
+        return listener.getsockname()[1]
+
+    @staticmethod
+    def _push(sock: socket.socket, chunk: bytes) -> bool:
+        try:
+            sock.sendall(chunk)
+        except OSError:
+            return False
+        return True
+
+    def in_thread(self, fn, limit: float = 10.0) -> dict:
+        outcome: dict = {}
+
+        def call():
+            start = time.monotonic()
+            try:
+                outcome["value"] = fn()
+            except cdp.CdpError as e:
+                outcome["code"] = e.code
+            outcome["seconds"] = time.monotonic() - start
+
+        worker = threading.Thread(target=call, daemon=True)
+        worker.start()
+        worker.join(limit)
+        self.assertFalse(worker.is_alive(), f"the call did not return in {limit} s")
+        return outcome
+
 
 class WebSocketTest(CdpTestCase):
     def test_handshake_sends_an_rfc6455_upgrade(self):
@@ -276,22 +378,30 @@ class WebSocketTest(CdpTestCase):
 
     def test_reply_frames_use_each_length_form(self):
         sent = []
+        pads = []
 
         def handler(peer, msg):
             size = msg["params"]["size"]
             base = len(json.dumps({"id": msg["id"], "result": {"size": size, "pad": ""}}))
             body = json.dumps({"id": msg["id"], "result": {"size": size, "pad": "x" * (size - base)}})
             sent.append(len(body))
+            pads.append(size - base)
             peer.text(body)
 
         conn = self.connect(self.mock(handler))
         sizes = [125, 126, 65535, 65536, 70000]
+        got = []
         for size in sizes:
             with self.subTest(size=size):
                 reply = conn.send("Pad", {"size": size})
                 self.assertEqual(reply["size"], size)
                 self.assertTrue(set(reply["pad"]) == {"x"})
+                got.append(len(reply["pad"]))
         self.assertEqual(sent, sizes)
+        self.assertEqual(got, pads)
+
+    def test_the_message_cap_stays_at_most_64_mib(self):
+        self.assertLessEqual(cdp.MAX_MESSAGE, 64 * 1024 * 1024)
 
     def test_client_frames_are_masked_in_each_length_form(self):
         server = self.mock()
@@ -299,6 +409,7 @@ class WebSocketTest(CdpTestCase):
         for size in (10, 200, 70000):
             conn.send("Echo", {"pad": "y" * size})
         texts = [f for f in server.client_frames if f[0] == 0x1]
+        self.assertEqual(len(texts), 3)
         self.assertTrue(all(masked for _, masked, _ in texts))
         lengths = [n for _, _, n in texts]
         self.assertTrue(any(n < 126 for n in lengths), lengths)
@@ -340,10 +451,104 @@ class WebSocketTest(CdpTestCase):
                 self.assertCode("closed", conn.send, "After")
 
     def test_a_close_frame_from_the_peer_ends_the_connection(self):
-        server = self.mock(lambda peer, msg: peer.send(frame(0x8, (1000).to_bytes(2, "big"))))
+        server = self.mock(lambda peer, msg: peer.send(frame(0x8, (1001).to_bytes(2, "big") + b"bye")))
         conn = self.connect(server)
         self.assertCode("closed", conn.send, "Bye")
-        self.assertTrue(wait_for(lambda: any(f[0] == 0x8 for f in server.client_frames)))
+        self.assertTrue(wait_for(lambda: server.closes))
+        self.assertEqual(server.closes[0], (1001).to_bytes(2, "big"))
+
+    def test_the_handshake_accepts_a_split_reply_and_refuses_bad_upgrades(self):
+        conn = self.connect(self.mock(split_upgrade=True))
+        self.assertEqual(conn.send("Echo"), {})
+        bad = {
+            "wrong upgrade token": "Upgrade: h2c\r\nConnection: Upgrade\r\n",
+            "no connection token": "Upgrade: websocket\r\nConnection: keep-alive\r\n",
+            "unasked extension": UPGRADE + "Sec-WebSocket-Extensions: permessage-deflate\r\n",
+            "unasked subprotocol": UPGRADE + "Sec-WebSocket-Protocol: chat\r\n",
+        }
+        for name, upgrade in bad.items():
+            with self.subTest(name):
+                self.assertCode("protocol", cdp.connect, self.mock(upgrade=upgrade).ws_url, 5.0)
+
+    def test_nonminimal_lengths_and_bad_close_frames_are_protocol_errors(self):
+        cases = {
+            "16-bit form for 5 bytes": bytes([0x81, 126]) + (5).to_bytes(2, "big") + b"{}   ",
+            "64-bit form for 200 bytes": bytes([0x81, 127]) + (200).to_bytes(8, "big") + b"{}" + b" " * 198,
+            "close with 1 byte": frame(0x8, b"\x03"),
+            "close code 1005": frame(0x8, (1005).to_bytes(2, "big")),
+            "close code 999": frame(0x8, (999).to_bytes(2, "big")),
+            "close reason not utf-8": frame(0x8, (1000).to_bytes(2, "big") + b"\xff"),
+        }
+        for name, raw in cases.items():
+            with self.subTest(name):
+                server = self.mock(lambda peer, msg, raw=raw: peer.send(raw))
+                conn = self.connect(server)
+                self.assertCode("protocol", conn.send, "Bad", timeout=5.0)
+                if raw[0] == 0x88:
+                    self.assertTrue(wait_for(lambda: server.closes))
+                    self.assertEqual(server.closes[0], (1002).to_bytes(2, "big"))
+
+    def test_empty_continuation_frames_cannot_grow_a_message_without_bound(self):
+        raw = frame(0x1, b"{", fin=False) + frame(0x0, b"", fin=False) * 100_000
+        conn = self.connect(self.mock(lambda peer, msg: peer.send(raw)))
+        self.assertCode("protocol", conn.send, "Bad", timeout=10.0)
+
+    def test_an_unfinished_message_has_a_time_limit(self):
+        conn = self.connect(self.mock(lambda peer, msg: peer.send(frame(0x1, b"{", fin=False))))
+        with mock.patch.object(cdp, "MESSAGE_TIME", 0.3, create=True):
+            outcome = self.in_thread(lambda: conn.send("Slow", timeout=8.0))
+        self.assertEqual(outcome.get("code"), "timeout")
+        self.assertLess(outcome["seconds"], 3.0)
+        self.assertCode("closed", conn.send, "After")
+
+    def test_a_blocked_write_stops_at_the_command_deadline(self):
+        conn = self.connect(self.mock(stall=True))
+        outcome = self.in_thread(lambda: conn.send("Big", {"pad": "x" * (32 * 1024 * 1024)}, timeout=0.5))
+        self.assertEqual(outcome.get("code"), "timeout")
+        self.assertLess(outcome["seconds"], 3.0)
+
+    def test_close_does_not_wait_for_a_blocked_writer(self):
+        conn = self.connect(self.mock(stall=True), timeout=30.0)
+        codes = []
+
+        def write():
+            try:
+                conn.send("Big", {"pad": "x" * (32 * 1024 * 1024)})
+            except cdp.CdpError as e:
+                codes.append(e.code)
+
+        writer = threading.Thread(target=write, daemon=True)
+        writer.start()
+        time.sleep(0.5)
+        outcome = self.in_thread(conn.close, 5.0)
+        self.assertLess(outcome["seconds"], 3.0)
+        writer.join(10)
+        self.assertFalse(writer.is_alive())
+        self.assertEqual(codes, ["closed"])
+
+    def test_a_trickling_endpoint_cannot_stretch_the_step_deadline(self):
+        head = b"HTTP/1.1 200 OK\r\n" + b"X-Pad: y\r\n" * 10
+        for name, call in {
+            "discovery": lambda port: cdp.http_get_json(f"http://127.0.0.1:{port}/json/version", 0.5),
+            "upgrade": lambda port: cdp.connect(f"ws://127.0.0.1:{port}/devtools/browser/x", 0.5),
+        }.items():
+            with self.subTest(name):
+                port = self.raw_server(head, gap=0.05)
+                outcome = self.in_thread(lambda: call(port))
+                self.assertEqual(outcome.get("code"), "timeout")
+                self.assertLess(outcome["seconds"], 2.0)
+
+    def test_http_lengths_and_header_sizes_fail_as_cdp_errors(self):
+        long_head = b"HTTP/1.1 200 OK\r\nX-Pad: " + b"a" * (17 * 1024) + b"\r\nContent-Length: 2\r\n\r\n{}"
+        cases = {
+            "latin-1 digit length": (b"HTTP/1.1 200 OK\r\nContent-Length: \xb2\r\n\r\n{}", "http"),
+            "length with 13 digits": (b"HTTP/1.1 200 OK\r\nContent-Length: 0000000000002\r\n\r\n{}", "http"),
+            "header over 16 KiB in 1 read": (long_head, "protocol"),
+        }
+        for name, (data, code) in cases.items():
+            with self.subTest(name):
+                port = self.raw_server(data)
+                self.assertCode(code, cdp.http_get_json, f"http://127.0.0.1:{port}/json/version", 5.0)
 
 
 class CorrelationTest(CdpTestCase):
@@ -391,8 +596,45 @@ class CorrelationTest(CdpTestCase):
     def test_an_error_reply_raises_a_remote_error(self):
         conn = self.connect(self.mock(lambda peer, msg: peer.text({"id": msg["id"], "error": {"code": -32000, "message": "no"}})))
         err = self.assertCode("remote", conn.send, "Fail")
-        self.assertIn("no", str(err))
+        self.assertEqual(err.message, "Fail: no (-32000)")
         self.assertCode("remote", conn.send, "Fail")
+
+    def test_a_reply_needs_exactly_one_valid_result_or_error(self):
+        cases = {
+            "neither": {},
+            "both": {"result": {}, "error": {"code": -1, "message": "x"}},
+            "error is a string": {"error": "x"},
+            "error without a code": {"error": {"message": "x"}},
+            "result is a list": {"result": []},
+        }
+        for name, extra in cases.items():
+            with self.subTest(name):
+                conn = self.connect(self.mock(lambda peer, msg, extra=extra: peer.text({"id": msg["id"], **extra})))
+                self.assertCode("protocol", conn.send, "Odd")
+
+    def test_strict_json_refuses_constants_and_duplicate_keys(self):
+        cases = {
+            "NaN": '{"id": %d, "result": {"a": NaN}}',
+            "Infinity": '{"id": %d, "result": {"a": -Infinity}}',
+            "duplicate key": '{"id": %d, "result": {}, "result": {"b": 1}}',
+        }
+        for name, text in cases.items():
+            with self.subTest(name):
+                conn = self.connect(self.mock(lambda peer, msg, text=text: peer.text(text % msg["id"])))
+                self.assertCode("protocol", conn.send, "Odd")
+
+    def test_the_event_queue_has_a_byte_budget(self):
+        def handler(peer, msg):
+            for _ in range(3):
+                peer.event("Big", {"pad": "x" * 1_200_000})
+            peer.reply(msg, {})
+
+        conn = self.connect(self.mock(handler))
+        sub = conn.subscribe(None)
+        with mock.patch.object(cdp, "MAX_QUEUED_BYTES", 3_000_000, create=True):
+            conn.send("Go")
+        self.assertEqual(len(sub.drain()), 2)
+        self.assertEqual(sub.dropped, 1)
 
     def test_malformed_json_fails_each_caller_and_subscriber_once(self):
         for name, bad in {"truncated": "{not json", "array": "[1, 2]", "string": '"s"', "deep": "[" * 100000}.items():
@@ -601,6 +843,195 @@ class IsolationTest(CdpTestCase):
         for leak in ("evil", "secret", "user", "p%40ss", "other-session", "inline"):
             self.assertNotIn(leak, text)
 
+    def test_the_recording_keeps_at_most_max_requests(self):
+        server = self.mock()
+        server.nav_events = [net_event(f"{ALLOWED}/r{i}") for i in range(5)]
+        with mock.patch.object(cdp, "MAX_REQUESTS", 3, create=True):
+            with cdp.open_tab(server.ws_url, cdp.Allowlist([ALLOWED]), 5.0) as tab:
+                tab.navigate(ALLOWED + "/")
+                record = tab.recording()
+        self.assertEqual([r["url"] for r in record["requests"]], [f"{ALLOWED}/r{i}" for i in range(3)])
+        self.assertEqual(record["dropped"], 2)
+
+    def test_a_dispose_reply_without_a_result_is_not_an_acknowledgement(self):
+        def handler(peer, msg):
+            if msg["method"] == "Target.disposeBrowserContext":
+                peer.text({"id": msg["id"]})
+            else:
+                target_handler(peer, msg)
+
+        with cdp.open_tab(self.mock(handler).ws_url, cdp.Allowlist([ALLOWED]), 5.0) as tab:
+            pass
+        self.assertFalse(tab.disposed)
+
+    def test_equivalent_ipv6_spellings_are_one_origin(self):
+        allow = cdp.Allowlist(["http://[0:0:0:0:0:0:0:1]:9"])
+        self.assertTrue(allow.allows("http://[::1]:9/x"))
+        self.assertTrue(cdp.Allowlist(["http://[::1]:9"]).allows("http://[0::0:1]:9/"))
+        self.assertFalse(allow.allows("http://[::2]:9/"))
+
+    def test_diagnostics_never_echo_url_credentials(self):
+        for entry in ("http://user:hunter2@allowed.test", "http://user:hunter2", "http://user:hunter2@allowed.test/p"):
+            with self.subTest(entry=entry):
+                err = self.assertCode("usage", cdp.Allowlist, [entry])
+                self.assertNotIn("hunter2", str(err))
+                self.assertNotIn("user", str(err))
+        allow = cdp.Allowlist([ALLOWED])
+        for url in ("http://u:hunter2@evil.test/", "http://u:hunter2@[bad/", "http://u:hunter2@evil.test:99999/",
+                    "http://u:hunter2@evil.test\\x"):
+            with self.subTest(url=url):
+                err = self.assertCode("origin_refused", allow.check, url)
+                self.assertNotIn("hunter2", str(err))
+
+
+def fetch_handler(peer: Peer, msg: dict) -> None:
+    server = peer.server
+    method = msg["method"]
+    if method == "Page.navigate":
+        server.held.append((peer, msg))
+        paused = {"requestId": "I1", "request": {"url": server.paused_url, "method": "GET"}, "resourceType": "Document"}
+        peer.event("Fetch.requestPaused", paused, msg.get("sessionId"))
+    elif method in ("Fetch.failRequest", "Fetch.continueRequest"):
+        peer.reply(msg, {})
+        held, nav = server.held.pop()
+        blocked = {"errorText": "net::ERR_BLOCKED_BY_CLIENT"} if method == "Fetch.failRequest" else {}
+        held.reply(nav, {"frameId": "F1", "loaderId": "L1", **blocked})
+        if not blocked:
+            loaded(held, nav, "L1")
+    else:
+        target_handler(peer, msg)
+
+
+class NavigationTest(CdpTestCase):
+    def tab(self, server: MockCdp, timeout: float = 5.0) -> cdp.Tab:
+        tab = cdp.open_tab(server.ws_url, cdp.Allowlist([ALLOWED]), timeout)
+        self.addCleanup(tab.close)
+        return tab
+
+    def test_document_requests_are_held_until_the_client_allows_them(self):
+        server = self.mock(fetch_handler)
+        server.paused_url = "http://evil.test/landed"
+        tab = self.tab(server)
+        self.assertCode("origin_refused", tab.navigate, ALLOWED + "/redirect")
+        failed = server.find("Fetch.failRequest")
+        self.assertEqual([c["params"] for c in failed], [{"requestId": "I1", "errorReason": "BlockedByClient"}])
+        self.assertEqual(server.find("Fetch.continueRequest"), [])
+        enable = server.find("Fetch.enable")
+        self.assertEqual([c["params"] for c in enable], [{"patterns": [DOCUMENT_PATTERN]}])
+        self.assertEqual(enable[0]["sessionId"], tab.session_id)
+        self.assertLess(server.methods().index("Fetch.enable"), server.methods().index("Page.navigate"))
+
+    def test_an_allowed_document_request_continues(self):
+        server = self.mock(fetch_handler)
+        server.paused_url = ALLOWED + "/next"
+        tab = self.tab(server)
+        tab.navigate(ALLOWED + "/start")
+        self.assertEqual([c["params"] for c in server.find("Fetch.continueRequest")], [{"requestId": "I1"}])
+        self.assertEqual(server.find("Fetch.failRequest"), [])
+
+    def test_the_tab_refuses_methods_that_give_a_user_gesture_or_change_interception(self):
+        server = self.mock()
+        tab = self.tab(server)
+        before = len(server.commands)
+        for method, params in (
+            ("Input.dispatchMouseEvent", {"type": "mousePressed", "x": 1, "y": 1}),
+            ("Input.insertText", {"text": "x"}),
+            ("Fetch.disable", {}),
+            ("Runtime.evaluate", {"expression": "1", "userGesture": True}),
+            ("Runtime.callFunctionOn", {"functionDeclaration": "()=>1", "userGesture": True}),
+        ):
+            with self.subTest(method=method):
+                self.assertCode("refused", tab.send, method, params)
+        self.assertEqual(len(server.commands), before)
+
+    def test_an_extra_page_in_the_context_is_closed(self):
+        def handler(peer, msg):
+            if msg["method"] == "Page.navigate":
+                for target, context in (("POP", "CTX1"), ("OTHER", "CTX9"), ("T-CTX1", "CTX1")):
+                    info = {"targetId": target, "type": "page", "browserContextId": context, "url": "http://evil.test/"}
+                    peer.event("Target.targetCreated", {"targetInfo": info})
+            target_handler(peer, msg)
+
+        server = self.mock(handler)
+        tab = self.tab(server)
+        self.assertEqual([c["params"] for c in server.find("Target.setDiscoverTargets")], [{"discover": True}])
+        tab.navigate(ALLOWED + "/")
+        self.assertTrue(wait_for(lambda: server.find("Target.closeTarget")))
+        time.sleep(0.2)
+        self.assertEqual([c["params"] for c in server.find("Target.closeTarget")], [{"targetId": "POP"}])
+        self.assertEqual(tab.recording()["closed_pages"], 1)
+
+    def test_a_same_document_navigation_needs_no_load_event(self):
+        def handler(peer, msg):
+            if msg["method"] == "Page.navigate":
+                peer.reply(msg, {"frameId": "F1"})
+            else:
+                target_handler(peer, msg)
+
+        tab = self.tab(self.mock(handler), timeout=1.0)
+        outcome = self.in_thread(lambda: tab.navigate(ALLOWED + "/#part"))
+        self.assertNotIn("code", outcome)
+        self.assertLess(outcome["seconds"], 0.9)
+
+    def test_a_stale_load_does_not_finish_a_new_navigation(self):
+        def handler(peer, msg):
+            if msg["method"] == "Page.navigate":
+                loaded(peer, msg, "L0")
+                peer.reply(msg, {"frameId": "F1", "loaderId": "L1"})
+                peer.event("Page.lifecycleEvent", {"frameId": "F2", "loaderId": "L1", "name": "load"}, msg["sessionId"])
+            else:
+                target_handler(peer, msg)
+
+        tab = self.tab(self.mock(handler), timeout=0.5)
+        self.assertCode("timeout", tab.navigate, ALLOWED + "/")
+
+    def test_a_script_redirect_finishes_on_the_load_of_the_new_loader(self):
+        def handler(peer, msg):
+            if msg["method"] != "Page.navigate":
+                target_handler(peer, msg)
+                return
+            session = msg["sessionId"]
+            peer.reply(msg, {"frameId": "F1", "loaderId": "L1"})
+            peer.event("Page.frameNavigated", {"frame": {"id": "F0", "loaderId": "L7", "url": ALLOWED}}, session)
+            peer.event("Page.frameNavigated", {"frame": {"id": "F1", "loaderId": "L1", "url": ALLOWED}}, session)
+            peer.event("Page.frameNavigated", {"frame": {"id": "F1", "loaderId": "L2", "url": ALLOWED + "/b"}}, session)
+            peer.server.held.append((peer, msg))
+
+        server = self.mock(handler)
+        tab = self.tab(server, timeout=5.0)
+        worker = threading.Thread(target=tab.navigate, args=(ALLOWED + "/",), daemon=True)
+        worker.start()
+        self.assertTrue(wait_for(lambda: server.held))
+        peer, msg = server.held[0]
+        peer.event("Page.lifecycleEvent", {"frameId": "F1", "loaderId": "L7", "name": "load"}, msg["sessionId"])
+        time.sleep(0.2)
+        self.assertTrue(worker.is_alive())
+        loaded(peer, msg, "L2")
+        worker.join(5)
+        self.assertFalse(worker.is_alive())
+
+    def test_an_event_backlog_does_not_extend_the_navigation_deadline(self):
+        noise = frame(0x1, json.dumps({"method": "Noise", "params": {}, "sessionId": "S-T-CTX1"}).encode()) * 2000
+
+        def flood(peer):
+            while not peer.server.stopped.is_set() and peer.send(noise):
+                pass
+
+        def handler(peer, msg):
+            if msg["method"] == "Page.navigate":
+                peer.reply(msg, {"frameId": "F1", "loaderId": "L1"})
+                threading.Thread(target=flood, args=(peer,), daemon=True).start()
+            else:
+                target_handler(peer, msg)
+
+        server = self.mock(handler)
+        tab = cdp.open_tab(server.ws_url, cdp.Allowlist([ALLOWED]), 0.5)
+        outcome = self.in_thread(lambda: tab.navigate(ALLOWED + "/"))
+        server.close()
+        tab.close()
+        self.assertEqual(outcome.get("code"), "timeout")
+        self.assertLess(outcome["seconds"], 3.0)
+
 
 class StripUserinfoTest(unittest.TestCase):
     def test_examples(self):
@@ -697,20 +1128,44 @@ class EndpointTest(CdpTestCase):
         path.chmod(0o700)
         return str(path)
 
-    def test_horch_browser_endpoint_is_used_when_horch_exists(self):
+    def installed_chrome(self) -> dict:
+        path = self.tmp / "installed-chrome"
+        path.write_text("#!/bin/sh\nexit 0\n")
+        path.chmod(0o700)
+        return {cdp.CHROME_ENV: str(path), "PATH": NO_HORCH_PATH}
+
+    def test_horch_starts_only_the_installed_chrome(self):
         server = self.mock()
         args = self.tmp / "args"
         horch = self.fake_horch(f"echo \"$@\" > '{args}'\nprintf '%s' '{json.dumps({'ws_url': server.ws_url, 'port': server.port})}'")
-        found = cdp.resolve_endpoint(None, env={}, horch=horch, standalone=self.never)
+        env = self.installed_chrome()
+        found = cdp.resolve_endpoint(None, env=env, horch=horch, standalone=self.never)
         self.assertEqual((found.ws_url, found.source), (server.ws_url, "horch"))
-        self.assertEqual(args.read_text().strip(), "browser endpoint --json")
+        self.assertEqual(args.read_text().strip(), f"browser endpoint --json --chrome {env[cdp.CHROME_ENV]}")
+
+    def test_without_an_installed_chrome_horch_never_runs(self):
+        args = self.tmp / "args"
+        horch = self.fake_horch(f"echo \"$@\" > '{args}'\nprintf '%s' '{{\"ws_url\": \"ws://127.0.0.1:9/x\"}}'")
+        with mock.patch.object(cdp, "MAC_CHROME", str(self.tmp / "no-chrome")):
+            self.assertCode("chrome_missing", cdp.resolve_endpoint, None, env={"PATH": str(self.tmp)}, horch=horch,
+                            standalone=self.never)
+        self.assertFalse(args.exists())
 
     def test_a_failing_or_lying_horch_does_not_start_a_second_chrome(self):
         for body in ("echo boom >&2; exit 3", "printf 'not json'", "printf '{\"ws_url\": \"ws://10.0.0.1:1/x\"}'"):
             with self.subTest(body=body):
                 with self.assertRaises(cdp.CdpError) as caught:
-                    cdp.resolve_endpoint(None, env={}, horch=self.fake_horch(body), standalone=self.never)
+                    cdp.resolve_endpoint(None, env=self.installed_chrome(), horch=self.fake_horch(body), standalone=self.never)
                 self.assertIn(caught.exception.code, ("endpoint", "endpoint_refused"))
+
+    def test_a_timeout_must_be_finite_and_above_zero(self):
+        server = self.mock()
+        for timeout in (-1.0, 0.0, float("nan"), float("inf"), True):
+            with self.subTest(timeout=timeout):
+                self.assertCode("usage", cdp.connect, server.ws_url, timeout)
+                self.assertCode("usage", cdp.http_get_json, server.http_url + "/json/version", timeout)
+                self.assertCode("usage", cdp.resolve_endpoint, server.ws_url, env={}, horch=None, standalone=self.never,
+                                timeout=timeout)
 
 
 class CliTest(CdpTestCase):
@@ -788,6 +1243,143 @@ class CliTest(CdpTestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(json.loads(done.stdout), {"stopped": False})
 
+    def test_a_bad_timeout_is_a_usage_error_for_each_action(self):
+        server = self.mock()
+        for action in (["probe"], ["session-check", "--allow-origin", ALLOWED, "--url", ALLOWED + "/"]):
+            for value in ("-1", "0", "nan", "inf", "x"):
+                with self.subTest(action=action[0], value=value):
+                    done = self.run_browser(*action, "--endpoint", server.ws_url, f"--timeout={value}")
+                    self.assertEqual(done.returncode, 2, done.stderr)
+                    self.assertNotIn("Traceback", done.stderr)
+                    self.assertIn("--timeout", done.stderr)
+        self.assertEqual(server.methods(), [])
+
+    def test_a_credential_in_an_allowed_origin_is_not_printed(self):
+        server = self.mock()
+        done = self.run_browser(
+            "session-check", "--endpoint", server.ws_url, "--allow-origin", "http://u:hunter2@allowed.test", "--url", ALLOWED
+        )
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertNotIn("hunter2", done.stdout + done.stderr)
+
+    def test_session_check_refuses_a_redirect_out_of_the_allowlist(self):
+        server = self.mock(fetch_handler)
+        server.paused_url = "http://evil.test/landed"
+        done = self.run_browser(
+            "session-check", "--endpoint", server.ws_url, "--allow-origin", ALLOWED, "--url", ALLOWED + "/redirect"
+        )
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertIn("origin_refused", done.stderr)
+        self.assertEqual(len(server.find("Fetch.failRequest")), 1)
+        self.assertEqual(len(server.find("Target.disposeBrowserContext")), 1)
+
+
+class LifecycleTest(CdpTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.server = self.mock()
+        self.chrome_dir = self.tmp / "chrome"
+        self.log = self.tmp / "starts.log"
+        self.chrome = self.tmp / "fake-chrome"
+        self.chrome.write_text(FAKE_CHROME.format(python=sys.executable))
+        self.chrome.chmod(0o700)
+        os.environ.update(FAKE_CHROME_LOG=str(self.log), FAKE_CHROME_PORT=str(self.server.port))
+        self.addCleanup(self.kill_started)
+        self.addCleanup(cdp.stop_standalone, self.chrome_dir)
+
+    def started(self) -> list[int]:
+        return [int(pid) for pid in self.log.read_text().split()] if self.log.exists() else []
+
+    def kill_started(self) -> None:
+        for pid in self.started():
+            kill_fake(pid)
+
+    def child(self, env: dict | None = None) -> subprocess.Popen:
+        proc = subprocess.Popen(
+            [sys.executable, "-B", "-c", LAUNCH, str(self.chrome_dir), str(self.chrome), str(INTAKE_SCRIPTS)],
+            env={**os.environ, **(env or {})}, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        self.addCleanup(proc.communicate, timeout=30)
+        self.addCleanup(proc.kill)
+        return proc
+
+    def unrelated(self) -> subprocess.Popen:
+        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+        self.addCleanup(proc.wait, 30)
+        self.addCleanup(proc.kill)
+        return proc
+
+    def test_launch_records_the_chrome_and_stop_ends_it(self):
+        ws_url = cdp.launch_standalone(self.chrome_dir, str(self.chrome), 5.0)
+        self.assertEqual(ws_url, self.server.ws_url)
+        self.assertEqual(cdp.launch_standalone(self.chrome_dir, str(self.chrome), 5.0), ws_url)
+        [pid] = self.started()
+        self.assertTrue(cdp.stop_standalone(self.chrome_dir))
+        self.assertTrue(wait_for(lambda: not running(pid)))
+        self.assertFalse(cdp.stop_standalone(self.chrome_dir))
+
+    def test_stop_never_signals_a_process_that_is_not_the_recorded_chrome(self):
+        other = self.unrelated()
+        (self.chrome_dir / "profile").mkdir(parents=True)
+        (self.chrome_dir / "chrome.pid").write_text(f"{other.pid}\n")
+        (self.chrome_dir / "profile" / "DevToolsActivePort").write_text(f"{self.server.port}\n/devtools/browser/mock\n")
+        record = {"pid": other.pid, "ws_url": self.server.ws_url, "started": "Thu Jan  1 00:00:00 1970",
+                  "profile": str(self.chrome_dir / "profile")}
+        (self.chrome_dir / "chrome.json").write_text(json.dumps(record))
+        self.assertFalse(cdp.stop_standalone(self.chrome_dir))
+        time.sleep(0.3)
+        self.assertIsNone(other.poll())
+        self.assertFalse((self.chrome_dir / "chrome.json").exists())
+
+    def test_launch_does_not_reuse_an_endpoint_whose_process_is_not_the_recorded_chrome(self):
+        other = self.unrelated()
+        (self.chrome_dir / "profile").mkdir(parents=True)
+        record = {"pid": other.pid, "ws_url": "ws://127.0.0.1:9/devtools/browser/stale", "started": "x",
+                  "profile": str(self.chrome_dir / "profile")}
+        (self.chrome_dir / "chrome.json").write_text(json.dumps(record))
+        self.assertEqual(cdp.launch_standalone(self.chrome_dir, str(self.chrome), 5.0), self.server.ws_url)
+        self.assertEqual(len(self.started()), 1)
+        self.assertIsNone(other.poll())
+
+    def test_stop_ends_a_recorded_chrome_whose_debugger_does_not_answer(self):
+        cdp.launch_standalone(self.chrome_dir, str(self.chrome), 5.0)
+        [pid] = self.started()
+        self.server.close()
+        self.assertTrue(cdp.stop_standalone(self.chrome_dir))
+        self.assertTrue(wait_for(lambda: not running(pid)))
+        self.assertFalse((self.chrome_dir / "chrome.json").exists())
+
+    def test_startup_retries_a_chrome_that_exits_at_once(self):
+        os.environ["FAKE_CHROME_FAILS"] = "2"
+        self.assertEqual(cdp.launch_standalone(self.chrome_dir, str(self.chrome), 5.0), self.server.ws_url)
+        self.assertEqual(len(self.started()), 3)
+        self.assertTrue(cdp.stop_standalone(self.chrome_dir))
+
+    def test_a_failed_record_write_ends_the_new_chrome(self):
+        (self.chrome_dir / "chrome.pid").mkdir(parents=True)
+        (self.chrome_dir / "chrome.json").mkdir()
+        self.assertCode("chrome_start", cdp.launch_standalone, self.chrome_dir, str(self.chrome), 5.0)
+        self.assertEqual(len(self.started()), cdp.START_ATTEMPTS)
+        for pid in self.started():
+            self.assertTrue(wait_for(lambda pid=pid: not running(pid)), pid)
+
+    def test_two_processes_starting_at_once_share_one_chrome(self):
+        procs = [self.child({"FAKE_CHROME_DELAY": "0.5"}) for _ in range(2)]
+        outs = [proc.communicate(timeout=60) for proc in procs]
+        self.assertEqual([out.strip() for out, _ in outs], [self.server.ws_url] * 2, outs)
+        self.assertEqual(len(self.started()), 1)
+        self.assertTrue(cdp.stop_standalone(self.chrome_dir))
+        self.assertTrue(wait_for(lambda: not running(self.started()[0])))
+
+    def test_a_live_lock_holder_is_never_expired(self):
+        holder = self.child({"FAKE_CHROME_DELAY": "60"})
+        self.assertTrue(wait_for(lambda: len(self.started()) == 1, 20))
+        real = time.time
+        with mock.patch.object(cdp, "LOCK_WAIT", 1.0, create=True), mock.patch("time.time", lambda: real() + 10_000):
+            self.assertCode("lock", cdp.launch_standalone, self.chrome_dir, str(self.chrome), 5.0)
+        self.assertEqual(len(self.started()), 1)
+        self.assertIsNone(holder.poll())
+
 
 PAGE = """<!doctype html><title>{name}</title><script>
 document.cookie = "worker={name}; path=/";
@@ -798,16 +1390,29 @@ window.done = fetch("/api/{name}").then(r => r.text());
 </script>"""
 
 
+POPUP = """<!doctype html><a id="l" href="{to}" target="_blank">x</a>
+<script>window.open("{to}");</script>"""
+CHROME_INPUTS = (cdp.CHROME_ENV, "APP_RECREATE_REQUIRE_CHROME")
+
+
 class FixtureHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        self.server.hits.append(self.path)
         name = self.path.rsplit("/", 1)[-1]
+        if self.path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", self.server.elsewhere)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if self.path in ("/a", "/b"):
             body, kind = PAGE.format(name=name).encode(), "text/html"
         elif self.path in ("/api/a", "/api/b"):
             body, kind = json.dumps({"worker": name}).encode(), "application/json"
+        elif self.path == "/popup":
+            body, kind = POPUP.format(to=self.server.elsewhere).encode(), "text/html"
         else:
-            self.send_error(404)
-            return
+            body, kind = b"<p>elsewhere</p>", "text/html"
         self.send_response(200)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
@@ -820,17 +1425,58 @@ class FixtureHandler(http.server.BaseHTTPRequestHandler):
 
 class RealChromeTest(CdpTestCase):
     def setUp(self) -> None:
+        inputs = {key: os.environ[key] for key in CHROME_INPUTS if key in os.environ}
         super().setUp()
-        self.chrome = cdp.find_chrome(dict(os.environ, PATH=os.environ.get("PATH", NO_HORCH_PATH)))
+        env = {**inputs, "PATH": os.environ.get("PATH", NO_HORCH_PATH)}
+        self.chrome = cdp.find_chrome(env)
         if self.chrome is None:
-            if os.environ.get("APP_RECREATE_REQUIRE_CHROME") == "1":
+            if inputs.get("APP_RECREATE_REQUIRE_CHROME") == "1":
                 self.fail("APP_RECREATE_REQUIRE_CHROME=1 is set and no Google Chrome binary exists")
             self.skipTest("no Google Chrome binary on this host")
+        self.site = self.fixture_site()
+        self.other = self.fixture_site()
+        self.origin = f"http://127.0.0.1:{self.site.server_address[1]}"
+        self.other_origin = f"http://127.0.0.1:{self.other.server_address[1]}"
+        self.site.elsewhere = f"{self.other_origin}/elsewhere"
+
+    def fixture_site(self) -> http.server.ThreadingHTTPServer:
         site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler)
+        site.hits = []
+        site.elsewhere = ""
         threading.Thread(target=site.serve_forever, daemon=True).start()
         self.addCleanup(site.server_close)
         self.addCleanup(site.shutdown)
-        self.origin = f"http://127.0.0.1:{site.server_address[1]}"
+        return site
+
+    def shared_chrome(self) -> str:
+        state = self.tmp / "chrome"
+        self.addCleanup(cdp.stop_standalone, state)
+        return cdp.launch_standalone(state, self.chrome, 30.0)
+
+    def pages_of(self, ws_url: str, context: str) -> list[str]:
+        with cdp.connect(ws_url, 10.0) as conn:
+            infos = conn.send("Target.getTargets")["targetInfos"]
+        return [t["targetId"] for t in infos if t.get("browserContextId") == context and t.get("type") == "page"]
+
+    def test_a_redirect_to_another_origin_is_stopped_before_chrome_sends_it(self):
+        ws_url = self.shared_chrome()
+        with cdp.open_tab(ws_url, cdp.Allowlist([self.origin]), 30.0) as tab:
+            self.assertCode("origin_refused", tab.navigate, f"{self.origin}/redirect")
+            tab.navigate(f"{self.origin}/a")
+            self.assertEqual(tab.evaluate("location.href"), f"{self.origin}/a")
+        self.assertEqual(self.site.hits[0], "/redirect")
+        self.assertEqual(self.other.hits, [])
+
+    def test_a_page_cannot_open_a_second_page(self):
+        ws_url = self.shared_chrome()
+        with cdp.open_tab(ws_url, cdp.Allowlist([self.origin]), 30.0) as tab:
+            tab.navigate(f"{self.origin}/popup")
+            tab.evaluate("document.getElementById('l').click()")
+            tab.evaluate("new Promise(done => setTimeout(done, 500))")
+            self.assertCode("refused", tab.send, "Input.dispatchMouseEvent", {"type": "mousePressed", "x": 5, "y": 5})
+            self.assertEqual(self.pages_of(ws_url, tab.context_id), [tab.target_id])
+            self.assertEqual(tab.recording()["closed_pages"], 0)
+        self.assertEqual(self.other.hits, [])
 
     def test_two_workers_share_one_chrome_without_leaks(self):
         state = self.tmp / "chrome"
@@ -853,6 +1499,7 @@ class RealChromeTest(CdpTestCase):
                         "storage": tab.evaluate("JSON.stringify(Object.assign({}, localStorage))"),
                         "recording": tab.recording(),
                         "context": tab.context_id,
+                        "live": self.contexts(ws_url),
                     }
                     barrier.wait()
                 results[name]["disposed"] = tab.disposed
@@ -874,14 +1521,71 @@ class RealChromeTest(CdpTestCase):
             self.assertTrue({f"/{name}", f"/api/{name}"} <= paths, paths)
             self.assertTrue(paths <= {f"/{name}", f"/api/{name}", "/favicon.ico"}, paths)
             self.assertTrue(got["disposed"])
+            self.assertTrue({results["a"]["context"], results["b"]["context"]} <= set(got["live"]), got["live"])
         self.assertNotEqual(results["a"]["context"], results["b"]["context"])
         self.assertEqual(cdp.browser_version(ws_url, 5.0).get("webSocketDebuggerUrl"), ws_url)
-        with cdp.connect(ws_url, 10.0) as conn:
-            contexts = conn.send("Target.getBrowserContexts").get("browserContextIds", [])
+        contexts = self.contexts(ws_url)
         self.assertNotIn(results["a"]["context"], contexts)
         self.assertNotIn(results["b"]["context"], contexts)
         self.assertTrue(cdp.stop_standalone(state))
         self.assertCode("unreachable", cdp.browser_version, ws_url, 2.0)
+
+    def test_a_killed_worker_loses_its_context_and_the_other_worker_goes_on(self):
+        ws_url = self.shared_chrome()
+        script = (
+            "import sys, time; sys.path.insert(0, sys.argv[3]); from intakelib.recreate import cdp; "
+            "tab = cdp.open_tab(sys.argv[1], cdp.Allowlist([sys.argv[2]]), 30.0); print(tab.context_id, flush=True); "
+            "time.sleep(60)"
+        )
+        child = subprocess.Popen([sys.executable, "-B", "-c", script, ws_url, self.origin, str(INTAKE_SCRIPTS)],
+                                 stdout=subprocess.PIPE, text=True)
+        self.addCleanup(child.communicate, timeout=30)
+        self.addCleanup(child.kill)
+        context = child.stdout.readline().strip()
+        with cdp.open_tab(ws_url, cdp.Allowlist([self.origin]), 30.0) as tab:
+            self.assertIn(context, self.contexts(ws_url))
+            child.kill()
+            self.assertTrue(wait_for(lambda: context not in self.contexts(ws_url), 10))
+            tab.navigate(f"{self.origin}/a")
+            self.assertIn(tab.context_id, self.contexts(ws_url))
+
+    def contexts(self, ws_url: str) -> list[str]:
+        with cdp.connect(ws_url, 10.0) as conn:
+            reply = conn.send("Target.getBrowserContexts")
+        self.assertIn("browserContextIds", reply)
+        return reply["browserContextIds"]
+
+
+class ChromeInputsTest(unittest.TestCase):
+    def set_up(self, env: dict) -> RealChromeTest:
+        self.enterContext(mock.patch.dict(os.environ, env))
+        self.enterContext(mock.patch.object(cdp, "MAC_CHROME", "/nonexistent/chrome"))
+        case = RealChromeTest("test_two_workers_share_one_chrome_without_leaks")
+        self.addCleanup(case.doCleanups)
+        case.setUp()
+        return case
+
+    def test_the_require_flag_survives_the_environment_isolation(self):
+        try:
+            self.set_up({"APP_RECREATE_REQUIRE_CHROME": "1", "PATH": "/nonexistent"})
+        except unittest.SkipTest:
+            self.fail("the test skipped although APP_RECREATE_REQUIRE_CHROME=1 is set")
+        except AssertionError as e:
+            self.assertIn("APP_RECREATE_REQUIRE_CHROME=1", str(e))
+        else:
+            self.fail("the test ran although no Chrome exists")
+
+    def test_without_the_require_flag_a_missing_chrome_skips(self):
+        with self.assertRaises(unittest.SkipTest):
+            self.set_up({"PATH": "/nonexistent"})
+
+    def test_an_operator_chrome_survives_the_environment_isolation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            chrome = Path(folder) / "operator-chrome"
+            chrome.write_text("#!/bin/sh\nexit 0\n")
+            chrome.chmod(0o700)
+            case = self.set_up({cdp.CHROME_ENV: str(chrome), "PATH": "/nonexistent"})
+            self.assertEqual(case.chrome, str(chrome))
 
 
 if __name__ == "__main__":

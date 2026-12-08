@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shutil
@@ -25,9 +26,16 @@ def add_arguments(p) -> None:
     sub.add_parser("stop", help="stop the standalone Chrome that this skill started").set_defaults(_action=_stop)
 
 
+def _seconds(text: str) -> float:
+    try:
+        return cdp.check_timeout(float(text))
+    except (ValueError, cdp.CdpError):
+        raise argparse.ArgumentTypeError("give a finite number of seconds above 0") from None
+
+
 def _add_endpoint(p, action) -> None:
     p.add_argument("--endpoint", help=ENDPOINT_HELP)
-    p.add_argument("--timeout", type=float, default=cdp.DEFAULT_TIMEOUT, help="seconds per step")
+    p.add_argument("--timeout", type=_seconds, default=cdp.DEFAULT_TIMEOUT, help="seconds per step")
     p.set_defaults(_action=action)
 
 
@@ -42,9 +50,7 @@ def run(args) -> int:
 
 
 def _standalone(timeout: float) -> str:
-    chrome = cdp.find_chrome(os.environ)
-    if chrome is None:
-        raise cdp.CdpError("chrome_missing", f"no Google Chrome found; set {cdp.CHROME_ENV}")
+    chrome = cdp.installed_chrome(os.environ)
     return cdp.launch_standalone(cdp.default_chrome_dir(os.environ), chrome, timeout)
 
 
