@@ -1,0 +1,164 @@
+schema_version: 1
+skill: execute
+source_digest: "sha256:f0ba9246753b44ae8f38cb24b4ccab1d3fc6f78ad2ed3414f7cacd46bd0dbb0e"
+kind: procedure
+intent: >-
+  Deliver an assigned plan or ticket through verified increments: read the
+  plan, check prerequisites against current code, implement and verify each
+  owned task, review, record evidence and report. It also covers resuming
+  PRIOR WORK or half-done tasks, where claimed progress is inspected and not
+  trusted, a plan that reality invalidates, and a handoff before context loss.
+triggers:
+  - phrase: "plan or ticket with numbered steps"
+    when: "before the first edit for a task that has numbered steps"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "resume PRIOR WORK or half-done tasks"
+    when: "the claim prints PRIOR WORK or the worktree holds partly finished changes"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "claimed completed changes on resume"
+    when: "a handoff or checkmark says a task is done"
+    depth: 1
+    source: {file: SKILL.md, section: Execute}
+  - phrase: "reality invalidates the plan"
+    when: "the code or a prerequisite does not match the plan"
+    depth: 1
+    source: {file: SKILL.md, section: Execute}
+  - phrase: "context pressure before the work ends"
+    when: "the context is nearly full and tasks remain"
+    depth: 1
+    source: {file: SKILL.md, section: Execute}
+  - phrase: "material ambiguity or missing prerequisite"
+    when: "a question to the orchestrator is needed while other tasks can continue"
+    depth: 1
+    source: {file: SKILL.md, section: Worker coordination}
+skill_links:
+  - type: composes_with
+    target: tdd
+    when: ["a task adds or changes behavior that needs a regression test"]
+    reason: "step 3 asks for a failing behavior test, and tdd gives the red-green procedure."
+  - type: composes_with
+    target: check
+    reason: "check verifies the finished work against the plan before the report."
+  - type: composes_with
+    target: debug
+    when: ["a test or build fails for an unknown reason"]
+    reason: "debug finds the cause of a failure that step 4 exposes."
+  - type: composes_with
+    target: handoff
+    when: ["context is lost or work must transfer to another worker"]
+    reason: "the body requires a handoff with exact next actions before context loss."
+  - type: depends_on
+    target: create-plan
+    reason: "execute needs a plan with numbered steps, which create-plan writes."
+  - type: similar_to
+    target: code-review
+    reason: "step 5 reviews specification compliance and correctness, as code-review does."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the plan, the workspace and the first incomplete task."
+    entry_conditions: ["a plan or ticket with numbered steps is assigned"]
+    exit_conditions: ["prerequisites are checked and the first incomplete dependency is chosen"]
+    steps:
+      - id: read-plan
+        when: "before the first edit"
+        do: "Read the plan, design, acceptance requirements and relevant source; check repository status and branch; keep existing edits and use the assigned workspace."
+        check: "git status was read and no competing worktree or branch switch was made"
+        source: {file: SKILL.md, section: Execute}
+      - id: check-prerequisites
+        when: "the plan is read"
+        do: "Check prerequisites and wiring against current code; on resume inspect claimed completed changes and evidence, then start from the first incomplete dependency."
+        check: "each prerequisite is confirmed in code and each claimed completed task has inspected evidence"
+        needs: [read-plan]
+        source: {file: SKILL.md, section: Execute}
+  - id: implement-tasks
+    type: ACT
+    goal: "Implement each owned task with a baseline and the smallest complete change."
+    entry_conditions: ["the first incomplete dependency is known"]
+    exit_conditions: ["each owned task has its change in place"]
+    steps:
+      - id: baseline-and-change
+        when: "an owned task starts"
+        do: "Establish the relevant test baseline, add a failing behavior test when warranted, confirm it fails for the intended reason, then implement the smallest complete change with the repository tools and patterns."
+        check: "the baseline result is known and the new test failed for the intended reason before the change"
+        needs: [check-prerequisites]
+        source: {file: SKILL.md, section: Execute}
+  - id: verify
+    type: VERIFY
+    goal: "Prove the code meets every task requirement."
+    entry_conditions: ["a task change is in place"]
+    exit_conditions: ["checks pass and review defects are resolved"]
+    steps:
+      - id: verify-requirements
+        when: "a task change is in place"
+        do: "Verify the code against every task requirement; run focused tests, required build and lint checks and representative integration checks; keep error paths and public contracts."
+        check: "the focused tests and required checks exit 0"
+        needs: [baseline-and-change]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Execute}
+      - id: review-change
+        when: "the checks pass"
+        do: "Review specification compliance, then correctness and maintainability; fix material defects and rerun affected checks; inspect artifacts and evidence and not an agent report."
+        check: "no open material defect and the affected checks pass again"
+        needs: [verify-requirements]
+        source: {file: SKILL.md, section: Execute}
+      - id: final-acceptance
+        when: "all owned tasks are done"
+        do: "Review the integrated diff and run the final acceptance checks."
+        check: "the final acceptance checks exit 0"
+        needs: [review-change]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Execute}
+  - id: recover
+    type: RECOVER
+    goal: "Handle a plan that reality invalidates or context that runs out."
+    entry_conditions: ["the plan does not match reality, or context pressure is near"]
+    exit_conditions: ["the mismatch is reported or the handoff is written"]
+    steps:
+      - id: report-mismatch
+        when: "reality invalidates the plan or a prerequisite is missing"
+        do: "Document the mismatch, send a focused question with evidence to the orchestrator with horch tell orchestrator, and continue the unaffected tasks."
+        check: "the mismatch is in the plan record and the question was sent"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Worker coordination}
+      - id: preserve-handoff
+        when: "context pressure comes before the work ends"
+        do: "Write a handoff with exact next actions; do not ask the human to restart the session."
+        check: "the handoff file names the next action for each open task"
+        optional: true
+        source: {file: SKILL.md, section: Execute}
+  - id: finalize
+    type: FINALIZE
+    goal: "Record the work and report it."
+    entry_conditions: ["tasks are verified"]
+    exit_conditions: ["the plan record is current and the report is sent"]
+    steps:
+      - id: record-progress
+        when: "a task completes"
+        do: "Record task IDs, changes, decisions, commands and results, and blockers in the assigned plan or checkpoint, then continue the next authorized task without waiting for routine feedback."
+        check: "the plan or checkpoint lists each completed task with its evidence"
+        needs: [verify-requirements]
+        source: {file: SKILL.md, section: Execute}
+      - id: report-and-land
+        when: "the final acceptance checks pass"
+        do: "Report requirement coverage, test results, unresolved limitations and artifact locations; commit only as the task authorizes; land your own worktree with horch worktree land; never push or publish."
+        check: "the report holds all 4 items and no push or publish was run"
+        needs: [final-acceptance, record-progress]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Execute}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names only the first edit and resume; the branch for a plan that reality invalidates and the handoff before context loss are not in it."
+    target: report-mismatch
+  - code: other
+    severity: medium
+    detail: "Step 7 says to land with horch worktree land, but a ledger run lands with horch ledger finish; the body does not say which applies."
+    target: report-and-land
+  - code: other
+    severity: low
+    detail: "Step 3 and step 5 name a test baseline and a review but name no skill; tdd, check and code-review are not named in the body."
+    target: baseline-and-change
