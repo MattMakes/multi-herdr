@@ -4,7 +4,7 @@
   "description": "The verified export of GATE-2-passed units. tree/ beside this file holds each listed file. The manifest holds no path of C or D: the operator command is printed on stdout only. Exit codes of recreate export: 0 exported, 1 git failed, 2 refused, 3 staged-for-operator, 5 integrity failure, 6 integration failure.",
   "type": "object",
   "required": ["schema_version", "task_id", "status", "staged", "destination", "units", "capabilities", "files",
-               "removed", "integration", "commit", "branch"],
+               "retained", "removed", "integration", "commit", "branch"],
   "additionalProperties": false,
   "properties": {
     "schema_version": {"const": 1},
@@ -28,6 +28,21 @@
         }
       }
     },
+    "retained": {
+      "type": "array",
+      "description": "the files of earlier exports that the destination keeps, because an owner that this export does not export again still owns each one. tree/ does not hold them",
+      "items": {
+        "type": "object",
+        "required": ["path", "sha256", "mode", "owners"],
+        "additionalProperties": false,
+        "properties": {
+          "path": {"type": "string", "minLength": 1},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "mode": {"enum": ["100644", "100755"]},
+          "owners": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+        }
+      }
+    },
     "removed": {
       "type": "array",
       "description": "the paths that the export removes from the destination, because each owner is exported again without them",
@@ -41,6 +56,19 @@
       "properties": {
         "status": {"enum": ["passed", "failed", "not-tested", "unverified", "not-run"]},
         "note": {"type": "string"},
+        "excluded": {
+          "type": "array",
+          "description": "the entries of the committed tree that the check cannot copy; status is then unverified and no command runs",
+          "items": {
+            "type": "object",
+            "required": ["path", "kind"],
+            "additionalProperties": false,
+            "properties": {
+              "path": {"type": "string", "minLength": 1},
+              "kind": {"enum": ["submodule", "other"]}
+            }
+          }
+        },
         "runs": {
           "type": "array",
           "items": {

@@ -7,10 +7,11 @@ import shlex
 import subprocess
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from base import FLEET_ENV, REPO, RecreateTestCase, git, git_repo, write_files
+from base import FLEET_ENV, REPO, RecreateTestCase, git, git_repo, load_schema, write_files
 
-from intakelib.recreate import authority, gate2, runner, state
+from intakelib.recreate import authority, export, gate2, runner, state
 
 LOGO = b"\x89PNG\r\n\x1a\nthe outside logo bytes 7f3a"
 MIT = "MIT License\n\nPermission is hereby granted, free of charge, to any person.\n"
@@ -46,6 +47,7 @@ LICENCE_NAMES = ("LICENSE", "LICENCE", "COPYING", "NOTICE")
 GENERATED = {"capabilities.json", "assets-needed.json", ".recreate/export-record.json"}
 FAILING_TEST = ("import unittest\n\n\nclass BrokenTest(unittest.TestCase):\n"
                 "    def test_broken(self):\n        self.assertEqual(1, 2)\n")
+ROW_FIELDS = load_schema("unit-verify")["properties"]["files"]["items"]["properties"]
 SANDBOX = runner.sandbox_kind()
 NEEDS_SANDBOX = "the integration check needs an OS sandbox on this host"
 
@@ -62,6 +64,13 @@ def write(path: Path, data) -> Path:
 
 def sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def file_row(k: Path, rel: str) -> dict:
+    row = {"path": rel, "sha256": sha(k / rel)}
+    if "mode" in ROW_FIELDS:
+        row["mode"] = "100755" if (k / rel).stat().st_mode & 0o111 else "100644"
+    return row
 
 
 def verify_record(task_id: str, unit: str, status: str, rows: list[dict]) -> dict:
@@ -183,7 +192,7 @@ class PipelineCase(RecreateTestCase):
         write_files(self.k / "out", SCAFFOLD)
 
     def bind_record(self, cap: str, status: str, paths: list[str], task_id: str | None = None) -> Path:
-        rows = [{"path": p, "sha256": sha(self.k / p)} for p in paths]
+        rows = [file_row(self.k, p) for p in paths]
         return self.bind(self.c / "units" / self.unit(cap) / "verify.json",
                          verify_record(task_id or self.c.name, self.unit(cap), status, rows))
 
@@ -378,7 +387,7 @@ class TestIntegrity(PipelineCase):
         record = self.c / "units" / self.unit("cart") / "verify.json"
         data = read(record)
         other = self.out("receipts", "src/slips/layout.py")
-        data["files"].append({"path": other, "sha256": sha(self.k / other)})
+        data["files"].append(file_row(self.k, other))
         self.bind(record, data)
         self.assert_refused(self.export(), 5, other)
 
@@ -422,11 +431,54 @@ class TestIntegrity(PipelineCase):
         self.assert_refused(r, 5, "differ only in case")
         self.assertFalse(self.dest.exists())
 
+    def test_folders_that_differ_only_in_case_refuse_before_the_stage(self) -> None:
+        self.ready_with({"cart": {"Docs/one.txt": "one\n"}, "receipts": {"docs/two.txt": "two\n"}})
+        r = self.export()
+        self.assert_refused(r, 5, "differ only in case")
+        self.assertIn("Docs", r.stderr)
+        self.assertFalse(self.dest.exists())
+        self.assertFalse((self.k / "export-stage").exists())
+
     def test_oversized_file_refuses_without_a_full_read(self) -> None:
         self.ready()
         with open(self.k / self.out("cart", "src/basket/money.py"), "r+b") as f:
             f.truncate(gate2.FILE_LIMIT * 64)
         self.assert_refused(self.export(), 5, "larger than")
+
+    def test_oversized_file_is_read_no_further_than_the_limit(self) -> None:
+        big = self.tmp / "big.bin"
+        with open(big, "wb") as f:
+            f.truncate(gate2.FILE_LIMIT * 64)
+        reads = []
+        real = os.fdopen
+
+        def counted(fd, *args, **kwargs):
+            f = real(fd, *args, **kwargs)
+            read = f.read
+            f.read = lambda n=-1: reads.append(n) or read(n)
+            return f
+
+        with mock.patch.object(export.os, "fdopen", counted):
+            with self.assertRaisesRegex(export.IntegrityFailure, "larger than"):
+                export._bounded(os.open(big, os.O_RDONLY), gate2.FILE_LIMIT, "big.bin", export.IntegrityFailure)
+        self.assertEqual(reads, [])
+
+    def test_contract_record_of_another_handoff_generation_refuses(self) -> None:
+        self.ready()
+        record = read(self.k / "contract-record.json")
+        record["generation"]["package_sha256"] = "0" * 64
+        self.bind(self.k / "contract-record.json", record)
+        self.record_gate2()
+        self.assert_refused(self.export(), 5, "generation")
+        self.assertFalse(self.dest.exists())
+
+    def test_contract_record_of_other_units_refuses(self) -> None:
+        self.ready()
+        record = read(self.k / "contract-record.json")
+        record["units"] = [self.unit("cart")]
+        self.bind(self.k / "contract-record.json", record)
+        self.record_gate2()
+        self.assert_refused(self.export(), 5, "units")
 
     def test_unreadable_folder_in_a_unit_refuses(self) -> None:
         self.ready()
@@ -505,6 +557,8 @@ class TestIntegration(PipelineCase):
         self.assertIn("integration failure: the command python3 -m unittest discover -s tests ends fail", r.stderr)
         self.assertIn("AssertionError: 1 != 2", r.stderr)
         self.assertEqual(self.tree(self.dest), {})
+        self.assertEqual(git(self.dest, "for-each-ref"), "")
+        self.assertEqual(git(self.dest, "ls-files"), "")
         self.assertEqual(self.stage_manifest()["integration"]["status"], "failed")
 
     @unittest.skipUnless(SANDBOX, NEEDS_SANDBOX)
@@ -556,13 +610,27 @@ class TestDestination(PipelineCase):
         (self.dest / "old.py").write_text("old = 2\n")
         self.assert_refused(self.export(), 2, "uncommitted")
 
-    def test_non_writable_destination_stages_in_k_and_prints_the_command(self) -> None:
+    def test_destination_other_than_the_gate1_destination_refuses(self) -> None:
         self.ready()
+        other = self.tmp / "other-app"
+        self.assert_refused(self.export("--dest", str(other)), 2, "destination_path")
+        self.assertFalse(other.exists())
+        self.assertFalse(self.dest.exists())
+
+    def test_manifest_is_bound_in_the_authority_root(self) -> None:
+        self.ready()
+        self.export()
+        t = state.load(str(self.c))
+        got = authority.trusted(t, self.k / "export-stage" / "export-manifest.json")
+        self.assertEqual(got.doc["status"], "exported")
+
+    def test_non_writable_destination_stages_in_k_and_prints_the_command(self) -> None:
         locked = self.tmp / "locked"
         locked.mkdir()
+        self.dest = dest = locked / "app"
+        self.ready()
         locked.chmod(0o500)
         self.addCleanup(locked.chmod, 0o700)
-        dest = locked / "app"
         r = self.export("--dest", str(dest))
         self.assertEqual(r.returncode, 3, r.stderr + r.stdout)
         out = json.loads(r.stdout)
@@ -586,14 +654,24 @@ echo "spawned worker-$n (pane p$n)" >&2
 UNIT_TESTS = ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."]
 SCAFFOLD_UNIT = "scaffold"
 SCAFFOLD_CHECK = ["python3", "-m", "compileall", "-q", "."]
+SCAFFOLD_RESULTS = ["python3", "report-results", SCAFFOLD_UNIT]
+RESULTS_SCRIPT = ("import json\nimport os\nimport sys\n\npath = os.environ.get('RECREATE_RESULTS')\nif path:\n"
+                  "    with open(path, 'a', encoding='utf-8') as f:\n        for item in sys.argv[1:]:\n"
+                  "            f.write(json.dumps({'id': item, 'result': 'pass'}) + '\\n')\n")
+RESULTS_TEST = ("import json\nimport os\nimport unittest\n\n\nclass ResultsTest(unittest.TestCase):\n"
+                "    def test_report_results(self):\n        path = os.environ.get('RECREATE_RESULTS')\n"
+                "        if path:\n            with open(path, 'a', encoding='utf-8') as f:\n"
+                "                for item in ('b1', 'two-lines'):\n"
+                "                    f.write(json.dumps({'id': item, 'result': 'pass'}) + '\\n')\n")
+ROLE_SCAFFOLD = {**SCAFFOLD, "report-results": RESULTS_SCRIPT}
 ROLE_CODE = {
-    "cart": {"basket/__init__.py": "", "tests/__init__.py": "",
+    "cart": {"basket/__init__.py": "", "tests/__init__.py": "", "tests/test_results.py": RESULTS_TEST,
              "basket/money.py": CLEAN_CODE["cart"]["src/basket/money.py"],
              "tests/test_money.py": ("import unittest\n\nfrom basket.money import order_total\n\n\n"
                                      "class MoneyTest(unittest.TestCase):\n    def test_two_lines(self):\n"
                                      "        lines = [{'price_cents': 250, 'qty': 2}, {'price_cents': 5, 'qty': 1}]\n"
                                      "        self.assertEqual(order_total(lines), 505)\n")},
-    "receipts": {"slips/__init__.py": "", "tests/__init__.py": "",
+    "receipts": {"slips/__init__.py": "", "tests/__init__.py": "", "tests/test_results.py": RESULTS_TEST,
                  "slips/layout.py": ("def slip(lines):\n    acc = 0\n    for line in lines:\n"
                                      "        acc += line['price_cents'] * line['qty']\n    return {'sum': acc}\n"),
                  "tests/test_layout.py": ("import unittest\n\nfrom slips.layout import slip\n\n\n"
@@ -652,7 +730,7 @@ class RolePipelineCase(PipelineCase):
                            "purpose": "Holds the order total code."},
                           {"module_id": "mod-slips", "path": "slips", "units": [self.unit("receipts")],
                            "purpose": "Holds the slip code."}]
-        doc["commands"] = {"build": [SCAFFOLD_CHECK], "test": [UNIT_TESTS]}
+        doc["commands"] = {"build": [SCAFFOLD_CHECK, SCAFFOLD_RESULTS], "test": [UNIT_TESTS]}
         return [write(self.k / "contract.json", doc)]
 
     def status(self) -> dict:
@@ -674,16 +752,16 @@ class RolePipelineCase(PipelineCase):
 
     def scaffold_report(self, role: str) -> dict:
         doc = {"role": role, "unit": SCAFFOLD_UNIT, "spec_id": f"spec-{SCAFFOLD_UNIT}", "status": "complete",
-               "changed_files": [f"out/{rel}" for rel in sorted(SCAFFOLD)] if role == "writer" else [],
-               "verification": [{"argv": SCAFFOLD_CHECK, "exit_code": 0}]}
+               "changed_files": [f"out/{rel}" for rel in sorted(ROLE_SCAFFOLD)] if role == "writer" else [],
+               "verification": [{"argv": argv, "exit_code": 0} for argv in (SCAFFOLD_CHECK, SCAFFOLD_RESULTS)]}
         if role == "reviewer":
             doc.update(verdict="pass", verdicts=[{"item": SCAFFOLD_UNIT, "result": "pass"}])
         return doc
 
     def scaffold_files(self) -> list[Path]:
-        root = write_files(self.k / "out", SCAFFOLD)
+        root = write_files(self.k / "out", ROLE_SCAFFOLD)
         report = write(self.k / "units" / SCAFFOLD_UNIT / "report.json", self.scaffold_report("writer"))
-        return [*(root / rel for rel in SCAFFOLD), report]
+        return [*(root / rel for rel in ROLE_SCAFFOLD), report]
 
     def write_scaffold(self) -> None:
         steps = [(a["step"], a["unit"]) for a in self.status()["next"]]
@@ -718,6 +796,18 @@ class RolePipelineCase(PipelineCase):
 
 
 class TestRolePipeline(RolePipelineCase):
+    @unittest.skipIf(SANDBOX, "this host has an OS sandbox, so GATE 2 can run its commands")
+    def test_scaffold_without_a_sandbox_is_unverified(self) -> None:
+        self.select()
+        self.draft_units()
+        self.role("writer", self.scaffold_files, "--unit", SCAFFOLD_UNIT)
+        self.role("reviewer", self.scaffold_review, "--unit", SCAFFOLD_UNIT)
+        r = self.cli("verify", "--unit", SCAFFOLD_UNIT)
+        self.assertEqual(r.returncode, 13, r.stderr + r.stdout)
+        self.assertEqual({u["unit_id"]: u["status"] for u in json.loads(r.stdout)["units"]},
+                         {SCAFFOLD_UNIT: "unverified"})
+
+    @unittest.skipUnless(SANDBOX, "GATE 2 needs an OS sandbox to pass a unit")
     def test_acquire_to_compare_through_every_stage(self) -> None:
         self.select()
         self.draft_units()
@@ -737,7 +827,7 @@ class TestRolePipeline(RolePipelineCase):
         out = self.must("export")
         self.assertEqual((out["status"], out["units"]), ("exported", sorted(built)))
         self.assertEqual(git(self.dest, "rev-list", "--count", "HEAD"), "1")
-        expected = {rel for files in ROLE_CODE.values() for rel in files} | set(SCAFFOLD)
+        expected = {rel for files in ROLE_CODE.values() for rel in files} | set(ROLE_SCAFFOLD)
         self.assertEqual(set(self.tree(self.dest)),
                          expected | {"capabilities.json", "assets-needed.json", ".recreate/export-record.json"})
         blob = b"\n".join(self.tree(self.dest).values()).decode("utf-8")

@@ -9,6 +9,9 @@ from intakelib import targets
 TESTS = REPO / "tests" / "skills" / "app-recreate"
 PACKAGE = INTAKE_SCRIPTS / "intakelib" / "recreate"
 KEY_NAME = "ANTHROPIC" + "_API_KEY"
+KEY_ROOTS = (APP_SKILL, PACKAGE, TESTS)
+ASCII_ROOTS = (APP_SKILL / "scripts", PACKAGE, TESTS)
+BYTECODE_ROOTS = (APP_SKILL, PACKAGE)
 
 
 def files_under(*roots: Path) -> list[Path]:
@@ -21,19 +24,21 @@ def not_plain_ascii(data: bytes) -> list[int]:
 
 class RepoRulesTest(RecreateTestCase):
     def test_no_file_holds_the_full_key_name(self):
-        for p in files_under(APP_SKILL, PACKAGE, TESTS):
+        for p in files_under(*KEY_ROOTS):
             self.assertNotIn(KEY_NAME.encode(), p.read_bytes(), str(p))
 
     def test_scripts_and_tests_are_plain_ascii_text(self):
-        for p in files_under(APP_SKILL / "scripts", PACKAGE, TESTS):
+        for p in files_under(*ASCII_ROOTS):
             self.assertEqual(not_plain_ascii(p.read_bytes()), [], str(p))
 
     def test_skill_holds_no_bytecode(self):
-        found = [p for root in (APP_SKILL, PACKAGE) for p in root.rglob("*")
+        found = [p for root in BYTECODE_ROOTS for p in root.rglob("*")
                  if p.suffix == ".pyc" or p.name == "__pycache__"]
         self.assertEqual(found, [])
 
-    def test_rules_cover_the_package_of_the_cli(self):
+    def test_each_rule_covers_the_package_of_the_cli(self):
+        for roots in (KEY_ROOTS, ASCII_ROOTS, BYTECODE_ROOTS):
+            self.assertIn(PACKAGE, roots)
         self.assertIn(PACKAGE / "export.py", files_under(PACKAGE))
 
     def test_skill_holds_no_licence_or_notice_file(self):

@@ -5,6 +5,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import stat
@@ -16,9 +17,10 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from .. import schema, targets, task
-from . import app_domain, app_roles, authority, gate1, gate2, runner, state
+from . import app_domain, app_handoff, app_roles, app_scan, authority, gate1, gate2, runner, state
 
 STAGE = "export-stage"
+NEW_STAGE = ".export-stage-new"
 TREE = "tree"
 MANIFEST = "export-manifest.json"
 MANIFEST_KIND = "export-manifest"
@@ -28,6 +30,7 @@ CAPABILITIES = "capabilities.json"
 ASSETS_NEEDED = "assets-needed.json"
 CONTRACT = "contract.json"
 CONTRACT_RECORD = "contract-record.json"
+PACKAGE = "handoff/package.json"
 GENERATED = "generated"
 EXPORTED, STAGED, FAILED = "exported", "staged-for-operator", "integration-failed"
 PASSED = "passed"
@@ -47,15 +50,24 @@ SCAFFOLD_OWNER = "@scaffold"
 GENERATED_OWNER = "@generated"
 INITIAL_BRANCH = "main"
 DEST_LIMIT = 16 << 20
-REGULAR, EXECUTABLE = "100644", "100755"
+CHECK_FILE_LIMIT = 1 << 28
+CHECK_TREE_LIMIT = 1 << 30
+REGULAR, EXECUTABLE, LINK, GITLINK = "100644", "100755", "120000", "160000"
 FILE_MODES = {REGULAR: 0o644, EXECUTABLE: 0o755}
+COPIED = (REGULAR, EXECUTABLE, LINK)
+ENTRY_KINDS = {GITLINK: "submodule"}
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-WRITE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
-LOCKS = "export-locks"
+NEW_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+INDEX, INDEX_LOCK = "index", "index.lock"
 TASK_LOCK = "export.lock"
 TAIL = 2000
 NOT_RUN = "not-run"
+CAPABILITY_KEYS = frozenset(("capability_id", "clean_id", "title", "summary", "behaviors", "acceptance_criteria",
+                             "unknowns", "asset_slots", "depends_on", "evidence_files", "wave", "decision"))
+CAPABILITY_TEXT = ("title", "summary", "behaviors", "acceptance_criteria", "unknowns")
+SLOT_KEYS = frozenset(("slot_id", "kind", "format", "width", "height", "status", "used_by"))
+SLOT_ID = re.compile(r"(image|font|audio|video|copy)-[0-9a-f]{10}")
 
 
 class ExportRefused(task.TaskError):
@@ -106,6 +118,8 @@ class Export:
     removed: list[str] = field(default_factory=list)
     integration: dict = field(default_factory=dict)
     deps: dict[str, list[str]] = field(default_factory=dict)
+    outside: set[str] = field(default_factory=set)
+    caps: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -113,6 +127,17 @@ class Journal:
     files: list[tuple[str, tuple[bytes, str] | None]] = field(default_factory=list)
     dirs: list[str] = field(default_factory=list)
     current: str = ""
+    ref: str | None = None
+    head: tuple[str, str] | None = None
+
+
+@dataclass(frozen=True)
+class Repo:
+    root: int
+    git_dir: int
+    lock: int
+    branch: str
+    commit: str
 
 
 def _sha(data: bytes) -> str:
@@ -163,22 +188,19 @@ def _k_file(k: Path, rel: str) -> tuple[bytes, str]:
     return _bounded(fd, gate2.FILE_LIMIT, rel, IntegrityFailure)
 
 
-def _trusted_bytes(t: task.Task, path: Path) -> bytes:
+def _checked(t: task.Task, path: Path) -> authority.Trusted:
     try:
-        return authority.check(t, path)
+        return authority.trusted(t, path)
     except authority.AuthorityRefused as e:
         raise IntegrityFailure(str(e)) from None
 
 
-def _trusted(t: task.Task, path: Path):
-    return json.loads(_trusted_bytes(t, path))
+def _trusted_bytes(t: task.Task, path: Path) -> bytes:
+    return _checked(t, path).body
 
 
-def _load_record(t: task.Task, path: Path, unit: str):
-    try:
-        return _trusted(t, path)
-    except (ValueError, UnicodeDecodeError) as e:
-        raise IntegrityFailure(f"units/{unit}/verify.json is not valid JSON: {e}") from None
+def _trusted(t: task.Task, path: Path) -> dict:
+    return _checked(t, path).doc
 
 
 def _check_record(t: task.Task, record, unit: str) -> dict:
@@ -195,7 +217,7 @@ def _read_record(t: task.Task, unit: str) -> dict | None:
     path = t.c / "units" / unit / "verify.json"
     if not path.is_file():
         return None
-    return _check_record(t, _load_record(t, path, unit), unit)
+    return _check_record(t, _trusted(t, path), unit)
 
 
 def _context(t: task.Task) -> dict:
@@ -205,11 +227,30 @@ def _context(t: task.Task) -> dict:
     return _trusted(t, path)
 
 
-def _contract(t: task.Task) -> dict:
-    record = _trusted(t, t.k / CONTRACT_RECORD)
-    data, _ = _k_file(t.k, CONTRACT)
-    if not isinstance(record, dict) or record.get("sha256") != _sha(data):
+def _generation(t: task.Task) -> dict:
+    found = app_handoff.generation(t)
+    if found.get("refused"):
+        raise IntegrityFailure(f"the handoff generation of task {t.id} is refused: {found['refused']}")
+    return found
+
+
+def _package_units(t: task.Task) -> list[str]:
+    return sorted(str(i.get("unit_id")) for i in _trusted(t, t.k / PACKAGE).get("items", []))
+
+
+def _check_contract_record(t: task.Task, record: dict, data: bytes) -> None:
+    if record.get("sha256") != _sha(data):
         raise IntegrityFailure(f"K/{CONTRACT} does not match K/{CONTRACT_RECORD}")
+    if record.get("generation") != _generation(t):
+        raise IntegrityFailure(f"K/{CONTRACT_RECORD} is of another handoff generation: run recreate contract again")
+    units = record.get("units")
+    if not isinstance(units, list) or sorted(map(str, units)) != _package_units(t):
+        raise IntegrityFailure(f"K/{CONTRACT_RECORD} names other units than K/{PACKAGE}: run recreate contract again")
+
+
+def _contract(t: task.Task) -> dict:
+    data, _ = _k_file(t.k, CONTRACT)
+    _check_contract_record(t, _trusted(t, t.k / CONTRACT_RECORD), data)
     try:
         return json.loads(data)
     except (ValueError, UnicodeDecodeError):
@@ -224,7 +265,7 @@ def _node_deps(node) -> tuple[str, list[str]] | None:
 
 
 def _check_graph_digest(t: task.Task, graph: dict) -> None:
-    if graph.get("capability_list_sha256") != _sha(_trusted_bytes(t, t.c / "capabilities.json")):
+    if graph.get("capability_list_sha256") != _checked(t, t.c / "capabilities.json").sha256:
         raise IntegrityFailure("C/graph.json has no capability_list_sha256 that matches C/capabilities.json: "
                                "run recreate graph again")
 
@@ -239,29 +280,39 @@ def _unit_nodes(graph: dict) -> list:
 
 def graph_deps(t: task.Task) -> dict[str, list[str]]:
     graph = _trusted(t, t.c / "graph.json")
-    if not isinstance(graph, dict):
-        raise IntegrityFailure("C/graph.json is not a JSON object: run recreate graph again")
     _check_graph_digest(t, graph)
     return app_roles.clean_deps(t, dict(p for p in map(_node_deps, _unit_nodes(graph)) if p))
 
 
-def _passed_record(t: task.Task, unit: dict, builds: set[str]) -> dict | None:
-    uid = unit["unit_id"]
-    if uid not in builds:
+def _passed_record(t: task.Task, uid: str, deps: list[str]) -> dict | None:
+    if app_domain.unit_incident(t, uid):
         return None
     record = _read_record(t, uid)
     if record is None or record.get("status") != PASSED:
         return None
-    return record if app_roles.fresh_record(t, uid, app_roles.plan_deps(t, uid)) else None
+    return record if app_roles.fresh_record(t, uid, deps) else None
+
+
+def _blocked(chosen: dict, deps: dict[str, list[str]]) -> set[str]:
+    return {u for u in chosen if any(d != app_roles.SCAFFOLD and d not in chosen for d in deps.get(u, []))}
+
+
+def _closure(chosen: dict, deps: dict[str, list[str]]) -> dict:
+    blocked = _blocked(chosen, deps)
+    while blocked:
+        chosen = {u: pair for u, pair in chosen.items() if u not in blocked}
+        blocked = _blocked(chosen, deps)
+    return chosen
 
 
 def passed_units(t: task.Task, decision: dict) -> list[tuple[dict, dict]]:
-    builds = set(app_roles.build_units(t, decision))
-    pairs = [(unit, _passed_record(t, unit, builds)) for unit in _context(t)["units"]]
-    out = [(unit, record) for unit, record in pairs if record is not None]
-    if not out:
+    deps = app_roles.plan(t, decision)["deps"]
+    units = [u for u in _context(t)["units"] if u["unit_id"] in deps and u["unit_id"] != app_roles.SCAFFOLD]
+    pairs = {u["unit_id"]: (u, _passed_record(t, u["unit_id"], deps[u["unit_id"]])) for u in units}
+    chosen = _closure({uid: pair for uid, pair in pairs.items() if pair[1] is not None}, deps)
+    if not chosen:
         raise ExportRefused(f"task {t.id}: no unit passed GATE 2, so there is nothing to export")
-    return sorted(out, key=lambda pair: pair[0]["unit_id"])
+    return [chosen[uid] for uid in sorted(chosen)]
 
 
 def _bad_path(rel: str) -> bool:
@@ -290,16 +341,18 @@ def _dest_path(unit: str, rel: str) -> str:
     return dest_rel
 
 
-def _verified(k: Path, rel: str, digest: str) -> Item:
+def _verified(k: Path, row: dict) -> Item:
+    rel = row["path"]
     data, mode = _k_file(k, rel)
-    if _sha(data) != digest:
+    if _sha(data) != row["sha256"]:
         raise IntegrityFailure(f"{rel} does not match the SHA-256 of its GATE 2 record")
+    if row.get("mode", mode) != mode:
+        raise IntegrityFailure(f"{rel} has the mode {mode} in K, and its GATE 2 record binds {row['mode']}")
     return Item(rel, data, mode)
 
 
 def _entry(k: Path, unit: str, row: dict) -> tuple[str, Item]:
-    dest_rel = _dest_path(unit, row["path"])
-    return dest_rel, _verified(k, row["path"], row["sha256"])
+    return _dest_path(unit, row["path"]), _verified(k, row)
 
 
 def _place(e: Export, dest_rel: str, item: Item) -> None:
@@ -360,23 +413,24 @@ def _unlisted(e: Export, listed: set[str]) -> None:
         raise IntegrityFailure(f"{extra[0]} is in K but in no GATE 2 record of a passed unit")
 
 
-def _fold_map(e: Export) -> dict[str, str]:
-    found: dict[str, str] = {}
-    for dest_rel in sorted(e.files):
-        other = found.setdefault(_fold(dest_rel), dest_rel)
-        if other != dest_rel:
-            raise IntegrityFailure(f"{e.files[other].source} and {e.files[dest_rel].source} export to {other} and "
-                                   f"{dest_rel}, which differ only in case or Unicode form")
-    return found
+def _claims(dest_rel: str) -> list[tuple[str, bool, str]]:
+    return [(f, False, dest_rel) for f in _folders(dest_rel)] + [(dest_rel, True, dest_rel)]
+
+
+def _check_claim(e: Export, known: tuple[str, bool, str], new: tuple[str, bool, str]) -> None:
+    first, second = e.files[known[2]].source, e.files[new[2]].source
+    if known[0] != new[0]:
+        raise IntegrityFailure(f"{first} and {second} export to {known[0]} and {new[0]}, which differ only in case "
+                               "or Unicode form")
+    if (known[1] or new[1]) and known != new:
+        raise IntegrityFailure(f"{first} exports the file {known[0]}, and {second} exports {new[2]} inside it")
 
 
 def check_paths(e: Export) -> None:
-    folded = _fold_map(e)
+    seen: dict[str, tuple[str, bool, str]] = {}
     for dest_rel in sorted(e.files):
-        clash = next((folded[f] for f in map(_fold, _folders(dest_rel)) if f in folded), None)
-        if clash is not None:
-            raise IntegrityFailure(f"{e.files[clash].source} exports the file {clash}, and "
-                                   f"{e.files[dest_rel].source} exports {dest_rel} inside it")
+        for claim in _claims(dest_rel):
+            _check_claim(e, seen.setdefault(_fold(claim[0]), claim), claim)
 
 
 def collect(e: Export, records: list[dict]) -> None:
@@ -396,35 +450,53 @@ def _outside_digests(t: task.Task) -> set[str]:
     return {row.get("sha256") for row in assets + files} - {None, EMPTY_SHA256}
 
 
+def _copied(e: Export, digests: dict[str, str]) -> None:
+    copied = sorted(d for d, digest in digests.items() if digest in e.outside)
+    if copied:
+        raise IntegrityFailure(f"{copied[0]} has the same bytes as a file of the outside app")
+
+
 def check_clean(e: Export) -> None:
     licences = sorted(d for d in e.files if _licence_name(d))
     if licences:
         raise IntegrityFailure(f"{', '.join(licences)}: each is a licence or notice file; the export carries no "
                                "such file")
-    outside = _outside_digests(e.t)
-    copied = sorted(d for d, item in e.files.items() if _sha(item.data) in outside)
-    if copied:
-        raise IntegrityFailure(f"{copied[0]} has the same bytes as a file of the outside app")
+    e.outside = _outside_digests(e.t)
+    _copied(e, {d: _sha(item.data) for d, item in e.files.items()})
 
 
-def _remaining(e: Export, row: dict) -> set[str]:
-    return set(row["owners"]) - {u["unit_id"] for u in e.units} - {SCAFFOLD_OWNER, GENERATED_OWNER}
+def _selected(e: Export) -> set[str]:
+    return {u["unit_id"] for u in e.units}
+
+
+def _retained_units(e: Export) -> bool:
+    return any(c["capability_id"] not in _selected(e) for c in e.prior.caps)
+
+
+def _others(e: Export, row: dict) -> set[str]:
+    return set(row["owners"]) - _selected(e) - {SCAFFOLD_OWNER, GENERATED_OWNER}
+
+
+def _keepers(e: Export, row: dict) -> set[str]:
+    scaffold = {SCAFFOLD_OWNER} & set(row["owners"]) if _retained_units(e) else set()
+    return _others(e, row) | scaffold
 
 
 def _join(e: Export, path: str, row: dict) -> None:
-    remaining = _remaining(e, row)
-    if remaining and row["sha256"] != _sha(e.files[path].data):
+    remaining = _others(e, row)
+    item = e.files[path]
+    if remaining and (row["sha256"], row["mode"]) != (_sha(item.data), item.mode):
         raise ExportRefused(f"{path} belongs to {', '.join(sorted(remaining))}, which this export does not export "
-                            "again, and this export writes other bytes to it. Export those units in this task too, "
-                            "or move the file in the unit")
+                            "again, and this export writes other bytes or another mode to it. Export those units in "
+                            "this task too, or move the file in the unit")
     e.owners[path] |= remaining
 
 
 def _plan_path(e: Export, path: str, row: dict) -> None:
     if path in e.files:
         _join(e, path, row)
-    elif _remaining(e, row):
-        e.kept[path] = {**row, "owners": sorted(_remaining(e, row))}
+    elif _keepers(e, row):
+        e.kept[path] = {**row, "owners": sorted(_keepers(e, row))}
     else:
         e.removed.append(path)
 
@@ -433,10 +505,11 @@ def plan(e: Export) -> None:
     for path, row in sorted(e.prior.files.items()):
         if path not in GENERATED_NAMES:
             _plan_path(e, path, row)
+    _copied(e, {p: row["sha256"] for p, row in e.kept.items()})
 
 
 def _handed_off(t: task.Task, unit_id: str) -> str | None:
-    items = _trusted(t, t.k / "handoff" / "package.json")["items"]
+    items = _trusted(t, t.k / PACKAGE)["items"]
     return next((i["sha256"] for i in items if i["unit_id"] == unit_id), None)
 
 
@@ -444,7 +517,7 @@ def _spec(t: task.Task, unit: dict) -> dict:
     digest = _handed_off(t, unit["unit_id"])
     body = _trusted_bytes(t, t.k / unit["spec"]) if digest is not None else b""
     if digest is None or _sha(body) != digest:
-        raise IntegrityFailure(f"the handed-off spec of unit {unit['unit_id']} does not match K/handoff/package.json")
+        raise IntegrityFailure(f"the handed-off spec of unit {unit['unit_id']} does not match K/{PACKAGE}")
     return json.loads(body)
 
 
@@ -467,20 +540,19 @@ def _unit_files(e: Export, unit: str) -> list[str]:
     return sorted(d for d, owners in e.owners.items() if unit in owners)
 
 
-def _capability(e: Export, unit: dict, units: set[str]) -> dict:
+def _capability(e: Export, unit: dict, known: set[str]) -> dict:
     uid = unit["unit_id"]
     return {
         "capability_id": uid, "clean_id": uid, **_from_spec(_spec(e.t, unit)),
-        "depends_on": sorted(set(e.deps.get(uid, [])) & units),
+        "depends_on": sorted(set(e.deps.get(uid, [])) & known),
         "evidence_files": _unit_files(e, unit["unit_id"]), "wave": unit["wave"], "decision": "build",
     }
 
 
 def capability_list(e: Export) -> dict:
-    units = {u["unit_id"] for u in e.units}
-    new = [_capability(e, u, units) for u in e.units]
-    ids = {c["capability_id"] for c in new}
-    kept = [c for c in e.prior.caps if c["capability_id"] not in ids]
+    kept = [c for c in e.prior.caps if c["capability_id"] not in _selected(e)]
+    known = _selected(e) | {c["capability_id"] for c in kept}
+    new = [_capability(e, u, known) for u in e.units]
     return {"schema_version": 1, "task_id": e.t.id, "target": {"kind": "internal", "name": e.dest.name},
             "asset_manifest": ASSETS_NEEDED, "unknowns": [],
             "capabilities": sorted(kept + new, key=lambda c: c["capability_id"])}
@@ -506,10 +578,13 @@ def _json_bytes(data: dict) -> bytes:
     return (json.dumps(data, indent=2, sort_keys=True, ensure_ascii=True) + "\n").encode("ascii")
 
 
+def _record_entry(e: Export, path: str, item: Item) -> dict:
+    return {"sha256": _sha(item.data), "mode": item.mode, "owners": sorted(e.owners.get(path, {GENERATED_OWNER}))}
+
+
 def export_record(e: Export) -> dict:
     files = dict(e.kept)
-    files.update({p: {"sha256": _sha(item.data), "owners": sorted(e.owners.get(p, {GENERATED_OWNER}))}
-                  for p, item in e.files.items() if p != RECORD})
+    files.update({p: _record_entry(e, p, item) for p, item in e.files.items() if p != RECORD})
     return {"schema_version": 1, "files": dict(sorted(files.items()))}
 
 
@@ -585,10 +660,17 @@ def _read_at(root: int, rel: str) -> tuple[bytes, str] | None:
 
 
 def _write_leaf(parent: int, name: str, data: bytes, mode: str) -> None:
-    fd = os.open(name, WRITE_FLAGS, FILE_MODES[mode], dir_fd=parent)
-    with os.fdopen(fd, "wb") as f:
-        f.write(data)
-        os.fchmod(f.fileno(), FILE_MODES[mode])
+    tmp = f".recreate-{os.urandom(6).hex()}"
+    fd = os.open(tmp, NEW_FLAGS, 0o600, dir_fd=parent)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            os.fchmod(f.fileno(), FILE_MODES[mode])
+        os.rename(tmp, name, src_dir_fd=parent, dst_dir_fd=parent)
+    except BaseException:
+        with suppress(OSError):
+            os.unlink(tmp, dir_fd=parent)
+        raise
 
 
 def _create(root: int, rel: str, item: Item, created: list[str]) -> None:
@@ -598,8 +680,11 @@ def _create(root: int, rel: str, item: Item, created: list[str]) -> None:
 
 def _put(root: int, rel: str, item: Item, journal: Journal) -> None:
     journal.current = rel
-    journal.files.append((rel, _read_at(root, rel)))
+    old = _read_at(root, rel)
+    if old == (item.data, item.mode):
+        return
     _create(root, rel, item, journal.dirs)
+    journal.files.append((rel, old))
 
 
 def _rmdir(root: int, folder: str) -> bool:
@@ -616,28 +701,29 @@ def _drop(root: int, rel: str, journal: Journal) -> None:
     old = _read_at(root, rel)
     if old is None:
         return
-    journal.files.append((rel, old))
     with _parent(root, rel) as (parent, name):
         os.unlink(name, dir_fd=parent)
+    journal.files.append((rel, old))
     for folder in reversed(_folders(rel)):
         if not _rmdir(root, folder):
             return
 
 
 def _restore(root: int, rel: str, old: tuple[bytes, str] | None) -> None:
-    with _parent(root, rel, []) as (parent, name):
-        if old is None:
+    if old is None:
+        with suppress(FileNotFoundError), _parent(root, rel) as (parent, name):
             os.unlink(name, dir_fd=parent)
-        else:
-            _write_leaf(parent, name, *old)
+        return
+    with _parent(root, rel, []) as (parent, name):
+        _write_leaf(parent, name, *old)
 
 
-def _rollback(root: int, journal: Journal) -> None:
-    for rel, old in reversed(journal.files):
-        with suppress(OSError, task.TaskError):
-            _restore(root, rel, old)
-    for folder in reversed(journal.dirs):
-        _rmdir(root, folder)
+def _restored(root: int, rel: str, old: tuple[bytes, str] | None) -> bool:
+    try:
+        _restore(root, rel, old)
+    except (OSError, task.TaskError):
+        return False
+    return True
 
 
 def _apply(e: Export, root: int, journal: Journal) -> None:
@@ -654,22 +740,22 @@ def _open_root(dest: Path) -> int:
         raise ExportRefused(f"cannot read the destination {dest}: {err.strerror}") from None
 
 
+def _same_dir(path: Path, fd: int) -> None:
+    try:
+        info = os.stat(path, follow_symlinks=False)
+    except OSError:
+        info = None
+    held = os.fstat(fd)
+    if info is None or (info.st_dev, info.st_ino) != (held.st_dev, held.st_ino):
+        raise Unsafe(f"{path} is not the folder that the export opened; something moved it while the export ran")
+
+
 def _read_in(root: int, dest: Path, rel: str) -> bytes | None:
     try:
         found = _read_at(root, rel)
     except OSError as err:
         raise ExportRefused(f"cannot read {rel} in {dest}: {err.strerror}") from None
     return None if found is None else found[0]
-
-
-def _dest_file(dest: Path, rel: str) -> bytes | None:
-    if not dest.is_dir():
-        return None
-    root = _open_root(dest)
-    try:
-        return _read_in(root, dest, rel)
-    finally:
-        os.close(root)
 
 
 def _parse_dest(data: bytes, where: str):
@@ -685,57 +771,122 @@ def _owner_list(value) -> bool:
 
 def _record_row(rel, row) -> bool:
     return (isinstance(rel, str) and not _bad_path(rel) and isinstance(row, dict)
-            and isinstance(row.get("sha256"), str) and _owner_list(row.get("owners")))
+            and isinstance(row.get("sha256"), str) and row.get("mode") in FILE_MODES
+            and _owner_list(row.get("owners")))
 
 
 def _record_files(data: bytes, where: str) -> dict[str, dict]:
     doc = _parse_dest(data, where)
     files = doc.get("files") if isinstance(doc, dict) else None
     if not isinstance(files, dict) or not all(_record_row(rel, row) for rel, row in files.items()):
-        raise ExportRefused(f"{where} is not a valid export record: it needs a files map of path to sha256 and "
-                            "owners")
+        raise ExportRefused(f"{where} is not a valid export record: it needs a files map of path to sha256, mode "
+                            "and owners")
     return files
 
 
-def _prior_caps(dest: Path, files: dict) -> list[dict]:
-    data = _dest_file(dest, CAPABILITIES) if CAPABILITIES in files else None
+def _refuse_cap(where: str, cap: dict, problem: str) -> None:
+    raise ExportRefused(f"{where}: the capability {cap['capability_id']} {problem}. The export keeps only metadata "
+                        "that an export wrote. Restore the file from the last export commit, and run the export again")
+
+
+def _cap_ids(cap: dict) -> list[str]:
+    bad_ids = [i for i in (cap["capability_id"], *cap["depends_on"]) if not app_roles.CLEAN_ID.fullmatch(i)]
+    bad_slots = [s for s in cap["asset_slots"] if not SLOT_ID.fullmatch(s)]
+    return bad_ids + bad_slots + ([] if cap.get("clean_id") == cap["capability_id"] else ["clean_id"])
+
+
+def _cap_evidence(cap: dict, files: dict) -> list[str]:
+    return [p for p in cap.get("evidence_files", []) if cap["capability_id"] not in files.get(p, {}).get("owners", [])]
+
+
+def _check_cap(cap: dict, files: dict, where: str) -> None:
+    extra = sorted(set(cap) - CAPABILITY_KEYS)
+    if extra:
+        _refuse_cap(where, cap, f"has the field(s) {', '.join(extra)}, which no export writes")
+    if _cap_ids(cap):
+        _refuse_cap(where, cap, f"names {', '.join(_cap_ids(cap))}, which is not a clean id or a clean slot id")
+    if _cap_evidence(cap, files):
+        _refuse_cap(where, cap, f"names the evidence file {_cap_evidence(cap, files)[0]}, which the export record "
+                                "does not give to it")
+
+
+def _cap_texts(cap: dict) -> list[str]:
+    values = [cap.get(key) for key in CAPABILITY_TEXT]
+    return [v for value in values for v in (value if isinstance(value, list) else [value]) if isinstance(v, str)]
+
+
+def _check_wall(t: task.Task, texts: list[str], where: str) -> None:
+    found = app_scan.scan_clean_text("\n".join(texts), t)
+    if found:
+        raise ExportRefused(f"{where} holds text that fails the wall check of task {t.id}: "
+                            f"{'; '.join(f'{f.check}: {f.detail}' for f in found)}. Remove the text from the file "
+                            "in a commit, and run the export again")
+
+
+def _prior_caps(t: task.Task, data: bytes | None, files: dict, where: str) -> list[dict]:
     if data is None:
         return []
-    doc = _parse_dest(data, f"{dest / CAPABILITIES}")
+    doc = _parse_dest(data, where)
     errors = schema.validate(doc, state.load_schema(LIST_KIND))
     if errors:
-        raise ExportRefused(f"{dest / CAPABILITIES} fails {LIST_KIND}.schema.json: {errors[0]}")
+        raise ExportRefused(f"{where} fails {LIST_KIND}.schema.json: {errors[0]}")
+    for cap in doc["capabilities"]:
+        _check_cap(cap, files, where)
+    _check_wall(t, [s for cap in doc["capabilities"] for s in _cap_texts(cap)], where)
     return doc["capabilities"]
 
 
-def _slot_row(row) -> bool:
-    return isinstance(row, dict) and isinstance(row.get("slot_id"), str)
+def _slot_problem(row) -> str | None:
+    if not isinstance(row, dict) or not isinstance(row.get("slot_id"), str) or not SLOT_ID.fullmatch(row["slot_id"]):
+        return "a row with no clean slot_id"
+    extra = sorted(set(row) - SLOT_KEYS)
+    return f"the slot {row['slot_id']} with the field(s) {', '.join(extra)}, which no export writes" if extra else None
 
 
-def _prior_assets(dest: Path, files: dict) -> list[dict]:
-    data = _dest_file(dest, ASSETS_NEEDED) if ASSETS_NEEDED in files else None
+def _prior_assets(t: task.Task, data: bytes | None, where: str) -> list[dict]:
     if data is None:
         return []
-    doc = _parse_dest(data, f"{dest / ASSETS_NEEDED}")
+    doc = _parse_dest(data, where)
     rows = doc.get("assets") if isinstance(doc, dict) else None
-    if not isinstance(rows, list) or not all(_slot_row(r) for r in rows):
-        raise ExportRefused(f"{dest / ASSETS_NEEDED} is not a valid asset checklist: it needs an assets list with "
-                            "a slot_id in each")
+    if not isinstance(rows, list):
+        raise ExportRefused(f"{where} is not a valid asset checklist: it needs an assets list")
+    problem = next(filter(None, map(_slot_problem, rows)), None)
+    if problem:
+        raise ExportRefused(f"{where} has {problem}. Restore the file from the last export commit, and run the "
+                            "export again")
+    _check_wall(t, [str(r.get("format", "")) for r in rows], where)
     return rows
 
 
-def read_prior(dest: Path) -> Prior:
-    data = _dest_file(dest, RECORD)
+def _generated_in(root: int, dest: Path, files: dict, name: str) -> bytes | None:
+    return _read_in(root, dest, name) if name in files else None
+
+
+def read_prior(t: task.Task, root: int, dest: Path) -> Prior:
+    data = _read_in(root, dest, RECORD)
     if data is None:
         return Prior()
     files = _record_files(data, f"{dest / RECORD}")
-    return Prior(files, _prior_caps(dest, files), _prior_assets(dest, files), _sha(data))
+    caps = _prior_caps(t, _generated_in(root, dest, files, CAPABILITIES), files, f"{dest / CAPABILITIES}")
+    assets = _prior_assets(t, _generated_in(root, dest, files, ASSETS_NEEDED), f"{dest / ASSETS_NEEDED}")
+    return Prior(files, caps, assets, _sha(data))
 
 
-def _accepted(e: Export, rel: str) -> set[str]:
-    digests = {_sha(e.files[rel].data)} if rel in e.files else set()
-    prior = e.prior.record_sha if rel == RECORD else e.prior.files.get(rel, {}).get("sha256")
-    return digests | ({prior} - {None})
+def _staged_prior(t: task.Task, dest: Path) -> Prior:
+    if not dest.is_dir():
+        return Prior()
+    root = _open_root(dest)
+    try:
+        return read_prior(t, root, dest)
+    finally:
+        os.close(root)
+
+
+def _accepted(e: Export, rel: str) -> set[tuple[str, str]]:
+    found = {(_sha(e.files[rel].data), e.files[rel].mode)} if rel in e.files else set()
+    row = e.prior.files.get(rel, {})
+    prior = (e.prior.record_sha, REGULAR) if rel == RECORD else (row.get("sha256"), row.get("mode"))
+    return found | ({prior} if prior[0] else set())
 
 
 def _conflict(e: Export, root: int, rel: str) -> str | None:
@@ -743,13 +894,19 @@ def _conflict(e: Export, root: int, rel: str) -> str | None:
         found = _read_at(root, rel)
     except Unsafe as why:
         return f"{rel} ({why})"
-    if found is None or _sha(found[0]) in _accepted(e, rel):
+    if found is None or (_sha(found[0]), found[1]) in _accepted(e, rel):
         return None
-    return f"{rel} (a person changed or added it after the last export)"
+    return f"{rel} (a person changed, added or changed the mode of it after the last export)"
+
+
+def _cleared(rel: str, removed: set[str]) -> bool:
+    return any(f in removed for f in _folders(rel)) or any(r.startswith(f"{rel}/") for r in removed)
 
 
 def check_changed(e: Export, root: int) -> None:
-    found = [c for c in (_conflict(e, root, rel) for rel in sorted(set(e.files) | set(e.removed))) if c]
+    removed = set(e.removed)
+    paths = sorted(p for p in set(e.files) | removed if p in removed or not _cleared(p, removed))
+    found = [c for c in (_conflict(e, root, rel) for rel in paths) if c]
     if found:
         raise ExportRefused(f"the destination repository {e.dest} has {len(found)} path(s) that this export cannot "
                             f"write or remove: {'; '.join(found)}. Restore or move each file, commit, and run the "
@@ -778,9 +935,11 @@ def _write_all(root: Path, files: dict[str, Item]) -> None:
 
 
 def stage(e: Export) -> Path:
-    root = e.t.k / STAGE
+    root, new = e.t.k / STAGE, e.t.k / NEW_STAGE
+    _clear_stage(new)
+    _write_all(new / TREE, e.files)
     _clear_stage(root)
-    _write_all(root / TREE, e.files)
+    os.rename(new, root)
     return root
 
 
@@ -789,10 +948,16 @@ def _rows(e: Export) -> list[dict]:
             for d, item in sorted(e.files.items())]
 
 
-def manifest(e: Export, caps: list[str], delivery: dict) -> dict:
+def _retained_rows(e: Export) -> list[dict]:
+    return [{"path": p, "sha256": row["sha256"], "mode": row["mode"], "owners": row["owners"]}
+            for p, row in sorted(e.kept.items())]
+
+
+def manifest(e: Export, delivery: dict) -> dict:
     return {"schema_version": 1, "task_id": e.t.id, "staged": str(e.t.k / STAGE / TREE),
-            "destination": str(e.dest), "units": [u["unit_id"] for u in e.units], "capabilities": caps,
-            "files": _rows(e), "removed": list(e.removed), "integration": e.integration, **delivery}
+            "destination": str(e.dest), "units": [u["unit_id"] for u in e.units], "capabilities": e.caps,
+            "files": _rows(e), "retained": _retained_rows(e), "removed": list(e.removed),
+            "integration": e.integration, **delivery}
 
 
 def writable(dest: Path) -> bool:
@@ -820,16 +985,29 @@ def _text(data: bytes) -> str:
     return data.decode("utf-8", "surrogateescape").strip()
 
 
-def git(dest: Path, *args: str, check: bool = True, data: bytes = b"",
-        env: dict | None = None) -> subprocess.CompletedProcess:
+def _spawn(dest: Path, args: tuple[str, ...], env: dict | None, **io) -> subprocess.CompletedProcess:
     try:
-        r = subprocess.run(["git", *GIT_SAFE, *args], cwd=dest, env=_git_env(dest, env), input=data,
-                           capture_output=True, timeout=GIT_TIMEOUT)
+        return subprocess.run(["git", *GIT_SAFE, *args], cwd=dest, env=_git_env(dest, env), timeout=GIT_TIMEOUT,
+                              **io)
     except (OSError, subprocess.TimeoutExpired) as err:
         raise GitFailed(f"git {args[0]} in {dest} did not run: {err}") from None
-    if check and r.returncode != 0:
+
+
+def _require_ok(dest: Path, args: tuple[str, ...], r: subprocess.CompletedProcess) -> None:
+    if r.returncode != 0:
         raise GitFailed(f"git {args[0]} in {dest} exited {r.returncode}: {_text(r.stderr)}")
+
+
+def git(dest: Path, *args: str, check: bool = True, data: bytes = b"",
+        env: dict | None = None) -> subprocess.CompletedProcess:
+    r = _spawn(dest, args, env, input=data, capture_output=True)
+    if check:
+        _require_ok(dest, args, r)
     return r
+
+
+def _git_into(dest: Path, fd: int, *args: str) -> None:
+    _require_ok(dest, args, _spawn(dest, args, None, stdin=subprocess.DEVNULL, stdout=fd, stderr=subprocess.PIPE))
 
 
 def _out(dest: Path, *args: str, **kw) -> str:
@@ -876,9 +1054,13 @@ def _init_repo(dest: Path) -> None:
 
 def _clean_head(dest: Path) -> str | None:
     _check_config(dest)
+    head = _ref(dest, "HEAD")
     if git(dest, "status", "--porcelain", "-z", "--untracked-files=all").stdout:
         raise ExportRefused(f"the destination repository {dest} has uncommitted changes; commit or stash them")
-    return _ref(dest, "HEAD")
+    if head is None and git(dest, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored").stdout:
+        raise ExportRefused(f"the destination repository {dest} has no commit and holds ignored files; the first "
+                            "export needs an empty work tree. Move the ignored files out")
+    return head
 
 
 def _open_repo(dest: Path) -> str | None:
@@ -899,13 +1081,13 @@ def _index_row(path: str, entry: tuple[str, str]) -> str:
 
 def _index_info(expected: dict[str, tuple[str, str]], removed: list[str]) -> bytes:
     gone = ("0", "0" * len(next(iter(expected.values()))[1]))
-    rows = [_index_row(p, entry) for p, entry in expected.items()] + [_index_row(p, gone) for p in removed]
+    rows = [_index_row(p, gone) for p in removed] + [_index_row(p, entry) for p, entry in expected.items()]
     return "".join(rows).encode("utf-8", "surrogateescape")
 
 
 def _intended_tree(e: Export, base: str | None, expected: dict[str, tuple[str, str]]) -> str:
     with tempfile.TemporaryDirectory(prefix="recreate-index-") as tmp:
-        env = {"GIT_INDEX_FILE": str(Path(tmp) / "index")}
+        env = {"GIT_INDEX_FILE": str(Path(tmp) / INDEX)}
         git(e.dest, "read-tree", *([base] if base else ["--empty"]), env=env)
         git(e.dest, "update-index", "-z", "--index-info", data=_index_info(expected, e.removed), env=env)
         return _out(e.dest, "write-tree", env=env)
@@ -948,29 +1130,51 @@ def _already(e: Export, base: str | None, tree: str, branch: str) -> dict | None
     raise ExportRefused(f"the destination repository {e.dest} already has the branch {branch}")
 
 
-def _cat(dest: Path, oids: list[str]) -> dict[str, bytes]:
-    out = git(dest, "cat-file", "--batch", data="".join(f"{o}\n" for o in oids).encode("ascii")).stdout
-    found, at = {}, 0
-    for oid in oids:
-        end = out.index(b"\n", at)
-        size = int(out[at:end].split()[2])
-        found[oid] = out[end + 1:end + 1 + size]
-        at = end + 2 + size
-    return found
+def _sizes(dest: Path, oids: list[str]) -> dict[str, int]:
+    out = git(dest, "cat-file", "--batch-check", data="".join(f"{o}\n" for o in oids).encode("ascii")).stdout
+    return {oid: int(line.split()[2]) for oid, line in zip(oids, out.decode("ascii").splitlines())}
 
 
-def _plain_files(entries: dict[str, tuple[str, str]]) -> dict[str, tuple[str, str]]:
-    return {p: row for p, row in entries.items() if row[0] in FILE_MODES and not _bad_path(p)}
+def _check_sizes(dest: Path, files: dict[str, tuple[str, str]]) -> None:
+    sizes = _sizes(dest, sorted({row[1] for row in files.values()}))
+    big = next((p for p, row in sorted(files.items()) if sizes[row[1]] > CHECK_FILE_LIMIT), None)
+    if big is not None:
+        raise ExportRefused(f"{big} in the tree that the export commits is larger than {CHECK_FILE_LIMIT} bytes; "
+                            "the integration check copies no file that large. Move the file out of the repository")
+    if sum(sizes[row[1]] for row in files.values()) > CHECK_TREE_LIMIT:
+        raise ExportRefused(f"the tree that the export commits is larger than {CHECK_TREE_LIMIT} bytes; the "
+                            "integration check copies no tree that large")
 
 
-def _items(files: dict[str, tuple[str, str]], blobs: dict[str, bytes]) -> dict[str, Item]:
-    return {p: Item(p, blobs[row[1]], row[0]) for p, row in files.items()}
+def _copy_blob(dest: Path, parent: int, name: str, entry: tuple[str, str]) -> None:
+    fd = os.open(name, NEW_FLAGS, FILE_MODES[entry[0]], dir_fd=parent)
+    try:
+        _git_into(dest, fd, "cat-file", "blob", entry[1])
+        os.fchmod(fd, FILE_MODES[entry[0]])
+    finally:
+        os.close(fd)
 
 
-def _materialize(dest: Path, entries: dict[str, tuple[str, str]], root: Path) -> None:
-    files = _plain_files(entries)
-    blobs = _cat(dest, sorted({row[1] for row in files.values()}))
-    _write_all(root, _items(files, blobs))
+def _copy_entry(dest: Path, root: int, rel: str, entry: tuple[str, str]) -> None:
+    with _parent(root, rel, []) as (parent, name):
+        if entry[0] == LINK:
+            os.symlink(os.fsdecode(git(dest, "cat-file", "blob", entry[1]).stdout), name, dir_fd=parent)
+        else:
+            _copy_blob(dest, parent, name, entry)
+
+
+def _materialize(dest: Path, entries: dict[str, tuple[str, str]], root: Path) -> list[dict]:
+    copied = {p: row for p, row in entries.items() if row[0] in COPIED}
+    _check_sizes(dest, copied)
+    root.mkdir(parents=True)
+    fd = os.open(root, DIR_FLAGS)
+    try:
+        for rel, entry in sorted(copied.items()):
+            _copy_entry(dest, fd, rel, entry)
+    finally:
+        os.close(fd)
+    return [{"path": p, "kind": ENTRY_KINDS.get(row[0], "other")} for p, row in sorted(entries.items())
+            if p not in copied]
 
 
 def _run(ex: gate2.Exec, argv: list[str], tmp: str) -> dict:
@@ -1011,28 +1215,34 @@ def _not_run(note: str) -> dict:
     return {"status": NOT_RUN, "runs": [], "note": note}
 
 
+def _not_copied(excluded: list[dict]) -> dict:
+    names = ", ".join(f"{x['path']} ({x['kind']})" for x in excluded)
+    return {"status": "unverified", "runs": [], "excluded": excluded,
+            "note": f"the tree that the export commits holds {len(excluded)} entry(ies) that the check cannot copy: "
+                    f"{names}. No command ran"}
+
+
 def _commands(contract: dict, name: str) -> list[list[str]]:
     return contract.get("commands", {}).get(name, [])
 
 
-def _sandbox_runs(e: Export, tree: str, kind: str, argvs: list[list[str]]) -> list[dict]:
+def _sandbox_check(e: Export, tree: str, kind: str) -> dict:
+    test = _commands(e.contract, "test")
     with tempfile.TemporaryDirectory(prefix="recreate-export-check-") as tmp:
         root = Path(os.path.realpath(tmp)) / "app"
-        _materialize(e.dest, _entries(e.dest, tree), root)
-        return _run_all(gate2.Exec(e.t, kind, root, gate2.DEFAULT_TIMEOUT, root), argvs, str(root.parent))
+        excluded = _materialize(e.dest, _entries(e.dest, tree), root)
+        if excluded:
+            return _not_copied(excluded)
+        ex = gate2.Exec(e.t, kind, root, gate2.DEFAULT_TIMEOUT, root)
+        runs = _run_all(ex, _commands(e.contract, "build") + test, str(root.parent))
+    return _judge(runs, bool(test))
 
 
 def integration(e: Export, tree: str) -> dict:
     kind = runner.sandbox_kind()
     if kind is None:
         return {"status": "unverified", "runs": [], "note": runner.REFUSAL}
-    test = _commands(e.contract, "test")
-    return _judge(_sandbox_runs(e, tree, kind, _commands(e.contract, "build") + test), bool(test))
-
-
-def _operator_env(dest: Path) -> dict:
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    return {**env, "GIT_DIR": str(dest / ".git")}
+    return _sandbox_check(e, tree, kind)
 
 
 def _printable(value: str) -> str:
@@ -1040,12 +1250,8 @@ def _printable(value: str) -> str:
 
 
 def _identity_value(dest: Path, key: str) -> str:
-    try:
-        r = subprocess.run(["git", "config", "--get", key], cwd=dest, env=_operator_env(dest), capture_output=True,
-                           text=True, timeout=GIT_TIMEOUT)
-    except (OSError, subprocess.TimeoutExpired):
-        return ""
-    return _printable(r.stdout.strip()) if r.returncode == 0 else ""
+    r = git(dest, "config", "--get", key, check=False)
+    return _printable(_text(r.stdout)) if r.returncode == 0 else ""
 
 
 def _identity(dest: Path) -> dict:
@@ -1068,23 +1274,106 @@ def _publish(e: Export, branch: str, commit: str) -> None:
         raise ExportRefused(f"git cannot create the branch {branch} in {e.dest}: {_text(r.stderr)}")
 
 
-def _switch(e: Export, branch: str, commit: str) -> None:
+def _head(dest: Path) -> tuple[str, str]:
+    r = git(dest, "symbolic-ref", "--quiet", "HEAD", check=False)
+    return ("ref", _text(r.stdout)) if r.returncode == 0 else ("oid", _out(dest, "rev-parse", "HEAD"))
+
+
+def _head_args(head: tuple[str, str]) -> tuple[str, ...]:
+    return ("symbolic-ref", "HEAD", head[1]) if head[0] == "ref" else ("update-ref", "--no-deref", "HEAD", head[1])
+
+
+def _switch(e: Export, journal: Journal, branch: str) -> None:
+    old = _head(e.dest)
     git(e.dest, "symbolic-ref", "HEAD", f"refs/heads/{branch}")
-    git(e.dest, "read-tree", commit)
-    git(e.dest, "update-index", "-q", "--refresh", check=False)
+    journal.head = old
 
 
-def _write_and_publish(e: Export, root: int, branch: str, commit: str) -> None:
+def _new_index(e: Export, commit: str) -> bytes:
+    with tempfile.TemporaryDirectory(prefix="recreate-index-") as tmp:
+        env = {"GIT_INDEX_FILE": str(Path(tmp) / INDEX)}
+        git(e.dest, "read-tree", commit, env=env)
+        git(e.dest, "update-index", "-q", "--refresh", env=env, check=False)
+        changed = git(e.dest, "diff-files", "--name-only", "-z", env=env).stdout.split(b"\0")[0]
+        if changed:
+            raise ExportRefused(f"git in {e.dest} reads {os.fsdecode(changed)} as other bytes than the verified "
+                                "file: a .gitattributes rule or a git setting converts it. The export commits only "
+                                "exact verified bytes. Change the rule, or move the file in the unit")
+        return (Path(tmp) / INDEX).read_bytes()
+
+
+def _install(repo: Repo, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        view = view[os.write(repo.lock, view):]
+    os.fsync(repo.lock)
+    os.rename(INDEX_LOCK, INDEX, src_dir_fd=repo.git_dir, dst_dir_fd=repo.git_dir)
+
+
+def _git_undo(dest: Path, journal: Journal) -> list[str]:
+    steps = [("HEAD", _head_args(journal.head))] if journal.head else []
+    if journal.ref:
+        steps.append((f"refs/heads/{journal.ref}", ("update-ref", "-d", f"refs/heads/{journal.ref}")))
+    return [name for name, args in steps if git(dest, *args, check=False).returncode != 0]
+
+
+def _rollback(e: Export, root: int, journal: Journal) -> list[str]:
+    problems = [rel for rel, old in reversed(journal.files) if not _restored(root, rel, old)]
+    for folder in reversed(journal.dirs):
+        _rmdir(root, folder)
+    return problems + _git_undo(e.dest, journal)
+
+
+def _undone(e: Export, err: Exception, journal: Journal, problems: list[str]) -> task.TaskError:
+    after = (f"The export could not restore {', '.join(problems)}: check the repository before you run the export "
+             "again" if problems else
+             "The export restored each file that it changed, the branch and HEAD, and the repository is unchanged")
+    if isinstance(err, task.TaskError):
+        return type(err)(f"{err}. {after}")
+    return ExportRefused(f"cannot write {journal.current} in {e.dest}: {getattr(err, 'strerror', None) or err}. "
+                         f"{after}")
+
+
+def _transaction(e: Export, repo: Repo) -> None:
     journal = Journal()
     try:
-        _apply(e, root, journal)
-        _publish(e, branch, commit)
+        _apply(e, repo.root, journal)
+        index = _new_index(e, repo.commit)
+        _publish(e, repo.branch, repo.commit)
+        journal.ref = repo.branch
+        _switch(e, journal, repo.branch)
+        _install(repo, index)
     except (OSError, task.TaskError) as err:
-        _rollback(root, journal)
-        if isinstance(err, task.TaskError):
-            raise
-        raise ExportRefused(f"cannot write {journal.current} in {e.dest}: {err.strerror or err}. The export "
-                            "restored each file that it changed, and the repository is unchanged") from None
+        raise _undone(e, err, journal, _rollback(e, repo.root, journal)) from None
+
+
+@contextmanager
+def _git_dir(e: Export, root: int):
+    try:
+        fd = os.open(".git", DIR_FLAGS, dir_fd=root)
+    except OSError as err:
+        raise Unsafe(f"{e.dest / '.git'} is not a folder: {err.strerror}") from None
+    try:
+        _same_dir(e.dest, root)
+        _same_dir(e.dest / ".git", fd)
+        yield fd
+    finally:
+        os.close(fd)
+
+
+@contextmanager
+def _index_lock(e: Export, git_dir: int):
+    try:
+        fd = os.open(INDEX_LOCK, NEW_FLAGS, 0o644, dir_fd=git_dir)
+    except FileExistsError:
+        raise ExportRefused(f"{e.dest / '.git' / INDEX_LOCK} exists: a git command uses the repository, or one "
+                            "stopped. Remove the file when no git command runs, and run the export again") from None
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+        with suppress(FileNotFoundError):
+            os.unlink(INDEX_LOCK, dir_fd=git_dir)
 
 
 def _target_branch(e: Export, base: str | None) -> str:
@@ -1107,12 +1396,12 @@ def _test_tree(e: Export, tree: str) -> None:
 def _commit(e: Export, root: int, base: str | None, tree: str) -> dict:
     branch = _target_branch(e, base)
     commit = _commit_tree(e, tree, base)
-    _write_and_publish(e, root, branch, commit)
-    _switch(e, branch, commit)
+    with _git_dir(e, root) as git_dir, _index_lock(e, git_dir) as lock:
+        _transaction(e, Repo(root, git_dir, lock, branch, commit))
     return {"commit": commit, "branch": branch, "unchanged": False}
 
 
-def _deliver_tree(e: Export, root: int, base: str | None) -> dict:
+def deliver(e: Export, root: int, base: str | None) -> dict:
     tree = _build_tree(e, base)
     done = _already(e, base, tree, _target_branch(e, base))
     if done is not None:
@@ -1122,22 +1411,15 @@ def _deliver_tree(e: Export, root: int, base: str | None) -> dict:
     return _commit(e, root, base, tree)
 
 
-def deliver(e: Export) -> dict:
-    base = _open_repo(e.dest)
-    root = os.open(e.dest, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        check_changed(e, root)
-        return _deliver_tree(e, root, base)
-    finally:
-        os.close(root)
-
-
 def task_lock(t: task.Task) -> Path:
     return state.authority_root(t) / TASK_LOCK
 
 
-def destination_lock(t: task.Task, dest: Path) -> Path:
-    return state.authority_root(t).parent / LOCKS / f"{_sha(str(dest).encode('utf-8', 'surrogateescape'))}.lock"
+def _try_lock(fd: int, busy: str) -> None:
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise ExportRefused(f"{busy}; run the export again when it ends") from None
 
 
 @contextmanager
@@ -1145,75 +1427,100 @@ def _flock(path: Path, busy: str):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise ExportRefused(f"{busy}; run the export again when it ends") from None
+        _try_lock(fd, busy)
         yield
     finally:
         os.close(fd)
 
 
 @contextmanager
-def locked(t: task.Task, dest: Path):
-    with _flock(task_lock(t), f"another export of task {t.id} runs now"):
-        with _flock(destination_lock(t, dest), f"another export to {dest} runs now"):
-            yield
-
-
-def _task_deps(t: task.Task) -> dict[str, list[str]]:
-    if app_domain.halted(t):
-        raise ExportRefused(f"task {t.id} has an unresolved task-level domain incident in "
-                            "C/contaminated/incidents/; recreate status shows the halt")
-    return graph_deps(t)
+def _held_destination(dest: Path):
+    root = _open_root(dest)
+    try:
+        _try_lock(root, f"another export to {dest} runs now")
+        _same_dir(dest, root)
+        yield root
+    finally:
+        os.close(root)
 
 
 def _start(t: task.Task, dest: Path, pairs: list[tuple[dict, dict]]) -> Export:
-    e = Export(t, dest, [unit for unit, _ in pairs], _contract(t), read_prior(dest))
+    e = Export(t, dest, [unit for unit, _ in pairs], _contract(t))
     collect(e, [record for _, record in pairs])
     return e
 
 
-def prepare(t: task.Task, decision: dict, dest: Path) -> tuple[Export, list[str]]:
-    deps = _task_deps(t)
+def select(t: task.Task, decision: dict, dest: Path) -> Export:
+    if app_domain.halted(t):
+        raise ExportRefused(f"task {t.id} has an unresolved task-level domain incident; recreate status shows the "
+                            "halt")
+    deps = graph_deps(t)
     e = _start(t, dest, passed_units(t, decision))
     e.deps = deps
     check_clean(e)
+    return e
+
+
+def _finish(e: Export, prior: Prior) -> None:
+    e.prior = prior
     plan(e)
-    return e, add_generated(e)
+    e.caps = add_generated(e)
 
 
-def _record(e: Export, caps: list[str], delivery: dict) -> dict:
-    doc = manifest(e, caps, delivery)
-    state.write_valid(e.t.k / STAGE / MANIFEST, doc, MANIFEST_KIND)
+def _record(e: Export, delivery: dict) -> dict:
+    path = e.t.k / STAGE / MANIFEST
+    doc = state.validate(path, manifest(e, delivery), MANIFEST_KIND)
+    authority.record(e.t, path, doc)
     return doc
 
 
-def _delivered(e: Export, caps: list[str]) -> dict:
-    _record(e, caps, {"status": STAGED, "commit": None, "branch": None})
-    try:
-        result = deliver(e)
-    except IntegrationFailed:
-        _record(e, caps, {"status": FAILED, "commit": None, "branch": None})
-        raise
-    unchanged = result.pop("unchanged")
-    return {**_record(e, caps, {**result, "status": EXPORTED}), "unchanged": unchanged, "command": None}
-
-
-def _staged(e: Export, caps: list[str]) -> dict:
-    doc = _record(e, caps, {"status": STAGED, "commit": None, "branch": None})
+def _staged(e: Export) -> dict:
+    _finish(e, _staged_prior(e.t, e.dest))
+    stage(e)
+    doc = _record(e, {"status": STAGED, "commit": None, "branch": None})
     return {**doc, "unchanged": False, "command": command(e.t, e.dest)}
 
 
-def _export(t: task.Task, decision: dict, dest: Path) -> dict:
-    e, caps = prepare(t, decision, dest)
+def _deliver_staged(e: Export, root: int, base: str | None) -> dict:
+    try:
+        result = deliver(e, root, base)
+    except IntegrationFailed:
+        _record(e, {"status": FAILED, "commit": None, "branch": None})
+        raise
+    unchanged = result.pop("unchanged")
+    return {**_record(e, {**result, "status": EXPORTED}), "unchanged": unchanged, "command": None}
+
+
+def _delivered(e: Export, root: int) -> dict:
+    base = _open_repo(e.dest)
+    _finish(e, read_prior(e.t, root, e.dest))
+    check_changed(e, root)
     stage(e)
+    _record(e, {"status": STAGED, "commit": None, "branch": None})
+    return _deliver_staged(e, root, base)
+
+
+def _export(e: Export) -> dict:
     e.integration = _not_run("the export runs the check when it delivers")
-    return _delivered(e, caps) if writable(dest) else _staged(e, caps)
+    if not writable(e.dest):
+        return _staged(e)
+    with _held_destination(e.dest) as root:
+        return _delivered(e, root)
+
+
+def _destination(t: task.Task, decision: dict, raw_dest: str | None) -> Path:
+    approved = gate1.check_destination(decision["destination_path"], t)
+    if raw_dest is not None and gate1.check_destination(raw_dest, t) != approved:
+        raise ExportRefused(f"--dest {raw_dest} differs from the destination_path {approved} of the GATE 1 decision "
+                            "in O. The operator decides the destination: decide GATE 1 again with the new "
+                            "destination_path, or leave out --dest")
+    return approved
 
 
 def run(t: task.Task, raw_dest: str | None) -> dict:
     decision = gate1.require_gate1_approved(t)
-    dest = gate1.check_destination(raw_dest or decision["destination_path"], t)
-    with locked(t, dest):
-        return _export(t, decision, dest)
+    dest = _destination(t, decision, raw_dest)
+    with state.transition(t):
+        e = select(t, decision, dest)
+    with _flock(task_lock(t), f"another export of task {t.id} runs now"):
+        return _export(e)
