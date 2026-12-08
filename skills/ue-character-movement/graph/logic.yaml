@@ -195,7 +195,7 @@ topics:
   - id: deprecated-api
     title: "Deprecated API in 5.8"
     triggers: ["GetMovementBase", "DoJump(bool)", "ServerMove RPCs", "SetAvoidanceGroup"]
-    summary: "A table of 14 deprecated forms and their 5.8 replacements, including the movement-base members, the correction virtuals and the old movement RPCs."
+    summary: "A table of 15 deprecated forms and their 5.8 replacements, including the movement-base members, the correction virtuals and the old movement RPCs."
     source: {file: SKILL.md, section: Deprecated — do not use}
   - id: common-mistakes
     title: "Common mistakes"
