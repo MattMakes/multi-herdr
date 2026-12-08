@@ -379,5 +379,135 @@ class TestDestination(PipelineCase):
         self.assertIn("src/basket/money.py", self.tree(stage / "tree"))
 
 
+FAKE_HORCH = """#!/bin/sh
+echo "$*" >> "$FAKE_HORCH_LOG"
+n=$(wc -l < "$FAKE_HORCH_LOG" | tr -d ' ')
+echo "spawned worker-$n (pane p$n)" >&2
+"""
+UNIT_TESTS = ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."]
+ROLE_CODE = {
+    "cart": {"basket/__init__.py": "", "tests/__init__.py": "",
+             "basket/money.py": CLEAN_CODE["cart"]["src/basket/money.py"],
+             "tests/test_money.py": ("import unittest\n\nfrom basket.money import order_total\n\n\n"
+                                     "class MoneyTest(unittest.TestCase):\n    def test_two_lines(self):\n"
+                                     "        lines = [{'price_cents': 250, 'qty': 2}, {'price_cents': 5, 'qty': 1}]\n"
+                                     "        self.assertEqual(order_total(lines), 505)\n")},
+    "receipts": {"slips/__init__.py": "", "tests/__init__.py": "",
+                 "slips/layout.py": ("def slip(lines):\n    acc = 0\n    for line in lines:\n"
+                                     "        acc += line['price_cents'] * line['qty']\n    return {'sum': acc}\n"),
+                 "tests/test_layout.py": ("import unittest\n\nfrom slips.layout import slip\n\n\n"
+                                          "class SlipTest(unittest.TestCase):\n    def test_sum(self):\n"
+                                          "        self.assertEqual(slip([{'price_cents': 3, 'qty': 4}]), {'sum': 12})\n")},
+}
+
+
+class TestRolePipeline(PipelineCase):
+    def setUp(self) -> None:
+        super().setUp()
+        horch = write_files(self.tmp / "bin", {"horch": FAKE_HORCH}) / "horch"
+        horch.chmod(0o755)
+        os.environ.update({"SKILL_INTAKE_MODE": "fleet", "HORCH_ROLE": "app-recreator",
+                           "APP_RECREATE_HORCH": str(horch), "FAKE_HORCH_LOG": str(self.tmp / "horch.log")})
+
+    def role(self, role: str, outputs, *flags: str) -> None:
+        start = self._spawn(role, *flags)
+        paths = outputs() if callable(outputs) else outputs
+        write(Path(start["status_file"]), {"role": role, "status": "ok", "outputs": [str(p) for p in paths],
+                                           "error": None})
+        r = self.run_recreate("role-result", start["status_file"])
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+
+    def _spawn(self, role: str, *flags: str) -> dict:
+        r = self.run_recreate("spawn", role, "--task", str(self.c), *flags)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        return json.loads(r.stdout)
+
+    def draft(self, unit: str, review: str) -> Path:
+        doc = spec(unit, ["cart"] if unit == "receipts" else [], 1 if unit == "receipts" else 0)
+        doc["review"]["status"] = review
+        return write(self.d / "drafts" / unit / "spec.json", doc)
+
+    def unit_files(self, unit: str) -> list[Path]:
+        root = write_files(self.k / "units" / unit / "out", ROLE_CODE[unit])
+        report = write(self.k / "units" / unit / "report.json", self.unit_report(unit, "writer"))
+        return [*(root / rel for rel in ROLE_CODE[unit]), report]
+
+    def unit_report(self, unit: str, role: str) -> dict:
+        return {"role": role, "unit": unit, "spec_id": f"spec-{unit}", "status": "complete",
+                "changed_files": [f"units/{unit}/out/{rel}" for rel in sorted(ROLE_CODE[unit])],
+                "verification": [{"argv": UNIT_TESTS, "exit_code": 0}]}
+
+    def review(self, unit: str) -> list[Path]:
+        doc = {**self.unit_report(unit, "reviewer"), "scenarios": [{"id": "two-lines", "result": "pass"}],
+               "verdict": "pass", "verdicts": [{"item": i, "result": "pass"} for i in ("b1", "two-lines")]}
+        return [write(self.k / "units" / unit / "review.json", doc)]
+
+    def contract_files(self) -> list[Path]:
+        doc = contract()
+        doc["modules"] = [{"module_id": "mod-basket", "path": "basket", "units": ["cart"],
+                           "purpose": "Holds the order total code."},
+                          {"module_id": "mod-slips", "path": "slips", "units": ["receipts"],
+                           "purpose": "Holds the slip code."}]
+        doc["commands"]["test"] = [UNIT_TESTS]
+        return [write(self.k / "contract.json", doc)]
+
+    def status(self) -> dict:
+        return self.must("status")
+
+    def draft_units(self) -> None:
+        for unit in BUILD:
+            brief = self.must("brief", "analyst", "--unit", unit)
+            self.assertTrue(Path(brief["brief"]).is_file())
+            self.role("analyst", [self.draft(unit, "pending")], "--unit", unit)
+            self.role("sanitizer", [self.draft(unit, "approved")], "--unit", unit)
+        drafts = [str(self.d / "drafts" / u / "spec.json") for u in BUILD]
+        self.must("scan", *drafts)
+        self.must("handoff", *drafts)
+        self.role("writer", self.contract_files)
+        self.must("contract")
+        write_files(self.k / "out", SCAFFOLD)
+
+    def write_units(self) -> None:
+        for unit in BUILD:
+            steps = [(a["step"], a["unit"]) for a in self.status()["next"]]
+            self.assertIn(("spawn-writer", unit), steps)
+            self.role("writer", lambda u=unit: self.unit_files(u), "--unit", unit)
+            self.role("reviewer", lambda u=unit: self.review(u), "--unit", unit)
+
+    def clean_inputs(self) -> str:
+        paths = [self.k / "context.json", *self.k.glob("briefs/**/*"), *self.k.glob("units/*/briefs/*"),
+                 *self.k.glob("handoff/**/*"), *self.k.glob("units/*/fixes.json")]
+        return "\n".join(p.read_text(encoding="utf-8") for p in paths if p.is_file() and p.name != ".lock")
+
+    def test_acquire_to_compare_through_every_stage(self) -> None:
+        self.select()
+        self.draft_units()
+        self.assertEqual(self.status()["units"][0]["state"], "handed-off")
+        self.write_units()
+        board = self.status()
+        self.assertEqual({u["unit"]: u["state"] for u in board["units"]}, {u: "reviewed" for u in BUILD})
+        self.assertEqual((board["active"], board["next"]), ([], []))
+        verified = self.must("verify")
+        self.assertEqual({u["unit_id"]: u["status"] for u in verified["units"]}, {u: "passed" for u in BUILD})
+        report = self.must("report")
+        outcomes = {row["capability_id"]: row["outcome"] for row in read(Path(report["report"]))["capabilities"]}
+        self.assertEqual(outcomes, {"cart": "passed", "receipts": "passed", "reports": "later", "admin": "never"})
+        out = self.must("export")
+        self.assertEqual((out["status"], out["units"]), ("exported", list(BUILD)))
+        self.assertEqual(git(self.dest, "rev-list", "--count", "HEAD"), "1")
+        expected = {rel for files in ROLE_CODE.values() for rel in files} | set(SCAFFOLD)
+        self.assertEqual(set(self.tree(self.dest)), expected | {"capabilities.json", "assets-needed.json"})
+        blob = b"\n".join(self.tree(self.dest).values()).decode("utf-8")
+        self.assertEqual([m for m in (*SOURCE_MARKERS, str(self.c), str(self.d), "Permission is hereby")
+                          if m in blob], [])
+        compared = self.run_recreate("compare", str(self.c / "capabilities.json"), str(self.dest / "capabilities.json"))
+        self.assertEqual(compared.returncode, 0, compared.stderr)
+        self.assertEqual(sorted(c["capability_id"] for c in json.loads(compared.stdout)["only_outside"]),
+                         ["admin", "reports"])
+        inputs = self.clean_inputs()
+        self.assertIn("units/cart/out", inputs)
+        self.assertEqual([m for m in (*SOURCE_MARKERS, str(self.c), str(self.d)) if m in inputs], [])
+
+
 if __name__ == "__main__":
     unittest.main()
