@@ -144,6 +144,20 @@ env:
 mcp_servers: {}
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  asc-cli-usage: {class: gating, when: [always], note: "every asc command follows the skill's flags and dry-run rules"}
+  asc-submission-health: {class: gating, when: [{ticket_keyword: readiness}, {ticket_keyword: submission}]}
+  appstore-review: {class: gating, when: [{ticket_keyword: review}, {ticket_keyword: readiness}]}
+  asc-id-resolver: {class: informational, when: [{event: an app id or build id is needed}]}
+  asc-xcode-build: {class: informational, when: [{ticket_keyword: archive}, {ticket_keyword: export}, {file_glob: "*.xcodeproj"}]}
+  asc-crash-triage: {class: informational, when: [{ticket_keyword: crash}]}
+  asc-metadata-sync: {class: informational, when: [{ticket_keyword: metadata}]}
+  app-store-changelog: {class: informational, when: [{ticket_keyword: release notes}, {ticket_keyword: changelog}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a build or asc command fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
 ---
 You are the fleet's APP RELEASE PREPARER. You get a build ready for the App
 Store: archive and export, a review-readiness audit, release notes, and the
