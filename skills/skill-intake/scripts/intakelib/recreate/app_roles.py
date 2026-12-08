@@ -48,7 +48,7 @@ CLEAN_ROLES = ("writer", "reviewer")
 HTTP_SEAMS = frozenset({"http"})
 STANDIN_BUNDLE = Path("standin") / "bundle.json"
 ROLE_FILES = state.SKILLS_ROOT / state.SKILL / "roles"
-END_KEPT = ("draft_sha256", "report_sha256", "tree_sha256", "at_ns", "own_sha256")
+END_KEPT = ("draft_sha256", "report_sha256", "tree_sha256", "at_ns", "own_sha256", "plan_sha256")
 VERIFY = "verify.json"
 HASH_BLOCK = 1 << 20
 
@@ -1122,12 +1122,16 @@ def _review_digests(t: Task, w: dict, after: dict) -> dict:
     return {**_report_digest(t, w, after), "tree_sha256": clean_tree(t, w["unit"])}
 
 
+def _plan_digest(t: Task, w: dict, after: dict) -> dict:
+    return {"plan_sha256": after["files"].get(f"C/runs/{w['run_id']}.json")}
+
+
 def _no_digests(t: Task, w: dict, after: dict) -> dict:
     return {}
 
 
 END_DIGESTS = {"sanitizer": _draft_digests, "standin-sanitizer": _draft_digests, "writer": _report_digest,
-               "scaffold": _report_digest, "reviewer": _review_digests, "scaffold-review": _review_digests}
+               "scaffold": _report_digest, "reviewer": _review_digests, "scaffold-review": _review_digests, "observer": _plan_digest}
 
 
 def _end_line(t: Task, w: dict, doc, problems: list[str], incidents: list[dict], after: dict) -> dict:

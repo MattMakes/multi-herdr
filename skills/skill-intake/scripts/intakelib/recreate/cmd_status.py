@@ -329,21 +329,27 @@ def end_actions(board: Board) -> list[dict]:
     return _report_step(board) or _export_step(board)
 
 
-def _consumed_plans(t: Task) -> set[str]:
+def _consumed_after(t: Task, name: str, since: int) -> bool:
     runs = t.c / "runs"
-    docs = (app_roles.read_doc(p, runs) for p in sorted(runs.glob("r-*/run.json")))
-    return {d["plan"] for d in docs if isinstance(d, dict) and isinstance(d.get("plan"), str)}
+    for path in sorted(runs.glob("r-*/run.json")):
+        doc = app_roles.read_doc(path, runs)
+        if isinstance(doc, dict) and doc.get("plan") == f"runs/{name}" and (_mtime(path) or 0) > since:
+            return True
+    return False
 
 
-def _observed_runs(workers: list[dict]) -> list[str]:
-    observers = [w for w in workers if w["role"] == "observer"]
-    busy = {w["run_id"] for w in observers if w["state"] == "running"}
-    return sorted({w["run_id"] for w in observers if w["state"] == "done"} - busy)
+def _latest_observers(workers: list[dict]) -> list[dict]:
+    latest: dict[str, dict] = {}
+    for w in (w for w in workers if w["role"] == "observer"):
+        latest[w["run_id"]] = w
+    return [latest[run] for run in sorted(latest)]
 
 
-def _plan_pending(t: Task, run: str, used: set[str]) -> bool:
-    plan = t.c / "runs" / f"{run}.json"
-    return plan.is_file() and not plan.is_symlink() and f"runs/{plan.name}" not in used
+def _plan_pending(t: Task, w: dict) -> bool:
+    plan = t.c / "runs" / f"{w['run_id']}.json"
+    digest = _file_sha(plan, t.c / "runs")
+    bound = w["state"] == "done" and digest is not None and digest == w.get("plan_sha256")
+    return bound and not _consumed_after(t, plan.name, w.get("at_ns", 0))
 
 
 def _observe_step(t: Task, run: str) -> dict:
@@ -352,8 +358,7 @@ def _observe_step(t: Task, run: str) -> dict:
 
 
 def observer_actions(t: Task, workers: list[dict]) -> list[dict]:
-    used = _consumed_plans(t)
-    return [_observe_step(t, run) for run in _observed_runs(workers) if _plan_pending(t, run, used)]
+    return [_observe_step(t, w["run_id"]) for w in _latest_observers(workers) if _plan_pending(t, w)]
 
 
 def gate_state(t: Task) -> tuple[str, dict | None]:

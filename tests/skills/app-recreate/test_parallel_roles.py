@@ -780,6 +780,30 @@ class StatusTest(ParallelRolesTest):
         self.assertEqual(r.returncode, 2, r.stdout)
         self.assertEqual(self.spawn_calls(), [])
 
+    def observe_step(self, plan: Path) -> dict:
+        return self.action("observe-run", None, "observe-run", "--task", str(self.c), "--plan", str(plan),
+                           actor="operator")
+
+    def test_a_revised_plan_of_a_later_attempt_is_offered_again(self) -> None:
+        start = self.spawn("observer", "--run-id", "smoke")
+        plan = write(self.c / "runs" / "smoke.json", {"argv": ["./app", "--help"]})
+        self.settle_ok(start, [plan])
+        write(self.c / "runs" / "r-0123456789abcdef" / "run.json", {"plan": "runs/smoke.json"})
+        self.assertNotIn(self.observe_step(plan), self.next_actions())
+        again = self.spawn("observer", "--run-id", "smoke")
+        self.settle_ok(again, [write(plan, {"argv": ["./app", "--version"]})])
+        self.assertIn(self.observe_step(plan), self.next_actions())
+
+    def test_a_failed_latest_attempt_or_a_changed_plan_is_not_offered(self) -> None:
+        start = self.spawn("observer", "--run-id", "smoke")
+        plan = write(self.c / "runs" / "smoke.json", {"argv": ["./app", "--help"]})
+        self.settle_ok(start, [plan])
+        write(plan, {"argv": ["./app", "--other"]})
+        self.assertNotIn(self.observe_step(plan), self.next_actions())
+        again = self.spawn("observer", "--run-id", "smoke")
+        self.assertEqual(self.settle(again, [plan], status="error").returncode, 0)
+        self.assertNotIn(self.observe_step(plan), self.next_actions())
+
     def test_gate1_not_approved_has_no_unit_steps(self) -> None:
         decision_file(self.c).unlink()
         status = self.status()
