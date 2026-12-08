@@ -406,6 +406,29 @@ class TestIntegrity(PipelineCase):
         self.assert_refused(self.export(), 5, ".git")
         self.assertFalse(self.dest.exists())
 
+    def change_graph(self, change) -> None:
+        graph = read(self.c / "graph.json")
+        change(graph)
+        self.bind(self.c / "graph.json", graph)
+
+    def test_graph_of_another_capability_list_refuses(self) -> None:
+        self.ready()
+        self.change_graph(lambda g: g.update(capability_list_sha256="0" * 64))
+        self.assert_refused(self.export(), 5, "C/graph.json")
+        self.assertFalse(self.dest.exists())
+
+    def test_graph_with_no_capability_list_digest_refuses(self) -> None:
+        self.ready()
+        self.change_graph(lambda g: g.pop("capability_list_sha256", None))
+        self.assert_refused(self.export(), 5, "capability_list_sha256")
+
+    def test_dependencies_come_from_the_graph(self) -> None:
+        self.ready()
+        self.change_graph(lambda g: [n.update(depends_on=[]) for n in g["units"]["nodes"]])
+        self.export()
+        caps = read(self.dest / "capabilities.json")["capabilities"]
+        self.assertEqual({c["capability_id"]: c["depends_on"] for c in caps}, {"cart": [], "receipts": []})
+
     def test_copied_outside_asset_refuses(self) -> None:
         self.select()
         self.hand_off()

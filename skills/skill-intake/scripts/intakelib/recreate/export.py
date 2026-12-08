@@ -215,8 +215,9 @@ def _node_deps(node) -> tuple[str, list[str]] | None:
 def graph_deps(t: task.Task) -> dict[str, list[str]]:
     graph = _trusted(t, t.c / "graph.json")
     digest = graph.get("capability_list_sha256") if isinstance(graph, dict) else None
-    if digest is not None and digest != _sha(_trusted_bytes(t, t.c / "capabilities.json")):
-        raise IntegrityFailure("C/graph.json does not match C/capabilities.json: run recreate graph again")
+    if digest != _sha(_trusted_bytes(t, t.c / "capabilities.json")):
+        raise IntegrityFailure("C/graph.json has no capability_list_sha256 that matches C/capabilities.json: "
+                               "run recreate graph again")
     units = graph.get("units") if isinstance(graph, dict) else None
     nodes = units.get("nodes") if isinstance(units, dict) else None
     if not isinstance(nodes, list):
