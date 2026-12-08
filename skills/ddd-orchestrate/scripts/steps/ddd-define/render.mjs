@@ -448,134 +448,193 @@ function readModel(r) {
   return `**${pystr(r.name)}**` + (bits.length ? ` (${bits.join(", ")})` : "");
 }
 
-function renderCanvas(ws, define, facts, parties, c) {
-  const X = c.context;
-  const f = facts.get(X);
-  const name = or(get(c, "name"), f.name);
-  const team = or(f.team, {}), dep = or(f.deployable, {});
-  const cl = f.classification;
+function ticked(item) {
+  return "`" + item + "`";
+}
+
+function tickedId(item) {
+  return "`" + item.id + "`";
+}
+
+function codeSpan(item) {
+  return `\`${item}\``;
+}
+
+function bullet(item) {
+  return `- ${pystr(item)}`;
+}
+
+function isOther(X, x) {
+  return x !== X;
+}
+
+function canvasTitle(ws, c, f) {
+  return [`# Bounded Context Canvas — ${pystr(or(get(c, "name"), f.name))}`, "",
+    `<!-- ${MARK} from ${ws.rel}/08-define/define.json on ${now()}. Edit define.json and re-render; delete this line to protect hand edits. -->`, ""];
+}
+
+function teamRow(team) {
+  return `| **Owning team** | ${cell(get(team, "name"))} (\`${pystr(get(team, "id", "—"))}\`, ${pystr(get(team, "type", "—"))}) |`;
+}
+
+function deployableRow(dep, X) {
+  const others = get(dep, "contexts", []).filter(isOther.bind(undefined, X));
+  return `| **Deployable** | ${cell(get(dep, "name"))} (\`${pystr(get(dep, "id", "—"))}\`, ${pystr(get(dep, "kind", "—"))}, data store: ${pystr(get(dep, "data_store", "—"))}${others.length ? "; shared with " + others.map(ticked).join(", ") : ""}) |`;
+}
+
+function patternRow(cl) {
+  return `| **Implementation pattern** | ${or(cl.implementation_pattern.join("/"), "—")} (sourcing: ${or(cl.sourcing.join("/"), "—")}, investment: ${or(cl.investment.join("/"), "—")}) |`;
+}
+
+function identityRows(c, f) {
+  return ["| | |", "|---|---|", `| **Context id** | \`${c.context}\` |`, teamRow(or(f.team, {})), deployableRow(or(f.deployable, {}), c.context),
+    `| **Subdomains** | ${or(f.subdomains.map(tickedId).join(", "), "—")} |`, patternRow(f.classification),
+    `| **Aggregates (candidates)** | ${or(f.owns_aggregates.map(tickedId).join(", "), "— (not a domain model)")} |`, ""];
+}
+
+function rationaleLines(cl) {
+  return truthy(cl.rationale)
+    ? ["", `_Strategize rationale_: ${cl.rationale.map(pystr).join(" | ")}` + (truthy(cl.future_direction) ? ` — _future_: ${cl.future_direction.map(pystr).join(" | ")}` : "")] : [];
+}
+
+function classificationSection(c, f) {
   const sc = get(c, "strategic_classification", {});
-  const L = [];
-  const P = (s) => L.push(s);
-  P(`# Bounded Context Canvas — ${pystr(name)}`);
-  P("");
-  P(`<!-- ${MARK} from ${ws.rel}/08-define/define.json on ${now()}. Edit define.json and re-render; delete this line to protect hand edits. -->`);
-  P("");
-  P("| | |");
-  P("|---|---|");
-  P(`| **Context id** | \`${X}\` |`);
-  P(`| **Owning team** | ${cell(get(team, "name"))} (\`${pystr(get(team, "id", "—"))}\`, ${pystr(get(team, "type", "—"))}) |`);
-  const others = get(dep, "contexts", []).filter((x) => x !== X);
-  P(`| **Deployable** | ${cell(get(dep, "name"))} (\`${pystr(get(dep, "id", "—"))}\`, ${pystr(get(dep, "kind", "—"))}, data store: ${pystr(get(dep, "data_store", "—"))}${others.length ? "; shared with " + others.map((o) => "`" + o + "`").join(", ") : ""}) |`);
-  P(`| **Subdomains** | ${or(f.subdomains.map((s) => "`" + s.id + "`").join(", "), "—")} |`);
-  P(`| **Implementation pattern** | ${or(cl.implementation_pattern.join("/"), "—")} (sourcing: ${or(cl.sourcing.join("/"), "—")}, investment: ${or(cl.investment.join("/"), "—")}) |`);
-  P(`| **Aggregates (candidates)** | ${or(f.owns_aggregates.map((a) => "`" + a.id + "`").join(", "), "— (not a domain model)")} |`);
-  P("");
-  P("## Purpose");
-  P("");
-  P(pystr(get(c, "purpose", "")));
-  P("");
-  P("## Strategic classification");
-  P("");
-  P("| Domain | Business model | Evolution |");
-  P("|---|---|---|");
-  P(`| ${pystr(get(sc, "domain", "—"))} | ${pystr(get(sc, "business_model", "—"))} | ${or(get(sc, "evolution"), cl.evolution, "—")} |`);
-  if (truthy(cl.rationale)) {
-    P("");
-    P(`_Strategize rationale_: ${cl.rationale.map(pystr).join(" | ")}` + (truthy(cl.future_direction) ? ` — _future_: ${cl.future_direction.map(pystr).join(" | ")}` : ""));
-  }
-  P("");
-  P("## Domain roles");
-  P("");
-  P(get(c, "domain_roles", []).map((r) => `**${pystr(r)}**`).join(", ") + (truthy(get(c, "domain_roles_rationale")) ? ` — ${pystr(c.domain_roles_rationale)}` : ""));
-  P("");
-  P("## Inbound communication");
-  P("");
-  P("| Collaborator | Type | Relationship | Message | Kind | Via | Payload |");
-  P("|---|---|---|---|---|---|---|");
-  let n = 0;
-  for (const coll of get(c, "inbound", [])) {
-    for (const m of get(coll, "messages", [])) {
-      n++;
-      P(`| ${cell(pname(f, parties, coll.collaborator))} (\`${pystr(coll.collaborator)}\`) | ${pkind(f, parties, coll.collaborator)} | ${cell(get(coll, "relationship"))} | \`${pystr(m.id)}\` ${cell(get(m, "name", mname(facts, m.id)))} | ${pystr(get(m, "kind"))} | ${cell(via(m))} | ${cell(payload(m))} |`);
-    }
-  }
-  if (n === 0) P("| — | | | _nothing comes in (internally triggered?)_ | | | |");
-  const rms = [...f.read_models, ...or(get(c, "read_models"), []).filter((r) => isDict(r) && truthy(get(r, "name")))];
-  if (rms.length) {
-    P("");
-    P("_Read models that inform its commands_: " + rms.map(readModel).join("; "));
-  }
-  P("");
-  P("## Ubiquitous language");
-  P("");
-  P("| Term | Meaning in this context | Avoid |");
-  P("|---|---|---|");
-  for (const t of get(c, "ubiquitous_language", [])) {
-    P(`| **${cell(get(t, "term"))}** | ${cell(get(t, "definition"))} | ${cell(or(get(t, "avoid", []).join(", "), "—"))} |`);
-  }
-  if (!truthy(get(c, "ubiquitous_language"))) P("| — | _no context-specific terms recorded_ | |");
-  P("");
-  P("## Business decisions");
-  P("");
-  get(c, "business_decisions", []).forEach((d, i) => P(`${i + 1}. ${pystr(d)}`));
-  P("");
-  P("## Outbound communication");
-  P("");
-  P("| Message | Kind | Via | Payload | Collaborator | Type | Relationship |");
-  P("|---|---|---|---|---|---|---|");
-  n = 0;
-  const outIds = new Set();
-  for (const coll of get(c, "outbound", [])) {
-    for (const m of get(coll, "messages", [])) {
-      n++;
-      outIds.add(get(m, "id"));
-      P(`| \`${pystr(m.id)}\` ${cell(get(m, "name", mname(facts, m.id)))} | ${pystr(get(m, "kind"))} | ${cell(via(m))} | ${cell(payload(m))} | ${cell(pname(f, parties, coll.collaborator))} (\`${pystr(coll.collaborator)}\`) | ${pkind(f, parties, coll.collaborator)} | ${cell(get(coll, "relationship"))} |`);
-    }
-  }
-  if (n === 0) P("| — | | | | _nothing goes out to a known collaborator_ | | |");
-  const unconsumed = f.owns_events.filter((e) => !outIds.has(e.id)).map((e) => e.id);
-  if (unconsumed.length) {
-    P("");
-    P("_Also emits (no consumer known yet)_: " + unconsumed.map((e) => `\`${e}\``).join(", "));
-  }
-  P("");
-  P("## Assumptions");
-  P("");
-  for (const a of or(get(c, "assumptions", []), ["_None recorded._"])) P(`- ${pystr(a)}`);
-  P("");
-  P("## Verification metrics");
-  P("");
-  for (const m of or(get(c, "verification_metrics", []), ["_None recorded._"])) P(`- ${pystr(m)}`);
-  P("");
-  P("## Open questions");
-  P("");
-  for (const q of or(get(c, "open_questions", []), ["_None open._"])) P(`- ${pystr(q)}`);
-  const qas = get(define, "quality_attributes", []).filter((q) => get(q, "context") === X);
-  P("");
-  P("## Quality attributes");
-  P("");
-  if (qas.length) {
-    P("| Attribute | Priority | Requirement | Scenario |");
-    P("|---|---|---|---|");
-    const rank = (q) => PRIORITY_RANK[get(q, "priority")] ?? 3;
-    for (const q of [...qas].sort((a, b) => rank(a) - rank(b))) {
-      P(`| ${cell(get(q, "attribute"))} | ${pystr(get(q, "priority"))} | ${cell(get(q, "requirement"))} | ${cell(get(q, "scenario"))} |`);
-    }
-  } else {
-    P("_None yet — not a core context at this depth; see `system-context.md`._");
-  }
-  if (truthy(get(c, "model_traits"))) {
-    P("");
-    P("## Model traits and design notes");
-    P("");
-    const traits = Array.isArray(c.model_traits) ? c.model_traits : [c.model_traits];
-    for (const t of traits) P(`- ${pystr(t)}`);
-  }
-  P("");
-  P("---");
-  P(`_Layout: Bounded Context Canvas v5 (ddd-crew). Sources: \`${ws.rel}/03-decompose\`, \`04-strategize\`, \`05-connect\`, \`06-organise\`, \`02-discover\`. Downstream: \`ddd-code\` reads this canvas and \`define.json\`._`);
-  return L.join("\n") + "\n";
+  return ["## Purpose", "", pystr(get(c, "purpose", "")), "", "## Strategic classification", "", "| Domain | Business model | Evolution |", "|---|---|---|",
+    `| ${pystr(get(sc, "domain", "—"))} | ${pystr(get(sc, "business_model", "—"))} | ${or(get(sc, "evolution"), f.classification.evolution, "—")} |`,
+    ...rationaleLines(f.classification), ""];
+}
+
+function boldRole(r) {
+  return `**${pystr(r)}**`;
+}
+
+function rolesSection(c) {
+  return ["## Domain roles", "",
+    get(c, "domain_roles", []).map(boldRole).join(", ") + (truthy(get(c, "domain_roles_rationale")) ? ` — ${pystr(c.domain_roles_rationale)}` : ""), ""];
+}
+
+function collaboratorCells(f, parties, coll) {
+  return `${cell(pname(f, parties, coll.collaborator))} (\`${pystr(coll.collaborator)}\`) | ${pkind(f, parties, coll.collaborator)} | ${cell(get(coll, "relationship"))}`;
+}
+
+function messageCells(facts, m) {
+  return `\`${pystr(m.id)}\` ${cell(get(m, "name", mname(facts, m.id)))} | ${pystr(get(m, "kind"))} | ${cell(via(m))} | ${cell(payload(m))}`;
+}
+
+function inboundRow(facts, parties, f, coll, m) {
+  return `| ${collaboratorCells(f, parties, coll)} | ${messageCells(facts, m)} |`;
+}
+
+function outboundRow(facts, parties, f, coll, m) {
+  return `| ${messageCells(facts, m)} | ${collaboratorCells(f, parties, coll)} |`;
+}
+
+function inboundRows(facts, parties, f, coll) {
+  return get(coll, "messages", []).map(inboundRow.bind(undefined, facts, parties, f, coll));
+}
+
+function outboundRows(facts, parties, f, coll) {
+  return get(coll, "messages", []).map(outboundRow.bind(undefined, facts, parties, f, coll));
+}
+
+function inboundSection(facts, parties, c) {
+  const rows = get(c, "inbound", []).flatMap(inboundRows.bind(undefined, facts, parties, facts.get(c.context)));
+  return ["## Inbound communication", "", "| Collaborator | Type | Relationship | Message | Kind | Via | Payload |", "|---|---|---|---|---|---|---|",
+    ...(rows.length ? rows : ["| — | | | _nothing comes in (internally triggered?)_ | | | |"])];
+}
+
+function isNamedModel(r) {
+  return isDict(r) && truthy(get(r, "name"));
+}
+
+function readModelLines(c, f) {
+  const rms = [...f.read_models, ...or(get(c, "read_models"), []).filter(isNamedModel)];
+  return rms.length ? ["", "_Read models that inform its commands_: " + rms.map(readModel).join("; ")] : [];
+}
+
+function termRow(t) {
+  return `| **${cell(get(t, "term"))}** | ${cell(get(t, "definition"))} | ${cell(or(get(t, "avoid", []).join(", "), "—"))} |`;
+}
+
+function numbered(d, i) {
+  return `${i + 1}. ${pystr(d)}`;
+}
+
+function languageSection(c) {
+  return ["", "## Ubiquitous language", "", "| Term | Meaning in this context | Avoid |", "|---|---|---|", ...get(c, "ubiquitous_language", []).map(termRow),
+    ...(truthy(get(c, "ubiquitous_language")) ? [] : ["| — | _no context-specific terms recorded_ | |"]), "",
+    "## Business decisions", "", ...get(c, "business_decisions", []).map(numbered), ""];
+}
+
+function outboundSection(facts, parties, c) {
+  const rows = get(c, "outbound", []).flatMap(outboundRows.bind(undefined, facts, parties, facts.get(c.context)));
+  return ["## Outbound communication", "", "| Message | Kind | Via | Payload | Collaborator | Type | Relationship |", "|---|---|---|---|---|---|---|",
+    ...(rows.length ? rows : ["| — | | | | _nothing goes out to a known collaborator_ | | |"])];
+}
+
+function collaborationIds(coll) {
+  return get(coll, "messages", []).map(idField);
+}
+
+function isUnsentEvent(sent, e) {
+  return !sent.has(e.id);
+}
+
+function unconsumedLines(c, f) {
+  const unconsumed = f.owns_events.filter(isUnsentEvent.bind(undefined, new Set(get(c, "outbound", []).flatMap(collaborationIds)))).map(eventId);
+  return unconsumed.length ? ["", "_Also emits (no consumer known yet)_: " + unconsumed.map(codeSpan).join(", ")] : [];
+}
+
+function eventId(e) {
+  return e.id;
+}
+
+function listSections(c) {
+  return ["", "## Assumptions", "", ...[...or(get(c, "assumptions", []), ["_None recorded._"])].map(bullet),
+    "", "## Verification metrics", "", ...[...or(get(c, "verification_metrics", []), ["_None recorded._"])].map(bullet),
+    "", "## Open questions", "", ...[...or(get(c, "open_questions", []), ["_None open._"])].map(bullet)];
+}
+
+function isFor(X, q) {
+  return get(q, "context") === X;
+}
+
+function priorityRank(q) {
+  return PRIORITY_RANK[get(q, "priority")] ?? 3;
+}
+
+function byPriority(a, b) {
+  return priorityRank(a) - priorityRank(b);
+}
+
+function qualityRow(q) {
+  return `| ${cell(get(q, "attribute"))} | ${pystr(get(q, "priority"))} | ${cell(get(q, "requirement"))} | ${cell(get(q, "scenario"))} |`;
+}
+
+function qualitySection(define, X) {
+  const qas = get(define, "quality_attributes", []).filter(isFor.bind(undefined, X));
+  return ["", "## Quality attributes", "", ...(qas.length ? ["| Attribute | Priority | Requirement | Scenario |", "|---|---|---|---|", ...[...qas].sort(byPriority).map(qualityRow)]
+    : ["_None yet — not a core context at this depth; see `system-context.md`._"])];
+}
+
+function traitLines(c) {
+  return truthy(get(c, "model_traits"))
+    ? ["", "## Model traits and design notes", "", ...(Array.isArray(c.model_traits) ? c.model_traits : [c.model_traits]).map(bullet)] : [];
+}
+
+function canvasFooter(ws) {
+  return ["", "---", `_Layout: Bounded Context Canvas v5 (ddd-crew). Sources: \`${ws.rel}/03-decompose\`, \`04-strategize\`, \`05-connect\`, \`06-organise\`, \`02-discover\`. Downstream: \`ddd-code\` reads this canvas and \`define.json\`._`];
+}
+
+function canvasBody(define, facts, parties, c) {
+  const f = facts.get(c.context);
+  return [...classificationSection(c, f), ...rolesSection(c), ...inboundSection(facts, parties, c), ...readModelLines(c, f), ...languageSection(c),
+    ...outboundSection(facts, parties, c), ...unconsumedLines(c, f), ...listSections(c), ...qualitySection(define, c.context), ...traitLines(c)];
+}
+
+function renderCanvas(ws, define, facts, parties, c) {
+  const f = facts.get(c.context);
+  return [...canvasTitle(ws, c, f), ...identityRows(c, f), ...canvasBody(define, facts, parties, c), ...canvasFooter(ws)].join("\n") + "\n";
 }
 
 function plainWordsBlock(doc) {
