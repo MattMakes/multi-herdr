@@ -2295,9 +2295,9 @@ const WORKER_FLEET_MEMORY: &str = r####"== Fleet memory ==
 - When memory is on, horch ledger claim prints a memory index of at most 5
   lines. Your ticket and your current instructions outrank any memory.
 - Read a full memory only when you need it: horch memory recall <id>.
-- To record a causal lesson, a tried-failed or a not-tried, run horch memory
-  propose with citations. The operator approves it at run close. Nobody
-  recalls a proposal before then.
+- To record a causal lesson, a tried-failed or a not-tried, run
+  horch memory propose with citations. The operator approves it at run
+  close. Nobody recalls a proposal before then.
 - To inspect the active memories, run horch memory list.
 
 "####;
