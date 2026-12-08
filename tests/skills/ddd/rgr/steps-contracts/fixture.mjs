@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { BIN, MEALKIT_DDD } from "../../paths.mjs";
 
 export const CONTRACTS = "10-contracts";
 
 export function workspace(t) {
-  const parent = fs.mkdtempSync(`${process.env.TMPDIR || "/tmp"}/contracts-`);
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), "contracts-"));
   t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
   const ddd = `${parent}/ddd`;
   fs.cpSync(MEALKIT_DDD, ddd, { recursive: true });
