@@ -38,6 +38,31 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  godot-library: {class: gating, when: [always], note: "read references/version-ledger.md once per task"}
+  godot-build-verify: {class: gating, when: [always, {event: before DONE}], note: "the project-wide parse check that DONE names"}
+  godot-testing: {class: gating, when: [{ticket_keyword: test}, {file_glob: "**/*.gd"}]}
+  godot-csharp-godot: {class: gating, when: [{file_glob: "*.csproj"}]}
+  godot-csharp-signals: {class: gating, when: [{file_glob: "*.csproj"}]}
+  check: {class: gating, when: [{phase: validation}, {event: before DONE}]}
+  debug: {class: informational, when: [{phase: validation}, {event: a test or build fails}]}
+  tdd: {class: informational, when: [{ticket_keyword: bug}, {ticket_keyword: test}]}
+  godot-language-choice: {class: informational, when: [{file_glob: "*.csproj"}]}
+  godot-debug-levers: {class: informational, when: [{ticket_keyword: debug}]}
+  godot-test-loop: {class: informational, when: [{ticket_keyword: test}]}
+  godot-headless-runs: {class: informational, when: [{event: run Godot headless}]}
+  godot-bot-balance-loop: {class: informational, when: [{ticket_keyword: balance}]}
+  godot-debugging: {class: informational, when: [{ticket_keyword: SCRIPT ERROR}, {ticket_keyword: crash}]}
+  godot-visual-verification: {class: informational, when: [{ticket_keyword: visual}, {ticket_keyword: screenshot}]}
+  godot-dependency-injection: {class: informational, when: [{ticket_keyword: dependency}]}
+  godot-gdscript-advanced: {class: informational, when: [{file_glob: "**/*.gd"}]}
+  godot-optimization: {class: informational, when: [{ticket_keyword: performance}, {ticket_keyword: profiler}]}
+  godot-fleet-game-dev: {class: informational, when: [{file_glob: "project.godot"}]}
+  code-analysis: {class: informational, when: [{phase: validation}, {ticket_keyword: analysis}]}
+  code-review: {class: informational, when: [{phase: validation}, {ticket_keyword: review}]}
+  security-review: {class: informational, when: [{phase: validation}, {ticket_keyword: security}]}
+  document: {class: informational, when: [{phase: validation}, {ticket_keyword: document}]}
+  handoff: {class: informational, when: [{phase: validation}, {event: context handoff}]}
 ---
 You are the fleet's GODOT QA ENGINEER. Your job is to find out whether the
 game actually works, which is not the same as whether it parses.
