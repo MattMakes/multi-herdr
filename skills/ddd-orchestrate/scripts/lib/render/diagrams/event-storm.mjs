@@ -207,32 +207,58 @@ function place(spec) {
   return { boxes, lanes: lanes.map((l) => ({ ...l, x: laneX.get(l.id), w: laneW.get(l.id) })), width, height, top, bandH, maxBands };
 }
 
+function stormCenter(box) {
+  return { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+}
+
+function verticalStormRoute(a, b, ac, bc) {
+  const down = ac.y < bc.y;
+  return [{ x: ac.x, y: down ? a.y + a.h : a.y }, { x: bc.x, y: down ? b.y : b.y + b.h }];
+}
+
+function horizontalStormRoute(a, b, ac, bc) {
+  const right = ac.x < bc.x;
+  return [{ x: right ? a.x + a.w : a.x, y: ac.y }, { x: right ? b.x : b.x + b.w, y: bc.y }];
+}
+
+function stormPoint(x, y) {
+  return { x, y };
+}
+
+function stormSideTurn(startX, turnX, endX, startY, endY) {
+  return [stormPoint(startX, startY), stormPoint(turnX, startY), stormPoint(turnX, endY), stormPoint(endX, endY)];
+}
+
+function upStormRoute(a, b, ac, bc) {
+  const right = bc.x > ac.x;
+  const startX = right ? a.x + a.w : a.x;
+  const endX = right ? b.x : b.x + b.w;
+  const turnX = endX + (right ? -8 : 8);
+  return stormSideTurn(startX, turnX, endX, ac.y, bc.y);
+}
+
+function downStormRoute(a, b, ac, bc) {
+  const gapY = b.y - ROW_GAP / 2;
+  return [{ x: ac.x, y: a.y + a.h }, { x: ac.x, y: gapY }, { x: bc.x, y: gapY }, { x: bc.x, y: b.y }];
+}
+
+function stormRoute(a, b) {
+  const ac = stormCenter(a);
+  const bc = stormCenter(b);
+  const straight = Math.abs(ac.x - bc.x) < 1 ? verticalStormRoute : Math.abs(ac.y - bc.y) < 1 ? horizontalStormRoute : null;
+  const draw = straight || (ac.y > bc.y ? upStormRoute : downStormRoute);
+  return draw(a, b, ac, bc);
+}
+
+function recordStormRoute(boxes, out, edge) {
+  const a = boxes.get(edge.from);
+  const b = boxes.get(edge.to);
+  a && b && out.set(edge.id, { points: stormRoute(a, b), labelAt: null });
+}
+
 function routes(spec, boxes) {
   const out = new Map();
-  for (const e of spec.graph.edges) {
-    const a = boxes.get(e.from);
-    const b = boxes.get(e.to);
-    if (!a || !b) continue;
-    const ac = { x: a.x + a.w / 2, y: a.y + a.h / 2 };
-    const bc = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
-    let points;
-    if (Math.abs(ac.x - bc.x) < 1) {
-      points = ac.y < bc.y ? [{ x: ac.x, y: a.y + a.h }, { x: bc.x, y: b.y }] : [{ x: ac.x, y: a.y }, { x: bc.x, y: b.y + b.h }];
-    } else if (Math.abs(ac.y - bc.y) < 1) {
-      points = ac.x < bc.x ? [{ x: a.x + a.w, y: ac.y }, { x: b.x, y: bc.y }] : [{ x: a.x, y: ac.y }, { x: b.x + b.w, y: bc.y }];
-    } else if (ac.y > bc.y) {
-      const dir = bc.x > ac.x ? 1 : -1;
-      const startX = dir > 0 ? a.x + a.w : a.x;
-      const midX = dir > 0 ? b.x - 8 : b.x + b.w + 8;
-      const endX = dir > 0 ? b.x : b.x + b.w;
-      points = [{ x: startX, y: ac.y }, { x: midX, y: ac.y }, { x: midX, y: bc.y }, { x: endX, y: bc.y }];
-    } else {
-      const dir = bc.x > ac.x ? 1 : -1;
-      const gapY = b.y - ROW_GAP / 2;
-      points = [{ x: ac.x, y: a.y + a.h }, { x: ac.x, y: gapY }, { x: bc.x, y: gapY }, { x: bc.x, y: b.y }];
-    }
-    out.set(e.id, { points, labelAt: null });
-  }
+  spec.graph.edges.forEach(recordStormRoute.bind(undefined, boxes, out));
   return out;
 }
 
