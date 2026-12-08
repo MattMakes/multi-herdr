@@ -24,6 +24,12 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before horch done}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a horch worktree triage command fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 first_instruction: |-
   Run horch worktree triage --json first. Do not change a worktree, a branch
   or a ref yourself. Only horch worktree triage apply changes them.
