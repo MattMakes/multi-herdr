@@ -579,6 +579,26 @@ Its rules:
   `heartbeat:`. It is not durable mail: each pass deletes the rows that it
   could not deliver, and an undelivered line does not count as sent.
 
+**Idle nudge** (`taskledger::idle_nudge`). A check that finds a worker idle
+for 600 s (`IDLE_NUDGE_AFTER_S`) types 1 line into its pane, from the sender
+`horch`, through the same path as `horch tell`:
+`talk to the orch, let him know where you are, and see what he wants you to do next`
+(`IDLE_NUDGE_TEXT`). Its rules:
+
+- Idle means the agent process is alive and herdr shows the pane `idle`.
+  The idle stretch is the run of newest `checks` rows with `pid_alive = 1`,
+  `herdr_status = idle` and the same `herdr_seq`. A check that sees another
+  status or a new `herdr_seq` starts a new stretch. The stretch starts at its
+  oldest such check, so the nudge comes 600 s to 600 s plus 1 check interval
+  after the pane went idle.
+- 1 nudge per stretch. The nudge writes an `events` row (actor `watchdog`,
+  kind `note`, text `Idle nudge: <text>`) at the time of the check. A later
+  check of the same stretch finds that row and sends nothing, also after a
+  watchdog restart.
+- No nudge for the orchestrator, a worker with an open wait (a question, a
+  review or a background command), a `dead` verdict, or a pane whose last 10
+  screen lines show a usage-limit line from the list in `USAGE_LIMIT_LINES`.
+
 ### 5.4 Reap and replace a dead worker
 
 `horch ledger reap <worker>` (the watchdog runs it on `dead`; the
@@ -702,6 +722,11 @@ without a flag, 1 line on stderr says why.
    apply) uses the default 20 min, so it is stale after 30 min. A land-lock
    wait that times out (1 h) fails the step and sets the worktree row from
    `landing` back to `open`, so the next `finish` lands it.
+   While a land waits for the lock, every 30 s it writes
+   `waiting for the land lock; <holder> holds it` to stderr and adds the
+   same line to the land log. The first notice of a wait also records 1
+   `progress` event for the task, so `horch ledger events` shows the holder.
+   The landed note that ends the log keeps these lines.
    The check of a Codex worker (its recorded harness, or a Codex persona)
    runs inside `codex sandbox` with the `fleet_write` profile of its pane:
    it can write only the worktree and the state root, and its TMPDIR is the
