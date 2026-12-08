@@ -188,107 +188,131 @@ function checkPartial(dddDir, step, ctx, up) {
   return contextIds(up).includes(ctx) ? checkFile(dddDir, partialRel(step, ctx), step, ctx, up) : unknown;
 }
 
+const listOf = (name) => (doc) => list(doc, name);
+const byField = (key) => (a, b) => compareText(a[key], b[key]);
+const keepFirst = (key) => (byKey, item) => (byKey.has(item[key]) ? byKey : byKey.set(item[key], item));
+const firstByKey = (key, items) => items.reduce(keepFirst(key), new Map());
+const differsFromFirst = (first, key) => (item) => stableJson(first.get(item[key])) !== stableJson(item);
+const conflictMessage = (name, key) => (item) => `${name}: 2 contexts give '${item[key]}' different content`;
+
 function mergeKeyed(name, key, partials) {
-  const byKey = new Map();
-  const errors = [];
-  for (const item of partials.flatMap((p) => list(p, name))) {
-    const prior = byKey.get(item[key]);
-    if (prior === undefined) byKey.set(item[key], item);
-    else if (stableJson(prior) !== stableJson(item)) errors.push(`${name}: 2 contexts give '${item[key]}' different content`);
-  }
-  const items = [...byKey.values()].sort((a, b) => compareText(a[key], b[key]));
-  return { items, errors };
+  const all = partials.flatMap(listOf(name));
+  const first = firstByKey(key, all);
+  const errors = all.filter(differsFromFirst(first, key)).map(conflictMessage(name, key));
+  return { items: [...first.values()].sort(byField(key)), errors };
 }
+
+const ownerOf = (item) => item.context ?? item.domain;
+const isNotFirst = (first, key) => (item) => first.get(item[key]) !== item;
+const claimMessage = (first, key, target) => (item) => `${target}[].${key}: '${item[key]}' is claimed by both '${ownerOf(first.get(item[key]))}' and '${ownerOf(item)}'`;
 
 function uniqueErrors(step, items) {
-  const key = SPECS[step].unique;
-  const seen = new Map();
-  const errors = [];
-  for (const item of items) {
-    if (seen.has(item[key])) errors.push(`${SPECS[step].target}[].${key}: '${item[key]}' is claimed by both '${seen.get(item[key])}' and '${item.context ?? item.domain}'`);
-    else seen.set(item[key], item.context ?? item.domain);
-  }
-  return errors;
+  const { unique, target } = SPECS[step];
+  const first = firstByKey(unique, items);
+  return items.filter(isNotFirst(first, unique)).map(claimMessage(first, unique, target));
 }
+
+const fieldOf = (field) => (doc) => doc[field];
+const isDefined = (value) => value !== undefined;
+const statedValues = (field, partials) => [...new Set(partials.map(fieldOf(field)).filter(isDefined))];
 
 function sharedField(field, partials, base) {
-  const stated = [...new Set(partials.map((p) => p[field]).filter((v) => v !== undefined))];
-  if (stated.length > 1) return { errors: [`${field}: the context partials state different values: ${stated.join(", ")}`] };
-  if (stated.length === 1) return { value: stated[0], errors: [] };
-  return { value: base[field], errors: [] };
+  const stated = statedValues(field, partials);
+  const conflict = { errors: [`${field}: the context partials state different values: ${stated.join(", ")}`] };
+  return stated.length > 1 ? conflict : { value: stated.length ? stated[0] : base[field], errors: [] };
 }
 
+const hasStepFile = (dddDir) => (step) => fs.existsSync(stepFile(dddDir, step));
+const inputPath = (rel) => (step) => `${rel}/${FOLDER[step]}/${step}.json`;
+
 function upstreamInputs(dddDir, step, rel) {
-  return STEPS.slice(0, STEPS.indexOf(step))
-    .filter((s) => fs.existsSync(path.join(dddDir, FOLDER[s], `${s}.json`)))
-    .map((s) => `${rel}/${FOLDER[s]}/${s}.json`);
+  const earlier = STEPS.slice(0, STEPS.indexOf(step));
+  return earlier.filter(hasStepFile(dddDir)).map(inputPath(rel));
+}
+
+const codeHandoff = (rel) => ({ scaffold: { generated: false }, handoff: { plan_path: `${rel}/${FOLDER.code}/implementation-plan.md` } });
+
+function freshDocument(dddDir, step, manifest) {
+  const rel = String(manifest?.ddd_dir ?? "ddd");
+  const base = { schema_version: 1, step, produced_by: `ddd-${step}`, mode: manifest?.mode, depth: manifest?.depth, inputs: upstreamInputs(dddDir, step, rel) };
+  return step === "code" ? { ...base, ...codeHandoff(rel) } : base;
 }
 
 function baseDocument(dddDir, step, manifest) {
   const existing = loadJson(path.join(dddDir, canonicalRel(step)));
-  if (isDict(existing)) return existing;
-  const rel = String(manifest?.ddd_dir ?? "ddd");
-  const base = { schema_version: 1, step, produced_by: `ddd-${step}`, mode: manifest?.mode, depth: manifest?.depth, inputs: upstreamInputs(dddDir, step, rel) };
-  if (step === "code") Object.assign(base, { scaffold: { generated: false }, handoff: { plan_path: `${rel}/${FOLDER.code}/implementation-plan.md` } });
-  return base;
+  return isDict(existing) ? existing : freshDocument(dddDir, step, manifest);
 }
+
+const isOutside = (contexts) => (q) => !contexts.includes(q.context);
+const isFirstSeen = (seen) => (q) => !seen.has(stableJson(q)) && seen.add(stableJson(q));
 
 function qualityAttributes(base, partials, contexts) {
-  const kept = list(base, "quality_attributes").filter((q) => !contexts.includes(q.context));
-  const seen = new Set();
-  const isNew = (q) => !seen.has(stableJson(q)) && seen.add(stableJson(q));
-  return [...kept, ...partials.flatMap((p) => list(p, "quality_attributes"))].filter(isNew);
+  const kept = list(base, "quality_attributes").filter(isOutside(contexts));
+  const stated = partials.flatMap(listOf("quality_attributes"));
+  return [...kept, ...stated].filter(isFirstSeen(new Set()));
 }
+
+const errorsOf = (result) => result.errors;
+const mergeEnvelope = (partials) => ([name, key]) => ({ name, ...mergeKeyed(name, key, partials) });
+const keepsEnvelope = (base) => (merged) => merged.items.length || REQUIRED_ENVELOPE.includes(merged.name) || base[merged.name] === undefined;
+const envelopeEntry = (merged) => [merged.name, merged.items];
 
 function envelopeFields(base, partials) {
-  const fields = {};
-  const errors = [];
-  for (const [name, key] of Object.entries(ENVELOPE_KEYS)) {
-    const merged = mergeKeyed(name, key, partials);
-    errors.push(...merged.errors);
-    if (merged.items.length || REQUIRED_ENVELOPE.includes(name) || base[name] === undefined) fields[name] = merged.items;
-  }
-  return { fields, errors };
+  const merged = Object.entries(ENVELOPE_KEYS).map(mergeEnvelope(partials));
+  const fields = Object.fromEntries(merged.filter(keepsEnvelope(base)).map(envelopeEntry));
+  return { fields, errors: merged.flatMap(errorsOf) };
 }
 
+const sharedFieldOf = (partials, base) => (field) => ({ field, ...sharedField(field, partials, base) });
+const hasValue = (result) => result.value !== undefined;
+const valueEntry = (result) => [result.field, result.value];
+
 function sharedFields(step, base, partials) {
-  const fields = {};
-  const errors = [];
-  for (const field of SPECS[step].shared ?? []) {
-    const r = sharedField(field, partials, base);
-    errors.push(...r.errors);
-    if (r.value !== undefined) fields[field] = r.value;
-  }
-  return { fields, errors };
+  const results = (SPECS[step].shared ?? []).map(sharedFieldOf(partials, base));
+  const fields = Object.fromEntries(results.filter(hasValue).map(valueEntry));
+  return { fields, errors: results.flatMap(errorsOf) };
 }
 
 const latest = (partials) => partials.map((p) => p.produced_at).sort(compareText).at(-1);
 
-function assemble(dddDir, step, partials, up) {
-  const base = baseDocument(dddDir, step, up.manifest);
-  const items = partials.flatMap(SPECS[step].slice);
+function mergedFields(step, base, partials) {
   const envelope = envelopeFields(base, partials);
   const shared = sharedFields(step, base, partials);
-  const errors = [...uniqueErrors(step, items), ...envelope.errors, ...shared.errors];
-  const doc = { ...base, ...envelope.fields, ...shared.fields, produced_at: latest(partials), [SPECS[step].target]: items };
-  if (step === "define") doc.quality_attributes = qualityAttributes(base, partials, contextIds(up));
-  return { doc, errors };
+  return { fields: { ...envelope.fields, ...shared.fields }, errors: [...envelope.errors, ...shared.errors] };
 }
+
+const defineFields = (step, base, partials, up) => (step === "define" ? { quality_attributes: qualityAttributes(base, partials, contextIds(up)) } : {});
+
+function stepFields(step, base, partials, up) {
+  const items = partials.flatMap(SPECS[step].slice);
+  const fields = { produced_at: latest(partials), [SPECS[step].target]: items, ...defineFields(step, base, partials, up) };
+  return { fields, errors: uniqueErrors(step, items) };
+}
+
+function assemble(dddDir, step, partials, up) {
+  const base = baseDocument(dddDir, step, up.manifest);
+  const merged = mergedFields(step, base, partials);
+  const own = stepFields(step, base, partials, up);
+  return { doc: { ...base, ...merged.fields, ...own.fields }, errors: [...own.errors, ...merged.errors] };
+}
+
+const isJsonFile = (name) => name.endsWith(".json");
+const withoutJson = (name) => name.slice(0, -".json".length);
 
 function partialFilesOnDisk(dddDir, step) {
   const dir = path.join(dddDir, stepFolder(step), "contexts");
-  if (!fs.existsSync(dir)) return [];
-  return fs.readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -".json".length));
+  return fs.existsSync(dir) ? fs.readdirSync(dir).filter(isJsonFile).map(withoutJson) : [];
 }
+
+const isNotIn = (values) => (value) => !values.includes(value);
+const missingErrors = (missing, folder) => (missing.length ? [`missing context partials: ${missing.join(", ")} (expected under ${folder})`] : []);
+const extraErrors = (extra, folder) => (extra.length ? [`${folder}: partials for contexts that ${DECOMPOSE_FILE} does not list: ${extra.join(", ")}`] : []);
 
 function coverageErrors(dddDir, step, contexts) {
   const onDisk = partialFilesOnDisk(dddDir, step);
-  const missing = contexts.filter((c) => !onDisk.includes(c));
-  const extra = onDisk.filter((c) => !contexts.includes(c)).sort(compareText);
-  const errors = [];
-  if (missing.length) errors.push(`missing context partials: ${missing.join(", ")} (expected under ${stepFolder(step)}/contexts/)`);
-  if (extra.length) errors.push(`${stepFolder(step)}/contexts/: partials for contexts that ${DECOMPOSE_FILE} does not list: ${extra.join(", ")}`);
-  return errors;
+  const folder = `${stepFolder(step)}/contexts/`;
+  const missing = missingErrors(contexts.filter(isNotIn(onDisk)), folder);
+  return [...missing, ...extraErrors(onDisk.filter(isNotIn(contexts)).sort(compareText), folder)];
 }
 
 function report(errors, io) {
