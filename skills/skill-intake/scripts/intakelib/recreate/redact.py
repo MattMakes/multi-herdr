@@ -151,9 +151,13 @@ def _escape(m: re.Match, decode) -> tuple[int, int, bytes]:
     return m.start(), m.end(), decode(m.group())
 
 
+def _decoded_piece(data: bytes, at: int, escape: tuple[int, int, bytes]) -> bytes:
+    return data[at:escape[0]] + escape[2]
+
+
 def _joined(data: bytes, escapes: list[tuple[int, int, bytes]]) -> bytes:
-    ends = [0] + [end for _, end, _ in escapes]
-    return b"".join(data[at:start] + piece for at, (start, _, piece) in zip(ends, escapes)) + data[ends[-1]:]
+    ends = [0] + [escape[1] for escape in escapes]
+    return b"".join(_decoded_piece(data, at, escape) for at, escape in zip(ends, escapes)) + data[ends[-1]:]
 
 
 def _rebuilt(data: bytes, escapes: list[tuple[int, int, bytes]]) -> View:
