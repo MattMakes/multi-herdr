@@ -40,7 +40,7 @@
     }
   },
   "$defs": {
-    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$(?!\\n)"},
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"},
     "text": {"type": "string", "minLength": 1},
     "side": {
       "type": "object",

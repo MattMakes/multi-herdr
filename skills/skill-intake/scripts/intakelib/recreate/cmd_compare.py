@@ -22,4 +22,7 @@ def run(args) -> int:
     report = compare.compare(outside, inside, mapping)
     print(json.dumps(report, indent=2, sort_keys=True))
     print(f"recreate compare: {compare.summary(report)}", file=sys.stderr)
+    hint = compare.no_clean_match_line(report, mapping)
+    if hint:
+        print(f"recreate compare: {hint}", file=sys.stderr)
     return 0

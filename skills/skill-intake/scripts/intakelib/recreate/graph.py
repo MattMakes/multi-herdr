@@ -197,8 +197,8 @@ def _py_target(module: str, src: str) -> tuple[list[str | None], str]:
     return bases, module[level:].replace(".", "/")
 
 
-def _py_names(ix: _Index, bases: list[str | None], path: str, names: str) -> list[list[str]]:
-    return [_py_module(ix, bases, _plus(path, name)) for name in names.split(",") if name]
+def _py_names(ix: _Index, bases: list[str | None], path: str, names: str) -> list[str]:
+    return [p for name in names.split(",") if name for p in _py_module(ix, bases, _plus(path, name))]
 
 
 def _py_init(ix: _Index, bases: list[str | None], path: str) -> list[str]:
@@ -220,10 +220,12 @@ def _own_package(target: str, src: str) -> bool:
     return posixpath.basename(target) == PY_INIT and (not folder or src.startswith(folder + "/"))
 
 
+def _py_found(ix: _Index, bases: list[str | None], path: str, names: str) -> list[str]:
+    return [*_py_names(ix, bases, path, names), *_py_module(ix, bases, path), *_py_packages(ix, bases, path)]
+
+
 def _py_from(ix: _Index, bases: list[str | None], path: str, names: str, src: str) -> list[str]:
-    named = [p for hit in _py_names(ix, bases, path, names) for p in hit]
-    found = [*named, *_py_module(ix, bases, path), *_py_packages(ix, bases, path)]
-    return [p for p in dict.fromkeys(found) if not _own_package(p, src)]
+    return [p for p in dict.fromkeys(_py_found(ix, bases, path, names)) if not _own_package(p, src)]
 
 
 def _r_py(ix: _Index, spec: str, src: str) -> list[str]:

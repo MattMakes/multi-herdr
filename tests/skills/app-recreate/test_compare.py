@@ -12,7 +12,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from base import RECREATE, RecreateTestCase  # noqa: E402
+from base import RECREATE, RecreateTestCase, write_files  # noqa: E402
 
 
 def clean(cid: str) -> str:
@@ -57,6 +57,18 @@ INSIDE = capability_list("internal", "inside-app", [
     capability("sync", ["Retries 3 times."]),
     capability("themes", ["Offers a dark theme."]),
 ])
+
+
+APP_A = {
+    "billing/invoice.py": "def total(items):\n    return sum(items) + 0\n",
+    "billing/tax.py": "RATE = 2\n",
+    "cli/main.py": "from billing import invoice\n",
+}
+APP_B = {
+    "search/index.py": "def find(term):\n    return [term]\n",
+    "search/rank.py": "WEIGHT = 3\n",
+    "web/server.py": "from search import index\n",
+}
 
 
 class CompareTest(RecreateTestCase):
@@ -267,6 +279,36 @@ class CompareTest(RecreateTestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("map.json", r.stderr)
         self.assertIn(str(compare.MAX_INPUT_BYTES), r.stderr)
+
+    def discovered(self, name: str, files: dict[str, str]) -> Path:
+        app = write_files(self.tmp / name, files)
+        c = Path(self.ok("acquire", str(app))["task_dir"])
+        self.ok("capabilities", "--task", str(c))
+        return c / "capabilities.json"
+
+    def test_2_revisions_of_1_app_in_1_state_base_match_by_clean_id(self) -> None:
+        old = self.discovered("rev-1", APP_A)
+        new = self.discovered("rev-2", {**APP_A, "billing/invoice.py": "def total(items):\n    return sum(items)\n"})
+        r = self.run_recreate("compare", str(new), str(old))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        doc = json.loads(r.stdout)
+        self.assertGreater(doc["counts"]["in_both"], 0)
+        self.assertEqual((doc["only_outside"], doc["only_inside"]), ([], []))
+        self.assertNotIn("0 rows matched by clean_id", r.stderr)
+
+    def test_2_different_apps_match_only_through_the_map(self) -> None:
+        first = self.discovered("app-a", APP_A)
+        second = self.discovered("app-b", APP_B)
+        r = self.run_recreate("compare", str(first), str(second))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout)["counts"]["in_both"], 0)
+        self.assertIn("0 rows matched by clean_id", r.stderr)
+        self.assertIn("--map FILE gives the pairs", r.stderr)
+        pair = {json.loads(first.read_text())["capabilities"][0]["capability_id"]:
+                json.loads(second.read_text())["capabilities"][0]["capability_id"]}
+        r = self.run_recreate("compare", str(first), str(second), "--map", str(self.write("map.json", pair)))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout)["counts"]["in_both"], 1)
 
     def test_an_outside_list_matches_its_export_by_clean_id(self) -> None:
         cart = capability("cart", ["Adds 1 item."])

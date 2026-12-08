@@ -46,6 +46,12 @@ def load_schema(kind: str) -> dict:
     return read_json(path)
 
 
+def _ecma_pattern(pattern: str) -> str:
+    body = pattern[:-1]
+    backslashes = len(body) - len(body.rstrip("\\"))
+    return body + r"\Z" if pattern.endswith("$") and backslashes % 2 == 0 else pattern
+
+
 def validate(instance, schema: dict) -> list[str]:
     errors: list[str] = []
     _check(instance, schema, schema, "$", errors)
@@ -80,7 +86,7 @@ def _check(value, schema: dict, root: dict, at: str, errors: list[str]) -> None:
             errors.append(f"{at}: shorter than {schema['minLength']}")
         if "maxLength" in schema and len(value) > schema["maxLength"]:
             errors.append(f"{at}: longer than {schema['maxLength']}")
-        if "pattern" in schema and not re.search(schema["pattern"], value):
+        if "pattern" in schema and not re.search(_ecma_pattern(schema["pattern"]), value):
             errors.append(f"{at}: does not match {schema['pattern']}")
         if schema.get("format") == "date-time" and not DATE_TIME.match(value):
             errors.append(f"{at}: not an ISO 8601 date-time")

@@ -65,14 +65,20 @@ def _read(path: Path):
     return _decode(path, _bytes(path))
 
 
+def _id_problem(cap: dict) -> str | None:
+    cid, clean = cap["capability_id"], cap.get("clean_id")
+    checks = (
+        (ID.fullmatch(cid), f"capability_id {cid!r} is not a capability id"),
+        (clean is not None, f"capability {cid!r} has no clean_id; compare matches capabilities by clean_id"),
+        (CLEAN_ID.fullmatch(clean or ""), f"capability {cid!r} has clean_id {clean!r}, which is not a clean id"),
+    )
+    return next((message for passed, message in checks if not passed), None)
+
+
 def _require_ids(path: Path, cap: dict) -> None:
-    cid = cap["capability_id"]
-    if not ID.fullmatch(cid):
-        raise TaskError(f"{path}: capability_id {cid!r} is not a capability id")
-    if "clean_id" not in cap:
-        raise TaskError(f"{path}: capability {cid!r} has no clean_id; compare matches capabilities by clean_id")
-    if not CLEAN_ID.fullmatch(cap["clean_id"]):
-        raise TaskError(f"{path}: capability {cid!r} has clean_id {cap['clean_id']!r}, which is not a clean id")
+    problem = _id_problem(cap)
+    if problem:
+        raise TaskError(f"{path}: {problem}")
 
 
 def _require_unique(path: Path, caps: list[dict], key: str) -> None:
@@ -82,13 +88,17 @@ def _require_unique(path: Path, caps: list[dict], key: str) -> None:
         raise TaskError(f"{path} lists {key} {twice[0]!r} more than once")
 
 
-def load_list(path: Path) -> dict:
-    doc = _read(path)
+def _require_schema(path: Path, doc) -> None:
     errors = schema.validate(doc, state.load_schema(LIST_KIND))
     if not errors and type(doc["schema_version"]) is not int:
         errors = ["$.schema_version: must be the integer 1"]
     if errors:
         raise TaskError(f"{path} fails {LIST_KIND}.schema.json: {'; '.join(errors[:5])}")
+
+
+def load_list(path: Path) -> dict:
+    doc = _read(path)
+    _require_schema(path, doc)
     for cap in doc["capabilities"]:
         _require_ids(path, cap)
     _require_unique(path, doc["capabilities"], "capability_id")
@@ -198,15 +208,19 @@ def _target(cap: dict, mapping: dict[str, str], inside: dict[str, dict], by_clea
     return _mapped(cid, mapping, inside) if cid in mapping else by_clean.get(cap["clean_id"])
 
 
-def _targets(outside: list[dict], mapping: dict[str, str], inside: dict[str, dict]) -> list[str | None]:
-    by_clean = {c["clean_id"]: k for k, c in inside.items()}
+def _one_owner(outside: list[dict], targets: list[str | None]) -> None:
     owner: dict[str, str] = {}
-    targets = [_target(cap, mapping, inside, by_clean) for cap in outside]
     for cap, target in zip(outside, targets):
         if target in owner:
             raise TaskError(f"outside capabilities {owner[target]!r} and {cap['capability_id']!r} "
                             f"both match internal {target!r}")
         owner.update({target: cap["capability_id"]} if target else {})
+
+
+def _targets(outside: list[dict], mapping: dict[str, str], inside: dict[str, dict]) -> list[str | None]:
+    by_clean = {c["clean_id"]: k for k, c in inside.items()}
+    targets = [_target(cap, mapping, inside, by_clean) for cap in outside]
+    _one_owner(outside, targets)
     return targets
 
 
@@ -274,6 +288,14 @@ def compare(outside_doc: dict, inside_doc: dict, mapping: dict[str, str]) -> dic
 def _only_outside_line(report: dict) -> str:
     ids = [c["capability_id"] for c in report["only_outside"]]
     return f"; only outside: {', '.join(ids)}" if ids else ""
+
+
+def no_clean_match_line(report: dict, mapping: dict[str, str]) -> str | None:
+    by_clean = [m for m in report["in_both"] if m["outside_id"] not in mapping]
+    n = report["counts"]
+    if by_clean or not (n["only_outside"] + n["in_both"] and n["only_inside"] + n["in_both"]):
+        return None
+    return "0 rows matched by clean_id; the lists come from 2 different apps or 2 state bases: --map FILE gives the pairs"
 
 
 def summary(report: dict) -> str:

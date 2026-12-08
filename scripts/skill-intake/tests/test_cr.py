@@ -128,6 +128,14 @@ class SchemaTests(Base):
         with self.assertRaises(ValueError):
             schema.validate({}, {"type": "object", "oneOf": []})
 
+    def test_a_final_dollar_matches_only_the_end_of_the_value(self):
+        anchored = {"type": "string", "pattern": "^[a-z]+$"}
+        self.assertEqual(schema.validate("abc", anchored), [])
+        self.assertTrue(schema.validate("abc\n", anchored))
+        escaped = {"type": "string", "pattern": "^[a-z]+\\$"}
+        self.assertEqual(schema.validate("abc$", escaped), [])
+        self.assertEqual(schema.validate("abc$\n", escaped), [])
+
     def test_all_schemas_load(self):
         self.assertEqual(set(schema.kinds()), {
             "audit-line", "behavior-spec", "findings", "handoff", "incident", "mitigation", "preflight", "provenance",

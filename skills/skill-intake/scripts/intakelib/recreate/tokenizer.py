@@ -313,13 +313,17 @@ def _template_step(lexer: _Lexer, j: int) -> int:
     return lexer.skip_braces(j + 2) if t.startswith("${", j) else j + 1
 
 
-def _template(lexer: _Lexer, m: re.Match) -> int:
-    t, j, fixed = lexer.text, m.end(), True
+def _template_stop(lexer: _Lexer, j: int) -> tuple[int, bool]:
+    t, fixed = lexer.text, True
     while j < len(t) and t[j] != "`":
         fixed = fixed and not t.startswith("${", j)
         j = _template_step(lexer, j)
-    stop = min(j, len(t))
-    return lexer.emit("s" if fixed else "t", t[m.end():stop], m.start(), min(stop + 1, len(t)))
+    return min(j, len(t)), fixed
+
+
+def _template(lexer: _Lexer, m: re.Match) -> int:
+    stop, fixed = _template_stop(lexer, m.end())
+    return lexer.emit("s" if fixed else "t", lexer.text[m.end():stop], m.start(), min(stop + 1, len(lexer.text)))
 
 
 def _ruby_percent(lexer: _Lexer, m: re.Match) -> int | None:
@@ -568,12 +572,17 @@ def _py_names(toks: list[Token], i: int) -> list[str]:
     return _clause_heads(_until(toks, i + paren, (")",) if paren else ("\n", ";", ")")))
 
 
-def _py_from(toks: list[Token], i: int) -> list[tuple[str, str]]:
+def _py_source(toks: list[Token], i: int) -> tuple[int, str, int]:
     level = 0
     while _val(toks, i + level) == ".":
         level += 1
-    bare = level and _word(toks, i + level, "import")
-    name, j = ("", i + level) if bare else _dotted(toks, i + level)
+    if level and _word(toks, i + level, "import"):
+        return level, "", i + level
+    return (level, *_dotted(toks, i + level))
+
+
+def _py_from(toks: list[Token], i: int) -> list[tuple[str, str]]:
+    level, name, j = _py_source(toks, i)
     if _val(toks, j) != "import" or not (level or name):
         return []
     return [("py", "." * level + name + ":" + ",".join(_py_names(toks, j + 1)))]
