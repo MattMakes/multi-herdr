@@ -377,7 +377,7 @@ class HttpBriefTest(Gate2NextCase):
 
 class StandinTestCommandTest(StandinTestCase):
     def standin_test(self, *argv: str):
-        return self.run_recreate("standin", "test", "--bundle", str(self.bundle_path), "--", *argv)
+        return self.run_recreate("standin", "test", "--bundle", str(self.bundle_path), "--no-sandbox", "--", *argv)
 
     def test_the_command_serves_the_bundle_for_1_test_command(self) -> None:
         self.built()
