@@ -1,0 +1,206 @@
+schema_version: 1
+skill: godot-popochiu
+source_digest: "sha256:9d0798d12ecfe27489da39f35e455fa10cb33496c98cb69a6bdae7492f29bc31"
+kind: reference
+intent: >-
+  Reference for the Popochiu addon (v2.1.1, Godot 4.6, GDScript only): when to
+  pick it over hand-rolled dialogue, inventory and state systems, install and
+  setup wizard, the one-letter autoloads (E, R, C, I, D, G, A, T), rooms and
+  E.queue cutscenes, props, hotspots and regions, characters and dialog basics.
+  Deep branches in references cover dialog tree options and branching, GUI
+  command templates and dispatch, inventory item combining and prop links, and
+  the Aseprite importer, audio cues, room transitions and save/load persistence.
+triggers:
+  - phrase: "Popochiu point-and-click adventure addon"
+    when: "the project uses or plans the Popochiu addon"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "room, character, prop or hotspot in Popochiu"
+    when: "the task scripts R, C, I, D or E autoload calls or Popochiu object callbacks"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose Popochiu or a hand-rolled adventure"
+    when: "the approach for a point-and-click game is not decided"
+    depth: 1
+    source: {file: SKILL.md, section: 1. When to use Popochiu}
+  - phrase: "Popochiu setup wizard or GUI template"
+    when: "the addon is being installed or the game type, resolution or GUI template is chosen"
+    depth: 1
+    source: {file: SKILL.md, section: 2. Install & project setup}
+  - phrase: "cutscene with E.queue"
+    when: "a scripted sequence mixes say lines, walks and pauses"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Rooms & navigation}
+  - phrase: "branching dialog tree with turn_on_options"
+    when: "a PopochiuDialog needs conditional options, option handlers or code-built options"
+    depth: 2
+    source: {file: references/dialogs.md, section: Branching / condition pattern}
+  - phrase: "verb command such as on_look_at"
+    when: "the GUI uses 9 Verb or Sierra commands, or a custom command is registered"
+    depth: 2
+    source: {file: references/gui.md, section: Command dispatch mechanics}
+  - phrase: "switch GUI template after authoring"
+    when: "the GUI template changes after the project has custom GUI edits"
+    depth: 2
+    source: {file: references/gui.md, section: Selection & swapping}
+  - phrase: "combine inventory items"
+    when: "two inventory items merge or an item is used on a prop"
+    depth: 2
+    source: {file: references/inventory.md, section: Combining items}
+  - phrase: "prop link_to_item"
+    when: "a prop must hide when its inventory item is collected"
+    depth: 2
+    source: {file: references/inventory.md, section: Prop link_to_item}
+  - phrase: "Aseprite import for characters, props or rooms"
+    when: "animated art is imported through the PopochiuImporters plugin"
+    depth: 2
+    source: {file: references/pipeline.md, section: Aseprite importer}
+  - phrase: "audio cue play or fade in a cutscene"
+    when: "music or sound effects run through A.<cue_name>"
+    depth: 2
+    source: {file: references/pipeline.md, section: Audio (A)}
+  - phrase: "save game or custom state fields"
+    when: "the task adds persisted fields, _on_save or _on_load, or Globals persistence"
+    depth: 2
+    source: {file: references/pipeline.md, section: Save/load}
+skill_links:
+  - type: similar_to
+    target: godot-dialogue-system
+    reason: "godot-dialogue-system gives hand-rolled dialogue data for genres that are not point-and-click."
+  - type: similar_to
+    target: godot-inventory-system
+    reason: "godot-inventory-system gives generic inventory patterns when Popochiu is not used."
+  - type: similar_to
+    target: godot-state-machine
+    reason: "godot-state-machine is the third part of the hand-rolled alternative that section 1 compares against."
+  - type: composes_with
+    target: godot-save-load
+    reason: "godot-save-load covers core-engine persistence that sits beside the Popochiu E.save_game path."
+  - type: specializes
+    target: godot-addon-development
+    reason: "Popochiu is an editor plugin addon and follows the addon install rules."
+  - type: composes_with
+    target: godot-brainstorming
+    when: ["the game genre or interaction model is not chosen"]
+    reason: "godot-brainstorming helps decide between Popochiu and a custom adventure before setup."
+topics:
+  - id: when-to-use
+    title: "When to use Popochiu"
+    triggers: ["Popochiu vs hand-rolled", "point-and-click adventure", "Godot 4.6 only"]
+    summary: "Use Popochiu for a full AGS-style adventure with rooms, dialog, inventory and save/load; hand-roll for other genres or full control."
+    source: {file: SKILL.md, section: 1. When to use Popochiu}
+  - id: install-setup
+    title: "Install and project setup"
+    triggers: ["install Popochiu", "setup wizard", "popochiu_data.cfg"]
+    summary: "Copy addons/popochiu, enable the plugin, reload, then run the wizard for game type, resolution and GUI template; it scaffolds res://game/."
+    source: {file: SKILL.md, section: 2. Install & project setup}
+  - id: autoloads
+    title: "One-letter autoloads"
+    triggers: ["E.queue", "R.goto_room", "C.player", "I.Key", "D.PopsyHouseChat"]
+    summary: "Game scripts use E, R, C, I, D, G, A, T and Cursor; the generated r, c, i, d, a files are never hand-edited."
+    source: {file: SKILL.md, section: 3. Core concepts & the one-letter autoloads}
+  - id: rooms-navigation
+    title: "Rooms, navigation and cutscenes"
+    triggers: ["R.goto_room", "E.queue", "E.cutscene", "T.play_transition"]
+    summary: "Rooms need a Walkable Area; R.goto_room changes rooms, E.queue scripts cutscenes with string shorthand, T plays transitions."
+    source: {file: SKILL.md, section: 4. Rooms & navigation}
+  - id: interactions
+    title: "Props, hotspots, regions and callbacks"
+    triggers: ["PopochiuProp", "_on_click", "_on_item_used", "on_look_at"]
+    summary: "Override the underscore callbacks, never the public on_click wrapper; verb handlers on_<command> run before the _on_click fallback."
+    source: {file: SKILL.md, section: 5. Interactions}
+  - id: characters-dialog-basics
+    title: "Characters and dialog basics"
+    triggers: ["C.player.say", "emotion", "D.start"]
+    summary: "The first created character is the Player Character; say takes an emotion; D.<Name>.start() runs a dialog tree."
+    source: {file: SKILL.md, section: 6. Characters & dialog basics}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["Popochiu review", "Popochiu done"]
+    summary: "11 checks: plugin enabled, wizard run, Walkable Area, R.goto_room, E.queue, await, T transitions, generated autoloads, state fields, Array options, command handlers, GUI template."
+    source: {file: SKILL.md, section: Implementation checklist}
+  - id: dialog-structure
+    title: "Dialog resource and option fields"
+    triggers: ["PopochiuDialogOption", "create_option", "_on_build_options", "_on_option_"]
+    summary: "A dialog is a Resource with an options array; options come from the Inspector or create_option, and _on_option_<snake_id> handlers replace one big match."
+    source: {file: references/dialogs.md, section: Resource structure}
+  - id: dialog-branching
+    title: "Dialog branching and the Array rule"
+    triggers: ["turn_on_options", "turn_off_options", "turn_off_forever_options", "say_selected"]
+    summary: "The three turn_* calls take an Array even for one id; include a fallback match arm and call _show_options or stop."
+    source: {file: references/dialogs.md, section: Branching / condition pattern}
+  - id: dialog-api
+    title: "D singleton API and signals"
+    triggers: ["show_inline_dialog", "D.active", "dialog_finished"]
+    summary: "D offers inline dialogs, finish_dialog, say_selected, create_gibberish and get_instance, with state fields and five signals."
+    source: {file: references/dialogs.md, section: D (PopochiuIDialog) API}
+  - id: gui-templates
+    title: "GUI templates and swapping"
+    triggers: ["9_verb", "sierra", "simple_click", "copy_gui_template"]
+    summary: "Three templates with high-res siblings; switching later replaces the whole res://game/gui/ tree."
+    source: {file: references/gui.md, section: Shipped templates}
+  - id: command-dispatch
+    title: "Command dispatch and current command"
+    triggers: ["E.register_command", "E.current_command", "E.command_fallback", "gui_commands.gd"]
+    summary: "Click looks for on_<command> on the object, then _on_click, then the registered fallback; read E.current_command, not the stale E.active_command."
+    source: {file: references/gui.md, section: Command dispatch mechanics}
+  - id: inventory-api
+    title: "Inventory API and item lifecycle"
+    triggers: ["I.set_active_item", "add_as_active", "_on_added_to_inventory", "_on_discard"]
+    summary: "I manages items and the active cursor item; PopochiuInventoryItem extends Node, not PopochiuClickable, and adds, removes, replaces or discards itself."
+    source: {file: references/inventory.md, section: I (PopochiuIInventory) API}
+  - id: item-combining
+    title: "Combining items and using items on objects"
+    triggers: ["queue_replace", "_on_item_used", "I.Rope"]
+    summary: "Use replace or queue_replace plus queue_remove to merge items; every clickable gets _on_item_used when an item is active."
+    source: {file: references/inventory.md, section: Combining items}
+  - id: prop-link-to-item
+    title: "Prop link_to_item"
+    triggers: ["link_to_item", "_on_linked_item_removed"]
+    summary: "A prop names an item script_name and hides itself once that item is collected."
+    source: {file: references/inventory.md, section: Prop link_to_item}
+  - id: aseprite-importer
+    title: "Aseprite importer"
+    triggers: ["PopochiuImporters", "aseprite CLI", "SpriteFrames"]
+    summary: "A separate plugin adds import docks per object type that call the aseprite CLI and build SpriteFrames from tags."
+    source: {file: references/pipeline.md, section: Aseprite importer}
+  - id: audio-cues
+    title: "Audio cues"
+    triggers: ["A.sfx_boing", "AudioCueMusic", "AudioCueSound"]
+    summary: "Cues play through A.<cue_name>; do not await music, but await a sound when a cutscene beat depends on it."
+    source: {file: references/pipeline.md, section: Audio (A)}
+  - id: transitions
+    title: "Room transitions with T"
+    triggers: ["T.play_transition", "show_curtain", "PLAY_MODE"]
+    summary: "T replaces the deprecated E.play_transition; R.goto_room plays the default transition unless use_transition is false."
+    source: {file: references/pipeline.md, section: Room transitions (T)}
+  - id: save-load
+    title: "Save/load and persistence"
+    triggers: ["E.save_game", "E.load_game", "_on_save", "Globals on_save"]
+    summary: "Four JSON slots at user://save_N.json; custom state needs JSON-safe fields or _on_save and _on_load, and Globals needs public on_save and on_load."
+    source: {file: references/pipeline.md, section: Save/load}
+findings:
+  - code: unannounced_branch
+    severity: medium
+    detail: "The description omits the deep branches in references: Aseprite import, audio cues, room transitions and save/load persistence in pipeline.md, and GUI command dispatch in gui.md."
+    target: references/pipeline.md
+  - code: other
+    severity: low
+    detail: "pipeline.md says it is a deep dive for SKILL.md section 4, but its Aseprite, audio and save/load content has no matching section in SKILL.md; only transitions appear in section 4."
+    target: references/pipeline.md
+  - code: conflict
+    severity: medium
+    detail: "SKILL.md says to override underscore callbacks and never the public wrapper, but the item combining example in inventory.md defines the public func on_item_used(item) instead of _on_item_used."
+    target: combining-items
+  - code: other
+    severity: low
+    detail: "Section 1 names godot-state-machine as part of the hand-rolled alternative, but the Related skills line does not list it."
+    target: godot-state-machine
+  - code: other
+    severity: low
+    detail: "inventory.md is a deep dive for SKILL.md section 5, but section 5 covers props, hotspots and regions and never introduces inventory items; I appears only in code samples."
+    target: references/inventory.md
+  - code: missing_verify
+    severity: low
+    detail: "The checklist names static review items only; no step says to run the game scene or open a room to confirm a character paths, a dialog ends, or a save slot reloads."
+    target: implementation-checklist
