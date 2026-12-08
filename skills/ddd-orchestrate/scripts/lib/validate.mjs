@@ -895,41 +895,94 @@ export function renderText(report) {
   return out.join("\n") + "\n";
 }
 
+const FLAG_NAMES = ["--status", "--strict", "--json", "--no-notes", "--step"];
+const FLAG_SETTINGS = { "--status": ["status", true], "--strict": ["strict", true], "--json": ["json", true], "--no-notes": ["notes", false] };
+const quoted = (s) => `'${s}'`;
+const hasPrefix = (prefix, flag) => flag.startsWith(prefix);
+
+function splitInline(tok) {
+  const at = tok.indexOf("=");
+  return at < 0 ? [tok, undefined] : [tok.slice(0, at), tok.slice(at + 1)];
+}
+
+function flagError(name, tok, matches) {
+  return new UsageError(matches.length > 1 ? `ambiguous option: ${name} could match ${matches.join(", ")}` : `unrecognized arguments: ${tok}`);
+}
+
+function resolveFlag(name, tok) {
+  const exact = FLAG_NAMES.includes(name) ? [name] : [];
+  const matches = exact.length ? exact : FLAG_NAMES.filter(hasPrefix.bind(undefined, name));
+  if (matches.length !== 1) throw flagError(name, tok, matches);
+  return matches[0];
+}
+
+function stepValue(argv, i, inline) {
+  const explicit = inline !== undefined;
+  const value = explicit ? inline : argv[i + 1];
+  if (!explicit && i + 1 >= argv.length) throw new UsageError("argument --step: expected one argument");
+  return value;
+}
+
+function readStep(args, argv, i, inline) {
+  const value = stepValue(argv, i, inline);
+  if (!STEPS.includes(value)) throw new UsageError(`argument --step: invalid choice: '${value}' (choose from ${STEPS.map(quoted).join(", ")})`);
+  args.step = value;
+  return inline === undefined ? i + 2 : i + 1;
+}
+
+function setFlag(args, name, inline, i) {
+  if (inline !== undefined) throw new UsageError(`argument ${name}: ignored explicit argument '${inline}'`);
+  const [field, value] = FLAG_SETTINGS[name];
+  args[field] = value;
+  return i + 1;
+}
+
+function readFlag(state, argv, i) {
+  const [given, inline] = splitInline(argv[i]);
+  const name = resolveFlag(given, argv[i]);
+  return name === "--step" ? readStep(state.args, argv, i, inline) : setFlag(state.args, name, inline, i);
+}
+
+function readSeparator(state, argv, i) {
+  state.onlyPositional = true;
+  return i + 1;
+}
+
+function readPositional(state, argv, i) {
+  state.positional.push(argv[i]);
+  return i + 1;
+}
+
+function readHelp(state, argv, i) {
+  state.args.help = true;
+  return i + 1;
+}
+
+const TOKEN_READERS = { separator: readSeparator, positional: readPositional, help: readHelp, flag: readFlag };
+
+function tokenKind(onlyPositional, tok) {
+  const separator = !onlyPositional && tok === "--";
+  const positional = onlyPositional || !tok.startsWith("-") || tok === "-";
+  const help = tok === "-h" || tok === "--help";
+  return separator ? "separator" : positional ? "positional" : help ? "help" : "flag";
+}
+
+function readToken(state, argv, i) {
+  return TOKEN_READERS[tokenKind(state.onlyPositional, argv[i])](state, argv, i);
+}
+
+function finishArgs(args, positional) {
+  const [dir, ...extra] = positional;
+  if (extra.length) throw new UsageError(`unrecognized arguments: ${extra.join(" ")}`);
+  args.dddDir = dir === undefined ? args.dddDir : dir;
+  return args;
+}
+
 export function parseArgs(argv) {
-  const a = { dddDir: "ddd", step: null, status: false, strict: false, json: false, notes: true, help: false };
-  const positional = [];
-  const flags = { "--status": "status", "--strict": "strict", "--json": "json", "--no-notes": "no-notes", "--step": "step" };
+  const state = { args: { dddDir: "ddd", step: null, status: false, strict: false, json: false, notes: true, help: false }, positional: [], onlyPositional: false };
   let i = 0;
-  let onlyPositional = false;
-  while (i < argv.length) {
-    const tok = argv[i++];
-    if (!onlyPositional && tok === "--") { onlyPositional = true; continue; }
-    if (onlyPositional || !tok.startsWith("-") || tok === "-") { positional.push(tok); continue; }
-    if (tok === "-h" || tok === "--help") { a.help = true; continue; }
-    let [name, inline] = tok.includes("=") ? [tok.slice(0, tok.indexOf("=")), tok.slice(tok.indexOf("=") + 1)] : [tok, undefined];
-    if (!flags[name]) {
-      const matches = Object.keys(flags).filter((f) => f.startsWith(name));
-      if (matches.length === 1) name = matches[0];
-      else if (matches.length > 1) throw new UsageError(`ambiguous option: ${name} could match ${matches.join(", ")}`);
-      else throw new UsageError(`unrecognized arguments: ${tok}`);
-    }
-    if (name === "--step") {
-      let value = inline;
-      if (value === undefined) {
-        if (i >= argv.length) throw new UsageError("argument --step: expected one argument");
-        value = argv[i++];
-      }
-      if (!STEPS.includes(value)) throw new UsageError(`argument --step: invalid choice: '${value}' (choose from ${STEPS.map((s) => `'${s}'`).join(", ")})`);
-      a.step = value;
-      continue;
-    }
-    if (inline !== undefined) throw new UsageError(`argument ${name}: ignored explicit argument '${inline}'`);
-    if (name === "--no-notes") a.notes = false;
-    else a[flags[name]] = true;
-  }
-  if (positional.length > 1) throw new UsageError(`unrecognized arguments: ${positional.slice(1).join(" ")}`);
-  if (positional.length === 1) a.dddDir = positional[0];
-  return a;
+  while (i < argv.length) i = readToken(state, argv, i);
+  return finishArgs(state.args, state.positional);
 }
 
 class UsageError extends Error {}
