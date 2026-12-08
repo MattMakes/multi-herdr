@@ -378,45 +378,124 @@ export function plainWordsBlock(doc) {
 
 export class UsageError extends Error {}
 
-export function parseArgs(argv, options) {
-  const res = { help: false, ddd_dir: "ddd" };
-  for (const [name, o] of Object.entries(options)) res[o.dest] = o.flag ? false : (o.default ?? null);
-  const names = Object.keys(options);
-  const positional = [];
-  let onlyPositional = false;
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (onlyPositional || !a.startsWith("-") || a === "-") { positional.push(a); continue; }
-    if (a === "--") { onlyPositional = true; continue; }
-    if (a === "-h" || a === "--help") { res.help = true; return res; }
-    const eq = a.indexOf("=");
-    let name = eq >= 0 ? a.slice(0, eq) : a;
-    const inline = eq >= 0 ? a.slice(eq + 1) : undefined;
-    if (!options[name]) {
-      const m = names.filter((n) => n.startsWith(name));
-      if (m.length === 1) name = m[0];
-      else if (m.length > 1) throw new UsageError(`ambiguous option: ${name} could match ${m.join(", ")}`);
-      else throw new UsageError(`unrecognized arguments: ${a}`);
-    }
-    const o = options[name];
-    if (o.flag) {
-      if (inline !== undefined) throw new UsageError(`argument ${name}: ignored explicit argument '${inline}'`);
-      res[o.dest] = true;
-      continue;
-    }
-    let value = inline;
-    if (value === undefined) {
-      if (i + 1 >= argv.length || (argv[i + 1].startsWith("-") && argv[i + 1] !== "-")) throw new UsageError(`argument ${name}: expected one argument`);
-      value = argv[++i];
-    }
-    if (o.choices && !o.choices.includes(value)) {
-      throw new UsageError(`argument ${name}: invalid choice: '${value}' (choose from ${o.choices.map((c) => `'${c}'`).join(", ")})`);
-    }
-    res[o.dest] = value;
+function optionName(token, name, options) {
+  return options[name] ? name : abbreviatedOption(token, name, options);
+}
+
+function startsWith(prefix, option) {
+  return option.startsWith(prefix);
+}
+
+function abbreviatedOption(token, name, options) {
+  const matches = Object.keys(options).filter(startsWith.bind(undefined, name));
+  if (matches.length === 1) {
+    return matches[0];
   }
-  if (positional.length > 1) throw new UsageError(`unrecognized arguments: ${positional.slice(1).join(" ")}`);
-  if (positional.length === 1) res.ddd_dir = positional[0];
+  if (matches.length > 1) {
+    throw new UsageError(`ambiguous option: ${name} could match ${matches.join(", ")}`);
+  }
+  throw new UsageError(`unrecognized arguments: ${token}`);
+}
+
+function nextOptionValue(next, name) {
+  if (next === undefined || (next.startsWith("-") && next !== "-")) {
+    throw new UsageError(`argument ${name}: expected one argument`);
+  }
+  return next;
+}
+
+function flagValue(inline, name) {
+  if (inline !== undefined) {
+    throw new UsageError(`argument ${name}: ignored explicit argument '${inline}'`);
+  }
+  return true;
+}
+
+function choiceValue(choices, name, value) {
+  if (!choices || choices.includes(value)) {
+    return value;
+  }
+  const allowed = choices.map(quoteChoice).join(", ");
+  throw new UsageError(`argument ${name}: invalid choice: '${value}' (choose from ${allowed})`);
+}
+
+function quoteChoice(choice) {
+  return `'${choice}'`;
+}
+
+function readOption(result, options, token, tokens) {
+  const [name, inline] = optionToken(token, options);
+  const option = options[name];
+  result[option.dest] = option.flag ? flagValue(inline, name)
+    : choiceValue(option.choices, name, inline ?? nextOptionValue(tokens.next().value, name));
+}
+
+function optionToken(token, options) {
+  const eq = token.indexOf("=");
+  const name = optionName(token, eq >= 0 ? token.slice(0, eq) : token, options);
+  return [name, eq >= 0 ? token.slice(eq + 1) : undefined];
+}
+
+function defaultOption(option) {
+  return option.flag ? false : (option.default ?? null);
+}
+
+function argumentDefaults(options) {
+  return Object.assign({ help: false, ddd_dir: "ddd" }, Object.fromEntries(Object.values(options).map(defaultArgument)));
+}
+
+function defaultArgument(option) {
+  return [option.dest, defaultOption(option)];
+}
+
+function collectArgument(result, options, tokens, positional, token) {
+  const isOption = token !== "-" && token.startsWith("-");
+  if (isOption) {
+    return readOption(result, options, token, tokens);
+  }
+  positional.push(token);
+}
+
+function readArgument(result, options, tokens, positional, token) {
+  if (token === "--") {
+    return positional.concat([...tokens]);
+  }
+  const help = token === "-h" || token === "--help";
+  return help ? markHelp(result) : collectArgument(result, options, tokens, positional, token);
+}
+
+function markHelp(result) {
+  result.help = true;
+  return null;
+}
+
+function readArguments(result, argv, options) {
+  const tokens = argv[Symbol.iterator]();
+  const positional = [];
+  const read = readArgument.bind(undefined, result, options, tokens, positional);
+  let remaining;
+  let token = tokens.next();
+  while (!token.done && remaining === undefined) {
+    remaining = read(token.value);
+    token = tokens.next();
+  }
+  return remaining === undefined ? positional : remaining;
+}
+
+export function parseArgs(argv, options) {
+  const res = argumentDefaults(options);
+  const positional = readArguments(res, argv, options);
+  if (positional === null) return res;
+  applyDirectory(res, positional);
   return res;
+}
+
+function applyDirectory(result, positional) {
+  const count = positional.length;
+  if (count > 1) {
+    throw new UsageError(`unrecognized arguments: ${positional.slice(1).join(" ")}`);
+  }
+  result.ddd_dir = count === 1 ? positional[0] : result.ddd_dir;
 }
 
 // The `main(argv, ctx)` wrapper every verb shares: parse, `<abs> does not exist` -> 2,
