@@ -447,12 +447,12 @@ def _approved_unit(t: Task, c: Claim) -> dict:
 
 def _fixes_doc(t: Task, unit: str) -> dict | None:
     doc = trusted_doc(t, t.k / "units" / unit / "fixes.json")
-    valid =isinstance(doc, dict) and not schema.validate(doc, state.load_schema("unit-fixes"))
+    valid = isinstance(doc, dict) and not schema.validate(doc, state.load_schema("unit-fixes"))
     return doc if valid and doc["unit"] == unit and doc["fixes"] else None
 
 
 def _bad_fix(entry: dict, unit: str) -> bool:
-    return not entry["file"].startswith(app_domain.out_prefix(unit)) or entry["lines"][0] > entry["lines"][-1]
+    return not app_domain.contained(entry["file"], app_domain.out_prefix(unit)) or entry["lines"][0] > entry["lines"][-1]
 
 
 def _unit_fixes(t: Task, c: Claim) -> None:
@@ -798,7 +798,7 @@ def _read_report(t: Task, w: dict) -> tuple[dict | None, str]:
 
 def _scope_problems(report: dict, w: dict) -> list[str]:
     prefix = app_domain.out_prefix(w["unit"])
-    stray = [f for f in report["changed_files"] if not f.startswith(prefix)]
+    stray = [f for f in report["changed_files"] if not app_domain.contained(f, prefix)]
     checks = [
         (report["role"] != w["role"], f"the report role is not {w['role']}"),
         (report["unit"] != w["unit"], f"the report unit is not {w['unit']}"),

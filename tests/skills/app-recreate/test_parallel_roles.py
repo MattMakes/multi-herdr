@@ -218,10 +218,13 @@ class ParallelRolesTest(RecreateTestCase):
         path.write_text(f"def run():\n    return '{unit}'\n", encoding="utf-8")
         return path
 
+    @staticmethod
+    def report_doc(unit: str, files: list[str], role: str = "writer") -> dict:
+        return {"role": role, "unit": unit, "spec_id": f"spec-{unit}", "status": "complete", "changed_files": files,
+                "verification": [{"argv": ["python3", "-m", "unittest"], "exit_code": 0}]}
+
     def report(self, unit: str, role: str, verdict: str | None = None) -> Path:
-        doc = {"role": role, "unit": unit, "spec_id": f"spec-{unit}", "status": "complete",
-               "changed_files": [f"units/{unit}/out/src/main.py"],
-               "verification": [{"argv": ["python3", "-m", "unittest"], "exit_code": 0}]}
+        doc = self.report_doc(unit, [f"units/{unit}/out/src/main.py"], role)
         if verdict:
             doc["verdict"] = verdict
             doc["verdicts"] = [{"item": "b1", "result": verdict}]
@@ -483,6 +486,18 @@ class DomainTest(ParallelRolesTest):
         self.assertEqual([e.get("draft_sha256") for e in ends], [None, expected])
         sanitizers = [w for w in app_roles.workers(self.task) if w["role"] == "sanitizer"]
         self.assertEqual([w.get("draft_sha256") for w in sanitizers], [expected])
+
+    def test_a_parent_segment_in_a_changed_file_is_refused(self) -> None:
+        bad = ["out/../units/stock-alerts/out/x.py", f"units/{CART}/out/../report.json", "out/./x.py", "out//x.py",
+               f"units/{CART}/out/src/../../x.py"]
+        for path in bad:
+            self.assertNotEqual(self.schema_errors(self.report_doc(CART, [path]), "unit-report"), [], path)
+        self.assertEqual(self.schema_errors(self.report_doc(CART, [f"units/{CART}/out/src/..x.py"]), "unit-report"), [])
+        self.ready_for_writers()
+        cart = self.spawn("writer", "--unit", CART)
+        report = write(self.k / "units" / CART / "report.json", self.report_doc(CART, [bad[1]]))
+        r = self.settle(cart, [self.out(CART), report])
+        self.assertEqual(r.returncode, 12, r.stderr)
 
     def test_unknown_status_file_is_refused(self) -> None:
         stray = write(self.k / "units" / CART / "status" / "writer-1.json", {"role": "writer"})

@@ -58,6 +58,11 @@ def out_prefix(unit: str) -> str:
     return "out/" if unit == SCAFFOLD else f"units/{unit}/out/"
 
 
+def contained(path: str, prefix: str) -> bool:
+    rest = path[len(prefix):].split("/") if path.startswith(prefix) else [""]
+    return all(part not in ("", ".", "..") for part in rest)
+
+
 def relative(task: Task, path: Path) -> str | None:
     for side, letter in LETTERS.items():
         root = task.root(side)

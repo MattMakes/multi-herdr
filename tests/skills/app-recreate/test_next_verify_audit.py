@@ -165,6 +165,15 @@ class FixLoopTest(Gate2NextCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(self.fix_action(CART), self.next_actions())
 
+    def test_a_fix_list_with_a_parent_segment_is_refused(self) -> None:
+        self.needs_fix()
+        entry = {"file": f"units/{CART}/out/../report.json", "lines": [1, 2], "check_kind": "line-run",
+                 "rule_id": "CT-LINE-RUN"}
+        bind(self.c, self.k / "units" / CART / "fixes.json", {"unit": CART, "fixes": [entry]})
+        r = self.cli("spawn", "writer", "--unit", CART, "--fix", "--task", self.c)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("outside the unit", r.stderr)
+
     def test_needs_fix_without_a_fix_list_lists_a_plain_writer(self) -> None:
         self.needs_fix()
         (self.k / "units" / CART / "fixes.json").unlink()
