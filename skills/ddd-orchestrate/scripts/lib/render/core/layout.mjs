@@ -416,38 +416,86 @@ function groupFrames(norm, nodes) {
   return groups;
 }
 
+function connectsPlacedNode(id, nodes, edge) {
+  return (edge.from === id && nodes.has(edge.to)) || (edge.to === id && nodes.has(edge.from));
+}
+
+function placementNeighbour(id, norm, nodes) {
+  const edge = norm.edges.find(connectsPlacedNode.bind(undefined, id, nodes));
+  return edge ? adjacentPlacement(id, nodes, edge) : null;
+}
+
+function adjacentPlacement(id, nodes, edge) {
+  const before = edge.from === id && nodes.has(edge.to);
+  return { box: nodes.get(before ? edge.to : edge.from), before };
+}
+
+function occupiedPlacementBox(b) {
+  return { x: b.x, y: b.y, width: b.w, height: b.h };
+}
+
+function neighbourCoordinate(start, span, size, before, sp) {
+  const after = start + span + sp.betweenLayers;
+  const candidate = before ? start - sp.betweenLayers - size : after;
+  return candidate < sp.margin ? after : candidate;
+}
+
+function neighbourStart(neighbour, size, horizontal, sp) {
+  const { box, before } = neighbour;
+  return horizontal
+    ? { x: snap(neighbourCoordinate(box.x, box.w, size.w, before, sp)), y: snap(box.y) }
+    : { x: snap(box.x), y: snap(neighbourCoordinate(box.y, box.h, size.h, before, sp)) };
+}
+
+function placementCandidate(origin, horizontal, step) {
+  const shift = Math.ceil(step / 2) * GRID_UNIT * (step % 2 ? 1 : -1);
+  return horizontal ? { x: origin.x, y: origin.y + shift } : { x: origin.x + shift, y: origin.y };
+}
+
+function availablePlacement(size, occupied, sp, at) {
+  const box = { ...at, width: size.w, height: size.h };
+  return at.x >= sp.margin && at.y >= sp.margin
+    && !occupied.some(overlapsPlacement.bind(undefined, box, sp.nodeNode));
+}
+
+function overlapsPlacement(box, gap, occupied) {
+  return rectsOverlap(box, occupied, gap);
+}
+
+function placementNear(origin, horizontal, free) {
+  const search = tryPlacement.bind(undefined, origin, horizontal, free);
+  let at = null;
+  for (let step = 0; step < 400 && !at; step += 1) at = search(step);
+  return at;
+}
+
+function tryPlacement(origin, horizontal, free, step) {
+  const at = placementCandidate(origin, horizontal, step);
+  return free(at) ? at : null;
+}
+
+function placementExtent(occupied, axis, span, sp) {
+  return snapUp(Math.max(sp.margin, ...occupied.map(boxEnd.bind(undefined, axis, span))) + sp.nodeNode);
+}
+
+function placementBeyond(occupied, horizontal, sp) {
+  return horizontal
+    ? { x: sp.margin, y: placementExtent(occupied, 'y', 'height', sp) }
+    : { x: placementExtent(occupied, 'x', 'width', sp), y: sp.margin };
+}
+
 function placeNew(id, size, norm, nodes, direction, sp) {
-  const flowX = direction !== 'DOWN';
-  const neighbours = [];
-  for (const e of norm.edges) {
-    if (e.from === id && nodes.has(e.to)) neighbours.push({ box: nodes.get(e.to), before: true });
-    if (e.to === id && nodes.has(e.from)) neighbours.push({ box: nodes.get(e.from), before: false });
-  }
-  const occupied = [...nodes.values()].map((b) => ({ x: b.x, y: b.y, width: b.w, height: b.h }));
-  const free = (x, y) => x >= sp.margin && y >= sp.margin && !occupied.some((o) => rectsOverlap({ x, y, width: size.w, height: size.h }, o, sp.nodeNode));
-  const n = neighbours[0];
-  let x; let y;
-  if (n) {
-    if (flowX) {
-      x = n.before ? n.box.x - sp.betweenLayers - size.w : n.box.x + n.box.w + sp.betweenLayers;
-      if (x < sp.margin) x = n.box.x + n.box.w + sp.betweenLayers;
-      y = n.box.y;
-    } else {
-      y = n.before ? n.box.y - sp.betweenLayers - size.h : n.box.y + n.box.h + sp.betweenLayers;
-      if (y < sp.margin) y = n.box.y + n.box.h + sp.betweenLayers;
-      x = n.box.x;
-    }
-    x = snap(x); y = snap(y);
-    for (let step = 0; step < 400; step += 1) {
-      const k = Math.ceil(step / 2) * GRID_UNIT * (step % 2 ? 1 : -1);
-      const cx = flowX ? x : x + k;
-      const cy = flowX ? y + k : y;
-      if (free(cx, cy)) return { x: cx, y: cy };
-    }
-  }
-  const maxX = Math.max(sp.margin, ...occupied.map((o) => o.x + o.width));
-  const maxY = Math.max(sp.margin, ...occupied.map((o) => o.y + o.height));
-  return flowX ? { x: sp.margin, y: snapUp(maxY + sp.nodeNode) } : { x: snapUp(maxX + sp.nodeNode), y: sp.margin };
+  return placeNearOrBeyond(placementNeighbour(id, norm, nodes), size, nodes, direction !== 'DOWN', sp);
+}
+
+function placeNearOrBeyond(neighbour, size, nodes, horizontal, sp) {
+  const occupied = Array.from(nodes.values(), occupiedPlacementBox);
+  return nearestPlacement(neighbour, size, occupied, horizontal, sp) || placementBeyond(occupied, horizontal, sp);
+}
+
+function nearestPlacement(neighbour, size, occupied, horizontal, sp) {
+  const free = availablePlacement.bind(undefined, size, occupied, sp);
+  return neighbour ? placementNear(neighbourStart(neighbour, size, horizontal, sp), horizontal, free) : null;
 }
 
 function layoutIncremental(norm, prev, direction, sp) {
