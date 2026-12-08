@@ -16,7 +16,7 @@ import stat
 import subprocess
 import sys
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -141,6 +141,10 @@ class Sink:
         return None
 
 
+def _stamp() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
 @dataclass
 class Outcome:
     status: str
@@ -148,10 +152,7 @@ class Outcome:
     cleanup: dict
     sinks: list[Sink]
     error: str | None = None
-
-
-def _stamp() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    started: str = field(default_factory=_stamp)
 
 
 def _error_text(error: BaseException) -> str:
@@ -423,7 +424,7 @@ def _prepare(run_fd: int) -> None:
         os.close(os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=run_fd))
 
 
-def _pinned_run(runs_fd: int) -> tuple[str, int]:
+def _pinned_run(runs_fd: int) -> tuple[str, int, int]:
     try:
         run_id = _new_run(runs_fd)
         run_fd = os.open(run_id, DIR_FLAGS, dir_fd=runs_fd)
@@ -431,16 +432,14 @@ def _pinned_run(runs_fd: int) -> tuple[str, int]:
     except BaseException:
         os.close(runs_fd)
         raise
-    return run_id, run_fd
+    return run_id, runs_fd, run_fd
 
 
 def _allocate(t: Task, label: str, target: str | None) -> Layout:
-    base = os.path.realpath(t.base)
-    runs_fd = _dir_under(Path(base), ("contaminated", t.id, "runs"))
-    run_id, run_fd = _pinned_run(runs_fd)
-    c = os.path.join(base, "contaminated", t.id)
-    return Layout(t.id, label, base, os.path.join(c, "quarantine"), os.path.join(c, "runs", run_id), target,
-                  runs_fd, run_fd)
+    c = os.path.join(os.path.realpath(t.base), "contaminated", t.id)
+    run_id, *fds = _pinned_run(_dir_under(Path(c), ("runs",)))
+    return Layout(t.id, label, os.path.dirname(os.path.dirname(c)), os.path.join(c, "quarantine"),
+                  os.path.join(c, "runs", run_id), target, *fds)
 
 
 def _release(layout: Layout) -> None:
@@ -746,17 +745,26 @@ def _swept(swept: int, found: list[int], unknown: int) -> dict:
     return {"swept": swept, "survivors": len(found), "error": error}
 
 
+@dataclass
+class Sweep:
+    deadline: float
+    swept: int = 0
+    quiet: int = 0
+
+    def settled(self, found: list[int], unknown: int) -> bool:
+        self.quiet = 0 if found or unknown else self.quiet + 1
+        return self.quiet >= QUIET_SCANS or time.monotonic() >= self.deadline
+
+
 def _sweep_darwin(marks: tuple[str, str]) -> dict:
-    swept, quiet, deadline = 0, 0, time.monotonic() + GRACE
+    sweep = Sweep(time.monotonic() + GRACE)
     while True:
         scan = _scan(marks)
         if scan is None:
-            return {"swept": swept, "survivors": 0, "error": SCAN_FAILED}
-        found, unknown = scan
-        quiet = 0 if found or unknown else quiet + 1
-        if quiet >= QUIET_SCANS or time.monotonic() >= deadline:
-            return _swept(swept, found, unknown)
-        swept += sum(_kill(pid, marks) for pid in found)
+            return {"swept": sweep.swept, "survivors": 0, "error": SCAN_FAILED}
+        if sweep.settled(*scan):
+            return _swept(sweep.swept, *scan)
+        sweep.swept += sum(_kill(pid, marks) for pid in scan[0])
         time.sleep(0.02)
 
 
@@ -947,16 +955,15 @@ def _run(layout: Layout, kind: str, request: Request, redactor: redact.Redactor)
     refusal = _preflight(prefix, layout)
     if refusal is not None:
         return _refuse_policy(layout, refusal)
-    record = _record_head(layout, kind)
     outcome = _execute(layout, prefix, request)
     _classify(kind, outcome)
-    record.update(ended=_stamp(), **_request_fields(request, redactor), **_outcome_fields(outcome, redactor))
-    return _publish(layout, record, outcome)
+    return _publish(layout, _record(layout, kind, request, redactor, outcome), outcome)
 
 
-def _record_head(layout: Layout, kind: str) -> dict:
-    return {"run_id": layout.run_id, "task_id": layout.task_id, "workdir": layout.label, "sandbox": kind,
-            "started": _stamp()}
+def _record(layout: Layout, kind: str, request: Request, redactor: redact.Redactor, outcome: Outcome) -> dict:
+    head = {"run_id": layout.run_id, "task_id": layout.task_id, "workdir": layout.label, "sandbox": kind,
+            "started": outcome.started, "ended": _stamp()}
+    return {**head, **_request_fields(request, redactor), **_outcome_fields(outcome, redactor)}
 
 
 def _write_record(layout: Layout, record: dict) -> None:
@@ -985,14 +992,17 @@ def _usable_kind(request: Request, start: str | None) -> str | None:
     return kind
 
 
-def observe(t: Task, request: Request, declared: list[str]) -> tuple[int, dict]:
-    label, start = _workdir(t, request.workdir)
-    redactor = redact.Redactor(declared)
-    kind = _usable_kind(request, start)
-    if kind is None:
-        return REFUSED, {"status": "refused", "exit": REFUSED, "reason": REFUSAL}
-    layout = _allocate(t, label, start)
+def _run_released(layout: Layout, kind: str, request: Request, redactor: redact.Redactor) -> tuple[int, dict]:
     try:
         return _run(layout, kind, request, redactor)
     finally:
         _release(layout)
+
+
+def observe(t: Task, request: Request, declared: list[str]) -> tuple[int, dict]:
+    where = _workdir(t, request.workdir)
+    redactor = redact.Redactor(declared)
+    kind = _usable_kind(request, where[1])
+    if kind is None:
+        return REFUSED, {"status": "refused", "exit": REFUSED, "reason": REFUSAL}
+    return _run_released(_allocate(t, *where), kind, request, redactor)
