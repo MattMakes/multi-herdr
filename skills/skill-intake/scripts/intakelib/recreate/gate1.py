@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 from .. import task
-from . import app_triage, authority, state
+from . import app_triage, authority, cmd_acquire, state
 
 APPROVED, STOPPED = "approved", "stopped"
 DECISION = "gate1-decision.json"
@@ -233,7 +233,7 @@ def _persist(t: task.Task, record: dict, packet_body: bytes) -> None:
     state.private_root(state.operator_root(t))
     task.write_json(decision_path(t), record)
     t.manifest["gate1"] = APPROVED if record["proceed"] else STOPPED
-    task.set_phase(t, "gate1-approved" if record["proceed"] else "stopped-gate-1")
+    cmd_acquire.set_phase(t, "gate1-approved" if record["proceed"] else "stopped-gate-1")
 
 
 def _capability_list(t: task.Task, packet: dict) -> list[str]:

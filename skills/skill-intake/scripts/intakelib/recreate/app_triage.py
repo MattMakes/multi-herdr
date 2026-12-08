@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 from .. import evidence, opaque, schema, supply, sweep, task
-from . import acquire_app, app_audit, authority, state
+from . import acquire_app, app_audit, authority, cmd_acquire, state
 
 AWAITING, ABORT = "awaiting-operator", "abort"
 PACKET = "gate1-packet.json"
@@ -644,7 +644,7 @@ def run(t: task.Task) -> dict:
     packet = build_packet(t)
     authority.record(t, t.c / PACKET, valid(t.c / PACKET, packet, "app-triage"))
     t.manifest["gate1"] = packet["status"]
-    task.set_phase(t, AWAITING if packet["status"] == AWAITING else "aborted-gate-1")
+    cmd_acquire.set_phase(t, AWAITING if packet["status"] == AWAITING else "aborted-gate-1")
     return packet
 
 
