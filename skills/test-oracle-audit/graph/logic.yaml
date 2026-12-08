@@ -1,0 +1,177 @@
+schema_version: 1
+skill: test-oracle-audit
+source_digest: "sha256:376ff6eed33c5f83207cac50236af3120ecef1a4e0c2b89ba809aec18fa19af0"
+kind: procedure
+intent: >-
+  Audit existing tests for a weak oracle: ask which fault in the production
+  code would make each test fail. Classify each test against the 12 kinds of
+  vacuous test, replace each function body with the simplest value of its
+  return type and run the tests, separate a crash from an assertion kill, find
+  covered lines with no kills, then strengthen, replace, retire or leave each
+  vacuous test and report one row per finding with counts. It also covers the
+  rules: never copy the current output into a test, never count a crash as a
+  check, give a flaky test no verdict, and do not delete tests unless the task
+  says so.
+triggers:
+  - phrase: "audit existing tests for ones that cannot fail"
+    when: "the task is to judge whether existing tests can detect a fault"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "coverage is high but bugs get through"
+    when: "coverage is high and bugs still reach users"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "before trusting a test suite"
+    when: "a refactor or a change will lean on the suite, or the tests pass without the change"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "mutation tool shows several survivors in one function"
+    when: "a mutation report lists several surviving mutants in one function"
+    depth: 1
+    source: {file: SKILL.md, section: "When to use"}
+  - phrase: "delete the body of a function and run the tests"
+    when: "a function is covered and it is unknown whether any test checks it"
+    depth: 1
+    source: {file: SKILL.md, section: "Workflow"}
+  - phrase: "test fails by panic, unwrap or index out of range"
+    when: "a mutant fails a test by a crash and not by an assertion"
+    depth: 1
+    source: {file: SKILL.md, section: "Workflow"}
+  - phrase: "expected value copied from the current output or snapshot accepted in bulk"
+    when: "a test holds a long literal expected value with no source"
+    depth: 2
+    source: {file: references/taxonomy.md, section: "11. The current output, copied"}
+  - phrase: "assertion inside a loop, closure or branch"
+    when: "an assertion sits in a callback, a loop over a result or a conditional"
+    depth: 2
+    source: {file: references/taxonomy.md, section: "8. An assertion that is never reached"}
+  - phrase: "catch-all arm or hand-written list in a test that claims to cover every variant"
+    when: "a test uses a _ => arm or a list of fields to cover every variant"
+    depth: 2
+    source: {file: references/taxonomy.md, section: "12. A gap in exhaustiveness"}
+skill_links:
+  - type: similar_to
+    target: mutation-testing
+    when: ["the task is to write a new test with a proof, not to judge existing tests"]
+    reason: "mutation-testing writes a new test with a proof; test-oracle-audit judges tests that exist."
+  - type: composes_with
+    target: cargo-mutants
+    when: ["the project is a Rust crate and a mutation tool can replace function bodies"]
+    reason: "cargo-mutants does the delete-the-body pass; the audit reads its survivors by function."
+  - type: similar_to
+    target: tdd
+    reason: "both judge whether a test really detects behavior; tdd writes the test first, the audit checks tests that exist."
+  - type: composes_with
+    target: rust-testing
+    when: ["the strengthened or replaced test is in a Rust crate"]
+    reason: "rust-testing gives the placement and fixture rules for the stronger test."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Fix the scope: the production functions and the tests that reach them."
+    entry_conditions: ["a module, a boundary or the tests of one change are named"]
+    exit_conditions: ["a table of function and tests exists"]
+    steps:
+      - id: scope
+        when: "the audit starts"
+        do: "Take one module, one boundary or the tests of one change; list the production functions in scope and the tests that reach each one."
+        check: "a table of function and tests exists"
+        source: {file: SKILL.md, section: Workflow}
+  - id: classify
+    type: REASON
+    goal: "Mark each test sound, suspect or vacuous, with the kind."
+    entry_conditions: ["the scope table exists"]
+    exit_conditions: ["each test has a mark and a kind"]
+    steps:
+      - id: read-against-kinds
+        when: "the scope table exists"
+        do: "Read each test against the kinds of vacuous test in references/taxonomy.md; ask which fault in the production code would make it fail."
+        check: "each test is marked sound, suspect or vacuous, with the kind"
+        needs: [scope]
+        source: {file: SKILL.md, section: Workflow}
+  - id: probe
+    type: ACT
+    goal: "Delete function bodies and run the tests that reach them."
+    entry_conditions: ["the tests are classified"]
+    exit_conditions: ["each function has a result per variant and the production files are reverted"]
+    steps:
+      - id: delete-body
+        when: "the tests are classified"
+        do: "Replace the body of each function in scope with nothing, zero, empty, false, then true; run the tests that reach it; revert after each variant. A mutation tool that replaces function bodies may do this pass."
+        check: "the diff of the production files is empty"
+        needs: [read-against-kinds]
+        source: {file: SKILL.md, section: Workflow}
+      - id: covered-no-kills
+        when: "a tool gives coverage and mutation results, or the 3 longest functions in scope can be probed by hand"
+        do: "Find files with high coverage and many survivors; where no tool gives both, apply delete this block to each block of the 3 longest functions in scope."
+        check: "each file or function with covered lines and no kills is listed"
+        needs: [delete-body]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: judge
+    type: VERIFY
+    goal: "Count a test as checking only when an assertion about the result failed."
+    entry_conditions: ["the delete-the-body results exist"]
+    exit_conditions: ["each checked verdict names the assertion"]
+    steps:
+      - id: separate-crashes
+        when: "a test failed in the delete-the-body pass or a test is suspect"
+        do: "Read why the test failed; a panic, an unwrap of nothing, an index out of range or a timeout shows only that the code ran; count the test only when an assertion about the result failed."
+        check: "each checked verdict names the assertion"
+        needs: [delete-body]
+        source: {file: SKILL.md, section: Workflow}
+      - id: rerun-flaky
+        when: "a suspect test may be flaky"
+        do: "Run the suspect test several times before judging it and report the flake as its own finding."
+        check: "the flaky test has no verdict and its own finding"
+        needs: [read-against-kinds]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Rules}
+  - id: decide
+    type: REASON
+    goal: "Give each vacuous or suspect test one decision."
+    entry_conditions: ["the verdicts exist"]
+    exit_conditions: ["every vacuous test has a decision"]
+    steps:
+      - id: choose-decision
+        when: "a test is vacuous or suspect"
+        do: "Strengthen with an expected value from the specification and prove it with a mutation, replace a mirroring test, retire a duplicated test, or leave and record a function not worth checking; delete no test unless the task says so."
+        check: "every vacuous test has a decision"
+        needs: [separate-crashes]
+        source: {file: SKILL.md, section: Workflow}
+  - id: report
+    type: FINALIZE
+    goal: "Report one row per finding with counts and limits."
+    entry_conditions: ["every vacuous test has a decision"]
+    exit_conditions: ["the report holds the table, the counts and what was not examined"]
+    steps:
+      - id: write-report
+        when: "every vacuous test has a decision"
+        do: "Write one row per finding with test, kind, evidence and decision; give the counts of functions in scope, checked, checked for one outcome only and not checked; say what was not examined."
+        check: "the report holds the table, the 4 counts and a statement of what was not examined"
+        needs: [choose-decision]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "Step 2 lists 8 common kinds, but references/taxonomy.md holds 12; kinds 8 (assertion never reached), 9 (input nothing depends on), 10 (killed only by a crash) and 12 (gap in exhaustiveness) appear only in the reference."
+    target: read-against-kinds
+  - code: untriggered_step
+    severity: low
+    detail: "Step 5 (covered lines with no kills) has no Check line, unlike the other steps, so a worker cannot tell when it is done."
+    target: covered-no-kills
+  - code: missing_verify
+    severity: low
+    detail: "Step 6 strengthen says to prove the stronger test with a mutation but gives no Check line for that proof and does not say how to run it."
+    target: choose-decision
+  - code: near_duplicate
+    severity: low
+    detail: "The skill says to use mutation-testing to write a new test with a proof, but both skills cover mutation proof of a test, and the boundary between strengthening in step 6 and writing in mutation-testing is not stated."
+    target: mutation-testing
+  - code: other
+    severity: low
+    detail: "The examples in references/taxonomy.md are Rust only; the text says no kind is specific to a language but gives no non-Rust find or mutation hints."
+    target: references/taxonomy.md
