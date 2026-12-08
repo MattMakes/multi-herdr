@@ -89,22 +89,31 @@ const isStopper = (i) => STOP_KINDS.includes(i.kind);
 const isStale = (i) => i.kind === "stale";
 const stepOf = (i) => i.step;
 
+const BALANCE_GATES = ["balance", "balanceFinal"];
+const balanceErrors = (gates) => BALANCE_GATES.flatMap((key) => asList((gates[key] || {}).errors).map(String));
+const isBalanceRepeat = (seen) => (row) => Array.isArray(row) && row.length === 2 && row[0] === "balance" && seen.has(String(row[1]));
+
+function validateErrorCount(errors, balance) {
+  return countOf(errors) - asList(errors).filter(isBalanceRepeat(new Set(balance))).length;
+}
+
 function gateTotals(gates) {
   const v = gates.validate || {};
   const c = gates.contracts || {};
-  return { nErr: countOf(v.errors) + countOf(c.errors), nWarn: countOf(v.warnings) + countOf(c.warnings) };
+  const balance = balanceErrors(gates);
+  return { nErr: validateErrorCount(v.errors, balance) + countOf(c.errors) + balance.length, nWarn: countOf(v.warnings) + countOf(c.warnings) };
 }
 
 const gatesRanOf = (gates) => gates.validate !== null && gates.validate !== undefined;
 
-function checksOk(gates) {
-  return gatesRanOf(gates) && (gates.validate || {}).ok !== false && (gates.contracts || {}).ok !== false;
+function checksOk(gates, nErr) {
+  return gatesRanOf(gates) && nErr === 0 && (gates.validate || {}).ok !== false && (gates.contracts || {}).ok !== false;
 }
 
 function verdictFacts(gates, items, status) {
   const { nErr, nWarn } = gateTotals(gates);
   const stale = new Set(items.filter(isStale).map(stepOf)).size;
-  return { nErr, nWarn, stale, nStop: items.filter(isStopper).length, ran: gatesRanOf(gates), ok: checksOk(gates), done: status.done };
+  return { nErr, nWarn, stale, nStop: items.filter(isStopper).length, ran: gatesRanOf(gates), ok: checksOk(gates, nErr), done: status.done };
 }
 
 function stepsRun(done) {

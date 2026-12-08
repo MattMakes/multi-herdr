@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PAGE_CASES } from './page-cases.mjs';
+import { PAGE_CASES, verdictBody } from './page-cases.mjs';
 import { snapshotText } from './workspaces.mjs';
 
 const matches = (name) => async () => assert.equal(await PAGE_CASES[name](), snapshotText(name));
@@ -16,3 +16,16 @@ test('verdict with 1 of each count', matches('verdict-one-each'));
 test('verdict with plural counts of each kind', matches('verdict-plural'));
 test('verdict with 1 kind of stopper', matches('verdict-one-kind'));
 test('verdict when only the contracts gate fails', matches('verdict-contracts-fail'));
+
+const failsWithOneError = (body) => {
+  assert.match(body, /The automatic checks FAIL: 1 error\./);
+  assert.match(body, /<b>1 error, 0 warnings<\/b> from the gates/);
+};
+
+test('verdict fails and counts 1 error when only the balance gate has an error', () => {
+  failsWithOneError(verdictBody({ balance: { errors: ['R2 is unbalanced'], warnings: [] } }));
+});
+
+test('verdict counts a validate error that the balance gate repeats as a warning', () => {
+  failsWithOneError(verdictBody({ validate: { ok: false, errors: [['balance', 'R2 is uneasy']], warnings: [] }, balance: { errors: [], warnings: ['R2 is uneasy'] } }));
+});

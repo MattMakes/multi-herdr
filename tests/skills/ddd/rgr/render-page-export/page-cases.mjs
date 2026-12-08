@@ -88,6 +88,13 @@ function failingVerdict() {
   return verdictText(ws, gates, buildWorklist(ws, gates), { done: 7 });
 }
 
+const quietGates = (extra) => ({ validate: { ok: true, errors: [], warnings: [] }, contracts: { ok: true, errors: [], warnings: [] }, errors: [], ...extra });
+
+export function verdictBody(extra) {
+  const gates = quietGates(extra);
+  return secVerdict(mealkit(), gates, buildWorklist(mealkit(), gates), STATUS_ALL).body;
+}
+
 const oneEach = [item('decision', 'decompose'), item('stale', 'understand'), item('warning', null)];
 const pluralKinds = [item('decision', 'connect'), item('decision', 'define'), item('blocking', 'code'), item('blocking', 'code'), item('error', 'code'), item('error', null), item('stale', 'code'), item('stale', 'define'), item('note', 'code'), item('guess', 'code')];
 const oneKindTwoItems = [item('blocking', 'code'), item('blocking', 'define')];
