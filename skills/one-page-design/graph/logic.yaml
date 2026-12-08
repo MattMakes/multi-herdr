@@ -1,6 +1,6 @@
 schema_version: 1
 skill: one-page-design
-source_digest: "sha256:0ca146cf84c33f1b5b02854a5f95628b15dd7d02e4c2a450ffcf475da64b7a16"
+source_digest: "sha256:9b3742a3d79fe930187852ca9e9750be26b56b32dc7455e9aade7a3869863551"
 kind: procedure
 intent: >-
   Turn 1 design (game, level, mission, system, feature, building) into 1
