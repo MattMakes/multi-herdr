@@ -1,0 +1,288 @@
+schema_version: 1
+skill: swift-focusengine-pro
+source_digest: "sha256:b21bfe2ffbc0d2565ea8b21508b7b83009e2324c3b4f122a6c13a9a8eb2137c2"
+kind: reference
+intent: >-
+  Review, write and fix focus management code on tvOS, iOS/iPadOS, watchOS,
+  visionOS and macOS in SwiftUI, UIKit, AppKit and RealityKit. SKILL.md holds
+  an 8-step review order, per-platform core rules, the Xcode 27 toolchain
+  status and the output format; 14 reference files hold the deep branches: 30
+  numbered anti-patterns, focus restoration after reloads, async and Swift 6.2
+  isolation, VoiceOver and Switch Control coordination, game controller and
+  Stage Manager focus, RealityKit collision and gesture setup, macOS first
+  responder and Mac Catalyst rules, and LLDB focus debugging.
+triggers:
+  - phrase: "tvOS focus jumps, gets stuck or escapes to the tab bar"
+    when: "a task reviews or fixes focus movement in an Apple TV app"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "@FocusState, focusSection, defaultFocus or UIFocusGuide code"
+    when: "a Swift file adds or reviews focus APIs"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "hover effect, key view loop or Digital Crown navigation"
+    when: "the task covers gaze, pointer, Tab order or crown input"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "disabled() on a tvOS view that must stay focusable"
+    when: "a tvOS view toggles interactivity with .disabled()"
+    depth: 1
+    source: {file: SKILL.md, section: Core Instructions}
+  - phrase: "prefersDefaultFocus inside a ScrollView on tvOS"
+    when: "default focus does not apply inside a scrolling container"
+    depth: 1
+    source: {file: SKILL.md, section: Core Instructions}
+  - phrase: "partial review of 1 platform"
+    when: "the task covers 1 platform or 1 topic and not the full review"
+    depth: 1
+    source: {file: SKILL.md, section: Review process}
+  - phrase: "scrollTo creates a focus feedback loop"
+    when: "ScrollViewReader.scrollTo runs inside onChange next to focus state"
+    depth: 2
+    source: {file: references/anti-patterns.md, section: "26. `ScrollViewReader.scrollTo()` inside `onChange` creates feedback loops with focus"}
+  - phrase: "LazyVStack deallocates rows and focus escapes"
+    when: "focus leaves a tvOS catalog when offscreen rows are released"
+    depth: 2
+    source: {file: references/anti-patterns.md, section: "15. `LazyVStack` deallocates offscreen rows — focus escapes to tab bar"}
+  - phrase: "sidebar items disabled together flicker focus"
+    when: "several sidebar rows use .disabled() tied to the active selection"
+    depth: 2
+    source: {file: references/anti-patterns.md, section: "25. `.disabled()` on multiple list/sidebar items with active selection state"}
+  - phrase: "focus lost after reloadData"
+    when: "a collection or table reload moves or drops focus"
+    depth: 2
+    source: {file: references/focus-restoration.md, section: Safe reload pattern — gate focus during reload}
+  - phrase: "focus set before the view is in the hierarchy"
+    when: "async data load sets @FocusState too early or from a detached Task"
+    depth: 2
+    source: {file: references/async-focus.md, section: Common Mistakes}
+  - phrase: "NavigationStack pop loses focus"
+    when: "focus does not return to the row that opened a pushed screen"
+    depth: 2
+    source: {file: references/async-focus.md, section: NavigationStack Pop (SwiftUI)}
+  - phrase: "Digital Crown ignored after adding focusable"
+    when: "focusable() and digitalCrownRotation() appear in the wrong order"
+    depth: 2
+    source: {file: references/watchos-focus.md, section: Common Mistakes}
+  - phrase: "onHover does not fire from eye gaze"
+    when: "a visionOS view needs gaze feedback"
+    depth: 2
+    source: {file: references/visionos-focus.md, section: "1. Expecting onHover to fire from gaze"}
+  - phrase: "RealityKit entity has no hover effect"
+    when: "an entity lacks InputTargetComponent, CollisionComponent or HoverEffectComponent"
+    depth: 2
+    source: {file: references/realitykit-focus.md, section: Entity Interaction Requirements}
+  - phrase: "custom NSView skipped by Tab"
+    when: "a custom NSView does not override acceptsFirstResponder"
+    depth: 2
+    source: {file: references/macos-focus.md, section: "2. Forgetting acceptsFirstResponder"}
+  - phrase: "menu commands ignore the current selection"
+    when: "macOS menu items need focusedValue or focusedSceneValue"
+    depth: 2
+    source: {file: references/macos-focus.md, section: focusedValue / focusedSceneValue (Menu Commands)}
+  - phrase: "Mac Catalyst app without keyboard focus"
+    when: "a Catalyst target inherits an iPad app without focus support"
+    depth: 2
+    source: {file: references/macos-focus.md, section: Mac Catalyst Focus}
+  - phrase: "game controller drives iOS focus"
+    when: "an iOS app must accept GCController input for focus"
+    depth: 3
+    source: {file: references/ios-focus.md, section: Game Controller Focus}
+  - phrase: "focus across Stage Manager windows or an external display"
+    when: "an iPad app runs in several scenes or on an external display"
+    depth: 3
+    source: {file: references/ios-focus.md, section: Stage Manager / Multi-Window Focus}
+  - phrase: "accessibilityDefaultFocus on OS 26"
+    when: "VoiceOver must start on a chosen element"
+    depth: 2
+    source: {file: references/accessibility-focus.md, section: accessibilityDefaultFocus (OS 26+)}
+  - phrase: "focus animation ignores Reduce Motion"
+    when: "a focus scale or shadow animation runs when Reduce Motion is on"
+    depth: 2
+    source: {file: references/accessibility-focus.md, section: Reduce Motion and Focus Animations}
+  - phrase: "Swift 6.2 default MainActor isolation in focus code"
+    when: "an example must compile with and without module-wide MainActor isolation"
+    depth: 2
+    source: {file: references/async-focus.md, section: Swift 6.2 isolation notes}
+  - phrase: "why is this view not focusable"
+    when: "focus does not move and the cause is unknown"
+    depth: 2
+    source: {file: references/debugging.md, section: _whyIsThisViewNotFocusable (Hidden Debug Method)}
+  - phrase: "UI test for focus navigation"
+    when: "the task writes an XCUITest that moves focus"
+    depth: 2
+    source: {file: references/debugging.md, section: Testing Focus}
+  - phrase: "tvOS 26 Liquid Glass focus"
+    when: "a tvOS 26 button style must show focus with Liquid Glass"
+    depth: 2
+    source: {file: references/focus-styling.md, section: tvOS 26 / Liquid Glass}
+skill_links:
+  - type: composes_with
+    target: swiftui-pro
+    when: ["the task also reviews general SwiftUI code in the same file"]
+    reason: "swiftui-pro owns general SwiftUI rules; this skill owns the focus rules."
+  - type: composes_with
+    target: swift-concurrency-pro
+    when: ["focus updates run in async code or under Swift 6.2 isolation"]
+    reason: "MainActor and Task rules for focus updates follow the rules that swift-concurrency-pro gives."
+  - type: composes_with
+    target: swiftui-accessibility-auditor
+    when: ["the task audits VoiceOver or Switch Control next to focus"]
+    reason: "the auditor covers accessibility traits and labels; this skill covers focus and VoiceOver focus coordination."
+  - type: composes_with
+    target: uikit-accessibility-auditor
+    when: ["the task audits a UIKit focus screen for accessibility"]
+    reason: "the auditor covers UIKit accessibility; this skill covers UIFocusSystem rules."
+  - type: similar_to
+    target: swiftui-performance-audit
+    when: ["focus loss comes from body re-evaluation"]
+    reason: "both find extra view updates; anti-pattern 27 here covers the same-value Observable mutation case."
+scenes:
+  - id: review
+    type: VERIFY
+    goal: "Review focus code in the SKILL.md order and report only real problems."
+    entry_conditions: ["the user asks for a review of focus management code"]
+    exit_conditions: ["findings are grouped by file with before/after fixes and a prioritized summary"]
+    steps:
+      - id: check-anti-patterns
+        when: "a review starts"
+        do: "Scan the code against the 30 numbered anti-patterns in references/anti-patterns.md."
+        check: "each anti-pattern found is named by its number in a finding"
+        source: {file: references/anti-patterns.md, section: Blocking (must fix before ship)}
+      - id: load-platform-references
+        when: "the target platform is known"
+        do: "Load the platform reference files that SKILL.md step 2 names; load all relevant ones for a cross-platform app."
+        check: "each target platform has its reference file read"
+        needs: [check-anti-patterns]
+        source: {file: SKILL.md, section: Review process}
+      - id: check-topic-references
+        when: "the code styles focus, restores focus, lays out focus sections, loads data or uses accessibility"
+        do: "Check styling, restoration, layout, async and accessibility rules with the matching reference file of SKILL.md steps 3 to 7."
+        check: "each loaded reference file has findings or an explicit no-findings note"
+        needs: [load-platform-references]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Review process}
+      - id: check-debugging-practice
+        when: "the review covers testing or a focus bug without a known cause"
+        do: "Check debugging and test practice with references/debugging.md."
+        check: "the report names the LLDB or test method that fits the bug"
+        needs: [load-platform-references]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/debugging.md, section: Common Focus Issues Checklist}
+      - id: write-review-output
+        when: "all checks are done"
+        do: "Group findings by file with line, rule name and before/after fix; skip clean files; end with a prioritized summary."
+        check: "the output has 1 heading per file with issues and ends with a Summary list"
+        needs: [check-anti-patterns]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Output Format}
+topics:
+  - id: review-process
+    title: "Review process and routing"
+    triggers: ["which reference to load", "partial review", "cross-platform focus review"]
+    summary: "An 8-step review order that maps each platform and concern to 1 reference file."
+    source: {file: SKILL.md, section: Review process}
+  - id: platform-core-rules
+    title: "Core instructions by platform"
+    triggers: ["tvOS geometric focus", "iOS keyboard focus", "watchOS crown focus", "visionOS gaze", "macOS key view loop"]
+    summary: "Short rules per platform and for all platforms, such as no .disabled() on tvOS and no .focusable() on Buttons."
+    source: {file: SKILL.md, section: Core Instructions}
+  - id: toolchain-status
+    title: "Toolchain status for Xcode 27 beta"
+    triggers: ["accessibilityDefaultFocus new API", "scene-based lifecycle requirement", "Swift 6.2 MainActor default"]
+    summary: "OS 26 adds 1 focus API and no deprecations; the 27 SDKs require the scene lifecycle; Swift 6.2 changes MainActor defaults."
+    source: {file: SKILL.md, section: "Toolchain status (as of Xcode 27 beta, Aug 2026)"}
+  - id: output-format
+    title: "Output format"
+    triggers: ["review report layout", "before/after fix", "prioritized summary"]
+    summary: "Findings grouped by file with line, rule and before/after code, then a prioritized summary."
+    source: {file: SKILL.md, section: Output Format}
+  - id: anti-patterns
+    title: "Focus anti-patterns"
+    triggers: ["focus jumpiness", "disabled removes focus", "reloadData during animation", "acceptsFirstResponder", "feedback loop"]
+    summary: "30 patterns in 4 groups: blocking 1-10, warning 11-17, macOS 18-24 and production tvOS 25-30, with evidence labels."
+    source: {file: references/anti-patterns.md, section: Blocking (must fix before ship)}
+  - id: swiftui-focus
+    title: "SwiftUI focus APIs"
+    triggers: ["@FocusState", "focusSection", "prefersDefaultFocus", "defaultFocus", "onMoveCommand", "onExitCommand"]
+    summary: "Boolean and enum FocusState, focus sections, default focus, move and exit commands, isFocused and the AutoFocus pattern."
+    source: {file: references/swiftui-focus.md, section: "@FocusState"}
+  - id: uikit-focus
+    title: "UIKit focus APIs"
+    triggers: ["UIFocusEnvironment", "UIFocusGuide", "shouldUpdateFocus", "preferredFocusEnvironments", "UIFocusMovementDidFail"]
+    summary: "Focus environment protocol, guides, update hooks, programmatic updates, remembersLastFocusedIndexPath and collection delegates."
+    source: {file: references/uikit-focus.md, section: UIFocusEnvironment Protocol}
+  - id: focus-styling
+    title: "Focus styling"
+    triggers: ["ButtonStyle isFocused", "FocusBorder", "scale and shadow animation", "zPosition", "macOS focus ring"]
+    summary: "SwiftUI and UIKit focus visuals, tvOS 26 Liquid Glass, clipsToBounds limits and the macOS focus ring."
+    source: {file: references/focus-styling.md, section: SwiftUI ButtonStyle with @Environment(\.isFocused)}
+  - id: focus-restoration
+    title: "Focus restoration"
+    triggers: ["save and restore focus", "safe reload", "reloadItems", "modal does not auto-restore", "NSDocument focus"]
+    summary: "SwiftUI and UIKit patterns to keep focus after reloads and navigation, row offset tracking and macOS first responder restore."
+    source: {file: references/focus-restoration.md, section: The Problem}
+  - id: layout-patterns
+    title: "Layout patterns"
+    triggers: ["table of collections", "sidebar plus content", "tab bar focus escape", "hero plus catalog", "scroll edge fade"]
+    summary: "tvOS layouts with focus sections, a production dual-FocusState sidebar, tab bar geometry, scroll edge effects and macOS split layouts."
+    source: {file: references/layout-patterns.md, section: "Netflix/VOD Pattern: Table of Horizontal Collections"}
+  - id: ios-focus
+    title: "iOS and iPadOS focus"
+    triggers: ["focusGroupIdentifier", "UIFocusHaloEffect", "allowsFocus", "selectionFollowsFocus", "onKeyPress", "pointer hover"]
+    summary: "Two-level Tab and arrow navigation, iOS-only APIs, shared APIs, focusedValue deep dive, game controllers and Stage Manager."
+    source: {file: references/ios-focus.md, section: "Key Difference: Two-Level Navigation"}
+  - id: watchos-focus
+    title: "watchOS focus"
+    triggers: ["digitalCrownRotation", "digitalCrownAccessory", "focusScope", "nested scrolling crown conflict"]
+    summary: "Sequential focus, crown routing, modifier order, crown accessory patterns and APIs that watchOS lacks."
+    source: {file: references/watchos-focus.md, section: How Focus Works on watchOS}
+  - id: visionos-focus
+    title: "visionOS focus and hover"
+    triggers: ["hoverEffect", "HoverEffectGroup", "look to scroll", "ornaments", "focusEffectDisabled vs hoverEffectDisabled"]
+    summary: "Gaze versus focus versus hover, built-in and custom hover effects, windows, volumes, spaces and accessibility input."
+    source: {file: references/visionos-focus.md, section: "Core Concept: Gaze vs Focus vs Hover"}
+  - id: realitykit-focus
+    title: "RealityKit entity interaction"
+    triggers: ["InputTargetComponent", "CollisionComponent", "HoverEffectComponent", "generateConvex", "attachments"]
+    summary: "Entity setup, hover styles, tap drag and long press gestures, mixed SwiftUI hierarchies, volumes and collision shapes."
+    source: {file: references/realitykit-focus.md, section: Entity Interaction Requirements}
+  - id: macos-focus
+    title: "macOS focus"
+    triggers: ["key view loop", "makeFirstResponder", "NSPanel key window", "NSPopover focus", "Full Keyboard Access", "Mac Catalyst"]
+    summary: "Key view loop, first responder rules, focus ring, menu focusedValue, windows, sheets, toolbars, Catalyst and macOS 26 and 27 notes."
+    source: {file: references/macos-focus.md, section: "Core Concept: Key View Loop"}
+  - id: async-focus
+    title: "Async focus patterns"
+    triggers: ["MainActor focus update", "focus after data load", "Task cancellation", "debounce focus", "Observable same-value mutation"]
+    summary: "MainActor coordination, deferred restoration, navigation and tab switches, animation, concurrent loads and scroll feedback loops."
+    source: {file: references/async-focus.md, section: "@MainActor and Focus Updates"}
+  - id: accessibility-focus
+    title: "Accessibility and focus"
+    triggers: ["AccessibilityFocusState", "VoiceOver focus", "Switch Control", "Voice Control", "Dynamic Type", "NSAccessibility"]
+    summary: "FocusState versus AccessibilityFocusState, VoiceOver and Switch Control per platform, labels, focus order and macOS accessibility."
+    source: {file: references/accessibility-focus.md, section: "@FocusState vs @AccessibilityFocusState"}
+  - id: debugging
+    title: "Debugging and testing focus"
+    triggers: ["UIFocusDebugger", "UIFocusLoggingEnabled", "focus cascade", "first responder inspection", "focus UI test"]
+    summary: "LLDB focus commands, hidden debug method, launch arguments, cascade debugging, checklists, UI tests and macOS responder debugging."
+    source: {file: references/debugging.md, section: UIFocusDebugger (LLDB Commands)}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "Anti-pattern 1 and the tvOS core rule forbid .disabled(), but anti-pattern 25 and the production sidebar in layout-patterns.md use .disabled() gating as a deliberate exception; only the SKILL.md output example names the exception."
+    target: references/layout-patterns.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits game controller focus, Stage Manager and external display focus, and Mac Catalyst rules; these branches sit 3 links deep in ios-focus.md and macos-focus.md."
+    target: references/ios-focus.md
+  - code: other
+    severity: low
+    detail: "SKILL.md describes layout-patterns.md as common tvOS layouts, but the file also holds macOS layout patterns and scroll edge fade sections."
+    target: references/layout-patterns.md
+  - code: other
+    severity: low
+    detail: "The Toolchain status section is dated Aug 2026 Xcode 27 beta and will go stale; the skill gives no re-verify step."
+    target: SKILL.md
