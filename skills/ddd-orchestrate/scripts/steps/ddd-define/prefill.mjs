@@ -1969,55 +1969,125 @@ function writeBriefs(ws, facts, system, define, only = null) {
 
 export class UsageError extends Error {}
 
+const HELP_FLAGS = ["-h", "--help"];
+
+function usageError(text) {
+  throw new UsageError(text);
+}
+
+function isOpt(a) {
+  return a.startsWith("-") && a.length > 1 && !/^-\d/.test(a);
+}
+
+function defaultPair(o) {
+  return [o.dest, o.action === "store_true" ? false : null];
+}
+
+function splitInline(a) {
+  return a.startsWith("--") && a.includes("=") ? [a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)] : [a, undefined];
+}
+
+function startsWithText(prefix, n) {
+  return n.startsWith(prefix);
+}
+
+function uniqueMatch(matches, name, a) {
+  return matches.length === 1 ? matches[0]
+    : matches.length > 1 ? usageError(`ambiguous option: ${name} could match ${matches.join(", ")}`) : usageError(`unrecognized arguments: ${a}`);
+}
+
+function resolveOption(spec, name, a) {
+  return spec[name] ? name : uniqueMatch(Object.keys(spec).filter(startsWithText.bind(undefined, name)), name, a);
+}
+
+function stopsList(start, a, k) {
+  return k >= start && (isOpt(a) || a === "--");
+}
+
+function takeValues(p) {
+  const found = p.argv.findIndex(stopsList.bind(undefined, p.i)), end = found === -1 ? p.argv.length : found;
+  const values = p.argv.slice(p.i, end);
+  p.i = end;
+  return values;
+}
+
+function storeTrue(p, o, name, inline) {
+  p.res[o.dest] = inline !== undefined ? usageError(`argument ${name}: ignored explicit argument '${inline}'`) : true;
+  return p;
+}
+
+function storeList(p, o, inline) {
+  p.res[o.dest] = inline !== undefined ? [inline] : takeValues(p);
+  return p;
+}
+
+function nextValue(p, name) {
+  return p.i >= p.argv.length || isOpt(p.argv[p.i]) ? usageError(`argument ${name}: expected one argument`) : p.argv[p.i++];
+}
+
+function quoted(c) {
+  return `'${c}'`;
+}
+
+function checkedChoice(o, name, value) {
+  return o.choices && !o.choices.includes(value)
+    ? usageError(`argument ${name}: invalid choice: '${value}' (choose from ${o.choices.map(quoted).join(", ")})`) : value;
+}
+
+function storeValue(p, o, name, inline) {
+  p.res[o.dest] = checkedChoice(o, name, inline !== undefined ? inline : nextValue(p, name));
+  return p;
+}
+
+function applyOption(p, name, inline) {
+  const o = p.spec[name];
+  return o.action === "store_true" ? storeTrue(p, o, name, inline) : o.nargs === "*" ? storeList(p, o, inline) : storeValue(p, o, name, inline);
+}
+
+function advance(p) {
+  p.i++;
+  return p;
+}
+
+function stopForHelp(p) {
+  p.help = true;
+  p.i = p.argv.length;
+  return p;
+}
+
+function optionArg(p, a) {
+  const [name, inline] = splitInline(a);
+  return HELP_FLAGS.includes(name) ? stopForHelp(p) : applyOption(advance(p), resolveOption(p.spec, name, a), inline);
+}
+
+function positionalArg(p, a) {
+  p.positional.push(a);
+  return advance(p);
+}
+
+function restArgs(p) {
+  p.positional.push(...p.argv.slice(p.i + 1));
+  p.i = p.argv.length;
+  return p;
+}
+
+function argStep(p) {
+  const a = p.argv[p.i];
+  return a === "--" ? restArgs(p) : isOpt(a) ? optionArg(p, a) : positionalArg(p, a);
+}
+
+function consumeArgs(p) {
+  return p.i < p.argv.length ? consumeArgs(argStep(p)) : p;
+}
+
+function finishArgs(p) {
+  return p.positional.length > 1 ? usageError(`unrecognized arguments: ${p.positional.slice(1).join(" ")}`)
+    : Object.assign(p.res, p.positional.length === 1 ? { ddd_dir: p.positional[0] } : {});
+}
+
 export function parseArgs(spec, argv) {
-  const res = { ddd_dir: "ddd" };
-  const names = Object.keys(spec);
-  for (const n of names) {
-    const o = spec[n];
-    res[o.dest] = o.action === "store_true" ? false : null;
-  }
-  const positional = [];
-  let i = 0;
-  const isOpt = (a) => a.startsWith("-") && a.length > 1 && !/^-\d/.test(a);
-  while (i < argv.length) {
-    const a = argv[i];
-    if (a === "--") { positional.push(...argv.slice(i + 1)); break; }
-    if (!isOpt(a)) { positional.push(a); i++; continue; }
-    let name = a, inline;
-    if (a.startsWith("--") && a.includes("=")) { name = a.slice(0, a.indexOf("=")); inline = a.slice(a.indexOf("=") + 1); }
-    if (name === "-h" || name === "--help") return { help: true };
-    if (!spec[name]) {
-      const matches = names.filter((n) => n.startsWith(name));
-      if (matches.length === 1) name = matches[0];
-      else if (matches.length > 1) throw new UsageError(`ambiguous option: ${name} could match ${matches.join(", ")}`);
-      else throw new UsageError(`unrecognized arguments: ${a}`);
-    }
-    const o = spec[name];
-    i++;
-    if (o.action === "store_true") {
-      if (inline !== undefined) throw new UsageError(`argument ${name}: ignored explicit argument '${inline}'`);
-      res[o.dest] = true;
-      continue;
-    }
-    if (o.nargs === "*") {
-      const vals = inline !== undefined ? [inline] : [];
-      while (inline === undefined && i < argv.length && !isOpt(argv[i]) && argv[i] !== "--") vals.push(argv[i++]);
-      res[o.dest] = vals;
-      continue;
-    }
-    let value = inline;
-    if (value === undefined) {
-      if (i >= argv.length || isOpt(argv[i])) throw new UsageError(`argument ${name}: expected one argument`);
-      value = argv[i++];
-    }
-    if (o.choices && !o.choices.includes(value)) {
-      throw new UsageError(`argument ${name}: invalid choice: '${value}' (choose from ${o.choices.map((c) => `'${c}'`).join(", ")})`);
-    }
-    res[o.dest] = value;
-  }
-  if (positional.length > 1) throw new UsageError(`unrecognized arguments: ${positional.slice(1).join(" ")}`);
-  if (positional.length === 1) res.ddd_dir = positional[0];
-  return res;
+  const p = consumeArgs({ spec, argv, i: 0, res: Object.fromEntries([["ddd_dir", "ddd"], ...Object.values(spec).map(defaultPair)]), positional: [], help: false });
+  return p.help ? { help: true } : finishArgs(p);
 }
 
 const SPEC = {
