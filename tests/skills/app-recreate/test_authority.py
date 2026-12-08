@@ -30,15 +30,6 @@ class AuthorityCase(PipelineCase):
         self.a = state.authority_root(self.task)
         self.o = state.operator_root(self.task)
 
-    def must(self, command: str, *args: str) -> dict:
-        out = super().must(command, *args)
-        if command == "graph":
-            graph = read(self.c / "graph.json")
-            listing = (self.c / "capabilities.json").read_bytes()
-            graph["capability_list_sha256"] = hashlib.sha256(listing).hexdigest()
-            authority.record(self.task, self.c / "graph.json", graph)
-        return out
-
     def tamper(self, path: Path, change) -> None:
         data = read(path)
         change(data)
