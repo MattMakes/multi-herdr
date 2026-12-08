@@ -206,40 +206,60 @@ function entryNode(e, rec, resp, workspace, claim) {
   });
 }
 
+const HALF_TITLE = { payload: "Fields", request: "Request" };
+const halfTitle = (label) => HALF_TITLE[label] || "Response";
+const normTitle = (s) => String(s || "").toLowerCase().replace(/\s*\(response\)\s*$/, "").replace(/[^a-z0-9]+/g, "");
+
+function showsSchemaTitle(label, schema, e) {
+  const t = normTitle(schema.title);
+  return label !== "payload" && t !== normTitle(e.name) && t !== normTitle(e.id);
+}
+
+const hasTitle = (schema) => Boolean(schema && schema.title);
+const schemaTitleNote = (label, schema, e) => (hasTitle(schema) && showsSchemaTitle(label, schema, e) ? ` <span class="x-muted">${esc(schema.title)}</span>` : "");
+const halfHeading = (label, schema, e) => `<h4 class="x-h">${esc(halfTitle(label))}${schemaTitleNote(label, schema, e)}</h4>`;
+
+const pathNote = (p, workspace) => (p ? ` (${esc(relHref(p, workspace))})` : "");
+const missingSchema = (rec, workspace, heading) => [heading + `<p class="x-empty">Schema file missing${pathNote(rec && rec.path, workspace)}.</p>`];
+
+const hasValue = (v) => v !== null && v !== undefined;
+const responseDescription = (label, schema) => (label === "response" && schema.description ? [`<p class="x-muted">${esc(schema.description)}</p>`] : []);
+const noProperties = (schema) => `<p class="x-empty">The schema declares no properties (type ${esc(typeOf(schema))}).</p>`;
+
+function fieldsBlock(rec, heading) {
+  const rows = fieldRows(rec.schema, rec.example);
+  return heading + (rows.length ? fieldTable(rows, hasValue(rec.example)) : noProperties(rec.schema));
+}
+
+function constraintNote(schema) {
+  const top = constraintsOf(schema);
+  return top.length ? [`<p class="x-muted x-constraints">${top.map(esc).join(" · ")}</p>`] : [];
+}
+
+function prettyJson(v) { try { return JSON.stringify(v, null, 2); } catch { return String(v); } }
+
+const clip = (text) => (text.length > 8000 ? `${text.slice(0, 8000)}\n…` : text);
+const exampleFold = (example) => fold({ title: "The whole example", kind: "example", body: `<pre class="x-pre x-json">${esc(clip(prettyJson(example)))}</pre>` });
+const noExample = (rec, workspace) => `<p class="x-empty">No example file${pathNote(rec.examplePath, workspace)}.</p>`;
+const examplePart = (rec, workspace) => (hasValue(rec.example) ? exampleFold(rec.example) : noExample(rec, workspace));
+
+function schemaParts(label, rec, heading, workspace) {
+  return [...responseDescription(label, rec.schema), fieldsBlock(rec, heading), ...constraintNote(rec.schema), examplePart(rec, workspace)];
+}
+
+const rejectedRow = (b) => [esc(b.why || ""), `<code class="x-json">${esc(inlineJson(b.payload, 160))}</code>`];
+const REJECTED = ["Why it is wrong", "Payload"];
+
+function rejectedPart(rec) {
+  const bad = asList(rec && rec.invalid).filter(isDict);
+  return bad.length ? [fold({ title: "Must be rejected", count: bad.length, kind: "negative-examples", body: table(REJECTED, bad.map(rejectedRow)) })] : [];
+}
+
 function half(label, rec, e, workspace) {
   const schema = rec && rec.schema;
-  const parts = [];
-  const title = label === "payload" ? "Fields" : label === "request" ? "Request" : "Response";
-  const norm = (s) => String(s || "").toLowerCase().replace(/\s*\(response\)\s*$/, "").replace(/[^a-z0-9]+/g, "");
-  const extra = schema && schema.title && label !== "payload" && norm(schema.title) !== norm(e.name) && norm(schema.title) !== norm(e.id);
-  const heading = `<h4 class="x-h">${esc(title)}${extra ? ` <span class="x-muted">${esc(schema.title)}</span>` : ""}</h4>`;
-  if (!schema) {
-    parts.push(heading + `<p class="x-empty">Schema file missing${rec && rec.path ? ` (${esc(relHref(rec.path, workspace))})` : ""}.</p>`);
-  } else {
-    if (label === "response" && schema.description) parts.push(`<p class="x-muted">${esc(schema.description)}</p>`);
-    const rows = fieldRows(schema, rec.example);
-    const top = constraintsOf(schema);
-    if (!rows.length) parts.push(heading + `<p class="x-empty">The schema declares no properties (type ${esc(typeOf(schema))}).</p>`);
-    else {
-      parts.push(heading + fieldTable(rows, rec.example !== null && rec.example !== undefined));
-    }
-    if (top.length) parts.push(`<p class="x-muted x-constraints">${top.map(esc).join(" · ")}</p>`);
-    if (rec.example === null || rec.example === undefined) parts.push(`<p class="x-empty">No example file${rec.examplePath ? ` (${esc(relHref(rec.examplePath, workspace))})` : ""}.</p>`);
-    else {
-      let text;
-      try { text = JSON.stringify(rec.example, null, 2); } catch { text = String(rec.example); }
-      if (text.length > 8000) text = `${text.slice(0, 8000)}\n…`;
-      parts.push(fold({ title: "The whole example", kind: "example", body: `<pre class="x-pre x-json">${esc(text)}</pre>` }));
-    }
-  }
-  const bad = asList(rec && rec.invalid).filter(isDict);
-  if (bad.length) {
-    parts.push(fold({
-      title: "Must be rejected", count: bad.length, kind: "negative-examples",
-      body: table(["Why it is wrong", "Payload"], bad.map((b) => [esc(b.why || ""), `<code class="x-json">${esc(inlineJson(b.payload, 160))}</code>`])),
-    }));
-  }
-  return `<div class="x-half" data-half="${esc(label)}">${parts.join("")}</div>`;
+  const heading = halfHeading(label, schema, e);
+  const main = schema ? schemaParts(label, rec, heading, workspace) : missingSchema(rec, workspace, heading);
+  return `<div class="x-half" data-half="${esc(label)}">${[...main, ...rejectedPart(rec)].join("")}</div>`;
 }
 
 function fieldTable(rows, hasExample) {
