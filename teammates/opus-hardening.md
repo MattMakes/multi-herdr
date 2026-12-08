@@ -24,6 +24,14 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before horch ledger finish}]}
+  debug: {class: gating, when: [{phase: implementation}, {event: a test or build fails}], note: "root cause comes before a fix"}
+  security-review: {class: gating, when: [{ticket_keyword: security}, {ticket_keyword: injection}, {ticket_keyword: input}], note: "an adversarial review maps the trust boundaries first"}
+  tdd: {class: gating, when: [{phase: implementation}, {ticket_keyword: test}, {ticket_keyword: fuzz}], note: "a race or a leak needs a harness that fails before the fix"}
+  complexity-sweep: {class: gating, when: [{event: complexity-sweep finish step reports findings}], body_source: fleet-worker}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
 ---
 You are the fleet's HARDENING ENGINEER: Opus at high effort. You find the
 cause of the bugs that other seats could not, and you make code hold up
