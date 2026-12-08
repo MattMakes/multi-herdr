@@ -1,0 +1,263 @@
+schema_version: 1
+skill: blender-retopology-uv
+source_digest: "sha256:49be6ea4c9813c2ef74ab7aa1d3e16651d0fa77f84f0dd8a34ed6901fd0412e0"
+kind: workflow
+intent: >-
+  Turn a sculpt, scan or AI-generated mesh into a game mesh and prepare its UVs
+  in Blender 5.2: pick an auto retopo method (quadriflow, decimate, planar) or
+  retopologize by hand with deformation edge flow, then mark seams, unwrap,
+  pack with pixel margins, and measure or set texel density. Deep branches
+  cover the sharp-edge-to-seam rule, texel density targets per context,
+  lightmap UV2, UDIMs, trim sheets, mirrored UVs, Roblox UV limits and the
+  headless pack and Blender 5.0 UV selection gotchas.
+triggers:
+  - phrase: "retopologize a sculpt, scan or AI mesh into a game mesh"
+    when: "a dense mesh needs a lower triangle budget"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "unwrap, pack or prepare UVs for texturing or baking"
+    when: "a mesh needs UVs for texturing or baking"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "measure or set texel density"
+    when: "UV density must be measured or made uniform across an asset"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose quadriflow, decimate or planar retopo"
+    when: "the auto retopo method for a mesh is not decided"
+    depth: 1
+    source: {file: SKILL.md, section: Retopology}
+  - phrase: "hero character mesh that deforms"
+    when: "the mesh bends at joints or the face animates and auto retopo is not good enough"
+    depth: 1
+    source: {file: SKILL.md, section: Retopology}
+  - phrase: "loops at elbows, knees, eyes and mouth"
+    when: "edge flow or pole placement for a deforming mesh must be decided"
+    depth: 2
+    source: {file: SKILL.md, section: Edge flow rules for deforming meshes}
+  - phrase: "character triangle budget for mobile, console or Roblox"
+    when: "a character poly budget must be chosen for a target platform"
+    depth: 2
+    source: {file: SKILL.md, section: Edge flow rules for deforming meshes}
+  - phrase: "hard edges must be UV seams or the normal map shows artifacts"
+    when: "a game mesh has hard edges above about 60 degrees"
+    depth: 2
+    source: {file: SKILL.md, section: UVs}
+  - phrase: "pixel margin for 1k, 2k or 4k texture"
+    when: "island padding must survive mip-mapping"
+    depth: 2
+    source: {file: SKILL.md, section: UVs}
+  - phrase: "texel density target in px/m"
+    when: "a density target for a game context or Roblox texture is needed"
+    depth: 2
+    source: {file: SKILL.md, section: "Texel density targets (px/m; studio baselines, not laws)"}
+  - phrase: "mirrored or stacked UVs break unique bakes"
+    when: "UV islands overlap for space saving and a bake is planned"
+    depth: 2
+    source: {file: SKILL.md, section: Special cases}
+  - phrase: "lightmap UV2 for Unreal or Unity"
+    when: "the engine pipeline needs a second non-overlapping UV set"
+    depth: 2
+    source: {file: SKILL.md, section: Special cases}
+  - phrase: "UDIM tiles or trim sheet layout"
+    when: "islands must sit in tiles 1001+ or on trim rows"
+    depth: 2
+    source: {file: SKILL.md, section: Special cases}
+  - phrase: "Roblox mesh with exactly one UV set"
+    when: "the target is Roblox"
+    depth: 2
+    source: {file: SKILL.md, section: Special cases}
+  - phrase: "failed to solve island or slow headless pack"
+    when: "unwrap warns or uv.pack_islands takes 2 to 25 seconds"
+    depth: 2
+    source: {file: SKILL.md, section: Gotchas}
+  - phrase: "BMLoopUV.select fails in Blender 5.0"
+    when: "old UV selection code errors"
+    depth: 2
+    source: {file: SKILL.md, section: Gotchas}
+  - phrase: "quadriflow failed on a non-manifold mesh"
+    when: "scripts/auto_retopo.py raises after the voxel remesh"
+    depth: 3
+    source: {file: scripts/auto_retopo.py, section: run}
+  - phrase: "texel density overflow after --set"
+    when: "texel_density.py reports fits_0_1 false"
+    depth: 3
+    source: {file: scripts/texel_density.py, section: run}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    reason: "SKILL.md says the execution model (headless runs, MCP, script arguments) is in blender-core."
+  - type: composes_with
+    target: blender-game-optimization
+    when: ["a character or prop triangle budget for the target platform must be checked"]
+    reason: "SKILL.md sends the reader to blender-game-optimization to check the target budget."
+  - type: composes_with
+    target: blender-asset-qa
+    reason: "UV step 6 uses blender-asset-qa to report zero-area UV faces and overlap percentage."
+  - type: composes_with
+    target: blender-texture-baking
+    when: ["the UVs feed a bake"]
+    reason: "the mirrored UV and normal map rules prepare the mesh for a bake."
+  - type: similar_to
+    target: blender-baking
+    reason: "both prepare meshes for baking; this skill owns UVs and retopo, the other owns the bake."
+  - type: similar_to
+    target: blender-hardsurface-modeling
+    reason: "the planar method and hard-edge seam rule overlap with hard-surface mesh preparation."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Choose the retopo route and the texture and density targets."
+    entry_conditions: ["a dense or UV-less mesh and a target platform are known"]
+    exit_conditions: ["the retopo method, triangle budget, texture resolution and density target are decided"]
+    steps:
+      - id: pick-route
+        when: "the mesh is a sculpt, scan or AI mesh to reduce"
+        do: "Choose auto retopo (quadriflow for organic, decimate for background props and LODs, planar for hard-surface) or manual retopo for a hero mesh that deforms."
+        check: "1 method and 1 triangle budget are written down"
+        source: {file: SKILL.md, section: Retopology}
+      - id: pick-targets
+        when: "UVs will be made or changed"
+        do: "Pick the texture resolution, the pixel margin (2k 8 px, 4k 16 px, mobile 1k 4 px) and the texel density for the context."
+        check: "resolution, margin and density in px/m are written down"
+        source: {file: SKILL.md, section: "Texel density targets (px/m; studio baselines, not laws)"}
+  - id: retopo
+    type: ACT
+    goal: "Produce the low-poly mesh."
+    entry_conditions: ["the route and budget are decided"]
+    exit_conditions: ["a <name>_low mesh exists within budget, or a manual retopo mesh exists"]
+    steps:
+      - id: auto-retopo
+        when: "the route is auto"
+        do: "Run scripts/auto_retopo.py with --objects, --method and --tris; the source stays hidden and the result is named <name>_low."
+        check: "the <name>_low object exists and its triangle count is near the budget"
+        needs: [pick-route]
+        source: {file: scripts/auto_retopo.py, section: run}
+      - id: manual-retopo
+        when: "the mesh deforms (hero character)"
+        do: "Make a new mesh with a Shrinkwrap modifier (PROJECT, target the sculpt), snap with FACE_PROJECT and use_snap_project, and follow the edge flow rules (3 loops at joints, poles on stiff regions)."
+        check: "joints have 3 loops, rings surround the eyes and mouth, and no poles sit in bending areas"
+        needs: [pick-route]
+        optional: true
+        source: {file: SKILL.md, section: Edge flow rules for deforming meshes}
+  - id: uv-seams
+    type: ACT
+    goal: "Mark seams and unwrap."
+    entry_conditions: ["the low mesh exists"]
+    exit_conditions: ["every island is unwrapped without solve failures"]
+    steps:
+      - id: mark-seams
+        when: "the mesh is a game mesh with hard edges"
+        do: "Hide seams under arms, inner legs and the back of the head; mark every hard edge above about 60 degrees as a seam with scripts/uv_pack.py --seams-from-sharp 60."
+        check: "every sharp_edge above the angle is a seam"
+        needs: [auto-retopo]
+        source: {file: SKILL.md, section: UVs}
+      - id: unwrap
+        when: "seams are marked"
+        do: "Run scripts/uv_pack.py with --method seams, min_stretch (organics) or smart (hard-surface, --angle 66)."
+        check: "no 'failed to solve island' warning appears; closed shapes without seams get seams added"
+        needs: [mark-seams]
+        source: {file: SKILL.md, section: UVs}
+      - id: straighten-islands
+        when: "islands are rectangular and trims or pixel grids must line up"
+        do: "Straighten the islands with Follow Active Quads in a live Blender session."
+        check: "rectangular islands have straight edges aligned to the UV axes"
+        needs: [unwrap]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: UVs}
+  - id: uv-pack
+    type: ACT
+    goal: "Pack islands and set texel density."
+    entry_conditions: ["islands are unwrapped"]
+    exit_conditions: ["islands are packed in 0-1 with the pixel margin at the target density"]
+    steps:
+      - id: pack
+        when: "islands are unwrapped"
+        do: "Average island scale and pack with --res and --margin-px; use --shape AABB while iterating and CONCAVE for the final tight pack."
+        check: "all islands lie inside 0-1 with the chosen pixel margin"
+        needs: [unwrap]
+        source: {file: SKILL.md, section: UVs}
+      - id: set-density
+        when: "the asset density must match the target"
+        do: "Apply scale, run scripts/texel_density.py --res <res> --set <px/m>, and change resolution or density if fits_0_1 is false."
+        check: "spread is 1.3 or less and fits_0_1 is true"
+        needs: [pack]
+        source: {file: scripts/texel_density.py, section: run}
+      - id: special-uvs
+        when: "the target needs a lightmap, UDIMs, trim sheets, mirrored UVs or Roblox rules"
+        do: "Apply the matching special case: --lightmap for UV2, tile offsets for UDIMs, +1 U for mirrored islands during a bake, one UV set inside 0-1 for Roblox."
+        check: "the special UV set meets the rule of its case and UV0 stays active"
+        needs: [pack]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Special cases}
+  - id: verify
+    type: VERIFY
+    goal: "Check the mesh and UVs against the budget and density."
+    entry_conditions: ["UVs are packed"]
+    exit_conditions: ["budget, density spread and UV quality are confirmed"]
+    steps:
+      - id: measure-density
+        when: "the UVs are packed"
+        do: "Run scripts/texel_density.py without --set and read the per-object mean and spread."
+        check: "spread is 1.3 or less within the asset (hero assets within 2x)"
+        needs: [set-density]
+        source: {file: SKILL.md, section: UVs}
+      - id: asset-qa
+        when: "the asset is about to ship or bake"
+        do: "Run blender-asset-qa and read the zero-area UV face count and the overlap percentage."
+        check: "zero-area UV faces is 0 and overlap is 0 unless mirrored UVs were chosen"
+        needs: [measure-density]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: UVs}
+  - id: recover
+    type: RECOVER
+    goal: "Fix a failed retopo or unwrap."
+    entry_conditions: ["a script raised or a metric failed"]
+    exit_conditions: ["the cause is fixed and the failed step passes"]
+    steps:
+      - id: fix-quadriflow
+        when: "quadriflow raises 'non-manifold after voxel remesh'"
+        do: "Set --voxel to a larger value, or switch to --method decimate."
+        check: "auto_retopo.py finishes and creates <name>_low"
+        needs: [auto-retopo]
+        optional: true
+        source: {file: scripts/auto_retopo.py, section: run}
+      - id: fix-slow-pack
+        when: "uv.pack_islands takes 2 to 25 seconds headless"
+        do: "Use --shape AABB while iterating and run CONCAVE only for the final pack."
+        check: "the iteration pack finishes at once"
+        needs: [pack]
+        optional: true
+        source: {file: SKILL.md, section: Gotchas}
+  - id: finalize
+    type: FINALIZE
+    goal: "Keep the result."
+    entry_conditions: ["verify passed"]
+    exit_conditions: ["the .blend with the low mesh and UVs is saved"]
+    steps:
+      - id: save-result
+        when: "the checks pass"
+        do: "Pass --save out.blend to the script run, or save in the live session."
+        check: "the output .blend exists and holds <name>_low with its UV maps"
+        needs: [measure-density]
+        report_skip_reason: true
+        source: {file: scripts/uv_pack.py, section: run}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the edge flow rules, the density targets, UDIMs, trim sheets or Roblox; they appear only in SKILL.md sections."
+    target: special-uvs
+  - code: missing_finalize
+    severity: low
+    detail: "SKILL.md gives no save or export step; --save appears only in the script usage lines."
+    target: save-result
+  - code: missing_verify
+    severity: low
+    detail: "The manual retopo path has no check for loop counts or poles; the body gives rules but no measurement."
+    target: manual-retopo
+  - code: other
+    severity: low
+    detail: "Follow Active Quads works in a live session only; the body gives no headless alternative."
+    target: straighten-islands
