@@ -70,6 +70,10 @@ step python3 -m unittest discover -s skills/one-page-design/scripts/tests -t ski
 step python3 -m unittest discover -s skills/incremental-game-design/scripts/tests
 step python3 -I -B skills/web-platform-guides/scripts/test_check_index.py
 step node --test crates/horch/ui-tests/*.test.mjs
-step node --test tests/skills/ddd/*.test.mjs
+ddd_tests() {
+  find tests/skills/ddd -name '*.test.mjs' -not -path '*/fixtures/*' -print0 | sort -z | xargs -0 node --test
+}
+step ddd_tests
+step node tests/skills/ddd/upstream/golden.mjs
 step hark_engine
 echo "SCRIPT TESTS GREEN"
