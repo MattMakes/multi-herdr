@@ -1,0 +1,212 @@
+schema_version: 1
+skill: swiftdata-pro
+source_digest: "sha256:171c9c54c1c04458a62c62219eb5ff1e5718132811dc1d5cee3551eedb7048d8"
+kind: procedure
+intent: >-
+  Write, review or improve SwiftData code with modern APIs. Load only the
+  reference files that match the project. Deep branches in the references
+  cover predicate crashes, CloudKit limits, iOS 18 indexes, iOS 26 class
+  inheritance, versioned schema migration and persistent history, Core Data
+  adoption and coexistence, and ModelActor isolation. A review reports
+  findings by file with a before and after fix and a prioritized summary.
+  A write or improve request changes the code directly.
+triggers:
+  - phrase: "write, review or improve a project that uses SwiftData"
+    when: "the code imports SwiftData or uses @Model, @Query or ModelContext"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "predicate crashes at runtime"
+    when: "a #Predicate or @Query filter compiles but fails or crashes at runtime"
+    depth: 1
+    source: {file: references/predicates.md, section: Dangerous predicates}
+  - phrase: "string match or hasPrefix in a predicate"
+    when: "a predicate filters a string with contains, lowercased, hasPrefix or hasSuffix"
+    depth: 1
+    source: {file: references/predicates.md, section: String matching}
+  - phrase: "SwiftData with CloudKit sync"
+    when: "the project syncs the SwiftData store with CloudKit"
+    depth: 1
+    source: {file: references/cloudkit.md}
+  - phrase: "add an index to speed up a query"
+    when: "the project targets iOS 18 or later and queries filter or sort on the same properties"
+    depth: 1
+    source: {file: references/indexing.md}
+  - phrase: "model subclassing or class inheritance"
+    when: "the project targets iOS 26 or later and models share a parent class"
+    depth: 1
+    source: {file: references/class-inheritance.md}
+  - phrase: "query only some subclasses with is or as? in a predicate"
+    when: "a @Query must return specific child classes or filter on child properties"
+    depth: 2
+    source: {file: references/class-inheritance.md, section: Filtering with subclasses}
+  - phrase: "schema change between releases"
+    when: "the model schema changes and existing stores must migrate"
+    depth: 1
+    source: {file: references/migrations-and-history.md, section: Schema Evolution Strategy}
+  - phrase: "persistent history token or HistoryDescriptor"
+    when: "code reads persistent history for widgets, extensions or background writers"
+    depth: 2
+    source: {file: references/migrations-and-history.md, section: Persistent History Usage}
+  - phrase: "preserve a deleted value with a tombstone"
+    when: "deleted models must stay identifiable from a history delete change"
+    depth: 2
+    source: {file: references/migrations-and-history.md, section: Deletion Tombstones}
+  - phrase: "historyTokenExpired"
+    when: "a history fetch fails because the token points at deleted history"
+    depth: 2
+    source: {file: references/migrations-and-history.md, section: Operational Risks}
+  - phrase: "move a Core Data app to SwiftData"
+    when: "the project already uses Core Data or shares a store between Core Data and SwiftData"
+    depth: 1
+    source: {file: references/core-data-adoption.md, section: Adoption Paths}
+  - phrase: "host app and widget share a store"
+    when: "a widget or extension writes to a store that the host app reads"
+    depth: 2
+    source: {file: references/core-data-adoption.md, section: Cross-Process Change Detection}
+  - phrase: "background persistence with @ModelActor"
+    when: "the code saves models off the main actor or passes models between actors"
+    depth: 1
+    source: {file: references/concurrency-and-actors.md, section: Model Actors}
+  - phrase: "undo does not work for a background context"
+    when: "undo or redo must work with edits made in a background context"
+    depth: 2
+    source: {file: references/concurrency-and-actors.md, section: Undo and Concurrency}
+skill_links:
+  - type: composes_with
+    target: swift-concurrency-pro
+    when: ["the code passes models or contexts across actors or needs Swift concurrency help"]
+    reason: "core-rules.md names swift-concurrency-pro for Swift concurrency help."
+  - type: composes_with
+    target: swiftui-pro
+    when: ["the code uses @Query or other SwiftUI view code"]
+    reason: "core-rules.md names swiftui-pro for SwiftUI help."
+  - type: composes_with
+    target: swiftdata-testing
+    when: ["the task adds tests for SwiftData models or stores"]
+    reason: "swiftdata-testing owns the tests that confirm the fixes that swiftdata-pro makes."
+  - type: similar_to
+    target: swift-code-audit
+    reason: "both review Swift code for correctness; swift-code-audit is not limited to SwiftData."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Decide which reference files apply to the project."
+    entry_conditions: ["the task reads, writes or reviews SwiftData code"]
+    exit_conditions: ["the deployment target, CloudKit use, Core Data use and schema changes are known"]
+    steps:
+      - id: select-references
+        when: "the task starts"
+        do: "Read the deployment target, the CloudKit setup, any Core Data use, the schema changes, and the background persistence code. Pick the matching reference files and load only those for partial work."
+        check: "a list of reference files to read exists and each one has a stated reason"
+        source: {file: SKILL.md}
+  - id: review
+    type: REASON
+    goal: "Find genuine SwiftData problems with the matching rules."
+    entry_conditions: ["the reference files are chosen"]
+    exit_conditions: ["each genuine problem names its file, line and violated rule"]
+    steps:
+      - id: check-core-rules
+        when: "always"
+        do: "Check the code against references/core-rules.md: saving, relationships and delete rules, property restrictions and FetchDescriptor use."
+        check: "each core rule has a result of problem or no problem"
+        needs: [select-references]
+        source: {file: SKILL.md}
+      - id: check-predicates
+        when: "the code has a #Predicate or @Query filter"
+        do: "Check each predicate against references/predicates.md for unsupported methods and runtime crashes."
+        check: "each predicate has a result of safe or unsafe"
+        needs: [select-references]
+        source: {file: SKILL.md}
+      - id: check-cloudkit
+        when: "the project uses CloudKit"
+        do: "Check references/cloudkit.md: no unique constraint, a default or optional on every property, optional relationships, and eventual consistency."
+        check: "each model has a result for the CloudKit rules"
+        needs: [select-references]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md}
+      - id: check-indexing
+        when: "the project targets iOS 18 or later"
+        do: "Check references/indexing.md for queries that need a single or compound #Index."
+        check: "each frequent query has an index or a stated reason for none"
+        needs: [select-references]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md}
+      - id: check-inheritance
+        when: "the project targets iOS 26 or later"
+        do: "Check references/class-inheritance.md: @available on each child, parent and child in the schema, and subclassing only when it has a benefit."
+        check: "each subclassed model has a result for the inheritance rules"
+        needs: [select-references]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md}
+      - id: check-migrations
+        when: "the schema changes between releases or the code reads persistent history"
+        do: "Check references/migrations-and-history.md: VersionedSchema, SchemaMigrationPlan stages, history tokens and tombstones."
+        check: "each schema change has a migration stage and each history reader stores its token"
+        needs: [select-references]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md}
+      - id: check-core-data
+        when: "the project already uses Core Data or shares a store with it"
+        do: "Follow references/core-data-adoption.md: adoption path, namespaced Core Data classes, one store URL and history tracking."
+        check: "the adoption path is named and the migration checklist has a result for each item"
+        needs: [select-references]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md}
+      - id: check-concurrency
+        when: "the code does background persistence, uses @ModelActor or passes models between actors"
+        do: "Check references/concurrency-and-actors.md: context isolation, identifiers across actors, no @concurrent on persistence methods, and undo limits."
+        check: "each actor boundary passes identifiers and not model instances"
+        needs: [select-references]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md}
+  - id: act
+    type: ACT
+    goal: "Change the code when the user asks to write or improve it."
+    entry_conditions: ["the user asked to write or improve code"]
+    exit_conditions: ["each genuine problem is fixed in the code"]
+    steps:
+      - id: apply-fixes
+        when: "the user asked to write or improve code and not for a review"
+        do: "Apply the same rules and change the code directly. Do not suggest Core Data unless SwiftData cannot solve the need. Name any needed third-party framework to the orchestrator and wait for the answer."
+        check: "no change adds a framework that the task did not allow"
+        needs: [check-core-rules]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Core Instructions}
+  - id: report
+    type: FINALIZE
+    goal: "Report the findings in the required format."
+    entry_conditions: ["the review checks are done"]
+    exit_conditions: ["findings are grouped by file and the summary is ordered by impact"]
+    steps:
+      - id: write-findings
+        when: "the user asked for a review"
+        do: "Group findings by file. For each issue give the file and lines, the violated rule and a short before and after fix. Skip files with no issues. End with a summary ordered by impact."
+        check: "each finding has a line, a rule and a before and after fix, and the summary ends the report"
+        needs: [check-core-rules]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Output Format}
+findings:
+  - code: missing_verify
+    severity: medium
+    detail: "The skill names no step that builds or tests the changed code after a write or improve request. It also gives no check that a changed predicate or migration works at runtime."
+    target: apply-fixes
+  - code: other
+    severity: low
+    detail: "references/indexing.md names no check for a query that an index would not help, and gives only a write-cost warning for rarely read data."
+    target: check-indexing
+  - code: other
+    severity: low
+    detail: "references/core-rules.md says to use a specific migration schema nearly always, but the review process loads migrations-and-history.md only when the schema changes."
+    target: check-migrations
+  - code: unannounced_branch
+    severity: low
+    detail: "The 1,024-byte description names only reading, writing and reviewing; the deep branches for history tokens, tombstones, Core Data coexistence and undo limits are not in it."
+    target: references/migrations-and-history.md
