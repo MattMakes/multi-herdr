@@ -27,18 +27,24 @@ def _line_problem(n: int, why: str) -> AuditError:
     return AuditError(f"{LOG} line {n}: {why}; correct or remove the line, then run recreate triage again")
 
 
-def _read(path: Path) -> bytes:
+def _open(path: Path) -> int:
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        return os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     except OSError as e:
         raise AuditError(f"{LOG} cannot be read ({e.strerror}); it must be a regular file, not a symlink") from e
-    with os.fdopen(fd, "rb") as f:
-        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
-            raise AuditError(f"{LOG} is not a regular file")
-        data = f.read(LOG_BYTES + 1)
+
+
+def _capped(data: bytes) -> bytes:
     if len(data) > LOG_BYTES:
         raise AuditError(f"{LOG} is larger than {LOG_BYTES} bytes")
     return data
+
+
+def _read(path: Path) -> bytes:
+    with os.fdopen(_open(path), "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            raise AuditError(f"{LOG} is not a regular file")
+        return _capped(f.read(LOG_BYTES + 1))
 
 
 def _text(data: bytes) -> str:
@@ -56,51 +62,63 @@ def _count(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 1
 
 
-def _shape_problem(row: dict) -> str | None:
-    required, optional = SHAPES[row["kind"]]
-    missing = sorted(required - set(row))
-    extra = sorted(set(row) - required - optional)
-    if missing:
-        return f"it has no {', '.join(missing)}"
-    return f"it has the unknown key {', '.join(extra)}" if extra else None
+def _first_problem(checks: tuple[tuple[bool, str], ...]) -> str | None:
+    return next((why for ok, why in checks if not ok), None)
 
 
 def _finding_problem(row: dict, by_id: dict[str, dict]) -> str | None:
-    checks = (
+    return _first_problem((
         (RULE.fullmatch(str(row["rule"])) is not None, "rule is not AUD-NN"),
         (_short_text(row["note"]), f"note is not text of 1 to {TEXT_MAX} characters"),
         (isinstance(row["malicious"], bool), "malicious is not true or false"),
         ("file" not in row or _short_text(row["file"]), f"file is not text of 1 to {TEXT_MAX} characters"),
         ("line" not in row or _count(row["line"]), "line is not a whole number of 1 or more"),
-    )
-    return next((why for ok, why in checks if not ok), None)
+    ))
 
 
 def _raise_problem(row: dict, by_id: dict[str, dict]) -> str | None:
     target = by_id.get(row["target"]) if isinstance(row["target"], str) else None
     if target is None:
         return "target names no finding of the scanner"
-    if not _short_text(row["reason"]):
-        return f"reason is not text of 1 to {TEXT_MAX} characters"
-    if RANK[row["severity"]] > RANK[target["severity"]]:
-        return f"it lowers the severity of {row['target']}; an auditor can only raise a severity"
-    return None
+    return _first_problem((
+        (_short_text(row["reason"]), f"reason is not text of 1 to {TEXT_MAX} characters"),
+        (RANK[row["severity"]] <= RANK[target["severity"]],
+         f"it lowers the severity of {row['target']}; an auditor can only raise a severity"),
+    ))
 
 
 PROBLEMS = {"finding": _finding_problem, "raise": _raise_problem}
 
 
-def _row_problem(row, by_id: dict[str, dict]) -> str | None:
-    if not isinstance(row, dict):
-        return "it is not a JSON object"
-    if row.get("kind") not in SHAPES:
-        return "kind is not finding or raise"
-    shape = _shape_problem(row)
-    if shape:
-        return shape
-    if row["severity"] not in RANK:
-        return f"severity is not one of {', '.join(sweep.SEVERITIES)}"
+def _not_object(row, by_id: dict[str, dict]) -> str | None:
+    return None if isinstance(row, dict) else "it is not a JSON object"
+
+
+def _bad_kind(row: dict, by_id: dict[str, dict]) -> str | None:
+    return None if row.get("kind") in SHAPES else "kind is not finding or raise"
+
+
+def _bad_keys(row: dict, by_id: dict[str, dict]) -> str | None:
+    required, optional = SHAPES[row["kind"]]
+    missing = sorted(required - set(row))
+    extra = sorted(set(row) - required - optional)
+    return _first_problem(((not missing, f"it has no {', '.join(missing)}"),
+                           (not extra, f"it has the unknown key {', '.join(extra)}")))
+
+
+def _bad_severity(row: dict, by_id: dict[str, dict]) -> str | None:
+    return None if row["severity"] in RANK else f"severity is not one of {', '.join(sweep.SEVERITIES)}"
+
+
+def _kind_problem(row: dict, by_id: dict[str, dict]) -> str | None:
     return PROBLEMS[row["kind"]](row, by_id)
+
+
+ROW_RULES = (_not_object, _bad_kind, _bad_keys, _bad_severity, _kind_problem)
+
+
+def _row_problem(row, by_id: dict[str, dict]) -> str | None:
+    return next(filter(None, (rule(row, by_id) for rule in ROW_RULES)), None)
 
 
 def _finding_entry(row: dict, n: int, by_id: dict[str, dict]) -> dict:

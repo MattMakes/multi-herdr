@@ -296,15 +296,22 @@ def _staged_step(t: Task, path: Path) -> list[dict]:
     return [action("export", None, None, argv, "operator")]
 
 
-def _export_step(board: Board) -> list[dict]:
-    if not any(s == "passed" for u, s in board.states.items() if u != app_roles.SCAFFOLD):
-        return []
-    t = board.t
-    path = t.k / export.STAGE / export.MANIFEST
+def _units_passed(board: Board) -> bool:
+    return any(s == "passed" for u, s in board.states.items() if u != app_roles.SCAFFOLD)
+
+
+def _export_due(t: Task, path: Path) -> bool:
     stamp = _mtime(path)
-    if stamp is None or stamp < (_mtime(t.c / REPORT) or 0):
-        return [action("export", None, None, ["export", "--task", str(t.c)])]
-    return _staged_step(t, path)
+    return stamp is None or stamp < (_mtime(t.c / REPORT) or 0)
+
+
+def _export_step(board: Board) -> list[dict]:
+    if not _units_passed(board):
+        return []
+    path = board.t.k / export.STAGE / export.MANIFEST
+    if _export_due(board.t, path):
+        return [action("export", None, None, ["export", "--task", str(board.t.c)])]
+    return _staged_step(board.t, path)
 
 
 def end_actions(board: Board) -> list[dict]:
@@ -399,16 +406,19 @@ def _unit_report(t: Task, decision: dict | None, workers: list[dict]) -> tuple[d
 
 def _assemble(t: Task, gate: str, workers: list[dict], units: dict, steps: list[dict]) -> dict:
     stop = halted(t)
-    ordered = sorted(steps, key=lambda s: s["actor"] != "operator")
     return {"task": str(t.c), "gate1": gate, "halted": stop, **units,
-            "active": [_active(w) for w in workers if w["state"] == "running"], "next": [] if stop else ordered}
+            "active": [_active(w) for w in workers if w["state"] == "running"], "next": [] if stop else steps}
+
+
+def _operator_first(steps: list[dict]) -> list[dict]:
+    return [s for s in steps if s["actor"] == "operator"] + [s for s in steps if s["actor"] != "operator"]
 
 
 def report(t: Task) -> dict:
     gate, decision = gate_state(t)
     workers = app_roles.workers(t)
     units, steps = _unit_report(t, decision, workers)
-    steps = observer_actions(t, workers) + gate_actions(t, gate) + steps
+    steps = _operator_first(observer_actions(t, workers) + gate_actions(t, gate) + steps)
     return _assemble(t, gate, workers, units, steps)
 
 

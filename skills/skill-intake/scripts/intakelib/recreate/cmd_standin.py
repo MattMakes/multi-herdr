@@ -443,16 +443,20 @@ def _run_test(argv: list[str], url: str, timeout: float) -> int:
         return TEST_TIMEOUT_EXIT
 
 
-def _test(args) -> int:
-    argv = _test_argv(args)
-    server = make_server(load_bundle(args.bundle), True)
+def _serve_for(bundle: dict, argv: list[str], timeout: float) -> tuple[str, int]:
+    server = make_server(bundle, True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = _address(server)["url"]
     try:
-        code = _run_test(argv, url, args.timeout)
+        return url, _run_test(argv, url, timeout)
     finally:
         server.shutdown()
         server.server_close()
+
+
+def _test(args) -> int:
+    argv = _test_argv(args)
+    url, code = _serve_for(load_bundle(args.bundle), argv, args.timeout)
     print(json.dumps({"url": url, "argv": argv, "exit_code": code}))
     print(f"stand-in test: the test command ends with exit code {code}", file=sys.stderr)
     return code
