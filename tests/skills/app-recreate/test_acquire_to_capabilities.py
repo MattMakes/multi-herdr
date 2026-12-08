@@ -721,8 +721,38 @@ class TaskRecordTest(RecreateTestCase):
         self.assertEqual(self.recorded_phase(c), "capabilities")
 
 
+class GuardedEnviron(dict):
+    def __getitem__(self, key):
+        if key == HarnessEnvironmentTest.PROBE:
+            raise AssertionError("the harness read the value of an API key")
+        return super().__getitem__(key)
+
+    def get(self, key, default=None):
+        return self[key] if key in self else default
+
+    def items(self):
+        raise AssertionError("the harness read every value")
+
+    def values(self):
+        raise AssertionError("the harness read every value")
+
+    def copy(self):
+        raise AssertionError("the harness copied every value")
+
+
 class HarnessEnvironmentTest(unittest.TestCase):
     PROBE = "RECREATE_PROBE_API_KEY"
+
+    def test_the_harness_reads_names_before_values(self):
+        import base
+
+        guarded = GuardedEnviron({**os.environ, self.PROBE: "probe-value"})
+        with mock.patch.object(os, "environ", guarded):
+            kept = base.allowed_values()
+            folder = Path(self.enterContext(base.tempfile.TemporaryDirectory()))
+            base.git(folder, "init", "--quiet")
+        self.assertNotIn(self.PROBE, kept)
+        self.assertTrue((folder / ".git").is_dir())
 
     def test_the_harness_never_reads_an_api_key_value(self):
         os.environ[self.PROBE] = "probe-value"

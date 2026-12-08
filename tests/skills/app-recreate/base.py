@@ -32,7 +32,7 @@ def write_files(root: Path, files: dict[str, str | bytes]) -> Path:
 
 
 def git(root: Path, *args: str) -> str:
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env = {k: os.environ[k] for k in [k for k in os.environ if not k.startswith("GIT_") and not secret_name(k)]}
     env["GIT_CONFIG_NOSYSTEM"] = "1"
     r = subprocess.run(["git", *GIT_ID, *args], cwd=root, env=env, capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
