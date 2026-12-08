@@ -11,18 +11,22 @@ HELP = "run the outside app once in an OS sandbox, in its own folder C/runs/<run
 SECRETS_HELP = "a file of declared secrets (a JSON list, or 1 per line) to redact from the run.json tails"
 
 
-def add_arguments(p) -> None:
-    p.add_argument("--probe", action="store_true",
-                   help="print which observation mode works here (direct or brokered) and exit")
-    p.add_argument("--task", help="the task folder (C) that recreate acquire printed")
-    p.add_argument("--plan", help="a controller run: an observation plan file directly in C/runs/")
+def _add_direct_arguments(p) -> None:
     p.add_argument("--timeout", type=float, help=f"wall-clock seconds (default {runner.DEFAULT_TIMEOUT:g})")
     p.add_argument("--max-output-bytes", type=int, help=f"bytes kept per stream (default {runner.DEFAULT_OUTPUT})")
     p.add_argument("--loopback-port", type=int, action="append",
                    help="permit 127.0.0.1 traffic to this port only (macOS; repeat it for each port)")
     p.add_argument("--workdir", help="the start folder, relative to C/quarantine/ (default: the run's cwd/)")
-    p.add_argument("--secrets-file", help=SECRETS_HELP)
     p.add_argument("command", nargs=argparse.REMAINDER, help="-- <program> [args...] (direct runs)")
+
+
+def add_arguments(p) -> None:
+    p.add_argument("--probe", action="store_true",
+                   help="print which observation mode works here (direct or brokered) and exit")
+    p.add_argument("--task", help="the task folder (C) that recreate acquire printed")
+    p.add_argument("--plan", help="a controller run: an observation plan file directly in C/runs/")
+    p.add_argument("--secrets-file", help=SECRETS_HELP)
+    _add_direct_arguments(p)
 
 
 def _command(args) -> list[str]:

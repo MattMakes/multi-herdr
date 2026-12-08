@@ -57,6 +57,7 @@ LIBSYSTEM = "/usr/lib/libSystem.B.dylib"
 FILTER_PATH = 1
 PID_SLACK = 1024
 SCAN_FAILED = "the survivor scan failed"
+NOT_STARTED = {"status": "clean", "signals": [], "swept": 0, "survivors": 0, "error": None}
 REFUSAL = "no OS sandbox is usable here; nothing ran and nothing falls back to an unsandboxed run"
 POLICY_REFUSAL = "the OS sandbox refused the run policy; nothing ran and nothing falls back to an unsandboxed run"
 
@@ -73,16 +74,32 @@ class Request:
 
 @dataclass(frozen=True)
 class Layout:
-    run_id: str
     task_id: str
     label: str
     base: str
     quarantine: str
     run: str
-    start: str
-    cwd: str
-    tmp: str
-    marks: tuple[str, str]
+    target: str | None
+
+    @property
+    def run_id(self) -> str:
+        return os.path.basename(self.run)
+
+    @property
+    def cwd(self) -> str:
+        return os.path.join(self.run, "cwd")
+
+    @property
+    def tmp(self) -> str:
+        return os.path.join(self.run, "tmp")
+
+    @property
+    def start(self) -> str:
+        return self.target or self.cwd
+
+    @property
+    def marks(self) -> tuple[str, str]:
+        return os.path.join(self.run, MARKS[0]), os.path.join(self.run, MARKS[1])
 
 
 class Sink:
@@ -232,11 +249,14 @@ def _ports(value) -> tuple[int, ...]:
     return tuple(sorted({_number(port, "a loopback port", PORT_RANGE, True) for port in value}))
 
 
+def _seconds(value) -> float:
+    return float(_number(value, "timeout", TIMEOUT_RANGE, False))
+
+
 def make_request(argv, timeout, max_output, loopback_ports, workdir, plan: str | None = None) -> Request:
     _check_workdir(workdir)
-    seconds = float(_number(timeout, "timeout", TIMEOUT_RANGE, False))
-    limit = _number(max_output, "max_output_bytes", OUTPUT_RANGE, True)
-    return Request(_check_argv(argv), seconds, limit, _ports(loopback_ports), workdir, plan)
+    return Request(_check_argv(argv), _seconds(timeout), _number(max_output, "max_output_bytes", OUTPUT_RANGE, True),
+                   _ports(loopback_ports), workdir, plan)
 
 
 def _plan_path(t: Task, given: str) -> str:
@@ -358,22 +378,19 @@ def _new_run(runs: str) -> str:
     raise TaskError("could not allocate a unique run folder")
 
 
-def _mark(run: str, name: str) -> str:
-    path = os.path.join(run, name)
-    os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
-    return path
+def _prepare(run: str) -> None:
+    for sub in ("cwd", "tmp"):
+        os.mkdir(os.path.join(run, sub), 0o700)
+    for name in MARKS:
+        os.close(os.open(os.path.join(run, name), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
 
 
-def _allocate(t: Task, label: str, start: str | None) -> Layout:
+def _allocate(t: Task, label: str, target: str | None) -> Layout:
     runs = _real_folder(os.path.join(os.path.realpath(t.c), "runs"), "C/runs/")
     run = os.path.join(runs, _new_run(runs))
-    cwd, tmp = os.path.join(run, "cwd"), os.path.join(run, "tmp")
-    for sub in (cwd, tmp):
-        os.mkdir(sub, 0o700)
-    marks = (_mark(run, MARKS[0]), _mark(run, MARKS[1]))
+    _prepare(run)
     quarantine = os.path.join(os.path.dirname(runs), "quarantine")
-    return Layout(os.path.basename(run), t.id, label, os.path.realpath(t.base), quarantine, run,
-                  start or cwd, cwd, tmp, marks)
+    return Layout(t.id, label, os.path.realpath(t.base), quarantine, run, target)
 
 
 def _hidden(layout: Layout) -> list[str]:
@@ -565,17 +582,18 @@ def _libsystem() -> ctypes.CDLL:
     return lib
 
 
+def _listed(lib: ctypes.CDLL) -> list[int] | None:
+    buf = (ctypes.c_int * (max(lib.proc_listallpids(None, 0), 0) + PID_SLACK))()
+    got = lib.proc_listallpids(buf, ctypes.sizeof(buf))
+    return list(buf[:got]) if 0 < got < len(buf) else None
+
+
 def _all_pids() -> list[int] | None:
     try:
-        lib = _libsystem()
-        count = lib.proc_listallpids(None, 0)
-        buf = (ctypes.c_int * (max(count, 0) + PID_SLACK))()
-        got = lib.proc_listallpids(buf, ctypes.sizeof(buf))
+        pids = _listed(_libsystem())
     except (OSError, AttributeError):
         return None
-    if count <= 0 or got <= 0 or got >= len(buf):
-        return None
-    return [pid for pid in buf[:got] if pid > 0 and pid != os.getpid()]
+    return None if pids is None else [pid for pid in pids if pid > 0 and pid != os.getpid()]
 
 
 def _denied(pid: int, path: str) -> int:
@@ -663,7 +681,8 @@ def _open_sinks(layout: Layout, request: Request) -> list[Sink]:
         os.close(dfd)
 
 
-def _collect(proc: subprocess.Popen, sel: selectors.BaseSelector, sinks: list[Sink], deadline: float) -> str:
+def _collect(proc: subprocess.Popen, sel: selectors.BaseSelector, sinks: list[Sink], timeout: float) -> str:
+    deadline = time.monotonic() + timeout
     for sink in sinks:
         os.set_blocking(sink.fd, False)
         sel.register(sink.fd, selectors.EVENT_READ, sink)
@@ -679,39 +698,40 @@ def _reap(proc: subprocess.Popen) -> int | None:
         return None
 
 
-def _finish(proc: subprocess.Popen, sel: selectors.BaseSelector, marks: tuple[str, str]) -> tuple:
+def _finish(proc: subprocess.Popen, sel: selectors.BaseSelector, marks: tuple[str, str], outcome: Outcome) -> None:
     try:
-        cleanup = teardown(proc, marks)
-        error = _drain(sel)
+        outcome.cleanup = teardown(proc, marks)
+        outcome.error = outcome.error or _drain(sel)
     finally:
         sel.close()
-        code = _reap(proc)
-    return cleanup, code, error
+        outcome.exit_code = _reap(proc)
 
 
-def _supervise(proc: subprocess.Popen, sinks: list[Sink], timeout: float, layout: Layout) -> Outcome:
+def _supervise(proc: subprocess.Popen, sinks: list[Sink], timeout: float, marks: tuple[str, str]) -> Outcome:
+    outcome = Outcome("capture_error", None, {}, sinks)
     sel = selectors.DefaultSelector()
-    status, error = "capture_error", None
     try:
-        status = _collect(proc, sel, sinks, time.monotonic() + timeout)
+        outcome.status = _collect(proc, sel, sinks, timeout)
     except OSError as e:
-        error = _error_text(e)
+        outcome.error = _error_text(e)
     finally:
-        cleanup, code, drained = _finish(proc, sel, layout.marks)
-    return Outcome(status, code, cleanup, sinks, error or drained)
+        _finish(proc, sel, marks, outcome)
+    return outcome
+
+
+def _launch(layout: Layout, prefix: list[str], argv: tuple[str, ...]) -> subprocess.Popen:
+    return subprocess.Popen([*prefix, *argv], cwd=layout.start, env=_env(layout), stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, close_fds=True)
 
 
 def _execute(layout: Layout, prefix: list[str], request: Request) -> Outcome:
     sinks = _open_sinks(layout, request)
     try:
-        proc = subprocess.Popen([*prefix, *request.argv], cwd=layout.start, env=_env(layout),
-                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                start_new_session=True, close_fds=True)
+        proc = _launch(layout, prefix, request.argv)
     except OSError as e:
-        clean = {"status": "clean", "signals": [], "swept": 0, "survivors": 0, "error": None}
-        return Outcome("launch_error", None, clean, sinks, _error_text(e))
+        return Outcome("launch_error", None, dict(NOT_STARTED), sinks, _error_text(e))
     sinks[0].fd, sinks[1].fd = proc.stdout.fileno(), proc.stderr.fileno()
-    return _supervise(proc, sinks, request.timeout, layout)
+    return _supervise(proc, sinks, request.timeout, layout.marks)
 
 
 def _published(redactor: redact.Redactor, text: str) -> str:
@@ -768,10 +788,18 @@ def _run(layout: Layout, kind: str, request: Request, redactor: redact.Redactor)
     refusal = _preflight(prefix, layout)
     if refusal is not None:
         return _refuse_policy(layout, refusal)
-    record = {"run_id": layout.run_id, "task_id": layout.task_id, "workdir": layout.label, "sandbox": kind,
-              "started": _stamp()}
+    record = _record_head(layout, kind)
     outcome = _execute(layout, prefix, request)
     record.update(ended=_stamp(), **_request_fields(request, redactor), **_outcome_fields(outcome, redactor))
+    return _publish(layout, record, outcome)
+
+
+def _record_head(layout: Layout, kind: str) -> dict:
+    return {"run_id": layout.run_id, "task_id": layout.task_id, "workdir": layout.label, "sandbox": kind,
+            "started": _stamp()}
+
+
+def _publish(layout: Layout, record: dict, outcome: Outcome) -> tuple[int, dict]:
     state.write_valid(Path(layout.run) / "run.json", record, "observation-run")
     return int(outcome.cleanup["status"] == "failed"), dict(record, run_dir=layout.run)
 

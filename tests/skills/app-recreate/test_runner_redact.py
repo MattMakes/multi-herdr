@@ -291,10 +291,8 @@ class PlanTests(RecreateCase):
         self.assertEqual(list((self.c / "runs").iterdir()), [])
 
     def test_bwrap_argv_binds_an_allowlist_and_no_host_root(self) -> None:
-        layout = runner.Layout("r-0123456789abcdef", "t", "cwd", str(self.base), str(self.c / "quarantine"),
-                               str(self.c / "runs" / "r"), str(self.c / "runs" / "r" / "cwd"),
-                               str(self.c / "runs" / "r" / "cwd"), str(self.c / "runs" / "r" / "tmp"),
-                               ("a", "b"))
+        layout = runner.Layout("t", "cwd", str(self.base), str(self.c / "quarantine"),
+                               str(self.c / "runs" / "r-0123456789abcdef"), None)
         argv = runner.bwrap_argv(layout, [sys.executable])
         pairs = list(zip(argv, argv[1:]))
         self.assertNotIn(("/", "/"), pairs)

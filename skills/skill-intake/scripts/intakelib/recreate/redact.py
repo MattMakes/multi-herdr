@@ -96,28 +96,39 @@ class Pass:
 class View:
     def __init__(self, data: bytes) -> None:
         self.data = data
+        self.size = 0
         self.out_at = array("q")
-        self.out_len = array("q")
+        self.out_end = array("q")
         self.src_at = array("q")
-        self.src_len = array("q")
+        self.src_end = array("q")
 
-    def add(self, out: int, piece: int, src: int, length: int) -> None:
-        self.out_at.append(out)
-        self.out_len.append(piece)
+    def add(self, plain: int, piece: int, src: int, src_end: int) -> None:
+        self.size += plain
+        self.out_at.append(self.size)
+        self.size += piece
+        self.out_end.append(self.size)
         self.src_at.append(src)
-        self.src_len.append(length)
+        self.src_end.append(src_end)
 
-    def _source(self, i: int, inside_end: bool) -> int:
-        k = bisect.bisect_right(self.out_at, i) - 1
-        if k < 0:
-            return i + int(inside_end)
-        after = self.src_at[k] + self.src_len[k]
-        if i < self.out_at[k] + self.out_len[k]:
-            return after if inside_end else self.src_at[k]
-        return after + i - self.out_at[k] - self.out_len[k] + int(inside_end)
+    def _escape(self, i: int) -> int:
+        return bisect.bisect_right(self.out_at, i) - 1
+
+    def _plain(self, k: int, i: int) -> int:
+        return i if k < 0 else self.src_end[k] + i - self.out_end[k]
+
+    def _inside(self, k: int, i: int) -> bool:
+        return k >= 0 and i < self.out_end[k]
+
+    def first(self, i: int) -> int:
+        k = self._escape(i)
+        return self.src_at[k] if self._inside(k, i) else self._plain(k, i)
+
+    def last(self, i: int) -> int:
+        k = self._escape(i)
+        return self.src_end[k] if self._inside(k, i) else self._plain(k, i) + 1
 
     def span(self, start: int, end: int, kind: str) -> tuple[int, int, str]:
-        return self._source(start, False), self._source(end - 1, True), kind
+        return self.first(start), self.last(end - 1), kind
 
 
 def _percent_byte(escape: bytes) -> bytes:
@@ -128,20 +139,29 @@ def _json_char(escape: bytes) -> bytes:
     return json.loads(b'"' + escape + b'"').encode("utf-8", "surrogatepass")
 
 
-def _decoded(data: bytes, pattern: re.Pattern, decode, budget: Budget) -> View | None:
-    pieces, view, at, out = [], View(b""), 0, 0
-    for m in pattern.finditer(data):
+def _counted(items, budget: Budget):
+    for item in items:
         budget.step()
-        piece = decode(m.group())
-        pieces += [data[at:m.start()], piece]
-        out += m.start() - at
-        view.add(out, len(piece), m.start(), m.end() - m.start())
-        out += len(piece)
-        at = m.end()
-    if not pieces:
-        return None
+        yield item
+
+
+def _escape(m: re.Match, decode) -> tuple[int, int, bytes]:
+    return m.start(), m.end(), decode(m.group())
+
+
+def _rebuilt(data: bytes, escapes: list[tuple[int, int, bytes]]) -> View:
+    view, pieces, at = View(b""), [], 0
+    for start, end, piece in escapes:
+        view.add(start - at, len(piece), start, end)
+        pieces += [data[at:start], piece]
+        at = end
     view.data = b"".join(pieces) + data[at:]
     return view
+
+
+def _decoded(data: bytes, pattern: re.Pattern, decode, budget: Budget) -> View | None:
+    escapes = [_escape(m, decode) for m in _counted(pattern.finditer(data), budget)]
+    return _rebuilt(data, escapes) if escapes else None
 
 
 def _views(data: bytes, budget: Budget) -> list[View]:
@@ -187,14 +207,28 @@ def _encodable(value: str) -> bool:
     return True
 
 
-def check_secrets(values: list[str]) -> None:
-    short = [v for v in values if len(v) < MIN_SECRET]
-    if short:
-        raise RedactError(f"{len(short)} declared secret(s) are shorter than {MIN_SECRET} characters")
+def _too_short(values: list[str]) -> str | None:
+    short = sum(len(v) < MIN_SECRET for v in values)
+    return f"{short} declared secret(s) are shorter than {MIN_SECRET} characters" if short else None
+
+
+def _too_many(values: list[str]) -> str | None:
     if len(set(values)) > MAX_SECRETS:
-        raise RedactError(f"more than {MAX_SECRETS} declared secrets; split the run or the artifact")
-    if not all(_encodable(v) for v in values):
-        raise RedactError("a declared secret is not valid Unicode text")
+        return f"more than {MAX_SECRETS} declared secrets; split the run or the artifact"
+    return None
+
+
+def _not_text(values: list[str]) -> str | None:
+    return None if all(_encodable(v) for v in values) else "a declared secret is not valid Unicode text"
+
+
+SECRET_RULES = (_too_short, _too_many, _not_text)
+
+
+def check_secrets(values: list[str]) -> None:
+    problem = next((text for text in (rule(values) for rule in SECRET_RULES) if text), None)
+    if problem:
+        raise RedactError(problem)
 
 
 def _parse_secrets(text: str) -> list:
@@ -252,27 +286,31 @@ def _splice(data: bytes, spans: list[tuple[int, int, str]]) -> bytes:
     return b"".join(pieces) + data[ends[-1]:]
 
 
+def _add_secret(spans: list[tuple[int, int, str]], at: int, end: int) -> None:
+    if spans and at <= spans[-1][1]:
+        spans[-1] = (spans[-1][0], end, "secret")
+    else:
+        spans.append((at, end, "secret"))
+
+
 def _occurrences(data: bytes, form: bytes, budget: Budget) -> list[tuple[int, int, str]]:
     spans: list[tuple[int, int, str]] = []
     at = data.find(form)
     while at >= 0:
         budget.step()
-        if spans and at <= spans[-1][1]:
-            spans[-1] = (spans[-1][0], at + len(form), "secret")
-        else:
-            spans.append((at, at + len(form), "secret"))
+        _add_secret(spans, at, at + len(form))
         at = data.find(form, at + 1)
     return spans
 
 
+def _group_span(m: re.Match, kind: str) -> tuple[int, int, str]:
+    group = 1 if m.re.groups else 0
+    return m.start(group), m.end(group), kind
+
+
 def _matches(data: bytes, kind: str, pattern: re.Pattern, budget: Budget) -> list[tuple[int, int, str]]:
-    group = 1 if pattern.groups else 0
-    spans = []
-    for m in pattern.finditer(data):
-        budget.step()
-        if m.end(group) > m.start(group):
-            spans.append((m.start(group), m.end(group), kind))
-    return spans
+    spans = [_group_span(m, kind) for m in _counted(pattern.finditer(data), budget)]
+    return [span for span in spans if span[1] > span[0]]
 
 
 def _patterns(data: bytes, budget: Budget) -> list[tuple[int, int, str]]:
