@@ -1,0 +1,236 @@
+schema_version: 1
+skill: creative-council
+source_digest: "sha256:6adcc2e4fc1845fa5d32cb8eb4c8ff26a236f93592b34f5692eac5d75a277bf9"
+kind: workflow
+intent: >-
+  Run 1 seat of the creative council on an open problem with no settled
+  direction. A diverge seat (letter A, B or C) frames the problem, spreads at
+  least 5 directions, chooses 1, develops it, attacks it and writes
+  ai_docs/designs/<slug>/design-<letter>.md without seeing any other seat. A
+  combine seat reads 2 or 3 anonymous designs, maps them, finds agreement,
+  judges unique ideas, resolves conflicts and writes
+  ai_docs/designs/<slug>/combined.md with source letters and operator choices.
+triggers:
+  - phrase: "you are a seat of the creative council"
+    when: "the plan file names the job diverge or combine for fable-creative, astra-creative or opus-creative"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "write your own independent design for an open or out-of-the-box problem"
+    when: "the plan file gives a letter A, B or C and the brief has no settled direction"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "combine the council's designs into 1"
+    when: "the plan file gives 2 or 3 labelled designs and the job is combine"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "brief has a gap that changes the answer"
+    when: "a seat finds a missing fact in the brief that would change its design"
+    depth: 1
+    source: {file: SKILL.md, section: Rules for every seat}
+  - phrase: "find which model wrote which design"
+    when: "a combine seat is tempted to identify the author of a design"
+    depth: 1
+    source: {file: SKILL.md, section: Combine}
+  - phrase: "agreement between designs may be the obvious answer"
+    when: "2 or 3 designs reached the same idea and the combiner must say if it is strong evidence or the default answer"
+    depth: 1
+    source: {file: SKILL.md, section: Combine}
+  - phrase: "designs contradict and no argument decides it"
+    when: "the combiner cannot resolve a conflict with an argument or a test"
+    depth: 1
+    source: {file: SKILL.md, section: Combine}
+skill_links:
+  - type: similar_to
+    target: brainstorm
+    reason: "both generate and choose between design directions; creative-council uses 3 isolated seats and a combiner."
+  - type: similar_to
+    target: decision-options
+    reason: "both end in options with a recommendation; creative-council ends in operator choices after a combine."
+  - type: composes_with
+    target: architecture-review
+    when: ["the combined design is an architecture that needs review"]
+    reason: "architecture-review judges the shape that the combined design proposes."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Learn which job the plan file gives and keep the council independent."
+    entry_conditions: ["the plan file names diverge with a letter or combine"]
+    exit_conditions: ["the job, the output path and the rules for every seat are known"]
+    steps:
+      - id: read-job
+        when: "the seat starts"
+        do: "Read the plan file and name the job (diverge with letter A, B or C, or combine), the slug and the single output file."
+        check: "the job and the output path are stated in the notes"
+        source: {file: SKILL.md, section: Creative Council}
+      - id: keep-independence
+        when: "the job is diverge"
+        do: "Do not open any design-*.md that is not yours, do not look for other seats in horch sessions, and do not name your model, seat or vendor in any file."
+        check: "no other design file was opened and the output file holds no model, seat or vendor name"
+        needs: [read-job]
+        source: {file: SKILL.md, section: Rules for every seat}
+      - id: ask-once
+        when: "the brief has a gap that changes the answer"
+        do: "Send horch tell orchestrator with QUESTION: once, then continue on a stated assumption; never ask the human."
+        check: "1 QUESTION: line was sent and the assumption is written in the design"
+        needs: [read-job]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Rules for every seat}
+  - id: frame-and-research
+    type: ACQUIRE
+    goal: "Restate the problem and learn only the facts it needs."
+    entry_conditions: ["the job is diverge"]
+    exit_conditions: ["the problem paragraph and the hard and assumed constraints are written"]
+    steps:
+      - id: frame
+        when: "the job is diverge"
+        do: "Restate the problem in 1 paragraph and list each constraint marked hard or assumed."
+        check: "1 problem paragraph exists and every constraint is marked hard or assumed"
+        needs: [read-job]
+        source: {file: SKILL.md, section: Diverge}
+      - id: research
+        when: "a fact in the brief is unclear"
+        do: "Read the files the brief names and check each fact instead of guessing it; do not survey everything."
+        check: "each fact the design relies on was read from a file or tool output"
+        needs: [frame]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Diverge}
+  - id: diverge-reasoning
+    type: REASON
+    goal: "Spread directions that differ in kind and choose 1 bold direction."
+    entry_conditions: ["the constraints are marked"]
+    exit_conditions: ["1 direction or blend is chosen with a reason"]
+    steps:
+      - id: spread
+        when: "the problem is framed"
+        do: "Write at least 5 directions that differ in kind, including 1 that breaks an assumed constraint, 1 borrowed from another field, 1 inversion and the simplest thing that could work; do not judge while listing."
+        check: "the list holds at least 5 directions and the 4 required kinds are present"
+        needs: [frame]
+        source: {file: SKILL.md, section: Diverge}
+      - id: choose
+        when: "the directions are listed"
+        do: "Choose 1 direction or a blend that you believe in, not the safe one, and say why it beats the others for this brief."
+        check: "1 chosen direction and 1 reason against the others are written"
+        needs: [spread]
+        source: {file: SKILL.md, section: Diverge}
+  - id: diverge-write
+    type: ACT
+    goal: "Develop the chosen direction and attack it."
+    entry_conditions: ["1 direction is chosen"]
+    exit_conditions: ["the design is buildable or testable and has a kill test"]
+    steps:
+      - id: develop
+        when: "a direction is chosen"
+        do: "Develop it until someone could build or test it: what it is, how it works, the parts, 1 worked example and the first 3 steps."
+        check: "the design holds a worked example and 3 first steps"
+        needs: [choose]
+        source: {file: SKILL.md, section: Diverge}
+      - id: attack
+        when: "the design is developed"
+        do: "Name the cheapest test that would kill it and the result that kills it, list the risks, and give a confidence of low, medium or high with 1 reason."
+        check: "the kill test, the kill result, the risks and the confidence are written"
+        needs: [develop]
+        source: {file: SKILL.md, section: Diverge}
+      - id: write-design
+        when: "the design is attacked"
+        do: "Write ai_docs/designs/<slug>/design-<letter>.md with the 9 sections of the template, under 300 lines; use .worktrees/_scratch/<slug>-<letter>/ for any experiment."
+        check: "the file exists, has all 9 headings and is under 300 lines"
+        needs: [attack]
+        source: {file: SKILL.md, section: The design file}
+  - id: combine-read
+    type: ACQUIRE
+    goal: "Read every design in full before judging."
+    entry_conditions: ["the job is combine and 2 or 3 designs are labelled A, B and C"]
+    exit_conditions: ["every design is read in full"]
+    steps:
+      - id: read-all-designs
+        when: "the job is combine"
+        do: "Read every design in full before judging any; do not try to find out which model wrote which."
+        check: "every labelled design was opened and read to the end"
+        needs: [read-job]
+        source: {file: SKILL.md, section: Combine}
+  - id: combine-reasoning
+    type: REASON
+    goal: "Map the designs, find agreement, judge unique ideas and resolve conflicts."
+    entry_conditions: ["every design is read"]
+    exit_conditions: ["each idea is classified and each conflict is resolved or named an operator choice"]
+    steps:
+      - id: map
+        when: "every design is read"
+        do: "Make a table with the core idea, strongest part, weakest part and what is new for each design."
+        check: "the table has 1 row for every design"
+        needs: [read-all-designs]
+        source: {file: SKILL.md, section: Combine}
+      - id: agreement
+        when: "the map exists"
+        do: "List first the ideas that 2 or 3 designs reached alone, and say whether each is strong evidence or the obvious answer."
+        check: "each agreed idea is marked strong evidence or obvious answer"
+        needs: [map]
+        source: {file: SKILL.md, section: Combine}
+      - id: unique-ideas
+        when: "an idea appears in only 1 design"
+        do: "Decide keep, adapt or drop for each, with a reason; do not average a bold idea into a safe one; keep it as an operator choice if you cannot decide."
+        check: "each unique idea has a decision and a reason"
+        needs: [map]
+        source: {file: SKILL.md, section: Combine}
+      - id: conflicts
+        when: "2 designs contradict"
+        do: "Resolve the conflict with an argument or with a test that would decide it, or name it as an operator choice."
+        check: "each conflict has a resolution, a deciding test or an operator choice"
+        needs: [map]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Combine}
+  - id: combine-write
+    type: ACT
+    goal: "Build 1 combined design from the strongest parts."
+    entry_conditions: ["agreement, unique ideas and conflicts are decided"]
+    exit_conditions: ["combined.md exists with source letters on every part"]
+    steps:
+      - id: build-combined
+        when: "the decisions are made"
+        do: "Build 1 combined design from the strongest parts; mark each part [A], [B+C] or [new]; make the parts fit together."
+        check: "every part has a source label and the parts form 1 design, not a list"
+        needs: [agreement, unique-ideas, conflicts]
+        source: {file: SKILL.md, section: Combine}
+      - id: write-combined
+        when: "the combined design is built"
+        do: "Write ai_docs/designs/<slug>/combined.md with the 9 sections of the template, with the answer in 5 lines."
+        check: "the file exists and has all 9 headings"
+        needs: [build-combined]
+        source: {file: SKILL.md, section: The combined file}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the result to the orchestrator."
+    entry_conditions: ["the output file is written"]
+    exit_conditions: ["horch done carries the path and the summary lines"]
+    steps:
+      - id: done-diverge
+        when: "the job is diverge and the design file is written"
+        do: "Run horch done with the path and 3 lines: the direction you chose, the boldest idea and the kill test."
+        check: "the horch done message holds the path and 3 lines"
+        needs: [write-design]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Diverge}
+      - id: done-combine
+        when: "the job is combine and combined.md is written"
+        do: "Run horch done with the path, the answer in 3 lines and the operator choices."
+        check: "the horch done message holds the path, 3 answer lines and the operator choices"
+        needs: [write-combined]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Combine}
+findings:
+  - code: missing_verify
+    severity: low
+    detail: "No step checks the finished file against its template or the 300-line limit before horch done; only the prose asks for the limit."
+    target: write-design
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not say that the same skill also covers the combine job and the combined.md format."
+    target: build-combined
+  - code: other
+    severity: low
+    detail: "The body gives no rule for a combine seat that receives only 1 design, or for a diverge seat whose plan file has no letter."
