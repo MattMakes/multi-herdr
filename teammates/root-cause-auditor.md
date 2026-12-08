@@ -21,6 +21,16 @@ permission_mode: auto
 inherit_plugins: false
 # debug and tdd are for fix mode: find the cause, pin the wanted behaviour.
 skills: [patch-around-audit, debug, tdd]
+skill_links:
+  patch-around-audit: {class: gating, when: [always]}
+  debug: {class: informational, when: [{ticket_keyword: fix}, {event: a fix fails or the cause is unknown}]}
+  tdd: {class: informational, when: [{ticket_keyword: fix}, {event: pin the wanted behaviour before a fix}]}
+  check: {class: gating, when: [{phase: validation}, {event: before DONE}]}
+  code-analysis: {class: informational, when: [{ticket_keyword: analysis}, {event: a finding needs code tracing}]}
+  code-review: {class: gating, when: [{phase: validation}, {ticket_keyword: review}]}
+  document: {class: gating, when: [{phase: validation}, {event: writing the audit report}]}
+  handoff: {class: informational, when: [{phase: validation}, {event: context handoff}]}
+  security-review: {class: informational, when: [{phase: validation}, {ticket_keyword: security}]}
 mcp_servers: {}
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
 disallowed_tools: [Agent]
