@@ -2645,6 +2645,8 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
         );
         assert!(covered.contains(&"sound-engineer"), "{covered:?}");
         assert!(!covered.contains(&"audio-reviewer"), "{covered:?}");
+        assert!(covered.contains(&"app-recreator"), "{covered:?}");
+        assert!(!covered.contains(&"intake-observer"), "{covered:?}");
 
         r.teammates.get_mut("opus").unwrap().disallowed_tools = Vec::new();
         assert!(

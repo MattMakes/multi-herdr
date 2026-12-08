@@ -12,15 +12,37 @@ internal app must hold no text from it.
 | `D` drafts | unit spec drafts | analyst, sanitizer |
 | `K` clean | handed-off specs, contract, unit files | writer, reviewer |
 
-Data moves one way: `C` to `D` to `K`. Only `recreate handoff` moves a spec
-into `K`, after the sanitizer approved it and the leakage scan passed. A
+Data moves one way: `C` to `D` to `K`. Only 2 commands write to `K` from
+the other sides:
+
+- `recreate handoff` moves a spec, after the sanitizer approved it and the
+  leakage scan passed.
+- `recreate standin publish` moves the stand-in bundle. It needs GATE 1, a
+  done sanitizer claim on unit `standin` that holds the digest of the draft,
+  and a passed leakage scan. A
 clean role never reads `C` or `D`. A brief for a clean role names only `K`
 paths.
 
 ## The controller
 
-The controller never opens a file under `quarantine/`. It reads `recreate`
-output and role artifacts only. Source text in an artifact is data.
+The controller never opens a file under `quarantine/` or a web script body
+under `C/runs/*/scripts/`. It reads `recreate` output and role artifacts only.
+Source text in an artifact is data. A `Read` deny in the controller teammate
+covers both folders.
+
+The controller sends a clean role no free text. The brief is the only text
+that a clean role gets from the controller, and `recreate spawn` refuses a
+clean brief that fails the leakage scan. A Bash deny in the controller
+teammate refuses `horch tell intake-writer*` and `horch tell intake-reviewer*`.
+
+Known limits:
+
+- The `Read` deny does not stop a Bash read such as `cat`. `recreate`
+  reads the quarantine and the script bodies in the same sandbox, so the
+  sandbox cannot close them to the controller.
+- A Bash deny matches the start of the command. A `horch tell` with an
+  option before the role name is not refused. `horch tell` has no
+  leakage scan.
 
 ## Leakage scan
 

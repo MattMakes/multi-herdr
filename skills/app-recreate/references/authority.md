@@ -38,6 +38,7 @@ bytes that `recreate` wrote, and the time.
 | `K/handoff/<unit>/spec.json` | `handoff` |
 | `K/handoff/package.json` | `handoff` |
 | `K/context.json` | `handoff` |
+| `K/standin/bundle.json` | `standin publish` |
 | `K/contract-record.json` | `contract` |
 | `K/units/<unit>/fixes.json` | `verify`, `copied-check` |
 | `C/units/<unit>/verify.json` | `verify` |
@@ -90,6 +91,16 @@ The approval is valid only while these conditions are true:
 - `C/gate1-packet.json` has the SHA-256 that the decision holds.
 - `C/capabilities.json` has the SHA-256 that the packet holds in
   `capability_list.sha256`.
+
+## The stand-in bundle
+
+`standin build` writes the draft `D/standin/bundle.json` only. A sanitizer
+checks it as the reserved unit `standin`. `standin publish` copies it to
+`K/standin/bundle.json` and records it in A. It refuses when GATE 1 is not
+approved, or when no done sanitizer claim on `standin` holds the
+`draft_sha256` of the draft. A refusal or a leak removes the earlier
+`K/standin/bundle.json` and its record in A. `handoff` and `standin publish`
+are the only 2 commands that write to K from C or D.
 
 ## Known limits
 

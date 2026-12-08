@@ -15,7 +15,8 @@ Requires python3 3.11 or later.
 Terms: the **outside app** is the third-party app. The **internal app** is the
 rebuild that the **operator** owns. A **capability** is 1 thing an app does
 for its user. The **capability list** names them all. A **unit** is 1
-capability that the operator chose to build. An **observer** plans runs of the
+capability that the operator chose to build. The unit ids `scaffold` and
+`standin` are reserved. An **observer** plans runs of the
 outside app. A **scenario** is a repeatable test of 1 capability. A
 **stand-in backend** is a local server made from recorded traffic. A
 **capability comparison** is the difference between 2 capability lists.
@@ -88,7 +89,7 @@ so do not use plain mode for a run with role workers.
 | `redact` | remove secrets from an artifact on `C` | 0, 2 |
 | `browser` | `probe`, `session-check`, `stop` | 0, 1 browser failure, 2 |
 | `web` | `capture`, `scenario`, `har`, `bundle`, `sourcemap` | 0, 1 failure, 2 |
-| `standin` | `build`, `serve`, `replay`, `test` a stand-in backend | 0, 1 leak or failed scenario, 2; `test` gives the exit code of its command |
+| `standin` | `build`, `publish`, `serve`, `replay`, `test` a stand-in backend | 0, 1 leak or failed scenario, 2 refused or caller mistake; `test` gives the exit code of its command |
 
 Flags and artifacts are in [process](references/process.md).
 
@@ -117,9 +118,10 @@ Flags and artifacts are in [process](references/process.md).
    analyst, sanitizer, `handoff`; then 1 writer for the shared contract and
    `contract`; then writer and reviewer.
 6. **GATE 2:** after a reviewer passes, `next` lists
-   `verify --task C --unit U` for the operator. A `needs-fix` unit gets
-   `spawn writer --unit U --fix`, then a fresh reviewer, then `verify` again,
-   at most 3 times. A unit that still fails is `failed`. Its dependents are
+   `verify --task C --unit U` for the operator. A `needs-fix` unit gets the
+   writer command that `next` lists: `spawn writer --unit U --fix` when
+   `K/units/U/fixes.json` lists a fix, else `spawn writer --unit U`. Then a
+   fresh reviewer, then `verify` again, at most 3 times. A unit that still fails is `failed`. Its dependents are
    `blocked`. The other units continue.
 7. When each unit is `passed`, `failed` or `blocked`, `next` lists
    `recreate report --task C`.
@@ -141,7 +143,8 @@ Exit 12 or a domain incident: run `recreate status --task C`. It shows what
 stopped. Do not edit a role's files to make a result pass. Report an incident
 to the operator.
 
-Before `handoff`, you can run `recreate scan --task C <draft>`.
+Before the sanitizer of a draft starts, `next` lists
+`recreate scan --task C <draft>`, a mechanical leakage scan of that draft.
 
 ## Observation
 
@@ -150,10 +153,12 @@ You do not run the outside app. An observer
 then lists the `observe-run` command for the operator. Send it in the full
 `python3 -I .../recreate.py` form, then end your turn.
 
-For a web app, see [web observation](references/web-observation.md). Build the
-stand-in backend before the writers start when a unit has an `http` test
-seam. The brief of a writer or a reviewer of that unit names
-`K/standin/bundle.json` and the `recreate standin test` command.
+For a web app, see [web observation](references/web-observation.md). When a
+unit has an `http` test seam, make the stand-in backend before the writers
+start. `recreate standin build` writes a draft to `D`. A sanitizer checks
+it as the reserved unit `standin`. Then `recreate standin publish` copies it
+to `K/standin/bundle.json`. The brief of a writer or a reviewer of that unit
+names `K/standin/bundle.json` and the `recreate standin test` command.
 
 ## Acquire caps and file roles
 

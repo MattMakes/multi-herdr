@@ -81,5 +81,8 @@ sandbox:
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
 ---
-Follow `roles/auditor.md` of the `skill-intake` skill. Your task text names
-your brief file. Read it and do only what it says.
+Your task text names your brief file. Read it first, and do only what it
+says. The brief selects your role file. A brief with a `Role file:` line is
+an app recreation: follow that file, `roles/auditor.md` of the
+`app-recreate` skill. A brief with no `Role file:` line is a skill harvest:
+follow `roles/auditor.md` of the `skill-intake` skill.

@@ -7,6 +7,7 @@ use horch_core::harness::{HarnessKind, LaunchEnv, Session};
 use horch_core::prompts;
 use horch_core::roster::{HorchAccess, Roster, Teammate};
 use horch_core::runtime::{MapEnv, RuntimeContext};
+use horch_core::skills::BUNDLED_SKILL_FILES;
 use serde_json::{json, Value};
 
 const SKILL_BASE: &str = "~/.local/state/skill-intake";
@@ -18,6 +19,12 @@ const RECREATOR: &str = "app-recreator";
 const OBSERVER: &str = "intake-observer";
 const CONTROLLERS: [(&str, &str); 2] = [(IMPORTER, SKILL_BASE), (RECREATOR, APP_BASE)];
 const GATE_ROOTS: [&str; 2] = ["authority", "operator"];
+const SCRIPTS_READ_DENY: &str =
+    "Read(~/.local/state/app-recreate/contaminated/*/runs/*/scripts/**)";
+const CLEAN_TELL_DENIES: [&str; 2] = [
+    "Bash(horch tell intake-writer*)",
+    "Bash(horch tell intake-reviewer*)",
+];
 const CREDENTIALS: [&str; 4] =["~/.ssh", "~/.aws", "~/.config", "~/Library/Keychains"];
 const COMMON_DENIES: [&str; 4] = ["Agent", "WebFetch", "WebSearch", "NotebookEdit"];
 const CLONE_HOSTS: [&str; 3] = [
@@ -287,23 +294,34 @@ fn t26_the_role_teammates_match_the_spec_table() {
 }
 
 #[test]
-fn every_shared_role_keeps_its_side_isolated_under_both_bases() {
+fn every_shared_role_launches_with_its_side_isolated_under_both_bases() {
+    let home = tempfile::tempdir().unwrap();
+    let env = launch_env(home.path());
+    let expand = |p: &str| {
+        home.path()
+            .join(p.trim_start_matches("~/"))
+            .to_string_lossy()
+            .into_owned()
+    };
     let r = Roster::builtin().unwrap();
-    let all_sides = ["contaminated", "drafts", "clean"];
     for role in &ROLES {
         let t = r.require(role.name).unwrap();
-        let fs = &sandbox(t)["filesystem"];
-        let open: Vec<String> = strings(&fs["allowRead"])
-            .into_iter()
-            .chain(strings(&fs["allowWrite"]))
-            .collect();
+        let settings = launched_settings(&env, t);
+        let fs = &settings["sandbox"]["filesystem"];
+        let reads = strings(&fs["allowRead"]);
+        let writes = strings(&fs["allowWrite"]);
         let closed = strings(&fs["denyRead"]);
+        let dirs = strings(&settings["permissions"]["additionalDirectories"]);
         for base in BASES {
-            for side in all_sides {
+            for side in ["contaminated", "drafts", "clean"] {
                 let path = format!("{base}/{side}");
-                let reads = role.allow_read.contains(&side);
-                assert_eq!(open.contains(&path), reads, "{}: {path}", role.name);
-                assert_eq!(closed.contains(&path), !reads, "{}: {path}", role.name);
+                let who = format!("{}: launched {path}", role.name);
+                let read = role.allow_read.contains(&side);
+                let write = role.allow_write.contains(&side);
+                assert_eq!(opens(&reads, &path), read, "{who} allowRead");
+                assert_eq!(opens(&writes, &path), write, "{who} allowWrite");
+                assert_eq!(closed.contains(&path), !read, "{who} denyRead");
+                assert_eq!(opens(&dirs, &expand(&path)), read, "{who} directories");
             }
         }
     }
@@ -475,13 +493,71 @@ fn the_app_recreator_is_the_offered_controller_of_the_app_base() {
     let t = r.require(RECREATOR).unwrap();
     let mut want: Vec<String> = COMMON_DENIES.iter().map(|s| s.to_string()).collect();
     want.push(quarantine_read_deny(APP_BASE));
+    want.push(SCRIPTS_READ_DENY.to_string());
     want.push(format!("Edit({APP_BASE}/operator/**)"));
+    want.extend(CLEAN_TELL_DENIES.iter().map(|s| s.to_string()));
     assert_eq!(t.disallowed_tools, want);
     assert!(t.persona.contains("observe-run"), "the operator runs it");
     assert!(
         t.persona.contains("recreate export"),
         "the operator runs it"
     );
+}
+
+#[test]
+fn the_app_recreator_sends_a_clean_role_only_its_brief() {
+    let home = tempfile::tempdir().unwrap();
+    let env = launch_env(home.path());
+    let r = Roster::builtin().unwrap();
+    let t = r.require(RECREATOR).unwrap();
+    let args = launch_args(&env, t);
+    let i = args
+        .iter()
+        .position(|a| a == "--disallowedTools")
+        .expect("--disallowedTools");
+    for rule in CLEAN_TELL_DENIES.iter().chain([&SCRIPTS_READ_DENY]) {
+        assert!(args[i + 1].contains(rule), "{rule}: {}", args[i + 1]);
+    }
+    let persona = words(&t.persona);
+    for rule in [
+        "Never open a file under `quarantine/` or a script body under `runs/*/scripts/` with Read, Grep, cat or any other command.",
+        "Never send a clean role (`intake-writer`, `intake-reviewer`) free text. Its brief, which passed the leakage scan, is the only text that it gets from you.",
+    ] {
+        assert!(persona.contains(rule), "{rule}");
+    }
+}
+
+fn words(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn shared_role_persona(role: &str) -> String {
+    words(&format!(
+        "Your task text names your brief file. Read it first, and do only what it \
+         says. The brief selects your role file. A brief with a `Role file:` line \
+         is an app recreation: follow that file, `roles/{role}.md` of the \
+         `app-recreate` skill. A brief with no `Role file:` line is a skill \
+         harvest: follow `roles/{role}.md` of the `skill-intake` skill."
+    ))
+}
+
+#[test]
+fn each_shared_role_follows_the_role_file_that_its_brief_names() {
+    let r = Roster::builtin().unwrap();
+    let bundled: Vec<&str> = BUNDLED_SKILL_FILES.iter().map(|(p, _)| *p).collect();
+    for name in shared_roles() {
+        let role = name.strip_prefix("intake-").unwrap();
+        for skill in BOTH_SKILLS {
+            let file = format!("{skill}/roles/{role}.md");
+            assert!(bundled.contains(&file.as_str()), "{name}: {file}");
+        }
+        let t = r.require(name).unwrap();
+        let want = shared_role_persona(role);
+        assert_eq!(words(&t.persona), want, "{name}");
+        let task = format!("Read and follow /k/units/u/briefs/{role}-1.md exactly.");
+        let p = prompts::worker_prompt(&r, t, "w-1", &task, &SessionMode::Fresh(None)).unwrap();
+        assert!(words(&p).contains(&want), "{name}");
+    }
 }
 
 #[test]

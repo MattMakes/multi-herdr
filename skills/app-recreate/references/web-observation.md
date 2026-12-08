@@ -75,9 +75,15 @@ network.
 
 - `recreate standin build --task C [--capture FILE]... [--scenario FILE]...
   [--secrets-file FILE]` infers an API and its create, read, update and delete
-  state from redacted captures inside `C`. It writes `K/standin/bundle.json`
-  (schema `standin-bundle`). The leakage scan guards that copy. Exit 0, 1 when
-  a leak blocks the copy, 2.
+  state from redacted captures inside `C`. It writes `D/standin/bundle.json`
+  (schema `standin-bundle`) only. Exit 0, 1 when a leak blocks the copy, 2.
+- A sanitizer checks the draft bundle as the reserved unit `standin`.
+- `recreate standin publish --task C [--secrets-file FILE]` copies the draft
+  bundle to `K/standin/bundle.json`. `--secrets-file` has the same meaning as
+  in `build`. It refuses when GATE 1 is not approved, or when no done
+  sanitizer claim on unit `standin` holds the `draft_sha256` of the draft.
+  Exit 0 published, 1 a leak finding, 2 a refusal. A refusal or a leak
+  removes the earlier `K/standin/bundle.json` and its record in `A`.
 - `recreate standin serve --bundle FILE` serves on `127.0.0.1` at a free port
   until stopped. It prints the URL.
 - `recreate standin replay --bundle FILE [--scenario ID]...` replays the

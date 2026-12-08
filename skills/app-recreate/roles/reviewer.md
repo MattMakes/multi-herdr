@@ -14,6 +14,8 @@ report it.
 
 ## Steps
 
+For unit `scaffold`, follow "The scaffold unit" instead.
+
 1. Read `K/context.json`, `K/contract.json`, `K/handoff/<unit>/spec.json` and
    `K/units/<unit>/report.json`.
 2. For each behavior and each scenario, find the code and the test that cover
@@ -49,6 +51,22 @@ an `http` seam takes the server address from `RECREATE_STANDIN_URL`. For such
 a unit, your brief names `K/standin/bundle.json`. Run each test command with
 `recreate standin test --bundle K/standin/bundle.json -- <test command>`, and
 record the test command alone in `verification`.
+
+## The scaffold unit
+
+Brief: `K/units/scaffold/briefs/reviewer-<n>.md`. The scaffold has no spec.
+Read `K/context.json`, `K/contract.json`, `K/out/` and
+`K/units/scaffold/report.json`.
+
+1. Check that `K/out/` holds the project manifest and the entry file that the
+   contract names, and no licence, notice, cache or build output.
+2. Run the scaffold tests from `K/out/`.
+3. Do not change `K/out/`. You write only `K/units/scaffold/review.json` and
+   your status file. Report each defect in the review.
+4. Write `K/units/scaffold/review.json` as above, with `unit` `scaffold`,
+   `spec_id` `spec-scaffold`, `changed_files` `[]` and `verdicts` `[]`.
+   `verdict` is `pass` only when the checks and the tests pass. GATE 2 runs
+   each `argv` from `K/out/`.
 
 ## Finish
 

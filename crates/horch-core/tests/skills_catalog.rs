@@ -1458,3 +1458,64 @@ fn skl_10_plain_id_in_prose_does_not_count() {
     )
     .is_empty());
 }
+
+fn bundled_text(path: &str) -> String {
+    let (_, bytes) = BUNDLED_SKILL_FILES
+        .iter()
+        .find(|(p, _)| *p == path)
+        .unwrap_or_else(|| panic!("{path} is not bundled"));
+    String::from_utf8(bytes.to_vec()).unwrap()
+}
+
+fn section<'a>(text: &'a str, heading: &str) -> &'a str {
+    let start = text
+        .find(&format!("\n{heading}\n"))
+        .unwrap_or_else(|| panic!("no section {heading}"));
+    let body = &text[start + heading.len() + 2..];
+    body.find("\n## ").map_or(body, |end| &body[..end])
+}
+
+#[test]
+fn the_writer_playbook_gives_the_scaffold_job_the_paths_of_its_brief() {
+    let text = bundled_text("app-recreate/roles/writer.md");
+    let job = section(&text, "## Job 3: the scaffold");
+    for needle in [
+        "K/units/scaffold/briefs/writer-<n>.md",
+        "`K/context.json`",
+        "`K/contract.json`",
+        "`K/out/`",
+        "`K/units/scaffold/report.json`",
+        "`spec-scaffold`",
+        "`out/<file>`",
+    ] {
+        assert!(job.contains(needle), "the scaffold job names {needle}");
+    }
+    assert!(!job.contains("K/handoff"), "the scaffold has no spec");
+    let unit_job = section(&text, "## Job 2: 1 unit");
+    assert!(
+        unit_job.contains("For unit `scaffold`, follow \"Job 3: the scaffold\" instead."),
+        "the unit job sends the scaffold writer to its own section"
+    );
+}
+
+#[test]
+fn the_reviewer_playbook_gives_the_scaffold_review_its_own_write_set() {
+    let text = bundled_text("app-recreate/roles/reviewer.md");
+    let job = section(&text, "## The scaffold unit");
+    for needle in [
+        "K/units/scaffold/briefs/reviewer-<n>.md",
+        "`K/out/`",
+        "`K/units/scaffold/report.json`",
+        "`K/units/scaffold/review.json`",
+        "`spec-scaffold`",
+        "Do not change `K/out/`",
+    ] {
+        assert!(job.contains(needle), "the scaffold review names {needle}");
+    }
+    assert!(!job.contains("K/handoff"), "the scaffold has no spec");
+    let steps = section(&text, "## Steps");
+    assert!(
+        steps.contains("For unit `scaffold`, follow \"The scaffold unit\" instead."),
+        "the unit steps send the scaffold reviewer to its own section"
+    );
+}

@@ -2063,6 +2063,29 @@ fn intake_roles_also_serve_app_recreate(was: String) -> String {
     was.replace(SKILL_INTAKE_ONLY, INTAKE_ROLE_SKILLS)
 }
 
+const HARVEST_ONLY_WRITER: &str = "\
+Follow `roles/writer.md` of the `skill-intake` skill. Your task text names
+your brief file. Read it and do only what it says.
+";
+const BRIEF_SELECTS_THE_WRITER: &str = "\
+Your task text names your brief file. Read it first, and do only what it
+says. The brief selects your role file. A brief with a `Role file:` line is
+an app recreation: follow that file, `roles/writer.md` of the `app-recreate`
+skill. A brief with no `Role file:` line is a skill harvest: follow
+`roles/writer.md` of the `skill-intake` skill.
+";
+
+fn the_brief_selects_the_writer_playbook(was: String) -> String {
+    assert_eq!(
+        was.matches(HARVEST_ONLY_WRITER).count(),
+        1,
+        "a recreation writer followed the harvest playbook, because the shared \
+         persona named only skill-intake (review R12-F12); the brief now selects \
+         the role file"
+    );
+    was.replace(HARVEST_ONLY_WRITER, BRIEF_SELECTS_THE_WRITER)
+}
+
 #[test]
 fn the_report_worker_briefing_matches_its_golden() {
     let r = roster();
@@ -2078,7 +2101,9 @@ fn the_report_worker_briefing_matches_its_golden() {
     )
     .unwrap();
     assert_eq!(
-        intake_roles_also_serve_app_recreate(golden("worker-intake-writer-task")),
+        the_brief_selects_the_writer_playbook(intake_roles_also_serve_app_recreate(golden(
+            "worker-intake-writer-task"
+        ))),
         got
     );
 }

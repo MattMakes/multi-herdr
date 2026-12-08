@@ -30,6 +30,7 @@ controller checks these rules:
 
 Brief: `K/units/<unit>/briefs/writer-<n>.md`. Read the context, the spec, the
 contract and the `out/` folders of the units you depend on.
+For unit `scaffold`, follow "Job 3: the scaffold" instead.
 
 1. Write the code and the tests of your unit under `K/units/<unit>/out/`.
    Follow the contract for paths, names and interfaces.
@@ -48,11 +49,25 @@ The export puts `out/<path>` at `<path>` in the internal app. So:
 GATE 2 runs the tests from `K/units/<unit>/out/` in a sandbox with no network
 and a temporary `HOME`. A test writes only under `$TMPDIR`. A test of an
 `http` seam takes the server address from `RECREATE_STANDIN_URL`. For such a
-unit, your brief names `K/standin/bundle.json`. Run each test command with
-`recreate standin test --bundle K/standin/bundle.json -- <test command>`.
+unit, your brief names `K/standin/bundle.json`. `recreate standin publish`
+wrote it after a sanitizer checked it. Do not change it. Run each test
+command with `recreate standin test --bundle K/standin/bundle.json -- <test command>`.
 
 Write your own words and your own structure. A copied-text check compares
 your files with a source that you never saw.
+
+## Job 3: the scaffold
+
+Brief: `K/units/scaffold/briefs/writer-<n>.md`. The scaffold is the shared
+clean base of the internal app. It has no spec. Read `K/context.json` and
+`K/contract.json`.
+
+1. Write the project manifest and the entry file that the contract names
+   under `K/out/`. Each other unit reads `K/out/` and does not change it.
+2. Add a test that the scaffold builds or starts, and run it from `K/out/`.
+3. Write `K/units/scaffold/report.json` as in "Finish", with `unit`
+   `scaffold`, `spec_id` `spec-scaffold`, and each changed file as
+   `out/<file>`.
 
 ## Fix list
 
@@ -68,8 +83,8 @@ never holds the text that your lines resembled. Do not ask for that text.
 
 ## Finish
 
-1. Unit jobs: write `K/units/<unit>/report.json` (schema `unit-report`):
-   `role` `writer`, `unit`, `spec_id`, `status` (`complete`, `partial` or
+1. Unit and scaffold jobs: write `K/units/<unit>/report.json` (schema
+   `unit-report`): `role` `writer`, `unit`, `spec_id`, `status` (`complete`, `partial` or
    `blocked`), `changed_files` (each as `units/<unit>/out/<file>`) and
    `verification` (`[{"argv", "exit_code", "summary"?}]`). `questions` and
    `scenarios` are optional. A writer report has no verdict.

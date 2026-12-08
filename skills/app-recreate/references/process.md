@@ -172,7 +172,8 @@ is staged, it lists `export --dest D` for the operator.
 ### scan
 
 `recreate scan --task C <file>...` runs the leakage scan on files in `D` or
-`K`. Exit 0 clean, 1 a leak, 2.
+`K`. Exit 0 clean, 1 a leak, 2. `next` lists it for each draft before the
+sanitizer of that draft starts.
 
 ### handoff
 
@@ -225,9 +226,10 @@ macOS does not nest sandboxes. In a sandboxed pane, `verify` gives
 
 ### The fix loop
 
-For a `needs-fix` unit: `spawn writer --unit U --fix`, `role-result`,
-`spawn reviewer --unit U`, `role-result`, then `verify` again. `next` lists
-each of these steps.
+For a `needs-fix` unit: the writer command that `next` lists (`spawn writer
+--unit U --fix`, or `spawn writer --unit U` when the fix list is empty),
+`role-result`, `spawn reviewer --unit U`, `role-result`, then `verify` again.
+`next` lists each of these steps.
 
 ### report
 

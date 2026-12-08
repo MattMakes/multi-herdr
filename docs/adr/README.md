@@ -39,6 +39,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0202](0202-application-recreation-is-a-second-bundled-skill.md) Application recreation is a second bundled skill on the intake library
 - [0203](0203-a-failed-gate-2-unit-stops-only-itself-and-its-dependents.md) A failed GATE 2 unit stops only itself and blocks its dependents
 - [0204](0204-the-copied-text-gate-combines-four-measures.md) The copied-text gate combines 4 measures
+- [0205](0205-application-recreation-crosses-the-wall-to-k-with-2-commands.md) Application recreation crosses the wall to K with exactly 2 commands
 
 ## Harness: Claude Code
 

@@ -463,7 +463,10 @@ and starts each clean-room role as a separate fleet worker with
 
 There are 2 state bases: `~/.local/state/skill-intake/` and
 `~/.local/state/app-recreate/`. The 5 shared roles carry both skills, and
-their rules name the same side roots under both bases. Each role's trust
+their rules name the same side roots under both bases. The brief selects
+the playbook: a brief with a `Role file:` line selects the role file of
+`app-recreate`, and a brief without one selects the role file of
+`skill-intake`. Each role's trust
 wall is static frontmatter: `tools:`, `disallowed_tools` path rules, and an
 OS `sandbox:` whose read, write and deny lists name only its own side roots.
 `intake-observer` opens only the contaminated side of the app base. It
@@ -474,6 +477,9 @@ The role sandboxes have no network. Each controller reaches only
 writes only under its own base. Every intake teammate denies `Agent`,
 `WebFetch`, `WebSearch` and `NotebookEdit`, and has no fallback. Each
 controller also denies Read on `contaminated/*/quarantine/**` of its base.
+`app-recreator` also denies Read on `contaminated/*/runs/*/scripts/**`, the
+web script bodies, and the Bash commands `horch tell intake-writer*` and
+`horch tell intake-reviewer*`: a clean role gets only its brief.
 
 macOS Seatbelt does not nest, and horch refuses `sandbox.excludedCommands`
 ([ADR 0022](../docs/adr/0022-sandboxed-claude-panes-force-sandbox-keys-horch-sets.md)).

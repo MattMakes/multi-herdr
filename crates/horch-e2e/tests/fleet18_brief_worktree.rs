@@ -587,6 +587,9 @@ fn g58_claude_workers_share_read_only_preapprovals() {
     assert_eq!(names.len(), 101);
     assert!(names.contains(&"sound-engineer"), "{names:?}");
     assert!(!names.contains(&"audio-reviewer"), "{names:?}");
+    for new in ["app-recreator", "intake-observer"] {
+        assert!(names.contains(&new), "{new}: {names:?}");
+    }
     for pattern in expected {
         assert!(
             matches!(pattern.as_str(), "Read" | "Grep" | "Glob") || pattern.starts_with("Bash(")
