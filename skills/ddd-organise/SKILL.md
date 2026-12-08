@@ -77,7 +77,7 @@ Every inference a team lead or architect might overturn → `assumptions[]` with
 
 ### 5. Write
 
-1. `organise.json` first — it is the chain. Envelope: `schema_version: 1`, `step: "organise"`, `produced_by: "ddd-organise"`, `mode`, `depth`, `inputs` = the files you actually read, `assumptions`, `open_questions`, optional `notes_for_downstream` (contract §3: never re-emit; sharpen/overrule citing the id); then `teams`, `interactions`, `deployables`, `topology_style`, `deployable_count`, `scale_check` (Output rules); copy shapes from the mealkit fixture. Then `node ${CLAUDE_PLUGIN_ROOT}/shared/bin/ddd.mjs stamp <ddd-dir>/06-organise/organise.json` sets `produced_at`.
+1. `organise.json` first — it is the chain. Envelope: `schema_version: 1`, `step: "organise"`, `produced_by: "ddd-organise"`, `mode`, `depth`, `inputs` = the files you actually read, `assumptions`, `open_questions`, optional `notes_for_downstream` (contract §3: never re-emit; sharpen/overrule citing the id); then `teams`, `interactions`, `deployables`, `topology_style`, `deployable_count`, `scale_check` (Output rules); copy shapes from the mealkit fixture. Then `ddd stamp <ddd-dir>/06-organise/organise.json` sets `produced_at`.
 2. `ddd organise mermaid <ddd-dir>` → paste into `team-topology.md`, built from `references/team-topology-template.md` with the sections for the depth (Method §D). Markdown says the same as the JSON; the diagram is generated so it cannot drift.
 3. `ddd/glossary.md`: this step rarely coins terms; if a team or deployable name introduces one, add it and mark it as an assumption.
 

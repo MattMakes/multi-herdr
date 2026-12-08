@@ -115,8 +115,18 @@ Route each finished analysis:
 
 `ddd plan` emits, per step, 1 `context` task per bounded context in `03-decompose/decompose.json`
 and 1 `merge` task blocked by every context task of that step. Keep the order 08 → 09 → 10 as
-task ledger blockers. A context task writes only `<NN-step>/contexts/<ctx>.json` (and optionally
-`<ctx>.md`). The merge task runs `ddd <step> merge <ddd-dir>`, finishes the step Markdown, marks the
+task ledger blockers. `ddd plan` assigns no Own paths: give these as `--own` when you queue a
+context task.
+
+- Step 08: `08-define/contexts/<ctx>.json`, `08-define/contexts/<ctx>.md`. `08-define/.prefill/`
+  holds deterministic briefs that are the same for each worker.
+- Step 09: `09-code/contexts/<ctx>.json`, `09-code/contexts/<ctx>.md`, `09-code/<ctx>/**`,
+  `09-code/.prefill/<ctx>.md`.
+- Step 10: `10-contracts/contexts/<ctx>.json`, `10-contracts/contexts/<ctx>.md`,
+  `10-contracts/schemas/<id>*.json` and `10-contracts/examples/<id>*.json` for each entry whose
+  domain is `<ctx>`.
+
+The merge task owns the step JSON, the step Markdown, the canvases and `contracts.md`. It runs `ddd <step> merge <ddd-dir>`, finishes the step Markdown, marks the
 step `done` and passes `ddd validate --step <step>`.
 
 ## Run 2 of step 07
