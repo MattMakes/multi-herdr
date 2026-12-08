@@ -1,9 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "C/runs/<run-id>/run.json",
+  "$id": "observation-run.schema.json",
+  "title": "One sandboxed run of the outside app: C/runs/<run-id>/run.json",
   "type": "object",
   "required": ["run_id", "task_id", "mode", "plan", "plan_sha256", "argv", "workdir", "sandbox", "loopback_ports",
-    "timeout_seconds", "max_output_bytes", "started", "ended", "status", "exit_code", "stdout", "stderr", "cleanup"],
+               "timeout_seconds", "max_output_bytes", "started", "ended", "status", "exit_code",
+               "stdout", "stderr", "cleanup"],
   "additionalProperties": false,
   "properties": {
     "run_id": {"type": "string", "pattern": "^r-[0-9a-f]{16}$"},
