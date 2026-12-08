@@ -8,8 +8,9 @@ from . import export, state
 
 HELP = "export the GATE-2-passed units to a standalone internal git repository, or stage them for the operator"
 EXIT = {export.EXPORTED: 0, export.STAGED: 3}
-FAILURES = ((export.IntegrityFailure, 5, "integrity failure"), (export.GitFailed, 1, "git failed"),
-            (task.TaskError, 2, "refused"))
+FAILURES = ((export.IntegrityFailure, 5, "integrity failure"), (export.IntegrationFailed, 6, "integration failure"),
+            (export.GitFailed, 1, "git failed"), (task.TaskError, 2, "refused"))
+UNTESTED = ("not-tested", "unverified")
 
 
 def add_arguments(p) -> None:
@@ -19,7 +20,8 @@ def add_arguments(p) -> None:
 
 def _summary(doc: dict) -> dict:
     keys = ("status", "task_id", "destination", "units", "capabilities", "commit", "branch", "unchanged", "command")
-    return {**{k: doc[k] for k in keys}, "files": len(doc["files"]), "stage": doc["staged"]}
+    return {**{k: doc[k] for k in keys}, "files": len(doc["files"]), "removed": len(doc["removed"]),
+            "integration": doc["integration"]["status"], "stage": doc["staged"]}
 
 
 def _report(doc: dict) -> None:
@@ -29,6 +31,8 @@ def _report(doc: dict) -> None:
               f"{doc['staged']}. Run this command outside the sandbox:", file=sys.stderr)
         print(doc["command"], file=sys.stderr)
         return
+    if doc["integration"]["status"] in UNTESTED:
+        print(f"recreate export: the exported tree is not tested: {doc['integration']['note']}", file=sys.stderr)
     print(f"recreate export: exported {len(doc['units'])} unit(s) to {doc['destination']} on branch "
           f"{doc['branch']} at {doc['commit']}", file=sys.stderr)
 

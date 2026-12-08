@@ -8,48 +8,88 @@ the GATE 1 decision. It never pushes. The operator owns the repository.
 
 Before it writes, it checks:
 
-- each unit is marked `build` and its `verify.json` says `passed`;
-- each file has the SHA-256 of that record, and no other file is in the
-  unit folders or in `K/out/`;
-- no file is a licence or notice file, or has the bytes of a file of the
-  outside app;
-- 2 units do not write different bytes to 1 path.
+- each unit is marked `build`, and its `verify.json` passes the schema
+  `unit-verify`, names this task and this unit, and says `passed`;
+- each file has the SHA-256 of that record, is a regular file of at most
+  1,000,000 bytes, and no other file or unreadable folder is in the unit
+  folders or in `K/out/`. Each passed record lists the same `K/out/` files;
+- `K/contract.json` matches `K/contract-record.json`, and `C/graph.json` has
+  a `capability_list_sha256` equal to the SHA-256 of `C/capabilities.json`.
+  The `depends_on` list of each capability comes from the unit nodes of the
+  graph;
+- no file name starts with `LICENSE`, `LICENCE`, `NOTICE` or `COPYING`, in
+  any case, and no file has the bytes of a file of the outside app;
+- 2 units do not write different bytes or modes to 1 path. No path is a file
+  and also a folder of another path, and no 2 paths differ only in case or
+  Unicode form. No path is in `.git`, and no unit writes a generated name.
 
-`K/units/<unit>/out/<path>` becomes `<path>` in the repository. The export
-adds 3 files:
+`K/units/<unit>/out/<path>` becomes `<path>` in the repository. A file that
+is executable in K is executable in the commit. The export adds 3 files:
 
 - `capabilities.json`: the internal capability list. It keeps the
   capabilities of earlier exports and replaces those of this export;
 - `assets-needed.json`: the asset checklist. Each slot has the status
   `needed` and the capabilities that use it. The operator supplies the assets;
 - `.recreate/export-record.json`: each exported file with its SHA-256 and its
-  owner, a unit id, `@scaffold` or `@generated`. Commit it with the app.
+  owners: unit ids, `@scaffold` or `@generated`. 2 units that export the same
+  bytes to 1 path both own it. Commit the record with the app.
 
-The destination must be empty or a git repository, outside every multi-herdr
-checkout and the state base:
+The destination must be empty or a git repository with its own `.git`
+folder, outside every multi-herdr checkout and the state base:
 
-- **New**: it starts a repository on `main` and commits.
+- **New or with no commit**: the index and the work tree must be empty. It
+  commits on `main`.
 - **With commits**: the tree must be clean. It commits on the new branch
-  `recreate/<task id>`. When nothing differs, it makes no branch.
+  `recreate/<task id>`. When the tree is already the result, or that branch
+  already holds the same tree, it reports `unchanged` and makes no commit.
 
-Each export adds to the repository. It removes a file only when the owner of
-the file is exported again without it. A unit that did not pass keeps its
+The export runs no git hook, filter or fsmonitor, and it reads no system or
+global git config. It refuses a repository whose config sets `filter.*`,
+`include.*` or `includeIf.*`. It writes each file through real folders only:
+a symlink, a file or a name that differs only in case on the path of a write
+stops the export with exit 2. It stages the exact bytes and modes, and it
+checks the git tree against them before it commits. It names each git path
+as a literal path, never as a pattern.
+
+Each export adds to the repository. It removes a file only when every owner
+of the file is exported again without it. A unit that passes with no file of
+its own still removes its earlier files. A unit that did not pass keeps its
 files and its capability. A file that no record owns stays. The export stops
-with exit 2 and names each file that a person changed or added, when the
-export would overwrite or remove it.
+with exit 2 when it would replace a file of an owner that it does not export
+again with other bytes, or when it would overwrite or remove a file that a
+person changed or added. When a write fails, the export restores each file
+that it changed and stops with exit 2.
+
+Before it commits, the export runs the `build` and then the `test` commands of
+the contract in the verification sandbox, on a copy of the full tree that it
+commits. The `integration` field of the manifest holds the result:
+
+- `passed`: each command exits 0;
+- `failed`: a command does not exit 0. The export commits nothing and exits 6;
+- `not-tested`: the contract has no test command. The output says that the
+  tree is not tested;
+- `unverified`: no OS sandbox is usable here, so nothing ran. The output says
+  that the tree is not tested;
+- `not-run`: the export staged the tree for the operator, or the destination
+  already holds the tree.
+
+1 export runs at a time for each task and for each destination. A second
+export stops with exit 2.
 
 A verified copy of the tree and `export-manifest.json` stay in
-`K/export-stage/`.
+`K/export-stage/`. The manifest lists the files, their modes, the planned
+removals and the integration result. It holds no path of C or D.
 
 | Exit | Meaning |
 | --- | --- |
-| 0 | exported |
+| 0 | exported, or unchanged |
 | 1 | git failed |
-| 2 | refused: no unit passed, a bad destination, uncommitted changes, the branch exists, or a person changed a file that the export writes or removes |
+| 2 | refused: no unit passed, a bad destination, uncommitted changes, a git config that runs a program, the branch exists with another tree, another export runs, an owner conflict, an unsafe path, a failed write, or a person changed a file that the export writes or removes |
 | 3 | staged: this pane cannot write the destination |
 | 5 | integrity failure |
+| 6 | integration failure: a contract command fails on the exported tree |
 
-On exit 3, the output holds a `command`. Send that exact command to the
+On exit 3, the stdout JSON holds a `command`. Send that exact command to the
 operator, who runs it outside the sandbox. Never copy the files by hand.
 
 ## Compare

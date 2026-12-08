@@ -3,10 +3,11 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from base import APP_SKILL, REPO, RecreateTestCase
+from base import APP_SKILL, INTAKE_SCRIPTS, REPO, RecreateTestCase
 from intakelib import targets
 
 TESTS = REPO / "tests" / "skills" / "app-recreate"
+PACKAGE = INTAKE_SCRIPTS / "intakelib" / "recreate"
 KEY_NAME = "ANTHROPIC" + "_API_KEY"
 
 
@@ -20,15 +21,20 @@ def not_plain_ascii(data: bytes) -> list[int]:
 
 class RepoRulesTest(RecreateTestCase):
     def test_no_file_holds_the_full_key_name(self):
-        for p in files_under(APP_SKILL, TESTS):
+        for p in files_under(APP_SKILL, PACKAGE, TESTS):
             self.assertNotIn(KEY_NAME.encode(), p.read_bytes(), str(p))
 
     def test_scripts_and_tests_are_plain_ascii_text(self):
-        for p in files_under(APP_SKILL / "scripts", TESTS):
+        for p in files_under(APP_SKILL / "scripts", PACKAGE, TESTS):
             self.assertEqual(not_plain_ascii(p.read_bytes()), [], str(p))
 
     def test_skill_holds_no_bytecode(self):
-        self.assertEqual([p for p in APP_SKILL.rglob("*") if p.suffix == ".pyc" or p.name == "__pycache__"], [])
+        found = [p for root in (APP_SKILL, PACKAGE) for p in root.rglob("*")
+                 if p.suffix == ".pyc" or p.name == "__pycache__"]
+        self.assertEqual(found, [])
+
+    def test_rules_cover_the_package_of_the_cli(self):
+        self.assertIn(PACKAGE / "export.py", files_under(PACKAGE))
 
     def test_skill_holds_no_licence_or_notice_file(self):
         found = [p for p in files_under(APP_SKILL) if p.name.upper().startswith(targets.LICENCE_PREFIXES)]

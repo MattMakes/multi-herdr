@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import unittest
 from pathlib import Path
 
 from base import RecreateTestCase, bind, git, git_repo, write_files
+from test_e2e_pipeline import committed, verify_record
+
+from intakelib.recreate import export, state
 
 OUTSIDE = {
     "app/cart/totals.py": "def sum_basket_lines(rows):\n    return sum(price * qty for price, qty in rows)\n",
@@ -86,8 +90,7 @@ def contract(units: list[str]) -> dict:
         "test_seams": [{"seam_id": "cli-json", "kind": "cli", "units": units,
                         "description": "Each unit has 1 command that prints JSON."}],
         "asset_wiring": [],
-        "commands": {"build": [["python3", "-m", "compileall", "src"]],
-                     "test": [["python3", "-m", "unittest", "discover", "-s", "tests"]]},
+        "commands": {"build": [], "test": [["python3", "-m", "compileall", "-q", "."]]},
         "dependencies": [],
     }
 
@@ -135,9 +138,9 @@ class IncrementalCase(RecreateTestCase):
         for unit in units:
             write_files(k / "units" / unit / "out", files[unit])
             paths = [f"units/{unit}/out/{rel}" for rel in files[unit]] + [f"out/{rel}" for rel in SCAFFOLD]
-            bind(c, c / "units" / unit / "verify.json", {
-                "unit_id": unit, "status": (status or {}).get(unit, "passed"),
-                "files": [{"path": p, "sha256": sha((k / p).read_bytes())} for p in paths]})
+            rows = [{"path": p, "sha256": sha((k / p).read_bytes())} for p in paths]
+            bind(c, c / "units" / unit / "verify.json",
+                 verify_record(c.name, unit, (status or {}).get(unit, "passed"), rows))
         return c
 
     def export(self, c: Path) -> dict:
@@ -201,8 +204,9 @@ class TestSecondExportAdds(IncrementalCase):
         tree = self.tree()
         self.assertEqual(set(files), set(tree) - {RECORD})
         self.assertEqual({p: row["sha256"] for p, row in files.items()}, {p: sha(tree[p]) for p in files})
-        self.assertEqual(files[MONEY]["unit"], "cart")
-        self.assertEqual(files["src/rollup/week.py"]["unit"], "reports")
+        self.assertEqual(files[MONEY]["owners"], ["cart"])
+        self.assertEqual(files["src/rollup/week.py"]["owners"], ["reports"])
+        self.assertEqual(files["README.md"]["owners"], ["@scaffold"])
 
 
 class TestReexportedUnit(IncrementalCase):
@@ -261,6 +265,166 @@ class TestPersonChanges(IncrementalCase):
         self.assertEqual(tree["src/slips/layout.py"], changed.encode())
         self.assertEqual(tree["notes.txt"], b"mine\n")
         self.assertIn("src/rollup/week.py", tree)
+
+
+HOOK = "#!/bin/sh\ntouch \"$0.ran\"\n"
+HOOKS = ("pre-commit", "post-commit", "reference-transaction", "post-checkout", "post-index-change")
+REPORTS_ONLY = {"cart": "later", "receipts": "later", "reports": "build", "admin": "never"}
+RECEIPTS_ONLY = {"cart": "later", "receipts": "build", "reports": "later", "admin": "never"}
+SHARED = "tests/__init__.py"
+
+
+class TestDestinationPaths(IncrementalCase):
+    def test_tracked_symlink_on_an_output_folder_refuses(self) -> None:
+        self.first()
+        escape = self.tmp / "escape"
+        escape.mkdir()
+        (self.dest / "src" / "rollup").symlink_to(escape)
+        git(self.dest, "add", "--all")
+        git(self.dest, "commit", "--quiet", "--message", "a person links a folder")
+        self.assert_refused(self.cli(self.build(SECOND), "export"), "src/rollup")
+        self.assertEqual(list(escape.iterdir()), [])
+
+    def test_symlink_at_the_record_folder_refuses(self) -> None:
+        self.first()
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "export-record.json").write_bytes((self.dest / RECORD).read_bytes())
+        git(self.dest, "rm", "-r", "--quiet", ".recreate")
+        (self.dest / ".recreate").symlink_to(elsewhere)
+        git(self.dest, "add", "--all")
+        git(self.dest, "commit", "--quiet", "--message", "a person links the record folder")
+        before = (elsewhere / "export-record.json").read_bytes()
+        self.assert_refused(self.cli(self.build(SECOND), "export"), ".recreate")
+        self.assertEqual((elsewhere / "export-record.json").read_bytes(), before)
+
+    def test_removal_of_a_name_with_glob_characters_is_literal(self) -> None:
+        self.export(self.build(FIRST, {"cart": {**CODE["cart"], "notes/*.md": "a star\n"}}))
+        (self.dest / "notes" / "*.md").unlink()
+        self.person_commits("notes/keep.md", "mine\n")
+        self.export(self.build(AGAIN))
+        self.assertNotIn("notes/*.md", committed(self.dest))
+        self.assertEqual(committed(self.dest)["notes/keep.md"], ("100644", b"mine\n"))
+
+    def test_ignored_verified_file_is_committed(self) -> None:
+        self.first()
+        self.person_commits(".gitignore", "src/rollup/\n")
+        self.export(self.build(SECOND))
+        self.assertEqual(committed(self.dest)["src/rollup/week.py"][1], CODE["reports"]["src/rollup/week.py"].encode())
+        self.assertEqual(git(self.dest, "status", "--porcelain", "--ignored"), "")
+
+    def test_executable_file_keeps_its_mode(self) -> None:
+        c = self.build(FIRST, {"cart": {**CODE["cart"], "bin/run.sh": "#!/bin/sh\necho run\n"}})
+        (c.parent.parent / "clean" / c.name / "units" / "cart" / "out" / "bin" / "run.sh").chmod(0o755)
+        self.export(c)
+        self.assertEqual(committed(self.dest)["bin/run.sh"][0], "100755")
+        self.assertEqual(committed(self.dest)[MONEY][0], "100644")
+        self.assertTrue((self.dest / "bin" / "run.sh").stat().st_mode & 0o100)
+
+
+class TestDestinationGit(IncrementalCase):
+    def test_destination_hooks_do_not_run(self) -> None:
+        self.first()
+        hooks = self.dest / ".git" / "hooks"
+        for name in HOOKS:
+            write_files(hooks, {name: HOOK}).joinpath(name).chmod(0o755)
+        self.export(self.build(SECOND))
+        self.assertEqual(sorted(p.name for p in hooks.glob("*.ran")), [])
+
+    def test_destination_with_a_filter_driver_refuses(self) -> None:
+        self.first()
+        marker = self.tmp / "filter.ran"
+        self.person_commits(".gitattributes", "*.py filter=mark\n")
+        git(self.dest, "config", "filter.mark.clean", f"touch {marker}; cat")
+        self.assert_refused(self.cli(self.build(SECOND), "export"), "filter.mark.clean")
+        self.assertFalse(marker.exists())
+
+    def test_initialized_repo_with_staged_work_refuses(self) -> None:
+        self.dest.mkdir()
+        git(self.dest, "init", "--quiet")
+        write_files(self.dest, {"notes.txt": "mine\n"})
+        git(self.dest, "add", "notes.txt")
+        self.assert_refused(self.cli(self.build(FIRST), "export"), "uncommitted")
+        self.assertEqual(git(self.dest, "rev-list", "--all"), "")
+
+    def test_initialized_empty_repo_gets_its_first_commit_on_main(self) -> None:
+        self.dest.mkdir()
+        git(self.dest, "init", "--quiet", "--initial-branch=trunk")
+        out = self.first()
+        self.assertEqual(out["branch"], "main")
+        self.assertEqual(git(self.dest, "rev-parse", "--abbrev-ref", "HEAD"), "main")
+
+    def test_write_failure_restores_the_destination(self) -> None:
+        a = self.first()
+        before = self.tree()
+        tests = self.dest / "tests"
+        tests.chmod(0o555)
+        self.addCleanup(tests.chmod, 0o755)
+        changed = {"cart": {**CODE["cart"], MONEY: NEW_MONEY, "tests/test_more.py": "x = 1\n"}}
+        c = self.build(AGAIN, changed)
+        r = self.cli(c, "export")
+        self.assert_refused(r, "tests/test_more.py")
+        self.assertEqual(self.tree(), before)
+        self.assertEqual(git(self.dest, "status", "--porcelain"), "")
+        self.assertEqual(git(self.dest, "rev-parse", "HEAD"), a["commit"])
+        tests.chmod(0o755)
+        self.assertFalse(self.export(c)["unchanged"])
+
+    def test_retry_of_an_incremental_export_is_a_no_op(self) -> None:
+        self.first()
+        c = self.build(SECOND)
+        done = self.export(c)
+        again = self.export(c)
+        self.assertEqual((again["commit"], again["branch"], again["unchanged"]), (done["commit"], done["branch"], True))
+
+
+class TestOwnership(IncrementalCase):
+    def shared(self) -> dict[str, dict[str, str]]:
+        return {u: {**CODE[u], SHARED: ""} for u in ("cart", "receipts")}
+
+    def test_shared_file_records_every_owner(self) -> None:
+        self.export(self.build(FIRST, self.shared()))
+        self.assertEqual(read(self.dest / RECORD)["files"][SHARED]["owners"], ["cart", "receipts"])
+
+    def test_shared_file_stays_while_an_owner_remains(self) -> None:
+        self.export(self.build(FIRST, self.shared()))
+        self.export(self.build(RECEIPTS_ONLY))
+        self.assertIn(SHARED, self.tree())
+        self.assertEqual(read(self.dest / RECORD)["files"][SHARED]["owners"], ["cart"])
+
+    def test_replacing_a_file_of_another_owner_refuses(self) -> None:
+        self.first()
+        c = self.build(REPORTS_ONLY, {"reports": {**CODE["reports"], MONEY: NEW_MONEY}})
+        self.assert_refused(self.cli(c, "export"), "cart")
+        self.assertEqual(self.tree()[MONEY], CODE["cart"][MONEY].encode())
+
+    def test_unit_with_only_scaffold_rows_retires_its_files(self) -> None:
+        self.first()
+        self.export(self.build(AGAIN, {"cart": {}}))
+        tree = self.tree()
+        self.assertNotIn(MONEY, tree)
+        self.assertNotIn(MONEY_TEST, tree)
+        self.assertIn("src/slips/layout.py", tree)
+
+
+class TestLocks(IncrementalCase):
+    def held(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        f = open(path, "w")
+        self.addCleanup(f.close)
+        fcntl.flock(f, fcntl.LOCK_EX)
+
+    def test_export_refuses_while_another_export_holds_the_destination(self) -> None:
+        c = self.build(FIRST)
+        self.held(export.destination_lock(state.load(str(c)), self.dest))
+        self.assert_refused(self.cli(c, "export"), "another export")
+        self.assertFalse(self.dest.exists())
+
+    def test_export_refuses_while_another_export_of_the_task_runs(self) -> None:
+        c = self.build(FIRST)
+        self.held(export.task_lock(state.load(str(c))))
+        self.assert_refused(self.cli(c, "export"), "another export")
+        self.assertFalse(self.dest.exists())
 
 
 if __name__ == "__main__":
