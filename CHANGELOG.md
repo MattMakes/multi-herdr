@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+## v0.7.4 - 2026-12-08
+
 - The watchdog types 1 line into each worker pane that stays idle for 10
   minutes: `talk to the orch, let him know where you are, and see what he
   wants you to do next`. It sends 1 line per idle stretch, and none to the
