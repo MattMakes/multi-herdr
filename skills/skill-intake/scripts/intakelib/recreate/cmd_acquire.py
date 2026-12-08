@@ -4,10 +4,10 @@ import json
 import sys
 
 from .. import acquire, evidence, task
-from ..acquire import BadSource, Caps, Refused
+from ..acquire import BadSource, Caps, Refused, Skipped
 from ..task import TaskError
 from ..cmd_acquire import finding, write_findings
-from . import acquire_app, authority, state
+from . import acquire_app, authority, cdp, state, web_observe
 
 HELP = "fetch an application source into a read-only quarantine and write its inventory and asset manifest"
 
@@ -24,6 +24,9 @@ def add_arguments(p) -> None:
     for flag, field in CAP_OPTIONS:
         p.add_argument(flag, type=int, default=getattr(acquire_app.APP_CAPS, field))
     p.add_argument("--max-read-bytes", type=int, default=acquire_app.READ_CAP, help=READ_HELP)
+    p.add_argument("--web", action="store_true", help="the source is a live web origin with no source code")
+    p.add_argument("--allow-origin", action="append", metavar="ORIGIN",
+                   help="with --web: scheme://host[:port]; repeat for each origin a capture may load")
 
 
 def _source_record(src: acquire.Source, commit: str | None) -> dict:
@@ -63,7 +66,14 @@ def _package_report(q, files: list[dict], read_cap: int) -> dict:
             "licence": acquire_app.licence_report(q, files, read_cap)}
 
 
+def _without_source(source: dict, scan: dict) -> dict:
+    if source["kind"] != "web":
+        return scan
+    return {**scan, "tree_sha256": None, "coverage": {**scan["coverage"], "complete": False}}
+
+
 def _inventory(t: task.Task, source: dict, scan: dict, read_cap: int) -> dict:
+    scan = _without_source(source, scan)
     return {
         "task_id": t.id, "created": task.now(), "source": source,
         "tree_sha256": scan["tree_sha256"], "coverage": scan["coverage"],
@@ -163,8 +173,35 @@ def _complete(t: task.Task, source: dict, skipped, read_cap: int) -> int:
     return 0
 
 
+def _allowed(origin: str, given: list[str] | None) -> list[str]:
+    try:
+        cdp.Allowlist([origin])
+        allow = cdp.Allowlist(given or [])
+    except cdp.CdpError as e:
+        raise TaskError(f"--web: {e}") from None
+    if not allow.allows(origin):
+        raise TaskError(f"--web: the origin {origin!r} is not in the --allow-origin list")
+    return sorted({web_observe.origin_of(o) for o in given})
+
+
+def _web(args) -> int:
+    if args.ref:
+        raise TaskError("--ref applies to a git URL only")
+    allowed = _allowed(args.source, args.allow_origin)
+    origin = web_observe.origin_of(args.source)
+    t = state.create(state.base_for(args.base))
+    t.manifest["web"] = {"origin": origin, "allowed_origins": allowed}
+    _quarantine(t).mkdir()
+    source = {"kind": "web", "input": origin, "url": origin, "ref": None, "commit": None, "archive_sha256": None}
+    return _complete(t, source, Skipped(), args.max_read_bytes)
+
+
 def run(args) -> int:
     caps = _caps(args)
+    if args.web:
+        return _web(args)
+    if args.allow_origin:
+        raise TaskError("--allow-origin applies to --web only")
     src = _parse(args)
     t = _new_task(src, args.base)
     try:

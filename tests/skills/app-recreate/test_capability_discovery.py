@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import json
+import re
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 
-from base import RecreateTestCase, write_files
+from base import RECREATE, RecreateTestCase, write_files
 
 from intakelib.recreate import capabilities as capabilities_mod
 from intakelib.recreate import tokenizer
@@ -143,9 +146,102 @@ class CapabilityDiscoveryTest(RecreateTestCase):
         self.assertEqual(json.loads(r.stdout)["capabilities"], 120)
 
 
+RULES_UNKNOWN = "The behavior rules are not authored: the behaviors list static evidence only."
+CLEAN_ID = re.compile(r"^u-[0-9a-f]{12}$")
+
+
+class CapabilityIdentityTest(RecreateTestCase):
+    def ids(self, files: dict, name: str = "app") -> dict:
+        app = write_files(self.tmp / name, files)
+        c = Path(self.ok("acquire", str(app))["task_dir"])
+        r = self.run_recreate("capabilities", "--task", str(c), "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        doc = json.loads(r.stdout)
+        self.assertEqual(self.schema_errors(doc, "capability-list"), [])
+        return by_id(doc)
+
+    def test_ids_do_not_change_when_an_unrelated_folder_appears(self):
+        billing = {"src/billing/invoice.py": "def total():\n    return 1\n",
+                   "src/billing/pay.py": "def pay():\n    return 2\n"}
+        before = self.ids(billing, "one")
+        after = self.ids({**billing, "src/auth/login.py": "def login():\n    return 3\n"}, "two")
+        self.assertEqual(sorted(before), ["billing"])
+        self.assertEqual(sorted(after), ["auth", "billing"])
+
+    def test_clashing_folder_names_get_distinct_ids(self):
+        caps = self.ids({"src/foo_bar/a.py": "def a():\n    return 1\n", "src/foo-bar/b.py": "def b():\n    return 2\n"})
+        self.assertEqual(len(caps), 2)
+        for cap in caps.values():
+            self.assertEqual(len(cap["placements"]), 1, cap["capability_id"])
+            self.assertTrue(cap["capability_id"].startswith("foo-bar-"), cap["capability_id"])
+
+    def test_reserved_ids_are_never_generated(self):
+        files = {"src/scaffold/a.py": "def a():\n    return 1\n", "src/standin/b.py": "def b():\n    return 2\n",
+                 "src/entry-points/dispatch.py": "def dispatch():\n    return 3\n"}
+        caps = self.ids(files, "plain")
+        self.assertEqual(sorted(caps), ["entry-points-module", "scaffold-module", "standin-module"])
+        declared = {**files, "package.json": json.dumps({"name": "x", "bin": {"x": "bin/x.js"}}),
+                    "bin/x.js": "export const run = () => 1;\n"}
+        caps = self.ids(declared, "declared")
+        self.assertEqual(placed(caps["entry-points"]), {"bin/x.js": "entry"})
+        self.assertEqual(placed(caps["entry-points-module"]), {"src/entry-points/dispatch.py": "folder"})
+
+    def test_python_and_cargo_entries_resolve_to_their_files(self):
+        caps = self.ids({
+            "pyproject.toml": "[project]\nname = \"myapp\"\n[project.scripts]\nmyapp = \"myapp.cli:main\"\n"
+                              "ghost = \"myapp.ghost:main\"\n",
+            "src/myapp/cli.py": "def main():\n    return 0\n",
+            "src/myapp/core.py": "def work():\n    return 1\n",
+            "tool/Cargo.toml": "[package]\nname = \"tool\"\n[[bin]]\nname = \"tool\"\n",
+            "tool/src/main.rs": "fn main() {}\n",
+        })
+        entry = caps["entry-points"]
+        self.assertEqual(placed(entry), {"src/myapp/cli.py": "entry", "tool/src/main.rs": "entry"})
+        r = self.run_recreate("capabilities", "--task", str(next((self.state / "app-recreate" / "contaminated")
+                                                                   .iterdir())), "--json")
+        unknowns = json.loads(r.stdout)["unknowns"]
+        self.assertTrue([u for u in unknowns if "`ghost`" in u and "no file" in u], unknowns)
+
+    def test_a_name_match_is_only_candidate_test_evidence(self):
+        caps = self.ids(LAYERED)
+        for cid in ("adb", "kuna"):
+            self.assertTrue([u for u in caps[cid]["unknowns"] if "by name only" in u], caps[cid]["unknowns"])
+            self.assertFalse([c for c in caps[cid]["acceptance_criteria"] if "outside test" in c])
+
+    def test_static_behaviors_carry_the_unauthored_rules_unknown(self):
+        caps = self.ids(LAYERED)
+        for cap in caps.values():
+            self.assertIn(RULES_UNKNOWN, cap["unknowns"], cap["capability_id"])
+
+    def test_each_capability_has_a_clean_id_and_the_map_is_in_the_authority_root(self):
+        caps = self.ids(LAYERED)
+        clean = {cid: cap["clean_id"] for cid, cap in caps.items()}
+        for cid, value in clean.items():
+            self.assertRegex(value, CLEAN_ID)
+            self.assertNotIn(cid, value)
+        self.assertEqual(len(set(clean.values())), len(clean))
+        base = self.state / "app-recreate"
+        task_id = next((base / "contaminated").iterdir()).name
+        mapping = json.loads((base / "authority" / task_id / "capability-ids.json").read_text(encoding="utf-8"))
+        self.assertEqual(mapping["ids"], {v: k for k, v in clean.items()})
+        for side in ("contaminated", "drafts", "clean"):
+            self.assertFalse(list((base / side / task_id).rglob("capability-ids.json")), side)
+        c = base / "contaminated" / task_id
+        again = by_id(json.loads(self.run_recreate("capabilities", "--task", str(c), "--json").stdout))
+        self.assertEqual({cid: cap["clean_id"] for cid, cap in again.items()}, clean)
+
+    def test_the_summary_counts_each_decision(self):
+        app = write_files(self.tmp / "app", LAYERED)
+        c = Path(self.ok("acquire", str(app))["task_dir"])
+        r = self.run_recreate("capabilities", "--task", str(c))
+        self.assertNotIn("every decision pending", r.stderr)
+        self.assertIn("3 pending", r.stderr)
+        self.assertIn("4 later", r.stderr)
+
+
 class SubmoduleUnknownTest(unittest.TestCase):
     def inventory(self, coverage: dict) -> dict:
-        return {"coverage": {"unread": [], "skipped": [], **coverage}, "roles": {}}
+        return {"source": {"kind": "local"}, "coverage": {"unread": [], "skipped": [], **coverage}, "roles": {}}
 
     def test_empty_submodule_folders_become_a_global_unknown(self):
         out = capabilities_mod.global_unknowns(self.inventory({"submodules": ["third_party/a", "third_party/b"]}),
@@ -159,7 +255,7 @@ class SubmoduleUnknownTest(unittest.TestCase):
             self.assertEqual([u for u in out if "submodule" in u], [], coverage)
 
 
-class CurateTest(RecreateTestCase):
+class CurateCase(RecreateTestCase):
     def listed_task(self) -> Path:
         app = write_files(self.tmp / "app", LAYERED)
         c = Path(self.ok("acquire", str(app))["task_dir"])
@@ -175,6 +271,8 @@ class CurateTest(RecreateTestCase):
     def caps(self, c: Path) -> dict:
         return json.loads((c / "capabilities.json").read_text(encoding="utf-8"))
 
+
+class CurateTest(CurateCase):
     def test_curate_merges_splits_renames_drops_and_sets(self):
         c = self.listed_task()
         edits = {"schema_version": 1, "author": "intake-analyst", "edits": [
@@ -232,6 +330,193 @@ class CurateTest(RecreateTestCase):
         self.assertEqual(code, 2)
         self.assertIn("GATE 1", err)
         self.assertEqual((c / "capabilities.json").read_bytes(), before)
+
+
+RECEIPTS = {
+    "src/billing/invoice.py": "def total(lines):\n    return sum(lines)\n",
+    "src/billing/receipt.py": "def render(total):\n    return '<img src=\"logo.png\">' + str(total)\n",
+    "assets/logo.png": b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR" + (4).to_bytes(4, "big") + (4).to_bytes(4, "big"),
+    "tests/test_billing.py": "from src.billing.invoice import total\n\ndef test_total():\n    assert total([1]) == 1\n",
+}
+GWT = "Given a cart with 2 lines, when the total runs, then it returns the sum of the lines."
+
+
+class CurateRulesTest(CurateCase):
+    def edits(self, *edits: dict) -> dict:
+        return {"schema_version": 1, "author": "intake-analyst", "edits": list(edits)}
+
+    def receipts_task(self) -> Path:
+        app = write_files(self.tmp / "receipts", RECEIPTS)
+        c = Path(self.ok("acquire", str(app))["task_dir"])
+        self.assertEqual(self.run_recreate("capabilities", "--task", str(c)).returncode, 0)
+        return c
+
+    def test_a_split_moves_the_asset_need_and_keeps_test_evidence(self):
+        c = self.receipts_task()
+        self.assertEqual(by_id(self.caps(c))["billing"]["asset_slots"], ["image/assets/logo.png"])
+        code, err = self.curate(c, self.edits({"op": "split", "capability_id": "billing", "parts": [
+            {"capability_id": "receipts", "files": ["src/billing/receipt.py"]}]}))
+        self.assertEqual(code, 0, err)
+        caps = by_id(self.caps(c))
+        self.assertEqual(caps["receipts"]["asset_slots"], ["image/assets/logo.png"])
+        self.assertEqual(caps["billing"]["asset_slots"], [])
+        self.assertIn("tests/test_billing.py", caps["receipts"]["evidence_files"])
+        self.assertTrue([u for u in caps["receipts"]["unknowns"] if "by name only" in u])
+        self.assertRegex(caps["receipts"]["clean_id"], CLEAN_ID)
+        self.assertNotEqual(caps["receipts"]["clean_id"], caps["billing"]["clean_id"])
+
+    def test_a_split_that_empties_its_source_is_refused(self):
+        c = self.receipts_task()
+        code, err = self.curate(c, self.edits({"op": "split", "capability_id": "billing", "parts": [
+            {"capability_id": "a", "files": ["src/billing/invoice.py"]},
+            {"capability_id": "b", "files": ["src/billing/receipt.py"]}]}))
+        self.assertEqual(code, 2)
+        self.assertIn("every file", err)
+
+    def test_rules_replace_static_behaviors_and_clear_the_unknown(self):
+        c = self.receipts_task()
+        edit = {"op": "rules", "capability_id": "billing", "behaviors": [GWT],
+                "acceptance_criteria": ["The total of an empty cart is 0."]}
+        code, err = self.curate(c, self.edits(edit))
+        self.assertEqual(code, 0, err)
+        billing = by_id(self.caps(c))["billing"]
+        self.assertEqual(billing["behaviors"], [GWT])
+        self.assertEqual(billing["acceptance_criteria"], ["The total of an empty cart is 0."])
+        self.assertNotIn(RULES_UNKNOWN, billing["unknowns"])
+        bad = {**edit, "behaviors": ["The total is the sum."]}
+        code, err = self.curate(c, self.edits(bad))
+        self.assertEqual(code, 2)
+        self.assertIn("Given", err)
+
+    def test_reserved_ids_cannot_be_given_by_an_edit(self):
+        c = self.listed_task()
+        for cid in ("scaffold", "standin", "entry-points"):
+            code, err = self.curate(c, self.edits({"op": "rename", "capability_id": "adb", "to": cid}))
+            self.assertEqual(code, 2, cid)
+            self.assertIn("reserved", err)
+
+    def test_an_edit_field_of_another_operation_is_refused(self):
+        c = self.listed_task()
+        before = (c / "capabilities.json").read_bytes()
+        code, err = self.curate(c, self.edits({"op": "rename", "capability_id": "adb", "to": "adb2", "title": "X"}))
+        self.assertEqual(code, 2)
+        self.assertIn("title", err)
+        self.assertEqual((c / "capabilities.json").read_bytes(), before)
+
+    def test_ambiguous_edit_files_are_refused(self):
+        c = self.listed_task()
+        path = self.tmp / "raw.json"
+        raws = [b'{"schema_version": 1, "author": "a", "author": "b", "edits": [{"op": "drop", "capability_id": "docs"}]}',
+                b'{"schema_version": 1, "author": "\xff", "edits": [{"op": "drop", "capability_id": "docs"}]}']
+        for raw in raws:
+            path.write_bytes(raw)
+            r = self.run_recreate("curate", "--task", str(c), "--edits", str(path))
+            self.assertEqual(r.returncode, 2, raw)
+
+    def test_a_batch_with_a_bad_edit_changes_nothing(self):
+        c = self.listed_task()
+        before = (c / "capabilities.json").read_bytes()
+        code, _ = self.curate(c, self.edits({"op": "drop", "capability_id": "docs"},
+                                            {"op": "drop", "capability_id": "nope"}))
+        self.assertEqual(code, 2)
+        self.assertEqual((c / "capabilities.json").read_bytes(), before)
+
+    def test_curate_clears_the_dependencies_that_a_graph_wrote(self):
+        c = self.listed_task()
+        self.assertEqual(self.run_recreate("graph", "--task", str(c)).returncode, 0)
+        self.assertEqual(by_id(self.caps(c))["entry-points"]["depends_on"], ["adb"])
+        code, err = self.curate(c, self.edits({"op": "set", "capability_id": "docs", "title": "Guide"}))
+        self.assertEqual(code, 0, err)
+        doc = self.caps(c)
+        self.assertEqual(by_id(doc)["entry-points"]["depends_on"], [])
+        self.assertIn(EMPTY_DEPENDS, doc["unknowns"])
+
+    def test_parallel_curations_keep_every_edit(self):
+        c = self.listed_task()
+        targets = ["adb", "kuna", "domain", "docs", "scripts", "vitest-config"]
+        procs = []
+        for i, cid in enumerate(targets):
+            path = self.tmp / f"edit-{i}.json"
+            path.write_text(json.dumps(self.edits({"op": "set", "capability_id": cid, "summary": f"Summary {i}."})),
+                            encoding="utf-8")
+            procs.append(subprocess.Popen([sys.executable, "-I", "-B", str(RECREATE), "curate", "--task", str(c),
+                                           "--edits", str(path)], env=self.child_env(),
+                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+        for p in procs:
+            p.communicate(timeout=120)
+            self.assertEqual(p.returncode, 0)
+        caps = by_id(self.caps(c))
+        self.assertEqual({cid: caps[cid]["summary"] for cid in targets},
+                         {cid: f"Summary {i}." for i, cid in enumerate(targets)})
+        self.assertEqual(len(self.caps(c)["curation"]), len(targets))
+
+    def test_a_curation_after_triage_makes_gate1_refuse_the_packet(self):
+        c = self.listed_task()
+        r = self.run_recreate("triage", "--task", str(c))
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        code, err = self.curate(c, self.edits({"op": "set", "capability_id": "adb", "title": "Changed"}))
+        self.assertEqual(code, 0, err)
+        decision = {"proceed": True, "destination_path": str(self.tmp / "internal"),
+                    "dependency_policy": "stdlib-only",
+                    "capabilities": {cid: "build" for cid in by_id(self.caps(c))}}
+        path = self.tmp / "decision.json"
+        path.write_text(json.dumps(decision), encoding="utf-8")
+        r = self.run_recreate("gate1", "--task", str(c), "--decision", str(path))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("triage again", r.stderr)
+
+
+class WebTaskTest(CurateCase):
+    ORIGIN = "https://shop.example.invalid"
+
+    def web_task(self) -> Path:
+        r = self.run_recreate("acquire", self.ORIGIN, "--web", "--allow-origin", self.ORIGIN)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return Path(json.loads(r.stdout)["task_dir"])
+
+    def test_a_web_origin_starts_a_task_with_no_source(self):
+        c = self.web_task()
+        manifest = json.loads((c / "task.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["web"], {"origin": self.ORIGIN, "allowed_origins": [self.ORIGIN]})
+        inv = json.loads((c / "inventory.json").read_text(encoding="utf-8"))
+        self.assertEqual(self.schema_errors(inv, "app-inventory"), [])
+        self.assertEqual((inv["source"]["kind"], inv["files"]), ("web", []))
+        doc = self.listed(c)
+        self.assertEqual(doc["capabilities"], [])
+        self.assertEqual(doc["target"]["kind"], "web")
+        self.assertTrue([u for u in doc["unknowns"] if "no source" in u], doc["unknowns"])
+
+    def listed(self, c: Path) -> dict:
+        r = self.run_recreate("capabilities", "--task", str(c), "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        doc = json.loads(r.stdout)
+        self.assertEqual(self.schema_errors(doc, "capability-list"), [])
+        return doc
+
+    def test_the_origin_must_be_in_the_allowlist(self):
+        for args in (["--web"], ["--web", "--allow-origin", "https://other.example.invalid"],
+                     ["--web", "--allow-origin", "ftp://shop.example.invalid"]):
+            r = self.run_recreate("acquire", self.ORIGIN, *args)
+            self.assertEqual(r.returncode, 2, args)
+
+    def test_an_analyst_adds_a_capability_from_a_capture(self):
+        c = self.web_task()
+        self.listed(c)
+        capture = c / "runs" / "w-0123456789abcdef" / "capture.json"
+        capture.parent.mkdir(parents=True)
+        capture.write_text("{}", encoding="utf-8")
+        add = {"op": "add", "capability_id": "checkout", "title": "Checkout", "summary": "Pays for a cart.",
+               "captures": ["w-0123456789abcdef"]}
+        code, err = self.curate(c, {"schema_version": 1, "author": "intake-analyst", "edits": [add]})
+        self.assertEqual(code, 0, err)
+        cap = by_id(self.caps(c))["checkout"]
+        self.assertEqual(cap["evidence_files"], ["runs/w-0123456789abcdef/capture.json"])
+        self.assertEqual(cap["decision"], "pending")
+        self.assertIn(RULES_UNKNOWN, cap["unknowns"])
+        missing = {**add, "capability_id": "other", "captures": ["w-ffffffffffffffff"]}
+        code, err = self.curate(c, {"schema_version": 1, "author": "intake-analyst", "edits": [missing]})
+        self.assertEqual(code, 2)
+        self.assertIn("capture", err)
 
 
 if __name__ == "__main__":

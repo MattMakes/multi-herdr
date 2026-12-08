@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import copy
 import json
-from pathlib import Path
+import re
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+from typing import Callable
 
 from .. import schema
 from ..task import TaskError
@@ -14,10 +17,30 @@ CLOSED = (gate1.APPROVED, gate1.STOPPED)
 MERGED_LISTS = ("behaviors", "acceptance_criteria", "unknowns")
 SORTED_LISTS = ("evidence_files", "asset_slots")
 SET_FIELDS = ("kind", "title", "summary")
+COMMON_KEYS = frozenset(("op", "capability_id", "by", "reason"))
+OP_KEYS = {
+    "merge": frozenset(("from",)),
+    "split": frozenset(("parts",)),
+    "rename": frozenset(("to",)),
+    "drop": frozenset(),
+    "set": frozenset(SET_FIELDS),
+    "rules": frozenset(("behaviors", "acceptance_criteria")),
+    "add": frozenset(("kind", "title", "summary", "captures")),
+}
+GIVEN_WHEN_THEN = re.compile(r"^Given\b.+\bwhen\b.+\bthen\b.+", re.I | re.S)
+CAPTURE_FILE = "runs/{}/capture.json"
 
 
 class CurateRefused(TaskError):
     pass
+
+
+@dataclass
+class Context:
+    clean: Callable[[str], str]
+    read: Callable[[str], str | None] = lambda rel: None
+    slots: dict[str, str] = field(default_factory=dict)
+    captures: frozenset[str] = frozenset()
 
 
 def check_open(manifest: dict) -> None:
@@ -30,14 +53,31 @@ def _edits_text(p: Path) -> str:
         raise CurateRefused(f"the edits file is not a regular file: {p}")
     if p.stat().st_size > MAX_EDITS_BYTES:
         raise CurateRefused(f"the edits file is over {MAX_EDITS_BYTES} bytes")
-    return p.read_text(encoding="utf-8", errors="replace")
+    try:
+        return p.read_bytes().decode("utf-8")
+    except UnicodeDecodeError as e:
+        raise CurateRefused(f"the edits file is not valid UTF-8: {e.reason} at byte {e.start}") from None
+
+
+def _no_duplicates(pairs: list[tuple[str, object]]) -> dict:
+    keys = [k for k, _ in pairs]
+    repeated = sorted({k for k in keys if keys.count(k) > 1})
+    if repeated:
+        raise CurateRefused(f"the edits file repeats a key: {', '.join(repeated)}")
+    return dict(pairs)
 
 
 def _parsed(text: str):
     try:
-        return json.loads(text)
+        return json.loads(text, object_pairs_hook=_no_duplicates)
     except ValueError as e:
         raise CurateRefused(f"the edits file is not valid JSON: {e}") from None
+
+
+def _check_keys(n: int, edit: dict) -> None:
+    extra = sorted(set(edit) - COMMON_KEYS - OP_KEYS[edit["op"]])
+    if extra:
+        raise CurateRefused(f"edit {n} ({edit['op']}): {', '.join(extra)} does not apply to {edit['op']}")
 
 
 def read_edits(path: str) -> dict:
@@ -45,6 +85,8 @@ def read_edits(path: str) -> dict:
     errors = schema.validate(data, state.load_schema(EDITS_SCHEMA))
     if errors:
         raise CurateRefused(f"the edits file fails {EDITS_SCHEMA}.schema.json: {'; '.join(errors[:5])}")
+    for n, edit in enumerate(data["edits"], start=1):
+        _check_keys(n, edit)
     return data
 
 
@@ -55,6 +97,8 @@ def _need(caps: dict, cid: str) -> dict:
 
 
 def _free(caps: dict, cid: str) -> None:
+    if cid in capabilities.RESERVED_IDS:
+        raise CurateRefused(f"capability id {cid!r} is reserved")
     if cid in caps:
         raise CurateRefused(f"capability {cid!r} exists already")
 
@@ -72,7 +116,7 @@ def _absorb(target: dict, source: dict) -> None:
     target["placements"] = [rows[path] for path in sorted(rows)]
 
 
-def _merge(caps: dict, edit: dict) -> str:
+def _merge(caps: dict, edit: dict, ctx: Context) -> str:
     target, sources = _need(caps, edit["capability_id"]), edit.get("from") or []
     if not sources or edit["capability_id"] in sources or len(set(sources)) != len(sources):
         raise CurateRefused("merge needs a from list of other, distinct capabilities")
@@ -87,19 +131,36 @@ def _about(behavior: str, files: list[str]) -> bool:
     return any(behavior.startswith(f"`{f}`") for f in files)
 
 
-def _part_head(source: dict, part: dict) -> dict:
+def _slots_used(files: list[str], slots: list[str], ctx: Context) -> list[str]:
+    texts = [t for t in (ctx.read(f) for f in files) if t]
+    names = {slot: PurePosixPath(ctx.slots.get(slot, slot)).name for slot in slots}
+    return sorted(slot for slot in slots if any(names[slot] in text for text in texts))
+
+
+def _test_files(source: dict) -> list[str]:
+    placed = {p["path"] for p in source.get("placements", [])}
+    return [f for f in source["evidence_files"] if f not in placed]
+
+
+def _part_head(source: dict, part: dict, ctx: Context) -> dict:
     kind = part.get("kind") or source.get("kind", "feature")
     title = part.get("title") or part["capability_id"].replace("-", " ").capitalize()
     summary = part.get("summary") or f"Split from {source['capability_id']}: {len(part['files'])} source file(s)."
-    return {"capability_id": part["capability_id"], "kind": kind, "title": title, "summary": summary,
+    return {"capability_id": part["capability_id"], "clean_id": ctx.clean(part["capability_id"]), "kind": kind,
+            "title": title, "summary": summary,
             "decision": capabilities.default_decision(kind), "decision_source": "default"}
 
 
-def _part(source: dict, part: dict) -> dict:
-    head, files = _part_head(source, part), sorted(part["files"])
+def _part_unknowns(source: dict) -> list[str]:
+    return _union([capabilities.RULES_UNKNOWN], source.get("unknowns", []))
+
+
+def _part(source: dict, part: dict, ctx: Context) -> dict:
+    head, files = _part_head(source, part, ctx), sorted(part["files"])
     return {**head, "behaviors": [b for b in source["behaviors"] if _about(b, files)],
-            "acceptance_criteria": capabilities.criteria(head["title"], []), "depends_on": [],
-            "evidence_files": files, "unknowns": [capabilities.NO_TESTS], "asset_slots": [],
+            "acceptance_criteria": capabilities.criteria(head["title"]), "depends_on": [],
+            "evidence_files": sorted([*files, *_test_files(source)]), "unknowns": _part_unknowns(source),
+            "asset_slots": _slots_used(files, source.get("asset_slots", []), ctx),
             "placements": [{"path": f, "rule": "curate"} for f in files]}
 
 
@@ -114,30 +175,36 @@ def _split_files(caps: dict, source: dict, parts: list[dict]) -> set[str]:
     _distinct([p["capability_id"] for p in parts])
     files = [f for p in parts for f in p["files"]]
     _distinct(files)
-    stray = sorted(set(files) - {p["path"] for p in source.get("placements", [])})
+    held = {p["path"] for p in source.get("placements", [])}
+    stray = sorted(set(files) - held)
     if stray:
         raise CurateRefused(f"split names files that {source['capability_id']!r} does not hold: {', '.join(stray)}")
+    if held <= set(files):
+        raise CurateRefused(f"split moves every file of {source['capability_id']!r}: keep 1 file, "
+                            "or split the rest and rename the source")
     return set(files)
 
 
-def _remove(source: dict, moved: set[str]) -> None:
+def _remove(source: dict, moved: set[str], ctx: Context) -> None:
     source["behaviors"] = [b for b in source["behaviors"] if not _about(b, sorted(moved))]
     source["evidence_files"] = [f for f in source["evidence_files"] if f not in moved]
     source["placements"] = [p for p in source.get("placements", []) if p["path"] not in moved]
+    kept = [p["path"] for p in source["placements"]]
+    source["asset_slots"] = _slots_used(kept, source.get("asset_slots", []), ctx)
 
 
-def _split(caps: dict, edit: dict) -> str:
+def _split(caps: dict, edit: dict, ctx: Context) -> str:
     source, parts = _need(caps, edit["capability_id"]), edit.get("parts") or []
     if not parts:
         raise CurateRefused("split needs a parts list")
     moved = _split_files(caps, source, parts)
     for part in parts:
-        caps[part["capability_id"]] = _part(source, part)
-    _remove(source, moved)
+        caps[part["capability_id"]] = _part(source, part, ctx)
+    _remove(source, moved, ctx)
     return f"split {', '.join(p['capability_id'] for p in parts)} out of {edit['capability_id']}"
 
 
-def _rename(caps: dict, edit: dict) -> str:
+def _rename(caps: dict, edit: dict, ctx: Context) -> str:
     _need(caps, edit["capability_id"])
     new = edit.get("to")
     if not new:
@@ -147,13 +214,13 @@ def _rename(caps: dict, edit: dict) -> str:
     return f"renamed {edit['capability_id']} to {new}"
 
 
-def _drop(caps: dict, edit: dict) -> str:
+def _drop(caps: dict, edit: dict, ctx: Context) -> str:
     _need(caps, edit["capability_id"])
     del caps[edit["capability_id"]]
     return f"dropped {edit['capability_id']}"
 
 
-def _set(caps: dict, edit: dict) -> str:
+def _set(caps: dict, edit: dict, ctx: Context) -> str:
     cap = _need(caps, edit["capability_id"])
     fields = {k: edit[k] for k in SET_FIELDS if k in edit}
     if not fields:
@@ -164,7 +231,38 @@ def _set(caps: dict, edit: dict) -> str:
     return f"set {', '.join(sorted(fields))} of {edit['capability_id']}"
 
 
-OPERATIONS = {"merge": _merge, "split": _split, "rename": _rename, "drop": _drop, "set": _set}
+def _rules(caps: dict, edit: dict, ctx: Context) -> str:
+    cap = _need(caps, edit["capability_id"])
+    rules, tests = edit.get("behaviors") or [], edit.get("acceptance_criteria") or []
+    if not rules or not tests:
+        raise CurateRefused("rules needs behaviors and acceptance_criteria")
+    loose = [r for r in rules if not GIVEN_WHEN_THEN.match(r)]
+    if loose:
+        raise CurateRefused(f"each behavior must read 'Given ... when ... then ...': {loose[0]!r}")
+    cap.update(behaviors=list(rules), acceptance_criteria=list(tests),
+               unknowns=[u for u in cap["unknowns"] if u != capabilities.RULES_UNKNOWN])
+    return f"wrote {len(rules)} behavior rule(s) for {edit['capability_id']}"
+
+
+def _add(caps: dict, edit: dict, ctx: Context) -> str:
+    cid, captures = edit["capability_id"], edit.get("captures") or []
+    _free(caps, cid)
+    missing = sorted(set(captures) - ctx.captures)
+    if not captures or missing:
+        raise CurateRefused(f"add needs captures that exist in C/runs; missing capture {', '.join(missing) or 'list'}")
+    kind = edit.get("kind") or "feature"
+    title = edit.get("title") or cid.replace("-", " ").capitalize()
+    caps[cid] = {"capability_id": cid, "clean_id": ctx.clean(cid), "kind": kind, "title": title,
+                 "summary": edit.get("summary") or f"Observed in {len(captures)} web capture(s).",
+                 "decision": capabilities.default_decision(kind), "decision_source": "default",
+                 "behaviors": [], "acceptance_criteria": capabilities.criteria(title), "depends_on": [],
+                 "evidence_files": sorted(CAPTURE_FILE.format(c) for c in captures),
+                 "unknowns": [capabilities.RULES_UNKNOWN, capabilities.NO_TESTS], "asset_slots": [], "placements": []}
+    return f"added {cid} from {', '.join(sorted(captures))}"
+
+
+OPERATIONS = {"merge": _merge, "split": _split, "rename": _rename, "drop": _drop, "set": _set, "rules": _rules,
+              "add": _add}
 
 
 def _record(edit: dict, by: str, at: str, detail: str) -> dict:
@@ -172,9 +270,9 @@ def _record(edit: dict, by: str, at: str, detail: str) -> dict:
     return {"op": edit["op"], "capability_id": edit["capability_id"], "by": by, "at": at, "detail": detail, **reason}
 
 
-def _apply_one(caps: dict, n: int, edit: dict) -> str:
+def _apply_one(caps: dict, n: int, edit: dict, ctx: Context) -> str:
     try:
-        return OPERATIONS[edit["op"]](caps, edit)
+        return OPERATIONS[edit["op"]](caps, edit, ctx)
     except CurateRefused as e:
         raise CurateRefused(f"edit {n} ({edit['op']} {edit['capability_id']}): {e}") from None
 
@@ -187,17 +285,17 @@ def _reset_graph(doc: dict) -> None:
         doc["unknowns"].append(capabilities.EMPTY_DEPENDS)
 
 
-def _run_edits(caps: dict, edits: dict, at: str) -> list[dict]:
+def _run_edits(caps: dict, edits: dict, at: str, ctx: Context) -> list[dict]:
     records = []
     for n, edit in enumerate(edits["edits"], start=1):
-        records.append(_record(edit, edit.get("by") or edits["author"], at, _apply_one(caps, n, edit)))
+        records.append(_record(edit, edit.get("by") or edits["author"], at, _apply_one(caps, n, edit, ctx)))
     return records
 
 
-def apply(doc: dict, edits: dict, at: str) -> dict:
+def apply(doc: dict, edits: dict, at: str, ctx: Context) -> dict:
     out = copy.deepcopy(doc)
     caps = {c["capability_id"]: c for c in out["capabilities"]}
-    records = _run_edits(caps, edits, at)
+    records = _run_edits(caps, edits, at, ctx)
     out["capabilities"] = [caps[cid] for cid in sorted(caps)]
     out["curation"] = [*out.get("curation", []), *records]
     _reset_graph(out)

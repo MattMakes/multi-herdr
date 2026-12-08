@@ -50,8 +50,11 @@ APP = {
     "src/auth/session.py": "class SessionStore:\n    def open(self, user):\n        return {'user': user}\n",
     "src/billing/invoice.py": "def total_with_tax(lines, rate):\n    return sum(lines) * (1 + rate)\n",
     "src/billing/receipt.js": "export function renderReceipt(total) {\n  return `<img src=\"logo.png\">${total}`;\n}\n",
-    "tests/test_auth.py": "from src.auth.login import check_password\n\ndef test_login():\n    assert check_password\n",
+    "tests/test_auth.py": ("from src.auth.login import check_password\n\n\nclass User:\n"
+                           "    def verify(self, secret):\n        return secret == 'ok'\n\n\n"
+                           "def test_login():\n    assert check_password(User(), 'ok')\n"),
     "vendor/lib/pad.js": "module.exports = function pad(s) { return s; };\n",
+    "vendor/lib/icon.png": PNG,
     "dist/bundle.min.js": "var a=1;\n",
     "config/settings.yaml": "theme: dark\n",
     "assets/logo.png": PNG,
@@ -114,7 +117,7 @@ class AcquireToCapabilitiesTest(RecreateTestCase):
         self.assertEqual(by_path["assets/logo.png"]["kind"], "image")
         self.assertEqual(by_path["assets/logo.png"]["constraints"], {"format": "png", "width": 16, "height": 8})
         self.assertEqual(by_path["assets/fonts/body.woff2"]["kind"], "font")
-        self.assertNotIn("vendor/lib/pad.js", by_path)
+        self.assertNotIn("vendor/lib/icon.png", by_path)
         self.assertNotIn("LICENSE", by_path)
         for side in ("drafts", "clean"):
             files = [p for p in (base / side / c.name).rglob("*") if p.is_file()]
@@ -146,7 +149,9 @@ class AcquireToCapabilitiesTest(RecreateTestCase):
             self.assertTrue(cap["acceptance_criteria"], cap["capability_id"])
         auth = next(cap for cap in caps["capabilities"] if cap["capability_id"] == "auth")
         self.assertEqual(auth["evidence_files"], ["src/auth/login.py", "src/auth/session.py", "tests/test_auth.py"])
-        self.assertEqual(auth["unknowns"], [])
+        self.assertEqual(auth["unknowns"], [
+            "The behavior rules are not authored: the behaviors list static evidence only.",
+            "1 test file(s) match this capability by name only; no test assertion is tied to a behavior yet."])
         billing = next(cap for cap in caps["capabilities"] if cap["capability_id"] == "billing")
         self.assertEqual(billing["asset_slots"], ["image/assets/logo.png"])
         self.assertTrue(billing["unknowns"])

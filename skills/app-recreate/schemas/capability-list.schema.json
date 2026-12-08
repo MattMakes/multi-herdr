@@ -80,7 +80,7 @@
       "required": ["op", "capability_id", "by", "at", "detail"],
       "additionalProperties": false,
       "properties": {
-        "op": {"enum": ["merge", "split", "rename", "drop", "set"]},
+        "op": {"enum": ["merge", "split", "rename", "drop", "set", "rules", "add"]},
         "capability_id": {"$ref": "#/$defs/id"},
         "by": {"$ref": "#/$defs/text"},
         "at": {"type": "string", "format": "date-time"},
@@ -95,6 +95,7 @@
       "additionalProperties": false,
       "properties": {
         "capability_id": {"$ref": "#/$defs/id"},
+        "clean_id": {"type": "string", "pattern": "^u-[0-9a-f]{12}$"},
         "title": {"$ref": "#/$defs/text"},
         "summary": {"$ref": "#/$defs/text"},
         "behaviors": {"type": "array", "items": {"$ref": "#/$defs/text"}},

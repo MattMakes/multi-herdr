@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import fcntl
 import os
+import secrets
+from contextlib import contextmanager
 from pathlib import Path
 
 from .. import schema, task
@@ -15,6 +18,8 @@ SUBDIRS = {
 AUTHORITY = "authority"
 OPERATOR = "operator"
 AUTHORITY_SUBDIRS = ("digests", "snapshots")
+CAPABILITY_IDS = "capability-ids.json"
+CAPABILITY_LOCK = "capabilities.lock"
 SKILLS_ROOT = Path(__file__).resolve().parents[4]
 SCHEMA_DIRS = (SKILLS_ROOT / SKILL / "schemas", SKILLS_ROOT / "skill-intake" / "schemas")
 
@@ -78,6 +83,35 @@ def private_root(root: Path) -> Path:
     root.mkdir(mode=0o700, exist_ok=True)
     os.chmod(root, 0o700)
     return root
+
+
+@contextmanager
+def capability_lock(t: Task):
+    lock = private_root(authority_root(t)) / CAPABILITY_LOCK
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _id_map_path(t: Task) -> Path:
+    return private_root(authority_root(t)) / CAPABILITY_IDS
+
+
+def id_secret(t: Task) -> bytes:
+    path = _id_map_path(t)
+    if path.is_file():
+        return bytes.fromhex(task.read_json(path)["secret"])
+    secret = secrets.token_bytes(32)
+    task.write_json(path, {"secret": secret.hex(), "ids": {}})
+    return secret
+
+
+def record_clean_ids(t: Task, doc: dict) -> None:
+    ids = {c["clean_id"]: c["capability_id"] for c in doc["capabilities"] if c.get("clean_id")}
+    task.write_json(_id_map_path(t), {"secret": id_secret(t).hex(), "ids": dict(sorted(ids.items()))})
 
 
 def create(base: Path) -> Task:

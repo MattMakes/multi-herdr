@@ -7,7 +7,7 @@ from .. import task
 from ..task import TaskError
 from . import acquire_app, authority, capabilities, state
 
-HELP = "build the capability list C/capabilities.json from an acquired task (every decision is pending)"
+HELP = "build the capability list C/capabilities.json from an acquired task (features pending, others later)"
 PHASES = ("acquired", "capabilities")
 OUTPUT = "capabilities.json"
 
@@ -29,12 +29,18 @@ def _build(t: task.Task, read_cap: int) -> dict:
         raise TaskError("--max-read-bytes must be 1 or more")
     inv = json.loads(authority.check(t, t.c / "inventory.json"))
     assets = json.loads(authority.check(t, t.c / "asset-manifest.json"))
-    return capabilities.build(t.id, t.c / "quarantine" / "src", inv, assets, read_cap)
+    clean = capabilities.clean_namer(state.id_secret(t))
+    return capabilities.build(t.id, t.c / "quarantine" / "src", inv, assets, read_cap, clean)
+
+
+def decision_text(doc: dict) -> str:
+    counts = capabilities.decisions(doc)
+    return ", ".join(f"{n} {name}" for name, n in counts.items()) or "no decision"
 
 
 def _summary(t: task.Task, result: dict) -> str:
     return (f"recreate capabilities: {len(result['capabilities'])} capabilities, "
-            f"{len(result['unknowns'])} global unknowns, every decision pending; wrote {t.c / OUTPUT}")
+            f"{len(result['unknowns'])} global unknowns, decisions: {decision_text(result)}; wrote {t.c / OUTPUT}")
 
 
 def _publish(t: task.Task, result: dict, full: bool) -> int:
@@ -45,11 +51,18 @@ def _publish(t: task.Task, result: dict, full: bool) -> int:
     return 0
 
 
+def _written(t: task.Task, read_cap: int) -> dict:
+    with state.capability_lock(t):
+        result = _build(_load(str(t.c)), read_cap)
+        authority.record(t, t.c / OUTPUT, state.validate(t.c / OUTPUT, result, "capability-list"))
+        state.record_clean_ids(t, result)
+    return result
+
+
 def run(args) -> int:
     t = _load(args.task)
-    result = _build(t, args.max_read_bytes)
     try:
-        authority.record(t, t.c / OUTPUT, state.validate(t.c / OUTPUT, result, "capability-list"))
+        result = _written(t, args.max_read_bytes)
     except state.SchemaFailure as e:
         print(f"recreate capabilities: internal error: {e}", file=sys.stderr)
         return 1

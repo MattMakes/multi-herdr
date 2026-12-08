@@ -92,7 +92,7 @@
       "required": ["kind", "input", "url", "ref", "commit", "archive_sha256"],
       "additionalProperties": false,
       "properties": {
-        "kind": {"enum": ["local", "git", "archive"]},
+        "kind": {"enum": ["local", "git", "archive", "web"]},
         "input": {"type": "string"},
         "url": {"type": ["string", "null"]},
         "ref": {"type": ["string", "null"]},

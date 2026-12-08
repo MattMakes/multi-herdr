@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import posixpath
 import re
@@ -7,7 +9,7 @@ import tomllib
 from collections import defaultdict
 from operator import itemgetter
 from pathlib import Path, PurePosixPath
-from typing import NamedTuple
+from typing import Callable, NamedTuple
 
 from .. import index
 from . import acquire_app, tokenizer
@@ -19,6 +21,8 @@ MAX_SYMBOLS = 10
 ID_MAX = 64
 TOKEN_SPLIT = re.compile(r"[/_.\-]+")
 ENTRY_ID = "entry-points"
+RESERVED_IDS = frozenset(("scaffold", "standin", ENTRY_ID))
+CLEAN_HEX = 12
 OFFERED = frozenset(("feature", "entry"))
 DOCS_NAMES = frozenset(("docs", "doc", "documentation", "website", "site", "www", "examples", "example"))
 TOOLING_NAMES = frozenset(("scripts", "script", "tools", "tooling", "build", "ci", "github", "config", "configs",
@@ -44,33 +48,58 @@ class Entry(NamedTuple):
     target: str | None
 
 
+class Declared(NamedTuple):
+    manifest: str
+    kind: str
+    name: str
+    candidates: tuple[str, ...]
+
+
+PY_ROOTS = ("", "src/")
+PY_ENDS = (".py", "/__init__.py")
+
+
 def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:ID_MAX].strip("-") or "module"
 
 
-def _common_dirs(paths: list[str]) -> int:
-    dirs = [PurePosixPath(p).parts[:-1] for p in paths]
-    if not dirs:
-        return 0
-    n = 0
-    while all(len(d) > n and d[n] == dirs[0][n] for d in dirs):
-        n += 1
-    return n
+def _tagged(base: str, tag: str) -> str:
+    return f"{base[:ID_MAX - len(tag) - 1].strip('-')}-{tag}"
 
 
-def _parts(rel: str, skip: int) -> list[str]:
-    parts = list(PurePosixPath(rel).parts[skip:])
-    while len(parts) > 1 and parts[0] in CONTAINERS:
+def unreserved(cid: str) -> str:
+    return _tagged(cid, "module") if cid in RESERVED_IDS else cid
+
+
+def _raw_digest(raw: str) -> str:
+    return hashlib.sha256(raw.encode("utf-8", "surrogateescape")).hexdigest()[:6]
+
+
+def id_map(raws: set[str]) -> dict[str, str]:
+    groups: dict[str, list[str]] = defaultdict(list)
+    for raw in sorted(raws):
+        groups[unreserved(slug(raw))].append(raw)
+    return {raw: base if len(members) == 1 else _tagged(base, _raw_digest(raw))
+            for base, members in groups.items() for raw in members}
+
+
+def _scoped(part: str, scope: frozenset[str]) -> bool:
+    return part in CONTAINERS or slug(part) in scope
+
+
+def _parts(rel: str, scope: frozenset[str]) -> list[str]:
+    parts = list(PurePosixPath(rel).parts)
+    while len(parts) > 1 and _scoped(parts[0], scope):
         parts = parts[1:]
     return parts
 
 
 def _top(parts: list[str]) -> str:
-    return slug(parts[0] if len(parts) > 1 else PurePosixPath(parts[0]).stem)
+    return parts[0] if len(parts) > 1 else PurePosixPath(parts[0]).stem
 
 
 def _sub(parts: list[str]) -> str | None:
-    return slug(parts[1]) if len(parts) > 2 and parts[1] not in CONTAINERS else None
+    return parts[1] if len(parts) > 2 and parts[1] not in CONTAINERS else None
 
 
 def _layers_of(tops: dict[str, str], subs: dict[str, str | None]) -> dict[str, set[str]]:
@@ -91,25 +120,27 @@ class _Shape(NamedTuple):
     subs: dict[str, str | None]
     names: set[str]
     layers_of: dict[str, set[str]]
+    ids: dict[str, str]
 
 
-def _shape(sources: list[str]) -> _Shape:
-    skip = _common_dirs(sources)
-    parts = {rel: _parts(rel, skip) for rel in sources}
+def _shape(sources: list[str], scope: frozenset[str]) -> _Shape:
+    parts = {rel: _parts(rel, scope) for rel in sources}
     tops = {rel: _top(p) for rel, p in parts.items()}
     subs = {rel: _sub(p) for rel, p in parts.items()}
-    return _Shape({rel: len(p) for rel, p in parts.items()}, tops, subs, set(tops.values()), _layers_of(tops, subs))
+    ids = id_map(set(tops.values()) | {s for s in subs.values() if s})
+    return _Shape({rel: len(p) for rel, p in parts.items()}, tops, subs, set(tops.values()), _layers_of(tops, subs),
+                  ids)
 
 
 def _home(shape: _Shape, rel: str) -> Placement:
     top, sub = shape.tops[rel], shape.subs[rel]
     if _merges(top, sub, shape.names, shape.layers_of):
-        return Placement(sub, "layer", top)
-    return Placement(top, "folder" if shape.depth[rel] > 1 else "file", None)
+        return Placement(shape.ids[sub], "layer", shape.ids[top])
+    return Placement(shape.ids[top], "folder" if shape.depth[rel] > 1 else "file", None)
 
 
-def place(sources: list[str]) -> dict[str, Placement]:
-    shape = _shape(sources)
+def place(sources: list[str], scope: frozenset[str] = frozenset()) -> dict[str, Placement]:
+    shape = _shape(sources, scope)
     return {rel: _home(shape, rel) for rel in sources}
 
 
@@ -165,6 +196,7 @@ def _behavior(rel: str, text: str | None, lang: str) -> str:
 
 
 NO_TESTS = "No test file covers this capability, so its expected results are not confirmed."
+RULES_UNKNOWN = "The behavior rules are not authored: the behaviors list static evidence only."
 EMPTY_DEPENDS = "depends_on is empty: no import graph has run for this task."
 FIXED_UNKNOWNS = ("Static analysis only: no run of the outside app was observed.", EMPTY_DEPENDS)
 COUNTED_UNKNOWNS = (
@@ -174,6 +206,8 @@ COUNTED_UNKNOWNS = (
     ("submodules", "{} empty submodule folder(s) hold no code, so their code is not analysed."),
 )
 NO_SOURCE = "No source file was found, so no capability is listed."
+WEB_SOURCE = ("The target is a live web origin with no source, so the list starts empty: "
+              "add each capability from a web capture with recreate curate (op add).")
 ASSET_MANIFEST = "asset-manifest.json"
 
 
@@ -182,20 +216,30 @@ def _asset_slots(texts: list[str | None], assets: list[dict]) -> list[str]:
     return sorted(a["slot_id"] for a in assets if any(PurePosixPath(a["path"]).name in t for t in found))
 
 
+def test_unknown(tests: list[str]) -> str:
+    if not tests:
+        return NO_TESTS
+    return (f"{len(tests)} test file(s) match this capability by name only; "
+            "no test assertion is tied to a behavior yet.")
+
+
 def _unknowns(tests: list[str], texts: list[str | None]) -> list[str]:
     unread = texts.count(None)
-    out = [] if tests else [NO_TESTS]
+    out = [RULES_UNKNOWN, test_unknown(tests)]
     if unread:
         out.append(f"{unread} evidence file(s) exceed the read cap and are not analysed.")
     return out
 
 
-def criteria(title: str, tests: list[str]) -> list[str]:
-    out = [f"A capability test shows that the internal app provides each behavior of {title}.",
-           f"For the same inputs, the internal app gives the same observable results as {title}."]
-    if tests:
-        out.append(f"The internal app passes its own tests for the cases that {len(tests)} outside test file(s) check.")
-    return out
+def criteria(title: str) -> list[str]:
+    return [f"A capability test shows that the internal app provides each behavior of {title}.",
+            f"For the same inputs, the internal app gives the same observable results as {title}."]
+
+
+def clean_namer(secret: bytes) -> Callable[[str], str]:
+    def name(cid: str) -> str:
+        return "u-" + hmac.new(secret, cid.encode("utf-8"), hashlib.sha256).hexdigest()[:CLEAN_HEX]
+    return name
 
 
 def _description(key: str, files: list[str], languages: dict) -> dict:
@@ -213,12 +257,13 @@ def _placement_row(rel: str, p: Placement) -> dict:
 
 
 def _identity(key: str, kind: str, files: list[str], ctx: dict) -> dict:
-    return {"capability_id": key, "kind": kind, **_description(key, files, ctx["languages"]),
+    return {"capability_id": key, "clean_id": ctx["clean"](key), "kind": kind,
+            **_description(key, files, ctx["languages"]),
             "decision": default_decision(kind), "decision_source": "default"}
 
 
 def _evidence(key: str, placed: dict[str, Placement], tests: list[str], texts: list[str | None]) -> dict:
-    return {"acceptance_criteria": criteria(_title(key), tests), "depends_on": [],
+    return {"acceptance_criteria": criteria(_title(key)), "depends_on": [],
             "evidence_files": sorted([*placed, *tests]), "unknowns": _unknowns(tests, texts),
             "placements": [_placement_row(rel, placed[rel]) for rel in sorted(placed)]}
 
@@ -242,6 +287,8 @@ def _unknown_counts(inv: dict) -> dict:
 def global_unknowns(inv: dict, sources: list[str]) -> list[str]:
     counts = _unknown_counts(inv)
     out = [*FIXED_UNKNOWNS, *(text.format(counts[key]) for key, text in COUNTED_UNKNOWNS if counts[key])]
+    if inv["source"]["kind"] == "web":
+        return [*out, WEB_SOURCE]
     return out if sources else [*out, NO_SOURCE]
 
 
@@ -252,44 +299,60 @@ def _norm(manifest: str, target: object) -> str | None:
     return None if joined.startswith(("../", "/")) or joined == ".." else joined
 
 
-def _npm_bins(manifest: str, data: dict) -> list[Entry]:
+def _candidates(manifest: str, *targets: object) -> tuple[str, ...]:
+    return tuple(c for c in (_norm(manifest, t) for t in targets) if c)
+
+
+def _npm_bins(manifest: str, data: dict) -> list[Declared]:
     bins = data.get("bin")
     if isinstance(bins, str):
         bins = {str(data.get("name") or posixpath.basename(bins)): bins}
     bins = bins if isinstance(bins, dict) else {}
-    return [Entry(manifest, "command", str(name), _norm(manifest, path)) for name, path in sorted(bins.items())]
+    return [Declared(manifest, "command", str(name), _candidates(manifest, path)) for name, path in sorted(bins.items())]
 
 
-def _npm_main(manifest: str, data: dict) -> list[Entry]:
+def _npm_main(manifest: str, data: dict) -> list[Declared]:
     main = data.get("main")
-    return [Entry(manifest, "main", str(main), _norm(manifest, main))] if main else []
+    return [Declared(manifest, "main", str(main), _candidates(manifest, main))] if main else []
 
 
-def _npm_scripts(manifest: str, data: dict) -> list[Entry]:
+def _npm_scripts(manifest: str, data: dict) -> list[Declared]:
     scripts = data.get("scripts")
-    return [Entry(manifest, "script", str(n), None) for n in sorted(scripts)] if isinstance(scripts, dict) else []
+    return [Declared(manifest, "script", str(n), ()) for n in sorted(scripts)] if isinstance(scripts, dict) else []
 
 
-def _npm_entries(manifest: str, text: str) -> list[Entry]:
+def _npm_entries(manifest: str, text: str) -> list[Declared]:
     data = json.loads(text)
     if not isinstance(data, dict):
         raise ValueError("not an object")
     return [*_npm_bins(manifest, data), *_npm_main(manifest, data), *_npm_scripts(manifest, data)]
 
 
-def _module_path(manifest: str, spec: object) -> str | None:
+def _module_paths(manifest: str, spec: object) -> tuple[str, ...]:
     module = spec.split(":")[0].strip().replace(".", "/") if isinstance(spec, str) else ""
-    return _norm(manifest, module + ".py") if module else None
+    if not module:
+        return ()
+    return _candidates(manifest, *(f"{root}{module}{end}" for root in PY_ROOTS for end in PY_ENDS))
 
 
-def _py_entries(manifest: str, text: str) -> list[Entry]:
+def _py_entries(manifest: str, text: str) -> list[Declared]:
     scripts = tomllib.loads(text).get("project", {}).get("scripts", {})
-    return [Entry(manifest, "command", str(n), _module_path(manifest, s)) for n, s in sorted(scripts.items())]
+    return [Declared(manifest, "command", str(n), _module_paths(manifest, s)) for n, s in sorted(scripts.items())]
 
 
-def _cargo_entries(manifest: str, text: str) -> list[Entry]:
-    bins = [b for b in tomllib.loads(text).get("bin", []) if isinstance(b, dict) and b.get("name")]
-    return [Entry(manifest, "command", str(b["name"]), _norm(manifest, b.get("path"))) for b in bins]
+def _bin_paths(manifest: str, item: dict, package: object) -> tuple[str, ...]:
+    if item.get("path"):
+        return _candidates(manifest, item.get("path"))
+    name = str(item["name"])
+    main = ["src/main.rs"] if name == package else []
+    return _candidates(manifest, f"src/bin/{name}.rs", f"src/bin/{name}/main.rs", *main)
+
+
+def _cargo_entries(manifest: str, text: str) -> list[Declared]:
+    data = tomllib.loads(text)
+    package = (data.get("package") or {}).get("name")
+    bins = [b for b in data.get("bin", []) if isinstance(b, dict) and b.get("name")]
+    return [Declared(manifest, "command", str(b["name"]), _bin_paths(manifest, b, package)) for b in bins]
 
 
 ENTRY_READERS = {"package.json": _npm_entries, "pyproject.toml": _py_entries, "Cargo.toml": _cargo_entries}
@@ -300,7 +363,7 @@ def _manifests(files: list[dict]) -> list[str]:
                   if f["role"] == "manifest" and posixpath.basename(f["path"]) in ENTRY_MANIFESTS)
 
 
-def _read_entries(rel: str, ctx: dict) -> list[Entry] | None:
+def _read_entries(rel: str, ctx: dict) -> list[Declared] | None:
     text = acquire_app.read_text(ctx["root"] / rel, ctx["read_cap"])
     try:
         return ENTRY_READERS[posixpath.basename(rel)](rel, text) if text is not None else None
@@ -308,13 +371,22 @@ def _read_entries(rel: str, ctx: dict) -> list[Entry] | None:
         return None
 
 
+def _resolved(d: Declared, known: dict) -> Entry:
+    return Entry(d.manifest, d.kind, d.name, next((c for c in d.candidates if c in known), None))
+
+
 def entries(files: list[dict], ctx: dict) -> tuple[list[Entry], list[str]]:
     found, broken = [], []
     for rel in _manifests(files):
         read = _read_entries(rel, ctx)
-        found += read or []
+        found += [_resolved(d, ctx["languages"]) for d in read or []]
         broken += [] if read is not None else [rel]
     return found, broken
+
+
+def unplaced(found: list[Entry]) -> list[str]:
+    return [f"The entry `{e.name}` that `{e.manifest}` declares has no file in the inventory, "
+            "so its code is not placed." for e in found if e.kind != "script" and e.target is None]
 
 
 def _subcommand_lines(e: Entry, ctx: dict) -> list[str]:
@@ -347,12 +419,13 @@ def _paths(files: list[dict], wanted: str) -> list[str]:
 
 
 def _target(inv: dict) -> dict:
-    return {"kind": "repo", "source": inv["source"], "tree_sha256": inv["tree_sha256"],
+    kind = "web" if inv["source"]["kind"] == "web" else "repo"
+    return {"kind": kind, "source": inv["source"], "tree_sha256": inv["tree_sha256"],
             "primary_language": inv["primary_language"], "languages": inv["languages"]}
 
 
-def _placements(sources: list[str], found: list[Entry]) -> dict[str, Placement]:
-    placed = place(sources)
+def _placements(sources: list[str], found: list[Entry], scope: frozenset[str]) -> dict[str, Placement]:
+    placed = place(sources, scope)
     targets = {e.target for e in found if e.kind != "script"}
     return {rel: Placement(ENTRY_ID, "entry", None) if rel in targets else p for rel, p in placed.items()}
 
@@ -372,7 +445,7 @@ def _folder_capabilities(groups: dict[str, dict[str, Placement]], tests: list[st
 
 def _capabilities(files: list[dict], found: list[Entry], ctx: dict) -> list[dict]:
     tests = _paths(files, "test")
-    groups = _by_key(_placements(_paths(files, "source"), found))
+    groups = _by_key(_placements(_paths(files, "source"), found, ctx["scope"]))
     entry = [_entry_capability(found, groups.get(ENTRY_ID, {}), tests_for(ENTRY_ID, tests), ctx)] if found else []
     return sorted(_folder_capabilities(groups, tests, ctx) + entry, key=itemgetter("capability_id"))
 
@@ -381,14 +454,34 @@ def _broken_unknowns(broken: list[str]) -> list[str]:
     return [f"`{rel}` cannot be parsed, so its declared entries are not listed." for rel in broken]
 
 
-def build(task_id: str, root: Path, inv: dict, assets: dict, read_cap: int) -> dict:
-    ctx = {"root": root, "read_cap": read_cap, "assets": assets["assets"],
+def _package_name(rel: str, text: str) -> object:
+    if rel == "package.json":
+        data = json.loads(text)
+        return str(data.get("name") or "").rsplit("/", 1)[-1] if isinstance(data, dict) else None
+    data = tomllib.loads(text)
+    return (data.get("project") or data.get("package") or {}).get("name")
+
+
+def package_scope(files: list[dict], ctx: dict) -> frozenset[str]:
+    names = set()
+    for rel in [f["path"] for f in files if f["path"] in ENTRY_MANIFESTS and f["sha256"] is not None]:
+        text = acquire_app.read_text(ctx["root"] / rel, ctx["read_cap"])
+        try:
+            names.add(_package_name(rel, text or ""))
+        except (ValueError, AttributeError):
+            continue
+    return frozenset(slug(n) for n in names if isinstance(n, str) and n.strip())
+
+
+def build(task_id: str, root: Path, inv: dict, assets: dict, read_cap: int, clean: Callable[[str], str]) -> dict:
+    ctx = {"root": root, "read_cap": read_cap, "assets": assets["assets"], "clean": clean,
            "languages": {f["path"]: f["language"] for f in inv["files"]}}
+    ctx["scope"] = package_scope(inv["files"], ctx)
     found, broken = entries(inv["files"], ctx)
     return {
         "schema_version": SCHEMA_VERSION, "task_id": task_id, "target": _target(inv),
         "licence": inv["licence"], "asset_manifest": ASSET_MANIFEST,
-        "unknowns": global_unknowns(inv, _paths(inv["files"], "source")) + _broken_unknowns(broken),
+        "unknowns": global_unknowns(inv, _paths(inv["files"], "source")) + _broken_unknowns(broken) + unplaced(found),
         "capabilities": _capabilities(inv["files"], found, ctx),
     }
 
@@ -407,7 +500,15 @@ def summary(path: Path, doc: dict) -> dict:
         kinds[cap.get("kind", "feature")] += 1
     offered = [c["capability_id"] for c in caps if c.get("kind", "feature") in OFFERED]
     return {"artifact": str(path), "capabilities": len(caps), "kinds": dict(sorted(kinds.items())),
-            "offered_for_build": _capped(offered), "global_unknowns": len(doc["unknowns"])}
+            "decisions": decisions(doc), "offered_for_build": _capped(offered),
+            "global_unknowns": len(doc["unknowns"])}
+
+
+def decisions(doc: dict) -> dict[str, int]:
+    counts: dict[str, int] = defaultdict(int)
+    for cap in doc["capabilities"]:
+        counts[cap["decision"]] += 1
+    return dict(sorted(counts.items()))
 
 
 def brief(data: dict) -> str:
