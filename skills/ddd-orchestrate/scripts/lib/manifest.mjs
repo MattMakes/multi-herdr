@@ -166,42 +166,78 @@ function relToCwd(dir) {
   return rel.split(path.sep).join("/");
 }
 
-export function markStep(dir, step, status, opts = {}) {
-  const file = path.join(dir, "manifest.json");
-  if (!fs.existsSync(file)) throw new ExitError(`error: ${file} not found — run ddd init first`);
+const WALKED_STATUSES = ["done", "draft"];
+
+function requireManifest(file) {
+  return fs.existsSync(file) ? file : exitFailure(`error: ${file} not found — run ddd init first`);
+}
+
+function questionCount(oq) {
+  return Array.isArray(oq) ? oq.length : (isDict(oq) ? Object.keys(oq).length : 0);
+}
+
+function countOf(doc) {
+  return questionCount(isDict(doc) ? doc.open_questions : undefined);
+}
+
+function readQuestionCount(file) {
+  let found = {};
+  try {
+    found = { open_questions: countOf(JSON.parse(fs.readFileSync(file, "utf8"))) };
+  } catch {
+    found = {};
+  }
+  return found;
+}
+
+function foundQuestions(stepJson) {
+  return fs.existsSync(stepJson) ? readQuestionCount(stepJson) : {};
+}
+
+function questionsField(dir, step, opts) {
+  return isGiven(opts.openQuestions) ? { open_questions: opts.openQuestions } : foundQuestions(path.join(dir, stepFolder(step), `${step}.json`));
+}
+
+function walkedField(dir, step, status, opts) {
+  const walk = !isGiven(opts.artifacts) && WALKED_STATUSES.includes(status);
+  const found = walk ? walkArtifacts(dir, path.join(dir, stepFolder(step))) : [];
+  return found.length ? { artifacts: found } : {};
+}
+
+function markedFields(step, status, opts, dir) {
+  return [
+    { status, updated: now() },
+    opts.mode ? { mode: opts.mode } : {},
+    isGiven(opts.artifacts) ? { artifacts: opts.artifacts } : {},
+    questionsField(dir, step, opts),
+    walkedField(dir, step, status, opts),
+    isGiven(opts.note) ? { note: opts.note } : {},
+  ];
+}
+
+function markLine(step, status, entry) {
+  const questions = isGiven(entry.open_questions) ? ` (${entry.open_questions} open questions)` : "";
+  const n = Array.isArray(entry.artifacts) ? entry.artifacts.length : 0;
+  return `${step}: ${status}${questions}${n ? `, ${n} artifacts` : ""}`;
+}
+
+function markEntry(m, fields) {
+  const [step] = fields;
+  return Object.assign(setdefault(setdefault(m, "steps", {}), step, {}), ...markedFields(...fields));
+}
+
+function markManifest(file, fields) {
   const m = readManifest(file);
-  const entry = setdefault(setdefault(m, "steps", {}), step, {});
-  entry.status = status;
-  entry.updated = now();
-  if (opts.mode) entry.mode = opts.mode;
-  if (opts.artifacts !== undefined && opts.artifacts !== null) entry.artifacts = opts.artifacts;
-  const folder = stepFolder(step);
-  if (opts.openQuestions !== undefined && opts.openQuestions !== null) {
-    entry.open_questions = opts.openQuestions;
-  } else {
-    const art = path.join(dir, folder, `${step}.json`);
-    if (fs.existsSync(art)) {
-      try {
-        const doc = JSON.parse(fs.readFileSync(art, "utf8"));
-        const oq = isDict(doc) ? doc.open_questions : undefined;
-        entry.open_questions = Array.isArray(oq) ? oq.length : (isDict(oq) ? Object.keys(oq).length : 0);
-      } catch {
-      }
-    }
-  }
-  if ((opts.artifacts === undefined || opts.artifacts === null) && (status === "done" || status === "draft")) {
-    const found = walkArtifacts(dir, path.join(dir, folder));
-    if (found.length) entry.artifacts = found;
-  }
-  if (opts.note !== undefined && opts.note !== null) entry.note = opts.note;
+  const entry = markEntry(m, fields);
   m.updated = now();
   writeManifest(file, m);
-  const oq = entry.open_questions;
-  const n = Array.isArray(entry.artifacts) ? entry.artifacts.length : 0;
-  const line = `${step}: ${status}` +
-    (oq !== undefined && oq !== null ? ` (${oq} open questions)` : "") +
-    (n ? `, ${n} artifacts` : "");
-  return { path: file, entry, stdout: [line] };
+  return entry;
+}
+
+export function markStep(dir, step, status, opts = {}) {
+  const file = requireManifest(path.join(dir, "manifest.json"));
+  const entry = markManifest(file, [step, status, opts, dir]);
+  return { path: file, entry, stdout: [markLine(step, status, entry)] };
 }
 
 export function stepFolder(step) {
