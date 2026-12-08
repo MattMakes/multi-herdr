@@ -72,7 +72,7 @@ def spec(unit: str) -> dict:
         "scenarios": [{"scenario_id": "two", "title": "The result of 2 numbers", "behavior_ids": ["b1"],
                        "steps": [{"action": "run", "target": "result", "input": {"count": 2}}],
                        "expect": [{"subject": "status", "op": "equals", "value": 0}]}],
-        "provenance": {"unit_id": unit, "notes": "observed in run r1"},
+        "provenance": {"unit_id": unit},
         "review": {"reviewer": "sanitizer", "status": "approved", "notes": "clean"},
     }
 

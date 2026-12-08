@@ -54,8 +54,8 @@ operator, who runs it outside the sandbox. Never copy the files by hand.
 
 ## Compare
 
-`recreate compare <outside-list> <inside-list> [--map FILE]
-[--out-selection PATH]` compares 2 capability lists (schema
+`recreate compare <outside-list> <inside-list> [--map FILE]` compares 2
+capability lists (schema
 `capability-list`). Use it for an outside list against the `capabilities.json`
 of the internal app, or for 2 revisions of the outside app.
 
@@ -67,22 +67,27 @@ It prints JSON (schema `capability-compare`) with 3 groups:
   and the added and removed behaviors.
 
 Status is `unknown_coverage` when a side has no behaviors, or when the
-behaviors are equal but a side has unknowns. Behavior text is compared without
-case and extra spaces. The behaviors of an exported list come from the unit
-specs, so their words differ from the outside list.
+behaviors are equal but a side has unknowns. Prose is compared without case
+and extra spaces. Text in double quotes or backticks keeps its case and
+spaces. When 1 list is exported (kind internal) and the other is not,
+behaviors that differ give unknown_coverage, not changed. The behaviors of an
+exported list come from the unit specs, so their words differ from the outside
+list.
 
 `--map` is a JSON object `{"<outside_id>": "<internal_id>"}` for ids that
 differ. 2 outside ids must not map to 1 internal id.
 
-`--out-selection` writes the `only_outside` and `changed` capabilities as a
-pending capability list. It does not overwrite a file that differs.
+A map entry whose internal id is not in the inside list is refused with exit
+2. An input over 16 MiB, a repeated key or an invalid Unicode value is refused
+with exit 2.
 
 Exit 0 done, 2 caller mistake.
 
 ## Grow the internal app
 
 1. Run `acquire`, `capabilities` and `graph` on the new revision.
-2. Run `compare` with the new list, the internal list and `--out-selection`.
+2. Run `compare` with the new list and the internal list. The stderr summary
+   names the `only_outside` capabilities.
 3. Show the operator the 3 groups. The operator marks `build`, `later` or
    `never` at the GATE 1 of the new task.
 4. Export to the internal app. The new branch holds the earlier capabilities

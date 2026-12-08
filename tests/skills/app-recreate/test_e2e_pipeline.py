@@ -74,7 +74,7 @@ def spec(unit: str, depends_on: list[str], wave: int) -> dict:
         "scenarios": [{"scenario_id": "two-lines", "title": "The total of 2 lines", "behavior_ids": ["b1"],
                        "steps": [{"action": "run", "target": "total", "input": {"lines": 2}}],
                        "expect": [{"subject": "status", "op": "equals", "value": 0}]}],
-        "provenance": {"unit_id": unit, "notes": "observed in run r1"},
+        "provenance": {"unit_id": unit},
         "review": {"reviewer": "sanitizer", "status": "approved", "notes": "clean"},
     }
 
