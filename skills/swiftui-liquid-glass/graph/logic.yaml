@@ -1,0 +1,162 @@
+schema_version: 1
+skill: swiftui-liquid-glass
+source_digest: "sha256:18a15cba6bba562d9691526feab27c4e7fa7475551d9cdd0922c3522d101febd"
+kind: workflow
+intent: >-
+  Review, improve or newly build SwiftUI features with the iOS 26+ Liquid
+  Glass API. SKILL.md holds 3 paths (review, improve, implement), a review
+  checklist, an implementation checklist and 3 snippets. The reference file
+  holds the deep branches: glassEffectUnion for dynamic groups, glassEffectID
+  morphing with a namespace, the background extension effect, horizontal
+  scrolling under a sidebar and the custom badge example.
+triggers:
+  - phrase: "adopt Liquid Glass in SwiftUI UI"
+    when: "the task adds or changes SwiftUI views that use the iOS 26+ glass material"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "review Liquid Glass usage"
+    when: "the task checks existing glassEffect code for correctness, performance or design"
+    depth: 1
+    source: {file: SKILL.md, section: "1) Review an existing feature"}
+  - phrase: "refactor a feature to Liquid Glass"
+    when: "the task replaces custom blurs or materials with native glass"
+    depth: 1
+    source: {file: SKILL.md, section: "2) Improve a feature using Liquid Glass"}
+  - phrase: "glass fallback for earlier iOS versions"
+    when: "the code must run below iOS 26"
+    depth: 1
+    source: {file: SKILL.md, section: Core Guidelines}
+  - phrase: "merge several glass views into one shape"
+    when: "views created dynamically or outside an HStack or VStack must share 1 glass effect"
+    depth: 2
+    source: {file: references/liquid-glass.md, section: Uniting Multiple Glass Effects}
+  - phrase: "morphing transition between glass views"
+    when: "glass views appear or disappear with an animated hierarchy change"
+    depth: 2
+    source: {file: references/liquid-glass.md, section: Creating Morphing Transitions}
+  - phrase: "stretch content behind a sidebar or inspector"
+    when: "a background view must extend into the safe area beside a sidebar"
+    depth: 2
+    source: {file: references/liquid-glass.md, section: Background Extension Effect}
+  - phrase: "horizontal scroll view under the sidebar"
+    when: "a horizontal scroll view touches the sidebar or inspector edge"
+    depth: 2
+    source: {file: references/liquid-glass.md, section: Extending Horizontal Scrolling Under Sidebar}
+  - phrase: "custom glass badge or chip"
+    when: "the task builds a custom glass component such as a badge"
+    depth: 2
+    source: {file: references/liquid-glass.md, section: "Example: Custom Badge with Liquid Glass"}
+skill_links:
+  - type: composes_with
+    target: swiftui-pro
+    when: ["the task reviews or writes general SwiftUI code around the glass views"]
+    reason: "swiftui-pro owns general SwiftUI rules; this skill owns the glass APIs."
+  - type: composes_with
+    target: swiftui-performance-audit
+    when: ["glass views cause slow rendering"]
+    reason: "swiftui-performance-audit finds render cost that many separate glass effects can cause."
+  - type: composes_with
+    target: swiftui-accessibility-auditor
+    when: ["the glass surfaces hold text or controls"]
+    reason: "contrast and reduce-transparency checks of glass surfaces belong to swiftui-accessibility-auditor."
+  - type: similar_to
+    target: ui-redesign
+    reason: "both change the look of an existing interface; ui-redesign is not limited to the glass API."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Pick the path that matches the request."
+    entry_conditions: ["the task involves Liquid Glass in SwiftUI"]
+    exit_conditions: ["the path is review, improve or implement"]
+    steps:
+      - id: choose-path
+        when: "the task starts"
+        do: "Choose review, improve or implement from the Workflow Decision Tree."
+        check: "1 of the 3 paths is named"
+        source: {file: SKILL.md, section: Workflow Decision Tree}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Find the target code and the glass candidates."
+    entry_conditions: ["a path is chosen"]
+    exit_conditions: ["the target views and their glass role are listed"]
+    steps:
+      - id: inspect-existing
+        when: "the path is review or improve"
+        do: "Inspect where glass is used and where it should not be; list target surfaces, chips, buttons and cards."
+        check: "each target view is listed with glass or no glass"
+        needs: [choose-path]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "1) Review an existing feature"}
+      - id: design-surfaces
+        when: "the path is implement"
+        do: "Design the glass surfaces first: shape, prominence and grouping."
+        check: "each surface has a shape, a prominence and a group"
+        needs: [choose-path]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "3) Implement a new feature using Liquid Glass"}
+  - id: act
+    type: ACT
+    goal: "Apply the glass APIs."
+    entry_conditions: ["the targets are known"]
+    exit_conditions: ["glass modifiers, containers and fallbacks are in the code"]
+    steps:
+      - id: group-in-container
+        when: "more than 1 glass element coexists"
+        do: "Wrap the glass elements in GlassEffectContainer and tune its spacing."
+        check: "no sibling glass views sit outside a GlassEffectContainer"
+        needs: [inspect-existing, design-surfaces]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Implementation Checklist}
+      - id: apply-glass
+        when: "the targets are known"
+        do: "Add .glassEffect after layout and appearance modifiers, with a consistent shape; use .interactive() only on tappable or focusable elements; use .buttonStyle(.glass) or .glassProminent for actions."
+        check: "glassEffect is the last appearance modifier and interactive() appears only on controls"
+        needs: [inspect-existing, design-surfaces]
+        source: {file: SKILL.md, section: Core Guidelines}
+      - id: add-fallback
+        when: "the code runs below iOS 26"
+        do: "Gate glass with #available(iOS 26, *) and give a non-glass fallback such as .ultraThinMaterial."
+        check: "each glass use sits in an availability check with an else branch"
+        needs: [apply-glass]
+        source: {file: SKILL.md, section: Quick Snippets}
+      - id: add-morphing
+        when: "the view hierarchy changes with animation"
+        do: "Add glassEffectID with a @Namespace to each morphing view inside the container, and animate the change."
+        check: "each morphing view has a unique glassEffectID in the same namespace"
+        needs: [group-in-container]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/liquid-glass.md, section: Creating Morphing Transitions}
+  - id: verify
+    type: VERIFY
+    goal: "Check the result against the review checklist."
+    entry_conditions: ["glass changes are made, or a review target is chosen"]
+    exit_conditions: ["each checklist item passes or has a finding"]
+    steps:
+      - id: run-review-checklist
+        when: "glass code is written or reviewed"
+        do: "Check availability, composition, modifier order, interactivity, transitions and consistency."
+        check: "each of the 6 checklist items is marked pass or fail"
+        needs: [apply-glass]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Review Checklist}
+findings:
+  - code: missing_verify
+    severity: medium
+    detail: "No step builds the app or renders a preview; the review checklist is read from code only, and the skill never says to compile the code against the iOS 26 SDK."
+    target: run-review-checklist
+  - code: missing_finalize
+    severity: low
+    detail: "SKILL.md names no report format or output of review findings; it ends with Resources."
+    target: run-review-checklist
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits glassEffectUnion, background extension and sidebar scrolling; they live only in references/liquid-glass.md and SKILL.md does not point to them by section."
+    target: add-morphing
+  - code: other
+    severity: low
+    detail: "SKILL.md says Quick Snippets use 24 spacing and the reference uses 40; the guidance on how spacing controls merging sits only in the reference."
+    target: group-in-container
