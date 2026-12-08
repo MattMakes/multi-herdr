@@ -1,0 +1,225 @@
+schema_version: 1
+skill: architecture-review
+source_digest: "sha256:2d79b04826b41425cb0f566760db10bacbc24631202c4288ad79e954daa38043"
+kind: workflow
+intent: >-
+  Judge whether a diff, branch, PR or design document fits the surrounding system
+  by recording intended layering before reading the diff, mapping dependency edge
+  changes, examining boundaries, contracts, coupling and reversibility, and
+  producing a read-only report ranked by consequence with file-and-line evidence
+  and concrete failure paths. It also checks plan conformance (rating deviations
+  as better or worse), separates pre-existing coupling from new coupling, allows
+  empty "sound" verdicts without manufactured findings, and routes out-of-scope
+  issues to code-review, code-analysis or security-review.
+triggers:
+  - phrase: "structural verdict on a diff, branch or design document"
+    when: "a diff, PR or design needs a boundary, contract, coupling and reversibility review before merge or build"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "boundaries, dependency direction, honest contracts and data ownership"
+    when: "judging whether a change fits the system's layering, failure isolation and reversibility"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "check an implementation against an architecture plan"
+    when: "a plan or design exists and structural deviations must be judged better or worse"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "map new, removed or changed dependency edges"
+    when: "auditing how a change alters imports, calls, shared types, tables, events or config keys"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "domain layer imports web framework, database driver or CLI"
+    when: "a dependency points the wrong way or an adapter detail leaks across a seam"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "interface hides panics, untyped errors or unstated concurrency promises"
+    when: "checking contract honesty, versioning compatibility, idempotency or nullable/empty semantics"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "temporal coupling, shared mutable state or growing god module"
+    when: "separating newly introduced or worsened coupling from pre-existing coupling"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "reversibility cost, blast radius and testability without live infrastructure"
+    when: "evaluating six-month undo cost, timeouts or fallbacks, and whether tests can reach new paths"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "read-only architecture review report ranked by consequence"
+    when: "producing Blocker, Should fix and Consider findings with Permits and Instead directions without editing code"
+    depth: 1
+    source: {file: SKILL.md, section: Finding format}
+skill_links:
+  - type: composes_with
+    target: code-review
+    class: informational
+    when: ["the diff also needs line-level correctness, style, naming or local bug review"]
+    reason: "architecture-review routes style, naming and local bug findings out of scope to code-review."
+  - type: composes_with
+    target: code-analysis
+    class: informational
+    when: ["the change needs quantitative complexity or metric measurements"]
+    reason: "architecture-review routes metric and complexity number findings out of scope to code-analysis."
+  - type: composes_with
+    target: security-review
+    class: informational
+    when: ["the change introduces security, credential, parsing or trust-boundary risks"]
+    reason: "architecture-review routes security audit findings out of scope to security-review."
+  - type: composes_with
+    target: system-design
+    class: informational
+    when: ["reviewing a design document before build, or when rework requires comparing architectural options"]
+    reason: "system-design produces the design document and option tradeoffs that architecture-review evaluates."
+  - type: composes_with
+    target: codebase-design
+    class: informational
+    when: ["judging module depth, seam placement and interface testability"]
+    reason: "codebase-design defines the deep-module and seam principles that inform boundary and testability findings."
+  - type: composes_with
+    target: api-contracts
+    class: informational
+    when: ["the change modifies an HTTP, RPC, queue, CLI or public library boundary"]
+    reason: "api-contracts specifies the error model, idempotency, ordering and compatibility rules checked in step 3b."
+  - type: similar_to
+    target: improve-codebase-architecture
+    class: informational
+    reason: "both evaluate structural fit and seam leakage; architecture-review is a read-only verdict on a diff or design, while improve-codebase-architecture scans a codebase for module-deepening refactors."
+  - type: similar_to
+    target: check
+    class: informational
+    when: ["verifying an implementation against a plan"]
+    reason: "check verifies requirement delivery and tests against a plan, whereas architecture-review judges structural fit and whether plan deviations are better or worse."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Establish the change scope and record intended system layering before reading the diff."
+    entry_conditions: ["a diff, branch, PR or design document is assigned for architectural review"]
+    exit_conditions: ["inputs are identified and 3 to 6 path-cited intended-structure lines exist"]
+    steps:
+      - id: gather-inputs
+        when: "an architecture review starts"
+        do: "Identify the change (`git diff <base>...HEAD`, PR or design file), any governing plan, and surrounding modules, callers, tests, architecture docs, ADRs, layout rules and architecture tests."
+        check: "the change scope, optional plan path and surrounding architecture docs or tests are listed before reading the diff"
+        source: {file: SKILL.md, section: Inputs}
+      - id: learn-intended-structure
+        when: "the inputs are identified and before reading the diff"
+        do: "Write 3 to 6 lines describing intended layering, dependency direction, data ownership, I/O and trust boundaries from docs and tests, or infer from the import graph and mark `[inferred]`."
+        check: "3 to 6 intended-structure lines exist and every line cites a repository path"
+        needs: [gather-inputs]
+        source: {file: SKILL.md, section: Workflow}
+  - id: map-structure
+    type: ACQUIRE
+    goal: "Record every dependency edge added, removed or changed by the change."
+    entry_conditions: ["the intended structure is written down with paths"]
+    exit_conditions: ["every dependency change is listed as an `A -> B` edge marked new, removed or changed"]
+    steps:
+      - id: map-dependency-edges
+        when: "the intended structure is recorded"
+        do: "Inspect the diff or design and list new, removed and changed dependencies (imports, calls, shared types, shared tables, events, config keys) as `A -> B` edges using language tools (`cargo tree`, `go list -deps`, `madge`, `pydeps`, call graph) or import grep."
+        check: "every `A -> B` edge is marked new, removed or changed so newly introduced edges are distinguished from pre-existing ones"
+        needs: [learn-intended-structure]
+        source: {file: SKILL.md, section: Workflow}
+  - id: examine
+    type: REASON
+    goal: "Evaluate boundaries, contracts, coupling, reversibility and plan conformance, then prove and rank findings."
+    entry_conditions: ["dependency edges are mapped"]
+    exit_conditions: ["every surviving finding is proven with file-and-line evidence and a concrete failure path, and ranked by consequence"]
+    steps:
+      - id: check-boundaries
+        when: "dependency edges are mapped"
+        do: "Check whether knowledge sits where it belongs: wrong-way dependencies, adapter or storage details leaking across seams, duplicated rules needing sync, and multi-writer or private-store data access."
+        check: "candidate boundary violations cite exact modules, imports or signatures"
+        needs: [map-dependency-edges]
+        source: {file: SKILL.md, section: Workflow}
+      - id: check-contracts
+        when: "boundaries have been examined"
+        do: "Check interface honesty: hidden panics or untyped errors, unstated or broken ordering, idempotency, retry or concurrency promises, unversioned public shape changes, and inconsistent nullable/optional/empty semantics."
+        check: "candidate contract violations cite the interface signature and the hidden or conflicting promise"
+        needs: [check-boundaries]
+        source: {file: SKILL.md, section: Workflow}
+      - id: check-coupling
+        when: "contracts have been examined"
+        do: "Check temporal coupling, shared mutable state, global singletons, widely read config keys, wide interfaces and growing god modules; label pre-existing coupling and exclude it unless the change makes it worse."
+        check: "each coupling note states whether it is new, worsened or pre-existing"
+        needs: [check-contracts]
+        source: {file: SKILL.md, section: Workflow}
+      - id: check-reversibility
+        when: "coupling has been examined"
+        do: "Assess six-month undo cost (persisted formats, public APIs, schemas, new infrastructure vs internal code), failure blast radius (timeouts, bounds, fallbacks) and testability without live infrastructure."
+        check: "reversibility, failure-isolation and test-reachability risks cite the affected boundary or component"
+        needs: [check-coupling]
+        source: {file: SKILL.md, section: Workflow}
+      - id: check-plan-conformance
+        when: "a plan or design document governs the change"
+        do: "Compare the implementation against the plan; record only material deviations and state whether each deviation is better or worse than the plan."
+        check: "plan conformance states `matches` or names each material deviation with a better/worse rationale"
+        needs: [map-dependency-edges]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Inputs}
+      - id: prove-findings
+        when: "all four structural questions have been examined"
+        do: "For each candidate finding, identify file-and-line evidence, mark claims `checked` or `inferred`, and write the concrete failure it permits; drop any candidate without a concrete failure."
+        check: "every surviving finding has file-and-line locations, checked/inferred marks, and a `Permits:` sentence a builder could turn into a test or example"
+        needs: [check-boundaries, check-contracts, check-coupling, check-reversibility]
+        source: {file: SKILL.md, section: Workflow}
+      - id: rank-findings
+        when: "candidate findings are proven or dropped"
+        do: "Group repeated instances into 1 finding per structural problem and rank by consequence (`Blocker`, `Should fix`, `Consider`) without manufacturing findings when the design is sound."
+        check: "findings are ordered by consequence with 1 structural problem per finding, or the review records 0 findings for a sound design"
+        needs: [prove-findings]
+        source: {file: SKILL.md, section: Workflow}
+  - id: author-report
+    type: ACT
+    goal: "Write the read-only review report using the finding format and report template."
+    entry_conditions: ["findings are proven and ranked, or the design is judged sound"]
+    exit_conditions: ["the report contains the verdict, intended structure, dependency changes, ranked findings, plan conformance and routed out-of-scope lines"]
+    steps:
+      - id: draft-report
+        when: "findings are ranked"
+        do: "Format each finding with severity, Where, What, Permits, Instead (direction only, not a patch) and Evidence (`checked`/`inferred`), populate the report template, route out-of-scope style/bug/metric/security items in 1 line each, or state a 1-sentence `sound` verdict when empty."
+        check: "the report uses the template sections, gives directional `Instead` guidance rather than patches, and includes no style or formatting findings unless a name lies about a contract"
+        needs: [rank-findings]
+        source: {file: SKILL.md, section: Report template}
+  - id: verify
+    type: VERIFY
+    goal: "Confirm the review satisfies every checklist item and leaves repository code untouched."
+    entry_conditions: ["the report is drafted"]
+    exit_conditions: ["all 6 review checklist items pass and no code file was modified"]
+    steps:
+      - id: verify-review-checklist
+        when: "the report is drafted"
+        do: "Verify all 6 Review checklist items: intended structure with paths written before diff, dependency edges listed, every finding has location, Permits and checked/inferred marks, findings ranked without manufacturing, pre-existing problems labelled and not counted, and no code edited."
+        check: "all 6 checklist items are satisfied and `git status` shows no edited code files"
+        needs: [draft-report]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Review checklist}
+  - id: deliver
+    type: FINALIZE
+    goal: "Deliver the read-only architecture review report to the caller."
+    entry_conditions: ["the review checklist passes"]
+    exit_conditions: ["the report is saved to the task's assigned path or returned in DONE:"]
+    steps:
+      - id: deliver-report
+        when: "the review checklist passes"
+        do: "Write the report to the path named in the task, or return it directly in `DONE:` if it is short; make no code edits."
+        check: "the task-named report file exists with the complete report, or the short report is returned in `DONE:`"
+        needs: [verify-review-checklist]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the plan-conformance review branch (judging whether deviations from a plan are better or worse) and the explicit routing of out-of-scope findings to code-review, code-analysis and security-review."
+    target: check-plan-conformance
+  - code: conflict
+    severity: low
+    detail: "Workflow step 5 says 'If the design is sound, say so in one sentence and stop', while the Report template and Review checklist require writing Intended structure with paths and Dependency changes."
+    target: draft-report
+  - code: other
+    severity: low
+    detail: "Workflow step 6 gives no default output path when a long report has no task-named file, and omits escalation instructions (horch tell orchestrator) when the base ref, design file or plan is missing."
+    target: deliver-report
+  - code: other
+    severity: low
+    detail: "Inputs names CLAUDE.md as an example architecture-notes file but omits AGENTS.md."
+    target: gather-inputs
