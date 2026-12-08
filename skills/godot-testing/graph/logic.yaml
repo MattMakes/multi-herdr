@@ -1,0 +1,259 @@
+schema_version: 1
+skill: godot-testing
+source_digest: "sha256:2eebe16855535939de3b0cb0eb0dc440ddec118c1d45684e62ffd4d598a35e39"
+kind: reference
+intent: >-
+  Reference for tests in Godot 4.3+ projects: choose GUT or gdUnit4, run the
+  RED-GREEN-REFACTOR loop, lay out test files, run the suites from the CLI and
+  CI, and read their exit codes and logs. Deep branches in references cover
+  test layers, frame stepping instead of sleeps, seeded randomness and
+  fuzzing, golden state files, performance budgets, orphan checks, multiplayer
+  tests in one process, and GUT install and autoload access for a headless
+  worker.
+triggers:
+  - phrase: "write or fix tests for a Godot project with GUT or gdUnit4"
+    when: "the task adds, runs or repairs tests in a Godot project"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose between GUT and gdUnit4"
+    when: "the project has no test framework yet or mixes GDScript and C#"
+    depth: 1
+    source: {file: SKILL.md, section: Framework Selection}
+  - phrase: "TDD cycle on a Godot component"
+    when: "the task needs a worked RED, GREEN and REFACTOR example in GDScript or C#"
+    depth: 1
+    source: {file: references/tdd-workflow.md, section: "TDD Workflow: RED-GREEN-REFACTOR"}
+  - phrase: "test passes locally but CI exit code is 0 with no tests run"
+    when: "a CI step must catch a parse error or an empty test run that exits 0"
+    depth: 1
+    source: {file: SKILL.md, section: Running Tests}
+  - phrase: "GitHub Actions workflow for Godot tests"
+    when: "the task adds a CI job that runs the suite headless"
+    depth: 2
+    source: {file: references/running-tests.md, section: GitHub Actions CI}
+  - phrase: "gdUnit4 exit code 100, 101, 103 or 105"
+    when: "a gdUnit4 run exits with a code that is not 0"
+    depth: 2
+    source: {file: references/running-tests.md, section: gdUnit4 CLI}
+  - phrase: "gdUnit4Net dotnet test for C# suites"
+    when: "a C# test suite must run through dotnet test with a runsettings file"
+    depth: 2
+    source: {file: references/running-tests.md, section: gdUnit4 CLI}
+  - phrase: "signal, mock or async await test pattern"
+    when: "the test needs a signal watch, a double or mock, or an await on frames"
+    depth: 1
+    source: {file: references/testing-patterns.md, section: Testing Patterns}
+  - phrase: "flaky test that waits on a timer or sleep"
+    when: "a test is slow or flaky because it waits wall-clock time"
+    depth: 1
+    source: {file: references/deterministic-tests.md, section: "Step frames, never sleep"}
+  - phrase: "pick the smallest test layer"
+    when: "the task must decide between a unit test, a scene test and a smoke run"
+    depth: 2
+    source: {file: references/deterministic-tests.md, section: Pick the smallest layer that proves the behaviour}
+  - phrase: "await frame_post_draw hangs under --headless"
+    when: "a headless test hangs on a draw signal or needs a screenshot"
+    depth: 2
+    source: {file: references/deterministic-tests.md, section: "Under `--headless`, nothing is drawn"}
+  - phrase: "seed random numbers or fuzz an invariant"
+    when: "code under test calls randi or randf, or an invariant needs many random inputs"
+    depth: 2
+    source: {file: references/deterministic-tests.md, section: Seed every random number}
+  - phrase: "golden JSON file for save or generator output"
+    when: "a save format, quest log or seeded generator output must not change by accident"
+    depth: 1
+    source: {file: references/golden-state-tests.md, section: Golden state tests}
+  - phrase: "regenerate goldens with UPDATE_GOLDENS"
+    when: "an intended change makes a golden file differ"
+    depth: 2
+    source: {file: references/golden-state-tests.md, section: Updating goldens is a reviewed change}
+  - phrase: "performance budget test for a hot function"
+    when: "a test must fail when a function gets much slower"
+    depth: 1
+    source: {file: references/budgets-leaks-and-network-tests.md, section: Performance budgets}
+  - phrase: "orphan node or leak check"
+    when: "a run exits 101 or a node count grows with every repetition"
+    depth: 2
+    source: {file: references/budgets-leaks-and-network-tests.md, section: Orphans and leaks}
+  - phrase: "server and client in one test process"
+    when: "a multiplayer RPC test must run without separate processes"
+    depth: 2
+    source: {file: references/budgets-leaks-and-network-tests.md, section: Multiplayer tests in one process}
+  - phrase: "install GUT without the editor"
+    when: "a headless worker must install GUT 9.7.1 and write .gutconfig.json"
+    depth: 2
+    source: {file: references/headless-gut.md, section: Install without the editor}
+  - phrase: "test cannot find an autoload"
+    when: "a GUT test names an autoload identifier that is missing and the script does not parse"
+    depth: 2
+    source: {file: references/headless-gut.md, section: Reach an autoload from a test}
+  - phrase: "wait_frames deprecated warning"
+    when: "the GUT log prints a DEPRECATED line for wait_frames"
+    depth: 2
+    source: {file: references/headless-gut.md, section: Wait for frames}
+  - phrase: "GUT or gdUnit4 CLI flags and API lookup"
+    when: "the task needs an exact flag, lifecycle hook, assertion or mock call"
+    depth: 1
+    source: {file: gut-reference.md}
+skill_links:
+  - type: composes_with
+    target: godot-build-verify
+    reason: "godot-build-verify owns the gd wrapper, the private HOME and the log checks that every run command here uses."
+  - type: composes_with
+    target: godot-test-loop
+    reason: "godot-test-loop runs the fix and retest cycle on the suites this skill writes."
+  - type: composes_with
+    target: godot-headless-runs
+    reason: "godot-headless-runs covers headless run limits that the deterministic tests depend on."
+  - type: composes_with
+    target: godot-code-review
+    reason: "SKILL.md names godot-code-review for review checklists."
+  - type: composes_with
+    target: godot-dependency-injection
+    reason: "SKILL.md names godot-dependency-injection for test-friendly architecture and the injected randomness in seeded tests."
+  - type: composes_with
+    target: godot-export-pipeline
+    reason: "SKILL.md names godot-export-pipeline for CI/CD test automation."
+  - type: composes_with
+    target: godot-perf-measure
+    when: ["a performance budget needs a real measurement method"]
+    reason: "godot-perf-measure owns profiling, while this skill only holds the budget test."
+  - type: composes_with
+    target: godot-multiplayer-sync
+    when: ["the code under test uses RPCs or synchronizers"]
+    reason: "godot-multiplayer-sync owns the netcode that the in-process multiplayer tests exercise."
+  - type: composes_with
+    target: godot-visual-verification
+    when: ["the output to check is rendered"]
+    reason: "this skill refuses screenshot tests in the headless gate, so visual checks go to godot-visual-verification."
+  - type: specializes
+    target: tdd
+    reason: "this skill applies the red, green and refactor loop of tdd to GUT and gdUnit4."
+topics:
+  - id: framework-selection
+    title: "GUT or gdUnit4"
+    triggers: ["GUT vs gdUnit4", "C# tests", "mixed GDScript and C#"]
+    summary: "Use GUT for GDScript-only projects; use gdUnit4 for C# or when scene runner utilities and native C# assertions are needed."
+    source: {file: SKILL.md, section: Framework Selection}
+  - id: tdd-cycle
+    title: "RED-GREEN-REFACTOR"
+    triggers: ["write a failing test first", "HealthComponent example"]
+    summary: "Write a failing test, add minimal code to pass, then refactor without changing the test; skipping RED gives tests that pass trivially."
+    source: {file: references/tdd-workflow.md, section: "TDD Workflow: RED-GREEN-REFACTOR"}
+  - id: layout-and-naming
+    title: "Test directory and naming"
+    triggers: ["test_ prefix", "*Test.cs", "tests/unit"]
+    summary: "GUT and gdUnit4 GDScript files use test_*.gd under res://tests; gdUnit4 C# files end in Test.cs and carry [TestSuite]."
+    source: {file: SKILL.md, section: Test Directory Structure}
+  - id: running-and-ci
+    title: "Run suites and read exit codes"
+    triggers: ["gut_cmdln.gd -gexit", "GdUnitCmdTool.gd", "CI exit code"]
+    summary: "GUT exits 0 on a parse error or no test; gdUnit4 exits 100 for a failure, 101 for orphans, 103 without --ignoreHeadlessMode, 105 for a broken script, so check the log as well as the exit code."
+    source: {file: references/running-tests.md, section: Running Tests}
+  - id: gdunit4net
+    title: "gdUnit4Net C# runs"
+    triggers: ["dotnet test", ".runsettings", "RequireGodotRuntime"]
+    summary: "C# suites run through the gdUnit4Net adapter with pinned versions, GODOT_BIN, DOTNET_ROLL_FORWARD=Major on a newer runtime, and a longer CompileProcessTimeout on a slow host."
+    source: {file: references/running-tests.md, section: gdUnit4 CLI}
+  - id: testing-patterns
+    title: "Scene, signal, mock and async patterns"
+    triggers: ["add_child_autofree", "watch_signals", "double() and stub()", "await frames"]
+    summary: "Add nodes in before_each and free them, watch signals before the action, mock only external dependencies, and await frames or signals in async tests."
+    source: {file: references/testing-patterns.md, section: Testing Patterns}
+  - id: assertions
+    title: "Assertion tables"
+    triggers: ["assert_eq", "assert_that", "AssertThat", "assert_almost_eq"]
+    summary: "GUT uses assert_* functions and gdUnit4 chains assert_that; float physics values need a margin."
+    source: {file: SKILL.md, section: Common Assertions}
+  - id: what-not-to-test
+    title: "What not to test"
+    triggers: ["engine internals", "private state", "pixel output"]
+    summary: "Skip engine internals, private details, rendered pixels, floats without margins, built-in wrappers and every invalid input."
+    source: {file: SKILL.md, section: What NOT to Test}
+  - id: checklist
+    title: "Test checklist"
+    triggers: ["review the tests", "tests done"]
+    summary: "9 checks: naming, base class, autofree, signals watched first, mocks for externals only, one behavior per test, headless CI, explicit timeouts, green before merge."
+    source: {file: SKILL.md, section: Checklist}
+  - id: test-layers
+    title: "Smallest test layer"
+    triggers: ["unit vs scene test", "smoke run quit-after"]
+    summary: "Put most tests in unit tests on RefCounted or Resource and single-node signal tests; use scene tests, network tests or a smoke run only when the layer is needed."
+    source: {file: references/deterministic-tests.md, section: Pick the smallest layer that proves the behaviour}
+  - id: frame-stepping
+    title: "Step frames, never sleep"
+    triggers: ["wait_physics_frames", "wait until condition", "OS.delay_msec"]
+    summary: "Wait for process or physics frames or a condition with a tick limit; wall-clock waits fail on a loaded runner."
+    source: {file: references/deterministic-tests.md, section: "Step frames, never sleep"}
+  - id: headless-limits
+    title: "Nothing is drawn under --headless"
+    triggers: ["frame_post_draw", "get_image returns null"]
+    summary: "Under --headless frame_post_draw never fires and the viewport image is null, so test the data behind the visuals."
+    source: {file: references/deterministic-tests.md, section: "Under `--headless`, nothing is drawn"}
+  - id: seeded-random
+    title: "Seeded randomness and fuzzing"
+    triggers: ["RandomNumberGenerator seed", "Fuzz.run"]
+    summary: "Pass a seeded RandomNumberGenerator into the code under test; fuzz an invariant with base_seed plus run index and report the failing seed."
+    source: {file: references/deterministic-tests.md, section: Seeded fuzzing}
+  - id: golden-state
+    title: "Golden state tests"
+    triggers: ["Golden.check", "tests/goldens", "stable JSON"]
+    summary: "Serialize state to stable JSON, compare with a committed golden, and report the first differing line."
+    source: {file: references/golden-state-tests.md, section: A golden helper}
+  - id: golden-update
+    title: "Reviewed golden updates"
+    triggers: ["UPDATE_GOLDENS=1", "git diff tests/goldens"]
+    summary: "Regenerate only when the plan says the output changes, review the diff like code, and name the changed goldens in the DONE line."
+    source: {file: references/golden-state-tests.md, section: Updating goldens is a reviewed change}
+  - id: perf-budget
+    title: "Performance budget tests"
+    triggers: ["median of runs", "3 to 5 times margin"]
+    summary: "Take the median of many runs after warmup and set the limit 3 to 5 times the normal value to catch an accidental O(n^2)."
+    source: {file: references/budgets-leaks-and-network-tests.md, section: Performance budgets}
+  - id: orphans-leaks
+    title: "Orphan and leak checks"
+    triggers: ["orphan nodes", "leak count grows"]
+    summary: "Compare the engine orphan list before and after a scenario; a count that grows with each repetition is a leak."
+    source: {file: references/budgets-leaks-and-network-tests.md, section: Orphans and leaks}
+  - id: one-process-network
+    title: "Multiplayer tests in one process"
+    triggers: ["set_multiplayer", "ENet localhost", "NetPair"]
+    summary: "Give 2 branches of the test tree their own MultiplayerAPI, connect them over ENet on localhost and call RPCs as in the game."
+    source: {file: references/budgets-leaks-and-network-tests.md, section: Multiplayer tests in one process}
+  - id: headless-gut-install
+    title: "GUT install and run script"
+    triggers: [".gutconfig.json", "GUT 9.7.1 tarball", "run script greps the log"]
+    summary: "Install GUT 9.7.1 without the editor, write the config, and run a script that checks the log because GUT exits 0 on a parse error."
+    source: {file: references/headless-gut.md, section: Run script}
+  - id: autoload-access
+    title: "Autoloads in tests"
+    triggers: ["get_node_or_null autoload", "GameState"]
+    summary: "Get the autoload by node path, assert it exists, and reset its state in before_each because one instance lives for the whole run."
+    source: {file: references/headless-gut.md, section: Reach an autoload from a test}
+  - id: gut-quick-ref
+    title: "GUT quick reference"
+    triggers: ["double", "stub", "watch_signals", "gut_cmdln flags"]
+    summary: "Lists GUT install, lifecycle hooks, scene management, doubling, signal watching, waiting, assertions and CLI flags."
+    source: {file: gut-reference.md}
+  - id: gdunit4-quick-ref
+    title: "gdUnit4 quick reference"
+    triggers: ["auto_free", "mock", "spy", "GdUnitCmdTool flags"]
+    summary: "Lists gdUnit4 install, GDScript and C# lifecycle, memory management, assertions, mocking and CLI flags."
+    source: {file: gdunit4-reference.md}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "gdunit4-reference.md lists exit codes 0 and 1 only, but SKILL.md and references/running-tests.md give 100, 101, 103 and 105 for gdUnit4 6.2.1."
+    target: gdunit4-reference.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The Running Tests section of SKILL.md gives 1 command and no CI steps; the workflow file, gdUnit4Net C# runs and runsettings are only in references/running-tests.md."
+    target: references/running-tests.md
+  - code: other
+    severity: low
+    detail: "gdunit4-reference.md and references/running-tests.md carry the gdUnit4 CLI flags twice; the reference file does not say which is current."
+    target: gdunit4-reference.md
+  - code: other
+    severity: low
+    detail: "SKILL.md lists the headless-gut.md install and run script only under Fleet additions, and the Running Tests section does not point to it for a worker without the editor."
+    target: references/headless-gut.md
