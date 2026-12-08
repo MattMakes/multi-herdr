@@ -173,13 +173,17 @@ def _locate(task: Task, raw_path: str) -> tuple[Path, str]:
     return path, path.parent.name
 
 
-def _load_draft(task: Task, raw_path: str) -> Draft:
-    path, unit = _locate(task, raw_path)
+def _read_draft(task: Task, path: Path) -> tuple[bytes, object]:
     try:
         raw = app_scan.read_artifact(path, task, (task.d / "drafts",))
-        spec = app_scan.parse_json(raw, path.name)
+        return raw, app_scan.parse_json(raw, path.name)
     except (app_scan.ArtifactError, TaskError) as e:
         raise Rejected(f"{path.name}: {e}") from e
+
+
+def _load_draft(task: Task, raw_path: str) -> Draft:
+    path, unit = _locate(task, raw_path)
+    raw, spec = _read_draft(task, path)
     errors = schema.validate(spec, state.load_schema("app-unit-spec"))
     if errors:
         raise Rejected(f"{path.name}: schema: " + "; ".join(errors[:5]))
@@ -228,14 +232,22 @@ def _node_deps(node) -> tuple[str, list[str]] | None:
     return (node["capability_id"], deps) if isinstance(deps, list) and all(isinstance(d, str) for d in deps) else None
 
 
-def graph_deps(task: Task) -> dict[str, list[str]]:
+def _current_graph(task: Task) -> dict:
     listing = authority.check(task, task.c / "capabilities.json")
     doc = _graph_doc(task)
     if doc.get("capability_list_sha256") != _sha256(listing):
         raise Rejected("C/graph.json was not built from the current C/capabilities.json; run recreate graph again")
+    return doc
+
+
+def _unit_nodes(doc: dict) -> list:
     units = doc.get("units")
     nodes = units.get("nodes") if isinstance(units, dict) else None
-    pairs = [_node_deps(n) for n in nodes] if isinstance(nodes, list) else [None]
+    return nodes if isinstance(nodes, list) else [None]
+
+
+def graph_deps(task: Task) -> dict[str, list[str]]:
+    pairs = [_node_deps(n) for n in _unit_nodes(_current_graph(task))]
     if None in pairs:
         raise Rejected("C/graph.json has no valid units.nodes list")
     return dict(pairs)
@@ -265,7 +277,7 @@ def _other_capability(run: HandoffRun, draft: Draft) -> str | None:
 
 def _not_build(run: HandoffRun, draft: Draft) -> str | None:
     unit = draft.unit
-    planned = run.capabilities.get(unit) == "build" and unit in run.plan["units"]
+    planned = run.decision["capabilities"].get(unit) == "build" and unit in run.plan["units"]
     return None if planned else f"capability {unit} is not marked build at GATE 1"
 
 
@@ -287,20 +299,24 @@ def _approved_digest(last: dict, draft: Draft) -> str | None:
     return digests.get(f"D/drafts/{draft.unit}/{draft.path.name}") if isinstance(digests, dict) else None
 
 
-def _not_sanitized(run: HandoffRun, draft: Draft) -> str | None:
-    if not run.fleet:
-        return None
-    runs = _draft_runs(run, draft.unit)
-    if any(w.get("state") == "running" for w in runs):
-        return "an analyst or sanitizer of the unit still runs"
-    last = runs[-1] if runs else {}
+def _last_run_problem(last: dict, draft: Draft) -> str | None:
     if (last.get("role"), last.get("state")) != ("sanitizer", "done"):
         return "no sanitizer result approves this draft; run the sanitizer and recreate role-result first"
     return None if _approved_digest(last, draft) == _sha256(draft.raw) else "the draft changed after the sanitizer"
 
 
+def _sanitizer_problem(runs: list[dict], draft: Draft) -> str | None:
+    if any(w.get("state") == "running" for w in runs):
+        return "an analyst or sanitizer of the unit still runs"
+    return _last_run_problem(runs[-1] if runs else {}, draft)
+
+
+def _not_sanitized(run: HandoffRun, draft: Draft) -> str | None:
+    return _sanitizer_problem(_draft_runs(run, draft.unit), draft) if run.fleet else None
+
+
 def _unknown_slots(run: HandoffRun, draft: Draft) -> str | None:
-    unknown = sorted({r["slot_id"] for r in draft.spec["asset_refs"]} - run.slot_ids)
+    unknown = sorted({r["slot_id"] for r in draft.spec["asset_refs"]} - {s["slot_id"] for s in run.slots})
     return f"unknown asset slot(s): {', '.join(unknown)}" if unknown else None
 
 
@@ -331,16 +347,23 @@ def _encode(clean: dict) -> bytes:
     return (json.dumps(clean, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 
+def _role_runs(task: Task) -> tuple[bool, list[dict]]:
+    fleet = tasklib.fleet_mode()
+    return fleet, app_roles.workers(task) if fleet else []
+
+
+def _bounded(unit: str, clean: dict) -> bytes:
+    body = _encode(clean)
+    if len(body) > app_scan.MAX_ARTIFACT_BYTES:
+        raise Rejected(f"{unit}: the clean spec is larger than {app_scan.MAX_ARTIFACT_BYTES} bytes")
+    return body
+
+
 class HandoffRun:
     def __init__(self, task: Task, decision: dict, slots: list[dict]) -> None:
-        self.task = task
-        self.decision = decision
-        self.capabilities = decision["capabilities"]
+        self.task, self.decision, self.slots = task, decision, slots
         self.plan = plan(task, decision)
-        self.fleet = tasklib.fleet_mode()
-        self.workers = app_roles.workers(task) if self.fleet else []
-        self.slots = slots
-        self.slot_ids = {s["slot_id"] for s in slots}
+        self.fleet, self.workers = _role_runs(task)
         self.package = read_package(task)
         self.staged: dict[str, bytes] = {}
         self.done: list[str] = []
@@ -381,16 +404,17 @@ class HandoffRun:
             raise Rejected("context would leak: " + ", ".join(f.check for f in findings if f.severity == "block"))
         return context
 
-    def stage(self, unit: str, clean: dict) -> None:
-        body = _encode(clean)
-        if len(body) > app_scan.MAX_ARTIFACT_BYTES:
-            raise Rejected(f"{unit}: the clean spec is larger than {app_scan.MAX_ARTIFACT_BYTES} bytes")
-        safe_dir(self.task.k / "handoff" / unit, self.task.k)
-        items = self.items_with(unit, clean, body)
+    def unit_context(self, unit: str, items: list[dict]) -> None:
         try:
             self.context(items)
         except Rejected as e:
             raise Rejected(f"{unit}: {e}") from None
+
+    def stage(self, unit: str, clean: dict) -> None:
+        body = _bounded(unit, clean)
+        safe_dir(self.task.k / "handoff" / unit, self.task.k)
+        items = self.items_with(unit, clean, body)
+        self.unit_context(unit, items)
         self.package["items"] = items
         self.staged[unit] = body
 
@@ -406,11 +430,18 @@ class HandoffRun:
         except Rejected as e:
             self.failures.append(str(e))
 
-    def publish(self) -> None:
+    def same_decision(self) -> None:
         if require_gate1_approved(self.task) != self.decision:
             raise Rejected("the GATE 1 decision changed during the handoff; run recreate handoff again")
+
+    def write_specs(self) -> None:
+        k = self.task.k
         for unit, body in sorted(self.staged.items()):
-            authority.record(self.task, safe_dir(self.task.k / "handoff" / unit, self.task.k) / SPEC_FILE, body)
+            authority.record(self.task, safe_dir(k / "handoff" / unit, k) / SPEC_FILE, body)
+
+    def publish(self) -> None:
+        self.same_decision()
+        self.write_specs()
         self.package["created"] = now()
         authority.record(self.task, self.task.k / CONTEXT, self.context(self.package["items"]))
         authority.record(self.task, _package_path(self.task), self.package)

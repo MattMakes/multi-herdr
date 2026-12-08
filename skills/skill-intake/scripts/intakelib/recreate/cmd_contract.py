@@ -86,14 +86,18 @@ def _dependencies(contract: dict, decision: dict) -> list[str]:
             if d not in allowed]
 
 
+def _cross(t: Task, contract: dict, package: dict) -> list[str]:
+    units = {i["unit_id"] for i in package["items"]}
+    slots = {s["slot_id"] for s in app_handoff.asset_slots(t)[1]}
+    return cross_refs(contract, units, slots)
+
+
 def _problems(t: Task, contract: dict, package: dict, decision: dict) -> list[str]:
     errors = schema.validate(contract, state.load_schema("app-contract"))
     if errors:
         return ["schema: " + e for e in errors[:8]]
-    units = {i["unit_id"] for i in package["items"]}
-    slots = {s["slot_id"] for s in app_handoff.asset_slots(t)[1]}
     policy = _language(contract, decision) + _dependencies(contract, decision)
-    return cross_refs(contract, units, slots) + policy + _leaks(t, contract, package)
+    return _cross(t, contract, package) + policy + _leaks(t, contract, package)
 
 
 def _handed_off(t: Task) -> dict:
