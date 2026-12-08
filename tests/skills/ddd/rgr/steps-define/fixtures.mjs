@@ -9,10 +9,20 @@ const SNAPSHOTS = path.join(HERE, 'snapshots');
 const TIMESTAMP = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/g;
 const REMOVE_TREE = { recursive: true, force: true };
 
+const ROOT_LENGTH = 200;
+
+function fixedLengthRoot(temp) {
+  const pad = ROOT_LENGTH - temp.length - 1;
+  if (pad < 1) {
+    throw new Error(`temp folder ${temp} has ${temp.length} characters: the snapshots wrap a workspace path of exactly ${ROOT_LENGTH} characters, so set TMPDIR to a shorter folder`);
+  }
+  return path.join(temp, 'r'.repeat(pad));
+}
+
 export function workspace(t, name = 'mealkit') {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ddd-define-rgr-'));
-  t.after(fs.rmSync.bind(fs, root, REMOVE_TREE));
-  return path.join(materialise(name, root), 'ddd');
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ddd-define-rgr-'));
+  t.after(fs.rmSync.bind(fs, temp, REMOVE_TREE));
+  return path.join(materialise(name, fixedLengthRoot(temp)), 'ddd');
 }
 
 export function readJson(dir, rel) {

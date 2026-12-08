@@ -49,16 +49,27 @@ export function remove(rel) {
   return { kind: "remove", rel };
 }
 
+const ROOT_LENGTH = 200;
+
+function fixedLengthRoot(temp) {
+  const pad = ROOT_LENGTH - temp.length - 1;
+  if (pad < 1) {
+    throw new Error(`temp folder ${temp} has ${temp.length} characters: the snapshots wrap a workspace path of exactly ${ROOT_LENGTH} characters, so set TMPDIR to a shorter folder`);
+  }
+  return path.join(temp, "r".repeat(pad));
+}
+
 export function workspace(edits) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "rgr-code-"));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "rgr-code-"));
+  const root = fixedLengthRoot(temp);
   const ddd = path.join(root, "ddd");
   fs.cpSync(MEALKIT_DDD, ddd, { recursive: true });
   for (const edit of edits) APPLY[edit.kind](edit, ddd, root);
-  return { root, ddd };
+  return { temp, root, ddd };
 }
 
-export function dispose(root) {
-  fs.rmSync(root, { recursive: true, force: true });
+export function dispose(temp) {
+  fs.rmSync(temp, { recursive: true, force: true });
 }
 
 export function hasField(field, value, item) {

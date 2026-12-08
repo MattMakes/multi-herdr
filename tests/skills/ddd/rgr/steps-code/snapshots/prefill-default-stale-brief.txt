@@ -1,13 +1,16 @@
 exit 0
 --- stdout
 # ddd-code pre-fill — Meal-kit subscription
-workspace `<ROOT>/ddd` · mode auto · depth light ·
-  scale_target {"deployables_min": 1, "deployables_max": 3, "teams": 1, "notes": "solo dev"}
+workspace
+  `<ROOT>/ddd`
+  · mode auto · depth light · scale_target {"deployables_min": 1, "deployables_max": 3, "teams": 1, "notes":
+  "solo dev"}
 repo: language=None framework=None orm=None bus=None tests=None src_dirs=[] (evidence: none — no source
   detected) · no stack named in README / manifest / understand constraints
 **Missing upstream artifacts:** balance — follow modes.md §0.
-Briefs: `<ROOT>/ddd/09-code/.prefill/<context>.md` —
-  read one at a time, core first. `--context <id>` regenerates one (`--print` echoes it); `--format json`
+Briefs:
+  `<ROOT>/ddd/09-code/.prefill/<context>.md`
+  — read one at a time, core first. `--context <id>` regenerates one (`--print` echoes it); `--format json`
   prints the facts. ddd code check removes the folder once the deliverable passes.
 
 | context | type | pattern | deployable | cmds/evs/aggs | edges in/out | warn | brief |

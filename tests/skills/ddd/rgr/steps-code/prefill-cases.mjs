@@ -249,8 +249,8 @@ async function prefillReport(c, root, ddd) {
 }
 
 export async function runPrefillCase(c) {
-  const { root, ddd } = workspace(c.edits);
+  const { temp, root, ddd } = workspace(c.edits);
   const text = await prefillReport(c, root, ddd);
-  dispose(root);
+  dispose(temp);
   return text;
 }

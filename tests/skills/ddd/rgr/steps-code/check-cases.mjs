@@ -202,8 +202,8 @@ async function checkReport(c, root, ddd) {
 }
 
 export async function runCheckCase(c) {
-  const { root, ddd } = workspace(c.edits);
+  const { temp, root, ddd } = workspace(c.edits);
   const text = await checkReport(c, root, ddd);
-  dispose(root);
+  dispose(temp);
   return text;
 }
