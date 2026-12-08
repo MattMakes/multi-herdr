@@ -1,0 +1,240 @@
+schema_version: 1
+skill: video-storyboard
+source_digest: "sha256:d4fe5f3fc049a85813877ddc26605e30828944883ba51ce7d0d9772bd17456a4"
+kind: workflow
+intent: >-
+  Turn BRIEF.md and DIRECTION.md of a video project into a beat-timed plan:
+  STORYBOARD.md, the canonical timeline.json and qa/plan-check.json, proved by
+  the 20 numeric gates of scripts/check_timeline.py. Deep branches cover the
+  short and long formats (chapters, end screen, caption-only long films), the
+  music rhythm sheet with hero and breakdown, optional reframe, proof inset and
+  static-hold fields, the zoom plan with capture_scale, the fix per failing
+  gate, and the timing change after the audio phase measures voice-over files.
+triggers:
+  - phrase: "plan a video before capture, animation, audio or render"
+    when: "BRIEF.md and DIRECTION.md exist and no timeline.json exists yet"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "write STORYBOARD.md and timeline.json"
+    when: "the task asks for the scene list, timing, narration and captions of a film"
+    depth: 0
+    source: {file: SKILL.md, section: Order of work}
+  - phrase: "run check_timeline.py or fix qa/plan-check.json"
+    when: "a plan check report has errors or the checker was not run"
+    depth: 1
+    source: {file: SKILL.md, section: The 20 plan gates}
+  - phrase: "a plan gate fails: hook_window, read_hold, sync, event_gap or another rule"
+    when: "qa/plan-check.json names a failing rule"
+    depth: 1
+    source: {file: references/fix-gates.md}
+  - phrase: "plan a long film with chapters and an end screen"
+    when: "the Format line of BRIEF.md is long"
+    depth: 1
+    source: {file: references/formats.md, section: long}
+  - phrase: "plan a short film of 15 to 90 seconds"
+    when: "the Format line of BRIEF.md is short"
+    depth: 1
+    source: {file: references/formats.md, section: short}
+  - phrase: "music beat grid, rhythm sheet, hero moment or payoff breakdown"
+    when: "the film has music (meta.bpm) and needs rhythm and hero_sec"
+    depth: 1
+    source: {file: references/scene-fields.md, section: "Top-level rhythm[]"}
+  - phrase: "write the zoom plan before capture"
+    when: "a scene zooms into a plate and the capture unit needs a required capture scale"
+    depth: 2
+    source: {file: references/scene-fields.md, section: capture_scale and the zoom plan}
+  - phrase: "reframe push-in or proof inset for a stat change"
+    when: "a scene needs a reframe, a gauge_inset, a plate_hold or a hud_crop"
+    depth: 2
+    source: {file: references/scene-fields.md, section: gauge_inset}
+  - phrase: "planned freeze or static hold flagged as a frozen frame"
+    when: "a scene is a held still and render QA must not flag it"
+    depth: 2
+    source: {file: references/scene-fields.md, section: static_hold}
+  - phrase: "lock a caption box or a locked action to the beat grid"
+    when: "the storyboard fixes the caption position or an action time from the capture sidecar"
+    depth: 2
+    source: {file: references/scene-fields.md, section: Caption and action timing}
+  - phrase: "voice-over is longer than its scene"
+    when: "the audio phase must recompute durations and later start_sec"
+    depth: 1
+    source: {file: SKILL.md, section: Timing after audio}
+skill_links:
+  - type: depends_on
+    target: video-direction
+    reason: "video-direction writes DIRECTION.md, which this skill reads and which gate directions checks."
+  - type: composes_with
+    target: video-capture
+    when: ["a scene has kind capture"]
+    reason: "video-capture writes materials/materials.md for gate materials and consumes the zoom plan and capture notes."
+  - type: composes_with
+    target: video-audio
+    reason: "video-audio measures voice-over files and changes duration_sec, start_sec and the beat times after this skill."
+  - type: composes_with
+    target: video-motion
+    reason: "the animation phase reads timeline.json scene ids, motion templates and plates."
+  - type: composes_with
+    target: video-qa
+    reason: "render QA reads allow_dark_intro, static_hold, allowed_silences and the other planned exceptions."
+  - type: composes_with
+    target: video-produce
+    reason: "video-produce runs the phases in order and sends the passing plan to the next phase."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Read the inputs and fix the format and the scale of the plan."
+    entry_conditions: ["BRIEF.md and DIRECTION.md exist in the video project folder"]
+    exit_conditions: ["meta.format is set and the archetype beats are scaled to meta.duration_sec"]
+    steps:
+      - id: read-inputs
+        when: "the plan starts"
+        do: "Read BRIEF.md and DIRECTION.md, copy the Format line to meta.format and scale the archetype beats to meta.duration_sec; plan a long film chapter by chapter."
+        check: "meta.format is short or long and matches the Format line of BRIEF.md"
+        source: {file: SKILL.md, section: Order of work}
+      - id: ask-missing-format
+        when: "BRIEF.md has no Format line"
+        do: "Ask the producer for the format; do not guess it."
+        check: "the producer answered with short or long"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/fix-gates.md}
+  - id: split
+    type: REASON
+    goal: "Split each beat into scenes that sit on the music beat grid."
+    entry_conditions: ["meta.format and the beat plan are known"]
+    exit_conditions: ["every scene lasts 2 s to 8 s and every cut is on a beat"]
+    steps:
+      - id: split-scenes
+        when: "the beats are scaled"
+        do: "Split each beat into scenes of 2 s to 8 s and snap every cut to the beat grid; at bpm B, 1 beat is 60 / B s."
+        check: "each planned scene duration is in range, or carries a duration_override_reason"
+        needs: [read-inputs]
+        source: {file: SKILL.md, section: Order of work}
+      - id: plan-long-chapters
+        when: "meta.format is long"
+        do: "Split the film into 3 or more chapters of 30 s to 180 s, open each on its hook caption, plan the end screen and use captions only."
+        check: "meta.chapters has 3 or more items and meta.end_screen_sec is 5 to 20"
+        needs: [split-scenes]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/formats.md, section: Plan chapter by chapter}
+  - id: write
+    type: ACT
+    goal: "Write the narration, captions, terms, rhythm and the two output files."
+    entry_conditions: ["the scenes and their timing are planned"]
+    exit_conditions: ["STORYBOARD.md and timeline.json exist and agree"]
+    steps:
+      - id: write-text
+        when: "the scenes are split"
+        do: "Write the narration and caption of each scene, count words and give every shown text its read hold."
+        check: "each caption has 7 words or fewer on 1 line, and narration stays at 2.7 words/s or less"
+        needs: [split-scenes]
+        source: {file: SKILL.md, section: Order of work}
+      - id: plan-terms-rhythm
+        when: "the text is written"
+        do: "List the key terms; with music write rhythm and the hero and do not plan silence before the payoff."
+        check: "each term is said in a narration and shown in a caption, and meta.bpm comes with rhythm and hero_sec"
+        needs: [write-text]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Order of work}
+      - id: write-storyboard
+        when: "the text and the rhythm are planned"
+        do: "Write STORYBOARD.md with 1 section per scene (heading, frame, narration, caption, motion, critical regions, transition out, capture notes), then write timeline.json from it."
+        check: "STORYBOARD.md and timeline.json exist and name the same scene ids in the same order"
+        needs: [write-text]
+        source: {file: SKILL.md, section: STORYBOARD.md}
+      - id: write-zoom-plan
+        when: "a scene has a reframe or an inset scale above 1.0"
+        do: "Run check_timeline.py with --zoom-plan zoom-plan.json and set capture_scale so the largest scale divided by capture_scale is at most 1.2."
+        check: "zoom-plan.json has 1 row for each zoomed scene and gate zoom passes"
+        needs: [write-storyboard]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/scene-fields.md, section: capture_scale and the zoom plan}
+  - id: gates
+    type: VERIFY
+    goal: "Prove the plan with the 20 numeric gates."
+    entry_conditions: ["timeline.json exists"]
+    exit_conditions: ["check_timeline.py exits 0 and qa/plan-check.json has no error"]
+    steps:
+      - id: run-checker
+        when: "timeline.json is written or changed"
+        do: "Run python3 \"<skill-dir>/scripts/check_timeline.py\" timeline.json from the video project folder."
+        check: "the command exits 0 and qa/plan-check.json lists no error"
+        needs: [write-storyboard]
+        source: {file: SKILL.md, section: Order of work}
+      - id: self-test-checker
+        when: "the checker itself looks wrong"
+        do: "Run python3 \"<skill-dir>/scripts/check_timeline.py\" --self-test."
+        check: "the self-test exits 0"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Order of work}
+  - id: fix-gates
+    type: RECOVER
+    goal: "Fix every failing gate and run the checker again."
+    entry_conditions: ["qa/plan-check.json lists at least 1 error"]
+    exit_conditions: ["the checker passes"]
+    steps:
+      - id: fix-schema-first
+        when: "the report has a schema error"
+        do: "Fix the schema error first, because it stops the other gates, then run the checker again."
+        check: "the next report has no schema error"
+        needs: [run-checker]
+        optional: true
+        source: {file: SKILL.md, section: The 20 plan gates}
+      - id: fix-failing-gate
+        when: "the report names a rule other than schema"
+        do: "Apply the fix for that rule from references/fix-gates.md, recompute start_sec from scene 1 when timing changed, and run the checker again until it passes."
+        check: "the checker exits 0"
+        needs: [run-checker]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/fix-gates.md}
+  - id: handoff
+    type: FINALIZE
+    goal: "Hand the passing plan to the capture, audio and animation phases."
+    entry_conditions: ["the checker exits 0"]
+    exit_conditions: ["the hand-off names timeline.json, qa/plan-check.json, override scenes and capture risks"]
+    steps:
+      - id: send-handoff
+        when: "the checker passes"
+        do: "Send the path of timeline.json and the passing qa/plan-check.json; list each scene with an override reason and each scene with a capture risk."
+        check: "the hand-off names the 2 paths, and lists override scenes and capture risks or says there are none"
+        needs: [run-checker]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Hand-off}
+      - id: report-moved-beats
+        when: "the audio timing step moved a beat or a scene start"
+        do: "List each moved beat in the DONE report as <beat>: <before> s -> <after> s."
+        check: "each moved beat has 1 line with before and after seconds"
+        needs: [send-handoff]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Hand-off}
+findings:
+  - code: untriggered_step
+    severity: medium
+    detail: "The Timing after audio section describes work that the audio phase does, not this skill, but the description names no re-entry trigger for a plan that must be re-run after voice-over timing changes."
+    target: send-handoff
+  - code: other
+    severity: low
+    detail: "scene-fields.md requires static_hold_reason with static_hold, but the scenes[] table in SKILL.md lists static_hold with no reason field."
+    target: references/scene-fields.md
+  - code: other
+    severity: low
+    detail: "SKILL.md says the file checks DIRECTION.md, qa/directions/*.png and materials/ in the same folder, but the 20-gate table does not name qa/directions/*.png as an input of gate directions."
+    target: run-checker
+  - code: dead_skill_ref
+    severity: low
+    detail: "SKILL.md names docs/specs/video-formats.md through references/formats.md, a path that exists in the repository but not inside the installed skill."
+    target: references/formats.md
+  - code: missing_verify
+    severity: low
+    detail: "The ordered steps never check that STORYBOARD.md and timeline.json agree after the checker passes; the checker reads only timeline.json."
+    target: write-storyboard
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the zoom plan, capture_scale or the rhythm sheet, which only appear in references/scene-fields.md."
+    target: write-zoom-plan
