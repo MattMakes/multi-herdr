@@ -455,39 +455,90 @@ function layoutIncremental(norm, prev, direction, sp) {
   return { engine: 'elk+incremental', nodes, edges, groups, width, height, warnings: warnings.concat(crossingWarnings(norm, nodes, edges)) };
 }
 
-export async function layout(graph, {
-  direction = 'RIGHT', spacing = 'comfortable', engine = 'auto', env = process.env, previous = null,
-} = {}) {
-  const norm = normalise(graph || {});
-  const dir = direction === 'DOWN' ? 'DOWN' : 'RIGHT';
-  const sp = typeof spacing === 'object' && spacing ? { ...SPACING.comfortable, ...spacing } : (SPACING[spacing] || SPACING.comfortable);
-  if (!norm.nodes.length) return { engine: 'none', nodes: new Map(), edges: new Map(), groups: new Map(), width: snapUp(sp.margin * 2), height: snapUp(sp.margin * 2), warnings: [] };
-  let memory = null;
-  try { memory = readPrevious(previous); } catch (error) { memory = null; }
-  if (memory && norm.nodes.some((n) => memory.nodes.has(n.id))) {
-    try {
-      return layoutIncremental(norm, memory, dir, sp);
-    } catch (error) {
-      previous = `incremental layout failed: ${error && error.message ? error.message : error}`;
-    }
+function layoutSpacing(spacing = 'comfortable') {
+  return typeof spacing === 'object' && spacing ? { ...SPACING.comfortable, ...spacing } : SPACING[spacing] || SPACING.comfortable;
+}
+
+function emptyLayout(margin) {
+  const size = snapUp(margin * 2);
+  return { engine: 'none', nodes: new Map(), edges: new Map(), groups: new Map(), width: size, height: size, warnings: [] };
+}
+
+function usablePrevious(previous) {
+  let memory;
+  try {
+    memory = readPrevious(previous);
+  } catch {
+    memory = null;
   }
-  let why = '';
-  if (engine === 'grid') why = 'engine: grid requested';
-  else if (String(env.DDD_NO_ELK || '') === '1') why = 'DDD_NO_ELK=1';
-  else if (!loadElk()) why = elkError || 'vendor file missing';
-  const note = typeof previous === 'string' && previous.startsWith('incremental layout failed') ? [previous] : [];
-  if (!why) {
-    try {
-      const laid = await layoutWithElk(loadElk(), norm, dir, sp);
-      laid.warnings = note.concat(laid.warnings);
-      return laid;
-    } catch (error) {
-      why = `elk failed: ${error && error.message ? error.message : error}`;
-    }
+  return memory;
+}
+
+function layoutErrorMessage(error) {
+  return error && error.message ? error.message : error;
+}
+
+function tryIncremental(norm, dir, sp, previous) {
+  const memory = usablePrevious(previous);
+  return memory && norm.nodes.some((n) => memory.nodes.has(n.id))
+    ? incrementalAttempt(norm, memory, dir, sp)
+    : { previous };
+}
+
+function incrementalAttempt(norm, memory, dir, sp) {
+  let result;
+  try {
+    result = { laid: layoutIncremental(norm, memory, dir, sp) };
+  } catch (error) {
+    result = { previous: `incremental layout failed: ${layoutErrorMessage(error)}` };
   }
-  const laid = layoutWithGrid(norm, dir, sp, why);
-  laid.warnings = note.concat(laid.warnings);
+  return result;
+}
+
+function gridReason({ engine = 'auto', env = process.env }) {
+  return engine === 'grid' ? 'engine: grid requested' : elkDisabledReason(env);
+}
+
+function elkDisabledReason(env) {
+  const disabled = String(env.DDD_NO_ELK || '') === '1';
+  return disabled ? 'DDD_NO_ELK=1' : loadElk() ? '' : elkError || 'vendor file missing';
+}
+
+function incrementalNote(previous) {
+  return typeof previous === 'string' && previous.startsWith('incremental layout failed') ? [previous] : [];
+}
+
+async function tryElk(norm, dir, sp) {
+  let result;
+  try {
+    result = { laid: await layoutWithElk(loadElk(), norm, dir, sp) };
+  } catch (error) {
+    result = { why: `elk failed: ${layoutErrorMessage(error)}` };
+  }
+  return result;
+}
+
+async function freshLayout(norm, dir, sp, why) {
+  const attempt = why ? { why } : await tryElk(norm, dir, sp);
+  return attempt.laid || layoutWithGrid(norm, dir, sp, attempt.why);
+}
+
+async function layoutGraphNodes(norm, dir, sp, options) {
+  const attempt = tryIncremental(norm, dir, sp, options.previous);
+  return attempt.laid || freshLayoutWithNote(norm, dir, sp, gridReason(options), attempt.previous);
+}
+
+async function freshLayoutWithNote(norm, dir, sp, why, previous) {
+  const laid = await freshLayout(norm, dir, sp, why);
+  laid.warnings = incrementalNote(previous).concat(laid.warnings);
   return laid;
+}
+
+export async function layout(graph, options = {}) {
+  const norm = normalise(graph || {});
+  const dir = options.direction === 'DOWN' ? 'DOWN' : 'RIGHT';
+  const sp = layoutSpacing(options.spacing);
+  return norm.nodes.length ? layoutGraphNodes(norm, dir, sp, options) : emptyLayout(sp.margin);
 }
 
 export function serializeLayout(laid) {
