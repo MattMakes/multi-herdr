@@ -1,0 +1,239 @@
+schema_version: 1
+skill: skill-intake
+source_digest: "sha256:a3e0b614c9a94ed29f8207126921baed6006c4a7afd9f8c20a3112ea3ea53ab0"
+kind: workflow
+intent: >-
+  Take a third-party skill source (GitHub repo, local folder, .zip or .skill
+  archive) through 2 gates: a security sweep (acquire, discover, scan, audit,
+  triage) and a clean-room rewrite (index, analyst, sanitizer, handoff,
+  writer, reviewer, verify), then install and report. The controller never
+  reads quarantined files and never runs source code. Deep branches cover
+  fleet and plain role modes, lost roles and context limits, the writer fix
+  feedback loop after verify exit 5, the multi-herdr mapping question and
+  mapping file, declared capabilities, name collisions in standalone
+  installs, the default-branch refusal, and the abort and report rules.
+triggers:
+  - phrase: "import, harvest, adopt or install a third-party skill safely"
+    when: "the task names a skill source (repo, folder, .zip, .skill) to bring in"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "intake run exits 14 pending-audit"
+    when: "intake run or intake triage stops with exit 14 because sweep/audit.jsonl is missing"
+    depth: 1
+    source: {file: references/process.md, section: Exit codes}
+  - phrase: "GATE 1 abort, intake triage exit 4"
+    when: "triage finds a malicious finding, restrictive licence or a finding with no possible disposition"
+    depth: 1
+    source: {file: SKILL.md, section: Gates}
+  - phrase: "a role stopped without DONE"
+    when: "the orchestrator relays that a role worker stopped without a DONE line"
+    depth: 1
+    source: {file: SKILL.md, section: "Roles: fleet mode"}
+  - phrase: "a role reached its context limit"
+    when: "a role writes status error because its context is full"
+    depth: 1
+    source: {file: SKILL.md, section: "Roles: fleet mode"}
+  - phrase: "intake spawn exits 10 in plain mode"
+    when: "intake mode prints plain and roles must run as subagents"
+    depth: 1
+    source: {file: SKILL.md, section: "Roles: plain mode"}
+  - phrase: "intake verify exit 5, medium+ rule or overlap hit"
+    when: "GATE 2 fails and K/fixes.json lists clean-side locations"
+    depth: 1
+    source: {file: SKILL.md, section: Feedback loop}
+  - phrase: "mapping question, which teammate gets the imported skills"
+    when: "the checkout is multi-herdr and GATE 1 has passed"
+    depth: 1
+    source: {file: SKILL.md, section: The mapping question (multi-herdr mode)}
+  - phrase: "intake install exits 15 on the default branch"
+    when: "a repo install runs on the default branch"
+    depth: 2
+    source: {file: references/install.md, section: Repo}
+  - phrase: "name collision in standalone install, exit 7"
+    when: "an installed skill name already exists in ~/.claude/skills"
+    depth: 2
+    source: {file: references/install.md, section: Standalone}
+  - phrase: "skill over 160 KB, budget-exempt"
+    when: "a repo skill exceeds the size budget after its detail moved to references"
+    depth: 2
+    source: {file: references/install.md, section: Target rules}
+  - phrase: "declared capability for a script that needs network, reads, writes or runs"
+    when: "a verify re-sweep hit must be accepted as a capability"
+    depth: 2
+    source: {file: references/install.md, section: Declared capabilities}
+  - phrase: "opaque artifact (binary, wasm, minified code) in a source skill"
+    when: "the scanner raises an OPQ hit and the auditor must write a disposition"
+    depth: 2
+    source: {file: references/process.md, section: Auditor output}
+skill_links:
+  - type: similar_to
+    target: skill-creator
+    class: informational
+    reason: "both produce a skill folder; skill-creator writes a new skill from the operator's own intent, skill-intake rewrites a third-party source clean-room."
+  - type: similar_to
+    target: security-review
+    class: informational
+    reason: "both look for risk in code; security-review reviews the operator's own change, skill-intake sweeps untrusted skill sources before install."
+  - type: composes_with
+    target: orchestrate
+    class: informational
+    when: ["fleet mode: a role stops without DONE and the orchestrator relays it"]
+    reason: "fleet mode sends relay lines to the orchestrator and gets lost-role notices back."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Pick the run mode and acquire the source into quarantine."
+    entry_conditions: ["the operator names a skill source"]
+    exit_conditions: ["a task_dir exists and the mode is known"]
+    steps:
+      - id: pick-mode
+        when: "the run starts"
+        do: "Run intake mode once and follow its answer (fleet or plain)."
+        check: "intake mode prints fleet or plain"
+        source: {file: SKILL.md, section: Standing rules}
+      - id: run-front-half
+        when: "the mode is known"
+        do: "Run intake run <source> [--ref R] [--path P]; it acquires, discovers, scans and triages."
+        check: "intake run prints task_dir and stops at exit 14 pending-audit"
+        needs: [pick-mode]
+        source: {file: SKILL.md, section: Pipeline}
+  - id: gate-1
+    type: REASON
+    goal: "Audit the sweep and pass or fail GATE 1."
+    entry_conditions: ["exit 14 pending-audit"]
+    exit_conditions: ["intake triage exits 0 or the run is aborted and reported"]
+    steps:
+      - id: run-auditor
+        when: "intake run stopped at pending-audit"
+        do: "Start the auditor role, then record the wait and end the turn (fleet) or run the subagent (plain)."
+        check: "C/sweep/audit.jsonl exists after role-result exits 0"
+        needs: [run-front-half]
+        source: {file: SKILL.md, section: "Roles: fleet mode"}
+      - id: triage-gate-1
+        when: "the auditor is done"
+        do: "Run intake triage --task T."
+        check: "exit 0 is GATE 1 pass; exit 4 means run intake report, send the path and stop"
+        needs: [run-auditor]
+        source: {file: SKILL.md, section: Pipeline}
+      - id: ask-mapping
+        when: "the checkout is multi-herdr and GATE 1 passed"
+        do: "Run intake candidates --task T --repo R and ask the 3-option mapping question with a recommendation; do not wait."
+        check: "the question was sent (horch tell in fleet, AskUserQuestion in plain)"
+        needs: [triage-gate-1]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: The mapping question (multi-herdr mode)}
+  - id: clean-room
+    type: ACT
+    goal: "Turn the source into sanitized specs and clean output skills."
+    entry_conditions: ["GATE 1 passed"]
+    exit_conditions: ["reviewer verdicts and verify-log exist for each output skill"]
+    steps:
+      - id: index-units
+        when: "GATE 1 passed"
+        do: "Run intake cr init and intake cr index to list the units."
+        check: "cr index prints the units"
+        needs: [triage-gate-1]
+        source: {file: SKILL.md, section: Pipeline}
+      - id: run-analysts
+        when: "units exist"
+        do: "Start 1 analyst per unit (--unit U), one role at a time."
+        check: "D/drafts holds a spec draft per unit"
+        needs: [index-units]
+        source: {file: references/process.md, section: Roles}
+      - id: scan-and-sanitize
+        when: "drafts exist"
+        do: "Run intake cr scan on each draft, then start a fresh sanitizer per pass, at most 2 passes per draft."
+        check: "each draft scans clean or goes to D/quarantine-cr"
+        needs: [run-analysts]
+        source: {file: SKILL.md, section: Pipeline}
+      - id: handoff-specs
+        when: "drafts are approved"
+        do: "Run intake cr handoff on the approved drafts; send a rejected draft once through a new analyst and sanitizer."
+        check: "K/handoff holds the hashes and cr handoff exits 0"
+        needs: [scan-and-sanitize]
+        source: {file: SKILL.md, section: Pipeline}
+      - id: write-skills
+        when: "the handoff is done"
+        do: "Run intake cr context --target repo|standalone, then start 1 writer per skill (--skill S) with S different from every source name."
+        check: "K/out/<skill>/ and K/report.json exist"
+        needs: [handoff-specs]
+        source: {file: SKILL.md, section: Pipeline}
+      - id: review-skills
+        when: "a writer is done"
+        do: "Start 1 fresh reviewer per skill with the same S."
+        check: "K/review.json holds a verdict for each requirement"
+        needs: [write-skills]
+        source: {file: SKILL.md, section: Pipeline}
+  - id: gate-2
+    type: VERIFY
+    goal: "Run the script tests and pass GATE 2."
+    entry_conditions: ["a reviewer finished"]
+    exit_conditions: ["intake verify exits 0 or the run is aborted and reported"]
+    steps:
+      - id: cr-verify
+        when: "K/review.json lists verification argv entries"
+        do: "Run each argv through intake cr verify --task T -- <argv>; never in your own shell."
+        check: "K/verify-log/log.json records each run"
+        needs: [review-skills]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Pipeline}
+      - id: verify-gate-2
+        when: "the verify log is complete"
+        do: "Run intake verify --task T --target repo|standalone."
+        check: "exit 0 is GATE 2 pass"
+        needs: [cr-verify]
+        source: {file: SKILL.md, section: Gates}
+  - id: feedback
+    type: RECOVER
+    goal: "Fix a GATE 2 gap through the 3 allowed routes, at most 3 iterations."
+    entry_conditions: ["intake verify exited 5"]
+    exit_conditions: ["GATE 2 passes or the loop is spent and the abort is reported"]
+    steps:
+      - id: route-fix
+        when: "verify exit 5"
+        do: "Send K/fixes.json lines to a writer --fix run, a requirement without pass to a new reviewer, or a spec defect to a revised spec; then run cr verify and verify again."
+        check: "intake verify exits 0, or 3 iterations passed and the abort is reported with no install"
+        needs: [verify-gate-2]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Feedback loop}
+      - id: recover-lost-role
+        when: "the orchestrator relays that a role stopped without DONE"
+        do: "Run intake roles --task T --lost <worker>, record the wait and end the turn; a second loss exits 8: abort and report."
+        check: "a fresh worker is spawned on the same brief"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Roles: fleet mode"}
+  - id: finalize
+    type: FINALIZE
+    goal: "Install the verified skills and write the report."
+    entry_conditions: ["GATE 2 passed"]
+    exit_conditions: ["the report summary is in the final message"]
+    steps:
+      - id: install-skills
+        when: "GATE 2 passed"
+        do: "Run intake install --task T --target repo [--mapping FILE] on a branch, or standalone; resolve collisions per the rules; never push."
+        check: "install exits 0 (not 2, 7 or 15)"
+        needs: [verify-gate-2]
+        source: {file: references/install.md, section: Steps}
+      - id: report-run
+        when: "the run ended, passed or aborted"
+        do: "Run intake report --task T [--gate-result R] and put its summary in horch done or the chat reply."
+        check: "C/report.md exists and the summary is in the final message"
+        needs: [install-skills]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Report}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names import and install only; the abort-and-report path (GATE 1 or GATE 2 abort, acquire exit 3, discover exit 6) that installs nothing is not in the description."
+    target: report-run
+  - code: untriggered_step
+    severity: low
+    detail: "The repo-install oracle bless and gate steps in references/install.md are reached only after install; SKILL.md does not tell the controller to read them before options 2 and 3."
+    target: install-skills
+  - code: other
+    severity: low
+    detail: "SKILL.md step 12 links install.md, but the mapping-file JSON shape lives only in references/install.md; a controller that skips the reference cannot write --mapping FILE."
+    target: ask-mapping
