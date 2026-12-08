@@ -70,11 +70,15 @@ class Export:
     removed: list[str] = field(default_factory=list)
 
 
-def _trusted(t: task.Task, path: Path):
+def _trusted_bytes(t: task.Task, path: Path) -> bytes:
     try:
-        return json.loads(authority.check(t, path))
+        return authority.check(t, path)
     except authority.AuthorityRefused as e:
         raise IntegrityFailure(str(e)) from None
+
+
+def _trusted(t: task.Task, path: Path):
+    return json.loads(_trusted_bytes(t, path))
 
 
 def _load_record(t: task.Task, path: Path, unit: str):
@@ -214,11 +218,15 @@ def check_clean(e: Export) -> None:
         raise IntegrityFailure(f"{copied[0]} has the same bytes as a file of the outside app")
 
 
+def _handed_off(t: task.Task, unit_id: str) -> str | None:
+    items = _trusted(t, t.k / "handoff" / "package.json")["items"]
+    return next((i["sha256"] for i in items if i["unit_id"] == unit_id), None)
+
+
 def _spec(t: task.Task, unit: dict) -> dict:
-    package = {i["unit_id"]: i for i in _trusted(t, t.k / "handoff" / "package.json")["items"]}
-    item = package.get(unit["unit_id"])
-    body = authority.check(t, t.k / unit["spec"]) if item is not None else b""
-    if item is None or hashlib.sha256(body).hexdigest() != item["sha256"]:
+    digest = _handed_off(t, unit["unit_id"])
+    body = _trusted_bytes(t, t.k / unit["spec"]) if digest is not None else b""
+    if digest is None or hashlib.sha256(body).hexdigest() != digest:
         raise IntegrityFailure(f"the handed-off spec of unit {unit['unit_id']} does not match K/handoff/package.json")
     return json.loads(body)
 

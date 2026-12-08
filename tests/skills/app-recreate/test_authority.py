@@ -144,6 +144,14 @@ class TestGateRefusals(AuthorityCase):
         self.refused(self.export(), "C/units/cart/verify.json")
         self.assertFalse(self.dest.exists())
 
+    def test_a_changed_spec_is_an_integrity_failure_at_export(self) -> None:
+        self.ready()
+        self.tamper(self.k / "handoff" / "cart" / "spec.json", lambda s: s.update(title="Changed"))
+        r = self.export()
+        self.assertEqual(r.returncode, 5, r.stdout + r.stderr)
+        self.refused(r, "K/handoff/cart/spec.json")
+        self.assertFalse(self.dest.exists())
+
     def test_a_verify_record_with_no_authority_record_is_refused(self) -> None:
         self.ready()
         authority_entry = self.a / "digests" / "C" / "units" / "receipts" / "verify.json.json"

@@ -133,20 +133,31 @@ def _record(folder: Path, worker: dict, found: list[tuple[str, str]], what: str)
     return incident
 
 
-def _buckets(task: Task, worker: dict, found: list[tuple[str, str]], after: dict) -> list[tuple[Path, list, str]]:
+def _incidents(task: Task) -> Path:
+    return task.c / "contaminated" / "incidents"
+
+
+def _role_buckets(task: Task, worker: dict, found: list[tuple[str, str]]) -> list[tuple[Path, list, str]]:
     unit_found, task_found = split(worker, found)
     unit = worker.get("unit") or ""
-    task_folder = task.c / "contaminated" / "incidents"
     return [(task.c / "units" / unit / "incidents", unit_found, f"outside the write set of unit {unit}"),
-            (task_folder, task_found, f"outside the write set of the {worker['role']}"),
-            (task_folder, gate_writes(task, after), "that differ from the authority record of a gate")]
+            (_incidents(task), task_found, f"outside the write set of the {worker['role']}")]
+
+
+def _buckets(task: Task, worker: dict, found: list[tuple[str, str]], after: dict) -> list[tuple[Path, list, str]]:
+    gate = (_incidents(task), gate_writes(task, after), "that differ from the authority record of a gate")
+    return _role_buckets(task, worker, found) + [gate]
+
+
+def _write(worker: dict, buckets: list[tuple[Path, list, str]]) -> list[dict]:
+    return [_record(folder, worker, part, what) for folder, part, what in buckets if part]
 
 
 def check(task: Task, worker: dict, siblings: list[dict], before: dict, after: dict) -> list[dict]:
     found = outside(scoped_sets(task, worker, siblings), before, after)
-    return [_record(folder, worker, part, what) for folder, part, what in _buckets(task, worker, found, after) if part]
+    return _write(worker, _buckets(task, worker, found, after))
 
 
 def missing_snapshot(task: Task, worker: dict) -> dict:
     found = [("missing", f"A/snapshots/{worker['id']}.json")]
-    return _record(task.c / "contaminated" / "incidents", worker, found, "of the controller snapshot")
+    return _record(_incidents(task), worker, found, "of the controller snapshot")

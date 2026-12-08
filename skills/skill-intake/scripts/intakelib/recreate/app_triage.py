@@ -483,14 +483,19 @@ def _load(t: task.Task, name: str, hint: str) -> tuple[bytes, dict]:
         raise TriageError(f"no {name} in {t.c}: {hint}")
     try:
         body = authority.check(t, path)
-        data = json.loads(body)
     except authority.AuthorityRefused as e:
         raise TriageError(str(e)) from None
+    return body, _object(name, body)
+
+
+def _object(name: str, body: bytes) -> dict:
+    try:
+        data = json.loads(body)
     except (ValueError, UnicodeDecodeError) as e:
         raise TriageError(f"{name} is not valid JSON: {e}") from None
     if not isinstance(data, dict):
         raise TriageError(f"{name} is not a JSON object")
-    return body, data
+    return data
 
 
 def _read(t: task.Task, name: str, hint: str) -> dict:

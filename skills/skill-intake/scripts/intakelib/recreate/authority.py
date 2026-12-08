@@ -70,26 +70,33 @@ def record(t: Task, path: Path, data) -> str | None:
     return digest
 
 
-def _expected(t: Task, rel: str) -> str:
+def _entry_doc(t: Task, rel: str):
     try:
-        doc = json.loads(_entry(t, rel).read_text(encoding="utf-8"))
+        return json.loads(_entry(t, rel).read_text(encoding="utf-8"))
     except FileNotFoundError:
         raise AuthorityRefused(f"refused: {rel} has no record in the authority root; "
                                "only a recreate step writes a trusted file") from None
     except (OSError, ValueError) as e:
         raise AuthorityRefused(f"refused: the authority record of {rel} is not readable ({e})") from None
+
+
+def _expected(t: Task, rel: str) -> str:
+    doc = _entry_doc(t, rel)
     digest = doc.get("sha256") if isinstance(doc, dict) else None
     if not isinstance(digest, str):
         raise AuthorityRefused(f"refused: the authority record of {rel} holds no sha256")
     return digest
 
 
-def _read(path: Path, rel: str) -> bytes:
+def _open(path: Path, rel: str) -> int:
     try:
-        fd = os.open(path, OPEN_FLAGS)
+        return os.open(path, OPEN_FLAGS)
     except OSError as e:
         raise AuthorityRefused(f"refused: {rel} is missing or not a plain file ({e.strerror})") from None
-    with os.fdopen(fd, "rb") as f:
+
+
+def _read(path: Path, rel: str) -> bytes:
+    with os.fdopen(_open(path, rel), "rb") as f:
         if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
             raise AuthorityRefused(f"refused: {rel} is not a regular file")
         body = f.read(MAX_BYTES + 1)

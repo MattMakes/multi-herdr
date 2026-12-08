@@ -261,11 +261,17 @@ def _approval(t: task.Task) -> dict:
         raise Gate1Refused(f"task {t.id}: GATE 1 is {t.manifest.get('gate1') or 'not run'}, not approved: "
                            f"no {DECISION} in the operator root")
     decision = task.read_json(path)
-    if decision.get("proceed") is False:
-        raise Gate1Refused(f"task {t.id}: GATE 1 is {STOPPED}, not approved")
-    if app_triage.schema_errors(decision, SCHEMA) or decision.get("proceed") is not True:
-        raise Gate1Refused(f"task {t.id}: {DECISION} is not an approval")
+    refusal = _refusal(t, decision)
+    if refusal:
+        raise Gate1Refused(refusal)
     return decision
+
+
+def _refusal(t: task.Task, decision: dict) -> str | None:
+    if decision.get("proceed") is False:
+        return f"task {t.id}: GATE 1 is {STOPPED}, not approved"
+    invalid = app_triage.schema_errors(decision, SCHEMA) or decision.get("proceed") is not True
+    return f"task {t.id}: {DECISION} is not an approval" if invalid else None
 
 
 def require_gate1_approved(t: task.Task) -> dict:
