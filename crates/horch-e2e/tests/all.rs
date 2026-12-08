@@ -78,6 +78,8 @@ mod taskledger;
 mod telemetry_hc_restart;
 #[path = "telemetry_server_smoke.rs"]
 mod telemetry_server_smoke;
+#[path = "telemetry_skill_graph_prop.rs"]
+mod telemetry_skill_graph_prop;
 #[path = "telemetry_start_handshake.rs"]
 mod telemetry_start_handshake;
 #[path = "telemetry_ui_api.rs"]
