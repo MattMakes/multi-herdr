@@ -111,75 +111,191 @@ function pushSlot(state, sources, lane, event, command) {
   slotActor(state, sources, command, event, at);
 }
 
-export function spec(workspace) {
+function stormPhases(discover) {
+  return [...(discover.phases || [])].sort(compareStormPhases);
+}
+
+function compareStormPhases(a, b) {
+  return (a.order ?? 0) - (b.order ?? 0) || (a.id < b.id ? -1 : 1);
+}
+
+function stormPhaseLane(phase) {
+  return { id: phase.id, label: phase.name || titleCase(phase.id) };
+}
+
+function stormLanes(phases, orphan) {
+  const lanes = phases.map(stormPhaseLane);
+  orphan.length && lanes.push({ id: '_unphased', label: 'No phase' });
+  return lanes;
+}
+
+function byStormId(items = []) {
+  return new Map((items || []).map(stormIdEntry));
+}
+
+function stormIdEntry(item) {
+  return [item.id, item];
+}
+
+function stormSources(d, events) {
+  return {
+    actors: byStormId(d.actors),
+    externals: byStormId(d.external_systems),
+    pivotal: new Set([...(d.pivotal_events || []), ...events.filter((e) => e.pivotal).map((e) => e.id)]),
+  };
+}
+
+function stormTimeline(lanes) {
+  return {
+    nodes: [], edges: [], usedCommands: new Set(), slotOf: new Map(),
+    laneCounts: new Map(lanes.map((l) => [l.id, 0])),
+  };
+}
+
+function addTimelineEvent(state, phaseIds, addSlot, commands, event) {
+  const lane = phaseIds.has(event.phase) ? event.phase : '_unphased';
+  const command = event.triggered_by ? commands.get(event.triggered_by) : null;
+  addSlot(lane, event, command && !state.usedCommands.has(command.id) ? command : null);
+  appendEventCommandEdge(state, event, command);
+}
+
+function appendEventCommandEdge(state, event, command) {
+  const used = command && state.usedCommands.has(command.id);
+  used && addCommandEdgeUnlessNodeExists(state, command, event);
+}
+
+function addCommandEdgeUnlessNodeExists(state, command, event) {
+  const connection = stormCommandEdge(command.id, event.id);
+  state.nodes.some(hasStormId.bind(undefined, connection.id)) || state.edges.push(connection);
+}
+
+function hasStormId(id, node) {
+  return node.id === id;
+}
+
+function ownerCommandLane(state, owner) {
+  const phases = (owner?.owns_events || []).map(stormEventLane.bind(undefined, state.slotOf)).filter(Boolean);
+  return phases.length ? phases[phases.length - 1] : null;
+}
+
+function stormEventLane(slots, eventId) {
+  return slots.get(eventId)?.lane;
+}
+
+function remainingCommandLane(state, sources, command) {
+  const policy = sources.policies.find(stormPolicyFires.bind(undefined, command.id));
+  const when = policy ? state.slotOf.get(policy.when) : null;
+  const owner = sources.contexts.find(stormOwnsCommand.bind(undefined, command.id));
+  const ownerLane = ownerCommandLane(state, owner);
+  return when ? when.lane : ownerLane || sources.lanes[sources.lanes.length - 1].id;
+}
+
+function stormPolicyFires(command, policy) {
+  return (policy.then || []).includes(command);
+}
+
+function stormOwnsCommand(command, context) {
+  return (context.owns_commands || []).includes(command);
+}
+
+function addRemainingStormCommand(state, addSlot, sources, command) {
+  state.usedCommands.has(command.id) || addSlot(remainingCommandLane(state, sources, command), null, command);
+}
+
+function addStormPolicy(state, discover, policy) {
+  const at = state.slotOf.get(policy.when);
+  if (!at) return;
+  state.nodes.push(stormPolicyNode(policy, discover, at));
+  state.edges.push({ id: `${policy.when}->${policy.id}`, from: policy.when, to: policy.id, kind: 'event' });
+  (policy.then || []).forEach(addStormPolicyEdge.bind(undefined, state, policy.id));
+}
+
+function stormPolicyNode(policy, discover, at) {
+  return { id: policy.id, ...policyText(policy, discover), kind: 'policy', sticky: true, lane: at.lane, slot: at.index, row: 'policy', searchText: policy.id };
+}
+
+function addStormPolicyEdge(state, policy, command) {
+  state.usedCommands.has(command) && state.edges.push(stormCommandEdge(policy, command));
+}
+
+function readModelCommand(model, n) {
+  return n.id === model.informs && n.row === 'command';
+}
+
+function addStormReadModel(state, model) {
+  const command = state.nodes.find(readModelCommand.bind(undefined, model));
+  if (!command) return;
+  state.nodes.push(stormReadModelNode(model, command));
+  state.edges.push({ id: `${model.id}->${model.informs}`, from: model.id, to: model.informs, kind: 'query' });
+}
+
+function stormReadModelNode(model, command) {
+  return { id: model.id, ...stickyText(model.name || titleCase(model.id)), kind: 'read-model', sticky: true, lane: command.lane, slot: command.slot, row: 'read-model' };
+}
+
+function stormGraph(workspace, timeline) {
   const d = workspace.steps.discover;
-  const dec = workspace.steps.decompose;
-  const phases = [...(d.phases || [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || (a.id < b.id ? -1 : 1));
-  const phaseIds = new Set(phases.map((p) => p.id));
-  const events = [...(d.events || [])].sort(bySeq);
-  const commands = new Map((d.commands || []).map((c) => [c.id, c]));
-  const actors = new Map((d.actors || []).map((a) => [a.id, a]));
-  const externals = new Map((d.external_systems || []).map((x) => [x.id, x]));
-  const pivotal = new Set([...(d.pivotal_events || []), ...events.filter((e) => e.pivotal).map((e) => e.id)]);
+  const state = stormTimeline(timeline.lanes);
+  populateStormSlots(workspace, state, timeline);
+  (d.policies || []).forEach(addStormPolicy.bind(undefined, state, d));
+  (d.read_models || []).forEach(addStormReadModel.bind(undefined, state));
+  return { nodes: state.nodes, edges: state.edges, groups: [] };
+}
 
-  const orphan = events.filter((e) => !phaseIds.has(e.phase));
-  const lanes = phases.map((p) => ({ id: p.id, label: p.name || titleCase(p.id) }));
-  if (orphan.length) lanes.push({ id: '_unphased', label: 'No phase' });
+function populateStormSlots(workspace, state, timeline) {
+  const d = workspace.steps.discover;
+  const addSlot = pushSlot.bind(undefined, state, stormSources(d, timeline.events));
+  const commands = byStormId(d.commands);
+  timeline.events.forEach(addTimelineEvent.bind(undefined, state, timeline.phaseIds, addSlot, commands));
+  commands.forEach(addRemainingStormCommand.bind(undefined, state, addSlot, remainingCommandSources(workspace, timeline.lanes)));
+}
 
-  const nodes = [];
-  const edges = [];
-  const usedCommands = new Set();
-  const slotOf = new Map();
-  const laneCounts = new Map(lanes.map((l) => [l.id, 0]));
-  const addSlot = pushSlot.bind(undefined, { nodes, edges, usedCommands, slotOf, laneCounts }, { actors, externals, pivotal });
-  for (const e of events) {
-    const laneId = phaseIds.has(e.phase) ? e.phase : '_unphased';
-    const cmd = e.triggered_by ? commands.get(e.triggered_by) : null;
-    addSlot(laneId, e, cmd && !usedCommands.has(cmd.id) ? cmd : null);
-    if (cmd && usedCommands.has(cmd.id) && !nodes.some((n) => n.id === `${cmd.id}->${e.id}`)) {
-      edges.push({ id: `${cmd.id}->${e.id}`, from: cmd.id, to: e.id, kind: 'command' });
-    }
-  }
-  const policies = d.policies || [];
-  for (const c of commands.values()) {
-    if (usedCommands.has(c.id)) continue;
-    const firedBy = policies.find((p) => (p.then || []).includes(c.id));
-    const whenSlot = firedBy ? slotOf.get(firedBy.when) : null;
-    let ownerLane = null;
-    const owner = (dec?.bounded_contexts || []).find((bc) => (bc.owns_commands || []).includes(c.id));
-    if (owner) {
-      const phases = (owner.owns_events || []).map((eid) => slotOf.get(eid)?.lane).filter(Boolean);
-      if (phases.length) ownerLane = phases[phases.length - 1];
-    }
-    const laneId = whenSlot ? whenSlot.lane : ownerLane || lanes[lanes.length - 1].id;
-    addSlot(laneId, null, c);
-  }
-  for (const p of policies) {
-    const at = slotOf.get(p.when);
-    if (!at) continue;
-    nodes.push({ id: p.id, ...policyText(p, d), kind: 'policy', sticky: true, lane: at.lane, slot: at.index, row: 'policy', searchText: p.id });
-    edges.push({ id: `${p.when}->${p.id}`, from: p.when, to: p.id, kind: 'event' });
-    for (const cid of p.then || []) if (usedCommands.has(cid)) edges.push({ id: `${p.id}->${cid}`, from: p.id, to: cid, kind: 'command' });
-  }
-  for (const rm of d.read_models || []) {
-    const cmdNode = nodes.find((n) => n.id === rm.informs && n.row === 'command');
-    if (!cmdNode) continue;
-    nodes.push({ id: rm.id, ...stickyText(rm.name || titleCase(rm.id)), kind: 'read-model', sticky: true, lane: cmdNode.lane, slot: cmdNode.slot, row: 'read-model' });
-    edges.push({ id: `${rm.id}->${rm.informs}`, from: rm.id, to: rm.informs, kind: 'query' });
-  }
-  const hotspots = (d.hotspots || []).map((h) => ({ id: h.id, text: h.text, near: h.near, kind: h.kind }));
-  const notes = [];
-  if (orphan.length) notes.push(`${orphan.length} event(s) have no phase and sit in the "No phase" column.`);
-  if (hotspots.length) notes.push(...hotspots.map((h) => `${h.id} (${h.kind || 'hotspot'}) near ${h.near}: ${h.text}`));
+function remainingCommandSources(workspace, lanes) {
+  return { policies: workspace.steps.discover.policies || [], contexts: workspace.steps.decompose?.bounded_contexts || [], lanes };
+}
+
+function stormHotspot({ id, text, near, kind }) {
+  return { id, text, near, kind };
+}
+
+function stormHotspotNote(h) {
+  return `${h.id} (${h.kind || 'hotspot'}) near ${h.near}: ${h.text}`;
+}
+
+function stormNotes(orphan, hotspots) {
+  const notes = orphan.length ? [`${orphan.length} event(s) have no phase and sit in the "No phase" column.`] : [];
+  return notes.concat(hotspots.map(stormHotspotNote));
+}
+
+function stormSpec(workspace, graph, lanes, orphan) {
+  const hotspots = (workspace.steps.discover.hotspots || []).map(stormHotspot);
   return makeSpec({
-    id: ID,
-    kind: 'timeline',
+    id: ID, kind: 'timeline',
     title: `Event storm · ${workspace.steps.understand?.system?.name || workspace.manifest?.title || 'big picture'}`,
-    step: 'discover',
-    graph: { nodes, edges, groups: [] },
-    notes,
-    extra: { lanes, hotspots, wrap: WRAP },
+    step: 'discover', graph, notes: stormNotes(orphan, hotspots), extra: { lanes, hotspots, wrap: WRAP },
   });
+}
+
+export function spec(workspace) {
+  const timeline = planStormLanes(workspace.steps.discover);
+  return stormSpec(workspace, stormGraph(workspace, timeline), timeline.lanes, timeline.orphan);
+}
+
+function planStormLanes(discover) {
+  const phases = stormPhases(discover);
+  const phaseIds = new Set(phases.map(stormId));
+  const events = [...(discover.events || [])].sort(bySeq);
+  const orphan = events.filter(unphasedStormEvent.bind(undefined, phaseIds));
+  const lanes = stormLanes(phases, orphan);
+  return { events, phaseIds, lanes, orphan };
+}
+
+function stormId(item) {
+  return item.id;
+}
+
+function unphasedStormEvent(phaseIds, event) {
+  return !phaseIds.has(event.phase);
 }
 
 function measureStormSlot(slotWidths, laneCounts, node) {
