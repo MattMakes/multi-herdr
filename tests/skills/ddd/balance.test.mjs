@@ -31,10 +31,17 @@ const replaceById = (list, item) => list.map((i) => (i.id === item.id ? item : i
 const withoutIntegration = (fixture) => Object.fromEntries(Object.entries(fixture).filter(([k]) => k !== 'integration'));
 const statusOf = (stdout, step) => stdout.split('\n').map((l) => l.split(/\s+/)).find((cols) => cols[0] === step)?.[1];
 const copyInto = (dir) => (overlay) => fs.cpSync(path.join(FIXTURES, overlay), dir, { recursive: true });
+const removeTree = (root) => () => fs.rmSync(root, { recursive: true, force: true });
+const notId = (id) => (x) => x.id !== id;
+const idOf = (i) => i.id;
+const confirmedOf = (i) => i.strength_confirmed;
+const sourceRef = (s) => `${s.kind} ${s.ref}`;
+const missingFrom = (refs) => (ref) => !refs.includes(ref);
+const RUN2_SOURCES = ['gateway code:billing:PaymentGateway', 'gateway code:fulfilment:CourierGateway', 'response-shape contracts:choose-meals'];
 
 function tempRoot(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ddd-balance-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(removeTree(root));
   return root;
 }
 
@@ -79,7 +86,7 @@ function deleteKey(dir, id, key) {
 
 function dropItem(dir, collection, id) {
   const doc = readJson(dir, BALANCE);
-  doc[collection] = doc[collection].filter((x) => x.id !== id);
+  doc[collection] = doc[collection].filter(notId(id));
   writeJson(dir, BALANCE, doc);
 }
 
@@ -212,7 +219,7 @@ test('draft rates the CC1 distance and volatility as the oracle does', (t) => {
 });
 
 test('draft leaves every strength unconfirmed', (t) => {
-  assert.deepEqual(draft(mealkit(t)).integrations.map((i) => i.strength_confirmed), [false, false, false, false]);
+  assert.deepEqual(draft(mealkit(t)).integrations.map(confirmedOf), [false, false, false, false]);
 });
 
 test('draft --out writes the candidate to a file and prints nothing', (t) => {
@@ -549,15 +556,13 @@ test('final fails when Slice 0 has no frozen-baseline rule', (t) => {
 test('final --draft starts Run 2 from the Run 1 integrations', (t) => {
   const doc = finalDraft(t);
   assert.deepEqual([doc.run, doc.run_1_produced_at], [2, '2026-08-29T10:00:00Z']);
-  assert.deepEqual(doc.integrations.map((i) => i.id), ['R1', 'R2', 'CC1', 'EXT-billing-stripe']);
-  assert.ok(doc.integrations.every((i) => i.strength_confirmed === false));
+  assert.deepEqual(doc.integrations.map(idOf), ['R1', 'R2', 'CC1', 'EXT-billing-stripe']);
+  assert.deepEqual(doc.integrations.map(confirmedOf), [false, false, false, false]);
 });
 
 test('final --draft lists the gateways and response shapes', (t) => {
-  const refs = finalDraft(t).sources.map((s) => `${s.kind} ${s.ref}`);
-  for (const ref of ['gateway code:billing:PaymentGateway', 'gateway code:fulfilment:CourierGateway', 'response-shape contracts:choose-meals']) {
-    assert.ok(refs.includes(ref), `${ref} missing from ${refs.join(', ')}`);
-  }
+  const refs = finalDraft(t).sources.map(sourceRef);
+  assert.deepEqual(RUN2_SOURCES.filter(missingFrom(refs)), []);
 });
 
 test('final --draft writes no file', (t) => {
