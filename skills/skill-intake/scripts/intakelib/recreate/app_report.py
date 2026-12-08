@@ -104,16 +104,27 @@ def scaffold_rows(t: Task, states: dict[str, str]) -> list[dict]:
     return [_unit_row(t, gate2.SCAFFOLD, [], states)] if recorded or gate2.scaffold_written(t) else []
 
 
+def capability_rows(t: Task, decisions: dict[str, str], states: dict[str, str]) -> tuple[list[dict], list[str]]:
+    per, task_unknowns = merged_unknowns(t)
+    return [_row(t, cid, decisions[cid], per.get(cid, []), states) for cid in sorted(decisions)], task_unknowns
+
+
+def is_final(rows: list[dict]) -> bool:
+    return all(r["outcome"] in FINAL for r in rows if r["decision"] == "build")
+
+
+def outcome_counts(rows: list[dict]) -> dict[str, int]:
+    return dict(sorted(Counter(r["outcome"] for r in rows).items()))
+
+
 def build(t: Task) -> dict:
     decisions = gate1.require_gate1_approved(t)["capabilities"]
-    per, task_unknowns = merged_unknowns(t)
     states = unit_states(t)
-    rows = [_row(t, cid, decisions[cid], per.get(cid, []), states) for cid in sorted(decisions)]
+    rows, task_unknowns = capability_rows(t, decisions, states)
     scaffold = scaffold_rows(t, states)
-    final = all(r["outcome"] in FINAL for r in rows + scaffold if r["decision"] == "build")
-    return {"schema_version": 1, "task_id": t.id, "created": now(), "final": final,
-            "counts": dict(sorted(Counter(r["outcome"] for r in rows).items())), "capabilities": rows,
-            "scaffold": scaffold, "coverage_unknowns": task_unknowns}
+    return {"schema_version": 1, "task_id": t.id, "created": now(), "final": is_final(rows + scaffold),
+            "counts": outcome_counts(rows), "capabilities": rows, "scaffold": scaffold,
+            "coverage_unknowns": task_unknowns}
 
 
 def _cell(counts: dict[str, int]) -> str:
