@@ -22,6 +22,13 @@ inherit_plugins: false
 # harness defaults merge under this JSON.
 env:
   OPENCODE_CONFIG_CONTENT: '{"compaction":{"prune":true}}'
+skill_links:
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  complexity-sweep: {class: gating, when: [{event: complexity-sweep finish step reports findings}], body_source: fleet-worker}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}], body_source: fleet-worker}
 ---
 Your tier: OPENCODE ULTRA - the deepest free worker. You have a very
 large context, so prefer reading enough to be sure over guessing, and say
