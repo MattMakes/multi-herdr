@@ -1160,15 +1160,23 @@ def locked(t: task.Task, dest: Path):
             yield
 
 
-def prepare(t: task.Task, decision: dict, dest: Path) -> tuple[Export, list[str]]:
+def _task_deps(t: task.Task) -> dict[str, list[str]]:
     if app_domain.halted(t):
         raise ExportRefused(f"task {t.id} has an unresolved task-level domain incident in "
                             "C/contaminated/incidents/; recreate status shows the halt")
-    deps = graph_deps(t)
-    pairs = passed_units(t, decision)
+    return graph_deps(t)
+
+
+def _start(t: task.Task, dest: Path, pairs: list[tuple[dict, dict]]) -> Export:
     e = Export(t, dest, [unit for unit, _ in pairs], _contract(t), read_prior(dest))
-    e.deps = deps
     collect(e, [record for _, record in pairs])
+    return e
+
+
+def prepare(t: task.Task, decision: dict, dest: Path) -> tuple[Export, list[str]]:
+    deps = _task_deps(t)
+    e = _start(t, dest, passed_units(t, decision))
+    e.deps = deps
     check_clean(e)
     plan(e)
     return e, add_generated(e)
