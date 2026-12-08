@@ -7,9 +7,10 @@ import os
 import tracemalloc
 import zlib
 from pathlib import Path
+from unittest import mock
 
 from base import RecreateTestCase, write_files
-from intakelib.recreate import sourcemap, state
+from intakelib.recreate import sourcemap, state, web_observe
 from test_cdp_client import ALLOWED, MockCdp
 
 EMOJI = "\U0001F600"
@@ -361,6 +362,63 @@ class BundleImportTest(WebCase):
         self.assertEqual(report["coverage_unknowns"], 3)
         self.assert_no_chrome()
         self.assert_scripts_stay_in_c(capture, r.stdout, r.stderr)
+
+    def out(self) -> web_observe.Output:
+        return web_observe.Output(self.c, "task-1", [])
+
+    def test_unreferenced_maps_are_not_read(self):
+        files = {f"maps/m{i}.map": " " * (1 << 20) for i in range(20)}
+        root = write_files(self.tmp / "maps-bundle", {**files, "a.js": "var a = 1;\n"})
+        tracemalloc.start()
+        try:
+            capture = web_observe.import_bundle(self.out(), str(root))
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertEqual([s["url"] for s in capture["scripts"]], ["a.js"])
+        self.assertLess(peak, 8 << 20)
+
+    def test_map_reads_stop_at_the_aggregate_budget_and_report_it(self):
+        root = write_files(self.tmp / "budget-bundle", {
+            "a.js": "var a;\n//# sourceMappingURL=a.js.map\n", "a.js.map": APP_MAP,
+            "b.js": "var b;\n//# sourceMappingURL=b.js.map\n", "b.js.map": APP_MAP,
+        })
+        with mock.patch.object(web_observe, "MAP_BUDGET", len(APP_MAP) + 1):
+            capture = web_observe.import_bundle(self.out(), str(root))
+        states = {s["url"]: s["source_map"]["status"] for s in capture["scripts"]}
+        self.assertEqual(states, {"a.js": "decoded", "b.js": "unavailable"})
+        self.assertEqual(capture["omitted"], {"map_budget": 1})
+        self.assertEqual(capture["dropped"], 1)
+
+    def test_the_file_walk_stops_at_the_count_limit(self):
+        root = write_files(self.tmp / "many", {f"f{i}.js": "" for i in range(10)})
+        with mock.patch.object(web_observe, "BUNDLE_FILES", 3):
+            with self.assertRaises(web_observe.WebError) as caught:
+                web_observe.import_bundle(self.out(), str(root))
+        self.assertEqual(caught.exception.code, "input_too_large")
+
+    def test_a_path_replaced_after_the_walk_is_not_followed(self):
+        outside = write_files(self.tmp / "outside", {"x.js": "var leaked = 1;\n", "d/y.js": "var leaked2;\n"})
+        root = write_files(self.tmp / "swap", {"x.js": "var x;\n", "d/y.js": "var y;\n"})
+        bundle = web_observe.Bundle(root)
+        try:
+            self.assertEqual(bundle.files, ["d/y.js", "x.js"])
+            (root / "x.js").unlink()
+            (root / "x.js").symlink_to(outside / "x.js")
+            (root / "d" / "y.js").unlink()
+            (root / "d").rmdir()
+            (root / "d").symlink_to(outside / "d")
+            self.assertIsNone(bundle.read("x.js", 100))
+            self.assertIsNone(bundle.read("d/y.js", 100))
+        finally:
+            bundle.close()
+
+    def test_an_oversized_script_is_omitted_and_the_rest_import(self):
+        root = write_files(self.tmp / "big-bundle", {"a.js": "var a;\n", "b.js": "var b = 2;\n"})
+        with mock.patch.object(web_observe, "SCRIPT_LIMIT", 8):
+            capture = web_observe.import_bundle(self.out(), str(root))
+        self.assertEqual([s["url"] for s in capture["scripts"]], ["a.js"])
+        self.assertEqual(capture["omitted"], {"script_too_large": 1})
 
     def test_a_missing_bundle_folder_is_a_caller_mistake(self):
         r = self.web("bundle", "--task", str(self.c), "--bundle", str(self.tmp / "nope"))

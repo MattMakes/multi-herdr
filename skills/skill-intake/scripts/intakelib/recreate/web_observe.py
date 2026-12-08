@@ -6,8 +6,10 @@ import hashlib
 import itertools
 import json
 import os
+import posixpath
 import re
 import secrets
+import stat
 import time
 import urllib.parse
 import zlib
@@ -28,6 +30,10 @@ SCRIPT_LIMIT = 32 << 20
 INPUT_LIMIT = 256 << 20
 SCENARIO_LIMIT = 1 << 20
 BUNDLE_FILES = 5000
+MAP_BUDGET = 64 << 20
+READ_CHUNK = 1 << 20
+READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 MAX_SHOT_HEIGHT = 16384
 DEFAULT_VIEWPORT = (1024, 768)
 POLL_SECONDS = 0.1
@@ -234,10 +240,15 @@ class Recorder:
         self.entries: list[str] = []
         self.data = {"source": source, "origins": sorted(origins), "navigations": [], "dom": [], "console": [],
                      "storage": {"seeded": None, "snapshots": []}, "http": [], "websocket": [], "screenshots": [],
-                     "scripts": [], "excluded": 0, "dropped": 0}
+                     "scripts": [], "excluded": 0, "dropped": 0, "omitted": {}, "lost": 0}
 
     def allows(self, url: object) -> bool:
         return self.allow is None or self.allow(url)
+
+    def omit(self, reason: str) -> None:
+        omitted = self.data["omitted"]
+        omitted[reason] = omitted.get(reason, 0) + 1
+        self.data["dropped"] += 1
 
     def add(self, key: str, record: dict) -> dict:
         record = {"seq": next(self._seq), "step": self.step, **record}
@@ -282,7 +293,7 @@ class Scripts:
         if digest not in self.written:
             (self.c / self.folder).mkdir(parents=True, exist_ok=True)
             runner.write_under(self.c, rel, raw)
-            again = hashlib.sha256(runner.read_under(self.c, rel, SCRIPT_LIMIT)).hexdigest()
+            again = hashlib.sha256(runner.read_under(self.c, rel, len(raw) + 1)).hexdigest()
             self.written[digest] = again == digest
         return self.written[digest]
 
@@ -294,7 +305,7 @@ class Scripts:
 
     def add(self, recorder: Recorder, script: LoadedScript, fetch) -> dict:
         if len(script.raw) > SCRIPT_LIMIT or len(recorder.data["scripts"]) >= MAX_RECORDS:
-            recorder.data["dropped"] += 1
+            recorder.omit("script_too_large" if len(script.raw) > SCRIPT_LIMIT else "script_limit")
             return {}
         url = clean_url(script.url)
         found = _analysis(url, script.raw.decode("utf-8", "replace"), script.ref, fetch)
@@ -330,25 +341,35 @@ def write_artifact(c: Path, rel: str, data: dict, kind: str) -> None:
     runner.write_under(c, rel, redact.serialize(data))
 
 
+def _read_regular(fd: int, limit: int) -> bytes:
+    with os.fdopen(fd, "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            raise WebError("input_invalid", "the input is not a regular file")
+        return _read_chunks(f, limit)
+
+
+def _read_chunks(f, limit: int) -> bytes:
+    chunks: list[bytes] = []
+    left = limit
+    while left > 0:
+        chunk = f.read(min(left, READ_CHUNK))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        left -= len(chunk)
+    return b"".join(chunks)
+
+
 def read_input(path: str, limit: int) -> bytes:
-    if not os.path.isfile(path):
-        raise WebError("input_invalid", f"{path} is not a regular file")
     try:
-        with open(path, "rb") as f:
-            data = f.read(limit + 1)
+        data = _read_regular(os.open(path, os.O_RDONLY | os.O_NONBLOCK), limit + 1)
     except OSError as e:
         raise WebError("input_invalid", f"cannot read {path}: {e.strerror}") from None
+    except WebError:
+        raise WebError("input_invalid", f"{path} is not a regular file") from None
     if len(data) > limit:
         raise WebError("input_too_large", f"{path} is larger than {limit} bytes")
     return data
-
-
-def read_head(path: Path, limit: int) -> bytes:
-    try:
-        with open(path, "rb") as f:
-            return f.read(limit)
-    except OSError as e:
-        raise WebError("input_invalid", f"cannot read {path}: {e.strerror}") from None
 
 
 def read_json_input(path: str, limit: int, code: str):
@@ -537,22 +558,71 @@ def import_har(out: Output, path: str, allow: cdp.Allowlist, origins: list[str])
     return write_capture(out, recorder)
 
 
-def _walk(root: Path):
-    for folder, dirs, files in os.walk(root, followlinks=False):
-        dirs.sort()
-        yield from (Path(folder) / name for name in sorted(files))
+def _regular(name: str, dir_fd: int) -> bool:
+    try:
+        return stat.S_ISREG(os.stat(name, dir_fd=dir_fd, follow_symlinks=False).st_mode)
+    except OSError:
+        return False
 
 
-def _bundle_files(root: Path) -> list[tuple[str, Path]]:
-    if root.is_symlink() or not root.is_dir():
-        raise WebError("input_invalid", f"{root} is not a folder")
-    found = [(p.relative_to(root).as_posix(), p) for p in _walk(root) if not p.is_symlink() and p.is_file()]
-    if len(found) > BUNDLE_FILES:
-        raise WebError("input_too_large", f"the bundle holds more than {BUNDLE_FILES} files")
-    return found
+def _open_dir(name, dir_fd: int | None) -> int:
+    return os.open(name, DIR_FLAGS, dir_fd=dir_fd)
 
 
-def _bundle_ref(rel: str, text: str, maps: dict[str, bytes]) -> str | None:
+def _root_fd(root: Path) -> int:
+    try:
+        return _open_dir(root, None)
+    except OSError:
+        raise WebError("input_invalid", f"{root} is not a folder") from None
+
+
+class Bundle:
+    def __init__(self, root: Path):
+        self.root = root
+        self.fd = _root_fd(root)
+        try:
+            self.files = self._list()
+        except BaseException:
+            self.close()
+            raise
+
+    def _list(self) -> list[str]:
+        found: list[str] = []
+        for folder, dirs, names, dir_fd in os.fwalk(".", dir_fd=self.fd, follow_symlinks=False):
+            dirs.sort()
+            found += [posixpath.normpath(f"{folder}/{n}") for n in sorted(names) if _regular(n, dir_fd)]
+            if len(found) > BUNDLE_FILES:
+                raise WebError("input_too_large", f"the bundle holds more than {BUNDLE_FILES} files")
+        return sorted(found)
+
+    def _open(self, rel: str) -> int:
+        parts = rel.split("/")
+        fd = self.fd
+        try:
+            for part in parts[:-1]:
+                fd = _replace_fd(fd, _open_dir(part, fd), self.fd)
+            return os.open(parts[-1], READ_FLAGS, dir_fd=fd)
+        finally:
+            if fd != self.fd:
+                os.close(fd)
+
+    def read(self, rel: str, limit: int) -> bytes | None:
+        try:
+            return _read_regular(self._open(rel), limit)
+        except (OSError, WebError):
+            return None
+
+    def close(self) -> None:
+        os.close(self.fd)
+
+
+def _replace_fd(old: int, new: int, keep: int) -> int:
+    if old != keep:
+        os.close(old)
+    return new
+
+
+def _bundle_ref(rel: str, text: str, maps: set[str]) -> str | None:
     ref = map_reference(text)
     if ref is None and rel + ".map" in maps:
         return rel.rsplit("/", 1)[-1] + ".map"
@@ -567,33 +637,50 @@ def _bundle_entries(record: dict, rel: str) -> list[str]:
 
 
 class BundleMaps:
-    def __init__(self, files: list[tuple[str, Path]]):
-        self.maps = {rel: read_head(p, sourcemap.MAX_MAP_BYTES + 1) for rel, p in files if rel.endswith(".map")}
+    def __init__(self, bundle: Bundle, recorder: Recorder):
+        self.bundle = bundle
+        self.recorder = recorder
+        self.maps = {rel for rel in bundle.files if rel.endswith(".map")}
+        self.spent = 0
 
     def fetch(self, url: str) -> bytes | None:
-        return self.maps.get(os.path.normpath(url))
+        rel = posixpath.normpath(url)
+        if rel not in self.maps:
+            return None
+        data = self.bundle.read(rel, sourcemap.MAX_MAP_BYTES + 1)
+        self.spent += len(data or b"")
+        if self.spent > MAP_BUDGET:
+            self.recorder.omit("map_budget")
+            return None
+        return data
 
     def ref(self, rel: str, text: str) -> str | None:
         return _bundle_ref(rel, text, self.maps)
 
 
-def _bundle_script(store: Scripts, recorder: Recorder, rel: str, path: Path, maps: BundleMaps) -> None:
-    raw = read_input(str(path), SCRIPT_LIMIT)
+def _bundle_script(store: Scripts, recorder: Recorder, rel: str, maps: BundleMaps) -> None:
+    raw = maps.bundle.read(rel, SCRIPT_LIMIT + 1)
+    if raw is None:
+        recorder.omit("file_unreadable")
+        return
     record = store.add(recorder, LoadedScript(rel, raw, None, maps.ref(rel, raw.decode("utf-8", "replace"))), maps.fetch)
     recorder.entries += _bundle_entries(record, rel) if record else []
 
 
-def _bundle_scripts(store: Scripts, recorder: Recorder, files: list[tuple[str, Path]]) -> None:
-    maps = BundleMaps(files)
-    for rel, path in files:
+def _bundle_scripts(store: Scripts, recorder: Recorder, bundle: Bundle) -> None:
+    maps = BundleMaps(bundle, recorder)
+    for rel in bundle.files:
         if rel.endswith(SCRIPT_SUFFIXES):
-            _bundle_script(store, recorder, rel, path, maps)
+            _bundle_script(store, recorder, rel, maps)
 
 
 def import_bundle(out: Output, folder: str) -> dict:
-    files = _bundle_files(Path(folder))
+    bundle = Bundle(Path(folder))
     recorder = Recorder("bundle", [], None, new_capture_id())
-    _bundle_scripts(Scripts(out.c, recorder.capture_id), recorder, files)
+    try:
+        _bundle_scripts(Scripts(out.c, recorder.capture_id), recorder, bundle)
+    finally:
+        bundle.close()
     return write_capture(out, recorder)
 
 

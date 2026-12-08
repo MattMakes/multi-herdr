@@ -136,7 +136,10 @@
     },
     "coverage_unknowns": {"type": "array", "items": {"$ref": "#/$defs/unknown"}},
     "excluded": {"type": "integer", "minimum": 0},
-    "dropped": {"type": "integer", "minimum": 0}
+    "dropped": {"type": "integer", "minimum": 0, "description": "Records that a limit of the recorder omitted. The sum of omitted."},
+    "omitted": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1},
+                "description": "The count of omitted records for each reason."},
+    "lost": {"type": "integer", "minimum": 0, "description": "CDP events that the client queue dropped."}
   },
   "$defs": {
     "seq": {"type": "integer", "minimum": 1},
