@@ -1,0 +1,260 @@
+schema_version: 1
+skill: ue-data-assets-tables
+source_digest: "sha256:85293b63f792bfb2f0a4a607a1ecb476816333364a9adaea8d6e3c43a32f0145"
+kind: reference
+intent: >-
+  Reference for UE 5.8 C++ designer-authored data and its loading: picking
+  UDataAsset, UPrimaryDataAsset, UDataTable, curve tables, composite tables,
+  DataRegistry or UDeveloperSettings, hard versus soft references, async
+  loading with FStreamableManager handles, UAssetManager primary assets and
+  bundles, cook rules and Asset Registry queries. Deep branches in
+  references/asset-loading-patterns.md cover 7 load patterns, combined
+  handles, JIT loading and handle anti-patterns. Deep branches in
+  references/data-driven-design.md cover patterns A to F, the CSV format and
+  the designer workflow checklist.
+triggers:
+  - phrase: "data assets, data tables and soft references in UE C++"
+    when: "the task models or loads designer-authored game data in Unreal C++"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "UAssetManager, LoadPrimaryAsset or FStreamableManager"
+    when: "the task loads assets asynchronously or by primary asset id"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "hard vs soft reference memory budget"
+    when: "a data asset pulls too much content into memory"
+    depth: 1
+    source: {file: SKILL.md, section: "References: Hard vs Soft"}
+  - phrase: "PrimaryAssetTypesToScan or cook rule"
+    when: "a primary asset type is not found or an asset is not cooked"
+    depth: 1
+    source: {file: SKILL.md, section: Cook Rules}
+  - phrase: "IAssetRegistry query without loading"
+    when: "assets must be found or filtered by tag without loading them"
+    depth: 1
+    source: {file: SKILL.md, section: Asset Registry Queries}
+  - phrase: "DataRegistry id resolved across tables or DLC"
+    when: "one row id must resolve across several data sources"
+    depth: 1
+    source: {file: SKILL.md, section: Data Registry}
+  - phrase: "UDeveloperSettings project settings page"
+    when: "a few global tunables belong in Project Settings"
+    depth: 1
+    source: {file: SKILL.md, section: Project Settings}
+  - phrase: "deprecated TAssetPtr or GetAssetsByClass with FName"
+    when: "code uses a pre-5.x asset API that no longer compiles in 5.8"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - phrase: "streamable handle released too early or stored in a local"
+    when: "a loaded asset is collected at the next GC"
+    depth: 2
+    source: {file: references/asset-loading-patterns.md, section: Anti-Patterns}
+  - phrase: "load progress bar from FStreamableHandle"
+    when: "a loading screen needs a progress value"
+    depth: 2
+    source: {file: references/asset-loading-patterns.md, section: "Pattern 6: Progress Polling"}
+  - phrase: "switch bundle state between menu and gameplay"
+    when: "a set of primary assets moves between UI and Game bundles"
+    depth: 2
+    source: {file: references/asset-loading-patterns.md, section: "Pattern 7: Bundle State Transitions"}
+  - phrase: "merge several load requests into one handle"
+    when: "one callback must fire after several streamable handles finish"
+    depth: 2
+    source: {file: references/asset-loading-patterns.md, section: Combined Handles}
+  - phrase: "just-in-time async loader for large batches"
+    when: "a large load batch needs up-to-date priorities or cancellation"
+    depth: 2
+    source: {file: references/asset-loading-patterns.md, section: Just-in-Time Async Loading}
+  - phrase: "item or ability definition as UPrimaryDataAsset"
+    when: "a game needs per-entry definitions that designers edit in the editor"
+    depth: 2
+    source: {file: references/data-driven-design.md, section: "Pattern A: Item / Ability Definitions (`UPrimaryDataAsset`)"}
+  - phrase: "stat table with CSV import"
+    when: "numeric tuning data is authored in a spreadsheet"
+    depth: 2
+    source: {file: references/data-driven-design.md, section: "Pattern B: Stat Tables (`UDataTable`)"}
+  - phrase: "data asset plus data table hybrid"
+    when: "an entry needs both rich asset references and spreadsheet numbers"
+    depth: 2
+    source: {file: references/data-driven-design.md, section: "Pattern D: Hybrid — Data Asset plus Data Table"}
+  - phrase: "subsystem as the data gateway"
+    when: "gameplay code needs one cached lookup and load API for definitions"
+    depth: 2
+    source: {file: references/data-driven-design.md, section: "Pattern E: Subsystem as Data Gateway"}
+skill_links:
+  - type: composes_with
+    target: ue-serialization-savegames
+    reason: "save games persist the soft object paths and primary asset ids that this skill defines."
+  - type: depends_on
+    target: ue-cpp-foundations
+    reason: "UPROPERTY and USTRUCT specifiers, TObjectPtr and UObject lifecycle underlie every class in this skill."
+  - type: composes_with
+    target: ue-world-level-streaming
+    reason: "level streaming and Data Layers load content that this skill's asset loading does not own."
+  - type: composes_with
+    target: ue-async-threading
+    reason: "general async idioms go beyond streamable loading."
+  - type: composes_with
+    target: ue-game-features
+    reason: "data assets ship inside plugins and game feature asset scanning."
+  - type: composes_with
+    target: ue-gameplay-abilities
+    reason: "ability and effect definitions consume these data assets."
+  - type: composes_with
+    target: ue-module-build-system
+    reason: "AssetRegistry, DeveloperSettings and DataRegistry modules are added in Build.cs."
+  - type: composes_with
+    target: ue-project-context
+    reason: "this skill reads .agents/ue-project-context.md for the custom UAssetManager subclass and primary asset types."
+  - type: similar_to
+    target: ue-gameplay-tags-messaging
+    reason: "both give designers data-driven identifiers, tags for categories and data assets for entries."
+topics:
+  - id: choose-container
+    title: "Choosing a data container"
+    triggers: ["UDataAsset vs UDataTable", "which data container", "UCompositeDataTable"]
+    summary: "UDataAsset for per-object config, UPrimaryDataAsset when load by id and cook rules are needed, UDataTable for spreadsheet rows, UDeveloperSettings for global tunables."
+    source: {file: SKILL.md, section: Choosing a Data Container}
+  - id: data-assets
+    title: "Data assets and primary asset ids"
+    triggers: ["UPrimaryDataAsset", "GetPrimaryAssetId", "AssetBundles meta", "AssetRegistrySearchable"]
+    summary: "UPrimaryDataAsset adds GetPrimaryAssetId so the Asset Manager can scan and load it; meta AssetBundles groups soft references; Blueprint subclasses should be Data Only Blueprints."
+    source: {file: SKILL.md, section: Data Assets}
+  - id: data-tables
+    title: "Data tables and row lookup"
+    triggers: ["FTableRowBase", "FindRow", "FDataTableRowHandle", "CreateTableFromCSVString"]
+    summary: "Rows derive FTableRowBase; FindRow returns a pointer or null; AddRow is memory only; GetTableAsCSV is WITH_EDITOR only and missing from cooked builds."
+    source: {file: SKILL.md, section: Data Tables}
+  - id: curve-composite
+    title: "Curve tables and composite tables"
+    triggers: ["FCurveTableRowHandle", "UCompositeDataTable", "ParentTables"]
+    summary: "FCurveTableRowHandle.Eval samples a curve by level; UCompositeDataTable merges ParentTables with later tables winning, and AddRow and RemoveRow are no-ops on it."
+    source: {file: SKILL.md, section: Curve Tables and Composite Tables}
+  - id: hard-vs-soft
+    title: "Hard versus soft references"
+    triggers: ["TSoftObjectPtr", "TSoftClassPtr", "LoadSynchronous", "FSoftObjectPath"]
+    summary: "Use soft references for art, audio and VFX referenced by data, because a hard reference in a primary asset loads its whole dependency chain with it."
+    source: {file: SKILL.md, section: "References: Hard vs Soft"}
+  - id: async-loading
+    title: "Async loading and the streamable handle"
+    triggers: ["RequestAsyncLoad", "FStreamableHandle", "CreateWeakLambda", "bManageActiveHandle"]
+    summary: "Keep the TSharedPtr handle as a member until a hard reference owns the asset; use CreateUObject or CreateWeakLambda, never a bare CreateLambda that captures this."
+    source: {file: SKILL.md, section: Async Loading}
+  - id: asset-manager
+    title: "Asset Manager and bundle states"
+    triggers: ["LoadPrimaryAsset", "ChangeBundleStateForPrimaryAssets", "FAssetManagerLoadParams", "ScanPathsForPrimaryAssets"]
+    summary: "Primary assets stay loaded until unloaded; prefer the FAssetManagerLoadParams overloads; never pass the trailing Location argument."
+    source: {file: SKILL.md, section: Asset Manager}
+  - id: cook-rules
+    title: "Cook rules"
+    triggers: ["PrimaryAssetTypesToScan", "EPrimaryAssetCookRule", "bOnlyCookProductionAssets", "UPrimaryAssetLabel"]
+    summary: "Register each primary asset type in DefaultGame.ini; a soft reference alone does not cook an asset, so give it a primary asset type or a UPrimaryAssetLabel."
+    source: {file: SKILL.md, section: Cook Rules}
+  - id: asset-registry
+    title: "Asset Registry queries"
+    triggers: ["IAssetRegistry", "FARFilter", "GetAssetsByClass", "FTopLevelAssetPath"]
+    summary: "Query metadata without loading; the class argument is FTopLevelAssetPath, never FName; use ScanPathsSynchronous when discovery may be incomplete."
+    source: {file: SKILL.md, section: Asset Registry Queries}
+  - id: data-registry
+    title: "Data Registry"
+    triggers: ["UDataRegistrySubsystem", "FDataRegistryId", "AcquireItem", "GetCachedItem"]
+    summary: "Beta plugin that resolves one FDataRegistryId across a chain of table and curve sources; GetCachedItem reads only resident data and AcquireItem requests it."
+    source: {file: SKILL.md, section: Data Registry}
+  - id: project-settings
+    title: "Project settings with UDeveloperSettings"
+    triggers: ["UDeveloperSettings", "GetDefault settings", "DefaultGame.ini section"]
+    summary: "Mark fields UPROPERTY(config, EditAnywhere), use config = Game with defaultconfig, read with GetDefault, and add the DeveloperSettings module."
+    source: {file: SKILL.md, section: Project Settings}
+  - id: deprecated-apis
+    title: "Deprecated APIs for 5.8"
+    triggers: ["TAssetPtr", "FStringAssetReference", "UAssetManager::IsValid", "FAssetData::AssetClass"]
+    summary: "Table of old forms and their 5.8 replacements, such as TSoftObjectPtr for TAssetPtr and IsInitialized for IsValid."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["handle dies", "LoadSynchronous in Tick", "GetAssetsByClass FName", "forgot PrimaryAssetTypesToScan"]
+    summary: "7 recurring errors: dying handle, hard references in data assets, LoadSynchronous in Tick, FName class argument, missing type scan, bare CreateLambda and runtime GetTableAsCSV."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: loading-patterns
+    title: "Streamable loading patterns 1 to 6"
+    triggers: ["single asset callback", "FStreamableAsyncLoadParams", "RequestSyncLoad", "WaitUntilComplete", "GetLoadProgress"]
+    summary: "Single and multi-asset callbacks, the params struct with cancel and update delegates, sync fallback for loading screens, weak-lambda callbacks and timer-based progress polling."
+    source: {file: references/asset-loading-patterns.md, section: "Pattern 1: Single Asset, Callback on Completion"}
+  - id: bundle-transitions
+    title: "Bundle state transitions"
+    triggers: ["ChangeBundleStateForMatchingPrimaryAssets", "UI bundle", "Game bundle"]
+    summary: "Move a whole set of primary assets between UI and Game bundles with ChangeBundleStateForPrimaryAssets, then UnloadPrimaryAssets when leaving gameplay."
+    source: {file: references/asset-loading-patterns.md, section: "Pattern 7: Bundle State Transitions"}
+  - id: handle-lifecycle
+    title: "Handle lifecycle rules"
+    triggers: ["ReleaseHandle", "CancelHandle", "HasLoadCompleted", "IsLoadingInProgress"]
+    summary: "A live TSharedPtr pins loaded assets; ReleaseHandle before completion is deferred; CancelHandle skips the completion delegate and fires the cancel delegate."
+    source: {file: references/asset-loading-patterns.md, section: Handle Lifecycle Rules}
+  - id: combined-handles
+    title: "Combined handles"
+    triggers: ["CreateCombinedHandle", "EStreamableManagerCombinedHandleOptions"]
+    summary: "CreateCombinedHandle holds child handles as hard references and fires 1 delegate when all finish."
+    source: {file: references/asset-loading-patterns.md, section: Combined Handles}
+  - id: jit-loading
+    title: "Just-in-time async loading"
+    triggers: ["UE_ENABLE_STREAMABLE_JIT_ASYNC_LOADING", "bUseJustInTimeAsyncLoader", "s.StreamableEnableJITAsyncLoading"]
+    summary: "A compile-time gate that defaults to 0; JIT trickles requests to the async loader so cancelled requests are never submitted."
+    source: {file: references/asset-loading-patterns.md, section: Just-in-Time Async Loading}
+  - id: loading-anti-patterns
+    title: "Loading anti-patterns"
+    triggers: ["Reset before consuming", "handle in a local", "LoadSynchronous in Tick", "HasError"]
+    summary: "Hand ownership to a component before releasing the handle, keep the handle as a member, never block in Tick, and check HasError."
+    source: {file: references/asset-loading-patterns.md, section: Anti-Patterns}
+  - id: pattern-primary-definitions
+    title: "Pattern A: item and ability definitions"
+    triggers: ["UMyItemDefinition", "primary asset registration", "discovery and loading"]
+    summary: "UPrimaryDataAsset definitions registered in DefaultGame.ini, then discovered and loaded through the Asset Manager."
+    source: {file: references/data-driven-design.md, section: "Pattern A: Item / Ability Definitions (`UPrimaryDataAsset`)"}
+  - id: pattern-stat-tables
+    title: "Pattern B: stat tables"
+    triggers: ["FMyXPTableRow", "CSV format", "runtime lookup"]
+    summary: "A row struct plus a CSV imported into a UDataTable, looked up by row name at runtime."
+    source: {file: references/data-driven-design.md, section: "Pattern B: Stat Tables (`UDataTable`)"}
+  - id: pattern-config-objects
+    title: "Pattern C: config objects"
+    triggers: ["UMyGameBalanceConfig", "plain UDataAsset config"]
+    summary: "A plain UDataAsset holds a set of tuning values that designers edit in 1 asset."
+    source: {file: references/data-driven-design.md, section: "Pattern C: Config Objects (plain `UDataAsset`)"}
+  - id: pattern-hybrid
+    title: "Pattern D: data asset plus data table"
+    triggers: ["hybrid data asset and table", "row handle inside a data asset"]
+    summary: "A data asset keeps rich asset references and points at a data table for spreadsheet numbers."
+    source: {file: references/data-driven-design.md, section: "Pattern D: Hybrid — Data Asset plus Data Table"}
+  - id: pattern-subsystem-gateway
+    title: "Pattern E: subsystem as data gateway"
+    triggers: ["UMyItemSubsystem", "GameInstanceSubsystem lookup", "FStreamableManager in a subsystem"]
+    summary: "A game instance subsystem owns lookup and load requests so gameplay code never calls the Asset Manager directly."
+    source: {file: references/data-driven-design.md, section: "Pattern E: Subsystem as Data Gateway"}
+  - id: pattern-project-settings
+    title: "Pattern F: project settings class"
+    triggers: ["UMyGameSettings", "GetContainerName", "GetSectionName"]
+    summary: "The full UDeveloperSettings class with includes, ini section and the Build.cs dependency."
+    source: {file: references/data-driven-design.md, section: "Pattern F: Project Settings (`UDeveloperSettings`)"}
+  - id: choose-approach
+    title: "When to use each approach"
+    triggers: ["which pattern", "data-driven comparison"]
+    summary: "A decision table that maps need to pattern A to F."
+    source: {file: references/data-driven-design.md, section: When to Use Each Approach}
+  - id: designer-checklist
+    title: "Designer workflow checklist"
+    triggers: ["designer workflow", "data-driven review"]
+    summary: "A checklist to confirm that designers can author and iterate data without C++ changes."
+    source: {file: references/data-driven-design.md, section: Designer Workflow Checklist}
+findings:
+  - code: unannounced_branch
+    severity: medium
+    detail: "The description omits the deep branches: DataRegistry, UDeveloperSettings, cook rule enums, the deprecated-API table, combined handles, JIT loading and data-driven patterns A to F."
+    target: references/data-driven-design.md
+  - code: other
+    severity: low
+    detail: "SKILL.md reads .agents/ue-project-context.md but its Related Skills list does not name ue-project-context, the skill that creates that file."
+    target: ue-project-context
+  - code: other
+    severity: low
+    detail: "The Related Skills list holds ue-audio-system and ue-materials-rendering, which have no link to data assets or tables in the body."
+    target: SKILL.md
