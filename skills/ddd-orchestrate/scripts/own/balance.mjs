@@ -479,7 +479,7 @@ const isTypeName = (t) => typeof t.name === "string" && t.name !== "";
 
 function aggregateTypes(ctx, a) {
   return [
-    ...[a.name, a.root_entity].map(typeEntry(ctx, "aggregate")),
+    ...[...new Set([a.name, a.root_entity])].map(typeEntry(ctx, "aggregate")),
     ...asList(a.entities).map(typeEntry(ctx, "entity")),
     ...asList(a.value_objects).map(typeEntry(ctx, "value-object")),
     ...asList(a.events).map(pascal).map(typeEntry(ctx, "event")),

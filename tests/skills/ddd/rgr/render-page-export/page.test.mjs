@@ -27,5 +27,16 @@ test('verdict fails and counts 1 error when only the balance gate has an error',
 });
 
 test('verdict counts a validate error that the balance gate repeats as a warning', () => {
-  failsWithOneError(verdictBody({ validate: { ok: false, errors: [['balance', 'R2 is uneasy']], warnings: [] }, balance: { errors: [], warnings: ['R2 is uneasy'] } }));
+  const body = verdictBody({ validate: { ok: false, errors: [['balance', 'R2 is uneasy']], warnings: [] }, balance: { errors: [], warnings: ['R2 is uneasy'] } });
+  assert.match(body, /<b>1 error, 1 warning<\/b> from the gates/);
+});
+
+const countsOneWarning = (body) => assert.match(body, /<b>0 errors, 1 warning<\/b> from the gates/);
+
+test('verdict counts 1 warning when only the balance gate has a warning', () => {
+  countsOneWarning(verdictBody({ balanceFinal: { errors: [], warnings: ['R2 is uneasy'] } }));
+});
+
+test('verdict counts a validate warning that repeats a balance warning 1 time', () => {
+  countsOneWarning(verdictBody({ validate: { ok: true, errors: [], warnings: [['balance', 'R2 is uneasy']] }, balance: { errors: [], warnings: ['R2 is uneasy'] } }));
 });

@@ -747,10 +747,10 @@ const refProperty = (name, type) => (schema) => { schema.properties[name] = { $r
 
 const SUBSCRIPTION_LEAK = 'contract choose-meals: field subscription publishes the internal aggregate type Subscription of subscriptions as a cross-context contract type';
 
-test('final reports an internal aggregate of its own context once for each code entry that names it', (t) => {
+test('final reports an internal aggregate of its own context once when the aggregate and its root entity share the name', (t) => {
   const dir = run2Workspace(t);
   patchSchema(dir, 'choose-meals', refProperty('subscription', 'Subscription'));
-  assert.deepEqual(finalErrors(dir), [SUBSCRIPTION_LEAK, SUBSCRIPTION_LEAK]);
+  assert.deepEqual(finalErrors(dir), [SUBSCRIPTION_LEAK]);
 });
 
 test('final accepts a contract that carries a value object of its own context', (t) => {

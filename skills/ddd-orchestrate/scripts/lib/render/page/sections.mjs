@@ -90,18 +90,20 @@ const isStale = (i) => i.kind === "stale";
 const stepOf = (i) => i.step;
 
 const BALANCE_GATES = ["balance", "balanceFinal"];
-const balanceErrors = (gates) => BALANCE_GATES.flatMap((key) => asList((gates[key] || {}).errors).map(String));
+const balanceEntries = (gates, sev) => BALANCE_GATES.flatMap((key) => asList((gates[key] || {})[sev]).map(String));
 const isBalanceRepeat = (seen) => (row) => Array.isArray(row) && row.length === 2 && row[0] === "balance" && seen.has(String(row[1]));
 
-function validateErrorCount(errors, balance) {
-  return countOf(errors) - asList(errors).filter(isBalanceRepeat(new Set(balance))).length;
+function validateCount(entries, balance) {
+  return countOf(entries) - asList(entries).filter(isBalanceRepeat(new Set(balance))).length;
+}
+
+function severityTotal(gates, sev) {
+  const balance = balanceEntries(gates, sev);
+  return validateCount((gates.validate || {})[sev], balance) + countOf((gates.contracts || {})[sev]) + balance.length;
 }
 
 function gateTotals(gates) {
-  const v = gates.validate || {};
-  const c = gates.contracts || {};
-  const balance = balanceErrors(gates);
-  return { nErr: validateErrorCount(v.errors, balance) + countOf(c.errors) + balance.length, nWarn: countOf(v.warnings) + countOf(c.warnings) };
+  return { nErr: severityTotal(gates, "errors"), nWarn: severityTotal(gates, "warnings") };
 }
 
 const gatesRanOf = (gates) => gates.validate !== null && gates.validate !== undefined;
