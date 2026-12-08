@@ -1,0 +1,163 @@
+schema_version: 1
+skill: handoff
+source_digest: "sha256:f3bafbc3e365387049b3a8d8d76defc81f4a7e6019c3ab00f637f3923a28a78e"
+kind: procedure
+intent: >-
+  Write a handoff file that lets a successor continue the original objective
+  without repeating investigation or losing user decisions. It covers the
+  request and decisions, completed work, verification, remaining tasks,
+  failed approaches and environment prerequisites. It also covers the path
+  rule when no path is assigned and the worker rules for messaging the
+  orchestrator.
+triggers:
+  - phrase: "work must transfer to another worker"
+    when: "the task hands the objective to a different worker or session"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "continue after context loss"
+    when: "the session context is compacted, lost or about to run out"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "no assigned handoff path"
+    when: "the task asks for a handoff but names no output path"
+    depth: 1
+    source: {file: SKILL.md, section: Handoff}
+  - phrase: "concurrent work by another owner"
+    when: "another worker owns or edits part of the work that the successor continues"
+    depth: 1
+    source: {file: SKILL.md, section: Handoff}
+  - phrase: "ambiguity or missing prerequisite while working as a worker"
+    when: "the worker needs an answer from the orchestrator and can continue independent work"
+    depth: 1
+    source: {file: SKILL.md, section: Worker coordination}
+skill_links:
+  - type: composes_with
+    target: check
+    reason: "check confirms that every step and verification claim is true before the handoff records it."
+  - type: composes_with
+    target: execute
+    when: ["the handoff covers a plan or ticket with numbered steps"]
+    reason: "execute resumes prior work and reads the handoff file that this skill writes."
+  - type: composes_with
+    target: debug
+    when: ["the handoff records a failure with an unknown cause"]
+    reason: "debug finds the cause of a failure that the handoff lists as an open hypothesis."
+scenes:
+  - id: gather
+    type: ACQUIRE
+    goal: "Collect the request, decisions and completed work."
+    entry_conditions: ["work must transfer or context will be lost"]
+    exit_conditions: ["request, decisions, completed work and ownership are known"]
+    steps:
+      - id: record-request
+        when: "the handoff starts"
+        do: "Record the original request, later steering, accepted scope, authorization and constraints; keep unresolved questions apart from decisions."
+        check: "the notes list the request, the decisions and the open questions separately"
+        source: {file: SKILL.md, section: Handoff}
+      - id: inventory-work
+        when: "the request is recorded"
+        do: "List completed work with files, symbols, artifacts and reasons; mark what is committed, uncommitted, temporary or owned by another worker; note the branch or revision."
+        check: "each changed item has a path and a commit state"
+        needs: [record-request]
+        source: {file: SKILL.md, section: Handoff}
+      - id: record-verification
+        when: "the work inventory exists"
+        do: "Record verification commands, results, the revision tested and limits; keep failing, unavailable and passing checks separate; do not claim unrun checks."
+        check: "each check has a command and a result of pass, fail or not run"
+        needs: [inventory-work]
+        source: {file: SKILL.md, section: Handoff}
+  - id: plan-next
+    type: REASON
+    goal: "Decide what the successor does and what to avoid."
+    entry_conditions: ["completed work and verification are recorded"]
+    exit_conditions: ["remaining tasks, failures and prerequisites are written in order"]
+    steps:
+      - id: list-remaining
+        when: "verification is recorded"
+        do: "List remaining tasks in dependency order with exact paths, contracts to keep, acceptance checks, the next executable action and the task owners."
+        check: "the list names a first action and an owner for each active task"
+        needs: [record-verification]
+        source: {file: SKILL.md, section: Handoff}
+      - id: preserve-failures
+        when: "approaches failed or hypotheses are untested"
+        do: "Record failed approaches, observed errors, runtime discoveries and untested hypotheses that help the successor avoid repetition."
+        check: "each failure entry explains a decision or a repetition to avoid"
+        needs: [list-remaining]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Handoff}
+      - id: record-environment
+        when: "the successor needs setup or references"
+        do: "Record environment prerequisites and the locations of configuration and credential sources without secret values; link design, plan, research and report documents."
+        check: "the notes hold no secret value and each link points to an existing file or URL"
+        needs: [list-remaining]
+        source: {file: SKILL.md, section: Handoff}
+  - id: write-handoff
+    type: ACT
+    goal: "Write the handoff file at the right path."
+    entry_conditions: ["the content of all sections is known"]
+    exit_conditions: ["the handoff file exists at the assigned or default path"]
+    steps:
+      - id: write-file
+        when: "the notes are complete"
+        do: "Write the assigned handoff path; with no assigned path write ai_docs/handoffs/<role>-whats-next.md, where role is $HORCH_ROLE, or orchestrator in the orchestrator pane."
+        check: "the file exists at the expected path"
+        needs: [record-environment, preserve-failures]
+        source: {file: SKILL.md, section: Handoff}
+      - id: ask-orchestrator
+        when: "a material ambiguity or missing prerequisite blocks a dependent action"
+        do: "Run horch tell orchestrator with a short question, the evidence and the affected task; continue independent work and block only the dependent action."
+        check: "the message names the question, the evidence and the task"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Worker coordination}
+  - id: verify-handoff
+    type: VERIFY
+    goal: "Check the file against the real workspace."
+    entry_conditions: ["the handoff file is written"]
+    exit_conditions: ["the file matches the workspace and names the first action"]
+    steps:
+      - id: reread-against-workspace
+        when: "the file is written"
+        do: "Re-read the file against the actual workspace; make sure it states what to do first, what evidence to trust and what stays uncertain."
+        check: "the file names the first action, the trusted evidence and the open uncertainty, and each path exists"
+        needs: [write-file]
+        source: {file: SKILL.md, section: Handoff}
+  - id: recover-messaging
+    type: RECOVER
+    goal: "Keep the blocker visible when messaging fails."
+    entry_conditions: ["horch tell orchestrator is unavailable"]
+    exit_conditions: ["the blocker is in the worker result"]
+    steps:
+      - id: record-blocker
+        when: "messaging is unavailable"
+        do: "Record the blocker in the worker result; do not wait on an interactive human prompt."
+        check: "the worker result names the blocker"
+        needs: [ask-orchestrator]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Worker coordination}
+  - id: notify
+    type: FINALIZE
+    goal: "Tell the orchestrator the artifact and the status."
+    entry_conditions: ["the handoff file is verified"]
+    exit_conditions: ["the orchestrator knows the path and the exact status"]
+    steps:
+      - id: notify-orchestrator
+        when: "the file is verified"
+        do: "Notify the orchestrator of the artifact path and the exact status; treat the handoff as a checkpoint, and continue authorized work when context and ownership permit."
+        check: "the message holds the file path and the status"
+        needs: [reread-against-workspace]
+        source: {file: SKILL.md, section: Handoff}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names only transfer and context loss; the worker coordination branch for questions to the orchestrator is not in the description."
+    target: ask-orchestrator
+  - code: untriggered_step
+    severity: low
+    detail: "The body does not say when a successor rechecks workspace state, and no step tells the writer to name the stale-evidence checks to run first."
+    target: reread-against-workspace
+  - code: other
+    severity: low
+    detail: "The body gives no format or section list for the handoff file, so the 7 numbered items are the only structure."
