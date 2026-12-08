@@ -52,31 +52,37 @@ export const scoreOf = (i) => i.strength_score * i.distance_score * i.volatility
 
 export function verdictOf(i) {
   const strong = isStrengthHigh(i.strength);
-  if (strong && i.distance_high && i.volatility === "high") return "unbalanced";
-  if (!strong && !i.distance_high) return "low-cohesion";
-  return "balanced";
+  const unbalanced = strong && i.distance_high && i.volatility === "high";
+  const lowCohesion = !strong && !i.distance_high;
+  return unbalanced ? "unbalanced" : (lowCohesion ? "low-cohesion" : "balanced");
 }
 
 const needsRemedy = (i) => i.verdict === "unbalanced" || (i.verdict === "low-cohesion" && i.volatility === "high");
 const needsWarningNote = (i) => i.verdict === "low-cohesion" && i.volatility === "low";
+const withId = (id) => (x) => x.id === id;
+const idOf = (x) => x.id;
+const isIn = (list) => (x) => list.includes(x);
+const memberOf = (set) => (x) => set.has(x);
+const problemIf = (failed, message) => (failed ? [message] : []);
+const isFirstOfId = (item, n, list) => list.findIndex(withId(item.id)) === n;
+const uniqueById = (list) => list.filter(isFirstOfId);
 
 function pushTo(map, key, value) {
-  if (!map.has(key)) map.set(key, []);
-  map.get(key).push(value);
+  map.set(key, [...(map.get(key) ?? []), value]);
 }
 
+const ownerEntries = (field) => (owner) => asList(owner[field]).map((c) => [c, owner.id]);
+const ownerOf = (owners, field) => new Map(asList(owners).flatMap(ownerEntries(field)));
+
 function topology(organise) {
-  const deployableOf = new Map();
-  const teamOf = new Map();
-  for (const d of asList(organise.deployables)) for (const c of asList(d.contexts)) deployableOf.set(c, d.id);
-  for (const t of asList(organise.teams)) for (const c of asList(t.owns_contexts)) teamOf.set(c, t.id);
-  return { deployableOf, teamOf };
+  return { deployableOf: ownerOf(organise.deployables, "contexts"), teamOf: ownerOf(organise.teams, "owns_contexts") };
 }
 
 function distanceBetween(topo, a, b) {
-  if (!topo.deployableOf.has(a) || !topo.deployableOf.has(b)) return "other-team";
-  if (topo.teamOf.get(a) !== topo.teamOf.get(b)) return "other-team";
-  return topo.deployableOf.get(a) === topo.deployableOf.get(b) ? "other-module" : "other-deployable";
+  const placed = topo.deployableOf.has(a) && topo.deployableOf.has(b);
+  const sameTeam = placed && topo.teamOf.get(a) === topo.teamOf.get(b);
+  const sameDeployable = topo.deployableOf.get(a) === topo.deployableOf.get(b);
+  return sameTeam ? (sameDeployable ? "other-module" : "other-deployable") : "other-team";
 }
 
 const DISTANCE_REASON = {
@@ -95,16 +101,15 @@ function rateDistance(base, draftCtx) {
   };
 }
 
-function subdomainTypes(strategize) {
-  return new Map(asList(strategize.classifications).map((c) => [c.subdomain, c.type]));
-}
+const classificationEntry = (c) => [c.subdomain, c.type];
+const subdomainTypes = (strategize) => new Map(asList(strategize.classifications).map(classificationEntry));
+const rankOf = (types) => (subdomain) => SUBDOMAIN_RANK[types.get(subdomain)] ?? 0;
+const hasRank = (rank) => (type) => SUBDOMAIN_RANK[type] === rank;
 
 function contextRank(ctx, draftCtx) {
-  const bc = asList(draftCtx.decompose.bounded_contexts).find((b) => b.id === ctx);
-  const ranks = asList(bc?.subdomains).map((s) => SUBDOMAIN_RANK[draftCtx.types.get(s)] ?? 0);
-  const best = Math.max(0, ...ranks);
-  const type = Object.keys(SUBDOMAIN_RANK).find((k) => SUBDOMAIN_RANK[k] === best);
-  return { best, type };
+  const bc = asList(draftCtx.decompose.bounded_contexts).find(withId(ctx));
+  const best = Math.max(0, ...asList(bc?.subdomains).map(rankOf(draftCtx.types)));
+  return { best, type: Object.keys(SUBDOMAIN_RANK).find(hasRank(best)) };
 }
 
 function rateVolatility(base, draftCtx) {
@@ -114,34 +119,34 @@ function rateVolatility(base, draftCtx) {
   return { volatility: VOLATILITY_OF_RANK[best], volatility_score: best, volatility_evidence: `strategize: ${ctx} is ${type}` };
 }
 
-function defaultStrength(base) {
-  if (base.mechanism === "shared-db" || base.viaDb) return ["intrusive", `${base.source_ref}: the parties share a database`];
-  if (base.smell === "distributed-transaction") return ["functional", `${base.source_ref}: concern smell distributed-transaction`];
-  const strength = PATTERN_STRENGTH[base.pattern] ?? "model";
-  return [strength, `${base.source_ref}: pattern ${base.pattern} drafts as ${strength}`];
+const sharesDb = (base) => base.mechanism === "shared-db" || base.viaDb;
+
+function nonDbStrength(base) {
+  const smelly = base.smell === "distributed-transaction";
+  const strength = smelly ? "functional" : (PATTERN_STRENGTH[base.pattern] ?? "model");
+  const why = smelly ? "concern smell distributed-transaction" : `pattern ${base.pattern} drafts as ${strength}`;
+  return [strength, `${base.source_ref}: ${why}`];
 }
+
+const defaultStrength = (base) => (sharesDb(base) ? ["intrusive", `${base.source_ref}: the parties share a database`] : nonDbStrength(base));
 
 function rateStrength(base) {
   const [strength, evidence] = defaultStrength(base);
   return { strength, strength_score: STRENGTH_SCORE[strength], strength_evidence: evidence, strength_confirmed: false };
 }
 
+const BASE_FIELDS = ["id", "source_ref", "upstream", "downstream", "pattern", "mechanism"];
+const baseFields = (base) => Object.fromEntries(BASE_FIELDS.map((f) => [f, base[f]]));
+
 function rate(base, draftCtx) {
-  const rated = {
-    id: base.id,
-    source_ref: base.source_ref,
-    upstream: base.upstream,
-    downstream: base.downstream,
-    pattern: base.pattern,
-    mechanism: base.mechanism,
-    ...rateStrength(base),
-    ...rateDistance(base, draftCtx),
-    ...rateVolatility(base, draftCtx),
-  };
+  const rated = { ...baseFields(base), ...rateStrength(base), ...rateDistance(base, draftCtx), ...rateVolatility(base, draftCtx) };
   return { ...rated, verdict: verdictOf(rated), score: scoreOf(rated) };
 }
 
-const stepsBetween = (connect, a, b) => asList(connect.flows).flatMap((f) => asList(f.steps))
+const rateIn = (draftCtx) => (base) => rate(base, draftCtx);
+const stepsOfFlow = (f) => asList(f.steps);
+const flowSteps = (connect) => asList(connect.flows).flatMap(stepsOfFlow);
+const stepsBetween = (connect, a, b) => flowSteps(connect)
   .filter((s) => (s.from === a && s.to === b) || (s.from === b && s.to === a));
 
 function relationshipBase(r, connect) {
@@ -164,38 +169,37 @@ function concernBase(c) {
   return { id: c.id, source_ref: c.id, upstream, downstream, pattern: "coupling-concern", mechanism: "undecided", smell: c.smell };
 }
 
+const isExternalParty = (p) => p.kind === "external-system";
+
 function externalIds(steps) {
-  const fromDiscover = asList(steps.discover?.external_systems).map((e) => e.id);
-  const fromConnect = asList(steps.connect.parties).filter((p) => p.kind === "external-system").map((p) => p.id);
+  const fromDiscover = asList(steps.discover?.external_systems).map(idOf);
+  const fromConnect = asList(steps.connect.parties).filter(isExternalParty).map(idOf);
   return new Set([...fromDiscover, ...fromConnect]);
 }
 
-function messageVia(connect, messageId) {
-  return asList(connect.flows).flatMap((f) => asList(f.steps)).find((s) => s.message === messageId)?.via;
-}
+const carries = (messageId) => (s) => s.message === messageId;
+const messageVia = (connect, messageId) => flowSteps(connect).find(carries(messageId))?.via;
+const pairWith = (exts) => (ctx) => exts.map((ext) => ({ ctx, ext }));
 
 function externalPairs(m, contexts, externals) {
   const ends = [m.producer, ...asList(m.consumers)];
-  const ctxs = ends.filter((e) => contexts.has(e));
-  const exts = ends.filter((e) => externals.has(e));
-  return ctxs.flatMap((ctx) => exts.map((ext) => ({ ctx, ext })));
+  const exts = ends.filter(memberOf(externals));
+  return ends.filter(memberOf(contexts)).flatMap(pairWith(exts));
 }
 
+function externalBase(m, pair, connect) {
+  return {
+    id: `EXT-${pair.ctx}-${pair.ext}`, source_ref: m.id, upstream: pair.ext, downstream: pair.ctx,
+    pattern: m.contract ?? "undecided",
+    mechanism: messageVia(connect, m.id) ?? m.delivery ?? "undecided",
+  };
+}
+
+const messageBases = (contexts, externals, connect) => (m) => externalPairs(m, contexts, externals).map((pair) => externalBase(m, pair, connect));
+
 function externalBases(steps, contexts) {
-  const externals = externalIds(steps);
-  const seen = new Map();
-  for (const m of asList(steps.connect.messages)) {
-    for (const { ctx, ext } of externalPairs(m, contexts, externals)) {
-      const id = `EXT-${ctx}-${ext}`;
-      if (seen.has(id)) continue;
-      seen.set(id, {
-        id, source_ref: m.id, upstream: ext, downstream: ctx,
-        pattern: m.contract ?? "undecided",
-        mechanism: messageVia(steps.connect, m.id) ?? m.delivery ?? "undecided",
-      });
-    }
-  }
-  return [...seen.values()];
+  const bases = asList(steps.connect.messages).flatMap(messageBases(contexts, externalIds(steps), steps.connect));
+  return uniqueById(bases);
 }
 
 function draftContext(steps) {
@@ -210,44 +214,46 @@ function draftContext(steps) {
   };
 }
 
+function remedyDecision(i, n, action) {
+  const owner = REMEDY_OWNER[action];
+  const options = [
+    { id: "A", summary: `Apply ${action} in ${owner}.` },
+    { id: "B", summary: "Keep the integration as it is and record why the coupling is safe." },
+  ];
+  const question = `How does ${owner} resolve the ${i.verdict} integration ${i.id} (${i.upstream} to ${i.downstream})?`;
+  return { id: `D${n}`, question, kind: DECISION_KIND[action], options };
+}
+
 function remedyFor(i, n) {
   const action = i.verdict === "unbalanced" ? "lower-strength" : "merge-or-split";
   const owner = REMEDY_OWNER[action];
   const summary = `${i.id} is ${i.verdict} (score ${i.score}): ${action} through ${owner}.`;
-  return {
-    remedy: { action, owner_step: owner, note_id: `N${n}`, decision_id: `D${n}`, summary },
-    note: { id: `N${n}`, text: summary, for: [owner], kind: "boundary" },
-    decision: {
-      id: `D${n}`,
-      question: `How does ${owner} resolve the ${i.verdict} integration ${i.id} (${i.upstream} to ${i.downstream})?`,
-      kind: DECISION_KIND[action],
-      options: [
-        { id: "A", summary: `Apply ${action} in ${owner}.` },
-        { id: "B", summary: "Keep the integration as it is and record why the coupling is safe." },
-      ],
-    },
-  };
+  const remedy = { action, owner_step: owner, note_id: `N${n}`, decision_id: `D${n}`, summary };
+  return { remedy, note: { id: `N${n}`, text: summary, for: [owner], kind: "boundary" } };
 }
 
 function warningNote(i, n) {
   return { id: `N${n}`, text: `${i.id} is low-cohesion with low volatility (score ${i.score}). No decision is needed.`, for: ["decompose"], kind: "risk" };
 }
 
+function remedyFollowUp(i, n) {
+  const r = remedyFor(i, n);
+  return { integration: { ...i, remedy: r.remedy }, notes: [r.note], decisions: [remedyDecision(i, n, r.remedy.action)] };
+}
+
+const warningFollowUp = (i, n) => ({ integration: { ...i, note_id: `N${n}` }, notes: [warningNote(i, n)], decisions: [] });
+const plainFollowUp = (i) => ({ integration: i, notes: [], decisions: [] });
+
+function followUpOf(i, n) {
+  const make = needsRemedy(i) ? remedyFollowUp : (needsWarningNote(i) ? warningFollowUp : plainFollowUp);
+  return make(i, n);
+}
+
 function attachFollowUp(acc, i) {
-  const n = acc.notes.length + 1;
-  if (needsRemedy(i)) {
-    const r = remedyFor(i, n);
-    acc.notes.push(r.note);
-    acc.decisions.push(r.decision);
-    acc.integrations.push({ ...i, remedy: r.remedy });
-    return acc;
-  }
-  if (needsWarningNote(i)) {
-    acc.notes.push(warningNote(i, n));
-    acc.integrations.push({ ...i, note_id: `N${n}` });
-    return acc;
-  }
-  acc.integrations.push(i);
+  const f = followUpOf(i, acc.notes.length + 1);
+  acc.integrations.push(f.integration);
+  acc.notes.push(...f.notes);
+  acc.decisions.push(...f.decisions);
   return acc;
 }
 
@@ -265,17 +271,25 @@ function envelope(manifest, inputs) {
   };
 }
 
+const relationshipBaseIn = (connect) => (r) => relationshipBase(r, connect);
+
+function draftBases(steps, contexts) {
+  return [
+    ...asList(steps.decompose.relationships).map(relationshipBaseIn(steps.connect)),
+    ...asList(steps.connect.coupling_concerns).filter(isOpenConcern(contexts)).map(concernBase),
+    ...externalBases(steps, contexts),
+  ];
+}
+
+const noFollowUps = () => ({ integrations: [], notes: [], decisions: [] });
+const todoPlainWords = () => ({ what: "TODO", decided: "TODO", assumed: "TODO", riskiest: "TODO" });
+
 export function draftBalance(steps, manifest) {
   const draftCtx = draftContext(steps);
-  const bases = [
-    ...asList(steps.decompose.relationships).map((r) => relationshipBase(r, steps.connect)),
-    ...asList(steps.connect.coupling_concerns).filter(isOpenConcern(draftCtx.contexts)).map(concernBase),
-    ...externalBases(steps, draftCtx.contexts),
-  ];
-  const rated = bases.map((b) => rate(b, draftCtx)).reduce(attachFollowUp, { integrations: [], notes: [], decisions: [] });
+  const rated = draftBases(steps, draftCtx.contexts).map(rateIn(draftCtx)).reduce(attachFollowUp, noFollowUps());
   return {
     ...envelope(manifest, DRAFT_INPUTS),
-    plain_words: { what: "TODO", decided: "TODO", assumed: "TODO", riskiest: "TODO" },
+    plain_words: todoPlainWords(),
     deployable_count: draftCtx.count,
     distance_threshold: draftCtx.threshold,
     integrations: rated.integrations,
