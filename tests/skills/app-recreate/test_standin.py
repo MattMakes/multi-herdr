@@ -914,5 +914,88 @@ class ReplayTest(StandinTestCase):
         self.assertEqual((status, error["error"]), (404, "not_recorded"))
 
 
+def scenario_step(index: int, inputs: dict, action: str = "assert", status: str = "passed") -> dict:
+    return {"index": index, "action": action, "target": None, "inputs": inputs, "status": status, "error": None,
+            "evidence": None}
+
+
+HTTP_ASSERT = {"request": "/api/todos/3", "status": 404}
+DOM_ASSERT = {"selector": "#title", "text": "Buy milk"}
+
+
+class ScenarioCheckTest(StandinTestCase):
+    def build_scenario(self, steps: list[dict]) -> dict:
+        write(self.c / CAPTURE_REL, capture(clean_transactions()))
+        record = {**scenario_record(), "steps": steps}
+        path = write(self.c / "runs" / "w-1111111111111111" / "scenario.json", record)
+        r = self.run_recreate("standin", "build", "--task", str(self.c), "--scenario", str(path))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return json.loads(self.draft_path.read_text(encoding="utf-8"))
+
+    def checks_of(self, steps: list[dict], transactions: list[dict] | None = None) -> list:
+        source = standin.Source(capture(transactions or clean_transactions()), steps)
+        return standin.make_bundle([source], "2026-12-07T10:00:00Z")["scenarios"][0]["checks"]
+
+    def test_an_http_assert_is_a_check_and_a_dom_assert_is_missing_coverage(self) -> None:
+        bundle = self.build_scenario([scenario_step(0, HTTP_ASSERT), scenario_step(1, DOM_ASSERT)])
+        self.assertEqual(bundle["scenarios"][0]["checks"], [
+            {"index": 0, "action": "assert", "check": {"step": 6, "status": 404}},
+            {"index": 1, "action": "assert", "check": None}])
+        self.assertEqual(standin.schema_errors(bundle), [])
+        code, result = self.replay(self.draft_path)
+        self.assertEqual(code, 1, result)
+        scenario = result["scenarios"][0]
+        self.assertEqual(scenario["status"], "incomplete")
+        self.assertEqual(scenario["missing"], [1])
+        self.assertEqual(scenario["checks"], [{"index": 0, "step": 6, "status": 404, "match": True}])
+
+    def test_a_scenario_with_no_replay_check_does_not_pass(self) -> None:
+        self.build_scenario([scenario_step(0, {"url": ORIGIN + "/"}, action="navigate"),
+                             scenario_step(1, {"storage": {"area": "local", "key": "k", "equals": "v"}})])
+        code, result = self.replay(self.draft_path)
+        self.assertEqual(code, 1, result)
+        self.assertEqual(result["scenarios"][0]["status"], "incomplete")
+        self.assertEqual(result["scenarios"][0]["missing"], [0, 1])
+        self.assertEqual(result["scenarios"][0]["checks"], [])
+
+    def test_a_scenario_whose_every_step_is_checked_passes(self) -> None:
+        self.build_scenario([scenario_step(0, HTTP_ASSERT)])
+        code, result = self.replay(self.draft_path)
+        self.assertEqual(code, 0, result)
+        self.assertEqual((result["scenarios"][0]["status"], result["scenarios"][0]["missing"]), ("passed", []))
+
+    def test_a_check_with_another_status_fails_the_replay(self) -> None:
+        bundle = self.build_scenario([scenario_step(0, HTTP_ASSERT)])
+        bundle["scenarios"][0]["checks"][0]["check"]["status"] = 200
+        code, result = self.replay(write(self.d / "standin" / "changed.json", bundle))
+        self.assertEqual(code, 1, result)
+        self.assertEqual(result["scenarios"][0]["status"], "failed")
+        self.assertFalse(result["scenarios"][0]["checks"][0]["match"])
+
+    def test_only_a_passed_assert_with_a_recorded_request_and_status_is_a_check(self) -> None:
+        slow = [*clean_transactions(), tx(11, "GET", "/api/slow", None, mime=None)]
+        cases = {
+            "other status": ([scenario_step(0, {"request": "/api/todos/3", "status": 500})], None),
+            "no status": ([scenario_step(0, {"request": "/api/todos/3"})], None),
+            "failed step": ([scenario_step(0, HTTP_ASSERT, status="failed")], None),
+            "excluded exchange": ([scenario_step(0, {"request": "/api/slow", "status": 200})], slow),
+            "not an assert": ([scenario_step(0, {"url": ORIGIN + "/api/todos/3"}, action="navigate")], None),
+        }
+        for name, (steps, transactions) in cases.items():
+            with self.subTest(name):
+                self.assertIsNone(self.checks_of(steps, transactions)[0]["check"])
+        self.assertEqual(self.checks_of([scenario_step(0, {"request": "/api/todos", "status": 201})])[0]["check"],
+                         {"step": 1, "status": 201})
+
+    def test_a_capture_without_a_scenario_has_no_checks(self) -> None:
+        bundle = standin.make_bundle([standin.Source(capture(clean_transactions()))], "2026-12-07T10:00:00Z")
+        self.assertNotIn("checks", bundle["scenarios"][0])
+
+    def test_a_check_that_names_no_replay_step_fails_the_schema(self) -> None:
+        bundle = self.build_scenario([scenario_step(0, HTTP_ASSERT)])
+        bundle["scenarios"][0]["checks"][0]["check"]["step"] = 99
+        self.assertTrue(standin.schema_errors(bundle))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -89,6 +89,7 @@ class Exchange:
     request_mime: str | None
     request: str | None
     response: str
+    url: str
 
     @property
     def path(self) -> str:
@@ -205,20 +206,26 @@ def _own(t: Task, rel: str, data: dict) -> dict:
     return data
 
 
-def _load_capture(t: Task, given: str) -> dict:
-    return _read_valid(t, runner.relative_to(t.c, given), CAPTURE_SCHEMA, unresolved_flag)
+@dataclass(frozen=True)
+class Source:
+    capture: dict
+    steps: list | None = None
+
+
+def _load_capture(t: Task, given: str) -> Source:
+    return Source(_read_valid(t, runner.relative_to(t.c, given), CAPTURE_SCHEMA, unresolved_flag))
 
 
 def _scenario_flag(scenario) -> str | None:
     return None if not _not_redacted(scenario) else "the scenario has no redaction record with redacted: true"
 
 
-def _scenario_capture(t: Task, given: str) -> dict:
+def _scenario_capture(t: Task, given: str) -> Source:
     scenario = _read_valid(t, runner.relative_to(t.c, given), SCENARIO_SCHEMA, _scenario_flag)
-    return _read_valid(t, scenario["capture"], CAPTURE_SCHEMA, unresolved_flag)
+    return Source(_read_valid(t, scenario["capture"], CAPTURE_SCHEMA, unresolved_flag), scenario["steps"])
 
 
-def load_captures(t: Task, captures: list[str], scenarios: list[str]) -> list[dict]:
+def load_captures(t: Task, captures: list[str], scenarios: list[str]) -> list[Source]:
     return [_load_capture(t, p) for p in captures] + [_scenario_capture(t, p) for p in scenarios]
 
 
@@ -425,7 +432,7 @@ class Survey:
     def _exchange(self, seq: int, method: str, url: Url, row: dict) -> Exchange:
         return Exchange(self.scenario, seq, method, self.origins[url.origin], url.target, template(url.path, self.ids),
                         row["status"], _mime(row.get("mime")), _header(row.get("request_headers"), "content-type"),
-                        _body_text(row.get("request_body")), _body_text(row.get("response_body")) or "")
+                        _body_text(row.get("request_body")), _body_text(row.get("response_body")) or "", row["url"])
 
     def add_frame(self, position: int, row: dict) -> None:
         url = split_url(row.get("url"), WS_SCHEMES)
@@ -878,19 +885,45 @@ def _step(x: Exchange) -> dict:
             "expect": {"status": x.status, "mime": x.mime, "body": x.response}}
 
 
-def _scenario_entries(found: Survey, names: list[str]) -> list[dict]:
+def _http_assert(step: dict) -> dict | None:
+    inputs = step.get("inputs") or {}
+    usable = step["action"] == "assert" and step["status"] == "passed"
+    return inputs if usable and isinstance(inputs.get("request"), str) and "status" in inputs else None
+
+
+def _replay_check(step: dict, exchanges: list[Exchange]) -> dict | None:
+    inputs = _http_assert(step)
+    if inputs is None:
+        return None
+    found = (i for i, x in enumerate(exchanges) if inputs["request"] in x.url and x.status == inputs["status"])
+    position = next(found, None)
+    return None if position is None else {"step": position, "status": inputs["status"]}
+
+
+def _checks(steps: list, exchanges: list[Exchange]) -> list[dict]:
+    return [{"index": s["index"], "action": s["action"], "check": _replay_check(s, exchanges)} for s in steps]
+
+
+def _scenario_entry(name: str, source: Source, exchanges: list[Exchange]) -> dict:
+    entry = {"scenario_id": name, "steps": [_step(x) for x in exchanges]}
+    if source.steps is not None:
+        entry["checks"] = _checks(source.steps, exchanges)
+    return entry
+
+
+def _scenario_entries(found: Survey, names: list[str], sources: list[Source]) -> list[dict]:
     grouped = _scenarios(found.exchanges)
-    return [{"scenario_id": n, "steps": [_step(x) for x in grouped.get(n, [])]} for n in names]
+    return [_scenario_entry(n, s, grouped.get(n, [])) for n, s in zip(names, sources)]
 
 
-def make_bundle(captures: list[dict], created: str) -> dict:
-    names = [f"scenario-{n}" for n in range(1, len(captures) + 1)]
-    found = survey(captures, names)
+def make_bundle(sources: list[Source], created: str) -> dict:
+    names = [f"scenario-{n}" for n in range(1, len(sources) + 1)]
+    found = survey([s.capture for s in sources], names)
     kept = models(found, names)
     stateful = set().union(*(m.stateful for m in kept))
     return {"format": FORMAT, "created": created, "origins": list(found.origins.values()) or ["origin-1"],
             "resources": [m.resource for m in kept], "static": static_entries(found, stateful),
-            "coverage": coverage(found, stateful), "scenarios": _scenario_entries(found, names)}
+            "coverage": coverage(found, stateful), "scenarios": _scenario_entries(found, names, sources)}
 
 
 def serialize(bundle: dict) -> bytes:
@@ -917,9 +950,15 @@ def _route_error(routes: dict, endpoint: dict) -> str | None:
     return f"endpoint {endpoint['endpoint_id']} is stateful but has no {absent[0]} operation" if absent else None
 
 
+def _check_errors(scenario: dict) -> list[str]:
+    targets = [c["check"]["step"] for c in scenario.get("checks", []) if c["check"]]
+    return [f"scenario {scenario['scenario_id']} has a check of step {n}, which it does not replay"
+            for n in targets if n >= len(scenario["steps"])]
+
+
 def reference_errors(bundle: dict) -> list[str]:
     errors = map(partial(_route_error, route_map(bundle)), bundle["coverage"]["endpoints"])
-    return [e for e in errors if e]
+    return [e for e in errors if e] + [e for s in bundle["scenarios"] for e in _check_errors(s)]
 
 
 def schema_errors(bundle) -> list[str]:
@@ -1098,8 +1137,8 @@ def forget_draft(t: Task) -> None:
     draft_path(t).unlink(missing_ok=True)
 
 
-def build(t: Task, captures: list[dict], declared: list[str]) -> tuple[int, dict]:
-    bundle = _valid(make_bundle(captures, task.now()))
+def build(t: Task, sources: list[Source], declared: list[str]) -> tuple[int, dict]:
+    bundle = _valid(make_bundle(sources, task.now()))
     data = _sized(serialize(bundle))
     findings = leak_findings(t, bundle, declared)
     draft_path(t).parent.mkdir(mode=0o700, exist_ok=True)

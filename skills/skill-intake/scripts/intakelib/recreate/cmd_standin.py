@@ -406,10 +406,27 @@ def _check(port: int, index: int, step: dict) -> dict:
             "expected_status": step["expect"]["status"], "status": got[0], "match": _matches(step["expect"], got)}
 
 
-def _verdict(steps: list[dict], excluded: int) -> str:
-    if not all(s["match"] for s in steps):
+def _scenario_check(entry: dict, steps: list[dict]) -> dict:
+    step, status = entry["check"]["step"], entry["check"]["status"]
+    return {"index": entry["index"], "step": step, "status": status, "match": steps[step]["status"] == status}
+
+
+def _scenario_checks(scenario: dict, steps: list[dict]) -> list[dict]:
+    return [_scenario_check(c, steps) for c in scenario.get("checks", []) if c["check"]]
+
+
+def _missing(scenario: dict) -> list[int]:
+    return [c["index"] for c in scenario.get("checks", []) if c["check"] is None]
+
+
+def _proven(scenario: dict, result: dict) -> bool:
+    return bool(result["checks"]) if "checks" in scenario else bool(result["steps"])
+
+
+def _verdict(result: dict, proven: bool) -> str:
+    if not all(s["match"] for s in result["steps"] + result["checks"]):
         return "failed"
-    return "passed" if steps and not excluded else "incomplete"
+    return "passed" if proven and not result["missing"] and not result["excluded"] else "incomplete"
 
 
 def _reset_to(port: int, sid: str) -> None:
@@ -421,7 +438,10 @@ def _reset_to(port: int, sid: str) -> None:
 def replay_scenario(port: int, scenario: dict, excluded: int) -> dict:
     _reset_to(port, scenario["scenario_id"])
     steps = [_check(port, i, step) for i, step in enumerate(scenario["steps"])]
-    return {"scenario_id": scenario["scenario_id"], "status": _verdict(steps, excluded), "excluded": excluded, "steps": steps}
+    result = {"scenario_id": scenario["scenario_id"], "status": "", "excluded": excluded, "steps": steps,
+              "checks": _scenario_checks(scenario, steps), "missing": _missing(scenario)}
+    result["status"] = _verdict(result, _proven(scenario, result))
+    return result
 
 
 def _excluded(bundle: dict, sid: str) -> int:

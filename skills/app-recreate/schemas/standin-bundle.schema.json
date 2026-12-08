@@ -200,6 +200,28 @@
               "expect": {"$ref": "#/$defs/response"}
             }
           }
+        },
+        "checks": {
+          "type": "array",
+          "description": "Present only for a scenario built from scenario.json: 1 entry for each scenario step, in step order. Only a passed assert step with inputs.request and inputs.status maps to a check: the replay sends steps[check.step] and compares its status. A null check is missing coverage, and the scenario replay is then incomplete.",
+          "items": {
+            "type": "object",
+            "required": ["index", "action", "check"],
+            "additionalProperties": false,
+            "properties": {
+              "index": {"type": "integer", "minimum": 0},
+              "action": {"enum": ["navigate", "click", "input", "wait", "assert"]},
+              "check": {
+                "type": ["object", "null"],
+                "required": ["step", "status"],
+                "additionalProperties": false,
+                "properties": {
+                  "step": {"type": "integer", "minimum": 0},
+                  "status": {"$ref": "#/$defs/status"}
+                }
+              }
+            }
+          }
         }
       }
     }
