@@ -713,8 +713,13 @@ def _fixes_doc(t: Task, unit: str) -> dict | None:
     return doc if valid and doc["unit"] == unit and doc["fixes"] else None
 
 
+def _line_range(lines) -> bool:
+    numbers = isinstance(lines, list) and len(lines) == 2 and all(type(n) is int for n in lines)
+    return numbers and lines[0] <= lines[1]
+
+
 def _bad_fix(entry: dict, unit: str) -> bool:
-    return not app_domain.contained(entry["file"], app_domain.out_prefix(unit)) or entry["lines"][0] > entry["lines"][-1]
+    return not app_domain.contained(entry["file"], app_domain.out_prefix(unit)) or not _line_range(entry["lines"])
 
 
 def _unit_fixes(t: Task, c: Claim) -> None:

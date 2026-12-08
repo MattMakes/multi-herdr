@@ -286,6 +286,19 @@ class FixLoopTest(Gate2NextCase):
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn(f"K/units/{CART}/fixes.json", r.stderr)
 
+    def test_a_fix_entry_needs_exactly_2_ordered_line_numbers(self) -> None:
+        self.needs_fix()
+        before = self.spawn_calls()
+        for lines in ([1, 2, 3], [5, 4], [True, 2]):
+            with self.subTest(lines=lines):
+                entry = {"file": f"units/{CART}/out/app.py", "lines": lines, "check_kind": "line-run",
+                         "rule_id": "CT-LINE-RUN"}
+                bind(self.c, self.k / "units" / CART / "fixes.json", {"unit": CART, "fixes": [entry]})
+                r = self.cli("spawn", "writer", "--unit", CART, "--fix", "--task", self.c)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn(f"K/units/{CART}/fixes.json", r.stderr)
+        self.assertEqual(self.spawn_calls(), before)
+
     def test_needs_fix_without_a_fix_list_lists_a_plain_writer(self) -> None:
         self.needs_fix()
         (self.k / "units" / CART / "fixes.json").unlink()
