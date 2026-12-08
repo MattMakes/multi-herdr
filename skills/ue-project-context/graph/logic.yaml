@@ -1,0 +1,218 @@
+schema_version: 1
+skill: ue-project-context
+source_digest: "sha256:0406508a0211097934a9556b0b5efaa06d66c663eecbdd3d21a85c83fdff2fcc"
+kind: workflow
+intent: >-
+  Create, refresh or repair .agents/ue-project-context.md, the file that every
+  other UE skill reads first. Scan the .uproject, Build.cs, Target.cs, Config
+  ini and .uplugin files and the source control files, write a draft that marks
+  unproven fields [unknown], send 1 QUESTION: to the orchestrator for the
+  unknowns, then save and report. Deep branches cover the plugin checklist with
+  maturity labels, the Git LFS and lock detection, the no-source-tree fallback
+  and the deprecated forms that the context file must not teach.
+triggers:
+  - phrase: "create, refresh or repair .agents/ue-project-context.md"
+    when: "the project context file is missing, stale or wrong"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "project context, set up context, scan my project, onboard the agent"
+    when: "the user asks to set up or update the UE project context"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "what engine version or which plugins are enabled"
+    when: "the user asks about the engine version or enabled plugins of a UE project"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "UE advice keeps coming out generic"
+    when: "the user complains that UE answers ignore the project"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "scan the project files for the draft"
+    when: "the context file is missing and the project has files to read"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 1: Scan and draft"}
+  - phrase: "record plugin maturity such as Experimental or Beta"
+    when: "the project enables a plugin whose maturity changes advice"
+    depth: 1
+    source: {file: SKILL.md, section: Plugin checklist}
+  - phrase: "send 1 QUESTION: for the unknowns"
+    when: "the draft holds [unknown] fields the files cannot answer"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 2: Ask about the unknowns"}
+  - phrase: "refresh an existing context file without overwriting"
+    when: "the file exists and the project changed"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 3: Save and confirm"}
+  - phrase: "Blueprint-only or empty project with no Source tree"
+    when: "no C++ source exists to scan"
+    depth: 1
+    source: {file: SKILL.md, section: "Fallback: no source tree"}
+  - phrase: "Git LFS state and lockable assets"
+    when: "the project uses Git and the context needs the LFS and lock policy"
+    depth: 2
+    source: {file: SKILL.md, section: What to scan}
+  - phrase: "plugin enabled by default but absent from the .uproject"
+    when: "a project or engine plugin is missing from Plugins[] and its state is unclear"
+    depth: 2
+    source: {file: SKILL.md, section: Plugin checklist}
+  - phrase: "GameMapsSettings section under EngineSettings"
+    when: "the config section of the default map or game mode is written or read"
+    depth: 2
+    source: {file: SKILL.md, section: Deprecated — do not use}
+skill_links:
+  - type: composes_with
+    target: ue-module-build-system
+    reason: "ue-module-build-system owns the Build.cs and Target.cs mechanics that this skill only reads."
+  - type: composes_with
+    target: ue-cpp-foundations
+    reason: "ue-cpp-foundations owns the naming and API-macro conventions that this skill records."
+  - type: composes_with
+    target: ue-gameplay-abilities
+    reason: "ue-gameplay-abilities owns the GAS specifics that this skill records."
+  - type: composes_with
+    target: ue-build-verify
+    when: ["a Git project has no LFS rules for .uasset and .umap"]
+    reason: "the body points to the .gitattributes in ue-build-verify references/git-lfs.md."
+  - type: composes_with
+    target: ue-gameplay-framework
+    reason: "ue-gameplay-framework reads the GameMode, GameState and Pawn classes from the context file."
+  - type: composes_with
+    target: ue-networking-replication
+    reason: "ue-networking-replication reads the networking model from the context file."
+  - type: composes_with
+    target: ue-input-system
+    reason: "ue-input-system reads the Enhanced Input status and mapping contexts from the context file."
+  - type: composes_with
+    target: ue-game-features
+    reason: "ue-game-features reads the GameFeatures and ModularGameplay plugin status from the context file."
+  - type: composes_with
+    target: ue-testing-debugging
+    reason: "ue-testing-debugging reads the log categories and assertion policy from the context file."
+topics: []
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Find the previous draft and decide between create and refresh."
+    entry_conditions: ["the task asks for the UE project context"]
+    exit_conditions: ["the previous draft is read, or the file is known to be missing"]
+    steps:
+      - id: check-existing-file
+        when: "the task starts"
+        do: "Check whether .agents/ue-project-context.md exists and read it as the previous draft if it does."
+        check: "the notes say whether the file exists"
+        source: {file: SKILL.md, section: "Step 1: Scan and draft"}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Read the project files and prove every field from a file."
+    entry_conditions: ["the previous draft is read or missing"]
+    exit_conditions: ["every field is proven from a file or marked [unknown]"]
+    steps:
+      - id: scan-project-files
+        when: "a Source tree exists"
+        do: "Read the .uproject, Build.cs, Target.cs, Config/Default*.ini, .uplugin and source control files, spot-check 3 to 5 public headers, and grep Config/Default*.ini for other [/Script/...] sections."
+        check: "each field in the What to scan table is filled from a file or marked [unknown]"
+        needs: [check-existing-file]
+        source: {file: SKILL.md, section: What to scan}
+      - id: detect-source-control
+        when: "the project has Git, Perforce or Plastic files"
+        do: "Detect the source control system, and for Git read the filter=lfs and lockable patterns from .gitattributes, run git check-attr on 1 real asset, and run git lfs env."
+        check: "the draft holds a Git LFS value of none, n/a or installed with patterns and lockable state"
+        needs: [scan-project-files]
+        optional: true
+        source: {file: SKILL.md, section: What to scan}
+      - id: cross-check-plugins
+        when: "the .uproject lists plugins"
+        do: "Cross-check Plugins[] against the plugin checklist, record the .uplugin name and the maturity label, and record which enabled-by-default rule applied to a plugin that is absent from Plugins[]."
+        check: "each recorded plugin uses its .uplugin name and shows its maturity where the checklist names one"
+        needs: [scan-project-files]
+        source: {file: SKILL.md, section: Plugin checklist}
+      - id: fallback-no-source
+        when: "no Source tree exists"
+        do: "Mark each fallback field [unknown] and prepare the groups for the 1 QUESTION: in the fallback order."
+        check: "the draft lists the groups of the fallback and no field holds a guess"
+        needs: [check-existing-file]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Fallback: no source tree"}
+  - id: reason
+    type: REASON
+    goal: "Decide which unknowns need the 1 question."
+    entry_conditions: ["the scan is done"]
+    exit_conditions: ["the unknowns are ranked and files already proved are skipped"]
+    steps:
+      - id: rank-unknowns
+        when: "the draft holds [unknown] fields"
+        do: "Rank the unknowns in the Step 2 order and skip every field the files proved."
+        check: "the list follows the order conventions, framework classes, networking, save and AI, team and source control"
+        needs: [scan-project-files]
+        source: {file: SKILL.md, section: "Step 2: Ask about the unknowns"}
+  - id: act
+    type: ACT
+    goal: "Write the draft, ask 1 question and save the answers."
+    entry_conditions: ["the unknowns are ranked"]
+    exit_conditions: ["the file holds every proven value and every answer"]
+    steps:
+      - id: write-draft
+        when: "the scan is done"
+        do: "Write the whole draft to .agents/ue-project-context.md in the document template shape, create .agents/ if needed, and stamp the engine version and date."
+        check: "the file exists and starts with the engine and last updated line"
+        needs: [rank-unknowns]
+        source: {file: SKILL.md, section: Document template}
+      - id: ask-one-question
+        when: "the draft holds [unknown] fields"
+        do: "Send 1 QUESTION: to the orchestrator with horch tell orchestrator and do not wait for the answer before the draft is complete."
+        check: "exactly 1 QUESTION: message was sent"
+        needs: [write-draft]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 2: Ask about the unknowns"}
+      - id: merge-answers
+        when: "the orchestrator answers"
+        do: "Fill the answered fields, keep the sections that the scan and the answer did not revisit, and update the date."
+        check: "the file holds the answers and no earlier section was lost"
+        needs: [ask-one-question]
+        optional: true
+        source: {file: SKILL.md, section: "Step 3: Save and confirm"}
+  - id: verify
+    type: VERIFY
+    goal: "Check the file for guesses and the plugin and config traps."
+    entry_conditions: ["the file is written"]
+    exit_conditions: ["no field is a guess and the traps are clear"]
+    steps:
+      - id: check-no-guesses
+        when: "the file is written"
+        do: "Check that every unproven field reads [unknown], that plugin names are .uplugin names, that the GameMapsSettings section uses EngineSettings, and that each module keeps both dependency lists."
+        check: "no fabricated team size, convention or networking model appears in the file"
+        needs: [write-draft]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Common Mistakes}
+  - id: finalize
+    type: FINALIZE
+    goal: "Tell the orchestrator that the file is ready."
+    entry_conditions: ["the file is checked"]
+    exit_conditions: ["the report names the file and the refresh path"]
+    steps:
+      - id: report-ready
+        when: "the file is saved"
+        do: "Report to the orchestrator that the other UE skills now read the file and that a re-run refreshes it."
+        check: "the report names .agents/ue-project-context.md and the open unknowns"
+        needs: [check-no-guesses]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 3: Save and confirm"}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the no-source-tree fallback, the Git LFS and lock detection, and the plugin maturity checklist."
+    target: fallback-no-source
+  - code: other
+    severity: low
+    detail: "The body says to ask 1 QUESTION: but gives no step for a fleet pane where the orchestrator never answers; it says only that [unknown] is a valid final answer."
+    target: ask-one-question
+  - code: other
+    severity: low
+    detail: "Related Skills lists 19 skills as readers of the file; this graph links 8 of them as composes_with and leaves 11 unlinked to keep the graph small."
+    target: ue-actor-component-architecture
+  - code: missing_verify
+    severity: low
+    detail: "The body has no verification step; the Common Mistakes section is the only check and it does not say to run it before the report."
+    target: check-no-guesses
