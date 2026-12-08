@@ -56,11 +56,6 @@ skill_links:
   - type: similar_to
     target: video-audio
     reason: "video-audio owns voice-over, procedural ffmpeg effects and the beat grid; this skill owns recorded sound."
-  - type: conflicts_with
-    target: hark
-    when: ["the brief wants sounds built in code (forge, the bank, a kit)"]
-    class: informational
-    reason: "sounds built in code belong to hark; this skill never creates a tone, noise or reverb tail."
   - type: composes_with
     target: audio-review
     class: informational
@@ -238,9 +233,9 @@ findings:
     severity: low
     detail: "The Openverse search, the Pixabay hand download and the Content ID warning are not in the description."
     target: search-openverse
-  - code: dead_skill_ref
+  - code: other
     severity: low
-    detail: "The body names the hark skill launcher as skills/hark/scripts/hark, a path relative to the repository, which does not hold inside an installed skill folder."
+    detail: "The body names the hark launcher as skills/hark/scripts/hark, a path relative to the repository, which may not hold inside an installed skill folder."
   - code: other
     severity: low
     detail: "The 11 steps run for a lead that spawns sub-agents; a worker without spawn rights has no instruction to run the roles in turn."
