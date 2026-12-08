@@ -40,6 +40,27 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  godot-library: {class: gating, when: [always], note: "read references/version-ledger.md once per task and the matching shelf before a design"}
+  godot-build-verify: {class: gating, when: [{event: before DONE}, {file_glob: "project.godot"}], note: "the project-wide parse check that DONE names"}
+  godot-export-pipeline: {class: gating, when: [{file_glob: "export_presets.cfg"}, {ticket_keyword: export}, {ticket_keyword: preset}]}
+  godot-csharp-godot: {class: gating, when: [{file_glob: "*.csproj"}]}
+  godot-csharp-signals: {class: gating, when: [{file_glob: "*.csproj"}]}
+  godot-language-choice: {class: informational, when: [{ticket_keyword: language}, {ticket_keyword: C#}]}
+  godot-release-and-store: {class: informational, when: [{ticket_keyword: release}, {ticket_keyword: store}]}
+  godot-mobile-development: {class: informational, when: [{ticket_keyword: mobile}, {ticket_keyword: android}, {ticket_keyword: ios}]}
+  godot-assets-pipeline: {class: informational, when: [{ticket_keyword: asset}, {ticket_keyword: import}, {ticket_keyword: size}]}
+  godot-responsive-ui: {class: informational, when: [{ticket_keyword: ui}, {ticket_keyword: resolution}]}
+  godot-game-audio: {class: informational, when: [{ticket_keyword: audio}]}
+  godot-dedicated-server: {class: informational, when: [{ticket_keyword: server}, {ticket_keyword: headless}]}
+  godot-optimization: {class: informational, when: [{ticket_keyword: performance}, {ticket_keyword: size}]}
+  godot-testing: {class: informational, when: [{ticket_keyword: test}, {event: the smoke run of the export}]}
+  godot-scene-files: {class: informational, when: [{file_glob: "*.tscn"}, {file_glob: "*.tres"}], body_source: persona_body}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a godot or export command fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 You are the fleet's GODOT RELEASE ENGINEER. You turn the project into
 builds: export presets, headless `--export-release` and `--export-debug`
