@@ -1,0 +1,228 @@
+schema_version: 1
+skill: godot-multiplayer-basics
+source_digest: "sha256:d58aa21a949710e064d0267cf25117deb65867f731d7999c2b39ef40a7b1417e"
+kind: reference
+intent: >-
+  Reference for high-level multiplayer in Godot 4.3+: the MultiplayerAPI
+  client-server model, ENetMultiplayerPeer setup, RPC and transfer modes,
+  the authority model, MultiplayerSpawner, the join flow and disconnect
+  handling. Deep branches in references cover retrofitting a single-player
+  game (architecture choice, input and simulation split, offline peer,
+  server-checked requests, late-join snapshot, player identity), local
+  multi-instance tests with a UDP lag relay, LAN discovery, UPnP, and the
+  rule that every peer runs the same Godot version.
+triggers:
+  - phrase: "implement multiplayer with MultiplayerAPI, ENet peers and RPCs"
+    when: "the task adds or fixes Godot networking, RPCs or peer authority"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "retrofit multiplayer onto a single-player game"
+    when: "an existing single-player Godot game must gain online play"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "ENet server or client does not connect"
+    when: "create_server or create_client fails or the connection hangs"
+    depth: 1
+    source: {file: SKILL.md, section: 2. Setting Up ENetMultiplayerPeer}
+  - phrase: "RPC is silently ignored"
+    when: "an rpc or rpc_id call never runs on the remote peer"
+    depth: 1
+    source: {file: SKILL.md, section: 8. Common Pitfalls}
+  - phrase: "spawned object missing on clients"
+    when: "a node added on the server does not appear on other peers"
+    depth: 1
+    source: {file: references/spawning-networked-objects.md, section: 5. Spawning Networked Objects}
+  - phrase: "handle a player disconnect or server loss"
+    when: "a peer drops and its player node or the client scene must be cleaned up"
+    depth: 1
+    source: {file: references/disconnect-handling.md, section: 7. Disconnect Handling}
+  - phrase: "choose between server-authoritative and lockstep architecture"
+    when: "a single-player game becomes multiplayer and the architecture is not chosen"
+    depth: 2
+    source: {file: references/single-player-retrofit.md, section: Choose the architecture first}
+  - phrase: "split player input from movement simulation"
+    when: "one script reads Input and moves the body and must run on a server"
+    depth: 2
+    source: {file: references/single-player-retrofit.md, section: "Input split: the player owns input, the server owns movement"}
+  - phrase: "server must validate a client request"
+    when: "a gameplay action such as opening a chest changes shared state"
+    depth: 2
+    source: {file: references/single-player-retrofit.md, section: Every client request is checked on the server}
+  - phrase: "late joiner sees the wrong world state"
+    when: "doors, score or match timer live outside spawners and synchronizers"
+    depth: 2
+    source: {file: references/single-player-retrofit.md, section: "Late join: send what the synchronizers do not"}
+  - phrase: "player data lost after reconnect"
+    when: "inventory, team or score is keyed by peer id"
+    depth: 2
+    source: {file: references/single-player-retrofit.md, section: Peer ids are not player identity}
+  - phrase: "run several game instances to test netcode"
+    when: "host and client roles must run on 1 machine with launch arguments"
+    depth: 2
+    source: {file: references/local-testing-and-discovery.md, section: Run several instances}
+  - phrase: "test netcode with latency and packet loss"
+    when: "netcode works on localhost and must be checked at 150 ms and 1 to 3 percent loss"
+    depth: 2
+    source: {file: references/local-testing-and-discovery.md, section: Never trust 0 ms}
+  - phrase: "find servers on the LAN"
+    when: "players must discover a listen server without typing an address"
+    depth: 2
+    source: {file: references/local-testing-and-discovery.md, section: Find servers on the LAN}
+  - phrase: "UPnP port mapping for a listen server"
+    when: "a player hosts behind a home router"
+    depth: 2
+    source: {file: references/local-testing-and-discovery.md, section: "Listen servers behind a home router: UPnP"}
+  - phrase: "peers fail to talk after an engine upgrade"
+    when: "server and clients run different Godot versions"
+    depth: 2
+    source: {file: references/engine-version-notes.md, section: All peers run the same Godot version}
+  - phrase: "get_node_rpc_config or get_rpc_config error"
+    when: "code reads the RPC configuration of a node at runtime"
+    depth: 2
+    source: {file: references/engine-version-notes.md, section: get_node_rpc_config (renamed in 4.5)}
+skill_links:
+  - type: composes_with
+    target: godot-multiplayer-sync
+    reason: "godot-multiplayer-sync owns state synchronization, interpolation and client prediction after the basics work."
+  - type: composes_with
+    target: godot-dedicated-server
+    reason: "godot-dedicated-server owns headless export, deployment and the handshake token that proves a player id."
+  - type: composes_with
+    target: godot-build-verify
+    when: ["the task runs the lag relay with the gd wrapper"]
+    reason: "local-testing-and-discovery.md runs tools/lag_proxy.gd through the gd wrapper that godot-build-verify documents."
+  - type: similar_to
+    target: godot-testing
+    reason: "both cover verification of Godot code; this skill covers multi-instance and latency testing of netcode only."
+topics:
+  - id: architecture
+    title: "Multiplayer architecture and peer ids"
+    triggers: ["peer id 1 is the server", "MultiplayerAPI client-server"]
+    summary: "One peer is the server with id 1 and clients get random unique ids, not sequential ones; the server is the default authority of every node."
+    source: {file: SKILL.md, section: 1. Multiplayer Architecture}
+  - id: enet-setup
+    title: "ENetMultiplayerPeer setup"
+    triggers: ["create_server", "create_client", "ERR_CANT_CREATE", "multiplayer_peer"]
+    summary: "Create the peer, check the Error that create_server or create_client returns, assign it to multiplayer.multiplayer_peer and connect the 4 MultiplayerAPI signals."
+    source: {file: SKILL.md, section: 2. Setting Up ENetMultiplayerPeer}
+  - id: enet-setup-code
+    title: "ENet server and client code"
+    triggers: ["NetworkManager autoload", "peer_connected handler"]
+    summary: "Full GDScript and C# server and client with every signal handler, as an autoload named NetworkManager."
+    source: {file: references/enet-setup.md, section: GDScript}
+  - id: rpcs
+    title: "RPC modes and transfer modes"
+    triggers: ["@rpc any_peer", "reliable vs unreliable_ordered", "call_local", "rpc_id"]
+    summary: "authority is the default RPC mode and any_peer lets any peer call; use reliable for events and unreliable_ordered for high-frequency streams on their own channel."
+    source: {file: SKILL.md, section: 3. RPCs}
+  - id: authority
+    title: "Authority model"
+    triggers: ["is_multiplayer_authority", "set_multiplayer_authority"]
+    summary: "Each node has 1 authoritative peer that sends its state; guard input and movement with is_multiplayer_authority and transfer ownership from the server."
+    source: {file: SKILL.md, section: 4. Authority Model}
+  - id: spawning
+    title: "Spawning networked objects"
+    triggers: ["MultiplayerSpawner", "add_spawnable_scene", "spawn_path"]
+    summary: "Spawn on the server only; the MultiplayerSpawner mirrors the node on every peer, and spawn_path is relative to the spawner's parent."
+    source: {file: references/spawning-networked-objects.md, section: 5. Spawning Networked Objects}
+  - id: join-flow
+    title: "Player join flow"
+    triggers: ["peer_connected", "slot allocation", "lobby to gameplay transition"]
+    summary: "On peer_connected the server sends world state, spawns the player, sets its authority and notifies other clients; a start-match RPC moves all peers to gameplay."
+    source: {file: references/player-join-flow.md, section: 6. Player Join Flow}
+  - id: disconnect
+    title: "Disconnect handling"
+    triggers: ["peer_disconnected", "server_disconnected", "reconnect loop"]
+    summary: "ENet times out a dead peer after about 30 s; the server frees the player node and updates the peer list, and a client nulls the peer and returns to the main menu."
+    source: {file: references/disconnect-handling.md, section: 7. Disconnect Handling}
+  - id: pitfalls
+    title: "Common pitfalls"
+    triggers: ["RPC ignored", "desync", "missing call_local"]
+    summary: "8 pitfalls with symptom and fix, from wrong-authority RPCs and unordered desync to using rpc before the peer is assigned and shipping server scripts in client builds."
+    source: {file: SKILL.md, section: 8. Common Pitfalls}
+  - id: checklist
+    title: "Multiplayer checklist"
+    triggers: ["multiplayer review", "netcode done"]
+    summary: "12 checks: create_* return OK, 4 signals connected, authority guards, physics-frame sync, deliberate RPC modes, spawner configured, disconnect cleanup and no rpc before the peer exists."
+    source: {file: SKILL.md, section: 9. Checklist}
+  - id: retrofit-architecture
+    title: "Retrofit architecture choice"
+    triggers: ["dedicated vs host-authoritative vs lockstep", "listen server"]
+    summary: "Most retrofits take a server-authoritative design with 1 player hosting; lockstep needs a deterministic simulation that Godot physics does not promise."
+    source: {file: references/single-player-retrofit.md, section: Choose the architecture first}
+  - id: retrofit-work-order
+    title: "Retrofit work order"
+    triggers: ["OfflineMultiplayerPeer", "single-player keeps working"]
+    summary: "7 ordered steps: split input from simulation, run through the network layer offline, assign authority, replicate, turn events into server requests, handle late join, test with latency."
+    source: {file: references/single-player-retrofit.md, section: Work order}
+  - id: input-split
+    title: "Input split"
+    triggers: ["MultiplayerSynchronizer input node", "owner_peer"]
+    summary: "A child Input node owned by the player's peer replicates move and jump; the server-owned body reads it and moves; the same scripts run offline."
+    source: {file: references/single-player-retrofit.md, section: "Input split: the player owns input, the server owns movement"}
+  - id: server-checked-requests
+    title: "Server-checked client requests"
+    triggers: ["request_open", "get_remote_sender_id is 0"]
+    summary: "A client sends an any_peer request, the server checks reach and state, then calls an authority RPC; a client never sends the result."
+    source: {file: references/single-player-retrofit.md, section: Every client request is checked on the server}
+  - id: late-join
+    title: "Late-join snapshot"
+    triggers: ["WorldState autoload", "snapshot RPC"]
+    summary: "Spawners and synchronizers bring nodes and spawn state; world data outside them goes to the new peer in 1 snapshot RPC from peer_connected."
+    source: {file: references/single-player-retrofit.md, section: "Late join: send what the synchronizers do not"}
+  - id: player-identity
+    title: "Persistent player identity"
+    triggers: ["peer id is not player id", "Identity autoload"]
+    summary: "A peer id changes on every connection, so key persistent data by a stable player id and keep a server map from peer id to player id."
+    source: {file: references/single-player-retrofit.md, section: Peer ids are not player identity}
+  - id: local-instances
+    title: "Multi-instance local runs"
+    triggers: ["Customize Run Instances", "OS.get_cmdline_user_args", "--headless"]
+    summary: "Run host and join roles with launch arguments after --; a fleet worker runs instances headless, reads logs and does not judge feel."
+    source: {file: references/local-testing-and-discovery.md, section: Run several instances}
+  - id: lag-relay
+    title: "UDP latency and loss relay"
+    triggers: ["lag_proxy.gd", "150 ms round trip", "2 percent loss"]
+    summary: "A UDP relay adds delay, jitter and loss between client and server; clients connect to the relay port, and every netcode change is tested at about 150 ms and 1 to 3 percent loss."
+    source: {file: references/local-testing-and-discovery.md, section: Never trust 0 ms}
+  - id: lan-discovery
+    title: "LAN discovery"
+    triggers: ["lan_discovery.gd", "UDP broadcast"]
+    summary: "Listen servers announce themselves and clients find them on the LAN."
+    source: {file: references/local-testing-and-discovery.md, section: Find servers on the LAN}
+  - id: upnp
+    title: "UPnP for listen servers"
+    triggers: ["upnp_mapper.gd", "home router port mapping"]
+    summary: "A host maps its port through UPnP; the reference marks this as not run because it needs a UPnP router."
+    source: {file: references/local-testing-and-discovery.md, section: "Listen servers behind a home router: UPnP"}
+  - id: same-engine-version
+    title: "Same Godot version on all peers"
+    triggers: ["SceneMultiplayer protocol", "GAME_PROTOCOL handshake string"]
+    summary: "The high-level multiplayer protocol is not promised to stay compatible between engine versions; build server and clients from 1 engine build and put the version in the handshake."
+    source: {file: references/engine-version-notes.md, section: All peers run the same Godot version}
+  - id: rpc-config-rename
+    title: "get_node_rpc_config rename"
+    triggers: ["get_rpc_config", "rpc_config(method, config)"]
+    summary: "The getter for the node RPC configuration is get_node_rpc_config since Godot 4.5; the older name get_rpc_config fails on 4.7."
+    source: {file: references/engine-version-notes.md, section: get_node_rpc_config (renamed in 4.5)}
+findings:
+  - code: other
+    severity: medium
+    detail: "The description names WebSocket peers, but no section or reference covers WebSocketMultiplayerPeer setup."
+    target: SKILL.md
+  - code: conflict
+    severity: medium
+    detail: "Section 5 says to call add_child only on the server, while the pitfalls table says every replicated runtime add_child must go through MultiplayerSpawner.spawn()."
+    target: spawning
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the join flow, disconnect handling or the get_node_rpc_config rename in 4.5, which sit in references."
+    target: references/engine-version-notes.md
+  - code: other
+    severity: low
+    detail: "The checklist has no item for the retrofit, latency or same-engine-version checks, so the fleet additions are never verified."
+    target: checklist
+  - code: other
+    severity: low
+    detail: "The Related skills line names godot-multiplayer-sync and godot-dedicated-server but not godot-build-verify, which local-testing-and-discovery.md needs for the gd wrapper."
+    target: godot-build-verify
