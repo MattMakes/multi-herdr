@@ -1,0 +1,251 @@
+schema_version: 1
+skill: video-manim
+source_digest: "sha256:f20d72e47a7f8dd87058c2c5e6f77a03a11f0a1c9fe19e248f8827880a254fdf"
+kind: procedure
+intent: >-
+  Animate a mathematics, algorithm, formula, graph or geometry scene with
+  Manim Community and deliver it as a frame-exact plate for the film
+  timeline. The skill checks the installed Manim and LaTeX first, plans every
+  beat as a whole number of frames from the sync sheet, applies the motion
+  rules (term-matched transforms, value trackers, 1 colour per quantity,
+  lagged starts), renders stills and then a seeded PNG sequence with caching
+  off, and checks frame count, beat times, formula correctness, glyph size
+  and render determinism. Deep branches that the description omits: the
+  Text-only fallback when LaTeX is missing, the transparent plate for a layer
+  over another layer, and the draft-quality rule.
+triggers:
+  - phrase: "animate a formula, derivation, plot or geometric construction with Manim"
+    when: "a storyboard scene of kind diagram or motion shows a formula, proof step, plot, figure, sorting or graph algorithm, or a matrix or vector operation"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "diagram scene that needs hand-placed glyphs or hand-computed curves"
+    when: "an HTML diagram scene would need glyphs placed by hand or curves computed by hand"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "scene timing must hit an exact frame count and the narration word times"
+    when: "the scene total and each beat must match the sync sheet at a fixed frame rate"
+    depth: 1
+    source: {file: SKILL.md, section: Fit the timeline}
+  - phrase: "manim or latex is missing on the host"
+    when: "the preflight command fails or the scene uses typeset mathematics and no TeX distribution exists"
+    depth: 1
+    source: {file: SKILL.md, section: Preflight}
+  - phrase: "a term must visibly travel when a formula transforms"
+    when: "a scene changes 1 formula into another and the result must not read as noise"
+    depth: 1
+    source: {file: SKILL.md, section: Motion rules in Manim}
+  - phrase: "1 value drives a graph, a label and a marker"
+    when: "several objects must stay in agreement with 1 changing value"
+    depth: 1
+    source: {file: SKILL.md, section: Motion rules in Manim}
+  - phrase: "plate must sit over another layer"
+    when: "the plate needs a transparent background over another layer"
+    depth: 1
+    source: {file: SKILL.md, section: Render}
+  - phrase: "2 renders of the same scene differ"
+    when: "a render is not deterministic or a stale cached partial clip appears in the output"
+    depth: 1
+    source: {file: SKILL.md, section: Common mistakes}
+  - phrase: "formula in the rendered scene has a wrong sign or term"
+    when: "a rendered formula is read against the script and its source"
+    depth: 1
+    source: {file: SKILL.md, section: Checks}
+skill_links:
+  - type: depends_on
+    target: video-plates
+    reason: "video-plates holds the plate contract, the 5 plate checks and the ffmpeg encode command that this skill hands off to."
+  - type: composes_with
+    target: video-motion-craft
+    reason: "video-motion-craft gives the motion durations; this skill applies them in Manim."
+  - type: composes_with
+    target: video-storyboard
+    when: ["the scene row comes from a storyboard scene of kind diagram or motion"]
+    reason: "the storyboard decides which scenes use Manim."
+  - type: composes_with
+    target: video-direction
+    reason: "DIRECTION.md sets the scene background and the brand colour tokens."
+  - type: composes_with
+    target: video-audio
+    when: ["the beats come from the narration word times"]
+    reason: "video-audio produces audio/sync-sheet.json, which this skill reads for beat times."
+  - type: similar_to
+    target: video-webgl
+    reason: "both render a scene to a plate; video-webgl is for the browser, this skill is for mathematical animation."
+  - type: similar_to
+    target: video-motion
+    reason: "both produce animated scenes for the film timeline; this skill covers only mathematics scenes rendered with Manim."
+scenes:
+  - id: preflight
+    type: PREPARE
+    goal: "Confirm the host can render the scene and the installed Manim API matches the code."
+    entry_conditions: ["a scene is chosen for Manim"]
+    exit_conditions: ["the Manim version is known, LaTeX is confirmed or the scene uses only Text and shapes"]
+    steps:
+      - id: check-host-tools
+        when: "a scene is chosen for Manim"
+        do: "Run manim --version and manim render --help; run latex --version when the scene uses typeset mathematics; check each class you use against the docs of that version."
+        check: "the Manim version is recorded; a failed command is reported as BLOCKED with that command and nothing is installed"
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Preflight}
+      - id: choose-latex-or-text
+        when: "latex is missing and the scene needs no typeset mathematics"
+        do: "Use the Text class and no LaTeX, and say so in the report."
+        check: "the scene source holds no MathTex or Tex object and the report names the missing LaTeX"
+        needs: [check-host-tools]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Preflight}
+  - id: plan-timing
+    type: REASON
+    goal: "Turn the narration into a beat table of whole frames."
+    entry_conditions: ["the host check passed"]
+    exit_conditions: ["a BEATS table and TOTAL exist at the top of the scene file"]
+    steps:
+      - id: read-timeline
+        when: "the host check passed"
+        do: "Read the scene row of timeline.json and the word times in audio/sync-sheet.json; subtract the scene start_sec for scene time."
+        check: "each beat has a scene-time start in seconds"
+        needs: [check-host-tools]
+        source: {file: SKILL.md, section: Fit the timeline}
+      - id: list-beats
+        when: "the scene times are known"
+        do: "List the beats with a start time and a run_time for each animation; round every run_time and wait to a multiple of 1 / fps; keep the table at the top of the scene file and compute waits from it."
+        check: "TOTAL equals duration_sec plus handles and every time is a multiple of 1 / fps"
+        needs: [read-timeline]
+        source: {file: SKILL.md, section: Fit the timeline}
+  - id: build-scene
+    type: ACT
+    goal: "Write the scene with the motion rules applied."
+    entry_conditions: ["the beat table exists"]
+    exit_conditions: ["scene.py plays every beat through the clock helpers"]
+    steps:
+      - id: write-scene
+        when: "the beat table exists"
+        do: "Write the scene with act and hold_until helpers that keep a running clock; split formulas into the terms that move and transform matching parts."
+        check: "no animation call uses a literal time outside the BEATS table and each moving term is its own part"
+        needs: [list-beats]
+        source: {file: SKILL.md, section: Fit the timeline}
+      - id: apply-motion-rules
+        when: "the scene is written"
+        do: "Apply the motion rules: formula write-on 0.6 to 1.2 s, transform 0.8 to 1.2 s, hold at least 0.6 s plus reading time, 1 new thing per step, dim the rest to 30 to 40 % opacity, 1 colour per quantity from brand tokens, background from DIRECTION.md."
+        check: "each rule holds in the scene source; the background is not the default black unless DIRECTION.md says so"
+        needs: [write-scene]
+        source: {file: SKILL.md, section: Motion rules in Manim}
+      - id: use-value-tracker
+        when: "1 value drives several objects"
+        do: "Use 1 value tracker and objects that redraw from it; stagger groups with a lag ratio of 0.1 to 0.3 and at most 5 items."
+        check: "the graph, the label and the marker all read from the same tracker"
+        needs: [write-scene]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Motion rules in Manim}
+  - id: render
+    type: ACT
+    goal: "Render stills, then the deterministic plate."
+    entry_conditions: ["the scene source is complete"]
+    exit_conditions: ["a PNG sequence exists under plates/<clip>/"]
+    steps:
+      - id: render-stills
+        when: "the scene source is complete"
+        do: "Run manim render -s --resolution 1920,1080 for the last frame and for a frame at each beat, and look at them."
+        check: "a still exists for the last frame and for each beat"
+        needs: [apply-motion-rules]
+        source: {file: SKILL.md, section: Render}
+      - id: render-plate
+        when: "the stills look right"
+        do: "Run manim render --format png --fps 60 --resolution 1920,1080 --disable_caching --seed 7 --media_dir media; add the transparent option when the plate sits over another layer; never upscale a draft."
+        check: "the command exits 0 and a PNG sequence exists"
+        needs: [render-stills]
+        source: {file: SKILL.md, section: Render}
+      - id: place-frames
+        when: "the render finished"
+        do: "Find where the installed version wrote the frames from its own output lines and move them to plates/<clip>/; encode with the ffmpeg command of the plate contract."
+        check: "plates/<clip>/ holds the frames and the film has 1 encoder"
+        needs: [render-plate]
+        source: {file: SKILL.md, section: Render}
+  - id: verify-plate
+    type: VERIFY
+    goal: "Prove the plate meets the plate contract and the scene is correct."
+    entry_conditions: ["the plate frames exist"]
+    exit_conditions: ["every check has a result"]
+    steps:
+      - id: run-plate-checks
+        when: "the plate frames exist"
+        do: "Run the 5 plate checks of video-plates; compare the frame count with round(TOTAL * FPS)."
+        check: "the frame count equals round(TOTAL * FPS) and the 5 plate checks pass"
+        needs: [place-frames]
+        source: {file: SKILL.md, section: Checks}
+      - id: check-beats
+        when: "the plate checks pass"
+        do: "For each entry in BEATS, view the frame at that time and confirm it shows the start of its animation; put the times in the sidecar key_actions_sec."
+        check: "every beat frame shows its animation start and key_actions_sec lists the beat times"
+        needs: [run-plate-checks]
+        source: {file: SKILL.md, section: Checks}
+      - id: check-formulas
+        when: "the plate checks pass"
+        do: "Read every rendered formula against the script and the source it came from."
+        check: "each formula matches its source; a wrong sign is reported as a claims fault"
+        needs: [run-plate-checks]
+        source: {file: SKILL.md, section: Checks}
+      - id: check-glyph-size
+        when: "the plate checks pass"
+        do: "Measure the smallest glyph that must be read."
+        check: "the smallest glyph is at least 4 % of the frame height"
+        needs: [run-plate-checks]
+        source: {file: SKILL.md, section: Checks}
+      - id: check-determinism
+        when: "the plate checks pass"
+        do: "Render twice with the same seed and compare the first, middle and last frame."
+        check: "the 3 frames are identical across the 2 renders"
+        needs: [run-plate-checks]
+        source: {file: SKILL.md, section: Checks}
+  - id: fix-render-faults
+    type: RECOVER
+    goal: "Repair a failed check from the mistakes table."
+    entry_conditions: ["a verify check failed"]
+    exit_conditions: ["the failed check passes on a new render"]
+    steps:
+      - id: apply-mistake-fix
+        when: "a check fails, a partial-frame drift, stale clip, black background, whole-formula morph, double encode or unseeded jitter appears"
+        do: "Match the fault to the Common mistakes table and apply its fix, then render again."
+        check: "the failed check passes after the new render"
+        needs: [run-plate-checks]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Common mistakes}
+  - id: hand-off
+    type: FINALIZE
+    goal: "Deliver the plate, the sidecar and the scene source."
+    entry_conditions: ["every check passed"]
+    exit_conditions: ["DONE: names the versions, frame count, checks and render time"]
+    steps:
+      - id: deliver-files
+        when: "every check passed"
+        do: "Deliver plates/<clip>.mp4 or the frame folder, the sidecar and scenes/<scene-id>/scene.py, and commit the scene source."
+        check: "the plate, the sidecar and scene.py exist at their named paths"
+        needs: [check-beats, check-formulas, check-glyph-size, check-determinism]
+        source: {file: SKILL.md, section: Hand-off}
+      - id: write-done-report
+        when: "the files are delivered"
+        do: "Write DONE: with the Manim version, the LaTeX version when used, the frame count and rate, each check with its result, and the render time."
+        check: "the DONE: line holds all 5 items"
+        needs: [deliver-files]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Hand-off}
+findings:
+  - code: other
+    severity: medium
+    detail: "SKILL.md names input files timeline.json, audio/sync-sheet.json, MOTION.md and DIRECTION.md and a sidecar key_actions_sec field, but defines none of them. The reader must load video-plates, video-audio and video-direction to learn their shape."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The Render section says 'add the transparent option' without naming the flag, so the step cannot run from SKILL.md alone."
+    target: SKILL.md
+  - code: untriggered_step
+    severity: low
+    detail: "The encode of the PNG sequence is delegated to the ffmpeg command of the plate contract; SKILL.md gives no command and no trigger for it, so the place-frames step depends on video-plates."
+    target: SKILL.md
+  - code: near_duplicate
+    severity: low
+    detail: "video-motion and video-webgl also produce animated scenes for the film timeline; the boundary with this skill rests on the When to use list and a 1-line 'not for' rule."
+    target: SKILL.md
