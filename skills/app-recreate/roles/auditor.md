@@ -41,8 +41,9 @@ close a finding or change the GATE 1 packet.
 
 `severity` is `critical`, `high`, `medium`, `low` or `info`. `note` and
 `reason` are at most 400 characters, in your own words. Quote no more than a
-few words of source. Put no secret in it. No `recreate` command reads this
-file: the controller shows it to the operator at GATE 1.
+few words of source. Put no secret in it. `recreate triage` reads this file
+and puts each line in the GATE 1 packet with the role of its file. A
+malformed line stops `triage`, so write each line exactly in this form.
 
 ## Finish
 

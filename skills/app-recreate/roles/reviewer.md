@@ -44,7 +44,11 @@ Write `K/units/<unit>/review.json` (schema `unit-report`):
 
 GATE 2 runs each `argv` again, with no shell, from `K/units/<unit>/out/`, in a
 sandbox with no network. So record commands that work there, with relative
-paths. They get a temporary `HOME` and write only under `$TMPDIR`.
+paths. They get a temporary `HOME` and write only under `$TMPDIR`. A test of
+an `http` seam takes the server address from `RECREATE_STANDIN_URL`. For such
+a unit, your brief names `K/standin/bundle.json`. Run each test command with
+`recreate standin test --bundle K/standin/bundle.json -- <test command>`, and
+record the test command alone in `verification`.
 
 ## Finish
 

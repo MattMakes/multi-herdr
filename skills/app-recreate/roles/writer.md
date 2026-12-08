@@ -47,7 +47,9 @@ The export puts `out/<path>` at `<path>` in the internal app. So:
 
 GATE 2 runs the tests from `K/units/<unit>/out/` in a sandbox with no network
 and a temporary `HOME`. A test writes only under `$TMPDIR`. A test of an
-`http` seam takes the server address from `RECREATE_STANDIN_URL`.
+`http` seam takes the server address from `RECREATE_STANDIN_URL`. For such a
+unit, your brief names `K/standin/bundle.json`. Run each test command with
+`recreate standin test --bundle K/standin/bundle.json -- <test command>`.
 
 Write your own words and your own structure. A copied-text check compares
 your files with a source that you never saw.

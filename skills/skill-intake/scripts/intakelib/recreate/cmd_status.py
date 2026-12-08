@@ -1,15 +1,21 @@
 from __future__ import annotations
 
 import json
+import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..task import Task, TaskError
-from . import app_domain, app_roles, app_scan, app_triage, gate1, state
+from . import app_audit, app_domain, app_roles, app_scan, app_triage, export, gate1, gate2, state
 
 HELP = "print the unit states, the dependency waves, the active role workers and the next runnable actions"
 MAX_REVIEWS = 3
 STOP_STATES = ("failed", "blocked", "incident")
+TERMINAL_RECORDS = ("failed", "blocked")
+READY_STATES = ("reviewed", "passed", "needs-fix", "unverified")
+FINAL_STATES = ("passed", "failed", "blocked")
+VERIFIED_STAGES = {"passed": ("passed", None), "unverified": ("unverified", "verify")}
+REPORT = "report.json"
 GATE_STATES = {app_triage.AWAITING: "awaiting", gate1.STOPPED: "stopped"}
 NO_UNITS = {"contract": None, "waves": [], "units": []}
 
@@ -36,6 +42,15 @@ class Board:
     contract: str
     rejected: set[str]
     states: dict[str, str] = field(default_factory=dict)
+    records: dict[str, dict | None] = field(default_factory=dict)
+
+    def record(self, unit: str) -> dict | None:
+        if unit not in self.records:
+            self.records[unit] = gate2.read_record(self.t, unit)
+        return self.records[unit]
+
+    def ended(self, unit: str, role: str) -> list[dict]:
+        return [w for w in self.workers if w.get("unit") == unit and w["role"] == role and w["state"] == "done"]
 
     def last(self, unit: str | None, roles: tuple[str, ...]) -> dict | None:
         ended = [w for w in self.workers if w.get("unit") == unit and w["role"] in roles and w["state"] != "running"]
@@ -45,7 +60,9 @@ class Board:
         return [w for w in self.workers if w.get("unit") == unit and w["state"] == "running"]
 
     def rounds(self, unit: str) -> int:
-        return sum(1 for w in self.workers if w.get("unit") == unit and w["role"] == "reviewer" and w["state"] == "done")
+        writers = [w["started_at"] for w in self.workers if w.get("unit") == unit and w["role"] == "writer"]
+        since = max(writers, default=-1)
+        return sum(1 for w in self.ended(unit, "reviewer") if w["started_at"] > since)
 
 
 def _draft(t: Task, unit: str) -> bytes | None:
@@ -109,21 +126,49 @@ def draft_stage(board: Board, unit: str) -> tuple[str, str | None]:
     return step(board, unit)
 
 
+def _has_fixes(t: Task, unit: str) -> bool:
+    doc = app_roles.read_doc(t.k / "units" / unit / gate2.FIXES, t.k)
+    return isinstance(doc, dict) and isinstance(doc.get("fixes"), list) and bool(doc["fixes"])
+
+
+def _writer_step(board: Board, unit: str) -> str:
+    record = board.record(unit)
+    fixing = record is not None and record["status"] == gate2.NEEDS_FIX and _has_fixes(board.t, unit)
+    return "fix" if fixing else "writer"
+
+
 def _deps_stage(board: Board, unit: str) -> tuple[str, str | None]:
     deps = [board.states.get(d) for d in board.plan["deps"][unit]]
     if any(s in STOP_STATES for s in deps):
         return "blocked", None
-    return ("handed-off", "writer") if all(s == "reviewed" for s in deps) else ("handed-off", None)
+    ready = all(s in READY_STATES for s in deps)
+    return ("handed-off", _writer_step(board, unit)) if ready else ("handed-off", None)
 
 
 def _written(board: Board, unit: str) -> tuple[str, str | None]:
     return "written", "reviewer"
 
 
+def _stale(board: Board, unit: str, record: dict) -> bool:
+    reviewed = max((w.get("started", "") for w in board.ended(unit, "reviewer")), default="")
+    if reviewed > record["verified"]:
+        return True
+    return gate2.file_rows(gate2.load_unit(board.t, unit)) != record["files"]
+
+
+def _gate2_stage(board: Board, unit: str) -> tuple[str, str | None]:
+    record = board.record(unit)
+    if record is None or _stale(board, unit, record):
+        return "reviewed", "verify"
+    if record["status"] == gate2.NEEDS_FIX:
+        return "needs-fix", _writer_step(board, unit)
+    return VERIFIED_STAGES.get(record["status"], ("reviewed", "verify"))
+
+
 def _review_stage(board: Board, unit: str) -> tuple[str, str | None]:
     review = app_roles.read_doc(board.t.k / "units" / unit / "review.json", board.t.k)
     if isinstance(review, dict) and review.get("verdict") == "pass":
-        return "reviewed", None
+        return _gate2_stage(board, unit)
     return ("failed", None) if board.rounds(unit) >= MAX_REVIEWS else ("review-failed", "reviewer")
 
 
@@ -154,21 +199,41 @@ def _stage_of(board: Board, unit: str):
     return clean_stage if unit in board.handed else draft_stage
 
 
+def _terminal_record(board: Board, unit: str) -> str | None:
+    record = board.record(unit)
+    return record["status"] if record is not None and record["status"] in TERMINAL_RECORDS else None
+
+
 def unit_stage(board: Board, unit: str) -> tuple[str, str | None]:
     if _has_incident(board.t, unit):
         return "incident", None
     running = board.running(unit)
     if running:
         return f"{running[-1]['role']}-running", None
-    return _stage_of(board, unit)(board, unit)
+    terminal = _terminal_record(board, unit)
+    return (terminal, None) if terminal else _stage_of(board, unit)(board, unit)
+
+
+def _handoff_action(t: Task, unit: str, wave: int) -> dict:
+    draft = t.d / "drafts" / unit / "spec.json"
+    return action("handoff", unit, wave, ["handoff", "--task", str(t.c), str(draft)])
+
+
+def _verify_action(t: Task, unit: str, wave: int) -> dict:
+    return action("verify", unit, wave, ["verify", "--task", str(t.c), "--unit", unit], "operator")
+
+
+def _fix_action(t: Task, unit: str, wave: int) -> dict:
+    return action("spawn-writer-fix", unit, wave, ["spawn", "writer", "--task", str(t.c), "--unit", unit, "--fix"])
+
+
+UNIT_ACTIONS = {"handoff": _handoff_action, "verify": _verify_action, "fix": _fix_action}
 
 
 def unit_action(board: Board, unit: str, step: str) -> dict:
-    t, wave = board.t, board.plan["wave"][unit]
-    if step == "handoff":
-        draft = t.d / "drafts" / unit / "spec.json"
-        return action("handoff", unit, wave, ["handoff", "--task", str(t.c), str(draft)])
-    return spawn_action(t, step, unit, wave)
+    wave = board.plan["wave"][unit]
+    build = UNIT_ACTIONS.get(step)
+    return build(board.t, unit, wave) if build else spawn_action(board.t, step, unit, wave)
 
 
 def _row(board: Board, unit: str, state_: str) -> dict:
@@ -205,6 +270,50 @@ def contract_actions(board: Board) -> list[dict]:
     return [_contract_step(board)] if _contract_due(board) and not _contract_busy(board) else []
 
 
+def _mtime(path: Path) -> int | None:
+    try:
+        info = path.lstat()
+    except OSError:
+        return None
+    return info.st_mtime_ns if stat.S_ISREG(info.st_mode) else None
+
+
+def _report_step(board: Board) -> list[dict]:
+    t = board.t
+    stamps = (_mtime(t.c / "units" / u / gate2.RECORD) for u in board.states)
+    newest = max((s for s in stamps if s is not None), default=0)
+    report = _mtime(t.c / REPORT)
+    if report is not None and report >= newest:
+        return []
+    return [action("report", None, None, ["report", "--task", str(t.c)])]
+
+
+def _staged_step(t: Task, path: Path) -> list[dict]:
+    doc = app_roles.read_doc(path, t.k)
+    if not isinstance(doc, dict) or doc.get("status") != export.STAGED or not isinstance(doc.get("destination"), str):
+        return []
+    argv = ["export", "--task", str(t.c), "--dest", doc["destination"]]
+    return [action("export", None, None, argv, "operator")]
+
+
+def _export_step(board: Board) -> list[dict]:
+    if not any(s == "passed" for u, s in board.states.items() if u != app_roles.SCAFFOLD):
+        return []
+    t = board.t
+    path = t.k / export.STAGE / export.MANIFEST
+    stamp = _mtime(path)
+    if stamp is None or stamp < (_mtime(t.c / REPORT) or 0):
+        return [action("export", None, None, ["export", "--task", str(t.c)])]
+    return _staged_step(t, path)
+
+
+def end_actions(board: Board) -> list[dict]:
+    states = list(board.states.values())
+    if not states or any(s not in FINAL_STATES for s in states):
+        return []
+    return _report_step(board) or _export_step(board)
+
+
 def _consumed_plans(t: Task) -> set[str]:
     runs = t.c / "runs"
     docs = (app_roles.read_doc(p, runs) for p in sorted(runs.glob("r-*/run.json")))
@@ -239,9 +348,24 @@ def gate_state(t: Task) -> tuple[str, dict | None]:
         return GATE_STATES.get(t.manifest.get("gate1"), "not-approved"), None
 
 
+def _audit_digest(t: Task) -> str | None:
+    path = t.c / app_audit.LOG
+    if not path.exists() and not path.is_symlink():
+        return None
+    return app_triage.sha256_file(path) if _mtime(path) is not None else "unreadable"
+
+
+def _packet_audit(t: Task) -> str | None:
+    packet = app_roles.read_doc(t.c / app_triage.PACKET, t.c)
+    audit = packet.get("audit") if isinstance(packet, dict) else None
+    return audit.get("sha256") if isinstance(audit, dict) else None
+
+
 def gate_actions(t: Task, gate: str) -> list[dict]:
     if gate != "awaiting":
         return []
+    if _audit_digest(t) != _packet_audit(t):
+        return [action("triage", None, None, ["triage", "--task", str(t.c)])]
     return [action("gate1", None, None, ["gate1", "--task", str(t.c), "--decision", "<decision.json>"], "operator")]
 
 
@@ -269,13 +393,15 @@ def _unit_report(t: Task, decision: dict | None, workers: list[dict]) -> tuple[d
     contract = app_roles.contract_state(t, plan["units"])
     board = Board(t, plan, workers, app_roles.handed_off(t), contract, _rejected(t))
     rows, steps = walk(board)
-    return {"contract": contract, "waves": plan["waves"], "units": rows}, contract_actions(board) + steps
+    units = {"contract": contract, "waves": plan["waves"], "units": rows}
+    return units, contract_actions(board) + steps + end_actions(board)
 
 
 def _assemble(t: Task, gate: str, workers: list[dict], units: dict, steps: list[dict]) -> dict:
     stop = halted(t)
+    ordered = sorted(steps, key=lambda s: s["actor"] != "operator")
     return {"task": str(t.c), "gate1": gate, "halted": stop, **units,
-            "active": [_active(w) for w in workers if w["state"] == "running"], "next": [] if stop else steps}
+            "active": [_active(w) for w in workers if w["state"] == "running"], "next": [] if stop else ordered}
 
 
 def report(t: Task) -> dict:

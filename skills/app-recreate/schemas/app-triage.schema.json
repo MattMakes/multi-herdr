@@ -3,7 +3,8 @@
   "title": "app-recreate GATE 1 packet (C/gate1-packet.json); $defs/scan is C/sweep/app-triage.json",
   "type": "object",
   "required": ["schema_version", "task_id", "created", "status", "reasons", "target", "primary_language",
-               "capability_list", "capabilities", "licence", "dependencies", "assets", "security", "cycles"],
+               "capability_list", "capabilities", "licence", "dependencies", "assets", "security", "audit",
+               "cycles"],
   "additionalProperties": false,
   "properties": {
     "schema_version": {"const": 1},
@@ -101,9 +102,39 @@
         "graph": {"type": "boolean"},
         "items": {"type": "array"}
       }
+    },
+    "audit": {
+      "description": "The auditor's lines of sweep/audit.jsonl, each with the role of its file. A raise takes the file, line and role of its target.",
+      "type": "object",
+      "required": ["log", "present", "sha256", "entries"],
+      "additionalProperties": false,
+      "properties": {
+        "log": {"const": "sweep/audit.jsonl"},
+        "present": {"type": "boolean"},
+        "sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+        "entries": {"type": "array", "items": {"$ref": "#/$defs/audit_entry"}}
+      }
     }
   },
   "$defs": {
+    "audit_entry": {
+      "type": "object",
+      "required": ["entry", "kind", "severity", "malicious", "file", "role", "line"],
+      "additionalProperties": false,
+      "properties": {
+        "entry": {"type": "integer", "minimum": 1},
+        "kind": {"enum": ["finding", "raise"]},
+        "rule": {"type": "string", "pattern": "^AUD-[0-9]{2}$"},
+        "target": {"$ref": "#/$defs/finding_id"},
+        "severity": {"enum": ["critical", "high", "medium", "low", "info"]},
+        "malicious": {"type": "boolean"},
+        "note": {"type": "string"},
+        "reason": {"type": "string"},
+        "file": {"type": ["string", "null"]},
+        "role": {"enum": [null, "source", "config", "manifest", "unknown", "asset", "generated", "vendor", "test"]},
+        "line": {"type": ["integer", "null"], "minimum": 0}
+      }
+    },
     "finding_id": {"type": "string", "pattern": "^app-[0-9]{4,}$"},
     "evidence": {
       "type": "object",

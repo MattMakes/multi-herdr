@@ -87,7 +87,7 @@ so do not use plain mode for a run with role workers.
 | `redact` | remove secrets from an artifact on `C` | 0, 2 |
 | `browser` | `probe`, `session-check`, `stop` | 0, 1 browser failure, 2 |
 | `web` | `capture`, `scenario`, `har`, `bundle`, `sourcemap` | 0, 1 failure, 2 |
-| `standin` | `build`, `serve`, `replay` a stand-in backend | 0, 1 leak or failed scenario, 2 |
+| `standin` | `build`, `serve`, `replay`, `test` a stand-in backend | 0, 1 leak or failed scenario, 2; `test` gives the exit code of its command |
 
 Flags and artifacts are in [process](references/process.md).
 
@@ -100,25 +100,31 @@ Flags and artifacts are in [process](references/process.md).
 2. `recreate capabilities --task C`, then `recreate graph --task C`. To
    correct the list, use `curate`, then `graph` again.
 3. `recreate triage --task C`. Exit 4 aborts the run: report and stop. You can
-   spawn an `auditor` now for the risks that the sweep cannot see.
+   spawn an `auditor` now for the risks that the sweep cannot see. After the
+   auditor, `next` lists `triage` again: it puts each auditor line in the
+   GATE 1 packet with its file role. A malformed `C/sweep/audit.jsonl` stops
+   `triage` with exit 2 and names the line.
 4. **GATE 1: stop.** Show the operator the capability list, the licence
    report of every package, the asset slots, the security findings (and the
    `acknowledge` list), the dependency cycles, the primary language and the
-   coverage unknowns. Ask for the decision: proceed or stop, `build`, `later`
+   coverage unknowns and the auditor entries (`audit.entries`). Ask for the decision: proceed or stop, `build`, `later`
    or `never` per capability, the target language, the destination folder and
    the dependency policy. Never choose for the operator. Write the answers to
    a file and run `recreate gate1 --task C --decision FILE`. Exit 4 means the
    operator stopped.
-5. Run the role loop (below) until each unit is `reviewed`, `failed` or
-   `blocked`. For each unit it goes: analyst, sanitizer, `handoff`; then 1
-   writer for the shared contract and `contract`; then writer and reviewer.
-6. **GATE 2:** `recreate verify --task C`. A `needs-fix` unit gets
+5. Run the role loop (below) until `next` is empty. For each unit it goes:
+   analyst, sanitizer, `handoff`; then 1 writer for the shared contract and
+   `contract`; then writer and reviewer.
+6. **GATE 2:** after a reviewer passes, `next` lists
+   `verify --task C --unit U` for the operator. A `needs-fix` unit gets
    `spawn writer --unit U --fix`, then a fresh reviewer, then `verify` again,
    at most 3 times. A unit that still fails is `failed`. Its dependents are
    `blocked`. The other units continue.
-7. `recreate report --task C`.
-8. `recreate export --task C`. On exit 3, send the operator the `command` of
-   the output. See [export and compare](references/export-and-compare.md).
+7. When each unit is `passed`, `failed` or `blocked`, `next` lists
+   `recreate report --task C`.
+8. Then `next` lists `recreate export --task C`. On exit 3, `next` lists the
+   `export --dest` command for the operator. See
+   [export and compare](references/export-and-compare.md).
 
 ## The role loop
 
@@ -144,7 +150,9 @@ then lists the `observe-run` command for the operator. Send it in the full
 `python3 -I .../recreate.py` form, then end your turn.
 
 For a web app, see [web observation](references/web-observation.md). Build the
-stand-in backend before GATE 2 when a unit has an `http` test seam.
+stand-in backend before the writers start when a unit has an `http` test
+seam. The brief of a writer or a reviewer of that unit names
+`K/standin/bundle.json` and the `recreate standin test` command.
 
 ## Acquire caps and file roles
 

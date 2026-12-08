@@ -287,6 +287,10 @@ class ParallelRolesTest(RecreateTestCase):
         flags = ["--unit", unit] if unit else []
         return self.action(f"spawn-{role}", unit, "spawn", role, "--task", str(self.c), *flags)
 
+    def verify_step(self, unit: str) -> dict:
+        return {"actor": "operator", "step": "verify", "unit": unit, "wave": WAVE.get(unit, 0),
+                "argv": ["recreate", "verify", "--task", str(self.c), "--unit", unit]}
+
 
 class ConcurrencyTest(ParallelRolesTest):
     def test_two_analysts_on_distinct_units_spawn_at_once(self) -> None:
@@ -497,15 +501,18 @@ class StatusTest(ParallelRolesTest):
         self.write_scaffold()
         self.assertEqual(self.next_actions(), [self.scaffold_action("reviewer")])
         self.review_scaffold("pass")
-        self.assertEqual(self.next_actions(), [self.spawn_action("writer", CART), self.spawn_action("writer", STOCK)])
+        verify = self.verify_step(SCAFFOLD)
+        self.assertEqual(self.next_actions(),
+                         [verify, self.spawn_action("writer", CART), self.spawn_action("writer", STOCK)])
         self.write_unit(CART)
         self.write_unit(STOCK)
         self.assertEqual(self.next_actions(),
-                         [self.spawn_action("reviewer", CART), self.spawn_action("reviewer", STOCK)])
+                         [verify, self.spawn_action("reviewer", CART), self.spawn_action("reviewer", STOCK)])
         self.review_unit(STOCK, "pass")
-        self.assertEqual(self.next_actions(), [self.spawn_action("reviewer", CART)])
+        self.assertEqual(self.next_actions(), [verify, self.verify_step(STOCK), self.spawn_action("reviewer", CART)])
         self.review_unit(CART, "pass")
-        self.assertEqual(self.next_actions(), [self.spawn_action("writer", RECEIPT)])
+        self.assertEqual(self.next_actions(), [verify, self.verify_step(CART), self.verify_step(STOCK),
+                                               self.spawn_action("writer", RECEIPT)])
         self.assertEqual(self.unit_states(), {SCAFFOLD: "reviewed", CART: "reviewed", STOCK: "reviewed",
                                               RECEIPT: "handed-off"})
 
@@ -529,7 +536,7 @@ class StatusTest(ParallelRolesTest):
             self.review_unit(CART, "fail")
         self.assertEqual(self.unit_states(), {SCAFFOLD: "reviewed", CART: "failed", STOCK: "reviewed",
                                               RECEIPT: "blocked"})
-        self.assertEqual(self.next_actions(), [])
+        self.assertEqual(self.next_actions(), [self.verify_step(SCAFFOLD), self.verify_step(STOCK)])
 
     def test_rejected_draft_goes_back_to_an_analyst(self) -> None:
         analyst = self.spawn("analyst", "--unit", CART)

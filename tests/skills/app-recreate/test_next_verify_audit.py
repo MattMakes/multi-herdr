@@ -1,0 +1,401 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import sys
+from pathlib import Path
+
+from test_parallel_roles import CART, RECEIPT, SCAFFOLD, STOCK, WAVE, ParallelRolesTest, write
+from test_standin import StandinTestCase
+from test_triage_gate1 import ENV_COPY_APP, NORMAL_APP, TriageGate1Case
+
+T0, T1, T2, T3 = ("2026-12-07T10:00:00+00:00", "2026-12-07T11:00:00+00:00", "2026-12-07T12:00:00+00:00",
+                  "2026-12-07T13:00:00+00:00")
+FETCH = (
+    "import json, os, sys, urllib.request\n"
+    "url = os.environ['RECREATE_STANDIN_URL'] + '/api/todos'\n"
+    "rows = json.loads(urllib.request.urlopen(url, timeout=10).read())\n"
+    "sys.exit(0 if [r['title'] for r in rows] == ['Buy milk', 'Walk dog'] else 7)\n"
+)
+HTTP_SEAM = {"seam_id": "todo-api", "kind": "http", "description": "The unit reads its rows over HTTP."}
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+class Gate2NextCase(ParallelRolesTest):
+    def setUp(self) -> None:
+        super().setUp()
+        self.clock(T0)
+
+    def clock(self, when: str) -> None:
+        os.environ["SKILL_INTAKE_NOW"] = when
+
+    def record(self, unit: str, status: str, verified: str, fix_iterations: int = 0) -> Path:
+        doc = {"unit_id": unit, "status": status, "files": self.file_rows(unit), "task_id": self.task.id,
+               "verified": verified, "fix_iterations": fix_iterations, "max_fix_iterations": 3,
+               "blocked_by": [], "reasons": [], "checks": []}
+        self.assertEqual(self.schema_errors(doc, "unit-verify"), [])
+        return write(self.c / "units" / unit / "verify.json", doc)
+
+    def file_rows(self, unit: str) -> list[dict]:
+        roots = [(self.k / "out", "out/")]
+        if unit != SCAFFOLD:
+            roots.append((self.k / "units" / unit / "out", f"units/{unit}/out/"))
+        rows = [{"path": prefix + p.relative_to(root).as_posix(), "sha256": sha256(p)}
+                for root, prefix in roots for p in sorted(root.rglob("*")) if p.is_file()]
+        return sorted(rows, key=lambda r: r["path"])
+
+    def fixes(self, unit: str) -> Path:
+        entry = {"file": f"units/{unit}/out/src/main.py", "lines": [1, 2], "check_kind": "line-run",
+                 "rule_id": "CT-LINE-RUN"}
+        return write(self.k / "units" / unit / "fixes.json", {"unit": unit, "fixes": [entry]})
+
+    def fix_action(self, unit: str) -> dict:
+        return {"actor": "controller", "step": "spawn-writer-fix", "unit": unit, "wave": WAVE[unit],
+                "argv": ["recreate", "spawn", "writer", "--task", str(self.c), "--unit", unit, "--fix"]}
+
+    def rewrite(self, unit: str) -> Path:
+        path = self.out(unit)
+        path.write_text(f"def run():\n    value = '{unit}'\n    return value\n", encoding="utf-8")
+        return path
+
+    def fix_unit(self, unit: str) -> None:
+        start = self.spawn("writer", "--unit", unit, "--fix")
+        self.settle_ok(start, [self.rewrite(unit), self.report(unit, "writer")])
+
+    def scaffold_passed(self) -> None:
+        self.ready_for_writers()
+        self.write_scaffold()
+        self.review_scaffold("pass")
+        self.clock(T1)
+        self.record(SCAFFOLD, "passed", T1)
+        self.clock(T2)
+
+    def all_reviewed(self) -> None:
+        self.scaffold_passed()
+        for unit in (CART, STOCK):
+            self.write_unit(unit)
+            self.review_unit(unit, "pass")
+        self.write_unit(RECEIPT)
+        self.review_unit(RECEIPT, "pass")
+
+
+class VerifyStepTest(Gate2NextCase):
+    def test_a_reviewed_unit_gets_an_operator_verify_step_first(self) -> None:
+        self.ready_for_writers()
+        self.write_scaffold()
+        self.review_scaffold("pass")
+        self.assertEqual(self.next_actions(), [self.verify_step(SCAFFOLD), self.spawn_action("writer", CART),
+                                               self.spawn_action("writer", STOCK)])
+        self.assertEqual(self.unit_states()[SCAFFOLD], "reviewed")
+
+    def test_status_and_next_list_the_same_steps(self) -> None:
+        self.scaffold_passed()
+        self.write_unit(CART)
+        self.review_unit(CART, "pass")
+        self.assertEqual(self.status()["next"], self.next_actions())
+
+    def test_a_passed_unit_has_no_step_and_its_dependents_continue(self) -> None:
+        self.scaffold_passed()
+        self.write_unit(CART)
+        self.review_unit(CART, "pass")
+        self.clock(T3)
+        self.record(CART, "passed", T3)
+        self.assertEqual(self.unit_states()[CART], "passed")
+        self.assertEqual(self.next_actions(), [self.spawn_action("writer", STOCK), self.spawn_action("writer", RECEIPT)])
+
+    def test_an_unverified_unit_goes_back_to_the_operator(self) -> None:
+        self.scaffold_passed()
+        self.write_unit(CART)
+        self.review_unit(CART, "pass")
+        self.clock(T3)
+        self.record(CART, "unverified", T3)
+        self.assertEqual(self.unit_states()[CART], "unverified")
+        self.assertIn(self.verify_step(CART), self.next_actions())
+
+    def test_a_scaffold_change_makes_every_record_stale(self) -> None:
+        self.scaffold_passed()
+        (self.k / "out" / "src" / "app.py").write_text("def main():\n    return 1\n", encoding="utf-8")
+        self.assertEqual(self.next_actions()[0], self.verify_step(SCAFFOLD))
+
+
+class FixLoopTest(Gate2NextCase):
+    def needs_fix(self) -> None:
+        self.scaffold_passed()
+        self.write_unit(CART)
+        self.review_unit(CART, "pass")
+        self.clock(T3)
+        self.record(CART, "needs-fix", T3, fix_iterations=1)
+        self.fixes(CART)
+
+    def test_needs_fix_lists_the_fix_writer_then_a_reviewer_then_verify(self) -> None:
+        self.needs_fix()
+        self.assertEqual(self.unit_states()[CART], "needs-fix")
+        self.assertIn(self.fix_action(CART), self.next_actions())
+        self.clock("2026-12-07T14:00:00+00:00")
+        self.fix_unit(CART)
+        self.assertIn(self.spawn_action("reviewer", CART), self.next_actions())
+        self.review_unit(CART, "pass")
+        self.assertIn(self.verify_step(CART), self.next_actions())
+        self.assertEqual(self.unit_states()[CART], "reviewed")
+
+    def test_a_failed_review_after_a_fix_gets_its_own_rounds(self) -> None:
+        self.scaffold_passed()
+        self.write_unit(CART)
+        self.review_unit(CART, "fail")
+        self.review_unit(CART, "pass")
+        self.clock(T3)
+        self.record(CART, "needs-fix", T3, fix_iterations=1)
+        self.fixes(CART)
+        self.clock("2026-12-07T14:00:00+00:00")
+        self.fix_unit(CART)
+        self.review_unit(CART, "fail")
+        self.review_unit(CART, "fail")
+        self.assertEqual(self.unit_states()[CART], "review-failed")
+        self.assertIn(self.spawn_action("reviewer", CART), self.next_actions())
+
+    def test_a_fix_writer_that_stopped_is_listed_again_with_the_fix_list(self) -> None:
+        self.needs_fix()
+        start = self.spawn("writer", "--unit", CART, "--fix")
+        r = self.settle(start, [], status="error")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(self.fix_action(CART), self.next_actions())
+
+    def test_needs_fix_without_a_fix_list_lists_a_plain_writer(self) -> None:
+        self.needs_fix()
+        (self.k / "units" / CART / "fixes.json").unlink()
+        actions = self.next_actions()
+        self.assertIn(self.spawn_action("writer", CART), actions)
+        self.assertNotIn(self.fix_action(CART), actions)
+
+    def test_a_failed_unit_stops_and_blocks_its_dependents(self) -> None:
+        self.scaffold_passed()
+        self.write_unit(CART)
+        self.review_unit(CART, "pass")
+        self.clock(T3)
+        self.record(CART, "failed", T3, fix_iterations=3)
+        states = self.unit_states()
+        self.assertEqual((states[CART], states[RECEIPT]), ("failed", "blocked"))
+        self.assertEqual([a for a in self.next_actions() if a["unit"] in (CART, RECEIPT)], [])
+
+    def test_a_blocked_record_wins_over_the_unit_stage(self) -> None:
+        self.scaffold_passed()
+        self.record(RECEIPT, "blocked", T2)
+        self.assertEqual(self.unit_states()[RECEIPT], "blocked")
+
+
+class EndStepTest(Gate2NextCase):
+    def all_final(self) -> None:
+        self.all_reviewed()
+        self.clock(T3)
+        for unit in (CART, STOCK):
+            self.record(unit, "passed", T3)
+        self.record(RECEIPT, "failed", T3, fix_iterations=3)
+
+    def report_action(self) -> dict:
+        return {"actor": "controller", "step": "report", "unit": None, "wave": None,
+                "argv": ["recreate", "report", "--task", str(self.c)]}
+
+    def export_action(self, actor: str = "controller", *dest: str) -> dict:
+        return {"actor": actor, "step": "export", "unit": None, "wave": None,
+                "argv": ["recreate", "export", "--task", str(self.c), *dest]}
+
+    def manifest(self, status: str) -> Path:
+        return write(self.k / "export-stage" / "export-manifest.json",
+                     {"status": status, "destination": str(self.tmp / "dest")})
+
+    def test_report_comes_after_the_last_unit_then_export(self) -> None:
+        self.all_final()
+        self.assertEqual(self.next_actions(), [self.report_action()])
+        write(self.c / "report.json", {"final": True})
+        self.assertEqual(self.next_actions(), [self.export_action()])
+        self.manifest("exported")
+        self.assertEqual(self.next_actions(), [])
+
+    def test_a_staged_export_is_an_operator_step(self) -> None:
+        self.all_final()
+        write(self.c / "report.json", {"final": True})
+        self.manifest("staged-for-operator")
+        self.assertEqual(self.next_actions(),
+                         [self.export_action("operator", "--dest", str(self.tmp / "dest"))])
+
+    def test_a_new_verify_record_makes_the_report_due_again(self) -> None:
+        self.all_final()
+        write(self.c / "report.json", {"final": True})
+        self.manifest("exported")
+        record = self.record(STOCK, "passed", T3)
+        later = (self.c / "report.json").stat().st_mtime_ns + 1_000_000
+        os.utime(record, ns=(later, later))
+        self.assertEqual(self.next_actions(), [self.report_action()])
+
+    def test_no_report_while_a_unit_is_not_final(self) -> None:
+        self.all_reviewed()
+        self.clock(T3)
+        self.record(CART, "passed", T3)
+        self.assertNotIn(self.report_action(), self.next_actions())
+
+    def test_no_export_when_no_unit_passed(self) -> None:
+        self.all_reviewed()
+        self.clock(T3)
+        for unit in (CART, STOCK, RECEIPT):
+            self.record(unit, "failed", T3, fix_iterations=3)
+        write(self.c / "report.json", {"final": True})
+        self.assertEqual(self.next_actions(), [])
+
+
+class HttpBriefTest(Gate2NextCase):
+    def write_draft(self, unit: str, review: str) -> Path:
+        path = super().write_draft(unit, review)
+        if unit == CART:
+            spec = json.loads(path.read_text(encoding="utf-8"))
+            spec["test_seams"] = [HTTP_SEAM]
+            write(path, spec)
+        return path
+
+    def brief(self, role: str, unit: str) -> str:
+        return Path(self.spawn(role, "--unit", unit)["brief"]).read_text(encoding="utf-8")
+
+    def test_a_clean_role_of_an_http_unit_gets_the_standin_command(self) -> None:
+        self.ready_for_writers()
+        bundle = str(self.k / "standin" / "bundle.json")
+        text = self.brief("writer", CART)
+        self.assertIn(f"- {bundle}", text.split("## Read only these paths")[1].split("##")[0])
+        self.assertIn(f"recreate standin test --bundle {bundle} -- ", text)
+        self.assertNotIn(str(self.c), text)
+        self.assertNotIn(str(self.d), text)
+
+    def test_a_unit_without_an_http_seam_gets_no_standin_section(self) -> None:
+        self.ready_for_writers()
+        self.assertNotIn("standin", self.brief("writer", STOCK))
+
+
+class StandinTestCommandTest(StandinTestCase):
+    def standin_test(self, *argv: str):
+        return self.run_recreate("standin", "test", "--bundle", str(self.bundle_path), "--", *argv)
+
+    def test_the_command_serves_the_bundle_for_1_test_command(self) -> None:
+        self.built()
+        r = self.standin_test(sys.executable, "-I", "-c", FETCH)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout)["exit_code"], 0)
+
+    def test_the_exit_code_of_the_test_command_comes_back(self) -> None:
+        self.built()
+        r = self.standin_test(sys.executable, "-I", "-c", "import sys; sys.exit(3)")
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertEqual(json.loads(r.stdout)["exit_code"], 3)
+
+    def test_a_bad_bundle_runs_nothing(self) -> None:
+        marker = self.tmp / "ran"
+        write(self.bundle_path, {"format": "standin-bundle/1"})
+        r = self.standin_test(sys.executable, "-I", "-c", f"open({str(marker)!r}, 'w').close()")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("standin-bundle", r.stderr)
+        self.assertFalse(marker.exists())
+
+    def test_a_missing_test_command_is_refused(self) -> None:
+        self.built()
+        r = self.run_recreate("standin", "test", "--bundle", str(self.bundle_path))
+        self.assertEqual(r.returncode, 2)
+
+    def test_a_test_command_that_does_not_exist_is_refused(self) -> None:
+        self.built()
+        r = self.standin_test(str(self.tmp / "no-such-program"))
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("no-such-program", r.stderr)
+
+
+class AuditLogTest(TriageGate1Case):
+    def audit(self, c: Path, *rows) -> Path:
+        path = c / "sweep" / "audit.jsonl"
+        lines = [r if isinstance(r, str) else json.dumps(r) for r in rows]
+        path.write_text("".join(f"{ln}\n" for ln in lines), encoding="utf-8")
+        return path
+
+    def finding(self, **over) -> dict:
+        row = {"kind": "finding", "rule": "AUD-01", "severity": "medium", "note": "The client sends a token.",
+               "malicious": False, "file": "app/client.py", "line": 8}
+        row.update(over)
+        return row
+
+    def next_steps(self, c: Path) -> list[dict]:
+        r = self.run_recreate("next", "--task", str(c))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)["next"]
+
+    def ready_with_finding(self) -> tuple[Path, dict, dict]:
+        c, packet = self.ready({**NORMAL_APP, **ENV_COPY_APP})
+        target = packet["security"]["findings"][0]
+        self.assertEqual((target["severity"], packet["status"]), ("high", "awaiting-operator"))
+        return c, packet, target
+
+    def test_each_audit_entry_shows_in_the_packet_with_its_file_role(self) -> None:
+        c, _, target = self.ready_with_finding()
+        path = self.audit(c, self.finding(),
+                          {"kind": "raise", "target": target["id"], "severity": "critical", "reason": "It is worse."})
+        self.triage(c, 0)
+        audit = self.packet(c)["audit"]
+        self.assertEqual((audit["log"], audit["present"], audit["sha256"]), ("sweep/audit.jsonl", True, sha256(path)))
+        first, second = audit["entries"]
+        self.assertEqual((first["entry"], first["kind"], first["rule"], first["role"], first["file"]),
+                         (1, "finding", "AUD-01", "source", "app/client.py"))
+        self.assertEqual((second["entry"], second["kind"], second["target"], second["severity"], second["role"]),
+                         (2, "raise", target["id"], "critical", target["role"]))
+
+    def test_no_audit_log_is_recorded_as_missing(self) -> None:
+        c, packet = self.ready()
+        self.assertEqual(packet["audit"], {"log": "sweep/audit.jsonl", "present": False, "sha256": None,
+                                           "entries": []})
+
+    def test_a_malicious_audit_finding_aborts(self) -> None:
+        c, _ = self.ready()
+        self.audit(c, self.finding(malicious=True, severity="critical"))
+        out = self.triage(c, 4)
+        self.assertEqual(out["status"], "abort")
+        self.assertTrue(any("auditor" in r for r in out["reasons"]), out["reasons"])
+
+    def test_a_malformed_log_stops_triage_with_its_line(self) -> None:
+        c, _, target = self.ready_with_finding()
+        before = sha256(c / "gate1-packet.json")
+        bad = [
+            "not json",
+            "[1]",
+            json.dumps(self.finding(extra=1)),
+            json.dumps(self.finding(severity="urgent")),
+            json.dumps(self.finding(note="x" * 401)),
+            json.dumps({"kind": "close", "target": target["id"]}),
+            json.dumps({"kind": "raise", "target": "app-9999", "severity": "high", "reason": "r"}),
+            json.dumps({"kind": "raise", "target": target["id"], "severity": "info", "reason": "lower it"}),
+        ]
+        for row in bad:
+            with self.subTest(row=row[:40]):
+                self.audit(c, self.finding(), row)
+                r = self.run_recreate("triage", "--task", str(c))
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("sweep/audit.jsonl line 2", r.stderr)
+                self.assertEqual(sha256(c / "gate1-packet.json"), before)
+
+    def test_a_symlinked_log_is_refused(self) -> None:
+        c, _ = self.ready()
+        other = self.tmp / "other.jsonl"
+        other.write_text(json.dumps(self.finding()) + "\n", encoding="utf-8")
+        (c / "sweep" / "audit.jsonl").symlink_to(other)
+        r = self.run_recreate("triage", "--task", str(c))
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("sweep/audit.jsonl", r.stderr)
+
+    def test_next_lists_triage_again_after_the_auditor_writes(self) -> None:
+        c, _ = self.ready()
+        gate = {"actor": "operator", "step": "gate1", "unit": None, "wave": None,
+                "argv": ["recreate", "gate1", "--task", str(c), "--decision", "<decision.json>"]}
+        again = {"actor": "controller", "step": "triage", "unit": None, "wave": None,
+                 "argv": ["recreate", "triage", "--task", str(c)]}
+        self.assertEqual(self.next_steps(c), [gate])
+        self.audit(c, self.finding())
+        self.assertEqual(self.next_steps(c), [again])
+        self.triage(c, 0)
+        self.assertEqual(self.next_steps(c), [gate])
+

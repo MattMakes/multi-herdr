@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import argparse
 import hashlib
 import http.client
 import json
+import os
 import re
 import signal
+import subprocess
 import sys
 import threading
 import traceback
@@ -28,6 +31,9 @@ CLIENT_TIMEOUT = 10
 HANDLER_TIMEOUT = 30
 JSON_MIME = "application/json"
 UNPARSED = object()
+STANDIN_ENV = "RECREATE_STANDIN_URL"
+TEST_TIMEOUT = 300.0
+TEST_TIMEOUT_EXIT = 124
 
 
 @dataclass
@@ -421,6 +427,37 @@ def _replay(args) -> int:
     return _print_replay(replay_all(bundle, _chosen(bundle, args.scenario)))
 
 
+def _test_argv(args) -> list[str]:
+    argv = args.argv[1:] if args.argv[:1] == ["--"] else args.argv
+    if not argv:
+        raise TaskError("give the test command after --")
+    return argv
+
+
+def _run_test(argv: list[str], url: str, timeout: float) -> int:
+    try:
+        return subprocess.run(argv, env={**os.environ, STANDIN_ENV: url}, timeout=timeout).returncode
+    except FileNotFoundError as e:
+        raise TaskError(f"the test command {argv[0]} does not exist") from e
+    except subprocess.TimeoutExpired:
+        return TEST_TIMEOUT_EXIT
+
+
+def _test(args) -> int:
+    argv = _test_argv(args)
+    server = make_server(load_bundle(args.bundle), True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = _address(server)["url"]
+    try:
+        code = _run_test(argv, url, args.timeout)
+    finally:
+        server.shutdown()
+        server.server_close()
+    print(json.dumps({"url": url, "argv": argv, "exit_code": code}))
+    print(f"stand-in test: the test command ends with exit code {code}", file=sys.stderr)
+    return code
+
+
 def _interrupt(signum, frame) -> None:
     raise KeyboardInterrupt
 
@@ -469,7 +506,7 @@ def _build(args) -> int:
     return code
 
 
-ACTIONS = {"build": _build, "serve": _serve, "replay": _replay}
+ACTIONS = {"build": _build, "serve": _serve, "replay": _replay, "test": _test}
 
 
 def _build_arguments(p) -> None:
@@ -489,10 +526,17 @@ def _replay_arguments(p) -> None:
     p.add_argument("--scenario", action="append", help="a scenario id to replay; repeat it; default all")
 
 
+def _test_arguments(p) -> None:
+    _bundle_argument(p)
+    p.add_argument("--timeout", type=float, default=TEST_TIMEOUT, help="seconds for the test command")
+    p.add_argument("argv", nargs=argparse.REMAINDER, help="-- then the test command; it gets RECREATE_STANDIN_URL")
+
+
 SUBCOMMANDS = (
     ("build", "infer a stand-in bundle from redacted captures and copy it to K/standin/", _build_arguments),
     ("serve", "serve a stand-in bundle on 127.0.0.1 at a free port until stopped", _bundle_argument),
     ("replay", "replay the recorded scenarios of a bundle against a loopback stand-in", _replay_arguments),
+    ("test", "serve a stand-in bundle on 127.0.0.1 for 1 test command, then stop", _test_arguments),
 )
 
 

@@ -157,7 +157,8 @@ class ScaffoldNextTest(ScaffoldRolesTest):
                                               RECEIPT: "handed-off"})
         self.write_scaffold()
         self.review_scaffold("pass")
-        self.assertEqual(self.next_actions(), [self.spawn_action("writer", CART), self.spawn_action("writer", STOCK)])
+        self.assertEqual(self.next_actions(), [self.verify_step(SCAFFOLD), self.spawn_action("writer", CART),
+                                               self.spawn_action("writer", STOCK)])
 
     def test_capability_units_are_blocked_when_the_scaffold_failed(self) -> None:
         self.ready_for_writers()
@@ -166,7 +167,7 @@ class ScaffoldNextTest(ScaffoldRolesTest):
             self.review_scaffold("fail")
         self.assertEqual(self.unit_states(), {SCAFFOLD: "failed", CART: "blocked", STOCK: "blocked",
                                               RECEIPT: "blocked"})
-        self.assertEqual(self.next_actions(), [])
+        self.assertEqual(self.next_actions(), [self.action("report", None, "report", "--task", str(self.c))])
 
 
 class ScaffoldGate2Test(Gate2Case):

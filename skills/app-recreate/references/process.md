@@ -12,7 +12,7 @@ exits 2.
 3. Cross the wall: analyst, `scan`, sanitizer, `handoff`.
 4. Build: the shared contract (`contract`), then writers and reviewers in
    dependency wave order.
-5. GATE 2, per unit: `verify`, then `report`.
+5. GATE 2, per unit: `verify` and the fix loop, then `report`.
 6. Export and evolve: `export`, `compare`.
 
 ## Acquire and inventory
@@ -66,6 +66,16 @@ graph. Run it before `triage`. Exit 0, 1 or 2.
 waits for the operator. Exit 4 is an abort: a malicious finding, or a
 quarantine that changed after acquire. A task with a GATE 1 decision is not
 triaged again.
+
+When `C/sweep/audit.jsonl` exists, `triage` reads it. Each auditor line goes
+to `audit.entries` of the packet with its file, line and file role. A raise
+takes the file, line and role of the scanner finding that it names. A
+malicious auditor finding is an abort. A malformed line stops `triage` with
+exit 2, names the line and writes no packet: a line that is not JSON, an
+unknown kind or key, a bad value, a raise of an unknown finding or a raise
+that lowers a severity. `audit.sha256` is the digest of the log that the
+packet holds. When the log changes after `triage`, `next` lists `triage`
+again in place of `gate1`.
 
 A finding that the sweep cannot decide, such as a data flow with an unknown
 end, is in the packet's `acknowledge` list. The operator must name it in the
@@ -136,8 +146,25 @@ and wave, the active roles and `next`. `recreate next --task C` prints only
 `next`: each entry has an `actor` (`controller` or `operator`), a `step` and
 an `argv`. `next` is empty when a task incident halted the run. Exit 0 or 2.
 
-`next` does not list `verify`, a fix run, `report` or `export`. Start them
-from this page.
+`next` lists operator entries first, then the other entries in wave order.
+After the reviewer of a unit passes, `next` lists `verify --unit U` for the
+operator. A `verify.json` is current until a reviewer of the unit starts
+after it, or a file of the unit or of `K/out/` changes. By the record:
+
+| Unit state | Next step |
+| --- | --- |
+| `reviewed` (no current record) | `verify` (operator) |
+| `unverified` | `verify` (operator) |
+| `needs-fix` | `spawn-writer-fix`: `spawn writer --unit U --fix`; a plain writer when `K/units/<U>/fixes.json` is empty |
+| `passed` | none |
+| `failed`, `blocked` | none; the record wins over every other stage |
+
+After a fix writer, `next` lists a fresh reviewer, then `verify` again. A
+review round count starts again after each writer. `verify` sets the limit of
+3 fix iterations. When each unit is `passed`, `failed` or `blocked`, `next`
+lists `report`. It lists `report` again when a `verify.json` is newer than
+`C/report.json`. Then, when a unit passed, it lists `export`. When the export
+is staged, it lists `export --dest D` for the operator.
 
 ## Cross the wall and build
 
@@ -198,7 +225,8 @@ macOS does not nest sandboxes. In a sandboxed pane, `verify` gives
 ### The fix loop
 
 For a `needs-fix` unit: `spawn writer --unit U --fix`, `role-result`,
-`spawn reviewer --unit U`, `role-result`, then `verify` again.
+`spawn reviewer --unit U`, `role-result`, then `verify` again. `next` lists
+each of these steps.
 
 ### report
 

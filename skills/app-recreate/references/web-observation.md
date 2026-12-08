@@ -82,6 +82,14 @@ network.
   until stopped. It prints the URL.
 - `recreate standin replay --bundle FILE [--scenario ID]...` replays the
   recorded scenarios. Exit 0, 1 when a scenario fails, 2.
+- `recreate standin test --bundle FILE [--timeout S] -- COMMAND...` serves on
+  `127.0.0.1` at a free port, runs 1 test command with
+  `RECREATE_STANDIN_URL` set, then stops the server. It reads only the bundle,
+  so a writer or a reviewer runs it with `K/standin/bundle.json`. It exits
+  with the exit code of the test command, 124 after `--timeout` (default 300
+  seconds), and 2 for a bad bundle or a command that does not exist. A role
+  pane runs it under its Claude Code sandbox, and that sandbox can refuse the
+  bind on `127.0.0.1`.
 
 Each endpoint is `stateful`, `static-replay` or `unmodeled`. An unmodeled
 endpoint answers 501. `POST /__standin/reset?scenario=ID` resets the state and

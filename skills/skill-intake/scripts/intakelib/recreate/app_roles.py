@@ -40,6 +40,8 @@ EXCLUSIVE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
 PLACEHOLDER = "unit"
 SCAFFOLD = app_domain.SCAFFOLD
 CLEAN_ROLES = ("writer", "reviewer")
+HTTP_SEAMS = frozenset({"http"})
+STANDIN_BUNDLE = Path("standin") / "bundle.json"
 ROLE_FILES = state.SKILLS_ROOT / state.SKILL / "roles"
 
 
@@ -241,9 +243,16 @@ def _sanitizer_paths(t: Task, c: Claim, deps: list[str]) -> tuple[list[Path], li
     return [t.d / "drafts" / c.unit], [t.d / "drafts" / c.unit]
 
 
+def _http_unit(t: Task, unit: str) -> bool:
+    spec = read_doc(t.k / "handoff" / unit / "spec.json", t.k)
+    seams = spec.get("test_seams") if isinstance(spec, dict) else None
+    return isinstance(seams, list) and any(isinstance(s, dict) and s.get("kind") in HTTP_SEAMS for s in seams)
+
+
 def _clean_reads(t: Task, c: Claim, deps: list[str]) -> list[Path]:
     upstream = [t.k / "units" / d / "out" for d in deps if d != SCAFFOLD]
-    return [t.k / "handoff" / c.unit, t.k / "context.json", t.k / "contract.json", t.k / "out", *upstream]
+    standin = [t.k / STANDIN_BUNDLE] if _http_unit(t, c.unit) else []
+    return [t.k / "handoff" / c.unit, t.k / "context.json", t.k / "contract.json", t.k / "out", *upstream, *standin]
 
 
 def _scaffold_reads(t: Task) -> list[Path]:
@@ -333,8 +342,17 @@ def _scaffold_section(t: Task, c: Claim) -> list[str]:
             f'Set "spec_id" in the report to "spec-{SCAFFOLD}".', ""]
 
 
+def _standin_section(t: Task, c: Claim) -> list[str]:
+    if c.unit == SCAFFOLD or not _http_unit(t, c.unit):
+        return []
+    return ["## Stand-in backend", "", "Your unit has an http test seam. Run each test command of the unit like this:",
+            "", f"    recreate standin test --bundle {t.k / STANDIN_BUNDLE} -- <test command>", "",
+            "It serves the bundle on 127.0.0.1 and gives the test command RECREATE_STANDIN_URL.",
+            "It stops the server when the test command ends, and exits with the exit code of the test command.", ""]
+
+
 def _unit_clean_section(t: Task, c: Claim) -> list[str]:
-    return _scaffold_section(t, c) + _report_section(t, c) + _fix_section(t, c)
+    return _scaffold_section(t, c) + _report_section(t, c) + _standin_section(t, c) + _fix_section(t, c)
 
 
 def _clean_section(t: Task, c: Claim) -> list[str]:

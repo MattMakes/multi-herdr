@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 from .. import evidence, opaque, schema, supply, sweep, task
-from . import acquire_app, state
+from . import acquire_app, app_audit, state
 
 AWAITING, ABORT = "awaiting-operator", "abort"
 PACKET = "gate1-packet.json"
@@ -618,9 +618,10 @@ def build_packet(t: task.Task) -> dict:
     caps = _read(t.c, "capabilities.json", "run recreate capabilities first")
     contents = _contents(t.c, inventory, caps)
     security = _sweep(t.c, inventory)
-    reasons = _reasons(security)
+    audit = app_audit.read(t.c, security["findings"])
+    reasons = _reasons(security) + app_audit.reasons(audit)
     return {"schema_version": 1, "task_id": t.id, "created": task.now(), "status": ABORT if reasons else AWAITING,
-            "reasons": reasons, "security": security, **contents}
+            "reasons": reasons, "security": security, "audit": audit, **contents}
 
 
 def run(t: task.Task) -> dict:
