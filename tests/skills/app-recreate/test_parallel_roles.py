@@ -673,7 +673,7 @@ class DomainTest(ParallelRolesTest):
 
     def test_a_parent_segment_in_a_changed_file_is_refused(self) -> None:
         bad = ["out/../units/stock-alerts/out/x.py", f"units/{CART}/out/../report.json", "out/./x.py", "out//x.py",
-               f"units/{CART}/out/src/../../x.py"]
+               f"units/{CART}/out/src/../../x.py", "out/../x.py", f"units/{CART}/out/../x.py"]
         for path in bad:
             self.assertNotEqual(self.schema_errors(self.report_doc(CART, [path]), "unit-report"), [], path)
         self.assertEqual(self.schema_errors(self.report_doc(CART, [f"units/{CART}/out/src/..x.py"]), "unit-report"), [])
