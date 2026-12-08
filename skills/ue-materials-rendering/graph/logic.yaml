@@ -1,0 +1,233 @@
+schema_version: 1
+skill: ue-materials-rendering
+source_digest: "sha256:cf9c043e416617dadaa6e324d6f689bb11dc9f7c96a16080ed1de2e17497cb88"
+kind: reference
+intent: >-
+  Reference for runtime material and rendering C++ in Unreal Engine 5.8:
+  dynamic material instances, material parameter collections, render targets,
+  scene capture, post process settings and blendables, decals, Nanite, Lumen,
+  MegaLights, Substrate, shadows, custom depth, feature level versus shader
+  platform, and global shaders with the render graph. Deep branches in the
+  references cover index-based MID setters, MPC or MID choice, render target
+  format and scene capture cost, FPostProcessSettings field tables and
+  presets, and the PostConfigInit loading phase for global shaders.
+triggers:
+  - phrase: "UMaterialInstanceDynamic or SetScalarParameterValue"
+    when: "the task creates or drives a dynamic material instance from C++"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "post process volume or FPostProcessSettings"
+    when: "the task changes bloom, exposure, DOF, color grading or Lumen settings from C++"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "render target, scene capture, Nanite, Lumen or decal in C++"
+    when: "the task touches a renderer feature or a render target from C++"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "one value driving many materials such as weather"
+    when: "a single parameter must change many materials at once"
+    depth: 1
+    source: {file: SKILL.md, section: Material Parameter Collections}
+  - phrase: "minimap, mirror or security camera"
+    when: "the task renders the world into a texture"
+    depth: 1
+    source: {file: SKILL.md, section: Scene Capture}
+  - phrase: "full-screen effect authored as a material"
+    when: "the task adds an outline or other post-process material as a blendable"
+    depth: 1
+    source: {file: SKILL.md, section: Post-Process Materials}
+  - phrase: "outline or X-ray with custom stencil"
+    when: "the task draws a highlight through custom depth and stencil"
+    depth: 1
+    source: {file: SKILL.md, section: "Shadows, Anti-Aliasing and Custom Depth"}
+  - phrase: "an API wants EShaderPlatform but you have a feature level"
+    when: "a material query takes EShaderPlatform and the code holds ERHIFeatureLevel"
+    depth: 1
+    source: {file: SKILL.md, section: Feature Level and Shader Platform}
+  - phrase: "bUsedWith field or deprecated material API"
+    when: "the code reads or writes a deprecated material member"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - phrase: "dozens of material parameters change per frame"
+    when: "name lookup per frame is too slow and the index API is needed"
+    depth: 2
+    source: {file: references/material-parameter-reference.md, section: Index-based fast path}
+  - phrase: "MPC or MID choice"
+    when: "the task must pick between a parameter collection and a dynamic instance"
+    depth: 2
+    source: {file: references/material-parameter-reference.md, section: MPC or MID}
+  - phrase: "render target format or scene capture cost"
+    when: "the task sizes a render target or cuts the cost of a scene capture"
+    depth: 2
+    source: {file: references/material-parameter-reference.md, section: Scene capture cost control}
+  - phrase: "bOverride_ field for a post process setting"
+    when: "the task needs the exact field and range of a post process setting"
+    depth: 2
+    source: {file: references/post-process-settings.md, section: Bloom}
+  - phrase: "dark, cinematic or tech overlay post process preset"
+    when: "the task wants a ready values set for a look"
+    depth: 2
+    source: {file: references/post-process-settings.md, section: Presets}
+  - phrase: "post process volume priority and blending"
+    when: "several volumes overlap or one volume must be suppressed"
+    depth: 2
+    source: {file: references/post-process-settings.md, section: Volume Priority and Blending}
+  - phrase: "Shader type was loaded too late"
+    when: "a global shader fails at startup with a checkf"
+    depth: 2
+    source: {file: references/global-shaders-rdg.md, section: Global Shaders and the Render Dependency Graph}
+skill_links:
+  - type: composes_with
+    target: ue-niagara-effects
+    reason: "Niagara materials and the material usage flags that particles require belong to ue-niagara-effects."
+  - type: composes_with
+    target: ue-ui-umg-slate
+    reason: "MD_UI materials, widget brushes and UMG rendering into a render target belong to ue-ui-umg-slate."
+  - type: composes_with
+    target: ue-sequencer-cinematics
+    reason: "ue-sequencer-cinematics animates material parameters and post process settings from sequences."
+  - type: composes_with
+    target: ue-testing-debugging
+    reason: "ue-testing-debugging gives the profiling, stat command and GPU capture workflow for rendering cost."
+  - type: composes_with
+    target: ue-module-build-system
+    reason: "The RenderCore, RHI and Projects module entries and the PostConfigInit loading phase need ue-module-build-system."
+  - type: depends_on
+    target: ue-cpp-foundations
+    reason: "UObject lifetime, UPROPERTY and TObjectPtr rules keep a dynamic material instance from collection."
+  - type: composes_with
+    target: ue-actor-component-architecture
+    reason: "Component setup, attachment and lifetime for the components used here belong to ue-actor-component-architecture."
+  - type: composes_with
+    target: ue-data-assets-tables
+    reason: "Data assets and tables drive material and rendering configuration."
+  - type: composes_with
+    target: ue-procedural-generation
+    reason: "PCG and runtime mesh generation assign the materials this skill drives."
+  - type: composes_with
+    target: ue-project-context
+    reason: "The skill reads .agents/ue-project-context.md for module names and renderer settings."
+topics:
+  - id: context-routing
+    title: "Context and routing table"
+    triggers: ["ue-project-context.md", "which section applies", "Build.cs RenderCore RHI"]
+    summary: "Read .agents/ue-project-context.md if present, map the request to a section through the routing table, and add RenderCore and RHI to Build.cs only for EShaderPlatform, RDG or global shaders."
+    source: {file: SKILL.md, section: Context}
+  - id: dynamic-material-instances
+    title: "Dynamic material instances"
+    triggers: ["CreateDynamicMaterialInstance", "SetScalarParameterValue", "TObjectPtr<UMaterialInstanceDynamic>"]
+    summary: "Create a MID once, keep it in a UPROPERTY TObjectPtr, set parameters by name or by index for per-frame loads, and copy or interpolate overrides with the copy functions."
+    source: {file: SKILL.md, section: Dynamic Material Instances}
+  - id: mid-signatures
+    title: "MID signature tables"
+    triggers: ["InitializeScalarParameterAndGetIndex", "SetScalarParameterByIndex", "CopyParameterOverrides"]
+    summary: "Full setter, getter, index, copy and interpolation signatures, the material slot API, usage flags and the parameter type mapping."
+    source: {file: references/material-parameter-reference.md, section: UMaterialInstanceDynamic}
+  - id: material-parameter-collections
+    title: "Material parameter collections"
+    triggers: ["UMaterialParameterCollection", "GetParameterCollectionInstance", "weather or time of day"]
+    summary: "One asset of scalar and vector parameters read by many materials through one uniform buffer per world; get the per-world instance from UWorld."
+    source: {file: SKILL.md, section: Material Parameter Collections}
+  - id: mpc-or-mid
+    title: "MPC or MID decision"
+    triggers: ["MPC or MID", "global versus per-instance parameter"]
+    summary: "Use an MPC for one value shared by many materials and a MID for a per-instance value on one mesh."
+    source: {file: references/material-parameter-reference.md, section: MPC or MID}
+  - id: render-targets
+    title: "Render targets and canvas drawing"
+    triggers: ["UKismetRenderingLibrary", "DrawMaterialToRenderTarget", "UCanvasRenderTarget2D", "ReadRenderTargetPixel"]
+    summary: "Create targets with CreateRenderTarget2D and the smallest ETextureRenderTargetFormat, batch draws through the canvas calls, and never read pixels back each frame."
+    source: {file: SKILL.md, section: Render Targets}
+  - id: render-target-format
+    title: "Render target format selection"
+    triggers: ["RTF_RGBA16f", "HDR render target", "single channel target"]
+    summary: "Pick RTF_RGBA8 for LDR and UI, RTF_RGBA16f for HDR and RTF_R16f for one channel."
+    source: {file: references/material-parameter-reference.md, section: Render target format selection}
+  - id: scene-capture
+    title: "Scene capture"
+    triggers: ["USceneCaptureComponent2D", "bCaptureEveryFrame", "CaptureScene", "ShowOnlyActors"]
+    summary: "Render the world into a render target; turn off bCaptureEveryFrame and call CaptureScene when the view changes; the cost-control section lists the show flags and size limits."
+    source: {file: SKILL.md, section: Scene Capture}
+  - id: scene-capture-cost
+    title: "Scene capture cost control"
+    triggers: ["scene capture cost", "capture resolution", "show flags off"]
+    summary: "Cut capture cost with a smaller target, fewer show flags, capture on demand and a primitive render mode that limits the drawn set."
+    source: {file: references/material-parameter-reference.md, section: Scene capture cost control}
+  - id: post-process
+    title: "Post process volume and settings"
+    triggers: ["APostProcessVolume", "FPostProcessSettings", "bOverride_BloomIntensity"]
+    summary: "Every assignment to FPostProcessSettings needs its bOverride_ flag set or it is a silent no-op; field tables for each effect are in post-process-settings.md."
+    source: {file: SKILL.md, section: Post Process}
+  - id: post-process-field-tables
+    title: "Post process field tables"
+    triggers: ["Bloom", "Exposure", "Depth of Field", "Color Grading", "MegaLights", "Motion Blur"]
+    summary: "Field-by-field tables with ranges for bloom, exposure, DOF, color grading, vignette, AO, GI, MegaLights, SSR, motion blur and lens artefacts."
+    source: {file: references/post-process-settings.md, section: Bloom}
+  - id: post-process-priority
+    title: "Volume priority, blending and presets"
+    triggers: ["volume priority", "BlendWeight", "dark and oppressive preset", "suppress a volume"]
+    summary: "Higher priority volumes win, blend weight and radius fade volumes in, and ready presets give dark, cinematic and tech overlay looks plus a way to suppress a volume."
+    source: {file: references/post-process-settings.md, section: Volume Priority and Blending}
+  - id: post-process-materials
+    title: "Post-process materials and blendables"
+    triggers: ["MD_PostProcess", "AddOrUpdateBlendable", "EBlendableLocation"]
+    summary: "A MD_PostProcess material is a blendable at an EBlendableLocation; add it to a volume with a weight, and a MID works as a blendable for runtime parameters."
+    source: {file: SKILL.md, section: Post-Process Materials}
+  - id: decals
+    title: "Decals"
+    triggers: ["UDecalComponent", "SpawnDecalAtLocation", "DBuffer"]
+    summary: "Spawn decals with UGameplayStatics, adjust them through a decal MID, and set r.DBuffer when DBuffer decals are needed."
+    source: {file: SKILL.md, section: Decals}
+  - id: nanite
+    title: "Nanite compatibility"
+    triggers: ["HasValidNaniteData", "MATUSAGE_Nanite", "FMaterialOverrideNanite", "world position offset"]
+    summary: "Opaque, two-sided, masked and WPO materials work; translucent falls back; use the Nanite override material and per-component WPO controls."
+    source: {file: SKILL.md, section: Nanite}
+  - id: lumen-megalights
+    title: "Lumen and MegaLights"
+    triggers: ["LumenSceneDetail", "sg.GlobalIlluminationQuality", "bEnableMegaLights"]
+    summary: "Drive Lumen from FPostProcessSettings or scalability groups, and enable MegaLights per project or per volume."
+    source: {file: SKILL.md, section: Lumen and MegaLights}
+  - id: substrate
+    title: "Substrate"
+    triggers: ["bEnableSubstrate", "SubstrateGenerateMaterialTopologyTree"]
+    summary: "Enable Substrate in URendererSettings and override the FSubstrateTranslatorDataInterface topology function for custom expressions."
+    source: {file: SKILL.md, section: Substrate}
+  - id: shadows-aa-custom-depth
+    title: "Shadows, anti-aliasing and custom depth"
+    triggers: ["r.Shadow.Virtual.Enable", "AAM_TSR", "SetRenderCustomDepth", "SetCustomDepthStencilValue"]
+    summary: "Virtual Shadow Maps need WPO evaluation on the component, TSR is set through DefaultFeatureAntiAliasing, and custom depth with a 0-255 stencil value feeds outline materials."
+    source: {file: SKILL.md, section: "Shadows, Anti-Aliasing and Custom Depth"}
+  - id: feature-level-shader-platform
+    title: "Feature level and shader platform"
+    triggers: ["GetFeatureLevelShaderPlatform", "IsCompilingOrHadCompileError", "GetUsageByFlag"]
+    summary: "Convert ERHIFeatureLevel to EShaderPlatform with GetFeatureLevelShaderPlatform and read usage flags only through GetUsageByFlag."
+    source: {file: SKILL.md, section: Feature Level and Shader Platform}
+  - id: global-shaders-rdg
+    title: "Global shaders and render graph"
+    triggers: ["FGlobalShader", "FRDGBuilder", "AddShaderSourceDirectoryMapping", "PostConfigInit"]
+    summary: "Declare an FGlobalShader subclass, bind it with IMPLEMENT_GLOBAL_SHADER, add passes to FRDGBuilder, and register the shader path in StartupModule with a PostConfigInit loading phase."
+    source: {file: references/global-shaders-rdg.md, section: Global Shaders and the Render Dependency Graph}
+  - id: deprecated-apis
+    title: "Deprecated APIs"
+    triggers: ["bUsedWithNanite", "CreateMIDForElement", "StaticMesh NaniteSettings", "BL_BeforeTonemapping"]
+    summary: "Table of 5.4 to 5.8 deprecated forms with their replacements, led by GetUsageByFlag and the EShaderPlatform overloads."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["MID every frame", "raw MID pointer", "replicating a MID", "static switch at runtime"]
+    summary: "Create a MID once and store it in a UPROPERTY, set the override bit with each post process value, replicate values and not the MID, and use one constant instance per static permutation."
+    source: {file: SKILL.md, section: Common Mistakes}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names no deep reference branch: the presets, volume priority, index setters and scene capture cost sections sit only in references/."
+    target: references/post-process-settings.md
+  - code: other
+    severity: low
+    detail: "The Related Skills list names ue-procedural-generation and ue-data-assets-tables, but the body gives no step or section that uses them."
+    target: ue-procedural-generation
+  - code: other
+    severity: low
+    detail: "The body names the PostConfigInit loading phase but does not link ue-module-build-system, which owns Build.cs and uproject module settings."
+    target: ue-module-build-system
