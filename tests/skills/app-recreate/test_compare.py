@@ -239,6 +239,15 @@ class CompareTest(RecreateTestCase):
                     self.assertNotIn("Traceback", r.stderr)
                     self.assertEqual(r.stdout, "")
 
+    def test_schema_const_uses_json_equality(self) -> None:
+        from intakelib import schema
+
+        for value, const, ok in ((True, 1, False), (1, True, False), (False, 0, False), (1, 1, True),
+                                 (1.0, 1, True), ([True], [1], False), ({"a": 0}, {"a": False}, False),
+                                 ({"a": [1]}, {"a": [1]}, True), ("1", 1, False), (None, None, True)):
+            with self.subTest(value=value, const=const):
+                self.assertEqual(schema.validate(value, {"const": const}) == [], ok)
+
     def test_input_over_the_read_cap_is_refused(self) -> None:
         from intakelib.recreate import compare
 
