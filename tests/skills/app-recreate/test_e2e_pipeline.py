@@ -513,7 +513,8 @@ class TestRolePipeline(PipelineCase):
         board = self.status()
         every = (SCAFFOLD_UNIT, *BUILD)
         self.assertEqual({u["unit"]: u["state"] for u in board["units"]}, {u: "reviewed" for u in every})
-        self.assertEqual((board["active"], board["next"]), ([], []))
+        self.assertEqual((board["active"], [(a["actor"], a["step"], a["unit"]) for a in board["next"]]),
+                         ([], [("operator", "verify", u) for u in every]))
         verified = self.must("verify")
         self.assertEqual({u["unit_id"]: u["status"] for u in verified["units"]}, {u: "passed" for u in every})
         report = self.must("report")
