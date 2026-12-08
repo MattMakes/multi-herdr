@@ -288,9 +288,15 @@ def _unknown_counts(inv: dict) -> dict:
             "unknown_roles": inv["roles"].get("unknown", 0), "submodules": len(cov.get("submodules") or [])}
 
 
+def _manifest_unknowns(inv: dict) -> list[str]:
+    return [f"`{row['path']}` is not assessed ({row['reason']}), so its licence and dependency declarations "
+            "are unknown." for row in inv["coverage"].get("manifest_errors") or []]
+
+
 def global_unknowns(inv: dict, sources: list[str]) -> list[str]:
     counts = _unknown_counts(inv)
-    out = [*FIXED_UNKNOWNS, *(text.format(counts[key]) for key, text in COUNTED_UNKNOWNS if counts[key])]
+    out = [*FIXED_UNKNOWNS, *(text.format(counts[key]) for key, text in COUNTED_UNKNOWNS if counts[key]),
+           *_manifest_unknowns(inv)]
     if inv["source"]["kind"] == "web":
         return [*out, WEB_SOURCE]
     return out if sources else [*out, NO_SOURCE]

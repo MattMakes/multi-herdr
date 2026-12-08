@@ -18,6 +18,7 @@ import tomllib
 import zipfile
 import zlib
 from collections import Counter
+from xml.parsers import expat
 from contextlib import contextmanager
 from operator import itemgetter
 from pathlib import Path, PurePosixPath
@@ -793,18 +794,38 @@ def coverage(unread: list[str], skipped: Skipped, submodules: list[str], errors:
             "manifest_errors": errors}
 
 
+def _no_entity(*_args) -> None:
+    raise ValueError("the manifest declares an XML entity")
+
+
+def xml_document(text: str) -> dict:
+    parser = expat.ParserCreate()
+    parser.EntityDeclHandler = _no_entity
+    try:
+        parser.Parse(text, True)
+    except expat.ExpatError as e:
+        raise ValueError(str(e)) from None
+    return {}
+
+
 STRUCTURED_MANIFESTS = {"package.json": json.loads, "composer.json": json.loads,
-                        "pyproject.toml": tomllib.loads, "Cargo.toml": tomllib.loads}
+                        "pyproject.toml": tomllib.loads, "Cargo.toml": tomllib.loads, "pom.xml": xml_document}
+XML_SUFFIXES = (".csproj",)
+
+
+def _parser(rel: str):
+    name = PurePosixPath(rel).name
+    return xml_document if name.endswith(XML_SUFFIXES) else STRUCTURED_MANIFESTS.get(name)
 
 
 def _manifest_error(root: Path, item: dict, read_cap: int) -> str | None:
-    parse = STRUCTURED_MANIFESTS.get(PurePosixPath(item["path"]).name)
+    parse = _parser(item["path"])
     text = read_text(root / item["path"], read_cap) if item["sha256"] is not None else None
     if text is None:
         return "the manifest is not read: it is over the read cap or binary"
     try:
         data = parse(text) if parse else {}
-    except ValueError:
+    except (ValueError, RecursionError):
         return "the manifest does not parse"
     return None if isinstance(data, dict) else "the manifest is not an object"
 

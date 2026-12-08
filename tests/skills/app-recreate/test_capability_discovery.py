@@ -143,7 +143,19 @@ class CapabilityDiscoveryTest(RecreateTestCase):
         r = self.run_recreate("capabilities", "--task", str(c))
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertLessEqual(len(r.stdout.splitlines()), 40)
-        self.assertEqual(json.loads(r.stdout)["capabilities"], 120)
+        self.assertLessEqual(len(r.stdout), 2000)
+        out = json.loads(r.stdout)
+        self.assertEqual(out["capabilities"], 120)
+        self.assertEqual(len(out["offered_for_build"]), 31)
+        self.assertEqual(out["offered_for_build"][-1], "and 90 more")
+
+    def test_a_broken_manifest_is_a_global_unknown_of_the_list(self):
+        c = self.acquired({"src/app/main.py": "def main():\n    return 0\n", "composer.json": "{ not json",
+                           "pom.xml": "<project><dependencies>"})
+        doc = self.listed(c)
+        named = [u for u in doc["unknowns"] if "composer.json" in u]
+        self.assertEqual(len(named), 1, doc["unknowns"])
+        self.assertIn("licence", named[0])
 
 
 RULES_UNKNOWN = "The behavior rules are not authored: the behaviors list static evidence only."
@@ -482,7 +494,9 @@ class CurateRulesTest(CurateCase):
         c = self.listed_task()
         path = self.tmp / "raw.json"
         raws = [b'{"schema_version": 1, "author": "a", "author": "b", "edits": [{"op": "drop", "capability_id": "docs"}]}',
-                b'{"schema_version": 1, "author": "\xff", "edits": [{"op": "drop", "capability_id": "docs"}]}']
+                b'{"schema_version": 1, "author": "\xff", "edits": [{"op": "drop", "capability_id": "docs"}]}',
+                b'{"schema_version": true, "author": "a", "edits": [{"op": "drop", "capability_id": "docs"}]}',
+                b'{"schema_version": 1.0, "author": "a", "edits": [{"op": "drop", "capability_id": "docs"}]}']
         for raw in raws:
             path.write_bytes(raw)
             r = self.run_recreate("curate", "--task", str(c), "--edits", str(path))

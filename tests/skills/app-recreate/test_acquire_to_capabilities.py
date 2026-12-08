@@ -587,6 +587,20 @@ class InventoryTest(RecreateTestCase):
         self.assertEqual([e["path"] for e in inv["coverage"]["manifest_errors"]], ["Cargo.toml", "package.json"])
         self.assertEqual(self.schema_errors(inv, "app-inventory"), [])
 
+    def test_a_broken_xml_manifest_makes_coverage_partial(self):
+        entity = '<?xml version="1.0"?><!DOCTYPE p [<!ENTITY a "aaaa">]><Project>&a;</Project>\n'
+        inv = self.acquired({"main.py": "print(1)\n", "pom.xml": "<project><dependencies>\n",
+                             "dotnet/Shop.csproj": entity, "ok/Good.csproj": "<Project></Project>\n"})
+        self.assertFalse(inv["coverage"]["complete"])
+        self.assertEqual([e["path"] for e in inv["coverage"]["manifest_errors"]], ["dotnet/Shop.csproj", "pom.xml"])
+
+    def test_every_manifest_is_listed_whatever_its_role(self):
+        inv = self.acquired({"main.py": "print(1)\n", "vendor/lib/package.json": json.dumps({"name": "lib"}),
+                             "dist/package.json": json.dumps({"name": "built"}), "package.json": "{}"})
+        self.assertEqual(inv["manifests"], ["dist/package.json", "package.json", "vendor/lib/package.json"])
+        roles = {f["path"]: f["role"] for f in inv["files"]}
+        self.assertEqual((roles["vendor/lib/package.json"], roles["dist/package.json"]), ("vendor", "generated"))
+
     def test_a_large_manifest_keeps_its_licence(self):
         body = json.dumps({"name": "x", "description": "d" * (300 * 1024), "license": "GPL-3.0-only"})
         inv = self.acquired({"main.py": "print(1)\n", "package.json": body})

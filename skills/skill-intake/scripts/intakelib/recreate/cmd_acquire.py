@@ -72,7 +72,7 @@ def _file_summary(files: list[dict]) -> dict:
         "roles": acquire_app.summary_counts(files, "role"),
         "primary_language": acquire_app.primary_language(files),
         "files": files,
-        "manifests": sorted(f["path"] for f in files if f["role"] == "manifest" and acquire_app.is_manifest(f["path"])),
+        "manifests": sorted(f["path"] for f in files if acquire_app.is_manifest(f["path"])),
     }
 
 
