@@ -1,0 +1,217 @@
+schema_version: 1
+skill: blender-clothing
+source_digest: "sha256:359867fbc639cb49f4142fafc7dbbaf404bb695b2c79ad2dd9a863fdd649a739"
+kind: procedure
+intent: >-
+  Build game-ready garments on a Blender 5.2 body mesh with scripts/garment.py
+  or a cloth-sim-to-game-mesh workflow: extract a body region by vertex group or
+  world Z band, add ease offset and Solidify thickness, transfer and clean skin
+  weights, optionally subdivide, drape with a pinned cloth sim, bake matching
+  body-morph shape keys via temporary Surface Deform, mask covered body faces,
+  and run pose-aware ray-cast poke-through checks. Deep branches cover layered
+  clothing weight inheritance, Roblox inner/outer cages vs UE Mutable/Unity
+  masks, high-poly collision proxies (> 50k verts), Python shape-key default
+  value 1.0, and the MCP garment.run() vs headless CLI @@JSON@@ contract.
+triggers:
+  - phrase: "build game clothing, shirts, pants, armor or outfits in Blender"
+    when: "the task creates fitted, draped, layered or swappable garments on a Blender character body"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "pose-aware poke-through check or hide covered body faces"
+    when: "a garment clips through a rigged character mesh or needs body-hiding masks"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "extract garment shell from vertex group or world Z band"
+    when: "building a fitted garment with ease offset, Solidify thickness and copied UVs"
+    depth: 1
+    source: {file: SKILL.md, section: garment.py}
+  - phrase: "drape clothing with cloth sim folds"
+    when: "a loose garment needs gravity folds settled over 30-60 frames with top 8% pinning"
+    depth: 1
+    source: {file: SKILL.md, section: garment.py}
+  - phrase: "body-morph shape keys on garments via Surface Deform"
+    when: "a garment must follow body morphs (fat/thin, muscle, breathing) without leaving Surface Deform live"
+    depth: 1
+    source: {file: SKILL.md, section: garment.py}
+  - phrase: "layered clothing interpenetration or multi-layer outfits"
+    when: "stacking base, shirt, vest, jacket or armor layers so outer layers offset from inner layers while sharing body weights"
+    depth: 1
+    source: {file: SKILL.md, section: Layered clothing}
+  - phrase: "Roblox layered clothing inner and outer cages or UE Mutable/Unity masks"
+    when: "preparing layered garments for Roblox template cages or engine-side body-hiding masks"
+    depth: 1
+    source: {file: SKILL.md, section: Layered clothing}
+  - phrase: "high-poly body collision proxy for cloth simulation"
+    when: "the character body exceeds 50k vertices and needs a decimated proxy for cloth draping"
+    depth: 1
+    source: {file: SKILL.md, section: Gotchas}
+  - phrase: "shape_key_add defaults to value 1.0 in Blender Python"
+    when: "authoring or baking garment morph shape keys from Python"
+    depth: 1
+    source: {file: SKILL.md, section: Gotchas}
+  - phrase: "retopo cloth sim result to game mesh and bake fold normals"
+    when: "converting a high-res or simulated garment to clean quad joint loops and normal maps"
+    depth: 1
+    source: {file: SKILL.md, section: How pros build game clothing}
+  - phrase: "garment.py --subdiv, --max-influences or --save options"
+    when: "invoking scripts/garment.py headlessly or via MCP garment.run() with subdivision, weight caps or .blend output"
+    depth: 2
+    source: {file: scripts/garment.py, section: run}
+  - phrase: "ray-cast penetration check covered_verts, poke_verts and poke_max_m"
+    when: "measuring body-to-garment poke-through at 0.5 mm tolerance and 0.1 m reach in an evaluated pose"
+    depth: 2
+    source: {file: scripts/garment.py, section: penetration}
+  - phrase: "headless Blender CLI @@JSON@@ output or MCP run() contract"
+    when: "calling garment.py through blender -b f.blend -P scripts/garment.py -- or importing garment in Python"
+    depth: 2
+    source: {file: scripts/_bpyx.py, section: cli}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    class: gating
+    reason: "SKILL.md relies on blender-core for the Blender 5.2+ MCP/headless CLI execution model and run_in_blender.py @@JSON@@ wrapper."
+  - type: depends_on
+    target: blender-character-rigging
+    class: gating
+    when: ["skinning a garment to a character armature or posing the rig for poke-through verification"]
+    reason: "garment.py transfers weights and parents to the body rig from blender-character-rigging, and verification uses its stress_poses.py."
+  - type: composes_with
+    target: blender-simulation
+    class: informational
+    when: ["draping loose garments with custom cloth physics or sewing springs"]
+    reason: "blender-simulation owns classic cloth presets, pinning and sewing-spring settings beyond garment.py's cotton-ish --drape defaults."
+  - type: composes_with
+    target: blender-retopology-uv
+    class: informational
+    when: ["converting a simulated or high-res garment into a clean game mesh with joint loops and UVs"]
+    reason: "step 2 of the workflow retopologizes high/sim garments into even quads with 3-loop joints and UVs before normal baking."
+  - type: composes_with
+    target: blender-texture-baking
+    class: informational
+    when: ["baking high-res cloth folds into normal maps for the low-poly game mesh"]
+    reason: "SKILL.md delegates fold normal-map baking to blender-texture-baking so the low-poly garment stays light."
+  - type: composes_with
+    target: blender-export-pipelines
+    class: informational
+    when: ["exporting Roblox layered clothing cages or engine-ready skinned outfits"]
+    reason: "SKILL.md points to blender-export-pipelines (references/roblox.md) for Roblox inner/outer cage export and engine export pipelines."
+  - type: composes_with
+    target: blender-asset-qa
+    class: informational
+    when: ["running final QA checks on the completed garment"]
+    reason: "Gotchas requires running blender-asset-qa on the final garment for z-fighting, floating parts and normals."
+  - type: composes_with
+    target: blender-game-optimization
+    class: informational
+    when: ["checking final garment triangle counts against game budgets or creating LODs"]
+    reason: "Gotchas requires checking the final garment's triangle count against blender-game-optimization budgets."
+  - type: similar_to
+    target: blender-facial-shapekeys
+    class: informational
+    when: ["authoring or debugging Blender shape keys and engine blendshapes"]
+    reason: "both author and bake Blender shape keys for engines; blender-facial-shapekeys owns facial blendshapes while blender-clothing transfers body morphs to garments."
+  - type: composes_with
+    target: blender-workflow-recipes
+    class: informational
+    reason: "blender-workflow-recipes invokes blender-clothing as step 6b in the full character asset pipeline."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Prepare the body mesh, scale, rest pose and garment parameters."
+    entry_conditions: ["a character body mesh exists in the Blender scene"]
+    exit_conditions: ["body scale is applied, rig is in rest pose and garment region and flags are chosen"]
+    steps:
+      - id: prepare-body
+        when: "starting a garment build on a character body"
+        do: "Apply the body's scale so offsets and thickness are in meters, set the rig to rest pose (A/T), verify the region vertex group (weight > 0.5) or world Z band (--zmin/--zmax), and decimate a collision proxy if draping over a body > 50k verts."
+        check: "body scale is (1, 1, 1), armature is in rest pose and the selected region is non-empty"
+        source: {file: SKILL.md, section: Gotchas}
+      - id: pick-garment-params
+        when: "body preconditions are confirmed"
+        do: "Pick ease --offset (5-10 mm fitted cotton, 10-20 mm jackets, 15-30 mm armor), Solidify --thickness (2-4 mm fabric, 5-10 mm leather/armor), --max-influences (default 4) and optional flags (--subdiv, --drape 30-60, --morphs, --hide-body); order multi-layer outfits from the skin out."
+        check: "garment name, region selector, offset, thickness and optional flags are defined"
+        needs: [prepare-body]
+        source: {file: SKILL.md, section: garment.py}
+  - id: build-garment
+    type: ACT
+    goal: "Build the garment shell, skin weights, drape, morphs and body mask."
+    entry_conditions: ["body preconditions and garment parameters are ready"]
+    exit_conditions: ["garment mesh is built, skinned, optionally draped/morphed/layered and free of live Surface Deform conflicts"]
+    steps:
+      - id: run-garment-script
+        when: "building a fitted or draped garment from a body region"
+        do: "Run scripts/garment.py via Blender CLI (`blender -b f.blend -P scripts/garment.py -- --body <Body> ...`) or MCP `garment.run(...)` to extract the offset shell, transfer/limit/normalize/clean weights, optionally subdivide, drape, bake morphs, add Solidify thickness, parent to the armature and optionally mask covered body faces."
+        check: "the @@JSON@@ output reports ok: true with garment, region_verts, covered_verts and poke_verts"
+        needs: [pick-garment-params]
+        source: {file: scripts/garment.py, section: run}
+      - id: build-layered-garment
+        when: "adding an outer garment layer (vest, jacket or armor) over an inner garment"
+        do: "Extract and offset the outer layer from the layer below (`--body <InnerLayer>`), then transfer and clean skin weights from the base body mesh rather than the inner layer so all layers move together without interpenetration."
+        check: "outer layer clears the inner layer and its vertex weights match the base body"
+        needs: [run-garment-script]
+        optional: true
+        source: {file: SKILL.md, section: Layered clothing}
+      - id: retopo-and-bake-sim
+        when: "the garment came from high-res cloth simulation or flat sewn patterns"
+        do: "Retopologize the simulated garment to clean, even quads with 3 edge loops at elbows, knees and shoulders, UV unwrap it, bake folds into normal maps with blender-texture-baking and blend smoother weights with extra bones on loose skirts or coats."
+        check: "low-poly game garment has quad joint loops, clean UVs, baked fold normal map and cleaned skin weights"
+        needs: [run-garment-script]
+        optional: true
+        source: {file: SKILL.md, section: How pros build game clothing}
+      - id: author-engine-morphs-or-cages
+        when: "preparing morph-driven outfits, swappable outfits or Roblox layered clothing for export"
+        do: "Confirm Python-authored shape keys have `.value = 0` and no live Surface Deform coexists with Armature; for Roblox build `<Name>_InnerCage` and `<Name>_OuterCage` from template cages (blender-export-pipelines references/roblox.md); for non-swappable game export delete masked body faces on a body copy while keeping one skin ring under cuffs and collars."
+        check: "no live Surface Deform remains beside Armature, all morph keys default to 0.0 and engine cages or body-copy deletions are ready"
+        needs: [run-garment-script]
+        optional: true
+        source: {file: SKILL.md, section: Layered clothing}
+  - id: verify
+    type: VERIFY
+    goal: "Verify zero poke-through across stress poses and pass asset QA and triangle budgets."
+    entry_conditions: ["the garment is built and skinned"]
+    exit_conditions: ["stress poses pass poke-through checks, asset QA passes and triangle count meets budget"]
+    steps:
+      - id: check-poke-in-stress-poses
+        when: "the garment is built and attached to the rig"
+        do: "Pose the rig with stress poses (blender-character-rigging stress_poses.py) and run `scripts/garment.py -- --check <Garment> --body <Body>` in each pose to check evaluated penetration."
+        check: "every stress pose returns ok: true with poke_verts == 0"
+        needs: [run-garment-script]
+        report_skip_reason: true
+        source: {file: scripts/garment.py, section: penetration}
+      - id: run-qa-and-budget
+        when: "poke-through checks pass across poses"
+        do: "Run blender-asset-qa on the final garment to catch z-fighting, floating parts and bad normals, and verify its triangle count against blender-game-optimization budgets."
+        check: "blender-asset-qa reports no garment defects and triangle count is within the target budget"
+        needs: [check-poke-in-stress-poses]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Gotchas}
+  - id: recover
+    type: RECOVER
+    goal: "Eliminate body poke-through or interpenetration found during pose checks."
+    entry_conditions: ["garment.py reports poke_verts > 0 or layer interpenetration in motion"]
+    exit_conditions: ["re-running --check reports poke_verts == 0"]
+    steps:
+      - id: fix-poke-through
+        when: "poke_verts > 0 or layers clip in a stress pose"
+        do: "Raise --offset ease, smooth the body under the garment, adjust skin weights (or copy outer-layer weights from the base body) or enable --hide-body while keeping one ring under cuffs and collars, then re-run --check."
+        check: "re-running `scripts/garment.py -- --check <Garment> --body <Body>` returns poke_verts == 0"
+        needs: [check-poke-in-stress-poses]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: How pros build game clothing}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "SKILL.md 'Layered clothing' says to run `garment.py --body Shirt` for a vest over a shirt while copying weights from the body instead of the layer below, but scripts/garment.py accepts only one --body argument and uses it for both shell extraction and weight transfer."
+    target: scripts/garment.py
+  - code: missing_finalize
+    severity: low
+    detail: "SKILL.md ends at blender-asset-qa and blender-game-optimization checks and defines no save or export close-out step; scripts/garment.py's --save flag is never mentioned in SKILL.md."
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits Roblox inner/outer cages, UE Mutable/Unity masks, the >50k-vert collision proxy rule, Python shape_key_add() defaulting to value 1.0, and scripts/garment.py's --subdiv and --save flags."
+    target: author-engine-morphs-or-cages
+  - code: other
+    severity: low
+    detail: "SKILL.md step 2 instructs retopologizing and UV-unwrapping simulated garments before baking with blender-texture-baking, but does not reference the sibling blender-retopology-uv skill."
+    target: blender-retopology-uv
