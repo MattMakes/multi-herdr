@@ -316,6 +316,19 @@ class TestOnlyPassedUnits(PipelineCase):
         out = json.loads(self.export().stdout)
         self.assertEqual(out["units"], ["cart"])
 
+    def test_record_older_than_an_upstream_record_stays_out(self) -> None:
+        self.ready()
+        self.bind_record("cart", "passed", self.unit_paths("cart"))
+        out = json.loads(self.export().stdout)
+        self.assertEqual(out["units"], ["cart"])
+        self.assertNotIn("src/slips/layout.py", self.tree(self.dest))
+
+    def test_halted_task_refuses_and_writes_nothing(self) -> None:
+        self.ready()
+        write(self.c / "contaminated" / "incidents" / "inc-0badf00d.json", {"incident_id": "inc-0badf00d"})
+        self.assert_refused(self.export(), 2, "unresolved task-level domain incident")
+        self.assertFalse(self.dest.exists())
+
     def test_export_needs_an_approved_gate1(self) -> None:
         r = self.export("--dest", str(self.dest))
         self.assert_refused(r, 2, "GATE 1")

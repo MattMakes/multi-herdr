@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from .. import schema, targets, task
-from . import authority, gate1, gate2, runner, state
+from . import app_domain, app_roles, authority, gate1, gate2, runner, state
 
 STAGE = "export-stage"
 TREE = "tree"
@@ -248,8 +248,11 @@ def graph_deps(t: task.Task) -> dict[str, list[str]]:
 def _passed_record(t: task.Task, unit: dict, builds: set[str]) -> dict | None:
     if unit["capability_id"] not in builds:
         return None
-    record = _read_record(t, unit["unit_id"])
-    return record if record is not None and record.get("status") == PASSED else None
+    uid = unit["unit_id"]
+    record = _read_record(t, uid)
+    if record is None or record.get("status") != PASSED:
+        return None
+    return record if app_roles.fresh_record(t, uid, app_roles.plan_deps(t, uid)) else None
 
 
 def passed_units(t: task.Task, decision: dict) -> list[tuple[dict, dict]]:
@@ -1158,9 +1161,13 @@ def locked(t: task.Task, dest: Path):
 
 
 def prepare(t: task.Task, decision: dict, dest: Path) -> tuple[Export, list[str]]:
+    if app_domain.halted(t):
+        raise ExportRefused(f"task {t.id} has an unresolved task-level domain incident in "
+                            "C/contaminated/incidents/; recreate status shows the halt")
+    deps = graph_deps(t)
     pairs = passed_units(t, decision)
     e = Export(t, dest, [unit for unit, _ in pairs], _contract(t), read_prior(dest))
-    e.deps = graph_deps(t)
+    e.deps = deps
     collect(e, [record for _, record in pairs])
     check_clean(e)
     plan(e)

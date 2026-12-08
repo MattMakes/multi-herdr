@@ -8,8 +8,12 @@ the GATE 1 decision. It never pushes. The operator owns the repository.
 
 Before it writes, it checks:
 
+- the task has no unresolved task-level domain incident. A halted task stops
+  the export with exit 2;
 - each unit is marked `build`, and its `verify.json` passes the schema
-  `unit-verify`, names this task and this unit, and says `passed`;
+  `unit-verify`, names this task and this unit, and says `passed`. The record
+  counts only when it is newer than the unit spec, the contract record, the
+  stand-in bundle, the records of its upstream units and its last review;
 - each file has the SHA-256 of that record, is a regular file of at most
   1,000,000 bytes, and no other file or unreadable folder is in the unit
   folders or in `K/out/`. Each passed record lists the same `K/out/` files;
@@ -84,7 +88,7 @@ removals and the integration result. It holds no path of C or D.
 | --- | --- |
 | 0 | exported, or unchanged |
 | 1 | git failed |
-| 2 | refused: no unit passed, a bad destination, uncommitted changes, a git config that runs a program, the branch exists with another tree, another export runs, an owner conflict, an unsafe path, a failed write, or a person changed a file that the export writes or removes |
+| 2 | refused: a halted task, no unit passed, a bad destination, uncommitted changes, a git config that runs a program, the branch exists with another tree, another export runs, an owner conflict, an unsafe path, a failed write, or a person changed a file that the export writes or removes |
 | 3 | staged: this pane cannot write the destination |
 | 5 | integrity failure |
 | 6 | integration failure: a contract command fails on the exported tree |
