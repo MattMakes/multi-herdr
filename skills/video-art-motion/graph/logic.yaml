@@ -1,0 +1,296 @@
+schema_version: 1
+skill: video-art-motion
+source_digest: "sha256:0cb15db3ae772904221e416b7f5b42254a191d05a1cb09368ee22f98dec77a9a"
+kind: workflow
+intent: >-
+  Build a video scene that looks painted or hand-drawn and moves, as Canvas 2D
+  code with no image model. Two families: a living painting (a block-in pass,
+  then a medium pass of seeded strokes in 1 named art style) and a doodle
+  (pen ribbons with taper and pressure, line boil, draw-on, seamless loops).
+  Deep branches in the references cover the per-style recipe table, ink
+  strokes, warps and light, pen presets, draw-on order, loop math, doodle text
+  rules and seams between doodle scenes. The skill ends with 6 numeric gates.
+triggers:
+  - phrase: "painted or hand-drawn scene that moves"
+    when: "a video scene must look like a painting or a drawing and move"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "doodle or sketch that draws itself on"
+    when: "a scene is made of pen strokes that draw on, boil and loop"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "seamless sticker or logo loop"
+    when: "a logo or sticker needs a loop whose last frame leads into the first"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "living painting in a named art style"
+    when: "DIRECTION.md or the storyboard names ink wash, watercolour, impressionist, pointillism, woodblock, mosaic, cut paper, halftone or chiaroscuro"
+    depth: 1
+    source: {file: SKILL.md, section: A living painting}
+  - phrase: "flat scene looks like a template"
+    when: "the brand allows a hand-made surface and the scene looks generic"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "film that shows a drawing being made"
+    when: "the film is a drawing film with frame 0 as bare ground"
+    depth: 1
+    source: {file: references/doodle-lines.md, section: Draw-on}
+  - phrase: "recipe for 1 painterly style such as ink wash or pointillism"
+    when: "the style is chosen and the marks, numbers and motion are needed"
+    depth: 2
+    source: {file: references/painterly-renderers.md, section: Recipes by style}
+  - phrase: "ink brush stroke with pressure and dry-brush gaps"
+    when: "an ink wash stroke needs bristles, flying white or write-on"
+    depth: 2
+    source: {file: references/painterly-renderers.md, section: Ink strokes in detail}
+  - phrase: "whole-frame wave, long shadow or drip"
+    when: "a painting needs a warp, a shear shadow, a hard light patch or a drip"
+    depth: 2
+    source: {file: references/painterly-renderers.md, section: Warps and light}
+  - phrase: "pen width with taper, pressure and retrace"
+    when: "a line needs a pencil, ink pen, marker or crayon look"
+    depth: 2
+    source: {file: references/doodle-lines.md, section: The pen}
+  - phrase: "line boil on 2s or 3s"
+    when: "a hand-drawn line must redraw 3 or 4 times while the camera stays smooth"
+    depth: 2
+    source: {file: references/doodle-lines.md, section: Boil rules}
+  - phrase: "hand lettering and text timing in a doodle"
+    when: "the doodle scene holds text and needs on-screen time and safe areas"
+    depth: 2
+    source: {file: references/doodle-lines.md, section: Text and reading}
+  - phrase: "seam between 2 doodle scenes"
+    when: "a matched cut, wipe, zoom-in or layer split joins 2 doodle scenes"
+    depth: 2
+    source: {file: references/doodle-lines.md, section: Seams between doodle scenes}
+skill_links:
+  - type: depends_on
+    class: gating
+    target: video-motion
+    reason: "both families follow the seek contract of video-motion, and gate 1 reuses its byte-identical forward and reverse check and scan_linear_motion.py."
+  - type: depends_on
+    class: gating
+    target: video-motion-craft
+    reason: "the skill takes all timing from video-motion-craft."
+  - type: composes_with
+    class: informational
+    target: video-direction
+    reason: "DIRECTION.md names the painterly or hand-drawn style that starts this skill."
+  - type: composes_with
+    class: informational
+    target: video-storyboard
+    reason: "the storyboard asks for a painting that moves, a sketch or a doodle loop, and the shot rules here shape its shot list."
+  - type: similar_to
+    class: informational
+    target: video-motion-styles
+    reason: "video-motion-styles also gives named motion looks; this skill owns the painted and hand-drawn ones."
+  - type: composes_with
+    class: informational
+    target: video-qa
+    reason: "the gates here add flicker, dead air, loop seam and frame cost checks to the video quality review."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Choose the family and lock the style choices before any code."
+    entry_conditions: ["a scene must look painted or hand-drawn and move"]
+    exit_conditions: ["the family is chosen and, for a painting, 3 lines are in MOTION.md"]
+    steps:
+      - id: choose-family
+        when: "a painterly or hand-drawn scene is requested"
+        do: "Choose a living painting or a doodle from DIRECTION.md or the storyboard."
+        check: "the notes name 1 family for each scene"
+        source: {file: SKILL.md, section: When to use}
+      - id: lock-three-lines
+        when: "the family is a living painting"
+        do: "Write the 1 style, the palette of 3 to 6 colours and the character policy in MOTION.md before any code."
+        check: "MOTION.md holds all 3 lines"
+        needs: [choose-family]
+        source: {file: SKILL.md, section: A living painting}
+      - id: declare-stepped-rates
+        when: "any layer uses stepped time"
+        do: "Declare each stepped rate in MOTION.md, such as paint on 12s or boil every 4 frames at 30 fps."
+        check: "each stepped rate used in code appears in MOTION.md"
+        needs: [choose-family]
+        source: {file: SKILL.md, section: Rules that keep it deterministic}
+  - id: painting
+    type: ACT
+    goal: "Render a living painting in the marks of 1 style."
+    entry_conditions: ["the 3 lines are locked"]
+    exit_conditions: ["the frame is painted, alive, framed by the camera and covered by paper"]
+    steps:
+      - id: build-skeleton
+        when: "the 3 lines are locked"
+        do: "Lay out the scene as flat shapes with a constants table of positions; this block-in is the colour source."
+        check: "the block-in renders and does not change if the style changes"
+        needs: [lock-three-lines]
+        source: {file: SKILL.md, section: A living painting}
+      - id: build-maps
+        when: "the block-in renders"
+        do: "Draw colour, region id and direction maps to 3 offscreen canvases and read them once per stepped frame with willReadFrequently."
+        check: "3 maps exist at the output size"
+        needs: [build-skeleton]
+        source: {file: references/painterly-renderers.md, section: The 2-pass method}
+      - id: medium-pass
+        when: "the maps exist"
+        do: "Redraw the whole frame in 2 or 3 passes of seeded strokes from coarse to fine, with the recipe of the chosen style."
+        check: "the jitter of each stroke depends on cell, pass and seed, not on time"
+        needs: [build-maps]
+        source: {file: references/painterly-renderers.md, section: Recipes by style}
+      - id: add-props-figures
+        when: "the scene has small props or figures"
+        do: "Draw small props on their own layer and pass figures through the same medium pass; for a coarse medium overlay the original figure at partial alpha."
+        check: "figures look painted, not pasted on, and a face stays readable"
+        needs: [medium-pass]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: A living painting}
+      - id: add-life
+        when: "the medium pass renders"
+        do: "Add 1 continuous main action on film time that never restarts, plus 2 to 4 small loops from the picture's own motifs."
+        check: "something moves in every second and stroke positions stay fixed while direction, colour and light change slowly"
+        needs: [medium-pass]
+        source: {file: SKILL.md, section: A living painting}
+      - id: add-camera-paper
+        when: "the scene has life"
+        do: "Add a slow push of 10 to 40 % over 0.6 to 1.5 s or a drift of 1 to 4 % per second, and a paper texture fixed to the screen and multiplied on top."
+        check: "at most 1 shot in 3 uses an accent move and the paper does not move with the camera"
+        needs: [add-life]
+        source: {file: SKILL.md, section: A living painting}
+  - id: doodle
+    type: ACT
+    goal: "Render pen strokes that draw on, boil and loop."
+    entry_conditions: ["the family is a doodle"]
+    exit_conditions: ["the strokes draw in hand order and the loop hands over to its start"]
+    steps:
+      - id: build-ribbon
+        when: "the family is a doodle"
+        do: "Build each line as a ribbon polygon: control points, one static wobble, a boil offset per 4 frames, Catmull-Rom smoothing, and a width with taper and pressure."
+        check: "no line is a constant-width canvas stroke and boil stays between 0.5 and 2 px"
+        needs: [choose-family]
+        source: {file: references/doodle-lines.md, section: The pen}
+      - id: draw-on
+        when: "marks must appear as if drawn"
+        do: "Cut each stroke on its centre line at progress before building the ribbon, in the order a hand works, with rests of at most 0.5 s."
+        check: "the moving tip tapers and frame 0 is the bare ground"
+        needs: [build-ribbon]
+        source: {file: references/doodle-lines.md, section: Draw-on}
+      - id: build-loop
+        when: "the scene is a loop or a sticker"
+        do: "Drive every moving value by sin and cos of whole cycles of t over duration, and end the draw-on by erasing, covering or drawing off."
+        check: "the step from the last frame to frame 0 is no larger than 1.5 times the median step"
+        needs: [build-ribbon]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/doodle-lines.md, section: Seamless loops}
+      - id: join-doodle-scenes
+        when: "the film joins 2 doodle scenes"
+        do: "Choose the seam by what it says, then time the matched cut and keep type and faces unblurred."
+        check: "no object crosses faster than about 2.5 frame widths per second and no 2 flashes fall within 0.5 s"
+        needs: [draw-on]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/doodle-lines.md, section: Seams between doodle scenes}
+  - id: film
+    type: REASON
+    goal: "Fit the scene into an art film."
+    entry_conditions: ["the scene renders"]
+    exit_conditions: ["the shot list meets the shot rules"]
+    steps:
+      - id: apply-shot-rules
+        when: "the scene is a shot of an art film"
+        do: "Make each shot 2 to 6 s with a concrete noun, a verb and a camera move, keep text-led shots at 30 % or less, and enter a style change in the new style's own language."
+        check: "the first 3 s show a concrete small scene and the last shot is not a text card"
+        needs: [choose-family]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Shot rules for an art film}
+  - id: verify
+    type: VERIFY
+    goal: "Pass the 6 gates and report each number."
+    entry_conditions: ["the scene renders at the output size"]
+    exit_conditions: ["every gate has a measured number"]
+    steps:
+      - id: gate-determinism
+        when: "the scene renders"
+        do: "Run the video-motion gates: forward and reverse sample frames are byte-identical and scan_linear_motion.py exits 0."
+        check: "both checks pass"
+        needs: [add-camera-paper]
+        source: {file: SKILL.md, section: Gates}
+      - id: gate-flicker
+        when: "the scene has a still passage"
+        do: "Render 2 neighbouring frames of a still passage and measure the share of pixels that change by more than 12 of 255."
+        check: "the share is under the value in MOTION.md, 2 % for boil and 0.5 % for a painting"
+        needs: [gate-determinism]
+        source: {file: SKILL.md, section: Gates}
+      - id: gate-dead-air
+        when: "the scene renders"
+        do: "Scan every window of 1 s for changed pixels."
+        check: "no window of 1 s changes under 0.02 % of pixels"
+        needs: [gate-determinism]
+        source: {file: SKILL.md, section: Gates}
+      - id: gate-loop-seam
+        when: "the scene is a loop"
+        do: "Compare the step from the last frame to the first with the median step inside the loop."
+        check: "the seam step is 1.5 times the median step or less"
+        needs: [build-loop]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Gates}
+      - id: gate-frame-cost
+        when: "the scene renders"
+        do: "Time 1 frame at the output size and report the measured cost."
+        check: "1 frame renders in 150 ms or less"
+        needs: [gate-determinism]
+        source: {file: SKILL.md, section: Gates}
+      - id: gate-text
+        when: "the scene holds text in a coarse style"
+        do: "Check glyph stroke width and the subtitle band."
+        check: "every glyph has strokes at least 2 marks wide and text stays out of the subtitle band"
+        needs: [gate-determinism]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Gates}
+  - id: recover
+    type: RECOVER
+    goal: "Fix a render that flickers, leaks state or fails a cold seek."
+    entry_conditions: ["a gate fails or a reverse render differs"]
+    exit_conditions: ["the failing gate passes"]
+    steps:
+      - id: fix-render-pitfalls
+        when: "a reverse render differs, a shape cancels or text dissolves"
+        do: "Check the pitfalls: reset the context each frame, fill overlapping parts apart, use an offscreen canvas for putImageData, and compare a cold render with a warm one."
+        check: "the failing gate passes after the fix"
+        needs: [gate-determinism]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/painterly-renderers.md, section: Pitfalls}
+  - id: report
+    type: FINALIZE
+    goal: "Report each gate with its number."
+    entry_conditions: ["the gates ran"]
+    exit_conditions: ["the DONE line holds a number for each gate"]
+    steps:
+      - id: report-gates
+        when: "the gates ran"
+        do: "Write each gate with its number in the DONE line."
+        check: "the DONE line names 6 gates, each with a measured number or a skip reason"
+        needs: [gate-flicker, gate-dead-air, gate-frame-cost]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Gates}
+findings:
+  - code: dead_command_ref
+    severity: low
+    detail: "Gate 1 names scan_linear_motion.py, but the skill folder has no scripts; the script belongs to video-motion and the body does not say where to find it."
+    target: gate-determinism
+  - code: other
+    severity: low
+    detail: "The doodle path never says which gate or step covers camera and paper; the painting steps 6 and 7 are the only place they appear."
+    target: build-ribbon
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the 19 styles of the recipe table or the ink stroke, warp and drip branches in references/painterly-renderers.md."
+    target: medium-pass
+  - code: other
+    severity: low
+    detail: "MOTION.md and DIRECTION.md are named as inputs and outputs, but no step or link says which skill creates them."
+    target: lock-three-lines
