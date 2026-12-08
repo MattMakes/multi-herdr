@@ -329,60 +329,72 @@ function checkVpLinks(rep, u) {
       : rep.err("business_model.value_proposition_links must be a list of {value_proposition, capabilities, beats}");
 }
 
-function checkMethod(rep, u) {
-  const depth = get(u, "depth", "standard");
-  const goals = listOr(get(u, "goals"));
-  for (const g of goals) {
-    if (!truthy(get(g, "metric")) || !truthy(get(g, "target"))) {
-      rep.warn(`goal ${pyStr(get(g, "id"))} has no metric/target — a goal without a measure is a wish`);
-    }
-  }
-  const impactedGoals = new Set(listOr(get(u, "impacts")).map((i) => get(i, "goal")));
-  for (const g of goals) {
-    if (!impactedGoals.has(get(g, "id"))) rep.warn(`goal ${pyStr(get(g, "id"))} has no impacts — a 'why' with no 'how'`);
-  }
-  const impactedActors = new Set(listOr(get(u, "impacts")).map((i) => get(i, "actor")));
-  const people = listOr(get(u, "actors")).filter((a) =>
-    ["person", "organisation"].includes(get(a, "kind")) && get(a, "role") !== "off-stage");
-  const toCheck = depth === "light" ? people.slice(0, 1) : people;
-  for (const a of toCheck) {
-    if (!impactedActors.has(get(a, "id"))) {
-      rep.warn(`actor ${pyStr(get(a, "id"))} has no impact — whose behaviour changes? give it one, mark it role: off-stage, or record it as a constraint`);
-    }
-  }
-  for (const i of listOr(get(u, "impacts"))) {
-    if (DELIVERABLE_VERBS.test(pyStr(get(i, "change", "")))) {
-      rep.warn(`impact ${pyStr(get(i, "id"))} '${pyStr(get(i, "change"))}' reads like a deliverable — phrase it as a behaviour change of ${pyStr(get(i, "actor"))}`);
-    }
-  }
-  for (const d of listOr(get(u, "deliverables"))) {
-    const desc = get(d, "description", "");
-    if (get(d, "priority") === "must" && SOLUTION_WORDS.test(pyStr(desc)) && [...pyStr(desc)].length > 120) {
-      rep.warn(`deliverable ${pyStr(get(d, "id"))} is long and technical — deliverables are the smallest thing that could cause the impact`);
-    }
-  }
-  const caps = listOr(get(u, "capabilities"));
+const appliesTo = (x) => ([applies]) => applies(x);
+const messageFor = (x) => ([, message]) => message(x);
+const ruleWarnings = (rules) => (x) => rules.filter(appliesTo(x)).map(messageFor(x));
+const CAP_RULES = [
+  [(c) => !truthy(get(c, "evolution")),
+    (c) => `capability ${pyStr(get(c, "id"))} has no evolution stage — strategize needs it (genesis|custom|product|commodity)`],
+  [(c) => !truthy(get(c, "description")),
+    (c) => `capability ${pyStr(get(c, "id"))} has no description — decompose uses it to form subdomains`],
+  [(c) => SOLUTION_WORDS.test(pyStr(get(c, "name", ""))),
+    (c) => `capability '${pyStr(get(c, "name"))}' names a solution, not what the business does — rename as a noun phrase`],
+];
+const WORKSPACE_RULES = [
+  [(u) => !has(u, "existing_systems"), () => "existing_systems missing — write [] explicitly when there are none"],
+  [(u) => !truthy(get(u, "non_goals")), () => "non_goals empty — name at least one thing this system will not do"],
+  [(u) => !truthy(get(u, "constraints")),
+    () => "constraints empty — regulatory, technical, organisational, budget or timeline; there is always one"],
+  [(u) => get(dictOr(get(u, "scale_target")), "teams") === null, () => "scale_target.teams missing — organise needs a team count"],
+];
+const fieldOf = (key) => (x) => get(x, key);
+const lacksIn = (set, key) => (x) => !set.has(get(x, key));
+const lacksMeasure = (g) => !truthy(get(g, "metric")) || !truthy(get(g, "target"));
+const unmeasuredWarning = (g) => `goal ${pyStr(get(g, "id"))} has no metric/target — a goal without a measure is a wish`;
+const noImpactWarning = (g) => `goal ${pyStr(get(g, "id"))} has no impacts — a 'why' with no 'how'`;
+const isOnStagePerson = (a) => ["person", "organisation"].includes(get(a, "kind")) && get(a, "role") !== "off-stage";
+const idleActorWarning = (a) => `actor ${pyStr(get(a, "id"))} has no impact — whose behaviour changes? give it one, mark it role: off-stage, or record it as a constraint`;
+const readsLikeDeliverable = (i) => DELIVERABLE_VERBS.test(pyStr(get(i, "change", "")));
+const deliverableImpactWarning = (i) => `impact ${pyStr(get(i, "id"))} '${pyStr(get(i, "change"))}' reads like a deliverable — phrase it as a behaviour change of ${pyStr(get(i, "actor"))}`;
+const isLongTechnical = (desc) => SOLUTION_WORDS.test(pyStr(desc)) && [...pyStr(desc)].length > 120;
+const isLongTechnicalMust = (d) => get(d, "priority") === "must" && isLongTechnical(get(d, "description", ""));
+const longDeliverableWarning = (d) => `deliverable ${pyStr(get(d, "id"))} is long and technical — deliverables are the smallest thing that could cause the impact`;
+
+function goalWarnings(u, goals) {
+  const impacted = new Set(listOr(get(u, "impacts")).map(fieldOf("goal")));
+  return [...goals.filter(lacksMeasure).map(unmeasuredWarning), ...goals.filter(lacksIn(impacted, "id")).map(noImpactWarning)];
+}
+
+function actorWarnings(u, depth) {
+  const impacted = new Set(listOr(get(u, "impacts")).map(fieldOf("actor")));
+  const people = listOr(get(u, "actors")).filter(isOnStagePerson);
+  return (depth === "light" ? people.slice(0, 1) : people).filter(lacksIn(impacted, "id")).map(idleActorWarning);
+}
+
+function deliveryWarnings(u) {
+  const impacts = listOr(get(u, "impacts")).filter(readsLikeDeliverable).map(deliverableImpactWarning);
+  return [...impacts, ...listOr(get(u, "deliverables")).filter(isLongTechnicalMust).map(longDeliverableWarning)];
+}
+
+function capCountWarnings(depth, caps) {
   const [lo, hi] = has(DEPTH_CAPS, depth) ? DEPTH_CAPS[depth] : [3, 30];
-  if (!(lo <= caps.length && caps.length <= hi)) {
-    rep.warn(`${caps.length} capabilities at depth ${pyStr(depth)}; expected ${lo}–${hi} (merge or split, or change depth)`);
-  }
-  for (const c of caps) {
-    if (!truthy(get(c, "evolution"))) rep.warn(`capability ${pyStr(get(c, "id"))} has no evolution stage — strategize needs it (genesis|custom|product|commodity)`);
-    if (!truthy(get(c, "description"))) rep.warn(`capability ${pyStr(get(c, "id"))} has no description — decompose uses it to form subdomains`);
-    if (SOLUTION_WORDS.test(pyStr(get(c, "name", "")))) {
-      rep.warn(`capability '${pyStr(get(c, "name"))}' names a solution, not what the business does — rename as a noun phrase`);
-    }
-  }
-  if (!has(u, "existing_systems")) rep.warn("existing_systems missing — write [] explicitly when there are none");
-  if (!truthy(get(u, "non_goals"))) rep.warn("non_goals empty — name at least one thing this system will not do");
-  if (!truthy(get(u, "constraints"))) rep.warn("constraints empty — regulatory, technical, organisational, budget or timeline; there is always one");
-  const st = dictOr(get(u, "scale_target"));
+  return lo <= caps.length && caps.length <= hi ? []
+    : [`${caps.length} capabilities at depth ${pyStr(depth)}; expected ${lo}–${hi} (merge or split, or change depth)`];
+}
+
+function checkScale(rep, st) {
   const loD = get(st, "deployables_min");
   const hiD = get(st, "deployables_max");
-  if (isInt(loD) && isInt(hiD)) {
-    if (Number(loD) < 1 || Number(hiD) < Number(loD)) rep.err(`scale_target: need 1 <= deployables_min <= deployables_max (got ${pyStr(loD)}, ${pyStr(hiD)})`);
-  }
-  if (get(st, "teams") === null) rep.warn("scale_target.teams missing — organise needs a team count");
+  const bad = isInt(loD) && isInt(hiD) && (Number(loD) < 1 || Number(hiD) < Number(loD));
+  return bad && rep.err(`scale_target: need 1 <= deployables_min <= deployables_max (got ${pyStr(loD)}, ${pyStr(hiD)})`);
+}
+
+function checkMethod(rep, u) {
+  const depth = get(u, "depth", "standard");
+  const caps = listOr(get(u, "capabilities"));
+  warnEach(rep, [...goalWarnings(u, listOr(get(u, "goals"))), ...actorWarnings(u, depth), ...deliveryWarnings(u)]);
+  warnEach(rep, [...capCountWarnings(depth, caps), ...caps.flatMap(ruleWarnings(CAP_RULES)), ...ruleWarnings(WORKSPACE_RULES)(u)]);
+  checkScale(rep, dictOr(get(u, "scale_target")));
 }
 
 function checkManifest(rep, u, dddDir) {
