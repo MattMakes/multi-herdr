@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import bisect
 import json
+import math
 import re
 from array import array
 from collections import Counter
@@ -17,6 +18,9 @@ STEP_LIMIT = 1 << 20
 WORK_LIMIT = 8 << 30
 CALL_COST = 64
 JSON_DEPTH = 128
+NODE_LIMIT = 1 << 22
+SERIAL_LIMIT = 256 << 20
+LAYERS = 2
 KIND_ORDER = ("secret", "private-key", "header", "userinfo", "token")
 SUPPRESSED_KIND = "suppressed"
 HEADER_NAMES = ("proxy-authorization", "authorization", "set-cookie", "cookie")
@@ -69,6 +73,7 @@ class Result:
     kinds: Counter = field(default_factory=Counter)
     suppressed: bool = False
     format: str = "text"
+    encoded: bytes = b""
 
 
 class Budget:
@@ -94,8 +99,9 @@ class Pass:
 
 
 class View:
-    def __init__(self, data: bytes) -> None:
+    def __init__(self, data: bytes, parent: View | None = None) -> None:
         self.data = data
+        self.parent = parent
         self.size = 0
         self.read = 0
         self.out_at = array("q")
@@ -130,7 +136,8 @@ class View:
         return self.src_end[k] if self._inside(k, i) else self._plain(k, i) + 1
 
     def span(self, start: int, end: int, kind: str) -> tuple[int, int, str]:
-        return self.first(start), self.last(end - 1), kind
+        first, last = self.first(start), self.last(end - 1)
+        return (first, last, kind) if self.parent is None else self.parent.span(first, last, kind)
 
 
 def _percent_byte(escape: bytes) -> bytes:
@@ -160,21 +167,33 @@ def _joined(data: bytes, escapes: list[tuple[int, int, bytes]]) -> bytes:
     return b"".join(_decoded_piece(data, at, escape) for at, escape in zip(ends, escapes)) + data[ends[-1]:]
 
 
-def _rebuilt(data: bytes, escapes: list[tuple[int, int, bytes]]) -> View:
-    view = View(_joined(data, escapes))
+def _rebuilt(parent: View, escapes: list[tuple[int, int, bytes]]) -> View:
+    view = View(_joined(parent.data, escapes), parent)
     for escape in escapes:
         view.add(*escape)
     return view
 
 
-def _decoded(data: bytes, pattern: re.Pattern, decode, budget: Budget) -> View | None:
-    escapes = [_escape(m, decode) for m in _counted(pattern.finditer(data), budget)]
-    return _rebuilt(data, escapes) if escapes else None
+def _decoded(parent: View, pattern: re.Pattern, decode, budget: Budget) -> View | None:
+    escapes = [_escape(m, decode) for m in _counted(pattern.finditer(parent.data), budget)]
+    return _rebuilt(parent, escapes) if escapes else None
 
 
-def _views(data: bytes, budget: Budget) -> list[View]:
-    decoded = (_decoded(data, PERCENT, _percent_byte, budget), _decoded(data, JSON_ESCAPE, _json_char, budget))
-    return [View(data), *(view for view in decoded if view is not None)]
+DECODERS = ((PERCENT, _percent_byte), (JSON_ESCAPE, _json_char))
+
+
+def _layers(view: View, budget: Budget, depth: int):
+    yield view
+    children = (_decoded(view, pattern, decode, budget) for pattern, decode in DECODERS) if depth else ()
+    for child in children:
+        if child is not None:
+            yield from _layers(child, budget, depth - 1)
+
+
+def _views(data: bytes, budget: Budget, needles: int):
+    for view in _layers(View(data), budget, LAYERS):
+        budget.scan(len(view.data), needles)
+        yield view
 
 
 def marker(kind: str) -> str:
@@ -344,13 +363,18 @@ def _key_kind(key: str) -> str | None:
     return "token" if SECRET_KEY.search(key) else None
 
 
-def _free_key(out: dict, key: str) -> str:
-    n = 2
-    free = key
-    while free in out:
-        free = f"{key}#{n}"
-        n += 1
-    return free
+@dataclass
+class Keys:
+    out: dict = field(default_factory=dict)
+    after: dict = field(default_factory=dict)
+
+    def free(self, key: str, budget: Budget) -> str:
+        n, free = self.after.get(key, 2), key
+        while free in self.out:
+            budget.step()
+            free, n = f"{key}#{n}", n + 1
+        self.after[key] = n
+        return free
 
 
 def _children(value) -> list:
@@ -359,13 +383,22 @@ def _children(value) -> list:
     return value if isinstance(value, list) else []
 
 
-def check_depth(value) -> None:
-    stack = [(value, 1)]
+def _counted_nodes(nodes: int, more: int) -> int:
+    nodes += more
+    if nodes > NODE_LIMIT:
+        raise RedactError(f"the JSON has more than {NODE_LIMIT} values")
+    return nodes
+
+
+def check_shape(value) -> None:
+    stack, nodes = [(value, 1)], 1
     while stack:
         item, depth = stack.pop()
         if depth > JSON_DEPTH:
             raise RedactError(f"the JSON is nested deeper than {JSON_DEPTH} levels")
-        stack.extend((child, depth + 1) for child in _children(item) if isinstance(child, (dict, list)))
+        children = _children(item)
+        nodes = _counted_nodes(nodes, len(children) + (len(item) if isinstance(item, dict) else 0))
+        stack.extend((child, depth + 1) for child in children if isinstance(child, (dict, list)))
 
 
 def _suppress(result: Result, empty) -> Result:
@@ -384,13 +417,11 @@ class Redactor:
         return declared + _patterns(data, budget)
 
     def _spans(self, data: bytes, budget: Budget) -> list[tuple[int, int, str]]:
-        views = _views(data, budget)
-        budget.scan(sum(len(view.data) for view in views), len(self.forms) + PATTERN_COUNT)
+        views = _views(data, budget, len(self.forms) + PATTERN_COUNT)
         return [view.span(*span) for view in views for span in self._found(view.data, budget)]
 
     def reconstructs(self, data: bytes, budget: Budget) -> bool:
-        views = _views(data, budget)
-        budget.scan(sum(len(view.data) for view in views), len(self.forms))
+        views = _views(data, budget, len(self.forms))
         return any(form in view.data for view in views for form in self.forms)
 
     def apply(self, data: bytes, run: Pass) -> bytes:
@@ -420,10 +451,10 @@ class Redactor:
         return self._mask_leaf(value, kind, run)
 
     def _rekeyed(self, pairs, run: Pass) -> dict:
-        out: dict = {}
+        keys = Keys()
         for key, value in pairs:
-            out[_free_key(out, self._string(key, run))] = value
-        return out
+            keys.out[keys.free(self._string(key, run), run.budget)] = value
+        return keys.out
 
     def _member(self, key: str, value, pair: str | None, run: Pass):
         kind = pair if pair and key == "value" else _key_kind(key)
@@ -441,28 +472,51 @@ class Redactor:
         return self._string(value, run) if isinstance(value, str) else value
 
     def json(self, value) -> Result:
-        check_depth(value)
+        check_shape(value)
         result, budget = Result(None), Budget()
         result.data = self._walk(value, Pass(result.kinds, budget))
-        return _suppress(result, None) if self.reconstructs(serialize(result.data), budget) else result
+        result.encoded = serialize(result.data)
+        if self.reconstructs(result.encoded, budget):
+            result.encoded = b""
+            return _suppress(result, None)
+        return result
+
+
+def _bounded(chunks) -> list[str]:
+    parts, size = [], 0
+    for chunk in chunks:
+        size += len(chunk)
+        if size > SERIAL_LIMIT:
+            raise RedactError(f"the redacted JSON is larger than {SERIAL_LIMIT} bytes; nothing was written")
+        parts.append(chunk)
+    return parts
 
 
 def serialize(value) -> bytes:
+    encoder = json.JSONEncoder(indent=2, ensure_ascii=True, allow_nan=False)
     try:
-        text = json.dumps(value, indent=2, ensure_ascii=True, allow_nan=False)
+        parts = _bounded(encoder.iterencode(value))
     except ValueError as e:
         raise RedactError(f"the value has a number that standard JSON cannot hold: {e}") from e
-    return (text + "\n").encode("ascii")
+    parts.append("\n")
+    return "".join(parts).encode("ascii")
 
 
 def _no_constant(name: str):
     raise ValueError(f"{name} is not standard JSON")
 
 
+def _finite(text: str) -> float:
+    value = float(text)
+    if math.isinf(value):
+        raise ValueError(f"{text} is outside the range of a JSON number here")
+    return value
+
+
 def _json_value(data: bytes, strict: bool) -> list:
     try:
-        value = json.loads(data, parse_constant=_no_constant)
-        check_depth(value)
+        value = json.loads(data, parse_constant=_no_constant, parse_float=_finite)
+        check_shape(value)
     except (ValueError, RecursionError, RedactError) as e:
         if strict:
             raise RedactError(f"the input is not standard JSON: {e}") from e
@@ -476,5 +530,5 @@ def artifact(data: bytes, fmt: str, declared: list[str]) -> Result:
     if not parsed:
         return redactor.text(data)
     result = redactor.json(parsed[0])
-    result.data, result.format = (b"" if result.suppressed else serialize(result.data)), "json"
+    result.data, result.format = result.encoded, "json"
     return result

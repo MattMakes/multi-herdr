@@ -110,6 +110,9 @@ ENCODERS = {
     "json": json_escape,
     "hex": lambda s, rng: s.encode("utf-8").hex(),
     "b64": lambda s, rng: b64_inside(s.encode("utf-8"), rng),
+    "percent_twice": lambda s, rng: percent_all(percent_all(s, rng, True), rng, False),
+    "json_of_percent": lambda s, rng: json_escape(percent_all(s, rng, False), rng),
+    "percent_of_json": lambda s, rng: percent_all(json_escape(s, rng), rng, True),
 }
 
 
@@ -868,6 +871,64 @@ class RedactTests(RecreateCase):
         with self.assertRaises(redact.RedactError):
             redact.Redactor([]).json({"latency": float("nan")})
 
+    def test_auto_reads_json_with_an_exponent_outside_float_range_as_text(self) -> None:
+        src = self.artifact("range.json", '{"latency": 1e400, "small": -1e400}')
+        report, out = self.redact(src)
+        self.assertEqual(report["format"], "text")
+        self.assertEqual(out, src.read_bytes())
+        r = self.refused("--input", str(src), "--output", str(src.with_name("range.out")), "--format", "json")
+        self.assertIn("standard JSON", r.stderr)
+
+    def test_json_serialization_stops_at_its_byte_limit(self) -> None:
+        with mock.patch.object(redact, "SERIAL_LIMIT", 4096, create=True):
+            with self.assertRaises(redact.RedactError) as caught:
+                redact.serialize([[0] * 100] * 1000)
+            self.assertIn("4096", str(caught.exception))
+            self.assertEqual(redact.serialize([1, 2]), b"[\n  1,\n  2\n]\n")
+
+    def test_a_json_value_with_too_many_nodes_is_refused_before_the_walk(self) -> None:
+        wide = [[i, str(i)] for i in range(600)]
+        with mock.patch.object(redact, "NODE_LIMIT", 1000, create=True):
+            with self.assertRaises(redact.RedactError) as caught:
+                redact.Redactor([]).json(wide)
+            self.assertIn("1000", str(caught.exception))
+            text = redact.artifact(json.dumps(wide).encode(), "auto", [])
+            self.assertEqual(text.format, "text")
+            with self.assertRaises(redact.RedactError):
+                redact.artifact(json.dumps(wide).encode(), "json", [])
+            self.assertEqual(redact.Redactor([]).json(wide[:300]).data, wide[:300])
+
+    def test_many_keys_that_redact_to_one_marker_take_linear_work(self) -> None:
+        count = 10000
+        storage = {f"sk-{i:024d}": i for i in range(count)}
+        started = time.monotonic()
+        result = redact.Redactor([]).json(storage)
+        self.assertLess(time.monotonic() - started, 3)
+        self.assertEqual(len(result.data), count)
+        self.assertEqual(sorted(result.data.values()), list(range(count)))
+        self.assertEqual(result.data["[REDACTED:token]"], 0)
+        self.assertEqual(result.data[f"[REDACTED:token]#{count}"], count - 1)
+
+    def test_a_literal_suffixed_key_keeps_its_name_and_value(self) -> None:
+        first, second, third = "sk-" + "a" * 24, "sk-" + "b" * 24, "sk-" + "c" * 24
+        storage = {first: 1, "[REDACTED:token]#2": 2, second: 3, "[REDACTED:token]#4": 4, third: 5}
+        data = redact.Redactor([]).json(storage).data
+        self.assertEqual(data, {"[REDACTED:token]": 1, "[REDACTED:token]#2": 2, "[REDACTED:token]#3": 3,
+                                "[REDACTED:token]#4": 4, "[REDACTED:token]#5": 5})
+
+    def test_a_declared_secret_under_2_encoding_layers_does_not_survive(self) -> None:
+        forms = [
+            "S3cr3t%252FV%2540lue%252B42",
+            "S3cr3t%252fV%2540lue%252b42",
+            "S3cr3t\\u00252FV\\u002540lue%2B42",
+            "S3cr3t%5Cu002FV%5Cu0040lue%5Cu002b42",
+            "S3cr3t\\\\u002FV\\\\u0040lue\\\\u002b42",
+        ]
+        src = self.artifact("nested.log", "\n".join(f"<{f}>" for f in forms))
+        report, out = self.redact(src, "--secrets-file", str(self.secrets_file(self.SECRET)))
+        self.assertFalse(report["suppressed"])
+        self.assertEqual(out.decode().split("\n"), ["<[REDACTED:secret]>"] * len(forms))
+
     def test_bad_secrets_and_deep_json_fail_with_a_typed_error(self) -> None:
         src = self.artifact("a.log", "hello")
         out = str(self.c / "runs" / "a.out")
@@ -926,6 +987,7 @@ class RedactTests(RecreateCase):
         redacted = json.loads(json_out)
         self.assertEqual(len(redacted), len(cases))
         for (seed, encoder, secret, form), item in zip(cases, redacted):
+            self.assertNotIn(form, item, f"seed {seed}: {encoder} form {form!r} survived in JSON")
             self.assertNotIn(secret, item, f"seed {seed}: {encoder} secret survived in JSON")
 
     def test_paths_outside_contaminated_and_short_secrets_are_refused(self) -> None:
