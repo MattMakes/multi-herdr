@@ -1,0 +1,263 @@
+schema_version: 1
+skill: blender-simulation
+source_digest: "sha256:9263f6d568167883ff9aded79f6faa3793fe872b3202abf16102eaa2bf9845dc"
+kind: workflow
+intent: >-
+  Set up, bake and verify physics simulations in Blender 5.2: Bullet rigid
+  bodies (volume-times-density mass, collision shapes, headless bake to
+  quaternion keyframes), classic Cloth modifier presets and vertex-group
+  pinning, experimental 5.2 node-based Cloth/Hair Dynamics (XPBD, Collider,
+  Effectors Collection, tearing, Custom Force), Mantaflow liquids/smoke/fire,
+  and GN simulation zones. Deep branches in scripts/sim_setup.py and
+  scripts/_bpyx.py cover --friction, --bounce, --save, extra collision shapes,
+  @attr attribute binding in --set, automatic passive MESH upgrade, soft-jiggle
+  game bones, and the Python run()/@@JSON@@ CLI contract.
+triggers:
+  - phrase: "Blender physics simulation for rigid bodies, cloth, fluids or hair"
+    when: "the task adds falling objects, destruction, drapes, flags, liquids, smoke or hair motion in Blender"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "headless simulation baking or rigid-body bake to keyframes"
+    when: "a Blender simulation must bake in background mode or export rigid-body motion as keyframes"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose between Bullet rigid body, classic cloth, 5.2 XPBD, Mantaflow, GN sim zone or game jiggle"
+    when: "a dynamic effect needs the right Blender 5.2 physics solver"
+    depth: 1
+    source: {file: SKILL.md, section: Choose the solver}
+  - phrase: "pre-fracture mesh with Cell Fracture or GN Voronoi for destruction"
+    when: "an object must shatter or break under rigid-body physics"
+    depth: 1
+    source: {file: SKILL.md, section: Choose the solver}
+  - phrase: "soft jiggle for games with spring bones or Wiggle constraints"
+    when: "a game asset needs lightweight secondary motion instead of cloth or rigid-body simulation"
+    depth: 1
+    source: {file: SKILL.md, section: Choose the solver}
+  - phrase: "real density mass and passive concave MESH collider for rigid bodies"
+    when: "rigid bodies need physically based mass from volume or stable concave collisions"
+    depth: 1
+    source: {file: SKILL.md, section: Rigid bodies}
+  - phrase: "classic cloth presets (cotton, denim, leather, rubber, silk), pinning or shape-key drape"
+    when: "a quad garment, flag or drape uses the classic Cloth modifier"
+    depth: 1
+    source: {file: SKILL.md, section: Classic cloth}
+  - phrase: "5.2 Cloth Dynamics (Experimental), Hair Dynamics, tearing, Custom Force or GeometryNodeXPBDSolver"
+    when: "the task uses Blender 5.2 node-based XPBD dynamics, cloth tearing, Effectors Collection or hair bundles"
+    depth: 1
+    source: {file: SKILL.md, section: "Node-based dynamics (5.2, experimental)"}
+  - phrase: "Mantaflow liquid, smoke or fire domain, flow, effector and fluid.bake_all"
+    when: "the scene needs simulated liquids, smoke or fire with headless Mantaflow baking"
+    depth: 1
+    source: {file: SKILL.md, section: "Fluids (Mantaflow) quick setup"}
+  - phrase: "objects tunnelling through colliders or cloth exploding at frame 1"
+    when: "a baked simulation penetrates colliders, explodes on frame 1 or loses cache after edits"
+    depth: 1
+    source: {file: SKILL.md, section: Gotchas}
+  - phrase: "sim_setup.py --shape primitives (CYLINDER, CONE, COMPOUND), --friction, --bounce or --save"
+    when: "rigid-body setup needs non-default collision shapes, friction, restitution or saving the .blend"
+    depth: 2
+    source: {file: scripts/sim_setup.py, section: run}
+  - phrase: "bind a named attribute to a GN Cloth Dynamics input with @attr in --set"
+    when: "a Cloth Dynamics node-group input such as Pin Group must read a mesh attribute"
+    depth: 2
+    source: {file: scripts/sim_setup.py, section: _set_inputs}
+  - phrase: "call sim_setup.py from MCP or Python via run() or parse @@JSON@@ CLI output"
+    when: "a simulation script runs through Python import or headless Blender CLI"
+    depth: 2
+    source: {file: scripts/_bpyx.py, section: cli}
+skill_links:
+  - type: depends_on
+    target: blender-core
+    class: gating
+    reason: "SKILL.md designates blender-core as the owner of the live MCP and headless execution model."
+  - type: composes_with
+    target: blender-geometry-nodes
+    class: informational
+    when: ["the simulation uses a GN Simulation zone, custom XPBD solver or procedural Voronoi fracture"]
+    reason: "SKILL.md delegates procedural simulation zones to blender-geometry-nodes."
+  - type: composes_with
+    target: blender-export-pipelines
+    class: informational
+    when: ["baked rigid-body actions or simulated meshes must be exported to a game engine"]
+    reason: "SKILL.md sends baked rigid-body actions to blender-export-pipelines for export."
+  - type: composes_with
+    target: blender-asset-qa
+    class: informational
+    when: ["cloth explodes at frame 1 or meshes may have interpenetration or zero-area faces"]
+    reason: "SKILL.md tells workers to run blender-asset-qa to diagnose exploding cloth geometry."
+  - type: composes_with
+    target: blender-clothing
+    class: informational
+    when: ["draping game garments or cleaning simulated cloth into a game mesh"]
+    reason: "blender-clothing relies on classic cloth settings from blender-simulation for garment draping."
+  - type: composes_with
+    target: blender-hair-grooming
+    class: informational
+    when: ["creating hair curves, guides and bundled hair node assets before Hair Dynamics"]
+    reason: "blender-hair-grooming creates the hair curve grooms whose motion Hair Dynamics simulates."
+  - type: composes_with
+    target: blender-scene-setup
+    class: informational
+    when: ["scene units, object scale or frame rate must be configured before tuning physics"]
+    reason: "Simulations depend on real-world scale and scene.render.fps set during scene setup."
+  - type: composes_with
+    target: blender-animation
+    class: informational
+    when: ["baked rigid-body keyframes or bone-driven soft jiggle must be edited as actions"]
+    reason: "Keyframed rigid-body motion and baked Wiggle bone constraints become standard Blender actions."
+  - type: similar_to
+    target: blender-weather-fx
+    class: informational
+    reason: "Both create dynamic effects; blender-weather-fx uses simulation-free Geometry Nodes loops rather than baked physics."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Set real scale and frame rate, check mesh readiness and choose the physics solver."
+    entry_conditions: ["a Blender scene requires simulated physical motion"]
+    exit_conditions: ["scene.render.fps and unit scale are set, meshes are clean and 1 solver is chosen"]
+    steps:
+      - id: set-fps-and-scale
+        when: "before configuring or tuning any physics simulation"
+        do: "Set scene.render.fps and real-world scale (1 unit = 1 m); ensure objects do not start interpenetrated and cloth meshes use even quads (2-5 cm edges for clothing, no n-gons)."
+        check: "scene.render.fps is set, objects have applied unit scale and no starting interpenetration"
+        source: {file: SKILL.md, section: Rules}
+      - id: choose-solver
+        when: "the desired physical effect is known"
+        do: "Pick 1 solver from the table: Bullet Rigid Body (pre-fracture with Cell Fracture or GN Voronoi for destruction), Classic Cloth, 5.2 node-based Cloth/Hair Dynamics (XPBD), Mantaflow fluid, GN Simulation zone, or game-engine spring/Wiggle bones."
+        check: "1 solver is named and matches the target render or game-engine requirement"
+        needs: [set-fps-and-scale]
+        source: {file: SKILL.md, section: Choose the solver}
+  - id: configure
+    type: ACT
+    goal: "Configure the chosen physics solver, colliders and frame range."
+    entry_conditions: ["scene scale and FPS are set and 1 solver is chosen"]
+    exit_conditions: ["physics settings, colliders and synced cache frame ranges are applied"]
+    steps:
+      - id: setup-rigid-bodies
+        when: "the solver is Bullet Rigid Body"
+        do: "Run scripts/sim_setup.py with --rigid, explicit --active and --passive object names, --density (wood 500-700, concrete 2400, steel 7850, plastic 950 kg/m3), --shape (CONVEX_HULL dynamic, MESH passive concave or primitive), --friction, --bounce and --frames; substeps 10, iterations 10 and 1 mm margin are set automatically."
+        check: "sim_setup.py emits JSON with ok true and per-object type, shape and computed mass"
+        needs: [choose-solver]
+        optional: true
+        source: {file: scripts/sim_setup.py, section: run}
+      - id: setup-classic-cloth
+        when: "the solver is Classic Cloth for production clothing, flags or drapes"
+        do: "Run scripts/sim_setup.py with --cloth, --preset (cotton, denim, leather, rubber or silk), optional --pin vertex group (weight 1), --colliders and --frames; animate pinned verts with hooks or an armature and raise quality for fast motion."
+        check: "sim_setup.py emits JSON with ok true, cloth preset, pin group and COLLISION colliders"
+        needs: [choose-solver]
+        optional: true
+        source: {file: scripts/sim_setup.py, section: run}
+      - id: setup-gn-dynamics
+        when: "the solver is 5.2 node-based Cloth Dynamics (Experimental) or Hair Dynamics"
+        do: "For cloth, run scripts/sim_setup.py with --gn-cloth, --colliders, optional --pin and --set Name=value (or Name=@attr) to append Cloth Dynamics and Collider assets into Effectors Collection; for hair, use Add -> Empty Hair (Capture Rest Geometry) with Hair Dynamics; add a Custom Force for wind and pin the Blender version."
+        check: "the object holds the appended dynamics node group and colliders carry Collider modifiers inside Effectors Collection"
+        needs: [choose-solver]
+        optional: true
+        source: {file: SKILL.md, section: "Node-based dynamics (5.2, experimental)"}
+      - id: setup-mantaflow-fluid
+        when: "the solver is Mantaflow liquid, smoke or fire"
+        do: "Add a FLUID DOMAIN modifier (LIQUID or GAS, resolution 64 preview / 128-256 final, cache directory set, cache_type ALL for headless), add FLOW objects (LIQUID/SMOKE/FIRE, INFLOW/GEOMETRY) and EFFECTOR obstacles."
+        check: "domain, flow and effector FLUID modifiers exist with cache_type ALL and a cache directory set"
+        needs: [choose-solver]
+        optional: true
+        source: {file: SKILL.md, section: "Fluids (Mantaflow) quick setup"}
+  - id: bake
+    type: ACT
+    goal: "Bake the simulation deterministically before rendering or exporting."
+    entry_conditions: ["the solver, colliders and frame range are configured"]
+    exit_conditions: ["caches or sampled keyframes exist across the full frame range"]
+    steps:
+      - id: bake-simulation
+        when: "the simulation setup is complete"
+        do: "Bake before rendering or exporting: pass --bake to scripts/sim_setup.py to step frames sequentially from frame_start to frame_end (headless point caches and GN sim zones), use object.geometry_node_bake_single for per-modifier GN bakes, or run bpy.ops.fluid.bake_all() under temp_override with the Mantaflow domain active (test at resolution 64 first)."
+        check: "sim_setup.py reports final_frame with per-object loc and min_z, or the bake operator returns FINISHED"
+        needs: [choose-solver]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Rules}
+      - id: bake-rigid-to-keyframes
+        when: "rigid-body motion must be exported to a game engine"
+        do: "Pass --to-keys alongside --bake in scripts/sim_setup.py so the script samples active matrix_world per frame, removes the rigid body and inserts quaternion location/rotation keyframes."
+        check: "sim_setup.py JSON lists the active object names under baked_to_keyframes"
+        needs: [setup-rigid-bodies, bake-simulation]
+        optional: true
+        report_skip_reason: true
+        source: {file: scripts/sim_setup.py, section: run}
+  - id: verify
+    type: VERIFY
+    goal: "Confirm contact, stability and absence of tunnelling or frame-1 explosions."
+    entry_conditions: ["the simulation is baked"]
+    exit_conditions: ["frames are inspected and numeric bounds confirm contact"]
+    steps:
+      - id: verify-contact-and-frames
+        when: "baking finishes"
+        do: "Inspect frames with look(mode=\"frames\") and compare reported final positions and min_z against collider top heights to verify contact and no tunnelling."
+        check: "min_z matches the collider top height within tolerance and inspected frames show no tunnelling or explosion"
+        needs: [bake-simulation]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Rules}
+  - id: recover
+    type: RECOVER
+    goal: "Repair tunnelling, exploding cloth and invalidated caches, then re-bake."
+    entry_conditions: ["verification shows tunnelling or explosion, or parameters changed after baking"]
+    exit_conditions: ["defects are fixed and fresh caches are baked"]
+    steps:
+      - id: fix-tunnelling
+        when: "objects tunnel through colliders"
+        do: "Thicken thin colliders, raise rigid-body substeps or cloth quality steps, or increase collision distance, then re-bake."
+        check: "re-baked min_z and inspected frames show objects resting on or deflected by colliders"
+        needs: [verify-contact-and-frames]
+        optional: true
+        source: {file: SKILL.md, section: Gotchas}
+      - id: fix-exploding-cloth
+        when: "cloth explodes at frame 1"
+        do: "Run blender-asset-qa to find starting interpenetration or zero-area faces, fix geometry or offset the starting pose, then re-bake."
+        check: "blender-asset-qa reports no zero-area face or interpenetration and early frames remain stable"
+        needs: [verify-contact-and-frames]
+        optional: true
+        source: {file: SKILL.md, section: Gotchas}
+      - id: rebake-after-changes
+        when: "frame range, geometry or solver settings change after a bake"
+        do: "Re-bake the simulation because any setting or frame-range edit invalidates point and dynamics caches."
+        check: "the fresh bake completes for the updated frame range and reports new final bounds"
+        needs: [bake-simulation]
+        optional: true
+        source: {file: SKILL.md, section: Gotchas}
+  - id: finalize
+    type: FINALIZE
+    goal: "Save the baked scene or convert and export simulation outputs."
+    entry_conditions: ["the baked simulation passed verification"]
+    exit_conditions: ["the .blend is saved or actions, shape keys or caches are exported"]
+    steps:
+      - id: save-or-export-result
+        when: "the baked simulation is verified"
+        do: "Save the .blend via --save, apply a static cloth drape as a shape key (modifier_apply_as_shapekey) or export an Alembic/point cache for render, or export baked rigid-body/bone actions with blender-export-pipelines."
+        check: "the saved .blend or exported action/cache file exists on disk with non-zero size"
+        needs: [verify-contact-and-frames]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Rigid bodies}
+findings:
+  - code: other
+    severity: medium
+    detail: "In scripts/sim_setup.py, passing --rigid --active <names> without --passive passes [] to _bpyx.objects([]), which falls back to all selected or visible meshes and turns every visible mesh (including the active objects) into PASSIVE; omitting --active similarly marks all visible meshes ACTIVE."
+    target: scripts/sim_setup.py
+  - code: other
+    severity: medium
+    detail: "In scripts/sim_setup.py, --to-keys is evaluated only inside `if bake:`; passing --rigid --to-keys without --bake silently skips keyframe baking without raising an error or warning."
+    target: scripts/sim_setup.py
+  - code: dead_command_ref
+    severity: low
+    detail: "SKILL.md Rules tells the agent to verify with look(mode=\"frames\"), which is an external MCP tool from blender-core, and gives no headless visual verification command for background runs."
+    target: verify-contact-and-frames
+  - code: unannounced_branch
+    severity: low
+    detail: "The description and One call section omit sim_setup.py flags --friction, --bounce, --save, extra collision shapes (CYLINDER, CONE, COMPOUND), @attr attribute binding in --set, the Python run(**kwargs) API, and the soft-jiggle game-bone alternative."
+    target: scripts/sim_setup.py
+  - code: missing_verify
+    severity: low
+    detail: "SKILL.md provides numeric min_z contact checks for sim_setup.py --bake runs, but defines no verification check for Mantaflow fluid bakes or Hair Dynamics runs, neither of which sim_setup.py automates."
+    target: setup-mantaflow-fluid
+  - code: missing_finalize
+    severity: low
+    detail: "SKILL.md has no finalize checklist for saving the .blend (--save is omitted from all One call examples) or verifying exported Alembic caches, shape keys and baked actions."
+    target: save-or-export-result
