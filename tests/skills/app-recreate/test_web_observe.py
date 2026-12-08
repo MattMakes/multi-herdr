@@ -168,6 +168,7 @@ class WebMock:
             peer.event(method, params, s)
         peer.reply(msg, {"frameId": "F1", "loaderId": "L1"})
         peer.event("Page.loadEventFired", {"timestamp": 1.0}, s)
+        peer.event("Page.lifecycleEvent", {"frameId": "F1", "loaderId": "L1", "name": "load"}, s)
 
     def map_events(self) -> list[tuple[str, dict]]:
         return [
