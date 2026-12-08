@@ -1,0 +1,240 @@
+schema_version: 1
+skill: swift-format-style
+source_digest: "sha256:afe6aede8a5b9a4cdfd797347300acbb8a8daf4ac7eee42d5b35c138dba3120b"
+kind: reference
+intent: >-
+  Write and review Swift code that formats values for display with FormatStyle
+  and .formatted() instead of legacy Formatter subclasses or String(format:).
+  SKILL.md holds a 6-step review order, the core never-rules and the review
+  output format; 6 reference files hold the deep branches: the Verbatim
+  nil-locale and calendar pitfalls, fixed wire formats with ISO 8601 or a POSIX
+  locale, SwiftUI Stopwatch and Timer styles (Xcode 16+), AttributedString
+  runs for styled numbers, parsing with ParseStrategy, and custom
+  FormatStyle and ParseableFormatStyle types.
+triggers:
+  - phrase: "format a number, date, duration, measurement, list, name, byte count or URL for display"
+    when: "Swift code turns a value into text that the user sees"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "String(format:) or a Formatter subclass in Swift code"
+    when: "a review finds DateFormatter, NumberFormatter, MeasurementFormatter, ByteCountFormatter or C-style formatting"
+    depth: 0
+    source: {file: SKILL.md, section: Core Instructions}
+  - phrase: "Text with string interpolation of a formatted value"
+    when: "a SwiftUI Text view wraps .formatted() inside an interpolation"
+    depth: 1
+    source: {file: SKILL.md, section: Core Instructions}
+  - phrase: "mm:ss or h:mm:ss timer text built by hand"
+    when: "code splits seconds into minutes and hours with division and String(format:)"
+    depth: 2
+    source: {file: references/anti-patterns.md, section: Common duration formatting mistakes}
+  - phrase: "fixed yyyy-MM-dd wire format"
+    when: "a date string must stay the same on every locale and calendar"
+    depth: 2
+    source: {file: references/anti-patterns.md, section: Common date formatting mistakes}
+  - phrase: "verbatim date output shows M02 or a wrong year"
+    when: ".verbatim() omits the locale or uses calendar .current for a fixed format"
+    depth: 2
+    source: {file: references/anti-patterns.md, section: Verbatim locale pitfall}
+  - phrase: "NumberFormatter with locale set to Locale.current"
+    when: "code sets a locale that FormatStyle already applies by default"
+    depth: 2
+    source: {file: references/anti-patterns.md, section: Unnecessary manual locale handling}
+  - phrase: "currency, rounding, sign or compact notation"
+    when: "a number needs a currency, a fixed precision, a sign rule, a scale or compact notation"
+    depth: 2
+    source: {file: references/numeric-styles.md, section: Currency style}
+  - phrase: "localized digits or number systems"
+    when: "a number must show Arabic-Indic or other numbering systems"
+    depth: 3
+    source: {file: references/numeric-styles.md, section: Localizing number systems}
+  - phrase: "parse a number or currency string back to a value"
+    when: "user input text must become a Decimal, Double or Int"
+    depth: 3
+    source: {file: references/numeric-styles.md, section: Parsing}
+  - phrase: "relative date or anchored relative date"
+    when: "text reads 'yesterday', '3 days ago' or a time relative to a fixed anchor"
+    depth: 2
+    source: {file: references/date-styles.md, section: Anchored relative (Xcode 16+)}
+  - phrase: "date range or components between two dates"
+    when: "the UI shows an interval or the elapsed units between 2 dates"
+    depth: 2
+    source: {file: references/date-styles.md, section: Interval (date range)}
+  - phrase: "parse a date string"
+    when: "a string must become a Date with Date.FormatStyle or a parse strategy"
+    depth: 3
+    source: {file: references/date-styles.md, section: Parsing dates}
+  - phrase: "Duration units with width, zero values or fractional seconds"
+    when: "a duration must read '1 hr, 5 min' with a unit limit or a fractional part"
+    depth: 2
+    source: {file: references/duration-styles.md, section: Units style}
+  - phrase: "measurement usage such as road, person height or weather"
+    when: "a unit must convert to the locale's preferred unit for a use case"
+    depth: 2
+    source: {file: references/other-styles.md, section: Usage}
+  - phrase: "custom unit in a Measurement"
+    when: "code defines a Dimension subclass and formats it"
+    depth: 3
+    source: {file: references/other-styles.md, section: Custom units}
+  - phrase: "custom FormatStyle or ParseableFormatStyle"
+    when: "no built-in style fits and the code must add a style with dot syntax or parsing"
+    depth: 2
+    source: {file: references/other-styles.md, section: Custom FormatStyle}
+  - phrase: "live Stopwatch or countdown Timer in SwiftUI"
+    when: "a Text view must count up from a start date or down inside a date range"
+    depth: 2
+    source: {file: references/swiftui.md, section: Stopwatch and Timer (Xcode 16+)}
+  - phrase: "color the integer and fraction parts of a formatted number"
+    when: "formatted output needs per-run styling with AttributedString"
+    depth: 3
+    source: {file: references/swiftui.md, section: AttributedString output for styled formatting}
+skill_links:
+  - type: composes_with
+    target: swiftui-pro
+    when: ["the formatted value is shown in a SwiftUI Text view"]
+    reason: "Text(_:format:) and view rules meet the SwiftUI review rules that swiftui-pro owns."
+  - type: composes_with
+    target: swift-concurrency-pro
+    when: ["code moves formatting to a background queue"]
+    reason: "the thread-safety rule for FormatStyle value types relates to the concurrency rules that swift-concurrency-pro owns."
+  - type: similar_to
+    target: swift-code-audit
+    when: ["the task is a general Swift review"]
+    reason: "both skills review Swift code for outdated patterns, but this skill is limited to display formatting."
+scenes:
+  - id: review
+    type: VERIFY
+    goal: "Review Swift display-formatting code in the SKILL.md order."
+    entry_conditions: ["the user asks for a review of formatting code"]
+    exit_conditions: ["findings are grouped by file with before/after fixes and a prioritized summary"]
+    steps:
+      - id: check-legacy-patterns
+        when: "a review starts"
+        do: "Scan for String(format:) and Formatter subclasses and replace them with FormatStyle equivalents using references/anti-patterns.md."
+        check: "no String(format:) number formatting and no display Formatter subclass remains, except a fixed wire format"
+        source: {file: references/anti-patterns.md, section: Legacy Formatter subclasses}
+      - id: check-numeric-styles
+        when: "the code formats numbers, percents or currency"
+        do: "Validate number, percent and currency styles with references/numeric-styles.md."
+        check: "currency values use Decimal and a currency code, and no style sets a locale without a reason"
+        needs: [check-legacy-patterns]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/numeric-styles.md, section: Currency style}
+      - id: check-date-styles
+        when: "the code formats dates or times"
+        do: "Validate date and time styles with references/date-styles.md."
+        check: "every fixed format uses .iso8601 or .verbatim with a POSIX locale and a Gregorian calendar"
+        needs: [check-legacy-patterns]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/date-styles.md, section: Verbatim}
+      - id: check-duration-styles
+        when: "the code formats durations"
+        do: "Validate Duration styles with references/duration-styles.md."
+        check: "no manual minute and second arithmetic remains and the deployment target is iOS 16+ or macOS 13+"
+        needs: [check-legacy-patterns]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/duration-styles.md, section: Time style}
+      - id: check-other-styles
+        when: "the code formats measurements, lists, person names, byte counts or URLs"
+        do: "Validate those styles with references/other-styles.md."
+        check: "each legacy formatter for these types has a FormatStyle replacement"
+        needs: [check-legacy-patterns]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/other-styles.md, section: Measurement style}
+      - id: check-swiftui-text
+        when: "the code shows formatted values in SwiftUI"
+        do: "Check Text views with references/swiftui.md."
+        check: "each Text uses the format: parameter and none wraps .formatted() in an interpolation"
+        needs: [check-legacy-patterns]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/swiftui.md, section: Core rule}
+      - id: write-review-output
+        when: "all checks are done"
+        do: "Group findings by file with line, anti-pattern and before/after fix; skip clean files; end with a prioritized summary."
+        check: "the output has 1 heading per file with issues and ends with a Summary list"
+        needs: [check-legacy-patterns]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Output Format}
+  - id: fix
+    type: ACT
+    goal: "Write or fix formatting code directly when the user asks for a change."
+    entry_conditions: ["the user asks to write or fix formatting code, not to review it"]
+    exit_conditions: ["the code uses FormatStyle APIs and no findings report was returned"]
+    steps:
+      - id: apply-format-style
+        when: "the user asks to write or fix formatting code"
+        do: "Make the edits with the matching reference file and do not return a findings report."
+        check: "the changed code has no String(format:) and no display Formatter subclass"
+        source: {file: SKILL.md, section: Output Format}
+topics:
+  - id: review-order
+    title: "Review process and partial work"
+    triggers: ["review formatting code", "which reference file to load", "partial formatting work"]
+    summary: "6 review steps map to 6 reference files; for partial work load only the matching files."
+    source: {file: SKILL.md}
+  - id: core-rules
+    title: "Core instructions and never-rules"
+    triggers: ["String(format:) never", "DispatchQueue for formatting", "Decimal for currency", "iOS 15 minimum", "Codable and Hashable styles"]
+    summary: "OS minimums, the ban on legacy Formatter subclasses and String(format:), Text(_:format:), Decimal for money, default locale and the wire-format exception."
+    source: {file: SKILL.md, section: Core Instructions}
+  - id: output-format
+    title: "Review output format"
+    triggers: ["review findings by file", "before/after fix", "prioritized summary"]
+    summary: "Findings per file with line, anti-pattern name and before/after code; a Summary list ends the report; write requests skip the report."
+    source: {file: SKILL.md, section: Output Format}
+  - id: anti-patterns
+    title: "Anti-patterns"
+    triggers: ["String(format:) replacement", "Formatter to FormatStyle table", "verbatim nil locale", "redundant locale"]
+    summary: "8 sections: C-style formatting, a table of 8 Formatter replacements, manual durations, DateFormatter, SwiftUI interpolation, the Verbatim locale pitfall and redundant locale handling."
+    source: {file: references/anti-patterns.md, section: "Anti-patterns: Legacy formatting to replace"}
+  - id: numeric-styles
+    title: "Numeric styles"
+    triggers: ["number precision", "rounding rule", "percent style", "currency presentation", "compact notation", "number parsing"]
+    summary: "Number, percent and currency styles with rounding, sign, grouping, precision, notation, scale, locale, number systems and parsing."
+    source: {file: references/numeric-styles.md, section: Numeric styles}
+  - id: date-styles
+    title: "Date styles"
+    triggers: ["Date.FormatStyle compositing", "dateTime presets", "ISO 8601", "relative date", "verbatim", "HTTP date", "date interval", "date parsing"]
+    summary: "Compositing and component options, presets, ISO 8601, relative and anchored relative, Verbatim and its pitfalls, HTTP, interval, components and parsing."
+    source: {file: references/date-styles.md, section: Date styles}
+  - id: duration-styles
+    title: "Duration styles"
+    triggers: ["Duration.TimeFormatStyle", "Duration.UnitsFormatStyle", "maximumUnitCount", "zeroValueUnits", "fractionalPart"]
+    summary: "Time style with patterns and locale; Units style with allowed units, width, unit count, zero units, value length and fractional part."
+    source: {file: references/duration-styles.md, section: Duration styles}
+  - id: other-styles
+    title: "Measurement, list, name, byte count, URL and custom styles"
+    triggers: ["MeasurementFormatter replacement", "list style", "person name style", "byte count style", "URL style", "custom FormatStyle", "ParseableFormatStyle"]
+    summary: "Measurement width, usage, custom units and hidesScaleName; list, person name, byte count and URL styles; custom FormatStyle and ParseableFormatStyle."
+    source: {file: references/other-styles.md, section: Other styles}
+  - id: swiftui-integration
+    title: "SwiftUI integration"
+    triggers: ["Text(_:format:)", "Stopwatch style", "Timer style", "TimeDataSource", ".attributed output", "numberPart run"]
+    summary: "The format: parameter rule, Stopwatch and Timer styles with TimeDataSource, and AttributedString runs for styled output."
+    source: {file: references/swiftui.md, section: SwiftUI integration}
+findings:
+  - code: unannounced_branch
+    severity: medium
+    detail: "The description and the review steps omit parsing (numbers, dates, URLs), custom FormatStyle and ParseableFormatStyle, and AttributedString styled output. These are deep branches in the reference files."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: medium
+    detail: "The SwiftUI Stopwatch and Timer styles need Xcode 16+, and Anchored relative needs Xcode 16+. The OS minimums in Core Instructions name only iOS 15 and iOS 16 and do not name the Xcode 16 limit."
+    target: SKILL.md
+  - code: missing_verify
+    severity: low
+    detail: "No step builds the code or runs a check after the edits. The write-or-fix path ends with no verification step."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The anti-patterns table lists RelativeDateTimeFormatter, but the legacy Formatter list in Core Instructions omits it."
+    target: SKILL.md
+  - code: near_duplicate
+    severity: low
+    detail: "Verbatim locale and calendar pitfalls appear in both references/anti-patterns.md and references/date-styles.md under Verbatim pitfalls."
+    target: references/date-styles.md
