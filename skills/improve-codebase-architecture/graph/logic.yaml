@@ -1,0 +1,199 @@
+schema_version: 1
+skill: improve-codebase-architecture
+source_digest: "sha256:bd435af75c4a9017b431d9710c8bef398103c60c61b325d6c9a555d8a93ca5c1"
+kind: workflow
+intent: >-
+  Find shallow modules in a codebase and propose deepening refactors. The worker
+  scopes the scan to recent hot spots, classifies the dependencies of each
+  candidate, writes a self-contained HTML report in ai_docs/reports, and sends 1
+  QUESTION to the orchestrator. After the pick, it runs a question loop of at
+  most 3 QUESTION lines, appends Decisions so far to the report, and lists new
+  glossary terms. It never spawns a subagent, never opens a browser and never
+  asks the human.
+triggers:
+  - phrase: "find architectural friction or deepening opportunities"
+    when: "the task asks for shallow modules or deepening refactors in a codebase"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "scope named a direction (module, subsystem, pain point)"
+    when: "the task names where to look, so the commit-history hot-spot scan is skipped"
+    depth: 1
+    source: {file: SKILL.md, section: "1. Explore"}
+  - phrase: "scope larger than about 5000 lines or 3 subsystems"
+    when: "the scan area is too large for 1 worker"
+    depth: 1
+    source: {file: SKILL.md, section: "1. Explore"}
+  - phrase: "candidate contradicts an existing ADR"
+    when: "a candidate conflicts with a decision in docs/adr/"
+    depth: 1
+    source: {file: SKILL.md, section: "2. Present candidates as an HTML report"}
+  - phrase: "orchestrator rejects the candidate for a load-bearing reason"
+    when: "the pick is rejected and a future explorer would need the reason"
+    depth: 1
+    source: {file: SKILL.md, section: "3. Question loop"}
+  - phrase: "explore alternative interfaces for the deepened module"
+    when: "the shape of the deepened module has several plausible interfaces"
+    depth: 1
+    source: {file: SKILL.md, section: "3. Question loop"}
+  - phrase: "render a before/after diagram in the report"
+    when: "a candidate card needs a Mermaid, SVG or div diagram"
+    depth: 2
+    source: {file: HTML-REPORT.md, section: "Diagram patterns"}
+skill_links:
+  - type: depends_on
+    target: codebase-design
+    class: gating
+    reason: "SKILL.md requires the codebase-design vocabulary, DEEPENING.md categories and DESIGN-IT-TWICE.md pattern."
+  - type: composes_with
+    target: architecture-review
+    class: informational
+    reason: "architecture-review also judges structure; this skill adds the deepening report and the question loop."
+  - type: similar_to
+    target: system-design
+    class: informational
+    reason: "both reason about module structure; system-design designs new structure and this skill deepens existing structure."
+  - type: composes_with
+    target: research-codebase
+    class: informational
+    reason: "research-codebase maps an unfamiliar codebase before the friction scan."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Decide where to look and read the domain language."
+    entry_conditions: ["the task asks for architectural friction or deepening opportunities"]
+    exit_conditions: ["the scan scope is chosen and GLOSSARY.md and the ADRs of the area are read"]
+    steps:
+      - id: scope-scan
+        when: "the scan starts"
+        do: "Take the direction the task names. Otherwise read git log --oneline to find hot spots; widen the scope if changes are scattered."
+        check: "the notes name the paths to scan"
+        source: {file: SKILL.md, section: "1. Explore"}
+      - id: read-domain-language
+        when: "the scope is chosen"
+        do: "Read GLOSSARY.md and the ADRs in the area. Use docs/specs/ terms if there is no GLOSSARY.md. Skip ADRs if there is no ADR folder."
+        check: "the domain terms and the ADR decisions of the area are known"
+        needs: [scope-scan]
+        source: {file: SKILL.md, section: "1. Explore"}
+      - id: ask-for-more-workers
+        when: "the scope is larger than about 5000 lines or 3 subsystems"
+        do: "Send 1 QUESTION to the orchestrator that asks for more workers, 1 area per worker, and wait."
+        check: "the orchestrator answered and the scope matches the answer"
+        needs: [scope-scan]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "1. Explore"}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Read the code and note friction."
+    entry_conditions: ["the scope and the domain language are known"]
+    exit_conditions: ["friction points are noted with files"]
+    steps:
+      - id: walk-code
+        when: "the domain language is read"
+        do: "Walk the code yourself without a subagent. Note where concepts need many small modules, where interfaces match implementations, where locality is lost, where seams leak and where tests are missing."
+        check: "the notes list friction points with file paths"
+        needs: [read-domain-language]
+        source: {file: SKILL.md, section: "1. Explore"}
+  - id: reason
+    type: REASON
+    goal: "Turn friction into classified deepening candidates."
+    entry_conditions: ["friction points are noted"]
+    exit_conditions: ["each candidate has a deletion-test result, a dependency category and a checked defect claim"]
+    steps:
+      - id: apply-deletion-test
+        when: "a module looks shallow"
+        do: "Ask whether deleting the module concentrates complexity or only moves it. Keep the candidate if it concentrates."
+        check: "each candidate has a recorded deletion-test result"
+        needs: [walk-code]
+        source: {file: SKILL.md, section: "1. Explore"}
+      - id: classify-dependencies
+        when: "a candidate survives the deletion test"
+        do: "Classify its dependencies with the categories in codebase-design/DEEPENING.md. Find a caller that reaches each defect, or mark the defect latent."
+        check: "each candidate has a category tag and each defect has a caller or a latent mark"
+        needs: [apply-deletion-test]
+        source: {file: SKILL.md, section: "1. Explore"}
+  - id: report
+    type: ACT
+    goal: "Write the HTML report and ask which candidate to explore."
+    entry_conditions: ["candidates are classified"]
+    exit_conditions: ["the report file exists and the orchestrator received the pick question"]
+    steps:
+      - id: write-report
+        when: "candidates are classified"
+        do: "Write a self-contained HTML file to ai_docs/reports/architecture-<YYYY-MM-DD>-<slug>.html, or the path the plan names. Give each candidate a card with files, problem, solution, benefits, before/after diagram and strength badge. End with Top recommendation. Do not propose interfaces. Do not open it."
+        check: "the file exists and holds 1 card per candidate with the 6 required parts plus a Top recommendation section"
+        needs: [classify-dependencies]
+        source: {file: HTML-REPORT.md, section: "Candidate card"}
+      - id: flag-adr-conflicts
+        when: "a candidate contradicts an ADR and the friction is real"
+        do: "Mark the conflict in the card with a warning callout that says why the ADR is worth reopening."
+        check: "the card holds an ADR callout line"
+        needs: [write-report]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "2. Present candidates as an HTML report"}
+      - id: ask-which-candidate
+        when: "the report file is written"
+        do: "Send 1 QUESTION to the orchestrator with the report path and the candidates by name and strength: Which of these would you like to explore? Then wait."
+        check: "the orchestrator named a candidate"
+        needs: [write-report]
+        source: {file: SKILL.md, section: "2. Present candidates as an HTML report"}
+      - id: run-question-loop
+        when: "the orchestrator picked a candidate"
+        do: "Ask 1 QUESTION per open decision, at most 3 unless the plan says otherwise, each with file:line facts, 2 to 4 options and a recommendation. Wait for each answer. Ask before a change outside the plan files."
+        check: "every open decision about shape, seam, dependencies and surviving tests has an answer"
+        needs: [ask-which-candidate]
+        source: {file: SKILL.md, section: "3. Question loop"}
+      - id: explore-alternative-interfaces
+        when: "the shape of the deepened module is open"
+        do: "Read the skill codebase-design and use codebase-design/DESIGN-IT-TWICE.md."
+        check: "at least 2 interface shapes are compared in the report or the question"
+        needs: [ask-which-candidate]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "3. Question loop"}
+  - id: finalize
+    type: FINALIZE
+    goal: "Record decisions and domain-model updates."
+    entry_conditions: ["the last question loop answer is in"]
+    exit_conditions: ["the report holds Decisions so far and new terms are recorded"]
+    steps:
+      - id: append-decisions
+        when: "the last answer arrived"
+        do: "Append a section Decisions so far to the report: the shape of the deepened module, what sits behind the seam, which tests survive."
+        check: "the report holds the Decisions so far section with the 3 items"
+        needs: [run-question-loop]
+        source: {file: SKILL.md, section: "3. Question loop"}
+      - id: record-glossary-terms
+        when: "a deepened module or sharpened term is not in GLOSSARY.md"
+        do: "Add the term to GLOSSARY.md if the plan gives it. Otherwise list it in the report under Glossary terms to add and name it in the horch done summary."
+        check: "each new term is in GLOSSARY.md or in the report list and the summary"
+        needs: [run-question-loop]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "3. Question loop"}
+      - id: offer-adr-for-rejection
+        when: "the orchestrator rejects a candidate for a reason a future explorer needs"
+        do: "Send 1 QUESTION that asks whether an ADR for the rejection is wanted. Write the ADR only if the answer gives the file."
+        check: "the ADR exists at the given file, or the answer declined"
+        needs: [run-question-loop]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "3. Question loop"}
+findings:
+  - code: missing_verify
+    severity: medium
+    detail: "The body has no VERIFY step: nothing checks that the report opens as plain HTML without the CDN or that every card has the 6 required parts."
+    target: write-report
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not mention the question loop, the ADR offer or the glossary update that follow the report."
+    target: run-question-loop
+  - code: dead_skill_ref
+    severity: low
+    detail: "SKILL.md names the files codebase-design/DEEPENING.md and codebase-design/DESIGN-IT-TWICE.md; this bundle does not hold them, so the check depends on the codebase-design skill having these files."
+    target: classify-dependencies
+  - code: other
+    severity: low
+    detail: "HTML-REPORT.md says to put a fallback paragraph under each diagram, but SKILL.md does not list it among the card parts."
+    target: write-report
