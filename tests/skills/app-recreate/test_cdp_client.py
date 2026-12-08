@@ -1175,7 +1175,8 @@ class EndpointTest(CdpTestCase):
         return str(path)
 
     def installed_chrome(self) -> dict:
-        path = self.tmp / "installed-chrome"
+        path = self.tmp / "installed" / "google-chrome"
+        path.parent.mkdir(exist_ok=True)
         path.write_text("#!/bin/sh\nexit 0\n")
         path.chmod(0o700)
         return {cdp.CHROME_ENV: str(path), "PATH": NO_HORCH_PATH}
@@ -1187,7 +1188,8 @@ class EndpointTest(CdpTestCase):
         env = self.installed_chrome()
         found = cdp.resolve_endpoint(None, env=env, horch=horch, standalone=self.never)
         self.assertEqual((found.ws_url, found.source), (server.ws_url, "horch"))
-        self.assertEqual(args.read_text().strip(), f"browser endpoint --json --chrome {env[cdp.CHROME_ENV]}")
+        chrome = os.path.realpath(env[cdp.CHROME_ENV])
+        self.assertEqual(args.read_text().strip(), f"browser endpoint --json --chrome {chrome}")
 
     def test_without_an_installed_chrome_horch_never_runs(self):
         args = self.tmp / "args"
@@ -1212,6 +1214,54 @@ class EndpointTest(CdpTestCase):
                 self.assertCode("usage", cdp.http_get_json, server.http_url + "/json/version", timeout)
                 self.assertCode("usage", cdp.resolve_endpoint, server.ws_url, env={}, horch=None, standalone=self.never,
                                 timeout=timeout)
+
+
+class ChromeNameTest(CdpTestCase):
+    NAMES = ("Google Chrome", "google-chrome", "google-chrome-stable")
+
+    def program(self, name: str) -> Path:
+        path = self.tmp / "bin" / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("#!/bin/sh\nexit 0\n")
+        path.chmod(0o700)
+        return path
+
+    def refused(self, path: Path) -> str:
+        with self.assertRaises(cdp.CdpError) as caught:
+            cdp.find_chrome({cdp.CHROME_ENV: str(path), "PATH": NO_HORCH_PATH})
+        self.assertEqual(caught.exception.code, "usage")
+        return str(caught.exception)
+
+    def test_an_override_with_another_name_is_refused_with_the_permitted_names(self):
+        for name in ("helper", "chrome", "google-chrome.sh", "Google Chrome Canary", "GOOGLE-CHROME"):
+            with self.subTest(name=name):
+                message = self.refused(self.program(name))
+                self.assertIn(repr(name), message)
+                self.assertIn("is not a Google Chrome program", message)
+                for permitted in self.NAMES:
+                    self.assertIn(repr(permitted), message)
+
+    def test_a_chrome_name_that_links_to_another_program_is_refused(self):
+        link = self.tmp / "link" / "google-chrome"
+        link.parent.mkdir()
+        link.symlink_to(self.program("helper"))
+        self.assertIn("'helper'", self.refused(link))
+
+    def test_an_override_with_a_chrome_name_is_accepted(self):
+        for name in self.NAMES:
+            with self.subTest(name=name):
+                path = self.program(name)
+                found = cdp.find_chrome({cdp.CHROME_ENV: str(path), "PATH": NO_HORCH_PATH})
+                self.assertEqual(found, os.path.realpath(path))
+
+    def test_a_path_search_skips_a_chrome_name_that_links_to_another_program(self):
+        link = self.tmp / "path" / "google-chrome"
+        link.parent.mkdir()
+        link.symlink_to(self.program("helper"))
+        with mock.patch.object(cdp, "MAC_CHROME", str(self.tmp / "none" / "Google Chrome")):
+            self.assertIsNone(cdp.find_chrome({"PATH": str(link.parent)}))
+            real = self.program("google-chrome-stable")
+            self.assertEqual(cdp.find_chrome({"PATH": str(real.parent)}), os.path.realpath(real))
 
 
 class CliTest(CdpTestCase):
@@ -1326,7 +1376,8 @@ class LifecycleTest(CdpTestCase):
         self.server = self.mock()
         self.chrome_dir = self.tmp / "chrome"
         self.log = self.tmp / "starts.log"
-        self.chrome = self.tmp / "fake-chrome"
+        self.chrome = self.tmp / "fake-chrome" / "google-chrome"
+        self.chrome.parent.mkdir()
         self.chrome.write_text(FAKE_CHROME.format(python=sys.executable))
         self.chrome.chmod(0o700)
         os.environ.update(FAKE_CHROME_LOG=str(self.log), FAKE_CHROME_PORT=str(self.server.port))
@@ -1627,11 +1678,11 @@ class ChromeInputsTest(unittest.TestCase):
 
     def test_an_operator_chrome_survives_the_environment_isolation(self):
         with tempfile.TemporaryDirectory() as folder:
-            chrome = Path(folder) / "operator-chrome"
+            chrome = Path(folder) / "Google Chrome"
             chrome.write_text("#!/bin/sh\nexit 0\n")
             chrome.chmod(0o700)
             case = self.set_up({cdp.CHROME_ENV: str(chrome), "PATH": "/nonexistent"})
-            self.assertEqual(case.chrome, str(chrome))
+            self.assertEqual(case.chrome, os.path.realpath(chrome))
 
 
 if __name__ == "__main__":

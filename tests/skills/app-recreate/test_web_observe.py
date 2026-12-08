@@ -221,7 +221,7 @@ class WebCase(RecreateTestCase):
         self.manifest = json.loads(manifest.read_text())
         authority.record(t, manifest, {**self.manifest, "web": {"origin": ALLOWED, "allowed_origins": [ALLOWED]}})
         self.chrome_marker = self.tmp / "chrome-ran"
-        fake = self.tmp / "fake-chrome"
+        fake = self.tmp / "google-chrome"
         fake.write_text(f"#!/bin/sh\ntouch {self.chrome_marker}\n")
         fake.chmod(0o755)
         self.env = {"PATH": NO_HORCH_PATH, "APP_RECREATE_CHROME": str(fake)}
@@ -375,7 +375,7 @@ class BundleImportTest(WebCase):
             "dist/app.js": APP_JS, "dist/app.js.map": APP_MAP, "dist/vendor.js": VENDOR_JS,
             "dist/broken.js": BROKEN_JS, "README.txt": "not a script",
         })
-        (root / "dist" / "outside.js").symlink_to(self.tmp / "fake-chrome")
+        (root / "dist" / "outside.js").symlink_to(self.tmp / "google-chrome")
         return root
 
     def test_bundle_import_recovers_modules_and_maps_without_chrome(self):

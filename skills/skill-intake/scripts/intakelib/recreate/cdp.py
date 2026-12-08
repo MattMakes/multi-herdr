@@ -51,6 +51,7 @@ SCHEME_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ01
 DEFAULT_PORTS = {"http": 80, "https": 443}
 MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 LINUX_CHROMES = ("google-chrome", "google-chrome-stable")
+CHROME_NAMES = (Path(MAC_CHROME).name, *LINUX_CHROMES)
 SYSTEM_PATH = "/bin:/usr/bin"
 PS_FIELDS = ("-ww", "-o", "lstart=", "-o", "command=", "-p")
 PS_ENV = {"LC_ALL": "C", "PATH": SYSTEM_PATH}
@@ -1076,12 +1077,31 @@ def default_chrome_dir(env) -> Path:
     return Path(base) / "app-recreate" / "chrome"
 
 
+def _executable(path: str) -> bool:
+    return os.path.isfile(path) and os.access(path, os.X_OK)
+
+
+def _chrome_file(path: str) -> str | None:
+    real = os.path.realpath(path)
+    return real if _executable(real) and Path(real).name in CHROME_NAMES else None
+
+
+def _given_chrome(given: str) -> str:
+    real = os.path.realpath(given)
+    _refuse(not _executable(real), "usage", f"{CHROME_ENV} does not name an executable file")
+    name = Path(real).name
+    permitted = ", ".join(repr(n) for n in CHROME_NAMES)
+    _refuse(name not in CHROME_NAMES, "usage",
+            f"{CHROME_ENV} names the file {name!r}, which is not a Google Chrome program; permitted names: {permitted}")
+    return real
+
+
 def find_chrome(env) -> str | None:
     given = env.get(CHROME_ENV)
-    _refuse(bool(given) and not os.access(given, os.X_OK), "usage", f"{CHROME_ENV} does not name an executable file")
+    if given:
+        return _given_chrome(given)
     found = [shutil.which(name, path=env.get("PATH")) for name in LINUX_CHROMES]
-    candidates = [given] if given else [MAC_CHROME, *found]
-    return next((c for c in candidates if c and os.access(c, os.X_OK)), None)
+    return next((real for real in map(_chrome_file, [MAC_CHROME, *filter(None, found)]) if real), None)
 
 
 def _valid_pid(pid: object) -> bool:
