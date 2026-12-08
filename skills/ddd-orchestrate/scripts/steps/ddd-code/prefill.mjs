@@ -1216,272 +1216,793 @@ function edgesText(edges, side) {
   return edges.map((e) => `${S(e.id)} ${arrow} ${S(e[side])} via ${e.via || "?"}`).join("; ");
 }
 
-function buildSkeleton(ws, briefs, repo, args) {
-  const m = ws.manifest;
-  const rel = ws.rel;
-  const A = ws.A;
-  const org = A.organise ?? {};
-  const dfn = A.define ?? {};
-  const externals = new Set(getList(A.discover ?? {}, "external_systems").map((x) => get(x, "id")));
-  for (const p of getList(A.connect ?? {}, "parties")) if (get(p, "kind") === "external-system") externals.add(get(p, "id"));
-  const hint = repo.hint ?? {};
-  const prevCode = A.code ?? {};
-  const language = args.language || repo.language || get(prevCode, "language") || get(hint, "language") || "undecided";
-  const framework = args.framework || repo.framework || get(prevCode, "framework") || (!truthy(repo.language) ? get(hint, "framework") : null) || "none";
-  const db = args.db || repo.orm || "postgres";
-  const bus = pascal(repo.bus || "MessageBus");
-  const multi = getList(org, "deployables").length > 1;
+function always() {
+  return true;
+}
+
+function runRule(subject, rule) {
+  return rule.when(subject) ? rule.act(subject) : null;
+}
+
+function runRules(subject, rules) {
+  rules.forEach(runRule.bind(undefined, subject));
+}
+
+function hasText(text, x) {
+  return get(x, "text") === text;
+}
+
+function addAssumption(log, text, confidence) {
+  log.nA += 1;
+  log.assumptions.push({ id: `A${log.nA}`, text, confidence });
+  return log;
+}
+
+function assume(log, text, confidence) {
+  return log.assumptions.some(hasText.bind(undefined, text)) ? log : addAssumption(log, text, confidence);
+}
+
+function freeQuestionId(questions, n) {
+  return questions.some(hasId.bind(undefined, `Q${n}`)) ? freeQuestionId(questions, n + 1) : `Q${n}`;
+}
+
+function addQuestion(log, text, blocking, owner) {
+  log.questions.push({ id: freeQuestionId(log.questions, log.questions.length + 1), text, blocking, owner });
+  return log;
+}
+
+function ask(log, text, blocking, owner) {
+  return log.questions.some(hasText.bind(undefined, text)) ? log : addQuestion(log, text, blocking, owner);
+}
+
+function setFirst(map, [k, v]) {
+  return map.has(k) ? map : map.set(k, v);
+}
+
+function hasPayload(msg) {
+  return truthy(get(msg, "payload"));
+}
+
+function payloadEntry(context, msg) {
+  return [JSON.stringify([context, get(msg, "id")]), get(msg, "payload")];
+}
+
+function entryPayloads(context, entry) {
+  return getList(entry, "messages").filter(hasPayload).map(payloadEntry.bind(undefined, context));
+}
+
+function canvasPayloadEntries(c) {
+  return getList(c, "outbound").flatMap(entryPayloads.bind(undefined, get(c, "context")));
+}
+
+function canvasPayloadMap(dfn) {
+  return getList(dfn, "canvases").flatMap(canvasPayloadEntries).reduce(setFirst, new Map());
+}
+
+function droppedKey(x) {
+  return JSON.stringify([get(x, "collection"), get(x, "id")]);
+}
+
+function isDropped(dropped, coll, id) {
+  return dropped.has(JSON.stringify([coll, id]));
+}
+
+function isExternalParty(p) {
+  return get(p, "kind") === "external-system";
+}
+
+function externalIds(A) {
+  const parties = getList(stepOf(A, "connect"), "parties").filter(isExternalParty);
+  return new Set([...getList(stepOf(A, "discover"), "external_systems"), ...parties].map(idOf));
+}
+
+function chosenFramework(repo, args, prevCode, hint) {
+  return args.framework || repo.framework || get(prevCode, "framework") || (!truthy(repo.language) ? get(hint, "framework") : null) || "none";
+}
+
+function stackChoice(repo, args, prevCode, hint) {
+  return {
+    language: args.language || repo.language || get(prevCode, "language") || get(hint, "language") || "undecided",
+    framework: chosenFramework(repo, args, prevCode, hint), db: args.db || repo.orm || "postgres",
+    bus: pascal(repo.bus || "MessageBus"),
+  };
+}
+
+function noteLog(prevCode) {
   const assumptions = [...getList(prevCode, "assumptions")];
-  const questions = [...getList(prevCode, "open_questions")];
-  let nA = assumptions.length;
+  return { assumptions, questions: [...getList(prevCode, "open_questions")], nA: assumptions.length };
+}
 
-  function assume(text, conf) {
-    if (assumptions.some((x) => get(x, "text") === text)) return;
-    nA += 1;
-    assumptions.push({ id: `A${nA}`, text, confidence: conf });
-  }
+function skeletonEnv(ws, repo, args) {
+  const prevCode = stepOf(ws.A, "code");
+  const hint = repo.hint ?? {};
+  return {
+    ws, repo, args, prevCode, hint, ...stackChoice(repo, args, prevCode, hint), log: noteLog(prevCode),
+    multi: getList(stepOf(ws.A, "organise"), "deployables").length > 1, externals: externalIds(ws.A),
+    canvasPayloads: canvasPayloadMap(stepOf(ws.A, "define")), existingCtx: keyedMap(getList(prevCode, "contexts"), "context"),
+    dropped: new Set(getList(prevCode, "deprecated").map(droppedKey)),
+  };
+}
 
-  function ask(text, blocking, owner) {
-    if (questions.some((x) => get(x, "text") === text)) return;
-    let n = questions.length + 1;
-    while (questions.some((x) => get(x, "id") === `Q${n}`)) n += 1;
-    questions.push({ id: `Q${n}`, text, blocking, owner });
-  }
+function lacksStack(env) {
+  return !truthy(env.repo.language) && !truthy(env.args.language) && !truthy(get(env.prevCode, "language"));
+}
 
-  if (!truthy(repo.language) && !truthy(args.language) && !truthy(get(prevCode, "language"))) {
-    if (truthy(get(hint, "language"))) {
-      assume(`No source code detected in ${ws.project_root}; language ${language} (framework ${framework}) taken from ${S(hint.source)}, which names it`, "medium");
-    } else {
-      assume(`No source code detected in ${ws.project_root} and no stack named in README / manifest / ` +
-        "understand constraints; language left 'undecided' and module paths kept neutral rather than " +
-        "inferred, because a language is baked into every path in this artifact", "high");
-      ask("Name the implementation language, framework and persistence. Nothing upstream states them and " +
-        "they were deliberately not inferred: every module path, port name and test name in this plan " +
-        "depends on the answer", true, "tech lead");
-    }
-  }
-  if (!truthy(repo.orm) && !truthy(args.db)) assume(`Persistence not detected; adapters assume ${db}`, "low");
-  if (language === "undecided") {
-    assume(`Module paths are language-neutral (src/<context>) until the language is named (${multi ? "multi-deployable" : "single deployable"} layout)`, "high");
-  } else {
-    assume(`Module paths follow the ${language} default convention from references/lang-${language === "java" || language === "kotlin" ? "java-kotlin" : language}.md (${multi ? "multi-deployable" : "single deployable"} layout)`, "medium");
-  }
+function namesHintedStack(env) {
+  return lacksStack(env) && truthy(get(env.hint, "language"));
+}
 
-  const consumerAdapter = (via, Ctx) => ({ "in-process": `InProcess${Ctx}EventConsumer`, "message-bus": `${bus}${Ctx}EventConsumer` })[via] ?? `${pascal(via)}${Ctx}EventConsumer`;
-  const publisherAdapter = (via) => ({ "in-process": "InProcessEventPublisher", "message-bus": `${bus}EventPublisher` })[via] ?? `${pascal(via)}EventPublisher`;
+function namesNoStack(env) {
+  return lacksStack(env) && !truthy(get(env.hint, "language"));
+}
 
-  const canvasPayloads = new Map();
-  for (const c of getList(dfn, "canvases")) {
-    for (const entry of getList(c, "outbound")) {
-      for (const msg of getList(entry, "messages")) {
-        const k = JSON.stringify([get(c, "context"), get(msg, "id")]);
-        if (truthy(get(msg, "payload")) && !canvasPayloads.has(k)) canvasPayloads.set(k, msg.payload);
-      }
-    }
-  }
+function noteHintedStack(env) {
+  assume(env.log, `No source code detected in ${env.ws.project_root}; language ${env.language} (framework ${env.framework}) taken from ${S(env.hint.source)}, which names it`, "medium");
+}
 
-  const contexts = [];
-  const existingCtx = new Map(getList(prevCode, "contexts").map((c) => [get(c, "context"), c]));
-  const dropped = new Set(getList(prevCode, "deprecated").map((x) => JSON.stringify([get(x, "collection"), get(x, "id")])));
-  const isDropped = (coll, id) => dropped.has(JSON.stringify([coll, id]));
-  for (const b of briefs) {
-    const cid = b.context;
-    const Ctx = pascal(cid);
-    const r = b.resolved;
-    const pattern = r.implementation_pattern || "transaction-script";
-    if (r.pattern_mixed) assume(`Context '${S(cid)}' spans subdomains with different implementation patterns; the most demanding (${pattern}) was chosen for the whole context`, "medium");
-    if (!truthy(r.implementation_pattern)) assume(`Context '${S(cid)}' has no implementation pattern in strategize; assumed transaction-script`, "low");
-    const depId = get(b.deployable ?? {}, "id");
-    if (!truthy(depId)) assume(`Context '${S(cid)}' is not placed in any deployable by organise; module path assumes a single deployable`, "low");
-    const prev = (existingCtx.has(cid) ? existingCtx.get(cid) : null) ?? {};
-    const prevSvcAll = new Map(getList(prev, "application_services").map((x) => [get(x, "command"), x]));
-    let modulePath;
-    if (b.hosted_by.length) {
-      modulePath = get(prev, "module_path") || sharedPackagePath(language, get(m, "project"), cid);
-      assume(`'${S(cid)}' runtime is also hosted by ${b.hosted_by.map(S).join(", ")} (organise hosts_runtime_of): module_path is the shared domain package '${modulePath}', deployable stays '${S(depId)}' (contract §4.8)`, "medium");
-    } else {
-      modulePath = get(prev, "module_path") || suggestModulePath(language, get(m, "project"), cid, depId, multi);
-    }
-    const aggregates = [];
-    if (r.needs_aggregates) {
-      const prevAggs = new Map(getList(prev, "aggregates").map((a) => [get(a, "id"), a]));
-      for (const a of b.aggregate_candidates) {
-        if (isDropped("aggregate_candidates", a.id)) continue;
-        const pa = prevAggs.get(a.id) ?? {};
-        aggregates.push({
-          id: a.id, name: get(pa, "name") || a.name, root_entity: get(pa, "root_entity") || a.root,
-          entities: getList(pa, "entities"), value_objects: getList(pa, "value_objects"),
-          invariants: getList(pa, "invariants"), commands: a.handles, events: a.emits,
-          state_transitions: getList(pa, "state_transitions"),
-          canvas_path: `${rel}/09-code/${S(cid)}/aggregate-canvas-${S(a.id)}.md`,
-        });
-      }
-      const handledBy = (id) => get(prevSvcAll.get(id) ?? {}, "handled_by");
-      const unhandled = b.commands.filter((c) => !aggregates.some((a) => a.commands.includes(c.id)) && !truthy(handledBy(c.id))).map((c) => c.id);
-      if (!aggregates.length && b.commands.length && b.commands.every((c) => truthy(handledBy(c.id)))) {
-        ask(`'${S(cid)}' is a ${pattern} context but every owned command is handled by a transaction script (upstream decision) — ask ddd-strategize whether the pattern should change`, false, "ddd-strategize");
-      } else if (!aggregates.length) {
-        ask(`'${S(cid)}' is a ${pattern} context but discover has no aggregate candidate for it — name the aggregate after the noun its commands act on`, true, "ddd-code");
-      } else if (unhandled.length) {
-        ask(`Commands ${pyRepr(unhandled)} in '${S(cid)}' are handled by no aggregate candidate — assign them to an aggregate, or record each as an application service with handled_by: "transaction-script" when an upstream decision note vetoes an aggregate (contract §4.8)`, false, "ddd-code");
-      }
-    }
-    const prevSvc = new Map(getList(prev, "application_services").map((x) => [get(x, "command"), x]));
-    let services = b.commands.map((c) => (prevSvc.has(c.id) ? prevSvc.get(c.id) : {
-      name: pascal(c.id), command: c.id,
-      description: c.description || `${c.name || pascal(c.id)} (${truthy(c.actor) ? "actor: " + S(c.actor_name || c.actor) : "policy-triggered"}) → emits ${c.produces.map(S).join(", ") || "nothing"}`,
-    }));
-    const cmdIds = new Set(b.commands.map((c) => c.id));
-    services = services.concat(getList(prev, "application_services").filter((x) => !cmdIds.has(get(x, "command"))));
-    const evIn = b.event_edges.in;
-    const evOut = b.event_edges.out;
-    const humanCmds = b.commands.filter((c) => truthy(c.actor) && !c.actor_is_external);
-    let cmdVias = [...b.command_vias];
-    if (humanCmds.length && !cmdVias.length) {
-      cmdVias = ["http"];
-      assume(`'${S(cid)}' commands from ${uniq(humanCmds.map((c) => c.actor_name || c.actor)).map(S).join(", ")} enter over HTTP — no flow step names a transport`, "medium");
-    }
-    let ports = [];
-    let adapters = [];
-    const implementations = () => new Set(adapters.map((a) => a.implementation));
-    if (services.length) {
-      const actorsHere = uniq(b.commands.filter((c) => truthy(c.actor)).map((c) => c.actor_name || c.actor));
-      ports.push({ name: `${Ctx}Commands`, kind: "driving", description: `use cases ${services.map((s) => S(get(s, "name"))).join(", ")}; driven by ${actorsHere.map(S).join(", ") || "policies"} via ${cmdVias.map(S).join(", ") || "policies only"}` });
-      if (cmdVias.includes("http")) adapters.push({ port: `${Ctx}Commands`, implementation: `Http${Ctx}Controller` });
-      if (cmdVias.includes("grpc")) adapters.push({ port: `${Ctx}Commands`, implementation: `Grpc${Ctx}Service` });
-    }
-    if (b.read_models.length) {
-      ports.push({ name: `${Ctx}Queries`, kind: "driving", description: `read models ${b.read_models.map((x) => pascal(x.id)).join(", ")}` });
-      if (cmdVias.includes("http")) adapters.push({ port: `${Ctx}Queries`, implementation: `Http${Ctx}QueryController` });
-    }
-    if (evIn.length) {
-      const viasIn = uniq(evIn.map((e) => e.via || "message-bus"));
-      ports.push({
-        name: `${Ctx}EventHandlers`, kind: "driving",
-        description: `reacts to ${uniq(evIn.map((e) => e.id)).map(S).join(", ")} (policies ${b.policies.reacts_here.map((p) => S(p.id)).join(", ") || "-"}); ` +
-          `transports: ${edgesText(evIn, "from")}`,
-      });
-      for (const via of viasIn) adapters.push({ port: `${Ctx}EventHandlers`, implementation: consumerAdapter(via, Ctx) });
-      for (const e of evIn) {
-        if (e.conflict) {
-          assume(`'${S(cid)}' consumes '${S(e.id)}' from '${S(e.from)}' in-process (${S(e.via_basis)}) although they sit in different deployables; the consumer adapter assumes a message bus`, "medium");
-          ask(`Edge ${S(e.from)} → ${S(cid)} '${S(e.id)}' is in-process across deployables — ddd-connect should decide the transport (bus/HTTP)`, false, "ddd-connect");
-          if (!implementations().has(`${bus}${Ctx}EventConsumer`)) adapters.push({ port: `${Ctx}EventHandlers`, implementation: `${bus}${Ctx}EventConsumer` });
-        }
-      }
-    }
-    for (const ext of b.external_systems.calling) {
-      ports.push({ name: `${Ctx}Callbacks`, kind: "driving", description: `commands/events initiated by ${S(ext.name || ext.id)} (webhooks); responses to our own calls are not callbacks` });
-      adapters.push({ port: `${Ctx}Callbacks`, implementation: `${pascal(ext.id)}WebhookHandler` });
-    }
-    for (const a of aggregates) {
-      const root = a.root_entity;
-      ports.push({ name: `${S(root)}Repository`, kind: "driven", description: `load/save ${S(a.name)} by id; optimistic concurrency` + (pattern === "event-sourced-domain-model" ? "; event stream per instance" : "") });
-      adapters.push({ port: `${S(root)}Repository`, implementation: `InMemory${S(root)}Repository` });
-      adapters.push({ port: `${S(root)}Repository`, implementation: `${pattern === "event-sourced-domain-model" ? "EventStore" : pascal(db)}${S(root)}Repository` });
-    }
-    if (!r.needs_aggregates && services.length) {
-      ports.push({ name: `${Ctx}Store`, kind: "driven", description: `data access for the ${pattern} use cases (tables/records of this context only)` });
-      adapters.push({ port: `${Ctx}Store`, implementation: `InMemory${Ctx}Store` });
-      adapters.push({ port: `${Ctx}Store`, implementation: `${pascal(db)}${Ctx}Store` });
-    }
-    if (evOut.length || b.policies.feeds_elsewhere.length) {
-      const evIds = uniq([...evOut.map((e) => e.id), ...b.policies.feeds_elsewhere.map((p) => p.when)]);
-      const deliveries = uniq(evOut.filter((e) => truthy(get(e, "delivery"))).map((e) => get(e, "delivery")));
-      ports.push({
-        name: "EventPublisher", kind: "driven",
-        description: `publishes ${evIds.map(S).join(", ")} (delivery: ${deliveries.map(S).join(", ") || "unspecified"}); ` +
-          `edges: ${edgesText(evOut, "to") || "policies elsewhere"}`,
-      });
-      adapters.push({ port: "EventPublisher", implementation: "InMemoryEventPublisher" });
-      const viasOut = uniq(evOut.map((e) => e.via || "message-bus"));
-      for (const via of viasOut.length ? viasOut : ["in-process"]) adapters.push({ port: "EventPublisher", implementation: publisherAdapter(via) });
-      for (const e of evOut) {
-        if (e.conflict) {
-          assume(`'${S(cid)}' publishes '${S(e.id)}' to '${S(e.to)}' in-process (${S(e.via_basis)}) although they sit in different deployables; the publisher adapter assumes a message bus`, "medium");
-          ask(`Edge ${S(cid)} → ${S(e.to)} '${S(e.id)}' is in-process across deployables — ddd-connect should decide the transport (bus/HTTP)`, false, "ddd-connect");
-          if (!implementations().has(`${bus}EventPublisher`)) adapters.push({ port: "EventPublisher", implementation: `${bus}EventPublisher` });
-        }
-      }
-    }
-    for (const ext of b.external_systems.called) {
-      ports.push({ name: `${pascal(ext.id)}Gateway`, kind: "driven", description: `anti-corruption layer to ${S(ext.name || ext.id)} — rename by purpose (e.g. PaymentGateway); translate their model to ours here`, _ext: [ext.id, ext.name || ext.id] });
-      adapters.push({ port: `${pascal(ext.id)}Gateway`, implementation: `Fake${pascal(ext.id)}Gateway` });
-      adapters.push({ port: `${pascal(ext.id)}Gateway`, implementation: `Http${pascal(ext.id)}Gateway` });
-    }
-    for (const other of uniq(b.queries_asked.filter((e) => !externals.has(e.to)).map((e) => e.to))) {
-      const qs = b.queries_asked.filter((e) => e.to === other);
-      const via = qs[0].via || "http";
-      ports.push({ name: `${pascal(other)}Gateway`, kind: "driven", description: `asks ${S(other)} for ${uniq(qs.map((q) => q.id)).map(S).join(", ")} (sync query via ${S(via)}) — ACL: translate their answer into our terms; rename by purpose`, _ext: [other] });
-      adapters.push({ port: `${pascal(other)}Gateway`, implementation: `Fake${pascal(other)}Gateway` });
-      adapters.push({ port: `${pascal(other)}Gateway`, implementation: `${via === "in-process" ? "InProcess" : pascal(via)}${pascal(other)}Gateway` });
-    }
-    const tests = [...getList(prev, "tests")];
-    const have = new Set(tests.map((t) => get(t, "invariant")));
-    for (const eid of uniq(evOut.map((e) => e.id))) {
-      if (have.has(`contract: ${S(eid)}`)) continue;
-      let payload = evOut.find((e) => e.id === eid && truthy(e.payload))?.payload ?? null;
-      let src = "connect.json";
-      const ck = JSON.stringify([cid, eid]);
-      if (!truthy(payload) && truthy(canvasPayloads.get(ck))) {
-        payload = canvasPayloads.get(ck);
-        src = `the ${S(cid)} canvas`;
-      }
-      if (truthy(payload)) {
-        tests.push({ invariant: `contract: ${S(eid)}`, test: `published ${S(eid)} carries exactly ${payload.map(S).join(", ")} (${src} payload) and nothing consumers did not ask for` });
-      } else {
-        tests.push({ invariant: `contract: ${S(eid)}`, test: `published ${S(eid)} — payload: TBD — ask ddd-connect (no message row in connect.json and no payload on the ${S(cid)} canvas)` });
-        ask(`Payload of '${S(eid)}' published by '${S(cid)}' is in neither connect.json nor the canvas — ask ddd-connect to add the message row`, false, "ddd-connect");
-      }
-    }
-    for (const e of evIn) {
-      const d = get(e, "delivery");
-      if ((d === "at-least-once" || d === null) && !have.has(`idempotent: ${S(e.id)}`)) {
-        tests.push({ invariant: `idempotent: ${S(e.id)}`, test: `handling ${S(e.id)} twice (same message id) has the same effect as once` });
-        have.add(`idempotent: ${S(e.id)}`);
-      }
-    }
-    const portNames = new Set(getList(prev, "ports").map((p) => get(p, "name")));
-    const prevDesc = getList(prev, "ports").filter((p) => get(p, "kind") === "driven").map((p) => (S(get(p, "name") ?? "") + " " + S(get(p, "description") ?? "")).toLowerCase()).join(" ");
-    ports = [...getList(prev, "ports"), ...ports.filter((p) => !portNames.has(p.name) && !isDropped("ports", p.name) &&
-      !(truthy(p._ext) && p._ext.some((x) => prevDesc.includes(pyStr(x).toLowerCase()))))];
-    for (const p of ports) delete p._ext;
-    const knownPorts = new Set(ports.map((p) => get(p, "name")));
-    const pairs = new Set(getList(prev, "adapters").map((a) => JSON.stringify([get(a, "port"), get(a, "implementation")])));
-    adapters = [...getList(prev, "adapters"), ...adapters.filter((a) => !pairs.has(JSON.stringify([a.port, a.implementation])) && knownPorts.has(a.port) &&
-      !isDropped("adapters", a.implementation))];
-    const prevRm = new Map(getList(prev, "read_models").map((x) => [get(x, "name"), x]));
-    const rmNames = new Set(b.read_models.map((x) => pascal(x.id)));
-    let readModels = b.read_models.filter((x) => !isDropped("read_models", pascal(x.id)))
-      .map((x) => (prevRm.has(pascal(x.id)) ? prevRm.get(pascal(x.id)) : { name: pascal(x.id), source_events: [] }));
-    readModels = readModels.concat([...prevRm.entries()].filter(([n]) => !rmNames.has(n)).map(([, x]) => x));
-    const ctx = {
-      context: cid, implementation_pattern: pattern, deployable: depId || "", module_path: modulePath,
-      aggregates, domain_services: getList(prev, "domain_services"),
-      application_services: services, ports, adapters,
-      read_models: readModels,
-      tests, design_path: `${rel}/09-code/${S(cid)}/design.md`,
-    };
-    if (b.hosted_by.length) ctx.also_compiled_into = pyOrList(get(prev, "also_compiled_into"), b.hosted_by);
-    contexts.push(ctx);
-  }
-  const roots = uniq(contexts.map((c) => pyStr(c.module_path).split("/")[0] + "/"));
-  const style = contexts.some((c) => AGG_PATTERNS.includes(c.implementation_pattern)) ? "hexagonal" : "vertical-slice";
+function noteNoStack(env) {
+  assume(env.log, `No source code detected in ${env.ws.project_root} and no stack named in README / manifest / ` +
+    "understand constraints; language left 'undecided' and module paths kept neutral rather than " +
+    "inferred, because a language is baked into every path in this artifact", "high");
+  ask(env.log, "Name the implementation language, framework and persistence. Nothing upstream states them and " +
+    "they were deliberately not inferred: every module path, port name and test name in this plan " +
+    "depends on the answer", true, "tech lead");
+}
+
+function lacksPersistence(env) {
+  return !truthy(env.repo.orm) && !truthy(env.args.db);
+}
+
+function notePersistence(env) {
+  assume(env.log, `Persistence not detected; adapters assume ${env.db}`, "low");
+}
+
+function layoutName(multi) {
+  return multi ? "multi-deployable" : "single deployable";
+}
+
+function langReference(language) {
+  return language === "java" || language === "kotlin" ? "java-kotlin" : language;
+}
+
+function noteModulePaths(env) {
+  return env.language === "undecided"
+    ? assume(env.log, `Module paths are language-neutral (src/<context>) until the language is named (${layoutName(env.multi)} layout)`, "high")
+    : assume(env.log, `Module paths follow the ${env.language} default convention from references/lang-${langReference(env.language)}.md (${layoutName(env.multi)} layout)`, "medium");
+}
+
+const STACK_NOTES = [
+  { when: namesHintedStack, act: noteHintedStack },
+  { when: namesNoStack, act: noteNoStack },
+  { when: lacksPersistence, act: notePersistence },
+  { when: always, act: noteModulePaths },
+];
+
+function designBase(env, b) {
+  const r = b.resolved;
+  return {
+    env, b, r, cid: b.context, Ctx: pascal(b.context), pattern: r.implementation_pattern || "transaction-script",
+    depId: get(b.deployable ?? {}, "id"), prev: mapGet(env.existingCtx, b.context) ?? {}, ports: [], adapters: [],
+  };
+}
+
+function isPatternMixed(d) {
+  return d.r.pattern_mixed;
+}
+
+function notePatternMixed(d) {
+  assume(d.env.log, `Context '${S(d.cid)}' spans subdomains with different implementation patterns; the most demanding (${d.pattern}) was chosen for the whole context`, "medium");
+}
+
+function lacksPattern(d) {
+  return !truthy(d.r.implementation_pattern);
+}
+
+function notePatternMissing(d) {
+  assume(d.env.log, `Context '${S(d.cid)}' has no implementation pattern in strategize; assumed transaction-script`, "low");
+}
+
+function lacksDeployable(d) {
+  return !truthy(d.depId);
+}
+
+function noteDeployableMissing(d) {
+  assume(d.env.log, `Context '${S(d.cid)}' is not placed in any deployable by organise; module path assumes a single deployable`, "low");
+}
+
+const PATTERN_NOTES = [
+  { when: isPatternMixed, act: notePatternMixed },
+  { when: lacksPattern, act: notePatternMissing },
+  { when: lacksDeployable, act: noteDeployableMissing },
+];
+
+function sharedModulePath(d) {
+  const modulePath = get(d.prev, "module_path") || sharedPackagePath(d.env.language, get(d.env.ws.manifest, "project"), d.cid);
+  assume(d.env.log, `'${S(d.cid)}' runtime is also hosted by ${d.b.hosted_by.map(S).join(", ")} (organise hosts_runtime_of): module_path is the shared domain package '${modulePath}', deployable stays '${S(d.depId)}' (contract §4.8)`, "medium");
+  return modulePath;
+}
+
+function ownModulePath(d) {
+  return get(d.prev, "module_path") || suggestModulePath(d.env.language, get(d.env.ws.manifest, "project"), d.cid, d.depId, d.env.multi);
+}
+
+function modulePathOf(d) {
+  return d.b.hosted_by.length ? sharedModulePath(d) : ownModulePath(d);
+}
+
+function isKeptAggregate(dropped, a) {
+  return !isDropped(dropped, "aggregate_candidates", a.id);
+}
+
+function aggregateDesign(d, prevAggs, a) {
+  const pa = prevAggs.get(a.id) ?? {};
+  return {
+    id: a.id, name: get(pa, "name") || a.name, root_entity: get(pa, "root_entity") || a.root,
+    entities: getList(pa, "entities"), value_objects: getList(pa, "value_objects"),
+    invariants: getList(pa, "invariants"), commands: a.handles, events: a.emits,
+    state_transitions: getList(pa, "state_transitions"),
+    canvas_path: `${d.env.ws.rel}/09-code/${S(d.cid)}/aggregate-canvas-${S(a.id)}.md`,
+  };
+}
+
+function isScripted(handledBy, c) {
+  return truthy(get(handledBy.get(c.id) ?? {}, "handled_by"));
+}
+
+function handlesCommand(id, a) {
+  return a.commands.includes(id);
+}
+
+function isUnhandled(handledBy, aggregates, c) {
+  return !aggregates.some(handlesCommand.bind(undefined, c.id)) && !isScripted(handledBy, c);
+}
+
+function emptyGap(commands, handledBy) {
+  return commands.length && commands.every(isScripted.bind(undefined, handledBy)) ? "scripted" : "missing";
+}
+
+function askScripted(d) {
+  ask(d.env.log, `'${S(d.cid)}' is a ${d.pattern} context but every owned command is handled by a transaction script (upstream decision) — ask ddd-strategize whether the pattern should change`, false, "ddd-strategize");
+}
+
+function askMissingAggregate(d) {
+  ask(d.env.log, `'${S(d.cid)}' is a ${d.pattern} context but discover has no aggregate candidate for it — name the aggregate after the noun its commands act on`, true, "ddd-code");
+}
+
+function askUnhandled(d, unhandled) {
+  ask(d.env.log, `Commands ${pyRepr(unhandled)} in '${S(d.cid)}' are handled by no aggregate candidate — assign them to an aggregate, or record each as an application service with handled_by: "transaction-script" when an upstream decision note vetoes an aggregate (contract §4.8)`, false, "ddd-code");
+}
+
+function noGap() {
+  return null;
+}
+
+const AGGREGATE_GAPS = { scripted: askScripted, missing: askMissingAggregate, unhandled: askUnhandled, none: noGap };
+
+function askAggregateGap(d, aggregates) {
+  const handledBy = keyedMap(getList(d.prev, "application_services"), "command");
+  const unhandled = d.b.commands.filter(isUnhandled.bind(undefined, handledBy, aggregates)).map(prop.bind(undefined, "id"));
+  const gap = aggregates.length ? (unhandled.length ? "unhandled" : "none") : emptyGap(d.b.commands, handledBy);
+  AGGREGATE_GAPS[gap](d, unhandled);
+}
+
+function checkedAggregates(d) {
+  const prevAggs = keyedMap(getList(d.prev, "aggregates"), "id");
+  const kept = d.b.aggregate_candidates.filter(isKeptAggregate.bind(undefined, d.env.dropped));
+  const aggregates = kept.map(aggregateDesign.bind(undefined, d, prevAggs));
+  askAggregateGap(d, aggregates);
+  return aggregates;
+}
+
+function aggregatesOf(d) {
+  return d.r.needs_aggregates ? checkedAggregates(d) : [];
+}
+
+function serviceSummary(c) {
+  return `${c.name || pascal(c.id)} (${truthy(c.actor) ? "actor: " + S(c.actor_name || c.actor) : "policy-triggered"}) → emits ${c.produces.map(S).join(", ") || "nothing"}`;
+}
+
+function serviceDesign(prevSvc, c) {
+  return prevSvc.has(c.id) ? prevSvc.get(c.id) : { name: pascal(c.id), command: c.id, description: c.description || serviceSummary(c) };
+}
+
+function isUnlistedService(cmdIds, x) {
+  return !cmdIds.has(get(x, "command"));
+}
+
+function servicesOf(d) {
+  const prevServices = getList(d.prev, "application_services");
+  const cmdIds = new Set(d.b.commands.map(prop.bind(undefined, "id")));
+  const listed = d.b.commands.map(serviceDesign.bind(undefined, keyedMap(prevServices, "command")));
+  return listed.concat(prevServices.filter(isUnlistedService.bind(undefined, cmdIds)));
+}
+
+function hasActor(c) {
+  return truthy(c.actor);
+}
+
+function isHumanCommand(c) {
+  return hasActor(c) && !c.actor_is_external;
+}
+
+function actorLabel(c) {
+  return c.actor_name || c.actor;
+}
+
+function assumeHttp(d, humans) {
+  assume(d.env.log, `'${S(d.cid)}' commands from ${uniq(humans.map(actorLabel)).map(S).join(", ")} enter over HTTP — no flow step names a transport`, "medium");
+  return ["http"];
+}
+
+function commandViasOf(d) {
+  const humans = d.b.commands.filter(isHumanCommand);
+  return humans.length && !d.b.command_vias.length ? assumeHttp(d, humans) : [...d.b.command_vias];
+}
+
+function addAdapter(d, port, implementation) {
+  d.adapters.push({ port, implementation });
+  return d.adapters;
+}
+
+function hasImplementation(implementation, a) {
+  return a.implementation === implementation;
+}
+
+function addMissingAdapter(d, port, implementation) {
+  return d.adapters.some(hasImplementation.bind(undefined, implementation)) ? d.adapters : addAdapter(d, port, implementation);
+}
+
+function hasServices(d) {
+  return d.services.length > 0;
+}
+
+function serviceName(s) {
+  return S(get(s, "name"));
+}
+
+function addCommandsPort(d) {
+  const actorsHere = uniq(d.b.commands.filter(hasActor).map(actorLabel));
+  d.ports.push({ name: `${d.Ctx}Commands`, kind: "driving", description: `use cases ${d.services.map(serviceName).join(", ")}; driven by ${actorsHere.map(S).join(", ") || "policies"} via ${d.cmdVias.map(S).join(", ") || "policies only"}` });
+}
+
+function servesHttpCommands(d) {
+  return hasServices(d) && d.cmdVias.includes("http");
+}
+
+function addHttpController(d) {
+  addAdapter(d, `${d.Ctx}Commands`, `Http${d.Ctx}Controller`);
+}
+
+function servesGrpcCommands(d) {
+  return hasServices(d) && d.cmdVias.includes("grpc");
+}
+
+function addGrpcService(d) {
+  addAdapter(d, `${d.Ctx}Commands`, `Grpc${d.Ctx}Service`);
+}
+
+function hasReadModels(d) {
+  return d.b.read_models.length > 0;
+}
+
+function rmName(x) {
+  return pascal(x.id);
+}
+
+function addQueriesPort(d) {
+  d.ports.push({ name: `${d.Ctx}Queries`, kind: "driving", description: `read models ${d.b.read_models.map(rmName).join(", ")}` });
+}
+
+function servesHttpQueries(d) {
+  return hasReadModels(d) && d.cmdVias.includes("http");
+}
+
+function addQueryController(d) {
+  addAdapter(d, `${d.Ctx}Queries`, `Http${d.Ctx}QueryController`);
+}
+
+function hasEventsIn(d) {
+  return d.b.event_edges.in.length > 0;
+}
+
+function policyId(p) {
+  return S(p.id);
+}
+
+function addEventHandlersPort(d) {
+  const evIn = d.b.event_edges.in;
+  d.ports.push({
+    name: `${d.Ctx}EventHandlers`, kind: "driving",
+    description: `reacts to ${uniq(evIn.map(prop.bind(undefined, "id"))).map(S).join(", ")} (policies ${d.b.policies.reacts_here.map(policyId).join(", ") || "-"}); ` +
+      `transports: ${edgesText(evIn, "from")}`,
+  });
+}
+
+function viaOrBus(e) {
+  return e.via || "message-bus";
+}
+
+function consumerAdapter(bus, Ctx, via) {
+  return ({ "in-process": `InProcess${Ctx}EventConsumer`, "message-bus": `${bus}${Ctx}EventConsumer` })[via] ?? `${pascal(via)}${Ctx}EventConsumer`;
+}
+
+function adapterFor(port, implementation) {
+  return { port, implementation };
+}
+
+function addConsumerAdapters(d) {
+  const implementations = uniq(d.b.event_edges.in.map(viaOrBus)).map(consumerAdapter.bind(undefined, d.env.bus, d.Ctx));
+  d.adapters.push(...implementations.map(adapterFor.bind(undefined, `${d.Ctx}EventHandlers`)));
+}
+
+function noteInboundConflict(d, e) {
+  assume(d.env.log, `'${S(d.cid)}' consumes '${S(e.id)}' from '${S(e.from)}' in-process (${S(e.via_basis)}) although they sit in different deployables; the consumer adapter assumes a message bus`, "medium");
+  ask(d.env.log, `Edge ${S(e.from)} → ${S(d.cid)} '${S(e.id)}' is in-process across deployables — ddd-connect should decide the transport (bus/HTTP)`, false, "ddd-connect");
+  addMissingAdapter(d, `${d.Ctx}EventHandlers`, `${d.env.bus}${d.Ctx}EventConsumer`);
+}
+
+function noteInboundConflicts(d) {
+  d.b.event_edges.in.filter(prop.bind(undefined, "conflict")).forEach(noteInboundConflict.bind(undefined, d));
+}
+
+function callbackPort(Ctx, ext) {
+  return { name: `${Ctx}Callbacks`, kind: "driving", description: `commands/events initiated by ${S(ext.name || ext.id)} (webhooks); responses to our own calls are not callbacks` };
+}
+
+function callbackAdapter(Ctx, ext) {
+  return { port: `${Ctx}Callbacks`, implementation: `${pascal(ext.id)}WebhookHandler` };
+}
+
+function addCallbacks(d) {
+  const calling = d.b.external_systems.calling;
+  d.ports.push(...calling.map(callbackPort.bind(undefined, d.Ctx)));
+  d.adapters.push(...calling.map(callbackAdapter.bind(undefined, d.Ctx)));
+}
+
+function isEventSourced(pattern) {
+  return pattern === "event-sourced-domain-model";
+}
+
+function repositoryPort(pattern, a) {
+  return { name: `${S(a.root_entity)}Repository`, kind: "driven", description: `load/save ${S(a.name)} by id; optimistic concurrency` + (isEventSourced(pattern) ? "; event stream per instance" : "") };
+}
+
+function repositoryAdapters(d, a) {
+  const port = `${S(a.root_entity)}Repository`;
+  const store = isEventSourced(d.pattern) ? "EventStore" : pascal(d.env.db);
+  return [{ port, implementation: `InMemory${S(a.root_entity)}Repository` }, { port, implementation: `${store}${S(a.root_entity)}Repository` }];
+}
+
+function addRepositories(d) {
+  d.ports.push(...d.aggregates.map(repositoryPort.bind(undefined, d.pattern)));
+  d.adapters.push(...d.aggregates.flatMap(repositoryAdapters.bind(undefined, d)));
+}
+
+function needsStore(d) {
+  return !d.r.needs_aggregates && hasServices(d);
+}
+
+function addStore(d) {
+  d.ports.push({ name: `${d.Ctx}Store`, kind: "driven", description: `data access for the ${d.pattern} use cases (tables/records of this context only)` });
+  addAdapter(d, `${d.Ctx}Store`, `InMemory${d.Ctx}Store`);
+  addAdapter(d, `${d.Ctx}Store`, `${pascal(d.env.db)}${d.Ctx}Store`);
+}
+
+function publishes(d) {
+  return d.b.event_edges.out.length || d.b.policies.feeds_elsewhere.length;
+}
+
+function deliveryOf(e) {
+  return get(e, "delivery");
+}
+
+function hasDelivery(e) {
+  return truthy(deliveryOf(e));
+}
+
+function addPublisherPort(d) {
+  const evOut = d.b.event_edges.out;
+  const evIds = uniq([...evOut.map(prop.bind(undefined, "id")), ...d.b.policies.feeds_elsewhere.map(prop.bind(undefined, "when"))]);
+  const deliveries = uniq(evOut.filter(hasDelivery).map(deliveryOf));
+  d.ports.push({
+    name: "EventPublisher", kind: "driven",
+    description: `publishes ${evIds.map(S).join(", ")} (delivery: ${deliveries.map(S).join(", ") || "unspecified"}); ` +
+      `edges: ${edgesText(evOut, "to") || "policies elsewhere"}`,
+  });
+}
+
+function publisherAdapter(bus, via) {
+  return ({ "in-process": "InProcessEventPublisher", "message-bus": `${bus}EventPublisher` })[via] ?? `${pascal(via)}EventPublisher`;
+}
+
+function addPublisherAdapters(d) {
+  const viasOut = uniq(d.b.event_edges.out.map(viaOrBus));
+  const implementations = (viasOut.length ? viasOut : ["in-process"]).map(publisherAdapter.bind(undefined, d.env.bus));
+  d.adapters.push(...["InMemoryEventPublisher", ...implementations].map(adapterFor.bind(undefined, "EventPublisher")));
+}
+
+function noteOutboundConflict(d, e) {
+  assume(d.env.log, `'${S(d.cid)}' publishes '${S(e.id)}' to '${S(e.to)}' in-process (${S(e.via_basis)}) although they sit in different deployables; the publisher adapter assumes a message bus`, "medium");
+  ask(d.env.log, `Edge ${S(d.cid)} → ${S(e.to)} '${S(e.id)}' is in-process across deployables — ddd-connect should decide the transport (bus/HTTP)`, false, "ddd-connect");
+  addMissingAdapter(d, "EventPublisher", `${d.env.bus}EventPublisher`);
+}
+
+function noteOutboundConflicts(d) {
+  d.b.event_edges.out.filter(prop.bind(undefined, "conflict")).forEach(noteOutboundConflict.bind(undefined, d));
+}
+
+function externalGatewayPort(ext) {
+  return { name: `${pascal(ext.id)}Gateway`, kind: "driven", description: `anti-corruption layer to ${S(ext.name || ext.id)} — rename by purpose (e.g. PaymentGateway); translate their model to ours here`, _ext: [ext.id, ext.name || ext.id] };
+}
+
+function externalGatewayAdapters(ext) {
+  const port = `${pascal(ext.id)}Gateway`;
+  return [{ port, implementation: `Fake${pascal(ext.id)}Gateway` }, { port, implementation: `Http${pascal(ext.id)}Gateway` }];
+}
+
+function addExternalGateways(d) {
+  const called = d.b.external_systems.called;
+  d.ports.push(...called.map(externalGatewayPort));
+  d.adapters.push(...called.flatMap(externalGatewayAdapters));
+}
+
+function isInternalQuery(externals, e) {
+  return !externals.has(e.to);
+}
+
+function isTo(other, e) {
+  return e.to === other;
+}
+
+function queriesTo(d, other) {
+  return d.b.queries_asked.filter(isTo.bind(undefined, other));
+}
+
+function queryGatewayPort(d, other) {
+  const qs = queriesTo(d, other);
+  const via = qs[0].via || "http";
+  return { name: `${pascal(other)}Gateway`, kind: "driven", description: `asks ${S(other)} for ${uniq(qs.map(prop.bind(undefined, "id"))).map(S).join(", ")} (sync query via ${S(via)}) — ACL: translate their answer into our terms; rename by purpose`, _ext: [other] };
+}
+
+function queryGatewayAdapters(d, other) {
+  const via = queriesTo(d, other)[0].via || "http";
+  const port = `${pascal(other)}Gateway`;
+  return [{ port, implementation: `Fake${pascal(other)}Gateway` }, { port, implementation: `${via === "in-process" ? "InProcess" : pascal(via)}${pascal(other)}Gateway` }];
+}
+
+function addQueryGateways(d) {
+  const others = uniq(d.b.queries_asked.filter(isInternalQuery.bind(undefined, d.env.externals)).map(prop.bind(undefined, "to")));
+  d.ports.push(...others.map(queryGatewayPort.bind(undefined, d)));
+  d.adapters.push(...others.flatMap(queryGatewayAdapters.bind(undefined, d)));
+}
+
+const PORT_RULES = [
+  { when: hasServices, act: addCommandsPort },
+  { when: servesHttpCommands, act: addHttpController },
+  { when: servesGrpcCommands, act: addGrpcService },
+  { when: hasReadModels, act: addQueriesPort },
+  { when: servesHttpQueries, act: addQueryController },
+  { when: hasEventsIn, act: addEventHandlersPort },
+  { when: hasEventsIn, act: addConsumerAdapters },
+  { when: always, act: noteInboundConflicts },
+  { when: always, act: addCallbacks },
+  { when: always, act: addRepositories },
+  { when: needsStore, act: addStore },
+  { when: publishes, act: addPublisherPort },
+  { when: publishes, act: addPublisherAdapters },
+  { when: always, act: noteOutboundConflicts },
+  { when: always, act: addExternalGateways },
+  { when: always, act: addQueryGateways },
+];
+
+function lacksContract(have, eid) {
+  return !have.has(`contract: ${S(eid)}`);
+}
+
+function carriesPayload(eid, e) {
+  return e.id === eid && truthy(e.payload);
+}
+
+function contractPayload(d, eid) {
+  const payload = d.b.event_edges.out.find(carriesPayload.bind(undefined, eid))?.payload ?? null;
+  const fromCanvas = d.env.canvasPayloads.get(JSON.stringify([d.cid, eid]));
+  return !truthy(payload) && truthy(fromCanvas) ? [fromCanvas, `the ${S(d.cid)} canvas`] : [payload, "connect.json"];
+}
+
+function missingContract(d, eid) {
+  ask(d.env.log, `Payload of '${S(eid)}' published by '${S(d.cid)}' is in neither connect.json nor the canvas — ask ddd-connect to add the message row`, false, "ddd-connect");
+  return { invariant: `contract: ${S(eid)}`, test: `published ${S(eid)} — payload: TBD — ask ddd-connect (no message row in connect.json and no payload on the ${S(d.cid)} canvas)` };
+}
+
+function contractTest(d, eid) {
+  const [payload, src] = contractPayload(d, eid);
+  return truthy(payload)
+    ? { invariant: `contract: ${S(eid)}`, test: `published ${S(eid)} carries exactly ${payload.map(S).join(", ")} (${src} payload) and nothing consumers did not ask for` }
+    : missingContract(d, eid);
+}
+
+function contractTests(d, have) {
+  return uniq(d.b.event_edges.out.map(prop.bind(undefined, "id"))).filter(lacksContract.bind(undefined, have)).map(contractTest.bind(undefined, d));
+}
+
+function isUnsafeDelivery(e) {
+  const delivery = deliveryOf(e);
+  return delivery === "at-least-once" || delivery === null;
+}
+
+function idLabel(e) {
+  return S(e.id);
+}
+
+function lacksIdempotence(have, label) {
+  return !have.has(`idempotent: ${label}`);
+}
+
+function idempotentTest(label) {
+  return { invariant: `idempotent: ${label}`, test: `handling ${label} twice (same message id) has the same effect as once` };
+}
+
+function idempotentTests(d, have) {
+  const labels = d.b.event_edges.in.filter(isUnsafeDelivery).map(idLabel).filter(lacksIdempotence.bind(undefined, have));
+  return uniq(labels).map(idempotentTest);
+}
+
+function invariantOf(t) {
+  return get(t, "invariant");
+}
+
+function testsOf(d) {
+  const prevTests = getList(d.prev, "tests");
+  const have = new Set(prevTests.map(invariantOf));
+  return [...prevTests, ...contractTests(d, have), ...idempotentTests(d, have)];
+}
+
+function isDriven(p) {
+  return get(p, "kind") === "driven";
+}
+
+function drivenLine(p) {
+  return (S(get(p, "name") ?? "") + " " + S(get(p, "description") ?? "")).toLowerCase();
+}
+
+function mentionedIn(text, x) {
+  return text.includes(pyStr(x).toLowerCase());
+}
+
+function coveredBefore(prevDesc, p) {
+  return truthy(p._ext) && p._ext.some(mentionedIn.bind(undefined, prevDesc));
+}
+
+function isNewPort(dropped, names, prevDesc, p) {
+  return !names.has(p.name) && !isDropped(dropped, "ports", p.name) && !coveredBefore(prevDesc, p);
+}
+
+function nameOf(p) {
+  return get(p, "name");
+}
+
+function dropExt(p) {
+  delete p._ext;
+}
+
+function mergedPorts(d) {
+  const prevPorts = getList(d.prev, "ports");
+  const prevDesc = prevPorts.filter(isDriven).map(drivenLine).join(" ");
+  const ports = [...prevPorts, ...d.ports.filter(isNewPort.bind(undefined, d.env.dropped, new Set(prevPorts.map(nameOf)), prevDesc))];
+  ports.forEach(dropExt);
+  return ports;
+}
+
+function adapterKey(a) {
+  return JSON.stringify([get(a, "port"), get(a, "implementation")]);
+}
+
+function isNewAdapter(dropped, pairs, knownPorts, a) {
+  return !pairs.has(adapterKey(a)) && knownPorts.has(a.port) && !isDropped(dropped, "adapters", a.implementation);
+}
+
+function mergedAdapters(d, ports) {
+  const prevAdapters = getList(d.prev, "adapters");
+  const keep = isNewAdapter.bind(undefined, d.env.dropped, new Set(prevAdapters.map(adapterKey)), new Set(ports.map(nameOf)));
+  return [...prevAdapters, ...d.adapters.filter(keep)];
+}
+
+function isKeptReadModel(dropped, x) {
+  return !isDropped(dropped, "read_models", rmName(x));
+}
+
+function readModelDesign(prevRm, x) {
+  return prevRm.has(rmName(x)) ? prevRm.get(rmName(x)) : { name: rmName(x), source_events: [] };
+}
+
+function isUnlistedReadModel(rmNames, [n]) {
+  return !rmNames.has(n);
+}
+
+function entryValue([, x]) {
+  return x;
+}
+
+function readModelsOf(d) {
+  const prevRm = keyedMap(getList(d.prev, "read_models"), "name");
+  const listed = d.b.read_models.filter(isKeptReadModel.bind(undefined, d.env.dropped)).map(readModelDesign.bind(undefined, prevRm));
+  const rmNames = new Set(d.b.read_models.map(rmName));
+  return listed.concat([...prevRm.entries()].filter(isUnlistedReadModel.bind(undefined, rmNames)).map(entryValue));
+}
+
+function alsoCompiled(d) {
+  return d.b.hosted_by.length ? { also_compiled_into: pyOrList(get(d.prev, "also_compiled_into"), d.b.hosted_by) } : {};
+}
+
+function designedContext(d, tests) {
+  const ports = mergedPorts(d);
+  return {
+    context: d.cid, implementation_pattern: d.pattern, deployable: d.depId || "", module_path: d.modulePath,
+    aggregates: d.aggregates, domain_services: getList(d.prev, "domain_services"),
+    application_services: d.services, ports, adapters: mergedAdapters(d, ports),
+    read_models: readModelsOf(d),
+    tests, design_path: `${d.env.ws.rel}/09-code/${S(d.cid)}/design.md`, ...alsoCompiled(d),
+  };
+}
+
+function contextDesign(env, b) {
+  const d = designBase(env, b);
+  runRules(d, PATTERN_NOTES);
+  d.modulePath = modulePathOf(d);
+  d.aggregates = aggregatesOf(d);
+  d.services = servicesOf(d);
+  d.cmdVias = commandViasOf(d);
+  runRules(d, PORT_RULES);
+  return designedContext(d, testsOf(d));
+}
+
+function moduleRoot(c) {
+  return pyStr(c.module_path).split("/")[0] + "/";
+}
+
+function isAggregatePattern(c) {
+  return AGG_PATTERNS.includes(c.implementation_pattern);
+}
+
+function hintInputs(env) {
+  return Object.prototype.hasOwnProperty.call(env.ws.docs, get(env.hint, "source")) && !truthy(env.repo.language) ? [env.hint.source] : [];
+}
+
+function scaffoldOf(prevCode, contexts) {
+  const roots = uniq(contexts.map(moduleRoot));
+  return pyOrDict(get(prevCode, "scaffold"), { generated: false, root: roots.length === 1 ? roots[0] : "", files: [] });
+}
+
+function architectureStyle(prevCode, contexts) {
+  return get(prevCode, "architecture_style") || (contexts.some(isAggregatePattern) ? "hexagonal" : "vertical-slice");
+}
+
+function handoffOf(rel) {
+  return { plan_path: `${rel}/09-code/implementation-plan.md`, suggested_next: ["software:create-plan", "software:tdd"] };
+}
+
+function skeletonHead(env) {
+  const m = env.ws.manifest;
   return {
     schema_version: 1, step: "code", produced_by: "ddd-code", produced_at: nowIso(),
-    mode: args.mode || get(m, "mode") || "auto", depth: get(m, "depth") || "standard",
-    inputs: [...ws.inputs, ...(Object.prototype.hasOwnProperty.call(ws.docs, get(hint, "source")) && !truthy(repo.language) ? [hint.source] : [])],
-    assumptions, open_questions: questions,
-    language, framework, architecture_style: get(prevCode, "architecture_style") || style,
-    contexts,
-    coined_terms: getList(prevCode, "coined_terms"),
-    scaffold: pyOrDict(get(prevCode, "scaffold"), { generated: false, root: roots.length === 1 ? roots[0] : "", files: [] }),
-    handoff: {
-      plan_path: `${rel}/09-code/implementation-plan.md`,
-      suggested_next: ["software:create-plan", "software:tdd"],
-    },
-    deprecated: getList(prevCode, "deprecated"),
+    mode: env.args.mode || get(m, "mode") || "auto", depth: get(m, "depth") || "standard",
+    inputs: [...env.ws.inputs, ...hintInputs(env)], assumptions: env.log.assumptions, open_questions: env.log.questions,
   };
+}
+
+function skeletonDoc(env, contexts) {
+  const { prevCode } = env;
+  return {
+    ...skeletonHead(env), language: env.language, framework: env.framework, architecture_style: architectureStyle(prevCode, contexts),
+    contexts, coined_terms: getList(prevCode, "coined_terms"), scaffold: scaffoldOf(prevCode, contexts),
+    handoff: handoffOf(env.ws.rel), deprecated: getList(prevCode, "deprecated"),
+  };
+}
+
+function buildSkeleton(ws, briefs, repo, args) {
+  const env = skeletonEnv(ws, repo, args);
+  runRules(env, STACK_NOTES);
+  return skeletonDoc(env, briefs.map(contextDesign.bind(undefined, env)));
 }
 
 function pyOrList(a, b) {
