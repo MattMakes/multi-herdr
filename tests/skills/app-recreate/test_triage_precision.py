@@ -65,21 +65,21 @@ NOTICE_FILES = {
 }
 
 JOINED_SCRIPTS = {
-    "persian": "می" + ZWNJ + "خواهم",
-    "arabic": "ال" + ZWNJ + "عرب",
-    "bengali": "র" + ZWJ + "্যাব",
-    "malayalam": "ന്" + ZWJ + "റെ",
-    "devanagari": "क्" + ZWJ + "ष",
+    "persian": "\u0645\u06cc" + ZWNJ + "\u062e\u0648\u0627\u0647\u0645",
+    "arabic": "\u0627\u0644" + ZWNJ + "\u0639\u0631\u0628",
+    "bengali": "\u09b0" + ZWJ + "\u09cd\u09af\u09be\u09ac",
+    "malayalam": "\u0d28\u0d4d" + ZWJ + "\u0d31\u0d46",
+    "devanagari": "\u0915\u094d" + ZWJ + "\u0937",
 }
 
 STILL_FINDINGS = {
     "between latin letters": "pay" + ZWNJ + "load",
-    "at line start": ZWNJ + "می",
-    "at line end": "می" + ZWNJ,
-    "zero width space between persian letters": "می" + ZWSP + "خو",
-    "between arabic and latin": "می" + ZWNJ + "x",
-    "persian joiner and a hidden space": "می" + ZWNJ + "خو ok" + ZWSP + "go",
-    "2 joiners in a row": "می" + ZWNJ + ZWJ + "خو",
+    "at line start": ZWNJ + "\u0645\u06cc",
+    "at line end": "\u0645\u06cc" + ZWNJ,
+    "zero width space between persian letters": "\u0645\u06cc" + ZWSP + "\u062e\u0648",
+    "between arabic and latin": "\u0645\u06cc" + ZWNJ + "x",
+    "persian joiner and a hidden space": "\u0645\u06cc" + ZWNJ + "\u062e\u0648 ok" + ZWSP + "go",
+    "2 joiners in a row": "\u0645\u06cc" + ZWNJ + ZWJ + "\u062e\u0648",
     "joiner between emoji": "\U0001F468" + ZWJ + "\U0001F469",
 }
 
