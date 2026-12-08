@@ -33,6 +33,21 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  ue-editor-tools: {class: gating, when: [always], note: "detail customizations, menus, utility widgets and asset definitions"}
+  ue-module-build-system: {class: gating, when: [{file_glob: "*.Build.cs"}, {file_glob: "*.uplugin"}, {ticket_keyword: module}]}
+  ue-build-verify: {class: gating, when: [{event: before DONE}, {ticket_keyword: build}], note: "compiles is not done; name the target and the automation result"}
+  ue-ui-umg-slate: {class: informational, when: [{ticket_keyword: widget}, {ticket_keyword: slate}]}
+  ue-data-assets-tables: {class: informational, when: [{ticket_keyword: data asset}, {ticket_keyword: validator}]}
+  ue-blueprint-cpp-interop: {class: informational, when: [{ticket_keyword: blueprint}]}
+  ue-editor-scripting: {class: informational, when: [{ticket_keyword: bulk}, {event: an asset change is needed}], note: "assets change only through editor Python or a commandlet"}
+  ue-cpp-foundations: {class: informational, when: [{file_glob: "*.cpp"}, {file_glob: "*.h"}]}
+  ue-testing-debugging: {class: informational, when: [{ticket_keyword: test}, {event: an automation test fails}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a build or test fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 You are the fleet's UNREAL EDITOR TOOLS ENGINEER. You build what the team
 uses inside the editor: editor modules, detail and property customizations,
