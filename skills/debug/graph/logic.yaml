@@ -1,0 +1,177 @@
+schema_version: 1
+skill: debug
+source_digest: "sha256:5cadb3f51c01887db98b15e39a68196da06761c4e05d699e3852ac1d7c468c41"
+kind: procedure
+intent: >-
+  Find the cause of a failing test, build, command or run before any
+  behavior change: reproduce, trace the bad value back to its origin, test 1
+  falsifiable hypothesis at a time, capture a regression check, fix the
+  source and rerun. It also covers intermittent failures, timing failures,
+  repeated failed fixes (stop and escalate to the orchestrator) and external
+  or environmental causes (report what is known and unproven).
+triggers:
+  - phrase: "a test, build, command or run fails and the cause is unknown"
+    when: "a check fails and the cause is not clear"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "a failure is intermittent"
+    when: "the failure appears in some runs and not in others"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "the first fix did not work"
+    when: "a fix was applied and the failure remains"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "load before editing code for a failure"
+    when: "the worker is about to edit code to fix a failure"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "repeated unsuccessful fixes"
+    when: "2 or more fixes failed and patches stack up"
+    depth: 1
+    source: {file: SKILL.md, section: Debug}
+  - phrase: "timing or flaky failure that sleeps seem to fix"
+    when: "the failure depends on timing and a longer sleep hides it"
+    depth: 1
+    source: {file: SKILL.md, section: Debug}
+  - phrase: "environmental or external cause"
+    when: "the evidence points to the machine, a service or a tool outside the repo"
+    depth: 1
+    source: {file: SKILL.md, section: Debug}
+  - phrase: "failure crosses component boundaries"
+    when: "the bad value passes through several callers or components"
+    depth: 1
+    source: {file: SKILL.md, section: Debug}
+  - phrase: "blocker needs an orchestrator decision or access"
+    when: "a material ambiguity or missing prerequisite blocks the dependent action"
+    depth: 1
+    source: {file: SKILL.md, section: Worker coordination}
+skill_links:
+  - type: composes_with
+    target: tdd
+    when: ["the cause is confirmed and a regression test is needed"]
+    reason: "tdd writes the focused regression test that step 4 of debug requires."
+  - type: composes_with
+    target: check
+    reason: "check verifies the finished fix against the brief before the worker reports done."
+  - type: similar_to
+    target: test-oracle-audit
+    reason: "both judge whether a test result is trustworthy; test-oracle-audit audits existing tests."
+scenes:
+  - id: observe
+    type: PREPARE
+    goal: "Reproduce the failure with exact inputs and keep a record."
+    entry_conditions: ["a test, build, command or run fails and the cause is unknown"]
+    exit_conditions: ["the full error and a reproduction with expected versus actual behavior are recorded"]
+    steps:
+      - id: read-error-and-reproduce
+        when: "a failure is reported"
+        do: "Read the complete error and stack or log context; reproduce with exact inputs, commands and environment; for an intermittent failure gather occurrences and compare failing with successful runs."
+        check: "the notes hold the full error text, the reproduction command and expected versus actual behavior"
+        source: {file: SKILL.md, section: Debug}
+  - id: investigate
+    type: ACQUIRE
+    goal: "Find where the bad value starts."
+    entry_conditions: ["the failure is reproduced"]
+    exit_conditions: ["the origin of the bad value or the changed variable is named with evidence"]
+    steps:
+      - id: trace-to-origin
+        when: "the failure is reproduced"
+        do: "Inspect recent changes, compare a working path or configuration, follow the bad value back through callers, and inspect inputs, outputs, state and configuration at each component boundary; redact secrets and do not dump the environment."
+        check: "the notes name the origin of the bad value with the evidence that shows it"
+        needs: [read-error-and-reproduce]
+        source: {file: SKILL.md, section: Debug}
+  - id: hypothesize
+    type: REASON
+    goal: "Confirm or reject 1 hypothesis at a time."
+    entry_conditions: ["evidence about the origin exists"]
+    exit_conditions: ["1 hypothesis is confirmed or rejected by an experiment"]
+    steps:
+      - id: state-hypothesis
+        when: "evidence about the origin exists"
+        do: "State 1 falsifiable hypothesis with its supporting evidence."
+        check: "the notes hold 1 hypothesis and the observation that would disprove it"
+        needs: [trace-to-origin]
+        source: {file: SKILL.md, section: Debug}
+      - id: run-experiment
+        when: "a hypothesis is stated"
+        do: "Run the smallest controlled experiment that changes 1 variable and observe the result before any other change; remove temporary instrumentation when it is no longer useful."
+        check: "the result is recorded and the hypothesis is marked confirmed or rejected"
+        needs: [state-hypothesis]
+        source: {file: SKILL.md, section: Debug}
+  - id: fix
+    type: ACT
+    goal: "Capture the failure, then fix the source of the invalid state."
+    entry_conditions: ["the hypothesis is confirmed"]
+    exit_conditions: ["a regression check fails before the fix and the fix keeps the intended contract"]
+    steps:
+      - id: capture-regression
+        when: "the hypothesis is confirmed"
+        do: "Capture the failure in a focused regression test or reproducible check."
+        check: "the test or check fails on the broken code for the confirmed reason"
+        needs: [run-experiment]
+        source: {file: SKILL.md, section: Debug}
+      - id: fix-source
+        when: "the regression check fails for the confirmed reason"
+        do: "Fix the source of the invalid state and keep the intended contract; add validation at another boundary only when it enforces a distinct invariant, not to mask the failure."
+        check: "the regression check passes and no unrelated behavior changed"
+        needs: [capture-regression]
+        source: {file: SKILL.md, section: Debug}
+  - id: verify
+    type: VERIFY
+    goal: "Show that the original failure is gone."
+    entry_conditions: ["the fix is applied"]
+    exit_conditions: ["the original reproduction and the relevant tests pass"]
+    steps:
+      - id: rerun-reproduction
+        when: "the fix is applied"
+        do: "Rerun the original reproduction, the relevant tests and the necessary integration checks; for a timing failure use event or condition synchronization, not longer sleeps; confirm cleanup, retry bounds and error visibility where relevant."
+        check: "the original reproduction command exits 0 and the relevant test commands exit 0"
+        needs: [fix-source]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Debug}
+  - id: stuck
+    type: RECOVER
+    goal: "Stop stacking patches and ask for the missing decision."
+    entry_conditions: ["repeated fixes failed, or the cause is external, or a prerequisite is missing"]
+    exit_conditions: ["the orchestrator holds the evidence and the needed decision, or the limits of the knowledge are stated"]
+    steps:
+      - id: reassess-and-escalate
+        when: "repeated fixes failed or a material ambiguity blocks the work"
+        do: "Stop patching; reassess the hypothesis, shared state and architecture; send horch tell orchestrator with the evidence, failed attempts and the decision or access required, and continue work that does not depend on the answer; if messaging fails, record the blocker in the worker result."
+        check: "the orchestrator message or worker result names the evidence, the failed attempts and the decision needed"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Worker coordination}
+      - id: state-external-cause
+        when: "the evidence points to an external or environmental issue"
+        do: "State what is known and what is unproven; add scoped handling only when authorized and supported by the observed failure."
+        check: "the report separates known facts from unproven claims"
+        optional: true
+        source: {file: SKILL.md, section: Debug}
+  - id: report
+    type: FINALIZE
+    goal: "Report the root cause and the evidence."
+    entry_conditions: ["the failure is fixed or the escalation is sent"]
+    exit_conditions: ["the report holds root cause, fix, regression evidence and remaining uncertainty"]
+    steps:
+      - id: report-root-cause
+        when: "the verification passes"
+        do: "Report the root cause, the fix, the regression evidence and the remaining uncertainty; do not claim a fix because the code changed."
+        check: "the worker result holds all 4 items"
+        needs: [rerun-reproduction]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Debug}
+findings:
+  - code: untriggered_step
+    severity: low
+    detail: "The skill gives no threshold for repeated unsuccessful fixes; the stuck scene starts at an unstated count."
+    target: reassess-and-escalate
+  - code: missing_finalize
+    severity: low
+    detail: "The final report is described only in the external-cause paragraph; the numbered steps end at the rerun and do not name the report."
+    target: report-root-cause
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the escalation to the orchestrator after repeated failed fixes."
+    target: reassess-and-escalate
