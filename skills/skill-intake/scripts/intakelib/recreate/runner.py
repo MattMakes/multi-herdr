@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import ctypes
 import functools
+import hashlib
 import json
 import math
 import os
 import re
 import secrets
+import select
 import selectors
 import shutil
 import signal
@@ -14,13 +16,13 @@ import stat
 import subprocess
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
 from .. import sandbox, task
 from ..task import Task, TaskError
-from . import redact, state
+from . import app_roles, redact, state
 
 REFUSED = 13
 RUN_ID_ENV = "APP_RECREATE_RUN_ID"
@@ -56,6 +58,9 @@ TRUE = "/usr/bin/true"
 LIBSYSTEM = "/usr/lib/libSystem.B.dylib"
 FILTER_PATH = 1
 PID_SLACK = 1024
+QUIET_SCANS = 3
+MEMBER, OUTSIDE, UNKNOWN = "member", "outside", "unknown"
+WRAPPERS = {"sandbox-exec": b"sandbox-exec: ", "bwrap": b"bwrap: "}
 SCAN_FAILED = "the survivor scan failed"
 NOT_STARTED = {"status": "clean", "signals": [], "swept": 0, "survivors": 0, "error": None}
 REFUSAL = "no OS sandbox is usable here; nothing ran and nothing falls back to an unsandboxed run"
@@ -70,6 +75,7 @@ class Request:
     loopback_ports: tuple[int, ...]
     workdir: str | None
     plan: str | None
+    plan_sha256: str | None = None
 
 
 @dataclass(frozen=True)
@@ -80,6 +86,8 @@ class Layout:
     quarantine: str
     run: str
     target: str | None
+    runs_fd: int = -1
+    fd: int = -1
 
     @property
     def run_id(self) -> str:
@@ -109,19 +117,28 @@ class Sink:
         self.bytes = 0
         self.truncated = False
         self.fd = -1
-        self.log = os.fdopen(os.open(name, LOG_FLAGS, 0o600, dir_fd=dfd), "w+b")
+        self.log = os.open(name, LOG_FLAGS, 0o600, dir_fd=dfd)
 
     def write(self, chunk: bytes) -> None:
         room = self.limit - self.bytes
         if len(chunk) > room:
             self.truncated = True
             chunk = chunk[:room]
-        self.log.write(chunk)
-        self.bytes += len(chunk)
+        view = memoryview(chunk)
+        while view:
+            written = os.write(self.log, view)
+            self.bytes += written
+            view = view[written:]
 
     def captured(self) -> bytes:
-        self.log.flush()
-        return os.pread(self.log.fileno(), self.bytes, 0)
+        return os.pread(self.log, self.bytes, 0)
+
+    def close(self) -> str | None:
+        try:
+            os.close(self.log)
+        except OSError as e:
+            return _error_text(e)
+        return None
 
 
 @dataclass
@@ -161,8 +178,8 @@ def _descend(fd: int, part: str) -> int:
 def _dir_under(root: Path, parts: tuple[str, ...]) -> int:
     if any(part in BAD_PARTS for part in parts):
         raise TaskError(f"refused path {'/'.join(parts)!r}")
-    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
     try:
+        fd = os.open(root, DIR_FLAGS)
         for part in parts:
             fd = _descend(fd, part)
     except OSError as e:
@@ -267,9 +284,9 @@ def _plan_path(t: Task, given: str) -> str:
     return rel
 
 
-def _read_plan(t: Task, rel: str) -> dict:
+def parse_plan(rel: str, data: bytes) -> dict:
     try:
-        plan = json.loads(read_under(t.c, rel, PLAN_LIMIT))
+        plan = json.loads(data)
     except (ValueError, RecursionError) as e:
         raise TaskError(f"refused: the plan {rel} is not JSON: {e}") from e
     if not isinstance(plan, dict):
@@ -280,12 +297,33 @@ def _read_plan(t: Task, rel: str) -> dict:
     return plan
 
 
+def _settled_digest(t: Task, rel: str) -> str:
+    run_id = Path(rel).stem
+    observers = [w for w in app_roles.workers(t) if w["role"] == "observer" and w.get("run_id") == run_id]
+    last = observers[-1] if observers else {}
+    digest = last.get("plan_sha256") if last.get("state") == "done" else None
+    if not isinstance(digest, str):
+        raise TaskError(f"refused: no observer settled the plan {rel}; the observer of run {run_id!r} must end "
+                        f"with recreate role-result, which records the plan digest in A")
+    return digest
+
+
+def _settled_plan(t: Task, rel: str) -> tuple[dict, str]:
+    digest = _settled_digest(t, rel)
+    data = read_under(t.c, rel, PLAN_LIMIT)
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise TaskError(f"refused: the plan {rel} changed after its observer settled it; nothing ran. "
+                        f"Spawn the observer again to get a new plan")
+    return parse_plan(rel, data), digest
+
+
 def plan_request(t: Task, given: str) -> Request:
     rel = _plan_path(t, given)
-    plan = _read_plan(t, rel)
-    return make_request(plan["argv"], plan.get("timeout_seconds", DEFAULT_TIMEOUT),
-                        plan.get("max_output_bytes", DEFAULT_OUTPUT), plan.get("loopback_ports", []),
-                        plan.get("workdir"), plan=rel)
+    plan, digest = _settled_plan(t, rel)
+    request = make_request(plan["argv"], plan.get("timeout_seconds", DEFAULT_TIMEOUT),
+                           plan.get("max_output_bytes", DEFAULT_OUTPUT), plan.get("loopback_ports", []),
+                           plan.get("workdir"), plan=rel)
+    return replace(request, plan_sha256=digest)
 
 
 def _real_folder(path: str, name: str) -> str:
@@ -367,30 +405,56 @@ def probe_nested_sandbox() -> dict:
     return result
 
 
-def _new_run(runs: str) -> str:
+def _new_run(runs_fd: int) -> str:
     for _ in range(8):
         run_id = "r-" + secrets.token_hex(8)
         try:
-            os.mkdir(os.path.join(runs, run_id), 0o700)
+            os.mkdir(run_id, 0o700, dir_fd=runs_fd)
         except FileExistsError:
             continue
         return run_id
     raise TaskError("could not allocate a unique run folder")
 
 
-def _prepare(run: str) -> None:
+def _prepare(run_fd: int) -> None:
     for sub in ("cwd", "tmp"):
-        os.mkdir(os.path.join(run, sub), 0o700)
+        os.mkdir(sub, 0o700, dir_fd=run_fd)
     for name in MARKS:
-        os.close(os.open(os.path.join(run, name), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
+        os.close(os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=run_fd))
+
+
+def _pinned_run(runs_fd: int) -> tuple[str, int]:
+    try:
+        run_id = _new_run(runs_fd)
+        run_fd = os.open(run_id, DIR_FLAGS, dir_fd=runs_fd)
+        _prepare(run_fd)
+    except BaseException:
+        os.close(runs_fd)
+        raise
+    return run_id, run_fd
 
 
 def _allocate(t: Task, label: str, target: str | None) -> Layout:
-    runs = _real_folder(os.path.join(os.path.realpath(t.c), "runs"), "C/runs/")
-    run = os.path.join(runs, _new_run(runs))
-    _prepare(run)
-    quarantine = os.path.join(os.path.dirname(runs), "quarantine")
-    return Layout(t.id, label, os.path.realpath(t.base), quarantine, run, target)
+    base = os.path.realpath(t.base)
+    runs_fd = _dir_under(Path(base), ("contaminated", t.id, "runs"))
+    run_id, run_fd = _pinned_run(runs_fd)
+    c = os.path.join(base, "contaminated", t.id)
+    return Layout(t.id, label, base, os.path.join(c, "quarantine"), os.path.join(c, "runs", run_id), target,
+                  runs_fd, run_fd)
+
+
+def _release(layout: Layout) -> None:
+    os.close(layout.fd)
+    os.close(layout.runs_fd)
+
+
+def _moved(layout: Layout) -> bool:
+    try:
+        named = os.lstat(layout.run)
+    except OSError:
+        return True
+    held = os.fstat(layout.fd)
+    return (named.st_dev, named.st_ino) != (held.st_dev, held.st_ino)
 
 
 def _hidden(layout: Layout) -> list[str]:
@@ -399,32 +463,26 @@ def _hidden(layout: Layout) -> list[str]:
     return sorted({os.path.realpath(p) for p in paths})
 
 
-def _executable(name: str, start: str) -> str | None:
-    found = os.path.join(start, name) if "/" in name else shutil.which(name, path=os.environ.get("PATH"))
+def _located(name: str, start: str | None) -> str | None:
+    if "/" not in name:
+        return shutil.which(name, path=os.environ.get("PATH"))
+    if os.path.isabs(name):
+        return name
+    return os.path.join(start, name) if start else None
+
+
+def _executable(name: str, start: str | None) -> str | None:
+    found = _located(name, start)
     if not found:
         return None
     real = os.path.realpath(found)
     return real if os.path.isfile(real) and os.access(real, os.X_OK) else None
 
 
-def _install_root(executable: str) -> str:
-    folder = os.path.dirname(executable)
-    return os.path.dirname(folder) if os.path.basename(folder) == "bin" else folder
-
-
-def _guarded(root: str, hidden: list[str]) -> bool:
-    home = Path(os.path.realpath(Path.home()))
-    if root == "/" or task.is_within(home, Path(root)):
-        return True
-    return any(task.overlaps(Path(root), Path(p)) for p in hidden)
-
-
-def runtime_reads(layout: Layout, program: str, hidden: list[str]) -> list[str]:
-    executable = _executable(program, layout.start)
-    if executable is None:
-        return []
-    root = _install_root(executable)
-    return [] if _guarded(root, hidden) else [root]
+def _require_program(name: str, start: str | None) -> None:
+    if _executable(name, start) is None:
+        raise TaskError(f"refused: {name!r} is not an executable file here; nothing ran. Name a program on PATH, "
+                        f"an absolute path, or a path inside --workdir")
 
 
 def _quote(path: str) -> str:
@@ -446,10 +504,10 @@ def _network_rules(ports: tuple[int, ...]) -> list[str]:
     return rules
 
 
-def _read_rules(layout: Layout, reads: list[str], hidden: list[str]) -> list[str]:
+def _read_rules(layout: Layout, hidden: list[str]) -> list[str]:
     traverse = " ".join(f"(literal {_quote(p)})" for p in MAC_TRAVERSE)
     deny_mark, allow_mark = layout.marks
-    return [f"(deny file-read* (require-not (require-any {_subpaths((*MAC_READ, *reads))} {traverse})))",
+    return [f"(deny file-read* (require-not (require-any {_subpaths(MAC_READ)} {traverse})))",
             "(allow file-read-metadata)",
             f"(deny file-read* {_subpaths(hidden)})",
             f"(allow file-read* {_subpaths((layout.quarantine, layout.cwd, layout.tmp))})",
@@ -457,27 +515,37 @@ def _read_rules(layout: Layout, reads: list[str], hidden: list[str]) -> list[str
             f"(deny file-read-data (literal {_quote(deny_mark)}))"]
 
 
-def seatbelt_profile(layout: Layout, reads: list[str], hidden: list[str], ports: tuple[int, ...]) -> str:
+def seatbelt_profile(layout: Layout, hidden: list[str], ports: tuple[int, ...]) -> str:
     writes = f'(deny file-write* (require-not (require-any {_subpaths((layout.cwd, layout.tmp))} (literal "/dev/null"))))'
-    lines = ["(version 1)", "(allow default)", *_network_rules(ports), *_read_rules(layout, reads, hidden), writes]
+    lines = ["(version 1)", "(allow default)", *_network_rules(ports), *_read_rules(layout, hidden), writes]
     return "\n".join(lines) + "\n"
 
 
-def bwrap_argv(layout: Layout, reads: list[str]) -> list[str]:
+def _mask(path: str) -> list[str]:
+    if os.path.isdir(path):
+        return ["--tmpfs", path]
+    return ["--ro-bind", "/dev/null", path] if os.path.lexists(path) else []
+
+
+def _masks(hidden: list[str]) -> list[str]:
+    roots = [Path(os.path.realpath(root)) for root in LINUX_READ]
+    inside = [path for path in hidden if any(task.is_within(Path(path), root) for root in roots)]
+    return [arg for path in inside for arg in _mask(path)]
+
+
+def bwrap_argv(layout: Layout, hidden: list[str]) -> list[str]:
     cmd = [shutil.which("bwrap") or "bwrap", "--unshare-all", "--die-with-parent", "--new-session",
            "--proc", "/proc", "--dev", "/dev"]
     cmd += [arg for path in LINUX_READ for arg in ("--ro-bind-try", path, path)]
-    cmd += [arg for path in reads for arg in ("--ro-bind", path, path)]
-    return cmd + ["--ro-bind", layout.quarantine, layout.quarantine, "--bind", layout.cwd, layout.cwd,
-                  "--bind", layout.tmp, layout.tmp, "--chdir", layout.start, "--"]
+    return cmd + _masks(hidden) + ["--ro-bind", layout.quarantine, layout.quarantine, "--bind", layout.cwd,
+                                   layout.cwd, "--bind", layout.tmp, layout.tmp, "--chdir", layout.start, "--"]
 
 
 def _wrap(kind: str, layout: Layout, request: Request) -> list[str]:
     hidden = _hidden(layout)
-    reads = runtime_reads(layout, request.argv[0], hidden)
     if kind == "sandbox-exec":
-        return [sandbox.SANDBOX_EXEC, "-p", seatbelt_profile(layout, reads, hidden, request.loopback_ports)]
-    return bwrap_argv(layout, reads)
+        return [sandbox.SANDBOX_EXEC, "-p", seatbelt_profile(layout, hidden, request.loopback_ports)]
+    return bwrap_argv(layout, hidden)
 
 
 def _env(layout: Layout) -> dict:
@@ -522,7 +590,7 @@ def _stream(proc: subprocess.Popen, sel: selectors.BaseSelector, deadline: float
     exited = None
     while sel.get_map():
         now = time.monotonic()
-        if exited is None and proc.poll() is not None:
+        if exited is None and _exited(proc):
             exited = now
         status = _stream_status(now, deadline, exited) or ("output_limit" if _select(sel, deadline) else None)
         if status:
@@ -531,11 +599,7 @@ def _stream(proc: subprocess.Popen, sel: selectors.BaseSelector, deadline: float
 
 
 def _await_exit(proc: subprocess.Popen, deadline: float) -> str:
-    try:
-        proc.wait(timeout=max(0.0, deadline - time.monotonic()))
-    except subprocess.TimeoutExpired:
-        return "timeout"
-    return "exited"
+    return "exited" if _until(functools.partial(_exited, proc), max(0.0, deadline - time.monotonic())) else "timeout"
 
 
 def _drain(sel: selectors.BaseSelector) -> str | None:
@@ -548,15 +612,57 @@ def _drain(sel: selectors.BaseSelector) -> str | None:
     return None
 
 
+def _kqueue_exited(pid: int) -> bool:
+    queue = select.kqueue()
+    event = select.kevent(pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD | select.KQ_EV_ONESHOT, select.KQ_NOTE_EXIT)
+    try:
+        return bool(queue.control([event], 1, 0))
+    except ProcessLookupError:
+        return True
+    finally:
+        queue.close()
+
+
+def _waitid_exited(pid: int) -> bool:
+    try:
+        return os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+    except ChildProcessError:
+        return True
+
+
+def _exited(proc: subprocess.Popen) -> bool:
+    if proc.returncode is not None:
+        return True
+    return _kqueue_exited(proc.pid) if hasattr(select, "kqueue") else _waitid_exited(proc.pid)
+
+
+def _live_member(entry: str, pgid: int) -> bool:
+    try:
+        text = Path("/proc", entry, "stat").read_text()
+    except OSError:
+        return False
+    fields = text[text.rfind(")") + 2:].split()
+    return len(fields) > 2 and fields[0] != "Z" and fields[2] == str(pgid)
+
+
+def _others_alive(pgid: int) -> bool:
+    if not sys.platform.startswith("linux"):
+        return True
+    try:
+        entries = [e for e in os.listdir("/proc") if e.isdigit()]
+    except OSError:
+        return True
+    return any(_live_member(entry, pgid) for entry in entries)
+
+
 def _group_alive(proc: subprocess.Popen) -> bool:
-    proc.poll()
     try:
         os.killpg(proc.pid, 0)
     except ProcessLookupError:
         return False
     except PermissionError:
-        return True
-    return True
+        return not _exited(proc)
+    return not _exited(proc) or _others_alive(proc.pid)
 
 
 def _group_gone(proc: subprocess.Popen) -> bool:
@@ -600,17 +706,33 @@ def _denied(pid: int, path: str) -> int:
     return _libsystem().sandbox_check(pid, b"file-read-data", FILTER_PATH, ctypes.c_char_p(os.fsencode(path)))
 
 
-def _in_run(pid: int, marks: tuple[str, str]) -> bool:
-    return _denied(pid, marks[0]) == 1 and _denied(pid, marks[1]) == 0
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
 
 
-def _members(marks: tuple[str, str]) -> list[int] | None:
+def _membership(pid: int, marks: tuple[str, str]) -> str:
+    answers = (_denied(pid, marks[0]), _denied(pid, marks[1]))
+    if answers == (1, 0):
+        return MEMBER
+    return UNKNOWN if -1 in answers and _alive(pid) else OUTSIDE
+
+
+def _scan(marks: tuple[str, str]) -> tuple[list[int], int] | None:
     pids = _all_pids()
-    return None if pids is None else [pid for pid in pids if _in_run(pid, marks)]
+    if pids is None:
+        return None
+    found = {pid: _membership(pid, marks) for pid in pids}
+    return [pid for pid, how in found.items() if how == MEMBER], sum(how == UNKNOWN for how in found.values())
 
 
 def _kill(pid: int, marks: tuple[str, str]) -> int:
-    if not _in_run(pid, marks):
+    if _membership(pid, marks) != MEMBER:
         return 0
     try:
         os.kill(pid, signal.SIGKILL)
@@ -619,14 +741,21 @@ def _kill(pid: int, marks: tuple[str, str]) -> int:
     return 1
 
 
+def _swept(swept: int, found: list[int], unknown: int) -> dict:
+    error = f"the run membership of {unknown} live process(es) could not be checked" if unknown else None
+    return {"swept": swept, "survivors": len(found), "error": error}
+
+
 def _sweep_darwin(marks: tuple[str, str]) -> dict:
-    swept, deadline = 0, time.monotonic() + GRACE
+    swept, quiet, deadline = 0, 0, time.monotonic() + GRACE
     while True:
-        found = _members(marks)
-        if found is None:
+        scan = _scan(marks)
+        if scan is None:
             return {"swept": swept, "survivors": 0, "error": SCAN_FAILED}
-        if not found or time.monotonic() >= deadline:
-            return {"swept": swept, "survivors": len(found), "error": None}
+        found, unknown = scan
+        quiet = 0 if found or unknown else quiet + 1
+        if quiet >= QUIET_SCANS or time.monotonic() >= deadline:
+            return _swept(swept, found, unknown)
         swept += sum(_kill(pid, marks) for pid in found)
         time.sleep(0.02)
 
@@ -674,16 +803,16 @@ def teardown(proc: subprocess.Popen, marks: tuple[str, str]) -> dict:
 
 
 def _open_sinks(layout: Layout, request: Request) -> list[Sink]:
-    dfd = os.open(layout.run, DIR_FLAGS)
     try:
-        return [Sink(dfd, name, request.max_output) for name in STREAMS]
-    finally:
-        os.close(dfd)
+        return [Sink(layout.fd, name, request.max_output) for name in STREAMS]
+    except OSError as e:
+        raise TaskError(f"could not create the run logs in {layout.run}: {e.strerror}; nothing ran") from e
 
 
 def _collect(proc: subprocess.Popen, sel: selectors.BaseSelector, sinks: list[Sink], timeout: float) -> str:
     deadline = time.monotonic() + timeout
-    for sink in sinks:
+    for sink, pipe in zip(sinks, (proc.stdout, proc.stderr)):
+        sink.fd = pipe.fileno()
         os.set_blocking(sink.fd, False)
         sel.register(sink.fd, selectors.EVENT_READ, sink)
     return _stream(proc, sel, deadline) or _await_exit(proc, deadline)
@@ -707,9 +836,9 @@ def _finish(proc: subprocess.Popen, sel: selectors.BaseSelector, marks: tuple[st
         outcome.exit_code = _reap(proc)
 
 
-def _supervise(proc: subprocess.Popen, sinks: list[Sink], timeout: float, marks: tuple[str, str]) -> Outcome:
+def _supervise(proc: subprocess.Popen, sel: selectors.BaseSelector, sinks: list[Sink], timeout: float,
+               marks: tuple[str, str]) -> Outcome:
     outcome = Outcome("capture_error", None, {}, sinks)
-    sel = selectors.DefaultSelector()
     try:
         outcome.status = _collect(proc, sel, sinks, timeout)
     except OSError as e:
@@ -724,14 +853,44 @@ def _launch(layout: Layout, prefix: list[str], argv: tuple[str, ...]) -> subproc
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, close_fds=True)
 
 
+def _launch_with(sel: selectors.BaseSelector, layout: Layout, prefix: list[str], argv: tuple[str, ...]):
+    try:
+        return _launch(layout, prefix, argv)
+    except BaseException:
+        sel.close()
+        raise
+
+
 def _execute(layout: Layout, prefix: list[str], request: Request) -> Outcome:
     sinks = _open_sinks(layout, request)
     try:
-        proc = _launch(layout, prefix, request.argv)
+        sel = selectors.DefaultSelector()
+        proc = _launch_with(sel, layout, prefix, request.argv)
     except OSError as e:
         return Outcome("launch_error", None, dict(NOT_STARTED), sinks, _error_text(e))
-    sinks[0].fd, sinks[1].fd = proc.stdout.fileno(), proc.stderr.fileno()
-    return _supervise(proc, sinks, request.timeout, layout.marks)
+    return _supervise(proc, sel, sinks, request.timeout, layout.marks)
+
+
+def _wrapper_refusal(kind: str, outcome: Outcome) -> str | None:
+    if outcome.status != "exited" or not outcome.exit_code:
+        return None
+    try:
+        head = outcome.sinks[1].captured()[:TAIL]
+    except OSError:
+        return None
+    return head.decode("utf-8", "replace").strip() if head.startswith(WRAPPERS[kind]) else None
+
+
+def _classify(kind: str, outcome: Outcome) -> None:
+    refusal = _wrapper_refusal(kind, outcome)
+    if refusal:
+        outcome.status, outcome.error = "launch_error", f"the sandbox did not start the program: {refusal}"
+
+
+def _close_logs(outcome: Outcome) -> None:
+    errors = [error for error in (sink.close() for sink in outcome.sinks) if error]
+    if errors and not outcome.error:
+        outcome.status, outcome.error = "capture_error", f"a log did not close: {errors[0]}"
 
 
 def _published(redactor: redact.Redactor, text: str) -> str:
@@ -754,19 +913,19 @@ def _tail(redactor: redact.Redactor, sink: Sink) -> tuple[str, str]:
 
 def _stream_fields(redactor: redact.Redactor, sink: Sink) -> dict:
     tail, how = _tail(redactor, sink)
-    sink.log.close()
     return {"path": sink.name, "bytes": sink.bytes, "truncated": sink.truncated, "tail": tail, "redaction": how}
 
 
 def _request_fields(request: Request, redactor: redact.Redactor) -> dict:
     return {"mode": "brokered" if request.plan else "direct", "plan": request.plan,
-            "argv": [_published(redactor, arg) for arg in request.argv],
+            "plan_sha256": request.plan_sha256, "argv": [_published(redactor, arg) for arg in request.argv],
             "loopback_ports": list(request.loopback_ports), "timeout_seconds": request.timeout,
             "max_output_bytes": request.max_output}
 
 
 def _outcome_fields(outcome: Outcome, redactor: redact.Redactor) -> dict:
     stdout, stderr = (_stream_fields(redactor, sink) for sink in outcome.sinks)
+    _close_logs(outcome)
     fields = {"status": outcome.status, "exit_code": outcome.exit_code, "stdout": stdout, "stderr": stderr,
               "cleanup": dict(outcome.cleanup, error=_optional(redactor, outcome.cleanup["error"]))}
     if outcome.error:
@@ -779,7 +938,7 @@ def _optional(redactor: redact.Redactor, text: str | None) -> str | None:
 
 
 def _refuse_policy(layout: Layout, detail: str) -> tuple[int, dict]:
-    shutil.rmtree(layout.run, ignore_errors=True)
+    shutil.rmtree(layout.run_id, ignore_errors=True, dir_fd=layout.runs_fd)
     return REFUSED, {"status": "refused", "exit": REFUSED, "reason": POLICY_REFUSAL, "detail": detail}
 
 
@@ -790,6 +949,7 @@ def _run(layout: Layout, kind: str, request: Request, redactor: redact.Redactor)
         return _refuse_policy(layout, refusal)
     record = _record_head(layout, kind)
     outcome = _execute(layout, prefix, request)
+    _classify(kind, outcome)
     record.update(ended=_stamp(), **_request_fields(request, redactor), **_outcome_fields(outcome, redactor))
     return _publish(layout, record, outcome)
 
@@ -799,17 +959,40 @@ def _record_head(layout: Layout, kind: str) -> dict:
             "started": _stamp()}
 
 
+def _write_record(layout: Layout, record: dict) -> None:
+    if _moved(layout):
+        raise TaskError(f"refused: the run folder {layout.run} changed during the run; run.json is not written")
+    doc = state.validate(Path(layout.run) / "run.json", record, "observation-run")
+    try:
+        _replace_in(layout.fd, "run.json", (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    except OSError as e:
+        raise TaskError(f"could not write {layout.run}/run.json: {e.strerror}") from e
+
+
 def _publish(layout: Layout, record: dict, outcome: Outcome) -> tuple[int, dict]:
-    state.write_valid(Path(layout.run) / "run.json", record, "observation-run")
-    return int(outcome.cleanup["status"] == "failed"), dict(record, run_dir=layout.run)
+    _write_record(layout, record)
+    failed = outcome.cleanup["status"] == "failed" or outcome.status == "launch_error"
+    return int(failed), dict(record, run_dir=layout.run)
+
+
+def _usable_kind(request: Request, start: str | None) -> str | None:
+    kind = sandbox_kind()
+    if kind is None:
+        return None
+    if kind != "sandbox-exec" and request.loopback_ports:
+        raise TaskError("refused: loopback ports work on macOS only; a bwrap run has no network at all")
+    _require_program(request.argv[0], start)
+    return kind
 
 
 def observe(t: Task, request: Request, declared: list[str]) -> tuple[int, dict]:
     label, start = _workdir(t, request.workdir)
     redactor = redact.Redactor(declared)
-    kind = sandbox_kind()
+    kind = _usable_kind(request, start)
     if kind is None:
         return REFUSED, {"status": "refused", "exit": REFUSED, "reason": REFUSAL}
-    if kind != "sandbox-exec" and request.loopback_ports:
-        raise TaskError("refused: loopback ports work on macOS only; a bwrap run has no network at all")
-    return _run(_allocate(t, label, start), kind, request, redactor)
+    layout = _allocate(t, label, start)
+    try:
+        return _run(layout, kind, request, redactor)
+    finally:
+        _release(layout)

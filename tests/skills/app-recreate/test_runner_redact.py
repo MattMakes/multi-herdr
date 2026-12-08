@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import errno
+import hashlib
 import json
 import os
 import random
@@ -15,12 +16,25 @@ from pathlib import Path
 from unittest import mock
 
 from base import RECREATE, RecreateTestCase
-from intakelib.recreate import redact, runner, state
+from intakelib.recreate import app_roles, redact, runner, state
 from intakelib.task import TaskError
 
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 REFUSED = 13
-PY = (sys.executable, "-I", "-B", "-c")
+PYTHONS = (sys.executable, "/usr/local/bin/python3", "/opt/homebrew/bin/python3", "/usr/bin/python3")
+
+
+def sandbox_python() -> str:
+    roots = [os.path.realpath(r) for r in (runner.MAC_READ if sys.platform == "darwin" else runner.LINUX_READ)]
+    for candidate in PYTHONS:
+        real = os.path.realpath(candidate)
+        if os.access(real, os.X_OK) and any(real.startswith(root + os.sep) for root in roots):
+            return candidate
+    return sys.executable
+
+
+APP_PYTHON = sandbox_python()
+PY = (APP_PYTHON, "-I", "-B", "-c")
 RUNNER_TAG = "APP_RECREATE_RUN_ID"
 RUN_FILES = ["cwd", "mark-allow", "mark-deny", "run.json", "stderr.log", "stdout.log", "tmp"]
 
@@ -44,6 +58,35 @@ DIRECT = PROBE.get("mode") == "direct"
 SEATBELT = DIRECT and PROBE.get("sandbox") == "sandbox-exec"
 NEEDS_SANDBOX = "the host has no usable OS sandbox for direct runs"
 NEEDS_SEATBELT = "the host has no usable Seatbelt for direct runs"
+HOST_PIDS = "a bwrap run has its own PID namespace, so the host cannot check a PID that the app wrote"
+FAKE_REFUSAL = "import sys\nsys.stderr.write('sandbox-exec: sandbox_apply: Operation not permitted\\n')\nsys.exit(71)\n"
+
+
+def settle_observer(c: Path, plan: Path) -> str:
+    t = state.load(str(c))
+    run_id = plan.stem
+    digest = hashlib.sha256(plan.read_bytes()).hexdigest() if plan.is_file() else None
+    start = {"kind": "start", "id": f"observer-1@run-{run_id}", "role": "observer", "unit": None, "run_id": run_id,
+             "fix": False, "worker": "worker-1", "brief": str(c / "briefs" / "observer-1.md"),
+             "status_file": str(c / "status" / "observer-1.json"), "started": "2026-12-07T10:00:00+00:00"}
+    end = {"kind": "end", "id": start["id"], "state": "done", "at": "2026-12-07T10:05:00+00:00",
+           "at_ns": time.time_ns(), "incidents": [], "plan_sha256": digest}
+    path = app_roles.log_path(t)
+    state.private_root(path.parent)
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(start) + "\n" + json.dumps(end) + "\n")
+    return digest
+
+
+def no_sandbox(**extra):
+    patches = {"sandbox_kind": mock.DEFAULT, "_preflight": mock.DEFAULT, "_wrap": mock.DEFAULT, **extra}
+    return mock.patch.multiple(runner, **patches)
+
+
+def configured(mocks: dict, prefix: list | None = None) -> None:
+    mocks["sandbox_kind"].return_value = "sandbox-exec"
+    mocks["_preflight"].return_value = None
+    mocks["_wrap"].return_value = prefix or []
 
 
 def alive(pid: int) -> bool:
@@ -153,6 +196,7 @@ class RecreateCase(RecreateTestCase):
         printed = {k: v for k, v in record.items() if k != "run_dir"}
         self.assertEqual(printed, on_disk)
         self.assertEqual(on_disk["mode"] == "brokered", on_disk["plan"] is not None)
+        self.assertEqual(on_disk["plan"] is None, on_disk["plan_sha256"] is None)
         for stream in ("stdout", "stderr"):
             self.assertLessEqual(on_disk[stream]["bytes"], on_disk["max_output_bytes"])
             size = (self.run_dir(record) / on_disk[stream]["path"]).stat().st_size
@@ -269,6 +313,7 @@ class PlanTests(RecreateCase):
             "port_count": self.write_plan("count.json", {"argv": ["/usr/bin/true"], "loopback_ports": list(range(1, 40))}),
         }
         for name, path in cases.items():
+            settle_observer(self.c, path)
             with self.subTest(name=name):
                 r = self.plan_run(path)
                 self.assertEqual(r.returncode, 2, r.stderr)
@@ -293,13 +338,21 @@ class PlanTests(RecreateCase):
         self.assertIn("macOS", str(caught.exception))
         self.assertEqual(list((self.c / "runs").iterdir()), [])
 
-    def test_bwrap_argv_binds_an_allowlist_and_no_host_root(self) -> None:
-        layout = runner.Layout("t", "cwd", str(self.base), str(self.c / "quarantine"),
-                               str(self.c / "runs" / "r-0123456789abcdef"), None)
-        argv = runner.bwrap_argv(layout, [sys.executable])
+    def layout(self) -> runner.Layout:
+        return runner.Layout("t", "cwd", str(self.base), str(self.c / "quarantine"),
+                             str(self.c / "runs" / "r-0123456789abcdef"), None)
+
+    def test_bwrap_argv_binds_an_allowlist_and_masks_hidden_paths_in_it(self) -> None:
+        layout = self.layout()
+        folder, file = os.path.realpath("/etc/ssh"), os.path.realpath("/etc/hosts")
+        if not (os.path.isdir(folder) and os.path.isfile(file)):
+            self.skipTest("the host has no /etc/ssh folder or /etc/hosts file")
+        argv = runner.bwrap_argv(layout, [folder, file, str(self.home / ".ssh")])
         pairs = list(zip(argv, argv[1:]))
+        triples = list(zip(argv, argv[1:], argv[2:]))
         self.assertNotIn(("/", "/"), pairs)
         self.assertNotIn(str(self.home), argv)
+        self.assertNotIn(str(self.home / ".ssh"), argv)
         self.assertNotIn(str(self.base), argv)
         self.assertIn("--unshare-all", argv)
         self.assertIn("--die-with-parent", argv)
@@ -307,6 +360,166 @@ class PlanTests(RecreateCase):
         self.assertIn(("--bind", layout.tmp), pairs)
         self.assertNotIn(("--bind", layout.run), pairs)
         self.assertIn(("--ro-bind", layout.quarantine), pairs)
+        self.assertIn(("--tmpfs", folder), pairs)
+        self.assertIn(("--ro-bind", "/dev/null", file), triples)
+        self.assertLess(argv.index(folder), argv.index(layout.quarantine))
+
+    def test_a_program_outside_the_static_reads_gets_no_read_grant(self) -> None:
+        tree = self.tmp / "runtime"
+        (tree / "bin").mkdir(parents=True)
+        state.create(tree / "second-base")
+        tool = tree / "bin" / "tool"
+        tool.write_text("#!/bin/sh\n")
+        tool.chmod(0o755)
+        request = runner.make_request([str(tool)], 5, 1024, [], None)
+        layout = self.layout()
+        profile = runner._wrap("sandbox-exec", layout, request)[2]
+        self.assertNotIn(str(tree), profile)
+        self.assertNotIn(str(tree), runner._wrap("bwrap", layout, request))
+
+    def test_a_plan_needs_a_settled_observer_and_its_settled_bytes(self) -> None:
+        plan = self.write_plan("smoke.json", {"argv": ["/usr/bin/true"]})
+        r = self.plan_run(plan)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("settled", r.stderr)
+        digest = settle_observer(self.c, plan)
+        request = runner.plan_request(state.load(str(self.c)), str(plan))
+        self.assertEqual(request.plan_sha256, digest)
+        self.assertEqual(request.loopback_ports, ())
+        plan.write_text(json.dumps({"argv": ["/usr/bin/true"], "loopback_ports": [8080]}))
+        r = self.plan_run(plan)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("changed after", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertEqual([p for p in (self.c / "runs").iterdir() if p.is_dir()], [])
+
+
+class LaunchTests(RecreateCase):
+    def run_dirs(self) -> list[Path]:
+        return sorted((self.c / "runs").glob("r-*"))
+
+    def test_a_wrapper_refusal_after_a_passed_preflight_is_a_launch_error(self) -> None:
+        with no_sandbox() as mocks:
+            configured(mocks, [*PY, FAKE_REFUSAL])
+            code, record = self.in_process(["/usr/bin/true"])
+        self.assertEqual(code, 1)
+        self.assertEqual(record["status"], "launch_error")
+        self.assertIn("sandbox-exec", record["error"])
+        self.assert_valid_run(record)
+
+    def test_a_missing_program_is_refused_before_a_run_folder_exists(self) -> None:
+        for program in (str(self.tmp / "missing" / "app"), "./app", "no-such-program-on-path"):
+            with self.subTest(program=program), no_sandbox() as mocks:
+                configured(mocks)
+                with self.assertRaises(TaskError) as caught:
+                    self.in_process([program])
+                self.assertIn("not an executable file", str(caught.exception))
+        self.assertEqual(self.run_dirs(), [])
+
+    def test_a_selector_failure_before_launch_runs_nothing(self) -> None:
+        code = "open('ran.txt', 'w').write('x')"
+        failing = mock.patch.object(runner.selectors, "DefaultSelector",
+                                    side_effect=OSError(errno.EMFILE, "Too many open files"))
+        with no_sandbox() as mocks, failing:
+            configured(mocks)
+            exit_code, record = self.in_process([*PY, code])
+        time.sleep(0.5)
+        self.assertEqual(record["status"], "launch_error")
+        self.assertEqual(exit_code, 1)
+        self.assertIn("Too many open files", record["error"])
+        self.assertEqual(list(self.c.rglob("ran.txt")), [])
+        self.assert_valid_run(record)
+
+    def test_a_log_close_failure_is_a_capture_error_in_the_record(self) -> None:
+        failing = mock.patch.object(runner.Sink, "close", return_value="OSError: [Errno 5] Input/output error",
+                                    create=True)
+        with no_sandbox() as mocks, failing:
+            configured(mocks)
+            exit_code, record = self.in_process([*PY, "print('ok')"])
+        self.assertEqual(record["status"], "capture_error")
+        self.assertIn("Input/output error", record["error"])
+        self.assertEqual(record["stdout"]["tail"], "ok\n")
+        self.assert_valid_run(record)
+
+    def test_the_leader_is_not_reaped_before_the_group_signals(self) -> None:
+        real = os.killpg
+        seen = []
+
+        def record(pgid: int, sig: int) -> None:
+            if sig:
+                seen.append((sig, leader["proc"].returncode))
+            real(pgid, sig)
+        leader = {}
+        real_launch = runner._launch
+
+        def launch(layout, prefix, argv):
+            leader["proc"] = real_launch(layout, prefix, argv)
+            return leader["proc"]
+        with no_sandbox(_launch=launch) as mocks, mock.patch.object(runner.os, "killpg", record):
+            configured(mocks)
+            code, record_doc = self.in_process(["/bin/sh", "-c", "/bin/sleep 30 & exit 0"], timeout=20)
+        self.assertEqual(record_doc["status"], "exited")
+        self.assertEqual(record_doc["exit_code"], 0)
+        self.assertTrue(seen, "teardown sent no signal to the group of the background sleep")
+        self.assertEqual([rc for _, rc in seen], [None] * len(seen))
+        self.assertEqual(record_doc["cleanup"]["status"], "clean" if seen == [(signal.SIGTERM, None)] else "forced")
+
+    def test_a_run_folder_replaced_during_the_run_gets_no_operator_write(self) -> None:
+        outside = self.d / "drafts" / "elsewhere"
+        for sub in ("cwd", "tmp"):
+            (outside / sub).mkdir(parents=True)
+        real_launch = runner._launch
+
+        def swapping(layout, prefix, argv):
+            os.rename(layout.run, layout.run + "-moved")
+            os.symlink(outside, layout.run)
+            return real_launch(layout, prefix, argv)
+        with no_sandbox(_launch=swapping) as mocks:
+            configured(mocks)
+            with self.assertRaises(TaskError) as caught:
+                self.in_process([*PY, "print('x')"])
+        self.assertIn("changed", str(caught.exception))
+        self.assertEqual(sorted(p.name for p in outside.iterdir()), ["cwd", "tmp"])
+        moved = [p for p in (self.c / "runs").iterdir() if p.name.endswith("-moved")]
+        self.assertEqual(len(moved), 1)
+        self.assertEqual((moved[0] / "stdout.log").read_text(), "x\n")
+        self.assertFalse((moved[0] / "run.json").exists())
+
+    def test_a_replaced_task_root_gets_no_operator_write(self) -> None:
+        t = state.load(str(self.c))
+        outside = self.d / "drafts" / "root"
+        (outside / "runs").mkdir(parents=True)
+        os.rename(self.c, self.c.with_name(self.c.name + "-moved"))
+        os.symlink(outside, self.c)
+        with self.assertRaises(TaskError):
+            runner.write_under(t.c, "runs/x.log", b"data")
+        with self.assertRaises(TaskError):
+            runner.read_under(t.c, "runs/x.log", 10)
+        self.assertEqual(list((outside / "runs").iterdir()), [])
+
+
+class SweepTests(RecreateCase):
+    def sweep(self, lists: list, state_of: dict) -> tuple[dict, list]:
+        killed = []
+        scans = iter(lists)
+
+        def kill(pid: int, sig: int) -> None:
+            killed.append(pid)
+            state_of[pid] = "outside"
+        patches = mock.patch.multiple(runner, _all_pids=lambda: next(scans, lists[-1]),
+                                      _membership=lambda pid, marks: state_of[pid], create=True)
+        with patches, mock.patch.object(runner.os, "kill", kill):
+            return runner._sweep_darwin(("mark-deny", "mark-allow")), killed
+
+    def test_a_successor_born_after_the_pid_list_is_still_swept(self) -> None:
+        result, killed = self.sweep([[100], [101], []], {100: "outside", 101: "member"})
+        self.assertEqual(killed, [101])
+        self.assertEqual(result, {"swept": 1, "survivors": 0, "error": None})
+
+    def test_a_live_process_whose_membership_is_unknown_fails_cleanup(self) -> None:
+        result, killed = self.sweep([[200]], {200: "unknown"})
+        self.assertEqual(killed, [])
+        self.assertIn("could not be checked", result["error"])
 
 
 @unittest.skipUnless(DIRECT, NEEDS_SANDBOX)
@@ -338,6 +551,7 @@ class RunnerTests(RecreateCase):
         first, second = sorted(records, key=lambda r: r["started"])
         self.assertLess(second["started"], first["ended"])
 
+    @unittest.skipUnless(SEATBELT, HOST_PIDS)
     def test_timeout_tears_down_the_whole_process_group(self) -> None:
         grandchild = ("import signal, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
                       "while True:\n    time.sleep(1)\n")
@@ -355,6 +569,7 @@ class RunnerTests(RecreateCase):
         self.assertTrue(gone_within(pid, 5), f"grandchild {pid} survived")
         self.assert_valid_run(record)
 
+    @unittest.skipUnless(SEATBELT, HOST_PIDS)
     def test_grandchild_in_a_new_session_is_swept(self) -> None:
         escaper = "import time\nwhile True:\n    time.sleep(1)\n"
         code = ("import subprocess, sys\n"
@@ -369,6 +584,7 @@ class RunnerTests(RecreateCase):
         self.assertGreaterEqual(record["cleanup"]["swept"], 1)
         self.assert_valid_run(record)
 
+    @unittest.skipUnless(SEATBELT, HOST_PIDS)
     def test_a_daemon_with_a_scrubbed_environment_is_swept(self) -> None:
         code = ("import os, sys, time\n"
                 "if os.fork() == 0:\n"
@@ -397,8 +613,8 @@ class RunnerTests(RecreateCase):
         self.addCleanup(decoy.wait)
         self.addCleanup(decoy.kill)
 
-        def fixed(runs: str) -> str:
-            os.mkdir(os.path.join(runs, run_id), 0o700)
+        def fixed(runs_fd: int) -> str:
+            os.mkdir(run_id, 0o700, dir_fd=runs_fd)
             return run_id
         with mock.patch.object(runner, "_new_run", fixed):
             code, record = self.in_process([*PY, "print('done')"])
@@ -415,6 +631,7 @@ class RunnerTests(RecreateCase):
         self.assertEqual(record["cleanup"]["status"], "failed")
         self.assertIn("scan", record["cleanup"]["error"])
 
+    @unittest.skipUnless(SEATBELT, HOST_PIDS)
     def test_a_capture_failure_still_tears_down_and_reaps_the_child(self) -> None:
         code = ("import os, time\nopen('child.pid', 'w').write(str(os.getpid()))\n"
                 "print('x' * 100, flush=True)\ntime.sleep(60)\n")
@@ -433,6 +650,7 @@ class RunnerTests(RecreateCase):
         self.assertTrue(gone_within(int(holder["pid"].read_text()), 5))
         self.assert_valid_run(record)
 
+    @unittest.skipUnless(SEATBELT, HOST_PIDS)
     def test_an_interrupt_during_capture_tears_down_the_child_and_propagates(self) -> None:
         code = ("import os, time\nopen('child.pid', 'w').write(str(os.getpid()))\n"
                 "print('x', flush=True)\ntime.sleep(60)\n")
@@ -604,7 +822,7 @@ class RunnerTests(RecreateCase):
         app.mkdir()
         (app / "main.py").write_text("print('app ran')\n")
         r = self.recreate("observe-run", "--task", str(self.c), "--workdir", "app", "--",
-                          sys.executable, "-I", "-B", "main.py")
+                          APP_PYTHON, "-I", "-B", "main.py")
         self.assertEqual(r.returncode, 0, r.stderr)
         record = json.loads(r.stdout)
         self.assertEqual((self.run_dir(record) / "stdout.log").read_text(), "app ran\n")
@@ -651,6 +869,7 @@ class BrokeredTests(RecreateCase):
     def write_plan(self, name: str, plan: dict) -> Path:
         path = self.c / "runs" / name
         path.write_text(json.dumps(plan))
+        settle_observer(self.c, path)
         return path
 
     def test_controller_runs_a_declarative_plan(self) -> None:
@@ -662,6 +881,7 @@ class BrokeredTests(RecreateCase):
         record = json.loads(r.stdout)
         self.assertEqual(record["mode"], "brokered")
         self.assertEqual(record["plan"], "runs/plan-a.json")
+        self.assertEqual(record["plan_sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
         self.assertEqual(record["timeout_seconds"], 20)
         self.assertEqual(record["max_output_bytes"], 4096)
         self.assertEqual((self.run_dir(record) / "stdout.log").read_text(), f"planned {record['run_id']}\n")
