@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import stat
 import tempfile
@@ -21,7 +22,13 @@ def found_names(text: str) -> list[str]:
 
 
 def files_under(root: Path) -> list[Path]:
-    return sorted(p for p in root.rglob("*") if p.is_file() and not p.is_symlink())
+    return sorted(root.rglob("*"))
+
+
+def entry_text(path: Path) -> str:
+    if path.is_symlink():
+        return os.readlink(path)
+    return path.read_bytes().decode("utf-8", "replace") if path.is_file() else ""
 
 
 class CleanIdCase(RolePipelineCase):
@@ -40,7 +47,7 @@ class CleanIdCase(RolePipelineCase):
         found = {}
         for path in files_under(root):
             rel = path.relative_to(root).as_posix()
-            names = found_names(rel) + found_names(path.read_bytes().decode("utf-8", "replace"))
+            names = found_names(rel) + found_names(entry_text(path))
             if names:
                 found[rel] = sorted(set(names))
         return found
@@ -58,6 +65,14 @@ class TestNoCapabilityIdOnTheCleanSide(CleanIdCase):
         self.assertEqual(self.names_in_tree(self.d), {})
         self.assertEqual(self.names_in_tree(self.k), {})
         self.assertEqual(self.names_in_tree(self.dest), {})
+
+    def test_the_scan_reads_symlink_targets_and_folder_names(self) -> None:
+        name = sorted(DISPOSITIONS)[0]
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            (root / "link").symlink_to(f"../{name}/main.py")
+            (root / "units" / name).mkdir(parents=True)
+            self.assertEqual(self.names_in_tree(root), {"link": [name], f"units/{name}": [name]})
 
     def test_the_unit_folders_are_the_clean_ids(self) -> None:
         self.every_stage()
