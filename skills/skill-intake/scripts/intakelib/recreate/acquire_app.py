@@ -428,6 +428,7 @@ META_MAX = 1024 * 1024
 ENTRY_OVERHEAD = 3 * BLOCK
 DECODERS = ((b"\x1f\x8b", gzip.GzipFile), (b"BZh", bz2.BZ2File), (b"\xfd7zXZ\x00", lzma.LZMAFile))
 ZIP_END, ZIP64_LOCATOR, ZIP64_END = b"PK\x05\x06", b"PK\x06\x07", b"PK\x06\x06"
+ZIP_CENTRAL, ZIP_RECORD, ZIP_LENGTHS = b"PK\x01\x02", 46, (28, 30, 32)
 ZIP_TAIL = 65557
 ZIP_METHODS = frozenset((zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA))
 
@@ -458,26 +459,58 @@ def _zip_tail(f) -> tuple[bytes, int]:
     return f.read(), start
 
 
-def _zip64_entries(f, end_at: int) -> int:
+class ZipDirectory(NamedTuple):
+    entries: int
+    size: int
+    offset: int
+
+
+def _number(raw: bytes, start: int, end: int) -> int:
+    return int.from_bytes(raw[start:end], "little")
+
+
+def _zip64_directory(f, end_at: int) -> ZipDirectory:
     f.seek(max(0, end_at - 20))
     locator = f.read(20)
     if not locator.startswith(ZIP64_LOCATOR):
         raise Refused("ACQ-01", "not a readable zip archive (no zip64 locator)")
-    f.seek(int.from_bytes(locator[8:16], "little"))
+    f.seek(_number(locator, 8, 16))
     record = f.read(56)
     if not record.startswith(ZIP64_END):
         raise Refused("ACQ-01", "not a readable zip archive (no zip64 end record)")
-    return int.from_bytes(record[32:40], "little")
+    return ZipDirectory(_number(record, 32, 40), _number(record, 40, 48), _number(record, 48, 56))
 
 
-def zip_entry_count(archive: Path) -> int:
+def _zip_directory(f) -> ZipDirectory:
+    tail, start = _zip_tail(f)
+    at = tail.rfind(ZIP_END)
+    if at < 0 or len(tail) < at + 22:
+        raise Refused("ACQ-01", "not a readable zip archive (no end record)")
+    found = ZipDirectory(_number(tail, at + 10, at + 12), _number(tail, at + 12, at + 16),
+                         _number(tail, at + 16, at + 20))
+    zip64 = found.entries == 0xFFFF or 0xFFFFFFFF in (found.size, found.offset)
+    return _zip64_directory(f, start + at) if zip64 else found
+
+
+def _count_central_records(f, found: ZipDirectory, caps: Caps) -> None:
+    f.seek(found.offset)
+    left, count = found.size, 0
+    while left > 0:
+        head = f.read(ZIP_RECORD)
+        if len(head) < ZIP_RECORD or not head.startswith(ZIP_CENTRAL):
+            raise Refused("ACQ-01", "not a readable zip archive (a broken central directory)")
+        count += 1
+        _check_entry_count(count, caps)
+        skip = sum(_number(head, i, i + 2) for i in ZIP_LENGTHS)
+        f.seek(skip, os.SEEK_CUR)
+        left -= ZIP_RECORD + skip
+
+
+def check_zip_directory(archive: Path, caps: Caps) -> None:
     with open(archive, "rb") as f:
-        tail, start = _zip_tail(f)
-        at = tail.rfind(ZIP_END)
-        if at < 0 or len(tail) < at + 22:
-            raise Refused("ACQ-01", "not a readable zip archive (no end record)")
-        entries = int.from_bytes(tail[at + 10:at + 12], "little")
-        return _zip64_entries(f, start + at) if entries == 0xFFFF else entries
+        found = _zip_directory(f)
+        _check_entry_count(found.entries, caps)
+        _count_central_records(f, found, caps)
 
 
 def _check_zip_entries(zf: zipfile.ZipFile, caps: Caps) -> list[str]:
@@ -498,7 +531,7 @@ def _check_entry_count(count: int, caps: Caps) -> None:
 
 
 def _extract_zip(archive: Path, dest: Path, caps: Caps) -> None:
-    _check_entry_count(zip_entry_count(archive), caps)
+    check_zip_directory(archive, caps)
     try:
         with zipfile.ZipFile(archive) as zf:
             folders = _check_zip_entries(zf, caps)
@@ -555,13 +588,23 @@ def _metadata_size(size: int) -> int:
     return size
 
 
+def metadata_budget(caps: Caps) -> int:
+    return META_MAX + caps.files * ENTRY_OVERHEAD
+
+
 class _HeaderCount:
     def __init__(self, caps: Caps) -> None:
-        self.caps, self.entries = caps, 0
+        self.caps, self.entries, self.metadata = caps, 0, 0
+
+    def _charge_metadata(self, size: int) -> int:
+        self.metadata += _metadata_size(size)
+        if self.metadata > metadata_budget(self.caps):
+            raise Refused("ACQ-04", f"tar metadata entries over {metadata_budget(self.caps)} bytes in total")
+        return size
 
     def charge(self, kind: bytes, size: int) -> int:
         if kind in META_TYPES:
-            return _metadata_size(size)
+            return self._charge_metadata(size)
         self.entries += 1
         _check_entry_count(self.entries, self.caps)
         return size if kind in DATA_TYPES else 0

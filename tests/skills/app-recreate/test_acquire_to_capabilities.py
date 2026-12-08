@@ -432,6 +432,38 @@ class ArchiveBoundsTest(RecreateTestCase):
         self.assertIn(refusal(r)["refused"], ("ACQ-01", "ACQ-04"))
         self.assertEqual(quarantine_files(Path(refusal(r)["task_dir"])), [])
 
+    def test_many_small_tar_metadata_entries_count_against_one_budget(self):
+        archive = self.tmp / "many-pax.tar"
+        with tarfile.open(archive, "w", format=tarfile.PAX_FORMAT) as tf:
+            for i in range(3):
+                info = tarfile.TarInfo(f"m{i}.py")
+                data = b"print(1)\n"
+                info.size = len(data)
+                info.pax_headers = {"comment": "x" * (600 * 1024)}
+                tf.addfile(info, io.BytesIO(data))
+        r = self.run_recreate("acquire", str(archive), "--max-files", "10")
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertEqual(refusal(r)["refused"], "ACQ-04")
+        self.assertIn("metadata", r.stderr)
+
+    def test_zip_central_records_are_counted_before_the_zip_library_reads_them(self):
+        from intakelib.acquire import Caps, Refused
+        from intakelib.recreate import acquire_app
+
+        archive = self.tmp / "lying.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            for i in range(20):
+                zf.writestr(f"f{i}.py", "x = 1\n")
+        raw = bytearray(archive.read_bytes())
+        end = raw.rfind(b"PK\x05\x06")
+        raw[end + 8:end + 12] = (1).to_bytes(2, "little") * 2
+        archive.write_bytes(bytes(raw))
+        caps = Caps(total_bytes=10 ** 6, files=10, file_bytes=10 ** 5, depth=8)
+        with mock.patch.object(acquire_app.zipfile, "ZipFile", side_effect=AssertionError("parsed")):
+            with self.assertRaises(Refused) as caught:
+                acquire_app.extract_archive(archive, self.tmp / "out", caps)
+        self.assertEqual(caught.exception.rule, "ACQ-04")
+
     def test_tar_directory_entries_count_against_the_entry_cap(self):
         archive = self.tmp / "dirs.tar"
         with tarfile.open(archive, "w") as tf:
