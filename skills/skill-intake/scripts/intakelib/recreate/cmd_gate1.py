@@ -44,7 +44,7 @@ def _act(args) -> tuple[str, dict]:
     if args.check:
         return gate1.APPROVED, gate1.require_gate1_approved(t)
     decision = gate1.decide(t, gate1.read_decision(args.decision))
-    return t.manifest["gate1"], decision
+    return gate1.APPROVED if decision["proceed"] else gate1.STOPPED, decision
 
 
 def run(args) -> int:

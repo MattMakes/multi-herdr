@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
 import re
 import unicodedata
 from collections import Counter
+from contextlib import contextmanager
 from pathlib import Path
 
 from .. import evidence, opaque, schema, supply, sweep, task
@@ -43,6 +45,9 @@ CAPABILITY_KEYS = ("capability_id", "title", "summary", "depends_on", "unknowns"
 OPTIONAL_CAPABILITY_KEYS = ("kind", "decision_source")
 LICENCE_KEYS = ("class", "spdx", "flag", "files", "notices")
 ROLE_ORDER = ("source", "config", "manifest", "unknown", "asset", "generated", "vendor", "test")
+COVERAGE_LISTS = ("unread", "submodules", "skipped")
+DECISION = "gate1-decision.json"
+LOCK = "gate1.lock"
 
 NETWORK_CALL = re.compile(
     r"(?<![\w./-])(?:curl|wget|nc|ncat|netcat|ssh|scp)\s+[^\s|;&]|(?<![\w./-])rsync\b[^\n]*\s[\w.@-]+:"
@@ -66,6 +71,7 @@ FLOW, UNKNOWN, CONTAINED = "flow", "unknown", "contained"
 VERDICT_NOTES = {FLOW: "the environment reaches a network call", UNKNOWN: "the flow cannot be decided"}
 VALUE, ENV_ARG = "\x01", "\x02"
 ROUNDS, SPAWN_WINDOW, MAX_LINE = 64, 5, 10000
+QUOTES = frozenset("\"'`")
 ENV_KEYWORD = re.compile(r"(^|[(,{])\s*env\s*(?:=(?!=)|:)\s*")
 SPAWN = re.compile(
     r"\bsubprocess\.\w+\s*\(|\bos\.(?:exec|spawn|posix_spawn)\w*\s*\(|\bcreate_subprocess_(?:exec|shell)\s*\("
@@ -225,8 +231,46 @@ def _spawn_near(lines: list[tuple[int, str]]) -> list[bool]:
     return [any(hits[max(0, i - SPAWN_WINDOW):i + 1]) for i in range(len(lines))]
 
 
-def _pass(lines: list[tuple[int, str]], pattern: re.Pattern | None, spawn: list[bool]) -> list[tuple[str, list[str]]]:
-    return [_use(line, pattern, near) for (_, line), near in zip(lines, spawn)]
+class _Splitter:
+    def __init__(self) -> None:
+        self.quote: str | None = None
+        self.escaped = False
+
+    def ends_statement(self, ch: str) -> bool:
+        if self.quote:
+            self._in_quote(ch)
+            return False
+        if ch in QUOTES:
+            self.quote = ch
+        return ch == ";"
+
+    def _in_quote(self, ch: str) -> None:
+        if self.escaped:
+            self.escaped = False
+        elif ch == "\\":
+            self.escaped = True
+        elif ch == self.quote:
+            self.quote = None
+
+
+def _statements(line: str) -> list[str]:
+    if len(line) > MAX_LINE:
+        return [line]
+    splitter, parts, start = _Splitter(), [], 0
+    for i, ch in enumerate(line):
+        if splitter.ends_statement(ch):
+            parts.append(line[start:i])
+            start = i + 1
+    parts.append(line[start:])
+    return [p for p in parts if p.strip()] or [line]
+
+
+def _expanded(lines: list[tuple[int, str]]) -> list[tuple[str, bool]]:
+    return [(part, near) for (_, text), near in zip(lines, _spawn_near(lines)) for part in _statements(text)]
+
+
+def _pass(parts: list[tuple[str, bool]], pattern: re.Pattern | None) -> list[tuple[str, list[str]]]:
+    return [_use(text, pattern, near) for text, near in parts]
 
 
 def _bound_names(results: list[tuple[str, list[str]]]) -> set[str]:
@@ -242,9 +286,9 @@ def _worst(verdicts: list[str]) -> str:
 
 def environment_flow(lines: list[tuple[int, str]]) -> str:
     names: set[str] = set()
-    spawn = _spawn_near(lines)
+    parts = _expanded(lines)
     for _ in range(ROUNDS):
-        results = _pass(lines, _names_pattern(names), spawn)
+        results = _pass(parts, _names_pattern(names))
         found = _bound_names(results)
         if found <= names:
             return _worst([v for v, _ in results])
@@ -602,9 +646,13 @@ def _capability_list(body: bytes, caps: dict) -> dict:
             "count": len(_list_of(caps, "capabilities"))}
 
 
+def _decided(t: task.Task) -> bool:
+    return t.manifest.get("gate1") in ("approved", "stopped") or os.path.lexists(state.operator_root(t) / DECISION)
+
+
 def _check_runnable(t: task.Task) -> None:
-    if t.manifest.get("gate1") in ("approved", "stopped"):
-        raise TriageError(f"task {t.id} has a GATE 1 decision ({t.manifest['gate1']}); triage does not run again")
+    if _decided(t):
+        raise TriageError(f"task {t.id} has a GATE 1 decision; triage does not run again")
     if t.manifest.get("phase") in ("created", "refused", "failed"):
         raise TriageError(f"task {t.id} is in phase {t.manifest.get('phase')!r}: acquisition did not complete")
 
@@ -628,6 +676,13 @@ def _contents(t: task.Task, inventory: dict, caps_body: bytes, caps: dict) -> di
     }
 
 
+def _coverage(inventory: dict, caps: dict, unscanned: list[str]) -> dict:
+    cov = inventory.get("coverage") if isinstance(inventory.get("coverage"), dict) else {}
+    lists = {k: escaped(_list_of(cov, k)) for k in COVERAGE_LISTS}
+    return {"complete": cov.get("complete") is True and not unscanned, **lists, "unscanned": unscanned,
+            "unknowns": escaped(_list_of(caps, "unknowns"))}
+
+
 def build_packet(t: task.Task) -> dict:
     _check_runnable(t)
     inventory = _read(t, "inventory.json", ACQUIRE_HINT)
@@ -637,10 +692,30 @@ def build_packet(t: task.Task) -> dict:
     audit = app_audit.read(t.c, security["findings"])
     reasons = _reasons(security) + app_audit.reasons(audit)
     return {"schema_version": 1, "task_id": t.id, "created": task.now(), "status": ABORT if reasons else AWAITING,
-            "reasons": reasons, "security": security, "audit": audit, **contents}
+            "reasons": reasons, "security": security, "audit": audit,
+            "coverage": _coverage(inventory, caps, security["unscanned"]), **contents}
 
 
-def run(t: task.Task) -> dict:
+def _take(fd: int, t: task.Task) -> None:
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise TriageError(f"task {t.id}: another triage or GATE 1 step runs on this task; "
+                          "run the command again when it ends") from None
+
+
+@contextmanager
+def transition(t: task.Task):
+    lock = state.private_root(state.authority_root(t)) / LOCK
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        _take(fd, t)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _run(t: task.Task) -> dict:
     packet = build_packet(t)
     authority.record(t, t.c / PACKET, valid(t.c / PACKET, packet, "app-triage"))
     t.manifest["gate1"] = packet["status"]
@@ -648,9 +723,18 @@ def run(t: task.Task) -> dict:
     return packet
 
 
+def run(t: task.Task) -> dict:
+    with transition(t):
+        return _run(state.load(str(t.c)))
+
+
+def malicious_total(packet: dict) -> int:
+    return packet["security"]["malicious"] + app_audit.malicious(packet["audit"])
+
+
 def packet_json(packet: dict) -> str:
     sec = packet["security"]
     return json.dumps({"status": packet["status"], "reasons": packet["reasons"], "packet": PACKET,
-                       "findings": len(sec["findings"]), "malicious": sec["malicious"],
+                       "findings": len(sec["findings"]), "malicious": malicious_total(packet),
                        "acknowledge": sec["acknowledge"],
                        "licence": {"class": packet["licence"]["class"], "flag": packet["licence"]["flag"]}})

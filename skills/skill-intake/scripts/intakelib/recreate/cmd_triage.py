@@ -13,15 +13,24 @@ def add_arguments(p) -> None:
     p.add_argument("--task", required=True, help="the task dir that acquire printed")
 
 
+def _gaps(packet: dict) -> None:
+    cov = packet["coverage"]
+    if not cov["complete"]:
+        print(f"recreate triage: the assessment is incomplete: {len(cov['submodules'])} submodule(s) not "
+              f"acquired, {len(cov['unread'])} file(s) unread, {len(cov['unscanned'])} file(s) not scanned",
+              file=sys.stderr)
+
+
 def _report(packet: dict) -> None:
     sec = packet["security"]
     print(f"recreate triage: GATE 1 {packet['status']}, {len(sec['findings'])} finding(s), "
-          f"{sec['malicious']} malicious, licence {packet['licence']['class']}", file=sys.stderr)
+          f"{app_triage.malicious_total(packet)} malicious, licence {packet['licence']['class']}", file=sys.stderr)
     for r in packet["reasons"]:
         print(f"recreate triage: abort reason: {r}", file=sys.stderr)
     if sec["acknowledge"]:
         print(f"recreate triage: the GATE 1 decision must acknowledge {', '.join(sec['acknowledge'])}",
               file=sys.stderr)
+    _gaps(packet)
 
 
 def run(args) -> int:

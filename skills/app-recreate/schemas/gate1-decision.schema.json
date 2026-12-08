@@ -7,15 +7,15 @@
   "properties": {
     "task_id": {"type": "string", "minLength": 1},
     "decided": {"type": "string", "format": "date-time"},
-    "packet_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "packet_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
     "proceed": {"type": "boolean"},
-    "target_language": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9+#._ -]{0,39}$"},
+    "target_language": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9+#._ -]{0,39}$(?!\\n)"},
     "target_language_source": {"enum": ["operator", "default"]},
     "destination_path": {"type": "string", "minLength": 2, "maxLength": 4096, "pattern": "^/[^\\u0000]*$"},
     "dependency_policy": {"enum": ["stdlib-only", "approved-list", "any-vetted"]},
     "allowed_dependencies": {
       "type": "array",
-      "items": {"type": "string", "pattern": "^[A-Za-z0-9@][A-Za-z0-9@/._+:-]{0,213}$"}
+      "items": {"type": "string", "pattern": "^[A-Za-z0-9@][A-Za-z0-9@/._+:-]{0,213}$(?!\\n)"}
     },
     "capabilities": {
       "type": "object",
@@ -23,7 +23,7 @@
     },
     "acknowledged_findings": {
       "type": "array",
-      "items": {"type": "string", "pattern": "^app-[0-9]{4,}$"}
+      "items": {"type": "string", "pattern": "^app-[0-9]{4,}$(?!\\n)"}
     }
   }
 }

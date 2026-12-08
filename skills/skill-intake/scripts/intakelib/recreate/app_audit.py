@@ -10,8 +10,11 @@ from pathlib import Path
 from .. import evidence, sweep, task
 from . import acquire_app
 
-LOG = "sweep/audit.jsonl"
+FOLDER, NAME = "sweep", "audit.jsonl"
+LOG = f"{FOLDER}/{NAME}"
 LOG_BYTES = 4 * 1024 * 1024
+DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 TEXT_MAX = 400
 RULE = re.compile(r"AUD-[0-9]{2}")
 RANK = {s: i for i, s in enumerate(sweep.SEVERITIES)}
@@ -23,15 +26,36 @@ class AuditError(task.TaskError):
     pass
 
 
+class _RepeatedKey(Exception):
+    pass
+
+
 def _line_problem(n: int, why: str) -> AuditError:
     return AuditError(f"{LOG} line {n}: {why}; correct or remove the line, then run recreate triage again")
 
 
-def _open(path: Path) -> int:
+def _unreadable(e: OSError) -> AuditError:
+    return AuditError(f"{LOG} cannot be read ({e.strerror}); {FOLDER} must be a plain folder and {LOG} a regular "
+                      "file, not a symlink")
+
+
+def _open_at(name, flags: int, dir_fd: int | None = None) -> int | None:
     try:
-        return os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        return os.open(name, flags, dir_fd=dir_fd)
+    except FileNotFoundError:
+        return None
     except OSError as e:
-        raise AuditError(f"{LOG} cannot be read ({e.strerror}); it must be a regular file, not a symlink") from e
+        raise _unreadable(e) from None
+
+
+def _open(c: Path) -> int | None:
+    folder = _open_at(c / FOLDER, DIR_FLAGS)
+    if folder is None:
+        return None
+    try:
+        return _open_at(NAME, FILE_FLAGS, folder)
+    finally:
+        os.close(folder)
 
 
 def _capped(data: bytes) -> bytes:
@@ -40,11 +64,19 @@ def _capped(data: bytes) -> bytes:
     return data
 
 
-def _read(path: Path) -> bytes:
-    with os.fdopen(_open(path), "rb") as f:
+def _read(c: Path) -> bytes | None:
+    fd = _open(c)
+    if fd is None:
+        return None
+    with os.fdopen(fd, "rb") as f:
         if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
             raise AuditError(f"{LOG} is not a regular file")
         return _capped(f.read(LOG_BYTES + 1))
+
+
+def digest(c: Path) -> str | None:
+    data = _read(c)
+    return None if data is None else hashlib.sha256(data).hexdigest()
 
 
 def _text(data: bytes) -> str:
@@ -95,19 +127,22 @@ def _not_object(row, by_id: dict[str, dict]) -> str | None:
 
 
 def _bad_kind(row: dict, by_id: dict[str, dict]) -> str | None:
-    return None if row.get("kind") in SHAPES else "kind is not finding or raise"
+    kind = row.get("kind")
+    return None if isinstance(kind, str) and kind in SHAPES else "kind is not finding or raise"
 
 
 def _bad_keys(row: dict, by_id: dict[str, dict]) -> str | None:
     required, optional = SHAPES[row["kind"]]
     missing = sorted(required - set(row))
-    extra = sorted(set(row) - required - optional)
+    extra = sorted(evidence.escape(k) for k in set(row) - required - optional)
     return _first_problem(((not missing, f"it has no {', '.join(missing)}"),
                            (not extra, f"it has the unknown key {', '.join(extra)}")))
 
 
 def _bad_severity(row: dict, by_id: dict[str, dict]) -> str | None:
-    return None if row["severity"] in RANK else f"severity is not one of {', '.join(sweep.SEVERITIES)}"
+    severity = row["severity"]
+    usable = isinstance(severity, str) and severity in RANK
+    return None if usable else f"severity is not one of {', '.join(sweep.SEVERITIES)}"
 
 
 def _kind_problem(row: dict, by_id: dict[str, dict]) -> str | None:
@@ -139,9 +174,20 @@ def _raise_entry(row: dict, n: int, by_id: dict[str, dict]) -> dict:
 ENTRIES = {"finding": _finding_entry, "raise": _raise_entry}
 
 
+def _unique(pairs: list[tuple[str, object]]) -> dict:
+    row: dict = {}
+    for key, value in pairs:
+        if key in row:
+            raise _RepeatedKey(evidence.escape(key))
+        row[key] = value
+    return row
+
+
 def _parse(raw: str, n: int):
     try:
-        return json.loads(raw)
+        return json.loads(raw, object_pairs_hook=_unique)
+    except _RepeatedKey as e:
+        raise _line_problem(n, f"it repeats the key {e}") from None
     except (ValueError, RecursionError) as e:
         raise _line_problem(n, "it is not JSON") from e
 
@@ -155,16 +201,23 @@ def _entry(raw: str, n: int, by_id: dict[str, dict]) -> dict:
 
 
 def read(c: Path, findings: list[dict]) -> dict:
-    path = c / LOG
-    if not path.exists() and not path.is_symlink():
+    data = _read(c)
+    if data is None:
         return {"log": LOG, "present": False, "sha256": None, "entries": []}
-    data = _read(path)
     by_id = {f["id"]: f for f in findings}
-    lines = enumerate(_text(data).splitlines(), 1)
+    lines = enumerate(_text(data).split("\n"), 1)
     entries = [_entry(raw, n, by_id) for n, raw in lines if raw.strip()]
     return {"log": LOG, "present": True, "sha256": hashlib.sha256(data).hexdigest(), "entries": entries}
 
 
+def _malicious_lines(audit: dict) -> list[str]:
+    return [str(e["entry"]) for e in audit["entries"] if e["kind"] == "finding" and e["malicious"]]
+
+
+def malicious(audit: dict) -> int:
+    return len(_malicious_lines(audit))
+
+
 def reasons(audit: dict) -> list[str]:
-    lines = [str(e["entry"]) for e in audit["entries"] if e["kind"] == "finding" and e["malicious"]]
+    lines = _malicious_lines(audit)
     return [f"malicious auditor finding: {LOG} line {', '.join(lines)}"] if lines else []

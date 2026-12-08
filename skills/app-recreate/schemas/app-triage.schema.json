@@ -4,7 +4,7 @@
   "type": "object",
   "required": ["schema_version", "task_id", "created", "status", "reasons", "target", "primary_language",
                "capability_list", "capabilities", "licence", "dependencies", "assets", "security", "audit",
-               "cycles"],
+               "cycles", "coverage"],
   "additionalProperties": false,
   "properties": {
     "schema_version": {"const": 1},
@@ -101,6 +101,20 @@
       "properties": {
         "graph": {"type": "boolean"},
         "items": {"type": "array"}
+      }
+    },
+    "coverage": {
+      "description": "What the assessment did not see: the acquisition coverage of inventory.json, the files too large to scan and the task-wide unknowns of capabilities.json. complete is false when a file or a submodule was not read or not scanned.",
+      "type": "object",
+      "required": ["complete", "unread", "submodules", "skipped", "unscanned", "unknowns"],
+      "additionalProperties": false,
+      "properties": {
+        "complete": {"type": "boolean"},
+        "unread": {"type": "array", "items": {"type": "string"}},
+        "submodules": {"type": "array", "items": {"type": "string"}},
+        "skipped": {"type": "array", "items": {"type": "object"}},
+        "unscanned": {"type": "array", "items": {"type": "string"}},
+        "unknowns": {"type": "array", "items": {"type": "string"}}
       }
     },
     "audit": {

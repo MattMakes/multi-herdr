@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import random
+import shutil
 import subprocess
+import time
 import unittest
 from pathlib import Path
 
@@ -116,6 +119,36 @@ def read(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+AUDIT_ROW = {"kind": "finding", "rule": "AUD-01", "severity": "medium", "note": "The client sends a token.",
+             "malicious": False, "file": "app/client.py", "line": 8}
+MALICIOUS_ROW = {**AUDIT_ROW, "severity": "critical", "malicious": True}
+MARKERS = ("skills/copied.json", "teammates/_template.md", "crates/horch-core/tests/skills_catalog.rs")
+
+
+def write_audit(c: Path, *rows) -> Path:
+    path = c / "sweep" / "audit.jsonl"
+    lines = [r if isinstance(r, str) else json.dumps(r) for r in rows]
+    path.write_text("".join(f"{ln}\n" for ln in lines), encoding="utf-8")
+    return path
+
+
+def replace_with_fifo(path: Path) -> None:
+    path.unlink()
+    os.mkfifo(path)
+
+
+def open_quarantine(c: Path) -> Path:
+    src = c / "quarantine" / "src"
+    for folder in (src, *(p for p in src.rglob("*") if p.is_dir())):
+        os.chmod(folder, 0o700)
+    return src
+
+
+def case_alias(path: Path) -> Path | None:
+    alias = path.parent / path.name.swapcase()
+    return alias if alias != path and alias.exists() and os.path.samefile(alias, path) else None
+
+
 class TriageGate1Case(RecreateTestCase):
     def setUp(self) -> None:
         super().setUp()
@@ -219,8 +252,9 @@ class TestApplicationTriage(TriageGate1Case):
                 self.assertGreaterEqual(out["malicious"], 1)
                 packet = self.packet(c)
                 self.assertTrue(any(r.startswith("malicious finding") for r in packet["reasons"]))
-                self.assertTrue(all(f["class"] == "threat" for f in packet["security"]["findings"]
-                                    if f["malicious"]))
+                malicious = [f for f in packet["security"]["findings"] if f["malicious"]]
+                self.assertGreaterEqual(len(malicious), 1)
+                self.assertEqual({f["class"] for f in malicious}, {"threat"})
                 self.assertEqual(json.loads((c / "task.json").read_text())["gate1"], "abort")
                 self.assertNotEqual(self.decide(c, self.approval()).returncode, 0)
 
@@ -291,25 +325,44 @@ class TestApplicationTriage(TriageGate1Case):
         self.assertEqual(packet["licence"]["class"], "permissive")
         self.assertFalse(packet["licence"]["operator_decision"])
 
-    def test_quarantine_changed_after_acquire_aborts(self) -> None:
-        c = self.make_task({"app/main.py": "print('hi')\n"})
-        src = c / "quarantine" / "src"
-        for folder in (src, src / "app"):
-            os.chmod(folder, 0o700)
-        os.chmod(src / "app" / "main.py", 0o600)
-        (src / "app" / "main.py").write_text("print('changed')\n", encoding="utf-8")
-        (src / "extra.py").write_text("x = 1\n", encoding="utf-8")
-        out = self.triage(c, 4)
-        self.assertEqual(out["status"], "abort")
-        reasons = self.packet(c)["reasons"]
-        self.assertTrue(any("quarantine" in r for r in reasons), reasons)
+    def test_each_quarantine_change_after_acquire_aborts_on_its_own(self) -> None:
+        def changed(src: Path) -> None:
+            os.chmod(src / "app" / "main.py", 0o600)
+            (src / "app" / "main.py").write_text("print('changed')\n", encoding="utf-8")
 
-    def test_dependency_cycles_come_from_the_graph(self) -> None:
+        cases = {
+            "file changed after acquire: app/main.py": changed,
+            "file added after acquire: extra.py": lambda src: (src / "extra.py").write_text("x = 1\n"),
+            "file missing after acquire: app/util.py": lambda src: (src / "app" / "util.py").unlink(),
+            "special file in quarantine: pipe": lambda src: os.mkfifo(src / "pipe"),
+        }
+        for reason, change in cases.items():
+            with self.subTest(reason):
+                c = self.make_task({"app/main.py": "print('hi')\n", "app/util.py": "y = 2\n"})
+                change(open_quarantine(c))
+                out = self.triage(c, 4)
+                self.assertEqual(out["status"], "abort")
+                integrity = self.packet(c)["security"]["integrity"]
+                self.assertEqual(integrity, [reason])
+
+    def test_an_oversized_file_is_listed_and_the_coverage_is_incomplete(self) -> None:
+        c, packet = self.ready({"app/main.py": "print('hi')\n", "LICENSE": MIT,
+                                "data/big.txt": "a" * (4 * 1024 * 1024 + 1)})
+        self.assertEqual(packet["security"]["unscanned"], ["data/big.txt"])
+        self.assertFalse(packet["coverage"]["complete"])
+
+    def test_dependency_cycles_of_files_and_units_come_from_the_graph(self) -> None:
         c = self.make_task(NORMAL_APP)
-        graph = {"cycles": [["app/a.py", "app/b.py"]]}
+        file_break = {"from": "app/b.py", "to": "app/a.py"}
+        unit_break = {"from": "show-list", "to": "fetch-data"}
+        rows = [{"level": "files", "members": ["app/a.py", "app/b.py"], "breaks": [file_break]},
+                {"level": "units", "members": ["fetch-data", "show-list"], "breaks": [unit_break]}]
+        graph = {"files": {"cycles": [["app/a.py", "app/b.py"]], "breaks": [file_break]},
+                 "units": {"nodes": [], "cycles": [["fetch-data", "show-list"]], "breaks": [unit_break]},
+                 "cycles": rows}
         bind(c, c / "graph.json", graph)
         self.triage(c, 0)
-        self.assertEqual(self.packet(c)["cycles"], {"graph": True, "items": [["app/a.py", "app/b.py"]]})
+        self.assertEqual(self.packet(c)["cycles"], {"graph": True, "items": rows})
 
     def test_environment_flow_property(self) -> None:
         from intakelib.recreate import app_triage
@@ -324,10 +377,14 @@ class TestApplicationTriage(TriageGate1Case):
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             (root / rel).write_text("\n".join(lines) + "\n", encoding="utf-8")
             expected[rel] = (verdict, lines)
-        found = {f["file"]: f for f in app_triage.scan_app_tree(root)["findings"] if f["rule"] == "SCR-04"}
+        by_file: dict[str, list[dict]] = {}
+        for f in app_triage.scan_app_tree(root)["findings"]:
+            if f["rule"] == "SCR-04":
+                by_file.setdefault(f["file"], []).append(f)
         for rel, (verdict, lines) in expected.items():
             program = "\n".join(lines)
-            self.assertIn(rel, found, f"seed {seed}: no SCR-04 for\n{program}")
+            self.assertEqual(len(by_file.get(rel, [])), 1, f"seed {seed}: not 1 SCR-04 for\n{program}")
+            found = {rel: by_file[rel][0]}
             self.assertEqual(found[rel]["malicious"], verdict == "flow", f"seed {seed}:\n{program}")
             self.assertEqual(found[rel]["requires_ack"], verdict != "flow", f"seed {seed}:\n{program}")
             undecided = "cannot be decided" in json.dumps(found[rel]["evidence"])
@@ -368,6 +425,8 @@ class TestGate1Decision(TriageGate1Case):
         self.assertEqual(r.returncode, 0, r.stderr)
         decision = json.loads(decision_file(c).read_text(encoding="utf-8"))
         self.assertEqual((decision["target_language"], decision["target_language_source"]), ("rust", "operator"))
+        self.assertEqual((decision["dependency_policy"], decision["allowed_dependencies"]),
+                         ("approved-list", ["serde", "clap"]))
         for bad in ({"dependency_policy": "approved-list"},
                     {"dependency_policy": "stdlib-only", "allowed_dependencies": ["serde"]},
                     {"dependency_policy": "any-vetted", "allowed_dependencies": ["a", "a"]}):
@@ -439,6 +498,290 @@ class TestGate1Decision(TriageGate1Case):
         r = self.check(c)
         self.assertEqual(r.returncode, 2)
         self.assertIn("C/capabilities.json differs from the list in the GATE 1 packet", r.stderr)
+
+    def test_a_capability_edit_that_keeps_every_id_is_refused(self) -> None:
+        c, _ = self.ready()
+        caps = read(c / "capabilities.json")
+        caps["capabilities"][0]["summary"] = "It now uploads every file of the user."
+        caps["capabilities"][1]["depends_on"] = []
+        bind(c, c / "capabilities.json", caps)
+        r = self.decide(c, self.approval())
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("C/capabilities.json differs from the list in the GATE 1 packet", r.stderr)
+        self.assertFalse(decision_file(c).exists())
+
+    def test_a_packet_replaced_after_the_decision_is_refused(self) -> None:
+        c, packet = self.ready()
+        self.assertEqual(self.decide(c, self.approval()).returncode, 0)
+        bind(c, c / "gate1-packet.json", {**packet, "created": "2026-01-01T00:00:00+00:00"})
+        r = self.check(c)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("gate1-packet.json changed after the GATE 1 decision", r.stderr)
+
+    def test_generated_capabilities_pass_gate1(self) -> None:
+        src = write_files(self.tmp / "generated", NORMAL_APP)
+        c = Path(self.ok("acquire", str(src))["task_dir"])
+        self.ok("capabilities", "--task", str(c))
+        self.triage(c, 0)
+        packet = self.packet(c)
+        ids = [x["capability_id"] for x in packet["capabilities"]]
+        self.assertGreaterEqual(len(ids), 1)
+        r = self.decide(c, self.approval(capabilities={i: "build" for i in ids},
+                                         acknowledged_findings=packet["security"]["acknowledge"]))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.check(c).returncode, 0)
+
+    def test_a_reserved_capability_id_is_refused_before_approval(self) -> None:
+        for reserved in ("scaffold", "standin"):
+            c = self.make_task(NORMAL_APP)
+            caps = read(c / "capabilities.json")
+            caps["capabilities"] = [*CAPABILITIES, capability(reserved)]
+            bind(c, c / "capabilities.json", caps)
+            self.triage(c, 0)
+            for use in ("build", "later", "never"):
+                with self.subTest(reserved=reserved, use=use):
+                    r = self.decide(c, self.approval(capabilities={"fetch-data": "build", "show-list": "later",
+                                                                   "export-csv": "never", reserved: use}))
+                    self.assertEqual(r.returncode, 2, r.stderr)
+                    self.assertIn(f"capability id {reserved} is reserved", r.stderr)
+                    self.assertFalse(decision_file(c).exists())
+
+    def graph_with_units(self, c: Path, nodes: list[dict]) -> None:
+        bind(c, c / "graph.json", {"files": {"cycles": [], "breaks": []},
+                                   "units": {"nodes": nodes, "cycles": [], "breaks": []}, "cycles": []})
+
+    def test_a_build_capability_that_depends_on_one_not_built_is_refused(self) -> None:
+        nodes = [{"capability_id": "fetch-data", "depends_on": [], "wave": 0, "files": []},
+                 {"capability_id": "show-list", "depends_on": ["fetch-data", "export-csv"], "wave": 1, "files": []},
+                 {"capability_id": "export-csv", "depends_on": [], "wave": 0, "files": []}]
+        for dep_state in ("later", "never"):
+            with self.subTest(dep_state):
+                c = self.make_task(NORMAL_APP)
+                self.graph_with_units(c, nodes)
+                self.triage(c, 0)
+                r = self.decide(c, self.approval(capabilities={"fetch-data": "build", "show-list": "build",
+                                                               "export-csv": dep_state}))
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn(f"show-list depends on export-csv ({dep_state})", r.stderr)
+                self.assertFalse(decision_file(c).exists())
+        c = self.make_task(NORMAL_APP)
+        self.graph_with_units(c, nodes)
+        self.triage(c, 0)
+        r = self.decide(c, self.approval(capabilities={"fetch-data": "build", "show-list": "build",
+                                                       "export-csv": "build"}))
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_the_unit_dependencies_are_read_through_the_authority_record(self) -> None:
+        c = self.make_task(NORMAL_APP)
+        self.graph_with_units(c, [])
+        self.triage(c, 0)
+        (c / "graph.json").write_text(json.dumps({"units": {"nodes": []}}), encoding="utf-8")
+        r = self.decide(c, self.approval())
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("C/graph.json changed after the recreate step that recorded it", r.stderr)
+
+    def test_destination_inside_another_checkout_is_refused(self) -> None:
+        other = write_files(self.tmp / "second-checkout", {m: "x\n" for m in MARKERS})
+        for dest in (other / "internal-app", other, other / "a" / "b"):
+            with self.subTest(str(dest)):
+                c, _ = self.ready()
+                r = self.decide(c, self.approval(destination_path=str(dest)))
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("multi-herdr checkout", r.stderr)
+                self.assertFalse(decision_file(c).exists())
+
+    def test_destination_spelled_in_another_case_is_refused(self) -> None:
+        aliases = [a for a in (case_alias(self.state), case_alias(REPO)) if a is not None]
+        if not aliases:
+            self.skipTest("the volume of the test folder is case-sensitive, so no case alias exists")
+        for alias in aliases:
+            with self.subTest(str(alias)):
+                c, _ = self.ready()
+                r = self.decide(c, self.approval(destination_path=str(alias / "app-recreate" / "app")))
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("overlaps", r.stderr)
+
+    def test_a_deeply_nested_decision_is_a_refusal(self) -> None:
+        c, _ = self.ready()
+        path = self.tmp / "deep.json"
+        path.write_text("[" * 200_000, encoding="utf-8")
+        r = self.run_recreate("gate1", "--task", str(c), "--decision", str(path))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("refused", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_many_distinct_keys_are_checked_in_linear_time(self) -> None:
+        c, _ = self.ready()
+        path = self.tmp / "wide.json"
+        path.write_text(json.dumps({f"k{i:06d}": 0 for i in range(70_000)}), encoding="utf-8")
+        self.assertLess(path.stat().st_size, 1 << 20)
+        start = time.monotonic()
+        r = self.run_recreate("gate1", "--task", str(c), "--decision", str(path))
+        self.assertLess(time.monotonic() - start, 20)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("gate1-decision.schema.json", r.stderr)
+
+    def test_a_decision_file_that_is_a_pipe_is_refused_at_once(self) -> None:
+        c, _ = self.ready()
+        path = self.tmp / "pipe.json"
+        os.mkfifo(path)
+        r = self.run_recreate("gate1", "--task", str(c), "--decision", str(path))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("not a regular file", r.stderr)
+
+    def test_identifier_values_with_a_final_newline_are_refused(self) -> None:
+        for over in ({"target_language": "Python\n"},
+                     {"dependency_policy": "approved-list", "allowed_dependencies": ["serde\n"]}):
+            with self.subTest(over):
+                c, _ = self.ready()
+                r = self.decide(c, self.approval(**over))
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertFalse(decision_file(c).exists())
+
+
+class TestGate1Transitions(TriageGate1Case):
+    def test_a_stop_that_commits_first_wins_over_a_later_approval(self) -> None:
+        from intakelib.recreate import gate1, state
+
+        c, _ = self.ready()
+        first, second = state.load(str(c)), state.load(str(c))
+        gate1.decide(first, {"proceed": False})
+        with self.assertRaises(gate1.Gate1Refused):
+            gate1.decide(second, self.approval())
+        self.assertIs(read(decision_file(c))["proceed"], False)
+
+    def test_a_stop_in_the_operator_root_outranks_the_task_manifest(self) -> None:
+        c, _ = self.ready()
+        manifest = read(c / "task.json")
+        self.assertEqual(self.decide(c, {"proceed": False}).returncode, 4)
+        (c / "task.json").write_text(json.dumps(manifest), encoding="utf-8")
+        r = self.decide(c, self.approval())
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("stopped", r.stderr)
+        self.assertNotEqual(self.check(c).returncode, 0)
+
+    def test_triage_does_not_run_again_after_a_decision_in_the_operator_root(self) -> None:
+        c, packet = self.ready()
+        manifest = read(c / "task.json")
+        self.assertEqual(self.decide(c, self.approval()).returncode, 0)
+        (c / "task.json").write_text(json.dumps(manifest), encoding="utf-8")
+        r = self.run_recreate("triage", "--task", str(c))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("GATE 1 decision", r.stderr)
+        self.assertEqual(read(c / "gate1-packet.json"), packet)
+        self.assertEqual(self.check(c).returncode, 0)
+
+    def test_a_held_transition_lock_refuses_triage_and_gate1(self) -> None:
+        from intakelib.recreate import state
+
+        c, packet = self.ready()
+        lock = state.authority_root(state.load(str(c))) / "gate1.lock"
+        fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        for name, r in (("triage", self.run_recreate("triage", "--task", str(c))),
+                        ("gate1", self.decide(c, self.approval()))):
+            with self.subTest(name):
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("another triage or GATE 1 step", r.stderr)
+        self.assertFalse(decision_file(c).exists())
+        self.assertEqual(read(c / "gate1-packet.json"), packet)
+
+
+class TestAuditFreshness(TriageGate1Case):
+    def test_a_packet_older_than_the_audit_log_is_refused(self) -> None:
+        cases = {
+            "added": (None, lambda c: write_audit(c, MALICIOUS_ROW)),
+            "changed": (AUDIT_ROW, lambda c: write_audit(c, MALICIOUS_ROW)),
+            "removed": (AUDIT_ROW, lambda c: (c / "sweep" / "audit.jsonl").unlink()),
+            "unreadable": (AUDIT_ROW, lambda c: replace_with_fifo(c / "sweep" / "audit.jsonl")),
+        }
+        for name, (before, change) in cases.items():
+            with self.subTest(name):
+                c = self.make_task(NORMAL_APP)
+                if before is not None:
+                    write_audit(c, before)
+                self.triage(c, 0)
+                change(c)
+                r = self.decide(c, self.approval())
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("sweep/audit.jsonl", r.stderr)
+                self.assertFalse(decision_file(c).exists())
+
+    def test_check_refuses_an_audit_log_changed_after_the_decision(self) -> None:
+        c, _ = self.ready()
+        self.assertEqual(self.decide(c, self.approval()).returncode, 0)
+        write_audit(c, MALICIOUS_ROW)
+        r = self.check(c)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("sweep/audit.jsonl changed after the GATE 1 decision", r.stderr)
+
+
+class TestAuditReader(TriageGate1Case):
+    def refused_at_line(self, c: Path, line: int) -> str:
+        r = self.run_recreate("triage", "--task", str(c))
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn(f"sweep/audit.jsonl line {line}", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        return r.stderr
+
+    def test_a_pipe_as_the_audit_log_is_refused_at_once(self) -> None:
+        c = self.make_task(NORMAL_APP)
+        os.mkfifo(c / "sweep" / "audit.jsonl")
+        r = self.run_recreate("triage", "--task", str(c))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("sweep/audit.jsonl is not a regular file", r.stderr)
+
+    def test_a_redirected_sweep_folder_is_refused(self) -> None:
+        c = self.make_task(NORMAL_APP)
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        write_audit(c, AUDIT_ROW)
+        (c / "sweep" / "audit.jsonl").rename(elsewhere / "audit.jsonl")
+        shutil.rmtree(c / "sweep")
+        (c / "sweep").symlink_to(elsewhere)
+        r = self.run_recreate("triage", "--task", str(c))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("sweep/audit.jsonl", r.stderr)
+
+    def test_container_values_get_the_line_diagnostic(self) -> None:
+        for row in ({**AUDIT_ROW, "kind": ["finding"]}, {**AUDIT_ROW, "severity": {"high": 1}},
+                    {"kind": "raise", "target": ["app-0001"], "severity": "high", "reason": "r"}):
+            with self.subTest(row):
+                c = self.make_task(NORMAL_APP)
+                write_audit(c, row)
+                self.refused_at_line(c, 1)
+
+    def test_a_repeated_key_is_refused(self) -> None:
+        c = self.make_task(NORMAL_APP)
+        write_audit(c, AUDIT_ROW, json.dumps(AUDIT_ROW)[:-1] + ', "malicious": true}')
+        self.assertIn("repeats the key malicious", self.refused_at_line(c, 2))
+
+    def test_an_unknown_key_name_is_escaped_in_the_diagnostic(self) -> None:
+        c = self.make_task(NORMAL_APP)
+        write_audit(c, {**AUDIT_ROW, "x\x1b[31m": 1})
+        stderr = self.refused_at_line(c, 1)
+        self.assertNotIn("\x1b", stderr)
+        self.assertIn("unknown key", stderr)
+
+    def test_a_unicode_line_separator_inside_a_value_keeps_1_row(self) -> None:
+        c = self.make_task(NORMAL_APP)
+        note = "first part" + chr(0x2028) + "second part" + chr(0x85) + "end"
+        path = c / "sweep" / "audit.jsonl"
+        path.write_text(json.dumps({**AUDIT_ROW, "note": note}, ensure_ascii=False) + "\n", encoding="utf-8")
+        self.triage(c, 0)
+        entries = self.packet(c)["audit"]["entries"]
+        self.assertEqual(len(entries), 1)
+        self.assertIn("second part", entries[0]["note"])
+
+    def test_an_audit_only_malicious_abort_counts_the_auditor(self) -> None:
+        c = self.make_task(NORMAL_APP)
+        write_audit(c, MALICIOUS_ROW)
+        r = self.run_recreate("triage", "--task", str(c))
+        self.assertEqual(r.returncode, 4, r.stderr)
+        out = json.loads(r.stdout)
+        self.assertEqual((out["malicious"], out["findings"]), (1, 0))
+        self.assertIn("1 malicious", r.stderr)
 
 
 if __name__ == "__main__":
