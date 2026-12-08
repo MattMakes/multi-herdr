@@ -1,0 +1,201 @@
+schema_version: 1
+skill: ue-gameplay-cameras
+source_digest: "sha256:7c8ece0f7b905259ac67566876729ac07f9d4b54f478a21084d54906d3a77ef1"
+kind: reference
+intent: >-
+  Write and fix Unreal Engine 5.8 camera code on 2 stacks: the classic stack
+  (APlayerCameraManager, spring arm, view targets, modifiers, shakes, cine
+  cameras) and the data-driven Gameplay Camera System plugin. SKILL.md holds
+  stack choice, the classic pipeline, C++ recipes, debugging and a deprecated
+  API table. 2 reference files hold the deep branches: FMinimalViewInfo
+  fields, camera post-process, camera animation sequences, camera directors,
+  custom camera nodes and evaluators, camera variables, evaluation contexts
+  and services, transitions and debug CVars.
+triggers:
+  - phrase: "spring-arm third-person or first-person camera"
+    when: "the task builds or fixes a pawn camera rig"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "view-target blend, camera shake or camera modifier"
+    when: "the task switches cameras, shakes the view or post-processes the POV"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Gameplay Camera System plugin, camera rig or camera director"
+    when: "the task uses UGameplayCameraComponent, camera assets or rigs"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "classic stack or Gameplay Camera System"
+    when: "the task must choose between the 2 camera stacks"
+    depth: 1
+    source: {file: SKILL.md, section: Classic Stack or Gameplay Camera System}
+  - phrase: "who computes the final view each frame"
+    when: "the task traces UpdateViewTarget, CalcCamera and modifier order"
+    depth: 1
+    source: {file: SKILL.md, section: How the Classic Pipeline Runs}
+  - phrase: "nothing renders, wrong camera, jitter"
+    when: "the view shows the wrong actor, clips into geometry or shows nothing"
+    depth: 1
+    source: {file: SKILL.md, section: Debugging Cameras}
+  - phrase: "camera API that no longer compiles in 5.8"
+    when: "code uses CameraShake.h, MatineeCameraShake, UCameraAnim or CameraRigParameterOverrides"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - phrase: "write a custom camera node and evaluator"
+    when: "the task adds a UCameraNode with an FCameraNodeEvaluator"
+    depth: 2
+    source: {file: references/gameplay-camera-system.md, section: Writing a camera node}
+  - phrase: "native camera director or State Tree director"
+    when: "the task picks which camera rig runs each frame"
+    depth: 2
+    source: {file: references/gameplay-camera-system.md, section: Camera directors}
+  - phrase: "camera variables and parameter overrides on a rig"
+    when: "the task drives a rig property from gameplay"
+    depth: 2
+    source: {file: references/gameplay-camera-system.md, section: Camera parameters and variables}
+  - phrase: "evaluation context and evaluation services"
+    when: "a node needs the owning actor, the player or a shared service"
+    depth: 2
+    source: {file: references/gameplay-camera-system.md, section: Evaluation contexts}
+  - phrase: "camera rig transitions and blend stacks"
+    when: "the task authors enter or exit blends between rigs"
+    depth: 2
+    source: {file: references/gameplay-camera-system.md, section: Transitions}
+  - phrase: "GameplayCameras debug CVars and categories"
+    when: "the plugin shows nothing or a node tree must be inspected"
+    depth: 2
+    source: {file: references/gameplay-camera-system.md, section: Debugging}
+  - phrase: "write a custom camera shake pattern"
+    when: "the task subclasses a shake pattern for a new motion"
+    depth: 2
+    source: {file: references/classic-camera-stack.md, section: Writing a shake pattern}
+  - phrase: "camera animation sequence playback"
+    when: "the task plays a UCameraAnimationSequence on a player"
+    depth: 2
+    source: {file: references/classic-camera-stack.md, section: Camera animation sequences}
+  - phrase: "post-process settings on a camera"
+    when: "the task sets post-process blend weight or settings on a camera component"
+    depth: 2
+    source: {file: references/classic-camera-stack.md, section: Post-process on a camera}
+  - phrase: "FMinimalViewInfo fields"
+    when: "the task reads or writes the POV struct"
+    depth: 2
+    source: {file: references/classic-camera-stack.md, section: FMinimalViewInfo}
+skill_links:
+  - type: composes_with
+    target: ue-sequencer-cinematics
+    class: informational
+    when: ["the task makes Sequencer shots or camera cuts"]
+    reason: "SKILL.md sends Sequencer shots to ue-sequencer-cinematics and keeps live gameplay cameras here."
+  - type: composes_with
+    target: ue-gameplay-framework
+    class: informational
+    when: ["the task changes the PlayerController, Pawn or possession flow that owns the camera"]
+    reason: "SKILL.md names ue-gameplay-framework for the classes that own the camera."
+  - type: composes_with
+    target: ue-input-system
+    class: informational
+    when: ["the task maps look input to control rotation"]
+    reason: "SKILL.md names ue-input-system for input that feeds the control rotation."
+  - type: composes_with
+    target: ue-state-trees
+    class: informational
+    when: ["the task builds a State Tree camera director"]
+    reason: "UStateTreeCameraDirector runs a State Tree that ue-state-trees covers."
+  - type: composes_with
+    target: ue-module-build-system
+    class: informational
+    when: ["Build.cs needs the CinematicCamera, EngineCameras or GameplayCameras module"]
+    reason: "module dependency edits follow the build rules of ue-module-build-system."
+  - type: similar_to
+    target: godot-camera-system
+    class: informational
+    reason: "both cover camera follow, shake and blends, but godot-camera-system targets Godot nodes and this skill targets Unreal 5.8 classes."
+topics:
+  - id: stack-choice
+    title: "Classic stack or Gameplay Camera System"
+    triggers: ["which camera stack", "Gameplay Cameras is Experimental", "mix classic and plugin cameras"]
+    summary: "Compares stability, setup, blends, designer authoring and shakes; AGameplayCamerasPlayerCameraManager mixes both."
+    source: {file: SKILL.md, section: Classic Stack or Gameplay Camera System}
+  - id: classic-pipeline
+    title: "How the classic pipeline runs"
+    triggers: ["UpdateViewTarget", "CalcCamera", "ApplyCameraModifiers", "bAutoManageActiveCameraTarget"]
+    summary: "5 steps from PlayerCameraManager through POV, modifiers and the cached view."
+    source: {file: SKILL.md, section: How the Classic Pipeline Runs}
+  - id: spring-arm
+    title: "Third-person spring arm camera"
+    triggers: ["USpringArmComponent", "TargetArmLength", "camera lag", "bUsePawnControlRotation"]
+    summary: "Character constructor with boom and follow camera; SocketOffset versus TargetOffset; control rotation on exactly 1 of boom or camera."
+    source: {file: SKILL.md, section: Third-Person Spring Arm Camera}
+  - id: first-person
+    title: "First-person camera"
+    triggers: ["first-person camera", "BaseEyeHeight", "FirstPersonFieldOfView", "GetPawnViewLocation"]
+    summary: "Camera on the capsule with pawn control rotation, first-person FOV and scale flags, and a CalcCamera override."
+    source: {file: SKILL.md, section: First-Person Camera}
+  - id: view-targets
+    title: "View targets and blending"
+    triggers: ["SetViewTargetWithBlend", "ClientSetViewTarget", "EViewTargetBlendFunction", "PendingViewTarget"]
+    summary: "Blend call, blend functions, FViewTargetTransitionParams and the rule that view target calls do not replicate."
+    source: {file: SKILL.md, section: View Targets and Blending}
+  - id: camera-manager
+    title: "Custom APlayerCameraManager"
+    triggers: ["ViewPitchMin", "PlayerCameraManagerClass", "StartCameraFade", "ProcessViewRotation"]
+    summary: "Subclass with UpdateViewTarget, pitch clamps, default FOV and manager-driven fades."
+    source: {file: SKILL.md, section: Custom APlayerCameraManager}
+  - id: modifiers
+    title: "Camera modifiers"
+    triggers: ["UCameraModifier", "ModifyCamera", "AddNewCameraModifier", "DefaultModifiers"]
+    summary: "Stateful per-frame POV post-process with priority, alpha in and out, and runtime add and find."
+    source: {file: SKILL.md, section: Camera Modifiers}
+  - id: shakes
+    title: "Camera shakes"
+    triggers: ["UCameraShakeBase", "PlayWorldCameraShake", "UCameraShakeSourceComponent", "ClientStartCameraShake"]
+    summary: "Shake patterns, 4 start calls by scope, stop calls and play spaces."
+    source: {file: SKILL.md, section: Camera Shakes}
+  - id: cine-cameras
+    title: "Cinematic cameras"
+    triggers: ["UCineCameraComponent", "Filmback", "focal length", "aperture", "focus distance"]
+    summary: "Physical camera settings and their setters."
+    source: {file: SKILL.md, section: Cinematic Cameras}
+  - id: gameplay-camera-system
+    title: "Gameplay Camera System"
+    triggers: ["UGameplayCameraComponent", "UCameraAsset", "ActivateCameraForPlayerController", "FCameraAssetReference"]
+    summary: "Camera asset, director, rig and node model; component and actor classes; 4 shipped directors; runtime rig control."
+    source: {file: SKILL.md, section: Gameplay Camera System}
+  - id: custom-camera-node
+    title: "Custom camera node in C++"
+    triggers: ["UCameraNode", "FCameraNodeEvaluator", "UE_DECLARE_CAMERA_NODE_EVALUATOR", "OnBuildEvaluator"]
+    summary: "Node and evaluator pair with RTTI macros; the worked shoulder-offset node is in the reference file."
+    source: {file: SKILL.md, section: Custom Camera Node in C++}
+  - id: debugging
+    title: "Debugging cameras"
+    triggers: ["ShowDebug Camera", "GameplayCameras.Debug.Enable", "camera clipped into geometry", "blend snapped"]
+    summary: "Symptom-to-check table and the GameplayCameras debug CVars."
+    source: {file: SKILL.md, section: Debugging Cameras}
+  - id: deprecated-apis
+    title: "Deprecated APIs"
+    triggers: ["Camera/CameraShake.h", "UMatineeCameraShake", "UCameraAnim", "FCameraRigParameterOverrides"]
+    summary: "4 do-not-emit rows with the 5.8 replacement and the header that marks each."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: classic-reference
+    title: "Classic camera stack reference"
+    triggers: ["FMinimalViewInfo", "FTViewTarget", "UCameraComponent", "post-process on a camera", "camera animation sequences", "actor and pawn camera hooks"]
+    summary: "Field and function catalogue for the POV struct, camera manager, view targets, camera component, post-process, modifiers, shakes, animation sequences, spring arm, actor hooks and cine cameras."
+    source: {file: references/classic-camera-stack.md, section: FMinimalViewInfo}
+  - id: gameplay-camera-reference
+    title: "Gameplay Camera System reference"
+    triggers: ["camera directors", "shipped camera nodes", "camera variables", "evaluation services", "camera system evaluator"]
+    summary: "Object model, component API, director catalogue with a native director, shipped nodes, custom node walkthrough, variables, contexts, services, transitions and evaluator."
+    source: {file: references/gameplay-camera-system.md, section: Object model}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits camera animation sequences, camera post-process, evaluation contexts, evaluation services and rig transitions; only the reference files cover them."
+    target: references/classic-camera-stack.md
+  - code: other
+    severity: low
+    detail: "The skill has no step flow, verify step or finalize step. It is a knowledge reference, so it uses topics and not scenes."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "SKILL.md says the Gameplay Cameras plugin is Experimental in 5.8 and its API is still moving; the 5.8 API facts there can go stale."
+    target: SKILL.md
