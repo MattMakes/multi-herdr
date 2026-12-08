@@ -396,6 +396,7 @@ ENTRY_OVERHEAD = 3 * BLOCK
 DECODERS = ((b"\x1f\x8b", gzip.GzipFile), (b"BZh", bz2.BZ2File), (b"\xfd7zXZ\x00", lzma.LZMAFile))
 ZIP_END, ZIP64_LOCATOR, ZIP64_END = b"PK\x05\x06", b"PK\x06\x07", b"PK\x06\x06"
 ZIP_TAIL = 65557
+ZIP_METHODS = frozenset((zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA))
 
 
 def archive_allowance(caps: Caps) -> int:
@@ -452,6 +453,9 @@ def _check_zip_entries(zf: zipfile.ZipFile, caps: Caps) -> list[str]:
     locked = next((i.filename for i in infos if i.flag_bits & 1), None)
     if locked is not None:
         raise Refused("ACQ-01", "an encrypted entry", locked)
+    odd = next((i for i in infos if i.compress_type not in ZIP_METHODS), None)
+    if odd is not None:
+        raise Refused("ACQ-01", f"an unsupported compression method {odd.compress_type}", odd.filename)
     return [i.filename.replace("\\", "/").rstrip("/") for i in infos if i.is_dir()]
 
 
@@ -903,7 +907,10 @@ def _match_dep(m: re.Match) -> tuple[str, str]:
 
 
 def manifest_deps(name: str, text: str) -> list[tuple[str, str, str]]:
-    found = supply.manifest_deps(name, text, text.splitlines())
+    try:
+        found = supply.manifest_deps(name, text, text.splitlines())
+    except RecursionError:
+        return []
     if found is not None:
         return [(d.eco, d.name, d.spec) for d in found]
     for file_name, eco, pattern in OWN_PARSERS:
@@ -974,7 +981,7 @@ def _manifest_licence(path: Path, text: str) -> str | None:
         return _declared_value(path.name, text)
     try:
         return reader(text)
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, RecursionError):
         return None
 
 

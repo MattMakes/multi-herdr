@@ -459,6 +459,33 @@ class ArchiveBoundsTest(RecreateTestCase):
             zf.writestr("main.py", "print(1)\n")
         digests = {inventory(self.ok("acquire", str(p)))["tree_sha256"] for p in (folder, tar_path, zip_path)}
         self.assertEqual(len(digests), 1)
+        self.assertRegex(digests.pop() or "", r"^[0-9a-f]{64}$")
+
+    def test_an_unsupported_zip_compression_is_a_refusal(self):
+        archive = self.tmp / "ppmd.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr("main.py", "print(1)\n")
+        raw = bytearray(archive.read_bytes())
+        raw[8:10] = (98).to_bytes(2, "little")
+        central = raw.rfind(b"PK\x01\x02")
+        raw[central + 10:central + 12] = (98).to_bytes(2, "little")
+        archive.write_bytes(bytes(raw))
+        r = self.run_recreate("acquire", str(archive))
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertEqual(refusal(r)["refused"], "ACQ-01")
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_a_deeply_nested_manifest_is_a_manifest_error(self):
+        deep = "[" * 200_000 + "]" * 200_000
+        folder = write_files(self.tmp / "deep", {"main.py": "print(1)\n", "package.json": deep,
+                                                 "composer.json": deep})
+        r = self.run_recreate("acquire", str(folder))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        inv = inventory(json.loads(r.stdout))
+        self.assertEqual([e["path"] for e in inv["coverage"]["manifest_errors"]], ["composer.json", "package.json"])
+        c = Path(json.loads(r.stdout)["task_dir"])
+        r = self.run_recreate("capabilities", "--task", str(c))
+        self.assertEqual(r.returncode, 0, r.stderr)
 
 
 class LocalAcquisitionTest(RecreateTestCase):

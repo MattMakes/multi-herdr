@@ -97,7 +97,7 @@ def _inventory(t: task.Task, source: dict, scan: dict, read_cap: int) -> dict:
 
 
 ARTIFACTS = ("inventory.json", "asset-manifest.json", "fingerprints.json")
-STAGE_ERRORS = (state.SchemaFailure, UnicodeError, OSError, ValueError)
+STAGE_ERRORS = (state.SchemaFailure, UnicodeError, OSError, ValueError, RecursionError)
 
 
 def _staged(t: task.Task, source: dict, skipped, read_cap: int) -> dict[str, bytes]:

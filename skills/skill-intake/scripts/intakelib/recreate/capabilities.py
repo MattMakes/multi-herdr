@@ -377,7 +377,7 @@ def _read_entries(rel: str, ctx: dict) -> list[Declared] | None:
     text = acquire_app.read_text(ctx["root"] / rel, ctx["read_cap"])
     try:
         return ENTRY_READERS[posixpath.basename(rel)](rel, text) if text is not None else None
-    except (ValueError, AttributeError, TypeError):
+    except (ValueError, AttributeError, TypeError, RecursionError):
         return None
 
 
@@ -476,7 +476,7 @@ def _declared_name(rel: str, ctx: dict) -> object:
     text = acquire_app.read_text(ctx["root"] / rel, ctx["read_cap"])
     try:
         return _package_name(rel, text or "")
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, RecursionError):
         return None
 
 
