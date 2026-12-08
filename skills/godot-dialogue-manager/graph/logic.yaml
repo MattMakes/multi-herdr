@@ -1,0 +1,128 @@
+schema_version: 1
+skill: godot-dialogue-manager
+source_digest: "sha256:7d10bfc5576ad8568bb337bd78d0301bb04ce471c6e44ebd5eba23efc4ae9656"
+kind: reference
+intent: >-
+  Reference for the Dialogue Manager addon (v3.10.4, Godot 4.6): when to pick
+  it over hand-rolled Resource dialogue or an adventure framework, install and
+  settings, the .dialogue syntax (titles, jumps, responses, conditions,
+  mutations, random lines, tags), the runtime API with GDScript and C# loops,
+  signals and typed line fields, and the translation pipeline. Deep branches
+  cover the null end-of-dialogue return, extra_game_states instances, lazy C#
+  event wiring, mutation_behaviour and static translation IDs.
+triggers:
+  - phrase: "Dialogue Manager addon or .dialogue file"
+    when: "the project uses or plans the Dialogue Manager addon"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "dialogue titles, responses, conditions or mutations"
+    when: "the task writes or edits branching dialogue script text"
+    depth: 0
+    source: {file: SKILL.md, section: 3. .dialogue syntax}
+  - phrase: "dialogue balloon in a Godot game"
+    when: "the task shows dialogue at runtime with a balloon scene"
+    depth: 0
+    source: {file: SKILL.md, section: 4. Runtime API & example balloon}
+  - phrase: "choose between Dialogue Manager and hand-rolled dialogue"
+    when: "the dialogue approach for the project is not decided"
+    depth: 1
+    source: {file: SKILL.md, section: 1. When to use Dialogue Manager}
+  - phrase: "Dialogue Manager with C#"
+    when: "the Godot project uses C# with the addon"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Runtime API & example balloon}
+  - phrase: "get_next_dialogue_line returns null at the end"
+    when: "a manual traversal loop must detect the end of dialogue"
+    depth: 2
+    source: {file: SKILL.md, section: 4. Runtime API & example balloon}
+  - phrase: "extra_game_states or locals variable"
+    when: "dialogue must read or mutate game state or per-conversation variables"
+    depth: 2
+    source: {file: SKILL.md, section: 3. .dialogue syntax}
+  - phrase: "C# dialogue signal handlers never fire"
+    when: "C# events such as GotDialogue stay silent because only GDScript drives dialogue"
+    depth: 3
+    source: {file: SKILL.md, section: 5. Signals & typed access}
+  - phrase: "mutation_behaviour Wait, DoNotWait or Skip"
+    when: "a custom balloon changes how do mutations are awaited"
+    depth: 2
+    source: {file: SKILL.md, section: 4. Runtime API & example balloon}
+  - phrase: "static translation ID on a dialogue line"
+    when: "lines need stable CSV or PO keys or voice-over matching"
+    depth: 2
+    source: {file: SKILL.md, section: 6. Translations}
+skill_links:
+  - type: similar_to
+    target: godot-dialogue-system
+    reason: "godot-dialogue-system gives hand-rolled Resource dialogue data with no addon, as section 1 compares."
+  - type: composes_with
+    target: godot-localization
+    when: ["dialogue lines are translated or the locale switches"]
+    reason: "Dialogue Manager exports translation keys and CSV or PO; godot-localization owns TranslationServer and locale switching."
+  - type: similar_to
+    target: godot-popochiu
+    reason: "Popochiu is the full adventure framework that wraps dialogue with rooms, inventory and actors."
+topics:
+  - id: when-to-use
+    title: "When to use Dialogue Manager"
+    triggers: ["Dialogue Manager vs godot-dialogue-system", "script-like dialogue text", "adventure framework"]
+    summary: "Use it for writer-friendly .dialogue script text with responses, conditions, mutations and translation; use godot-dialogue-system for owned typed Resources."
+    source: {file: SKILL.md, section: 1. When to use Dialogue Manager}
+  - id: install-setup
+    title: "Install and setup"
+    triggers: ["install Dialogue Manager", "AssetLib", "Balloon Path", "State Autoload Shortcuts"]
+    summary: "Copy addons/dialogue_manager/ and enable the plugin, which registers the DialogueManager autoload; C# needs only using DialogueManagerRuntime."
+    source: {file: SKILL.md, section: 2. Install & setup}
+  - id: dialogue-syntax
+    title: ".dialogue syntax"
+    triggers: ["~ title", "=> jump", "=>< jump and return", "response with [if]", "set and do mutations"]
+    summary: "Titles use ~, jumps use =>, responses use - with the [if] condition before any jump, and set or do (do! to skip await) change state."
+    source: {file: SKILL.md, section: 3. .dialogue syntax}
+  - id: state-and-random
+    title: "Game state, locals and random lines"
+    triggers: ["extra_game_states", "locals", "%3 random line", "{{variable}}", "tags"]
+    summary: "Pass instances in extra_game_states; locals is an example balloon convention; % and %N weight random lines; {{x}} interpolates and [#tag] attaches tags."
+    source: {file: SKILL.md, section: 3. .dialogue syntax}
+  - id: runtime-api
+    title: "Runtime API and manual traversal"
+    triggers: ["show_dialogue_balloon", "get_next_dialogue_line", "create_resource_from_text", "mutation_behaviour"]
+    summary: "Open a balloon or loop over awaited get_next_dialogue_line calls until it returns null; MutationBehaviour lives on DMConstants and stays Wait."
+    source: {file: SKILL.md, section: 4. Runtime API & example balloon}
+  - id: csharp-runtime
+    title: "C# runtime API"
+    triggers: ["ShowDialogueBalloon", "GetNextDialogueLine", "DialogueManagerRuntime"]
+    summary: "C# uses PascalCase members of the same names and checks line != null to end a loop."
+    source: {file: SKILL.md, section: 4. Runtime API & example balloon}
+  - id: signals-typed-access
+    title: "Signals and typed line access"
+    triggers: ["dialogue_started", "got_dialogue", "mutated", "passed_title", "DialogueLine fields"]
+    summary: "Connect dialogue_started, dialogue_ended, got_dialogue and mutated; DialogueLine carries id, next_id, character, text, tags, responses and concurrent_lines."
+    source: {file: SKILL.md, section: 5. Signals & typed access}
+  - id: csharp-event-wiring
+    title: "Lazy C# event wiring"
+    triggers: ["DialogueManager.Instance", "GotDialogue never fires", "response_selected Connect"]
+    summary: "C# events bind on first access to DialogueManager.Instance; touch it once, and connect response_selected with Connect and Callable."
+    source: {file: SKILL.md, section: 5. Signals & typed access}
+  - id: translations
+    title: "Translations"
+    triggers: ["translation_source", "[ID:KEY]", "CSV or PO export", "TRANSLATORS note"]
+    summary: "Text runs through tr(); TranslationSource is Guess by default; static IDs give stable translation_key values for CSV and PO round-trips."
+    source: {file: SKILL.md, section: 6. Translations}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["Dialogue Manager review", "Dialogue Manager done"]
+    summary: "11 checks: plugin enabled, awaited calls, null end detection, [if] before jumps, instance states, C# [Export] and naming, Balloon Path, static IDs, do!."
+    source: {file: SKILL.md, section: Implementation checklist}
+findings:
+  - code: other
+    severity: low
+    detail: "SKILL.md names a mutation_behaviour param and says the example balloon supports only Wait, but gives no case where DoNotWait or Skip is wanted."
+    target: runtime-api
+  - code: other
+    severity: low
+    detail: "Section 3 says Dialogue Manager has a visual editor tab and CSV or PO round-trip, yet no step explains how to import an edited CSV back into a project."
+    target: translations
+  - code: unannounced_branch
+    severity: low
+    detail: "The 1,024-byte description omits the deep branches: the null end-of-dialogue return, lazy C# event wiring, extra_game_states instances and translation IDs."
+    target: SKILL.md
