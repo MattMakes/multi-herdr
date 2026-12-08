@@ -263,8 +263,19 @@ function fileDelta(before, after, normalise, policy) {
   return { changed, deleted: deleted.sort() };
 }
 
+const ROOT_LENGTH = 120;
+
+function fixedLengthRoot(temp) {
+  const pad = ROOT_LENGTH - temp.length - 1;
+  if (pad < 1) {
+    throw new UsageError(`temp folder ${temp} has ${temp.length} characters: the goldens hold line wraps and file sizes of a workspace under a folder of exactly ${ROOT_LENGTH} characters, so set TMPDIR to a shorter folder`);
+  }
+  return path.join(temp, "r".repeat(pad));
+}
+
 function runVariant({ fixture, cmd, variant, args, seed = {}, invoke, tmpBase, extraEnv = {} }) {
-  const root = materialise(fixture, fs.mkdtempSync(path.join(tmpBase, `${slugOf(cmd)}-${variant}-`)));
+  const temp = fs.realpathSync(fs.mkdtempSync(path.join(tmpBase, "v-")));
+  const root = materialise(fixture, fixedLengthRoot(temp));
   for (const [rel, value] of Object.entries(seed)) {
     const p = path.join(root, rel);
     fs.mkdirSync(path.dirname(p), { recursive: true });

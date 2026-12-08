@@ -46,6 +46,14 @@ Node cut-over reworded the Python-era hints in both the Node messages and the sn
 substitution table (`goldens/REWORDING.md`, applied by `goldens/reword.mjs`), and re-baselined the
 six `review` snapshots from the Node CLI after the page was redesigned (its `meta.json` says so).
 
+This copy differs from upstream in one place: `runVariant` materialises each fixture under a folder
+of exactly 120 characters (`fixedLengthRoot`), named `v-XXXXXX` inside the run folder. The CLI wraps
+long lines and prints file sizes before the harness replaces the workspace path with `<DDD_DIR>`,
+so both depend on the length of the temp path. Upstream used the temp path as is, and the goldens
+held the wraps and sizes of a long macOS temp path: a short `/tmp` on Linux failed 21 variants.
+Any length from 100 to 140 reproduces the goldens unchanged. Replay stops with an error when the
+temp folder is too long for 120 characters: set `TMPDIR` to a shorter folder.
+
 `record` mode is therefore historical: it needs the deleted `.py` scripts and a `python3`. If a
 Python checkout is ever restored (the scripts lived under `shared/scripts/` and
 `skills/ddd-<step>/scripts/`, git history has them), `node golden.mjs record [<cmd>...]` re-records
