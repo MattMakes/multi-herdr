@@ -1,0 +1,1343 @@
+{
+ "command": "node <complexity-sweep>/code/cli/dist/index.js --format json --threshold-action none skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs skills/ddd-orchestrate/scripts/steps/ddd-discover/_args.mjs skills/ddd-orchestrate/scripts/steps/ddd-discover/glossary.mjs skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+ "analyzer": "complexity-sweep CLI, strict default thresholds (no --config); <complexity-sweep> is the installed skill folder",
+ "count": "number of entries in violations",
+ "before": {
+  "commit": "6f2d1d2c8",
+  "findings": 214
+ },
+ "after": {
+  "commit": "76fc28f7d",
+  "findings": 142
+ },
+ "after_per_file": {
+  "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs": 59,
+  "skills/ddd-orchestrate/scripts/steps/ddd-discover/_args.mjs": 14,
+  "skills/ddd-orchestrate/scripts/steps/ddd-discover/glossary.mjs": 4,
+  "skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs": 20,
+  "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs": 45
+ },
+ "refactored": [
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/glossary.mjs",
+   "function": "<anonymous> (body of main)",
+   "commit": "800c5000e",
+   "findings_after": 0
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/_args.mjs",
+   "function": "parseArgs",
+   "commit": "bb7d7b157",
+   "findings_after": 0
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkMarkdown",
+   "commit": "62a834c14",
+   "findings_after": 0
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkVpLinks",
+   "commit": "60bb5b6fd",
+   "findings_after": 0
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "main",
+   "commit": "49d259e2a",
+   "findings_after": 0
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkMethod",
+   "commit": "76fc28f7d",
+   "findings_after": 0
+  }
+ ],
+ "extracted_helpers_findings": 0,
+ "horch_ledger_complexity": {
+  "exit": 0,
+  "findings": 0
+ },
+ "remaining": [
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/_args.mjs",
+   "function": "runCommand",
+   "line": 119,
+   "metric": "peakLiveVariables",
+   "value": 8,
+   "threshold": 7,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/_args.mjs",
+   "function": "runCommand",
+   "line": 119,
+   "metric": "scopeDepthRatio",
+   "value": 1.69,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/_args.mjs",
+   "function": "runCommand",
+   "line": 119,
+   "metric": "maintainabilityIndex",
+   "value": 58.3,
+   "threshold": 60,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/_args.mjs",
+   "function": "readJson",
+   "line": 138,
+   "metric": "essentialComplexity",
+   "value": 6,
+   "threshold": 4,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/_args.mjs",
+   "function": "readJson",
+   "line": 138,
+   "metric": "scopeDepthRatio",
+   "value": 1.71,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/_args.mjs",
+   "function": "readJson",
+   "line": 138,
+   "metric": "maintainabilityIndex",
+   "value": 57.8,
+   "threshold": 60,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/_args.mjs",
+   "function": "manifestTitle",
+   "line": 155,
+   "metric": "essentialComplexity",
+   "value": 5,
+   "threshold": 4,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/_args.mjs",
+   "function": "manifestTitle",
+   "line": 155,
+   "metric": "scopeDepthRatio",
+   "value": 2.17,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/_args.mjs",
+   "function": "manifestTitle",
+   "line": 155,
+   "metric": "maintainabilityIndex",
+   "value": 59.97,
+   "threshold": 60,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/_args.mjs",
+   "function": "listOr",
+   "line": 175,
+   "metric": "scopeDepthRatio",
+   "value": 1.5,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/_args.mjs",
+   "function": "cmp",
+   "line": 182,
+   "metric": "halsteadEffort",
+   "value": 7809.9,
+   "threshold": 5000,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/_args.mjs",
+   "function": "cmpTuple",
+   "line": 191,
+   "metric": "scopeDepthRatio",
+   "value": 1.6,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/_args.mjs",
+   "function": "sortedBy",
+   "line": 198,
+   "metric": "scopeDepthRatio",
+   "value": 2,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/_args.mjs",
+   "function": "byId",
+   "line": 201,
+   "metric": "scopeDepthRatio",
+   "value": 1.5,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/glossary.mjs",
+   "function": "fmt",
+   "line": 18,
+   "metric": "scopeDepthRatio",
+   "value": 1.44,
+   "threshold": 1.3,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/glossary.mjs",
+   "function": "splitlines",
+   "line": 30,
+   "metric": "scopeDepthRatio",
+   "value": 1.33,
+   "threshold": 1.3,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/glossary.mjs",
+   "function": "splitSections",
+   "line": 36,
+   "metric": "scopeDepthRatio",
+   "value": 1.67,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/glossary.mjs",
+   "function": "trim",
+   "line": 48,
+   "metric": "scopeDepthRatio",
+   "value": 1.67,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs",
+   "function": "ids",
+   "line": 51,
+   "metric": "scopeDepthRatio",
+   "value": 2,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs",
+   "function": "contentWords",
+   "line": 59,
+   "metric": "scopeDepthRatio",
+   "value": 1.4,
+   "threshold": 1.3,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs",
+   "function": "quoted",
+   "line": 67,
+   "metric": "scopeDepthRatio",
+   "value": 2,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs",
+   "function": "noteCovers",
+   "line": 75,
+   "metric": "scopeDepthRatio",
+   "value": 1.56,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs",
+   "function": "noteCovers",
+   "line": 75,
+   "metric": "halsteadEffort",
+   "value": 6529.02,
+   "threshold": 5000,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs",
+   "function": "noteCovers",
+   "line": 75,
+   "metric": "maintainabilityIndex",
+   "value": 59.22,
+   "threshold": 60,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs",
+   "function": "lint",
+   "line": 89,
+   "metric": "cyclomaticComplexity",
+   "value": 98,
+   "threshold": 20,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs",
+   "function": "lint",
+   "line": 89,
+   "metric": "moduleDesignComplexity",
+   "value": 72,
+   "threshold": 20,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs",
+   "function": "lint",
+   "line": 89,
+   "metric": "globalDataComplexity",
+   "value": 7,
+   "threshold": 6,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs",
+   "function": "lint",
+   "line": 89,
+   "metric": "peakLiveVariables",
+   "value": 22,
+   "threshold": 10,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs",
+   "function": "lint",
+   "line": 89,
+   "metric": "variableSpan",
+   "value": 199,
+   "threshold": 35,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs",
+   "function": "lint",
+   "line": 89,
+   "metric": "abcScore",
+   "value": 325.04,
+   "threshold": 30,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs",
+   "function": "lint",
+   "line": 89,
+   "metric": "scopeDepthWeightedLoc",
+   "value": 378,
+   "threshold": 70,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs",
+   "function": "lint",
+   "line": 89,
+   "metric": "scopeDepthRatio",
+   "value": 2.01,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs",
+   "function": "lint",
+   "line": 89,
+   "metric": "halsteadVolume",
+   "value": 13986.02,
+   "threshold": 2000,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs",
+   "function": "lint",
+   "line": 89,
+   "metric": "halsteadDifficulty",
+   "value": 49,
+   "threshold": 30,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs",
+   "function": "lint",
+   "line": 89,
+   "metric": "halsteadEffort",
+   "value": 685314.95,
+   "threshold": 10000,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs",
+   "function": "lint",
+   "line": 89,
+   "metric": "maintainabilityIndex",
+   "value": 11.9,
+   "threshold": 40,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs",
+   "function": "main",
+   "line": 297,
+   "metric": "scopeDepthRatio",
+   "value": 2.09,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/lint.mjs",
+   "function": "<anonymous>",
+   "line": 298,
+   "metric": "scopeDepthRatio",
+   "value": 1.33,
+   "threshold": 1.3,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "plainWordsBlock",
+   "line": 55,
+   "metric": "cyclomaticComplexity",
+   "value": 10,
+   "threshold": 10,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "plainWordsBlock",
+   "line": 55,
+   "metric": "scopeDepthRatio",
+   "value": 1.6,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "phaseEvents",
+   "line": 107,
+   "metric": "scopeDepthRatio",
+   "value": 2,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "unphased",
+   "line": 111,
+   "metric": "scopeDepthRatio",
+   "value": 2,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "allEvents",
+   "line": 115,
+   "metric": "scopeDepthRatio",
+   "value": 2,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "diagram",
+   "line": 119,
+   "metric": "cyclomaticComplexity",
+   "value": 27,
+   "threshold": 20,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "diagram",
+   "line": 119,
+   "metric": "moduleDesignComplexity",
+   "value": 22,
+   "threshold": 20,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "diagram",
+   "line": 119,
+   "metric": "peakLiveVariables",
+   "value": 12,
+   "threshold": 10,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "diagram",
+   "line": 119,
+   "metric": "variableSpan",
+   "value": 93,
+   "threshold": 35,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "diagram",
+   "line": 119,
+   "metric": "abcScore",
+   "value": 118.83,
+   "threshold": 30,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "diagram",
+   "line": 119,
+   "metric": "scopeDepthWeightedLoc",
+   "value": 334,
+   "threshold": 70,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "diagram",
+   "line": 119,
+   "metric": "scopeDepthRatio",
+   "value": 3.52,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "diagram",
+   "line": 119,
+   "metric": "halsteadVolume",
+   "value": 4914,
+   "threshold": 2000,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "diagram",
+   "line": 119,
+   "metric": "halsteadEffort",
+   "value": 145665,
+   "threshold": 10000,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "diagram",
+   "line": 119,
+   "metric": "maintainabilityIndex",
+   "value": 29.01,
+   "threshold": 40,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "phaseTable",
+   "line": 217,
+   "metric": "cyclomaticComplexity",
+   "value": 16,
+   "threshold": 10,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "phaseTable",
+   "line": 217,
+   "metric": "moduleDesignComplexity",
+   "value": 11,
+   "threshold": 10,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "phaseTable",
+   "line": 217,
+   "metric": "peakLiveVariables",
+   "value": 9,
+   "threshold": 7,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "phaseTable",
+   "line": 217,
+   "metric": "variableSpan",
+   "value": 23,
+   "threshold": 20,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "phaseTable",
+   "line": 217,
+   "metric": "abcScore",
+   "value": 48.93,
+   "threshold": 30,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "phaseTable",
+   "line": 217,
+   "metric": "scopeDepthWeightedLoc",
+   "value": 53,
+   "threshold": 45,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "phaseTable",
+   "line": 217,
+   "metric": "scopeDepthRatio",
+   "value": 2.21,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "phaseTable",
+   "line": 217,
+   "metric": "halsteadVolume",
+   "value": 1958.13,
+   "threshold": 1000,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "phaseTable",
+   "line": 217,
+   "metric": "halsteadEffort",
+   "value": 41536.01,
+   "threshold": 10000,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "phaseTable",
+   "line": 217,
+   "metric": "maintainabilityIndex",
+   "value": 46.42,
+   "threshold": 60,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "hotspotLines",
+   "line": 244,
+   "metric": "scopeDepthRatio",
+   "value": 1.57,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "render",
+   "line": 254,
+   "metric": "cyclomaticComplexity",
+   "value": 26,
+   "threshold": 20,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "render",
+   "line": 254,
+   "metric": "moduleDesignComplexity",
+   "value": 19,
+   "threshold": 10,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "render",
+   "line": 254,
+   "metric": "peakLiveVariables",
+   "value": 9,
+   "threshold": 7,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "render",
+   "line": 254,
+   "metric": "variableSpan",
+   "value": 106,
+   "threshold": 35,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "render",
+   "line": 254,
+   "metric": "abcScore",
+   "value": 183.55,
+   "threshold": 30,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "render",
+   "line": 254,
+   "metric": "scopeDepthWeightedLoc",
+   "value": 167,
+   "threshold": 70,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "render",
+   "line": 254,
+   "metric": "scopeDepthRatio",
+   "value": 1.55,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "render",
+   "line": 254,
+   "metric": "halsteadVolume",
+   "value": 7792.84,
+   "threshold": 2000,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "render",
+   "line": 254,
+   "metric": "halsteadEffort",
+   "value": 220004.32,
+   "threshold": 10000,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "render",
+   "line": 254,
+   "metric": "maintainabilityIndex",
+   "value": 28.1,
+   "threshold": 40,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "groupBy",
+   "line": 366,
+   "metric": "scopeDepthRatio",
+   "value": 1.57,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "firstTruthy",
+   "line": 376,
+   "metric": "scopeDepthRatio",
+   "value": 2,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "main",
+   "line": 395,
+   "metric": "scopeDepthWeightedLoc",
+   "value": 45,
+   "threshold": 45,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "main",
+   "line": 395,
+   "metric": "scopeDepthRatio",
+   "value": 2.05,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "<anonymous>",
+   "line": 400,
+   "metric": "essentialComplexity",
+   "value": 5,
+   "threshold": 4,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "<anonymous>",
+   "line": 400,
+   "metric": "abcScore",
+   "value": 21.73,
+   "threshold": 20,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "<anonymous>",
+   "line": 400,
+   "metric": "scopeDepthRatio",
+   "value": 1.44,
+   "threshold": 1.3,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "<anonymous>",
+   "line": 400,
+   "metric": "halsteadEffort",
+   "value": 13738.83,
+   "threshold": 10000,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-discover/render.mjs",
+   "function": "<anonymous>",
+   "line": 400,
+   "metric": "maintainabilityIndex",
+   "value": 53.21,
+   "threshold": 60,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "splitlines",
+   "line": 54,
+   "metric": "scopeDepthRatio",
+   "value": 1.33,
+   "threshold": 1.3,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "idsOf",
+   "line": 70,
+   "metric": "scopeDepthRatio",
+   "value": 2,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "listOr",
+   "line": 73,
+   "metric": "scopeDepthRatio",
+   "value": 1.5,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkIds",
+   "line": 79,
+   "metric": "scopeDepthRatio",
+   "value": 2.6,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "<anonymous>",
+   "line": 82,
+   "metric": "scopeDepthRatio",
+   "value": 1.6,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkRefs",
+   "line": 92,
+   "metric": "peakLiveVariables",
+   "value": 7,
+   "threshold": 7,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkRefs",
+   "line": 92,
+   "metric": "abcScore",
+   "value": 43.84,
+   "threshold": 30,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkRefs",
+   "line": 92,
+   "metric": "scopeDepthRatio",
+   "value": 1.73,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkRefs",
+   "line": 92,
+   "metric": "halsteadEffort",
+   "value": 14612.2,
+   "threshold": 10000,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkRefs",
+   "line": 92,
+   "metric": "maintainabilityIndex",
+   "value": 55.09,
+   "threshold": 60,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkEnvelope",
+   "line": 110,
+   "metric": "cyclomaticComplexity",
+   "value": 11,
+   "threshold": 10,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkEnvelope",
+   "line": 110,
+   "metric": "abcScore",
+   "value": 38.28,
+   "threshold": 30,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkEnvelope",
+   "line": 110,
+   "metric": "scopeDepthRatio",
+   "value": 1.71,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkEnvelope",
+   "line": 110,
+   "metric": "halsteadEffort",
+   "value": 9990.19,
+   "threshold": 5000,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkEnvelope",
+   "line": 110,
+   "metric": "maintainabilityIndex",
+   "value": 55.9,
+   "threshold": 60,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "<anonymous>",
+   "line": 124,
+   "metric": "scopeDepthRatio",
+   "value": 2,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkSystem",
+   "line": 130,
+   "metric": "cyclomaticComplexity",
+   "value": 13,
+   "threshold": 10,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkSystem",
+   "line": 130,
+   "metric": "abcScore",
+   "value": 35.58,
+   "threshold": 30,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkSystem",
+   "line": 130,
+   "metric": "scopeDepthRatio",
+   "value": 1.65,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkSystem",
+   "line": 130,
+   "metric": "halsteadVolume",
+   "value": 1063.24,
+   "threshold": 1000,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkSystem",
+   "line": 130,
+   "metric": "halsteadEffort",
+   "value": 15292.56,
+   "threshold": 10000,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkSystem",
+   "line": 130,
+   "metric": "maintainabilityIndex",
+   "value": 51.4,
+   "threshold": 60,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkNotes",
+   "line": 153,
+   "metric": "variableSpan",
+   "value": 30,
+   "threshold": 20,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkNotes",
+   "line": 153,
+   "metric": "scopeDepthWeightedLoc",
+   "value": 65,
+   "threshold": 45,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkNotes",
+   "line": 153,
+   "metric": "scopeDepthRatio",
+   "value": 2.1,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "<anonymous>",
+   "line": 163,
+   "metric": "cyclomaticComplexity",
+   "value": 12,
+   "threshold": 10,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "<anonymous>",
+   "line": 163,
+   "metric": "abcScore",
+   "value": 35.47,
+   "threshold": 30,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "<anonymous>",
+   "line": 163,
+   "metric": "scopeDepthRatio",
+   "value": 1.71,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "<anonymous>",
+   "line": 163,
+   "metric": "halsteadVolume",
+   "value": 1110,
+   "threshold": 1000,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "<anonymous>",
+   "line": 163,
+   "metric": "halsteadEffort",
+   "value": 17094.0,
+   "threshold": 10000,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "<anonymous>",
+   "line": 163,
+   "metric": "maintainabilityIndex",
+   "value": 52.06,
+   "threshold": 60,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkAlternatives",
+   "line": 187,
+   "metric": "variableSpan",
+   "value": 41,
+   "threshold": 35,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkAlternatives",
+   "line": 187,
+   "metric": "scopeDepthWeightedLoc",
+   "value": 88,
+   "threshold": 70,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkAlternatives",
+   "line": 187,
+   "metric": "scopeDepthRatio",
+   "value": 2.1,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkAlternatives",
+   "line": 187,
+   "metric": "maintainabilityIndex",
+   "value": 55.17,
+   "threshold": 60,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "<anonymous>",
+   "line": 207,
+   "metric": "cyclomaticComplexity",
+   "value": 19,
+   "threshold": 10,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "<anonymous>",
+   "line": 207,
+   "metric": "moduleDesignComplexity",
+   "value": 13,
+   "threshold": 10,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "<anonymous>",
+   "line": 207,
+   "metric": "abcScore",
+   "value": 38.94,
+   "threshold": 30,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "<anonymous>",
+   "line": 207,
+   "metric": "scopeDepthRatio",
+   "value": 1.62,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "<anonymous>",
+   "line": 207,
+   "metric": "halsteadVolume",
+   "value": 1426.74,
+   "threshold": 1000,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "<anonymous>",
+   "line": 207,
+   "metric": "halsteadEffort",
+   "value": 26178.16,
+   "threshold": 10000,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "<anonymous>",
+   "line": 207,
+   "metric": "maintainabilityIndex",
+   "value": 47.98,
+   "threshold": 60,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkManifest",
+   "line": 400,
+   "metric": "peakLiveVariables",
+   "value": 7,
+   "threshold": 7,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkManifest",
+   "line": 400,
+   "metric": "variableSpan",
+   "value": 24,
+   "threshold": 20,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkManifest",
+   "line": 400,
+   "metric": "abcScore",
+   "value": 28.91,
+   "threshold": 20,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkManifest",
+   "line": 400,
+   "metric": "scopeDepthRatio",
+   "value": 1.48,
+   "threshold": 1.3,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkManifest",
+   "line": 400,
+   "metric": "halsteadEffort",
+   "value": 10214.83,
+   "threshold": 10000,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkManifest",
+   "line": 400,
+   "metric": "maintainabilityIndex",
+   "value": 49.88,
+   "threshold": 60,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "pyEqual",
+   "line": 428,
+   "metric": "essentialComplexity",
+   "value": 4,
+   "threshold": 4,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "pyEqual",
+   "line": 428,
+   "metric": "scopeDepthRatio",
+   "value": 1.8,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "checkInputsExist",
+   "line": 436,
+   "metric": "scopeDepthRatio",
+   "value": 1.88,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "mdItems",
+   "line": 510,
+   "metric": "scopeDepthRatio",
+   "value": 2.27,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "mdItems",
+   "line": 510,
+   "metric": "maintainabilityIndex",
+   "value": 57.27,
+   "threshold": 60,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "isPlaceholder",
+   "line": 528,
+   "metric": "scopeDepthRatio",
+   "value": 1.5,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "parseArgs",
+   "line": 533,
+   "metric": "cyclomaticComplexity",
+   "value": 12,
+   "threshold": 10,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "parseArgs",
+   "line": 533,
+   "metric": "essentialComplexity",
+   "value": 6,
+   "threshold": 4,
+   "severity": "warn"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "parseArgs",
+   "line": 533,
+   "metric": "scopeDepthRatio",
+   "value": 2.07,
+   "threshold": 1.5,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "parseArgs",
+   "line": 533,
+   "metric": "halsteadEffort",
+   "value": 10717.23,
+   "threshold": 10000,
+   "severity": "error"
+  },
+  {
+   "file": "skills/ddd-orchestrate/scripts/steps/ddd-understand/lint.mjs",
+   "function": "parseArgs",
+   "line": 533,
+   "metric": "maintainabilityIndex",
+   "value": 55.72,
+   "threshold": 60,
+   "severity": "warn"
+  }
+ ]
+}
