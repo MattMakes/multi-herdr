@@ -49,6 +49,7 @@ pub mod events;
 pub mod invocations;
 pub mod quota_history;
 pub mod sessions;
+pub mod skill_graph;
 
 pub use events::*;
 pub use invocations::*;

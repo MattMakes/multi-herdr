@@ -781,3 +781,73 @@ fn r2_a_prime_cursor_survives_when_its_session_path_contains_a_pipe() {
         all.as_object().unwrap().keys().collect::<Vec<_>>()
     );
 }
+
+fn skill_load(ts: &str, skill: &str) -> horch_core::telemetry::skill_loads::SkillLoadRecord {
+    horch_core::telemetry::skill_loads::SkillLoadRecord {
+        ts: ts.into(),
+        skill: skill.into(),
+        file: "SKILL.md".into(),
+        source: "skills_read".into(),
+        role: Some("sonnet-1".into()),
+        ..Default::default()
+    }
+}
+
+fn load_log(w: &World, month: &str) -> PathBuf {
+    horch_core::telemetry::dir(&w.state).join(format!("skill-loads-{month}.jsonl"))
+}
+
+fn load_ids(c: &Collector) -> Vec<(String, String)> {
+    let mut ids: Vec<(String, String)> = (c.skill_loads().into_iter())
+        .map(|l| (l.id, l.skill))
+        .collect();
+    ids.sort();
+    ids
+}
+
+fn shared_load_count(c: &Collector) -> usize {
+    c.shared().read().unwrap().skill_loads.len()
+}
+
+#[test]
+fn the_collector_tails_each_skill_load_log_once_and_keeps_its_ids() {
+    use horch_core::telemetry::skill_loads::append;
+    let w = world(Part::Whole);
+    append(&w.state, &skill_load("2026-09-28T17:00:00Z", "tdd")).unwrap();
+    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    c.tick(now()).unwrap();
+    let first = load_ids(&c);
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert_eq!(first[0].0, "skill-loads-2026-09.jsonl:0");
+
+    append(&w.state, &skill_load("2026-09-28T17:30:00Z", "horch:check")).unwrap();
+    append(&w.state, &skill_load("2026-08-30T10:00:00Z", "trace")).unwrap();
+    let mut log = std::fs::OpenOptions::new()
+        .append(true)
+        .open(load_log(&w, "2026-09"))
+        .unwrap();
+    std::io::Write::write_all(&mut log, b"not json\n{\"ts\":\"2026-09-28T17:40").unwrap();
+    c.tick(now()).unwrap();
+    c.tick(now()).unwrap();
+    let skills: Vec<String> = load_ids(&c).into_iter().map(|(_, s)| s).collect();
+    assert_eq!(skills.len(), 3, "a re-tick adds no copy: {skills:?}");
+    assert!(skills.contains(&"check".to_string()), "{skills:?}");
+    assert_eq!(shared_load_count(&c), 3);
+
+    let mut again = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    again.tick(now()).unwrap();
+    assert_eq!(load_ids(&again), load_ids(&c), "the ids are stable across re-reads");
+}
+
+#[test]
+fn a_removed_skill_load_log_drops_its_loads() {
+    use horch_core::telemetry::skill_loads::append;
+    let w = world(Part::Whole);
+    append(&w.state, &skill_load("2026-09-28T17:00:00Z", "tdd")).unwrap();
+    let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
+    c.tick(now()).unwrap();
+    assert_eq!(shared_load_count(&c), 1);
+    std::fs::remove_file(load_log(&w, "2026-09")).unwrap();
+    c.tick(now()).unwrap();
+    assert_eq!(shared_load_count(&c), 0);
+}

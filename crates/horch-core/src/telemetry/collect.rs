@@ -7,8 +7,9 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
-use super::cursor::Cursor;
+use super::cursor::{Cursor, SkillLoadTail};
 use super::invocations::{self, Invocation, InvocationTail};
+use super::query::skill_graph::MeasuredLoad;
 use super::readers::{self, Cursors, Located, Polled, Unreadable};
 use super::refresh::{self, AccountWatch};
 use super::store::{self, GroupSums, Kept, Rollup, SharedTable, Store, Table, UnpricedRow};
@@ -75,6 +76,7 @@ pub struct SharedState {
     pub records: Vec<Record>,
     pub invocations: Vec<Invocation>,
     pub invocations_complete_since: Option<String>,
+    pub skill_loads: Vec<MeasuredLoad>,
     pub tick_count: u64,
     pub tick_samples: VecDeque<TickSample>,
     pub last_error: Option<String>,
@@ -90,6 +92,7 @@ impl SharedState {
             records: Vec::new(),
             invocations: Vec::new(),
             invocations_complete_since: None,
+            skill_loads: Vec::new(),
             tick_count: 0,
             tick_samples: VecDeque::with_capacity(TICK_SAMPLES),
             last_error: None,
@@ -110,6 +113,7 @@ struct Ticked {
     records: Vec<Record>,
     snapshot: Snapshot,
     invocations: bool,
+    skill_loads: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -225,6 +229,7 @@ pub struct Collector {
     invocations: InvocationTail,
     invocations_complete_since: Option<String>,
     invocations_started: bool,
+    skill_loads: SkillLoadTail,
     overrides: QuotaOverrides,
     shared: SharedHandle,
 }
@@ -337,6 +342,7 @@ impl Collector {
             invocations: InvocationTail::default(),
             invocations_complete_since: None,
             invocations_started: false,
+            skill_loads: SkillLoadTail::default(),
             overrides: QuotaOverrides::default(),
             shared: Arc::new(RwLock::new(shared)),
         })
@@ -348,6 +354,10 @@ impl Collector {
 
     pub fn invocations(&self) -> &[Invocation] {
         self.invocations.rows()
+    }
+
+    pub fn skill_loads(&self) -> Vec<MeasuredLoad> {
+        self.skill_loads.loads()
     }
 
     fn holds_lock(&self) -> bool {
@@ -441,6 +451,7 @@ impl Collector {
         let merged = self.merged();
         let at = self.timing.lap("ledgers", start);
         let invocations = self.tick_invocations(&merged, now);
+        let skill_loads = self.skill_loads.tick(&self.state_root);
         self.timing.lap("invocations", at);
         let records: Vec<&Record> = merged.iter().collect();
         let probing = if force_probe {
@@ -453,6 +464,7 @@ impl Collector {
             records: merged,
             snapshot,
             invocations,
+            skill_loads,
         })
     }
 
@@ -469,6 +481,7 @@ impl Collector {
         };
         let snapshot = Arc::new(ticked.snapshot.clone());
         let rows = ticked.invocations.then(|| self.invocations.rows().to_vec());
+        let loads = ticked.skill_loads.then(|| self.skill_loads.loads());
         let since = self.invocations_complete_since.clone();
         let overrides = std::mem::take(&mut self.overrides);
         let mut shared = self.shared.write().unwrap_or_else(PoisonError::into_inner);
@@ -480,6 +493,9 @@ impl Collector {
             shared.invocations = rows;
         }
         shared.invocations_complete_since = since;
+        if let Some(loads) = loads {
+            shared.skill_loads = loads;
+        }
         shared.overrides = overrides;
         Ok(ticked.snapshot)
     }
