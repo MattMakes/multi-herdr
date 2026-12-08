@@ -1,12 +1,3 @@
-// Decisions (design §5): every `decisions[]` entry of every step as one row of option
-// cards, diagrams side by side on one grid when specs exist, the chosen option
-// highlighted with its rationale beneath, `would_flip_if` under the row. Open
-// decisions (no `chosen`) come first and are what the worklist picks up through
-// `openDecisions()`.
-//
-// Diagrams are drawn by ../diagrams/decision.mjs (leaf 1.2.2) when it exists. It is
-// imported late and optionally: without it, or when a spec file is missing, the card
-// shows a neutral placeholder that names the spec path, never an error.
 import fs from "node:fs";
 import { resolvePath } from "../../workspace.mjs";
 import {
@@ -14,8 +5,6 @@ import {
   idLink, home, homeOf, confidenceKind, isDict, asList,
 } from "./html.mjs";
 
-// All decisions as data, open first, then step order, then id order. Exported for
-// the worklist (leaf 1.2.4) and the check.
 export function decisionRows(workspace) {
   const { steps, index, dddDir, manifest } = workspace;
   const rows = [];
@@ -66,22 +55,16 @@ export function openDecisions(workspace) {
   return decisionRows(workspace).filter((r) => r.open);
 }
 
-// Late-bound renderer: { optionSvg(workspace, decision, option, opts) } or null.
-// `opts.decisionRenderer` (any value, including null) overrides the import so a
-// check can run with and without diagrams regardless of what is on disk.
 async function loadRenderer(opts) {
   if (opts && opts.decisionRenderer !== undefined) return opts.decisionRenderer;
   try {
     const mod = await import("../diagrams/decision.mjs");
     if (typeof mod.optionSvg === "function") return mod;
   } catch {
-    // no diagrams module yet, or it failed to load: placeholders are the honest answer
   }
   return null;
 }
 
-// Per-option SVG markup for a decision, keyed by option id. Any failure becomes a
-// note on the card; the promise never rejects.
 async function optionDiagrams(renderer, workspace, row) {
   const out = new Map();
   if (!renderer || typeof renderer.optionSvg !== "function") return out;

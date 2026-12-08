@@ -1,19 +1,3 @@
-// Context map: decompose bounded_contexts as nodes, relationships as edges
-// labelled with their pattern, deployables (organise) as frames, external
-// systems (discover) as nodes when a relationship names them. Strategic
-// type on each context comes from strategize when present.
-//
-// Edge direction is upstream -> downstream, the DDD reading of a context
-// map: the arrow points at the context that has to adapt. Pattern -> arrow
-// vocabulary (edgeStyle has no pattern aliases, so the map lives here):
-//   customer-supplier, open-host-service      command  (solid, filled head: a
-//                                              negotiated or served API)
-//   published-language                         event    (dashed, open head: a
-//                                              language you subscribe to)
-//   conformist, anticorruption-layer,          dependency (thin, hollow
-//   shared-kernel, partnership, separate-ways  diamond: a coupling, not a
-//                                              message)
-
 import {
   makeSpec, layoutGraph, placeEdgeLabels, compose, composeParts, titleCase,
 } from './_compose.mjs';
@@ -61,8 +45,6 @@ export function available(workspace) {
   return { ok: true, reason: '', ids: [ID] };
 }
 
-// The strongest classification among a context's subdomains; a context
-// that owns a core subdomain is drawn as core.
 export function strategicType(contextId, workspace) {
   const s = workspace.steps?.strategize;
   const d = workspace.steps?.decompose;
@@ -94,8 +76,6 @@ export function spec(workspace) {
       searchText: [c.id, ...(c.subdomains || []), ...(c.terms || []).map((t) => t.term)].join(' '),
     };
   });
-  // External systems become nodes only when a relationship names them;
-  // otherwise they belong on the C4 diagram, not here.
   const externals = new Map((disc?.external_systems || []).map((x) => [x.id, x]));
   const rels = d.relationships || [];
   for (const r of rels) {
@@ -135,8 +115,6 @@ export function spec(workspace) {
     title: `Context map${system ? ` · ${system}` : ''}`,
     step: 'decompose',
     graph: { nodes, edges, groups },
-    // A wide map reads better top-down: a strip of fifteen contexts in a
-    // row is a scroll, a layered column fits a page.
     layoutOptions: { direction: nodes.length > 8 ? 'DOWN' : 'RIGHT', spacing: 'comfortable' },
     notes,
   });

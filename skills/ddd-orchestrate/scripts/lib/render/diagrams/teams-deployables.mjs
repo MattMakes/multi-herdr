@@ -1,17 +1,3 @@
-// Teams and deployables: organise teams as frames, each deployable a node
-// inside its team's frame with a glyph for its kind (monolith, service,
-// function, ...) and the bounded contexts it hosts as coloured chips
-// along its foot. Decompose relationships that cross deployables become
-// dependency edges between the deployables (the coupling the topology has
-// to carry), and organise team interactions are drawn between the team
-// frames, labelled by Team Topologies interaction mode.
-//
-// ELK lays out the deployables (it cannot route frame-to-frame edges), so
-// the team interactions are routed here from the laid-out frames after
-// layout and stored under their own edge ids; on a run that reuses the
-// stored layout they are overwritten from the frames again, never
-// appended.
-
 import {
   makeSpec, layoutGraph, placeEdgeLabels, compose, composeParts, titleCase, chip, chipWidth, group, text, GRID_UNIT,
 } from './_compose.mjs';
@@ -69,8 +55,6 @@ export function spec(workspace) {
     kind: 'team',
     members: deployables.filter((dep) => dep.team === t.id).map((dep) => dep.id),
   })).filter((g) => g.members.length);
-  // Coupling between deployables: one edge per ordered pair, labelled with
-  // the relationships that cross it.
   const host = new Map();
   for (const dep of deployables) for (const c of dep.contexts || []) if (!host.has(c)) host.set(c, dep.id);
   const pairs = new Map();
@@ -83,7 +67,6 @@ export function spec(workspace) {
     pairs.get(key).rels.push(`${r.id} ${PATTERN_SHORT[r.pattern] || r.pattern || ''}`.trim());
   }
   const edges = [...pairs.values()].sort((a, b) => (a.id < b.id ? -1 : 1)).map((p) => ({ ...p, label: p.rels.length > 3 ? `${p.rels.slice(0, 3).join(', ')} +${p.rels.length - 3}` : p.rels.join(', '), kind: 'dependency' }));
-  // Team interactions: from/to are team ids (frames), routed after layout.
   const interactions = [...(o.interactions || [])].filter((i) => teamIds.has(i.from) && teamIds.has(i.to) && i.from !== i.to);
   interactions.sort((a, b) => (`${a.from}${a.to}` < `${b.from}${b.to}` ? -1 : 1));
   for (const i of interactions) {
@@ -106,7 +89,6 @@ export function spec(workspace) {
   });
 }
 
-// A small glyph for the deployable kind, drawn in the node's top-left.
 function glyph(kind, x, y) {
   const k = String(kind || '');
   const s = 12;
@@ -119,7 +101,6 @@ function glyph(kind, x, y) {
   if (k.includes('job') || k.includes('worker') || k.includes('batch')) {
     return `<g class="glyph" fill="none" stroke="var(--deployable)" stroke-width="1.3"><circle cx="${x + s / 2}" cy="${y + s / 2}" r="${s / 2 - 0.5}"/><path d="M ${x + s / 2} ${y + 3} V ${y + s / 2} H ${x + s - 3}"/></g>`;
   }
-  // service (and anything else): a hexagon.
   const cx = x + s / 2;
   const cy = y + s / 2;
   const r = s / 2;
@@ -127,10 +108,6 @@ function glyph(kind, x, y) {
   return `<g class="glyph" fill="none" stroke="var(--deployable)" stroke-width="1.3"><path d="M ${pts.join(' L ')} Z"/></g>`;
 }
 
-// Route a frame-to-frame edge over the top of the frames: leave the top
-// of the source, run along a corridor above both frames, drop into the
-// top of the target. Deployable-to-deployable edges run between frame
-// centres, so the team corridor never shares a line with them.
 function frameRoute(a, b, lane = 0) {
   const corridor = Math.min(a.y, b.y) - 24 - lane * 16;
   const x1 = a.x + a.w / 2 + (b.x > a.x ? 24 : -24);
@@ -156,7 +133,6 @@ export async function build(spec, { previous = null } = {}) {
     if (!b) continue;
     extras.push(group([glyph(n.deployKind, b.x + 8, b.y + 7)], { class: 'deploy-glyph', 'data-glyph': n.deployKind || 'service' }));
     if (!(n.contexts || []).length) continue;
-    // Context chips along the foot of the node, centred.
     const widths = n.contexts.map((c) => chipWidth(c.label));
     const total = widths.reduce((s, w) => s + w, 0) + (widths.length - 1) * 6;
     let x = b.x + (b.w - total) / 2;
@@ -171,7 +147,6 @@ export async function build(spec, { previous = null } = {}) {
     edges: { dependency: 'Context relationship crossing deployables', command: 'Team interaction' },
     boundaries: { team: 'Team' },
   };
-  // The interaction corridors run above the frames; leave room for them.
   return { laid, opts: { extras, catalog, pad: { top: lane ? 16 + lane * 16 : 0 } }, warnings: [...laid.warnings] };
 }
 

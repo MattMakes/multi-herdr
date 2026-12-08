@@ -1,9 +1,4 @@
 // derived from archify: renderers/shared/legend.mjs (MIT)
-//
-// A legend built from the kinds a diagram actually uses, so a context map
-// with no external systems does not explain what an external system looks
-// like. Entries wrap onto extra rows when the diagram is narrow; the caller
-// asks legendHeight() first so the canvas leaves room for it.
 
 import { esc, rect, text, markerId, edgeBase } from './svg.mjs';
 import { edgeStyle } from './palette.mjs';
@@ -15,8 +10,6 @@ const SWATCH_GAP = 6;
 const ITEM_GAP = 18;
 const ROW_H = 18;
 
-// The default catalogue. Generators may pass their own labels per kind; a
-// kind missing from every catalogue is labelled by its own name.
 export const NODE_CATALOG = {
   context: 'Bounded context',
   core: 'Core domain',
@@ -47,7 +40,6 @@ export const BOUNDARY_CATALOG = {
   system: 'System boundary',
 };
 
-// Collects the kinds present in a diagram, in first-seen order.
 export function usedKinds(nodes = [], edges = [], boundaries = []) {
   return {
     nodes: [...new Set(nodes.map((n) => n.kind).filter(Boolean))],
@@ -88,14 +80,12 @@ function rows(list, width) {
   return out;
 }
 
-// Height the legend needs for `width` px; 0 when nothing is used.
 export function legendHeight(used, { width = 600, catalog } = {}) {
   const list = entries(used, catalog);
   if (!list.length) return 0;
   return rows(list, width).length * ROW_H + 6;
 }
 
-// Renders the legend with its top-left corner at (x, y).
 export function legend(used, { x = 12, y = 12, width = 600, diagramId, catalog } = {}) {
   const list = entries(used, catalog);
   if (!list.length) return '';

@@ -1,14 +1,3 @@
-// The page's own sections: cover sheet, exhibit list, shape, words, steps, canvases,
-// flows and the plates. Carried from review.py's sec_* functions, restructured to the
-// case-file direction in DIRECTION.md; the explorers (domain, contracts, stores,
-// decisions, artifacts, everything) come from lib/render/explorers and are not
-// repeated here.
-//
-// Every builder returns the explorers' section shape via `section()` so the page has
-// one heading voice (`.x-head`), one fold (`.x-fold`), one table (`.x-table`) and one
-// chip (`.x-chip`). Ours add `data-search-row` on every row that matters so the
-// runtime's global finder hides what does not match.
-
 import path from "node:path";
 import { STEPS, FOLDER, STEP_NO } from "../../workspace.mjs";
 import { esc, slug, contexts as contextsOf } from "../explorers/index.mjs";
@@ -19,7 +8,6 @@ const isDict = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const asList = (v) => (Array.isArray(v) ? v : []);
 const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-// What each step is for, in words a tired person can read.
 export const STEP_BLURB = {
   understand: "Why the system should exist and who it is for.",
   discover: "Everything that happens in the business, named.",
@@ -32,7 +20,6 @@ export const STEP_BLURB = {
   contracts: "The exact shape of every message that crosses a line.",
 };
 
-// Jargon, glossed on the page. Keep this short: only words a reader cannot avoid.
 export const JARGON = {
   "bounded context": "A slice of the system where one word keeps exactly one meaning.",
   subdomain: "A chunk of the business. Several can live in one bounded context.",
@@ -57,7 +44,6 @@ export const JARGON = {
   idempotent: "Doing it twice has the same effect as doing it once.",
 };
 
-// Wrap the first appearance of each jargon word in an explaining tooltip.
 export function gloss(text) {
   let out = esc(text);
   const used = new Set();
@@ -79,11 +65,6 @@ export const KNOWN_ENVELOPE = new Set(["schema_version", "step", "produced_by", 
 const none = (text) => `<p class="x-empty">${esc(text)}</p>`;
 const code = (v) => `<code>${esc(v)}</code>`;
 
-// ---- plates -------------------------------------------------------------------------------------
-
-// A figure: serif caption above, the drawing below, file links when the files exist.
-// `wide` puts the drawing in a horizontally scrollable frame so a decision composite
-// or a long event storm is never squashed to the column.
 export function plate({ id, svg, title, subtitle, files = {}, wide = false, note = "", anchor }) {
   const links = [];
   if (files.svg) links.push(`<a href="${esc(files.svg)}" download>open SVG</a>`);
@@ -93,14 +74,10 @@ export function plate({ id, svg, title, subtitle, files = {}, wide = false, note
   const body = svg
     ? `<div class="plate-frame${wide ? " plate-wide" : ""}">${svg}</div>`
     : `<p class="x-empty">${esc(note || "This drawing could not be made from the run's JSON.")}</p>`;
-  // The drawing carries its own serif title; the caption repeats it only for screen
-  // readers and the finder, and shows the id, the source and the files.
   return `<figure class="plate" id="${esc(anchor || `plate-${slug(id)}`)}" data-plate="${esc(id)}" data-search-row="${esc(`${id} ${title || ""}`)}">` +
     `<figcaption><span class="plate-title${svg ? " sr-only" : ""}">${esc(title || id)}</span>` +
     `${subtitle ? `<span class="plate-sub">${esc(subtitle)}</span>` : ""}${fileLine}</figcaption>${body}</figure>`;
 }
-
-// ---- cover sheet --------------------------------------------------------------------------------
 
 export function secVerdict(ws, gates, items, status) {
   const v = gates.validate || {};
@@ -115,7 +92,6 @@ export function secVerdict(ws, gates, items, status) {
   const done = status.done;
   const undecided = items.filter((i) => i.kind === "decision").length;
 
-  // The headline: what exists, what needs a person, what stops the work. One paragraph.
   const parts = [];
   parts.push(done === STEPS.length
     ? `All ${STEPS.length} steps have run`
@@ -151,8 +127,6 @@ export function secVerdict(ws, gates, items, status) {
     ["Out of date", stale.size ? `${stale.size} step${stale.size === 1 ? "" : "s"}` : "none", stale.size ? "warn" : "ok"],
     ["From the gates", `${nErr} error${nErr === 1 ? "" : "s"}, ${nWarn} warning${nWarn === 1 ? "" : "s"}`, nErr ? "bad" : nWarn ? "warn" : "ok"],
   ];
-  // One running line, not a strip of tiles: value in the serif, label after it.
-  // The separator lives inside its fact so a wrap never strands a lone dot at a line edge.
   const factLine = `<p class="facts">${facts.map(([k, val, cls], i) => `<span class="fact fact-${cls}"><b>${esc(val)}</b> ${esc(k.toLowerCase())}${i < facts.length - 1 ? '<span class="sep">·</span>' : ""}</span>`).join("")}</p>`;
   const careful = asList(gates.errors).length
     ? `<p class="careful"><b>Careful:</b> ${gates.errors.map(esc).join("; ")}. Anything below that depends on a check may be missing.</p>` : "";
@@ -162,8 +136,6 @@ export function secVerdict(ws, gates, items, status) {
     `<p class="x-lede cover-note">Nothing here is invented: every line is copied from the run's own JSON or printed by an automatic check.</p>`;
   return section({ id: "verdict", title: "The verdict", lede: "", body, count: items.length });
 }
-
-// ---- exhibit list -------------------------------------------------------------------------------
 
 export function secWorklist(items) {
   const orderNote = ORDER.map(([, l]) => esc(l)).join(" &rsaquo; ");
@@ -188,8 +160,6 @@ export function secWorklist(items) {
     `<div class="cards">${rows.join("") || none("Nothing needs a person. Check the gates actually ran.")}</div>`;
   return section({ id: "worklist", title: "Do these first", lede: `Sorted worst first, by this rule and nothing else: ${orderNote}.`, body, count: items.length });
 }
-
-// ---- shape --------------------------------------------------------------------------------------
 
 export function secShape(ws, plates) {
   const org = ws.steps.organise || {};
@@ -226,12 +196,6 @@ export function secShape(ws, plates) {
     body: empty ? none("Nothing here yet: step 3 (decompose) draws the first lines.") : parts.join(""), count: asList(dec.bounded_contexts).length, empty, toolbar: toolbar("shape") });
 }
 
-// ---- diagrams -----------------------------------------------------------------------------------
-
-// `plateList` is every drawing in page order; `elsewhere` names the ones another
-// section already shows inline (the context map and teams in #shape, each flow in
-// #flows): those become a one-line reference here rather than a second copy, so the
-// page never asks a reader to scroll past the same picture twice.
 export function secDiagrams(plateList, missing, status, elsewhere = new Map()) {
   const parts = [];
   if (status.pngNote) parts.push(`<p class="x-lede">${esc(status.pngNote)}</p>`);
@@ -256,10 +220,6 @@ export function secDiagrams(plateList, missing, status, elsewhere = new Map()) {
     count: plateList.length, empty });
 }
 
-// ---- words --------------------------------------------------------------------------------------
-
-// A meaning that is only punctuation ("….", "-", "TBD") is a placeholder the run left;
-// it is shown as such rather than as a row of dots that looks like a rendering fault.
 function glossaryMeaning(d) {
   const t = String(d || "").replace(/_\(.*?\)_/g, "").replace(/_Avoid_:/g, "Avoid:").trim();
   if (!t || /^[\s.…\-–—?]*$/.test(t) || /^tbd$/i.test(t)) return `<span class="x-empty">no definition recorded</span>`;
@@ -268,8 +228,6 @@ function glossaryMeaning(d) {
 
 export function secWords(ws) {
   const g = ws.glossary || "";
-  // Terms, with the heading they sit under (glossary.md keeps a shared list and then
-  // one list per context; the same word can appear in several).
   const terms = [];
   let under = "";
   for (const line of g.split(/\r?\n/)) {
@@ -289,8 +247,6 @@ export function secWords(ws) {
     : none("No glossary.md yet: step 2 (discover) seeds it.");
   return section({ id: "words", title: "The words", lede: "A word that means two things is where the parts were cut. Worth two minutes.", body, count: rows.length, empty: !rows.length });
 }
-
-// ---- steps --------------------------------------------------------------------------------------
 
 export function secSteps(ws, items) {
   const per = {};
@@ -312,8 +268,6 @@ export function secSteps(ws, items) {
       (asList(d.decisions).length ? ` &middot; ${asList(d.decisions).length} decision${asList(d.decisions).length === 1 ? "" : "s"}` : "");
     const mine = per[s] || [];
     const flag = mine.length ? chip(`${mine.length} on the list`, "hot") : "";
-    // Anything the envelope does not name is still shown, in full, so a change to the
-    // chain can never silently hide data (review.py's rule 2).
     const extra = Object.fromEntries(Object.entries(d).filter(([k]) => !KNOWN_ENVELOPE.has(k)));
     const raw = fold({ id: `step-${s}-raw`, title: "Everything else this step recorded", sub: `${Object.keys(extra).length} key(s), shown so a change to the chain cannot hide data`, count: Object.keys(extra).length,
       body: `<pre class="raw">${esc(JSON.stringify(extra, null, 2).slice(0, 400000))}</pre>` });
@@ -324,8 +278,6 @@ export function secSteps(ws, items) {
   return section({ id: "steps", title: "Step by step, in plain words", lede: "Each step in four sentences: what it did, what it decided, what it guessed, and what hurts most if the guess is wrong.",
     body: blocks.join(""), count: Object.keys(ws.steps).length });
 }
-
-// ---- canvases -----------------------------------------------------------------------------------
 
 export function secCanvases(ws) {
   const df = ws.steps.define || {};
@@ -355,8 +307,6 @@ export function secCanvases(ws) {
     body: blocks.join("") || none("No define step yet."), count: blocks.length, empty: !blocks.length, toolbar: toolbar("canvases") });
 }
 
-// ---- flows --------------------------------------------------------------------------------------
-
 export function secFlows(ws, plates) {
   const cn = ws.steps.connect || {};
   const blocks = asList(cn.flows).filter(isDict).map((f) => {
@@ -373,7 +323,6 @@ export function secFlows(ws, plates) {
     body: blocks.join("") || none("No connect step yet."), count: blocks.length, empty: !blocks.length, toolbar: toolbar("flows") });
 }
 
-// Relative link from the page to a file, with forward slashes so it works as a URL.
 export function relLink(fromFile, toFile) {
   return path.relative(path.dirname(fromFile), toFile).split(path.sep).join("/");
 }

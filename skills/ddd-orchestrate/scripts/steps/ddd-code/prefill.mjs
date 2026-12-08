@@ -1,30 +1,3 @@
-// ddd code prefill: deterministic per-context briefs for ddd-code, pulled from the
-// upstream artifacts. Port of prefill.py; same flags, same wording, same bytes.
-//
-//   ddd code prefill <ddd-dir>                            write <ddd-dir>/09-code/.prefill/<context>.md (one brief per
-//                                                         bounded context, <= ~15 KB each) and print a one-screen index
-//   ddd code prefill <ddd-dir> --context <id> [--print]   one context only; --print echoes the brief to stdout
-//   ddd code prefill <ddd-dir> --format json [--context <id>]   the same facts as JSON on stdout; writes nothing
-//   ddd code prefill <ddd-dir> --detect                   repo language / framework / ORM / bus / layout, plus a stack
-//                                                         hint from README / manifest notes / understand constraints
-//   ddd code prefill <ddd-dir> --skeleton [--out PATH] [--language L] [--framework F] [--db D] [--mode auto|interactive]
-//                                                         first-cut code.json to EDIT, never to ship as-is
-//
-// A brief answers, per bounded context: which subdomains and therefore which implementation
-// pattern (strategize); which deployable and team, and any frontend that hosts its runtime
-// (organise); which commands / events / aggregate candidates / policies / read models it owns
-// (discover via decompose); every message edge in and out with the transport decided per
-// (producer -> consumer) edge; which external systems it calls and which ones initiate a
-// command or event toward it (`response` steps never count); local read models vs queries it
-// sends to other contexts; its vocabulary, business decisions, quality attributes, hotspots,
-// coupling concerns, the upstream notes addressed to ddd-code that name it, and the existing
-// design on a re-run.
-//
-// The brief and index text still say "check_code.py removes the folder" and the skeleton
-// still cites references/lang-*.md: the plan keeps Python-era wording verbatim until leaf
-// 1.4.1 rewords code and goldens together.
-//
-// Reads the workspace; writes only .prefill/ briefs and --out. Zero dependencies, ESM, Node >= 18.
 import fs from "node:fs";
 import path from "node:path";
 import { pyDumps } from "../../lib/jsonschema.mjs";
@@ -38,10 +11,10 @@ const PATTERN_RANK = { "transaction-script": 0, "active-record": 1, "domain-mode
 const TYPE_RANK = { generic: 0, supporting: 1, core: 2 };
 const AGG_PATTERNS = ["domain-model", "event-sourced-domain-model"];
 const SKIP_DIRS = new Set([".git", "node_modules", "bin", "obj", "dist", "build", "target", ".venv", "venv", "__pycache__", ".idea", ".vscode", "ddd"]);
-const WRAP = 110; // brief line width
-const BRIEF_BUDGET = 15000; // bytes per brief; the renderer compacts until it fits
+const WRAP = 110;
+const BRIEF_BUDGET = 15000;
 const MECH_VIA = { "in-process-call": "in-process", "sync-api": "http", "async-events": "message-bus", "shared-db": "db", batch: "file" };
-const INITIATES = ["command", "event"]; // what an external system can initiate toward us; a `response` never opens a port
+const INITIATES = ["command", "event"];
 const DOC_FILES = ["README.md", "README.rst", "README.txt", "CONTEXT.md", "CLAUDE.md", "AGENTS.md"];
 const LANG_HINTS = [
   [/\btypescript\b|\bnode\.js\b|\bnodejs\b|\bdeno\b|\bnestjs\b/, "typescript"], [/\bjavascript\b/, "javascript"],
@@ -58,8 +31,7 @@ const FW_HINTS = [
   [/\bgo-chi\b/, "chi"], [/\bgofiber\b/, "fiber"], [/\brails\b/, "rails"], [/\bphoenix\b/, "phoenix"], [/\blaravel\b/, "laravel"],
 ];
 
-// ---------- small helpers ----------
-const S = pyStr; // f-string interpolation: None -> "None", True -> "True", lists -> repr
+const S = pyStr;
 
 function pascal(s) {
   return pyStr(s ?? "").split(/[^A-Za-z0-9]+/).filter((w) => w).map((w) => w.slice(0, 1).toUpperCase() + w.slice(1)).join("");
@@ -69,7 +41,6 @@ function snake(s) {
   return pyStr(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
 }
 
-// 'Job (the work on site)' -> 'Job'; 'Work order — a technician's assignment' -> 'Work order'.
 function cleanName(s) {
   let t = pyStr(s ?? "").replace(/\([^)]*\)/g, "");
   t = t.split(/\s+[—–-]\s+|:\s|\s+—\s+/)[0];
@@ -80,7 +51,6 @@ function nowIso() {
   return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
-// {x[key]: x for x in items}: a Map so a null key stays distinct from "null", as in Python.
 function byId(items, key = "id") {
   const m = new Map();
   for (const x of items ?? []) {
@@ -105,7 +75,6 @@ function wrap(text, indent = "  ") {
   return fill(pyStr(text).replace(/\s+/g, " "), WRAP, indent);
 }
 
-// max(items, key=rank): the first of the highest-ranked, as Python's max returns.
 function maxBy(items, rank) {
   let best = null;
   let bestRank = -Infinity;
@@ -136,7 +105,6 @@ function exists(p) {
   return fs.existsSync(p);
 }
 
-// ---------- workspace ----------
 function loadWorkspace(dddDirIn) {
   const dddDir = path.resolve(dddDirIn);
   const projectRoot = path.dirname(dddDir);
@@ -158,7 +126,6 @@ function loadWorkspace(dddDirIn) {
   if (exists(path.join(dddDir, "glossary.md"))) inputs.push(`${rel}/glossary.md`);
   for (const c of getList(A.define ?? {}, "canvases")) {
     const cp = get(c, "canvas_path");
-    // os.path.join drops the root when the canvas path is absolute; path.resolve does the same.
     if (truthy(cp) && exists(path.resolve(projectRoot, S(cp)))) inputs.push(cp);
   }
   const docs = {};
@@ -166,20 +133,14 @@ function loadWorkspace(dddDirIn) {
     const p = path.join(projectRoot, fn);
     if (isFile(p)) {
       try {
-        // f.read(12000) reads characters, not bytes.
         docs[fn] = [...fs.readFileSync(p, "utf8")].slice(0, 12000).join("");
       } catch {
-        // unreadable doc: skipped, as the Python does
       }
     }
   }
   return { ddd_dir: dddDir, project_root: projectRoot, rel, manifest: truthy(manifest) ? manifest : {}, A, inputs, missing, docs };
 }
 
-// ---------- repo detection ----------
-// os.walk with SKIP_DIRS and dot-directories pruned and a depth cap. Yields [dir, files].
-// os.walk lists entries in directory order, which no port can reproduce; sorted order
-// is the deterministic stand-in and only decides which .csproj is quoted as evidence.
 function* walk(root, maxDepth = 3) {
   root = root.replace(/\/+$/, "");
   const base = (root.match(/\//g) || []).length;
@@ -203,7 +164,6 @@ function detectRepo(root) {
   const text = (...p) => {
     try { return fs.readFileSync(path.join(root, ...p), "utf8"); } catch { return ""; }
   };
-  // `needle in hay`: key membership when hay is the dependency dict, substring on text.
   const pick = (hay, table) => {
     for (const [needle, label] of table) {
       const hit = typeof hay === "string" ? hay.includes(needle) : Object.prototype.hasOwnProperty.call(hay, needle);
@@ -271,8 +231,6 @@ function detectRepo(root) {
   return info;
 }
 
-// A stack named in understand constraints, the manifest notes or the README counts as an
-// instruction (medium confidence).
 function hintStack(ws) {
   const texts = [];
   for (const c of getList(ws.A.understand ?? {}, "constraints")) {
@@ -307,7 +265,6 @@ function hintStack(ws) {
   return null;
 }
 
-// ---------- module path convention (mirrors references/lang-*.md and architecture-and-modules.md §4) ----------
 function suggestModulePath(language, project, ctx, deployable, multi) {
   const lang = (language || "typescript").toLowerCase();
   const proj = snake(project || "app");
@@ -321,7 +278,6 @@ function suggestModulePath(language, project, ctx, deployable, multi) {
   return `src/${S(ctx)}`;
 }
 
-// Contract §4.8: a context whose runtime a frontend also hosts lives in a shared domain package.
 function sharedPackagePath(language, project, ctx) {
   const lang = (language || "typescript").toLowerCase();
   const proj = snake(project || "app");
@@ -333,7 +289,6 @@ function sharedPackagePath(language, project, ctx) {
   return `packages/${S(ctx)}/src`;
 }
 
-// ---------- brief ----------
 function buildBriefs(ws, only = null) {
   const A = ws.A;
   const disc = A.discover ?? {};
@@ -374,7 +329,6 @@ function buildBriefs(ws, only = null) {
   }
   const mapGet = (m, k, dflt = null) => (m.has(k) ? m.get(k) : dflt);
 
-  // Transport of one (producer -> consumer) edge: flow step > integration decision of the relationship > deployables.
   function resolveVia(src, dst, mid) {
     for (const f of getList(conn, "flows")) {
       for (const st of getList(f, "steps")) {
@@ -434,7 +388,6 @@ function buildBriefs(ws, only = null) {
     const hostedBy = deployables.filter((d) => (get(d, "hosts_runtime_of") ?? []).includes(cid)).map((d) => get(d, "id"));
     const canvas = mapGet(canvases, cid) ?? {};
 
-    // policies: those this context must run (then -> owned command) and those it must feed (when -> owned event)
     const reacts = [];
     const feeds = [];
     for (const p of getList(disc, "policies")) {
@@ -451,7 +404,6 @@ function buildBriefs(ws, only = null) {
       }
     }
 
-    // message edges, one per (producer -> consumer); responses are folded away, never rows
     const inbound = [];
     const outbound = [];
     const seenIn = new Set();
@@ -466,7 +418,6 @@ function buildBriefs(ws, only = null) {
       }
       if (get(m, "producer") === cid) {
         const consumers = getList(m, "consumers").map((c) => [c, "connect"]);
-        // a consumer added at define time has no connect row yet: trust the canvas outbound row
         for (const entry of getList(canvas, "outbound")) {
           if (getList(entry, "messages").some((x) => get(x, "id") === mid) && !consumers.some(([c]) => c === get(entry, "collaborator"))) {
             consumers.push([get(entry, "collaborator"), "define-canvas (no connect consumer row)"]);
@@ -628,7 +579,6 @@ function escapeRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-// Facts shown once, in the index: notes that name no single context and system-wide quality attributes.
 function systemFacts(ws, briefs) {
   const A = ws.A;
   const named = new Set();
@@ -644,7 +594,6 @@ function systemFacts(ws, briefs) {
   return [notes, qas];
 }
 
-// ---------- markdown rendering ----------
 function cell(v, cap) {
   let s;
   if (v === null || v === undefined) s = "";
@@ -668,7 +617,6 @@ function viaCell(e) {
   return `${e.via || "?"} (${S(e.via_basis)})`;
 }
 
-// One row per message; every party keeps its own transport: 'billing: in-process (flow F1 step 2); fulfilment: message-bus (…)'.
 function groupEdges(edges, side) {
   const rows = [];
   const seen = new Map();
@@ -701,7 +649,7 @@ function renderBrief(ws, b, repo) {
 function renderBriefAt(ws, b, repo, level) {
   const cap = { 0: 160, 1: 100, 2: 70, 3: 50, 4: 40 }[level];
   const maxTerms = { 0: 60, 1: 30, 2: 15, 3: 8, 4: 8 }[level];
-  const maxRows = { 0: 0, 1: 0, 2: 0, 3: 30, 4: 15 }[level]; // 0 = unlimited
+  const maxRows = { 0: 0, 1: 0, 2: 0, 3: 30, 4: 15 }[level];
   const r = b.resolved;
   const dep = b.deployable ?? {};
   const L = [];
@@ -831,8 +779,6 @@ function renderIndex(ws, briefs, repo, paths) {
   return L.join("\n") + "\n";
 }
 
-// Writes one brief per context; a full run first clears stale briefs so a context
-// that no longer exists leaves no orphan behind. Returns Map<context, [path, bytes]>.
 function writeBriefs(ws, briefs, repo, only = null) {
   const pre = path.join(ws.ddd_dir, "09-code", ".prefill");
   fs.mkdirSync(pre, { recursive: true });
@@ -856,7 +802,6 @@ function edgesText(edges, side) {
   return edges.map((e) => `${S(e.id)} ${arrow} ${S(e[side])} via ${e.via || "?"}`).join("; ");
 }
 
-// ---------- skeleton code.json ----------
 function buildSkeleton(ws, briefs, repo, args) {
   const m = ws.manifest;
   const rel = ws.rel;
@@ -867,9 +812,6 @@ function buildSkeleton(ws, briefs, repo, args) {
   for (const p of getList(A.connect ?? {}, "parties")) if (get(p, "kind") === "external-system") externals.add(get(p, "id"));
   const hint = repo.hint ?? {};
   const prevCode = A.code ?? {};
-  // No default language. A guess here does not stay a guess: it becomes every module path, port
-  // name and test name in the artifact, so a wrong one costs a rewrite rather than an edit.
-  // "undecided" keeps the paths neutral (src/<context>) and turns it into a blocking question.
   const language = args.language || repo.language || get(prevCode, "language") || get(hint, "language") || "undecided";
   const framework = args.framework || repo.framework || get(prevCode, "framework") || (!truthy(repo.language) ? get(hint, "framework") : null) || "none";
   const db = args.db || repo.orm || "postgres";
@@ -926,7 +868,6 @@ function buildSkeleton(ws, briefs, repo, args) {
 
   const contexts = [];
   const existingCtx = new Map(getList(prevCode, "contexts").map((c) => [get(c, "context"), c]));
-  // never re-propose what a run dropped
   const dropped = new Set(getList(prevCode, "deprecated").map((x) => JSON.stringify([get(x, "collection"), get(x, "id")])));
   const isDropped = (coll, id) => dropped.has(JSON.stringify([coll, id]));
   for (const b of briefs) {
@@ -1086,7 +1027,6 @@ function buildSkeleton(ws, briefs, repo, args) {
         have.add(`idempotent: ${S(e.id)}`);
       }
     }
-    // re-run merge: previously designed ports/adapters/read models win; generated ones fill the gaps
     const portNames = new Set(getList(prev, "ports").map((p) => get(p, "name")));
     const prevDesc = getList(prev, "ports").filter((p) => get(p, "kind") === "driven").map((p) => (S(get(p, "name") ?? "") + " " + S(get(p, "description") ?? "")).toLowerCase()).join(" ");
     ports = [...getList(prev, "ports"), ...ports.filter((p) => !portNames.has(p.name) && !isDropped("ports", p.name) &&
@@ -1130,7 +1070,6 @@ function buildSkeleton(ws, briefs, repo, args) {
   };
 }
 
-// `a or b` where a is a JSON list / dict: empty ones are falsy in Python.
 function pyOrList(a, b) {
   return Array.isArray(a) && a.length ? a : b;
 }
@@ -1139,7 +1078,6 @@ function pyOrDict(a, b) {
   return truthy(a) ? a : b;
 }
 
-// ---------- main ----------
 const SPEC = {
   usage: "ddd code prefill [ddd_dir] [--context ID] [--format {md,json}] [--print] [--detect] [--skeleton] [--language L] [--framework F] [--db D] [--mode {auto,interactive}] [--out PATH]",
   description: "deterministic per-context briefs for ddd-code, pulled from the upstream artifacts",

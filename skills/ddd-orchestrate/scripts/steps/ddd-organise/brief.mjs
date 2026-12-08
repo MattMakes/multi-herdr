@@ -1,6 +1,3 @@
-// `ddd organise brief <ddd-dir>`: distil what organise needs from the upstream
-// artifacts. Port of organise_tools.py cmd_brief; see organise-lib.mjs for the
-// shared pieces and the fidelity rules.
 import path from "node:path";
 import { ExitError } from "../../lib/manifest.mjs";
 import { pyRepr, pyStr } from "../../lib/jsonschema.mjs";
@@ -52,7 +49,7 @@ export function brief(ddd) {
       pyStr(f.complexity !== null ? f.complexity : "?"), pyStr(or(f.ish, "?")),
       pyStr(f.aggregates), `${f.events}/${f.commands}`]);
   }
-  const widths = rows[0].map((_, i) => Math.max(...rows.map((r) => strLen(r[i]))) + 2); // auto-sized: long ids never collide
+  const widths = rows[0].map((_, i) => Math.max(...rows.map((r) => strLen(r[i]))) + 2);
   for (const r of rows) print(("  " + r.map((cell, i) => ljust(cell, widths[i])).join("")).replace(/\s+$/, ""));
 
   const mech = new Map();
@@ -76,7 +73,6 @@ export function brief(ddd) {
   const vias = new Map();
   for (const st of steps) vias.set(st.via, (vias.get(st.via) || 0) + 1);
   if (vias.size) {
-    // sorted(key=-count) is stable, so equal counts keep first-seen order.
     const ordered = [...vias].sort((a, b) => b[1] - a[1]);
     print("  Via summary: " + ordered.map(([k, v]) => `${pyStr(k)} ×${v}`).join(", "));
   }

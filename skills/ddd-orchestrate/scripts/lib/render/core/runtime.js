@@ -1,17 +1,3 @@
-/* ddd review runtime. Plain browser JS, embedded once per page, no network.
-   Works on every svg[data-diagram]: pan/zoom, a node finder, focus node,
-   relationship trace and expand/collapse for details trees. Exposes
-   window.dddRuntime = {pan, zoom, search, focus, trace, toggle}.
-
-   Page hooks it binds to (all optional):
-     input[data-ddd-search]            the finder; Enter jumps to the first match
-     [data-ddd-search-count]           receives "N matches"
-     [data-search-row]                 non-SVG rows hidden when they do not match
-     [data-ddd-toggle=expand|collapse|toggle] [data-ddd-scope=<selector>]
-                                       buttons that open/close details trees
-     #<id> in the URL                  opens enclosing details, focuses the node
-   Elements it creates: button.ddd-fit after each diagram, div.ddd-tooltip
-   once per page (positioned inline; style the rest in page CSS). */
 (function () {
   'use strict';
   if (window.dddRuntime) return;
@@ -31,7 +17,6 @@
     return null;
   }
 
-  /* ---- pan / zoom (viewBox based, so no transform fights with the CSS) ---- */
   function viewBox(svg) {
     var v = svg.getAttribute('viewBox').split(/[\s,]+/).map(Number);
     return { x: v[0], y: v[1], w: v[2], h: v[3] };
@@ -74,9 +59,6 @@
     svg.dataset.dddBound = '1';
     home(svg);
     var drag = null;
-    /* Plain wheel scrolls the page; zoom needs ctrl/cmd (pinch sends ctrlKey)
-       or a diagram the reader has clicked into, so a page of 15 diagrams does
-       not trap the scroll wheel. */
     svg.addEventListener('wheel', function (e) {
       if (!e.ctrlKey && !e.metaKey && !svg.dataset.dddActive) return;
       e.preventDefault();
@@ -111,7 +93,6 @@
     svg.parentNode.insertBefore(button, svg.nextSibling);
   }
 
-  /* ---- focus: click a node, see only what touches it ---- */
   function clearFocus() {
     focused = null;
     all('.is-focus, .is-related').forEach(function (el) { el.classList.remove('is-focus', 'is-related'); });
@@ -142,7 +123,6 @@
     return id;
   }
 
-  /* ---- search: dim everything whose label or id does not match ---- */
   function search(query) {
     var q = String(query || '').trim().toLowerCase();
     diagrams().forEach(function (svg) {
@@ -181,13 +161,11 @@
     if (input.value) search(input.value);
   }
 
-  /* ---- trace: hover an edge, read from -> to -> label ---- */
   function ensureTooltip() {
     if (tooltip) return tooltip;
     tooltip = document.createElement('div');
     tooltip.className = 'ddd-tooltip';
     tooltip.setAttribute('role', 'tooltip');
-    /* Positioning is what makes the feature exist; looks are left to page CSS. */
     tooltip.style.position = 'absolute';
     tooltip.style.pointerEvents = 'none';
     tooltip.style.zIndex = '1000';
@@ -228,7 +206,6 @@
     });
   }
 
-  /* ---- toggle: expand/collapse details trees ---- */
   function toggle(target, open) {
     var root = target === undefined ? document : resolve(target);
     if (!root) return 0;
@@ -246,7 +223,6 @@
     });
   }
 
-  /* ---- permalinks: #id opens the containing details and focuses the node ---- */
   function reveal(el) {
     var d = el.parentElement;
     while (d) { if (d.tagName === 'DETAILS') d.open = true; d = d.parentElement; }
@@ -261,7 +237,6 @@
     if (node) { if (!el) reveal(node); focus(hash); }
   }
 
-  /* ---- wiring ---- */
   function onClick(e) {
     var node = e.target.closest ? e.target.closest(SEL_NODE) : null;
     var svg = diagramOf(e.target);

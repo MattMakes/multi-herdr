@@ -1,53 +1,3 @@
-// One layout API over vendored elkjs (Eclipse Layout Kernel, layered
-// algorithm, orthogonal edges), with grid.mjs as the fallback when the vendor
-// file cannot load. Nothing else in the plugin talks to ELK.
-//
-//   const laid = await layout(graph, { direction: 'RIGHT', spacing: 'comfortable' });
-//
-//   graph  = { nodes: [{ id, label, sublabel?, kind, w?, h?, group? }],
-//              edges: [{ id, from, to, label?, kind }],   (give edges stable ids)
-//              groups: [{ id, label, kind, members: [ids] }] }
-//   laid   = { engine: 'elk' | 'grid',
-//              nodes:  Map id -> { x, y, w, h },
-//              edges:  Map id -> { points: [{x, y}...], labelAt: {x, y} | null },
-//              groups: Map id -> { x, y, w, h },
-//              width, height, warnings: [string] }
-//
-// Determinism. Nodes, edges and groups are sorted by id before the ELK graph
-// is built, every ELK option that influences tie-breaking is pinned
-// (randomSeed, thoroughness, placement and routing strategies) and the input
-// object is rebuilt on every call (ELK annotates what it is given). Identical
-// input therefore gives byte-identical output, in any process.
-//
-// Stability, measured honestly on the 12-node fixture in
-// checks/1.2.1/fixture.mjs (2026-09-01, elkjs 0.12.0). A fresh ELK layout is
-// a global optimisation: adding one leaf node re-ran crossing minimisation
-// and moved every other node, 26 to 569 px depending on where the leaf
-// attached and on the direction, and the finance and operations groups
-// swapped places. Every option set was tried: model-order preservation
-// (considerModelOrder NODES_AND_EDGES, forceNodeModelOrder, greedy model
-// order cycle breaking: 53 to 370 px), the interactive modes fed with the
-// previous positions through elk.position (semiInteractive: 43 to 585 px;
-// INTERACTIVE crossing minimisation: unsupported with compound nodes), and
-// the placement strategies (LINEAR_SEGMENTS, SIMPLE, NETWORK_SIMPLEX, BK
-// alignments). None keeps a small edit local on a compound graph.
-//
-// So locality is provided here, not by ELK: pass the previous result as
-// `previous` (the object or its serializeLayout() JSON) and layout() keeps
-// every surviving node exactly where it was, sizes it afresh, places only
-// the new nodes beside their neighbours in free space on the grid, keeps the
-// routes of edges whose endpoints did not move, routes new or changed edges
-// with route.mjs around every node, and regrows group frames from their
-// members. A one-node addition then moves no pre-existing node at all (the
-// gate allows one GRID_UNIT). Without `previous`, same input gives the same
-// picture, and that is all that is claimed. The review page persists the
-// serialised layout beside each diagram and passes it back on the next run;
-// a full fresh layout is one deliberate call without `previous`.
-//
-// Ports. ELK's fixed-side ports were tried and add nothing for these graphs
-// (layered RIGHT already leaves east and enters west), so `ports` is accepted
-// and ignored; sequence-like rows get their own generator.
-
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -56,16 +6,12 @@ import { textWidth, widthFor } from './textfit.mjs';
 import { autoGrid } from './grid.mjs';
 import { routeEdges, crossesUnrelatedNode, connectionPath, placeLabels, rectsOverlap } from './route.mjs';
 
-// The design grid every coordinate lands on. Node sizes, spacings and
-// snapped positions are multiples of it, so the picture has a rhythm and a
-// one-unit move is the smallest change a reader can notice.
 export const GRID_UNIT = 8;
 
 export const NODE_MIN_W = 144;
 export const NODE_H = 64;
 export const GROUP_PAD = { top: 40, left: 16, right: 16, bottom: 16 };
 
-// Spacing presets, all multiples of GRID_UNIT.
 export const SPACING = {
   compact: { nodeNode: 24, betweenLayers: 48, edgeNode: 16, edgeEdge: 12, component: 32, margin: 16 },
   comfortable: { nodeNode: 32, betweenLayers: 72, edgeNode: 24, edgeEdge: 16, component: 48, margin: 24 },
@@ -80,9 +26,7 @@ const snap = (v) => Math.round(v / GRID_UNIT) * GRID_UNIT;
 const snapUp = (v) => Math.ceil(v / GRID_UNIT) * GRID_UNIT;
 const r1 = (v) => Math.round(v * 10) / 10;
 
-// ---- ELK loading -----------------------------------------------------------------------
-
-let elkModule; // undefined: not tried; null: unavailable; otherwise the constructor
+let elkModule;
 let elkError = '';
 
 const ELK_BUNDLE = '../../../vendor/elkjs/elk.bundled.js.gz';
@@ -108,16 +52,11 @@ function loadElk() {
   return elkModule;
 }
 
-// True when ELK is available on this machine (and not disabled by env).
 export function elkAvailable({ env = process.env } = {}) {
   if (String(env.DDD_NO_ELK || '') === '1') return false;
   return Boolean(loadElk());
 }
 
-// ---- Sizing ---------------------------------------------------------------------------------
-
-// Width from the longest line the node shows; height from whether there is a
-// sublabel. Explicit w/h win. Everything is rounded up to the grid.
 export function nodeSize(node) {
   const label = String(node.label ?? node.id ?? '');
   const sub = node.sublabel === undefined || node.sublabel === null ? '' : String(node.sublabel);
@@ -132,8 +71,6 @@ function normalise(graph) {
   const groups = [...(graph.groups || [])].filter((g) => g && g.id !== undefined)
     .map((g) => ({ ...g, id: String(g.id), members: [...new Set((g.members || []).map(String).filter((m) => known.has(m)))].sort() }))
     .sort(byId);
-  // A node names its group either way; the group list wins on conflict, and
-  // a node can only be in one group.
   const groupOf = new Map();
   for (const g of groups) for (const m of g.members) if (!groupOf.has(m)) groupOf.set(m, g.id);
   for (const n of nodes) {
@@ -142,19 +79,12 @@ function normalise(graph) {
       if (g) { g.members.push(n.id); g.members.sort(); groupOf.set(n.id, g.id); }
     }
   }
-  // An edge without an id gets one from its position in the caller's list,
-  // before filtering, so scene.mjs computes the same string. Stable ids are
-  // what lets layout memory keep an unchanged edge's route across runs; an
-  // index-based id still draws correctly but is rerouted whenever the list
-  // shifts.
   const edges = [...(graph.edges || [])]
     .map((e, i) => (e ? { ...e, from: String(e.from), to: String(e.to), id: String(e.id ?? `${e.from}->${e.to}#${i}`) } : null))
     .filter((e) => e && known.has(e.from) && known.has(e.to))
     .sort(byId);
   return { nodes, edges, groups, groupOf };
 }
-
-// ---- ELK path --------------------------------------------------------------------------------
 
 function elkOptions(direction, sp) {
   return {
@@ -255,11 +185,6 @@ function collectEdges(root, abs) {
   return out;
 }
 
-// Snap every node to the grid and carry each edge end along with its node,
-// keeping the path orthogonal: the end point moves with the node, and the
-// bend next to it slides on the perpendicular axis. A straight two-point
-// edge whose ends drift apart is squared up by sliding both ends along the
-// node borders they sit on.
 function snapAll(norm, abs, rawEdges) {
   const nodes = new Map();
   const delta = new Map();
@@ -293,7 +218,6 @@ function snapAll(norm, abs, rawEdges) {
     const labelAt = raw.labelAt ? { x: r1(raw.labelAt.x), y: r1(raw.labelAt.y) } : midpoint(points);
     edges.set(e.id, { points, labelAt });
   }
-  // Groups are rebuilt from their snapped members so no member ever pokes out.
   const groups = new Map();
   for (const g of norm.groups) {
     const members = g.members.map((m) => nodes.get(m)).filter(Boolean);
@@ -320,8 +244,6 @@ function dedupe(points) {
   return out;
 }
 
-// Centre of the longest segment, preferring horizontal ones (a label beside
-// a vertical run covers the neighbouring column).
 function midpoint(points) {
   if (!points.length) return null;
   let best = null;
@@ -334,8 +256,6 @@ function midpoint(points) {
   return best ? best.at : { ...points[0] };
 }
 
-// Canvas size from nodes, groups, edge points and edge label boxes (a label
-// on an outer loop would otherwise be clipped at the border).
 function extent(norm, nodes, groups, edges, margin) {
   let maxX = 0; let maxY = 0;
   for (const b of [...nodes.values(), ...groups.values()]) { maxX = Math.max(maxX, b.x + b.w); maxY = Math.max(maxY, b.y + b.h); }
@@ -374,17 +294,10 @@ async function layoutWithElk(ELK, norm, direction, sp) {
   return { engine: 'elk', nodes, edges, groups, width, height, warnings: crossingWarnings(norm, nodes, edges) };
 }
 
-// ---- Fallback path -------------------------------------------------------------------------
-
-// autoGrid layers by longest path; RIGHT turns layers into columns. Groups
-// are drawn as the bounding box of their members and may enclose a stranger,
-// which the warning says.
 function layoutWithGrid(norm, direction, sp, why) {
   const sizes = new Map(norm.nodes.map((n) => [n.id, nodeSize(n)]));
   const cellW = Math.max(NODE_MIN_W, ...[...sizes.values()].map((s) => s.w));
   const cellH = Math.max(NODE_H, ...[...sizes.values()].map((s) => s.h));
-  // Members of a group are fed to autoGrid together so they land in
-  // neighbouring columns and the bounding-box frames overlap less.
   const clustered = [...norm.nodes].sort((a, b) => {
     const ga = norm.groupOf.get(a.id) || '~'; const gb = norm.groupOf.get(b.id) || '~';
     return ga < gb ? -1 : ga > gb ? 1 : byId(a, b);
@@ -422,8 +335,6 @@ function layoutWithGrid(norm, direction, sp, why) {
   return { engine: 'grid', nodes, edges, groups, width, height, warnings: warnings.concat(crossingWarnings(norm, nodes, edges)) };
 }
 
-// ---- Incremental path ---------------------------------------------------------------------
-
 function readPrevious(previous) {
   if (!previous) return null;
   const src = typeof previous === 'string' ? JSON.parse(previous) : previous;
@@ -449,10 +360,6 @@ function groupFrames(norm, nodes) {
   return groups;
 }
 
-// A free spot for a new node: beside its first neighbour on the flow axis
-// (after a source, before a target), then slid along the other axis in grid
-// steps until it overlaps nothing; with no neighbour, below (or right of)
-// everything.
 function placeNew(id, size, norm, nodes, direction, sp) {
   const flowX = direction !== 'DOWN';
   const neighbours = [];
@@ -527,8 +434,6 @@ function layoutIncremental(norm, prev, direction, sp) {
     }
     rerouted.push(e);
   }
-  // New and changed edges are routed around every node, then their labels
-  // are placed clear of nodes and of the labels that stayed.
   const routes = rerouted.map((e) => connectionPath(boxes.get(e.from), boxes.get(e.to), { obstacles: boxes }));
   placeLabels(routes, rerouted, boxes, { fontSize: EDGE_LABEL_FONT, labelObstacles: keptLabels });
   rerouted.forEach((e, i) => {
@@ -550,11 +455,6 @@ function layoutIncremental(norm, prev, direction, sp) {
   return { engine: 'elk+incremental', nodes, edges, groups, width, height, warnings: warnings.concat(crossingWarnings(norm, nodes, edges)) };
 }
 
-// ---- API ------------------------------------------------------------------------------------
-
-// Options: direction 'RIGHT' | 'DOWN'; spacing preset name or object;
-// engine 'auto' | 'grid' (force the fallback); previous (see above); ports
-// (accepted, unused); env (for DDD_NO_ELK).
 export async function layout(graph, {
   direction = 'RIGHT', spacing = 'comfortable', engine = 'auto', env = process.env, previous = null,
 } = {}) {
@@ -568,7 +468,6 @@ export async function layout(graph, {
     try {
       return layoutIncremental(norm, memory, dir, sp);
     } catch (error) {
-      // fall through to a fresh layout; the warning is added below
       previous = `incremental layout failed: ${error && error.message ? error.message : error}`;
     }
   }
@@ -591,8 +490,6 @@ export async function layout(graph, {
   return laid;
 }
 
-// A canonical, byte-stable serialisation of a layout result (Maps in id
-// order, numbers as written). Tests and generators use it to compare runs.
 export function serializeLayout(laid) {
   const map = (m) => Object.fromEntries([...m.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
   return JSON.stringify({ engine: laid.engine, width: laid.width, height: laid.height, nodes: map(laid.nodes), groups: map(laid.groups), edges: map(laid.edges) });

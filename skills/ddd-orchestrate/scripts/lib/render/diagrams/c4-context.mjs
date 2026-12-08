@@ -1,11 +1,3 @@
-// C4 system context: the system as one box with its bounded contexts as
-// chips, the people who use it on the left, the external systems it talks
-// to on the right, one arrow per direction labelled with the messages that
-// cross it. Collaborators come from the define canvases (inbound/outbound
-// entries whose collaborator is not a bounded context); connect flow steps
-// that leave the system (billing -> stripe) add the externals a canvas
-// forgot, because a practitioner expects to see every third party here.
-
 import {
   makeSpec, layoutGraph, placeEdgeLabels, compose, composeParts, titleCase, chip, chipWidth, GRID_UNIT,
 } from './_compose.mjs';
@@ -22,8 +14,6 @@ export function available(workspace) {
   return { ok: true, reason: '', ids: [ID] };
 }
 
-// Person or external system? Understand and discover both name actors;
-// anything else that talks to us is a system.
 function classify(id, workspace) {
   const s = workspace.steps || {};
   const actor = ((s.discover || {}).actors || []).find((a) => a.id === id) || ((s.understand || {}).actors || []).find((a) => a.id === id);
@@ -42,7 +32,6 @@ export function spec(workspace) {
   const contexts = new Map((d.bounded_contexts || []).map((x) => [x.id, x]));
   for (const cv of def.canvases || []) if (cv.context && !contexts.has(cv.context)) contexts.set(cv.context, { id: cv.context, name: titleCase(cv.context) });
   const messages = new Map((c.messages || []).map((m) => [m.id, m]));
-  // flows: Map `${from}->${to}` -> { kinds: Map kind -> count, ids: Set }
   const flows = new Map();
   const add = (from, to, msgId, kind) => {
     const key = `${from}->${to}`;

@@ -1,15 +1,3 @@
-// `ddd contracts check [dir] [--strict] [--json]`: the deep gate for step 9.
-//
-// Port of contracts.py `cmd_check`. Every message that crosses a party boundary in
-// connect.json has a contract entry; every entry has its fields, its ids resolve to
-// connect/decompose/organise, no TODO survives; every schema uses only keywords the
-// validator evaluates (an ignored key looks like a guarantee and is not one); every
-// example validates, every negative example fails, request/response companions are
-// checked like any other pair; contracts.md was rendered from the current entries.
-//
-// Exit 0 = no errors, 1 = errors (or warnings with --strict), 2 = usage/IO. A missing or
-// corrupt contracts.json is a gate failure (1), not an IO error: the gate ran and found
-// the deliverable absent.
 import fs from "node:fs";
 import path from "node:path";
 import { checkSchema, hasConditional, vocabProblems } from "../../lib/jsonschema.mjs";
@@ -28,10 +16,8 @@ const OPTIONS = {
 
 const scanTodo = (text) => (text || "").includes("TODO");
 const joinIds = (xs) => asList(xs).map(pyStr).join(", ");
-// `x in (None, "", [])`
 const blank = (v) => v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
 
-// Load and lint one schema file. Returns the parsed schema, or null if it is unusable.
 function verifySchemaFile(rep, eid, label, spath, sdisp) {
   if (scanTodo(readText(spath))) rep.err(`[${eid}] ${label}schema ${sdisp} still contains TODO`);
   let schema;
@@ -82,8 +68,6 @@ function verifyExampleFile(rep, eid, label, epath, edisp, schema) {
   }
 }
 
-// Negative fixtures. Each case MUST fail its schema, which is the only proof a conditional
-// rule is encoded rather than merely described. Returns the number of cases checked.
 function verifyInvalidFile(rep, eid, label, ipath, idisp, schema) {
   let cases;
   try {
@@ -278,9 +262,6 @@ export function cmdCheck(a, dddDir, print) {
       const anchor = pyStr(g).slice(pyStr(g).indexOf("#") + 1);
       if (glossSlugs.size && !glossSlugs.has(anchor)) rep.warn(`[${eid}] glossary anchor '#${anchor}' not found in glossary.md`);
     }
-    // schema + example, then the request/response companions and the negative fixtures.
-    // Every half of the contract is validated by the same code: a half nobody validates is a
-    // half nobody can rely on, however confidently the description states the rule.
     const sp = resolvePath(get(e, "schema"), dddDir, manifest);
     let schema = null;
     if (!sp || !exists(sp)) rep.err(`[${eid}] schema file '${pyStr(get(e, "schema"))}' not found`);
@@ -312,20 +293,18 @@ export function cmdCheck(a, dddDir, print) {
       }
     }
   }
-  // orphan files
   for (const [sub, suffix] of [["schemas", ".schema.json"], ["examples", ".json"]]) {
     const d = path.join(outDir, sub);
     if (!(exists(d) && fs.statSync(d).isDirectory())) continue;
     for (const fn of sorted(fs.readdirSync(d))) {
       if (!fn.endsWith(suffix)) continue;
       let stem = fn.slice(0, fn.length - suffix.length);
-      for (const tail of [".invalid", ".request", ".response"]) { // <id>.request.invalid.json too
+      for (const tail of [".invalid", ".request", ".response"]) {
         if (stem.endsWith(tail)) stem = stem.slice(0, stem.length - tail.length);
       }
       if (!byId.has(stem)) rep.warn(`${sub}/${fn} has no contract entry — orphan file`);
     }
   }
-  // contracts.md must be rendered from the current entries
   const md = readText(path.join(outDir, "contracts.md"));
   if (md === null) {
     rep.err("10-contracts/contracts.md missing — run ddd contracts render (never hand-write it)");
@@ -339,8 +318,6 @@ export function cmdCheck(a, dddDir, print) {
   return finish(rep, a, entries.length, xp.size, print);
 }
 
-// json.dumps(indent=2) keeps ensure_ascii=True here, so the em dashes and arrows in a
-// finding come out as \u escapes in --json output, exactly as the Python did.
 function finish(rep, a, nEntries, nMsgs, print) {
   const ok = !rep.errors.length && !(a.strict && rep.warnings.length);
   if (a.json) {

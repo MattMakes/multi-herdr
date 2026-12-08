@@ -1,7 +1,3 @@
-// Data stores: deployable -> store (own | shared | none) -> contexts hosted ->
-// aggregates persisted (code.json) -> which contexts write them. A `shared` store is
-// flagged with a one-line "so what"; a store two contexts write gets a softer note.
-// Libraries and frontends that host another deployable's runtime say so.
 import {
   esc, slug, chip, ctxChip, fold, dl, ul, h, table, emptyNote, section, toolbar,
   idLink, usedIn, home, isDict, asList,
@@ -14,7 +10,6 @@ const STORE_WORDS = {
   none: "no store",
 };
 
-// The store view as data: one row per deployable, so the check and the page agree.
 export function storeRows(workspace) {
   const { steps } = workspace;
   const org = steps.organise || {};
@@ -25,8 +20,6 @@ export function storeRows(workspace) {
     const hosted = asList(d.contexts).map((id) => byId.get(String(id)) || { id: String(id), name: String(id), deployables: [], color: null });
     const store = STORE_WORDS[d.data_store] ? d.data_store : d.data_store ? String(d.data_store) : "unknown";
     const aggregates = hosted.flatMap((c) => asList(c.code && c.code.aggregates).filter(isDict).map((a) => ({ ...a, context: c.id })));
-    // Writers: the context that owns the aggregate, plus any code context whose
-    // aggregate list names it (a second writer is a boundary leak worth seeing).
     const writersOf = (agg) => {
       const w = new Set([agg.context]);
       for (const c of ctxs) if (c.id !== agg.context && asList(c.code && c.code.aggregates).some((x) => isDict(x) && x.id === agg.id)) w.add(c.id);

@@ -1,26 +1,3 @@
-// Working sheets for ddd-strategize: one per subdomain, listing every deterministic signal in
-// decompose.json, understand.json and discover.json that feeds a score, a type, an evolution
-// stage or a sourcing call. Signals only: the scores and the classification are the modeller's job.
-//
-// Usage (via the CLI):
-//   ddd strategize worksheet <ddd-dir> [--json]
-//
-// Header: project, mode, depth, scale target (`teams` caps the decisive cores), the core cap
-// max(2, n // 2), value propositions, goals, existing systems (`will: replace` = the alternative
-// the customer has today), `alternatives` when understand carries them, regulatory constraints and
-// every upstream notes_for_downstream addressed to strategize.
-// Per subdomain: hosting context(s) with co-hosted subdomains, `wraps` and the ISH verdict;
-// capabilities with their Wardley evolution and the least-evolved stage; events (pivotal marked)
-// and commands; policies on its events; hotspots near its events/commands; aggregate candidates;
-// the goals, impacts and deliverables that name it (structural links first, then text mentions);
-// existing/external systems it touches; constraints that mention it.
-//
-// Ported statement for statement from worksheet.py. One deliberate difference: the Python built
-// `cap_rows` by iterating a set, so their order followed CPython's string hash (pinned by
-// PYTHONHASHSEED=0 in the goldens). Node cannot reproduce that hash, so capabilities are listed in
-// code-point order, which is what the recorded goldens happen to show.
-//
-// Exit 0 = ok, 2 = missing/invalid input or usage.
 import fs from "node:fs";
 import path from "node:path";
 import { pyDumps, pyStr } from "../../lib/jsonschema.mjs";
@@ -53,7 +30,6 @@ options:
   -h, --help  show this help message and exit
   --json
 `;
-// argparse's usage line(s), for the usage-error path.
 const USAGE = HELP.split("\n\n")[0];
 
 const EVO = ["genesis", "custom", "product", "commodity"];
@@ -63,9 +39,6 @@ const STOP = new Set(["management", "system", "systems", "service", "services", 
 const out = (s) => process.stdout.write(s + "\n");
 const err = (s) => process.stderr.write(s + "\n");
 
-// ---------------------------------------------------------------------------
-// Python value helpers (repeated per script: the chain's scripts are standalone by design).
-// ---------------------------------------------------------------------------
 const isDict = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const has = (o, k) => isDict(o) && Object.prototype.hasOwnProperty.call(o, k);
 const get = (o, k, dflt = null) => (has(o, k) ? (o[k] === undefined ? null : o[k]) : dflt);
@@ -89,7 +62,6 @@ function byId(items) {
   return m;
 }
 
-// {t for x in texts if x for t in re.findall(r"[a-z]{4,}", str(x).lower())} - STOP
 function toks(...texts) {
   const s = new Set();
   for (const x of texts) {
@@ -243,7 +215,6 @@ export function main(argv) {
     for (const x of sysHits) {
       if (seen.has(x.name)) continue;
       seen.add(x.name);
-      // next((e.get("will") for e in existing if e.get("name") == x["name"]), None)
       const match = existing.find((e) => get(e, "name") === x.name);
       x.will = or(x.will, match ? get(match, "will") : null);
       systems.push(x);

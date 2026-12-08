@@ -1,24 +1,4 @@
 #!/usr/bin/env node
-// The one ddd CLI. `ddd <cmd> [sub] [dir] [flags]` mirrors every Python script and flag
-// from design §3.3: same stdout/stderr, same exit codes (0 ok, 1 gate failed, 2
-// usage/IO; lint always 0), same files written.
-//
-// init, mark and stamp live here (via ../lib/manifest.mjs). Every other subcommand is
-// resolved to a module path in COMMANDS and imported on demand, so the CLI surface is
-// complete before the ports land: an absent module prints `ddd: <cmd> is not
-// implemented yet` and exits 2. A command module exports `main(argv, ctx)` (or a
-// default export) that returns the exit code; `argv` is everything after the command
-// words, `ctx` is `{ words, bin }`.
-//
-// The argument parser below covers the argparse subset the Python scripts used:
-// `--flag value`, `--flag=value`, unique prefixes, `choices`, `type=int`,
-// `action="append"`, `nargs="*"`, `store_true`, positionals with choices or a default,
-// and `--` to end options. Usage errors go to stderr with exit 2; their wording is not
-// golden-recorded, so it is plain rather than argparse's.
-//
-// Output is written with process.stdout.write and the exit code is set through
-// process.exitCode, never process.exit(): on macOS a piped stdout is asynchronous and
-// process.exit() can truncate what a caller such as the golden harness reads.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -31,10 +11,6 @@ const STEP_SCRIPTS = path.resolve(HERE, "..", "steps");
 const out = (s) => process.stdout.write(s);
 const err = (s) => process.stderr.write(s);
 
-// ---------------------------------------------------------------------------
-// Subcommand table: design §3.3 plus `export blueprint` (design §4.5). `module` is
-// where the dispatcher looks; null means built in.
-// ---------------------------------------------------------------------------
 const STEP_VERBS = {
   understand: ["lint"],
   discover: ["lint", "render", "glossary"],
@@ -90,13 +66,8 @@ function findCommand(argv) {
   return null;
 }
 
-// ---------------------------------------------------------------------------
-// Argument parser (argparse subset).
-// ---------------------------------------------------------------------------
 class UsageError extends Error {}
 
-// spec: { prog, options: { "--flag": { dest, type: "int"|"string", choices, action: "append"|"store_true", nargs: "*", default } },
-//         positionals: [{ dest, choices, nargs: "?"|"*", default }] }
 function parseArgs(spec, argv) {
   const res = {};
   const names = Object.keys(spec.options);
@@ -142,7 +113,6 @@ function parseArgs(spec, argv) {
     if (o.action === "append") res[o.dest].push(value);
     else res[o.dest] = value;
   }
-  // Positionals.
   let p = 0;
   for (const spec_ of spec.positionals ?? []) {
     if (spec_.nargs === "*") { res[spec_.dest] = positional.slice(p); p = positional.length; continue; }
@@ -171,9 +141,6 @@ function convert(o, name, v) {
   return v;
 }
 
-// ---------------------------------------------------------------------------
-// init / mark / stamp
-// ---------------------------------------------------------------------------
 const INIT_SPEC = {
   options: {
     "--dir": { dest: "dir", default: "ddd" },
@@ -222,11 +189,6 @@ async function runMark(argv) {
   return 0;
 }
 
-// The `ddd mark` seam: after the manifest is written, refresh the review page and
-// the diagrams if review.mjs exists (leaf 1.2.4 supplies it). DDD_NO_RENDER=1 skips
-// the import entirely, which is how the goldens keep mark's output Python-identical.
-// Whatever happens in here is reported on stderr with a `review:` prefix and never
-// changes mark's exit code.
 async function reviewHook(dir) {
   if (process.env.DDD_NO_RENDER === "1") return;
   const file = path.join(LIB, "review.mjs");
@@ -247,8 +209,6 @@ async function reviewHook(dir) {
   }
 }
 
-// The Python twin read argv raw: no flags, zero files is a silent success. `-h`/`--help`
-// is the one addition (a file named --help would need `./--help`).
 function runStamp(argv) {
   if (argv[0] === "-h" || argv[0] === "--help") { out(`usage: ddd stamp ${findCommand(["stamp"]).usage}\n`); return 0; }
   for (const file of argv) {
@@ -264,9 +224,6 @@ function runStamp(argv) {
   return 0;
 }
 
-// ---------------------------------------------------------------------------
-// Dispatch
-// ---------------------------------------------------------------------------
 export async function main(argv) {
   if (argv.length === 0) { err(usageText()); return 2; }
   if (argv[0] === "--help" || argv[0] === "-h") { out(usageText()); return 0; }

@@ -1,13 +1,3 @@
-// `ddd discover render <discover.json> [-o <event-storm.md>] [--split auto|always|never]
-// [--title "Project title"] [--stdout]`: the port of render_event_storm.py.
-//
-// Renders ddd/02-discover/event-storm.md from discover.json: a timeline table per phase,
-// a mermaid flowchart in sticky-note colours, and every other collection, so the Markdown
-// never drifts from the JSON. The output is byte-identical to the Python's (the goldens
-// compare the file), which is why the layout code below follows the Python line by line,
-// including the `render_event_storm.py` mention in the banner (leaf 1.4.1 rewords).
-//
-// Exit 0 on success, 2 on usage/IO problems.
 import fs from "node:fs";
 import path from "node:path";
 import { pyDumps } from "../../lib/jsonschema.mjs";
@@ -40,13 +30,10 @@ never drifts from the JSON. Re-run it after every edit to discover.json.
             ddd folder, i.e. <ddd-dir>/manifest.json).
   --stdout  print instead of writing.`;
 
-// A table cell: pipes escaped, newlines flattened, trimmed.
 function cell(s) {
   return strOrEmpty(s).replace(/\|/g, "\\|").replace(/\n/g, " ").trim();
 }
 
-// A mermaid label: no double quotes or bracket-ish characters, whitespace collapsed,
-// optionally cut to `limit` code points with an ellipsis.
 function label(s, limit = null) {
   let t = strOrEmpty(s).replace(/"/g, "'");
   t = t.replace(/[\[\]{}()`|<>#;]/g, "");
@@ -63,10 +50,8 @@ function code(x) {
   return truthy(x) ? `\`${pyStr(x)}\`` : "";
 }
 
-// Python's `list or [fallback]`: an empty rendered list falls back to a placeholder row.
 const orElse = (rows, fallback) => (rows.length ? rows : fallback);
 
-// "In plain words" (envelope `plain_words`, artifact-contract.md section 3).
 function plainWordsBlock(doc) {
   const pw = get(isDict(doc) ? doc : {}, "plain_words");
   if (!isDict(pw)) return [];
@@ -99,8 +84,6 @@ class Board {
     this.phases = sortedBy(dicts(get(d, "phases")), (p) => [get(p, "order", 0), pyStr(get(p, "id"))]);
     this.phaseOrder = new Map(this.phases.map((p, i) => [get(p, "id"), i]));
     this.phaseName = new Map(this.phases.map((p) => [get(p, "id"), get(p, "name", get(p, "id"))]));
-    // set(pivotal_events) | {flagged events}: a JS Set keeps insertion order, and the
-    // only place order matters sorts the set by event key anyway.
     this.pivotal = new Set([...listOr(get(d, "pivotal_events")), ...[...this.events.values()].filter((e) => truthy(get(e, "pivotal"))).map((e) => e.id)]);
     this.polByWhen = groupBy(this.policies, (p) => get(p, "when"));
     this.rmByCmd = groupBy(this.readModels, (r) => get(r, "informs"));
@@ -109,7 +92,6 @@ class Board {
     for (const c of this.commands.values()) {
       const prod = listOr(get(c, "produces")).filter((e) => this.events.has(e)).map((e) => this.events.get(e));
       if (prod.length) {
-        // min(prod, key=ekey): the first of the smallest.
         let first = prod[0];
         for (const e of prod.slice(1)) if (cmpTuple(this.ekey(e), this.ekey(first)) < 0) first = e;
         this.cmdPhase.set(c.id, get(first, "phase"));
@@ -134,7 +116,6 @@ class Board {
     return sortedBy([...this.events.values()], (e) => this.ekey(e));
   }
 
-  // ---------- mermaid ----------
   diagram(phases, split) {
     const subset = new Set(phases.map((p) => get(p, "id")));
     const lines = ["```mermaid", "flowchart LR",
@@ -233,7 +214,6 @@ class Board {
     return lines;
   }
 
-  // ---------- markdown ----------
   phaseTable(events) {
     const out = ["| # | Event | Triggered by | Actor | Read model | Whenever this, then | Notes |",
       "|---|---|---|---|---|---|---|"];
@@ -325,7 +305,6 @@ class Board {
         "green = read model, pink = external system, magenta = hotspot._", "");
       out.push(...this.diagram(this.phases, false), "");
     }
-    // collections
     out.push("## Actors", "", "| Actor | id | From understand |", "|---|---|---|");
     out.push(...orElse([...this.actors.values()].map((a) => `| ${cell(get(a, "name"))} | ${code(get(a, "id"))} | ${code(get(a, "from_understand")) || "(new)"} |`), ["| (none) | | |"]));
     out.push("", "## External systems", "", "| System | id | Description |", "|---|---|---|");
@@ -394,7 +373,6 @@ function groupBy(items, keyOf) {
   return m;
 }
 
-// `a or b or c` on strings and None.
 function firstTruthy(...xs) {
   for (const x of xs) if (truthy(x)) return x;
   return xs[xs.length - 1];
@@ -424,7 +402,6 @@ export async function main(argv) {
     const { doc: d, error } = readJson(a.discover_json);
     if (error !== undefined) { err(`error: cannot read ${a.discover_json}: ${error}\n`); return 2; }
     if (!isDict(d)) { err("error: discover.json must be an object\n"); return 2; }
-    // The manifest sits next to the ddd folder that holds 02-discover/, two levels up.
     const dddDir = path.dirname(path.dirname(path.resolve(a.discover_json)));
     const text = new Board(d).render(manifestTitle(dddDir, a.title), a.split);
     if (a.stdout) { process.stdout.write(text); return 0; }

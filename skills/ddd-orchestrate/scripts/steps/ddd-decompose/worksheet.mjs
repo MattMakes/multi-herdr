@@ -1,23 +1,3 @@
-// Boundary worksheet for ddd-decompose: every deterministic signal in discover.json (and
-// understand.json / manifest.json when present) that helps cut the timeline into subdomains and
-// bounded contexts. Signals only: no scoring, no verdicts; those are the modeller's job.
-//
-// Usage (via the CLI):
-//   ddd decompose worksheet <ddd-dir> [--json]
-//
-// Prints: upstream notes_for_downstream addressed to decompose, scale band, timeline by phase
-// (pivotal marked), swimlanes by actor, aggregate candidates, policies that cross phases/actors
-// (relationship hints), policy-driven commands (actor null), external/existing systems with the
-// evidence for or against a wrapper context (a `clock` actor is a time trigger, not a system),
-// capabilities, regulatory constraints, glossary seeds + conflict hotspots, and a coverage
-// checklist of every event/command/aggregate id that must be owned by one context.
-//
-// Ported statement for statement from boundary_worksheet.py: the goldens compare stdout byte for
-// byte, so every list is printed as Python's repr (`['a', 'b']`), every `None` as `None`, and
-// `--json` keeps json.dumps' default ensure_ascii=True. Python-era wording stays verbatim until
-// leaf 1.4.1 rewords code and goldens together.
-//
-// Exit 0 = ok, 2 = missing/invalid input or usage.
 import fs from "node:fs";
 import path from "node:path";
 import { pyDumps, pyRepr, pyStr } from "../../lib/jsonschema.mjs";
@@ -47,21 +27,14 @@ options:
   -h, --help  show this help message and exit
   --json
 `;
-// argparse's usage line(s), for the usage-error path.
 const USAGE = HELP.split("\n\n")[0];
 
 const out = (s) => process.stdout.write(s + "\n");
 const err = (s) => process.stderr.write(s + "\n");
 
-// ---------------------------------------------------------------------------
-// Python value helpers. Each script in the chain is standalone by design (no imports
-// across skills), so the handful of dict/truthiness helpers is repeated here.
-// ---------------------------------------------------------------------------
 const isDict = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const has = (o, k) => isDict(o) && Object.prototype.hasOwnProperty.call(o, k);
-// dict.get(k, default): the default only when the key is absent; a present null stays null.
 const get = (o, k, dflt = null) => (has(o, k) ? (o[k] === undefined ? null : o[k]) : dflt);
-// Python truthiness: [] and {} are false, unlike JS.
 const truthy = (v) => !(v === null || v === undefined || v === false || v === 0 || v === "" ||
   (Array.isArray(v) && v.length === 0) || (isDict(v) && Object.keys(v).length === 0));
 const or = (a, b) => (truthy(a) ? a : b);
@@ -76,8 +49,6 @@ function load(file) {
   return JSON.parse(fs.readFileSync(file, "utf8"));
 }
 
-// {x.get("id"): x for x in items if dict and id is not None}: a Map keeps insertion order and
-// non-string keys the way a dict does; a repeated id keeps its first position, last value.
 function byId(items) {
   const m = new Map();
   for (const x of list(items)) {
@@ -86,7 +57,6 @@ function byId(items) {
   return m;
 }
 
-// (floor, aim_lo, aim_hi, label) for a manifest scale_target.
 function scaleBand(scale) {
   const lo = get(scale || {}, "deployables_min");
   const hi = get(scale || {}, "deployables_max");
@@ -95,7 +65,6 @@ function scaleBand(scale) {
   return [or(lo, 1), aim[0], aim[1], `deployables ${pyStr(lo)}–${pyStr(hi)}`];
 }
 
-// argparse subset: one required positional, store_true flags, unique prefixes, `--`, -h.
 function parseArgs(argv) {
   const flags = ["--json"];
   const res = { json: false, dir: null };
@@ -163,7 +132,6 @@ export function main(argv) {
   const scale = or(get(m, "scale_target"), or(get(u, "scale_target"), {}));
   const [floor, aimLo, aimHi, label] = scaleBand(scale);
 
-  // producing command -> event actor fallback (events may omit actor)
   const eventActor = (e) => {
     if (truthy(get(e, "actor"))) return e.actor;
     const c = commands.get(get(e, "triggered_by"));
@@ -180,7 +148,6 @@ export function main(argv) {
     context_band: { floor, aim_min: aimLo, aim_max: aimHi, basis: label },
   };
 
-  // 0. upstream notes addressed to this step (contract section 3): read before drafting
   result.upstream_notes = [];
   for (const [step, art] of [["understand", u], ["discover", d]]) {
     for (const n of list(or(get(art, "notes_for_downstream", []), []))) {
@@ -190,7 +157,6 @@ export function main(argv) {
     }
   }
 
-  // 1. timeline by phase
   const timeline = [];
   const phaseIds = new Set(phases.map((p) => get(p, "id")));
   for (const p of phases) {
@@ -205,14 +171,12 @@ export function main(argv) {
   result.timeline = timeline;
   result.events_without_known_phase = orphanPhase;
 
-  // 2. swimlanes by actor
   const lanes = {};
   const lane = (k) => (lanes[k] ??= { events: [], commands: [] });
   for (const e of sorted([...events.values()], (e) => get(e, "sequence", 0))) lane(or(eventActor(e), "(none)")).events.push(e.id);
   for (const c of commands.values()) lane(or(get(c, "actor"), "(none)")).commands.push(c.id);
   result.swimlanes = lanes;
 
-  // 3. aggregate candidates
   const aggs = list(get(d, "aggregate_candidates", []));
   const coveredC = new Set(aggs.flatMap((ag) => list(get(ag, "handles", []))));
   const coveredE = new Set(aggs.flatMap((ag) => list(get(ag, "emits", []))));
@@ -222,7 +186,6 @@ export function main(argv) {
     commands: [...commands.keys()].filter((c) => !coveredC.has(c)),
   };
 
-  // 4. policies crossing phases / actors
   const pols = [];
   for (const p of list(get(d, "policies", []))) {
     const w = get(p, "when");
@@ -250,13 +213,11 @@ export function main(argv) {
   }
   result.policies = pols;
 
-  // 5. commands with no actor
   result.commands_without_actor = [...commands.values()].filter((c) => !truthy(get(c, "actor"))).map((c) => ({
     id: c.id, produces: get(c, "produces", []),
     hint: "policy-driven (actor null): own it in the context that owns its produced event(s)",
   }));
 
-  // 6. external + existing systems: evidence for/against a wrapper context, never a default "own context"
   const namesOf = (x) => {
     const s = new Set([pyStr(or(get(x, "id"), "")).toLowerCase(), pyStr(or(get(x, "name"), "")).toLowerCase()]);
     s.delete("");
@@ -307,11 +268,9 @@ export function main(argv) {
   };
   result.existing_systems = list(get(u, "existing_systems", [])).map((s) => ({ name: get(s, "name"), role: get(s, "role"), will: get(s, "will"), hint: existingHint(s) }));
 
-  // 7. capabilities + regulatory constraints
   result.capabilities = list(get(u, "capabilities", [])).map((c) => ({ id: get(c, "id"), name: get(c, "name"), evolution: get(c, "evolution"), description: get(c, "description") }));
   result.regulatory_constraints = list(get(u, "constraints", [])).filter((c) => get(c, "kind") === "regulatory");
 
-  // 8. glossary seeds + hotspots
   result.glossary_seeds = list(get(d, "glossary", [])).map((g) => ({ term: get(g, "term"), definition: get(g, "definition"), avoid: get(g, "avoid", []), context: get(g, "context") }));
   result.hotspots = list(get(d, "hotspots", [])).map((h) => ({
     id: get(h, "id"), kind: get(h, "kind"), near: get(h, "near"), near_phase: eventPhase(get(h, "near")), text: get(h, "text"),
@@ -319,7 +278,6 @@ export function main(argv) {
   }));
   result.read_models = list(get(d, "read_models", [])).map((r) => ({ id: get(r, "id"), informs: get(r, "informs"), used_by: get(r, "used_by") }));
 
-  // 9. coverage checklist
   result.coverage_checklist = { events: sorted(events.keys()), commands: sorted(commands.keys()), aggregates: sorted(byId(aggs).keys()) };
 
   if (a.json) {

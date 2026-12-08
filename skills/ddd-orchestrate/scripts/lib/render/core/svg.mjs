@@ -1,19 +1,5 @@
 // derived from archify: renderers/shared/utils.mjs (MIT)
 // derived from archify: renderers/shared/i18n.mjs (MIT)
-//
-// SVG primitives shared by every diagram generator. Nothing here knows about
-// DDD; it knows about boxes, arrows, text that must fit, and a theme that
-// works in light and dark mode.
-//
-// DOM contract (the explorers, the page and runtime.js bind to these names,
-// so they are fixed here and nowhere else):
-//   svg[data-diagram="<diagram id>"]   one per diagram, always with viewBox
-//   g[data-node-id][data-label][data-kind]   a node; id is the workspace id
-//   path[data-edge][data-from][data-to][data-kind][data-label]   an edge
-//   [data-search-text]                 extra text the finder may match on
-// Marker and node DOM ids are prefixed with the diagram id because a review
-// page embeds many SVGs and duplicate ids make arrowheads resolve into the
-// wrong (possibly collapsed) diagram.
 
 import { textWidth } from './textfit.mjs';
 import { paletteCss, edgeStyle, contextColor, STICKY_KINDS } from './palette.mjs';
@@ -31,10 +17,6 @@ export function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, (character) => ESCAPE_MAP[character]);
 }
 
-// ---- Attribute helpers -------------------------------------------------------
-
-// Numbers are rounded to a tenth so the SVG stays diff-friendly; undefined and
-// null attributes are dropped so callers can pass optional values freely.
 export function attrs(map) {
   const out = [];
   for (const [key, value] of Object.entries(map)) {
@@ -45,8 +27,6 @@ export function attrs(map) {
   return out.length ? ` ${out.join(' ')}` : '';
 }
 
-// Ids in the workspace are kebab-case already; anything else is normalised so
-// a generated DOM id is always a valid CSS selector target.
 export function domId(...parts) {
   return parts
     .filter((part) => part !== undefined && part !== null && part !== '')
@@ -54,15 +34,10 @@ export function domId(...parts) {
     .join('-');
 }
 
-// ---- Primitives --------------------------------------------------------------
-
 export function rect({ x, y, width, height, rx = 6, cls, ...rest }) {
   return `<rect${attrs({ x, y, width, height, rx, class: cls, ...rest })}/>`;
 }
 
-// Text is a single line. When `width` is given the font shrinks toward
-// `minSize` and, if still too wide, the string is truncated with an ellipsis,
-// so a long label never spills into its neighbour.
 export function text(x, y, value, {
   cls = 't-primary', size = 12, minSize = 8, width, anchor = 'middle', weight, title, ...rest
 } = {}) {
@@ -90,17 +65,8 @@ export function group(inner, attributes = {}) {
   return `<g${attrs(attributes)}>${Array.isArray(inner) ? inner.join('') : inner}</g>`;
 }
 
-// ---- Edges --------------------------------------------------------------------
-
-// The four edge kinds every DDD diagram needs. Each has its own line style AND
-// its own arrowhead so they stay distinguishable in monochrome print and for
-// colour-blind readers: sync = solid + filled head, async = dashed + open head,
-// query = dotted + small filled head, dependency = thin solid + hollow diamond.
 export const EDGE_KINDS = ['sync', 'async', 'query', 'dependency'];
 
-// The drawn style for a message kind: `event`/`command`/`query`/`dependency`
-// (the palette's vocabulary) or the older `sync`/`async` names, which map
-// onto the same four markers via palette.edgeStyle().
 export function edgeBase(kind) {
   return EDGE_KINDS.includes(kind) ? kind : edgeStyle(kind).base;
 }
@@ -119,8 +85,6 @@ export function markerDefs(diagramId) {
     + `</defs>`;
 }
 
-// An edge is a path plus an optional label placed at `labelAt`. The label gets
-// a mask rect behind it so it stays readable where it crosses other lines.
 export function edge(diagramId, { d, kind = 'sync', from, to, label, labelAt, fromLabel, toLabel, id }) {
   const k = edgeBase(kind);
   const semantic = edgeStyle(kind).kind;
@@ -145,14 +109,6 @@ export function edge(diagramId, { d, kind = 'sync', from, to, label, labelAt, fr
   return parts.join('');
 }
 
-// ---- Nodes --------------------------------------------------------------------
-
-// A boxed node: label on top, an optional sublabel underneath and an optional
-// small tag (a role or pattern name) in the corner. `box` supplies geometry and
-// identity; `kind` selects the semantic colour class (n-core, n-external ...).
-// `context` (an id) colours the node with that context's palette slot and
-// adds a colour band on the left edge; `sticky` draws the box as the
-// EventStorming sticky for `kind` (square corners, paper colour, no band).
 export function boxed(label, sublabel, tag, box, {
   kind = 'default', diagramId, href, searchText, extraClass, context, sticky = false,
 } = {}) {
@@ -197,12 +153,6 @@ export function boxed(label, sublabel, tag, box, {
   return href ? `<a href="${esc(href)}">${body}</a>` : body;
 }
 
-// A boundary frame that wraps a set of nodes: dashed rounded rect with the
-// label in the top-left corner on a mask so it reads over the frame line.
-// `part` lets a generator layer the frame under the edges and the title over
-// them: 'frame' | 'title' | 'both' (default).
-// `context` colours the frame and title with that context's slot; `sublabel`
-// is a quiet second line under the title (a team name, a deployable kind).
 export function boundary({ x, y, width, height, label, sublabel, kind = 'boundary', id }, { diagramId, part = 'both', context } = {}) {
   const parts = [];
   const slot = context !== undefined && context !== null && context !== '' ? contextColor(context).slot : null;
@@ -219,13 +169,6 @@ export function boundary({ x, y, width, height, label, sublabel, kind = 'boundar
   return group(parts, { id: id && part !== 'title' ? domId(diagramId, 'boundary', id) : undefined, class: `boundary-group boundary-${part}${slot ? ` ctx-${slot}` : ''}` });
 }
 
-// ---- Theme ----------------------------------------------------------------------
-
-// Every colour is a CSS variable on the diagram root; the element classes only
-// name a role. Dark mode flips the variables via prefers-color-scheme and via a
-// `[data-theme=dark]` ancestor so a page toggle works without a reload. Rules
-// are scoped to svg[data-diagram] because an inline <style> is document-wide.
-// The accent hues are shared by both themes; only the fills and neutrals flip.
 const ACCENTS = '--core:#d97706;--supporting:#2563eb;--generic:#6b7280;--external:#7c3aed;--team:#0f766e;--deployable:#334155;'
   + '--aggregate:#b45309;--command:#1d4ed8;--event:#c2410c;--port:#0e7490;--store:#4d7c0f;--focus:#f59e0b;--match:#22c55e;';
 const LIGHT = '--bg:#ffffff;--fg:#1f2430;--muted:#5b6472;--line:#4b5563;--grid:#eef0f3;--mask:#ffffff;'
@@ -295,11 +238,6 @@ svg[data-diagram] .t-caption-sub{fill:var(--muted)}
 ` + paletteCss();
 }
 
-// ---- Document ---------------------------------------------------------------------
-
-// The root element. `standalone` adds the XML header and inlines the theme so
-// the file opens on its own (and so Chrome can screenshot it); the review page
-// embeds themeCss() once instead and passes standalone:false.
 export function svgDocument({ id, width, height, title, body, standalone = true, kind }) {
   const w = Math.ceil(width);
   const h = Math.ceil(height);

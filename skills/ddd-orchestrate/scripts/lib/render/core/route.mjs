@@ -1,10 +1,5 @@
 // derived from archify: renderers/shared/geometry.mjs (MIT)
 // derived from archify: renderers/architecture/render-architecture.mjs (MIT)
-//
-// Orthogonal edge routing between measured boxes ({x, y, width, height, cx,
-// cy}). Every function is pure. The router tries a bounded list of candidate
-// channels and takes the first that clears every unrelated box; it never
-// searches a grid, so a 15-context map with 40 edges still routes instantly.
 
 import { textWidth } from './textfit.mjs';
 
@@ -25,8 +20,6 @@ export function rectsOverlap(a, b, gap = 0) {
   );
 }
 
-// Touching the border counts as intersecting (pointInBox is inclusive), so
-// callers wanting clearance pass a gap.
 export function segmentIntersectsRect(segment, rect, gap = 0) {
   const box = {
     x1: rect.x - gap,
@@ -75,8 +68,6 @@ function onSegment(a, b, c) {
   );
 }
 
-// ---- Ports ------------------------------------------------------------------------
-
 export function anchor(rect, side) {
   switch (side) {
     case 'left': return [rect.x, rect.cy];
@@ -87,9 +78,6 @@ export function anchor(rect, side) {
   }
 }
 
-// Default sides prefer the vertical axis when the boxes are in different
-// rows, because autoGrid lays flow out top to bottom; archify prefers the
-// horizontal axis first, which suits its hand-placed grids better.
 export function defaultFromSide(from, to) {
   if (Math.abs(to.cy - from.cy) > Math.abs(to.cx - from.cx)) return to.cy > from.cy ? 'bottom' : 'top';
   if (to.cx < from.cx) return 'left';
@@ -108,12 +96,6 @@ export function chosenSide(side, fallback) {
   return side && side !== 'auto' ? side : fallback;
 }
 
-// Parallel edges that share a box side would leave from the same point and
-// overlap for their whole first segment. Spread them along the side, ordered
-// by the counterpart's position so the lines do not cross each other, and
-// remember each edge's offset so the router can shift its channel by the same
-// amount (otherwise two spread edges between the same pair still merge on the
-// middle segment). Returns Map edge -> { from?, to?, fromOffset?, toOffset? }.
 export function spreadPorts(edges, boxes, { gutter = 12, maxSpacing = 16, sideFor } = {}) {
   const groups = new Map();
   const spread = new Map();
@@ -159,8 +141,6 @@ export function spreadPorts(edges, boxes, { gutter = 12, maxSpacing = 16, sideFo
   return spread;
 }
 
-// ---- Paths -------------------------------------------------------------------------
-
 function r(n) {
   return Math.round(n * 10) / 10;
 }
@@ -190,8 +170,6 @@ export function roundedPath(points, radius = 8) {
   return commands.join(' ');
 }
 
-// Drop repeated and collinear intermediate points so the path has one
-// segment per turn; label placement and crossing checks rely on that.
 export function normalizePoints(points) {
   const out = [];
   for (const p of points) {
@@ -207,10 +185,6 @@ export function normalizePoints(points) {
   return out;
 }
 
-// Segment midpoints as label candidates, best first: a horizontal segment
-// long enough to sit a label on beats a vertical one (a label beside a
-// vertical run covers whatever is in the neighbouring column), then longer
-// beats shorter.
 export function labelCandidates(points, { minHorizontal = 40 } = {}) {
   const segs = [];
   for (let i = 0; i < points.length - 1; i += 1) {
@@ -225,29 +199,20 @@ export function labelCandidates(points, { minHorizontal = 40 } = {}) {
   return [...long, ...rest];
 }
 
-// Label anchor: the best candidate above.
 export function labelPoint(points) {
   return labelCandidates(points)[0].at;
 }
 
-// Places edge labels so they cover neither a box nor an earlier label. Each
-// label tries its route's candidates, each with a few vertical nudges, and
-// falls back to the first candidate when nothing is free. `routed[i]` gains
-// `labelAt` and `labelRect`; edges without a label are left alone.
 export function placeLabels(routed, edges, boxes, { fontSize = 10, labelObstacles = [] } = {}) {
   const obstacles = [...(boxes instanceof Map ? [...boxes.values()] : boxes), ...labelObstacles]
     .filter((b) => b && Number.isFinite(b.x));
   const placed = [];
-  // Nudges are tried nearest first, vertical before horizontal, so a label
-  // stays as close to its segment midpoint as the neighbours allow.
   const nudges = [];
   for (const dy of [0, 14, -14, 28, -28, 42, -42]) for (const dx of [0, 24, -24, 48, -48]) nudges.push([dx, dy]);
   nudges.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]));
   routed.forEach((route, i) => {
     const label = edges[i]?.label;
     if (!route || !label) return;
-    // Same measure as svg.edge() uses for the label mask, so the reserved
-    // rect and the drawn mask agree (including for wide CJK glyphs).
     const w = textWidth(label, fontSize) + 8;
     const h = fontSize + 5;
     const rectAt = ([x, y]) => ({ x: x - w / 2, y: y - fontSize, width: w, height: h });
@@ -268,11 +233,6 @@ export function placeLabels(routed, edges, boxes, { fontSize = 10, labelObstacle
   return routed;
 }
 
-// ---- Routing -------------------------------------------------------------------------
-
-// Every box in `boxes` other than `exclude` is opaque. Returns the first box
-// any segment crosses, or null. `gap` gives a little clearance so a line does
-// not graze a border.
 export function crossesUnrelatedNode(points, boxes, exclude = [], { gap = 2 } = {}) {
   const skip = new Set(Array.isArray(exclude) ? exclude : [exclude]);
   const list = boxes instanceof Map ? [...boxes.values()] : boxes;
@@ -295,8 +255,6 @@ function crossingCount(points, obstacles, gap) {
   return n;
 }
 
-// A segment leaving a port must head away from the box (a route that exits
-// the top and immediately turns back down reads as if it came from below).
 function honoursSide(points, side, atStart) {
   const [a, b] = atStart ? [points[0], points[1]] : [points[points.length - 1], points[points.length - 2]];
   if (!b) return true;
@@ -309,10 +267,6 @@ function honoursSide(points, side, atStart) {
   }
 }
 
-// Free coordinates between obstacle extents on one axis: the midpoints of
-// the gaps between consecutive (merged) extents, plus one just outside either
-// end. Sorted by distance from the midpoint of the edge so the most direct
-// corridor is tried first.
 function corridors(obstacles, axis, lo, hi, gap) {
   const extents = obstacles.map((b) => (axis === 'x'
     ? [b.x - gap, b.x + b.width + gap]
@@ -332,8 +286,6 @@ function corridors(obstacles, axis, lo, hi, gap) {
   return [...new Set(out.map((v) => Math.round(v)))].sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
 }
 
-// Collinear segments on the same axis that share some length: two edges
-// drawn on top of each other, which a reader cannot tell apart.
 function segmentsOverlap(p, q) {
   const [a1, a2] = p;
   const [b1, b2] = q;
@@ -356,14 +308,6 @@ function overlapCount(points, avoid) {
   return n;
 }
 
-// Route one edge. Options:
-//   fromSide/toSide  'top' | 'bottom' | 'left' | 'right' | 'auto'
-//   route            'auto' | 'orthogonal-h' (horizontal first) | 'orthogonal-v'
-//   obstacles        boxes the path should avoid (from/to are ignored)
-//   start/end        pre-spread port points from spreadPorts()
-//   offset           channel shift (a spreadPorts offset) so parallel edges keep apart
-//   avoid            segments of already routed edges; running along one is penalised
-// Returns { points, d, labelAt, fromSide, toSide, crossings }.
 export function connectionPath(fromBox, toBox, {
   fromSide: fs = 'auto', toSide: ts = 'auto', route = 'auto', obstacles = [], start, end,
   offset = 0, gap = 4, radius = 8, avoid = [],
@@ -385,26 +329,17 @@ export function connectionPath(fromBox, toBox, {
   else if (route === 'orthogonal-v') candidates = [vFirst(midY)];
   else {
     candidates = [];
-    // Straight when the ports line up, the common case for neighbouring rows.
     if (Math.abs(s[0] - e[0]) < 1 || Math.abs(s[1] - e[1]) < 1) candidates.push([s, e]);
     const vertical = fromSide === 'top' || fromSide === 'bottom';
-    // Two-bend routes: the natural one for the port axis first, then a channel
-    // in every free corridor between the obstacles.
     const primary = vertical ? vFirst : hFirst;
     const secondary = vertical ? hFirst : vFirst;
     const ys = corridors(others, 'y', Math.min(s[1], e[1]), Math.max(s[1], e[1]), gap);
     const xs = corridors(others, 'x', Math.min(s[0], e[0]), Math.max(s[0], e[0]), gap);
-    // Each corridor is also tried a little to either side, so a second edge
-    // sharing the corridor with an earlier one can step aside instead of
-    // running on top of it.
     const shifted = (list) => list.flatMap((v) => [v, v + 10, v - 10]);
     candidates.push(primary(vertical ? midY : midX));
     for (const v of shifted(vertical ? ys : xs)) candidates.push(primary(v + offset));
     candidates.push(secondary(vertical ? midX : midY));
     for (const v of shifted(vertical ? xs : ys)) candidates.push(secondary(v + offset));
-    // Three-bend routes: exit on the port axis into a corridor, run along the
-    // other axis in a second corridor, then come in on the target's axis.
-    // This is what lets an edge that skips a layer go around, not through.
     const stub = 16;
     const inX = e[0] + (toSide === 'left' ? -stub : toSide === 'right' ? stub : 0);
     const inY = e[1] + (toSide === 'top' ? -stub : toSide === 'bottom' ? stub : 0);
@@ -439,11 +374,6 @@ export function connectionPath(fromBox, toBox, {
   };
 }
 
-// Convenience for generators: spread ports, route every edge with all the
-// other boxes as obstacles, then place the labels. `labelObstacles` are extra
-// rects labels must keep clear of (boundary title rects, typically). Returns
-// an array parallel to `edges` of connectionPath results (null where an
-// endpoint is unknown).
 export function routeEdges(edges, boxes, { gap = 4, radius = 8, labelFontSize = 10, labelObstacles = [] } = {}) {
   const ports = spreadPorts(edges, boxes);
   const avoid = [];

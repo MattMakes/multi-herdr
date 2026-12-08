@@ -1,21 +1,3 @@
-// Decision comparison: `ddd decision render <dir> <Did>` draws one
-// decision's options side by side, a card per option (summary, pros, cons,
-// risks) in one row and each option's diagram beneath its card on one
-// shared grid, the chosen option highlighted, the rationale and the
-// would-flip-if list under the row. Written to
-// ddd/diagrams/decisions/<Did>.svg and, Chrome permitting, .png.
-//
-// An option's `diagram` may point at one of three JSON shapes: our own
-// spec (format 'ddd-diagram-spec', what every generator's spec() returns),
-// a blueprint architecture spec (components/connections/boundaries) or an
-// blueprint sequence spec (participants/messages). The two blueprint shapes are
-// converted to our graph shape here; the picture is then ours, so the
-// option diagrams share one visual language with the rest of the page.
-//
-// Every option is composed under its own diagram id (decision-<Did>-<opt>)
-// so node DOM ids and arrow markers do not collide when two options show
-// the same workspace ids; the document itself is decision-<Did>.
-
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -37,10 +19,6 @@ const CARD_PAD = 14;
 const COL_GAP = 32;
 const USAGE = 'usage: ddd decision render <dir> <Did|step:Did> [--out FILE] [--no-png]';
 
-// ---- Finding the decision ---------------------------------------------------------------------
-
-// A decision id is unique within a step, not across the run (two steps may each have a D1), so
-// `<step>:<Did>` names one exactly; a bare id resolves to the first step that holds it.
 export function findDecision(workspace, Did) {
   const colon = String(Did).indexOf(':');
   const only = colon > 0 ? Did.slice(0, colon) : null;
@@ -55,8 +33,6 @@ export function findDecision(workspace, Did) {
   return null;
 }
 
-// ---- Option diagram formats --------------------------------------------------------------------
-
 const BLUEPRINT_NODE_KIND = {
   external: 'external', database: 'store', storage: 'store', cache: 'store', messagebus: 'port', queue: 'port',
   user: 'actor', person: 'actor', actor: 'actor',
@@ -70,8 +46,6 @@ function blueprintEdgeKind(c) {
   return 'command';
 }
 
-// The blueprint architecture shape: components with a type, connections
-// with a label, optional boundaries (or groups) naming their members.
 function fromBlueprintArchitecture(json, { id, title }) {
   const nodes = (json.components || []).filter((c) => c && c.id).map((c) => ({
     id: String(c.id),
@@ -97,7 +71,6 @@ function fromBlueprintArchitecture(json, { id, title }) {
   return makeSpec({ id, kind: 'architecture', title: title || json.meta?.title || id, graph: { nodes, edges, groups }, layoutOptions: { direction: 'RIGHT', spacing: 'comfortable' }, notes: [] });
 }
 
-// The blueprint sequence shape: participants and messages in order.
 function fromBlueprintSequence(json, { id, title }) {
   const parts = (json.participants || []).filter((p) => p && p.id);
   const nodes = parts.map((p) => ({
@@ -122,7 +95,6 @@ function fromBlueprintSequence(json, { id, title }) {
   return makeSpec({ id, kind: 'sequence', title: title || json.meta?.title || id, graph: { nodes, edges, groups: [] }, notes: [] });
 }
 
-// Any of the three shapes -> our spec, re-identified as `id`.
 export function toSpec(json, { id, title } = {}) {
   if (!json || typeof json !== 'object') throw new Error('option diagram is not a JSON object');
   if (json.format === 'ddd-diagram-spec' || (json.graph && json.graph.nodes)) {
@@ -134,10 +106,6 @@ export function toSpec(json, { id, title } = {}) {
   throw new Error(`unrecognised option diagram format (expected ddd-diagram-spec, blueprint architecture or blueprint sequence)`);
 }
 
-// Reads and converts one option's diagram file; null when the option has
-// none. A missing or unreadable file is reported, not thrown: the decision
-// still renders with a card that says so.
-// Which step holds this decision object (by identity, then by id): ids repeat across steps.
 export function stepOf(workspace, decision) {
   for (const step of STEPS) {
     const list = workspace.steps?.[step]?.decisions;
@@ -153,7 +121,6 @@ export function loadOptionSpec(workspace, decision, option, step = stepOf(worksp
   if (!fs.existsSync(file)) return { spec: null, note: `diagram file missing: ${option.diagram}` };
   try {
     const json = JSON.parse(fs.readFileSync(file, 'utf8'));
-    // Step-qualified: a decision id is unique per step only, and two composites may share a page.
     const id = `decision-${step}-${decision.id}-${option.id}`;
     return { spec: toSpec(json, { id, title: `Option ${option.id}` }), note: '', file };
   } catch (error) {
@@ -161,11 +128,6 @@ export function loadOptionSpec(workspace, decision, option, step = stepOf(worksp
   }
 }
 
-// ---- Rendering one option ----------------------------------------------------------------------
-
-// The generator whose drawing rules fit a spec: by the id it came from
-// when it is one of ours, else by kind. Architecture specs from anywhere
-// go through the plain context-map build (layout, labels, legend).
 function builderFor(spec) {
   const origin = String(spec.origin || spec.id || '');
   if (origin === 'core-domain-chart' || spec.kind === 'scatter') return coreDomainChart;
@@ -184,8 +146,6 @@ async function buildParts(spec, { notes = false } = {}) {
   return { ...parts, laid: b.laid, warnings: b.warnings || [] };
 }
 
-// One option's diagram as an <svg> of its own (the explorers embed these
-// with standalone:false). Resolves { svg, spec, note, warnings }.
 export async function optionSvg(workspace, decision, option, { standalone = false } = {}) {
   const { spec, note } = loadOptionSpec(workspace, decision, option);
   if (!spec) return { svg: '', spec: null, note, warnings: [] };
@@ -193,8 +153,6 @@ export async function optionSvg(workspace, decision, option, { standalone = fals
   const svg = svgDocument({ id: spec.id, width: parts.width, height: parts.height, title: spec.title, body: parts.body, standalone, kind: spec.kind });
   return { svg, spec, note: '', warnings: parts.warnings };
 }
-
-// ---- The comparison document --------------------------------------------------------------------
 
 function optionCard(decision, option, x, y, w, note) {
   const chosen = decision.chosen === option.id;
@@ -221,7 +179,6 @@ function optionCard(decision, option, x, y, w, note) {
   return { svg: group(parts, { class: `option${chosen ? ' is-chosen' : ''}`, 'data-option': option.id, 'data-chosen': chosen ? 'true' : undefined }), height: h };
 }
 
-// Builds the whole decision picture. Resolves { svg, spec, warnings }.
 export async function decisionSvg(workspace, step, decision, { standalone = true } = {}) {
   const options = [...(decision.options || [])];
   const warnings = [];
@@ -247,14 +204,11 @@ export async function decisionSvg(workspace, step, decision, { standalone = true
   const width = Math.max(480, x - COL_GAP + MARGIN);
   const id = `decision-${step}-${decision.id}`;
   const body = [];
-  // Caption.
   const title = `Decision ${decision.id} · ${decision.question || titleCase(decision.kind || 'decision')}`;
   body.push(group([
     text(MARGIN, 26, title, { cls: 't-caption', size: 18, anchor: 'start', weight: 600, width: width - MARGIN * 2 }),
     text(MARGIN, 41, `${id} · generated from ${step}.json${decision.confidence ? ` · confidence ${decision.confidence}` : ''}${decision.chosen ? '' : ' · open'}`, { cls: 't-caption-sub t-mono', size: 9.5, anchor: 'start' }),
   ], { class: 'caption', 'data-caption': id }));
-  // The shared grid: one dot lattice under everything so the options read
-  // as sitting on the same sheet.
   const cardsTop = CAPTION_H + 16;
   const cards = built.map((b, i) => optionCard(decision, b.opt, xs[i], cardsTop, colW[i], b.note));
   const cardH = snap(Math.max(0, ...cards.map((c) => c.height)));
@@ -286,17 +240,12 @@ export async function decisionSvg(workspace, step, decision, { standalone = true
   return { svg, spec, warnings };
 }
 
-// Renders and writes diagrams/decisions/<Did>.svg (+ .png when Chrome is
-// found). Resolves { svg, png, warnings, decision, step }; throws when the
-// decision does not exist.
 export async function renderDecision(workspace, Did, { outDir, png = true } = {}) {
   const found = findDecision(workspace, Did);
   if (!found) throw new Error(`decision ${Did} not found in any step's decisions[]`);
   const dir = outDir || path.join(workspace.dddDir, 'diagrams', 'decisions');
   fs.mkdirSync(dir, { recursive: true });
   const { svg, warnings } = await decisionSvg(workspace, found.step, found.decision);
-  // A qualified id writes <step>-<Did>.svg, the same name review.mjs uses for the later of two
-  // same-id decisions, so the page and the CLI agree on the file.
   const stem = found.qualified ? `${found.step}-${found.decision.id}` : found.decision.id;
   const svgPath = path.join(dir, `${stem}.svg`);
   fs.writeFileSync(svgPath, svg);
@@ -314,8 +263,6 @@ export async function renderDecision(workspace, Did, { outDir, png = true } = {}
   }
   return { svg: svgPath, png: pngPath, warnings, decision: found.decision, step: found.step };
 }
-
-// ---- CLI ---------------------------------------------------------------------------------------------
 
 export async function main(argv, ctx = {}) {
   void ctx;

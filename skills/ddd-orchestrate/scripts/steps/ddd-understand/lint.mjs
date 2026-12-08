@@ -1,25 +1,9 @@
-// `ddd understand lint [<ddd-dir>] [--json]`: the port of lint_understand.py.
-//
-// Lints ddd/01-understand/understand.{json,md} against the ddd-understand output rules:
-// id conventions, uniqueness, envelope details, additive keys (system.lifecycle,
-// actors[].role), method heuristics, depth sizing, manifest scale_target sync,
-// notes_for_downstream[] shape, alternatives[] and value_proposition_links[], and the
-// Markdown <-> JSON consistency checks. Every message is printed word for word as the
-// Python printed it (Python-era hints included; leaf 1.4.1 rewords code and goldens
-// together), so the goldens compare byte for byte.
-//
-// Exit codes follow the Python: 0 = no errors (warnings allowed), 1 = errors,
-// 2 = usage/IO problem. The fixtures only pin exit 0; the 1-on-errors branch is kept
-// because parity with the twin is the contract of phase 1.3.
 import fs from "node:fs";
 import path from "node:path";
 import { pyDumps, pyRepr, pyStr } from "../../lib/jsonschema.mjs";
 
 const USAGE = "usage: ddd understand lint [<ddd-dir>] [--json]";
 
-// Patterns are kept as the Python strings so the `does not match <pattern>` message
-// prints them verbatim; they are compiled separately with Python's `$` semantics
-// (end of string or just before a final newline).
 const ID_RULES = [
   ["goals", "^G[1-9]\\d*$"],
   ["impacts", "^I[1-9]\\d*$"],
@@ -38,10 +22,7 @@ const ALT_TABLE_HEADING = /^#{2,4}\s+(?:\d+[a-z]?[.)]?\s*)?alternatives today\b/
 const VP_TABLE_HEADING = /^#{2,4}\s+(?:\d+[a-z]?[.)]?\s*)?value propositions?\b.*beats/im;
 const DOWNSTREAM_STEPS = ["discover", "decompose", "strategize", "connect", "organise", "balance", "define", "code"];
 const NOTE_KINDS = ["language", "boundary", "process", "risk", "decision", "other"];
-// A Markdown heading that carries notes for later steps: the template's "10a. Notes for
-// downstream steps" or an ad-hoc "Notes for ddd-decompose" / "Notes".
 const NOTES_HEADING = /^(#{2,4})\s+(?:\d+[a-z]?[.)]?\s*)?((?:notes?\b|.*\bnotes?\s+for\b|.*\bdownstream\b)[^\n]*?)\s*$/gim;
-// A lone "none" / "n/a" / "—" bullet or table row under that heading is the template's placeholder.
 const PLACEHOLDER = /^(?:none|n\/?a|nil|—|–|-|\(none\)|no notes?)\.?$/i;
 const DEPTH_CAPS = { light: [3, 8], standard: [4, 15], deep: [6, 30] };
 const H2_REQUIRED = [
@@ -56,32 +37,20 @@ const LIFECYCLES = ["greenfield", "brownfield", "rewrite"];
 const ROLES = ["primary", "secondary", "off-stage"];
 const DEPRECATED_KEYS = ["id", "collection", "reason", "since"];
 
-// ---------------------------------------------------------------------------
-// Python semantics the checks lean on.
-// ---------------------------------------------------------------------------
 const isDict = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const has = (o, k) => isDict(o) && Object.prototype.hasOwnProperty.call(o, k);
-// dict.get(k[, default]): the default only when the key is absent.
 const get = (o, k, dflt = null) => (has(o, k) ? o[k] : dflt);
-// Python truthiness for JSON values.
 const truthy = (v) => !(v === null || v === undefined || v === false || v === 0 || v === "" ||
   (Array.isArray(v) && v.length === 0) || (isDict(v) && Object.keys(v).length === 0));
 const isStr = (v) => typeof v === "string";
 // isinstance(v, int): bool is an int in Python; JSON.parse cannot tell 1.0 from 1.
 const isInt = (v) => typeof v === "boolean" || (typeof v === "number" && Number.isInteger(v));
-// repr() of a list, as an f-string `{list(X)}` or `{bad}` prints it.
 const listRepr = (xs) => pyRepr(xs);
-// str.strip() on a JSON string.
 const strip = (s) => s.trim();
-// Python's `x in dict` / `x in set` where JS would stringify: compare on the raw values.
 const includes = (set, v) => set.has(v);
-// `"x" in str` — a value tested against a text.
 const inText = (needle, hay) => hay.includes(needle);
-// re.match(pattern, s) with Python's `$` (also just before a trailing "\n").
 const pyMatch = (pattern, s) => new RegExp(pattern.replace(/\$$/, "\\n?$")).test(s);
-// `sep.join(map(str, xs))`.
 const join = (xs, sep) => xs.map(pyStr).join(sep);
-// str.splitlines(): every line boundary Python recognises, no trailing empty line.
 function splitlines(text) {
   const parts = text.split(/\r\n|[\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]/);
   if (parts.length && parts[parts.length - 1] === "") parts.pop();
@@ -101,9 +70,6 @@ class Report {
 function idsOf(items) {
   return (Array.isArray(items) ? items : []).filter(isDict).map((x) => get(x, "id"));
 }
-// Python's `u.get(coll) or []`: anything falsy becomes an empty list; a truthy non-list
-// would make the Python iterate a dict's keys or a string's characters, which no
-// fixture does, so it is treated as a list of its values.
 function listOr(v) {
   if (!truthy(v)) return [];
   return Array.isArray(v) ? v : (isDict(v) ? Object.keys(v) : Array.from(String(v)));
@@ -184,7 +150,6 @@ function checkSystem(rep, u) {
   }
 }
 
-// notes_for_downstream[] — the only channel to later steps besides the step's own keys (contract §3).
 function checkNotes(rep, u) {
   if (!has(u, "notes_for_downstream")) {
     rep.note("no notes_for_downstream — fine only if nothing a later step depends on lacks a field of its own (Method → Pass on)");
@@ -196,7 +161,7 @@ function checkNotes(rep, u) {
     return;
   }
   notes.forEach((n, i) => {
-    if (!isDict(n)) return; // check_ids already reported it
+    if (!isDict(n)) return;
     const nid = truthy(get(n, "id")) ? get(n, "id") : `[${i}]`;
     if (!(isStr(get(n, "text")) && strip(n.text))) rep.err(`note ${pyStr(nid)}: empty text — say what the later step must know`);
     let fr = get(n, "for");
@@ -219,7 +184,6 @@ function checkNotes(rep, u) {
   }
 }
 
-// alternatives[] — what each actor uses instead of us today; strategize scores differentiation against it.
 function checkAlternatives(rep, u) {
   const actors = new Set(idsOf(get(u, "actors")));
   const caps = new Set(idsOf(get(u, "capabilities")));
@@ -241,7 +205,7 @@ function checkAlternatives(rep, u) {
     return;
   }
   alts.forEach((a, i) => {
-    if (!isDict(a)) return; // check_ids already reported it
+    if (!isDict(a)) return;
     const aid = truthy(get(a, "id")) ? pyStr(get(a, "id")) : `[${i}]`;
     if (!(isStr(get(a, "name")) && strip(a.name))) rep.err(`alternative ${aid}: no name — what do people call it?`);
     const kind = get(a, "kind");
@@ -265,13 +229,10 @@ function checkAlternatives(rep, u) {
   });
 }
 
-// Value-proposition strings compare after trimming whitespace, case and a trailing "(assumed)".
-// (casefold() is approximated by toLowerCase(); they differ only for letters such as ß.)
 function vpKey(s) {
   return strip(pyStr(s).replace(ASSUMED_SUFFIX, "")).toLowerCase();
 }
 
-// business_model.value_proposition_links[] — the capability each proposition rests on and the alternative it beats.
 function checkVpLinks(rep, u) {
   const bm = dictOr(get(u, "business_model"));
   const vps = listOr(get(bm, "value_propositions")).filter(isStr);
@@ -290,7 +251,7 @@ function checkVpLinks(rep, u) {
     return;
   }
   const known = new Map();
-  for (const v of vps) known.set(vpKey(v), v); // a later duplicate wins, as a dict comprehension does
+  for (const v of vps) known.set(vpKey(v), v);
   const linked = new Set();
   const backed = new Set();
   links.forEach((l, i) => {
@@ -321,8 +282,6 @@ function checkVpLinks(rep, u) {
   for (const [k, v] of known) {
     if (!linked.has(k)) rep.warn(`value proposition '${v}' has no value_proposition_links entry — which capability does it rest on?`);
   }
-  // A capability an alternative competes with, that no proposition rests on: strategize
-  // should hear whether the alternative wins.
   const contested = new Map();
   for (const a of listOr(get(u, "alternatives"))) {
     if (!isDict(a)) continue;
@@ -358,7 +317,7 @@ function checkMethod(rep, u) {
   }
   const impactedActors = new Set(listOr(get(u, "impacts")).map((i) => get(i, "actor")));
   const people = listOr(get(u, "actors")).filter((a) =>
-    ["person", "organisation"].includes(get(a, "kind")) && get(a, "role") !== "off-stage"); // off-stage may have none
+    ["person", "organisation"].includes(get(a, "kind")) && get(a, "role") !== "off-stage");
   const toCheck = depth === "light" ? people.slice(0, 1) : people;
   for (const a of toCheck) {
     if (!impactedActors.has(get(a, "id"))) {
@@ -428,7 +387,6 @@ function checkManifest(rep, u, dddDir) {
   }
 }
 
-// Python `!=` on the scalars the manifest holds (numbers, strings, null, bools).
 function pyEqual(a, b) {
   const numLike = (v) => typeof v === "number" || typeof v === "boolean";
   if (numLike(a) && numLike(b)) return Number(a) === Number(b);
@@ -441,7 +399,7 @@ function checkInputsExist(rep, u, dddDir) {
   const root = path.dirname(dddDir.replace(/\/+$/, ""));
   for (const p of listOr(get(u, "inputs"))) {
     const s = pyStr(p);
-    if (s.includes(" ") || s.includes("(")) continue; // free-text input such as "conversation notes (2026-08-29)"
+    if (s.includes(" ") || s.includes("(")) continue;
     if (!fs.existsSync(path.join(root, s)) && !fs.existsSync(s)) {
       rep.warn(`inputs: '${s}' not found under ${root} — list real paths relative to the project root`);
     }
@@ -474,7 +432,6 @@ function checkMarkdown(rep, u, mdPath) {
   if (truthy(get(dictOr(get(u, "business_model")), "value_proposition_links")) && !VP_TABLE_HEADING.test(text)) {
     rep.warn("understand.md: no '### 2b. Value proposition → capability → beats' table — render value_proposition_links[] from the JSON");
   }
-  // A notes section in the Markdown whose items are not in the JSON never reaches the next step.
   let items = 0;
   const titles = [];
   for (const m of text.matchAll(NOTES_HEADING)) {
@@ -495,15 +452,14 @@ function checkMarkdown(rep, u, mdPath) {
   }
 }
 
-// Bullets, numbered items and table data rows (header and separator rows excluded) in a Markdown section.
 function mdItems(body) {
   const items = [];
   let inTable = false;
   for (const line of splitlines(body)) {
     const s = strip(line);
     if (s.startsWith("|")) {
-      if (/^\|?\s*:?-{2,}/.test(s)) continue; // separator row
-      if (!inTable) { inTable = true; continue; } // header row
+      if (/^\|?\s*:?-{2,}/.test(s)) continue;
+      if (!inTable) { inTable = true; continue; }
       items.push(s);
     } else {
       inTable = false;
@@ -514,15 +470,11 @@ function mdItems(body) {
   return items;
 }
 
-// True when every non-empty cell of a bullet or table row is a placeholder such as "none".
 function isPlaceholder(item) {
   const cells = item.replace(/^\|+|\|+$/g, "").split("|").map(strip).filter(Boolean);
   return cells.length > 0 && cells.every((c) => PLACEHOLDER.test(c));
 }
 
-// ---------------------------------------------------------------------------
-// CLI: `[<ddd-dir>] [--json]`, the argparse surface of the Python.
-// ---------------------------------------------------------------------------
 function parseArgs(argv) {
   const a = { dddDir: "ddd", json: false };
   let positional = 0;

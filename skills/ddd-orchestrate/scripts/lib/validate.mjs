@@ -1,38 +1,3 @@
-// `ddd validate`: schemas, cross-step references, staleness. A statement-for-statement
-// port of validate.py, whose stdout, exit codes and manifest writes are pinned by the
-// goldens under tests/goldens/*/validate/. Message strings are the Python-era ones
-// verbatim (design §6 ruling: leaf 1.4.1 rewords code and goldens together).
-//
-//   main(argv, ctx)                      the CLI entry: prints, returns the exit code
-//   validate(dddDir, opts) -> report     in-process entry for the review page
-//
-// opts: { step: <name>|null, strict: false, notes: true, persist: true }. The report
-// carries the same keys as `--json` (ddd_dir, ok, errors, warnings, info, steps) plus
-// what the text output needs (next, notes, stale, staleWritten, manifest, artifacts,
-// exitCode). A workspace that is not a directory throws ExitError (exit 2), the one
-// case validate.py reported on stderr instead of in the report. `renderText` and
-// `renderJson` turn a report into the exact bytes the CLI prints.
-//
-// Staleness (design §6 invariant 1): validate.py writes `stale` into manifest.json on
-// ANY run where it detects it, plain, --json, --step or --status alike, and it does
-// so BEFORE building the status table, which is why the table already shows `stale`
-// and `next:` points at the first stale step. `persist:false` keeps the in-memory
-// mutation (so the report matches what the CLI would print) and only skips the write;
-// the review page relies on that to never touch a run.
-//
-// Python fidelity notes, because the goldens compare bytes:
-// - `dict.get(k, default)` returns the default only when the key is absent; a key
-//   present with null prints `None`. `get()` below has the same shape and every
-//   interpolated value goes through `pyStr`.
-// - Lists and sets that Python prints (`['a', 'b']`) go through `pyRepr`; `sorted()`
-//   is codepoint order, so the comparator is `<`, never localeCompare.
-// - Dicts keyed by data values are Maps: a plain object would reorder integer-like keys.
-// - The staleness warning prints `datetime.isoformat()` of an aware timestamp, which
-//   spells UTC as `+00:00`, not `Z`.
-// - `--json` is `json.dumps(indent=2)` with its default ensure_ascii=True, so the
-//   em dashes in the messages come out as `—`.
-//
-// Zero dependencies, ESM, Node >= 18.
 import fs from "node:fs";
 import path from "node:path";
 import { STEPS, FOLDER, pathExists } from "./workspace.mjs";
@@ -41,8 +6,6 @@ import { ExitError, now, writeManifest } from "./manifest.mjs";
 
 export { STEPS, FOLDER };
 
-// Markdown artifacts the contract requires next to each step's JSON (per-context
-// files are checked via *_path fields).
 export const MD_ARTIFACTS = {
   understand: ["understand.md"], discover: ["event-storm.md"], decompose: ["subdomains.md"],
   strategize: ["core-domain-chart.md"], connect: ["message-flows.md"], organise: ["team-topology.md"],
@@ -51,37 +14,26 @@ export const MD_ARTIFACTS = {
 
 const USAGE = "usage: ddd validate [dir] [--step <name>] [--status] [--strict] [--json] [--no-notes]";
 
-// ---------------------------------------------------------------------------
-// Python value helpers.
-// ---------------------------------------------------------------------------
 const isDict = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const has = (o, k) => isDict(o) && Object.prototype.hasOwnProperty.call(o, k);
-// dict.get(k, default): the default only when the key is absent.
 const get = (o, k, d = null) => (has(o, k) ? o[k] : d);
-// `for x in d.get(k, [])`: iterate what is there, nothing when it is not a list.
 const list = (o, k) => { const v = get(o, k, []); return Array.isArray(v) ? v : []; };
 const dict = (o, k) => { const v = get(o, k, {}); return isDict(v) ? v : {}; };
-// Python truthiness of a JSON value.
 const truthy = (v) => !(v === null || v === undefined || v === false || v === 0 || v === "" ||
   (Array.isArray(v) && v.length === 0) || (isDict(v) && Object.keys(v).length === 0));
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-// sorted() on ids: codepoint order for strings, numeric for numbers.
 const sorted = (arr) => [...arr].sort((a, b) => {
   if (typeof a === "number" && typeof b === "number") return a - b;
   return cmp(pyStr(a), pyStr(b));
 });
-// Python `x in coll` for the JSON shapes that reach it: list membership, dict keys,
-// substring of a string.
 function pyIn(x, coll) {
   if (Array.isArray(coll)) return coll.some((v) => pyEq(v, x));
   if (isDict(coll)) return typeof x === "string" && has(coll, x);
   if (typeof coll === "string") return typeof x === "string" && coll.includes(x);
   return false;
 }
-// `len(x)` for the values validate.py measures.
 const pyLen = (v) => (Array.isArray(v) || typeof v === "string" ? v.length : isDict(v) ? Object.keys(v).length : 0);
 
-// A set with Python `==` membership (1 == 1.0 == True), enough for id lists.
 class PySet {
   constructor(items = []) { this.items = []; for (const x of items) this.add(x); }
   has(v) { return this.items.some((x) => pyEq(x, v)); }
@@ -90,21 +42,16 @@ class PySet {
   equals(o) { return this.size === o.size && this.items.every((x) => o.has(x)); }
 }
 
-// setdefault on a plain object.
 function setdefault(obj, key, value) {
   if (!Object.prototype.hasOwnProperty.call(obj, key)) obj[key] = value;
   return obj[key];
 }
 
-// Map.setdefault(k, []).push(v)
 function pushTo(map, key, value) {
   if (!map.has(key)) map.set(key, []);
   map.get(key).push(value);
 }
 
-// ---------------------------------------------------------------------------
-// Report.
-// ---------------------------------------------------------------------------
 class Report {
   constructor() { this.errors = []; this.warnings = []; this.info = []; }
   err(step, msg) { this.errors.push([step, msg]); }
@@ -112,17 +59,10 @@ class Report {
   note(step, msg) { this.info.push([step, msg]); }
 }
 
-// ---------------------------------------------------------------------------
-// Helpers (validate.py).
-// ---------------------------------------------------------------------------
 export function ids(items, key = "id") {
   return (Array.isArray(items) ? items : []).filter((x) => isDict(x) && get(x, key) !== null && get(x, key) !== undefined).map((x) => x[key]);
 }
 
-// datetime.fromisoformat(str(s).replace("Z", "+00:00")), kept as the parts Python
-// would print back with isoformat() plus an epoch for the comparisons. Naive
-// timestamps (no offset) print without one, exactly as Python does; comparing a naive
-// with an aware one raises in Python, here the epoch is taken as UTC.
 const ISO = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:[.,](\d{1,6}))?)?)?(?:([+-])(\d{2}):?(\d{2})(?::?(\d{2}))?)?$/;
 export function parseTs(s) {
   if (s === null || s === undefined) s = "None";
@@ -157,9 +97,6 @@ function checkDupes(rep, step, label, values) {
   for (const d of sorted(dup.items)) rep.err(step, `${label}: duplicate id '${pyStr(d)}'`);
 }
 
-// ---------------------------------------------------------------------------
-// Step checks.
-// ---------------------------------------------------------------------------
 function checkUnderstand(rep, A) {
   const u = A.understand;
   checkDupes(rep, "understand", "goals", ids(get(u, "goals")));
@@ -428,13 +365,11 @@ const balanceProblems = (balance) => (Array.isArray(get(balance, "integrations")
 
 const checkBalance = (rep, A) => balanceProblems(A.balance).forEach((problem) => rep.err("balance", problem));
 
-// Light chain check; `ddd contracts check` is the deep gate (schemas, examples, TODOs).
 function checkContracts(rep, A, dddDir) {
   const ct = A.contracts;
   const entries = list(ct, "entries");
   checkDupes(rep, "contracts", "entries", ids(entries));
   const pts = parties(A);
-  // {m.get("id"): m}: a repeated id keeps its first position and takes the last value.
   const msgs = new Map();
   if ("connect" in A) for (const m of list(A.connect, "messages")) msgs.set(get(m, "id"), m);
   const covered = new PySet();
@@ -452,13 +387,6 @@ function checkContracts(rep, A, dddDir) {
     if (!truthy(get(e, "semantics"))) rep.warn("contracts", `entries[${pyStr(eid)}] has no semantics — which business rule constrains this message?`);
   }
   if (msgs.size) {
-    // Mirror ddd-contracts' own scope rule so the gate can never demand an entry the
-    // skill may not create: responses belong to their request, a human-to-human edge
-    // is not a software contract, and a message organise puts inside ONE deployable
-    // never crosses a process boundary, so it is a function call the compiler checks
-    // rather than a wire contract. Anything uncertain (organise not run, a party
-    // unplaced or hosted twice, an external system or human on either end) stays
-    // demanded: a contract too many is a review comment, a contract too few is an outage.
     const actors = new PySet("discover" in A ? ids(get(A.discover, "actors")) : []);
     if ("understand" in A) for (const x of ids(get(A.understand, "actors"))) actors.add(x);
     const externals = new PySet("discover" in A ? ids(get(A.discover, "external_systems")) : []);
@@ -485,7 +413,7 @@ function checkContracts(rep, A, dddDir) {
       const consumers = list(m, "consumers");
       if (!consumers.length || get(m, "kind") === "response") continue;
       if (new PySet(consumers).has(get(m, "producer"))) continue;
-      if (actors.has(get(m, "producer")) && consumers.every((c) => actors.has(c))) continue; // human on both ends
+      if (actors.has(get(m, "producer")) && consumers.every((c) => actors.has(c))) continue;
       if (inOneDeployable(m)) {
         if (covered.has(mid)) {
           rep.warn("contracts", `entries[${pyStr(mid)}] is an in-process call (organise co-locates its ` +
@@ -549,9 +477,6 @@ function checkCode(rep, A, dddDir) {
   }
 }
 
-// Decisions record (design §5). Fires only when the step carries `decisions`, so an
-// old workspace and every golden are untouched. Wording follows the existing
-// reference and path checks so a reader meets one vocabulary.
 function checkDecisions(rep, s, A, dddDir) {
   const doc = A[s];
   const decisions = list(doc, "decisions");
@@ -561,20 +486,16 @@ function checkDecisions(rep, s, A, dddDir) {
   for (const d of decisions) {
     const did = get(d, "id");
     const label = `decisions[${pyStr(did)}]`;
-    // No `chosen` means the decision is still open; a `chosen` must name an option.
     checkRefs(rep, s, `${label}.chosen`, [get(d, "chosen")], ids(get(d, "options")));
     const records = dict(d, "records");
     checkRefs(rep, s, `${label}.records.assumption`, [get(records, "assumption")], assumptions);
     checkRefs(rep, s, `${label}.records.open_question`, [get(records, "open_question")], questions);
-    // `supersedes` is `<step>:<Did>`: the step must be loaded and hold that decision.
     const sup = get(d, "supersedes");
     if (sup !== null && sup !== undefined && !supersedesResolves(sup, A)) rep.err(s, `${label}.supersedes: unknown reference '${pyStr(sup)}'`);
     for (const o of list(d, "options")) {
       const p = get(o, "diagram");
       if (!pathExists(p, dddDir, A.__manifest__)) rep.warn(s, `${label}.options[${pyStr(get(o, "id"))}].diagram '${pyStr(p)}' not found on disk`);
     }
-    // Downstream steps key off assumptions and open questions, not decisions, so a
-    // strategist call recorded nowhere else is invisible to them.
     if (get(d, "made_by") === "strategist" && !truthy(get(records, "assumption")) && !truthy(get(records, "open_question"))) {
       rep.warn(s, `${label} was made by the strategist but records no assumption or open question: downstream steps key off those and will not see this call`);
     }
@@ -597,9 +518,6 @@ const CHECKS = {
   contracts: checkContracts,
 };
 
-// ---------------------------------------------------------------------------
-// validate(): everything main() did in Python up to the printing.
-// ---------------------------------------------------------------------------
 export function validate(dddDirIn, opts = {}) {
   const { step = null, strict = false, notes = true, persist = true } = opts;
   const dddDir = path.resolve(dddDirIn ?? "ddd");
@@ -620,8 +538,6 @@ export function validate(dddDirIn, opts = {}) {
         for (const p of probs) rep.err("manifest", p);
       }
     } catch (e) {
-      // json.JSONDecodeError. The message text is Node's; the Python one was never
-      // golden-recorded.
       rep.err("manifest", `invalid JSON: ${e.message}`);
     }
   } else {
@@ -629,7 +545,6 @@ export function validate(dddDirIn, opts = {}) {
   }
   const mSteps = () => dict(manifest, "steps");
 
-  // Load all step artifacts that exist.
   const A = {};
   const ts = {};
   for (const s of STEPS) {
@@ -643,8 +558,6 @@ export function validate(dddDirIn, opts = {}) {
     }
   }
 
-  // A manifest status of done/draft whose artifact has vanished is an error, not a
-  // silent gap.
   for (const s of STEPS) {
     const st = manifest ? get(dict(mSteps(), s), "status") : null;
     if (["done", "draft", "stale"].includes(st) && !(s in A)) {
@@ -669,8 +582,7 @@ export function validate(dddDirIn, opts = {}) {
         rep.warn(s, `human artifact ${FOLDER[s]}/${md} is missing (the JSON is the chain, but people review the Markdown)`);
       }
     }
-    if (probs.length) continue; // structure broken; skip semantic checks that would cascade
-    // Predecessor present?
+    if (probs.length) continue;
     const i = STEPS.indexOf(s);
     if (i > 0 && !(STEPS[i - 1] in A)) rep.warn(s, `predecessor '${STEPS[i - 1]}' artifact missing — step was bootstrapped without it?`);
     if (s === "organise") checkOrganise(rep, A, manifest);
@@ -691,10 +603,6 @@ export function validate(dddDirIn, opts = {}) {
     for (const q of list(A[s], "open_questions")) {
       if (truthy(get(q, "blocking"))) {
         if (stNow === "done") {
-          // modes.md section 4: a step that cannot answer a blocking question is
-          // `draft`, not `done`. Marking it done hides the blocker from --status, from
-          // `next:` and from the orchestrator, so every later step builds on an answer
-          // nobody gave.
           rep.err(s, `marked 'done' while blocking open question ${pyStr(get(q, "id"))} is unanswered ` +
             `(${pyStr(get(q, "text"))}) — set the step to 'draft' (ddd mark) or clear the blocking flag`);
         } else {
@@ -704,9 +612,6 @@ export function validate(dddDirIn, opts = {}) {
     }
   }
 
-  // Staleness: a step is stale when ANY earlier step was produced after it (cascades
-  // through the chain). Strict comparisons: an equal timestamp is neither stale nor
-  // the new high-water mark.
   const stale = [];
   let newestUp = null;
   let newestName = null;
@@ -723,8 +628,6 @@ export function validate(dddDirIn, opts = {}) {
   if (truthy(manifest) && stale.length) {
     let changed = false;
     for (const s of stale) {
-      // setdefault has a side effect the Python keeps: a stale step without a manifest
-      // entry gains `{}`, and that lands on disk when another step flips.
       const e = setdefault(setdefault(manifest, "steps", {}), s, {});
       if (["done", "draft"].includes(get(e, "status"))) { e.status = "stale"; changed = true; }
     }
@@ -734,8 +637,6 @@ export function validate(dddDirIn, opts = {}) {
     }
   }
 
-  // Coined terms (contract §5): a "## Coined by ddd-<step>" glossary section needs
-  // coined_terms[] on that step's JSON.
   const gpath = path.join(dddDir, "glossary.md");
   if (fs.existsSync(gpath)) {
     const text = fs.readFileSync(gpath, "utf8");
@@ -747,7 +648,6 @@ export function validate(dddDirIn, opts = {}) {
     }
   }
 
-  // Status table rows.
   const rows = [];
   for (const s of STEPS) {
     const st = manifest ? dict(mSteps(), s) : {};
@@ -762,9 +662,6 @@ export function validate(dddDirIn, opts = {}) {
     });
   }
 
-  // next: the first step still to run; notes for EVERY step still to run, not only
-  // `nxt`. Holding one step at `draft` used to pin `nxt` to it and starve steps 8 and
-  // 9 of notes addressed to them.
   const needsRun = (s) => {
     const st = get(dict(mSteps(), s), "status", "pending");
     return ["pending", "stale", "draft"].includes(st) || (st === "done" && !(s in A));
@@ -777,9 +674,6 @@ export function validate(dddDirIn, opts = {}) {
       for (const s of STEPS) {
         if (!(s in A)) continue;
         for (const n of list(A[s], "notes_for_downstream")) {
-          // `tgt in (n.get("for") or [])`: a list is membership, but a bare string
-          // (`"for": "define"`) is a substring test in Python, and that is what the
-          // Python printed for such a note, so it is kept.
           const forVal = get(n, "for");
           if (pyIn(tgt, truthy(forVal) ? forVal : [])) found.push([s, n]);
         }
@@ -808,9 +702,6 @@ export function validate(dddDirIn, opts = {}) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Rendering, byte for byte what validate.py printed.
-// ---------------------------------------------------------------------------
 export function renderJson(report) {
   return pyDumps({
     ddd_dir: report.ddd_dir, ok: report.ok, errors: report.errors, warnings: report.warnings,
@@ -861,10 +752,6 @@ export function renderText(report) {
   return out.join("\n") + "\n";
 }
 
-// ---------------------------------------------------------------------------
-// CLI: validate.py's argparse surface. Usage errors are plain text on stderr with
-// exit 2 (their argparse wording was never golden-recorded).
-// ---------------------------------------------------------------------------
 export function parseArgs(argv) {
   const a = { dddDir: "ddd", step: null, status: false, strict: false, json: false, notes: true, help: false };
   const positional = [];

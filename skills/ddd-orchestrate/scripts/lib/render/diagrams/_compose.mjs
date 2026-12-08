@@ -1,29 +1,3 @@
-// Shared machinery for the diagram generators: the spec shape, layout with
-// memory, edge-label placement, and a composer that turns a laid-out graph
-// into one SVG document (or a body fragment for the decision comparison).
-//
-// Why not scene.mjs? renderScene() is the common case for a plain graph;
-// the generators need five things it cannot give: overriding where an edge
-// label sits, extra drawing over the nodes (chips, glyphs, evolution marks),
-// edges between group frames (team interactions), a legend that speaks the
-// diagram's own vocabulary, and a body without a second <svg> root so a
-// decision can show several option diagrams in one document. So this file
-// composes from the svg.mjs primitives directly and keeps scene.mjs's layer
-// order and DOM contract.
-//
-// Spec (plain JSON, written to disk as the option-diagram format):
-//   { format: 'ddd-diagram-spec', version: 1,
-//     id, kind: 'architecture' | 'scatter' | 'sequence' | 'timeline',
-//     title, subtitle, source: { step, file },
-//     graph: { nodes: [{ id, label, sublabel?, kind, tag?, group?, context?,
-//                        sticky?, w?, h?, searchText?, ...kind-specific }],
-//              edges: [{ id, from, to, label?, kind, ...kind-specific }],
-//              groups: [{ id, label, sublabel?, kind, members: [] , context? }] },
-//     layoutOptions: { direction?, spacing? },      (architecture only)
-//     notes: [string] }
-// Everything svg() needs is inside the spec, so a spec read back from disk
-// renders the identical bytes (gate G3).
-
 import { layout, serializeLayout, GRID_UNIT } from '../core/layout.mjs';
 import {
   svgDocument, boxed, boundary, edge, text, rect, group, domId, esc, markerDefs,
@@ -43,8 +17,6 @@ export const EDGE_LABEL_FONT = 10;
 const r1 = (v) => Math.round(v * 10) / 10;
 const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-// ---- Spec helpers ------------------------------------------------------------------------------
-
 export function makeSpec({ id, kind, title, subtitle, step, graph, layoutOptions = {}, notes = [], extra = {} }) {
   const source = step ? { step, file: `${step}.json` } : undefined;
   return {
@@ -62,18 +34,14 @@ export function makeSpec({ id, kind, title, subtitle, step, graph, layoutOptions
   };
 }
 
-// The caption every SVG carries so a reader knows which file it came from.
 export function captionLine(id, step) {
   return step ? `${id} · generated from ${step}.json` : id;
 }
 
-// Words a human uses for an id when the step JSON gives no name.
 export function titleCase(id) {
   return String(id ?? '').replace(/[-_]+/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 }
 
-// Wraps a sentence into lines of at most `width` px at `size`; a single
-// word longer than the width is kept on its own line (text() truncates it).
 export function wrapText(str, width, size) {
   const words = String(str ?? '').split(/\s+/).filter(Boolean);
   const lines = [];
@@ -86,13 +54,6 @@ export function wrapText(str, width, size) {
   return lines;
 }
 
-// ---- Layout with memory ----------------------------------------------------------------------
-
-// What the layout depends on: the graph as ELK sees it plus the options.
-// Same fingerprint, same picture, so a stored layout can be reused verbatim
-// and a second run on unchanged input is byte-identical to the first
-// (a re-run through the incremental path would size group frames
-// differently from a fresh ELK run).
 export function fingerprint(spec) {
   const g = spec.graph || {};
   const nodes = [...(g.nodes || [])].sort(byId).map((n) => [n.id, n.label ?? '', n.sublabel ?? '', n.w ?? null, n.h ?? null, n.group ?? null]);
@@ -121,9 +82,6 @@ function rehydrate(stored) {
   };
 }
 
-// ELK layout for an architecture spec. `previous` is the stored
-// <id>.layout.json (string or object): reused as-is when the fingerprint
-// matches, passed to layout() as memory when the graph changed.
 export async function layoutGraph(spec, { previous = null } = {}) {
   const fp = fingerprint(spec);
   const stored = parsePrevious(previous);
@@ -131,13 +89,9 @@ export async function layoutGraph(spec, { previous = null } = {}) {
   const optionsKey = JSON.stringify(opts);
   let laid;
   if (stored && stored.fingerprint === fp && stored.nodes && Object.keys(stored.nodes).length) {
-    // Reuse is the steady state, not a warning; say so only when asked.
     laid = rehydrate(stored);
     laid.warnings = process.env.DDD_DEBUG ? ['layout reused from memory (unchanged graph)'] : [];
   } else {
-    // Memory keeps nodes where they were, which is wrong when the layout
-    // options changed (a map that grew past eight contexts turns DOWN):
-    // then a fresh layout is the honest answer.
     if (stored && (stored.optionsKey === undefined || stored.optionsKey === optionsKey)) opts.previous = stored;
     laid = await layout(spec.graph, opts);
   }
@@ -146,7 +100,6 @@ export async function layoutGraph(spec, { previous = null } = {}) {
   return laid;
 }
 
-// The <id>.layout.json text: serializeLayout() plus the fingerprint.
 export function layoutJson(laid) {
   const obj = JSON.parse(serializeLayout(laid));
   obj.fingerprint = laid.fingerprint;
@@ -154,25 +107,15 @@ export function layoutJson(laid) {
   return `${JSON.stringify(obj, null, 2)}\n`;
 }
 
-// A layout result for a diagram whose positions the generator computed
-// itself. `boxes`: Map id -> {x, y, w, h}; `edges`: Map id -> {points}.
 export function fixedLayout({ nodes, edges = new Map(), groups = new Map(), width, height, warnings = [] }) {
   return { engine: 'fixed', nodes, edges, groups, width, height, warnings };
 }
 
-// ---- Edge labels ------------------------------------------------------------------------------
-
-// The rect svg.edge() draws for a label whose visual centre is (cx, cy).
 export function labelRect(label, cx, cy, size = EDGE_LABEL_FONT) {
   const w = textWidth(label, size) + 8;
   return { x: cx - w / 2, y: cy - 6.5, width: w, height: size + 5 };
 }
 
-// Places every labelled edge's label on a straight segment of its own
-// route: near the source end when the segment is long, in the middle when
-// short, horizontal segments before vertical ones. A candidate is rejected
-// when it covers a node, a group title, an earlier label, and (softly) when
-// it crosses another edge's line. Mutates laid.edges[*].labelAt.
 export function placeEdgeLabels(graph, laid, { obstacles = [], size = EDGE_LABEL_FONT } = {}) {
   const nodeBoxes = [...laid.nodes.values()].map((b) => ({ x: b.x, y: b.y, width: b.w, height: b.h }));
   const titleBoxes = [...laid.groups.entries()].map(([gid, b]) => {
@@ -220,8 +163,6 @@ export function placeEdgeLabels(graph, laid, { obstacles = [], size = EDGE_LABEL
       for (const t of spots) candidates.push({ at: at(t), horizontal, order: i });
     });
     if (!candidates.length) {
-      // Route too short for its label anywhere: sit it on the longest segment
-      // and let the mask do what it can.
       const longest = segs.map(([a, b], i) => ({ i, len: Math.hypot(b[0] - a[0], b[1] - a[1]) })).sort((p, q) => q.len - p.len)[0];
       const [a, b] = segs[longest.i];
       const horizontal = Math.abs(a[1] - b[1]) < 0.01;
@@ -246,8 +187,6 @@ export function placeEdgeLabels(graph, laid, { obstacles = [], size = EDGE_LABEL
   return laid;
 }
 
-// ---- Composition ------------------------------------------------------------------------------
-
 function contextFor(node, groupsById) {
   if (node.context !== undefined && node.context !== null) return node.context || undefined;
   if (node.kind === 'context') return node.id;
@@ -265,10 +204,6 @@ function stickyCatalog(graph) {
   return nodes;
 }
 
-// Draws the graph layers at an offset. `extras` are SVG strings drawn over
-// the nodes (chips, glyphs, markers); `underlay` strings go under the
-// frames (axes, lanes). Returns { body, width, height } with the legend
-// included when asked for.
 export function composeBody(spec, laid, {
   dx = 0, dy = 0, extras = [], underlay = [], catalog = {}, legend = true, width: forceW, edgeLabels = true,
 } = {}) {
@@ -326,8 +261,6 @@ export function composeBody(spec, laid, {
   let width = forceW ?? Math.max(laid.width, 320);
   let height = laid.height;
   const parts = [];
-  // Extras and underlay are drawn in layout coordinates; shift them with
-  // the rest instead of asking every generator to know the caption height.
   const shift = dx || dy ? { transform: `translate(${dx} ${dy})` } : {};
   if (underlay.length) parts.push(group(underlay, { class: 'layer-underlay', ...shift }));
   parts.push(group(frames, { class: 'layer-frames' }));
@@ -340,9 +273,6 @@ export function composeBody(spec, laid, {
     const cat = { nodes: { ...stickyCatalog(graph), ...(catalog.nodes || {}) }, edges: catalog.edges || {}, boundaries: catalog.boundaries || {} };
     const lh = legendHeight(used, { width: width - MARGIN * 2, catalog: cat });
     if (lh) {
-      // legend.mjs draws node swatches as n-<kind>; a sticky kind's colour
-      // lives on .sticky-<kind>, so swap the class for the kinds drawn as
-      // stickies in this diagram.
       const stickyKinds = new Set(Object.keys(stickyCatalog(graph)));
       if (catalog.stickyKinds) for (const k of catalog.stickyKinds) stickyKinds.add(k);
       let lg = drawLegend(used, { x: MARGIN, y: height + dy, width: width - MARGIN * 2, diagramId: id, catalog: cat });
@@ -354,7 +284,6 @@ export function composeBody(spec, laid, {
   return { body: parts.join(''), width, height };
 }
 
-// The caption band: title in the serif face, the generated-from line under it.
 export function captionBand(spec, { width, dx = 0, dy = 0 } = {}) {
   const parts = [
     text(MARGIN + dx, 26 + dy, spec.title || spec.id, { cls: 't-caption', size: 18, anchor: 'start', weight: 600, width: width - MARGIN * 2 }),
@@ -363,11 +292,6 @@ export function captionBand(spec, { width, dx = 0, dy = 0 } = {}) {
   return group(parts, { class: 'caption', 'data-caption': spec.id });
 }
 
-// Caption, body, legend and notes as one fragment in document coordinates
-// (caption at the top-left, graph below it). compose() wraps this in an
-// <svg>; decision.mjs translates several of them into one document.
-// `pad` adds room around the graph for things a generator draws outside
-// the laid-out boxes (ports straddling a frame edge).
 export function composeParts(spec, laid, {
   extras = [], underlay = [], catalog = {}, legend = true, notes = true, pad = {}, minWidth = 0,
 } = {}) {
@@ -388,15 +312,11 @@ export function composeParts(spec, laid, {
   return { body: parts.join(''), width: content.width, height };
 }
 
-// One SVG document for a spec and its layout.
 export function compose(spec, laid, { standalone = true, ...opts } = {}) {
   const parts = composeParts(spec, laid, opts);
   return svgDocument({ id: spec.id, width: parts.width, height: parts.height, title: spec.title || spec.id, body: parts.body, standalone, kind: spec.kind });
 }
 
-// ---- Small drawing helpers used by several generators ---------------------------------------
-
-// A chip: a small rounded label in a context's colour (or a sticky kind's).
 export function chip(x, y, label, { context, sticky, size = 9, minW = 0, id } = {}) {
   const w = Math.max(minW, textWidth(label, size) + 14);
   const h = 16;
@@ -407,7 +327,6 @@ export function chip(x, y, label, { context, sticky, size = 9, minW = 0, id } = 
   ], { class: `chip-group ${cls}`.trim(), 'data-chip': id || label });
 }
 
-// Width a chip() would take, for laying chips out before drawing them.
 export function chipWidth(label, size = 9, minW = 0) {
   return Math.max(minW, textWidth(label, size) + 14);
 }

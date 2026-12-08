@@ -1,5 +1,3 @@
-// `ddd organise mermaid <ddd-dir>`: render the teams → contexts → deployables
-// flowchart from organise.json. Port of organise_tools.py cmd_mermaid.
 import path from "node:path";
 import { ExitError } from "../../lib/manifest.mjs";
 import { pyStr } from "../../lib/jsonschema.mjs";

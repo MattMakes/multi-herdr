@@ -1,5 +1,3 @@
-// The old `sec_everything`: every assumption and every open question across all
-// steps, in two tables, so nothing the run guessed or asked can hide in a step.
 import { esc, chip, fold, table, section, STEPS, home, entryFor, confidenceKind, isDict, asList } from "./html.mjs";
 
 export function section_(workspace, gates, opts = {}) {
@@ -24,7 +22,6 @@ export function section_(workspace, gates, opts = {}) {
       });
     }
   }
-  // Blocking questions first, then step order (a stable sort keeps step order).
   rowsQ.sort((x, y) => (y.attrs["data-blocking"] === "true") - (x.attrs["data-blocking"] === "true"));
   const any = Object.keys(steps).length > 0;
   const body = any

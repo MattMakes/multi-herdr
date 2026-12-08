@@ -1,31 +1,3 @@
-// Render ddd/04-strategize/core-domain-chart.md from strategize.json (mermaid quadrantChart + tables).
-//
-// Usage (via the CLI):
-//   ddd strategize render [<ddd-dir>] [--out PATH] [--update-json] [--styled] [--stdout]
-//
-//   <ddd-dir>      workspace folder (default ./ddd)
-//   --out PATH     write the Markdown here (default <ddd-dir>/04-strategize/core-domain-chart.md)
-//   --update-json  also store the generated mermaid in strategize.json as `chart_mermaid` and
-//                  stamp `produced_at` (UTC, now), so run it after the last JSON edit
-//   --styled       colour points by type (needs a mermaid with point styling; default = plain)
-//   --stdout       print the Markdown instead of writing it
-//
-// Reads strategize.json (required) and, when present, decompose.json (names, contexts, `wraps`),
-// understand.json (system name, existing systems), discover.json (external systems) and
-// manifest.json (title). The derived Hand-off gives each bounded context the type and pattern of
-// its most demanding hosted subdomain (core > supporting > generic; event-sourced > domain-model >
-// active-record > transaction-script); generic or bought subdomains hosted inside a built context
-// are adapters ("ACL inside <context> around <vendor>"), not context relationships. Coincident
-// chart points are nudged by at most 0.01 (0.1 on the 0-10 scale) and the nudge is noted; the
-// tables always show the true scores.
-//
-// Ported statement for statement from render_chart.py, whose argv handling was hand-rolled: every
-// `--word` is a flag, everything else a positional, `--out` takes the next token. The
-// `render_chart:` stderr prefix is Python-era wording pinned by the goldens until leaf 1.4.1.
-// Point coordinates use Python's `%.2f` (round half to even on an exact tie such as 0.125), which
-// differs from Number.prototype.toFixed there.
-//
-// Exit 0 = rendered, 2 = usage / IO problem.
 import fs from "node:fs";
 import path from "node:path";
 import { pyStr } from "../../lib/jsonschema.mjs";
@@ -36,7 +8,6 @@ const PATTERN_ORDER = { "event-sourced-domain-model": 0, "domain-model": 1, "act
 const RICH = new Set(["domain-model", "event-sourced-domain-model"]);
 const NUDGES = [[0.01, 0], [-0.01, 0], [0, 0.01], [0, -0.01], [0.01, 0.01], [-0.01, -0.01], [0.01, -0.01], [-0.01, 0.01]];
 
-// print(__doc__): the Python docstring verbatim, plus print's newline.
 const DOC = `Render ddd/04-strategize/core-domain-chart.md from strategize.json (mermaid quadrantChart + tables).
 
 Usage:
@@ -63,9 +34,6 @@ the tables always show the true scores. Zero dependencies. Exit 0 = rendered, 2 
 const out = (s) => process.stdout.write(s + "\n");
 const err = (s) => process.stderr.write(s + "\n");
 
-// ---------------------------------------------------------------------------
-// Python value helpers (repeated per script: the chain's scripts are standalone by design).
-// ---------------------------------------------------------------------------
 const isDict = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const has = (o, k) => isDict(o) && Object.prototype.hasOwnProperty.call(o, k);
 const get = (o, k, dflt = null) => (has(o, k) ? (o[k] === undefined ? null : o[k]) : dflt);
@@ -75,7 +43,6 @@ const or = (a, b) => (truthy(a) ? a : b);
 const list = (v) => (Array.isArray(v) ? v : []);
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const sorted = (xs) => [...xs].sort(cmp);
-// min(iterable, key=order.get, default=None): the first minimum in iteration order.
 const minBy = (xs, order) => xs.reduce((best, v) => (best === null || order[v] < order[best] ? v : best), null);
 const intersects = (a, b) => [...a].some((x) => b.has(x));
 
@@ -84,7 +51,6 @@ function load(file) {
   return JSON.parse(fs.readFileSync(file, "utf8"));
 }
 
-// Mermaid quadrant point labels: letters, digits, spaces, hyphens; must start with a letter.
 function label(text, fallback) {
   let t = pyStr(or(text, fallback)).replace(/[^A-Za-z0-9 \-]+/g, " ");
   t = t.replace(/\s+/g, " ").replace(/^[ -]+|[ -]+$/g, "");
@@ -97,7 +63,6 @@ function cell(text) {
 }
 
 function clamp(v) {
-  // float(v) raises on text that is not a number, which the Python turned into 0.0.
   let x = Number(v) / 10.0;
   if (Number.isNaN(x)) x = 0.0;
   return Math.max(0.02, Math.min(0.98, x));
@@ -143,7 +108,7 @@ function buildMermaid(st, names, title, styled) {
     let x = x0;
     let y = y0;
     const key = (px, py) => `${fixed2(px)},${fixed2(py)}`;
-    for (const [dx, dy] of NUDGES) { // <= 0.01 so the point never visibly leaves its true score
+    for (const [dx, dy] of NUDGES) {
       if (!used.has(key(x, y))) break;
       x = Math.max(0.02, Math.min(0.98, x0 + dx));
       y = Math.max(0.02, Math.min(0.98, y0 + dy));
@@ -161,9 +126,6 @@ function buildMermaid(st, names, title, styled) {
   return [lines.join("\n"), nudged];
 }
 
-// One profile per bounded context: derived type/pattern = most demanding hosted subdomain;
-// `external` subdomains (generic, or sourced buy/open-source) are adapters unless the whole
-// context is bought.
 function contextProfiles(dc, clsBySub) {
   const profiles = [];
   for (const b of list(get(dc || {}, "bounded_contexts", []))) {
@@ -177,8 +139,6 @@ function contextProfiles(dc, clsBySub) {
   return profiles;
 }
 
-// Name the external system a hosted adapter subdomain wraps: its events' external-system actors,
-// then the context's `wraps`, then an understand existing system whose name/role shares a word.
 function vendorOf(sid, prof, dc, un, dsc, names) {
   const ext = new Map();
   for (const e of list(get(dsc || {}, "external_systems", []))) ext.set(get(e, "id"), or(get(e, "name"), get(e, "id")));
@@ -194,10 +154,6 @@ function vendorOf(sid, prof, dc, un, dsc, names) {
   return or([...new Set(found)].map(pyStr).join(", "), "vendor not named upstream");
 }
 
-// ---------- "In plain words" (envelope `plain_words`, artifact-contract.md §3) ----------
-// Repeated verbatim in every step renderer: these scripts are standalone by design, and a reader
-// who cannot read the dense part below still deserves to see what was decided and what would
-// hurt if it is wrong.
 function plainWordsBlock(doc) {
   const pw = get(doc || {}, "plain_words");
   if (!isDict(pw)) return [];
@@ -299,7 +255,6 @@ export function render(st, dc, un, mf, dsc, styled) {
       doc.push(`- **${pyStr(get(n, "id"))}** → ${list(or(get(n, "for"), [])).map(pyStr).join(", ")} (${pyStr(or(get(n, "kind"), "other"))}): ${cell(get(n, "text"))}`);
     }
   }
-  // derived hand-off: a context = its most demanding subdomain; hosted generic/bought subdomains are adapters
   const clsBySub = new Map();
   for (const c of cls) if (truthy(get(c, "subdomain"))) clsBySub.set(c.subdomain, c);
   const profs = contextProfiles(dc, clsBySub);
@@ -365,7 +320,7 @@ export function main(argv) {
     err(`ddd strategize render: ${e.message}`);
     return 2;
   }
-  if (flags.includes("--update-json")) st.produced_at = now(); // stamp first so the Markdown header shows the same produced_at
+  if (flags.includes("--update-json")) st.produced_at = now();
   const [md, mermaid] = render(st, dc, un, mf, dsc, flags.includes("--styled"));
   if (flags.includes("--update-json")) {
     st.chart_mermaid = mermaid;

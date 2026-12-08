@@ -1,17 +1,7 @@
-// `ddd discover lint <discover.json> [--depth light|standard|deep]`: the port of
-// lint_discover.py. Method lint for discover.json: review notes only, never a gate.
-//
-// It checks the EventStorming grammar a schema cannot: past-tense event names,
-// imperative commands, "whenever ... then" policies, kebab-case ids, sequence order
-// across phases, pivotal-flag consistency, trigger rules, glossary hygiene, depth
-// bands, and whether every conflict hotspot also travels as a notes_for_downstream
-// entry. Every note is printed word for word as the Python printed it. Always exits 0,
-// even when the input cannot be read (the Python prints the error and returns 0).
 import {
   byId, dicts, get, has, listOr, pyRepr, pyStr, readJson, runCommand, sortedBy, truthy,
 } from "./_args.mjs";
 
-// Python's `$` also matches just before a trailing newline, hence the `\n?`.
 const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*\n?$/;
 const NOTE_KINDS = ["language", "boundary", "process", "risk", "decision", "other"];
 const DEPTH_BANDS = { light: [10, 25], standard: [25, 60], deep: [60, 150] };
@@ -33,7 +23,6 @@ const IRREGULAR = new Set([
   "overpaid", "underpaid", "prepaid", "repaid", "overspent", "foregone", "forgone", "forsaken", "proven",
   "cast", "forecast", "recast", "broadcast", "offset", "outgrown", "shed", "shot", "won", "dug", "shone",
 ]);
-// "<Noun> Marked <Adjective>" is a past-tense fact even though the last word is an adjective.
 const MARKED_AS = new Set(["marked", "deemed", "declared", "flagged", "judged", "ruled", "found", "rated", "classified", "considered"]);
 const LATER_STEPS = ["decompose", "strategize", "connect", "organise", "balance", "define", "code"];
 const STOP = new Set([
@@ -59,12 +48,10 @@ consistency, trigger rules, glossary hygiene, depth bands, and whether every con
 also travels as a notes_for_downstream entry (prose does not reach decompose). Every line is a
 note for the author to judge; the tense heuristics can be wrong for irregular verbs. Always exits 0.`;
 
-// `[x.get(key) for x in items if isinstance(x, dict) and x.get(key) is not None]`
 function ids(items, key = "id") {
   return dicts(items).map((x) => get(x, key)).filter((v) => v !== null);
 }
 
-// re.split(r"[^A-Za-z0-9']+", str(name or "")) without the empty pieces.
 function words(name) {
   return (truthy(name) ? pyStr(name) : "").split(/[^A-Za-z0-9']+/).filter(Boolean);
 }
@@ -85,7 +72,6 @@ function escapeRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&");
 }
 
-// A downstream note covers a hotspot if it names the hotspot id, shares a quoted term, or shares two content words.
 function noteCovers(n, h) {
   const nt = pyStr(get(n, "text", ""));
   const ht = pyStr(get(h, "text", ""));
@@ -98,7 +84,6 @@ function noteCovers(n, h) {
   return shared >= 2;
 }
 
-// Python `x in <set of ids>` where both sides are raw JSON values.
 const inSet = (set, v) => set.has(v);
 
 function lint(d, depthFlag) {
@@ -108,7 +93,6 @@ function lint(d, depthFlag) {
   const depth = truthy(depthFlag) ? depthFlag : get(d, "depth", "standard");
   const actors = byId(get(d, "actors"));
   const externals = byId(get(d, "external_systems"));
-  // by_id keeps ids that are not None; the Python's dict comprehensions here keep truthy ids only.
   for (const m of [actors, externals]) for (const k of [...m.keys()]) if (!truthy(k)) m.delete(k);
   const knownWho = new Set([...actors.keys(), ...externals.keys()]);
   const events = dicts(get(d, "events"));
@@ -123,7 +107,6 @@ function lint(d, depthFlag) {
   const cmdById = new Map(commands.map((c) => [get(c, "id"), c]));
   const policyTargets = new Set(policies.flatMap((p) => listOr(get(p, "then"))));
 
-  // ids
   for (const coll of ["actors", "external_systems", "phases", "events", "commands", "policies", "read_models", "aggregate_candidates"]) {
     for (const i of ids(get(d, coll))) {
       if (!KEBAB.test(pyStr(i))) note(`${coll}[${pyStr(i)}]`, "id is not a kebab-case slug (downstream steps reference it verbatim)");
@@ -135,22 +118,20 @@ function lint(d, depthFlag) {
     }
   }
 
-  // events
   for (const e of events) {
     const eid = get(e, "id");
     const w = words(get(e, "name"));
     if (w.length) {
       let last = w[w.length - 1].toLowerCase();
-      if (PARTICLES.has(last) && w.length >= 2) last = w[w.length - 2].toLowerCase(); // phrasal verbs: Signed Up, Checked In
+      if (PARTICLES.has(last) && w.length >= 2) last = w[w.length - 2].toLowerCase();
       let past = last.endsWith("ed") || IRREGULAR.has(last);
-      if (!past && w.length >= 3 && w.slice(1, -1).some((x) => MARKED_AS.has(x.toLowerCase()))) past = true; // Job Marked Incomplete
+      if (!past && w.length >= 3 && w.slice(1, -1).some((x) => MARKED_AS.has(x.toLowerCase()))) past = true;
       if (!past) note(`events[${pyStr(eid)}]`, `name '${pyStr(get(e, "name"))}' does not read as past tense - events are facts that happened (Order Placed)`);
       const tech = w.filter((x) => TECHNICAL.has(x.toLowerCase()));
       if (tech.length) note(`events[${pyStr(eid)}]`, `sounds technical (${tech.join(", ")}) - what is the business fact behind it?`);
     }
     if (!truthy(get(e, "triggered_by"))) {
       if (externals.has(get(e, "actor"))) {
-        // external fact: allowed
       } else {
         note(`events[${pyStr(eid)}]`, "no triggered_by command and actor is not an external system - time-based? " +
           "give it a command whose actor is the clock (external_systems[] id 'clock'), or set actor to the external system that reports it");
@@ -181,7 +162,6 @@ function lint(d, depthFlag) {
   }
   if (piv.length > 9) note("pivotal_events", `${piv.length} pivotal events - keep the 3-7 that really change the phase; the rest are just important`);
 
-  // sequences across phases
   const isInt = (v) => typeof v === "boolean" || (typeof v === "number" && Number.isInteger(v));
   const seqs = events.map((e) => get(e, "sequence")).filter(isInt);
   const counts = new Map();
@@ -205,7 +185,6 @@ function lint(d, depthFlag) {
     if (s.slice(1).every((b, i) => b - s[i] === 1)) note("events", "sequences are consecutive - use gaps (10, 20, 30) so inserts are cheap");
   }
 
-  // commands
   const eventNames = new Set(events.map((e) => pyStr(get(e, "name", "")).trim().toLowerCase()));
   for (const c of commands) {
     const cid = get(c, "id");
@@ -225,7 +204,6 @@ function lint(d, depthFlag) {
     }
   }
 
-  // policies
   for (const p of policies) {
     const name = pyStr(get(p, "name", "")).trim().toLowerCase();
     if (!(name.startsWith("whenever") || name.startsWith("when "))) {
@@ -234,7 +212,6 @@ function lint(d, depthFlag) {
     if (!truthy(get(p, "then"))) note(`policies[${pyStr(get(p, "id"))}]`, "then[] is empty - a policy that does nothing is a hotspot, not a policy");
   }
 
-  // read models
   for (const r of readModels) {
     if (!cmdById.has(get(r, "informs"))) {
       note(`read_models[${pyStr(get(r, "id"))}]`, `informs '${pyStr(get(r, "informs"))}' is not a command - a read model exists to inform a decision`);
@@ -243,7 +220,6 @@ function lint(d, depthFlag) {
     if (usedBy !== null && !inSet(knownWho, usedBy)) note(`read_models[${pyStr(get(r, "id"))}]`, `used_by '${pyStr(usedBy)}' is not a declared actor`);
   }
 
-  // hotspots
   for (const h of hotspots) {
     const near = get(h, "near");
     if (near !== null && !evById.has(near)) note(`hotspots[${pyStr(get(h, "id"))}]`, `near '${pyStr(near)}' is not an event id`);
@@ -253,7 +229,6 @@ function lint(d, depthFlag) {
   }
   if (!hotspots.length) note("hotspots", "none recorded - a storm with no disagreements or unknowns is unusual; check the assumptions list");
 
-  // notes for downstream (contract section 3): the JSON reaches decompose, the Markdown prose does not
   const downstream = dicts(get(d, "notes_for_downstream"));
   for (const n of downstream) {
     const nid = get(n, "id");
@@ -273,7 +248,6 @@ function lint(d, depthFlag) {
     }
   }
 
-  // scenarios
   {
     const [lo, hi] = has(SCENARIO_BANDS, depth) ? SCENARIO_BANDS[depth] : [1, 6];
     if (scenarios.length < lo) {
@@ -288,7 +262,6 @@ function lint(d, depthFlag) {
     if (listOr(get(s, "events")).length < 2) note(`scenarios[${pyStr(get(s, "id"))}]`, "fewer than two events - a scenario is a story, not a single fact");
   }
 
-  // glossary
   const boardText = ["events", "commands", "read_models", "aggregate_candidates", "actors", "external_systems"]
     .flatMap((coll) => dicts(get(d, coll)).map((x) => pyStr(get(x, "name", "")) + " " + pyStr(get(x, "description", ""))))
     .join(" ").toLowerCase();
@@ -305,7 +278,6 @@ function lint(d, depthFlag) {
   }
   if (glossary.length < 5) note("glossary", `${glossary.length} terms - the nouns in your events/commands usually give 5-15 shared terms`);
 
-  // depth band
   {
     const [lo, hi] = has(DEPTH_BANDS, depth) ? DEPTH_BANDS[depth] : [10, 150];
     if (events.length < lo) {

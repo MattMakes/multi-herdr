@@ -1,13 +1,3 @@
-// `ddd contracts prefill [dir] [--mode interactive|auto] [--depth light|standard|deep] [--no-schema-refresh]`
-//
-// Port of contracts.py `cmd_prefill`. Drafts 10-contracts/contracts.json plus schema
-// skeletons and example stubs from the upstream JSON, deterministically: judgement fields
-// are TODO. Re-runs merge: ids, filled fields and entityStatus are kept, provenance is
-// refreshed, nothing filled is overwritten. A payload name already present in a schema (at
-// any depth, however it was later shaped) is never re-added; --no-schema-refresh switches
-// the top-up off entirely.
-//
-// Exit 0 ok, 2 usage/IO (connect/define missing, corrupt JSON, directory missing).
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -27,8 +17,6 @@ const OPTIONS = {
 
 const ENUMS = { kind: KINDS, entityStatus: ENTITY_STATUS, pattern: PATTERNS, delivery: DELIVERIES, via: VIAS };
 
-// A value counts as filled unless it is None, a blank or TODO string, or a list with nothing
-// filled in it. False, 0 and {} are filled: somebody wrote them.
 export function isFilled(v) {
   if (v === null || v === undefined) return false;
   if (typeof v === "string") return Boolean(strip(v)) && !v.includes("TODO");
@@ -36,20 +24,12 @@ export function isFilled(v) {
   return true;
 }
 
-// Keep ids, filled fields and entityStatus; refresh provenance; fill only what is TODO/absent.
-// A value that is no longer valid for its enum counts as unfilled: an entry drafted before the
-// ingest mapping existed carries `pattern: "external-api"`, and preserving it would leave a
-// workspace that can never pass `check`. Key order follows Python's dict: an existing key keeps
-// its slot, a new one is appended.
 export function mergeEntry(old, nu) {
   for (const [k, v] of Object.entries(nu)) {
     if (k === "provenance") old[k] = v;
     else if (has(ENUMS, k) && !ENUMS[k].includes(get(old, k)) && ENUMS[k].includes(v)) old[k] = v;
     else if (!has(old, k) || !isFilled(get(old, k))) old[k] = v;
   }
-  // `via` + `channels` are one decision: whichever transport survived as primary is not "also
-  // via", and every other transport upstream knows about is. Merged per `via` rather than
-  // replaced, so a `delivery` or `note` somebody filled in on a channel by hand outlives the redraft.
   const known = new Map();
   for (const c of [{ via: get(nu, "via") }, ...asList(get(nu, "channels")), ...asList(get(old, "channels"))]) {
     if (!isDict(c) || !VIAS.includes(get(c, "via"))) continue;
@@ -76,15 +56,10 @@ function draftEntry(info, A, rel, names, externals, actors) {
     const r = asList(get(asDict(get(A, "decompose")), "relationships")).find((x) => isDict(x) && get(x, "id") === rid) ?? {};
     relPattern = get(r, "pattern");
   }
-  // connect's `contract` is mapped on ingest: ui/user-interaction -> open-host-service,
-  // external-api -> the pattern that wraps that system. Anything still out of enum
-  // (big-ball-of-mud) is a judgement call, not a silent coercion.
   let pattern = firstPattern(get(info, "pattern"));
   if (!truthy(pattern) && ext.length) pattern = wrapperPattern(A, domain, ext[0]);
   if (!truthy(pattern) && hum.length) pattern = or(firstPattern(canvasRelationship(A, domain, hum[0])), "open-host-service");
   pattern = or(pattern, or(firstPattern(relPattern), "TODO"));
-  // inherited follows the party kind, not the pattern string: an external system on either end
-  // owns the wire contract, unless we are the one publishing it and they conform.
   const wePublish = ext.length > 0 && !externals.has(producer) && ["published-language", "open-host-service"].includes(pattern);
   const inherited = ext.length > 0 && !wePublish;
   const owners = inherited ? ext : or(teamsOwning(A, [domain]), ["TODO"]);
@@ -114,14 +89,11 @@ function draftEntry(info, A, rel, names, externals, actors) {
   };
   if (otherChannels.length) entry.channels = otherChannels;
   if (inherited) entry.inherited = true;
-  // which way does this cross the ACL: a call we make, or their message arriving
   if (inherited) entry.direction = externals.has(producer) ? "inbound" : "outbound";
   if (hum.length) entry.client = hum[0];
   return entry;
 }
 
-// schemas/<mid>.request.schema.json / examples/<mid>.response.json, by convention beside the
-// main pair: a standalone file the other team can run through their own validator.
 function companionPath(outDir, mid, suffix, kind) {
   const [sub, ext] = kind === "schema" ? ["schemas", ".schema.json"] : ["examples", ".json"];
   return path.join(outDir, sub, `${mid}.${suffix}${ext}`);
@@ -140,14 +112,10 @@ function schemaSkeleton(rel, sid, title, desc, props) {
   };
 }
 
-// Seed description for a property drafted from a connect payload entry. Compound notation
-// (`slaWindow{from, to}`) is kept as a hint; the sub-shape is the author's to design.
 function propSeed(name, raw) {
   return strip(pyStr(raw)) === name ? "TODO" : `TODO — connect payload notation: ${pyStr(raw)}`;
 }
 
-// [(payload_name(p), p)] with unnamed entries dropped. Python's dict comprehension over the
-// pairs makes a repeated name collapse to one property; Object.fromEntries does the same.
 const namedProps = (raw) => raw.map((p) => [payloadName(p), p]).filter(([n]) => truthy(n));
 
 export function cmdPrefill(a, dddDir, print) {
@@ -214,7 +182,7 @@ export function cmdPrefill(a, dddDir, print) {
   for (const [mid, info] of xp) {
     const entry = entryOf(mid);
     const isQuery = get(entry, "kind") === "query";
-    const params = [...asList(or(info.payload, []))]; // a query's `payload` is its request parameters
+    const params = [...asList(or(info.payload, []))];
     const raw = isQuery
       ? [...asList(or(info.response_payload, []))]
       : or(info.payload, [...asList(or(get(or(discoverLookup(A, mid), {}), "data"), []))]);
@@ -224,7 +192,7 @@ export function cmdPrefill(a, dddDir, print) {
       const sch = loadJsonOrNull(spath);
       if (isDict(sch) && !a.no_schema_refresh) {
         if (!has(sch, "properties")) sch.properties = {};
-        const have = propertyNames(sch); // at any depth: a payload already shaped stays shaped
+        const have = propertyNames(sch);
         const added = props.filter(([n]) => !have.has(n));
         if (added.length && !isDict(sch.properties)) sch.properties = {};
         for (const [n, p] of added) sch.properties[n] = { description: propSeed(n, p) };
@@ -235,7 +203,7 @@ export function cmdPrefill(a, dddDir, print) {
       }
     } else {
       let desc = or(get(entry, "description"), "TODO");
-      if (isQuery) { // a query contract describes the RESPONSE; connect's payload is the request
+      if (isQuery) {
         if (!isFilled(desc)) {
           desc = props.length ? "TODO — describe the answer this query returns." : "TODO — design the response payload; connect does not carry it.";
         }
@@ -245,9 +213,6 @@ export function cmdPrefill(a, dddDir, print) {
           desc += ` The caller's parameters are their own contract: schemas/${mid}.request.schema.json.`;
         }
       }
-      // No `parameters`/`response` key here: neither is a JSON Schema keyword, so a validator
-      // ignores it and everything written under it is unenforced. The request and the reply get
-      // their own files below, which are checked like any other schema.
       saveJson(spath, schemaSkeleton(rel, mid, or(get(entry, "name"), titlecase(mid)), desc, props));
       wroteS++;
     }
@@ -258,9 +223,6 @@ export function cmdPrefill(a, dddDir, print) {
         : { TODO: isQuery ? "replace with a realistic response payload" : "replace with realistic values" });
       wroteE++;
     }
-    // A query's main schema is its answer, so its request is the companion; a command that
-    // replies with something carries that reply as a `response` companion. Both halves get
-    // checked, which the old top-level annotation keys never were.
     const extra = [];
     if (isQuery && params.length) {
       extra.push(["request", params.map((x) => [payloadName(x), x]), "What the caller sends. Named in connect as this query's payload."]);
@@ -282,7 +244,6 @@ export function cmdPrefill(a, dddDir, print) {
       }
     }
   }
-  // index
   print(`prefill: ${cpath} — ${entries.length} entrie(s) (${newN} new, ${keptN} merged, ` +
     `${leftovers.length} without a cross-party match), ${wroteS} schema skeleton(s), ` +
     `${wroteE} example stub(s), ${refreshed} propertie(s) added to existing schemas`);
@@ -312,9 +273,6 @@ export function cmdPrefill(a, dddDir, print) {
       `${flowOnly.join(", ")} — design them here and log an open question owned by ddd-connect ` +
       "asking for them in the catalogue");
   }
-  // A channel note on the transport that WON as primary has no home in the entry: `via` and
-  // `delivery` take the enum values and the sentence is left over. It is often the only place a
-  // deployment decision was written down, so surface it here rather than let it evaporate.
   const primaryOf = (mid) => get(or(entryOf(mid), {}), "via");
   const seeded = [...xp].filter(([mid, info]) => truthy(get(info, "idempotency")) || truthy(get(info, "description")) ||
     asList(info.channels).some((c) => isDict(c) && get(c, "via") === primaryOf(mid) && truthy(get(c, "note"))));

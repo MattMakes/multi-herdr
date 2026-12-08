@@ -1,21 +1,3 @@
-// The diagram registry: which generators exist, which of them the present
-// steps allow, and one call that renders every possible diagram to disk
-// with layout memory.
-//
-//   const { available, missing } = available(workspace)
-//   const { written, skipped, warnings } = await renderAll(workspace, { outDir })
-//
-// A generator module exports `available(workspace)` -> { ok, reason, ids },
-// `spec(workspace, opts)` -> spec and `svg(spec, { previous, standalone })`
-// -> { svg, layout, warnings }. Families (flow-<id>, aggregates-<ctx>) take
-// `{ id }` in opts and list every concrete id from available(); the others
-// take no opts and list their one id.
-//
-// Layout memory: every diagram's layout is written beside it as
-// <id>.layout.json and read back from `previousDir` (default: outDir) on
-// the next run unless `relayout` is set, so an unchanged diagram is
-// byte-identical to the last run and a changed one moves only what changed.
-
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -28,7 +10,6 @@ import * as aggregates from './aggregates.mjs';
 import * as eventStorm from './event-storm.mjs';
 import { layoutJson } from './_compose.mjs';
 
-// Order is presentation order: strategy first, then structure, then detail.
 export const GENERATORS = [
   { family: 'context-map', step: 'decompose', module: contextMap },
   { family: 'core-domain-chart', step: 'strategize', module: coreDomainChart },
@@ -39,9 +20,6 @@ export const GENERATORS = [
   { family: 'event-storm', step: 'discover', module: eventStorm },
 ];
 
-// The id a family renders under when its step is missing: the family name
-// with the wildcard the PLAN vocabulary uses, so a reader sees what would
-// appear (flow-<flowId>) rather than nothing.
 function placeholderId(g) {
   return g.family === 'flow' ? 'flow-<flowId>' : g.family === 'aggregates' ? 'aggregates-<contextId>' : g.family;
 }
@@ -61,7 +39,6 @@ export function available(workspace) {
   return out;
 }
 
-// Every spec the workspace allows, in presentation order.
 export function specs(workspace) {
   const out = [];
   for (const { id, family } of available(workspace).available) {
@@ -107,7 +84,6 @@ export async function renderAll(workspace, { outDir, previousDir, standalone = t
       written.push({ id: spec.id, svg: svgPath, layout: layoutPath, kind: spec.kind });
       for (const w of result.warnings || []) warnings.push(`${spec.id}: ${w}`);
     } catch (error) {
-      // One broken diagram must not take the others down: report and go on.
       skipped.push({ id, reason: `render failed: ${error && error.message ? error.message : error}` });
       warnings.push(`${id}: ${error && error.stack ? error.stack : error}`);
     }

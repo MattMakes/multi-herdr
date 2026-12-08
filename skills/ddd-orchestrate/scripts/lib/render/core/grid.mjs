@@ -1,11 +1,6 @@
 // derived from archify: renderers/architecture/grid.mjs (MIT)
 // derived from archify: renderers/shared/layout-report.mjs (MIT)
 // derived from archify: renderers/architecture/render-architecture.mjs (MIT)
-//
-// Grid placement: row/col cells become x/y, nodes become measured boxes,
-// boundaries wrap their member boxes with padding. autoGrid() assigns cells
-// when the caller does not, by longest-path layering, so every diagram has a
-// deterministic layout with no auto-layout engine.
 
 import { textWidth } from './textfit.mjs';
 
@@ -17,9 +12,6 @@ export const DEFAULT_GRID = {
   gapY: 56,
 };
 
-// Boundary padding: pad on left/right, a taller top band so the frame label
-// never collides with the first member, and a little extra at the bottom so
-// the frame reads as containing rather than clipping its members.
 export const BOUNDARY = {
   pad: 24,
   top: 30,
@@ -30,7 +22,6 @@ export function gridSettings(overrides = {}) {
   return { ...DEFAULT_GRID, ...overrides };
 }
 
-// Top-left corner of the cell at (row, col).
 export function cellToXY(row, col, grid = DEFAULT_GRID) {
   const [ox, oy] = grid.origin;
   return [ox + col * (grid.cellW + grid.gapX), oy + row * (grid.cellH + grid.gapY)];
@@ -44,9 +35,6 @@ function hasPos(node) {
   return Array.isArray(node.pos) && node.pos.length === 2;
 }
 
-// A measured box for one node. Explicit `pos` wins over row/col; explicit
-// `size` wins over the cell size. cx/cy are precomputed because routing and
-// port selection read them constantly.
 export function componentBox(node, grid = DEFAULT_GRID) {
   const [w, h] = Array.isArray(node.size) ? node.size : [grid.cellW, grid.cellH];
   let x; let y;
@@ -65,9 +53,6 @@ export function componentBox(node, grid = DEFAULT_GRID) {
   };
 }
 
-// Places every node. Nodes without a cell (or pos) are laid out by autoGrid,
-// which also respects the cells the caller did fix. Returns Map id -> box in
-// input order.
 export function placeNodes(nodes, edges = [], grid = DEFAULT_GRID, { maxCols } = {}) {
   const needsAuto = nodes.some((n) => !(hasPos(n) || hasCell(n)));
   const cells = needsAuto ? autoGrid(nodes, edges, { maxCols }) : new Map();
@@ -80,7 +65,6 @@ export function placeNodes(nodes, edges = [], grid = DEFAULT_GRID, { maxCols } =
   return boxes;
 }
 
-// Frame around a set of member boxes. The label band is reserved on top.
 export function boundaryBox(members, {
   label, kind = 'boundary', id, pad = BOUNDARY.pad, top = BOUNDARY.top, bottom = BOUNDARY.bottom,
 } = {}) {
@@ -93,8 +77,6 @@ export function boundaryBox(members, {
   const x = minX - pad;
   const y = minY - top;
   const width = maxX - minX + pad * 2;
-  // The title sits in the top-left corner; its rect is exposed so edge label
-  // placement can keep clear of it (svg.boundary draws it at the same spot).
   const titleRect = label
     ? { x: x + 8, y: y + 2, width: Math.min(width - 12, textWidth(label, 11) + 10), height: 16 }
     : null;
@@ -109,7 +91,6 @@ export function boundaryBox(members, {
   };
 }
 
-// Canvas size that contains every box and boundary plus a margin.
 export function canvasSize(boxes, boundaries = [], {
   margin = 40, minWidth = 320, minHeight = 160, extraBottom = 0,
 } = {}) {
@@ -120,15 +101,6 @@ export function canvasSize(boxes, boundaries = [], {
   return { width: Math.ceil(width), height: Math.ceil(height) };
 }
 
-// ---- Automatic placement ------------------------------------------------------
-
-// Longest-path layering: a node's row is one more than the deepest of its
-// predecessors, so an edge always points downward (or sideways) and readers
-// can follow flow top to bottom. Cycles are broken by ignoring back edges in
-// a DFS from the nodes in input order, which keeps the result deterministic.
-// Columns are the node's order within its layer, in input order, unless
-// `maxCols` wraps a wide layer onto extra rows (a 15-context map with sparse
-// edges would otherwise be one row of 15 columns).
 export function autoGrid(nodes, edges = [], { maxCols } = {}) {
   const ids = nodes.map((n) => n.id);
   const index = new Map(ids.map((id, i) => [id, i]));
@@ -139,7 +111,6 @@ export function autoGrid(nodes, edges = [], { maxCols } = {}) {
   }
   for (const list of out.values()) list.sort((a, b) => index.get(a) - index.get(b));
 
-  // Iterative DFS that classifies back edges (target is on the current stack).
   const state = new Map();
   const back = new Set();
   for (const root of ids) {
@@ -177,8 +148,6 @@ export function autoGrid(nodes, edges = [], { maxCols } = {}) {
     }
   }
 
-  // Fixed cells are honoured; automatic nodes fill the remaining columns of
-  // their layer, wrapping when maxCols is set.
   const fixed = new Map();
   for (const n of nodes) if (hasCell(n)) fixed.set(n.id, { row: n.row, col: n.col });
   const taken = new Set([...fixed.values()].map((c) => `${c.row},${c.col}`));

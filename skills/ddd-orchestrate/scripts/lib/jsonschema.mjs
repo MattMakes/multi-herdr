@@ -1,22 +1,3 @@
-// The JSON-Schema subset validator shared by `ddd validate` and `ddd contracts check`.
-//
-// Ported from two Python twins that had drifted apart: validate.py knew five keywords
-// (type, enum, required, properties, items) and contracts.py grew into the 2020-12
-// subset below ($ref, oneOf/anyOf/allOf/not/if, const, patternProperties, bounds and so
-// on). Their message strings for the shared keywords are identical, so one module can
-// serve both callers. `checkSchema` is the contracts.py superset; `checkSchemaCore` is
-// the validate.py subset, kept because the shared step schemas use `additionalProperties`,
-// `minItems` and `pattern`, which validate.py silently ignored and whose goldens therefore
-// never mention. Leaf 1.1.2 picks whichever keeps `validate` byte-identical.
-//
-// Message fidelity: the Python strings embed `repr()` of values and `type(v).__name__`,
-// so this file carries small Python formatters (pyRepr, pyDumps, pyNum). Two things a
-// JSON.parse'd value cannot reproduce: Python keeps `1.0` as a float (so `expected
-// integer, got float` never happens here, `1.0` is an integer in JS), and Python keeps
-// integer-like object keys in insertion order (JS lists them first). Neither occurs in
-// the shipped schemas or examples.
-//
-// Zero dependencies, ESM, Node >= 18.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,11 +5,6 @@ import { fileURLToPath } from "node:url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const SCHEMA_DIR = path.resolve(HERE, "..", "schemas");
 
-// ---------------------------------------------------------------------------
-// Keyword vocabulary (contracts.py). A key outside SCHEMA_KEYWORDS at a schema
-// position is an error, because every validator ignores it and the rule it
-// describes is unenforced.
-// ---------------------------------------------------------------------------
 export const SCHEMA_KEYWORDS = new Set([
   "$schema", "$id", "$ref", "$defs", "definitions", "$comment", "$anchor",
   "title", "description", "default", "examples", "deprecated", "readOnly", "writeOnly", "format",
@@ -45,17 +21,12 @@ const SUB_MAP = ["properties", "patternProperties", "$defs", "definitions", "dep
 const SUB_LIST = ["allOf", "anyOf", "oneOf", "prefixItems"];
 const CONDITIONAL_KEYWORDS = ["anyOf", "oneOf", "allOf", "not", "if", "const", "dependentRequired", "dependentSchemas"];
 
-// ---------------------------------------------------------------------------
-// Python value helpers.
-// ---------------------------------------------------------------------------
 const isDict = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const isInt = (v) => typeof v === "number" && Number.isInteger(v);
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 const has = (o, k) => isDict(o) && Object.prototype.hasOwnProperty.call(o, k);
-// Python's `d.get(k)`: None when the key is absent, the value (which may be None) otherwise.
 const get = (o, k) => (has(o, k) ? o[k] : null);
 
-// type(value).__name__ for a JSON.parse'd value.
 export function pyTypeName(v) {
   if (v === null || v === undefined) return "NoneType";
   if (typeof v === "boolean") return "bool";
@@ -65,8 +36,6 @@ export function pyTypeName(v) {
   return "dict";
 }
 
-// repr()/str() of a number: ints print in full, floats follow float.__repr__
-// (shortest round trip, fixed notation for exponents in [-4, 16), else `1e-05` style).
 export function pyNum(n) {
   if (Number.isInteger(n)) return Math.abs(n) < 1e21 ? String(n) : BigInt(n).toString();
   if (!Number.isFinite(n)) return Number.isNaN(n) ? "nan" : (n < 0 ? "-inf" : "inf");
@@ -91,8 +60,6 @@ export function pyNum(n) {
   return (neg ? "-" : "") + out;
 }
 
-// repr() of a str: single quotes unless the text has a single quote and no double
-// quote; backslash, the quote, \n \r \t escaped; other control characters as \xNN.
 export function pyStrRepr(s) {
   const q = s.includes("'") && !s.includes('"') ? '"' : "'";
   let out = q;
@@ -110,7 +77,6 @@ export function pyStrRepr(s) {
   return out + q;
 }
 
-// repr() of any JSON value.
 export function pyRepr(v) {
   if (v === null || v === undefined) return "None";
   if (typeof v === "boolean") return v ? "True" : "False";
@@ -120,13 +86,10 @@ export function pyRepr(v) {
   return `{${Object.keys(v).map((k) => `${pyStrRepr(k)}: ${pyRepr(v[k])}`).join(", ")}}`;
 }
 
-// str() of any JSON value: the same as repr() except for strings.
 export function pyStr(v) {
   return typeof v === "string" ? v : pyRepr(v);
 }
 
-// json.dumps(). Defaults follow Python: ensure_ascii=True, separators (", ", ": "),
-// no indent. indent=N switches to the multi-line layout Python uses.
 export function pyDumps(v, { indent = null, sortKeys = false, ensureAscii = true } = {}) {
   const str = (s) => {
     let out = '"';
@@ -167,7 +130,6 @@ function cmpStr(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-// Python `==` on JSON values: 1 == 1.0 == True, deep for lists and dicts.
 export function pyEq(a, b) {
   const numLike = (v) => typeof v === "number" || typeof v === "boolean";
   if (numLike(a) && numLike(b)) return Number(a) === Number(b);
@@ -181,23 +143,16 @@ export function pyEq(a, b) {
   return ka.length === kb.length && ka.every((k) => has(b, k) && pyEq(a[k], b[k]));
 }
 
-// Python len(): code points for strings, entries for lists and dicts.
 function pyLen(v) {
   if (typeof v === "string") return [...v].length;
   if (Array.isArray(v)) return v.length;
   return Object.keys(v).length;
 }
 
-// re.compile / re.search stand-ins. JS and Python regex syntax agree on everything
-// the shipped schemas use; a pattern JS rejects is reported the way Python reports
-// a re.error.
 function compileRe(pat) {
   try { return new RegExp(pat); } catch { return null; }
 }
 
-// ---------------------------------------------------------------------------
-// The validator.
-// ---------------------------------------------------------------------------
 export function typeOk(value, t) {
   if (Array.isArray(t)) return t.some((x) => typeOk(value, x));
   switch (t) {
@@ -212,7 +167,6 @@ export function typeOk(value, t) {
   }
 }
 
-// Every key at a schema position must be a keyword this checker evaluates.
 export function vocabProblems(schema, p, out) {
   if (!isDict(schema)) return;
   for (const k of Object.keys(schema)) {
@@ -235,7 +189,6 @@ export function vocabProblems(schema, p, out) {
   }
 }
 
-// True when the schema encodes a rule beyond shape: a negative example should prove it.
 export function hasConditional(schema) {
   if (!isDict(schema)) return false;
   if (CONDITIONAL_KEYWORDS.some((k) => has(schema, k))) return true;
@@ -249,8 +202,6 @@ export function hasConditional(schema) {
   return false;
 }
 
-// Follow a local $ref so `$defs` is usable. External refs are left alone;
-// vocabProblems reports them. Mirrors contracts.py `_resolve`.
 export function resolveRef(schema, root, depth = 0) {
   while (isDict(schema) && typeof get(schema, "$ref") === "string" && depth < 20) {
     const ref = schema.$ref;
@@ -282,7 +233,6 @@ function valid(value, schema, root) {
   return probs.length === 0;
 }
 
-// contracts.py `check_schema`: the full subset. Messages are appended to `out`.
 export function checkSchema(value, schema, p, out, root = null) {
   root = root === null || root === undefined ? schema : root;
   schema = resolveRef(schema, root);
@@ -427,8 +377,6 @@ export function checkSchema(value, schema, p, out, root = null) {
   }
 }
 
-// validate.py `check_schema`: type, enum, required, properties, items only, no $ref.
-// Same message strings as the superset, so a caller can switch without a wording change.
 export function checkSchemaCore(value, schema, p, out) {
   if (!isDict(schema)) return;
   if (value === undefined) value = null;
@@ -453,7 +401,6 @@ export function checkSchemaCore(value, schema, p, out) {
   }
 }
 
-// Python truthiness of a `type` value: a non-empty string or non-empty list.
 function truthy(t) {
   if (t === null || t === undefined || t === false) return false;
   if (typeof t === "string" || Array.isArray(t)) return t.length > 0;
@@ -470,7 +417,6 @@ function pyIn(value, coll) {
 const asList = (v) => (Array.isArray(v) ? v : []);
 const orDict = (v) => (isDict(v) ? v : {});
 
-// shared/schemas/<name>.schema.json, or null when it cannot be read (validate.py `load_schema`).
 export function loadSchema(name) {
   try {
     return JSON.parse(fs.readFileSync(path.join(SCHEMA_DIR, `${name}.schema.json`), "utf8"));

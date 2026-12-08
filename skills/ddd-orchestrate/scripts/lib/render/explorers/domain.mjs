@@ -1,16 +1,9 @@
-// The domain tree: context -> aggregates -> invariants / commands / events /
-// transitions, then services, ports with adapters and read models. Joined from
-// decompose (which contexts exist), define (purpose, classification, canvas facts),
-// organise (team, deployable), strategize (classification when define is missing)
-// and code (everything below the context). Two levels open by default.
 import { contextColor } from "../core/palette.mjs";
 import {
   esc, slug, chip, ctxChip, fold, row, dl, ul, h, table, emptyNote, section, toolbar,
   idLink, usedIn, home, entryFor, isDict, asList,
 } from "./html.mjs";
 
-// The contexts of a workspace in decompose order, each with what every step says
-// about it. Exported so the stores explorer and the checks share one join.
 export function contexts(workspace) {
   const { steps, index } = workspace;
   const dec = steps.decompose || {};
@@ -32,8 +25,6 @@ export function contexts(workspace) {
   for (const ctx of byId.values()) {
     ctx.team = asList(org.teams).find((t) => isDict(t) && asList(t.owns_contexts).includes(ctx.id)) || null;
     ctx.deployables = asList(org.deployables).filter((d) => isDict(d) && asList(d.contexts).includes(ctx.id));
-    // Classification: define's canvas wins; otherwise strategize's line for the
-    // context's first subdomain.
     const sc = ctx.define && isDict(ctx.define.strategic_classification) ? ctx.define.strategic_classification : null;
     const sub = ctx.decompose ? asList(ctx.decompose.subdomains).map((s) => classBySub.get(String(s))).find(Boolean) : null;
     ctx.classification = sc ? sc.domain : sub ? sub.type : null;
@@ -92,7 +83,6 @@ function contextNode(ctx, workspace, claim) {
     parts.push(dl([["Kind of context", `${asList(def.domain_roles).map((r) => chip(r)).join("")}${def.domain_roles_rationale ? ` <span class="x-muted">${esc(def.domain_roles_rationale)}</span>` : ""}`]]));
   }
 
-  // Aggregates, or an honest line when there are none.
   const aggs = asList(code.aggregates).filter(isDict);
   if (aggs.length) {
     parts.push(h("Aggregates", aggs.length));
@@ -102,8 +92,6 @@ function contextNode(ctx, workspace, claim) {
     parts.push(`<p class="x-muted">No aggregates recorded${ctx.pattern ? ` (${esc(ctx.pattern)})` : ""}${owned.length ? `; decompose named ${owned.map((a) => `<code>${esc(a)}</code>`).join(", ")}` : ""}.</p>`);
   }
 
-  // Commands and events the context owns, from decompose, so a context without
-  // aggregates still shows what it handles and emits.
   const ownsC = asList(dec.owns_commands);
   const ownsE = asList(dec.owns_events);
   if (ownsC.length || ownsE.length) {
@@ -113,7 +101,6 @@ function contextNode(ctx, workspace, claim) {
     ]));
   }
 
-  // Canvas facts (define): rules, metrics, collaborators, words.
   if (asList(def.business_decisions).length) parts.push(h("Rules it decides") + ul(asList(def.business_decisions).map((x) => esc(x))));
   for (const side of ["inbound", "outbound"]) {
     const rows = asList(def[side]).filter(isDict).map((x) => [
@@ -124,7 +111,6 @@ function contextNode(ctx, workspace, claim) {
   }
   if (asList(def.verification_metrics).length) parts.push(h("How you know it is healthy") + ul(asList(def.verification_metrics).map((x) => esc(x))));
 
-  // Services, ports, adapters, read models (code).
   const svc = [...asList(code.domain_services).map((s) => ({ ...s, _k: "domain" })), ...asList(code.application_services).map((s) => ({ ...s, _k: "application" }))].filter(isDict);
   if (svc.length) {
     parts.push(fold({
@@ -214,14 +200,11 @@ function aggregateNode(a, ctx, workspace, claim) {
   });
 }
 
-// A command / event / message leaf: a searchable chip linking to the id's home.
 function leaf(kind, id, index, step, cls) {
   const k = cls || kind;
   return `<span class="x-leaf x-leaf-${esc(k)}"${` data-kind="${esc(kind)}" data-id="${esc(id)}" data-search-row="${esc(id)}" data-search-text="${esc(id)}"`}>${idLink(index, String(id), step, { cls: "x-leaf-a" })}</span>`;
 }
 
-// Project-relative artifact path -> href relative to the page in ddd/. Pages live at
-// ddd/review.html, so "ddd/08-define/x.md" becomes "08-define/x.md".
 export function relHref(p, workspace) {
   const rel = String((workspace.manifest && workspace.manifest.ddd_dir) || "ddd").replace(/^\/+|\/+$/g, "");
   const s = String(p);

@@ -1,19 +1,6 @@
-// The worklist: everything that needs a person, worst first, in one printed order.
-//
-// Carried from review.py's build_worklist/note_trace with one addition at the top of
-// the order: an OPEN DECISION (a decisions[] entry with no chosen option) leads,
-// because a design that has not decided is not yet a design somebody can check.
-//
-// Each item is copied from the run's JSON or from a gate's output. Nothing is
-// invented here, and the order is printed on the page so it is never a matter of
-// taste. Every item carries `anchor`, the id of the element that shows the thing on
-// this page (a decision row, an artifact node, a step), so the list is a table of
-// contents for the evidence, not a summary of it.
-
 import { STEPS, FOLDER, STEP_NO } from "../../workspace.mjs";
 import { decisionRows, slug } from "../explorers/index.mjs";
 
-// Printed on the page so the ordering is never a matter of taste.
 export const ORDER = [
   ["decision", "Not yet decided", "A call the chain argued but did not make. Every step after it is built on one of the options."],
   ["blocking", "Stops the work", "Somebody has to answer this before the work downstream can be trusted."],
@@ -27,27 +14,18 @@ export const SEVERITY = Object.fromEntries(ORDER.map(([k], i) => [k, i]));
 export const KIND_LABEL = Object.fromEntries(ORDER.map(([k, l]) => [k, l]));
 export const KIND_WHY = Object.fromEntries(ORDER.map(([k, , w]) => [k, w]));
 
-// A guess about one of these is the expensive kind.
 export const COSTLY = /\b(money|currency|price|pay|payment|charge|billing|invoice|refund|identity|identit|auth|permission|access|tenant|owner|legal|regulat|complian|retention|audit|privacy|gdpr|pii|language|framework|runtime|datastore|database)\w*/i;
 
 const isDict = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const asList = (v) => (Array.isArray(v) ? v : []);
 const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-// Did the target step name this note?
-//
-// The contract says a step that merely AGREES with a note must not repeat it, so
-// silence is what a correctly consumed note looks like. This can therefore never be
-// a verdict: it is a prompt to go and check. Matching is strict (`<source> <ID>`) so
-// a target's own note ids cannot be mistaken for a citation.
 export function noteTrace(sourceStep, noteId, targetDoc) {
   if (!targetDoc) return true;
   const pat = new RegExp(`\\b${escapeRe(sourceStep)}(?:'s)?\\s+${escapeRe(noteId)}\\b`, "i");
   return pat.test(JSON.stringify(targetDoc));
 }
 
-// The anchor of an indexed object on this page: its node in the artifact browser
-// (slug of the index key), which every indexed id is guaranteed to have.
 function artifactAnchor(index, step, collection, id) {
   if (!index || id === undefined || id === null) return null;
   const entry = index.get(`${step}:${collection}:${id}`);
@@ -61,7 +39,6 @@ export function buildWorklist(workspace, gates) {
     items.push({ kind, step, title: String(title || "").trim(), detail: String(detail || "").trim(), source, extra });
   };
 
-  // 0. open decisions, in the explorers' order (blocking ones first, then by step)
   for (const row of decisionRows(workspace)) {
     if (!row.open) continue;
     const opts = row.options.map((o) => `${o.id}: ${o.summary}`).filter(Boolean);
@@ -71,7 +48,6 @@ export function buildWorklist(workspace, gates) {
       { anchor: row.anchor, id: row.id, blocking: row.blocking, kind: row.kind, madeBy: row.madeBy });
   }
 
-  // 1. blocking questions
   for (const s of STEPS) {
     const d = steps[s];
     if (!isDict(d)) continue;
@@ -83,7 +59,6 @@ export function buildWorklist(workspace, gates) {
     }
   }
 
-  // 2 + 6. gate output, exactly as the gates said it
   const v = gates.validate || {};
   for (const [sev, kind] of [["errors", "error"], ["warnings", "warning"]]) {
     for (const row of asList(v[sev])) {
@@ -97,7 +72,6 @@ export function buildWorklist(workspace, gates) {
     for (const msg of asList(c[sev])) add(kind, "contracts", String(msg), "", "ddd contracts check", { anchor: "contracts" });
   }
 
-  // 3. low-confidence assumptions
   for (const s of STEPS) {
     const d = steps[s];
     if (!isDict(d)) continue;
@@ -111,7 +85,6 @@ export function buildWorklist(workspace, gates) {
     }
   }
 
-  // 5. notes with no visible trace in the step they were addressed to
   for (const s of STEPS) {
     const d = steps[s];
     if (!isDict(d)) continue;
@@ -128,7 +101,6 @@ export function buildWorklist(workspace, gates) {
     }
   }
 
-  // Stable sort: severity, then the expensive guesses first, then step order.
   items.forEach((it, i) => { it._i = i; });
   items.sort((x, y) => (SEVERITY[x.kind] ?? 9) - (SEVERITY[y.kind] ?? 9)
     || (x.extra.costly ? 0 : 1) - (y.extra.costly ? 0 : 1)

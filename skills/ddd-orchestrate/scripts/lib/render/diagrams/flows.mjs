@@ -1,15 +1,3 @@
-// Message flows: one sequence diagram per connect flow. Lifelines are the
-// participants in order of first appearance (a reader meets them as the
-// story does), one arrow per step in `seq` order, the message name above
-// the arrow, the transport (`via`) as a quiet mono caption under it, the
-// step number in a small disc at the arrow's tail. Sync commands are solid
-// with a filled head, async events dashed with an open head, queries
-// dotted, so the difference survives monochrome print.
-//
-// No ELK: a sequence diagram is a grid of columns (lifelines) and rows
-// (steps). Column spacing grows to fit the widest label that has to sit
-// between two neighbouring lifelines, so labels never run over a lifeline.
-
 import {
   makeSpec, fixedLayout, compose, composeParts, titleCase, text, rect, group, MARGIN, textWidth,
 } from './_compose.mjs';
@@ -37,9 +25,6 @@ export function available(workspace) {
   return { ok: true, reason: '', ids: flows.map((f) => `flow-${f.id}`) };
 }
 
-// Who a participant is, so the header box takes the right colour: a bounded
-// context keeps its palette slot, an actor is drawn as a person, anything
-// else that discover/understand calls an external system is external.
 function classify(id, workspace) {
   const s = workspace.steps || {};
   const contexts = new Map(((s.decompose || {}).bounded_contexts || []).map((c) => [c.id, c]));
@@ -94,14 +79,11 @@ export function spec(workspace, { id } = {}) {
   });
 }
 
-// Column x for each lifeline and the rows for each step.
 function place(spec) {
   const nodes = spec.graph.nodes;
   const edges = spec.graph.edges;
   const col = new Map(nodes.map((n, i) => [n.id, i]));
   const headW = new Map(nodes.map((n) => [n.id, Math.max(HEAD_W_MIN, textWidth(n.label, 13) + 32)]));
-  // Gap i is between lifeline i and i+1. A label spanning several gaps
-  // shares its width across them.
   const gaps = new Array(Math.max(0, nodes.length - 1)).fill(COL_GAP_MIN);
   for (const e of edges) {
     const a = col.get(e.from);
@@ -112,7 +94,6 @@ function place(spec) {
     const need = (Math.max(textWidth(e.label, LABEL_FONT), textWidth(e.via, VIA_FONT)) + 48) / (hi - lo);
     for (let i = lo; i < hi; i += 1) gaps[i] = Math.max(gaps[i], need);
   }
-  // A gap must also clear the two header boxes on either side of it.
   nodes.forEach((n, i) => {
     if (i < gaps.length) gaps[i] = Math.max(gaps[i], headW.get(n.id) / 2 + headW.get(nodes[i + 1].id) / 2 + 24);
   });
@@ -142,7 +123,6 @@ function routes(spec, geo) {
     let points;
     let labelAt;
     if (a === b) {
-      // A self message loops out to the right and back.
       points = [{ x: xa, y: y - 10 }, { x: xa + 48, y: y - 10 }, { x: xa + 48, y: y + 10 }, { x: xa + 6, y: y + 10 }];
       labelAt = { x: xa + 56 + textWidth(e.label, LABEL_FONT) / 2, y: y - 2 };
     } else {
@@ -155,8 +135,6 @@ function routes(spec, geo) {
   return out;
 }
 
-// Everything but the <svg> wrapper: the layout plus the underlay (lifelines)
-// and extras (step discs, via captions) compose() needs.
 export function build(spec) {
   const geo = place(spec);
   const laid = fixedLayout({ nodes: geo.boxes, edges: routes(spec, geo), width: geo.width, height: geo.height });
@@ -177,8 +155,6 @@ export function build(spec) {
     const xb = geo.xs[b];
     const dir = xb >= xa ? 1 : -1;
     const tail = a === b ? { x: xa - 12, y: y - 10 } : { x: xa + dir * 11, y };
-    // Step number: a disc at the tail so the eye can follow 1, 2, 3 down
-    // the page even when arrows change direction.
     extras.push(group([
       `<circle cx="${tail.x}" cy="${tail.y}" r="7.5" fill="var(--fg)" stroke="var(--bg)" stroke-width="1"/>`,
       text(tail.x, tail.y + 3, String(e.seq), { cls: 't-seq', size: 8.5, weight: 700, fill: 'var(--bg)' }),

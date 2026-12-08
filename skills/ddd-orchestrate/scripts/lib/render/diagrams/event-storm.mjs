@@ -1,17 +1,3 @@
-// Event storm timeline: discover phases as swim-columns left to right, the
-// events of each phase in sequence order as orange stickies, the command
-// that triggers each event above it (blue) with its actor above that
-// (yellow, or pink for an external system), policies (lilac) in the row
-// under the events pointing at the command they fire, read models (green)
-// beside the command they inform, hotspots as magenta markers on the event
-// they are near, and a vertical divider after each pivotal event.
-//
-// No ELK: a timeline is a grid. One "slot" per event holds the whole
-// vertical stack for it; a phase wider than WRAP slots wraps onto a second
-// band of rows, so forty events stay readable instead of becoming a strip
-// six metres wide. Layout is pure arithmetic over the spec, so a spec read
-// back from disk renders identically.
-
 import {
   makeSpec, fixedLayout, compose, composeParts, titleCase, text, rect, group, MARGIN, esc, textWidth,
 } from './_compose.mjs';
@@ -36,16 +22,11 @@ export function available(workspace) {
   return { ok: true, reason: '', ids: [ID] };
 }
 
-// A sticky is one or two lines; a name too long for one line at 12px is
-// split at the word nearest the middle so it reads as two lines rather
-// than an ellipsis.
 export function stickyText(name) {
   const str = String(name || '');
   if (textWidth(str, 12) <= STICKY_W - 12) return { label: str };
   const words = str.split(/\s+/);
   if (words.length < 2) return { label: str };
-  // Pick the split whose worse-fitting half is the most legible: boxed()
-  // shrinks the label (12px) and sublabel (10px) to the sticky's width.
   const avail = STICKY_W - 12;
   const fit = (str, max) => Math.min(max, avail / Math.max(1, textWidth(str, 1)));
   let best = 1;
@@ -57,10 +38,6 @@ export function stickyText(name) {
   return { label: words.slice(0, best).join(' '), sublabel: words.slice(best).join(' ') };
 }
 
-// A policy reads "when <event>, then <commands>": the name is usually the
-// sentence "Whenever X, do Y", which no sticky can hold, so the two halves
-// go on two lines and the event/command names stand in when the sentence
-// does not split at a comma.
 export function policyText(p, d) {
   const name = String(p.name || '');
   const m = /^\s*(?:whenever|when)\s+(.+?)\s*,\s*(?:then\s+)?(.+)$/i.exec(name);
@@ -84,8 +61,6 @@ export function spec(workspace) {
   const externals = new Map((d.external_systems || []).map((x) => [x.id, x]));
   const pivotal = new Set([...(d.pivotal_events || []), ...events.filter((e) => e.pivotal).map((e) => e.id)]);
 
-  // Events without a known phase get a trailing "unphased" column rather
-  // than being dropped: a missing phase is a modelling gap worth seeing.
   const orphan = events.filter((e) => !phaseIds.has(e.phase));
   const lanes = phases.map((p) => ({ id: p.id, label: p.name || titleCase(p.id) }));
   if (orphan.length) lanes.push({ id: '_unphased', label: 'No phase' });
@@ -93,7 +68,7 @@ export function spec(workspace) {
   const nodes = [];
   const edges = [];
   const usedCommands = new Set();
-  const slotOf = new Map(); // event id -> { lane, index }
+  const slotOf = new Map();
   const laneCounts = new Map(lanes.map((l) => [l.id, 0]));
   const pushSlot = (laneId, event, command) => {
     const index = laneCounts.get(laneId);
@@ -135,16 +110,11 @@ export function spec(workspace) {
       edges.push({ id: `${cmd.id}->${e.id}`, from: cmd.id, to: e.id, kind: 'command' });
     }
   }
-  // Commands that produce nothing (a request to an external system, say)
-  // still belong on the wall: a slot of their own at the end of the phase
-  // whose policy fires them, else the last lane.
   const policies = d.policies || [];
   for (const c of commands.values()) {
     if (usedCommands.has(c.id)) continue;
     const firedBy = policies.find((p) => (p.then || []).includes(c.id));
     const whenSlot = firedBy ? slotOf.get(firedBy.when) : null;
-    // Next best: the phase where the owning context's events happen (a
-    // request to Stripe belongs beside the charge, not at the end).
     let ownerLane = null;
     const owner = (dec?.bounded_contexts || []).find((bc) => (bc.owns_commands || []).includes(c.id));
     if (owner) {
@@ -154,7 +124,6 @@ export function spec(workspace) {
     const laneId = whenSlot ? whenSlot.lane : ownerLane || lanes[lanes.length - 1].id;
     pushSlot(laneId, null, c);
   }
-  // Policies: under their `when` event, arrows to the commands they fire.
   for (const p of policies) {
     const at = slotOf.get(p.when);
     if (!at) continue;
@@ -162,8 +131,6 @@ export function spec(workspace) {
     edges.push({ id: `${p.when}->${p.id}`, from: p.when, to: p.id, kind: 'event' });
     for (const cid of p.then || []) if (usedCommands.has(cid)) edges.push({ id: `${p.id}->${cid}`, from: p.id, to: cid, kind: 'command' });
   }
-  // Read models: in the actor row beside the command they inform, which is
-  // where a reader looks for "what did the actor see before deciding".
   for (const rm of d.read_models || []) {
     const cmdNode = nodes.find((n) => n.id === rm.informs && n.row === 'command');
     if (!cmdNode) continue;
@@ -185,15 +152,11 @@ export function spec(workspace) {
   });
 }
 
-// Geometry: lanes side by side; within a lane, slots run left to right
-// and wrap every `wrap` slots onto a new band (a band is the four rows).
-// A slot holding a read model is wider: the read model sits left of its
-// command and the stack keeps to the right.
 function place(spec) {
   const wrap = spec.wrap || WRAP;
   const lanes = spec.lanes || [];
   const nodes = spec.graph.nodes;
-  const slotW = new Map(); // `${lane}/${slot}` -> width
+  const slotW = new Map();
   const slotsPerLane = new Map(lanes.map((l) => [l.id, 0]));
   for (const n of nodes) {
     const key = `${n.lane}/${n.slot}`;
@@ -205,7 +168,7 @@ function place(spec) {
   const bandH = rowsPerBand * ROW_H;
   const laneX = new Map();
   const laneW = new Map();
-  const slotX = new Map(); // `${lane}/${slot}` -> x offset within the lane
+  const slotX = new Map();
   const bandsOf = new Map();
   let x = MARGIN;
   for (const l of lanes) {
@@ -254,15 +217,10 @@ function routes(spec, boxes) {
     const bc = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
     let points;
     if (Math.abs(ac.x - bc.x) < 1) {
-      // Same slot, vertical neighbour: a straight drop.
       points = ac.y < bc.y ? [{ x: ac.x, y: a.y + a.h }, { x: bc.x, y: b.y }] : [{ x: ac.x, y: a.y }, { x: bc.x, y: b.y + b.h }];
     } else if (Math.abs(ac.y - bc.y) < 1) {
       points = ac.x < bc.x ? [{ x: a.x + a.w, y: ac.y }, { x: b.x, y: bc.y }] : [{ x: a.x, y: ac.y }, { x: b.x + b.w, y: bc.y }];
     } else if (ac.y > bc.y) {
-      // Policy (bottom row) to the command it fires (upper row, another
-      // slot): leave sideways, climb in the gap beside the target slot and
-      // enter the command from its side, so the arrowhead never lands on
-      // the command -> event arrow below the command.
       const dir = bc.x > ac.x ? 1 : -1;
       const startX = dir > 0 ? a.x + a.w : a.x;
       const midX = dir > 0 ? b.x - 8 : b.x + b.w + 8;
@@ -284,23 +242,19 @@ export function build(spec) {
   const underlay = [];
   const extras = [];
   const dId = spec.id;
-  // Lane columns: a tinted band with the phase name in the head.
   geo.lanes.forEach((l, i) => {
     const y = MARGIN;
     const h = geo.height - MARGIN * 2;
     underlay.push(rect({ x: l.x - 8, y, width: l.w + 16, height: h, rx: 8, cls: 'lane', fill: i % 2 ? 'var(--grid)' : 'var(--node-fill)', stroke: 'none', 'data-lane': l.id }));
     underlay.push(text(l.x + l.w / 2, y + 22, l.label, { cls: 't-boundary t-title', size: 13, weight: 600, width: l.w }));
   });
-  // Pivotal events: a divider on the right edge of their slot, full height.
   for (const n of spec.graph.nodes) {
     if (!n.pivotal) continue;
     const b = geo.boxes.get(n.id);
     const x = b.x + b.w + (SLOT_W - STICKY_W) / 2;
     extras.push(`<path d="M ${x} ${MARGIN + PHASE_HEAD - 8} V ${geo.height - MARGIN}" class="pivotal-divider" stroke="var(--event)" stroke-width="2" stroke-dasharray="2 6" fill="none" data-pivotal="${esc(n.id)}"/>`);
-    // The word sits at the foot of the divider, where no lane title is.
     extras.push(text(x, geo.height - MARGIN - 6, 'pivotal', { cls: 't-muted', size: 8 }));
   }
-  // Hotspots: a magenta marker on the top-right corner of the event.
   for (const h of spec.hotspots || []) {
     const b = geo.boxes.get(h.near);
     if (!b) continue;
@@ -313,8 +267,6 @@ export function build(spec) {
     ], { class: 'hotspot', 'data-hotspot': h.id }));
   }
   const catalog = { nodes: { hotspot: 'Hotspot' }, edges: { command: 'triggers', event: 'when', query: 'informs' } };
-  // The legend lists what is used; a hotspot is a marker, not a node, so
-  // add it by hand when present.
   const specForLegend = (spec.hotspots || []).length
     ? { ...spec, graph: { ...spec.graph, nodes: [...spec.graph.nodes, { id: '_hotspot-legend', kind: 'hotspot', sticky: true }] } }
     : spec;

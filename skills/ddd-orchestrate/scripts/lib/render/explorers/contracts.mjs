@@ -1,7 +1,3 @@
-// Contract explorer: one node per cross-party message with its field tree, the
-// example value beside every field, request/response halves, negative examples and
-// provenance. Schemas and examples are read from the workspace (already parsed);
-// nothing is inferred from the Markdown.
 import { resolveRef } from "../../jsonschema.mjs";
 import {
   esc, slug, chip, fold, dl, ul, h, table, emptyNote, section, toolbar,
@@ -9,14 +5,8 @@ import {
 } from "./html.mjs";
 import { relHref } from "./domain.mjs";
 
-// Field rows of a schema, walked in parallel with the example value. Each row:
-// { path, depth, type, required, description, example, branch, constraints }.
-// Exported so the check can compare the HTML with the same walk.
 export function fieldRows(schema, example, root = schema) {
   const rows = [];
-  // Cycles through $ref would loop; a schema object is visited once per path. The
-  // guard is keyed on the object, not the path alone, because allOf parts share the
-  // parent's path and must all be walked.
   const seen = new Map();
   const walk = (node, value, prefix, depth, requiredHere, branch) => {
     node = resolveRef(node, root);
@@ -34,7 +24,6 @@ export function fieldRows(schema, example, root = schema) {
       rows.push({ path, name, depth, type: typeOf(sub), required: req.has(name), description: isDict(sub) ? sub.description || "" : "", example: ex, branch, constraints: constraintsOf(sub), hasExample: ex !== undefined });
       descend(sub, ex, path, depth + 1);
     }
-    // Branches: each alternative is a labelled sub-tree under the same parent.
     for (const kw of ["oneOf", "anyOf"]) {
       asList(node[kw]).forEach((alt, i) => {
         const a = resolveRef(alt, root);
@@ -102,14 +91,11 @@ export function section_(workspace, gates, opts = {}) {
     if (resp) used.add(`${e.id}.response`);
     return entryNode(e, rec, resp, workspace, claim);
   });
-  // Companion schemas that have no entry (a stray .response or an unlisted schema).
   const orphans = Object.values(schemas || {}).filter((r) => !used.has(r.id) && !r.entry);
   for (const r of orphans) {
     used.add(r.id);
     blocks.push(entryNode({ id: r.id, name: (r.schema && r.schema.title) || r.id, description: (r.schema && r.schema.description) || "", _orphan: true }, r, null, workspace, claim));
   }
-  // Messages connect lists that have no contract, with the reason when contracts
-  // deprecated them.
   const deprecated = new Map(asList(ct && ct.deprecated).filter(isDict).map((d) => [String(d.id), d]));
   const cn = asList(steps.connect && steps.connect.messages).filter((m) => isDict(m) && m.id && !used.has(String(m.id)));
   if (cn.length) {
@@ -191,8 +177,6 @@ function entryNode(e, rec, resp, workspace, claim) {
   });
 }
 
-// One half of a contract: the field tree of a schema beside its example, then the
-// negative examples with their `why`.
 function half(label, rec, e, workspace) {
   const schema = rec && rec.schema;
   const parts = [];
@@ -213,8 +197,6 @@ function half(label, rec, e, workspace) {
     if (top.length) parts.push(`<p class="x-muted x-constraints">${top.map(esc).join(" · ")}</p>`);
     if (rec.example === null || rec.example === undefined) parts.push(`<p class="x-empty">No example file${rec.examplePath ? ` (${esc(relHref(rec.examplePath, workspace))})` : ""}.</p>`);
     else {
-      // The old page printed the whole example; the table shows it per field, so the
-      // full document stays available but folded.
       let text;
       try { text = JSON.stringify(rec.example, null, 2); } catch { text = String(rec.example); }
       if (text.length > 8000) text = `${text.slice(0, 8000)}\n…`;

@@ -1,12 +1,3 @@
-// Aggregate map, one per bounded context that has aggregates in code.json:
-// the context as a frame, each aggregate a pale-yellow sticky naming its
-// root entity and invariant count, the commands it handles as blue
-// stickies flowing in from the left, the events it emits as orange
-// stickies flowing out to the right, and the context's ports as small
-// tabs on the frame edge (driving on the left, driven on the right), which
-// is where a hexagonal reader looks for them. Entities and value objects
-// are listed under the aggregate; invariants go in the notes.
-
 import {
   makeSpec, layoutGraph, placeEdgeLabels, compose, composeParts, titleCase, text, rect, group, GRID_UNIT, textWidth,
 } from './_compose.mjs';
@@ -95,8 +86,6 @@ export function spec(workspace, { id } = {}) {
   });
 }
 
-// A port tab straddling the frame edge: label inside, its adapter under
-// it in the muted face, an accent line on the outer edge.
 function portTab(p, x, y, side) {
   const w = Math.max(96, textWidth(p.name, 9) + 16);
   const bx = side === 'left' ? x - w + 10 : x - 10;
@@ -112,7 +101,6 @@ export async function build(spec, { previous = null } = {}) {
   const laid = await layoutGraph(spec, { previous });
   placeEdgeLabels(spec.graph, laid);
   const extras = [];
-  // Entities and value objects under the aggregate's sublabel.
   for (const n of spec.graph.nodes) {
     if (n.kind !== 'aggregate') continue;
     const b = laid.nodes.get(String(n.id));
@@ -132,7 +120,6 @@ export async function build(spec, { previous = null } = {}) {
     }
   }
   const catalog = { nodes: { aggregate: 'Aggregate', command: 'Command handled', event: 'Event emitted', port: 'Port (driving left, driven right)' }, edges: { command: 'handles', event: 'emits' }, boundaries: { context: 'Bounded context' } };
-  // Room outside the frame for the widest tab and adapter name on each side.
   const padFor = (side) => Math.max(0, ...ports.filter((p) => p.kind === side).map((p) => Math.max(Math.max(96, textWidth(p.name, 9) + 16), textWidth(p.adapter || '', 7.5) + 12))) + 8;
   const pad = { left: Math.max(PORT_PAD, padFor('driving')), right: Math.max(PORT_PAD, padFor('driven')) };
   const legendSpec = ports.length ? { ...spec, graph: { ...spec.graph, nodes: [...spec.graph.nodes, { id: '_port-legend', kind: 'port' }] } } : spec;

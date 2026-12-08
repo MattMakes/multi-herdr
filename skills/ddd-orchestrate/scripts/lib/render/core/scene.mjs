@@ -1,16 +1,3 @@
-// Composes a laid-out graph into one SVG document: group frames under the
-// edges, edges under the nodes, group titles over everything, a legend of
-// the kinds actually used, and an optional caption. Generators that want
-// something unusual call svg.mjs directly; the common case is one call:
-//
-//   const laid = await layout(graph, { direction: 'RIGHT' });
-//   const doc = renderScene(graph, laid, { id: 'context-map', title: 'Context map' });
-//
-// Node colour: `node.context` names the bounded context whose palette slot
-// the node takes; a node with kind 'context' is its own context; otherwise
-// the enclosing group's `context` (or id, when the group kind is 'context')
-// applies. `node.sticky: true` draws an EventStorming sticky instead.
-
 import { svgDocument, boxed, boundary, edge, text, group, domId } from './svg.mjs';
 import { roundedPath } from './route.mjs';
 import { legend as drawLegend, legendHeight, usedKinds } from './legend.mjs';
@@ -29,8 +16,6 @@ function contextFor(node, groupsById) {
   return undefined;
 }
 
-// Sticky kinds from the palette and their legend labels, merged with the
-// legend's own catalogue so an EventStorming diagram explains its colours.
 function legendCatalog(graph) {
   const nodes = {};
   for (const n of graph.nodes || []) if (n.sticky && STICKY_KINDS[n.kind]) nodes[n.kind] = STICKY_KINDS[n.kind].label;
@@ -41,8 +26,6 @@ export function renderScene(graph, laid, {
   id = 'diagram', title, subtitle, kind, caption = false, legend = true, standalone = true, margin = 24,
 } = {}) {
   const groupsById = new Map((graph.groups || []).map((g) => [String(g.id), g]));
-  // Copies: a node named only in a group's member list still needs the
-  // group's colour, and the caller's spec objects are left untouched.
   const nodesById = new Map((graph.nodes || []).map((n) => [String(n.id), { ...n }]));
   for (const g of graph.groups || []) for (const m of g.members || []) { const n = nodesById.get(String(m)); if (n && n.group === undefined) n.group = g.id; }
 
@@ -59,8 +42,6 @@ export function renderScene(graph, laid, {
   }
 
   const edges = [];
-  // Same synthetic id rule as layout.mjs normalise(): position in the
-  // caller's list, before any filtering.
   const edgeSpecs = new Map((graph.edges || []).map((e, i) => [e ? String(e.id ?? `${e.from}->${e.to}#${i}`) : `#${i}`, e]));
   laid.edges.forEach((laidEdge, eid) => {
     const spec = edgeSpecs.get(eid) || {};

@@ -1,65 +1,3 @@
-// `ddd export blueprint <ddd-dir> [--out DIR] [--deliver] [--quality standard|showcase]`
-//
-// Translates the workspace into the diagram formats of the plugin's own blueprint
-// skill (design §4.5; the skill is a renamed copy of archify by tt-a1i, MIT) so
-// `--deliver` can produce the showcase `final.html`:
-//
-//   <outDir>/final.architecture.json     deployables as `region` boundaries wrapping
-//                                        their bounded contexts; externals and actors
-//                                        as `external` components; a `database`
-//                                        component per deployable that owns its data
-//                                        store; one connection per (message, consumer)
-//                                        pair that crosses a party boundary.
-//   <outDir>/final-<flowId>.sequence.json  one per connect flow: participants in first
-//                                        appearance order, one message per step.
-//
-// The graph comes from the same derivations the review diagrams use (context-map,
-// teams-deployables and flows `spec()`), so the final render agrees with the page.
-// Every array is built from id-sorted input and the output carries no timestamps, so
-// two runs are byte-identical. Each spec is checked against the skill's own schemas
-// (skills/blueprint/schemas) before it is written; a schema failure is exit 1.
-//
-// Placement (architecture). The components are laid out by our own ELK layout
-// (core/layout.mjs, deployables as groups, left to right) and the result is
-// quantised onto blueprint's grid: a column per cluster of ELK x positions, a row per
-// ELK row pitch. When that grid would let a boundary swallow a non-member (a
-// boundary in blueprint is the bounding box of what it wraps) the exporter falls back
-// to a row per deployable, which can never swallow anything. Connections are then
-// routed with blueprint's own rules in mind (renderers/shared/geometry.mjs): a
-// connection between neighbouring cells is left to blueprint's automatic router
-// (straight line, automatic port spread); every other connection gets explicit
-// `fromSide`/`toSide` and `via` points that run through the gutters between rows and
-// columns, so no route can cross a component, and a `labelAt` in a gutter so no label
-// can sit on one. Gutters are sized from the widest label and the number of lanes
-// they carry. Everything is verified again here with the same segment/rectangle
-// arithmetic blueprint uses; the blueprint validator remains the judge (see the checks).
-//
-// Degradation. Every spec is run through `blueprint validate --json` before it is
-// written. The one error class that cannot be ruled out geometrically (a label mask
-// over a component) is repaired by dropping that connection's label, never the
-// connection; each drop is a warning and is named on the receipt line.
-//
-// Sequence. blueprint's participant boxes are a fixed 86px unless `meta.column_fit` is
-// "spread", in which case the box width follows the viewBox. The exporter sets
-// spread and a viewBox wide enough for the longest participant name (up to
-// blueprint's 190px cap; longer names are abbreviated with a warning).
-//
-// Variant mapping (blueprint's enums; architecture connections have neither `async` nor
-// `return`, sequence messages add `return`):
-//   event    -> dashed (async)          command -> default
-//   query    -> default / sequence: return   response -> dashed / sequence: return
-//
-// Discovery. The skill lives inside the plugin at `<plugin>/skills/blueprint`
-// (four directories up from this file); BLUEPRINT_HOME may point at another checkout
-// for development and wins when it has `bin/blueprint.mjs`, otherwise it is ignored
-// with a warning. No home directory is ever consulted. A plugin without the skill is
-// broken: exit 1 with a clear message, before anything is written.
-//
-// `--deliver` runs the skill's `deliver` on each spec. A failing deliver is exit 1 with
-// its diagnostics echoed one per line and the previous HTML untouched (the skill keeps
-// the last good artifact). Nothing under the skill directory is ever written to.
-//
-// Zero dependencies (elkjs is vendored), ESM, Node >= 18.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -75,19 +13,12 @@ import { spec as contextMapSpec, available as contextMapAvailable } from '../dia
 import { spec as flowSpec, available as flowsAvailable, flowId } from '../diagrams/flows.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-// The vendored skill: <plugin>/skills/blueprint, relative to <plugin>/shared/lib/render/export.
 export const BLUEPRINT_VENDORED = path.resolve(HERE, '..', '..', '..', '..', 'skills', 'blueprint');
 export const BLUEPRINT_SCHEMA_DIR = path.join(BLUEPRINT_VENDORED, 'schemas');
 export const SKILL_MISSING = `ddd export blueprint: the blueprint skill is missing at ${BLUEPRINT_VENDORED} (the plugin is incomplete; reinstall it, or set BLUEPRINT_HOME to a checkout)`;
 
 const QUALITIES = new Set(['standard', 'showcase']);
 
-// ---------------------------------------------------------------------------
-// Schemas: read from the skill. jsonschema.mjs follows local refs only and the
-// skill's schemas point at `common.schema.json#/$defs/...` (their `$id` is a URL
-// that is never fetched), so every `<file>.schema.json#` ref is resolved by file
-// name and that file's $defs are inlined into the diagram schema.
-// ---------------------------------------------------------------------------
 const schemaCache = new Map();
 const FILE_REF = /^([\w-]+)\.schema\.json(#.*)$/;
 
@@ -117,7 +48,6 @@ export function loadBlueprintSchema(type, schemaDir = BLUEPRINT_SCHEMA_DIR) {
   return merged;
 }
 
-// Problems (strings) for a spec against the schema of its diagram_type.
 export function schemaProblems(spec) {
   const type = spec && spec.diagram_type;
   if (type !== 'architecture' && type !== 'sequence') return [`diagram_type ${JSON.stringify(type)} is not exported here`];
@@ -126,9 +56,6 @@ export function schemaProblems(spec) {
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// Translation.
-// ---------------------------------------------------------------------------
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const byId = (a, b) => cmp(a.id, b.id);
 const uniq = (list) => [...new Set(list)];
@@ -136,8 +63,6 @@ const uniq = (list) => [...new Set(list)];
 const ARCH_VARIANT = { event: 'dashed', command: 'default', query: 'default', response: 'dashed' };
 const SEQ_VARIANT = { event: 'dashed', command: 'default', query: 'return', response: 'return' };
 
-// Blueprint ids must match ^[a-zA-Z][a-zA-Z0-9_-]*$; ddd ids are kebab-case but an
-// upstream author may have used dots or a leading digit.
 export function blueprintId(id) {
   let s = String(id ?? '').replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
   if (!/^[a-zA-Z]/.test(s)) s = `n-${s}`;
@@ -148,7 +73,6 @@ function messageLabel(m, id) {
   return (m && m.name) || titleCase(id || '');
 }
 
-// Who is a party: bounded contexts, actors and external systems by id.
 function parties(workspace) {
   const s = workspace.steps || {};
   const contexts = new Map(((s.decompose || {}).bounded_contexts || []).map((c) => [c.id, c]));
@@ -163,15 +87,12 @@ function outsiderComponent(id, { actors, externals }) {
   return { id: blueprintId(id), type: 'external', label: x ? x.name || titleCase(id) : titleCase(id), sublabel: 'external system' };
 }
 
-// The workspace graph as blueprint components, boundaries and connections (no
-// geometry yet). Returned separately so the placement can be tested on its own.
 export function architectureGraph(workspace, warnings = []) {
   const s = workspace.steps || {};
   const { contexts, actors, externals } = parties(workspace);
   const organise = s.organise || {};
   const connect = s.connect || {};
 
-  // Bounded contexts: the context map's node derivation (name, strategic type).
   const cm = contextMapAvailable(workspace).ok ? contextMapSpec(workspace) : { graph: { nodes: [], edges: [] } };
   const contextNodes = cm.graph.nodes.filter((n) => n.kind === 'context').sort(byId);
   const components = new Map();
@@ -185,8 +106,6 @@ export function architectureGraph(workspace, warnings = []) {
     });
   }
 
-  // Deployables: one region boundary each, wrapping its contexts and, when it owns
-  // its data, a database component.
   const deployables = [...(organise.deployables || [])].filter((d) => d && d.id).sort(byId);
   const host = new Map();
   const boundaries = [];
@@ -206,7 +125,6 @@ export function architectureGraph(workspace, warnings = []) {
   const unhosted = contextNodes.map((n) => n.id).filter((c) => !host.has(c));
   if (deployables.length && unhosted.length) warnings.push(`not deployed anywhere: ${unhosted.join(', ')}`);
 
-  // Connections: one per (message, consumer) pair whose producer and consumer differ.
   const messages = [...(connect.messages || [])].filter((m) => m && m.id).sort(byId);
   const outsiders = new Map();
   const ensureOutsider = (id) => {
@@ -236,7 +154,6 @@ export function architectureGraph(workspace, warnings = []) {
   }
   connections.sort(byId);
 
-  // Node list in a stable order: contexts, stores, outsiders (each id-sorted).
   const nodes = [
     ...contextNodes.map((n) => components.get(n.id)),
     ...stores.map((x) => x.component).sort(byId),
@@ -248,12 +165,8 @@ export function architectureGraph(workspace, warnings = []) {
   return { nodes, groups, boundaries: boundaries.map(({ dep, ...b }) => b), connections, title: String(title), stepCount };
 }
 
-// ---------------------------------------------------------------------------
-// Placement: ELK layout quantised onto blueprint's grid.
-// ---------------------------------------------------------------------------
-const MAX_COLS = 12; // blueprint's schema caps layout.cols at 12
+const MAX_COLS = 12;
 
-// Cells for every node: Map id -> { row, col }, plus how they were obtained.
 export async function placeNodes(graph, warnings = []) {
   const { nodes, groups, connections } = graph;
   const laid = await elkLayout({
@@ -265,7 +178,6 @@ export async function placeNodes(graph, warnings = []) {
     const b = laid.nodes.get(n.id) || { x: 0, y: 0, w: 0, h: 0 };
     return { id: n.id, x: b.x, y: b.y, w: b.w, h: b.h, cx: b.x + b.w / 2, cy: b.y + b.h / 2 };
   });
-  // Columns: clusters of overlapping x ranges, left to right.
   const byX = [...boxes].sort((a, b) => a.x - b.x || a.y - b.y || cmp(a.id, b.id));
   let col = -1;
   let right = -Infinity;
@@ -273,7 +185,6 @@ export async function placeNodes(graph, warnings = []) {
     if (b.x >= right - 0.5) { col += 1; right = b.x + b.w; } else right = Math.max(right, b.x + b.w);
     b.col = col;
   }
-  // Rows: centre y rounded to ELK's row pitch, then compacted.
   const pitch = NODE_H + SPACING.comfortable.nodeNode;
   const minCy = Math.min(...boxes.map((b) => b.cy));
   for (const b of boxes) b.row = Math.round((b.cy - minCy) / pitch);
@@ -298,8 +209,6 @@ export async function placeNodes(graph, warnings = []) {
   return { ...placeInBands(graph, { groupOrder, xRank }), note: `grid from ${laid.engine} layout rejected (${why}); placed a row per deployable` };
 }
 
-// A boundary is the bounding box of its members: a non-member inside that box, or
-// two boxes overlapping, would draw an untrue picture.
 function boundaryProblem(cells, groups) {
   const bbox = (g) => {
     const cs = g.members.map((m) => cells.get(m)).filter(Boolean);
@@ -323,9 +232,6 @@ function boundaryProblem(cells, groups) {
   return null;
 }
 
-// Fallback placement: producers-only outsiders on the top row, a row per
-// deployable (members in layout x order, wrapping at MAX_COLS), the remaining
-// outsiders below, undeployed contexts last.
 function placeInBands(graph, { groupOrder, xRank }) {
   const { nodes, groups, connections } = graph;
   const rank = (id) => xRank.get(id) ?? 0;
@@ -357,19 +263,15 @@ function placeInBands(graph, { groupOrder, xRank }) {
   return { cells, engine: 'bands' };
 }
 
-// ---------------------------------------------------------------------------
-// Geometry, mirrored from blueprint's renderer (renderers/architecture and
-// renderers/shared/geometry.mjs) so the exporter can verify what blueprint will see.
-// ---------------------------------------------------------------------------
 const CELL_H = 64;
 const CELL_MIN_W = 120;
-const LANE = 12;             // distance between parallel routes sharing a gutter
-const FRAME_PAD = 30;        // blueprint boundaryPad
-const FRAME_BOTTOM = 50;     // boundaryPad + boundaryExtraBottom
-const TITLE_BAND = 20;       // the boundary title rect sits at memberTop-20 .. memberTop-4
-const CLEAR = 2;             // blueprint's edge-through-node clearance
-const MARGIN = 40;           // blueprint layout.margin
-const LEGEND_H = 28;         // blueprint layout.legendH
+const LANE = 12;
+const FRAME_PAD = 30;
+const FRAME_BOTTOM = 50;
+const TITLE_BAND = 20;
+const CLEAR = 2;
+const MARGIN = 40;
+const LEGEND_H = 28;
 
 const labelMaskW = (label) => Math.max(30, textUnits(label) * 4.8 + 10);
 const roundUp10 = (v) => Math.ceil(v / 10) * 10;
@@ -395,8 +297,6 @@ function rectsOverlap(a, b, gap = 0) {
   return !(a.x + a.width + gap <= b.x || b.x + b.width + gap <= a.x || a.y + a.height + gap <= b.y || b.y + b.height + gap <= a.y);
 }
 
-// Lays out the placed graph: cell geometry, routes, labels. Returns the spec
-// fragments (layout, components, connections, viewBox) plus the verification notes.
 function composeArchitecture(graph, cells, warnings) {
   const { nodes, groups, connections } = graph;
   const nRows = 1 + Math.max(...[...cells.values()].map((c) => c.row));
@@ -405,9 +305,6 @@ function composeArchitecture(graph, cells, warnings) {
   const at = (r, c) => occ.get(`${r},${c}`);
   const groupOf = new Map(groups.flatMap((g) => g.members.map((m) => [m, g.id])));
 
-  // ---- Route topology (symbolic; gutter lanes and gaps are decided afterwards).
-  //   x: { cell: id, side: 'left'|'right'|'centre' } | { gutter: g }   (g = between col g and g+1)
-  //   y: { cell: id, side: 'top'|'bottom'|'centre' } | { gutter: h }   (h = between row h and h+1)
   const routes = new Map();
   const laneUse = { v: new Map(), h: new Map() };
   const lane = (axis, index) => {
@@ -441,32 +338,27 @@ function composeArchitecture(graph, cells, warnings) {
         ? { kind: 'straight', axis: 'h', fromSide: hSides[0], toSide: hSides[1] }
         : { kind: 'straight', axis: 'v', fromSide: vSides[0], toSide: vSides[1] };
     } else if (dx !== 0 && dy !== 0) {
-      const gA = dx > 0 ? a.col : a.col - 1;               // vertical gutter beside a, towards b
-      const hA = dy > 0 ? a.row : a.row - 1;               // horizontal gutter beside a, towards b
-      const hB = dy > 0 ? b.row - 1 : b.row;               // horizontal gutter beside b, towards a
+      const gA = dx > 0 ? a.col : a.col - 1;
+      const hA = dy > 0 ? a.row : a.row - 1;
+      const hB = dy > 0 ? b.row - 1 : b.row;
       let clear = true;
       for (let c = a.col + dx; c !== b.col; c += dx) if (at(b.row, c)) clear = false;
       if (clear) {
-        // Z through the vertical gutter beside a, entering b horizontally.
         route = { kind: 'via', fromSide: hSides[0], toSide: hSides[1], via: [{ x: { gutter: gA }, y: { cell: conn.from, side: 'centre' } }, { x: { gutter: gA }, y: { cell: conn.to, side: 'centre' } }] };
       } else {
         clear = true;
         for (let r = a.row + dy; r !== b.row; r += dy) if (at(r, b.col)) clear = false;
         if (clear) {
-          // Z through the horizontal gutter beside a, entering b vertically.
           route = { kind: 'via', fromSide: vSides[0], toSide: vSides[1], via: [{ x: { cell: conn.from, side: 'centre' }, y: { gutter: hA } }, { x: { cell: conn.to, side: 'centre' }, y: { gutter: hA } }] };
         } else {
-          // Vertical gutter beside a, horizontal gutter beside b: gutters only.
           route = { kind: 'via', fromSide: hSides[0], toSide: vSides[1], via: [{ x: { gutter: gA }, y: { cell: conn.from, side: 'centre' } }, { x: { gutter: gA }, y: { gutter: hB } }, { x: { cell: conn.to, side: 'centre' }, y: { gutter: hB } }] };
         }
       }
     } else if (a.col === b.col) {
-      // Same column, something between: U through a vertical gutter (interior first).
       const g = a.col < nCols - 1 ? a.col : a.col - 1;
       const side = g === a.col ? 'right' : 'left';
       route = { kind: 'via', fromSide: side, toSide: side, via: [{ x: { gutter: g }, y: { cell: conn.from, side: 'centre' } }, { x: { gutter: g }, y: { cell: conn.to, side: 'centre' } }] };
     } else {
-      // Same row, something between: U through a horizontal gutter (above first).
       const h = a.row > 0 ? a.row - 1 : a.row;
       const side = h === a.row ? 'bottom' : 'top';
       route = { kind: 'via', fromSide: side, toSide: side, via: [{ x: { cell: conn.from, side: 'centre' }, y: { gutter: h } }, { x: { cell: conn.to, side: 'centre' }, y: { gutter: h } }] };
@@ -483,7 +375,6 @@ function composeArchitecture(graph, cells, warnings) {
     routes.set(conn.id, route);
   }
 
-  // ---- Grid metrics from the labels and the lanes.
   const lanesV = Math.max(0, ...[...laneUse.v.values()].map((l) => l.length));
   const lanesH = Math.max(0, ...[...laneUse.h.values()].map((l) => l.length));
   const maxMask = Math.max(30, ...connections.map((c) => labelMaskW(c.label)));
@@ -496,8 +387,6 @@ function composeArchitecture(graph, cells, warnings) {
   const box = (id) => { const c = cells.get(id); const x = X(c.col); const y = Y(c.row); return { id, x, y, width: cellW, height: CELL_H, cx: x + cellW / 2, cy: y + CELL_H / 2 }; };
   const boxes = new Map(nodes.map((n) => [n.id, box(n.id)]));
   const laneOffset = (axis, index, k) => { const n = (laneUse[axis].get(index) || []).length; return (k - (n - 1) / 2) * LANE; };
-  // Vertical gutters are symmetric; horizontal ones keep clear of the frame bottom
-  // (+50) above and the title band (-20, minus label room) below.
   const gutterX = (g, k) => X(g) + cellW + gapX / 2 + laneOffset('v', g, k);
   const gutterY = (h, k) => Y(h) + CELL_H + (FRAME_BOTTOM + 2 + gapY - TITLE_BAND - 4) / 2 + laneOffset('h', h, k);
   const anchor = (id, side) => {
@@ -509,7 +398,6 @@ function composeArchitecture(graph, cells, warnings) {
     p.y.gutter !== undefined ? gutterY(p.y.gutter, p.y.lane) : boxes.get(p.y.cell).cy,
   ];
 
-  // Boundary frames and title rects, as blueprint computes them.
   const frames = groups.map((g) => {
     const ms = g.members.map((m) => boxes.get(m)).filter(Boolean);
     const minX = Math.min(...ms.map((m) => m.x)); const minY = Math.min(...ms.map((m) => m.y));
@@ -519,8 +407,6 @@ function composeArchitecture(graph, cells, warnings) {
     return { ...frame, label: g.label, title: { x: frame.x + 4, y: minY - TITLE_BAND, width: titleW, height: 16 } };
   });
 
-  // ---- Automatic port spread for the adjacent (auto) connections, mirrored so the
-  // label offsets land beside the lines blueprint will draw.
   const spreadGroups = new Map();
   for (const conn of connections) {
     const r = routes.get(conn.id);
@@ -532,7 +418,7 @@ function composeArchitecture(graph, cells, warnings) {
       list.push({ conn, end, counterpart: boxes.get(other) });
     }
   }
-  const spread = new Map(); // conn.id -> { from: offset, to: offset }
+  const spread = new Map();
   for (const [k, items] of spreadGroups) {
     if (items.length < 2) continue;
     const vertical = k.endsWith('left') || k.endsWith('right');
@@ -553,7 +439,6 @@ function composeArchitecture(graph, cells, warnings) {
     });
   }
 
-  // ---- Concrete points and labels.
   const placedLabels = [];
   const out = [];
   const notes = [];
@@ -570,9 +455,6 @@ function composeArchitecture(graph, cells, warnings) {
       const start = anchor(conn.from, r.fromSide); const end = anchor(conn.to, r.toSide);
       if (r.axis === 'h') { start[1] += s.from; end[1] += s.to; } else { start[0] += s.from; end[0] += s.to; }
       points = [start, end];
-      // blueprint puts a 2-point label at (midX, startY - 10): fine above a single
-      // horizontal line; a bundle is fanned below the lowest line, and a vertical
-      // line's label is moved into the gutter beside it.
       const n = s.count; const k = s.index;
       let lx = (start[0] + end[0]) / 2; let ly = start[1] - 10;
       if (r.axis === 'h' && n > 1) {
@@ -601,8 +483,6 @@ function composeArchitecture(graph, cells, warnings) {
       const via = r.via.map(resolve);
       points = [anchor(conn.from, r.fromSide), ...via, anchor(conn.to, r.toSide)];
       c.via = via.map((p) => [round1(p[0]), round1(p[1])]);
-      // Label on the longest interior segment (horizontal preferred): above a
-      // horizontal run, across a vertical run at the gutter's centre line.
       let best = null;
       for (let i = 1; i < points.length - 2; i += 1) {
         const p = points[i]; const q = points[i + 1];
@@ -619,9 +499,6 @@ function composeArchitecture(graph, cells, warnings) {
       labelRect = { x: pick[0] - w / 2, y: pick[1] - 10, width: w, height: 14 };
     }
     if (labelRect) placedLabels.push(labelRect);
-    // Verification with blueprint's rules: no segment through an unrelated component,
-    // first/last segments perpendicular to their sides, no run along a frame border,
-    // no label mask on a component or a boundary title.
     for (const [id, bx] of boxes) {
       if (id === conn.from || id === conn.to) continue;
       for (let i = 0; i < points.length - 1; i += 1) if (segmentIntersectsRect(points[i], points[i + 1], bx, CLEAR)) notes.push(`${conn.id}: segment ${i} crosses ${id}`);
@@ -639,8 +516,6 @@ function composeArchitecture(graph, cells, warnings) {
   }
   for (const n of uniq(notes)) warnings.push(`architecture geometry: ${n}`);
 
-  // ---- viewBox: blueprint sizes it from components and boundaries only; routes or
-  // labels beyond that footprint need an explicit one.
   let maxX = 0; let maxY = 0;
   for (const bx of boxes.values()) { maxX = Math.max(maxX, bx.x + bx.width); maxY = Math.max(maxY, bx.y + bx.height); }
   for (const f of frames) { maxX = Math.max(maxX, f.x + f.width); maxY = Math.max(maxY, f.y + f.height); }
@@ -660,7 +535,7 @@ const round1 = (v) => Math.round(v * 10) / 10;
 
 function honoursSide(p, q, side, outward) {
   const dx = q[0] - p[0]; const dy = q[1] - p[1];
-  const dir = outward ? 1 : -1; // leaving: away from the box; entering: towards it
+  const dir = outward ? 1 : -1;
   if (side === 'right') return Math.abs(dy) < 0.01 && dx * dir > 0;
   if (side === 'left') return Math.abs(dy) < 0.01 && dx * dir < 0;
   if (side === 'bottom') return Math.abs(dx) < 0.01 && dy * dir > 0;
@@ -677,9 +552,6 @@ function runsAlongFrame(p, q, f) {
   return overlap > 0.01 && (Math.abs(p[0] - f.x) < 0.01 || Math.abs(p[0] - (f.x + f.width)) < 0.01);
 }
 
-// A label point along a segment: the preferred point, else slid along the
-// segment's axis in 16px steps, so labels do not stack on each other or on a
-// component/title. The first candidate is kept when nothing better exists.
 function placeLabel(first, axis, w, segLen, placed, boxes, frames) {
   const rectAt = (p) => ({ x: p[0] - w / 2, y: p[1] - 10, width: w, height: 14 });
   const bad = (rect) => [...boxes.values()].some((b) => rectsOverlap(rect, b, -2))
@@ -716,17 +588,13 @@ export async function architectureSpec(workspace, warnings = []) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Sequence.
-// ---------------------------------------------------------------------------
 const SEQ_FIRST_Y = 185;
 const SEQ_ROW = 44;
-const SEQ_SIDE_MARGIN = 62;   // blueprint render-sequence.mjs
+const SEQ_SIDE_MARGIN = 62;
 const SEQ_BOX_MIN = 86;
 const SEQ_BOX_MAX = 190;
-const SEQ_LABEL_PX = 6.8;     // blueprint: textUnits * 6.8 must be <= box + 6
+const SEQ_LABEL_PX = 6.8;
 
-// Abbreviates a participant label to what a 190px box can hold.
 function fitParticipantLabel(label) {
   const maxUnits = Math.floor((SEQ_BOX_MAX + 6) / SEQ_LABEL_PX);
   if (textUnits(label) <= maxUnits) return label;
@@ -764,8 +632,6 @@ export function sequenceSpec(workspace, fid, warnings = []) {
       variant: SEQ_VARIANT[e.kind] || 'default',
     });
   });
-  // Box width from the longest name; with column_fit "spread" blueprint derives
-  // `round((width - 124) / n) - 24`, so this width lands exactly on boxW.
   const units = Math.max(1, ...participants.map((p) => textUnits(p.label)));
   const boxW = Math.min(SEQ_BOX_MAX, Math.max(SEQ_BOX_MIN, Math.ceil(units * SEQ_LABEL_PX - 6)));
   const n = Math.max(1, participants.length);
@@ -786,10 +652,6 @@ export function sequenceSpec(workspace, fid, warnings = []) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Repair with blueprint's validator (label masks on components are the one class
-// the geometry cannot rule out): drop that label, never the connection.
-// ---------------------------------------------------------------------------
 export function validateWithBlueprint(spec, blueprint, file) {
   const type = spec.diagram_type;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'code-blueprint-'));
@@ -834,9 +696,6 @@ export function repairWithBlueprint(spec, blueprint, file, warnings = []) {
   return degraded;
 }
 
-// ---------------------------------------------------------------------------
-// Export.
-// ---------------------------------------------------------------------------
 export async function exportBlueprint(workspace, { outDir, blueprint = null } = {}) {
   const dir = path.resolve(outDir || path.join(workspace.dddDir, 'diagrams'));
   const warnings = [];
@@ -878,9 +737,6 @@ export async function exportBlueprint(workspace, { outDir, blueprint = null } = 
   return { written, warnings, degraded };
 }
 
-// ---------------------------------------------------------------------------
-// Deliver.
-// ---------------------------------------------------------------------------
 export function findBlueprint(env = process.env, warn = (m) => process.stderr.write(`warning: ${m}\n`)) {
   if (env.BLUEPRINT_HOME) {
     const home = path.resolve(env.BLUEPRINT_HOME);
@@ -900,8 +756,6 @@ function htmlFor(file) {
   return file.replace(/\.(architecture|sequence)\.json$/, '.html');
 }
 
-// Runs `blueprint deliver` on every written spec. Returns { receipts, failed }.
-// `degraded` (Map file -> [{ id, label }]) is named on the receipt line.
 export function deliver(written, { blueprint, quality = 'standard', log = (s) => process.stdout.write(s), degraded = new Map() } = {}) {
   const receipts = [];
   let failed = 0;
@@ -939,9 +793,6 @@ export function deliver(written, { blueprint, quality = 'standard', log = (s) =>
   return { receipts, failed };
 }
 
-// ---------------------------------------------------------------------------
-// CLI.
-// ---------------------------------------------------------------------------
 const USAGE = 'usage: ddd export blueprint <ddd-dir> [--out DIR] [--deliver] [--quality standard|showcase]\n';
 
 export function parseArgs(argv) {

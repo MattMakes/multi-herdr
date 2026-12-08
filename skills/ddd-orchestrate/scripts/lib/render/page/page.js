@@ -1,13 +1,8 @@
-/* ddd review page script. Plain browser JS, embedded once, no network. The diagram
-   runtime (runtime.js) owns pan/zoom, the global finder and the fold toggles; this
-   file owns what is page-level: the theme toggle, the exhibit filters, the index
-   tab that marks the chapter in view, and the "/" shortcut into the finder. */
 (function () {
   'use strict';
   var root = document.documentElement;
   var KEY = 'ddd-review-theme';
 
-  /* ---- theme: follow the OS until the reader chooses, then remember ---- */
   function applyTheme(t) {
     if (t === 'dark' || t === 'light') root.setAttribute('data-theme', t);
     else root.removeAttribute('data-theme');
@@ -25,8 +20,7 @@
     return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   }
   var saved = null;
-  try { saved = localStorage.getItem(KEY); } catch (e) { /* file:// may deny storage; the toggle still works for the session */ }
-  /* A data-theme already on <html> (the PNG renders pin one) wins over storage. */
+  try { saved = localStorage.getItem(KEY); } catch (e) { }
   if (!root.getAttribute('data-theme') && saved) applyTheme(saved);
   else applyTheme(root.getAttribute('data-theme'));
   var toggle = document.querySelector('[data-theme-toggle]');
@@ -34,11 +28,10 @@
     toggle.addEventListener('click', function () {
       var next = current() === 'dark' ? 'light' : 'dark';
       applyTheme(next);
-      try { localStorage.setItem(KEY, next); } catch (e) { /* see above */ }
+      try { localStorage.setItem(KEY, next); } catch (e) { }
     });
   }
 
-  /* ---- exhibit filters: one kind at a time, or everything ---- */
   var filters = Array.prototype.slice.call(document.querySelectorAll('#worklist button.f'));
   filters.forEach(function (b) {
     b.addEventListener('click', function () {
@@ -52,7 +45,6 @@
     });
   });
 
-  /* ---- index tabs: mark the chapter that owns the top of the viewport ---- */
   var tabs = Array.prototype.slice.call(document.querySelectorAll('nav.tabs a[href^="#"]'));
   var sections = tabs.map(function (a) { return document.getElementById(a.getAttribute('href').slice(1)); }).filter(Boolean);
   function markCurrent() {
@@ -74,13 +66,11 @@
   window.addEventListener('resize', markCurrent);
   markCurrent();
 
-  /* ---- header shadow once the page has scrolled under it ---- */
   var head = document.querySelector('header.docket');
   function shade() { if (head) head.classList.toggle('is-stuck', window.scrollY > 4); }
   window.addEventListener('scroll', shade, { passive: true });
   shade();
 
-  /* ---- "/" focuses the finder; Escape clears it (runtime handles the rest) ---- */
   var finder = document.querySelector('[data-ddd-search]');
   document.addEventListener('keydown', function (e) {
     if (!finder) return;
@@ -91,7 +81,6 @@
     }
   });
 
-  /* ---- a hash that lands inside a closed fold opens the fold ---- */
   function openTarget() {
     var id = location.hash.slice(1);
     if (!id) return;

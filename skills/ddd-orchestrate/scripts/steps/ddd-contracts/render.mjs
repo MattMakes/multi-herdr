@@ -1,12 +1,3 @@
-// `ddd contracts render [dir]`: write 10-contracts/contracts.md from contracts.json.
-//
-// Port of contracts.py `cmd_render`. Per context: publishes / calls out / accepts from
-// clients / receives from external systems (each in full), plus what it consumes (linked
-// to the section that holds the contract). The file carries a generated marker with a
-// hash of entries[] (+ plain_words) that `check` verifies, so the summary a human reads
-// can never drift from the JSON. Never hand-write it.
-//
-// Exit 0 ok, 2 usage/IO (contracts.json missing or corrupt, directory missing).
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -55,8 +46,6 @@ function payloadRows(schema, prefix = "") {
 
 const joinIds = (xs) => asList(xs).map(pyStr).join(", ");
 
-// `travel-times` is produced by dispatch and "consumed by" Google Maps only in connect's
-// bookkeeping sense: it is a call we make. Say so.
 function routeLine(e, producer) {
   const to = joinIds(get(e, "consumers"));
   let lead;
@@ -156,8 +145,6 @@ export function cmdRender(a, dddDir, print) {
   for (const c of ctxSet) extra.delete(c);
   extra.delete(null);
   const ordered = [...contexts, ...sorted(extra)];
-  // pass 1: where does each contract's full body live? (so a back-link never points at a
-  // section that does not exist, and a human producer is not filed under "external systems")
   const place = new Map();
   for (const e of entries) {
     const eid = get(e, "id");

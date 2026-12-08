@@ -1,9 +1,3 @@
-// The artifact browser: every step JSON that exists, in order, as its envelope
-// (assumptions, open questions, notes forward, deprecations, plain words) and then
-// every other top-level key as a collapsible tree. Nothing is dropped: a key this
-// code does not know is rendered generically, so a change to the chain cannot hide
-// data. Every object with an id gets an anchor and a "referenced by" list; every
-// string that names a known id becomes a link to that id's home.
 import { resolveId } from "../../workspace.mjs";
 import {
   esc, slug, chip, fold, row, dl, ul, h, table, section, toolbar, STEPS, STEP_NO, FOLDER,
@@ -11,12 +5,9 @@ import {
 } from "./html.mjs";
 import { relHref } from "./domain.mjs";
 
-// The envelope keys review.py knew, in the order they are shown. Everything else
-// is "the step's own record" and rendered generically below.
 export const KNOWN_ENVELOPE = ["schema_version", "step", "produced_by", "produced_at", "mode", "depth", "inputs",
   "assumptions", "open_questions", "notes_for_downstream", "deprecated", "plain_words", "coined_terms"];
 
-// Keys whose value names a file on disk: linked, not just shown.
 const FILE_KEYS = /(_path|^schema$|^example$|^glossary$|^diagram$)$/;
 
 const STEP_BLURB = {
@@ -76,7 +67,6 @@ function stepNode(step, ctx) {
     parts.push(`<div class="x-pwgrid">${rows.join("")}${extra.join("")}</div>`);
   }
 
-  // Envelope collections, each as id-keyed nodes.
   const env = [
     ["assumptions", "Assumptions", "guess"],
     ["open_questions", "Open questions", "question"],
@@ -94,7 +84,6 @@ function stepNode(step, ctx) {
     }));
   }
 
-  // Everything else, generically, never dropped.
   const rest = Object.keys(doc).filter((k) => !KNOWN_ENVELOPE.includes(k));
   for (const k of rest) {
     const v = doc[k];
@@ -120,8 +109,6 @@ function typeLabel(v) {
   return typeof v;
 }
 
-// Any JSON value as HTML. Arrays of objects become one node per item (anchored when
-// the item is indexed); objects become key facts; strings that name ids link.
 export function renderValue(v, step, p, ctx, depth) {
   if (v === null || v === undefined) return `<span class="x-muted">null</span>`;
   if (Array.isArray(v)) {
@@ -152,8 +139,6 @@ function scalar(v, step, p, ctx, key) {
   return `<code>${esc(String(v))}</code>`;
 }
 
-// One object inside an array: title from id + the best one-line field, chips for the
-// flags people scan for, key facts for the rest, and where it is referenced.
 function itemNode(item, step, p, ctx, depth) {
   const { index, byPath, claim } = ctx;
   const entry = byPath.get(`${step}|${p}`) || null;
@@ -186,8 +171,6 @@ function itemNode(item, step, p, ctx, depth) {
   });
 }
 
-// Every place this entry (this registration only) is referenced, grouped and linked
-// to the node that contains the reference.
 export function referencedBy(entry, ctx) {
   const { index } = ctx;
   const refs = entry.referencedBy || [];

@@ -1,15 +1,3 @@
-// `ddd discover glossary <discover.json> [--glossary <ddd/glossary.md>] [--title "Project title"]
-// [--dry-run]`: the port of seed_glossary.py. Seeds or refreshes the "## Shared" section
-// of ddd/glossary.md from discover.json.
-//
-// Rules (artifact-contract.md section 5):
-// - glossary.md lives at <ddd-dir>/glossary.md (two levels up from discover.json).
-// - Only the "## Shared" section is rewritten; every other section is preserved byte for byte.
-// - Terms already in Shared but absent from discover.json are kept at the end and reported.
-// - Entries whose `context` is not null are skipped with a note.
-// - init's placeholder line `_(seeded by ddd-discover, refined by ddd-define)_` is dropped.
-//
-// Exit 0 on success, 2 on usage/IO problems.
 import fs from "node:fs";
 import path from "node:path";
 import { get, isDict, listOr, manifestTitle, pyRepr, pyStr, readJson, runCommand, truthy } from "./_args.mjs";
@@ -27,8 +15,6 @@ const DOC = `Rules (artifact-contract.md section 5):
 - Entries whose 'context' is not null are skipped with a note: discover seeds system-wide terms only.
 - The placeholder line '_(seeded by ddd-discover, refined by ddd-define)_' is dropped.`;
 
-// One Shared line. A plain hyphen: TERM_RE reads -/–/—, so files written earlier still
-// parse and repos with a no-em-dash house style are not silently violated.
 function fmt(entry) {
   const term = pyStr(get(entry, "term", "")).trim();
   const definition = pyStr(get(entry, "definition", "")).trim();
@@ -41,7 +27,6 @@ function fmt(entry) {
   return line;
 }
 
-// str.splitlines(): every line boundary Python recognises, no trailing empty line.
 function splitlines(text) {
   const parts = text.split(/\r\n|[\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]/);
   if (parts.length && parts[parts.length - 1] === "") parts.pop();
@@ -117,11 +102,10 @@ export async function main(argv) {
     }
 
     const notes = [];
-    // A Map so a term such as "42" keeps its place, as a Python dict would.
     const existing = new Map();
     let seenTerm = false;
     for (const ln of shared[1]) {
-      if (ln.trim() === PLACEHOLDER) continue; // the stand-in line; real terms replace it
+      if (ln.trim() === PLACEHOLDER) continue;
       const m = TERM_RE.exec(ln.trim());
       if (m) {
         existing.set(m[1].trim().toLowerCase(), ln.replace(/\s+$/, ""));

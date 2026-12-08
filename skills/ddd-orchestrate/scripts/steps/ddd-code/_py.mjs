@@ -1,19 +1,8 @@
-// Small Python stand-ins shared by prefill.mjs and check.mjs: the argparse subset the
-// two scripts used, textwrap.fill, `:.1f`, str.splitlines and dict-style `.get`.
-//
-// They exist because the goldens compare stdout and every written file byte for byte
-// against the Python twins, so the ports have to reproduce Python's formatting quirks
-// (half-to-even rounding, code-point lengths, `None`/`True`/`[]` reprs) rather than
-// Node's. Nothing here is specific to ddd-code beyond that.
-//
-// Zero dependencies, ESM, Node >= 18.
 import fs from "node:fs";
 import { pyRepr, pyStr } from "../../lib/jsonschema.mjs";
 
 export { pyRepr, pyStr };
 
-// Python `d.get(k)`: undefined and null both come back as null so that `?? x`
-// and `=== null` behave like `is None` on a JSON.parse'd value.
 export function get(o, k, dflt = null) {
   if (o === null || o === undefined || typeof o !== "object" || Array.isArray(o)) return dflt;
   if (!Object.prototype.hasOwnProperty.call(o, k)) return dflt;
@@ -21,7 +10,6 @@ export function get(o, k, dflt = null) {
   return v === undefined ? dflt : v;
 }
 
-// `d.get(k, [])` for lists: the default when the key is absent or null.
 export function getList(o, k) {
   const v = get(o, k);
   return Array.isArray(v) ? v : [];
@@ -31,7 +19,6 @@ export function isDict(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 
-// Python truthiness for a JSON value.
 export function truthy(v) {
   if (v === null || v === undefined || v === false || v === 0 || v === "") return false;
   if (Array.isArray(v)) return v.length > 0;
@@ -72,7 +59,6 @@ export function pyFixed(x, digits) {
     const kept = exact.slice(0, dot + 1 + digits).replace(/\.$/, "");
     const last = parseInt(kept[kept.length - 1], 10);
     if (last % 2 === 0) return kept;
-    // Odd last digit on a tie: round away from zero by one unit in the last place.
     const sign = kept.startsWith("-") ? -1 : 1;
     const step = Math.pow(10, -digits) * sign;
     return (x + step / 2).toFixed(digits);
@@ -80,23 +66,16 @@ export function pyFixed(x, digits) {
   return x.toFixed(digits);
 }
 
-// str.splitlines(): every line boundary Python knows, trailing empty line dropped.
 export function splitlines(s) {
   const parts = String(s).split(/\r\n|[\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]/);
   if (parts.length && parts[parts.length - 1] === "") parts.pop();
   return parts;
 }
 
-// sorted() on strings: code point order.
 export function cmpStr(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-// textwrap.fill(text, width, subsequent_indent, break_long_words=False,
-// break_on_hyphens=False): the chunk loop of TextWrapper._wrap_chunks, statement for
-// statement, because the line breaks in the briefs and the index are part of the bytes.
-// A word longer than the line goes on a line of its own; leading whitespace on a
-// continuation line and trailing whitespace on any line are dropped.
 export function fill(text, width, subsequentIndent = "") {
   const chunks = String(text).split(/(\s+)/).filter((c) => c !== "").reverse();
   const lines = [];
@@ -126,15 +105,6 @@ export function fill(text, width, subsequentIndent = "") {
   return lines.join("\n");
 }
 
-// ---------------------------------------------------------------------------
-// argparse subset: `--flag value`, `--flag=value`, unique prefixes, choices,
-// store_true, one optional positional with a default, `--` and -h/--help.
-// spec: { prog, usage, options: { "--name": { dest, action?: "store_true", choices?, help? } },
-//         positional: { dest, default } }
-// Returns { help: true } for -h, otherwise the parsed values. Throws ArgError on a
-// usage problem; the caller prints it and exits 2 (argparse's own wording embeds the
-// Python program name and is not golden-recorded, so the text here is plain).
-// ---------------------------------------------------------------------------
 export class ArgError extends Error {}
 
 export function parseArgs(spec, argv) {

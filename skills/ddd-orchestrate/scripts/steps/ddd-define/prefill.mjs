@@ -1,34 +1,3 @@
-// Pre-fill the DEFINE step (bounded context canvases) from the upstream DDD artifacts.
-//
-//   ddd define prefill [ddd-dir] [--write] [--context ID ...] [--mode interactive|auto]
-//                      [--depth light|standard|deep] [--print] [--json]
-//
-// A line-for-line port of prefill.py. Reads decompose / connect / strategize / organise /
-// discover / understand JSON, manifest.json and glossary.md and writes BRIEFS to
-// <ddd-dir>/08-define/.prefill/: system.md (system facts, the generated C4Context block,
-// the pre-fill's own envelope entries) and one <context>.md per bounded context with every
-// fact its canvas is assembled from. stdout is a short index; --print echoes the selected
-// briefs. The .prefill/ folder is scaffolding: `define render` removes it after a full
-// render; re-run this command to regenerate it.
-//
-// With --write it also creates or refreshes <ddd-dir>/08-define/define.json as a DRAFT:
-// deterministic fields are filled from upstream, judgement fields are left as "TODO ..." /
-// "[draft ...]" markers which render refuses until a human or the skill replaces them, and
-// the pre-fill's own guesses become envelope assumptions cited on the canvases they apply
-// to. Re-running merges: judgement fields already written are kept, deterministic fields
-// are refreshed, contexts that disappeared from decompose.json move to "deprecated".
-//
-// Parity notes. The goldens compare stdout, stderr, exit code and every written file with
-// the Python twin, JSON structurally (key order included), Markdown byte for byte. So this
-// file keeps the Python semantics that leak into output: dict/OrderedDict insertion order
-// (Maps where data keys could look numeric), `None`/`True`/`False` spelling in f-strings,
-// list repr in messages, `.get(k, default)` returning a present null, empty-collection
-// falsiness, code-point string lengths, textwrap.fill's exact wrapping and the
-// round-half-even `.1f` of the brief sizes. Message wording is Python-era on purpose
-// (design §6 ruling): leaf 1.4.1 rewords code and goldens together.
-//
-// Exit 0 = ok; a missing workspace/decompose.json or unknown context id exits 1 with the
-// message on stderr, the way sys.exit("...") did. Zero dependencies, ESM, Node >= 18.
 import fs from "node:fs";
 import path from "node:path";
 import { ExitError, now } from "../../lib/manifest.mjs";
@@ -49,11 +18,10 @@ export const PATTERNS = new Set(["partnership", "shared-kernel", "customer-suppl
 export const JUDGEMENT_KEYS = ["purpose", "domain_roles", "domain_roles_rationale", "business_decisions",
   "assumptions", "verification_metrics", "open_questions", "model_traits", "read_models"];
 export const TODO = "TODO";
-// connect.integration_patterns[].mechanism -> [via, sync] for a context edge no flow step drew
 const MECHANISM_VIA = { "in-process-call": ["in-process", true], "sync-api": ["http", true], "async-events": ["message-bus", false],
   "shared-db": ["db", false], batch: ["file", false] };
-const CARRY_CAP = 15; // carried upstream assumptions/questions per canvas before collapsing into a count
-const WRAP = 110; // brief line width
+const CARRY_CAP = 15;
+const WRAP = 110;
 const DASHES = "‐‑‒–—―−";
 const C4_ELEMENTS = new Set(["Person", "Person_Ext", "System", "System_Ext", "SystemDb", "SystemQueue", "SystemDb_Ext", "SystemQueue_Ext",
   "Container", "Container_Ext", "ContainerDb", "ContainerQueue", "Component"]);
@@ -61,10 +29,6 @@ const C4_BOUNDARIES = new Set(["Boundary", "Enterprise_Boundary", "System_Bounda
 const C4_RELS = new Set(["Rel", "BiRel", "Rel_U", "Rel_D", "Rel_L", "Rel_R", "Rel_Up", "Rel_Down", "Rel_Left", "Rel_Right", "Rel_Back"]);
 const C4_OTHER = new Set(["UpdateLayoutConfig", "UpdateElementStyle", "UpdateRelStyle"]);
 
-// ---------------------------------------------------------------- Python semantics helpers
-// The output-visible corners of Python that JavaScript spells differently. Every
-// interpolation of an upstream value goes through pystr so an absent or null field prints
-// `None` exactly where the Python did.
 export function truthy(v) {
   if (v === null || v === undefined || v === false || v === 0 || v === "") return false;
   if (Array.isArray(v)) return v.length > 0;
@@ -77,13 +41,11 @@ export function isDict(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 
-// dict.get(k, default): the default only when the key is absent; a present null stays null.
 export function get(o, k, d = null) {
   if (isDict(o) && Object.prototype.hasOwnProperty.call(o, k)) return o[k] === undefined ? null : o[k];
   return d;
 }
 
-// `a or b`: the first truthy operand, else the last one.
 export function or(...vals) {
   for (let i = 0; i < vals.length - 1; i++) if (truthy(vals[i])) return vals[i];
   return vals[vals.length - 1];
@@ -104,8 +66,6 @@ function pyfloat(v) {
   return /[.e]/.test(s) ? s.replace("e+", "e+").replace(/e([+-])(\d)$/, "e$10$2") : s + ".0";
 }
 
-// repr() for the values the scripts embed in messages: strings, numbers, booleans, None,
-// lists, dicts. Strings take single quotes unless they contain one and no double quote.
 export function pyrepr(v) {
   if (v === null || v === undefined) return "None";
   if (v === true) return "True";
@@ -187,7 +147,6 @@ export function pystripChars(s, chars) {
   return a.slice(start, end).join("");
 }
 
-// str.splitlines(): every line boundary Python knows, no trailing empty string.
 export function splitlines(s) {
   if (s === "" || s === null || s === undefined) return [];
   const parts = String(s).split(/\r\n|[\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]/);
@@ -195,7 +154,6 @@ export function splitlines(s) {
   return parts;
 }
 
-// open(..., "r") in text mode: universal newlines on read.
 function readText(file) {
   return fs.readFileSync(file, "utf8").replace(/\r\n?/g, "\n");
 }
@@ -207,11 +165,6 @@ export function escapeRe(s) {
 // Python's `\w` is any Unicode letter, digit or underscore.
 const W = "\\p{L}\\p{N}_";
 
-// textwrap.fill(text, width=110, subsequent_indent=indent, break_long_words=False,
-// break_on_hyphens=False) with the defaults expand_tabs, replace_whitespace and
-// drop_whitespace. Chunks are words and whitespace runs; a run inside a line survives, one
-// at a line boundary is dropped (except at the very start of the text), and a word longer
-// than the width goes alone on its own line.
 export function fill(text, width, subsequentIndent) {
   let t = expandTabs(String(text));
   t = t.replace(/[\t\n\v\f\r]/g, " ");
@@ -247,7 +200,6 @@ function expandTabs(s) {
   return out;
 }
 
-// `os.path.join(a, b)`: an absolute second part wins.
 export function pyjoin(a, b) {
   return path.isAbsolute(b) ? b : path.join(a, b);
 }
@@ -262,7 +214,6 @@ export function kb1(bytes) {
   return `${Math.floor(n / 10)}.${n % 10}`;
 }
 
-// Order-insensitive deep equality (Python dict ==), used for the `deprecated` check.
 function deepEqual(a, b) {
   if (a === b) return true;
   if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => deepEqual(x, b[i]));
@@ -278,7 +229,6 @@ export function isTodo(v) {
   return s.includes(TODO) || s.includes("[draft");
 }
 
-// ---------------------------------------------------------------- workspace
 export function loadWorkspace(dddDirIn) {
   const dddDir = path.resolve(dddDirIn);
   if (!fs.existsSync(dddDir) || !fs.statSync(dddDir).isDirectory()) {
@@ -308,7 +258,6 @@ export function loadWorkspace(dddDirIn) {
   return ws;
 }
 
-// {section: [ {term, definition, avoid[]} ]} as a Map; sections are 'Shared' and '<Name> context'.
 export function parseGlossary(text) {
   const sections = new Map();
   let current = null;
@@ -343,14 +292,11 @@ export function byId(items, key = "id") {
   return out;
 }
 
-// Mermaid alias from an id: alphanumeric/underscore only (never derived from a title).
 export function alias(s) {
   const a = pystr(s).replace(/[^A-Za-z0-9_]/g, "_");
   return (!a || /^[0-9]/.test(a)) ? "x_" + a : a;
 }
 
-// Text safe inside a double-quoted mermaid C4 label: dashes -> '-', quotes -> ', no HTML/brace/
-// comment markers or control characters. Digits, parentheses, semicolons and commas are kept.
 export function label(s) {
   s = pystr(or(s, ""));
   for (const d of DASHES) s = s.split(d).join("-");
@@ -359,7 +305,6 @@ export function label(s) {
   return pystrip(s.replace(RE_SPACE_RUN, " "));
 }
 
-// True when text names one of the needles as a whole word (case-insensitive, singular or plural).
 export function names(text, needles) {
   const t = or(text, "");
   for (let n of needles) {
@@ -371,7 +316,6 @@ export function names(text, needles) {
   return false;
 }
 
-// Case-insensitive identity of a term; a trailing parenthetical does not make a new term.
 export function termKey(term) {
   return pystrip(pystr(or(term, "")).replace(/\s*\([^\n]*\)\s*$/, "")).toLowerCase();
 }
@@ -380,8 +324,6 @@ export function wrap(text, indent = "  ") {
   return fill(text, WRAP, indent);
 }
 
-// {id: {name, kind}} for every party a canvas may name: bounded contexts, actors, external
-// systems, connect parties.
 export function partyIndex(ws) {
   const S = ws.steps;
   const idx = new Map();
@@ -401,8 +343,6 @@ export function partyIndex(ws) {
   return idx;
 }
 
-// ---------------------------------------------------------------- C4 helpers
-// Split 'a, "b, c", d' on top-level commas (quote-aware); returns the args without their quotes.
 function splitArgs(s) {
   const out = [];
   let cur = "", q = false;
@@ -415,8 +355,6 @@ function splitArgs(s) {
   return out;
 }
 
-// Does the C4Context block round-trip? One System, valid unique aliases, no empty labels,
-// balanced quotes, every Rel endpoint declared. Returns [errors, warnings].
 export function lintC4(block) {
   const errors = [], warnings = [];
   const lines = splitlines(pystr(or(block, ""))).map((l) => pystrip(l)).filter((l) => l);
@@ -458,8 +396,6 @@ export function lintC4(block) {
   return [errors, warnings];
 }
 
-// Keep an existing C4Context block's manual additions, add whatever the fresh generation has
-// that it lacks. The System box follows the fresh alias (old Rel lines are rewritten to it).
 export function mergeC4(oldBlock, newBlock) {
   if (!truthy(oldBlock) || !pylstrip(pystr(oldBlock)).startsWith("C4Context")) return newBlock;
   const split = (block) => {
@@ -497,7 +433,6 @@ export function mergeC4(oldBlock, newBlock) {
   return [...(nh.length ? nh : oh), ...elements, ...rels].join("\n");
 }
 
-// ---------------------------------------------------------------- facts
 const EMPTY = (v) => v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
 const same = (a, b) => (a ?? null) === (b ?? null);
 
@@ -586,7 +521,6 @@ export function buildFacts(ws) {
     const X = b.id;
     const subObjs = get(b, "subdomains", []).filter((s) => subs.has(s)).map((s) => subs.get(s));
     const subCls = subObjs.filter((s) => cls.has(s.id)).map((s) => cls.get(s.id));
-    // --- classification (merge across subdomains: highest domain rank wins, least evolved wins)
     let dom = null;
     if (subCls.length) {
       const types = subCls.map((c) => get(c, "type")).filter((t) => truthy(t));
@@ -601,17 +535,14 @@ export function buildFacts(ws) {
     const team = teams.find((t) => get(t, "owns_contexts", []).includes(X)) ?? null;
     const dep = deps.find((d) => get(d, "contexts", []).includes(X)) ?? null;
 
-    // --- inbound / outbound (one row per collaborator x message; responses fold into their request row)
     const inb = new Map(), outb = new Map();
-    const notes = new Map(); // text -> kind (assumption | question | note); deduped, insertion-ordered
+    const notes = new Map();
     const note = (kind, text) => { if (!notes.has(text)) notes.set(text, kind); };
     const store = (side) => (side === "in" ? inb : outb);
     const find = (side, collab, mid) => {
       for (const m of get(or(store(side).get(collab), {}), "messages", [])) if (same(m.id, mid)) return m;
       return null;
     };
-    // Record a message row and return it; an existing row only gains the extras it lacks.
-    // `extra` is an ordered list of [key, value] pairs, as the Python kwargs were.
     const add = (side, collab, mid, hint = null, extra = []) => {
       if (collab === null || collab === undefined || mid === null || mid === undefined || collab === X) return null;
       let m = find(side, collab, mid);
@@ -631,7 +562,7 @@ export function buildFacts(ws) {
       return m;
     };
 
-    for (const m of get(cn, "messages", [])) { // producer -> consumers
+    for (const m of get(cn, "messages", [])) {
       if (same(get(m, "producer"), X)) {
         for (const c of get(m, "consumers", [])) add("out", c, get(m, "id"), get(m, "kind"), [["source", "connect.messages"]]);
       }
@@ -722,7 +653,6 @@ export function buildFacts(ws) {
         if (truthy(rid)) entry.relationship_id = rid;
         if (direction === "reverse") entry.relationship_note = `decompose ${pystr(rid)} lists ${pystr(collab)} as downstream of ${X}; message direction is the other way — check`;
         if (truthy(ntext)) note(nkind, ntext);
-        // via from the relationship's integration decision when no flow step drew the edge
         const mech = truthy(rid) ? (mechByRel.get(rid) ?? null) : null;
         if (entry.collaborator_kind === "context" && typeof mech === "string" && mech in MECHANISM_VIA) {
           const sameDep = (deployableOf.get(X) ?? null) !== null && same(deployableOf.get(X), deployableOf.get(collab));
@@ -742,7 +672,6 @@ export function buildFacts(ws) {
     for (const en of outb.values()) for (const m of en.messages) outMsgIds.add(m.id);
     const unconsumed = get(b, "owns_events", []).filter((e) => !outMsgIds.has(e));
 
-    // --- terms
     const terms = new Map();
     const putTerm = (term, definition, avoid = null, source = null) => {
       if (!truthy(term)) return;
@@ -796,7 +725,6 @@ export function buildFacts(ws) {
       if (!truthy(t.definition)) t.definition = `${TODO}: define '${t.term}' as used in this context`;
     }
 
-    // --- decisions from policies (draft), hotspots, questions
     const decisions = [];
     for (const p of policies.values()) {
       const when = get(p, "when");
@@ -815,7 +743,7 @@ export function buildFacts(ws) {
     const concerns = get(cn, "coupling_concerns", []).filter((c) => get(c, "contexts", []).includes(X));
     const myScenarios = scenarios.filter((s) => get(s, "events", []).some((e) => ownedIds.has(e)));
     let carriedA = [], carriedQ = [], otherA = 0, otherQ = 0;
-    for (const [step, art] of Object.entries(S)) { // carry only what names this context (id, name, its terms, its aggregates)
+    for (const [step, art] of Object.entries(S)) {
       if (step === "define") continue;
       for (const a of get(art, "assumptions", [])) {
         if (names(get(a, "text"), needles)) carriedA.push(`[${step} ${pystr(get(a, "id"))}] ${pystr(get(a, "text"))} (confidence ${pystr(get(a, "confidence"))})`);
@@ -836,7 +764,6 @@ export function buildFacts(ws) {
       }
     }
 
-    // --- goals, constraints, capabilities (for purpose / metrics / quality attributes)
     const actorIds = new Set();
     for (const c of get(b, "owns_commands", [])) if (commands.has(c) && truthy(get(commands.get(c), "actor"))) actorIds.add(get(commands.get(c), "actor"));
     const goalIds = new Set();
@@ -853,7 +780,6 @@ export function buildFacts(ws) {
     let reactions = 0;
     for (const p of policies.values()) for (const cid of get(p, "then", [])) if (same(ownerC.get(cid), X)) reactions++;
 
-    // --- domain-role suggestion from evidence (the skill must justify or change it)
     const ext = [];
     for (const c of [...inb.keys(), ...outb.keys()]) {
       if (["external", "system-actor"].includes(partyKind(c)) && !ext.includes(c)) ext.push(c);
@@ -941,12 +867,9 @@ export function buildFacts(ws) {
   return [facts, system];
 }
 
-// ---------------------------------------------------------------- C4 context diagram
-// C4Context from the canvases' rows: Persons/System_Exts by id, one System (alias = project
-// slug), one Rel per party and direction (producer -> consumer); responses are not drawn.
 export function c4Mermaid(facts, system) {
   const lines = ["C4Context", `  title System context - ${label(system.title)}`];
-  const declared = new Map(); // party id -> alias
+  const declared = new Map();
   const declare = (pid, kind, name, desc) => {
     if (declared.has(pid)) return;
     declared.set(pid, alias(pid));
@@ -979,7 +902,6 @@ export function c4Mermaid(facts, system) {
   return lines.join("\n");
 }
 
-// ---------------------------------------------------------------- draft define.json
 function draftCanvas(ws, f) {
   const X = f.id;
   const cl = f.classification;
@@ -1026,14 +948,12 @@ function draftCanvas(ws, f) {
   };
 }
 
-// Union of carried/cited strings: keep everything the skill wrote, add new items whose '[step id]' tag is new.
 function mergeList(oldList, newList) {
   const tag = (s) => { const m = pystr(s).match(/^\[[^\]]+\]/); return m ? m[0] : pystr(s).split("\n")[0]; };
   const have = new Set(oldList.map(tag));
   return [...oldList, ...newList.filter((s) => !have.has(tag(s)))];
 }
 
-// Keep judgement fields the skill already wrote; refresh deterministic ones.
 function mergeCanvas(oldC, newC) {
   if (!truthy(oldC)) return newC;
   for (const k of JUDGEMENT_KEYS) {
@@ -1058,8 +978,6 @@ function mergeCanvas(oldC, newC) {
   merged.push(...oldTerms.values());
   newC.ubiquitous_language = merged;
   for (const side of ["inbound", "outbound"]) {
-    // union: refreshed upstream entries + anything the skill added by hand (rule 9) that upstream still
-    // lacks; old 'response' rows are dropped: responses live on their request row now
     const oldEntries = new Map();
     for (const e of get(oldC, side, [])) if (truthy(get(e, "collaborator"))) oldEntries.set(e.collaborator, e);
     for (const e of newC[side]) {
@@ -1112,7 +1030,7 @@ function draftDefine(ws, facts, system, mode, depth, only = null) {
   };
   const cite = (X, key, text) => { if (!drafts.get(X)[key].includes(text)) drafts.get(X)[key].push(text); };
 
-  for (const w of system.warnings) { // system-wide: applies to every canvas
+  for (const w of system.warnings) {
     const aid = addA(w, "low");
     for (const X of drafts.keys()) cite(X, "assumptions", `[define ${aid}] ${w}`);
   }
@@ -1121,7 +1039,7 @@ function draftDefine(ws, facts, system, mode, depth, only = null) {
       const text = n.text;
       if (n.kind === "assumption") cite(X, "assumptions", `[define ${addA(X + ": " + text, "low")}] ${text}`);
       else if (n.kind === "question") cite(X, "open_questions", `[define ${addQ(X + ": " + text, false, "ddd-connect")}] ${text}`);
-      else addN(X + ": " + text, "boundary"); // a finding for step 8, not a question for a person
+      else addN(X + ": " + text, "boundary");
     }
     if (f.classification.implementation_pattern.length > 1) {
       addN(`${X}: its subdomains have different implementation patterns ${pyrepr(f.classification.implementation_pattern)} — pick one per module`, "decision");
@@ -1153,7 +1071,6 @@ function draftDefine(ws, facts, system, mode, depth, only = null) {
   return define;
 }
 
-// ---------------------------------------------------------------- briefs
 const KIND_LABEL = { context: "bounded context", external: "external system", actor: "person", "system-actor": "external system", unknown: "UNKNOWN party" };
 
 function viaOf(m) {
@@ -1307,7 +1224,6 @@ function systemBrief(ws, facts, system, define, briefPaths) {
   return L.join("\n") + "\n";
 }
 
-// Write .prefill/system.md and .prefill/<context>.md; returns Map path -> text (system first).
 function writeBriefs(ws, facts, system, define, only = null) {
   const pre = path.join(ws.ddd_dir, "08-define", ".prefill");
   fs.mkdirSync(pre, { recursive: true });
@@ -1329,11 +1245,6 @@ function writeBriefs(ws, facts, system, define, only = null) {
   return out;
 }
 
-// ---------------------------------------------------------------- argv
-// The argparse subset the two define scripts used: an optional positional, store_true
-// flags, `choices`, one `nargs="*"` option, `--flag=value`, unique prefixes and -h. Usage
-// errors are not golden-recorded (they embedded the Python program name), so the wording
-// is plain: `usage:` plus `error:` on stderr, exit 2.
 export class UsageError extends Error {}
 
 export function parseArgs(spec, argv) {
@@ -1397,7 +1308,6 @@ const SPEC = {
 };
 const USAGE = "usage: ddd define prefill [ddd_dir] [--write] [--context [ID ...]] [--mode {interactive,auto}] [--depth {light,standard,deep}] [--print] [--json]";
 
-// ---------------------------------------------------------------- main
 export function main(argv) {
   const out = (s) => process.stdout.write(s);
   let a;

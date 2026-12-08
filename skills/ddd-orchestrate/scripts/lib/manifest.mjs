@@ -1,15 +1,3 @@
-// ddd/manifest.json: create (init), record a step status (mark), bump produced_at (stamp).
-//
-// Ported statement-for-statement from init.py, mark_step.py and stamp.py because the
-// goldens compare stdout byte for byte and manifest.json structurally with key order
-// intact. Python dicts keep insertion order and so do JS objects, so every key is
-// assigned in the order the Python assigned it; a key that already exists keeps its
-// place either way.
-//
-// Exit codes follow the Python: sys.exit("message") prints to stderr and exits 1, so
-// a missing --project or a missing manifest is exit 1 here too (parity over the
-// design's "usage/IO = 2"; leaf 1.4.1 owns any rewording). Argument errors are the
-// CLI's business and exit 2 there.
 import fs from "node:fs";
 import path from "node:path";
 import { pyDumps } from "./jsonschema.mjs";
@@ -17,8 +5,6 @@ import { pyDumps } from "./jsonschema.mjs";
 export const STEPS = ["understand", "discover", "decompose", "strategize", "connect", "organise", "balance", "define", "code", "contracts"];
 export const STATUSES = ["pending", "draft", "done", "skipped", "stale"];
 
-// UTC, whole seconds, `Z` suffix: the staleness compare and the goldens both expect
-// exactly `YYYY-MM-DDTHH:MM:SSZ`.
 export function now() {
   return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
 }
@@ -27,9 +13,6 @@ export function readManifest(file) {
   return JSON.parse(fs.readFileSync(file, "utf8"));
 }
 
-// json.dump(..., indent=2, ensure_ascii=False) + "\n". JSON.stringify with an indent of
-// 2 produces the same bytes for everything the chain writes (non-ASCII preserved, the
-// same escapes, the same layout for empty arrays and objects).
 export function writeManifest(file, manifest) {
   fs.writeFileSync(file, JSON.stringify(manifest, null, 2) + "\n");
 }
@@ -38,7 +21,6 @@ export function writeJson(file, value) {
   fs.writeFileSync(file, JSON.stringify(value, null, 2) + "\n");
 }
 
-// An exit with a message on stderr, the way sys.exit("...") behaves.
 export class ExitError extends Error {
   constructor(message, code = 1) {
     super(message);
@@ -46,12 +28,6 @@ export class ExitError extends Error {
   }
 }
 
-// ---------------------------------------------------------------------------
-// init
-// ---------------------------------------------------------------------------
-// opts: { dir, project, title, mode, depth, deployablesMin, deployablesMax, teams,
-//         notes, source: [], fromUnderstand }; undefined means "not given".
-// Returns { stdout: [lines], path }.
 export function initWorkspace(opts) {
   const dddDir = path.resolve(opts.dir ?? "ddd");
   fs.mkdirSync(dddDir, { recursive: true });
@@ -120,26 +96,16 @@ export function initWorkspace(opts) {
     path: file,
     stdout: [
       (created ? "created " : "updated ") + file,
-      // json.dumps with Python's default separators and ensure_ascii, because this
-      // line is compared byte for byte.
       `mode=${m.mode} depth=${m.depth} scale_target=${pyDumps(m.scale_target)}`,
     ],
   };
 }
 
-// os.path.relpath(ddd_dir, os.getcwd()), always with forward slashes because the
-// value lands in manifest.json as a project-relative path.
 function relToCwd(dir) {
   const rel = path.relative(process.cwd(), dir) || ".";
   return rel.split(path.sep).join("/");
 }
 
-// ---------------------------------------------------------------------------
-// mark
-// ---------------------------------------------------------------------------
-// opts: { mode, artifacts: string[]|undefined, openQuestions: number|undefined, note }.
-// Returns { stdout: [line], path, entry }. Throws ExitError when the manifest is
-// missing (exit 1, like sys.exit).
 export function markStep(dir, step, status, opts = {}) {
   const file = path.join(dir, "manifest.json");
   if (!fs.existsSync(file)) throw new ExitError(`error: ${file} not found — run ddd init first`);
@@ -160,7 +126,6 @@ export function markStep(dir, step, status, opts = {}) {
         const oq = isDict(doc) ? doc.open_questions : undefined;
         entry.open_questions = Array.isArray(oq) ? oq.length : (isDict(oq) ? Object.keys(oq).length : 0);
       } catch {
-        // unreadable artifact: leave open_questions alone, as the Python does
       }
     }
   }
@@ -183,12 +148,7 @@ export function stepFolder(step) {
   return `${String(STEPS.indexOf(step) + 1).padStart(2, "0")}-${step}`;
 }
 
-// os.walk over the step folder, dot-files skipped (dot-directories are not), paths
-// relative to the parent of the workspace so they read `ddd/03-decompose/...`. The
-// Python computes the base as dirname(abspath(dir)) when dir has a basename and as
-// dir itself when it ends in a separator; that quirk is kept.
 function walkArtifacts(dir, folder) {
-  // Node's basename("ddd/") is "ddd" while Python's is "", so test the separator itself.
   const base = /[\\/]$/.test(dir) ? dir : path.dirname(path.resolve(dir));
   const out = [];
   const walk = (d) => {
@@ -204,11 +164,6 @@ function walkArtifacts(dir, folder) {
   return out.sort(cmpStr);
 }
 
-// ---------------------------------------------------------------------------
-// stamp
-// ---------------------------------------------------------------------------
-// Sets produced_at on one artifact; returns the stdout line. Throws on an unreadable
-// file (the Python traceback is not golden-recorded, so the CLI reports it plainly).
 export function stamp(file, ts = now()) {
   const d = JSON.parse(fs.readFileSync(file, "utf8"));
   d.produced_at = ts;
@@ -216,7 +171,6 @@ export function stamp(file, ts = now()) {
   return `${file}: produced_at=${ts}`;
 }
 
-// ---------------------------------------------------------------------------
 function isDict(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }

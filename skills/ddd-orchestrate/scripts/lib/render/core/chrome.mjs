@@ -1,8 +1,4 @@
 // derived from archify: bin/visual-check.mjs (MIT)
-//
-// Chrome discovery and SVG -> PNG via headless screenshot. PNG is a nicety
-// (the Read tool renders PNG, not SVG), so nothing here ever throws: without
-// Chrome the caller gets {ok: false, note} and carries on with the SVG.
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -36,11 +32,6 @@ function findOnPath(command, env, platform) {
   return null;
 }
 
-// Returns an absolute path to a Chrome or Chromium binary, or null. Env
-// overrides win: DDD_NO_CHROME=1 forces null (tests and CI without a browser),
-// CHROME_PATH or PUPPETEER_EXECUTABLE_PATH name the binary explicitly. An
-// override that does not point at an executable is null, not a fallback,
-// so a typo is noticed rather than silently using another browser.
 export function findChrome({ env = process.env, platform = process.platform } = {}) {
   try {
     if (String(env.DDD_NO_CHROME || '') === '1') return null;
@@ -164,11 +155,11 @@ function run(file, args, timeout, done) {
         const size = done();
         if (size && size === lastSize && !killedAt) {
           killedAt = Date.now();
-          try { child.kill(); } catch { /* already gone */ }
+          try { child.kill(); } catch { }
         } else if (killedAt && Date.now() - killedAt > 3000) {
           // Chrome ignored SIGTERM; the exit callback will still fire on
           // the execFile timeout, but do not make the caller wait for it.
-          try { child.kill('SIGKILL'); } catch { /* already gone */ }
+          try { child.kill('SIGKILL'); } catch { }
           finish({ error: null, stderr: '' });
         }
         lastSize = size || -1;
@@ -185,10 +176,6 @@ function fileSize(file) {
   }
 }
 
-// Renders an SVG file to PNG with headless Chrome. The SVG is inlined into a
-// temporary HTML page so its own <style> applies and the page gets an explicit
-// background (new headless screenshots are otherwise transparent). Resolves
-// {ok, note}; never rejects.
 export async function svgToPng(svgPath, pngPath, {
   chrome, width, height, env = process.env, timeoutMs = 30000, theme = 'light', scale = 1,
 } = {}) {
@@ -225,7 +212,6 @@ export async function svgToPng(svgPath, pngPath, {
       try {
         fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       } catch {
-        // a profile directory Chrome is still tearing down; it is in tmp
       }
     }
   }

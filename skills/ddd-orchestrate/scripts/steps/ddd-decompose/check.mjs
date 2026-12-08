@@ -1,26 +1,3 @@
-// Pre-validation checks for a draft ddd/03-decompose/decompose.json, plus three deterministic
-// writers. Complements `ddd validate` (which owns schema and cross-step checks); this covers
-// what the validator does not, and does it on a draft before you commit to it.
-//
-// Usage (via the CLI):
-//   ddd decompose check <ddd-dir> [--stamp] [--write-map] [--sync-glossary] [--json]
-//
-// Checks: ownership matrix (orphans, duplicates), aggregate candidates that straddle contexts,
-// subdomain coverage, heuristics slugs, relationships (endpoints, self-loops, duplicate pairs,
-// connectivity, ids), wraps, ISH verdicts, notes_for_downstream / deprecated shapes,
-// capabilities, scale band, kebab-case ids, produced_at later than discover's.
-// Writers (all patch the named key in place; the rest of the file's formatting is untouched):
-//   --stamp          set produced_at to now (UTC, ISO-8601 Z)
-//   --write-map      regenerate context_map_mermaid from relationships[]
-//   --sync-glossary  append missing '## <Context> context' sections / '**Term** — meaning' lines
-//                    to glossary.md; idempotent (never rewrites existing lines)
-//
-// Ported statement for statement from decompose_check.py: message strings, their order, the
-// Python repr of lists and dicts inside them, and the in-place JSON patching are all pinned by
-// the goldens. Python-era wording (`validate.py will mark decompose stale`) stays verbatim until
-// leaf 1.4.1 rewords code and goldens together.
-//
-// Exit 0 = no errors (warnings allowed), 1 = errors, 2 = usage / IO.
 import fs from "node:fs";
 import path from "node:path";
 import { pyDumps, pyEq, pyRepr, pyStr } from "../../lib/jsonschema.mjs";
@@ -72,7 +49,6 @@ options:
   --sync-glossary
   --json
 `;
-// argparse's usage line(s), for the usage-error path.
 const USAGE = HELP.split("\n\n")[0];
 
 const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -85,9 +61,6 @@ const LATER_STEPS = ["strategize", "connect", "organise", "balance", "define", "
 const out = (s) => process.stdout.write(s + "\n");
 const err = (s) => process.stderr.write(s + "\n");
 
-// ---------------------------------------------------------------------------
-// Python value helpers (repeated per script: the chain's scripts are standalone by design).
-// ---------------------------------------------------------------------------
 const isDict = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const has = (o, k) => isDict(o) && Object.prototype.hasOwnProperty.call(o, k);
 const get = (o, k, dflt = null) => (has(o, k) ? (o[k] === undefined ? null : o[k]) : dflt);
@@ -121,14 +94,12 @@ function scaleBand(scale) {
   return [or(lo, 1), aim[0], aim[1], `deployables ${pyStr(lo)}–${pyStr(hi)}`];
 }
 
-// datetime.fromisoformat(str(s).replace("Z", "+00:00")), or None when it does not parse.
 function parseTs(s) {
   if (s === null || s === undefined) return null;
   const t = Date.parse(pyStr(s).replace("Z", "+00:00"));
   return Number.isNaN(t) ? null : t;
 }
 
-// Conservative mermaid: flowchart LR, one node per context, one edge per relationship.
 export function renderMap(dc) {
   const node = (cid) => pyStr(cid).replace(/-/g, "_");
   const lines = ["flowchart LR"];
@@ -143,9 +114,6 @@ export function renderMap(dc) {
   return lines.join("\n");
 }
 
-// Replace the string value of "key" in the raw JSON text. null when the key is absent.
-// JSON.stringify escapes exactly what json.dumps(ensure_ascii=False) escapes for the strings
-// the chain writes (quotes, backslashes, control characters; non-ASCII kept).
 function patchStringKey(text, key, value) {
   const re = new RegExp('("' + escapeRe(key) + '"\\s*:\\s*)("(?:[^"\\\\]|\\\\.)*")');
   const m = re.exec(text);
@@ -154,9 +122,6 @@ function patchStringKey(text, key, value) {
   return text.slice(0, start) + JSON.stringify(value) + text.slice(start + m[2].length);
 }
 
-// Patch string keys in place so the file's own formatting survives; if a key is missing or the
-// patched text does not round-trip to the expected document, re-dump with the file's indent.
-// Returns the mode used.
 function writeBack(file, text, dc, patches) {
   const expected = { ...dc, ...patches };
   let next = text;
@@ -177,11 +142,9 @@ function writeBack(file, text, dc, patches) {
   return mode;
 }
 
-// Append missing per-context sections/terms. Returns the list of lines added.
 function syncGlossary(gpath, dc) {
   const text = fs.existsSync(gpath) ? fs.readFileSync(gpath, "utf8") : "# Ubiquitous language\n\n## Shared\n";
   const lines = text.replace(/\n+$/, "").split("\n");
-  // split into [heading, lines] blocks; block 0 is the preamble
   const blocks = [[null, []]];
   for (const ln of lines) {
     if (ln.startsWith("## ")) blocks.push([ln.trim(), []]);
@@ -220,7 +183,6 @@ function syncGlossary(gpath, dc) {
   return added;
 }
 
-// argparse subset: one required positional, store_true flags, unique prefixes, `--`, -h.
 function parseArgs(argv) {
   const flags = { "--stamp": "stamp", "--write-map": "writeMap", "--sync-glossary": "syncGlossary", "--json": "json" };
   const res = { stamp: false, writeMap: false, syncGlossary: false, json: false, dir: null };
@@ -290,7 +252,6 @@ export function main(argv) {
     return 2;
   }
 
-  // writers first, so the checks see the stamped/rendered values
   const patches = {};
   if (a.stamp) patches.produced_at = now();
   if (a.writeMap) patches.context_map_mermaid = renderMap(dc);
@@ -311,7 +272,6 @@ export function main(argv) {
   if (new Set(ctxIds).size !== ctxIds.length) errors.push("duplicate bounded context ids");
   if (new Set(subIds).size !== subIds.length) errors.push("duplicate subdomain ids");
 
-  // ownership matrix
   const hasD = truthy(d);
   const evAll = new Set(hasD ? ids(get(d, "events")) : []);
   const cmdAll = new Set(hasD ? ids(get(d, "commands")) : []);
@@ -361,7 +321,6 @@ export function main(argv) {
   for (const [x, o] of Object.entries(dupes.aggregates)) warnings.push(`aggregate '${x}' owned by several contexts: ${pyRepr(o)}`);
   for (const x of unknown.aggregates ?? []) warnings.push(`aggregate '${pyStr(x)}' is not in discover.json aggregate_candidates`);
 
-  // aggregate candidates that straddle contexts (they yield to language / data ownership, but say so)
   const straddling = [];
   for (const ag of list(get(d || {}, "aggregate_candidates", []))) {
     const where = {};
@@ -379,7 +338,6 @@ export function main(argv) {
     }
   }
 
-  // subdomain coverage + heuristics
   const covered = new Set(ctxs.flatMap((b) => list(get(b, "subdomains", []))));
   for (const s of subs) {
     const sid = get(s, "id");
@@ -409,7 +367,6 @@ export function main(argv) {
     }
   }
 
-  // relationships
   const seenPairs = new Set();
   const seenIds = new Set();
   const connected = new Set();
@@ -427,8 +384,6 @@ export function main(argv) {
       }
     }
     if (pyEq(up, down)) errors.push(`relationship '${pyStr(rid)}' is a self-loop`);
-    // One set holds directed (up, down) tuples and sorted (str, str) tuples alike, so a
-    // partnership between a and b duplicates an earlier a -> b customer-supplier.
     const pattern = get(r, "pattern");
     const key = !MUTUAL.has(pattern) && pattern !== "separate-ways"
       ? JSON.stringify([up, down])
@@ -445,7 +400,6 @@ export function main(argv) {
     }
   }
 
-  // notes_for_downstream / deprecated shapes (contract sections 3 and 7)
   const noteFor = new Set();
   for (const n of list(or(get(dc, "notes_for_downstream", []), []))) {
     const nid = get(n, "id");
@@ -472,12 +426,10 @@ export function main(argv) {
     }
   }
 
-  // capabilities
   const caps = new Set(ids(get(u, "capabilities")));
   const used = new Set(subs.flatMap((s) => list(get(s, "capabilities", []))));
   for (const c of sorted(setMinus(caps, used))) warnings.push(`capability '${pyStr(c)}' (understand) is not assigned to any subdomain`);
 
-  // scale band
   const [floor, aimLo, aimHi, label] = scaleBand(or(get(m, "scale_target"), get(u, "scale_target")));
   const n = ctxIds.length;
   if (n < floor) {
@@ -486,7 +438,6 @@ export function main(argv) {
     notes.push(`${n} contexts; band for ${label} is ${aimLo}–${aimHi} — fine if deliberate, say why in subdomains.md §1`);
   }
 
-  // timestamps
   if (hasD) {
     const td = parseTs(get(d, "produced_at"));
     const tc = parseTs(get(dc, "produced_at"));
@@ -495,7 +446,6 @@ export function main(argv) {
     }
   }
 
-  // write
   const written = {};
   if (Object.keys(patches).length) {
     written.write_mode = writeBack(file, text, dc, patches);

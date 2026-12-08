@@ -1,22 +1,3 @@
-// `ddd connect render`: render and lint ddd/05-connect/connect.json (mermaid sequence
-// diagrams, message-flows.md, coupling checks). Port of render_connect.py, kept
-// statement for statement because the goldens compare stdout, connect.json and
-// message-flows.md byte for byte. Where the Python interpolated a value with
-// str() (None -> "None", a list -> its repr) the formatters from
-// shared/lib/jsonschema.mjs are used, and connect.json is written the way
-// json.dump(indent=2, ensure_ascii=False) wrote it.
-//
-// Usage:
-//   ddd connect render [<ddd-dir>] [--write-mermaid] [--write-md] [--check] [--quiet]
-//
-//   (no flags)        print the rendered message-flows.md to stdout
-//   --write-mermaid   fill/overwrite flows[].mermaid in connect.json from flows[].steps (keeps every other key)
-//   --write-md        write <ddd-dir>/05-connect/message-flows.md (overwrites)
-//   --check           lint: things validate does not check
-//   --quiet           accepted for parity; the Python never read it
-//
-// Exit 0 = ok, 1 = lint errors (with --check), 2 = usage/IO problem.
-// Zero dependencies, ESM, Node >= 18.
 import fs from "node:fs";
 import path from "node:path";
 import { pyDumps, pyRepr, pyStr } from "../../lib/jsonschema.mjs";
@@ -57,9 +38,6 @@ const FOLDER = { understand: "01-understand", discover: "02-discover", decompose
 const VIAS = new Set(["http", "grpc", "message-bus", "in-process", "file", "db", "other"]);
 const DELIVERIES = new Set(["sync", "at-most-once", "at-least-once", "exactly-once"]);
 
-// ---------------------------------------------------------------------------
-// Python value helpers (see inputs.mjs for the rationale).
-// ---------------------------------------------------------------------------
 const isDict = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const has = (o, k) => isDict(o) && Object.prototype.hasOwnProperty.call(o, k);
 const get = (o, k, d = null) => (has(o, k) ? o[k] : d);
@@ -72,17 +50,13 @@ const truthy = (v) => {
 };
 const or = (v, d) => (truthy(v) ? v : d);
 const dictOr = (v) => (isDict(v) ? v : {});
-// len() of a JSON value: code points for strings.
 const pyLen = (v) => (typeof v === "string" ? [...v].length : Array.isArray(v) ? v.length : isDict(v) ? Object.keys(v).length : 0);
-// sorted() of a list of strings: code point order, which is what Python uses.
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const sortedStr = (it) => [...it].sort((a, b) => cmp(pyStr(a), pyStr(b)));
 const setEq = (s, arr) => s.size === arr.length && arr.every((x) => s.has(x));
 const setSub = (s, arr) => [...s].every((x) => arr.includes(x));
 const setAnd = (s, arr) => [...s].some((x) => arr.includes(x));
-// frozenset((a, b)) as a Map key.
 const pairKey = (a, b) => [a, b].map(pyRepr).sort().join(" ");
-// sorted(steps, key=seq): stable, missing seq counts as 0.
 const bySeq = (steps) => [...list(steps)].sort((a, b) => Number(get(a, "seq", 0)) - Number(get(b, "seq", 0)));
 
 function load(p) {
@@ -102,7 +76,6 @@ function esc(text) {
   return pyStr(text).replace(/\n/g, " ").replace(/[;#]/g, (m) => (m === ";" ? "#59;" : "#35;"));
 }
 
-// Everything the renderer and linter know about the workspace.
 class World {
   constructor(dddDir) {
     this.dir = dddDir;
@@ -130,7 +103,7 @@ class World {
       for (const k of list(get(c, "owns_commands", []))) if (!this.ownerC.has(k)) this.ownerC.set(k, c.id);
     }
     this.messages = byId(get(dictOr(this.cn), "messages"));
-    this.parties = byId(get(dictOr(this.cn), "parties")); // contract §4.5: parties discover never named
+    this.parties = byId(get(dictOr(this.cn), "parties"));
   }
 
   kindOf(pid) {
@@ -153,9 +126,6 @@ class World {
   hasUpstream() { return this.contexts.size > 0; }
 }
 
-// ---------------------------------------------------------------------------
-// mermaid
-// ---------------------------------------------------------------------------
 function aliasMap(pids) {
   const used = new Map();
   const outMap = new Map();
@@ -211,13 +181,8 @@ export function renderMermaid(flow, world) {
   return L.join("\n");
 }
 
-// ---------------------------------------------------------------------------
-// markdown
-// ---------------------------------------------------------------------------
 const j = (items, sep = ", ") => list(items).map(pyStr).join(sep) || "-";
 
-// "In plain words" (envelope `plain_words`, artifact-contract.md §3), duplicated in
-// every step renderer because the scripts are standalone by design.
 function plainWordsBlock(doc) {
   const pw = get(dictOr(doc), "plain_words");
   if (!isDict(pw)) return [];
@@ -359,9 +324,6 @@ export function renderMd(world) {
   return L.join("\n");
 }
 
-// ---------------------------------------------------------------------------
-// lint
-// ---------------------------------------------------------------------------
 class Lint {
   constructor() { this.errors = []; this.warnings = []; this.info = []; }
   err(m) { this.errors.push(m); }
@@ -369,7 +331,6 @@ class Lint {
   note(m) { this.info.push(m); }
 }
 
-// Who depends on whom: caller depends on callee for commands/queries; consumer depends on producer for events.
 function dependency(step) {
   const k = get(step, "kind");
   if (k === "event") return [get(step, "to"), get(step, "from")];
@@ -377,7 +338,6 @@ function dependency(step) {
   return null;
 }
 
-// A Python list of ids is printed with repr(): ['F1', 'F2'].
 const reprList = (arr) => pyRepr(arr);
 
 export function lint(world) {
@@ -484,7 +444,6 @@ export function lint(world) {
       L.warn(`flows[${pyStr(fid)}]: synchronous chain of ${best.length} hops (${p}) — the first caller waits on every hop; break it with an event or a read model`);
     }
   }
-  // messages
   for (const m of msgs) {
     const mid = get(m, "id");
     const kind = get(m, "kind");
@@ -514,7 +473,7 @@ export function lint(world) {
       if (!DELIVERIES.has(get(ch, "delivery"))) L.warn(`${tag}.channels[${i}]: delivery '${pyStr(get(ch, "delivery"))}' is not one of ${reprList(sortedStr(DELIVERIES))}`);
       if (truthy(get(ch, "sync")) && get(ch, "via") === "message-bus") L.err(`${tag}.channels[${i}]: sync=true via message-bus`);
     });
-    const deliveries = new Set([get(m, "delivery"), ...channels.map((ch) => get(ch, "delivery"))]); // primary + secondary channels
+    const deliveries = new Set([get(m, "delivery"), ...channels.map((ch) => get(ch, "delivery"))]);
     const used = stepMsgSync.get(mid);
     if (used && used.size && truthy(get(m, "delivery"))) {
       if (used.has(true) && !deliveries.has("sync") && (kind === "command" || kind === "query")) {
@@ -527,7 +486,6 @@ export function lint(world) {
       L.warn(`${tag}: producer '${pyStr(get(m, "producer"))}' but decompose says '${pyStr(world.ownerE.get(mid))}' owns this event`);
     }
   }
-  // bidirectional dependencies
   const seenPairs = new Set();
   for (const info of depEdges.values()) {
     const { a, b } = info;
@@ -545,7 +503,6 @@ export function lint(world) {
       }
     }
   }
-  // integration patterns vs relationships and steps
   const ips = list(get(cn, "integration_patterns", []));
   const covered = new Set();
   for (const ip of ips) {
@@ -591,7 +548,6 @@ export function lint(world) {
   for (const rid of world.rels.keys()) {
     if (!covered.has(rid)) L.warn(`relationship '${pyStr(rid)}' has no integration pattern decided`);
   }
-  // cross-context policy coverage
   for (const p of list(get(world.dis, "policies", []))) {
     const wo = world.ownerE.has(get(p, "when")) ? world.ownerE.get(get(p, "when")) : null;
     for (const t of list(get(p, "then", []))) {
@@ -603,7 +559,6 @@ export function lint(world) {
       }
     }
   }
-  // parties declared here (contract §4.5)
   for (const p of list(get(cn, "parties", []))) {
     const pid = get(p, "id");
     if (!(get(p, "kind") === "actor" || get(p, "kind") === "external-system")) L.err(`parties[${pyStr(pid)}]: kind must be actor | external-system`);
@@ -613,7 +568,6 @@ export function lint(world) {
       L.note(`parties[${pyStr(pid)}] (${pyStr(get(p, "kind"))}) declared here — ddd validate warns until ddd-discover adopts it (expected)`);
     }
   }
-  // coupling concerns
   const depth = or(get(cn, "depth"), get(world.manifest, "depth"));
   for (const c of list(get(cn, "coupling_concerns", []))) {
     for (const x of list(get(c, "contexts", []))) {
@@ -635,9 +589,6 @@ export function lint(world) {
   return L;
 }
 
-// ---------------------------------------------------------------------------
-// CLI
-// ---------------------------------------------------------------------------
 const USAGE = "usage: ddd connect render [-h] [--write-mermaid] [--write-md] [--check] [--quiet] [ddd_dir]\n";
 const FLAGS = { "--write-mermaid": "writeMermaid", "--write-md": "writeMd", "--check": "check", "--quiet": "quiet" };
 
@@ -648,7 +599,6 @@ function parse(argv) {
     if (!onlyPositional && t === "--") { onlyPositional = true; continue; }
     if (!onlyPositional && t.startsWith("-") && t.length > 1) {
       if (t === "-h" || t === "--help") return { help: true };
-      // argparse accepts any unambiguous prefix of a long option.
       const matches = Object.keys(FLAGS).filter((f) => f === t || (t.length >= 3 && f.startsWith(t)));
       const exact = matches.find((f) => f === t);
       if (exact) a[FLAGS[exact]] = true;

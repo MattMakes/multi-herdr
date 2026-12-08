@@ -1,7 +1,3 @@
-// `ddd organise check <ddd-dir>`: advisory checks beyond validate (Conway
-// straddling, shared DBs, bought contexts as deployables, sync hops across
-// deployables, topology_style rule, scale_check arithmetic, hosts_runtime_of
-// pairing). Port of organise_tools.py cmd_check; exit 1 when it finds errors.
 import path from "node:path";
 import { ExitError } from "../../lib/manifest.mjs";
 import { pyRepr, pyStr } from "../../lib/jsonschema.mjs";
@@ -10,7 +6,6 @@ import {
   resolveDir, strLen, truthy,
 } from "./organise-lib.mjs";
 
-// Read an interaction the contract's way (§4.6: from = consumes/needs, to = provides). Printed, never judged.
 function direction(i) {
   const f = pyStr(get(i, "from"));
   const t = pyStr(get(i, "to"));
@@ -64,7 +59,6 @@ export function check(ddd) {
     if (owned(ownD, c).length !== 1) errors.push(`context '${pyStr(c)}' must be in exactly one deployable (found ${pyRepr(owned(ownD, c))})`);
   }
 
-  // Conway: a deployable never straddles team boundaries
   for (const d of deps.values()) {
     for (const c of list(get(d, "contexts", []))) {
       const owner = (owned(ownT, c).length ? owned(ownT, c) : [null])[0];
@@ -120,7 +114,7 @@ export function check(ddd) {
     if (!truthy(get(d, "contexts")) && !hro.length) {
       info.push(`deployable '${pyStr(d.id)}' carries no bounded context (auxiliary) — make sure the inputs evidence it`);
     }
-    for (const c of hro) { // a client that runs a context's model offline; the context stays listed in its server-side deployable
+    for (const c of hro) {
       if (contexts.length && !contexts.includes(c)) {
         errors.push(`deployable '${pyStr(d.id)}' hosts_runtime_of unknown context '${pyStr(c)}'`);
       } else if (list(or(get(d, "contexts"), [])).includes(c)) {

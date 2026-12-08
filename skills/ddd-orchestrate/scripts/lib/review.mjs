@@ -1,32 +1,3 @@
-// `ddd review [<ddd-dir>] [-o FILE] [--title T] [--no-diagrams] [--relayout]`: one
-// self-contained HTML page that makes a whole DDD run reviewable in one sitting, plus
-// the diagram files beside it. Also the module `ddd mark` imports after writing the
-// manifest (buildPage, then renderDiagrams; see bin/ddd.mjs reviewHook).
-//
-// Why this exists. A finished run is 100+ files of dense technical English. Nobody
-// reads that, so the mistakes that cost the most stay invisible. This page puts the
-// things that need a human FIRST, in short sentences, and keeps the whole run
-// underneath them so a reviewer never has to leave the file.
-//
-// Two rules keep it honest (carried from review.py):
-//
-// 1. It renders the gates, it does not re-derive them. Every error, warning and
-//    staleness verdict comes from validate() and the contracts deep check. The page can
-//    never say OK while a gate says FAIL, and when the gates learn a new check the page
-//    shows it without an edit here.
-// 2. It reads the JSON, never the prose. Markdown artifacts are linked, never parsed.
-//    Anything a step's JSON carries that this module does not recognise is still shown
-//    ("everything else this step recorded"), so a change to the chain can never
-//    silently hide data.
-//
-// Looking at a run must never change it. validate() is called with persist:false and
-// the contracts check runs on a throwaway COPY; buildPage only READS the diagram layout
-// memory (<ddd>/diagrams/<id>.layout.json) so inline drawings match the files, and only
-// renderDiagrams writes under <ddd>/diagrams.
-//
-// Exit codes: 0 ok, 2 usage/IO. A failing gate is reported on the page, never as a
-// non-zero exit: the review is the place to read it.
-
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -52,10 +23,8 @@ const CONTRACTS_CHECK = path.resolve(HERE, "..", "steps", "ddd-contracts", "chec
 
 const USAGE = "usage: ddd review [<ddd-dir>] [-o FILE] [--title TITLE] [--no-diagrams] [--relayout]";
 
-// Page order. Fixed by the plan; the checks assert it.
 export const SECTION_ORDER = ["verdict", "worklist", "decisions", "shape", "diagrams", "domain", "stores", "words", "steps", "canvases", "contracts", "flows", "artifacts", "everything"];
 
-// Short names for the index tabs, grouped the way a reader moves through the file.
 const TABS = [
   ["First", [["verdict", "Verdict"], ["worklist", "Do first"], ["decisions", "Decisions"]]],
   ["The design", [["shape", "Shape"], ["diagrams", "Drawings"], ["domain", "Domain"], ["stores", "Data"], ["words", "Words"]]],
@@ -65,12 +34,6 @@ const TABS = [
 const isDict = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const asList = (v) => (Array.isArray(v) ? v : []);
 
-// ---- gates ----------------------------------------------------------------------------------------
-
-// validate() in-process without persisting, and the contracts deep check on a throwaway
-// copy named `ddd` (its manifest's ddd_dir is set to match, so project-root-relative
-// artifact paths resolve inside the copy). Both are wrapped: a gate that cannot run is
-// reported on the page as "Careful", never thrown, and the page then refuses to say OK.
 export function runGates(dddDir) {
   const out = { validate: null, contracts: null, errors: [] };
   try {
@@ -94,15 +57,13 @@ export async function runContractsGate(dddDir, gates) {
       try {
         const m = JSON.parse(fs.readFileSync(mpath, "utf8"));
         if (isDict(m)) { m.ddd_dir = "ddd"; fs.writeFileSync(mpath, `${JSON.stringify(m, null, 2)}\n`); }
-      } catch { /* an unreadable manifest is validate's finding, not ours */ }
+      } catch { }
     }
     const { cmdCheck } = await import(pathToFileURL(CONTRACTS_CHECK).href);
     const lines = [];
     cmdCheck({ json: true, strict: false }, copy, (s) => lines.push(String(s)));
     gates.contracts = JSON.parse(lines.join("\n"));
   } catch (e) {
-    // A missing connect.json is an IoError from the check: on a half-finished run that
-    // is expected, and the page says the contracts gate did not run rather than FAIL.
     const msg = e && e.message ? e.message : String(e);
     if (/05-connect\/connect\.json not found/.test(msg)) gates.contracts = null;
     else gates.errors.push(`contracts gate could not be run: ${msg}`);
@@ -112,17 +73,11 @@ export async function runContractsGate(dddDir, gates) {
   return gates;
 }
 
-// ---- diagrams -------------------------------------------------------------------------------------
-
 function readLayout(dir, id) {
   const file = path.join(dir, `${id}.layout.json`);
   try { return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null; } catch { return null; }
 }
 
-// Every diagram the run allows, drawn in memory with standalone:false (the page embeds
-// the theme once) and the same layout memory the files use, so the inline drawing and
-// the file are the same picture. Decision composites follow, one per decision that has
-// at least one option diagram. Nothing is written here.
 async function inlineDiagrams(ws, diagramsDir, warnings) {
   const out = [];
   const { available: ok, missing } = available(ws);
@@ -153,30 +108,16 @@ async function inlineDiagrams(ws, diagramsDir, warnings) {
   return { drawn: out, missing };
 }
 
-// Decision ids are unique within a step, not across the run (the mealkit example has a
-// decompose D1 and an organise D1). The first row with an id keeps the plain file name
-// the plan's vocabulary promises (decisions/D1.svg); a later step's same id is written
-// as decisions/<step>-D1.svg, and its DOM ids are qualified the same way so two
-// composites on one page do not share element ids.
 function decisionFileName(ws, row) {
-  // "First" is step order, the same rule `ddd decision render <dir> <Did>` uses to pick a
-  // decision, so decisions/D1.svg is the same picture whichever command wrote it.
   const first = decisionRows(ws).filter((r) => r.id === row.id).sort((a, b) => a.stepNo - b.stepNo)[0];
   return first && first.step === row.step ? row.id : `${row.step}-${row.id}`;
 }
-// Only the INLINE copy is qualified (both spellings: data-diagram keeps the case, domId()
-// lowercases element and marker ids); a standalone file has nothing to collide with and is
-// written exactly as decisionSvg produces it.
 function qualifyDecisionSvg(svg, row, name) {
   if (name === row.id) return svg;
   return svg.split(`decision-${row.id}`).join(`decision-${name}`)
     .split(`decision-${row.id.toLowerCase()}`).join(`decision-${name.toLowerCase()}`);
 }
 
-// Writes <ddd>/diagrams/<id>.svg (+ .layout.json) for every available diagram and
-// <ddd>/diagrams/decisions/<Did>.svg for every decision with option diagrams, then a
-// PNG beside each SVG when a Chrome is found. Without Chrome: {png: [], note}, never an
-// error. DDD_RENDER_FAIL=1 throws so the mark seam's try/catch can be tested.
 export async function renderDiagrams(dddDirIn, { relayout = false } = {}) {
   if (process.env.DDD_RENDER_FAIL === "1") throw new Error("renderDiagrams forced to fail (DDD_RENDER_FAIL=1)");
   const dddDir = path.resolve(dddDirIn || "ddd");
@@ -192,7 +133,6 @@ export async function renderDiagrams(dddDirIn, { relayout = false } = {}) {
     const name = decisionFileName(ws, row);
     try {
       if (name === row.id) {
-        // The plan's path: `ddd decision render` and the page agree on decisions/<Did>.svg.
         const d = await renderDecision(ws, row.id, { outDir: path.join(outDir, "decisions"), png: false });
         svg.push(d.svg);
         for (const w of d.warnings) warnings.push(`decision-${row.id}: ${w}`);
@@ -222,8 +162,6 @@ export async function renderDiagrams(dddDirIn, { relayout = false } = {}) {
   }
   return { svg, png, note, warnings, skipped: r.skipped };
 }
-
-// ---- page -----------------------------------------------------------------------------------------
 
 function stepStatus(ws, gates) {
   const man = (ws.manifest && ws.manifest.steps) || {};
@@ -274,8 +212,6 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
 -->`;
 }
 
-// Builds the page. Never throws on a half-finished run: every section builder and every
-// drawing is wrapped, and a failure becomes an honest empty state plus a warning.
 export async function buildPage(dddDirIn, { out, title, diagrams = true } = {}) {
   const dddDir = path.resolve(dddDirIn || "ddd");
   if (!fs.existsSync(dddDir) || !fs.statSync(dddDir).isDirectory()) throw new Error(`error: ${dddDir} does not exist`);
@@ -287,7 +223,6 @@ export async function buildPage(dddDirIn, { out, title, diagrams = true } = {}) 
   const outFile = path.resolve(out || path.join(dddDir, "review.html"));
   const diagramsDir = path.join(dddDir, "diagrams");
 
-  // Drawings, in memory.
   let drawn = [];
   let missing = [];
   if (diagrams) {
@@ -316,7 +251,6 @@ export async function buildPage(dddDirIn, { out, title, diagrams = true } = {}) 
     if (d.svg && flowIds.has(d.id)) elsewhere.set(d.id, "What happens, start to finish");
   }
 
-  // Status for the strip and the cover.
   const chrome = findChrome();
   const onDisk = (ext) => {
     let n = 0;
@@ -329,7 +263,6 @@ export async function buildPage(dddDirIn, { out, title, diagrams = true } = {}) 
   const pngOnDisk = onDisk(".png");
   const status = { ...stepStatus(ws, gates), diagrams: drawn.filter((d) => d.svg).length, svgFiles: svgOnDisk, png: !!chrome && (pngOnDisk > 0 || svgOnDisk === 0), pngNote: chrome ? "" : NO_CHROME_NOTE };
 
-  // Sections, ours and the explorers', each guarded.
   const ids = new IdRegistry();
   for (const id of SECTION_ORDER) ids.claim(id);
   const built = new Map();
@@ -354,7 +287,6 @@ export async function buildPage(dddDirIn, { out, title, diagrams = true } = {}) 
   }
   for (const id of ["decisions", "domain", "stores", "contracts", "artifacts", "everything"]) {
     if (!built.has(id)) {
-      // One explorer failing must not lose the others: build it alone, or show why.
       try {
         const [s] = await explorerSections(ws, gates, { ids, only: [id] });
         if (s) built.set(id, s);
@@ -366,7 +298,6 @@ export async function buildPage(dddDirIn, { out, title, diagrams = true } = {}) 
   }
   const secs = SECTION_ORDER.map((id) => built.get(id)).filter(Boolean);
 
-  // The shell.
   const man = ws.manifest || {};
   const pageTitle = title || man.title || man.project || "DDD run";
   const made = new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC";
@@ -411,8 +342,6 @@ ${secs.map((s) => s.html).join("\n")}
   return { path: outFile, bytes: Buffer.byteLength(html), warnings, items, gates, sections: secs.map((s) => s.id) };
 }
 
-// ---- CLI ------------------------------------------------------------------------------------------
-
 export async function main(argv, ctx = {}) {
   void ctx;
   const a = { dir: "ddd", out: null, title: null, diagrams: true, relayout: false };
@@ -441,7 +370,6 @@ export async function main(argv, ctx = {}) {
     process.stderr.write(`error: no step artifacts under ${dddDir}\n`);
     return 2;
   }
-  // Files first so the page's "open SVG / PNG" links land on something.
   if (a.diagrams) {
     try {
       const d = await renderDiagrams(dddDir, { relayout: a.relayout });

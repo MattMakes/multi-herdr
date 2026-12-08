@@ -1,18 +1,3 @@
-// The explorers as one list, in page order, plus the CSS that styles all of them.
-//
-//   sections(workspace, gates, opts) -> Promise<[{id, title, lede, body, html, count, empty}]>
-//   explorersCss()                   -> string, every rule scoped under `.ddd-x`
-//
-// `sections` is async because the decisions explorer may draw diagrams. `opts`:
-//   ids               an IdRegistry shared with the rest of the page (one is made
-//                     when absent, so ids stay unique across the six sections)
-//   only              array of section ids to build (the checks use it)
-//   decisionRenderer  override for the late-bound diagram renderer (null = none)
-//
-// Everything visual comes from core/palette.mjs (fonts, the twelve context hues)
-// and core/svg.mjs (the neutral and accent variables the diagrams use), so a
-// context is the same colour in a tree row as in the context map and the page has
-// no colour of its own to drift.
 import { CONTEXT_SLOTS, FONTS, PALETTE_VARS } from "../core/palette.mjs";
 import { THEME_VARS, themeCss } from "../core/svg.mjs";
 import { IdRegistry } from "./html.mjs";
@@ -29,9 +14,6 @@ export { contexts } from "./domain.mjs";
 export { storeRows } from "./stores.mjs";
 export { fieldRows } from "./contracts.mjs";
 
-// Page order follows the design's progressive disclosure: the shape of the domain,
-// then what crosses its lines, where its data lives, the calls that were argued,
-// then the raw record and, last, everything guessed or asked.
 export const EXPLORERS = [
   { id: "domain", section: domain.section },
   { id: "contracts", section: contracts.section },
@@ -52,12 +34,7 @@ export async function sections(workspace, gates = [], opts = {}) {
   return out;
 }
 
-// ---- CSS -------------------------------------------------------------------------------------
-
 const ACCENT_CHIPS = {
-  // chip kind -> [background variable, ink variable]; each pair is one the diagrams
-  // already use for the same meaning, so "hot" is the event orange, "ok" the store
-  // green, "warn" and "core" the core amber, "driving" the command blue.
   hot: ["--event-fill", "--event"],
   ok: ["--store-fill", "--store"],
   warn: ["--core-fill", "--core"],
@@ -68,9 +45,6 @@ const ACCENT_CHIPS = {
   kind: ["--external-fill", "--external"],
 };
 
-// The accent variables (--core, --event, --store, ...) are declared by themeCss()
-// on svg[data-diagram] but not exported on their own; they are read back out of
-// its first rule so the explorers use the diagrams' exact values, never a copy.
 function accentVars() {
   const m = /svg\[data-diagram\]\{([^}]*)\}/.exec(themeCss());
   const names = /^--(core|supporting|generic|external|team|deployable|aggregate|command|event|port|store|focus|match):/;
@@ -80,14 +54,11 @@ function accentVars() {
 export function explorersCss() {
   const font = `--font-title:${FONTS.title};--font-label:${FONTS.label};--font-mono:${FONTS.mono};`;
   const r = [];
-  // Variables: the SVG theme scopes its variables to svg[data-diagram], so the
-  // explorers carry their own copy under .ddd-x, flipped by the same hooks.
   r.push(`.ddd-x{${font}${accentVars()}${THEME_VARS.light}${PALETTE_VARS.light}}`);
   r.push(`@media (prefers-color-scheme:dark){.ddd-x{${THEME_VARS.dark}${PALETTE_VARS.dark}}}`);
   r.push(`[data-theme=dark] .ddd-x,.ddd-x[data-theme=dark]{${THEME_VARS.dark}${PALETTE_VARS.dark}}`);
   r.push(`[data-theme=light] .ddd-x,.ddd-x[data-theme=light]{${THEME_VARS.light}${PALETTE_VARS.light}}`);
 
-  // Section frame.
   r.push(`.ddd-x{font-family:var(--font-label);color:var(--fg);font-size:14px;line-height:1.5;margin:0 0 48px}`);
   r.push(`.ddd-x *{box-sizing:border-box}`);
   r.push(`.ddd-x .x-head{display:grid;grid-template-columns:1fr auto;gap:2px 16px;align-items:end;margin:0 0 14px;padding:0 0 10px;border-bottom:1px solid var(--node-stroke)}`);
@@ -98,7 +69,6 @@ export function explorersCss() {
   r.push(`.ddd-x .x-tools button{font:inherit;font-size:12px;color:var(--muted);background:transparent;border:1px solid var(--node-stroke);border-radius:999px;padding:3px 10px;cursor:pointer}`);
   r.push(`.ddd-x .x-tools button:hover{color:var(--fg);border-color:var(--fg)}`);
 
-  // Folds: the tree. A summary is one line: title, count, one-line subtitle.
   r.push(`.ddd-x details.x-fold{margin:0;border-left:2px solid var(--grid);padding-left:0}`);
   r.push(`.ddd-x details.x-fold[open]{border-left-color:var(--node-stroke)}`);
   r.push(`.ddd-x details.x-fold>summary{list-style:none;cursor:pointer;display:flex;align-items:baseline;gap:8px;padding:5px 8px 5px 22px;position:relative;border-radius:4px}`);
@@ -115,7 +85,6 @@ export function explorersCss() {
   r.push(`.ddd-x .x-sub{color:var(--muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1 1 auto}`);
   r.push(`.ddd-x .x-row{padding:4px 8px 4px 22px;position:relative;border-left:2px solid var(--grid)}`);
 
-  // Top-level entity nodes: a card per context / message / deployable / step.
   r.push(`.ddd-x .x-ctx-node,.ddd-x .x-msg-node,.ddd-x .x-dep-node,.ddd-x .x-step{border:1px solid var(--grid);border-left-width:3px;border-radius:6px;margin:0 0 10px;background:var(--bg)}`);
   r.push(`.ddd-x .x-ctx-node>summary,.ddd-x .x-msg-node>summary,.ddd-x .x-dep-node>summary,.ddd-x .x-step>summary{padding:9px 12px 9px 26px;font-size:15px}`);
   r.push(`.ddd-x .x-ctx-node>summary::before,.ddd-x .x-msg-node>summary::before,.ddd-x .x-dep-node>summary::before,.ddd-x .x-step>summary::before{left:12px}`);
@@ -129,7 +98,6 @@ export function explorersCss() {
   r.push(`.ddd-x .x-step-missing{padding:9px 12px 9px 26px;color:var(--muted)}`);
   r.push(`.ddd-x .x-step-missing b{color:var(--fg)}`);
 
-  // Context colour: chips and the card's left rule take the context's own hue.
   r.push(`.ddd-x .x-ctx{display:inline-flex;align-items:center;gap:6px;font-weight:600;text-decoration:none;color:var(--ctx-ink,var(--fg))}`);
   r.push(`.ddd-x .x-swatch{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--ctx-fill,var(--node-fill));border:1.5px solid var(--ctx-stroke,var(--node-stroke));flex:none}`);
   for (const { slot } of CONTEXT_SLOTS) {
@@ -138,7 +106,6 @@ export function explorersCss() {
   r.push(`.ddd-x .x-ctx-node.x-fold,.ddd-x .x-fold[data-kind=hosted-context]{border-left-color:var(--ctx-stroke,var(--node-stroke))}`);
   r.push(`.ddd-x .x-ctx-node>summary:hover{background:var(--ctx-fill,var(--grid))}`);
 
-  // Text bits.
   r.push(`.ddd-x p{margin:4px 0}`);
   r.push(`.ddd-x .x-purpose{font-family:var(--font-title);font-size:15.5px;line-height:1.45;max-width:78ch;margin:2px 0 6px}`);
   r.push(`.ddd-x .x-muted{color:var(--muted)}`);
@@ -167,7 +134,6 @@ export function explorersCss() {
   r.push(`.ddd-x ul.x-inv li{list-style:none;position:relative;padding-left:4px}`);
   r.push(`.ddd-x ul.x-inv li::before{content:"\\2713";position:absolute;left:-14px;color:var(--store)}`);
 
-  // Chips.
   r.push(`.ddd-x .x-chips{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 6px}`);
   r.push(`.ddd-x .x-chip{display:inline-block;font-size:11.5px;line-height:18px;padding:0 8px;border-radius:999px;background:var(--tag-fill);color:var(--tag-fg);text-decoration:none;white-space:nowrap}`);
   r.push(`.ddd-x a.x-chip:hover{outline:1px solid var(--tag-fg)}`);
@@ -182,11 +148,9 @@ export function explorersCss() {
   r.push(`.ddd-x a.x-leaf-a:hover{border-color:currentColor}`);
   r.push(`.ddd-x .x-trans{font-family:var(--font-mono);font-size:12px;background:var(--aggregate-fill);color:var(--aggregate);padding:0 6px;border-radius:3px;margin-right:4px}`);
 
-  // Key facts.
   r.push(`.ddd-x dl.x-dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;margin:4px 0 6px;align-items:baseline}`);
   r.push(`.ddd-x dl.x-dl dt{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding-top:2px}`);
   r.push(`.ddd-x dl.x-dl dd{margin:0;min-width:0;overflow-wrap:anywhere}`);
-  // Short facts (from, to, owner) read as one line, not a four-row stack.
   r.push(`.ddd-x dl.x-dl-inline{display:flex;flex-wrap:wrap;gap:2px 0;font-size:13px}`);
   r.push(`.ddd-x dl.x-dl-inline dt{margin-right:6px}`);
   r.push(`.ddd-x dl.x-dl-inline dd{margin-right:20px}`);
@@ -202,7 +166,6 @@ export function explorersCss() {
   r.push(`.ddd-x .x-item>summary .x-chip{margin-left:2px}`);
   r.push(`.ddd-x .x-key{color:var(--fg);font-weight:600}`);
 
-  // Tables: hairlines, no zebra, the first column carries the weight.
   r.push(`.ddd-x table.x-table{border-collapse:collapse;width:auto;min-width:min(100%,560px);font-size:13px;margin:2px 0 6px}`);
   r.push(`.ddd-x table.x-fields,.ddd-x .x-body>table.x-table{width:100%}`);
   r.push(`.ddd-x table.x-table td:last-child,.ddd-x table.x-table th:last-child{padding-right:0}`);
@@ -211,7 +174,6 @@ export function explorersCss() {
   r.push(`.ddd-x table.x-table tr:last-child td{border-bottom:0}`);
   r.push(`.ddd-x table.x-table tr[data-search-row]:hover td{background:var(--grid)}`);
 
-  // Contract field trees and halves.
   r.push(`.ddd-x .x-halves{display:grid;gap:12px 24px;grid-template-columns:1fr}`);
   r.push(`@media (min-width:1100px){.ddd-x .x-halves-2{grid-template-columns:1fr 1fr}}`);
   r.push(`.ddd-x .x-half{min-width:0}`);
@@ -228,12 +190,10 @@ export function explorersCss() {
   r.push(`.ddd-x .x-constraints{font-size:12px}`);
   r.push(`.ddd-x .x-prov{margin-right:10px}`);
 
-  // Stores.
   r.push(`.ddd-x .x-flag{padding:8px 12px;border-radius:5px;margin:4px 0 8px;font-size:13.5px;background:var(--event-fill);color:var(--event);border-left:3px solid var(--event)}`);
   r.push(`.ddd-x .x-flag-two-writers{background:var(--core-fill);color:var(--core);border-left-color:var(--core)}`);
   r.push(`.ddd-x .x-dep-node.x-store-shared{border-left-color:var(--event)}`);
 
-  // Decisions: one row of cards on a shared grid.
   r.push(`.ddd-x .x-dec{border:1px solid var(--grid);border-radius:8px;padding:14px 16px;margin:0 0 16px;background:var(--bg)}`);
   r.push(`.ddd-x .x-dec.is-open{border-color:var(--event)}`);
   r.push(`.ddd-x .x-dec-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 10px}`);
@@ -261,8 +221,6 @@ export function explorersCss() {
   r.push(`.ddd-x .x-flip ul{margin:0;padding-left:18px}`);
   r.push(`.ddd-x .x-dec-records{color:var(--muted);font-size:12.5px}`);
 
-  // Search: the runtime hides rows that do not match by adding [hidden]; keep that
-  // authoritative over display rules above.
   r.push(`.ddd-x [hidden]{display:none!important}`);
   r.push(`.ddd-x :target{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}`);
   return `${r.join("\n")}\n`;
