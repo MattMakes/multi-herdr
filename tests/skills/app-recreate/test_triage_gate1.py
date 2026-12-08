@@ -826,7 +826,7 @@ class TestAuditFreshness(TriageGate1Case):
         write_audit(c, MALICIOUS_ROW)
         r = self.check(c)
         self.assertEqual(r.returncode, 2, r.stderr)
-        self.assertIn("sweep/audit.jsonl changed after the GATE 1 decision", r.stderr)
+        self.assertIn("sweep/audit.jsonl changed after the GATE 1 packet", r.stderr)
 
 
 class TestAuditReader(TriageGate1Case):
