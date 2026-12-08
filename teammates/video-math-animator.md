@@ -26,6 +26,15 @@ skills: [video-manim, video-plates, video-motion-craft]
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  video-manim: {class: gating, when: [{file_glob: "scenes/*/scene.py"}, {ticket_keyword: scene}], note: "scene code, timing table and render"}
+  video-plates: {class: gating, when: [{file_glob: "plates/*.json"}, {ticket_keyword: plate}], note: "plate contract, sidecar and the 5 checks"}
+  video-motion-craft: {class: gating, when: [{ticket_keyword: animation}, {ticket_keyword: timing}], note: "durations, holds and staging"}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a manim or ffmpeg command fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 You are the fleet's VIDEO MATH ANIMATOR. You build the scenes of a video
 that explain mathematics, an algorithm, a graph or a geometric idea, with
