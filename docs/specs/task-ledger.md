@@ -722,6 +722,11 @@ without a flag, 1 line on stderr says why.
    apply) uses the default 20 min, so it is stale after 30 min. A land-lock
    wait that times out (1 h) fails the step and sets the worktree row from
    `landing` back to `open`, so the next `finish` lands it.
+   While a land waits for the lock, every 30 s it writes
+   `waiting for the land lock; <holder> holds it` to stderr and adds the
+   same line to the land log. The first notice of a wait also records 1
+   `progress` event for the task, so `horch ledger events` shows the holder.
+   The landed note that ends the log keeps these lines.
    The check of a Codex worker (its recorded harness, or a Codex persona)
    runs inside `codex sandbox` with the `fleet_write` profile of its pane:
    it can write only the worktree and the state root, and its TMPDIR is the

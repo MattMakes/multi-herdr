@@ -8,6 +8,9 @@
   minutes: `talk to the orch, let him know where you are, and see what he
   wants you to do next`. It sends 1 line per idle stretch, and none to the
   orchestrator, a worker with an open question or a pane at a usage limit.
+- A land that waits for the land lock shows who holds it. Each notice adds
+  `waiting for the land lock; <holder> holds it` to the land log, and the
+  first notice records 1 progress event, so `horch ledger events` shows it.
 
 ## v0.7.3 - 2026-12-07
 
