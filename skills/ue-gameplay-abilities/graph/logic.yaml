@@ -1,0 +1,317 @@
+schema_version: 1
+skill: ue-gameplay-abilities
+source_digest: "sha256:efc982d2183ca0b6d3c7026414f545e0f2f564e941a9611f4b0a41c73c34f284"
+kind: reference
+intent: >-
+  Reference for the Unreal Engine 5.8 Gameplay Ability System in C++: where the
+  AbilitySystemComponent lives and how it initializes, writing UGameplayAbility
+  classes, ability tasks, gameplay effects, attribute sets, tags in GAS and
+  gameplay cues. Deep branches in references/ cover PlayerState and pawn setup
+  with respawn, custom ability tasks, stacking, execution calculations, GE
+  components, immunity, effect queries and attribute initialization from a
+  CurveTable. SKILL.md also lists the deprecated 5.x APIs to avoid.
+triggers:
+  - phrase: "Gameplay Ability System code in C++"
+    when: "the task adds or debugs UGameplayAbility, UGameplayEffect, UAttributeSet or the AbilitySystemComponent"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "GAS cooldown, cost, buff, debuff or damage execution"
+    when: "the request names GAS gameplay terms such as CommitAbility, GameplayCue or damage execution"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "where the ASC lives and when to call InitAbilityActorInfo"
+    when: "the task places the ASC on a PlayerState or a pawn and wires server and client init"
+    depth: 1
+    source: {file: SKILL.md, section: ASC Ownership and Initialization}
+  - phrase: "choose a GE replication mode"
+    when: "the task picks Minimal, Mixed or Full for an ASC"
+    depth: 1
+    source: {file: SKILL.md, section: ASC Ownership and Initialization}
+  - phrase: "clamp health in an attribute set"
+    when: "the task clamps an attribute or handles death after damage"
+    depth: 1
+    source: {file: SKILL.md, section: Attribute Sets}
+  - phrase: "loose gameplay tag does not replicate"
+    when: "a tag added with AddLooseGameplayTag is missing on clients"
+    depth: 1
+    source: {file: SKILL.md, section: Tags in GAS}
+  - phrase: "compiler error on a removed GAS API"
+    when: "code uses NonInstanced, AbilityTags, MakeSpecHandle or AddReplicatedLooseGameplayTag"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - phrase: "ASC on PlayerState with respawn"
+    when: "the player pawn dies and a new pawn must reuse the ASC without duplicate abilities"
+    depth: 2
+    source: {file: references/gas-setup-patterns.md, section: Respawn}
+  - phrase: "ASC on an AI character"
+    when: "an AI pawn has no PlayerState and needs its own ASC"
+    depth: 2
+    source: {file: references/gas-setup-patterns.md, section: "Pattern 2: ASC on the Pawn (AI, single-player)"}
+  - phrase: "initialize attributes from a CurveTable"
+    when: "starting stats come from a data table instead of constants"
+    depth: 2
+    source: {file: references/gas-setup-patterns.md, section: Attribute initialization from a CurveTable}
+  - phrase: "remove granted abilities later"
+    when: "the task must clear abilities it granted with GiveAbility"
+    depth: 2
+    source: {file: references/gas-setup-patterns.md, section: Tracking granted ability handles}
+  - phrase: "HUD reacts to health or a tag change"
+    when: "a UI or controller binds attribute-change or tag-event delegates"
+    depth: 2
+    source: {file: references/gas-setup-patterns.md, section: Listening to tags and attributes}
+  - phrase: "write a custom ability task"
+    when: "no built-in task fits and the ability needs its own latent step"
+    depth: 2
+    source: {file: references/ability-task-reference.md, section: Custom ability task}
+  - phrase: "ability task never runs or crashes on a dead ability"
+    when: "a task hangs, broadcasts after the ability ended or its handler is not a UFUNCTION"
+    depth: 2
+    source: {file: references/ability-task-reference.md, section: Common task mistakes}
+  - phrase: "targeting with WaitTargetData"
+    when: "the ability confirms targets through an AGameplayAbilityTargetActor"
+    depth: 2
+    source: {file: references/ability-task-reference.md, section: UAbilityTask_WaitTargetData}
+  - phrase: "stack count, refresh or expiration of a buff"
+    when: "a stacking effect needs duration, expiration or period behavior"
+    depth: 2
+    source: {file: references/gameplay-effect-reference.md, section: Stacking}
+  - phrase: "damage execution calculation"
+    when: "damage reads several attributes and writes more than one output"
+    depth: 2
+    source: {file: references/gameplay-effect-reference.md, section: Execution calculations (`UGameplayEffectExecutionCalculation`)}
+  - phrase: "custom modifier magnitude or SetByCaller"
+    when: "a modifier magnitude comes from a calculation class or from the caller"
+    depth: 2
+    source: {file: references/gameplay-effect-reference.md, section: Magnitude calculations (`EGameplayEffectMagnitudeCalculation`)}
+  - phrase: "immunity to an effect"
+    when: "an active effect must reject incoming effects matching a query"
+    depth: 2
+    source: {file: references/gameplay-effect-reference.md, section: Immunity}
+  - phrase: "GE component replaces an old GE property"
+    when: "an older asset used granted tags or application requirements"
+    depth: 2
+    source: {file: references/gameplay-effect-reference.md, section: GameplayEffect components}
+  - phrase: "query or remove active effects"
+    when: "code finds active effects by tag or removes them in bulk"
+    depth: 2
+    source: {file: references/gameplay-effect-reference.md, section: Querying and removing active effects}
+skill_links:
+  - type: depends_on
+    target: ue-gameplay-tags-messaging
+    reason: "tag definition, containers and FGameplayTagQuery semantics belong to ue-gameplay-tags-messaging."
+  - type: depends_on
+    target: ue-networking-replication
+    when: ["the task chooses a replication mode or relies on prediction keys"]
+    reason: "SKILL.md sends replication cost, DOREPLIFETIME variants and prediction to ue-networking-replication."
+  - type: composes_with
+    target: ue-animation-system
+    when: ["an ability plays a montage"]
+    reason: "the montage ability tasks drive montage assets, notifies and slots that ue-animation-system owns."
+  - type: composes_with
+    target: ue-cpp-foundations
+    reason: "UPROPERTY and UFUNCTION specifiers, delegates and TSubclassOf come from ue-cpp-foundations."
+  - type: composes_with
+    target: ue-gameplay-framework
+    when: ["the ASC lives on the PlayerState"]
+    reason: "PlayerState and pawn lifecycle decide init order; the same skill covers damage without GAS."
+  - type: composes_with
+    target: ue-data-assets-tables
+    when: ["attributes start from a CurveTable"]
+    reason: "UCurveTable and FScalableFloat assets sit behind attribute initialization."
+  - type: composes_with
+    target: ue-input-system
+    when: ["Enhanced Input triggers an ability"]
+    reason: "Enhanced Input actions bind to ability input ids."
+  - type: composes_with
+    target: ue-game-features
+    when: ["a game feature plugin grants abilities or attribute sets"]
+    reason: "ue-game-features grants GAS content from a plugin."
+  - type: composes_with
+    target: ue-state-trees
+    when: ["State Tree tasks run abilities"]
+    reason: "ue-state-trees runs abilities from State Tree tasks."
+  - type: composes_with
+    target: ue-character-movement
+    when: ["a root-motion ability task changes movement"]
+    reason: "root-motion ability tasks manipulate movement modes that ue-character-movement owns."
+  - type: composes_with
+    target: ue-actor-component-architecture
+    reason: "component creation and subobject registration for the ASC follow ue-actor-component-architecture."
+  - type: composes_with
+    target: ue-niagara-effects
+    when: ["a gameplay cue spawns a Niagara system"]
+    reason: "cue notifies spawn the Niagara systems that ue-niagara-effects configures."
+topics:
+  - id: gas-architecture
+    title: "GAS architecture"
+    triggers: ["GameplayAbilities plugin", "Build.cs GameplayTasks", "five GAS pillars"]
+    summary: "Enable the GameplayAbilities plugin and add GameplayAbilities, GameplayTags and GameplayTasks to PublicDependencyModuleNames; the pillars are ASC, ability, effect, attribute set and task."
+    source: {file: SKILL.md, section: GAS Architecture}
+  - id: asc-ownership
+    title: "ASC ownership and init"
+    triggers: ["ASC on PlayerState", "IAbilitySystemInterface", "InitAbilityActorInfo"]
+    summary: "PlayerState owns the ASC for networked players with Mixed mode; a pawn owns it for AI with Minimal; InitAbilityActorInfo runs on both server and client."
+    source: {file: SKILL.md, section: ASC Ownership and Initialization}
+  - id: replication-modes
+    title: "GE replication modes"
+    triggers: ["EGameplayEffectReplicationMode", "Minimal vs Mixed vs Full"]
+    summary: "Minimal suits AI, Mixed suits players, and Full over Mixed is a bandwidth choice rather than a correctness one."
+    source: {file: SKILL.md, section: ASC Ownership and Initialization}
+  - id: gameplay-abilities
+    title: "Writing gameplay abilities"
+    triggers: ["UGameplayAbility", "CommitAbility", "InstancingPolicy", "GiveAbility", "TryActivateAbility"]
+    summary: "Set instancing, net execution and security policies and the tag gates in the constructor; call CommitAbility in ActivateAbility and always end the ability."
+    source: {file: SKILL.md, section: Gameplay Abilities}
+  - id: ability-tasks
+    title: "Ability tasks"
+    triggers: ["ReadyForActivation", "PlayMontageAndWait", "WaitGameplayEvent"]
+    summary: "Create the task with its static factory, bind delegates on UFUNCTION handlers, then call ReadyForActivation."
+    source: {file: SKILL.md, section: Ability Tasks}
+  - id: gameplay-effects
+    title: "Gameplay effects"
+    triggers: ["UGameplayEffect", "EGameplayModOp", "SetByCaller", "duration type"]
+    summary: "Instant effects write the base value, duration and infinite effects aggregate on the current value; the mod-op equation and apply and remove calls are in SKILL.md."
+    source: {file: SKILL.md, section: Gameplay Effects}
+  - id: attribute-sets
+    title: "Attribute sets"
+    triggers: ["UAttributeSet", "ATTRIBUTE_ACCESSORS_BASIC", "PreAttributeChange", "PostGameplayEffectExecute"]
+    summary: "Replicated FGameplayAttributeData with OnRep and DOREPLIFETIME lines; clamp in PreAttributeChange and react to death in PostGameplayEffectExecute."
+    source: {file: SKILL.md, section: Attribute Sets}
+  - id: tags-in-gas
+    title: "Tags in GAS"
+    triggers: ["ActivationBlockedTags", "CancelAbilitiesWithTag", "AddLooseGameplayTag", "RegisterGameplayTagEvent"]
+    summary: "The ability CDO sets owned, required, blocked and cancel tags; loose tags replicate only when the server passes a replication state other than None."
+    source: {file: SKILL.md, section: Tags in GAS}
+  - id: gameplay-cues
+    title: "Gameplay cues"
+    triggers: ["GameplayCue", "UGameplayCueNotify_Static", "AGameplayCueNotify_Actor"]
+    summary: "Cues are cosmetic; pick a notify class by whether the cue is a burst or persistent and whether it needs an actor."
+    source: {file: SKILL.md, section: Gameplay Cues}
+  - id: project-settings
+    title: "GAS project settings"
+    triggers: ["UGameplayAbilitiesDeveloperSettings", "GameplayCueNotifyPaths"]
+    summary: "Read config through GetDefault of UGameplayAbilitiesDeveloperSettings; runtime helpers stay on UAbilitySystemGlobals."
+    source: {file: SKILL.md, section: Project Settings}
+  - id: deprecated-apis
+    title: "Deprecated APIs"
+    triggers: ["NonInstanced", "AbilityTags", "MakeSpecHandle", "AddReplicatedLooseGameplayTag"]
+    summary: "A table of 15 forms to avoid in 5.8, each with its replacement and the header that marks it."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["GAS review", "ability does not charge cost", "late joiner reapplies effects"]
+    summary: "Nine traps: interface on the pawn only, init on the server only, effects before init, wrong clamp hook, missing CommitAbility, loose tags, capped stacks, ungated startup effects, AI without PlayerState."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: setup-player-state
+    title: "ASC on PlayerState setup"
+    triggers: ["PossessedBy", "OnRep_PlayerState", "startup abilities", "respawn"]
+    summary: "Full dual-path code: server init in PossessedBy, client init in OnRep_PlayerState, and no re-grant of startup abilities on respawn."
+    source: {file: references/gas-setup-patterns.md, section: "Pattern 1: ASC on PlayerState (networked players)"}
+  - id: setup-pawn
+    title: "ASC on the pawn setup"
+    triggers: ["AI character ASC", "single-player ASC"]
+    summary: "The pawn owns the ASC, calls InitAbilityActorInfo(this, this) and uses Minimal replication for AI."
+    source: {file: references/gas-setup-patterns.md, section: "Pattern 2: ASC on the Pawn (AI, single-player)"}
+  - id: attribute-impl
+    title: "AttributeSet implementation"
+    triggers: ["GAMEPLAYATTRIBUTE_REPNOTIFY", "DOREPLIFETIME_CONDITION_NOTIFY", "clamp health"]
+    summary: "Full .cpp for a health set with clamping, replication lines and the post-execute hook."
+    source: {file: references/gas-setup-patterns.md, section: AttributeSet implementation}
+  - id: attribute-curvetable
+    title: "Attribute init from a CurveTable"
+    triggers: ["GetAttributeSetInitter", "InitAttributeSetDefaults"]
+    summary: "Fill starting attribute values from a UCurveTable through the attribute set initter."
+    source: {file: references/gas-setup-patterns.md, section: Attribute initialization from a CurveTable}
+  - id: ability-handles
+    title: "Tracking granted ability handles"
+    triggers: ["ClearAbility", "FGameplayAbilitySpecHandle", "GiveAbility authority"]
+    summary: "Store spec handles to remove abilities later; GiveAbility and ClearAbility are authority-only."
+    source: {file: references/gas-setup-patterns.md, section: Tracking granted ability handles}
+  - id: listen-delegates
+    title: "Listening to tags and attributes"
+    triggers: ["GetGameplayAttributeValueChangeDelegate", "FOnAttributeChangeData", "FDelegateHandle"]
+    summary: "Bind tag-event and attribute-change delegates after InitAbilityActorInfo and remove them by stored FDelegateHandle."
+    source: {file: references/gas-setup-patterns.md, section: Listening to tags and attributes}
+  - id: task-playmontage
+    title: "PlayMontageAndWait task"
+    triggers: ["CreatePlayMontageAndWaitProxy", "OnBlendOut"]
+    summary: "Factory signature and delegate set for the montage task."
+    source: {file: references/ability-task-reference.md, section: UAbilityTask_PlayMontageAndWait}
+  - id: task-events-delay-target
+    title: "Event, delay and target-data tasks"
+    triggers: ["WaitGameplayEvent", "WaitDelay", "WaitTargetData", "SingleLineTrace"]
+    summary: "Factories and delegates for gameplay events, fixed delays and target-actor confirmation."
+    source: {file: references/ability-task-reference.md, section: UAbilityTask_WaitGameplayEvent}
+  - id: task-attribute-tag
+    title: "Attribute, effect and tag tasks"
+    triggers: ["WaitAttributeChange", "WaitGameplayEffectApplied_Self", "WaitGameplayTagQuery"]
+    summary: "Tasks that wait for an attribute change or threshold, an applied effect or a tag query to become true."
+    source: {file: references/ability-task-reference.md, section: Attribute tasks}
+  - id: task-custom
+    title: "Custom ability task"
+    triggers: ["UAbilityTask subclass", "bTickingTask", "OnDestroy"]
+    summary: "Template for a WaitInputRelease task with its header, source and lifecycle."
+    source: {file: references/ability-task-reference.md, section: Custom ability task}
+  - id: task-lifecycle-mistakes
+    title: "Task lifecycle and mistakes"
+    triggers: ["ShouldBroadcastAbilityTaskDelegates", "EndTask", "binding after ReadyForActivation"]
+    summary: "Bind before ReadyForActivation, guard broadcasts after the ability ends, set bTickingTask to tick and never delete a task."
+    source: {file: references/ability-task-reference.md, section: Common task mistakes}
+  - id: ge-duration-modops
+    title: "Duration policies and modifier ops"
+    triggers: ["EGameplayEffectDurationType", "EGameplayModOp", "AddBase", "MultiplyCompound"]
+    summary: "Reference tables for the three duration types and the six modifier operations."
+    source: {file: references/gameplay-effect-reference.md, section: Modifier operations (`EGameplayModOp`)}
+  - id: ge-magnitude
+    title: "Magnitude calculations"
+    triggers: ["ScalableFloat", "AttributeBased", "CustomCalculationClass", "SetByCaller"]
+    summary: "Four magnitude sources with a custom UGameplayModMagnitudeCalculation example."
+    source: {file: references/gameplay-effect-reference.md, section: Magnitude calculations (`EGameplayEffectMagnitudeCalculation`)}
+  - id: ge-execution
+    title: "Execution calculations"
+    triggers: ["UGameplayEffectExecutionCalculation", "damage execution", "capture attribute"]
+    summary: "An execution can capture several attributes and write several outputs; the section holds a full damage execution example."
+    source: {file: references/gameplay-effect-reference.md, section: Execution calculations (`UGameplayEffectExecutionCalculation`)}
+  - id: ge-stacking
+    title: "Stacking"
+    triggers: ["EGameplayEffectStackingType", "GetStackLimitCount", "GetCurrentStackCount"]
+    summary: "Stack type, duration, expiration and period policies, plus calls that read and update stack counts."
+    source: {file: references/gameplay-effect-reference.md, section: Stacking}
+  - id: ge-periodic
+    title: "Periodic effects"
+    triggers: ["Period", "bExecutePeriodicEffectOnApplication", "OnPeriodicGameplayEffectExecuteDelegateOnSelf"]
+    summary: "Each period runs like an instant effect on the base value and calls PostGameplayEffectExecute."
+    source: {file: references/gameplay-effect-reference.md, section: Periodic effects}
+  - id: ge-components
+    title: "GE components and conditional effects"
+    triggers: ["UGameplayEffectComponent", "GEComponents", "FConditionalGameplayEffect"]
+    summary: "Eleven component classes own the behavior formerly held in monolithic GE properties; conditional effects are configured through the additional-effects component."
+    source: {file: references/gameplay-effect-reference.md, section: GameplayEffect components}
+  - id: ge-immunity
+    title: "Immunity"
+    triggers: ["UImmunityGameplayEffectComponent", "OnImmunityBlockGameplayEffectDelegate"]
+    summary: "An active immunity effect rejects matching incoming effects and the ASC broadcasts the blocked spec."
+    source: {file: references/gameplay-effect-reference.md, section: Immunity}
+  - id: ge-query-remove
+    title: "Querying and removing active effects"
+    triggers: ["FGameplayEffectQuery", "RemoveActiveEffects", "GetActiveEffects"]
+    summary: "Build a tag query to list, time and remove active effects in bulk."
+    source: {file: references/gameplay-effect-reference.md, section: Querying and removing active effects}
+  - id: ge-lifecycle-delegates
+    title: "Effect lifecycle delegates"
+    triggers: ["OnActiveGameplayEffectAddedDelegateToSelf", "effect removed delegate"]
+    summary: "ASC delegates that fire when an effect is applied, stacks or is removed."
+    source: {file: references/gameplay-effect-reference.md, section: Effect lifecycle delegates}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names no deep branch; references/ hold custom ability tasks, stacking policies, execution calculations, GE components and CurveTable attribute init."
+    target: references/gameplay-effect-reference.md
+  - code: other
+    severity: low
+    detail: "The Related Skills list names ue-niagara-effects and ue-ui-umg-slate, but SKILL.md body never routes a task to ue-ui-umg-slate."
+    target: ue-ui-umg-slate
+  - code: other
+    severity: low
+    detail: "SKILL.md has no verify or checklist section; a reviewer must infer the checks from Common Mistakes."
+    target: common-mistakes
