@@ -1982,7 +1982,7 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
                 | "skill-importer" | "intake-auditor" | "intake-analyst" | "intake-sanitizer"
                 | "intake-writer" | "intake-reviewer" | "audio-reviewer" => None,
                 "researcher" | "product-lead" | "designer" | "design-director"
-                | "one-page-design" => Some(Phase::Research),
+                | "one-page-design" | "ddd-understand" | "ddd-discover" => Some(Phase::Research),
                 "staff-engineer"
                 | "opus-architect"
                 | "orchestrator"
@@ -1998,7 +1998,13 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
                 | "godot-tech-lead"
                 | "database-dojo"
                 | "video-director"
-                | "video-producer" => Some(Phase::Plan),
+                | "video-producer"
+                | "ddd-decompose"
+                | "ddd-strategize"
+                | "ddd-connect"
+                | "ddd-organise"
+                | "ddd-decision-strategist"
+                | "ddd-define" => Some(Phase::Plan),
                 "architect-reviewer"
                 | "architect-reviewer-light"
                 | "qa-engineer"
@@ -2018,7 +2024,8 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
                 | "mutation-test-engineer"
                 | "blender-qa"
                 | "video-critic"
-                | "root-cause-auditor" => Some(Phase::Validation),
+                | "root-cause-auditor"
+                | "ddd-balance" => Some(Phase::Validation),
                 _ => Some(Phase::Implementation),
             };
             assert_eq!(t.phase, expected, "{}", t.name);
@@ -2641,8 +2648,8 @@ w3-codex: sandbox is Claude only; agent codex cannot honour it";
             .collect();
         assert_eq!(
             covered.len(),
-            93,
-            "the rule should cover 93 claude teammates"
+            104,
+            "the rule should cover 104 claude teammates"
         );
         assert!(covered.contains(&"sound-engineer"), "{covered:?}");
         assert!(!covered.contains(&"audio-reviewer"), "{covered:?}");
