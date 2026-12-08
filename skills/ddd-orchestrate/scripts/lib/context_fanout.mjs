@@ -315,68 +315,99 @@ function coverageErrors(dddDir, step, contexts) {
   return [...missing, ...extraErrors(onDisk.filter(isNotIn(contexts)).sort(compareText), folder)];
 }
 
+const errorLine = (error) => `error: ${error}\n`;
+
 function report(errors, io) {
-  for (const e of errors) io.err(`error: ${e}\n`);
+  io.err(errors.map(errorLine).join(""));
   return errors.length ? 1 : 0;
+}
+
+function printed(write, text, code) {
+  write(text);
+  return code;
 }
 
 const missingDecompose = (dddDir) => [`${DECOMPOSE_FILE}: not found or not valid JSON under ${dddDir}`];
 
 function runCheck(dddDir, step, ctx, io) {
   const up = loadUpstream(dddDir);
-  if (!up.decompose) return report(missingDecompose(dddDir), io);
-  const { errors } = checkPartial(dddDir, step, ctx, up);
-  if (!errors.length) io.out(`ok: ${partialRel(step, ctx)}\n`);
+  const errors = up.decompose ? checkPartial(dddDir, step, ctx, up).errors : missingDecompose(dddDir);
+  const ok = errors.length ? "" : `ok: ${partialRel(step, ctx)}\n`;
+  io.out(ok);
   return report(errors, io);
+}
+
+const NO_CONTEXTS = [`${DECOMPOSE_FILE}: no bounded_contexts[] to merge`];
+
+function gateErrors(dddDir, step, up) {
+  const contexts = contextIds(up);
+  return !up.decompose ? missingDecompose(dddDir) : !contexts.length ? NO_CONTEXTS : coverageErrors(dddDir, step, contexts);
+}
+
+const checkOf = (dddDir, step, up) => (ctx) => checkPartial(dddDir, step, ctx, up);
+const partialOf = (check) => check.partial;
+
+function checkedPartials(dddDir, step, up) {
+  const checks = contextIds(up).map(checkOf(dddDir, step, up));
+  return { partials: checks.map(partialOf), errors: checks.flatMap(errorsOf) };
+}
+
+function writeMerged(dddDir, step, doc, count, io) {
+  writeJson(path.join(dddDir, canonicalRel(step)), doc);
+  return printed(io.out, `merged ${count} contexts into ${canonicalRel(step)}\n`, 0);
+}
+
+function mergeChecked(dddDir, step, up, io) {
+  const checked = checkedPartials(dddDir, step, up);
+  const merged = checked.errors.length ? checked : assemble(dddDir, step, checked.partials, up);
+  return merged.errors.length ? report(merged.errors, io) : writeMerged(dddDir, step, merged.doc, checked.partials.length, io);
 }
 
 function runMerge(dddDir, step, io) {
   const up = loadUpstream(dddDir);
-  if (!up.decompose) return report(missingDecompose(dddDir), io);
-  const contexts = contextIds(up);
-  if (!contexts.length) return report([`${DECOMPOSE_FILE}: no bounded_contexts[] to merge`], io);
-  const coverage = coverageErrors(dddDir, step, contexts);
-  if (coverage.length) return report(coverage, io);
-  const checks = contexts.map((c) => checkPartial(dddDir, step, c, up));
-  const checkErrs = checks.flatMap((c) => c.errors);
-  if (checkErrs.length) return report(checkErrs, io);
-  const { doc, errors } = assemble(dddDir, step, checks.map((c) => c.partial), up);
-  if (errors.length) return report(errors, io);
-  writeJson(path.join(dddDir, canonicalRel(step)), doc);
-  io.out(`merged ${contexts.length} contexts into ${canonicalRel(step)}\n`);
-  return 0;
+  const gate = gateErrors(dddDir, step, up);
+  return gate.length ? report(gate, io) : mergeChecked(dddDir, step, up, io);
 }
+
+const isHelp = (word) => word === "-h" || word === "--help";
+const wordKind = (word) => (isHelp(word) ? "help" : word === "--context" ? "context" : word.startsWith("--context=") ? "inlineContext" : word.startsWith("-") ? "unknown" : "positional");
+
+const STORE_WORD = {
+  help: (args) => { args.help = true; return 1; },
+  context: (args, word, next) => { args.context = next; return 2; },
+  inlineContext: (args, word) => { args.context = word.slice("--context=".length); return 1; },
+  unknown: (args, word) => { args.unknown = word; return 1; },
+  positional: (args, word) => { args.positional.push(word); return 1; },
+};
+
+const storeWord = (args, rest, i) => STORE_WORD[wordKind(rest[i])](args, rest[i], rest[i + 1]);
 
 function parseArgs(rest) {
   const args = { positional: [] };
-  for (let i = 0; i < rest.length; i++) {
-    const a = rest[i];
-    if (a === "-h" || a === "--help") args.help = true;
-    else if (a === "--context") args.context = rest[++i];
-    else if (a.startsWith("--context=")) args.context = a.slice("--context=".length);
-    else if (a.startsWith("-")) args.unknown = a;
-    else args.positional.push(a);
-  }
+  let i = 0;
+  while (i < rest.length) i += storeWord(args, rest, i);
   return args;
 }
 
 function usageProblem(verb, args) {
-  if (args.unknown) return `unrecognized argument: ${args.unknown}`;
-  if (args.positional.length !== 1) return "expected exactly 1 <ddd-dir>";
-  if (verb === "check-context" && !args.context) return "--context <ctx> is required";
-  return null;
+  const needsContext = verb === "check-context" && !args.context;
+  return args.unknown ? `unrecognized argument: ${args.unknown}` : args.positional.length !== 1 ? "expected exactly 1 <ddd-dir>" : needsContext ? "--context <ctx> is required" : null;
 }
+
+const runVerb = (verb, dddDir, step, args, io) => (verb === "merge" ? runMerge(dddDir, step, io) : runCheck(dddDir, step, args.context, io));
+
+function runCommand(step, verb, rest, io) {
+  const args = parseArgs(rest);
+  const problem = usageProblem(verb, args);
+  const usage = `${USAGE[verb]}\n`;
+  return args.help ? printed(io.out, usage, 0) : problem ? printed(io.err, `${usage}error: ${problem}\n`, 2) : runVerb(verb, path.resolve(args.positional[0]), step, args, io);
+}
+
+const isFanoutCommand = (step, verb) => Boolean(SPECS[step] && USAGE[verb]);
 
 const io = { out: (s) => process.stdout.write(s), err: (s) => process.stderr.write(s) };
 
 export function main(argv) {
   const [step, verb, ...rest] = argv;
-  if (!SPECS[step] || !USAGE[verb]) { io.err(`error: unknown fan-out command '${step} ${verb}'\n`); return 2; }
-  const args = parseArgs(rest);
-  if (args.help) { io.out(`${USAGE[verb]}\n`); return 0; }
-  const problem = usageProblem(verb, args);
-  if (problem) { io.err(`${USAGE[verb]}\nerror: ${problem}\n`); return 2; }
-  const dddDir = path.resolve(args.positional[0]);
-  if (verb === "merge") return runMerge(dddDir, step, io);
-  return runCheck(dddDir, step, args.context, io);
+  return isFanoutCommand(step, verb) ? runCommand(step, verb, rest, io) : printed(io.err, `error: unknown fan-out command '${step} ${verb}'\n`, 2);
 }
