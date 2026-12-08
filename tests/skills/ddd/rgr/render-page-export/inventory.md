@@ -1,0 +1,48 @@
+# Inventory: the review page, the explorers and the blueprint export
+
+Area: `skills/ddd-orchestrate/scripts/lib/render/page/`, `render/explorers/`, `render/export/`. Paths below are relative to `skills/ddd-orchestrate/scripts/lib/render/`. Line numbers are from commit `f7c6bb6d4`, before the refactor.
+
+Callers outside the area: `lib/review.mjs` (the `ddd review` command and the review hook after `ddd mark`), `lib/plan.mjs` (`decisionRows`) and `bin/ddd.mjs` (`ddd export blueprint`). The page sections and the explorers have no exit code of their own: `ddd review` exits 0 when the page is written. A section that throws becomes a warning of `review.mjs` (`guard`).
+
+"Critical: yes" means that a wrong result can pass a broken design, lose data in `ddd/`, or set a wrong step status.
+
+## Use cases
+
+| # | Use case | Command or caller | Inputs | Outputs | Exit codes | Deciding functions | Critical |
+|---|---|---|---|---|---|---|---|
+| U1 | Export blueprint specs | `ddd export blueprint <ddd-dir> [--out DIR] [--deliver] [--quality standard\|showcase]` (`main`) | argv, `manifest.json`, step JSON, `BLUEPRINT_HOME` | `final.architecture.json`, `final-<flow>.sequence.json` in `<ddd-dir>/diagrams` or `--out`; `wrote <file>` lines on stdout; `warning:` lines on stderr | 0 written; 1 skill missing, schema problem, nothing to export, a failed deliver; 2 usage error or no `manifest.json` | `export/blueprint.mjs` `main` 823, `parseArgs` 798, `findBlueprint` 740, `exportBlueprint` 699 | yes |
+| U2 | Parse the export arguments | `main` | argv | `{dir, out, deliver, quality, help}` or an error with `usage: true` | 2 through `main` | `parseArgs` 798, `usage` 817 | yes |
+| U3 | Find the blueprint skill | `main` | `BLUEPRINT_HOME`, the vendored path | `{home, bin}` or `null`; a warning for a bad `BLUEPRINT_HOME` | 1 through `main` when `null` | `findBlueprint` 740 | yes |
+| U4 | Build and write every spec | `main` | workspace, `outDir`, blueprint | `{written, warnings, degraded}`; files in the out dir; throws with `exitCode: 1` on a schema problem | 1 through `main` | `exportBlueprint` 699, `schemaProblems` 51, `loadBlueprintSchema` 25, `repairWithBlueprint` 676 | yes |
+| U5 | Architecture graph | `architectureSpec` | workspace | components, groups, boundaries, connections, title; warnings for unknown parties, empty deployables, contexts deployed nowhere | none | `architectureGraph` 90, `parties` 76, `outsiderComponent` 84, `messageLabel` 72, `blueprintId` 66 | yes |
+| U6 | Grid placement | `architectureSpec` | graph | `{cells, engine, note}`; a note when the ELK grid is rejected | none | `placeNodes` 170, `boundaryProblem` 212, `placeInBands` 235 | no |
+| U7 | Architecture geometry | `architectureSpec` | graph, cells | layout grid, components with row and col, connections with sides, via points and label positions, viewBox; `architecture geometry:` warnings | none | `composeArchitecture` 300, `placeLabel` 555, `honoursSide` 536, `runsAlongFrame` 545, `segmentIntersectsRect` 279, `segmentsCross` 288, `rectsOverlap` 296 | no |
+| U8 | Architecture spec | `exportBlueprint` | workspace | the `architecture` spec document | none | `architectureSpec` 570 | no |
+| U9 | Sequence spec per flow | `exportBlueprint` | workspace, flow id | the `sequence` spec; warnings for long labels and unknown participants | none | `sequenceSpec` 607, `fitParticipantLabel` 598 | no |
+| U10 | Validate and repair with blueprint | `exportBlueprint` | spec, blueprint bin | dropped connection labels, warnings | none | `validateWithBlueprint` 655, `repairWithBlueprint` 676 | no |
+| U11 | Deliver HTML with blueprint | `main` with `--deliver` | written spec files, blueprint bin, quality | one stdout line per file; the receipt problems; `{receipts, failed}` | 1 through `main` when `failed > 0` | `deliver` 759, `specType` 751, `htmlFor` 755 | yes |
+| U12 | Worklist | `review.mjs` `buildReview` | workspace, gates | items sorted worst first: open decisions, blocking questions, gate errors and warnings, low-confidence guesses, untraced notes | none | `page/worklist.mjs` `buildWorklist` 47, `noteTrace` 23, `balanceMessages` 38, `balanceGateItems` 42, `artifactAnchor` 29 | yes |
+| U13 | Verdict section | `review.mjs` | workspace, gates, items, step status | the verdict HTML: pass or FAIL, counts of stoppers | none | `page/sections.mjs` `secVerdict` 83, `gloss` 48 | yes |
+| U14 | Worklist cards | `review.mjs` | items | one card per item, filter buttons | none | `secWorklist` 141 | yes |
+| U15 | Shape, diagrams, words, steps, canvases, flows sections | `review.mjs` | workspace, plates | section HTML | none | `secShape` 165, `secDiagrams` 200, `secWords` 230, `glossaryMeaning` 224, `secSteps` 252, `secCanvases` 283, `secFlows` 311, `plate` 69, `relLink` 327 | no |
+| U16 | Coupling Balance section | `review.mjs` | workspace, gates | the balance table and the run 2 verification | none | `page/balance.mjs` `secBalance` 53, `run2Html` 43, `integrationRow` 21, `remedyCell` 13, `deltaRow` 39 | yes |
+| U17 | Page stylesheet and script | `review.mjs` | none | CSS text; `page.js` runs in the browser (theme, filters, search) | none | `page/css.mjs` `pageCss` 10; `page/page.js` | no |
+| U18 | Explorer sections | `review.mjs` | workspace, gates, `{ids, only}` | domain, contracts, stores, decisions, artifacts and everything sections | none | `explorers/index.mjs` `sections` 26, `EXPLORERS` 17 | no |
+| U19 | Domain tree | `sections` | workspace | one fold per context with aggregates, services, ports, read models, tests, words | none | `explorers/domain.mjs` `section_` 40, `contexts` 7, `contextNode` 66, `aggregateNode` 175, `leaf` 203, `relHref` 208 | no |
+| U20 | Contracts, field by field | `sections` | workspace with `schemas` | one fold per contract with request and response halves, field tables, examples, rejected payloads | none | `explorers/contracts.mjs` `section_` 73, `entryNode` 128, `half` 180, `fieldRows` 8, `typeOf` 49, `constraintsOf` 63, `fieldTable` 216 | no |
+| U21 | Stores | `sections` | workspace | one row per deployable data store | none | `explorers/stores.mjs` `section_` 51, `storeRows` 13, `deployableNode` 89 | no |
+| U22 | Decisions | `sections`, `review.mjs`, `plan.mjs` | workspace | decision rows (open or made) and option cards with diagrams | none | `explorers/decisions.mjs` `decisionRows` 8, `openDecisions` 54, `section_` 87, `decisionNode` 112, `optionCard` 140, `optionDiagrams` 68 | yes |
+| U23 | Artifacts, key by key | `sections` | workspace | one fold per step with the envelope and every key; links to where ids are used | none | `explorers/artifacts.mjs` `section_` 25, `stepNode` 46, `renderValue` 112, `referencedBy` 174, `typeLabel` 105 | no |
+| U24 | Everything guessed or asked | `sections` | workspace | tables of every assumption and every open question, blocking first | none | `explorers/everything.mjs` `section_` 3 | no |
+| U25 | Explorer stylesheet | `review.mjs` | none | CSS text | none | `explorers/index.mjs` `explorersCss` 54 | no |
+| U26 | HTML building blocks | every section | values | escaped HTML fragments, anchors, id registry | none | `explorers/html.mjs` `esc` 7, `attrs` 12, `slug` 21, `IdRegistry` 26, `home` 40, `homeOf` 50, `idLink` 62, `usedIn` 68, `containerOf` 87, `chip` 98, `ctxChip` 103, `fold` 110, `row` 118, `dl` 123, `ul` 129, `h` 135, `table` 140, `emptyNote` 147, `section` 151, `toolbar` 157, `inlineJson` 162, `isDict` 170, `asList` 171, `stepStatus` 173, `entryFor` 178, `confidenceKind` 182 | no |
+| U27 | Constants for the page | `review.mjs`, `sections.mjs` | none | `ORDER`, `SEVERITY`, `KIND_LABEL`, `KIND_WHY`, `COSTLY` (`worklist.mjs`); `STEP_BLURB`, `JARGON`, `KNOWN_ENVELOPE` (`sections.mjs`); `KNOWN_ENVELOPE` (`artifacts.mjs`); `BLUEPRINT_VENDORED`, `BLUEPRINT_SCHEMA_DIR`, `SKILL_MISSING` (`blueprint.mjs`) | none | data only | no |
+
+Why U5, U12, U13, U14, U16 and U22 are critical: the worklist and the verdict decide whether a gate failure, an open decision or a blocking question reaches the person at a gate. A dropped item lets a broken design pass. U1 to U4 and U11 are critical: they write files in `ddd/diagrams` and set the exit code of a command.
+
+## Bugs found
+
+- B1: `BLUEPRINT_SCHEMA_DIR` is fixed to the vendored path `skills/ddd-orchestrate/skills/blueprint/schemas`. That folder is not in this repository. `BLUEPRINT_HOME` changes the blueprint bin, not the schema folder. With `BLUEPRINT_HOME` set and a workspace that has a spec to write, `exportBlueprint` throws `ENOENT` from `loadBlueprintSchema`, and `main` re-throws it: the command crashes with a stack trace and exit code 1. The tests pin the exit code 1 path for a missing skill, and they call `architectureSpec` and `sequenceSpec` directly.
+- B2: `repairWithBlueprint` picks the label with `m === LABEL_ON_COMPONENT.exec(msg)`. `exec` returns a new array, so the comparison is always false, and the label is always `m[2]`. For a "Label ... overlaps component ..." message, `m[2]` is the component name, not the label, so no connection matches and the label is not dropped. Not pinned: the tests have no blueprint validator.
+- B3: `secVerdict` counts `nErr` from the validate and contracts gates only. Balance gate errors also make worklist items of kind `error`. With 5 validate and contracts errors and 1 balance error, the verdict says "6 are checks that failed" and "The automatic checks FAIL: 5 errors". Pinned by the snapshot `verdict-failing` in `page.test.mjs`.
+- B4: `secVerdict` reports "The automatic checks FAIL: 0 errors" when the contracts gate has `ok: false` and no errors. Pinned by the snapshot `verdict-contracts-fail`.

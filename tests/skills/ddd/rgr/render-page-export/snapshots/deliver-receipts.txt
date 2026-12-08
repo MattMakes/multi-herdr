@@ -1,0 +1,147 @@
+out/final.html  sha256 abc  errors 2  labels dropped 2 (c1: "One"; c2: "Two")
+<tmp>/final-f1.html  sha256 -  errors 1
+<tmp>/bare.html  sha256 -  errors 0
+blueprint deliver sequence <tmp>/refused.sequence.json failed (exit 0); previous <tmp>/refused.html left untouched
+  line one
+  line two
+blueprint deliver architecture <tmp>/diag.architecture.json failed (exit 3); previous <tmp>/diag.html left untouched
+  [E1] first
+  [error] {"other":1}
+  warn: s m
+  error:  {"x":1}
+  check c1: a; b
+blueprint deliver sequence <tmp>/object-error.sequence.json failed (exit 3); previous <tmp>/object-error.html left untouched
+  {"why":"nested"}
+blueprint deliver architecture <tmp>/empty.architecture.json failed (exit 3); previous <tmp>/empty.html left untouched
+  {"ok":false}
+blueprint deliver sequence <tmp>/noise.sequence.json failed (exit 4); previous <tmp>/noise.html left untouched
+  not json
+  at all
+  boom
+blueprint deliver architecture <tmp>/silent.architecture.json failed (exit 5); previous <tmp>/silent.html left untouched
+{
+  "failed": 6,
+  "receipts": [
+    {
+      "file": "<tmp>/final.architecture.json",
+      "html": "<tmp>/final.html",
+      "receipt": {
+        "ok": true,
+        "output": "out/final.html",
+        "artifact": {
+          "sha256": "abc"
+        },
+        "validation": {
+          "errors": 2
+        }
+      },
+      "ok": true
+    },
+    {
+      "file": "<tmp>/final-f1.sequence.json",
+      "html": "<tmp>/final-f1.html",
+      "receipt": {
+        "ok": true,
+        "composition": {
+          "summary": {
+            "errors": 1
+          }
+        }
+      },
+      "ok": true
+    },
+    {
+      "file": "<tmp>/bare.architecture.json",
+      "html": "<tmp>/bare.html",
+      "receipt": {},
+      "ok": true
+    },
+    {
+      "file": "<tmp>/refused.sequence.json",
+      "html": "<tmp>/refused.html",
+      "receipt": {
+        "ok": false,
+        "error": "line one\nline two"
+      },
+      "ok": false
+    },
+    {
+      "file": "<tmp>/diag.architecture.json",
+      "html": "<tmp>/diag.html",
+      "receipt": {
+        "diagnostics": [
+          {
+            "code": "E1",
+            "message": "first\nsecond"
+          },
+          {
+            "other": 1
+          }
+        ],
+        "composition": {
+          "issues": [
+            {
+              "severity": "warn",
+              "subject": "s",
+              "message": "m"
+            },
+            {
+              "x": 1
+            }
+          ]
+        },
+        "checks": [
+          {
+            "name": "c1",
+            "ok": false,
+            "details": [
+              "a",
+              "b"
+            ]
+          },
+          {
+            "name": "c2",
+            "ok": true
+          },
+          {
+            "name": "c3",
+            "details": [
+              "unknown"
+            ]
+          }
+        ]
+      },
+      "ok": false
+    },
+    {
+      "file": "<tmp>/object-error.sequence.json",
+      "html": "<tmp>/object-error.html",
+      "receipt": {
+        "error": {
+          "why": "nested"
+        }
+      },
+      "ok": false
+    },
+    {
+      "file": "<tmp>/empty.architecture.json",
+      "html": "<tmp>/empty.html",
+      "receipt": {
+        "ok": false
+      },
+      "ok": false
+    },
+    {
+      "file": "<tmp>/noise.sequence.json",
+      "html": "<tmp>/noise.html",
+      "receipt": null,
+      "ok": false
+    },
+    {
+      "file": "<tmp>/silent.architecture.json",
+      "html": "<tmp>/silent.html",
+      "receipt": null,
+      "ok": false
+    }
+  ]
+}
