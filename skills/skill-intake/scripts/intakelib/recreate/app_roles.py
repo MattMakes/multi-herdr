@@ -16,7 +16,7 @@ from pathlib import Path
 from .. import domain, evidence, schema
 from .. import task as tasklib
 from ..roles import BAD_RESULT, BRIEF_LEAK, ROLE_ACTIVE, SPAWN_FAILED, SPAWNED, WRONG_MODE, RoleError
-from ..task import Task, TaskError, now
+from ..task import Task, TaskError, now, write_json
 from . import app_audit, app_domain, app_handoff, app_scan, app_triage, authority, gate1, graph, state
 
 ROLES = ("observer", "auditor", "analyst", "sanitizer", "writer", "reviewer")
@@ -40,6 +40,7 @@ SNAPSHOT_LIMIT = authority.MAX_BYTES
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 STATUS_KEYS = {"role", "status", "outputs", "error"}
 ERROR_MAX = 200
+REASON_MAX = 2000
 REPORTS = {"writer": "report.json", "reviewer": "review.json"}
 EXCLUSIVE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
 PLACEHOLDER = "unit"
@@ -48,7 +49,9 @@ STANDIN = app_domain.STANDIN
 STANDIN_DRAFT = "D/standin/bundle.json"
 CLEAN_ROLES = ("writer", "reviewer")
 HTTP_SEAMS = frozenset({"http"})
+NO_REPLAY = "none"
 STANDIN_BUNDLE = Path("standin") / "bundle.json"
+STANDIN_SCHEMA = "standin-bundle"
 ROLE_FILES = state.SKILLS_ROOT / state.SKILL / "roles"
 END_KEPT = ("draft_sha256", "report_sha256", "tree_sha256", "at_ns", "own_sha256", "plan_sha256")
 VERIFY = "verify.json"
@@ -153,9 +156,10 @@ def entry_ns(t: Task, rel: str) -> int:
         return 0
 
 
-def _verify_inputs(unit: str, deps: list[str]) -> list[str]:
+def _verify_inputs(t: Task, unit: str, deps: list[str]) -> list[str]:
     spec = [] if unit == SCAFFOLD else [f"K/handoff/{unit}/spec.json"]
-    return spec + ["K/contract-record.json", f"K/{STANDIN_BUNDLE.as_posix()}"] + [f"C/units/{d}/{VERIFY}" for d in deps]
+    standin = [f"K/{STANDIN_BUNDLE.as_posix()}"] if _http_unit(t, unit) else []
+    return spec + ["K/contract-record.json", *standin] + [f"C/units/{d}/{VERIFY}" for d in deps]
 
 
 def _reviewed_ns(t: Task, unit: str) -> int:
@@ -165,19 +169,34 @@ def _reviewed_ns(t: Task, unit: str) -> int:
 
 
 def fresh_record(t: Task, unit: str, deps: list[str]) -> bool:
-    newest = max([entry_ns(t, rel) for rel in _verify_inputs(unit, deps)] + [_reviewed_ns(t, unit)])
-    return entry_ns(t, f"C/units/{unit}/{VERIFY}") > newest
+    stamps = [entry_ns(t, rel) for rel in _verify_inputs(t, unit, deps)]
+    if 0 in stamps:
+        return False
+    return entry_ns(t, f"C/units/{unit}/{VERIFY}") > max(stamps + [_reviewed_ns(t, unit)])
 
 
 def plan_deps(t: Task, unit: str) -> list[str]:
     return plan(t, gate1.require_gate1_approved(t))["deps"].get(unit, [])
 
 
+def _file_pairs(rows) -> list | None:
+    if not isinstance(rows, list):
+        return None
+    return [{"path": r.get("path"), "sha256": r.get("sha256")} if isinstance(r, dict) else None for r in rows]
+
+
 def upstream_passed(t: Task, unit: str, deps: list[str]) -> bool:
+    if app_domain.unit_incident(t, unit):
+        return False
     record = trusted_doc(t, t.c / "units" / unit / VERIFY)
     if not isinstance(record, dict) or record.get("status") != "passed":
         return False
-    return record.get("files") == clean_rows(t, unit) and fresh_record(t, unit, deps)
+    return _file_pairs(record.get("files")) == clean_rows(t, unit) and fresh_record(t, unit, deps)
+
+
+def current_pass(t: Task, unit: str, layer: dict[str, list[str]]) -> bool:
+    deps = layer.get(unit, [])
+    return upstream_passed(t, unit, deps) and all(current_pass(t, d, layer) for d in deps)
 
 
 def clean_tree(t: Task, unit: str) -> str:
@@ -443,10 +462,25 @@ def _sanitizer_paths(t: Task, c: Claim, deps: list[str]) -> tuple[list[Path], li
     return [folder], [folder]
 
 
-def _http_unit(t: Task, unit: str) -> bool:
-    spec = read_doc(t.k / "handoff" / unit / "spec.json", t.k)
+def _replay_seam(seam) -> bool:
+    return isinstance(seam, dict) and seam.get("kind") in HTTP_SEAMS and seam.get("replay") != NO_REPLAY
+
+
+def replayed(spec) -> bool:
     seams = spec.get("test_seams") if isinstance(spec, dict) else None
-    return isinstance(seams, list) and any(isinstance(s, dict) and s.get("kind") in HTTP_SEAMS for s in seams)
+    return isinstance(seams, list) and any(_replay_seam(s) for s in seams)
+
+
+def _http_unit(t: Task, unit: str) -> bool:
+    return replayed(trusted_doc(t, t.k / "handoff" / unit / "spec.json"))
+
+
+def standin_published(t: Task) -> bool:
+    try:
+        doc = authority.trusted(t, t.k / STANDIN_BUNDLE).doc
+    except TaskError:
+        return False
+    return not schema.validate(doc, state.load_schema(STANDIN_SCHEMA))
 
 
 def _clean_reads(t: Task, c: Claim, deps: list[str]) -> list[Path]:
@@ -617,7 +651,7 @@ def render(t: Task, c: Claim, n: int, deps: list[str], controller: str | None) -
 
 
 def _outside_k(t: Task, text: str, role: str) -> list[str]:
-    rest = text.replace(str(role_file(role)), "ROLE")
+    rest = text.replace(str(role_file(role)), "ROLE").replace(shlex.quote(str(t.k / STANDIN_BUNDLE)), "K")
     rest = re.sub(re.escape(str(t.k)) + r"(?=[/\s\"']|$)", "K", rest)
     return [f"names a path outside K: {evidence.escape(p)}" for p in ABSOLUTE.findall(rest)]
 
@@ -691,16 +725,34 @@ def _unit_fixes(t: Task, c: Claim) -> None:
         raise TaskError(f"--fix: K/units/{c.unit}/fixes.json names a file outside the unit or a bad range")
 
 
+def _context(t: Task) -> None:
+    try:
+        authority.check(t, t.k / "context.json")
+    except TaskError as e:
+        raise TaskError(f"refused: K/context.json is missing or changed after recreate handoff ({e}); "
+                        "run recreate handoff again") from e
+
+
 def _ready_contract(t: Task, c: Claim, units: list[str], deps: list[str]) -> None:
     if not handed_off(t):
         raise TaskError("the contract writer needs a handed-off unit; run recreate handoff first")
+    if app_handoff.generation(t).get("refused"):
+        raise TaskError("refused: the handoff generation is refused; run recreate handoff again")
+    _context(t)
 
 
 def _upstream(t: Task, unit: str, deps: list[str]) -> None:
-    waiting = [d for d in deps if not upstream_passed(t, d, plan_deps(t, d))]
+    layer = plan(t, gate1.require_gate1_approved(t))["deps"]
+    waiting = [d for d in deps if not current_pass(t, d, layer)]
     if waiting:
         raise TaskError(f"refused: upstream unit {', '.join(waiting)} has not passed GATE 2, or its GATE 2 "
                         f"record is older than its inputs; unit {unit} waits for it")
+
+
+def _standin_ready(t: Task, unit: str) -> None:
+    if unit != SCAFFOLD and _http_unit(t, unit) and not standin_published(t):
+        raise TaskError(f"refused: unit {unit} replays its http seam and K/standin/bundle.json is not published; "
+                        "run recreate standin build and recreate standin publish first")
 
 
 def _ready_unit(t: Task, c: Claim, units: list[str], deps: list[str]) -> None:
@@ -710,6 +762,8 @@ def _ready_unit(t: Task, c: Claim, units: list[str], deps: list[str]) -> None:
     if contract_state(t, units) != "recorded":
         raise TaskError("K/contract.json is not recorded for every build unit, or it changed after recreate contract "
                         "recorded it; run recreate contract first")
+    _context(t)
+    _standin_ready(t, c.unit)
 
 
 def _ready(t: Task, c: Claim, decision: dict | None, deps: list[str]) -> None:
@@ -743,10 +797,17 @@ def _not_decided(t: Task, c: Claim) -> None:
         raise TaskError("refused: the operator root holds a GATE 1 decision; an auditor starts only before it")
 
 
+def _scanned(t: Task, c: Claim) -> None:
+    if c.role == "sanitizer" and c.unit != STANDIN and not app_scan.draft_scan_passed(t, c.unit):
+        raise TaskError(f"refused: a file in D/drafts/{c.unit}/ has no passed scan of its current bytes; "
+                        "run recreate scan first")
+
+
 def _admit(t: Task, c: Claim) -> dict | None:
     check_claim(c)
     _not_halted(t, c)
     _not_decided(t, c)
+    _scanned(t, c)
     decision = _approved_unit(t, c) if c.role not in ("observer", "auditor") else None
     if c.fix:
         _unit_fixes(t, c)
@@ -849,10 +910,25 @@ def _log_lines(t: Task) -> list[dict]:
         raise TaskError(f"refused: {LOG} is not a valid role log: {evidence.escape(str(e))}") from e
 
 
-def _append(t: Task, line: dict) -> None:
+def append_line(t: Task, line: dict) -> None:
+    data = (json.dumps(line, ensure_ascii=True) + "\n").encode("utf-8")
     fd = os.open(log_path(t), os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "a", encoding="utf-8") as f:
-        f.write(json.dumps(line, ensure_ascii=True) + "\n")
+    with os.fdopen(fd, "ab") as f:
+        if os.fstat(fd).st_size + len(data) > LOG_LIMIT:
+            raise TaskError(f"refused: {LOG} would pass its read limit of {LOG_LIMIT} bytes; "
+                            "move it out of the authority root to start a new role log")
+        f.write(data)
+
+
+def ends_path(t: Task, worker_id: str) -> Path:
+    return state.authority_root(t) / "ends" / f"{worker_id}.json"
+
+
+def own_digests(t: Task, worker_id: str) -> dict:
+    path = ends_path(t, worker_id)
+    doc = read_doc(path, state.authority_root(t), SNAPSHOT_LIMIT) if os.path.lexists(path) else None
+    own = doc.get("own_sha256") if isinstance(doc, dict) else None
+    return own if isinstance(own, dict) else {}
 
 
 @dataclass(frozen=True)
@@ -911,8 +987,25 @@ def _conflicts(w: dict, c: Claim) -> bool:
     return w["state"] == "running" and any(clash(w, c) for clash in CLASHES)
 
 
+def _layer(t: Task, c: Claim) -> dict[str, list[str]]:
+    if not _capability_clean(c.role, c.unit):
+        return {}
+    try:
+        return plan(t, gate1.require_gate1_approved(t))["deps"]
+    except TaskError:
+        return {}
+
+
+def _linked(w: dict, c: Claim, layer: dict[str, list[str]]) -> bool:
+    unit = w.get("unit")
+    if w["state"] != "running" or not _capability_clean(w["role"], unit):
+        return False
+    return unit in layer.get(c.unit, []) or c.unit in layer.get(unit, [])
+
+
 def require_free(t: Task, c: Claim) -> None:
-    busy = next((w for w in workers(t) if _conflicts(w, c)), None)
+    layer = _layer(t, c)
+    busy = next((w for w in workers(t) if _conflicts(w, c) or _linked(w, c, layer)), None)
     if busy:
         raise RoleError(ROLE_ACTIVE, f"refused: {busy['role']} {busy['id']} ({busy.get('worker')}) is active on "
                                      f"the same scope and has no role-result yet")
@@ -939,11 +1032,46 @@ def _run_spawn(role: str, brief_path: Path) -> str | None:
     return m.group(1) if m else None
 
 
+def trusted_sha(t: Task, path: Path) -> str | None:
+    try:
+        return authority.trusted(t, path).sha256
+    except TaskError:
+        return None
+
+
+def _spec_item(t: Task, unit: str) -> str | None:
+    package = trusted_doc(t, t.k / "handoff" / "package.json")
+    items = package.get("items") if isinstance(package, dict) else None
+    found = [i["sha256"] for i in items if _item_intact(t, i) and i["unit_id"] == unit] if isinstance(items, list) else []
+    return found[0] if len(found) == 1 else None
+
+
+def review_inputs(t: Task, unit: str) -> dict:
+    return {"spec_sha256": _spec_item(t, unit), "contract_sha256": trusted_sha(t,t.k / "contract-record.json")}
+
+
+def current_review(t: Task, unit: str) -> dict | None:
+    ended = [w for w in workers(t) if w.get("unit") == unit and w["role"] == "reviewer" and w["state"] != "running"]
+    last = max(ended, key=lambda w: w["ended_at"], default=None)
+    return last if last is not None and last["state"] == "done" else None
+
+
+def review_bound(t: Task, unit: str, data: bytes | None) -> bool:
+    last = current_review(t, unit)
+    if last is None or data is None or last.get("report_sha256") != sha256(data):
+        return False
+    return last.get("tree_sha256") == clean_tree(t, unit) and last.get("inputs") == review_inputs(t, unit)
+
+
+def _start_inputs(t: Task, c: Claim) -> dict:
+    return {"inputs": review_inputs(t, c.unit)} if c.role == "reviewer" else {}
+
+
 def _start_line(t: Task, b: Brief, worker: str | None) -> dict:
     c = b.claim
     return {"kind": "start", "id": b.id, "role": c.role, "unit": c.unit, "run_id": c.run_id, "fix": c.fix,
             "worker": worker, "brief": str(b.path), "status_file": str(status_file(t, c, b.number)),
-            "snapshot": str(snapshot_path(t, b.id)), "started": now(), "mode": "fleet"}
+            "snapshot": str(snapshot_path(t, b.id)), "started": now(), "mode": "fleet", **_start_inputs(t, c)}
 
 
 def take(t: Task) -> dict:
@@ -965,13 +1093,13 @@ def _write_snapshot(t: Task, worker_id: str) -> None:
 def _launch(t: Task, b: Brief) -> dict:
     _write_snapshot(t, b.id)
     line = _start_line(t, b, None)
-    _append(t, line)
+    append_line(t, line)
     try:
         worker = _run_spawn(b.claim.role, b.path)
     except RoleError as e:
-        _append(t, error_end(b.id, str(e)))
+        append_line(t, error_end(b.id, str(e)))
         raise
-    _append(t, {"kind": "worker", "id": b.id, "worker": worker})
+    append_line(t, {"kind": "worker", "id": b.id, "worker": worker})
     return {**line, "worker": worker}
 
 
@@ -1001,8 +1129,15 @@ def _running(t: Task, paths: tuple[Path, ...]) -> dict:
     return match[-1]
 
 
+def _with_own(t: Task, s: dict) -> dict:
+    if s["ended_at"] is None or "own_sha256" in s:
+        return s
+    return {**s, "own_sha256": own_digests(t, s["id"])}
+
+
 def siblings(t: Task, w: dict) -> list[dict]:
-    return [s for s in workers(t) if s["id"] != w["id"] and (s["ended_at"] is None or s["ended_at"] > w["started_at"])]
+    found = [s for s in workers(t) if s["id"] != w["id"] and (s["ended_at"] is None or s["ended_at"] > w["started_at"])]
+    return [_with_own(t, s) for s in found]
 
 
 def _key_problems(doc: dict, w: dict) -> list[str]:
@@ -1130,8 +1265,18 @@ def contract_problems(t: Task, w: dict, window: Window) -> list[str]:
     return _unwritten(window, "K/contract.json")
 
 
+def plan_problems(t: Task, w: dict, window: Window) -> list[str]:
+    from . import runner
+
+    try:
+        runner.plan_request(t, str(t.c / "runs" / f"{w['run_id']}.json"))
+    except (TaskError, ValueError, TypeError) as e:
+        return [f"the observation plan is not valid: {evidence.escape(str(e))}"]
+    return []
+
+
 ARTIFACT_CHECKS = {"writer": report_problems, "reviewer": report_problems, "scaffold": report_problems,
-                   "scaffold-review": report_problems, "contract": contract_problems}
+                   "scaffold-review": report_problems, "contract": contract_problems, "observer": plan_problems}
 
 
 def _result_problems(t: Task, w: dict, doc, window: Window) -> list[str]:
@@ -1221,12 +1366,13 @@ END_DIGESTS = {"sanitizer": _draft_digests, "standin-sanitizer": _draft_digests,
 
 def error_end(worker_id: str, reason: str) -> dict:
     return {"kind": "end", "id": worker_id, "state": "error", "at": now(), "at_ns": time.time_ns(), "incidents": [],
-            "reason": reason}
+            "reason": reason[:REASON_MAX]}
 
 
 def _end_digests(t: Task, w: dict, after: dict, ok: bool) -> dict:
     digests = END_DIGESTS.get(app_domain.set_key(w["role"], w.get("unit")), _no_digests) if ok else _no_digests
-    return {"own_sha256": app_domain.own_digests(t, w, after), **digests(t, w, after)}
+    write_json(ends_path(t, w["id"]), {"id": w["id"], "own_sha256": app_domain.own_digests(t, w, after)})
+    return digests(t, w, after)
 
 
 def _end_line(t: Task, w: dict, ok: bool, incidents: list[dict], after: dict) -> dict:
@@ -1238,7 +1384,7 @@ def _window(t: Task, w: dict) -> Window:
     try:
         return Window(t, _before(t, w), take(t), _since(t, w))
     except RoleError as e:
-        _append(t, error_end(w["id"], str(e)))
+        append_line(t, error_end(w["id"], str(e)))
         raise
 
 
@@ -1249,7 +1395,7 @@ def _incident_line(incident: dict) -> str:
 def _close(t: Task, w: dict, window: Window, doc: dict, problems: list[str]) -> list[str]:
     incidents = _domain_check(t, w, window, doc)
     problems += map(_incident_line, incidents)
-    _append(t, _end_line(t, w, not problems and doc.get("status") == "ok", incidents, window.after))
+    append_line(t, _end_line(t, w, not problems and doc.get("status") == "ok", incidents, window.after))
     return problems
 
 

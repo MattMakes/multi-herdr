@@ -24,6 +24,9 @@ GRAPH = "C/graph.json"
 OBSERVER_RUN = "obs-1"
 RUN_INPUTS = (("scenario.json", "--scenario"), ("capture.json", "--capture"))
 AGAIN = "run it again at each new commit of the outside app"
+LAUNCH_ERROR = "launch_error"
+CLOSE_GAP = "record the scenario again, then rebuild the stand-in"
+REPORT_ROWS = ("capabilities", "scaffold")
 
 
 def add_arguments(p) -> None:
@@ -116,16 +119,12 @@ def _drafted(board: Board, unit: str) -> tuple[str, str | None]:
     return ("drafted", "sanitizer") if app_scan.draft_scan_passed(board.t, unit) else ("drafted", "scan")
 
 
-def _sanitize_again(board: Board, unit: str) -> tuple[str, str | None]:
-    return "drafted", "sanitizer"
-
-
 def _sanitized(board: Board, unit: str) -> tuple[str, str | None]:
     return ("approved", "handoff") if _approved(board, _draft(board.t, unit)) else ("rejected", "analyst")
 
 
 DRAFT_STEPS = {("analyst", "done"): _drafted, ("analyst", "error"): _redraft,
-               ("sanitizer", "done"): _sanitized, ("sanitizer", "error"): _sanitize_again}
+               ("sanitizer", "done"): _sanitized, ("sanitizer", "error"): _drafted}
 
 
 def draft_stage(board: Board, unit: str) -> tuple[str, str | None]:
@@ -146,7 +145,8 @@ def _writer_step(board: Board, unit: str) -> str:
 
 
 def _deps_ready(board: Board, unit: str) -> bool:
-    return all(board.states.get(d) in READY_STATES for d in board.plan["deps"][unit])
+    deps = all(board.states.get(d) in READY_STATES for d in board.plan["deps"][unit])
+    return deps and (not _replayed(board.t, unit) or app_roles.standin_published(board.t))
 
 
 def _deps_stopped(board: Board, unit: str) -> bool:
@@ -176,11 +176,15 @@ def _gate2_stage(board: Board, unit: str) -> tuple[str, str | None]:
     return VERIFIED_STAGES.get(record["status"], ("reviewed", "verify"))
 
 
+def _review_bytes(t: Task, unit: str) -> bytes | None:
+    try:
+        return app_roles.read_plain(t.k / "units" / unit / "review.json", t.k)
+    except app_scan.ArtifactError:
+        return None
+
+
 def _review_bound(board: Board, unit: str) -> bool:
-    last = board.last(unit, ("reviewer",))
-    review = _file_sha(board.t.k / "units" / unit / "review.json", board.t.k)
-    bound = last is not None and review is not None and last.get("report_sha256") == review
-    return bound and last.get("tree_sha256") == app_roles.clean_tree(board.t, unit)
+    return app_roles.review_bound(board.t, unit, _review_bytes(board.t, unit))
 
 
 def _review_stage(board: Board, unit: str) -> tuple[str, str | None]:
@@ -246,8 +250,36 @@ def _scan_action(t: Task, unit: str, wave: int) -> dict:
     return action("scan", unit, wave, ["scan", "--task", str(t.c), *drafts])
 
 
+def _replay_rows(record) -> list[dict]:
+    checks = record.get("checks") if isinstance(record, dict) else None
+    found = [c for c in checks if isinstance(c, dict) and c.get("check") == gate2.REPLAY] if isinstance(checks, list) else []
+    rows = found[0].get("scenarios") if found else None
+    return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+
+
+def _for_unit(row: dict, unit: str) -> bool:
+    units = row.get("units")
+    return not isinstance(units, list) or unit in units
+
+
+def _missing_steps(row: dict) -> list[tuple]:
+    checks, missing, gaps = row.get("checks"), row.get("missing"), row.get("gaps")
+    if isinstance(checks, list):
+        steps = [(c.get("index"), c.get("reason")) for c in checks if isinstance(c, dict) and c.get("state") == "missing"]
+    else:
+        steps = [(i, None) for i in missing] if isinstance(missing, list) else []
+    return steps + ([(None, g) for g in gaps] if isinstance(gaps, list) else [])
+
+
+def replay_gaps(record, unit: str) -> list[dict]:
+    return [{"scenario_id": r.get("scenario_id"), "step": step, "reason": reason, "close": CLOSE_GAP}
+            for r in _replay_rows(record) if _for_unit(r, unit) for step, reason in _missing_steps(r)]
+
+
 def _verify_action(t: Task, unit: str, wave: int) -> dict:
-    return action("verify", unit, wave, ["verify", "--task", str(t.c), "--unit", unit], "operator")
+    step = action("verify", unit, wave, ["verify", "--task", str(t.c), "--unit", unit], "operator")
+    gaps = replay_gaps(gate2.read_record(t, unit), unit)
+    return {**step, "missing": gaps} if gaps else step
 
 
 def _fix_action(t: Task, unit: str, wave: int) -> dict:
@@ -298,8 +330,7 @@ def contract_actions(board: Board) -> list[dict]:
 
 
 def _replayed(t: Task, unit: str) -> bool:
-    spec = app_roles.trusted_doc(t, t.k / "handoff" / unit / "spec.json")
-    return isinstance(spec, dict) and gate2.is_web(spec)
+    return app_roles.replayed(app_roles.trusted_doc(t, t.k / "handoff" / unit / "spec.json"))
 
 
 def _standin_build(t: Task) -> list[dict]:
@@ -346,22 +377,39 @@ def _mtime(path: Path) -> int | None:
     return info.st_mtime_ns if stat.S_ISREG(info.st_mode) else None
 
 
+def _report_rows(doc: dict) -> list[dict]:
+    rows = [r for key in REPORT_ROWS if isinstance(doc.get(key), list) for r in doc[key]]
+    return [r for r in rows if isinstance(r, dict) and r.get("decision") == "build"]
+
+
+def _report_bound(board: Board) -> bool:
+    doc = app_roles.read_doc(board.t.c / REPORT, board.t.c)
+    if not isinstance(doc, dict) or doc.get("final") is not True:
+        return False
+    return {r.get("clean_id") or r.get("capability_id"): r.get("outcome") for r in _report_rows(doc)} == board.states
+
+
 def _report_step(board: Board) -> list[dict]:
     t = board.t
     stamps = (_mtime(t.c / "units" / u / gate2.RECORD) for u in board.states)
     newest = max((s for s in stamps if s is not None), default=0)
     report = _mtime(t.c / REPORT)
-    if report is not None and report >= newest:
+    if report is not None and report >= newest and _report_bound(board):
         return []
     return [action("report", None, None, ["report", "--task", str(t.c)])]
 
 
 def _staged_step(t: Task, path: Path) -> list[dict]:
     doc = app_roles.read_doc(path, t.k)
-    if not isinstance(doc, dict) or doc.get("status") != export.STAGED or not isinstance(doc.get("destination"), str):
+    if not isinstance(doc, dict) or doc.get("status") != export.STAGED:
         return []
-    argv = ["export", "--task", str(t.c), "--dest", doc["destination"]]
+    argv = ["export", "--task", str(t.c), "--dest", gate1.require_gate1_approved(t)["destination_path"]]
     return [action("export", None, None, argv, "operator")]
+
+
+def _failed_export(t: Task, path: Path) -> bool:
+    doc = app_roles.read_doc(path, t.k)
+    return isinstance(doc, dict) and doc.get("status") == export.FAILED
 
 
 def _units_passed(board: Board) -> bool:
@@ -377,7 +425,7 @@ def _export_step(board: Board) -> list[dict]:
     if not _units_passed(board):
         return []
     path = board.t.k / export.STAGE / export.MANIFEST
-    if _export_due(board.t, path):
+    if _export_due(board.t, path) or _failed_export(board.t, path):
         return [action("export", None, None, ["export", "--task", str(board.t.c)])]
     return _staged_step(board.t, path)
 
@@ -399,13 +447,13 @@ def end_actions(board: Board) -> list[dict]:
     return _report_step(board) or _export_step(board) or _compare_step(board.t)
 
 
-def _consumed_after(t: Task, name: str, since: int) -> bool:
+def _consumes(doc, digest: str) -> bool:
+    return isinstance(doc, dict) and doc.get("plan_sha256") == digest and doc.get("status") != LAUNCH_ERROR
+
+
+def _consumed(t: Task, digest: str) -> bool:
     runs = t.c / "runs"
-    for path in sorted(runs.glob("r-*/run.json")):
-        doc = app_roles.read_doc(path, runs)
-        if isinstance(doc, dict) and doc.get("plan") == f"runs/{name}" and (_mtime(path) or 0) > since:
-            return True
-    return False
+    return any(_consumes(app_roles.read_doc(p, runs), digest) for p in sorted(runs.glob("r-*/run.json")))
 
 
 def _latest_observers(workers: list[dict]) -> list[dict]:
@@ -419,16 +467,23 @@ def _plan_pending(t: Task, w: dict) -> bool:
     plan = t.c / "runs" / f"{w['run_id']}.json"
     digest = _file_sha(plan, t.c / "runs")
     bound = w["state"] == "done" and digest is not None and digest == w.get("plan_sha256")
-    return bound and not _consumed_after(t, plan.name, w.get("at_ns", 0))
+    return bound and not _consumed(t, digest)
 
 
-def _observe_step(t: Task, run: str) -> dict:
-    plan = t.c / "runs" / f"{run}.json"
-    return action("observe-run", None, None, ["observe-run", "--task", str(t.c), "--plan", str(plan)], "operator")
+def _ports(t: Task, plan: Path) -> list:
+    doc = app_roles.read_doc(plan, t.c / "runs")
+    ports = doc.get("loopback_ports", []) if isinstance(doc, dict) else None
+    return ports if isinstance(ports, list) else []
+
+
+def _observe_step(t: Task, w: dict) -> dict:
+    plan = t.c / "runs" / f"{w['run_id']}.json"
+    step = action("observe-run", None, None, ["observe-run", "--task", str(t.c), "--plan", str(plan)], "operator")
+    return {**step, "plan_sha256": w["plan_sha256"], "loopback_ports": _ports(t, plan)}
 
 
 def observer_actions(t: Task, workers: list[dict]) -> list[dict]:
-    return [_observe_step(t, w["run_id"]) for w in _latest_observers(workers) if _plan_pending(t, w)]
+    return [_observe_step(t, w) for w in _latest_observers(workers) if _plan_pending(t, w)]
 
 
 def gate_state(t: Task) -> tuple[str, dict | None]:
@@ -442,12 +497,16 @@ def _auditing(workers: list[dict]) -> bool:
     return any(w["role"] == "auditor" and w["state"] == "running" for w in workers)
 
 
+def _audited(workers: list[dict]) -> bool:
+    ended = [w for w in workers if w["role"] == "auditor" and w["state"] != "running"]
+    last = max(ended, key=lambda w: w["ended_at"], default=None)
+    return last is not None and last["state"] == "done"
+
+
 def _audit_steps(t: Task, workers: list[dict]) -> list[dict]:
     if _auditing(workers):
         return []
-    audited = any(w["role"] == "auditor" for w in workers)
-    audit = [] if audited else [spawn_action(t, "auditor", None, None)]
-    return audit + [action("triage", None, None, ["triage", "--task", str(t.c)])]
+    return [_approval_step(t)] if _audited(workers) else [spawn_action(t, "auditor", None, None)]
 
 
 def _web(t: Task) -> dict | None:
@@ -484,18 +543,41 @@ def _capture_steps(t: Task) -> list[dict]:
     return [action("web-capture", None, None, argv)]
 
 
+def _graph_current(t: Task) -> bool:
+    try:
+        graph, listing = authority.trusted(t, t.c / "graph.json"), authority.trusted(t, t.c / CAPABILITIES)
+    except TaskError:
+        return False
+    rows = listing.doc.get("capabilities")
+    ids = [r.get("capability_id") for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+    return app_triage.graph_matches(graph.doc, listing.sha256, ids)
+
+
 def _inventory_steps(t: Task, recorded: set[str]) -> list[dict]:
     if f"C/{CAPABILITIES}" not in recorded:
         return [action("capabilities", None, None, ["capabilities", "--task", str(t.c)])]
-    graph = [] if GRAPH in recorded else [action("graph", None, None, ["graph", "--task", str(t.c)])]
+    graph = [] if _graph_current(t) else [action("graph", None, None, ["graph", "--task", str(t.c)])]
     return _capture_steps(t) or graph
 
 
+def _packet_current(t: Task, packet) -> bool:
+    if not isinstance(packet, dict):
+        return False
+    listing, cycles = packet.get("capability_list"), packet.get("cycles")
+    if not isinstance(listing, dict) or not isinstance(cycles, dict) or cycles.get("graph") is not True:
+        return False
+    graph_sha = app_roles.trusted_sha(t, t.c / "graph.json")
+    return listing.get("sha256") == app_roles.trusted_sha(t, t.c / CAPABILITIES) and cycles.get("sha256") == graph_sha
+
+
 def pre_gate_actions(t: Task, workers: list[dict]) -> list[dict]:
-    recorded = set(authority.recorded(t))
-    if f"C/{app_triage.PACKET}" in recorded:
-        return []
-    return _inventory_steps(t, recorded) or _audit_steps(t, workers)
+    steps = _inventory_steps(t, set(authority.recorded(t)))
+    if steps:
+        return steps
+    packet = app_roles.trusted_doc(t, t.c / app_triage.PACKET)
+    if not _packet_current(t, packet):
+        return [action("triage", None, None, ["triage", "--task", str(t.c)])]
+    return _audit_steps(t, workers) if packet.get("status") == app_triage.AWAITING else []
 
 
 def _entry_point(t: Task) -> bool:
@@ -505,7 +587,8 @@ def _entry_point(t: Task) -> bool:
 
 
 def _observer_spawn(t: Task, workers: list[dict]) -> list[dict]:
-    if any(w["role"] == "observer" for w in workers) or _web(t) is not None or not _entry_point(t):
+    busy = any(w["role"] == "observer" and w["state"] != "error" for w in workers)
+    if busy or _web(t) is not None or not _entry_point(t):
         return []
     return [action("spawn-observer", None, None, ["spawn", "observer", "--task", str(t.c), "--run-id", OBSERVER_RUN])]
 
@@ -516,11 +599,7 @@ def _approval_step(t: Task) -> dict:
     return action("gate1", None, None, ["gate1", "--task", str(t.c), "--decision", "<decision.json>"], "operator")
 
 
-def awaiting_actions(t: Task, workers: list[dict]) -> list[dict]:
-    return [] if _auditing(workers) else [_approval_step(t)]
-
-
-GATE_ACTIONS = {"not-approved": pre_gate_actions, "awaiting": awaiting_actions}
+GATE_ACTIONS = {"not-approved": pre_gate_actions, "awaiting": pre_gate_actions}
 
 
 def gate_actions(t: Task, gate: str, workers: list[dict]) -> list[dict]:

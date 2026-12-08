@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from unittest import mock
 
 from base import APP_SKILL, RECREATE, RecreateTestCase, bind, decision_file, operator_decision
 from intakelib import index
@@ -131,12 +132,12 @@ class ParallelRolesTest(RecreateTestCase):
         doc = {"schema_version": 1, "capabilities": caps}
         listing = bind(self.c, self.c / "capabilities.json", doc)
         state.record_clean_ids(self.task, doc)
-        self.bind_graph(caps, sha256(listing))
+        graph = self.bind_graph(caps, sha256(listing))
         packet = bind(self.c, self.c / "gate1-packet.json", {"status": "awaiting-operator", "capabilities": caps,
                                                              "capability_list": {"sha256": sha256(listing)}})
         operator_decision(self.c, {
             "proceed": True, "task_id": self.task.id, "decided": "2026-12-07T10:00:00+00:00",
-            "packet_sha256": sha256(packet), "target_language": "python", "target_language_source": "operator",
+            "packet_sha256": sha256(packet), "graph_sha256": sha256(graph), "target_language": "python", "target_language_source": "operator",
             "destination_path": str(self.tmp / "dest"), "dependency_policy": "stdlib-only",
             "allowed_dependencies": [], "capabilities": {capability_id(k): v for k, v in decisions.items()},
             "acknowledged_findings": []})
@@ -211,9 +212,14 @@ class ParallelRolesTest(RecreateTestCase):
         spec["review"]["status"] = review
         return write(self.draft_path(unit), spec)
 
+    def scan(self, unit: str) -> None:
+        r = self.cli("scan", "--task", self.c, self.draft_path(unit))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def run_analyst_and_sanitizer(self, unit: str) -> None:
         analyst = self.spawn("analyst", "--unit", unit)
         self.settle_ok(analyst, [self.write_draft(unit, "pending")])
+        self.scan(unit)
         sanitizer = self.spawn("sanitizer", "--unit", unit)
         self.settle_ok(sanitizer, [self.write_draft(unit, "approved")])
 
@@ -490,6 +496,8 @@ class BriefTest(ParallelRolesTest):
         self.assertEqual(r.returncode, 10, r.stderr)
 
     def test_brief_prints_the_brief_and_status_file(self) -> None:
+        self.write_draft(CART, "pending")
+        self.scan(CART)
         r = self.cli("brief", "sanitizer", "--task", self.c, "--unit", CART)
         self.assertEqual(r.returncode, 0, r.stderr)
         out = json.loads(r.stdout)
@@ -601,8 +609,8 @@ class DomainTest(ParallelRolesTest):
                 self.assertTrue(self.status()["halted"])
                 self.assertIn(target.name, self.task_incidents()[-1]["notes"])
                 target.write_bytes(original)
-                for p in (self.c / "contaminated" / "incidents").glob("inc-*.json"):
-                    p.unlink()
+                for folder in app_domain.incident_folders(self.task, None):
+                    shutil.rmtree(folder)
 
     def test_a_changed_quarantine_copy_is_an_incident(self) -> None:
         kept = write(self.d / "quarantine-cr" / "inc-0001-spec.json", {"spec_id": "x"})
@@ -794,6 +802,7 @@ class StatusTest(ParallelRolesTest):
     def test_rejected_draft_goes_back_to_an_analyst(self) -> None:
         analyst = self.spawn("analyst", "--unit", CART)
         self.settle_ok(analyst, [self.write_draft(CART, "pending")])
+        self.scan(CART)
         sanitizer = self.spawn("sanitizer", "--unit", CART)
         self.settle_ok(sanitizer, [self.write_draft(CART, "rejected")])
         self.assertEqual(self.next_actions()[0], self.spawn_action("analyst", CART))
@@ -802,11 +811,16 @@ class StatusTest(ParallelRolesTest):
         start = self.spawn("observer", "--run-id", "smoke")
         plan = write(self.c / "runs" / "smoke.json", {"argv": ["./app", "--help"]})
         self.settle_ok(start, [plan])
-        step = self.action("observe-run", None, "observe-run", "--task", str(self.c), "--plan", str(plan),
-                           actor="operator")
+        step = self.observe_step(plan)
         self.assertEqual(self.next_actions()[0], step)
-        write(self.c / "runs" / "r-0123456789abcdef" / "run.json", {"plan": "runs/smoke.json"})
+        self.run_record(plan, "launch_error")
+        self.assertEqual(self.next_actions()[0], step)
+        self.run_record(plan)
         self.assertNotIn(step, self.next_actions())
+
+    def run_record(self, plan: Path, status: str = "ok") -> Path:
+        return write(self.c / "runs" / "r-0123456789abcdef" / "run.json",
+                     {"plan": f"runs/{plan.name}", "plan_sha256": sha256(plan), "status": status})
 
     def test_the_plan_follows_edges_through_a_later_capability(self) -> None:
         self.approve({**DECISIONS, "export-csv": "later"}, {CART: [], STOCK: [], "export-csv": [CART],
@@ -829,29 +843,49 @@ class StatusTest(ParallelRolesTest):
         self.assertEqual(r.returncode, 2, r.stdout)
         self.assertEqual(self.spawn_calls(), [])
 
+    def test_the_plan_refuses_a_graph_of_another_list_without_the_gate1_binding(self) -> None:
+        decision = json.loads(decision_file(self.c).read_text(encoding="utf-8"))
+        caps = [{"capability_id": capability_id(k), "depends_on": [capability_id(d) for d in DEPENDS.get(k, [])]}
+                for k in sorted(DECISIONS)]
+        for listing_sha in ("0" * 64, None):
+            self.bind_graph(caps, listing_sha)
+            with self.assertRaises(app_roles.TaskError) as caught:
+                app_roles.plan(self.task, decision)
+            self.assertIn("C/graph.json", str(caught.exception))
+
     def observe_step(self, plan: Path) -> dict:
-        return self.action("observe-run", None, "observe-run", "--task", str(self.c), "--plan", str(plan),
+        step = self.action("observe-run", None, "observe-run", "--task", str(self.c), "--plan", str(plan),
                            actor="operator")
+        return {**step, "plan_sha256": sha256(plan), "loopback_ports": []}
+
+    def observe_steps(self) -> list[dict]:
+        return [a for a in self.next_actions() if a["step"] == "observe-run"]
 
     def test_a_revised_plan_of_a_later_attempt_is_offered_again(self) -> None:
         start = self.spawn("observer", "--run-id", "smoke")
         plan = write(self.c / "runs" / "smoke.json", {"argv": ["./app", "--help"]})
         self.settle_ok(start, [plan])
-        write(self.c / "runs" / "r-0123456789abcdef" / "run.json", {"plan": "runs/smoke.json"})
-        self.assertNotIn(self.observe_step(plan), self.next_actions())
+        self.run_record(plan)
+        self.assertEqual(self.observe_steps(), [])
         again = self.spawn("observer", "--run-id", "smoke")
         self.settle_ok(again, [write(plan, {"argv": ["./app", "--version"]})])
-        self.assertIn(self.observe_step(plan), self.next_actions())
+        self.assertEqual(self.observe_steps(), [self.observe_step(plan)])
 
-    def test_a_failed_latest_attempt_or_a_changed_plan_is_not_offered(self) -> None:
+    def test_a_changed_plan_is_not_offered(self) -> None:
         start = self.spawn("observer", "--run-id", "smoke")
         plan = write(self.c / "runs" / "smoke.json", {"argv": ["./app", "--help"]})
         self.settle_ok(start, [plan])
         write(plan, {"argv": ["./app", "--other"]})
-        self.assertNotIn(self.observe_step(plan), self.next_actions())
+        self.assertEqual(self.observe_steps(), [])
+
+    def test_a_failed_latest_attempt_is_not_offered(self) -> None:
+        start = self.spawn("observer", "--run-id", "smoke")
+        plan = write(self.c / "runs" / "smoke.json", {"argv": ["./app", "--help"]})
+        self.settle_ok(start, [plan])
+        self.assertEqual(self.observe_steps(), [self.observe_step(plan)])
         again = self.spawn("observer", "--run-id", "smoke")
         self.assertEqual(self.settle(again, [plan], status="error").returncode, 0)
-        self.assertNotIn(self.observe_step(plan), self.next_actions())
+        self.assertEqual(self.observe_steps(), [])
 
     def test_gate1_not_approved_has_no_unit_steps(self) -> None:
         decision_file(self.c).unlink()
@@ -948,6 +982,59 @@ class TransitionLockTest(ParallelRolesTest):
             self.assertEqual(r.returncode, 2, r.stderr)
             self.assertIn("GATE 1 decision", r.stderr)
         self.assertEqual(self.spawn_calls(), [])
+
+
+class ObserverPlanTest(ParallelRolesTest):
+    def test_a_plan_that_the_runner_refuses_fails_the_settlement(self) -> None:
+        for n, doc in enumerate(({"command": ["./app"]}, {"argv": []}, {"argv": ["./app"], "loopback_ports": [0]})):
+            with self.subTest(doc=doc):
+                start = self.spawn("observer", "--run-id", f"bad-{n}")
+                plan = write(self.c / "runs" / f"bad-{n}.json", doc)
+                r = self.settle(start, [plan])
+                self.assertEqual(r.returncode, 12, r.stderr)
+                self.assertIn("plan", r.stderr)
+        self.assertEqual([a for a in self.next_actions() if a["step"] == "observe-run"], [])
+
+    def test_an_observer_with_no_plan_fails_the_settlement(self) -> None:
+        start = self.spawn("observer", "--run-id", "smoke")
+        r = self.settle(start, [])
+        self.assertEqual(r.returncode, 12, r.stderr)
+
+    def test_the_operator_step_shows_the_ports_and_the_digest_of_the_plan(self) -> None:
+        start = self.spawn("observer", "--run-id", "smoke")
+        plan = write(self.c / "runs" / "smoke.json", {"argv": ["./app"], "loopback_ports": [8080]})
+        self.settle_ok(start, [plan])
+        step = next(a for a in self.next_actions() if a["step"] == "observe-run")
+        self.assertEqual((step["loopback_ports"], step["plan_sha256"]), ([8080], sha256(plan)))
+
+    def test_a_run_record_of_other_plan_bytes_does_not_consume_the_plan(self) -> None:
+        start = self.spawn("observer", "--run-id", "smoke")
+        plan = write(self.c / "runs" / "smoke.json", {"argv": ["./app", "--help"]})
+        self.settle_ok(start, [plan])
+        write(self.c / "runs" / "r-0123456789abcdef" / "run.json", {"plan": "runs/smoke.json", "plan_sha256": "0" * 64})
+        self.assertIn("observe-run", [a["step"] for a in self.next_actions()])
+        write(self.c / "runs" / "r-0123456789abcdef" / "run.json", {"plan": "runs/smoke.json", "plan_sha256": sha256(plan)})
+        self.assertNotIn("observe-run", [a["step"] for a in self.next_actions()])
+
+
+class RoleLogTest(ParallelRolesTest):
+    def test_the_end_line_keeps_the_own_digests_out_of_the_role_log(self) -> None:
+        self.ready_for_units()
+        cart = self.spawn("writer", "--unit", CART)
+        self.settle_ok(cart, [self.out(CART), self.report(CART, "writer")])
+        end = next(ln for ln in jsonl(app_roles.log_path(self.task)) if ln["kind"] == "end" and ln["id"] == cart["id"])
+        self.assertNotIn("own_sha256", end)
+        own = app_roles.own_digests(self.task, cart["id"])
+        self.assertEqual(own[f"K/units/{CART}/out/src/main.py"], sha256(self.out(CART)))
+
+    def test_an_append_over_the_read_limit_is_refused(self) -> None:
+        self.spawn("analyst", "--unit", CART)
+        size = app_roles.log_path(self.task).stat().st_size
+        with mock.patch.object(app_roles, "LOG_LIMIT", size + 10):
+            with self.assertRaises(app_roles.TaskError):
+                app_roles.append_line(self.task, {"kind": "worker", "id": "x", "worker": "y" * 20})
+        self.assertEqual(app_roles.log_path(self.task).stat().st_size, size)
+        self.assertEqual(len(app_roles.workers(self.task)), 1)
 
 
 class StatusPathTest(ParallelRolesTest):
