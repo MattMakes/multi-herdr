@@ -851,3 +851,53 @@ fn a_removed_skill_load_log_drops_its_loads() {
     c.tick(now()).unwrap();
     assert_eq!(shared_load_count(&c), 0);
 }
+
+fn skill_call(at: &str, id: &str, skill: &str) -> String {
+    serde_json::json!({
+        "type": "assistant", "timestamp": at,
+        "message": {
+            "id": id, "role": "assistant", "model": "claude-opus-5-5",
+            "content": [{"type": "tool_use", "id": format!("tu-{id}"), "name": "Skill",
+                         "input": {"skill": skill}}],
+            "usage": {"input_tokens": 2, "output_tokens": 3},
+        },
+    })
+    .to_string()
+}
+
+#[test]
+fn transcript_skill_loads_are_read_through_the_cost_reader_and_cached_by_stamp() {
+    use horch_core::telemetry::query::skill_graph::{LoadSource, TranscriptLoads};
+    let w = world(Part::Whole);
+    let sid = "77777777-7777-4777-8777-777777777777";
+    let dir = w.loc.claude_projects.join("-skill");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(format!("{sid}.jsonl"));
+    std::fs::write(&path, skill_call("2026-09-28T17:00:00Z", "m1", "tdd") + "\n").unwrap();
+    let record = horch_core::execution::legacy::Record {
+        record_id: "rec-skill".into(),
+        session_id: Some(sid.into()),
+        agent: "claude".into(),
+        role: "opus-1".into(),
+        ..Default::default()
+    };
+    let records = vec![record];
+    let mut cache = TranscriptLoads::default();
+    let first = cache.refresh(&w.loc, &records);
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert_eq!(
+        (first[0].id.as_str(), first[0].skill.as_str(), first[0].source),
+        ("rec-skill#0", "tdd", LoadSource::Transcript)
+    );
+    assert_eq!(cache.refresh(&w.loc, &records), first);
+
+    let mut f = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+    let line = skill_call("2026-09-28T17:05:00Z", "m2", "horch:check") + "\n";
+    std::io::Write::write_all(&mut f, line.as_bytes()).unwrap();
+    let mut skills: Vec<String> = (cache.refresh(&w.loc, &records).into_iter())
+        .map(|l| l.skill)
+        .collect();
+    skills.sort();
+    assert_eq!(skills, ["check", "tdd"]);
+    assert!(cache.refresh(&w.loc, &[]).is_empty(), "a gone record drops its loads");
+}
