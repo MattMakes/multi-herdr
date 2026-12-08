@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 from .. import schema, task
 from ..scan import Finding
 from ..task import Task, TaskError
-from . import app_handoff, app_roles, app_scan, authority, redact, runner, state
+from . import app_domain, app_handoff, app_roles, app_scan, authority, redact, runner, state
 
 FORMAT = "standin-bundle/1"
 SCHEMA = "standin-bundle"
@@ -928,8 +928,8 @@ def _numbered(kept: list[Model]) -> list[Model]:
 
 def models(found: Survey, names: list[str], dropped: set[tuple[str, str]]) -> list[Model]:
     scenarios = _scenarios(found.exchanges)
-    places = [p for p in collections(found.exchanges) if p not in dropped]
-    built = (model(Resource(o, c, found.exchanges), scenarios, names) for o, c in places)
+    built = (model(Resource(*p, found.exchanges), scenarios, names) for p in collections(found.exchanges)
+             if p not in dropped)
     return _numbered([m for m in built if m is not None])
 
 
@@ -1550,6 +1550,9 @@ def _commit(t: Task, data: bytes, report: dict) -> tuple[int, dict]:
 
 
 def _publish(t: Task, secrets_file: str | None) -> tuple[int, dict]:
+    if app_domain.halted(t):
+        raise TaskError(f"refused: task {t.id} has an unresolved task-level domain incident in "
+                        "C/contaminated/incidents/; recreate status shows the halt")
     declared = _declared(t, secrets_file)
     data = _checked_draft(t)
     bundle = _parsed(data)

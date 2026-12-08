@@ -596,6 +596,15 @@ class PublishTest(StandinTestCase):
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("source-body", {f["check"] for f in json.loads(r.stdout)["findings"]})
 
+    def test_publish_refuses_after_a_task_incident(self) -> None:
+        self.built()
+        write(self.c / "contaminated" / "incidents" / "incident-1.json", {"checks": ["domain-snapshot"]})
+        r = self.publish()
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("task-level domain incident", r.stderr)
+        self.assertFalse(self.bundle_path.exists())
+        self.assertNotIn("K/standin/bundle.json", authority.recorded(self.task()))
+
     def test_a_failed_publish_removes_the_earlier_bundle(self) -> None:
         self.built()
         self.assertTrue(self.bundle_path.exists())
