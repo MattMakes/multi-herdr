@@ -4,6 +4,26 @@
 
 ## Unreleased
 
+- The fleet runs Domain-Driven Design. Ask the orchestrator for a DDD run,
+  or resume a `ddd/` workspace: it loads the new `ddd-orchestrate` skill,
+  plans the tasks with `ddd plan`, and takes the workspace through 10 steps
+  with 11 new `ddd-*` teammates. It stops for your review at 2 DDD gates,
+  after step 04 and after step 07, with `ddd/review.html`, the open
+  decisions and the blocking questions. The teammates are offered only in a
+  project with a `ddd` folder.
+- New step 07, `ddd-balance`, rates each cross-context integration on
+  strength, distance and volatility with Khononov's balance rule and
+  proposes remedies before the tactical steps start. Its Run 2,
+  `ddd balance final`, runs after step 10, rejects a contract that carries
+  another context's domain type, and adds architecture fitness tests to
+  Slice 0 of the implementation plan.
+- Steps 08 to 10 (`define`, `code`, `contracts`) run 1 worker per bounded
+  context in parallel, then 1 merge task.
+- `horch doctor` checks for Node.js 18 or later when an offered teammate
+  sets `requires: [node]`.
+- Codex workers can run `horch skills path`: the worker execpolicy allows
+  it.
+
 ## v0.7.3 - 2026-12-07
 
 - The telemetry page gets a taste pass on layout, alignment, charts and

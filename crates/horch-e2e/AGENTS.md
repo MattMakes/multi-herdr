@@ -26,6 +26,7 @@ Fake harness binaries and the hermetic end-to-end tests. The tests run the built
 
 - The tests run the built `horch` and do not rebuild it. Run `cargo build --workspace --bins` first, or they test a stale binary
 - `HORCH_E2E_KEEP=1` keeps the temp dir of a test
+- `tests/ddd_fleet_gate1.rs` links the host's `node` into the harness. It needs `node` on `PATH`
 - After a write into a `bin/` entry by mistake, delete the damaged `target/debug/fake-*` and rebuild
 - macOS kills a copied system binary (exit 137). Symlink it
 - `sqlite3` reads an argument that starts with `-` as an option. Feed SQL on stdin

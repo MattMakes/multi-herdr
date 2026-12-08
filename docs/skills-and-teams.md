@@ -82,8 +82,11 @@ Rules that the tests enforce (`crates/horch-core/tests/skills_catalog.rs`):
   an empty reason or a reason on a verbatim skill.
 - A skill directory holds only `.md` and `.txt` files. `skill-creator`, the
   27 copied Blender skills that ship scripts and the own-text
-  `blender-3d-print` are the exceptions, listed in `EXEMPT_FROM_TEXT_ONLY`. No skill holds a licence or notice
-  file.
+  `blender-3d-print` are the exceptions, listed in `EXEMPT_FROM_TEXT_ONLY`.
+  `ddd-orchestrate` is in that list by name; the 10 DDD step skills are not.
+  No skill holds a licence or notice file, except the 1 path in
+  `ALLOWED_LICENCE_FILES`: `ddd-orchestrate/scripts/vendor/elkjs/LICENSE`
+  ([ADR 0201](adr/0201-named-bundle-exemptions-ship-the-ddd-tooling-without-weakening-skill-guardrails.md)).
 - The build skips every file and directory whose name starts with `.`.
 
 The Godot checks in the gate (`scripts/godot/*_check.py --strict-own
@@ -133,7 +136,7 @@ offer_when: ["*.xcodeproj", "*.xcworkspace", "Package.swift"]
   So `horch spawn ue-qa-engineer` works in any project.
 
 `requires:` names tools on the operator's machine: `xcode`, `blender`,
-`godot` or `git-lfs`. `horch doctor` checks a tool only when the project is
+`godot`, `git-lfs` or `node`. `horch doctor` checks a tool only when the project is
 offered a teammate that names it (see the doctor table below). It is an enum:
 a typo fails when the roster loads. Every `ue-*` teammate except
 `ue-code-reviewer` and the `blender-artist` name `git-lfs`, because their rules
@@ -185,6 +188,7 @@ for each of the others and still exits 0.
 | `requires: [blender]` | an offered teammate needs `blender`, and no Blender runs: doctor runs `BLENDER_PATH` when it is set, else `blender` on `PATH`, with `--version`. It also warns below Blender 5.1, the oldest that the live MCP tools run on |
 | `requires: [godot]` | an offered teammate needs `godot`, and no Godot 4.3 or later runs: doctor runs `GODOT_PATH` when it is set, else `godot` on `PATH`, else (macOS) `/Applications/Godot.app/Contents/MacOS/Godot`, with `--version` |
 | `requires: [git-lfs]` | an offered teammate needs `git-lfs`, and `git lfs version` fails with the fleet's git (`HORCH_GIT_BIN` as given, else `git` on `PATH`). In a project with a top-level `*.uproject`, doctor also warns when `.gitattributes` has no `filter=lfs` rule for `*.uasset` |
+| `requires: [node]` | an offered teammate needs `node`, and `node` is not on `PATH` or `node --version` is below 18 |
 | harness | a harness binary is found but `--version` fails; the quota probe marks it broken and routing skips its teammates |
 | effort overrides | `CLAUDE_CODE_EFFORT_LEVEL`, `maxEffortLevel` in `~/.claude/settings.json`, or `model_reasoning_effort` in `~/.codex/config.toml` overrides every teammate's effort |
 
@@ -207,6 +211,7 @@ each team.
 | Blender (`blender-artist`) | `*.blend` or `*.uproject` | `blender-ue-pipeline`, `blender-modeling`, `blender-rigging`, `blender-baking` | Blender Lab MCP server; hands FBX exports to the Unreal team |
 | Blender (`blender-cinematographer`) | `*.blend`, `timeline.json` or a `video` folder | 5 copied `blender-*` skills for staging, animation, light and rendering, plus `video-plates` | no MCP server; headless shot scripts; renders frames, encodes once, hands a plate with a sidecar to the video team |
 | Blender (`blender-builder`, `blender-qa`, `blender-3d-printer`) | `*.blend`; the printer also `*.stl`, `*.3mf` or `*.obj` | the 28 copied EL4CTEO `blender-*` skills and the own-text `blender-3d-print` | ahujasid MCP server, pinned, telemetry off, network asset tools denied; headless by default; QA reports and fixes nothing |
+| DDD (11 `ddd-*`) | `ddd` | 10 step skills: 9 adapted `ddd-*` step skills and the own-text `ddd-balance`; the orchestrator loads `ddd-orchestrate` | run the `ddd` CLI through `horch skills path ddd-orchestrate`; pass `ddd validate --step <step>`; a context task writes only its own `contexts/<ctx>` files; open choices go to `decisions[]` |
 | Video (10 `video-*`) | no gate: always offered | 16 own-text `video-*` skills: `video-produce`, `video-direction`, `video-storyboard`, `video-capture`, `video-audio`, `video-motion`, `video-character`, `video-motion-match`, `video-render`, `video-qa`, and 6 text-only craft and renderer skills: `video-motion-craft`, `video-motion-styles`, `video-art-motion`, `video-plates`, `video-manim`, `video-webgl` | work offline with local `ffmpeg`, Chrome and macOS `say`; `timeline.json` is the single source of truth; every wave passes a numeric gate; a fresh `video-critic` for each review round |
 
 ### Unreal Engine and Git LFS
@@ -439,6 +444,48 @@ installs only what passes 2 gates.
 ### Clean-room intake: decision-options
 
 Both orchestrators and `staff-engineer` name the clean-room skill `decision-options` under `available_skills`, so each loads it on demand. The skill was imported with `skill-intake` (see [skills/README.md](../skills/README.md)).
+
+### DDD runs
+
+A DDD run takes 1 `ddd/` workspace through 10 steps. The members, models and
+fallbacks are in "The DDD team" of
+[teammates/README.md](../teammates/README.md). The terms are in
+[GLOSSARY.md](../GLOSSARY.md).
+
+- `ddd-orchestrate` is an orchestrator-only skill, the same as `orchestrate`
+  and `skill-creator` (`ORCHESTRATOR_ONLY_SKILLS` in
+  `crates/horch-core/src/roster/teammate.rs`). Both orchestrators name it in
+  `available_skills`. `horch teammates --check` refuses it on any other
+  teammate. Workers still run `horch skills path ddd-orchestrate` and
+  `horch skills read ddd-orchestrate`.
+- The 11 `ddd-*` teammates set `offer_when: ["ddd"]` and `requires: [node]`.
+- `ddd-orchestrate` holds the whole `ddd` CLI (Node.js modules, schemas, the
+  review page and a vendored `elkjs`). The 10 step skills are text only.
+  `ddd-balance` is own text; the others are adapted from
+  `MattMakes/skill-marketplace`.
+- The bundle exemptions name `ddd-orchestrate` and the DDD skills only:
+  `budget_exempt` reasons in `skills/copied.json`, `ddd-orchestrate` in
+  `EXEMPT_FROM_TEXT_ONLY`, and the `elkjs` licence path in
+  `ALLOWED_LICENCE_FILES`
+  ([ADR 0201](adr/0201-named-bundle-exemptions-ship-the-ddd-tooling-without-weakening-skill-guardrails.md)).
+- The copied `.mjs` files have a complexity ratchet in
+  `skills/ddd-orchestrate/scripts/.static-analysisrc.json`.
+  `tests/skills/ddd/complexity_ratchet.test.mjs` fails when a threshold
+  rises. Lower a threshold after a refactor; never raise one.
+- Step 07 (`ddd-balance`) rates each cross-context integration with
+  Khononov's balance rule
+  ([ADR 0200](adr/0200-khononovs-balance-rule-decides-coupling-conflicts-and-step-thresholds-stay-smells.md)).
+  `ddd balance draft` never proposes the distance `same-module`; the worker
+  sets it.
+- Steps 08 to 10 run 1 task per bounded context and 1 merge task
+  ([ADR 0202](adr/0202-ddd-steps-08-to-10-fan-out-per-bounded-context.md)).
+- The 11 DDD skills have no `graph/logic.yaml`: the skill-graph rules have
+  not landed on this branch.
+- The tests are in `tests/skills/ddd/` and run with `node --test` from
+  `scripts/script-tests.sh`. They and the e2e test
+  `crates/horch-e2e/tests/ddd_fleet_gate1.rs` need `node` on `PATH`. A test
+  must not depend on the path of the temp folder: a Codex sandbox puts it
+  elsewhere.
 
 ## `horch agent-list`: which harnesses can this machine run
 

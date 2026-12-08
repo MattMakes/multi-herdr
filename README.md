@@ -1252,7 +1252,11 @@ detected immediately. Status shows each waiting reason and age.
 ## Skills, domain teams and the contributor handbook
 
 The roster has domain teams for Unreal Engine (Git LFS, UE 5.8), Swift and
-Apple platforms, and design. The orchestrator is offered a domain team only
+Apple platforms, design, and Domain-Driven Design. The DDD team runs a
+10-step DDD workflow on a `ddd/` workspace: the orchestrator loads
+`ddd-orchestrate`, stops at 2 operator review gates, and fans the tactical
+steps out per bounded context. It needs Node.js 18 or later. The
+orchestrator is offered a domain team only
 when the project has a matching file (`offer_when`). Skills are bundled
 (adapted, verbatim or own text) or come from your machine (`operator_skills`).
 [docs/skills-and-teams.md](docs/skills-and-teams.md) explains how to use each
