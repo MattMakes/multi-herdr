@@ -83,7 +83,9 @@ class VerifyStepTest(Gate2NextCase):
         self.scaffold_passed()
         self.write_unit(CART)
         self.review_unit(CART, "pass")
-        self.assertEqual(self.status()["next"], self.next_actions())
+        expected = [self.verify_step(CART), self.spawn_action("writer", STOCK)]
+        self.assertEqual(self.next_actions(), expected)
+        self.assertEqual(self.status()["next"], expected)
 
     def test_a_passed_unit_has_no_step_and_its_dependents_continue(self) -> None:
         self.scaffold_passed()

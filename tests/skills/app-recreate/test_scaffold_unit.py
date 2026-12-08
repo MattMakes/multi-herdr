@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from base import bind
+from intakelib.recreate import app_roles, state
 from test_gate2_isolation import BLOCKED, BUILD, EXIT_NOT_PASSED, FAILED, NEEDS_FIX, NO_SANDBOX, RATES_JS, Gate2Case
 from test_parallel_roles import (CART, DECISIONS, RECEIPT, SCAFFOLD, SCAFFOLD_FILES, STOCK, WAVE, ParallelRolesTest,
                                  write)
@@ -188,6 +189,9 @@ class ScaffoldGate2Test(Gate2Case):
         self.write_scaffold({"pyproject.toml": MANIFEST})
         code, out = self.verify(env=NO_SANDBOX)
         self.assertEqual([u["unit_id"] for u in out["units"]], sorted([SCAFFOLD, *BUILD]))
+        t = state.load(str(self.c))
+        verified = {u: app_roles.entry_ns(t, f"C/units/{u}/verify.json") for u in [SCAFFOLD, *BUILD]}
+        self.assertLess(verified[SCAFFOLD], min(verified[u] for u in BUILD))
         doc = self.scaffold_record()
         self.assertEqual([f["path"] for f in doc["files"]], ["out/pyproject.toml"])
         checks = {c["check"]: c["status"] for c in doc["checks"]}
@@ -203,6 +207,9 @@ class ScaffoldGate2Test(Gate2Case):
         _, out = self.verify(env=NO_SANDBOX)
         self.assertIn(SCAFFOLD, [u["unit_id"] for u in out["units"]])
         doc = self.scaffold_record()
+        copied = next(c for c in doc["checks"] if c["check"] == "copied-text")
+        self.assertEqual(copied["status"], "fail")
+        self.assertTrue(any("symlink" in note for note in copied["notes"]), copied["notes"])
         self.assertNotEqual(doc["status"], "passed")
         self.assertEqual(doc["files"], [])
 
