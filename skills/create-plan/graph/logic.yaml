@@ -1,0 +1,175 @@
+schema_version: 1
+skill: create-plan
+source_digest: "sha256:f2ebd02a14c2edf11b9891358968dee50c5ba16d0f7de6872b0acdaf99ace6c1"
+kind: procedure
+intent: >-
+  Turn an accepted design into a written plan that another worker can execute
+  without rebuilding the architecture: tasks with owned paths, dependencies,
+  invariants, failure cases and exact verification commands, acceptance
+  requirements with identifiers, and regression, wiring, parity and smoke
+  checks. It also covers service plans (local startup, external dependencies
+  and credential sources), saving the plan to an assigned path or
+  ai_docs/plans, and worker questions sent with horch tell orchestrator.
+triggers:
+  - phrase: "design or requirements are settled and need executable implementation tasks"
+    when: "the design is accepted and the work needs a plan before implementation"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "plan for a migration with parity checks"
+    when: "the plan replaces or moves existing behavior"
+    depth: 1
+    source: {file: SKILL.md, section: Create Plan}
+  - phrase: "plan for a service with local startup and smoke check"
+    when: "the planned work touches a service, external dependencies or credentials"
+    depth: 1
+    source: {file: SKILL.md, section: Create Plan}
+  - phrase: "split work into tasks with owned paths and dependencies"
+    when: "the work spans several workers or independent deliverables"
+    depth: 1
+    source: {file: SKILL.md, section: Create Plan}
+  - phrase: "acceptance requirement identifiers mapped to tasks"
+    when: "the plan must make omitted requirements visible"
+    depth: 1
+    source: {file: SKILL.md, section: Create Plan}
+  - phrase: "ask the orchestrator about a missing prerequisite while planning"
+    when: "a worker meets a material ambiguity while writing the plan"
+    depth: 1
+    source: {file: SKILL.md, section: Worker coordination}
+skill_links:
+  - type: depends_on
+    target: brainstorm
+    when: ["the design is not settled yet"]
+    reason: "create-plan needs an accepted design; brainstorm settles the design first."
+  - type: composes_with
+    target: pre-flight
+    reason: "pre-flight reviews the finished plan against the source before implementation."
+  - type: composes_with
+    target: execute
+    reason: "execute carries out the plan that create-plan writes."
+  - type: composes_with
+    target: tdd
+    reason: "the plan requires regression tests before behavior changes; tdd writes them during execution."
+  - type: composes_with
+    target: check
+    reason: "check verifies the finished work against the plan's acceptance requirements."
+  - type: similar_to
+    target: product-requirements
+    reason: "both write a planning document; product-requirements states product needs and create-plan states implementation tasks."
+  - type: similar_to
+    target: system-design
+    reason: "system-design produces the design that create-plan turns into tasks."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Read the design and the code, and fix the real commands."
+    entry_conditions: ["a design or requirements are accepted"]
+    exit_conditions: ["stale paths are resolved and the build and test commands are known"]
+    steps:
+      - id: read-inputs
+        when: "the plan starts"
+        do: "Read the design, constraints, current code and existing tests; resolve stale paths and find the actual build and test commands."
+        check: "the notes name the real build command, the test command and no stale path"
+        source: {file: SKILL.md, section: Create Plan}
+  - id: reason
+    type: REASON
+    goal: "State the scope and map the interfaces."
+    entry_conditions: ["the inputs are read"]
+    exit_conditions: ["the goal, scope and regression hotspots are written"]
+    steps:
+      - id: state-scope
+        when: "the inputs are read"
+        do: "State the goal, architecture, technologies, scope and behavioral invariants; map public interfaces through implementation and registration or call sites; list regression hotspots with source references."
+        check: "the plan holds goal, scope, invariants and hotspots with source references"
+        needs: [read-inputs]
+        source: {file: SKILL.md, section: Create Plan}
+  - id: write-plan
+    type: ACT
+    goal: "Write the tasks, the checks and the acceptance requirements."
+    entry_conditions: ["the scope is stated"]
+    exit_conditions: ["every task and requirement has an exact check"]
+    steps:
+      - id: split-tasks
+        when: "the scope is stated"
+        do: "Split the work into cohesive deliverable tasks; give each task ownership paths, dependencies, purpose, inputs and outputs, failure cases, invariants, approach and exact verification commands with expected results; add code sketches only to settle a contract."
+        check: "each task lists owned paths, dependencies and a verification command with an expected result"
+        needs: [state-scope]
+        source: {file: SKILL.md, section: Create Plan}
+      - id: add-regression-checks
+        when: "tasks change behavior, add integrations or migrate"
+        do: "Add meaningful regression tests before behavior changes, wiring checks for new integrations and parity checks for migrations; keep independent work separable and order shared contract changes before their consumers."
+        check: "each behavior change has a test task that precedes it, and shared contract tasks precede their consumers"
+        needs: [split-tasks]
+        source: {file: SKILL.md, section: Create Plan}
+      - id: plan-service-checks
+        when: "the plan touches a service"
+        do: "Add local startup and 1 minimal smoke check; list external dependencies, configuration, credential-loading sources and certificates or proxies without secret values; separate local checks from checks that need an unavailable service and block only tasks that depend on it."
+        check: "the plan holds a startup step, a smoke check and a dependency list with no secret value"
+        needs: [split-tasks]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Create Plan}
+      - id: map-acceptance
+        when: "the tasks are written"
+        do: "Give every acceptance requirement an identifier, a reproducible check and an expected observation; connect each task to its requirements; add the documentation and cleanup the result needs."
+        check: "each requirement identifier maps to at least 1 task and each task maps to a requirement"
+        needs: [add-regression-checks]
+        source: {file: SKILL.md, section: Create Plan}
+  - id: verify
+    type: VERIFY
+    goal: "Review the plan against the source."
+    entry_conditions: ["the plan is written"]
+    exit_conditions: ["the plan matches the source and the build commands"]
+    steps:
+      - id: review-against-source
+        when: "the plan is written and before implementation starts"
+        do: "Review the plan against the source: paths exist, commands run and interfaces match."
+        check: "each path in the plan exists and each verification command is valid for the repository"
+        needs: [map-acceptance]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Create Plan}
+  - id: recover
+    type: RECOVER
+    goal: "Ask about a blocker and continue independent work."
+    entry_conditions: ["an ambiguity or missing prerequisite stops 1 task"]
+    exit_conditions: ["the question is sent or the blocker is recorded"]
+    steps:
+      - id: escalate-blocker
+        when: "a material ambiguity or missing prerequisite blocks a task"
+        do: "Send horch tell orchestrator with a concise question, the evidence and the affected task; continue independent work and block only the dependent action; if messaging fails, record the blocker in the worker result."
+        check: "the question names the affected task and evidence, or the worker result holds the blocker"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Worker coordination}
+  - id: finalize
+    type: FINALIZE
+    goal: "Save the plan and close it with its coverage."
+    entry_conditions: ["the plan is reviewed"]
+    exit_conditions: ["the plan file exists with coverage, dependencies, open decisions and completion criteria"]
+    steps:
+      - id: save-plan
+        when: "the plan is reviewed"
+        do: "Save the plan to the assigned path or ai_docs/plans/YYYY-MM-DD-topic-plan.md and end it with verification coverage, dependencies, open decisions and explicit completion criteria."
+        check: "the plan file exists at the path and holds the 4 closing sections"
+        needs: [review-against-source]
+        source: {file: SKILL.md, section: Create Plan}
+      - id: continue-execution
+        when: "the work is already authorized"
+        do: "Continue into execution without a new human approval checkpoint; escalate only consequential unresolved scope or contract decisions."
+        check: "the worker result names any escalated decision, or states that none was needed"
+        needs: [save-plan]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Create Plan}
+findings:
+  - code: missing_verify
+    severity: low
+    detail: "The body says to review the plan against the source but gives no check or command for that review."
+    target: review-against-source
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the worker-coordination branch (horch tell orchestrator for blockers) or the service-plan branch."
+    target: escalate-blocker
+  - code: other
+    severity: low
+    detail: "Step 7 gives 2 save paths ('the assigned path' or ai_docs/plans/YYYY-MM-DD-topic-plan.md) with no rule for which one wins when both apply."
+    target: save-plan
