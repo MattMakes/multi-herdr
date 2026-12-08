@@ -1,0 +1,338 @@
+schema_version: 1
+skill: godot-cutscenes
+source_digest: "sha256:1a25252fd0692d39c60b0c8f158c856a4831545757aa40d801c1eda4aaf16650"
+kind: workflow
+intent: >-
+  Workflow for building or fixing a Godot 4 cutscene (target engine 4.7):
+  pick the cheapest kind, then keep one clock, an end state written in code,
+  skip as a seek, a gameplay lock, a borrowed camera and accessible
+  subtitles. Deep branches in the references cover the Cutscene base script,
+  hold-to-skip and play-once saves (sequencer.md), shot grammar and letterbox
+  (staging-and-camera.md), easing and choreography (timing-and-feel.md),
+  audio-master sync, beat markers and voice (audio-and-subtitles.md),
+  parallax, boil and scrubbing particles (stylized-techniques.md),
+  VideoStreamPlayer and Movie Maker capture (prerendered-and-capture.md) and
+  headless state tests plus frame review (verification.md).
+triggers:
+  - phrase: "build or fix a Godot cutscene, intro or story beat"
+    when: "the task adds or repairs a cutscene, boss entrance, level-end sequence or logo sting"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "skip a cutscene and keep the game state"
+    when: "skip leaves a flag, actor or camera in a different state than a full play"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "play a pre-rendered clip in the game"
+    when: "a VideoStreamPlayer clip or Ogg Theora file is to be played"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose between sequence, tween, dialogue, motion comic and clip"
+    when: "the kind of cutscene is not decided"
+    depth: 1
+    source: {file: SKILL.md, section: Pick the kind first}
+  - phrase: "cutscene length or shot list"
+    when: "the task must set the length or the shot table of a scene"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "camera or easing for a cutscene move"
+    when: "a pan, push, shake or UI move needs a duration and a TRANS and EASE choice"
+    depth: 1
+    source: {file: SKILL.md, section: Timing at a glance}
+  - phrase: "cutscene hitches on first frame or first shader use"
+    when: "a cutscene stutters at the trigger or on a new material"
+    depth: 1
+    source: {file: SKILL.md, section: Budget}
+  - phrase: "cutscene bug such as a flag set on a method track or timer chains"
+    when: "an existing cutscene uses create_timer awaits, a paused tree or random particle seeds"
+    depth: 1
+    source: {file: SKILL.md, section: Common mistakes}
+  - phrase: "hold to skip with a progress ring"
+    when: "a skip input needs a hold time and a visible ring"
+    depth: 2
+    source: {file: references/sequencer.md, section: Hold to skip}
+  - phrase: "play a cutscene once and survive a save"
+    when: "a trigger must not replay the scene after a load"
+    depth: 2
+    source: {file: references/sequencer.md, section: "Play once, survive a save"}
+  - phrase: "group lock versus tree pause during a cutscene"
+    when: "gameplay must freeze while actors still move or an overlay plays"
+    depth: 2
+    source: {file: references/sequencer.md, section: Two ways to lock gameplay}
+  - phrase: "scripted beat with one Tween"
+    when: "the beat is 1 to 5 s with no camera cut"
+    depth: 2
+    source: {file: references/sequencer.md, section: A scripted beat with one Tween}
+  - phrase: "Phantom Camera shots with priority"
+    when: "the project has the Phantom Camera addon in addons/"
+    depth: 2
+    source: {file: references/staging-and-camera.md, section: Borrow and return the camera}
+  - phrase: "letterbox bars and aspect ratio tests"
+    when: "bars, subtitle band or framing must hold at 16:9, 16:10, 21:9 and handheld"
+    depth: 2
+    source: {file: references/staging-and-camera.md, section: Letterbox and framing}
+  - phrase: "picture drifts off the music beat"
+    when: "a cutscene longer than about 20 s misses beats"
+    depth: 2
+    source: {file: references/audio-and-subtitles.md, section: Audio-master sync}
+  - phrase: "beat markers from audio/beats.json"
+    when: "cuts must snap to a beat grid from the film pipeline"
+    depth: 2
+    source: {file: references/audio-and-subtitles.md, section: Beats as markers}
+  - phrase: "subtitle cue list with translation keys"
+    when: "a cutscene needs localized captions or typewriter text"
+    depth: 2
+    source: {file: references/audio-and-subtitles.md, section: Subtitles as a cue list}
+  - phrase: "voice lines keep talking after skip"
+    when: "voice players must stop on skip or lip flaps are needed"
+    depth: 2
+    source: {file: references/audio-and-subtitles.md, section: Voice}
+  - phrase: "painterly parallax, line boil or stroke draw-on"
+    when: "a stylized 2D look must scrub with the clock"
+    depth: 2
+    source: {file: references/stylized-techniques.md, section: Painterly parallax}
+  - phrase: "particles that scrub with request_particles_process"
+    when: "particles must follow a seek or a held frame"
+    depth: 2
+    source: {file: references/stylized-techniques.md, section: Particles that scrub}
+  - phrase: "motion comic panels"
+    when: "the scene is 2D panels, pans and type with no rigs"
+    depth: 2
+    source: {file: references/stylized-techniques.md, section: Motion comic}
+  - phrase: "tune cutscene values with live sliders"
+    when: "durations, offsets or grades need tuning in the Inspector"
+    depth: 2
+    source: {file: references/stylized-techniques.md, section: Tuning with live sliders}
+  - phrase: "record a cutscene with Movie Maker"
+    when: "a plate, a review clip or a repeatable capture is needed"
+    depth: 2
+    source: {file: references/prerendered-and-capture.md, section: Record the game with Movie Maker}
+  - phrase: "hand a plate to the video team"
+    when: "a game capture goes to the video-* film pipeline"
+    depth: 2
+    source: {file: references/prerendered-and-capture.md, section: Hand a plate to the film team}
+  - phrase: "headless test that skip equals full play"
+    when: "a cutscene needs tests for skip, lock release, method keys, subtitles or play-once"
+    depth: 2
+    source: {file: references/verification.md, section: Headless tests for state}
+skill_links:
+  - type: composes_with
+    target: godot-animation-system
+    reason: "godot-animation-system owns tracks and libraries for the AnimationPlayer that is the cutscene clock."
+  - type: composes_with
+    target: godot-tween-animation
+    reason: "godot-tween-animation owns the Tween API used by scripted beats and easing choices."
+  - type: composes_with
+    target: godot-camera-system
+    reason: "godot-camera-system owns camera rigs and blends that the cutscene borrows."
+  - type: composes_with
+    target: godot-phantom-camera
+    when: ["the project has the Phantom Camera addon"]
+    reason: "references/staging-and-camera.md defers shot priority and blends to godot-phantom-camera."
+  - type: composes_with
+    target: godot-dialogue-system
+    when: ["the scene is a dialogue scene with lines and choices"]
+    reason: "godot-dialogue-system owns lines and choices that the dialogue kind in the kind table uses."
+  - type: composes_with
+    target: godot-particles-vfx
+    reason: "godot-particles-vfx owns particle setup that must scrub with the cutscene clock."
+  - type: composes_with
+    target: godot-shader-basics
+    reason: "godot-shader-basics owns the shaders behind masks, boil and post effects."
+  - type: composes_with
+    target: godot-audio-system
+    reason: "godot-audio-system owns buses and ducking used in music and voice sync."
+  - type: composes_with
+    target: godot-localization
+    reason: "godot-localization owns translation files that every subtitle key is checked against."
+  - type: composes_with
+    target: godot-save-load
+    reason: "godot-save-load owns the save rules that the played-scene list must follow."
+  - type: composes_with
+    target: godot-visual-verification
+    reason: "godot-visual-verification captures real frames that headless Godot cannot draw."
+  - type: composes_with
+    target: godot-perf-measure
+    reason: "godot-perf-measure measures frame time and first-use hitches on the lowest target device."
+  - type: composes_with
+    target: godot-build-verify
+    reason: "prerendered-and-capture.md runs every Godot command through the wrapper of godot-build-verify."
+  - type: composes_with
+    target: godot-testing
+    reason: "verification.md wraps its assertions in the project's test framework from godot-testing."
+  - type: composes_with
+    target: godot-library
+    reason: "SKILL.md points to godot-library shelves animation-advanced, particles-and-vfx and design-iteration-toolkit."
+  - type: composes_with
+    target: video-audio
+    when: ["cuts must snap to a beat grid from audio/beats.json"]
+    reason: "the video-audio skill produces the beat grid that audio-and-subtitles.md turns into markers."
+  - type: similar_to
+    target: godot-dialogue-manager
+    when: ["the project uses a dialogue addon for its lines"]
+    reason: "godot-dialogue-manager is the addon route for the dialogue scene kind."
+scenes:
+  - id: brief
+    type: PREPARE
+    goal: "Name the beat, the length and the kind of cutscene."
+    entry_conditions: ["a brief for a cutscene exists"]
+    exit_conditions: ["the beat, shot list, length and kind are written down"]
+    steps:
+      - id: name-beat-and-shots
+        when: "a cutscene brief is read"
+        do: "Name the beat in 1 sentence (who wants what, what changes) and write the shot list as a table of shot, seconds, camera, action, line and sound; split a cutscene that changes more than 1 fact."
+        check: "1 beat sentence and 1 shot table exist, and the scene changes 1 fact"
+        source: {file: SKILL.md, section: Workflow}
+      - id: set-length
+        when: "the beat is named"
+        do: "Set the length: 3 to 8 s for a gameplay interruption, 15 to 45 s for a story scene; past 60 s add a choice or cut; an intro before first input stays under 20 s or is skippable from frame 1."
+        check: "the planned length sits in the range for its kind"
+        needs: [name-beat-and-shots]
+        source: {file: SKILL.md, section: Workflow}
+      - id: pick-kind
+        when: "the length is set"
+        do: "Pick the cheapest kind from the table (in-engine sequence, scripted beat, dialogue scene, motion comic, pre-rendered clip) and make 1 scene file cutscenes/<name>.tscn with a script that extends the Cutscene base."
+        check: "1 kind is chosen and cutscenes/<name>.tscn exists"
+        needs: [set-length]
+        source: {file: SKILL.md, section: Pick the kind first}
+  - id: stage
+    type: ACT
+    goal: "Block the shots and fix staging before polish."
+    entry_conditions: ["the kind and the scene file exist"]
+    exit_conditions: ["the blocked scene plays with stepped keys and the staging reads"]
+    steps:
+      - id: block-shots
+        when: "the scene file exists"
+        do: "Place cameras and actors at key poses with stepped keys and no easing, play it, and fix staging before polish using references/staging-and-camera.md."
+        check: "the blocked scene plays and each shot shows its subject"
+        needs: [pick-kind]
+        source: {file: SKILL.md, section: Workflow}
+  - id: time-and-sync
+    type: ACT
+    goal: "Set easing and holds and lock picture times to sound."
+    entry_conditions: ["the blocking is accepted"]
+    exit_conditions: ["easing, holds and sound times are set"]
+    steps:
+      - id: set-timing
+        when: "the staging is fixed"
+        do: "Set easing, holds, overlap and anticipation from references/timing-and-feel.md; use TRANS_SINE or TRANS_CUBIC in-out on cameras and never overshoot a camera."
+        check: "no camera move uses TRANS_BACK or TRANS_ELASTIC and each reveal has a 0.6 to 1.2 s hold"
+        needs: [block-shots]
+        source: {file: SKILL.md, section: Timing at a glance}
+      - id: sync-sound
+        when: "the cutscene has music or voice"
+        do: "Lock picture times to music markers and voice lines; use audio-master sync when the scene is music-led or longer than about 20 s."
+        check: "cuts and hits land on beat markers or voice line ends"
+        needs: [set-timing]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/audio-and-subtitles.md, section: Audio-master sync}
+      - id: add-subtitles
+        when: "the cutscene shows spoken or story-carrying sound"
+        do: "Add a cue list of translation keys, on by default, each cue at least 1 s plus 0.3 s per word, with reduced-motion and a limit of 3 flashes per second."
+        check: "every cue has a key, cues are in time order and no flash exceeds 3 per second"
+        needs: [set-timing]
+        source: {file: SKILL.md, section: The 6 rules of a game cutscene}
+      - id: add-effects
+        when: "the shot uses particles, post effects, parallax, boil or type"
+        do: "Add effects that read the clock using references/stylized-techniques.md; use a fixed particle seed and request_particles_process for scrubbing."
+        check: "scrubbing the clock moves each effect and particles use use_fixed_seed"
+        needs: [set-timing]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/stylized-techniques.md, section: Particles that scrub}
+  - id: finish-path
+    type: ACT
+    goal: "Write the end state, the lock, the skip and the budget measures."
+    entry_conditions: ["timing is set"]
+    exit_conditions: ["one finish path serves normal end, skip and load"]
+    steps:
+      - id: write-end-state-and-lock
+        when: "the shots are timed"
+        do: "Write _apply_end_state() for every kept fact, the gameplay lock and the camera handoff, and make skip seek to the end and call the same finish path."
+        check: "quest flags, actor positions, camera and music state are set only in _apply_end_state() and skip calls the normal finish"
+        needs: [set-timing]
+        source: {file: SKILL.md, section: The 6 rules of a game cutscene}
+      - id: apply-budget
+        when: "the cutscene adds lights, particles, a second viewport or new materials"
+        do: "Preload the scene with ResourceLoader.load_threaded_request, show each cutscene material once behind the loading screen, free the scene at the end, and measure with godot-perf-measure."
+        check: "the first frame after the trigger and the first use of each material show no hitch on the lowest target device"
+        needs: [write-end-state-and-lock]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Budget}
+  - id: verify-state
+    type: VERIFY
+    goal: "Prove skip, lock release, method keys, subtitles and play-once in headless tests."
+    entry_conditions: ["the finish path is written"]
+    exit_conditions: ["the 5 state tests pass or each gap is reported"]
+    steps:
+      - id: run-state-tests
+        when: "the finish path is written"
+        do: "Write and run the 5 headless tests of references/verification.md: skip at 5 times equals a full play, the lock is released, every method key has a target, subtitles hold and play-once holds."
+        check: "all 5 tests pass, or each test that could not run is listed with its reason"
+        needs: [write-end-state-and-lock, add-subtitles]
+        report_skip_reason: true
+        source: {file: references/verification.md, section: Headless tests for state}
+  - id: verify-look
+    type: VERIFY
+    goal: "Judge real frames, motion and frame time."
+    entry_conditions: ["the state tests pass"]
+    exit_conditions: ["the first frame, each cut and the last frame are judged"]
+    steps:
+      - id: capture-frames
+        when: "the state tests pass and a display is available"
+        do: "Capture real frames in a window with godot-visual-verification or a Movie Maker recording; judge the first frame, 2 frames around each cut, each shot middle, text frames, the last frame and a frame after a skip at 3 times."
+        check: "a contact sheet exists with 1 frame per shot plus frames around each cut"
+        needs: [run-state-tests]
+        report_skip_reason: true
+        source: {file: references/verification.md, section: Real frames for the look}
+      - id: review-motion
+        when: "the contact sheet exists"
+        do: "Play at half speed (Engine.time_scale 0.5) and with no sound, and check blocks, linear moves, competing motion and hit feel against references/timing-and-feel.md."
+        check: "the 5 motion-review questions are answered and the story reads with no sound"
+        needs: [capture-frames]
+        report_skip_reason: true
+        source: {file: references/verification.md, section: Motion review}
+  - id: no-display
+    type: RECOVER
+    goal: "Report a blocked capture instead of guessing."
+    entry_conditions: ["no window or renderer is available"]
+    exit_conditions: ["the missing look checks are reported as BLOCKED"]
+    steps:
+      - id: report-blocked-capture
+        when: "the machine has no display, so Movie Maker or windowed capture cannot run"
+        do: "Report BLOCKED for the look checks and list the capture steps that need a display."
+        check: "the report names each look check that did not run"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/prerendered-and-capture.md, section: Record the game with Movie Maker}
+  - id: report
+    type: FINALIZE
+    goal: "Report the cutscene, its checks and the assets a human must author."
+    entry_conditions: ["state and look checks ran or are reported"]
+    exit_conditions: ["the DONE list is complete"]
+    steps:
+      - id: write-done-list
+        when: "the checks are finished"
+        do: "Write a DONE: list naming the scene file, its length, the kind, the Godot version, the parse check, each test and its result, the capture files seen, each binary asset a human must author and each check not run with its reason."
+        check: "the DONE list holds all 8 items"
+        needs: [run-state-tests]
+        report_skip_reason: true
+        source: {file: references/verification.md, section: What to report}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits deep branches: hold-to-skip and play-once saves in sequencer.md, beat markers and voice in audio-and-subtitles.md, and the plate hand-off to the video team in prerendered-and-capture.md."
+    target: references/sequencer.md
+  - code: missing_verify
+    severity: low
+    detail: "SKILL.md rule 6 sets a limit of 3 flashes per second and a reduced-motion setting, but references/verification.md has no test or frame check for either."
+    target: references/verification.md
+  - code: other
+    severity: low
+    detail: "The Hand-offs section names the video-* team but no skill id; the catalog has video-capture, video-produce and video-audio as candidate neighbors."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "SKILL.md says every GDScript block is proof: not run until the gate parses it on 4.7.2, but the skill names no command or skill that performs that parse check; the nearest is godot-build-verify."
+    target: godot-build-verify
