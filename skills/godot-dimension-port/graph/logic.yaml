@@ -1,0 +1,277 @@
+schema_version: 1
+skill: godot-dimension-port
+source_digest: "sha256:cf8ea38f06b8eb5d19b1f5176bb6b2e8dda18b9da2c1422dbe58a1ae1a6c46cd"
+kind: procedure
+intent: >-
+  Port a Godot 4.7 project between 2D and 3D: choose the target (full 3D, 2.5D,
+  top-down with height, side view, isometric), fix the unit and axis mapping,
+  map nodes and shapes, then port in a fixed order. Deep branches in
+  references/2d-to-3d.md cover the platformer player, mouse picking, UI over
+  3D things, 8-direction sprites, TileMapLayer to GridMap, light and audio.
+  Deep branches in references/3d-to-2d.md cover side view, simulated height,
+  Y-sort, isometric tiles and sprite baking, which a headless worker cannot do.
+triggers:
+  - phrase: "port a Godot game between 2D and 3D"
+    when: "the task rebuilds a 2D game in 3D or 2.5D, or reduces a 3D game to 2D"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose the target dimension"
+    when: "the task does not say if the port is full 3D, 2.5D, top-down, side view or isometric"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 1: choose the target, then ask once"}
+  - phrase: "pixels to meters and +Y down to +Y up"
+    when: "positions, speeds, gravity or rotation must convert between 2D and 3D units"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 2: fix the mapping before you write code"}
+  - phrase: "2D node to 3D node and shape map"
+    when: "bodies, shapes, cameras, lights, particles or navigation nodes change dimension"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 3: map the nodes"}
+  - phrase: "CharacterBody2D platformer to CharacterBody3D"
+    when: "a 2D player controller needs a 3D movement and camera rig"
+    depth: 2
+    source: {file: references/2d-to-3d.md, section: "1. Player: CharacterBody2D platformer → CharacterBody3D"}
+  - phrase: "mouse click to a world point in 3D"
+    when: "point-and-click input must hit the 3D ground"
+    depth: 2
+    source: {file: references/2d-to-3d.md, section: "2. Mouse to world (point and click)"}
+  - phrase: "2D UI over 3D things"
+    when: "labels or health bars must follow 3D world positions"
+    depth: 2
+    source: {file: references/2d-to-3d.md, section: "3. 2D UI over 3D things"}
+  - phrase: "sprites in a 3D world with 8 directions"
+    when: "2D art stays and a 2.5D character shows one of 8 views by camera angle"
+    depth: 2
+    source: {file: references/2d-to-3d.md, section: "4. Sprites in a 3D world (2.5D)"}
+  - phrase: "TileMapLayer to GridMap"
+    when: "tile levels must become a GridMap with a MeshLibrary"
+    depth: 2
+    source: {file: references/2d-to-3d.md, section: "5. TileMapLayer → GridMap"}
+  - phrase: "2D light, audio and navigation to 3D"
+    when: "lights, audio players or navigation regions must change dimension"
+    depth: 2
+    source: {file: references/2d-to-3d.md, section: "6. Light and environment"}
+  - phrase: "decide what happens to the third axis"
+    when: "a 3D game becomes 2D and the depth or height axis must be dropped or simulated"
+    depth: 2
+    source: {file: references/3d-to-2d.md, section: "1. Pick what happens to the third axis"}
+  - phrase: "CharacterBody3D to a 2D side view"
+    when: "a 3D player becomes a side-view platformer body"
+    depth: 2
+    source: {file: references/3d-to-2d.md, section: "2. Side view: CharacterBody3D → CharacterBody2D"}
+  - phrase: "top-down with simulated height"
+    when: "a 2D game needs jumps, fliers or hit checks at different heights on the floor plane"
+    depth: 2
+    source: {file: references/3d-to-2d.md, section: "3. Top-down with height"}
+  - phrase: "Y-sort draw order"
+    when: "2D sprites must overlap in the right order"
+    depth: 2
+    source: {file: references/3d-to-2d.md, section: "4. Draw order (Y-sort)"}
+  - phrase: "isometric TileSet"
+    when: "a 3D look must be made from 2D tiles"
+    depth: 2
+    source: {file: references/3d-to-2d.md, section: "5. Isometric"}
+  - phrase: "bake 3D models into sprite sheets"
+    when: "3D art must become 2D sprites and the worker is headless"
+    depth: 2
+    source: {file: references/3d-to-2d.md, section: "7. Baking 3D models into sprites"}
+skill_links:
+  - type: composes_with
+    target: godot-scene-files
+    reason: "the port rewrites scene trees, and godot-scene-files gives the scene file rules."
+  - type: composes_with
+    target: godot-build-verify
+    reason: "step 8 of the port order runs the parse check and tests that godot-build-verify owns."
+  - type: composes_with
+    target: godot-3d-essentials
+    when: ["the target is full 3D or 2.5D"]
+    reason: "godot-3d-essentials covers the 3D side of the target."
+  - type: composes_with
+    target: godot-2d-essentials
+    when: ["the target is a 2D mode"]
+    reason: "godot-2d-essentials covers the 2D side of the target."
+  - type: composes_with
+    target: godot-physics-system
+    reason: "layers, masks and gravity change with the port."
+  - type: composes_with
+    target: godot-camera-system
+    reason: "the camera rig is rebuilt for the new dimension."
+  - type: composes_with
+    target: godot-player-controller
+    reason: "movement is ported with the player controller rules."
+  - type: composes_with
+    target: godot-ai-navigation
+    reason: "navigation is baked again for the new geometry."
+  - type: composes_with
+    target: godot-audio-system
+    reason: "audio players change distance unit."
+  - type: composes_with
+    target: godot-math-essentials
+    reason: "the axis and rotation mapping uses vector and basis math."
+  - type: similar_to
+    target: godot-version-migration
+    reason: "both are named port work, but godot-version-migration moves between engine versions, not dimensions."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Choose the target and fix the unit mapping."
+    entry_conditions: ["a project must move between 2D and 3D"]
+    exit_conditions: ["the plan names the target and pixels_per_meter"]
+    steps:
+      - id: choose-target
+        when: "the task does not fix the target"
+        do: "Pick 1 target (full 3D, 2.5D, top-down with height, side view, isometric), write it in the plan and send 1 QUESTION: with a recommendation."
+        check: "the plan names 1 target"
+        source: {file: SKILL.md, section: "Step 1: choose the target, then ask once"}
+      - id: fix-mapping
+        when: "the target is chosen"
+        do: "Pick 1 pixels_per_meter and map units, up, forward, rotation, gravity and layer names."
+        check: "the plan holds pixels_per_meter and the axis map"
+        needs: [choose-target]
+        source: {file: SKILL.md, section: "Step 2: fix the mapping before you write code"}
+      - id: pick-third-axis
+        when: "the port goes from 3D to 2D"
+        do: "Decide what happens to the third axis: drop depth, drop height, simulate height or use isometric."
+        check: "the plan names the axis decision and a replacement for each lost mechanic"
+        needs: [choose-target]
+        optional: true
+        source: {file: references/3d-to-2d.md, section: "1. Pick what happens to the third axis"}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Read the scenes and the reference that fits the direction."
+    entry_conditions: ["the target is chosen"]
+    exit_conditions: ["the nodes to port are listed"]
+    steps:
+      - id: read-reference
+        when: "the target is chosen"
+        do: "Read references/2d-to-3d.md for 2D to 3D or 2.5D, or references/3d-to-2d.md for 3D to 2D."
+        check: "the notes name the reference file read"
+        needs: [choose-target]
+        source: {file: SKILL.md}
+      - id: map-nodes
+        when: "the reference is read"
+        do: "List each 2D or 3D node and shape and map it with the node table; make each shape again at the new scale."
+        check: "every node in the scenes has a mapped target node"
+        needs: [fix-mapping, read-reference]
+        source: {file: SKILL.md, section: "Step 3: map the nodes"}
+  - id: act
+    type: ACT
+    goal: "Port in the fixed order."
+    entry_conditions: ["the node map exists"]
+    exit_conditions: ["each ported scene runs"]
+    steps:
+      - id: set-project-settings
+        when: "the node map exists"
+        do: "Name the layers in the target table and set the gravity."
+        check: "project.godot holds the layer names and gravity of the target"
+        needs: [map-nodes]
+        source: {file: SKILL.md, section: "Step 4: port in this order"}
+      - id: build-test-level
+        when: "project settings are set"
+        do: "Make 1 test level with floor, player, camera and light, and make it run."
+        check: "the test level loads and runs"
+        needs: [set-project-settings]
+        source: {file: SKILL.md, section: "Step 4: port in this order"}
+      - id: port-movement-camera
+        when: "the test level runs"
+        do: "Port movement and the camera with the code in the reference."
+        check: "the player moves and the camera follows in the test level"
+        needs: [build-test-level]
+        source: {file: references/2d-to-3d.md, section: "1. Player: CharacterBody2D platformer → CharacterBody3D"}
+      - id: set-collision-layers
+        when: "bodies and areas exist in the new scene"
+        do: "Set layers and masks with set_collision_layer_value(n, true) after checking the names in both tables."
+        check: "no body copies a bit mask unchecked"
+        needs: [port-movement-camera]
+        source: {file: SKILL.md, section: "Step 4: port in this order"}
+      - id: port-level-geometry
+        when: "collision layers are set"
+        do: "Port level geometry (GridMap, meshes or tiles), then props and enemies."
+        check: "each level scene loads with its geometry"
+        needs: [set-collision-layers]
+        source: {file: references/2d-to-3d.md, section: "5. TileMapLayer → GridMap"}
+      - id: port-sprites
+        when: "2D art stays in a 3D world"
+        do: "Use Sprite3D with pixel_size and pick 1 of 8 views from the camera angle."
+        check: "the sprite faces the camera view that the angle table gives"
+        needs: [port-level-geometry]
+        optional: true
+        source: {file: references/2d-to-3d.md, section: "4. Sprites in a 3D world (2.5D)"}
+      - id: simulate-height
+        when: "the target is 2D top-down with height"
+        do: "Keep physics on the floor plane and use a height number for the visual, shadow and hit checks; sort draw order with Y-sort."
+        check: "a jump moves only the visual child and hits at another height are rejected"
+        needs: [port-movement-camera]
+        optional: true
+        source: {file: references/3d-to-2d.md, section: "3. Top-down with height"}
+      - id: port-isometric
+        when: "the target is isometric 2D"
+        do: "Build an isometric TileSet on a TileMapLayer and use Y-sort."
+        check: "tiles and sprites sort in the right order"
+        needs: [port-level-geometry]
+        optional: true
+        source: {file: references/3d-to-2d.md, section: "5. Isometric"}
+      - id: bake-navigation
+        when: "the geometry is ported"
+        do: "Bake navigation again for the new geometry."
+        check: "the new navigation region holds a baked mesh or polygon"
+        needs: [port-level-geometry]
+        source: {file: SKILL.md, section: "Step 4: port in this order"}
+      - id: port-audio-particles-ui
+        when: "navigation is baked"
+        do: "Port audio, particles and UI that points at world positions; give particle values again in the new unit."
+        check: "audio, particles and world-pointing UI work in the test level"
+        needs: [bake-navigation]
+        source: {file: references/2d-to-3d.md, section: "3. 2D UI over 3D things"}
+  - id: verify
+    type: VERIFY
+    goal: "Run the parse check and the tests after each step."
+    entry_conditions: ["a port step is done"]
+    exit_conditions: ["the parse check and tests pass"]
+    steps:
+      - id: run-parse-and-tests
+        when: "a port step is done"
+        do: "Run the parse check and the tests with godot-build-verify after each step."
+        check: "the parse check and the test command exit 0"
+        needs: [port-movement-camera]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 4: port in this order"}
+  - id: recover
+    type: RECOVER
+    goal: "Hand visual and art work to a human when the worker is headless."
+    entry_conditions: ["the step needs a renderer or new binary art"]
+    exit_conditions: ["the operator step is requested and listed"]
+    steps:
+      - id: escalate-visual-work
+        when: "the step is a sprite bake, a screenshot, a lighting check or new art"
+        do: "Send 1 QUESTION: for an operator run; for a bake write the plan (model list, views, frame size, pixels_per_meter, output folder) first."
+        check: "the QUESTION: names the scenes or the bake plan"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/3d-to-2d.md, section: "7. Baking 3D models into sprites"}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the port."
+    entry_conditions: ["the parse check and tests ran"]
+    exit_conditions: ["the DONE: report is written"]
+    steps:
+      - id: report-done
+        when: "the port is complete"
+        do: "Write DONE: with the target, pixels_per_meter, the scenes ported, the parse and test results, and the open human work."
+        check: "the DONE: report holds all 5 items"
+        needs: [run-parse-and-tests]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: DONE}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits deep branches: mouse-to-world picking, UI over 3D things, 8-direction sprite views and the HeightBody2D hit check."
+    target: references/2d-to-3d.md
+  - code: other
+    severity: low
+    detail: "SKILL.md reads with godot-scene-files and godot-build-verify, but the Related skills line omits both."
+    target: godot-build-verify
+  - code: other
+    severity: low
+    detail: "The headless limits promise a QUESTION: for sprite bakes, but SKILL.md step 4 has no step that names the escalation; it appears only in the headless section and in 3d-to-2d.md section 7."
+    target: escalate-visual-work
