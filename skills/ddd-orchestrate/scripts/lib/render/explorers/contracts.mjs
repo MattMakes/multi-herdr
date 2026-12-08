@@ -125,55 +125,84 @@ export function section_(workspace, gates, opts = {}) {
 }
 export { section_ as section };
 
-function entryNode(e, rec, resp, workspace, claim) {
-  const { index } = workspace;
-  const chips = [chip(e.kind), chip(e.delivery), e.via ? chip(`via ${e.via}`) : "", chip(e.pattern), e.version ? chip(`v${e.version}`, "mono") : "", chip(e.entityStatus),
-    e.inherited ? chip("someone else owns this format", "hot") : "", e.direction ? chip(e.direction) : ""].filter(Boolean).join("");
-  const parts = [];
-  if (e.description) parts.push(`<p class="x-purpose">${esc(e.description)}</p>`);
-  parts.push(`<p class="x-chips">${chips}</p>`);
-  parts.push(dl([
-    ["From", e.domain ? idLink(index, String(e.domain), "contracts") : e.client ? esc(e.client) : ""],
-    ["To", asList(e.consumers).map((c) => idLink(index, String(c), "contracts")).join(", ")],
+const plural = (n) => (n === 1 ? "" : "s");
+const chipIf = (cond, text, kind) => (cond ? chip(text, kind) : "");
+
+function entryChips(e) {
+  return [
+    chip(e.kind), chip(e.delivery), chipIf(e.via, `via ${e.via}`), chip(e.pattern), chipIf(e.version, `v${e.version}`, "mono"), chip(e.entityStatus),
+    chipIf(e.inherited, "someone else owns this format", "hot"), chipIf(e.direction, e.direction),
+  ].filter(Boolean).join("");
+}
+
+const linkIn = (index, step) => (id) => idLink(index, String(id), step);
+const clientCell = (e) => (e.client ? esc(e.client) : "");
+const fromCell = (e, index) => (e.domain ? idLink(index, String(e.domain), "contracts") : clientCell(e));
+
+const descriptionPart = ({ e }) => (e.description ? [`<p class="x-purpose">${esc(e.description)}</p>`] : []);
+const entryChipsPart = ({ e }) => [`<p class="x-chips">${entryChips(e)}</p>`];
+
+function partiesPart({ e, index }) {
+  return [dl([
+    ["From", fromCell(e, index)],
+    ["To", asList(e.consumers).map(linkIn(index, "contracts")).join(", ")],
     ["Owner", asList(e.owners).map(esc).join(", ")],
     ["Reviewers", asList(e.reviewers).map(esc).join(", ")],
-  ], "x-dl-inline"));
+  ], "x-dl-inline")];
+}
 
-  const halves = [];
-  if (rec || resp) {
-    halves.push(half(resp ? "request" : "payload", rec, e, workspace));
-    if (resp) halves.push(half("response", resp, e, workspace));
-  } else {
-    halves.push(`<p class="x-empty">No schema file readable for this message${e.schema ? ` (expected ${esc(e.schema)})` : ""}.</p>`);
-  }
-  parts.push(`<div class="x-halves${resp ? " x-halves-2" : ""}">${halves.join("")}</div>`);
+const noSchemaNote = (e) => `<p class="x-empty">No schema file readable for this message${e.schema ? ` (expected ${esc(e.schema)})` : ""}.</p>`;
+const responseHalf = ({ e, resp, workspace }) => (resp ? [half("response", resp, e, workspace)] : []);
+const halfPair = (n) => [half(n.resp ? "request" : "payload", n.rec, n.e, n.workspace), ...responseHalf(n)];
+const halvesOf = (n) => (n.rec || n.resp ? halfPair(n) : [noSchemaNote(n.e)]);
+const halvesPart = (n) => [`<div class="x-halves${n.resp ? " x-halves-2" : ""}">${halvesOf(n).join("")}</div>`];
 
-  if (asList(e.semantics).length) parts.push(h("Rules you can rely on") + ul(asList(e.semantics).map(esc)));
-  if (e.termsOfUse) parts.push(h("Terms of use") + `<p>${esc(e.termsOfUse)}</p>`);
+const semanticsPart = ({ e }) => (asList(e.semantics).length ? [h("Rules you can rely on") + ul(asList(e.semantics).map(esc))] : []);
+const termsPart = ({ e }) => (e.termsOfUse ? [h("Terms of use") + `<p>${esc(e.termsOfUse)}</p>`] : []);
+const yesNo = (sync) => (sync ? "yes" : "no");
+const syncText = (sync) => (sync === undefined ? "" : yesNo(sync));
+const channelRow = (c) => [esc(c.via), syncText(c.sync), esc(c.delivery || ""), esc(c.note || "")];
+
+function channelsPart({ e }) {
   const ch = asList(e.channels).filter(isDict);
-  if (ch.length) parts.push(h("Also travels by") + table(["Via", "Sync", "Delivery", "Note"], ch.map((c) => [esc(c.via), c.sync === undefined ? "" : c.sync ? "yes" : "no", esc(c.delivery || ""), esc(c.note || "")])));
+  return ch.length ? [h("Also travels by") + table(["Via", "Sync", "Delivery", "Note"], ch.map(channelRow))] : [];
+}
 
-  const prov = isDict(e.provenance) ? e.provenance : null;
-  const provBits = [];
-  if (prov) {
-    if (prov.connect) provBits.push(`connect message ${idLink(index, String(prov.connect), "connect")}`);
-    if (prov.relationship) provBits.push(`relationship ${idLink(index, String(prov.relationship), "decompose")}`);
-    if (asList(prov.flows).length) provBits.push(`flow${prov.flows.length === 1 ? "" : "s"} ${asList(prov.flows).map((f) => idLink(index, String(f), "connect")).join(", ")}`);
-  }
-  const files = [
-    rec && e.schema ? `<a class="x-file" href="${esc(relHref(e.schema, workspace))}">schema</a>` : "",
-    rec && e.example ? `<a class="x-file" href="${esc(relHref(e.example, workspace))}">example</a>` : "",
-    e.glossary ? `<a class="x-file" href="${esc(relHref(e.glossary, workspace))}">glossary</a>` : "",
-  ].filter(Boolean).join(" ");
-  parts.push(`<p class="x-foot">${provBits.length ? `<span class="x-prov">from ${provBits.join(" · ")}</span> ` : ""}${files}${usedIn(index, String(e.id))}</p>`);
+const PROV_LINKS = [["connect", "connect message", "connect"], ["relationship", "relationship", "decompose"]];
+const provLink = (prov, index) => ([key, label, step]) => (prov[key] ? [`${label} ${idLink(index, String(prov[key]), step)}`] : []);
+const flowBits = (flows, index) => (flows.length ? [`flow${plural(flows.length)} ${flows.map(linkIn(index, "connect")).join(", ")}`] : []);
+const provenanceBits = (prov, index) => [...PROV_LINKS.flatMap(provLink(prov, index)), ...flowBits(asList(prov.flows), index)];
+const provSpan = (bits) => (bits.length ? `<span class="x-prov">from ${bits.join(" · ")}</span> ` : "");
 
-  const nFields = (rec && rec.schema ? fieldRows(rec.schema, rec.example).length : 0) + (resp && resp.schema ? fieldRows(resp.schema, resp.example).length : 0);
+const fileIf = (cond, p, workspace, text) => (cond ? `<a class="x-file" href="${esc(relHref(p, workspace))}">${text}</a>` : "");
+
+function entryFiles({ e, rec, workspace }) {
+  return [fileIf(rec && e.schema, e.schema, workspace, "schema"), fileIf(rec && e.example, e.example, workspace, "example"), fileIf(e.glossary, e.glossary, workspace, "glossary")].filter(Boolean).join(" ");
+}
+
+function footPart(n) {
+  const prov = isDict(n.e.provenance) ? provenanceBits(n.e.provenance, n.index) : [];
+  return [`<p class="x-foot">${provSpan(prov)}${entryFiles(n)}${usedIn(n.index, String(n.e.id))}</p>`];
+}
+
+const ENTRY_PARTS = [descriptionPart, entryChipsPart, partiesPart, halvesPart, semanticsPart, termsPart, channelsPart, footPart];
+const partOf = (n) => (part) => part(n);
+const fieldCount = (r) => (r && r.schema ? fieldRows(r.schema, r.example).length : 0);
+
+function entrySub(e, nFields, resp) {
+  const fields = nFields ? `${nFields} field${plural(nFields)}` : "";
+  return [e.kind ? esc(e.kind) : "", fields, resp ? "request + response" : ""].filter(Boolean).join(" · ");
+}
+
+const entryTitle = (e) => `<b>${esc(e.name || e.id)}</b> <code class="x-id">${esc(e.id)}</code>`;
+const entrySearch = (e) => `${e.id} ${e.name || ""} ${e.kind || ""} ${e.domain || ""}`;
+
+function entryNode(e, rec, resp, workspace, claim) {
+  const body = ENTRY_PARTS.flatMap(partOf({ e, rec, resp, workspace, index: workspace.index })).join("");
+  const nFields = fieldCount(rec) + fieldCount(resp);
   return fold({
     id: claim(home.message(e.id)), kind: "message", dataId: e.id, open: true, cls: "x-msg-node",
-    title: `<b>${esc(e.name || e.id)}</b> <code class="x-id">${esc(e.id)}</code>`,
-    sub: [e.kind ? esc(e.kind) : "", nFields ? `${nFields} field${nFields === 1 ? "" : "s"}` : "", resp ? "request + response" : ""].filter(Boolean).join(" · "),
-    search: `${e.id} ${e.name || ""} ${e.kind || ""} ${e.domain || ""}`,
-    body: parts.join(""),
+    title: entryTitle(e), sub: entrySub(e, nFields, resp), search: entrySearch(e), body,
   });
 }
 
