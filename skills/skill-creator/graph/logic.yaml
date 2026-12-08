@@ -1,0 +1,294 @@
+schema_version: 1
+skill: skill-creator
+source_digest: "sha256:00ea35fb9b36c1cb6aa54d139f9acdf034755b0893d61c3c0438b0704d28dc65"
+kind: workflow
+intent: >-
+  Create a new skill or improve an existing one through a loop: capture intent,
+  write SKILL.md, run test prompts with and without the skill, grade and
+  aggregate the results, show them in the eval viewer, read the user feedback
+  and rewrite. It also covers a blind A/B comparison of 2 skill versions with
+  the comparator and analyzer agents, optimization of the description with the
+  run_loop script, packaging a .skill file, and the changes for Claude.ai
+  (no subagents) and Cowork (no browser).
+triggers:
+  - phrase: "create a skill from scratch, or edit or optimize an existing skill"
+    when: "the user wants a new skill or a better version of an existing skill"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "run evals to test a skill, benchmark with variance analysis"
+    when: "the user wants measured skill performance, not only a draft"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "optimize the description for better triggering"
+    when: "the skill exists and the user wants it to trigger more accurately"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "turn this conversation into a skill"
+    when: "the conversation already holds a workflow to capture"
+    depth: 1
+    source: {file: SKILL.md, section: Capture Intent}
+  - phrase: "is the new version actually better"
+    when: "the user wants a rigorous comparison of 2 skill versions"
+    depth: 1
+    source: {file: SKILL.md, section: "Advanced: Blind comparison"}
+  - phrase: "grade assertions against a transcript and outputs"
+    when: "a run is finished and each assertion needs a pass or fail with evidence"
+    depth: 2
+    source: {file: agents/grader.md, section: Process}
+  - phrase: "analyze why one skill version beat the other"
+    when: "a blind comparison result exists and the reason for the win is needed"
+    depth: 2
+    source: {file: agents/analyzer.md, section: Process}
+  - phrase: "find non-discriminating or flaky assertions in a benchmark"
+    when: "benchmark.json exists and the aggregate numbers may hide patterns"
+    depth: 2
+    source: {file: agents/analyzer.md, section: Analyzing Benchmark Results}
+  - phrase: "benchmark.json, grading.json or history.json field names"
+    when: "a result file is written by hand and the viewer needs exact fields"
+    depth: 2
+    source: {file: references/schemas.md}
+  - phrase: "run_loop train and test split for description tuning"
+    when: "the description optimization loop runs or its report is needed"
+    depth: 3
+    source: {file: scripts/run_loop.py}
+  - phrase: "package a skill as a .skill file"
+    when: "the skill is done and the present_files tool exists"
+    depth: 1
+    source: {file: SKILL.md, section: Package and Present}
+  - phrase: "skill creator in Claude.ai or Cowork"
+    when: "the environment has no subagents or no browser"
+    depth: 1
+    source: {file: SKILL.md, section: Claude.ai-specific instructions}
+skill_links:
+  - type: similar_to
+    target: skill-intake
+    reason: "both produce an installable skill; skill-intake imports a third-party skill, skill-creator writes and tunes 1 from the user's intent."
+  - type: similar_to
+    target: test-oracle-audit
+    reason: "both judge whether a check really detects the behavior; test-oracle-audit audits tests, skill-creator audits eval assertions."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know what the skill must do and write a first draft."
+    entry_conditions: ["the user asks for a new skill or a change to a skill"]
+    exit_conditions: ["a draft SKILL.md exists and the user confirmed the intent"]
+    steps:
+      - id: capture-intent
+        when: "the user asks for a new skill"
+        do: "Extract answers from the conversation first, then ask what the skill enables, when it triggers, the output format and whether test cases fit."
+        check: "the 4 intent questions have answers that the user confirmed"
+        source: {file: SKILL.md, section: Capture Intent}
+      - id: interview-research
+        when: "edge cases, formats or dependencies are unclear"
+        do: "Ask about edge cases, formats, example files and success criteria, and check the available MCPs for research."
+        check: "the open questions are answered before any test prompt is written"
+        needs: [capture-intent]
+        optional: true
+        source: {file: SKILL.md, section: Interview and Research}
+      - id: write-skill-md
+        when: "the intent is confirmed"
+        do: "Write SKILL.md with a pushy description and a lean body that follows progressive disclosure and keeps under 500 lines."
+        check: "SKILL.md has name and description frontmatter and the body is under 500 lines"
+        needs: [capture-intent]
+        source: {file: SKILL.md, section: Write the SKILL.md}
+      - id: write-test-prompts
+        when: "the draft exists and the output can be verified"
+        do: "Write 2-3 realistic test prompts, share them with the user and save them to evals/evals.json."
+        check: "evals/evals.json holds the prompts and the user approved them"
+        needs: [write-skill-md]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Test Cases}
+  - id: run
+    type: ACT
+    goal: "Run every test case with the skill and with a baseline."
+    entry_conditions: ["test prompts exist"]
+    exit_conditions: ["every run has outputs and timing.json in its directory"]
+    steps:
+      - id: spawn-runs
+        when: "test prompts exist"
+        do: "Spawn the with-skill run and the baseline run for every test case in the same turn, and write eval_metadata.json for each."
+        check: "each eval directory under <skill-name>-workspace/iteration-N has with_skill and baseline outputs"
+        needs: [write-test-prompts]
+        source: {file: SKILL.md, section: "Step 1: Spawn all runs (with-skill AND baseline) in the same turn"}
+      - id: draft-assertions
+        when: "runs are in progress"
+        do: "Draft objective, descriptively named assertions and update eval_metadata.json and evals/evals.json."
+        check: "each objective test case has assertions in eval_metadata.json"
+        needs: [spawn-runs]
+        optional: true
+        source: {file: SKILL.md, section: "Step 2: While runs are in progress, draft assertions"}
+      - id: capture-timing
+        when: "a run completes"
+        do: "Save total_tokens and duration_ms from the task notification to timing.json at once."
+        check: "timing.json exists in the run directory"
+        needs: [spawn-runs]
+        source: {file: SKILL.md, section: "Step 3: As runs complete, capture timing data"}
+  - id: reason
+    type: REASON
+    goal: "Turn run outputs into grades and a benchmark."
+    entry_conditions: ["all runs are done"]
+    exit_conditions: ["grading.json and benchmark.json exist and the analyst notes are written"]
+    steps:
+      - id: grade-runs
+        when: "all runs are done"
+        do: "Grade each run with agents/grader.md and write grading.json with the fields text, passed and evidence; use scripts for checks that code can verify."
+        check: "grading.json in each run directory uses exactly text, passed and evidence"
+        needs: [capture-timing]
+        source: {file: SKILL.md, section: "Step 4: Grade, aggregate, and launch the viewer"}
+      - id: aggregate-benchmark
+        when: "grading.json exists for every run"
+        do: "Run python -m scripts.aggregate_benchmark <workspace>/iteration-N --skill-name <name> from the skill-creator directory."
+        check: "benchmark.json and benchmark.md exist and list with_skill before the baseline"
+        needs: [grade-runs]
+        source: {file: scripts/aggregate_benchmark.py}
+      - id: analyst-pass
+        when: "benchmark.json exists"
+        do: "Read the benchmark with agents/analyzer.md for non-discriminating assertions, high variance and time or token tradeoffs."
+        check: "the analyst notes name the patterns or state that none exist"
+        needs: [aggregate-benchmark]
+        source: {file: agents/analyzer.md, section: Analyzing Benchmark Results}
+  - id: review
+    type: ACT
+    goal: "Show the results to the user and collect feedback."
+    entry_conditions: ["benchmark.json exists"]
+    exit_conditions: ["feedback.json is read and the viewer process is stopped"]
+    steps:
+      - id: launch-viewer
+        when: "benchmark.json exists"
+        do: "Run eval-viewer/generate_review.py with --benchmark, add --previous-workspace for iteration 2 and later, and add --static <path> when no browser exists."
+        check: "the viewer opens or the static HTML file exists, before the skill is revised"
+        needs: [aggregate-benchmark]
+        source: {file: eval-viewer/generate_review.py}
+      - id: read-feedback
+        when: "the user says the review is done"
+        do: "Read feedback.json, treat empty feedback as approval and kill the viewer process."
+        check: "feedback.json was read and the viewer PID is stopped"
+        needs: [launch-viewer]
+        source: {file: SKILL.md, section: "Step 5: Read the feedback"}
+  - id: improve
+    type: ACT
+    goal: "Rewrite the skill from the feedback and repeat."
+    entry_conditions: ["feedback.json is read"]
+    exit_conditions: ["the user is satisfied, all feedback is empty or progress stops"]
+    steps:
+      - id: revise-skill
+        when: "feedback names problems"
+        do: "Generalize from the feedback, keep the prompt lean, explain the why, and bundle a script that all runs wrote on their own."
+        check: "SKILL.md changed for each non-empty feedback item"
+        needs: [read-feedback]
+        source: {file: SKILL.md, section: Improving the skill}
+      - id: rerun-iteration
+        when: "the skill was revised"
+        do: "Rerun all test cases into iteration-<N+1> with baseline runs and review them with --previous-workspace."
+        check: "iteration-<N+1> holds new outputs and its viewer shows the previous iteration"
+        needs: [revise-skill]
+        source: {file: SKILL.md, section: The iteration loop}
+      - id: blind-comparison
+        when: "the user asks whether the new version is better"
+        do: "Give the 2 outputs to agents/comparator.md without version labels, then run agents/analyzer.md on the result."
+        check: "comparison.json and analysis.json exist"
+        needs: [aggregate-benchmark]
+        optional: true
+        source: {file: SKILL.md, section: "Advanced: Blind comparison"}
+  - id: optimize-description
+    type: ACT
+    goal: "Raise the trigger accuracy of the description."
+    entry_conditions: ["the skill is in a state the user accepts"]
+    exit_conditions: ["the best description is applied to the frontmatter and the scores are reported"]
+    steps:
+      - id: write-trigger-evals
+        when: "the user accepts the skill and the claude CLI exists"
+        do: "Write 20 realistic should-trigger and should-not-trigger queries, review them through assets/eval_review.html and read the exported eval_set.json."
+        check: "the exported eval set has 8-10 queries of each kind and the user signed off"
+        needs: [revise-skill]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 1: Generate trigger eval queries"}
+      - id: run-optimization-loop
+        when: "the eval set is approved"
+        do: "Run python -m scripts.run_loop with --eval-set, --skill-path, --model and --max-iterations 5 in the background and report each iteration."
+        check: "the loop prints a JSON result with best_description"
+        needs: [write-trigger-evals]
+        optional: true
+        source: {file: scripts/run_loop.py}
+      - id: apply-description
+        when: "the loop returns best_description"
+        do: "Write best_description into the SKILL.md frontmatter and show the user the before and after text and the scores."
+        check: "the frontmatter description equals best_description"
+        needs: [run-optimization-loop]
+        optional: true
+        source: {file: SKILL.md, section: "Step 4: Apply the result"}
+  - id: verify
+    type: VERIFY
+    goal: "Check that the skill folder is valid."
+    entry_conditions: ["the skill is final"]
+    exit_conditions: ["quick_validate passes"]
+    steps:
+      - id: validate-skill
+        when: "the skill is final"
+        do: "Run scripts/quick_validate.py on the skill folder."
+        check: "quick_validate exits 0"
+        needs: [revise-skill]
+        optional: true
+        report_skip_reason: true
+        source: {file: scripts/quick_validate.py}
+  - id: finalize
+    type: FINALIZE
+    goal: "Hand the finished skill to the user."
+    entry_conditions: ["the user is satisfied"]
+    exit_conditions: ["the user has the skill path or the .skill file path"]
+    steps:
+      - id: package-skill
+        when: "the present_files tool exists"
+        do: "Run python -m scripts.package_skill <path/to/skill-folder> and point the user to the .skill file."
+        check: "the .skill file exists and the user got its path"
+        needs: [revise-skill]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Package and Present}
+  - id: environment-fallbacks
+    type: RECOVER
+    goal: "Adapt the loop when subagents or a browser are missing."
+    entry_conditions: ["the environment is Claude.ai or Cowork"]
+    exit_conditions: ["the loop runs with the changes of that environment"]
+    steps:
+      - id: adapt-claude-ai
+        when: "the environment has no subagents"
+        do: "Run each test case yourself one at a time, skip baselines, benchmarking, blind comparison and description optimization, and show results in the conversation."
+        check: "the report lists each skipped stage"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Claude.ai-specific instructions}
+      - id: adapt-cowork
+        when: "the environment has subagents but no browser"
+        do: "Generate the viewer with --static, give the user the HTML link and tell them that Submit All Reviews downloads feedback.json."
+        check: "the static HTML file exists before you evaluate outputs yourself"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Cowork-Specific Instructions}
+findings:
+  - code: dead_skill_ref
+    severity: low
+    detail: "The body forbids /skill-test and 'any other testing skill' but names no catalog skill that applies."
+    target: spawn-runs
+  - code: dead_command_ref
+    severity: medium
+    detail: "The Package step depends on a present_files tool and the description steps depend on the claude CLI; neither is in the bundle and no fallback check exists."
+    target: package-skill
+  - code: missing_verify
+    severity: low
+    detail: "SKILL.md never calls scripts/quick_validate.py, which the bundle ships; the validate-skill step is an inferred step."
+    target: validate-skill
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names evals, benchmarks and description optimization but not blind comparison, packaging or the Claude.ai and Cowork branches."
+    target: blind-comparison
+  - code: untriggered_step
+    severity: low
+    detail: "scripts/generate_report.py is not named in SKILL.md; run_loop.py opens its report, so no step triggers it directly."
+    target: run-optimization-loop
+  - code: other
+    severity: low
+    detail: "The body says the user should be told 'two tabs' exist in the viewer, but gives no step for the case where the user never answers."
+    target: read-feedback
