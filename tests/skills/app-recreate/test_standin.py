@@ -13,7 +13,7 @@ from pathlib import Path
 
 from base import INTAKE_SCRIPTS, RECREATE, RecreateTestCase, bind, operator_decision
 from intakelib import index
-from intakelib.recreate import app_roles, authority, cmd_standin, state
+from intakelib.recreate import app_roles, authority, cmd_standin, standin, state
 
 TASK_ID = "20261207-090000-c4d5e6"
 ORIGIN = "https://app.example.test"
@@ -619,6 +619,30 @@ class CoverageTest(StandinTestCase):
         text = self.draft_path.read_text(encoding="utf-8")
         for leaked in ("computeTotals", '\\"sources\\"', "<html", "DOCTYPE"):
             self.assertNotIn(leaked, text)
+
+    def test_an_exchange_that_did_not_complete_is_excluded(self) -> None:
+        loading = {**tx(16, "GET", "/api/feed", 200, response={"rows": []}), "failure": {"stage": "loading",
+                                                                                         "code": "net_reset"}}
+        no_body = {**tx(17, "GET", "/api/feed", 200, response={"rows": []}), "failure": {"stage": "body",
+                                                                                         "code": "evicted"}}
+        found = standin.survey([capture([*clean_transactions(), loading, no_body])], ["scenario-1"])
+        self.assertEqual({(x["seq"], x["reason"]) for x in found.exclusions}, {(16, "failure"), (17, "failure")})
+        self.assertNotIn("/api/feed", {x.target for x in found.exchanges})
+
+    def test_contradictory_step_and_screenshot_records_are_refused(self) -> None:
+        good = {"index": 0, "action": "navigate", "target": "/", "status": "passed", "error": None,
+                "evidence": {"seq": [1]}}
+        cases = {
+            "passed-with-error": {"steps": [{**good, "error": {"code": "x"}}]},
+            "cancelled-with-evidence": {"steps": [{**good, "status": "cancelled"}]},
+            "screenshot-file-and-error": {"screenshots": [{"seq": 1, "step": 0, "path": "runs/w-1/shots/1.png",
+                                                           "error": "screenshot_invalid"}]},
+        }
+        for name, data in cases.items():
+            with self.subTest(name):
+                self.assertIsNotNone(standin.record_problem(data))
+        self.assertIsNone(standin.record_problem({"steps": [good], "screenshots": [
+            {"seq": 1, "step": 0, "path": None, "error": "screenshot_invalid"}]}))
 
     def test_the_control_namespace_is_reserved(self) -> None:
         rows = [*clean_transactions(), tx(16, "GET", "/__standin/coverage", 200, response={"app": 1})]

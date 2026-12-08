@@ -176,7 +176,7 @@
         "seq": {"type": "integer", "minimum": 1},
         "method": {"type": "string", "maxLength": 16},
         "reason": {"enum": ["malformed", "bad-url", "unsupported-method", "no-response", "binary-body",
-                            "truncated-body", "source-body", "redirect", "reserved-path", "websocket"]}
+                            "truncated-body", "source-body", "redirect", "reserved-path", "websocket", "failure"]}
       }
     },
     "scenario": {

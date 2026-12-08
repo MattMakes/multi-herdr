@@ -166,6 +166,25 @@ def unresolved_flag(capture) -> str | None:
     return next((message for check, message in FLAG_CHECKS if check(capture)), None)
 
 
+def _bad_step(step) -> bool:
+    status = step.get("status") if isinstance(step, dict) else None
+    if status == "passed":
+        return step.get("error") is not None
+    return status == "cancelled" and step.get("evidence") is not None
+
+
+def _bad_shot(shot) -> bool:
+    return isinstance(shot, dict) and shot.get("path") is not None and shot.get("error") is not None
+
+
+def record_problem(data: dict) -> str | None:
+    if any(map(_bad_step, _list(data, "steps"))):
+        return "a passed step has an error or a cancelled step has evidence"
+    if any(map(_bad_shot, _list(data, "screenshots"))):
+        return "a screenshot has both a file and an error"
+    return None
+
+
 def _read_valid(t: Task, rel: str, kind: str, flag) -> dict:
     data = _json(runner.read_under(t.c, rel, CAPTURE_LIMIT))
     problem = flag(data)
@@ -180,6 +199,9 @@ def _read_valid(t: Task, rel: str, kind: str, flag) -> dict:
 def _own(t: Task, rel: str, data: dict) -> dict:
     if data.get("task_id") != t.id:
         raise TaskError(f"refused {rel}: it belongs to task {data.get('task_id')}, not to task {t.id}")
+    problem = record_problem(data)
+    if problem:
+        raise TaskError(f"refused {rel}: {problem}")
     return data
 
 
@@ -306,6 +328,10 @@ def _no_response(row: dict, method: str, url: Url) -> bool:
     return not _status_ok(row.get("status"))
 
 
+def _incomplete(row: dict, method: str, url: Url) -> bool:
+    return row.get("failure") is not None
+
+
 def _redirected(row: dict, method: str, url: Url) -> bool:
     return 300 <= row["status"] < 400
 
@@ -320,7 +346,7 @@ def _unparsed(row: dict, method: str, url: Url) -> bool:
 
 
 HEAD_CHECKS = ((_unsupported, "unsupported-method"), (_reserved, "reserved-path"), (_no_response, "no-response"),
-               (_redirected, "redirect"))
+               (_incomplete, "failure"), (_redirected, "redirect"))
 BODY_CHECKS = ((_source, "source-body"), (_unparsed, "malformed"))
 
 
