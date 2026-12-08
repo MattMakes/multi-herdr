@@ -1,0 +1,201 @@
+schema_version: 1
+skill: godot-dialogue-system
+source_digest: "sha256:c04803ad60abc457135e339a751052b96909503dca8156c60ecc387c6682d560"
+kind: reference
+intent: >-
+  Reference for a hand-built dialogue system in Godot 4.3+ (GDScript and C#):
+  DialogueLine and DialogueData Resources, a DialogueManager autoload,
+  choices with Expression conditions, a typewriter UI, JSON loading and
+  {placeholder} interpolation. Deep branches in references cover translation
+  keys and tr_n plurals, voice-over, text-to-speech, portraits by mood,
+  gameplay events fired from lines, a graph validator, dialogue state in the
+  save, and choice analytics with a custom Logger (4.5+).
+triggers:
+  - phrase: "dialogue system or branching dialogue in Godot"
+    when: "the task builds NPC conversations with lines and choices"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "dialogue choices with conditions"
+    when: "a choice must show only when a game-state condition holds"
+    depth: 0
+    source: {file: SKILL.md, section: 5. Branching and Conditions}
+  - phrase: "dialogue UI with typewriter effect"
+    when: "a dialogue box shows text one character at a time"
+    depth: 0
+    source: {file: SKILL.md, section: 6. Dialogue UI}
+  - phrase: "load dialogue from JSON or use Dialogic"
+    when: "writers edit dialogue outside the Godot editor"
+    depth: 1
+    source: {file: SKILL.md, section: 7. External Formats}
+  - phrase: "dialogue text with {player_name} placeholders"
+    when: "a line must insert game values into its text"
+    depth: 1
+    source: {file: SKILL.md, section: 8. Variable Interpolation}
+  - phrase: "translated dialogue with translation keys"
+    when: "the game ships dialogue in more than one language"
+    depth: 2
+    source: {file: references/localization-voice-portraits.md, section: "Store keys, not sentences"}
+  - phrase: "voice-over per dialogue line"
+    when: "recorded voice files play with each line, by locale and line id"
+    depth: 2
+    source: {file: references/localization-voice-portraits.md, section: Voice-over per line}
+  - phrase: "text-to-speech for dialogue"
+    when: "lines are spoken by the system voice"
+    depth: 2
+    source: {file: references/localization-voice-portraits.md, section: Text-to-speech}
+  - phrase: "portrait that changes with speaker and mood"
+    when: "the dialogue box shows a character image that follows the line mood"
+    depth: 2
+    source: {file: references/localization-voice-portraits.md, section: Portraits by speaker and mood}
+  - phrase: "gameplay event fired from a dialogue line"
+    when: "a line gives an item, starts a quest or opens a door"
+    depth: 2
+    source: {file: references/events-validation-state.md, section: Events from lines}
+  - phrase: "validate dialogue graph for broken links or unreachable lines"
+    when: "writers edit the dialogue graph and a broken next id must be caught"
+    depth: 2
+    source: {file: references/events-validation-state.md, section: Validate the graph}
+  - phrase: "dialogue state that survives a save"
+    when: "seen lines and story flags must persist across save and load"
+    depth: 2
+    source: {file: references/events-validation-state.md, section: Dialogue state that survives a save}
+  - phrase: "choice analytics with a custom Logger"
+    when: "playtests need a log of which choices players pick"
+    depth: 2
+    source: {file: references/events-validation-state.md, section: Choice analytics without I/O in the dialogue code}
+skill_links:
+  - type: depends_on
+    target: godot-resource-pattern
+    class: informational
+    reason: "DialogueLine and DialogueData are Resources, and godot-resource-pattern owns the Resource data pattern."
+  - type: composes_with
+    target: godot-ui
+    reason: "The dialogue UI is a Control scene, and godot-ui owns Control layout."
+  - type: composes_with
+    target: godot-state-machine
+    reason: "godot-state-machine manages dialogue flow states such as idle, talking and choosing."
+  - type: composes_with
+    target: godot-save-load
+    reason: "Seen lines and flags persist through the game save that godot-save-load owns."
+  - type: composes_with
+    target: godot-localization
+    reason: "Translation keys and plurals in the dialogue text rely on the Godot translation setup."
+  - type: composes_with
+    target: godot-audio-system
+    reason: "Voice-over per line plays through audio players and buses."
+  - type: composes_with
+    target: godot-quest-system
+    reason: "Events fired from lines start or advance quests."
+  - type: similar_to
+    target: godot-dialogue-manager
+    reason: "godot-dialogue-manager is the full-featured addon alternative to this hand-built system."
+  - type: similar_to
+    target: godot-popochiu
+    reason: "godot-popochiu is an adventure game framework with its own dialogue support."
+topics:
+  - id: architecture
+    title: "Architecture overview"
+    triggers: ["dialogue layers", "UI, manager and data layer"]
+    summary: "Three layers: a DialogueUI that listens to signals, a DialogueManager autoload that drives the flow, and Resource data for lines."
+    source: {file: SKILL.md, section: 1. Architecture Overview}
+  - id: dialogue-line
+    title: "DialogueLine Resource"
+    triggers: ["DialogueLine", "choices array", "next_line_id"]
+    summary: "One Resource per beat with speaker, text, choices as Array of Dictionary, next_line_id and an optional condition."
+    source: {file: SKILL.md, section: 2. DialogueLine Resource}
+  - id: dialogue-data
+    title: "DialogueData Resource"
+    triggers: ["DialogueData", "start_line_id", "get_line"]
+    summary: "A container Resource that maps line ids to DialogueLine and names the first line; get_line returns null for unknown ids."
+    source: {file: SKILL.md, section: 3. DialogueData Resource}
+  - id: dialogue-manager
+    title: "DialogueManager autoload"
+    triggers: ["start_dialogue", "advance", "choose", "dialogue_ended"]
+    summary: "A singleton owns the active data and current line id, and emits line, choice and end signals."
+    source: {file: references/dialogue-manager.md, section: 4. DialogueManager}
+  - id: branching-conditions
+    title: "Branching and conditions"
+    triggers: ["choice condition", "Expression.execute", "GameState"]
+    summary: "Conditions are GDScript expressions run through Expression against a GameState autoload; filter choices before display."
+    source: {file: references/branching-and-conditions.md, section: 5. Branching and Conditions}
+  - id: dialogue-ui
+    title: "Dialogue UI and typewriter"
+    triggers: ["visible_characters", "choice buttons", "ui_accept"]
+    summary: "A CanvasLayer with RichTextLabel, speaker Label and choice container; a Tween drives visible_characters and ui_accept completes the reveal."
+    source: {file: references/ui-presentation.md, section: 6. Dialogue UI}
+  - id: external-formats
+    title: "JSON loader and Dialogic"
+    triggers: ["dialogue JSON", "Dialogic addon"]
+    summary: "Map JSON keys to DialogueLine at load time with separate open and parse checks; consider Dialogic for large teams and visual editing."
+    source: {file: references/external-formats.md, section: 7. External Formats}
+  - id: interpolation
+    title: "Variable interpolation"
+    triggers: ["text.format", "{player_name}", "_interpolate"]
+    summary: "Fill placeholders in one _interpolate helper with format() in GDScript and named-tag preprocessing in C#."
+    source: {file: references/variable-interpolation.md, section: 8. Variable Interpolation}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["dialogue review", "dialogue done"]
+    summary: "14 checks: GlobalClass Resources, Autoload manager, null and pending-choice guards, filtered choices, stable condition names, typewriter and ui_accept behavior, queue_free of old buttons, one interpolation helper."
+    source: {file: SKILL.md, section: 9. Implementation Checklist}
+  - id: translation-keys
+    title: "Translation keys and plurals"
+    triggers: ["tr_n", "translation key", "tr context", "auto_translate_mode"]
+    summary: "Store a stable key in the line, translate when shown, then fill placeholders; use plural keys and a context for same-word cases."
+    source: {file: references/localization-voice-portraits.md, section: "Store keys, not sentences"}
+  - id: voice-over
+    title: "Voice-over per line"
+    triggers: ["voice line player", "locale and id path"]
+    summary: "Build the audio path from locale and line id, check the imported source path, and stop the voice when the line is skipped."
+    source: {file: references/localization-voice-portraits.md, section: Voice-over per line}
+  - id: tts
+    title: "Text-to-speech"
+    triggers: ["DisplayServer.tts_speak", "system voice"]
+    summary: "Speak a line with the system voice when no recording exists, and stop it when the line advances."
+    source: {file: references/localization-voice-portraits.md, section: Text-to-speech}
+  - id: portraits
+    title: "Portraits by speaker and mood"
+    triggers: ["PortraitSet", "mood texture"]
+    summary: "A PortraitSet maps mood to texture per speaker, with neutral as the fallback."
+    source: {file: references/localization-voice-portraits.md, section: Portraits by speaker and mood}
+  - id: line-events
+    title: "Events from lines"
+    triggers: ["dialogue event router", "register handler"]
+    summary: "Put event names on the line data and emit them from the manager; gameplay systems register handlers on a router."
+    source: {file: references/events-validation-state.md, section: Events from lines}
+  - id: graph-validator
+    title: "Graph validator"
+    triggers: ["broken next id", "unreachable line", "unknown event"]
+    summary: "A static validator takes nexts, choice targets, known events and line events and returns one message per problem; empty means valid."
+    source: {file: references/events-validation-state.md, section: Validate the graph}
+  - id: dialogue-state
+    title: "Dialogue state in the save"
+    triggers: ["seen lines", "story flags", "restart from line"]
+    summary: "Track seen lines by dialogue id and line id plus flags; save between lines and restart from the saved line on load; JSON flags come back as floats."
+    source: {file: references/events-validation-state.md, section: Dialogue state that survives a save}
+  - id: choice-analytics
+    title: "Choice analytics with a Logger"
+    triggers: ["OS.add_logger", "ChoiceLogger", "[CHOICE] tag"]
+    summary: "Dialogue code prints a tagged line; a custom Logger (4.5+) filters it under a mutex because engine threads can call it."
+    source: {file: references/events-validation-state.md, section: Choice analytics without I/O in the dialogue code}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The Related skills line names neither godot-localization, godot-audio-system nor godot-quest-system, though the localization, voice-over and event branches rely on them."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "SKILL.md section numbers 1 to 9 do not cover the two Fleet additions, which have no section number and are not named in the Implementation Checklist."
+    target: SKILL.md
+  - code: missing_verify
+    severity: low
+    detail: "The Implementation Checklist has no check for the Fleet additions: no item for the graph validator, translation keys, seen-line saves or the Logger mutex."
+    target: implementation-checklist
+  - code: other
+    severity: low
+    detail: "dialogue-manager.md line 106 points to section 5 for the condition evaluator, but the condition evaluator lives in references/branching-and-conditions.md."
+    target: references/dialogue-manager.md
+  - code: near_duplicate
+    severity: low
+    detail: "godot-dialogue-manager covers a dialogue addon with overlapping branching and UI topics; SKILL.md names it only as a full-featured addon without a rule for choosing between them."
+    target: godot-dialogue-manager
