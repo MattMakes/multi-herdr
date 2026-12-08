@@ -1,0 +1,193 @@
+schema_version: 1
+skill: product-requirements
+source_digest: "sha256:9f882baea3e08816a4a64e3c3c336c0350d6239e68087bad30aea45f7d424ca0"
+kind: procedure
+intent: >-
+  Turn a goal, feature request or idea into a scoped requirement set that a
+  planner can design against and a tester can check: problem, goal versus
+  proposed solution, users and workarounds, must/should/not-this-time scope,
+  observable acceptance criteria, first slice, success signals, conflicts and
+  open decisions. It also covers checking an existing plan or build against
+  user needs, settling conflicting requests, and ranking scope that keeps
+  growing. It never decides how the change is built.
+triggers:
+  - phrase: "turn a goal or feature request into scoped requirements"
+    when: "the task is a goal or feature request and nobody has written down what done means"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "two requests conflict or scope keeps growing"
+    when: "someone must pick between conflicting requests or cut growing scope"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "check a plan or build against what the user needs"
+    when: "a plan or a build exists and must be checked against user needs"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "request phrased as a solution, such as add a CSV export"
+    when: "the request names a feature and the user goal behind it is unstated"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "cut the first slice of a large piece of work"
+    when: "the must-have list has more than about 7 items"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "write acceptance criteria with observable behaviour"
+    when: "a requirement needs testable Given/when/then criteria with numbers and failure paths"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "users want X with no evidence"
+    when: "a claim has no user, workaround or evidence behind it and must be marked assumed"
+    depth: 1
+    source: {file: SKILL.md, section: Pushing back}
+  - phrase: "small fix needs requirements"
+    when: "the change is small and needs only a problem line and 2 or 3 criteria"
+    depth: 1
+    source: {file: SKILL.md, section: Pushing back}
+skill_links:
+  - type: composes_with
+    target: create-plan
+    reason: "create-plan turns the finished requirement set into an implementation plan; this skill stops before design."
+  - type: composes_with
+    target: brainstorm
+    reason: "brainstorm explores design options after the requirements fix what must be true."
+  - type: composes_with
+    target: decision-options
+    when: ["a conflict is the operator's to decide"]
+    reason: "decision-options frames the choice for the operator when a conflict needs a decision."
+  - type: similar_to
+    target: grill
+    reason: "both question a request until its intent is clear; grill interviews a plan, this skill writes the requirement set."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "State the request and the problem in the user's terms."
+    entry_conditions: ["a goal, feature request or idea is the task"]
+    exit_conditions: ["a 1-sentence restatement and a solution-free problem exist"]
+    steps:
+      - id: read-inputs
+        when: "the task starts"
+        do: "Read the task text, linked issue or document, the product as it is today (README, user docs, CLI help, UI copy, touched code paths) and earlier requirement files in ai_docs/ and docs/."
+        check: "the current behaviour of the touched area is known"
+        source: {file: SKILL.md, section: Inputs}
+      - id: restate-request
+        when: "the inputs are read"
+        do: "Restate the request in 1 sentence and write the problem under it in the user's terms with no solution words."
+        check: "a reader who knows only the product can say who is hurt and how"
+        needs: [read-inputs]
+        source: {file: SKILL.md, section: Workflow}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Learn the goal, the users and the facts that change scope."
+    entry_conditions: ["the problem is written"]
+    exit_conditions: ["goal, users with workarounds and scope-changing facts are known or marked assumed"]
+    steps:
+      - id: separate-goal
+        when: "the request names a solution"
+        do: "Write the goal and the proposed solution separately; say if the proposal does not reach the goal or a smaller change does."
+        check: "the goal sentence has no UI, API or technology word"
+        needs: [restate-request]
+        source: {file: SKILL.md, section: Workflow}
+      - id: find-users
+        when: "the goal is written"
+        do: "Name each kind of user the change touches and write what each does today instead; mark guesses as [assumed]."
+        check: "each user type has a 'today they...' line from the code, the docs or the task"
+        needs: [separate-goal]
+        source: {file: SKILL.md, section: Workflow}
+      - id: ask-missing-facts
+        when: "a fact that changes scope is missing, such as the users, a deadline or a hard constraint"
+        do: "Send 1 QUESTION: to the orchestrator with the options and a recommended default, continue with the default and mark it [assumed, asked]."
+        check: "each scope-changing unknown has a question or an [assumed] mark"
+        needs: [find-users]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: reason
+    type: REASON
+    goal: "Decide scope, criteria, slicing and conflicts."
+    entry_conditions: ["users and goal are known"]
+    exit_conditions: ["scope lists, criteria, first slice and conflict calls are written"]
+    steps:
+      - id: write-scope
+        when: "the goal and users are known"
+        do: "Write Must have, Should have and Not this time lists with a 1-line reason for each item; split the work if the must-have list passes about 7 items."
+        check: "each request in the task is in exactly 1 list"
+        needs: [find-users]
+        source: {file: SKILL.md, section: Workflow}
+      - id: write-criteria
+        when: "the scope lists exist"
+        do: "Write 1 criterion per behaviour with an ID in Given/when/then form; the then names something a tester can check from outside, covers failure paths and states numbers or writes [number needed]."
+        check: "each must-have has at least 1 criterion and a tester can write a test for each criterion without a question"
+        needs: [write-scope]
+        source: {file: SKILL.md, section: Workflow}
+      - id: cut-first-slice
+        when: "the criteria exist"
+        do: "Find the smallest end-to-end subset of the must-haves that a real user can use alone; name what it leaves out and list the next slices in order."
+        check: "the first slice ships something a user would notice if it were removed"
+        needs: [write-criteria]
+        source: {file: SKILL.md, section: Workflow}
+      - id: settle-conflicts
+        when: "2 requirements conflict"
+        do: "State the conflict in 1 line, recommend 1 side with a reason; if the choice is the operator's (money, legal, brand, customer promise) send it to the orchestrator as a QUESTION:."
+        check: "each conflict has a recommendation, not a deferral"
+        needs: [write-scope]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: define-success-signals
+        when: "the first slice is cut"
+        do: "Write 1 to 3 signals that show the problem got smaller and say where each number comes from today; if nothing measures it, say so."
+        check: "each signal can go up or down because of this change"
+        needs: [cut-first-slice]
+        source: {file: SKILL.md, section: Workflow}
+      - id: list-decisions-risks
+        when: "the signals are defined"
+        do: "List each open decision with an owner and a recommended answer, and each risk with its effect on the user."
+        check: "every open decision has an owner and a recommendation"
+        needs: [define-success-signals]
+        source: {file: SKILL.md, section: Workflow}
+  - id: verify
+    type: VERIFY
+    goal: "Check the requirement set against the review checklist."
+    entry_conditions: ["the requirement set is drafted"]
+    exit_conditions: ["every checklist item holds"]
+    steps:
+      - id: run-review-checklist
+        when: "the requirement set is drafted"
+        do: "Check the problem has no solution words, scope lists and criteria trace both ways, criteria are observable with numbers, the first slice is end to end, conflicts have a recommendation, guesses are marked, and no architecture or file path is present."
+        check: "all 8 checklist items hold"
+        needs: [list-decisions-risks]
+        source: {file: SKILL.md, section: Review checklist}
+  - id: finalize
+    type: FINALIZE
+    goal: "Write the file and report."
+    entry_conditions: ["the checklist holds"]
+    exit_conditions: ["the file exists and the DONE: report is sent"]
+    steps:
+      - id: write-file
+        when: "the checklist holds"
+        do: "Write the requirement set in the output template to the path in the task or to ai_docs/requirements/YYYY-MM-DD-<topic>.md."
+        check: "the file exists at the path"
+        needs: [run-review-checklist]
+        source: {file: SKILL.md, section: Output template}
+      - id: report-done
+        when: "the file is written"
+        do: "Send DONE: with the path, the number of must-haves and criteria, the first slice in 1 line and the open decisions that block planning."
+        check: "the report holds all 4 items"
+        needs: [write-file]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not say that the skill also checks an existing plan or build against user needs; only the When to use section names this branch."
+    target: restate-request
+  - code: untriggered_step
+    severity: low
+    detail: "The Pushing back rule 'a small fix needs a problem line, 2 or 3 criteria and no slicing' skips the first slice and signal steps, but no step marks them optional."
+    target: cut-first-slice
+  - code: other
+    severity: low
+    detail: "No step says what to do when a must-have has no criterion or a criterion has no scope item beyond the checklist; the checklist only detects it."
+  - code: other
+    severity: low
+    detail: "The skill names the design teammates and the create-plan skill but gives no step that hands the finished file to them."
