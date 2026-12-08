@@ -1,0 +1,281 @@
+schema_version: 1
+skill: ue-procedural-generation
+source_digest: "sha256:73103535e6e19823bb5b683c21a873cf56924a88084b8d7d5914eb135fdf9a1c"
+kind: reference
+intent: >-
+  Reference for procedural content in Unreal Engine 5.8: the PCG framework
+  (component, runtime generation, point data, custom C++ nodes), runtime mesh
+  building with UProceduralMeshComponent and UDynamicMeshComponent with
+  Geometry Script, instanced static meshes, splines, seeded noise, and a
+  table of deprecated APIs. Deep branches in references/pcg-node-reference.md
+  cover the node catalogue, pin labels, the element execution contract, GPU
+  nodes and the determinism checklist. Deep branches in
+  references/procedural-mesh-patterns.md cover marching cubes, BSP dungeons,
+  L-systems, wave function collapse, async mesh generation, road meshes,
+  vegetation scatter and Poisson disc sampling.
+triggers:
+  - phrase: "PCG graph, UPCGComponent or UPCGSettings"
+    when: "the task uses the Unreal PCG framework"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "UProceduralMeshComponent or CreateMeshSection"
+    when: "the task builds triangles at runtime"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "UDynamicMeshComponent or Geometry Script"
+    when: "the task needs mesh booleans, primitives or baking to a static mesh"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "HISM, AddInstance or scatter foliage"
+    when: "the task places thousands of repeated meshes"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "seeded noise with FRandomStream or PerlinNoise"
+    when: "the task needs reproducible heightfields or scatter"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "write a custom PCG node in C++"
+    when: "a new UPCGSettings and IPCGElement pair is needed"
+    depth: 1
+    source: {file: SKILL.md, section: Custom PCG node in C++}
+  - phrase: "generate PCG at runtime or in multiplayer"
+    when: "generation must run in game, be partitioned or replicate to clients"
+    depth: 1
+    source: {file: SKILL.md, section: PCG component and runtime generation}
+  - phrase: "read or write points with value ranges"
+    when: "an element reads or writes UPCGBasePointData"
+    depth: 1
+    source: {file: SKILL.md, section: Point data}
+  - phrase: "road, river, fence or cable along a spline"
+    when: "geometry or instances follow a USplineComponent"
+    depth: 1
+    source: {file: SKILL.md, section: Splines}
+  - phrase: "deprecated PCG API in 5.8"
+    when: "code uses FSimplePCGElement, SourceComponent or ToPointData"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - phrase: "which PCG node does X, pin labels, node settings fields"
+    when: "the task needs a node name, pin label or settings field"
+    depth: 2
+    source: {file: references/pcg-node-reference.md, section: Node catalogue}
+  - phrase: "PCG element execution contract"
+    when: "an element needs cacheability, main-thread or time-slicing rules"
+    depth: 2
+    source: {file: references/pcg-node-reference.md, section: Element execution contract}
+  - phrase: "PCG GPU nodes"
+    when: "the graph runs custom compute on the GPU"
+    depth: 2
+    source: {file: references/pcg-node-reference.md, section: GPU nodes (`EPCGSettingsType::GPU`)}
+  - phrase: "PCG output differs between runs"
+    when: "generation is not deterministic"
+    depth: 2
+    source: {file: references/pcg-node-reference.md, section: Determinism checklist}
+  - phrase: "marching cubes voxel isosurface"
+    when: "the task meshes a scalar field"
+    depth: 2
+    source: {file: references/procedural-mesh-patterns.md, section: Marching cubes (voxel isosurface)}
+  - phrase: "BSP dungeon with rooms and corridors"
+    when: "the task generates a room-and-corridor layout"
+    depth: 2
+    source: {file: references/procedural-mesh-patterns.md, section: Dungeon room-and-corridor generation}
+  - phrase: "wave function collapse grid layout"
+    when: "tiles must satisfy neighbor constraints"
+    depth: 2
+    source: {file: references/procedural-mesh-patterns.md, section: Wave function collapse (grid layout)}
+  - phrase: "build mesh arrays on a worker thread"
+    when: "mesh generation blocks the game thread"
+    depth: 2
+    source: {file: references/procedural-mesh-patterns.md, section: Async mesh generation pattern}
+  - phrase: "Poisson disc sampling"
+    when: "scatter points need a minimum spacing"
+    depth: 2
+    source: {file: references/procedural-mesh-patterns.md, section: Poisson disc sampling}
+skill_links:
+  - type: composes_with
+    target: ue-physics-collision
+    when: ["generated geometry needs collision or traces project scatter onto terrain"]
+    reason: "the description sends collision on generated geometry to ue-physics-collision."
+  - type: composes_with
+    target: ue-materials-rendering
+    when: ["instances read PerInstanceCustomData or generated geometry needs Nanite or virtual texturing"]
+    reason: "the description sends instance materials to ue-materials-rendering."
+  - type: composes_with
+    target: ue-async-threading
+    when: ["mesh or point computation moves to a background thread"]
+    reason: "the description sends background work to ue-async-threading."
+  - type: depends_on
+    target: ue-actor-component-architecture
+    reason: "the generated components follow the construction, registration and attachment rules of that skill."
+  - type: composes_with
+    target: ue-world-level-streaming
+    when: ["PCG partitioning or runtime generation runs in a World Partition level"]
+    reason: "PCG partitioning and runtime generation build on World Partition, data layers and HLODs."
+  - type: similar_to
+    target: ue-mass-entity
+    reason: "ue-mass-entity is the alternative to instanced components for large crowds."
+  - type: composes_with
+    target: ue-data-assets-tables
+    when: ["generation parameters or mesh and prop tables are data driven"]
+    reason: "data assets and data tables hold the generation parameters."
+  - type: similar_to
+    target: ue-niagara-effects
+    reason: "both generate many visual elements; ue-niagara-effects owns particle systems, not world content."
+topics:
+  - id: pcg-setup
+    title: "PCG setup"
+    triggers: ["enable PCG plugin", "PCG Build.cs module", "UPCGComponent class table"]
+    summary: "Add the PCG module to Build.cs and enable the PCG plugin; the table names the header and role of each core PCG class."
+    source: {file: SKILL.md, section: PCG setup}
+  - id: pcg-runtime-generation
+    title: "PCG component and runtime generation"
+    triggers: ["Generate vs GenerateLocal", "GenerateAtRuntime", "hierarchical generation", "graph parameters"]
+    summary: "Generate replicates as NetMulticast and GenerateLocal does not; GenerateAtRuntime uses the scheduler tuned by pcg.RuntimeGeneration CVars; graph parameters use GetGraphParameter and SetGraphParameter."
+    source: {file: SKILL.md, section: PCG component and runtime generation}
+  - id: pcg-point-data
+    title: "Point data"
+    triggers: ["UPCGBasePointData", "FPCGPointValueRanges", "AllocateProperties", "ToBasePointData"]
+    summary: "Allocate points with FPCGContext::NewPointData_AnyThread and read or write through value ranges, never GetPoints."
+    source: {file: SKILL.md, section: Point data}
+  - id: pcg-custom-node
+    title: "Custom PCG node in C++"
+    triggers: ["UPCGSettings subclass", "IPCGElement", "ExecuteInternal", "SupportsBasePointDataInputs"]
+    summary: "A node is a settings class plus a const stateless element; return true from SupportsBasePointDataInputs, return false from IsCacheable when it spawns actors, and time-slice long loops with FPCGAsync."
+    source: {file: SKILL.md, section: Custom PCG node in C++}
+  - id: procedural-mesh-component
+    title: "ProceduralMeshComponent"
+    triggers: ["CreateMeshSection_LinearColor", "UpdateMeshSection_LinearColor", "bUseAsyncCooking", "AddCollisionConvexMesh"]
+    summary: "Triangle-level runtime meshes with no Nanite and no LODs; Update cannot change topology, and collision needs complex-as-simple or convex meshes."
+    source: {file: SKILL.md, section: ProceduralMeshComponent}
+  - id: dynamic-mesh-geometry-script
+    title: "Dynamic Mesh and Geometry Script"
+    triggers: ["UDynamicMeshComponent", "ApplyMeshBoolean", "CopyMeshToStaticMesh", "RecomputeNormals"]
+    summary: "The modern path for booleans, primitives and normals; baking to a UStaticMesh works only in the editor."
+    source: {file: SKILL.md, section: Dynamic Mesh and Geometry Script}
+  - id: instanced-static-meshes
+    title: "Instanced static meshes"
+    triggers: ["UInstancedStaticMeshComponent", "UHierarchicalInstancedStaticMeshComponent", "AddInstances", "SetCustomDataValue"]
+    summary: "Use ISM for small mutable sets and HISM for large static sets; call PreAllocateInstancesMemory then one AddInstances; foliage actors and PCG spawners are the other routes."
+    source: {file: SKILL.md, section: Instanced static meshes}
+  - id: splines
+    title: "Splines"
+    triggers: ["USplineComponent", "USplineMeshComponent", "GetTransformAtDistanceAlongSpline", "bUpdateSpline"]
+    summary: "Pass bUpdateSpline false while batching edits and call UpdateSpline once; space instances by distance, not by input key."
+    source: {file: SKILL.md, section: Splines}
+  - id: noise-deterministic-random
+    title: "Noise and deterministic random"
+    triggers: ["FMath::PerlinNoise2D", "FRandomStream", "SeedRange", "replicate the seed"]
+    summary: "Derive every stream from 1 project seed, use the per-point seed inside PCG, replicate the seed for networked generation and sort inputs before consuming them."
+    source: {file: SKILL.md, section: Noise and deterministic random}
+  - id: deprecated-apis
+    title: "Deprecated APIs in 5.8"
+    triggers: ["FSimplePCGElement", "FPCGContext::SourceComponent", "ToPointData", "ApplyPerlinNoiseToMesh"]
+    summary: "A table maps each deprecated PCG, instancing and Geometry Script API to its 5.8 replacement and the header that marks it."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["PCG review", "triangle winding", "bMarkRenderStateDirty in a loop", "generate from Tick"]
+    summary: "11 recurring errors, including GetPoints conversion, missing AllocateProperties, GenerateLocal in multiplayer, clockwise winding and spacing by spline key."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: pcg-data-flow
+    title: "PCG data flow model and pin labels"
+    triggers: ["FPCGDataCollection", "PCGPinConstants", "pin label"]
+    summary: "Explains how data collections move between nodes and lists the default pin labels."
+    source: {file: references/pcg-node-reference.md, section: Data flow model}
+  - id: pcg-node-catalogue
+    title: "PCG node catalogue"
+    triggers: ["surface sampler", "static mesh spawner", "attribute filter", "EPCGSettingsType"]
+    summary: "Lists nodes by settings type: input and output, samplers, filters, density math, spawners, metadata, control flow, point ops, grammar and Blueprint nodes."
+    source: {file: references/pcg-node-reference.md, section: Node catalogue}
+  - id: pcg-element-contract
+    title: "PCG element execution contract"
+    triggers: ["IsCacheable", "CanExecuteOnlyOnMainThread", "time slicing"]
+    summary: "Defines what an element must declare for caching, threading and time slicing."
+    source: {file: references/pcg-node-reference.md, section: Element execution contract}
+  - id: pcg-metadata
+    title: "PCG metadata and attributes"
+    triggers: ["metadata attribute", "UPCGParamData", "attribute set"]
+    summary: "Covers reading and writing attributes on point and param data."
+    source: {file: references/pcg-node-reference.md, section: Metadata and attributes}
+  - id: pcg-hierarchical-generation
+    title: "PCG hierarchical generation"
+    triggers: ["HiGen grid", "bUseHierarchicalGeneration"]
+    summary: "Covers HiGen grid sizes and how generation levels run per cell."
+    source: {file: references/pcg-node-reference.md, section: Hierarchical generation}
+  - id: pcg-gpu-nodes
+    title: "PCG GPU nodes"
+    triggers: ["EPCGSettingsType::GPU", "PCG compute graph"]
+    summary: "UPCGSettings opts into bExecuteOnGPU; kernels derive from UPCGComputeKernel and are created in CreateKernels; UPCGDownloadFromGPUSettings reads GPU data back to the CPU."
+    source: {file: references/pcg-node-reference.md, section: GPU nodes (`EPCGSettingsType::GPU`)}
+  - id: pcg-determinism-checklist
+    title: "PCG determinism checklist"
+    triggers: ["non-deterministic PCG", "same seed different output"]
+    summary: "6 checks: set UPCGComponent::Seed, take randomness from the context or point seed, use a cacheable node only when output depends on inputs and seed, sort gathered inputs, replicate the seed and use Generate."
+    source: {file: references/pcg-node-reference.md, section: Determinism checklist}
+  - id: mesh-terrain-grid
+    title: "Quad grid terrain and height maps"
+    triggers: ["flat quad grid", "height-mapped terrain", "fractal noise helper"]
+    summary: "Builds a terrain grid, applies fractal noise and recomputes normals."
+    source: {file: references/procedural-mesh-patterns.md, section: Flat quad grid (terrain base)}
+  - id: mesh-marching-cubes
+    title: "Marching cubes"
+    triggers: ["scalar field", "edge interpolation", "isosurface"]
+    summary: "Builds a voxel isosurface from a scalar field with edge interpolation and a full grid march."
+    source: {file: references/procedural-mesh-patterns.md, section: Marching cubes (voxel isosurface)}
+  - id: mesh-dungeon-bsp
+    title: "BSP dungeon generation"
+    triggers: ["BSP split", "room placement", "corridor carving", "tile-to-mesh"]
+    summary: "Splits space with BSP, places rooms, carves corridors and converts tiles to meshes."
+    source: {file: references/procedural-mesh-patterns.md, section: Dungeon room-and-corridor generation}
+  - id: mesh-l-system
+    title: "L-system vegetation"
+    triggers: ["L-system axiom", "turtle interpreter"]
+    summary: "Expands axiom and rules, then interprets the string with a turtle into HISM instances."
+    source: {file: references/procedural-mesh-patterns.md, section: L-system vegetation}
+  - id: mesh-wfc
+    title: "Wave function collapse"
+    triggers: ["WFC tile constraints", "WFC iteration", "entropy"]
+    summary: "Defines tiles and constraints, then iterates collapse and propagation over a grid."
+    source: {file: references/procedural-mesh-patterns.md, section: Wave function collapse (grid layout)}
+  - id: mesh-async-generation
+    title: "Async mesh generation"
+    triggers: ["background mesh build", "game thread handoff"]
+    summary: "Builds the mesh arrays on a worker thread and calls the component on the game thread."
+    source: {file: references/procedural-mesh-patterns.md, section: Async mesh generation pattern}
+  - id: mesh-spline-road
+    title: "Spline-driven road mesh"
+    triggers: ["road mesh along spline"]
+    summary: "Builds a road mesh by sampling a spline at fixed distances."
+    source: {file: references/procedural-mesh-patterns.md, section: Spline-driven road mesh}
+  - id: mesh-vegetation-scatter
+    title: "Vegetation scatter with HISM"
+    triggers: ["seeded scatter", "trace onto terrain", "per-instance custom data"]
+    summary: "A seeded scatter that traces onto terrain and fills per-instance custom data."
+    source: {file: references/procedural-mesh-patterns.md, section: Vegetation scatter (HISM)}
+  - id: mesh-geometry-script-example
+    title: "Dynamic mesh with Geometry Script example"
+    triggers: ["ADynamicMeshActor", "AppendBox"]
+    summary: "A worked pillar actor built with Geometry Script primitives and normals recomputation."
+    source: {file: references/procedural-mesh-patterns.md, section: Dynamic mesh with Geometry Script}
+  - id: mesh-performance
+    title: "Performance reference"
+    triggers: ["procedural mesh cost", "vertex budget"]
+    summary: "A table picks the approach by scenario: ISM for under 100 moving instances, HISM for static sets, ProcMesh for small runtime terrain, PCG with HISM for open-world vegetation."
+    source: {file: references/procedural-mesh-patterns.md, section: Performance reference}
+  - id: mesh-poisson-disc
+    title: "Poisson disc sampling"
+    triggers: ["minimum spacing scatter", "blue noise"]
+    summary: "Samples points with a minimum distance between them."
+    source: {file: references/procedural-mesh-patterns.md, section: Poisson disc sampling}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the deep branches in references/procedural-mesh-patterns.md: BSP dungeons, wave function collapse, L-systems and Poisson disc sampling. It names only marching cubes."
+    target: references/procedural-mesh-patterns.md
+  - code: other
+    severity: low
+    detail: "The Related Skills line lists ue-niagara-effects, but the body and the description have no Niagara content and no step or topic uses it."
+    target: ue-niagara-effects
+  - code: other
+    severity: low
+    detail: "The description names ue-physics-collision, ue-materials-rendering and ue-async-threading, but not ue-actor-component-architecture, ue-world-level-streaming, ue-mass-entity or ue-data-assets-tables, which appear only in Related Skills."
+    target: ue-world-level-streaming
