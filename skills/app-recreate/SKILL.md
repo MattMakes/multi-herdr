@@ -159,8 +159,8 @@ Exit 12 or a domain incident: run `recreate status --task C`. It shows what
 stopped. Do not edit a role's files to make a result pass. Report an incident
 to the operator.
 
-`next` does not list `acquire`, an observer, a `web` command, a `standin`
-command or `compare`. Start those yourself.
+`next` lists the observer, `web capture`, `standin` and `compare`
+steps. You start `acquire` and other `web` steps.
 
 ## Observation
 
