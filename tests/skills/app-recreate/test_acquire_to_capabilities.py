@@ -615,6 +615,21 @@ class InventoryTest(RecreateTestCase):
         self.assertFalse(cov["complete"])
         self.assertFalse(cov["truncated"])
 
+    def test_code_is_fingerprinted_whatever_its_name_suggests(self):
+        folder = write_files(self.tmp / "named", {
+            "LICENSE": MIT, "src/license_manager.py": "def checkLicenseSeatQuota():\n    return 1\n",
+            "src/notice_board.py": "def renderNoticeBoardItems():\n    return 2\n",
+            "build.gradle.kts": "fun configureHiddenBuildStep() {}\n"})
+        c = Path(self.ok("acquire", str(folder))["task_dir"])
+        prints = json.loads((c / "fingerprints.json").read_text(encoding="utf-8"))
+        for name in ("checkLicenseSeatQuota", "renderNoticeBoardItems", "configureHiddenBuildStep"):
+            self.assertIn(name, prints["identifiers"])
+        inv = json.loads((c / "inventory.json").read_text(encoding="utf-8"))
+        roles = {f["path"]: f["role"] for f in inv["files"]}
+        self.assertEqual((roles["src/license_manager.py"], roles["src/notice_board.py"]), ("source", "source"))
+        self.assertEqual((inv["licence"]["class"], inv["licence"]["flag"]), ("permissive", None))
+        self.assertTrue(prints["coverage"]["complete"])
+
     def test_fingerprint_memory_is_bounded_and_the_bound_is_reported(self):
         from intakelib.acquire import Skipped
         from intakelib.recreate import acquire_app

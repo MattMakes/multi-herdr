@@ -640,12 +640,16 @@ def _in_licence_dir(path: PurePosixPath) -> bool:
     return path.suffix.lower() not in CODE_LANGS and any(p.lower() in LICENCE_DIRS for p in path.parts[:-1])
 
 
+def _named(rel: str, prefixes: tuple[str, ...]) -> bool:
+    return _lower_name(rel).startswith(prefixes) and PurePosixPath(rel).suffix.lower() not in CODE_LANGS
+
+
 def is_licence(rel: str) -> bool:
-    return _lower_name(rel).startswith(LICENCE_PREFIXES) or _in_licence_dir(PurePosixPath(rel))
+    return _named(rel, LICENCE_PREFIXES) or _in_licence_dir(PurePosixPath(rel))
 
 
 def is_notice(rel: str) -> bool:
-    return _lower_name(rel).startswith(NOTICE_PREFIXES)
+    return _named(rel, NOTICE_PREFIXES)
 
 
 def is_manifest(rel: str) -> bool:
@@ -785,10 +789,11 @@ def file_entry(rel: str, path: Path, read_cap: int) -> dict:
 
 
 def _print_policy(item: dict) -> str | None:
-    code = _is_code(PurePosixPath(item["path"]))
-    if item["role"] in FINGERPRINT_ROLES or (item["role"] == "generated" and code):
+    if item["role"] in POLICY_OMISSIONS:
+        return item["role"] if _is_code(PurePosixPath(item["path"])) else ""
+    if item["role"] in FINGERPRINT_ROLES or _is_code(PurePosixPath(item["path"])):
         return None
-    return item["role"] if code and item["role"] in POLICY_OMISSIONS else ""
+    return ""
 
 
 class TreeScan:
