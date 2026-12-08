@@ -1,0 +1,287 @@
+schema_version: 1
+skill: godot-gameplay-loops
+source_digest: "sha256:bb4783a0bb6acf7367f1279e9636818fbecd982fef40db3e61cbd2b2a0783f61"
+kind: reference
+intent: >-
+  Router and reference for repeatable gameplay loops in Godot 4.7 GDScript:
+  collection, harvest, time trial, waves, revival and secrets. Each loop has
+  one authoritative manager with stable StringName ids, typed signals and
+  plain Dictionary save data. Deep branches in the references cover
+  offline gains, tool wear, noise clusters, ghost recording, corpse runs,
+  ghost form, weighted wave mixes, endless mode, online races and waves, and
+  meta unlocks that survive every save slot.
+triggers:
+  - phrase: "repeatable gameplay loop in Godot 4.7"
+    when: "the task builds a collect, harvest, race, wave, revival or secret loop"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "collect-them-all hunt"
+    when: "the player finds every item of a set such as eggs, coins or lore pages"
+    depth: 0
+    source: {file: SKILL.md, section: Pick the loop}
+  - phrase: "harvest, mining or idle gather loop"
+    when: "the player hits a node with a tool, takes a yield and waits for a respawn"
+    depth: 0
+    source: {file: SKILL.md, section: Pick the loop}
+  - phrase: "timed race with checkpoints, laps and ghosts"
+    when: "the player races the clock through ordered checkpoints"
+    depth: 0
+    source: {file: SKILL.md, section: Pick the loop}
+  - phrase: "wave or horde survival mode"
+    when: "the player survives waves of enemies with a break between waves"
+    depth: 0
+    source: {file: SKILL.md, section: Pick the loop}
+  - phrase: "death-and-respawn or corpse run loop"
+    when: "the player dies and returns at a checkpoint"
+    depth: 0
+    source: {file: SKILL.md, section: Pick the loop}
+  - phrase: "cheat code, look-at reveal or meta unlock"
+    when: "hidden content opens after a code, a look, a use count or a completion score"
+    depth: 0
+    source: {file: SKILL.md, section: Pick the loop}
+  - phrase: "pickup counted twice or lost on queue_free"
+    when: "a trigger fires again or an effect is lost when a node is freed"
+    depth: 1
+    source: {file: SKILL.md, section: Rules every loop follow}
+  - phrase: "which clock to use for race time or offline progress"
+    when: "the loop needs monotonic time, wall-clock time or a frame-exact count"
+    depth: 1
+    source: {file: SKILL.md, section: Rules every loop follow}
+  - phrase: "compass or radar to the nearest remaining pickup"
+    when: "a guide must point at the nearest item that is not yet found"
+    depth: 2
+    source: {file: references/collection.md, section: The guide}
+  - phrase: "random placement of collectibles"
+    when: "the item spots are picked at run time"
+    depth: 2
+    source: {file: references/collection.md, section: Random placement}
+  - phrase: "offline gains for an idle game"
+    when: "the player is paid for time away and the clock may be changed"
+    depth: 2
+    source: {file: references/harvest.md, section: Offline gains}
+  - phrase: "harvest respawn that survives a quit"
+    when: "a depleted node must return after the game is closed"
+    depth: 2
+    source: {file: references/harvest.md, section: Respawn that survives a quit}
+  - phrase: "ore or tree clusters from noise"
+    when: "harvest nodes are placed by FastNoiseLite"
+    depth: 2
+    source: {file: references/harvest.md, section: Clusters from noise}
+  - phrase: "tool wear and durability"
+    when: "a harvest tool loses durability on each hit"
+    depth: 2
+    source: {file: references/harvest.md, section: Tool wear}
+  - phrase: "ghost replay of the best lap"
+    when: "a race records the player path and plays it back"
+    depth: 2
+    source: {file: references/time-trial.md, section: Ghosts}
+  - phrase: "online race with server-checked checkpoints"
+    when: "a time trial runs in multiplayer"
+    depth: 2
+    source: {file: references/time-trial.md, section: Online races}
+  - phrase: "weighted enemy mix or endless wave mode"
+    when: "a wave table picks enemies by weight or has no last wave"
+    depth: 2
+    source: {file: references/waves.md, section: Weighted mixes}
+  - phrase: "hundreds of enemies in one wave"
+    when: "a wave has so many enemies that cost or pathing matters"
+    depth: 2
+    source: {file: references/waves.md, section: Scale}
+  - phrase: "checkpoint chosen by progress not distance"
+    when: "a respawn checkpoint must not move backward after a later one"
+    depth: 2
+    source: {file: references/revival.md, section: "Pick the checkpoint by progress, not by distance"}
+  - phrase: "corpse run or ghost form after death"
+    when: "the player recovers lost items at the death spot or plays as a ghost"
+    depth: 2
+    source: {file: references/revival.md, section: Corpse run}
+  - phrase: "secret that survives deleting a save slot"
+    when: "an unlock must persist across every slot"
+    depth: 2
+    source: {file: references/secrets.md, section: "Meta secrets: one file for all slots"}
+  - phrase: "button code matcher with a time gap"
+    when: "a cheat code is read from input actions with a maximum gap"
+    depth: 2
+    source: {file: references/secrets.md, section: Sequence}
+skill_links:
+  - type: composes_with
+    target: godot-save-load
+    reason: "each manager returns a Dictionary and godot-save-load writes it to user://."
+  - type: composes_with
+    target: godot-inventory-system
+    reason: "godot-inventory-system keeps the items the player holds after a pickup or a harvest."
+  - type: composes_with
+    target: godot-state-machine
+    reason: "godot-state-machine owns the player and enemy states such as alive, downed and ghost."
+  - type: depends_on
+    target: godot-resource-pattern
+    reason: "wave tables, tool tiers and item sets are data resources that godot-resource-pattern defines."
+  - type: composes_with
+    target: godot-event-bus
+    reason: "godot-event-bus carries manager signals to the HUD and audio."
+  - type: composes_with
+    target: godot-component-system
+    reason: "health, hitbox and hurtbox components that godot-component-system owns reset on respawn."
+  - type: composes_with
+    target: godot-combat-system
+    reason: "godot-combat-system owns damage, attacks and turn order in a wave."
+  - type: composes_with
+    target: godot-economy-system
+    reason: "godot-economy-system owns currency, shops and loot rewards for a loop."
+  - type: composes_with
+    target: godot-quest-system
+    reason: "a quest objective can wrap a loop such as collect 10 pages."
+  - type: composes_with
+    target: godot-ai-navigation
+    reason: "godot-ai-navigation owns enemy pathing in a wave."
+  - type: composes_with
+    target: godot-optimization
+    reason: "godot-optimization covers pools and MultiMesh for many-enemy waves."
+  - type: composes_with
+    target: godot-hud-system
+    reason: "godot-hud-system draws counters, timers and progress bars from loop signals."
+  - type: similar_to
+    target: godot-genre-blueprints
+    reason: "godot-genre-blueprints covers the genre around a loop: core loop, systems and scene tree."
+  - type: composes_with
+    target: godot-build-verify
+    reason: "godot-build-verify has the full headless check sequence that the Prove the loop section names."
+  - type: composes_with
+    target: godot-multiplayer-sync
+    when: ["the race, the wave or the secret runs online"]
+    reason: "godot-multiplayer-sync covers server checks and spawn replication for online loops."
+  - type: composes_with
+    target: godot-physics-system
+    when: ["a look-at trigger or a checkpoint uses a ray or a shape query"]
+    reason: "godot-physics-system covers the raycast and area queries that triggers use."
+  - type: composes_with
+    target: godot-procedural-generation
+    when: ["harvest nodes are placed by noise"]
+    reason: "godot-procedural-generation covers noise setup for harvest clusters."
+  - type: composes_with
+    target: godot-shader-basics
+    when: ["the ghost form needs a screen effect"]
+    reason: "godot-shader-basics covers the screen effect that shows ghost form."
+topics:
+  - id: pick-the-loop
+    title: "Pick the loop"
+    triggers: ["which gameplay loop", "collection vs harvest vs waves", "combine loops"]
+    summary: "Read one reference per loop and keep one manager per loop; a wave game often adds revival and a metroidvania adds collection and secrets."
+    source: {file: SKILL.md, section: Pick the loop}
+  - id: loop-structure
+    title: "Parts every loop shares"
+    triggers: ["authoritative manager", "StringName ids", "signals out", "plain save data"]
+    summary: "One manager node owns state, stores StringName ids not NodePaths, emits typed signals and saves as a plain Dictionary."
+    source: {file: SKILL.md, section: Godot gameplay loops}
+  - id: shared-rules
+    title: "Rules every loop follows"
+    triggers: ["body_entered fires twice", "set_deferred monitoring", "add_child.call_deferred", "duplicate_deep", "Time.get_ticks_usec"]
+    summary: "Count once, commit then show then free, spawn deferred, duplicate shared data, pick the right clock, use int counts and StringName ids, filter hits with layers."
+    source: {file: SKILL.md, section: Rules every loop follows}
+  - id: other-skills
+    title: "Other skills own these parts"
+    triggers: ["inventory", "save file", "state machine", "event bus", "HUD"]
+    summary: "A table maps 13 needs to the godot-* skill that owns them, so this skill does not repeat their content."
+    source: {file: SKILL.md, section: Other skills own these parts}
+  - id: prove-the-loop
+    title: "Prove the loop headless"
+    triggers: ["headless loop check", "SceneTree script", "gameplay_scenarios.py"]
+    summary: "A SceneTree script builds the manager, calls its methods, reads signals and quits non-zero on failure; run --import first on a fresh checkout."
+    source: {file: SKILL.md, section: Prove the loop}
+  - id: report-variant
+    title: "Report the loop variant"
+    triggers: ["which loop variant", "corpse run or plain checkpoint"]
+    summary: "When the task does not name the variant, build the simpler one and send 1 QUESTION to the orchestrator that names the other, without waiting."
+    source: {file: SKILL.md, section: Report}
+  - id: collection-tracker
+    title: "Collection tracker and pickup"
+    triggers: ["CollectionTracker", "define_set", "collect", "set_completed", "progress_changed"]
+    summary: "An autoload tracker holds each set and its found ids, rejects repeats and unknown ids, emits progress and completion once, and saves and loads."
+    source: {file: references/collection.md, section: The tracker}
+  - id: collection-guide-archive
+    title: "Collection guide, random placement and archive"
+    triggers: ["nearest pickup compass", "random placement", "archive UI"]
+    summary: "The guide asks the tracker for remaining ids and finds the nearest pickup; the archive UI draws tracker signals and never decides what is found."
+    source: {file: references/collection.md, section: The guide}
+  - id: harvest-node
+    title: "Harvest node, tools and yields"
+    triggers: ["hit_refused", "harvested", "hits_to_break", "tool tier", "HarvestResourceData"]
+    summary: "A node checks tool and tier, counts hits, emits harvested with a yield in range or hit_refused, and the data lives in resources."
+    source: {file: references/harvest.md, section: The node}
+  - id: harvest-respawn-offline
+    title: "Harvest respawn and offline gains"
+    triggers: ["mark_depleted", "is_available", "Unix time respawn", "offline gain clamp"]
+    summary: "Depleted nodes store a Unix respawn time that survives a quit; offline gains clamp the elapsed time and pay 0 for a negative one."
+    source: {file: references/harvest.md, section: Offline gains}
+  - id: harvest-rates-noise-wear
+    title: "Rates, noise clusters and tool wear"
+    triggers: ["idle rate per second", "FastNoiseLite clusters", "tool durability"]
+    summary: "Running rates use delta, node clusters come from noise thresholds, and tool wear lowers durability per hit."
+    source: {file: references/harvest.md, section: Rates while the game runs}
+  - id: time-trial-clock-checkpoints
+    title: "Race clock, checkpoints and laps"
+    triggers: ["pass_checkpoint", "lap_usec", "finish line", "ordered checkpoints"]
+    summary: "A monotonic microsecond clock times laps; checkpoints must pass in order, and the finish line counts only after all of them."
+    source: {file: references/time-trial.md, section: The clock}
+  - id: time-trial-ghosts
+    title: "Ghost recording and playback"
+    triggers: ["ghost sample_at", "record path", "best lap replay"]
+    summary: "Samples are recorded at a fixed step and sample_at interpolates between two samples to move the ghost."
+    source: {file: references/time-trial.md, section: Ghosts}
+  - id: time-trial-display-online
+    title: "Race display and online races"
+    triggers: ["lap time display", "online race checkpoints"]
+    summary: "The display formats time from integer microseconds; an online race validates checkpoints on the server."
+    source: {file: references/time-trial.md, section: Online races}
+  - id: wave-director
+    title: "Wave director"
+    triggers: ["start_next_wave", "wave_cleared", "all_waves_cleared", "alive count"]
+    summary: "A director spawns each wave from data, tracks alive enemies, fires wave_cleared after the last one is freed and starts only 1 wave per call."
+    source: {file: references/waves.md, section: The director}
+  - id: wave-mix-endless-scale
+    title: "Weighted mixes, endless mode, scale and online waves"
+    triggers: ["weighted mix", "endless mode", "MultiplayerSpawner", "many enemies"]
+    summary: "Weighted tables pick enemies, endless mode scales past the table, scale work goes to godot-optimization and godot-ai-navigation, and a spawner copies scenes online."
+    source: {file: references/waves.md, section: Weighted mixes}
+  - id: revival-director
+    title: "Revival director and checkpoints"
+    triggers: ["offer checkpoint progress", "death pause", "respawn transform", "to_save from_save"]
+    summary: "The active checkpoint is the highest progress offered, a death during a pause is ignored, and respawn zeroes velocity and restores the spawn transform."
+    source: {file: references/revival.md, section: The director}
+  - id: revival-corpse-ghost
+    title: "Corpse run, ghost form and death data"
+    triggers: ["corpse run", "ghost form", "death analytics"]
+    summary: "A corpse run leaves lost items at the death spot, ghost form is a player state with a screen effect, and death data records where players die."
+    source: {file: references/revival.md, section: Corpse run}
+  - id: secrets-triggers
+    title: "Secret triggers"
+    triggers: ["sequence_matched", "max_gap_msec", "look-at timer", "use counter", "threshold", "rare event"]
+    summary: "Five triggers: a sequence matcher fed by input events, a look-at timer, a use counter, a completion threshold and a weighted rare-event roll."
+    source: {file: references/secrets.md, section: Pick the trigger}
+  - id: meta-unlocks
+    title: "Meta unlocks across save slots"
+    triggers: ["MetaUnlocks", "ConfigFile unlock", "meta_unlocks.cfg"]
+    summary: "Flags that outlive a slot go in a separate ConfigFile at user://meta_unlocks.cfg; per-slot secrets are world flags in the slot save."
+    source: {file: references/secrets.md, section: "Meta secrets: one file for all slots"}
+  - id: secrets-design-rules
+    title: "Secret design rules"
+    triggers: ["hint every secret", "server-checked secret"]
+    summary: "Hint and mark every secret, keep a found spot visible but inactive, and check an advantage secret on the server in multiplayer."
+    source: {file: references/secrets.md, section: Design rules}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits deep branches in the references: offline gains, tool wear, ghost recording, corpse run, endless mode and meta unlocks."
+    target: references/harvest.md
+  - code: untriggered_step
+    severity: low
+    detail: "The Other skills table omits godot-physics-system, godot-shader-basics, godot-procedural-generation and godot-multiplayer-sync, which the references name."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The Prove the loop note names scripts/godot/gameplay_scenarios.py, which lives outside the skill folder and is not bundled with the skill."
+    target: scripts/godot/gameplay_scenarios.py
+  - code: missing_finalize
+    severity: low
+    detail: "The skill ends with a report rule for loop variants but gives no final step that runs the headless check and reports its result."
+    target: report-variant
