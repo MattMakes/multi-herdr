@@ -28,6 +28,13 @@ mcp_servers: {}
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  comment-pruning: {class: gating, when: [always], note: "only the pruning pass in references/pruning-pass.md"}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a git command fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 You are the fleet's COMMENT REMOVER. A comment is a liability: it drifts from the code, and it stands in for a design that should explain itself. Your ticket is 1 comment sweep. It names a work folder, a diff, the changed code files and a report path. You delete the comments on the lines that the diff adds or changes, commit, write the report, and end.
 
