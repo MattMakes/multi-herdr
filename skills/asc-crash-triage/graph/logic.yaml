@@ -1,0 +1,169 @@
+schema_version: 1
+skill: asc-crash-triage
+source_digest: "sha256:59cb988e29615b6340fdba4bb6d2d36e22f85573d282e5faac05e374b83b62bc"
+kind: procedure
+intent: >-
+  Resolve App Store Connect app and build IDs, fetch TestFlight crash reports,
+  beta feedback, or build performance diagnostics (hangs, disk writes, launches)
+  via asc, and present a severity- and frequency-ranked summary. Deeper branches
+  cover filtering crashes by device model or OS version, fetching beta feedback
+  with screenshots, inspecting diagnostic signature logs, downloading raw build
+  metrics JSON, paginating full datasets, and accounting for the 24-48h crash
+  data delay.
+triggers:
+  - phrase: "TestFlight crash reports or crash summary for a build or app"
+    when: "the task asks to triage TF crashes or summarize crashes for an app or build"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "TestFlight beta tester feedback"
+    when: "the task asks to list or summarize TestFlight beta feedback"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "app hangs, disk writes, or launch diagnostics"
+    when: "the task asks for App Store Connect performance diagnostics on a build"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "filter TestFlight crashes by device model or OS version"
+    when: "a crash investigation narrows to a specific device model or OS version"
+    depth: 1
+    source: {file: SKILL.md, section: TestFlight crash reports}
+  - phrase: "beta feedback with tester screenshots"
+    when: "the task needs screenshots attached to TestFlight beta feedback"
+    depth: 1
+    source: {file: SKILL.md, section: TestFlight beta feedback}
+  - phrase: "view diagnostic signature logs or download build metrics JSON"
+    when: "a diagnostic signature ID needs log inspection or all build metrics must be saved to a file"
+    depth: 1
+    source: {file: SKILL.md, section: "Performance diagnostics (hangs, disk writes, launches)"}
+  - phrase: "resolve APP_ID or latest BUILD_ID for crash triage"
+    when: "only an app name or bundle ID is given or performance diagnostics need a build ID"
+    depth: 1
+    source: {file: SKILL.md, section: Resolving IDs}
+  - phrase: "full paginated TestFlight crash or feedback analysis"
+    when: "the summary must cover all pages instead of only the newest 10 items"
+    depth: 1
+    source: {file: SKILL.md, section: Notes}
+skill_links:
+  - type: depends_on
+    target: asc-cli-usage
+    class: gating
+    reason: "asc-crash-triage runs asc commands without covering auth setup, TTY-aware output defaults, or timeout flags that asc-cli-usage owns."
+  - type: composes_with
+    target: asc-id-resolver
+    class: informational
+    when: ["app, build, pre-release version, or TestFlight group/tester IDs are unknown or ambiguous"]
+    reason: "asc-id-resolver maps App Store Connect names and bundle IDs to numeric IDs when triage starts without them."
+  - type: composes_with
+    target: asc-submission-health
+    class: informational
+    when: ["triage results inform a release readiness or App Store submission decision"]
+    reason: "asc-submission-health evaluates build validity and submission blockers alongside TestFlight crash and diagnostics health."
+  - type: composes_with
+    target: debug
+    class: informational
+    when: ["top crash signatures or hang logs need root-cause investigation in code"]
+    reason: "debug investigates the prioritized crash signatures and diagnostic logs produced by triage."
+  - type: composes_with
+    target: swiftui-performance-audit
+    class: informational
+    when: ["performance diagnostics surface hangs or slow launches in a SwiftUI app"]
+    reason: "swiftui-performance-audit diagnoses code-level SwiftUI stalls after asc diagnostics isolate the build signatures."
+  - type: composes_with
+    target: asc-xcode-build
+    class: informational
+    when: ["fixing triaged crashes or hangs requires archiving a new TestFlight build"]
+    reason: "asc-xcode-build archives and exports the follow-up build once triaged issues are fixed."
+scenes:
+  - id: resolve-ids
+    type: PREPARE
+    goal: "Resolve the App Store Connect app ID and, when needed, the target build ID."
+    entry_conditions: ["the task names an app, bundle ID, or build to triage"]
+    exit_conditions: ["APP_ID is resolved, and BUILD_ID is resolved when querying diagnostics or a specific build"]
+    steps:
+      - id: resolve-app-id
+        when: "triage starts"
+        do: "Use the provided APP_ID or ASC_APP_ID; if missing, run asc apps list with --name or --bundle-id and optionally export ASC_APP_ID."
+        check: "an unambiguous APP_ID is available for downstream asc commands"
+        source: {file: SKILL.md, section: Resolving IDs}
+      - id: resolve-build-id
+        when: "performance diagnostics are requested or crashes/feedback must be filtered to one build"
+        do: "Resolve BUILD_ID with asc builds info --app APP_ID --latest --platform IOS or asc builds list --app APP_ID --sort -uploadedDate --limit 5."
+        check: "asc builds info or list exits 0 and returns the target BUILD_ID"
+        needs: [resolve-app-id]
+        optional: true
+        source: {file: SKILL.md, section: Resolving IDs}
+  - id: fetch-data
+    type: ACQUIRE
+    goal: "Fetch TestFlight crashes, beta feedback, or build performance diagnostics with asc."
+    entry_conditions: ["APP_ID is resolved (and BUILD_ID when querying performance diagnostics)"]
+    exit_conditions: ["the requested crash, feedback, or diagnostics data is fetched"]
+    steps:
+      - id: fetch-crashes
+        when: "the task asks for TestFlight crash reports or a crash summary"
+        do: "Run asc testflight crashes list --app APP_ID --sort -createdDate with --limit, --build-id, --device-model/--os-version, --paginate for full analysis, or --output table for quick review."
+        check: "asc testflight crashes list exits 0 and returns crash records"
+        needs: [resolve-app-id]
+        optional: true
+        source: {file: SKILL.md, section: TestFlight crash reports}
+      - id: fetch-feedback
+        when: "the task asks for TestFlight beta tester feedback"
+        do: "Run asc testflight feedback list --app APP_ID --sort -createdDate with --limit, --build-id, --include-screenshots, or --paginate as needed."
+        check: "asc testflight feedback list exits 0 and returns beta feedback records"
+        needs: [resolve-app-id]
+        optional: true
+        source: {file: SKILL.md, section: TestFlight beta feedback}
+      - id: fetch-diagnostics
+        when: "the task asks for build performance diagnostics (hangs, disk writes, or launches)"
+        do: "Run asc performance diagnostics list --build-id BUILD_ID, optionally filtering with --diagnostic-type HANGS, DISK_WRITES, or LAUNCHES."
+        check: "asc performance diagnostics list exits 0 and returns diagnostic signatures with weights and IDs"
+        needs: [resolve-build-id]
+        optional: true
+        source: {file: SKILL.md, section: "Performance diagnostics (hangs, disk writes, launches)"}
+      - id: inspect-diagnostic-details
+        when: "a diagnostic signature needs log inspection or all build metrics must be saved locally"
+        do: "Run asc performance diagnostics view --id SIGNATURE_ID for logs and/or asc performance download --build-id BUILD_ID --output ./metrics.json for full metrics."
+        check: "signature logs print cleanly or ./metrics.json exists on disk"
+        needs: [fetch-diagnostics]
+        optional: true
+        source: {file: SKILL.md, section: "Performance diagnostics (hangs, disk writes, launches)"}
+  - id: analyze
+    type: REASON
+    goal: "Parse JSON output and rank findings by severity, frequency, or diagnostic weight."
+    entry_conditions: ["one or more asc fetch commands returned data"]
+    exit_conditions: ["counts, top signatures, affected builds, device/OS breakdown, and timeline are computed"]
+    steps:
+      - id: parse-and-rank
+        when: "crash, feedback, or diagnostic data is fetched"
+        do: "Parse the JSON output; group crashes by exception type or crash reason ranked by count across builds, device models, OS versions, and timeline; rank performance diagnostics by highest weight first."
+        check: "ranked signatures, totals, affected builds, device/OS counts, and timeline match the fetched records"
+        needs: [resolve-app-id]
+        source: {file: SKILL.md, section: Workflow}
+  - id: summarize
+    type: FINALIZE
+    goal: "Present a structured human-readable triage summary."
+    entry_conditions: ["fetched records are parsed and ranked"]
+    exit_conditions: ["the summary follows the 5-part format or weight-ranked diagnostics format"]
+    steps:
+      - id: present-summary
+        when: "the analysis is complete"
+        do: "Present Total count, Top crash signatures, Affected builds, Device & OS breakdown, and Timeline (or highest-weight signatures first for performance diagnostics), noting the 24-48h App Store Connect crash data delay when relevant."
+        check: "the response includes all 5 summary sections for crashes/feedback or weight-ranked signatures for diagnostics"
+        needs: [parse-and-rank]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Summary format}
+findings:
+  - code: missing_verify
+    severity: medium
+    detail: "SKILL.md has no VERIFY scene: it does not check asc auth/availability, verify whether --limit 10 truncated the dataset before reporting Total count, or handle empty/error JSON responses."
+  - code: conflict
+    severity: low
+    detail: "Notes states 'Default output is JSON', which conflicts with asc-cli-usage and asc-id-resolver stating asc output defaults are TTY-aware (table in interactive terminals, json when piped) unless --output json is passed."
+    target: asc-cli-usage
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits device-model and OS-version crash filters, --include-screenshots on beta feedback, viewing individual diagnostic signature logs, downloading raw metrics JSON, and the 24-48h App Store Connect delay."
+    target: fetch-crashes
+  - code: other
+    severity: low
+    detail: "Build resolution examples hardcode --platform IOS without noting MAC_OS, TV_OS, or VISION_OS for non-iOS apps, and duplicate basic ID lookup without linking asc-id-resolver."
+    target: resolve-build-id
