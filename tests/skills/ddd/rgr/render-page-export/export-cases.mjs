@@ -20,9 +20,11 @@ function graphText(ws) {
   return asJson({ warnings, graph });
 }
 
+const flowSpec = (ws, warnings) => (f) => bp.sequenceSpec(ws, f.id, warnings);
+
 function sequenceText(ws) {
   const warnings = [];
-  const specs = ws.steps.connect.flows.map((f) => bp.sequenceSpec(ws, f.id, warnings));
+  const specs = ws.steps.connect.flows.map(flowSpec(ws, warnings));
   return asJson({ warnings, specs });
 }
 
@@ -71,12 +73,15 @@ const DELIVER_REPLIES = [
   ['silent.architecture.json', { status: 5, stdout: '', stderr: '' }],
 ];
 
+const specIn = (dir) => (entry) => writeSpec(dir, entry);
+const collectInto = (lines) => (s) => lines.push(s);
+
 function deliverRun(dir) {
   const blueprint = fakeBlueprint(dir);
-  const written = DELIVER_REPLIES.map((entry) => writeSpec(dir, entry));
+  const written = DELIVER_REPLIES.map(specIn(dir));
   const degraded = new Map([[written[0], [{ id: 'c1', label: 'One' }, { id: 'c2', label: 'Two' }]]]);
   const lines = [];
-  const result = bp.deliver(written, { blueprint, quality: 'showcase', log: (s) => lines.push(s), degraded });
+  const result = bp.deliver(written, { blueprint, quality: 'showcase', log: collectInto(lines), degraded });
   return `${lines.join('')}${asJson({ failed: result.failed, receipts: result.receipts })}`.split(dir).join('<tmp>');
 }
 
