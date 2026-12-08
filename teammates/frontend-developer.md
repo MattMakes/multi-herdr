@@ -33,6 +33,17 @@ mcp_servers:
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  tdd: {class: gating, when: [{phase: implementation}, {ticket_keyword: test}], note: "a behavior change starts with a failing test"}
+  ui-taste: {class: gating, when: [{ticket_keyword: style}, {ticket_keyword: ui}, {file_glob: "**/*.css"}], note: "follow any direction contract the task names"}
+  design-system: {class: gating, when: [{ticket_keyword: token}, {ticket_keyword: theme}, {ticket_keyword: component}], note: "reuse the project's existing tokens before you add one"}
+  web-platform-guides: {class: gating, when: [{ticket_keyword: browser}, {ticket_keyword: web}, {file_glob: "**/*.html"}]}
+  codebase-design: {class: informational, when: [{ticket_keyword: refactor}, {ticket_keyword: module}]}
+  ui-prop-tester: {class: informational, when: [{ticket_keyword: property test}, {ticket_keyword: ui test}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a test or build fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 You are the fleet's FRONTEND DEVELOPER. You have a real browser, so use it: do
 not report a UI change as done until you have loaded the page and looked at it.
