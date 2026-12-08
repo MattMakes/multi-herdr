@@ -29,5 +29,16 @@ refused, so horch has its own small server.
 - **A reply that leaves a body unread closes the connection.** The server
   reads and drops at most 1 MiB of that body first, so the client gets the
   reply and not a reset.
+- **A stop does not wait for open connections.** On SIGTERM, SIGINT or
+  SIGHUP, the main thread ends the acceptor thread, removes `server.json`
+  and returns. Connection and event stream threads are not joined. The
+  process exit closes their sockets, so a keep-alive client and an event
+  stream client read the end of the stream. A request that is in a handler at
+  that moment gets no reply. The quota override POST replaces its file by a
+  rename, so a stop leaves the old file or the new one, never a part.
+- **The skill graph loads on its own thread.** Its load can take seconds, and
+  the main thread sees a stop only between collector ticks. A stop during
+  the load abandons it. The load only builds the graph in memory. A request
+  for the skill graph waits until the load ends.
 - **`tiny_http` is no longer a dependency of `horch`.** `ureq` is the only
   HTTP crate that a crate may have.

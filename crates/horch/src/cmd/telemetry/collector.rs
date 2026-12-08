@@ -70,6 +70,17 @@ impl SkillGraphCache {
     }
 }
 
+fn load_skill_graph_aside(ctx: &RuntimeContext, wake: &Arc<Wake>) {
+    let (ctx, wake) = (ctx.clone(), Arc::clone(wake));
+    let _ = std::thread::Builder::new()
+        .name("skill-graph".into())
+        .spawn(move || {
+            if let Err(e) = wake.skill_graph.graph(&ctx) {
+                eprintln!("horch: warning: could not load the skill graph: {e}");
+            }
+        });
+}
+
 fn load_graph(ctx: &RuntimeContext) -> anyhow::Result<SkillGraph> {
     let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
     let roster = crate::cmd::load_roster_unwarned(ctx, None)?;
@@ -264,9 +275,7 @@ impl Running {
         )?;
         let mut running = Running::new(collector, lock);
         running.ledger_db = Some(ctx.paths.ledger_db.clone());
-        if let Err(e) = running.live.wake.skill_graph.graph(ctx) {
-            eprintln!("horch: warning: could not load the skill graph: {e}");
-        }
+        load_skill_graph_aside(ctx, &running.live.wake);
         running.server = server::start(ctx, running.live.clone());
         Ok(running)
     }
