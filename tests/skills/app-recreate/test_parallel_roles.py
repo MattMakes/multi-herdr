@@ -33,6 +33,7 @@ FAKE_HORCH = """#!/bin/sh
 echo "$*" >> "$FAKE_HORCH_LOG"
 if [ -n "$FAKE_HORCH_DELAY" ]; then sleep "$FAKE_HORCH_DELAY"; fi
 if [ "$FAKE_HORCH_FAIL" = "1" ]; then echo "no pane" >&2; exit 3; fi
+if [ -n "$FAKE_HORCH_CLAIMS" ] && ! grep -q '"kind": "start"' "$FAKE_HORCH_CLAIMS"; then exit 4; fi
 n=$(wc -l < "$FAKE_HORCH_LOG" | tr -d ' ')
 echo "spawned worker-$n (pane p$n)" >&2
 """
@@ -372,12 +373,28 @@ class ConcurrencyTest(ParallelRolesTest):
         r = self.cli("spawn", "observer", "--run-id", "smoke", "--task", self.c)
         self.assertEqual(r.returncode, 14, r.stderr)
 
-    def test_spawn_failure_records_an_abort_and_frees_the_claim(self) -> None:
+    def test_spawn_failure_ends_the_claim_and_frees_it(self) -> None:
         r = self.cli("spawn", "analyst", "--unit", CART, "--task", self.c, FAKE_HORCH_FAIL="1")
         self.assertEqual(r.returncode, 11, r.stderr)
         lines = jsonl(app_roles.log_path(self.task))
-        self.assertEqual([ln["kind"] for ln in lines], ["abort"])
+        self.assertEqual([(ln["kind"], ln.get("state")) for ln in lines], [("start", None), ("end", "error")])
+        self.assertEqual(self.status()["active"], [])
         self.spawn("analyst", "--unit", CART)
+
+    def test_the_claim_exists_before_the_pane_starts(self) -> None:
+        r = self.cli("spawn", "analyst", "--unit", CART, "--task", self.c,
+                     FAKE_HORCH_CLAIMS=str(app_roles.log_path(self.task)))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([w["worker"] for w in app_roles.workers(self.task)], ["worker-1"])
+
+    def test_an_abandoned_claim_has_a_close_command(self) -> None:
+        start = self.spawn("analyst", "--unit", CART)
+        close = ["recreate", "role-result", start["status_file"]]
+        self.assertEqual([w["close"] for w in self.status()["active"]], [close])
+        r = self.cli(*close[1:])
+        self.assertEqual(r.returncode, 12, r.stderr)
+        self.assertEqual(self.status()["active"], [])
+        self.assertIn(self.spawn_action("analyst", CART), self.next_actions())
 
 
 class BriefTest(ParallelRolesTest):

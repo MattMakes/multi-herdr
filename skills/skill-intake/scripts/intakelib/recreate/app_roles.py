@@ -763,12 +763,14 @@ def _append(t: Task, line: dict) -> None:
 def workers(t: Task) -> list[dict]:
     lines = _log_lines(t)
     ends = {ln["id"]: (i, ln) for i, ln in enumerate(lines) if ln.get("kind") == "end"}
+    panes = {ln["id"]: ln.get("worker") for ln in lines if ln.get("kind") == "worker"}
     found = []
     for i, ln in enumerate(lines):
         if ln.get("kind") == "start":
             end_at, end = ends.get(ln["id"], (None, {}))
             kept = {k: end[k] for k in END_KEPT if k in end}
-            found.append({**ln, "state": end.get("state", "running"), **kept, "started_at": i, "ended_at": end_at})
+            found.append({**ln, "worker": panes.get(ln["id"], ln.get("worker")), "state": end.get("state", "running"),
+                          **kept, "started_at": i, "ended_at": end_at})
     return found
 
 
@@ -841,14 +843,16 @@ def _start_line(t: Task, b: Brief, worker: str | None) -> dict:
 
 def _launch(t: Task, b: Brief) -> dict:
     write_json(snapshot_path(t, b.id), domain.take(t))
+    line = _start_line(t, b, None)
+    _append(t, line)
     try:
         worker = _run_spawn(b.claim.role, b.path)
     except RoleError as e:
-        _append(t, {"kind": "abort", "id": b.id, "brief": str(b.path), "at": now(), "reason": str(e)})
+        _append(t, {"kind": "end", "id": b.id, "state": "error", "at": now(), "at_ns": time.time_ns(),
+                    "incidents": [], "reason": str(e)})
         raise
-    line = _start_line(t, b, worker)
-    _append(t, line)
-    return line
+    _append(t, {"kind": "worker", "id": b.id, "worker": worker})
+    return {**line, "worker": worker}
 
 
 def spawn(t: Task, c: Claim) -> dict:

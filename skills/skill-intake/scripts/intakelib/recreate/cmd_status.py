@@ -381,7 +381,7 @@ def halted(t: Task) -> bool:
 
 def _active(w: dict) -> dict:
     return {"id": w["id"], "role": w["role"], "unit": w.get("unit"), "run_id": w.get("run_id"),
-            "worker": w.get("worker")}
+            "worker": w.get("worker"), "close": ["recreate", "role-result", w["status_file"]]}
 
 
 def _unit_report(t: Task, decision: dict | None, workers: list[dict]) -> tuple[dict, list[dict]]:
