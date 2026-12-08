@@ -9,6 +9,7 @@ struct Out {
 
 struct World {
     tmp: tempfile::TempDir,
+    now: Option<&'static str>,
 }
 
 impl World {
@@ -36,7 +37,14 @@ impl World {
         for (n, title) in [("t1", "One"), ("t2", "Two")] {
             std::fs::write(proj.join(format!("{n}.md")), format!("# Ticket {title}\n")).unwrap();
         }
-        World { tmp }
+        World { tmp, now: None }
+    }
+
+    fn at(now: &'static str) -> World {
+        World {
+            now: Some(now),
+            ..World::new()
+        }
     }
 
     fn proj(&self) -> PathBuf {
@@ -63,6 +71,9 @@ impl World {
         }
         if let Some(w) = worker {
             cmd.env("HORCH_WORKER_ID", w);
+        }
+        if let Some(now) = self.now {
+            cmd.env("HORCH_NOW", now);
         }
         let o = cmd.output().unwrap();
         Out {
@@ -500,7 +511,10 @@ fn the_unfinished_import_and_refusal_arms_print_their_pinned_text() {
 }
 
 fn world_with_a_claimed_task() -> (World, String) {
-    let w = World::new();
+    claimed_task_in(World::new())
+}
+
+fn claimed_task_in(w: World) -> (World, String) {
     w.ok(&["ledger", "run", "new", "r1", "--check-every", "10"]);
     w.ok(&["ledger", "add", "--file", "t1.md", "--primary", "dev"]);
     let id = w
@@ -521,7 +535,7 @@ fn world_with_a_claimed_task() -> (World, String) {
 
 #[test]
 fn watch_once_reports_in_text_and_json() {
-    let (w, _) = world_with_a_claimed_task();
+    let (w, _) = claimed_task_in(World::at("2026-12-01T10:00:00Z"));
     assert_eq!(
         w.ok(&["ledger", "watch", "--once"]),
         "No worker was due for a check.\n"
