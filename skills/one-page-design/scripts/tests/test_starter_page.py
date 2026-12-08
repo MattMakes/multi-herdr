@@ -188,13 +188,10 @@ def stub_path(test):
 def start_when_ready(folder, original, *args, **kwargs):
     proc = original(*args, **kwargs)
     (folder / "wrapper-pid").write_text(str(proc.pid))
-    deadline = time.monotonic() + 5
-    while not (folder / "ready").exists() and time.monotonic() < deadline:
+    while not (folder / "ready").exists():
+        if proc.poll() is not None:
+            raise RuntimeError("child did not start")
         time.sleep(0.01)
-    if not (folder / "ready").exists():
-        proc.kill()
-        proc.wait()
-        raise RuntimeError("child did not start")
     return proc
 
 
@@ -282,7 +279,8 @@ def stop(signum, frame):
     sys.exit(0)
 signal.signal(signal.SIGTERM, stop)
 child = subprocess.Popen([{str(child)!r}])
-signal.pause()
+os.waitpid(child.pid, 0)
+sys.exit(1)
 """)
         original = subprocess.Popen
         try:
