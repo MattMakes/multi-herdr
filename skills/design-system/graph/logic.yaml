@@ -1,0 +1,203 @@
+schema_version: 1
+skill: design-system
+source_digest: "sha256:2ac8bc60c2ffafe012b94c7aabbabe19b0443512c23251a350be0873bfb6af4e"
+kind: workflow
+intent: >-
+  Build 1 source of truth for visual decisions in code and prove it holds:
+  audit existing token sources, set a direction, generate palette ramps with
+  scripts/palette.py, define primitive, semantic and component token layers,
+  wire them into Tailwind v3, Tailwind v4 or shadcn/ui, handle dark mode,
+  grep for raw values, and write DESIGN.md plus a theme record. Deep branches
+  cover exact brand pins (pin-exact, pin-pull, pin-near), palette.py derive for
+  status overrides, the W3C DTCG token JSON, migration from flat values, the
+  style risk ratings and the 10-part UX pass.
+triggers:
+  - phrase: "create or audit a design system, tokens or a theme in code"
+    when: "the task needs design tokens, CSS variables or a Tailwind or shadcn/ui theme"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "write or update DESIGN.md"
+    when: "agents and people must build screens from a written design record"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "dark mode or component state specs"
+    when: "the task adds dark mode or specs variants, sizes and states of a component"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "UI drifted with raw hex values or random spacing"
+    when: "an existing UI has raw values, missing states or a broken dark mode"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "move a theme between Tailwind v3, Tailwind v4 and shadcn/ui"
+    when: "a theme must be remapped between Tailwind versions or shadcn/ui"
+    depth: 1
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "pin an exact brand colour in a generated ramp"
+    when: "a brand hex must appear unchanged at 1 stop of a family"
+    depth: 2
+    source: {file: references/palette-generation.md, section: Exact brand colours}
+  - phrase: "override status fills with palette.py derive"
+    when: "a theme overrides status fills, tints or contrast grounds on a base palette"
+    depth: 2
+    source: {file: references/tokens.md, section: Role derivation}
+  - phrase: "check contrast of translucent colours and component pairs"
+    when: "a tint or overlay must be composited before the ratio is measured"
+    depth: 2
+    source: {file: references/tokens.md, section: Contrast check}
+  - phrase: "export tokens as W3C DTCG JSON or migrate flat values"
+    when: "tokens must move to the DTCG format or from flat values to layers"
+    depth: 2
+    source: {file: references/tokens.md, section: Token JSON (W3C DTCG)}
+  - phrase: "style with high accessibility risk such as Neumorphism"
+    when: "a chosen style is rated high or conditional and needs listed mitigations"
+    depth: 2
+    source: {file: references/styles.md, section: How to use}
+  - phrase: "language-specific font pairing for multilingual text"
+    when: "the product needs Noto or other multilingual font fallbacks"
+    depth: 2
+    source: {file: references/font-pairings.md, section: Multilingual (Noto and friends)}
+  - phrase: "dark mode toggle with prefers-color-scheme"
+    when: "the project needs a stored user override of the colour mode"
+    depth: 2
+    source: {file: references/shadcn-tailwind.md, section: Dark mode toggle}
+  - phrase: "record a theme decision with a verification map"
+    when: "a theme record needs front matter, contrast evidence rows and DEC entries"
+    depth: 2
+    source: {file: references/theme-spec-template.md, section: "Body sections, in this order"}
+  - phrase: "ARIA pattern for a dialog, table or alert"
+    when: "a component spec needs the ARIA role and keyboard behavior"
+    depth: 2
+    source: {file: references/components.md, section: ARIA quick reference}
+skill_links:
+  - type: composes_with
+    target: ui-taste
+    when: ["the task needs page-level taste or layout critique"]
+    reason: "SKILL.md sends page-level taste and layout critique to ui-taste."
+  - type: composes_with
+    target: brand-identity
+    when: ["brand voice, positioning or logo rules are needed"]
+    reason: "SKILL.md sends brand voice, positioning and logo rules to brand-identity; brand values override the reference palettes."
+  - type: composes_with
+    target: motion-gsap
+    when: ["the task needs animation choreography"]
+    reason: "SKILL.md sends animation choreography to motion-gsap."
+  - type: composes_with
+    target: art-direction
+    when: ["the style choice needs taste judgment"]
+    reason: "references/styles.md sends art direction and taste judgment to art-direction."
+  - type: similar_to
+    target: ui-redesign
+    reason: "both change the visual layer of an existing UI; design-system owns tokens and specs, ui-redesign owns screen changes."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the existing token sources and choose the direction."
+    entry_conditions: ["the task needs tokens, a theme or a DESIGN.md"]
+    exit_conditions: ["a token source list, an extend or create decision and a direction paragraph exist"]
+    steps:
+      - id: audit-existing
+        when: "the repository may hold token sources"
+        do: "Search for :root properties, @theme blocks, tailwind.config theme keys, components.json, CSS-in-JS themes and DESIGN.md, and count raw values in components."
+        check: "a written list of every token source with its path and a decision to extend or create"
+        source: {file: SKILL.md, section: Workflow}
+      - id: set-direction
+        when: "the token sources are listed"
+        do: "Choose a style, seed colors and a font pairing from brand inputs or from styles.md, palettes.md and font-pairings.md, and ask with horch tell orchestrator when product type, modes or accessibility target is missing."
+        check: "1 paragraph names style, seed colors, fonts, density and modes, each with a 1-line reason"
+        needs: [audit-existing]
+        source: {file: SKILL.md, section: Workflow}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Generate the palette and primitive scales."
+    entry_conditions: ["the direction paragraph exists"]
+    exit_conditions: ["ramps and primitives exist in 1 block or file"]
+    steps:
+      - id: generate-palette
+        when: "seed colors are chosen"
+        do: "Run palette.py ramp with a seed per family, add pins for exact brand colors, and define primitives from tokens.md and font-pairings.md."
+        check: "the script exits 0, every ramp is monotonic, closest_delta_e is about 15 or more and primitives hold no meaning in their names"
+        needs: [set-direction]
+        source: {file: SKILL.md, section: Workflow}
+  - id: act
+    type: ACT
+    goal: "Define semantic and component tokens and wire them into the code."
+    entry_conditions: ["primitives exist"]
+    exit_conditions: ["the project builds with the tokens and dark mode"]
+    steps:
+      - id: define-semantic
+        when: "primitives exist"
+        do: "Use the derived light and dark roles from palette.json and edit a role only for a written reason."
+        check: "palette.py check and the contrast table in tokens.md pass, including after a hand edit"
+        needs: [generate-palette]
+        source: {file: SKILL.md, section: Workflow}
+      - id: spec-components
+        when: "semantic tokens exist"
+        do: "Write a state matrix and a spec per component using the States and Spec template sections of components.md."
+        check: "a state matrix per component has no empty cell and component tokens point at semantic tokens only"
+        needs: [define-semantic]
+        source: {file: SKILL.md, section: Workflow}
+      - id: wire-code
+        when: "component specs exist"
+        do: "Emit CSS variables, map them into the Tailwind v4 @theme inline block or the v3 config and align shadcn/ui variables using shadcn-tailwind.md."
+        check: "the project builds, bg-primary text-primary-foreground renders the token value and theme switching changes only semantic variables"
+        needs: [spec-components]
+        source: {file: SKILL.md, section: Workflow}
+      - id: dark-mode
+        when: "the required modes include dark"
+        do: "Override semantic tokens only and follow the Dark mode rules of tokens.md."
+        check: "contrast and screenshots pass the Pre-delivery pass of ux-guidelines.md when a browser tool is available"
+        needs: [wire-code]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: verify
+    type: VERIFY
+    goal: "Prove the code obeys the system."
+    entry_conditions: ["tokens are wired and dark mode is done or skipped"]
+    exit_conditions: ["raw-value greps are clean or each hit has a reason"]
+    steps:
+      - id: grep-raw-values
+        when: "the tokens are wired"
+        do: "Run the color grep and the spacing grep over src, then check focus, reduced motion and responsive behavior per ux-guidelines.md sections 1 and 4."
+        check: "zero hits outside token files, or each remaining hit has a written reason"
+        needs: [wire-code]
+        source: {file: SKILL.md, section: Workflow}
+      - id: review-checklist
+        when: "the greps are clean"
+        do: "Walk the 8 review checklist items, including palette.py check in every mode and the 4 breakpoints."
+        check: "every checklist item is ticked or has a reason"
+        needs: [grep-raw-values]
+        source: {file: SKILL.md, section: Review checklist}
+  - id: finalize
+    type: FINALIZE
+    goal: "Record the system in DESIGN.md and the theme record."
+    entry_conditions: ["the review checklist passed"]
+    exit_conditions: ["DESIGN.md and the theme record match the code"]
+    steps:
+      - id: write-design-md
+        when: "the checks pass"
+        do: "Write or update DESIGN.md and the theme record from design-md-template.md and theme-spec-template.md, in the order those sections give."
+        check: "every DESIGN.md value matches the code, a new screen can be built from it alone and the record names a failing-capable test for each contract"
+        needs: [review-checklist]
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits palette pins, palette.py derive, DTCG token JSON, flat-value migration and the theme record, which sit 2 links deep in references."
+    target: references/tokens.md
+  - code: missing_verify
+    severity: low
+    detail: "Step 7 (dark mode) has a check that depends on a browser tool and gives no fallback when none is available."
+    target: dark-mode
+  - code: untriggered_step
+    severity: low
+    detail: "Step 3 says the script exits 0 but never gives the command; the command appears only in references/palette-generation.md."
+    target: generate-palette
+  - code: dead_command_ref
+    severity: low
+    detail: "The review checklist names palette.py check without the path scripts/palette.py; a worker must read palette-generation.md to find python3 -I skills/design-system/scripts/palette.py."
+    target: review-checklist
+  - code: other
+    severity: medium
+    detail: "No step says what to do when palette.py check exits 1 or a ramp is not monotonic; the recovery lives in the Read warnings section of palette-generation.md only."
+    target: define-semantic
