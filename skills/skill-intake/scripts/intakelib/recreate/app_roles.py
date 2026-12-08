@@ -781,18 +781,28 @@ def _append(t: Task, line: dict) -> None:
         f.write(json.dumps(line, ensure_ascii=True) + "\n")
 
 
+@dataclass(frozen=True)
+class Log:
+    ends: dict[str, tuple[int, dict]]
+    panes: dict[str, str | None]
+
+    @classmethod
+    def of(cls, lines: list[dict]) -> Log:
+        ends = {ln["id"]: (i, ln) for i, ln in enumerate(lines) if ln.get("kind") == "end"}
+        return cls(ends, {ln["id"]: ln.get("worker") for ln in lines if ln.get("kind") == "worker"})
+
+    def worker(self, i: int, start: dict) -> dict:
+        end_at, end = self.ends.get(start["id"], (None, {}))
+        kept = {k: end[k] for k in END_KEPT if k in end}
+        pane = self.panes.get(start["id"], start.get("worker"))
+        return {**start, "worker": pane, "state": end.get("state", "running"), **kept, "started_at": i,
+                "ended_at": end_at}
+
+
 def workers(t: Task) -> list[dict]:
     lines = _log_lines(t)
-    ends = {ln["id"]: (i, ln) for i, ln in enumerate(lines) if ln.get("kind") == "end"}
-    panes = {ln["id"]: ln.get("worker") for ln in lines if ln.get("kind") == "worker"}
-    found = []
-    for i, ln in enumerate(lines):
-        if ln.get("kind") == "start":
-            end_at, end = ends.get(ln["id"], (None, {}))
-            kept = {k: end[k] for k in END_KEPT if k in end}
-            found.append({**ln, "worker": panes.get(ln["id"], ln.get("worker")), "state": end.get("state", "running"),
-                          **kept, "started_at": i, "ended_at": end_at})
-    return found
+    log = Log.of(lines)
+    return [log.worker(i, ln) for i, ln in enumerate(lines) if ln.get("kind") == "start"]
 
 
 def _contract_clash(w: dict, c: Claim) -> bool:
@@ -885,8 +895,7 @@ def _launch(t: Task, b: Brief) -> dict:
     try:
         worker = _run_spawn(b.claim.role, b.path)
     except RoleError as e:
-        _append(t, {"kind": "end", "id": b.id, "state": "error", "at": now(), "at_ns": time.time_ns(),
-                    "incidents": [], "reason": str(e)})
+        _append(t, error_end(b.id, str(e)))
         raise
     _append(t, {"kind": "worker", "id": b.id, "worker": worker})
     return {**line, "worker": worker}
@@ -1135,26 +1144,37 @@ END_DIGESTS = {"sanitizer": _draft_digests, "standin-sanitizer": _draft_digests,
                "scaffold": _report_digest, "reviewer": _review_digests, "scaffold-review": _review_digests, "observer": _plan_digest}
 
 
-def _end_line(t: Task, w: dict, doc, problems: list[str], incidents: list[dict], after: dict) -> dict:
-    ok = not problems and doc.get("status") == "ok"
-    digests = END_DIGESTS.get(app_domain.set_key(w["role"], w.get("unit")), _no_digests)(t, w, after) if ok else {}
+def error_end(worker_id: str, reason: str) -> dict:
+    return {"kind": "end", "id": worker_id, "state": "error", "at": now(), "at_ns": time.time_ns(), "incidents": [],
+            "reason": reason}
+
+
+def _end_digests(t: Task, w: dict, after: dict, ok: bool) -> dict:
+    digests = END_DIGESTS.get(app_domain.set_key(w["role"], w.get("unit")), _no_digests) if ok else _no_digests
+    return {"own_sha256": app_domain.own_digests(t, w, after), **digests(t, w, after)}
+
+
+def _end_line(t: Task, w: dict, ok: bool, incidents: list[dict], after: dict) -> dict:
     return {"kind": "end", "id": w["id"], "state": "done" if ok else "error", "at": now(), "at_ns": time.time_ns(),
-            "incidents": [i["incident_id"] for i in incidents], "own_sha256": app_domain.own_digests(t, w, after),
-            **digests}
+            "incidents": [i["incident_id"] for i in incidents], **_end_digests(t, w, after, ok)}
+
+
+def _window(t: Task, w: dict) -> Window:
+    try:
+        return Window(t, _before(t, w), take(t), _since(t, w))
+    except RoleError as e:
+        _append(t, error_end(w["id"], str(e)))
+        raise
 
 
 def _settle(t: Task, path: Path) -> tuple[dict, dict, list[str]]:
     w = _running(t, path)
-    try:
-        window = Window(t, _before(t, w), take(t), _since(t, w))
-    except RoleError as e:
-        _append(t, {"kind": "end", "id": w["id"], "state": "error", "at": now(), "at_ns": time.time_ns(),
-                    "incidents": [], "reason": str(e)})
-        raise
+    window = _window(t, w)
     doc, problems = _checked_status(t, w, path, window)
     incidents = _domain_check(t, w, window, doc)
     problems += [f"domain incident {i['incident_id']}: {i['notes']}" for i in incidents]
-    _append(t, _end_line(t, w, doc, problems, incidents, window.after))
+    ok = not problems and doc.get("status") == "ok"
+    _append(t, _end_line(t, w, ok, incidents, window.after))
     return w, doc, problems
 
 

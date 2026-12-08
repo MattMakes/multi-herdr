@@ -391,14 +391,22 @@ def pre_gate_actions(t: Task, workers: list[dict]) -> list[dict]:
     return _audit_steps(t, workers)
 
 
-def gate_actions(t: Task, gate: str, workers: list[dict]) -> list[dict]:
-    if gate == "not-approved":
-        return pre_gate_actions(t, workers)
-    if gate != "awaiting" or _auditing(workers):
-        return []
+def _approval_step(t: Task) -> dict:
     if app_roles.audit_digest(t) != app_roles.packet_audit(t):
-        return [action("triage", None, None, ["triage", "--task", str(t.c)])]
-    return [action("gate1", None, None, ["gate1", "--task", str(t.c), "--decision", "<decision.json>"], "operator")]
+        return action("triage", None, None, ["triage", "--task", str(t.c)])
+    return action("gate1", None, None, ["gate1", "--task", str(t.c), "--decision", "<decision.json>"], "operator")
+
+
+def awaiting_actions(t: Task, workers: list[dict]) -> list[dict]:
+    return [] if _auditing(workers) else [_approval_step(t)]
+
+
+GATE_ACTIONS = {"not-approved": pre_gate_actions, "awaiting": awaiting_actions}
+
+
+def gate_actions(t: Task, gate: str, workers: list[dict]) -> list[dict]:
+    build = GATE_ACTIONS.get(gate)
+    return build(t, workers) if build else []
 
 
 def halted(t: Task) -> bool:

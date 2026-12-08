@@ -197,8 +197,7 @@ def _write(worker: dict, buckets: list[tuple[Path, list, str]]) -> list[dict]:
 
 def check(task: Task, worker: dict, siblings: list[dict], before: dict, after: dict,
           claims: frozenset = frozenset()) -> list[dict]:
-    found = outside(Scope(task, worker, siblings, claims, after), before)
-    return _write(worker, _buckets(task, worker, found, after))
+    return _write(worker, _buckets(task, worker, outside(Scope(task, worker, siblings, claims, after), before), after))
 
 
 def _incident_doc(path: Path):
