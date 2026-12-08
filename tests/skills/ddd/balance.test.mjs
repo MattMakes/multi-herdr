@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { balanceDelta, checkWorkspace, draftBalance, draftFinal, integrationMath, run1Problems, verifyFinal } from '../../../skills/ddd-orchestrate/scripts/lib/balance.mjs';
+import { secBalance } from '../../../skills/ddd-orchestrate/scripts/lib/render/page/balance.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..', '..');
@@ -569,4 +571,369 @@ test('final --draft writes no file', (t) => {
   const dir = workspace(t, 'run1');
   ddd('balance', 'final', dir, '--draft');
   assert.equal(fs.existsSync(path.join(dir, FINAL)), false);
+});
+
+const STEP_FILES = {
+  decompose: DECOMPOSE,
+  strategize: '04-strategize/strategize.json',
+  connect: '05-connect/connect.json',
+  organise: '06-organise/organise.json',
+  discover: '02-discover/discover.json',
+};
+const fixtureJson = (root, rel) => JSON.parse(fs.readFileSync(path.join(root, rel), 'utf8'));
+const stepEntry = ([step, rel]) => [step, fixtureJson(MEALKIT, rel)];
+const draftSteps = () => Object.fromEntries(Object.entries(STEP_FILES).map(stepEntry));
+const run1Doc = () => fixtureJson(path.join(FIXTURES, 'run1'), BALANCE);
+const verdictFixture = (name) => fixtureJson(path.join(FIXTURES, 'verdicts'), `${name}.json`);
+const isId = (id) => (x) => x.id === id;
+const ofId = (id) => (list) => list.filter(isId(id));
+const changeOf = (d) => [d.id, d.change];
+const sourceRefOf = (i) => i.source_ref;
+const noteSummary = (n) => [n.id, n.kind, n.for, n.text];
+
+function draftWith(edit) {
+  const steps = draftSteps();
+  edit(steps);
+  return draftBalance(steps, null);
+}
+
+function withVerdict(name) {
+  const doc = run1Doc();
+  const fixture = verdictFixture(name);
+  doc.integrations = replaceById(doc.integrations, fixture.integration);
+  return Object.assign(doc, withoutIntegration(fixture));
+}
+
+const subscriptionsGeneric = (steps) => { findSubdomain(steps, 'subscriptions').type = 'generic'; };
+const findSubdomain = (steps, name) => steps.strategize.classifications.find((c) => c.subdomain === name);
+const noClassifications = (steps) => { steps.strategize.classifications = []; };
+const distributedConcern = (steps) => { steps.connect.coupling_concerns[0].smell = 'distributed-transaction'; };
+const splitTeams = (steps) => { steps.organise.teams = [{ id: 'a', owns_contexts: ['subscriptions'] }, { id: 'b', owns_contexts: ['billing', 'fulfilment'] }]; };
+const addMessage = (message) => (steps) => { steps.connect.messages.push(message); };
+const dropDeployableCount = (steps) => { delete steps.organise.deployable_count; };
+
+function undecidedR2(steps) {
+  delete steps.decompose.relationships[1].pattern;
+  steps.connect.integration_patterns = [];
+}
+
+function bankParty(steps) {
+  delete steps.discover;
+  steps.connect.parties = [{ id: 'bank', kind: 'external-system' }, { id: 'subscriber', kind: 'user' }];
+  steps.connect.messages.push({ id: 'pay-out', producer: 'billing', consumers: ['bank'] });
+}
+
+test('draft adds a risk note for low-cohesion with low volatility', () => {
+  const doc = draftWith(subscriptionsGeneric);
+  assert.equal(byId(doc, 'R1').note_id, 'N1');
+  assert.deepEqual(doc.notes_for_downstream.map(noteSummary), [['N1', 'risk', ['decompose'], 'R1 is low-cohesion with low volatility (score 2). No decision is needed.']]);
+  assert.deepEqual(doc.decisions, []);
+});
+
+test('draft rates a context with no classified subdomain as volatile', () => {
+  const r1 = byId(draftWith(noClassifications), 'R1');
+  assert.deepEqual([r1.volatility, r1.volatility_score, r1.volatility_evidence],
+    ['high', 3, 'strategize: subscriptions has no classified subdomain, so it rates as volatile']);
+});
+
+test('draft rates a distributed-transaction concern as functional', () => {
+  const cc1 = byId(draftWith(distributedConcern), 'CC1');
+  assert.deepEqual([cc1.strength, cc1.strength_evidence], ['functional', 'CC1: concern smell distributed-transaction']);
+});
+
+test('draft marks a relationship with no pattern and no mechanism as undecided', () => {
+  const r2 = byId(draftWith(undecidedR2), 'R2');
+  assert.deepEqual([r2.pattern, r2.mechanism, r2.strength_evidence], ['undecided', 'undecided', 'R2: pattern undecided drafts as model']);
+});
+
+test('draft rates contexts of different teams as other-team', () => {
+  const r1 = byId(draftWith(splitTeams), 'R1');
+  assert.deepEqual([r1.distance, r1.distance_evidence], ['other-team', 'organise: subscriptions and billing have different owners, or one is an external system']);
+});
+
+test('draft keeps 1 integration for each external pair', () => {
+  const doc = draftWith(addMessage({ id: 'refund-card', producer: 'billing', consumers: ['stripe'], contract: 'conformist' }));
+  assert.deepEqual(ofId('EXT-billing-stripe')(doc.integrations).map(sourceRefOf), ['charge-card']);
+});
+
+test('draft takes the delivery of an external message that no flow step carries', () => {
+  const ext = byId(draftWith(addMessage({ id: 'book-courier', producer: 'fulfilment', consumers: ['courier'], delivery: 'async' })), 'EXT-fulfilment-courier');
+  assert.deepEqual([ext.upstream, ext.downstream, ext.pattern, ext.mechanism], ['courier', 'fulfilment', 'undecided', 'async']);
+});
+
+test('draft marks an external message with no delivery as undecided', () => {
+  const ext = byId(draftWith(addMessage({ id: 'book-courier', producer: 'fulfilment', consumers: ['courier'] })), 'EXT-fulfilment-courier');
+  assert.equal(ext.mechanism, 'undecided');
+});
+
+test('draft reads external systems from the connect parties', () => {
+  const ids = draftWith(bankParty).integrations.map(idOf);
+  assert.deepEqual(ids, ['R1', 'R2', 'CC1', 'EXT-billing-bank']);
+});
+
+test('draft counts the deployables when organise has no deployable_count', () => {
+  const doc = draftWith(dropDeployableCount);
+  assert.deepEqual([doc.deployable_count, doc.distance_threshold], [2, 'other-deployable']);
+});
+
+test('draft defaults the mode and depth without a manifest', () => {
+  const doc = draftBalance(draftSteps(), null);
+  assert.deepEqual([doc.mode, doc.depth], ['interactive', 'standard']);
+});
+
+test('draft copies the mode and depth of the manifest', () => {
+  const doc = draftBalance(draftSteps(), { mode: 'auto', depth: 'light' });
+  assert.deepEqual([doc.mode, doc.depth, doc.inputs[0]], ['auto', 'light', 'ddd/03-decompose/decompose.json']);
+});
+
+test('integration math reports a distance_score that does not match the distance', () => {
+  const problems = integrationMath({ ...byId(run1Doc(), 'R2'), distance_score: 2 }, 'other-deployable');
+  assert.ok(problems.includes('integrations[R2]: distance_score 2 does not match distance other-deployable (3)'), problems.join('\n'));
+});
+
+test('integration math reports a volatility_score that does not match the volatility', () => {
+  const problems = integrationMath({ ...byId(run1Doc(), 'R2'), volatility_score: 3 }, 'other-deployable');
+  assert.ok(problems.includes('integrations[R2]: volatility_score 3 does not match volatility low'), problems.join('\n'));
+});
+
+test('check reports a missing balance document', () => {
+  assert.deepEqual(run1Problems(null, {}), { errors: ['07-balance/balance.json is missing - run ddd balance draft'], warnings: [] });
+});
+
+test('check reports a distance_threshold that the deployable count does not give', () => {
+  const doc = { ...run1Doc(), distance_threshold: 'other-module' };
+  assert.ok(run1Problems(doc, draftSteps()).errors.includes('distance_threshold is other-module but deployable_count 2 gives other-deployable'));
+});
+
+test('check needs the warning note to have kind risk', () => {
+  const doc = withVerdict('low-cohesion');
+  doc.notes_for_downstream[0].kind = 'boundary';
+  assert.deepEqual(run1Problems(doc, draftSteps()).errors, ['integrations[R1]: note N1 must have kind risk']);
+});
+
+test('check needs the warning note to exist', () => {
+  const doc = { ...withVerdict('low-cohesion'), notes_for_downstream: [] };
+  assert.deepEqual(run1Problems(doc, draftSteps()).errors, ['integrations[R1]: note N1 is missing from notes_for_downstream']);
+});
+
+test('check needs the warning note to go to decompose or organise', () => {
+  const doc = withVerdict('low-cohesion');
+  doc.notes_for_downstream[0].for = ['connect'];
+  assert.deepEqual(run1Problems(doc, draftSteps()).errors, ['integrations[R1]: note N1 is not addressed to decompose or organise']);
+});
+
+test('check skips the coverage rule without decompose and connect', () => {
+  assert.deepEqual(run1Problems(run1Doc(), { organise: draftSteps().organise }).errors, []);
+});
+
+test('check reports only schema errors for a balance document that breaks the schema', (t) => {
+  const dir = workspace(t, 'run1');
+  updateJson(dir, BALANCE, { integrations: 'none' });
+  const result = checkWorkspace(dir);
+  assert.ok(result.errors.length > 0);
+  assert.deepEqual([result.errors.filter((e) => e.startsWith('balance')).length, result.warnings], [result.errors.length, []]);
+});
+
+function patchSchema(dir, name, edit) {
+  const rel = `10-contracts/schemas/${name}.schema.json`;
+  const schema = readJson(dir, rel);
+  edit(schema);
+  writeJson(dir, rel, schema);
+}
+
+const run2Workspace = (t) => workspace(t, 'run1', 'run2');
+const finalErrors = (dir) => verifyFinal(dir).errors;
+const refProperty = (name, type) => (schema) => { schema.properties[name] = { $ref: `#/$defs/${type}` }; schema.$defs = { [type]: { type: 'string' } }; };
+
+const SUBSCRIPTION_LEAK = 'contract choose-meals: field subscription publishes the internal aggregate type Subscription of subscriptions as a cross-context contract type';
+
+test('final reports an internal aggregate of its own context once for each code entry that names it', (t) => {
+  const dir = run2Workspace(t);
+  patchSchema(dir, 'choose-meals', refProperty('subscription', 'Subscription'));
+  assert.deepEqual(finalErrors(dir), [SUBSCRIPTION_LEAK, SUBSCRIPTION_LEAK]);
+});
+
+test('final accepts a contract that carries a value object of its own context', (t) => {
+  const dir = run2Workspace(t);
+  patchSchema(dir, 'choose-meals', refProperty('recipe', 'RecipeId'));
+  assert.deepEqual(finalErrors(dir), []);
+});
+
+function nestedTypes(schema) {
+  schema['x-type'] = 'MealsChosen';
+  schema.properties.lines = { type: 'array', items: { allOf: [{ title: 'WeekChoice' }] } };
+  schema.properties.extra = { type: 'object', additionalProperties: { 'x-domain-type': 'Week' } };
+}
+
+test('final finds domain types at the root and inside items, allOf and additionalProperties', (t) => {
+  const dir = run2Workspace(t);
+  patchSchema(dir, 'week-charged', nestedTypes);
+  assert.deepEqual(finalErrors(dir), [
+    'contract week-charged: field (root) carries domain type MealsChosen of bounded context subscriptions',
+    'contract week-charged: field lines carries domain type WeekChoice of bounded context subscriptions',
+    'contract week-charged: field extra carries domain type Week of bounded context subscriptions',
+  ]);
+});
+
+test('final reads a contract schema whose name does not end in .schema.json', (t) => {
+  const dir = run2Workspace(t);
+  patchSchema(dir, 'week-charged', refProperty('recipe', 'RecipeId'));
+  fs.renameSync(path.join(dir, '10-contracts/schemas/week-charged.schema.json'), path.join(dir, '10-contracts/schemas/week-charged.json'));
+  patchItem(dir, '10-contracts/contracts.json', 'entries', 'week-charged', { schema: 'ddd/10-contracts/schemas/week-charged.json' });
+  assert.deepEqual(finalErrors(dir), ['contract week-charged: field recipe carries domain type RecipeId of bounded context subscriptions']);
+});
+
+test('final reports a missing implementation plan', (t) => {
+  const dir = run2Workspace(t);
+  fs.rmSync(path.join(dir, PLAN));
+  assert.deepEqual(finalErrors(dir), ['Slice 0: 09-code/implementation-plan.md is missing']);
+});
+
+test('final reports a plan with no Slice 0 section', (t) => {
+  const dir = run2Workspace(t);
+  writeText(dir, PLAN, '# Plan\n\n## Slice 1\n- R1 fitness test\n');
+  assert.deepEqual(finalErrors(dir), ['Slice 0: 09-code/implementation-plan.md has no Slice 0 section']);
+});
+
+test('final reads a Slice 0 section that runs to the end of the plan', (t) => {
+  const dir = run2Workspace(t);
+  writeText(dir, PLAN, readText(dir, PLAN).split('## Slice 1')[0]);
+  assert.deepEqual(finalErrors(dir), []);
+});
+
+test('final reports a missing balance-final.json', (t) => {
+  const dir = run2Workspace(t);
+  fs.rmSync(path.join(dir, FINAL));
+  const result = verifyFinal(dir);
+  assert.deepEqual([result.errors, result.warnings, result.doc], [['07-balance/balance-final.json is missing - run ddd balance final --draft'], [], null]);
+});
+
+test('final reports a balance-final.json that is not JSON', (t) => {
+  const dir = run2Workspace(t);
+  writeText(dir, FINAL, 'not json');
+  assert.deepEqual(finalErrors(dir), ['07-balance/balance-final.json is not valid JSON']);
+});
+
+function defineOutbound(dir, context, outbound) {
+  const rel = '08-define/define.json';
+  const doc = readJson(dir, rel);
+  findContext(doc.canvases, context).outbound = outbound;
+  writeJson(dir, rel, doc);
+}
+
+const findContext = (list, context) => list.find((c) => c.context === context);
+const sourceText = (doc, ref) => doc.sources.find((s) => s.ref === ref)?.text;
+
+function addPorts(dir, context, ports) {
+  const rel = '09-code/code.json';
+  const doc = readJson(dir, rel);
+  findContext(doc.contexts, context).ports.push(...ports);
+  writeJson(dir, rel, doc);
+}
+
+test('final --draft adds 1 integration for each new define pair', (t) => {
+  const dir = workspace(t, 'run1');
+  dropItem(dir, 'integrations', 'R2');
+  defineOutbound(dir, 'fulfilment', [{ collaborator: 'billing', relationship: 'conformist' }]);
+  const doc = draftFinal(dir);
+  assert.deepEqual(doc.integrations.map(idOf), ['R1', 'CC1', 'EXT-billing-stripe', 'DEF-billing-fulfilment']);
+  assert.deepEqual([byId(doc, 'DEF-billing-fulfilment').pattern, byId(doc, 'DEF-billing-fulfilment').source_ref], ['published-language', 'define:billing']);
+});
+
+test('final --draft lists a driven port with an ACL description as a gateway', (t) => {
+  const dir = workspace(t, 'run1');
+  addPorts(dir, 'billing', [{ name: 'StripeAdapter', kind: 'driven', description: 'ACL in front of Stripe' }, { name: 'TaxGateway', kind: 'driven' }]);
+  const doc = draftFinal(dir);
+  assert.deepEqual([sourceText(doc, 'code:billing:StripeAdapter'), sourceText(doc, 'code:billing:TaxGateway')], ['ACL in front of Stripe', '']);
+});
+
+test('final --draft leaves run_1_produced_at empty when Run 1 has no produced_at', (t) => {
+  const dir = workspace(t, 'run1');
+  updateJson(dir, BALANCE, { produced_at: undefined });
+  assert.equal(draftFinal(dir).run_1_produced_at, '');
+});
+
+const rated = (id, verdict, score) => ({ id, verdict, score });
+
+test('balance delta names added, removed, changed and unchanged integrations', () => {
+  const run1 = { integrations: [rated('A', 'balanced', 2), rated('B', 'balanced', 3), rated('C', 'balanced', 4)] };
+  const final = { integrations: [rated('A', 'balanced', 2), rated('B', 'balanced', 6), rated('D', 'unbalanced', 9)] };
+  assert.deepEqual(balanceDelta(run1, final).map(changeOf), [['A', 'unchanged'], ['B', 'changed'], ['C', 'removed'], ['D', 'added']]);
+});
+
+test('balance delta names a changed verdict at the same score', () => {
+  const delta = balanceDelta({ integrations: [rated('A', 'balanced', 2)] }, { integrations: [rated('A', 'low-cohesion', 2)] });
+  assert.deepEqual(delta.map(changeOf), [['A', 'changed']]);
+});
+
+test('balance delta without Run 1 marks every integration as added', () => {
+  assert.deepEqual(balanceDelta(null, { integrations: [rated('A', 'balanced', 2)] }), [{ id: 'A', before: null, after: rated('A', 'balanced', 2), change: 'added' }]);
+});
+
+const pageOf = (doc, balanceFinal) => secBalance({ steps: { balance: doc } }, { balanceFinal }).html;
+const pageDoc = (...integrations) => ({ distance_threshold: 'other-deployable', deployable_count: 2, integrations });
+
+test('the balance table shows an empty state before step 7 runs', () => {
+  const html = secBalance({ steps: {} }, {}).html;
+  assert.match(html, /<p class="x-empty">Nothing here yet: step 7 \(balance\) rates every integration once it runs\.<\/p>/);
+});
+
+test('the balance table shows the warning note of an integration', () => {
+  assert.match(pageOf(pageDoc({ id: 'R1', verdict: 'low-cohesion', score: 2, note_id: 'N1' })), /warning note N1/);
+});
+
+test('the balance table shows a dash for an integration with no remedy and no note', () => {
+  assert.match(pageOf(pageDoc({ id: 'R2', verdict: 'balanced', score: 3 })), /<td>&mdash;<\/td>/);
+});
+
+test('the balance table gives an unknown verdict a plain chip', () => {
+  assert.match(pageOf(pageDoc({ id: 'R2', verdict: 'odd', score: 3 })), /<span class="x-chip">odd<\/span>/);
+});
+
+test('the balance table skips rows that are not objects', () => {
+  assert.deepEqual(rowIds(pageOf(pageDoc('junk', { id: 'R2', verdict: 'balanced', score: 3 }))), ['R2']);
+});
+
+test('the balance table shows a failed Run 2 without a delta when it has no document', () => {
+  const html = pageOf(pageDoc(), { errors: ['boom'], warnings: ['careful'], doc: null });
+  assert.match(html, /data-run2-status="fail"/);
+  assert.match(html, /1 error\(s\), 1 warning\(s\)/);
+  assert.doesNotMatch(html, /balance-delta/);
+});
+
+test('balance exits 2 for a directory that does not exist', (t) => {
+  const run = ddd('balance', 'check', path.join(tempRoot(t), 'absent'));
+  assert.equal(run.status, 2, output(run));
+  assert.match(run.stderr, /^error: .*absent does not exist\n$/);
+});
+
+test('final --draft exits 1 without Run 1', (t) => {
+  const run = ddd('balance', 'final', mealkit(t), '--draft');
+  assert.equal(run.status, 1, output(run));
+  assert.equal(run.stderr, 'error: 07-balance/balance.json is missing - Run 1 comes first\n');
+});
+
+const USAGE_LINE = 'usage: ddd balance draft|check|final <dir> [--out FILE] [--draft]';
+
+test('balance rejects an unknown verb with exit 2', (t) => {
+  const run = ddd('balance', 'bogus', mealkit(t));
+  assert.equal(run.status, 2, output(run));
+  assert.equal(run.stderr, `${USAGE_LINE}\nddd balance: error: unknown verb 'bogus' (choose from draft, check, final)\n`);
+});
+
+test('balance rejects a second directory with exit 2', (t) => {
+  const run = ddd('balance', 'check', mealkit(t), 'extra');
+  assert.equal(run.status, 2, output(run));
+  assert.match(run.stderr, /ddd balance: error: unrecognized arguments: extra\n$/);
+});
+
+test('balance rejects --out with no file with exit 2', (t) => {
+  const run = ddd('balance', 'draft', mealkit(t), '--out');
+  assert.equal(run.status, 2, output(run));
+  assert.match(run.stderr, /ddd balance: error: argument --out: expected one argument\n$/);
+});
+
+test('balance --help prints the usage', () => {
+  const run = ddd('balance', '--help');
+  assert.deepEqual([run.status, run.stdout], [0, `${USAGE_LINE}\n`]);
 });
