@@ -99,8 +99,8 @@ ARTIFACTS = ("inventory.json", "asset-manifest.json", "fingerprints.json")
 STAGE_ERRORS = (state.SchemaFailure, UnicodeError, OSError, ValueError, RecursionError)
 
 
-def _staged(t: task.Task, source: dict, skipped, read_cap: int) -> dict[str, bytes]:
-    scan = acquire_app.scan_tree(_quarantine(t), skipped, read_cap)
+def _staged(t: task.Task, source: dict, fetched: acquire_app.Fetched, read_cap: int) -> dict[str, bytes]:
+    scan = acquire_app.scan_tree(_quarantine(t), fetched.skipped, read_cap, fetched.gitlinks)
     inventory = _inventory(t, source, scan, read_cap)
     assets = {"task_id": t.id, "assets": acquire_app.asset_manifest(_quarantine(t), scan["files"])}
     docs = {"inventory.json": state.validate(t.c / "inventory.json", inventory, "app-inventory"),
@@ -165,10 +165,10 @@ def _write_skipped(t: task.Task, skipped) -> None:
     _recorded_findings(t, [finding(i, r, f, d) for i, (r, f, d) in enumerate(skipped.items, 1)])
 
 
-def _record(t: task.Task, source: dict, skipped, read_cap: int) -> dict:
-    staged = _staged(t, source, skipped, read_cap)
+def _record(t: task.Task, source: dict, fetched: acquire_app.Fetched, read_cap: int) -> dict:
+    staged = _staged(t, source, fetched, read_cap)
     acquire.make_read_only(_quarantine(t))
-    _write_skipped(t, skipped)
+    _write_skipped(t, fetched.skipped)
     inventory = _publish(t, staged)
     set_phase(t, "acquired")
     return inventory
@@ -181,9 +181,9 @@ def _internal_error(t: task.Task, e: Exception) -> int:
     return 1
 
 
-def _complete(t: task.Task, source: dict, skipped, read_cap: int) -> int:
+def _complete(t: task.Task, source: dict, fetched: acquire_app.Fetched, read_cap: int) -> int:
     try:
-        inventory = _record(t, source, skipped, read_cap)
+        inventory = _record(t, source, fetched, read_cap)
     except STAGE_ERRORS as e:
         return _internal_error(t, e)
     print(_summary(inventory), file=sys.stderr)
@@ -217,7 +217,7 @@ def _web(args) -> int:
     origin = web_observe.origin_of(args.source)
     t = _web_task(args.base, origin, allowed)
     source = {"kind": "web", "input": origin, "url": origin, "ref": None, "commit": None, "archive_sha256": None}
-    return _complete(t, source, Skipped(), args.max_read_bytes)
+    return _complete(t, source, acquire_app.Fetched(Skipped()), args.max_read_bytes)
 
 
 def run(args) -> int:
@@ -232,4 +232,4 @@ def _acquire(args, caps: Caps) -> int:
         fetched = _fetch(t, src, caps)
     except Refused as e:
         return _refused(t, e)
-    return _complete(t, _source_record(src, fetched), fetched.skipped, args.max_read_bytes)
+    return _complete(t, _source_record(src, fetched), fetched, args.max_read_bytes)

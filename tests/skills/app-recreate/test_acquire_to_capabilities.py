@@ -401,6 +401,23 @@ class GitAcquisitionTest(RecreateTestCase):
         self.assertEqual(via_git["tree_sha256"], via_folder["tree_sha256"])
 
 
+    def linked_repo(self, name: str, target: str) -> Path:
+        from base import git
+        repo = self.tmp / name
+        git_repo(repo, {"main.py": "print(1)\n"})
+        git(repo, "update-index", "--add", "--cacheinfo", f"160000,{target},lib/sub")
+        git(repo, "commit", "--quiet", "--message", "link")
+        return repo
+
+    def test_a_git_link_without_gitmodules_is_a_submodule_gap(self):
+        one = inventory(self.ok("acquire", self.linked_repo("one", "1" * 40).as_uri()))
+        two = inventory(self.ok("acquire", self.linked_repo("two", "2" * 40).as_uri()))
+        self.assertFalse(one["coverage"]["complete"])
+        self.assertEqual(one["coverage"]["submodules"], ["lib/sub"])
+        self.assertRegex(one["tree_sha256"] or "", r"^[0-9a-f]{64}$")
+        self.assertNotEqual(one["tree_sha256"], two["tree_sha256"])
+
+
 class ArchiveBoundsTest(RecreateTestCase):
     def test_tar_extended_metadata_counts_against_the_total_cap(self):
         archive = self.tmp / "pax.tar"

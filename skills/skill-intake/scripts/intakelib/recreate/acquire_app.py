@@ -278,30 +278,32 @@ def _write_blob(blobs: _Blobs, e: TreeEntry, q: Path, caps: Caps) -> None:
     os.chmod(target, 0o644)
 
 
-def _place(blobs: _Blobs, e: TreeEntry, q: Path, caps: Caps, skipped: Skipped) -> None:
-    if e.mode == MODE_LINK:
-        skipped.items.append(("ACQ-02", e.path, blobs.text(e)))
-    elif e.mode == MODE_GITLINK:
-        (q / PurePosixPath(e.path)).mkdir(parents=True, exist_ok=True)
-    else:
-        _write_blob(blobs, e, q, caps)
-
-
-def materialize(git: _Git, entries: list[TreeEntry], q: Path, caps: Caps) -> Skipped:
-    skipped = Skipped()
-    blobs = _Blobs(git)
-    try:
-        for e in entries:
-            _place(blobs, e, q, caps, skipped)
-    finally:
-        blobs.close()
-    return skipped
-
-
 class Fetched(NamedTuple):
     skipped: Skipped
     commit: str | None = None
     archive_sha256: str | None = None
+    gitlinks: tuple[tuple[str, str], ...] = ()
+
+
+def _place(blobs: _Blobs, e: TreeEntry, q: Path, caps: Caps, skipped: Skipped) -> tuple[str, str] | None:
+    if e.mode == MODE_LINK:
+        skipped.items.append(("ACQ-02", e.path, blobs.text(e)))
+    elif e.mode == MODE_GITLINK:
+        (q / PurePosixPath(e.path)).mkdir(parents=True, exist_ok=True)
+        return e.path, e.sha
+    else:
+        _write_blob(blobs, e, q, caps)
+    return None
+
+
+def materialize(git: _Git, entries: list[TreeEntry], q: Path, caps: Caps, commit: str | None = None) -> Fetched:
+    skipped = Skipped()
+    blobs = _Blobs(git)
+    try:
+        links = [_place(blobs, e, q, caps, skipped) for e in entries]
+    finally:
+        blobs.close()
+    return Fetched(skipped, commit, None, tuple(sorted(link for link in links if link)))
 
 
 def _fetch_git(src: acquire.Source, q: Path, staging: Path, caps: Caps) -> Fetched:
@@ -309,7 +311,7 @@ def _fetch_git(src: acquire.Source, q: Path, staging: Path, caps: Caps) -> Fetch
     commit = clone(src, git, caps.total_bytes)
     entries = admit_tree(tree_entries(git, commit), caps)
     q.mkdir()
-    return Fetched(materialize(git, entries, q, caps), commit)
+    return materialize(git, entries, q, caps, commit)
 
 
 class _LocalCopy:
@@ -882,22 +884,23 @@ def _holds_file(folder: str, paths: list[str]) -> bool:
     return any(p == folder or p.startswith(folder + "/") for p in paths)
 
 
-def _empty_submodules(root: Path, files: list[dict], read_cap: int) -> list[str]:
+def _empty_submodules(root: Path, files: list[dict], read_cap: int, linked: set[str]) -> list[str]:
     paths = [f["path"] for f in files]
     text = read_text(root / ".gitmodules", read_cap) if ".gitmodules" in paths else None
-    named = {_module_path(m) for m in GITMODULE_PATH.findall(text or "")}
+    named = {_module_path(m) for m in GITMODULE_PATH.findall(text or "")} | linked
     return sorted(evidence.escape(m) for m in named if m and not _holds_file(m, paths))
 
 
-def scan_tree(root: Path, skipped: Skipped, read_cap: int) -> dict:
+def scan_tree(root: Path, skipped: Skipped, read_cap: int, gitlinks: tuple[tuple[str, str], ...] = ()) -> dict:
     scan = TreeScan(read_cap)
     for entry in walk(root):
         scan.visit(*entry)
     unread = scan.unread()
+    links = [("g", rel, sha) for rel, sha in gitlinks]
     return {
         "files": sorted(scan.files, key=itemgetter("path")), "fingerprints": scan.prints.as_json(),
-        "tree_sha256": None if unread else tree_digest(scan.digest_entries(skipped)),
-        "coverage": coverage(unread, skipped, _empty_submodules(root, scan.files, read_cap),
+        "tree_sha256": None if unread else tree_digest(scan.digest_entries(skipped) + links),
+        "coverage": coverage(unread, skipped, _empty_submodules(root, scan.files, read_cap, {r for r, _ in gitlinks}),
                              manifest_errors(root, scan.files, read_cap)),
     }
 
