@@ -394,9 +394,17 @@ def entries(files: list[dict], ctx: dict) -> tuple[list[Entry], list[str]]:
     return found, broken
 
 
-def unplaced(found: list[Entry]) -> list[str]:
-    return [f"The entry `{e.name}` that `{e.manifest}` declares has no file in the inventory, "
-            "so its code is not placed." for e in found if e.kind != "script" and e.target is None]
+def _unplaced_line(e: Entry, roles: dict[str, str]) -> str | None:
+    if e.kind == "script" or roles.get(e.target or "") == "source":
+        return None
+    if e.target is None:
+        return f"The entry `{e.name}` that `{e.manifest}` declares has no file in the inventory, so its code is not placed."
+    return (f"The entry `{e.name}` that `{e.manifest}` declares runs `{e.target}`, which has the role "
+            f"{roles[e.target]} and not source, so its code is not placed.")
+
+
+def unplaced(found: list[Entry], roles: dict[str, str]) -> list[str]:
+    return [line for line in (_unplaced_line(e, roles) for e in found) if line]
 
 
 def _subcommand_lines(e: Entry, ctx: dict) -> list[str]:
@@ -502,7 +510,8 @@ def _document(task_id: str, inv: dict, ctx: dict) -> dict:
     return {
         "schema_version": SCHEMA_VERSION, "task_id": task_id, "target": _target(inv),
         "licence": inv["licence"], "asset_manifest": ASSET_MANIFEST,
-        "unknowns": global_unknowns(inv, _paths(inv["files"], "source")) + _broken_unknowns(broken) + unplaced(found),
+        "unknowns": (global_unknowns(inv, _paths(inv["files"], "source")) + _broken_unknowns(broken)
+                     + unplaced(found, {f["path"]: f["role"] for f in inv["files"]})),
         "capabilities": _capabilities(inv["files"], found, ctx),
     }
 

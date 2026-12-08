@@ -216,6 +216,22 @@ class CapabilityIdentityTest(RecreateTestCase):
         unknowns = json.loads(r.stdout)["unknowns"]
         self.assertTrue([u for u in unknowns if "`ghost`" in u and "no file" in u], unknowns)
 
+    def test_an_entry_file_that_is_not_source_is_named_as_unplaced(self):
+        manifest = {"name": "tool", "bin": {"tool": "bin/tool"}, "main": "dist/index.js"}
+        app = write_files(self.tmp / "npm", {"package.json": json.dumps(manifest),
+                                             "bin/tool": "#!/usr/bin/env node\nrequire('../dist/index.js');\n",
+                                             "dist/index.js": "module.exports = function run() {};\n",
+                                             "src/app/run.js": "export const run = () => 1;\n"})
+        c = Path(self.ok("acquire", str(app))["task_dir"])
+        r = self.run_recreate("capabilities", "--task", str(c), "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        doc = json.loads(r.stdout)
+        self.assertEqual(placed(by_id(doc)["entry-points"]), {})
+        for target, role in (("bin/tool", "unknown"), ("dist/index.js", "generated")):
+            rows = [u for u in doc["unknowns"] if f"`{target}`" in u]
+            self.assertEqual(len(rows), 1, doc["unknowns"])
+            self.assertIn(role, rows[0])
+
     def test_a_name_match_is_only_candidate_test_evidence(self):
         caps = self.ids(LAYERED)
         for cid in ("adb", "kuna"):
