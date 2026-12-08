@@ -1,0 +1,386 @@
+schema_version: 1
+skill: godot-genre-blueprints
+source_digest: "sha256:e02adff69a1425d69c3b036983ed8c33c7c0248551c2b1a07e3ae00f96828360"
+kind: reference
+intent: >-
+  Router for Godot 4.7 genre work: pick 1 of 27 genres, then read only that
+  reference for its core loop, required systems mapped to godot-* skills, a
+  4.7 scene tree, genre-only GDScript and pitfalls. A hybrid reads the
+  primary genre plus at most 1 second reference. Also holds
+  references/project-templates.md (folder by feature, autoload order, pause
+  modes, feature tags, DLC packs). Deep branches in the references cover
+  armor diminishing returns, shrinking zones, LIFO card stacks, spaced
+  repetition, frame data, horror director, big-number idle math, room reset,
+  tower aggro, chunk streaming, device-to-slot binding, one-way platforms,
+  undo, lap checkpoints, audio-synced beats, per-system seeds, affection
+  state, group move offsets, packed chunk ids, recoil, fixed sim ticks,
+  Magnus force, vision meters, need drain, path progress and rollback.
+triggers:
+  - phrase: "start or plan a Godot game of a known genre"
+    when: "the task names a genre such as platformer, roguelike or RTS"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "what systems, scene layout or pitfalls does a genre need"
+    when: "the task asks which systems or scene tree a genre requires"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "lay out folders, autoloads and pause for a new Godot project"
+    when: "a new project needs a folder layout, autoload order or pause modes"
+    depth: 0
+    source: {file: SKILL.md, section: How to use it}
+  - phrase: "hybrid genre such as a roguelite metroidvania"
+    when: "the game mixes 2 genres and one must own the core loop"
+    depth: 1
+    source: {file: SKILL.md, section: How to use it}
+  - phrase: "genre is not clear from the task"
+    when: "the genre cannot be read from the task or project context"
+    depth: 1
+    source: {file: SKILL.md, section: How to use it}
+  - phrase: "shared rules: Resources, seeded RNG, int counts, server decides"
+    when: "a genre system needs the rules that hold in every genre"
+    depth: 1
+    source: {file: SKILL.md, section: Rules that hold in every genre}
+  - phrase: "prove a genre system works"
+    when: "a genre system is built and needs a headless import, parse check and smoke run"
+    depth: 1
+    source: {file: SKILL.md, section: Proving the work}
+  - phrase: "project uses an older 4.x than 4.7"
+    when: "typed dictionaries or TileMapLayer advice may not apply"
+    depth: 1
+    source: {file: SKILL.md, section: Version notes}
+  - phrase: "armor with diminishing returns"
+    when: "an action RPG needs a damage reduction formula"
+    depth: 2
+    source: {file: references/action-rpg.md, section: Genre code}
+  - phrase: "shrinking safe zone picks the next circle inside the current one"
+    when: "a battle royale needs zone phases"
+    depth: 2
+    source: {file: references/battle-royale.md, section: Genre code}
+  - phrase: "card effects resolve last-in, first-out"
+    when: "a card game needs a response stack"
+    depth: 2
+    source: {file: references/card-game.md, section: Genre code}
+  - phrase: "spaced review of answered items"
+    when: "an educational game schedules item reviews"
+    depth: 2
+    source: {file: references/educational.md, section: Genre code}
+  - phrase: "count frames with integers for startup, active and recovery"
+    when: "a fighting game needs frame data or advantage"
+    depth: 2
+    source: {file: references/fighting.md, section: Genre code}
+  - phrase: "horror director cheats but the monster does not"
+    when: "a horror game needs tension pacing and a fair stalker"
+    depth: 2
+    source: {file: references/horror.md, section: Genre code}
+  - phrase: "idle number overflows a float past 1e308"
+    when: "an idle game needs a big-number type"
+    depth: 2
+    source: {file: references/idle-clicker.md, section: Genre code}
+  - phrase: "metroidvania rooms freed on exit must not hold progress"
+    when: "a connected world needs room state kept outside room nodes"
+    depth: 2
+    source: {file: references/metroidvania.md, section: Genre code}
+  - phrase: "tower aggro when an enemy hero hits an allied hero"
+    when: "a MOBA needs tower target priority"
+    depth: 2
+    source: {file: references/moba.md, section: Genre code}
+  - phrase: "player position to chunk coordinate for streaming"
+    when: "an open world needs a chunk streamer"
+    depth: 2
+    source: {file: references/open-world.md, section: Genre code}
+  - phrase: "bind each joining input device to a player slot"
+    when: "a party game needs local join and device binding"
+    depth: 2
+    source: {file: references/party.md, section: Genre code}
+  - phrase: "drop through a one-way platform"
+    when: "a platformer needs one-way tiles on their own layer"
+    depth: 2
+    source: {file: references/platformer.md, section: Genre code}
+  - phrase: "UndoRedo with do and undo of each move"
+    when: "a puzzle game needs an undo stack"
+    depth: 2
+    source: {file: references/puzzle.md, section: Genre code}
+  - phrase: "count a lap only after every checkpoint in order"
+    when: "a racing game needs lap and checkpoint logic"
+    depth: 2
+    source: {file: references/racing.md, section: Genre code}
+  - phrase: "audio playback position jumps in chunks"
+    when: "a rhythm game needs a beat clock synced to audio"
+    depth: 2
+    source: {file: references/rhythm.md, section: Genre code}
+  - phrase: "own random stream per system derived from the run seed"
+    when: "a roguelike needs reproducible runs"
+    depth: 2
+    source: {file: references/roguelike.md, section: Genre code}
+  - phrase: "one affection number makes a vending machine"
+    when: "a romance game needs richer relationship state than a score"
+    depth: 2
+    source: {file: references/romance.md, section: Genre code}
+  - phrase: "group move to one point makes units fight for the same spot"
+    when: "an RTS needs formation offsets for a group move"
+    depth: 2
+    source: {file: references/rts.md, section: Genre code}
+  - phrase: "chunk stored as packed ids saved run-length encoded"
+    when: "a sandbox needs compact world chunks"
+    depth: 2
+    source: {file: references/sandbox.md, section: Genre code}
+  - phrase: "recoil with camera kick and a pull-down part"
+    when: "an FPS needs weapon recoil"
+    depth: 2
+    source: {file: references/shooter-fps.md, section: Genre code}
+  - phrase: "aim from the camera, fire from the muzzle"
+    when: "a third-person shooter needs correct hit rays"
+    depth: 2
+    source: {file: references/shooter.md, section: Genre code}
+  - phrase: "simulation in fixed ticks independent of frame rate"
+    when: "a tycoon or management game needs a tick loop"
+    depth: 2
+    source: {file: references/simulation.md, section: Genre code}
+  - phrase: "ball as a free body with drag and Magnus spin"
+    when: "a sports game needs ball physics"
+    depth: 2
+    source: {file: references/sports.md, section: Genre code}
+  - phrase: "vision is a meter sampled at head, torso and feet"
+    when: "a stealth game needs gradual detection"
+    depth: 2
+    source: {file: references/stealth.md, section: Genre code}
+  - phrase: "needs drain faster when the player works harder"
+    when: "a survival game needs hunger, thirst or stamina drain"
+    depth: 2
+    source: {file: references/survival.md, section: Genre code}
+  - phrase: "enemy rides PathFollow2D and progress is distance"
+    when: "a tower defense game needs enemy path order for targeting"
+    depth: 2
+    source: {file: references/tower-defense.md, section: Genre code}
+  - phrase: "rollback saves each step before it changes anything"
+    when: "a visual novel needs rollback or backlog"
+    depth: 2
+    source: {file: references/visual-novel.md, section: Genre code}
+  - phrase: "mount a DLC .pck with load_resource_pack"
+    when: "a project loads extra content packs at run time"
+    depth: 2
+    source: {file: references/project-templates.md, section: Platform forks and DLC}
+  - phrase: "pause menu freezes with the game"
+    when: "a pause menu needs PROCESS_MODE_ALWAYS"
+    depth: 2
+    source: {file: references/project-templates.md, section: Pause}
+  - phrase: "autoload order for _ready dependencies"
+    when: "one autoload needs another in _ready"
+    depth: 2
+    source: {file: references/project-templates.md, section: Autoloads}
+skill_links:
+  - type: depends_on
+    target: godot-project-context
+    reason: "step 1 reads .agents/godot-project-context.md, which godot-project-context writes."
+  - type: composes_with
+    target: godot-project-setup
+    reason: "project-templates.md defers project settings, input map and autoloads to godot-project-setup."
+  - type: composes_with
+    target: godot-scene-organization
+    reason: "project-templates.md defers scene boundaries to godot-scene-organization."
+  - type: composes_with
+    target: godot-resource-pattern
+    reason: "the shared rules and most references keep data in Resources as godot-resource-pattern teaches."
+  - type: composes_with
+    target: godot-event-bus
+    reason: "the shared rules route HUD updates through signals on an events autoload."
+  - type: composes_with
+    target: godot-gameplay-loops
+    reason: "waves, harvest, idle gains, revival, collection and secrets managers live in godot-gameplay-loops."
+  - type: composes_with
+    target: godot-multiplayer-basics
+    reason: "online genres follow the rule that the server decides."
+  - type: composes_with
+    target: godot-build-verify
+    reason: "a finished genre system is proved by godot-build-verify (headless import, parse check, smoke run)."
+  - type: composes_with
+    target: godot-scene-files
+    reason: "scene edits by text follow godot-scene-files."
+  - type: composes_with
+    target: godot-version-migration
+    reason: "an older 4.x project gets migration advice from godot-version-migration."
+  - type: similar_to
+    target: godot-brainstorming
+    when: ["the genre is not clear"]
+    reason: "godot-brainstorming helps shape an unclear game idea before a genre is picked."
+findings:
+  - code: dead_skill_ref
+    severity: medium
+    detail: "Step 1 tells the worker to ask for godot-tech-lead, but godot-tech-lead is a teammate in teammates/, not a skill in the catalog."
+    target: godot-tech-lead
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the shared-rules block, the Proving the work block and the pause, autoload and DLC detail of project-templates.md."
+    target: SKILL.md
+  - code: missing_finalize
+    severity: low
+    detail: "No step names what to report when the genre read is done. Only the proof step mentions DONE: with the Godot version and results."
+    target: SKILL.md
+  - code: near_duplicate
+    severity: low
+    detail: "shooter.md and shooter-fps.md both hold hitscan versus projectile and server-rewind theory and point to each other, so a hybrid shooter reads 2 overlapping files."
+    target: references/shooter-fps.md
+  - code: conflict
+    severity: low
+    detail: "Step 2 says read only one reference, but references (for example battle-royale.md, horror.md, metroidvania.md, romance.md) name other genre files in their system tables with no rule for when to follow them."
+    target: SKILL.md
+  - code: untriggered_step
+    severity: low
+    detail: "Step 6 reads project-templates.md for a new project, but the genre table row for it has no genre cue a router would match."
+    target: references/project-templates.md
+topics:
+  - id: router
+    title: "Pick a genre and read one reference"
+    triggers: ["which genre", "hybrid genre", "genre not clear"]
+    summary: "Read the project context, pick the genre that owns the core loop, read only its reference plus at most 1 second, and send QUESTION: with a proposed genre when unclear."
+    source: {file: SKILL.md, section: How to use it}
+  - id: shared-rules
+    title: "Rules that hold in every genre"
+    triggers: ["duplicate Resource", "seeded RandomNumberGenerator", "server decides", "StringName identifiers"]
+    summary: "Data in Resources with duplicate(true) per instance, model as truth, physics in _physics_process, threaded loading, pooling, seeded RNG, int for discrete values, server-authoritative online play."
+    source: {file: SKILL.md, section: Rules that hold in every genre}
+  - id: proving
+    title: "Proving the work and version notes"
+    triggers: ["headless import", "smoke run", "Godot 4.7 typed dictionary", "TileMapLayer"]
+    summary: "Run godot-build-verify checks and name the Godot version and results in DONE:; typed dictionaries need 4.4 or later and TileMapLayer replaces TileMap."
+    source: {file: SKILL.md, section: Proving the work}
+  - id: action-rpg
+    title: "Action RPG"
+    triggers: ["Diablo or Souls-like", "loot and stats", "armor formula"]
+    summary: "Real-time combat feeds loot and builds; armor uses a diminishing-returns formula that approaches 1.0 and never reaches it."
+    source: {file: references/action-rpg.md}
+  - id: battle-royale
+    title: "Battle royale"
+    triggers: ["shrinking zone", "drop and loot", "last one standing"]
+    summary: "Many online players, one map, a zone that picks each next circle inside the current one; large map streaming and server-validated hits."
+    source: {file: references/battle-royale.md}
+  - id: card-game
+    title: "Card game"
+    triggers: ["CCG", "deckbuilder", "card stack"]
+    summary: "Draw and play cards against a board; effects resolve last-in, first-out on a stack."
+    source: {file: references/card-game.md}
+  - id: educational
+    title: "Educational"
+    triggers: ["learning game", "language drill", "spaced review"]
+    summary: "Teach a real skill or fact set; spaced review and adaptive difficulty carry most of the teaching value."
+    source: {file: references/educational.md}
+  - id: fighting
+    title: "Fighting"
+    triggers: ["frame data", "combo", "input buffer"]
+    summary: "1v1 fights on frame data; count frames with integers in _physics_process, and the recovery difference decides who acts next."
+    source: {file: references/fighting.md}
+  - id: horror
+    title: "Horror"
+    triggers: ["stalker", "scarcity", "director"]
+    summary: "A weak player, scarce resources and a stalking threat; a cheating director paces tension while the monster senses fairly."
+    source: {file: references/horror.md}
+  - id: idle-clicker
+    title: "Idle / clicker"
+    triggers: ["incremental", "prestige", "big number"]
+    summary: "Generators grow a currency past float range, so store a mantissa and exponent; prestige resets for permanent gains."
+    source: {file: references/idle-clicker.md}
+  - id: metroidvania
+    title: "Metroidvania"
+    triggers: ["ability gate", "backtracking", "connected world"]
+    summary: "One connected world opened by abilities; rooms are freed on exit so progress lives outside them, on a platformer base."
+    source: {file: references/metroidvania.md}
+  - id: moba
+    title: "MOBA"
+    triggers: ["lanes and minions", "towers", "heroes"]
+    summary: "Team heroes push minion lanes toward towers; a tower targets an enemy hero that hits an allied hero."
+    source: {file: references/moba.md}
+  - id: open-world
+    title: "Open world"
+    triggers: ["streamed map", "points of interest", "floating origin"]
+    summary: "A large streamed map; the streamer turns the player position into a chunk coordinate and loads and frees chunks."
+    source: {file: references/open-world.md}
+  - id: party
+    title: "Party"
+    triggers: ["local multiplayer", "minigames", "split screen"]
+    summary: "2 to 4 local players score across short minigames; each joining device binds to a player slot."
+    source: {file: references/party.md}
+  - id: platformer
+    title: "Platformer"
+    triggers: ["coyote time", "jump buffer", "one-way platform"]
+    summary: "Side-view precise jumping with short retries; one-way tiles sit on their own layer to allow drop-through."
+    source: {file: references/platformer.md}
+  - id: puzzle
+    title: "Puzzle"
+    triggers: ["undo", "grid logic", "match-3", "Sokoban"]
+    summary: "Logic or grid puzzles with a required undo; UndoRedo stores both directions of each move."
+    source: {file: references/puzzle.md}
+  - id: racing
+    title: "Racing"
+    triggers: ["lap", "checkpoint", "kart"]
+    summary: "Vehicles on tracks against rivals or the clock; a lap counts only after every checkpoint in order."
+    source: {file: references/racing.md}
+  - id: rhythm
+    title: "Rhythm"
+    triggers: ["beat judgement", "note highway", "audio latency"]
+    summary: "Actions judged against music timing; audio position jumps in chunks, so the beat clock must be smoothed."
+    source: {file: references/rhythm.md}
+  - id: roguelike
+    title: "Roguelike / roguelite"
+    triggers: ["permadeath", "run seed", "meta unlocks"]
+    summary: "Generated runs with permadeath and optional meta progression; give each system its own random stream from the run seed."
+    source: {file: references/roguelike.md}
+  - id: romance
+    title: "Romance / dating sim"
+    triggers: ["affection", "routes", "schedules"]
+    summary: "Limited time and choices on characters with moods and schedules; one affection number is not enough state."
+    source: {file: references/romance.md}
+  - id: rts
+    title: "Real-time strategy"
+    triggers: ["unit selection", "base building", "group move"]
+    summary: "Command many units to gather, build and fight; give each unit of a group move its own offset around the target."
+    source: {file: references/rts.md}
+  - id: sandbox
+    title: "Sandbox"
+    triggers: ["voxels", "falling sand", "world editing"]
+    summary: "The player edits the world and systems interact; store each chunk as one packed id array saved run-length encoded."
+    source: {file: references/sandbox.md}
+  - id: shooter-fps
+    title: "First-person shooter"
+    triggers: ["view model", "mouse look", "recoil"]
+    summary: "First-person gunplay; recoil is a camera kick plus a part the player pulls down; shared gun theory is in shooter.md."
+    source: {file: references/shooter-fps.md}
+  - id: shooter
+    title: "Third-person and cover shooter"
+    triggers: ["over the shoulder", "cover", "aim assist"]
+    summary: "Aim from the camera and fire from the muzzle; find what the crosshair points at first."
+    source: {file: references/shooter.md}
+  - id: simulation
+    title: "Simulation / tycoon / management"
+    triggers: ["tycoon", "city builder", "factory"]
+    summary: "Build and optimise a system; run it in fixed ticks independent of frame rate."
+    source: {file: references/simulation.md}
+  - id: sports
+    title: "Sports"
+    triggers: ["ball physics", "referee", "match clock"]
+    summary: "Teams, a free-body ball with drag and Magnus spin, a referee and a match clock."
+    source: {file: references/sports.md}
+  - id: stealth
+    title: "Stealth"
+    triggers: ["detection meter", "guard routes", "light and shadow"]
+    summary: "Detection is a meter sampled at head, torso and feet from vision, light and sound, with recovery when spotted."
+    source: {file: references/stealth.md}
+  - id: survival
+    title: "Survival / crafting"
+    triggers: ["needs", "gathering", "base building"]
+    summary: "Needs drain faster under effort and an empty need drains health; gathering, crafting and building keep the character alive."
+    source: {file: references/survival.md}
+  - id: tower-defense
+    title: "Tower defense"
+    triggers: ["waves", "tower placement", "mazing"]
+    summary: "Waves ride a path with PathFollow2D, whose progress gives path order for targeting; towers cost currency."
+    source: {file: references/tower-defense.md}
+  - id: visual-novel
+    title: "Visual novel"
+    triggers: ["branching story", "rollback", "backlog"]
+    summary: "Text, portraits and choices that set flags; rollback works only if each step is saved before it changes anything."
+    source: {file: references/visual-novel.md}
+  - id: project-templates
+    title: "Project templates"
+    triggers: ["new Godot project", "folder by feature", "autoload order", "pause mode", "DLC pack"]
+    summary: "Folder by feature, few thin autoloads in a deliberate order, PROCESS_MODE_ALWAYS for the pause menu, export feature tags for platform forks and load_resource_pack with replace_files false for DLC."
+    source: {file: references/project-templates.md}
