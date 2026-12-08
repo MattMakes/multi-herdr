@@ -805,10 +805,6 @@ fn load_ids(c: &Collector) -> Vec<(String, String)> {
     ids
 }
 
-fn shared_load_count(c: &Collector) -> usize {
-    c.shared_skill_loads().read().unwrap().len()
-}
-
 #[test]
 fn the_collector_tails_each_skill_load_log_once_and_keeps_its_ids() {
     use horch_core::telemetry::skill_loads::append;
@@ -832,7 +828,6 @@ fn the_collector_tails_each_skill_load_log_once_and_keeps_its_ids() {
     let skills: Vec<String> = load_ids(&c).into_iter().map(|(_, s)| s).collect();
     assert_eq!(skills.len(), 3, "a re-tick adds no copy: {skills:?}");
     assert!(skills.contains(&"check".to_string()), "{skills:?}");
-    assert_eq!(shared_load_count(&c), 3);
 
     let mut again = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
     again.tick(now()).unwrap();
@@ -846,10 +841,10 @@ fn a_removed_skill_load_log_drops_its_loads() {
     append(&w.state, &skill_load("2026-09-28T17:00:00Z", "tdd")).unwrap();
     let mut c = Collector::open_at(&w.state, w.loc.clone(), Probing::Never, now()).unwrap();
     c.tick(now()).unwrap();
-    assert_eq!(shared_load_count(&c), 1);
+    assert_eq!(load_ids(&c).len(), 1);
     std::fs::remove_file(load_log(&w, "2026-09")).unwrap();
     c.tick(now()).unwrap();
-    assert_eq!(shared_load_count(&c), 0);
+    assert_eq!(load_ids(&c).len(), 0);
 }
 
 fn skill_call(at: &str, id: &str, skill: &str) -> String {

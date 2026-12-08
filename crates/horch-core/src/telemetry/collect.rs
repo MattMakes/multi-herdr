@@ -68,8 +68,6 @@ pub const TICK_SAMPLES: usize = 180;
 
 pub type SharedHandle = Arc<RwLock<SharedState>>;
 
-pub type SharedLoads = Arc<RwLock<Vec<MeasuredLoad>>>;
-
 #[derive(Debug)]
 pub struct SharedState {
     pub snapshot: Arc<Snapshot>,
@@ -113,7 +111,6 @@ struct Ticked {
     records: Vec<Record>,
     snapshot: Snapshot,
     invocations: bool,
-    skill_loads: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -232,7 +229,6 @@ pub struct Collector {
     skill_loads: SkillLoadTail,
     overrides: QuotaOverrides,
     shared: SharedHandle,
-    shared_loads: SharedLoads,
 }
 
 impl Collector {
@@ -346,16 +342,11 @@ impl Collector {
             skill_loads: SkillLoadTail::default(),
             overrides: QuotaOverrides::default(),
             shared: Arc::new(RwLock::new(shared)),
-            shared_loads: SharedLoads::default(),
         })
     }
 
     pub fn shared(&self) -> SharedHandle {
         Arc::clone(&self.shared)
-    }
-
-    pub fn shared_skill_loads(&self) -> SharedLoads {
-        Arc::clone(&self.shared_loads)
     }
 
     pub fn invocations(&self) -> &[Invocation] {
@@ -457,7 +448,7 @@ impl Collector {
         let merged = self.merged();
         let at = self.timing.lap("ledgers", start);
         let invocations = self.tick_invocations(&merged, now);
-        let skill_loads = self.skill_loads.tick(&self.state_root);
+        self.skill_loads.tick(&self.state_root);
         self.timing.lap("invocations", at);
         let records: Vec<&Record> = merged.iter().collect();
         let probing = if force_probe {
@@ -470,7 +461,6 @@ impl Collector {
             records: merged,
             snapshot,
             invocations,
-            skill_loads,
         })
     }
 
@@ -487,7 +477,6 @@ impl Collector {
         };
         let snapshot = Arc::new(ticked.snapshot.clone());
         let rows = ticked.invocations.then(|| self.invocations.rows().to_vec());
-        let loads = ticked.skill_loads.then(|| self.skill_loads.loads());
         let since = self.invocations_complete_since.clone();
         let overrides = std::mem::take(&mut self.overrides);
         let mut shared = self.shared.write().unwrap_or_else(PoisonError::into_inner);
@@ -501,12 +490,6 @@ impl Collector {
         shared.invocations_complete_since = since;
         shared.overrides = overrides;
         drop(shared);
-        if let Some(loads) = loads {
-            *self
-                .shared_loads
-                .write()
-                .unwrap_or_else(PoisonError::into_inner) = loads;
-        }
         Ok(ticked.snapshot)
     }
 
