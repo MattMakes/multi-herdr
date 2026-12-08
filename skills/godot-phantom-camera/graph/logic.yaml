@@ -1,0 +1,142 @@
+schema_version: 1
+skill: godot-phantom-camera
+source_digest: "sha256:1186270a0c1c09d2d7a2fe024f9b0dedabca392507094e1274dc38f598b2c85f"
+kind: reference
+intent: >-
+  Reference for the Phantom Camera addon (v0.11.0.2, Godot 4.4+, pre-1.0):
+  when to pick it over a hand-rolled camera, install and C# wrapper setup,
+  the PhantomCameraHost and PhantomCamera2D/3D model, priority-based
+  switching, follow modes, 3D look-at modes and tween resources between
+  cameras. Deep branches cover host_layers filtering, interpolation modes,
+  the C# wrapper rules and the follow plus look-at warning.
+triggers:
+  - phrase: "Phantom Camera addon, PhantomCamera2D or PhantomCamera3D"
+    when: "the project uses or plans the Phantom Camera addon"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "priority-based camera switching between shots"
+    when: "several camera behaviors must swap automatically by priority"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose between a hand-rolled camera and Phantom Camera"
+    when: "the camera approach for a Godot scene is not decided"
+    depth: 1
+    source: {file: SKILL.md, section: 1. When to use Phantom Camera vs. `godot-camera-system`}
+  - phrase: "Phantom Camera with C#"
+    when: "the Godot project uses C# and wants Phantom Camera"
+    depth: 1
+    source: {file: SKILL.md, section: 2. Install & setup}
+  - phrase: "camera framing a group of targets with auto zoom"
+    when: "a shot must keep several targets in view"
+    depth: 1
+    source: {file: SKILL.md, section: 5. Follow modes}
+  - phrase: "third-person orbit camera with a spring arm"
+    when: "a 3D camera orbits a target and must avoid collisions"
+    depth: 1
+    source: {file: SKILL.md, section: 5. Follow modes}
+  - phrase: "ease or tween duration when a camera takes priority"
+    when: "the transition between 2 shots needs timing or easing"
+    depth: 1
+    source: {file: SKILL.md, section: 7. Tweening between cameras}
+  - phrase: "PhantomCameraHost must be a child of the real camera"
+    when: "the host does not drive the camera or several hosts exist"
+    depth: 2
+    source: {file: SKILL.md, section: 3. Host + camera model}
+  - phrase: "host_layers mask so a host ignores a camera"
+    when: "a PCam is never chosen by a Host despite a high priority"
+    depth: 2
+    source: {file: SKILL.md, section: 3. Host + camera model}
+  - phrase: "interpolation mode physics, idle or manual"
+    when: "the camera jitters against a physics body or must be stepped by hand"
+    depth: 2
+    source: {file: SKILL.md, section: 3. Host + camera model}
+  - phrase: "follow and look-at on the same 3D camera print a warning"
+    when: "a PhantomCamera3D uses a follow mode and a look-at mode together"
+    depth: 2
+    source: {file: SKILL.md, section: 6. Look-at modes (3D only)}
+  - phrase: "FollowMode setter missing on the C# wrapper"
+    when: "C# code must set follow_mode or look_at_mode on a PCam"
+    depth: 2
+    source: {file: SKILL.md, section: Implementation checklist}
+skill_links:
+  - type: similar_to
+    target: godot-camera-system
+    reason: "godot-camera-system gives hand-rolled follow and shake for 1 camera with no addon, which section 1 compares against."
+  - type: composes_with
+    target: godot-tween-animation
+    reason: "godot-tween-animation explains the easing curves that the PhantomCameraTween transition and ease types map to."
+  - type: specializes
+    target: godot-addon-development
+    reason: "Phantom Camera is an addon and follows the addon install and plugin enable rules."
+  - type: composes_with
+    target: godot-brainstorming
+    when: ["the camera approach is not chosen"]
+    reason: "godot-brainstorming helps choose between a hand-rolled camera and an addon before setup."
+topics:
+  - id: when-to-use
+    title: "When to use Phantom Camera"
+    triggers: ["Phantom Camera vs hand-rolled camera", "Cinemachine-style shots", "boss-fight group shot"]
+    summary: "Use Phantom Camera for several shots that swap by priority with tweens; use godot-camera-system for 1 simple camera. Keep exactly 1 real Camera2D or Camera3D per viewport."
+    source: {file: SKILL.md, section: 1. When to use Phantom Camera vs. `godot-camera-system`}
+  - id: install-setup
+    title: "Install and setup"
+    triggers: ["install Phantom Camera", "AssetLib", "PhantomCameraManager autoload", "C# wrapper"]
+    summary: "Install the phantom_camera addon and enable the plugin; it registers the PhantomCameraManager autoload and restarts the editor on each enable. C# uses plain .cs source files under namespace PhantomCamera."
+    source: {file: SKILL.md, section: 2. Install & setup}
+  - id: host-camera-model
+    title: "Host and camera model"
+    triggers: ["PhantomCameraHost", "host_layers", "interpolation_mode", "get_active_pcam"]
+    summary: "Add PhantomCameraHost as a child of the real camera; it drives the camera from the highest-priority eligible PCam. host_layers must overlap, and interpolation_mode is Auto, Idle, Physics or Manual."
+    source: {file: SKILL.md, section: 3. Host + camera model}
+  - id: priority-switching
+    title: "Priority-based switching"
+    triggers: ["set_priority", "priority_override", "BecameActive", "TweenInterrupted"]
+    summary: "The Host follows the PCam with the highest priority >= 0. Change it with set_priority or the priority property; priority_override is editor-only and not for gameplay logic."
+    source: {file: SKILL.md, section: 4. Priority-based switching}
+  - id: follow-modes
+    title: "Follow modes"
+    triggers: ["follow_mode", "GLUED SIMPLE GROUP PATH FRAMED", "follow_damping", "auto_zoom", "THIRD_PERSON"]
+    summary: "Six shared modes plus 3D THIRD_PERSON. GROUP uses follow_targets, FRAMED uses a dead zone, and shared options cover axis lock, lookahead and teleport_position."
+    source: {file: SKILL.md, section: 5. Follow modes}
+  - id: look-at-modes
+    title: "Look-at modes (3D only)"
+    triggers: ["look_at_mode", "MIMIC", "look_at_target", "up_target"]
+    summary: "PhantomCamera3D adds MIMIC, SIMPLE and GROUP look-at modes. Combining a follow mode with a look-at mode prints an untested warning."
+    source: {file: SKILL.md, section: 6. Look-at modes (3D only)}
+  - id: tweening
+    title: "Tweening between cameras"
+    triggers: ["tween_resource", "PhantomCameraTween", "tween_on_load", "TransitionType", "EaseType"]
+    summary: "Each PCam owns a PhantomCameraTween resource with duration, transition and ease. A null tween_resource gives an instant cut, and tween_on_load false cuts on instantiation."
+    source: {file: SKILL.md, section: 7. Tweening between cameras}
+  - id: csharp-wrapper
+    title: "C# wrapper rules"
+    triggers: ["AsPhantomCamera2D", "FollowMode2D", "getter-only FollowMode", "Set(\"follow_mode\")"]
+    summary: "Wrappers are plain classes made with AsPhantomCamera2D, AsPhantomCamera3D, AsPhantomCameraHost or AsPhantomCameraTween, never Node subclasses. Set FollowMode and LookAtMode through .Set on the node."
+    source: {file: SKILL.md, section: Implementation checklist}
+  - id: third-person-guards
+    title: "Third-person setter guards"
+    triggers: ["set_third_person_rotation", "set_follow_distance", "set_spring_length"]
+    summary: "The 3 rotation setters no-op with a printed error unless follow_mode is THIRD_PERSON; follow distance, spring length, collision mask and shape setters have no guard and print nothing."
+    source: {file: SKILL.md, section: Implementation checklist}
+  - id: implementation-checklist
+    title: "Implementation checklist"
+    triggers: ["Phantom Camera review", "Phantom Camera done"]
+    summary: "12 checks: 1 Host per camera as a child, host_layers overlap, priority setters, follow targets, GROUP array, third-person guards, follow plus look-at test, shared tween, C# wrapper rules and a pinned addon version."
+    source: {file: SKILL.md, section: Implementation checklist}
+findings:
+  - code: other
+    severity: medium
+    detail: "Section 2 lists PhantomCameraNoiseEmitter2D, PhantomCameraNoiseEmitter3D and PhantomCameraTweenDirector as node types, but no section shows how to use them."
+    target: SKILL.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the C# wrapper rules, host_layers filtering, interpolation modes and the third-person setter guards."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "The Related skills line names godot-camera-system and godot-tween-animation, but not godot-addon-development, which owns the addon install rules that section 2 repeats."
+    target: godot-addon-development
+  - code: other
+    severity: low
+    detail: "The checklist says to pin the addon version, but the skill gives no steps to check the installed version against the v0.11.0.2 named in its header."
+    target: SKILL.md
