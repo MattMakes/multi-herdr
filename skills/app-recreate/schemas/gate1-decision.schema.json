@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "app-recreate GATE 1 decision (the operator file, and C/gate1-decision.json)",
+  "title": "app-recreate GATE 1 decision (the operator file, and O/gate1-decision.json)",
   "type": "object",
   "required": ["proceed"],
   "additionalProperties": false,

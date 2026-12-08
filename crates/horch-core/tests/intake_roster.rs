@@ -17,7 +17,8 @@ const IMPORTER: &str = "skill-importer";
 const RECREATOR: &str = "app-recreator";
 const OBSERVER: &str = "intake-observer";
 const CONTROLLERS: [(&str, &str); 2] = [(IMPORTER, SKILL_BASE), (RECREATOR, APP_BASE)];
-const CREDENTIALS: [&str; 4] = ["~/.ssh", "~/.aws", "~/.config", "~/Library/Keychains"];
+const GATE_ROOTS: [&str; 2] = ["authority", "operator"];
+const CREDENTIALS: [&str; 4] =["~/.ssh", "~/.aws", "~/.config", "~/Library/Keychains"];
 const COMMON_DENIES: [&str; 4] = ["Agent", "WebFetch", "WebSearch", "NotebookEdit"];
 const CLONE_HOSTS: [&str; 3] = [
     "github.com",
@@ -229,6 +230,31 @@ fn with_credentials(mut deny_read: Vec<String>) -> Vec<String> {
     deny_read
 }
 
+fn gate_roots() -> Vec<String> {
+    GATE_ROOTS
+        .iter()
+        .map(|root| format!("{APP_BASE}/{root}"))
+        .collect()
+}
+
+fn gate_root_rules() -> Vec<String> {
+    gate_roots()
+        .iter()
+        .flat_map(|root| ["Read", "Edit"].map(|tool| format!("{tool}({root}/**)")))
+        .collect()
+}
+
+fn with_gate_roots(mut list: Vec<String>) -> Vec<String> {
+    list.extend(gate_roots());
+    list
+}
+
+fn opens(paths: &[String], root: &str) -> bool {
+    paths
+        .iter()
+        .any(|p| root == p || root.starts_with(&format!("{p}/")))
+}
+
 #[test]
 fn t26_the_role_teammates_match_the_spec_table() {
     let r = Roster::builtin().unwrap();
@@ -236,9 +262,11 @@ fn t26_the_role_teammates_match_the_spec_table() {
         let t = r.require(role.name).unwrap();
         let who = role.name;
         assert_report_role(&r, t, role.model, role.effort, role.tools);
+        let mut rules = path_rules(role.path_rules);
+        rules.extend(gate_root_rules());
         assert_eq!(
             t.disallowed_tools,
-            denies(path_rules(role.path_rules), role.interpreters, role.git),
+            denies(rules, role.interpreters, role.git),
             "{who}"
         );
 
@@ -252,7 +280,7 @@ fn t26_the_role_teammates_match_the_spec_table() {
         assert_eq!(strings(&fs["allowWrite"]), sides(role.allow_write), "{who}");
         assert_eq!(
             strings(&fs["denyRead"]),
-            with_credentials(sides(role.deny_read)),
+            with_credentials(with_gate_roots(sides(role.deny_read))),
             "{who}"
         );
     }
@@ -293,13 +321,14 @@ fn the_intake_observer_is_a_hidden_contaminated_role_on_the_app_base_only() {
         &["Read", "Grep", "Glob", "Write", "Bash"],
     );
     assert_eq!(t.system_prompt.as_deref(), Some("sr_eng_system_prompt"));
-    let rules = vec![
+    let mut rules = vec![
         format!("Read({SKILL_BASE}/**)"),
         format!("Edit({SKILL_BASE}/**)"),
         format!("Edit({APP_BASE}/contaminated/*/quarantine/**)"),
         format!("Edit({APP_BASE}/drafts/**)"),
         format!("Edit({APP_BASE}/clean/**)"),
     ];
+    rules.extend(gate_root_rules());
     assert_eq!(t.disallowed_tools, denies(rules, true, true));
 
     let block = sandbox(t);
@@ -320,8 +349,73 @@ fn the_intake_observer_is_a_hidden_contaminated_role_on_the_app_base_only() {
         with_credentials(vec![
             format!("{APP_BASE}/drafts"),
             format!("{APP_BASE}/clean"),
+            format!("{APP_BASE}/authority"),
+            format!("{APP_BASE}/operator"),
             SKILL_BASE.to_string(),
         ])
+    );
+}
+
+#[test]
+fn no_role_reads_or_writes_the_authority_or_operator_root() {
+    let home = tempfile::tempdir().unwrap();
+    let env = launch_env(home.path());
+    let expand = |p: &str| home.path().join(p.trim_start_matches("~/"));
+    let r = Roster::builtin().unwrap();
+    for name in report_roles() {
+        let t = r.require(name).unwrap();
+        let fs = &sandbox(t)["filesystem"];
+        let settings = launched_settings(&env, t);
+        let launched = &settings["sandbox"]["filesystem"];
+        let dirs = strings(&settings["permissions"]["additionalDirectories"]);
+        for root in gate_roots() {
+            for key in ["allowRead", "allowWrite"] {
+                assert!(!opens(&strings(&fs[key]), &root), "{name}: {key} {root}");
+                assert!(
+                    !opens(&strings(&launched[key]), &root),
+                    "{name}: launched {key} {root}"
+                );
+            }
+            let full = expand(&root).to_string_lossy().into_owned();
+            assert!(!opens(&dirs, &full), "{name}: {full} in {dirs:?}");
+            assert!(strings(&fs["denyRead"]).contains(&root), "{name}: {root}");
+            assert!(
+                strings(&launched["denyRead"]).contains(&root),
+                "{name}: launched denyRead {root}"
+            );
+        }
+        for rule in gate_root_rules() {
+            assert!(t.disallowed_tools.contains(&rule), "{name}: {rule}");
+        }
+    }
+}
+
+#[test]
+fn the_app_recreator_cannot_write_the_operator_root() {
+    let home = tempfile::tempdir().unwrap();
+    let env = launch_env(home.path());
+    let r = Roster::builtin().unwrap();
+    let t = r.require(RECREATOR).unwrap();
+    let operator = format!("{APP_BASE}/operator");
+    let rule = format!("Edit({operator}/**)");
+    assert_eq!(
+        strings(&sandbox(t)["filesystem"]["denyWrite"]),
+        std::slice::from_ref(&operator)
+    );
+    let launched = launched_settings(&env, t);
+    assert!(
+        strings(&launched["sandbox"]["filesystem"]["denyWrite"]).contains(&operator),
+        "launched denyWrite"
+    );
+    let args = launch_args(&env, t);
+    let i = args
+        .iter()
+        .position(|a| a == "--disallowedTools")
+        .expect("--disallowedTools");
+    assert!(args[i + 1].contains(&rule), "{}", args[i + 1]);
+    assert!(
+        t.persona.contains("recreate gate1 --task <T> --decision <file>"),
+        "the operator runs it"
     );
 }
 
@@ -381,6 +475,7 @@ fn the_app_recreator_is_the_offered_controller_of_the_app_base() {
     let t = r.require(RECREATOR).unwrap();
     let mut want: Vec<String> = COMMON_DENIES.iter().map(|s| s.to_string()).collect();
     want.push(quarantine_read_deny(APP_BASE));
+    want.push(format!("Edit({APP_BASE}/operator/**)"));
     assert_eq!(t.disallowed_tools, want);
     assert!(t.persona.contains("observe-run"), "the operator runs it");
     assert!(

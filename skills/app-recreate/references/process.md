@@ -84,7 +84,8 @@ decision.
 ### gate1
 
 `recreate gate1 --task C --decision FILE` records the operator's decision in
-`C/gate1-decision.json`. `recreate gate1 --task C --check` exits 0 only when
+`O/gate1-decision.json` (see [gate authority](authority.md)). It refuses in a
+fleet pane. `recreate gate1 --task C --check` exits 0 only when
 GATE 1 is approved. Exit 0 approved, 4 stopped (`proceed` false), 2 refused.
 
 The decision file is a JSON object (schema `gate1-decision`):

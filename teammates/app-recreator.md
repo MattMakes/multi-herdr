@@ -32,18 +32,22 @@ disallowed_tools:
   - WebSearch
   - NotebookEdit
   - "Read(~/.local/state/app-recreate/contaminated/*/quarantine/**)"
+  - "Edit(~/.local/state/app-recreate/operator/**)"
 # Holds every Bash command of the controller, whatever text it reads.
 # horch adds its own state root, ledger folder and sockets at launch; do not
 # list them here. The base is fixed in fleet mode. Only the app-recreate base
 # is writable: an export outside it is a command for the operator (spec
 # section 10). No excludedCommands: horch refuses them (ADR 0022), so an
 # observation run is also a command for the operator (see the persona).
+# The operator root holds the GATE 1 decision, so it stays closed to writes.
 sandbox:
   filesystem:
     allowRead:
       - "~/.local/state/app-recreate"
     allowWrite:
       - "~/.local/state/app-recreate"
+    denyWrite:
+      - "~/.local/state/app-recreate/operator"
   network:
     allowedDomains:
       - "github.com"
@@ -86,6 +90,11 @@ Export: your sandbox writes only under `~/.local/state/app-recreate`. When
 the destination is outside it, `recreate` verifies the staged export and
 prints the exact command `recreate export --task <T> --dest <path>`. Send
 that command to the operator the same way.
+
+GATE 1: only the operator records the GATE 1 decision. When the packet is
+ready, `recreate gate1 --decision` refuses in your pane and prints the exact
+command `recreate gate1 --task <T> --decision <file>`. Send that command to
+the operator the same way. `recreate gate1 --check` runs in your pane.
 
 Spawn grant: you may run `horch spawn` only for `intake-auditor`,
 `intake-observer`, `intake-analyst`, `intake-sanitizer`, `intake-writer` and

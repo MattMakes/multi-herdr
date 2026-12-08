@@ -1,0 +1,103 @@
+# Gate authority
+
+A gate trusts a file only when `recreate` wrote it. A role that a gate judges
+cannot write a record that the gate trusts. The controller cannot approve
+GATE 1.
+
+## The 5 roots
+
+Each root is a folder under the state base, 1 per task.
+
+| Root | Path | Mode | Who writes it |
+| --- | --- | --- | --- |
+| C | `<base>/contaminated/<task>` | 0700 | `recreate`, the auditor, the observer |
+| D | `<base>/drafts/<task>` | 0700 | `recreate`, the analyst, the sanitizer |
+| K | `<base>/clean/<task>` | 0700 | `recreate`, the writer, the reviewer |
+| A | `<base>/authority/<task>` | 0700 | `recreate` only |
+| O | `<base>/operator/<task>` | 0700 | `recreate gate1 --decision`, run by the operator |
+
+No role sandbox opens A or O. Each role teammate has `denyRead`, a `Read`
+deny and an `Edit` deny for both roots. The controller runs `recreate`, which
+writes A. The controller has `denyWrite` and an `Edit` deny for O.
+
+## Trusted files
+
+A trusted file stays at its path in C or K. A holds 1 record for it, at
+`A/digests/<C|K>/<path>.json`. The record holds the path, the SHA-256 of the
+bytes that `recreate` wrote, and the time.
+
+| File | Step that records it |
+| --- | --- |
+| `C/inventory.json` | `acquire` |
+| `C/fingerprints.json` | `acquire` |
+| `C/asset-manifest.json` | `acquire` |
+| `C/capabilities.json` | `capabilities`, `curate`, `graph` |
+| `C/graph.json` | `graph` |
+| `C/gate1-packet.json` | `triage` |
+| `C/asset-slots.json` | `brief` or `spawn` of an analyst |
+| `K/handoff/<unit>/spec.json` | `handoff` |
+| `K/handoff/package.json` | `handoff` |
+| `K/context.json` | `handoff` |
+| `K/contract-record.json` | `contract` |
+| `K/units/<unit>/fixes.json` | `verify`, `copied-check` |
+| `C/units/<unit>/verify.json` | `verify` |
+
+`K/contract.json` is a writer file. `K/contract-record.json` holds its
+SHA-256, so a later change to the contract is refused.
+
+These records are in A and have no copy in C, D or K:
+
+- `A/roles.jsonl` and `A/roles.lock`: the role ledger.
+- `A/snapshots/<id>.json`: the domain snapshot taken when a role starts.
+- `A/handoff.lock`: the lock of `handoff`.
+
+The GATE 1 decision is `O/gate1-decision.json`. It holds the SHA-256 of the
+exact packet bytes that the operator judged.
+
+## Functions
+
+The functions are in `intakelib/recreate/authority.py`.
+
+- `record(t, path, data)` writes `data` (bytes or JSON) to `path`, then
+  writes its record in A. Both use the same bytes. `data` None deletes the
+  file and its record. A path outside C, D and K is refused.
+- `check(t, path)` returns the bytes of `path`. It raises `AuthorityRefused`
+  when the record is missing, the file is missing or not a regular file, or
+  the SHA-256 differs. The message names the file.
+- `recorded(t)` lists every path that has a record.
+
+Rules for a step:
+
+1. A step reads a trusted file only through `check`.
+2. Only the step that made or judged a file calls `record` for it.
+3. A step never records a file that a role wrote after the step ran.
+
+## When a role writes a trusted file
+
+`role-result` compares every trusted file of the task with its record in A.
+A difference, or a trusted file with no record, is a task incident at once.
+The next gate also refuses the file.
+
+## GATE 1
+
+`recreate gate1 --decision` refuses when `HORCH_ROLE` or `HORCH_RECORD_ID`
+is set. It prints the exact command for the operator:
+`recreate gate1 --task <C> --decision <file>`. `recreate gate1 --check` runs
+in any pane.
+
+The approval is valid only while these conditions are true:
+
+- `C/gate1-packet.json` has the SHA-256 that the decision holds.
+- `C/capabilities.json` has the SHA-256 that the packet holds in
+  `capability_list.sha256`.
+
+## Known limits
+
+- A role sandbox opens the side root of every task, not 1 task folder. The
+  teammate file is static and cannot name the task. A role can write C, D or
+  K of another task. That task then gets an incident at its next
+  `role-result`. The fix needs a change to `horch spawn`.
+- The controller sandbox allows writes to the whole state base, so a Bash
+  command of the controller can write A. The persona tells the controller to
+  write the state base only through `recreate`. No check finds a controller
+  that changes a file and its record together. The controller cannot write O.

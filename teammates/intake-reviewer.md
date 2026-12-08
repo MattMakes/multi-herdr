@@ -40,6 +40,10 @@ disallowed_tools:
   - "Read(~/.local/state/app-recreate/drafts/**)"
   - "Edit(~/.local/state/app-recreate/contaminated/**)"
   - "Edit(~/.local/state/app-recreate/drafts/**)"
+  - "Read(~/.local/state/app-recreate/authority/**)"
+  - "Edit(~/.local/state/app-recreate/authority/**)"
+  - "Read(~/.local/state/app-recreate/operator/**)"
+  - "Edit(~/.local/state/app-recreate/operator/**)"
 # No network at all: no network.allowedDomains.
 # report: horch opens no state root, ledger folder or herdr socket to this
 # role, only 1 report socket for its pane (progress, tell, done).
@@ -61,6 +65,8 @@ sandbox:
       - "~/.local/state/skill-intake/drafts"
       - "~/.local/state/app-recreate/contaminated"
       - "~/.local/state/app-recreate/drafts"
+      - "~/.local/state/app-recreate/authority"
+      - "~/.local/state/app-recreate/operator"
       - "~/.ssh"
       - "~/.aws"
       - "~/.config"

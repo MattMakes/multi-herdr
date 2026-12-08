@@ -23,7 +23,8 @@ outside app. A **scenario** is a repeatable test of 1 capability. A
 References: [process and exit codes](references/process.md),
 [threat model](references/threat-model.md),
 [web observation](references/web-observation.md),
-[export and compare](references/export-and-compare.md).
+[export and compare](references/export-and-compare.md),
+[gate authority](references/authority.md).
 Role playbooks: `roles/<role>.md` for `observer`, `auditor`, `analyst`,
 `sanitizer`, `writer` and `reviewer`.
 
@@ -110,8 +111,8 @@ Flags and artifacts are in [process](references/process.md).
    coverage unknowns and the auditor entries (`audit.entries`). Ask for the decision: proceed or stop, `build`, `later`
    or `never` per capability, the target language, the destination folder and
    the dependency policy. Never choose for the operator. Write the answers to
-   a file and run `recreate gate1 --task C --decision FILE`. Exit 4 means the
-   operator stopped.
+   a file. The operator runs `recreate gate1 --task C --decision FILE` outside
+   the fleet. Exit 4 means the operator stopped.
 5. Run the role loop (below) until `next` is empty. For each unit it goes:
    analyst, sanitizer, `handoff`; then 1 writer for the shared contract and
    `contract`; then writer and reviewer.
