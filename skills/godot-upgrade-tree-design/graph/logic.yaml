@@ -1,0 +1,262 @@
+schema_version: 1
+skill: godot-upgrade-tree-design
+source_digest: "sha256:bda9a9cdf8a26f2999c705136f9bedc228e4dd054dbd3f91371c4d6851dbbd92"
+kind: workflow
+intent: >-
+  Design, price and judge an incremental game's upgrade tree from bot and
+  human playtests. A dev-only hub-and-spoke diag tree replaces the shipped
+  tree, bots with buy policies play the real game headless, 1 price curve is
+  calibrated per chapter, and leave-one-out runs measure each upgrade. The
+  result is balance.json. Deep branches in references/ cover strategy
+  advocates, fun-band sweeps, a measured buy order, wing (dead-node) audits,
+  economy spend gates, stat-keyed upgrade cues, the human playtest loop and
+  design research for redesign requests.
+triggers:
+  - phrase: "balance, price or playtest an upgrade tree, tech tree or shop"
+    when: "the task sets prices or a buy order for an upgrade tree from data"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "players stall at a boss or have currency but nothing to buy"
+    when: "a pacing complaint may come from upgrade access, prices or the buy order"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "which upgrades matter and what is the best buy order"
+    when: "the owner wants the worth of each upgrade measured"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "bot has no policy flag or the game has no headless bot"
+    when: "prerequisite 2 is missing before any diag run"
+    depth: 1
+    source: {file: SKILL.md, section: When not to use}
+  - phrase: "which play style or buy order is best"
+    when: "each style must be pushed to its best by an advocate and compared with a baseline"
+    depth: 1
+    source: {file: references/strategy-advocates.md}
+  - phrase: "choose global tuning against a fun target"
+    when: "price base, caps, curves, spikes or stage multipliers need a fun band and a panel of bot player types"
+    depth: 1
+    source: {file: references/fun-band-sweep.md}
+  - phrase: "let the game say which upgrade is worth most at each shop"
+    when: "a replay with +1 free level per candidate must score each upgrade"
+    depth: 1
+    source: {file: references/measured-buy-order.md}
+  - phrase: "dead, walled or unfelt upgrade nodes"
+    when: "a wing of nodes must be judged by stat readers, cost in runs and captures"
+    depth: 1
+    source: {file: references/wing-audit.md}
+  - phrase: "player says an upgrade does not do what its text says"
+    when: "the effect and its text disagree and the code path must be found"
+    depth: 2
+    source: {file: references/wing-audit.md, section: step 8}
+  - phrase: "currency with nothing to buy or a node that maxes out at once"
+    when: "gates need testable targets T1 to T3 fitted in the balance model"
+    depth: 1
+    source: {file: references/spend-gates.md}
+  - phrase: "each upgrade must show on screen and in sound"
+    when: "cues keyed by stat must scale from level 1 to the max level"
+    depth: 1
+    source: {file: references/upgrade-cues.md}
+  - phrase: "people must play a build and be compared with the bots"
+    when: "telemetry, an observer sheet and a readiness gate are needed"
+    depth: 1
+    source: {file: references/human-playtest.md}
+  - phrase: "large redesign request or a new mechanic, verb or cue"
+    when: "a design question needs research and an owner decision item"
+    depth: 1
+    source: {file: references/design-research.md}
+  - phrase: "bot traces for different groups use other field names"
+    when: "report.py or make_policies.py needs --group-key or --chapter-key"
+    depth: 2
+    source: {file: references/contract-template.md, section: 2. The data file}
+  - phrase: "baseline replay differs from the original boss try"
+    when: "a wall probe or measured replay is not deterministic"
+    depth: 2
+    source: {file: references/balance-json.md, section: wall.json}
+  - phrase: "clean trace but no boss ever rose, or replays drift"
+    when: "a sweep or probe gives a suspect result"
+    depth: 2
+    source: {file: references/pitfalls.md}
+skill_links:
+  - type: depends_on
+    target: godot-bot-balance-loop
+    reason: "the headless bot, its determinism and the wall diagnosis come from godot-bot-balance-loop; it also owns a boss stall with no upgrade cause."
+  - type: composes_with
+    target: godot-balance-model-data
+    reason: "godot-balance-model-data owns the scripted balance model and its export that the spend-gate fit uses."
+  - type: composes_with
+    target: godot-headless-runs
+    reason: "tool script rules, save isolation and run cleanup apply to every bot run."
+  - type: composes_with
+    target: godot-visual-verification
+    reason: "windowed captures prove the felt-effect and cue checks."
+  - type: composes_with
+    target: godot-perf-measure
+    reason: "frame budgets and shader warm-up apply to upgrade cues."
+  - type: composes_with
+    target: godot-release-and-store
+    reason: "the human playtest build uses its exports."
+  - type: composes_with
+    target: godot-feature-seams-and-saves
+    reason: "data seams and dev-mode flags keep diag mode out of the shipped game."
+  - type: composes_with
+    target: godot-fleet-game-dev
+    when: ["several agents run waits, parallel units or owner questions"]
+    reason: "godot-fleet-game-dev owns long background waits and the ask-and-wait protocol."
+  - type: similar_to
+    target: godot-balance-model-data
+    reason: "both tune numbers; this skill measures upgrade worth with bots, the other keeps the model and the game in parity."
+scenes:
+  - id: prepare-contract
+    type: PREPARE
+    goal: "Know the prerequisites, the game facts and the owner's decisions, then fix the contract."
+    entry_conditions: ["the task is to price or judge an upgrade tree"]
+    exit_conditions: ["prerequisites pass, a design file holds the facts, the owner has answered, and a contract exists"]
+    steps:
+      - id: check-prerequisites
+        when: "the method starts"
+        do: "Check the 5 prerequisites: stat pipeline, headless bot, determinism, events, separate save."
+        check: "each prerequisite is confirmed, or the missing one is reported as a blocker"
+        report_skip_reason: true
+        source: {file: references/prerequisites.md}
+      - id: survey
+        when: "the prerequisites pass"
+        do: "Read the stat pipeline, tree data, currencies, unlock order and bot; record per-level steps, derived-stat caps, income per run per chapter and bot wall seconds."
+        check: "a design file holds these facts with their sources"
+        needs: [check-prerequisites]
+        source: {file: SKILL.md, section: Method}
+      - id: ask-owner
+        when: "the survey is done"
+        do: "Ask the owner the pool rule, hub scope, price rule and specials, with a recommendation for each; do not build before the answers."
+        check: "the owner's answer for each of the 4 decisions is recorded"
+        needs: [survey]
+        source: {file: SKILL.md, section: Method}
+      - id: write-contract
+        when: "the owner has answered"
+        do: "Fill in the contract template: data file, runtime API, diag-trace/1, wall-probe/1 and the policy file."
+        check: "the game side, the bot and the report each name only fields the contract defines"
+        needs: [ask-owner]
+        source: {file: references/contract-template.md}
+  - id: build-harness
+    type: ACT
+    goal: "Build the diag tree on the game side and give the bot a policy flag and a sweep driver."
+    entry_conditions: ["the contract exists"]
+    exit_conditions: ["diag off equals shipped stats and a 2-policy smoke run shows a boss rise and die"]
+    steps:
+      - id: build-game-side
+        when: "the contract exists"
+        do: "Build the generator and runtime in a dev-only mode, with only 2 hooks in shared files: the stat pipeline and the shop guard."
+        check: "a test proves diag mode off gives the shipped stats exactly, computed from live data"
+        needs: [write-contract]
+        source: {file: SKILL.md, section: Method}
+      - id: bot-policy-driver
+        when: "the game side is built"
+        do: "Give the bot a policy flag and write the sweep driver with own slot, out folder and trace per policy."
+        check: "a smoke run of 2 policies for about 40 runs shows a boss rise and a boss die, and the logs hold 0 script errors"
+        needs: [build-game-side]
+        source: {file: SKILL.md, section: Method}
+  - id: calibrate-and-sweep
+    type: ACQUIRE
+    goal: "Fit the price per chapter and collect traces of the policy sweep."
+    entry_conditions: ["the smoke run passes"]
+    exit_conditions: ["each chapter is OK, FAST or WALL, every trace exists and every log has 0 script errors"]
+    steps:
+      - id: calibrate-price
+        when: "the smoke run passes"
+        do: "Fit 1 value per chapter in chapter order from chapter-start snapshots, with 5 tries then 4 inside the bracket; mark a try invalid on a script error; then sweep the growth factor 1 value at a time."
+        check: "each chapter is OK (within about 15 % of target minutes), FAST or WALL"
+        needs: [bot-policy-driver]
+        source: {file: SKILL.md, section: Method}
+      - id: run-sweep
+        when: "the price is calibrated"
+        do: "Generate the policy set with make_policies.py and play it: baseline on 3 seeds, 4 or 5 themes, leave-one-out per shared stat spoke, 5 seeded random policies."
+        check: "every trace exists, every log has 0 script errors, and the baseline seed spread is known"
+        needs: [calibrate-price]
+        source: {file: SKILL.md, section: Method}
+      - id: probe-walls
+        when: "a boss has more failed tries than the owner allows"
+        do: "Replay that try from its snapshot once per spoke with +1 and +3 levels."
+        check: "the baseline replay equals the original try"
+        needs: [run-sweep]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Method}
+      - id: weaker-player
+        when: "the sweep is done"
+        do: "Run the top 3 policies with a seeded skill draw that misses fight verbs."
+        check: "the result states whether the tree works for a weaker player"
+        needs: [run-sweep]
+        source: {file: SKILL.md, section: Method}
+  - id: reason-numbers
+    type: REASON
+    goal: "Turn the traces into balance.json and a designer's reading."
+    entry_conditions: ["the sweep traces and wall files exist"]
+    exit_conditions: ["balance.json exists and each reading is a notes line"]
+    steps:
+      - id: run-report
+        when: "the traces exist"
+        do: "Run report.py on the sweep root with --json, the wall files and the targets; add --group-key and --chapter-key if the trace names differ."
+        check: "report.md, report.html and balance.json exist and the report has no WARNING about traces with different stop rules"
+        needs: [run-sweep]
+        source: {file: SKILL.md, section: Method}
+      - id: read-numbers
+        when: "the report exists"
+        do: "Read pace, spoke worth, order per class, freedom, spikes and rare currencies as a designer."
+        check: "each reading is a notes line in balance.json"
+        needs: [run-report]
+        source: {file: references/reading-the-numbers.md}
+  - id: cull-and-refit
+    type: VERIFY
+    goal: "Cull the hub and prove the culled tree still meets the chapter targets."
+    entry_conditions: ["the readings are written"]
+    exit_conditions: ["the culled tree passes the chapter targets"]
+    steps:
+      - id: cull-refit
+        when: "the readings are written"
+        do: "Cull the hub to the unique upgrade types and re-fit the price for the culled tree."
+        check: "the culled tree passes the chapter targets again"
+        needs: [read-numbers]
+        source: {file: SKILL.md, section: Method}
+  - id: recover-bad-results
+    type: RECOVER
+    goal: "Fix a sweep, probe or calibration whose result is suspect."
+    entry_conditions: ["a try is invalid, replays drift, or a wall appears only in the diag tree"]
+    exit_conditions: ["the cause is fixed or reported as a finding"]
+    steps:
+      - id: apply-pitfall-fix
+        when: "a symptom in the pitfalls table matches"
+        do: "Apply the fix from the pitfalls table; check the encounter on the shipped tree before reporting a wall as a game fact."
+        check: "the retry gives a valid trace with 0 script errors"
+        optional: true
+        report_skip_reason: true
+        source: {file: references/pitfalls.md}
+  - id: propose-trees
+    type: FINALIZE
+    goal: "Hand the owner the proposals; the owner decides any change."
+    entry_conditions: ["the culled tree passes"]
+    exit_conditions: ["1 proposal per class with options is written and nothing is applied to the shipped tree"]
+    steps:
+      - id: write-proposals
+        when: "the culled tree passes"
+        do: "Write 1 short proposal per class with options; leave any change to the shipped tree or to gameplay to the owner."
+        check: "each proposal lists options and no shipped file changed"
+        needs: [cull-refit]
+        source: {file: SKILL.md, section: Method}
+findings:
+  - code: missing_verify
+    severity: low
+    detail: "The step that sweeps the growth factor after calibration names no check of its own; only the per-chapter OK, FAST or WALL check covers it."
+    target: calibrate-price
+  - code: unannounced_branch
+    severity: medium
+    detail: "The 8 folded methods (advocates, fun band, measured buy order, wing audit, spend gates, cues, human playtest, design research) have no entry condition in the method steps; only the References list names them, and the description names them in 1 line."
+  - code: missing_verify
+    severity: low
+    detail: "references/design-research.md ends with a research note and a decision item but gives no check that the owner's answer was recorded."
+    target: write-proposals
+  - code: other
+    severity: low
+    detail: "Step 8 sets a wall as 'for example 3 or more' failed tries and step 6 allows a 'run or time cap' without values; the owner sets both and the body gives no default."
+    target: probe-walls
+  - code: other
+    severity: low
+    detail: "The references hold 3 large copy-into-a-file script blocks (script-report.md, script-test-report.md, script-make-policies.md); the skill ships no runnable script, so each use needs a manual copy."
