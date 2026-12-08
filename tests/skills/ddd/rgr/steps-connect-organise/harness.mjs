@@ -45,14 +45,14 @@ export function workspace(t, name) {
   return dir;
 }
 
-function collector(chunks) {
-  return text => chunks.push(String(text)) > 0;
+function collect(chunks, text) {
+  return chunks.push(String(text)) > 0;
 }
 
 function redirect(out, err) {
   const saved = [process.stdout.write, process.stderr.write];
-  process.stdout.write = collector(out);
-  process.stderr.write = collector(err);
+  process.stdout.write = collect.bind(null, out);
+  process.stderr.write = collect.bind(null, err);
   return saved;
 }
 
@@ -60,12 +60,12 @@ function restore(saved) {
   [process.stdout.write, process.stderr.write] = saved;
 }
 
-export function capture(t, run) {
+export function capture(t, run, args) {
   const out = [];
   const err = [];
   const saved = redirect(out, err);
   t.after(() => restore(saved));
-  const rc = run();
+  const rc = run(args);
   restore(saved);
   return { rc, stdout: out.join(''), stderr: err.join('') };
 }

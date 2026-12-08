@@ -5,7 +5,7 @@ import { capture, golden, transcript, workspace } from './harness.mjs';
 
 function checkRun(t, name) {
   const dir = workspace(t, name);
-  return transcript(capture(t, () => main([dir, '--check'])), dir);
+  return transcript(capture(t, main, [dir, '--check']), dir);
 }
 
 test('connect render --check passes the mealkit fixture with 3 notes', t => {

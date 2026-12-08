@@ -31,3 +31,35 @@ Two faults passed on the first try. L1 passed because the flow had 11 messages, 
 | N3 | main | render.mjs | write `md + "\n"` to message-flows.md | --write-md; --write-md with --check |
 | N4 | main | render.mjs | missing connect.json returns 1, not 2 | connect render returns 2 when connect.json is missing; connect render treats an argument after -- as the directory |
 | N5 | main | render.mjs | connect.json indent 2 to 1 | connect render --write-mermaid rewrites connect.json and keeps every other key |
+
+## Re-run on the refactored code
+
+After the 5 refactor commits, the same 25 faults were seeded again at the new code. Each changes the same condition or constant. Every fault failed at least 1 test, and no test changed.
+
+| Id | Change in the refactored code |
+|---|---|
+| L1 | `c.messages > 9` to `c.messages > 10` |
+| L2 | `c.sync && c.via === "message-bus"` to `!c.sync && c.via === "message-bus"` |
+| L3 | `c.best.length >= 3` to `c.best.length >= 4` |
+| L4 | `!c.pat.has("partnership")` to `!c.pat.has("conformist")` |
+| L5 | `standard: [4, 7]` to `standard: [3, 7]` |
+| L6 | payload `> 8` to `> 9` |
+| C1 | `n <= 5 ? "few-services"` to `n <= 4` |
+| C2 | rationale `< 25` to `< 20` |
+| C3 | `operated(p) > 2` to `> 4` |
+| C4 | `owned(p.x.ownT, p.c).length !== 1` to `> 1` |
+| C5 | `ofType(x, "stream-aligned").length < 3` to `< 2` |
+| C6 | `return L.errors.length ? 1 : 0` to `return 0` |
+| M1 | the plain-words block before the title, not after it |
+| M2 | `" (blocking)"` to `" (blocker)"` |
+| M3 | empty notes `"-"` to `""` |
+| M4 | concern extra key `saga_candidate` to `saga` |
+| R1 | the `actor` keyword for externals, not actors |
+| R2 | indent inside `opt` 4 spaces to 3 |
+| R3 | `" (external)"` to `" (ext)"` |
+| R4 | the note line keyed on `when`, not `note` |
+| N1 | `s.rc = reportLint(s.world)` to `reportLint(s.world)` |
+| N2 | print the Markdown also with `--check` |
+| N3 | write `md + "\n"` to message-flows.md |
+| N4 | missing connect.json returns 1, not 2 |
+| N5 | connect.json indent 2 to 1 |

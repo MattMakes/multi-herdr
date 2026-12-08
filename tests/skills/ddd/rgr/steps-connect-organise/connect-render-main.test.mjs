@@ -7,7 +7,7 @@ const USAGE = 'usage: ddd connect render [-h] [--write-mermaid] [--write-md] [--
 
 function runIn(t, name, flags) {
   const dir = workspace(t, name);
-  return { dir, text: transcript(capture(t, () => main([dir, ...flags])), dir) };
+  return { dir, text: transcript(capture(t, main, [dir, ...flags]), dir) };
 }
 
 function usageError(message) {
@@ -43,27 +43,27 @@ test('connect render returns 2 when connect.json is missing', t => {
 });
 
 test('connect render rejects an ambiguous flag prefix', t => {
-  assert.deepEqual(capture(t, () => main(['--write'])), usageError('ambiguous option: --write could match --write-mermaid, --write-md'));
+  assert.deepEqual(capture(t, main, ['--write']), usageError('ambiguous option: --write could match --write-mermaid, --write-md'));
 });
 
 test('connect render rejects an unknown flag', t => {
-  assert.deepEqual(capture(t, () => main(['--bogus'])), usageError('unrecognized arguments: --bogus'));
+  assert.deepEqual(capture(t, main, ['--bogus']), usageError('unrecognized arguments: --bogus'));
 });
 
 test('connect render rejects a 2-letter flag prefix', t => {
-  assert.deepEqual(capture(t, () => main(['-c'])), usageError('unrecognized arguments: -c'));
+  assert.deepEqual(capture(t, main, ['-c']), usageError('unrecognized arguments: -c'));
 });
 
 test('connect render rejects a second directory', t => {
-  assert.deepEqual(capture(t, () => main(['one', 'two'])), usageError('unrecognized arguments: two'));
+  assert.deepEqual(capture(t, main, ['one', 'two']), usageError('unrecognized arguments: two'));
 });
 
 test('connect render treats an argument after -- as the directory', t => {
-  const result = capture(t, () => main(['--', '--check']));
+  const result = capture(t, main, ['--', '--check']);
   assert.deepEqual([result.rc, result.stderr.endsWith('/--check/05-connect/connect.json not found — draft connect.json first\n')], [2, true]);
 });
 
 test('connect render --help prints the usage and the doc', t => {
-  const result = capture(t, () => main(['-h']));
+  const result = capture(t, main, ['-h']);
   assert.deepEqual([result.rc, result.stdout.startsWith(`${USAGE}\nRender and lint ddd/05-connect/connect.json`)], [0, true]);
 });

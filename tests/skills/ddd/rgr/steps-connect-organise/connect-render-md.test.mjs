@@ -5,7 +5,7 @@ import { capture, golden, transcript, workspace } from './harness.mjs';
 
 function printRun(t, name) {
   const dir = workspace(t, name);
-  return transcript(capture(t, () => main([dir])), dir);
+  return transcript(capture(t, main, [dir]), dir);
 }
 
 test('connect render prints the mealkit message flows', t => {
