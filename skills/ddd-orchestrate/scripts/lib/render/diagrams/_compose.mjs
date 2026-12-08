@@ -204,84 +204,181 @@ function stickyCatalog(graph) {
   return nodes;
 }
 
-export function composeBody(spec, laid, {
-  dx = 0, dy = 0, extras = [], underlay = [], catalog = {}, legend = true, width: forceW, edgeLabels = true,
-} = {}) {
-  const graph = spec.graph || {};
-  const id = spec.id;
-  const groupsById = new Map((graph.groups || []).map((g) => [String(g.id), g]));
-  const nodesById = new Map((graph.nodes || []).map((n) => [String(n.id), { ...n }]));
-  for (const g of graph.groups || []) for (const m of g.members || []) { const n = nodesById.get(String(m)); if (n && (n.group === undefined || n.group === null)) n.group = g.id; }
+function assignMemberGroup(nodes, id, member) {
+  const node = nodes.get(String(member));
+  node && (node.group ??= id);
+}
 
-  const frames = [];
-  const titles = [];
-  for (const [gid, box] of laid.groups) {
-    const g = groupsById.get(gid) || { id: gid };
-    const b = { id: gid, x: box.x + dx, y: box.y + dy, width: box.w, height: box.h, label: g.label ?? gid, sublabel: g.sublabel, kind: g.kind || 'boundary' };
-    const context = g.context ?? (g.kind === 'context' ? gid : undefined);
-    frames.push(boundary(b, { diagramId: id, part: 'frame', context }));
-    titles.push(boundary(b, { diagramId: id, part: 'title', context }));
-  }
+function assignGroupMembers(nodes, group) {
+  (group.members || []).forEach(assignMemberGroup.bind(undefined, nodes, group.id));
+}
 
-  const edges = [];
-  const edgeSpecs = new Map((graph.edges || []).map((e) => [String(e.id), e]));
-  for (const eid of [...laid.edges.keys()].sort()) {
-    const le = laid.edges.get(eid);
-    const e = edgeSpecs.get(eid) || {};
-    if (!le.points || le.points.length < 2) continue;
-    const pts = le.points.map((p) => [p.x + dx, p.y + dy]);
-    const at = le.labelAt ? [le.labelAt.x + dx, le.labelAt.y + dy + 3.5] : undefined;
-    edges.push(edge(id, {
-      id: eid,
-      d: e.path ? e.path : roundedPath(pts, e.radius ?? 8),
-      kind: e.kind || 'command',
-      from: e.from,
-      to: e.to,
-      label: e.label,
-      labelAt: edgeLabels && e.label ? at : undefined,
-      fromLabel: nodesById.get(String(e.from))?.label,
-      toLabel: nodesById.get(String(e.to))?.label,
-    }));
-  }
+function composeNodeIndex(graph) {
+  const nodes = new Map((graph.nodes || []).map(ownedNodeEntry));
+  (graph.groups || []).forEach(assignGroupMembers.bind(undefined, nodes));
+  return nodes;
+}
 
-  const nodes = [];
-  for (const nid of [...laid.nodes.keys()].sort()) {
-    const box = laid.nodes.get(nid);
-    const n = nodesById.get(nid) || { id: nid };
-    nodes.push(boxed(n.label ?? nid, n.sublabel, n.tag, { id: nid, x: box.x + dx, y: box.y + dy, width: box.w, height: box.h }, {
-      kind: n.kind || 'default',
-      diagramId: id,
-      href: n.href,
-      searchText: n.searchText,
-      context: contextFor(n, groupsById),
-      sticky: Boolean(n.sticky),
-    }));
-  }
+function ownedNodeEntry(node) {
+  return [String(node.id), { ...node }];
+}
 
-  let width = forceW ?? Math.max(laid.width, 320);
-  let height = laid.height;
-  const parts = [];
+function frameBox(gid, box, g, { dx, dy }) {
+  return { id: gid, x: box.x + dx, y: box.y + dy, width: box.w, height: box.h, label: g.label ?? gid, sublabel: g.sublabel, kind: g.kind || 'boundary' };
+}
+
+function composeFrame(id, groups, opts, [gid, box]) {
+  const g = groups.get(gid) || { id: gid };
+  const bounds = frameBox(gid, box, g, opts);
+  const context = g.context ?? (g.kind === 'context' ? gid : undefined);
+  return {
+    frame: boundary(bounds, { diagramId: id, part: 'frame', context }),
+    title: boundary(bounds, { diagramId: id, part: 'title', context }),
+  };
+}
+
+function translatedEdgePath(e, le, { dx, dy }) {
+  const points = le.points.map(translatedPoint.bind(undefined, dx, dy));
+  return e.path || roundedPath(points, e.radius ?? 8);
+}
+
+function translatedPoint(dx, dy, point) {
+  return [point.x + dx, point.y + dy];
+}
+
+function translatedEdgeLabel(e, le, { dx, dy, edgeLabels }) {
+  return edgeLabels && e.label && le.labelAt ? [le.labelAt.x + dx, le.labelAt.y + dy + 3.5] : undefined;
+}
+
+function composeEdge(id, nodes, e, eid, le, opts) {
+  return edge(id, {
+    ...e,
+    id: eid,
+    d: translatedEdgePath(e, le, opts),
+    kind: e.kind || 'command',
+    labelAt: translatedEdgeLabel(e, le, opts),
+    ...edgeEndpointLabels(nodes, e),
+  });
+}
+
+function edgeEndpointLabels(nodes, e) {
+  return { fromLabel: nodes.get(String(e.from))?.label, toLabel: nodes.get(String(e.to))?.label };
+}
+
+function composeEdgeEntry(id, nodes, specs, opts, [eid, le]) {
+  return le.points?.length >= 2 ? composeEdge(id, nodes, specs.get(eid) || {}, eid, le, opts) : '';
+}
+
+function edgeSpecEntry(e) {
+  return [String(e.id), e];
+}
+
+function orderedEntries(map) {
+  return [...map.keys()].sort().map(orderedEntry.bind(undefined, map));
+}
+
+function orderedEntry(map, id) {
+  return [id, map.get(id)];
+}
+
+function composeEdges(id, graph, nodes, laid, opts) {
+  const specs = new Map((graph.edges || []).map(edgeSpecEntry));
+  return orderedEntries(laid.edges).map(composeEdgeEntry.bind(undefined, id, nodes, specs, opts));
+}
+
+function composeNodeBounds(nid, box, { dx, dy }) {
+  return { id: nid, x: box.x + dx, y: box.y + dy, width: box.w, height: box.h };
+}
+
+function composeNode(id, n, bounds, groups) {
+  return boxed(n.label ?? bounds.id, n.sublabel, n.tag, bounds, {
+    kind: n.kind || 'default',
+    diagramId: id,
+    href: n.href,
+    searchText: n.searchText,
+    context: contextFor(n, groups),
+    sticky: Boolean(n.sticky),
+  });
+}
+
+function composeNodeEntry(id, index, groups, opts, [nid, box]) {
+  return composeNode(id, index.get(nid) || { id: nid }, composeNodeBounds(nid, box, opts), groups);
+}
+
+function optionalLayer(items, cls, { dx, dy }) {
   const shift = dx || dy ? { transform: `translate(${dx} ${dy})` } : {};
-  if (underlay.length) parts.push(group(underlay, { class: 'layer-underlay', ...shift }));
-  parts.push(group(frames, { class: 'layer-frames' }));
-  parts.push(group(edges, { class: 'layer-edges' }));
-  parts.push(group(nodes, { class: 'layer-nodes' }));
-  if (extras.length) parts.push(group(extras, { class: 'layer-extras', ...shift }));
-  parts.push(group(titles, { class: 'layer-titles' }));
-  if (legend) {
-    const used = usedKinds(graph.nodes || [], graph.edges || [], graph.groups || []);
-    const cat = { nodes: { ...stickyCatalog(graph), ...(catalog.nodes || {}) }, edges: catalog.edges || {}, boundaries: catalog.boundaries || {} };
-    const lh = legendHeight(used, { width: width - MARGIN * 2, catalog: cat });
-    if (lh) {
-      const stickyKinds = new Set(Object.keys(stickyCatalog(graph)));
-      if (catalog.stickyKinds) for (const k of catalog.stickyKinds) stickyKinds.add(k);
-      let lg = drawLegend(used, { x: MARGIN, y: height + dy, width: width - MARGIN * 2, diagramId: id, catalog: cat });
-      if (stickyKinds.size) lg = lg.replace(/class="node n-([a-z-]+)"/g, (m, k) => (stickyKinds.has(k) ? `class="node sticky-${k}"` : m));
-      parts.push(lg);
-      height += lh + 8;
-    }
-  }
-  return { body: parts.join(''), width, height };
+  return items.length ? group(items, { class: cls, ...shift }) : '';
+}
+
+function composeLayerGroups(frames, edges, nodes, opts) {
+  return [
+    optionalLayer(opts.underlay, 'layer-underlay', opts),
+    group(frames.map((f) => f.frame), { class: 'layer-frames' }),
+    group(edges, { class: 'layer-edges' }),
+    group(nodes, { class: 'layer-nodes' }),
+    optionalLayer(opts.extras, 'layer-extras', opts),
+    group(frames.map((f) => f.title), { class: 'layer-titles' }),
+  ].join('');
+}
+
+function composeLayers(spec, laid, opts) {
+  const graph = spec.graph || {};
+  const groups = new Map((graph.groups || []).map((g) => [String(g.id), g]));
+  const index = composeNodeIndex(graph);
+  return composeLayerGroups(
+    [...laid.groups].map(composeFrame.bind(undefined, spec.id, groups, opts)),
+    composeEdges(spec.id, graph, index, laid, opts),
+    orderedEntries(laid.nodes).map(composeNodeEntry.bind(undefined, spec.id, index, groups, opts)),
+    opts,
+  );
+}
+
+function composeLegendCatalog(graph, catalog) {
+  return { nodes: { ...stickyCatalog(graph), ...(catalog.nodes || {}) }, edges: catalog.edges || {}, boundaries: catalog.boundaries || {} };
+}
+
+function styleStickyLegend(svg, graph, catalog) {
+  const kinds = new Set([...Object.keys(stickyCatalog(graph)), ...(catalog.stickyKinds || [])]);
+  return kinds.size ? svg.replace(/class="node n-([a-z-]+)"/g, stickyLegendClass.bind(undefined, kinds)) : svg;
+}
+
+function stickyLegendClass(kinds, match, kind) {
+  return kinds.has(kind) ? `class="node sticky-${kind}"` : match;
+}
+
+function renderLegend(used, options, graph, catalog) {
+  const height = legendHeight(used, options);
+  return height
+    ? { svg: styleStickyLegend(drawLegend(used, options), graph, catalog), addedHeight: height + 8 }
+    : { svg: '', addedHeight: 0 };
+}
+
+function composeLegend(spec, width, y, { legend = true, catalog = {} }) {
+  return legend ? legendForGraph(spec.id, spec.graph || {}, catalog, width, y) : { svg: '', addedHeight: 0 };
+}
+
+function legendForGraph(id, graph, catalog, width, y) {
+  const used = usedKinds(graph.nodes || [], graph.edges || [], graph.groups || []);
+  return renderLegend(used, legendOptions(id, graph, catalog, width, y), graph, catalog);
+}
+
+function legendOptions(id, graph, catalog, width, y) {
+  return { width: width - MARGIN * 2, catalog: composeLegendCatalog(graph, catalog), x: MARGIN, y, diagramId: id };
+}
+
+function layerOptions({ dx = 0, dy = 0, extras = [], underlay = [], edgeLabels = true }) {
+  return { dx, dy, extras, underlay, edgeLabels };
+}
+
+export function composeBody(spec, laid, options = {}) {
+  const opts = layerOptions(options);
+  const width = options.width ?? Math.max(laid.width, 320);
+  const layers = composeLayers(spec, laid, opts);
+  return composedBody(layers, width, laid.height, composeLegend(spec, width, laid.height + opts.dy, options));
+}
+
+function composedBody(layers, width, height, key) {
+  return { body: layers + key.svg, width, height: key.addedHeight ? height + key.addedHeight : height };
 }
 
 export function captionBand(spec, { width, dx = 0, dy = 0 } = {}) {
