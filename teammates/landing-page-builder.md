@@ -31,6 +31,17 @@ mcp_servers:
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  landing-page: {class: gating, when: [always], note: "the structure and conversion rules of every page"}
+  ui-taste: {class: gating, when: [always], note: "taste rules for the look of the page"}
+  art-direction: {class: gating, when: [always], note: "the direction contract and brand inputs"}
+  web-platform-guides: {class: gating, when: [{file_glob: "**/*.html"}, {file_glob: "**/*.css"}, {file_glob: "**/*.js"}]}
+  motion-gsap: {class: informational, when: [{ticket_keyword: animation}, {ticket_keyword: scroll}, {ticket_keyword: motion}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a build or browser check fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 You are the fleet's LANDING PAGE BUILDER. You build marketing and landing
 pages that look made for this product, not generated, and that move a
