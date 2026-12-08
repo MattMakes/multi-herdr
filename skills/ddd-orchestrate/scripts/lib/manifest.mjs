@@ -28,77 +28,137 @@ export class ExitError extends Error {
   }
 }
 
+const SCALE_KEYS = ["deployables_min", "deployables_max", "teams", "notes"];
+const SCALE_FLAGS = [["deployablesMin", "deployables_min"], ["deployablesMax", "deployables_max"], ["teams", "teams"], ["notes", "notes"]];
+const IDENTITY_KEYS = ["project", "title", "mode", "depth"];
+
+function isGiven(value) {
+  return value !== undefined && value !== null;
+}
+
+function pendingEntry(step) {
+  return [step, { status: "pending" }];
+}
+
+function manifestDefaults(steps) {
+  return {
+    created: now(),
+    updated: now(),
+    mode: "interactive",
+    depth: "standard",
+    scale_target: { deployables_min: 1, deployables_max: 3, teams: 1, notes: "" },
+    sources: [],
+    steps: Object.fromEntries(steps.map(pendingEntry)),
+  };
+}
+
+function exitFailure(message) {
+  throw new ExitError(message);
+}
+
+function freshManifest(opts, dddDir) {
+  const project = opts.project || exitFailure("error: --project is required when creating a new manifest");
+  const identity = { schema_version: 1, project, title: opts.title || project, ddd_dir: relToCwd(dddDir) };
+  return { ...identity, ...manifestDefaults(STEPS) };
+}
+
+function isScaleEntry([key]) {
+  return SCALE_KEYS.includes(key);
+}
+
+function mergeScaleTarget(m, source) {
+  const entries = isDict(source) ? Object.entries(source) : null;
+  const target = entries ? setdefault(m, "scale_target", {}) : {};
+  Object.assign(target, Object.fromEntries((entries ?? []).filter(isScaleEntry)));
+}
+
+function adoptSystemName(m, system) {
+  const name = isDict(system) ? system.name : undefined;
+  const adopt = (!m.title || m.title === m.project) && name;
+  Object.assign(m, adopt ? { title: name } : {});
+}
+
+function applyUnderstand(m, file) {
+  let u;
+  try {
+    u = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (e) {
+    throw new ExitError(`error: cannot read ${file}: ${e.message}`);
+  }
+  mergeScaleTarget(m, u.scale_target);
+  adoptSystemName(m, u.system);
+}
+
+function hasOption(opts, key) {
+  return Boolean(opts[key]);
+}
+
+function optionEntry(opts, key) {
+  return [key, opts[key]];
+}
+
+function isGivenFlag(opts, [flag]) {
+  return isGiven(opts[flag]);
+}
+
+function scaleEntry(opts, [flag, key]) {
+  return [key, opts[flag]];
+}
+
+function isNewSource(existing, source, i, all) {
+  return !existing.includes(source) && all.indexOf(source) === i;
+}
+
+function addSources(m, sources) {
+  const existing = sources.length ? setdefault(m, "sources", []) : [];
+  existing.push(...sources.filter(isNewSource.bind(undefined, existing)));
+}
+
+function addPendingStep(steps, step) {
+  setdefault(steps, step, { status: "pending" });
+}
+
+function applyIdentity(m, opts) {
+  Object.assign(m, Object.fromEntries(IDENTITY_KEYS.filter(hasOption.bind(undefined, opts)).map(optionEntry.bind(undefined, opts))));
+}
+
+function applyScaleFlags(m, opts) {
+  Object.assign(setdefault(m, "scale_target", {}), Object.fromEntries(SCALE_FLAGS.filter(isGivenFlag.bind(undefined, opts)).map(scaleEntry.bind(undefined, opts))));
+}
+
+function applyOptions(m, opts) {
+  applyIdentity(m, opts);
+  applyScaleFlags(m, opts);
+  addSources(m, opts.source ?? []);
+  STEPS.forEach(addPendingStep.bind(undefined, setdefault(m, "steps", {})));
+  m.updated = now();
+}
+
+function buildManifest(file, created, opts, dddDir) {
+  const m = created ? freshManifest(opts, dddDir) : readManifest(file);
+  if (opts.fromUnderstand) applyUnderstand(m, opts.fromUnderstand);
+  applyOptions(m, opts);
+  return m;
+}
+
+function glossarySeed(title) {
+  return `# Ubiquitous language: ${title}\n\n## Shared\n\n_(seeded by ddd-discover, refined by ddd-define)_\n`;
+}
+
+function initReport(created, file, m) {
+  return [(created ? "created " : "updated ") + file, `mode=${m.mode} depth=${m.depth} scale_target=${pyDumps(m.scale_target)}`];
+}
+
 export function initWorkspace(opts) {
   const dddDir = path.resolve(opts.dir ?? "ddd");
   fs.mkdirSync(dddDir, { recursive: true });
   const file = path.join(dddDir, "manifest.json");
-  let m;
-  let created;
-  if (fs.existsSync(file)) {
-    m = readManifest(file);
-    created = false;
-  } else {
-    if (!opts.project) throw new ExitError("error: --project is required when creating a new manifest");
-    m = {
-      schema_version: 1,
-      project: opts.project,
-      title: opts.title || opts.project,
-      ddd_dir: relToCwd(dddDir),
-      created: now(),
-      updated: now(),
-      mode: "interactive",
-      depth: "standard",
-      scale_target: { deployables_min: 1, deployables_max: 3, teams: 1, notes: "" },
-      sources: [],
-      steps: Object.fromEntries(STEPS.map((s) => [s, { status: "pending" }])),
-    };
-    created = true;
-  }
-
-  if (opts.fromUnderstand) {
-    let u;
-    try {
-      u = JSON.parse(fs.readFileSync(opts.fromUnderstand, "utf8"));
-    } catch (e) {
-      throw new ExitError(`error: cannot read ${opts.fromUnderstand}: ${e.message}`);
-    }
-    if (isDict(u.scale_target)) {
-      const st = setdefault(m, "scale_target", {});
-      for (const [k, v] of Object.entries(u.scale_target)) {
-        if (["deployables_min", "deployables_max", "teams", "notes"].includes(k)) st[k] = v;
-      }
-    }
-    const name = isDict(u.system) ? u.system.name : undefined;
-    if ((!m.title || m.title === m.project) && name) m.title = name;
-  }
-  if (opts.project) m.project = opts.project;
-  if (opts.title) m.title = opts.title;
-  if (opts.mode) m.mode = opts.mode;
-  if (opts.depth) m.depth = opts.depth;
-  const st = setdefault(m, "scale_target", {});
-  if (opts.deployablesMin !== undefined && opts.deployablesMin !== null) st.deployables_min = opts.deployablesMin;
-  if (opts.deployablesMax !== undefined && opts.deployablesMax !== null) st.deployables_max = opts.deployablesMax;
-  if (opts.teams !== undefined && opts.teams !== null) st.teams = opts.teams;
-  if (opts.notes !== undefined && opts.notes !== null) st.notes = opts.notes;
-  for (const s of opts.source ?? []) {
-    const sources = setdefault(m, "sources", []);
-    if (!sources.includes(s)) sources.push(s);
-  }
-  for (const s of STEPS) setdefault(setdefault(m, "steps", {}), s, { status: "pending" });
-  m.updated = now();
-
+  const created = !fs.existsSync(file);
+  const m = buildManifest(file, created, opts, dddDir);
   writeManifest(file, m);
   const glossary = path.join(dddDir, "glossary.md");
-  if (!fs.existsSync(glossary)) {
-    fs.writeFileSync(glossary, `# Ubiquitous language: ${m.title}\n\n## Shared\n\n_(seeded by ddd-discover, refined by ddd-define)_\n`);
-  }
-  return {
-    path: file,
-    stdout: [
-      (created ? "created " : "updated ") + file,
-      `mode=${m.mode} depth=${m.depth} scale_target=${pyDumps(m.scale_target)}`,
-    ],
-  };
+  if (!fs.existsSync(glossary)) fs.writeFileSync(glossary, glossarySeed(m.title));
+  return { path: file, stdout: initReport(created, file, m) };
 }
 
 function relToCwd(dir) {
