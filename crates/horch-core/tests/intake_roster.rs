@@ -285,7 +285,13 @@ fn every_shared_role_keeps_its_side_isolated_under_both_bases() {
 fn the_intake_observer_is_a_hidden_contaminated_role_on_the_app_base_only() {
     let r = Roster::builtin().unwrap();
     let t = r.require(OBSERVER).unwrap();
-    assert_report_role(&r, t, "opus", "medium", &["Read", "Grep", "Glob", "Write", "Bash"]);
+    assert_report_role(
+        &r,
+        t,
+        "opus",
+        "medium",
+        &["Read", "Grep", "Glob", "Write", "Bash"],
+    );
     assert_eq!(t.system_prompt.as_deref(), Some("sr_eng_system_prompt"));
     let rules = vec![
         format!("Read({SKILL_BASE}/**)"),
@@ -337,12 +343,19 @@ fn assert_controller(r: &Roster, name: &str, base: &str, skills: &[&str]) {
     );
     let block = sandbox(t);
     assert!(block.get("excludedCommands").is_none(), "{name}");
-    assert_eq!(block["network"]["allowedDomains"], json!(CLONE_HOSTS), "{name}");
+    assert_eq!(
+        block["network"]["allowedDomains"],
+        json!(CLONE_HOSTS),
+        "{name}"
+    );
     let fs = &block["filesystem"];
     assert_eq!(strings(&fs["allowRead"]), [base], "{name}");
     assert_eq!(strings(&fs["allowWrite"]), [base], "{name}");
     for target in &t.spawn_only {
-        assert!(t.persona.contains(target.as_str()), "{name}: grant names {target}");
+        assert!(
+            t.persona.contains(target.as_str()),
+            "{name}: grant names {target}"
+        );
     }
     assert!(t.persona.contains("--exact"), "{name}");
 }
@@ -367,7 +380,10 @@ fn the_app_recreator_is_the_offered_controller_of_the_app_base() {
     want.push(quarantine_read_deny(APP_BASE));
     assert_eq!(t.disallowed_tools, want);
     assert!(t.persona.contains("observe-run"), "the operator runs it");
-    assert!(t.persona.contains("recreate export"), "the operator runs it");
+    assert!(
+        t.persona.contains("recreate export"),
+        "the operator runs it"
+    );
 }
 
 #[test]
