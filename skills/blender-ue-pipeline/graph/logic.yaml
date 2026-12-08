@@ -1,0 +1,208 @@
+schema_version: 1
+skill: blender-ue-pipeline
+source_digest: "sha256:ee8c2ab1fdfaf2f1cf312cbeb76a513fc564034132630e46c4af8051d75deb48"
+kind: procedure
+intent: >-
+  Make a Blender asset that Unreal imports right the first time: real-size
+  scale, applied transforms, correct facing, SM_/SK_/T_ names, UCX_ collision,
+  LODs, smoothing, triangulation and a single root bone. Blender writes .blend
+  and exchange files (FBX, GLB, textures) and never .uasset or .umap. Deep
+  branches cover the FBX and glTF exporter settings, the verification snippet,
+  Git LFS locks for assigned files, the safety limits of the Blender MCP code
+  tools, and the hand-off file for the UE importer.
+triggers:
+  - phrase: "Blender asset that a UE teammate will import"
+    when: "modeling, UVs, collision, LODs, rigs or textures made in Blender must reach an Unreal Engine project"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "bad import from Blender: wrong scale, rotated, no collision, broken normals"
+    when: "a UE teammate reports a faulty import of an asset that came from Blender"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "export a skeletal mesh with a root bone and Armature object name"
+    when: "the asset is a rigged character or animation for Unreal"
+    depth: 1
+    source: {file: SKILL.md, section: Rules for Unreal}
+  - phrase: "UCX_ collision hull named after the render mesh"
+    when: "the asset needs custom collision in Unreal"
+    depth: 1
+    source: {file: SKILL.md, section: Rules for Unreal}
+  - phrase: "LOD files SM_Name_LOD1 with the same UVs and material slots"
+    when: "the asset needs a LOD chain"
+    depth: 1
+    source: {file: SKILL.md, section: Rules for Unreal}
+  - phrase: "git lfs lock a .blend file before editing"
+    when: "the work edits or exports lockable .blend, .fbx, .glb or texture files"
+    depth: 1
+    source: {file: SKILL.md, section: Version control (Git LFS)}
+  - phrase: "execute_blender_code or _for_cli code run safety"
+    when: "the work runs Blender Python through the MCP code tools or opens a file that a live Blender holds"
+    depth: 1
+    source: {file: SKILL.md, section: Safety}
+  - phrase: "FBX exporter call with every setting for a static mesh"
+    when: "the worker writes the export call for a static mesh"
+    depth: 2
+    source: {file: references/export-settings.md, section: "FBX: static mesh"}
+  - phrase: "export a skeletal mesh or animation with leaf bones off and bone axes"
+    when: "the export call needs the armature and animation settings"
+    depth: 2
+    source: {file: references/export-settings.md, section: "FBX: skeletal mesh and animation"}
+  - phrase: "glTF export of a static prop on request"
+    when: "the UE teammate asks for a .glb for a static prop"
+    depth: 2
+    source: {file: references/export-settings.md, section: "glTF: static prop, only on request"}
+  - phrase: "verification snippet for scale, rotation, names and power-of-two textures"
+    when: "the worker verifies the saved .blend in a new background process"
+    depth: 2
+    source: {file: references/export-settings.md, section: Verification snippet}
+  - phrase: "evidence and sources for an export rule"
+    when: "a reviewer or worker asks why a rule holds or how reliable its source is"
+    depth: 2
+    source: {file: references/export-settings.md, section: Evidence}
+skill_links:
+  - type: depends_on
+    target: ue-editor-scripting
+    reason: "the UE teammate imports the exchange files through ue-editor-scripting; this skill never writes .uasset or .umap."
+  - type: depends_on
+    target: ue-project-context
+    class: gating
+    reason: "Inputs read .agents/ue-project-context.md for the engine version, content layout and export folder."
+  - type: composes_with
+    target: blender-modeling
+    when: ["the asset needs modeling, cleanup or a triangle budget before export"]
+    reason: "blender-modeling builds the geometry that this skill prepares and exports."
+  - type: composes_with
+    target: blender-rigging
+    when: ["the asset is a skeletal mesh"]
+    reason: "blender-rigging builds the armature and weights that rule 10 then constrains."
+  - type: composes_with
+    target: blender-baking
+    when: ["the asset needs baked normal, AO or ORM maps"]
+    reason: "blender-baking bakes the textures whose names, sizes and OpenGL convention rules 7, 8 and 11 fix."
+  - type: composes_with
+    target: blender-asset-qa
+    when: ["the asset needs a review gate before hand-off"]
+    reason: "blender-asset-qa checks normals, non-manifold geometry and floating parts before export."
+  - type: similar_to
+    target: blender-export-pipelines
+    reason: "blender-export-pipelines holds presets for several engines including Unreal; this skill is the Unreal pipeline with the hand-off."
+  - type: similar_to
+    target: blender-game-optimization
+    when: ["LOD chains or budgets are the main work"]
+    reason: "blender-game-optimization covers LOD chains and budgets for several platforms; rule 6 here covers only the Unreal naming and files."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the tools, the mode, the brief and the current state of the .blend."
+    entry_conditions: ["the asset brief and the assigned .blend files are known"]
+    exit_conditions: ["the Blender version, the mode and the current values of every planned change are in the log"]
+    steps:
+      - id: check-tools
+        when: "the work starts"
+        do: "Run blender --version (or $BLENDER_PATH --version) and call the MCP tool search_api_docs with a short query."
+        check: "both calls work and the Blender version is known; otherwise report BLOCKED: with the output"
+        source: {file: SKILL.md, section: Workflow}
+      - id: pick-mode
+        when: "the tools answer"
+        do: "Use headless *_for_cli tools by default; use the live tools only when the operator says Blender is open for you."
+        check: "the mode and the reason are stated"
+        needs: [check-tools]
+        source: {file: SKILL.md, section: Workflow}
+      - id: lock-assigned-files
+        when: "the work edits a lockable file the orchestrator assigned"
+        do: "Run git lfs lock <path> only on assigned files; run git lfs pull in a new worktree before opening a .blend."
+        check: "each edited file is locked by this worker and is not a 130-byte LFS pointer"
+        needs: [check-tools]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Version control (Git LFS)}
+      - id: read-before-change
+        when: "the mode is chosen"
+        do: "Run get_blendfile_summary_datablocks_for_cli and get_blendfile_summary_missing_files_for_cli, then read names, transforms, modifiers, counts, UV layers and materials of the objects to touch."
+        check: "the log shows the current value of everything planned for change"
+        needs: [pick-mode]
+        source: {file: SKILL.md, section: Workflow}
+  - id: change
+    type: ACT
+    goal: "Change and prepare the asset in a repeatable script."
+    entry_conditions: ["the current state is read"]
+    exit_conditions: ["the script ran and every rule for Unreal holds in the saved file"]
+    steps:
+      - id: write-script
+        when: "the current state is read"
+        do: "Write an idempotent script in the repository (for example Scripts/Blender/<task>.py) that raises on unexpected state and sets result with a marker and counts; run it with execute_blender_code_for_cli or blender --background --python."
+        check: "the result has the marker and no error"
+        needs: [read-before-change]
+        source: {file: SKILL.md, section: Workflow}
+      - id: prepare-asset
+        when: "the script runs"
+        do: "Apply each rule in Rules for Unreal: scale, transforms, axes, names, collision, LODs, smoothing, tangents, UVs, skeleton, textures and one asset per file."
+        check: "every rule is true when the file is read again in a new process"
+        needs: [write-script]
+        source: {file: SKILL.md, section: Rules for Unreal}
+      - id: export
+        when: "the asset meets the rules"
+        do: "Export one asset per file into the export folder with the settings in references/export-settings.md; use FBX by default and glTF only when the UE teammate asks for a static prop."
+        check: "each exported file exists and its size is not 0"
+        needs: [prepare-asset]
+        source: {file: SKILL.md, section: Workflow}
+  - id: verify
+    type: VERIFY
+    goal: "Prove the saved end state in a new process."
+    entry_conditions: ["the files are exported and the .blend is saved"]
+    exit_conditions: ["every assertion passes and the bounds match the brief"]
+    steps:
+      - id: verify-new-process
+        when: "the export finished"
+        do: "Open the saved .blend in a new background run and assert names, applied transforms, origin, triangle counts per LOD, collision objects, UV layers and texture sizes; import the exported FBX into an empty scene in a second run when possible and check its bounds."
+        check: "every assertion passes and the bounds match the brief"
+        needs: [export]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+  - id: finalize
+    type: FINALIZE
+    goal: "Hand the asset to the UE importer and report."
+    entry_conditions: ["verification passed"]
+    exit_conditions: ["the hand-off file exists, locks are released and the DONE report names the UE teammate"]
+    steps:
+      - id: write-handoff
+        when: "verification passed"
+        do: "Write <AssetName>.handoff.md beside the exports with each file, the asset type, bounds in centimetres, triangles per LOD, collision objects, textures with size and color space, the normal map convention (OpenGL) and the facing."
+        check: "a UE teammate can import and check the asset from this file alone"
+        needs: [verify-new-process]
+        source: {file: SKILL.md, section: Workflow}
+      - id: release-locks
+        when: "the commit is made and the worker holds locks"
+        do: "Run git lfs unlock <path> for each locked file and keep *.blend1 backups out of the commit."
+        check: "git lfs locks shows no lock held by this worker"
+        needs: [write-handoff]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Version control (Git LFS)}
+      - id: report-done
+        when: "the hand-off file is written"
+        do: "Report DONE: with the script, the .blend files, the exports, the hand-off file, the verification result, the released locks and the UE teammate who imports it."
+        check: "the DONE report names all 7 items"
+        needs: [write-handoff]
+        source: {file: SKILL.md, section: Workflow}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names conventions and the hand-off; the Git LFS lock branch, the glTF branch and the live-Blender safety limits are not in the description."
+    target: lock-assigned-files
+  - code: untriggered_step
+    severity: low
+    detail: "The Review checklist item 'No .uasset, .umap or .blend1 is in my change' has no workflow step that checks it."
+    target: release-locks
+  - code: other
+    severity: medium
+    detail: "references/export-settings.md says it is unverified whether Unreal's glTF importer reads UCX_ collision children; SKILL.md step 6 still allows glTF for a static prop without a collision caveat."
+    target: references/export-settings.md
+  - code: other
+    severity: low
+    detail: "Several rules rest on community sources or on the Unreal left-handed frame, not on Epic or Blender docs (root bone x100, Armature object name, the +X and -Y facing, texture descriptors); only the first-import check by the UE teammate backs them."
+    target: references/export-settings.md
+  - code: other
+    severity: low
+    detail: "The skill has no recover path for a failed verification or a failed import report; the worker must loop back from step 7 to step 5 on its own."
+    target: verify-new-process
