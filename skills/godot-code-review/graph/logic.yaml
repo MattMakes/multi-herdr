@@ -1,0 +1,249 @@
+schema_version: 1
+skill: godot-code-review
+source_digest: "sha256:a201b2563327ed2232d6ae885b960141a26dda0257e8d06e503eb315ff37727e"
+kind: workflow
+intent: >-
+  Review GDScript or C# Godot 4.3+ code against an 8-section checklist (scene
+  architecture, GDScript style, C# style, performance, input, signals, resources,
+  error-prone patterns) and deliver findings in the section 9 template with
+  Critical, Improvements and Positive groups. Deep branches: references/never-lists.md
+  gives domain red flags (security, signals and lifetimes, typing settings,
+  rendering cost, paths and exports, threads, networking, saves, physics), and
+  references/project-health-scoring.md gives a repeatable whole-project health
+  review with a headless audit script, a weighted score and a report shape.
+triggers:
+  - phrase: "review GDScript or C# Godot code"
+    when: "the task is to review a Godot change, file or feature"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Godot anti-pattern or pitfall check"
+    when: "the task asks for common Godot mistakes in code"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "get_parent chain or fragile node path in a review"
+    when: "the code reaches other nodes through get_parent() or long paths"
+    depth: 1
+    source: {file: SKILL.md, section: "1. Node & Scene Architecture"}
+  - phrase: "uncached get_node in _process"
+    when: "the code looks up nodes or loads resources in a per-frame callback"
+    depth: 1
+    source: {file: SKILL.md, section: 4. Performance}
+  - phrase: "await after queue_free"
+    when: "the code awaits a timer or signal on a node that may be freed"
+    depth: 1
+    source: {file: SKILL.md, section: 8. Error-Prone Patterns}
+  - phrase: "security review of Godot code"
+    when: "the code decodes objects, loads user:// resources, runs OS.execute or holds secrets"
+    depth: 1
+    source: {file: references/never-lists.md, section: Security}
+  - phrase: "lambda connected to an autoload or global bus signal"
+    when: "a short-lived node connects a lambda to a long-lived signal"
+    depth: 2
+    source: {file: references/never-lists.md, section: Signals and lifetimes}
+  - phrase: "typing enforcement settings in project settings"
+    when: "the review asks the project to enforce typed GDScript"
+    depth: 2
+    source: {file: references/never-lists.md, section: Typing settings}
+  - phrase: "material.duplicate per instance or many identical MeshInstance3D"
+    when: "the code changes one value per instance or spawns many identical meshes"
+    depth: 2
+    source: {file: references/never-lists.md, section: Rendering cost}
+  - phrase: "res:// path case or write to res:// at runtime"
+    when: "the export fails on case-sensitive paths or the code writes to res://"
+    depth: 2
+    source: {file: references/never-lists.md, section: Paths and exports}
+  - phrase: "scene tree change from a Thread or WorkerThreadPool"
+    when: "threaded code adds, removes or changes nodes in the active tree"
+    depth: 2
+    source: {file: references/never-lists.md, section: Threads}
+  - phrase: "any_peer RPC without sender check"
+    when: "the code handles multiplayer RPCs, reliable streams or client-sent results"
+    depth: 2
+    source: {file: references/never-lists.md, section: Networking}
+  - phrase: "save format, version field, float currency or in-place save write"
+    when: "the code saves or loads game state"
+    depth: 2
+    source: {file: references/never-lists.md, section: Saves and economy}
+  - phrase: "physics body moved in _process or non-uniform collision scale"
+    when: "the code moves bodies or scales collision shapes or queries the space off tick"
+    depth: 2
+    source: {file: references/never-lists.md, section: Physics}
+  - phrase: "whole-project health review or before and after quality score"
+    when: "the orchestrator asks for a project-wide review or a repeatable comparison"
+    depth: 1
+    source: {file: references/project-health-scoring.md}
+  - phrase: "headless audit script review_audit.gd"
+    when: "the review needs measured counts of untyped code, coupling, case issues and heavy scenes"
+    depth: 2
+    source: {file: references/project-health-scoring.md, section: "Step 1: measure with the audit script"}
+  - phrase: "weighted project health score"
+    when: "the review must give a 0 to 10 score with a measured value per area"
+    depth: 2
+    source: {file: references/project-health-scoring.md, section: "Step 2: score"}
+  - phrase: "project health report with Not measured section"
+    when: "the review delivers the health report"
+    depth: 2
+    source: {file: references/project-health-scoring.md, section: "Step 3: report"}
+skill_links:
+  - type: composes_with
+    target: godot-testing
+    reason: "godot-testing gives TDD and coverage, and the smoke run and orphan check that the runtime hygiene score needs."
+  - type: composes_with
+    target: godot-scene-organization
+    reason: "godot-scene-organization covers the scene tree practices that section 1 checks."
+  - type: composes_with
+    target: godot-optimization
+    reason: "godot-optimization covers the performance review that section 4 starts."
+  - type: composes_with
+    target: godot-build-verify
+    when: ["the health review runs the audit script"]
+    reason: "godot-build-verify gives the gd wrapper that runs tools/review_audit.gd."
+  - type: composes_with
+    target: godot-dedicated-server
+    when: ["a networking review finds any_peer RPCs on a public server"]
+    reason: "godot-dedicated-server references/host-security.md gives the per-peer rate limit."
+  - type: similar_to
+    target: godot-gdscript-patterns
+    reason: "both teach GDScript conventions; this skill judges code against them and godot-gdscript-patterns shows how to write them."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Fix the scope and language of the review."
+    entry_conditions: ["a file, change or project is named for review"]
+    exit_conditions: ["the language (GDScript or C#) and the review kind (change or whole project) are known"]
+    steps:
+      - id: pick-review-kind
+        when: "the review request arrives"
+        do: "Decide whether the task is a change review (SKILL.md checklist) or a whole-project health review (references/project-health-scoring.md), and note the language of each file."
+        check: "the notes name the review kind and the language of every file"
+        source: {file: SKILL.md}
+  - id: checklist
+    type: ACQUIRE
+    goal: "Read the code against the checklist sections."
+    entry_conditions: ["the review kind is known"]
+    exit_conditions: ["every checklist section 1 to 8 is judged for the code"]
+    steps:
+      - id: check-architecture
+        when: "the review is a change review"
+        do: "Check section 1: single-responsibility scenes, shallow inheritance, sparing autoloads, no get_parent() chains, @onready or GetNode<T>() on direct children."
+        check: "each section 1 item is marked met or has a cited line"
+        needs: [pick-review-kind]
+        source: {file: SKILL.md, section: "1. Node & Scene Architecture"}
+      - id: check-style
+        when: "the code is GDScript or C#"
+        do: "Check section 2 (GDScript style) or section 3 (C# style): naming, type hints, typed exports, signal order, partial classes and GetNode null checks."
+        check: "each section 2 or 3 item is marked met or has a cited line"
+        needs: [pick-review-kind]
+        source: {file: SKILL.md, section: 2. GDScript Style}
+      - id: check-performance
+        when: "the code has per-frame callbacks or runtime loads"
+        do: "Check section 4: no get_node or load() in _process or _physics_process, set_process(false) when idle, StringName in hot paths."
+        check: "each section 4 item is marked met or has a cited line"
+        needs: [pick-review-kind]
+        source: {file: SKILL.md, section: 4. Performance}
+      - id: check-input
+        when: "the code reads input"
+        do: "Check section 5: Input Map names, _unhandled_input over _input, continuous movement in _physics_process, one-shot actions in _unhandled_input."
+        check: "each section 5 item is marked met or has a cited line"
+        needs: [pick-review-kind]
+        optional: true
+        source: {file: SKILL.md, section: 5. Input Handling}
+      - id: check-signals
+        when: "the code declares or connects signals"
+        do: "Check section 6: signals up and calls down, connections in _ready(), no circular signals, past-tense names."
+        check: "each section 6 item is marked met or has a cited line"
+        needs: [pick-review-kind]
+        optional: true
+        source: {file: SKILL.md, section: "6. Signals & Communication"}
+      - id: check-resources
+        when: "the code loads resources or frees nodes"
+        do: "Check section 7: preload for edit-time paths, threaded loading for large runtime resources, queue_free() not free()."
+        check: "each section 7 item is marked met or has a cited line"
+        needs: [pick-review-kind]
+        optional: true
+        source: {file: SKILL.md, section: 7. Resource Management}
+      - id: check-error-prone
+        when: "the code matches a row of the error-prone table"
+        do: "Compare the code with the section 8 table: await after queue_free, long node paths, overused call_deferred, redundant set_physics_process, position set on a CharacterBody2D."
+        check: "each matching row has a cited line and the suggested fix"
+        needs: [pick-review-kind]
+        source: {file: SKILL.md, section: 8. Error-Prone Patterns}
+  - id: never-lists
+    type: REASON
+    goal: "Flag domain red flags the base checklist does not cover."
+    entry_conditions: ["the change touches security, signals, typing settings, rendering, paths, threads, networking, saves or physics"]
+    exit_conditions: ["each touched domain has its never-list rows applied with quoted evidence"]
+    steps:
+      - id: apply-never-list
+        when: "the change touches one of the 9 never-list domains"
+        do: "Read only the sections of references/never-lists.md that the change touches; for each row quote the code that breaks it and ask for the fix in the Ask for column."
+        check: "every reported never-list finding cites a line and quotes the code"
+        needs: [pick-review-kind]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/never-lists.md}
+  - id: health
+    type: ACQUIRE
+    goal: "Measure the whole project with the audit script."
+    entry_conditions: ["the review kind is a whole-project health review"]
+    exit_conditions: ["the audit output and the SUMMARY line are saved"]
+    steps:
+      - id: run-audit
+        when: "the review kind is a health review"
+        do: "Add tools/review_audit.gd, run it with the gd wrapper (gd -s res://tools/review_audit.gd -- res://) and save the output; ask the orchestrator for a worker or use grep when the seat cannot write files."
+        check: "audit.txt exists and holds a SUMMARY line"
+        needs: [pick-review-kind]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/project-health-scoring.md, section: "Step 1: measure with the audit script"}
+      - id: score-areas
+        when: "the audit output exists"
+        do: "Score the 5 areas (Typing, Coupling, Structure, Tests, Runtime hygiene) from 0 to 10, write the measured value next to each score, apply the weights and read the total against the score table."
+        check: "every area has a measured value, a score and a weight, and the total is computed"
+        needs: [run-audit]
+        optional: true
+        source: {file: references/project-health-scoring.md, section: "Step 2: score"}
+  - id: deliver
+    type: ACT
+    goal: "Write the review in the required template."
+    entry_conditions: ["the checklist or the health measurement is done"]
+    exit_conditions: ["the review is written in the section 9 template or the health report shape"]
+    steps:
+      - id: write-review
+        when: "the change review checks are done"
+        do: "Write the review with Critical, Improvements and Positive groups, each item as <node/line> — <issue> — Suggested fix, and end with the 'Reviewed against: Godot 4.3+ best practices' line."
+        check: "the review has the 3 groups and the closing line"
+        needs: [check-architecture, check-style, check-performance, check-error-prone]
+        source: {file: SKILL.md, section: 9. Review Output Format}
+      - id: write-health-report
+        when: "the review kind is a health review"
+        do: "Write the report with the commit, Godot version, audit script, the area table, the score, the 3 highest payoff fixes and a Not measured list."
+        check: "the report has every part and every number comes from the audit output or a named command"
+        needs: [score-areas]
+        optional: true
+        source: {file: references/project-health-scoring.md, section: "Step 3: report"}
+findings:
+  - code: missing_verify
+    severity: medium
+    detail: "No step checks that the review is complete: nothing says to confirm that every checklist section was judged or that every Critical item cites a line before the review is delivered."
+    target: write-review
+  - code: untriggered_step
+    severity: low
+    detail: "Section 9 defines Critical and Improvements groups but gives no rule for which findings belong in Critical and which in Improvements beyond one sentence each; never-list findings have no stated group."
+    target: apply-never-list
+  - code: unannounced_branch
+    severity: low
+    detail: "The SKILL.md body (sections 1 to 9) never says when to open references/never-lists.md or project-health-scoring.md; the pointers appear only in the last Fleet additions list."
+    target: references/never-lists.md
+  - code: conflict
+    severity: low
+    detail: "SKILL.md says it targets Godot 4.3+ and ends every review with 'Reviewed against: Godot 4.3+', but never-lists.md needs Godot 4.4 for typed dictionaries and its evidence was tested on Godot 4.7.2."
+    target: references/never-lists.md
+  - code: near_duplicate
+    severity: low
+    detail: "Section 6 signal naming and the Signals and lifetimes never-list overlap with the signal skills; section 1 and the Paths and exports never-list both flag fragile and absolute node paths without cross-referencing."
+    target: references/never-lists.md
+  - code: other
+    severity: low
+    detail: "The Tests and Runtime hygiene areas of the health score are not measured by the audit script and the SKILL.md sections do not say how to score them without godot-testing runs."
+    target: score-areas
