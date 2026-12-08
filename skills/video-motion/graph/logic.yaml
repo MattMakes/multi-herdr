@@ -1,0 +1,264 @@
+schema_version: 1
+skill: video-motion
+source_digest: "sha256:45707df36825a997ec4a5e1e45e92d7c7f06ba0e2cefec28b78c11292b998576"
+kind: procedure
+intent: >-
+  Build a video scene as HTML, CSS, SVG or Canvas that a headless browser
+  renders 1 frame at a time through window.__seekToFrame(frameIndex, fps), so
+  every frame depends on frame number and fps only. Use the zero-dependency
+  SeekTimeline in scripts/seek-timeline.js, seeded randomness and the motion
+  grammar tokens of MOTION.md. Deep branches cover the MOTION.md template and
+  spring presets, scripts/scan_linear_motion.py (linear-ease scan and the 1.2x
+  raster plate gate), organic FABRIK chains, plate frame selection,
+  computed-motion rules, paused CSS animations and video plates, kinetic
+  typography and the forbidden API list.
+triggers:
+  - phrase: "build a video scene as HTML for a frame-by-frame renderer"
+    when: "the task builds scenes/<scene-id>/index.html for a video project"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "add motion, kinetic type, diagram walkthrough or particles to a scene"
+    when: "the task adds animation to an existing video scene"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "render jitter or frames that differ between 2 renders"
+    when: "a render shows jitter, dropped motion or non-reproducible frames"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "window.__seekToFrame contract"
+    when: "a scene must expose a seekable frame function for the renderer"
+    depth: 1
+    source: {file: SKILL.md, section: The seek contract}
+  - phrase: "MOTION.md is missing"
+    when: "the project has no MOTION.md rule book"
+    depth: 1
+    source: {file: SKILL.md, section: Inputs}
+  - phrase: "word highlights locked to audio/sync-sheet.json"
+    when: "the scene has kinetic typography tied to voice-over word times"
+    depth: 1
+    source: {file: SKILL.md, section: Motion grammar}
+  - phrase: "reveal diagram nodes or code lines step by step"
+    when: "the scene walks through a diagram or code in narration order"
+    depth: 1
+    source: {file: SKILL.md, section: Diagram and code walkthroughs}
+  - phrase: "tentacle, tail, rope or cloth chain"
+    when: "the scene has an organic chain that needs inverse kinematics"
+    depth: 2
+    source: {file: references/organic-motion.md, section: Organic chains}
+  - phrase: "raster plate drawn above 1.2x its natural size"
+    when: "a camera move or reframe scales a raster plate"
+    depth: 2
+    source: {file: references/organic-motion.md, section: Plate scale}
+  - phrase: "scan_linear_motion.py --raster-sizes raster-sizes.json"
+    when: "a scene that uses a raster plate is ready for hand-off"
+    depth: 3
+    source: {file: scripts/scan_linear_motion.py}
+  - phrase: "spring-ui, spring-camera, spring-heavy or spring-playful preset"
+    when: "a tween needs a spring ease chosen by element role"
+    depth: 2
+    source: {file: references/motion-md-template.md, section: Notes on the tokens}
+  - phrase: "fractional motion-blur seek picks a plate frame"
+    when: "a seekable scene selects a frame from a raster or video plate"
+    depth: 2
+    source: {file: references/seek-contract.md, section: 1. The contract}
+  - phrase: "closed-form motion or physics with no closed form"
+    when: "motion is computed per frame, such as noise, particles or counters"
+    depth: 2
+    source: {file: references/seek-contract.md, section: 4. Rules for computed motion}
+  - phrase: "paused CSS animation or video plate seek"
+    when: "the scene must use a CSS keyframe animation, a video, a canvas or Lottie"
+    depth: 2
+    source: {file: references/seek-contract.md, section: 5. CSS and media}
+  - phrase: "forbidden API scan of scenes"
+    when: "the scene is checked for requestAnimationFrame, timers, Date.now or Math.random"
+    depth: 2
+    source: {file: references/seek-contract.md, section: 6. Forbidden API list}
+  - phrase: "seek-timeline self-test"
+    when: "seek-timeline.js is edited or its easing and spring values are in doubt"
+    depth: 3
+    source: {file: scripts/seek-timeline.selftest.mjs}
+skill_links:
+  - type: composes_with
+    target: video-character
+    when: ["the scene has a character or mascot rig"]
+    reason: "video-character owns rigs and idle-life recipes in references/idle-life.md that step 4 of the workflow uses."
+  - type: composes_with
+    target: video-motion-match
+    when: ["the scene must copy the motion of a reference clip"]
+    reason: "video-motion-match decomposes a reference clip and compare_frames.py checks the rebuilt scene."
+  - type: composes_with
+    target: motion-gsap
+    when: ["the user project already ships its own GSAP file"]
+    reason: "motion-gsap gives the GSAP API detail for gsap.timeline({ paused: true }) and tl.time(t)."
+  - type: composes_with
+    target: video-render
+    reason: "video-render steps headless Chrome through window.__seekToFrame, the function this skill makes."
+  - type: composes_with
+    target: video-qa
+    reason: "video-qa checks the rendered video after the scene passes the seek self-check."
+  - type: similar_to
+    target: video-motion-craft
+    reason: "video-motion-craft gives animator-grade easing and duration choices on top of the same motion grammar."
+  - type: similar_to
+    target: video-motion-styles
+    reason: "video-motion-styles picks a named motion-graphics style; this skill gives the deterministic scene contract."
+  - type: similar_to
+    target: video-art-motion
+    reason: "video-art-motion builds painted or hand-drawn motion that must follow the same seek contract."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Read the rule book and inputs, and list the beats of the scene."
+    entry_conditions: ["a scene id and timeline.json exist"]
+    exit_conditions: ["MOTION.md exists and each beat has a start time, a focal point and tokens"]
+    steps:
+      - id: ensure-motion-md
+        when: "MOTION.md is missing from the project folder"
+        do: "Create MOTION.md from the template block in references/motion-md-template.md and fill the tokens from DIRECTION.md and BRAND.md."
+        check: "MOTION.md exists with the Method, Tokens, Owner rules, Rig limits and Change log sections"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Inputs}
+      - id: read-inputs
+        when: "the scene starts or a fix round starts"
+        do: "Read MOTION.md in full, then timeline.json, DIRECTION.md, BRAND.md and audio/sync-sheet.json; list the beats with start time, focal point and tokens."
+        check: "a beat list exists in the notes with 1 focal point and the tokens of each beat"
+        needs: [ensure-motion-md]
+        source: {file: SKILL.md, section: Workflow}
+  - id: build
+    type: ACT
+    goal: "Write the scene as 1 seekable page with all motion on 1 master timeline."
+    entry_conditions: ["the beat list exists"]
+    exit_conditions: ["scenes/<scene-id>/index.html and seek-timeline.js exist and window.__seekToFrame is defined"]
+    steps:
+      - id: copy-template
+        when: "the beat list exists"
+        do: "Copy the scene template of references/seek-contract.md to scenes/<scene-id>/index.html and copy scripts/seek-timeline.js to scenes/<scene-id>/seek-timeline.js."
+        check: "both files exist in the scene folder and the page sets window.__videoMeta from timeline.json"
+        needs: [read-inputs]
+        source: {file: SKILL.md, section: Workflow}
+      - id: build-timeline
+        when: "the template is in the scene folder"
+        do: "Build all motion as tweens on 1 master SeekTimeline at fixed seconds or labels, with enter, exit, stagger and focal rules from the tokens; use fromTo for a start state."
+        check: "every tween has an absolute position or label, no tween starts from onComplete, and stagger groups hold 5 items or fewer"
+        needs: [copy-template]
+        source: {file: SKILL.md, section: The seek contract}
+      - id: add-computed-motion
+        when: "the scene has noise, particles, idle life or counters"
+        do: "Write each computed motion as a closed-form function of t with a seeded mulberry32 PRNG, called from __seekToFrame."
+        check: "no random number is drawn inside __seekToFrame and no state integrates step by step"
+        needs: [build-timeline]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/seek-contract.md, section: 4. Rules for computed motion}
+      - id: add-organic-chain
+        when: "the scene has a tentacle, tail, rope or cloth chain"
+        do: "Solve the chain with FABRIK at 40 or more joints and several iterations per frame, and add 2 or more phase-shifted sine waves derived from t."
+        check: "the chain has 40 or more joints and every wave phase comes from scene time"
+        needs: [build-timeline]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/organic-motion.md, section: Organic chains}
+      - id: add-kinetic-type
+        when: "voice-over words are highlighted in the scene"
+        do: "Convert word times of audio/sync-sheet.json to scene time, split words into spans at load and mark at most 3 active words by t."
+        check: "highlights match the word times and size changes stay at or below 8%"
+        needs: [build-timeline]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/seek-contract.md, section: 8. Kinetic typography steps}
+  - id: verify
+    type: VERIFY
+    goal: "Prove the scene is deterministic and obeys the motion rules."
+    entry_conditions: ["the scene page is written"]
+    exit_conditions: ["the forbidden API search, the linear scan and the forward and reverse frame compare pass"]
+    steps:
+      - id: search-forbidden-apis
+        when: "the scene page is written"
+        do: "Search the scene folder for requestAnimationFrame, setTimeout, setInterval, Date.now, performance.now, new Date, Math.random, CSS animation and transition, fetch and remote scripts."
+        check: "0 hits outside library files"
+        needs: [build-timeline]
+        source: {file: references/seek-contract.md, section: 9. Self-check before hand-off}
+      - id: scan-linear-motion
+        when: "the scene page is written"
+        do: "Run python3 <skill-dir>/scripts/scan_linear_motion.py scenes/<scene-id> and every other check that a MOTION.md rule names."
+        check: "scan_linear_motion.py exits 0"
+        needs: [build-timeline]
+        source: {file: SKILL.md, section: Workflow}
+      - id: check-raster-plates
+        when: "the scene uses a raster plate"
+        do: "Run python3 <skill-dir>/scripts/scan_linear_motion.py --raster-sizes render/raster-sizes.json after the render writes the report."
+        check: "the command exits 0; exit 1 means a sample is above 1.2x and exit 2 means the report is missing or invalid"
+        needs: [build-timeline]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/organic-motion.md, section: Plate scale}
+      - id: compare-frame-order
+        when: "the forbidden API search and the linear scan pass"
+        do: "Render frames 0, N/2 and N-1 forward, then N-1, N/2 and 0 in reverse order, and compare the 2 sets; also look at frame 0."
+        check: "the 2 sets are identical, and frame 0 shows designed content"
+        needs: [search-forbidden-apis, scan-linear-motion]
+        report_skip_reason: true
+        source: {file: references/seek-contract.md, section: 9. Self-check before hand-off}
+  - id: recover
+    type: RECOVER
+    goal: "Fix a scene that fails a check, then run the checks again."
+    entry_conditions: ["a verify step failed or a critic round returned a note"]
+    exit_conditions: ["every verify step passes again"]
+    steps:
+      - id: fix-and-recheck
+        when: "a forbidden API hit, a linear move or a frame mismatch is found"
+        do: "Replace each callback chain with absolute timeline positions, give fromTo a start state, seed each random value once and wait for document.fonts.ready; then repeat the verify steps."
+        check: "the failing check now exits 0 and no other check regressed"
+        needs: [compare-frame-order]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Common mistakes}
+  - id: finalize
+    type: FINALIZE
+    goal: "Hand off the scene and record the rule changes."
+    entry_conditions: ["every verify step passes"]
+    exit_conditions: ["the scene file and the MOTION.md change log are in place"]
+    steps:
+      - id: record-tokens
+        when: "a new or changed token or rule was used in the scene"
+        do: "Record each new value as a token in MOTION.md and add a change log line for each fix round."
+        check: "MOTION.md holds every value the scene uses twice and a log line for each round"
+        needs: [compare-frame-order]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Output}
+      - id: hand-off
+        when: "the checks pass and MOTION.md is current"
+        do: "Report scenes/<scene-id>/index.html with the name and result of each check run."
+        check: "the report names each check and its result"
+        needs: [record-tokens]
+        source: {file: references/motion-md-template.md, section: The template}
+findings:
+  - code: conflict
+    severity: low
+    detail: "SKILL.md says the forward and reverse frames must be identical, but references/seek-contract.md section 9 allows byte-identical or PSNR of 45 dB or more."
+    target: compare-frame-order
+  - code: untriggered_step
+    severity: medium
+    detail: "The raster-sizes.json gate is described only in the plate scale paragraph, and the numbered Workflow in SKILL.md has no step that runs it."
+    target: check-raster-plates
+  - code: dead_command_ref
+    severity: low
+    detail: "references/motion-md-template.md names compare_frames.py as a check script, but that script lives in the video-motion-match skill and SKILL.md does not point to it."
+    target: compare_frames.py
+  - code: untriggered_step
+    severity: low
+    detail: "scripts/seek-timeline.selftest.mjs and scan_linear_motion.py --self-test are never named in SKILL.md or in a reference, so no step runs them after the library is edited."
+    target: scripts/seek-timeline.selftest.mjs
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches: organic FABRIK chains, the 1.2x raster plate gate, SeekTimeline.plateFrame and the paused CSS animation and video plate rules."
+    target: references/seek-contract.md
+  - code: other
+    severity: low
+    detail: "SKILL.md allows spring-playful at about 23% overshoot, but references/seek-contract.md section 7 limits text springs to 6% overshoot; neither file says which rule wins for text."
+    target: spring-playful
+  - code: other
+    severity: low
+    detail: "SKILL.md step 4 points to references/idle-life.md of the video-character skill, and the template points to references/rig-and-visemes.md; both files exist only in video-character, so a worker that does not load that skill cannot read them."
+    target: video-character
