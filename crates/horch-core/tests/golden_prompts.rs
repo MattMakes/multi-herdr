@@ -257,7 +257,7 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
                 "worker-{name}-{label} should end its horch note bullet exactly once"
             );
             assert_eq!(
-                friction_worker_block(telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
+                skill_graph_search_worker_block(friction_worker_block(telemetry_ui_worker_block(edit_tool_rule_block(trf_46_worker_blocks(fleet18_worker_blocks(was.replace(old_agent, new_agent)
                     .replace(note_end, &format!("{note_end}{skills_read}"))
                     .replace(
                         lifecycle_end,
@@ -267,7 +267,7 @@ fn every_worker_briefing_differs_only_where_sanctioned() {
                     )
                     .replace(old_wait_words, new_wait_words)
                     .replace(OLD_WAIT_REPLY, NEW_WAIT_REPLY)
-                    .replace(old_scope_wait, new_scope_wait)), label == "idle")))),
+                    .replace(old_scope_wait, new_scope_wait)), label == "idle"))))),
                 got,
                 "worker-{name}-{label} drifted outside the named sanctioned blocks"
             );
@@ -603,6 +603,7 @@ fn bal_07_usage_limits_block_sanctioned() {
 #[test]
 fn execpolicy_blocks_are_unchanged() {
     const SKILLS_READ: &str = "read a catalog skill that the bundle does not hold";
+    const SKILLS_SEARCH: &str = "find the skills and teammates that match a task text";
     let r = roster();
     let ledger: Vec<(String, &str)> = r
         .exec_rules()
@@ -641,6 +642,15 @@ fn execpolicy_blocks_are_unchanged() {
             );
             continue;
         }
+        if rule.justification == SKILLS_SEARCH {
+            assert_eq!(
+                prompts::codex_rule_block(rule),
+                "prefix_rule(\n    pattern = [\"horch\", \"skills\", \"search\"],\n    \
+                 decision = \"allow\",\n    justification = \"herdr-fleet: {SKILLS_SEARCH}\",\n)\n"
+                    .replace("{SKILLS_SEARCH}", SKILLS_SEARCH)
+            );
+            continue;
+        }
         let name = format!("execpolicy-{}", rule.justification.replace(' ', "-"));
         assert_eq!(
             prompts::codex_rule_block(rule),
@@ -648,7 +658,7 @@ fn execpolicy_blocks_are_unchanged() {
             "{name} drifted"
         );
     }
-    assert_eq!(r.exec_rules().len(), 4 + want.len());
+    assert_eq!(r.exec_rules().len(), 5 + want.len());
 }
 
 #[test]
@@ -2263,6 +2273,16 @@ fn grill_retro_orchestrator_blocks(expected: String) -> String {
     let expected = replace_sanctioned(expected, GRILL_CORE_LOOP, &start);
     let expected = replace_sanctioned(expected, GRILL_OLD_IDEA, GRILL_NEW_IDEA);
     replace_sanctioned(expected, GRILL_OLD_CLOSE, GRILL_NEW_CLOSE)
+}
+
+const SKILLS_READ_LINE: &str =
+    "- horch skills read <id> [<file>] - print a skill that is not in your bundle.\n";
+const SKILLS_SEARCH_LINE: &str =
+    "- horch skills search \"<task text>\" - find the skills that match a step.\n";
+
+fn skill_graph_search_worker_block(expected: String) -> String {
+    let with_search = format!("{SKILLS_READ_LINE}{SKILLS_SEARCH_LINE}");
+    replace_sanctioned(expected, SKILLS_READ_LINE, &with_search)
 }
 
 fn friction_worker_block(expected: String) -> String {
