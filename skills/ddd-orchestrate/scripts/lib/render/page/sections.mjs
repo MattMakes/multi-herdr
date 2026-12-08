@@ -80,61 +80,124 @@ export function plate({ id, svg, title, subtitle, files = {}, wide = false, note
     `${subtitle ? `<span class="plate-sub">${esc(subtitle)}</span>` : ""}${fileLine}</figcaption>${body}</figure>`;
 }
 
-export function secVerdict(ws, gates, items, status) {
+const pick = (n, one, many) => (n === 1 ? one : many);
+const plural = (n) => pick(n, "", "s");
+const countOf = (list) => asList(list).length;
+const kindCount = (items, kind) => items.filter((i) => i.kind === kind).length;
+const STOP_KINDS = ["decision", "blocking", "error"];
+const isStopper = (i) => STOP_KINDS.includes(i.kind);
+const isStale = (i) => i.kind === "stale";
+const stepOf = (i) => i.step;
+
+function gateTotals(gates) {
   const v = gates.validate || {};
   const c = gates.contracts || {};
-  const nErr = asList(v.errors).length + asList(c.errors).length;
-  const nWarn = asList(v.warnings).length + asList(c.warnings).length;
-  const stale = new Set(items.filter((i) => i.kind === "stale").map((i) => i.step));
-  const stoppers = items.filter((i) => ["decision", "blocking", "error"].includes(i.kind));
-  const later = items.length - stoppers.length;
-  const gatesRan = gates.validate !== null && gates.validate !== undefined;
-  const ok = gatesRan && v.ok !== false && (c.ok !== false);
-  const done = status.done;
-  const undecided = items.filter((i) => i.kind === "decision").length;
+  return { nErr: countOf(v.errors) + countOf(c.errors), nWarn: countOf(v.warnings) + countOf(c.warnings) };
+}
 
-  const parts = [];
-  parts.push(done === STEPS.length
-    ? `All ${STEPS.length} steps have run`
-    : done === 0 ? "No step has finished yet" : `${done} of ${STEPS.length} steps have run`);
-  const ctxN = asList((ws.steps.decompose || {}).bounded_contexts).length;
-  const depN = asList((ws.steps.organise || {}).deployables).length;
-  const msgN = asList((ws.steps.connect || {}).messages).length;
-  const shape = [];
-  if (ctxN) shape.push(`${ctxN} bounded context${ctxN === 1 ? "" : "s"}`);
-  if (depN) shape.push(`${depN} deployable${depN === 1 ? "" : "s"}`);
-  if (msgN) shape.push(`${msgN} message${msgN === 1 ? "" : "s"} across the lines`);
-  if (shape.length) parts[0] += `: ${shape.join(", ")}`;
-  parts[0] += ".";
-  if (!gatesRan) parts.push("The automatic checks could not be run, so nothing below can be called fine.");
-  else parts.push(ok ? "The automatic checks pass." : `The automatic checks FAIL: ${nErr} error${nErr === 1 ? "" : "s"}.`);
-  if (!items.length) parts.push("Nothing on this page needs a person. Check the gates actually ran.");
-  else {
-    const kinds = [];
-    if (undecided) kinds.push(`${undecided} ${undecided === 1 ? "is a call" : "are calls"} nobody has made yet`);
-    const blocking = items.filter((i) => i.kind === "blocking").length;
-    if (blocking) kinds.push(`${blocking} ${blocking === 1 ? "is a question" : "are questions"} that must be answered`);
-    const broken = items.filter((i) => i.kind === "error").length;
-    if (broken) kinds.push(`${broken} ${broken === 1 ? "is a check" : "are checks"} that failed`);
-    if (kinds.length === 1 && stoppers.length === 1) parts.push(`The one that stops the work ${kinds[0].replace(/^1 is /, "is ")}.`);
-    else if (kinds.length) parts.push(`Of the ${stoppers.length} that stop the work, ${kinds.join("; ")}.`);
-    if (later) parts.push(`The other ${later} ${later === 1 ? "is" : "are"} logged and can wait.`);
-  }
-  if (stale.size) parts.push(`${stale.size} step${stale.size === 1 ? " is" : "s are"} out of date.`);
+const gatesRanOf = (gates) => gates.validate !== null && gates.validate !== undefined;
 
-  const facts = [
-    ["Steps finished", `${done} of ${STEPS.length}`, done === STEPS.length ? "ok" : "warn"],
-    ["Automatic checks", !gatesRan ? "not run" : ok ? "pass" : "FAIL", !gatesRan ? "warn" : ok ? "ok" : "bad"],
-    ["Out of date", stale.size ? `${stale.size} step${stale.size === 1 ? "" : "s"}` : "none", stale.size ? "warn" : "ok"],
-    ["From the gates", `${nErr} error${nErr === 1 ? "" : "s"}, ${nWarn} warning${nWarn === 1 ? "" : "s"}`, nErr ? "bad" : nWarn ? "warn" : "ok"],
+function checksOk(gates) {
+  return gatesRanOf(gates) && (gates.validate || {}).ok !== false && (gates.contracts || {}).ok !== false;
+}
+
+function verdictFacts(gates, items, status) {
+  const { nErr, nWarn } = gateTotals(gates);
+  const stale = new Set(items.filter(isStale).map(stepOf)).size;
+  return { nErr, nWarn, stale, nStop: items.filter(isStopper).length, ran: gatesRanOf(gates), ok: checksOk(gates), done: status.done };
+}
+
+function stepsRun(done) {
+  const some = done === 0 ? "No step has finished yet" : `${done} of ${STEPS.length} steps have run`;
+  return done === STEPS.length ? `All ${STEPS.length} steps have run` : some;
+}
+
+const SHAPE = [
+  ["decompose", "bounded_contexts", (n) => `${n} bounded context${plural(n)}`],
+  ["organise", "deployables", (n) => `${n} deployable${plural(n)}`],
+  ["connect", "messages", (n) => `${n} message${plural(n)} across the lines`],
+];
+
+const shapeCount = (steps) => ([step, key, text]) => [countOf((steps[step] || {})[key]), text];
+const hasCount = ([n]) => n;
+const shapeText = ([n, text]) => text(n);
+
+function opening(ws, done) {
+  const shape = SHAPE.map(shapeCount(ws.steps)).filter(hasCount).map(shapeText);
+  const tail = shape.length ? `: ${shape.join(", ")}` : "";
+  return `${stepsRun(done)}${tail}.`;
+}
+
+function checksLine(v) {
+  const verdict = v.ok ? "The automatic checks pass." : `The automatic checks FAIL: ${v.nErr} error${plural(v.nErr)}.`;
+  return v.ran ? verdict : "The automatic checks could not be run, so nothing below can be called fine.";
+}
+
+const STOP_PHRASES = [
+  ["decision", "is a call", "are calls", "nobody has made yet"],
+  ["blocking", "is a question", "are questions", "that must be answered"],
+  ["error", "is a check", "are checks", "that failed"],
+];
+
+const phraseFor = (n, [, one, many, rest]) => (n ? [`${n} ${pick(n, one, many)} ${rest}`] : []);
+const stopPhrase = (items) => (phrase) => phraseFor(kindCount(items, phrase[0]), phrase);
+
+function stopLine(kinds, nStop) {
+  const many = kinds.length ? [`Of the ${nStop} that stop the work, ${kinds.join("; ")}.`] : [];
+  return kinds.length === 1 && nStop === 1 ? [`The one that stops the work ${kinds[0].replace(/^1 is /, "is ")}.`] : many;
+}
+
+const laterLine = (later) => (later ? [`The other ${later} ${pick(later, "is", "are")} logged and can wait.`] : []);
+
+function itemLines(items, nStop) {
+  const lines = () => [...stopLine(STOP_PHRASES.flatMap(stopPhrase(items)), nStop), ...laterLine(items.length - nStop)];
+  return items.length ? lines() : ["Nothing on this page needs a person. Check the gates actually ran."];
+}
+
+const staleLine = (n) => (n ? [`${n} step${pick(n, " is", "s are")} out of date.`] : []);
+
+function verdictText(ws, items, v) {
+  return [opening(ws, v.done), checksLine(v), ...itemLines(items, v.nStop), ...staleLine(v.stale)].map(gloss).join(" ");
+}
+
+const checkState = (v) => (v.ok ? ["pass", "ok"] : ["FAIL", "bad"]);
+const gateClass = (v) => (v.nErr ? "bad" : v.nWarn ? "warn" : "ok");
+
+function factsOf(v) {
+  const [checks, checksCls] = v.ran ? checkState(v) : ["not run", "warn"];
+  return [
+    ["Steps finished", `${v.done} of ${STEPS.length}`, v.done === STEPS.length ? "ok" : "warn"],
+    ["Automatic checks", checks, checksCls],
+    ["Out of date", v.stale ? `${v.stale} step${plural(v.stale)}` : "none", v.stale ? "warn" : "ok"],
+    ["From the gates", `${v.nErr} error${plural(v.nErr)}, ${v.nWarn} warning${plural(v.nWarn)}`, gateClass(v)],
   ];
-  const factLine = `<p class="facts">${facts.map(([k, val, cls], i) => `<span class="fact fact-${cls}"><b>${esc(val)}</b> ${esc(k.toLowerCase())}${i < facts.length - 1 ? '<span class="sep">·</span>' : ""}</span>`).join("")}</p>`;
-  const careful = asList(gates.errors).length
-    ? `<p class="careful"><b>Careful:</b> ${gates.errors.map(esc).join("; ")}. Anything below that depends on a check may be missing.</p>` : "";
-  const headline = `<p class="cover-count ${stoppers.length ? "is-bad" : ok ? "is-ok" : "is-warn"}">` +
-    `<b class="n-all">${items.length}</b> thing${items.length === 1 ? "" : "s"} want${items.length === 1 ? "s" : ""} a person. <b class="n-stop">${stoppers.length}</b> stop${stoppers.length === 1 ? "s" : ""} the work.</p>`;
-  const body = `${headline}<p class="verdict-text">${parts.map(gloss).join(" ")}</p>${factLine}${careful}` +
-    `<p class="x-lede cover-note">Nothing here is invented: every line is copied from the run's own JSON or printed by an automatic check.</p>`;
+}
+
+const factSpan = (last) => ([k, val, cls], i) =>
+  `<span class="fact fact-${cls}"><b>${esc(val)}</b> ${esc(k.toLowerCase())}${i < last ? '<span class="sep">·</span>' : ""}</span>`;
+
+function factLine(v) {
+  const facts = factsOf(v);
+  return `<p class="facts">${facts.map(factSpan(facts.length - 1)).join("")}</p>`;
+}
+
+function carefulNote(gates) {
+  const note = () => `<p class="careful"><b>Careful:</b> ${gates.errors.map(esc).join("; ")}. Anything below that depends on a check may be missing.</p>`;
+  return countOf(gates.errors) ? note() : "";
+}
+
+const headClass = (v) => (v.nStop ? "is-bad" : v.ok ? "is-ok" : "is-warn");
+
+function headline(nAll, v) {
+  return `<p class="cover-count ${headClass(v)}">` +
+    `<b class="n-all">${nAll}</b> thing${plural(nAll)} want${pick(nAll, "s", "")} a person. <b class="n-stop">${v.nStop}</b> stop${pick(v.nStop, "s", "")} the work.</p>`;
+}
+
+const COVER_NOTE = `<p class="x-lede cover-note">Nothing here is invented: every line is copied from the run's own JSON or printed by an automatic check.</p>`;
+
+export function secVerdict(ws, gates, items, status) {
+  const v = verdictFacts(gates, items, status);
+  const body = `${headline(items.length, v)}<p class="verdict-text">${verdictText(ws, items, v)}</p>${factLine(v)}${carefulNote(gates)}${COVER_NOTE}`;
   return section({ id: "verdict", title: "The verdict", lede: "", body, count: items.length });
 }
 
