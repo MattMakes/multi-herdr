@@ -6,7 +6,7 @@
                "commands", "dependencies"],
   "additionalProperties": false,
   "properties": {
-    "schema_version": {"const": 1},
+    "schema_version": {"type": "integer", "const": 1},
     "language": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9+#._ -]{0,39}$"},
     "modules": {
       "type": "array",

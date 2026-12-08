@@ -55,10 +55,30 @@ def _references(contract: dict, units: set[str], slots: set[str]) -> list[str]:
                        if w["slot_id"] not in slots]
 
 
+def _repeated(label: str, names: list[str], where: str) -> list[str]:
+    return [f"the {label} {name} repeats{where}" for name, n in sorted(Counter(names).items()) if n > 1]
+
+
+def _members(contract: dict) -> list[tuple[str, str, list[str]]]:
+    interfaces = contract["interfaces"]
+    fields = [("field", t["name"], [f["name"] for f in t["fields"]]) for t in contract["shared_types"]]
+    operations = [("operation", i["name"], [o["name"] for o in i["operations"]]) for i in interfaces]
+    inputs = [("input", f"{i['name']}.{o['name']}", [x["name"] for x in o["inputs"]])
+              for i in interfaces for o in i["operations"]]
+    return fields + operations + inputs
+
+
+def _namespaces(contract: dict) -> list[str]:
+    types = [t["name"] for t in contract["shared_types"]] + [i["name"] for i in contract["interfaces"]]
+    seams = [s["seam_id"] for s in contract["test_seams"]]
+    problems = _repeated("type name", types, "") + _repeated("seam id", seams, "")
+    return problems + [p for label, owner, names in _members(contract) for p in _repeated(label, names, f" in {owner}")]
+
+
 def cross_refs(contract: dict, units: set[str], slots: set[str]) -> list[str]:
     modules = contract["modules"]
     return (_repeated_units(modules) + _coverage(modules, units) + _repeats(modules)
-            + _references(contract, units, slots))
+            + _references(contract, units, slots) + _namespaces(contract))
 
 
 def _public_names(t: Task, package: dict) -> set[str]:

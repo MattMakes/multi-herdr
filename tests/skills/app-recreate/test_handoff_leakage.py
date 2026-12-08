@@ -214,7 +214,32 @@ CONTRACT_BREAKS = [
     ("unknown-seam-unit", ("test_seams", 0, "units"), ["ghost-seam"], "unknown unit ghost-seam"),
     ("other-language", ("language",), "javascript", "language"),
     ("dependency-under-stdlib-only", ("dependencies",), ["requests"], "dependency requests"),
+    ("boolean-schema-version", ("schema_version",), True, "schema"),
 ]
+MONEY = CONTRACT_TEMPLATE["shared_types"][0]
+MINOR = MONEY["fields"][0]
+PORT = CONTRACT_TEMPLATE["interfaces"][0]
+TOTAL_OF = PORT["operations"][0]
+SEAM = CONTRACT_TEMPLATE["test_seams"][0]
+NAME_CLASHES = [
+    ("repeated-shared-type", ("shared_types",), [MONEY, {**MONEY, "fields": [{**MINOR, "type": "str"}]}],
+     "the type name Money repeats"),
+    ("type-and-interface-name", ("interfaces", 0, "name"), "Money", "the type name Money repeats"),
+    ("repeated-interface", ("interfaces",), [{**PORT, "owner_unit": "@CART@"}, {**PORT, "owner_unit": "@RECEIPT@"}],
+     "the type name TotalsPort repeats"),
+    ("repeated-field", ("shared_types", 0, "fields"), [MINOR, {**MINOR, "type": "str"}],
+     "the field minor repeats in Money"),
+    ("repeated-operation", ("interfaces", 0, "operations"), [TOTAL_OF, TOTAL_OF],
+     "the operation total_of repeats in TotalsPort"),
+    ("repeated-input", ("interfaces", 0, "operations", 0, "inputs"), TOTAL_OF["inputs"] * 2,
+     "the input order repeats in TotalsPort.total_of"),
+    ("repeated-seam", ("test_seams",), [{**SEAM, "units": ["@CART@"]}] * 2, "the seam id cli-json repeats"),
+]
+BAD_OPERANDS = [("length-object", "length", {"n": 1}), ("length-negative", "length", -1),
+                ("length-boolean", "length", True), ("length-float", "length", 1.5), ("gte-string", "gte", "5"),
+                ("lte-boolean", "lte", False), ("type-unknown", "type", "thing"), ("type-number", "type", 3)]
+GOOD_OPERANDS = [("length-zero", "length", 0), ("gte-float", "gte", -2.5), ("lte-integer", "lte", 10),
+                 ("type-array", "type", "array"), ("equals-object", "equals", {"n": 1})]
 HOSTILE_PROSE = "\n" * 150_000 + " \t\r\n" * 20_000 + "1:\n" * 20_000
 HOSTILE_DATA = {"a": "a" * 60_000 + "://", "b": "bearer " + "b" * 60_000, "c": "c" * 60_000,
                 "d": "cookie:\n" * 10_000, "e": "x/" * 30_000}
@@ -310,7 +335,7 @@ class HandoffCase(RecreateTestCase):
         c = str(self.c)
         return {"@C@": c, "@D@": str(self.d), "@C_PCT@": c.replace("/", "%2F"), "@C_PCT2@": c.replace("/", "%252F"),
                 "@C_DSLASH@": c.replace("/", "//"), "@C_DOT@": c.replace("/", "/./"),
-                "@C_BSLASH@": c.replace("/", "\\")}
+                "@C_BSLASH@": c.replace("/", "\\"), "@CART@": CART, "@RECEIPT@": RECEIPT}
 
     def draft(self, spec: dict, unit: str | None = None) -> Path:
         return write(self.d / "drafts" / (unit or spec["unit"]["unit_id"]) / "spec.json", spec)
@@ -1039,6 +1064,77 @@ class HandoffGenerationTest(HandoffCase):
         self.bind_graph("0" * 64)
         with self.assertRaisesRegex(app_handoff.Rejected, "C/graph.json was not built from the current"):
             app_handoff.graph_deps(self.task())
+
+
+class SpecRulesTest(HandoffCase):
+    def test_contract_names_are_unique_in_their_namespace(self) -> None:
+        units = [CART, RECEIPT]
+        self.ready_for_contract(units)
+        for label, path, value, problem in NAME_CLASHES:
+            with self.subTest(label):
+                contract = make_contract(units)
+                set_at(contract, path, fill(value, self.variables()))
+                self.assert_contract_refused(units, contract, problem)
+
+    def assert_contract_refused(self, units: list[str], contract: dict, problem: str) -> None:
+        write(self.k / "contract.json", contract)
+        r = self.cli("contract")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn(problem, r.stderr)
+        self.assertFalse((self.k / "contract-record.json").exists())
+
+    def operand_spec(self, op: str, value) -> dict:
+        spec = make_spec(CART)
+        spec["scenarios"][0]["expect"].append({"subject": "body", "path": "/lines", "op": op, "value": value})
+        return spec
+
+    def test_an_operand_that_its_op_cannot_use_is_rejected(self) -> None:
+        for label, op, value in BAD_OPERANDS:
+            with self.subTest(label):
+                r = self.cli("handoff", self.draft(self.operand_spec(op, value)))
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn(f"an expect with op {op} has a value that the op cannot use", r.stderr)
+                self.assertFalse(self.handed_off(CART).exists())
+
+    def test_an_operand_of_the_right_type_crosses(self) -> None:
+        for label, op, value in GOOD_OPERANDS:
+            with self.subTest(label):
+                self.handoff_ok(self.operand_spec(op, value))
+
+    def duplicate_member_draft(self) -> Path:
+        text = json.dumps(make_spec(CART), indent=2)
+        leak = json.dumps(f"the tool calls {LEAKED_ID} once")
+        path = self.d / "drafts" / CART / "spec.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text.replace('"summary":', f'"summary": {leak},\n  "summary":', 1), encoding="utf-8")
+        return path
+
+    def test_a_duplicate_member_fails_scan_and_handoff(self) -> None:
+        draft = self.duplicate_member_draft()
+        self.assert_scan_blocks(draft, "malformed")
+        self.assertFalse(app_scan.draft_scan_passed(self.task(), CART))
+        r = self.cli("handoff", draft)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("repeats the key", r.stderr)
+        self.assertFalse(self.handed_off(CART).exists())
+
+    def test_a_spec_shaped_draft_with_an_unknown_key_is_blocked(self) -> None:
+        for label, key, check in (("path", "src/cart/totals.js", "source-path"),
+                                  ("identifier", LEAKED_ID, "identifiers")):
+            with self.subTest(label):
+                spec = make_spec(CART)
+                spec[key] = "a harmless value"
+                draft = self.draft(spec)
+                self.assert_scan_blocks(draft, "schema")
+                self.assert_scan_blocks(draft, check)
+                self.assertFalse(app_scan.draft_scan_passed(self.task(), CART))
+
+    def test_a_spec_shaped_draft_with_a_wrong_field_type_is_blocked(self) -> None:
+        spec = make_spec(CART)
+        spec["behaviors"] = {"b1": f"the tool calls {LEAKED_ID} once"}
+        draft = self.draft(spec)
+        self.assert_scan_blocks(draft, "schema")
+        self.assert_scan_blocks(draft, "identifiers")
 
 
 class FleetHandoffTest(HandoffCase):

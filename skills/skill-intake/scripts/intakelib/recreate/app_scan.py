@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
-from .. import index
+from .. import index, schema
 from ..scan import STRUCTURAL, Finding, passed
 from ..task import Task, TaskError, is_within, now, write_json
 from . import authority, state
@@ -537,11 +537,25 @@ def _no_constant(text: str):
     raise ValueError(f"{text} is not a JSON number")
 
 
+class RepeatedKey(Exception):
+    pass
+
+
+def _unique_members(pairs: list[tuple[str, object]]) -> dict:
+    members = dict(pairs)
+    if len(members) != len(pairs):
+        raise RepeatedKey()
+    return members
+
+
 def parse_json(raw: bytes, name: str):
     try:
-        data = json.loads(_decode(raw, name), parse_float=_finite, parse_constant=_no_constant)
+        data = json.loads(_decode(raw, name), parse_float=_finite, parse_constant=_no_constant,
+                          object_pairs_hook=_unique_members)
     except RecursionError as e:
         raise ArtifactError(f"{name} nests deeper than {MAX_DEPTH} levels") from e
+    except RepeatedKey as e:
+        raise ArtifactError(f"{name} repeats the key of an object member; a repeated key hides a value") from e
     except json.JSONDecodeError as e:
         raise NotJson(f"{name} is not JSON ({e.msg})") from e
     except ValueError as e:
@@ -549,10 +563,17 @@ def parse_json(raw: bytes, name: str):
     return _checked(data, name)
 
 
+def _invalid_spec(data) -> bool:
+    return is_unit_spec(data) and bool(schema.validate(data, state.load_schema("app-unit-spec")))
+
+
 def _scan_json(data, task: Task) -> list[Finding]:
-    if is_unit_spec(data):
+    invalid = _invalid_spec(data)
+    if is_unit_spec(data) and not invalid:
         return scan_spec(data, task)
     scan = Scan(load_wall(task), frozenset())
+    if invalid:
+        scan.add("schema", "the unit spec does not match app-unit-spec.schema.json; handoff refuses it")
     scan.text("\n".join(scan.data_strings(data)), PROSE_RULES, False)
     return scan.findings()
 
