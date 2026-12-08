@@ -1,0 +1,211 @@
+schema_version: 1
+skill: godot-resource-pattern
+source_digest: "sha256:9fedf96172a4e5fcbafb5c021f09dfe3e7b36df107767c82376d1deb0ecc9319"
+kind: reference
+intent: >-
+  Reference for custom Resources in Godot 4.3+: data containers for config,
+  items and stats, Inspector integration, shared versus unique copies,
+  collections and ResourceSaver. Deep branches in references cover copy rules
+  since 4.5 (duplicate(true) versus duplicate_deep), resource_local_to_scene,
+  the resource cache modes, the no-argument constructor rule, what a Resource
+  must not hold, Resource versus RefCounted, emit_changed and the changed
+  signal, setter bounds, and a headless check of a folder of resources.
+triggers:
+  - phrase: "custom Resource for config, items or stats"
+    when: "the task creates a data container that is edited in the Inspector"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "share or duplicate a Resource per instance"
+    when: "several nodes load one .tres and one must change it alone"
+    depth: 0
+    source: {file: SKILL.md, section: 8. Sharing vs Unique}
+  - phrase: "typed Array of Resources or ResourcePreloader"
+    when: "the task exposes or loads a set of resources"
+    depth: 1
+    source: {file: references/collections.md, section: Resource Collections}
+  - phrase: "save a Resource with ResourceSaver"
+    when: "the task writes a Resource to .tres or .res at run time"
+    depth: 1
+    source: {file: references/saving-resources.md, section: 9. Saving Custom Resources}
+  - phrase: "duplicate(true) leaves sub-resources shared on 4.5+"
+    when: "a deep copy still shares a sub-resource that has its own .tres file"
+    depth: 2
+    source: {file: references/resource-lifetime.md, section: "Copies: duplicate(), duplicate(true), duplicate_deep()"}
+  - phrase: "resource_local_to_scene"
+    when: "each scene instance needs its own copy of an embedded resource"
+    depth: 2
+    source: {file: references/resource-lifetime.md, section: resource_local_to_scene}
+  - phrase: "load() returns the cached Resource or must reload from disk"
+    when: "a change to a loaded resource shows in every load, or a file changed on disk"
+    depth: 2
+    source: {file: references/resource-lifetime.md, section: The resource cache}
+  - phrase: "Resource _init with required parameter breaks loading"
+    when: "a custom Resource constructor takes arguments and a .tres loads as a plain Resource"
+    depth: 2
+    source: {file: references/resource-lifetime.md, section: Constructors must work with no arguments}
+  - phrase: "Resource holding a node or reference cycle"
+    when: "a Resource stores a node, per-frame values or a mutual reference"
+    depth: 2
+    source: {file: references/resource-lifetime.md, section: What a Resource must not hold}
+  - phrase: "Resource versus RefCounted versus Node"
+    when: "the type of a helper or data object is not decided"
+    depth: 2
+    source: {file: references/resource-lifetime.md, section: "Resource, RefCounted or Node"}
+  - phrase: "UI follows a resource with emit_changed"
+    when: "a label or system must react to resource value changes"
+    depth: 2
+    source: {file: references/reactive-resources.md, section: emit_changed() and changed}
+  - phrase: "array append on a Resource does not emit changed"
+    when: "a collection property is edited in place and watchers miss it"
+    depth: 2
+    source: {file: references/reactive-resources.md, section: In-place edits do not run the setter}
+  - phrase: "clamp a designer value in a setter"
+    when: "a resource field needs bounds that hand-edited .tres files must obey"
+    depth: 2
+    source: {file: references/reactive-resources.md, section: Bounds and checks in setters}
+  - phrase: "headless check of every .tres in a folder"
+    when: "resources were bulk-edited or hand-edited and must load as the expected class"
+    depth: 2
+    source: {file: references/reactive-resources.md, section: Check every resource in a folder}
+  - phrase: "many thousands of data rows"
+    when: "a tool generates a very large data set"
+    depth: 2
+    source: {file: references/resource-lifetime.md, section: Large data sets}
+skill_links:
+  - type: composes_with
+    target: godot-inventory-system
+    reason: "SKILL.md names it for Resource-based item definitions."
+  - type: composes_with
+    target: godot-save-load
+    reason: "SKILL.md names it for Resource serialization in save games."
+  - type: composes_with
+    target: godot-component-system
+    reason: "SKILL.md names it for data-driven component configuration."
+  - type: composes_with
+    target: godot-ability-system
+    reason: "SKILL.md names it for Resource-based ability definitions built on this pattern."
+  - type: composes_with
+    target: godot-gdscript-advanced
+    reason: "reactive-resources.md points to it for the packed-array setter fix on Godot 4.7."
+  - type: similar_to
+    target: godot-save-security
+    reason: "both warn that loading .tres or .res from untrusted sources can run embedded script."
+topics:
+  - id: what-are-resources
+    title: "What Resources are and when to use them"
+    triggers: ["Resource data container", "Inspector-editable data", "Resource shared by default"]
+    summary: "A Resource is a reference-counted data object saved as .tres or .res, shared by path, and fit for config, items and stats outside the scene tree."
+    source: {file: SKILL.md, section: 1. What Are Resources}
+  - id: basic-custom-resource
+    title: "Basic custom Resource"
+    triggers: ["class_name extends Resource", "GlobalClass", "New Resource"]
+    summary: "Declare class_name and @export fields in GDScript, or [GlobalClass] and [Export] in C#, then create and load the .tres."
+    source: {file: SKILL.md, section: 3. Basic Custom Resource}
+  - id: editor-integration
+    title: "Editor integration"
+    triggers: ["export_group", "export_range", "@icon", "export_category"]
+    summary: "Export annotations control Inspector layout, sliders, dropdowns and groups for a Resource in GDScript and C#."
+    source: {file: references/editor-integration.md, section: 4. Editor Integration}
+  - id: configuration-pattern
+    title: "Resource as configuration"
+    triggers: ["loot table", "enemy stats", "data-driven content"]
+    summary: "Put tuning data in Resources with export_range bounds so designers edit .tres files and code only consumes them."
+    source: {file: references/configuration-pattern.md, section: 5. Resource as Configuration}
+  - id: collections
+    title: "Resource collections"
+    triggers: ["Array[ItemData]", "ResourcePreloader", "DirAccess load all"]
+    summary: "Export a typed array, use ResourcePreloader for a startup set, or walk a directory; C# needs Godot.Collections.Array<T> for Export."
+    source: {file: references/collections.md, section: 6. Resource Collections}
+  - id: resource-vs-node
+    title: "Resource versus Node"
+    triggers: ["Resource or Node", "no behavior no scene tree"]
+    summary: "Make it a Resource when it has no behavior and no scene-tree need; make it a Node for per-frame logic, input or rendering."
+    source: {file: SKILL.md, section: 7. Resource vs Node}
+  - id: sharing-vs-unique
+    title: "Sharing versus unique copies"
+    triggers: ["duplicate()", "make_unique", "shared Resource mutated"]
+    summary: "Same path gives the same object; call duplicate() in _ready() for mutable state and share read-only definitions."
+    source: {file: references/sharing-vs-unique.md, section: 8. Sharing vs Unique}
+  - id: saving-resources
+    title: "Saving Resources"
+    triggers: ["ResourceSaver.save", "tres versus res", "untrusted tres"]
+    summary: "Check the ResourceSaver.save return value; use .tres for development and .res for shipping; never load .tres or .res from untrusted sources."
+    source: {file: references/saving-resources.md, section: 9. Saving Custom Resources}
+  - id: anti-patterns
+    title: "Anti-patterns"
+    triggers: ["shared stats mutated", "logic inside Resource", "giant monolithic Resource"]
+    summary: "Do not mutate a shared Resource without duplicate(), keep game logic in Nodes, and split large Resources into focused ones."
+    source: {file: SKILL.md, section: 10. Anti-patterns}
+  - id: checklist
+    title: "Checklist"
+    triggers: ["Resource review", "Resource done"]
+    summary: "12 checks: class_name or GlobalClass, export fields, duplicate per-instance state, logic in Nodes, ResourceSaver errors, no untrusted loads."
+    source: {file: SKILL.md, section: 11. Checklist}
+  - id: copy-rules-45
+    title: "Copy rules since Godot 4.5"
+    triggers: ["duplicate_deep", "DEEP_DUPLICATE_ALL", "external sub-resource shared"]
+    summary: "duplicate(true) copies embedded sub-resources only; duplicate_deep(DEEP_DUPLICATE_ALL) also copies sub-resources saved in their own files."
+    source: {file: references/resource-lifetime.md, section: "Copies: duplicate(), duplicate(true), duplicate_deep()"}
+  - id: local-to-scene
+    title: "resource_local_to_scene"
+    triggers: ["Local To Scene", "per-instance material"]
+    summary: "A local-to-scene resource gets its own copy per scene instance; for data loaded by path, call duplicate() in code."
+    source: {file: references/resource-lifetime.md, section: resource_local_to_scene}
+  - id: resource-cache
+    title: "Resource cache and cache modes"
+    triggers: ["CACHE_MODE_IGNORE", "CACHE_MODE_REPLACE", "pristine on-disk state"]
+    summary: "load() returns the cached object; pass CACHE_MODE_IGNORE for the disk state or CACHE_MODE_REPLACE to reload a changed file."
+    source: {file: references/resource-lifetime.md, section: The resource cache}
+  - id: constructor-rule
+    title: "No-argument constructor rule"
+    triggers: ["_init parameters", "Method expected 1 argument"]
+    summary: "Give every _init parameter a default, because Godot builds custom resources with no arguments on load, in the Inspector and in duplicate()."
+    source: {file: references/resource-lifetime.md, section: Constructors must work with no arguments}
+  - id: must-not-hold
+    title: "What a Resource must not hold"
+    triggers: ["node in Resource", "reference cycle", "per-frame values"]
+    summary: "Store a NodePath or id instead of a node, keep per-frame values in nodes, and keep references one way to avoid cycles."
+    source: {file: references/resource-lifetime.md, section: What a Resource must not hold}
+  - id: type-choice
+    title: "Resource, RefCounted or Node"
+    triggers: ["RefCounted helper", "resource picker clutter"]
+    summary: "Use Resource for saved shared data, RefCounted for unsaved helpers, Node for tree behavior."
+    source: {file: references/resource-lifetime.md, section: "Resource, RefCounted or Node"}
+  - id: large-data-sets
+    title: "Large data sets"
+    triggers: ["thousands of rows", "JSON or CSV data file"]
+    summary: "One .tres per row suits hundreds of items; for many thousands use one data file and build typed Resources at load time."
+    source: {file: references/resource-lifetime.md, section: Large data sets}
+  - id: emit-changed
+    title: "emit_changed and the changed signal"
+    triggers: ["emit_changed", "changed.connect", "equality check before emit"]
+    summary: "Clamp then compare in the setter and call emit_changed() only on a real change so listeners follow and no loop starts."
+    source: {file: references/reactive-resources.md, section: emit_changed() and changed}
+  - id: in-place-edits
+    title: "In-place collection edits"
+    triggers: ["append no setter", "packed array write 4.7"]
+    summary: "append or dictionary writes skip the setter, so change collections through methods that call emit_changed()."
+    source: {file: references/reactive-resources.md, section: In-place edits do not run the setter}
+  - id: setter-bounds
+    title: "Bounds in setters"
+    triggers: ["clampf in setter", "@tool setter", "export_range is slider only"]
+    summary: "export_range limits only the Inspector slider, so clamp in the setter; add @tool for Inspector checks."
+    source: {file: references/reactive-resources.md, section: Bounds and checks in setters}
+  - id: headless-folder-check
+    title: "Headless folder check"
+    triggers: ["ResourceLoader.list_directory", "get_global_name", "quit(1)"]
+    summary: "A SceneTree script loads every .tres in a folder, compares the script global name to the expected class, and exits 1 on a mismatch."
+    source: {file: references/reactive-resources.md, section: Check every resource in a folder}
+findings:
+  - code: other
+    severity: low
+    detail: "The Related skills line omits godot-save-security, which covers the untrusted .tres warning that section 9 gives."
+    target: godot-save-security
+  - code: other
+    severity: low
+    detail: "SKILL.md section 8 and the config example comment say make_unique(), but make_unique is an Inspector button, not a Resource method."
+    target: references/sharing-vs-unique.md
+  - code: conflict
+    severity: low
+    detail: "Sections 10 and 11 teach shallow duplicate() as the per-instance fix, while resource-lifetime.md shows that duplicate(true) shares external sub-resources since 4.5, and neither section links to it."
+    target: SKILL.md
