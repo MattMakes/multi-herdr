@@ -806,66 +806,97 @@ export function lint(world) {
 const USAGE = "usage: ddd connect render [-h] [--write-mermaid] [--write-md] [--check] [--quiet] [ddd_dir]\n";
 const FLAGS = { "--write-mermaid": "writeMermaid", "--write-md": "writeMd", "--check": "check", "--quiet": "quiet" };
 
-function parse(argv) {
-  const a = { dddDir: null, writeMermaid: false, writeMd: false, check: false, quiet: false };
-  let onlyPositional = false;
-  for (const t of argv) {
-    if (!onlyPositional && t === "--") { onlyPositional = true; continue; }
-    if (!onlyPositional && t.startsWith("-") && t.length > 1) {
-      if (t === "-h" || t === "--help") return { help: true };
-      const matches = Object.keys(FLAGS).filter((f) => f === t || (t.length >= 3 && f.startsWith(t)));
-      const exact = matches.find((f) => f === t);
-      if (exact) a[FLAGS[exact]] = true;
-      else if (matches.length === 1) a[FLAGS[matches[0]]] = true;
-      else if (matches.length > 1) throw new Error(`ambiguous option: ${t} could match ${matches.join(", ")}`);
-      else throw new Error(`unrecognized arguments: ${t}`);
-      continue;
-    }
-    if (a.dddDir !== null) throw new Error(`unrecognized arguments: ${t}`);
-    a.dddDir = t;
-  }
-  if (a.dddDir === null) a.dddDir = "ddd";
-  return a;
+const isOption = (s, t) => !s.positional && t.startsWith("-") && t.length > 1;
+const isHelp = (s, t) => isOption(s, t) && (t === "-h" || t === "--help");
+const flagMatches = (t) => Object.keys(FLAGS).filter((f) => f === t || (t.length >= 3 && f.startsWith(t)));
+const chosenFlag = (t, matches) => matches.find((f) => f === t) ?? (matches.length === 1 ? matches[0] : null);
+const optionError = (t, matches) => (matches.length > 1 ? `ambiguous option: ${t} could match ${matches.join(", ")}` : `unrecognized arguments: ${t}`);
+
+function option(s, t) {
+  const matches = flagMatches(t);
+  const flag = chosenFlag(t, matches);
+  return flag === null ? { ...s, error: optionError(t, matches) } : { ...s, a: { ...s.a, [FLAGS[flag]]: true } };
 }
 
+const positional = (s, t) => (s.a.dddDir === null ? { ...s, a: { ...s.a, dddDir: t } } : { ...s, error: `unrecognized arguments: ${t}` });
+
+const TOKEN_RULES = [
+  { when: (s) => s.error !== undefined || s.help, step: (s) => s },
+  { when: (s, t) => !s.positional && t === "--", step: (s) => ({ ...s, positional: true }) },
+  { when: isHelp, step: (s) => ({ ...s, help: true }) },
+  { when: isOption, step: option },
+  { when: () => true, step: positional },
+];
+
+const nextState = (s, t) => TOKEN_RULES.find((r) => r.when(s, t)).step(s, t);
+const startState = () => ({ a: { dddDir: null, writeMermaid: false, writeMd: false, check: false, quiet: false }, positional: false });
+
+function usageError(message) {
+  err(`${USAGE}ddd connect render: error: ${message}\n`);
+  return 2;
+}
+
+function printHelp() {
+  out(USAGE + "\n" + DOC);
+  return 0;
+}
+
+function missingConnect(world) {
+  err(`error: ${world.connectPath} not found — draft connect.json first\n`);
+  return 2;
+}
+
+function writeMermaid(world) {
+  fs.writeFileSync(world.connectPath, pyDumps(world.cn, { indent: 2, ensureAscii: false }) + "\n");
+  out(`wrote flows[].mermaid for ${list(get(world.cn, "flows", [])).length} flow(s) → ${world.connectPath}\n`);
+}
+
+function writeMd(world, md) {
+  const p = path.join(world.dir, FOLDER.connect, "message-flows.md");
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, md);
+  out(`wrote ${p}\n`);
+}
+
+function reportLint(world) {
+  const r = lint(world);
+  [["ERROR", r.errors], ["WARN ", r.warnings], ["info ", r.info]].forEach(([label, rows]) => rows.forEach((m) => out(`  ${label} ${m}\n`)));
+  out(`RESULT: ${r.errors.length ? "FAIL" : "OK"} — ${r.errors.length} error(s), ${r.warnings.length} warning(s), ${r.info.length} note(s)\n`);
+  return r.errors.length ? 1 : 0;
+}
+
+const setMermaid = (world) => (f) => { f.mermaid = renderMermaid(f, world); };
+const printsMd = (a) => !(a.writeMermaid || a.writeMd || a.check);
+
+const STAGES = [
+  { when: (a) => a.writeMermaid, run: (s) => writeMermaid(s.world) },
+  { when: () => true, run: (s) => { s.md = renderMd(s.world); } },
+  { when: (a) => a.writeMd, run: (s) => writeMd(s.world, s.md) },
+  { when: (a) => a.check, run: (s) => { s.rc = reportLint(s.world); } },
+  { when: printsMd, run: (s) => out(s.md + "\n") },
+];
+
+function renderWorld(a, world) {
+  list(get(world.cn, "flows", [])).forEach(setMermaid(world));
+  const s = { world, md: "", rc: 0 };
+  STAGES.filter((stage) => stage.when(a)).forEach((stage) => stage.run(s));
+  return s.rc;
+}
+
+function render(a) {
+  const world = new World(path.resolve(a.dddDir ?? "ddd"));
+  return world.cn === null ? missingConnect(world) : renderWorld(a, world);
+}
+
+const OUTCOMES = [
+  { when: (s) => s.error !== undefined, run: (s) => usageError(s.error) },
+  { when: (s) => s.help, run: printHelp },
+  { when: () => true, run: (s) => render(s.a) },
+];
+
 export function main(argv) {
-  let a;
-  try {
-    a = parse(argv);
-  } catch (e) {
-    err(`${USAGE}ddd connect render: error: ${e.message}\n`);
-    return 2;
-  }
-  if (a.help) { out(USAGE + "\n" + DOC); return 0; }
-  const d = path.resolve(a.dddDir);
-  const world = new World(d);
-  if (world.cn === null) {
-    err(`error: ${world.connectPath} not found — draft connect.json first\n`);
-    return 2;
-  }
-  for (const f of list(get(world.cn, "flows", []))) f.mermaid = renderMermaid(f, world);
-  if (a.writeMermaid) {
-    fs.writeFileSync(world.connectPath, pyDumps(world.cn, { indent: 2, ensureAscii: false }) + "\n");
-    out(`wrote flows[].mermaid for ${list(get(world.cn, "flows", [])).length} flow(s) → ${world.connectPath}\n`);
-  }
-  const md = renderMd(world);
-  if (a.writeMd) {
-    const p = path.join(d, FOLDER.connect, "message-flows.md");
-    fs.mkdirSync(path.dirname(p), { recursive: true });
-    fs.writeFileSync(p, md);
-    out(`wrote ${p}\n`);
-  }
-  let rc = 0;
-  if (a.check) {
-    const r = lint(world);
-    for (const m of r.errors) out(`  ERROR ${m}\n`);
-    for (const m of r.warnings) out(`  WARN  ${m}\n`);
-    for (const m of r.info) out(`  info  ${m}\n`);
-    out(`RESULT: ${r.errors.length ? "FAIL" : "OK"} — ${r.errors.length} error(s), ${r.warnings.length} warning(s), ${r.info.length} note(s)\n`);
-    rc = r.errors.length ? 1 : 0;
-  }
-  if (!(a.writeMermaid || a.writeMd || a.check)) out(md + "\n");
-  return rc;
+  const s = argv.reduce(nextState, startState());
+  return OUTCOMES.find((o) => o.when(s)).run(s);
 }
 
 export default main;
