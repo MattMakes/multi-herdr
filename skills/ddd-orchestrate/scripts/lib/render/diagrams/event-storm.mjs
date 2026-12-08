@@ -152,59 +152,104 @@ export function spec(workspace) {
   });
 }
 
+function measureStormSlot(slotWidths, laneCounts, node) {
+  const key = `${node.lane}/${node.slot}`;
+  const width = node.row === 'read-model' ? SLOT_W + STICKY_W + 8 : SLOT_W;
+  slotWidths.set(key, Math.max(slotWidths.get(key) || SLOT_W, width));
+  laneCounts.set(node.lane, Math.max(laneCounts.get(node.lane) || 0, node.slot + 1));
+}
+
+function measureStormSlots(lanes, nodes) {
+  const widths = new Map();
+  const counts = new Map(lanes.map((lane) => [lane.id, 0]));
+  nodes.forEach(measureStormSlot.bind(undefined, widths, counts));
+  return { widths, counts };
+}
+
+function recordBandSlot(geometry, widths, index, offset) {
+  geometry.offsets.set(index, offset);
+  return offset + (widths.get(`${geometry.lane.id}/${index}`) || SLOT_W);
+}
+
+function bandWidth(geometry, widths, start, end) {
+  const recordSlot = recordBandSlot.bind(undefined, geometry, widths);
+  let width = 0;
+  for (let i = start; i < end; i += 1) width = recordSlot(i, width);
+  return width;
+}
+
+function stormLaneGeometry(lane, x, slots, wrap) {
+  const count = slots.counts.get(lane.id) || 0;
+  const geometry = { lane: { ...lane, x, w: SLOT_W }, bands: Math.max(1, Math.ceil(count / wrap)), offsets: new Map() };
+  geometry.lane.w = widestStormBand(geometry, count, wrap, slots.widths);
+  return geometry;
+}
+
+function widestStormBand(geometry, count, wrap, widths) {
+  let widest = SLOT_W;
+  for (let band = 0; band < geometry.bands; band += 1) {
+    widest = Math.max(widest, bandWidth(geometry, widths, band * wrap, Math.min(count, (band + 1) * wrap)));
+  }
+  return widest;
+}
+
+function placeStormLanes(lanes, slots, wrap) {
+  const geometry = new Map();
+  let x = MARGIN;
+  for (const lane of lanes) x = addPlacedStormLane(geometry, slots, wrap, lane, x);
+  return { geometry, width: Math.max(320, x - PHASE_GAP + MARGIN) };
+}
+
+function addPlacedStormLane(geometry, slots, wrap, lane, x) {
+  const placed = stormLaneGeometry(lane, x, slots, wrap);
+  geometry.set(lane.id, placed);
+  return x + (placed.lane.w + PHASE_GAP);
+}
+
+const STORM_TOP = MARGIN + PHASE_HEAD;
+const STORM_BAND_HEIGHT = 4 * ROW_H;
+
+function stormNodeX(node, lane, widths) {
+  const key = `${node.lane}/${node.slot}`;
+  const width = widths.get(key) || SLOT_W;
+  const right = lane?.lane.x + lane?.offsets.get(node.slot) + width - (SLOT_W - STICKY_W) / 2;
+  return node.row === 'read-model' ? right - STICKY_W - 8 - STICKY_W : right - STICKY_W;
+}
+
+function stormNodeY(node, wrap) {
+  const band = Math.floor(node.slot / wrap);
+  const row = node.row === 'read-model' ? ROWS.command : ROWS[node.row] ?? ROWS.event;
+  return STORM_TOP + band * STORM_BAND_HEIGHT + row * ROW_H;
+}
+
+function stormBox(geometry, widths, wrap, node) {
+  const x = stormNodeX(node, geometry.get(node.lane), widths);
+  const y = stormNodeY(node, wrap);
+  return [node.id, { x, y, w: STICKY_W, h: STICKY_H }];
+}
+
+function stormExtent(lanes, { geometry, width }, boxes) {
+  const maxBands = Math.max(1, ...Array.from(geometry.values(), stormBandCount));
+  const height = STORM_TOP + maxBands * STORM_BAND_HEIGHT - ROW_GAP + BAND_GAP + MARGIN;
+  return { boxes, lanes: lanes.map(placedLane.bind(undefined, geometry)), width, height, top: STORM_TOP, bandH: STORM_BAND_HEIGHT, maxBands };
+}
+
+function stormBandCount(lane) {
+  return lane.bands;
+}
+
+function placedLane(geometry, lane) {
+  const { x, w } = geometry.get(lane.id).lane;
+  return { ...lane, x, w };
+}
+
 function place(spec) {
   const wrap = spec.wrap || WRAP;
   const lanes = spec.lanes || [];
-  const nodes = spec.graph.nodes;
-  const slotW = new Map();
-  const slotsPerLane = new Map(lanes.map((l) => [l.id, 0]));
-  for (const n of nodes) {
-    const key = `${n.lane}/${n.slot}`;
-    const wide = n.row === 'read-model';
-    slotW.set(key, Math.max(slotW.get(key) || SLOT_W, wide ? SLOT_W + STICKY_W + 8 : SLOT_W));
-    slotsPerLane.set(n.lane, Math.max(slotsPerLane.get(n.lane) || 0, n.slot + 1));
-  }
-  const rowsPerBand = 4;
-  const bandH = rowsPerBand * ROW_H;
-  const laneX = new Map();
-  const laneW = new Map();
-  const slotX = new Map();
-  const bandsOf = new Map();
-  let x = MARGIN;
-  for (const l of lanes) {
-    const count = slotsPerLane.get(l.id) || 0;
-    const bands = Math.max(1, Math.ceil(count / wrap));
-    bandsOf.set(l.id, bands);
-    let widest = SLOT_W;
-    for (let b = 0; b < bands; b += 1) {
-      let off = 0;
-      for (let i = b * wrap; i < Math.min(count, (b + 1) * wrap); i += 1) {
-        const key = `${l.id}/${i}`;
-        slotX.set(key, off);
-        off += slotW.get(key) || SLOT_W;
-      }
-      widest = Math.max(widest, off);
-    }
-    laneX.set(l.id, x);
-    laneW.set(l.id, widest);
-    x += widest + PHASE_GAP;
-  }
-  const width = Math.max(320, x - PHASE_GAP + MARGIN);
-  const top = MARGIN + PHASE_HEAD;
-  const maxBands = Math.max(1, ...bandsOf.values());
-  const height = top + maxBands * bandH - ROW_GAP + BAND_GAP + MARGIN;
-  const boxes = new Map();
-  for (const n of nodes) {
-    const key = `${n.lane}/${n.slot}`;
-    const band = Math.floor(n.slot / wrap);
-    const row = n.row === 'read-model' ? ROWS.command : ROWS[n.row] ?? ROWS.event;
-    const sw = slotW.get(key) || SLOT_W;
-    const right = laneX.get(n.lane) + slotX.get(key) + sw - (SLOT_W - STICKY_W) / 2;
-    const bx = n.row === 'read-model' ? right - STICKY_W - 8 - STICKY_W : right - STICKY_W;
-    const by = top + band * bandH + row * ROW_H;
-    boxes.set(n.id, { x: bx, y: by, w: STICKY_W, h: STICKY_H });
-  }
-  return { boxes, lanes: lanes.map((l) => ({ ...l, x: laneX.get(l.id), w: laneW.get(l.id) })), width, height, top, bandH, maxBands };
+  const slots = measureStormSlots(lanes, spec.graph.nodes);
+  const placed = placeStormLanes(lanes, slots, wrap);
+  const boxes = new Map(spec.graph.nodes.map(stormBox.bind(undefined, placed.geometry, slots.widths, wrap)));
+  return stormExtent(lanes, placed, boxes);
 }
 
 function stormCenter(box) {
