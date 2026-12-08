@@ -1,0 +1,316 @@
+schema_version: 1
+skill: video-render
+source_digest: "sha256:7a9595a6c6560f28a7013e82473296a948dc73ed45a258778817f258ae2fa33a"
+kind: workflow
+intent: >-
+  Turn a video project pack (timeline.json, scene pages, capture plates and
+  audio/mix.wav) into render/master.mp4 and the publish pack. The workflow
+  renders each HTML scene frame by frame in headless Chrome, renders all text
+  as transparent Chrome overlays (the local ffmpeg has no drawtext), assembles
+  the master with a beat-snap check, then writes the aspect exports, captions,
+  chapters, cover and previews. It also covers deep branches: subframe motion
+  blur and parallel scene render, the revision scope check and the self-notes
+  gate before the critic, raster-size reports for video-qa, the encoded-file
+  gates (loudness, true peak, frame counts, exact frame selection), the
+  short and long format rules, and the failure-cause table.
+triggers:
+  - phrase: "produce the final video files from a project pack"
+    when: "scenes, captures and a mastered audio mix exist and render/master.mp4 is missing"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "package 16x9, 9x16 and 1x1 exports, captions, cover and previews"
+    when: "render/master.mp4 exists and the publish pack is missing"
+    depth: 0
+    source: {file: SKILL.md, section: Step 4 - publish pack}
+  - phrase: "render a scene through window.__seekToFrame"
+    when: "an HTML scene must become an exact PNG sequence or a CFR MP4"
+    depth: 1
+    source: {file: SKILL.md, section: Step 1 - render each HTML scene frame by frame}
+  - phrase: "caption, lower third or title card needs drawing"
+    when: "on-screen text is needed and ffmpeg has no drawtext, subtitles or ass filter"
+    depth: 1
+    source: {file: SKILL.md, section: Step 2 - render all on-screen text in Chrome}
+  - phrase: "a cut misses its beat"
+    when: "assemble_master.mjs fails the beat check for a scene start"
+    depth: 1
+    source: {file: SKILL.md, section: Step 3 - assemble render/master.mp4}
+  - phrase: "long format film with chapters and an end screen"
+    when: "meta.format in timeline.json is long"
+    depth: 1
+    source: {file: SKILL.md, section: "Formats: short and long"}
+  - phrase: "fix round must not change other scenes"
+    when: "a revision round re-renders scenes and the scope must stay inside the fix list"
+    depth: 1
+    source: {file: SKILL.md, section: Step 5 - self-notes and revision scope}
+  - phrase: "motion blur with subframes"
+    when: "the direction has smooth motion and the final master needs --subframes 8"
+    depth: 2
+    source: {file: references/blur-parallel-revision.md, section: Subframe motion blur}
+  - phrase: "render all HTML scenes in parallel workers"
+    when: "the film has many HTML scenes or the render uses 8 subframes"
+    depth: 2
+    source: {file: references/blur-parallel-revision.md, section: Parallel scene render}
+  - phrase: "self-notes before the critic"
+    when: "the master is ready and the hand-off to video-critic is next"
+    depth: 2
+    source: {file: references/blur-parallel-revision.md, section: Self-notes before the critic}
+  - phrase: "raster_upscale check of video-qa"
+    when: "video-qa needs render/raster-sizes.json or a plate looks pre-upscaled"
+    depth: 2
+    source: {file: references/raster-sizes.md, section: Pre-upscaled plates}
+  - phrase: "loudness, true peak and frame count gates on the encoded MP4"
+    when: "the master or a derived MP4 is encoded and must be approved"
+    depth: 2
+    source: {file: references/encoded-gates.md, section: Loudness and true peak}
+  - phrase: "odd timestamps need exact frame selection"
+    when: "a clip must be cut by frame number and the trim filter drifts"
+    depth: 2
+    source: {file: references/encoded-gates.md, section: Exact frame selection}
+  - phrase: "xfade first input link parameters do not match"
+    when: "ffmpeg reports a filter graph error, a short master or dark text edges"
+    depth: 2
+    source: {file: references/ffmpeg-compositing.md, section: 11. Failure causes}
+  - phrase: "9x16 scene is letterboxed or text is soft"
+    when: "critical_regions do not fit the 606 px crop, or an HTML scene needs a 9x16 re-render"
+    depth: 2
+    source: {file: references/ffmpeg-compositing.md, section: 8. Aspect exports}
+  - phrase: "scene clip re-rendered with ?aspect= query"
+    when: "an HTML scene must lay itself out for 9x16 or 1x1"
+    depth: 3
+    source: {file: scripts/render_frames.mjs}
+skill_links:
+  - type: depends_on
+    target: video-audio
+    reason: "render needs audio/mix.wav and audio/beats.json; a short or unmastered mix goes back to video-audio."
+  - type: depends_on
+    target: video-plates
+    reason: "render needs the captures/<scene-id>.mp4 plates and the scenes that the plate phase produces."
+  - type: composes_with
+    target: video-qa
+    reason: "video-qa reads render/ next, uses the determinism probe, raster-sizes.json and the encoded-gate values."
+  - type: composes_with
+    target: video-produce
+    reason: "render is phase 5 of the pipeline that video-produce runs."
+  - type: composes_with
+    target: video-motion
+    when: ["an HTML scene must accept a fractional frameIndex for motion blur"]
+    reason: "video-motion builds the scene pages that expose window.__seekToFrame."
+  - type: similar_to
+    target: blender-video-editing
+    reason: "both assemble and encode final video; blender-video-editing works inside Blender, video-render uses Chrome and ffmpeg."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Confirm the tools and inputs exist before any render."
+    entry_conditions: ["the working directory is the video project folder that holds timeline.json"]
+    exit_conditions: ["node, ffmpeg, ffprobe and Chrome are found and every input path is present"]
+    steps:
+      - id: check-tools
+        when: "a render starts"
+        do: "Check Node 22 or later, ffmpeg and ffprobe on PATH, and Chrome at the default path or CHROME_PATH."
+        check: "node --version, ffmpeg -version and ffprobe -version exit 0 and Chrome starts"
+        source: {file: SKILL.md}
+      - id: check-inputs
+        when: "the tools are found"
+        do: "Confirm timeline.json, scenes/<scene-id>/index.html, captures/<scene-id>.mp4, audio/mix.wav and audio/beats.json exist."
+        check: "each input path in the Reads column of SKILL.md is present"
+        needs: [check-tools]
+        source: {file: SKILL.md, section: Inputs and outputs}
+  - id: render-scenes
+    type: ACT
+    goal: "Render every HTML scene to a CFR clip with its tail handle."
+    entry_conditions: ["the inputs are present"]
+    exit_conditions: ["render/scenes/<scene-id>.mp4 exists for each HTML scene"]
+    steps:
+      - id: render-scene
+        when: "a scene page exposes window.__seekToFrame"
+        do: "Run render_frames.mjs --scene with --fps, --width, --height and a duration that adds the transition_out handle."
+        check: "the clip exists and has the expected frame count"
+        needs: [check-inputs]
+        source: {file: SKILL.md, section: Step 1 - render each HTML scene frame by frame}
+      - id: render-all-scenes-parallel
+        when: "the film has more than 1 HTML scene"
+        do: "Run render_frames.mjs --scenes timeline.json --out-dir render/scenes, with --subframes 8 for the final master."
+        check: "the JSON report lists every HTML scene and the command exits 0"
+        needs: [check-inputs]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/blur-parallel-revision.md, section: Parallel scene render}
+      - id: render-text-overlays
+        when: "the film has captions, labels, lower thirds or title cards"
+        do: "Make scenes/overlay-captions/index.html with a transparent body, then render it with --transparent --out render/overlays/captions."
+        check: "render/overlays/captions/frame_%06d.png files exist with an alpha channel"
+        needs: [check-inputs]
+        source: {file: SKILL.md, section: Step 2 - render all on-screen text in Chrome}
+  - id: probe
+    type: VERIFY
+    goal: "Show the scenes are deterministic and the clips are normal."
+    entry_conditions: ["the scene clips are rendered"]
+    exit_conditions: ["forward and reverse frames match byte for byte"]
+    steps:
+      - id: determinism-probe
+        when: "a scene is rendered or changed"
+        do: "Render frames 0,15,30,45,59 forward into qa/fwd and with --reverse into qa/rev, then compare same-named files."
+        check: "every same-named file in qa/fwd and qa/rev is byte-identical"
+        needs: [render-scene]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Step 1 - render each HTML scene frame by frame}
+      - id: check-intermediates
+        when: "scene clips and plates are normalized"
+        do: "Run ffprobe -count_frames on each file in render/scenes."
+        check: "each clip shows 1920,1080,yuv420p,60/1 and the planned frame count"
+        needs: [render-scene]
+        optional: true
+        source: {file: references/ffmpeg-compositing.md, section: 3. Normalize every layer}
+  - id: assemble
+    type: ACT
+    goal: "Build render/master.mp4 from clips, overlays and the mix."
+    entry_conditions: ["clips, overlays and audio/mix.wav exist"]
+    exit_conditions: ["render/master.mp4 exists and the JSON report is read"]
+    steps:
+      - id: assemble-master
+        when: "the scene clips and overlays are ready"
+        do: "Run assemble_master.mjs --master timeline.json --out render/master.mp4; send a beat miss back to the timeline owner."
+        check: "the script exits 0 and prints frames equal to round(meta.duration_sec x meta.fps)"
+        needs: [render-scene, render-text-overlays]
+        source: {file: SKILL.md, section: Step 3 - assemble render/master.mp4}
+      - id: write-master-timeline
+        when: "the master is assembled and intro scenes exist"
+        do: "Write timeline-master.json with intro scenes first and film scenes after, in the same order as the encoded master."
+        check: "the scene order in timeline-master.json equals the scene order in the encoded master"
+        needs: [assemble-master]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/encoded-gates.md, section: Real master timeline}
+  - id: verify-master
+    type: VERIFY
+    goal: "Gate the encoded master and its derived files."
+    entry_conditions: ["render/master.mp4 exists"]
+    exit_conditions: ["codec, frame count, loudness and true peak pass on the encoded file"]
+    steps:
+      - id: probe-master
+        when: "the master is encoded"
+        do: "Run ffprobe on the master for codec, profile, level, pix_fmt, size, frame rates and audio specs."
+        check: "h264 High level 42, yuv420p, 1920x1080, 60/1, aac 48000 2 about 320000 bit/s"
+        needs: [assemble-master]
+        source: {file: references/ffmpeg-compositing.md, section: 7. Verify the master}
+      - id: gate-loudness
+        when: "the master is encoded"
+        do: "Run ffmpeg with ebur128=peak=true on render/master.mp4."
+        check: "integrated loudness is between -15 and -13 LUFS and true peak is -1.0 dBTP or lower"
+        needs: [assemble-master]
+        report_skip_reason: true
+        source: {file: references/encoded-gates.md, section: Loudness and true peak}
+      - id: gate-frame-counts
+        when: "derived MP4 files exist"
+        do: "Run ffprobe -count_frames on master.mp4 and on every derived MP4."
+        check: "each derived MP4 has the same frame count as master.mp4"
+        needs: [publish-pack]
+        report_skip_reason: true
+        source: {file: references/encoded-gates.md, section: Frame counts}
+  - id: publish
+    type: ACT
+    goal: "Write the aspect exports, text files, cover and previews."
+    entry_conditions: ["render/master.mp4 passes the master gates"]
+    exit_conditions: ["the publish pack files exist and warnings are read"]
+    steps:
+      - id: rerender-aspect-scenes
+        when: "an HTML scene needs a 9x16 or 1x1 layout, or the package report warns about letterbox"
+        do: "Render the scene with ?aspect=<aspect> and the target --width and --height into render/aspect/<scene-id>.<aspect>.mp4."
+        check: "the clip name is <scene-id>.<aspect>.mp4 and --scene-clips finds it"
+        needs: [probe-master]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Step 4 - publish pack}
+      - id: publish-pack
+        when: "the master passes the gates"
+        do: "Run render_frames.mjs --package timeline.json --master render/master.mp4 --out-dir render with --aspects as the plan asks."
+        check: "the report lists outputs and warnings, and every scene reframe is crop, fit or clip"
+        needs: [probe-master, gate-loudness]
+        source: {file: SKILL.md, section: Step 4 - publish pack}
+      - id: review-cover
+        when: "cover.jpg is written"
+        do: "Look at the cover frame and set --cover-sec when the headline is not fully on screen or a transition is in progress."
+        check: "cover.jpg shows the full headline and no transition"
+        needs: [publish-pack]
+        source: {file: references/ffmpeg-compositing.md, section: 10. Cover and previews}
+  - id: revision
+    type: RECOVER
+    goal: "Keep a fix round inside its fix list."
+    entry_conditions: ["a critic or self-note asks for a fix"]
+    exit_conditions: ["the scope check passes and self-notes are written"]
+    steps:
+      - id: sample-round
+        when: "a render round ends"
+        do: "Run render_frames.mjs --scenes timeline.json --sample --out-dir qa/scope/round-<n>."
+        check: "qa/scope/round-<n>/<scene-id>/ holds 5 frames per HTML scene and plate.sha256 per capture scene"
+        needs: [render-scene]
+        source: {file: SKILL.md, section: Step 5 - self-notes and revision scope}
+      - id: scope-check
+        when: "a fix round is rendered and before encoding"
+        do: "Run render_frames.mjs --scope-check timeline.json --before <previous round> --after <this round> --fix <ids>."
+        check: "the command exits 0 and changed is empty"
+        needs: [sample-round]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/blur-parallel-revision.md, section: Revision scope check}
+      - id: write-self-notes
+        when: "the master is watched and the hand-off to the critic is next"
+        do: "Write qa/self-notes.md with 3 or more timestamped notes and send all fixes 1 time."
+        check: "render_frames.mjs --self-notes qa/self-notes.md --timeline timeline.json exits 0"
+        needs: [publish-pack]
+        report_skip_reason: true
+        source: {file: references/blur-parallel-revision.md, section: Self-notes before the critic}
+  - id: finalize
+    type: FINALIZE
+    goal: "Hand the render folder to video-qa."
+    entry_conditions: ["the gates pass and the self-notes gate passes"]
+    exit_conditions: ["the hand-off names render/master.mp4 and the warnings"]
+    steps:
+      - id: run-self-test
+        when: "a script of this skill was changed"
+        do: "Run node --check and --self-test for render_frames.mjs and assemble_master.mjs."
+        check: "all 4 commands exit 0"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Self-test}
+      - id: hand-off-to-qa
+        when: "the self-notes gate passes"
+        do: "Hand render/master.mp4, the publish pack, raster-sizes.json and the warnings to video-qa."
+        check: "the hand-off message lists each file and each warning"
+        needs: [write-self-notes, gate-frame-counts]
+        report_skip_reason: true
+        source: {file: references/ffmpeg-compositing.md, section: 7. Verify the master}
+findings:
+  - code: conflict
+    severity: medium
+    detail: "references/ffmpeg-compositing.md section 6 says do not pad a short mix.wav in the compositor and send it back to video-audio. references/encoded-gates.md says pad the audio to the video length with apad,atrim. assemble_master.mjs pads (apad,atrim)."
+    target: references/ffmpeg-compositing.md
+  - code: conflict
+    severity: low
+    detail: "SKILL.md and compositing section 3 say pad plates with the DIRECTION.md background colour, not black. Section 8 aspect export graph pads with color=black."
+    target: references/ffmpeg-compositing.md
+  - code: missing_finalize
+    severity: low
+    detail: "SKILL.md Step 3 does not tell the worker to write timeline-master.json or to run the encoded-file gates. Only references/encoded-gates.md and the sentence 'Run them on the real encoded outputs' say so."
+    target: write-master-timeline
+  - code: untriggered_step
+    severity: low
+    detail: "The loudness and true-peak gate, the exact frame selection rule and the audio-length rule live only in references/encoded-gates.md. The description does not name them."
+    target: gate-loudness
+  - code: dead_skill_ref
+    severity: low
+    detail: "references/blur-parallel-revision.md names video-critic, video-editor and video-animator as owners. No bundled skill has these ids; they are roles."
+    target: references/blur-parallel-revision.md
+  - code: dead_command_ref
+    severity: low
+    detail: "SKILL.md and references/ffmpeg-compositing.md name 'the plan checker' and say to re-run it after a beat fix. No command or skill with that name is given."
+    target: assemble-master
+  - code: unannounced_branch
+    severity: low
+    detail: "The short and long format rules, the re-render at ?aspect= path and the revision scope check are deep branches that the description does not name."
+    target: rerender-aspect-scenes
+  - code: other
+    severity: low
+    detail: "SKILL.md says an intermediate crf of 12 is used for normalized clips but the step list gives no check that a second encode kept detail; the self-notes gate allows 1 round only and gives no step for a failed gate."
+    target: write-self-notes
