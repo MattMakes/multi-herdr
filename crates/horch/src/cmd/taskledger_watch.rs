@@ -276,6 +276,9 @@ fn inherit_harness(store: &Store, r: &orchestrator::Respawn) -> Result<usize> {
 fn act_on(ctx: &RuntimeContext, store: &mut Store, run: &Run, c: &watchdog::Checked) {
     let who = c.role.as_deref().unwrap_or(&c.worker_id);
     let on = c.task.as_deref().unwrap_or("its task");
+    if c.nudge {
+        taskledger_wake::nudge_idle(ctx, run, who);
+    }
     match c.verdict.as_str() {
         "dead" => reap_dead(ctx, store, run, c),
         "no_progress" if c.first_stall => taskledger_wake::wake(

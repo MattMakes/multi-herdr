@@ -333,7 +333,39 @@ fn lock_wait() -> Duration {
     LAND_LOCK_TIMEOUT
 }
 
+fn lock_notice_every() -> Duration {
+    #[cfg(test)]
+    if let Some(every) = tests::LOCK_NOTICE.with(std::cell::Cell::get) {
+        return every;
+    }
+    LOCK_NOTICE_EVERY
+}
+
 pub(crate) fn land_lock(cx: &Ctx<'_>) -> Result<crate::fsx::DirLockGuard> {
+    task_land_lock(cx, |_| Ok(()))
+}
+
+fn land_lock_noted(store: &Store, cx: &Ctx<'_>, log: &Path) -> Result<crate::fsx::DirLockGuard> {
+    let mut noted = false;
+    task_land_lock(cx, |line| {
+        append_line(log, line)?;
+        if !std::mem::replace(&mut noted, true) {
+            util::event(
+                store.conn(),
+                &about(cx),
+                Actor::Worker,
+                EventKind::Progress,
+                line,
+            )?;
+        }
+        Ok(())
+    })
+}
+
+fn task_land_lock(
+    cx: &Ctx<'_>,
+    tell: impl FnMut(&str) -> Result<()>,
+) -> Result<crate::fsx::DirLockGuard> {
     let holder = format!(
         "{} of {} (PID {})",
         cx.task.short(),
@@ -341,7 +373,7 @@ pub(crate) fn land_lock(cx: &Ctx<'_>) -> Result<crate::fsx::DirLockGuard> {
         std::process::id()
     );
     let stale = lock_stale_age(check_timeout(&cx.tools.evidence_root, &cx.task.task_id));
-    lock_of_repo(&cx.tools.evidence_root, &cx.root, &holder, stale)
+    lock_of_repo(&cx.tools.evidence_root, &cx.root, &holder, stale, tell)
 }
 
 pub(crate) fn repo_land_lock(
@@ -349,7 +381,13 @@ pub(crate) fn repo_land_lock(
     root: &Path,
     holder: &str,
 ) -> Result<crate::fsx::DirLockGuard> {
-    lock_of_repo(evidence_root, root, holder, lock_stale_age(CHECK_TIMEOUT))
+    lock_of_repo(
+        evidence_root,
+        root,
+        holder,
+        lock_stale_age(CHECK_TIMEOUT),
+        |_| Ok(()),
+    )
 }
 
 fn lock_of_repo(
@@ -357,17 +395,18 @@ fn lock_of_repo(
     root: &Path,
     holder: &str,
     stale: Duration,
+    mut tell: impl FnMut(&str) -> Result<()>,
 ) -> Result<crate::fsx::DirLockGuard> {
     take_lock(
         &evidence_root.join("locks"),
         &lock_name(LAND_LOCK, root),
         holder,
         stale,
-        LOCK_NOTICE_EVERY,
+        lock_notice_every(),
         lock_wait(),
         |held_by| {
             tell_wait(LAND_LOCK, held_by);
-            Ok(())
+            tell(&wait_line(LAND_LOCK, held_by))
         },
     )
 }
@@ -377,8 +416,34 @@ fn lock_name(kind: &str, root: &Path) -> String {
     format!("{kind}-{}", &key[..16])
 }
 
+fn wait_line(kind: &str, held_by: &str) -> String {
+    format!("waiting for the {kind} lock; {held_by} holds it")
+}
+
 fn tell_wait(kind: &str, held_by: &str) {
-    eprintln!("horch ledger: waiting for the {kind} lock; {held_by} holds it");
+    eprintln!("horch ledger: {}", wait_line(kind, held_by));
+}
+
+fn append_line(log: &Path, line: &str) -> Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log)?;
+    writeln!(file, "{line}")?;
+    Ok(())
+}
+
+fn write_note_keeping_waits(log: &Path, note: &str) -> Result<()> {
+    let prefix = format!("waiting for the {LAND_LOCK} lock; ");
+    let waits: String = std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| l.starts_with(&prefix))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    std::fs::write(log, format!("{waits}{note}\n"))?;
+    Ok(())
 }
 
 fn take_lock(
@@ -441,7 +506,7 @@ pub fn land(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
         return land_shared(cx, &run_branch, &log);
     };
     if is_landed(&wt) && !reopen_if_new_commits(store, &cx.tools.git, &cx.root, &wt, &run_branch)? {
-        return land_again(cx, &wt, &run_branch, &log);
+        return land_again(store, cx, &wt, &run_branch, &log);
     }
     let dir = PathBuf::from(&wt.path);
     if let Some(socket) = &cx.tools.broker {
@@ -512,7 +577,8 @@ fn land_stages(
     set_worktree(store.conn(), &wt.worktree_id, WorktreeStatus::Landing, None)?;
     land_started(store, cx, wt, run_branch)?;
     let tip = cx.tools.git.rev(dir, "HEAD")?;
-    let landed = rebase_and_check(cx, dir, run_branch, log).and_then(|(lock, new)| {
+    std::fs::write(log, "").map_err(anyhow::Error::from)?;
+    let landed = rebase_and_check(store, cx, dir, run_branch, log).and_then(|(lock, new)| {
         still_mine(store, cx)?;
         fast_forward(cx, run_branch, &new)?;
         Ok((lock, new))
@@ -684,6 +750,7 @@ fn still_mine(store: &Store, cx: &Ctx<'_>) -> Result<(), Stop> {
 }
 
 fn rebase_and_check(
+    store: &Store,
     cx: &Ctx<'_>,
     dir: &Path,
     run_branch: &str,
@@ -697,7 +764,7 @@ fn rebase_and_check(
         let (target_before, new) = rebased_and_checked(cx, dir, run_branch, log)?;
         let lock = match held.take() {
             Some(lock) => lock,
-            None => land_lock(cx).map_err(lock_wait_stop)?,
+            None => land_lock_noted(store, cx, log).map_err(lock_wait_stop)?,
         };
         if cx.tools.git.rev(&cx.root, run_branch)? == target_before {
             return Ok((lock, new));
@@ -1133,7 +1200,8 @@ fn finish_landed(
         EventKind::Landed,
         &note,
     )?;
-    landed_outcome(new, log, &note)
+    write_note_keeping_waits(&log, &note)?;
+    Ok(Outcome::pass(new, Some(log), &note))
 }
 
 fn landed_outcome(new: &str, log: PathBuf, note: &str) -> Result<Outcome> {
@@ -1194,7 +1262,13 @@ fn remote_has(git: &Git, root: &Path, remote: &str, run_branch: &str, commit: &s
     git.rev(root, &remote_ref).is_ok() && git.is_ancestor(root, commit, &remote_ref)
 }
 
-fn land_again(cx: &Ctx<'_>, wt: &WorktreeRow, run_branch: &str, log: &Path) -> Result<Outcome> {
+fn land_again(
+    store: &Store,
+    cx: &Ctx<'_>,
+    wt: &WorktreeRow,
+    run_branch: &str,
+    log: &Path,
+) -> Result<Outcome> {
     let git = &cx.tools.git;
     let landed = wt.landed_commit.clone().unwrap_or_default();
     let Some(remote) = cx.run.remote.as_deref() else {
@@ -1209,7 +1283,8 @@ fn land_again(cx: &Ctx<'_>, wt: &WorktreeRow, run_branch: &str, log: &Path) -> R
     if remote_has(git, &cx.root, remote, run_branch, &landed) {
         return Ok(Outcome::pass(&landed, None, "already landed"));
     }
-    let _lock = land_lock(cx)?;
+    std::fs::write(log, "")?;
+    let _lock = land_lock_noted(store, cx, log)?;
     let push = git.push_branch(&cx.root, remote, run_branch)?;
     if !push.ok {
         return Ok(Outcome::fail(
@@ -1221,11 +1296,17 @@ fn land_again(cx: &Ctx<'_>, wt: &WorktreeRow, run_branch: &str, log: &Path) -> R
             ),
         ));
     }
-    pushed_again(run_branch, remote, &landed, log)
+    let note = pushed_note(run_branch, remote, &landed);
+    write_note_keeping_waits(log, &note)?;
+    Ok(Outcome::pass(&landed, Some(log.to_path_buf()), &note))
+}
+
+fn pushed_note(run_branch: &str, remote: &str, landed: &str) -> String {
+    format!("{run_branch} pushed to {remote}; it holds {landed}")
 }
 
 fn pushed_again(run_branch: &str, remote: &str, landed: &str, log: &Path) -> Result<Outcome> {
-    let note = format!("{run_branch} pushed to {remote}; it holds {landed}");
+    let note = pushed_note(run_branch, remote, landed);
     std::fs::write(log, format!("{note}\n"))?;
     Ok(Outcome::pass(landed, Some(log.to_path_buf()), &note))
 }
@@ -1539,6 +1620,8 @@ mod tests {
 
     thread_local! {
         pub(super) static LOCK_WAIT: std::cell::Cell<Option<Duration>> =
+            const { std::cell::Cell::new(None) };
+        pub(super) static LOCK_NOTICE: std::cell::Cell<Option<Duration>> =
             const { std::cell::Cell::new(None) };
     }
 
@@ -1986,6 +2069,75 @@ mod tests {
         let r = w.finish();
         assert!(r.complete, "{r:?}");
         assert_eq!(w.row().status, "landed");
+    }
+
+    const WAITED: &str = "waiting for the land lock; T-9 of other (PID 1) holds it";
+
+    fn land_log(w: &World) -> PathBuf {
+        w.tools
+            .evidence_root
+            .join(w.task_id())
+            .join(&w.worker)
+            .join("1-land.log")
+    }
+
+    fn waits_in(text: &str) -> usize {
+        text.lines().filter(|l| *l == WAITED).count()
+    }
+
+    fn release_after_waits(
+        held: crate::fsx::DirLockGuard,
+        log: PathBuf,
+        waits: usize,
+    ) -> std::thread::JoinHandle<()> {
+        std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            while waits_in(&std::fs::read_to_string(&log).unwrap_or_default()) < waits
+                && std::time::Instant::now() < deadline
+            {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            drop(held);
+        })
+    }
+
+    fn land_after_a_held_lock(w: &mut World) -> FinishReport {
+        let held = repo_land_lock(&w.tools.evidence_root, &w.root, "T-9 of other (PID 1)").unwrap();
+        let release = release_after_waits(held, land_log(w), 2);
+        LOCK_WAIT.with(|c| c.set(Some(Duration::from_secs(30))));
+        LOCK_NOTICE.with(|c| c.set(Some(Duration::from_millis(20))));
+        let r = w.finish();
+        LOCK_WAIT.with(|c| c.set(None));
+        LOCK_NOTICE.with(|c| c.set(None));
+        release.join().unwrap();
+        r
+    }
+
+    #[test]
+    fn lw_01_each_wait_for_the_land_lock_adds_a_line_to_the_land_log() {
+        let mut w = World::new("true");
+        let r = land_after_a_held_lock(&mut w);
+        assert!(r.complete, "{r:?}");
+        let log = std::fs::read_to_string(land_log(&w)).unwrap();
+        assert!(waits_in(&log) >= 2, "{log}");
+        let (_, note) = land_note(&r);
+        assert!(log.ends_with(&format!("{note}\n")), "{log}");
+    }
+
+    #[test]
+    fn lw_02_the_first_wait_for_the_land_lock_records_1_progress_note() {
+        let mut w = World::new("true");
+        let r = land_after_a_held_lock(&mut w);
+        assert!(r.complete, "{r:?}");
+        let events =
+            crate::taskledger::status::events(w.store.conn(), "task_id", &w.task_id()).unwrap();
+        let notes: Vec<_> = events
+            .iter()
+            .filter(|e| e.kind == "progress" && e.text == WAITED)
+            .collect();
+        assert_eq!(notes.len(), 1, "{events:?}");
+        let log = std::fs::read_to_string(land_log(&w)).unwrap();
+        assert!(waits_in(&log) >= 2, "later notices add no note: {log}");
     }
 
     #[test]

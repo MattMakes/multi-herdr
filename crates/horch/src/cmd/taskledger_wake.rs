@@ -251,6 +251,15 @@ pub fn reviews_in(ctx: &RuntimeContext, store: &Store, run: &Run, parent: &str, 
     }
 }
 
+pub fn nudge_idle(ctx: &RuntimeContext, run: &Run, role: &str) {
+    let fleet = run.workspace_id.as_deref().map(WorkspaceId::new);
+    let fleet = fleet.and_then(Result::ok).or(ctx.herdr.workspace.clone());
+    let text = horch_core::taskledger::idle_nudge::IDLE_NUDGE_TEXT;
+    if let Err(e) = tell_author(&ctx.in_workspace(fleet), role, text) {
+        eprintln!("horch ledger watch: the idle nudge to {role} is not delivered yet: {e:#}");
+    }
+}
+
 fn tell_author(ctx: &RuntimeContext, role: &str, line: &str) -> anyhow::Result<()> {
     match super::messaging::tell_as(ctx, Some("horch".into()), role, line)? {
         ReportStatus::Delivered => Ok(()),
