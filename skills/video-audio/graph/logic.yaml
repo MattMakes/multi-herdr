@@ -1,0 +1,334 @@
+schema_version: 1
+skill: video-audio
+source_digest: "sha256:a03d39d9ba61a6eae63352070c67c873b0701663c788bb11c0b82d25755553cd"
+kind: workflow
+intent: >-
+  Phase 3 of the video pipeline. Turn timeline.json, DIRECTION.md and the
+  captures into a gated -14 LUFS / -2 dBTP stereo master audio/mix.wav:
+  local TTS voice-over per scene, timings reconciled to the spoken length, a
+  beat grid, a sync sheet of word times, procedural ffmpeg SFX placed by
+  measured sync point, music ducked under the voice, and the check_audio.py
+  gate. Deep branches the description omits: a long film (meta.format long)
+  with chapters and no voice-over by default, a continuous music bed laid
+  after picture lock with an edit plan and check_music.py, a series song grid
+  measured once per song, measured word times from whisper.cpp or WhisperX,
+  and a librosa beat grid.
+triggers:
+  - phrase: "video project needs its sound"
+    when: "a video project has timeline.json and needs voice-over, SFX, music and a final mix"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "voice-over from local TTS"
+    when: "scenes have narration and need piper, kokoro or macOS say audio"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "master to -14 LUFS and -2 dBTP"
+    when: "the film audio must pass the loudness and true-peak gate"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "long film with chapters and no voice-over"
+    when: "meta.format in timeline.json is long"
+    depth: 1
+    source: {file: references/long-form.md}
+  - phrase: "scene too short for its voice-over"
+    when: "a voice file is longer than the planned scene duration"
+    depth: 1
+    source: {file: SKILL.md, section: 2. Timing reconciliation}
+  - phrase: "word times for highlights, visemes or captions"
+    when: "video-motion, video-character or the critic needs audio/sync-sheet.json"
+    depth: 1
+    source: {file: SKILL.md, section: 3b. Sync sheet}
+  - phrase: "SFX lands early or late on the cut"
+    when: "a riser or impact must hit the drop and the gate reports sfx.sync"
+    depth: 1
+    source: {file: references/sync-and-placement.md, section: 2. Effects placed by measured sync point}
+  - phrase: "effect is masked by the music bed"
+    when: "the gate reports sfx.margin below 3 dB"
+    depth: 1
+    source: {file: references/sync-and-placement.md, section: 3. Effect over the bed}
+  - phrase: "music laid last after picture lock"
+    when: "the final continuous music bed is built from source songs after the cut is final"
+    depth: 1
+    source: {file: references/music-laid-last.md, section: Edit plan}
+  - phrase: "measure the beat grid of a song for a series"
+    when: "a series needs 1 measured grid per song at music/grids/<song id>.json"
+    depth: 2
+    source: {file: references/sync-and-placement.md, section: Series song grids and final-bed cut checks}
+  - phrase: "every cut within 20 ms of a final-bed beat"
+    when: "the final bed was warped, trimmed or looped and the cuts need a drift check"
+    depth: 2
+    source: {file: references/sync-and-placement.md, section: Series song grids and final-bed cut checks}
+  - phrase: "librosa beat grid or WhisperX word times"
+    when: "the host already has librosa or WhisperX and the built-in estimate is too coarse"
+    depth: 2
+    source: {file: references/measured-tools.md}
+  - phrase: "hero loudest, breakdown dip and drop on the hero"
+    when: "meta.bpm is set and the gate reports mix.hero_loudest, mix.payoff_breakdown or music.drop"
+    depth: 2
+    source: {file: references/sync-and-placement.md, section: "4. The arc: hero, breakdown, drop"}
+  - phrase: "loudnorm single pass misses the target"
+    when: "the master lands outside -15 to -13 LUFS or above -2 dBTP"
+    depth: 2
+    source: {file: references/lavfi-sfx-recipes.md, section: 6. Two-pass loudness master}
+skill_links:
+  - type: depends_on
+    target: video-storyboard
+    reason: "its scripts/check_timeline.py plan checker must pass on the reconciled timeline.json before the beat grid."
+  - type: depends_on
+    target: video-direction
+    reason: "DIRECTION.md supplies the voice, the bpm and the director who receives the reconcile and beat-snap reports."
+  - type: composes_with
+    target: video-motion
+    reason: "video-motion locks word highlights to audio/sync-sheet.json."
+  - type: composes_with
+    target: video-character
+    reason: "video-character builds visemes from audio/sync-sheet.json."
+  - type: composes_with
+    target: video-render
+    reason: "video-render checks the encoded MP4 true peak at -1.0 dBTP or lower from audio/mix.wav."
+  - type: composes_with
+    target: video-qa
+    reason: "the critic reads the sync sheet for the sync axis."
+  - type: composes_with
+    target: sound-sourcing
+    when: ["the soundtrack must use real recordings instead of procedural SFX"]
+    reason: "sound-sourcing sources licensed music and recorded effects that this skill mixes and gates."
+  - type: similar_to
+    target: audio-review
+    reason: "both judge film audio; audio-review is a blind review by ear and this skill is the build and gate."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Read the film format and find the engines and inputs."
+    entry_conditions: ["timeline.json, DIRECTION.md and captures/<scene-id>.json exist"]
+    exit_conditions: ["meta.format is known and the branch (short or long) is chosen"]
+    steps:
+      - id: read-format
+        when: "the audio work starts"
+        do: "Read meta.format in timeline.json; for long, read references/long-form.md first."
+        check: "the notes name short or long, and long names meta.chapters"
+        source: {file: SKILL.md, section: Steps}
+  - id: voice
+    type: ACT
+    goal: "Make 1 trimmed 48 kHz mono voice file for each narrated scene."
+    entry_conditions: ["a scene has non-empty narration"]
+    exit_conditions: ["audio/vo-<scene-id>.wav exists for each narrated scene"]
+    steps:
+      - id: render-voice
+        when: "a scene has non-empty narration"
+        do: "Use the first engine installed (piper, kokoro, macOS say) with 1 voice from DIRECTION.md at 130-160 WPM; convert to 48 kHz mono PCM."
+        check: "each audio/vo-<scene-id>.wav is 48000 Hz, 1 channel"
+        needs: [read-format]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 1. Voice-over}
+      - id: trim-voice
+        when: "a voice file has engine silence at its start or end"
+        do: "Trim silence with silenceremove and keep 50 ms; fix a mispronunciation by respelling the TTS text, not the caption."
+        check: "each file starts and ends within about 50 ms of speech"
+        needs: [render-voice]
+        optional: true
+        source: {file: SKILL.md, section: 1. Voice-over}
+  - id: timing
+    type: ACT
+    goal: "Make scene lengths follow the spoken length."
+    entry_conditions: ["voice files exist"]
+    exit_conditions: ["timeline.json is reconciled and the plan checker passes"]
+    steps:
+      - id: reconcile-timing
+        when: "voice files exist"
+        do: "Run scripts/reconcile_timing.py timeline.json --audio-dir audio so duration_sec = max(planned, vo_duration_sec + 0.25), snapped to the next beat when meta.bpm is set."
+        check: "the script prints each changed scene and exits 0"
+        needs: [render-voice]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 2. Timing reconciliation}
+      - id: run-plan-checker
+        when: "timeline.json is reconciled, or a long film has no narration"
+        do: "Run the video-storyboard scripts/check_timeline.py with --out qa/plan-check.json."
+        check: "qa/plan-check.json passes"
+        needs: [read-format]
+        source: {file: SKILL.md, section: 2. Timing reconciliation}
+      - id: shorten-narration
+        when: "a scene now breaks the scene length limit"
+        do: "Shorten the narration text and go back to render-voice; do not speed up the voice; tell the director each changed scene with its old and new duration_sec."
+        check: "the plan checker passes and the director has 1 line per changed scene"
+        needs: [run-plan-checker]
+        optional: true
+        source: {file: SKILL.md, section: 2. Timing reconciliation}
+  - id: grid
+    type: ACT
+    goal: "Write the beat grid and the sync sheet."
+    entry_conditions: ["the plan checker passes"]
+    exit_conditions: ["audio/beats.json and audio/sync-sheet.json exist"]
+    steps:
+      - id: write-beat-grid
+        when: "the plan checker passes"
+        do: "Write audio/beats.json from the pulse formula k * 60 / bpm, or measure audio/music.wav with the onset and autocorrelation snippet; snap cuts and hero reveals to a beat within 40 ms and tell the director which cuts moved."
+        check: "bpm is above 0 and both lists are strictly increasing inside [0, meta.duration_sec]"
+        needs: [run-plan-checker]
+        source: {file: SKILL.md, section: 3. Beat grid}
+      - id: measure-tools-grid
+        when: "the host has librosa and the built-in onset reads the tempo wrongly (swing, tempo change, sparse intro)"
+        do: "Use the librosa snippet in references/measured-tools.md, compare bpm with the track tempo for a half or double error, and say in DONE: that the optional tool was used."
+        check: "the gaps between beats are even to within 10 percent except at tempo changes"
+        needs: [write-beat-grid]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/measured-tools.md, section: "Beat grid from a music bed, with librosa"}
+      - id: write-sync-sheet
+        when: "the voice files, scene start_sec and beats are final"
+        do: "Run scripts/sync_sheet.py --timeline timeline.json --audio-dir audio --beats audio/beats.json --out audio/sync-sheet.json; add --whisper-model or --words-dir only when the model or words files are already on disk."
+        check: "audio/sync-sheet.json exists with timing set to estimated or measured"
+        needs: [write-beat-grid]
+        source: {file: SKILL.md, section: 3b. Sync sheet}
+  - id: sfx
+    type: ACT
+    goal: "Render the effects and place each by its measured sync point."
+    entry_conditions: ["the beat grid exists"]
+    exit_conditions: ["audio/sfx-cues.json and audio/sfx-bus.wav exist"]
+    steps:
+      - id: render-sfx
+        when: "the cue sources name clicks, keys, transitions, callouts or a hero drop"
+        do: "Render procedural lavfi recipes into audio/sfx/, or use CC0 samples already in the project and record their origin in audio/sfx/SOURCES.txt; vary repeated sounds."
+        check: "every effect kind used by a cue has a file in audio/sfx/"
+        needs: [write-beat-grid]
+        source: {file: references/lavfi-sfx-recipes.md, section: 2. Recipes}
+      - id: measure-and-place-sfx
+        when: "the effects are rendered"
+        do: "Run check_audio.py --measure-sfx audio/sfx, write audio/sfx-cues.json with sync and start_sec = time_sec minus the sync point, then build audio/sfx-bus.wav with 1 adelay per cue and amix normalize=0."
+        check: "each cue start_sec plus its sync point is within 40 ms of time_sec"
+        needs: [render-sfx, write-sync-sheet]
+        source: {file: SKILL.md, section: 4. SFX}
+  - id: music-bed
+    type: ACT
+    goal: "Build the final continuous music bed after picture lock."
+    entry_conditions: ["picture is locked and a music source exists"]
+    exit_conditions: ["audio/music-edit.md and the final bed exist and check_music.py passes"]
+    steps:
+      - id: write-edit-plan
+        when: "the final continuous music bed is built after picture lock"
+        do: "Write audio/music-edit.md with 1 row per edit, edit on 4-bar or 8-bar downbeats with a 20-60 ms equal-power crossfade, and build the whole bed from 1 script that resolves the checkers with horch skills path."
+        check: "the table holds source, section, source in and out, film in and out, edit type and crossfade ms for each edit"
+        needs: [write-beat-grid]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/music-laid-last.md, section: Edit plan}
+      - id: write-series-grid
+        when: "a series reuses a song and has no grid for it yet"
+        do: "Run scripts/check_music.py path/to/song.wav --write-grid <series root>/music/grids/<song id>.json; never copy a tempo or bar length by hand."
+        check: "the grid file holds song, source_sha256, tempo_bpm, bar_sec, downbeats_sec and measured_by"
+        optional: true
+        source: {file: references/sync-and-placement.md, section: Series song grids and final-bed cut checks}
+      - id: check-music-bed
+        when: "the final bed and the edit plan exist"
+        do: "Run scripts/check_music.py audio/bed.wav audio/beats.json; reject a 50 ms drop above 12 dB, digital silence, a beat-phase error above 15 ms and a clashing key join; the operator listens to each 6 s excerpt."
+        check: "check_music.py exits 0 and audio/music-continuity.json passes"
+        needs: [write-edit-plan]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/music-laid-last.md, section: Join checks}
+  - id: master
+    type: ACT
+    goal: "Duck the music, mix the buses and master to the loudness target."
+    entry_conditions: ["voice bus, SFX bus and music bed or pulse exist"]
+    exit_conditions: ["audio/mix.wav is 48 kHz stereo 24-bit and as long as meta.duration_sec"]
+    steps:
+      - id: build-vo-bus
+        when: "narrated scenes exist"
+        do: "Place each voice file at scene.start_sec + narration.lead_in_sec (default 0.15 s) in audio/vo-bus.wav."
+        check: "audio/vo-bus.wav exists and is as long as the film"
+        needs: [render-voice, reconcile-timing]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: 5. Ducking and master}
+      - id: duck-and-premix
+        when: "the buses exist"
+        do: "Duck the music 8-12 dB with sidechaincompress, write the ducked bed alone to audio/bed.wav, and mix voice, bed and SFX with amix normalize=0 into audio/premix.wav; for long with no voice, keep the music under the product audio."
+        check: "a momentary-loudness measure of the ducked bed under narration shows an 8-12 dB drop"
+        needs: [measure-and-place-sfx]
+        source: {file: SKILL.md, section: 5. Ducking and master}
+      - id: master-two-pass
+        when: "audio/premix.wav exists"
+        do: "Run loudnorm I=-14 TP=-2.0 LRA=7 twice, measure then apply with linear=true, write 48 kHz stereo pcm_s24le audio/mix.wav, then pad or trim to meta.duration_sec."
+        check: "mix.wav is within 0.05 s of meta.duration_sec and the second pass is not dynamic"
+        needs: [duck-and-premix]
+        source: {file: SKILL.md, section: 5. Ducking and master}
+  - id: gate
+    type: VERIFY
+    goal: "Prove the master with the audio gate."
+    entry_conditions: ["audio/mix.wav exists"]
+    exit_conditions: ["qa/audio-check.json has passed true"]
+    steps:
+      - id: run-audio-gate
+        when: "audio/mix.wav exists"
+        do: "Run scripts/check_audio.py audio/mix.wav with --timeline, --beats, --sync-sheet, --sfx-cues, --sfx-bus and --bed, plus --music when a music bed was supplied, and --out qa/audio-check.json."
+        check: "the script exits 0 and qa/audio-check.json has passed true"
+        needs: [master-two-pass, write-sync-sheet]
+        source: {file: SKILL.md, section: 6. Gate}
+      - id: check-final-bed-beats
+        when: "the final bed was warped, trimmed or looped"
+        do: "Run check_audio.py audio/mix.wav --timeline timeline-master.json --bed-beats audio/bed.wav and compare every cut with its nearest final-bed beat."
+        check: "every cut is within 20 ms of a measured final-bed beat"
+        needs: [run-audio-gate]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/sync-and-placement.md, section: Series song grids and final-bed cut checks}
+  - id: fix-gate
+    type: RECOVER
+    goal: "Repair the failing rule and run the gate again."
+    entry_conditions: ["the gate exits 1 and errors[] names a rule"]
+    exit_conditions: ["the gate exits 0"]
+    steps:
+      - id: fix-failing-rule
+        when: "the gate exits 1"
+        do: "Apply the usual fix for the named rule from the gate table, rebuild the affected file and run the gate again; exit 2 means an input or a tool is missing."
+        check: "the next gate run exits 0"
+        needs: [run-audio-gate]
+        optional: true
+        source: {file: SKILL.md, section: 6. Gate}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the numbers."
+    entry_conditions: ["the gate passed"]
+    exit_conditions: ["the DONE line holds LUFS, true peak, duration, engine, voice, sync timing and changed scenes"]
+    steps:
+      - id: report-done
+        when: "the gate passed"
+        do: "Confirm audio/sync-sheet.json exists, the gate ran with --sync-sheet and qa/plan-check.json passes, then write a DONE: line with the LUFS, true peak, final duration, TTS engine and voice, sync sheet timing and each changed scene."
+        check: "the DONE: line holds all 6 items"
+        needs: [run-audio-gate, run-plan-checker]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Done means}
+findings:
+  - code: unannounced_branch
+    severity: medium
+    detail: "The description does not name the long-film branch (meta.format long, chapters, no voice-over by default) that references/long-form.md defines."
+    target: read-format
+  - code: unannounced_branch
+    severity: medium
+    detail: "The description does not name the music-laid-last branch (audio/music-edit.md, check_music.py, series song grids) that SKILL.md only mentions in 1 sentence after the step list."
+    target: write-edit-plan
+  - code: untriggered_step
+    severity: medium
+    detail: "check_music.py and the music edit plan are not numbered steps in SKILL.md, so the Steps list and the Done means list never require them."
+    target: check-music-bed
+  - code: unannounced_branch
+    severity: low
+    detail: "references/measured-tools.md (librosa beats, WhisperX words) is reached only from a line in step 3b and is not in the description."
+    target: measure-tools-grid
+  - code: other
+    severity: low
+    detail: "scripts/beat_grid.py is imported by check_audio.py and check_music.py but no SKILL.md or reference line names it."
+  - code: other
+    severity: low
+    detail: "The ducking command in lavfi-sfx-recipes.md section 5 writes only audio/premix.wav, while SKILL.md step 5 also requires audio/bed.wav; the bedout split is only in sync-and-placement.md section 3."
+    target: duck-and-premix
+  - code: other
+    severity: low
+    detail: "The cue record in lavfi-sfx-recipes.md section 3 lists 4 fields, while SKILL.md step 4 requires sync and start_sec as well."
+    target: measure-and-place-sfx
+  - code: missing_verify
+    severity: low
+    detail: "The voice step has no scripted check for the 48 kHz mono format or the 50 ms trim; only the later gate covers the mix."
+    target: trim-voice
