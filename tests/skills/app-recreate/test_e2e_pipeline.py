@@ -192,7 +192,7 @@ class PipelineCase(RecreateTestCase):
         write_files(self.k / "out", SCAFFOLD)
 
     def bind_record(self, cap: str, status: str, paths: list[str], task_id: str | None = None) -> Path:
-        rows = [file_row(self.k, p) for p in paths]
+        rows = [file_row(self.k, p) for p in sorted(paths)]
         return self.bind(self.c / "units" / self.unit(cap) / "verify.json",
                          verify_record(task_id or self.c.name, self.unit(cap), status, rows))
 
@@ -202,7 +202,7 @@ class PipelineCase(RecreateTestCase):
         return files + [f"out/{rel}" for rel in SCAFFOLD]
 
     def bind_scaffold(self, *extra: str) -> None:
-        rows = [file_row(self.k, f"out/{rel}") for rel in (*SCAFFOLD, *extra)]
+        rows = [file_row(self.k, f"out/{rel}") for rel in sorted((*SCAFFOLD, *extra))]
         self.bind(self.c / "units" / SCAFFOLD_UNIT / "verify.json",
                   verify_record(self.c.name, SCAFFOLD_UNIT, "passed", rows))
 

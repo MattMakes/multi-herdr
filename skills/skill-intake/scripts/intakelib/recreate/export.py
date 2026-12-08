@@ -120,6 +120,7 @@ class Export:
     deps: dict[str, list[str]] = field(default_factory=dict)
     outside: set[str] = field(default_factory=set)
     caps: list[str] = field(default_factory=list)
+    specs: dict[str, dict] = field(default_factory=dict)
 
 
 @dataclass
@@ -556,7 +557,7 @@ def _unit_files(e: Export, unit: str) -> list[str]:
 def _capability(e: Export, unit: dict, known: set[str]) -> dict:
     uid = unit["unit_id"]
     return {
-        "capability_id": uid, "clean_id": uid, **_from_spec(_spec(e.t, unit)),
+        "capability_id": uid, "clean_id": uid, **_from_spec(e.specs[uid]),
         "depends_on": sorted(set(e.deps.get(uid, [])) & known),
         "evidence_files": _unit_files(e, unit["unit_id"]), "wave": unit["wave"], "decision": "build",
     }
@@ -888,11 +889,14 @@ def _generated_in(root: int, dest: Path, files: dict, name: str) -> bytes | None
     return _read_in(root, dest, name) if name in files else None
 
 
+def _prior_meta(t: task.Task, root: int, dest: Path, files: dict) -> tuple[list[dict], list[dict]]:
+    caps = _prior_caps(t, _generated_in(root, dest, files, CAPABILITIES), files, f"{dest / CAPABILITIES}")
+    return caps, _prior_assets(t, _generated_in(root, dest, files, ASSETS_NEEDED), f"{dest / ASSETS_NEEDED}")
+
+
 def _prior_of(t: task.Task, root: int, dest: Path, data: bytes) -> Prior:
     files = _record_files(data, f"{dest / RECORD}")
-    caps = _prior_caps(t, _generated_in(root, dest, files, CAPABILITIES), files, f"{dest / CAPABILITIES}")
-    assets = _prior_assets(t, _generated_in(root, dest, files, ASSETS_NEEDED), f"{dest / ASSETS_NEEDED}")
-    return Prior(files, caps, assets, _sha(data))
+    return Prior(files, *_prior_meta(t, root, dest, files), _sha(data))
 
 
 def read_prior(t: task.Task, root: int, dest: Path) -> Prior:
@@ -1483,6 +1487,7 @@ def _held_destination(dest: Path):
 def _start(t: task.Task, dest: Path, pairs: list[tuple[dict, dict]]) -> Export:
     e = Export(t, dest, [unit for unit, _ in pairs], _contract(t))
     collect(e, [record for _, record in pairs])
+    e.specs = {u["unit_id"]: _spec(t, u) for u in e.units}
     return e
 
 

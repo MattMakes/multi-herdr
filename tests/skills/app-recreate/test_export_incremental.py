@@ -145,14 +145,14 @@ class IncrementalCase(RecreateTestCase):
         scaffold = SCAFFOLD if scaffold is None else scaffold
         write_files(k / "out", scaffold)
         bind(c, c / "units" / SCAFFOLD_UNIT / "verify.json",
-             verify_record(c.name, SCAFFOLD_UNIT, "passed", [file_row(k, f"out/{rel}") for rel in scaffold]))
+             verify_record(c.name, SCAFFOLD_UNIT, "passed", [file_row(k, f"out/{rel}") for rel in sorted(scaffold)]))
         for cap in caps:
             unit = self.unit(cap)
             write_files(k / "units" / unit / "out", files[cap])
             for rel, mode in (modes or {}).get(cap, {}).items():
                 (k / "units" / unit / "out" / rel).chmod(mode)
             paths = [f"units/{unit}/out/{rel}" for rel in files[cap]] + [f"out/{rel}" for rel in scaffold]
-            rows = [file_row(k, p) for p in paths]
+            rows = [file_row(k, p) for p in sorted(paths)]
             bind(c, c / "units" / unit / "verify.json",
                  verify_record(c.name, unit, (status or {}).get(cap, "passed"), rows))
         return c
