@@ -7,10 +7,10 @@ import os
 import tracemalloc
 import zlib
 from pathlib import Path
-from unittest import mock
+from unittest.mock import patch
 
 from base import RecreateTestCase, write_files
-from intakelib.recreate import sourcemap, state, web_observe
+from intakelib.recreate import cdp, sourcemap, state, web_observe
 from test_cdp_client import ALLOWED, MockCdp
 
 EMOJI = "\U0001F600"
@@ -74,6 +74,8 @@ class WebMock:
         self.texts = {"#greeting": "Hello", "#name": ""}
         self.storage_items = {"theme": "dark"}
         self.inputs: list[tuple] = []
+        self.extra: list[tuple[str, dict]] = []
+        self.body_errors: set[str] = set()
         self.bodies = {"R1": HOME_HTML, "R3": VENDOR_JS + "//# sourceMappingURL=app.js.map\n", "R4": APP_MAP}
         self.script = VENDOR_JS + "//# sourceMappingURL=app.js.map\n"
 
@@ -104,6 +106,16 @@ class WebMock:
         if msg["method"] == "Network.getResponseBody":
             return {"body": self.bodies.get(params.get("requestId"), ""), "base64Encoded": False}
         return replies.get(msg["method"])
+
+    def on_Network_getResponseBody(self, peer, msg: dict) -> None:
+        rid = msg["params"]["requestId"]
+        if rid in self.body_errors:
+            peer.text({"id": msg["id"], "error": {"code": -32000, "message": "No resource with given identifier"}})
+        else:
+            peer.reply(msg, self.target(msg))
+
+    def body_requests(self) -> list[str]:
+        return [c["params"]["requestId"] for c in self.commands("Network.getResponseBody")]
 
     def on_Runtime_evaluate(self, peer, msg: dict) -> None:
         peer.reply(msg, {"result": {"type": "object", "value": self.evaluate(msg["params"]["expression"])}})
@@ -171,13 +183,13 @@ class WebMock:
                                        "sourceMapURL": "app.js.map"}),
             ("Debugger.scriptParsed", {"scriptId": "J2", "url": "http://evil.test/x.js"}),
             ("Debugger.scriptParsed", {"scriptId": "J3", "url": ""}),
-        ]
+        ] + self.extra
 
 
 class WebCase(RecreateTestCase):
     def setUp(self) -> None:
         super().setUp()
-        t = state.create(self.state / "app-recreate")
+        self.t = t = state.create(self.state / "app-recreate")
         self.c, self.d, self.k = t.c, t.d, t.k
         self.chrome_marker = self.tmp / "chrome-ran"
         fake = self.tmp / "fake-chrome"
@@ -364,7 +376,7 @@ class BundleImportTest(WebCase):
         self.assert_scripts_stay_in_c(capture, r.stdout, r.stderr)
 
     def out(self) -> web_observe.Output:
-        return web_observe.Output(self.c, "task-1", [])
+        return web_observe.Output(self.t, [])
 
     def test_unreferenced_maps_are_not_read(self):
         files = {f"maps/m{i}.map": " " * (1 << 20) for i in range(20)}
@@ -383,7 +395,7 @@ class BundleImportTest(WebCase):
             "a.js": "var a;\n//# sourceMappingURL=a.js.map\n", "a.js.map": APP_MAP,
             "b.js": "var b;\n//# sourceMappingURL=b.js.map\n", "b.js.map": APP_MAP,
         })
-        with mock.patch.object(web_observe, "MAP_BUDGET", len(APP_MAP) + 1):
+        with patch.object(web_observe, "MAP_BUDGET", len(APP_MAP) + 1):
             capture = web_observe.import_bundle(self.out(), str(root))
         states = {s["url"]: s["source_map"]["status"] for s in capture["scripts"]}
         self.assertEqual(states, {"a.js": "decoded", "b.js": "unavailable"})
@@ -392,7 +404,7 @@ class BundleImportTest(WebCase):
 
     def test_the_file_walk_stops_at_the_count_limit(self):
         root = write_files(self.tmp / "many", {f"f{i}.js": "" for i in range(10)})
-        with mock.patch.object(web_observe, "BUNDLE_FILES", 3):
+        with patch.object(web_observe, "BUNDLE_FILES", 3):
             with self.assertRaises(web_observe.WebError) as caught:
                 web_observe.import_bundle(self.out(), str(root))
         self.assertEqual(caught.exception.code, "input_too_large")
@@ -415,7 +427,7 @@ class BundleImportTest(WebCase):
 
     def test_an_oversized_script_is_omitted_and_the_rest_import(self):
         root = write_files(self.tmp / "big-bundle", {"a.js": "var a;\n", "b.js": "var b = 2;\n"})
-        with mock.patch.object(web_observe, "SCRIPT_LIMIT", 8):
+        with patch.object(web_observe, "SCRIPT_LIMIT", 8):
             capture = web_observe.import_bundle(self.out(), str(root))
         self.assertEqual([s["url"] for s in capture["scripts"]], ["a.js"])
         self.assertEqual(capture["omitted"], {"script_too_large": 1})
@@ -465,7 +477,7 @@ class HarImportTest(WebCase):
         http = {tx["url"]: tx for tx in capture["http"]}
         self.assertNotIn("http://evil.test/track", http)
         home = http[ALLOWED + "/home"]
-        self.assertEqual(home["redirects"], [{"url": ALLOWED + "/", "status": 302}])
+        self.assertEqual(home["redirects"], [{"url": ALLOWED + "/", "status": 302, "method": "GET"}])
         self.assertEqual(home["request_headers"], [{"name": "Authorization", "value": "[REDACTED:header]"}])
         self.assertEqual(capture["excluded"], 1)
         self.assertEqual([f["direction"] for f in capture["websocket"]], ["sent", "received"])
@@ -477,6 +489,24 @@ class HarImportTest(WebCase):
         self.assertEqual(capture["redaction"]["kinds"], {"header": 1, "secret": 1, "token": 1})
         self.assert_no_chrome()
         self.assert_scripts_stay_in_c(capture, r.stdout, r.stderr)
+
+    def test_concurrent_redirects_to_one_target_keep_every_transaction(self):
+        def hop(url, method="GET"):
+            return {"request": {"method": method, "url": url, "headers": []},
+                    "response": {"status": 302, "headers": [], "content": {"mimeType": "", "text": ""},
+                                 "redirectURL": "/target"}}
+
+        def final():
+            return {"request": {"method": "GET", "url": ALLOWED + "/target", "headers": []},
+                    "response": {"status": 200, "headers": [], "content": {"mimeType": "text/plain", "text": "ok"}}}
+
+        path = self.tmp / "race.har"
+        path.write_text(json.dumps({"log": {"entries": [hop(ALLOWED + "/a"), hop(ALLOWED + "/b"), final(), final()]}}))
+        r = self.web("har", "--task", str(self.c), "--har", str(path), "--allow-origin", ALLOWED)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rows = [(tx["url"], tx["status"], len(tx["redirects"])) for tx in self.capture_of(json.loads(r.stdout))["http"]]
+        self.assertEqual(sorted(rows), [(ALLOWED + "/a", 302, 0), (ALLOWED + "/b", 302, 0),
+                                        (ALLOWED + "/target", 200, 0), (ALLOWED + "/target", 200, 0)])
 
     def test_malformed_entry_fields_do_not_escape_typed_errors(self):
         entries = [{"request": {"method": "GET", "url": ALLOWED + "/a", "headers": []},
@@ -528,7 +558,7 @@ class LiveCaptureTest(WebCase):
         self.assertNotIn("Browser.close", methods)
         home = capture["http"][0]
         self.assertEqual((home["url"], home["status"]), (ALLOWED + "/home", 200))
-        self.assertEqual(home["redirects"], [{"url": ALLOWED + "/", "status": 301}])
+        self.assertEqual(home["redirects"], [{"url": ALLOWED + "/", "status": 301, "method": "GET"}])
         self.assertEqual(home["response_body"]["text"], HOME_HTML)
         self.assertEqual([c["source"] for c in capture["console"]], ["console", "exception"])
         self.assertEqual(len(capture["websocket"]), 2)
@@ -543,6 +573,78 @@ class LiveCaptureTest(WebCase):
         self.assertEqual([(u["kind"], u["value"]) for u in capture["coverage_unknowns"]],
                          [("route", ALLOWED + "/settings")])
         self.assert_scripts_stay_in_c(capture, r.stdout, r.stderr)
+
+    def live_capture(self, mock: WebMock) -> dict:
+        r = self.capture(mock, "--secrets-file", self.secrets_file())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return self.capture_of(json.loads(r.stdout))
+
+    def test_a_redirect_out_of_the_allowlist_ends_the_admitted_transaction(self):
+        mock = WebMock(self)
+        mock.extra = [
+            ("Network.requestWillBeSent", {"requestId": "R5", "request": {"url": ALLOWED + "/api/go", "method": "GET"}}),
+            ("Network.requestWillBeSent", {"requestId": "R5", "request": {"url": "http://evil.test/land"},
+                                           "redirectResponse": {"status": 302, "headers": {"Location": "x"}}}),
+            ("Network.responseReceived", {"requestId": "R5", "response": {
+                "url": "http://evil.test/land", "status": 200, "mimeType": "text/plain"}}),
+            ("Network.loadingFinished", {"requestId": "R5"}),
+        ]
+        mock.bodies["R5"] = "EVIL-BODY-CONTENT"
+        capture = self.live_capture(mock)
+        go = next(tx for tx in capture["http"] if tx["url"] == ALLOWED + "/api/go")
+        self.assertEqual((go["status"], go["response_body"], go["mime"]), (302, None, None))
+        self.assertNotIn("EVIL-BODY-CONTENT", json.dumps(capture))
+        self.assertNotIn("R5", mock.body_requests())
+        self.assertEqual(capture["excluded"], 3)
+
+    def test_a_post_redirected_to_a_get_keeps_no_post_body(self):
+        mock = WebMock(self)
+        mock.extra = [
+            ("Network.requestWillBeSent", {"requestId": "R6", "request": {
+                "url": ALLOWED + "/form", "method": "POST", "postData": "name=ada"}}),
+            ("Network.requestWillBeSent", {"requestId": "R6", "request": {"url": ALLOWED + "/done", "method": "GET"},
+                                           "redirectResponse": {"status": 303}}),
+            ("Network.responseReceived", {"requestId": "R6", "response": {"status": 200, "mimeType": "text/html"}}),
+        ]
+        capture = self.live_capture(mock)
+        done = next(tx for tx in capture["http"] if tx["url"] == ALLOWED + "/done")
+        self.assertEqual((done["method"], done["request_body"]), ("GET", None))
+        self.assertEqual(done["redirects"], [{"url": ALLOWED + "/form", "status": 303, "method": "POST"}])
+
+    def test_loading_and_body_failures_are_recorded_apart_from_success(self):
+        mock = WebMock(self)
+        mock.extra = [
+            ("Network.requestWillBeSent", {"requestId": "R7", "request": {"url": ALLOWED + "/api/reset"}}),
+            ("Network.responseReceived", {"requestId": "R7", "response": {"status": 200, "mimeType": "text/plain"}}),
+            ("Network.loadingFailed", {"requestId": "R7", "errorText": "net::ERR_CONNECTION_RESET"}),
+            ("Network.requestWillBeSent", {"requestId": "R8", "request": {"url": ALLOWED + "/api/gone"}}),
+            ("Network.responseReceived", {"requestId": "R8", "response": {"status": 200, "mimeType": "text/plain"}}),
+            ("Network.loadingFinished", {"requestId": "R8"}),
+        ]
+        mock.body_errors = {"R8"}
+        capture = self.live_capture(mock)
+        rows = {tx["url"]: tx for tx in capture["http"]}
+        self.assertEqual(rows[ALLOWED + "/api/reset"]["failure"],
+                         {"stage": "loading", "code": "net::ERR_CONNECTION_RESET"})
+        self.assertEqual(rows[ALLOWED + "/api/gone"]["failure"]["stage"], "body")
+        self.assertIsNone(rows[ALLOWED + "/home"]["failure"])
+        self.assertNotIn("R7", mock.body_requests())
+
+    def test_recorder_omissions_survive_the_transport_counter(self):
+        mock = WebMock(self)
+        out = web_observe.Output(self.t, [])
+        allow = cdp.Allowlist([ALLOWED])
+        plan = web_observe.LivePlan(out, mock.server.ws_url, allow, [ALLOWED],
+                                    [{"action": "navigate", "url": ALLOWED + "/"}], None, 5.0)
+        with patch.object(web_observe, "SCRIPT_LIMIT", 8):
+            result = web_observe.observe_live(plan)
+        self.assertEqual(result.capture["omitted"], {"anonymous_script": 1, "script_too_large": 1})
+        self.assertEqual((result.capture["dropped"], result.capture["lost"]), (2, 0))
+
+    def test_an_ipv6_origin_keeps_its_brackets(self):
+        self.assertEqual(web_observe.origin_of("http://[::1]:8080"), "http://[::1]:8080")
+        self.assertEqual(web_observe.origin_of("https://[2001:db8::1]"), "https://[2001:db8::1]")
+        self.assertEqual(web_observe.origin_of("http://Allowed.test:80"), "http://allowed.test")
 
     def test_screenshot_height_is_capped_and_the_png_is_checked(self):
         mock = WebMock(self)

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "scenario.schema.json",
   "title": "One redacted run of a declarative web scenario: C/runs/<capture-id>/scenario.json",
-  "description": "A failed navigate, click, input or wait step cancels every later step. A failed assert step does not.",
+  "description": "A failed navigate, click, input or wait step cancels every later step. A failed assert step, or a step that only lost evidence, does not. A blocked page load outside the origin allowlist cancels every later step. A passed step has evidence and no error; a cancelled step has neither; recreate checks this at the write.",
   "type": "object",
   "required": ["scenario_id", "task_id", "name", "capture", "created", "status", "steps", "teardown",
                "coverage_unknowns", "redaction"],
@@ -28,7 +28,7 @@
         "required": ["kind", "value", "reason"],
         "additionalProperties": false,
         "properties": {
-          "kind": {"enum": ["route", "entry"]},
+          "kind": {"enum": ["route", "entry", "source_map"]},
           "value": {"type": "string", "minLength": 1},
           "reason": {"type": "string", "minLength": 1}
         }
@@ -55,6 +55,27 @@
         "index": {"type": "integer", "minimum": 0},
         "action": {"enum": ["navigate", "click", "input", "wait", "assert"]},
         "target": {"type": ["string", "null"]},
+        "inputs": {
+          "type": "object",
+          "description": "The redacted fields of the scenario step: what the step entered and what it checked. A replay must check each condition.",
+          "additionalProperties": false,
+          "properties": {
+            "url": {"type": "string"},
+            "selector": {"type": "string"},
+            "value": {"type": "string"},
+            "text": {"type": "string"},
+            "request": {"type": "string"},
+            "status": {"type": "integer", "minimum": 100, "maximum": 599},
+            "ms": {"type": "integer", "minimum": 0},
+            "timeout_ms": {"type": "integer", "minimum": 1},
+            "storage": {
+              "type": "object",
+              "required": ["area", "key"],
+              "additionalProperties": false,
+              "properties": {"area": {"enum": ["local", "session"]}, "key": {"type": "string"}, "equals": {"type": "string"}}
+            }
+          }
+        },
         "status": {"enum": ["passed", "failed", "cancelled"]},
         "error": {
           "type": ["object", "null"],
@@ -73,7 +94,17 @@
             "navigations": {"$ref": "#/$defs/seqs"},
             "dom": {"type": ["integer", "null"], "minimum": 1},
             "storage": {"type": ["integer", "null"], "minimum": 1},
-            "screenshot": {"type": ["integer", "null"], "minimum": 1}
+            "screenshot": {"type": ["integer", "null"], "minimum": 1},
+            "failures": {
+              "type": "array",
+              "description": "Evidence that the observer could not collect. A step with a failure does not pass.",
+              "items": {
+                "type": "object",
+                "required": ["what", "code"],
+                "additionalProperties": false,
+                "properties": {"what": {"type": "string", "minLength": 1}, "code": {"type": "string", "minLength": 1}}
+              }
+            }
           }
         }
       }

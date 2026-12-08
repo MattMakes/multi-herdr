@@ -122,8 +122,7 @@ def _ws_url(given: str | None, timeout: float) -> str:
 
 
 def _output(args) -> web_observe.Output:
-    t = state.load(args.task)
-    return web_observe.Output(t.c, t.id, redact.load_secrets_file(args.secrets_file))
+    return web_observe.Output(state.load(args.task), redact.load_secrets_file(args.secrets_file))
 
 
 def _plan(args, steps: list[dict], seed: dict | None) -> web_observe.LivePlan:
@@ -143,7 +142,7 @@ def _capture(args) -> tuple[dict, int]:
     plan = _plan(args, [{"action": "navigate", "url": args.url}], _seed_file(args.storage_seed))
     plan.ws_url = _ws_url(args.endpoint, args.timeout)
     result = web_observe.observe_live(plan)
-    passed = all(step["status"] == "passed" for step in result.steps)
+    passed = web_observe.passed(result.capture, result.steps)
     return _report(result.capture, "passed" if passed else "failed", None), 0 if passed else 1
 
 

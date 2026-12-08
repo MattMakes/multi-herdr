@@ -24,7 +24,7 @@
         "properties": {
           "seq": {"$ref": "#/$defs/seq"},
           "step": {"$ref": "#/$defs/step"},
-          "kind": {"enum": ["navigated", "load", "document"]},
+          "kind": {"enum": ["navigated", "load", "document", "same_document"]},
           "url": {"type": ["string", "null"]}
         }
       }
@@ -139,10 +139,21 @@
     "dropped": {"type": "integer", "minimum": 0, "description": "Records that a limit of the recorder omitted. The sum of omitted."},
     "omitted": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1},
                 "description": "The count of omitted records for each reason."},
-    "lost": {"type": "integer", "minimum": 0, "description": "CDP events that the client queue dropped."}
+    "lost": {"type": "integer", "minimum": 0, "description": "CDP events that the client queue dropped."},
+    "failures": {
+      "type": "array",
+      "description": "Final evidence that the observer could not collect. A live run with a failure does not pass.",
+      "items": {"$ref": "#/$defs/failure"}
+    }
   },
   "$defs": {
     "seq": {"type": "integer", "minimum": 1},
+    "failure": {
+      "type": "object",
+      "required": ["what", "code"],
+      "additionalProperties": false,
+      "properties": {"what": {"type": "string", "minLength": 1}, "code": {"type": "string", "minLength": 1}}
+    },
     "step": {"type": ["integer", "null"], "minimum": 0},
     "redaction": {
       "type": "object",
@@ -203,13 +214,21 @@
             "type": "object",
             "required": ["url", "status"],
             "additionalProperties": false,
-            "properties": {"url": {"type": "string"}, "status": {"type": ["integer", "null"]}}
+            "properties": {"url": {"type": "string"}, "status": {"type": ["integer", "null"]},
+                           "method": {"type": "string", "maxLength": 16}}
           }
         },
         "request_headers": {"$ref": "#/$defs/pairs"},
         "response_headers": {"$ref": "#/$defs/pairs"},
         "request_body": {"$ref": "#/$defs/body"},
         "response_body": {"$ref": "#/$defs/body"},
+        "failure": {
+          "type": ["object", "null"],
+          "description": "The exchange did not complete (loading) or its body is not available (body). A reader must not replay it as a success.",
+          "required": ["stage", "code"],
+          "additionalProperties": false,
+          "properties": {"stage": {"enum": ["loading", "body"]}, "code": {"type": "string", "minLength": 1}}
+        },
         "redacted": {"const": true}
       }
     },
@@ -228,6 +247,7 @@
         "verified": {"type": "boolean"},
         "body_redacted": {"const": false},
         "cdp_hash": {"type": ["string", "null"]},
+        "anonymous": {"type": "boolean", "description": "The script has no URL. url holds the origin of its execution context."},
         "source_map": {
           "type": "object",
           "required": ["status", "url", "error", "summary"],
@@ -288,7 +308,7 @@
       "required": ["kind", "value", "reason"],
       "additionalProperties": false,
       "properties": {
-        "kind": {"enum": ["route", "entry"]},
+        "kind": {"enum": ["route", "entry", "source_map"]},
         "value": {"type": "string", "minLength": 1},
         "reason": {"type": "string", "minLength": 1}
       }
