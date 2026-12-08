@@ -395,12 +395,14 @@ def same_mime(expected: str | None, got: str | None) -> bool:
     return expected is None or _media(expected) == _media(got)
 
 
+def _matches(expect: dict, got: tuple[int, str | None, str]) -> bool:
+    return got[0] == expect["status"] and same_mime(expect["mime"], got[1]) and same_body(expect["body"], got[2])
+
+
 def _check(port: int, index: int, step: dict) -> dict:
-    status, mime, body = call(port, step)
-    expect = step["expect"]
-    match = status == expect["status"] and same_mime(expect["mime"], mime) and same_body(expect["body"], body)
-    return {"index": index, "method": step["method"], "target": step["target"], "expected_status": expect["status"],
-            "status": status, "match": match}
+    got = call(port, step)
+    return {"index": index, "method": step["method"], "target": step["target"],
+            "expected_status": step["expect"]["status"], "status": got[0], "match": _matches(step["expect"], got)}
 
 
 def _verdict(steps: list[dict], excluded: int) -> str:
@@ -409,11 +411,15 @@ def _verdict(steps: list[dict], excluded: int) -> str:
     return "passed" if steps and not excluded else "incomplete"
 
 
-def replay_scenario(port: int, scenario: dict, excluded: int) -> dict:
-    sid = scenario["scenario_id"]
-    status, _, _ = call(port, {"method": "POST", "target": f"{CONTROL}reset?scenario={sid}", "body": None})
+def _reset_to(port: int, sid: str) -> None:
+    status = call(port, {"method": "POST", "target": f"{CONTROL}reset?scenario={sid}", "body": None})[0]
     if status != 200:
         raise TaskError(f"the stand-in refused the reset of {sid} with status {status}")
+
+
+def replay_scenario(port: int, scenario: dict, excluded: int) -> dict:
+    sid = scenario["scenario_id"]
+    _reset_to(port, sid)
     steps = [_check(port, i, step) for i, step in enumerate(scenario["steps"])]
     return {"scenario_id": sid, "status": _verdict(steps, excluded), "excluded": excluded, "steps": steps}
 

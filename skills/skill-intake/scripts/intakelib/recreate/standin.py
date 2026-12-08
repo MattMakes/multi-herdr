@@ -174,6 +174,10 @@ def _read_valid(t: Task, rel: str, kind: str, flag) -> dict:
     errors = schema.validate(data, state.load_schema(kind))
     if errors:
         raise TaskError(f"refused {rel}: it fails {kind}.schema.json: {'; '.join(errors[:5])}")
+    return _own(t, rel, data)
+
+
+def _own(t: Task, rel: str, data: dict) -> dict:
     if data.get("task_id") != t.id:
         raise TaskError(f"refused {rel}: it belongs to task {data.get('task_id')}, not to task {t.id}")
     return data
@@ -636,17 +640,20 @@ class Walk:
             return self.res.records(x) or []
         return [x.response_json] if self.res.key_of(x.response_json) == x.item_id() else []
 
+    def _learn(self, known: dict, touched: set, x: Exchange) -> None:
+        for record in self._read_records(x):
+            key = self.res.key_of(record)
+            if key is not None and key not in touched:
+                known.setdefault(key, record)
+
     def initial_records(self, steps: list[Exchange]) -> list[dict]:
         known: dict[str, dict] = {}
         touched: set[str | None] = set()
         for x in steps:
             if self.res.op(x) in WRITES:
                 touched.add(self.res.write_ident(x))
-                continue
-            for record in self._read_records(x):
-                key = self.res.key_of(record)
-                if key is not None and key not in touched:
-                    known.setdefault(key, record)
+            else:
+                self._learn(known, touched, x)
         return list(known.values())
 
     def note(self, op: str, scenario: str, fields: dict) -> None:
@@ -671,16 +678,19 @@ class Walk:
     def _delete(self, store: dict, x: Exchange) -> None:
         store.pop(x.item_id(), None)
 
+    def _judge(self, store: dict, op: str | None, x: Exchange) -> bool:
+        if op in PROBLEMS:
+            self.problem = self.problem or PROBLEMS[op](self.res, store, x)
+        return op in WRITES and x.status < 400 and not self.problem
+
     def _step(self, store: dict, steps: list[Exchange], i: int) -> None:
         x = steps[i]
         op = self.res.op(x)
-        check = PROBLEMS.get(op)
-        self.problem = self.problem or (check(self.res, store, x) if check else None)
-        if op not in WRITES or x.status >= 400 or self.problem:
+        if not self._judge(store, op, x):
             return
         if confirmed(self.res, op, x, steps[i + 1:]):
             self.confirmed.add((x.method, x.template))
-        {"create": self._create, "update": self._update, "delete": self._delete}[op](store, x)
+        getattr(self, f"_{op}")(store, x)
 
     def scenario(self, scenario: str, steps: list[Exchange]) -> None:
         records = self.initial_records(steps)
@@ -719,7 +729,8 @@ def _respond(res: Resource, x: Exchange, respond: str | None) -> str:
     return respond or ("record" if res.key_of(x.response_json) is not None else "body")
 
 
-def _operation(res: Resource, op: str, ok, respond: str | None, methods: tuple[str, ...] = tuple(METHODS)) -> dict | None:
+def _operation(res: Resource, rule: tuple, methods: frozenset[str] = METHODS) -> dict | None:
+    op, ok, respond = rule
     x = next((x for x in res.mine if res.op(x) == op and x.method in methods and ok(res, x)), None)
     if x is None:
         return None
@@ -728,9 +739,9 @@ def _operation(res: Resource, op: str, ok, respond: str | None, methods: tuple[s
 
 
 def operations(res: Resource) -> dict:
-    ops = {name: _operation(res, op, ok, respond) for name, op, ok, respond in OPERATION_RULES}
+    ops = {name: _operation(res, rule) for name, *rule in OPERATION_RULES}
     ops["missing"] = ops["missing"] or dict(NOT_FOUND)
-    by_method = {m: _operation(res, "update", _ok, None, (m,)) for m in UPDATE_METHODS}
+    by_method = {m: _operation(res, ("update", _ok, None), frozenset((m,))) for m in UPDATE_METHODS}
     ops["methods"] = {m: spec for m, spec in by_method.items() if spec}
     return ops
 
@@ -954,12 +965,18 @@ def _segments(path: str) -> set[str]:
     return {s for s in path.split("/") if s}
 
 
+def _field_names(resource: dict) -> set[str]:
+    return {f for f in (resource["id_key"], resource["list_key"]) if f} | {g["field"] for g in resource["generated"]}
+
+
+def _path_names(bundle: dict) -> set[str]:
+    paths = [e["template"] for e in bundle["coverage"]["endpoints"]] + [urlsplit(t).path for t in _targets(bundle)]
+    return set().union(*map(_segments, paths))
+
+
 def wire_names(bundle: dict, nodes: list) -> set[str]:
     keys = {k for n in _walk(nodes) if isinstance(n, dict) for k in n}
-    fields = {f for r in bundle["resources"] for f in (r["id_key"], r["list_key"]) if f}
-    fields |= {g["field"] for r in bundle["resources"] for g in r["generated"]}
-    paths = [e["template"] for e in bundle["coverage"]["endpoints"]] + [urlsplit(t).path for t in _targets(bundle)]
-    return keys | fields | set().union(*map(_segments, paths))
+    return keys | set().union(*map(_field_names, bundle["resources"])) | _path_names(bundle)
 
 
 def _values(node):
@@ -1007,14 +1024,21 @@ def _unique(findings: list[Finding]) -> list[Finding]:
     return list({f.check: f for f in reversed(findings)}.values())[::-1]
 
 
+def _scan_findings(t: Task, bundle: dict, nodes: list) -> list[Finding]:
+    wall = app_scan.load_wall(t)
+    return _name_findings(t, wall, bundle, nodes) + _value_findings(wall, bundle, nodes)
+
+
+def _redaction_findings(expanded: dict, declared: list[str]) -> list[Finding]:
+    if redaction_leaks(expanded, declared):
+        return [Finding("secret", "the redaction engine still finds a secret in the bundle", "block")]
+    return []
+
+
 def leak_findings(t: Task, bundle: dict, declared: list[str]) -> list[Finding]:
     expanded = expand(bundle)
-    nodes = wire_nodes(expanded)
-    wall = app_scan.load_wall(t)
-    found = _name_findings(t, wall, bundle, nodes) + _value_findings(wall, bundle, nodes) + _source_findings(bundle)
-    if redaction_leaks(expanded, declared):
-        found.append(Finding("secret", "the redaction engine still finds a secret in the bundle", "block"))
-    return _unique(found)
+    found = _scan_findings(t, bundle, wire_nodes(expanded)) + _source_findings(bundle)
+    return _unique(found + _redaction_findings(expanded, declared))
 
 
 def _valid(bundle) -> dict:
