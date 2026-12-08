@@ -12,6 +12,7 @@ from . import app_roles, gate1, gate2, state
 FINAL = frozenset({gate2.PASSED, gate2.FAILED, gate2.BLOCKED})
 PENDING, ERROR = "pending", "error"
 JSON_NAME, MARKDOWN_NAME = "report.json", "report.md"
+NOT_VERIFIED = "GATE 2 did not verify this unit yet"
 
 
 def _strings(value) -> list[str]:
@@ -59,17 +60,19 @@ def _reason_row(cid: str, outcome: str, unknowns: list[str], reason: str) -> dic
     return row
 
 
+def _record_row(cid: str, rec: dict, unknowns: list[str]) -> dict:
+    return {"capability_id": cid, "decision": "build", "outcome": rec["status"], "reasons": rec["reasons"],
+            "blocked_by": rec["blocked_by"], "fix_iterations": rec["fix_iterations"],
+            "verify_log": f"units/{cid}/{gate2.RECORD}", "copied_text": _counts(rec, gate2.COPIED),
+            "security": _counts(rec, gate2.SECURITY), "unknowns": unknowns}
+
+
 def _unit_row(t: Task, cid: str, unknowns: list[str]) -> dict:
     try:
         rec = gate2.stored_record(t, cid)
     except TaskError as e:
         return _reason_row(cid, ERROR, unknowns, str(e))
-    if rec is None:
-        return _reason_row(cid, PENDING, unknowns, "GATE 2 did not verify this unit yet")
-    return {"capability_id": cid, "decision": "build", "outcome": rec["status"], "reasons": rec["reasons"],
-            "blocked_by": rec["blocked_by"], "fix_iterations": rec["fix_iterations"],
-            "verify_log": f"units/{cid}/{gate2.RECORD}", "copied_text": _counts(rec, gate2.COPIED),
-            "security": _counts(rec, gate2.SECURITY), "unknowns": unknowns}
+    return _record_row(cid, rec, unknowns) if rec else _reason_row(cid, PENDING, unknowns, NOT_VERIFIED)
 
 
 def _row(t: Task, cid: str, decision: str, unknowns: list[str]) -> dict:

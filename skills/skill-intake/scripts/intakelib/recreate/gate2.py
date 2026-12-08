@@ -58,6 +58,12 @@ ZERO_TESTS = re.compile(r"\bRan 0 tests\b|\brunning 0 tests\b|\bno test files\b|
 MAC_READS = ("/usr", "/bin", "/sbin", "/System", "/Library", "/Applications/Xcode.app", "/private/etc",
              "/private/var/db", "/private/var/select", "/opt/homebrew", "/dev")
 LINUX_READS = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/etc", "/opt")
+BWRAP_FLAGS = ("--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "--die-with-parent",
+               "--new-session")
+SURVIVOR_MARK = "[a process of the run survived the cleanup]"
+ZERO_MARK = "[the test command ran 0 tests]"
+OUTPUT_MARK = f"[the output reached the {OUTPUT_LIMIT >> 20} MiB limit]"
+WAIT_REASON = f"waits for unit {SCAFFOLD} to pass GATE 2 with the current files of K/out/"
 INTAKE_SCRIPTS = Path(__file__).resolve().parents[2]
 BUNDLE_FILE = "standin-bundle.json"
 STANDIN_LAUNCH = ("import sys; sys.path.insert(0, sys.argv[1]); from intakelib.recreate import gate2; "
@@ -230,17 +236,27 @@ class Reference(NamedTuple):
     size: int
 
 
+def _size(path: Path) -> int | None:
+    return None if path.is_symlink() or not path.is_file() else path.stat().st_size
+
+
+def _kind(size: int | None, text: str | None, room: int) -> str:
+    if size is None:
+        return OTHER
+    if size > min(REFERENCE_LIMIT, room):
+        return GAP
+    return BINARY if text is None else TEXT
+
+
 def _reference(path: Path, room: int) -> Reference:
     try:
-        if path.is_symlink() or not path.is_file():
-            return Reference(OTHER, None, 0)
-        size = path.stat().st_size
-        if size > min(REFERENCE_LIMIT, room):
-            return Reference(GAP, None, 0)
-        text = sweep.read_text(path)
+        size = _size(path)
+        fits = size is not None and size <= min(REFERENCE_LIMIT, room)
+        text = sweep.read_text(path) if fits else None
     except OSError:
         return Reference(GAP, None, 0)
-    return Reference(BINARY, None, 0) if text is None else Reference(TEXT, text, size)
+    kind = _kind(size, text, room)
+    return Reference(kind, text, size) if kind == TEXT else Reference(kind, None, 0)
 
 
 class References:
@@ -329,14 +345,34 @@ def read_spec(t: Task, item: dict):
     return _parsed(_spec_bytes(t, item))
 
 
-def _handoff_problem(unit_id: str, item: dict, body: bytes | None, refusal: str | None) -> str | None:
+def _renamed(unit_id: str, item: dict, body: bytes | None, refusal: str | None) -> str | None:
     if item and item.get("unit_id") != unit_id:
         return f"capability {unit_id} was handed off as unit {item.get('unit_id')}; GATE 2 needs 1 id for both"
+    return None
+
+
+def _unread(unit_id: str, item: dict, body: bytes | None, refusal: str | None) -> str | None:
     if body is None:
         return refusal or f"unit {unit_id} has no readable handed-off spec in K/handoff/"
+    return None
+
+
+def _changed(unit_id: str, item: dict, body: bytes | None, refusal: str | None) -> str | None:
     if hashlib.sha256(body).hexdigest() != item.get("sha256"):
         return f"the handed-off spec of unit {unit_id} changed after handoff"
+    return None
+
+
+def _not_object(unit_id: str, item: dict, body: bytes | None, refusal: str | None) -> str | None:
     return None if isinstance(_parsed(body), dict) else f"the handed-off spec of unit {unit_id} is not a JSON object"
+
+
+HANDOFF_RULES = (_renamed, _unread, _changed, _not_object)
+
+
+def _handoff_problem(unit_id: str, item: dict, body: bytes | None, refusal: str | None) -> str | None:
+    found = (rule(unit_id, item, body, refusal) for rule in HANDOFF_RULES)
+    return next((problem for problem in found if problem), None)
 
 
 def check_handoff(t: Task, unit: Unit, items: dict[str, dict]) -> Check:
@@ -493,15 +529,19 @@ def _under_any(path: str, roots: list[str]) -> bool:
     return any(is_within(Path(path), Path(r)) for r in roots)
 
 
-def bwrap_argv(argv: list[str], cwd: str, tmp: str, reads: list[str], hidden: list[str]) -> list[str]:
-    cmd = [shutil.which("bwrap") or "bwrap", "--dev", "/dev", "--proc", "/proc", "--unshare-net",
-           "--unshare-pid", "--die-with-parent", "--new-session"]
+def _mask(path: str) -> list[str]:
+    return ["--tmpfs", path] if os.path.isdir(path) else ["--ro-bind", "/dev/null", path]
+
+
+def _mounts(reads: list[str], hidden: list[str]) -> list[str]:
     roots = [p for p in [*LINUX_READS, *reads] if os.path.exists(p)]
-    for path in roots:
-        cmd += ["--ro-bind", path, path]
-    for path in (p for p in hidden if _under_any(p, roots)):
-        cmd += ["--tmpfs", path] if os.path.isdir(path) else ["--ro-bind", "/dev/null", path]
-    return cmd + ["--bind", tmp, tmp, "--chdir", cwd, "--"] + argv
+    binds = [arg for path in roots for arg in ("--ro-bind", path, path)]
+    return binds + [arg for path in hidden if _under_any(path, roots) for arg in _mask(path)]
+
+
+def bwrap_argv(argv: list[str], cwd: str, tmp: str, reads: list[str], hidden: list[str]) -> list[str]:
+    head = [shutil.which("bwrap") or "bwrap", *BWRAP_FLAGS]
+    return head + _mounts(reads, hidden) + ["--bind", tmp, tmp, "--chdir", cwd, "--", *argv]
 
 
 def standin_argv(tmp: str, argv: list[str]) -> list[str]:
@@ -582,20 +622,26 @@ def _cap_output() -> None:
     resource.setrlimit(resource.RLIMIT_FSIZE, (OUTPUT_LIMIT, OUTPUT_LIMIT))
 
 
+def _mark_rules(log: Path, code: int | None, clean: bool, tail: str) -> list[tuple[str, bool]]:
+    return [(SURVIVOR_MARK, not clean), (ZERO_MARK, code == 0 and bool(ZERO_TESTS.search(tail))),
+            (OUTPUT_MARK, log.stat().st_size >= OUTPUT_LIMIT)]
+
+
 def _marks(log: Path, code: int | None, clean: bool, tail: str) -> str:
-    marks = [] if clean else ["[a process of the run survived the cleanup]"]
-    marks += ["[the test command ran 0 tests]"] if code == 0 and ZERO_TESTS.search(tail) else []
-    marks += [f"[the output reached the {OUTPUT_LIMIT >> 20} MiB limit]"] if log.stat().st_size >= OUTPUT_LIMIT else []
+    marks = [mark for mark, on in _mark_rules(log, code, clean, tail) if on]
     return "\n".join([tail[-TAIL // 2:] if marks else tail, *marks])
+
+
+def _start(ex: Exec, argv: list[str], tmp: str, out) -> subprocess.Popen:
+    return subprocess.Popen(ex.wrap(argv, tmp), cwd=ex.cwd, env=ex.env(tmp), stdin=subprocess.DEVNULL, stdout=out,
+                            stderr=subprocess.STDOUT, start_new_session=True, close_fds=True, preexec_fn=_cap_output)
 
 
 def _launch(ex: Exec, argv: list[str], tmp: str, log: Path) -> tuple[str, int | None, str]:
     ex.prepare(tmp)
     with open(log, "wb") as out:
         try:
-            proc = subprocess.Popen(ex.wrap(argv, tmp), cwd=ex.cwd, env=ex.env(tmp), stdin=subprocess.DEVNULL,
-                                    stdout=out, stderr=subprocess.STDOUT, start_new_session=True, close_fds=True,
-                                    preexec_fn=_cap_output)
+            proc = _start(ex, argv, tmp, out)
         except OSError as e:
             return FAIL, 127, f"{type(e).__name__}: {e}"
         code, clean = _wait(proc, ex)
@@ -790,19 +836,30 @@ def _unchecked(check: Check, unit: Unit, rel: str, why: str) -> None:
     _place(check, unit, fix_entry(rel, (1, 1), *UNCHECKED), f"a file the check cannot read ({why})")
 
 
-def check_copied(unit: Unit, refs: References) -> Check:
-    check = Check(COPIED, counts={})
-    tree = unit.tree
-    for rel, why in sorted(tree.problems.items()):
+def _unreadable(check: Check, unit: Unit) -> None:
+    for rel, why in sorted(unit.tree.problems.items()):
         _unchecked(check, unit, rel, why)
-    for rel in tree.binary():
+    for rel in unit.tree.binary():
         _unchecked(check, unit, rel, "binary data")
-    for f in refs.index().check(tree.texts()):
+
+
+def _copies(check: Check, unit: Unit, refs: References) -> None:
+    for f in refs.index().check(unit.tree.texts()):
         bump(check.counts, f.check_kind)
         _place(check, unit, fix_entry(f.file, (f.start, f.end), f.check_kind, f.rule_id), f.check_kind)
+
+
+def _coverage(check: Check, refs: References) -> None:
     if refs.gaps and check.status == PASS:
         check.status = NOT_RUN
     check.notes.extend(refs.notes())
+
+
+def check_copied(unit: Unit, refs: References) -> Check:
+    check = Check(COPIED, counts={})
+    _unreadable(check, unit)
+    _copies(check, unit, refs)
+    _coverage(check, refs)
     return check
 
 
@@ -905,9 +962,15 @@ def _terminal(checks: list[Check], rounds: Rounds) -> Verdict | None:
 def _retry(checks: list[Check], rounds: Rounds) -> Verdict | None:
     if not any(c.status == FAIL for c in checks):
         return None
-    if rounds.same:
-        return NEEDS_FIX, rounds.done, [f"fix iteration {rounds.done} of {MAX_FIX_ITERATIONS} is still open: "
-                                        "the clean files did not change"]
+    return _same_round(rounds) if rounds.same else _next_round(rounds)
+
+
+def _same_round(rounds: Rounds) -> Verdict:
+    return NEEDS_FIX, rounds.done, [f"fix iteration {rounds.done} of {MAX_FIX_ITERATIONS} is still open: "
+                                    "the clean files did not change"]
+
+
+def _next_round(rounds: Rounds) -> Verdict:
     if rounds.done >= MAX_FIX_ITERATIONS:
         return FAILED, rounds.done, [f"the unit still fails after {MAX_FIX_ITERATIONS} fix iterations"]
     return NEEDS_FIX, rounds.done + 1, [f"fix iteration {rounds.done + 1} of {MAX_FIX_ITERATIONS}"]
@@ -1058,13 +1121,15 @@ def verify_unit(run: Run, unit_id: str, items: dict[str, dict]) -> dict:
     prior = stored_record(run.t, unit_id)
     if prior and prior["status"] in (FAILED, BLOCKED):
         return prior
-    unit = load_unit(run.t, unit_id)
-    upstream = run.failed_upstream(unit_id)
+    return _open_unit(run, load_unit(run.t, unit_id), items, prior)
+
+
+def _open_unit(run: Run, unit: Unit, items: dict[str, dict], prior: dict | None) -> dict:
+    upstream = run.failed_upstream(unit.unit_id)
     if upstream:
         return _blocked(run, unit, upstream, prior)
     if not scaffold_ready(run, unit):
-        reason = f"waits for unit {SCAFFOLD} to pass GATE 2 with the current files of K/out/"
-        return unsaved_row(unit_id, WAITING, done_of(prior), reason)
+        return unsaved_row(unit.unit_id, WAITING, done_of(prior), WAIT_REASON)
     return _checked(run, unit, items, prior)
 
 

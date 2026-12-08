@@ -63,17 +63,22 @@ def load(t: task.Task, unit_id: str) -> gate2.Unit:
     return unit
 
 
+def sources(refs: gate2.References) -> dict:
+    return {"text": refs.kinds[gate2.TEXT], "binary": refs.kinds[gate2.BINARY], "not_compared": refs.gaps}
+
+
+def result(unit: gate2.Unit, refs: gate2.References, check: gate2.Check) -> dict:
+    return {"status": check.status, "files_checked": len(unit.tree.texts()),
+            "unchecked": sorted([*unit.tree.problems, *unit.tree.binary()]), "references": sources(refs),
+            "counts": dict(sorted(check.counts.items())), "fixes": check.fixes,
+            "notes": [gate2.line(n) for n in check.notes[:gate2.NOTES_SHOWN]]}
+
+
 def check_unit(t: task.Task, unit_id: str, limits: copied_text.Limits) -> dict:
     unit = load(t, unit_id)
     refs = gate2.References(t, limits)
-    check = gate2.check_copied(unit, refs)
-    unchecked = sorted([*unit.tree.problems, *unit.tree.binary()])
-    return {"task": t.id, "unit": unit_id, "status": check.status, "limits": limits.as_dict(),
-            "files_checked": len(unit.tree.texts()), "unchecked": unchecked,
-            "references": {"text": refs.kinds[gate2.TEXT], "binary": refs.kinds[gate2.BINARY],
-                           "not_compared": refs.gaps},
-            "counts": dict(sorted(check.counts.items())), "fixes": check.fixes,
-            "notes": [gate2.line(n) for n in check.notes[:gate2.NOTES_SHOWN]]}
+    found = result(unit, refs, gate2.check_copied(unit, refs))
+    return {"task": t.id, "unit": unit_id, "limits": limits.as_dict(), **found}
 
 
 def summary(doc: dict) -> str:
