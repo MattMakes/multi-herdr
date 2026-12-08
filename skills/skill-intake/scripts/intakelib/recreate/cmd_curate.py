@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import stat
 import sys
 from pathlib import Path
 
@@ -12,6 +14,7 @@ HELP = ("apply an analyst's capability edits (merge, split, rename, drop, set, r
 OUTPUT = "capabilities.json"
 ASSETS = "asset-manifest.json"
 CAPTURE = "capture.json"
+CAPTURE_MAX = 1 << 28
 
 
 def add_arguments(p) -> None:
@@ -34,15 +37,29 @@ def _slots(t: task.Task) -> dict[str, str]:
     return {a["slot_id"]: a["path"] for a in doc.get("assets", [])}
 
 
-def _captures(t: task.Task) -> frozenset[str]:
+def _plain_bytes(path: Path) -> bytes | None:
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    with os.fdopen(fd, "rb") as f:
+        body = f.read(CAPTURE_MAX + 1) if stat.S_ISREG(os.fstat(f.fileno()).st_mode) else b""
+    return body if 0 < len(body) <= CAPTURE_MAX else None
+
+
+def _capture(t: task.Task):
     runs = t.c / "runs"
-    found = runs.iterdir() if runs.is_dir() else []
-    return frozenset(d.name for d in found if not d.is_symlink() and (d / CAPTURE).is_file()
-                     and not (d / CAPTURE).is_symlink())
+
+    def valid(run: str) -> bool:
+        if runs.is_symlink() or (runs / run).is_symlink():
+            return False
+        body = _plain_bytes(runs / run / CAPTURE)
+        return body is not None and curate.valid_capture(body, run, t.id)
+    return valid
 
 
 def _context(t: task.Task) -> curate.Context:
-    return curate.Context(capabilities.clean_namer(state.id_secret(t)), _reader(t), _slots(t), _captures(t))
+    return curate.Context(capabilities.clean_namer(state.id_secret(t)), _reader(t), _slots(t), _capture(t))
 
 
 def _curated(t: task.Task, edits: dict) -> dict:

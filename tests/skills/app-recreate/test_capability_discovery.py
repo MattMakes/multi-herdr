@@ -604,12 +604,42 @@ class WebTaskTest(CurateCase):
             r = self.run_recreate("acquire", self.ORIGIN, *args)
             self.assertEqual(r.returncode, 2, args)
 
+    def capture(self, c: Path, run: str, **over) -> Path:
+        doc = {"capture_id": run, "task_id": c.name, "created": "2026-01-01T00:00:00Z", "source": "live",
+               "origins": [], "redaction": {"redacted": True, "count": 0, "kinds": {}}, "navigations": [],
+               "dom": [], "console": [], "storage": {"seeded": None, "snapshots": []}, "http": [],
+               "websocket": [], "screenshots": [], "scripts": [], "routes": {"discovered": [], "reached": []},
+               "coverage_unknowns": [], "excluded": 0, "dropped": 0, **over}
+        path = c / "runs" / run / "capture.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        return path
+
+    def test_a_capture_that_is_not_a_valid_record_of_this_task_is_refused(self):
+        c = self.web_task()
+        self.listed(c)
+        bad = {"w-1000000000000000": "{}", "w-2000000000000000": None, "w-3000000000000000": None,
+               "w-4000000000000000": '{"capture_id": 1, "capture_id": 2}'}
+        self.capture(c, "w-2000000000000000", task_id="20260101-000000-aaaaaa")
+        self.capture(c, "w-3000000000000000", capture_id="w-ffffffffffffffff")
+        for cid, text in bad.items():
+            path = c / "runs" / cid / "capture.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if text is not None:
+                path.write_text(text, encoding="utf-8")
+        before = (c / "capabilities.json").read_bytes()
+        for cid in bad:
+            with self.subTest(capture=cid):
+                add = {"op": "add", "capability_id": "checkout", "captures": [cid]}
+                code, err = self.curate(c, {"schema_version": 1, "author": "intake-analyst", "edits": [add]})
+                self.assertEqual(code, 2, err)
+                self.assertIn("capture", err)
+                self.assertEqual((c / "capabilities.json").read_bytes(), before)
+
     def test_an_analyst_adds_a_capability_from_a_capture(self):
         c = self.web_task()
         self.listed(c)
-        capture = c / "runs" / "w-0123456789abcdef" / "capture.json"
-        capture.parent.mkdir(parents=True)
-        capture.write_text("{}", encoding="utf-8")
+        self.capture(c, "w-0123456789abcdef")
         add = {"op": "add", "capability_id": "checkout", "title": "Checkout", "summary": "Pays for a cart.",
                "captures": ["w-0123456789abcdef"]}
         code, err = self.curate(c, {"schema_version": 1, "author": "intake-analyst", "edits": [add]})

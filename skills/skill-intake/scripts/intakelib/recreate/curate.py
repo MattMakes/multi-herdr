@@ -30,6 +30,7 @@ OP_KEYS = {
 }
 GIVEN_WHEN_THEN = re.compile(r"^Given\b.+\bwhen\b.+\bthen\b.+", re.I | re.S)
 CAPTURE_FILE = "runs/{}/capture.json"
+CAPTURE_SCHEMA = "web-capture"
 
 
 class CurateRefused(TaskError):
@@ -41,7 +42,7 @@ class Context:
     clean: Callable[[str], str]
     read: Callable[[str], str | None] = lambda rel: None
     slots: dict[str, str] = field(default_factory=dict)
-    captures: frozenset[str] = frozenset()
+    capture: Callable[[str], bool] = lambda run: False
 
 
 def check_open(manifest: dict) -> None:
@@ -277,11 +278,25 @@ def _rules(caps: dict, edit: dict, ctx: Context) -> str:
     return f"wrote {len(rules)} behavior rule(s) for {edit['capability_id']}"
 
 
+def _capture_doc(body: bytes):
+    try:
+        return json.loads(body, object_pairs_hook=_no_duplicates)
+    except (ValueError, RecursionError, CurateRefused):
+        return None
+
+
+def valid_capture(body: bytes, run: str, task_id: str) -> bool:
+    doc = _capture_doc(body)
+    return (isinstance(doc, dict) and not schema.validate(doc, state.load_schema(CAPTURE_SCHEMA))
+            and doc["capture_id"] == run and doc["task_id"] == task_id)
+
+
 def _checked_captures(edit: dict, ctx: Context) -> list[str]:
     captures = edit.get("captures") or []
-    missing = sorted(set(captures) - ctx.captures)
+    missing = sorted(c for c in set(captures) if not ctx.capture(c))
     if not captures or missing:
-        raise CurateRefused(f"add needs captures that exist in C/runs; missing capture {', '.join(missing) or 'list'}")
+        raise CurateRefused("add needs captures that are valid capture records of this task in C/runs; "
+                            f"missing or invalid capture {', '.join(missing) or 'list'}")
     return sorted(captures)
 
 
