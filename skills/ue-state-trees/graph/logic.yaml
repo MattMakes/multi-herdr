@@ -1,0 +1,320 @@
+schema_version: 1
+skill: ue-state-trees
+source_digest: "sha256:6e7fc9928da734e10d74c23f8728f0ff97117597906384a753451683d312f8ab"
+kind: reference
+intent: >-
+  Reference for State Tree logic in Unreal Engine 5.8 C++: tasks, conditions,
+  evaluators, considerations, schemas, transitions, events, delegates, external
+  data, the component and AI setup, scheduled tick and Mass behaviours. Every
+  task needs a GetInstanceDataType override, and every node derives from a
+  CommonBase struct. Deep branches in references/state-tree-patterns.md cover
+  compilable node templates, FStateTreePropertyRef write-back, running a tree
+  without a component, runtime overrides, event consumption and debugging.
+  Deep branches in references/state-tree-mass-integration.md cover the Mass
+  schema, task template, execution context, entity traits, signals and
+  performance.
+triggers:
+  - phrase: "State Tree task, condition, evaluator or consideration in Unreal C++"
+    when: "the task writes or debugs a State Tree node in Unreal Engine C++"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "StateTree, FStateTreeExecutionContext or FStateTreeReference"
+    when: "the request names a State Tree type, component or schema"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Mass StateTree behaviour"
+    when: "a State Tree runs over Mass entities"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "GetInstanceData crashes or the node has no storage"
+    when: "a task reads instance data and the check on Memory fails"
+    depth: 1
+    source: {file: SKILL.md, section: Tasks}
+  - phrase: "custom node missing from the editor picker"
+    when: "a node struct does not appear in the State Tree editor"
+    depth: 1
+    source: {file: SKILL.md, section: Schemas}
+  - phrase: "schema Allow override fails in a Game or Shipping build"
+    when: "a custom UStateTreeSchema overrides an Allow function and the game target fails to compile"
+    depth: 1
+    source: {file: SKILL.md, section: Schemas}
+  - phrase: "utility selection between child states"
+    when: "a parent state must choose the best child by score"
+    depth: 1
+    source: {file: SKILL.md, section: Considerations}
+  - phrase: "scheduled tick or a sleeping tree"
+    when: "the tree must stop ticking when no task needs a tick"
+    depth: 1
+    source: {file: SKILL.md, section: Scheduled Tick}
+  - phrase: "finish a task from a callback or another thread"
+    when: "async work must finish a State Tree task later"
+    depth: 1
+    source: {file: SKILL.md, section: Async Completion}
+  - phrase: "deprecated State Tree API such as Start with a property bag"
+    when: "code uses a pre-5.8 State Tree function or macro"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - phrase: "write to a bound property with TStateTreePropertyRef"
+    when: "a node must write into a property owned by another node or a global parameter"
+    depth: 2
+    source: {file: references/state-tree-patterns.md, section: Writing back to a bound property with FStateTreePropertyRef}
+  - phrase: "run a State Tree without a component"
+    when: "a custom runner owns FStateTreeInstanceData and builds the execution context itself"
+    depth: 2
+    source: {file: references/state-tree-patterns.md, section: Running a tree yourself}
+  - phrase: "swap a linked State Tree at runtime"
+    when: "a Linked Asset state needs a per-instance tree override by gameplay tag"
+    depth: 2
+    source: {file: references/state-tree-patterns.md, section: FStateTreeReference and runtime overrides}
+  - phrase: "consume an event inside a node without corrupting the queue"
+    when: "a task reads and consumes an FStateTreeEvent while iterating events"
+    depth: 2
+    source: {file: references/state-tree-patterns.md, section: Consuming events inside a node}
+  - phrase: "debug an active State Tree instance"
+    when: "the task needs debug strings, active state names or last tick status"
+    depth: 2
+    source: {file: references/state-tree-patterns.md, section: Debugging}
+  - phrase: "UMassStateTreeSchema node base and GetDependencies"
+    when: "a Mass task, condition or evaluator must declare fragment requirements"
+    depth: 2
+    source: {file: references/state-tree-mass-integration.md, section: UMassStateTreeSchema}
+  - phrase: "signal a Mass entity to wake its State Tree"
+    when: "a Mass task must finish or activate through UMassSignalSubsystem"
+    depth: 2
+    source: {file: references/state-tree-mass-integration.md, section: Signals}
+  - phrase: "assign a State Tree to Mass entities with a trait"
+    when: "entities need UMassStateTreeTrait and its instance and shared fragments"
+    depth: 2
+    source: {file: references/state-tree-mass-integration.md, section: Entity setup}
+  - phrase: "State Tree cost over 10,000 Mass entities"
+    when: "the Mass State Tree processor is slow or blocks the Mass graph"
+    depth: 3
+    source: {file: references/state-tree-mass-integration.md, section: Performance notes}
+skill_links:
+  - type: depends_on
+    target: ue-cpp-foundations
+    reason: "State Tree nodes are USTRUCTs, and ue-cpp-foundations owns the USTRUCT, delegate and subsystem rules."
+  - type: composes_with
+    target: ue-mass-entity
+    when: ["the tree runs over Mass entities"]
+    reason: "ue-mass-entity owns processors, fragments, traits and queries that the Mass State Tree reference branch builds on."
+  - type: composes_with
+    target: ue-ai-navigation
+    when: ["the actor also needs perception, EQS or navigation"]
+    reason: "ue-ai-navigation owns behavior trees, perception and navigation that a State Tree can drive."
+  - type: composes_with
+    target: ue-gameplay-tags-messaging
+    when: ["the tree sends or reacts to FStateTreeEvent tags"]
+    reason: "ue-gameplay-tags-messaging declares the gameplay tags that State Tree events and transitions use."
+  - type: composes_with
+    target: ue-gameplay-framework
+    when: ["the tree runs on an AI controller"]
+    reason: "ue-gameplay-framework owns the controller, pawn and game-mode lifecycle around the tree."
+  - type: composes_with
+    target: ue-actor-component-architecture
+    when: ["a custom runner component owns FStateTreeInstanceData"]
+    reason: "ue-actor-component-architecture owns component ownership, ticking and replication setup."
+  - type: composes_with
+    target: ue-gameplay-abilities
+    reason: "abilities and effects can drive or react to State Tree state changes."
+  - type: similar_to
+    target: ue-ai-navigation
+    reason: "both choose AI logic for an Unreal agent; a State Tree is a hierarchical state machine and ue-ai-navigation covers behavior trees."
+topics:
+  - id: architecture
+    title: "Architecture and instance data"
+    triggers: ["UStateTree", "FStateTreeInstanceData", "FStateTreeExecutionContext", "Start and Tick"]
+    summary: "Nodes are USTRUCTs with const virtuals; mutable state lives in FStateTreeInstanceData that the owner keeps, and the context is rebuilt each tick."
+    source: {file: SKILL.md, section: Architecture}
+  - id: execution-contexts
+    title: "Execution context types"
+    triggers: ["FStateTreeReadOnlyExecutionContext", "FStateTreeWeakExecutionContext", "MakeStrongExecutionContext"]
+    summary: "5 contexts by capability; pick the narrowest one that compiles, and capture the weak context for latent work."
+    source: {file: SKILL.md, section: Execution Contexts}
+  - id: async-completion
+    title: "Async completion"
+    triggers: ["FinishTask", "latent task", "WeakContext"]
+    summary: "Capture a weak context from the live one and call FinishTask when the async work returns; a tick can also return a completion status."
+    source: {file: SKILL.md, section: Async Completion}
+  - id: schemas
+    title: "Schemas"
+    triggers: ["UStateTreeSchema", "IsStructAllowed", "CommonBase", "WITH_EDITOR Allow overrides"]
+    summary: "A schema picks the allowed nodes and context data; derive nodes from the CommonBase structs and guard the Allow overrides with WITH_EDITOR."
+    source: {file: SKILL.md, section: Schemas}
+  - id: tasks
+    title: "Tasks"
+    triggers: ["EnterState", "ExitState", "Tick", "GetInstanceDataType", "bShouldCallTick"]
+    summary: "Override GetInstanceDataType or the instance data has no storage; set behavior flags in the constructor and write only to Context.GetInstanceData."
+    source: {file: SKILL.md, section: Tasks}
+  - id: conditions
+    title: "Conditions"
+    triggers: ["TestCondition", "EStateTreeExpressionOperand", "DeltaIndent"]
+    summary: "TestCondition must be pure because selection may call it several times a frame; Operand and DeltaIndent build grouped expressions."
+    source: {file: SKILL.md, section: Conditions}
+  - id: considerations
+    title: "Considerations and utility scoring"
+    triggers: ["FStateTreeConsiderationCommonBase", "GetScore", "TrySelectChildrenWithHighestUtility"]
+    summary: "Considerations score states for the 2 utility selection behaviors; the schema must allow them, and the API is experimental."
+    source: {file: SKILL.md, section: Considerations}
+  - id: evaluators
+    title: "Evaluators"
+    triggers: ["TreeStart", "TreeStop", "global data provider"]
+    summary: "Evaluators are global, tick before transitions, and need GetInstanceDataType like tasks."
+    source: {file: SKILL.md, section: Evaluators}
+  - id: transitions
+    title: "Transitions"
+    triggers: ["EStateTreeTransitionTrigger", "EStateTreeTransitionPriority", "RequestTransition"]
+    summary: "Triggers are a bitmask; the first transition of the highest priority wins; gate OnTick transitions with conditions."
+    source: {file: SKILL.md, section: Transitions}
+  - id: delegates
+    title: "Delegates"
+    triggers: ["FStateTreeDelegateDispatcher", "FStateTreeDelegateListener", "BindDelegate", "UnbindDelegate"]
+    summary: "Bind a listener in EnterState and unbind it in ExitState; a dispatcher broadcast fires OnDelegate transitions."
+    source: {file: SKILL.md, section: Delegates}
+  - id: state-selection
+    title: "State types and selection behaviors"
+    triggers: ["EStateTreeStateSelectionBehavior", "LinkedAsset", "MaxStates"]
+    summary: "7 selection behaviors choose among children; the active path is capped at 8 states, so flatten with subtrees or linked assets."
+    source: {file: SKILL.md, section: State Types and Selection}
+  - id: events
+    title: "Events"
+    triggers: ["FStateTreeEvent", "SendStateTreeEvent", "ForEachEvent", "ConsumeEvent"]
+    summary: "Events are gameplay-tag messages with a payload; a queue holds 64 per instance; iterate with ForEachEvent."
+    source: {file: SKILL.md, section: Events}
+  - id: external-data
+    title: "External data and context actor"
+    triggers: ["TStateTreeExternalDataHandle", "LinkExternalData", "Category Context property"]
+    summary: "Link external handles in Link and return true; reach the owner actor with a Context-category instance property because no FStateTreeActorContext type exists."
+    source: {file: SKILL.md, section: External Data}
+  - id: component-setup
+    title: "Component and AI setup"
+    triggers: ["UStateTreeComponent", "UStateTreeAIComponent", "SetStartLogicAutomatically", "FStateTreeReference"]
+    summary: "Use UStateTreeAIComponent on AI controllers, write bStartLogicAutomatically through its setter, and mutate parameters through GetMutableParameters."
+    source: {file: SKILL.md, section: Component and AI Setup}
+  - id: scheduled-tick
+    title: "Scheduled tick"
+    triggers: ["FStateTreeScheduledTick", "bConsideredForScheduling", "FStateTreeExecutionExtension"]
+    summary: "A tree whose tasks all skip ticking can sleep; scheduled tick requests wake it, and the component schema can disable the feature."
+    source: {file: SKILL.md, section: Scheduled Tick}
+  - id: mass-overview
+    title: "Mass entity integration overview"
+    triggers: ["UMassStateTreeSchema", "FMassStateTreeTaskBase"]
+    summary: "Mass behaviors use the Mass schema and node bases; setup details sit in the Mass reference file."
+    source: {file: SKILL.md, section: Mass Entity Integration}
+  - id: deprecated-api
+    title: "Deprecated API"
+    triggers: ["UE_DEPRECATED 5.8", "AddDelegateListener", "STATETREE_POD_INSTANCEDATA"]
+    summary: "15 old forms and their 5.8 replacements, each with a header source."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["storing the execution context", "mutating the node struct", "side effects in TestCondition"]
+    summary: "9 recurring bugs, from the missing GetInstanceDataType override to exceeding MaxStates."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: pattern-task-event
+    title: "Task template with instance data and an event"
+    triggers: ["timed event task", "task template"]
+    summary: "A compilable task with an instance-data struct, the GetInstanceDataType override and an event reaction."
+    source: {file: references/state-tree-patterns.md, section: Task with instance data and an event}
+  - id: pattern-actor-subsystem
+    title: "Task reading the context actor and a world subsystem"
+    triggers: ["ReachTarget task", "Link with external data"]
+    summary: "A task that binds the context actor and links a world subsystem through the linker."
+    source: {file: references/state-tree-patterns.md, section: Task reading the context actor and a world subsystem}
+  - id: pattern-latent-task
+    title: "Latent task finished from a callback"
+    triggers: ["async load task", "FStateTreeWeakExecutionContext FinishTask"]
+    summary: "A task starts async loading and finishes through a weak execution context when the load completes."
+    source: {file: references/state-tree-patterns.md, section: Latent task finished from a callback}
+  - id: pattern-condition-evaluator-consideration
+    title: "Condition, evaluator and consideration templates"
+    triggers: ["health condition", "nearest threat evaluator", "distance consideration"]
+    summary: "3 compilable templates for a pure condition, a global evaluator that reads a subsystem, and a utility consideration."
+    source: {file: references/state-tree-patterns.md, section: Condition template}
+  - id: pattern-delegate-task
+    title: "Delegate-driven task"
+    triggers: ["wait for signal task", "OnDelegate transition"]
+    summary: "A task that binds a delegate listener on enter and unbinds it on exit."
+    source: {file: references/state-tree-patterns.md, section: Delegate-driven task}
+  - id: pattern-property-ref
+    title: "Writing back through FStateTreePropertyRef"
+    triggers: ["TStateTreePropertyRef", "GetMutablePtr", "PropertyBindingUtils"]
+    summary: "A property ref writes into a property elsewhere in the tree; Build.cs also needs PropertyBindingUtils."
+    source: {file: references/state-tree-patterns.md, section: Writing back to a bound property with FStateTreePropertyRef}
+  - id: pattern-custom-runner
+    title: "Running a tree yourself"
+    triggers: ["custom runner component", "TickUpdateTasks"]
+    summary: "A component holds Transient instance data, sets the collect-external-data callback, then starts and ticks the context."
+    source: {file: references/state-tree-patterns.md, section: Running a tree yourself}
+  - id: pattern-reference-overrides
+    title: "FStateTreeReference and runtime overrides"
+    triggers: ["AddLinkedStateTreeOverrides", "SetValueFloat", "InitialGlobalParameters"]
+    summary: "Set global parameters through GetMutableParameters and swap Linked Asset states by exact gameplay tag."
+    source: {file: references/state-tree-patterns.md, section: FStateTreeReference and runtime overrides}
+  - id: pattern-consume-events
+    title: "Consuming events inside a node"
+    triggers: ["ForEachEvent Break", "ConsumeEvent after the loop"]
+    summary: "Record the match inside the lambda and consume it after the loop, because ConsumeEvent inside the lambda mutates the array under iteration."
+    source: {file: references/state-tree-patterns.md, section: Consuming events inside a node}
+  - id: pattern-transition-design
+    title: "Transition design patterns"
+    triggers: ["reactive, polled, sequential or interrupt transition", "EStateTreeSelectionFallback"]
+    summary: "5 transition patterns with their triggers and uses; interrupts use Critical priority."
+    source: {file: references/state-tree-patterns.md, section: Transition design}
+  - id: pattern-debugging
+    title: "Debugging State Trees"
+    triggers: ["GetDebugInfo", "GetActiveStateNames", "GetLastTickStatus"]
+    summary: "Override GetDebugInfo, use component debug strings under WITH_GAMEPLAY_DEBUGGER, and label instances through an execution extension."
+    source: {file: references/state-tree-patterns.md, section: Debugging}
+  - id: mass-schema
+    title: "Mass schema and node bases"
+    triggers: ["UMassStateTreeSchema", "GetDependencies", "FMassStateTreeConditionBase", "ExecutionFlags"]
+    summary: "The Mass schema allows only the 4 Mass node bases, each adds GetDependencies, and behaviors run on standalone and server only."
+    source: {file: references/state-tree-mass-integration.md, section: UMassStateTreeSchema}
+  - id: mass-task-template
+    title: "Mass task template"
+    triggers: ["Mass seek task", "FMassStateTreeTaskBase"]
+    summary: "A compilable Mass task that declares its fragment dependencies and reads fragments through the Mass context."
+    source: {file: references/state-tree-mass-integration.md, section: Mass task template}
+  - id: mass-execution-context
+    title: "FMassStateTreeExecutionContext"
+    triggers: ["SetEntity", "GetEntityManager", "four-parameter constructor"]
+    summary: "Call SetEntity per entity before Start or Tick; the 6-parameter constructor is deprecated."
+    source: {file: references/state-tree-mass-integration.md, section: FMassStateTreeExecutionContext}
+  - id: mass-entity-setup
+    title: "Mass entity setup and fragments"
+    triggers: ["UMassStateTreeTrait", "FMassStateTreeInstanceFragment", "FMassStateTreeSharedFragment"]
+    summary: "The trait adds an instance fragment per entity and a const shared fragment per archetype; never write the shared fragment at runtime."
+    source: {file: references/state-tree-mass-integration.md, section: Entity setup}
+  - id: mass-subsystem-processor
+    title: "Mass subsystem and processor"
+    triggers: ["UMassStateTreeSubsystem", "UMassStateTreeProcessor", "DynamicStateTreeProcessorClass"]
+    summary: "The subsystem pools instance data and creates a signal-driven processor per requirement set; do not spawn processors yourself."
+    source: {file: references/state-tree-mass-integration.md, section: UMassStateTreeSubsystem}
+  - id: mass-signals
+    title: "Mass signals"
+    triggers: ["StateTreeActivate", "NewStateTreeTaskRequired", "SignalEntitiesDeferred"]
+    summary: "Signal names come first in UMassSignalSubsystem calls; use the Deferred variants inside Execute."
+    source: {file: references/state-tree-mass-integration.md, section: Signals}
+  - id: mass-performance
+    title: "Mass performance notes"
+    triggers: ["signals beat ticking", "AddReadOnly", "pooled instance data"]
+    summary: "6 rules: signal instead of poll, batch, declare read-only access, pool instance data, stay shallow and profile per entity cost."
+    source: {file: references/state-tree-mass-integration.md, section: Performance notes}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names Mass StateTree but omits the deep branches in references/state-tree-patterns.md: FStateTreePropertyRef write-back, a custom runner, runtime overrides and debugging."
+    target: references/state-tree-patterns.md
+  - code: other
+    severity: low
+    detail: "Related Skills lists ue-gameplay-cameras, but no section of SKILL.md or its references uses cameras."
+    target: ue-gameplay-cameras
+  - code: other
+    severity: low
+    detail: "Async Completion does not name ue-async-threading for thread-safety rules, although it covers finishing a task from another thread."
+    target: ue-async-threading
+  - code: other
+    severity: low
+    detail: "The skill gives no verify step such as a build or editor compile check; ue-build-verify and ue-testing-debugging are not named."
+    target: ue-build-verify
