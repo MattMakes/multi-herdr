@@ -79,7 +79,12 @@ fn send(port: u16, method: &str, path: &str, headers: &[(&str, String)]) -> Resp
 }
 
 fn get(s: &Served, path: &str) -> Resp {
-    send(s.port, "GET", path, &[("Host", format!("127.0.0.1:{}", s.port))])
+    send(
+        s.port,
+        "GET",
+        path,
+        &[("Host", format!("127.0.0.1:{}", s.port))],
+    )
 }
 
 fn ok(s: &Served, path: &str) -> Value {
@@ -199,7 +204,9 @@ impl Seeder {
     fn closed_runs(&mut self, prefix: &str, enabled: bool, count: u32) {
         for n in 0..count {
             let run = format!("{prefix}-{n}");
-            self.store.record_run_start(&run, &self.key, enabled).unwrap();
+            self.store
+                .record_run_start(&run, &self.key, enabled)
+                .unwrap();
             self.store.record_run_close(&run).unwrap();
         }
     }
@@ -397,10 +404,7 @@ fn memory_overview_reports_totals_lists_and_filters() {
 fn assert_detail(body: &Value, seeded: &Seeded) {
     assert_eq!(body["memory"]["memory_id"], seeded.helpful);
     assert_eq!(body["body"], "Body about sqlite writers");
-    assert_eq!(
-        body["memory"]["applies_when"]["context"],
-        "sqlite writers"
-    );
+    assert_eq!(body["memory"]["applies_when"]["context"], "sqlite writers");
     assert_eq!(body["memory"]["citations"].as_array().unwrap().len(), 2);
     let links = body["links"].as_array().unwrap();
     assert_eq!(links.len(), 1);
@@ -449,7 +453,11 @@ fn memory_routes_refuse_bad_input_foreign_hosts_and_writes() {
         assert_error(&get(&s, path), status, path);
     }
     let foreign = [("Host", format!("evil.example:{}", s.port))];
-    assert_error(&send(s.port, "GET", "/api/memory", &foreign), 403, "a foreign host");
+    assert_error(
+        &send(s.port, "GET", "/api/memory", &foreign),
+        403,
+        "a foreign host",
+    );
     let credentials = [
         ("Host", format!("127.0.0.1:{}", s.port)),
         ("Origin", format!("http://127.0.0.1:{}", s.port)),

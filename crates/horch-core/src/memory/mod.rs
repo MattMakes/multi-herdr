@@ -54,8 +54,8 @@ fn repository_root(project: &Path) -> Result<PathBuf> {
 }
 
 fn linked_root(dir: &Path, dotgit: &Path) -> Result<PathBuf> {
-    let text = std::fs::read_to_string(dotgit)
-        .with_context(|| format!("reading {}", dotgit.display()))?;
+    let text =
+        std::fs::read_to_string(dotgit).with_context(|| format!("reading {}", dotgit.display()))?;
     let Some(gitdir) = text.trim().strip_prefix("gitdir: ") else {
         return Ok(dir.to_owned());
     };

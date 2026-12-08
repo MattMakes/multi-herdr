@@ -197,7 +197,14 @@ fn linked_worktrees_share_a_project_key_and_other_repos_do_not() {
     git(
         &git_bin,
         &main,
-        &["worktree", "add", "-q", "-b", "side", linked.to_str().unwrap()],
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "side",
+            linked.to_str().unwrap(),
+        ],
     );
     std::fs::create_dir_all(linked.join("src")).unwrap();
 
@@ -344,7 +351,10 @@ fn file_citations_store_sha256_digests_and_proposals_stay_out_of_active_lists() 
     let id = store.propose(&input, &repo_root).unwrap();
     let record = store.get(id).unwrap();
     let expected = horch_core::digest::sha256_bytes(b"fn main() {}\n").to_string();
-    assert_eq!(record.citations[0].file_digest.as_deref(), Some(expected.as_str()));
+    assert_eq!(
+        record.citations[0].file_digest.as_deref(),
+        Some(expected.as_str())
+    );
     assert_eq!(record.citations[1].file_digest, None);
 
     let missing = ProposalInput {

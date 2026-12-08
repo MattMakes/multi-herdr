@@ -123,7 +123,9 @@ pub enum MemoryError {
 impl fmt::Display for MemoryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            MemoryError::Validation(reason) => write!(f, "the memory proposal is refused: {reason}"),
+            MemoryError::Validation(reason) => {
+                write!(f, "the memory proposal is refused: {reason}")
+            }
             MemoryError::MemoryDisabled => write!(f, "fleet memory is off for this session"),
             MemoryError::NotFound(id) => write!(f, "memory {id} does not exist"),
             MemoryError::RunNotFound(run) => write!(f, "the memory store has no run {run}"),

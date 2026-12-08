@@ -17,8 +17,7 @@ fn refuse(reason: String) -> Result<(), MemoryError> {
 fn context_line(context: &str) -> Result<(), MemoryError> {
     if context.trim().is_empty() {
         return refuse(
-            "applies_when.context is empty; write 1 line that says when this memory applies"
-                .into(),
+            "applies_when.context is empty; write 1 line that says when this memory applies".into(),
         );
     }
     if context.contains(['\n', '\r']) {
@@ -30,9 +29,9 @@ fn context_line(context: &str) -> Result<(), MemoryError> {
 fn project_scope(input: &ProposalInput) -> Result<(), MemoryError> {
     let kind = input.content.kind().as_str();
     match (&input.content, &input.applies_when.project_key) {
-        (MemoryContent::Principle { .. }, Some(_)) => refuse(
-            "a principle applies to every project; remove applies_when.project_key".into(),
-        ),
+        (MemoryContent::Principle { .. }, Some(_)) => {
+            refuse("a principle applies to every project; remove applies_when.project_key".into())
+        }
         (MemoryContent::Principle { .. }, None) => Ok(()),
         (_, None) => refuse(format!(
             "a {kind} belongs to 1 project; set applies_when.project_key"
@@ -143,7 +142,10 @@ fn is_worker_role(text: &str) -> bool {
     };
     digits(number)
         && name.split('-').all(|part| {
-            !part.is_empty() && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
         })
         && name.bytes().any(|b| b.is_ascii_lowercase())
 }
@@ -152,8 +154,10 @@ fn is_file_path(text: &str) -> bool {
     if text.contains(char::is_whitespace) {
         return false;
     }
-    let has_extension = Path::new(text)
-        .extension()
-        .is_some_and(|e| e.to_string_lossy().bytes().all(|b| b.is_ascii_alphanumeric()));
+    let has_extension = Path::new(text).extension().is_some_and(|e| {
+        e.to_string_lossy()
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric())
+    });
     text.contains('/') || has_extension
 }

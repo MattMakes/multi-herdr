@@ -1269,7 +1269,10 @@ mod v12_tests {
         assert_eq!(count(&conn, "SELECT count(*) FROM task_deps"), 1);
         assert_eq!(count(&conn, "SELECT count(*) FROM task_files"), 1);
         assert_eq!(count(&conn, "SELECT count(*) FROM task_steps"), 1);
-        assert_eq!(count(&conn, "SELECT count(*) FROM pragma_foreign_key_check"), 0);
+        assert_eq!(
+            count(&conn, "SELECT count(*) FROM pragma_foreign_key_check"),
+            0
+        );
         let kept: (String, String, String) = conn
             .query_row(
                 "SELECT work_kind, review_mode, skills FROM tasks WHERE task_id = 't1'",

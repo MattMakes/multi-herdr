@@ -96,7 +96,12 @@ impl MemoryStore {
         Ok(enabled.unwrap_or(false))
     }
 
-    pub fn record_run_start(&mut self, run_id: &str, project_key: &str, enabled: bool) -> Result<()> {
+    pub fn record_run_start(
+        &mut self,
+        run_id: &str,
+        project_key: &str,
+        enabled: bool,
+    ) -> Result<()> {
         self.immediate(|tx| {
             tx.execute(
                 "INSERT INTO memory_runs (run_id, project_key, memory_enabled, started_at)

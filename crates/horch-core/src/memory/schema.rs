@@ -2,8 +2,7 @@ use anyhow::{bail, Context, Result};
 use rusqlite::{Connection, TransactionBehavior};
 
 use super::model::{
-    CitationKind, LinkKind, MemoryKind, MemoryStatus, PrincipleOrigin, RecallVerdict,
-    RecheckReason,
+    CitationKind, LinkKind, MemoryKind, MemoryStatus, PrincipleOrigin, RecallVerdict, RecheckReason,
 };
 
 pub const VERSION: i64 = 1;

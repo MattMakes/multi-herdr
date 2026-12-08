@@ -975,7 +975,12 @@ fn mem_separation_memory_never_references_skills() {
     let found = forbidden_lines(
         &root,
         &files,
-        &["crate::skills", "horch_core::skills", "SkillCatalog", "skills::"],
+        &[
+            "crate::skills",
+            "horch_core::skills",
+            "SkillCatalog",
+            "skills::",
+        ],
     );
     assert!(
         found.is_empty(),
