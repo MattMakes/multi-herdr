@@ -66,8 +66,9 @@ def _written(args) -> tuple[Path, dict, int]:
     with state.transition(state.load(args.task)):
         t = curate.require_open(state.load(args.task))
         doc = _curated(t, edits)
-        authority.record(t, t.c / OUTPUT, state.validate(t.c / OUTPUT, doc, "capability-list"))
+        state.validate(t.c / OUTPUT, doc, "capability-list")
         state.record_clean_ids(t, doc)
+        authority.record(t, t.c / OUTPUT, doc)
     return t.c, doc, len(edits["edits"])
 
 

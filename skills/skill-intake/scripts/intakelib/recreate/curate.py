@@ -112,6 +112,16 @@ def _free(caps: dict, cid: str) -> None:
         raise CurateRefused(f"capability {cid!r} exists already")
 
 
+def _fresh(caps: dict, cid: str, ctx: Context) -> str:
+    _free(caps, cid)
+    clean = ctx.clean(cid)
+    holder = next((c["capability_id"] for c in caps.values() if c.get("clean_id") == clean), None)
+    if holder:
+        raise CurateRefused(f"the clean id of {cid!r} belongs to {holder!r}, which kept it at a rename; "
+                            "give the new capability another id")
+    return clean
+
+
 def _union(a: list, b: list) -> list:
     return list(dict.fromkeys([*a, *b]))
 
@@ -178,10 +188,10 @@ def _distinct(values: list[str]) -> None:
         raise CurateRefused("split parts repeat a capability id or a file")
 
 
-def _free_parts(caps: dict, parts: list[dict]) -> None:
+def _free_parts(caps: dict, parts: list[dict], ctx: Context) -> None:
     ids = [p["capability_id"] for p in parts]
     for cid in ids:
-        _free(caps, cid)
+        _fresh(caps, cid, ctx)
     _distinct(ids)
 
 
@@ -195,11 +205,11 @@ def _check_held(source: dict, files: set[str]) -> None:
                             "or split the rest and rename the source")
 
 
-def _split_files(caps: dict, source: dict, edit: dict) -> set[str]:
+def _split_files(caps: dict, source: dict, edit: dict, ctx: Context) -> set[str]:
     parts = edit.get("parts") or []
     if not parts:
         raise CurateRefused("split needs a parts list")
-    _free_parts(caps, parts)
+    _free_parts(caps, parts, ctx)
     files = [f for p in parts for f in p["files"]]
     _distinct(files)
     _check_held(source, set(files))
@@ -216,7 +226,7 @@ def _remove(source: dict, moved: set[str], ctx: Context) -> None:
 
 def _split(caps: dict, edit: dict, ctx: Context) -> str:
     source = _need(caps, edit["capability_id"])
-    moved = _split_files(caps, source, edit)
+    moved = _split_files(caps, source, edit, ctx)
     caps.update({part["capability_id"]: _part(source, part, ctx) for part in edit["parts"]})
     _remove(source, moved, ctx)
     return f"split {', '.join(p['capability_id'] for p in edit['parts'])} out of {edit['capability_id']}"
@@ -290,7 +300,7 @@ def _observed(head: dict, captures: list[str]) -> dict:
 
 
 def _add(caps: dict, edit: dict, ctx: Context) -> str:
-    _free(caps, edit["capability_id"])
+    _fresh(caps, edit["capability_id"], ctx)
     captures = _checked_captures(edit, ctx)
     caps[edit["capability_id"]] = _observed(_observed_head(edit, captures, ctx), captures)
     return f"added {edit['capability_id']} from {', '.join(captures)}"
@@ -330,6 +340,9 @@ def apply(doc: dict, edits: dict, at: str, ctx: Context) -> dict:
     caps = {c["capability_id"]: c for c in out["capabilities"]}
     records = _run_edits(caps, edits, at, ctx)
     out["capabilities"] = [caps[cid] for cid in sorted(caps)]
+    shared = state.shared_clean_ids(out["capabilities"])
+    if shared:
+        raise CurateRefused(f"2 capabilities share the clean id {', '.join(shared)}")
     out["curation"] = [*out.get("curation", []), *records]
     _reset_graph(out)
     return out

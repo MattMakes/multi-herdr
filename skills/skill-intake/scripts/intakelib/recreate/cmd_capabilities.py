@@ -60,8 +60,9 @@ def _curated(t: task.Task) -> dict | None:
 
 def _rebuilt(t: task.Task, read_cap: int) -> dict:
     result = _build(t, read_cap)
-    authority.record(t, t.c / OUTPUT, state.validate(t.c / OUTPUT, result, "capability-list"))
+    state.validate(t.c / OUTPUT, result, "capability-list")
     state.record_clean_ids(t, result)
+    authority.record(t, t.c / OUTPUT, result)
     cmd_acquire.set_phase(t, "capabilities")
     return result
 

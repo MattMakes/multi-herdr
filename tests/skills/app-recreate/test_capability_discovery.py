@@ -422,6 +422,24 @@ class CurateRulesTest(CurateCase):
         self.assertRegex(caps["receipts"]["clean_id"], CLEAN_ID)
         self.assertNotEqual(caps["receipts"]["clean_id"], caps["billing"]["clean_id"])
 
+    def test_an_id_that_a_renamed_capability_held_is_not_given_again(self):
+        c = self.receipts_task()
+        rename = {"op": "rename", "capability_id": "billing", "to": "invoices"}
+        reuse = {"op": "split", "capability_id": "invoices", "parts": [
+            {"capability_id": "billing", "files": ["src/billing/receipt.py"]}]}
+        before = (c / "capabilities.json").read_bytes()
+        code, err = self.curate(c, self.edits(rename, reuse))
+        self.assertEqual(code, 2, err)
+        self.assertIn("clean id", err)
+        self.assertEqual((c / "capabilities.json").read_bytes(), before)
+        code, err = self.curate(c, self.edits(rename))
+        self.assertEqual(code, 0, err)
+        code, err = self.curate(c, self.edits(reuse))
+        self.assertEqual(code, 2, err)
+        self.assertIn("clean id", err)
+        ids = [cap["clean_id"] for cap in self.caps(c)["capabilities"]]
+        self.assertEqual(len(ids), len(set(ids)))
+
     def test_a_split_that_empties_its_source_is_refused(self):
         c = self.receipts_task()
         code, err = self.curate(c, self.edits({"op": "split", "capability_id": "billing", "parts": [
