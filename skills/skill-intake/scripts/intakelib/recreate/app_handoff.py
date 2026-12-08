@@ -271,8 +271,8 @@ def _wrong_folder(run: HandoffRun, draft: Draft) -> str | None:
 
 
 def _other_capability(run: HandoffRun, draft: Draft) -> str | None:
-    cap = draft.spec["unit"]["capability_id"]
-    return None if cap == draft.unit else f"the spec names capability {cap}; the plan gives unit {draft.unit} its own"
+    unit, cap = draft.spec["unit"]["unit_id"], draft.spec["unit"]["capability_id"]
+    return None if unit == cap else f"unit_id {unit} differs from capability_id {cap}"
 
 
 def _not_build(run: HandoffRun, draft: Draft) -> str | None:

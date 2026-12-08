@@ -752,6 +752,15 @@ class HandoffLeakageTest(HandoffCase):
                 self.assert_rejected(path)
                 self.assertEqual(list((self.k / "handoff").glob("*/spec.json")), [])
 
+    def test_unit_id_must_equal_its_capability_id(self) -> None:
+        spec = make_spec("cart-totals")
+        spec["unit"]["capability_id"] = "receipt-print"
+        r = self.cli("handoff", self.draft(spec))
+        self.assertEqual((r.returncode, json.loads(r.stdout)["handed_off"]), (1, []), r.stderr)
+        self.assertIn("unit_id cart-totals differs from capability_id receipt-print", r.stdout + r.stderr)
+        self.assertFalse(self.handed_off("cart-totals").exists())
+        self.assertFalse(self.handed_off("receipt-print").exists())
+
     def test_graph_of_another_capability_list_is_refused(self) -> None:
         self.bind_graph("0" * 64)
         r = self.cli("handoff", self.draft(make_spec("cart-totals")))
