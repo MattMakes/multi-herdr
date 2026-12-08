@@ -533,7 +533,6 @@ export function gauge(pool, reading) {
 }
 
 const SPARK_BOX = { viewBox: '0 0 88 24', width: 88, height: 24, role: 'img' };
-const STRETCHED_BOX = { ...SPARK_BOX, width: '100%', height: 36, preserveAspectRatio: 'none' };
 const sparkPath = (points, stroke) =>
   el('path', { d: linePath(points), stroke, 'stroke-width': 2, fill: 'none', 'vector-effect': 'non-scaling-stroke' });
 const sparkPoint = (value, i, { step, max }) => [2 + i * step, 22 - 20 * value / max];
@@ -546,16 +545,7 @@ export function sparkline(values, name, options = {}) {
   const points = sparkPoints(doubled(values.map(num)));
   const line = sparkPath(points, paintOf(colorIndex(name, options.roster)));
   const tip = tipAttrs(sparkTip(name, values, options.format ?? integer));
-  return el('svg', options.stretch ? STRETCHED_BOX : SPARK_BOX, line, tip);
-}
-
-const trendHeading = (name, roster) => `<strong>${legendText(name, colorIndex(name, roster))}</strong>`;
-const trendTotal = text => `<span class="trend-total">${text}</span>`;
-
-export function trendCard(name, values, count, { roster } = {}) {
-  const total = `${integer(count)} invocations`;
-  const content = trendHeading(name, roster) + sparkline(values, name, { roster, stretch: true }) + trendTotal(total);
-  return el('button', { class: 'trend-card', 'data-teammate-drawer': name }, content, tipAttrs(`Open teammate ${name} · ${total}`));
+  return el('svg', SPARK_BOX, line, tip);
 }
 
 const heatOpacity = share => .12 + .88 * Math.sqrt(share);
