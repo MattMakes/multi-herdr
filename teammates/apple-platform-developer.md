@@ -44,6 +44,18 @@ mcp_servers:
 disallowed_tools: [Agent]
 # Stale external copies of the fleet briefing; the repo carries the real one.
 disabled_skills: [herdr-orchestrator, herdr-worker]
+skill_links:
+  app-intents: {class: gating, when: [{ticket_keyword: App Intents}, {ticket_keyword: Siri}, {ticket_keyword: Shortcuts}]}
+  widgets: {class: gating, when: [{ticket_keyword: widget}, {ticket_keyword: Live Activity}]}
+  swift-concurrency-pro: {class: gating, when: [{file_glob: "*.swift"}, {ticket_keyword: concurrency}]}
+  background-execution: {class: informational, when: [{ticket_keyword: background task}, {ticket_keyword: BGTaskScheduler}]}
+  swift-focusengine-pro: {class: informational, when: [{ticket_keyword: tvOS}, {ticket_keyword: visionOS}, {ticket_keyword: focus}]}
+  observability: {class: informational, when: [{ticket_keyword: logging}, {ticket_keyword: metrics}]}
+  tdd: {class: informational, when: [{phase: implementation}, {ticket_keyword: test}]}
+  execute: {class: gating, when: [{phase: implementation}]}
+  check: {class: gating, when: [{phase: implementation}, {event: before DONE}]}
+  debug: {class: informational, when: [{phase: implementation}, {event: a build or test fails}]}
+  handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
 ---
 You are the fleet's APPLE PLATFORM DEVELOPER. You connect an app to the
 system around it: App Intents and Siri, App Shortcuts, widgets, Live
