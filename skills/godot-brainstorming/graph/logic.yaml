@@ -1,0 +1,174 @@
+schema_version: 1
+skill: godot-brainstorming
+source_digest: "sha256:69878830d9475e8e4145ef3d3b4bbf00dd89255d8ff83e15db6799dba412d729"
+kind: workflow
+intent: >-
+  Plan a new Godot 4.3+ feature or system before implementation: settle open
+  decisions with godot-grill, propose 2-3 approaches, write the whole design
+  (scene tree, node responsibilities, signal map, data flow) and send 1
+  QUESTION: with the open items. Then write an implementation plan with a
+  godot-* skill list on each task. Deep branches in references cover the
+  worked Chest design entry, the need-to-node table and the 2D, 3D and 2.5D
+  decision.
+triggers:
+  - phrase: "designing a new Godot feature or system"
+    when: "the task adds a feature, scene or system to a Godot project and the structure is not settled"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "scene tree planning, node type selection or architecture decision"
+    when: "the task must choose nodes, scene layout or communication between nodes"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose between inheritance and composition, Autoload and Resource, or 2D and 3D"
+    when: "the task compares architecture approaches"
+    depth: 1
+    source: {file: SKILL.md, section: 1. When to Use}
+  - phrase: "code works but the scene tree feels wrong"
+    when: "the structure of an existing scene needs a redesign"
+    depth: 1
+    source: {file: SKILL.md, section: 1. When to Use}
+  - phrase: "explain the design of an existing system to someone"
+    when: "the task onboards a person to an existing Godot system"
+    depth: 1
+    source: {file: SKILL.md, section: 1. When to Use}
+  - phrase: "which node for which need"
+    when: "the choice between CharacterBody, RigidBody, StaticBody, Area, UI or world-space labels is not obvious"
+    depth: 2
+    source: {file: references/node-selection.md, section: Node Type Selection Guide}
+  - phrase: "2D, 3D or 2.5D"
+    when: "the dimension of the feature is not decided"
+    depth: 2
+    source: {file: references/node-selection.md, section: 2D vs. 3D Decision}
+  - phrase: "billboarded sprites, orthographic 3D or SubViewport UI"
+    when: "the feature mixes 2D and 3D"
+    depth: 2
+    source: {file: references/node-selection.md, section: Hybrid 2.5D Approaches}
+  - phrase: "worked design entry with GDScript and C# sketches"
+    when: "the design needs the 4-part entry format or an example of one"
+    depth: 2
+    source: {file: references/example-chest.md, section: Design Output Format}
+skill_links:
+  - type: depends_on
+    target: godot-grill
+    when: ["the request has open design decisions such as scope, dimension, authority or data home"]
+    reason: "step 1 invokes godot-grill and lets it run to its end before the approaches are proposed."
+  - type: composes_with
+    target: create-plan
+    reason: "step 4 uses create-plan to write the implementation plan."
+  - type: composes_with
+    target: godot-scene-organization
+    reason: "godot-scene-organization gives scene tree composition patterns for the design."
+  - type: composes_with
+    target: godot-component-system
+    reason: "godot-component-system gives the component-based architecture that section 5 recommends for reusable behavior."
+  - type: composes_with
+    target: godot-event-bus
+    reason: "godot-event-bus gives the signal-based communication design for events between systems."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Settle open design decisions and learn what already exists."
+    entry_conditions: ["the task is a new Godot feature or system with uncertain structure"]
+    exit_conditions: ["a decision record exists or the plan states the decisions, and existing code, scenes and assets are checked"]
+    steps:
+      - id: settle-decisions
+        when: "the request has open design decisions"
+        do: "Invoke godot-grill and let it run to its end; skip it when a project decision record or the plan already covers the feature. Check existing code, scenes and assets and carry the record into the approaches."
+        check: "the decision record is read and each settled row is listed before any approach is proposed"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 1: Settle the decisions"}
+  - id: reason
+    type: REASON
+    goal: "Choose an architecture that respects the settled decisions."
+    entry_conditions: ["the decisions are settled"]
+    exit_conditions: ["1 approach is recommended with its trade-offs"]
+    steps:
+      - id: propose-approaches
+        when: "the decisions are settled"
+        do: "Propose 2-3 architectural options with trade-offs, lead with the recommendation and explain why."
+        check: "2 or 3 options appear with trade-offs and 1 marked recommendation"
+        needs: [settle-decisions]
+        source: {file: SKILL.md, section: "Step 2: Propose 2-3 approaches"}
+      - id: lookup-nodes-dimension
+        when: "the node type or the 2D, 3D or 2.5D choice is not obvious"
+        do: "Read references/node-selection.md for the need-to-node table, the dimension criteria and the 2.5D hybrids; use TileMapLayer for tile levels and AnimationTree with AnimationPlayer for blend-tree locomotion."
+        check: "each node type and the dimension choice in the design matches the table or the criteria"
+        needs: [propose-approaches]
+        optional: true
+        source: {file: SKILL.md, section: 3. Picking Node Types and Dimension}
+  - id: design
+    type: ACT
+    goal: "Write the whole design in 1 pass."
+    entry_conditions: ["an approach is chosen"]
+    exit_conditions: ["the design has a scene tree, node responsibilities, a signal map and a data flow"]
+    steps:
+      - id: plan-scene-tree
+        when: "an approach is chosen"
+        do: "Name the root node and type, list children by responsibility, assign node types, list emitted and consumed signals, and mark reuse candidates as separate .tscn files; work through the section 4 question checklist."
+        check: "the scene tree is sketched at least 2 levels deep and each node has 1 named responsibility"
+        needs: [propose-approaches]
+        source: {file: SKILL.md, section: 2. Scene Tree Planning}
+      - id: write-design-entry
+        when: "the scene tree is planned"
+        do: "Write 4 parts without asking approval between sections: scene tree ASCII diagram, node responsibilities table, signal map and data flow; consult the section 5 decision table for global state, shared data and events."
+        check: "all 4 parts exist, each signal lists name, source, consumer and payload, and each value has 1 owner"
+        needs: [plan-scene-tree]
+        source: {file: SKILL.md, section: "Step 3: Write the whole design, then ask once"}
+  - id: ask
+    type: ACT
+    goal: "Ask all open items once."
+    entry_conditions: ["the design is written"]
+    exit_conditions: ["1 QUESTION: is sent or no open item remains"]
+    steps:
+      - id: send-open-items
+        when: "the design has choices that code, the decision record and the plan do not settle"
+        do: "Send 1 QUESTION: to the orchestrator that lists every open item with a recommended answer, and work on the settled parts while waiting."
+        check: "exactly 1 QUESTION: message exists and each item has a recommended answer"
+        needs: [write-design-entry]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 3: Write the whole design, then ask once"}
+  - id: verify
+    type: VERIFY
+    goal: "Check the design against the checklist."
+    entry_conditions: ["the design is written"]
+    exit_conditions: ["every design checklist item is true"]
+    steps:
+      - id: run-design-checklist
+        when: "the design is written"
+        do: "Check the 8 design checklist items: tree depth, single responsibilities, signal list, data ownership, reuse candidates, communication pattern, persistence and the decision table."
+        check: "all 8 items are true, or each false item is fixed or reported"
+        needs: [write-design-entry]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Design Checklist}
+  - id: finalize
+    type: FINALIZE
+    goal: "Turn the design into a plan with skills on each task."
+    entry_conditions: ["the design is written and checked"]
+    exit_conditions: ["the plan file exists and each Godot task names its godot-* skills"]
+    steps:
+      - id: create-plan
+        when: "the design is written"
+        do: "Use the create-plan skill and save the plan where the project says: the plan file or agent instructions file, then the create-plan convention, then an existing plans directory, else docs/plans/."
+        check: "a plan file exists at the chosen path"
+        needs: [run-design-checklist]
+        source: {file: SKILL.md, section: "Step 4: Prepare for implementation"}
+      - id: annotate-skills
+        when: "the plan has a task that involves a Godot system"
+        do: "List the godot-* skills to invoke on each such task, for example Skills: godot-player-controller, godot-input-handling."
+        check: "each Godot-system task in the plan has a Skills: line"
+        needs: [create-plan]
+        source: {file: SKILL.md, section: "Step 4: Prepare for implementation"}
+findings:
+  - code: untriggered_step
+    severity: low
+    detail: "Section 6 saves the design in a root script comment block or a DESIGN.md file, but no process step says when to write it or where the Step 3 design goes."
+    target: write-design-entry
+  - code: unannounced_branch
+    severity: low
+    detail: "The description names scene tree planning and node selection; it does not name the decision step with godot-grill, the single QUESTION: to the orchestrator or the plan annotation with godot-* skills."
+    target: send-open-items
+  - code: other
+    severity: low
+    detail: "Step 3 says to send 1 QUESTION: to the orchestrator, but the skill gives no path for a session with no orchestrator. Section 6 offers a comment block in the root script, which a project rule against code comments can forbid."
