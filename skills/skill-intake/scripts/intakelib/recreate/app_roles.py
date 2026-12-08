@@ -39,6 +39,8 @@ REPORTS = {"writer": "report.json", "reviewer": "review.json"}
 EXCLUSIVE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
 PLACEHOLDER = "unit"
 SCAFFOLD = app_domain.SCAFFOLD
+STANDIN = app_domain.STANDIN
+STANDIN_DRAFT = "D/standin/bundle.json"
 CLEAN_ROLES = ("writer", "reviewer")
 HTTP_SEAMS = frozenset({"http"})
 STANDIN_BUNDLE = Path("standin") / "bundle.json"
@@ -122,10 +124,15 @@ def _scaffold_drafted(c: Claim) -> bool:
     return c.unit == SCAFFOLD and c.role not in CLEAN_ROLES
 
 
+def _standin_not_sanitized(c: Claim) -> bool:
+    return c.unit == STANDIN and c.role != "sanitizer"
+
+
 CLAIM_RULES = (
     (_unit_missing, "the analyst, sanitizer and reviewer need --unit"),
     (_unit_unused, "--unit is for the analyst, sanitizer, writer and reviewer"),
     (_scaffold_drafted, f"unit {SCAFFOLD} has no draft: only the writer and the reviewer take it"),
+    (_standin_not_sanitized, f"unit {STANDIN} is the stand-in bundle: only the sanitizer takes it"),
     (_run_missing, "the observer needs --run-id"),
     (_run_unused, "--run-id is for the observer only"),
     (_run_reserved, "--run-id r-<16 hex> is the name of an observe-run folder"),
@@ -157,8 +164,9 @@ def _capability_deps(t: Task) -> dict[str, list[str]]:
 
 def build_units(decision: dict) -> list[str]:
     build = gate1.groups(decision)["build"]
-    if SCAFFOLD in build:
-        raise TaskError(f"the capability id {SCAFFOLD} is reserved for the shared clean scaffold in K/out; "
+    reserved = next((u for u in app_domain.RESERVED if u in build), None)
+    if reserved:
+        raise TaskError(f"the capability id {reserved} is reserved for a recreate unit; "
                         "rename the capability with recreate curate, then decide GATE 1 again")
     return build
 
@@ -249,7 +257,8 @@ def _analyst_paths(t: Task, c: Claim, deps: list[str]) -> tuple[list[Path], list
 
 
 def _sanitizer_paths(t: Task, c: Claim, deps: list[str]) -> tuple[list[Path], list[Path]]:
-    return [t.d / "drafts" / c.unit], [t.d / "drafts" / c.unit]
+    folder = t.d / "standin" if c.unit == STANDIN else t.d / "drafts" / c.unit
+    return [folder], [folder]
 
 
 def _http_unit(t: Task, unit: str) -> bool:
@@ -440,7 +449,8 @@ def _next_number(folder: Path, role: str) -> int:
 
 def _approved_unit(t: Task, c: Claim) -> dict:
     decision = gate1.require_gate1_approved(t)
-    if c.unit not in (None, SCAFFOLD) and decision["capabilities"].get(c.unit) != "build":
+    build_units(decision)
+    if c.unit not in (None, *app_domain.RESERVED) and decision["capabilities"].get(c.unit) != "build":
         raise TaskError(f"unit {c.unit} is not a capability marked build at GATE 1")
     return decision
 
@@ -849,10 +859,13 @@ def _domain_check(t: Task, w: dict, after: dict) -> list[dict]:
     return app_domain.check(t, w, siblings(t, w), before, after)
 
 
+def _drafted(w: dict, path: str) -> bool:
+    return path == STANDIN_DRAFT if w["unit"] == STANDIN else path.startswith(f"D/drafts/{w['unit']}/")
+
+
 def _draft_digests(w: dict, after: dict) -> dict:
-    prefix = f"D/drafts/{w['unit']}/"
     files = after["files"].items()
-    return {"draft_sha256": {p: d for p, d in sorted(files) if p.startswith(prefix) and not d.startswith("link:")}}
+    return {"draft_sha256": {p: d for p, d in sorted(files) if _drafted(w, p) and not d.startswith("link:")}}
 
 
 def _no_digests(w: dict, after: dict) -> dict:

@@ -487,6 +487,27 @@ class DomainTest(ParallelRolesTest):
         sanitizers = [w for w in app_roles.workers(self.task) if w["role"] == "sanitizer"]
         self.assertEqual([w.get("draft_sha256") for w in sanitizers], [expected])
 
+    def test_a_standin_sanitizer_records_the_digest_of_the_bundle(self) -> None:
+        start = self.spawn("sanitizer", "--unit", "standin")
+        text = Path(start["brief"]).read_text(encoding="utf-8")
+        self.assertIn(f"- {self.d / 'standin'}\n", text.split("## Write only these paths")[1])
+        bundle = write(self.d / "standin" / "bundle.json", {"format": "standin-bundle/1"})
+        write(self.d / "standin" / "notes.txt", "x")
+        self.settle_ok(start, [bundle])
+        end = [ln for ln in jsonl(app_roles.log_path(self.task)) if ln["kind"] == "end"][-1]
+        self.assertEqual(end["draft_sha256"], {"D/standin/bundle.json": sha256(bundle)})
+        self.assertEqual(self.unit_incidents("standin") + self.task_incidents(), [])
+
+    def test_standin_is_a_sanitizer_claim_only_and_a_reserved_unit_id(self) -> None:
+        for role in ("analyst", "writer", "reviewer"):
+            r = self.cli("spawn", role, "--unit", "standin", "--task", self.c)
+            self.assertEqual(r.returncode, 2, (role, r.stderr))
+        for reserved in ("standin", SCAFFOLD):
+            self.approve({**DECISIONS, reserved: "build"})
+            r = self.cli("spawn", "analyst", "--unit", CART, "--task", self.c)
+            self.assertEqual(r.returncode, 2, r.stderr)
+            self.assertIn(f"the capability id {reserved} is reserved", r.stderr)
+
     def test_a_parent_segment_in_a_changed_file_is_refused(self) -> None:
         bad = ["out/../units/stock-alerts/out/x.py", f"units/{CART}/out/../report.json", "out/./x.py", "out//x.py",
                f"units/{CART}/out/src/../../x.py"]

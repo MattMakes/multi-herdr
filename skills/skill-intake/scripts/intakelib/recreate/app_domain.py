@@ -11,6 +11,8 @@ from . import authority
 CHECK = "domain-snapshot"
 SHOWN = 50
 SCAFFOLD = "scaffold"
+STANDIN = "standin"
+RESERVED = (SCAFFOLD, STANDIN)
 LETTERS = {"contaminated": "C", "drafts": "D", "clean": "K"}
 WRITE_SETS = {
     "observer": ("C/runs/{run}.json", "C/runs/{run}/**"),
@@ -22,8 +24,10 @@ WRITE_SETS = {
     "scaffold-review": ("K/units/{unit}/review.json",),
     "writer": ("K/units/{unit}/out/**", "K/units/{unit}/report.json"),
     "reviewer": ("K/units/{unit}/out/**", "K/units/{unit}/review.json"),
+    "standin-sanitizer": ("D/standin/**",),
 }
-SET_KEYS = {("writer", None): "contract", ("writer", SCAFFOLD): "scaffold", ("reviewer", SCAFFOLD): "scaffold-review"}
+SET_KEYS = {("writer", None): "contract", ("writer", SCAFFOLD): "scaffold", ("reviewer", SCAFFOLD): "scaffold-review",
+            ("sanitizer", STANDIN): "standin-sanitizer"}
 GATE_FILES = ("inventory.json", "fingerprints.json", "asset-manifest.json", "asset-slots.json", "capabilities.json",
               "graph.json", "gate1-packet.json")
 GATE_RECORDS = tuple(f"C/{name}" for name in GATE_FILES) + (
