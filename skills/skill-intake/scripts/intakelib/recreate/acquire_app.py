@@ -1019,6 +1019,23 @@ def _manifest_licence(path: Path, text: str) -> str | None:
         return None
 
 
+def _versions(names: str, *suffixes: str) -> list[str]:
+    return [f"{name}{suffix}" for name in names.split() for suffix in ("", *suffixes)]
+
+
+GNU_SUFFIXES = ("-only", "-or-later", "+")
+PERMISSIVE_IDS = ("MIT MIT-0 X11 ISC 0BSD BSD-2-Clause BSD-3-Clause Apache-1.1 Apache-2.0 Unlicense CC0-1.0 "
+                  "CC-BY-3.0 CC-BY-4.0 Zlib BSL-1.0 Python-2.0 PSF-2.0 NCSA BlueOak-1.0.0 UPL-1.0 PostgreSQL")
+COPYLEFT_IDS = (*_versions("GPL-2.0 GPL-3.0 LGPL-2.0 LGPL-2.1 LGPL-3.0 AGPL-3.0", *GNU_SUFFIXES),
+                *"MPL-1.1 MPL-2.0 EPL-1.0 EPL-2.0 CC-BY-SA-3.0 CC-BY-SA-4.0 EUPL-1.1 EUPL-1.2 OSL-3.0 CDDL-1.0".split())
+RESTRICTIVE_IDS = "UNLICENSED PROPRIETARY CC-BY-ND-4.0 CC-BY-NC-4.0 CC-BY-NC-ND-4.0 CC-BY-NC-SA-4.0 BUSL-1.1 SSPL-1.0"
+SPDX_IDS = {**{i.upper(): "permissive" for i in PERMISSIVE_IDS.split()},
+            **{i.upper(): "copyleft" for i in COPYLEFT_IDS},
+            **{i.upper(): "restrictive" for i in RESTRICTIVE_IDS.split()}}
+SPDX_EXCEPTIONS = frozenset(e.upper() for e in (
+    "LLVM-exception", "Classpath-exception-2.0", "GCC-exception-3.1", "GCC-exception-2.0", "Autoconf-exception-3.0",
+    "Bison-exception-2.2", "Font-exception-2.0", "OpenJDK-assembly-exception-1.0", "Linux-syscall-note",
+    "Qt-LGPL-exception-1.1", "389-exception", "u-boot-exception-2.0"))
 SPDX_TOKEN = re.compile(r"\s*(\(|\)|[A-Za-z0-9.+:-]+)")
 SPDX_OPERATORS = {"AND": max, "OR": min}
 SPDX_KEYWORDS = frozenset((*SPDX_OPERATORS, "WITH", ")"))
@@ -1067,7 +1084,8 @@ class SpdxExpression:
         rank = self._atom()
         if self._peek() == "WITH":
             self._next()
-            self._next()
+            if self._next().upper() not in SPDX_EXCEPTIONS:
+                raise _BadExpression("an unknown licence exception")
         return rank
 
     def _operation(self, op: str) -> int:
@@ -1092,9 +1110,7 @@ def _leaf_rank(token: str) -> int:
 
 
 def _licence_id_class(token: str) -> str:
-    if token.upper().startswith(("LICENSEREF-", "DOCUMENTREF-")):
-        return "none"
-    return licensing.classify_spdx(token)
+    return SPDX_IDS.get(token.upper(), "none")
 
 
 def spdx_class(value: str) -> str | None:

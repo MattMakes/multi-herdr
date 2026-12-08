@@ -633,7 +633,12 @@ class InventoryTest(RecreateTestCase):
                  "(MIT OR GPL-3.0-only)": ("permissive", None),
                  "MIT AND LicenseRef-Acme": ("none", "unknown-licence"),
                  "Apache-2.0 WITH LLVM-exception": ("permissive", None),
-                 "MIT AND (": ("none", "unknown-licence")}
+                 "MIT AND (": ("none", "unknown-licence"),
+                 "MIT-Acme-Internal": ("none", "unknown-licence"),
+                 "GPLv3-custom": ("none", "unknown-licence"),
+                 "Apache-2.0 WITH Acme-anything": ("none", "unknown-licence"),
+                 "GPL-3.0-or-later": ("copyleft", "copyleft"),
+                 "bsd-3-clause OR MIT-0": ("permissive", None)}
         for value, (cls, flag) in cases.items():
             with self.subTest(value=value):
                 lic = self.acquired({"main.py": "print(1)\n",

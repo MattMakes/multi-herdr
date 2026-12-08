@@ -31,6 +31,7 @@ OP_KEYS = {
 GIVEN_WHEN_THEN = re.compile(r"^Given\b.+\bwhen\b.+\bthen\b.+", re.I | re.S)
 CAPTURE_FILE = "runs/{}/capture.json"
 CAPTURE_SCHEMA = "web-capture"
+SPLIT_NOTE = " After a split, "
 
 
 class CurateRefused(TaskError):
@@ -223,14 +224,24 @@ def _remove(source: dict, moved: set[str], ctx: Context) -> None:
     source["placements"] = [p for p in source.get("placements", []) if p["path"] not in moved]
     kept = [p["path"] for p in source["placements"]]
     source["asset_slots"] = _slots_used(kept, source.get("asset_slots", []), ctx)
+    source["unknowns"] = _union([capabilities.RULES_UNKNOWN], source.get("unknowns", []))
+
+
+def _resummarize(source: dict, held: int, parts: list[str]) -> None:
+    kept = len(source.get("placements", []))
+    head = source["summary"].split(SPLIT_NOTE)[0].rstrip()
+    source["summary"] = f"{head}{SPLIT_NOTE}it keeps {kept} of its {held} source file(s); {', '.join(parts)} hold the rest."
 
 
 def _split(caps: dict, edit: dict, ctx: Context) -> str:
     source = _need(caps, edit["capability_id"])
+    held = len(source.get("placements", []))
     moved = _split_files(caps, source, edit, ctx)
     caps.update({part["capability_id"]: _part(source, part, ctx) for part in edit["parts"]})
     _remove(source, moved, ctx)
-    return f"split {', '.join(p['capability_id'] for p in edit['parts'])} out of {edit['capability_id']}"
+    parts = [p["capability_id"] for p in edit["parts"]]
+    _resummarize(source, held, parts)
+    return f"split {', '.join(parts)} out of {edit['capability_id']}"
 
 
 def _rename(caps: dict, edit: dict, ctx: Context) -> str:

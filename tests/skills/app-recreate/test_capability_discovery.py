@@ -468,6 +468,23 @@ class CurateRulesTest(CurateCase):
         ids = [cap["clean_id"] for cap in self.caps(c)["capabilities"]]
         self.assertEqual(len(ids), len(set(ids)))
 
+    def test_a_split_after_rules_asks_for_new_rules_and_updates_the_summary(self):
+        c = self.receipts_task()
+        rules = {"op": "rules", "capability_id": "billing", "behaviors": [GWT],
+                 "acceptance_criteria": ["The total of an empty cart is 0."]}
+        split = {"op": "split", "capability_id": "billing", "parts": [
+            {"capability_id": "receipts", "files": ["src/billing/receipt.py"]}]}
+        code, err = self.curate(c, self.edits(rules, split))
+        self.assertEqual(code, 0, err)
+        caps = by_id(self.caps(c))
+        for cid in ("billing", "receipts"):
+            self.assertIn(RULES_UNKNOWN, caps[cid]["unknowns"], cid)
+        self.assertIn("receipts", caps["billing"]["summary"])
+        self.assertIn("1 of its", caps["billing"]["summary"])
+        code, err = self.curate(c, self.edits({**split, "parts": [
+            {"capability_id": "totals", "files": ["src/billing/invoice.py"]}]}))
+        self.assertEqual(code, 2, err)
+
     def test_a_split_that_empties_its_source_is_refused(self):
         c = self.receipts_task()
         code, err = self.curate(c, self.edits({"op": "split", "capability_id": "billing", "parts": [
