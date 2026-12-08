@@ -1,0 +1,289 @@
+schema_version: 1
+skill: ue-actor-component-architecture
+source_digest: "sha256:ee110bbe2dc2c262a99a14540b48feb03f414b934e6ffbf0782f6727d4651b34"
+kind: reference
+intent: >-
+  Reference for building Unreal Engine 5.8 actors out of components in C++:
+  AActor and UActorComponent lifecycle order, constructor versus BeginPlay,
+  EndPlay cleanup, SpawnActor, SpawnActorDeferred with FinishSpawning and
+  pooling, CreateDefaultSubobject and NewObject with RegisterComponent,
+  attachment rules, tick groups and tick alternatives, UINTERFACE interfaces,
+  composition patterns and a deprecated-API table. Deep branches in
+  references/actor-lifecycle.md cover client network timing, child actors and
+  what is safe at each stage. Deep branches in references/component-types.md
+  cover the built-in component choice guide, finding components at runtime,
+  mobility and the full pooled-actor class.
+triggers:
+  - phrase: "AActor or UActorComponent C++ lifecycle, spawning or component creation"
+    when: "the task writes or debugs actor or component C++ in an Unreal project"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "BeginPlay, Tick, SpawnActor, CreateDefaultSubobject or PrimaryActorTick"
+    when: "the user names one of these lifecycle, spawn or tick APIs"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "GetWorld is null in the constructor"
+    when: "code needs the world or other actors and runs in the constructor"
+    depth: 1
+    source: {file: SKILL.md, section: Constructor vs BeginPlay}
+  - phrase: "set properties on an actor before BeginPlay"
+    when: "a spawned actor needs data before OnConstruction and BeginPlay run"
+    depth: 1
+    source: {file: SKILL.md, section: "Deferred spawn: configure before construction and BeginPlay"}
+  - phrase: "NewObject component never renders or ticks"
+    when: "a runtime-created component lacks render state, physics state or tick"
+    depth: 1
+    source: {file: SKILL.md, section: Creating components at runtime}
+  - phrase: "attach a weapon mesh to a socket"
+    when: "a component or actor must attach with FAttachmentTransformRules at runtime"
+    depth: 1
+    source: {file: SKILL.md, section: Attachment}
+  - phrase: "replace Tick polling with a delegate or timer"
+    when: "per-frame work can be event-driven, throttled or disabled"
+    depth: 1
+    source: {file: SKILL.md, section: When not to tick}
+  - phrase: "interact with unrelated actors without casting"
+    when: "a capability must be shared across actor classes through a UINTERFACE"
+    depth: 1
+    source: {file: SKILL.md, section: Interfaces}
+  - phrase: "projectile or casing pool without GC churn"
+    when: "an actor is spawned and destroyed at a high rate"
+    depth: 1
+    source: {file: SKILL.md, section: Object pooling}
+  - phrase: "compiler warns that an actor or component API is deprecated"
+    when: "generated code used an old attach, detach, replication or member API"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - phrase: "client BeginPlay sees different replicated values than the server"
+    when: "client init logic depends on replicated properties or PostNetInit"
+    depth: 2
+    source: {file: references/actor-lifecycle.md, section: Network timing}
+  - phrase: "child actor is null in PostInitializeComponents"
+    when: "code reads UChildActorComponent::GetChildActor too early"
+    depth: 2
+    source: {file: references/actor-lifecycle.md, section: Child actors}
+  - phrase: "what can I touch in the constructor, OnConstruction or EndPlay"
+    when: "the task must pick the right lifecycle stage for world, other actors or own components"
+    depth: 2
+    source: {file: references/actor-lifecycle.md, section: What is safe at each stage}
+  - phrase: "scale wrong after FinishSpawning"
+    when: "SpawnActorDeferred and FinishSpawning use different default scale methods"
+    depth: 2
+    source: {file: references/actor-lifecycle.md, section: Deferred spawn sequence}
+  - phrase: "which built-in component fits this need"
+    when: "the task picks a mesh, shape, camera, audio, widget or movement component"
+    depth: 2
+    source: {file: references/component-types.md, section: Component decision guide}
+  - phrase: "find a component by class, tag or interface at runtime"
+    when: "code looks up sibling components on an actor"
+    depth: 2
+    source: {file: references/component-types.md, section: Finding components at runtime (`GameFramework/Actor.h`)}
+  - phrase: "component mobility Static, Stationary or Movable"
+    when: "a component's mobility or shadow cost needs setting"
+    depth: 2
+    source: {file: references/component-types.md, section: Mobility}
+  - phrase: "pooled projectile class with Acquire and Release"
+    when: "a full GC-safe pool implementation is needed"
+    depth: 2
+    source: {file: references/component-types.md, section: Actor pooling}
+skill_links:
+  - type: depends_on
+    target: ue-cpp-foundations
+    reason: "UCLASS, UPROPERTY, TObjectPtr and GC rules that every example here relies on come from ue-cpp-foundations."
+  - type: composes_with
+    target: ue-physics-collision
+    reason: "the skill sends collision, overlap events and async physics tick to ue-physics-collision."
+  - type: composes_with
+    target: ue-gameplay-framework
+    reason: "the skill sends GameMode, Pawn and Controller work to ue-gameplay-framework."
+  - type: composes_with
+    target: ue-networking-replication
+    when: ["the actor or component replicates"]
+    reason: "the skill sends replication, OnRep and RPC rules to ue-networking-replication."
+  - type: composes_with
+    target: ue-blueprint-cpp-interop
+    when: ["the interface or component is exposed to Blueprint"]
+    reason: "the skill sends BlueprintNativeEvent and meta specifier rules to ue-blueprint-cpp-interop."
+  - type: composes_with
+    target: ue-game-features
+    when: ["components are injected into actors by plugins or Game Features"]
+    reason: "the skill sends UGameFrameworkComponentManager work to ue-game-features."
+  - type: composes_with
+    target: ue-gameplay-cameras
+    reason: "spring arm and camera components are owned by ue-gameplay-cameras."
+  - type: composes_with
+    target: ue-character-movement
+    reason: "movement components and the movement base API are owned by ue-character-movement."
+  - type: composes_with
+    target: ue-animation-system
+    reason: "skeletal mesh animation is owned by ue-animation-system."
+  - type: composes_with
+    target: ue-audio-system
+    reason: "UAudioComponent playback is owned by ue-audio-system."
+  - type: composes_with
+    target: ue-niagara-effects
+    reason: "UNiagaraComponent use is owned by ue-niagara-effects."
+  - type: composes_with
+    target: ue-gameplay-abilities
+    reason: "UAbilitySystemComponent placement on actors is owned by ue-gameplay-abilities."
+  - type: composes_with
+    target: ue-state-trees
+    reason: "UStateTreeComponent on actors is owned by ue-state-trees."
+  - type: composes_with
+    target: ue-ai-navigation
+    reason: "perception and navigation components are owned by ue-ai-navigation."
+  - type: composes_with
+    target: ue-procedural-generation
+    reason: "procedural mesh components and instancing at scale are owned by ue-procedural-generation."
+  - type: composes_with
+    target: ue-ui-umg-slate
+    reason: "UWidgetComponent content is owned by ue-ui-umg-slate."
+  - type: composes_with
+    target: ue-input-system
+    reason: "Enhanced Input binding on a pawn is owned by ue-input-system."
+topics:
+  - id: actor-lifecycle
+    title: "Actor lifecycle order"
+    triggers: ["constructor vs BeginPlay", "PostInitializeComponents", "EndPlay cleanup", "EEndPlayReason"]
+    summary: "The constructor runs on the CDO with no world; bind own components in PostInitializeComponents, start gameplay in BeginPlay, and clear timers and unbind in EndPlay before calling Super::EndPlay."
+    source: {file: SKILL.md, section: Actor Lifecycle}
+  - id: component-system
+    title: "Component classes and runtime creation"
+    triggers: ["UActorComponent vs USceneComponent", "NewObject + RegisterComponent", "AddInstanceComponent", "bAutoActivate"]
+    summary: "Pick UActorComponent for logic, USceneComponent for a transform and UPrimitiveComponent for rendering or collision; a NewObject component needs RegisterComponent to get render state and tick."
+    source: {file: SKILL.md, section: Component System}
+  - id: attachment
+    title: "Attachment and transform rules"
+    triggers: ["SetupAttachment", "AttachToComponent", "FAttachmentTransformRules", "DetachFromComponent"]
+    summary: "Use SetupAttachment in constructors and before registration, AttachToComponent at runtime with an explicit rule and a bool check, and never the K2_ forms in C++."
+    source: {file: SKILL.md, section: Attachment}
+  - id: component-hooks
+    title: "Component lifecycle hooks"
+    triggers: ["OnRegister", "InitializeComponent", "TickComponent", "bWantsInitializeComponent"]
+    summary: "InitializeComponent runs once per session only when bWantsInitializeComponent is true; TickComponent needs bCanEverTick and registration; GetWorld is valid once registered."
+    source: {file: SKILL.md, section: Component Lifecycle Hooks}
+  - id: spawning
+    title: "Spawning and deferred spawn"
+    triggers: ["SpawnActor", "SpawnActorDeferred", "FinishSpawning", "FActorSpawnParameters"]
+    summary: "Use SpawnActorDeferred to set data before OnConstruction and BeginPlay, always pair it with FinishSpawning, and pass the scale method explicitly because the two defaults differ."
+    source: {file: SKILL.md, section: Spawning}
+  - id: pooling
+    title: "Actor pooling"
+    triggers: ["object pool", "IsHidden parked flag", "UPROPERTY TArray of actors"]
+    summary: "Park actors by hiding them and disabling collision and tick, hold the pool in a UPROPERTY so GC keeps it, and use IsHidden as the parked flag."
+    source: {file: SKILL.md, section: Object pooling}
+  - id: ticking
+    title: "Ticking and tick groups"
+    triggers: ["PrimaryActorTick", "TickInterval", "ETickingGroup", "AddTickPrerequisiteActor"]
+    summary: "Set bCanEverTick and bStartWithTickEnabled in the constructor, pick TG_PrePhysics, TG_PostPhysics or TG_PostUpdateWork, and prefer timers or delegates to polling in Tick."
+    source: {file: SKILL.md, section: Ticking}
+  - id: interfaces
+    title: "UINTERFACE interfaces"
+    triggers: ["UINTERFACE", "Implements<U>", "Execute_ function", "FindComponentByInterface"]
+    summary: "Use a UINTERFACE with BlueprintNativeEvent for a shared capability, test with Implements<UMyInterface>(), and call through IMyInterface::Execute_Function so Blueprint implementers run."
+    source: {file: SKILL.md, section: Interfaces}
+  - id: composition
+    title: "Composition patterns"
+    triggers: ["split a fat actor", "data-driven loadout", "TSubclassOf UActorComponent array"]
+    summary: "Prefer a flat actor with components over deep hierarchies, let components talk through GetOwner and delegates, and add loadout components with NewObject, RegisterComponent and AddInstanceComponent."
+    source: {file: SKILL.md, section: Composition Patterns}
+  - id: deprecated-apis
+    title: "Deprecated APIs for 5.8"
+    triggers: ["AttachTo", "bReplicates", "FindComponentByInterface U-class", "GetComponentsByClass"]
+    summary: "A 15-row table maps removed or private forms to the 5.8 replacement with a header citation; check it before emitting attach, detach, replication or member access code."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["missing Super call", "raw pointer pool", "deferred spawn without FinishSpawning", "direct interface call"]
+    summary: "10 pitfalls: world access in the constructor, skipped Super, pools outside UPROPERTY, constructor AttachToComponent, NewObject without RegisterComponent, unpaired deferred spawn, direct interface calls, Tick polling, early child actor reads and private flag writes."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: init-order-reference
+    title: "Full initialization, play and termination order"
+    triggers: ["PostActorCreated", "OnConstruction", "RouteEndPlay", "Destroyed"]
+    summary: "The reference table lists every hook from the constructor to Destroyed with header citations."
+    source: {file: references/actor-lifecycle.md, section: Initialization order}
+  - id: tick-reference
+    title: "Tick functions and groups reference"
+    triggers: ["FTickFunction", "tick prerequisites", "tick group table"]
+    summary: "The reference lists FTickFunction fields, group meanings and prerequisite calls with header lines."
+    source: {file: references/actor-lifecycle.md, section: Tick functions and groups}
+  - id: network-timing
+    title: "Client network timing"
+    triggers: ["PostNetInit", "PostNetReceive", "OnRep_ before BeginPlay", "SetReplicates"]
+    summary: "Client BeginPlay can be delayed and may not see the server's initial values; initialize from OnRep_ functions or PostNetInit when logic depends on replicated state."
+    source: {file: references/actor-lifecycle.md, section: Network timing}
+  - id: deferred-spawn-sequence
+    title: "Deferred spawn sequence"
+    triggers: ["bHasFinishedSpawning", "FinishSpawningActor", "ESpawnActorScaleMethod"]
+    summary: "SpawnActorDeferred runs the constructor and PostActorCreated, then FinishSpawning runs OnConstruction, component init and BeginPlay; UGameplayStatics::FinishSpawningActor is the Blueprint twin."
+    source: {file: references/actor-lifecycle.md, section: Deferred spawn sequence}
+  - id: child-actors
+    title: "UChildActorComponent"
+    triggers: ["SetChildActorClass", "GetChildActor", "IsChildActor", "GetParentActor"]
+    summary: "A child actor's BeginPlay can be delayed, so read GetChildActor from the parent's BeginPlay or later and never from PostInitializeComponents."
+    source: {file: references/actor-lifecycle.md, section: Child actors}
+  - id: component-lifecycle-in-actor
+    title: "Component lifecycle inside an actor"
+    triggers: ["CreationMethod", "ReregisterComponent", "RecreateRenderState_Concurrent", "HasBegunPlay"]
+    summary: "The reference orders creation, registration, render and physics state, activation, init, BeginPlay, EndPlay and destruction, and lists state queries and re-registration calls."
+    source: {file: references/actor-lifecycle.md, section: Component lifecycle inside an actor}
+  - id: safe-at-each-stage
+    title: "What is safe at each stage"
+    triggers: ["constructor safe operations", "OnConstruction procedural setup", "EndPlay other actors ending"]
+    summary: "A 9-row table gives GetWorld, other-actor and own-component availability and typical work for each stage from the constructor to Destroyed."
+    source: {file: references/actor-lifecycle.md, section: What is safe at each stage}
+  - id: component-hierarchy
+    title: "Component inheritance and layer APIs"
+    triggers: ["USceneComponent members", "UPrimitiveComponent members", "UActorComponent members"]
+    summary: "The reference lists the 3 layers with header paths and member APIs for transform, collision and activation."
+    source: {file: references/component-types.md, section: Inheritance hierarchy}
+  - id: mesh-and-shape-components
+    title: "Mesh and shape components"
+    triggers: ["UStaticMeshComponent", "USkeletalMeshComponent", "UInstancedStaticMeshComponent", "UShapeComponent"]
+    summary: "The reference gives header paths and key members of the mesh and shape components."
+    source: {file: references/component-types.md, section: Mesh components}
+  - id: special-components
+    title: "Special components"
+    triggers: ["UChildActorComponent", "UArrowComponent", "UWidgetComponent", "UTimelineComponent"]
+    summary: "The reference covers child actor, arrow, widget and timeline components, and points audio, Niagara, physics constraint and camera components to their owner skills."
+    source: {file: references/component-types.md, section: Special components}
+  - id: component-decision-guide
+    title: "Component decision guide"
+    triggers: ["which component to use", "UCapsuleComponent", "UProjectileMovementComponent", "UAbilitySystemComponent"]
+    summary: "A 22-row table maps each need to a component class and names the owner skill for details."
+    source: {file: references/component-types.md, section: Component decision guide}
+  - id: finding-components
+    title: "Finding components at runtime"
+    triggers: ["FindComponentByClass", "GetComponents<T>", "TInlineComponentArray", "FindComponentByTag"]
+    summary: "Use FindComponentByClass, GetComponents<T>, TInlineComponentArray, tag lookups and FindComponentByInterface with the I-class; K2_GetComponentsByClass is Blueprint only."
+    source: {file: references/component-types.md, section: Finding components at runtime (`GameFramework/Actor.h`)}
+  - id: mobility
+    title: "Component mobility"
+    triggers: ["EComponentMobility", "SetMobility", "Static vs Movable shadows"]
+    summary: "Set Static, Stationary or Movable in the constructor; a Static component cannot move at runtime and Movable components cast dynamic shadows."
+    source: {file: references/component-types.md, section: Mobility}
+  - id: actor-pool-class
+    title: "Pooled actor class"
+    triggers: ["AMyProjectilePool", "Acquire", "Release"]
+    summary: "A full pool class with Acquire and Release stores parked actors in a UPROPERTY array so GC keeps them."
+    source: {file: references/component-types.md, section: Actor pooling}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches in references/actor-lifecycle.md (client network timing, child actors, safe-at-each-stage table) and references/component-types.md (component decision guide, finding components, mobility)."
+    target: references/actor-lifecycle.md
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the Deprecated table of 5.8 replacements, which is the main place for removed attach, detach and replication APIs."
+    target: deprecated-apis
+  - code: untriggered_step
+    severity: low
+    detail: "The Mobility section in references/component-types.md has no entry in the SKILL.md routing table, so a mobility question does not reach it."
+    target: mobility
+  - code: other
+    severity: low
+    detail: "The skill has no verify or finalize step: it never tells the reader to compile or test generated actor code, and sends no build check to ue-build-verify or ue-testing-debugging."
+  - code: other
+    severity: low
+    detail: "Many claims cite header line numbers such as Actor.h:2327; these drift with each engine update and nothing in the skill checks them against the installed engine."
+    target: SKILL.md
