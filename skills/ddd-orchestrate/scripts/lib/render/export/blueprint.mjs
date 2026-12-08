@@ -87,82 +87,120 @@ function outsiderComponent(id, { actors, externals }) {
   return { id: blueprintId(id), type: 'external', label: x ? x.name || titleCase(id) : titleCase(id), sublabel: 'external system' };
 }
 
+const EMPTY_MAP = { graph: { nodes: [], edges: [] } };
+const isContextNode = (n) => n.kind === 'context';
+const hasId = (x) => x && x.id;
+
+function contextNodesOf(workspace) {
+  const cm = contextMapAvailable(workspace).ok ? contextMapSpec(workspace) : EMPTY_MAP;
+  return cm.graph.nodes.filter(isContextNode).sort(byId);
+}
+
+function contextComponent(n) {
+  const sublabel = n.sublabel ? { sublabel: n.sublabel } : {};
+  const tag = n.tag ? { tag: n.tag } : {};
+  return { id: blueprintId(n.id), type: 'backend', label: n.label, ...sublabel, ...tag };
+}
+
+const componentEntry = (n) => [n.id, contextComponent(n)];
+const depLabel = (dep) => dep.name || titleCase(dep.id);
+
+const storeComponent = (dep) => ({ id: blueprintId(`${dep.id}-store`), type: 'database', label: `${depLabel(dep)} data`, sublabel: 'own data store' });
+const ownStore = (dep) => (dep.data_store === 'own' ? storeComponent(dep) : null);
+
+function deployableLayout(components, dep) {
+  const members = uniq(dep.contexts || []).filter((c) => components.has(c)).sort();
+  const store = ownStore(dep);
+  const storeIds = store ? [store.id] : [];
+  const wraps = [...members.map((c) => components.get(c).id), ...storeIds];
+  return { dep, members, store, wraps };
+}
+
+const layoutFor = (components) => (dep) => deployableLayout(components, dep);
+
+const wrapsSomething = (layout) => layout.wraps.length > 0;
+const wrapsNothing = (layout) => layout.wraps.length === 0;
+const emptyDeployableWarning = (layout) => `deployable ${layout.dep.id} wraps no known bounded context; no boundary written`;
+const boundaryOf = (layout) => ({ kind: 'region', label: depLabel(layout.dep), wraps: layout.wraps, dep: layout.dep.id });
+const membersOf = (layout) => layout.members;
+const storeOf = (layout) => layout.store;
+
+function unhostedWarnings(contextNodes, layouts) {
+  const hosted = new Set(layouts.flatMap(membersOf));
+  const unhosted = contextNodes.map((n) => n.id).filter((c) => !hosted.has(c));
+  return layouts.length && unhosted.length ? [`not deployed anywhere: ${unhosted.join(', ')}`] : [];
+}
+
+const isPerson = (people, id) => people.actors.has(id) || people.externals.has(id);
+
+function registerOutsider(ctx, id) {
+  ctx.outsiders.set(id, outsiderComponent(id, ctx.people));
+  return true;
+}
+
+function ensureParty(ctx, id) {
+  return ctx.components.has(id) || ctx.outsiders.has(id) || (isPerson(ctx.people, id) && registerOutsider(ctx, id));
+}
+
+const partyOf = (ctx, id) => ctx.components.get(id) || ctx.outsiders.get(id);
+
+function skippedEdge(warnings, m, to) {
+  warnings.push(`message ${m.id}: ${m.producer} -> ${to} names a party that is not a context, actor or external system; skipped`);
+  return null;
+}
+
+function edgeOf(ctx, m, to, fanOut) {
+  const id = blueprintId(fanOut ? `${m.id}-to-${to}` : m.id);
+  return { id, from: partyOf(ctx, m.producer).id, to: partyOf(ctx, to).id, label: messageLabel(m, m.id), variant: ARCH_VARIANT[m.kind] || 'default' };
+}
+
+function messageEdge(ctx, m, to, fanOut) {
+  const known = ensureParty(ctx, m.producer) && ensureParty(ctx, to);
+  return known ? edgeOf(ctx, m, to, fanOut) : skippedEdge(ctx.warnings, m, to);
+}
+
+const sentElsewhere = (m) => (to) => m.producer && to !== m.producer;
+
+function messageEdges(ctx, m) {
+  const consumers = uniq(Array.isArray(m.consumers) ? m.consumers : []).sort();
+  return consumers.filter(sentElsewhere(m)).map((to) => messageEdge(ctx, m, to, consumers.length > 1)).filter(Boolean);
+}
+
+function connectionsOf(ctx, connect) {
+  const messages = [...(connect.messages || [])].filter(hasId).sort(byId);
+  return messages.flatMap((m) => messageEdges(ctx, m)).sort(byId);
+}
+
+function graphTitle(workspace, steps) {
+  return String(workspace.manifest?.title || workspace.manifest?.project || steps.understand?.system?.name || 'System');
+}
+
+const groupOf = (b) => ({ id: blueprintId(`dep-${b.dep}`), label: b.label, members: [...b.wraps] });
+const withoutDep = ({ dep, ...b }) => b;
+
+function deployableLayouts(organise, components, contextNodes, warnings) {
+  const layouts = [...(organise.deployables || [])].filter(hasId).sort(byId).map(layoutFor(components));
+  warnings.push(...layouts.filter(wrapsNothing).map(emptyDeployableWarning), ...unhostedWarnings(contextNodes, layouts));
+  return layouts;
+}
+
+function graphNodes(ctx, layouts) {
+  return [...ctx.components.values(), ...layouts.map(storeOf).filter(Boolean).sort(byId), ...[...ctx.outsiders.values()].sort(byId)];
+}
+
+function graphOf(ctx, layouts, connections) {
+  const boundaries = layouts.filter(wrapsSomething).map(boundaryOf);
+  return { nodes: graphNodes(ctx, layouts), groups: boundaries.map(groupOf), boundaries: boundaries.map(withoutDep), connections };
+}
+
 export function architectureGraph(workspace, warnings = []) {
   const s = workspace.steps || {};
-  const { contexts, actors, externals } = parties(workspace);
-  const organise = s.organise || {};
-  const connect = s.connect || {};
-
-  const cm = contextMapAvailable(workspace).ok ? contextMapSpec(workspace) : { graph: { nodes: [], edges: [] } };
-  const contextNodes = cm.graph.nodes.filter((n) => n.kind === 'context').sort(byId);
-  const components = new Map();
-  for (const n of contextNodes) {
-    components.set(n.id, {
-      id: blueprintId(n.id),
-      type: 'backend',
-      label: n.label,
-      ...(n.sublabel ? { sublabel: n.sublabel } : {}),
-      ...(n.tag ? { tag: n.tag } : {}),
-    });
-  }
-
-  const deployables = [...(organise.deployables || [])].filter((d) => d && d.id).sort(byId);
-  const host = new Map();
-  const boundaries = [];
-  const stores = [];
-  for (const dep of deployables) {
-    const members = uniq(dep.contexts || []).filter((c) => components.has(c)).sort();
-    for (const c of members) if (!host.has(c)) host.set(c, dep.id);
-    const wraps = members.map((c) => components.get(c).id);
-    if (dep.data_store === 'own') {
-      const store = { id: blueprintId(`${dep.id}-store`), type: 'database', label: `${dep.name || titleCase(dep.id)} data`, sublabel: 'own data store' };
-      stores.push({ dep: dep.id, component: store });
-      wraps.push(store.id);
-    }
-    if (!wraps.length) { warnings.push(`deployable ${dep.id} wraps no known bounded context; no boundary written`); continue; }
-    boundaries.push({ kind: 'region', label: dep.name || titleCase(dep.id), wraps, dep: dep.id });
-  }
-  const unhosted = contextNodes.map((n) => n.id).filter((c) => !host.has(c));
-  if (deployables.length && unhosted.length) warnings.push(`not deployed anywhere: ${unhosted.join(', ')}`);
-
-  const messages = [...(connect.messages || [])].filter((m) => m && m.id).sort(byId);
-  const outsiders = new Map();
-  const ensureOutsider = (id) => {
-    if (components.has(id) || outsiders.has(id)) return true;
-    if (actors.has(id) || externals.has(id)) { outsiders.set(id, outsiderComponent(id, { actors, externals })); return true; }
-    return false;
-  };
-  const connections = [];
-  for (const m of messages) {
-    const consumers = uniq(Array.isArray(m.consumers) ? m.consumers : []).sort();
-    for (const to of consumers) {
-      if (!m.producer || to === m.producer) continue;
-      if (!ensureOutsider(m.producer) || !ensureOutsider(to)) {
-        warnings.push(`message ${m.id}: ${m.producer} -> ${to} names a party that is not a context, actor or external system; skipped`);
-        continue;
-      }
-      const from = components.get(m.producer) || outsiders.get(m.producer);
-      const dest = components.get(to) || outsiders.get(to);
-      connections.push({
-        id: blueprintId(consumers.length > 1 ? `${m.id}-to-${to}` : m.id),
-        from: from.id,
-        to: dest.id,
-        label: messageLabel(m, m.id),
-        variant: ARCH_VARIANT[m.kind] || 'default',
-      });
-    }
-  }
-  connections.sort(byId);
-
-  const nodes = [
-    ...contextNodes.map((n) => components.get(n.id)),
-    ...stores.map((x) => x.component).sort(byId),
-    ...[...outsiders.values()].sort(byId),
-  ];
-  const groups = boundaries.map((b) => ({ id: blueprintId(`dep-${b.dep}`), label: b.label, members: [...b.wraps] }));
-  const stepCount = Object.keys(s).length;
-  const title = workspace.manifest?.title || workspace.manifest?.project || s.understand?.system?.name || 'System';
-  return { nodes, groups, boundaries: boundaries.map(({ dep, ...b }) => b), connections, title: String(title), stepCount };
+  const contextNodes = contextNodesOf(workspace);
+  const components = new Map(contextNodes.map(componentEntry));
+  const layouts = deployableLayouts(s.organise || {}, components, contextNodes, warnings);
+  const ctx = { components, outsiders: new Map(), people: parties(workspace), warnings };
+  const connections = connectionsOf(ctx, s.connect || {});
+  return { ...graphOf(ctx, layouts, connections), title: graphTitle(workspace, s), stepCount: Object.keys(s).length };
 }
 
 const MAX_COLS = 12;
