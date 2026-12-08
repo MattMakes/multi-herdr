@@ -5,7 +5,7 @@ import sys
 
 from .. import task
 from ..task import TaskError
-from . import acquire_app, authority, capabilities, state
+from . import acquire_app, authority, capabilities, cmd_acquire, state
 
 HELP = "build the capability list C/capabilities.json from an acquired task (features pending, others later)"
 PHASES = ("acquired", "capabilities")
@@ -44,7 +44,7 @@ def _summary(t: task.Task, result: dict) -> str:
 
 
 def _publish(t: task.Task, result: dict, full: bool) -> int:
-    task.set_phase(t, "capabilities")
+    cmd_acquire.set_phase(t, "capabilities")
     print(_summary(t, result), file=sys.stderr)
     brief = capabilities.brief(capabilities.summary(t.c / OUTPUT, result))
     print(json.dumps(result, indent=2, sort_keys=True) if full else brief)

@@ -176,6 +176,8 @@ class CapabilityIdentityTest(RecreateTestCase):
             self.assertTrue(cap["capability_id"].startswith("foo-bar-"), cap["capability_id"])
 
     def test_reserved_ids_are_never_generated(self):
+        from intakelib.recreate import capabilities
+        self.assertEqual(capabilities.RESERVED_IDS, {"scaffold", "standin"})
         files = {"src/scaffold/a.py": "def a():\n    return 1\n", "src/standin/b.py": "def b():\n    return 2\n",
                  "src/entry-points/dispatch.py": "def dispatch():\n    return 3\n"}
         caps = self.ids(files, "plain")

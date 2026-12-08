@@ -97,7 +97,7 @@ def _need(caps: dict, cid: str) -> dict:
 
 
 def _free(caps: dict, cid: str) -> None:
-    if cid in capabilities.RESERVED_IDS:
+    if cid in capabilities.FOLDER_EXCLUDED_IDS:
         raise CurateRefused(f"capability id {cid!r} is reserved")
     if cid in caps:
         raise CurateRefused(f"capability {cid!r} exists already")

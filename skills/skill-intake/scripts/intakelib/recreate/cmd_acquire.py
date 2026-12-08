@@ -36,10 +36,19 @@ def _source_record(src: acquire.Source, commit: str | None) -> dict:
             "commit": commit, "archive_sha256": archive_sha}
 
 
+def record_task(t: task.Task) -> None:
+    authority.record(t, t.c / task.MANIFEST, t.manifest)
+
+
+def set_phase(t: task.Task, phase: str) -> None:
+    t.manifest["phase"] = phase
+    record_task(t)
+
+
 def _refused(t: task.Task, e: Refused) -> int:
     acquire.clear(t.c / "quarantine")
     write_findings(t, [finding(1, e.rule, e.file, e.reason)])
-    task.set_phase(t, "refused")
+    set_phase(t, "refused")
     where = f" ({evidence.escape(e.file)})" if e.file else ""
     print(f"recreate acquire: refused, {e.rule}: {e.reason}{where}", file=sys.stderr)
     print(json.dumps({"task_dir": str(t.c), "refused": e.rule}))
@@ -133,7 +142,9 @@ def _new_task(src: acquire.Source, given_base: str | None) -> task.Task:
     base = state.base_for(given_base)
     if src.path is not None and task.overlaps(src.path, base):
         raise TaskError("the source and the state base overlap")
-    return state.create(base)
+    t = state.create(base)
+    record_task(t)
+    return t
 
 
 def _fetch(t: task.Task, src: acquire.Source, caps: Caps):
@@ -141,7 +152,7 @@ def _fetch(t: task.Task, src: acquire.Source, caps: Caps):
         return acquire_app.fetch(src, t.c / "quarantine", caps)
     except (BadSource, OSError) as e:
         acquire.clear(t.c / "quarantine")
-        task.set_phase(t, "failed")
+        set_phase(t, "failed")
         raise TaskError(str(e)) from None
 
 
@@ -154,13 +165,13 @@ def _record(t: task.Task, source: dict, skipped, read_cap: int) -> dict:
     acquire.make_read_only(_quarantine(t))
     _write_skipped(t, skipped)
     inventory = _publish(t, staged)
-    task.set_phase(t, "acquired")
+    set_phase(t, "acquired")
     return inventory
 
 
 def _internal_error(t: task.Task, e: Exception) -> int:
     _discard(t)
-    task.set_phase(t, "failed")
+    set_phase(t, "failed")
     print(f"recreate acquire: failed, no artifact written: {evidence.escape(str(e))}", file=sys.stderr)
     return 1
 
@@ -193,6 +204,7 @@ def _web(args) -> int:
     origin = web_observe.origin_of(args.source)
     t = state.create(state.base_for(args.base))
     t.manifest["web"] = {"origin": origin, "allowed_origins": allowed}
+    record_task(t)
     _quarantine(t).mkdir()
     source = {"kind": "web", "input": origin, "url": origin, "ref": None, "commit": None, "archive_sha256": None}
     return _complete(t, source, Skipped(), args.max_read_bytes)

@@ -471,20 +471,16 @@ def _extract_zip(archive: Path, dest: Path, caps: Caps) -> None:
         (dest / PurePosixPath(name)).mkdir(parents=True, exist_ok=True)
 
 
-class _Capped(io.RawIOBase):
+class _Capped:
     def __init__(self, raw, limit: int) -> None:
         self.raw, self.left, self.limit = raw, limit, limit
 
-    def readable(self) -> bool:
-        return True
-
-    def readinto(self, buffer) -> int:
-        data = self.raw.read(len(buffer))
+    def read(self, size: int) -> bytes:
+        data = self.raw.read(size)
         self.left -= len(data)
         if self.left < 0:
             raise Refused("ACQ-04", f"decoded archive over {self.limit} bytes")
-        buffer[:len(data)] = data
-        return len(data)
+        return data
 
 
 @contextmanager
@@ -495,7 +491,7 @@ def _decoded(archive: Path, caps: Caps):
         decoder = next((d for m, d in DECODERS if magic.startswith(m)), None)
         stream = decoder(fileobj=raw) if decoder else raw
         with stream:
-            yield io.BufferedReader(_Capped(stream, archive_allowance(caps)), CHUNK)
+            yield _Capped(stream, archive_allowance(caps))
 
 
 def _header_size(field: bytes) -> int:
@@ -912,7 +908,6 @@ def dependencies(root: Path, files: list[dict], read_cap: int) -> list[dict]:
     return [{"manifest": m, "ecosystem": e, "name": n, "spec": s} for m, e, n, s in sorted(rows)]
 
 
-LICENSING_MANIFESTS = ("package.json", "pyproject.toml", "Cargo.toml")
 DECLARED_LICENCE = (
     (re.compile(r"^composer\.json$"), re.compile(r"\"license\"\s*:\s*\[?\s*\"([^\"]{1,64})\"")),
     (re.compile(r"\.gemspec$"), re.compile(r"""\.licen[cs]es?\s*=\s*\[?\s*['"]([^'"]{1,64})['"]""")),

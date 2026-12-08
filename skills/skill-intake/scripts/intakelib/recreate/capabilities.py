@@ -21,7 +21,8 @@ MAX_SYMBOLS = 10
 ID_MAX = 64
 TOKEN_SPLIT = re.compile(r"[/_.\-]+")
 ENTRY_ID = "entry-points"
-RESERVED_IDS = frozenset(("scaffold", "standin", ENTRY_ID))
+RESERVED_IDS = frozenset(("scaffold", "standin"))
+FOLDER_EXCLUDED_IDS = RESERVED_IDS | {ENTRY_ID}
 CLEAN_HEX = 12
 OFFERED = frozenset(("feature", "entry"))
 DOCS_NAMES = frozenset(("docs", "doc", "documentation", "website", "site", "www", "examples", "example"))
@@ -68,7 +69,7 @@ def _tagged(base: str, tag: str) -> str:
 
 
 def unreserved(cid: str) -> str:
-    return _tagged(cid, "module") if cid in RESERVED_IDS else cid
+    return _tagged(cid, "module") if cid in FOLDER_EXCLUDED_IDS else cid
 
 
 def _raw_digest(raw: str) -> str:

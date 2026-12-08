@@ -593,6 +593,49 @@ class InventoryTest(RecreateTestCase):
         self.assertEqual(inv["licence"]["class"], "copyleft")
 
 
+class TaskRecordTest(RecreateTestCase):
+    ORIGIN = "https://shop.example.invalid"
+
+    def recorded_phase(self, c: Path) -> str:
+        from intakelib.recreate import authority, state
+        t = state.load(str(c))
+        return json.loads(authority.check(t, c / "task.json"))["phase"]
+
+    def task_dir(self, r: subprocess.CompletedProcess) -> Path:
+        return Path(json.loads(r.stdout)["task_dir"])
+
+    def test_each_source_kind_records_the_task_file(self):
+        folder = write_files(self.tmp / "app", {"main.py": "print(1)\n"})
+        archive = self.tmp / "app.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr("app/main.py", "print(1)\n")
+        git_repo(self.tmp / "repo", {"main.py": "print(1)\n"})
+        for source in ([str(folder)], [str(archive)], [(self.tmp / "repo").as_uri()],
+                       [self.ORIGIN, "--web", "--allow-origin", self.ORIGIN]):
+            r = self.run_recreate("acquire", *source)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(self.recorded_phase(self.task_dir(r)), "acquired", source)
+
+    def test_a_refused_source_records_the_task_file(self):
+        src = write_files(self.tmp / "many", {f"f{i}.py": "x=1\n" for i in range(5)})
+        r = self.run_recreate("acquire", str(src), "--max-files", "3")
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertEqual(self.recorded_phase(self.task_dir(r)), "refused")
+
+    def test_a_failed_acquisition_records_the_task_file(self):
+        folder = write_files(self.tmp / "app", {"main.py": "print(1)\n", "img\nname.png": PNG})
+        self.assertEqual(self.run_recreate("acquire", str(folder)).returncode, 1)
+        task_dir = next((self.state / "app-recreate" / "contaminated").iterdir())
+        self.assertEqual(self.recorded_phase(task_dir), "failed")
+
+    def test_capabilities_records_the_task_file_again(self):
+        folder = write_files(self.tmp / "app", {"main.py": "print(1)\n"})
+        c = Path(self.ok("acquire", str(folder))["task_dir"])
+        r = self.run_recreate("capabilities", "--task", str(c))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.recorded_phase(c), "capabilities")
+
+
 class HarnessEnvironmentTest(unittest.TestCase):
     PROBE = "RECREATE_PROBE_API_KEY"
 
