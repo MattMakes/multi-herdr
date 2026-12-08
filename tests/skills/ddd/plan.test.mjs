@@ -266,10 +266,7 @@ test('a fan-out step with no bounded context ids exits 1 and names decompose.jso
   assertExit(plan(dir), 1, expected);
 });
 
-const skipping = (skipped) => (step, i) => {
-  if (step === skipped) return 'skipped';
-  return doneThrough('strategize')(step, i);
-};
+const skipping = (skipped) => (step, i) => (step === skipped ? 'skipped' : doneThrough('strategize')(step, i));
 
 test('full mode leaves a skipped step out of the plan', (t) => {
   const dir = workspace(t, skipping('organise'));
