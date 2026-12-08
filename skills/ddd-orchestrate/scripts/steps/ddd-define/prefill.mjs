@@ -355,45 +355,103 @@ function splitArgs(s) {
   return out;
 }
 
+const C4_LINE = /^([A-Za-z_]+)\s*\(([^\n]*)\)\s*\{?$/;
+const C4_ALIAS = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+function c4Statement(text, index) {
+  return { i: index + 2, text };
+}
+
+function isC4Content(statement) {
+  return !(statement.text.startsWith("title ") || statement.text === "}");
+}
+
+function c4Call(i, kw, raw) {
+  return (raw.split('"').length - 1) % 2 ? { i, error: `line ${i}: unbalanced quotes in ${kw}(…)` } : { i, kw, args: splitArgs(raw), error: null };
+}
+
+function parseC4(statement) {
+  const m = statement.text.match(C4_LINE);
+  return m === null ? { i: statement.i, error: `line ${statement.i}: cannot parse '${pyslice(statement.text, 70)}'` } : c4Call(statement.i, m[1], m[2]);
+}
+
+function isC4Call(statement) {
+  return statement.error === null;
+}
+
+function hasC4Error(statement) {
+  return statement.error !== null;
+}
+
+function c4Error(statement) {
+  return statement.error;
+}
+
+function isC4Element(call) {
+  return C4_ELEMENTS.has(call.kw) || C4_BOUNDARIES.has(call.kw);
+}
+
+function isC4Rel(call) {
+  return C4_RELS.has(call.kw);
+}
+
+function isUnknownC4(call) {
+  return !isC4Rel(call) && !isC4Element(call) && !C4_OTHER.has(call.kw);
+}
+
+function c4Alias(call) {
+  return call.args.length ? call.args[0] : "";
+}
+
+function isSystem(call) {
+  return call.kw === "System";
+}
+
+function elementErrors(aliases, el, index) {
+  const a = aliases[index];
+  return [...(C4_ALIAS.test(a) ? [] : [`line ${el.i}: alias '${a}' must be alphanumeric/underscore`]),
+    ...(aliases.indexOf(a) < index ? [`line ${el.i}: alias '${a}' declared twice`] : []),
+    ...(el.args.length < 2 || !el.args[1] ? [`line ${el.i}: ${el.kw}(${a}) has an empty label`] : [])];
+}
+
+function isUndeclared(declared, end) {
+  return !declared.has(end);
+}
+
+function endpointText(rel, end) {
+  return `line ${rel.i}: ${rel.kw} endpoint '${end}' is not a declared element`;
+}
+
+function relErrors(declared, rel) {
+  return [...(rel.args.length < 3 || !rel.args[2] ? [`line ${rel.i}: ${rel.kw}(${rel.args.slice(0, 2).join(", ")}) has no label`] : []),
+    ...rel.args.slice(0, 2).filter(isUndeclared.bind(undefined, declared)).map(endpointText.bind(undefined, rel))];
+}
+
+function unknownC4Text(call) {
+  return `line ${call.i}: unknown keyword '${call.kw}'`;
+}
+
+function c4Errors(statements, calls, elements) {
+  const aliases = elements.map(c4Alias);
+  return [...statements.filter(hasC4Error).map(c4Error), ...elements.flatMap(elementErrors.bind(undefined, aliases)),
+    ...calls.filter(isC4Rel).flatMap(relErrors.bind(undefined, new Set(aliases))),
+    ...(elements.some(isSystem) ? [] : ["no System(...) — the system in scope must be one box"])];
+}
+
+function c4Warnings(calls, elements) {
+  const systems = elements.filter(isSystem).length;
+  return [...calls.filter(isUnknownC4).map(unknownC4Text), ...(systems > 1 ? [`${systems} System(...) boxes — level 1 shows the whole product as one`] : [])];
+}
+
+function lintC4Body(lines) {
+  const statements = lines.slice(1).map(c4Statement).filter(isC4Content).map(parseC4);
+  const calls = statements.filter(isC4Call), elements = calls.filter(isC4Element);
+  return [c4Errors(statements, calls, elements), c4Warnings(calls, elements)];
+}
+
 export function lintC4(block) {
-  const errors = [], warnings = [];
-  const lines = splitlines(pystr(or(block, ""))).map((l) => pystrip(l)).filter((l) => l);
-  if (!lines.length || lines[0] !== "C4Context") return [["must start with 'C4Context'"], warnings];
-  const parsed = [];
-  for (let k = 1; k < lines.length; k++) {
-    const i = k + 1, l = lines[k];
-    if (l.startsWith("title ") || l === "}") continue;
-    const m = l.match(/^([A-Za-z_]+)\s*\(([^\n]*)\)\s*\{?$/);
-    if (!m) { errors.push(`line ${i}: cannot parse '${pyslice(l, 70)}'`); continue; }
-    const kw = m[1], raw = m[2];
-    if ((raw.split('"').length - 1) % 2) { errors.push(`line ${i}: unbalanced quotes in ${kw}(…)`); continue; }
-    parsed.push([i, kw, splitArgs(raw)]);
-  }
-  const declared = new Map();
-  let systems = 0;
-  for (const [i, kw, args] of parsed) {
-    if (C4_ELEMENTS.has(kw) || C4_BOUNDARIES.has(kw)) {
-      const a = args.length ? args[0] : "";
-      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(a)) errors.push(`line ${i}: alias '${a}' must be alphanumeric/underscore`);
-      if (declared.has(a)) errors.push(`line ${i}: alias '${a}' declared twice`);
-      declared.set(a, kw);
-      if (args.length < 2 || !args[1]) errors.push(`line ${i}: ${kw}(${a}) has an empty label`);
-      systems += kw === "System" ? 1 : 0;
-    }
-  }
-  for (const [i, kw, args] of parsed) {
-    if (C4_RELS.has(kw)) {
-      if (args.length < 3 || !args[2]) errors.push(`line ${i}: ${kw}(${args.slice(0, 2).join(", ")}) has no label`);
-      for (const end of args.slice(0, 2)) {
-        if (!declared.has(end)) errors.push(`line ${i}: ${kw} endpoint '${end}' is not a declared element`);
-      }
-    } else if (!C4_ELEMENTS.has(kw) && !C4_BOUNDARIES.has(kw) && !C4_OTHER.has(kw)) {
-      warnings.push(`line ${i}: unknown keyword '${kw}'`);
-    }
-  }
-  if (systems === 0) errors.push("no System(...) — the system in scope must be one box");
-  else if (systems > 1) warnings.push(`${systems} System(...) boxes — level 1 shows the whole product as one`);
-  return [errors, warnings];
+  const lines = splitlines(pystr(or(block, ""))).map(pystrip).filter(Boolean);
+  return lines.length && lines[0] === "C4Context" ? lintC4Body(lines) : [["must start with 'C4Context'"], []];
 }
 
 export function mergeC4(oldBlock, newBlock) {
