@@ -107,53 +107,137 @@ export function fill(text, width, subsequentIndent = "") {
 
 export class ArgError extends Error {}
 
-export function parseArgs(spec, argv) {
-  const res = {};
-  const names = Object.keys(spec.options);
-  for (const n of names) {
-    const o = spec.options[n];
-    res[o.dest] = o.action === "store_true" ? false : (o.default ?? null);
-  }
-  const positional = [];
-  let onlyPositional = false;
-  const isOpt = (a) => !onlyPositional && a.startsWith("-") && a.length > 1 && !/^-\d/.test(a);
-  let i = 0;
-  while (i < argv.length) {
-    const a = argv[i];
-    if (!onlyPositional && a === "--") { onlyPositional = true; i++; continue; }
-    if (!isOpt(a)) { positional.push(a); i++; continue; }
-    const eq = a.indexOf("=");
-    let name = eq >= 0 ? a.slice(0, eq) : a;
-    const inline = eq >= 0 ? a.slice(eq + 1) : undefined;
-    if (name === "-h" || name === "--help") return { help: true };
-    if (!spec.options[name]) {
-      const matches = names.filter((n) => n.startsWith(name));
-      if (matches.length === 1) name = matches[0];
-      else if (matches.length > 1) throw new ArgError(`ambiguous option: ${name} could match ${matches.join(", ")}`);
-      else throw new ArgError(`unrecognized arguments: ${a}`);
-    }
-    const o = spec.options[name];
-    i++;
-    if (o.action === "store_true") {
-      if (inline !== undefined) throw new ArgError(`argument ${name}: ignored explicit argument '${inline}'`);
-      res[o.dest] = true;
-      continue;
-    }
-    let value = inline;
-    if (value === undefined) {
-      if (i >= argv.length || (isOpt(argv[i]) && argv[i] !== "--")) throw new ArgError(`argument ${name}: expected one argument`);
-      value = argv[i++];
-    }
-    if (o.choices && !o.choices.includes(value)) {
-      throw new ArgError(`argument ${name}: invalid choice: '${value}' (choose from ${o.choices.map((c) => `'${c}'`).join(", ")})`);
-    }
-    res[o.dest] = value;
-  }
-  if (spec.positional) {
-    res[spec.positional.dest] = positional.length ? positional.shift() : spec.positional.default;
-  }
-  if (positional.length) throw new ArgError(`unrecognized arguments: ${positional.join(" ")}`);
+function fail(message) {
+  throw new ArgError(message);
+}
+
+function setDefault(res, o) {
+  res[o.dest] = o.action === "store_true" ? false : (o.default ?? null);
   return res;
+}
+
+function isOpt(onlyPositional, a) {
+  return !onlyPositional && a.startsWith("-") && a.length > 1 && !/^-\d/.test(a);
+}
+
+function tokenKind(state, a) {
+  return !state.onlyPositional && a === "--" ? "separator" : isOpt(state.onlyPositional, a) ? "option" : "positional";
+}
+
+function startPositionals(ctx, state) {
+  state.onlyPositional = true;
+  state.i += 1;
+  return state;
+}
+
+function addPositional(ctx, state, a) {
+  state.positional.push(a);
+  state.i += 1;
+  return state;
+}
+
+function splitInline(a) {
+  const eq = a.indexOf("=");
+  return eq >= 0 ? [a.slice(0, eq), a.slice(eq + 1)] : [a, undefined];
+}
+
+function isHelp(name) {
+  return name === "-h" || name === "--help";
+}
+
+function markHelp(state) {
+  state.help = true;
+  return state;
+}
+
+function startsWithText(prefix, n) {
+  return n.startsWith(prefix);
+}
+
+function refuseMatches(name, matches, a) {
+  return fail(matches.length > 1 ? `ambiguous option: ${name} could match ${matches.join(", ")}` : `unrecognized arguments: ${a}`);
+}
+
+function matchPrefix(names, name, a) {
+  const matches = names.filter(startsWithText.bind(undefined, name));
+  return matches.length === 1 ? matches[0] : refuseMatches(name, matches, a);
+}
+
+function resolveName(ctx, name, a) {
+  return ctx.spec.options[name] ? name : matchPrefix(ctx.names, name, a);
+}
+
+function flagValue(name, inline) {
+  return inline === undefined ? true : fail(`argument ${name}: ignored explicit argument '${inline}'`);
+}
+
+function hasValueAt(argv, i) {
+  return i < argv.length && !(isOpt(false, argv[i]) && argv[i] !== "--");
+}
+
+function takeNext(argv, state) {
+  const value = argv[state.i];
+  state.i += 1;
+  return value;
+}
+
+function nextValue(ctx, state, name) {
+  return hasValueAt(ctx.argv, state.i) ? takeNext(ctx.argv, state) : fail(`argument ${name}: expected one argument`);
+}
+
+function quoted(c) {
+  return `'${c}'`;
+}
+
+function checkedChoice(o, name, value) {
+  return o.choices && !o.choices.includes(value)
+    ? fail(`argument ${name}: invalid choice: '${value}' (choose from ${o.choices.map(quoted).join(", ")})`) : value;
+}
+
+function optionValue(ctx, state, name, inline) {
+  const o = ctx.spec.options[name];
+  const value = inline === undefined ? nextValue(ctx, state, name) : inline;
+  return checkedChoice(o, name, value);
+}
+
+function applyOption(ctx, state, name, inline) {
+  const o = ctx.spec.options[name];
+  state.i += 1;
+  state.res[o.dest] = o.action === "store_true" ? flagValue(name, inline) : optionValue(ctx, state, name, inline);
+  return state;
+}
+
+function readOption(ctx, state, a) {
+  const [raw, inline] = splitInline(a);
+  return isHelp(raw) ? markHelp(state) : applyOption(ctx, state, resolveName(ctx, raw, a), inline);
+}
+
+const TOKEN_STEPS = { separator: startPositionals, positional: addPositional, option: readOption };
+
+function step(ctx, state) {
+  const a = ctx.argv[state.i];
+  return TOKEN_STEPS[tokenKind(state, a)](ctx, state, a);
+}
+
+function consume(ctx, state) {
+  return state.help || state.i >= ctx.argv.length ? state : consume(ctx, step(ctx, state));
+}
+
+function fillPositional(positional, state) {
+  state.res[positional.dest] = state.positional.length ? state.positional[0] : positional.default;
+  return state.positional.slice(1);
+}
+
+function finish(spec, state) {
+  const rest = spec.positional ? fillPositional(spec.positional, state) : state.positional;
+  return rest.length ? fail(`unrecognized arguments: ${rest.join(" ")}`) : state.res;
+}
+
+export function parseArgs(spec, argv) {
+  const ctx = { spec, argv, names: Object.keys(spec.options) };
+  const res = Object.values(spec.options).reduce(setDefault, {});
+  const state = consume(ctx, { i: 0, onlyPositional: false, positional: [], res, help: false });
+  return state.help ? { help: true } : finish(spec, state);
 }
 
 export function helpText(spec) {
