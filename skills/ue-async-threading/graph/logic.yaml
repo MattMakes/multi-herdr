@@ -1,0 +1,278 @@
+schema_version: 1
+skill: ue-async-threading
+source_digest: "sha256:e19ee914daf211919a10c9485779b2e8223e4a304f035f0f3d1c629a29cd0cfb"
+kind: reference
+intent: >-
+  Reference for moving work off the game thread in UE 5.8 C++ and bringing
+  results back: UE::Tasks, FPipe, Async and TFuture, FAsyncTask, ParallelFor,
+  FRunnable threads, locks, atomics, queues, tickers and timers, and the
+  thread safety rules for UObjects, GC and the render thread. Deep branches
+  in references/ cover the legacy TGraphTask template, double-buffering, lock
+  ordering, FScopedSlowTask for long game-thread work and ThreadSanitizer.
+triggers:
+  - phrase: "offload work from the game thread in UE C++"
+    when: "the task moves computation off the game thread or dispatches a result back to it"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "UE::Tasks::Launch, FPipe or FTaskEvent"
+    when: "the code launches tasks, chains prerequisites, or serializes access to a resource"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "TFuture, TPromise, Async() or AsyncTask"
+    when: "the code needs a future result or a lambda run on the game thread"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "ParallelFor, FRunnable or FAsyncTask"
+    when: "the code runs a data-parallel loop, a dedicated thread or a pooled work unit"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "FTSTicker, SetTimer or FTimerManager"
+    when: "the code schedules a per-frame callback or a delayed or repeating call"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "thread safety, FCriticalSection, FRWLock or UE::FMutex"
+    when: "shared data is read or written from more than 1 thread"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose between Launch, Async, FAsyncTask, ParallelFor and FRunnable"
+    when: "the right async API for the task is not decided"
+    depth: 1
+    source: {file: SKILL.md, section: Pattern Selection}
+  - phrase: "check which deprecated threading API the code uses"
+    when: "the code uses FThreadSafeCounter, FThreadSafeBool, TAtomic, FTicker or AsyncPool with a pointer"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - phrase: "crash from a UObject touched on a worker thread"
+    when: "a lambda captures this or a raw UObject pointer in deferred work"
+    depth: 1
+    source: {file: SKILL.md, section: Thread Safety Rules}
+  - phrase: "ENQUEUE_RENDER_COMMAND or IsInRenderingThread"
+    when: "work must run on the render thread"
+    depth: 1
+    source: {file: SKILL.md, section: Thread Safety Rules}
+  - phrase: "TGraphTask with prerequisites"
+    when: "legacy TaskGraph code must be read, kept or wrapped"
+    depth: 2
+    source: {file: references/threading-patterns.md, section: TGraphTask Template with Prerequisites}
+  - phrase: "double-buffering shared data between threads"
+    when: "a worker publishes a snapshot that the game thread reads each frame"
+    depth: 2
+    source: {file: references/thread-safety-guide.md, section: Double-Buffering Pattern}
+  - phrase: "lock ordering and deadlock"
+    when: "2 locks are held together or a callback runs while a lock is held"
+    depth: 2
+    source: {file: references/thread-safety-guide.md, section: Lock Ordering Rules}
+  - phrase: "progress dialog for long game-thread work"
+    when: "editor tooling or a blocking load must stay on the game thread"
+    depth: 2
+    source: {file: references/thread-safety-guide.md, section: "Long Game-Thread Work: FScopedSlowTask"}
+  - phrase: "ThreadSanitizer on Clang builds"
+    when: "a data race must be found before it ships"
+    depth: 2
+    source: {file: references/thread-safety-guide.md, section: ThreadSanitizer}
+  - phrase: "lock-free producer and consumer with TMpscQueue"
+    when: "a worker thread feeds items to 1 consumer"
+    depth: 2
+    source: {file: references/threading-patterns.md, section: Lock-Free Producer/Consumer with TMpscQueue}
+skill_links:
+  - type: composes_with
+    target: ue-data-assets-tables
+    when: ["the work is async asset loading"]
+    reason: "SKILL.md sends async asset loading with FStreamableManager to ue-data-assets-tables."
+  - type: composes_with
+    target: ue-cpp-foundations
+    when: ["the question is smart pointer or GC lifetime"]
+    reason: "SKILL.md sends TSharedPtr, TWeakObjectPtr and GC lifetime to ue-cpp-foundations."
+  - type: composes_with
+    target: ue-testing-debugging
+    reason: "ue-testing-debugging gives Unreal Insights task traces and automation tests for async code."
+  - type: composes_with
+    target: ue-procedural-generation
+    reason: "long generation runs on FAsyncTask or UE::Tasks and hands results to the game thread."
+  - type: similar_to
+    target: ue-mass-entity
+    reason: "ue-mass-entity has its own parallel chunk execution and processor threading rules."
+  - type: composes_with
+    target: ue-networking-replication
+    reason: "RPC and replication callbacks always run on the game thread, so the hand-off rules apply."
+  - type: composes_with
+    target: ue-blueprint-cpp-interop
+    reason: "ue-blueprint-cpp-interop covers latent actions and async nodes that expose this work to Blueprint."
+topics:
+  - id: threading-model
+    title: "Threading model and golden rule"
+    triggers: ["IsInGameThread", "which thread owns UObjects", "GThreadPool"]
+    summary: "UObjects are game-thread-only; compute off-thread on plain data, then apply results on the game thread through a TWeakObjectPtr."
+    source: {file: SKILL.md, section: Threading Model}
+  - id: pattern-selection
+    title: "Pattern selection"
+    triggers: ["which async API", "Launch vs Async vs FAsyncTask"]
+    summary: "Map each need to 1 API: Launch for tasks, AsyncTask for game-thread lambdas, Async for futures, FPipe for FIFO, ParallelFor for loops, FRunnable for long threads."
+    source: {file: SKILL.md, section: Pattern Selection}
+  - id: ue-tasks
+    title: "UE::Tasks"
+    triggers: ["UE::Tasks::Launch", "Prerequisites", "FTaskEvent", "FCancellationToken", "Wait"]
+    summary: "Launch returns TTask<T>; chain with Prerequisites, gate with FTaskEvent, wait on groups with a timeout and cancel cooperatively."
+    source: {file: SKILL.md, section: UE::Tasks}
+  - id: pipe-limiter
+    title: "FPipe and FTaskConcurrencyLimiter"
+    triggers: ["FPipe", "serialize access to a resource", "FTaskConcurrencyLimiter"]
+    summary: "FPipe runs tasks one after another in place of a dedicated thread; call WaitUntilEmpty before destroying it; the limiter caps concurrent tasks."
+    source: {file: SKILL.md, section: FPipe and FTaskConcurrencyLimiter}
+  - id: async-future
+    title: "Async, TFuture and AsyncTask"
+    triggers: ["EAsyncExecution", "TPromise", "Future.Next", "AsyncTask GameThread"]
+    summary: "Async picks an execution context and returns TFuture; continuations run on the completing thread, so hop to the game thread explicitly."
+    source: {file: SKILL.md, section: "Async, TFuture and AsyncTask"}
+  - id: fasynctask
+    title: "FAsyncTask and FAutoDeleteAsyncTask"
+    triggers: ["FNonAbandonableTask", "StartBackgroundTask", "EnsureCompletion"]
+    summary: "Subclass FNonAbandonableTask with DoWork and GetStatId; keep result members public; delete an owner-managed task after EnsureCompletion."
+    source: {file: SKILL.md, section: FAsyncTask and FAutoDeleteAsyncTask}
+  - id: parallel-for
+    title: "ParallelFor"
+    triggers: ["ParallelFor", "EParallelForFlags", "ParallelForWithTaskContext"]
+    summary: "The caller blocks and joins the loop; use atomics for shared totals and task contexts for per-worker scratch data."
+    source: {file: SKILL.md, section: ParallelFor}
+  - id: runnable-thread
+    title: "FRunnable and FRunnableThread"
+    triggers: ["FRunnable", "FRunnableThread::Create", "Kill(true)"]
+    summary: "Use only for a long-lived thread; Stop must only signal; always Kill(true) then delete the thread object."
+    source: {file: SKILL.md, section: FRunnable and FRunnableThread}
+  - id: synchronization
+    title: "Locks, events, atomics, queues and shared pointers"
+    triggers: ["FCriticalSection", "FRWLock", "UE::FMutex", "FEventRef", "TMpscQueue", "ESPMode"]
+    summary: "Pick the lock by need; use std::atomic for flags; TMpscQueue and TSpscQueue allow a single consumer; TSharedPtr is thread-safe by default but its payload is not."
+    source: {file: SKILL.md, section: Synchronization}
+  - id: tickers-timers
+    title: "Tickers and timers"
+    triggers: ["FTSTicker", "FTimerManager::SetTimer", "CreateWeakLambda", "ClearAllTimersForObject"]
+    summary: "Both run on the game thread; FTSTicker is engine-wide, FTimerManager is per world; use weak delegates on actors."
+    source: {file: SKILL.md, section: Tickers and Timers}
+  - id: thread-safety-rules
+    title: "Thread safety rules"
+    triggers: ["TWeakObjectPtr capture", "FGCScopeGuard", "ENQUEUE_RENDER_COMMAND"]
+    summary: "6 rules: UObjects on the game thread, weak captures, GC guard, render commands, own lock for shared data, lock-free hand-off."
+    source: {file: SKILL.md, section: Thread Safety Rules}
+  - id: deprecated-apis
+    title: "Deprecated APIs"
+    triggers: ["FThreadSafeCounter", "FTicker", "TAtomic", "AsyncPool pointer"]
+    summary: "A table of 11 old forms with the 5.8 replacement and the header that proves it."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["UObject touched on worker", "nested FRWLock", "blocking in Stop", "raw-delegate timer"]
+    summary: "8 mistakes with the fix for each, such as weak captures, public task results, atomic totals and weak-lambda timers."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: thread-identity
+    title: "Which thread am I on"
+    triggers: ["IsInParallelGameThread", "IsInActualRenderingThread", "IsInAudioThread"]
+    summary: "A table of thread check functions; assert at the boundary with check(IsInGameThread())."
+    source: {file: references/thread-safety-guide.md, section: Which Thread Am I On}
+  - id: weak-handoff
+    title: "TWeakObjectPtr hand-off and FGCScopeGuard"
+    triggers: ["TWeakObjectPtr hand-off", "FGCScopeGuard"]
+    summary: "Capture a weak pointer, compute on plain data, resolve on the game thread; scope the GC guard to short read-only access."
+    source: {file: references/thread-safety-guide.md, section: UObject Access Rules}
+  - id: render-thread
+    title: "Render thread"
+    triggers: ["ENQUEUE_RENDER_COMMAND", "FlushRenderingCommands", "RenderCore"]
+    summary: "Enqueue render commands from the game thread and flush to drain them; add the RenderCore module."
+    source: {file: references/thread-safety-guide.md, section: Render Thread}
+  - id: shared-pointer-modes
+    title: "Shared pointer modes"
+    triggers: ["ESPMode::ThreadSafe", "NotThreadSafe"]
+    summary: "The default mode is thread-safe; the refcount is atomic and the payload is not."
+    source: {file: references/thread-safety-guide.md, section: Shared Pointer Modes}
+  - id: lock-templates
+    title: "Lock templates"
+    triggers: ["FScopeLock", "FReadScopeLock", "UE::TUniqueLock"]
+    summary: "Full examples for FCriticalSection, FRWLock for read-heavy data, and UE::FMutex."
+    source: {file: references/thread-safety-guide.md, section: Locks}
+  - id: atomics
+    title: "Atomics"
+    triggers: ["std::atomic", "memory_order_relaxed", "acquire release"]
+    summary: "Use relaxed order for flags and counters and acquire or release when the atomic publishes other data."
+    source: {file: references/thread-safety-guide.md, section: Atomics}
+  - id: double-buffering
+    title: "Double-buffering pattern"
+    triggers: ["double buffer", "swap snapshot"]
+    summary: "A worker fills a back buffer and swaps under a short lock so the game thread reads a stable front buffer."
+    source: {file: references/thread-safety-guide.md, section: Double-Buffering Pattern}
+  - id: lock-ordering
+    title: "Lock ordering rules"
+    triggers: ["deadlock", "lock order", "callback under lock"]
+    summary: "5 rules: one global order, no unknown code under a lock, prefer lock-free hand-off, short critical sections, rethink designs that hold 2 locks."
+    source: {file: references/thread-safety-guide.md, section: Lock Ordering Rules}
+  - id: slow-task
+    title: "FScopedSlowTask"
+    triggers: ["FScopedSlowTask", "MakeDialog", "ShouldCancel"]
+    summary: "Report progress and allow cancel for long game-thread work; it is a no-op in Shipping."
+    source: {file: references/thread-safety-guide.md, section: "Long Game-Thread Work: FScopedSlowTask"}
+  - id: thread-sanitizer
+    title: "ThreadSanitizer"
+    triggers: ["USING_THREAD_SANITISER", "TSAN_SAFE"]
+    summary: "Run Clang ThreadSanitizer builds on Linux or Mac; TSAN_SAFE marks known-benign races."
+    source: {file: references/thread-safety-guide.md, section: ThreadSanitizer}
+  - id: runnable-template
+    title: "FRunnable subclass template"
+    triggers: ["FRunnable template", "worker thread shutdown"]
+    summary: "A full runnable with event-based wake-up, an MPSC queue and a safe shutdown."
+    source: {file: references/threading-patterns.md, section: FRunnable Subclass Template}
+  - id: fasynctask-template
+    title: "FNonAbandonableTask and FAsyncTask template"
+    triggers: ["FAsyncTask template", "FAutoDeleteAsyncTask template"]
+    summary: "A full task class with friend declarations, public results and both lifetime modes."
+    source: {file: references/threading-patterns.md, section: FNonAbandonableTask + FAsyncTask Template}
+  - id: tgraphtask-template
+    title: "TGraphTask template"
+    triggers: ["TGraphTask", "FGraphEventRef", "legacy TaskGraph"]
+    summary: "A legacy class-based task that still compiles and can be a prerequisite of UE::Tasks::Launch; prefer UE::Tasks for new code."
+    source: {file: references/threading-patterns.md, section: TGraphTask Template with Prerequisites}
+  - id: tasks-chain-template
+    title: "UE::Tasks chain template"
+    triggers: ["FTaskEvent chain", "cancellation example"]
+    summary: "A full chain with FTaskEvent, FPipe, FTaskConcurrencyLimiter and cancellation."
+    source: {file: references/threading-patterns.md, section: UE::Tasks Chain with FTaskEvent and Cancellation}
+  - id: parallelfor-variants
+    title: "ParallelFor variants"
+    triggers: ["ParallelForTemplate", "ParallelForWithPreWork"]
+    summary: "Examples of each ParallelFor overload."
+    source: {file: references/threading-patterns.md, section: ParallelFor Variants}
+  - id: async-modes
+    title: "Async() with each EAsyncExecution mode"
+    triggers: ["TaskGraphMainTick", "ThreadPool vs Thread"]
+    summary: "An example for each execution mode with file I/O as the long-running case."
+    source: {file: references/threading-patterns.md, section: Async() with EAsyncExecution Modes}
+  - id: promise-future-template
+    title: "TPromise and TFuture producer and consumer"
+    triggers: ["producer consumer future", "SetValue"]
+    summary: "A producer thread completes a promise while a consumer chains a continuation."
+    source: {file: references/threading-patterns.md, section: TPromise/TFuture Producer-Consumer}
+  - id: ticker-timer-template
+    title: "FTSTicker and FTimerManager examples"
+    triggers: ["ticker example", "timer example"]
+    summary: "Actor-based examples of tickers, repeating timers and timer cleanup in EndPlay."
+    source: {file: references/threading-patterns.md, section: FTSTicker and FTimerManager}
+  - id: mpsc-template
+    title: "TMpscQueue producer and consumer"
+    triggers: ["TMpscQueue", "lock-free queue"]
+    summary: "Many producers enqueue and 1 consumer drains the queue on the game thread."
+    source: {file: references/threading-patterns.md, section: Lock-Free Producer/Consumer with TMpscQueue}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches in references/: TGraphTask template, double-buffering, lock ordering, FScopedSlowTask and ThreadSanitizer."
+    target: references/thread-safety-guide.md
+  - code: other
+    severity: low
+    detail: "The Deprecated table cites Tasks/TaskPrivate.h:266 for FGraphEventRef as a prerequisite in one place and Tasks/Task.h:360 in another; the header citations disagree."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "Related Skills lists ue-niagara-effects and ue-serialization-savegames, which have no threading content in this skill."
+    target: SKILL.md
+  - code: other
+    severity: low
+    detail: "thread-safety-guide.md says FThreadSafeCounter has a sanitizer-friendly path, while SKILL.md lists FThreadSafeCounter as deprecated; the guide gives no replacement."
+    target: references/thread-safety-guide.md
