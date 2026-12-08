@@ -335,238 +335,423 @@ function rectsOverlap(a, b, gap = 0) {
   return !(a.x + a.width + gap <= b.x || b.x + b.width + gap <= a.x || a.y + a.height + gap <= b.y || b.y + b.height + gap <= a.y);
 }
 
-function composeArchitecture(graph, cells, warnings) {
-  const { nodes, groups, connections } = graph;
-  const nRows = 1 + Math.max(...[...cells.values()].map((c) => c.row));
-  const nCols = 1 + Math.max(...[...cells.values()].map((c) => c.col));
-  const occ = new Map([...cells].map(([id, c]) => [`${c.row},${c.col}`, id]));
-  const at = (r, c) => occ.get(`${r},${c}`);
-  const groupOf = new Map(groups.flatMap((g) => g.members.map((m) => [m, g.id])));
+const cellKey = (r, c) => `${r},${c}`;
+const colOfCell = (c) => c.col;
+const occupancy = (cells) => new Map([...cells].map(([id, c]) => [cellKey(c.row, c.col), id]));
+const columnCount = (cells) => 1 + Math.max(...[...cells.values()].map(colOfCell));
 
-  const routes = new Map();
-  const laneUse = { v: new Map(), h: new Map() };
-  const lane = (axis, index) => {
-    const m = laneUse[axis];
-    const list = m.get(index) || [];
-    m.set(index, list);
-    list.push(null);
-    return list.length - 1;
-  };
-  const pairSeen = new Map();
-  const emptyBetween = (a, b) => {
-    if (a.row === b.row) { const [c0, c1] = [Math.min(a.col, b.col), Math.max(a.col, b.col)]; for (let c = c0 + 1; c < c1; c += 1) if (at(a.row, c)) return false; return true; }
-    if (a.col === b.col) { const [r0, r1] = [Math.min(a.row, b.row), Math.max(a.row, b.row)]; for (let r = r0 + 1; r < r1; r += 1) if (at(r, a.col)) return false; return true; }
-    return false;
-  };
-  for (const conn of connections) {
-    const a = cells.get(conn.from); const b = cells.get(conn.to);
-    const dx = Math.sign(b.col - a.col); const dy = Math.sign(b.row - a.row);
-    const hSides = dx > 0 ? ['right', 'left'] : ['left', 'right'];
-    const vSides = dy > 0 ? ['bottom', 'top'] : ['top', 'bottom'];
-    const key = [conn.from, conn.to].sort().join(' ');
-    const bundle = pairSeen.get(key) || [];
-    pairSeen.set(key, bundle);
-    let route;
-    if (a.row === b.row && Math.abs(a.col - b.col) === 1) {
-      route = { kind: 'adjacent', axis: 'h', fromSide: hSides[0], toSide: hSides[1] };
-    } else if (a.col === b.col && Math.abs(a.row - b.row) === 1) {
-      route = { kind: 'adjacent', axis: 'v', fromSide: vSides[0], toSide: vSides[1] };
-    } else if ((a.row === b.row || a.col === b.col) && emptyBetween(a, b)) {
-      route = a.row === b.row
-        ? { kind: 'straight', axis: 'h', fromSide: hSides[0], toSide: hSides[1] }
-        : { kind: 'straight', axis: 'v', fromSide: vSides[0], toSide: vSides[1] };
-    } else if (dx !== 0 && dy !== 0) {
-      const gA = dx > 0 ? a.col : a.col - 1;
-      const hA = dy > 0 ? a.row : a.row - 1;
-      const hB = dy > 0 ? b.row - 1 : b.row;
-      let clear = true;
-      for (let c = a.col + dx; c !== b.col; c += dx) if (at(b.row, c)) clear = false;
-      if (clear) {
-        route = { kind: 'via', fromSide: hSides[0], toSide: hSides[1], via: [{ x: { gutter: gA }, y: { cell: conn.from, side: 'centre' } }, { x: { gutter: gA }, y: { cell: conn.to, side: 'centre' } }] };
-      } else {
-        clear = true;
-        for (let r = a.row + dy; r !== b.row; r += dy) if (at(r, b.col)) clear = false;
-        if (clear) {
-          route = { kind: 'via', fromSide: vSides[0], toSide: vSides[1], via: [{ x: { cell: conn.from, side: 'centre' }, y: { gutter: hA } }, { x: { cell: conn.to, side: 'centre' }, y: { gutter: hA } }] };
-        } else {
-          route = { kind: 'via', fromSide: hSides[0], toSide: vSides[1], via: [{ x: { gutter: gA }, y: { cell: conn.from, side: 'centre' } }, { x: { gutter: gA }, y: { gutter: hB } }, { x: { cell: conn.to, side: 'centre' }, y: { gutter: hB } }] };
-        }
-      }
-    } else if (a.col === b.col) {
-      const g = a.col < nCols - 1 ? a.col : a.col - 1;
-      const side = g === a.col ? 'right' : 'left';
-      route = { kind: 'via', fromSide: side, toSide: side, via: [{ x: { gutter: g }, y: { cell: conn.from, side: 'centre' } }, { x: { gutter: g }, y: { cell: conn.to, side: 'centre' } }] };
-    } else {
-      const h = a.row > 0 ? a.row - 1 : a.row;
-      const side = h === a.row ? 'bottom' : 'top';
-      route = { kind: 'via', fromSide: side, toSide: side, via: [{ x: { cell: conn.from, side: 'centre' }, y: { gutter: h } }, { x: { cell: conn.to, side: 'centre' }, y: { gutter: h } }] };
-    }
-    if (route.via) {
-      const seenV = new Map(); const seenH = new Map();
-      for (const p of route.via) {
-        if (p.x.gutter !== undefined) { if (!seenV.has(p.x.gutter)) seenV.set(p.x.gutter, lane('v', p.x.gutter)); p.x.lane = seenV.get(p.x.gutter); }
-        if (p.y.gutter !== undefined) { if (!seenH.has(p.y.gutter)) seenH.set(p.y.gutter, lane('h', p.y.gutter)); p.y.lane = seenH.get(p.y.gutter); }
-      }
-    }
-    route.bundle = bundle;
-    bundle.push(conn.id);
-    routes.set(conn.id, route);
-  }
+function between(x, y) {
+  const lo = Math.min(x, y);
+  return Array.from({ length: Math.max(0, Math.max(x, y) - lo - 1) }, (_, i) => lo + 1 + i);
+}
 
-  const lanesV = Math.max(0, ...[...laneUse.v.values()].map((l) => l.length));
-  const lanesH = Math.max(0, ...[...laneUse.h.values()].map((l) => l.length));
-  const maxMask = Math.max(30, ...connections.map((c) => labelMaskW(c.label)));
-  const cellW = Math.max(CELL_MIN_W, ...nodes.map((n) => roundUp10(textUnits(n.label) * 6.6 + 12)));
-  const gapX = roundUp10(Math.max(120, maxMask + 8, 68 + LANE * lanesV));
-  const gapY = roundUp10(Math.max(120, 76 + LANE * lanesH + 24));
-  const grid = { mode: 'grid', origin: [gapX, gapY], cols: nCols, gapX, gapY, cellW, cellH: CELL_H };
-  const X = (c) => grid.origin[0] + c * (cellW + gapX);
-  const Y = (r) => grid.origin[1] + r * (CELL_H + gapY);
-  const box = (id) => { const c = cells.get(id); const x = X(c.col); const y = Y(c.row); return { id, x, y, width: cellW, height: CELL_H, cx: x + cellW / 2, cy: y + CELL_H / 2 }; };
-  const boxes = new Map(nodes.map((n) => [n.id, box(n.id)]));
-  const laneOffset = (axis, index, k) => { const n = (laneUse[axis].get(index) || []).length; return (k - (n - 1) / 2) * LANE; };
-  const gutterX = (g, k) => X(g) + cellW + gapX / 2 + laneOffset('v', g, k);
-  const gutterY = (h, k) => Y(h) + CELL_H + (FRAME_BOTTOM + 2 + gapY - TITLE_BAND - 4) / 2 + laneOffset('h', h, k);
-  const anchor = (id, side) => {
-    const b = boxes.get(id);
-    return side === 'left' ? [b.x, b.cy] : side === 'right' ? [b.x + b.width, b.cy] : side === 'top' ? [b.cx, b.y] : [b.cx, b.y + b.height];
-  };
-  const resolve = (p) => [
-    p.x.gutter !== undefined ? gutterX(p.x.gutter, p.x.lane) : boxes.get(p.x.cell).cx,
-    p.y.gutter !== undefined ? gutterY(p.y.gutter, p.y.lane) : boxes.get(p.y.cell).cy,
-  ];
+const freeInRow = (occ, row) => (c) => !occ.get(cellKey(row, c));
+const freeInCol = (occ, col) => (r) => !occ.get(cellKey(r, col));
+const rowFree = (occ, row, x, y) => between(x, y).every(freeInRow(occ, row));
+const colFree = (occ, col, x, y) => between(x, y).every(freeInCol(occ, col));
 
-  const frames = groups.map((g) => {
-    const ms = g.members.map((m) => boxes.get(m)).filter(Boolean);
-    const minX = Math.min(...ms.map((m) => m.x)); const minY = Math.min(...ms.map((m) => m.y));
-    const maxX = Math.max(...ms.map((m) => m.x + m.width)); const maxY = Math.max(...ms.map((m) => m.y + m.height));
-    const frame = { x: minX - FRAME_PAD, y: minY - FRAME_PAD, width: maxX - minX + FRAME_PAD * 2, height: maxY - minY + FRAME_PAD + FRAME_BOTTOM };
-    const titleW = Math.min(frame.width - 8, Math.max(30, textUnits(g.label) * 9 * 0.6 + 10));
-    return { ...frame, label: g.label, title: { x: frame.x + 4, y: minY - TITLE_BAND, width: titleW, height: 16 } };
-  });
+function emptyBetween(occ, a, b) {
+  const sameCol = a.col === b.col;
+  return a.row === b.row ? rowFree(occ, a.row, a.col, b.col) : sameCol && colFree(occ, a.col, a.row, b.row);
+}
 
-  const spreadGroups = new Map();
-  for (const conn of connections) {
-    const r = routes.get(conn.id);
-    if (r.kind !== 'adjacent') continue;
-    for (const [end, id, side, other] of [['from', conn.from, r.fromSide, conn.to], ['to', conn.to, r.toSide, conn.from]]) {
-      const k = `${id} ${side}`;
-      const list = spreadGroups.get(k) || [];
-      spreadGroups.set(k, list);
-      list.push({ conn, end, counterpart: boxes.get(other) });
-    }
-  }
+const sidesH = (dx) => (dx > 0 ? ['right', 'left'] : ['left', 'right']);
+const sidesV = (dy) => (dy > 0 ? ['bottom', 'top'] : ['top', 'bottom']);
+const sideRoute = (kind, axis, [fromSide, toSide]) => ({ kind, axis, fromSide, toSide });
+const viaRoute = ([fromSide, toSide], via) => ({ kind: 'via', fromSide, toSide, via });
+const centreOf = (cell) => ({ cell, side: 'centre' });
+const gutterAt = (gutter) => ({ gutter });
+const columnVia = (sides, g, conn) => viaRoute(sides, [{ x: gutterAt(g), y: centreOf(conn.from) }, { x: gutterAt(g), y: centreOf(conn.to) }]);
+const rowVia = (sides, h, conn) => viaRoute(sides, [{ x: centreOf(conn.from), y: gutterAt(h) }, { x: centreOf(conn.to), y: gutterAt(h) }]);
+
+function elbowVia(ctx, g) {
+  const { from, to } = ctx.conn;
+  return viaRoute([ctx.h[0], ctx.v[1]], [{ x: gutterAt(g.gA), y: centreOf(from) }, { x: gutterAt(g.gA), y: gutterAt(g.hB) }, { x: centreOf(to), y: gutterAt(g.hB) }]);
+}
+
+const isAdjacentH = ({ a, b }) => a.row === b.row && Math.abs(a.col - b.col) === 1;
+const isAdjacentV = ({ a, b }) => a.col === b.col && Math.abs(a.row - b.row) === 1;
+const isStraight = ({ a, b, occ }) => emptyBetween(occ, a, b);
+const isDiagonal = ({ dx, dy }) => dx !== 0 && dy !== 0;
+const isSameColumn = ({ a, b }) => a.col === b.col;
+const always = () => true;
+
+const adjacentH = (ctx) => sideRoute('adjacent', 'h', ctx.h);
+const adjacentV = (ctx) => sideRoute('adjacent', 'v', ctx.v);
+const straightRoute = (ctx) => (ctx.a.row === ctx.b.row ? sideRoute('straight', 'h', ctx.h) : sideRoute('straight', 'v', ctx.v));
+
+function diagonalGutters({ a, b, dx, dy }) {
+  return { gA: dx > 0 ? a.col : a.col - 1, hA: dy > 0 ? a.row : a.row - 1, hB: dy > 0 ? b.row - 1 : b.row };
+}
+
+const downOrElbow = (ctx, g) => (colFree(ctx.occ, ctx.b.col, ctx.a.row, ctx.b.row) ? rowVia(ctx.v, g.hA, ctx.conn) : elbowVia(ctx, g));
+
+function diagonalRoute(ctx) {
+  const g = diagonalGutters(ctx);
+  return rowFree(ctx.occ, ctx.b.row, ctx.a.col, ctx.b.col) ? columnVia(ctx.h, g.gA, ctx.conn) : downOrElbow(ctx, g);
+}
+
+function columnDetour({ a, conn, nCols }) {
+  const g = a.col < nCols - 1 ? a.col : a.col - 1;
+  const side = g === a.col ? 'right' : 'left';
+  return columnVia([side, side], g, conn);
+}
+
+function rowDetour({ a, conn }) {
+  const h = a.row > 0 ? a.row - 1 : a.row;
+  const side = h === a.row ? 'bottom' : 'top';
+  return rowVia([side, side], h, conn);
+}
+
+const ROUTE_RULES = [
+  [isAdjacentH, adjacentH],
+  [isAdjacentV, adjacentV],
+  [isStraight, straightRoute],
+  [isDiagonal, diagonalRoute],
+  [isSameColumn, columnDetour],
+  [always, rowDetour],
+];
+const ruleMatches = (ctx) => ([test]) => test(ctx);
+const pickRoute = (ctx) => ROUTE_RULES.find(ruleMatches(ctx))[1](ctx);
+
+function takeLane(laneUse, axis, index) {
+  const m = laneUse[axis];
+  const list = m.get(index) || [];
+  m.set(index, list);
+  list.push(null);
+  return list.length - 1;
+}
+
+function remember(map, key, value) {
+  map.set(key, value);
+  return value;
+}
+
+const laneOf = (lanes, axis, g) => (lanes.seen[axis].has(g) ? lanes.seen[axis].get(g) : remember(lanes.seen[axis], g, takeLane(lanes.use, axis, g)));
+const endHasGutter = ([end]) => end.gutter !== undefined;
+const gutterEnds = (p) => [[p.x, 'v'], [p.y, 'h']].filter(endHasGutter);
+const setLane = (lanes) => ([end, axis]) => { end.lane = laneOf(lanes, axis, end.gutter); };
+
+function assignLanes(via, laneUse) {
+  const lanes = { use: laneUse, seen: { v: new Map(), h: new Map() } };
+  via.flatMap(gutterEnds).forEach(setLane(lanes));
+}
+
+function routeContext(conn, env) {
+  const a = env.cells.get(conn.from);
+  const b = env.cells.get(conn.to);
+  const dx = Math.sign(b.col - a.col);
+  const dy = Math.sign(b.row - a.row);
+  return { conn, a, b, dx, dy, h: sidesH(dx), v: sidesV(dy), occ: env.occ, nCols: env.nCols };
+}
+
+function bundleFor(pairSeen, conn) {
+  const key = [conn.from, conn.to].sort().join('\u0000');
+  const bundle = pairSeen.get(key) || [];
+  pairSeen.set(key, bundle);
+  return bundle;
+}
+
+function routeOne(env, conn) {
+  const bundle = bundleFor(env.pairSeen, conn);
+  const route = pickRoute(routeContext(conn, env));
+  if (route.via) assignLanes(route.via, env.laneUse);
+  route.bundle = bundle;
+  bundle.push(conn.id);
+  return route;
+}
+
+function routeConnections(connections, cells) {
+  const env = { cells, occ: occupancy(cells), nCols: columnCount(cells), laneUse: { v: new Map(), h: new Map() }, pairSeen: new Map() };
+  const routes = new Map(connections.map((conn) => [conn.id, routeOne(env, conn)]));
+  return { routes, laneUse: env.laneUse, nCols: env.nCols };
+}
+
+const lengthOf = (list) => list.length;
+const laneCount = (lanes) => Math.max(0, ...[...lanes.values()].map(lengthOf));
+const connMask = (c) => labelMaskW(c.label);
+const nodeWidth = (n) => roundUp10(textUnits(n.label) * 6.6 + 12);
+
+function gridOf(graph, nCols, laneUse) {
+  const maxMask = Math.max(30, ...graph.connections.map(connMask));
+  const cellW = Math.max(CELL_MIN_W, ...graph.nodes.map(nodeWidth));
+  const gapX = roundUp10(Math.max(120, maxMask + 8, 68 + LANE * laneCount(laneUse.v)));
+  const gapY = roundUp10(Math.max(120, 76 + LANE * laneCount(laneUse.h) + 24));
+  return { mode: 'grid', origin: [gapX, gapY], cols: nCols, gapX, gapY, cellW, cellH: CELL_H };
+}
+
+const colX = (grid, c) => grid.origin[0] + c * (grid.cellW + grid.gapX);
+const rowY = (grid, r) => grid.origin[1] + r * (CELL_H + grid.gapY);
+
+function boxAt(grid, id, cell) {
+  const x = colX(grid, cell.col);
+  const y = rowY(grid, cell.row);
+  return { id, x, y, width: grid.cellW, height: CELL_H, cx: x + grid.cellW / 2, cy: y + CELL_H / 2 };
+}
+
+const boxEntry = (grid, cells) => (n) => [n.id, boxAt(grid, n.id, cells.get(n.id))];
+
+function laneOffset(laneUse, axis, index, k) {
+  const n = (laneUse[axis].get(index) || []).length;
+  return (k - (n - 1) / 2) * LANE;
+}
+
+const gutterX = (env, g, k) => colX(env.grid, g) + env.grid.cellW + env.grid.gapX / 2 + laneOffset(env.laneUse, 'v', g, k);
+const gutterY = (env, h, k) => rowY(env.grid, h) + CELL_H + (FRAME_BOTTOM + 2 + env.grid.gapY - TITLE_BAND - 4) / 2 + laneOffset(env.laneUse, 'h', h, k);
+
+const ANCHORS = {
+  left: (b) => [b.x, b.cy],
+  right: (b) => [b.x + b.width, b.cy],
+  top: (b) => [b.cx, b.y],
+};
+const bottomAnchor = (b) => [b.cx, b.y + b.height];
+const anchorAt = (boxes, id, side) => (ANCHORS[side] || bottomAnchor)(boxes.get(id));
+
+const resolveX = (env, x) => (x.gutter !== undefined ? gutterX(env, x.gutter, x.lane) : env.boxes.get(x.cell).cx);
+const resolveY = (env, y) => (y.gutter !== undefined ? gutterY(env, y.gutter, y.lane) : env.boxes.get(y.cell).cy);
+const resolvePoint = (env) => (p) => [resolveX(env, p.x), resolveY(env, p.y)];
+
+const boxLeft = (m) => m.x;
+const boxTop = (m) => m.y;
+const boxRight = (m) => m.x + m.width;
+const boxBottom = (m) => m.y + m.height;
+
+function extentOf(ms) {
+  return { minX: Math.min(...ms.map(boxLeft)), minY: Math.min(...ms.map(boxTop)), maxX: Math.max(...ms.map(boxRight)), maxY: Math.max(...ms.map(boxBottom)) };
+}
+
+const frameRect = (e) => ({ x: e.minX - FRAME_PAD, y: e.minY - FRAME_PAD, width: e.maxX - e.minX + FRAME_PAD * 2, height: e.maxY - e.minY + FRAME_PAD + FRAME_BOTTOM });
+const titleWidth = (frame, label) => Math.min(frame.width - 8, Math.max(30, textUnits(label) * 9 * 0.6 + 10));
+const memberBox = (boxes) => (m) => boxes.get(m);
+
+function frameOf(group, boxes) {
+  const e = extentOf(group.members.map(memberBox(boxes)).filter(Boolean));
+  const frame = frameRect(e);
+  return { ...frame, label: group.label, title: { x: frame.x + 4, y: e.minY - TITLE_BAND, width: titleWidth(frame, group.label), height: 16 } };
+}
+
+const frameFor = (boxes) => (group) => frameOf(group, boxes);
+
+const spreadKey = (id, side) => `${id}\u0000${side}`;
+
+function pushTo(map, key, value) {
+  const list = map.get(key) || [];
+  map.set(key, list);
+  list.push(value);
+}
+
+const adjacentEnds = (conn, r) => [['from', conn.from, r.fromSide, conn.to], ['to', conn.to, r.toSide, conn.from]];
+const endsOf = (conn, r) => (r.kind === 'adjacent' ? adjacentEnds(conn, r) : []);
+const spreadEntry = (conn, boxes) => ([end, id, side, other]) => [spreadKey(id, side), { conn, end, counterpart: boxes.get(other) }];
+const spreadEntries = (routes, boxes) => (conn) => endsOf(conn, routes.get(conn.id)).map(spreadEntry(conn, boxes));
+
+function spreadGroupsOf(connections, routes, boxes) {
+  const groups = new Map();
+  connections.flatMap(spreadEntries(routes, boxes)).forEach(([key, item]) => pushTo(groups, key, item));
+  return groups;
+}
+
+const connKey = (c) => `${c.id || ''}\u0000${c.from}\u0000${c.to}\u0000${c.label || ''}`;
+const counterpartPos = (vertical, it) => (vertical ? it.counterpart.cy : it.counterpart.cx);
+const orderSpread = (pc, qc, p, q) => (pc !== qc ? pc - qc : cmp(connKey(p.conn), connKey(q.conn)));
+const compareSpread = (vertical) => (p, q) => orderSpread(counterpartPos(vertical, p), counterpartPos(vertical, q), p, q);
+
+function setSpread(spread, it, i, n, spacing) {
+  const s = spread.get(it.conn.id) || {};
+  s[it.end] = (i - (n - 1) / 2) * spacing;
+  s.index = s.index ?? i;
+  s.count = n;
+  spread.set(it.conn.id, s);
+}
+
+function spreadGroup(spread, key, items, cellW) {
+  const vertical = key.endsWith('left') || key.endsWith('right');
+  items.sort(compareSpread(vertical));
+  const spacing = Math.min(14, Math.max(0, (vertical ? CELL_H : cellW) - 32) / (items.length - 1));
+  items.forEach((it, i) => setSpread(spread, it, i, items.length, spacing));
+}
+
+const isCrowded = ([, items]) => items.length >= 2;
+
+function spreadOf(spreadGroups, cellW) {
   const spread = new Map();
-  for (const [k, items] of spreadGroups) {
-    if (items.length < 2) continue;
-    const vertical = k.endsWith('left') || k.endsWith('right');
-    items.sort((p, q) => {
-      const pc = vertical ? p.counterpart.cy : p.counterpart.cx; const qc = vertical ? q.counterpart.cy : q.counterpart.cx;
-      if (pc !== qc) return pc - qc;
-      const key = (c) => `${c.id || ''} ${c.from} ${c.to} ${c.label || ''}`;
-      return cmp(key(p.conn), key(q.conn));
-    });
-    const extent = vertical ? CELL_H : cellW;
-    const spacing = Math.min(14, Math.max(0, extent - 32) / (items.length - 1));
-    items.forEach((it, i) => {
-      const s = spread.get(it.conn.id) || {};
-      s[it.end] = (i - (items.length - 1) / 2) * spacing;
-      s.index = s.index ?? i;
-      s.count = items.length;
-      spread.set(it.conn.id, s);
-    });
-  }
+  [...spreadGroups].filter(isCrowded).forEach(([key, items]) => spreadGroup(spread, key, items, cellW));
+  return spread;
+}
 
-  const placedLabels = [];
-  const out = [];
-  const notes = [];
-  for (const conn of connections) {
-    const r = routes.get(conn.id);
-    const c = { ...conn };
-    const a = boxes.get(conn.from); const b = boxes.get(conn.to);
-    const w = labelMaskW(conn.label);
-    let points;
-    let labelRect = null;
-    if (r.kind === 'adjacent') {
-      c.fromSide = r.fromSide; c.toSide = r.toSide;
-      const s = spread.get(conn.id) || { from: 0, to: 0, index: 0, count: 1 };
-      const start = anchor(conn.from, r.fromSide); const end = anchor(conn.to, r.toSide);
-      if (r.axis === 'h') { start[1] += s.from; end[1] += s.to; } else { start[0] += s.from; end[0] += s.to; }
-      points = [start, end];
-      const n = s.count; const k = s.index;
-      let lx = (start[0] + end[0]) / 2; let ly = start[1] - 10;
-      if (r.axis === 'h' && n > 1) {
-        const bottom = Math.max(...(spreadGroups.get(`${conn.from} ${r.fromSide}`) || []).map((it) => (spread.get(it.conn.id) || { from: 0 }).from)) + a.cy;
-        c.labelDy = (bottom + 16 + 16 * k) - ly;
-        ly += c.labelDy;
-      } else if (r.axis === 'v') {
-        const rightmost = Math.max(...(spreadGroups.get(`${conn.from} ${r.fromSide}`) || [{ conn }]).map((it) => (spread.get(it.conn.id) || { from: 0 }).from)) + a.cx;
-        const midY = r.fromSide === 'bottom' ? a.y + a.height + gapY / 2 : a.y - gapY / 2;
-        c.labelDx = rightmost + 6 + w / 2 - lx;
-        c.labelDy = (midY - 8 * (n - 1) + 16 * k) - ly;
-        lx += c.labelDx; ly += c.labelDy;
-      }
-      labelRect = { x: lx - w / 2, y: ly - 10, width: w, height: 14 };
-    } else if (r.kind === 'straight') {
-      c.fromSide = r.fromSide; c.toSide = r.toSide; c.route = 'straight';
-      const start = anchor(conn.from, r.fromSide); const end = anchor(conn.to, r.toSide);
-      points = [start, end];
-      const mid = [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2];
-      const first = r.axis === 'h' ? [mid[0], mid[1] - 10] : [mid[0] + 6 + w / 2, mid[1]];
-      const pick = placeLabel(first, r.axis === 'h' ? 'h' : 'v', w, r.axis === 'h' ? Math.abs(end[0] - start[0]) : Math.abs(end[1] - start[1]), placedLabels, boxes, frames);
-      c.labelAt = [round1(pick[0]), round1(pick[1])];
-      labelRect = { x: pick[0] - w / 2, y: pick[1] - 10, width: w, height: 14 };
-    } else {
-      c.fromSide = r.fromSide; c.toSide = r.toSide;
-      const via = r.via.map(resolve);
-      points = [anchor(conn.from, r.fromSide), ...via, anchor(conn.to, r.toSide)];
-      c.via = via.map((p) => [round1(p[0]), round1(p[1])]);
-      let best = null;
-      for (let i = 1; i < points.length - 2; i += 1) {
-        const p = points[i]; const q = points[i + 1];
-        const horizontal = Math.abs(p[1] - q[1]) < 0.01;
-        const len = Math.hypot(q[0] - p[0], q[1] - p[1]) * (horizontal ? 1.5 : 1);
-        if (!best || len > best.len) best = { len, i, horizontal, p, q };
-      }
-      const seg = best || { i: 0, horizontal: Math.abs(points[0][1] - points[1][1]) < 0.01, p: points[0], q: points[1] };
-      const mid = [(seg.p[0] + seg.q[0]) / 2, (seg.p[1] + seg.q[1]) / 2];
-      const first = seg.horizontal ? [mid[0], mid[1] - 10] : [X(r.via[seg.i - 1]?.x.gutter ?? 0) + cellW + gapX / 2, mid[1]];
-      if (!seg.horizontal && r.via[seg.i - 1]?.x.gutter === undefined) first[0] = mid[0];
-      const pick = placeLabel(first, seg.horizontal ? 'h' : 'v', w, Math.hypot(seg.q[0] - seg.p[0], seg.q[1] - seg.p[1]), placedLabels, boxes, frames);
-      c.labelAt = [round1(pick[0]), round1(pick[1])];
-      labelRect = { x: pick[0] - w / 2, y: pick[1] - 10, width: w, height: 14 };
-    }
-    if (labelRect) placedLabels.push(labelRect);
-    for (const [id, bx] of boxes) {
-      if (id === conn.from || id === conn.to) continue;
-      for (let i = 0; i < points.length - 1; i += 1) if (segmentIntersectsRect(points[i], points[i + 1], bx, CLEAR)) notes.push(`${conn.id}: segment ${i} crosses ${id}`);
-      if (labelRect && rectsOverlap(labelRect, bx, -2)) notes.push(`${conn.id}: label over ${id}`);
-    }
-    for (const f of frames) {
-      for (let i = 0; i < points.length - 1; i += 1) if (runsAlongFrame(points[i], points[i + 1], f)) notes.push(`${conn.id}: segment ${i} runs along boundary ${f.label}`);
-      if (labelRect && rectsOverlap(labelRect, f.title)) notes.push(`${conn.id}: label over the title of ${f.label}`);
-    }
-    if (!honoursSide(points[0], points[1], c.fromSide, true)) notes.push(`${conn.id}: first segment does not leave ${c.fromSide}`);
-    if (!honoursSide(points[points.length - 2], points[points.length - 1], c.toSide, false)) notes.push(`${conn.id}: last segment does not enter ${c.toSide}`);
-    c.points = points;
-    c.labelRect = labelRect;
-    out.push(c);
-  }
-  for (const n of uniq(notes)) warnings.push(`architecture geometry: ${n}`);
+const NO_SPREAD = { from: 0, to: 0, index: 0, count: 1 };
+const labelBox = (lx, ly, w) => ({ x: lx - w / 2, y: ly - 10, width: w, height: 14 });
 
-  let maxX = 0; let maxY = 0;
-  for (const bx of boxes.values()) { maxX = Math.max(maxX, bx.x + bx.width); maxY = Math.max(maxY, bx.y + bx.height); }
-  for (const f of frames) { maxX = Math.max(maxX, f.x + f.width); maxY = Math.max(maxY, f.y + f.height); }
-  let extX = maxX; let extY = maxY;
-  for (const c of out) {
-    for (const p of c.points) { extX = Math.max(extX, p[0]); extY = Math.max(extY, p[1]); }
-    if (c.labelRect) { extX = Math.max(extX, c.labelRect.x + c.labelRect.width); extY = Math.max(extY, c.labelRect.y + c.labelRect.height); }
-  }
-  const viewBox = extX > maxX || extY > maxY ? [Math.ceil(extX + MARGIN), Math.ceil(extY + MARGIN + LEGEND_H)] : null;
+function adjacentPoints(d, s, boxes) {
+  const start = anchorAt(boxes, d.conn.from, d.r.fromSide);
+  const end = anchorAt(boxes, d.conn.to, d.r.toSide);
+  const i = d.r.axis === 'h' ? 1 : 0;
+  start[i] += s.from;
+  end[i] += s.to;
+  return [start, end];
+}
 
-  const components = nodes.map((n) => ({ ...n, row: cells.get(n.id).row, col: cells.get(n.id).col, size: [cellW, CELL_H] }));
-  const conns = out.map(({ points, labelRect, ...c }) => c);
-  return { layout: grid, components, connections: conns, viewBox, notes: uniq(notes) };
+const spreadFrom = (spread) => (it) => (spread.get(it.conn.id) || { from: 0 }).from;
+const fromGroup = (env, d, fallback) => env.spreadGroups.get(spreadKey(d.conn.from, d.r.fromSide)) || fallback;
+
+function hLabel(d, s, at, env) {
+  const bottom = Math.max(...fromGroup(env, d, []).map(spreadFrom(env.spread))) + d.a.cy;
+  d.c.labelDy = (bottom + 16 + 16 * s.index) - at.ly;
+  return { lx: at.lx, ly: at.ly + d.c.labelDy };
+}
+
+const midYOf = (d, gapY) => (d.r.fromSide === 'bottom' ? d.a.y + d.a.height + gapY / 2 : d.a.y - gapY / 2);
+
+const rightmostOf = (d, env) => Math.max(...fromGroup(env, d, [{ conn: d.conn }]).map(spreadFrom(env.spread))) + d.a.cx;
+const stackedY = (midY, s) => midY - 8 * (s.count - 1) + 16 * s.index;
+
+function vLabel(d, s, at, env) {
+  const rightmost = rightmostOf(d, env);
+  const midY = midYOf(d, env.grid.gapY);
+  d.c.labelDx = rightmost + 6 + d.w / 2 - at.lx;
+  d.c.labelDy = stackedY(midY, s) - at.ly;
+  return { lx: at.lx + d.c.labelDx, ly: at.ly + d.c.labelDy };
+}
+
+const keepLabel = (d, s, at) => at;
+const spreadLabel = (d, s) => (d.r.axis === 'h' && s.count > 1 ? hLabel : keepLabel);
+const labelShift = (d, s) => (d.r.axis === 'v' ? vLabel : spreadLabel(d, s));
+
+function drawAdjacent(d, env) {
+  const s = env.spread.get(d.conn.id) || NO_SPREAD;
+  const points = adjacentPoints(d, s, env.boxes);
+  const at = labelShift(d, s)(d, s, { lx: (points[0][0] + points[1][0]) / 2, ly: points[0][1] - 10 }, env);
+  return { points, labelRect: labelBox(at.lx, at.ly, d.w) };
+}
+
+function placedLabel(d, points, pick) {
+  d.c.labelAt = [round1(pick[0]), round1(pick[1])];
+  return { points, labelRect: labelBox(pick[0], pick[1], d.w) };
+}
+
+const placeFor = (env, d, first, axis, len) => placeLabel(first, axis, d.w, len, env.placedLabels, env.boxes, env.frames);
+const midpoint = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+const straightStart = (d, mid) => (d.r.axis === 'h' ? [mid[0], mid[1] - 10] : [mid[0] + 6 + d.w / 2, mid[1]]);
+const straightSpan = (d, start, end) => (d.r.axis === 'h' ? Math.abs(end[0] - start[0]) : Math.abs(end[1] - start[1]));
+const axisOf = (horizontal) => (horizontal ? 'h' : 'v');
+
+function drawStraight(d, env) {
+  d.c.route = 'straight';
+  const start = anchorAt(env.boxes, d.conn.from, d.r.fromSide);
+  const end = anchorAt(env.boxes, d.conn.to, d.r.toSide);
+  const first = straightStart(d, midpoint(start, end));
+  return placedLabel(d, [start, end], placeFor(env, d, first, axisOf(d.r.axis === 'h'), straightSpan(d, start, end)));
+}
+
+const roundPoint = (p) => [round1(p[0]), round1(p[1])];
+const isFlat = (p, q) => Math.abs(p[1] - q[1]) < 0.01;
+
+function segmentAt(points, i) {
+  const p = points[i];
+  const q = points[i + 1];
+  const horizontal = isFlat(p, q);
+  return { len: Math.hypot(q[0] - p[0], q[1] - p[1]) * (horizontal ? 1.5 : 1), i, horizontal, p, q };
+}
+
+const longer = (best, seg) => (!best || seg.len > best.len ? seg : best);
+const innerSegment = (points) => (_, k) => segmentAt(points, k + 1);
+const firstSegment = (points) => ({ i: 0, horizontal: isFlat(points[0], points[1]), p: points[0], q: points[1] });
+
+function labelSegment(points) {
+  const inner = Array.from({ length: Math.max(0, points.length - 3) }, innerSegment(points));
+  return inner.reduce(longer, null) || firstSegment(points);
+}
+
+const segLength = (seg) => Math.hypot(seg.q[0] - seg.p[0], seg.q[1] - seg.p[1]);
+const gutterLabelX = (env, g) => colX(env.grid, g) + env.grid.cellW + env.grid.gapX / 2;
+const verticalLabelX = (env, g, mid) => (g === undefined ? mid[0] : gutterLabelX(env, g));
+
+function viaLabelStart(seg, r, env) {
+  const mid = midpoint(seg.p, seg.q);
+  return seg.horizontal ? [mid[0], mid[1] - 10] : [verticalLabelX(env, r.via[seg.i - 1]?.x.gutter, mid), mid[1]];
+}
+
+function drawVia(d, env) {
+  const via = d.r.via.map(resolvePoint(env));
+  const points = [anchorAt(env.boxes, d.conn.from, d.r.fromSide), ...via, anchorAt(env.boxes, d.conn.to, d.r.toSide)];
+  d.c.via = via.map(roundPoint);
+  const seg = labelSegment(points);
+  return placedLabel(d, points, placeFor(env, d, viaLabelStart(seg, d.r, env), axisOf(seg.horizontal), segLength(seg)));
+}
+
+const segmentsOf = (points) => points.slice(0, -1).map((p, i) => [p, points[i + 1], i]);
+const crossesBox = (bx) => ([p, q]) => segmentIntersectsRect(p, q, bx, CLEAR);
+const alongFrame = (f) => ([p, q]) => runsAlongFrame(p, q, f);
+const segmentNote = (conn, text) => ([, , i]) => `${conn.id}: segment ${i} ${text}`;
+const overNote = (conn, labelRect, rect, gap, text) => (labelRect && rectsOverlap(labelRect, rect, gap) ? [`${conn.id}: ${text}`] : []);
+const isOtherBox = (conn) => ([id]) => id !== conn.from && id !== conn.to;
+
+const boxNotes = (conn, segs, labelRect) => ([id, bx]) => [
+  ...segs.filter(crossesBox(bx)).map(segmentNote(conn, `crosses ${id}`)),
+  ...overNote(conn, labelRect, bx, -2, `label over ${id}`),
+];
+
+const frameNotes = (conn, segs, labelRect) => (f) => [
+  ...segs.filter(alongFrame(f)).map(segmentNote(conn, `runs along boundary ${f.label}`)),
+  ...overNote(conn, labelRect, f.title, 0, `label over the title of ${f.label}`),
+];
+
+function sideNotes(conn, c, points) {
+  const n = points.length;
+  const leaves = honoursSide(points[0], points[1], c.fromSide, true) ? [] : [`${conn.id}: first segment does not leave ${c.fromSide}`];
+  const enters = honoursSide(points[n - 2], points[n - 1], c.toSide, false) ? [] : [`${conn.id}: last segment does not enter ${c.toSide}`];
+  return [...leaves, ...enters];
+}
+
+function geometryNotes(d, points, labelRect, env) {
+  const segs = segmentsOf(points);
+  return [
+    ...[...env.boxes].filter(isOtherBox(d.conn)).flatMap(boxNotes(d.conn, segs, labelRect)),
+    ...env.frames.flatMap(frameNotes(d.conn, segs, labelRect)),
+    ...sideNotes(d.conn, d.c, points),
+  ];
+}
+
+const DRAWERS = { adjacent: drawAdjacent, straight: drawStraight };
+
+function drawConnection(env, conn) {
+  const r = env.routes.get(conn.id);
+  const d = { conn, r, a: env.boxes.get(conn.from), c: { ...conn, fromSide: r.fromSide, toSide: r.toSide }, w: labelMaskW(conn.label) };
+  const { points, labelRect } = (DRAWERS[r.kind] || drawVia)(d, env);
+  env.placedLabels.push(labelRect);
+  return { c: d.c, points, labelRect, notes: geometryNotes(d, points, labelRect, env) };
+}
+
+const rectCorner = (r) => [r.x + r.width, r.y + r.height];
+const reach = (m, p) => [Math.max(m[0], p[0]), Math.max(m[1], p[1])];
+const drawnCorners = (x) => [...x.points, rectCorner(x.labelRect)];
+
+function viewBoxOf(rects, drawn) {
+  const max = rects.map(rectCorner).reduce(reach, [0, 0]);
+  const ext = drawn.flatMap(drawnCorners).reduce(reach, max);
+  return ext[0] > max[0] || ext[1] > max[1] ? [Math.ceil(ext[0] + MARGIN), Math.ceil(ext[1] + MARGIN + LEGEND_H)] : null;
+}
+
+const componentAt = (cells, grid) => (n) => ({ ...n, row: cells.get(n.id).row, col: cells.get(n.id).col, size: [grid.cellW, CELL_H] });
+const withoutGeometry = ({ points, labelRect, ...c }) => c;
+const drawnConnection = (x) => withoutGeometry(x.c);
+const notesOf = (x) => x.notes;
+const geometryWarning = (n) => `architecture geometry: ${n}`;
+
+function drawEnv(graph, cells, routing) {
+  const grid = gridOf(graph, routing.nCols, routing.laneUse);
+  const boxes = new Map(graph.nodes.map(boxEntry(grid, cells)));
+  const spreadGroups = spreadGroupsOf(graph.connections, routing.routes, boxes);
+  return { ...routing, grid, boxes, frames: graph.groups.map(frameFor(boxes)), spreadGroups, spread: spreadOf(spreadGroups, grid.cellW), placedLabels: [] };
+}
+
+function composeArchitecture(graph, cells, warnings) {
+  const env = drawEnv(graph, cells, routeConnections(graph.connections, cells));
+  const drawn = graph.connections.map((conn) => drawConnection(env, conn));
+  const notes = uniq(drawn.flatMap(notesOf));
+  warnings.push(...notes.map(geometryWarning));
+  const viewBox = viewBoxOf([...env.boxes.values(), ...env.frames], drawn);
+  return { layout: env.grid, components: graph.nodes.map(componentAt(cells, env.grid)), connections: drawn.map(drawnConnection), viewBox, notes };
 }
 
 const round1 = (v) => Math.round(v * 10) / 10;
