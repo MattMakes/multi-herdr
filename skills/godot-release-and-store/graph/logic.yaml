@@ -1,0 +1,293 @@
+schema_version: 1
+skill: godot-release-and-store
+source_digest: "sha256:7e59d3915c44d22fb2a90666da5ad2d1f098dd4625ffe75b92a780c577dfef21"
+kind: procedure
+intent: >-
+  Ship a Godot 4.7 game as scripted release outputs, each with a check that
+  proves it: release builds with matching export templates, a demo cut by an
+  EditorExportPlugin with a pack audit, edition gates and a platform backend
+  seam, gamepad and handheld input with glyphs, Movie Maker trailers and store
+  art, and a cited store launch guide. Deep branches in the references cover
+  resumed template downloads, UID cache leaks, shared user folders between
+  editions, device -1 pad events, loop seam checks, and conflicting store docs.
+triggers:
+  - phrase: "export, package, zip or smoke-test a Godot build"
+    when: "the task exports a Godot game for desktop or Web"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "make a demo or playtest edition"
+    when: "the task cuts a demo from the same Godot project"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "add controller or Steam Deck support, remap buttons, show pad glyphs"
+    when: "the game must play on a gamepad or handheld PC"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "cut a trailer with Movie Maker or make capsule art and screenshots"
+    when: "the task records gameplay trailers or store media"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "what do I need to launch on Steam?"
+    when: "the user asks about store rules, fees or waits"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "export templates download stalls or checksum fails"
+    when: "the template archive download stops or must be proven whole"
+    depth: 1
+    source: {file: SKILL.md, section: "Method: export builds and editions"}
+  - phrase: "text or CSV file missing in the exported game"
+    when: "a non-JSON data file is absent from an exported pack"
+    depth: 1
+    source: {file: SKILL.md, section: "Method: export builds and editions"}
+  - phrase: "demo and full game share saves"
+    when: "two editions use the same user folder"
+    depth: 1
+    source: {file: SKILL.md, section: "Method: export builds and editions"}
+  - phrase: "achievements or rich presence in a demo"
+    when: "the task decides store features for each edition"
+    depth: 1
+    source: {file: SKILL.md, section: "Method: export builds and editions"}
+  - phrase: "demo pack lists full-game or trailer paths"
+    when: "an audit finds cut content in the pack or the UID cache"
+    depth: 2
+    source: {file: references/demo-cut.md, section: Demo cut by export plugin}
+  - phrase: "demo fails to start with a parse error on preload"
+    when: "a kept script preloads a file that the plugin cut"
+    depth: 2
+    source: {file: references/demo-cut.md, section: Demo cut by export plugin}
+  - phrase: "only the first gamepad works"
+    when: "new joypad events default to device 0"
+    depth: 2
+    source: {file: references/gamepad-and-handheld.md, section: Gamepad and handheld support}
+  - phrase: "handheld PC checklist at 1280x800"
+    when: "the task checks the game at the handheld size with a pad override"
+    depth: 2
+    source: {file: references/gamepad-and-handheld.md, section: Gamepad and handheld support}
+  - phrase: "blank frames in a recording"
+    when: "Movie Maker output is blank because the run was headless"
+    depth: 2
+    source: {file: references/trailers-and-store-media.md, section: Trailers and store media}
+  - phrase: "click at the music loop seam"
+    when: "a trailer music bed loops with an audible step"
+    depth: 3
+    source: {file: references/script-loop-seam.md}
+  - phrase: "forbidden and required strings in a pack"
+    when: "a built pack or zip must be searched for leaks"
+    depth: 3
+    source: {file: references/script-pack-audit.md}
+  - phrase: "convert saved store docs to text"
+    when: "store documentation pages are saved as HTML and must be quoted"
+    depth: 3
+    source: {file: references/script-html-to-text.md}
+  - phrase: "2 store docs give different waits"
+    when: "primary store sources conflict on a fee or wait"
+    depth: 2
+    source: {file: references/store-launch-research.md, section: Store launch research}
+skill_links:
+  - type: depends_on
+    target: godot-headless-runs
+    reason: "godot-headless-runs owns the headless flags, tool scripts and task runner that the export recipes use."
+  - type: composes_with
+    target: godot-feature-seams-and-saves
+    when: ["bad saves throw parse errors in release", "editions must share or split saves"]
+    reason: "godot-feature-seams-and-saves hardens and migrates saves; this skill only decides whether editions share them."
+  - type: composes_with
+    target: godot-test-loop
+    reason: "godot-test-loop owns the test loop and input injection in tests; this skill covers the pad design."
+  - type: composes_with
+    target: godot-visual-verification
+    when: ["the handheld check or a trailer needs a window capture"]
+    reason: "godot-visual-verification owns the window lock, capture queue and capture review."
+  - type: composes_with
+    target: godot-game-audio
+    when: ["the trailer needs a music bed"]
+    reason: "godot-game-audio makes the music and mix loudness for the trailer."
+  - type: composes_with
+    target: godot-pixel-art-pipeline
+    when: ["title cards or store art use palette-locked pixel art"]
+    reason: "godot-pixel-art-pipeline gives palette-locked art for title cards and store art."
+  - type: composes_with
+    target: godot-fleet-game-dev
+    when: ["the worker runs in a sandbox that cannot record windows"]
+    reason: "godot-fleet-game-dev says to give recordings to a worker that can record windows."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Match the export templates to the engine and set up each edition."
+    entry_conditions: ["the game builds in the editor"]
+    exit_conditions: ["templates are installed and presets exist for each platform and edition"]
+    steps:
+      - id: read-engine-version
+        when: "the task exports a build"
+        do: "Run godot --version and record the full version with its status suffix."
+        check: "the version string is written down, for example 4.3.stable"
+        source: {file: SKILL.md, section: "Method: export builds and editions"}
+      - id: install-templates
+        when: "the export templates for that version are not installed"
+        do: "Download the templates archive and the official checksum file, resume a stalled download with curl -C -, check the SHA-512 sum, then unzip into the user template folder."
+        check: "the SHA-512 sum matches and an export shows no template error"
+        needs: [read-engine-version]
+        source: {file: SKILL.md, section: "Method: export builds and editions"}
+      - id: write-presets
+        when: "the templates are installed"
+        do: "Write the export presets: Web with the Compatibility renderer and threads off, ETC2/ASTC import for universal macOS (ask the project file owner), platform names as the binary reports them."
+        check: "godot --headless --export-release for each preset passes"
+        needs: [install-templates]
+        source: {file: SKILL.md, section: "Method: export builds and editions"}
+      - id: include-data-types
+        when: "the presets exist"
+        do: "Add every non-JSON data file type to the include filter of every preset."
+        check: "the pack search in audit-packs finds 1 path of each data type"
+        needs: [write-presets]
+        source: {file: SKILL.md, section: "Method: export builds and editions"}
+      - id: mark-editions
+        when: "the project ships more than 1 edition"
+        do: "Mark each edition with a custom feature in its preset and read it in 1 gate script with OS.has_feature, with an override for the editor and headless tests."
+        check: "a headless test of the gate passes for each edition"
+        needs: [write-presets]
+        optional: true
+        source: {file: SKILL.md, section: "Method: export builds and editions"}
+  - id: act-builds
+    type: ACT
+    goal: "Produce each build, stamp it, and cut the demo."
+    entry_conditions: ["presets exist"]
+    exit_conditions: ["a staged folder holds a named archive for each preset"]
+    steps:
+      - id: write-export-script
+        when: "the presets pass"
+        do: "Write 1 export script that runs each preset into a staged folder, names files by version and commit, prints each size and warns on an uncommitted tree."
+        check: "the script exits 0 and prints 1 line per preset"
+        needs: [include-data-types]
+        source: {file: SKILL.md, section: "Method: export builds and editions"}
+      - id: stamp-build
+        when: "the export script exists"
+        do: "Write a generated file with the version and commit, and show it on the title screen."
+        check: "the title screen shows the stamp in an exported build"
+        needs: [write-export-script]
+        source: {file: SKILL.md, section: "Method: export builds and editions"}
+      - id: cut-demo
+        when: "a demo or other edition must leave full-game content out"
+        do: "Map content loading, write the demo set as data, write and enable an EditorExportPlugin that skips full-game globs and filters data rows, guard each preload of a cut file with ResourceLoader.exists, and add compiled .gdc files and import caches to the skip globs."
+        check: "the full edition file list is unchanged against the old full export and the demo pack audit exits 0"
+        needs: [mark-editions, write-export-script]
+        optional: true
+        source: {file: references/demo-cut.md, section: Demo cut by export plugin}
+      - id: gate-store-features
+        when: "the game uses store achievements or rich presence"
+        do: "Put store features behind a backend seam with a real and a fake backend, and record each decision for each edition and store in data, based on cited store guidance."
+        check: "a test for each edition shows that the seam allows exactly the unlocks and presence that the decision allows"
+        needs: [mark-editions]
+        optional: true
+        source: {file: SKILL.md, section: "Method: export builds and editions"}
+      - id: decide-user-folder
+        when: "2 editions are built from the same project"
+        do: "Decide on purpose whether editions share the user folder; for no sharing, set a custom user folder name with a feature-tag override."
+        check: "a save copied in and the other edition started give the same save files before and after, or the difference is explained"
+        needs: [mark-editions]
+        optional: true
+        source: {file: SKILL.md, section: "Method: export builds and editions"}
+      - id: add-gamepad-support
+        when: "the game must play on a gamepad or handheld PC"
+        do: "Probe the engine input defaults, build 1 input hub autoload, add pad events to UI accept and cancel with device -1 for shared actions, save remaps as plain dictionaries, pick the glyph family from the vendor id then the name, put every prompt on 1 prompt control, and floor the dead-zone slider."
+        check: "pad focus reaches every focusable control and tests that send press and release events through Input.parse_input_event pass"
+        optional: true
+        source: {file: references/gamepad-and-handheld.md, section: Gamepad and handheld support}
+      - id: record-trailer
+        when: "the task needs a trailer, screenshots or store art"
+        do: "Write 1 seeded shot script per clip, record in a real window with Movie Maker, make contact sheets, assemble with an output-folder flag, encode a master and a 2-pass share copy, and make each store asset at the exact size."
+        check: "ffprobe shows the expected size, length, codec and resolution, and each clip took a normal time"
+        optional: true
+        source: {file: references/trailers-and-store-media.md, section: Trailers and store media}
+      - id: research-store
+        when: "the task needs a launch guide or store page draft"
+        do: "Read the design docs, save store docs as HTML and convert to text, log each fact with its source, plan with the safe value when docs conflict, mark unconfirmed points, and write the guide and page draft."
+        check: "each fact has a source tag and each game claim in the page draft matches the game data and its length limit"
+        optional: true
+        source: {file: references/store-launch-research.md, section: Store launch research}
+  - id: verify
+    type: VERIFY
+    goal: "Prove each output has no leak and starts."
+    entry_conditions: ["a build or edition archive exists"]
+    exit_conditions: ["every pack audit and smoke run passes"]
+    steps:
+      - id: audit-packs
+        when: "a pack or archive is built"
+        do: "Search each pack and the UID cache for forbidden paths, content ids and dev files, and for 1 required data path, with the pack audit script."
+        check: "the audit exits 0"
+        needs: [write-export-script]
+        report_skip_reason: true
+        source: {file: references/script-pack-audit.md}
+      - id: smoke-run
+        when: "the pack audit passes"
+        do: "Unzip each archive in a new temp folder and start the app once with an empty HOME using --headless --quit-after 60."
+        check: "the app exits 0"
+        needs: [audit-packs]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Method: export builds and editions"}
+      - id: check-handheld
+        when: "gamepad support was added"
+        do: "Run a check tool at the handheld size in a real window with a pad override, save 1 capture per screen and input family at 1x and 2x UI scale, and mark each checklist item."
+        check: "each checklist item is marked pass or fail after a look at the capture"
+        needs: [add-gamepad-support]
+        optional: true
+        source: {file: references/gamepad-and-handheld.md, section: Gamepad and handheld support}
+      - id: check-loop-seam
+        when: "a trailer uses a looping music bed"
+        do: "Run the loop seam script on the music WAV file and compare near stills for a seam or a frozen frame."
+        check: "the loop seam script exits 0"
+        needs: [record-trailer]
+        optional: true
+        source: {file: references/script-loop-seam.md}
+  - id: recover
+    type: RECOVER
+    goal: "Fix a failed release step from the pitfalls table."
+    entry_conditions: ["a release step failed"]
+    exit_conditions: ["the failed step passes again"]
+    steps:
+      - id: consult-pitfalls
+        when: "a release step fails and the short table has no row for it"
+        do: "Read the full pitfalls table, apply the listed fix, and ask 1 question for a failure in a file that you do not own."
+        check: "the failed step passes again, or the question names the file and the owner"
+        needs: [write-export-script]
+        optional: true
+        source: {file: references/pitfalls.md, section: Pitfalls}
+  - id: finalize
+    type: FINALIZE
+    goal: "Leave a 1-command repeatable release."
+    entry_conditions: ["each requested output passes its check"]
+    exit_conditions: ["recipes exist and archives are staged"]
+    steps:
+      - id: wrap-recipes
+        when: "the outputs pass their checks"
+        do: "Wrap play, test, export and dist in task-runner recipes with an optional edition argument, and move old archives to an old folder."
+        check: "a dist recipe run takes no stale zip"
+        needs: [smoke-run]
+        source: {file: SKILL.md, section: "Method: export builds and editions"}
+      - id: keep-media-out-of-git
+        when: "trailers or store media were made"
+        do: "Keep large media out of git, copy the deliverables to a release folder, keep raw frames until the cut is final, and update the store guide rows and README times from the measured run."
+        check: "the release folder holds the deliverables and git status shows no large media"
+        needs: [record-trailer]
+        optional: true
+        source: {file: references/trailers-and-store-media.md, section: Trailers and store media}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits deep branches: resumed template downloads with a SHA-512 check, UID cache leaks in the demo pack, the loop seam check and conflicting store docs."
+    target: references/demo-cut.md
+  - code: missing_verify
+    severity: low
+    detail: "Trailer step 8 compares near stills for a seam or a frozen frame but gives no pass criterion or command."
+    target: record-trailer
+  - code: untriggered_step
+    severity: low
+    detail: "Method step 14 (task-runner recipes) has no check that names how to prove an upload never takes a stale zip."
+    target: wrap-recipes
+  - code: other
+    severity: low
+    detail: "godot-fleet-game-dev is listed in Related skills but not in When not to use, and the sandboxed-worker limit is not stated in the Trailers and store media section."
+    target: godot-fleet-game-dev
+  - code: other
+    severity: low
+    detail: "Step 4 tells the worker to ask the project file owner for the ETC2/ASTC setting but names no way to ask or to skip the universal macOS preset."
+    target: write-presets
