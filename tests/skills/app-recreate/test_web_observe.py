@@ -4,11 +4,12 @@ import base64
 import hashlib
 import json
 import os
+import tracemalloc
 import zlib
 from pathlib import Path
 
 from base import RecreateTestCase, write_files
-from intakelib.recreate import state
+from intakelib.recreate import sourcemap, state
 from test_cdp_client import ALLOWED, MockCdp
 
 EMOJI = "\U0001F600"
@@ -69,7 +70,9 @@ class WebMock:
         self.shot = png(1024, 768)
         self.viewport_height = 30000
         self.click_ok = {"#save": True, "#ok": True}
-        self.texts = {"#greeting": "Hello"}
+        self.texts = {"#greeting": "Hello", "#name": ""}
+        self.storage_items = {"theme": "dark"}
+        self.inputs: list[tuple] = []
         self.bodies = {"R1": HOME_HTML, "R3": VENDOR_JS + "//# sourceMappingURL=app.js.map\n", "R4": APP_MAP}
         self.script = VENDOR_JS + "//# sourceMappingURL=app.js.map\n"
 
@@ -111,12 +114,16 @@ class WebMock:
             return {"local": [["theme", "dark"], ["auth_token", "tok-value-123456"]], "session": []}
         if expression.endswith("!==null"):
             return json.loads(expression[len("document.querySelector("):-len(")!==null")]) in self.texts
+        args = json.loads("[" + expression[expression.rindex(")(") + 2:-1] + "]") if ")(" in expression else [None]
         if "getItem" in expression:
-            return "dark" if '"theme"' in expression else None
-        selector = json.loads(expression[expression.rindex(")(") + 2:-1].split(",")[0]) if ")(" in expression else None
+            return self.storage_items.get(args[1])
+        selector = args[0]
         if ".click()" in expression:
             return self.click_ok.get(selector, False)
         if "dispatchEvent" in expression:
+            if selector not in self.texts:
+                return False
+            self.inputs.append((selector, args[1]))
             return True
         if "textContent" in expression:
             return self.texts.get(selector)
@@ -275,6 +282,50 @@ class SourceMapTest(WebCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("oversize:", r.stderr)
 
+    def test_an_index_map_and_a_deep_document_are_refused_as_invalid(self):
+        r = self.decode({"version": 3, "sections": []})
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("map_invalid:", r.stderr)
+        path = self.tmp / "deep.map"
+        path.write_text("[" * 200000 + "]" * 200000)
+        r = self.web("sourcemap", "--map", str(path))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("map_invalid:", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_root_relative_and_protocol_relative_sources_resolve_by_url(self):
+        doc = {"version": 3, "sourceRoot": "https://example.test/assets/", "names": [], "mappings": "",
+               "sources": ["/lib/item.ts", "//cdn.test/vendor/x.js", "rel/y.ts"]}
+        r = self.decode(doc)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        names = [s["name"] for s in json.loads(r.stdout)["sources"]]
+        self.assertEqual(names, ["lib/item.ts", "vendor/x.js", "assets/rel/y.ts"])
+
+    def test_decoder_limits_apply_before_large_allocations(self):
+        empty_lines = ";" * 2_000_000
+        tracemalloc.start()
+        try:
+            self.assertEqual(sourcemap.decode_mappings(empty_lines, 1, 0), [])
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertLess(peak, 4 << 20)
+        tracemalloc.start()
+        try:
+            with self.assertRaises(sourcemap.SourceMapError) as caught:
+                sourcemap.decode_mappings("A" * 1_000_000, 1, 0)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertEqual(caught.exception.code, "segment_fields")
+        self.assertLess(peak, 1 << 20)
+
+    def test_source_names_are_bounded_in_aggregate(self):
+        doc = {"version": 3, "sourceRoot": "r" * 100_000, "names": [], "mappings": "", "sources": ["x"] * 1000}
+        with self.assertRaises(sourcemap.SourceMapError) as caught:
+            sourcemap.parse(json.dumps(doc).encode())
+        self.assertEqual(caught.exception.code, "oversize")
+
 
 class BundleImportTest(WebCase):
     def bundle(self) -> Path:
@@ -368,6 +419,23 @@ class HarImportTest(WebCase):
         self.assertEqual(capture["redaction"]["kinds"], {"header": 1, "secret": 1, "token": 1})
         self.assert_no_chrome()
         self.assert_scripts_stay_in_c(capture, r.stdout, r.stderr)
+
+    def test_malformed_entry_fields_do_not_escape_typed_errors(self):
+        entries = [{"request": {"method": "GET", "url": ALLOWED + "/a", "headers": []},
+                    "response": {"status": 302, "headers": [], "content": {"mimeType": "text/plain", "text": ""},
+                                 "redirectURL": 5}}]
+        path = self.tmp / "odd.har"
+        path.write_text(json.dumps({"log": {"entries": entries}}))
+        r = self.web("har", "--task", str(self.c), "--har", str(path), "--allow-origin", ALLOWED)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        [tx] = self.capture_of(json.loads(r.stdout))["http"]
+        self.assertEqual((tx["url"], tx["status"]), (ALLOWED + "/a", 302))
+        deep = self.tmp / "deep.har"
+        deep.write_text('{"log": ' + "[" * 200000 + "]" * 200000 + "}")
+        r = self.web("har", "--task", str(self.c), "--har", str(deep), "--allow-origin", ALLOWED)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("input_invalid", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
 
     def test_a_file_without_entries_is_refused(self):
         bad = self.tmp / "bad.har"
@@ -527,6 +595,13 @@ class ScenarioTest(WebCase):
             "bad bound": ({"action": "wait", "ms": 99999}, "steps[0].ms"),
             "bad action": ({"action": "hover"}, "steps[0].action"),
             "bool as int": ({"action": "wait", "ms": True}, "steps[0].ms"),
+            "list as action": ({"action": ["click"], "selector": "#a"}, "steps[0].action"),
+            "status on storage": ({"action": "assert", "storage": {"area": "local", "key": "k"}, "status": 200},
+                                  "steps[0].status"),
+            "status on selector": ({"action": "assert", "selector": "#a", "status": 200}, "steps[0].status"),
+            "text on request": ({"action": "assert", "request": "/api", "text": "x"}, "steps[0].text"),
+            "timeout on fixed wait": ({"action": "wait", "ms": 5, "timeout_ms": 100}, "steps[0].timeout_ms"),
+            "empty selector": ({"action": "click", "selector": ""}, "steps[0].selector"),
         }
         for label, (step, message) in cases.items():
             with self.subTest(label):
@@ -541,3 +616,35 @@ class ScenarioTest(WebCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("origin_refused", r.stderr)
         self.assertEqual(mock.server.upgrades, 0)
+
+    def test_a_deeply_nested_scenario_is_a_caller_mistake(self):
+        mock = WebMock(self)
+        path = self.tmp / "scenario.json"
+        path.write_text("[" * 200000 + "]" * 200000)
+        r = self.web("scenario", "--task", str(self.c), "--endpoint", mock.server.ws_url,
+                     "--allow-origin", ALLOWED, "--scenario", str(path))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("scenario_invalid", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_an_empty_input_value_and_an_empty_storage_value_are_valid(self):
+        mock = WebMock(self)
+        mock.storage_items = {"draft": ""}
+        r = self.run_scenario(mock, {"name": "clear", "steps": [
+            {"action": "navigate", "url": ALLOWED + "/"},
+            {"action": "input", "selector": "#greeting", "value": ""},
+            {"action": "assert", "storage": {"area": "local", "key": "draft", "equals": ""}},
+        ]})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(mock.inputs, [("#greeting", "")])
+
+    def test_a_bad_timeout_is_a_caller_mistake_before_chrome(self):
+        for value in ("-1", "0", "nan", "inf", "1e9"):
+            with self.subTest(value=value):
+                mock = WebMock(self)
+                r = self.web("capture", "--task", str(self.c), "--endpoint", mock.server.ws_url,
+                             "--allow-origin", ALLOWED, "--url", ALLOWED + "/", "--timeout", value)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("--timeout", r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+                self.assertEqual(mock.server.upgrades, 0)

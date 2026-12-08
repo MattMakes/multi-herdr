@@ -67,6 +67,11 @@ STEP_FIELDS = {
 COMMON_FIELDS = {"action": str, "screenshot": bool}
 REQUIRED = {"navigate": ("url",), "click": ("selector",), "input": ("selector", "value")}
 ONE_OF = {"wait": ("selector", "ms"), "assert": ("selector", "request", "storage")}
+MODE_FIELDS = {
+    ("wait", "selector"): {"timeout_ms"}, ("wait", "ms"): set(),
+    ("assert", "selector"): {"text"}, ("assert", "request"): {"status"}, ("assert", "storage"): set(),
+}
+MAY_BE_EMPTY = frozenset({"value", "equals"})
 BOUNDS = {"ms": (0, 10000), "timeout_ms": (1, 30000), "status": (100, 599)}
 MAX_STEPS = 200
 MAX_STRING = 2048
@@ -305,6 +310,7 @@ def write_capture(out: Output, recorder: Recorder) -> dict:
     data = {"capture_id": recorder.capture_id, "task_id": out.task_id, "created": task.now(), **recorder.data,
             **recorder.coverage()}
     capture = redacted(data, out.declared)
+    (out.c / "runs" / recorder.capture_id).mkdir(parents=True, exist_ok=True)
     write_artifact(out.c, f"runs/{recorder.capture_id}/capture.json", capture, "web-capture")
     return capture
 
@@ -350,6 +356,8 @@ def read_json_input(path: str, limit: int, code: str):
         return json.loads(read_input(path, limit))
     except (ValueError, UnicodeDecodeError) as e:
         raise WebError(code, f"{path} is not JSON: {e}") from None
+    except RecursionError:
+        raise WebError(code, f"{path} nests too deep") from None
 
 
 def _base64_or_none(text: str) -> bytes | None:
@@ -413,7 +421,11 @@ def _har_response(response: dict) -> dict:
     content = _dict_at(response, "content")
     return {"status": _status(response.get("status")), "mime": str(content.get("mimeType") or ""),
             "response_headers": pairs(response.get("headers")), "response_body": _har_body(content),
-            "redirect": response.get("redirectURL") or None}
+            "redirect": _string_or_none(response.get("redirectURL"))}
+
+
+def _string_or_none(value) -> str | None:
+    return value if isinstance(value, str) and value else None
 
 
 def _har_entry(entry: dict) -> HarEntry | None:
@@ -593,9 +605,10 @@ def _typed(value, kind: type) -> bool:
     return isinstance(value, kind) and not (kind is int and isinstance(value, bool))
 
 
-def _check_length(where: str, value) -> None:
-    if isinstance(value, str) and not 0 < len(value) <= MAX_STRING:
-        raise _field_error(where, f"must hold 1 to {MAX_STRING} characters")
+def _check_length(where: str, key: str, value) -> None:
+    low = 0 if key in MAY_BE_EMPTY else 1
+    if isinstance(value, str) and not low <= len(value) <= MAX_STRING:
+        raise _field_error(where, f"must hold {low} to {MAX_STRING} characters")
 
 
 def _check_bound(where: str, key: str, value) -> None:
@@ -607,7 +620,7 @@ def _check_bound(where: str, key: str, value) -> None:
 def _check_field(where: str, key: str, value, kind: type) -> None:
     if not _typed(value, kind):
         raise _field_error(f"{where}.{key}", f"must be a {kind.__name__}")
-    _check_length(f"{where}.{key}", value)
+    _check_length(f"{where}.{key}", key, value)
     if key in BOUNDS:
         _check_bound(f"{where}.{key}", key, value)
 
@@ -631,7 +644,7 @@ def _check_fields(where: str, action: str, step: dict) -> None:
 def _check_step(index: int, step) -> dict:
     where = f"steps[{index}]"
     action = step.get("action") if isinstance(step, dict) else None
-    if action not in STEP_FIELDS:
+    if not isinstance(action, str) or action not in STEP_FIELDS:
         raise _field_error(f"{where}.action", f"must be one of {', '.join(sorted(STEP_FIELDS))}")
     _check_fields(where, action, step)
     _check_presence(where, action, step)
@@ -647,6 +660,15 @@ def _check_presence(where: str, action: str, step: dict) -> None:
     choices = ONE_OF.get(action, ())
     if choices and sum(key in step for key in choices) != 1:
         raise _field_error(where, f"a {action} step needs exactly 1 of {', '.join(choices)}")
+    if choices:
+        _check_mode(where, action, step)
+
+
+def _check_mode(where: str, action: str, step: dict) -> None:
+    mode = next(key for key in ONE_OF[action] if key in step)
+    extra = sorted(set(step) - MODE_FIELDS[(action, mode)] - {mode} - set(COMMON_FIELDS))
+    if extra:
+        raise _field_error(f"{where}.{extra[0]}", f"is not a field of a {action} step with {mode}")
 
 
 def _check_area(where: str, value) -> dict:

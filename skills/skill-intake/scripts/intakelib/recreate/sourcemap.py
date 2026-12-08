@@ -21,7 +21,7 @@ MAX_SEGMENTS = 2_000_000
 MAX_LIST = 100_000
 FIELD_COUNTS = (1, 4, 5)
 FIELD_NAMES = ("source", "original line", "original column", "name")
-URL_PREFIX = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:(?://[^/]*)?")
+URL_PREFIX = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.-]*:(?://[^/]*)?|//[^/]*)")
 LINE_BREAK = re.compile(r"\r\n|[\n\r\u2028\u2029]")
 QUOTED_KEY = r"""(["'])([^"'\\\n]{1,512})\1"""
 MODULE_KEY = re.compile(r"(?:" + QUOTED_KEY + r"|\b(\d{1,9}))\s*:\s*(?:function\b|async\b|\()")
@@ -90,13 +90,19 @@ def _read_value(segment: str, pos: int, at: int) -> tuple[int, int]:
     return _signed(_raw(segment[pos:end]), at), end
 
 
+def _fields_error(at: int, count: str) -> SourceMapError:
+    return SourceMapError("segment_fields", f"the segment at mappings offset {at} has {count} fields, not 1, 4 or 5")
+
+
 def _segment_values(segment: str, at: int) -> list[int]:
     values, pos = [], 0
     while pos < len(segment):
+        if len(values) == FIELD_COUNTS[-1]:
+            raise _fields_error(at, f"more than {FIELD_COUNTS[-1]}")
         value, pos = _read_value(segment, pos, at)
         values.append(value)
     if len(values) not in FIELD_COUNTS:
-        raise SourceMapError("segment_fields", f"the segment at mappings offset {at} has {len(values)} fields, not 1, 4 or 5")
+        raise _fields_error(at, str(len(values)))
     return values
 
 
@@ -133,25 +139,33 @@ class _Decoder:
         self.segments.append(Segment(line, column, *self._advance(values[1:], at)))
         return column
 
-    def line(self, line: int, text: str, at: int) -> int:
+    def line(self, line: int, text: str, at: int) -> None:
         column = 0
-        for part in text.split(",") if text else ():
-            column = self.segment(line, column, part, at)
-            at += len(part) + 1
-        return at + (0 if text else 1)
+        for offset, part in _parts(text, ",") if text else ():
+            column = self.segment(line, column, part, at + offset)
+
+
+def _parts(text: str, separator: str):
+    start = 0
+    while True:
+        end = text.find(separator, start)
+        if end == -1:
+            yield start, text[start:]
+            return
+        yield start, text[start:end]
+        start = end + 1
 
 
 def decode_mappings(mappings: str, sources: int, names: int) -> list[Segment]:
     decoder = _Decoder(sources, names)
-    at = 0
-    for line, text in enumerate(mappings.split(";")):
-        at = decoder.line(line, text, at)
+    for line, (at, text) in enumerate(_parts(mappings, ";")):
+        decoder.line(line, text, at)
     return decoder.segments
 
 
 def _joined(root: str, source: str) -> str:
     path = URL_PREFIX.sub("", source)
-    if path != source or not root:
+    if path != source or source.startswith("/") or not root:
         return path
     return URL_PREFIX.sub("", root).rstrip("/") + "/" + source
 
@@ -187,6 +201,8 @@ def _load(data: bytes):
         return json.loads(data)
     except (ValueError, UnicodeDecodeError) as e:
         raise _invalid(f"the source map is not JSON: {e}") from None
+    except RecursionError:
+        raise _invalid("the source map nests too deep") from None
 
 
 def _document(data: bytes) -> dict:
@@ -211,8 +227,15 @@ def _source(root: str, name: str | None, content: str | None) -> Source:
     return Source(resolved, clamped, content is not None)
 
 
+def _check_names(root: str, names: list) -> None:
+    total = sum(len(root) + len(name or "") for name in names)
+    if total > MAX_MAP_BYTES:
+        raise SourceMapError("oversize", f"the resolved source names hold more than {MAX_MAP_BYTES} characters")
+
+
 def _sources(doc: dict, root: str) -> list[Source]:
     names = _string_list(doc, "sources", True)
+    _check_names(root, names)
     content = _string_list(doc, "sourcesContent", True) + [None] * len(names)
     return [_source(root, name, text) for name, text in zip(names, content)]
 

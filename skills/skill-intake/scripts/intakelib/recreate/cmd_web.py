@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import argparse
 import json
+import math
 import os
 import shutil
 import sys
 
 from . import cdp, redact, sourcemap, state, web_observe
 
+MAX_TIMEOUT = 600.0
 HELP = "observe a web app: live capture, scenario, HAR or bundle import, and source-map decoding"
 ALLOW_HELP = "scheme://host[:port]; repeat for each allowed origin"
 COUNTED = ("navigations", "dom", "console", "http", "websocket", "screenshots", "scripts")
@@ -61,7 +64,18 @@ def _live(p, action) -> None:
     _task(p, action)
     p.add_argument("--allow-origin", action="append", required=True, metavar="ORIGIN", help=ALLOW_HELP)
     p.add_argument("--endpoint", help="loopback ws:// or http:// debugger URL; default: the shared Chrome")
-    p.add_argument("--timeout", type=float, default=cdp.DEFAULT_TIMEOUT, help="seconds per step")
+    p.add_argument("--timeout", type=_timeout, default=cdp.DEFAULT_TIMEOUT,
+                   help=f"seconds per step, more than 0 and at most {MAX_TIMEOUT:g}")
+
+
+def _timeout(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan
+    if not (math.isfinite(value) and 0 < value <= MAX_TIMEOUT):
+        raise argparse.ArgumentTypeError(f"must be a number of seconds, more than 0 and at most {MAX_TIMEOUT:g}")
+    return value
 
 
 def run(args) -> int:
