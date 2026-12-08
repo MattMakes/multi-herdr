@@ -1,0 +1,244 @@
+schema_version: 1
+skill: godot-quest-system
+source_digest: "sha256:5ae0284e4a7eeb58aa0e2a830912209e2c85cc80b14a18f5696550fd25d24b78"
+kind: reference
+intent: >-
+  Reference for a Godot 4.7 quest system in typed GDScript: read-only QuestDef
+  and ObjectiveDef resources, one QuestLog autoload that owns progress, game
+  events in and signals out, rewards granted once, and save data as ids and
+  counts. Deep branches in references/branching-and-timing.md cover branching
+  outcomes, failure, timed quests, hidden objectives, chains and repeatable
+  quests. Deep branches in references/ui-and-world.md cover the tracker HUD,
+  localized text, waypoints, quest givers and the journal.
+triggers:
+  - phrase: "build a quest system in Godot"
+    when: "the task adds quests, objectives or a quest log to a Godot 4.7 game"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "quest progress, rewards or quest save data"
+    when: "the task tracks objective counts, grants quest rewards or saves quest state"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "quest definitions as resources"
+    when: "quest data must live in .tres files without run-time progress in them"
+    depth: 1
+    source: {file: SKILL.md, section: Definitions}
+  - phrase: "objectives advanced by game events"
+    when: "kill, collect, talk or reach events must advance objectives"
+    depth: 1
+    source: {file: SKILL.md, section: Wiring}
+  - phrase: "quest chain with prerequisites"
+    when: "a quest unlocks only after other quests complete"
+    depth: 1
+    source: {file: references/branching-and-timing.md, section: Chains}
+  - phrase: "branching quest outcome or mutually exclusive quests"
+    when: "a quest has choices that change later quests or fail another quest"
+    depth: 2
+    source: {file: references/branching-and-timing.md, section: Branching outcomes}
+  - phrase: "quest failure such as escort target dies"
+    when: "a quest must fail on an event and may restart"
+    depth: 2
+    source: {file: references/branching-and-timing.md, section: Failure}
+  - phrase: "timed quest with a time limit"
+    when: "a quest must fail when a countdown or real-time deadline passes"
+    depth: 2
+    source: {file: references/branching-and-timing.md, section: Timed quests}
+  - phrase: "hidden or surprise objective"
+    when: "an objective stays invisible until it has progress"
+    depth: 2
+    source: {file: references/branching-and-timing.md, section: Hidden objectives}
+  - phrase: "daily or bounty repeatable quest"
+    when: "a quest returns to available after completion or a cooldown"
+    depth: 2
+    source: {file: references/branching-and-timing.md, section: Repeatable quests}
+  - phrase: "many quest events in one frame or from a thread"
+    when: "area damage or a worker thread reports many events at once"
+    depth: 2
+    source: {file: references/branching-and-timing.md, section: Many updates at once}
+  - phrase: "quest tracker HUD"
+    when: "the task shows active quests and objective counts on screen"
+    depth: 2
+    source: {file: references/ui-and-world.md, section: Tracker HUD}
+  - phrase: "localized quest text"
+    when: "quest titles and objective text need translation keys and plurals"
+    depth: 2
+    source: {file: references/ui-and-world.md, section: Localized text}
+  - phrase: "quest waypoint or objective marker"
+    when: "a HUD arrow or minimap icon must point at the current objective"
+    depth: 2
+    source: {file: references/ui-and-world.md, section: Waypoints}
+  - phrase: "NPC quest giver with offer and turn-in lines"
+    when: "an NPC picks its line from the quest status and shows a quest icon"
+    depth: 2
+    source: {file: references/ui-and-world.md, section: Quest givers}
+  - phrase: "quest journal screen"
+    when: "completed and failed quests must be listed with descriptions"
+    depth: 2
+    source: {file: references/ui-and-world.md, section: Journal}
+skill_links:
+  - type: depends_on
+    target: godot-event-bus
+    reason: "game code reports kill, collect and talk events on the bus, and the quest log reads them."
+  - type: composes_with
+    target: godot-dialogue-system
+    reason: "dialogue offers and completes quests through status(), accept() and notify()."
+  - type: composes_with
+    target: godot-dialogue-manager
+    when: ["the dialogue manager addon is in addons/"]
+    reason: "its conditions call status() and its actions call accept() or notify()."
+  - type: composes_with
+    target: godot-inventory-system
+    reason: "item rewards and collect-N counts go through the inventory."
+  - type: composes_with
+    target: godot-economy-system
+    reason: "currency rewards are granted through the wallet."
+  - type: composes_with
+    target: godot-save-load
+    reason: "the file write of the quest log save dictionary belongs to godot-save-load."
+  - type: composes_with
+    target: godot-resource-pattern
+    reason: "QuestDef and ObjectiveDef follow the resource data pattern."
+  - type: composes_with
+    target: godot-localization
+    reason: "quest text keys, CSV and PO files are owned by godot-localization."
+  - type: composes_with
+    target: godot-gameplay-loops
+    reason: "a collection loop can serve as a quest objective."
+  - type: composes_with
+    target: godot-hud-system
+    reason: "tracker layout and styles are in godot-hud-system."
+  - type: composes_with
+    target: godot-ui
+    reason: "journal and tracker screens use godot-ui."
+  - type: composes_with
+    target: godot-ai-navigation
+    reason: "waypoint paths use NavigationAgent3D target_position."
+  - type: composes_with
+    target: godot-build-verify
+    reason: "godot-build-verify runs the headless prove-it script."
+topics:
+  - id: rules
+    title: "Quest system rules"
+    triggers: ["QuestLog autoload", "read-only definitions", "rewards granted once", "StringName quest ids"]
+    summary: "Definitions are read-only resources, one autoload owns progress by StringName id, events go in and signals go out, only an ACTIVE quest completes, and the save holds ids and counts."
+    source: {file: SKILL.md, section: Rules}
+  - id: definitions
+    title: "QuestDef and ObjectiveDef resources"
+    triggers: ["ObjectiveDef", "QuestDef", "reward_currency", "time_limit_sec"]
+    summary: "ObjectiveDef has id, event, subject, required, hidden, optional and text_key; QuestDef has objectives, prerequisites, reward dictionaries and a time limit where 0 means none."
+    source: {file: SKILL.md, section: Definitions}
+  - id: quest-log
+    title: "The QuestLog autoload"
+    triggers: ["register", "accept", "notify", "fail", "to_save", "from_save"]
+    summary: "QuestLog keeps status and counts per quest; status() derives AVAILABLE from prerequisites, notify clamps counts and completes once, and from_save skips unknown ids."
+    source: {file: SKILL.md, section: The quest log}
+  - id: wiring
+    title: "Wiring events and rewards"
+    triggers: ["on_enemy_killed", "quest_completed handler", "wallet grant"]
+    summary: "A listener node turns event bus signals into notify calls and grants currency and items on quest_completed through the wallet and inventory."
+    source: {file: SKILL.md, section: Wiring}
+  - id: other-skills
+    title: "Skills that own adjacent parts"
+    triggers: ["dialogue", "inventory rewards", "save file", "localization"]
+    summary: "The table sends dialogue, events, items, currency, saves, resources, localization, loops and HUD work to their own skills."
+    source: {file: SKILL.md, section: Other skills own these parts}
+  - id: prove-it
+    title: "Headless proof"
+    triggers: ["gameplay_scenarios.py", "headless SceneTree test", "completion fires once"]
+    summary: "A headless SceneTree script checks locked-until-prerequisite, matching-event advance, single completion signal and a JSON save and load round trip."
+    source: {file: SKILL.md, section: Prove it}
+  - id: branching-outcomes
+    title: "Branching outcomes and flags"
+    triggers: ["choice objective", "world flag", "required_flags", "mutually exclusive quests"]
+    summary: "Give each branch an optional objective plus a required objective that the choice completes; record a world flag, and fail the rival quest on accept."
+    source: {file: references/branching-and-timing.md, section: Branching outcomes}
+  - id: failure
+    title: "Failing and retrying quests"
+    triggers: ["fail(quest_id)", "fail-rule node", "retry"]
+    summary: "A small fail-rule node maps events to fail(), which works only on an active quest; a retry method resets the status to AVAILABLE and clears counts."
+    source: {file: references/branching-and-timing.md, section: Failure}
+  - id: timed-quests
+    title: "Timed quests"
+    triggers: ["QuestTimers", "time_limit_sec", "Unix deadline"]
+    summary: "QuestTimers counts down in _physics_process and fails the quest at 0; use a Unix deadline for real time and save the remaining time."
+    source: {file: references/branching-and-timing.md, section: Timed quests}
+  - id: hidden-objectives
+    title: "Hidden objectives"
+    triggers: ["hidden = true", "surprise bonus goal"]
+    summary: "The log treats a hidden objective like any other; only the tracker hides it until it has progress or a flag reveals it."
+    source: {file: references/branching-and-timing.md, section: Hidden objectives}
+  - id: chains
+    title: "Quest chains and graph checks"
+    triggers: ["prerequisites graph", "cycle check", "unknown prerequisite id"]
+    summary: "Check at boot that every prerequisite exists and that no cycle exists, and test every QuestDef in the project."
+    source: {file: references/branching-and-timing.md, section: Chains}
+  - id: repeatable
+    title: "Repeatable quests"
+    triggers: ["repeatable", "cooldown", "daily quest"]
+    summary: "Add repeatable and a cooldown to QuestDef, store the completion Unix time, set AVAILABLE after the cooldown and grant the reward on each completion."
+    source: {file: references/branching-and-timing.md, section: Repeatable quests}
+  - id: many-updates
+    title: "Many updates at once"
+    triggers: ["call_deferred notify", "WorkerThreadPool", "20 kills in one frame"]
+    summary: "notify clamps counts at required so completion fires once; call quests.notify.call_deferred from threads."
+    source: {file: references/branching-and-timing.md, section: Many updates at once}
+  - id: branching-checks
+    title: "Branching and timing checks"
+    triggers: ["escort death test", "0.5 s timed quest", "missing prerequisite at boot"]
+    summary: "4 checks: escort death fails and a late death does not, a 0.5 s quest fails on time, a missing prerequisite is reported, 20 kill events give count 10 and one completion."
+    source: {file: references/branching-and-timing.md, section: Checks}
+  - id: tracker-hud
+    title: "Tracker HUD"
+    triggers: ["tracker VBoxContainer", "objective_progressed", "rebuild"]
+    summary: "The tracker owns no state, rebuilds from the log on accept, complete and fail, and updates one label on progress; hidden objectives show after their first count."
+    source: {file: references/ui-and-world.md, section: Tracker HUD}
+  - id: localized-text
+    title: "Localized quest text"
+    triggers: ["title_key", "tr_n", "placeholder format"]
+    summary: "Store translation keys, add counts in the UI, use a placeholder key when the number sits in the sentence, and tr_n for plurals."
+    source: {file: references/ui-and-world.md, section: Localized text}
+  - id: waypoints
+    title: "Waypoints"
+    triggers: ["target_marker", "quest_targets group", "Marker3D"]
+    summary: "Add target_marker to ObjectiveDef, find the marker in the quest_targets group when the objective changes, and point to the exit when the level is unloaded."
+    source: {file: references/ui-and-world.md, section: Waypoints}
+  - id: quest-givers
+    title: "Quest givers"
+    triggers: ["NPC quest line by status", "quest icon", "turn-in talk event"]
+    summary: "An NPC chooses its line from status(): hint, offer with accept, reminder with a talk notify, thanks or failure line, with ! and ? icons from the same table."
+    source: {file: references/ui-and-world.md, section: Quest givers}
+  - id: journal
+    title: "Journal"
+    triggers: ["quest journal", "description_key", "RichTextLabel BBCode"]
+    summary: "The journal reads the log like the tracker, also lists completed and failed quests, and keeps description_key in QuestDef."
+    source: {file: references/ui-and-world.md, section: Journal}
+  - id: ui-checks
+    title: "Tracker checks"
+    triggers: ["tracker shows 0/N", "line updates without rebuild"]
+    summary: "4 checks: accept shows 0/N, an event updates to 1/N without a full rebuild, a hidden objective appears after its first event, and a completed quest leaves the tracker."
+    source: {file: references/ui-and-world.md, section: Checks}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits the deep branches in references/branching-and-timing.md (failure, timed quests, chains, repeatable quests) and references/ui-and-world.md (journal, tracker checks)."
+    target: references/branching-and-timing.md
+  - code: other
+    severity: medium
+    detail: "The references name QuestDef and ObjectiveDef fields that SKILL.md does not define: required_flags, repeatable, cooldown, target_marker and description_key. The reader must add them by hand."
+    target: references/branching-and-timing.md
+  - code: other
+    severity: low
+    detail: "The Failure section tells the reader to add a retry method but gives no code, and the Branching section names a flag store but does not say which system holds the flags."
+    target: failure
+  - code: other
+    severity: medium
+    detail: "QuestTimers keeps _left outside QuestLog.to_save(), so a reload gives a full timer. The text says to save it but SKILL.md to_save and from_save have no hook for it."
+    target: timed-quests
+  - code: other
+    severity: low
+    detail: "The Wiring script says it is an autoload but uses @export vars for quests and wallet, which an autoload cannot set in the editor."
+    target: wiring
+  - code: other
+    severity: low
+    detail: "Prove it names scripts/godot/gameplay_scenarios.py, a path outside the skill folder, and the skill text does not say which checks of the references that script runs."
+    target: prove-it
