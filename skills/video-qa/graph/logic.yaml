@@ -1,0 +1,243 @@
+schema_version: 1
+skill: video-qa
+source_digest: "sha256:ad7b5284b423825a269a1cb9056472436fcc0cb421acf730f7cba7ed139793ad"
+kind: workflow
+intent: >-
+  Pass a rendered video (render/master.mp4) through the final quality gate:
+  run scripts/qa_video.py for 21 numeric checks, run scripts/text_audit.mjs on
+  each HTML scene, read the contact sheet, hook strip and phone sheet, score
+  the video blind on 8 axes, and write qa/critique-round-<N>.md with ranked
+  fixes and a VERDICT line. It also gives frames, contact sheets and crops
+  from any video with scripts/frames.py. Deep branches cover the long-format
+  axis rules, the A/B rank mode that writes qa/ab-rank.md, the phone-frames
+  self-review, the raster-sizes.json report of check 18 and the 3-round limit.
+triggers:
+  - phrase: "rendered video must pass the final quality gate"
+    when: "render/master.mp4 exists and the video needs its pass or fail verdict"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "frames, contact sheet or crop from a video"
+    when: "the task needs to look at moments of any video or capture, with or without a video project"
+    depth: 0
+    source: {file: SKILL.md, section: Do this first}
+  - phrase: "blind critic round writes qa/critique-round-N.md"
+    when: "the orchestrator gives a round number for a blind review"
+    depth: 0
+    source: {file: SKILL.md, section: "Step 5: write qa/critique-round-<N>.md"}
+  - phrase: "text too small, too short or overlapping in an HTML scene"
+    when: "an HTML scene needs its text checked at 360 px phone width over time"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 1b: run the text audit on each HTML scene"}
+  - phrase: "long format film scored on axis 1 and axis 2"
+    when: "meta.format is long and the hook and pacing rules differ"
+    depth: 1
+    source: {file: SKILL.md, section: "Step 4: score 8 axes"}
+  - phrase: "a numeric check fails or skips"
+    when: "qa_video.py reports a failed or skipped check and the reader needs its limit"
+    depth: 1
+    source: {file: references/render-checks.md, section: Render checks}
+  - phrase: "frame pop, cut flash, dead time or flat opening"
+    when: "a motion check from 12 to 20 fails"
+    depth: 2
+    source: {file: references/motion-checks.md, section: "Check 12: frame_pops"}
+  - phrase: "raster_upscale fails or render/raster-sizes.json is missing"
+    when: "check 18 fails because a scene draws an image or video at more than 1.2x natural size"
+    depth: 2
+    source: {file: references/motion-checks.md, section: "Check 18: raster_upscale and raster-sizes.json"}
+  - phrase: "gate_results fails on a stale qa json"
+    when: "check 20 reports a missing or older audio, timeline or plate result"
+    depth: 2
+    source: {file: references/motion-checks.md, section: "Check 20: gate_results"}
+  - phrase: "phone-size self-review of hero and key-action frames"
+    when: "the review needs qa_video.py --phone-frames and a 360 px check of each key action"
+    depth: 2
+    source: {file: references/rubric.md, section: Phone-size self-review}
+  - phrase: "A/B rank of render/ab/A.mp4 and render/ab/B.mp4"
+    when: "the plan gives 2 masters and asks for a preference"
+    depth: 2
+    source: {file: references/rubric.md, section: "Ranking mode: qa/ab-rank.md"}
+  - phrase: "caption scrim and text-audit rules"
+    when: "a caption or text finding needs the rule, the report fields or the limits of the audit"
+    depth: 2
+    source: {file: references/text-audit.md, section: The 6 rules}
+skill_links:
+  - type: depends_on
+    target: video-render
+    when: ["check 2 or check 18 needs probe folders or render/raster-sizes.json"]
+    reason: "video-render writes the probe folders and the raster-sizes.json report that the gate reads."
+  - type: composes_with
+    target: video-produce
+    reason: "video-produce runs the critic loop that gives the round number and checks the A/B rank with ab_blind.py."
+  - type: composes_with
+    target: video-audio
+    when: ["check 8, 9 or 20 fails on audio"]
+    reason: "the fix for loudness, pops and music continuity is a file under audio/ that video-audio owns."
+  - type: composes_with
+    target: video-capture
+    when: ["check 18 or check 14 names a plate"]
+    reason: "video-capture owns the plates under plates/ and captures at a larger size to fix an upscale."
+  - type: composes_with
+    target: video-storyboard
+    reason: "the blind review reads STORYBOARD.md and names it as the fix file for story and scene order."
+  - type: composes_with
+    target: check
+    reason: "check verifies the DONE report that quotes the gate exit code."
+  - type: similar_to
+    target: audio-review
+    reason: "both score a media output on a fixed rubric; audio-review covers sound only."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the inputs, the round and the accepted exceptions."
+    entry_conditions: ["render/master.mp4 and timeline.json exist in the video project root"]
+    exit_conditions: ["the allowed inputs are listed and the accepted exceptions are read"]
+    steps:
+      - id: read-allowed-inputs
+        when: "a blind review starts"
+        do: "Read only BRIEF.md, DIRECTION.md, STORYBOARD.md, timeline.json, render/, scenes/ and qa/. Do not read builder notes, chat history, commit messages or earlier qa/critique-round-*.md files."
+        check: "no file outside the allowed list was opened"
+        source: {file: SKILL.md, section: Blind review rules}
+      - id: read-accepted-exceptions
+        when: "before scoring"
+        do: "Read qa/accepted-exceptions.md and do not raise an accepted fix again."
+        check: "each accepted exception is known and its reason is kept for the related axis"
+        needs: [read-allowed-inputs]
+        optional: true
+        source: {file: references/rubric.md, section: Blind 8-axis review rubric}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Get the numeric report, the text audit and the images."
+    entry_conditions: ["the allowed inputs are read"]
+    exit_conditions: ["qa/render-check.json, any text-audit json and the 3 sheets exist"]
+    steps:
+      - id: quick-sheet
+        when: "the task needs frames or a sheet from any video, or a first look at the film"
+        do: "Run frames.py sheet clip.mp4 --count 12 --out /abs/sheet.png and frames.py extract clip.mp4 --at 1.0,2.5 --out /abs/frames. Read 1 sheet before single frames."
+        check: "the sheet and frames files exist at the given paths"
+        optional: true
+        source: {file: SKILL.md, section: Do this first}
+      - id: run-numeric-gate
+        when: "the video is a project with timeline.json"
+        do: "Run qa_video.py --video render/master.mp4 --timeline timeline.json."
+        check: "the exit code is 0, 1 or 2 and qa/render-check.json exists; exit 2 writes passed false with the error"
+        needs: [read-allowed-inputs]
+        source: {file: SKILL.md, section: "Step 1: run the numeric gate"}
+      - id: run-text-audit
+        when: "a scene is an HTML scene"
+        do: "Run text_audit.mjs --scene scenes/<id>/index.html --out qa/text-audit-<id>.json for each HTML scene."
+        check: "each exit code is 0 or 1; exit 2 means no Chrome or a usage error"
+        needs: [read-allowed-inputs]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 1b: run the text audit on each HTML scene"}
+  - id: reason
+    type: REASON
+    goal: "Turn the report and the images into scores and defect lines."
+    entry_conditions: ["the gate report and the sheets exist"]
+    exit_conditions: ["8 integer scores and a defect list with timestamps exist"]
+    steps:
+      - id: read-render-check
+        when: "qa/render-check.json exists"
+        do: "Read passed, checks, errors and warnings. Put every numeric error and every warning in the critique report with its timestamp and target file, also when the gate failed."
+        check: "each error and warning of the json has a line in the notes"
+        needs: [run-numeric-gate]
+        source: {file: SKILL.md, section: "Step 2: read qa/render-check.json"}
+      - id: inspect-sheets
+        when: "the sheets exist"
+        do: "Read qa/contact-sheet-360p.png, qa/hook-strip.png and qa/phone-sheet-360w.png at full size; for long, name each meta.chapters chapter that has no tile; use frames.py crop or extract for 1 moment."
+        check: "the notes name the sheets read and any chapter without tiles"
+        needs: [run-numeric-gate]
+        source: {file: SKILL.md, section: "Step 3: inspect the sheets"}
+      - id: phone-frame-review
+        when: "a key action may be too small at phone size"
+        do: "Run qa_video.py --phone-frames qa/phone-frames and view hero.png and every key-action frame at 360 px height; answer 2 questions for each frame."
+        check: "each frame has an answer to both questions; a no is a BLOCKER"
+        needs: [run-numeric-gate]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/rubric.md, section: Phone-size self-review}
+      - id: score-axes
+        when: "the numeric report and the sheets are read"
+        do: "Give each of the 8 axes an integer from 1 to 5 using the anchors in references/rubric.md; read meta.format first and use the long rules for axis 1 and axis 2 when it is long."
+        check: "8 scores exist, each with 1 sentence of reason and the lower score where 2 levels fit"
+        needs: [read-render-check, inspect-sheets]
+        source: {file: SKILL.md, section: "Step 4: score 8 axes"}
+      - id: decide-verdict
+        when: "the 8 scores exist"
+        do: "Write VERDICT: PASS only when passed is true, the average is 4.0 or more and no axis is below 3; otherwise write VERDICT: FAIL."
+        check: "the verdict follows the 3 conditions"
+        needs: [score-axes]
+        source: {file: SKILL.md, section: "Step 4: score 8 axes"}
+  - id: act
+    type: ACT
+    goal: "Write the critique report with ranked fixes."
+    entry_conditions: ["the verdict and the defect list exist"]
+    exit_conditions: ["qa/critique-round-<N>.md exists in the template form"]
+    steps:
+      - id: write-critique
+        when: "the round number N is given by the orchestrator"
+        do: "Write qa/critique-round-<N>.md from the template, with 1 line per defect in the form [BLOCKER|POLISH] [MM:SS.mmm] Scene <id>: <issue> -> <file>: <fix>, ranked by impact, naming the file from the fix target table; do not name a worker or seat."
+        check: "the file has the VERDICT line, the numeric gate line, 8 score rows and ranked fix lines; a failed numeric check and a false caption claim are BLOCKER"
+        needs: [decide-verdict]
+        source: {file: SKILL.md, section: "Step 5: write qa/critique-round-<N>.md"}
+      - id: write-ab-rank
+        when: "the plan gives render/ab/A.mp4 and render/ab/B.mp4 and asks for a rank"
+        do: "Run the numeric gate on each master with its own output files, score both on the 8 axes and write qa/ab-rank.md with PREFERENCE, the axis table and the weakest shot of each master; do not open DIRECTION.md, a fork folder or .video/."
+        check: "qa/ab-rank.md uses only the labels A and B and has no VERDICT line"
+        needs: [read-allowed-inputs]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/rubric.md, section: "Ranking mode: qa/ab-rank.md"}
+  - id: recover
+    type: RECOVER
+    goal: "Handle a failed or bad-input gate and the round limit."
+    entry_conditions: ["the gate exits 2, a check cannot run, or round 3 failed"]
+    exit_conditions: ["the cause is reported to the orchestrator"]
+    steps:
+      - id: handle-bad-input
+        when: "qa_video.py exits 2 or a check applies but cannot run"
+        do: "Treat the cannot-run check as a fail and read its row in references/render-checks.md; report the error text and keep the review going."
+        check: "the critique report holds the error with timestamp 00:00.000 and the first scene id when it has no time"
+        needs: [run-numeric-gate]
+        optional: true
+        source: {file: SKILL.md, section: "Step 1: run the numeric gate"}
+      - id: stop-after-round-3
+        when: "round 3 has VERDICT: FAIL"
+        do: "Report to the orchestrator and do not start round 4."
+        check: "the report is sent and no round 4 file exists"
+        needs: [write-critique]
+        optional: true
+        source: {file: SKILL.md, section: Blind review rules}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report the verdict and stop."
+    entry_conditions: ["the critique report is written"]
+    exit_conditions: ["the orchestrator has the verdict line and the report path"]
+    steps:
+      - id: send-verdict
+        when: "the critique report is written"
+        do: "Send the verdict line and the report path to the orchestrator, quote the gate exit code and stop; do not fix the defects."
+        check: "the message holds the VERDICT line, the path and the exit code; no project file outside qa/ changed"
+        needs: [write-critique]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Step 5: write qa/critique-round-<N>.md"}
+findings:
+  - code: unannounced_branch
+    severity: medium
+    detail: "The description does not name the A/B rank mode (qa/ab-rank.md). It exists only in references/rubric.md and SKILL.md never points to it."
+    target: write-ab-rank
+  - code: unannounced_branch
+    severity: low
+    detail: "The text audit of Step 1b and the --phone-frames option are not in the description. The phone-frames option appears only in references/motion-checks.md and references/rubric.md, not in SKILL.md."
+    target: phone-frame-review
+  - code: untriggered_step
+    severity: low
+    detail: "SKILL.md names no trigger for the long-format rules or for step 1b; the reader must read meta.format and the scene kind to know when each applies."
+    target: run-text-audit
+  - code: other
+    severity: low
+    detail: "SKILL.md step 5 says a failed numeric check is a BLOCKER, but the text audit findings are named a fix line only in references/text-audit.md; SKILL.md does not say they are BLOCKER or POLISH."
+    target: write-critique
+  - code: other
+    severity: low
+    detail: "references/motion-checks.md is titled checks 12 to 20 while check 21 (format_fit) is in render-checks.md; the numbering order of the table and the check list in qa_video.py differ."
