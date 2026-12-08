@@ -86,8 +86,11 @@ COMMON_FIELDS = {"action": str, "screenshot": bool}
 REQUIRED = {"navigate": ("url",), "click": ("selector",), "input": ("selector", "value")}
 ONE_OF = {"wait": ("selector", "ms"), "assert": ("selector", "request", "storage")}
 MODE_FIELDS = {
-    ("wait", "selector"): {"timeout_ms"}, ("wait", "ms"): set(),
-    ("assert", "selector"): {"text"}, ("assert", "request"): {"status"}, ("assert", "storage"): set(),
+    ("wait", "selector"): {"action", "screenshot", "selector", "timeout_ms"},
+    ("wait", "ms"): {"action", "screenshot", "ms"},
+    ("assert", "selector"): {"action", "screenshot", "selector", "text"},
+    ("assert", "request"): {"action", "screenshot", "request", "status"},
+    ("assert", "storage"): {"action", "screenshot", "storage"},
 }
 MAY_BE_EMPTY = frozenset({"value", "equals"})
 BOUNDS = {"ms": (0, 10000), "timeout_ms": (1, 30000), "status": (100, 599)}
@@ -248,26 +251,11 @@ def map_record(ref: str | None, script_url: str, text: str, fetch) -> dict:
     return _decoded(shown, data, text)
 
 
-class Recorder:
-    def __init__(self, source: str, origins: list[str], allow, capture_id: str, declared: list[str]):
-        self.allow = allow
-        self.capture_id = capture_id
+class TextRedaction:
+    def __init__(self, declared: list[str]):
         self.redactor = redact.Redactor(declared)
         self.kinds: Counter = Counter()
         self.echo: Counter = Counter()
-        self.step: int | None = None
-        self._seq = itertools.count(1)
-        self.discovered: set[str] = set()
-        self.reached: set[str] = set()
-        self.entries: list[str] = []
-        self.unknowns: list[dict] = []
-        self.spent = 0
-        self.data = {"source": source, "origins": sorted(origins), "navigations": [], "dom": [], "console": [],
-                     "storage": {"seeded": None, "snapshots": []}, "http": [], "websocket": [], "screenshots": [],
-                     "scripts": [], "excluded": 0, "dropped": 0, "omitted": {}, "lost": 0, "failures": []}
-
-    def allows(self, url: object) -> bool:
-        return self.allow is None or self.allow(url)
 
     def _kept(self, text: str | None) -> None:
         if text:
@@ -285,6 +273,43 @@ class Recorder:
         kept = clean.decode("utf-8", "replace")[:limit]
         self._kept(kept)
         return kept
+
+
+def _capture_data(source: str, origins: list[str]) -> dict:
+    return {"source": source, "origins": sorted(origins), "navigations": [], "dom": [], "console": [],
+            "storage": {"seeded": None, "snapshots": []}, "http": [], "websocket": [], "screenshots": [],
+            "scripts": [], "excluded": 0, "dropped": 0, "omitted": {}, "lost": 0, "failures": []}
+
+
+class Coverage:
+    def __init__(self):
+        self.discovered: set[str] = set()
+        self.reached: set[str] = set()
+        self.entries: list[str] = []
+        self.unknowns: list[dict] = []
+
+    def as_json(self) -> dict:
+        routes = sorted(self.discovered - self.reached)
+        unknowns = [{"kind": "route", "value": r, "reason": ROUTE_REASON} for r in routes]
+        unknowns += [{"kind": "entry", "value": e, "reason": ENTRY_REASON} for e in sorted(self.entries)]
+        unknowns += sorted(self.unknowns, key=itemgetter("kind", "value"))
+        return {"routes": {"discovered": sorted(self.discovered | self.reached), "reached": sorted(self.reached)},
+                "coverage_unknowns": unknowns}
+
+
+class Recorder:
+    def __init__(self, source: str, origins: list[str], allow, capture_id: str, declared: list[str]):
+        self.allow = allow
+        self.capture_id = capture_id
+        self.text = TextRedaction(declared)
+        self.step: int | None = None
+        self._seq = itertools.count(1)
+        self.cover = Coverage()
+        self.spent = 0
+        self.data = _capture_data(source, origins)
+
+    def allows(self, url: object) -> bool:
+        return self.allow is None or self.allow(url)
 
     def omit(self, reason: str) -> None:
         omitted = self.data["omitted"]
@@ -314,10 +339,10 @@ class Recorder:
     def reach(self, url: str) -> None:
         found = route(url)
         if found:
-            self.reached.add(found)
+            self.cover.reached.add(found)
 
     def unknown(self, kind: str, value: str, reason: str) -> None:
-        self.unknowns.append({"kind": kind, "value": value, "reason": reason})
+        self.cover.unknowns.append({"kind": kind, "value": value, "reason": reason})
 
     def exclude(self) -> None:
         self.data["excluded"] += 1
@@ -330,15 +355,7 @@ class Recorder:
     def discover(self, base: str, href: str) -> None:
         found = route(urllib.parse.urljoin(base, href))
         if found and self.allows(found):
-            self.discovered.add(found)
-
-    def coverage(self) -> dict:
-        routes = sorted(self.discovered - self.reached)
-        unknowns = [{"kind": "route", "value": r, "reason": ROUTE_REASON} for r in routes]
-        unknowns += [{"kind": "entry", "value": e, "reason": ENTRY_REASON} for e in sorted(self.entries)]
-        unknowns += sorted(self.unknowns, key=itemgetter("kind", "value"))
-        return {"routes": {"discovered": sorted(self.discovered | self.reached), "reached": sorted(self.reached)},
-                "coverage_unknowns": unknowns}
+            self.cover.discovered.add(found)
 
 
 class Scripts:
@@ -365,15 +382,18 @@ class Scripts:
                 "cdp_hash": cdp_hash if isinstance(cdp_hash, str) else None}
 
     def add(self, recorder: Recorder, script: LoadedScript, fetch) -> dict:
-        if len(script.raw) > SCRIPT_LIMIT or len(recorder.data["scripts"]) >= MAX_RECORDS:
-            recorder.omit("script_too_large" if len(script.raw) > SCRIPT_LIMIT else "script_limit")
+        refused = _script_refusal(recorder, script)
+        if refused:
+            recorder.omit(refused)
             return {}
+        return recorder.add("scripts", self._record(script, fetch)) or {}
+
+    def _record(self, script: LoadedScript, fetch) -> dict:
         url = clean_url(script.url)
         text = script.raw.decode("utf-8", "replace")
         found = _analysis(url, text, script.ref, fetch)
         self._remember(text, found["source_map"])
-        record = {"url": url, **self._provenance(script.raw, script.cdp_hash), "anonymous": script.anonymous, **found}
-        return recorder.add("scripts", record) or {}
+        return {"url": url, **self._provenance(script.raw, script.cdp_hash), "anonymous": script.anonymous, **found}
 
     def _remember(self, text: str, source_map: dict) -> None:
         self.prints.add(text)
@@ -387,6 +407,12 @@ class Scripts:
                            ("paths", self.paths)):
             doc[key] = sorted(set(_strings(doc.get(key))) | found)
         authority.record(t, path, doc)
+
+
+def _script_refusal(recorder: Recorder, script: LoadedScript) -> str | None:
+    if len(script.raw) > SCRIPT_LIMIT:
+        return "script_too_large"
+    return "script_limit" if len(recorder.data["scripts"]) >= MAX_RECORDS else None
 
 
 def _strings(value) -> list[str]:
@@ -412,8 +438,8 @@ def _analysis(url: str, text: str, ref: str | None, fetch) -> dict:
 
 def write_capture(out: Output, recorder: Recorder, store: Scripts) -> dict:
     data = {"capture_id": recorder.capture_id, "task_id": out.task_id, "created": task.now(), **recorder.data,
-            **recorder.coverage()}
-    capture = redacted(data, out.declared, recorder.kinds, recorder.echo)
+            **recorder.cover.as_json()}
+    capture = redacted(data, out.declared, recorder.text.kinds, recorder.text.echo)
     (out.c / "runs" / recorder.capture_id).mkdir(parents=True, exist_ok=True)
     write_artifact(out.c, f"runs/{recorder.capture_id}/capture.json", capture, "web-capture")
     store.fingerprints(out.task)
@@ -570,7 +596,7 @@ def _har_entry(entry: dict) -> HarEntry | None:
 def _transaction(recorder: Recorder, e: HarEntry) -> dict:
     return {"method": e.method, "url": clean_url(e.url), "status": e.status, "mime": e.mime or None,
             "redirects": [], "request_headers": e.request_headers, "response_headers": e.response_headers,
-            "request_body": recorder.body(e.request_body), "response_body": recorder.body(e.response_body),
+            "request_body": recorder.text.body(e.request_body), "response_body": recorder.text.body(e.response_body),
             "failure": None, "redacted": True}
 
 
@@ -660,7 +686,7 @@ def _opcode(value: object) -> int:
 
 
 def _frame_payload(recorder: Recorder, opcode: int, data: str) -> dict:
-    clean = recorder.clip(data, len(data) + 1)
+    clean = recorder.text.clip(data, len(data) + 1)
     text = clean[:FRAME_LIMIT] if opcode == 1 else None
     return {"opcode": opcode, "data": text, "bytes": len(data.encode("utf-8", "surrogatepass")),
             "truncated": len(clean) > FRAME_LIMIT}
@@ -788,7 +814,7 @@ def _bundle_script(store: Scripts, recorder: Recorder, rel: str, maps: BundleMap
         recorder.omit("file_unreadable")
         return
     record = store.add(recorder, LoadedScript(rel, raw, None, maps.ref(rel, raw.decode("utf-8", "replace"))), maps.fetch)
-    recorder.entries += _bundle_entries(record, rel) if record else []
+    recorder.cover.entries += _bundle_entries(record, rel) if record else []
 
 
 def _bundle_scripts(store: Scripts, recorder: Recorder, bundle: Bundle) -> None:
@@ -878,7 +904,7 @@ def _check_presence(where: str, action: str, step: dict) -> None:
 
 def _check_mode(where: str, action: str, step: dict) -> None:
     mode = next(key for key in ONE_OF[action] if key in step)
-    extra = sorted(set(step) - MODE_FIELDS[(action, mode)] - {mode} - set(COMMON_FIELDS))
+    extra = sorted(set(step) - MODE_FIELDS[(action, mode)])
     if extra:
         raise _field_error(f"{where}.{extra[0]}", f"is not a field of a {action} step with {mode}")
 
@@ -949,18 +975,24 @@ def _cut_below(node: dict) -> bool:
     return isinstance(count, int) and count > len(_list_at(node, "children"))
 
 
+def _visit(root: dict):
+    stack = [(root, 0)]
+    while stack:
+        node, depth = stack.pop()
+        yield node, depth
+        stack.extend(_children(node, depth))
+
+
 def _nodes(root: dict, clip) -> tuple[list[dict], bool]:
     out: list[dict] = []
-    stack = [(root, 0)]
     cut = False
-    while stack and len(out) < DOM_NODES:
-        node, depth = stack.pop()
+    for node, depth in _visit(root):
+        if len(out) >= DOM_NODES:
+            return out, True
         row = _node_row(node, depth, clip)
-        if row:
-            out.append(row)
+        out += [row] if row else []
         cut = cut or _cut_below(node)
-        stack.extend(_children(node, depth))
-    return out, bool(stack) or cut
+    return out, cut
 
 
 def _element_row(node: dict, depth: int) -> dict:
@@ -986,7 +1018,7 @@ def _new_transaction(recorder: Recorder, request: dict) -> dict:
     post = request.get("postData")
     return {"method": str(request.get("method", ""))[:16], "url": clean_url(request["url"]), "status": None,
             "mime": None, "redirects": [], "request_headers": pairs(request.get("headers")), "response_headers": [],
-            "request_body": recorder.body(post.encode("utf-8", "surrogatepass")) if isinstance(post, str) else None,
+            "request_body": recorder.text.body(post.encode("utf-8", "surrogatepass")) if isinstance(post, str) else None,
             "response_body": None, "failure": None, "redacted": True}
 
 
@@ -1031,32 +1063,38 @@ class Observer:
         if record is not None:
             self.tx[rid] = record
 
+    def _hop(self, rid, request: dict, response: dict) -> None:
+        if self.recorder.allows(request.get("url")):
+            self._redirect(self.tx[rid], request, response)
+            return
+        self.recorder.exclude()
+        self._retire(rid, response)
+
     def _request(self, params: dict) -> None:
         request = _dict_at(params, "request")
         rid = params.get("requestId")
         response = params.get("redirectResponse")
-        hop_of = rid in self.tx and isinstance(response, dict)
-        if not self.recorder.allows(request.get("url")):
-            self.recorder.exclude()
-            if hop_of:
-                self._retire(rid, response)
-        elif hop_of:
-            self._redirect(self.tx[rid], request, response)
-        else:
+        if rid in self.tx and isinstance(response, dict):
+            self._hop(rid, request, response)
+        elif self.recorder.allows(request.get("url")):
             self._open(rid, request)
+        else:
+            self.recorder.exclude()
+
+    def _admitted(self, rid, response: dict) -> bool:
+        if "url" not in response or self.recorder.allows(response["url"]):
+            return True
+        self.tx.pop(rid)
+        self.recorder.exclude()
+        return False
 
     def _response(self, params: dict) -> None:
         rid = params.get("requestId")
-        record = self.tx.get(rid)
         response = params.get("response")
-        if record is None or not isinstance(response, dict):
+        if rid not in self.tx or not isinstance(response, dict) or not self._admitted(rid, response):
             return
-        if "url" in response and not self.recorder.allows(response["url"]):
-            self.tx.pop(rid)
-            self.recorder.exclude()
-            return
-        record.update(status=_status(response.get("status")), mime=response.get("mimeType") or None,
-                      response_headers=pairs(response.get("headers")))
+        self.tx[rid].update(status=_status(response.get("status")), mime=response.get("mimeType") or None,
+                            response_headers=pairs(response.get("headers")))
 
     def _finished(self, params: dict) -> None:
         if params.get("requestId") in self.tx:
@@ -1091,14 +1129,14 @@ class Observer:
         args = params.get("args") if isinstance(params.get("args"), list) else []
         text = " ".join(_remote_text(arg) for arg in args)
         self.recorder.add("console", {"level": str(params.get("type", "log"))[:32], "source": "console",
-                                      "text": self.recorder.clip(text, TEXT_LIMIT)})
+                                      "text": self.recorder.text.clip(text, TEXT_LIMIT)})
 
     def _exception(self, params: dict) -> None:
         details = params.get("exceptionDetails") if isinstance(params.get("exceptionDetails"), dict) else {}
         thrown = details.get("exception") if isinstance(details.get("exception"), dict) else {}
         text = str(thrown.get("description") or details.get("text") or "")
         self.recorder.add("console", {"level": "error", "source": "exception",
-                                      "text": self.recorder.clip(text, TEXT_LIMIT)})
+                                      "text": self.recorder.text.clip(text, TEXT_LIMIT)})
 
     def _main(self, kind: str, url) -> None:
         if self.recorder.allows(url):
@@ -1162,9 +1200,13 @@ class ObservedTab(cdp.Tab):
     def pump(self) -> int:
         return self.recording()["dropped"]
 
-    def guard(self) -> None:
+    def start(self) -> None:
+        self._open()
+        self.observer.main_frames.add(self.target_id)
         Guard(self._conn.subscribe(self.session_id), self).start()
         self.send("Fetch.enable", {"patterns": FETCH_PATTERNS})
+        for domain in ("Runtime.enable", "Debugger.enable"):
+            self.send(domain)
 
 
 class Guard:
@@ -1200,11 +1242,7 @@ class Guard:
 def open_observed(ws_url: str, allowlist: cdp.Allowlist, timeout: float, observer: Observer) -> ObservedTab:
     tab = ObservedTab(cdp.connect(ws_url, timeout), allowlist, timeout, observer)
     try:
-        tab._open()
-        observer.main_frames.add(tab.target_id)
-        tab.guard()
-        for domain in ("Runtime.enable", "Debugger.enable"):
-            tab.send(domain)
+        tab.start()
     except BaseException:
         tab.close()
         raise
@@ -1283,7 +1321,7 @@ class Session:
         self.pump()
         if not self.observer.refused:
             return None
-        shown = self.recorder.clip(self.observer.refused[0], TEXT_LIMIT)
+        shown = self.recorder.text.clip(self.observer.refused[0], TEXT_LIMIT)
         return {"code": "origin_refused", "message": f"the observer blocked a page load of {shown}: it is outside the origin allowlist"}
 
     def _assert_request(self, step: dict) -> bool:
@@ -1321,11 +1359,9 @@ class Session:
 
     def dom(self) -> tuple[int, str]:
         root = self._document()
-        nodes, truncated = _nodes(root, self.recorder.clip)
+        nodes, truncated = _nodes(root, self.recorder.text.clip)
         url = self.location()
-        shown = root.get("documentURL")
-        if isinstance(shown, str) and clean_url(shown) != url:
-            raise StepFailure("document_changed", "the document changed during the DOM snapshot")
+        _same_document(root, url)
         for node in nodes:
             if node["name"] == "a" and "href" in node["attrs"]:
                 self.recorder.discover(url, node["attrs"]["href"])
@@ -1372,6 +1408,12 @@ class Session:
         shot = {"path": self._store_shot(png), "sha256": hashlib.sha256(png).hexdigest(), "width": width,
                 "height": height}
         return _require(self.recorder.add("screenshots", {**EMPTY_SHOT, **shot}), "screenshot")
+
+
+def _same_document(root: dict, url: str) -> None:
+    shown = root.get("documentURL")
+    if isinstance(shown, str) and clean_url(shown) != url:
+        raise StepFailure("document_changed", "the document changed during the DOM snapshot")
 
 
 def _require(record: dict | None, what: str) -> int:
@@ -1455,22 +1497,27 @@ def _act(session: Session, step: dict) -> dict | None:
     try:
         session.act(step)
     except (StepFailure, cdp.CdpError) as e:
-        return {"code": e.code, "message": session.recorder.clip(str(e), TEXT_LIMIT)}
+        return {"code": e.code, "message": session.recorder.text.clip(str(e), TEXT_LIMIT)}
     return None
 
 
-def _missing(evidence: dict) -> dict:
+def _missing(evidence: dict) -> dict | None:
+    if not evidence["failures"]:
+        return None
     names = ", ".join(f"{f['what']} ({f['code']})" for f in evidence["failures"])
     return {"code": "evidence_missing", "message": f"the step ran, but this evidence is missing: {names}"}
 
 
-def run_step(session: Session, index: int, step: dict) -> dict:
-    session.recorder.step = index
-    marks = _marks(session.recorder)
+def _judged(session: Session, step: dict, marks: dict[str, int]) -> tuple[dict | None, dict]:
     error = _act(session, step)
     refused = session.refusal()
     evidence = _evidence(session, step, marks, refused is None)
-    error = refused or error or (_missing(evidence) if evidence["failures"] else None)
+    return refused or error or _missing(evidence), evidence
+
+
+def run_step(session: Session, index: int, step: dict) -> dict:
+    session.recorder.step = index
+    error, evidence = _judged(session, step, _marks(session.recorder))
     return _outcome(index, step, "failed" if error else "passed", error, evidence)
 
 
@@ -1496,12 +1543,12 @@ def _decoded_body(reply: dict) -> tuple[bytes | None, str | None]:
     text = reply.get("body")
     if not isinstance(text, str):
         return None, "body_missing"
-    if not reply.get("base64Encoded"):
-        return text.encode("utf-8", "surrogatepass"), None
-    try:
-        return base64.b64decode(text, validate=True), None
-    except (binascii.Error, ValueError):
-        return None, "body_invalid"
+    return _base64_body(text) if reply.get("base64Encoded") else (text.encode("utf-8", "surrogatepass"), None)
+
+
+def _base64_body(text: str) -> tuple[bytes | None, str | None]:
+    data = _base64_or_none(text)
+    return data, None if data is not None else "body_invalid"
 
 
 def _response_body(session: Session, rid: str) -> tuple[bytes | None, str | None]:
@@ -1546,12 +1593,16 @@ class Collector:
             self._body(rid)
         return len(rids)
 
-    def _body(self, rid: str) -> None:
-        record = self.session.observer.tx[rid]
+    def _shown(self, rid: str) -> tuple[bytes | None, dict | None, str | None]:
         data, code = _response_body(self.session, rid)
-        shown = self.recorder.body(data)
+        shown = self.recorder.text.body(data)
         if code is None and not self.recorder.fits([], len(json.dumps(shown))):
             code = "capture_budget"
+        return data, shown, code
+
+    def _body(self, rid: str) -> None:
+        record = self.session.observer.tx[rid]
+        data, shown, code = self._shown(rid)
         if code is not None:
             record["failure"] = {"stage": "body", "code": code}
             return
