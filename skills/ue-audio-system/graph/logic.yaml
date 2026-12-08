@@ -1,0 +1,305 @@
+schema_version: 1
+skill: ue-audio-system
+source_digest: "sha256:7820553eb4bca4bec4fcd0b4621eb11e9965d41dffea838dcb389fc6f5f384fe"
+kind: reference
+intent: >-
+  Reference for sound in Unreal Engine 5.8 C++: sound assets, playback from
+  gameplay code, UAudioComponent control, attenuation, concurrency, sound
+  classes and mixes, submixes, buses and sends, submix effects, MetaSounds,
+  modulation, Quartz, analysis, subtitles and platform notes. Deep branches
+  in the references cover per-instance routing and delegate binding
+  (audio-component-reference.md) and 10 worked systems plus an asset setup
+  checklist (audio-setup-patterns.md): music crossfade, ambience, weapon
+  audio, MetaSound engine audio, volume sliders, beat-reactive visuals,
+  Quartz stingers, runtime MetaSound building, tension modulation and
+  offline beat maps. A table of deprecated 5.8 APIs lists what not to emit.
+triggers:
+  - phrase: "play, mix or debug sound in Unreal Engine"
+    when: "the task plays one-shot SFX, loops, music, dialogue or procedural audio in UE C++"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "UAudioComponent, PlaySoundAtLocation or SpawnSoundAttached"
+    when: "the code fires or controls a sound from gameplay"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "MetaSound, SoundCue or SetFloatParameter"
+    when: "the task authors or drives an adaptive or procedural sound"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "submix, audio bus or SetSubmixOutputVolume"
+    when: "the task routes or mixes groups of sounds"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "choose a sound asset type or loading behavior"
+    when: "the task must pick between a wave, a cue and a MetaSound, or decide streaming"
+    depth: 1
+    source: {file: SKILL.md, section: Sound Assets}
+  - phrase: "too many voices or stacking footsteps and gunshots"
+    when: "sounds exceed the voice budget or retrigger too fast"
+    depth: 1
+    source: {file: SKILL.md, section: Concurrency}
+  - phrase: "volume sliders versus gameplay ducking"
+    when: "the task adds a settings volume slider or a combat duck"
+    depth: 1
+    source: {file: SKILL.md, section: Sound Classes and Sound Mixes}
+  - phrase: "beat-synced stinger or tempo clock"
+    when: "a sound must start on a bar or beat boundary"
+    depth: 1
+    source: {file: SKILL.md, section: Quartz Music Sync}
+  - phrase: "react to audio with FFT, envelope or beat map"
+    when: "gameplay or visuals follow the audio signal"
+    depth: 1
+    source: {file: SKILL.md, section: Analysis}
+  - phrase: "mobile voice budget, dedicated server or backgrounding"
+    when: "the target is mobile, a dedicated server, VR or an app that loses focus"
+    depth: 1
+    source: {file: SKILL.md, section: Platform Notes}
+  - phrase: "deprecated audio API in 5.8"
+    when: "code uses an old send filter, proxy, subtitle or master volume call"
+    depth: 1
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - phrase: "bind OnAudioFinished or a playback delegate"
+    when: "the code binds an audio component delegate or needs the Native twin"
+    depth: 2
+    source: {file: references/audio-component-reference.md, section: Delegates}
+  - phrase: "per-instance submix send or low-pass filter on one component"
+    when: "one playing instance needs its own routing without editing the asset"
+    depth: 2
+    source: {file: references/audio-component-reference.md, section: Per-instance routing and filtering}
+  - phrase: "crossfading music manager"
+    when: "the task builds a music system that fades between 2 tracks"
+    depth: 2
+    source: {file: references/audio-setup-patterns.md, section: "Pattern 1: Music System with Crossfading"}
+  - phrase: "ambient soundscape system"
+    when: "the task layers looping ambience that changes by zone"
+    depth: 2
+    source: {file: references/audio-setup-patterns.md, section: "Pattern 2: Ambient Soundscape System"}
+  - phrase: "weapon fire audio component"
+    when: "the task adds weapon SFX with concurrency and attenuation"
+    depth: 2
+    source: {file: references/audio-setup-patterns.md, section: "Pattern 3: Gameplay Audio Component (Weapon SFX)"}
+  - phrase: "engine audio driven by RPM"
+    when: "a MetaSound input follows a gameplay value each tick"
+    depth: 2
+    source: {file: references/audio-setup-patterns.md, section: "Pattern 4: MetaSound Parameter-Driven Engine Audio"}
+  - phrase: "settings menu volume through submixes"
+    when: "a player volume slider must map to a submix gain"
+    depth: 2
+    source: {file: references/audio-setup-patterns.md, section: "Pattern 5: Submix-Based Volume Control (Settings Menu)"}
+  - phrase: "beat-reactive light from spectral bands"
+    when: "a visual pulses with the music spectrum"
+    depth: 2
+    source: {file: references/audio-setup-patterns.md, section: "Pattern 6: Beat-Reactive Visual (Spectral Bands)"}
+  - phrase: "Quartz-synced stinger"
+    when: "a one-shot must land on the next bar of a music clock"
+    depth: 2
+    source: {file: references/audio-setup-patterns.md, section: "Pattern 7: Quartz-Synced Stingers"}
+  - phrase: "build a MetaSound graph at runtime"
+    when: "the graph must be created from C++ with the builder subsystem"
+    depth: 2
+    source: {file: references/audio-setup-patterns.md, section: "Pattern 8: Building a MetaSound at Runtime"}
+  - phrase: "control bus for gameplay tension"
+    when: "a modulation control bus drives volume or filter from a gameplay value"
+    depth: 2
+    source: {file: references/audio-setup-patterns.md, section: "Pattern 9: Modulation Control Bus for Gameplay Tension"}
+  - phrase: "offline beat map with Audio Synesthesia"
+    when: "beat or loudness data is baked in the editor and read at runtime"
+    depth: 2
+    source: {file: references/audio-setup-patterns.md, section: "Pattern 10: Offline Beat Map with Audio Synesthesia NRT"}
+  - phrase: "asset setup checklist for 3D sounds"
+    when: "a sound asset, submix send or MetaSound source needs a review before ship"
+    depth: 2
+    source: {file: references/audio-setup-patterns.md, section: Asset Setup Checklist}
+skill_links:
+  - type: composes_with
+    target: ue-niagara-effects
+    reason: "SKILL.md sends VFX timing questions to ue-niagara-effects."
+  - type: composes_with
+    target: ue-animation-system
+    reason: "SKILL.md sends anim-notify sounds such as footsteps and foley to ue-animation-system."
+  - type: depends_on
+    target: ue-actor-component-architecture
+    reason: "audio components need the component lifetime and attachment rules that this skill names."
+  - type: composes_with
+    target: ue-gameplay-framework
+    reason: "audio managers live in the GameInstance, subsystems or player controller."
+  - type: composes_with
+    target: ue-data-assets-tables
+    reason: "data-driven sound banks and surface lookup tables."
+  - type: composes_with
+    target: ue-sequencer-cinematics
+    reason: "audio tracks, dialogue and music in Level Sequences."
+  - type: depends_on
+    target: ue-cpp-foundations
+    reason: "delegate binding, UPROPERTY, UFUNCTION and subsystem access patterns."
+  - type: composes_with
+    target: ue-project-context
+    reason: "SKILL.md reads .agents/ue-project-context.md, the file that ue-project-context writes."
+  - type: composes_with
+    target: ue-module-build-system
+    reason: "the audio modules need Build.cs entries."
+  - type: composes_with
+    target: ue-networking-replication
+    reason: "dedicated servers must not play audio, so play calls need net-mode guards."
+topics:
+  - id: sound-assets
+    title: "Sound asset types and loading"
+    triggers: ["USoundWave", "USoundCue", "UMetaSoundSource", "LoadingBehavior"]
+    summary: "USoundBase fields set on every asset; use a cue for randomized one-shots and a MetaSound for typed runtime inputs; ForceInline for short SFX and LoadOnDemand for long music."
+    source: {file: SKILL.md, section: Sound Assets}
+  - id: playing-sounds
+    title: "Playing sounds from C++"
+    triggers: ["PlaySound2D", "PlaySoundAtLocation", "SpawnSoundAttached", "bAutoDestroy"]
+    summary: "UGameplayStatics statics: 2D for UI and music, at-location for world one-shots, spawn for a handle you fade or stop; pass OwningActor for per-owner concurrency; never on a dedicated server."
+    source: {file: SKILL.md, section: Playing Sounds}
+  - id: audio-component
+    title: "UAudioComponent control"
+    triggers: ["FadeIn", "FadeOut", "AdjustVolume", "OnAudioFinished"]
+    summary: "Component members control playback, fades, pause, pitch and per-instance sends; each delegate has a dynamic form and a Native twin; unbind with RemoveAll in EndPlay."
+    source: {file: SKILL.md, section: UAudioComponent Control}
+  - id: component-routing-delegates
+    title: "Per-instance routing and delegate code"
+    triggers: ["SetSubmixSend", "SetLowPassFilterFrequency", "AddDynamic", "OnQueueSubtitles"]
+    summary: "Code for per-instance sends and filters, inline attenuation override, and binding or unbinding the finish and playback-percent delegates; OnQueueSubtitles is single-cast with no Native twin."
+    source: {file: references/audio-component-reference.md, section: Delegates}
+  - id: attenuation
+    title: "Attenuation and spatialization"
+    triggers: ["FSoundAttenuationSettings", "NaturalSound", "bEnableOcclusion", "reverb send"]
+    summary: "Shape, distance model, spatialization, air-absorption LPF, occlusion, reverb send and priority attenuation; listener focus lets looked-at sounds cut through."
+    source: {file: SKILL.md, section: Attenuation and Spatialization}
+  - id: concurrency
+    title: "Concurrency and voice limits"
+    triggers: ["USoundConcurrency", "MaxCount", "ResolutionRule", "VoiceStealReleaseTime"]
+    summary: "Share 1 concurrency asset per sound family; MaxCount and a resolution rule cap voices, Priority picks survivors, and a nonzero steal release time avoids clicks."
+    source: {file: SKILL.md, section: Concurrency}
+  - id: classes-mixes
+    title: "Sound classes and sound mixes"
+    triggers: ["USoundClass", "PushSoundMixModifier", "SetSoundMixClassOverride"]
+    summary: "Use mixes for transient gameplay ducking and pop every push; use submix output volume for player sliders."
+    source: {file: SKILL.md, section: Sound Classes and Sound Mixes}
+  - id: submixes-buses
+    title: "Submixes, buses and sends"
+    triggers: ["SetSubmixOutputVolume", "FSoundSubmixSendInfo", "UAudioBus", "bMuteWhenBackgrounded"]
+    summary: "Submix gain and wet or dry levels, runtime re-parenting, send stage with explicit LPF and HPF cutoffs in 5.8, and audio buses as patch points for sidechain and analysis."
+    source: {file: SKILL.md, section: "Submixes, Buses and Sends"}
+  - id: submix-effects
+    title: "Submix effects"
+    triggers: ["USubmixEffectReverbPreset", "AddSubmixEffect", "SetSubmixEffectChainOverride"]
+    summary: "Add effects to a submix chain at runtime with SetSettings, swap whole chains per environment with a fade, and use AAudioVolume for volume-based reverb."
+    source: {file: SKILL.md, section: Submix Effects}
+  - id: metasounds
+    title: "MetaSounds parameters and builders"
+    triggers: ["SetFloatParameter", "SetParameters", "UMetasoundGeneratorHandle", "UMetaSoundBuilderSubsystem"]
+    summary: "Parameter names must match graph inputs exactly; batch with SetParameters; read outputs with WatchOutput; at runtime use Audition or BuildNewMetaSound because Build is editor-only."
+    source: {file: SKILL.md, section: MetaSounds}
+  - id: modulation
+    title: "Audio modulation"
+    triggers: ["USoundControlBus", "SetModulationRouting", "EModulationDestination"]
+    summary: "Route control buses, generators and patches into volume, pitch or filter cutoffs on a component or asset."
+    source: {file: SKILL.md, section: Modulation}
+  - id: quartz
+    title: "Quartz music sync"
+    triggers: ["UQuartzSubsystem", "PlayQuantized", "FQuartzQuantizationBoundary", "SetBeatsPerMinute"]
+    summary: "Create a clock, start it, then play quantized to a bar or beat; subscribe to metronome events; tempo changes are quantized."
+    source: {file: SKILL.md, section: Quartz Music Sync}
+  - id: analysis
+    title: "Real-time and offline analysis"
+    triggers: ["StartEnvelopeFollowing", "StartSpectralAnalysis", "ULoudnessNRT", "UOnsetNRT"]
+    summary: "Submix envelope and spectral analysis for real time; AudioSynesthesia NRT for editor-baked beat maps read at runtime; submix recording."
+    source: {file: SKILL.md, section: Analysis}
+  - id: subtitles
+    title: "Subtitles and captions"
+    triggers: ["QueueSingleSubtitle", "USubtitleAssetUserData", "FSubtitleManager"]
+    summary: "USubtitlesBlueprintFunctionLibrary queues and stops captions; QueueSubtitle is deprecated in 5.8."
+    source: {file: SKILL.md, section: Subtitles}
+  - id: platform-notes
+    title: "Platform notes"
+    triggers: ["NM_DedicatedServer", "AudioMixerWasapi", "SPATIALIZATION_HRTF", "SetTransientPrimaryVolume"]
+    summary: "Guard play calls on dedicated servers, trim voices and HRTF on mobile, mute submixes when backgrounded, and use HRTF in VR."
+    source: {file: SKILL.md, section: Platform Notes}
+  - id: deprecated-apis
+    title: "Deprecated 5.8 APIs"
+    triggers: ["LPFCutoffFrequency", "UpdateModulators", "QueueSubtitle", "SetTransientMasterVolume"]
+    summary: "A table of 16 old forms with the 5.8 replacement and the header that marks each one."
+    source: {file: SKILL.md, section: Deprecated — do not use}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["NewObject UAudioComponent", "PlaySound2D for a world sound", "Preset->Settings at runtime"]
+    summary: "8 mistakes with the fix: component per one-shot, play on a server, 2D for world sound, looping with bAutoDestroy, missing OwningActor, stale delegates, mixes for sliders, direct Settings assignment."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: music-crossfade-pattern
+    title: "Music crossfade manager"
+    triggers: ["MyMusicManager", "crossfade music"]
+    summary: "Worked actor that fades between 2 audio components and routes music through a submix."
+    source: {file: references/audio-setup-patterns.md, section: "Pattern 1: Music System with Crossfading"}
+  - id: ambient-pattern
+    title: "Ambient soundscape"
+    triggers: ["MyAmbientSoundscape", "ambient layers"]
+    summary: "Worked actor that layers looping ambience and changes layers by zone."
+    source: {file: references/audio-setup-patterns.md, section: "Pattern 2: Ambient Soundscape System"}
+  - id: weapon-audio-pattern
+    title: "Weapon audio component"
+    triggers: ["MyWeaponAudioComponent", "gunshot concurrency"]
+    summary: "Worked actor component for weapon SFX with attenuation, concurrency and an owning actor."
+    source: {file: references/audio-setup-patterns.md, section: "Pattern 3: Gameplay Audio Component (Weapon SFX)"}
+  - id: engine-metasound-pattern
+    title: "MetaSound engine audio"
+    triggers: ["RPM parameter", "SpawnSoundAttached engine loop"]
+    summary: "Worked vehicle loop whose MetaSound inputs follow gameplay values each frame."
+    source: {file: references/audio-setup-patterns.md, section: "Pattern 4: MetaSound Parameter-Driven Engine Audio"}
+  - id: settings-volume-pattern
+    title: "Settings menu volume"
+    triggers: ["master volume slider", "SetSubmixOutputVolume settings"]
+    summary: "Worked mapping of player sliders to submix output volume."
+    source: {file: references/audio-setup-patterns.md, section: "Pattern 5: Submix-Based Volume Control (Settings Menu)"}
+  - id: beat-visual-pattern
+    title: "Beat-reactive visual"
+    triggers: ["spectral band delegate", "pulsing light"]
+    summary: "Worked spectral analysis delegate that drives a light and a dynamic material."
+    source: {file: references/audio-setup-patterns.md, section: "Pattern 6: Beat-Reactive Visual (Spectral Bands)"}
+  - id: quartz-stinger-pattern
+    title: "Quartz stingers"
+    triggers: ["PlayQuantized stinger", "music clock"]
+    summary: "Worked clock creation and bar-quantized stinger playback."
+    source: {file: references/audio-setup-patterns.md, section: "Pattern 7: Quartz-Synced Stingers"}
+  - id: runtime-metasound-pattern
+    title: "Runtime MetaSound builder"
+    triggers: ["CreateSourceBuilder", "AddGraphInputNode", "Audition"]
+    summary: "Worked graph built in C++ with the builder subsystem and auditioned."
+    source: {file: references/audio-setup-patterns.md, section: "Pattern 8: Building a MetaSound at Runtime"}
+  - id: tension-modulation-pattern
+    title: "Tension modulation bus"
+    triggers: ["USoundControlBus tension", "AudioModulationStatics"]
+    summary: "Worked control bus whose value follows a gameplay tension level."
+    source: {file: references/audio-setup-patterns.md, section: "Pattern 9: Modulation Control Bus for Gameplay Tension"}
+  - id: beat-map-pattern
+    title: "Offline beat map"
+    triggers: ["UAudioSynesthesiaNRT bake", "GetNormalizedChannelOnsetsBetweenTimes"]
+    summary: "Worked editor-only factory that bakes loudness and onsets, with a runtime reader."
+    source: {file: references/audio-setup-patterns.md, section: "Pattern 10: Offline Beat Map with Audio Synesthesia NRT"}
+  - id: asset-setup-checklist
+    title: "Asset setup checklist"
+    triggers: ["3D sound review", "submix send review", "MetaSound source review"]
+    summary: "Checklists for 3D sounds (10 items), submix sends (2 items) and MetaSound sources (4 items)."
+    source: {file: references/audio-setup-patterns.md, section: Asset Setup Checklist}
+findings:
+  - code: conflict
+    severity: low
+    detail: "The Deprecated table lists USubmixEffectEQPreset as a 5.8 deprecation, but its Source column says that class never existed; it is a wrong-name warning, not a deprecation."
+    target: deprecated-apis
+  - code: other
+    severity: low
+    detail: "Platform Notes recommends ForceInline for short SFX but Sound Assets already gives the same rule; the Windows backend line names a config file the skill does not show how to change."
+    target: platform-notes
+  - code: dead_skill_ref
+    severity: low
+    detail: "SKILL.md reads .agents/ue-project-context.md, but the ue-project-context skill is not in the Related Skills list."
+    target: ue-project-context
+  - code: unannounced_branch
+    severity: low
+    detail: "The 1,024-byte description omits the deep branches in references/audio-setup-patterns.md: 10 worked patterns and the asset setup checklist."
+    target: references/audio-setup-patterns.md
+  - code: untriggered_step
+    severity: low
+    detail: "The description names no cue for Analysis beyond 'subtitles' and 'Quartz'; envelope following, spectral analysis and offline beat maps have no trigger word."
+    target: analysis
