@@ -265,15 +265,15 @@ impl World {
 fn step_records_a_done_report_that_show_prints() {
     let w = World::new();
     let id = w.claimed_worker(&[]);
-    let out = w.ok_as(&id, &["ledger", "step", "horch:tdd", "red"]);
-    assert!(out.contains("tdd red: done"), "{out}");
+    let out = w.ok_as(&id, &["ledger", "step", "horch:tdd", "see-red"]);
+    assert!(out.contains("tdd see-red: done"), "{out}");
     let json: serde_json::Value = serde_json::from_str(&w.ok_as(
         &id,
         &[
             "ledger",
             "step",
             "tdd",
-            "green",
+            "implement",
             "--status",
             "blocked",
             "--note",
@@ -300,12 +300,12 @@ fn step_records_a_done_report_that_show_prints() {
         .collect();
     assert_eq!(
         got,
-        vec![("tdd", "red", "done"), ("tdd", "green", "blocked")]
+        vec![("tdd", "see-red", "done"), ("tdd", "implement", "blocked")]
     );
     let text = w.ok(&["ledger", "show", "T-1"]);
-    assert!(text.contains("Step tdd red: done"), "{text}");
+    assert!(text.contains("Step tdd see-red: done"), "{text}");
     assert!(
-        text.contains("Step tdd green: blocked (no fixture)"),
+        text.contains("Step tdd implement: blocked (no fixture)"),
         "{text}"
     );
 }
@@ -320,7 +320,10 @@ fn step_refuses_an_unknown_skill_and_a_bad_status() {
         out.contains("'no-such-skill' is not in the skill catalog"),
         "{out}"
     );
-    let (ok, out) = w.run_as(&id, &["ledger", "step", "tdd", "red", "--status", "half"]);
+    let (ok, out) = w.run_as(
+        &id,
+        &["ledger", "step", "tdd", "see-red", "--status", "half"],
+    );
     assert!(!ok, "{out}");
     assert!(out.contains("done, skipped, blocked"), "{out}");
     assert_eq!(w.show_json()["skill_steps"], serde_json::json!([]));
