@@ -1,0 +1,210 @@
+schema_version: 1
+skill: cargo-mutants
+source_digest: "sha256:3306c37d7110beb932dd8297e4c021612a75c53d0018c0cb37d9b10f0e469523"
+kind: workflow
+intent: >-
+  Run cargo-mutants on a Rust crate or workspace: list the mutants, scope the
+  run to a file, a function set, a crate or a diff, choose which tests run,
+  run with few jobs, triage caught, missed, unviable and timeout results, and
+  report counts with 1 line per missed mutant. It also covers
+  .cargo/mutants.toml keys, error_values for Err mutants, #[mutants::skip],
+  exit codes, sharded CI runs and the mutations the tool cannot generate.
+triggers:
+  - phrase: "run cargo-mutants on a Rust crate or workspace"
+    when: "the task is to mutation-test Rust code with cargo mutants"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "what missed, unviable or timeout means"
+    when: "someone asks how to read the outcome of a mutants run"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "a run is too slow or survivors look wrong"
+    when: "a cargo mutants run takes too long or reports suspect survivors"
+    depth: 0
+    source: {file: SKILL.md, section: When to use}
+  - phrase: "set up .cargo/mutants.toml or error_values"
+    when: "the task adds shared mutants config or wants Err mutants"
+    depth: 1
+    source: {file: SKILL.md, section: Configuration}
+  - phrase: "mutation the tool cannot generate"
+    when: "the design makes a deleted statement, removed ?, changed literal or swapped argument likely"
+    depth: 1
+    source: {file: SKILL.md, section: What it does not generate}
+  - phrase: "survivors only because tests live in another crate"
+    when: "the tests that check a crate are in a different package"
+    depth: 1
+    source: {file: SKILL.md, section: Workflow}
+  - phrase: "exit code 4 baseline failed"
+    when: "cargo mutants stops because the unmutated tests fail"
+    depth: 1
+    source: {file: SKILL.md, section: Cautions}
+  - phrase: "cargo mutants exit code 2, 3, 5 or 6"
+    when: "a run exits with a code other than 0 or 4 and the meaning is unknown"
+    depth: 2
+    source: {file: references/cargo-mutants-reference.md, section: Outcomes and exit codes}
+  - phrase: "shard cargo mutants in CI"
+    when: "the task runs mutants in continuous integration with --shard or --in-diff"
+    depth: 2
+    source: {file: references/cargo-mutants-reference.md, section: In continuous integration}
+  - phrase: "nextest mutant shows as missed"
+    when: "a mutant that only a doc test catches is reported as missed"
+    depth: 2
+    source: {file: references/cargo-mutants-reference.md, section: Choosing which tests run}
+  - phrase: "#[mutants::skip] needs the mutants crate"
+    when: "the task excludes a function, impl, mod or file from mutation"
+    depth: 2
+    source: {file: references/cargo-mutants-reference.md, section: Skipping}
+  - phrase: "mutest-rs or universalmutator for deleted calls"
+    when: "the generic mutation tool lacks the operator the design needs"
+    depth: 2
+    source: {file: references/cargo-mutants-reference.md, section: Other Rust tools}
+skill_links:
+  - type: depends_on
+    target: mutation-testing
+    reason: "mutation-testing holds the method (the claim, the proof of a kill, triage); cargo-mutants is only the tool."
+  - type: composes_with
+    target: test-oracle-audit
+    when: ["a caught mutant is killed by a panic and the kill must be checked"]
+    reason: "test-oracle-audit judges whether a kill by panic is a real check."
+  - type: specializes
+    target: rust-testing
+    when: ["the project is a Rust crate"]
+    reason: "rust-testing gives the Rust test rules that decide which tests kill a mutant."
+  - type: similar_to
+    target: rust-fuzz
+    reason: "both find weak spots in Rust tests by changing inputs or code; fuzzing varies inputs and cargo-mutants varies source."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Know the tool version and the size of the run."
+    entry_conditions: ["Rust code is in scope"]
+    exit_conditions: ["the version is known and the mutant count is affordable"]
+    steps:
+      - id: check-tool-version
+        when: "before the first cargo mutants command"
+        do: "Run cargo mutants --version and cargo mutants --help; trust the help text over the skill. If the tool is not installed, say so and ask before installing."
+        check: "the version is recorded and the flags used exist in the help text"
+        report_skip_reason: true
+        source: {file: SKILL.md}
+      - id: list-mutants
+        when: "the scope is chosen"
+        do: "Run cargo mutants --list -f <file>; add --diff to see each change."
+        check: "the mutant count is one that the run budget can afford"
+        needs: [check-tool-version]
+        source: {file: SKILL.md, section: Workflow}
+  - id: scope
+    type: REASON
+    goal: "Narrow the run and pick the tests that judge it."
+    entry_conditions: ["the mutant list is known"]
+    exit_conditions: ["the scope flags and the test package flags are chosen"]
+    steps:
+      - id: scope-run
+        when: "the list is too large for 1 run"
+        do: "Scope with -f for a file, -F for functions, -p for a crate, or --in-diff for a change; never start with a whole large workspace."
+        check: "the scoped --list count is affordable and a glob with / includes .rs"
+        needs: [list-mutants]
+        source: {file: SKILL.md, section: Workflow}
+      - id: choose-test-scope
+        when: "the tests that check the crate live in another crate"
+        do: "Add --test-workspace=true or --test-package <name>; use --test-tool nextest only when no doc test checks behavior."
+        check: "the tests that check the mutated code are in the run"
+        needs: [scope-run]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: configure-mutants
+        when: "settings are shared by the project or Err mutants are wanted"
+        do: "Put error_values, exclude_globs, exclude_re or profile in .cargo/mutants.toml; use a [profile.mutants] without debug info; give every exclusion a reason."
+        check: ".cargo/mutants.toml parses and each exclusion has a written reason"
+        optional: true
+        source: {file: SKILL.md, section: Configuration}
+  - id: run
+    type: ACT
+    goal: "Run the mutants with a safe job count."
+    entry_conditions: ["the scope is chosen and the baseline tests pass"]
+    exit_conditions: ["the run finished and mutants.out/ holds the outcomes"]
+    steps:
+      - id: run-mutants
+        when: "the scope and the test scope are chosen"
+        do: "Run cargo mutants with -j 2 or -j 3; ask the machine limit on a shared machine; do not raise a timeout to hide a slow test."
+        check: "the command ended with exit code 0, 2 or 3 and mutants.out/ exists"
+        needs: [scope-run]
+        source: {file: SKILL.md, section: Workflow}
+      - id: skip-function
+        when: "one function must be excluded from mutation"
+        do: "Put #[mutants::skip] on it after the project accepts the mutants crate as a normal dependency, or use exclude_re for a class."
+        check: "the exclusion has a reason and the project accepted the dependency"
+        optional: true
+        source: {file: SKILL.md, section: Configuration}
+  - id: triage
+    type: VERIFY
+    goal: "Read each outcome and decide what the test suite lacks."
+    entry_conditions: ["the run finished"]
+    exit_conditions: ["each missed mutant has a class and each relied-on kill has a log check"]
+    steps:
+      - id: read-outcomes
+        when: "the run finished"
+        do: "Read missed.txt by function, strongest mutation first; open the log of any kill you rely on; treat unviable as noise and timeout as not a kill."
+        check: "each missed mutant is a missing test, an equivalent mutant or an unproductive one"
+        needs: [run-mutants]
+        source: {file: SKILL.md, section: Workflow}
+      - id: iterate-then-confirm
+        when: "tests were added after the first run"
+        do: "Use --iterate while adding tests, then run once more without it over the same scope."
+        check: "the final numbers come from a full run of the scope"
+        needs: [read-outcomes]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: hand-write-mutations
+        when: "the design makes an ungenerated mutation likely"
+        do: "Write the mutation by hand: an Err result, a deleted statement, a removed ?, a changed literal, a forced condition or swapped arguments."
+        check: "each hand-written mutation has a test that fails when it is applied"
+        needs: [read-outcomes]
+        optional: true
+        source: {file: SKILL.md, section: What it does not generate}
+  - id: recover
+    type: RECOVER
+    goal: "Clear a failing baseline or a false result."
+    entry_conditions: ["the run stopped or shows suspect results"]
+    exit_conditions: ["the cause is fixed and the run repeats cleanly"]
+    steps:
+      - id: fix-baseline
+        when: "cargo mutants exits 4"
+        do: "Make the unmutated tests pass and stop flaking before any new run; do not trust results from flaky tests."
+        check: "the unmutated test command exits 0 on 3 repeated runs"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Cautions}
+  - id: report
+    type: FINALIZE
+    goal: "Report the run so it can be repeated."
+    entry_conditions: ["the final run finished"]
+    exit_conditions: ["the report names command, version, counts and each missed mutant"]
+    steps:
+      - id: report-run
+        when: "the final full-scope run finished"
+        do: "Report the command, the tool version, the counts of caught, missed, unviable and timeout, and 1 line per missed mutant with its class; never a percentage alone."
+        check: "the report holds the command, the version, 4 counts and 1 line per missed mutant"
+        needs: [read-outcomes]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
+      - id: ignore-output
+        when: "mutants.out/ exists in the repository"
+        do: "Add mutants.out*/ to .gitignore and never commit the output."
+        check: "git status shows no mutants.out file as untracked"
+        needs: [run-mutants]
+        source: {file: SKILL.md, section: Cautions}
+findings:
+  - code: unannounced_branch
+    severity: low
+    detail: "The description does not name the CI branch (--shard, --in-diff in CI, mutants.out as artifact), the exit codes or the other Rust tools, which only the reference holds."
+    target: report-run
+  - code: untriggered_step
+    severity: low
+    detail: "The caution that the tests run mutated code and can overwrite files has no step; the safe-environment check has no step id."
+    target: run-mutants
+  - code: other
+    severity: low
+    detail: "A diff run is said not to replace a full run, but no step says when a full run is required; the reference says only that a missed mutant on a change is a review comment."
+    target: iterate-then-confirm
