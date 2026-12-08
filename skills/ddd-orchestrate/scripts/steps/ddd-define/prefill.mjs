@@ -436,435 +436,1040 @@ export function mergeC4(oldBlock, newBlock) {
 const EMPTY = (v) => v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
 const same = (a, b) => (a ?? null) === (b ?? null);
 
-export function buildFacts(ws) {
-  const S = ws.steps;
-  const dc = S.decompose;
-  if (!truthy(dc)) throw new ExitError("error: 03-decompose/decompose.json missing — run ddd-decompose first (modes.md §0)");
-  const cn = or(S.connect, {}), st = or(S.strategize, {}), org = or(S.organise, {});
-  const di = or(S.discover, {}), un = or(S.understand, {});
-  const warnings = [];
-  if (!truthy(S.connect)) warnings.push("connect.json missing — inbound/outbound derived from discover only (record as an assumption)");
-  if (!truthy(st)) warnings.push("strategize.json missing — strategic classification left as TODO");
-  if (!truthy(org)) warnings.push("organise.json missing — owning team / deployable unknown");
+const STEP_WARNINGS = [
+  ["connect", "connect.json missing — inbound/outbound derived from discover only (record as an assumption)"],
+  ["strategize", "strategize.json missing — strategic classification left as TODO"],
+  ["organise", "organise.json missing — owning team / deployable unknown"],
+];
+const MESSAGE_KINDS = ["command", "event", "query", "response"];
+const REQUEST_KINDS = ["command", "query"];
+const EXTERNAL_KINDS = ["external", "system-actor"];
+const CONNECT_SOURCE = [["source", "connect.messages"]];
+const DISCOVER_SOURCE = [["source", "discover.commands"]];
+const OVERRIDING_SOURCES = ["decompose.bounded_contexts.terms", "glossary.md context section"];
+const OTHER_ROLE = [{ role: "other", why: "no heuristic matched — choose from references/domain-roles.md" }];
 
-  const subs = byId(get(dc, "subdomains"));
+function idOf(item) {
+  return item.id;
+}
+
+function isKnown(map, id) {
+  return map.has(id);
+}
+
+function lookup(map, id) {
+  return map.get(id);
+}
+
+function mapped(map, ids) {
+  return ids.filter(isKnown.bind(undefined, map)).map(lookup.bind(undefined, map));
+}
+
+function fieldOf(key, item) {
+  return get(item, key);
+}
+
+function truthyField(items, key) {
+  return items.map(fieldOf.bind(undefined, key)).filter(truthy);
+}
+
+function ownerPair(owner, id) {
+  return [id, owner];
+}
+
+function ownedPairs(key, context) {
+  return get(context, key, []).map(ownerPair.bind(undefined, context.id));
+}
+
+function ownerIndex(contexts, key) {
+  return new Map(contexts.flatMap(ownedPairs.bind(undefined, key)));
+}
+
+function deployablePairs(deployable) {
+  return get(deployable, "contexts", []).map(ownerPair.bind(undefined, get(deployable, "id")));
+}
+
+function hasTerm(entry) {
+  return truthy(get(entry, "term"));
+}
+
+function glossaryPair(entry) {
+  return [get(entry, "term"), entry];
+}
+
+function hasRelationship(pattern) {
+  return truthy(get(pattern, "relationship"));
+}
+
+function mechanismPair(pattern) {
+  return [get(pattern, "relationship"), get(pattern, "mechanism")];
+}
+
+function bySubdomain(classification) {
+  return [get(classification, "subdomain"), classification];
+}
+
+function stepOf(steps, name) {
+  return or(steps[name], {});
+}
+
+function isMissingStep(steps, [name]) {
+  return !truthy(steps[name]);
+}
+
+function warningText([, text]) {
+  return text;
+}
+
+function decomposeIndex(dc) {
   const bcs = get(dc, "bounded_contexts", []);
-  const bcIds = bcs.map((b) => b.id);
-  const rels = get(dc, "relationships", []);
-  const cls = new Map();
-  for (const c of get(st, "classifications", [])) cls.set(get(c, "subdomain"), c);
-  const events = byId(get(di, "events")), commands = byId(get(di, "commands"));
-  const policies = byId(get(di, "policies")), aggs = byId(get(di, "aggregate_candidates"));
-  const readModels = get(di, "read_models", []), hotspots = get(di, "hotspots", []), scenarios = get(di, "scenarios", []);
-  const dActors = byId(get(di, "actors")), dExt = byId(get(di, "external_systems"));
-  const cnParties = byId(get(cn, "parties"));
-  const uActors = byId(get(un, "actors"));
-  const caps = byId(get(un, "capabilities")), goals = get(un, "goals", []), constraints = get(un, "constraints", []);
-  const cnMsgs = byId(get(cn, "messages"));
-  const mechByRel = new Map();
-  for (const p of get(cn, "integration_patterns", [])) if (truthy(get(p, "relationship"))) mechByRel.set(get(p, "relationship"), get(p, "mechanism"));
-  const teams = get(org, "teams", []), deps = get(org, "deployables", []);
-  const deployableOf = new Map();
-  for (const d of deps) for (const c of get(d, "contexts", [])) deployableOf.set(c, get(d, "id"));
-  const glossary = parseGlossary(ws.glossary_md);
-  const dGloss = new Map();
-  for (const g of get(di, "glossary", [])) if (truthy(get(g, "term"))) dGloss.set(get(g, "term"), g);
+  return { subs: byId(get(dc, "subdomains")), bcs, bcIds: bcs.map(idOf), rels: get(dc, "relationships", []),
+    ownerE: ownerIndex(bcs, "owns_events"), ownerC: ownerIndex(bcs, "owns_commands") };
+}
 
-  const ownerE = new Map(), ownerC = new Map();
-  for (const b of bcs) {
-    for (const e of get(b, "owns_events", [])) ownerE.set(e, b.id);
-    for (const c of get(b, "owns_commands", [])) ownerC.set(c, b.id);
-  }
+function discoverLists(di) {
+  return { readModels: get(di, "read_models", []), hotspots: get(di, "hotspots", []), scenarios: get(di, "scenarios", []),
+    glossary: get(di, "glossary", []), dGloss: new Map(get(di, "glossary", []).filter(hasTerm).map(glossaryPair)) };
+}
 
-  const partyKind = (pid) => {
-    if (bcIds.includes(pid)) return "context";
-    if (dExt.has(pid)) return "external";
-    if (dActors.has(pid) || uActors.has(pid)) {
-      const a = or(uActors.get(or(get(or(dActors.get(pid), {}), "from_understand"), pid)), uActors.get(pid), {});
-      return get(a, "kind") === "system" ? "system-actor" : "actor";
-    }
-    if (cnParties.has(pid)) return get(cnParties.get(pid), "kind") === "external-system" ? "external" : "actor";
-    return "unknown";
+function discoverIndex(di) {
+  return { events: byId(get(di, "events")), commands: byId(get(di, "commands")), policies: byId(get(di, "policies")),
+    aggs: byId(get(di, "aggregate_candidates")), actors: byId(get(di, "actors")), ext: byId(get(di, "external_systems")), ...discoverLists(di) };
+}
+
+function connectIndex(cn) {
+  return { parties: byId(get(cn, "parties")), msgs: byId(get(cn, "messages")), messages: get(cn, "messages", []),
+    flows: get(cn, "flows", []), concerns: get(cn, "coupling_concerns", []),
+    mechByRel: new Map(get(cn, "integration_patterns", []).filter(hasRelationship).map(mechanismPair)) };
+}
+
+function organiseIndex(org) {
+  const deps = get(org, "deployables", []);
+  return { teams: get(org, "teams", []), deps, deployableOf: new Map(deps.flatMap(deployablePairs)), topology: get(org, "topology_style") };
+}
+
+function understandIndex(un) {
+  return { actors: byId(get(un, "actors")), caps: byId(get(un, "capabilities")), goals: get(un, "goals", []),
+    constraints: get(un, "constraints", []), impacts: get(un, "impacts", []), existing: get(un, "existing_systems", []),
+    system: or(get(un, "system"), {}) };
+}
+
+function stepIndexes(steps) {
+  return { dc: decomposeIndex(steps.decompose), di: discoverIndex(stepOf(steps, "discover")), cn: connectIndex(stepOf(steps, "connect")),
+    cls: new Map(get(stepOf(steps, "strategize"), "classifications", []).map(bySubdomain)),
+    org: organiseIndex(stepOf(steps, "organise")), un: understandIndex(stepOf(steps, "understand")) };
+}
+
+function workspaceIndex(ws) {
+  if (!truthy(ws.steps.decompose)) throw new ExitError("error: 03-decompose/decompose.json missing — run ddd-decompose first (modes.md §0)");
+  return {
+    steps: ws.steps, manifest: ws.manifest, glossary: parseGlossary(ws.glossary_md),
+    warnings: STEP_WARNINGS.filter(isMissingStep.bind(undefined, ws.steps)).map(warningText),
+    ...stepIndexes(ws.steps),
   };
+}
 
-  const partyName = (pid) => {
-    for (const src of [dActors, dExt, uActors, cnParties]) {
-      if (src.has(pid)) return or(get(src.get(pid), "name"), pid);
-    }
-    for (const b of bcs) if (b.id === pid) return or(get(b, "name"), pid);
-    return pid;
-  };
+function understoodActor(ix, pid) {
+  return ix.un.actors.get(or(get(or(ix.di.actors.get(pid), {}), "from_understand"), pid));
+}
 
-  const relBetween = (up, down) => {
-    for (const r of rels) if (same(get(r, "upstream"), up) && same(get(r, "downstream"), down)) return [get(r, "pattern"), get(r, "id"), "forward"];
-    for (const r of rels) if (same(get(r, "upstream"), down) && same(get(r, "downstream"), up)) return [get(r, "pattern"), get(r, "id"), "reverse"];
-    return [null, null, null];
-  };
+function partyTypeKind(party) {
+  return get(party, "kind") === "external-system" ? "external" : "actor";
+}
 
-  const msgKind = (mid, hint = null) => {
-    if (["command", "event", "query", "response"].includes(hint)) return hint;
-    if (cnMsgs.has(mid) && truthy(get(cnMsgs.get(mid), "kind"))) return get(cnMsgs.get(mid), "kind");
-    if (events.has(mid)) return "event";
-    if (commands.has(mid)) return "command";
-    return "query";
-  };
+function actorKind(ix, pid) {
+  const actor = or(understoodActor(ix, pid), ix.un.actors.get(pid), {});
+  return get(actor, "kind") === "system" ? "system-actor" : "actor";
+}
 
-  const msgName = (mid) => or(get(or(events.get(mid), commands.get(mid), {}), "name"), mid);
+function isActor(ix, pid) {
+  return ix.di.actors.has(pid) || ix.un.actors.has(pid);
+}
 
-  const msgPayload = (mid) => {
-    const m = or(cnMsgs.get(mid), {});
-    return or(get(m, "payload"), get(or(events.get(mid), {}), "data"), []);
-  };
+function connectPartyKind(ix, pid) {
+  return ix.cn.parties.has(pid) ? partyTypeKind(ix.cn.parties.get(pid)) : "unknown";
+}
 
-  const facts = new Map();
-  for (const b of bcs) {
-    const X = b.id;
-    const subObjs = get(b, "subdomains", []).filter((s) => subs.has(s)).map((s) => subs.get(s));
-    const subCls = subObjs.filter((s) => cls.has(s.id)).map((s) => cls.get(s.id));
-    let dom = null;
-    if (subCls.length) {
-      const types = subCls.map((c) => get(c, "type")).filter((t) => truthy(t));
-      for (const t of types) if (dom === null || (DOMAIN_RANK[t] ?? 0) > (DOMAIN_RANK[dom] ?? 0)) dom = t;
-    }
-    let evo = null;
-    const evos = subCls.map((c) => get(c, "evolution")).filter((e) => typeof e === "string" && e in EVOLUTION_RANK);
-    for (const e of evos) if (evo === null || EVOLUTION_RANK[e] < EVOLUTION_RANK[evo]) evo = e;
-    const patterns = sortedUnique(subCls.map((c) => get(c, "implementation_pattern")).filter((p) => truthy(p)));
-    const sourcing = sortedUnique(subCls.map((c) => get(c, "sourcing")).filter((p) => truthy(p)));
-    const investment = sortedUnique(subCls.map((c) => get(c, "investment")).filter((p) => truthy(p)));
-    const team = teams.find((t) => get(t, "owns_contexts", []).includes(X)) ?? null;
-    const dep = deps.find((d) => get(d, "contexts", []).includes(X)) ?? null;
+function actorOrPartyKind(ix, pid) {
+  return isActor(ix, pid) ? actorKind(ix, pid) : connectPartyKind(ix, pid);
+}
 
-    const inb = new Map(), outb = new Map();
-    const notes = new Map();
-    const note = (kind, text) => { if (!notes.has(text)) notes.set(text, kind); };
-    const store = (side) => (side === "in" ? inb : outb);
-    const find = (side, collab, mid) => {
-      for (const m of get(or(store(side).get(collab), {}), "messages", [])) if (same(m.id, mid)) return m;
-      return null;
-    };
-    const add = (side, collab, mid, hint = null, extra = []) => {
-      if (collab === null || collab === undefined || mid === null || mid === undefined || collab === X) return null;
-      let m = find(side, collab, mid);
-      if (m !== null) {
-        for (const [k, v] of extra) if (!EMPTY(v) && !(k in m)) m[k] = v;
-        return m;
-      }
-      if (!store(side).has(collab)) store(side).set(collab, { collaborator: collab, messages: [] });
-      const entry = store(side).get(collab);
-      m = { id: mid, kind: msgKind(mid, hint), name: msgName(mid) };
-      const payload = msgPayload(mid);
-      if (truthy(payload)) m.payload = payload;
-      const cm = or(cnMsgs.get(mid), {});
-      if (truthy(get(cm, "delivery"))) m.delivery = get(cm, "delivery");
-      for (const [k, v] of extra) if (!EMPTY(v)) m[k] = v;
-      entry.messages.push(m);
-      return m;
-    };
+function partyKind(ix, pid) {
+  return ix.dc.bcIds.includes(pid) ? "context" : ix.di.ext.has(pid) ? "external" : actorOrPartyKind(ix, pid);
+}
 
-    for (const m of get(cn, "messages", [])) {
-      if (same(get(m, "producer"), X)) {
-        for (const c of get(m, "consumers", [])) add("out", c, get(m, "id"), get(m, "kind"), [["source", "connect.messages"]]);
-      }
-      if (get(m, "consumers", []).includes(X)) add("in", get(m, "producer"), get(m, "id"), get(m, "kind"), [["source", "connect.messages"]]);
-    }
-    for (const f of get(cn, "flows", [])) {
-      const prev = [];
-      for (const s of get(f, "steps", [])) {
-        const frm = get(s, "from"), to = get(s, "to"), mid = get(s, "message"), kind = get(s, "kind");
-        const src = `flow ${pystr(get(f, "id"))}`;
-        if (kind === "response") {
-          const rev = [...prev].reverse();
-          const req = rev.find((p) => same(get(p, "from"), to) && same(get(p, "to"), frm) && ["command", "query"].includes(get(p, "kind")))
-            ?? rev.find((p) => same(get(p, "from"), to) && same(get(p, "to"), frm)) ?? null;
-          if (same(frm, X) || same(to, X)) {
-            if (req === null) {
-              note("question", `${src} step ${pystr(get(s, "seq"))}: response '${pystr(mid)}' has no request step ${pystr(to)}→${pystr(frm)} before it — not recorded; fix the flow in ddd-connect`);
-            } else {
-              const side = same(get(req, "to"), X) ? "in" : "out";
-              const collab = side === "in" ? get(req, "from") : get(req, "to");
-              const target = find(side, collab, get(req, "message"))
-                ?? add(side, collab, get(req, "message"), get(req, "kind"), [["via", get(req, "via")], ["sync", get(req, "sync")], ["source", src]]);
-              if (target !== null && !("response" in target)) {
-                target.response = { id: mid, name: msgName(mid), payload: msgPayload(mid) };
-              }
-            }
-          }
-          prev.push(s);
-          continue;
-        }
-        if (same(to, X)) add("in", frm, mid, kind, [["via", get(s, "via")], ["sync", get(s, "sync")], ["source", src]]);
-        if (same(frm, X)) {
-          const actor = get(or(commands.get(mid), {}), "actor");
-          if (kind === "command" && truthy(actor) && same(actor, to) && partyKind(to) === "actor") {
-            add("in", to, mid, "command", [["via", get(s, "via")], ["sync", get(s, "sync")], ["source", src]]);
-            note("assumption", `${src} step ${pystr(get(s, "seq"))} draws '${pystr(mid)}' ${X}→${pystr(to)}, but discover says ${pystr(to)} issues that command — recorded as inbound (producer → consumer)`);
-          } else {
-            add("out", to, mid, kind, [["via", get(s, "via")], ["sync", get(s, "sync")], ["source", src]]);
-          }
-        }
-        prev.push(s);
-      }
-    }
-    for (const cid of get(b, "owns_commands", [])) {
-      const c = or(commands.get(cid), {});
-      if (truthy(get(c, "actor"))) add("in", get(c, "actor"), cid, "command", [["source", "discover.commands"]]);
-    }
-    for (const p of policies.values()) {
-      const when = get(p, "when"), owner = ownerE.get(when) ?? null;
-      for (const cid of get(p, "then", [])) {
-        if (same(ownerC.get(cid), X) && truthy(owner) && owner !== X) add("in", owner, when, "event", [["source", `policy ${pystr(get(p, "id"))}`]]);
-        if (owner === X && truthy(ownerC.get(cid)) && ownerC.get(cid) !== X) add("out", ownerC.get(cid), when, "event", [["source", `policy ${pystr(get(p, "id"))}`]]);
-      }
-    }
+function holds(pid, map) {
+  return map.has(pid);
+}
 
-    const contractOf = (side, collab) => {
-      for (const m of store(side).get(collab).messages) {
-        if (cnMsgs.has(m.id) && PATTERNS.has(get(cnMsgs.get(m.id), "contract"))) return get(cnMsgs.get(m.id), "contract");
-      }
-      return null;
-    };
-    const relationshipFor = (side, collab) => {
-      const k = partyKind(collab);
-      if (k === "context") {
-        const [up, down] = side === "in" ? [collab, X] : [X, collab];
-        const [pat, rid, direction] = relBetween(up, down);
-        if (truthy(pat)) return [pat, rid, direction, null, null];
-        const contract = contractOf(side, collab);
-        if (contract) return [contract, null, null, "assumption", `relationship with ${pystr(collab)} taken from the connect message contract ('${contract}'); decompose has no relationship ${pystr(up)}→${pystr(down)}`];
-        return ["unspecified", null, null, "note", `messages flow between ${pystr(up)} and ${pystr(down)} but decompose.json has no relationship between them — the canvas relationship is define's choice; ddd-decompose should adopt it`];
-      }
-      if (k === "external" || k === "system-actor") {
-        const contract = contractOf(side, collab);
-        if (contract) return [contract, null, null, null, null];
-        const pat = dom === "core" ? "anticorruption-layer" : "conformist";
-        return [pat, null, null, "assumption", `'${pat}' guessed for external system ${pystr(collab)} (core contexts protect their model; others conform) — confirm`];
-      }
-      if (k === "actor") return ["user-interaction", null, null, null, null];
-      return ["unspecified", null, null, "question", `collaborator '${pystr(collab)}' is not a known context, actor, external system or connect party`];
-    };
+function isId(pid, item) {
+  return item.id === pid;
+}
 
-    for (const [side, st_] of [["in", inb], ["out", outb]]) {
-      for (const [collab, entry] of st_) {
-        const [pat, rid, direction, nkind, ntext] = relationshipFor(side, collab);
-        entry.relationship = pat;
-        entry.collaborator_kind = partyKind(collab);
-        entry.collaborator_name = partyName(collab);
-        if (truthy(rid)) entry.relationship_id = rid;
-        if (direction === "reverse") entry.relationship_note = `decompose ${pystr(rid)} lists ${pystr(collab)} as downstream of ${X}; message direction is the other way — check`;
-        if (truthy(ntext)) note(nkind, ntext);
-        const mech = truthy(rid) ? (mechByRel.get(rid) ?? null) : null;
-        if (entry.collaborator_kind === "context" && typeof mech === "string" && mech in MECHANISM_VIA) {
-          const sameDep = (deployableOf.get(X) ?? null) !== null && same(deployableOf.get(X), deployableOf.get(collab));
-          let [via, sync] = MECHANISM_VIA[mech];
-          if (sameDep && (mech === "in-process-call" || mech === "async-events")) via = "in-process";
-          for (const m of entry.messages) {
-            if (!truthy(get(m, "via"))) {
-              m.via = via;
-              if (!("sync" in m)) m.sync = get(m, "kind") === "event" ? false : sync;
-              m.via_source = `integration decision ${pystr(rid)} (${mech}${sameDep ? ", same deployable" : ""})`;
-            }
-          }
-        }
-      }
-    }
-    const outMsgIds = new Set();
-    for (const en of outb.values()) for (const m of en.messages) outMsgIds.add(m.id);
-    const unconsumed = get(b, "owns_events", []).filter((e) => !outMsgIds.has(e));
+function partyRecord(ix, pid) {
+  const source = [ix.di.actors, ix.di.ext, ix.un.actors, ix.cn.parties].find(holds.bind(undefined, pid));
+  return source === undefined ? ix.dc.bcs.find(isId.bind(undefined, pid)) : source.get(pid);
+}
 
-    const terms = new Map();
-    const putTerm = (term, definition, avoid = null, source = null) => {
-      if (!truthy(term)) return;
-      if (!terms.has(term)) terms.set(term, { term, definition: "", avoid: [], sources: [] });
-      const t = terms.get(term);
-      if (truthy(definition) && (!truthy(t.definition) || source === "decompose.bounded_contexts.terms" || source === "glossary.md context section")) t.definition = definition;
-      for (const a of or(avoid, [])) if (!t.avoid.includes(a)) t.avoid.push(a);
-      if (truthy(source) && !t.sources.includes(source)) t.sources.push(source);
-    };
+function partyName(ix, pid) {
+  const record = partyRecord(ix, pid);
+  return record === undefined ? pid : or(get(record, "name"), pid);
+}
 
-    for (const s of subObjs) {
-      for (const term of get(s, "terms", [])) {
-        const g = or(dGloss.get(term), {});
-        const shared = (glossary.get("Shared") || []).find((e) => e.term === term) ?? null;
-        putTerm(term, or(get(or(shared, {}), "definition"), get(g, "definition")), or(get(g, "avoid"), get(or(shared, {}), "avoid")),
-          (truthy(shared) || truthy(g)) ? "shared glossary" : "decompose.subdomains.terms");
-      }
-    }
-    for (const g of get(di, "glossary", [])) {
-      if (same(get(g, "context"), X)) putTerm(get(g, "term"), get(g, "definition"), get(g, "avoid"), "discover.glossary (context-specific)");
-    }
-    for (const t of get(b, "terms", [])) putTerm(get(t, "term"), get(t, "meaning_here"), null, "decompose.bounded_contexts.terms");
-    const bName = pystr(get(b, "name", ""));
-    for (const [sec, entries] of glossary) {
-      const low = sec.toLowerCase();
-      if (low === `${bName.toLowerCase()} context` || low === `${X} context`) {
-        for (const e of entries) putTerm(e.term, e.definition, e.avoid, "glossary.md context section");
-      }
-    }
-    const keys = new Map();
-    for (const t of terms.keys()) keys.set(termKey(t), t);
-    for (const aid of get(b, "owns_aggregates", [])) {
-      const a = or(aggs.get(aid), {});
-      const an = get(a, "name");
-      if (truthy(an) && !keys.has(termKey(an))) {
-        putTerm(an, `${TODO}: define '${an}' as a concept (it is aggregate candidate ${pystr(aid)}: handles ` +
-          `${or(get(a, "handles", []).join(", "), "—")}; emits ${or(get(a, "emits", []).join(", "), "—")}) — say what it IS here`,
-        null, "discover.aggregate_candidates");
-        keys.set(termKey(an), an);
-      }
-    }
-    const seenKeys = new Map();
-    for (const t of terms.values()) {
-      const k = termKey(t.term);
-      if (seenKeys.has(k)) {
-        t.definition = `${TODO}: duplicate of '${seenKeys.get(k)}' (case or wording differs) — keep one term per concept: merge or rename`;
-        t.sources.push("duplicate");
-      } else {
-        seenKeys.set(k, t.term);
-      }
-      if (!truthy(t.definition)) t.definition = `${TODO}: define '${t.term}' as used in this context`;
-    }
+function connectKind(msgs, mid) {
+  const kind = get(msgs.get(mid), "kind");
+  return truthy(kind) ? kind : null;
+}
 
-    const decisions = [];
-    for (const p of policies.values()) {
-      const when = get(p, "when");
-      for (const cid of get(p, "then", [])) {
-        if (same(ownerC.get(cid), X)) {
-          const src = ownerE.get(when) ?? null;
-          const origin = truthy(src) && src !== X ? ` (event from ${pystr(src)})` : "";
-          decisions.push(`[draft from policy ${pystr(get(p, "id"))}] Whenever '${pystr(msgName(when))}'${origin} → '${pystr(msgName(cid))}' (${pystr(get(p, "kind", "automatic"))})`);
-        }
-      }
-    }
-    const ownedIds = new Set([...get(b, "owns_events", []), ...get(b, "owns_commands", []), ...get(b, "owns_aggregates", [])]);
-    const aggNames = get(b, "owns_aggregates", []).map((a) => get(or(aggs.get(a), {}), "name"));
-    const needles = [X, get(b, "name", ""), ...terms.keys(), ...get(b, "owns_aggregates", []), ...aggNames.filter((n) => truthy(n))];
-    const nearHotspots = hotspots.filter((h) => ownedIds.has(get(h, "near")) || names(get(h, "text"), [X, get(b, "name", "")]));
-    const concerns = get(cn, "coupling_concerns", []).filter((c) => get(c, "contexts", []).includes(X));
-    const myScenarios = scenarios.filter((s) => get(s, "events", []).some((e) => ownedIds.has(e)));
-    let carriedA = [], carriedQ = [], otherA = 0, otherQ = 0;
-    for (const [step, art] of Object.entries(S)) {
-      if (step === "define") continue;
-      for (const a of get(art, "assumptions", [])) {
-        if (names(get(a, "text"), needles)) carriedA.push(`[${step} ${pystr(get(a, "id"))}] ${pystr(get(a, "text"))} (confidence ${pystr(get(a, "confidence"))})`);
-        else otherA++;
-      }
-      for (const q of get(art, "open_questions", [])) {
-        if (names(get(q, "text"), needles)) carriedQ.push(`[${step} ${pystr(get(q, "id"))}${truthy(get(q, "blocking")) ? " — blocking" : ""}] ${pystr(get(q, "text"))}`);
-        else otherQ++;
-      }
-    }
-    for (const h of nearHotspots) carriedQ.push(`[discover ${pystr(get(h, "id"))} near ${pystr(get(h, "near"))} — ${pystr(get(h, "kind"))}] ${pystr(get(h, "text"))}`);
-    for (const c of concerns) carriedQ.push(`[connect ${pystr(get(c, "id"))} — coupling, ${pystr(get(c, "severity"))}] ${pystr(get(c, "text"))}`);
-    for (const [lst, what] of [[carriedA, "assumptions"], [carriedQ, "questions"]]) {
-      if (lst.length > CARRY_CAP) {
-        const extra = lst.length - CARRY_CAP;
-        lst.length = CARRY_CAP;
-        lst.push(`[upstream] … ${extra} more upstream ${what} name this context — see the step JSON files`);
-      }
-    }
+function discoverKind(di, mid) {
+  return di.events.has(mid) ? "event" : di.commands.has(mid) ? "command" : "query";
+}
 
-    const actorIds = new Set();
-    for (const c of get(b, "owns_commands", [])) if (commands.has(c) && truthy(get(commands.get(c), "actor"))) actorIds.add(get(commands.get(c), "actor"));
-    const goalIds = new Set();
-    for (const aid of actorIds) {
-      const ua = uActors.get(or(get(or(dActors.get(aid), {}), "from_understand"), aid));
-      if (truthy(ua)) for (const g of get(ua, "goals", [])) goalIds.add(g);
-    }
-    const myGoals = goals.filter((g) => goalIds.has(get(g, "id")));
-    const myCaps = [];
-    for (const s of subObjs) for (const c of get(s, "capabilities", [])) if (caps.has(c)) myCaps.push(caps.get(c));
-    const myImpacts = get(un, "impacts", []).filter((i) => actorIds.has(get(i, "actor")));
-    const rms = readModels.filter((r) => get(b, "owns_commands", []).includes(get(r, "informs")));
-    const personCmds = get(b, "owns_commands", []).filter((c) => partyKind(get(or(commands.get(c), {}), "actor")) === "actor");
-    let reactions = 0;
-    for (const p of policies.values()) for (const cid of get(p, "then", [])) if (same(ownerC.get(cid), X)) reactions++;
+function msgKind(ix, mid, hint) {
+  return MESSAGE_KINDS.includes(hint) ? hint : connectKind(ix.cn.msgs, mid) ?? discoverKind(ix.di, mid);
+}
 
-    const ext = [];
-    for (const c of [...inb.keys(), ...outb.keys()]) {
-      if (["external", "system-actor"].includes(partyKind(c)) && !ext.includes(c)) ext.push(c);
-    }
-    const extDetail = [];
-    for (const c of ext) {
-      const ins = get(or(inb.get(c), {}), "messages", []).map((m) => m.id);
-      const outs = get(or(outb.get(c), {}), "messages", []).map((m) => m.id);
-      extDetail.push(`${pystr(c)} (` + [ins.length ? "in: " + ins.join(", ") : "", outs.length ? "out: " + outs.join(", ") : ""].filter((x) => x).join("; ") + ")");
-    }
-    const heur = sortedUnique(subObjs.flatMap((s) => get(s, "heuristics_applied", [])));
-    const aggIds = get(b, "owns_aggregates", []);
-    const evidence = `external systems as message endpoints: ${or(extDetail.join(", "), "none")}; decompose heuristics: ${or(heur.join(", "), "none")}; ` +
-      `aggregates owned: ${or(aggIds.join(", "), "none")}; commands from people: ${personCmds.length} of ${get(b, "owns_commands", []).length}; ` +
-      `policy reactions owned: ${reactions}; read models: ${rms.length}`;
-    let roles = [], why = [];
-    if (ext.length && !aggIds.length) {
-      roles.push("gateway");
-      why.push(`talks to ${ext.join(", ")} and owns no aggregate — an edge/translation context`);
-    } else if (heur.includes("external-system") && !ext.length && !aggIds.length) {
-      roles.push("gateway");
-      why.push("decompose applied the external-system heuristic, but no external message endpoint is recorded — check connect");
-    }
-    if (aggIds.length || personCmds.length) {
-      roles.push("execution-context");
-      why.push(`owns ${or(aggIds.join(", "), "no aggregate")} and performs/tracks work through ${get(b, "owns_commands", []).length} command(s)` +
-        (ext.length && aggIds.length ? `; also talks to ${ext.join(", ")} — an adapter inside the context, not a gateway role` : ""));
-    }
-    if (!truthy(get(b, "owns_commands")) && rms.length) {
-      roles.push("analysis-context");
-      why.push("no commands, only read models — monitors/reports");
-    }
-    if (!roles.length) { roles = ["other"]; why = ["no heuristic matched — choose from references/domain-roles.md"]; }
+function msgName(di, mid) {
+  return or(get(or(di.events.get(mid), di.commands.get(mid), {}), "name"), mid);
+}
 
-    facts.set(X, {
-      id: X, name: or(get(b, "name"), X), rationale: get(b, "rationale", ""),
-      subdomains: subObjs.map((s) => ({ id: s.id, name: get(s, "name"), description: get(s, "description", ""), rationale: get(s, "rationale", ""), heuristics_applied: get(s, "heuristics_applied", []) })),
-      capabilities: myCaps.map((c) => ({ id: c.id, name: get(c, "name"), description: get(c, "description", ""), evolution: get(c, "evolution") })),
-      classification: {
-        domain: dom, evolution: evo, implementation_pattern: patterns, sourcing, investment,
-        rationale: subCls.map((c) => get(c, "rationale")).filter((r) => truthy(r)),
-        future_direction: subCls.map((c) => get(c, "future_direction")).filter((r) => truthy(r)),
-      },
-      team: truthy(team) ? { id: get(team, "id"), name: get(team, "name"), type: get(team, "type"), cognitive_load: get(team, "cognitive_load") } : null,
-      deployable: truthy(dep) ? { id: get(dep, "id"), name: get(dep, "name"), kind: get(dep, "kind"), data_store: get(dep, "data_store"), independent_deploy: get(dep, "independent_deploy"), contexts: get(dep, "contexts", []), hosts_runtime_of: get(dep, "hosts_runtime_of", []) } : null,
-      hosted_by: deps.filter((d) => get(d, "hosts_runtime_of", []).includes(X)).map((d) => get(d, "id")),
-      owns_commands: get(b, "owns_commands", []).map((c) => ({ id: c, name: msgName(c), actor: get(or(commands.get(c), {}), "actor"), description: get(or(commands.get(c), {}), "description", "") })),
-      owns_events: get(b, "owns_events", []).map((e) => ({ id: e, name: msgName(e), pivotal: get(or(events.get(e), {}), "pivotal", false), data: get(or(events.get(e), {}), "data", []), description: get(or(events.get(e), {}), "description", "") })),
-      owns_aggregates: get(b, "owns_aggregates", []).map((a) => ({ id: a, name: get(or(aggs.get(a), {}), "name"), handles: get(or(aggs.get(a), {}), "handles", []), emits: get(or(aggs.get(a), {}), "emits", []) })),
-      read_models: rms.map((r) => ({ id: get(r, "id"), name: get(r, "name"), informs: get(r, "informs"), used_by: get(r, "used_by") })),
-      inbound: [...inb.values()], outbound: [...outb.values()], unconsumed_events: unconsumed,
-      relationship_notes: [...notes].map(([t, k]) => ({ kind: k, text: t })),
-      terms: [...terms.values()], draft_decisions: decisions,
-      hotspots: nearHotspots, coupling_concerns: concerns, scenarios: myScenarios.map((s) => ({ id: get(s, "id"), name: get(s, "name") })),
-      carried_assumptions: carriedA, carried_questions: carriedQ,
-      uncarried: { assumptions: otherA, open_questions: otherQ },
-      goals: myGoals, impacts: myImpacts, constraints,
-      suggested_roles: roles, suggested_roles_why: why, role_evidence: evidence,
-      independent_service_check: get(b, "independent_service_check", {}),
-    });
-  }
+function msgPayload(ix, mid) {
+  return or(get(or(ix.cn.msgs.get(mid), {}), "payload"), get(or(ix.di.events.get(mid), {}), "data"), []);
+}
 
-  const partiesCn = [...cnParties.values()].filter((p) => !dActors.has(p.id) && !dExt.has(p.id)).map((p) => ({
-    id: p.id, name: or(get(p, "name"), p.id), kind: get(p, "kind") === "external-system" ? "external" : "actor",
-    description: get(p, "description", ""), source: "connect.parties",
-  }));
+function truthyValue([, value]) {
+  return truthy(value);
+}
+
+function filledValue([, value]) {
+  return !EMPTY(value);
+}
+
+function isMissingExtra(message, [key, value]) {
+  return !EMPTY(value) && !(key in message);
+}
+
+function newMessage(ix, mid, hint, extra) {
+  const known = [["payload", msgPayload(ix, mid)], ["delivery", get(or(ix.cn.msgs.get(mid), {}), "delivery")]];
+  return Object.assign({ id: mid, kind: msgKind(ix, mid, hint), name: msgName(ix.di, mid) },
+    Object.fromEntries(known.filter(truthyValue)), Object.fromEntries(extra.filter(filledValue)));
+}
+
+function hasMessageId(mid, message) {
+  return same(message.id, mid);
+}
+
+function findMessage(ctx, side, collab, mid) {
+  return get(or(ctx[side].get(collab), {}), "messages", []).find(hasMessageId.bind(undefined, mid)) ?? null;
+}
+
+function collaboratorEntry(store, collab) {
+  const entry = store.get(collab) ?? { collaborator: collab, messages: [] };
+  store.set(collab, entry);
+  return entry;
+}
+
+function appendMessage(entry, message) {
+  entry.messages.push(message);
+  return message;
+}
+
+function completeMessage(found, extra) {
+  return found === null ? null : Object.assign(found, Object.fromEntries(extra.filter(isMissingExtra.bind(undefined, found))));
+}
+
+function recordMessage(ctx, side, collab, mid, hint, extra) {
+  return completeMessage(findMessage(ctx, side, collab, mid), extra)
+    ?? appendMessage(collaboratorEntry(ctx[side], collab), newMessage(ctx.ix, mid, hint, extra));
+}
+
+function isLink(ctx, collab, mid) {
+  return collab !== null && collab !== undefined && mid !== null && mid !== undefined && collab !== ctx.id;
+}
+
+function addMessage(ctx, side, collab, mid, hint, extra) {
+  return isLink(ctx, collab, mid) ? recordMessage(ctx, side, collab, mid, hint, extra) : null;
+}
+
+function note(ctx, kind, text) {
+  ctx.notes.set(text, ctx.notes.get(text) ?? kind);
+}
+
+function addConsumer(ctx, message, consumer) {
+  addMessage(ctx, "out", consumer, get(message, "id"), get(message, "kind"), CONNECT_SOURCE);
+}
+
+function connectTraffic(ctx, message) {
+  const consumers = same(get(message, "producer"), ctx.id) ? get(message, "consumers", []) : [];
+  consumers.forEach(addConsumer.bind(undefined, ctx, message));
+  return get(message, "consumers", []).includes(ctx.id)
+    ? addMessage(ctx, "in", get(message, "producer"), get(message, "id"), get(message, "kind"), CONNECT_SOURCE) : null;
+}
+
+function stepExtra(src, step) {
+  return [["via", get(step, "via")], ["sync", get(step, "sync")], ["source", src]];
+}
+
+function answers(step, prior) {
+  return same(get(prior, "from"), get(step, "to")) && same(get(prior, "to"), get(step, "from"));
+}
+
+function asksFor(step, prior) {
+  return answers(step, prior) && REQUEST_KINDS.includes(get(prior, "kind"));
+}
+
+function requestOf(step, prior) {
+  const reversed = [...prior].reverse();
+  return reversed.find(asksFor.bind(undefined, step)) ?? reversed.find(answers.bind(undefined, step)) ?? null;
+}
+
+function requestMessage(ctx, src, req) {
+  const side = same(get(req, "to"), ctx.id) ? "in" : "out";
+  const collab = side === "in" ? get(req, "from") : get(req, "to");
+  return findMessage(ctx, side, collab, get(req, "message"))
+    ?? addMessage(ctx, side, collab, get(req, "message"), get(req, "kind"), stepExtra(src, req));
+}
+
+function responseOf(ix, mid) {
+  return { id: mid, name: msgName(ix.di, mid), payload: msgPayload(ix, mid) };
+}
+
+function setResponse(ix, target, mid) {
+  return target === null || "response" in target ? null : Object.assign(target, { response: responseOf(ix, mid) });
+}
+
+function unansweredText(src, step) {
+  return `${src} step ${pystr(get(step, "seq"))}: response '${pystr(get(step, "message"))}' has no request step ${pystr(get(step, "to"))}→${pystr(get(step, "from"))} before it — not recorded; fix the flow in ddd-connect`;
+}
+
+function answerStep(ctx, src, step, req) {
+  return req === null ? note(ctx, "question", unansweredText(src, step))
+    : setResponse(ctx.ix, requestMessage(ctx, src, req), get(step, "message"));
+}
+
+function touches(ctx, step) {
+  return same(get(step, "from"), ctx.id) || same(get(step, "to"), ctx.id);
+}
+
+function responseStep(ctx, src, step, prior) {
+  return touches(ctx, step) ? answerStep(ctx, src, step, requestOf(step, prior)) : null;
+}
+
+function isMisdrawnCommand(ix, step) {
+  const to = get(step, "to"), actor = get(or(ix.di.commands.get(get(step, "message")), {}), "actor");
+  return get(step, "kind") === "command" && truthy(actor) && same(actor, to) && partyKind(ix, to) === "actor";
+}
+
+function misdrawnText(ctx, src, step) {
+  const to = pystr(get(step, "to"));
+  return `${src} step ${pystr(get(step, "seq"))} draws '${pystr(get(step, "message"))}' ${ctx.id}→${to}, but discover says ${to} issues that command — recorded as inbound (producer → consumer)`;
+}
+
+function reversedCommand(ctx, src, step) {
+  addMessage(ctx, "in", get(step, "to"), get(step, "message"), "command", stepExtra(src, step));
+  note(ctx, "assumption", misdrawnText(ctx, src, step));
+}
+
+function sentStep(ctx, src, step) {
+  return isMisdrawnCommand(ctx.ix, step) ? reversedCommand(ctx, src, step)
+    : addMessage(ctx, "out", get(step, "to"), get(step, "message"), get(step, "kind"), stepExtra(src, step));
+}
+
+function requestStep(ctx, src, step) {
+  const received = same(get(step, "to"), ctx.id)
+    ? addMessage(ctx, "in", get(step, "from"), get(step, "message"), get(step, "kind"), stepExtra(src, step)) : null;
+  return same(get(step, "from"), ctx.id) ? sentStep(ctx, src, step) : received;
+}
+
+function flowStep(ctx, src, step, index, steps) {
+  return get(step, "kind") === "response" ? responseStep(ctx, src, step, steps.slice(0, index)) : requestStep(ctx, src, step);
+}
+
+function flowTraffic(ctx, flow) {
+  get(flow, "steps", []).forEach(flowStep.bind(undefined, ctx, `flow ${pystr(get(flow, "id"))}`));
+}
+
+function commandTraffic(ctx, cid) {
+  const actor = get(or(ctx.ix.di.commands.get(cid), {}), "actor");
+  return truthy(actor) ? addMessage(ctx, "in", actor, cid, "command", DISCOVER_SOURCE) : null;
+}
+
+function triggeredInbound(ctx, policy, cid) {
+  const owner = ctx.ix.dc.ownerE.get(get(policy, "when")) ?? null;
+  return same(ctx.ix.dc.ownerC.get(cid), ctx.id) && truthy(owner) && owner !== ctx.id
+    ? addMessage(ctx, "in", owner, get(policy, "when"), "event", [["source", `policy ${pystr(get(policy, "id"))}`]]) : null;
+}
+
+function triggeredOutbound(ctx, policy, cid) {
+  const owner = ctx.ix.dc.ownerE.get(get(policy, "when")) ?? null, handler = ctx.ix.dc.ownerC.get(cid);
+  return owner === ctx.id && truthy(handler) && handler !== ctx.id
+    ? addMessage(ctx, "out", handler, get(policy, "when"), "event", [["source", `policy ${pystr(get(policy, "id"))}`]]) : null;
+}
+
+function reactionTraffic(ctx, policy, cid) {
+  triggeredInbound(ctx, policy, cid);
+  triggeredOutbound(ctx, policy, cid);
+}
+
+function policyTraffic(ctx, policy) {
+  get(policy, "then", []).forEach(reactionTraffic.bind(undefined, ctx, policy));
+}
+
+function relation(pattern, noteKind = null, noteText = null) {
+  return { pattern, id: null, direction: null, noteKind, noteText };
+}
+
+function declaredRelation(rel, direction) {
+  return { pattern: get(rel, "pattern"), id: get(rel, "id"), direction, noteKind: null, noteText: null };
+}
+
+function linksUp(up, down, rel) {
+  return same(get(rel, "upstream"), up) && same(get(rel, "downstream"), down);
+}
+
+function relBetween(rels, up, down) {
+  const forward = rels.find(linksUp.bind(undefined, up, down)), reverse = rels.find(linksUp.bind(undefined, down, up));
+  return forward !== undefined ? declaredRelation(forward, "forward") : reverse !== undefined ? declaredRelation(reverse, "reverse") : relation(null);
+}
+
+function messageContract(msgs, message) {
+  return get(msgs.get(message.id), "contract");
+}
+
+function isPattern(contract) {
+  return PATTERNS.has(contract);
+}
+
+function contractOf(ctx, side, collab) {
+  return ctx[side].get(collab).messages.map(messageContract.bind(undefined, ctx.ix.cn.msgs)).find(isPattern) ?? null;
+}
+
+function undeclaredRelation(contract, collab, up, down) {
+  return contract ? relation(contract, "assumption", `relationship with ${pystr(collab)} taken from the connect message contract ('${contract}'); decompose has no relationship ${pystr(up)}→${pystr(down)}`)
+    : relation("unspecified", "note", `messages flow between ${pystr(up)} and ${pystr(down)} but decompose.json has no relationship between them — the canvas relationship is define's choice; ddd-decompose should adopt it`);
+}
+
+function contextRelation(ctx, side, collab) {
+  const [up, down] = side === "in" ? [collab, ctx.id] : [ctx.id, collab];
+  const declared = relBetween(ctx.ix.dc.rels, up, down);
+  return truthy(declared.pattern) ? declared : undeclaredRelation(contractOf(ctx, side, collab), collab, up, down);
+}
+
+function guessedRelation(pattern, collab) {
+  return relation(pattern, "assumption", `'${pattern}' guessed for external system ${pystr(collab)} (core contexts protect their model; others conform) — confirm`);
+}
+
+function externalRelation(ctx, side, collab) {
+  const contract = contractOf(ctx, side, collab);
+  return contract ? relation(contract) : guessedRelation(ctx.domain === "core" ? "anticorruption-layer" : "conformist", collab);
+}
+
+function actorRelation() {
+  return relation("user-interaction");
+}
+
+function unknownRelation(ctx, side, collab) {
+  return relation("unspecified", "question", `collaborator '${pystr(collab)}' is not a known context, actor, external system or connect party`);
+}
+
+const RELATION_BY_KIND = new Map([["context", contextRelation], ["external", externalRelation], ["system-actor", externalRelation], ["actor", actorRelation]]);
+
+function relationshipFor(ctx, side, collab) {
+  return (RELATION_BY_KIND.get(partyKind(ctx.ix, collab)) ?? unknownRelation)(ctx, side, collab);
+}
+
+function relationRefs(ctx, rel, collab) {
+  const text = `decompose ${pystr(rel.id)} lists ${pystr(collab)} as downstream of ${ctx.id}; message direction is the other way — check`;
+  return Object.assign(truthy(rel.id) ? { relationship_id: rel.id } : {}, rel.direction === "reverse" ? { relationship_note: text } : {});
+}
+
+function mechanismOf(ctx, entry, rid) {
+  const mech = truthy(rid) ? (ctx.ix.cn.mechByRel.get(rid) ?? null) : null;
+  return entry.collaborator_kind === "context" && typeof mech === "string" && mech in MECHANISM_VIA ? mech : null;
+}
+
+function sharesDeployable(ctx, collab) {
+  const own = ctx.ix.org.deployableOf.get(ctx.id) ?? null;
+  return own !== null && same(own, ctx.ix.org.deployableOf.get(collab));
+}
+
+function wiredVia(mech, sameDep) {
+  return sameDep && (mech === "in-process-call" || mech === "async-events") ? "in-process" : MECHANISM_VIA[mech][0];
+}
+
+function lacksVia(message) {
+  return !truthy(get(message, "via"));
+}
+
+function wireMessage(via, sync, source, message) {
+  Object.assign(message, { via }, "sync" in message ? {} : { sync: get(message, "kind") === "event" ? false : sync }, { via_source: source });
+}
+
+function wireMessages(ctx, entry, rid, mech) {
+  const sameDep = sharesDeployable(ctx, entry.collaborator);
+  const source = `integration decision ${pystr(rid)} (${mech}${sameDep ? ", same deployable" : ""})`;
+  entry.messages.filter(lacksVia).forEach(wireMessage.bind(undefined, wiredVia(mech, sameDep), MECHANISM_VIA[mech][1], source));
+}
+
+function applyMechanism(ctx, entry, rid) {
+  const mech = mechanismOf(ctx, entry, rid);
+  return mech === null ? null : wireMessages(ctx, entry, rid, mech);
+}
+
+function relate(ctx, side, entry, collab) {
+  const rel = relationshipFor(ctx, side, collab);
+  Object.assign(entry, { relationship: rel.pattern, collaborator_kind: partyKind(ctx.ix, collab), collaborator_name: partyName(ctx.ix, collab) },
+    relationRefs(ctx, rel, collab));
+  noteRelation(ctx, rel);
+  applyMechanism(ctx, entry, rel.id);
+}
+
+function noteRelation(ctx, rel) {
+  return truthy(rel.noteText) ? note(ctx, rel.noteKind, rel.noteText) : null;
+}
+
+function contextTraffic(ix, b, domain) {
+  const ctx = { ix, id: b.id, domain, in: new Map(), out: new Map(), notes: new Map() };
+  ix.cn.messages.forEach(connectTraffic.bind(undefined, ctx));
+  ix.cn.flows.forEach(flowTraffic.bind(undefined, ctx));
+  get(b, "owns_commands", []).forEach(commandTraffic.bind(undefined, ctx));
+  [...ix.di.policies.values()].forEach(policyTraffic.bind(undefined, ctx));
+  ctx.in.forEach(relate.bind(undefined, ctx, "in"));
+  ctx.out.forEach(relate.bind(undefined, ctx, "out"));
+  return ctx;
+}
+
+function messageIds(entry) {
+  return entry.messages.map(idOf);
+}
+
+function noteFacts([text, kind]) {
+  return { kind, text };
+}
+
+function trafficFacts(ctx, b) {
+  const sent = new Set([...ctx.out.values()].flatMap(messageIds));
+  return { inbound: [...ctx.in.values()], outbound: [...ctx.out.values()],
+    unconsumed_events: get(b, "owns_events", []).filter(isUnsent.bind(undefined, sent)), relationship_notes: [...ctx.notes].map(noteFacts) };
+}
+
+function isUnsent(sent, id) {
+  return !sent.has(id);
+}
+
+function higherDomain(dom, type) {
+  return dom === null || (DOMAIN_RANK[type] ?? 0) > (DOMAIN_RANK[dom] ?? 0) ? type : dom;
+}
+
+function isEvolution(evolution) {
+  return typeof evolution === "string" && evolution in EVOLUTION_RANK;
+}
+
+function earlierEvolution(evo, evolution) {
+  return evo === null || EVOLUTION_RANK[evolution] < EVOLUTION_RANK[evo] ? evolution : evo;
+}
+
+function classificationOf(cls, subObjs) {
+  const subCls = mapped(cls, subObjs.map(idOf));
+  return { domain: truthyField(subCls, "type").reduce(higherDomain, null),
+    evolution: subCls.map(fieldOf.bind(undefined, "evolution")).filter(isEvolution).reduce(earlierEvolution, null),
+    implementation_pattern: sortedUnique(truthyField(subCls, "implementation_pattern")), sourcing: sortedUnique(truthyField(subCls, "sourcing")),
+    investment: sortedUnique(truthyField(subCls, "investment")), rationale: truthyField(subCls, "rationale"),
+    future_direction: truthyField(subCls, "future_direction") };
+}
+
+function subdomainFacts(s) {
+  return { id: s.id, name: get(s, "name"), description: get(s, "description", ""), rationale: get(s, "rationale", ""),
+    heuristics_applied: get(s, "heuristics_applied", []) };
+}
+
+function capabilityFacts(c) {
+  return { id: c.id, name: get(c, "name"), description: get(c, "description", ""), evolution: get(c, "evolution") };
+}
+
+function subdomainCapabilities(caps, s) {
+  return mapped(caps, get(s, "capabilities", []));
+}
+
+function headFacts(ix, b, subObjs) {
+  return { id: b.id, name: or(get(b, "name"), b.id), rationale: get(b, "rationale", ""), subdomains: subObjs.map(subdomainFacts),
+    capabilities: subObjs.flatMap(subdomainCapabilities.bind(undefined, ix.un.caps)).map(capabilityFacts) };
+}
+
+function listsContext(key, X, item) {
+  return get(item, key, []).includes(X);
+}
+
+function teamFacts(team) {
+  return truthy(team) ? { id: get(team, "id"), name: get(team, "name"), type: get(team, "type"), cognitive_load: get(team, "cognitive_load") } : null;
+}
+
+function deployableFacts(dep) {
+  return truthy(dep) ? { id: get(dep, "id"), name: get(dep, "name"), kind: get(dep, "kind"), data_store: get(dep, "data_store"),
+    independent_deploy: get(dep, "independent_deploy"), contexts: get(dep, "contexts", []), hosts_runtime_of: get(dep, "hosts_runtime_of", []) } : null;
+}
+
+function placementFacts(org, X) {
+  return { team: teamFacts(org.teams.find(listsContext.bind(undefined, "owns_contexts", X))),
+    deployable: deployableFacts(org.deps.find(listsContext.bind(undefined, "contexts", X))),
+    hosted_by: org.deps.filter(listsContext.bind(undefined, "hosts_runtime_of", X)).map(fieldOf.bind(undefined, "id")) };
+}
+
+function commandFacts(di, c) {
+  const command = or(di.commands.get(c), {});
+  return { id: c, name: msgName(di, c), actor: get(command, "actor"), description: get(command, "description", "") };
+}
+
+function eventFacts(di, e) {
+  const event = or(di.events.get(e), {});
+  return { id: e, name: msgName(di, e), pivotal: get(event, "pivotal", false), data: get(event, "data", []), description: get(event, "description", "") };
+}
+
+function aggregateFacts(aggs, a) {
+  const aggregate = or(aggs.get(a), {});
+  return { id: a, name: get(aggregate, "name"), handles: get(aggregate, "handles", []), emits: get(aggregate, "emits", []) };
+}
+
+function readModelFacts(r) {
+  return { id: get(r, "id"), name: get(r, "name"), informs: get(r, "informs"), used_by: get(r, "used_by") };
+}
+
+function informsContext(commandIds, r) {
+  return commandIds.includes(get(r, "informs"));
+}
+
+function readModelsOf(di, b) {
+  return di.readModels.filter(informsContext.bind(undefined, get(b, "owns_commands", [])));
+}
+
+function ownedFacts(di, b) {
+  return { owns_commands: get(b, "owns_commands", []).map(commandFacts.bind(undefined, di)),
+    owns_events: get(b, "owns_events", []).map(eventFacts.bind(undefined, di)),
+    owns_aggregates: get(b, "owns_aggregates", []).map(aggregateFacts.bind(undefined, di.aggs)), read_models: readModelsOf(di, b).map(readModelFacts) };
+}
+
+function termRecord(term, definition, avoid, source) {
+  return { term, definition, avoid, source };
+}
+
+function hasTermName(term, entry) {
+  return entry.term === term;
+}
+
+function sharedEntry(glossary, term) {
+  return (glossary.get("Shared") || []).find(hasTermName.bind(undefined, term)) ?? null;
+}
+
+function sharedTermRecord(ix, term) {
+  const known = or(ix.di.dGloss.get(term), {}), shared = or(sharedEntry(ix.glossary, term), {});
+  return termRecord(term, or(get(shared, "definition"), get(known, "definition")), or(get(known, "avoid"), get(shared, "avoid")),
+    truthy(shared) || truthy(known) ? "shared glossary" : "decompose.subdomains.terms");
+}
+
+function subdomainTermRecords(ix, s) {
+  return get(s, "terms", []).map(sharedTermRecord.bind(undefined, ix));
+}
+
+function isContextGlossary(X, entry) {
+  return same(get(entry, "context"), X);
+}
+
+function discoverTermRecord(entry) {
+  return termRecord(get(entry, "term"), get(entry, "definition"), get(entry, "avoid"), "discover.glossary (context-specific)");
+}
+
+function contextTermRecord(t) {
+  return termRecord(get(t, "term"), get(t, "meaning_here"), null, "decompose.bounded_contexts.terms");
+}
+
+function isContextSection(b, [section]) {
+  const low = section.toLowerCase();
+  return low === `${pystr(get(b, "name", "")).toLowerCase()} context` || low === `${b.id} context`;
+}
+
+function glossaryTermRecord(entry) {
+  return termRecord(entry.term, entry.definition, entry.avoid, "glossary.md context section");
+}
+
+function sectionTermRecords([, entries]) {
+  return entries.map(glossaryTermRecord);
+}
+
+function termSources(ix, b, subObjs) {
+  return [...subObjs.flatMap(subdomainTermRecords.bind(undefined, ix)),
+    ...ix.di.glossary.filter(isContextGlossary.bind(undefined, b.id)).map(discoverTermRecord),
+    ...get(b, "terms", []).map(contextTermRecord), ...[...ix.glossary].filter(isContextSection.bind(undefined, b)).flatMap(sectionTermRecords)];
+}
+
+function union(list, items) {
+  return [...new Set([...list, ...items])];
+}
+
+function takesDefinition(t, rec) {
+  return truthy(rec.definition) && (!truthy(t.definition) || OVERRIDING_SOURCES.includes(rec.source));
+}
+
+function termEntry(terms, term) {
+  const entry = terms.get(term) ?? { term, definition: "", avoid: [], sources: [] };
+  terms.set(term, entry);
+  return entry;
+}
+
+function mergeTerm(t, rec) {
+  return Object.assign(t, { definition: takesDefinition(t, rec) ? rec.definition : t.definition,
+    avoid: union(t.avoid, or(rec.avoid, [])), sources: union(t.sources, [rec.source].filter(truthy)) });
+}
+
+function putTerm(terms, rec) {
+  return truthy(rec.term) ? mergeTerm(termEntry(terms, rec.term), rec) : null;
+}
+
+function hasTermKey(terms, name) {
+  return [...terms.keys()].map(termKey).includes(termKey(name));
+}
+
+function aggregateTermRecord(aggregate, aid) {
+  const name = get(aggregate, "name");
+  return termRecord(name, `${TODO}: define '${name}' as a concept (it is aggregate candidate ${pystr(aid)}: handles ` +
+    `${or(get(aggregate, "handles", []).join(", "), "—")}; emits ${or(get(aggregate, "emits", []).join(", "), "—")}) — say what it IS here`,
+  null, "discover.aggregate_candidates");
+}
+
+function aggregateTerm(aggs, terms, aid) {
+  const aggregate = or(aggs.get(aid), {}), name = get(aggregate, "name");
+  return truthy(name) && !hasTermKey(terms, name) ? putTerm(terms, aggregateTermRecord(aggregate, aid)) : null;
+}
+
+function duplicateOf(t, first) {
+  return { definition: `${TODO}: duplicate of '${first}' (case or wording differs) — keep one term per concept: merge or rename`,
+    sources: [...t.sources, "duplicate"] };
+}
+
+function checkTerm(seen, t) {
+  const first = seen.get(termKey(t.term));
+  seen.set(termKey(t.term), first ?? t.term);
+  Object.assign(t, first === undefined ? {} : duplicateOf(t, first));
+  t.definition = truthy(t.definition) ? t.definition : `${TODO}: define '${t.term}' as used in this context`;
+}
+
+function termsOf(ix, b, subObjs) {
+  const terms = new Map();
+  termSources(ix, b, subObjs).forEach(putTerm.bind(undefined, terms));
+  get(b, "owns_aggregates", []).forEach(aggregateTerm.bind(undefined, ix.di.aggs, terms));
+  [...terms.values()].forEach(checkTerm.bind(undefined, new Map()));
+  return terms;
+}
+
+function handledBy(ownerC, X, cid) {
+  return same(ownerC.get(cid), X);
+}
+
+function reactionsOf(ix, X, policy) {
+  return get(policy, "then", []).filter(handledBy.bind(undefined, ix.dc.ownerC, X));
+}
+
+function decisionText(ix, X, policy, cid) {
+  const src = ix.dc.ownerE.get(get(policy, "when")) ?? null;
+  const origin = truthy(src) && src !== X ? ` (event from ${pystr(src)})` : "";
+  return `[draft from policy ${pystr(get(policy, "id"))}] Whenever '${pystr(msgName(ix.di, get(policy, "when")))}'${origin} → '${pystr(msgName(ix.di, cid))}' (${pystr(get(policy, "kind", "automatic"))})`;
+}
+
+function policyDecisions(ix, X, policy) {
+  return reactionsOf(ix, X, policy).map(decisionText.bind(undefined, ix, X, policy));
+}
+
+function decisionsOf(ix, X) {
+  return [...ix.di.policies.values()].flatMap(policyDecisions.bind(undefined, ix, X));
+}
+
+function reactionCount(ix, X) {
+  return [...ix.di.policies.values()].flatMap(reactionsOf.bind(undefined, ix, X)).length;
+}
+
+function ownedIdsOf(b) {
+  return new Set([...get(b, "owns_events", []), ...get(b, "owns_commands", []), ...get(b, "owns_aggregates", [])]);
+}
+
+function aggregateName(aggs, a) {
+  return get(or(aggs.get(a), {}), "name");
+}
+
+function needlesOf(ix, b, terms) {
+  const aggIds = get(b, "owns_aggregates", []);
+  return [b.id, get(b, "name", ""), ...terms.keys(), ...aggIds, ...aggIds.map(aggregateName.bind(undefined, ix.di.aggs)).filter(truthy)];
+}
+
+function isNearHotspot(ownedIds, b, h) {
+  return ownedIds.has(get(h, "near")) || names(get(h, "text"), [b.id, get(b, "name", "")]);
+}
+
+function nearHotspots(ix, b) {
+  return ix.di.hotspots.filter(isNearHotspot.bind(undefined, ownedIdsOf(b), b));
+}
+
+function concernsOf(ix, X) {
+  return ix.cn.concerns.filter(listsContext.bind(undefined, "contexts", X));
+}
+
+function playsScenario(ownedIds, s) {
+  return get(s, "events", []).some(isKnown.bind(undefined, ownedIds));
+}
+
+function scenarioFacts(s) {
+  return { id: get(s, "id"), name: get(s, "name") };
+}
+
+function concernFacts(ix, b) {
+  return { hotspots: nearHotspots(ix, b), coupling_concerns: concernsOf(ix, b.id),
+    scenarios: ix.di.scenarios.filter(playsScenario.bind(undefined, ownedIdsOf(b))).map(scenarioFacts) };
+}
+
+function isUpstream([step]) {
+  return step !== "define";
+}
+
+function withStep(step, item) {
+  return { step, item };
+}
+
+function stepItems(key, [step, art]) {
+  return get(art, key, []).map(withStep.bind(undefined, step));
+}
+
+function upstreamItems(steps, key) {
+  return Object.entries(steps).filter(isUpstream).flatMap(stepItems.bind(undefined, key));
+}
+
+function mentions(needles, { item }) {
+  return names(get(item, "text"), needles);
+}
+
+function mentioning(steps, key, needles) {
+  return upstreamItems(steps, key).filter(mentions.bind(undefined, needles));
+}
+
+function uncarriedCount(steps, key, needles) {
+  return upstreamItems(steps, key).length - mentioning(steps, key, needles).length;
+}
+
+function assumptionLine({ step, item }) {
+  return `[${step} ${pystr(get(item, "id"))}] ${pystr(get(item, "text"))} (confidence ${pystr(get(item, "confidence"))})`;
+}
+
+function questionLine({ step, item }) {
+  return `[${step} ${pystr(get(item, "id"))}${truthy(get(item, "blocking")) ? " — blocking" : ""}] ${pystr(get(item, "text"))}`;
+}
+
+function hotspotLine(h) {
+  return `[discover ${pystr(get(h, "id"))} near ${pystr(get(h, "near"))} — ${pystr(get(h, "kind"))}] ${pystr(get(h, "text"))}`;
+}
+
+function concernLine(c) {
+  return `[connect ${pystr(get(c, "id"))} — coupling, ${pystr(get(c, "severity"))}] ${pystr(get(c, "text"))}`;
+}
+
+function capped(lines, what) {
+  return lines.length > CARRY_CAP
+    ? [...lines.slice(0, CARRY_CAP), `[upstream] … ${lines.length - CARRY_CAP} more upstream ${what} name this context — see the step JSON files`] : lines;
+}
+
+function carriedQuestions(ix, b, needles) {
+  return [...mentioning(ix.steps, "open_questions", needles).map(questionLine), ...nearHotspots(ix, b).map(hotspotLine),
+    ...concernsOf(ix, b.id).map(concernLine)];
+}
+
+function carriedFacts(ix, b, needles) {
+  return { carried_assumptions: capped(mentioning(ix.steps, "assumptions", needles).map(assumptionLine), "assumptions"),
+    carried_questions: capped(carriedQuestions(ix, b, needles), "questions"),
+    uncarried: { assumptions: uncarriedCount(ix.steps, "assumptions", needles), open_questions: uncarriedCount(ix.steps, "open_questions", needles) } };
+}
+
+function commandActor(commands, c) {
+  return get(commands.get(c), "actor");
+}
+
+function actorGoals(ix, aid) {
+  return get(or(understoodActor(ix, aid), {}), "goals", []);
+}
+
+function idIn(ids, item) {
+  return ids.has(get(item, "id"));
+}
+
+function actorIn(ids, item) {
+  return ids.has(get(item, "actor"));
+}
+
+function goalFacts(ix, b) {
+  const actorIds = new Set(get(b, "owns_commands", []).map(commandActor.bind(undefined, ix.di.commands)).filter(truthy));
+  const goalIds = new Set([...actorIds].flatMap(actorGoals.bind(undefined, ix)));
+  return { goals: ix.un.goals.filter(idIn.bind(undefined, goalIds)), impacts: ix.un.impacts.filter(actorIn.bind(undefined, actorIds)),
+    constraints: ix.un.constraints };
+}
+
+function isExternalParty(ix, c) {
+  return EXTERNAL_KINDS.includes(partyKind(ix, c));
+}
+
+function externalCollaborators(ctx) {
+  return [...new Set([...ctx.in.keys(), ...ctx.out.keys()])].filter(isExternalParty.bind(undefined, ctx.ix));
+}
+
+function sideIds(ctx, side, c) {
+  return get(or(ctx[side].get(c), {}), "messages", []).map(idOf);
+}
+
+function hasItems([, ids]) {
+  return ids.length > 0;
+}
+
+function joinedPart([prefix, ids]) {
+  return prefix + ids.join(", ");
+}
+
+function externalDetail(ctx, c) {
+  const parts = [["in: ", sideIds(ctx, "in", c)], ["out: ", sideIds(ctx, "out", c)]].filter(hasItems).map(joinedPart);
+  return `${pystr(c)} (${parts.join("; ")})`;
+}
+
+function appliedHeuristics(s) {
+  return get(s, "heuristics_applied", []);
+}
+
+function heuristicsOf(subObjs) {
+  return sortedUnique(subObjs.flatMap(appliedHeuristics));
+}
+
+function isPersonCommand(ix, c) {
+  return partyKind(ix, get(or(ix.di.commands.get(c), {}), "actor")) === "actor";
+}
+
+function personCommands(ix, b) {
+  return get(b, "owns_commands", []).filter(isPersonCommand.bind(undefined, ix));
+}
+
+function workEvidence(ix, b) {
+  return `aggregates owned: ${or(get(b, "owns_aggregates", []).join(", "), "none")}; commands from people: ${personCommands(ix, b).length} of ${get(b, "owns_commands", []).length}; ` +
+    `policy reactions owned: ${reactionCount(ix, b.id)}; read models: ${readModelsOf(ix.di, b).length}`;
+}
+
+function roleEvidence(ctx, b, subObjs) {
+  const endpoints = externalCollaborators(ctx).map(externalDetail.bind(undefined, ctx)).join(", ");
+  return `external systems as message endpoints: ${or(endpoints, "none")}; decompose heuristics: ${or(heuristicsOf(subObjs).join(", "), "none")}; ` +
+    workEvidence(ctx.ix, b);
+}
+
+function role(name, why) {
+  return { role: name, why };
+}
+
+function gatewayRole(ctx, b, subObjs) {
+  const ext = externalCollaborators(ctx), aggIds = get(b, "owns_aggregates", []);
+  return ext.length && !aggIds.length ? role("gateway", `talks to ${ext.join(", ")} and owns no aggregate — an edge/translation context`)
+    : heuristicsOf(subObjs).includes("external-system") && !ext.length && !aggIds.length
+      ? role("gateway", "decompose applied the external-system heuristic, but no external message endpoint is recorded — check connect") : null;
+}
+
+function adapterNote(ext, aggIds) {
+  return ext.length && aggIds.length ? `; also talks to ${ext.join(", ")} — an adapter inside the context, not a gateway role` : "";
+}
+
+function executionRole(ctx, b) {
+  const aggIds = get(b, "owns_aggregates", []);
+  return aggIds.length || personCommands(ctx.ix, b).length
+    ? role("execution-context", `owns ${or(aggIds.join(", "), "no aggregate")} and performs/tracks work through ${get(b, "owns_commands", []).length} command(s)` +
+      adapterNote(externalCollaborators(ctx), aggIds)) : null;
+}
+
+function analysisRole(ix, b) {
+  return !truthy(get(b, "owns_commands")) && readModelsOf(ix.di, b).length ? role("analysis-context", "no commands, only read models — monitors/reports") : null;
+}
+
+function isRole(found) {
+  return found !== null;
+}
+
+function suggestedRoles(ctx, b, subObjs) {
+  const found = [gatewayRole(ctx, b, subObjs), executionRole(ctx, b), analysisRole(ctx.ix, b)].filter(isRole);
+  return found.length ? found : OTHER_ROLE;
+}
+
+function roleName(found) {
+  return found.role;
+}
+
+function roleWhy(found) {
+  return found.why;
+}
+
+function roleFacts(ctx, b, subObjs) {
+  const roles = suggestedRoles(ctx, b, subObjs);
+  return { suggested_roles: roles.map(roleName), suggested_roles_why: roles.map(roleWhy), role_evidence: roleEvidence(ctx, b, subObjs) };
+}
+
+function profileFacts(ix, b, subObjs, ctx) {
+  return { ...headFacts(ix, b, subObjs), classification: classificationOf(ix.cls, subObjs), ...placementFacts(ix.org, b.id),
+    ...ownedFacts(ix.di, b), ...trafficFacts(ctx, b) };
+}
+
+function knowledgeFacts(ix, b, subObjs, ctx) {
+  const terms = termsOf(ix, b, subObjs);
+  return { terms: [...terms.values()], draft_decisions: decisionsOf(ix, b.id), ...concernFacts(ix, b), ...carriedFacts(ix, b, needlesOf(ix, b, terms)),
+    ...goalFacts(ix, b), ...roleFacts(ctx, b, subObjs), independent_service_check: get(b, "independent_service_check", {}) };
+}
+
+function contextFacts(ix, b) {
+  const subObjs = mapped(ix.dc.subs, get(b, "subdomains", []));
+  const ctx = contextTraffic(ix, b, classificationOf(ix.cls, subObjs).domain);
+  return [b.id, { ...profileFacts(ix, b, subObjs, ctx), ...knowledgeFacts(ix, b, subObjs, ctx) }];
+}
+
+function connectOnly(ix, party) {
+  return !ix.di.actors.has(party.id) && !ix.di.ext.has(party.id);
+}
+
+function connectParty(party) {
+  return { id: party.id, name: or(get(party, "name"), party.id), kind: partyTypeKind(party), description: get(party, "description", ""), source: "connect.parties" };
+}
+
+function hasKind(kind, party) {
+  return party.kind === kind;
+}
+
+function systemActor(ix, a) {
+  return { id: a, name: partyName(ix, a), kind: partyKind(ix, a), description: get(or(understoodActor(ix, a), {}), "description", "") };
+}
+
+function systemExternal([e, x]) {
+  return { id: e, name: or(get(x, "name"), e), description: get(x, "description", "") };
+}
+
+function systemParties(ix) {
+  const parties = [...ix.cn.parties.values()].filter(connectOnly.bind(undefined, ix)).map(connectParty);
+  return { actors: [...[...ix.di.actors.keys()].map(systemActor.bind(undefined, ix)), ...parties.filter(hasKind.bind(undefined, "actor"))],
+    external_systems: [...[...ix.di.ext].map(systemExternal), ...parties.filter(hasKind.bind(undefined, "external"))] };
+}
+
+function setKey(target, value, key) {
+  target[key] = value;
+}
+
+function integrationOf(mechByRel) {
   const integration = {};
-  for (const [k, v] of mechByRel) integration[k] = v;
-  const system = {
-    title: or(get(ws.manifest, "title"), get(or(get(un, "system"), {}), "name"), get(ws.manifest, "project"), "System"),
-    project: or(get(ws.manifest, "project"), ""),
-    one_liner: get(or(get(un, "system"), {}), "one_liner", ""),
-    actors: [
-      ...[...dActors.keys()].map((a) => ({ id: a, name: partyName(a), kind: partyKind(a), description: get(or(uActors.get(or(get(or(dActors.get(a), {}), "from_understand"), a)), {}), "description", "") })),
-      ...partiesCn.filter((p) => p.kind === "actor"),
-    ],
-    external_systems: [
-      ...[...dExt].map(([e, x]) => ({ id: e, name: or(get(x, "name"), e), description: get(x, "description", "") })),
-      ...partiesCn.filter((p) => p.kind === "external"),
-    ],
-    existing_systems: get(un, "existing_systems", []),
-    deployables: deps, teams, topology_style: get(org, "topology_style"),
-    relationships: rels, integration, goals, constraints, warnings,
-  };
-  return [facts, system];
+  mechByRel.forEach(setKey.bind(undefined, integration));
+  return integration;
+}
+
+function systemFacts(ix) {
+  return { title: or(get(ix.manifest, "title"), get(ix.un.system, "name"), get(ix.manifest, "project"), "System"),
+    project: or(get(ix.manifest, "project"), ""), one_liner: get(ix.un.system, "one_liner", ""), ...systemParties(ix),
+    existing_systems: ix.un.existing, deployables: ix.org.deps, teams: ix.org.teams, topology_style: ix.org.topology,
+    relationships: ix.dc.rels, integration: integrationOf(ix.cn.mechByRel), goals: ix.un.goals, constraints: ix.un.constraints, warnings: ix.warnings };
+}
+
+export function buildFacts(ws) {
+  const ix = workspaceIndex(ws);
+  return [new Map(ix.dc.bcs.map(contextFacts.bind(undefined, ix))), systemFacts(ix)];
 }
 
 export function c4Mermaid(facts, system) {
