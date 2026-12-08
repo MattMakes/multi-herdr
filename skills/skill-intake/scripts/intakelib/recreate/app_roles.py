@@ -15,7 +15,7 @@ from pathlib import Path
 from .. import domain, evidence, schema
 from .. import task as tasklib
 from ..roles import BAD_RESULT, BRIEF_LEAK, ROLE_ACTIVE, SPAWN_FAILED, SPAWNED, WRONG_MODE, RoleError
-from ..task import Task, TaskError, is_within, now, write_json
+from ..task import Task, TaskError, is_within, now
 from . import app_audit, app_domain, app_handoff, app_scan, app_triage, authority, gate1, graph, state
 
 ROLES = ("observer", "auditor", "analyst", "sanitizer", "writer", "reviewer")
@@ -34,6 +34,8 @@ HORCH_ENV = "APP_RECREATE_HORCH"
 SPAWN_TIMEOUT = 300
 READ_LIMIT = app_scan.MAX_ARTIFACT_BYTES
 LOG_LIMIT = 64 * READ_LIMIT
+SNAPSHOT_LIMIT = authority.MAX_BYTES
+DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 STATUS_KEYS = {"role", "status", "outputs", "error"}
 ERROR_MAX = 200
 REPORTS = {"writer": "report.json", "reviewer": "review.json"}
@@ -65,13 +67,31 @@ class Claim:
         return f"run-{self.run_id}" if self.run_id else "task"
 
 
-def _open_under(path: Path, root: Path) -> int:
-    if not is_within(Path(os.path.realpath(path.parent)), root.resolve()):
+def _parts(path: Path, root: Path) -> tuple[str, ...]:
+    rel = Path(os.path.relpath(path, root))
+    if rel.is_absolute() or not rel.parts or rel.parts[0] in (os.curdir, os.pardir):
         raise app_scan.ArtifactError(f"{path.name} is not inside {root}")
+    return rel.parts
+
+
+def _walk_open(root: Path, parts: tuple[str, ...]) -> int:
+    fd = os.open(root, DIR_FLAGS)
     try:
-        return os.open(path, app_scan.OPEN_FLAGS)
+        for part in parts[:-1]:
+            folder = os.open(part, DIR_FLAGS, dir_fd=fd)
+            os.close(fd)
+            fd = folder
+        return os.open(parts[-1], app_scan.OPEN_FLAGS, dir_fd=fd)
+    finally:
+        os.close(fd)
+
+
+def _open_under(path: Path, root: Path) -> int:
+    parts = _parts(path, root)
+    try:
+        return _walk_open(root, parts)
     except OSError as e:
-        raise app_scan.ArtifactError(f"cannot open {path.name} as a plain file ({e.strerror})") from e
+        raise app_scan.ArtifactError(f"cannot open {path.name} as a plain file under {root} ({e.strerror})") from e
 
 
 def _read_regular(fd: int, name: str, limit: int) -> bytes:
@@ -164,9 +184,9 @@ def clean_tree(t: Task, unit: str) -> str:
     return sha256(json.dumps(rows).encode())
 
 
-def read_doc(path: Path, root: Path):
+def read_doc(path: Path, root: Path, limit: int = READ_LIMIT):
     try:
-        return app_scan.parse_json(read_plain(path, root), path.name)
+        return app_scan.parse_json(read_plain(path, root, limit), path.name)
     except app_scan.ArtifactError:
         return None
 
@@ -841,8 +861,24 @@ def _start_line(t: Task, b: Brief, worker: str | None) -> dict:
             "snapshot": str(snapshot_path(t, b.id)), "started": now(), "mode": "fleet"}
 
 
+def take(t: Task) -> dict:
+    try:
+        return domain.take(t)
+    except OSError as e:
+        raise RoleError(BAD_RESULT, f"the domain snapshot failed: {evidence.escape(str(e))}") from e
+
+
+def _write_snapshot(t: Task, worker_id: str) -> None:
+    body = (json.dumps(take(t), indent=2) + "\n").encode("utf-8")
+    if len(body) > SNAPSHOT_LIMIT:
+        raise RoleError(SPAWN_FAILED, f"the domain snapshot is larger than {SNAPSHOT_LIMIT} bytes")
+    path = snapshot_path(t, worker_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body)
+
+
 def _launch(t: Task, b: Brief) -> dict:
-    write_json(snapshot_path(t, b.id), domain.take(t))
+    _write_snapshot(t, b.id)
     line = _start_line(t, b, None)
     _append(t, line)
     try:
@@ -1041,7 +1077,7 @@ def _since(t: Task, w: dict) -> int | None:
 
 
 def _before(t: Task, w: dict) -> dict | None:
-    before = read_doc(snapshot_path(t, w["id"]), state.authority_root(t))
+    before = read_doc(snapshot_path(t, w["id"]), state.authority_root(t), SNAPSHOT_LIMIT)
     return before if isinstance(before, dict) and isinstance(before.get("files"), dict) else None
 
 
@@ -1104,7 +1140,12 @@ def _end_line(t: Task, w: dict, doc, problems: list[str], incidents: list[dict],
 
 def _settle(t: Task, path: Path) -> tuple[dict, dict, list[str]]:
     w = _running(t, path)
-    window = Window(t, _before(t, w), domain.take(t), _since(t, w))
+    try:
+        window = Window(t, _before(t, w), take(t), _since(t, w))
+    except RoleError as e:
+        _append(t, {"kind": "end", "id": w["id"], "state": "error", "at": now(), "at_ns": time.time_ns(),
+                    "incidents": [], "reason": str(e)})
+        raise
     doc, problems = _checked_status(t, w, path, window)
     incidents = _domain_check(t, w, window, doc)
     problems += [f"domain incident {i['incident_id']}: {i['notes']}" for i in incidents]

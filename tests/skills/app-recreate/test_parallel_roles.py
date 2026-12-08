@@ -10,7 +10,7 @@ from pathlib import Path
 
 from base import APP_SKILL, RECREATE, RecreateTestCase, bind, decision_file, operator_decision
 from intakelib import index
-from intakelib.recreate import app_roles, state
+from intakelib.recreate import app_roles, app_scan, state
 
 SOURCE_URL = "https://github.com/acmeworks/widgetforge"
 SOURCE_TEXT = (
@@ -587,6 +587,35 @@ class DomainTest(ParallelRolesTest):
         r = self.settle(analyst, [self.write_draft(CART, "pending")])
         self.assertEqual(r.returncode, 12, r.stderr)
         self.assertIn("D/quarantine-cr/inc-0001-spec.json", self.unit_incidents(CART)[0]["notes"])
+
+    def test_a_snapshot_over_1_mb_settles(self) -> None:
+        many = self.c / "quarantine" / "src"
+        many.mkdir(parents=True)
+        for n in range(4000):
+            (many / f"{n:05d}-{'x' * 200}.txt").write_bytes(b"")
+        analyst = self.spawn("analyst", "--unit", CART)
+        self.assertGreater(app_roles.snapshot_path(self.task, analyst["id"]).stat().st_size, 1_000_000)
+        self.settle_ok(analyst, [self.write_draft(CART, "pending")])
+        self.assertEqual(self.task_incidents(), [])
+
+    def test_a_file_that_cannot_be_read_ends_the_claim_with_an_error(self) -> None:
+        analyst = self.spawn("analyst", "--unit", CART)
+        locked = write(self.d / "drafts" / CART / "notes.json", {})
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o600)
+        r = self.settle(analyst, [self.write_draft(CART, "pending")])
+        self.assertEqual(r.returncode, 12, r.stderr)
+        self.assertIn("the domain snapshot failed", r.stderr)
+        self.assertEqual(self.status()["active"], [])
+
+    def test_a_symlinked_drafts_root_is_not_read(self) -> None:
+        self.run_analyst_and_sanitizer(CART)
+        outside = self.tmp / "outside-drafts"
+        (self.d / "drafts").rename(outside)
+        (self.d / "drafts").symlink_to(outside, target_is_directory=True)
+        self.assertNotEqual(self.unit_states()[CART], "approved")
+        with self.assertRaises(app_scan.ArtifactError):
+            app_roles.read_plain(self.draft_path(CART), self.d / "drafts")
 
     def test_rewritten_brief_is_an_incident(self) -> None:
         self.ready_for_units()
