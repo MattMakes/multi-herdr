@@ -310,7 +310,10 @@ fn the_intake_observer_is_a_hidden_contaminated_role_on_the_app_base_only() {
     assert!(block.get("excludedCommands").is_none());
     let fs = &block["filesystem"];
     let contaminated = format!("{APP_BASE}/contaminated");
-    assert_eq!(strings(&fs["allowRead"]), [contaminated.clone()]);
+    assert_eq!(
+        strings(&fs["allowRead"]),
+        std::slice::from_ref(&contaminated)
+    );
     assert_eq!(strings(&fs["allowWrite"]), [contaminated]);
     assert_eq!(
         strings(&fs["denyRead"]),
