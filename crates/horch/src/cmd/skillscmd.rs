@@ -5,14 +5,16 @@ use anyhow::{anyhow, Context, Result};
 use clap::Subcommand;
 use horch_core::roster::Phase;
 use horch_core::runtime::RuntimeContext;
+use horch_core::skill_graph::render::render_step_map;
 use horch_core::skill_graph::search::{search, SearchRequest};
 use horch_core::skill_graph::{
-    assemble, build_gap_report, check, Inputs, SkillsFrom, Targets, TeammatesFrom,
+    self, assemble, build_gap_report, check, Inputs, SkillsFrom, Targets, TeammatesFrom,
 };
 use horch_core::skills::catalog::marketplace::{parse_source, InstallOptions, Lockfile, Store};
 use horch_core::skills::catalog::{self, CatalogEntry, Copied, StoreState};
 use horch_core::skills::overlay::Rules;
 use horch_core::skills::{reading, CatalogSource, SkillCatalog, SkillsOverlay};
+use horch_core::telemetry::skill_loads::{self, SkillLoadRecord};
 use serde_json::json;
 
 use crate::{exit, output};
@@ -43,6 +45,9 @@ pub enum SkillsCommand {
         /// List the skill's files instead, one per line.
         #[arg(long, conflicts_with = "file")]
         files: bool,
+        /// Print SKILL.md exactly, without the step map.
+        #[arg(long, conflicts_with = "files")]
+        raw: bool,
     },
     /// Print a stable absolute path to a skill or one of its scripts.
     Path {
@@ -153,8 +158,18 @@ fn dispatch(ctx: &RuntimeContext, command: SkillsCommand) -> Result<()> {
     match command {
         SkillsCommand::List { phase, json } => list(phase, json),
         SkillsCommand::Show { id, json } => show(ctx, &id, json),
-        SkillsCommand::Read { id, file, files } => {
-            read(ctx, unprefixed(&id), file.as_deref(), files)
+        SkillsCommand::Read {
+            id,
+            file,
+            files,
+            raw,
+        } => {
+            let id = unprefixed(&id);
+            if files {
+                list_files(ctx, id)
+            } else {
+                read(ctx, id, file.as_deref(), raw)
+            }
         }
         SkillsCommand::Path { id, script } => skill_path(ctx, unprefixed(&id), script.as_deref()),
         SkillsCommand::Install { source, path } => install(ctx, &source, path.as_deref()),
@@ -379,17 +394,65 @@ fn install_path_label(source: &CatalogSource, path: Option<&Path>) -> String {
     }
 }
 
-fn read(ctx: &RuntimeContext, id: &str, file: Option<&str>, files: bool) -> Result<()> {
+fn list_files(ctx: &RuntimeContext, id: &str) -> Result<()> {
     let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
-    if files {
-        for f in reading::files(&catalog, id)? {
-            output::println(&f);
-        }
-        return Ok(());
+    for f in reading::files(&catalog, id)? {
+        output::println(&f);
     }
-    let bytes = reading::read(&catalog, id, file.unwrap_or("SKILL.md"))?;
-    output::print(&String::from_utf8_lossy(&bytes));
     Ok(())
+}
+
+fn read(ctx: &RuntimeContext, id: &str, file: Option<&str>, raw: bool) -> Result<()> {
+    let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
+    let rel = file.unwrap_or("SKILL.md");
+    let mut text = String::from_utf8_lossy(&reading::read(&catalog, id, rel)?).into_owned();
+    if file.is_none() && !raw {
+        if let Some(map) = step_map(&catalog, id) {
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text.push('\n');
+            text.push_str(&map);
+        }
+    }
+    output::print(&text);
+    record_load(ctx, id, rel);
+    Ok(())
+}
+
+fn step_map(catalog: &SkillCatalog, id: &str) -> Option<String> {
+    match skill_graph::logic_of(catalog, id) {
+        Ok(None) => None,
+        Ok(Some(found)) => {
+            if found.is_stale() {
+                eprintln!(
+                    "warning: skill '{id}' is stale: source_digest {} differs from the content digest {}",
+                    found.recorded, found.actual
+                );
+            }
+            Some(render_step_map(&found.logic))
+        }
+        Err(e) => {
+            eprintln!("warning: {e:#}");
+            None
+        }
+    }
+}
+
+fn record_load(ctx: &RuntimeContext, id: &str, file: &str) {
+    let mut row = SkillLoadRecord::skills_read(id, file);
+    if let Some(w) = &ctx.worker {
+        row.worker_id = w.worker_id.clone();
+        row.role = w.role.clone();
+        row.persona = w.teammate.clone();
+    }
+    row.project = ctx
+        .paths
+        .project_dir
+        .as_deref()
+        .map(|p| p.display().to_string());
+    row.workspace = ctx.herdr.workspace.as_ref().map(|w| w.as_str().to_owned());
+    let _ = skill_loads::append(&ctx.paths.state_root, &row);
 }
 
 fn skill_path(ctx: &RuntimeContext, id: &str, script: Option<&str>) -> Result<()> {

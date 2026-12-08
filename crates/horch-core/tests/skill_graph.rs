@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use horch_core::roster::ProjectFacts;
+use horch_core::skill_graph::render::render_step_map;
 use horch_core::skill_graph::search::{
     search, tokenize, SearchError, SearchRequest, SearchResponse, SkillHit,
 };
@@ -1144,4 +1145,52 @@ fn search_is_deterministic() {
         let again = serde_json::to_string(&Fixture::corpus().search(&request)).unwrap();
         assert_eq!(first, again);
     }
+}
+
+fn logic_of(text: &str) -> horch_core::skill_graph::schema::LogicGraph {
+    serde_yaml::from_str(text).unwrap()
+}
+
+#[test]
+fn render_step_map_lists_scenes_steps_and_the_report_command() {
+    let map = render_step_map(&logic_of(ALPHA_LOGIC));
+    let want = "--- STEP MAP (alpha) ---
+procedure: Do the alpha work.
+scene prepare (PREPARE): Get ready.
+  - read-ticket
+    when: the task starts
+    do: read the ticket
+    check: the ticket is open
+  - write-test
+    when: the ticket is read
+    do: write a test
+    check: the test fails
+    needs: read-ticket
+Report each step: horch ledger step alpha <step-id>
+--- END STEP MAP (alpha) ---
+";
+    assert_eq!(map, want);
+}
+
+#[test]
+fn render_step_map_prints_a_topic_map_for_a_reference_skill() {
+    let map = render_step_map(&logic_of(BETA_LOGIC));
+    let want = "--- TOPIC MAP (beta) ---
+reference: Facts about beta.
+  - beta-basics: Basics
+    triggers: beta basics
+    see: SKILL.md#Alpha
+--- END TOPIC MAP (beta) ---
+";
+    assert_eq!(map, want);
+}
+
+#[test]
+fn render_step_map_keeps_each_field_on_one_line() {
+    let text = ALPHA_LOGIC.replace(
+        "do: read the ticket",
+        "do: >-\n          read\n\n          the ticket",
+    );
+    let map = render_step_map(&logic_of(&text));
+    assert!(map.contains("    do: read the ticket\n"), "{map}");
 }
