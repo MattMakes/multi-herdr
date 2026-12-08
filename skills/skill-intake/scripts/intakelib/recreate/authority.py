@@ -124,13 +124,16 @@ def _remove(place: Place) -> None:
         pass
 
 
+def _forget(place: Place, entry: Path) -> None:
+    _remove(place)
+    entry.unlink(missing_ok=True)
+
+
 def record(t: Task, path: Path, data) -> str | None:
     place = _place(path, _sides(t))
     entry = _entry(t, place.rel)
     if data is None:
-        _remove(place)
-        entry.unlink(missing_ok=True)
-        return None
+        return _forget(place, entry)
     body = _encode(data)
     _replace(place, body)
     digest = _sha256(body)

@@ -365,11 +365,16 @@ def _current(t: task.Task, packet: dict, after: str) -> list[str]:
     return ids
 
 
-def _graph(t: task.Task, packet: dict, ids: list[str]) -> authority.Trusted:
+def _judged_graph(t: task.Task, packet: dict) -> dict:
     judged = packet.get("cycles") or {}
     if judged.get("graph") is not True or not os.path.lexists(t.c / GRAPH):
         raise Gate1Refused(f"task {t.id}: the GATE 1 packet has no graph of the current capability list; "
                            f"{app_triage.GRAPH_HINT}")
+    return judged
+
+
+def _graph(t: task.Task, packet: dict, ids: list[str]) -> authority.Trusted:
+    judged = _judged_graph(t, packet)
     graph = authority.trusted(t, t.c / GRAPH)
     listed = (packet.get("capability_list") or {}).get("sha256")
     if graph.sha256 != judged.get("sha256") or not app_triage.graph_matches(graph.doc, listed, ids):
