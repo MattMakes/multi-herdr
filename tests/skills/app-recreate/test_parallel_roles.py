@@ -564,6 +564,30 @@ class DomainTest(ParallelRolesTest):
         self.assertEqual(r.returncode, 12, r.stderr)
         self.assertIn(f"K/units/{STOCK}/out/src/main.py", self.unit_incidents(CART)[0]["notes"])
 
+    def test_a_clean_role_that_changes_controller_evidence_halts_the_task(self) -> None:
+        self.ready_for_units()
+        for target in (self.k / "handoff" / STOCK / "spec.json", self.k / "contract-record.json",
+                       self.c / "units" / SCAFFOLD / "verify.json"):
+            with self.subTest(target=target.name):
+                original = target.read_bytes()
+                cart = self.spawn("writer", "--unit", CART)
+                target.write_bytes(original.replace(b"}", b" }", 1))
+                r = self.settle(cart, [self.out(CART), self.report(CART, "writer")])
+                self.assertEqual(r.returncode, 12, r.stderr)
+                self.assertTrue(self.status()["halted"])
+                self.assertIn(target.name, self.task_incidents()[-1]["notes"])
+                target.write_bytes(original)
+                for p in (self.c / "contaminated" / "incidents").glob("inc-*.json"):
+                    p.unlink()
+
+    def test_a_changed_quarantine_copy_is_an_incident(self) -> None:
+        kept = write(self.d / "quarantine-cr" / "inc-0001-spec.json", {"spec_id": "x"})
+        analyst = self.spawn("analyst", "--unit", CART)
+        kept.write_text("{}", encoding="utf-8")
+        r = self.settle(analyst, [self.write_draft(CART, "pending")])
+        self.assertEqual(r.returncode, 12, r.stderr)
+        self.assertIn("D/quarantine-cr/inc-0001-spec.json", self.unit_incidents(CART)[0]["notes"])
+
     def test_rewritten_brief_is_an_incident(self) -> None:
         self.ready_for_units()
         stock = self.spawn("writer", "--unit", STOCK)

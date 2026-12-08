@@ -37,9 +37,9 @@ GATE_FILES = ("inventory.json", "fingerprints.json", "asset-manifest.json", "ass
 GATE_RECORDS = tuple(f"C/{name}" for name in GATE_FILES) + (
     "C/units/*/verify.json", "K/handoff/**", "K/context.json", "K/contract-record.json", "K/units/*/fixes.json")
 CONTROLLER = ("C/task.json", "C/report.md", "C/report.json", "C/sweep/acquire.jsonl", "C/sweep/app-triage.json",
-              "C/runs/r-*/**", "D/quarantine-cr/*")
+              "C/runs/r-*/**")
 ADDED_ONLY = ("C/briefs/**", "D/briefs/**", "K/briefs/**", "C/units/*/briefs/*", "D/units/*/briefs/*",
-              "K/units/*/briefs/*", "C/contaminated/incidents/*", "C/units/*/incidents/*")
+              "K/units/*/briefs/*", "C/contaminated/incidents/*", "C/units/*/incidents/*", "D/quarantine-cr/*")
 ROOTS = {letter: side for side, letter in LETTERS.items()}
 
 
