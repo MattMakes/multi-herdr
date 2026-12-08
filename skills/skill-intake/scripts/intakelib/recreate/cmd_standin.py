@@ -6,25 +6,29 @@ import http.client
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import traceback
 from collections import deque
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from .. import sandbox
 from ..task import TaskError
 from . import redact, standin, state
 
-HELP = "build a stand-in backend from redacted web captures, serve it on loopback, or replay its scenarios"
+HELP = "build a stand-in backend draft, publish it to K, serve it on loopback, or replay its scenarios"
 HOST = "127.0.0.1"
 DEFAULT_ORIGIN = "origin-1"
-BUNDLE_LIMIT = 64 << 20
+BUNDLE_LIMIT = standin.BUNDLE_LIMIT
 BODY_LIMIT = 1 << 20
-CONTROL = "/__standin/"
+CONTROL = standin.CONTROL
 ORIGIN_HEADER = "X-Standin-Origin"
 MODE_HEADER = "X-Standin-Mode"
 CLIENT_TIMEOUT = 10
@@ -34,6 +38,8 @@ UNPARSED = object()
 STANDIN_ENV = "RECREATE_STANDIN_URL"
 TEST_TIMEOUT = 300.0
 TEST_TIMEOUT_EXIT = 124
+NESTED_EXIT = 71
+HIDDEN_SIDES = ("contaminated", "drafts", state.AUTHORITY, state.OPERATOR)
 
 
 @dataclass
@@ -129,19 +135,12 @@ def _pattern(template: str) -> re.Pattern:
     return re.compile("/".join(parts))
 
 
-def _stateful_routes(resource: dict) -> list[tuple[str, str, str]]:
-    coll, item = resource["collection"], resource["item"]
-    return [("GET", coll, "list"), ("POST", coll, "create"), ("GET", item, "read"), ("PUT", item, "update"),
-            ("PATCH", item, "update"), ("DELETE", item, "delete")]
-
-
 class Routes:
     def __init__(self, bundle: dict) -> None:
         endpoints = sorted(bundle["coverage"]["endpoints"], key=lambda e: e["template"].count("{id"))
         self.endpoints = [(e, _pattern(e["template"])) for e in endpoints]
         modes = {(e["origin"], e["method"], e["template"]): e["mode"] for e in endpoints}
-        self.stateful = {(r["origin"], m, t): (r, op) for r in bundle["resources"] for m, t, op in _stateful_routes(r)
-                         if modes.get((r["origin"], m, t)) == "stateful"}
+        self.stateful = {k: v for k, v in standin.route_map(bundle).items() if modes.get(k) == "stateful"}
 
     def find(self, origin: str, method: str, path: str) -> dict | None:
         found = (e for e, rx in self.endpoints if e["origin"] == origin and e["method"] == method and rx.fullmatch(path))
@@ -160,13 +159,12 @@ class Store:
         resources = self.bundle["resources"]
         self.records = {r["resource_id"]: initial_records(r, scenario) for r in resources}
         self.fields = {(r["resource_id"], op): _fields(r, op, scenario) for r in resources for op in ("create", "update")}
-        self.static = {(s["origin"], s["method"], s["target"]): self._responses(s, scenario)
-                       for s in self.bundle["static"]}
+        queues = {(s["origin"], s["method"], s["target"]): self._responses(s, scenario) for s in self.bundle["static"]}
+        self.static = {key: queue for key, queue in queues.items() if queue}
 
     @staticmethod
     def _responses(entry: dict, scenario: str | None) -> deque:
-        chosen = [r for r in entry["responses"] if r["scenario"] == scenario]
-        return deque(chosen or entry["responses"])
+        return deque(r for r in entry["responses"] if scenario in (None, r["scenario"]))
 
     def control(self, method: str, target: str) -> Reply:
         parts = urlsplit(target)
@@ -189,15 +187,15 @@ class Store:
             return self._route(method, origin, target, body)
 
     def _route(self, method: str, origin: str, target: str, body: bytes) -> Reply:
-        path = urlsplit(target).path
-        endpoint = self.routes.find(origin, method, path)
-        if endpoint and endpoint["mode"] == "stateful":
-            return self._stateful(endpoint, path, body)
+        parts = urlsplit(target)
+        endpoint = self.routes.find(origin, method, parts.path)
+        if endpoint and endpoint["mode"] == "stateful" and not parts.query:
+            return self._stateful(endpoint, parts.path, body)
         return self._recorded((origin, method, target), endpoint)
 
     def _stateful(self, endpoint: dict, path: str, body: bytes) -> Reply:
         resource, op = self.routes.stateful[(endpoint["origin"], endpoint["method"], endpoint["template"])]
-        return Operation(self, resource, path, body).run(op)
+        return Operation(self, resource, endpoint["method"], path, body).run(op)
 
     def _recorded(self, key: tuple[str, str, str], endpoint: dict | None) -> Reply:
         if key in self.static:
@@ -213,8 +211,8 @@ class Store:
 
 
 class Operation:
-    def __init__(self, store: Store, resource: dict, path: str, body: bytes) -> None:
-        self.store, self.resource, self.body = store, resource, body
+    def __init__(self, store: Store, resource: dict, method: str, path: str, body: bytes) -> None:
+        self.store, self.resource, self.method, self.body = store, resource, method, body
         self.records = store.records[resource["resource_id"]]
         self.ident = path.rsplit("/", 1)[-1]
         self.ops = resource["operations"]
@@ -224,8 +222,12 @@ class Operation:
                    "delete": self._delete}
         return actions[op]()
 
+    def _spec(self, name: str) -> dict:
+        own = self.ops.get("methods", {}).get(self.method) if name == "update" else None
+        return own or self.ops[name]
+
     def _reply(self, name: str, record=None) -> Reply:
-        spec = self.ops[name]
+        spec = self._spec(name)
         payloads = {"record": lambda: _encode(record), "records": self._listing,
                     "body": lambda: spec["body"].encode("utf-8")}
         return Reply(spec["status"], spec["mime"], payloads[spec["respond"]](), "stateful")
@@ -341,7 +343,7 @@ def _read_capped(path: str) -> bytes:
 
 
 def _bundle_errors(data) -> list[str]:
-    return ["it is not JSON of at most 64 MiB"] if data is UNPARSED else standin.schema_errors(data)
+    return [f"it is not JSON of at most {BUNDLE_LIMIT} bytes"] if data is UNPARSED else standin.schema_errors(data)
 
 
 def load_bundle(path: str) -> dict:
@@ -364,37 +366,60 @@ def _payload(step: dict) -> bytes | None:
     return step["body"].encode("utf-8") if step.get("body") is not None else None
 
 
-def call(port: int, step: dict) -> tuple[int, str]:
+def call(port: int, step: dict) -> tuple[int, str | None, str]:
     conn = http.client.HTTPConnection(HOST, port, timeout=CLIENT_TIMEOUT)
     try:
         conn.request(step["method"], step["target"], body=_payload(step), headers=_headers(step))
         response = conn.getresponse()
-        return response.status, response.read().decode("utf-8", "replace")
+        return response.status, response.getheader("Content-Type"), response.read().decode("utf-8", "replace")
     finally:
         conn.close()
+
+
+def _canonical(value) -> str:
+    return json.dumps(value, sort_keys=True)
 
 
 def same_body(expected: str, got: str) -> bool:
     if expected == got:
         return True
     a, b = _parsed(expected), _parsed(got)
-    return a is not UNPARSED and a == b
+    return a is not UNPARSED and b is not UNPARSED and _canonical(a) == _canonical(b)
+
+
+def _media(mime: str | None) -> str:
+    return (mime or "").split(";", 1)[0].strip().lower()
+
+
+def same_mime(expected: str | None, got: str | None) -> bool:
+    return expected is None or _media(expected) == _media(got)
 
 
 def _check(port: int, index: int, step: dict) -> dict:
-    status, body = call(port, step)
+    status, mime, body = call(port, step)
     expect = step["expect"]
+    match = status == expect["status"] and same_mime(expect["mime"], mime) and same_body(expect["body"], body)
     return {"index": index, "method": step["method"], "target": step["target"], "expected_status": expect["status"],
-            "status": status, "match": status == expect["status"] and same_body(expect["body"], body)}
+            "status": status, "match": match}
 
 
-def replay_scenario(port: int, scenario: dict) -> dict:
+def _verdict(steps: list[dict], excluded: int) -> str:
+    if not all(s["match"] for s in steps):
+        return "failed"
+    return "passed" if steps and not excluded else "incomplete"
+
+
+def replay_scenario(port: int, scenario: dict, excluded: int) -> dict:
     sid = scenario["scenario_id"]
-    status, _ = call(port, {"method": "POST", "target": f"{CONTROL}reset?scenario={sid}", "body": None})
+    status, _, _ = call(port, {"method": "POST", "target": f"{CONTROL}reset?scenario={sid}", "body": None})
     if status != 200:
         raise TaskError(f"the stand-in refused the reset of {sid} with status {status}")
     steps = [_check(port, i, step) for i, step in enumerate(scenario["steps"])]
-    return {"scenario_id": sid, "status": "passed" if all(s["match"] for s in steps) else "failed", "steps": steps}
+    return {"scenario_id": sid, "status": _verdict(steps, excluded), "excluded": excluded, "steps": steps}
+
+
+def _excluded(bundle: dict, sid: str) -> int:
+    return sum(1 for x in bundle["coverage"]["exclusions"] if x["scenario"] == sid)
 
 
 def _chosen(bundle: dict, names: list[str] | None) -> list[dict]:
@@ -409,17 +434,19 @@ def replay_all(bundle: dict, scenarios: list[dict]) -> list[dict]:
     server = make_server(bundle, True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        return [replay_scenario(server.server_address[1], s) for s in scenarios]
+        port = server.server_address[1]
+        return [replay_scenario(port, s, _excluded(bundle, s["scenario_id"])) for s in scenarios]
     finally:
         server.shutdown()
         server.server_close()
 
 
 def _print_replay(results: list[dict]) -> int:
-    failed = [r["scenario_id"] for r in results if r["status"] == "failed"]
-    print(json.dumps({"scenarios": results, "passed": len(results) - len(failed), "failed": len(failed)}, indent=2))
-    print(f"replayed {len(results)} scenario(s); failed: {', '.join(failed) or 'none'}", file=sys.stderr)
-    return 1 if failed else 0
+    counts = {k: [r["scenario_id"] for r in results if r["status"] == k] for k in ("passed", "failed", "incomplete")}
+    print(json.dumps({"scenarios": results, **{k: len(v) for k, v in counts.items()}}, indent=2))
+    print(f"replayed {len(results)} scenario(s); failed: {', '.join(counts['failed']) or 'none'}; "
+          f"incomplete: {', '.join(counts['incomplete']) or 'none'}", file=sys.stderr)
+    return 0 if len(counts["passed"]) == len(results) else 1
 
 
 def _replay(args) -> int:
@@ -431,24 +458,65 @@ def _test_argv(args) -> list[str]:
     argv = args.argv[1:] if args.argv[:1] == ["--"] else args.argv
     if not argv:
         raise TaskError("give the test command after --")
+    if shutil.which(argv[0]) is None:
+        raise TaskError(f"the test command {argv[0]} does not exist")
     return argv
 
 
-def _run_test(argv: list[str], url: str, timeout: float) -> int:
+def _inside_seatbelt() -> bool:
     try:
-        return subprocess.run(argv, env={**os.environ, STANDIN_ENV: url}, timeout=timeout).returncode
-    except FileNotFoundError as e:
-        raise TaskError(f"the test command {argv[0]} does not exist") from e
-    except subprocess.TimeoutExpired:
-        return TEST_TIMEOUT_EXIT
+        probe = subprocess.run([sandbox.SANDBOX_EXEC, "-p", "(version 1)(allow default)", "/usr/bin/true"],
+                               capture_output=True, timeout=sandbox.PROBE_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return probe.returncode == NESTED_EXIT and b"Operation not permitted" in probe.stderr
 
 
-def _serve_for(bundle: dict, argv: list[str], timeout: float) -> tuple[str, int]:
+def _isolation() -> str | None:
+    if sandbox.kind() == "sandbox-exec":
+        return "sandbox-exec"
+    return "caller-seatbelt" if sys.platform == "darwin" and _inside_seatbelt() else None
+
+
+def _hidden_paths() -> list[str]:
+    base, home = state.default_base(), Path.home()
+    paths = [base / side for side in HIDDEN_SIDES] + [home / d for d in sandbox.CREDENTIAL_DIRS]
+    return sorted({os.path.realpath(p) for p in paths if p.exists()})
+
+
+def _wrapped(argv: list[str], kind: str | None, tmp: str, port: int) -> list[str]:
+    if kind != "sandbox-exec":
+        return argv
+    profile = sandbox.profile(_hidden_paths(), [tmp])
+    profile += f'(allow network-outbound (remote ip "localhost:{int(port)}"))\n'
+    return [sandbox.SANDBOX_EXEC, "-p", profile, *argv]
+
+
+def _test_env(url: str, tmp: str) -> dict:
+    env = {k: os.environ[k] for k in sandbox.PASS_ENV if k in os.environ}
+    env.update(HOME=tmp, TMPDIR=tmp, PYTHONDONTWRITEBYTECODE="1", PIP_NO_INDEX="1", npm_config_offline="true")
+    env[STANDIN_ENV] = url
+    return env
+
+
+def _run_test(argv: list[str], kind: str | None, port: int, timeout: float) -> int:
+    with tempfile.TemporaryDirectory(prefix="standin-test-") as tmp:
+        tmp = os.path.realpath(tmp)
+        try:
+            return subprocess.run(_wrapped(argv, kind, tmp, port), env=_test_env(f"http://{HOST}:{port}", tmp),
+                                  stdin=subprocess.DEVNULL, timeout=timeout).returncode
+        except FileNotFoundError as e:
+            raise TaskError(f"the test command {argv[0]} does not exist") from e
+        except subprocess.TimeoutExpired:
+            return TEST_TIMEOUT_EXIT
+
+
+def _serve_for(bundle: dict, argv: list[str], kind: str | None, timeout: float) -> tuple[str, int]:
     server = make_server(bundle, True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    url = _address(server)["url"]
+    address = _address(server)
     try:
-        return url, _run_test(argv, url, timeout)
+        return address["url"], _run_test(argv, kind, address["port"], timeout)
     finally:
         server.shutdown()
         server.server_close()
@@ -456,8 +524,12 @@ def _serve_for(bundle: dict, argv: list[str], timeout: float) -> tuple[str, int]
 
 def _test(args) -> int:
     argv = _test_argv(args)
-    url, code = _serve_for(load_bundle(args.bundle), argv, args.timeout)
-    print(json.dumps({"url": url, "argv": argv, "exit_code": code}))
+    bundle, kind = load_bundle(args.bundle), _isolation()
+    url, code = _serve_for(bundle, argv, kind, args.timeout)
+    print(json.dumps({"url": url, "argv": argv, "exit_code": code, "sandbox": kind}))
+    if kind is None:
+        print("stand-in test: WARNING no OS sandbox isolates the test command; only the environment is scrubbed",
+              file=sys.stderr)
     print(f"stand-in test: the test command ends with exit code {code}", file=sys.stderr)
     return code
 
@@ -490,9 +562,15 @@ def _serve(args) -> int:
 
 def _build_summary(report: dict) -> str:
     counts = report["coverage"]["counts"]
-    where = report["bundle"] or f"nothing; {len(report['findings'])} leak finding(s) block the copy to K"
+    where = report["bundle"] or f"the draft {report['draft']}"
+    leaks = f"; {len(report['findings'])} leak finding(s) block the publication" if report["findings"] else ""
     return (f"stand-in: {counts['stateful']} stateful, {counts['static-replay']} static-replay, "
-            f"{counts['unmodeled']} unmodeled endpoint(s); wrote {where}")
+            f"{counts['unmodeled']} unmodeled endpoint(s); wrote {where}{leaks}")
+
+
+def _print_report(report: dict) -> None:
+    print(json.dumps(report, indent=2, ensure_ascii=True))
+    print(_build_summary(report), file=sys.stderr)
 
 
 def _inputs(args) -> tuple[list[str], list[str]]:
@@ -503,22 +581,33 @@ def _inputs(args) -> tuple[list[str], list[str]]:
 
 def _build(args) -> int:
     t = state.load(args.task)
+    standin.forget_draft(t)
     captures = standin.load_captures(t, *_inputs(args))
     code, report = standin.build(t, captures, redact.load_secrets_file(args.secrets_file))
-    print(json.dumps(report, indent=2, ensure_ascii=True))
-    print(_build_summary(report), file=sys.stderr)
+    _print_report(report)
     return code
 
 
-ACTIONS = {"build": _build, "serve": _serve, "replay": _replay, "test": _test}
+def _publish(args) -> int:
+    t = state.load(args.task)
+    code, report = standin.publish(t, redact.load_secrets_file(args.secrets_file))
+    _print_report(report)
+    return code
+
+
+ACTIONS = {"build": _build, "publish": _publish, "serve": _serve, "replay": _replay, "test": _test}
+
+
+def _task_arguments(p) -> None:
+    p.add_argument("--task", required=True, help="the task folder (C) that recreate acquire printed")
+    p.add_argument("--secrets-file", help="declared secrets: a JSON list of strings, or 1 per line")
 
 
 def _build_arguments(p) -> None:
-    p.add_argument("--task", required=True, help="the task folder (C) that recreate acquire printed")
+    _task_arguments(p)
     p.add_argument("--capture", action="append", help="a redacted capture.json inside C; repeat it")
     p.add_argument("--scenario", action="append",
                    help="a scenario.json of recreate web scenario inside C; its capture is read; repeat it")
-    p.add_argument("--secrets-file", help="declared secrets: a JSON list of strings, or 1 per line")
 
 
 def _bundle_argument(p) -> None:
@@ -537,7 +626,8 @@ def _test_arguments(p) -> None:
 
 
 SUBCOMMANDS = (
-    ("build", "infer a stand-in bundle from redacted captures and copy it to K/standin/", _build_arguments),
+    ("build", "infer a stand-in bundle from redacted captures and write the draft to D/standin/", _build_arguments),
+    ("publish", "copy the sanitized draft to K/standin/ after GATE 1 and the leakage scan", _task_arguments),
     ("serve", "serve a stand-in bundle on 127.0.0.1 at a free port until stopped", _bundle_argument),
     ("replay", "replay the recorded scenarios of a bundle against a loopback stand-in", _replay_arguments),
     ("test", "serve a stand-in bundle on 127.0.0.1 for 1 test command, then stop", _test_arguments),

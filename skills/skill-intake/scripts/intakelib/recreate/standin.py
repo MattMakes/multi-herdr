@@ -6,19 +6,24 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 from functools import cached_property, partial
+from operator import itemgetter
 from urllib.parse import urlsplit
 
 from .. import index, schema, task
 from ..scan import Finding
 from ..task import Task, TaskError
-from . import app_scan, redact, runner, state
+from . import app_handoff, app_roles, app_scan, authority, redact, runner, state
 
 FORMAT = "standin-bundle/1"
 SCHEMA = "standin-bundle"
 CAPTURE_SCHEMA = "web-capture"
 SCENARIO_SCHEMA = "scenario"
 CAPTURE_LIMIT = 64 << 20
+BUNDLE_LIMIT = app_scan.MAX_ARTIFACT_BYTES
 BUNDLE_REL = "standin/bundle.json"
+DRAFT_KEY = f"D/{BUNDLE_REL}"
+SANITIZER_UNIT = "standin"
+CONTROL = "/__standin/"
 METHODS = frozenset(("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"))
 METHOD_RE = re.compile(r"^[A-Z]{1,16}$")
 SCHEMES = {"http": "http", "https": "https", "ws": "http", "wss": "https"}
@@ -29,10 +34,18 @@ MARKER = re.compile(r"\[REDACTED(?::[^\]\s]{0,64})?\]")
 MODES = ("stateful", "static-replay", "unmodeled")
 WRITES = ("create", "update", "delete")
 WRITE_METHODS = frozenset(("PUT", "PATCH", "DELETE"))
+UPDATE_METHODS = ("PUT", "PATCH")
 OPS = {("GET", False): "list", ("POST", False): "create", ("GET", True): "read", ("PUT", True): "update",
        ("PATCH", True): "update", ("DELETE", True): "delete"}
+ROUTES = (("GET", "collection", "list"), ("POST", "collection", "create"), ("GET", "item", "read"),
+          ("PUT", "item", "update"), ("PATCH", "item", "update"), ("DELETE", "item", "delete"))
+ITEM_OPS = ("read", "update", "delete")
+GONE = (404, 410)
 WEBSOCKET = "WEBSOCKET"
 MIME_LIMIT = 256
+SOURCE_MIMES = ("javascript", "ecmascript", "html", "css", "sourcemap", "typescript", "jsx", "wasm")
+SOURCE_SUFFIXES = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".map", ".html", ".htm", ".css", ".wasm")
+MARKUP = ("<!doctype", "<html", "<script")
 STATIC_REASON = "no confirmed write models this endpoint; recorded responses replay in order"
 NOT_FOUND = {"status": 404, "mime": "application/json", "respond": "body", "body": '{"error": "not_found"}'}
 
@@ -42,6 +55,14 @@ def _json(text):
         return json.loads(text)
     except (TypeError, ValueError, RecursionError):
         return None
+
+
+def _parses(text: str) -> bool:
+    try:
+        json.loads(text)
+    except (ValueError, RecursionError):
+        return False
+    return True
 
 
 @dataclass(frozen=True)
@@ -72,6 +93,10 @@ class Exchange:
     @property
     def path(self) -> str:
         return urlsplit(self.target).path
+
+    @property
+    def queried(self) -> bool:
+        return "?" in self.target
 
     @property
     def endpoint_key(self) -> tuple[str, str, str]:
@@ -149,6 +174,8 @@ def _read_valid(t: Task, rel: str, kind: str, flag) -> dict:
     errors = schema.validate(data, state.load_schema(kind))
     if errors:
         raise TaskError(f"refused {rel}: it fails {kind}.schema.json: {'; '.join(errors[:5])}")
+    if data.get("task_id") != t.id:
+        raise TaskError(f"refused {rel}: it belongs to task {data.get('task_id')}, not to task {t.id}")
     return data
 
 
@@ -257,13 +284,50 @@ def _status_ok(status) -> bool:
     return isinstance(status, int) and not isinstance(status, bool) and 100 <= status <= 599
 
 
-def _unusable(row: dict, method: str) -> str | None:
-    if method not in METHODS:
-        return "unsupported-method"
-    if not _status_ok(row.get("status")):
-        return "no-response"
+def source_body(mime, path: str, text) -> bool:
+    kind = mime.lower() if isinstance(mime, str) else ""
+    start = text.lstrip()[:16].lower() if isinstance(text, str) else ""
+    return any(p in kind for p in SOURCE_MIMES) or path.lower().endswith(SOURCE_SUFFIXES) or start.startswith(MARKUP)
+
+
+def _unsupported(row: dict, method: str, url: Url) -> bool:
+    return method not in METHODS
+
+
+def _reserved(row: dict, method: str, url: Url) -> bool:
+    return url.path.startswith(CONTROL)
+
+
+def _no_response(row: dict, method: str, url: Url) -> bool:
+    return not _status_ok(row.get("status"))
+
+
+def _redirected(row: dict, method: str, url: Url) -> bool:
+    return 300 <= row["status"] < 400
+
+
+def _source(row: dict, method: str, url: Url) -> bool:
+    return source_body(row.get("mime"), url.path, _body_text(row.get("response_body")))
+
+
+def _unparsed(row: dict, method: str, url: Url) -> bool:
+    text = _body_text(row.get("response_body"))
+    return "json" in str(row.get("mime") or "").lower() and bool(text) and not _parses(text)
+
+
+HEAD_CHECKS = ((_unsupported, "unsupported-method"), (_reserved, "reserved-path"), (_no_response, "no-response"),
+               (_redirected, "redirect"))
+BODY_CHECKS = ((_source, "source-body"), (_unparsed, "malformed"))
+
+
+def _first(checks: tuple, row: dict, method: str, url: Url) -> str | None:
+    return next((reason for check, reason in checks if check(row, method, url)), None)
+
+
+def _unusable(row: dict, method: str, url: Url) -> str | None:
     problems = (_body_problem(row.get(k)) for k in ("request_body", "response_body"))
-    return next((p for p in problems if p), None)
+    return (_first(HEAD_CHECKS, row, method, url) or next((p for p in problems if p), None)
+            or _first(BODY_CHECKS, row, method, url))
 
 
 def _seq(row: dict, position: int) -> int:
@@ -279,6 +343,10 @@ def _method(row: dict) -> str | None:
 
 def _mime(value) -> str | None:
     return value[:MIME_LIMIT] if isinstance(value, str) else None
+
+
+def _hop_url(hop) -> Url | None:
+    return split_url(hop.get("url"), HTTP_SCHEMES) if isinstance(hop, dict) else None
 
 
 class Survey:
@@ -308,10 +376,16 @@ class Survey:
         if method is None or url is None:
             self.exclude(seq, method or "", "malformed" if method is None else "bad-url")
             return
+        self._add_hops(seq, method, row)
         self._add_request(seq, method, url, row)
 
+    def _add_hops(self, seq: int, method: str, row: dict) -> None:
+        for url in filter(None, map(_hop_url, _list(row, "redirects"))):
+            self.endpoint(method, url).tally("redirect")
+            self.exclude(seq, method, "redirect")
+
     def _add_request(self, seq: int, method: str, url: Url, row: dict) -> None:
-        reason = _unusable(row, method)
+        reason = _unusable(row, method, url)
         self.endpoint(method, url).tally(reason)
         if reason:
             self.exclude(seq, method, reason)
@@ -327,8 +401,9 @@ class Survey:
         url = split_url(row.get("url"), WS_SCHEMES)
         if url is None:
             self.exclude(_seq(row, position), WEBSOCKET, "bad-url")
-        else:
-            self.endpoint(WEBSOCKET, url).reasons["websocket"] += 1
+            return
+        self.endpoint(WEBSOCKET, url).reasons["websocket"] += 1
+        self.exclude(_seq(row, position), WEBSOCKET, "websocket")
 
     def add_capture(self, scenario: str, capture: dict) -> None:
         self.scenario = scenario
@@ -353,7 +428,7 @@ def _base(x: Exchange) -> str | None:
 
 
 def collections(exchanges: list[Exchange]) -> list[tuple[str, str]]:
-    found = {(x.origin, _base(x)): None for x in exchanges if _base(x)}
+    found = {(x.origin, _base(x)): None for x in exchanges if _base(x) and not x.queried}
     return list(found)
 
 
@@ -388,25 +463,26 @@ class Resource:
         self.origin, self.collection = origin, collection
         self.item = f"{collection}/{_param(collection.count('{id') + 1)}"
         self.mine = [x for x in exchanges if self.owns(x)]
-        self.shape = self._shape()
+        shapes = self._shapes()
+        self.shape = shapes[0] if shapes else None
+        self.mixed = len({s[0] for s in shapes}) > 1
         self.id_key = self._id_key()
 
     def owns(self, x: Exchange) -> bool:
-        return x.origin == self.origin and x.template in (self.collection, self.item)
+        return x.origin == self.origin and not x.queried and x.template in (self.collection, self.item)
 
     def op(self, x: Exchange) -> str | None:
         return OPS.get((x.method, x.template == self.item))
 
-    def _shape(self) -> tuple[str | None, dict | None] | None:
+    def _shapes(self) -> list[tuple[str | None, dict | None]]:
         reads = (x for x in self.mine if self.op(x) == "list" and x.status < 400)
-        shapes = (list_shape(x.response_json) for x in reads)
-        return next((s for s in shapes if s is not None), None)
+        return [s for s in (list_shape(x.response_json) for x in reads) if s is not None]
 
     def records(self, x: Exchange) -> list[dict] | None:
-        value = x.response_json
-        if self.shape is None or list_shape(value) is None:
+        found = list_shape(x.response_json)
+        if self.shape is None or found is None or found[0] != self.shape[0]:
             return None
-        return value if self.shape[0] is None else value.get(self.shape[0])
+        return x.response_json if found[0] is None else x.response_json[found[0]]
 
     def _objects_of(self, x: Exchange) -> list[dict]:
         return self.records(x) or _objects(x.response_json)
@@ -421,24 +497,42 @@ class Resource:
         value = record.get(self.id_key) if isinstance(record, dict) else None
         return str(value) if isinstance(value, (str, int)) and not isinstance(value, bool) else None
 
+    def write_ident(self, x: Exchange) -> str | None:
+        return self.key_of(x.response_json) if self.op(x) == "create" else x.item_id()
+
 
 def _list_view(res: Resource, ident: str, x: Exchange) -> tuple[bool, object] | None:
-    records = res.records(x)
+    records = res.records(x) if x.status < 400 else None
     if records is None:
         return None
     match = [r for r in records if res.key_of(r) == ident]
     return bool(match), (match[0] if match else None)
 
 
+def _item_view(x: Exchange) -> tuple[bool, object] | None:
+    if x.status < 400:
+        return True, x.response_json
+    return (False, None) if x.status in GONE else None
+
+
 def _view(res: Resource, ident: str, x: Exchange) -> tuple[bool, object] | None:
     op = res.op(x)
     if op == "list":
         return _list_view(res, ident, x)
-    return (x.status < 400, x.response_json) if op == "read" and x.item_id() == ident else None
+    return _item_view(x) if op == "read" and x.item_id() == ident else None
+
+
+def _touches(res: Resource, ident: str, x: Exchange) -> bool:
+    return res.op(x) in WRITES and res.write_ident(x) == ident
+
+
+def _window(res: Resource, ident: str, later: list[Exchange]) -> list[Exchange]:
+    end = next((i for i, x in enumerate(later) if _touches(res, ident, x)), len(later))
+    return later[:end]
 
 
 def _views(res: Resource, ident: str, later: list[Exchange]) -> list[tuple[bool, object]]:
-    return [v for v in (_view(res, ident, x) for x in later) if v is not None]
+    return [v for v in (_view(res, ident, x) for x in _window(res, ident, later)) if v is not None]
 
 
 def _has_body(record, body) -> bool:
@@ -461,10 +555,34 @@ CONFIRMS = {"create": _created_seen, "update": _updated_seen, "delete": _deleted
 
 
 def confirmed(res: Resource, op: str, x: Exchange, later: list[Exchange]) -> bool:
-    ident = res.key_of(x.response_json) if op == "create" else x.item_id()
+    ident = res.write_ident(x)
     if ident is None or x.status >= 400:
         return False
     return CONFIRMS[op](_views(res, ident, later), x)
+
+
+def _read_problem(res: Resource, store: dict, x: Exchange) -> str | None:
+    present = x.item_id() in store
+    if x.status < 400:
+        return None if present else "unknown-state"
+    return None if x.status in GONE and not present else "error-branch"
+
+
+def _create_problem(res: Resource, store: dict, x: Exchange) -> str | None:
+    if x.status >= 400:
+        return "error-branch"
+    ident = res.key_of(x.response_json)
+    return None if ident is not None and ident not in store else "create-existing"
+
+
+def _write_problem(res: Resource, store: dict, x: Exchange) -> str | None:
+    present = x.item_id() in store
+    if x.status >= 400:
+        return "error-branch" if present else None
+    return None if present else "unknown-state"
+
+
+PROBLEMS = {"read": _read_problem, "create": _create_problem, "update": _write_problem, "delete": _write_problem}
 
 
 def _value_kind(value) -> str:
@@ -508,34 +626,36 @@ class Walk:
         self.confirmed: set[tuple[str, str]] = set()
         self.generated: dict[tuple[str, str], Generated] = {}
         self.initial: list[dict] = []
+        self.problem: str | None = None
 
-    def _list_reads(self, steps: list[Exchange]) -> list[int]:
-        return [i for i, x in enumerate(steps) if self.res.op(x) == "list" and self.res.records(x) is not None]
-
-    def _first_write(self, steps: list[Exchange]) -> int:
-        return next((i for i, x in enumerate(steps) if self.res.op(x) in WRITES), len(steps))
-
-    def _without_created(self, steps: list[Exchange], at: int) -> list[dict]:
-        created = {self.res.key_of(x.response_json) for x in steps[:at] if self.res.op(x) == "create"}
-        return [r for r in self.res.records(steps[at]) if self.res.key_of(r) not in created]
+    def _read_records(self, x: Exchange) -> list:
+        op = self.res.op(x)
+        if x.status >= 400 or op not in ("list", "read"):
+            return []
+        if op == "list":
+            return self.res.records(x) or []
+        return [x.response_json] if self.res.key_of(x.response_json) == x.item_id() else []
 
     def initial_records(self, steps: list[Exchange]) -> list[dict]:
-        lists = self._list_reads(steps)
-        if not lists:
-            return []
-        if lists[0] < self._first_write(steps):
-            return list(self.res.records(steps[lists[0]]))
-        return self._without_created(steps, lists[0])
+        known: dict[str, dict] = {}
+        touched: set[str | None] = set()
+        for x in steps:
+            if self.res.op(x) in WRITES:
+                touched.add(self.res.write_ident(x))
+                continue
+            for record in self._read_records(x):
+                key = self.res.key_of(record)
+                if key is not None and key not in touched:
+                    known.setdefault(key, record)
+        return list(known.values())
 
     def note(self, op: str, scenario: str, fields: dict) -> None:
         for name, value in fields.items():
             self.generated.setdefault((op, name), Generated()).add(scenario, value)
 
     def _create(self, store: dict, x: Exchange) -> None:
-        ident = self.res.key_of(x.response_json)
-        if ident is not None:
-            store[ident] = x.response_json
-        if ident is not None and isinstance(x.request_json, dict):
+        store[self.res.key_of(x.response_json)] = x.response_json
+        if isinstance(x.request_json, dict):
             self.note("create", x.scenario, _new_fields(x.request_json, x.response_json))
 
     def _updated(self, prev: dict, body: dict, x: Exchange) -> dict:
@@ -545,9 +665,8 @@ class Walk:
         return x.response_json
 
     def _update(self, store: dict, x: Exchange) -> None:
-        prev, body = store.get(x.item_id()), x.request_json
-        if prev is not None and isinstance(body, dict):
-            store[x.item_id()] = self._updated(prev, body, x)
+        if isinstance(x.request_json, dict):
+            store[x.item_id()] = self._updated(store[x.item_id()], x.request_json, x)
 
     def _delete(self, store: dict, x: Exchange) -> None:
         store.pop(x.item_id(), None)
@@ -555,12 +674,13 @@ class Walk:
     def _step(self, store: dict, steps: list[Exchange], i: int) -> None:
         x = steps[i]
         op = self.res.op(x)
-        if op not in WRITES:
+        check = PROBLEMS.get(op)
+        self.problem = self.problem or (check(self.res, store, x) if check else None)
+        if op not in WRITES or x.status >= 400 or self.problem:
             return
         if confirmed(self.res, op, x, steps[i + 1:]):
             self.confirmed.add((x.method, x.template))
-        if x.status < 400:
-            {"create": self._create, "update": self._update, "delete": self._delete}[op](store, x)
+        {"create": self._create, "update": self._update, "delete": self._delete}[op](store, x)
 
     def scenario(self, scenario: str, steps: list[Exchange]) -> None:
         records = self.initial_records(steps)
@@ -574,8 +694,8 @@ def _ok(res: Resource, x: Exchange) -> bool:
     return x.status < 400
 
 
-def _failed(res: Resource, x: Exchange) -> bool:
-    return x.status >= 400
+def _gone(res: Resource, x: Exchange) -> bool:
+    return x.status in GONE
 
 
 def _listed(res: Resource, x: Exchange) -> bool:
@@ -592,15 +712,15 @@ def _record_ok(res: Resource, x: Exchange) -> bool:
 
 OPERATION_RULES = (("list", "list", _listed, "records"), ("read", "read", _object_ok, "record"),
                    ("create", "create", _record_ok, "record"), ("update", "update", _ok, None),
-                   ("delete", "delete", _ok, "body"), ("missing", "read", _failed, "body"))
+                   ("delete", "delete", _ok, "body"), ("missing", "read", _gone, "body"))
 
 
 def _respond(res: Resource, x: Exchange, respond: str | None) -> str:
     return respond or ("record" if res.key_of(x.response_json) is not None else "body")
 
 
-def _operation(res: Resource, op: str, ok, respond: str | None) -> dict | None:
-    x = next((x for x in res.mine if res.op(x) == op and ok(res, x)), None)
+def _operation(res: Resource, op: str, ok, respond: str | None, methods: tuple[str, ...] = tuple(METHODS)) -> dict | None:
+    x = next((x for x in res.mine if res.op(x) == op and x.method in methods and ok(res, x)), None)
     if x is None:
         return None
     kind = _respond(res, x, respond)
@@ -610,7 +730,16 @@ def _operation(res: Resource, op: str, ok, respond: str | None) -> dict | None:
 def operations(res: Resource) -> dict:
     ops = {name: _operation(res, op, ok, respond) for name, op, ok, respond in OPERATION_RULES}
     ops["missing"] = ops["missing"] or dict(NOT_FOUND)
+    by_method = {m: _operation(res, "update", _ok, None, (m,)) for m in UPDATE_METHODS}
+    ops["methods"] = {m: spec for m, spec in by_method.items() if spec}
     return ops
+
+
+def _mixed_status(res: Resource) -> bool:
+    seen: dict[tuple[str, str | None], set] = {}
+    for x in (x for x in res.mine if x.status < 400):
+        seen.setdefault((x.method, res.op(x)), set()).add(x.status)
+    return any(len(statuses) > 1 for statuses in seen.values())
 
 
 @dataclass
@@ -647,11 +776,15 @@ def _resource_entry(res: Resource, walk: Walk, ops: dict) -> dict:
             "operations": ops, "generated": [g.entry(op, name) for (op, name), g in walk.generated.items()]}
 
 
+def _modelable(res: Resource) -> bool:
+    return res.id_key is not None and not res.mixed and not _mixed_status(res)
+
+
 def model(res: Resource, scenarios: dict[str, list[Exchange]], names: list[str]) -> Model | None:
-    if res.id_key is None:
+    if not _modelable(res):
         return None
     walk = _walk_all(res, scenarios, names)
-    if not walk.confirmed:
+    if walk.problem or not walk.confirmed:
         return None
     ops = operations(res)
     return Model(_resource_entry(res, walk, ops), _stateful_keys(res, ops, walk))
@@ -698,7 +831,7 @@ def _static_response(x: Exchange) -> dict:
 
 def static_entries(found: Survey, stateful: set) -> list[dict]:
     entries: dict[tuple[str, str, str], dict] = {}
-    for x in (x for x in found.exchanges if x.endpoint_key not in stateful):
+    for x in (x for x in found.exchanges if x.endpoint_key not in stateful or x.queried):
         _static_entry(entries, found, x)["responses"].append(_static_response(x))
     return list(entries.values())
 
@@ -727,8 +860,33 @@ def serialize(bundle: dict) -> bytes:
     return (json.dumps(bundle, indent=2, ensure_ascii=True) + "\n").encode("ascii")
 
 
+def stateful_routes(resource: dict) -> list[tuple[str, str, str]]:
+    return [(method, resource[part], op) for method, part, op in ROUTES]
+
+
+def route_map(bundle: dict) -> dict[tuple[str, str, str], tuple[dict, str]]:
+    return {(r["origin"], m, t): (r, op) for r in bundle["resources"] for m, t, op in stateful_routes(r)}
+
+
+def _route_error(routes: dict, endpoint: dict) -> str | None:
+    if endpoint["mode"] != "stateful":
+        return None
+    found = routes.get((endpoint["origin"], endpoint["method"], endpoint["template"]))
+    if found is None:
+        return f"endpoint {endpoint['endpoint_id']} is stateful but no resource serves it"
+    resource, op = found
+    needs = (op, "missing") if op in ITEM_OPS else (op,)
+    absent = [n for n in needs if resource["operations"][n] is None]
+    return f"endpoint {endpoint['endpoint_id']} is stateful but has no {absent[0]} operation" if absent else None
+
+
+def reference_errors(bundle: dict) -> list[str]:
+    errors = map(partial(_route_error, route_map(bundle)), bundle["coverage"]["endpoints"])
+    return [e for e in errors if e]
+
+
 def schema_errors(bundle) -> list[str]:
-    return schema.validate(bundle, state.load_schema(SCHEMA))
+    return schema.validate(bundle, state.load_schema(SCHEMA)) or reference_errors(bundle)
 
 
 def _strip(value):
@@ -755,61 +913,191 @@ def _differs(before, after) -> bool:
     return before != "" and before != after
 
 
-def redaction_leaks(bundle: dict, declared: list[str]) -> bool:
-    plain = _strip(bundle)
+def redaction_leaks(expanded: dict, declared: list[str]) -> bool:
+    plain = _strip(expanded)
     result = redact.Redactor(declared).json(plain)
     return result.suppressed or _differs(plain, result.data)
 
 
-def _embedded_keys(text: str) -> set[str]:
-    return {k for inner in _walk(_json(text)) if isinstance(inner, dict) for k in inner}
+def _decoded(text):
+    value = _json(text) if isinstance(text, str) and text[:1] in ("{", "[") else None
+    return value if isinstance(value, (dict, list)) else text
 
 
-def _node_names(node) -> set[str]:
+def expand(value):
+    if isinstance(value, dict):
+        return {k: _decoded(v) if k == "body" else expand(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [expand(v) for v in value]
+    return value
+
+
+def _bodies(expanded: dict) -> list:
+    return [n["body"] for n in _walk(expanded) if isinstance(n, dict) and "body" in n]
+
+
+def _resource_data(resource: dict) -> list:
+    observed = [o["values"] for g in resource["generated"] for o in g["observed"]]
+    shapes = [g["shape"] for g in resource["generated"]]
+    return [i["records"] for i in resource["initial"]] + [resource["envelope"]] + observed + shapes
+
+
+def wire_nodes(expanded: dict) -> list:
+    return _bodies(expanded) + [d for r in expanded["resources"] for d in _resource_data(r)]
+
+
+def _targets(bundle: dict) -> list[str]:
+    return [s["target"] for s in bundle["static"]] + [s["target"] for c in bundle["scenarios"] for s in c["steps"]]
+
+
+def _segments(path: str) -> set[str]:
+    return {s for s in path.split("/") if s}
+
+
+def wire_names(bundle: dict, nodes: list) -> set[str]:
+    keys = {k for n in _walk(nodes) if isinstance(n, dict) for k in n}
+    fields = {f for r in bundle["resources"] for f in (r["id_key"], r["list_key"]) if f}
+    fields |= {g["field"] for r in bundle["resources"] for g in r["generated"]}
+    paths = [e["template"] for e in bundle["coverage"]["endpoints"]] + [urlsplit(t).path for t in _targets(bundle)]
+    return keys | fields | set().union(*map(_segments, paths))
+
+
+def _values(node):
     if isinstance(node, dict):
-        return set(node)
-    return _embedded_keys(node) if isinstance(node, str) and node[:1] in ("{", "[") else set()
+        return [_values(v) for v in node.values()]
+    if isinstance(node, list):
+        return [_values(v) for v in node]
+    return node
 
 
-def wire_names(bundle: dict) -> frozenset[str]:
-    found = set().union(*map(_node_names, _walk(bundle)))
-    found |= {s for e in bundle["coverage"]["endpoints"] for s in e["template"].split("/") if s}
-    words = {w for n in found for w in index.IDENT_RE.findall(n)}
-    return frozenset(x.casefold() for x in found | words)
+def approved_names(t: Task) -> frozenset[str]:
+    items = app_handoff.read_package(t).get("items") or []
+    specs = (json.loads(authority.check(t, t.k / "handoff" / item["file"])) for item in items)
+    names = set().union(*map(app_scan.public_names, specs))
+    words = {w for n in names for w in index.IDENT_RE.findall(n)}
+    return frozenset(x.casefold() for x in names | words)
+
+
+def _name_findings(t: Task, wall, bundle: dict, nodes: list) -> list[Finding]:
+    scan = app_scan.Scan(wall, approved_names(t))
+    scan.text("\n".join(sorted(wire_names(bundle, nodes))), app_scan.DATA_RULES, True)
+    return scan.findings()
+
+
+def _value_findings(wall, bundle: dict, nodes: list) -> list[Finding]:
+    scan = app_scan.Scan(wall, frozenset())
+    scan.data([_values(n) for n in nodes] + [urlsplit(t).query for t in _targets(bundle)])
+    for mapping in (n for n in _walk(nodes) if isinstance(n, dict)):
+        scan.fields(mapping)
+    return scan.findings()
+
+
+def _carries_source(node) -> bool:
+    return isinstance(node, dict) and "mime" in node and source_body(node["mime"], "", node.get("body"))
+
+
+def _source_findings(bundle: dict) -> list[Finding]:
+    paths = (urlsplit(s["target"]).path for s in bundle["static"])
+    if any(map(_carries_source, _walk(bundle))) or any(p.lower().endswith(SOURCE_SUFFIXES) for p in paths):
+        return [Finding("source-body", "a response body of a script, style or HTML type is in the bundle", "block")]
+    return []
+
+
+def _unique(findings: list[Finding]) -> list[Finding]:
+    return list({f.check: f for f in reversed(findings)}.values())[::-1]
 
 
 def leak_findings(t: Task, bundle: dict, declared: list[str]) -> list[Finding]:
-    scan = app_scan.Scan(app_scan.load_wall(t), wire_names(bundle))
-    scan.data(bundle)
-    found = scan.findings()
-    if redaction_leaks(bundle, declared):
+    expanded = expand(bundle)
+    nodes = wire_nodes(expanded)
+    wall = app_scan.load_wall(t)
+    found = _name_findings(t, wall, bundle, nodes) + _value_findings(wall, bundle, nodes) + _source_findings(bundle)
+    if redaction_leaks(expanded, declared):
         found.append(Finding("secret", "the redaction engine still finds a secret in the bundle", "block"))
-    return found
+    return _unique(found)
 
 
-def _write(root, data: bytes) -> str:
-    (root / BUNDLE_REL).parent.mkdir(mode=0o700, exist_ok=True)
-    runner.write_under(root, BUNDLE_REL, data)
-    return str(root / BUNDLE_REL)
-
-
-def _valid(bundle: dict) -> dict:
+def _valid(bundle) -> dict:
     errors = schema_errors(bundle)
     if errors:
         raise state.SchemaFailure(f"the stand-in bundle fails {SCHEMA}.schema.json: {'; '.join(errors[:5])}")
     return bundle
 
 
-def _report(draft: str, data: bytes, bundle: dict, findings: list[Finding]) -> dict:
-    return {"draft": draft, "bundle": None, "sha256": hashlib.sha256(data).hexdigest(),
+def _sized(data: bytes) -> bytes:
+    if len(data) > BUNDLE_LIMIT:
+        raise TaskError(f"refused: the stand-in bundle is {len(data)} bytes; every reader accepts at most "
+                        f"{BUNDLE_LIMIT} bytes")
+    return data
+
+
+def draft_path(t: Task):
+    return t.d / BUNDLE_REL
+
+
+def publish_path(t: Task):
+    return t.k / BUNDLE_REL
+
+
+def _report(t: Task, data: bytes, bundle: dict, findings: list[Finding]) -> dict:
+    return {"draft": str(draft_path(t)), "bundle": None, "sha256": hashlib.sha256(data).hexdigest(),
             "coverage": bundle["coverage"], "findings": [{"check": f.check, "detail": f.detail} for f in findings]}
+
+
+def forget_draft(t: Task) -> None:
+    draft_path(t).unlink(missing_ok=True)
 
 
 def build(t: Task, captures: list[dict], declared: list[str]) -> tuple[int, dict]:
     bundle = _valid(make_bundle(captures, task.now()))
-    data = serialize(bundle)
-    report = _report(_write(t.c, data), data, bundle, leak_findings(t, bundle, declared))
-    if report["findings"]:
+    data = _sized(serialize(bundle))
+    findings = leak_findings(t, bundle, declared)
+    draft_path(t).parent.mkdir(mode=0o700, exist_ok=True)
+    runner.write_under(t.d, BUNDLE_REL, data)
+    return (1 if findings else 0), _report(t, data, bundle, findings)
+
+
+def sanitized_digest(t: Task) -> str | None:
+    ends = [w for w in app_roles.workers(t) if w.get("role") == "sanitizer" and w.get("unit") == SANITIZER_UNIT
+            and w.get("state") == "done"]
+    last = max(ends, key=itemgetter("ended_at"), default={})
+    digests = last.get("draft_sha256")
+    return digests.get(DRAFT_KEY) if isinstance(digests, dict) else None
+
+
+def _parsed(data: bytes) -> dict:
+    bundle = _json(data.decode("utf-8", "replace"))
+    if not isinstance(bundle, dict):
+        raise TaskError(f"refused {DRAFT_KEY}: it is not a JSON object")
+    return _valid(bundle)
+
+
+def _checked_draft(t: Task) -> bytes:
+    app_handoff.require_gate1_approved(t)
+    data = runner.read_under(t.d, BUNDLE_REL, BUNDLE_LIMIT)
+    if sanitized_digest(t) != hashlib.sha256(data).hexdigest():
+        raise TaskError(f"refused {DRAFT_KEY}: no done sanitizer of unit {SANITIZER_UNIT} ended on these bytes; "
+                        "run the sanitizer on the draft, then publish")
+    return data
+
+
+def _publish(t: Task, declared: list[str]) -> tuple[int, dict]:
+    data = _checked_draft(t)
+    bundle = _parsed(data)
+    findings = leak_findings(t, bundle, declared)
+    report = _report(t, data, bundle, findings)
+    if findings:
+        authority.record(t, publish_path(t), None)
         return 1, report
-    report["bundle"] = _write(t.k, data)
+    authority.record(t, publish_path(t), data)
+    report["bundle"] = str(publish_path(t))
     return 0, report
+
+
+def publish(t: Task, declared: list[str]) -> tuple[int, dict]:
+    with app_handoff.package_lock(t):
+        try:
+            return _publish(t, declared)
+        except (TaskError, state.SchemaFailure):
+            authority.record(t, publish_path(t), None)
+            raise

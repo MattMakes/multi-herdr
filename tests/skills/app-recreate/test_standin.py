@@ -1,15 +1,19 @@
 from __future__ import annotations
 
+import ast
 import copy
+import hashlib
 import http.client
 import json
+import os
 import subprocess
 import sys
 import unittest
 from pathlib import Path
 
-from base import RECREATE, RecreateTestCase, bind
+from base import INTAKE_SCRIPTS, RECREATE, RecreateTestCase, bind, operator_decision
 from intakelib import index
+from intakelib.recreate import app_roles, authority, cmd_standin, state
 
 TASK_ID = "20261207-090000-c4d5e6"
 ORIGIN = "https://app.example.test"
@@ -30,9 +34,16 @@ FINGERPRINTS = {
     "shingle_k": index.SHINGLE_K, "sample_mod": index.SAMPLE_MOD,
     "identifiers": sorted({n for n in index.IDENT_RE.findall(SOURCE_TEXT) if index.is_distinctive(n)}),
     "shingles": sorted(index.shingles(SOURCE_TEXT)),
+    "coverage": {"complete": True, "truncated": False, "fingerprinted": [], "omitted": []},
 }
 TASK_MANIFEST = {"task_id": TASK_ID, "skill": "app-recreate", "created": "2026-12-07T09:00:00+00:00", "phase": "gate1"}
 CAPTURE_REL = "runs/w-0123456789abcdef/capture.json"
+SECOND_REL = "runs/w-fedcba9876543210/capture.json"
+DRAFT_KEY = "D/standin/bundle.json"
+CAPABILITY = "todos"
+PRIVATE = "computeCartTotal_v2"
+RECREATE_DIR = INTAKE_SCRIPTS / "intakelib" / "recreate"
+STANDIN_NAMES = frozenset(("BUNDLE_REL", "STANDIN_BUNDLE"))
 
 MILK = {"id": 1, "title": "Buy milk", "done": False}
 DOG = {"id": 2, "title": "Walk dog", "done": True}
@@ -41,6 +52,7 @@ REPORT = {"id": 3, "title": "Write report", "done": False, "createdAt": CREATED_
 REPORT_DONE = {**REPORT, "done": True}
 NOT_FOUND = {"error": "not found"}
 CONFIG_TEXT = '{"theme": "dark",  "pageSize": 20}'
+PLAN = {"id": 3, "title": "Plan trip", "done": False, "createdAt": CREATED_AT}
 
 EXPECTED_MODES = {
     ("GET", "/api/todos"): "stateful",
@@ -65,10 +77,10 @@ def body(value, binary: bool = False, truncated: bool = False) -> dict | None:
 
 
 def tx(seq: int, method: str, path: str, status: int | None, request=None, response=None,
-       mime: str | None = "application/json", url: str | None = None, **flags) -> dict:
+       mime: str | None = "application/json", url: str | None = None, redirects=(), **flags) -> dict:
     return {
         "seq": seq, "step": None, "method": method, "url": url or ORIGIN + path, "status": status, "mime": mime,
-        "redirects": [], "request_headers": [{"name": "Accept", "value": "application/json"}],
+        "redirects": list(redirects), "request_headers": [{"name": "Accept", "value": "application/json"}],
         "response_headers": [{"name": "Content-Type", "value": mime or "text/plain"}],
         "request_body": body(request), "response_body": body(response, **flags), "redacted": True,
     }
@@ -93,14 +105,21 @@ def crud_transactions() -> list[dict]:
     ]
 
 
-def capture(transactions: list[dict] | None = None) -> dict:
+def clean_transactions() -> list[dict]:
+    return crud_transactions()[:10]
+
+
+FRAME = {"seq": 15, "step": None, "url": "wss://app.example.test/live", "direction": "received",
+         "opcode": 1, "data": "{}", "bytes": 2, "truncated": False, "redacted": True}
+
+
+def capture(transactions: list[dict] | None = None, frames: bool | None = None) -> dict:
     return {
         "capture_id": "w-0123456789abcdef", "task_id": TASK_ID, "created": "2026-12-07T10:00:00Z", "source": "har",
         "origins": [ORIGIN], "redaction": {"redacted": True, "count": 0, "kinds": {}},
         "navigations": [], "dom": [], "console": [], "storage": {"seeded": None, "snapshots": []},
         "http": crud_transactions() if transactions is None else transactions,
-        "websocket": [{"seq": 15, "step": None, "url": "wss://app.example.test/live", "direction": "received",
-                       "opcode": 1, "data": "{}", "bytes": 2, "truncated": False, "redacted": True}],
+        "websocket": [dict(FRAME)] if (transactions is None if frames is None else frames) else [],
         "screenshots": [], "scripts": [], "routes": {"discovered": [], "reached": []},
         "coverage_unknowns": [], "excluded": 0, "dropped": 0,
     }
@@ -138,6 +157,44 @@ def write(path: Path, data) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2), encoding="utf-8")
     return path
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def modes(report: dict) -> dict:
+    return {(e["method"], e["template"]): e["mode"] for e in report["coverage"]["endpoints"]}
+
+
+def exclusions(report: dict) -> set:
+    return {(x["seq"], x["reason"]) for x in report["coverage"]["exclusions"]}
+
+
+def standin_paths() -> set[tuple[str, str]]:
+    found = set()
+    for path in sorted(RECREATE_DIR.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for fn in (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)):
+            if any(_clean_standin(n) for n in ast.walk(fn)):
+                found.add((path.name, fn.name))
+    return found
+
+
+def _clean_standin(node) -> bool:
+    if not (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div)):
+        return False
+    parts = list(ast.walk(node))
+    on_k = any(isinstance(p, ast.Attribute) and p.attr == "k" for p in parts)
+    return on_k and any(_names_standin(p) for p in parts)
+
+
+def _names_standin(node) -> bool:
+    if isinstance(node, ast.Constant):
+        return node.value == "standin"
+    if isinstance(node, ast.Name):
+        return node.id in STANDIN_NAMES
+    return isinstance(node, ast.Attribute) and node.attr in STANDIN_NAMES
 
 
 class Server:
@@ -178,30 +235,95 @@ class StandinTestCase(RecreateTestCase):
         super().setUp()
         base = self.state / "app-recreate"
         self.c = base / "contaminated" / TASK_ID
+        self.d = base / "drafts" / TASK_ID
         self.k = base / "clean" / TASK_ID
-        for sub in (self.c / "runs", base / "drafts" / TASK_ID / "drafts", self.k / "handoff"):
+        for sub in (self.c / "runs", self.d / "drafts", self.k / "handoff"):
             sub.mkdir(parents=True)
         write(self.c / "task.json", TASK_MANIFEST)
         for name, data in (("inventory.json", INVENTORY), ("fingerprints.json", FINGERPRINTS)):
             bind(self.c, self.c / name, data)
         self.bundle_path = self.k / "standin" / "bundle.json"
+        self.draft_path = self.d / "standin" / "bundle.json"
+        self.approved = False
+        self.ends = 0
+
+    def task(self):
+        return state.load(str(self.c))
 
     def build(self, data: dict | None = None, *extra: str) -> subprocess.CompletedProcess:
         write(self.c / CAPTURE_REL, capture() if data is None else data)
         return self.run_recreate("standin", "build", "--task", str(self.c), "--capture",
                                  str(self.c / CAPTURE_REL), *extra)
 
-    def built(self) -> dict:
-        r = self.build()
-        self.assertEqual(r.returncode, 0, r.stderr)
+    def report(self, data: dict | None = None, code: int = 0) -> dict:
+        r = self.build(data)
+        self.assertEqual(r.returncode, code, r.stdout + r.stderr)
         return json.loads(r.stdout)
+
+    def approve(self) -> None:
+        if self.approved:
+            return
+        caps = [{"capability_id": CAPABILITY, "depends_on": [], "wave": 1, "unknowns": []}]
+        listing = bind(self.c, self.c / "capabilities.json", {
+            "schema_version": 1, "target": {"kind": "web"}, "unknowns": [], "capabilities": caps})
+        packet = bind(self.c, self.c / "gate1-packet.json", {
+            "status": "awaiting-operator", "capabilities": caps,
+            "capability_list": {"sha256": sha256(listing.read_bytes())}})
+        operator_decision(self.c, {
+            "proceed": True, "task_id": TASK_ID, "decided": "2026-12-07T10:00:00+00:00",
+            "packet_sha256": sha256(packet.read_bytes()), "target_language": "python",
+            "target_language_source": "operator", "destination_path": str(self.tmp / "dest"),
+            "dependency_policy": "stdlib-only", "allowed_dependencies": [], "capabilities": {CAPABILITY: "build"},
+            "acknowledged_findings": []})
+        write(self.c / "task.json", {**TASK_MANIFEST, "gate1": "approved", "phase": "gate1-approved"})
+        self.approved = True
+
+    def sanitize(self, digest: str | None = None, end_state: str = "done") -> None:
+        log = app_roles.log_path(self.task())
+        log.parent.mkdir(parents=True, exist_ok=True)
+        self.ends += 1
+        rid = f"r-{self.ends}"
+        start = {"kind": "start", "id": rid, "role": "sanitizer", "unit": "standin", "run_id": None, "fix": None,
+                 "worker": "w", "brief": "b", "status_file": str(self.tmp / "status.json"), "snapshot": "s",
+                 "started": "2026-12-07T10:00:00+00:00", "mode": "fleet"}
+        end = {"kind": "end", "id": rid, "state": end_state, "at": "2026-12-07T10:05:00+00:00", "incidents": []}
+        if end_state == "done":
+            end["draft_sha256"] = {DRAFT_KEY: digest or sha256(self.draft_path.read_bytes())}
+        with open(log, "a", encoding="utf-8") as f:
+            f.write(json.dumps(start) + "\n" + json.dumps(end) + "\n")
+
+    def publish(self, *extra: str) -> subprocess.CompletedProcess:
+        return self.run_recreate("standin", "publish", "--task", str(self.c), *extra)
+
+    def published(self) -> None:
+        self.approve()
+        self.sanitize()
+        r = self.publish()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def built(self, data: dict | None = None) -> dict:
+        report = self.report(data)
+        self.published()
+        return report
 
     def bundle(self) -> dict:
         return json.loads(self.bundle_path.read_text(encoding="utf-8"))
 
-    def serve(self) -> Server:
-        self.built()
+    def serve(self, data: dict | None = None) -> Server:
+        self.built(data)
         return Server(self, self.bundle_path)
+
+    def replay(self, path: Path | None = None) -> tuple[int, dict]:
+        r = self.run_recreate("standin", "replay", "--bundle", str(path or self.bundle_path))
+        return r.returncode, json.loads(r.stdout) if r.stdout else {"stderr": r.stderr}
+
+    def hand_off(self, names: list[str]) -> None:
+        spec = bind(self.c, self.k / "handoff" / CAPABILITY / "spec.json",
+                    {"public_contract": [{"name": n} for n in names]})
+        bind(self.c, self.k / "handoff" / "package.json", {
+            "task_id": TASK_ID, "created": "2026-12-07T10:00:00+00:00",
+            "items": [{"unit_id": CAPABILITY, "file": f"{CAPABILITY}/spec.json",
+                       "sha256": sha256(spec.read_bytes())}]})
 
 
 class RefusalTest(StandinTestCase):
@@ -210,17 +332,19 @@ class RefusalTest(StandinTestCase):
         unflagged["redaction"]["redacted"] = False
         raw_tx = capture()
         raw_tx["http"][2]["redacted"] = False
+        raw_frame = capture()
+        raw_frame["websocket"][0]["redacted"] = False
         suppressed = capture()
         suppressed["redaction"]["kinds"] = {"suppressed": 1}
         missing = capture()
         del missing["redaction"]
-        for name, data in (("top", unflagged), ("transaction", raw_tx), ("suppressed", suppressed),
-                           ("missing", missing)):
+        for name, data in (("top", unflagged), ("transaction", raw_tx), ("frame", raw_frame),
+                           ("suppressed", suppressed), ("missing", missing)):
             with self.subTest(name):
                 r = self.build(data)
                 self.assertEqual(r.returncode, 2, r.stderr)
                 self.assertIn("redact", r.stderr)
-                self.assertFalse(self.bundle_path.exists())
+                self.assertFalse(self.draft_path.exists())
 
     def test_build_refuses_a_capture_that_fails_the_capture_schema(self) -> None:
         data = capture()
@@ -228,7 +352,23 @@ class RefusalTest(StandinTestCase):
         r = self.build(data)
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn("web-capture.schema.json", r.stderr)
-        self.assertFalse(self.bundle_path.exists())
+        self.assertFalse(self.draft_path.exists())
+
+    def test_build_refuses_a_capture_of_another_task(self) -> None:
+        data = capture()
+        data["task_id"] = "20261207-090000-ffffff"
+        r = self.build(data)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("task", r.stderr)
+        self.assertFalse(self.draft_path.exists())
+
+    def test_build_refuses_a_capture_that_is_a_symlink(self) -> None:
+        real = write(self.c / "runs" / "real.json", capture())
+        link = self.c / "runs" / "link.json"
+        os.symlink(real, link)
+        r = self.run_recreate("standin", "build", "--task", str(self.c), "--capture", str(link))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertFalse(self.draft_path.exists())
 
     def test_build_refuses_a_scenario_that_is_not_redacted(self) -> None:
         write(self.c / CAPTURE_REL, capture())
@@ -238,35 +378,67 @@ class RefusalTest(StandinTestCase):
         r = self.run_recreate("standin", "build", "--task", str(self.c), "--scenario", str(path))
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn("redact", r.stderr)
-        self.assertFalse(self.bundle_path.exists())
+        self.assertFalse(self.draft_path.exists())
 
     def test_build_refuses_a_capture_outside_the_contaminated_side(self) -> None:
         outside = write(self.tmp / "capture.json", capture())
         r = self.run_recreate("standin", "build", "--task", str(self.c), "--capture", str(outside))
         self.assertEqual(r.returncode, 2, r.stderr)
-        self.assertFalse(self.bundle_path.exists())
+        self.assertFalse(self.draft_path.exists())
 
-    def test_build_refuses_a_leak_and_writes_nothing_to_the_clean_side(self) -> None:
+    def test_build_reports_a_leak_and_writes_nothing_to_the_clean_side(self) -> None:
         leaks = {
             "identifiers": {"error": "failed in computeCartTotal_v2 at line 4"},
             "source-name": {"note": "served by widgetforge"},
             "secret": {"session": "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"},
+            "source-path": {"trace": "read " + str(self.c / "quarantine" / "src" / "totals.js")},
         }
         for check, payload in leaks.items():
             with self.subTest(check):
                 data = capture([*crud_transactions(), tx(16, "GET", "/api/status", 200, response=payload)])
-                r = self.build(data)
-                self.assertEqual(r.returncode, 1, r.stderr)
-                report = json.loads(r.stdout)
+                report = self.report(data, 1)
                 self.assertIn(check, {f["check"] for f in report["findings"]})
                 self.assertFalse(self.bundle_path.exists())
 
-    def test_build_refuses_a_declared_secret(self) -> None:
+    def test_build_reports_a_declared_secret(self) -> None:
         secrets = write(self.tmp / "secrets.json", ["Walk dog"])
         r = self.build(None, "--secrets-file", str(secrets))
         self.assertEqual(r.returncode, 1, r.stderr)
         self.assertIn("secret", {f["check"] for f in json.loads(r.stdout)["findings"]})
         self.assertFalse(self.bundle_path.exists())
+
+    def test_a_credential_field_of_a_json_body_is_a_finding(self) -> None:
+        payload = {"profile": {"name": "Ann", "session id": "q8Zr2mVxKp"}}
+        data = capture([*clean_transactions(), tx(16, "GET", "/api/me", 200, response=payload)])
+        report = self.report(data, 1)
+        self.assertIn("secret", {f["check"] for f in report["findings"]})
+
+    def test_a_json_body_that_does_not_parse_is_excluded(self) -> None:
+        data = capture([*clean_transactions(), tx(16, "GET", "/api/me", 200, response='{"token": "q8Z')])
+        report = self.report(data)
+        self.assertIn((16, "malformed"), exclusions(report))
+        self.assertNotIn("q8Z", self.draft_path.read_text(encoding="utf-8"))
+
+    def test_a_private_identifier_in_a_key_needs_a_handed_off_public_name(self) -> None:
+        data = capture([*clean_transactions(), tx(16, "GET", "/api/cart", 200, response={PRIVATE: 5})])
+        report = self.report(data, 1)
+        self.assertIn("identifiers", {f["check"] for f in report["findings"]})
+        self.hand_off([PRIVATE])
+        self.assertEqual(self.report(data)["findings"], [])
+
+    def test_a_public_name_does_not_clear_the_same_name_in_a_value(self) -> None:
+        self.hand_off([PRIVATE])
+        data = capture([*clean_transactions(), tx(16, "GET", "/api/cart", 200, response={"note": PRIVATE})])
+        report = self.report(data, 1)
+        self.assertIn("identifiers", {f["check"] for f in report["findings"]})
+
+    def test_build_refuses_a_bundle_larger_than_the_reader_limit(self) -> None:
+        big = "x" * 200_000
+        rows = [tx(n, "GET", f"/api/page{n}", 200, response={"text": big}) for n in range(1, 5)]
+        r = self.build(capture(rows))
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("1000000", r.stderr)
+        self.assertFalse(self.draft_path.exists())
 
     def test_serve_refuses_a_bundle_that_fails_the_schema(self) -> None:
         bad = write(self.k / "standin" / "bad.json", {"format": "standin-bundle/1"})
@@ -274,31 +446,140 @@ class RefusalTest(StandinTestCase):
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn("standin-bundle", r.stderr)
 
+    def test_serve_refuses_a_stateful_route_that_cannot_answer(self) -> None:
+        self.built()
+        no_resource = self.bundle()
+        no_resource["resources"] = []
+        null_read = self.bundle()
+        null_read["resources"][0]["operations"]["read"] = None
+        for name, data in (("no-resource", no_resource), ("null-operation", null_read)):
+            with self.subTest(name):
+                path = write(self.k / "standin" / f"{name}.json", data)
+                r = self.run_recreate("standin", "serve", "--bundle", str(path))
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("stateful", r.stderr)
+
+
+class PublishTest(StandinTestCase):
+    def test_build_writes_the_draft_side_only(self) -> None:
+        report = self.report()
+        self.assertEqual(report["draft"], str(self.draft_path))
+        self.assertEqual(report["sha256"], sha256(self.draft_path.read_bytes()))
+        self.assertFalse(self.bundle_path.exists())
+
+    def test_publish_records_the_sanitized_draft_in_the_authority_root(self) -> None:
+        self.report()
+        self.published()
+        self.assertEqual(self.bundle_path.read_bytes(), self.draft_path.read_bytes())
+        self.assertEqual(authority.check(self.task(), self.bundle_path), self.draft_path.read_bytes())
+
+    def test_publish_needs_a_done_sanitizer_on_the_same_draft(self) -> None:
+        self.report()
+        self.approve()
+        cases = (("none", None), ("other-digest", "0" * 64), ("error", "error"))
+        for name, how in cases:
+            with self.subTest(name):
+                if how == "error":
+                    self.sanitize(end_state="error")
+                elif how:
+                    self.sanitize(how)
+                r = self.publish()
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("sanitizer", r.stderr)
+                self.assertFalse(self.bundle_path.exists())
+
+    def test_a_sanitizer_of_an_earlier_draft_does_not_count(self) -> None:
+        self.report()
+        self.approve()
+        self.sanitize()
+        self.report(capture(clean_transactions()))
+        r = self.publish()
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("sanitizer", r.stderr)
+
+    def test_publish_needs_an_approved_gate1(self) -> None:
+        self.report()
+        self.sanitize()
+        r = self.publish()
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("GATE 1", r.stderr)
+        self.assertFalse(self.bundle_path.exists())
+
+    def test_publish_scans_the_draft_again(self) -> None:
+        self.report()
+        draft = json.loads(self.draft_path.read_text(encoding="utf-8"))
+        draft["static"][0]["responses"][0]["body"] = json.dumps({"note": f"see {PRIVATE}"})
+        self.draft_path.write_text(json.dumps(draft), encoding="utf-8")
+        self.approve()
+        self.sanitize()
+        r = self.publish()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("identifiers", {f["check"] for f in json.loads(r.stdout)["findings"]})
+        self.assertFalse(self.bundle_path.exists())
+
+    def test_publish_refuses_a_script_body_that_the_sanitizer_added(self) -> None:
+        self.report()
+        draft = json.loads(self.draft_path.read_text(encoding="utf-8"))
+        draft["static"][0]["responses"][0].update(mime="text/html", body="<!DOCTYPE html><p>hi</p>")
+        self.draft_path.write_text(json.dumps(draft), encoding="utf-8")
+        self.approve()
+        self.sanitize()
+        r = self.publish()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("source-body", {f["check"] for f in json.loads(r.stdout)["findings"]})
+
+    def test_a_failed_publish_removes_the_earlier_bundle(self) -> None:
+        self.built()
+        self.assertTrue(self.bundle_path.exists())
+        self.report(capture([*clean_transactions(), tx(16, "GET", "/api/x", 200, response={"n": PRIVATE})]), 1)
+        self.sanitize()
+        r = self.publish()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertFalse(self.bundle_path.exists())
+        self.assertNotIn("K/standin/bundle.json", authority.recorded(self.task()))
+
+    def test_a_failed_build_removes_the_earlier_draft(self) -> None:
+        self.report()
+        bad = capture()
+        bad["extra"] = 1
+        self.assertEqual(self.build(bad).returncode, 2)
+        self.assertFalse(self.draft_path.exists())
+
+    def test_only_standin_publish_writes_the_clean_standin_path(self) -> None:
+        writers = {("standin.py", "publish_path")}
+        readers = {("app_roles.py", "_clean_reads"), ("app_roles.py", "_standin_section"),
+                   ("gate2.py", "load_standin")}
+        found = standin_paths()
+        self.assertEqual(found - readers, writers)
+
 
 class CoverageTest(StandinTestCase):
     def test_every_recorded_endpoint_has_its_mode(self) -> None:
-        report = self.built()
-        modes = {(e["method"], e["template"]): e["mode"] for e in report["coverage"]["endpoints"]}
-        self.assertEqual(modes, EXPECTED_MODES)
+        report = self.report()
+        self.assertEqual(modes(report), EXPECTED_MODES)
         self.assertEqual(report["coverage"]["counts"], {"stateful": 5, "static-replay": 2, "unmodeled": 4})
 
     def test_unmodeled_endpoints_and_exclusions_carry_a_reason(self) -> None:
-        coverage = self.built()["coverage"]
+        coverage = self.report()["coverage"]
         reasons = {(e["method"], e["template"]): e["reason"] for e in coverage["endpoints"]}
         self.assertEqual(reasons[("GET", "/api/avatar/{id}")], "binary-body")
         self.assertEqual(reasons[("OPTIONS", "/api/todos")], "unsupported-method")
         self.assertEqual(reasons[("GET", "/api/slow")], "no-response")
         self.assertIsNone(reasons[("GET", "/api/todos")])
-        excluded = {(x["seq"], x["reason"]) for x in coverage["exclusions"]}
-        self.assertEqual(excluded, {(11, "binary-body"), (12, "unsupported-method"), (13, "no-response"),
-                                    (14, "bad-url")})
+        self.assertEqual(exclusions({"coverage": coverage}), {
+            (11, "binary-body"), (12, "unsupported-method"), (13, "no-response"), (14, "bad-url"),
+            (15, "websocket")})
 
-    def test_bundle_matches_its_schema_and_hides_the_origin(self) -> None:
+    def test_every_stateful_endpoint_has_a_resource_route(self) -> None:
         self.built()
-        self.assertEqual(self.schema_errors(self.bundle(), "standin-bundle"), [])
-        text = self.bundle_path.read_text(encoding="utf-8")
-        self.assertNotIn("example.test", text)
-        self.assertNotIn(str(self.c), text)
+        bundle = self.bundle()
+        resource = bundle["resources"][0]
+        stateful = {(e["method"], e["template"]) for e in bundle["coverage"]["endpoints"] if e["mode"] == "stateful"}
+        self.assertEqual(stateful, {("GET", resource["collection"]), ("POST", resource["collection"]),
+                                    ("GET", resource["item"]), ("PUT", resource["item"]),
+                                    ("DELETE", resource["item"])})
+        self.assertNotIn(None, [resource["operations"][op] for op in ("list", "create", "read", "update", "delete")])
+        self.assertNotIn("example.test", self.bundle_path.read_text(encoding="utf-8"))
 
     def test_initial_state_and_generated_fields_are_inferred(self) -> None:
         self.built()
@@ -316,30 +597,157 @@ class CoverageTest(StandinTestCase):
         path = write(self.c / "runs" / "w-1111111111111111" / "scenario.json", scenario_record())
         r = self.run_recreate("standin", "build", "--task", str(self.c), "--scenario", str(path))
         self.assertEqual(r.returncode, 0, r.stderr)
-        modes = {(e["method"], e["template"]): e["mode"] for e in json.loads(r.stdout)["coverage"]["endpoints"]}
-        self.assertEqual(modes, EXPECTED_MODES)
+        self.assertEqual(modes(json.loads(r.stdout)), EXPECTED_MODES)
 
     def test_a_write_without_a_later_read_is_static(self) -> None:
-        unconfirmed = [t for t in crud_transactions() if t["seq"] in (1, 2)]
-        report = json.loads(self.build(capture(unconfirmed)).stdout)
-        modes = {(e["method"], e["template"]): e["mode"] for e in report["coverage"]["endpoints"]}
-        self.assertEqual(modes[("POST", "/api/todos")], "static-replay")
-        self.assertEqual(modes[("GET", "/api/todos")], "static-replay")
+        report = self.report(capture(crud_transactions()[:2]))
+        self.assertEqual(modes(report)[("POST", "/api/todos")], "static-replay")
+        self.assertEqual(modes(report)[("GET", "/api/todos")], "static-replay")
+
+    def test_script_html_and_source_map_bodies_never_enter_the_bundle(self) -> None:
+        script = "function computeTotals(){return 1}"
+        rows = [*clean_transactions(),
+                tx(16, "GET", "/static/app.js", 200, response=script, mime="application/javascript"),
+                tx(17, "GET", "/static/app.js.map", 200, response={"version": 3, "sources": ["a.js"]}),
+                tx(18, "GET", "/home", 200, response="<html><body>hi</body></html>", mime="text/html"),
+                tx(19, "GET", "/legacy", 200, response="<!DOCTYPE html><p>x</p>", mime="text/plain")]
+        report = self.report(capture(rows))
+        self.assertTrue({(16, "source-body"), (17, "source-body"), (18, "source-body"),
+                         (19, "source-body")} <= exclusions(report))
+        for template in ("/static/app.js", "/static/app.js.map", "/home", "/legacy"):
+            self.assertEqual(modes(report)[("GET", template)], "unmodeled")
+        text = self.draft_path.read_text(encoding="utf-8")
+        for leaked in ("computeTotals", '\\"sources\\"', "<html", "DOCTYPE"):
+            self.assertNotIn(leaked, text)
+
+    def test_the_control_namespace_is_reserved(self) -> None:
+        rows = [*clean_transactions(), tx(16, "GET", "/__standin/coverage", 200, response={"app": 1})]
+        report = self.report(capture(rows))
+        self.assertIn((16, "reserved-path"), exclusions(report))
+        self.assertEqual(modes(report)[("GET", "/__standin/coverage")], "unmodeled")
+
+    def test_redirects_are_reported_as_unmodeled(self) -> None:
+        hop = [{"url": ORIGIN + "/old-config", "status": 301}]
+        rows = [*clean_transactions(), tx(16, "GET", "/api/config", 200, response=CONFIG_TEXT, redirects=hop),
+                tx(17, "GET", "/go", 302, mime=None)]
+        report = self.report(capture(rows))
+        self.assertEqual(modes(report)[("GET", "/old-config")], "unmodeled")
+        self.assertEqual(modes(report)[("GET", "/go")], "unmodeled")
+        self.assertTrue({(16, "redirect"), (17, "redirect")} <= exclusions(report))
+
+
+class InferenceTest(StandinTestCase):
+    def assert_replays(self, rows: list[dict]) -> dict:
+        report = self.built(capture(rows))
+        code, result = self.replay()
+        self.assertEqual(code, 0, result)
+        self.assertEqual(result["scenarios"][0]["status"], "passed")
+        self.assertEqual(len(result["scenarios"][0]["steps"]), len(rows))
+        return report
+
+    def test_an_item_only_history_starts_from_the_first_read(self) -> None:
+        rows = [tx(1, "GET", "/api/todos/1", 200, response=MILK),
+                tx(2, "PATCH", "/api/todos/1", 200, request={"done": True}, response={**MILK, "done": True}),
+                tx(3, "GET", "/api/todos/1", 200, response={**MILK, "done": True})]
+        report = self.assert_replays(rows)
+        self.assertEqual(modes(report)[("PATCH", "/api/todos/{id}")], "stateful")
+        self.assertEqual(self.bundle()["resources"][0]["initial"][0]["records"], [MILK])
+
+    def test_a_delete_with_no_known_earlier_state_stays_static(self) -> None:
+        rows = [tx(1, "DELETE", "/api/todos/2", 204, mime=None),
+                tx(2, "GET", "/api/todos/2", 404, response=NOT_FOUND),
+                tx(3, "GET", "/api/todos", 200, response=[MILK])]
+        report = self.assert_replays(rows)
+        self.assertEqual(modes(report)[("DELETE", "/api/todos/{id}")], "static-replay")
+
+    def test_a_queried_list_replays_its_recorded_responses(self) -> None:
+        rows = [tx(1, "GET", "/api/todos?active=1", 200, response=[]),
+                tx(2, "POST", "/api/todos", 201, request={"title": "Write report", "done": False}, response=REPORT),
+                tx(3, "GET", "/api/todos/3", 200, response=REPORT),
+                tx(4, "PATCH", "/api/todos/3", 200, request={"done": True}, response=REPORT_DONE),
+                tx(5, "GET", "/api/todos/3", 200, response=REPORT_DONE),
+                tx(6, "GET", "/api/todos?active=1", 200, response=[])]
+        self.assert_replays(rows)
+
+    def test_put_and_patch_keep_their_own_status(self) -> None:
+        milk_done = {**MILK, "done": True}
+        dog_open = {**DOG, "done": False}
+        rows = [tx(1, "GET", "/api/todos", 200, response=[MILK, DOG]),
+                tx(2, "PUT", "/api/todos/1", 204, request={"title": "Buy milk", "done": True}, mime=None),
+                tx(3, "GET", "/api/todos/1", 200, response=milk_done),
+                tx(4, "PATCH", "/api/todos/2", 200, request={"done": False}, response=dog_open),
+                tx(5, "GET", "/api/todos/2", 200, response=dog_open)]
+        report = self.assert_replays(rows)
+        self.assertEqual(modes(report)[("PUT", "/api/todos/{id}")], "stateful")
+        self.assertEqual(modes(report)[("PATCH", "/api/todos/{id}")], "stateful")
+
+    def test_a_failed_create_keeps_the_resource_static(self) -> None:
+        rows = [tx(1, "GET", "/api/todos", 200, response=[MILK, DOG]),
+                tx(2, "POST", "/api/todos", 409, request={"title": "Buy milk"}, response={"error": "duplicate"}),
+                tx(3, "POST", "/api/todos", 201, request={"title": "Write report", "done": False}, response=REPORT),
+                tx(4, "GET", "/api/todos/3", 200, response=REPORT)]
+        report = self.assert_replays(rows)
+        self.assertEqual(modes(report)[("POST", "/api/todos")], "static-replay")
+
+    def test_a_create_that_returns_an_existing_item_is_not_a_create(self) -> None:
+        rows = [tx(1, "GET", "/api/todos", 200, response=[MILK, DOG]),
+                tx(2, "POST", "/api/todos", 200, request={"title": "Buy milk"}, response=MILK),
+                tx(3, "GET", "/api/todos/1", 200, response=MILK)]
+        report = self.assert_replays(rows)
+        self.assertEqual(modes(report)[("POST", "/api/todos")], "static-replay")
+
+    def test_a_failed_read_does_not_confirm_a_delete(self) -> None:
+        rows = [tx(1, "GET", "/api/todos", 200, response=[MILK, DOG]),
+                tx(2, "DELETE", "/api/todos/1", 204, mime=None),
+                tx(3, "GET", "/api/todos/1", 503, response={"error": "busy"})]
+        report = self.assert_replays(rows)
+        self.assertEqual(modes(report)[("DELETE", "/api/todos/{id}")], "static-replay")
+
+    def test_a_read_after_the_next_write_does_not_confirm(self) -> None:
+        rows = [tx(1, "GET", "/api/todos", 200, response=[MILK, DOG]),
+                tx(2, "PATCH", "/api/todos/1", 200, request={"done": True}, response={**MILK, "done": True}),
+                tx(3, "DELETE", "/api/todos/1", 204, mime=None),
+                tx(4, "GET", "/api/todos", 200, response=[DOG])]
+        report = self.assert_replays(rows)
+        self.assertEqual(modes(report)[("PATCH", "/api/todos/{id}")], "static-replay")
+        self.assertEqual(modes(report)[("DELETE", "/api/todos/{id}")], "stateful")
+
+    def test_a_change_of_list_shape_keeps_the_resource_static(self) -> None:
+        rows = [tx(1, "GET", "/api/todos", 200, response=[MILK]),
+                tx(2, "POST", "/api/todos", 201, request={"title": "Write report", "done": False}, response=REPORT),
+                tx(3, "GET", "/api/todos", 200, response={"items": [MILK, REPORT], "total": 2})]
+        report = self.assert_replays(rows)
+        self.assertEqual(modes(report)[("GET", "/api/todos")], "static-replay")
 
 
 class ReplayTest(StandinTestCase):
-    def test_server_binds_an_ephemeral_loopback_port(self) -> None:
+    def test_server_listens_on_loopback_only(self) -> None:
         server = self.serve()
         self.assertEqual(server.address["host"], "127.0.0.1")
-        self.assertGreater(server.port, 0)
         self.assertEqual(server.address["url"], f"http://127.0.0.1:{server.port}")
+        listener = cmd_standin.make_server(self.bundle(), True)
+        self.addCleanup(listener.server_close)
+        self.assertEqual(listener.server_address[0], "127.0.0.1")
+        self.assertGreater(listener.server_address[1], 0)
+
+    def test_the_test_command_gets_a_scrubbed_environment_and_no_contaminated_side(self) -> None:
+        self.built()
+        probe = (f"import os, sys\n"
+                 f"if 'STANDIN_PROBE_SECRET' in os.environ or 'RECREATE_STANDIN_URL' not in os.environ: sys.exit(3)\n"
+                 f"try:\n    open({str(self.c / 'task.json')!r}).read()\nexcept OSError:\n    sys.exit(0)\n"
+                 f"sys.exit(4)\n")
+        env = {**os.environ, "STANDIN_PROBE_SECRET": "1"}
+        r = self.run_recreate("standin", "test", "--bundle", str(self.bundle_path), "--", sys.executable, "-I",
+                              "-c", probe, env=env)
+        kind = json.loads(r.stdout)["sandbox"]
+        self.assertEqual(r.returncode, 0 if kind == "sandbox-exec" else 4, r.stderr)
+        self.assertEqual("WARNING" in r.stderr, kind is None)
 
     def test_create_read_update_delete_read_is_stateful(self) -> None:
         server = self.serve()
         self.assertEqual(server.json("GET", "/api/todos"), (200, [MILK, DOG]))
         status, created = server.json("POST", "/api/todos", {"title": "Plan trip", "done": False})
-        self.assertEqual((status, created), (201, {"id": 3, "title": "Plan trip", "done": False,
-                                                   "createdAt": CREATED_AT}))
+        self.assertEqual((status, created), (201, PLAN))
         self.assertEqual(server.json("GET", "/api/todos/3"), (200, created))
         status, updated = server.json("PUT", "/api/todos/3", {"title": "Plan trip", "done": True})
         self.assertEqual((status, updated), (200, {**created, "done": True}))
@@ -350,11 +758,14 @@ class ReplayTest(StandinTestCase):
 
     def test_reset_restores_the_initial_state(self) -> None:
         server = self.serve()
-        first = server.json("POST", "/api/todos", {"title": "One", "done": False})
-        server.json("DELETE", "/api/todos/1")
+        self.assertEqual(server.json("POST", "/api/todos", {"title": "One", "done": False}),
+                         (201, {"id": 3, "title": "One", "done": False, "createdAt": CREATED_AT}))
+        self.assertEqual(server.call("DELETE", "/api/todos/1")[0], 204)
+        self.assertEqual(server.json("GET", "/api/todos")[1], [DOG, {**PLAN, "title": "One"}])
         self.assertEqual(server.json("POST", "/__standin/reset"), (200, {"reset": True, "scenario": None}))
         self.assertEqual(server.json("GET", "/api/todos"), (200, [MILK, DOG]))
-        self.assertEqual(server.json("POST", "/api/todos", {"title": "One", "done": False}), first)
+        self.assertEqual(server.json("POST", "/api/todos", {"title": "One", "done": False}),
+                         (201, {"id": 3, "title": "One", "done": False, "createdAt": CREATED_AT}))
 
     def test_static_and_unmodeled_endpoints(self) -> None:
         server = self.serve()
@@ -372,7 +783,7 @@ class ReplayTest(StandinTestCase):
         self.assertEqual(server.json("GET", "/api/todos"), (200, [MILK, DOG]))
 
     def test_replay_passes_and_repeats_identically(self) -> None:
-        self.built()
+        self.built(capture(clean_transactions()))
         runs = [self.run_recreate("standin", "replay", "--bundle", str(self.bundle_path)) for _ in range(2)]
         for r in runs:
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -380,6 +791,37 @@ class ReplayTest(StandinTestCase):
         self.assertEqual([s["status"] for s in report["scenarios"]], ["passed"])
         self.assertEqual(len(report["scenarios"][0]["steps"]), 10)
         self.assertEqual(runs[0].stdout, runs[1].stdout)
+
+    def test_a_scenario_with_excluded_exchanges_is_incomplete(self) -> None:
+        self.built()
+        code, result = self.replay()
+        self.assertEqual(code, 1, result)
+        scenario = result["scenarios"][0]
+        self.assertEqual((scenario["status"], scenario["excluded"]), ("incomplete", 5))
+        self.assertTrue(all(s["match"] for s in scenario["steps"]))
+
+    def test_a_scenario_with_no_step_is_incomplete(self) -> None:
+        self.built(capture([tx(1, "GET", "/api/slow", None, mime=None)]))
+        code, result = self.replay()
+        self.assertEqual(code, 1, result)
+        self.assertEqual(result["scenarios"][0]["status"], "incomplete")
+        self.assertEqual(result["scenarios"][0]["steps"], [])
+
+    def test_replay_fails_on_a_changed_status_or_mime(self) -> None:
+        self.built(capture(clean_transactions()))
+        for name, change in (("status", {"status": 500}), ("mime", {"mime": "text/html"})):
+            with self.subTest(name):
+                bundle = self.bundle()
+                bundle["scenarios"][0]["steps"][8]["expect"].update(change)
+                code, result = self.replay(write(self.k / "standin" / f"{name}.json", bundle))
+                self.assertEqual(code, 1, result)
+                self.assertEqual(result["scenarios"][0]["status"], "failed")
+                self.assertFalse(result["scenarios"][0]["steps"][8]["match"])
+
+    def test_json_comparison_keeps_the_type(self) -> None:
+        self.assertTrue(cmd_standin.same_body('{"a": true, "b": 1}', '{"b": 1, "a": true}'))
+        self.assertFalse(cmd_standin.same_body('{"a": true}', '{"a": 1}'))
+        self.assertFalse(cmd_standin.same_body('{"a": 1}', '{"a": 1.0}'))
 
     def test_a_har_import_of_recreate_web_replays_offline(self) -> None:
         script = tx(9, "GET", "/app.js", 200, response="console.log(1);", mime="application/javascript")
@@ -391,29 +833,44 @@ class ReplayTest(StandinTestCase):
         capture_path = self.c / json.loads(imported.stdout)["capture"]
         r = self.run_recreate("standin", "build", "--task", str(self.c), "--capture", str(capture_path))
         self.assertEqual(r.returncode, 0, r.stderr)
-        modes = {(e["method"], e["template"]): e["mode"] for e in json.loads(r.stdout)["coverage"]["endpoints"]}
-        self.assertEqual(modes, {**{k: v for k, v in EXPECTED_MODES.items() if k[1].startswith("/api/todos")
-                                    and k[0] != "OPTIONS"}, ("GET", "/app.js"): "static-replay"})
-        replay = self.run_recreate("standin", "replay", "--bundle", str(self.bundle_path))
-        self.assertEqual(replay.returncode, 0, replay.stdout)
+        self.assertEqual(modes(json.loads(r.stdout)), {
+            **{k: v for k, v in EXPECTED_MODES.items() if k[1].startswith("/api/todos") and k[0] != "OPTIONS"},
+            ("GET", "/app.js"): "unmodeled"})
+        self.published()
+        self.assertNotIn("console.log", self.bundle_path.read_text(encoding="utf-8"))
+        code, result = self.replay()
+        self.assertEqual(code, 1, result)
+        scenario = result["scenarios"][0]
+        self.assertEqual((scenario["status"], scenario["excluded"], len(scenario["steps"])), ("incomplete", 1, 8))
+        self.assertTrue(all(s["match"] for s in scenario["steps"]))
+
+    def two_captures(self) -> None:
+        second = copy.deepcopy(capture([]))
+        second["capture_id"] = "w-fedcba9876543210"
+        nap = {"id": 9, "title": "Nap", "done": False, "createdAt": "2026-12-08T08:00:00Z"}
+        second["http"] = [tx(1, "GET", "/api/todos", 200, response=[MILK]),
+                          tx(2, "POST", "/api/todos", 201, request={"title": "Nap", "done": False}, response=nap),
+                          tx(3, "GET", "/api/todos", 200, response=[MILK, nap])]
+        write(self.c / SECOND_REL, second)
+        write(self.c / CAPTURE_REL, capture(clean_transactions()))
+        r = self.run_recreate("standin", "build", "--task", str(self.c), "--capture", str(self.c / CAPTURE_REL),
+                              "--capture", str(self.c / SECOND_REL))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.published()
 
     def test_two_captures_each_replay_from_their_own_state(self) -> None:
-        second = copy.deepcopy(capture())
-        second["capture_id"] = "w-fedcba9876543210"
-        second["http"] = [tx(1, "GET", "/api/todos", 200, response=[MILK]),
-                          tx(2, "POST", "/api/todos", 201, request={"title": "Nap", "done": False},
-                             response={"id": 9, "title": "Nap", "done": False, "createdAt": "2026-12-08T08:00:00Z"}),
-                          tx(3, "GET", "/api/todos", 200,
-                             response=[MILK, {"id": 9, "title": "Nap", "done": False,
-                                              "createdAt": "2026-12-08T08:00:00Z"}])]
-        write(self.c / "runs" / "w-fedcba9876543210" / "capture.json", second)
-        write(self.c / CAPTURE_REL, capture())
-        r = self.run_recreate("standin", "build", "--task", str(self.c), "--capture", str(self.c / CAPTURE_REL),
-                              "--capture", str(self.c / "runs" / "w-fedcba9876543210" / "capture.json"))
-        self.assertEqual(r.returncode, 0, r.stderr)
-        replay = self.run_recreate("standin", "replay", "--bundle", str(self.bundle_path))
-        self.assertEqual(replay.returncode, 0, replay.stdout)
-        self.assertEqual([s["status"] for s in json.loads(replay.stdout)["scenarios"]], ["passed", "passed"])
+        self.two_captures()
+        code, result = self.replay()
+        self.assertEqual(code, 0, result)
+        self.assertEqual([s["status"] for s in result["scenarios"]], ["passed", "passed"])
+
+    def test_a_named_reset_never_takes_a_response_of_another_scenario(self) -> None:
+        self.two_captures()
+        server = Server(self, self.bundle_path)
+        self.assertEqual(server.call("GET", "/api/config")[0], 200)
+        self.assertEqual(server.json("POST", "/__standin/reset?scenario=scenario-2")[0], 200)
+        status, error = server.json("GET", "/api/config")
+        self.assertEqual((status, error["error"]), (404, "not_recorded"))
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "standin-bundle.schema.json",
   "title": "One stand-in backend bundle: K/standin/bundle.json",
-  "description": "Built from redacted web captures by recreate standin build. It passed the redaction and leakage checks before the copy to K. Origins are opaque labels. A request selects an origin other than origin-1 with the X-Standin-Origin header. Paths ignore the query string, except for the exact target of a static entry.",
+  "description": "recreate standin build writes the draft to D/standin/bundle.json from redacted web captures. recreate standin publish copies it to K only after a done sanitizer of unit standin ended on the same bytes and the leakage scan passed, and records its digest in the authority root. Bodies of script, style and HTML types never enter the bundle. Origins are opaque labels. A request selects an origin other than origin-1 with the X-Standin-Origin header. A target with a query string replays only as a static entry. A stateful endpoint must have a resource route with a non-null operation.",
   "type": "object",
   "required": ["format", "created", "origins", "resources", "static", "coverage", "scenarios"],
   "additionalProperties": false,
@@ -97,7 +97,12 @@
             "create": {"$ref": "#/$defs/operation"},
             "update": {"$ref": "#/$defs/operation"},
             "delete": {"$ref": "#/$defs/operation"},
-            "missing": {"$ref": "#/$defs/operation"}
+            "missing": {"$ref": "#/$defs/operation"},
+            "methods": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {"PUT": {"$ref": "#/$defs/operation"}, "PATCH": {"$ref": "#/$defs/operation"}}
+            }
           }
         },
         "generated": {
@@ -171,7 +176,7 @@
         "seq": {"type": "integer", "minimum": 1},
         "method": {"type": "string", "maxLength": 16},
         "reason": {"enum": ["malformed", "bad-url", "unsupported-method", "no-response", "binary-body",
-                            "truncated-body"]}
+                            "truncated-body", "source-body", "redirect", "reserved-path", "websocket"]}
       }
     },
     "scenario": {
