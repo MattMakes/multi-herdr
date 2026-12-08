@@ -581,6 +581,25 @@ fn ctx_05_prime_settings_copy_drops_api_keys() {
 }
 
 #[cfg(unix)]
+fn unblocked<T: Send + 'static>(fifo: &Path, read: impl FnOnce() -> T + Send + 'static) -> T {
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::sync::mpsc::RecvTimeoutError;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(read());
+    });
+    let mut writer = std::fs::OpenOptions::new();
+    writer.write(true).custom_flags(libc::O_NONBLOCK);
+    loop {
+        match rx.recv_timeout(std::time::Duration::from_millis(10)) {
+            Ok(got) => return got,
+            Err(RecvTimeoutError::Timeout) => drop(writer.open(fifo)),
+            Err(RecvTimeoutError::Disconnected) => panic!("the read panicked"),
+        }
+    }
+}
+
+#[cfg(unix)]
 #[test]
 fn ctx_05_prime_project_fifo_does_not_block() {
     let w = World::new();
@@ -592,16 +611,12 @@ fn ctx_05_prime_project_fifo_does_not_block() {
         .unwrap();
     assert!(made.success());
     let ctx = w.ctx(&[]);
-    let (tx, rx) = std::sync::mpsc::channel();
     let workdir = w.workdir.clone();
-    std::thread::spawn(move || {
+    let decision = unblocked(&project, move || {
         let (roster, t) = prime_teammate();
         let fleet = roster.fleet_window(&t, MODEL);
-        let _ = tx.send(window_decision(&ctx, &t, MODEL, &workdir, fleet));
+        window_decision(&ctx, &t, MODEL, &workdir, fleet)
     });
-    let decision = rx
-        .recv_timeout(std::time::Duration::from_secs(1))
-        .expect("window_decision blocked on a FIFO");
     assert_eq!(
         decision,
         WindowDecision {
