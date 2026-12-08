@@ -298,28 +298,49 @@ export function draftBalance(steps, manifest) {
   };
 }
 
-function scoreProblems(i) {
-  const out = [];
-  if (STRENGTH_SCORE[i.strength] !== i.strength_score) out.push(`${label(i)}: strength_score ${i.strength_score} does not match strength ${i.strength} (${STRENGTH_SCORE[i.strength]})`);
-  if (DISTANCE_SCORE[i.distance] !== i.distance_score) out.push(`${label(i)}: distance_score ${i.distance_score} does not match distance ${i.distance} (${DISTANCE_SCORE[i.distance]})`);
-  if (!asList(VOLATILITY_SCORES[i.volatility]).includes(i.volatility_score)) out.push(`${label(i)}: volatility_score ${i.volatility_score} does not match volatility ${i.volatility}`);
-  return out;
+function strengthScoreProblems(i) {
+  const expected = STRENGTH_SCORE[i.strength];
+  return problemIf(expected !== i.strength_score, `${label(i)}: strength_score ${i.strength_score} does not match strength ${i.strength} (${expected})`);
+}
+
+function distanceScoreProblems(i) {
+  const expected = DISTANCE_SCORE[i.distance];
+  return problemIf(expected !== i.distance_score, `${label(i)}: distance_score ${i.distance_score} does not match distance ${i.distance} (${expected})`);
+}
+
+function volatilityScoreProblems(i) {
+  const allowed = asList(VOLATILITY_SCORES[i.volatility]);
+  return problemIf(!allowed.includes(i.volatility_score), `${label(i)}: volatility_score ${i.volatility_score} does not match volatility ${i.volatility}`);
+}
+
+const scoreProblems = (i) => [...strengthScoreProblems(i), ...distanceScoreProblems(i), ...volatilityScoreProblems(i)];
+
+function distanceHighProblems(i, high, threshold) {
+  return problemIf(i.distance_high !== high, `${label(i)}: distance_high must be ${high} for distance ${i.distance} with distance_threshold ${threshold}`);
+}
+
+function verdictProblems(i, high) {
+  const verdict = verdictOf({ ...i, distance_high: high });
+  return problemIf(i.verdict !== verdict, `${label(i)}: verdict is ${i.verdict} but the balance rule gives ${verdict}`);
+}
+
+function productProblems(i) {
+  const product = scoreOf(i);
+  return problemIf(i.score !== product, `${label(i)}: score ${i.score} must equal strength_score x distance_score x volatility_score = ${product}`);
 }
 
 function derivedProblems(i, threshold) {
-  const out = [];
   const high = isDistanceHigh(threshold, i.distance);
-  if (i.distance_high !== high) out.push(`${label(i)}: distance_high must be ${high} for distance ${i.distance} with distance_threshold ${threshold}`);
-  const verdict = verdictOf({ ...i, distance_high: high });
-  if (i.verdict !== verdict) out.push(`${label(i)}: verdict is ${i.verdict} but the balance rule gives ${verdict}`);
-  if (i.score !== scoreOf(i)) out.push(`${label(i)}: score ${i.score} must equal strength_score x distance_score x volatility_score = ${scoreOf(i)}`);
-  return out;
+  return [...distanceHighProblems(i, high, threshold), ...verdictProblems(i, high), ...productProblems(i)];
 }
 
+const isBlankIn = (i) => (field) => blank(i[field]);
+const emptyFieldMessage = (i) => (field) => `${label(i)}: ${field} is empty`;
+const UNCONFIRMED = "strength_confirmed is not true - review the drafted strength and confirm or override it with evidence";
+
 function ratingProblems(i) {
-  const out = EVIDENCE_FIELDS.filter((f) => blank(i[f])).map((f) => `${label(i)}: ${f} is empty`);
-  if (i.strength_confirmed !== true) out.push(`${label(i)}: strength_confirmed is not true - review the drafted strength and confirm or override it with evidence`);
-  return out;
+  const empty = EVIDENCE_FIELDS.filter(isBlankIn(i)).map(emptyFieldMessage(i));
+  return [...empty, ...problemIf(i.strength_confirmed !== true, `${label(i)}: ${UNCONFIRMED}`)];
 }
 
 export function integrationMath(i, threshold) {
@@ -336,18 +357,26 @@ function countProblems(doc, organise) {
   return out;
 }
 
+function addresseeProblems(i, note, owners) {
+  const addressed = asList(note.for).some(isIn(owners));
+  return problemIf(!addressed, `${label(i)}: note ${note.id} is not addressed to ${owners.join(" or ")}`);
+}
+
 function noteProblems(i, noteId, owners, notes) {
-  const note = notes.find((n) => n.id === noteId);
-  if (!note) return [`${label(i)}: note ${noteId} is missing from notes_for_downstream`];
-  if (!asList(note.for).some((s) => owners.includes(s))) return [`${label(i)}: note ${noteId} is not addressed to ${owners.join(" or ")}`];
-  return [];
+  const note = notes.find(withId(noteId));
+  const missing = [`${label(i)}: note ${noteId} is missing from notes_for_downstream`];
+  return note ? addresseeProblems(i, note, owners) : missing;
+}
+
+function openDecisionProblems(i, decision) {
+  const chosen = decision.chosen !== undefined;
+  return problemIf(chosen, `${label(i)}: decision ${decision.id} must stay open for DDD Gate 2, but it has chosen ${decision.chosen}`);
 }
 
 function decisionProblems(i, decisionId, decisions) {
-  const decision = decisions.find((d) => d.id === decisionId);
-  if (!decision) return [`${label(i)}: decision ${decisionId} is missing from decisions`];
-  if (decision.chosen !== undefined) return [`${label(i)}: decision ${decisionId} must stay open for DDD Gate 2, but it has chosen ${decision.chosen}`];
-  return [];
+  const decision = decisions.find(withId(decisionId));
+  const missing = [`${label(i)}: decision ${decisionId} is missing from decisions`];
+  return decision ? openDecisionProblems(i, decision) : missing;
 }
 
 function ownerProblems(i) {
@@ -369,51 +398,67 @@ function remedyProblems(i, doc) {
   ];
 }
 
-function warningNoteProblems(i, doc) {
-  if (blank(i.note_id)) return [`${label(i)}: low-cohesion with low volatility needs note_id naming a risk note for decompose or organise`];
-  const notes = asList(doc.notes_for_downstream);
+function riskNoteProblems(i, notes) {
   const found = noteProblems(i, i.note_id, LOW_COHESION_OWNERS, notes);
-  if (found.length) return found;
-  return notes.find((n) => n.id === i.note_id).kind === "risk" ? [] : [`${label(i)}: note ${i.note_id} must have kind risk`];
+  const kind = notes.find(withId(i.note_id))?.kind;
+  return found.length ? found : problemIf(kind !== "risk", `${label(i)}: note ${i.note_id} must have kind risk`);
 }
 
+function warningNoteProblems(i, doc) {
+  const missing = [`${label(i)}: low-cohesion with low volatility needs note_id naming a risk note for decompose or organise`];
+  return blank(i.note_id) ? missing : riskNoteProblems(i, asList(doc.notes_for_downstream));
+}
+
+const noProblems = () => [];
+
 function followUpProblems(i, doc) {
-  if (needsRemedy(i)) return remedyProblems(i, doc);
-  if (needsWarningNote(i)) return warningNoteProblems(i, doc);
-  return [];
+  const check = needsRemedy(i) ? remedyProblems : (needsWarningNote(i) ? warningNoteProblems : noProblems);
+  return check(i, doc);
+}
+
+const sourceRefOf = (i) => i.source_ref;
+const wantedRelationship = (r) => ["relationship", r.id];
+const wantedConcern = (c) => ["coupling concern", c.id];
+const isUncovered = (refs) => ([, id]) => !refs.has(id);
+const uncoveredMessage = ([kind, id]) => `${kind} ${id} has no integration (no integrations[].source_ref names it)`;
+
+function wantedSources(steps) {
+  const contexts = contextIds(steps.decompose ?? {});
+  return [
+    ...asList(steps.decompose?.relationships).map(wantedRelationship),
+    ...asList(steps.connect?.coupling_concerns).filter(isOpenConcern(contexts)).map(wantedConcern),
+  ];
 }
 
 function coverageProblems(doc, steps) {
-  const refs = new Set(asList(doc.integrations).map((i) => i.source_ref));
-  const contexts = contextIds(steps.decompose ?? {});
-  const wanted = [
-    ...asList(steps.decompose?.relationships).map((r) => ["relationship", r.id]),
-    ...asList(steps.connect?.coupling_concerns).filter(isOpenConcern(contexts)).map((c) => ["coupling concern", c.id]),
-  ];
-  return wanted.filter(([, id]) => !refs.has(id)).map(([kind, id]) => `${kind} ${id} has no integration (no integrations[].source_ref names it)`);
+  const refs = new Set(asList(doc.integrations).map(sourceRefOf));
+  return wantedSources(steps).filter(isUncovered(refs)).map(uncoveredMessage);
 }
 
-function duplicateProblems(doc) {
-  const seen = new Set();
-  const dups = asList(doc.integrations).map((i) => i.id).filter((id) => seen.has(id) || !seen.add(id));
-  return dups.map((id) => `integrations: duplicate id ${id}`);
-}
+const isRepeatAt = (id, n, ids) => ids.indexOf(id) !== n;
+const duplicateMessage = (id) => `integrations: duplicate id ${id}`;
+const duplicateProblems = (doc) => asList(doc.integrations).map(idOf).filter(isRepeatAt).map(duplicateMessage);
 
 const warningsOf = (doc) => asList(doc.integrations).filter(needsWarningNote)
   .map((i) => `${label(i)}: low-cohesion with low volatility (score ${i.score}); warning note ${i.note_id ?? "missing"}`);
 
-export function run1Problems(doc, steps) {
-  if (!isDict(doc)) return { errors: ["07-balance/balance.json is missing - run ddd balance draft"], warnings: [] };
+const mathIn = (threshold) => (i) => integrationMath(i, threshold);
+const followUpsIn = (doc) => (i) => followUpProblems(i, doc);
+
+function run1DocProblems(doc, steps) {
   const integrations = asList(doc.integrations);
   const errors = [
     ...countProblems(doc, steps.organise),
     ...duplicateProblems(doc),
     ...coverageProblems(doc, steps),
-    ...integrations.flatMap((i) => integrationMath(i, doc.distance_threshold)),
-    ...integrations.flatMap((i) => followUpProblems(i, doc)),
+    ...integrations.flatMap(mathIn(doc.distance_threshold)),
+    ...integrations.flatMap(followUpsIn(doc)),
   ];
   return { errors, warnings: warningsOf(doc) };
 }
+
+const noRun1Doc = () => ({ errors: ["07-balance/balance.json is missing - run ddd balance draft"], warnings: [] });
+export const run1Problems = (doc, steps) => (isDict(doc) ? run1DocProblems(doc, steps) : noRun1Doc());
 
 function schemaProblems(doc, name, where) {
   const out = [];
