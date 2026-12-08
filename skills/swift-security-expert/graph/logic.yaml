@@ -1,0 +1,311 @@
+schema_version: 1
+skill: swift-security-expert
+source_digest: "sha256:dae553b27e8ad0d649f689f76c139d40a865e3b2d85c8cbc7ae33b08efbd0ff0"
+kind: workflow
+intent: >-
+  Review, modernize or build client-side security code on Apple platforms
+  (iOS 13+, macOS): Keychain SecItem calls, biometrics, CryptoKit, Secure
+  Enclave, credential storage, certificate pinning, keychain sharing, legacy
+  store migration, security tests and OWASP MASVS mapping. SKILL.md routes
+  each task to 1 of 3 branches (REVIEW, IMPROVE, IMPLEMENT) and to the
+  minimum set of 14 reference files. Deep branches in the references cover
+  keychain-bound biometrics and enrollment change detection, SPKI and
+  NSPinnedDomains pinning, mTLS client identities, HPKE and post-quantum
+  ML-KEM and ML-DSA (iOS 26), versioned migration with a rollback window,
+  first-launch keychain cleanup and CI keychain setup. Out of scope: App
+  Transport Security, URLSession TLS setup, CloudKit encryption, server-side
+  auth, code signing, jailbreak detection and third-party crypto libraries.
+triggers:
+  - phrase: "Keychain SecItem query, kSecClass or OSStatus error"
+    when: "Swift code adds, reads, updates or deletes keychain items"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "Face ID, Touch ID or LAContext authentication"
+    when: "the task gates access with biometrics"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "CryptoKit, Secure Enclave or HPKE encryption and signing"
+    when: "the task hashes, encrypts, signs or exchanges keys on Apple platforms"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "move secrets out of UserDefaults or plists"
+    when: "tokens or keys sit in UserDefaults, Info.plist, .xcconfig or NSCoding archives"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "certificate pinning or OWASP MASVS audit"
+    when: "the task pins TLS trust or maps findings to OWASP mobile controls"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "audit existing keychain or security code"
+    when: "the intent is REVIEW of code that already exists"
+    depth: 1
+    source: {file: SKILL.md, section: Branch 1 — REVIEW (Audit Existing Code)}
+  - phrase: "migrate or modernize legacy security code"
+    when: "the intent is IMPROVE: legacy storage, deprecated APIs or weak pinning"
+    depth: 1
+    source: {file: SKILL.md, section: Branch 2 — IMPROVE (Migrate / Modernize)}
+  - phrase: "build new keychain or crypto functionality"
+    when: "the intent is IMPLEMENT from scratch"
+    depth: 1
+    source: {file: SKILL.md, section: Branch 3 — IMPLEMENT (Build from Scratch)}
+  - phrase: "biometric check passes but the secret is not keychain-bound"
+    when: "evaluatePolicy returns a Bool that gates access, or enrollment change must invalidate the secret"
+    depth: 2
+    source: {file: references/biometric-authentication.md, section: The Boolean Gate Vulnerability}
+  - phrase: "detect Face ID enrollment change"
+    when: "stored secrets must stop working after a new fingerprint or face is enrolled"
+    depth: 2
+    source: {file: references/biometric-authentication.md, section: Enrollment Change Detection}
+  - phrase: "SPKI hash pinning or NSPinnedDomains"
+    when: "TLS pins must survive certificate renewal"
+    depth: 2
+    source: {file: references/certificate-trust.md, section: Four Pinning Strategies}
+  - phrase: "client certificate authentication (mTLS) with a PKCS#12 identity"
+    when: "URLSession must answer a client certificate challenge"
+    depth: 2
+    source: {file: references/certificate-trust.md, section: SecCertificate and SecIdentity}
+  - phrase: "post-quantum ML-KEM or ML-DSA on iOS 26"
+    when: "the task needs quantum-secure key exchange or signatures"
+    depth: 2
+    source: {file: references/cryptokit-public-key.md, section: Post-Quantum Cryptography (iOS 26+)}
+  - phrase: "replace RSA with elliptic curve keys"
+    when: "new or migrated code uses RSA where P256 fits"
+    depth: 2
+    source: {file: references/cryptokit-public-key.md, section: Stop Using RSA for New Apple Development}
+  - phrase: "derive an AES key from a password"
+    when: "a symmetric key must come from a user password"
+    depth: 2
+    source: {file: references/cryptokit-symmetric.md, section: Password-Based Key Derivation (PBKDF2 + HKDF)}
+  - phrase: "convert CommonCrypto code to CryptoKit"
+    when: "code uses CC_SHA256, CCCrypt or CCHmac"
+    depth: 2
+    source: {file: references/cryptokit-symmetric.md, section: Migrating from CommonCrypto to CryptoKit}
+  - phrase: "refresh token rotation without a race"
+    when: "several callers can refresh an OAuth token at once"
+    depth: 2
+    source: {file: references/credential-storage-patterns.md, section: Atomic Token Refresh with Rotation Support}
+  - phrase: "OAuth2 PKCE flow with ASWebAuthenticationSession"
+    when: "the app signs in with OAuth2 or OIDC"
+    depth: 2
+    source: {file: references/credential-storage-patterns.md, section: OAuth2 Token Storage and Retrieval Cycle}
+  - phrase: "clear every credential on logout"
+    when: "logout must remove tokens, keys and cached secrets"
+    depth: 2
+    source: {file: references/credential-storage-patterns.md, section: Comprehensive Credential Clearing on Logout}
+  - phrase: "keychain items missing after device migration or locked launch"
+    when: "ThisDeviceOnly items vanish or reads fail with errSecInteractionNotAllowed in the background"
+    depth: 2
+    source: {file: references/keychain-access-control.md, section: "Mistake 3: Not handling `ThisDeviceOnly` item loss after device migration"}
+  - phrase: "share keychain items with an extension or widget"
+    when: "an app extension, widget or watch app needs the same items"
+    depth: 2
+    source: {file: references/keychain-sharing.md, section: "Code Patterns: Correct and Incorrect"}
+  - phrase: "errSecMissingEntitlement when sharing keychain"
+    when: "a shared-keychain call fails on a device build"
+    depth: 2
+    source: {file: references/keychain-sharing.md, section: Debugging When Keychain Sharing Breaks}
+  - phrase: "AutoFill needs InternetPassword instead of GenericPassword"
+    when: "stored web credentials must appear in AutoFill"
+    depth: 2
+    source: {file: references/keychain-item-classes.md, section: "Migration: GenericPassword to InternetPassword"}
+  - phrase: "create a SecIdentity"
+    when: "code calls SecItemAdd with kSecClassIdentity and fails"
+    depth: 2
+    source: {file: references/keychain-item-classes.md, section: kSecClassIdentity — The Virtual Join}
+  - phrase: "macOS keychain routing and kSecUseDataProtectionKeychain"
+    when: "macOS queries hit the legacy file-based keychain"
+    depth: 2
+    source: {file: references/keychain-fundamentals.md, section: macOS Keychain Routing (TN3137)}
+  - phrase: "actor-based keychain wrapper"
+    when: "keychain calls run on the main actor or from several threads"
+    depth: 2
+    source: {file: references/keychain-fundamentals.md, section: Actor-Isolated Keychain Manager (iOS 17+ / macOS 14+)}
+  - phrase: "Secure Enclave key persistence and simulator trap"
+    when: "SE keys must survive relaunch or tests run on the simulator"
+    depth: 2
+    source: {file: references/secure-enclave.md, section: Persisting SE keys via dataRepresentation}
+  - phrase: "versioned migration of keychain items"
+    when: "item schema or kSecAttrService changes between releases"
+    depth: 2
+    source: {file: references/migration-legacy-stores.md, section: Versioned Migration with Schema Tracking}
+  - phrase: "keychain survives app reinstall"
+    when: "a reinstall inherits stale tokens"
+    depth: 2
+    source: {file: references/migration-legacy-stores.md, section: First-Launch Keychain Cleanup}
+  - phrase: "keychain tests on CI"
+    when: "unit tests for keychain, Secure Enclave or biometric code fail on CI or the simulator"
+    depth: 2
+    source: {file: references/testing-security-code.md, section: CI/CD Pipeline Configuration}
+  - phrase: "enterprise audit evidence for iOS app security"
+    when: "a security team needs MASTG test IDs and an evidence kit"
+    depth: 2
+    source: {file: references/compliance-owasp-mapping.md, section: Enterprise Audit Workflow}
+skill_links:
+  - type: composes_with
+    target: swift-testing-pro
+    when: ["the task adds Swift Testing tests for security code"]
+    reason: "testing-security-code.md gives keychain and biometric mock patterns; swift-testing-pro owns the Swift Testing syntax rules."
+  - type: composes_with
+    target: swift-concurrency-pro
+    when: ["the keychain actor wrapper has isolation or Sendable errors"]
+    reason: "the actor-based keychain manager follows the actor and Sendable rules that swift-concurrency-pro owns."
+  - type: composes_with
+    target: swift-code-audit
+    when: ["the task reviews a whole Swift codebase"]
+    reason: "swift-code-audit covers general Swift review; this skill supplies the security-specific checklist."
+  - type: composes_with
+    target: swiftdata-pro
+    when: ["secrets or encryption keys protect SwiftData stores"]
+    reason: "swiftdata-pro owns the store rules; this skill owns where the key lives."
+  - type: similar_to
+    target: security-review
+    reason: "both audit code for security flaws; security-review is language-agnostic and this skill is specific to Apple platforms."
+scenes:
+  - id: prepare
+    type: PREPARE
+    goal: "Pick the branch and the minimum reference files."
+    entry_conditions: ["the task touches keychain, biometric, crypto, pinning or security compliance code"]
+    exit_conditions: ["the intent is REVIEW, IMPROVE or IMPLEMENT and the reference file list is fixed"]
+    steps:
+      - id: classify-intent
+        when: "the task arrives"
+        do: "Decide whether the intent is REVIEW, IMPROVE or IMPLEMENT; if it is ambiguous, message the orchestrator; say briefly when the task falls in an out-of-scope area."
+        check: "the notes name 1 branch, or the orchestrator question is sent"
+        source: {file: SKILL.md, section: Decision Tree}
+      - id: select-references
+        when: "the branch is chosen"
+        do: "Select the minimum set of reference files from the Domain Selection Guide, the migration type list or the loading rules; add common-anti-patterns.md for audits; never load files speculatively."
+        check: "the file list is written and each file matches 1 domain of the task"
+        needs: [classify-intent]
+        source: {file: SKILL.md, section: Reference File Loading Rules}
+  - id: acquire
+    type: ACQUIRE
+    goal: "Read the code under change and the selected references."
+    entry_conditions: ["the reference file list is fixed"]
+    exit_conditions: ["the code and the cited reference sections are read"]
+    steps:
+      - id: load-references
+        when: "the reference list is fixed"
+        do: "Read the selected reference files, most specific first, then common-anti-patterns.md for review, then keychain-fundamentals.md for any SecItem task."
+        check: "each selected file was read before the first finding or edit"
+        needs: [select-references]
+        source: {file: SKILL.md, section: Reference File Loading Rules}
+  - id: review
+    type: REASON
+    goal: "Score the code and rank findings by severity."
+    entry_conditions: ["the intent is REVIEW"]
+    exit_conditions: ["each finding names the fix, the reference file and a severity"]
+    steps:
+      - id: run-review-checklist
+        when: "the intent is REVIEW"
+        do: "Score the Top-Level Review Checklist items as pass, fail or not applicable; for each fail, open the cited reference file."
+        check: "every checklist item has a score and every fail cites a reference file"
+        needs: [load-references]
+        source: {file: SKILL.md, section: Top-Level Review Checklist}
+      - id: scan-anti-patterns
+        when: "the checklist is scored"
+        do: "Scan the code against the 10 entries of common-anti-patterns.md and the quick-scan table, with extra weight on UserDefaults secrets, hardcoded keys, evaluatePolicy as sole gate and ignored OSStatus."
+        check: "each anti-pattern match is listed with its number and severity"
+        needs: [run-review-checklist]
+        source: {file: SKILL.md, section: Anti-Pattern Detection — Quick Scan}
+      - id: map-compliance
+        when: "the project needs OWASP MASVS or audit readiness"
+        do: "Map findings to the M1, M3, M9 and M10 categories of compliance-owasp-mapping.md."
+        check: "each mapped finding names its OWASP category"
+        needs: [scan-anti-patterns]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Branch 1 — REVIEW (Audit Existing Code)}
+  - id: act-improve
+    type: ACT
+    goal: "Move legacy security code to the current pattern."
+    entry_conditions: ["the intent is IMPROVE"]
+    exit_conditions: ["the migration pattern is applied and legacy data is deleted"]
+    steps:
+      - id: identify-migration
+        when: "the intent is IMPROVE"
+        do: "Name the migration type: insecure storage to keychain, Security framework to CryptoKit, RSA to EC, GenericPassword to InternetPassword, LAContext-only to keychain-bound, file-based to data protection keychain, single app to shared keychain, or leaf to SPKI or CA pinning."
+        check: "the notes name 1 migration type and its reference file"
+        needs: [load-references]
+        source: {file: SKILL.md, section: Branch 2 — IMPROVE (Migrate / Modernize)}
+      - id: apply-migration
+        when: "the migration type is named"
+        do: "Follow the migration pattern of the reference file: pre-migration validation, atomic migration step, secure deletion of legacy data, post-migration verification."
+        check: "all 4 migration stages are present in the change"
+        needs: [identify-migration]
+        source: {file: SKILL.md, section: Branch 2 — IMPROVE (Migrate / Modernize)}
+  - id: act-implement
+    type: ACT
+    goal: "Build new keychain or crypto code that follows the core guidelines."
+    entry_conditions: ["the intent is IMPLEMENT"]
+    exit_conditions: ["the code applies the 7 core guidelines and the output format rules"]
+    steps:
+      - id: implement-pattern
+        when: "the intent is IMPLEMENT"
+        do: "Write the code from the checked patterns of the reference files; apply the 7 core guidelines; set kSecAttrAccessible, handle every OSStatus case and avoid SecItem calls on the main actor."
+        check: "each SecItemAdd sets kSecAttrAccessible and the add-or-update pattern, and no SecItem call runs on @MainActor"
+        needs: [load-references]
+        source: {file: SKILL.md, section: Core Guidelines}
+  - id: verify
+    type: VERIFY
+    goal: "Prove the change meets the domain checklist and has tests."
+    entry_conditions: ["the review findings, migration or implementation exist"]
+    exit_conditions: ["the domain checklist passes and the test plan follows testing-security-code.md"]
+    steps:
+      - id: run-domain-checklist
+        when: "an IMPROVE or IMPLEMENT change is written"
+        do: "Run the Summary Checklist at the end of each reference file used."
+        check: "each used reference file has its checklist scored"
+        needs: [apply-migration]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Branch 3 — IMPLEMENT (Build from Scratch)}
+      - id: add-tests
+        when: "the change adds or alters security code"
+        do: "Add protocol-based unit tests and real-keychain integration tests on device; flag when only the simulator was used."
+        check: "tests exist and the report names which run on the simulator and which on a device"
+        needs: [run-domain-checklist]
+        report_skip_reason: true
+        source: {file: references/testing-security-code.md, section: Simulator vs. Device Testing Matrix}
+      - id: scan-ai-mistakes
+        when: "the output is about to be final"
+        do: "Scan the output for the 10 common AI mistakes of the Agent Rules, including SE import, explicit nonces, raw shared secret and SHA-3 version."
+        check: "the notes list each of the 10 mistakes as absent"
+        needs: [implement-pattern]
+        source: {file: SKILL.md, section: Common AI Mistakes — The 10 Most Likely Incorrect Outputs}
+  - id: finalize
+    type: FINALIZE
+    goal: "Report in the required format."
+    entry_conditions: ["the checks pass"]
+    exit_conditions: ["the response has code pairs, iOS versions, severities and a Reference Files section"]
+    steps:
+      - id: write-response
+        when: "the checks pass"
+        do: "Write the response with pass and fail code examples, the minimum iOS version for each API, the reference file for each pattern, severities, and a closing ## Reference Files section for implement and improve work."
+        check: "the response ends with a Reference Files list of every file used"
+        needs: [scan-ai-mistakes]
+        source: {file: SKILL.md, section: Output Format Rules}
+findings:
+  - code: other
+    severity: low
+    detail: "SKILL.md says the checklist sweeps all 14 domains, but the Top-Level Review Checklist has 11 items; domains 12 to 14 (anti-patterns, testing, compliance) have no checklist item."
+    target: Top-Level Review Checklist
+  - code: untriggered_step
+    severity: low
+    detail: "The REVIEW branch has no named step for the Summary Checklist at the end of each reference file; only IMPROVE and IMPLEMENT run the domain-specific checklist."
+    target: run-domain-checklist
+  - code: missing_verify
+    severity: low
+    detail: "REVIEW ends with a report format and has no verify step; the review output is never re-checked against the 10 AI mistakes, which the Agent Rules say to scan before any output."
+    target: scan-ai-mistakes
+  - code: other
+    severity: low
+    detail: "Branch 2 names an RSA migration section in cryptokit-public-key.md, but the section is titled 'Stop Using RSA for New Apple Development' and is not a migration procedure."
+    target: references/cryptokit-public-key.md
+  - code: other
+    severity: low
+    detail: "Mistake #10 cites common-anti-patterns.md #9 for first-launch cleanup, and Mistake #6 and #7 of the Agent Rules use other numbers than the file's 10 anti-patterns, so the 2 numbering schemes are easy to mix up."
+    target: Common AI Mistakes — The 10 Most Likely Incorrect Outputs
+  - code: unannounced_branch
+    severity: low
+    detail: "The description omits deep branches: certificate pinning with mTLS identities, OAuth PKCE and refresh rotation, versioned migration, post-quantum hybrids and CI keychain setup."
+    target: references/certificate-trust.md
