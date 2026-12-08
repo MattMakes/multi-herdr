@@ -474,53 +474,61 @@ export function checkWorkspace(dddDir) {
   return run1Problems(doc, readSteps(dddDir, ["decompose", "connect", "organise"]));
 }
 
-function addType(types, name, ctx, kind) {
-  if (typeof name === "string" && name) pushTo(types, name, { ctx, kind });
+const typeEntry = (ctx, kind) => (name) => ({ name, ctx, kind });
+const isTypeName = (t) => typeof t.name === "string" && t.name !== "";
+
+function aggregateTypes(ctx, a) {
+  return [
+    ...[a.name, a.root_entity].map(typeEntry(ctx, "aggregate")),
+    ...asList(a.entities).map(typeEntry(ctx, "entity")),
+    ...asList(a.value_objects).map(typeEntry(ctx, "value-object")),
+    ...asList(a.events).map(pascal).map(typeEntry(ctx, "event")),
+  ];
 }
 
-function aggregateTypes(types, ctx, a) {
-  addType(types, a.name, ctx, "aggregate");
-  addType(types, a.root_entity, ctx, "aggregate");
-  for (const e of asList(a.entities)) addType(types, e, ctx, "entity");
-  for (const v of asList(a.value_objects)) addType(types, v, ctx, "value-object");
-  for (const ev of asList(a.events)) addType(types, pascal(ev), ctx, "event");
-}
+const aggregateTypesIn = (ctx) => (a) => aggregateTypes(ctx, a);
+const contextTypes = (c) => asList(c.aggregates).flatMap(aggregateTypesIn(c.context));
 
-export function domainTypes(code) {
-  const types = new Map();
-  for (const c of asList(code.contexts)) for (const a of asList(c.aggregates)) aggregateTypes(types, c.context, a);
+function addTypeEntry(types, t) {
+  pushTo(types, t.name, { ctx: t.ctx, kind: t.kind });
   return types;
 }
 
-function sharedKernels(decompose) {
-  const pairs = new Set();
-  for (const r of asList(decompose.relationships).filter((x) => x.pattern === "shared-kernel")) {
-    pairs.add(`${r.upstream}|${r.downstream}`);
-    pairs.add(`${r.downstream}|${r.upstream}`);
-  }
-  return pairs;
+export function domainTypes(code) {
+  return asList(code.contexts).flatMap(contextTypes).filter(isTypeName).reduce(addTypeEntry, new Map());
 }
+
+const isSharedKernel = (r) => r.pattern === "shared-kernel";
+const kernelKeys = (r) => [`${r.upstream}|${r.downstream}`, `${r.downstream}|${r.upstream}`];
+const sharedKernels = (decompose) => new Set(asList(decompose.relationships).filter(isSharedKernel).flatMap(kernelKeys));
 
 const refName = (ref) => String(ref).split("/").pop().replace(/(\.schema)?\.json$/, "");
 const namesAt = (node) => [node.$ref && refName(node.$ref), node.title, node["x-type"], node["x-domain-type"]].filter((n) => typeof n === "string" && n);
 const childField = (field, key) => (field ? `${field}.${key}` : key);
+const refAt = (field) => (name) => ({ field, name });
+const listAt = (node) => (key) => asList(node[key]);
+const childSchemas = (node) => [node.items, node.additionalProperties, ...SCHEMA_LISTS.flatMap(listAt(node))];
+const propertyEntries = (node) => Object.entries(isDict(node.properties) ? node.properties : {});
+const propertyRefs = (field) => ([key, sub]) => typeRefs(sub, childField(field, key));
+const childRefs = (field) => (sub) => typeRefs(sub, field);
 
-function typeRefs(node, field, out) {
-  if (!isDict(node)) return out;
-  for (const name of namesAt(node)) out.push({ field: field || "(root)", name });
-  for (const [key, sub] of Object.entries(isDict(node.properties) ? node.properties : {})) typeRefs(sub, childField(field, key), out);
-  for (const sub of [node.items, node.additionalProperties]) typeRefs(sub, field, out);
-  for (const key of SCHEMA_LISTS) for (const sub of asList(node[key])) typeRefs(sub, field, out);
-  return out;
+function typeRefs(node, field) {
+  if (!isDict(node)) return [];
+  const here = namesAt(node).map(refAt(field || "(root)"));
+  const properties = propertyEntries(node).flatMap(propertyRefs(field));
+  const children = childSchemas(node).flatMap(childRefs(field));
+  return [...here, ...properties, ...children];
 }
 
 const SCHEMA_VARIANTS = [".schema.json", ".request.schema.json", ".response.schema.json"];
+const withStem = (stem) => (variant) => stem + variant;
+const fileExists = (f) => fs.existsSync(f);
+const schemaVariants = (main) => SCHEMA_VARIANTS.map(withStem(main.slice(0, -".schema.json".length))).filter(fileExists);
 
 function contractSchemas(entry, dddDir, manifest) {
   const main = resolvePath(entry.schema, dddDir, manifest);
-  if (!main || !main.endsWith(".schema.json")) return main ? [main] : [];
-  const stem = main.slice(0, -".schema.json".length);
-  return SCHEMA_VARIANTS.map((v) => stem + v).filter((f) => fs.existsSync(f));
+  const isSchemaJson = Boolean(main) && main.endsWith(".schema.json");
+  return isSchemaJson ? schemaVariants(main) : [main].filter(Boolean);
 }
 
 function leakMessage(entry, ref, owner) {
@@ -533,61 +541,87 @@ function leakMessage(entry, ref, owner) {
   return null;
 }
 
+const fileTypeRefs = (f) => typeRefs(loadJson(f), "");
+const isAllowedOwner = (entry, scan) => (owner) => !scan.kernels.has(`${entry.domain}|${owner.ctx}`);
+const leakOf = (entry, ref) => (owner) => leakMessage(entry, ref, owner);
+const refLeaks = (entry, scan) => (ref) => asList(scan.types.get(ref.name)).filter(isAllowedOwner(entry, scan)).map(leakOf(entry, ref));
+
 function entryLeaks(entry, files, scan) {
-  const refs = files.flatMap((f) => typeRefs(loadJson(f), "", []));
-  const allowed = (o) => !scan.kernels.has(`${entry.domain}|${o.ctx}`);
-  return refs.flatMap((ref) => asList(scan.types.get(ref.name)).filter(allowed).map((o) => leakMessage(entry, ref, o))).filter(Boolean);
+  return files.flatMap(fileTypeRefs).flatMap(refLeaks(entry, scan)).filter(Boolean);
 }
+
+const contractLeaks = (dddDir, manifest, scan) => (entry) => entryLeaks(entry, contractSchemas(entry, dddDir, manifest), scan);
 
 export function foreignTypeProblems(dddDir, steps, manifest) {
   const scan = { types: domainTypes(steps.code), kernels: sharedKernels(steps.decompose) };
-  return asList(steps.contracts.entries).flatMap((e) => entryLeaks(e, contractSchemas(e, dddDir, manifest), scan));
+  return asList(steps.contracts.entries).flatMap(contractLeaks(dddDir, manifest, scan));
 }
 
 const HEADING = /^(#{1,6})\s+(.*)$/;
+const isSliceZeroHeading = (line) => /^#{1,6}\s+Slice 0\b/i.test(line);
+const headingLevel = (line) => HEADING.exec(line)[1].length;
+const endsSection = (level) => (line) => HEADING.test(line) && headingLevel(line) <= level;
+
+function sectionBody(lines) {
+  const rest = lines.slice(1);
+  const end = rest.findIndex(endsSection(headingLevel(lines[0])));
+  return end < 0 ? rest : rest.slice(0, end);
+}
 
 function sliceZero(text) {
   const lines = text.split("\n");
-  const start = lines.findIndex((l) => /^#{1,6}\s+Slice 0\b/i.test(l));
-  if (start < 0) return null;
-  const level = HEADING.exec(lines[start])[1].length;
-  const rest = lines.slice(start + 1);
-  const end = rest.findIndex((l) => HEADING.test(l) && HEADING.exec(l)[1].length <= level);
-  return end < 0 ? rest : rest.slice(0, end);
+  const start = lines.findIndex(isSliceZeroHeading);
+  return start < 0 ? null : sectionBody(lines.slice(start));
 }
 
 const wordIn = (line, word) => new RegExp(`(^|[^\\w-])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^\\w-]|$)`).test(line);
 const coversBoundary = (r) => (line) => /test/i.test(line) && (wordIn(line, r.id) || (wordIn(line, r.upstream) && wordIn(line, r.downstream)));
 
+const lacksFitnessTest = (slice) => (r) => !slice.some(coversBoundary(r));
+const fitnessMessage = (where) => (r) => `Slice 0 of ${where} has no architecture fitness test for boundary ${r.id} (${r.upstream} -> ${r.downstream})`;
+const fitnessProblems = (slice, where, decompose) => asList(decompose.relationships).filter(lacksFitnessTest(slice)).map(fitnessMessage(where));
+const isAbsentPhrase = (text) => ([, re]) => !re.test(text);
+const phraseName = ([name]) => name;
+
+function baselineProblems(text, where) {
+  const absent = BASELINE_PHRASES.filter(isAbsentPhrase(text)).map(phraseName);
+  return problemIf(absent.length > 0, `Slice 0 of ${where} does not state the frozen baseline shrink-only rule (missing: ${absent.join(", ")})`);
+}
+
+function planProblems(text, where, decompose) {
+  const slice = sliceZero(text);
+  const noSlice = [`Slice 0: ${where} has no Slice 0 section`];
+  return slice ? [...fitnessProblems(slice, where, decompose), ...baselineProblems(slice.join("\n"), where)] : noSlice;
+}
+
 function sliceZeroProblems(dddDir, decompose) {
   const where = `${FOLDER.code}/implementation-plan.md`;
   const file = path.join(dddDir, FOLDER.code, "implementation-plan.md");
-  if (!fs.existsSync(file)) return [`Slice 0: ${where} is missing`];
-  const slice = sliceZero(fs.readFileSync(file, "utf8"));
-  if (!slice) return [`Slice 0: ${where} has no Slice 0 section`];
-  const missing = asList(decompose.relationships).filter((r) => !slice.some(coversBoundary(r)))
-    .map((r) => `Slice 0 of ${where} has no architecture fitness test for boundary ${r.id} (${r.upstream} -> ${r.downstream})`);
-  const text = slice.join("\n");
-  const absent = BASELINE_PHRASES.filter(([, re]) => !re.test(text)).map(([name]) => name);
-  if (absent.length) missing.push(`Slice 0 of ${where} does not state the frozen baseline shrink-only rule (missing: ${absent.join(", ")})`);
-  return missing;
+  const missing = [`Slice 0: ${where} is missing`];
+  return fs.existsSync(file) ? planProblems(fs.readFileSync(file, "utf8"), where, decompose) : missing;
+}
+
+function checkedFinal(doc) {
+  const invalid = { doc: null, errors: [`${FOLDER.balance}/balance-final.json is not valid JSON`] };
+  return isDict(doc) ? { doc, errors: schemaProblems(doc, "balance-final", "balance-final") } : invalid;
 }
 
 function readFinal(dddDir) {
   const file = path.join(dddDir, FOLDER.balance, "balance-final.json");
-  if (!fs.existsSync(file)) return { doc: null, errors: [`${FOLDER.balance}/balance-final.json is missing - run ddd balance final --draft`] };
-  const doc = loadJson(file);
-  if (!isDict(doc)) return { doc: null, errors: [`${FOLDER.balance}/balance-final.json is not valid JSON`] };
-  return { doc, errors: schemaProblems(doc, "balance-final", "balance-final") };
+  const missing = { doc: null, errors: [`${FOLDER.balance}/balance-final.json is missing - run ddd balance final --draft`] };
+  return fs.existsSync(file) ? checkedFinal(loadJson(file)) : missing;
 }
+
+const isUnbalanced = (i) => i.verdict === "unbalanced";
+const unbalancedMessage = (i) => `${label(i)}: Run 2 found an unbalanced integration (score ${i.score})`;
 
 function finalDocProblems(doc, organise) {
   const integrations = asList(doc.integrations);
   return [
     ...countProblems(doc, organise),
     ...duplicateProblems(doc),
-    ...integrations.flatMap((i) => integrationMath(i, doc.distance_threshold)),
-    ...integrations.filter((i) => i.verdict === "unbalanced").map((i) => `${label(i)}: Run 2 found an unbalanced integration (score ${i.score})`),
+    ...integrations.flatMap(mathIn(doc.distance_threshold)),
+    ...integrations.filter(isUnbalanced).map(unbalancedMessage),
   ];
 }
 
@@ -603,48 +637,59 @@ export function verifyFinal(dddDir) {
 
 const pairKey = (a, b) => [a, b].sort().join("|");
 
+const basePairKey = (b) => pairKey(b.upstream, b.downstream);
+const collaboratesIn = (contexts) => (o) => contexts.has(o.collaborator);
+
+function defineBase(c, o) {
+  const id = `DEF-${c.context}-${o.collaborator}`;
+  return { id, source_ref: `define:${c.context}`, upstream: c.context, downstream: o.collaborator, pattern: o.relationship ?? "undecided", mechanism: "undecided" };
+}
+
+const defineBaseOf = (c) => (o) => defineBase(c, o);
+const canvasBases = (contexts) => (c) => asList(c.outbound).filter(collaboratesIn(contexts)).map(defineBaseOf(c));
+const isUnknownPair = (known) => (b) => !known.has(basePairKey(b));
+const samePair = (b) => (x) => basePairKey(x) === basePairKey(b);
+const isFirstOfPair = (b, n, list) => list.findIndex(samePair(b)) === n;
+
 function defineBases(define, integrations, contexts) {
-  const known = new Set(integrations.map((i) => pairKey(i.upstream, i.downstream)));
-  const out = [];
-  for (const c of asList(define.canvases)) {
-    for (const o of asList(c.outbound).filter((x) => contexts.has(x.collaborator))) {
-      const key = pairKey(c.context, o.collaborator);
-      if (known.has(key)) continue;
-      known.add(key);
-      out.push({ id: `DEF-${c.context}-${o.collaborator}`, source_ref: `define:${c.context}`, upstream: c.context, downstream: o.collaborator, pattern: o.relationship ?? "undecided", mechanism: "undecided" });
-    }
-  }
-  return out;
+  const known = new Set(integrations.map(basePairKey));
+  const candidates = asList(define.canvases).flatMap(canvasBases(contexts));
+  return candidates.filter(isUnknownPair(known)).filter(isFirstOfPair);
 }
 
 const isGateway = (p) => p.kind === "driven" && (/Gateway$/.test(p.name ?? "") || GATEWAY_TEXT.test(p.description ?? ""));
+const gatewaySource = (c) => (p) => ({ kind: "gateway", ref: `code:${c.context}:${p.name}`, context: c.context, text: p.description ?? "" });
+const contextGateways = (c) => asList(c.ports).filter(isGateway).map(gatewaySource(c));
+const gatewaySources = (code) => asList(code.contexts).flatMap(contextGateways);
 
-function gatewaySources(code) {
-  return asList(code.contexts).flatMap((c) => asList(c.ports).filter(isGateway)
-    .map((p) => ({ kind: "gateway", ref: `code:${c.context}:${p.name}`, context: c.context, text: p.description ?? "" })));
-}
+const kernelSource = (r) => ({ kind: "shared-package", ref: `decompose:${r.id}`, context: r.upstream, text: `shared kernel between ${r.upstream} and ${r.downstream}` });
+const hostsRuntime = (d) => asList(d.hosts_runtime_of).length > 0;
+const hostSource = (d) => ({ kind: "shared-package", ref: `organise:${d.id}`, context: d.hosts_runtime_of[0], text: `${d.id} hosts the runtime of ${d.hosts_runtime_of.join(", ")}` });
 
 function sharedSources(decompose, organise) {
-  const kernels = asList(decompose.relationships).filter((r) => r.pattern === "shared-kernel")
-    .map((r) => ({ kind: "shared-package", ref: `decompose:${r.id}`, context: r.upstream, text: `shared kernel between ${r.upstream} and ${r.downstream}` }));
-  const hosted = asList(organise.deployables).filter((d) => asList(d.hosts_runtime_of).length)
-    .map((d) => ({ kind: "shared-package", ref: `organise:${d.id}`, context: d.hosts_runtime_of[0], text: `${d.id} hosts the runtime of ${d.hosts_runtime_of.join(", ")}` }));
+  const kernels = asList(decompose.relationships).filter(isSharedKernel).map(kernelSource);
+  const hosted = asList(organise.deployables).filter(hostsRuntime).map(hostSource);
   return [...kernels, ...hosted];
 }
 
-function responseSources(contracts, dddDir, manifest) {
-  return asList(contracts.entries).filter((e) => contractSchemas(e, dddDir, manifest).some((f) => f.endsWith(".response.schema.json")))
-    .map((e) => ({ kind: "response-shape", ref: `contracts:${e.id}`, context: e.domain, text: `${e.id} has a response schema` }));
+const isResponseSchema = (f) => f.endsWith(".response.schema.json");
+const hasResponseSchema = (dddDir, manifest) => (e) => contractSchemas(e, dddDir, manifest).some(isResponseSchema);
+const responseSource = (e) => ({ kind: "response-shape", ref: `contracts:${e.id}`, context: e.domain, text: `${e.id} has a response schema` });
+const responseSources = (contracts, dddDir, manifest) => asList(contracts.entries).filter(hasResponseSchema(dddDir, manifest)).map(responseSource);
+
+function run2Sources(steps, dddDir, manifest) {
+  return [...gatewaySources(steps.code), ...sharedSources(steps.decompose, steps.organise), ...responseSources(steps.contracts, dddDir, manifest)];
 }
 
 const unconfirmed = (i) => ({ ...i, strength_confirmed: false });
 
-export function draftFinal(dddDir) {
-  const steps = readSteps(dddDir, ["decompose", "strategize", "organise", ...FINAL_INPUTS]);
-  const manifest = loadJson(path.join(dddDir, "manifest.json"));
-  const draftCtx = draftContext(steps);
+function run2Integrations(steps, draftCtx) {
   const run1 = asList(steps.balance.integrations).map(unconfirmed);
-  const added = defineBases(steps.define, run1, draftCtx.contexts).map((b) => rate(b, draftCtx));
+  return [...run1, ...defineBases(steps.define, run1, draftCtx.contexts).map(rateIn(draftCtx))];
+}
+
+function run2Draft(steps, dddDir, manifest) {
+  const draftCtx = draftContext(steps);
   return {
     ...envelope(manifest, FINAL_INPUTS),
     run: 2,
@@ -652,22 +697,34 @@ export function draftFinal(dddDir) {
     notes_for_downstream: [],
     deployable_count: draftCtx.count,
     distance_threshold: draftCtx.threshold,
-    integrations: [...run1, ...added],
-    sources: [...gatewaySources(steps.code), ...sharedSources(steps.decompose, steps.organise), ...responseSources(steps.contracts, dddDir, manifest)],
+    integrations: run2Integrations(steps, draftCtx),
+    sources: run2Sources(steps, dddDir, manifest),
   };
 }
 
-const CHANGE = (before, after) => {
-  if (!before) return "added";
-  if (!after) return "removed";
-  return before.verdict === after.verdict && before.score === after.score ? "unchanged" : "changed";
-};
+export function draftFinal(dddDir) {
+  const steps = readSteps(dddDir, ["decompose", "strategize", "organise", ...FINAL_INPUTS]);
+  return run2Draft(steps, dddDir, loadJson(path.join(dddDir, "manifest.json")));
+}
+
+const sameRating = (before, after) => before.verdict === after.verdict && before.score === after.score;
+const ratingChange = (before, after) => (sameRating(before, after) ? "unchanged" : "changed");
+const changeOf = (before, after) => (!before ? "added" : (!after ? "removed" : ratingChange(before, after)));
+const idEntry = (i) => [i.id, i];
+const integrationsById = (doc) => new Map(asList(doc?.integrations).map(idEntry));
+
+function deltaOf(id, before, after) {
+  const was = before.get(id) ?? null;
+  const is = after.get(id) ?? null;
+  return { id, before: was, after: is, change: changeOf(was, is) };
+}
+
+const deltaIn = (before, after) => (id) => deltaOf(id, before, after);
 
 export function balanceDelta(run1, final) {
-  const before = new Map(asList(run1?.integrations).map((i) => [i.id, i]));
-  const after = new Map(asList(final?.integrations).map((i) => [i.id, i]));
-  const ids = [...new Set([...before.keys(), ...after.keys()])];
-  return ids.map((id) => ({ id, before: before.get(id) ?? null, after: after.get(id) ?? null, change: CHANGE(before.get(id), after.get(id)) }));
+  const before = integrationsById(run1);
+  const after = integrationsById(final);
+  return [...new Set([...before.keys(), ...after.keys()])].map(deltaIn(before, after));
 }
 
 function report(name, result) {
@@ -677,18 +734,23 @@ function report(name, result) {
   return result.errors.length ? 1 : 0;
 }
 
+const writeStdout = (text) => process.stdout.write(text);
+const writeFileAt = (out) => (text) => fs.writeFileSync(out, text);
+
 function emit(doc, out) {
-  const text = JSON.stringify(doc, null, 2) + "\n";
-  if (out) fs.writeFileSync(out, text);
-  else process.stdout.write(text);
+  const write = out ? writeFileAt(out) : writeStdout;
+  write(JSON.stringify(doc, null, 2) + "\n");
   return 0;
 }
 
-function requireDir(dir) {
-  if (fs.existsSync(dir) && fs.statSync(dir).isDirectory()) return null;
+const isDirectory = (dir) => fs.existsSync(dir) && fs.statSync(dir).isDirectory();
+
+function missingDir(dir) {
   process.stderr.write(`error: ${dir} does not exist\n`);
   return 2;
 }
+
+const requireDir = (dir) => (isDirectory(dir) ? null : missingDir(dir));
 
 function runDraft(a) {
   const steps = readSteps(a.dir, DRAFT_INPUTS);
@@ -698,26 +760,41 @@ function runDraft(a) {
 
 const runCheck = (a) => report("check", checkWorkspace(a.dir));
 
-function runFinal(a) {
-  if (!a.draft) return report("final", verifyFinal(a.dir));
-  if (!fs.existsSync(stepFile(a.dir, "balance"))) {
-    process.stderr.write(`error: ${FOLDER.balance}/balance.json is missing - Run 1 comes first\n`);
-    return 1;
-  }
-  return emit(draftFinal(a.dir), a.out);
+function missingRun1() {
+  process.stderr.write(`error: ${FOLDER.balance}/balance.json is missing - Run 1 comes first\n`);
+  return 1;
 }
 
+function runFinalDraft(a) {
+  const hasRun1 = fs.existsSync(stepFile(a.dir, "balance"));
+  return hasRun1 ? emit(draftFinal(a.dir), a.out) : missingRun1();
+}
+
+const runFinal = (a) => (a.draft ? runFinalDraft(a) : report("final", verifyFinal(a.dir)));
+
 const VERBS = { draft: runDraft, check: runCheck, final: runFinal };
-const FLAGS = { "--draft": (a) => { a.draft = true; }, "--out": (a, next) => { a.out = next(); } };
+
+function setDraft(a) {
+  a.draft = true;
+  return 0;
+}
+
+function setOut(a, word, value) {
+  a.out = value;
+  return 1;
+}
+
+function addPositional(a, word) {
+  a.positional.push(word);
+  return 0;
+}
+
+const FLAGS = { "--draft": setDraft, "--out": setOut };
 
 function parseArgs(argv) {
   const a = { verb: argv[0], dir: "ddd", out: null, draft: false, positional: [] };
-  let i = 1;
-  const next = () => argv[++i];
-  for (; i < argv.length; i += 1) {
-    const flag = FLAGS[argv[i]];
-    if (flag) flag(a, next);
-    else a.positional.push(argv[i]);
+  for (let i = 1; i < argv.length; i += 1) {
+    i += (FLAGS[argv[i]] ?? addPositional)(a, argv[i], argv[i + 1]);
   }
   a.dir = path.resolve(a.positional[0] ?? a.dir);
   return a;
@@ -728,14 +805,33 @@ function usageError(message) {
   return 2;
 }
 
+function printUsage() {
+  process.stdout.write(`${USAGE}\n`);
+  return 0;
+}
+
+const USAGE_RULES = [
+  [(a) => !VERBS[a.verb], (a) => `unknown verb '${a.verb ?? ""}' (choose from draft, check, final)`],
+  [(a) => a.positional.length > 1, (a) => `unrecognized arguments: ${a.positional.slice(1).join(" ")}`],
+  [(a) => a.out === undefined, () => "argument --out: expected one argument"],
+];
+
+const isBrokenBy = (a) => ([broken]) => broken(a);
+
+function usageProblem(a) {
+  const rule = USAGE_RULES.find(isBrokenBy(a));
+  return rule ? rule[1](a) : null;
+}
+
+function runParsed(a) {
+  const problem = usageProblem(a);
+  return problem ? usageError(problem) : (requireDir(a.dir) ?? VERBS[a.verb](a));
+}
+
+const wantsHelp = (argv) => argv.includes("-h") || argv.includes("--help");
+
 export async function main(argv) {
-  if (argv.includes("-h") || argv.includes("--help")) { process.stdout.write(`${USAGE}\n`); return 0; }
-  const a = parseArgs(argv);
-  const run = VERBS[a.verb];
-  if (!run) return usageError(`unknown verb '${a.verb ?? ""}' (choose from draft, check, final)`);
-  if (a.positional.length > 1) return usageError(`unrecognized arguments: ${a.positional.slice(1).join(" ")}`);
-  if (a.out === undefined) return usageError("argument --out: expected one argument");
-  return requireDir(a.dir) ?? run(a);
+  return wantsHelp(argv) ? printUsage() : runParsed(parseArgs(argv));
 }
 
 export default main;
