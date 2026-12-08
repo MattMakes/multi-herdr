@@ -1,0 +1,62 @@
+{
+  "base": "mealkit",
+  "files": {
+    "03-decompose/decompose.json": {
+      "bounded_contexts": [
+        { "id": "c1", "name": "C1", "subdomains": ["s1"], "independent_service_check": { "verdict": "candidate" } },
+        { "id": "c2", "name": "C2", "subdomains": ["s2"] },
+        { "id": "c3", "name": "C3", "subdomains": ["s3"], "independent_service_check": { "verdict": "merge" } },
+        { "id": "c4", "name": "C4", "subdomains": ["s4"] },
+        { "id": "c5", "name": "C5", "subdomains": ["s4"] },
+        { "id": "c6", "name": "C6", "subdomains": ["s4", "s1"] }
+      ]
+    },
+    "04-strategize/strategize.json": {
+      "classifications": [
+        { "subdomain": "s1", "type": "core", "sourcing": "build", "model_complexity": 5 },
+        { "subdomain": "s2", "type": "generic", "sourcing": "buy" },
+        { "subdomain": "s3", "type": "supporting", "sourcing": "build" },
+        { "subdomain": "s4", "type": "supporting", "sourcing": "outsource", "model_complexity": 2 }
+      ]
+    },
+    "05-connect/connect.json": {
+      "flows": [
+        { "id": "F1", "steps": [
+          { "seq": 2, "from": "c1", "to": "c2", "message": "ask", "kind": "command", "sync": true, "via": "http" },
+          { "seq": 1, "from": "c4", "to": "c5", "message": "local", "kind": "command", "sync": true, "via": "in-process" },
+          { "seq": 3, "from": "c1", "to": "c6", "message": "told", "kind": "event", "sync": false, "via": "in-process" },
+          { "seq": 4, "from": "c1", "to": "c1", "message": "self", "kind": "event", "sync": true, "via": "in-process" }
+        ] }
+      ]
+    },
+    "06-organise/organise.json": {
+      "mode": "auto",
+      "assumptions": [],
+      "teams": [
+        { "id": "sa1", "type": "stream-aligned", "size": 3, "owns_contexts": ["c1", "c2", "c3", "c4", "c5"], "cognitive_load": "high" },
+        { "id": "sa2", "type": "complicated-subsystem", "size": 4, "owns_contexts": ["c6"] },
+        { "id": "sa3", "type": "stream-aligned", "owns_contexts": [], "cognitive_load": "low" },
+        { "id": "plat", "type": "platform", "owns_contexts": [], "cognitive_load": "ok" }
+      ],
+      "interactions": [
+        { "from": "sa1", "to": "sa2", "mode": "collaboration", "reason": "work together" },
+        { "from": "sa1", "to": "plat", "mode": "x-as-a-service" },
+        { "from": "plat", "to": "sa3", "mode": "facilitating" },
+        { "from": "sa2", "to": "sa1", "mode": "handshake" },
+        { "from": "sa3", "to": "sa2", "mode": "collaboration" }
+      ],
+      "deployables": [
+        { "id": "d1", "kind": "modular-monolith", "contexts": ["c1"], "team": "sa1", "data_store": "shared", "rationale": "The core journey lives in one process" },
+        { "id": "d2", "kind": "service", "contexts": ["c2"], "team": "sa1", "rationale": "short" },
+        { "id": "d3", "kind": "function", "contexts": ["c3"], "team": "sa1", "data_store": "own", "rationale": "Runs on a schedule outside the core process" },
+        { "id": "d4", "kind": "service", "contexts": ["c4", "c5"], "hosts_runtime_of": ["c5"], "team": "sa1", "data_store": "own", "rationale": "Scales with the warehouse load, not the web load" },
+        { "id": "d5", "kind": "service", "contexts": ["c6"], "team": "sa2", "data_store": "own", "rationale": "A separate team with its own release cadence" },
+        { "id": "mobile", "kind": "client", "contexts": [], "hosts_runtime_of": ["c4", "nope"], "team": "sa3", "data_store": "none", "rationale": "The offline app that drivers carry on the road" },
+        { "id": "aux", "kind": "service", "contexts": [], "team": "sa3", "data_store": "none", "rationale": "Static site for the marketing pages and docs" }
+      ],
+      "topology_style": "few-services",
+      "deployable_count": 7,
+      "scale_check": { "target_min": 1, "target_max": 3, "within_target": false, "note": "seven because the mobile client and the site are separate" }
+    }
+  }
+}

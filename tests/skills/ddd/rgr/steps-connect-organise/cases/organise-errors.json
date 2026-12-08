@@ -1,0 +1,97 @@
+{
+  "base": "mealkit",
+  "files": {
+    "06-organise/organise.json": {
+      "mode": "auto",
+      "assumptions": [
+        {
+          "id": "Bad_Id"
+        }
+      ],
+      "open_questions": [
+        {
+          "id": "Q7"
+        }
+      ],
+      "teams": [
+        {
+          "id": "core",
+          "type": "stream-aligned",
+          "size": 5,
+          "owns_contexts": [
+            "subscriptions",
+            "billing",
+            "ghost-ctx"
+          ],
+          "cognitive_load": "ok"
+        },
+        {
+          "id": "ops",
+          "type": "stream-aligned",
+          "size": 4,
+          "owns_contexts": [
+            "billing"
+          ],
+          "cognitive_load": "ok"
+        }
+      ],
+      "interactions": [
+        {
+          "from": "core",
+          "to": "nobody",
+          "mode": "x-as-a-service"
+        },
+        {
+          "from": "core",
+          "to": "core",
+          "mode": "facilitating"
+        },
+        {
+          "from": "ops",
+          "to": "core",
+          "mode": "collaboration",
+          "reason": "pair until the end of the quarter"
+        }
+      ],
+      "deployables": [
+        {
+          "id": "app",
+          "kind": "modular-monolith",
+          "contexts": [
+            "subscriptions",
+            "billing",
+            "ghost-ctx"
+          ],
+          "team": "ops",
+          "data_store": "own",
+          "rationale": "Keeps the customer journey in one process"
+        },
+        {
+          "id": "app2",
+          "kind": "service",
+          "contexts": [
+            "billing"
+          ],
+          "team": "phantom",
+          "data_store": "own",
+          "rationale": "Billing alone for the payment provider adapter"
+        }
+      ],
+      "topology_style": "modular-monolith",
+      "deployable_count": 3,
+      "scale_check": {
+        "target_min": 2,
+        "target_max": 3,
+        "within_target": true,
+        "note": ""
+      }
+    },
+    "manifest.json": {
+      "scale_target": {
+        "deployables_min": 3,
+        "deployables_max": 5,
+        "teams": 2
+      }
+    }
+  }
+}

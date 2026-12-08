@@ -1,0 +1,38 @@
+rc=1
+--- stdout
+  ERROR flows: duplicate ids
+  ERROR flows[F1]: no steps
+  ERROR flows[F1]: seq must be contiguous 1..12 (got [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14]) — autonumber relies on it
+  ERROR flows[F1].steps[6]: sync=true via message-bus — a bus is not synchronous; use http/grpc/in-process or sync=false
+  ERROR flows[F1].steps[9]: via db between two bounded contexts — never share a database between contexts (use events or an API)
+  ERROR flows[F1].steps[10]: 'ghost' is not a bounded context, actor or external-system id
+  WARN  flows[flow-x]: id should look like F1, F2 …
+  WARN  coupling_concerns[concern-1]: id should look like CC1, CC2 …
+  WARN  flows[F1].scenario 'S9' is not a discover scenario id (use null for derived flows)
+  WARN  flows[F1]: 10 messages — ddd-crew advises 5–9 per diagram; split the scenario or collapse chatty round trips
+  WARN  flows[F1]: touches 6 contexts — chatty; is a boundary wrong or is this two scenarios?
+  WARN  flows[F1].steps[2]: message 'c2' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F1].steps[3]: message 'q1' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F1].steps[3]: message between 'b' and 'c' but the context map has no relationship for that pair — hidden integration; add it in decompose or record a concern
+  WARN  flows[F1].steps[4]: message 'q1' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F1].steps[5]: message 'c3' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F1].steps[5]: message between 'c' and 'd' but the context map has no relationship for that pair — hidden integration; add it in decompose or record a concern
+  WARN  flows[F1].steps[6]: from == to ('d') — internal step; flows show messages between parties
+  WARN  flows[F1].steps[6]: an event marked sync — events are one-way notifications; make it async or model a command/query
+  WARN  flows[F1].steps[7]: message 'q2' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F1].steps[7]: message between 'd' and 'e' but the context map has no relationship for that pair — hidden integration; add it in decompose or record a concern
+  WARN  flows[F1].steps[8]: message 'c4' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F1].steps[8]: message between 'e' and 'f' but the context map has no relationship for that pair — hidden integration; add it in decompose or record a concern
+  WARN  flows[F1].steps[9]: message 'e2' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F1].steps[9]: message between 'f' and 'a' but the context map has no relationship for that pair — hidden integration; add it in decompose or record a concern
+  WARN  flows[F1].steps[10]: message 'x9' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F1].steps[10]: response 'x9' has no preceding query/command with that id in this flow
+  WARN  flows[F1].steps[12]: message 'c5' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F1].steps[14]: message 'sig' has no catalogue entry in messages[] (define/code build ports from the catalogue)
+  WARN  flows[F1]: synchronous chain of 3 hops (user → a → b → c) — the first caller waits on every hop; break it with an event or a read model
+  WARN  bidirectional dependency between 'a' and 'b' (flows ['F1', 'flow-x']) — commands/queries both ways; the context map says ['customer-supplier']; break the cycle (events one way) or declare a partnership
+  info  flows[F1].steps[7]: async query — fine only if the answer is a replicated read model; otherwise make it sync
+  info  flows[F1].steps[8]: async in-process command = background job; make sure something persists it
+  info  3 flow(s) for depth standard — expected 4–7; fine only if the system has fewer boundary-crossing scenarios
+RESULT: FAIL — 6 error(s), 25 warning(s), 3 note(s)
+--- stderr
