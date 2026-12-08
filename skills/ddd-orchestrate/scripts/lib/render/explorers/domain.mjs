@@ -63,112 +63,146 @@ export function section_(workspace, gates, opts = {}) {
 }
 export { section_ as section };
 
-function contextNode(ctx, workspace, claim) {
-  const { index } = workspace;
-  const def = ctx.define || {};
-  const code = ctx.code || {};
-  const dec = ctx.decompose || {};
-  const chips = [
-    chip(ctx.classification, ctx.classification === "core" ? "core" : ""),
-    chip(ctx.pattern),
-    ctx.team ? `<a class="x-chip" href="#${esc(home.team(ctx.team.id))}">team ${esc(ctx.team.name || ctx.team.id)}</a>` : "",
-    ...ctx.deployables.map((d) => `<a class="x-chip" href="#${esc(home.deployable(d.id))}">ships in ${esc(d.name || d.id)}</a>`),
-    code.module_path ? chip(code.module_path, "mono") : "",
-  ].filter(Boolean).join("");
+const plural = (n) => (n === 1 ? "" : "s");
+const escOne = (x) => esc(x);
+const chipOf = (r) => chip(r);
+const leafFor = (kind, index, step) => (id) => leaf(kind, id, index, step);
 
-  const parts = [];
-  if (def.purpose) parts.push(`<p class="x-purpose">${esc(def.purpose)}</p>`);
-  parts.push(`<p class="x-chips">${chips}</p>`);
-  if (def.domain_roles_rationale || asList(def.domain_roles).length) {
-    parts.push(dl([["Kind of context", `${asList(def.domain_roles).map((r) => chip(r)).join("")}${def.domain_roles_rationale ? ` <span class="x-muted">${esc(def.domain_roles_rationale)}</span>` : ""}`]]));
-  }
+const teamChip = (team) => (team ? `<a class="x-chip" href="#${esc(home.team(team.id))}">team ${esc(team.name || team.id)}</a>` : "");
+const shipsChip = (d) => `<a class="x-chip" href="#${esc(home.deployable(d.id))}">ships in ${esc(d.name || d.id)}</a>`;
+const moduleChip = (code) => (code.module_path ? chip(code.module_path, "mono") : "");
 
-  const aggs = asList(code.aggregates).filter(isDict);
-  if (aggs.length) {
-    parts.push(h("Aggregates", aggs.length));
-    parts.push(aggs.map((a) => aggregateNode(a, ctx, workspace, claim)).join(""));
-  } else if (ctx.code) {
-    const owned = asList(dec.owns_aggregates);
-    parts.push(`<p class="x-muted">No aggregates recorded${ctx.pattern ? ` (${esc(ctx.pattern)})` : ""}${owned.length ? `; decompose named ${owned.map((a) => `<code>${esc(a)}</code>`).join(", ")}` : ""}.</p>`);
-  }
+function contextChips(ctx, code) {
+  const kind = ctx.classification === "core" ? "core" : "";
+  return [chip(ctx.classification, kind), chip(ctx.pattern), teamChip(ctx.team), ...ctx.deployables.map(shipsChip), moduleChip(code)].filter(Boolean).join("");
+}
 
+const purposePart = ({ def }) => (def.purpose ? [`<p class="x-purpose">${esc(def.purpose)}</p>`] : []);
+const chipsPart = (n) => [`<p class="x-chips">${contextChips(n.ctx, n.code)}</p>`];
+const rationale = (def) => (def.domain_roles_rationale ? ` <span class="x-muted">${esc(def.domain_roles_rationale)}</span>` : "");
+const rolesDl = (def) => dl([["Kind of context", `${asList(def.domain_roles).map(chipOf).join("")}${rationale(def)}`]]);
+const rolesPart = ({ def }) => (def.domain_roles_rationale || asList(def.domain_roles).length ? [rolesDl(def)] : []);
+
+const codeOf = (a) => `<code>${esc(a)}</code>`;
+const patternNote = (pattern) => (pattern ? ` (${esc(pattern)})` : "");
+const ownedNote = (owned) => (owned.length ? `; decompose named ${owned.map(codeOf).join(", ")}` : "");
+const noAggregatesNote = (n) => `<p class="x-muted">No aggregates recorded${patternNote(n.ctx.pattern)}${ownedNote(asList(n.dec.owns_aggregates))}.</p>`;
+const noAggregates = (n) => (n.ctx.code ? [noAggregatesNote(n)] : []);
+const aggregateFor = (n) => (a) => aggregateNode(a, n.ctx, n.workspace, n.claim);
+const aggregatesPart = (n) => (n.aggs.length ? [h("Aggregates", n.aggs.length), n.aggs.map(aggregateFor(n)).join("")] : noAggregates(n));
+
+function ownsDl(ownsC, ownsE, index) {
+  return dl([
+    ["Owns commands", ownsC.map(leafFor("command", index, "decompose")).join("")],
+    ["Owns events", ownsE.map(leafFor("event", index, "decompose")).join("")],
+  ]);
+}
+
+function ownsPart({ dec, index }) {
   const ownsC = asList(dec.owns_commands);
   const ownsE = asList(dec.owns_events);
-  if (ownsC.length || ownsE.length) {
-    parts.push(dl([
-      ["Owns commands", ownsC.map((c) => leaf("command", c, index, "decompose")).join("")],
-      ["Owns events", ownsE.map((e) => leaf("event", e, index, "decompose")).join("")],
-    ]));
-  }
+  return ownsC.length || ownsE.length ? [ownsDl(ownsC, ownsE, index)] : [];
+}
 
-  if (asList(def.business_decisions).length) parts.push(h("Rules it decides") + ul(asList(def.business_decisions).map((x) => esc(x))));
-  for (const side of ["inbound", "outbound"]) {
-    const rows = asList(def[side]).filter(isDict).map((x) => [
-      esc(x.collaborator), esc(x.relationship || ""),
-      asList(x.messages).map((m) => leaf(m.kind || "message", m.id, index, "define", m.kind)).join(""),
-    ]);
-    if (rows.length) parts.push(h(side === "inbound" ? "Comes in from" : "Goes out to") + table(["Who", "Relationship", "Messages"], rows));
-  }
-  if (asList(def.verification_metrics).length) parts.push(h("How you know it is healthy") + ul(asList(def.verification_metrics).map((x) => esc(x))));
+const listPart = (title, items) => (asList(items).length ? [h(title) + ul(asList(items).map(escOne))] : []);
+const decisionsPart = ({ def }) => listPart("Rules it decides", def.business_decisions);
+const metricsPart = ({ def }) => listPart("How you know it is healthy", def.verification_metrics);
 
-  const svc = [...asList(code.domain_services).map((s) => ({ ...s, _k: "domain" })), ...asList(code.application_services).map((s) => ({ ...s, _k: "application" }))].filter(isDict);
-  if (svc.length) {
-    parts.push(fold({
-      title: "Services", count: svc.length, kind: "services",
-      body: table(["Service", "Kind", "Handles", "Does"], svc.map((s) => ({
-        attrs: { "data-kind": "service", "data-id": s.name, "data-search-row": `${s.name} ${s.command || ""}`, "data-search-text": `${s.name} ${s.command || ""}` },
-        cells: [`<b>${esc(s.name)}</b>`, esc(s._k), s.command ? leaf("command", s.command, index, "code") : "", esc(s.description || "")],
-      }))),
-    }));
-  }
+const SIDE_TITLE = { inbound: "Comes in from", outbound: "Goes out to" };
+const messageLeaf = (index) => (m) => leaf(m.kind || "message", m.id, index, "define", m.kind);
+const sideRow = (index) => (x) => [esc(x.collaborator), esc(x.relationship || ""), asList(x.messages).map(messageLeaf(index)).join("")];
+
+function sideTable(n, side) {
+  const rows = asList(n.def[side]).filter(isDict).map(sideRow(n.index));
+  return rows.length ? [h(SIDE_TITLE[side]) + table(["Who", "Relationship", "Messages"], rows)] : [];
+}
+
+const inboundPart = (n) => sideTable(n, "inbound");
+const outboundPart = (n) => sideTable(n, "outbound");
+
+const foldPart = ({ title, kind, header }, rows, toRow) => (rows.length ? [fold({ title, count: rows.length, kind, body: table(header, rows.map(toRow)) })] : []);
+const searchOf = (name, extra) => `${name} ${extra || ""}`;
+const rowAttrs = (kind, id, search) => ({ "data-kind": kind, "data-id": id, "data-search-row": search, "data-search-text": search });
+const tagged = (kind) => (s) => ({ ...s, _k: kind });
+const handlesCell = (s, index) => (s.command ? leaf("command", s.command, index, "code") : "");
+
+const serviceRow = (index) => (s) => ({
+  attrs: rowAttrs("service", s.name, searchOf(s.name, s.command)),
+  cells: [`<b>${esc(s.name)}</b>`, esc(s._k), handlesCell(s, index), esc(s.description || "")],
+});
+
+const SERVICES = { title: "Services", kind: "services", header: ["Service", "Kind", "Handles", "Does"] };
+
+function servicesPart({ code, index }) {
+  const svc = [...asList(code.domain_services).map(tagged("domain")), ...asList(code.application_services).map(tagged("application"))].filter(isDict);
+  return foldPart(SERVICES, svc, serviceRow(index));
+}
+
+const adapterCode = (a) => `<code>${esc(a.implementation)}</code>`;
+const forPort = (p) => (a) => a.port === p.name;
+const adaptersFor = (adapters, p) => adapters.filter(forPort(p)).map(adapterCode).join(", ") || `<span class="x-muted">none yet</span>`;
+const sideChip = (p) => chip(p.kind, p.kind === "driving" ? "driving" : "driven");
+
+const portRow = (adapters) => (p) => ({
+  attrs: rowAttrs("port", p.name, searchOf(p.name, p.kind)),
+  cells: [`<b>${esc(p.name)}</b>`, sideChip(p), adaptersFor(adapters, p), esc(p.description || "")],
+});
+
+const PORTS = { title: "Ports and adapters", kind: "ports", header: ["Port", "Side", "Adapter", "Purpose"] };
+const portsPart = (n) => foldPart(PORTS, n.ports, portRow(asList(n.code.adapters).filter(isDict)));
+
+const readModelRow = (index) => (r) => ({
+  attrs: rowAttrs("read-model", r.name, r.name),
+  cells: [`<b>${esc(r.name)}</b>`, asList(r.source_events).map(leafFor("event", index, "code")).join("")],
+});
+
+const READ_MODELS = { title: "Read models", kind: "read-models", header: ["Read model", "Built from"] };
+const readModelsPart = ({ code, index }) => foldPart(READ_MODELS, asList(code.read_models).filter(isDict), readModelRow(index));
+
+const TESTS = { title: "Tests that guard it", kind: "tests", header: ["Guards", "The test"] };
+const testRow = (t) => [esc(t.invariant), esc(t.test)];
+const testsPart = ({ code }) => foldPart(TESTS, asList(code.tests).filter(isDict), testRow);
+
+const WORDS = { title: "Its words", kind: "words", header: ["Term", "Means here"] };
+const termWord = (t) => ({ term: t.term, definition: t.meaning_here });
+const wordRow = (w) => [`<b>${esc(w.term)}</b>`, esc(w.definition || "")];
+const wordsOf = ({ def, dec }) => asList(def.ubiquitous_language).filter(isDict).concat(asList(dec.terms).filter(isDict).map(termWord));
+const wordsPart = (n) => foldPart(WORDS, wordsOf(n), wordRow);
+
+const fileLink = (p, workspace, text) => (p ? `<a class="x-file" href="${esc(relHref(p, workspace))}">${text}</a>` : "");
+
+function footPart(n) {
+  const links = [fileLink(n.def.canvas_path, n.workspace, "canvas"), fileLink(n.code.design_path, n.workspace, "design")].filter(Boolean).join(" ");
+  return [`<p class="x-foot">${links}${n.ctx.entry ? usedIn(n.index, n.ctx.id) : ""}</p>`];
+}
+
+const CONTEXT_PARTS = [
+  purposePart, chipsPart, rolesPart, aggregatesPart, ownsPart, decisionsPart, inboundPart, outboundPart, metricsPart,
+  servicesPart, portsPart, readModelsPart, testsPart, wordsPart, footPart,
+];
+
+function nodeContext(ctx, workspace, claim) {
+  const code = ctx.code || {};
   const ports = asList(code.ports).filter(isDict);
-  if (ports.length) {
-    const adapters = asList(code.adapters).filter(isDict);
-    parts.push(fold({
-      title: "Ports and adapters", count: ports.length, kind: "ports",
-      body: table(["Port", "Side", "Adapter", "Purpose"], ports.map((p) => ({
-        attrs: { "data-kind": "port", "data-id": p.name, "data-search-row": `${p.name} ${p.kind || ""}`, "data-search-text": `${p.name} ${p.kind || ""}` },
-        cells: [
-          `<b>${esc(p.name)}</b>`,
-          chip(p.kind, p.kind === "driving" ? "driving" : "driven"),
-          adapters.filter((a) => a.port === p.name).map((a) => `<code>${esc(a.implementation)}</code>`).join(", ") || `<span class="x-muted">none yet</span>`,
-          esc(p.description || ""),
-        ],
-      }))),
-    }));
-  }
-  const rms = asList(code.read_models).filter(isDict);
-  if (rms.length) {
-    parts.push(fold({
-      title: "Read models", count: rms.length, kind: "read-models",
-      body: table(["Read model", "Built from"], rms.map((r) => ({
-        attrs: { "data-kind": "read-model", "data-id": r.name, "data-search-row": r.name, "data-search-text": r.name },
-        cells: [`<b>${esc(r.name)}</b>`, asList(r.source_events).map((e) => leaf("event", e, index, "code")).join("")],
-      }))),
-    }));
-  }
-  const tests = asList(code.tests).filter(isDict);
-  if (tests.length) {
-    parts.push(fold({
-      title: "Tests that guard it", count: tests.length, kind: "tests",
-      body: table(["Guards", "The test"], tests.map((t) => [esc(t.invariant), esc(t.test)])),
-    }));
-  }
-  const words = asList(def.ubiquitous_language).filter(isDict).concat(asList(dec.terms).filter(isDict).map((t) => ({ term: t.term, definition: t.meaning_here })));
-  if (words.length) parts.push(fold({ title: "Its words", count: words.length, kind: "words", body: table(["Term", "Means here"], words.map((w) => [`<b>${esc(w.term)}</b>`, esc(w.definition || "")])) }));
+  return { ctx, workspace, claim, index: workspace.index, def: ctx.define || {}, code, dec: ctx.decompose || {}, aggs: asList(code.aggregates).filter(isDict), ports };
+}
 
-  const links = [
-    def.canvas_path ? `<a class="x-file" href="${esc(relHref(def.canvas_path, workspace))}">canvas</a>` : "",
-    code.design_path ? `<a class="x-file" href="${esc(relHref(code.design_path, workspace))}">design</a>` : "",
-  ].filter(Boolean).join(" ");
-  parts.push(`<p class="x-foot">${links}${ctx.entry ? usedIn(index, ctx.id) : ""}</p>`);
+function contextSub(ctx, aggs, ports) {
+  const aggregates = aggs.length ? `${aggs.length} aggregate${plural(aggs.length)}` : "";
+  return [ctx.classification ? esc(ctx.classification) : "", aggregates, ports.length ? `${ports.length} ports` : ""].filter(Boolean).join(" · ");
+}
 
-  const sub = [ctx.classification ? esc(ctx.classification) : "", aggs.length ? `${aggs.length} aggregate${aggs.length === 1 ? "" : "s"}` : "", ports.length ? `${ports.length} ports` : ""].filter(Boolean).join(" · ");
+const idSuffix = (ctx) => (ctx.name !== ctx.id ? ` <code class="x-id">${esc(ctx.id)}</code>` : "");
+const partOf = (n) => (part) => part(n);
+
+function contextNode(ctx, workspace, claim) {
+  const n = nodeContext(ctx, workspace, claim);
+  const body = CONTEXT_PARTS.flatMap(partOf(n)).join("");
   return fold({
     id: claim(home.context(ctx.id)), kind: "context", dataId: ctx.id, open: true, cls: `x-ctx-node ctx-${ctx.color.slot}`,
-    title: ctxChip(ctx.id, ctx.name, ctx.color.slot, false) + (ctx.name !== ctx.id ? ` <code class="x-id">${esc(ctx.id)}</code>` : ""),
-    sub, search: `${ctx.id} ${ctx.name} ${ctx.classification || ""}`,
-    body: parts.join(""),
+    title: ctxChip(ctx.id, ctx.name, ctx.color.slot, false) + idSuffix(ctx),
+    sub: contextSub(ctx, n.aggs, n.ports), search: `${ctx.id} ${ctx.name} ${ctx.classification || ""}`,
+    body,
   });
 }
 
