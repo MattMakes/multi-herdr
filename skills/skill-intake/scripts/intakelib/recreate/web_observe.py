@@ -268,7 +268,10 @@ def _decoded(shown: str, data: bytes, text: str) -> tuple[dict, list[tuple[str, 
 def map_record(ref: str | None, script_url: str, text: str, fetch) -> tuple[dict, list[tuple[str, str]]]:
     if not ref:
         return _no_map(), []
-    shown, data = _map_bytes(ref, script_url, fetch)
+    return _fetched_map(*_map_bytes(ref, script_url, fetch), text)
+
+
+def _fetched_map(shown: str | None, data: bytes | None, text: str) -> tuple[dict, list[tuple[str, str]]]:
     if shown is None:
         return {**_no_map(), "status": "error", "error": "url_invalid"}, []
     if data is None:
@@ -453,13 +456,15 @@ class Scripts:
         self._gaps(recorder)
         path = t.c / FINGERPRINTS
         with state.transition(t):
-            doc = _trusted_prints(t, path)
-            for key, found in (("identifiers", self.prints.identifiers), ("shingles", self.prints.shingles),
-                               ("paths", self.paths - {""})):
-                doc[key] = sorted(set(_strings(doc.get(key))) | found)
-            if isinstance(doc.get("coverage"), dict):
-                doc["coverage"] = _merged_coverage(doc["coverage"], self.prints.coverage())
-            authority.record(t, path, doc)
+            authority.record(t, path, self._merged(_trusted_prints(t, path)))
+
+    def _merged(self, doc: dict) -> dict:
+        for key, found in (("identifiers", self.prints.identifiers), ("shingles", self.prints.shingles),
+                           ("paths", self.paths - {""})):
+            doc[key] = sorted(set(_strings(doc.get(key))) | found)
+        if isinstance(doc.get("coverage"), dict):
+            doc["coverage"] = _merged_coverage(doc["coverage"], self.prints.coverage())
+        return doc
 
 
 def _script_path(url: str) -> str:
@@ -696,6 +701,10 @@ def next_method(method: str, status: int | None) -> str:
     return method
 
 
+def _follows(waiting: list[dict], tx: dict) -> bool:
+    return len(waiting) == 1 and next_method(waiting[0]["method"], waiting[0]["status"]) == tx["method"]
+
+
 def _is_script(e: HarEntry) -> bool:
     return "javascript" in e.mime or url_path(e.url).endswith(SCRIPT_SUFFIXES)
 
@@ -718,7 +727,7 @@ class HarImport:
 
     def _chain(self, tx: dict) -> None:
         waiting = self.pending.get(tx["url"], [])
-        if len(waiting) == 1 and next_method(waiting[0]["method"], waiting[0]["status"]) == tx["method"]:
+        if _follows(waiting, tx):
             del self.pending[tx["url"]]
             tx["redirects"] = waiting[0]["redirects"] + [hop(waiting[0])]
         elif len(waiting) > 1:
@@ -896,15 +905,19 @@ class BundleMaps:
 
     def fetch(self, url: str) -> bytes | None:
         rel = posixpath.normpath(url)
-        if rel not in self.maps:
-            return None
+        return self._read(rel) if rel in self.maps else None
+
+    def _read(self, rel: str) -> bytes | None:
         left = MAP_BUDGET - self.spent
         data = self.bundle.read(rel, min(sourcemap.MAX_MAP_BYTES, left) + 1) if left > 0 else None
-        self.spent += len(data or b"")
         if left <= 0 or len(data or b"") > left:
-            self.recorder.omit("map_budget")
-            return None
+            return self._over()
+        self.spent += len(data or b"")
         return data
+
+    def _over(self) -> None:
+        self.spent = MAP_BUDGET
+        self.recorder.omit("map_budget")
 
     def ref(self, rel: str, text: str) -> str | None:
         return _bundle_ref(rel, text, self.maps)
@@ -1559,12 +1572,22 @@ def _collect(session: Session, evidence: dict, what: str, collector) -> dict | N
 
 
 def _snapshots(session: Session, step: dict, evidence: dict) -> list[dict]:
-    wanted = PAGE_EVIDENCE + (SHOT_EVIDENCE if step.get("screenshot") else ())
     documents = session.observer.documents
-    failures = [f for f in (_collect(session, evidence, what, collector) for what, collector in wanted) if f]
+    failures = _collected(session, step, evidence)
+    return failures + _document_change(session, documents)
+
+
+def _collected(session: Session, step: dict, evidence: dict) -> list[dict]:
+    wanted = PAGE_EVIDENCE + (SHOT_EVIDENCE if step.get("screenshot") else ())
+    found = (_collect(session, evidence, what, collector) for what, collector in wanted)
+    return [failure for failure in found if failure]
+
+
+def _document_change(session: Session, documents: int) -> list[dict]:
     session.pump()
-    changed = session.observer.documents != documents
-    return failures + ([{"what": "document", "code": "document_changed"}] if changed else [])
+    if session.observer.documents == documents:
+        return []
+    return [{"what": "document", "code": "document_changed"}]
 
 
 def _evidence(session: Session, step: dict, marks: dict[str, int], page: bool) -> dict:
@@ -1746,10 +1769,14 @@ class Collector:
             _unresolved(observer.tx[rid], "body", "late_event")
         for _ in observer.parsed[self.scripts:]:
             self.recorder.omit("late_event")
-        done = set(observer.finished)
-        for rid, record in observer.tx.items():
-            if rid not in done:
-                _unresolved(record, "loading", "unfinished")
+        _mark_unfinished(observer)
+
+
+def _mark_unfinished(observer: Observer) -> None:
+    done = set(observer.finished)
+    for rid, record in observer.tx.items():
+        if rid not in done:
+            _unresolved(record, "loading", "unfinished")
 
 
 def _unresolved(record: dict, stage: str, code: str) -> None:
@@ -1775,6 +1802,10 @@ def _final(session: Session, store: Scripts) -> None:
             break
     session.pump()
     collector.late()
+    _late_refusal(session)
+
+
+def _late_refusal(session: Session) -> None:
     if session.observer.refused and not session.reported:
         session.recorder.data["failures"].append(dict(REFUSED))
 
