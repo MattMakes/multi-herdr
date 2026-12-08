@@ -1825,7 +1825,18 @@ mod tests {
     #[test]
     fn node_is_not_checked_unless_an_offered_teammate_needs_it() {
         let empty = tempfile::tempdir().unwrap();
-        assert!(node_problems(&Roster::builtin().unwrap(), empty.path()).is_empty());
+        let facts = |names: [&str; 2]| {
+            Roster::builtin()
+                .unwrap()
+                .with_project_facts(horch_core::roster::ProjectFacts::from_names(names))
+        };
+        assert!(node_problems(&facts(["Cargo.toml", "src"]), empty.path()).is_empty());
+
+        let problems = node_problems(&facts(["Cargo.toml", "ddd"]), empty.path());
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("ddd-"), "{}", problems[0]);
+        assert!(problems[0].contains("node not found"), "{}", problems[0]);
+        assert!(problems[0].contains("https://nodejs.org"), "{}", problems[0]);
     }
 
     #[test]
