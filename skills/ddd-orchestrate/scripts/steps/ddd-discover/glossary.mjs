@@ -60,92 +60,161 @@ const SPEC = {
   positionals: [{ dest: "discover_json" }],
 };
 
+const COMMAND = {
+  prog: "ddd discover glossary",
+  usage: "<discover.json> [--glossary <ddd/glossary.md>] [--title \"Project title\"] [--dry-run]",
+  doc: DOC, spec: SPEC,
+};
+const TITLE_PREFIX = "# Ubiquitous language: ";
+const EMPTY_NOTE = "note: discover.json has no glossary entries - the Shared section is empty\n";
+
+const isSeedable = (g) => isDict(g) && truthy(get(g, "term"));
+const isSystemWide = (g) => get(g, "context") === null || get(g, "context") === "";
+const isContextual = (g) => !isSystemWide(g);
+const isSharedSection = (section) => section[0].slice(3).trim().toLowerCase() === "shared";
+const isNotPlaceholder = (ln) => ln.trim() !== PLACEHOLDER;
+const isTermLine = (ln) => TERM_RE.test(ln.trim());
+const isFilled = (ln) => ln.trim() !== "";
+const isTitle = (ln) => ln.startsWith("# ");
+const rstrip = (ln) => ln.replace(/\s+$/, "");
+const termKey = (term) => term.trim().toLowerCase();
+const entryKey = (entry) => termKey(pyStr(entry.term));
+const termEntry = (ln) => [termKey(TERM_RE.exec(ln.trim())[1]), rstrip(ln)];
+const unlessKeyIn = (keys) => ([key]) => !keys.has(key);
+const valueOf = ([, value]) => value;
+const sectionLines = ([heading, lines]) => [heading, ...trim([...lines]), ""];
+const readUtf8 = (file) => fs.readFileSync(file, "utf8");
+const keptNote = (line) => `note: kept from previous glossary (not in discover.json): ${line}\n`;
+const skippedNote = (g) => `note: skipped '${pyStr(get(g, "term"))}' (context=${pyRepr(get(g, "context"))}; discover seeds only context null)\n`;
+
+function fail(message) {
+  process.stderr.write(message);
+  return 2;
+}
+
+function attempt(action) {
+  const result = {};
+  try {
+    result.value = action();
+  } catch (e) {
+    result.error = e.message;
+  }
+  return result;
+}
+
+function saveText(file, text) {
+  fs.mkdirSync(path.dirname(path.resolve(file)) || ".", { recursive: true });
+  fs.writeFileSync(file, text);
+}
+
+function defaultGlossaryPath(discoverJson) {
+  return path.join(path.dirname(path.dirname(path.resolve(discoverJson))), "glossary.md");
+}
+
+function seedableEntries(doc) {
+  return listOr(get(isDict(doc) ? doc : {}, "glossary")).filter(isSeedable);
+}
+
+function sectionsOf(text) {
+  const [pre, sections] = splitSections(text);
+  return { pre, sections };
+}
+
+function readGlossary(gpath) {
+  const read = attempt(readUtf8.bind(null, gpath));
+  return read.error === undefined ? sectionsOf(read.value) : { error: read.error };
+}
+
+function loadGlossary(gpath, title) {
+  return fs.existsSync(gpath) ? readGlossary(gpath) : { pre: [`${TITLE_PREFIX}${title}`, ""], sections: [] };
+}
+
+function withTitle(pre, title) {
+  return pre.some(isTitle) ? pre : [`${TITLE_PREFIX}${title}`, "", ...pre];
+}
+
+function sharedSection(sections) {
+  const found = sections.find(isSharedSection);
+  if (found) return found;
+  const created = ["## Shared", []];
+  sections.unshift(created);
+  return created;
+}
+
+function leadingNotes(lines) {
+  const firstTerm = lines.findIndex(isTermLine);
+  return lines.slice(0, firstTerm === -1 ? lines.length : firstTerm).filter(isFilled).map(rstrip);
+}
+
+function keptTerms(lines, entries) {
+  const existing = new Map(lines.filter(isTermLine).map(termEntry));
+  return [...existing].filter(unlessKeyIn(new Set(entries.map(entryKey)))).map(valueOf);
+}
+
+function sharedBody(notes, entries, kept) {
+  const head = notes.length ? [...notes, ""] : [];
+  return [...head, ...entries.map(fmt), ...(kept.length ? ["", ...kept] : [])];
+}
+
+function rewriteShared(sections, entries) {
+  const shared = sharedSection(sections);
+  const lines = shared[1].filter(isNotPlaceholder);
+  const kept = keptTerms(lines, entries);
+  shared[1] = sharedBody(leadingNotes(lines), entries, kept);
+  return kept;
+}
+
+function renderGlossary(pre, sections) {
+  const out = [...trim([...pre]), "", ...sections.flatMap(sectionLines)];
+  return out.join("\n").replace(/\n+$/, "") + "\n";
+}
+
+function mergeGlossary(loaded, title, doc) {
+  const seedable = seedableEntries(doc);
+  const entries = seedable.filter(isSystemWide);
+  const kept = rewriteShared(loaded.sections, entries);
+  const text = renderGlossary(withTitle(loaded.pre, title), loaded.sections);
+  return { text, kept, entries, skipped: seedable.filter(isContextual) };
+}
+
+function reportNotes(result) {
+  const empty = result.entries.length ? [] : [EMPTY_NOTE];
+  process.stderr.write([...result.kept.map(keptNote), ...result.skipped.map(skippedNote), ...empty].join(""));
+  return 0;
+}
+
+function printText(text) {
+  process.stdout.write(text);
+  return 0;
+}
+
+function writeGlossary(gpath, result) {
+  const { error } = attempt(saveText.bind(null, gpath, result.text));
+  if (error !== undefined) return fail(`error: cannot write ${gpath}: ${error}\n`);
+  process.stdout.write(`wrote ${path.resolve(gpath)}: ${result.entries.length} shared terms\n`);
+  return 0;
+}
+
+function publish(gpath, dryRun, result) {
+  const code = dryRun ? printText(result.text) : writeGlossary(gpath, result);
+  return code === 0 ? reportNotes(result) : code;
+}
+
+function loadAndMerge(a, doc) {
+  const gpath = truthy(a.glossary) ? a.glossary : defaultGlossaryPath(a.discover_json);
+  const title = manifestTitle(path.dirname(path.resolve(gpath)), a.title);
+  const loaded = loadGlossary(gpath, title);
+  if (loaded.error !== undefined) return fail(`error: cannot read ${gpath}: ${loaded.error}\n`);
+  return publish(gpath, a.dry_run, mergeGlossary(loaded, title, doc));
+}
+
+function seedGlossary(a) {
+  const { doc, error } = readJson(a.discover_json);
+  return error === undefined ? loadAndMerge(a, doc) : fail(`error: cannot read ${a.discover_json}: ${error}\n`);
+}
+
 export async function main(argv) {
-  return runCommand({
-    prog: "ddd discover glossary",
-    usage: "<discover.json> [--glossary <ddd/glossary.md>] [--title \"Project title\"] [--dry-run]",
-    doc: DOC, spec: SPEC,
-  }, argv, (a) => {
-    const err = (s) => process.stderr.write(s);
-    const { doc: d, error } = readJson(a.discover_json);
-    if (error !== undefined) { err(`error: cannot read ${a.discover_json}: ${error}\n`); return 2; }
-    const gpath = truthy(a.glossary) ? a.glossary : path.join(path.dirname(path.dirname(path.resolve(a.discover_json))), "glossary.md");
-    const title = manifestTitle(path.dirname(path.resolve(gpath)), a.title);
-
-    const entries = [];
-    const skipped = [];
-    for (const g of listOr(get(isDict(d) ? d : {}, "glossary"))) {
-      if (!isDict(g) || !truthy(get(g, "term"))) continue;
-      const ctx = get(g, "context");
-      (ctx === null || ctx === "" ? entries : skipped).push(g);
-    }
-
-    let pre;
-    let sections;
-    if (fs.existsSync(gpath)) {
-      try {
-        [pre, sections] = splitSections(fs.readFileSync(gpath, "utf8"));
-      } catch (e) {
-        err(`error: cannot read ${gpath}: ${e.message}\n`);
-        return 2;
-      }
-    } else {
-      pre = [`# Ubiquitous language: ${title}`, ""];
-      sections = [];
-    }
-    if (!pre.some((ln) => ln.startsWith("# "))) pre = [`# Ubiquitous language: ${title}`, "", ...pre];
-
-    let shared = sections.find((s) => s[0].slice(3).trim().toLowerCase() === "shared") ?? null;
-    if (shared === null) {
-      shared = ["## Shared", []];
-      sections.unshift(shared);
-    }
-
-    const notes = [];
-    const existing = new Map();
-    let seenTerm = false;
-    for (const ln of shared[1]) {
-      if (ln.trim() === PLACEHOLDER) continue;
-      const m = TERM_RE.exec(ln.trim());
-      if (m) {
-        existing.set(m[1].trim().toLowerCase(), ln.replace(/\s+$/, ""));
-        seenTerm = true;
-      } else if (ln.trim() && !seenTerm) {
-        notes.push(ln.replace(/\s+$/, ""));
-      }
-    }
-    const newTerms = new Set(entries.map((e) => pyStr(e.term).trim().toLowerCase()));
-    const kept = [...existing].filter(([k]) => !newTerms.has(k)).map(([, v]) => v);
-
-    const body = [...notes];
-    if (body.length) body.push("");
-    body.push(...entries.map(fmt));
-    if (kept.length) body.push("", ...kept);
-    shared[1] = body;
-
-    const out = [...trim([...pre]), ""];
-    for (const [heading, lines] of sections) {
-      out.push(heading, ...trim([...lines]), "");
-    }
-    const text = out.join("\n").replace(/\n+$/, "") + "\n";
-
-    if (a.dry_run) {
-      process.stdout.write(text);
-    } else {
-      try {
-        fs.mkdirSync(path.dirname(path.resolve(gpath)) || ".", { recursive: true });
-        fs.writeFileSync(gpath, text);
-      } catch (e) {
-        err(`error: cannot write ${gpath}: ${e.message}\n`);
-        return 2;
-      }
-      process.stdout.write(`wrote ${path.resolve(gpath)}: ${entries.length} shared terms\n`);
-    }
-    for (const k of kept) err(`note: kept from previous glossary (not in discover.json): ${k}\n`);
-    for (const g of skipped) err(`note: skipped '${pyStr(get(g, "term"))}' (context=${pyRepr(get(g, "context"))}; discover seeds only context null)\n`);
-    if (!entries.length) err("note: discover.json has no glossary entries - the Shared section is empty\n");
-    return 0;
-  });
+  return runCommand(COMMAND, argv, seedGlossary);
 }
 
 export default main;
